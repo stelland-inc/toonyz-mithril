@@ -169,17 +169,23 @@ def derive_room(room: dict[str, Any] | None) -> dict[str, Any]:
     D1 rule: a space ``ext_<zoneId>`` is derived only for a zone with ``boundary: true``, ``connection: null`` and a
     physical-door anchor (``is_door``). A boundary zone without a door anchor is reported (``BOUNDARY_WITHOUT_DOOR``);
     a boundary zone with a connection (E5) derives nothing, and ``ext_<zoneId>`` is read through an alias. The Bible
-    is never written; nothing beyond the door is described."""
+    is never written; nothing beyond the door is described.
+
+    Furniture reach (owner decision of 2026-11-25, Option A): a zone's optional ``reach`` lists the zones of this room
+    from which what lies in it can be picked up. ``reach`` is in the result only when a zone names one; a room without
+    it derives exactly what it did before."""
     if not room:
         return {"roomless": True, "roomId": None, "zones": {}, "labels": {}, "spaces": {}, "openings": {},
                 "aliases": {}, "findings": []}
     version = room.get("version") or {}
     objects = {o.get("objectId"): o for o in version.get("objects") or [] if o.get("objectId")}
     zones, labels, spaces, openings, aliases, findings = {}, {}, {}, {}, {}, []
+    declared: dict[str, Any] = {}
     for z in version.get("zones") or []:
         zid = z.get("zoneId")
         if not zid:
             continue
+        declared[zid] = z.get("reach")
         zones[zid] = {"label": z.get("label"), "boundary": bool(z.get("boundary")), "connection": z.get("connection"),
                       "anchors": list(z.get("anchors") or [])}
         for key in ("label", "labelKo", "displayLabel"):
@@ -208,8 +214,22 @@ def derive_room(room: dict[str, Any] | None) -> dict[str, Any]:
             openings[doors[0]]["look"] = look
     for sid, s in spaces.items():
         s["label"] = _SPACE_LABEL_ONE if len(spaces) == 1 else f"outside the door of {zones[s['via_zone']]['label']} (not modelled)"
+    reach = _declared_reach(declared, zones)
     return {"roomless": False, "roomId": room.get("roomId"), "zones": zones, "labels": labels, "spaces": spaces,
-            "openings": openings, "aliases": aliases, "findings": findings}
+            "openings": openings, "aliases": aliases, "findings": findings, **({"reach": reach} if reach else {})}
+
+
+def _declared_reach(declared: dict[str, Any], zones: dict[str, Any]) -> dict[str, list[str]]:
+    """``{object's zone: [zones it can be picked up from]}``, as the zones declare it. Never inferred: only exact IDs of
+    other zones of this room count. Anything else (a space beyond a door, a label, an unknown or malformed entry) is left
+    out, so it grants nothing."""
+    out = {}
+    for zid, listed in declared.items():
+        named = dict.fromkeys(x for x in listed if isinstance(x, str)) if isinstance(listed, list) else {}
+        known = [x for x in named if x in zones and x != zid]
+        if known:
+            out[zid] = known
+    return out
 
 
 # --- SA-P2: the constrained payload's room (spec §3.4) --------------------------------------------------------------
@@ -907,6 +927,12 @@ def _force_event(state: dict[str, Any], event: dict[str, Any], geo: dict[str, An
     return new
 
 
+def _within_reach(geo: dict[str, Any], here: Any, there: Any) -> bool:
+    """Whether what lies in zone ``there`` says it can be picked up from zone ``here`` (``_declared_reach``). Directional:
+    ``there`` declares it. Not passed on: only what ``there`` itself lists."""
+    return here in (geo.get("reach") or {}).get(there, ())
+
+
 def _pick_up(state: dict[str, Any], geo: dict[str, Any], actor_id: str, target: Any, event: dict[str, Any], err: Any) -> None:
     prop = state["props"].get(target)
     actor = state["characters"][actor_id]
@@ -929,11 +955,14 @@ def _pick_up(state: dict[str, Any], geo: dict[str, Any], actor_id: str, target: 
         return
     where = prop_location(state, target)
     if prop.get("contained_in"):
-        # D7 A4 and condition 2: taking it out needs the outermost container carried by the actor or in their zone.
-        if not (where["holder"] == actor_id or (where["holder"] is None and where["zone"] == actor["zone"])):
+        # D7 A4 and condition 2: taking it out needs the outermost container carried by the actor, in their zone, or in
+        # a zone that says it can be reached from theirs.
+        if not (where["holder"] == actor_id or (where["holder"] is None and (
+                where["zone"] == actor["zone"] or _within_reach(geo, actor["zone"], where["zone"])))):
             err("NOT_REACHABLE", f"{actor_id} takes {target} out of {prop['contained_in']}, which is out of reach")
             return
-    elif where["zone"] is not None and actor["zone"] is not None and where["zone"] != actor["zone"]:
+    elif where["zone"] is not None and actor["zone"] is not None and where["zone"] != actor["zone"] \
+            and not _within_reach(geo, actor["zone"], where["zone"]):
         err("NOT_REACHABLE", f"{actor_id} in {actor['zone']} picks up {target}, which is in {where['zone']}")
         return
     prop.update(holder=actor_id, carry=carry or "hand", contained_in=None, zone=None)
