@@ -112,6 +112,12 @@ every direction:** about $0.11 booked on `gemini-3.8-flash` (seen: $0.05 to $0.1
   docker compose -p mithril -f docker-compose.yml -f docker-compose.prod.yml run --rm --no-deps api python -m app.core.step4_report
   ```
 
+- **An explicit value in the environment always wins, in every environment.** Order, highest first: the environment, the
+  Sandbox default, the quality profile, off.
+  - `RC3_DIRECTION_READING_ENABLED=true` or `RC3_DIRECTION_EDITOR_ENABLED=true` in Staging's or Production's `.env` turns
+    that feature on there. Off in those two is a default, not a lock: leave both variables out of their `.env`.
+  - Outside the Sandbox an explicit `true` turns on none of the three switches above. Under a profile from `rc3.v1` they
+    are on already; under `legacy` the API and the worker do not start until all three are set to `true` as well.
 - **To stop one in the Sandbox without a release:** set it to `false` in the Sandbox's `.env` and restart the API and the
   worker. Directions already marked still get their editor pass.
 - **Spending:** the account spend limit (`CREDIT_LIMIT_ENABLED`) is off unless the environment turns it on, and this does
