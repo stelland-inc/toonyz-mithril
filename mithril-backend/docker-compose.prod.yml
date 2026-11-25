@@ -9,7 +9,7 @@ services:
   api:
     restart: unless-stopped
     environment:
-      # Never development, whatever .env says: no development default is on (app/core/app_environment.py).
+      # Never the Sandbox, whatever .env says: no Sandbox default is on (app/core/app_environment.py).
       - APP_ENVIRONMENT=production
     ports:
       # Bind to localhost only, nginx will proxy to this
