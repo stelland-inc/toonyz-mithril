@@ -572,6 +572,18 @@ describe('frame and storyboard approval', () => {
     expect(isRc3FrameApproved({ ...redrawn, approval: approval('k9') }, edited)).toBe(true);
   });
 
+  it('a frame drawn before the sandbox merge (no inputReferences) is not compared on what it sent (owner rule: rc4 wins)', () => {
+    // Such a frame's `references` hold the crops and rooms it sent, never the plain sheet pairs.
+    const drawn = toRc3Frame('A', {
+      status: 'done', imageKey: 'k1', prompt: 's\n\nv', approval: approval('k1'),
+      references: [{ assetId: 'CHAR:C_A', name: 'C_A', role: 'character', imageRef: 'https://cdn/crop.webp' }],
+    });
+    const sources = { 'CHAR:C_A': { sheetType: 'prop', docId: 'p1', name: 'C_A', imageRef: 'https://cdn/sheet.png' } } as never;
+    const named = { ...storyboard, storyboard: { ...storyboard.storyboard!, frames: storyboard.storyboard!.frames.map((f) => ({ ...f, asset_ids: ['CHAR:C_A'] })) } };
+    expect(isRc3FrameImageCurrent(drawn, named, sources)).toBe(true);
+    expect(isRc3FrameImageCurrent({ ...drawn, inputReferences: [] } as never, named, sources)).toBe(false);
+  });
+
   it('a done frame with no prompt, or a shot the storyboard does not name, is not current (fail closed)', () => {
     expect(isRc3FrameImageCurrent(toRc3Frame('A', { status: 'done', imageKey: 'k1' }), storyboard)).toBe(false);
     expect(isRc3FrameImageCurrent({ ...frame('Z', 'k1', approval('k1')) }, storyboard)).toBe(false);

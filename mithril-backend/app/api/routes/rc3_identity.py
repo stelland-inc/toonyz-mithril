@@ -4,7 +4,8 @@ GET lists every character with a drawn sheet: its crops (if cut), its identity r
 variant colour findings. POST ``/crops`` cuts the crops of one sheet now: one cheap vision call,
 booked on the ledger. POST ``/decision`` approves or rejects them. PUT ``/record`` stores a
 character's variant link, age note and source constraints, checked and written in one transaction: it
-refuses a new link that would make a loop and a form older than the stored record (Step 3 M0, S3-005).
+refuses a new link that would make a loop and a form older than the stored record (Step 3 M0, S3-005), and a save that
+kept colliding with other saves of the project (O-14).
 Every write needs the project's owner or an admin.
 """
 
@@ -149,6 +150,8 @@ async def put_rc3_identity_record(request: Rc3IdentityRecordRequest, user: Authe
     )
     if identity.RECORD_CHANGED in errors:
         raise _refused("record_changed", identity.RECORD_CHANGED)
+    if identity.RECORD_BUSY in errors:
+        raise _refused("record_busy", identity.RECORD_BUSY, status.HTTP_503_SERVICE_UNAVAILABLE)
     if errors or stored is None:
         raise _refused("invalid_record", ", ".join(sorted(set(errors))), status.HTTP_422_UNPROCESSABLE_ENTITY)
     logger.info(f"[RC3-IDENTITY] {request.project_id} {request.entity_id} record v{stored['version']} by {user.uid}")

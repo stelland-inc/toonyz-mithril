@@ -974,7 +974,7 @@ def test_refresh_shot_beats_gives_only_the_asked_shots_and_none_for_an_old_direc
 
 
 @pytest.mark.parametrize("case", SHOT_CASES["sheets"], ids=lambda c: c["name"])
-def test_direction_sheets_current_ignores_a_stamp_only_change(case):
+def test_direction_sheets_current_follows_the_shot_currency_fixture(case):
     assert (
         core.direction_sheets_current(case["direction"], case["props"], case["backgrounds"])
         == case["expected"]

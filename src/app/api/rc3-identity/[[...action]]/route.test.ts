@@ -62,4 +62,14 @@ describe("PUT /api/rc3-identity/record", () => {
       data: { error: "INHERITS_FROM_LOOP", code: "invalid_record" },
     });
   });
+
+  it("gives the page the busy refusal with its code (503)", async () => {
+    backend.mockResolvedValueOnce(
+      new Response(JSON.stringify({ detail: { code: "record_busy", message: "RECORD_BUSY" } }), { status: 503 })
+    );
+    expect(await saveRecord({ ...form, baseVersion: 1 })).toEqual({
+      status: 503,
+      data: { error: "RECORD_BUSY", code: "record_busy" },
+    });
+  });
 });

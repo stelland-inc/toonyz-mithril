@@ -6328,6 +6328,38 @@ class _LedgerNoChange(Exception):  # noqa: N818 - a control signal, not an error
         self.result = result
 
 
+# O-14 (2026-11-25): saves of one project's identity records that overlap collide on the project's links guard. A commit
+# that collides waits for the others' locks while it holds its own (about 2 s on the emulator; not known for a real
+# Firestore), so saves retried at once collide again in step until the SDK gives up. A save that collided therefore
+# waits a random time, from none to a limit that grows past that lock wait, before it reads again. No wait before the
+# first attempt: a save that meets no other is as fast as before.
+IDENTITY_SAVE_ATTEMPTS = 8  # in all, across transactions
+IDENTITY_SAVE_WAIT_S = 2.0  # the limit of the first wait; doubled for each further one, up to
+IDENTITY_SAVE_MAX_WAIT_S = 8.0
+# No attempt STARTS after this; one that started may still wait on a lock (the emulator's longest: about 30 s). The page's
+# proxy ends the request at 60 s.
+IDENTITY_SAVE_DEADLINE_S = 20.0
+
+
+class IdentitySaveBusyError(Exception):
+    """One identity record save used up its attempts or its time on collisions with other saves. Nothing was written."""
+
+
+def _transaction_error(exc: BaseException) -> BaseException:
+    """The error that ended a transaction. The SDK rolls back before it raises, so when that rollback fails too, its error
+    is raised with the one before it as its context: the earliest one says what happened to the transaction. The gRPC
+    error each of the SDK's errors is made from is not one of them."""
+    import grpc
+
+    ended: BaseException = exc
+    at: BaseException | None = exc
+    while at is not None:
+        if not isinstance(at, grpc.RpcError):
+            ended = at
+        at = at.__context__
+    return ended
+
+
 class Rc3RunService:
     """RC3 test-lane run docs: ``projects/{projectId}/rc3Runs/{runId}`` (#980).
 
@@ -7646,18 +7678,30 @@ class Rc3RunService:
         record and the guard together. Two saves that overlap both read and write the guard, so Firestore commits one
         and retries the other, which then reads the first one's link and is checked again: the check and the write
         can no longer be split by another save. The very first save of a project creates the guard; if another save
-        created it first, the create fails and the save runs once more against the guard that now exists. Returns the
-        stored record and no errors, or None and the errors (nothing written)."""
-        from google.api_core.exceptions import AlreadyExists
+        created it first, the create fails and the save runs again against the guard that now exists. An attempt after a
+        collision waits a random time (``IDENTITY_SAVE_WAIT_S``), holding no lock, before it reads again; a save that
+        runs out of attempts or time is refused (``RECORD_BUSY``). Returns the stored record and no errors, or None and
+        the errors (nothing written)."""
+        from google.api_core.exceptions import Aborted, AlreadyExists
         from google.cloud.firestore_v1 import SERVER_TIMESTAMP
 
         from app.core import rc3_identity
 
         records_ref = self._identity_records(project_id)
         guard_ref = self._identity_links_guard(project_id)
+        clock = asyncio.get_running_loop().time
+        started, attempts = clock(), 0
 
         @firestore.async_transactional
         async def _txn(transaction: firestore.AsyncTransaction) -> tuple[dict | None, list[str]]:
+            nonlocal attempts
+            left = IDENTITY_SAVE_DEADLINE_S - (clock() - started)
+            if attempts:
+                if attempts >= IDENTITY_SAVE_ATTEMPTS or left <= 0:
+                    raise IdentitySaveBusyError
+                longest = min(IDENTITY_SAVE_MAX_WAIT_S, IDENTITY_SAVE_WAIT_S * 2 ** (attempts - 1))
+                await asyncio.sleep(random.uniform(0, min(longest, left)))
+            attempts += 1
             guard = await guard_ref.get(transaction=transaction)
             records = {snap.id: snap.to_dict() or {} for snap in await records_ref.get(transaction=transaction)}
             stored, errors = rc3_identity.plan_save(raw, entity_id, known, records, editor, base_version)
@@ -7672,11 +7716,21 @@ class Rc3RunService:
                 transaction.create(guard_ref, marker)
             return stored, []
 
-        try:
-            return await _txn(self.db.transaction())
-        except AlreadyExists:
-            # Another save created the guard between this one's read and its commit: nothing was written; run again.
-            return await _txn(self.db.transaction())
+        for _ in range(IDENTITY_SAVE_ATTEMPTS):
+            try:
+                return await _txn(self.db.transaction())
+            except Exception as exc:
+                ended = _transaction_error(exc)
+                if isinstance(ended, IdentitySaveBusyError):
+                    break
+                # Run again only where nothing was written: another save created the guard between this one's read and
+                # its commit, a read met a conflict (which the SDK does not retry), or every commit of the SDK's did.
+                if not (isinstance(ended, (AlreadyExists, Aborted)) or _is_retry_exhaustion(ended)):
+                    raise
+        logger.warning(
+            f"[RC3-IDENTITY] {project_id} {entity_id} not saved: {attempts} attempts in {clock() - started:.1f}s collided"
+        )
+        return None, [rc3_identity.RECORD_BUSY]
 
     def _place_records(self, project_id: str):
         return self.db.collection("projects").document(project_id).collection("rc3Places")

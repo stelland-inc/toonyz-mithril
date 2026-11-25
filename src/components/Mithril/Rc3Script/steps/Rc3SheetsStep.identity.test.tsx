@@ -121,6 +121,15 @@ vi.mock('../hooks/useRc3Sheets', async () => {
     },
   };
 });
+// The story's glossary and the voice picks (not about identity): none, and no Firestore read or listener.
+vi.mock('../hooks/useRc3Glossary', () => ({ useRc3Glossary: () => null }));
+vi.mock('../../services/firestore/propDesigner', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  subscribeRc3Voices: (_projectId: string, onPicks: (picks: Record<string, string>) => void) => {
+    onPicks({});
+    return () => {};
+  },
+}));
 vi.mock('../hooks/useRc3StyleProfile', () => ({ useRc3StyleProfile: () => ({ profile: null, save: async () => {} }) }));
 const noProfiles = vi.hoisted(() => [] as unknown[]);
 vi.mock('../hooks/useRc3VoiceProfiles', () => ({ useRc3VoiceProfiles: () => noProfiles }));

@@ -64,6 +64,9 @@ class Wiring:
         self.runs = MagicMock()
         self.runs.get_project = AsyncMock(return_value={})
         monkeypatch.setattr("app.services.firestore.get_rc3_run_service", lambda: self.runs)
+        # The job's credit record too: its service would build a real Firestore client (S3-006 review RV-4).
+        monkeypatch.setattr("app.services.credits.get_credits_service",
+                            lambda: MagicMock(record_credit=AsyncMock()))
 
     def completed_kwargs(self) -> dict:
         call = next(c for c in self.queue.update_job_status.call_args_list

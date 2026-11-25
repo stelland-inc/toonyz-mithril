@@ -1,6 +1,7 @@
 import { doc, runTransaction, updateDoc } from 'firebase/firestore';
 
 import { db } from '@/lib/firestore';
+import { withoutVariantSentence } from '@/lib/rc3/rc3Identity';
 import { shouldApplyCompletion, submittedPrompt } from '../../Rc3Script/utils/sheetJobs';
 import {
   drawFromPending,
@@ -77,7 +78,8 @@ function appendOutgoing(
 function result(draw: Rc3SheetDraw, sheetDrawnAt: number, sheetHistory: unknown[]): Rc3SheetWriteResult {
   return {
     imageRef: draw.imageRef,
-    prompt: draw.prompt,
+    // R-6: an edit recorded before this fix can end with the sentence the draw adds itself.
+    prompt: draw.promptBasis && draw.prompt ? withoutVariantSentence(draw.prompt) : draw.prompt,
     promptSourceKo: draw.promptSourceKo,
     promptBasis: draw.promptBasis,
     sheetDrawnAt,
@@ -110,6 +112,9 @@ export async function markPropSheetDrawPending(
  * fresh doc, so a replay (reload, second tab) is a no-op and returns null. Otherwise keeps the
  * outgoing image (S2), writes the image as `updatePropDesignSheetImage` does, stamps the job's
  * own `completed_at`, records `sheetDraw` and clears `sheetDrawPending`.
+ * S3-005 review R-6: a prompt the PD edited stays as they wrote it. The job's prompt is what was sent, which for a linked
+ * character ends with the same-person sentence the draw adds each time: storing it made the sentence part of the edit
+ * (sent twice by the next draw, and still sent after the link changed), and an edit saved while the drawing ran was lost.
  * `fallback` is the row's description and references, used when the pending record is for
  * another job (S3).
  */
@@ -129,12 +134,17 @@ export async function applyPropSheetDraw(
 
     const imageRef = job.image_url as string;
     const drawnAt = Date.parse(job.completed_at as string);
-    const prompt = submittedPrompt(job);
+    const sent = submittedPrompt(job);
+    const edit = text(data.designSheetPromptBasis) ? text(data.designSheetPrompt) : '';
+    const prompt = edit ? withoutVariantSentence(sent) : sent;
+    // The record's Korean belongs to the words drawn: an edit saved while the drawing ran has its own (as for a background
+    // below), or a later restore would show one text and send another.
+    const sameEdit = !edit || prompt === withoutVariantSentence(edit);
     const started = drawFromPending(data.sheetDrawPending, job.id, fallback);
     const sheetDraw: Rc3SheetDraw = {
       imageRef,
       prompt: text(prompt) || null,
-      promptSourceKo: text(data.designSheetPromptSourceKo) || null,
+      promptSourceKo: sameEdit ? text(data.designSheetPromptSourceKo) || null : null,
       promptBasis: text(data.designSheetPromptBasis) || null,
       drawnAt,
       references: started.references,
@@ -146,7 +156,7 @@ export async function applyPropSheetDraw(
       ref,
       {
         designSheetImageRef: imageRef,
-        designSheetPrompt: prompt,
+        ...(edit ? {} : { designSheetPrompt: prompt }),
         pushedToAssets: true,
         identitySheetSource: 'local',
         sheetDrawnAt: drawnAt,
@@ -156,7 +166,10 @@ export async function applyPropSheetDraw(
       },
       { merge: true }
     );
-    return result(sheetDraw, drawnAt, sheetHistory);
+    const written = result(sheetDraw, drawnAt, sheetHistory);
+    return edit
+      ? { ...written, prompt: withoutVariantSentence(edit), promptSourceKo: text(data.designSheetPromptSourceKo) || null }
+      : written;
   });
 }
 
@@ -170,7 +183,15 @@ export async function applyPropSheetDraw(
 export async function applyBackgroundSheetDraw(
   projectId: string,
   bgId: string,
-  draw: { imageRef: string; prompt: string; description: string | null; drawnAt: number; bgName?: string }
+  draw: {
+    imageRef: string;
+    prompt: string;
+    description: string | null;
+    drawnAt: number;
+    bgName?: string;
+    /** S3-005 review R-6: a prompt the PD edited (also while this drew) stays as they wrote it. */
+    keepEdit?: boolean;
+  }
 ): Promise<Rc3SheetWriteResult> {
   const ref = backgroundRef(projectId, bgId);
   return runTransaction(db, async (transaction) => {
@@ -196,6 +217,12 @@ export async function applyBackgroundSheetDraw(
       description: draw.description,
     };
     const sheetHistory = appendOutgoing('background', data, draw.imageRef);
+    const edit = draw.keepEdit && text(previous?.promptBasis) ? text(previous?.prompt) : '';
+    if (edit && previous) {
+      // The record above says what was drawn; the angle keeps the PD's own words, with their Korean.
+      medium.prompt = previous.prompt;
+      if (previous.promptSourceKo !== undefined) medium.promptSourceKo = previous.promptSourceKo;
+    }
 
     const docData: Record<string, unknown> = {
       angles: replaceAngle(data?.angles, medium),
@@ -209,7 +236,8 @@ export async function applyBackgroundSheetDraw(
     if (!exists) docData.description = '';
 
     transaction.set(ref, docData, { merge: true });
-    return result(sheetDraw, draw.drawnAt, sheetHistory);
+    const written = result(sheetDraw, draw.drawnAt, sheetHistory);
+    return edit ? { ...written, prompt: edit, promptSourceKo: text(medium.promptSourceKo) || null } : written;
   });
 }
 
