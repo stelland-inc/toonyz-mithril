@@ -855,6 +855,7 @@ id_converter_video_config_selected,선택됨,,Selected
 id_converter_select_placeholder,선택하세요,,Choose
 id_converter_settings_saved,저장됨,,Saved
 id_converter_splitting,회차로 나누는 중...,,Splitting into episodes...
+id_converter_cancel_split,취소,,Cancel
 id_converter_regenerate_split,다시 나누기,,Split again
 id_converter_generate_story_adaptation,회차 만들기,,Create episodes
 id_converter_split_result,원작을 나눈 결과,,How your story is split

@@ -93,6 +93,7 @@ function freshMithril(overrides: Record<string, unknown> = {}) {
     startStorySplit: vi.fn(),
     clearStorySplit: vi.fn().mockResolvedValue(undefined),
     refreshStorySplit: vi.fn().mockResolvedValue(undefined),
+    cancelStorySplit: vi.fn().mockResolvedValue(undefined),
     storySplitter: { isLoading: false, error: null, result: null },
     storyAdaptation: { isGenerating: false, parts: {} },
     goToNextStage: vi.fn(),
@@ -841,5 +842,31 @@ describe("Story setup: a loaded project file keeps its prepared text (audit N6)"
     await waitFor(() => expect(svc.saveIdConverter).toHaveBeenCalledTimes(1));
     expect(textUploads().map((body) => body.textType)).toEqual(["id-converter"]);
     expect(svc.saveIdConverter.mock.calls[0][1]).not.toHaveProperty("convertedTextUrl");
+  });
+});
+
+describe("Story setup: cancelling a split (#1062)", () => {
+  const cancelButton = () => screen.queryByRole("button", { name: t("id_converter_cancel_split") });
+  const novel = (isLoading: boolean) => freshMithril({ uploadType: "novel", storySplitter: { isLoading, error: null, result: null } });
+
+  beforeEach(() => {
+    svc.getIdConverter.mockResolvedValue({ ...appliedDoc, uploadType: "novel" });
+  });
+
+  it("offers Cancel while a split runs", async () => {
+    mithril.state = novel(true);
+    renderStage();
+
+    fireEvent.click(await screen.findByRole("button", { name: t("id_converter_cancel_split") }));
+
+    expect(mithril.state.cancelStorySplit).toHaveBeenCalledTimes(1);
+  });
+
+  it("has no Cancel once nothing is running, and offers Create episodes again", async () => {
+    mithril.state = novel(false);
+    renderStage();
+
+    expect(await screen.findByRole("button", { name: t("id_converter_generate_story_adaptation") })).toBeTruthy();
+    expect(cancelButton()).toBeNull();
   });
 });

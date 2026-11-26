@@ -201,6 +201,7 @@ export interface StorySplitsDocument {
   parts: PartWithAnalysisDocument[];
   generatedAt: Timestamp;
   jobId?: string;  // Active/last story splitter job ID
+  cancelledJobIds?: string[];  // Jobs the page cancelled; their late results are ignored (#1062)
   resultKey?: string;  // S3 key holding the full split result
   partsMetadata?: PartMetadataDocument[];
 }

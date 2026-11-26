@@ -235,6 +235,7 @@ function IdConverterStage() {
     setPipelineSettings,
     startStorySplit,
     clearStorySplit,
+    cancelStorySplit,
     refreshStorySplit,
     storySplitter,
     storyAdaptation,
@@ -2486,22 +2487,29 @@ function IdConverterStage() {
                           ? t("id_converter_video_config_required")
                           : t("story_setup_split_needed")}
                   </p>
-                  <Button
-                    type="button"
-                    onClick={handleGenerateStoryAdaptation}
-                    // Audit N5 (RC3): not while a settings change is undone and waiting for the producer's answer.
-                    disabled={!canGenerateStoryAdaptation || !videoConfigComplete || (isRc3 && settingsSaveState === "failed")}
-                    variant={splitPartsCount > 0 ? "secondary" : "primary"}
-                    size="sm"
-                    className="w-full shrink-0 sm:w-auto"
-                  >
-                    {storySplitter.isLoading && <Spinner />}
-                    {storySplitter.isLoading
-                      ? t("id_converter_splitting")
-                      : splitPartsCount > 0
-                        ? t("id_converter_regenerate_split")
-                        : t("id_converter_generate_story_adaptation")}
-                  </Button>
+                  <div className="flex w-full shrink-0 flex-col-reverse gap-2 sm:w-auto sm:flex-row">
+                    {storySplitter.isLoading && (
+                      <Button type="button" onClick={cancelStorySplit} variant="secondary" size="sm" className="w-full sm:w-auto">
+                        {t("id_converter_cancel_split")}
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      onClick={handleGenerateStoryAdaptation}
+                      // Audit N5 (RC3): not while a settings change is undone and waiting for the producer's answer.
+                      disabled={!canGenerateStoryAdaptation || !videoConfigComplete || (isRc3 && settingsSaveState === "failed")}
+                      variant={splitPartsCount > 0 ? "secondary" : "primary"}
+                      size="sm"
+                      className="w-full shrink-0 sm:w-auto"
+                    >
+                      {storySplitter.isLoading && <Spinner />}
+                      {storySplitter.isLoading
+                        ? t("id_converter_splitting")
+                        : splitPartsCount > 0
+                          ? t("id_converter_regenerate_split")
+                          : t("id_converter_generate_story_adaptation")}
+                    </Button>
+                  </div>
                 </div>
               </div>
             )}
