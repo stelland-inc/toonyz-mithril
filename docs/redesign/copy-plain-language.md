@@ -112,7 +112,9 @@ Not changed on purpose:
 | `rc3_sheets_empty` | 이 대본에는 캐릭터, 장소, 아이템이 없습니다.<br>This script names no characters, places or items. | 이 대본에는 캐릭터, 장소, 소품이 없습니다.<br>This script has no characters, places or props. |
 | `rc3_sheets_use_existing` | 기존 시트 사용:<br>Use an existing sheet: | 이전에 그린 설정화 사용:<br>Use a sheet drawn earlier: |
 | `rc3_sheets_references_hint` | 올린 이미지를 보고 시트를 그립니다.<br>The sheet is drawn from these images. | 올린 이미지를 참고해서 설정화를 그립니다.<br>The sheet is drawn from these images. |
-| `rc3_series_join` | 이 화의 ID {ids}개 중 {recurring}개가 시리즈의 다른 화에도 나오고, 그중 {withSheet}개는 그곳에 시트가 있습니다. 다시 그리지 않고 쓸 수 있는 시트: {offers}개<br>{recurring} of this episode's {ids} IDs also appear in other episodes of the series, and {withSheet} of them have a sheet there. Sheets you can use without a redraw: {offers} | 이 회차의 이름 {ids}개 중 {recurring}개가 시리즈의 다른 회차에도 나오고, 그중 {withSheet}개는 이미 설정화가 있습니다. 다시 그리지 않고 쓸 수 있는 설정화: {offers}개<br>{recurring} of the {ids} names in this episode also appear in other episodes, and {withSheet} of them already have a sheet. Sheets you can reuse without drawing again: {offers} |
+| `rc3_series_join` | 이 화의 ID {ids}개 중 {recurring}개가 시리즈의 다른 화에도 나오고, 그중 {withSheet}개는 그곳에 시트가 있습니다. 다시 그리지 않고 쓸 수 있는 시트: {offers}개<br>{recurring} of this episode's {ids} IDs also appear in other episodes of the series, and {withSheet} of them have a sheet there. Sheets you can use without a redraw: {offers} | 이 작품의 이름 {ids}개 중 {recurring}개가 시리즈의 다른 작품에도 나오고, 그중 {withSheet}개는 이미 설정화가 있습니다. 다시 그리지 않고 쓸 수 있는 설정화: {offers}개<br>{recurring} of the {ids} names in this project also appear in other projects of the series, and {withSheet} of them already have a sheet. Sheets you can reuse without drawing again: {offers} |
+| `rc3_series_sheet_from` | {episode}화에서 그린 시트가 있습니다<br>Episode {episode} drew a sheet for this | 시리즈의 다른 작품에서 그린 설정화가 있습니다<br>Another project in the series has a sheet for this |
+| `rc3_series_sheet_use` | 시리즈 시트 사용 ({episode}화)<br>Use series sheet (ep. {episode}) | 다른 작품의 설정화 사용<br>Use the other project's sheet |
 | `rc3_language_flag` | 프롬프트에 한국어 포함 ({percent}%)<br>Korean in prompt ({percent}%) | 지시문에 한국어 포함 ({percent}%)<br>Korean in the instructions ({percent}%) |
 | `rc3_language_flag_hint` | 이미지·영상 모델로 보낸 텍스트에 한국어가 섞여 있습니다. 경고일 뿐 생성은 막지 않습니다.<br>The text sent to the image or video model contains Korean. This is a warning only; nothing was blocked. | 그림·영상 AI에 보내는 글에 한국어가 섞여 있습니다. 알림일 뿐 생성을 막지는 않습니다.<br>The text sent to the image or video AI contains Korean. This is only a note; nothing is blocked. |
 | `rc3_language_flag_sheet_hint` | 다음 그림에 쓸 프롬프트에 한국어가 섞여 있습니다. 경고일 뿐 생성은 막지 않습니다.<br>The prompt the next draw sends contains Korean. This is a warning only; nothing is blocked. | 다음 그림 지시문에 한국어가 섞여 있습니다. 알림일 뿐 그리기를 막지는 않습니다.<br>The next drawing instructions contain Korean. This is only a note; drawing still works. |
@@ -123,6 +125,8 @@ Not changed on purpose:
 | `propdesigner_anchor_alt_prefix` | 앵커 <br>Anchor  | 기준 이미지 <br>Reference  |
 | `propdesigner_anchor_count_suffix` | 개 앵커<br> anchors | 장<br> images |
 | `propdesigner_style_rules` | 스타일 규칙<br>Style Rules | 화풍 규칙<br>Style rules |
+
+M1 U6 (condition C7, 2026-11-26): for Step 3 an episode is a project, so this workspace says 작품 / project, never 회차 / episode. The series offer names the other project only as "다른 작품 / another project in the series" (no name, no number) and no longer shows that project's internal IDs. The three `rc3_series_*` rows above carry the U6 values.
 
 
 ## Direction workspace

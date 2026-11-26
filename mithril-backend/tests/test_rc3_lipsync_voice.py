@@ -182,6 +182,7 @@ async def test_the_health_check_runs_once_per_utc_day_and_only_with_a_key(monkey
 
     monkeypatch.setattr(rc3_voices, "check_rc3_voices", fake_check)
     monkeypatch.setattr(rc3_lipsync, "_voice_check_day", None)
+    monkeypatch.setattr(rc3_lipsync, "_voice_check_tasks", set())
     settings = rc3_lipsync.get_settings()
     day1, day2 = datetime(2026, 11, 18, 23, 0, tzinfo=UTC), datetime(2026, 11, 19, 0, 1, tzinfo=UTC)
 

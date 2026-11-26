@@ -10,6 +10,7 @@ import { interpolate, type TranslationKey } from '@/lib/i18n';
 import { isFaceHidden, leadsTo, type Rc3CropKind, type Rc3IdentityRecord } from '@/lib/rc3/rc3Identity';
 import type { UseRc3Identity } from '../hooks/useRc3Identity';
 import { spellId } from '../utils/entityLabels';
+import { step3ColourDetail } from '../utils/step3Names';
 
 const CROP_KEYS: Record<Rc3CropKind, TranslationKey> = {
   face: 'rc3_identity_crop_face',
@@ -125,6 +126,7 @@ export function IdentityPanel({
   identity,
   sameEntity,
   nameOf: pageName,
+  spellName = spellId,
   faceHiddenInStory = false,
 }: {
   entityId: string;
@@ -140,6 +142,11 @@ export function IdentityPanel({
    * Absent: each character is named by its label and ID, as before.
    */
   nameOf?: (entityId: string) => string | undefined;
+  /**
+   * Step 3 raw-ID follow-up (E2): how a base outside the page with no sheet name is spelled out (with `nameOf`). Absent:
+   * `spellId`, as before.
+   */
+  spellName?: (entityId: string) => string;
   /**
    * S3-004b CP4.3 (owner decision O-12): the story says this character's face is hidden. The panel suggests ticking the
    * face-hidden box; it never ticks or saves it itself: the PD ticks it (or presses the suggestion, which only ticks the
@@ -266,7 +273,9 @@ export function IdentityPanel({
       // A base that is not a card on this page (renamed, or outside this run's cast): the name its sheet has, else its
       // ID spelled out as words; never the raw ID.
       const listed = identity.list?.rows.find((r) => r.entityId === id)?.name?.trim();
-      return listed && listed !== id ? listed : spellId(id);
+      // Step 3 raw-ID follow-up (E2, review L2): a sheet name that is only the ID spelled out is spelled the page's way,
+      // as the card's identity box does, so the two always agree.
+      return listed && listed !== id && listed !== spellId(id) ? listed : spellName(id);
     }
     const label = others.find((o) => o.id === id)?.label ?? identity.list?.rows.find((r) => r.entityId === id)?.name;
     return label && label !== id ? `${label} · ${id}` : id;
@@ -655,7 +664,8 @@ export function IdentityPanel({
       {findings.map((f) => (
         <p key={f.code} className="text-xs text-status-draft" data-testid={`identity-finding-${entityId}`}>
           {interpolate(t(f.code === 'VARIANT_HAIR_COLOUR' ? 'rc3_identity_variant_hair' : 'rc3_identity_variant_eyes'), {
-            detail: f.detail,
+            // Step 3 raw-ID follow-up (E3): the backend's colour words in the page's language; anything else as sent.
+            detail: step3ColourDetail(t, f.detail),
           })}
         </p>
       ))}

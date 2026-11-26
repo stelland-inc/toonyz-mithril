@@ -11,7 +11,7 @@ services:
     ports:
       - "8000:8000"
     environment:
-      # Development defaults (app/core/app_environment.py): Step 4's reading and editor pass are on.
+      # A label (app/core/app_environment.py): no feature turns on by it.
       - APP_ENVIRONMENT=development
     volumes:
       - ./app:/app/app:ro

@@ -43,7 +43,8 @@ services:
       - .env
     environment:
       - REDIS_URL=redis://redis:6379
-      # The sandbox is a development environment (app/core/app_environment.py): Step 4's reading and editor pass are on.
+      # A label. What makes this the Sandbox, with Step 4's reading and editor pass on, is the guard the two commands
+      # below run first (app/core/app_environment.py).
       - APP_ENVIRONMENT=development
     ports:
       - "127.0.0.1:8000:8000"

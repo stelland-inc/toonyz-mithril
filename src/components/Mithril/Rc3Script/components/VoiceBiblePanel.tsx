@@ -17,6 +17,7 @@ import {
 } from "@/lib/rc3/rc3VoiceBible";
 import { subscribeToRc3VoiceBible, type Rc3VoiceProfile } from "../../services/firestore/rc3VoiceBible";
 import { groupVoiceProfiles, mayNotFitAge, stageKey, type VoiceGroup } from "@/lib/rc3/voiceStages";
+import { step3LanguageName } from "../utils/step3Names";
 
 /** The traits the PD writes; they drive Voice Design and, later, the QA rubric. */
 const TRAIT_FIELDS: { key: string; label: TranslationKey }[] = [
@@ -271,12 +272,18 @@ export function ProfileRow({
   stageLabel,
   ageMark = false,
   unknownIds,
+  name,
 }: {
   profile: Rc3VoiceProfile;
   locked: boolean;
   run: Run;
   /** VS-1: inside a staged character's card, the row is named by its age, not the character. */
   stageLabel?: string;
+  /**
+   * Step 3 raw-ID follow-up (I1): on a character card, the card's own name from the page, in place of the stored
+   * `displayName` (which can be a raw ID). Absent (the series section): `displayName`, as before.
+   */
+  name?: string;
   /** VS-9: a young stage still on its seeded pool voice. */
   ageMark?: boolean;
   /** VS-4: the variant ids this unknown-age row still speaks for (folded technical detail). */
@@ -284,7 +291,8 @@ export function ProfileRow({
 }) {
   const { t } = useLanguage();
   const key = profile.characterKey;
-  const rowName = stageLabel ?? profile.displayName;
+  const shownName = name ?? profile.displayName;
+  const rowName = stageLabel ?? shownName;
   const gender = profile.traits?.genderPresentation;
   const voices = TTS_VOICES.filter((v) => !gender || !v.gender || v.gender === gender);
   const voiceId = profile.voice?.providerVoiceId ?? "";
@@ -338,7 +346,7 @@ export function ProfileRow({
         </StatusPill>
         <NativeSelect
           size="sm"
-          aria-label={stageLabel ? `${profile.displayName} · ${stageLabel}` : profile.displayName}
+          aria-label={stageLabel ? `${shownName} · ${stageLabel}` : shownName}
           data-testid={`voice-select-${key}`}
           wrapperClassName="w-full sm:w-52"
           value={voiceId}
@@ -347,7 +355,8 @@ export function ProfileRow({
         >
           {!known && (
             <option value={voiceId}>
-              {profile.voice?.origin === "designed" ? t("rc3_voice_bible_designed_voice") : voiceId || "-"}
+              {/* Step 3 raw-ID follow-up (I2): a voice not in the list by a word, never its ID; its value is unchanged. */}
+              {profile.voice?.origin === "designed" ? t("rc3_voice_bible_designed_voice") : voiceId ? t("rc3_voice_unlisted") : "-"}
             </option>
           )}
           {voices.map((v) => (
@@ -416,7 +425,7 @@ export function ProfileRow({
               >
                 {LANGUAGES.map((lang) => (
                   <option key={lang} value={lang}>
-                    {lang}
+                    {step3LanguageName(t, lang)}
                   </option>
                 ))}
               </NativeSelect>
@@ -478,7 +487,12 @@ export function ProfileRow({
                   className="flex flex-wrap items-center gap-3 rounded-xl px-3 py-2.5 transition-colors duration-200 hover:bg-white/[0.03]"
                 >
                   {ref.url && <audio controls preload="none" src={ref.url} className="h-8 max-w-full" />}
-                  <span className="text-[12px] text-ink-muted">{[ref.lang, ref.delivery].filter(Boolean).join(" · ")}</span>
+                  {/* Step 3 raw-ID follow-up (I4): the language by name; the only delivery, "neutral", is not shown. */}
+                  <span className="text-[12px] text-ink-muted">
+                    {[ref.lang ? step3LanguageName(t, ref.lang) : "", ref.delivery === "neutral" ? "" : ref.delivery]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
                   {languages && ref.assetKey && !ref.approvedBy && (
                     <Button
                       variant="secondary"
@@ -507,7 +521,7 @@ export function ProfileRow({
                 {otherLanguages.map((lang) => {
                   const own = profile.languageVoices?.[lang]?.voiceId ?? "";
                   return (
-                    <Field key={lang} label={interpolate(t("rc3_voice_bible_language_voice"), { lang })}>
+                    <Field key={lang} label={interpolate(t("rc3_voice_bible_language_voice"), { lang: step3LanguageName(t, lang) })}>
                       <NativeSelect
                         data-testid={`voice-language-voice-${key}-${lang}`}
                         wrapperClassName="w-full"
@@ -519,7 +533,7 @@ export function ProfileRow({
                         }
                       >
                         <option value={voiceId}>{t("rc3_voice_bible_main_voice")}</option>
-                        {own && !voices.some((v) => v.id === own) && <option value={own}>{own}</option>}
+                        {own && !voices.some((v) => v.id === own) && <option value={own}>{t("rc3_voice_unlisted")}</option>}
                         {voices
                           .filter((v) => v.id !== voiceId)
                           .map((v) => (
@@ -545,7 +559,7 @@ export function ProfileRow({
               >
                 {[mainLanguage, ...otherLanguages].map((lang) => (
                   <option key={lang} value={lang}>
-                    {lang}
+                    {step3LanguageName(t, lang)}
                   </option>
                 ))}
               </NativeSelect>

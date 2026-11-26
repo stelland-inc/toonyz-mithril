@@ -523,6 +523,21 @@ afterEach(() => {
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+/**
+ * Step 3 raw-ID follow-up (owner decision Q3): the page no longer shows a card's ID on hover. Its list entry and its name
+ * carry the ID in `data-row-id` (never shown), which these find, as strictly as `getByTitle` / `getAllByTitle` did.
+ */
+function allByRowId(root: ParentNode, id: string): HTMLElement[] {
+  const found = Array.from(root.querySelectorAll<HTMLElement>(`[data-row-id="${id}"]`));
+  if (found.length === 0) throw new Error(`no element with data-row-id ${id}`);
+  return found;
+}
+function oneByRowId(root: ParentNode, id: string): HTMLElement {
+  const found = allByRowId(root, id);
+  if (found.length !== 1) throw new Error(`${found.length} elements with data-row-id ${id}`);
+  return found[0];
+}
+
 describe('Step 3 page wiring: the real sheets step, identity hook and identity panels', () => {
   it('A. first load: the project, then the switches, then one identity read; the panels show the saved record', async () => {
     const loading = deferred<ProjectMetadata>();
@@ -550,7 +565,7 @@ describe('Step 3 page wiring: the real sheets step, identity hook and identity p
     // with no entry, and not on the place or the prop card, though both are on the page with entries of their own.
     expect(panelsShown()).toEqual(['identity-C_P', 'identity-C_T', 'identity-C_C', 'identity-C_U']);
     for (const id of ['C_N', 'L_CAFE', 'I_SWORD']) {
-      expect(screen.getAllByTitle(id).length).toBeGreaterThan(0);
+      expect(allByRowId(document, id).length).toBeGreaterThan(0);
       expect(screen.queryByTestId(`identity-${id}`)).toBeNull();
     }
     expect(saveOf().disabled).toBe(true);
@@ -859,7 +874,7 @@ describe('Step 3 page wiring: the real sheets step, identity hook and identity p
       expect(panelsShown()).toEqual([]);
       expect(identityCalls()).toEqual([]);
       // Draw on a character card goes to the sheets hook with that row.
-      const article = screen.getAllByTitle('C_P').find((el) => el.tagName === 'SPAN')?.closest('article') as HTMLElement;
+      const article = allByRowId(document, 'C_P').find((el) => el.tagName === 'SPAN')?.closest('article') as HTMLElement;
       fireEvent.click(within(article).getByText(t('rc3_sheets_redraw')));
       // M0 CP1.3, S3-005 final pass: with identity assets off the page has no identity list to hand Draw.
       expect(sheetStore.draw).toHaveBeenCalledWith(expect.objectContaining({ id: 'C_P', docId: 'docP' }), undefined);
@@ -867,11 +882,11 @@ describe('Step 3 page wiring: the real sheets step, identity hook and identity p
       const tabs = within(screen.getByRole('group', { name: t('rc3_sheets_title') }));
       const list = () => within(screen.getByRole('navigation', { name: t('rc3_sheets_title') }));
       fireEvent.click(tabs.getByText(t('rc3_sheets_items')).closest('button') as HTMLButtonElement);
-      expect(list().getAllByRole('button').map((b) => b.getAttribute('title'))).toEqual(['I_SWORD']);
+      expect(list().getAllByRole('button').map((b) => b.getAttribute('data-row-id'))).toEqual(['I_SWORD']);
       fireEvent.click(tabs.getByText(t('rc3_sheets_characters')).closest('button') as HTMLButtonElement);
-      fireEvent.click(list().getByTitle('C_T'));
-      expect(list().getByTitle('C_T').getAttribute('aria-pressed')).toBe('true');
-      expect(list().getByTitle('C_P').getAttribute('aria-pressed')).toBe('false');
+      fireEvent.click(oneByRowId(screen.getByRole('navigation', { name: t('rc3_sheets_title') }), 'C_T'));
+      expect(oneByRowId(screen.getByRole('navigation', { name: t('rc3_sheets_title') }), 'C_T').getAttribute('aria-pressed')).toBe('true');
+      expect(oneByRowId(screen.getByRole('navigation', { name: t('rc3_sheets_title') }), 'C_P').getAttribute('aria-pressed')).toBe('false');
       // No M0 mark either.
       expect(screen.queryAllByTestId(/^row-no-look-/)).toEqual([]);
       expect(identityCalls()).toEqual([]);
@@ -917,7 +932,7 @@ describe('Step 3 page wiring: the real sheets step, identity hook and identity p
       expect(typeof lookup).toBe('function');
       return lookup!;
     };
-    const article = () => screen.getAllByTitle('C_P').find((el) => el.tagName === 'SPAN')?.closest('article') as HTMLElement;
+    const article = () => allByRowId(document, 'C_P').find((el) => el.tagName === 'SPAN')?.closest('article') as HTMLElement;
 
     it('I1. pressed before the list is read: joins that read (no second request); after, the confirmed list, no read', async () => {
       await loadPage(IDENTITY_ON);

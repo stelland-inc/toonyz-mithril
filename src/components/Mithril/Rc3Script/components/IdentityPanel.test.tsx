@@ -59,8 +59,9 @@ describe('IdentityPanel (audit P1.3)', () => {
     expect(screen.getAllByRole('img').map((img) => img.getAttribute('src'))).toEqual(['https://cdn/face.png', 'https://cdn/body.png']);
     expect(screen.getByTestId('identity-status-C_NARIN_CHILD').textContent).toBe(t('rc3_identity_status_auto'));
     expect(screen.getByText(t('rc3_identity_printed_text'))).toBeTruthy();
+    // Step 3 raw-ID follow-up (E3, owner decision Q5): the backend's colour values in the page's words.
     expect(screen.getByTestId('identity-finding-C_NARIN_CHILD').textContent).toBe(
-      interpolate(t('rc3_identity_variant_hair'), { detail: 'black → brown' })
+      interpolate(t('rc3_identity_variant_hair'), { detail: `${t('rc3_identity_colour_black')} → ${t('rc3_identity_colour_brown')}` })
     );
     fireEvent.click(screen.getByText(t('rc3_identity_approve')));
     expect(id.decide).toHaveBeenCalledWith('C_NARIN_CHILD', 'approved');
