@@ -430,7 +430,7 @@ export function buildRc3SheetRows(args: {
 
 /**
  * Step 3 M1-8 (S3-103 part a): what the story glossary says about a card beyond its name and description. Shown on the
- * card only while the M1-8 switch is on; never part of `Rc3SheetRow`, never sent anywhere.
+ * card for information; never part of `Rc3SheetRow`, never sent anywhere.
  */
 export interface Rc3GlossaryFacts {
   /** The person's role (main, supporting, extra); only for a character card of a CHARACTER record. */

@@ -13,10 +13,16 @@ import { sameEntitySuggestions } from '../utils/sameEntity';
 import { buildRc3SheetRows, type Rc3SheetRow } from '../utils/sheets';
 
 /**
- * M1-8 (S3-103 part a), plan revision 7, section 6.2: with the M1-8 switch off, the glossary's role, age category and
- * tags (P3a) and M1-8's grouping of the left-hand list (P3b) cannot reach the Step 3 page.
+ * M1-8 (S3-103 part a), plan revision 8 (owner decision of 2026-11-26: always on, no switch). The Step 3 page shows the
+ * glossary's role, age group and keywords on its cards and groups one person's versions in its list, and nothing else
+ * on the page changes because of them:
+ * - P3a: role, age category and tags reach only M1-8's own marks;
+ * - P3b: the grouping changes only the left-hand list;
+ * - with no glossary, or nothing in it to show, the page shows nothing of M1-8;
+ * - M1-8 turns on no M0 part, and the server's switches do not change what M1-8 shows.
+ * Equality with the page before M1-8 (the base code) is checked once, outside this file (plan revision 8, P4).
  *
- * The page receives the glossary through the `useRc3Glossary` stand-in and, with M1-8 on, groups the list itself
+ * The page receives the glossary through the `useRc3Glossary` stand-in and groups the list itself
  * (`sameEntitySuggestions`). The sheets hook stand-in supplies the card rows (built by the real `buildRc3SheetRows` from
  * the stored runs, given document IDs so that M0's identity panel renders), each card's state, the hook's actions, and
  * `sameEntity`, which only M0's identity panel reads. It never decides M1-8's grouping.
@@ -24,8 +30,6 @@ import { buildRc3SheetRows, type Rc3SheetRow } from '../utils/sheets';
  * Two renders of the same page differ only in React's per-mount `useId` values (`Workspace.tsx`), so the compared HTML
  * masks those values and nothing else.
  */
-
-const SWITCH = 'NEXT_PUBLIC_RC3_STEP3_GLOSSARY_FIELDS_ENABLED';
 
 const page = vi.hoisted(() => ({
   rows: [] as unknown[],
@@ -208,29 +212,13 @@ function show(args: { glossary: IdConverterEntity[] | null; rows: Rc3SheetRow[];
   );
 }
 
-/** The whole page's HTML. */
-function pageHtml(args: Parameters<typeof show>[0]): string {
-  const { container } = show(args);
-  const html = unmountIds(container.innerHTML);
-  cleanup();
-  return html;
-}
-
 /** The left-hand list element only (the `nav` labelled with the sheets title). */
 function listOf(lang: 'ko' | 'en'): HTMLElement {
   return screen.getByRole('navigation', { name: t('rc3_sheets_title', lang) });
 }
 
-function listHtml(args: Parameters<typeof show>[0]): string {
-  show(args);
-  const html = unmountIds(listOf(args.lang).outerHTML);
-  cleanup();
-  return html;
-}
-
 beforeEach(() => {
   installFakeIntersectionObserver();
-  delete process.env[SWITCH];
   page.rows = [];
   page.sameEntity = undefined;
   page.glossary = null;
@@ -242,14 +230,68 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  vi.unstubAllEnvs();
-  delete process.env[SWITCH];
 });
+
+const RUN_B = stored('sabangsin_runtime_444b36b9.json');
+const RAIN = stored('rain_station_trailer_paid_check.json');
+const ID_PATTERN = /\b[CILP]_[A-Z0-9_]+\b/;
+const RAW_VALUES = /\b(main|supporting|extra|young_child|pre_teen|teenager|young_adult|middle_aged|elderly)\b/;
+const RANGE = /\d+\s*[–-]\s*\d+/;
+const M18_MARKS = '[data-testid^="row-role-"], [data-testid^="row-age-"], [data-testid^="row-keywords-"]';
+const M18_ELEMENTS = `${M18_MARKS}, [data-testid^="library-person-"]`;
+
+/** Every element M1-8 adds, and the texts it shows: its text, hint, aria-label and alt. */
+function m18Texts(root: ParentNode): string[] {
+  const elements = Array.from(root.querySelectorAll(`${M18_MARKS}, [data-testid^="library-person-"] > p`));
+  return elements.flatMap((el) => [
+    el.textContent ?? '',
+    el.getAttribute('title') ?? '',
+    el.getAttribute('aria-label') ?? '',
+    el.getAttribute('alt') ?? '',
+  ]).filter((text) => text !== '');
+}
+
+/**
+ * The page without M1-8: its marks and keyword lines removed, and each person group unwrapped back into single entries
+ * in today's order (the order of the cards, which M1-8 does not change). The base-code control (P4) holds this equal
+ * to the page before M1-8.
+ */
+function withoutM18(root: HTMLElement): string {
+  const copy = root.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll(M18_MARKS).forEach((el) => el.remove());
+  const unwrapped = new Set<Element>();
+  for (const person of Array.from(copy.querySelectorAll('[data-testid^="library-person-"]'))) {
+    const members = Array.from(person.querySelectorAll(':scope > ul > li'));
+    members.forEach((member) => unwrapped.add(member));
+    person.replaceWith(...members);
+  }
+  const order = Array.from(copy.querySelectorAll('article header span[title]')).map((el) => el.getAttribute('title'));
+  const at = (item: Element) => order.indexOf(item.querySelector('button')?.getAttribute('title') ?? null);
+  for (const list of Array.from(copy.querySelectorAll('nav > ul'))) {
+    const items = Array.from(list.children);
+    // Review L-2: only a person's unwrapped entries may move; every other entry must already be in today's order.
+    const singles = items.filter((item) => !unwrapped.has(item)).map(at);
+    if (singles.some((position, i) => i > 0 && position < singles[i - 1])) {
+      throw new Error('M1-8 moved a single entry of the list out of today\'s order');
+    }
+    items.sort((a, b) => at(a) - at(b));
+    for (const item of items) list.appendChild(item);
+  }
+  return unmountIds(copy.innerHTML);
+}
+
+/** The whole page's HTML, and the same page without M1-8. */
+function pageViews(args: Parameters<typeof show>[0]): { raw: string; without: string } {
+  const { container } = show(args);
+  const views = { raw: unmountIds(container.innerHTML), without: withoutM18(container) };
+  cleanup();
+  return views;
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // P3a.
 
-describe('M1-8 P3a: with M1-8 off, role, age category and tags cannot reach the page', () => {
+describe('M1-8 P3a: role, age category and tags reach only M1-8\'s own marks', () => {
   const rows = rowsOf(RUN_A);
   const rich = richGlossary(RUN_A.glossary);
   const bare = stripped(rich);
@@ -269,14 +311,18 @@ describe('M1-8 P3a: with M1-8 off, role, age category and tags cannot reach the 
 
   for (const keysOn of [false, true]) {
     for (const lang of ['ko', 'en'] as const) {
-      it(`gives the same page for both fixtures, every server switch ${keysOn ? 'on' : 'off'}, ${lang}`, () => {
+      it(`outside M1-8's marks the page is the same with and without the three fields, every server switch ${keysOn ? 'on' : 'off'}, ${lang}`, () => {
         const sameEntity = keysOn ? groups : undefined;
-        const withFields = pageHtml({ glossary: rich, rows, keysOn, lang, sameEntity });
-        const without = pageHtml({ glossary: bare, rows, keysOn, lang, sameEntity });
-        expect(without).toBe(withFields);
+        const withFields = pageViews({ glossary: rich, rows, keysOn, lang, sameEntity });
+        const without = pageViews({ glossary: bare, rows, keysOn, lang, sameEntity });
+        expect(without.without).toBe(withFields.without);
+        // Not vacuous: the three fields do show, as M1-8's marks.
+        expect(withFields.raw).not.toBe(without.raw);
+        expect(withFields.raw).toContain('data-testid="row-role-C_NARIN_CHILD"');
+        expect(without.raw).not.toContain('data-testid="row-role-');
         if (keysOn) {
           // With every switch on, M0's identity panel and its versions block are on the page being compared.
-          expect(withFields).toContain('data-testid="identity-same-person-C_NARIN_CHILD"');
+          expect(withFields.raw).toContain('data-testid="identity-same-person-C_NARIN_CHILD"');
         }
       });
     }
@@ -286,84 +332,37 @@ describe('M1-8 P3a: with M1-8 off, role, age category and tags cannot reach the 
 // ---------------------------------------------------------------------------------------------------------------------
 // P3b.
 
-describe('M1-8 P3b: with M1-8 off, the grouping cannot reach the left-hand list', () => {
+describe('M1-8 P3b: the grouping changes only the left-hand list', () => {
   const rows = rowsOf(RUN_A);
-  const characters = rows.filter((r) => r.kind === 'character').map((r) => r.id);
 
   for (const keysOn of [false, true]) {
-    it(`lists one entry per card in today's order, no person heading, every server switch ${keysOn ? 'on' : 'off'}`, () => {
-      show({ glossary: RUN_A.glossary, rows, keysOn, lang: 'ko' });
-      const list = listOf('ko');
-      const buttons = Array.from(list.querySelectorAll('button'));
-      expect(buttons.map((b) => b.getAttribute('title'))).toEqual(characters);
-      expect(list.querySelectorAll('ul').length).toBe(1);
-      expect(list.querySelectorAll(':scope > ul > li').length).toBe(characters.length);
-      expect(list.querySelectorAll('[data-testid^="library-person-"]').length).toBe(0);
-    });
-
-    it(`gives the same list for one person and for that person split in two, every server switch ${keysOn ? 'on' : 'off'}`, () => {
+    it(`outside the grouping the page is the same for one person and for that person split in two, every server switch ${keysOn ? 'on' : 'off'}`, () => {
       const split = splitPerson(RUN_A.glossary, '나린');
       expect(split.length).toBe(RUN_A.glossary.length + 1);
       expect(sameEntitySuggestions({ glossary: RUN_A.glossary, rows }).some((g) => g.entityName === '나린')).toBe(true);
       expect(sameEntitySuggestions({ glossary: split, rows }).some((g) => g.entityName === '나린')).toBe(false);
       // The hook stand-in's `sameEntity` is held at one value (absent) for both fixtures.
-      const one = listHtml({ glossary: RUN_A.glossary, rows, keysOn, lang: 'ko' });
-      const two = listHtml({ glossary: split, rows, keysOn, lang: 'ko' });
-      expect(two).toBe(one);
-    });
-  }
-});
-
-// ---------------------------------------------------------------------------------------------------------------------
-// With M1-8 on (CP8.2): the guarantees above are not vacuous, the grouping is the page's own, and what is shown.
-
-const switchOn = () => vi.stubEnv(SWITCH, 'true');
-const RUN_B = stored('sabangsin_runtime_444b36b9.json');
-const RAIN = stored('rain_station_trailer_paid_check.json');
-const ID_PATTERN = /\b[CILP]_[A-Z0-9_]+\b/;
-const RAW_VALUES = /\b(main|supporting|extra|young_child|pre_teen|teenager|young_adult|middle_aged|elderly)\b/;
-const RANGE = /\d+\s*[–-]\s*\d+/;
-
-/** Every element M1-8 adds, and the texts it shows: its text, hint, aria-label and alt. */
-function m18Texts(root: ParentNode): string[] {
-  const elements = Array.from(
-    root.querySelectorAll('[data-testid^="row-role-"], [data-testid^="row-age-"], [data-testid^="row-keywords-"], [data-testid^="library-person-"] > p')
-  );
-  return elements.flatMap((el) => [
-    el.textContent ?? '',
-    el.getAttribute('title') ?? '',
-    el.getAttribute('aria-label') ?? '',
-    el.getAttribute('alt') ?? '',
-  ]).filter((text) => text !== '');
-}
-
-describe('M1-8 P3, not vacuous: with M1-8 on, the same comparisons see M1-8', () => {
-  const rows = rowsOf(RUN_A);
-  const rich = richGlossary(RUN_A.glossary);
-  const bare = stripped(rich);
-  const groups = sameEntitySuggestions({ glossary: rich, rows });
-
-  for (const keysOn of [false, true]) {
-    it(`P3a pages differ, every server switch ${keysOn ? 'on' : 'off'}`, () => {
-      switchOn();
-      const sameEntity = keysOn ? groups : undefined;
-      expect(pageHtml({ glossary: bare, rows, keysOn, lang: 'ko', sameEntity })).not.toBe(
-        pageHtml({ glossary: rich, rows, keysOn, lang: 'ko', sameEntity })
-      );
+      const one = pageViews({ glossary: RUN_A.glossary, rows, keysOn, lang: 'ko' });
+      const two = pageViews({ glossary: split, rows, keysOn, lang: 'ko' });
+      expect(two.without).toBe(one.without);
+      // Not vacuous: the grouping is there for one person only.
+      expect(one.raw).toContain('data-testid="library-person-C_NARIN_CHILD"');
+      expect(two.raw).not.toContain('data-testid="library-person-C_NARIN_CHILD"');
     });
 
-    it(`P3b lists differ for one person and for that person split in two, every server switch ${keysOn ? 'on' : 'off'}`, () => {
-      switchOn();
-      const one = listHtml({ glossary: RUN_A.glossary, rows, keysOn, lang: 'ko' });
-      const two = listHtml({ glossary: splitPerson(RUN_A.glossary, '나린'), rows, keysOn, lang: 'ko' });
-      expect(two).not.toBe(one);
-      expect(one).toContain('data-testid="library-person-C_NARIN_CHILD"');
-      expect(two).not.toContain('data-testid="library-person-C_NARIN_CHILD"');
+    it(`with nothing to group (the rain station), the list is today's list: one entry per card, no heading, every server switch ${keysOn ? 'on' : 'off'}`, () => {
+      const rainRows = rowsOf(RAIN);
+      show({ glossary: RAIN.glossary, rows: rainRows, keysOn, lang: 'ko' });
+      const list = listOf('ko');
+      const characters = rainRows.filter((r) => r.kind === 'character').map((r) => r.id);
+      expect(Array.from(list.querySelectorAll('button')).map((b) => b.getAttribute('title'))).toEqual(characters);
+      expect(list.querySelectorAll('ul').length).toBe(1);
+      expect(list.querySelectorAll(':scope > ul > li').length).toBe(characters.length);
+      expect(list.querySelectorAll('[data-testid^="library-person-"]').length).toBe(0);
     });
   }
 
   it('the grouping does not come from the hook: with the hook\'s sameEntity disagreeing, the list follows the glossary', () => {
-    switchOn();
     const decoy = [{ entityName: 'Decoy', memberIds: ['C_NARIN_CHILD', 'C_EUNHO_PRESENT'] }];
     show({ glossary: RUN_A.glossary, rows, keysOn: true, lang: 'ko', sameEntity: decoy });
     const list = listOf('ko');
@@ -379,18 +378,34 @@ describe('M1-8 P3, not vacuous: with M1-8 on, the same comparisons see M1-8', ()
     expect(listOf('ko').querySelector('[data-testid="library-person-C_NARIN_CHILD"]')).toBeNull();
     expect(listOf('ko').querySelector('[data-testid="library-person-C_EUNHO_CHILD"]')).not.toBeNull();
   });
-
-  it('with no glossary, the page is the same as with the switch off', () => {
-    const off = pageHtml({ glossary: null, rows, keysOn: false, lang: 'ko' });
-    switchOn();
-    expect(pageHtml({ glossary: null, rows, keysOn: false, lang: 'ko' })).toBe(off);
-  });
 });
 
-describe('M1-8 on: role, age group and keywords on the cards (OQ-3, OQ-4, OQ-5)', () => {
+// ---------------------------------------------------------------------------------------------------------------------
+// Nothing to show, and what is shown.
+
+describe('M1-8 with nothing to show: the page shows nothing of M1-8', () => {
+  const rows = rowsOf(RUN_A);
+
+  for (const keysOn of [false, true]) {
+    it(`with no glossary, no M1-8 element and a flat list in today's order, every server switch ${keysOn ? 'on' : 'off'}`, () => {
+      const views = pageViews({ glossary: null, rows, keysOn, lang: 'ko' });
+      expect(views.raw).not.toMatch(/data-testid="(row-role|row-age|row-keywords|library-person)-/);
+      expect(views.without).toBe(views.raw);
+    });
+
+    it(`with a glossary that states no role, age or keyword and has no person in two versions, no M1-8 element, every server switch ${keysOn ? 'on' : 'off'}`, () => {
+      const nothing = stripped(splitPerson(splitPerson(RUN_A.glossary, '나린'), '백은호'));
+      expect(sameEntitySuggestions({ glossary: nothing, rows })).toEqual([]);
+      const views = pageViews({ glossary: nothing, rows, keysOn, lang: 'en' });
+      expect(views.raw).not.toMatch(/data-testid="(row-role|row-age|row-keywords|library-person)-/);
+      expect(views.without).toBe(views.raw);
+    });
+  }
+});
+
+describe('M1-8: role, age group and keywords on the cards (OQ-3, OQ-4, OQ-5)', () => {
   for (const lang of ['ko', 'en'] as const) {
     it(`shows the exact words, with the hint, on character cards; keywords only on places and props (${lang})`, () => {
-      switchOn();
       const rows = rowsOf(RUN_A);
       show({ glossary: richGlossary(RUN_A.glossary), rows, keysOn: false, lang });
       const hint = t('rc3_sheets_glossary_fact_hint', lang);
@@ -427,7 +442,6 @@ describe('M1-8 on: role, age group and keywords on the cards (OQ-3, OQ-4, OQ-5)'
   }
 
   it('the six age groups read as the Voice Bible\'s words, with no number range', () => {
-    switchOn();
     const ages = ['young_child', 'pre_teen', 'teenager', 'young_adult', 'middle_aged', 'elderly'];
     const glossary = ages.map((age, i) => ({
       name: `P${i}`, type: 'CHARACTER', role: 'supporting', variants: [{ id: `C_P${i}`, description: '', tags: [], ageCategory: age }],
@@ -448,7 +462,6 @@ describe('M1-8 on: role, age group and keywords on the cards (OQ-3, OQ-4, OQ-5)'
   });
 
   it('a missing or unknown age shows no mark, never "Age unknown"; a card with nothing stated shows nothing', () => {
-    switchOn();
     const rows = rowsOf(RAIN);
     const glossary = clone(RAIN.glossary);
     glossary.push({ name: 'Ghost', type: 'CHARACTER', variants: [{ id: 'C_GHOST', description: '', tags: [] }] } as unknown as IdConverterEntity);
@@ -477,7 +490,6 @@ describe('M1-8 on: role, age group and keywords on the cards (OQ-3, OQ-4, OQ-5)'
   });
 
   it('keywords: at most six, then how many more, after the filters (name, version word, ID-like, long)', () => {
-    switchOn();
     const glossary = clone(RUN_A.glossary);
     // The child version: its version word is 어린 시절 / child (the ID ends in CHILD).
     const child = glossary.find((e) => e.name === '나린')!.variants.find((v) => v.id === 'C_NARIN_CHILD')!;
@@ -493,7 +505,6 @@ describe('M1-8 on: role, age group and keywords on the cards (OQ-3, OQ-4, OQ-5)'
   });
 
   it('K-2: with the Voice Bible and voice stages on, the age mark and the voice area say the same words', () => {
-    switchOn();
     page.voiceBible = true;
     page.voiceProfiles = [
       {
@@ -512,15 +523,11 @@ describe('M1-8 on: role, age group and keywords on the cards (OQ-3, OQ-4, OQ-5)'
   });
 });
 
-describe('M1-8 on: the list grouped by person', () => {
+describe('M1-8: the list grouped by person', () => {
   for (const lang of ['ko', 'en'] as const) {
     it(`groups the versions of one person under the person's name, first card unchanged (${lang})`, () => {
       const rows = rowsOf(RUN_A);
       const openCard = () => Array.from(document.querySelectorAll('article')).filter((a) => !a.classList.contains('hidden'));
-      show({ glossary: RUN_A.glossary, rows, keysOn: false, lang });
-      const openOff = openCard().map((a) => a.querySelector('header span[title]')?.getAttribute('title'));
-      cleanup();
-      switchOn();
       show({ glossary: RUN_A.glossary, rows, keysOn: false, lang });
       const list = listOf(lang);
       const people = Array.from(list.querySelectorAll('[data-testid^="library-person-"]'));
@@ -536,9 +543,11 @@ describe('M1-8 on: the list grouped by person', () => {
       expect(Array.from(list.querySelectorAll('button')).map((b) => b.getAttribute('title'))).toEqual([
         'C_NARIN_CHILD', 'C_NARIN_PRESENT', 'C_EUNHO_CHILD', 'C_EUNHO_PRESENT',
       ]);
-      // The card open by default is the same as with the switch off.
-      expect(openCard().map((a) => a.querySelector('header span[title]')?.getAttribute('title'))).toEqual(openOff);
-      expect(openOff).toEqual(['C_NARIN_CHILD']);
+      // The card open by default is today's first card (the first character card in the script's order).
+      expect(openCard().map((a) => a.querySelector('header span[title]')?.getAttribute('title'))).toEqual([
+        rows.filter((r) => r.kind === 'character')[0].id,
+      ]);
+      expect(rows.filter((r) => r.kind === 'character')[0].id).toBe('C_NARIN_CHILD');
       // A grouped card opens on click.
       fireEvent.click(within(people[0] as HTMLElement).getByTitle('C_NARIN_PRESENT'));
       expect(openCard().map((a) => a.querySelector('header span[title]')?.getAttribute('title'))).toEqual(['C_NARIN_PRESENT']);
@@ -550,7 +559,6 @@ describe('M1-8 on: the list grouped by person', () => {
   }
 
   it('run B groups by record; the rain station has no group; places and props never group', () => {
-    switchOn();
     show({ glossary: RUN_B.glossary, rows: rowsOf(RUN_B), keysOn: false, lang: 'ko' });
     expect(Array.from(listOf('ko').querySelectorAll('[data-testid^="library-person-"]')).map((p) => p.getAttribute('data-testid'))).toEqual([
       'library-person-C_NARIN_PRETEEN', 'library-person-C_BAEK_EUNHO_PRETEEN',
@@ -570,9 +578,8 @@ describe('M1-8 on: the list grouped by person', () => {
   });
 });
 
-describe('M1-8 independence (OQ-1, OQ-2, M8-A4)', () => {
-  it('M1-8 on does not turn any M0 part on: no "No look stated" mark, no versions block, with the server config absent', () => {
-    switchOn();
+describe('M1-8 non-interference with M0 and M1-7 (revision 8)', () => {
+  it('M1-8 turns no M0 part on: no "No look stated" mark, no versions block, with the server config absent', () => {
     const rows = rowsOf(RUN_A).map((row) => ({ ...row, description: 'shy and quiet' }));
     page.config = null;
     window.localStorage.setItem('language_override', 'ko');
@@ -590,16 +597,28 @@ describe('M1-8 independence (OQ-1, OQ-2, M8-A4)', () => {
     expect(screen.queryAllByTestId(/^identity-same-person-/)).toEqual([]);
   });
 
-  it('every server switch on (M0\'s three included) with M1-8 unset shows nothing of M1-8', () => {
-    const { container } = show({ glossary: richGlossary(RUN_A.glossary), rows: rowsOf(RUN_A), keysOn: true, lang: 'ko' });
-    expect(container.querySelectorAll('[data-testid^="row-role-"], [data-testid^="row-age-"], [data-testid^="row-keywords-"], [data-testid^="library-person-"]').length).toBe(0);
-    expect(screen.getAllByTestId(/^row-no-look-|^identity-same-person-/).length).toBeGreaterThan(0);
+  it('the server\'s switches (M0\'s three, and M1-7\'s once declared in Rc3ServerConfig) do not change what M1-8 shows', () => {
+    const glossary = richGlossary(RUN_A.glossary);
+    const rows = rowsOf(RUN_A);
+    const shown = (keysOn: boolean) => {
+      const { container } = show({ glossary, rows, keysOn, lang: 'ko', sameEntity: keysOn ? sameEntitySuggestions({ glossary, rows }) : undefined });
+      const elements = Array.from(container.querySelectorAll(M18_ELEMENTS)).map((el) => unmountIds(el.outerHTML));
+      const m0 = screen.queryAllByTestId(/^row-no-look-|^identity-same-person-/).length;
+      cleanup();
+      return { elements, m0 };
+    };
+    const off = shown(false);
+    const on = shown(true);
+    expect(off.elements.length).toBeGreaterThan(0);
+    expect(on.elements).toEqual(off.elements);
+    // The M0 parts those switches turn on are there with them on, and not with them off.
+    expect(off.m0).toBe(0);
+    expect(on.m0).toBeGreaterThan(0);
   });
 });
 
-describe('M1-8 on: review follow-ups', () => {
+describe('M1-8: review follow-ups', () => {
   it('a person record with no name is headed in plain words, never by an ID (review L9)', () => {
-    switchOn();
     const glossary = [
       {
         name: '', type: 'CHARACTER', role: 'main',
@@ -624,7 +643,6 @@ describe('M1-8 on: review follow-ups', () => {
   });
 
   it('the keyword line is a list: each keyword is its own item, named by the label (review L7)', () => {
-    switchOn();
     show({ glossary: richGlossary(RUN_A.glossary), rows: rowsOf(RUN_A), keysOn: false, lang: 'ko' });
     const line = screen.getByTestId('row-keywords-C_NARIN_PRESENT');
     const list = line.querySelector('ul')!;

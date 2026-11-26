@@ -22,7 +22,6 @@ import { isFaceHidden } from '@/lib/rc3/rc3Identity';
 import { lookOf } from '@/lib/rc3/sheetLook';
 import { distinctNames, libraryEntries, sameEntityFor, sameEntitySuggestions } from '../utils/sameEntity';
 import { GlossaryFactMarks, GlossaryKeywords } from '../components/GlossaryFacts';
-import { isRc3Step3GlossaryFieldsEnabled } from '@/lib/rc3/step3GlossaryFields';
 import { SeriesJoinLine, SeriesSheetOffer } from '../components/SeriesSheetOffer';
 import { useRc3SeriesAssets } from '../hooks/useRc3SeriesAssets';
 import { offerRowKind } from '@/lib/rc3/rc3SeriesAssets';
@@ -77,10 +76,6 @@ export default function Rc3SheetsStep() {
   // shows. Not everything M0 changed waits for it: the variant hint under the identity panel (rc3_identity_variant_hint)
   // was reworded and shows with identity assets on, whatever this switch says.
   const step3On = Boolean(config?.step3Foundation);
-  // Step 3 M1-8 (S3-103 part a): the glossary's role, age group and keywords on the cards, and one person's versions
-  // grouped in the list. Its own build-time switch, off by default and independent of the server's switches; it changes
-  // what the page shows, never a request.
-  const glossaryFieldsOn = isRc3Step3GlossaryFieldsEnabled();
   const characters = sheets.rows.filter((row) => row.kind === 'character');
   // Audit P1.3: crops and identity records, re-read when a character sheet changes.
   const identity = useRc3Identity(
@@ -170,15 +165,14 @@ export default function Rc3SheetsStep() {
     );
   }
   const nameOf = (row: Rc3SheetRow) => names[`${row.kind}:${row.id}`] ?? row.label;
-  // Step 3 M1-8: from the glossary this page reads (`useRc3Glossary`). The groups are the page's own
-  // (`sameEntitySuggestions`: one glossary person record, from its own version list, never from names), never the sheets
-  // hook's M0-only `sameEntity`. Off, there are no groups and no facts, and the page is as before.
+  // Step 3 M1-8 (S3-103 part a; owner decision of 2026-11-26: always on, no switch): the glossary's role, age group and
+  // keywords on the cards, and one person's versions grouped in the list. From the glossary this page reads
+  // (`useRc3Glossary`); the groups are the page's own (`sameEntitySuggestions`: one glossary person record, from its own
+  // version list, never from names), never the sheets hook's M0-only `sameEntity`. With no glossary, or nothing in it
+  // to show, there are no groups and no facts, and the page is as before. It changes what the page shows, never a request.
   const listEntries =
-    glossaryFieldsOn && activeKind === 'character'
-      ? libraryEntries(tabRows, sameEntitySuggestions({ glossary, rows: sheets.rows }))
-      : null;
-  const glossaryFactsFor = (row: Rc3SheetRow): Rc3GlossaryFacts | null =>
-    glossaryFieldsOn ? glossaryFactsOf(glossary, row.kind, row.id) : null;
+    activeKind === 'character' ? libraryEntries(tabRows, sameEntitySuggestions({ glossary, rows: sheets.rows })) : null;
+  const glossaryFactsFor = (row: Rc3SheetRow): Rc3GlossaryFacts | null => glossaryFactsOf(glossary, row.kind, row.id);
   const keywordsFor = (row: Rc3SheetRow, facts: Rc3GlossaryFacts) => {
     const exclude = [facts.name, nameOf(row)];
     if (row.kind === 'character') {

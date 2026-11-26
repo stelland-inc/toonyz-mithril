@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
- * M1-8 P2 (plan revision 7, section 6.1): the Step 3 page sends exactly the same requests with the M1-8 switch off and
- * on, and nothing can leave the test process while it does.
+ * M1-8 P2 (plan revision 8; revision 7 section 6.1 for the guard): with M1-8 (always on since revision 8), the Step 3
+ * page sends exactly the requests and makes exactly the Firestore service calls it made before M1-8 (the base code),
+ * none of them carries anything M1-8 shows, and nothing can leave the test process while it does.
  *
  * Order of events in this file:
  * 1. `vi.hoisted` installs the network guard (`Rc3SheetsStep.requests.guard.ts`) before any other module is evaluated:
@@ -12,16 +13,16 @@
  *    `src/lib/firestore.ts` load.
  * 3. This file imports nothing from the page's module graph statically (it is `.ts`, so no JSX runtime is injected).
  *    `beforeAll` loads the first order probe, then the page's graph with `await import(...)`, then the last probe.
- * 4. Phases, each with its own hit counter: the backstops' self-check (every backstop triggered on purpose), the image
- *    loading check, then one real run with M1-8 off and one with M1-8 on. Every fail-closed counter is zero in both
- *    runs, and the two runs' request and service-call logs are identical.
+ * 4. Phases, each with its own hit counter: the load phase, the backstops' self-check (every backstop triggered on
+ *    purpose), the image loading check, then one real run of the page. Every fail-closed counter is zero
+ *    in the real run; its requests and service calls are the ones the base code makes (BASE_REQUESTS, BASE_SERVICES,
+ *    taken from a run of the same fixture on the base commit 2cdc34ee, plan revision 8).
  *
  * With M1_8_P2_AUDIT_OUT set, the run also writes the transport audit's raw data (the modules actually loaded, the
- * native module resolutions, the built-ins loaded while the page's graph was evaluated) to that file.
+ * native module resolutions, the built-ins loaded while the page's graph was evaluated) and the run's full request and
+ * service-call logs to that file, for the one-time comparison with the base code.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-
-const SWITCH = 'NEXT_PUBLIC_RC3_STEP3_GLOSSARY_FIELDS_ENABLED';
 
 const env = vi.hoisted(() => {
   const order: string[] = [];
@@ -241,6 +242,7 @@ let React: typeof import('react');
 let App: (props: { projectId: string }) => ReturnType<typeof React.createElement>;
 let resetConfig: () => void;
 let loadPhase: { hits: unknown[]; unexpected: unknown[]; requests: unknown[] };
+let runLog: unknown = null;
 let translate: typeof import('@/lib/i18n')['translate'];
 
 const SERVER_CONFIG = {
@@ -313,7 +315,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   rtl?.cleanup();
-  delete process.env[SWITCH];
   delete process.env.NEXT_PUBLIC_RC3_ENABLED;
   guard.restore();
   if (audit.out) {
@@ -330,6 +331,7 @@ afterAll(async () => {
           promisesShared: guard.promisesShared,
           setupCalls: guard.setupCalls,
           history: guard.history(),
+          runLog,
           evaluated: audit.evaluatedAfterGraph,
           natives: audit.natives,
           builtinsDuringGraph: audit.builtinsDuringGraph,
@@ -491,7 +493,7 @@ describe('M1-8 P2: the backstops reject every attempt (self-check phase)', () =>
 });
 
 /** One real run: mount, open the child's card, press Draw. Returns the recording doubles' logs. */
-async function realRun(name: string, m18: boolean) {
+async function realRun(name: string) {
   const { render, screen, waitFor, within, fireEvent, cleanup, act } = rtl;
   guard.startPhase(name);
   svc.log.length = 0;
@@ -499,8 +501,6 @@ async function realRun(name: string, m18: boolean) {
   guard.setResponder(scriptedReply);
   resetConfig();
   upstream.set(NO_RUN);
-  if (m18) process.env[SWITCH] = 'true';
-  else delete process.env[SWITCH];
   const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
 
   render(React.createElement(App, { projectId: 'p1' }));
@@ -516,12 +516,14 @@ async function realRun(name: string, m18: boolean) {
   fireEvent.click(draw);
   await waitFor(() => expect(svc.log.some((c) => c.name === 'markPropSheetDrawPending')).toBe(true));
   await new Promise((resolve) => setTimeout(resolve, 20));
-  // What M1-8 showed in this run (none with it off): the run really exercised the switch.
-  const m18Shown = document.querySelectorAll(
-    '[data-testid^="row-role-"], [data-testid^="row-age-"], [data-testid^="row-keywords-"], [data-testid^="library-person-"]'
-  ).length;
+  // What M1-8 showed in this run, kind by kind: its role and age marks, its keyword lines and its person groups.
+  const m18Shown = Object.fromEntries(
+    (['row-role', 'row-age', 'row-keywords', 'library-person'] as const).map((kind) => [
+      kind,
+      document.querySelectorAll(`[data-testid^="${kind}-"]`).length,
+    ])
+  );
   cleanup();
-  delete process.env[SWITCH];
   return {
     m18Shown,
     hits: guard.hits(name),
@@ -531,34 +533,56 @@ async function realRun(name: string, m18: boolean) {
   };
 }
 
-describe('M1-8 P2: the same requests with M1-8 off and on', () => {
-  it('two real runs: zero hits on every fail-closed backstop, and identical request and service-call logs', async () => {
-    const off = await realRun('run-off', false);
-    const on = await realRun('run-on', true);
-    for (const run of [off, on]) {
-      expect(run.hits).toEqual([]);
-      expect(run.unexpected).toEqual([]);
-    }
-    // The page's own requests: the config, the identity list (read on mount and again once the sheet rows arrive), and
-    // the Draw request last.
-    const kinds = off.requests.map((c) => `${c.method} ${c.url}`);
-    expect(kinds[0]).toBe('GET /api/rc3-config');
-    expect(kinds.at(-1)).toBe('POST /api/prop-design/orchestrator/submit');
-    expect(kinds.slice(1, -1).length).toBeGreaterThanOrEqual(1);
-    expect(kinds.slice(1, -1).every((k) => k === 'GET /api/rc3-identity?projectId=p1')).toBe(true);
-    expect(off.services.map((c) => c.name)).toContain('getIdConverter');
-    expect(off.services.map((c) => c.name)).toContain('markPropSheetDrawPending');
-    // Not vacuous: M1-8 showed its marks and its person group with the switch on, nothing with it off.
-    expect(off.m18Shown).toBe(0);
-    expect(on.m18Shown).toBeGreaterThan(0);
-    expect(on.requests).toEqual(off.requests);
-    expect(on.services).toEqual(off.services);
-    // P6: no new read. The glossary is read as often (the page's own read and the sheets hook's), and so is every other
-    // service read and listener.
-    const count = (run: typeof off, name: string) => run.services.filter((c) => c.name === name).length;
-    expect(count(off, 'getIdConverter')).toBeGreaterThanOrEqual(2);
-    for (const name of ['getIdConverter', 'getProps', 'getBackgrounds', 'subscribeRc3Voices', 'subscribeToProjectPropDesignJobs', 'getProject']) {
-      expect(count(on, name), name).toBe(count(off, name));
+/** The base code's requests for this run (method and address), in order: a run of this fixture on 2cdc34ee. */
+const BASE_REQUESTS = [
+  'GET /api/rc3-config',
+  'GET /api/rc3-identity?projectId=p1',
+  'GET /api/rc3-identity?projectId=p1',
+  'POST /api/prop-design/orchestrator/submit',
+];
+/** The base code's Firestore service calls for this run, counted by name (same base run). */
+const BASE_SERVICES: Record<string, number> = {
+  getProject: 2,
+  subscribeToProjectPropDesignJobs: 1,
+  subscribeRc3Voices: 1,
+  getIdConverter: 2,
+  getProps: 1,
+  getBackgrounds: 1,
+  markPropSheetDrawPending: 1,
+};
+
+describe('M1-8 P2: the page with M1-8 sends what it sent before M1-8', () => {
+  it('a real run: zero hits on every fail-closed backstop; the requests and service calls of the base code', async () => {
+    const run = await realRun('run');
+    runLog = { m18Shown: run.m18Shown, requests: run.requests, services: run.services };
+    expect(run.hits).toEqual([]);
+    expect(run.unexpected).toEqual([]);
+    // Not vacuous (review L-1): every kind of M1-8 element showed in this run. The fixture: Mina's two versions (role
+    // and age on both, keywords on both) form one person group, and the cafe has a keyword.
+    expect(run.m18Shown).toEqual({ 'row-role': 2, 'row-age': 2, 'row-keywords': 3, 'library-person': 1 });
+    // No new request, and the same requests in the same order: the config, the identity list (read on mount and again
+    // once the sheet rows arrive), and the Draw request last.
+    expect(run.requests.map((c) => `${c.method} ${c.url}`)).toEqual(BASE_REQUESTS);
+    // P6: no new read. Every Firestore service call, the glossary reads (the page's own and the sheets hook's)
+    // included, is made as often as in the base code.
+    const counts: Record<string, number> = {};
+    for (const c of run.services) counts[c.name] = (counts[c.name] ?? 0) + 1;
+    expect(counts).toEqual(BASE_SERVICES);
+    // Review M-1: nothing M1-8 shows reaches a request body or a service call's arguments: none of the glossary's
+    // keywords, raw role or age values, or the words the page shows for them, in either language. (The base run's logs
+    // contain none of them either.)
+    const { stageKey } = await import('@/lib/rc3/voiceStages');
+    const shownWords = (['ko', 'en'] as const).flatMap((lang) => [
+      translate('rc3_sheets_role_main', lang),
+      translate(stageKey('young_adult'), lang),
+      translate(stageKey('young_child'), lang),
+      translate('rc3_sheets_keywords', lang),
+      translate('rc3_sheets_glossary_fact_hint', lang),
+      translate('rc3_sheets_person_group_hint', lang),
+    ]);
+    const sent = JSON.stringify({ requests: run.requests, services: run.services });
+    for (const value of ['umbrella', 'student', 'coffee', 'young_adult', 'young_child', '"main"', ...shownWords]) {
+      expect(sent.includes(value), value).toBe(false);
     }
     // The Firebase SDK was only set up, never asked to read, listen or write (review L2: the exact list).
     expect(guard.setupCalls.map((c) => `${c.module}.${c.fn}`)).toEqual([

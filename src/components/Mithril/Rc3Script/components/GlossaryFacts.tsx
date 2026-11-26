@@ -7,7 +7,7 @@ import type { Rc3GlossaryFacts } from '../utils/sheets';
 
 /**
  * Step 3 M1-8 (S3-103 part a): what the story glossary says about a card, shown for information only. Nothing here is
- * sent anywhere; the page shows it only while the M1-8 switch is on.
+ * sent anywhere.
  */
 
 const ROLE_KEYS: Record<NonNullable<Rc3GlossaryFacts['role']>, TranslationKey> = {
