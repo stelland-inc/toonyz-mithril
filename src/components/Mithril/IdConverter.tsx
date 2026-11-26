@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import Image from "next/image";
 import { nanoid } from "nanoid";
 import { Upload, Loader2, Download, RotateCcw, BookOpen, FileText, Check, CheckCircle2, Settings2, Replace, ArrowRight, Sparkles, Type, FileUp } from "lucide-react";
 import { Button, ConfirmDialog, Field, NumberStepper, SegmentedControl, Select, Spinner, Textarea, cn } from "@/ui";
@@ -29,19 +28,17 @@ import {
 } from "./services/firestore";
 import type {
   ChapterFile,
-  ConvertedChapter,
+  IdConverterDocument,
   IdConverterEntity,
-  IdConverterChunk,
-  IdConverterStep,
   PipelineSettings,
   UpdateIdConverterInput,
-  UploadType,
 } from "./services/firestore/types";
 import { ProcessingView, type BatchRecovery } from "./IdConverter/ProcessingView";
 import { JobErrorDetails, type JobErrorDetail } from "./IdConverter/JobErrorDetails";
 import { useIdConverterOrchestrator, IdConverterJobUpdate } from "./IdConverter/hooks/useIdConverterOrchestrator";
 import { joinConvertedText, loadConvertedText } from "./IdConverter/idConverterChunks";
 import { fetchNoStore } from "./IdConverter/fetchNoStore";
+import { parseProjectFile, type ProjectState } from "./IdConverter/projectFile";
 import { syncConversionOutputs as writeConversionOutputs } from "./storySetup/conversionOutputs";
 import {
   addFiles,
@@ -80,84 +77,6 @@ import {
 import { useAutosave } from "./IdConverter/useAutosave";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
-
-// Sample files from UploadManager.
-// The names are the Korean web novels' own titles — content, not UI chrome — and they have to
-// match the filenames in public/samples. Translating them would break the lookup and mislabel
-// the work. Same list, same reason, in UploadManager.tsx.
-/* eslint-disable mithril/no-raw-hangul */
-const SAMPLE_FILES = [
-  {
-    name: "내 딸이 검술천재",
-    path: "/samples/내 딸이 검술천재.txt",
-    thumbnail: "/samples/thumbnails/내 딸이 검술 천재.webp",
-  },
-  {
-    name: "레벨업하는 무신님",
-    path: "/samples/레벨업하는 무신님.txt",
-    thumbnail: "/samples/thumbnails/레벨업하는 무신님.webp",
-  },
-  {
-    name: "리더 -읽는 자-",
-    path: "/samples/리더 -읽는 자-.txt",
-    thumbnail: "/samples/thumbnails/리더-읽는 자.webp",
-  },
-  {
-    name: "마성의 신입사원",
-    path: "/samples/마성의 신입사원 1~50.txt",
-    thumbnail: "/samples/thumbnails/마성의 신입사원.jpg",
-  },
-  {
-    name: "맛있는 스캔들",
-    path: "/samples/맛있는 스캔들 1~50.txt",
-    thumbnail: "/samples/thumbnails/맛있는 스캔들.jpg",
-  },
-  {
-    name: "손님(개정판)",
-    path: "/samples/손님(개정판).txt",
-    thumbnail: "/samples/thumbnails/손님.jpg",
-  },
-  {
-    name: "언니의 인생을 연기중입니다.",
-    path: "/samples/언니의 인생을 연기중입니다..txt",
-    thumbnail: "/samples/thumbnails/언니의인생을연기중입니다.jpg",
-  },
-  {
-    name: "이세계의 정령사가 되었다",
-    path: "/samples/이세계의 정령사가 되었다.txt",
-    thumbnail: "/samples/thumbnails/이세계의 정령사가 되었다.webp",
-  },
-  {
-    name: "전생의 프로",
-    path: "/samples/전생의 프로1-40.txt",
-    thumbnail: "/samples/thumbnails/전생의 프로가 꿀 빠는 법.webp",
-  },
-  {
-    name: "주인공들이 동물센터로 쳐들어왔다",
-    path: "/samples/주인공들이 동물센터로 쳐들어왔다.txt",
-    thumbnail: "/samples/thumbnails/주인공들이 동물센터로 쳐들어왔다.jpg",
-  },
-];
-/* eslint-enable mithril/no-raw-hangul */
-
-interface ProjectState {
-  fileName: string;
-  originalFullText: string;
-  fileUri?: string;
-  glossary: IdConverterEntity[];
-  chunks: IdConverterChunk[];
-  /** Joined converted text fetched from S3 (#895); empty for legacy inline-chunk docs. */
-  convertedText?: string;
-  currentStep: IdConverterStep;
-  uploadType?: 'novel' | 'chapter';
-  batchJobId?: string;
-  batchRetryCount?: number;
-  /** Single Chapter (#1035): the stored files in row order, and what the last analysis used. */
-  chapters?: ChapterFile[];
-  analyzedChapterIds?: string[];
-  analyzedUploadType?: UploadType;
-  convertedChapters?: ConvertedChapter[];
-}
 
 // Reads/writes the chapter artifacts for syncChapterOutputs (#1035).
 const chapterSyncDeps: ChapterSyncDeps = {
@@ -262,6 +181,10 @@ function IdConverterStage() {
   uploadTypeRef.current = uploadType;
 
   const [state, setState] = useState<ProjectState>(INITIAL_STATE);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const appliedTextRef = useRef(state.originalFullText);
+  appliedTextRef.current = state.originalFullText;
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [loadingStatus, setLoadingStatus] = useState("");
@@ -269,7 +192,6 @@ function IdConverterStage() {
   // Diagnostics behind the error banner's disclosure; see JobErrorDetails.
   const [errorDetail, setErrorDetail] = useState<JobErrorDetail | null>(null);
   const [dragActive, setDragActive] = useState(false);
-  const [selectedFile, setSelectedFile] = useState<string>("");
   const [glossaryJobId, setGlossaryJobId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -891,13 +813,55 @@ function IdConverterStage() {
   );
 
   /**
+   * #1063: put a new story text and its doc in place, or neither. The applied story's file has a fixed address
+   * (source.txt), so the upload already replaces it: when `write` fails, the old text is put back.
+   * `appliedText`: the applied story as the screen showed it before the caller changed anything, used when the stored
+   * copy cannot be read. Taken by the caller, not from `appliedTextRef`, which already holds the new text once the
+   * screen shows it.
+   */
+  const replaceStoredStory = useCallback(
+    async (
+      text: string,
+      existingDoc: IdConverterDocument | null,
+      appliedText: string,
+      write: (textFileUrl: string) => Promise<void>
+    ): Promise<void> => {
+      let oldText = existingDoc?.originalFullText ?? "";
+      if (existingDoc?.textFileUrl) {
+        try {
+          oldText = await fetchStoredText(existingDoc.textFileUrl);
+        } catch (err) {
+          // An unreadable old story must not stop the producer from replacing it.
+          console.warn("[IdConverter] Could not read the current story before replacing it:", err);
+          oldText = appliedText;
+        }
+      }
+      const textFileUrl = await uploadStoryText(text, "id-converter");
+      try {
+        await write(textFileUrl);
+      } catch (err) {
+        if (existingDoc && oldText) {
+          await uploadStoryText(oldText, "id-converter").catch((restoreErr) =>
+            console.error("[IdConverter] Failed to put the current story's file back:", restoreErr)
+          );
+        }
+        throw err;
+      }
+    },
+    [fetchStoredText, uploadStoryText]
+  );
+
+  /**
    * Apply a story: from now on it is the source the script and every later step are built from.
    * (This is the old ".txt" branch of processFile.) It stamps the IdConverter doc with the text's
    * digest (`sourceRevision`, the same SHA-256 RC3 runs record) and the revision it replaces, keeps
-   * the glossary version counter running instead of restarting it, and clears the old story's split
-   * at once, since those episodes were cut from the old text. Nothing made by later steps is
+   * the glossary version counter running instead of restarting it, and clears the old story's split,
+   * since those episodes were cut from the old text. Nothing made by later steps is
    * deleted: each RC3 script carries the digest of the text it was written from, so it shows as
    * outdated rather than being used for the new story.
+   *
+   * #1063: nothing downstream is cleared until the new story is stored. A failure before that leaves
+   * the applied story, its episodes and its chapter text as they were, and shows it again.
    */
   const applyStoryText = useCallback(
     async (text: string, name: string): Promise<boolean> => {
@@ -916,8 +880,9 @@ function IdConverterStage() {
       setLoadingStatus(t("id_converter_status_uploading"));
       glossaryJobIdRef.current = null;
       setGlossaryJobId(null);
-      setSelectedFile("");
 
+      const shownBefore = stateRef.current;
+      let stored = false;
       try {
         // Snapshot the glossary about to be overwritten so the completion handler
         // can diff and warn if this rerun drops a location a background uses.
@@ -940,31 +905,29 @@ function IdConverterStage() {
           currentStep: "upload",
           uploadType: uploadTypeRef.current,
         });
+        await replaceStoredStory(text, existingDoc, shownBefore.originalFullText, async (textFileUrl) => {
+          // Save initial state to Firestore (with S3 URL, not the actual text: Firestore has a 1MB limit)
+          setLoadingStatus(t("id_converter_status_submitting"));
+          await saveIdConverter(currentProjectId, {
+            fileName: name,
+            textFileUrl,
+            glossary: [],
+            chunks: [],
+            currentStep: "upload", // Will be updated to "analysis" when job completes
+            uploadType: uploadTypeRef.current,
+            sourceRevision,
+            previousSourceRevision: existingDoc?.sourceRevision ?? null,
+            ...(existingDoc?.glossaryVersion !== undefined ? { glossaryVersion: existingDoc.glossaryVersion } : {}),
+            // #1035 D12: saveIdConverter overwrites the doc; the Single Chapter files stay stored.
+            ...(existingDoc?.chapters?.length ? { chapters: existingDoc.chapters } : {}),
+          });
+        });
+        stored = true;
+
         await clearStorySplit();
-        // Audit F10a (RC3): the chapter text was prepared from the story being replaced. Removing it now means the
+        // Audit F10a (RC3): the chapter text was prepared from the story just replaced. Removing it means the
         // Script step reads nothing until the new story is prepared, never the old story's text.
         if (isRc3Ref.current) await deleteChapter(currentProjectId);
-
-        // Upload text to S3 first (to avoid Firestore 1MB limit)
-        const textFileUrl = await uploadStoryText(text, "id-converter");
-
-        // Save initial state to Firestore (with S3 URL, not the actual text)
-        setLoadingStatus(t("id_converter_status_submitting"));
-        await saveIdConverter(currentProjectId, {
-          fileName: name,
-          textFileUrl,
-          glossary: [],
-          chunks: [],
-          currentStep: "upload", // Will be updated to "analysis" when job completes
-          uploadType: uploadTypeRef.current,
-          sourceRevision,
-          previousSourceRevision: existingDoc?.sourceRevision ?? null,
-          ...(existingDoc?.glossaryVersion !== undefined ? { glossaryVersion: existingDoc.glossaryVersion } : {}),
-        });
-        // #1035 D12: saveIdConverter overwrites the doc; the Single Chapter files stay stored.
-        if (existingDoc?.chapters?.length) {
-          await updateIdConverter(currentProjectId, { chapters: existingDoc.chapters });
-        }
 
         // Submit glossary analysis job via orchestrator
         setLoadingStatus(t("id_converter_status_analyzing"));
@@ -985,13 +948,14 @@ function IdConverterStage() {
         return true;
       } catch (err) {
         console.error("Error processing file:", err);
+        if (!stored) setState(shownBefore);
         setError(err instanceof Error ? err.message : t("id_converter_process_failed"));
         setIsLoading(false);
         setLoadingStatus("");
         return false;
       }
     },
-    [currentProjectId, t, submitGlossaryJob, cancelInFlightJobs, clearStorySplit, uploadStoryText]
+    [currentProjectId, t, submitGlossaryJob, cancelInFlightJobs, clearStorySplit, replaceStoredStory]
   );
 
   // ── Pending story (a new story chosen but not applied) ────────────────────────────────────────
@@ -1008,8 +972,6 @@ function IdConverterStage() {
   const hasAppliedStory = state.currentStep !== "upload" || !!state.fileName || !!state.originalFullText;
   const hasAppliedStoryRef = useRef(hasAppliedStory);
   hasAppliedStoryRef.current = hasAppliedStory;
-  const appliedTextRef = useRef(state.originalFullText);
-  appliedTextRef.current = state.originalFullText;
 
   useEffect(() => {
     if (!currentProjectId) return;
@@ -1118,68 +1080,93 @@ function IdConverterStage() {
 
   // Set once syncConversionOutputs exists (it is declared further down).
   const syncConversionOutputsRef = useRef<
-    ((opts: { destructive: boolean; convertedText?: string; uploadType?: "novel" | "chapter" }) => Promise<void>) | null
+    ((opts: { destructive: boolean; convertedText?: string; fileName?: string; uploadType?: "novel" | "chapter" }) => Promise<void>) | null
   >(null);
 
-  /** A saved project file (.json): restores a whole Story setup at once. */
+  /**
+   * A saved project file (.json): restores a whole Story setup at once. #1063: the file is checked before
+   * anything is touched, and nothing on screen or downstream changes until the loaded story is stored.
+   */
   const loadProjectFile = useCallback(
     async (file: File) => {
       if (!currentProjectId) return;
-      await cancelInFlightJobs();
-      setIsLoading(true);
       setError(null);
       setErrorDetail(null);
+      let loadedState: ProjectState | null;
+      try {
+        loadedState = parseProjectFile(await file.text());
+      } catch (err) {
+        console.error("[IdConverter] Failed to read the project file:", err);
+        setError(t("id_converter_load_failed"));
+        return;
+      }
+      if (!loadedState) {
+        setError(t("id_converter_invalid_json"));
+        return;
+      }
+
+      await cancelInFlightJobs();
+      setIsLoading(true);
       setLoadingStatus(t("id_converter_status_uploading"));
       glossaryJobIdRef.current = null;
       setGlossaryJobId(null);
       const rc3 = isRc3Ref.current;
       try {
-        const loadedState = JSON.parse(await file.text()) as ProjectState;
+        const { originalFullText } = loadedState;
+        const loadedConverted = loadedState.convertedText || joinConvertedText(loadedState.chunks);
+        const preparedLoad = rc3 && loadedState.currentStep === "completed" && !!loadedConverted;
+        const existingDoc = await getIdConverter(currentProjectId);
+        const sourceRevision = await sha256Hex(originalFullText);
+        const chapters = existingDoc?.chapters;
+        await replaceStoredStory(originalFullText, existingDoc, stateRef.current.originalFullText, async (textFileUrl) => {
+          // Audit N6 (RC3): the prepared text is stored too, at its own new address, as a prepared story's is (#895).
+          // The doc alone (chunks without their text) reads back as no prepared text after a reload. Stored before the
+          // doc, so a failed upload never leaves a story marked prepared without its text.
+          const prepared = preparedLoad ? await storeText(loadedConverted, "id-converter-prepared") : null;
+          // Save to Firestore (with S3 URL, not the actual text)
+          await saveIdConverter(currentProjectId, {
+            fileName: loadedState.fileName,
+            textFileUrl,
+            fileUri: loadedState.fileUri,
+            glossary: loadedState.glossary,
+            chunks: loadedState.chunks,
+            currentStep: loadedState.currentStep,
+            uploadType: loadedState.uploadType,
+            sourceRevision,
+            previousSourceRevision: existingDoc?.sourceRevision ?? null,
+            ...(existingDoc?.glossaryVersion !== undefined ? { glossaryVersion: existingDoc.glossaryVersion } : {}),
+            ...(chapters?.length ? { chapters } : {}),
+            ...(prepared ? { convertedTextUrl: prepared.url, convertedTextKey: prepared.key } : {}),
+          });
+        });
+
+        // Audit F10b (RC3): the split and the chapter text were cut from the story this file replaced. They are
+        // rebuilt from the loaded story below (or, for a novel, by "Create episodes"), not by the on-load check.
+        if (rc3) reconciledProjectRef.current = currentProjectId;
+        setState({ ...loadedState, chapters });
+        if (loadedState.uploadType) setUploadType(loadedState.uploadType);
         if (rc3) {
-          // Audit F10b (RC3): the split and the chapter text were cut from the story this file replaces. They are
-          // rebuilt from the loaded story below (or, for a novel, by "Create episodes"), not by the on-load check.
-          reconciledProjectRef.current = currentProjectId;
           await clearStorySplit();
           await deleteChapter(currentProjectId);
         }
-        setState(loadedState);
-        // Upload text to S3 first (to avoid Firestore 1MB limit)
-        const textFileUrl = await uploadStoryText(loadedState.originalFullText, "id-converter");
-        const loadedConverted = loadedState.convertedText || joinConvertedText(loadedState.chunks ?? []);
-        const preparedLoad = rc3 && loadedState.currentStep === "completed" && !!loadedConverted;
-        // Audit N6 (RC3): the prepared text is stored too, at its own new address, as a prepared story's is (#895).
-        // The doc alone (chunks without their text) reads back as no prepared text after a reload. Stored before the
-        // doc, so a failed upload never leaves a story marked prepared without its text.
-        const prepared = preparedLoad ? await storeText(loadedConverted, "id-converter-prepared") : null;
-        // Save to Firestore (with S3 URL, not the actual text)
-        await saveIdConverter(currentProjectId, {
-          fileName: loadedState.fileName,
-          textFileUrl,
-          fileUri: loadedState.fileUri,
-          glossary: loadedState.glossary,
-          chunks: loadedState.chunks,
-          currentStep: loadedState.currentStep,
-          uploadType: loadedState.uploadType,
-          sourceRevision: await sha256Hex(loadedState.originalFullText || ""),
-          ...(prepared ? { convertedTextUrl: prepared.url, convertedTextKey: prepared.key } : {}),
-        });
-        if (loadedState.uploadType) setUploadType(loadedState.uploadType);
         if (preparedLoad) {
           await syncConversionOutputsRef.current?.({
             destructive: true,
             convertedText: loadedConverted,
+            fileName: loadedState.fileName,
             uploadType: loadedState.uploadType ?? uploadTypeRef.current ?? "novel",
           });
           await refreshStorySplit();
         }
-      } catch {
-        setError(t("id_converter_invalid_json"));
+      } catch (err) {
+        console.error("[IdConverter] Failed to load the project file:", err);
+        setError(err instanceof Error ? err.message : t("id_converter_load_failed"));
       } finally {
         setIsLoading(false);
         setLoadingStatus("");
       }
     },
-    [currentProjectId, cancelInFlightJobs, uploadStoryText, storeText, setUploadType, t, clearStorySplit, refreshStorySplit]
+    [currentProjectId, cancelInFlightJobs, replaceStoredStory, storeText, setUploadType, t, clearStorySplit, refreshStorySplit]
   );
 
   // Process uploaded file
@@ -1214,115 +1201,6 @@ function IdConverterStage() {
       await submitStoryText(text, name, "file");
     },
     [currentProjectId, t, loadProjectFile, submitStoryText]
-  );
-
-  // Handle sample file selection using async job orchestrator
-  const handleFileSelect = useCallback(
-    async (file: (typeof SAMPLE_FILES)[0]) => {
-      if (!currentProjectId) {
-        setError(t("id_converter_no_project"));
-        return;
-      }
-
-      // Same as processFile: stop any conversion still writing into this doc.
-      await cancelInFlightJobs();
-
-      // Sample files are always treated as 'novel' type
-      setUploadType('novel');
-
-      // Reset all states for new upload
-      setSelectedFile(file.path);
-      setError(null);
-      setErrorDetail(null);
-      setIsLoading(true);
-      setLoadingStatus(t("id_converter_status_loading_file"));
-      glossaryJobIdRef.current = null;
-      setGlossaryJobId(null);
-
-      try {
-        const response = await fetch(file.path);
-        if (!response.ok) {
-          throw new Error("Failed to load file");
-        }
-        const text = await response.text();
-
-        // Same snapshot as the upload path (#768 / B2-d): loading a sample also
-        // reruns the glossary and can drop a location a background resolves to.
-        const existingDoc = await getIdConverter(currentProjectId);
-        // Audit F1: only RC3 asks whether the sample is the story the glossary was made from.
-        const sameStory =
-          !isRc3Ref.current ||
-          (!!existingDoc?.sourceRevision && existingDoc.sourceRevision === (await sha256Hex(text)));
-        prevGlossaryRef.current =
-          existingDoc?.glossary && existingDoc.glossary.length > 0
-            ? { glossary: existingDoc.glossary, sameStory }
-            : null;
-
-        // Immediately clear old state (keep text in local state for UI)
-        setState({
-          fileName: file.name,
-          originalFullText: text,
-          glossary: [],
-          chunks: [],
-          currentStep: "upload",
-          uploadType: 'novel', // Sample files are always novels
-          chapters: existingDoc?.chapters,
-        });
-
-        // Upload text to S3 first (to avoid Firestore 1MB limit)
-        setLoadingStatus(t("id_converter_status_uploading"));
-        const s3Response = await fetch("/api/mithril/s3/text", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ projectId: currentProjectId, text }),
-        });
-        const s3Data = await s3Response.json();
-        if (!s3Response.ok || !s3Data.success) {
-          throw new Error(s3Data.error || "Failed to upload text to S3");
-        }
-        const textFileUrl = s3Data.url;
-
-        // Save initial state to Firestore (with S3 URL, not the actual text)
-        setLoadingStatus(t("id_converter_status_submitting"));
-        await saveIdConverter(currentProjectId, {
-          fileName: file.name,
-          textFileUrl,
-          glossary: [],
-          chunks: [],
-          currentStep: "upload",
-          uploadType: 'novel', // Sample files are always novels
-        });
-        if (existingDoc?.chapters?.length) {
-          await updateIdConverter(currentProjectId, { chapters: existingDoc.chapters });
-        }
-
-        // Submit glossary analysis job via orchestrator
-        setLoadingStatus(t("id_converter_status_analyzing"));
-        const result = await submitGlossaryJob({});
-
-        if (!result.success) {
-          throw new Error(result.error || "Failed to submit glossary job");
-        }
-
-        // Store job ID for tracking (both ref and state)
-        glossaryJobIdRef.current = result.jobId || null;
-        setGlossaryJobId(result.jobId || null);
-
-        // Save jobId to Firestore so it persists across page navigations
-        if (result.jobId) {
-          await updateIdConverter(currentProjectId, { glossaryJobId: result.jobId });
-        }
-
-        // Job is now running in background - UI will update via Firestore subscription
-      } catch (err) {
-        console.error("Error loading file:", err);
-        setError(err instanceof Error ? err.message : t("id_converter_load_failed"));
-        setSelectedFile("");
-        setIsLoading(false);
-        setLoadingStatus("");
-      }
-    },
-    [currentProjectId, submitGlossaryJob, setUploadType, cancelInFlightJobs, t]
   );
 
   // Drag and drop handlers
@@ -1598,7 +1476,6 @@ function IdConverterStage() {
       setLoadingStatus(t("id_converter_status_submitting"));
       glossaryJobIdRef.current = null;
       setGlossaryJobId(null);
-      setSelectedFile("");
 
       try {
         const stored = await persistRows(inputRows);
@@ -1704,7 +1581,7 @@ function IdConverterStage() {
    * studio runs the same rebuild when the story is prepared while this page is closed).
    */
   const syncConversionOutputs = useCallback(
-    async (opts: { destructive: boolean; convertedText?: string; replaceSplit?: boolean; uploadType?: 'novel' | 'chapter' }) => {
+    async (opts: { destructive: boolean; convertedText?: string; fileName?: string; replaceSplit?: boolean; uploadType?: 'novel' | 'chapter' }) => {
       if (!currentProjectId) return;
 
       const convertedText =
@@ -1743,7 +1620,7 @@ function IdConverterStage() {
       try {
         await writeConversionOutputs(currentProjectId, {
           convertedText,
-          fileName: state.fileName,
+          fileName: opts.fileName ?? state.fileName,
           uploadType: effectiveUploadType,
           destructive: opts.destructive,
           replaceSplit: opts.replaceSplit,
@@ -1943,6 +1820,7 @@ function IdConverterStage() {
   // Audit RC3-03: switching a novel that has episodes to one chapter replaces them with one part, so ask first.
   const [confirmChapterSwitch, setConfirmChapterSwitch] = useState(false);
   const handleUploadTypeChange = useCallback(async (type: 'novel' | 'chapter') => {
+    const fromChapter = uploadType === "chapter";
     setUploadType(type);
 
     // Audit P1.7 (UX-01): saved on the click, file or not, so a reload or the conversion cannot
@@ -1955,13 +1833,18 @@ function IdConverterStage() {
         // date now, not at the next load, and show the result.
         if (state.currentStep === "completed") {
           await syncConversionOutputs({ destructive: false, replaceSplit: type === "chapter", uploadType: type });
+          // #1063: a one-chapter story's single part is not a novel's episodes. It is removed, so the producer
+          // cuts them with "Create episodes". (A project from before #1035 does not read as stale here.)
+          if (type === "novel" && fromChapter && (await getStorySplits(currentProjectId))?.parts?.length === 1) {
+            await clearStorySplit();
+          }
           await refreshStorySplit();
         }
       } catch (err) {
         console.error("Error saving uploadType to Firestore:", err);
       }
     }
-  }, [currentProjectId, setUploadType, state.currentStep, syncConversionOutputs, refreshStorySplit]);
+  }, [currentProjectId, uploadType, setUploadType, state.currentStep, syncConversionOutputs, clearStorySplit, refreshStorySplit]);
 
   // Reset (two scopes, chosen in ResetSetupDialog). Neither deletes anything a later step made.
   const [resetOpen, setResetOpen] = useState(false);
@@ -1978,7 +1861,6 @@ function IdConverterStage() {
       // its split. Video settings are kept; scripts are kept and read as made from an earlier story.
       await cancelInFlightJobs();
       setState(INITIAL_STATE);
-      setSelectedFile("");
       setError(null);
       setErrorDetail(null);
       setNotice(null);
@@ -2581,44 +2463,6 @@ function IdConverterStage() {
           <ArrowRight aria-hidden />
         </Button>
       </section>
-
-      {/* Thumbnail Grid Selection (kept hidden, as before) */}
-      <div hidden>
-        <label className="mb-3 block text-sm font-medium text-ink-muted">{t("upload_select_label")}</label>
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-          {SAMPLE_FILES.map((file) => (
-            <button
-              key={file.path}
-              onClick={() => handleFileSelect(file)}
-              disabled={isLoading}
-              className={cn(
-                "group relative overflow-hidden rounded-lg border-2 transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50",
-                selectedFile === file.path ? "border-brand-strong ring-2 ring-brand-strong/50" : "border-line hover:border-brand-strong"
-              )}
-            >
-              <div className="relative aspect-[3/4]">
-                <Image
-                  src={file.thumbnail}
-                  alt={file.name}
-                  fill
-                  className="object-cover"
-                  sizes="(max-width: 640px) 50vw, (max-width: 768px) 33vw, (max-width: 1024px) 25vw, 20vw"
-                />
-                {selectedFile === file.path && (
-                  <div className="absolute inset-0 flex items-center justify-center bg-brand/20">
-                    <div className="rounded-full bg-brand p-2">
-                      <CheckCircle2 className="size-6 text-white" />
-                    </div>
-                  </div>
-                )}
-              </div>
-              <div className="bg-surface-raised p-2">
-                <p className="truncate text-center text-xs font-medium text-ink">{file.name}</p>
-              </div>
-            </button>
-          ))}
-        </div>
-      </div>
 
       <ConfirmDeleteDialog
         open={!!glossaryWarning && glossaryWarning.canRevert}
