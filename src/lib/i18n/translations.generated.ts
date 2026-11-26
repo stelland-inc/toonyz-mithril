@@ -858,6 +858,7 @@ export const TRANSLATIONS = {
   id_converter_select_placeholder: { ko: "선택하세요", en: "Choose" },
   id_converter_settings_saved: { ko: "저장됨", en: "Saved" },
   id_converter_splitting: { ko: "회차로 나누는 중...", en: "Splitting into episodes..." },
+  id_converter_cancel_split: { ko: "취소", en: "Cancel" },
   id_converter_regenerate_split: { ko: "다시 나누기", en: "Split again" },
   id_converter_generate_story_adaptation: { ko: "회차 만들기", en: "Create episodes" },
   id_converter_split_result: { ko: "원작을 나눈 결과", en: "How your story is split" },

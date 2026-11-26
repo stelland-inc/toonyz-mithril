@@ -45,7 +45,6 @@ import {
   subscribeToPipelineSettings,
   getStorySplits,
   saveStorySplits,
-  deleteStorySplits,
   updateStorySplitsJobId,
   recordPromptProvenance,
   saveCharacterSheetSettings,
@@ -110,6 +109,11 @@ import { sortPendingDatasets } from "./utils/sortPendingDatasets";
 import { FINAL_SHOT_FIELD_PATH, applyClipFieldEdit, applySourceKoEdit, buildSoraVideoPrompt, invalidatesFinalShot, patchPartClip, planClipWrites } from "./utils/clipPromptPatch";
 import { useDirectionAnalysisSubscription } from "./hooks/useDirectionAnalysisSubscription";
 import { useStorySplitterSubscription } from "./hooks/useStorySplitterSubscription";
+import {
+  abandonStorySplitJob,
+  restoreStorySplitJob,
+  useStorySplitJobControl,
+} from "./hooks/useStorySplitJobControl";
 import { useStoryboardSubscription } from "./hooks/useStoryboardSubscription";
 import { buildCharacterSourceFacts, type CharacterSourceFacts } from "./shared/characterSourceFacts";
 
@@ -374,6 +378,8 @@ interface MithrilContextProps {
   storySplitter: StorySplitterState;
   startStorySplit: (text: string, guidelines: string, numParts: number, options?: StorySplitOptions) => Promise<void>;
   clearStorySplit: () => void;
+  /** Stop the split in progress; nothing it produces is kept (#1062). */
+  cancelStorySplit: () => Promise<void>;
   /** Re-read the saved split into context (after Story setup changed the split doc directly). */
   refreshStorySplit: () => Promise<void>;
 
@@ -649,6 +655,13 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   const storySplitterJobIdRef = useRef<string | null>(null);
   const [lastStorySplitterJobId, setLastStorySplitterJobId] = useState<string | null>(null);
   const storySplitterPendingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { beginStorySplitRun, trackStorySplitJob, cancelStorySplit, discardStorySplit } = useStorySplitJobControl({
+    currentProjectId,
+    storySplitterJobIdRef,
+    storySplitterPendingTimeoutRef,
+    setStorySplitter,
+    setStorySplitterJobId,
+  });
 
   // Story Adaptation state (Stage 4a)
   const [storyAdaptation, setStoryAdaptation] = useState<StoryAdaptationState>({
@@ -851,44 +864,15 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         setStageResults(prev => ({ ...prev, 2: splitResult }));
         if (storySplitsData.jobId) setLastStorySplitterJobId(storySplitsData.jobId);
       } else if (storySplitsData?.jobId) {
-        storySplitterJobIdRef.current = storySplitsData.jobId;
-        setStorySplitterJobId(storySplitsData.jobId);
         setLastStorySplitterJobId(storySplitsData.jobId);
-        setStorySplitter(prev => ({ ...prev, isLoading: true, error: null }));
-        try {
-          const response = await fetch(`/api/story-splitter/orchestrator/status?jobId=${storySplitsData.jobId}`);
-          if (!response.ok) {
-            storySplitterJobIdRef.current = null;
-            setStorySplitterJobId(null);
-            setStorySplitter(prev => ({ ...prev, isLoading: false, error: null }));
-          } else {
-            const jobStatus = await response.json();
-            if (jobStatus.status === "completed" && jobStatus.parts) {
-              storySplitterJobIdRef.current = null;
-              setStorySplitterJobId(null);
-              setStorySplitter({ isLoading: false, error: null, result: { parts: jobStatus.parts } });
-              setStageResults(prev => ({ ...prev, 2: { parts: jobStatus.parts } }));
-            } else if (jobStatus.status === "failed") {
-              storySplitterJobIdRef.current = null;
-              setStorySplitterJobId(null);
-              setStorySplitter(prev => ({ ...prev, isLoading: false, error: jobStatus.error || "Story splitting failed" }));
-            } else if (jobStatus.status === "pending") {
-              const createdAt = jobStatus.createdAt ? new Date(jobStatus.createdAt).getTime() : 0;
-              const ageMs = Date.now() - createdAt;
-              if (ageMs > 45_000) {
-                try { await fetch(`/api/story-splitter/orchestrator/cancel?jobId=${storySplitsData.jobId}`, { method: "POST" }); } catch { /* best effort */ }
-                storySplitterJobIdRef.current = null;
-                setStorySplitterJobId(null);
-                setStorySplitter(prev => ({ ...prev, isLoading: false, error: "A previous job timed out in queue. The backend worker may be unavailable. Please try again." }));
-              }
-            }
-          }
-        } catch (statusErr) {
-          console.error("[MithrilContext] Error fetching story splitter job status:", statusErr);
-          storySplitterJobIdRef.current = null;
-          setStorySplitterJobId(null);
-          setStorySplitter(prev => ({ ...prev, isLoading: false, error: null }));
-        }
+        await restoreStorySplitJob({
+          projectId: currentProjectId,
+          jobId: storySplitsData.jobId,
+          storySplitterJobIdRef,
+          trackStorySplitJob,
+          setStorySplitter,
+          setStageResults,
+        });
       }
 
       // Parallel: all independent stage loaders
@@ -1067,7 +1051,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     } finally {
       setIsLoading(false);
     }
-  }, [currentProjectId, normalizeStageForPipeline]);
+  }, [currentProjectId, normalizeStageForPipeline, trackStorySplitJob]);
 
   // Load data when projectId changes
   useEffect(() => {
@@ -1227,6 +1211,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       return;
     }
 
+    const isOvertaken = beginStorySplitRun();
     setStorySplitter({
       isLoading: true,
       error: null,
@@ -1253,6 +1238,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
             parts: [singlePart],
           });
         }
+        if (isOvertaken()) return;
 
         setStorySplitter({
           isLoading: false,
@@ -1264,6 +1250,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
       if (isMockPipelineEnabled()) {
         await mockDelay(600);
+        if (isOvertaken()) return;
         const partCount = options?.autoEpisodes ? 3 : Math.max(1, numParts);
         const chunkSize = Math.max(1, Math.ceil(text.length / partCount));
         const parts = Array.from({ length: partCount }, (_, i) => ({
@@ -1273,6 +1260,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         const result = { parts };
 
         await saveStorySplits(currentProjectId, { guidelines, parts });
+        if (isOvertaken()) return;
         setStorySplitter({ isLoading: false, error: null, result });
         return;
       }
@@ -1298,18 +1286,26 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
       const data = await response.json();
 
+      // Cancelled or cleared while the submit was in flight: stop the job it just created.
+      if (isOvertaken()) {
+        if (response.ok && data.jobId) {
+          await abandonStorySplitJob(currentProjectId, data.jobId, { clearJobId: false });
+        }
+        return;
+      }
+
       if (!response.ok) {
         throw new Error(data.error || "Failed to submit story splitter job");
       }
 
       // Store job ID for tracking (both ref and state)
-      storySplitterJobIdRef.current = data.jobId || null;
-      setStorySplitterJobId(data.jobId || null);
+      trackStorySplitJob(currentProjectId, data.jobId || null);
 
       // Save jobId to Firestore so it persists across page navigations
       if (data.jobId) {
         await updateStorySplitsJobId(currentProjectId, data.jobId);
       }
+      if (isOvertaken()) return;
 
       // Start a staleness timeout — if the job stays pending for >45s the worker
       // likely isn't running. Cancel the job and surface a clear error.
@@ -1331,9 +1327,6 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           }
         } catch { /* status check failed — fall through to the stale path */ }
         if (storySplitterJobIdRef.current !== jobId) return; // resolved while checking
-        try {
-          await fetch(`/api/story-splitter/orchestrator/cancel?jobId=${jobId}`, { method: "POST" });
-        } catch { /* best effort */ }
         storySplitterJobIdRef.current = null;
         setStorySplitterJobId(null);
         setStorySplitter(prev => ({
@@ -1341,10 +1334,12 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           isLoading: false,
           error: "Job did not start within 45 seconds — the backend worker may be unavailable. Please try again.",
         }));
+        await abandonStorySplitJob(currentProjectId, jobId);
       }, 45_000);
 
       // Job is now running in background - UI will update via Firestore subscription
     } catch (err: unknown) {
+      if (isOvertaken()) return;
       const errorMessage =
         err instanceof Error ? err.message : "An unknown error occurred.";
       setStorySplitter(prev => ({
@@ -1353,29 +1348,12 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         error: errorMessage,
       }));
     }
-  }, [currentProjectId, customApiKey]);
+  }, [currentProjectId, customApiKey, beginStorySplitRun, trackStorySplitJob]);
 
   const clearStorySplit = useCallback(async () => {
-    // Clear job tracking
-    storySplitterJobIdRef.current = null;
-    setStorySplitterJobId(null);
-
-    setStorySplitter({
-      isLoading: false,
-      error: null,
-      result: null,
-    });
-
-    if (currentProjectId) {
-      try {
-        await deleteStorySplits(currentProjectId);
-      } catch (error) {
-        console.error("Error deleting story splits from Firestore:", error);
-      }
-    }
-
+    await discardStorySplit();
     clearStageResult(2);
-  }, [currentProjectId, clearStageResult]);
+  }, [discardStorySplit, clearStageResult]);
 
   const refreshStorySplit = useCallback(async () => {
     if (!currentProjectId) return;
@@ -3100,6 +3078,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         storySplitter,
         startStorySplit,
         clearStorySplit,
+        cancelStorySplit,
         refreshStorySplit,
         // Story Adaptation (Stage 4a)
         storyAdaptation,
