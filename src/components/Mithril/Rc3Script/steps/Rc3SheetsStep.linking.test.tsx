@@ -309,11 +309,26 @@ const stepShown = () => screen.queryByText(t('rc3_sheets_title')) !== null;
 const loadingProject = () => screen.queryByText(t('mithril_studio_loading_project')) !== null;
 
 /** A character's card (every card stays mounted; only the open one is shown). */
-const cardOf = (id: string) => screen.getAllByTitle(id).find((el) => el.tagName === 'SPAN')?.closest('article') as HTMLElement;
+/**
+ * Step 3 raw-ID follow-up (owner decision Q3): the page no longer shows a card's ID on hover. Its list entry and its name
+ * carry the ID in `data-row-id` (never shown), which these find, as strictly as `getByTitle` / `getAllByTitle` did.
+ */
+function allByRowId(root: ParentNode, id: string): HTMLElement[] {
+  const found = Array.from(root.querySelectorAll<HTMLElement>(`[data-row-id="${id}"]`));
+  if (found.length === 0) throw new Error(`no element with data-row-id ${id}`);
+  return found;
+}
+function oneByRowId(root: ParentNode, id: string): HTMLElement {
+  const found = allByRowId(root, id);
+  if (found.length !== 1) throw new Error(`${found.length} elements with data-row-id ${id}`);
+  return found[0];
+}
+
+const cardOf = (id: string) => allByRowId(document, id).find((el) => el.tagName === 'SPAN')?.closest('article') as HTMLElement;
 const inCard = (id = 'C_MINA_CHILD') => within(cardOf(id));
 /** The producer opens a card from the list beside the cards. */
 const openCard = (id = 'C_MINA_CHILD') =>
-  fireEvent.click(within(screen.getByRole('navigation', { name: t('rc3_sheets_title') })).getByTitle(id));
+  fireEvent.click(oneByRowId(screen.getByRole('navigation', { name: t('rc3_sheets_title') }), id));
 /** The card's Draw button ("Redraw" once the card has a sheet). */
 const drawButton = (id = 'C_MINA_CHILD') =>
   (inCard(id).queryByText(t('rc3_sheets_redraw')) ?? inCard(id).getByText(t('rc3_sheets_draw'))).closest('button') as HTMLButtonElement;
@@ -1304,14 +1319,18 @@ describe('S3-005 final pass: a linked base that is not a card on this page', () 
     });
   }
 
+  // Step 3 raw-ID follow-up (E2, owner decision Q5): a base outside the page is still spelled out, never shown by its ID,
+  // now with its version word in the page's language: "Mina (노년)" / "Mina (old)" (it was "Mina Old").
+  const minaOld = () => `Mina (${t('rc3_label_variant_old')})`;
+
   it('A. no sheet of it in the project: the card says the drawing goes without it (no "draw it first"); names, not IDs', async () => {
     fs.props = { p1: propsOf('p1') };
     await answer(await openPage(), 200, withOldBase('p1', false));
     openCard();
     await waitFor(() => expect(statusOf()?.getAttribute('data-state')).toBe('unavailable'));
-    expect(statusOf()!.textContent).toBe(interpolate(t('rc3_sheets_identity_unavailable_elsewhere'), { base: 'Mina Old' }));
+    expect(statusOf()!.textContent).toBe(interpolate(t('rc3_sheets_identity_unavailable_elsewhere'), { base: minaOld() }));
     expect(inCard().getByTestId('identity-variant-hint-C_MINA_CHILD').textContent).toBe(
-      interpolate(t('rc3_identity_variant_unavailable'), { base: 'Mina Old' })
+      interpolate(t('rc3_identity_variant_unavailable'), { base: minaOld() })
     );
     expect(cardOf('C_MINA_CHILD').textContent).not.toContain('C_MINA_OLD');
     fireEvent.click(drawButton());
@@ -1334,13 +1353,13 @@ describe('S3-005 final pass: a linked base that is not a card on this page', () 
       await answer(await openPage(), 200, list);
       openCard();
       const summary = await inCard().findByTestId('sheet-identity-C_MINA_CHILD');
-      expect(summary.textContent).toContain(interpolate(t('rc3_sheets_identity_next'), { base: 'Mina Old' }));
+      expect(summary.textContent).toContain(interpolate(t('rc3_sheets_identity_next'), { base: minaOld() }));
       expect(summary.textContent).not.toContain('C_MINA_OLD');
-      const alt = interpolate(t('rc3_sheets_identity_image_alt'), { base: 'Mina Old' });
+      const alt = interpolate(t('rc3_sheets_identity_image_alt'), { base: minaOld() });
       expect(inCard().getByTestId('sheet-identity-image-C_MINA_CHILD').getAttribute('alt')).toBe(alt);
       // The panel names it the same way.
       expect(inCard().getByTestId('identity-variant-hint-C_MINA_CHILD').textContent).toBe(
-        interpolate(t('rc3_identity_variant_unavailable'), { base: 'Mina Old' })
+        interpolate(t('rc3_identity_variant_unavailable'), { base: minaOld() })
       );
       openEdit();
       expect(tileOf()!.querySelector('img')!.getAttribute('alt')).toBe(alt);

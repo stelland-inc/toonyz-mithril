@@ -4,8 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { ImageIcon, Loader2, Users } from 'lucide-react';
 import { Button as UiButton, ProgressBar, cn } from '@/ui';
 import { SegmentTabs, StatusDot, StatusPill, WorkspaceTitle, WorkspaceToolbar, type StatusTone } from '@/features/studio/Workspace';
-import { entityLabels } from '../utils/entityLabels';
 import { variantWord } from '../components/variantWord';
+import { step3CardNames, step3IdNames, step3SpelledName, step3VersionWord } from '../utils/step3Names';
 
 import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -20,7 +20,7 @@ import { IdentityPanel, type SameEntityHint } from '../components/IdentityPanel'
 import { LookSuggestion } from '../components/LookSuggestion';
 import { isFaceHidden } from '@/lib/rc3/rc3Identity';
 import { lookOf } from '@/lib/rc3/sheetLook';
-import { distinctNames, libraryEntries, sameEntityFor, sameEntitySuggestions } from '../utils/sameEntity';
+import { libraryEntries, sameEntityFor, sameEntitySuggestions } from '../utils/sameEntity';
 import { GlossaryFactMarks, GlossaryKeywords } from '../components/GlossaryFacts';
 import { SeriesJoinLine, SeriesSheetOffer } from '../components/SeriesSheetOffer';
 import { useRc3SeriesAssets } from '../hooks/useRc3SeriesAssets';
@@ -147,24 +147,13 @@ export default function Rc3SheetsStep() {
   const picked = selectedByKind[activeKind];
   const activeKey = (picked && tabRows.some((row) => rowKey(row) === picked) ? picked : null) ?? (tabRows[0] ? rowKey(tabRows[0]) : null);
   // What the PD reads for each entry: never a raw id, and variants of one name (a child and an
-  // adult) told apart within their own kind.
-  const names: Record<string, string> = {};
-  for (const { kind } of GROUPS) {
-    Object.assign(
-      names,
-      Object.fromEntries(
-        Object.entries(
-          entityLabels(
-            sheets.rows
-              .filter((row) => row.kind === kind)
-              .map((row) => ({ entity_id: row.id, display_name: row.label === row.id ? undefined : row.label })),
-            (token) => variantWord(t, token)
-          )
-        ).map(([id, name]) => [`${kind}:${id}`, name])
-      )
-    );
-  }
+  // adult) told apart within their own kind. Step 3 raw-ID follow-up (OQ-7, plan Q1): Step 3's own names
+  // (`step3CardNames`): the 3 life-stage endings in words, "모습 n" where no word tells cards apart, unique within a
+  // kind. Display only: the shared `entityLabels` and `variantWord` are unchanged on every other step.
+  const names = step3CardNames(sheets.rows, t);
   const nameOf = (row: Rc3SheetRow) => names[`${row.kind}:${row.id}`] ?? row.label;
+  // E2: a linked base that is not a card here, with no sheet name, is spelled out with its version word.
+  const spellName = (id: string) => step3SpelledName(id, t);
   // Step 3 M1-8 (S3-103 part a; owner decision of 2026-11-26: always on, no switch): the glossary's role, age group and
   // keywords on the cards, and one person's versions grouped in the list. From the glossary this page reads
   // (`useRc3Glossary`); the groups are the page's own (`sameEntitySuggestions`: one glossary person record, from its own
@@ -179,12 +168,18 @@ export default function Rc3SheetsStep() {
       // The card's version word in both languages, so the keywords shown do not depend on the page's language.
       const token = row.id.split('_').filter(Boolean).pop() ?? '';
       exclude.push(variantWord((key) => translate(key, 'ko'), token), variantWord((key) => translate(key, 'en'), token));
+      // Step 3 raw-ID follow-up: and Step 3's own version words (PRETEEN, TEEN, ELDER), in both languages too.
+      for (const lang of ['ko', 'en'] as const) {
+        const word = step3VersionWord((key) => translate(key, lang), token);
+        if (word) exclude.push(word);
+      }
     }
     return keywordsToShow(facts.tags, exclude);
   };
   // M0 CP1.2: a character card's name by its ID, for the identity reference a linked card shows. S3-005 final pass: the
-  // same names in the identity panel, told apart without IDs (an ID is added only where two cards still share a name).
-  const characterNames = distinctNames(characters.map((r) => ({ id: r.id, label: nameOf(r) })));
+  // same names in the identity panel, told apart without IDs. Step 3 raw-ID follow-up: the page's names are unique within
+  // a kind (`step3CardNames`, "모습 n" where no word tells cards apart), so no ID is ever added.
+  const characterNames: Record<string, string> = Object.fromEntries(characters.map((r) => [r.id, nameOf(r)]));
   const characterNameOf = (entityId: string): string | undefined => characterNames[entityId];
   // M0 CP1.3: the identity list this page shows, and only for its own project. A character card shows its identity
   // reference from it. S3-005 final pass: Draw goes by the same list once confirmed (`identity.forDraw`): it waits for a
@@ -192,7 +187,7 @@ export default function Rc3SheetsStep() {
   // reference if it still cannot; the card shows each of those states.
   const shownIdentity = identityOn && identity.listProject === step.projectId ? identity.list : null;
   // Step 3 M0 (S3-005): the glossary's versions of one person, for a character card. Versions share their glossary
-  // name, so every card is named by a name that tells it apart (the display name, the ID added if still shared). No
+  // name, so every card is named by a name that tells it apart (the page's names, unique within a kind; never an ID). No
   // version is ranked or suggested as the base: the PD chooses (fix pass 3).
   const sameEntityOf = (row: Rc3SheetRow): SameEntityHint | null => {
     const group = step3On ? sameEntityFor(sheets.sameEntity ?? [], row.id) : null;
@@ -237,7 +232,8 @@ export default function Rc3SheetsStep() {
         type="button"
         aria-pressed={active}
         aria-label={`${nameOf(row)}, ${statusText(row)}`}
-        title={row.id}
+        // Step 3 raw-ID follow-up (Q3): no ID on hover; the ID is in the card's folded technical details.
+        data-row-id={row.id}
         onClick={() => setSelectedByKind((prev) => ({ ...prev, [row.kind]: key }))}
         className={cn(
           'group flex w-full items-center gap-3 rounded-2xl p-2 pr-3 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong/60',
@@ -416,7 +412,7 @@ export default function Rc3SheetsStep() {
                       <header className="flex flex-wrap items-start justify-between gap-4 border-b border-line px-6 py-5">
                         <div className="min-w-0 space-y-2">
                           <div className="flex flex-wrap items-center gap-2 text-title-md font-semibold text-ink">
-                            <span title={row.id}>{nameOf(row)}</span>
+                            <span data-row-id={row.id}>{nameOf(row)}</span>
                             <Rc3LanguageFlag
                               check={sheetPromptCheck(row, sheets.defaultPrompt)}
                               testId={`row-lang-flag-${row.id}`}
@@ -464,14 +460,28 @@ export default function Rc3SheetsStep() {
                                 }}
                               >
                                 <option value="">{t('rc3_sheets_use_existing_none')}</option>
-                                {row.orphans.map((o) => (
-                                  <option key={o.docId} value={o.docId}>
-                                    {o.key}
-                                  </option>
-                                ))}
+                                {(() => {
+                                  // Step 3 raw-ID follow-up (C1): each old sheet by a readable name, never its ID. The
+                                  // option's value (the sheet's document) and what a choice writes are unchanged.
+                                  const orphanNames = step3IdNames(row.orphans.map((o) => o.key), glossary, t, row.kind);
+                                  return row.orphans.map((o, i) => (
+                                    <option key={o.docId} value={o.docId}>
+                                      {orphanNames[i]}
+                                    </option>
+                                  ));
+                                })()}
                               </select>
                             </label>
                           )}
+                          {/* Step 3 raw-ID follow-up (Q3): the script's ID for support and glossary work, folded. */}
+                          <details className="text-xs text-ink-subtle" data-testid={`row-technical-${row.id}`}>
+                            <summary className="inline-flex min-h-6 cursor-pointer items-center rounded outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong/60">
+                              {t('rc3_sheets_technical')}
+                            </summary>
+                            <code className="mt-1 block break-words font-mono text-xs leading-relaxed">
+                              {interpolate(t('rc3_sheets_script_id'), { id: row.id })}
+                            </code>
+                          </details>
                         </div>
                         <Button
                           className="gap-2"
@@ -595,11 +605,13 @@ export default function Rc3SheetsStep() {
                             identityState={identityOn ? identity.listState : undefined}
                             identityNotice={sheets.identityNotices?.[key]}
                             nameOf={characterNameOf}
+                            spellName={spellName}
                             // S3-004b fix pass (B1): locked while an Accept of the guard's suggestion runs for this row.
                             descriptionLocked={sheets.lookSuggestionAccepting?.(row) ?? false}
                           />
                           <SheetHistory
                             row={row}
+                            name={nameOf(row)}
                             disabled={generating || sheets.restoring != null}
                             saving={sheets.restoring === key}
                             errorCode={sheets.restoreError?.rowKey === key ? sheets.restoreError.code : null}
@@ -618,6 +630,7 @@ export default function Rc3SheetsStep() {
                             <CharacterVoice
                               projectId={step.projectId}
                               rowId={row.id}
+                              name={nameOf(row)}
                               profile={voiceOf(row)}
                               sharedNames={sharedNamesOf(row, voiceOf(row)?.docId)}
                               approver={step.approver}
@@ -632,6 +645,7 @@ export default function Rc3SheetsStep() {
                                 .map((other) => ({ id: other.id, label: other.label }))}
                               identity={identity}
                               nameOf={characterNameOf}
+                              spellName={spellName}
                               {...(step3On ? { sameEntity: sameEntityOf(row) } : {})}
                               // S3-004b CP4.3 (O-12): the story says the face is hidden; the panel suggests the box.
                               faceHiddenInStory={sheets.faceHiddenInStory?.(row) ?? false}

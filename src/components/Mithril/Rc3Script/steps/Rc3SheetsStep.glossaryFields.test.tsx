@@ -240,6 +240,21 @@ const RANGE = /\d+\s*[–-]\s*\d+/;
 const M18_MARKS = '[data-testid^="row-role-"], [data-testid^="row-age-"], [data-testid^="row-keywords-"]';
 const M18_ELEMENTS = `${M18_MARKS}, [data-testid^="library-person-"]`;
 
+/**
+ * Step 3 raw-ID follow-up (owner decision Q3): the page no longer shows a card's ID on hover. Its list entry and its name
+ * carry the ID in `data-row-id` (never shown), which these find, as strictly as `getByTitle` / `getAllByTitle` did.
+ */
+function allByRowId(root: ParentNode, id: string): HTMLElement[] {
+  const found = Array.from(root.querySelectorAll<HTMLElement>(`[data-row-id="${id}"]`));
+  if (found.length === 0) throw new Error(`no element with data-row-id ${id}`);
+  return found;
+}
+function oneByRowId(root: ParentNode, id: string): HTMLElement {
+  const found = allByRowId(root, id);
+  if (found.length !== 1) throw new Error(`${found.length} elements with data-row-id ${id}`);
+  return found[0];
+}
+
 /** Every element M1-8 adds, and the texts it shows: its text, hint, aria-label and alt. */
 function m18Texts(root: ParentNode): string[] {
   const elements = Array.from(root.querySelectorAll(`${M18_MARKS}, [data-testid^="library-person-"] > p`));
@@ -265,8 +280,9 @@ function withoutM18(root: HTMLElement): string {
     members.forEach((member) => unwrapped.add(member));
     person.replaceWith(...members);
   }
-  const order = Array.from(copy.querySelectorAll('article header span[title]')).map((el) => el.getAttribute('title'));
-  const at = (item: Element) => order.indexOf(item.querySelector('button')?.getAttribute('title') ?? null);
+  // Step 3 raw-ID follow-up (Q3): a card's ID is in `data-row-id` (never shown), no longer in `title`.
+  const order = Array.from(copy.querySelectorAll('article header span[data-row-id]')).map((el) => el.getAttribute('data-row-id'));
+  const at = (item: Element) => order.indexOf(item.querySelector('button')?.getAttribute('data-row-id') ?? null);
   for (const list of Array.from(copy.querySelectorAll('nav > ul'))) {
     const items = Array.from(list.children);
     // Review L-2: only a person's unwrapped entries may move; every other entry must already be in today's order.
@@ -355,7 +371,7 @@ describe('M1-8 P3b: the grouping changes only the left-hand list', () => {
       show({ glossary: RAIN.glossary, rows: rainRows, keysOn, lang: 'ko' });
       const list = listOf('ko');
       const characters = rainRows.filter((r) => r.kind === 'character').map((r) => r.id);
-      expect(Array.from(list.querySelectorAll('button')).map((b) => b.getAttribute('title'))).toEqual(characters);
+      expect(Array.from(list.querySelectorAll('button')).map((b) => b.getAttribute('data-row-id'))).toEqual(characters);
       expect(list.querySelectorAll('ul').length).toBe(1);
       expect(list.querySelectorAll(':scope > ul > li').length).toBe(characters.length);
       expect(list.querySelectorAll('[data-testid^="library-person-"]').length).toBe(0);
@@ -540,17 +556,17 @@ describe('M1-8: the list grouped by person', () => {
       expect(headingId).toBeTruthy();
       expect(people[0].querySelector('ul')!.getAttribute('aria-labelledby')).toBe(headingId);
       expect(people[0].querySelector('ul')!.hasAttribute('aria-label')).toBe(false);
-      expect(Array.from(list.querySelectorAll('button')).map((b) => b.getAttribute('title'))).toEqual([
+      expect(Array.from(list.querySelectorAll('button')).map((b) => b.getAttribute('data-row-id'))).toEqual([
         'C_NARIN_CHILD', 'C_NARIN_PRESENT', 'C_EUNHO_CHILD', 'C_EUNHO_PRESENT',
       ]);
       // The card open by default is today's first card (the first character card in the script's order).
-      expect(openCard().map((a) => a.querySelector('header span[title]')?.getAttribute('title'))).toEqual([
+      expect(openCard().map((a) => a.querySelector('header span[data-row-id]')?.getAttribute('data-row-id'))).toEqual([
         rows.filter((r) => r.kind === 'character')[0].id,
       ]);
       expect(rows.filter((r) => r.kind === 'character')[0].id).toBe('C_NARIN_CHILD');
       // A grouped card opens on click.
-      fireEvent.click(within(people[0] as HTMLElement).getByTitle('C_NARIN_PRESENT'));
-      expect(openCard().map((a) => a.querySelector('header span[title]')?.getAttribute('title'))).toEqual(['C_NARIN_PRESENT']);
+      fireEvent.click(oneByRowId(people[0] as HTMLElement, 'C_NARIN_PRESENT'));
+      expect(openCard().map((a) => a.querySelector('header span[data-row-id]')?.getAttribute('data-row-id'))).toEqual(['C_NARIN_PRESENT']);
       for (const text of m18Texts(list)) {
         expect(text, text).not.toMatch(ID_PATTERN);
         expect(text, text).not.toMatch(RAW_VALUES);
@@ -571,7 +587,7 @@ describe('M1-8: the list grouped by person', () => {
     show({ glossary: RUN_A.glossary, rows: rowsOf(RUN_A), keysOn: false, lang: 'ko' });
     const tabs = screen.getByRole('group', { name: t('rc3_sheets_title') });
     fireEvent.click(within(tabs).getByRole('button', { name: new RegExp(t('rc3_sheets_backgrounds')) }));
-    expect(Array.from(listOf('ko').querySelectorAll('button')).map((b) => b.getAttribute('title'))).toEqual(
+    expect(Array.from(listOf('ko').querySelectorAll('button')).map((b) => b.getAttribute('data-row-id'))).toEqual(
       rowsOf(RUN_A).filter((r) => r.kind === 'background').map((r) => r.id)
     );
     expect(listOf('ko').querySelectorAll('[data-testid^="library-person-"]').length).toBe(0);

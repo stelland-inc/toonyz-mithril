@@ -492,6 +492,21 @@ describe('M1-8 P2: the backstops reject every attempt (self-check phase)', () =>
   });
 });
 
+/**
+ * Step 3 raw-ID follow-up (owner decision Q3): the page no longer shows a card's ID on hover. Its list entry and its name
+ * carry the ID in `data-row-id` (never shown), which these find, as strictly as `getByTitle` / `getAllByTitle` did.
+ */
+function allByRowId(root: ParentNode, id: string): HTMLElement[] {
+  const found = Array.from(root.querySelectorAll<HTMLElement>(`[data-row-id="${id}"]`));
+  if (found.length === 0) throw new Error(`no element with data-row-id ${id}`);
+  return found;
+}
+function oneByRowId(root: ParentNode, id: string): HTMLElement {
+  const found = allByRowId(root, id);
+  if (found.length !== 1) throw new Error(`${found.length} elements with data-row-id ${id}`);
+  return found[0];
+}
+
 /** One real run: mount, open the child's card, press Draw. Returns the recording doubles' logs. */
 async function realRun(name: string) {
   const { render, screen, waitFor, within, fireEvent, cleanup, act } = rtl;
@@ -509,8 +524,8 @@ async function realRun(name: string) {
   act(() => upstream.set({ ...NO_RUN, runs: [RUN], run: RUN }));
   const nav = await waitFor(() => screen.getByRole('navigation', { name: t('rc3_sheets_title') }));
   await waitFor(() => expect(guard.fetchLog.some((c) => c.url === '/api/rc3-identity?projectId=p1')).toBe(true));
-  fireEvent.click(within(nav).getByTitle('C_MINA_CHILD'));
-  const card = screen.getAllByTitle('C_MINA_CHILD').find((el) => el.tagName === 'SPAN')!.closest('article') as HTMLElement;
+  fireEvent.click(oneByRowId(nav, 'C_MINA_CHILD'));
+  const card = allByRowId(document, 'C_MINA_CHILD').find((el) => el.tagName === 'SPAN')!.closest('article') as HTMLElement;
   await waitFor(() => expect(within(card).queryByTestId('sheet-identity-C_MINA_CHILD')).not.toBeNull());
   const draw = within(card).getByText(t('rc3_sheets_draw')).closest('button') as HTMLButtonElement;
   fireEvent.click(draw);

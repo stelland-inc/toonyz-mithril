@@ -55,6 +55,11 @@ interface Props {
   /** The name the page shows for a character card, by ID (never a raw ID); absent or unknown: the sentence's name. */
   nameOf?: (entityId: string) => string | undefined;
   /**
+   * Step 3 raw-ID follow-up (E2): how a base outside the page with no sheet name is spelled out. Absent: `spellId`, as
+   * before. Only the name shown changes; the sentence the drawing sends is unchanged.
+   */
+  spellName?: (entityId: string) => string;
+  /**
    * S3-004b fix pass (B1): an Accept of the prompt guard's suggestion is running for this row: the description box is
    * locked until it ends, so typing done meanwhile can never be replaced by the text it saves.
    */
@@ -78,6 +83,7 @@ export function SheetEditArea({
   identityState,
   identityNotice,
   nameOf,
+  spellName = spellId,
   descriptionLocked = false,
 }: Props) {
   const { t } = useLanguage();
@@ -105,7 +111,9 @@ export function SheetEditArea({
     const shown = nameOf?.(baseId);
     if (shown) return shown;
     const listed = fallback.trim();
-    return listed && listed !== baseId ? listed : spellId(baseId);
+    // Step 3 raw-ID follow-up (E2): the drawing's own spelled fallback (`spellId`, from `nextDrawing`) is spelled the
+    // page's way too, so the card and the identity panel name the base alike.
+    return listed && listed !== baseId && listed !== spellId(baseId) ? listed : spellName(baseId);
   };
   const baseName = anchor ? readableName(anchor.baseId, anchor.baseName) : '';
   // An edited prompt is shown as the PD typed it (Korean if they wrote Korean); else the default, with the identity

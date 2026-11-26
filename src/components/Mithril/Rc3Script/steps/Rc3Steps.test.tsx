@@ -174,6 +174,21 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+/**
+ * Step 3 raw-ID follow-up (owner decision Q3): the page no longer shows a card's ID on hover. Its list entry and its name
+ * carry the ID in `data-row-id` (never shown), which these find, as strictly as `getByTitle` / `getAllByTitle` did.
+ */
+function allByRowId(root: ParentNode, id: string): HTMLElement[] {
+  const found = Array.from(root.querySelectorAll<HTMLElement>(`[data-row-id="${id}"]`));
+  if (found.length === 0) throw new Error(`no element with data-row-id ${id}`);
+  return found;
+}
+function oneByRowId(root: ParentNode, id: string): HTMLElement {
+  const found = allByRowId(root, id);
+  if (found.length !== 1) throw new Error(`${found.length} elements with data-row-id ${id}`);
+  return found[0];
+}
+
 describe('sheets step: Step 3 M0 (S3-004 a, S3-005)', () => {
   const lookRow = { ...sheetRow, kind: 'character', id: 'C_EUNHO', label: 'Eunho', docId: 'p3', description: 'silver-grey hair, tall' };
   const childRow = { ...sheetRow, kind: 'character', id: 'C_MINA_CHILD', label: 'Mina', docId: 'p4', description: '8 years old, a dress' };
@@ -336,7 +351,7 @@ describe('sheets step: Step 3 M0 (S3-004 a, S3-005)', () => {
     // The order the versions sentence names them in, by the names the page shows in each card's header.
     const sentenceOrder = (cardId: string) => {
       const text = screen.getByTestId(`identity-same-person-${cardId}`).textContent ?? '';
-      const nameOf = (id: string) => screen.getAllByTitle(id).map((e) => e.textContent ?? '').find((n) => n !== '') ?? id;
+      const nameOf = (id: string) => allByRowId(document, id).map((e) => e.textContent ?? '').find((n) => n !== '') ?? id;
       const at = (id: string) => text.indexOf(nameOf(id));
       return ids.filter((id) => id !== cardId && at(id) >= 0).sort((a, b) => at(a) - at(b));
     };
