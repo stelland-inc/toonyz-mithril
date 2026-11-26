@@ -92,6 +92,8 @@ export async function POST(request: NextRequest) {
         "X-Internal-Secret": INTERNAL_SERVICE_SECRET,
         "X-User-Id": session.userId,
         "X-User-Email": session.email || "",
+        // The backend allows only the project's owner or an admin to start a conversion (M1 U3 security).
+        "X-User-Role": session.role || "",
         ...correlationHeaders(),
       },
       body: JSON.stringify(payload),

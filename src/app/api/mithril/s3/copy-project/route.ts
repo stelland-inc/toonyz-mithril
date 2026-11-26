@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { s3Client } from "@/utils/s3";
 import * as Sentry from "@sentry/nextjs";
+import { getCurrentSession } from "@/lib/mithrilAuth";
+import { canWriteProject } from "@/lib/projectAccess";
 import {
   CopyObjectCommand,
   ListObjectsV2Command,
@@ -71,6 +73,9 @@ async function copyObjects(
 /**
  * POST /api/mithril/s3/copy-project
  * Copy all project files from source project prefix to destination prefix.
+ *
+ * Signed in, and only between two projects the user owns (or as an admin): the page creates the copy's document, with
+ * the source's owner, before it copies the files.
  */
 export async function POST(request: NextRequest): Promise<NextResponse<CopyProjectFilesResponse>> {
   try {
@@ -79,6 +84,11 @@ export async function POST(request: NextRequest): Promise<NextResponse<CopyProje
         { success: false, copiedCount: 0, error: "S3 bucket not configured" },
         { status: 500 }
       );
+    }
+
+    const session = await getCurrentSession();
+    if (!session) {
+      return NextResponse.json({ success: false, copiedCount: 0, error: "Authentication required" }, { status: 401 });
     }
 
     const body: CopyProjectFilesRequest = await request.json();
@@ -99,6 +109,13 @@ export async function POST(request: NextRequest): Promise<NextResponse<CopyProje
       return NextResponse.json(
         { success: false, copiedCount: 0, error: "Source and destination project IDs must be different" },
         { status: 400 }
+      );
+    }
+
+    if (!(await canWriteProject(session, sourceProjectId)) || !(await canWriteProject(session, destinationProjectId))) {
+      return NextResponse.json(
+        { success: false, copiedCount: 0, error: "You do not have access to both projects" },
+        { status: 403 }
       );
     }
 
