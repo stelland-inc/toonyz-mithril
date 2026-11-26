@@ -1,20 +1,11 @@
 """Shared test fixtures for integration tests."""
 
-import asyncio
 import uuid
 from datetime import datetime, timezone
 from typing import AsyncGenerator
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-
-
-@pytest.fixture(scope="session")
-def event_loop():
-    """Create an event loop for the test session."""
-    loop = asyncio.new_event_loop()
-    yield loop
-    loop.close()
 
 from app.models.job import JobDocument, JobStatus, JobSubmitRequest
 from app.models.provider import VideoSubmitResult, VideoStatusResult
@@ -217,3 +208,18 @@ def _rc4_audio_path(request, monkeypatch):
         from app.config import get_settings
 
         monkeypatch.setattr(get_settings(), "rc3_per_shot_currency_enabled", True)
+
+
+@pytest.fixture(autouse=True)
+def _one_settings_object_per_process():
+    """Some tests rebuild the settings with ``get_settings.cache_clear()``. App modules keep the object they got at
+    import (``settings = get_settings()``), so a rebuilt object makes every later ``monkeypatch.setattr(get_settings(),
+    ...)`` miss them. Put the original object back after each test."""
+    from app import config
+
+    original = config.get_settings()
+    yield
+    if config.get_settings() is not original:
+        config.get_settings.cache_clear()
+        with patch.object(config, "Settings", lambda: original):
+            config.get_settings()
