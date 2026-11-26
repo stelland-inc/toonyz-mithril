@@ -1,11 +1,13 @@
 """ID Converter job management API endpoints."""
 
 import logging
+import re
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_access
 from app.models.job import (
     JobDocument,
     JobError,
@@ -25,6 +27,26 @@ from app.workers.tasks import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/id-converter-jobs", tags=["id-converter-jobs"])
+
+
+def _require_own_sources(project_id: str, source_key: str | None, chapter_sources: list | None) -> None:
+    """422 unless every S3 source of the job is the project's own story, where the page uploads it: the original
+    (``mithril/{projectId}/id-converter/source.txt``) or a chapter file (``…/id-converter/chapters/{fileId}.txt``). A
+    conversion reads, tags and keeps its source as the project's story, so it never reads another project's, nor any other
+    file of this one (M1 U3 security)."""
+    original = f"mithril/{project_id}/id-converter/source.txt"
+    chapter = re.compile(rf"mithril/{re.escape(project_id)}/id-converter/chapters/[A-Za-z0-9_-]{{1,64}}\.txt")
+    if source_key is not None and source_key != original:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "invalid_source", "message": "A conversion's source must be one of the project's own files"},
+        )
+    for source in chapter_sources or []:
+        if not chapter.fullmatch(source.key):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={"code": "invalid_source", "message": "A conversion's source must be one of the project's own files"},
+            )
 
 
 @router.post("/submit-glossary", response_model=JobSubmitResponse)
@@ -47,6 +69,9 @@ async def submit_glossary_analysis_job(
     )
     logger.info(f"[ID-CONVERTER-API] Has file URI: {bool(request.file_uri)}")
     logger.info(f"[ID-CONVERTER-API] Has custom API key: {bool(request.api_key)}")
+
+    await require_project_access(request.project_id, user)
+    _require_own_sources(request.project_id, request.source_key, request.chapter_sources)
 
     job_queue_service = get_job_queue_service()
 
@@ -88,6 +113,9 @@ async def submit_batch_conversion_job(
         f"chapters={len(request.chapter_sources or [])}"
     )
     logger.info(f"[ID-CONVERTER-API] Has custom API key: {bool(request.api_key)}")
+
+    await require_project_access(request.project_id, user)
+    _require_own_sources(request.project_id, request.source_key, request.chapter_sources)
 
     job_queue_service = get_job_queue_service()
 

@@ -363,11 +363,15 @@ async def test_submit_routes_pass_chapter_sources_to_job_create(monkeypatch):
     monkeypatch.setattr(routes.process_id_converter_glossary_job, "kiq", AsyncMock())
     monkeypatch.setattr(routes.process_id_converter_batch_job, "kiq", AsyncMock())
     user = SimpleNamespace(uid="u")
+    # M1 U3 (security): the user owns the project, and its chapters are the project's own files.
+    import app.api.rc3_access as access
+    monkeypatch.setattr(access, "get_rc3_run_service", lambda: SimpleNamespace(get_project=AsyncMock(return_value={"ownerId": "u"})))
+    own = [{"id": "a", "key": "mithril/p/id-converter/chapters/a.txt"}, {"id": "b", "key": "mithril/p/id-converter/chapters/b.txt"}]
 
-    g = IdConverterGlossaryJobSubmitRequest(project_id="p", chapter_sources=CHAPTERS)
-    b = IdConverterBatchJobSubmitRequest(project_id="p", glossary=[], chapter_sources=CHAPTERS)
+    g = IdConverterGlossaryJobSubmitRequest(project_id="p", chapter_sources=own)
+    b = IdConverterBatchJobSubmitRequest(project_id="p", glossary=[], chapter_sources=own)
     await routes.submit_glossary_analysis_job(g, user)
     await routes.submit_batch_conversion_job(b, user)
 
     assert [c.id for c in seen["glossary"].chapter_sources] == ["a", "b"]
-    assert [c.key for c in seen["batch"].chapter_sources] == ["k/a.txt", "k/b.txt"]
+    assert [c.key for c in seen["batch"].chapter_sources] == [own[0]["key"], own[1]["key"]]

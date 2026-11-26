@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { s3Client } from "@/utils/s3";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
+import { getCurrentSession } from "@/lib/mithrilAuth";
+import { canWriteProject } from "@/lib/projectAccess";
 import {
   getIdConverterTextKey,
   getIdConverterPendingTextKey,
@@ -34,6 +36,8 @@ interface UploadTextResponse {
 /**
  * POST /api/mithril/s3/text
  * Upload text content to S3 (for IdConverter source text)
+ *
+ * Signed in, and only for a project the user owns (or as an admin): these are the story's originals a conversion reads.
  */
 export async function POST(request: NextRequest): Promise<NextResponse<UploadTextResponse>> {
   try {
@@ -44,6 +48,11 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadTex
       );
     }
 
+    const session = await getCurrentSession();
+    if (!session) {
+      return NextResponse.json({ success: false, url: "", error: "Authentication required" }, { status: 401 });
+    }
+
     const body: UploadTextRequest = await request.json();
     const { projectId, text, textType = "id-converter", partIndex, fileId } = body;
 
@@ -51,6 +60,12 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadTex
       return NextResponse.json(
         { success: false, url: "", error: "Missing required fields: projectId, text" },
         { status: 400 }
+      );
+    }
+    if (!(await canWriteProject(session, projectId))) {
+      return NextResponse.json(
+        { success: false, url: "", error: "You do not have access to this project" },
+        { status: 403 }
       );
     }
 
