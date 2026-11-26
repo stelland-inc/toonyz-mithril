@@ -4211,10 +4211,10 @@ rc3_label_variant_past,과거,,past
 rc3_label_variant_future,미래,,future
 rc3_label_variant_old,노년,,old
 rc3_video_clip_queued_for_provider,차례를 기다리는 중 (다른 영상을 먼저 만드는 중),,Waiting in line (other videos are being made first),,,,,,
-rc3_series_sheet_from,{episode}화에서 그린 시트가 있습니다,,Episode {episode} drew a sheet for this,,,,,,
+rc3_series_sheet_from,시리즈의 다른 작품에서 그린 설정화가 있습니다,,Another project in the series has a sheet for this,,,,,,
 rc3_series_sheet_approved,승인됨,,Approved,,,,,,
-rc3_series_sheet_use,시리즈 시트 사용 ({episode}화),,Use series sheet (ep. {episode}),,,,,,
-rc3_series_join,"이 회차의 이름 {ids}개 중 {recurring}개가 시리즈의 다른 회차에도 나오고, 그중 {withSheet}개는 이미 설정화가 있습니다. 다시 그리지 않고 쓸 수 있는 설정화: {offers}개",,"{recurring} of the {ids} names in this episode also appear in other episodes, and {withSheet} of them already have a sheet. Sheets you can reuse without drawing again: {offers}",,,,,,
+rc3_series_sheet_use,다른 작품의 설정화 사용,,Use the other project's sheet,,,,,,
+rc3_series_join,"이 작품의 이름 {ids}개 중 {recurring}개가 시리즈의 다른 작품에도 나오고, 그중 {withSheet}개는 이미 설정화가 있습니다. 다시 그리지 않고 쓸 수 있는 설정화: {offers}개",,"{recurring} of the {ids} names in this project also appear in other projects of the series, and {withSheet} of them already have a sheet. Sheets you can reuse without drawing again: {offers}",,,,,,
 relationships_candidate_no_source,원문 인용 없음: 추정입니다,,No source quote: inferred,,,,,,
 rc3_line_direction_tag,연기 지시 (예: 떨리는 목소리로),,Direction (e.g. voice shaking),,,,,,
 rc3_line_direction_loudness,음량,,Loudness,,,,,,
