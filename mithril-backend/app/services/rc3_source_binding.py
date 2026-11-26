@@ -28,9 +28,27 @@ The owner's decisions it follows (``docs/audit/m1-identity-foundation/M1_U3_BIND
 - **Time.** The whole of it has ``TIMEOUT_SECONDS`` (``asyncio.timeout``, the same on Python 3.11 and 3.12). Reads and the
   binding stop at ``TIMEOUT_SECONDS - WRITE_RESERVE``; a write is begun only with at least ``MIN_WRITE_SECONDS`` left, and
   is stopped at the limit. A write Firestore has already applied cannot be undone by the client: a commit sent in time can
-  land just after it, with the same content. The binding itself runs in a thread, so a slow one cannot hold the worker past
-  its limit; its result is then dropped, and a thread never writes. Threads already started (the binding, and S3 reads in
-  ``app.services.s3``) run on to their end in the shared default executor after a timeout, writing nothing.
+  land just after it, with the same content. The binding itself (``bind``: computation only, no I/O) runs in a thread of
+  the default executor, so a slow one cannot hold the worker past its limit; its result is then dropped, and a thread never
+  writes.
+- **S3 reads, kept apart from the worker** (owner's approval of 2026-11-26, review question 1 of the security round). Every
+  read runs in U3's own thread pool (``S3_THREADS`` threads per worker process, made once, on first use) with U3's own S3
+  client: ``S3_CONNECT_TIMEOUT``, ``S3_READ_TIMEOUT`` and exactly one attempt (botocore retries nothing, and neither does
+  this module). A read is handed to the pool only with a free slot, and the slot stays taken until a thread has run its
+  work item (a stalled one included) or passed over it (its binding gave up first: no request is made); nothing cancels a
+  work item from outside. So no more than ``S3_THREADS`` work items ever hold a slot (threads still returning from items
+  whose slots they have handed on may let the executor hold a few more for a moment), and the pool never grows. A binding
+  takes its first slot when one is free, and more, up to ``READS_AT_ONCE``, only while
+  ``S3_KEEP_FREE`` stay free for other bindings (``_Lane``: when one of its reads ends and others have finished, it widens
+  again; it gives back the slots it no longer needs, all but its last). One that finds no free slot for its first read is skipped at once, before any read
+  (fail-open, nothing written). Once its binding is being cancelled (its deadline, or the worker), no read begins.
+  After a timeout or a cancellation, threads already started run on to their end (one attempt, so about the two timeouts
+  for each address S3's name gives, plus the name lookup), their results dropped, writing nothing. The worker's shared
+  default executor never runs an S3 read of this module.
+- **Logs.** One WARNING for each binding skipped, timed out or failed; never a stack trace for an outage. A skip whose
+  cause is U3's set-up (``CONFIG_ERRORS``: credentials, permission, bucket, region, ``PICTURES_BUCKET``) is an ERROR, at
+  most once an hour for each cause in a worker process, so a lasting misconfiguration reaches Sentry and an outage does
+  not.
 - **Fail-open.** Nothing here fails or holds up a run beyond its limit: every error is logged and the run goes on.
   Cancellation of the worker itself is not caught.
 """
@@ -41,20 +59,22 @@ import asyncio
 import copy
 import json
 import logging
+import os
+import threading
 import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+import boto3
+from botocore.config import Config
 from botocore.exceptions import ClientError
 
 from app.config import get_settings
 from app.core import rc3_step3_text_context as text_context
 from app.models.job import JobStatus, JobType
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
-from app.services.s3 import (
-    download_json_object,
-    download_text_object,
-    get_id_converter_chunk_key,
-)
+from app.services.s3 import get_id_converter_chunk_key
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -66,7 +86,30 @@ WRITE_RESERVE = 5.0  # of TIMEOUT_SECONDS, kept for the write: reads and the bin
 MIN_WRITE_SECONDS = 1.0  # a write is never begun with less time left than this
 MAX_BYTES = 900_000  # Firestore's limit is 1 MiB a document; the binding's JSON size, measured, must stay below this
 TOO_LARGE = "TOO_LARGE"
-READS_AT_ONCE = 8
+READS_AT_ONCE = 8  # a binding's S3 reads in threads at once, at most
+
+# U3's own S3 reads (see the module's docstring). The two timeouts bound one attempt, not one read: the connect timeout
+# applies to each address S3's name resolves to, in turn (after the name lookup, which no timeout here bounds), and the
+# read timeout to each silence, so a body that keeps trickling keeps its read alive. With one address and a silent S3, an
+# attempt ends after about S3_CONNECT_TIMEOUT + S3_READ_TIMEOUT (7 s), inside the reads' TIMEOUT_SECONDS - WRITE_RESERVE
+# (15 s); in every case the binding itself stops at its deadline, and a read that runs on keeps its slot, so at most
+# S3_THREADS threads. botocore's S3 region redirect (a bucket asked in a region not its own) re-sends a request whatever
+# S3_ATTEMPTS says: AWS_REGION must be the pictures bucket's region.
+S3_THREADS = 16  # per worker process: S3 reads in threads at once, stalled ones included, at most
+S3_KEEP_FREE = 4  # a binding takes a slot beyond its first only while this many stay free for others' first reads
+S3_CONNECT_TIMEOUT = 2.0  # seconds to open a connection to one address of S3 (TCP and TLS)
+S3_READ_TIMEOUT = 5.0  # seconds S3 may stay silent on an open connection
+S3_ATTEMPTS = 1  # in all, for each read: botocore's retries off, and none here
+THREAD_NAME = "rc3-binding-s3"
+
+# S3 answers that mean U3's set-up is wrong (credentials, permission, bucket, region), not that S3 is busy or away. They
+# last until someone fixes them, so the binding they skip is reported at ERROR (a Sentry event), at most once each
+# CONFIG_ERROR_EVERY_SECONDS per worker process; the other skips of that time, and every outage, at WARNING.
+CONFIG_ERRORS = frozenset({
+    "AccessDenied", "AllAccessDisabled", "AccountProblem", "InvalidAccessKeyId", "SignatureDoesNotMatch",
+    "InvalidToken", "ExpiredToken", "TokenRefreshRequired", "NoSuchBucket", "InvalidBucketName", "PermanentRedirect",
+    "AuthorizationHeaderMalformed", "NoCredentialsError", "PartialCredentialsError", "PICTURES_BUCKET"})
+CONFIG_ERROR_EVERY_SECONDS = 3600.0
 
 # What ``bind_run`` did, for logs and tests.
 WRITTEN, EQUAL, CONFLICT, SKIPPED, TIMED_OUT, FAILED = "written", "equal", "conflict", "skipped", "timed_out", "failed"
@@ -78,7 +121,266 @@ def _clock() -> float:
 
 
 class _Temporary(Exception):
-    """A read that failed for a reason other than the object not being there: nothing is written."""
+    """A read that failed for a reason other than the object not being there: nothing is written. ``code`` is set when
+    the reason is U3's set-up (``CONFIG_ERRORS``)."""
+
+    def __init__(self, message: str, *, code: str | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+class _NoCapacity(_Temporary):
+    """Every thread of U3's pool is taken (S3 slow or stalled, or many bindings at once): skipped at once."""
+
+
+# --- U3's own S3 threads and client ------------------------------------------------------------------------------------
+
+_LOCK = threading.Lock()  # the pool's free slots and every lane's counts change under it only, from any thread
+_POOL: _Pool | None = None
+_REPORTED: dict[str, float] = {}  # when each CONFIG_ERRORS code was last reported at ERROR (event loop only)
+
+
+def _now() -> float:
+    return time.monotonic()
+
+
+def _report_now(code: str) -> bool:
+    """Whether a skip for ``code`` is reported at ERROR now: the first time, then once each CONFIG_ERROR_EVERY_SECONDS."""
+    now, last = _now(), _REPORTED.get(code)
+    if last is not None and now - last < CONFIG_ERROR_EVERY_SECONDS:
+        return False
+    _REPORTED[code] = now
+    return True
+
+
+def _client_config() -> Config:
+    return Config(connect_timeout=S3_CONNECT_TIMEOUT, read_timeout=S3_READ_TIMEOUT,
+                  retries={"total_max_attempts": S3_ATTEMPTS, "mode": "standard"}, max_pool_connections=S3_THREADS)
+
+
+def _new_client() -> Any:
+    """U3's own S3 client, with the same account and region as ``app.services.s3``'s, its own connections and limits."""
+    return boto3.session.Session().client(
+        "s3", aws_access_key_id=settings.aws_access_key_id, aws_secret_access_key=settings.aws_secret_access_key,
+        region_name=settings.aws_region, config=_client_config())
+
+
+class _Pool:
+    """The worker process's threads for U3's S3 reads, and its client. ``free`` is the slots no binding holds."""
+
+    def __init__(self, threads: int) -> None:
+        self.threads = self.free = threads
+        self.executor = ThreadPoolExecutor(max_workers=threads, thread_name_prefix=THREAD_NAME)
+        self._client: Any = None
+        self._client_lock = threading.Lock()
+
+    def client(self) -> Any:
+        """Made on first use, in a pool thread (making one takes a while; the event loop never waits for it)."""
+        with self._client_lock:
+            if self._client is None:
+                self._client = _new_client()
+            return self._client
+
+
+def _pool() -> _Pool:
+    global _POOL
+    with _LOCK:
+        if _POOL is None:
+            _POOL = _Pool(S3_THREADS)
+        return _POOL
+
+
+def shutdown(wait: bool = False) -> None:
+    """Drop the pool: for tests, and the end of a process, never while bindings read (theirs would keep the old pool's
+    threads while the next binding makes a new pool: up to twice ``S3_THREADS`` for a while). Threads still reading end on
+    their own, and items still queued are passed over by them (none is cancelled, so each gives its slot back)."""
+    global _POOL
+    with _LOCK:
+        pool, _POOL = _POOL, None
+    if pool is not None:
+        pool.executor.shutdown(wait=wait)
+
+
+def _after_fork() -> None:
+    """A forked child has none of its parent's threads, and the lock may have been held at the fork: start afresh."""
+    global _LOCK, _POOL
+    _LOCK, _POOL = threading.Lock(), None
+    _REPORTED.clear()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_after_fork)
+
+
+class _Lane:
+    """One binding's slots of the pool: ``held`` taken from it, ``busy`` of them with a work item still queued or running.
+
+    A read takes one of the binding's own free slots (``idle``), else a new one from the pool (its first if any is free;
+    more, up to ``READS_AT_ONCE``, while ``S3_KEEP_FREE`` stay free), else waits (``waiting``) for one of its own. A read
+    that wins a slot after waiting also takes, for the reads still waiting, what the pool can give by the same rule, so a
+    binding that began narrow widens once others finish. A slot whose work item is over goes to the next waiting read;
+    with none waiting, back to the pool, except the binding's last (it is never refused once it has begun). ``close``
+    gives back every slot without a work item; one whose item ends after that goes straight back to the pool.
+    """
+
+    def __init__(self, pool: _Pool) -> None:
+        self.pool = pool
+        self.loop = asyncio.get_running_loop()
+        self.owner = asyncio.current_task()  # the binding's task: once it is being cancelled, no read begins
+        self.base = self.owner.cancelling() if self.owner is not None else 0
+        self.held = self.busy = 0
+        self.waiting = 0  # reads of this binding waiting for one of its slots (event loop only, as ``unclaimed``)
+        self.unclaimed = 0  # slots handed to ``idle`` and not yet taken by a read
+        self.closed = self.refused = False
+        self.failure: str | None = None  # a read of this binding failed: no other read of it begins after that
+        self.failure_code: str | None = None
+        self.idle = asyncio.Semaphore(0)  # slots of this binding without a work item, for its next reads
+
+    def fail(self, why: str, code: str | None = None) -> None:
+        if self.failure is None:
+            self.failure, self.failure_code = why, code
+
+    def stopping(self) -> bool:
+        """Whether the binding's task is being cancelled (its deadline, or the worker's own cancellation). Also read from
+        pool threads: a plain read of the task's count."""
+        return self.owner is not None and self.owner.cancelling() > self.base
+
+    def _refuse(self) -> None:
+        """Under ``_LOCK``. Raises when no read of this binding may begin any more."""
+        if self.closed:
+            raise _Temporary("the binding's reads are over")
+        if self.failure:
+            raise _Temporary(self.failure, code=self.failure_code)
+        if self.stopping():
+            raise _Temporary("the binding is being stopped")
+
+    def _may_grow(self) -> bool:
+        """Under ``_LOCK``: whether one more slot may be taken from the pool."""
+        return (not self.refused and self.held < READS_AT_ONCE
+                and self.pool.free > (S3_KEEP_FREE if self.held else 0))
+
+    async def _take(self) -> None:
+        if self.idle.locked():
+            with _LOCK:
+                self._refuse()
+                if self._may_grow():
+                    self.pool.free -= 1
+                    self.held += 1
+                    self.busy += 1
+                    return
+                if not self.held:  # refused once, refused for good: no read of this binding begins after that
+                    self.refused = True
+                    raise _NoCapacity(f"all {self.pool.threads} S3 threads are taken")
+        self.waiting += 1
+        try:
+            await self.idle.acquire()  # one of this binding's own slots
+        finally:
+            self.waiting -= 1
+        self.unclaimed -= 1
+        grown = 0
+        with _LOCK:
+            self._refuse()
+            self.busy += 1
+            while grown < self._unserved() and self._may_grow():  # widen for the reads still waiting
+                self.pool.free -= 1
+                self.held += 1
+                grown += 1
+        for _ in range(grown):
+            self._release()
+
+    def _unserved(self) -> int:
+        """Reads waiting with no slot handed out for them yet."""
+        return max(0, self.waiting - self.unclaimed)
+
+    def _release(self) -> None:
+        """In the event loop: one of this binding's slots is free for its next read."""
+        self.unclaimed += 1
+        self.idle.release()
+
+    async def run(self, read: Callable[..., bytes], *args: Any) -> bytes:
+        """``read(*args)`` in a pool thread, once a slot is taken for it. The slot is the work item's from the moment it
+        is handed over until a thread has run it (or passed over it), so the executor's queue never holds more items than
+        there are slots; nothing here ever cancels the item, which a thread then never reaches."""
+        await self._take()
+        result = self.loop.create_future()
+        try:
+            self.pool.executor.submit(self._call, result, read, args)
+        except BaseException:  # the pool is shut down (the interpreter is ending)
+            self._ended()
+            raise
+        return await result
+
+    def _call(self, result: asyncio.Future, read: Callable[..., bytes], args: tuple) -> None:
+        """In a pool thread."""
+        try:
+            if result.cancelled():  # its binding has given up on it (a plain read of the state): no request is made
+                return
+            if self.stopping():  # its binding is being cancelled, and the read not yet: no request either
+                value, error = None, _Temporary("the binding is being stopped")
+            else:
+                try:
+                    value, error = read(*args), None
+                except Exception as exc:
+                    value, error = None, exc
+            try:
+                self.loop.call_soon_threadsafe(_settle, result, value, error)
+            except RuntimeError:  # the event loop is closed: nobody waits for it any more
+                pass
+        finally:
+            # After the result: a failure reaches its read before the slot can begin another read of the binding.
+            self._ended()
+
+    def _ended(self) -> None:
+        """A work item is over (in its thread), or a read was never handed over (here)."""
+        with _LOCK:
+            self.busy -= 1
+            if self.closed:
+                self.held -= 1
+                self.pool.free += 1
+                return
+        try:
+            self.loop.call_soon_threadsafe(self._slot_back)
+        except RuntimeError:  # the event loop is closed: nothing of this binding can take the slot again
+            with _LOCK:
+                if not self.closed:  # ``close`` gives back only the slots without a work item
+                    self.held -= 1
+                    self.pool.free += 1
+
+    def _slot_back(self) -> None:
+        """In the event loop: a work item of this binding is over, and its slot is free."""
+        with _LOCK:
+            if self.closed:
+                return  # ``close`` gave it back already
+            if not self._unserved() and self.held > 1:  # nobody waits for it: other bindings may use it
+                self.held -= 1
+                self.pool.free += 1
+                return
+        self._release()
+
+    def close(self) -> None:
+        """The binding's reads are over: every slot without a thread goes back to the pool now, the others as they end."""
+        with _LOCK:
+            if self.closed:
+                return
+            self.closed = True
+            back = self.held - self.busy
+            self.held -= back
+            self.pool.free += back
+
+
+def _settle(result: asyncio.Future, value: Any, error: BaseException | None) -> None:
+    """In the event loop: a read's outcome, unless its binding stopped waiting for it (then it is dropped, unseen)."""
+    if result.done():
+        return
+    if error is not None:
+        result.set_exception(error)
+    else:
+        result.set_result(value)
+
+
+def _get_object(client_of: Callable[[], Any], bucket: str, key: str) -> bytes:
+    """One GET, in a pool thread: the object's bytes, read whole."""
+    return client_of().get_object(Bucket=bucket, Key=key)["Body"].read()
 
 
 def binding_ref(db: Any, project_id: str, run_id: str) -> Any:
@@ -89,6 +391,15 @@ def binding_ref(db: Any, project_id: str, run_id: str) -> Any:
 def _missing(exc: BaseException) -> bool:
     """Whether S3 said the object does not exist. Nothing else counts as missing: not a 403, not a timeout."""
     return isinstance(exc, ClientError) and (exc.response.get("Error") or {}).get("Code") == "NoSuchKey"
+
+
+def _config_error(exc: BaseException) -> str | None:
+    """The ``CONFIG_ERRORS`` code of a failed read, or None (an outage, throttling, anything else)."""
+    if isinstance(exc, ClientError):
+        code = (exc.response.get("Error") or {}).get("Code")
+    else:
+        code = type(exc).__name__  # botocore's NoCredentialsError, PartialCredentialsError
+    return code if code in CONFIG_ERRORS else None
 
 
 async def _stop(tasks: list[asyncio.Task]) -> None:
@@ -121,22 +432,27 @@ async def _all(coros: list[Any]) -> list[Any]:
     return [task.result() for task in tasks]
 
 
-async def _read(read: Any, key: Any, gate: asyncio.Semaphore) -> Any:
-    """An object's content, or None when it does not exist or cannot be read as what it should be."""
+async def _read(key: Any, lane: _Lane, *, as_json: bool) -> Any:
+    """An object's content (text, or a report's JSON), or None when it does not exist or cannot be read as what it
+    should be."""
     if not isinstance(key, str) or not key:
         return None  # no address: nothing to read, and nothing read in its place
     if not settings.pictures_bucket:
         # The conversion job keeps its objects there; S3's default bucket in its place would answer "missing" for all.
-        raise _Temporary("PICTURES_BUCKET is not configured")
-    async with gate:
-        try:
-            return await read(key, bucket=settings.pictures_bucket)
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            return None  # it is there, and it is not a text or a report: a missing input, as far as a binding goes
-        except Exception as exc:
-            if _missing(exc):
-                return None
-            raise _Temporary(f"{key}: {type(exc).__name__}") from exc
+        raise _Temporary("PICTURES_BUCKET is not configured", code="PICTURES_BUCKET")
+    try:
+        text = (await lane.run(_get_object, lane.pool.client, settings.pictures_bucket, key)).decode("utf-8")
+        return json.loads(text) if as_json else text
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None  # it is there, and it is not a text or a report: a missing input, as far as a binding goes
+    except _Temporary:
+        raise
+    except Exception as exc:
+        if _missing(exc):
+            return None
+        why, code = f"{key}: {type(exc).__name__}", _config_error(exc)
+        lane.fail(why, code)  # nothing is written now: no other read of this binding begins
+        raise _Temporary(why, code=code) from exc
 
 
 def _report_key(chunk_key: str) -> str:
@@ -159,7 +475,7 @@ def _not_usable(conversion_job: Any, batch_job_id: str, project_id: str) -> str 
     return None
 
 
-async def _conversion(job: Any, gate: asyncio.Semaphore) -> dict[str, Any]:
+async def _conversion(job: Any, lane: _Lane) -> dict[str, Any]:
     """The conversion as ``bind`` takes it, chunks and reports read for a span-tagged one only."""
     mode = getattr(job, "tagging_mode", None)
     total = getattr(job, "total_chunks", None)
@@ -168,21 +484,21 @@ async def _conversion(job: Any, gate: asyncio.Semaphore) -> dict[str, Any]:
 
     async def one(index: int) -> dict[str, Any]:
         key = get_id_converter_chunk_key(job.project_id, job.id, index)
-        text, report = await _all([_read(download_text_object, key, gate), _read(download_json_object, _report_key(key), gate)])
+        text, report = await _all([_read(key, lane, as_json=False), _read(_report_key(key), lane, as_json=True)])
         return {"text": text, "report": report}
 
     return {"mode": mode, "chunks": await _all([one(i) for i in range(total)])}
 
 
-async def _origin(job: Any, gate: asyncio.Semaphore) -> dict[str, Any] | None:
+async def _origin(job: Any, lane: _Lane) -> dict[str, Any] | None:
     """The original the conversion job read: its chapters in their order, its uploaded file, or (old jobs) its own text."""
     chapters = getattr(job, "chapter_sources", None)
     if chapters:
         entries = [c if isinstance(c, dict) else {} for c in chapters]
-        texts = await _all([_read(download_text_object, c.get("key"), gate) for c in entries])
+        texts = await _all([_read(c.get("key"), lane, as_json=False) for c in entries])
         return {"kind": text_context.CHAPTERS, "chapters": [{"id": c.get("id"), "text": t} for c, t in zip(entries, texts)]}
     if getattr(job, "source_key", None):
-        return {"kind": text_context.FILE, "text": await _read(download_text_object, job.source_key, gate)}
+        return {"kind": text_context.FILE, "text": await _read(job.source_key, lane, as_json=False)}
     if getattr(job, "original_text", None):
         return {"kind": text_context.FILE, "text": job.original_text}
     return None
@@ -205,9 +521,12 @@ async def _prepare(job: Any, text: str, split: str, id_converter_doc: dict[str, 
     if why:
         logger.warning(f"[RC3-BINDING] {job.id}: conversion {batch_job_id}: {why}; nothing is bound")
         return None
-    gate = asyncio.Semaphore(READS_AT_ONCE)
     if conversion_job.tagging_mode == text_context.SPAN_MODE:
-        conversion, origin = await _all([_conversion(conversion_job, gate), _origin(conversion_job, gate)])
+        lane = _Lane(_pool())
+        try:
+            conversion, origin = await _all([_conversion(conversion_job, lane), _origin(conversion_job, lane)])
+        finally:
+            lane.close()
     else:  # ``bind`` refuses it on its mode alone: no chunk and no original is read
         conversion, origin = {"mode": conversion_job.tagging_mode, "chunks": []}, None
     verdict = await asyncio.to_thread(
@@ -265,8 +584,17 @@ async def bind_run(job: Any, *, text: str, split: str, id_converter_doc: dict[st
         logger.warning(f"[RC3-BINDING] {job.id}: no binding within {timeout - reserve:.0f} s; nothing is written")
         return TIMED_OUT
     except Exception as exc:
+        if isinstance(exc, _NoCapacity):
+            logger.warning(f"[RC3-BINDING] {job.id}: no S3 capacity ({exc}); skipped at once, nothing is written")
+            return SKIPPED
         if isinstance(exc, _Temporary):
-            logger.warning(f"[RC3-BINDING] {job.id}: a read failed ({str(exc)[:500]}); nothing is written")
+            if exc.code in CONFIG_ERRORS and _report_now(exc.code):
+                # One template (Sentry groups events by it), the details as arguments.
+                logger.error("[RC3-BINDING] %s: a read failed (%s); nothing is written. S3 says %s: U3's S3 set-up is "
+                             "wrong, and every binding is skipped until it is fixed (reported at most once an hour)",
+                             job.id, str(exc)[:500], exc.code)
+            else:
+                logger.warning(f"[RC3-BINDING] {job.id}: a read failed ({str(exc)[:500]}); nothing is written")
             return SKIPPED
         logger.warning(f"[RC3-BINDING] {job.id}: the binding failed; nothing is written", exc_info=True)
         return FAILED

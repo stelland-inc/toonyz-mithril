@@ -201,6 +201,7 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "rc4_audio: run RC3 clip dialogue on the RC4 path (R1, V0-V6)")
     config.addinivalue_line("markers", "dialogue_1030: run RC3 clip dialogue on sandbox's #1030 path")
     config.addinivalue_line("markers", "per_shot_currency: turn sandbox's #1027 per-shot currency on")
+    config.addinivalue_line("markers", "slow: real timeouts, sockets or concurrency (testing policy C); select with -m slow")
 
 
 @pytest.fixture(autouse=True)

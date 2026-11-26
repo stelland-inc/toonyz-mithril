@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import threading
 import time
 from types import SimpleNamespace
 from typing import Any
@@ -35,10 +36,15 @@ def _client_error(code: str) -> ClientError:
     return ClientError({"Error": {"Code": code, "Message": code}}, "GetObject")
 
 
+FAKES: list[FakeS3] = []
+
+
 class FakeS3:
-    """Objects by key, in bucket ``BUCKET``, answering as S3 and ``app.services.s3`` would: a key that is not a non-empty
-    string is refused by botocore before any request, an object missing (or asked of another bucket) is ``NoSuchKey``,
-    a key in ``fails`` raises that error, a key in ``undecodable`` holds bytes that are not UTF-8."""
+    """Objects by key, in bucket ``BUCKET``, answering as botocore's ``get_object`` would, in U3's own threads (it
+    replaces ``_get_object``, the one call each pool thread makes): a key that is not a non-empty string is refused by
+    botocore before any request, an object missing (or asked of another bucket) is ``NoSuchKey``, a key in ``fails`` raises
+    that error, a key in ``undecodable`` holds bytes that are not UTF-8. ``delay`` and ``stall`` (cleared: every read waits
+    for it to be set) hold the thread as a slow or stalled S3 would; a thread cannot be stopped from outside."""
 
     def __init__(self) -> None:
         self.objects: dict[str, Any] = {}
@@ -46,40 +52,65 @@ class FakeS3:
         self.undecodable: set[str] = set()
         self.reads: list[str] = []
         self.attempts: list[tuple[Any, Any]] = []
+        self.threads: set[str] = set()
         self.delay = 0.0
+        self.delays: dict[str, float] = {}  # by key, in place of ``delay``
+        self.stall = threading.Event()
+        self.stall.set()
         self.done = 0
         self.in_flight = self.most_in_flight = 0
-        self.on_fail = None  # called as a failing read raises
+        self.on_fail = None  # called (in the read's thread) as a failing read raises
+        self.lock = threading.Lock()
+        FAKES.append(self)
 
-    async def text(self, key: str, *, bucket: str | None = None) -> str:
-        return await self._get(key, bucket, json_=False)
-
-    async def json(self, key: str, *, bucket: str | None = None) -> Any:
-        return await self._get(key, bucket, json_=True)
-
-    async def _get(self, key: str, bucket: str | None, json_: bool) -> Any:
-        self.attempts.append((bucket, key))
+    def get(self, client_of: Any, bucket: str | None, key: str) -> bytes:
+        with self.lock:
+            self.attempts.append((bucket, key))
+            self.threads.add(threading.current_thread().name)
         if not isinstance(key, str) or not key:
             raise ParamValidationError(report=f"Invalid type for parameter Key, value: {key!r}")
-        self.reads.append(key)
-        self.in_flight += 1
-        self.most_in_flight = max(self.most_in_flight, self.in_flight)
+        with self.lock:
+            self.reads.append(key)
+            self.in_flight += 1
+            self.most_in_flight = max(self.most_in_flight, self.in_flight)
         try:
-            if self.delay:
-                await asyncio.sleep(self.delay)
+            if self.delays.get(key, self.delay):
+                time.sleep(self.delays.get(key, self.delay))
+            self.stall.wait(30)
             if key in self.fails:
                 if self.on_fail:
                     self.on_fail()
                 raise self.fails[key]
             if bucket != BUCKET or key not in self.objects:  # the default bucket holds none of the conversion's objects
                 raise _client_error("NoSuchKey")
-            if key in self.undecodable:
-                b"\xff\xfe".decode("utf-8")
-            self.done += 1
-            value = self.objects[key]
-            return json.loads(value) if json_ else value
+            with self.lock:
+                self.done += 1
+            return b"\xff\xfe" if key in self.undecodable else self.objects[key].encode("utf-8")
         finally:
-            self.in_flight -= 1
+            with self.lock:
+                self.in_flight -= 1
+
+
+@pytest.fixture(autouse=True)
+def fresh_pool():
+    """Each test starts with a new U3 pool. After it, once every fake read's thread has ended, every slot must be back
+    and the pool no larger than its size: a test that leaks a slot or a thread fails here."""
+    sb.shutdown(wait=True)
+    sb._REPORTED.clear()
+    yield
+    sb._REPORTED.clear()
+    for fake in FAKES:
+        fake.stall.set()
+    FAKES.clear()
+    pool = sb._POOL
+    if pool is not None:
+        deadline = time.monotonic() + 10
+        while pool.free != pool.threads and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert pool.free == pool.threads, f"U3's pool has {pool.free} of {pool.threads} slots back"
+        assert len(pool.executor._threads) <= pool.threads
+        assert pool.executor._shutdown or pool.executor._work_queue.qsize() == 0  # (shut down: only its wake-up sentinel)
+    sb.shutdown(wait=True)
 
 
 class Snapshot:
@@ -231,8 +262,7 @@ def world(monkeypatch, *, original: str = O_A, spans: list[dict] | None = None, 
     id_doc = {"sourceRevision": revision, "batchJobId": CONVERSION,
               "textFileUrl": "https://elsewhere/mithril/p1/id-converter/not-this-one.txt"}
     runs, queue = FakeRuns(db, run), FakeQueue({CONVERSION: conversion_job})
-    monkeypatch.setattr(sb, "download_text_object", s3.text)
-    monkeypatch.setattr(sb, "download_json_object", s3.json)
+    monkeypatch.setattr(sb, "_get_object", s3.get)
     monkeypatch.setattr(sb, "get_rc3_run_service", lambda: runs)
     monkeypatch.setattr(sb, "get_job_queue_service", lambda: queue)
     monkeypatch.setattr(sb.settings, "pictures_bucket", BUCKET)
@@ -647,15 +677,21 @@ def test_the_report_key_is_where_the_conversion_job_writes_it(project, job):
 
 
 @pytest.mark.asyncio
-async def test_slow_reads_time_out_and_are_stopped_and_nothing_is_written(monkeypatch):
+async def test_slow_reads_time_out_and_nothing_is_written_even_when_they_end_later(monkeypatch):
+    """A thread cannot be stopped from outside: reads already begun run on in U3's pool (as they did in the default
+    executor before). The binding stops waiting at timeout - reserve, begins no read after that, and drops their late
+    results: nothing is written, Firestore's client is not even reached for, and every slot comes back."""
     w = world(monkeypatch)
     w.s3.delay = 1.0
     started = time.monotonic()
     assert await w.bind(timeout=0.6, reserve=0.3) == sb.TIMED_OUT
     assert time.monotonic() - started < 0.55  # stopped at timeout - reserve (0.3 s), so the write keeps its reserve
-    assert w.s3.in_flight == 0  # every read was stopped, not left running
-    await asyncio.sleep(1.1)  # every read would have finished by now, had it gone on
-    assert w.s3.done == 0 and w.stored() is None
+    begun = len(w.s3.reads)
+    assert begun == sb.READS_AT_ONCE  # the first reads only: the others were never begun
+    await asyncio.sleep(1.1)  # every read begun has ended by now
+    assert len(w.s3.reads) == begun and w.s3.done == begun and w.s3.in_flight == 0
+    assert w.stored() is None and w.db.writes == [] and w.runs.db_used == 0
+    assert sb._POOL.free == sb.S3_THREADS
 
 
 @pytest.mark.asyncio
@@ -731,8 +767,10 @@ async def test_the_workers_own_cancellation_is_not_swallowed_and_writes_nothing(
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    await asyncio.sleep(0.6)
-    assert w.s3.done == 0 and w.stored() is None
+    begun = len(w.s3.reads)
+    await asyncio.sleep(0.6)  # the reads begun have ended (a thread runs on), and their results were dropped
+    assert len(w.s3.reads) == begun and w.s3.done == begun and w.stored() is None and w.db.writes == []
+    assert sb._POOL.free == sb.S3_THREADS
 
 
 @pytest.mark.asyncio
@@ -745,7 +783,15 @@ async def test_the_workers_cancellation_coming_with_a_failing_read_is_never_lost
     w.s3.fails[chunk_key(1)] = _client_error("AccessDenied")
     task: asyncio.Task | None = None
     loop = asyncio.get_running_loop()
-    w.s3.on_fail = (lambda: task.cancel()) if when == "in_the_same_step" else (lambda: loop.call_soon(task.cancel))
+    real_fail = sb._Lane.fail
+
+    def fail(lane, why, code=None):  # in the read's own step, as the loop takes in its failure (HEAD's interleaving)
+        if when == "in_the_same_step":
+            task.cancel()
+        else:
+            loop.call_soon(task.cancel)
+        real_fail(lane, why, code)
+    monkeypatch.setattr(sb._Lane, "fail", fail)
     task = asyncio.create_task(w.bind())
     with pytest.raises(asyncio.CancelledError):
         await task
@@ -801,13 +847,17 @@ async def test_a_failing_read_leaves_no_cancellation_behind_on_the_worker(monkey
 
 @pytest.mark.asyncio
 async def test_one_failing_read_stops_the_others(monkeypatch):
+    """A read fails while seven others are on their way: no read of the binding begins after that, the seven run on to
+    their end in their threads (a thread cannot be stopped), their results are dropped, and nothing is written."""
     w = world(monkeypatch)
-    w.s3.delay = 0.2
+    w.s3.delay = 0.3
+    w.s3.delays[chunk_key(0)] = 0.05
     w.s3.fails[chunk_key(0)] = _client_error("AccessDenied")
     assert await w.bind() == sb.SKIPPED
-    assert w.s3.in_flight == 0  # every other read has ended by the time the binding returns
+    assert len(w.s3.reads) == sb.READS_AT_ONCE and w.s3.in_flight == sb.READS_AT_ONCE - 1  # the others still on their way
     await asyncio.sleep(0.4)
-    assert w.s3.done <= sb.READS_AT_ONCE and w.stored() is None  # nothing went on alone after the failure
+    assert len(w.s3.reads) == sb.READS_AT_ONCE and w.s3.done == sb.READS_AT_ONCE - 1  # none begun after the failure
+    assert w.stored() is None and w.db.writes == [] and sb._POOL.free == sb.S3_THREADS
 
 
 @pytest.mark.asyncio

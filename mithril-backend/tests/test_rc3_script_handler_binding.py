@@ -223,7 +223,7 @@ def service_env(patch, state, *, run: dict[str, Any] | None = None, wrap_timeout
             await asyncio.sleep(state.get_run_delay)
         return json.loads(json.dumps(stored_run))
 
-    async def no_s3(key, **kwargs):
+    def no_s3(client_of, bucket, key):  # U3's one S3 call, in its own pool thread
         state.s3_reads.append(key)
         raise AssertionError("no S3 read is expected here")
 
@@ -231,8 +231,7 @@ def service_env(patch, state, *, run: dict[str, Any] | None = None, wrap_timeout
     patch.setattr(state.runs, "db", state.db, raising=False)
     patch.setattr(sb, "get_rc3_run_service", lambda: state.runs)
     patch.setattr(sb, "get_job_queue_service", lambda: SimpleNamespace(get_job=get_conversion))
-    patch.setattr(sb, "download_text_object", no_s3)
-    patch.setattr(sb, "download_json_object", no_s3)
+    patch.setattr(sb, "_get_object", no_s3)
     real = sb.bind_run
 
     async def bind_run(job, **kwargs):

@@ -31,7 +31,7 @@ import pytest
 
 from app.core import rc3_step3_text_context as tc
 from app.services import rc3_source_binding as sb
-from tests.test_rc3_source_binding import BINDING, PROJECT, RUN, _client_error, chunk_key, world
+from tests.test_rc3_source_binding import BINDING, PROJECT, RUN, _client_error, chunk_key, fresh_pool, world  # noqa: F401
 from tests.test_rc3_step3_text_context import WORDS, tag
 
 HOST = os.environ.get("FIRESTORE_EMULATOR_HOST", "")
@@ -175,6 +175,9 @@ async def test_a_conflicting_document_put_there_by_another_writer_is_never_touch
 @pytest.mark.asyncio
 @pytest.mark.parametrize("writers", [2, 8])
 async def test_writers_at_once_leave_exactly_one_binding(emu, monkeypatch, writers):
+    # Separate workers have a U3 pool each; here they share this process's, so it is given room for every writer's reads
+    # (with the real 16, a seventh writer at the same instant may be skipped for capacity: by design, not this test's).
+    monkeypatch.setattr(sb, "S3_THREADS", writers * sb.READS_AT_ONCE + sb.S3_KEEP_FREE)
     w = emu()
     await seed(w.client, w)
     before = await everything(w.client)
