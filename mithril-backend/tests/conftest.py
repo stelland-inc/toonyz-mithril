@@ -215,7 +215,11 @@ def _one_settings_object_per_process():
     """Some tests rebuild the settings with ``get_settings.cache_clear()``. App modules keep the object they got at
     import (``settings = get_settings()``), so a rebuilt object makes every later ``monkeypatch.setattr(get_settings(),
     ...)`` miss them. Put the original object back after each test."""
-    from app import config
+    try:
+        from app import config
+    except ImportError:  # CI's prompt-guard job installs only pytest, pydantic and jsonschema: no settings to keep
+        yield
+        return
 
     original = config.get_settings()
     yield
