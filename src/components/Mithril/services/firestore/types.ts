@@ -2604,6 +2604,8 @@ export interface SaveIdConverterInput {
   previousSourceRevision?: string | null;
   /** Carried over from the replaced doc so the glossary version counter keeps rising (#771). */
   glossaryVersion?: number;
+  /** #1035 D12: the replaced doc's Single Chapter files, written with the doc so they are never dropped (#1063). */
+  chapters?: ChapterFile[];
   /** Audit N6: the prepared text of a story loaded from a project file (S3), as the worker records it (#895). */
   convertedTextUrl?: string | null;
   convertedTextKey?: string | null;
