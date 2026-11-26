@@ -85,6 +85,12 @@ vi.mock('../hooks/useRc3StoryboardEdit', () => ({
   }),
 }));
 
+// #1027 S11: the direction's sheet images as they are now; undefined = the docs are still loading.
+const mockLiveSources: { value: Record<string, unknown> | undefined } = { value: undefined };
+vi.mock('../hooks/useRc3LiveAssetSources', () => ({
+  useRc3LiveAssetSources: () => mockLiveSources.value,
+}));
+
 vi.mock('./VideoSection', () => ({
   VideoSection: (props: { storyboard: { id: string }; frames: unknown[] }) => (
     <div data-testid="video-section-stub">{`${props.storyboard.id}:${props.frames.length}`}</div>
@@ -201,6 +207,7 @@ beforeEach(() => {
   mockCancelStoryboard.mockReset();
   mockSubmitFrame.mockReset().mockResolvedValue({ success: true, jobId: 'fj' });
   mockConfig.value = { sequentialKeyframes: true, neighbourRedraw: false };
+  mockLiveSources.value = undefined;
   fetchMock.mockReset().mockResolvedValue({ ok: true, status: 200, json: async () => ({ jobId: 'pj' }) });
   vi.stubGlobal('fetch', fetchMock);
   emitFrames = null;
@@ -665,6 +672,33 @@ describe('StoryboardSection', () => {
 
     expect(screen.getAllByText(t('rc3_storyboard_frame_approve'))).toHaveLength(1);
     expect(screen.queryByText(t('rc3_storyboard_approved'))).toBeNull();
+  });
+
+  it('a frame approved on an older sheet image is not approved in the grid either, and opens first', () => {
+    const drawnFrom = [{ assetId: 'CHAR:P1', imageRef: 'https://cdn/p1.png' }];
+    mockLiveSources.value = {
+      'CHAR:P1': { sheetType: 'prop', docId: 'd1', name: 'Narin', imageRef: 'https://cdn/p1-redrawn.png' },
+    };
+    show(
+      [storyboard()],
+      [
+        frame('SH1', 0, { inputReferences: drawnFrom, approval: approvalFor('key-SH1') } as Partial<Rc3Frame>),
+        frame('SH2', 1, { inputReferences: [], approval: approvalFor('key-SH2') } as Partial<Rc3Frame>),
+      ]
+    );
+    renderSection();
+
+    const one = screen.getByTestId('frame-SH1');
+    expect(within(one).getByText(t('rc3_storyboard_edit_approved_earlier'))).toBeTruthy();
+    // The grid badge and the counts agree with the card: SH1 needs review, SH2 is approved.
+    const grid = screen.getByRole('navigation', { name: t('rc3_storyboard_frames') });
+    expect(within(grid).getByRole('button', { name: `${shotLabel(t, 'SH1')}, ${t('rc3_storyboard_state_review')}` })).toBeTruthy();
+    expect(within(grid).getByRole('button', { name: `${shotLabel(t, 'SH2')}, ${t('rc3_storyboard_state_approved')}` })).toBeTruthy();
+    expect(screen.getByText(interpolate(t('rc3_storyboard_count_review'), { n: '1' }))).toBeTruthy();
+    expect(screen.getByText(interpolate(t('rc3_storyboard_count_approved'), { n: '1' }))).toBeTruthy();
+    // The frame that needs the PD is the one open.
+    expect(one.className).not.toContain('hidden');
+    expect(screen.getByTestId('frame-SH2').className).toContain('hidden');
   });
 
   it('labels a storyboard made on an older direction and hides draw, approve and the video section (#996 D7)', () => {
