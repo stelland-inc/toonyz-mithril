@@ -408,6 +408,12 @@ class Settings(BaseSettings):
     # producer accepts, as their own edit of the description. Read only together with ``rc3_step3_foundation_enabled``.
     # Default OFF; in no quality profile.
     rc3_step3_sheet_prompt_guard_enabled: bool = False
+    # Step 3 M1 (U3; docs/audit/m1-identity-foundation/M1_U3_BINDING_WRITER_PLAN_2026-11-26.md): the binding writer.
+    # With it on, the script worker binds each new run to the original text it was tagged from, once, before any model
+    # call, and keeps the result in the run's ``textBinding/v1`` sub-document (never the run document). Fail-open, within
+    # 20 seconds. It changes no request sent to a model. Default OFF; in no quality profile and no environment default
+    # (owner decision 3, 2026-11-26).
+    rc3_source_binding_enabled: bool = False
     # Audit P1.4 (RC-04, VIS-02/15/16): place sets. A camera-independent place record (elements by
     # wall, no positions), plates picked by the wall the camera faces, the SET block and rule in
     # place of KEEP_THE_PLACE and position-bearing cards, a previous-shot note that does not copy the
