@@ -102,6 +102,14 @@ export type UploadType = 'novel' | 'chapter';
 // StorySplitter (episodeCount -> numParts) and StoryAdaptation as their
 // defaults instead of duplicating local-only state. Stored in its own document
 // (`projects/{id}/settings/pipeline`), see services/firestore/pipelineSettings.
+/** Stage 40's applied brief settings (`PipelineSettings.rc3Brief`). */
+export interface Rc3SavedBrief {
+  targetDurationSec: number;
+  style: string;
+  productionConditions: string;
+  allowVoiceover: boolean;
+}
+
 export interface PipelineSettings {
   targetDuration?: string;
   genreHint?: string;
@@ -118,6 +126,13 @@ export interface PipelineSettings {
    * as `ProjectMetadata.styleId`, where ImageGen and VideoGen already read it.
    */
   totalCutCount?: number;
+
+  /**
+   * Stage 40 (RC3 script) settings the producer applied with [적용]: length, art style, notes and narration. Once
+   * saved they start the script page's brief instead of Story setup's length/requests and the part's last run.
+   * Booleans and strings only (never `undefined`): the merge-write has no ignoreUndefinedProperties.
+   */
+  rc3Brief?: Rc3SavedBrief;
 
   /**
    * #861 — per-project LLM provider override for the Story Adaptation and
@@ -2604,6 +2619,8 @@ export interface SaveIdConverterInput {
   previousSourceRevision?: string | null;
   /** Carried over from the replaced doc so the glossary version counter keeps rising (#771). */
   glossaryVersion?: number;
+  /** #1035 D12: the replaced doc's Single Chapter files, written with the doc so they are never dropped (#1063). */
+  chapters?: ChapterFile[];
   /** Audit N6: the prepared text of a story loaded from a project file (S3), as the worker records it (#895). */
   convertedTextUrl?: string | null;
   convertedTextKey?: string | null;
