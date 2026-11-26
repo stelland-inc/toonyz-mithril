@@ -13,14 +13,16 @@ import { subscribeToRc3Clips, subscribeToRc3VideoPlans } from '../../services/fi
 import type { Rc3Clip, Rc3VideoPlan } from '../../services/firestore/types';
 import { usePromptReadingTranslation } from '../../hooks/usePromptReadingTranslation';
 import { formatRc3RunTag } from '../utils/runLabel';
-import { interpolate } from '@/lib/i18n';
+import { interpolate, translate } from '@/lib/i18n';
 import { useRc3Config } from '@/lib/rc3/useRc3Config';
 import { useRc3Identity } from '../hooks/useRc3Identity';
 import { IdentityPanel, type SameEntityHint } from '../components/IdentityPanel';
 import { LookSuggestion } from '../components/LookSuggestion';
 import { isFaceHidden } from '@/lib/rc3/rc3Identity';
 import { lookOf } from '@/lib/rc3/sheetLook';
-import { distinctNames, sameEntityFor } from '../utils/sameEntity';
+import { distinctNames, libraryEntries, sameEntityFor, sameEntitySuggestions } from '../utils/sameEntity';
+import { GlossaryFactMarks, GlossaryKeywords } from '../components/GlossaryFacts';
+import { isRc3Step3GlossaryFieldsEnabled } from '@/lib/rc3/step3GlossaryFields';
 import { SeriesJoinLine, SeriesSheetOffer } from '../components/SeriesSheetOffer';
 import { useRc3SeriesAssets } from '../hooks/useRc3SeriesAssets';
 import { offerRowKind } from '@/lib/rc3/rc3SeriesAssets';
@@ -46,7 +48,7 @@ import { profileForRow, sharedWith } from '@/lib/rc3/voiceStages';
 import { drawnFromOlderText, SheetHistory } from '../components/SheetHistory';
 import { rc3RedrawImpact } from '../utils/redrawImpact';
 import { rc3VoiceImpact } from '../utils/voiceImpact';
-import { drawActionKey, type Rc3SheetRow } from '../utils/sheets';
+import { drawActionKey, glossaryFactsOf, keywordsToShow, type Rc3GlossaryFacts, type Rc3SheetRow } from '../utils/sheets';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
 import { useRc3Step } from './useRc3Step';
 
@@ -75,6 +77,10 @@ export default function Rc3SheetsStep() {
   // shows. Not everything M0 changed waits for it: the variant hint under the identity panel (rc3_identity_variant_hint)
   // was reworded and shows with identity assets on, whatever this switch says.
   const step3On = Boolean(config?.step3Foundation);
+  // Step 3 M1-8 (S3-103 part a): the glossary's role, age group and keywords on the cards, and one person's versions
+  // grouped in the list. Its own build-time switch, off by default and independent of the server's switches; it changes
+  // what the page shows, never a request.
+  const glossaryFieldsOn = isRc3Step3GlossaryFieldsEnabled();
   const characters = sheets.rows.filter((row) => row.kind === 'character');
   // Audit P1.3: crops and identity records, re-read when a character sheet changes.
   const identity = useRc3Identity(
@@ -164,6 +170,24 @@ export default function Rc3SheetsStep() {
     );
   }
   const nameOf = (row: Rc3SheetRow) => names[`${row.kind}:${row.id}`] ?? row.label;
+  // Step 3 M1-8: from the glossary this page reads (`useRc3Glossary`). The groups are the page's own
+  // (`sameEntitySuggestions`: one glossary person record, from its own version list, never from names), never the sheets
+  // hook's M0-only `sameEntity`. Off, there are no groups and no facts, and the page is as before.
+  const listEntries =
+    glossaryFieldsOn && activeKind === 'character'
+      ? libraryEntries(tabRows, sameEntitySuggestions({ glossary, rows: sheets.rows }))
+      : null;
+  const glossaryFactsFor = (row: Rc3SheetRow): Rc3GlossaryFacts | null =>
+    glossaryFieldsOn ? glossaryFactsOf(glossary, row.kind, row.id) : null;
+  const keywordsFor = (row: Rc3SheetRow, facts: Rc3GlossaryFacts) => {
+    const exclude = [facts.name, nameOf(row)];
+    if (row.kind === 'character') {
+      // The card's version word in both languages, so the keywords shown do not depend on the page's language.
+      const token = row.id.split('_').filter(Boolean).pop() ?? '';
+      exclude.push(variantWord((key) => translate(key, 'ko'), token), variantWord((key) => translate(key, 'en'), token));
+    }
+    return keywordsToShow(facts.tags, exclude);
+  };
   // M0 CP1.2: a character card's name by its ID, for the identity reference a linked card shows. S3-005 final pass: the
   // same names in the identity panel, told apart without IDs (an ID is added only where two cards still share a name).
   const characterNames = distinctNames(characters.map((r) => ({ id: r.id, label: nameOf(r) })));
@@ -209,6 +233,54 @@ export default function Rc3SheetsStep() {
     if (!row.docId) return 'neutral';
     return row.imageRef ? 'ready' : 'blocked';
   };
+  /** A card's entry in the list beside the cards. M1-8 only nests these under a person; the entry itself is unchanged. */
+  const entryButton = (row: Rc3SheetRow) => {
+    const key = rowKey(row);
+    const active = key === activeKey;
+    const tone = toneOf(row);
+    return (
+      <button
+        type="button"
+        aria-pressed={active}
+        aria-label={`${nameOf(row)}, ${statusText(row)}`}
+        title={row.id}
+        onClick={() => setSelectedByKind((prev) => ({ ...prev, [row.kind]: key }))}
+        className={cn(
+          'group flex w-full items-center gap-3 rounded-2xl p-2 pr-3 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong/60',
+          active ? 'bg-brand/15 ring-1 ring-inset ring-brand-strong/40' : 'hover:bg-white/[0.05]'
+        )}
+      >
+        <span className="relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-black/50">
+          {row.imageRef ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={row.imageRef} alt="" className="h-full w-full object-cover" />
+          ) : (
+            <ImageIcon aria-hidden className="size-5 text-ink-subtle" strokeWidth={1.5} />
+          )}
+          {tone === 'running' && (
+            <span className="absolute inset-0 flex items-center justify-center bg-canvas/60">
+              <Loader2 aria-hidden className="size-4 animate-spin text-brand-strong" />
+            </span>
+          )}
+        </span>
+        {/* Drawn from attributes so each name stays a single text in the page. */}
+        <span aria-hidden className="min-w-0 flex-1">
+          <span
+            data-text={nameOf(row)}
+            className={cn('block truncate text-small font-medium before:content-[attr(data-text)]', active ? 'text-ink' : 'text-ink-muted group-hover:text-ink')}
+          />
+          <span data-text={statusText(row)} className="block truncate text-[12px] text-ink-subtle before:content-[attr(data-text)]" />
+        </span>
+        <StatusDot tone={tone} />
+      </button>
+    );
+  };
+  /** Step 3 M1-8: a person's heading in the list, by the glossary's own name, never an ID. */
+  const personHeading = (entry: { name: string; rows: Rc3SheetRow[] }) =>
+    interpolate(t(entry.name ? 'rc3_sheets_person_group' : 'rc3_sheets_person_group_unnamed'), {
+      name: entry.name,
+      count: entry.rows.length,
+    });
 
   return (
     <div className="mx-auto w-full max-w-[88rem] space-y-5">
@@ -306,49 +378,29 @@ export default function Rc3SheetsStep() {
                 className="max-h-[22rem] overflow-y-auto rounded-3xl border border-line bg-surface-raised/30 p-2 shadow-card lg:sticky lg:top-[var(--ws-sticky-top,0px)] lg:max-h-[calc(100vh-17rem)]"
               >
                 <ul className="space-y-1">
-                  {tabRows.map((row) => {
-                    const key = rowKey(row);
-                    const active = key === activeKey;
-                    const tone = toneOf(row);
-                    return (
-                      <li key={key}>
-                        <button
-                          type="button"
-                          aria-pressed={active}
-                          aria-label={`${nameOf(row)}, ${statusText(row)}`}
-                          title={row.id}
-                          onClick={() => setSelectedByKind((prev) => ({ ...prev, [row.kind]: key }))}
-                          className={cn(
-                            'group flex w-full items-center gap-3 rounded-2xl p-2 pr-3 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong/60',
-                            active ? 'bg-brand/15 ring-1 ring-inset ring-brand-strong/40' : 'hover:bg-white/[0.05]'
-                          )}
-                        >
-                          <span className="relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-black/50">
-                            {row.imageRef ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img src={row.imageRef} alt="" className="h-full w-full object-cover" />
-                            ) : (
-                              <ImageIcon aria-hidden className="size-5 text-ink-subtle" strokeWidth={1.5} />
-                            )}
-                            {tone === 'running' && (
-                              <span className="absolute inset-0 flex items-center justify-center bg-canvas/60">
-                                <Loader2 aria-hidden className="size-4 animate-spin text-brand-strong" />
-                              </span>
-                            )}
-                          </span>
-                          {/* Drawn from attributes so each name stays a single text in the page. */}
-                          <span aria-hidden className="min-w-0 flex-1">
-                            <span
-                              data-text={nameOf(row)}
-                              className={cn('block truncate text-small font-medium before:content-[attr(data-text)]', active ? 'text-ink' : 'text-ink-muted group-hover:text-ink')}
-                            />
-                            <span data-text={statusText(row)} className="block truncate text-[12px] text-ink-subtle before:content-[attr(data-text)]" />
-                          </span>
-                          <StatusDot tone={tone} />
-                        </button>
-                      </li>
-                    );
-                  })}
+                  {listEntries
+                    ? listEntries.map((entry) =>
+                        entry.kind === 'card' ? (
+                          <li key={rowKey(entry.row)}>{entryButton(entry.row)}</li>
+                        ) : (
+                          // Step 3 M1-8: one person's versions under the person's name; only shown together, never linked.
+                          <li key={`person:${rowKey(entry.rows[0])}`} data-testid={`library-person-${entry.rows[0].id}`}>
+                            <p
+                              id={`library-person-heading-${entry.rows[0].id}`}
+                              className="break-words px-2 pb-1 pt-2 text-[12px] font-medium text-ink-subtle"
+                              title={t('rc3_sheets_person_group_hint')}
+                            >
+                              {personHeading(entry)}
+                            </p>
+                            <ul className="space-y-1 pl-3" aria-labelledby={`library-person-heading-${entry.rows[0].id}`}>
+                              {entry.rows.map((row) => (
+                                <li key={rowKey(row)}>{entryButton(row)}</li>
+                              ))}
+                            </ul>
+                          </li>
+                        )
+                      )
+                    : tabRows.map((row) => <li key={rowKey(row)}>{entryButton(row)}</li>)}
                 </ul>
               </nav>
 
@@ -358,6 +410,7 @@ export default function Rc3SheetsStep() {
                   const key = rowKey(row);
                   const state = sheets.states[key];
                   const generating = state?.status === 'generating';
+                  const facts = glossaryFactsFor(row);
                   return (
                     <article
                       key={key}
@@ -394,6 +447,7 @@ export default function Rc3SheetsStep() {
                                 {t('rc3_sheets_no_look')}
                               </span>
                             )}
+                            {facts && <GlossaryFactMarks rowId={row.id} facts={facts} />}
                           </div>
                           <StatusPill tone={toneOf(row)}>
                             {!row.docId
@@ -402,6 +456,7 @@ export default function Rc3SheetsStep() {
                                 ? t('rc3_sheets_drawn')
                                 : t('rc3_sheets_not_drawn')}
                           </StatusPill>
+                          {facts && <GlossaryKeywords rowId={row.id} keywords={keywordsFor(row, facts)} />}
                           {!row.docId && row.orphans && row.orphans.length > 0 && (
                             // Batch 12: a sheet drawn for an earlier ID of this character or place.
                             <label className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
