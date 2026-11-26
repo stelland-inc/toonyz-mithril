@@ -20,9 +20,9 @@ from app.api import deps, rc3_access
 from app.api.rc3_gate import include_rc3_routers
 from app.api.routes import rc3_approvals, rc3_blocking as route
 from app.config import Settings
-from app.core import rc3_profiles
+from app.core import app_environment, rc3_profiles
 from app.core import rc3_scene_graph as sg
-from app.core.app_environment import DEVELOPMENT_SWITCHES
+from app.core.app_environment import SANDBOX_SWITCHES
 from app.prompts.registry import ALL_PROMPT_TEMPLATES
 from app.workers import worker_startup
 from tests import rc3_blocking_support as t
@@ -46,6 +46,9 @@ def _only_what_the_test_sets(monkeypatch):
         if name.startswith("rc3_") or name in ENVIRONMENTS["sandbox"]:
             monkeypatch.delenv(name.upper(), raising=False)
     monkeypatch.delenv("RC3_BLOCKING_ENABLED", raising=False)
+    # The Sandbox guard passed, so "sandbox" below is the Sandbox as it runs, with Step 4's two AI features on. The other
+    # two are still not it.
+    monkeypatch.setattr(app_environment, "_confirmed_project", "toonyz-mithril-sandbox")
     # A process that registered no v2 reader, as one with ``rc3_state_v2_readers_enabled`` off is.
     monkeypatch.setattr(sg, "_V2_READERS", {})
 
@@ -183,11 +186,11 @@ def test_reading_it_changes_nothing_stored_and_registers_no_reader(environment, 
     assert (runs.direction, runs.script) == before and sg._V2_READERS == {}
 
 
-@pytest.mark.parametrize("environment", ["staging", "production"])
+@pytest.mark.parametrize("environment, on", [("sandbox", True), ("staging", False), ("production", False)])
 @pytest.mark.parametrize("profile", PROFILES)
-def test_the_paid_step_4_features_keep_their_own_decision(environment, profile):
+def test_the_paid_step_4_features_keep_their_own_decision(environment, on, profile):
     settings = _settings(environment, rc3_quality_profile=profile)
-    assert [getattr(settings, name) for name in DEVELOPMENT_SWITCHES] == [False, False]
+    assert [getattr(settings, name) for name in SANDBOX_SWITCHES] == [on, on]
 
 
 def test_the_staging_prompt_rules_are_not_here():

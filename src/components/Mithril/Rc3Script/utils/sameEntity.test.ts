@@ -3,7 +3,7 @@ import path from 'path';
 import { describe, expect, it } from 'vitest';
 
 import type { IdConverterEntity } from '../../services/firestore/types';
-import { distinctNames, sameEntityFor, sameEntitySuggestions } from './sameEntity';
+import { distinctNames, libraryEntries, sameEntityFor, sameEntitySuggestions } from './sameEntity';
 import { buildRc3SheetRows, type Rc3SheetRow } from './sheets';
 
 const FIX = path.join(process.cwd(), 'mithril-backend/tests/fixtures');
@@ -131,5 +131,84 @@ describe('distinctNames (S3-005 card names)', () => {
       C_EUNHO_CHILD: '백은호 · C_EUNHO_CHILD',
       C_EUNHO_PRESENT: '백은호 · C_EUNHO_PRESENT',
     });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Step 3 M1-8 (S3-103 part a): the list grouped by person.
+
+describe('M1-8 libraryEntries', () => {
+  const row = (kind: Rc3SheetRow['kind'], id: string, label = id) => ({ kind, id, label }) as unknown as Rc3SheetRow;
+  const ids = (entries: ReturnType<typeof libraryEntries>) =>
+    entries.map((e) => (e.kind === 'card' ? e.row.id : `${e.name}[${e.rows.map((r) => r.id).join(',')}]`));
+
+  it('with no group, gives today\'s list unchanged', () => {
+    const rows = [row('character', 'C_A'), row('character', 'C_B'), row('background', 'L_X'), row('item', 'I_Y')];
+    expect(ids(libraryEntries(rows, []))).toEqual(['C_A', 'C_B', 'L_X', 'I_Y']);
+  });
+
+  it('puts a person where its first card stands, its cards in today\'s order; the first entry is today\'s first card', () => {
+    const rows = [row('character', 'C_A_CHILD'), row('character', 'C_B'), row('character', 'C_A_ADULT'), row('character', 'C_C')];
+    // Glossary order is ADULT then CHILD; the list keeps today's order.
+    const groups = [{ entityName: 'A', memberIds: ['C_A_ADULT', 'C_A_CHILD'] }];
+    const entries = libraryEntries(rows, groups);
+    expect(ids(entries)).toEqual(['A[C_A_CHILD,C_A_ADULT]', 'C_B', 'C_C']);
+    const first = entries[0];
+    expect(first.kind === 'person' ? first.rows[0] : first.row).toBe(rows[0]);
+  });
+
+  it('never groups by name: two records with the same name are two entries', () => {
+    const rows = [row('character', 'C_A1', 'Same'), row('character', 'C_A2', 'Same')];
+    expect(ids(libraryEntries(rows, []))).toEqual(['C_A1', 'C_A2']);
+    const glossary = [
+      { name: 'Same', type: 'CHARACTER', variants: [{ id: 'C_A1', description: '', tags: [] }] },
+      { name: 'Same', type: 'CHARACTER', variants: [{ id: 'C_A2', description: '', tags: [] }] },
+    ] as unknown as IdConverterEntity[];
+    expect(ids(libraryEntries(rows, sameEntitySuggestions({ glossary, rows })))).toEqual(['C_A1', 'C_A2']);
+  });
+
+  it('an ID listed by two records goes to the first (sameEntitySuggestions\' rule)', () => {
+    const rows = [row('character', 'C_X'), row('character', 'C_Y'), row('character', 'C_Z')];
+    const glossary = [
+      { name: 'First', type: 'CHARACTER', variants: [{ id: 'C_X', description: '', tags: [] }, { id: 'C_Y', description: '', tags: [] }] },
+      { name: 'Second', type: 'CHARACTER', variants: [{ id: 'C_Y', description: '', tags: [] }, { id: 'C_Z', description: '', tags: [] }] },
+    ] as unknown as IdConverterEntity[];
+    expect(ids(libraryEntries(rows, sameEntitySuggestions({ glossary, rows })))).toEqual(['First[C_X,C_Y]', 'C_Z']);
+  });
+
+  it('groups that share an ID: the first keeps it, and a group left with one card is a single card (review L5)', () => {
+    const rows = [row('character', 'C_X'), row('character', 'C_Y'), row('character', 'C_Z')];
+    const groups = [
+      { entityName: 'A', memberIds: ['C_X', 'C_Y'] },
+      { entityName: 'B', memberIds: ['C_Y', 'C_Z'] },
+    ];
+    expect(ids(libraryEntries(rows, groups))).toEqual(['A[C_X,C_Y]', 'C_Z']);
+  });
+
+  it('never groups places or props, and a group with one card here is a single card', () => {
+    const rows = [row('background', 'L_A'), row('background', 'L_B'), row('item', 'I_A'), row('character', 'C_ONLY')];
+    const groups = [
+      { entityName: 'Places', memberIds: ['L_A', 'L_B'] },
+      { entityName: 'Lonely', memberIds: ['C_ONLY', 'C_ELSEWHERE'] },
+    ];
+    expect(ids(libraryEntries(rows, groups))).toEqual(['L_A', 'L_B', 'I_A', 'C_ONLY']);
+  });
+
+  it('on the three stored runs: the people grouped as the glossary records them', () => {
+    const storedRain = JSON.parse(fs.readFileSync(path.join(FIX, 'rc3_source_checks/rain_station_trailer_paid_check.json'), 'utf8'));
+    const characterIds = (run: { script: unknown; storyPack: unknown; glossary: IdConverterEntity[] }, all: boolean) => {
+      const rows = buildRc3SheetRows({
+        script: run.script as never, storyPack: run.storyPack as never, glossary: run.glossary, props: [], backgrounds: [], allStoryCharacters: all,
+      }).filter((r) => r.kind === 'character');
+      return ids(libraryEntries(rows, sameEntitySuggestions({ glossary: run.glossary, rows })));
+    };
+    expect(characterIds(storedA, false)).toEqual(['나린[C_NARIN_CHILD,C_NARIN_PRESENT]', '백은호[C_EUNHO_CHILD,C_EUNHO_PRESENT]']);
+    expect(characterIds(storedA, true)).toEqual([
+      '나린[C_NARIN_CHILD,C_NARIN_PRESENT]', '백은호[C_EUNHO_CHILD,C_EUNHO_PRESENT]', 'C_BOYS_BROTHER_CHILD',
+    ]);
+    expect(characterIds(storedB, false)).toEqual([
+      '나린[C_NARIN_PRETEEN,C_NARIN_PRESENT]', '백은호[C_BAEK_EUNHO_PRETEEN,C_BAEK_EUNHO_PRESENT]',
+    ]);
+    expect(characterIds(storedRain, false)).toEqual(['C_SEOYOON_PRESENT', 'C_MINJAE_PRESENT', 'C_MINJAE_FATHER_PRESENT']);
   });
 });

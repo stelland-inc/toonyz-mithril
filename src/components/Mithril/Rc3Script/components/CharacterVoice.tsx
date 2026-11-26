@@ -14,12 +14,15 @@ import { ProfileRow, useVoiceBibleActions } from "./VoiceBiblePanel";
 export function CharacterVoice({
   projectId,
   rowId,
+  name,
   profile,
   sharedNames,
   approver,
 }: {
   projectId: string;
   rowId: string;
+  /** Step 3 raw-ID follow-up (I1): the card's name as the page shows it, for the voice row. Absent: the stored name. */
+  name?: string;
   profile: Rc3VoiceProfile | null;
   /** The other cards that show this profile (their display names). */
   sharedNames: string[];
@@ -40,6 +43,7 @@ export function CharacterVoice({
               run={run}
               stageLabel={profile.stage ? t(stageKey(profile.stage)) : undefined}
               ageMark={mayNotFitAge(profile)}
+              name={name}
             />
           </ul>
           {sharedNames.length > 0 && (
