@@ -1,5 +1,5 @@
 {
- "_comment": "Shared by pytest (core tests) and vitest, #1027 R10. `pins` = the exact text each pin holds for the given script and direction (S1 shotBeats, S4 shotDirections). Beat line = beat_id, speaker refs, text, tab separated. Later steps add currency, note, sheet and carry cases. `sheets` = direction_sheets_current with a stamp-only change (S10). `liveSources` = live_asset_sources (S9). `frameReferences` = frame_image_current with live sources (S11); `sources` are the live assetSources. `clips` = clip_is_current with live sources, direction and script (S12); spokenLine = per dialogue beat 'speaker<TAB>text' joined by newline, empty speaker for unknown, none or several. `contexts` = shot_contexts (S6): `pins` is the text a plan pins for `script`, `direction`, `plan`, `brief`; `cases` = shot_input_changed (shot id -> causes, in frame, direction, script order).",
+ "_comment": "Shared by pytest (core tests) and vitest, #1027 R10. `pins` = the exact text each pin holds for the given script and direction (S1 shotBeats, S4 shotDirections). Beat line = beat_id, speaker refs, text, tab separated. Later steps add currency, note, sheet and carry cases. `sheets` = direction_sheets_current with a stamp-only change: stale, since the merge with integration/rc4-redesign keeps its draw-stamp rule (S3-007; #1027 S10 had made it current). `liveSources` = live_asset_sources (S9). `frameReferences` = frame_image_current with live sources (S11); `sources` are the live assetSources. `clips` = clip_is_current with live sources, direction and script (S12); spokenLine = per dialogue beat 'speaker<TAB>text' joined by newline, empty speaker for unknown, none or several. `contexts` = shot_contexts (S6): `pins` is the text a plan pins for `script`, `direction`, `plan`, `brief`; `cases` = shot_input_changed (shot id -> causes, in frame, direction, script order).",
  "pins": {
   "script": {
    "scenes": [
@@ -232,7 +232,7 @@
  ],
  "sheets": [
   {
-   "name": "stamp changed (redraw): stamp only is current",
+   "name": "stamp changed (redraw): stamp only is stale (integration/rc4-redesign keeps the stamp rule, S3-007)",
    "direction": {
     "assetSources": {
      "CHAR:A": {
@@ -255,10 +255,10 @@
     }
    ],
    "backgrounds": [],
-   "expected": []
+   "expected": ["CHAR:A"]
   },
   {
-   "name": "null stamp then a number (first RC3 draw): stamp only is current",
+   "name": "null stamp then a number (first RC3 draw): stamp only is stale (integration/rc4-redesign keeps the stamp rule, S3-007)",
    "direction": {
     "assetSources": {
      "CHAR:A": {
@@ -281,10 +281,10 @@
     }
    ],
    "backgrounds": [],
-   "expected": []
+   "expected": ["CHAR:A"]
   },
   {
-   "name": "background medium angle stamp changed: stamp only is current",
+   "name": "background medium angle stamp changed: stamp only is stale (integration/rc4-redesign keeps the stamp rule, S3-007)",
    "direction": {
     "assetSources": {
      "BG:L1": {
@@ -313,7 +313,7 @@
      ]
     }
    ],
-   "expected": []
+   "expected": ["BG:L1"]
   },
   {
    "name": "description changed with a redraw: stale",
@@ -569,6 +569,20 @@
       "role": "sheet",
       "imageRef": "https://cdn/b.png"
      }
+    ],
+    "inputReferences": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "role": "sheet",
+      "imageRef": "https://cdn/a-new.png"
+     },
+     {
+      "assetId": "CHAR:B",
+      "name": "B",
+      "role": "sheet",
+      "imageRef": "https://cdn/b.png"
+     }
     ]
    },
    "storyboard": {
@@ -607,6 +621,20 @@
     "status": "done",
     "prompt": "S\n\nV",
     "references": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "role": "sheet",
+      "imageRef": "https://cdn/a-old.png"
+     },
+     {
+      "assetId": "CHAR:B",
+      "name": "B",
+      "role": "sheet",
+      "imageRef": "https://cdn/b.png"
+     }
+    ],
+    "inputReferences": [
      {
       "assetId": "CHAR:A",
       "name": "A",
@@ -669,6 +697,20 @@
       "role": "sheet",
       "imageRef": "https://cdn/b.png"
      }
+    ],
+    "inputReferences": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "role": "sheet",
+      "imageRef": "https://cdn/a-new.png"
+     },
+     {
+      "assetId": "CHAR:B",
+      "name": "B",
+      "role": "sheet",
+      "imageRef": "https://cdn/b.png"
+     }
     ]
    },
    "storyboard": {
@@ -706,6 +748,20 @@
     "status": "done",
     "prompt": "S\n\nV",
     "references": [
+     {
+      "assetId": "CHAR:B",
+      "name": "B",
+      "role": "sheet",
+      "imageRef": "https://cdn/b.png"
+     },
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "role": "sheet",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
+    "inputReferences": [
      {
       "assetId": "CHAR:B",
       "name": "B",
@@ -791,7 +847,8 @@
     "shotId": "A",
     "status": "done",
     "prompt": "S\n\nV",
-    "references": []
+    "references": [],
+    "inputReferences": []
    },
    "storyboard": {
     "storyboard": {
@@ -826,6 +883,20 @@
     "status": "done",
     "prompt": "old\n\nV",
     "references": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "role": "sheet",
+      "imageRef": "https://cdn/a-new.png"
+     },
+     {
+      "assetId": "CHAR:B",
+      "name": "B",
+      "role": "sheet",
+      "imageRef": "https://cdn/b.png"
+     }
+    ],
+    "inputReferences": [
      {
       "assetId": "CHAR:A",
       "name": "A",
@@ -980,6 +1051,13 @@
       "imageRef": "https://cdn/a-new.png"
      }
     ],
+    "inputReferences": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
     "spokenLine": "C_A\thi\nC_B\tyo"
    },
    "expect": true
@@ -1087,6 +1165,13 @@
     "providerPrompt": "P",
     "frameImageKey": "k",
     "references": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-old.png"
+     }
+    ],
+    "inputReferences": [
      {
       "assetId": "CHAR:A",
       "name": "A",
@@ -1206,6 +1291,13 @@
       "imageRef": "https://cdn/a-new.png"
      }
     ],
+    "inputReferences": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
     "spokenLine": "C_A\thi\nC_B\tbye"
    },
    "expect": false
@@ -1313,6 +1405,13 @@
     "providerPrompt": "P",
     "frameImageKey": "k",
     "references": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
+    "inputReferences": [
      {
       "assetId": "CHAR:A",
       "name": "A",
@@ -1432,6 +1531,13 @@
       "imageRef": "https://cdn/a-new.png"
      }
     ],
+    "inputReferences": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
     "spokenLine": "C_B\tyo"
    },
    "expect": false
@@ -1539,6 +1645,13 @@
     "providerPrompt": "P",
     "frameImageKey": "k",
     "references": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
+    "inputReferences": [
      {
       "assetId": "CHAR:A",
       "name": "A",
@@ -1657,6 +1770,13 @@
       "imageRef": "https://cdn/a-new.png"
      }
     ],
+    "inputReferences": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
     "spokenLine": "C_A\thi\nC_B\tyo"
    },
    "expect": false
@@ -1763,6 +1883,13 @@
     "providerPrompt": "P",
     "frameImageKey": "k",
     "references": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
+    "inputReferences": [
      {
       "assetId": "CHAR:A",
       "name": "A",
@@ -1876,6 +2003,13 @@
     "providerPrompt": "P",
     "frameImageKey": "k",
     "references": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
+    "inputReferences": [
      {
       "assetId": "CHAR:A",
       "name": "A",
@@ -2205,6 +2339,13 @@
       "imageRef": "https://cdn/a-new.png"
      }
     ],
+    "inputReferences": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
     "spokenLine": "C_A\thi\nC_B\tyo"
    },
    "expect": false
@@ -2312,6 +2453,13 @@
     "providerPrompt": "P",
     "frameImageKey": "k",
     "references": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
+    "inputReferences": [
      {
       "assetId": "CHAR:A",
       "name": "A",
@@ -2447,6 +2595,13 @@
       "imageRef": "https://cdn/a-new.png"
      }
     ],
+    "inputReferences": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
     "spokenLine": "C_A\thi\nC_B\tyo",
     "lipsyncVoice": [
      {
@@ -2570,6 +2725,13 @@
     "providerPrompt": "P",
     "frameImageKey": "k",
     "references": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
+    "inputReferences": [
      {
       "assetId": "CHAR:A",
       "name": "A",
@@ -2704,6 +2866,13 @@
       "imageRef": "https://cdn/a-new.png"
      }
     ],
+    "inputReferences": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
     "spokenLine": "C_A\thi\nC_B\tyo",
     "lipsyncVoice": [
      {
@@ -2828,6 +2997,13 @@
     "providerPrompt": "P",
     "frameImageKey": "k",
     "references": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
+    "inputReferences": [
      {
       "assetId": "CHAR:A",
       "name": "A",
@@ -2965,6 +3141,13 @@
       "imageRef": "https://cdn/a-new.png"
      }
     ],
+    "inputReferences": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
     "spokenLine": "C_A\thi\nC_B\tyo",
     "lipsyncVoice": {
      "speaker": "C_A",
@@ -3081,6 +3264,13 @@
     "providerPrompt": "P",
     "frameImageKey": "k",
     "references": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
+    "inputReferences": [
      {
       "assetId": "CHAR:A",
       "name": "A",
@@ -3205,6 +3395,13 @@
     "providerPrompt": "P",
     "frameImageKey": "k",
     "references": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
+    "inputReferences": [
      {
       "assetId": "CHAR:A",
       "name": "A",

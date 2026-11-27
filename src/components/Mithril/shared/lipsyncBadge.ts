@@ -16,7 +16,8 @@ export interface LipsyncBadgeData {
   silent?: boolean;
   /**
    * #1030 D7: every line was voiced on purpose without lip-sync (several speakers, an unknown
-   * one, or a clip voiced after it was rendered). Not a lip-sync failure.
+   * one, or a clip voiced after it was rendered). Not a lip-sync failure. Set only for a clip made
+   * on the #1030 voice path (`voicedClip`); any other clip keeps the "lip-sync failed" badge.
    */
   voiced?: boolean;
   /** #1030 D6: the muxed dialogue was played this much faster to fit (> 1 only). */
@@ -49,7 +50,8 @@ export function lipsyncBadgeData(
   speedup?: number | null,
   audioSource?: AudioSource | null,
   nativeReason?: string | null,
-  audio?: DialogueAudio | null
+  audio?: DialogueAudio | null,
+  voicedClip?: boolean
 ): LipsyncBadgeData | null {
   // #1041: a no-dialogue clip silenced because Seedance invented speech has no lip-sync status.
   if (!status && audioSource === "silent" && nativeReason === "invented_speech") {
@@ -65,7 +67,8 @@ export function lipsyncBadgeData(
     renders: status === "applied" ? failed + 1 : Math.max(failed, 1),
     fit: shownReason === "line_too_long" && fit ? fit : undefined,
     silent: status !== "applied" && audio === "none" ? true : undefined,
-    voiced: (status === "fallback" && shownReason !== null && VOICED_REASONS.has(shownReason)) || undefined,
+    voiced:
+      (voicedClip && status === "fallback" && shownReason !== null && VOICED_REASONS.has(shownReason)) || undefined,
     speedup: status !== "applied" && speedup && speedup > 1 ? speedup : undefined,
   };
 }

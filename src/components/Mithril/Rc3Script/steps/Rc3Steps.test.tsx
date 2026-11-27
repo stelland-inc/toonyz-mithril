@@ -27,8 +27,11 @@ const sheetsMock = vi.hoisted(() => ({
   // Step 3 M0: rows a test adds after the fixed ones, and the hook's same-person suggestions.
   extraRows: [] as Array<Record<string, unknown>>,
   sameEntity: undefined as unknown,
-  // Step 3 M0 (S3-004 b): what the prompt guard leaves out of a row's prompt; absent while the guard is off.
-  promptLeftOut: undefined as unknown,
+  // Step 3 M0 (S3-004b CP4.2): the prompt guard's suggestion and its two answers; absent while the guard is off.
+  lookSuggestion: undefined as unknown,
+  acceptLookSuggestion: undefined as unknown,
+  keepLookSuggestion: undefined as unknown,
+  faceHiddenInStory: undefined as unknown,
 }));
 // Step 3 M0: the server's switches (null = not known, as before M0) and the identity list.
 const rc3Config = vi.hoisted(() => ({ value: null as Record<string, unknown> | null }));
@@ -164,9 +167,27 @@ beforeEach(() => {
   identityList.value = null;
   sheetsMock.extraRows = [];
   sheetsMock.sameEntity = undefined;
-  sheetsMock.promptLeftOut = undefined;
+  sheetsMock.lookSuggestion = undefined;
+  sheetsMock.acceptLookSuggestion = undefined;
+  sheetsMock.keepLookSuggestion = undefined;
+  sheetsMock.faceHiddenInStory = undefined;
 });
 afterEach(cleanup);
+
+/**
+ * Step 3 raw-ID follow-up (owner decision Q3): the page no longer shows a card's ID on hover. Its list entry and its name
+ * carry the ID in `data-row-id` (never shown), which these find, as strictly as `getByTitle` / `getAllByTitle` did.
+ */
+function allByRowId(root: ParentNode, id: string): HTMLElement[] {
+  const found = Array.from(root.querySelectorAll<HTMLElement>(`[data-row-id="${id}"]`));
+  if (found.length === 0) throw new Error(`no element with data-row-id ${id}`);
+  return found;
+}
+function oneByRowId(root: ParentNode, id: string): HTMLElement {
+  const found = allByRowId(root, id);
+  if (found.length !== 1) throw new Error(`${found.length} elements with data-row-id ${id}`);
+  return found[0];
+}
 
 describe('sheets step: Step 3 M0 (S3-004 a, S3-005)', () => {
   const lookRow = { ...sheetRow, kind: 'character', id: 'C_EUNHO', label: 'Eunho', docId: 'p3', description: 'silver-grey hair, tall' };
@@ -243,23 +264,61 @@ describe('sheets step: Step 3 M0 (S3-004 a, S3-005)', () => {
     expect(screen.queryByTestId('identity-same-person-use-C_MINA_CHILD-C_MINA')).toBeNull();
   });
 
-  it('beside Draw, without opening anything, names what the prompt guard left out, and nothing while it is off', () => {
+  it('S3-004b CP4.2: shows the guard\'s suggestion on the card, with the parts marked, and nothing while it is off', async () => {
+    // eslint-disable-next-line mithril/no-raw-hangul -- story text the guard reads, not UI copy
+    const [LOOK, PERSONALITY, DREAM] = ['검은 머리', '소심한 성격', '꿈속의 모습'];
     upstream.value = { ...empty, runs: [run], run };
     wrap(<Rc3SheetsStep />);
-    expect(screen.queryByTestId('sheet-left-out-C_MINA')).toBeNull();
+    expect(screen.queryByTestId('look-suggestion-C_MINA')).toBeNull();
     cleanup();
-    sheetsMock.promptLeftOut = (row: { id: string }) =>
-      row.id === 'C_MINA' ? [{ part: 'shy and timid', reason: 'personality', kept: null }] : [];
+    const suggestion = {
+      parts: [
+        { part: PERSONALITY, reason: 'personality', kept: null },
+        { part: DREAM, reason: 'scene', kept: null },
+      ],
+      text: `${LOOK}.`,
+      from: `${LOOK}, ${PERSONALITY}, ${DREAM}.`,
+    };
+    const accept = vi.fn(async () => {});
+    const keep = vi.fn(async () => {});
+    sheetsMock.lookSuggestion = (row: { id: string }) => (row.id === 'C_MINA' ? suggestion : null);
+    sheetsMock.acceptLookSuggestion = accept;
+    sheetsMock.keepLookSuggestion = keep;
     wrap(<Rc3SheetsStep />);
-    // Fix pass 4: in the card header next to Draw, visible before any draw; the edit area is still closed.
-    const note = screen.getByTestId('sheet-left-out-C_MINA');
-    expect(note.textContent).toBe(interpolate(t('rc3_sheets_left_out'), { parts: 'shy and timid' }));
-    const header = note.closest('header')!;
-    expect(within(header).getByText(t('rc3_sheets_draw'))).toBeTruthy();
+    // On the card, without opening Edit details.
+    const box = screen.getByTestId('look-suggestion-C_MINA');
     expect(screen.queryByLabelText(t('rc3_sheets_prompt'))).toBeNull();
-    // The wording reports a rule's judgement, not a fact, and says how to keep the text.
+    expect(within(box).getByRole('heading').textContent).toBe(t('rc3_sheets_look_suggestion_title'));
+    // The whole description, with exactly the suggested parts struck through, in order.
+    const preview = screen.getByTestId('look-suggestion-preview-C_MINA');
+    const marked = [...preview.querySelectorAll('del')].map((d) => d.textContent?.replace(t('rc3_sheets_look_suggestion_marked'), '').trim());
+    expect(marked).toEqual([PERSONALITY, DREAM]);
+    expect(preview.textContent?.replaceAll(t('rc3_sheets_look_suggestion_marked'), '').replace(/\s+/g, ' ')).toBe(
+      suggestion.from.replace(/\s+/g, ' ')
+    );
+    // Why each part, named in the page language.
+    const chips = screen.getByTestId('look-suggestion-parts-C_MINA').textContent;
+    expect(chips).toContain(t('rc3_sheets_look_reason_personality'));
+    expect(chips).toContain(t('rc3_sheets_look_reason_scene'));
+    // Nothing happened yet. Keep and Accept each call their own answer with this row and suggestion.
+    expect(accept).not.toHaveBeenCalled();
+    expect(keep).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('look-suggestion-keep-C_MINA'));
+    await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
+    expect((keep.mock.calls[0] as unknown[])[0]).toMatchObject({ id: 'C_MINA' });
+    fireEvent.click(screen.getByTestId('look-suggestion-accept-C_MINA'));
+    await waitFor(() => expect(accept).toHaveBeenCalledTimes(1));
+    expect((accept.mock.calls[0] as unknown[])[1]).toBe(suggestion);
+    // Only the character with a suggestion has a box.
+    expect(screen.queryByTestId('look-suggestion-I_SWORD')).toBeNull();
+  });
+
+  it('S3-004b CP4.2: the wording says it is a suggestion, can be wrong, and changes nothing until the PD chooses', () => {
     for (const lang of ['ko', 'en'] as const) {
-      expect(translate('rc3_sheets_left_out', lang)).toMatch(lang === 'en' ? /rules can be wrong/ : /틀릴 수 있습니다/);
+      expect(translate('rc3_sheets_look_suggestion_body', lang)).toMatch(lang === 'en' ? /can be wrong/ : /틀릴 수 있으니/);
+      expect(translate('rc3_sheets_look_suggestion_note', lang)).toMatch(lang === 'en' ? /Until you choose/ : /고르기 전에는/);
+      expect(translate('rc3_sheets_look_suggestion_accept', lang)).not.toBe('');
+      expect(translate('rc3_sheets_look_suggestion_keep', lang)).not.toBe('');
     }
   });
 
@@ -292,7 +351,7 @@ describe('sheets step: Step 3 M0 (S3-004 a, S3-005)', () => {
     // The order the versions sentence names them in, by the names the page shows in each card's header.
     const sentenceOrder = (cardId: string) => {
       const text = screen.getByTestId(`identity-same-person-${cardId}`).textContent ?? '';
-      const nameOf = (id: string) => screen.getAllByTitle(id).map((e) => e.textContent ?? '').find((n) => n !== '') ?? id;
+      const nameOf = (id: string) => allByRowId(document, id).map((e) => e.textContent ?? '').find((n) => n !== '') ?? id;
       const at = (id: string) => text.indexOf(nameOf(id));
       return ids.filter((id) => id !== cardId && at(id) >= 0).sort((a, b) => at(a) - at(b));
     };
@@ -896,5 +955,74 @@ describe('video step: Shorten the line (#1030 R8)', () => {
     fireEvent.click(screen.getByText('shorten'));
     expect(setSelection).toHaveBeenCalledWith({ focusBeat: { runId: 'run00001', beatId: 'B2' } });
     expect(goToStage).toHaveBeenCalledWith(40);
+  });
+});
+
+describe('S3-007 R-M3: the direction pickers say why an approved direction is not offered', () => {
+  // eslint-disable-next-line mithril/no-raw-hangul -- story names the test reads back, not UI copy
+  const [MINA, CAFE] = ['미나', '카페'];
+  const storyRun = {
+    id: 'run00001',
+    storyPack: { entities: [{ entity_id: 'C_MINA', display_name: MINA }], locations: [{ location_id: 'L_CAFE', display_name: CAFE }] },
+  } as unknown as Rc3Run;
+  const fresh = { id: 'dir00002' } as Rc3Direction;
+  const redrawn = { id: 'dir00003' } as Rc3Direction;
+  const stale = { id: 'dir00004' } as Rc3Direction;
+  const directionSeq = { dir00002: 2, dir00003: 3, dir00004: 4 };
+  const left = {
+    sheets: { direction: redrawn, scriptChanged: false, changedSheets: ['CHAR:C_MINA', 'BG:L_CAFE'] },
+    script: { direction: stale, scriptChanged: true, changedSheets: [] },
+  };
+  afterEach(() => localStorage.clear());
+
+  for (const lang of ['ko', 'en'] as const) {
+    const tr = (key: Parameters<typeof translate>[0]) => translate(key, lang);
+
+    it(`storyboard step (${lang}): which directions are left out and why, and which one is shown instead`, () => {
+      if (lang === 'en') localStorage.setItem('language_override', 'en');
+      upstream.value = {
+        ...empty,
+        runs: [storyRun],
+        run: storyRun,
+        directions: [fresh],
+        direction: fresh,
+        directionSeq,
+        unavailableDirections: [left.sheets, left.script],
+        droppedDirectionId: 'dir00003',
+      };
+      wrap(<Rc3StoryboardStep />);
+      const lines = [...screen.getByRole('status').querySelectorAll('p')].map((p) => p.textContent);
+      expect(lines).toEqual([
+        interpolate(tr('rc3_direction_unavailable_sheets'), { label: '#3', sheets: `${MINA}, ${CAFE}` }),
+        interpolate(tr('rc3_direction_unavailable_script'), { label: '#4' }),
+        interpolate(tr('rc3_direction_unavailable_shown'), { from: '#3', to: '#2' }),
+        tr('rc3_direction_unavailable_remedy'),
+      ]);
+      expect(screen.getByRole('status').textContent).not.toMatch(/CHAR:|BG:|C_MINA|L_CAFE|dir0000/);
+      // The step works on the direction it showed before: nothing else changes.
+      expect(screen.getByTestId('storyboard')).toBeTruthy();
+      fireEvent.click(screen.getByText(tr('rc3_step_go_direction')));
+      expect(goToStage).toHaveBeenCalledWith(42);
+    });
+
+    it(`video step (${lang}): no direction left to use: the reason replaces "Approve a direction first"`, () => {
+      if (lang === 'en') localStorage.setItem('language_override', 'en');
+      upstream.value = { ...empty, runs: [storyRun], run: storyRun, directionSeq, unavailableDirections: [left.script] };
+      wrap(<Rc3VideoStep />);
+      const lines = [...screen.getByRole('status').querySelectorAll('p')].map((p) => p.textContent);
+      expect(lines).toEqual([
+        tr('rc3_direction_unavailable_none'),
+        interpolate(tr('rc3_direction_unavailable_script'), { label: '#4' }),
+        tr('rc3_direction_unavailable_remedy'),
+      ]);
+      expect(screen.queryByText(tr('rc3_step_approve_direction_first'))).toBeNull();
+      expect(screen.queryByTestId('video')).toBeNull();
+    });
+  }
+
+  it('says nothing more when every approved direction is offered', () => {
+    upstream.value = { ...empty, runs: [storyRun], run: storyRun, directions: [fresh], direction: fresh, directionSeq, unavailableDirections: [] };
+    wrap(<Rc3StoryboardStep />);
+    expect(screen.queryByRole('status')).toBeNull();
   });
 });

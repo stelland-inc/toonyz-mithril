@@ -420,8 +420,8 @@ async def process_rc3_video_request(job_id: str) -> dict:
                 "waived": waived,
                 "totalSec": total_sec,
                 "targetSec": brief.get("target_duration_sec"),
-                # #1027 S6: what 06 read for each shot; a later beat or shot edit shows as a note.
-                "shotContexts": rc3_video.shot_contexts(script, direction, plan, brief),
+                # #1027 S6: what 06 read for each shot; a later beat or shot edit shows as a note. Only with #1027 on.
+                **({"shotContexts": rc3_video.shot_contexts(script, direction, plan, brief)} if settings.rc3_per_shot_currency_enabled else {}),
                 # Shots lengthened to reach the target, with their snapped length before (D3).
                 "lengthsFilled": lengths_filled,
                 # Frame assets added to a shot's clip references, and those over the limit.
@@ -521,7 +521,8 @@ async def process_rc3_video_request(job_id: str) -> dict:
         # #1027 S15: a current clip of an earlier plan with identical inputs is copied, not re-rendered.
         carried: list[str] = []
         try:
-            carried = await carry_clips(
+            # Only with #1027 on (merge of integration/rc4-redesign, owner decision 2026-11-24).
+            carried = [] if not settings.rc3_per_shot_currency_enabled else await carry_clips(
                 runs, project_id, run_id, direction_id, storyboard_id, job_id,
                 {**plan_doc, "plan": plan, "generation": reply["payload"]}, run, direction_doc, frames, sources,
                 scene_texts=_scene_texts(settings, run, direction_doc),

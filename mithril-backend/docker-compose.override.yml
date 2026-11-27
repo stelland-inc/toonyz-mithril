@@ -10,6 +10,9 @@ services:
   api:
     ports:
       - "8000:8000"
+    environment:
+      # A label (app/core/app_environment.py): no feature turns on by it.
+      - APP_ENVIRONMENT=development
     volumes:
       - ./app:/app/app:ro
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
@@ -19,6 +22,7 @@ services:
       - ./app:/app/app:ro
       - ../eval:/app/eval:ro
     environment:
+      - APP_ENVIRONMENT=development
       - PYTHONPATH=/app/eval
     mem_limit: 2g
     memswap_limit: 2g

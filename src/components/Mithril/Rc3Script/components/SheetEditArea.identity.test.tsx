@@ -592,6 +592,67 @@ describe('M0 CP1.3: the card says when the identity reference is not known, not 
     expect(notice()).toBeNull();
   });
 
+  // S3-005 review R-1: the server names an identity row by its own ID (`rc3_identity.py`), so for a base the page does
+  // not name, every line of the card spells the ID out as words.
+  describe('R-1: a base the page does not name is spelled out on every line', () => {
+    const SPELLED = 'Mina Old';
+    const oldBase = (sheet: boolean): Rc3IdentityList => ({
+      rows: [{ entityId: 'C_MINA_OLD', name: 'C_MINA_OLD', sheetImageRef: sheet ? SHEET : '', usable: false, record: null, crops: null }],
+      records: { C_MINA_CHILD: { inheritsFrom: 'C_MINA_OLD', ageNote: '', constraints: [], version: 1 } },
+      findings: [],
+    });
+    const card = () => screen.getByTestId('sheet-identity-status-C_MINA_CHILD').textContent;
+
+    for (const lang of ['ko', 'en'] as const) {
+      const useLang = () => {
+        if (lang === 'en') localStorage.setItem('language_override', 'en');
+      };
+      it(`${lang}: what the last drawing sent ('used')`, async () => {
+        useLang();
+        const sheets = renderCard(oldBase(true), 'ready');
+        await screen.findByTestId('sheet-identity-C_MINA_CHILD');
+        await drawBody(sheets, waited(oldBase(true)));
+        await waitFor(() => expect(notice()?.getAttribute('data-kind')).toBe('used'));
+        expect(notice()!.textContent).toBe(interpolate(translate('rc3_sheets_identity_notice_used_sheet', lang), { base: SPELLED }));
+      });
+      it(`${lang}: a reference that could not be refreshed ('not_refreshed')`, async () => {
+        useLang();
+        const sheets = renderCard(oldBase(true), 'stale');
+        await screen.findByTestId('sheet-identity-C_MINA_CHILD');
+        await drawBody(sheets, unchecked(oldBase(true)));
+        await waitFor(() => expect(notice()?.getAttribute('data-kind')).toBe('not_refreshed'));
+        expect(notice()!.textContent).toBe(interpolate(translate('rc3_sheets_identity_notice_not_refreshed', lang), { base: SPELLED }));
+      });
+      it(`${lang}: a reference that cannot be used, before ('unavailable') and after a drawing`, async () => {
+        useLang();
+        const sheets = renderCard(oldBase(false), 'ready');
+        await waitFor(() => expect(status()?.getAttribute('data-state')).toBe('unavailable'));
+        expect(card()).toBe(interpolate(translate('rc3_sheets_identity_unavailable_elsewhere', lang), { base: SPELLED }));
+        await drawBody(sheets, waited(oldBase(false)));
+        await waitFor(() => expect(notice()?.getAttribute('data-kind')).toBe('unavailable'));
+        expect(notice()!.textContent).toBe(interpolate(translate('rc3_sheets_identity_notice_unavailable', lang), { base: SPELLED }));
+      });
+    }
+
+    it('an edit on a card with no description is not called older than its description', async () => {
+      localStorage.setItem('language_override', 'en');
+      m.getProps.mockResolvedValue([
+        prop({ id: 'p1', name: 'C_MINA' }),
+        prop({ id: 'p2', name: 'C_MINA_CHILD', description: '', designSheetPrompt: 'my words', designSheetPromptBasis: '-' } as Partial<PropDocument>),
+      ]);
+      renderCard(null);
+      const { box } = await openEdit('en');
+      expect(box).toBe('my words');
+      expect(screen.queryByText(translate('rc3_sheets_prompt_older', 'en'))).toBeNull();
+    });
+
+    it('a name the sheet really has is shown as it is', async () => {
+      const named = { ...oldBase(true), rows: oldBase(true).rows.map((r) => ({ ...r, name: 'Grandmother Mina' })) };
+      renderCard(named, 'ready');
+      expect((await screen.findByTestId('sheet-identity-C_MINA_CHILD')).textContent).toContain('Grandmother Mina');
+    });
+  });
+
   it('identity assets off (no state from the page): no status line, whatever the list', async () => {
     rc3Config.value = { identityAssets: false };
     const sheets = renderCard(null);

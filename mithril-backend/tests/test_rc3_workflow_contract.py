@@ -161,6 +161,10 @@ class _Service:
     async def get_run(self, *ids):
         return self.run
 
+    async def get_direction(self, *ids):
+        # S3-007 R-M1: every direction approval reads the direction for its sheet check (none pinned here: no reads).
+        return self.doc
+
     async def write_approval(self, ref, decide):
         approval = decide(self.doc)
         self.written.append((ref, approval))

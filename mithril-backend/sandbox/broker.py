@@ -7,5 +7,8 @@ from sandbox.guard import enforce
 enforce()
 
 from app.workers.broker import broker  # noqa: E402
+from sandbox.step4 import announce  # noqa: E402
+
+announce()
 
 __all__ = ["broker"]

@@ -112,8 +112,8 @@ const CATEGORY_VARIANTS: Record<CategoryId, VariantOption[]> = {
   ],
   'novel-to-video': [
     { type: 'text-to-video', label: 'General', isNsfw: false },
-    { type: 'text-to-video-anime-bg', label: 'General (3D BG)', isNsfw: false },
     { type: 'text-to-video-nsfw', label: 'NSFW', isNsfw: true },
+    { type: 'text-to-video-anime-bg', label: 'General (3D BG)', isNsfw: false },
     { type: 'text-to-video-nsfw-anime-bg', label: 'NSFW (3D BG)', isNsfw: true },
   ],
   'manga-to-video': [
@@ -148,10 +148,6 @@ const CATEGORY_ART: Record<CategoryId, string> = {
 
 /** Select needs a value for "no directing style"; it maps back to undefined. */
 const NO_DIRECTING_STYLE = '__none__';
-// Variants shown but not selectable yet: adult needs identity verification, and the 3D
-// background studio isn't available. Clicking one shows a "coming soon" notice.
-const isVariantUnavailable = (variant: VariantOption): boolean =>
-  variant.isNsfw || variant.type === 'text-to-video-anime-bg';
 
 export default function CreateProjectPage() {
   return (
@@ -203,8 +199,6 @@ function CreateProjectPageContent() {
   const [series, setSeries] = useState<ContinuityValue>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Set when the user clicks a variant that isn't available yet (see isVariantUnavailable).
-  const [comingSoonTip, setComingSoonTip] = useState<{ x: number; y: number } | null>(null);
   // `loading` alone doesn't stop a rapid double/triple-click: React batches the
   // state update and re-render, so a second click before that commits can slip
   // through the disabled button and create a duplicate project. This ref is
@@ -272,7 +266,6 @@ function CreateProjectPageContent() {
   function chooseType(type: ProjectType | null) {
     setSelectedType(type);
     setSeries({});
-    setComingSoonTip(null);
   }
 
   function handleCategorySelect(category: CategoryCard) {
@@ -608,22 +601,10 @@ function CreateProjectPageContent() {
                         adult={variant.isNsfw}
                         adultTitle={t('newproj_adult')}
                         disabled={loading}
-                        unavailable={isVariantUnavailable(variant)}
-                        onHoverMove={(e) => setComingSoonTip({ x: e.clientX, y: e.clientY })}
-                        onHoverLeave={() => setComingSoonTip(null)}
                         onSelect={() => chooseType(variant.type)}
                       />
                     ))}
                   </div>
-                  {comingSoonTip && (
-                    <span
-                      role="tooltip"
-                      className="pointer-events-none fixed z-50 rounded-lg bg-canvas/90 px-2 py-1 text-xs text-ink shadow-card backdrop-blur"
-                      style={{ left: comingSoonTip.x + 14, top: comingSoonTip.y + 14 }}
-                    >
-                      {t('newproj_variant_coming_soon')}
-                    </span>
-                  )}
                 </FormSection>
 
                 {/* Name */}

@@ -530,9 +530,36 @@ async def changed_sheets(runs: Any, project_id: str, direction: dict) -> list[st
 
     props = await runs.list_character_props(project_id) + await runs.list_object_props(project_id)
     backgrounds = await runs.list_backgrounds(project_id)
-    # Step 3 M0 (S3-007): with the Step 3 switch on, the pinned image counts too.
-    return rc3_direction.direction_sheets_current(
-        direction, props, backgrounds, pin_image=get_settings().rc3_step3_foundation_enabled
+    # Step 3 M0 (S3-007): with both switches on, the pinned image counts for a marked direction too.
+    enforced = sheet_pin_enforced()
+    changed = rc3_direction.direction_sheets_current(direction, props, backgrounds, pin_image=enforced)
+    if get_settings().rc3_step3_foundation_enabled and not rc3_direction.sheet_pin_image_enforced(
+        direction, enforced
+    ):
+        _log_sheet_pin_shadow(project_id, direction, rc3_direction.direction_image_changes(
+            direction, props, backgrounds
+        ), enforced)
+    return changed
+
+
+def sheet_pin_enforced() -> bool:
+    """S3-007 SW-1 (O-10): sheet image pinning is enforced only with the foundation switch on too."""
+    current = get_settings()
+    return bool(current.rc3_step3_foundation_enabled and current.rc3_step3_sheet_pin_enforcement_enabled)
+
+
+def _log_sheet_pin_shadow(project_id: str, direction: dict, assets: list[str], enforced: bool) -> None:
+    """S3-007 shadow mode (O-8): a pinned image no longer on its sheet, for a direction the image does not count for
+    (enforcement off, or the direction is not marked). Logged only; nothing is refused for it. Ids only, no address."""
+    if not assets:
+        return
+    logger.info(
+        "[RC3-SHEET-PIN] shadow: project %s direction %s: pinned image no longer on the sheet for %s "
+        "(%s; not refused)",
+        project_id,
+        direction.get("jobId") or "?",
+        ", ".join(assets),
+        "direction not marked" if enforced else "enforcement off",
     )
 
 
@@ -543,7 +570,8 @@ async def live_asset_sources(runs: Any, project_id: str, direction: dict) -> dic
     ``runs`` is the run service; its character, object and background lists are read once.
     """
     pin = direction.get("sheetPin")
-    if not isinstance(pin, dict) or not pin:
+    # Merge of integration/rc4-redesign (owner decision 2026-11-24): with #1027 off, the snapshot, as before #1027.
+    if not isinstance(pin, dict) or not pin or not get_settings().rc3_per_shot_currency_enabled:
         return direction.get("assetSources") or {}
     from app.core import rc3_direction
 
@@ -2509,7 +2537,7 @@ class JobQueueService:
             raise Rc3DirectionRefused(
                 "script_not_approved", "The run's script is not approved (or changed since)"
             )
-        from app.core import rc3_direction, rc3_script
+        from app.core import rc3_direction, rc3_direction_editor, rc3_direction_reading, rc3_script
 
         from app.core import rc3_workflow
 
@@ -2635,6 +2663,18 @@ class JobQueueService:
                 "assets": built["assets"],
                 "assetSources": built["assetSources"],
                 "sheetPin": built["sheetPin"],
+                # S3-007 (O-8, forward only): only a direction made with both switches on is marked, so only it is
+                # ever refused for its pinned image. With either switch off the doc is exactly as before.
+                **({rc3_direction.SHEET_PIN_IMAGE_MARK: True} if sheet_pin_enforced() else {}),
+                # Step 4 direction reading (forward only): a direction made with the switch on is marked with the
+                # reading version; only a marked direction is directed with the reading and gets the shot rules.
+                **(
+                    {rc3_direction_reading.MARK: rc3_direction_reading.READING_VERSION}
+                    if get_settings().rc3_direction_reading_enabled
+                    else {}
+                ),
+                # Step 4 editor pass (forward only): only a marked direction is edited by a second call.
+                **(rc3_direction_editor.mark() if get_settings().rc3_direction_editor_enabled else {}),
                 "unused": built["unused"],
                 "unlinked": built["unlinked"],
                 "missing": missing,
@@ -6344,6 +6384,38 @@ class _LedgerNoChange(Exception):  # noqa: N818 - a control signal, not an error
         self.result = result
 
 
+# O-14 (2026-11-25): saves of one project's identity records that overlap collide on the project's links guard. A commit
+# that collides waits for the others' locks while it holds its own (about 2 s on the emulator; not known for a real
+# Firestore), so saves retried at once collide again in step until the SDK gives up. A save that collided therefore
+# waits a random time, from none to a limit that grows past that lock wait, before it reads again. No wait before the
+# first attempt: a save that meets no other is as fast as before.
+IDENTITY_SAVE_ATTEMPTS = 8  # in all, across transactions
+IDENTITY_SAVE_WAIT_S = 2.0  # the limit of the first wait; doubled for each further one, up to
+IDENTITY_SAVE_MAX_WAIT_S = 8.0
+# No attempt STARTS after this; one that started may still wait on a lock (the emulator's longest: about 30 s). The page's
+# proxy ends the request at 60 s.
+IDENTITY_SAVE_DEADLINE_S = 20.0
+
+
+class IdentitySaveBusyError(Exception):
+    """One identity record save used up its attempts or its time on collisions with other saves. Nothing was written."""
+
+
+def _transaction_error(exc: BaseException) -> BaseException:
+    """The error that ended a transaction. The SDK rolls back before it raises, so when that rollback fails too, its error
+    is raised with the one before it as its context: the earliest one says what happened to the transaction. The gRPC
+    error each of the SDK's errors is made from is not one of them."""
+    import grpc
+
+    ended: BaseException = exc
+    at: BaseException | None = exc
+    while at is not None:
+        if not isinstance(at, grpc.RpcError):
+            ended = at
+        at = at.__context__
+    return ended
+
+
 def _finished(fields: dict) -> dict:
     """#1059: a review's fields, with the server time when they finish it."""
     if fields.get("status") not in rc3_semantic_review.TERMINAL:
@@ -7699,18 +7771,30 @@ class Rc3RunService:
         record and the guard together. Two saves that overlap both read and write the guard, so Firestore commits one
         and retries the other, which then reads the first one's link and is checked again: the check and the write
         can no longer be split by another save. The very first save of a project creates the guard; if another save
-        created it first, the create fails and the save runs once more against the guard that now exists. Returns the
-        stored record and no errors, or None and the errors (nothing written)."""
-        from google.api_core.exceptions import AlreadyExists
+        created it first, the create fails and the save runs again against the guard that now exists. An attempt after a
+        collision waits a random time (``IDENTITY_SAVE_WAIT_S``), holding no lock, before it reads again; a save that
+        runs out of attempts or time is refused (``RECORD_BUSY``). Returns the stored record and no errors, or None and
+        the errors (nothing written)."""
+        from google.api_core.exceptions import Aborted, AlreadyExists
         from google.cloud.firestore_v1 import SERVER_TIMESTAMP
 
         from app.core import rc3_identity
 
         records_ref = self._identity_records(project_id)
         guard_ref = self._identity_links_guard(project_id)
+        clock = asyncio.get_running_loop().time
+        started, attempts = clock(), 0
 
         @firestore.async_transactional
         async def _txn(transaction: firestore.AsyncTransaction) -> tuple[dict | None, list[str]]:
+            nonlocal attempts
+            left = IDENTITY_SAVE_DEADLINE_S - (clock() - started)
+            if attempts:
+                if attempts >= IDENTITY_SAVE_ATTEMPTS or left <= 0:
+                    raise IdentitySaveBusyError
+                longest = min(IDENTITY_SAVE_MAX_WAIT_S, IDENTITY_SAVE_WAIT_S * 2 ** (attempts - 1))
+                await asyncio.sleep(random.uniform(0, min(longest, left)))
+            attempts += 1
             guard = await guard_ref.get(transaction=transaction)
             records = {snap.id: snap.to_dict() or {} for snap in await records_ref.get(transaction=transaction)}
             stored, errors = rc3_identity.plan_save(raw, entity_id, known, records, editor, base_version)
@@ -7725,11 +7809,21 @@ class Rc3RunService:
                 transaction.create(guard_ref, marker)
             return stored, []
 
-        try:
-            return await _txn(self.db.transaction())
-        except AlreadyExists:
-            # Another save created the guard between this one's read and its commit: nothing was written; run again.
-            return await _txn(self.db.transaction())
+        for _ in range(IDENTITY_SAVE_ATTEMPTS):
+            try:
+                return await _txn(self.db.transaction())
+            except Exception as exc:
+                ended = _transaction_error(exc)
+                if isinstance(ended, IdentitySaveBusyError):
+                    break
+                # Run again only where nothing was written: another save created the guard between this one's read and
+                # its commit, a read met a conflict (which the SDK does not retry), or every commit of the SDK's did.
+                if not (isinstance(ended, (AlreadyExists, Aborted)) or _is_retry_exhaustion(ended)):
+                    raise
+        logger.warning(
+            f"[RC3-IDENTITY] {project_id} {entity_id} not saved: {attempts} attempts in {clock() - started:.1f}s collided"
+        )
+        return None, [rc3_identity.RECORD_BUSY]
 
     def _place_records(self, project_id: str):
         return self.db.collection("projects").document(project_id).collection("rc3Places")

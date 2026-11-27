@@ -440,12 +440,11 @@ def input_references(doc: dict[str, Any]) -> Any:
     Merge of integration/rc4-redesign with sandbox (2026-11-24): the RC4 parts (state sheets, the keyframe's room,
     zone views, plates, identity crops) change what is sent, and ``references`` records what was sent. The handlers
     also record ``inputReferences``, the references as #1027 builds them from the live sheets, and currency compares
-    those. A doc without ``inputReferences`` (drawn before the merge) is compared on ``references``; an explicit
-    ``None`` is not compared.
+    those. A doc without ``inputReferences`` (drawn before the merge) is not compared, like an explicit ``None``: an
+    integration/rc4-redesign doc's ``references`` hold what it sent (identity crops, state sheets, rooms), never the
+    plain sheet pairs, so comparing them would mark every approved frame and clip stale.
     """
-    if "inputReferences" in doc:
-        return doc["inputReferences"]
-    return doc.get("references")
+    return doc.get("inputReferences")
 
 
 def frame_image_current(

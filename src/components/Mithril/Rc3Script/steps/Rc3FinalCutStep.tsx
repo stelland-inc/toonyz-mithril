@@ -39,6 +39,7 @@ import { useRc3VoiceProfiles } from '../hooks/useRc3VoiceProfiles';
 import type { TranslationKey } from '@/lib/i18n';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
+import { directionUnavailableNotice } from './directionUnavailable';
 import { useRc3Step } from './useRc3Step';
 import { LedgerPanel } from '../components/LedgerPanel';
 
@@ -652,6 +653,10 @@ export default function Rc3FinalCutStep() {
   const { t } = useLanguage();
   const step = useRc3Step();
   const up = useRc3Upstream(step.projectId, step.enabled, 3, step.rc3Selection, step.sourceState);
+  // S3-007 R-M3: the direction picker's options, also used to name the direction shown instead of one left out. Labelled
+  // by the Direction step's numbers, as the Storyboard and Video steps label them (owner decision of 2026-11-24), so
+  // the notice and the picker never give one number to two directions.
+  const directionOptions = up.directions.map((d, i) => ({ id: d.id, label: `#${up.directionSeq?.[d.id] ?? i + 1}` }));
   const [plans, setPlans] = useState<Rc3VideoPlan[]>([]);
   const speakerVoices = useRc3SpeakerVoices(step.enabled ? step.projectId : null, up.run);
 
@@ -691,7 +696,8 @@ export default function Rc3FinalCutStep() {
         <Rc3UpstreamPicker
           labelKey="rc3_step_pick_direction"
           missingKey="rc3_step_approve_direction_first"
-          options={up.directions.map((d, i) => ({ id: d.id, label: `#${i + 1}` }))}
+          options={directionOptions}
+          notice={directionUnavailableNotice(up, directionOptions, t)}
           selectedId={up.direction?.id ?? null}
           onChange={(id) => step.setRc3Selection({ directionId: id, storyboardId: null })}
           approveStageId={step.stageIdOf('rc3-direction')}

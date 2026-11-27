@@ -14,6 +14,7 @@ from app.services.firestore import (
     Rc3DirectionRefused,
     Rc3RunService,
 )
+from tests import rc3_sheet_pin_support as pin_support
 
 USER = SimpleNamespace(uid="u1")
 REQUEST = Rc3DirectionJobSubmitRequest(project_id="p", run_id="r")
@@ -1119,6 +1120,62 @@ async def test_service_edit_with_a_changed_sheet_writes_nothing(dir_service):
     with pytest.raises(Rc3DirectionEditRefused) as exc:
         await _apply(dir_service)
     assert exc.value.reason == "sheets_changed" and dir_service.ref.data == before
+
+
+# --- S3-007: the pinned image (owner decisions O-7..O-10) ----------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("foundation", "enforcement"), [(False, False), (False, True), (True, False), (True, True)]
+)
+async def test_create_marks_the_direction_only_with_both_switches_on(monkeypatch, foundation, enforcement):
+    """S3-007 CP3.3 (O-8, forward only; O-10): the marker is written only when enforcement counts; otherwise the doc
+    has exactly the fields it had before M0."""
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "rc3_step3_foundation_enabled", foundation)
+    monkeypatch.setattr(get_settings(), "rc3_step3_sheet_pin_enforcement_enabled", enforcement)
+    service, runs, _ = _service(monkeypatch, _approved_run())
+
+    await service.create_rc3_direction_job(REQUEST, "u1")
+
+    data = runs.created[0][3]
+    if foundation and enforcement:
+        assert data["sheetPinImage"] is True
+    else:
+        assert "sheetPinImage" not in data
+    assert data["assetSources"]["CHAR:P1"]["imageRef"] == "https://cdn/p1.png"  # build_assets' snapshot, as written
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("fields", "address", "refused"), pin_support.ROUTE_CASES)
+async def test_edit_route_with_the_image_pin_enforced(monkeypatch, edit_env, fields, address, refused):
+    pin_support.enforce(monkeypatch)
+    edit_env.doc.update(pin_support.pin(fields))
+    pin_support.image_docs(edit_env, address)
+    if refused:
+        exc = await _refusal(edit_env)
+        assert exc.status_code == 409 and exc.detail["code"] == "sheets_changed"
+        assert "CHAR:A" in exc.detail["message"] and edit_env.calls == []
+    else:
+        await route.edit_rc3_direction(_edit_request(edit_env), USER)
+        assert len(edit_env.calls) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("fields", "address", "refused"), pin_support.ROUTE_CASES)
+async def test_service_edit_with_the_image_pin_enforced(monkeypatch, dir_service, fields, address, refused):
+    pin_support.enforce(monkeypatch)
+    dir_service.ref.data.update(pin_support.pin(fields))
+    pin_support.image_docs(dir_service, address)
+    before = copy.deepcopy(dir_service.ref.data)
+    if refused:
+        with pytest.raises(Rc3DirectionEditRefused) as exc:
+            await _apply(dir_service)
+        assert exc.value.reason == "sheets_changed" and dir_service.ref.data == before
+    else:
+        assert await _apply(dir_service) == 1
 
 
 # --- #1024: a sheet drawn for something the direction listed as missing --------------------

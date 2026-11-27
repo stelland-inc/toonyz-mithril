@@ -1,20 +1,11 @@
 """Shared test fixtures for integration tests."""
 
-import asyncio
 import uuid
 from datetime import datetime, timezone
 from typing import AsyncGenerator
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-
-
-@pytest.fixture(scope="session")
-def event_loop():
-    """Create an event loop for the test session."""
-    loop = asyncio.new_event_loop()
-    yield loop
-    loop.close()
 
 from app.models.job import JobDocument, JobStatus, JobSubmitRequest
 from app.models.provider import VideoSubmitResult, VideoStatusResult
@@ -193,11 +184,14 @@ def mock_settings():
     settings.cloudfront_domain = "cdn.example.com"
     return settings
 
-# Merge of integration/rc4-redesign with sandbox (2026-11-24): RC3 clip dialogue takes the #1030 path unless an RC4
-# audio switch is on (``rc3_lipsync.rc4_audio``). Tests written for the RC4 path (owner decision R1, audio V0-V6)
-# carry ``@pytest.mark.rc4_audio`` and run it as they did on integration/rc4-redesign.
+# Merge of integration/rc4-redesign with sandbox (owner decision 2026-11-24): RC3 clip dialogue takes the RC4 path
+# (owner decision R1, audio V0-V6) unless ``rc3_dialogue_1030_enabled`` is on (``rc3_lipsync.rc4_audio``). Tests
+# written for sandbox's #1030 path carry ``@pytest.mark.dialogue_1030``; ``@pytest.mark.rc4_audio`` still pins the
+# RC4 path. ``@pytest.mark.per_shot_currency`` turns sandbox's #1027 per-shot currency on (off by default).
 def pytest_configure(config):
     config.addinivalue_line("markers", "rc4_audio: run RC3 clip dialogue on the RC4 path (R1, V0-V6)")
+    config.addinivalue_line("markers", "dialogue_1030: run RC3 clip dialogue on sandbox's #1030 path")
+    config.addinivalue_line("markers", "per_shot_currency: turn sandbox's #1027 per-shot currency on")
 
 
 @pytest.fixture(autouse=True)
@@ -206,3 +200,30 @@ def _rc4_audio_path(request, monkeypatch):
         from app.workers.handlers import rc3_lipsync
 
         monkeypatch.setattr(rc3_lipsync, "rc4_audio", lambda: True)
+    elif request.node.get_closest_marker("dialogue_1030"):
+        from app.workers.handlers import rc3_lipsync
+
+        monkeypatch.setattr(rc3_lipsync, "rc4_audio", lambda: False)
+    if request.node.get_closest_marker("per_shot_currency"):
+        from app.config import get_settings
+
+        monkeypatch.setattr(get_settings(), "rc3_per_shot_currency_enabled", True)
+
+
+@pytest.fixture(autouse=True)
+def _one_settings_object_per_process():
+    """Some tests rebuild the settings with ``get_settings.cache_clear()``. App modules keep the object they got at
+    import (``settings = get_settings()``), so a rebuilt object makes every later ``monkeypatch.setattr(get_settings(),
+    ...)`` miss them. Put the original object back after each test."""
+    try:
+        from app import config
+    except ImportError:  # CI's prompt-guard job installs only pytest, pydantic and jsonschema: no settings to keep
+        yield
+        return
+
+    original = config.get_settings()
+    yield
+    if config.get_settings() is not original:
+        config.get_settings.cache_clear()
+        with patch.object(config, "Settings", lambda: original):
+            config.get_settings()

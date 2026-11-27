@@ -135,8 +135,6 @@ interface FrameCardProps {
   beatTexts: Record<string, string>;
   approver: { id: string; name: string } | null;
   redrawing: boolean;
-  /** #1053 S16: why this shot's last redraw failed (a spend refusal or a failed job), shown on the card. */
-  redrawError: string | null;
   /** #996 D7: the storyboard was made from an older direction; frames can be read, not changed. */
   stale: boolean;
   /** #997: the edit API when the PD may edit frame text (D1, D7), else null. */
@@ -179,7 +177,6 @@ function FrameCard({
   beatTexts,
   approver,
   redrawing,
-  redrawError,
   stale,
   edit,
   restore,
@@ -379,11 +376,6 @@ function FrameCard({
             )
           )}
           {approveError && <p className="text-sm text-status-failed">{approveError}</p>}
-          {redrawError && (
-            <p className="text-sm text-status-failed" role="alert" data-testid={`frame-redraw-error-${shotId}`}>
-              {redrawError}
-            </p>
-          )}
           {olderText && <p className="text-sm font-medium text-status-draft">{t("rc3_storyboard_edit_older_text")}</p>}
           {approvedEarlier && (
             <p className="text-sm font-medium text-status-draft">{t("rc3_storyboard_edit_approved_earlier")}</p>
@@ -553,8 +545,6 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
   const [frames, setFrames] = useState<Rc3Frame[]>([]);
   const [submittingShot, setSubmittingShot] = useState<string | null>(null);
   const [frameError, setFrameError] = useState<string | null>(null);
-  // #1053 S16: a shot's redraw error shows on its own card, not above a grid the PD scrolled past.
-  const [shotErrors, setShotErrors] = useState<Record<string, string>>({});
   const [plans, setPlans] = useState<Rc3VideoPlan[]>([]);
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [showOriginal, setShowOriginal] = useState(false);
@@ -603,9 +593,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
 
   const handleJobUpdate = useCallback((update: Rc3FrameJobUpdate) => {
     if (update.status === "failed" || update.status === "cancelled") {
-      const message = update.error ?? update.status;
-      if (update.shotId) setShotErrors((prev) => ({ ...prev, [update.shotId as string]: message }));
-      else setFrameError(message);
+      setFrameError(`${update.shotId ?? ""}: ${update.error ?? update.status}`);
     }
   }, []);
 
@@ -627,15 +615,9 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
   const handleRedraw = async (shotId: string, following = false) => {
     setSubmittingShot(shotId);
     setFrameError(null);
-    // #1053 S16: a shot's redraw error shows on its own card.
-    setShotErrors((prev) => {
-      const next = { ...prev };
-      delete next[shotId];
-      return next;
-    });
     const response = following ? await submitJob(shotId, { redrawFollowing: true }) : await submitJob(shotId);
     setSubmittingShot(null);
-    if (!response.success) setShotErrors((prev) => ({ ...prev, [shotId]: response.error ?? "" }));
+    if (!response.success) setFrameError(`${shotId}: ${response.error ?? ""}`);
   };
 
   // #1026 S10: a plan that still fits the storyboard covers a re-approval, so nothing new starts.
@@ -925,7 +907,6 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                   beatTexts={beatTexts}
                   approver={approver}
                   redrawing={submittingShot === storyboardFrame.shot_id}
-                  redrawError={shotErrors[storyboardFrame.shot_id] ?? null}
                   stale={stale}
                   edit={editable ? editApi : null}
                   restore={restoreApi}
@@ -1066,6 +1047,8 @@ interface StoryboardSectionProps {
  */
 export function StoryboardSection({ projectId, run, direction, approver, nested = true }: StoryboardSectionProps) {
   const { t } = useLanguage();
+  // Merge of integration/rc4-redesign (owner decision 2026-11-24): frames carry over only with #1027 on.
+  const perShotCurrency = Boolean(useRc3Config()?.perShotCurrency);
   const [storyboards, setStoryboards] = useState<Rc3Storyboard[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -1170,7 +1153,7 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
           {interpolate(t("rc3_storyboard_beats_block"), { shots: beatNoteShots.join(", ") })}
         </p>
       )}
-      {storyboards.length > 0 && canRun && (
+      {perShotCurrency && storyboards.length > 0 && canRun && (
         <p className="text-sm text-gray-500 dark:text-gray-400" data-testid="storyboard-carry-line">
           {t("rc3_storyboard_carry_line")}
         </p>

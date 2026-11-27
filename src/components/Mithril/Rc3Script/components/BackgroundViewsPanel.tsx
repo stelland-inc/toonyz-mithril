@@ -224,7 +224,7 @@ export function BackgroundViewsPanel({ projectId, backgroundId }: { projectId: s
                 maxRows={8}
                 className="px-3.5 py-2.5 text-small"
                 value={newDescription}
-                placeholder="The hallway outside the apartment door"
+                placeholder={t("rc3_bg_views_description_placeholder")}
                 onChange={(e) => setNewDescription(e.target.value)}
                 data-testid="bg-view-new-description"
               />

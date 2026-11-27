@@ -49,11 +49,19 @@ const REASON_KEYS: Record<string, TranslationKey> = {
   checker_unavailable: "rc3_video_lipsync_reason_checker_unavailable",
 };
 
+/** #1030 D7: the same reasons on a clip voiced on purpose without lip-sync (`badge.voiced`). */
+const VOICED_REASON_KEYS: Record<string, TranslationKey> = {
+  multi_speaker: "rc3_video_lipsync_reason_multi_speaker_voiced",
+  unknown_speaker: "rc3_video_lipsync_reason_unknown_speaker_voiced",
+};
+
 /** Lip-synced / Plain audio badge with the reason and the render count (#1009 R11). */
 export function LipsyncBadgeView({ badge, testId }: { badge: LipsyncBadgeData | null; testId: string }) {
   const { t } = useLanguage();
   if (!badge) return null;
-  const reasonKey = badge.reason ? REASON_KEYS[badge.reason] : undefined;
+  const reasonKey = badge.reason
+    ? (badge.voiced ? VOICED_REASON_KEYS[badge.reason] : undefined) ?? REASON_KEYS[badge.reason]
+    : undefined;
   const reason = badge.reason ? (reasonKey ? t(reasonKey) : badge.reason) : null;
   return (
     <span

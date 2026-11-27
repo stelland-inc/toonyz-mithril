@@ -501,13 +501,10 @@ describe('StoryboardSection', () => {
 
     fireEvent.click(screen.getByTestId('frame-SH1').querySelector('button') as HTMLButtonElement);
 
-    // #1053 S16: on the frame's own card, where the PD clicked, not above the grid.
-    await waitFor(() =>
-      expect(within(screen.getByTestId('frame-SH1')).getByTestId('frame-redraw-error-SH1').textContent).toBe('already being drawn')
-    );
+    await waitFor(() => expect(screen.getByText(/already being drawn/)).toBeTruthy());
   });
 
-  it('shows a spend refusal on that frame only, and clears it on the next redraw', async () => {
+  it('shows a spend refusal in the top line with its shot, and clears it on the next redraw', async () => {
     mockSubmitFrame.mockResolvedValueOnce({ success: false, error: 'Not enough balance: -$0.87 left. This step needs $0.17.' });
     show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
     renderSection();
@@ -515,11 +512,11 @@ describe('StoryboardSection', () => {
       screen.getByTestId(`frame-${shotId}`).querySelector('button') as HTMLButtonElement;
 
     fireEvent.click(redrawOf('SH2'));
-    await waitFor(() => expect(screen.getByTestId('frame-redraw-error-SH2').textContent).toContain('Not enough balance'));
-    expect(screen.queryByTestId('frame-redraw-error-SH1')).toBeNull();
+    await waitFor(() => expect(screen.getByText('SH2: Not enough balance: -$0.87 left. This step needs $0.17.')).toBeTruthy());
+    expect(within(screen.getByTestId('frame-SH2')).queryByText(/Not enough balance/)).toBeNull();
 
     fireEvent.click(redrawOf('SH2'));
-    await waitFor(() => expect(screen.queryByTestId('frame-redraw-error-SH2')).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/Not enough balance/)).toBeNull());
   });
 
   it('Approve writes image key and storyboard digest with the session user, only on a done frame', async () => {
@@ -1077,10 +1074,18 @@ describe('per-shot notes (#1027)', () => {
     expect(screen.queryByTestId('frame-carried-SH2')).toBeNull();
   });
 
-  it('says frames are drawn only for changed shots once a storyboard exists', () => {
+  it('says frames are drawn only for changed shots once a storyboard exists (#1027 on)', () => {
+    mockConfig.value = { ...mockConfig.value, perShotCurrency: true };
     show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
     renderSection();
 
     expect(screen.getByTestId('storyboard-carry-line').textContent).toBe(t('rc3_storyboard_carry_line'));
+  });
+
+  it('does not say frames carry over while #1027 is off (merge of integration/rc4-redesign, the default)', () => {
+    show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+
+    expect(screen.queryByTestId('storyboard-carry-line')).toBeNull();
   });
 });

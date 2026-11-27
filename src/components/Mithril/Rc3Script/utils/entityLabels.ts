@@ -27,6 +27,24 @@ export function spellId(id: string): string {
     .join(' ');
 }
 
+/**
+ * S3-007 R-M1, R-M3: the label of every character, item and place a run's story names: `entityLabels` for its
+ * entities, and its places (`locations`) by their own display names. Places never take a variant word.
+ */
+export function storyLabels(
+  storyPack: unknown,
+  variantWord: (token: string) => string = (token) => token.toLowerCase()
+): Record<string, string> {
+  const pack = (storyPack ?? {}) as {
+    entities?: StoryEntity[];
+    locations?: Array<{ location_id?: string; display_name?: string }>;
+  };
+  const places = (pack.locations ?? [])
+    .filter((place): place is { location_id: string; display_name?: string } => typeof place?.location_id === 'string')
+    .map((place) => ({ entity_id: place.location_id, display_name: place.display_name }));
+  return { ...entityLabels(places), ...entityLabels(pack.entities ?? [], variantWord) };
+}
+
 /** Each entity's label. ``variantWord`` turns an id's last word (CHILD, PRESENT …) into the PD's language. */
 export function entityLabels(
   entities: StoryEntity[],

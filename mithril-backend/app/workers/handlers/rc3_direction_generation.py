@@ -11,6 +11,7 @@ Every call's request and reply goes to S3 under `rc3/{projectId}/{runId}/directi
 the direction doc holds the payloads and the S3 keys only (1 MiB doc limit).
 """
 
+import asyncio
 import contextlib
 import logging
 from collections.abc import Awaitable, Callable
@@ -22,6 +23,8 @@ from app.core import (
     rc3_background_binding,
     rc3_derived,
     rc3_direction,
+    rc3_direction_editor,
+    rc3_direction_reading,
     rc3_env_config,
     rc3_env_trace,
     rc3_scene_graph,
@@ -38,10 +41,12 @@ from app.core import (
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
+from app.prompts.rc3_direction_editor import extend_editor_schema
+from app.prompts.rc3_direction_reading import add_takes, extend_direction_schema, reading_schema_errors
 from app.prompts.rc3_shot_budget import budget_report
 from app.prompts.rc3_shot_rules import multi_framing_shots
 from app.prompts.rc3_staging import staging_bundle
-from app.prompts.rc3_templates import direction_template
+from app.prompts.rc3_templates import direction_editor_template, direction_template
 from app.providers.llm import get_llm_provider
 from app.runtime.errors import STATE_UNAVAILABLE
 from app.services import rc3_derived_inputs
@@ -294,6 +299,99 @@ async def _staging_enforcement(job_id: str, runs: Any) -> tuple[dict[str, Any], 
         logger.error(f"[RC3-DIRECTION] {job_id}: the continuity enforcement record cannot be read in full; every rule "
                      f"stays at S2")
     return snapshot, stages
+
+
+async def _editor_pass(
+    recorder: CallRecorder,
+    *,
+    run: dict[str, Any],
+    reply: dict[str, Any],
+    split: "rc3_direction_reading.SplitReply | None",
+    checked: Callable[[dict[str, Any]], tuple[dict[str, Any], list[dict[str, Any]], list[str]]],
+    package_schema: dict[str, Any],
+    provider_id: str,
+    model: str,
+    api_key: str,
+) -> "tuple[dict[str, Any], rc3_direction_reading.SplitReply | None, dict[str, Any]]":
+    """Step 4 editor pass (STEP4_FINAL_QUALITY_REPORT.md): ``(reply, split, fields)`` after a second call over the draft.
+
+    Never fails the job and never loses the draft: a failed call, an invalid or blocked reply, an edit that breaks a
+    check the draft passed, or any error here returns the draft. ``fields`` records what happened (``editorPass``).
+    """
+    script, brief = run["script"], run.get("brief")
+    reading = split.reading if split is not None and not reading_schema_errors(split.reading) else None
+    record: dict[str, Any] = {"version": rc3_direction_editor.EDITOR_VERSION, "outcome": rc3_direction_editor.FAILED,
+                              "reason": None, "review": [], "facts": [], "factsAfter": []}
+    try:
+        draft_direction, _, draft_errors = checked(reply["payload"])
+        facts = rc3_direction_editor.code_facts(
+            draft_direction, script, brief, reading, split.notes if split is not None else []
+        )
+        record.update({"facts": facts, "factsAfter": facts})
+
+        async def keep_status(fields: dict[str, Any]) -> None:
+            # A failed editor call must not mark the direction failed: only its record of the call is written.
+            kept = {key: value for key, value in fields.items() if key not in ("status", "error")}
+            if kept:
+                await recorder.update(kept)
+
+        editor_recorder = CallRecorder(recorder.s3_prefix, keep_status, job=recorder.job)
+        editor_recorder.calls = recorder.calls  # one list: the direction's calls, in order
+        edited_reply = await asyncio.wait_for(
+            call_stage(
+                editor_recorder,
+                provider=get_llm_provider(provider_id),
+                provider_id=provider_id,
+                model=model,
+                api_key=api_key,
+                template=direction_editor_template(split is not None),
+                stage="rc3_direction_editor",
+                schema_name="direction",
+                file_name="03_direction_editor.json",
+                payload=rc3_direction_editor.editor_payload(
+                    rc3_direction.direction_payload(run), reply["payload"], facts, reading
+                ),
+                schema=extend_editor_schema(add_takes(package_schema) if split is not None else package_schema),
+                validator=rc3_direction_editor.package_schema_errors,
+            ),
+            timeout=rc3_direction_editor.TIMEOUT_SEC,
+        )
+        package, review = rc3_direction_editor.split_review(edited_reply)
+        edited_split, renamed = rc3_direction_reading.canonical_split(rc3_direction_reading.split_reply(package), script)
+        review = [{**item, "shot_id": renamed.get(item.get("shot_id"), item.get("shot_id"))} for item in review]
+        payload = edited_split.reply.get("payload")
+        edited_direction, edited_errors = (None, None)
+        edited_facts: list[dict[str, Any]] = []
+        if payload is not None:
+            edited_direction, _, edited_errors = checked(payload)
+            edited_facts = rc3_direction_editor.code_facts(edited_direction, script, brief, reading, edited_split.notes)
+        outcome, reason = rc3_direction_editor.choose(
+            edited_direction, draft_errors=draft_errors, edited_errors=edited_errors, draft_facts=facts,
+            edited_facts=edited_facts,
+            # Only a direction made with the reading has takes.
+            draft_unmeasured=rc3_direction_editor.shots_without_take(draft_direction, split.notes) if split is not None else 0,
+            edited_unmeasured=(
+                rc3_direction_editor.shots_without_take(edited_direction, edited_split.notes) if split is not None else 0
+            ),
+        )
+        record.update({"outcome": outcome, "reason": reason})
+        if outcome != rc3_direction_editor.EDITED:
+            return reply, split, {"editorPass": record}
+        record.update({"review": review, "factsAfter": edited_facts})
+        edited = edited_split.reply
+        return edited, (
+            rc3_direction_reading.SplitReply(edited, split.reading, edited_split.notes) if split is not None else None
+        ), {"editorPass": record}
+    except RunStoppedError as stop:
+        logger.warning(f"[RC3-DIRECTION] the editor pass failed; the draft is kept: {stop}")
+        record["reason"] = "call_failed"
+    except TimeoutError:
+        logger.warning("[RC3-DIRECTION] the editor pass took too long; the draft is kept")
+        record["reason"] = "timed_out"
+    except Exception:  # noqa: BLE001 - the draft is paid and good; the editor never costs it
+        logger.warning("[RC3-DIRECTION] the editor pass failed; the draft is kept", exc_info=True)
+        record["reason"] = "error"
+    return reply, split, {"editorPass": record}
 
 
 async def _opening_inputs(job_id: str, project_id: str, runs: Any) -> dict[str, Any]:
@@ -667,6 +765,22 @@ async def process_rc3_direction(job_id: str) -> dict:
         from app.runtime import progress
 
         await progress.mark(job, "directing", update_direction)
+        # Step 4 direction reading: only a direction marked when it was created (forward only) is directed with the
+        # reading. Its reply schema is the package's, extended; the validator checks only the package part, so a broken
+        # reading never discards the paid shots (it is handled below, as advice).
+        reading_on = rc3_direction_reading.is_marked(direction_doc)
+        shot_rules = rc3_direction_editor.shot_rules(direction_doc)
+        package_schema = (
+            rc3_script.gemini_schema("direction") if provider_id == "gemini" else rc3_script.full_schema("direction")
+        )
+        reading_call: dict[str, Any] = (
+            {
+                "schema": extend_direction_schema(package_schema),
+                "validator": rc3_direction_reading.package_schema_errors,
+            }
+            if reading_on
+            else {}
+        )
         try:
             reply = await call_stage(
                 recorder,
@@ -675,34 +789,74 @@ async def process_rc3_direction(job_id: str) -> dict:
                 model=model,
                 api_key=api_key,
                 template=direction_template(
-                    settings.rc3_one_framing_enabled, settings.rc3_shot_budget_enabled
+                    settings.rc3_one_framing_enabled, settings.rc3_shot_budget_enabled, reading_on
                 ),
                 stage="rc3_direction",
                 schema_name="direction",
                 file_name="03_direction.json",
                 payload=rc3_direction.direction_payload(run),
+                **reading_call,
             )
         except RunStoppedError as stop:
             await job_queue_service.fail_job(job_id, "provider_error", str(stop), retryable=False)
             return {"job_id": job_id, "status": "failed", "error": str(stop)}
 
+        split = rc3_direction_reading.split_reply(reply) if reading_on else None
+        if shot_rules:
+            # A Step 4 direction names its shots as the page reads them; the model's own forms vary from run to run.
+            named, _ = rc3_direction_reading.canonical_split(
+                split if split is not None else rc3_direction_reading.SplitReply(reply), run["script"]
+            )
+            reply = named.reply
+            split = named if split is not None else None
+
+        def reading_fields(linked: dict[str, Any] | None) -> dict[str, Any]:
+            """The reading and its advice for a marked direction; nothing for any other."""
+            if split is None:
+                return {}
+            try:
+                reading, advice = rc3_direction_reading.build_reading(
+                    split, linked, run["script"], run.get("storyPack")
+                )
+            except Exception:  # noqa: BLE001 - the reading explains; it never costs the paid direction
+                logger.warning(f"[RC3-DIRECTION] {job_id}: the reading could not be checked; stored without it",
+                               exc_info=True)
+                return {"reading": None, "directionAdvice": [{"code": "READING_INVALID", "ref": None}]}
+            return {"reading": reading, "directionAdvice": advice}
+
         issues = reply["issues"]
         if reply["payload"] is None:
-            await update_direction({"status": reply["status"], "issues": issues})
+            await update_direction({"status": reply["status"], "issues": issues, **reading_fields(None)})
             await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
             return {"job_id": job_id, "status": "completed", "direction_status": reply["status"]}
 
         assets = direction_doc.get("assets") or []
-        direction = rc3_direction.link_asset_ids(
-            reply["payload"], run["script"], assets, run.get("sourceItemRefs")
-        )
-        acting_repairs: list[dict[str, Any]] = []
-        if settings.rc3_workflow_contract_enabled:
-            # Audit P0.3 (UX-06): an acting note for a listener was a dead end (ACTING_SCOPE).
-            from app.core import rc3_workflow
 
-            direction, acting_repairs = rc3_workflow.repair_acting_scope(direction, run["script"])
-        check_errors = rc3_direction.run_check_direction(direction, run["script"], assets)
+        def checked(payload: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]], list[str]]:
+            """A package payload linked, its acting scope repaired (workflow contract), and its check errors."""
+            linked = rc3_direction.link_asset_ids(payload, run["script"], assets, run.get("sourceItemRefs"))
+            repairs: list[dict[str, Any]] = []
+            if settings.rc3_workflow_contract_enabled:
+                # Audit P0.3 (UX-06): an acting note for a listener was a dead end (ACTING_SCOPE).
+                from app.core import rc3_workflow
+
+                linked, repairs = rc3_workflow.repair_acting_scope(linked, run["script"])
+            # A direction without a Step 4 mark is checked exactly as before (no new arguments at all).
+            errors = rc3_direction.run_check_direction(
+                linked, run["script"], assets, **({"shot_rules": True, "brief": run.get("brief")} if shot_rules else {})
+            )
+            return linked, repairs, errors
+
+        # Step 4 editor pass: only a direction marked for it. A second call edits the draft; the draft is kept when the
+        # call fails or the edit breaks a check the draft passed.
+        editor_fields: dict[str, Any] = {}
+        if rc3_direction_editor.is_marked(direction_doc):
+            reply, split, editor_fields = await _editor_pass(
+                recorder, run=run, reply=reply, split=split, checked=checked, package_schema=package_schema,
+                provider_id=provider_id, model=model, api_key=api_key,
+            )
+            issues = reply["issues"]
+        direction, acting_repairs, check_errors = checked(reply["payload"])
         # Batch 3: the scene graph (staging pass) is written before the direction shows as done.
         staging_fields: dict[str, Any] = {}
         scene_docs: dict[str, dict[str, Any]] = {}  # RC4 E1c: per-scene snapshots, stored after the direction
@@ -843,12 +997,15 @@ async def process_rc3_direction(job_id: str) -> dict:
                 # R0.3 (D8): each shot's background binding, recorded whether or not the check is on.
                 "bindingDetails": rc3_background_binding.direction_check(direction, run["script"], assets)[1],
                 "directionDigest": rc3_direction.direction_digest(direction),
-                # Warn-only (batch 1): shots whose text still describes a cut or a 2nd framing.
+                # Warn-only (batch 1): shots whose text still describes a cut or a 2nd framing. A direction made with the
+                # reading lists them in its advice instead.
                 **(
                     {"framingWarnings": multi_framing_shots(direction)}
-                    if settings.rc3_one_framing_enabled
+                    if settings.rc3_one_framing_enabled and not reading_on
                     else {}
                 ),
+                **reading_fields(direction),
+                **editor_fields,
                 **staging_fields,
                 # Warn-only (batch 2): the shot count against target / 5 shots, within 15 %.
                 **(
@@ -860,8 +1017,8 @@ async def process_rc3_direction(job_id: str) -> dict:
                     if settings.rc3_shot_budget_enabled
                     else {}
                 ),
-                # #1027 S1: the beat text each shot read; a later beat edit shows as a note.
-                "shotBeats": rc3_direction.shot_beats(direction, run["script"]),
+                # #1027 S1: the beat text each shot read; a later beat edit shows as a note. Only with #1027 on.
+                **({"shotBeats": rc3_direction.shot_beats(direction, run["script"])} if settings.rc3_per_shot_currency_enabled else {}),
             }
         )
         if scene_docs:

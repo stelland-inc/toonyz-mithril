@@ -32,6 +32,42 @@ def _first_angle_image(background: dict[str, Any]) -> str:
     return ""
 
 
+# S3-007 (owner decisions O-7..O-10, 2026-11-23): the marker a direction gets when it is made while sheet image
+# pinning is enforced (O-8, forward only). Only a marked direction is ever refused for its pinned image.
+SHEET_PIN_IMAGE_MARK = "sheetPinImage"
+
+# The characters an image address is trimmed of before it is compared (O-7): Python's ``str.isspace`` set and
+# JavaScript's ``String.prototype.trim`` set together, so this side and the page (``rc3Runs.ts``,
+# ``IMAGE_ADDRESS_SPACE``) trim exactly the same characters.
+IMAGE_ADDRESS_SPACE = (
+    "\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x85\xa0\u1680"
+    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+    "\u2028\u2029\u202f\u205f\u3000\ufeff"
+)
+
+
+def normalize_image_address(value: Any) -> str:
+    """S3-007 (O-7): an image address as the sheet check compares it. Never stored: ``imageRef`` stays as written.
+
+    Trimmed of ``IMAGE_ADDRESS_SPACE``, then every query parameter whose name is exactly ``t`` (the older screens'
+    cache-busting ``?t=<time>``) is dropped. Everything else is kept byte for byte: the other parameters, their values,
+    their case and their order, and a ``#`` fragment. A parameter's name is what comes before its first ``=`` (a bare
+    ``t`` is a name too), parameters are split on ``&`` only, and the query is what follows the first ``?`` before the
+    first ``#``. So ``?t=1&v=2`` and ``?v=2&t=1`` read ``?v=2``; ``?T=1``, ``?tt=1`` and ``?v=1`` are kept; ``?t`` and
+    ``?t=1?t=2`` (the same screen saving twice) leave the bare address. A non-string reads as ``""``.
+    """
+    if not isinstance(value, str):
+        return ""
+    text = value.strip(IMAGE_ADDRESS_SPACE)
+    cut = text.find("#")
+    head, fragment = (text, "") if cut < 0 else (text[:cut], text[cut:])
+    mark = head.find("?")
+    if mark < 0:
+        return text
+    kept = [part for part in head[mark + 1 :].split("&") if part.split("=", 1)[0] != "t"]
+    return head[:mark] + ("?" + "&".join(kept) if kept else "") + fragment
+
+
 def _asset(asset_id: str, entity_ref: str, kind: str, description: str) -> dict[str, Any]:
     return {
         "asset_id": asset_id,
@@ -288,48 +324,33 @@ def _sheet_state(sheet_type: str, doc: dict[str, Any]) -> dict[str, Any]:
     return {"description": raw if isinstance(raw, str) else "", "drawnAt": drawn_at}
 
 
-def _sheet_image(sheet_type: str, doc: dict[str, Any]) -> str:
-    """The image ``build_assets`` takes from a sheet doc for its ``assetSources`` entry."""
+def _sheet_images(sheet_type: str, doc: dict[str, Any]) -> set[str]:
+    """S3-007 (O-9): the normalized image addresses a sheet doc holds now. A prop has one (``designSheetImageRef``,
+    ``""`` when it has none); a background has one per angle with an image, or ``{""}`` when no angle has one."""
     if sheet_type == "background":
-        return _first_angle_image(doc)
-    return _text(doc.get("designSheetImageRef"))
+        images = {
+            address
+            for angle in doc.get("angles") or []
+            if isinstance(angle, dict) and (address := normalize_image_address(angle.get("imageRef")))
+        }
+        return images or {""}
+    return {normalize_image_address(doc.get("designSheetImageRef"))}
 
 
-def direction_sheets_current(
+def sheet_pin_image_enforced(direction: dict[str, Any], enforcement: bool) -> bool:
+    """S3-007 (O-8, O-10): the pinned image counts for this direction. ``enforcement`` is the foundation and the
+    enforcement switches ANDed (the caller reads them); the direction must also carry the marker it got when it was
+    made with both on. An unmarked direction (made before, or while enforcement was off) never counts."""
+    return bool(enforcement) and direction.get(SHEET_PIN_IMAGE_MARK) is True
+
+
+def _pinned_changes(
     direction: dict[str, Any],
+    pin: dict[str, Any],
     props: list[dict[str, Any]],
     backgrounds: list[dict[str, Any]],
-    *,
-    pin_image: bool = False,
+    compare_image: bool,
 ) -> list[str]:
-    """Asset ids whose sheet changed since the direction read it (#1000 D9). Empty = current.
-
-    No ``sheetPin`` (a direction made before #1000) is current. A pinned sheet changed when its
-    doc is gone or its trimmed description differs (#1027 S10). A redraw alone does not count: the
-    draw stamp is kept in the pin for the record, and frames and clips read the sheet's current
-    image (``live_asset_sources``) and go stale through their own recorded references. Prompt and
-    reference edits are not pinned, so they never show up here.
-
-    ``pin_image`` (Step 3 M0, S3-007; the Step 3 switch, off): a pinned sheet also changed when its doc
-    now gives a different image than the one the direction snapshot took (``assetSources[id].imageRef``),
-    read from the same doc the same way ``build_assets`` reads it (a prop's image trimmed; a background's
-    first angle with an image, as stored). An image written without a draw stamp at a new address, as
-    the older Prop Designer screen does, is then caught; a background the older BgSheet screen redraws in
-    place (same address, same stamp) is not. ``build_assets`` has written ``imageRef`` since #981, before the
-    pin existed, so with the switch on every pinned direction is compared, all at once; only a source
-    whose ``imageRef`` is not a string (never written by ``build_assets``) is skipped. Undecided, and the
-    reason the switch stays off (activation register): whether a cache-busting ``?t=`` on the same address
-    is a change (S3-007-D1), whether a background compares the first angle with an image (what Direction
-    sends) or its ``medium`` angle (what the draw stamp and the sheets step use) (S3-007-D2), and whether
-    a background address is compared trimmed like a prop's (S3-007-D3). Off: exactly the check before M0.
-
-    After the pinned changes come the sheets that appeared for something the direction listed in
-    ``missing`` (#1024). An empty pin (``{}``, a direction run when no sheet existed) is checked
-    for those; only an absent pin is skipped.
-    """
-    pin = direction.get("sheetPin")
-    if not isinstance(pin, dict):
-        return []
     sources = direction.get("assetSources") or {}
     docs: dict[tuple[str, str], dict[str, Any]] = {}
     for prop in props:
@@ -345,14 +366,54 @@ def direction_sheets_current(
         if doc is None:
             changed.append(asset_id)
             continue
-        if _text(_sheet_state(sheet_type, doc)["description"]) != _text(pinned.get("description")):
+        now = _sheet_state(sheet_type, doc)
+        if _text(now["description"]) != _text(pinned.get("description")) or now[
+            "drawnAt"
+        ] != _stamp(pinned.get("drawnAt")):
             changed.append(asset_id)
         elif (
-            pin_image
+            compare_image
             and isinstance(source.get("imageRef"), str)
-            and _sheet_image(sheet_type, doc) != source["imageRef"]
+            and normalize_image_address(source["imageRef"]) not in _sheet_images(sheet_type, doc)
         ):
             changed.append(asset_id)
+    return changed
+
+
+def direction_sheets_current(
+    direction: dict[str, Any],
+    props: list[dict[str, Any]],
+    backgrounds: list[dict[str, Any]],
+    *,
+    pin_image: bool = False,
+) -> list[str]:
+    """Asset ids whose sheet changed since the direction read it (#1000 D9). Empty = current.
+
+    No ``sheetPin`` (a direction made before #1000) is current. A pinned sheet changed when its
+    doc is gone, its trimmed description differs, or its draw stamp differs (``None`` vs a number
+    counts). Prompt and reference edits are not pinned, so they never show up here.
+
+    ``pin_image`` (Step 3 M0, S3-007): sheet image pinning is enforced, i.e. the foundation and the enforcement
+    switches are both on (O-10; the caller ANDs them). Even then the image counts only for a direction marked
+    ``sheetPinImage`` when it was made (O-8, forward only): ``sheet_pin_image_enforced``. For such a direction a
+    pinned sheet also changed when the image its snapshot took (``assetSources[id].imageRef``) is no longer on the
+    sheet: the snapshot's address, normalized (``normalize_image_address``, O-7), is none of the sheet's normalized
+    addresses now (O-9: a prop's one image; any angle of a background). So a cache-busting ``?t=``, stray spaces, or
+    filling an earlier empty angle of a background is not a change; a new address, an emptied image or removed angles
+    is. A source whose ``imageRef`` is not a string (never written by ``build_assets``) is not compared. Known limit
+    (accepted with O-9): a picture redrawn at the same address with the same stamp is invisible. Off, or for an
+    unmarked direction: exactly the check before M0.
+
+    After the pinned changes come the sheets that appeared for something the direction listed in
+    ``missing`` (#1024). An empty pin (``{}``, a direction run when no sheet existed) is checked
+    for those; only an absent pin is skipped.
+    """
+    pin = direction.get("sheetPin")
+    if not isinstance(pin, dict):
+        return []
+    changed = _pinned_changes(
+        direction, pin, props, backgrounds, sheet_pin_image_enforced(direction, pin_image)
+    )
     changed.extend(a for a in sheets_appeared(direction, props, backgrounds) if a not in changed)
     return changed
 
@@ -402,6 +463,21 @@ def live_asset_sources(
         if image:
             source["imageRef"] = image
     return live
+
+
+def direction_image_changes(
+    direction: dict[str, Any],
+    props: list[dict[str, Any]],
+    backgrounds: list[dict[str, Any]],
+) -> list[str]:
+    """S3-007 shadow mode (O-8): the asset ids the image comparison would add to ``direction_sheets_current`` if it
+    counted for this direction, marker and switches aside. Logged, never refused, for a direction the image does not
+    count for. Asset ids already changed by description, stamp, a gone doc or #1024 are not repeated."""
+    pin = direction.get("sheetPin")
+    if not isinstance(pin, dict):
+        return []
+    plain = set(direction_sheets_current(direction, props, backgrounds))
+    return [a for a in _pinned_changes(direction, pin, props, backgrounds, True) if a not in plain]
 
 
 def sheets_appeared(
@@ -559,10 +635,20 @@ def auto_start_blockers(missing: dict[str, Any] | None) -> dict[str, list[str]]:
 
 
 def run_check_direction(
-    direction: dict[str, Any], script: dict[str, Any], assets: list[dict[str, Any]]
+    direction: dict[str, Any],
+    script: dict[str, Any],
+    assets: list[dict[str, Any]],
+    *,
+    shot_rules: bool = False,
+    brief: dict[str, Any] | None = None,
 ) -> list[str]:
     """``check_direction`` against the snapshot's asset IDs (R6). R0.3: with the background binding check on, a shot
-    whose own scene background is missing or replaced by another place's is a check error too."""
+    whose own scene background is missing or replaced by another place's is a check error too.
+
+    ``shot_rules`` (Step 4 direction reading, a marked direction only): the one-framing rule
+    (``SHOT_MULTI_FRAMING:<shot_id>``), the brief's ``text_policy`` (``SHOT_TEXT_POLICY:<shot_id>``) and the shot
+    budget against ``brief.target_duration_sec`` (``SHOT_BUDGET``) are check errors too. Never for an unmarked direction, so an older one is never refused for a rule it was not
+    made under."""
     from app.config import get_settings
 
     errors = contracts.check_direction(direction, script, [a["asset_id"] for a in assets])
@@ -571,6 +657,10 @@ def run_check_direction(
 
         binding_errors, _details = rc3_background_binding.direction_check(direction, script, assets)
         errors = [*errors, *(e for e in binding_errors if e not in errors)]
+    if shot_rules and not any(e.startswith("SCHEMA") for e in errors):
+        from app.core import rc3_direction_reading
+
+        errors = [*errors, *(e for e in rc3_direction_reading.shot_rule_codes(direction, brief, script) if e not in errors)]
     return errors
 
 

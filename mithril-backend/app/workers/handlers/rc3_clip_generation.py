@@ -908,8 +908,9 @@ async def _generate_in(
             on_stt=book_stt,
         )
     if isinstance(lipsync, rc3_lipsync.Skipped):
-        # #1030 D9: a dialogue clip without its voice is never rendered.
-        if lipsync.reason == rc3_lipsync.REASON_NO_KEY:
+        # #1030 D9: a dialogue clip without its voice is never rendered. On the RC4 path (the default, owner decision
+        # 2026-11-24) a missing key renders the clip without a voice, as on integration/rc4-redesign.
+        if lipsync.reason == rc3_lipsync.REASON_NO_KEY and not rc3_lipsync.rc4_audio():
             raise ClipStopped(ELEVENLABS_KEY_MISSING, "ElevenLabs key missing", chain=False)
         # D6: the dialogue cannot fit this clip even sped up; nothing is paid on Seedance.
         if lipsync.speedup is None:
@@ -1138,12 +1139,18 @@ async def _generate_in(
             "aspectRatio": aspect,
             "frameImageKey": frame.get("imageKey"),
             "storyboardDigest": storyboard_doc.get("storyboardDigest"),
-            # #1027 S12: what this render said, to tell a later beat or speaker edit.
-            "spokenLine": line_recorded,
-            # Merge 2026-11-24: what #1027 currency compares (``rc3_video.input_references``), before the RC4 parts.
-            "inputReferences": rc3_video.clip_request(
-                plan_job, frame, live_sources, reply_job["provider_prompt"]
-            )["references"],
+            # #1027 S12: what this render said, to tell a later beat or speaker edit; and, merge 2026-11-24, what #1027
+            # currency compares (``rc3_video.input_references``), before the RC4 parts. Only with #1027 on.
+            **(
+                {
+                    "spokenLine": line_recorded,
+                    "inputReferences": rc3_video.clip_request(
+                        plan_job, frame, live_sources, reply_job["provider_prompt"]
+                    )["references"],
+                }
+                if settings.rc3_per_shot_currency_enabled
+                else {}
+            ),
             "submitKey": f"{prefix}.json",
             "error": None,
             **request,

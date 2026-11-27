@@ -972,6 +972,11 @@ function IdConverterStage() {
   const hasAppliedStory = state.currentStep !== "upload" || !!state.fileName || !!state.originalFullText;
   const hasAppliedStoryRef = useRef(hasAppliedStory);
   hasAppliedStoryRef.current = hasAppliedStory;
+  // Merge with #1035: the Single Chapter rows are only for a project whose story doc already has `chapters` (made on
+  // that path). Every other project, chapter mode included, keeps the story card, the draft flow and the drop zone.
+  const chapterFilesMode = uploadType === "chapter" && Array.isArray(state.chapters);
+  const chapterFilesModeRef = useRef(chapterFilesMode);
+  chapterFilesModeRef.current = chapterFilesMode;
 
   useEffect(() => {
     if (!currentProjectId) return;
@@ -1222,9 +1227,9 @@ function IdConverterStage() {
 
       if (e.dataTransfer.files && e.dataTransfer.files[0]) {
         const file = e.dataTransfer.files[0];
-        // #1035: in Single Chapter mode a story file belongs in the rows (their own drop zone); only a project file
+        // #1035: with Single Chapter rows a story file belongs in the rows (their own drop zone); only a project file
         // (.json) dropped elsewhere on the page is loaded.
-        if (uploadTypeRef.current === "chapter" && !file.name.endsWith(".json")) return;
+        if (chapterFilesModeRef.current && !file.name.endsWith(".json")) return;
         processFile(file);
       }
     },
@@ -1687,8 +1692,8 @@ function IdConverterStage() {
     if (!staged) return;
     const name = staged.fileName.endsWith(".txt") ? staged.fileName : `${staged.fileName}.txt`;
     const stagedFile = new File([staged.text], name, { type: "text/plain" });
-    // Single Chapter (#1035, D14): the staged text becomes row 1 and 작품분석 runs at once.
-    if (uploadType === 'chapter') {
+    // Single Chapter (#1035, D14): with Single Chapter rows, the staged text becomes row 1 and 작품분석 runs at once.
+    if (chapterFilesMode) {
       void (async () => {
         try {
           const chapter = await uploadChapterFile(stagedFile);
@@ -1700,7 +1705,7 @@ function IdConverterStage() {
       return;
     }
     void processFile(stagedFile);
-  }, [isInitialLoading, currentProjectId, currentProject?.projectType, state.currentStep, state.fileName, processFile, uploadType, uploadChapterFile, analyzeChapterRows, t]);
+  }, [isInitialLoading, currentProjectId, currentProject?.projectType, state.currentStep, state.fileName, processFile, chapterFilesMode, uploadChapterFile, analyzeChapterRows, t]);
 
   const reconciledProjectRef = useRef<string | null>(null);
   useEffect(() => {
@@ -2102,8 +2107,8 @@ function IdConverterStage() {
               </div>
             </Field>
 
-            {inputMode === "file" && uploadType === "chapter" ? (
-              // #1035: Single Chapter takes ordered files; 작품분석 prepares them at once (no draft).
+            {inputMode === "file" && chapterFilesMode ? (
+              // #1035: Single Chapter rows take ordered files; 작품분석 prepares them at once (no draft).
               <div className="space-y-2">
                 <ChapterList
                   rows={rows}

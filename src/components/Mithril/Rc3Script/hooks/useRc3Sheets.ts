@@ -28,7 +28,6 @@ import {
   getProps,
   saveProp,
   updateProp,
-  updatePropDesignSheetPrompt,
 } from '../../services/firestore/propDesigner';
 import {
   applyBackgroundSheetDraw,
@@ -48,9 +47,14 @@ import { mediumAngleOf, restoreStamp, type Rc3SheetRestoreCode } from '../utils/
 import { sameEntitySuggestions, type Rc3SameEntitySuggestion } from '../utils/sameEntity';
 import { rc3NextDrawing, type Rc3NextDrawing } from '../utils/nextDrawing';
 import type { Rc3DrawIdentity, Rc3IdentityForDraw } from './useRc3Identity';
-import { rc3CharacterSourceText, rc3PropSheetLeftOut, rc3PropSheetPrompt } from '../utils/sheetPrompt';
-import type { LeftOutPart } from '@/lib/rc3/sheetLook';
-import { buildRc3SheetRows, type Rc3SheetRow } from '../utils/sheets';
+import {
+  rc3CharacterSourceText,
+  rc3FaceHiddenInStory,
+  rc3LookSuggestion,
+  rc3PropSheetPrompt,
+  type Rc3LookSuggestion,
+} from '../utils/sheetPrompt';
+import { buildRc3SheetRows, promptBasisOf, type Rc3SheetRow } from '../utils/sheets';
 import { latestJobByProp, rc3GenreLabel, shouldApplyCompletion, sheetJobState } from '../utils/sheetJobs';
 
 /**
@@ -60,6 +64,19 @@ import { latestJobByProp, rc3GenreLabel, shouldApplyCompletion, sheetJobState } 
  */
 
 const BG_ANGLE = 'medium';
+/** S3-005 review R-2: why a prompt of a row with no sheet entry cannot be stored (as a Draw of it says). */
+const NO_ENTRY = 'Create entries first.';
+/** S3-005 review R-2: one prompt write of a row: whether it is still the newest, and what the document holds once stored. */
+interface Rc3PromptWrite {
+  newest: () => boolean;
+  stored: (patch: Partial<Rc3SheetRow>) => void;
+}
+interface Rc3PromptEdit {
+  seq: number;
+  text: string | null;
+  error: string | null;
+  refused: boolean;
+}
 /** Uploaded references per character / item row (#1000 D6). */
 export const MAX_REFERENCES = 4;
 
@@ -110,6 +127,17 @@ export type Rc3IdentityNotice =
   | { kind: 'unavailable'; baseId: string; baseName: string }
   | { kind: 'used'; baseId: string; baseName: string; imageUrl: string; source: 'face' | 'sheet'; notSent: string[] };
 
+/**
+ * S3-005 review R-2: prompt text the PD left in the box that is not stored yet. `failed`: its save failed; `refused`: a
+ * save failed since the prompt was last stored (also while the next one runs, so what the card says does not come and go
+ * under the PD's click).
+ */
+export interface Rc3UnsavedPrompt {
+  text: string;
+  failed: boolean;
+  refused: boolean;
+}
+
 export interface UseRc3Sheets {
   rows: Rc3SheetRow[];
   loading: boolean;
@@ -139,10 +167,26 @@ export interface UseRc3Sheets {
   nextDrawing: (row: Rc3SheetRow, identityList: Rc3IdentityList | null) => Rc3NextDrawing;
   /** Save the description verbatim (D2: no translation; direction reads it as is). */
   saveDescription: (row: Rc3SheetRow, text: string) => Promise<void>;
-  /** Save an edited image prompt: KO to EN, remembers the description it was written against (D4). */
-  savePrompt: (row: Rc3SheetRow, text: string) => Promise<void>;
-  /** Drop the edit: the next draw builds the default prompt again. */
+  /**
+   * S3-004b fix pass (B1): the PD left the description box holding exactly the saved description, so nothing typed is
+   * unsaved any more (a failed edit undone by hand). Optional: page mocks may leave it out.
+   */
+  descriptionUnchanged?: (row: Rc3SheetRow) => void;
+  /**
+   * Save an edited image prompt: KO to EN, remembers the description it was written against (D4). S3-005 review R-2:
+   * saves of one row run in the order they were asked for and only the newest is written; resolves true once this text
+   * is stored, false when it was not (it failed, as the card says, or a newer one took its place).
+   */
+  savePrompt: (row: Rc3SheetRow, text: string) => Promise<boolean>;
+  /** Drop the edit (and any text not stored yet): the next draw builds the default prompt again. */
   rebuildPrompt: (row: Rc3SheetRow) => Promise<void>;
+  /**
+   * S3-005 review R-2: the prompt text the PD left in the box that is not stored yet, or null. `failed`: its save
+   * failed, so a Draw of the row refuses until it is stored or dropped. Optional: page mocks may leave it out.
+   */
+  unsavedPrompt?: (row: Rc3SheetRow) => Rc3UnsavedPrompt | null;
+  /** The PD undid, by hand, an edit whose save failed: nothing is unsaved any more. */
+  promptUnchanged?: (row: Rc3SheetRow) => void;
   /** Upload reference images for a character / item row (at most 4 in all). */
   addReferences: (row: Rc3SheetRow, files: File[]) => Promise<void>;
   /** Save the prompt with its person sentences removed (as an edit), then draw (D11). */
@@ -171,10 +215,27 @@ export interface UseRc3Sheets {
    */
   sameEntity?: Rc3SameEntitySuggestion[];
   /**
-   * Step 3 M0 (S3-004 b): the clauses the prompt guard leaves out of a row's default prompt, as written. Present only
-   * while the guard is on (it stays off until PV-1); the prompt box lists them so a removal is never silent.
+   * Step 3 M0 (S3-004b CP4.2, owner decision O-11): what the prompt guard suggests leaving out of a character's story
+   * description, and the description without it; null when there is nothing to suggest (`rc3LookSuggestion`). Present
+   * only while the guard is on (it stays off by default). A suggestion never changes a request: the PD accepts it
+   * (`acceptLookSuggestion`) or keeps the text (`keepLookSuggestion`). `faceHidden`: the character's face-hidden
+   * constraint is saved (O-12), so a hidden-face rule may be suggested too.
    */
-  promptLeftOut?: (row: Rc3SheetRow) => LeftOutPart[];
+  lookSuggestion?: (row: Rc3SheetRow, options?: { faceHidden?: boolean }) => Rc3LookSuggestion | null;
+  /**
+   * S3-004b CP4.2: Accept. Saves the description without the suggested parts, as the PD's own edit (like typing it);
+   * nothing when the description changed since the suggestion was made.
+   */
+  acceptLookSuggestion?: (row: Rc3SheetRow, suggestion: Rc3LookSuggestion) => Promise<void>;
+  /** S3-004b CP4.2: Keep. The description stays exactly as it is, and nothing is suggested again for this text. */
+  keepLookSuggestion?: (row: Rc3SheetRow) => Promise<void>;
+  /** S3-004b fix pass (B1): an Accept of this row is running; the page locks its description box meanwhile. */
+  lookSuggestionAccepting?: (row: Rc3SheetRow) => boolean;
+  /**
+   * S3-004b CP4.3 (O-12): the story says this character's face is hidden, so the page suggests confirming the existing
+   * face-hidden constraint. Never sets it: only the PD does, in the identity panel.
+   */
+  faceHiddenInStory?: (row: Rc3SheetRow) => boolean;
 }
 
 export const rowKey = (row: Pick<Rc3SheetRow, 'kind' | 'id'>): string => `${row.kind}:${row.id}`;
@@ -258,6 +319,12 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   const pipelineSettingsRef = useRef(pipelineSettings);
   pipelineSettingsRef.current = pipelineSettings;
 
+  // S3-004b review R3-3: what ends after the page moved to another project never lands on that project's rows (row IDs
+  // repeat across a series' episodes). Each callback keeps the `refresh`, `setState` and `patchRow` of the project it was
+  // made for.
+  const projectRef = useRef(projectId);
+  projectRef.current = projectId;
+
   const load = useCallback(async (): Promise<Rc3SheetRow[]> => {
     if (!projectId || !script) return [];
     const [props, backgrounds, converter] = await Promise.all([
@@ -283,19 +350,20 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   const refresh = useCallback(async () => {
     if (!projectId || !script) {
       setRows([]);
+      setLoading(false);
       return;
     }
     setLoading(true);
     try {
       const next = await load();
-      if (aliveRef.current) {
+      if (aliveRef.current && projectRef.current === projectId) {
         setRows(next);
         setError(null);
       }
     } catch (err) {
-      if (aliveRef.current) setError(message(err, 'Could not load sheets.'));
+      if (aliveRef.current && projectRef.current === projectId) setError(message(err, 'Could not load sheets.'));
     } finally {
-      if (aliveRef.current) setLoading(false);
+      if (aliveRef.current && projectRef.current === projectId) setLoading(false);
     }
   }, [projectId, script, load]);
 
@@ -331,7 +399,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         }
       }
       const next = await load();
-      if (aliveRef.current) {
+      if (aliveRef.current && projectRef.current === projectId) {
         setRows(next);
         setError(null);
       }
@@ -343,38 +411,54 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     }
   }, [projectId, script, load]);
 
+  const projectKey = useCallback((row: Rc3SheetRow) => `${projectId ?? ''}/${rowKey(row)}`, [projectId]);
   const setState = useCallback((key: string, state: Rc3SheetState) => {
-    if (aliveRef.current) setStates((prev) => ({ ...prev, [key]: state }));
-  }, []);
+    if (aliveRef.current && projectRef.current === projectId) setStates((prev) => ({ ...prev, [key]: state }));
+  }, [projectId]);
 
   // Latest rows, kept in step with every patch so a draw started right after an edit sees it.
   const rowsRef = useRef<Rc3SheetRow[]>([]);
   rowsRef.current = rows;
   // Edits still being written; a draw waits for them so it never sends a stale prompt.
-  const pendingRef = useRef(new Set<Promise<void>>());
-  const track = useCallback((work: Promise<void>): Promise<void> => {
+  const pendingRef = useRef(new Set<Promise<unknown>>());
+  const track = useCallback(<T,>(work: Promise<T>): Promise<T> => {
     pendingRef.current.add(work);
     const done = () => void pendingRef.current.delete(work);
     work.then(done, done);
     return work;
   }, []);
+  // Until no edit is being written: those running now, and those the PD starts meanwhile (bounded).
+  const editsLanded = useCallback(async () => {
+    for (let round = 0; round < 8 && pendingRef.current.size > 0; round += 1) {
+      await Promise.allSettled([...pendingRef.current]);
+    }
+  }, []);
 
   const patchRow = useCallback((row: Rc3SheetRow, patch: Partial<Rc3SheetRow>) => {
+    if (projectRef.current !== projectId) return;
     const next = rowsRef.current.map((r) =>
       r.kind === row.kind && r.id === row.id ? { ...r, ...patch } : r
     );
     rowsRef.current = next;
     if (aliveRef.current) setRows(next);
-  }, []);
+  }, [projectId]);
 
   const patchImage = useCallback(
     (row: Rc3SheetRow, url: string) => patchRow(row, { imageRef: url }),
     [patchRow]
   );
 
+  // S3-004b fix pass (B1): rows whose last description edit failed to save. The PD's text is then only in the box, so
+  // no suggestion is shown or applied for the row until a description save of it succeeds (a retry of their edit).
+  const unsavedDescriptionRef = useRef(new Set<string>());
+  // B1: Accepts still running, which a draw (and a restore) waits for as for an edit; and the rows whose description box
+  // is locked meanwhile, so typing done while an Accept waits or writes is never replaced by it.
+  const acceptsRef = useRef(new Set<Promise<void>>());
+  const [accepting, setAccepting] = useState<readonly string[]>([]);
+
   const saveDescriptionImpl = useCallback(
-    async (row: Rc3SheetRow, value: string) => {
-      if (!projectId || !row.docId) return;
+    async (row: Rc3SheetRow, value: string): Promise<boolean> => {
+      if (!projectId || !row.docId) return false;
       const key = rowKey(row);
       try {
         if (row.kind === 'background') await updateBackground(projectId, row.docId, { description: value });
@@ -388,73 +472,241 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
               row.glossaryDescription ?? (row.description !== value.trim() ? row.description : null),
           });
         }
+        return true;
       } catch (err) {
         setState(key, { status: 'failed', error: message(err, 'Could not save the description.') });
+        return false;
       }
     },
     [projectId, patchRow, refresh, setState]
   );
 
+  // S3-005 review R-2: a background's prompt is written in a transaction, which a conflict can make land after a later
+  // one: those of one row go one at a time, and what is no longer the newest is not written. A prop's is one write, and
+  // writes issued reach its document in the order they were issued.
+  const placeWritesRef = useRef(new Map<string, Promise<unknown>>());
+  const writePlacePrompt = useCallback(
+    (row: Rc3SheetRow, newest: () => boolean, entry: Parameters<typeof updateBackgroundAnglePrompts>[2][number]): Promise<boolean> => {
+      const key = projectKey(row);
+      const work = async () => {
+        if (!newest() || !projectId || !row.docId) return false;
+        await updateBackgroundAnglePrompts(projectId, row.docId, [entry]);
+        return true;
+      };
+      const before = placeWritesRef.current.get(key);
+      const run = before ? before.then(work, work) : work();
+      placeWritesRef.current.set(key, run);
+      return run;
+    },
+    [projectId, projectKey]
+  );
+
   const rebuildPromptImpl = useCallback(
-    async (row: Rc3SheetRow) => {
-      if (!projectId || !row.docId) return;
-      const key = rowKey(row);
+    // S3-005 review R-2: null once the rebuilt prompt is stored (or a newer one took its place), else why it was not.
+    async (row: Rc3SheetRow, write: Rc3PromptWrite): Promise<string | null> => {
+      if (!projectId || !row.docId) return NO_ENTRY;
       try {
         if (row.kind === 'background') {
-          await updateBackgroundAnglePrompts(projectId, row.docId, [
-            { angle: BG_ANGLE, prompt: row.prompt ?? '', promptSourceKo: null, promptBasis: null },
-          ]);
+          const done = await writePlacePrompt(row, write.newest, {
+            angle: BG_ANGLE, prompt: row.prompt ?? '', promptSourceKo: null, promptBasis: null,
+          });
+          if (!done) return null;
         } else {
           await updateProp(projectId, row.docId, {
             designSheetPromptBasis: '',
             designSheetPromptSourceKo: '',
           });
         }
-        patchRow(row, { promptBasis: null, promptSourceKo: null });
+        write.stored({ promptBasis: null, promptSourceKo: null });
+        return null;
       } catch (err) {
-        setState(key, { status: 'failed', error: message(err, 'Could not rebuild the prompt.') });
+        return message(err, 'Could not rebuild the prompt.');
+      }
+    },
+    [projectId, writePlacePrompt]
+  );
+
+  const savePromptImpl = useCallback(
+    // S3-005 review R-2: null once the PD's prompt (or, for an empty box, the rebuilt one) is stored, else why it was not.
+    // A Korean edit's translation takes seconds, an English one none: what is no longer the newest is not written. The
+    // prompt, its Korean and its basis are one write, so a document never holds one edit's words with another's marks.
+    async (row: Rc3SheetRow, value: string, write: Rc3PromptWrite): Promise<string | null> => {
+      if (!projectId || !row.docId) return NO_ENTRY;
+      if (value.trim() === '') return rebuildPromptImpl(row, write);
+      try {
+        const { finalValue, sourceKo } = await translateOnSave(value.trim(), 'image', projectId);
+        if (!write.newest()) return null;
+        const basis = promptBasisOf(row.description);
+        if (row.kind === 'background') {
+          const done = await writePlacePrompt(row, write.newest, {
+            angle: BG_ANGLE, prompt: finalValue, promptSourceKo: sourceKo, promptBasis: basis,
+          });
+          if (!done) return null;
+        } else {
+          await updateProp(projectId, row.docId, {
+            designSheetPrompt: finalValue,
+            designSheetPromptSourceKo: sourceKo ?? '',
+            designSheetPromptBasis: basis,
+          });
+        }
+        write.stored({ prompt: finalValue, promptSourceKo: sourceKo, promptBasis: basis });
+        return null;
+      } catch (err) {
+        return message(err, 'Could not save the prompt.');
+      }
+    },
+    [projectId, translateOnSave, rebuildPromptImpl, writePlacePrompt]
+  );
+
+  // B1: the unsaved mark changes what the page offers, so each change re-renders it.
+  const [, setUnsavedVersion] = useState(0);
+  const markUnsaved = useCallback((row: Rc3SheetRow, unsaved: boolean) => {
+    const key = projectKey(row);
+    const changed = unsaved ? !unsavedDescriptionRef.current.has(key) : unsavedDescriptionRef.current.has(key);
+    if (unsaved) unsavedDescriptionRef.current.add(key);
+    else unsavedDescriptionRef.current.delete(key);
+    if (changed && aliveRef.current) setUnsavedVersion((n) => n + 1);
+  }, [projectKey]);
+  // The PD's own description edit (the box, on blur). B1: a failed one marks the row unsaved (their text is then only in
+  // the box), and a saved one clears the mark.
+  const saveDescription = useCallback(
+    (row: Rc3SheetRow, value: string) => track(saveDescriptionImpl(row, value).then((saved) => markUnsaved(row, !saved))),
+    [track, saveDescriptionImpl, markUnsaved]
+  );
+  // B1 (review E-2): the PD left the box holding exactly the saved description (their failed edit undone by hand): nothing
+  // is unsaved any more, so the suggestion, if any, is offered again.
+  const descriptionUnchanged = useCallback((row: Rc3SheetRow) => markUnsaved(row, false), [markUnsaved]);
+  // S3-004b CP4.2 (O-11): Accept saves the description without the suggested parts, exactly like a PD edit; only while
+  // the description is still the one the suggestion was made from.
+  // Fix pass (B1): first every edit still saving lands, as a draw waits for them (the PD's last typing is saved on blur,
+  // when the Accept button takes the focus), and edits started meanwhile too. Accept then reads the description as
+  // saved, and writes nothing when: it differs from the text the suggestion was made from (the page shows a suggestion
+  // for the new text, if any, to confirm again); the row's description edit failed to save (the PD's text is then only
+  // in the box, and the save's own error is on the card: they retry their edit); or the row is another project's now.
+  // While it runs the row's description box is locked, and a draw waits for it.
+  const acceptLookSuggestion = useCallback(
+    (row: Rc3SheetRow, suggestion: Rc3LookSuggestion): Promise<void> => {
+      const key = rowKey(row);
+      const work = (async () => {
+        for (let round = 0; round < 8 && pendingRef.current.size > 0; round += 1) {
+          await Promise.allSettled([...pendingRef.current]);
+        }
+        // Nothing after the page left the step (review E-5): another mount may hold a newer edit of this row.
+        if (!aliveRef.current || pendingRef.current.size > 0 || unsavedDescriptionRef.current.has(projectKey(row))) return;
+        const now = rowsRef.current.find((r) => r.kind === row.kind && r.id === row.id);
+        if (!now || now.docId !== row.docId) return;
+        if (now.description !== suggestion.from || suggestion.text === suggestion.from) return;
+        // Accept's own write: a failure shows its error and leaves the suggestion offered, to press again (review E-3).
+        await track(saveDescriptionImpl(now, suggestion.text).then(() => undefined));
+      })();
+      acceptsRef.current.add(work);
+      if (aliveRef.current) setAccepting((keys) => (keys.includes(key) ? keys : [...keys, key]));
+      const done = () => {
+        acceptsRef.current.delete(work);
+        if (aliveRef.current) setAccepting((keys) => keys.filter((k) => k !== key));
+      };
+      work.then(done, done);
+      return work;
+    },
+    [track, saveDescriptionImpl, projectKey]
+  );
+  // Keep: the description is not touched; the choice is stored with the text it was made for.
+  const keepLookSuggestionImpl = useCallback(
+    async (row: Rc3SheetRow) => {
+      const now = rowsRef.current.find((r) => r.kind === row.kind && r.id === row.id) ?? row;
+      if (!projectId || !now.docId || now.kind !== 'character') return;
+      try {
+        await updateProp(projectId, now.docId, { rc3LookSuggestionKept: now.description });
+        patchRow(now, { lookSuggestionKept: now.description });
+      } catch (err) {
+        setState(rowKey(now), { status: 'failed', error: message(err, 'Could not save the choice.') });
       }
     },
     [projectId, patchRow, setState]
   );
-
-  const savePromptImpl = useCallback(
-    async (row: Rc3SheetRow, value: string) => {
-      if (!projectId || !row.docId) return;
-      if (value.trim() === '') {
-        await rebuildPromptImpl(row);
-        return;
-      }
-      const key = rowKey(row);
-      try {
-        const { finalValue, sourceKo } = await translateOnSave(value.trim(), 'image', projectId);
-        if (row.kind === 'background') {
-          await updateBackgroundAnglePrompts(projectId, row.docId, [
-            { angle: BG_ANGLE, prompt: finalValue, promptSourceKo: sourceKo, promptBasis: row.description },
-          ]);
-        } else {
-          await updatePropDesignSheetPrompt(projectId, row.docId, finalValue, sourceKo);
-          await updateProp(projectId, row.docId, { designSheetPromptBasis: row.description });
-        }
-        patchRow(row, { prompt: finalValue, promptSourceKo: sourceKo, promptBasis: row.description });
-      } catch (err) {
-        setState(key, { status: 'failed', error: message(err, 'Could not save the prompt.') });
-      }
-    },
-    [projectId, translateOnSave, rebuildPromptImpl, patchRow, setState]
+  const keepLookSuggestion = useCallback(
+    (row: Rc3SheetRow) => track(keepLookSuggestionImpl(row)),
+    [track, keepLookSuggestionImpl]
   );
-
-  const saveDescription = useCallback(
-    (row: Rc3SheetRow, value: string) => track(saveDescriptionImpl(row, value)),
-    [track, saveDescriptionImpl]
+  // S3-005 review R-2: per row, the newest prompt text the PD left in the box while it is not stored (`text`; null: they
+  // dropped it), and why its save failed (`error`; null while it saves). `seq` tells the newest from an earlier save that
+  // lands late, which then neither replaces it nor marks it.
+  const promptEditsRef = useRef(new Map<string, Rc3PromptEdit>());
+  const promptSeqRef = useRef(0);
+  const promptErrorRef = useRef(new Map<string, string>());
+  const [, setPromptEditsVersion] = useState(0);
+  const setPromptEdit = useCallback((key: string, edit: Rc3PromptEdit | null) => {
+    if (edit) promptEditsRef.current.set(key, edit);
+    else promptEditsRef.current.delete(key);
+    if (aliveRef.current) setPromptEditsVersion((n) => n + 1);
+  }, []);
+  /** The card's error of a prompt that could not be stored, taken off once that is no longer true (other errors stay). */
+  const clearPromptError = useCallback((row: Rc3SheetRow) => {
+    const shown = promptErrorRef.current.get(projectKey(row));
+    if (shown === undefined) return;
+    promptErrorRef.current.delete(projectKey(row));
+    if (!aliveRef.current || projectRef.current !== projectId) return;
+    setStates((prev) => {
+      const state = prev[rowKey(row)];
+      return state?.status === 'failed' && state.error === shown ? { ...prev, [rowKey(row)]: { status: 'idle' } } : prev;
+    });
+  }, [projectId, projectKey]);
+  // A prompt write of a row: it becomes the newest at once, and only the newest is marked or shown as failed. What the
+  // document holds is put on the row in the order it was asked for, whatever becomes of a newer one.
+  const promptStoredRef = useRef(new Map<string, number>());
+  const promptReplacedRef = useRef(new Map<string, () => void>());
+  const writePrompt = useCallback(
+    (row: Rc3SheetRow, text: string | null, run: (write: Rc3PromptWrite) => Promise<string | null>): Promise<boolean> => {
+      const key = projectKey(row);
+      const seq = ++promptSeqRef.current;
+      const refused = promptEditsRef.current.get(key)?.refused ?? false;
+      setPromptEdit(key, { seq, text, error: null, refused });
+      const newest = () => promptEditsRef.current.get(key)?.seq === seq;
+      const stored = (patch: Partial<Rc3SheetRow>) => {
+        if (seq < (promptStoredRef.current.get(key) ?? 0)) return;
+        promptStoredRef.current.set(key, seq);
+        patchRow(row, patch);
+      };
+      const work = async (): Promise<boolean> => {
+        const error = await run({ newest, stored });
+        if (!newest()) return false;
+        setPromptEdit(key, error === null || text === null ? null : { seq, text, error, refused: true });
+        if (error === null) clearPromptError(row);
+        else {
+          promptErrorRef.current.set(key, error);
+          setState(rowKey(row), { status: 'failed', error });
+        }
+        return error === null;
+      };
+      // Nothing waits for one a newer one replaced (its translation may never end): what is drawn is the newest.
+      promptReplacedRef.current.get(key)?.();
+      const replaced = new Promise<boolean>((resolve) => promptReplacedRef.current.set(key, () => resolve(false)));
+      return track(Promise.race([work(), replaced]));
+    },
+    [projectKey, setPromptEdit, track, clearPromptError, setState, patchRow]
   );
   const rebuildPrompt = useCallback(
-    (row: Rc3SheetRow) => track(rebuildPromptImpl(row)),
-    [track, rebuildPromptImpl]
+    async (row: Rc3SheetRow) => {
+      await writePrompt(row, null, (write) => rebuildPromptImpl(row, write));
+    },
+    [writePrompt, rebuildPromptImpl]
   );
   const savePrompt = useCallback(
-    (row: Rc3SheetRow, value: string) => track(savePromptImpl(row, value)),
-    [track, savePromptImpl]
+    (row: Rc3SheetRow, value: string) => writePrompt(row, value, (write) => savePromptImpl(row, value, write)),
+    [writePrompt, savePromptImpl]
+  );
+  const unsavedPrompt = (row: Rc3SheetRow): Rc3UnsavedPrompt | null => {
+    const edit = promptEditsRef.current.get(projectKey(row));
+    return edit && edit.text !== null ? { text: edit.text, failed: edit.error !== null, refused: edit.refused } : null;
+  };
+  const promptUnchanged = useCallback(
+    (row: Rc3SheetRow) => {
+      const key = projectKey(row);
+      if (promptEditsRef.current.get(key)?.error == null) return;
+      setPromptEdit(key, null);
+      clearPromptError(row);
+    },
+    [projectKey, setPromptEdit, clearPromptError]
   );
 
   const addReferencesImpl = useCallback(
@@ -528,10 +780,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       style,
       genre: rc3GenreLabel(pipelineSettingsRef.current?.genreHint),
       identityAssets: Boolean(configRef.current?.identityAssets),
-      // Step 3 M0 (S3-004 b): off unless the server turns it on; it changes the image request (PV-1 not run).
-      leaveOutNonLook: promptGuardRef.current,
-      // Only the story's own text is filtered; a description the PD typed is sent as written.
-      sourceDescription: promptGuardRef.current ? rc3CharacterSourceText(row.id, glossaryRef.current, storyPack) : null,
+      // S3-004b CP4.2 (O-11): the prompt guard never changes the request; the description is sent as it stands.
     });
   };
 
@@ -687,11 +936,13 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       description: row.description,
       drawnAt: Date.now(),
       bgName: row.label,
+      keepEdit: true,
     });
     bgMediumImageRef.current.set(docId, written.imageRef);
     patchRow(row, {
       imageRef: written.imageRef,
-      prompt: used,
+      // R-2 / R-6: an edit saved while this drew stays on the row (the transaction keeps it too).
+      ...(latestRow(row).promptBasis ? {} : { prompt: used }),
       sheetDrawnAt: written.sheetDrawnAt,
       currentDraw: written.currentDraw,
       history: written.history,
@@ -750,7 +1001,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
             if (written) {
               patchRow(row, {
                 imageRef: written.imageRef,
-                prompt: written.prompt,
+                // S3-005 review R-6: the PD's own edit stays as it is on the row (the transaction keeps it too).
+                ...(rowsRef.current.find((r) => rowKey(r) === key)?.promptBasis ? {} : { prompt: written.prompt }),
                 sheetDrawnAt: written.sheetDrawnAt,
                 currentDraw: written.currentDraw,
                 history: written.history,
@@ -781,16 +1033,22 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       }
       drawingRef.current.add(key);
       setState(key, { status: 'generating' });
-      // CP1.3: a notice speaks of the last draw only.
-      setIdentityNoticeState((prev) => {
-        if (prev.projectId !== projectId || !(key in prev.byRow)) return prev;
-        const byRow = { ...prev.byRow };
-        delete byRow[key];
-        return { projectId, byRow };
-      });
       try {
-        // A prompt or description edit still saving must land first (see `pendingRef`).
-        await Promise.allSettled([...pendingRef.current]);
+        // A prompt or description edit still saving must land first (see `pendingRef`), and an Accept of the prompt
+        // guard's suggestion still running (S3-004b fix pass B1), so the draw sends the text the card ends with.
+        await Promise.allSettled([...acceptsRef.current]);
+        await editsLanded();
+        // S3-005 review R-2: the box holds instructions that are not stored (their save failed), and a drawing follows the box's instructions
+        // exactly: never draw (a paid call) from others. The card says why; they are saved by leaving the box again.
+        const unsaved = promptEditsRef.current.get(projectKey(rowAtClick));
+        if (unsaved && unsaved.text !== null) throw new Error(unsaved.error ?? 'The prompt is still being saved.');
+        // CP1.3: a notice speaks of the last draw only.
+        setIdentityNoticeState((prev) => {
+          if (prev.projectId !== projectId || !(key in prev.byRow)) return prev;
+          const byRow = { ...prev.byRow };
+          delete byRow[key];
+          return { projectId, byRow };
+        });
         const row = latestRow(rowAtClick);
         const docId = row.docId ?? rowAtClick.docId;
         if (row.kind === 'character' || row.kind === 'item') {
@@ -817,10 +1075,13 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
 
   const removeAndDraw = useCallback(
     async (rowAtClick: Rc3SheetRow) => {
+      // The PD's last typing first (saved as the button took the focus): the sentences are removed from the newest text,
+      // never from an older one. Text that could not be saved is left alone: the draw below refuses, and says why.
+      await editsLanded();
       const row = latestRow(rowAtClick);
       if (!row.docId) return;
       // Saved as the PD's edit, so the prompt box shows what is about to be sent.
-      await savePrompt(row, stripPersonAssoc(promptToSend(row).prompt));
+      if (!unsavedPrompt(row)) await savePrompt(row, stripPersonAssoc(promptToSend(row).prompt));
       await draw(rowAtClick);
     },
     // latestRow / promptToSend close over the same values as draw.
@@ -845,10 +1106,12 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       setRestoring(key);
       setRestoreError(null);
       try {
-        // A prompt or description edit still saving must land first, as for a draw.
-        await Promise.allSettled([...pendingRef.current]);
+        // A prompt or description edit still saving must land first, as for a draw (and an Accept still running).
+        await Promise.allSettled([...acceptsRef.current]);
+        await editsLanded();
         const row = latestRow(rowAtClick);
         const docId = row.docId ?? rowAtClick.docId;
+        const editBefore = promptEditsRef.current.get(projectKey(row))?.seq;
         let written: Rc3SheetWriteResult;
         if (row.kind === 'background') {
           // The medium angle is the image RC3 draws and restores, not `row.imageRef` (first angle).
@@ -881,6 +1144,12 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
           currentDraw: written.currentDraw,
           history: written.history,
         });
+        // R-2: the PD brought back an earlier drawing with its own prompt; text that never got stored gives way to it (not
+        // what they typed since they pressed).
+        if (editBefore !== undefined && promptEditsRef.current.get(projectKey(row))?.seq === editBefore) {
+          setPromptEdit(projectKey(row), null);
+          clearPromptError(row);
+        }
       } catch (err) {
         if (err instanceof Rc3SheetRestoreError) {
           if (aliveRef.current) setRestoreError({ rowKey: key, code: err.code });
@@ -918,16 +1187,23 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     [projectId, refresh]
   );
 
-  // Step 3 M0 (S3-004 b): what the guard leaves out of the prompt the next draw sends; only while the guard is on.
-  // An edited prompt is sent as typed (promptToSend), so nothing is left out of it.
+  // Step 3 M0 (S3-004b CP4.2, O-11): what the prompt guard suggests leaving out of a character's story description;
+  // only while the guard is on. Nothing leaves a request until the PD accepts: the description is then saved without
+  // the parts, as the PD's own edit, and an edited description or prompt is never filtered again.
   const guardOn = Boolean(config?.step3SheetPromptGuard);
-  const promptLeftOut = (row: Rc3SheetRow): LeftOutPart[] =>
-    row.promptBasis && row.prompt
-      ? []
-      : rc3PropSheetLeftOut(row, {
-          leaveOutNonLook: promptGuardRef.current,
-          sourceDescription: promptGuardRef.current ? rc3CharacterSourceText(row.id, glossaryRef.current, storyPack) : null,
+  const storyTextOf = (row: Rc3SheetRow): string => rc3CharacterSourceText(row.id, glossaryRef.current, storyPack);
+  const lookSuggestion = (row: Rc3SheetRow, options: { faceHidden?: boolean } = {}): Rc3LookSuggestion | null =>
+    // B1: none while the row's description edit is unsaved (the PD's text is only in the box until they save it).
+    unsavedDescriptionRef.current.has(projectKey(row))
+      ? null
+      : rc3LookSuggestion(row, {
+          guardOn: promptGuardRef.current,
+          sourceDescription: promptGuardRef.current ? storyTextOf(row) : null,
+          faceHidden: options.faceHidden,
         });
+  const lookSuggestionAccepting = (row: Rc3SheetRow): boolean => accepting.includes(rowKey(row));
+  const faceHiddenInStory = (row: Rc3SheetRow): boolean =>
+    rc3FaceHiddenInStory(row, { guardOn: promptGuardRef.current, sourceDescription: promptGuardRef.current ? storyTextOf(row) : null });
 
   // M0 CP1.3: only with identity assets on, as the notices only come from linked draws; only this project's.
   const identityOn = Boolean(config?.identityAssets);
@@ -942,8 +1218,9 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
 
   return {
     rows, loading, creating, error, states, styleText: stylePrompt(), refresh, createEntries, draw, defaultPrompt,
-    nextDrawing, saveDescription, savePrompt, rebuildPrompt, addReferences, removeReference, removeAndDraw, restore, restoring,
-    restoreError, linkOrphan, ...(step3 ? { sameEntity } : {}), ...(guardOn ? { promptLeftOut } : {}),
+    nextDrawing, saveDescription, descriptionUnchanged, savePrompt, rebuildPrompt, unsavedPrompt, promptUnchanged, addReferences, removeReference, removeAndDraw, restore, restoring,
+    restoreError, linkOrphan, ...(step3 ? { sameEntity } : {}),
+    ...(guardOn ? { lookSuggestion, acceptLookSuggestion, keepLookSuggestion, lookSuggestionAccepting, faceHiddenInStory } : {}),
     ...(identityOn ? { identityNotices } : {}),
   };
 }

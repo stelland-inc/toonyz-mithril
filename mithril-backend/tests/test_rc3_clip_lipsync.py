@@ -86,6 +86,7 @@ def _applied(render_path, tmp_name="shipped.mp4"):
 
 
 @pytest.mark.asyncio
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_pass_sends_suffix_reference_and_audio_but_keeps_provider_prompt(lip):
     async def script(render_fn, before_regen, params):
         outcome = await render_fn(1)
@@ -328,6 +329,7 @@ async def test_skipped_line_ships_the_plain_mux_on_a_silent_render(lip, monkeypa
 
 
 @pytest.mark.asyncio
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_skipped_line_ships_the_plain_mux_on_a_silent_render_1030(lip):
     """The #1030 default path (no RC4 audio switch)."""
     lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1")
@@ -429,6 +431,7 @@ async def test_mux_only_unknown_speaker_ships_voiced(lip):
 
 
 @pytest.mark.asyncio
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_line_too_long_with_room_muxes_sped_up(lip):
     lip.fakes.prepare_result = Skipped(
         "line_too_long", "긴 대사", "voice-1", line_sec=4.5, limit_sec=4.0,
@@ -459,6 +462,7 @@ async def test_dialogue_that_cannot_fit_stops_before_any_render(lip):
 
 
 @pytest.mark.asyncio
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_missing_elevenlabs_key_never_calls_the_provider(lip):
     lip.fakes.prepare_result = Skipped("no_key")
     result = await handler.process_rc3_clip("clip-SH1")
@@ -471,6 +475,7 @@ async def test_missing_elevenlabs_key_never_calls_the_provider(lip):
 
 
 @pytest.mark.asyncio
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_lipsync_fallback_records_its_speedup(lip):
     lip.fakes.mux_speedup = 1.12
 
@@ -508,6 +513,7 @@ async def test_lipsync_applied_has_no_speedup(lip):
 
 
 @pytest.mark.asyncio
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_prepare_and_the_lipsync_fallback_mux_book_fresh_tts(lip, monkeypatch):
     """#1014 R5: the handler hands the same booking callback to prepare and plain_mux."""
 
@@ -547,6 +553,7 @@ async def test_prepare_and_the_lipsync_fallback_mux_book_fresh_tts(lip, monkeypa
 
 
 @pytest.mark.asyncio
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_skipped_branch_plain_mux_books_its_fresh_line(lip, monkeypatch):
     lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1")
 

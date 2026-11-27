@@ -34,6 +34,8 @@ import {
   rc3ShotDirections,
   rc3ShotInputChanged,
   rc3SpokenLine,
+  normalizeImageAddress,
+  IMAGE_ADDRESS_SPACE,
   rc3MissingSheets,
   rc3UnlinkedBackgrounds,
   isRc3DirectionSheetsCurrent,
@@ -253,6 +255,23 @@ describe('markRc3DirectionApproved (audit P0.3: through the server)', () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('/api/rc3-approvals/direction');
     expect(JSON.parse(init.body)).toEqual({ projectId: 'p1', runId: 'run1', directionId: 'dir1', directionDigest: 'dd', approverName: 'PD' });
+  });
+
+  it('S3-007 R-M1: a sheets_changed refusal carries the sheets that changed; any other refusal carries none', async () => {
+    const refusal = (body: unknown, status = 409) => ({ ok: false, status, json: async () => body });
+    const approve = () => markRc3DirectionApproved('p1', 'run1', 'dir1', 'dd', { id: 'u1', name: 'PD' });
+
+    fetchMock.mockResolvedValueOnce(refusal({ error: 'changed', code: 'sheets_changed', sheets: ['CHAR:C_MINA', 7, 'BG:L_CAFE'] }));
+    const changed = await approve().catch((e: unknown) => e);
+    expect(changed).toBeInstanceOf(Rc3ApprovalError);
+    expect((changed as Rc3ApprovalError).code).toBe('sheets_changed');
+    expect((changed as Rc3ApprovalError).sheets).toEqual(['CHAR:C_MINA', 'BG:L_CAFE']);
+
+    for (const body of [{ error: 'x', code: 'direction_changed' }, { error: 'x', code: 'sheets_changed', sheets: 'CHAR:C_MINA' }]) {
+      fetchMock.mockResolvedValueOnce(refusal(body));
+      const other = await approve().catch((e: unknown) => e);
+      expect((other as Rc3ApprovalError).sheets).toEqual([]);
+    }
   });
 });
 
@@ -551,6 +570,18 @@ describe('frame and storyboard approval', () => {
     expect(isRc3FrameImageCurrent(redrawn, edited)).toBe(true);
     expect(isRc3FrameApproved(redrawn, edited)).toBe(false);
     expect(isRc3FrameApproved({ ...redrawn, approval: approval('k9') }, edited)).toBe(true);
+  });
+
+  it('a frame drawn before the sandbox merge (no inputReferences) is not compared on what it sent (owner rule: rc4 wins)', () => {
+    // Such a frame's `references` hold the crops and rooms it sent, never the plain sheet pairs.
+    const drawn = toRc3Frame('A', {
+      status: 'done', imageKey: 'k1', prompt: 's\n\nv', approval: approval('k1'),
+      references: [{ assetId: 'CHAR:C_A', name: 'C_A', role: 'character', imageRef: 'https://cdn/crop.webp' }],
+    });
+    const sources = { 'CHAR:C_A': { sheetType: 'prop', docId: 'p1', name: 'C_A', imageRef: 'https://cdn/sheet.png' } } as never;
+    const named = { ...storyboard, storyboard: { ...storyboard.storyboard!, frames: storyboard.storyboard!.frames.map((f) => ({ ...f, asset_ids: ['CHAR:C_A'] })) } };
+    expect(isRc3FrameImageCurrent(drawn, named, sources)).toBe(true);
+    expect(isRc3FrameImageCurrent({ ...drawn, inputReferences: [] } as never, named, sources)).toBe(false);
   });
 
   it('a done frame with no prompt, or a shot the storyboard does not name, is not current (fail closed)', () => {
@@ -865,65 +896,105 @@ describe('rc3DirectionSheetChanges', () => {
     direction: Parameters<typeof rc3DirectionSheetChanges>[0];
     props: Parameters<typeof rc3DirectionSheetChanges>[1];
     backgrounds: Parameters<typeof rc3DirectionSheetChanges>[2];
-    /** With the Step 3 switch off (as before M0). */
+    /** With enforcement off, and for every unmarked direction even with it on (O-8, forward only). */
     expected: string[];
-    /** S3-007: with the Step 3 switch on; absent only when no source pins an image. */
+    /** S3-007: the same direction marked `sheetPinImage`, enforcement on; absent only when no source pins an image. */
     expectedPinned?: string[];
+    /** The owner decision a formerly pending case follows (O-7, O-9). */
+    decision?: string;
   };
   const fixture = JSON.parse(
     readFileSync(
       path.join(process.cwd(), 'mithril-backend/tests/fixtures/rc3_sheet_pin_cases.json'),
       'utf-8'
     )
-  ) as {
-    cases: PinCase[];
-    /** S3-007-D1..D3: the answer with the switch on waits for the owner; only the named readings are allowed. */
-    pendingDecisions: Array<Omit<PinCase, 'name' | 'expectedPinned'> & {
-      decision: string;
-      question: string;
-      candidates: Record<string, string[]>;
-    }>;
-  };
+  ) as { cases: PinCase[]; pendingDecisions?: unknown };
   const pinsAnImage = (c: PinCase) =>
     Object.values(c.direction.assetSources ?? {}).some((s) => typeof (s as { imageRef?: unknown })?.imageRef === 'string');
+  // S3-007 (O-8): the direction as stored when it was made with enforcement on.
+  const marked = (c: PinCase) => ({ ...c.direction, sheetPinImage: true });
 
-  it('loads the shared cases', () => {
-    // 43 since the merge with #1027 S10, which moved the three stamp-only cases to rc3_shot_currency_cases.json.
-    expect(fixture.cases.length).toBeGreaterThanOrEqual(43);
-    expect(fixture.pendingDecisions.length).toBeGreaterThanOrEqual(4);
+  it('loads the shared cases; none waits for a decision any more (O-7..O-10)', () => {
+    expect(fixture.cases.length).toBeGreaterThanOrEqual(66);
+    expect(fixture.pendingDecisions).toBeUndefined();
+    const decided = fixture.cases.filter((c) => c.decision !== undefined);
+    expect(decided).toHaveLength(4);
+    expect(decided.every((c) => (c.expectedPinned ?? ['x']).length === 0)).toBe(true);
   });
 
-  it.each(fixture.cases.map((c) => [c.name, c] as const))('switch off: %s', (_name, c) => {
+  it.each(fixture.cases.map((c) => [c.name, c] as const))('enforcement off: %s', (_name, c) => {
     expect(rc3DirectionSheetChanges(c.direction, c.props, c.backgrounds)).toEqual(c.expected);
+    expect(rc3DirectionSheetChanges(marked(c), c.props, c.backgrounds)).toEqual(c.expected);
   });
 
-  // S3-007: every case runs with the switch on too, none filtered out.
-  it.each(fixture.cases.map((c) => [c.name, c] as const))('switch on: %s', (_name, c) => {
+  // S3-007: every case runs marked and enforced too, none filtered out.
+  it.each(fixture.cases.map((c) => [c.name, c] as const))('enforcement on, marked: %s', (_name, c) => {
     if (c.expectedPinned === undefined) expect(pinsAnImage(c)).toBe(false);
-    expect(rc3DirectionSheetChanges(c.direction, c.props, c.backgrounds, { pinImage: true })).toEqual(
+    expect(rc3DirectionSheetChanges(marked(c), c.props, c.backgrounds, { pinImage: true })).toEqual(
       c.expectedPinned ?? c.expected
     );
   });
 
-  it('exercises the image comparison: cases that pin an image, and cases the switch changes', () => {
+  // S3-007 AT12 (O-8): a direction made before enforcement is never stale because of its image.
+  it.each(fixture.cases.map((c) => [c.name, c] as const))('enforcement on, unmarked: %s', (_name, c) => {
+    expect(rc3DirectionSheetChanges(c.direction, c.props, c.backgrounds, { pinImage: true })).toEqual(c.expected);
+  });
+
+  it('only a marker that is exactly true counts', () => {
+    const c = fixture.cases.find((x) => x.name.startsWith('S3-007 realistic: a character image replaced'))!;
+    for (const mark of [false, 'true', 1, null]) {
+      const direction = { ...c.direction, sheetPinImage: mark as unknown as boolean };
+      expect(rc3DirectionSheetChanges(direction, c.props, c.backgrounds, { pinImage: true })).toEqual(c.expected);
+    }
+    expect(rc3DirectionSheetChanges(marked(c), c.props, c.backgrounds, { pinImage: true })).toEqual(c.expectedPinned);
+  });
+
+  it('exercises the image comparison: cases that pin an image, and cases enforcement changes', () => {
     expect(fixture.cases.filter(pinsAnImage).length).toBeGreaterThanOrEqual(12);
     expect(fixture.cases.filter((c) => (c.expectedPinned ?? c.expected).join() !== c.expected.join()).length).toBeGreaterThanOrEqual(6);
   });
 
-  it.each(fixture.pendingDecisions.map((c) => [`${c.decision}: ${c.question}`, c] as const))(
-    'waits for a decision, so only the named readings are allowed: %s',
-    (_name, c) => {
-      expect(rc3DirectionSheetChanges(c.direction, c.props, c.backgrounds)).toEqual(c.expected);
-      const changed = rc3DirectionSheetChanges(c.direction, c.props, c.backgrounds, { pinImage: true });
-      expect(Object.values(c.candidates).map((a) => a.join())).toContain(changed.join());
-    }
-  );
-
-  it('passes the docs flag through isRc3DirectionSheetsCurrent (S3-007)', () => {
+  it('passes the docs flag through isRc3DirectionSheetsCurrent (S3-007), for a marked direction only', () => {
     const c = fixture.cases.find((x) => x.name.startsWith('S3-007 realistic: a character image replaced'))!;
     const docs = { props: c.props, backgrounds: c.backgrounds, loaded: true };
-    expect(isRc3DirectionSheetsCurrent(c.direction, docs)).toBe(true);
-    expect(isRc3DirectionSheetsCurrent(c.direction, { ...docs, pinImage: true })).toBe(false);
+    expect(isRc3DirectionSheetsCurrent(marked(c), docs)).toBe(true);
+    expect(isRc3DirectionSheetsCurrent(marked(c), { ...docs, pinImage: true })).toBe(false);
+    expect(isRc3DirectionSheetsCurrent(c.direction, { ...docs, pinImage: true })).toBe(true);
+  });
+});
+
+// --- S3-007 (O-7): image address normalization, held to the backend's fixture ---
+
+describe('normalizeImageAddress', () => {
+  const fixture = JSON.parse(
+    readFileSync(path.join(process.cwd(), 'mithril-backend/tests/fixtures/rc3_image_address_cases.json'), 'utf-8')
+  ) as {
+    space: string;
+    cases: Array<{ name: string; input: unknown; expected: string }>;
+    generated: { count: number; cases: Array<[string, string]> };
+  };
+
+  it.each(fixture.cases.map((c) => [c.name, c] as const))('%s', (_name, c) => {
+    expect(normalizeImageAddress(c.input)).toBe(c.expected);
+  });
+
+  it('gives the backend answer for every generated case (parity snapshot)', () => {
+    expect(fixture.generated.cases).toHaveLength(fixture.generated.count);
+    const differing = fixture.generated.cases.filter(([input, answer]) => normalizeImageAddress(input) !== answer);
+    expect(differing).toEqual([]);
+  });
+
+  it('trims the same characters as the backend: JavaScript trim and Python isspace together', () => {
+    expect(IMAGE_ADDRESS_SPACE).toBe(fixture.space);
+    const jsTrim: string[] = [];
+    for (let code = 0; code < 0x10000; code += 1) {
+      const ch = String.fromCharCode(code);
+      if ((ch + 'x').trim() === 'x') jsTrim.push(ch);
+    }
+    expect(jsTrim.every((ch) => IMAGE_ADDRESS_SPACE.includes(ch))).toBe(true);
+    // The rest is what Python trims and JavaScript does not.
+    const extra = [...IMAGE_ADDRESS_SPACE].filter((ch) => !jsTrim.includes(ch)).map((ch) => ch.charCodeAt(0));
+    expect(extra).toEqual([0x1c, 0x1d, 0x1e, 0x1f, 0x85]);
   });
 });
 
@@ -968,7 +1039,7 @@ describe('a restored sheet makes the direction stale (#1020 R4)', () => {
     expect(isRc3DirectionSheetsCurrent(direction, docs([prop], [background]))).toBe(true);
   });
 
-  it('a restored character sheet leaves the direction current and reaches frames through the live image (#1027 S10)', () => {
+  it('a restored character sheet changes the pin even though its description did not', () => {
     const stamp = restoreStamp({ now: 1500, sheetDrawnAt: prop.sheetDrawnAt });
     const outcome = restorePatch('prop', prop, { entryImageRef: earlier.imageRef, baseImageRef: 'https://cdn/new.webp', stamp });
     if (!outcome.ok) throw new Error(outcome.code);
@@ -976,14 +1047,15 @@ describe('a restored sheet makes the direction stale (#1020 R4)', () => {
     // The client clock was behind: the stamp still moved past the pinned one.
     expect(restored.sheetDrawnAt).toBe(2001);
     expect(restored.description).toBe('Red hair.');
-    expect(isRc3DirectionSheetsCurrent(direction, docs([restored], [background]))).toBe(true);
-    expect(rc3DirectionSheetChanges(direction, [restored], [background])).toEqual([]);
+    expect(isRc3DirectionSheetsCurrent(direction, docs([restored], [background]))).toBe(false);
+    expect(rc3DirectionSheetChanges(direction, [restored], [background])).toEqual(['C_MINA']);
+    // #1027 S9 (sandbox, kept in the merge): frames and clips still read the restored image live.
     expect(rc3LiveAssetSources(direction, [restored], [background]).C_MINA.imageRef).toBe(
       restored.designSheetImageRef
     );
   });
 
-  it('a restored background leaves the direction current (#1027 S10)', () => {
+  it('a restored background changes the pin through its medium angle stamp', () => {
     const stamp = restoreStamp({ now: 5000, sheetDrawnAt: 2000 });
     const outcome = restorePatch('background', background, {
       entryImageRef: 'https://cdn/bg-old.webp',
@@ -992,8 +1064,8 @@ describe('a restored sheet makes the direction stale (#1020 R4)', () => {
     });
     if (!outcome.ok) throw new Error(outcome.code);
     const restored = { ...background, ...outcome.patch } as BackgroundDocument;
-    expect(isRc3DirectionSheetsCurrent(direction, docs([prop], [restored]))).toBe(true);
-    expect(rc3DirectionSheetChanges(direction, [prop], [restored])).toEqual([]);
+    expect(isRc3DirectionSheetsCurrent(direction, docs([prop], [restored]))).toBe(false);
+    expect(rc3DirectionSheetChanges(direction, [prop], [restored])).toEqual(['L_CAFE']);
   });
 });
 

@@ -43,6 +43,9 @@ services:
       - .env
     environment:
       - REDIS_URL=redis://redis:6379
+      # A label. What makes this the Sandbox, with Step 4's reading and editor pass on, is the guard the two commands
+      # below run first (app/core/app_environment.py).
+      - APP_ENVIRONMENT=development
     ports:
       - "127.0.0.1:8000:8000"
     # sandbox.main runs sandbox/guard.py before importing app.main.
@@ -61,6 +64,7 @@ services:
       - .env
     environment:
       - REDIS_URL=redis://redis:6379
+      - APP_ENVIRONMENT=development
       - PYTHONPATH=/app/eval
     volumes:
       - chroma_data:/app/chroma_data

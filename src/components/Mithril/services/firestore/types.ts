@@ -1319,6 +1319,11 @@ export interface PropDocument {
    * the description. Absent = default prompt.
    */
   designSheetPromptBasis?: string;
+  /**
+   * Step 3 M0 (S3-004b CP4.2): the description the PD chose Keep for on the prompt guard's suggestion; nothing is
+   * suggested again while the description is exactly this. Absent = never chosen.
+   */
+  rc3LookSuggestionKept?: string;
   /** Epoch ms of the last RC3 draw of this sheet (#1000). */
   sheetDrawnAt?: number;
   designSheetImageRef: string; // S3 URL
@@ -1446,6 +1451,8 @@ export interface UpdatePropInput {
   contextPrompts?: PropContextDocument[];
   /** See `PropDocument.designSheetPromptBasis` (#1000). Write `''` to clear: `updateProp` merges and drops `undefined`. */
   designSheetPromptBasis?: string;
+  /** See `PropDocument.rc3LookSuggestionKept` (S3-004b CP4.2). */
+  rc3LookSuggestionKept?: string;
   /** Epoch ms of the last RC3 draw (#1000). */
   sheetDrawnAt?: number;
   designSheetPrompt?: string;
@@ -3447,10 +3454,83 @@ export interface Rc3JobProgress {
   etaAt: string | null;
 }
 
+/** Step 4 direction reading: the one move a shot's camera makes (an enum the model picks). */
+export type Rc3TakePath =
+  | 'static'
+  | 'push_in'
+  | 'pull_out'
+  | 'pan'
+  | 'tilt'
+  | 'track'
+  | 'follow_handheld'
+  | 'arc'
+  | 'crane'
+  | 'pov_move'
+  | 'rack_focus';
+
+/** Step 4 direction reading: a moment that must land (as written; read-only). */
+export interface Rc3MustLand {
+  beat_id: string;
+  effect: string;
+  withhold: string;
+  one_take: string;
+}
+
+/** Step 4 direction reading: what changes in one script scene. */
+export interface Rc3ReadingScene {
+  scene_id: string;
+  turn: string;
+  contrast: string;
+  /** 1 (calm) to 5 (extreme tension). */
+  tension: number;
+}
+
+/** Step 4 direction reading: one shot's take: the camera's path, why, and whose faces it sees. */
+export interface Rc3ReadingShot {
+  shot_id: string;
+  take: { path: Rc3TakePath; reason: string; faces_seen: string[] };
+}
+
+/**
+ * Step 4 direction reading (`reading`, version 3): written before the shots. Not part of the approved direction or its
+ * digest. All but `shots` are absent when the model's reading was invalid.
+ */
+export interface Rc3DirectionReading {
+  version: number;
+  viewer_question?: string;
+  last_image?: string;
+  must_land?: Rc3MustLand[];
+  scenes?: Rc3ReadingScene[];
+  shots: Rc3ReadingShot[];
+}
+
+/** Step 4 editor pass: what the second call did to the draft (`review` only when its edit was kept). */
+export interface Rc3EditorPass {
+  version: number;
+  outcome: 'edited' | 'kept_draft' | 'failed';
+  reason: string | null;
+  review: Array<{ shot_id: string; problem: string; fix: string }>;
+}
+
+/** Step 4 direction reading: what code checked in the reading and the shots (never blocks approval). */
+export interface Rc3DirectionAdvice {
+  code: string;
+  ref: string | null;
+  detail?: unknown;
+}
+
 export interface Rc3Direction {
   id: string;
   /** Audit P2.2: the running direction job's phase and ETA. */
   progress?: Rc3JobProgress | null;
+  /** Step 4 direction reading: set (to the reading version) when the direction was made with the reading on. */
+  directionReading?: number;
+  /** Step 4 direction reading: the AI's reading; null when nothing valid came back. */
+  reading?: Rc3DirectionReading | null;
+  /** Step 4 direction reading: checked observations about the reading and the shots. */
+  directionAdvice?: Rc3DirectionAdvice[];
+  /** Step 4 editor pass: set when the direction was made with the editor on. */
+  editorPass?: Rc3EditorPass | null;
   /** Batch 1 (warn-only): shots whose text still describes a cut or a second framing. */
   framingWarnings?: string[];
   /** Batch 2 (warn-only): the shot count against the target's budget (target / 5 shots, ±15 %). */
@@ -3553,6 +3633,12 @@ export interface Rc3Direction {
    * note; an edit, reset or keep of that shot refreshes its entry.
    */
   shotBeats?: Record<string, string> | null;
+  /**
+   * Step 3 M0 (S3-007, owner decision O-8, forward only): written `true` when the direction was made with sheet image
+   * pinning enforced (both switches on). Only a marked direction is ever stale because of its pinned image. Absent on
+   * every direction made before, or while either switch was off.
+   */
+  sheetPinImage?: boolean;
   approval: Rc3DirectionApproval | null;
   /** The linked 03 output before the first PD edit, frozen (#996 D6). Null until edited. */
   modelDirection?: { shots: Rc3Shot[] } | null;

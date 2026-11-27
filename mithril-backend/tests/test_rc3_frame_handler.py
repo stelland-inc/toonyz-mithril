@@ -448,6 +448,7 @@ async def test_ledger_outage_does_not_change_the_frame_result(env):
 
 
 @pytest.mark.asyncio
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
 async def test_draw_uses_a_redrawn_sheet_without_a_new_direction(env):
     props = [
         {"id": "d1", "name": "P1", "category": "character", "description": "hero",
@@ -526,6 +527,7 @@ async def test_the_frames_own_text_edited_mid_draw_fails_and_keeps_the_old_image
 
 
 @pytest.mark.asyncio
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
 async def test_a_sheet_the_frame_used_redrawn_mid_draw_fails_the_draw(env):
     _per_shot(env)
     props = [

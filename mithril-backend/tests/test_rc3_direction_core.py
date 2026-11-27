@@ -2,6 +2,7 @@
 
 import copy
 import json
+import random
 from pathlib import Path
 
 import pytest
@@ -492,8 +493,14 @@ _SHEET_PIN_FIXTURE = json.loads(
     (Path(__file__).parent / "fixtures" / "rc3_sheet_pin_cases.json").read_text(encoding="utf-8")
 )
 SHEET_PIN_CASES = _SHEET_PIN_FIXTURE["cases"]
-# Step 3 M0 (S3-007): cases whose answer with the switch on waits for the owner (S3-007-D1..D3).
-SHEET_PIN_PENDING = _SHEET_PIN_FIXTURE["pendingDecisions"]
+_ADDRESS_FIXTURE = json.loads(
+    (Path(__file__).parent / "fixtures" / "rc3_image_address_cases.json").read_text(encoding="utf-8")
+)
+
+
+def _marked(direction):
+    """S3-007 (O-8): the direction as it is stored when it was made with enforcement on."""
+    return {**direction, core.SHEET_PIN_IMAGE_MARK: True}
 
 
 def test_build_assets_pins_raw_description_and_stamp_for_every_source():
@@ -542,13 +549,48 @@ def _has_image_ref(case):
 
 
 @pytest.mark.parametrize("case", SHEET_PIN_CASES, ids=[c["name"] for c in SHEET_PIN_CASES])
-def test_every_shared_case_with_the_step3_switch_on(case):
-    """S3-007: every case runs with the switch on too, none filtered out. A case that pins an image states its answer
-    (`expectedPinned`); one that pins none may leave it out, because the switch cannot change it."""
+def test_every_shared_case_with_enforcement_on_and_a_marked_direction(case):
+    """S3-007: every case runs marked and enforced too, none filtered out. A case that pins an image states its answer
+    (`expectedPinned`); one that pins none may leave it out, because enforcement cannot change it."""
     if "expectedPinned" not in case:
         assert not _has_image_ref(case), "a case that pins an image must state expectedPinned"
-    changed = core.direction_sheets_current(case["direction"], case["props"], case["backgrounds"], pin_image=True)
+    changed = core.direction_sheets_current(
+        _marked(case["direction"]), case["props"], case["backgrounds"], pin_image=True
+    )
     assert changed == case.get("expectedPinned", case["expected"])
+
+
+@pytest.mark.parametrize("case", SHEET_PIN_CASES, ids=[c["name"] for c in SHEET_PIN_CASES])
+def test_an_unmarked_direction_is_never_refused_for_its_image_even_with_enforcement_on(case):
+    """S3-007 AT12 (O-8, forward only): a direction made before enforcement (no marker) answers exactly as with the
+    switches off, and so does a marked one while enforcement is off."""
+    direction, props, backgrounds = case["direction"], case["props"], case["backgrounds"]
+    assert core.direction_sheets_current(direction, props, backgrounds, pin_image=True) == case["expected"]
+    assert core.direction_sheets_current(_marked(direction), props, backgrounds) == case["expected"]
+
+
+@pytest.mark.parametrize("case", SHEET_PIN_CASES, ids=[c["name"] for c in SHEET_PIN_CASES])
+def test_shadow_mode_names_exactly_what_enforcement_would_add(case):
+    """S3-007 shadow (O-8): the image-only changes, marker aside, are the marked answer minus the plain answer."""
+    shadow = core.direction_image_changes(case["direction"], case["props"], case["backgrounds"])
+    pinned = case.get("expectedPinned", case["expected"])
+    assert shadow == [a for a in pinned if a not in case["expected"]]
+    assert core.direction_image_changes(_marked(case["direction"]), case["props"], case["backgrounds"]) == shadow
+
+
+@pytest.mark.parametrize("mark", [None, False, "true", 1, "yes"])
+def test_only_a_marker_that_is_exactly_true_counts(mark):
+    direction = {"sheetPin": {}} if mark is None else {"sheetPin": {}, core.SHEET_PIN_IMAGE_MARK: mark}
+    assert core.sheet_pin_image_enforced(direction, True) is False
+    assert core.sheet_pin_image_enforced(_marked(direction), True) is True
+    assert core.sheet_pin_image_enforced(_marked(direction), False) is False
+
+
+def test_no_case_waits_for_a_decision_any_more():
+    """S3-007-D1..D4 are decided (O-7..O-10, 2026-11-23): the four formerly pending cases are ordinary cases now."""
+    assert "pendingDecisions" not in _SHEET_PIN_FIXTURE
+    decided = [c for c in SHEET_PIN_CASES if "decision" in c]
+    assert len(decided) == 4 and all(c["expectedPinned"] == [] for c in decided)
 
 
 def test_the_switch_cases_exercise_the_image_comparison():
@@ -560,25 +602,13 @@ def test_the_switch_cases_exercise_the_image_comparison():
 
 
 @pytest.mark.parametrize(
-    "case", [c for c in SHEET_PIN_CASES + SHEET_PIN_PENDING if "builtFrom" in c],
-    ids=lambda c: c.get("name") or c["question"][:60],
+    "case", [c for c in SHEET_PIN_CASES if "builtFrom" in c], ids=lambda c: c["name"][:80]
 )
 def test_a_realistic_case_holds_the_direction_build_assets_made(case):
     """S3-007: a `builtFrom` case is a direction as it is stored today: build_assets made it from those docs."""
     src = case["builtFrom"]
     built = core.build_assets(src["props"], src["backgrounds"], items=src["items"])
     assert case["direction"] == {"assetSources": built["assetSources"], "sheetPin": built["sheetPin"]}
-
-
-@pytest.mark.parametrize("case", SHEET_PIN_PENDING, ids=lambda c: f'{c["decision"]}: {c["question"][:60]}')
-def test_a_pending_decision_case_off_is_decided_and_on_is_one_of_the_candidates(case):
-    """S3-007-D1..D3 wait for the owner: no answer with the switch on is asserted, only that it is one of the named
-    readings. The reading the code gives today is printed (pytest -s), not accepted."""
-    assert core.direction_sheets_current(case["direction"], case["props"], case["backgrounds"]) == case["expected"]
-    changed = core.direction_sheets_current(case["direction"], case["props"], case["backgrounds"], pin_image=True)
-    readings = [name for name, answer in case["candidates"].items() if answer == changed]
-    assert readings, f"{changed} is none of {case['candidates']}"
-    print(f"{case['decision']}: today the code reads it as: {readings[0]}")
 
 
 def test_a_snapshot_reads_current_against_its_own_docs_with_the_image_pinned():
@@ -597,11 +627,51 @@ def test_a_snapshot_reads_current_against_its_own_docs_with_the_image_pinned():
         }
     ]
     built = core.build_assets(props, backgrounds, items=["I_ORB"])
-    direction = {"assetSources": built["assetSources"], "sheetPin": built["sheetPin"]}
+    direction = _marked({"assetSources": built["assetSources"], "sheetPin": built["sheetPin"]})
     assert core.direction_sheets_current(direction, props, backgrounds, pin_image=True) == []
     props[0]["designSheetImageRef"] = "https://cdn/e-2.png"  # replaced with no draw stamp
     assert core.direction_sheets_current(direction, props, backgrounds) == []
     assert core.direction_sheets_current(direction, props, backgrounds, pin_image=True) == ["CHAR:C_ELISA"]
+    assert core.direction_image_changes(direction, props, backgrounds) == ["CHAR:C_ELISA"]
+
+
+def test_build_assets_never_writes_the_marker_or_a_normalized_address():
+    """S3-007: the marker is added when the direction doc is created (both switches on), not by build_assets, and
+    ``imageRef`` keeps the address as build_assets always read it (O-7: normalization is for comparing only)."""
+    props = [prop("d1", "C_ELISA", designSheetImageRef=" https://cdn/e.png?t=1 ")]
+    backgrounds = [{**bg("b1", "Hall", "L_HALL"), "angles": [{"angle": "medium", "imageRef": " https://cdn/m.png?t=2"}]}]
+    built = core.build_assets(props, backgrounds)
+    assert core.SHEET_PIN_IMAGE_MARK not in built
+    assert built["assetSources"]["CHAR:C_ELISA"]["imageRef"] == "https://cdn/e.png?t=1"
+    assert built["assetSources"]["BG:L_HALL"]["imageRef"] == " https://cdn/m.png?t=2"
+
+
+# --- S3-007 (O-7): image address normalization, shared with the page ------------------------
+
+
+@pytest.mark.parametrize("case", _ADDRESS_FIXTURE["cases"], ids=[c["name"] for c in _ADDRESS_FIXTURE["cases"]])
+def test_normalize_image_address_shared_cases(case):
+    assert core.normalize_image_address(case["input"]) == case["expected"]
+
+
+def test_the_trimmed_characters_are_pythons_and_javascripts_whitespace_together():
+    python = {chr(c) for c in range(0x110000) if chr(c).isspace()}
+    assert set(core.IMAGE_ADDRESS_SPACE) == python | {"\ufeff"}  # U+FEFF: trimmed by JavaScript only
+    assert len(core.IMAGE_ADDRESS_SPACE) == len(set(core.IMAGE_ADDRESS_SPACE))
+    assert _ADDRESS_FIXTURE["space"] == core.IMAGE_ADDRESS_SPACE  # the page checks its set against the same string
+
+
+def test_the_generated_address_cases_are_reproducible_and_this_side_gives_their_answers():
+    """The parity snapshot: inputs regenerated from the fixture's seed, answers computed here; the page must agree."""
+    generated = _ADDRESS_FIXTURE["generated"]
+    rng = random.Random(generated["seed"])
+    inputs = [
+        "".join(rng.choice(generated["pieces"]) for _ in range(rng.randint(0, 10)))
+        for _ in range(generated["count"])
+    ]
+    assert [case[0] for case in generated["cases"]] == inputs
+    assert [core.normalize_image_address(value) for value in inputs] == [case[1] for case in generated["cases"]]
+    assert sum(1 for value, answer in generated["cases"] if value != answer) >= 50
 
 
 def test_pin_from_build_assets_reads_current_against_the_same_docs():
@@ -610,9 +680,7 @@ def test_pin_from_build_assets_reads_current_against_the_same_docs():
     built = core.build_assets(props, backgrounds)
     direction = {"assetSources": built["assetSources"], "sheetPin": built["sheetPin"]}
     assert core.direction_sheets_current(direction, props, backgrounds) == []
-    props[0]["sheetDrawnAt"] = 11  # a redraw alone is current (#1027 S10)
-    assert core.direction_sheets_current(direction, props, backgrounds) == []
-    props[0]["description"] = "a new look"
+    props[0]["sheetDrawnAt"] = 11
     assert core.direction_sheets_current(direction, props, backgrounds) == ["CHAR:C_ELISA"]
 
 
@@ -906,7 +974,7 @@ def test_refresh_shot_beats_gives_only_the_asked_shots_and_none_for_an_old_direc
 
 
 @pytest.mark.parametrize("case", SHOT_CASES["sheets"], ids=lambda c: c["name"])
-def test_direction_sheets_current_ignores_a_stamp_only_change(case):
+def test_direction_sheets_current_follows_the_shot_currency_fixture(case):
     assert (
         core.direction_sheets_current(case["direction"], case["props"], case["backgrounds"])
         == case["expected"]

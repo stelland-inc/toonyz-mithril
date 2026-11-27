@@ -27,13 +27,18 @@ import { StateReviewBlock, type StateReviewContext } from "./StateReviewBlock";
 import { SceneStartLine } from "./SceneStartLine";
 import { CheckLine } from "./CheckLine";
 import { sceneStartMode } from "@/lib/rc3/sceneStart";
+import { sceneLabel } from "../utils/shotLabels";
+import { sceneOrder } from "../utils/stagePlan";
 
-/** A scene's readable names, from its own entry and geography (characters, props, zones, openings). */
-function sceneNames(entry: Rc3SceneGraphEntry | undefined): Map<string, string> {
+/**
+ * A scene's readable names, from its own entry and geography (characters, props, zones, openings). `labelOf`: the page's
+ * own name for a story entity, which wins over the English one staging wrote.
+ */
+function sceneNames(entry: Rc3SceneGraphEntry | undefined, labelOf?: (id: string) => string | undefined): Map<string, string> {
   const scene = entry?.graph?.scene;
   const names = new Map<string, string>();
-  for (const c of scene?.entry.characters ?? []) names.set(c.entity_id, c.name || c.entity_id);
-  for (const p of scene?.entry.props ?? []) names.set(p.prop_id, p.description || p.prop_id);
+  for (const c of scene?.entry.characters ?? []) names.set(c.entity_id, labelOf?.(c.entity_id) || c.name || c.entity_id);
+  for (const p of scene?.entry.props ?? []) names.set(p.prop_id, labelOf?.(p.prop_id) || p.description || p.prop_id);
   for (const z of scene?.geography.zones ?? []) names.set(z.zone_id, z.description || z.zone_id);
   for (const o of scene?.geography.openings ?? []) names.set(o.opening_id, o.description || o.opening_id);
   return names;
@@ -228,9 +233,9 @@ function SceneTimeline({
       data-testid={`staging-timeline-${sceneId}`}
       data-timeline={effective}
     >
-      <Clock aria-hidden className="size-3.5 shrink-0 text-ink-subtle" />
+      <Clock aria-hidden className="size-3.5 shrink-0 text-ink-muted" />
       <span className="font-medium text-ink">{interpolate(t("rc3_timeline_label"), { timeline: label(effective) })}</span>
-      <span className="text-ink-subtle">({why})</span>
+      <span className="text-ink-muted">({why})</span>
       {onChange && (
         <NativeSelect
           size="sm"
@@ -264,9 +269,14 @@ function SceneStaging({
   sound,
   timeline,
   review,
+  shots = true,
+  labelOf,
 }: {
   sceneId: string;
   entry: Rc3SceneGraphEntry;
+  /** False where the staging board above already shows the scene shot by shot. */
+  shots?: boolean;
+  labelOf?: (id: string) => string | undefined;
   sound?: Rc3SoundScene;
   timeline?: ReactNode;
   /** RC4 E4a: the direction as loaded, for answers; without it a v4 scene's review is shown read-only. */
@@ -274,15 +284,17 @@ function SceneStaging({
 }) {
   const { t } = useLanguage();
   const scene = entry.graph?.scene;
-  const names = sceneNames(entry);
+  const names = sceneNames(entry, labelOf);
   const name = (id: string | null | undefined) => (id ? names.get(id) ?? id : "");
   const startMode = sceneStartMode(entry);
 
   return (
     <div className="space-y-3 rounded-2xl border border-line bg-white/[0.02] p-4" data-testid={`staging-scene-${sceneId}`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <span className="rounded-md bg-brand/15 px-2 py-0.5 font-mono text-[12px] font-semibold text-brand-strong">{sceneId}</span>
-        {scene && (
+        <span className="rounded-md bg-brand/15 px-2 py-0.5 text-[13px] font-semibold text-brand-strong" title={sceneId}>
+          {sceneLabel(t, sceneId)}
+        </span>
+        {scene && shots && (
           <span className="min-w-0 text-small text-ink-muted">
             {[scene.look.time_of_day, scene.look.light].filter(Boolean).join(", ")}
             {scene.geography.zones.length > 0 && ` · ${scene.geography.zones.map((z) => z.description).join(" / ")}`}
@@ -294,14 +306,14 @@ function SceneStaging({
           </span>
         )}
       </div>
-      {startMode && (
+      {startMode && shots && (
         // RC4 U-E4-8 (T-2): how the scene starts, right under its header and above the storyline line.
         <SceneStartLine sceneId={sceneId} mode={startMode} />
       )}
       {timeline}
       {sound && (
         <div className="flex items-start gap-2">
-          <Music aria-hidden className="mt-0.5 size-3.5 shrink-0 text-ink-subtle" />
+          <Music aria-hidden className="mt-0.5 size-3.5 shrink-0 text-ink-muted" />
           <SceneSound sceneId={sceneId} sound={sound} />
         </div>
       )}
@@ -325,11 +337,11 @@ function SceneStaging({
           </SceneCheckNotes>
         ) : (
           <div className="space-y-1.5" data-testid={`staging-checks-${sceneId}`}>
-            <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-subtle">{t("rc3_staging_continuity")}</div>
+            <div className="text-xs font-semibold text-ink-muted">{t("rc3_staging_continuity")}</div>
             <SceneChecks violations={entry.violations} />
           </div>
         ))}
-      {scene && (
+      {scene && shots && (
         <ul className="-mx-2 space-y-0.5 text-[12px] leading-relaxed text-ink">
           {scene.shots.map((shot) => (
             <li
@@ -347,7 +359,7 @@ function SceneStaging({
                   {shot.transition_in.kind.replace(/_/g, " ")}
                 </span>
               )}{" "}
-              <span className="font-mono text-ink-subtle">
+              <span className="font-mono text-ink-muted">
                 {shot.camera.size} · {shot.camera.angle} · {shot.camera.move}
               </span>{" "}
               — {t("rc3_staging_in_frame")}:{" "}
@@ -400,11 +412,17 @@ export function StagingPanel({
   direction,
   projectId,
   run,
+  sceneId: only,
+  labelOf,
 }: {
   direction: Rc3Direction;
   /** W1: with both, the PD can override each scene's timeline. */
   projectId?: string;
   run?: Rc3Run;
+  /** Only this scene's record (sound, timeline, review, checks): the staging board above shows its shots. */
+  sceneId?: string;
+  /** The page's own name of a story entity. */
+  labelOf?: (id: string) => string | undefined;
 }) {
   const { t } = useLanguage();
   // W1: overrides saved here show before the run doc's update arrives.
@@ -432,7 +450,7 @@ export function StagingPanel({
   const stale = direction.sceneGraphDigest !== direction.directionDigest;
   // CL-4: a check's character or object by its readable name in that scene; an ID with no name is left out.
   const nameIn = (sceneId: string, id: string | null | undefined): string | null => {
-    const found = id ? sceneNames(graphs[sceneId]).get(id) : undefined;
+    const found = id ? sceneNames(graphs[sceneId], labelOf).get(id) : undefined;
     return found && found !== id ? found : null;
   };
   // RC4 E4a: answers need the direction as loaded; a staging that no longer matches it is shown, never answered.
@@ -474,9 +492,12 @@ export function StagingPanel({
         }}
       />
     ) : undefined;
+  const shown = sceneOrder(direction, run?.script).filter((id) => !only || id === only);
+  // A scene's record opens by itself when something in it waits for an answer or a look.
+  const asks = !only || stale || shown.some((id) => (graphs[id]?.violations.length ?? 0) > 0 || Boolean(graphs[id]?.error) || (graphs[id]?.stateValidation?.reviewItems ?? []).some((item) => item.open));
   return (
     <div data-testid="direction-staging">
-      <Disclosure defaultOpen title={t("rc3_staging_title")} icon={Clapperboard} bodyClassName="space-y-4 p-5">
+      <Disclosure key={only ?? "all"} defaultOpen={asks} title={t(only ? "rc3_stage_record" : "rc3_staging_title")} icon={Clapperboard} className={only ? "rounded-2xl" : undefined} bodyClassName="space-y-4 p-4 sm:p-5">
         {stale && (
           <p
             className="rounded-xl border border-status-draft/30 bg-status-draft/10 px-3.5 py-2.5 text-small text-status-draft"
@@ -595,11 +616,13 @@ export function StagingPanel({
             </CheckList>
           )}
         <div className="space-y-3">
-          {Object.entries(graphs).map(([sceneId, entry]) => (
+          {shown.map((sceneId) => (
             <SceneStaging
               key={sceneId}
               sceneId={sceneId}
-              entry={entry}
+              entry={graphs[sceneId]}
+              shots={!only}
+              labelOf={labelOf}
               sound={stale ? undefined : direction.soundPlan?.scenes.find((s) => s.scene_id === sceneId)}
               review={reviewContext}
               timeline={
@@ -650,7 +673,7 @@ function SceneCheckNotes({ sceneId, count, children }: { sceneId: string; count:
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="inline-flex items-center gap-1 rounded-md text-small text-ink-subtle transition-colors duration-200 hover:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/70"
+        className="inline-flex items-center gap-1 rounded-md text-small text-ink-muted transition-colors duration-200 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/70"
       >
         <ChevronRight aria-hidden className={cn("size-3.5 transition-transform duration-200 ease-out-expo", open && "rotate-90")} />
         {interpolate(t("rc3_staging_check_notes"), { count: String(count) })}

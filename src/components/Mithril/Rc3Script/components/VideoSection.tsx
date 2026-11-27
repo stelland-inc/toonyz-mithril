@@ -285,8 +285,6 @@ interface ShotRowProps {
   beatTexts: Record<string, string>;
   canRedo: boolean;
   onRedo: (shotId: string) => void;
-  /** #1053 S16: why this shot's last redo was refused (e.g. a spend refusal), shown on the row. */
-  redoError: string | null;
   /** Audio V5: re-voice the finished clip's line (shown only with the re-voice flag). */
   onRevoice?: (shotId: string) => void;
   /** #1017 R3: use this draw in the final cut; null returns the shot to its current draw. */
@@ -376,7 +374,6 @@ function ShotRow({
   beatTexts,
   canRedo,
   onRedo,
-  redoError,
   onRevoice,
   onPickDraw,
   edit,
@@ -672,11 +669,6 @@ function ShotRow({
             </a>
           )}
         </div>
-        {redoError && (
-          <p className="text-sm text-status-failed" role="alert" data-testid={`clip-redo-error-${shotId}`}>
-            {redoError}
-          </p>
-        )}
         {/* Owner decision R3: what each action redoes and what it may cost, before it is clicked. */}
         {(clip?.videoUrl || revoiceShown) && (
           <div className="space-y-1 text-xs text-ink-muted">
@@ -954,8 +946,6 @@ function PlanDetail({
   // Owner decision R3: the Voice Bible as it is now, read only when a clip carries a Voice Bible record.
   const voiceProfiles = useRc3VoiceProfiles(projectId, seriesId, clips.some((clip) => singleClipVoice(clip.lipsyncVoice)?.profile));
   const [clipError, setClipError] = useState<string | null>(null);
-  // #1053 S16: a redo refusal shows on its own shot row, not above a list the PD scrolled past.
-  const [redoErrors, setRedoErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [playlist, setPlaylist] = useState<Rc3Clip[] | null>(null);
@@ -1080,13 +1070,8 @@ function PlanDetail({
 
   const handleRedo = async (shotId: string) => {
     setClipError(null);
-    setRedoErrors((prev) => {
-      const next = { ...prev };
-      delete next[shotId];
-      return next;
-    });
     const response = await submitJob(shotId, false);
-    if (!response.success) setRedoErrors((prev) => ({ ...prev, [shotId]: response.error ?? "" }));
+    if (!response.success) setClipError(`${shotId}: ${response.error ?? ""}`);
   };
 
   // Audio V5: the line again, onto the clip's own render; no Seedance call.
@@ -1507,7 +1492,6 @@ function PlanDetail({
                     beatTexts={beatTexts}
                     canRedo={plan.status === "ready" && current && approved && !submitting}
                     onRedo={handleRedo}
-                    redoError={redoErrors[shotId] ?? null}
                     onRevoice={handleRevoice}
                     onPickDraw={handlePickDraw}
                     edit={editable ? editApi : null}

@@ -9,6 +9,7 @@ import {
   categoryEntries,
   englishForms,
   entryPattern,
+  lookChunks,
   lookOf,
   patternSources,
   sceneStateTerms,
@@ -54,8 +55,11 @@ const snapshot = read('rc3_step3_look_cases.json') as {
 };
 /** What the guard must return, written from its rules before the guard was run (correctness). */
 const guard = read('rc3_step3_guard_expected.json') as {
-  cases: Array<{ input: string; output: string; leftOut: string[]; why: string }>;
+  // S3-004b CP4.3: `faceHidden` marks a case run with the face-hidden constraint confirmed (O-12).
+  cases: Array<{ input: string; output: string; leftOut: string[]; why: string; faceHidden?: boolean }>;
 };
+/** A fixture case through the guard, with the constraint state it was written for. */
+const guarded = (c: { input: string; faceHidden?: boolean }) => sheetLookText(c.input, { faceHidden: c.faceHidden });
 const recorded = read('rc3_step3_regression/recorded_2026-11-20.json');
 const liveLine = (id: string): string => recorded.cards.find((c: { id: string }) => c.id === id).description;
 
@@ -780,14 +784,14 @@ describe('S3-004 a: the recorded character lines', () => {
 
 describe('S3-004 b: the guard, against outputs written from its rules (correctness)', () => {
   it.each(guard.cases.map((c) => [JSON.stringify(c.input), c] as const))('%s', (_name, c) => {
-    const out = sheetLookText(c.input);
+    const out = guarded(c);
     expect(out.text, c.why).toBe(c.output);
     expect(out.leftOut.map((p) => p.part), c.why).toEqual(c.leftOut);
   });
 
   it('never shortens a clause: every left-out part is a whole clause, as written, and the rest is untouched', () => {
     for (const c of guard.cases) {
-      const out = sheetLookText(c.input);
+      const out = guarded(c);
       for (const part of out.leftOut) {
         expect(c.input).toContain(part.part);
         expect(part.kept).toBeNull();
@@ -803,7 +807,7 @@ describe('S3-004 b: the guard, against outputs written from its rules (correctne
       return k === short.length;
     };
     for (const c of guard.cases) {
-      const out = sheetLookText(c.input);
+      const out = guarded(c);
       expect(isSubsequence(out.text, c.input), c.input).toBe(true);
       const removed = c.input.length - out.text.length;
       expect(removed, c.input).toBeGreaterThanOrEqual(out.leftOut.reduce((n, p) => n + p.part.length, 0));
@@ -812,14 +816,14 @@ describe('S3-004 b: the guard, against outputs written from its rules (correctne
 
   it('never ends the kept text with a separator before the description\'s own ending', () => {
     for (const c of guard.cases) {
-      const out = sheetLookText(c.input).text;
+      const out = guarded(c).text;
       if (out !== c.input) expect(out, c.input).not.toMatch(/[,;，；]\s*[.。]?\s*$/);
     }
   });
 
   it('never leaves a description empty, and never removes a clause holding a look', () => {
     for (const c of guard.cases) {
-      const out = sheetLookText(c.input);
+      const out = guarded(c);
       if (c.input.trim() !== '') expect(out.text.trim()).not.toBe('');
       for (const part of out.leftOut) expect(lookOf(part.part).stated).toBe(false);
     }
@@ -828,7 +832,7 @@ describe('S3-004 b: the guard, against outputs written from its rules (correctne
   it('loses nothing silently: apart from separators and spaces, every character removed is in a listed left-out part', () => {
     const SEP = /[ \t\n\r\f\v 　,;，；.。]/g;
     for (const c of guard.cases) {
-      const out = sheetLookText(c.input);
+      const out = guarded(c);
       let rest = c.input;
       let from = 0;
       for (const part of out.leftOut) {
@@ -1201,4 +1205,28 @@ describe('S3-004 a owner decision R9-1 (2026-11-24): the added Korean endings, O
       expect(lookOf(text).categories).toContain(category);
     });
   }
+});
+
+describe('P1 (2026-11-24): each look category is compiled as regexps under the Node 22 optimization limit', () => {
+  // V8 12.4 (Node 22, the CI runtime) leaves a regexp whose source exceeds about 20 KB unoptimized; the categories ran
+  // about 13 times slower there. Each category is cut between whole entries into regexps below 16,000 characters.
+  const lists = terms as unknown as { look: Record<string, Parameters<typeof categoryEntries>[0]> };
+  const chunks = lookChunks();
+
+  it('every compiled chunk stays below 20,000 characters, with the case-insensitive flag only (no global state)', () => {
+    for (const name of LOOK_CATEGORIES) {
+      expect(chunks[name].length, name).toBeGreaterThan(0);
+      for (const chunk of chunks[name]) {
+        expect(chunk.source.length, name).toBeLessThan(20_000);
+        expect(chunk.flags, name).toBe('i');
+      }
+    }
+  });
+
+  it.each(LOOK_CATEGORIES)('the %s chunks join to exactly its whole alternation, every entry once and in order', (name) => {
+    const whole = new RegExp(categoryEntries(lists.look[name]).map((e) => `(?:${entryPattern(e)})`).join('|'), 'i').source;
+    expect(chunks[name].map((c) => c.source).join('|')).toBe(whole);
+    // A category the limit does not reach stays one regexp, as before (every chunk source is below 16,000).
+    if (whole.length < 16_000) expect(chunks[name]).toHaveLength(1);
+  });
 });

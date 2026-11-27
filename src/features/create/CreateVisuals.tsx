@@ -1,7 +1,6 @@
 'use client';
 
 import Image from 'next/image';
-import type { MouseEvent } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { ArrowUpRight, Check } from 'lucide-react';
 import { cn } from '@/ui';
@@ -267,42 +266,21 @@ interface VariantTileProps {
   adult: boolean;
   adultTitle: string;
   disabled?: boolean;
-  /** Shown but not selectable yet: the click does nothing, the page shows a "coming soon" tip on hover. */
-  unavailable?: boolean;
-  onHoverMove?: (event: MouseEvent<HTMLButtonElement>) => void;
-  onHoverLeave?: () => void;
   onSelect: () => void;
 }
 
 /** One variant of the chosen type (General, NSFW, 3D background…). A toggle button. */
-export function VariantTile({
-  label,
-  icon: Icon,
-  selected,
-  adult,
-  adultTitle,
-  disabled,
-  unavailable = false,
-  onHoverMove,
-  onHoverLeave,
-  onSelect,
-}: VariantTileProps) {
+export function VariantTile({ label, icon: Icon, selected, adult, adultTitle, disabled, onSelect }: VariantTileProps) {
   return (
     <button
       type="button"
       aria-pressed={selected}
-      // Not the native `disabled` attribute for an unavailable variant: a disabled button gets no hover.
-      aria-disabled={unavailable || undefined}
-      onClick={unavailable ? undefined : onSelect}
-      onMouseMove={unavailable ? onHoverMove : undefined}
-      onMouseLeave={unavailable ? onHoverLeave : undefined}
+      onClick={onSelect}
       disabled={disabled}
       className={cn(
         'group relative flex min-h-[4.25rem] w-full items-center gap-3 rounded-2xl border p-3 pr-3.5 text-left outline-none',
         'transition-[background-color,border-color,box-shadow] duration-200 focus-visible:ring-2 focus-visible:ring-brand-strong/70 disabled:opacity-50',
-        unavailable
-          ? 'border-line bg-white/[0.015] opacity-50'
-          : selected
+        selected
           ? 'border-brand-strong/60 bg-[linear-gradient(135deg,rgb(var(--m-brand)/0.24),rgb(var(--m-brand-deep)/0.1))] shadow-[0_14px_34px_-18px_rgb(var(--m-brand)/0.95)]'
           : 'border-line-strong bg-white/[0.025] hover:border-white/20 hover:bg-white/[0.05]',
       )}

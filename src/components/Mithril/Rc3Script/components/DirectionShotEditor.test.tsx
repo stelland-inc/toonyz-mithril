@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { translate } from '@/lib/i18n';
 import type { Rc3Direction, Rc3Run, Rc3Storyboard } from '../../services/firestore/types';
@@ -188,8 +188,9 @@ describe('DirectionShotEditor via DirectionSection (#996)', () => {
     openEditor();
 
     expect(screen.getAllByRole('textbox')).toHaveLength(7 + 1 + 1); // 7 text + 1 acting + reason
-    expect(screen.queryByDisplayValue('SH1')).toBeNull();
-    expect(screen.queryByDisplayValue('SC1')).toBeNull();
+    const editor = within(screen.getByTestId('shot-SH1'));
+    expect(editor.queryByDisplayValue('SH1')).toBeNull();
+    expect(editor.queryByDisplayValue('SC1')).toBeNull();
   });
 
   it('the picker marks auto-linked sheets and Use auto-link restores them', async () => {

@@ -117,8 +117,7 @@ const renderStage = () =>
   );
 
 const chooseFile = async (container: HTMLElement, file: File) => {
-  // The page's own story input (Single Chapter rows, #1035, have their own file inputs).
-  const input = container.querySelector('[data-testid="story-file-input"]') as HTMLInputElement;
+  const input = container.querySelector('input[type="file"]') as HTMLInputElement;
   await act(async () => {
     fireEvent.change(input, { target: { files: [file] } });
   });
@@ -174,13 +173,6 @@ afterEach(() => {
 });
 
 describe("Story setup: replacing the story", () => {
-  // Merge of #1035: Single Chapter mode now takes ordered files (its own rows, no draft), so the one-story draft
-  // flow is a novel's.
-  beforeEach(() => {
-    mithril.state = freshMithril({ uploadType: "novel" });
-    svc.getIdConverter.mockResolvedValue({ ...appliedDoc, uploadType: "novel" });
-  });
-
   it("keeps a new file as a pending draft and leaves the applied story untouched", async () => {
     const { container } = renderStage();
     await screen.findByText(t("story_setup_change_story"));
@@ -843,6 +835,32 @@ describe("Story setup: a loaded project file keeps its prepared text (audit N6)"
     await waitFor(() => expect(svc.saveIdConverter).toHaveBeenCalledTimes(1));
     expect(textUploads().map((body) => body.textType)).toEqual(["id-converter"]);
     expect(svc.saveIdConverter.mock.calls[0][1]).not.toHaveProperty("convertedTextUrl");
+  });
+});
+
+describe("Story setup: Single Chapter rows only for a story doc with chapters (merge of #1035)", () => {
+  const chapter = {
+    id: "c1",
+    fileName: "ep1.txt",
+    key: "mithril/p1/id-converter/chapters/c1.txt",
+    url: "https://cdn/c1.txt",
+    charCount: 18,
+  };
+
+  it("shows the chapter rows, not the story card, when the doc already has chapters", async () => {
+    svc.getIdConverter.mockResolvedValue({ ...appliedDoc, chapters: [chapter], analyzedChapterIds: ["c1"], analyzedUploadType: "chapter" });
+    renderStage();
+
+    expect(await screen.findByText(t("id_converter_chapter_analyze"))).toBeTruthy();
+    expect(screen.getByText("ep1.txt")).toBeTruthy();
+    expect(screen.queryByText(t("story_setup_change_story"))).toBeNull();
+  });
+
+  it("keeps the story card in chapter mode when the doc has no chapters", async () => {
+    renderStage();
+
+    expect(await screen.findByText(t("story_setup_change_story"))).toBeTruthy();
+    expect(screen.queryByText(t("id_converter_chapter_analyze"))).toBeNull();
   });
 });
 

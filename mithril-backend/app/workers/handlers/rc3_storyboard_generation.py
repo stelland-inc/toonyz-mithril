@@ -250,8 +250,12 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                 "checkErrors": check_errors,
                 "checkDetails": check_details,
                 "storyboardDigest": rc3_storyboard.storyboard_digest(storyboard),
-                # #1027 S4: the direction text each frame read; a later shot edit shows as a note.
-                "shotDirections": rc3_storyboard.shot_directions(direction_doc["direction"]),
+                # #1027 S4: the direction text each frame read; a later shot edit shows as a note. Only with #1027 on.
+                **(
+                    {"shotDirections": rc3_storyboard.shot_directions(direction_doc["direction"])}
+                    if settings.rc3_per_shot_currency_enabled
+                    else {}
+                ),
             }
         )
 
@@ -262,7 +266,7 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             # #1027 S14: an approved frame whose inputs are byte-identical is copied, not redrawn. Not with
             # sequential keyframes (RC4 batch 3): a later shot is queued only when the one before it is drawn,
             # so a carried shot would leave its successors waiting.
-            if not settings.rc3_sequential_keyframes_enabled:
+            if settings.rc3_per_shot_currency_enabled and not settings.rc3_sequential_keyframes_enabled:
                 try:
                     carried = await carry_frames(
                         runs,

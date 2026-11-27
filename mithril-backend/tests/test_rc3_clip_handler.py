@@ -769,6 +769,7 @@ async def test_clip_check_is_not_flagged_for_an_english_prompt_with_roster_names
 
 
 @pytest.mark.asyncio
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
 async def test_clip_uses_a_redrawn_sheet_without_a_new_direction(env):
     env.runs.direction = {
         "scriptDigest": "d0",
@@ -802,12 +803,14 @@ async def test_clip_uses_a_redrawn_sheet_without_a_new_direction(env):
 
 
 @pytest.mark.asyncio
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
 async def test_clip_records_a_null_spoken_line_when_the_shot_is_silent(env):
     await handler.process_rc3_clip("clip-SH1")
     assert env.runs.clips["SH1"]["spokenLine"] is None
 
 
 @pytest.mark.asyncio
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
 async def test_clip_records_the_shots_spoken_line(env, monkeypatch):
     monkeypatch.setattr(handler.settings, "rc3_dialogue_lipsync_enabled", False)
     env.runs.run = {

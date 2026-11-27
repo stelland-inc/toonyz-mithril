@@ -169,6 +169,7 @@ async def test_check_error_refusal_names_the_beat(env):
 
 
 @pytest.mark.asyncio
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
 async def test_ready_links_checks_and_digests(env):
     result = await _process(env, [direction_reply()])
 

@@ -163,6 +163,8 @@ async def _process(env, replies):
 
 
 @pytest.mark.asyncio
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_ready_writes_plan_checks_brief_overlay_and_generation(env):
     result = await _process(env, [generation_reply()])
 
@@ -448,6 +450,7 @@ def dialogue(env, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_dialogue_shot_that_fits_keeps_its_length_and_records_the_fit(env, dialogue):
     result = await _process(env, [generation_reply()])
 
@@ -460,6 +463,7 @@ async def test_dialogue_shot_that_fits_keeps_its_length_and_records_the_fit(env,
 
 
 @pytest.mark.asyncio
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_long_line_lengthens_the_shot_before_06(env, dialogue):
     dialogue.v3_sec = 6.0  # over 8 s's 5.56 s, within 10 s's 7.04 s
     await _process(env, [generation_reply()])
@@ -472,6 +476,7 @@ async def test_long_line_lengthens_the_shot_before_06(env, dialogue):
 
 
 @pytest.mark.asyncio
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_too_long_fails_before_06_with_each_shot(env, dialogue):
     dialogue.v3_sec = 8.0
     result = await _process(env, [generation_reply()])
@@ -489,6 +494,7 @@ async def test_too_long_fails_before_06_with_each_shot(env, dialogue):
 
 
 @pytest.mark.asyncio
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_missing_elevenlabs_key_fails_before_measuring(env, dialogue, monkeypatch):
     monkeypatch.setattr(handler.settings, "elevenlabs_api_key", "")
     result = await _process(env, [generation_reply()])
@@ -499,6 +505,7 @@ async def test_missing_elevenlabs_key_fails_before_measuring(env, dialogue, monk
 
 
 @pytest.mark.asyncio
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_fresh_tts_is_booked_on_the_plan_job_and_a_cache_hit_books_nothing(env, dialogue):
     await _process(env, [generation_reply()])
     assert dialogue.booked == [("plan-1", 12)]
@@ -550,6 +557,8 @@ def _earlier_plan_with_clip(env, **clip_changes):
         **rc3_video.clip_request(job, frame, {}, prompt),
         **clip_changes,
     }
+    # Merge of integration/rc4-redesign: a #1027 clip records what carry compares in ``inputReferences``.
+    clip.setdefault("inputReferences", clip.get("references"))
     env.runs.earlier_plans.append((old, [clip]))
 
 
@@ -562,6 +571,7 @@ async def _second_run(env, **clip_changes):
 
 
 @pytest.mark.asyncio
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
 async def test_identical_current_clip_is_carried_when_the_plan_turns_ready(env):
     result = await _second_run(env)
 
@@ -600,6 +610,8 @@ async def test_a_clip_whose_speaker_now_has_another_voice_is_not_carried(env, mo
 
 
 @pytest.mark.asyncio
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_an_older_clip_is_carried_until_the_pd_picks_a_voice(env, monkeypatch):
     from app.core import rc3_voices
 

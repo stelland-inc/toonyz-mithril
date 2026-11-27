@@ -330,8 +330,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "stylePrompt": style_prompt,
                 "aspectRatio": aspect_ratio,
                 "references": references,
-                # Merge 2026-11-24: what #1027 currency compares (``rc3_video.input_references``).
-                "inputReferences": inputs_request["references"],
+                # Merge 2026-11-24: what #1027 currency compares (``rc3_video.input_references``). Only with #1027 on.
+                **({"inputReferences": inputs_request["references"]} if settings.rc3_per_shot_currency_enabled else {}),
                 **scene_text_fields,
                 "jobId": job_id,
                 "error": None,

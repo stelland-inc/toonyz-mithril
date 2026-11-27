@@ -26,6 +26,34 @@ def _refuse_v4_staging_without_its_prerequisites(settings: "Settings") -> None:
         raise ValueError(f"rc3_constrained_staging_v4_enabled needs {', '.join(missing)} on")
 
 
+# Step 4 (STEP4_FINAL_QUALITY_REPORT.md): the reading and editor templates carry the one-framing and shot-budget blocks,
+# and their check errors are read and overridden with a reason only by server approval (the workflow contract).
+DIRECTION_READING_PREREQUISITES = (
+    "rc3_one_framing_enabled",
+    "rc3_shot_budget_enabled",
+    "rc3_workflow_contract_enabled",
+)
+
+
+def _refuse_direction_reading_without_its_prerequisites(settings: "Settings") -> None:
+    """Refuse the settings at startup when a Step 4 switch is on without every prerequisite."""
+    from app.core.app_environment import SANDBOX_SWITCHES, is_sandbox
+
+    for switch in SANDBOX_SWITCHES:
+        if not getattr(settings, switch):
+            continue
+        missing = [name for name in DIRECTION_READING_PREREQUISITES if not getattr(settings, name)]
+        if missing:
+            # A Sandbox default is never dropped in silence because one of its prerequisites was turned off.
+            hint = (
+                f" ({switch} is on by default in the Sandbox: turn {', '.join(m.upper() for m in missing)} on, or set "
+                f"{switch.upper()}=false)"
+                if is_sandbox(settings) and switch not in settings.model_fields_set
+                else ""
+            )
+            raise ValueError(f"{switch} needs {', '.join(missing)} on{hint}")
+
+
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
 
@@ -44,12 +72,26 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _apply_rc3_quality_profile(self):
+        from app.core.app_environment import apply_sandbox_defaults
         from app.core.rc3_profiles import apply_profile
 
         apply_profile(self)
+        # Owner decision of 2026-11-25: after the profile, so no profile can turn a Sandbox default off.
+        apply_sandbox_defaults(self, DIRECTION_READING_PREREQUISITES)
         # RC4 SA-P4 P4-C-7b (owner decision B2): checked after the profile, so the profile's switches count.
         _refuse_v4_staging_without_its_prerequisites(self)
+        _refuse_direction_reading_without_its_prerequisites(self)
         return self
+
+    # What this environment calls itself (app/core/app_environment.py). The compose files set it: "development" locally
+    # and on the sandbox stack, "production" in docker-compose.prod.yml. A label: no feature turns on by it, and only
+    # "production" is read, as evidence that this is not the Sandbox. An unknown value is refused at startup.
+    app_environment: Literal["", "development", "production"] = ""
+
+    @field_validator("app_environment", mode="before")
+    @classmethod
+    def _plain_app_environment(cls, v):
+        return v.strip().lower() if isinstance(v, str) else v
 
     # Redis
     redis_url: str = "redis://localhost:6379"
@@ -358,13 +400,20 @@ class Settings(BaseSettings):
     rc3_identity_assets_enabled: bool = False
     # Step 3 M0 (S3-001; intent/rc3-step3-foundation/activation-register.md): the Step 3 foundation switch. With it
     # on, the sheets step marks a character card whose description states no look (S3-004 a), suggests that the
-    # glossary's versions of one person may be one person (S3-005, only with identity assets on), and a direction's
-    # sheet check also compares the image address the direction pinned (S3-007). It changes no request sent to a
-    # model. Default OFF; in no quality profile.
+    # glossary's versions of one person may be one person (S3-005, only with identity assets on), and the server logs
+    # (shadow, S3-007) when a direction's pinned image is no longer on its sheet, refusing nothing for it. It changes
+    # no request sent to a model. Default OFF; in no quality profile.
     rc3_step3_foundation_enabled: bool = False
-    # Step 3 M0 (S3-004 b): the character sheet prompt leaves out the description's personality and scene-moment
-    # clauses. It changes the sheet image request, so it stays off until a paid check (PV-1) is authorized and
-    # passes. Read only together with ``rc3_step3_foundation_enabled``. Default OFF; in no quality profile.
+    # Step 3 M0 (S3-007 SW-1, owner decision O-10): sheet image pinning enforcement. Counts only together with
+    # ``rc3_step3_foundation_enabled``. With both on, a new direction is marked ``sheetPinImage`` (O-8, forward only)
+    # and a marked direction whose pinned image is no longer on its sheet is refused (``sheets_changed``) on every
+    # route that checks the sheets. Directions made before (unmarked) are never refused for their image. Default OFF;
+    # in no quality profile.
+    rc3_step3_sheet_pin_enforcement_enabled: bool = False
+    # Step 3 M0 (S3-004 b): the sheets step suggests the personality and scene-moment clauses of a character's story
+    # description for the producer to leave out (owner decision O-11): the sheet image request changes only when the
+    # producer accepts, as their own edit of the description. Read only together with ``rc3_step3_foundation_enabled``.
+    # Default OFF; in no quality profile.
     rc3_step3_sheet_prompt_guard_enabled: bool = False
     # Audit P1.4 (RC-04, VIS-02/15/16): place sets. A camera-independent place record (elements by
     # wall, no positions), plates picked by the wall the camera faces, the SET block and rule in
@@ -452,7 +501,7 @@ class Settings(BaseSettings):
     # WORKER_STARTUP, before it fetches a task, and refuses to start if the registry is not exactly those
     # readers (app/workers/worker_startup.py). Off: nothing is registered or imported, and a stamped graph
     # still fails closed. Nothing in production stamps a graph yet. Worker processes only: the API never
-    # runs it. In no quality profile.
+    # runs it. In no quality profile. Step 4's blocking plan does not need it (``rc3_blocking._engine``).
     rc3_state_v2_readers_enabled: bool = False
     # RC4 E1 P1b (D5 (c); owner decisions P1b-Q1 to Q5): the production door fix. Each scene staged on the v1 path
     # (gate off, or constrained without v4) is stamped ``{"doorModel": "v2"}`` before it is checked, and for a graph
@@ -523,6 +572,22 @@ class Settings(BaseSettings):
     # clips may be any whole 4-10 s, and the plan warns OVER_TARGET above target + 15 %. Default
     # OFF: no budget, the 5/8/10 grid, no warning.
     rc3_shot_budget_enabled: bool = False
+
+    # Step 4 direction reading (STEP4_FINAL_QUALITY_REPORT.md): 03 first writes a short reading (the viewer's question,
+    # the moments that must land, what changes in each scene) and, per shot, one take (the camera's path, why, and whose
+    # faces it sees); code lists what it can verify as advice, and the brief's text policy and the shot budget are check
+    # errors the PD can override with a reason. Forward only: a direction is marked when it is created with the switch
+    # on, and only a marked direction is affected. Needs the one-framing, shot-budget and workflow-contract switches. In
+    # no quality profile. ON by default in the Sandbox (app/core/app_environment.py), OFF everywhere else, Staging and
+    # Production included: 03 is then exactly as before.
+    rc3_direction_reading_enabled: bool = False
+
+    # Step 4 editor pass (STEP4_FINAL_QUALITY_REPORT.md): after 03, a second call edits the draft with the craft rules
+    # and the facts code measured about it. The draft is kept when the call fails or the edit breaks a check the draft
+    # passed. Independent of the reading; works with or without it. Forward only, same prerequisites, in no quality
+    # profile, one more paid call per direction. ON by default in the Sandbox (app/core/app_environment.py), OFF
+    # everywhere else, Staging and Production included: no second call.
+    rc3_direction_editor_enabled: bool = False
 
     # RC3 first-frame mode (batch 2, intent rc3-clip-opening-frame-is-only-a-hint): the approved
     # storyboard frame is sent as Seedance's first frame (no sheets; that mode cannot carry them)
@@ -824,6 +889,18 @@ class Settings(BaseSettings):
     # #1041: Seedance makes the clip's dialogue and effects itself; ships when STT hears exactly
     # the script's lines. Acts only with rc3_dialogue_lipsync_enabled also on.
     rc3_native_audio_enabled: bool = False
+    # Merge of integration/rc4-redesign into sandbox (owner decision 2026-11-24): sandbox's #1027 per-shot currency,
+    # off by default so integration/rc4-redesign's rules hold. On: new directions, storyboards and plans pin per-shot
+    # text (``shotBeats``, ``shotDirections``, ``shotContexts``), new frames and clips record ``inputReferences`` and
+    # ``spokenLine``, frames and clips read sheet images live, and current frames and clips of earlier storyboards and
+    # plans are copied instead of drawn again. Off: none of that is written or done. A document already written with
+    # #1027 pins is still read the #1027 way (forward only).
+    rc3_per_shot_currency_enabled: bool = False
+    # Merge of integration/rc4-redesign into sandbox (owner decision 2026-11-24): sandbox's #1030 dialogue path (v2
+    # reads sped up to at most 1.15x, several speakers muxed, the plan step measures every line), off by default so
+    # integration/rc4-redesign's path holds everywhere (owner decision R1: the line's own eleven_v3 take, never a v2
+    # read). On, the #1030 path runs unless an RC4 audio switch is on (``rc3_lipsync.rc4_audio``).
+    rc3_dialogue_1030_enabled: bool = False
     # #1037: find written lines in the RC3 script, carry them to shots (default OFF).
     rc3_scene_text_enabled: bool = False
     lipsync_max_regenerations: int = 2      # 3 Seedance renders at most

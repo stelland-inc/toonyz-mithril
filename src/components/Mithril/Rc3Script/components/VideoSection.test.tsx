@@ -800,9 +800,7 @@ describe('VideoSection', () => {
 
     fireEvent.click(within(screen.getByTestId('clip-SH1')).getByText(t('rc3_video_regenerate')));
 
-    // #1053 S16: on the shot's own row, not only above the list.
-    await waitFor(() => expect(screen.getByTestId('clip-redo-error-SH1').textContent).toBe('already being generated'));
-    expect(within(screen.getByTestId('clip-SH1')).getByTestId('clip-redo-error-SH1')).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(/already being generated/)).toBeTruthy());
   });
 
   it('marks a clip stale after its frame was redrawn, and skips it when playing in order', () => {
@@ -1412,6 +1410,31 @@ describe('VideoSection lip-sync (#1009)', () => {
 
     expect(screen.queryByTestId('lipsync-SH1')).toBeNull();
     expect(screen.getByTestId('lipsync-SH2').textContent).toContain('new_reason');
+  });
+
+  it('reads a several-speaker fallback as lip-sync failed, and as voiced only on a #1030 clip', () => {
+    show(
+      [plan()],
+      [
+        clip('SH1', { lipsyncStatus: 'fallback', lipsyncReason: 'multi_speaker' }),
+        clip('SH2', {
+          lipsyncStatus: 'fallback',
+          lipsyncReason: 'unknown_speaker',
+          lipsyncVoice: [{ speaker: null, voiceId: 'v1' }],
+          voiceList: 'rc3-v1',
+        } as Partial<Rc3Clip>),
+      ]
+    );
+    renderSection();
+
+    const ours = screen.getByTestId('lipsync-SH1');
+    expect(ours.dataset.voiced).toBeUndefined();
+    expect(ours.textContent).toContain(t('rc3_video_lipsync_fallback'));
+    expect(ours.textContent).toContain(t('rc3_video_lipsync_reason_multi_speaker'));
+    const voiced = screen.getByTestId('lipsync-SH2');
+    expect(voiced.dataset.voiced).toBe('true');
+    expect(voiced.textContent).toContain(t('rc3_video_lipsync_voiced'));
+    expect(voiced.textContent).toContain(t('rc3_video_lipsync_reason_unknown_speaker_voiced'));
   });
 });
 
