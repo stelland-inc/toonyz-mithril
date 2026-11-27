@@ -101,6 +101,55 @@ def _without_comments(text: str) -> str:
     return "".join(out)
 
 
+class UnreadableRulesError(ValueError):
+    """The rules text could not be read with certainty. A check then fails, never passes what it could not see."""
+
+
+def _blank_strings(text: str) -> str:
+    """``text`` with every string literal's content replaced by spaces (same length), so words inside strings are not
+    taken for keywords."""
+    out, quote, i = [], None, 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch == "\\":
+                out.append("  ")
+                i += 2
+                continue
+            out.append(ch if ch == quote else " ")
+            if ch == quote:
+                quote = None
+        else:
+            if ch in "'\"":
+                quote = ch
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _document_path(path: list[str]) -> list[str]:
+    """A match path without its ``databases/<database>/documents`` prefix, whatever names the database: a wildcard
+    (``{database}``, ``{db}``) or a literal (``(default)``, a named database)."""
+    if len(path) >= 3 and path[0] == "databases" and path[2] == "documents":
+        return path[3:]
+    return path
+
+
+# Where a rule begins: an ``allow`` with an operation, or a ``match`` with its path (not the bare words, which can also
+# be a field or a collection named ``allow`` or ``match``).
+_RULE_START = re.compile(r"(?<![\w./$])(?:allow\s+(?:read|write|get|list|create|update|delete)\b|match\s*/"
+                         r"|function\s+\w+\s*\()")
+
+
+def covers_target(path: list[str], shape: list[str | None]) -> bool:
+    """Whether a rule's full match path can cover a target document. Its full path is compared with the target's full
+    path (``databases/<any database>/documents/...``), so a wildcard or a literal database, a recursive wildcard in any
+    position (``/databases/{database}/{rest=**}``) and nested ``match`` blocks are all read alike (review 3, R3-H1). The
+    path without its prefix is compared too, as a conservative second test (a rule written outside the ``databases``
+    wrapper is not enforced, and is still reported)."""
+    return _covers(path, ["databases", None, "documents", *shape]) or _covers(_document_path(path), shape)
+
+
 def _until(text: str, i: int, stops: str) -> int:
     """The index of the first of ``stops`` at bracket depth 0 from ``i`` (strings skipped)."""
     depth, quote = 0, None
@@ -124,8 +173,11 @@ def _until(text: str, i: int, stops: str) -> int:
 
 
 def _allows(rules: str) -> list[tuple[list[str], set[str], str]]:
-    """Every ``allow``: ``(the full match path's segments, its operations, its condition)``."""
+    """Every ``allow``: ``(the full match path's segments, its operations, its condition)``. Raises ``UnreadableRulesError``
+    when the text cannot be read with certainty (an ``allow`` the parse did not account for, a condition that runs into
+    another rule, a ``match`` without a block), so a check fails rather than passes what it could not read."""
     text, i, stack, out = _without_comments(rules), 0, [], []
+    plain_text = _blank_strings(text)  # the same length: the same indices, with no keyword inside a string
     word = re.compile(r"[A-Za-z_]+")
     while i < len(text):
         m = word.match(text, i)
@@ -136,7 +188,10 @@ def _allows(rules: str) -> list[tuple[list[str], set[str], str]]:
             continue
         token, i = m.group(), m.end()
         if token == "match":
-            opening = re.compile(r"\s*(\S+)\s*\{").match(text, i)  # the path has no spaces; then the block opens
+            # A path is /segments, each a name or one whole {wildcard} (so a wildcard's brace is never the block's).
+            opening = re.compile(r"\s*((?:/(?:\{[\w=*]+\}|[^/\s{}]+))+)\s*\{").match(text, i)
+            if opening is None:
+                raise UnreadableRulesError(f"a match without a block near: {text[i:i + 60]!r}")
             stack.append([s for s in opening.group(1).split("/") if s])
             i = opening.end()
         elif token == "service":
@@ -147,15 +202,25 @@ def _allows(rules: str) -> list[tuple[list[str], set[str], str]]:
             brace = text.index("{", i)
             i = _until(text, brace + 1, "}") + 1
         elif token == "allow":
-            end = _until(text, i, ";")
+            # It ends at its semicolon, at the brace that closes its block, or where the next rule begins (the
+            # semicolon is optional).
+            end = _until(text, i, ";}")
+            following = _RULE_START.search(plain_text, i, end)
+            end = following.start() if following else end
             ops_text, colon, cond = text[i:end].partition(":")
             ops = {o.strip() for o in ops_text.split(",") if o.strip()}
             cond = cond.strip()
             cond = cond[2:].strip() if cond.startswith("if") else ("true" if not colon else cond)
+            plain = _blank_strings(cond)
+            if _RULE_START.search(plain) or re.search(r"\bservice\s+cloud", plain) or plain.count("(") != plain.count(")"):
+                raise UnreadableRulesError(f"a condition runs into another rule: {cond[:80]!r}")
             out.append(([s for block in stack for s in block], ops, cond))
-            i = end + 1
+            i = end + 1 if text[end:end + 1] == ";" else end
         elif token == "rules_version":
             i = _until(text, i, ";") + 1
+    expected = len(re.findall(r"(?<![\w./$])allow\s+(?:read|write|get|list|create|update|delete)\b", plain_text))
+    if expected != len(out):
+        raise UnreadableRulesError(f"{expected} allow statements in the text, {len(out)} read")
     return out
 
 
@@ -176,13 +241,13 @@ def static_violations(rules: str) -> list[str]:
     """Every ``allow`` that could let a client write a binding or a job: ``"{target}: {path} allow {ops}: if {cond}"``."""
     out = []
     for path, ops, cond in _allows(rules):
-        segments = path[3:] if path[:3] == ["databases", "{database}", "documents"] else path
+        segments = _document_path(path)
         granted = ops & WRITES
         plainly_false = re.sub(r"[\s()]", "", cond) == "false"
         if not granted or plainly_false:
             continue
         for target, shape in TARGETS.items():
-            if _covers(segments, shape):
+            if covers_target(path, shape):
                 out.append(f"{target}: /{'/'.join(segments)} allow {', '.join(sorted(granted))}: if {cond}")
     return out
 
@@ -455,6 +520,109 @@ FIXTURES = {
                "match /job_queue/{id} { allow read: if signedIn(); allow write: if (false); }"), set(), []),
     "an allow with no condition": (_rules(BINDING_MATCH + " { allow delete; }"), {"binding"}, "anonymous delete verified binding"),
 }
+
+
+def test_any_name_for_the_database_variable_is_read():
+    rules = _HEAD.replace("{database}", "{db}") + "    " + BINDING_MATCH + " { allow create: if true; }\n" + _TAIL
+    assert {v.split(":")[0] for v in static_violations(rules)} == {"binding"}
+
+
+@pytest.mark.parametrize("rules", [
+    _rules("match /job_queue/{id} { allow read: if true }", BINDING_MATCH + " { allow create: if true; }"),
+    _rules(BINDING_MATCH + " { allow create: if true }"),
+], ids=["a semicolon missing before another rule", "a semicolon missing at the end of a block"])
+def test_an_allow_without_its_semicolon_is_still_read(rules):
+    assert {v.split(":")[0] for v in static_violations(rules)} == {"binding"}
+
+
+@pytest.mark.parametrize("rules", [
+    _HEAD + "    match /job_queue/{id} { allow read: if (true; }\n" + "    " + BINDING_MATCH + " { allow create: if true; }\n"
+    + _TAIL,
+    _HEAD + "    match /job_queue/{id} allow read: if true;\n" + _TAIL,
+], ids=["an unbalanced condition", "a match without a block"])
+def test_rules_that_cannot_be_read_fail_rather_than_pass(rules):
+    with pytest.raises(UnreadableRulesError):
+        static_violations(rules)
+
+
+@pytest.mark.parametrize("rules", [
+    "rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/{rest=**} {\n"
+    "    allow create: if request.resource.data.writer == 'page';\n  }\n}\n",
+    "rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database} {\n    match /{rest=**} {\n"
+    "      allow create: if request.resource.data.writer == 'page';\n    }\n  }\n}\n",
+    "rules_version = '2';\nservice cloud.firestore {\n  match /{path=**} { allow write: if true; }\n}\n",
+], ids=["a recursive wildcard right after the database", "the same, nested", "a recursive wildcard at the top"])
+def test_a_recursive_wildcard_anywhere_covers_bindings_and_jobs(rules):
+    """Review 3, R3-H1: the full path is compared, so no form of the prefix hides a rule."""
+    assert {v.split(":")[0] for v in static_violations(rules)} == {"binding", "job"}
+
+
+@pytest.mark.parametrize("prefix", ["{database}", "{db}", "(default)", "mithril-eu"])
+def test_any_database_in_the_prefix_is_read(prefix):
+    """Review 2, R2-H1: a literal database (``(default)``, a named one) is as valid as a wildcard."""
+    rules = _HEAD.replace("{database}", prefix) + "    " + BINDING_MATCH + " { allow create: if true; }\n" + _TAIL
+    assert {v.split(":")[0] for v in static_violations(rules)} == {"binding"}
+
+
+def test_a_path_outside_the_documents_prefix_is_kept_as_it_is():
+    assert _document_path(["databases", "{d}", "documents", "job_queue", "{id}"]) == ["job_queue", "{id}"]
+    assert _document_path(["job_queue", "{id}"]) == ["job_queue", "{id}"]
+    assert _document_path(["databases", "{d}", "other", "job_queue"]) == ["databases", "{d}", "other", "job_queue"]
+    assert _document_path(["databases", "{d}"]) == ["databases", "{d}"]
+
+
+@pytest.mark.parametrize("rules,targets", [
+    (_rules(BINDING_MATCH + "{allow read: if true;allow create: if true;}"), {"binding"}),
+    (_rules(BINDING_MATCH + " { allow read: if true allow create: if true }"), {"binding"}),
+    (_rules("match /job_queue/{id} { allow update: if(true); }"), {"job"}),
+    (_rules("match /match/{id} { allow write: if resource.data.match == 1; }",
+            "match /allow/{id} { allow write: if true; }"), set()),
+    (_rules("function f(a) { let b = {'x': 'allow read: }'}; return b.size() == 1 && a != \"match /x\"; }",
+            "match /job_queue/{id} { allow create: if f('it\\'s allow write'); }"), {"job"}),
+    (_rules(BINDING_MATCH + " { allow read: if false allow create: if true }", "function f() { return true; }"), {"binding"}),
+    (_rules("match /job_queue/{id} { allow read: if true", "function g(x) { return x; }",
+            "allow create: if g(true); }"), {"job"}),
+], ids=["no spaces around the semicolons", "two allows without a semicolon", "if( with no space",
+        "a function after an allow without its semicolon", "a function between two allows",
+        "a field and a collection named like keywords", "a function, let, braces and keywords in strings"])
+def test_valid_rules_are_read_whole(rules, targets):
+    assert {v.split(":")[0] for v in static_violations(rules)} == targets
+
+
+@pytest.mark.parametrize("rules", [
+    _rules("match /job_queue/{id} { allow read: if ((true); }"),
+    _rules("function f() { return true; allow write: if true; }", BINDING_MATCH + " { allow read: if f(); }"),
+], ids=["brackets that do not close", "an allow the parse cannot place"])
+def test_each_guard_fails_closed_on_its_own(rules):
+    with pytest.raises(UnreadableRulesError):
+        static_violations(rules)
+
+
+def test_words_inside_strings_are_not_rules():
+    rules = _rules(BINDING_MATCH + " { allow create: if request.resource.data.note == 'allow match service'; }")
+    assert {v.split(":")[0] for v in static_violations(rules)} == {"binding"}
+
+
+def test_strings_are_blanked_in_place():
+    """``_allows`` finds positions in the blanked text and reads them off the real text, so both keep one length and one
+    layout (mutation round 6: a dropped character, an escape skipped by the wrong amount, an ``X`` taken for a quote)."""
+    text = "a 'b\\'c' X \"d e\" f"
+    assert _blank_strings(text) == "a '    ' X \"   \" f"
+    assert len(_blank_strings(text)) == len(text)
+
+
+def test_an_escaped_quote_just_before_the_closing_quote_keeps_the_rest_of_the_rule():
+    """An escape right before the closing quote (mutation round 7: with the ``continue`` after an escape dropped, the
+    closing quote was swallowed too, so everything after the string was blanked and hidden from the checks)."""
+    text = 'allow read: if x == "a\\"" && y;'
+    blanked = _blank_strings(text)
+    escaped = text.index('\\"')
+    closing = escaped + 2
+    assert blanked[escaped:closing] == "  "  # the escaped quote is blanked with its backslash: it closes nothing
+    assert text[closing] == '"' and blanked[closing] == '"'  # the real closing quote is still found
+    assert blanked[closing + 1:] == " && y;"  # and what follows it is read as rules text again
+    assert blanked == 'allow read: if x == "   " && y;'
+    assert len(blanked) == len(text)
 
 
 @pytest.mark.parametrize("name", sorted(FIXTURES))

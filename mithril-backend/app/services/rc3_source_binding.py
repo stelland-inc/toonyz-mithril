@@ -388,6 +388,78 @@ def binding_ref(db: Any, project_id: str, run_id: str) -> Any:
             .collection(COLLECTION).document(DOCUMENT))
 
 
+# --- what a stored binding means to the code that reads it (U4, U5 and any later reader) --------------------------------
+#
+# The downstream contract (docs/audit/m1-identity-foundation/M1_U3_DEFAULT_ON_BLOCKERS_2026-11-27.md, section 5). A reader
+# asks ``read_binding`` (or, holding a document U3 handed it, ``binding_trust``) and never touches the binding's place in
+# Firestore itself: never from the document's existence, nor from its ``status``.
+
+TRUSTED, UNKNOWN = "verified", "unknown"
+
+# Whether any stored binding can be believed. False until the owner confirms, on the deployed projects, all of these:
+# - clients can write no binding and no conversion job (Firestore rules);
+# - identities cannot be forged;
+# - a conversion's chunks and tag reports can come only from the backend;
+# - the conversion and the story revision U3 binds a run against are fixed on the server for that run, not read from
+#   documents a client can write (``idConverter/data.batchJobId`` and ``sourceRevision``, the run's ``source``): today
+#   a client who changes them can plant a lasting refusal, or, with a second conversion of the project, turn a refusal
+#   into a verified binding (review 1 of the blockers round, H-1);
+# - every binding written before the rules were closed has been deleted on that project: one planted earlier would
+#   otherwise read as verified for good.
+# Until then a binding may have been written, or steered, by anyone, so every binding reads as unknown.
+BINDINGS_TRUSTED = False
+
+
+def binding_trust(document: Any, *, project_id: Any) -> str:
+    """``TRUSTED`` only for a binding of project ``project_id`` that this writer made, of this schema, saying verified,
+    whole and well formed, while ``BINDINGS_TRUSTED`` is on. ``UNKNOWN`` for everything else: no document, unverified,
+    refused, too large, another writer, another schema or none, another project's, malformed, or any binding at all while
+    bindings cannot yet be trusted. Unknown is never a failure of the run: it is "not shown to be the original's".
+
+    What ``TRUSTED`` covers: the run's tagged text whose SHA-256 is ``tagged.digest``, at that run's path. A consumer
+    that works on a text compares its digest with ``tagged.digest``; the checks here are on the binding's shape, not on
+    every entry of its ``map`` or ``fingerprints`` (which only U3 writes once the gate is on)."""
+    if not BINDINGS_TRUSTED or not isinstance(document, dict):
+        return UNKNOWN
+    if (document.get("schema") != text_context.SCHEMA or document.get("writer") != WRITER
+            or document.get("status") != text_context.VERIFIED or document.get("reason") is not None):
+        return UNKNOWN
+    conversion, origin, tagged = document.get("conversion"), document.get("origin"), document.get("tagged")
+    paragraphs, fingerprints = document.get("paragraphs"), document.get("fingerprints")
+    try:
+        context = text_context.make_context(project_id, document.get("split"), document.get("digest"))
+    except text_context.ContextError:
+        return UNKNOWN
+    whole = (
+        document.get("context") == context
+        and isinstance(conversion, dict) and conversion.get("mode") == text_context.SPAN_MODE
+        and isinstance(conversion.get("jobId"), str) and bool(conversion["jobId"])
+        and type(paragraphs) is int and paragraphs > 0
+        and isinstance(fingerprints, list) and len(fingerprints) == paragraphs
+        and isinstance(document.get("map"), list)
+        and isinstance(origin, dict) and origin.get("kind") in (text_context.FILE, text_context.CHAPTERS)
+        and isinstance(tagged, dict) and isinstance(tagged.get("digest"), str)
+        and bool(text_context.DIGEST.fullmatch(tagged["digest"]))
+        and type(tagged.get("chunks")) is int and tagged["chunks"] > 0
+    )
+    return TRUSTED if whole else UNKNOWN
+
+
+async def read_binding(db: Any, project_id: str, run_id: str) -> str:
+    """The one way for a consumer to ask what a run's binding says: ``binding_trust`` of the stored document. Any error
+    reading it is ``UNKNOWN`` (logged), never verified; the worker's own cancellation is not caught. A project or run ID
+    that is not one path segment (empty, not text, or with a ``/``) is ``UNKNOWN`` without a read."""
+    if not all(isinstance(part, str) and part and "/" not in part for part in (project_id, run_id)):
+        return UNKNOWN
+    try:
+        snapshot = await binding_ref(db, project_id, run_id).get()
+        document = snapshot.to_dict() if snapshot.exists else None
+    except Exception:
+        logger.warning(f"[RC3-BINDING] {run_id}: the binding could not be read; it counts as unknown", exc_info=True)
+        return UNKNOWN
+    return binding_trust(document, project_id=project_id)
+
+
 def _missing(exc: BaseException) -> bool:
     """Whether S3 said the object does not exist. Nothing else counts as missing: not a 403, not a timeout."""
     return isinstance(exc, ClientError) and (exc.response.get("Error") or {}).get("Code") == "NoSuchKey"
