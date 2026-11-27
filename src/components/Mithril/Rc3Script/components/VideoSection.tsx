@@ -1132,7 +1132,7 @@ function PlanDetail({
       clip.videoUrl &&
         frame &&
         // #1026 S6 (merge of origin/sandbox): the clip's storyboard digest is not compared, as in ShotRow.
-        !(isRc3FrameApproved(frame, storyboard) && clip.frameImageKey === frame.imageKey)
+        !(isRc3FrameApproved(frame, storyboard, assetSources, sceneTexts) && clip.frameImageKey === frame.imageKey)
     );
     const olderPrompt = Boolean(clip.videoUrl && !isRc3ClipPromptCurrent(clip, plan));
     return stale || olderPrompt ? "review" : "done";

@@ -102,6 +102,14 @@ export type UploadType = 'novel' | 'chapter';
 // StorySplitter (episodeCount -> numParts) and StoryAdaptation as their
 // defaults instead of duplicating local-only state. Stored in its own document
 // (`projects/{id}/settings/pipeline`), see services/firestore/pipelineSettings.
+/** Stage 40's applied brief settings (`PipelineSettings.rc3Brief`). */
+export interface Rc3SavedBrief {
+  targetDurationSec: number;
+  style: string;
+  productionConditions: string;
+  allowVoiceover: boolean;
+}
+
 export interface PipelineSettings {
   targetDuration?: string;
   genreHint?: string;
@@ -118,6 +126,13 @@ export interface PipelineSettings {
    * as `ProjectMetadata.styleId`, where ImageGen and VideoGen already read it.
    */
   totalCutCount?: number;
+
+  /**
+   * Stage 40 (RC3 script) settings the producer applied with [적용]: length, art style, notes and narration. Once
+   * saved they start the script page's brief instead of Story setup's length/requests and the part's last run.
+   * Booleans and strings only (never `undefined`): the merge-write has no ignoreUndefinedProperties.
+   */
+  rc3Brief?: Rc3SavedBrief;
 
   /**
    * #861 — per-project LLM provider override for the Story Adaptation and
@@ -201,6 +216,7 @@ export interface StorySplitsDocument {
   parts: PartWithAnalysisDocument[];
   generatedAt: Timestamp;
   jobId?: string;  // Active/last story splitter job ID
+  cancelledJobIds?: string[];  // Jobs the page cancelled; their late results are ignored (#1062)
   resultKey?: string;  // S3 key holding the full split result
   partsMetadata?: PartMetadataDocument[];
 }
@@ -2610,6 +2626,8 @@ export interface SaveIdConverterInput {
   previousSourceRevision?: string | null;
   /** Carried over from the replaced doc so the glossary version counter keeps rising (#771). */
   glossaryVersion?: number;
+  /** #1035 D12: the replaced doc's Single Chapter files, written with the doc so they are never dropped (#1063). */
+  chapters?: ChapterFile[];
   /** Audit N6: the prepared text of a story loaded from a project file (S3), as the worker records it (#895). */
   convertedTextUrl?: string | null;
   convertedTextKey?: string | null;
@@ -4497,6 +4515,46 @@ export interface Rc3BeatEvidence {
   dialogue: 'kept' | 'narration' | 'changed' | 'new' | 'other' | 'unquoted' | null;
   orderBack: boolean;
   actorsUnevidenced: string[];
+}
+
+export type Rc3SemanticReviewStatus = 'running' | 'done' | 'failed' | 'not_run' | 'superseded';
+export type Rc3ReviewSeverity = 'critical' | 'major' | 'minor';
+export type Rc3ReviewRepairStage = 'story' | 'script' | 'direction' | 'assets' | 'storyboard' | 'generation' | 'edit';
+
+/** One finding as the model wrote it. `location` is free text. */
+export interface Rc3SemanticFinding {
+  artifact_id: string;
+  location: string;
+  observation: string;
+  severity: Rc3ReviewSeverity;
+  repair_stage: Rc3ReviewRepairStage;
+  suggested_fix: string;
+}
+
+/**
+ * #1059: one meaning review of a run's script: `rc3Runs/{runId}/semanticReviews/{jobId}`. Written by the backend only.
+ * Advisory: never part of `checkErrors`, never blocks approval.
+ */
+export interface Rc3SemanticReview {
+  id: string;
+  status: Rc3SemanticReviewStatus;
+  /** The script it reviewed; another digest on the run means it is out of date. */
+  scriptDigest: string;
+  trigger: 'auto' | 'manual';
+  requestedBy: string;
+  provider: string | null;
+  model: string | null;
+  promptVersion: string | null;
+  /** The reply's own status, never the run's. `blocked`: it reviewed nothing. */
+  replyStatus: 'ready' | 'review' | 'blocked' | null;
+  findings: Rc3SemanticFinding[];
+  unverifiedItems: string[];
+  issues: Rc3Issue[];
+  error: { stage: string | null; code?: string; message: string } | null;
+  /** `not_run`: why no review was started (`balance_too_low`, `no_credits`). */
+  refusalCode: string | null;
+  createdAt: Timestamp | null;
+  finishedAt: Timestamp | null;
 }
 
 /**

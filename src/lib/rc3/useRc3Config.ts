@@ -60,6 +60,8 @@ export interface Rc3ServerConfig {
   voiceStages?: boolean;
   /** RC4 E4a: the owner's review answers (the v4 path), whether accepting is available, and the rules never accepted. */
   stateReview?: { enabled: boolean; accept: boolean; notAcceptable: string[] };
+  /** #1059: the advisory meaning review beside the script approval. */
+  semanticReview?: boolean;
   /** R-1: frames are drawn in order within a scene, so "redraw from here, in order" is offered. */
   sequentialKeyframes?: boolean;
   /** R-2: a redraw is sent its scene neighbours, so it waits while a neighbour is being drawn. */
