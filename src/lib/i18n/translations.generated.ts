@@ -3350,6 +3350,8 @@ export const TRANSLATIONS = {
   rc3_video_count_review: { ko: "확인 필요 {n}", en: "{n} to check" },
   rc3_video_count_done: { ko: "완성 {n}", en: "{n} done" },
   rc3_video_count_total: { ko: "클립 {n}개", en: "{n} clips" },
+  rc3_video_progress: { ko: "전체 진행률", en: "Overall progress" },
+  rc3_video_progress_done: { ko: "{done}/{total} 컷 완료", en: "{done} / {total} cuts done" },
   rc3_video_state_waiting: { ko: "대기 중", en: "Waiting" },
   rc3_video_state_busy: { ko: "만드는 중", en: "Making" },
   rc3_video_state_failed: { ko: "실패", en: "Failed" },

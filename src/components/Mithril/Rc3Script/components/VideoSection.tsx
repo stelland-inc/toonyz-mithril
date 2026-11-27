@@ -165,6 +165,14 @@ const CLIP_STATUS_KEYS: Record<Rc3ClipStatus, TranslationKey> = {
 const IN_FLIGHT: Rc3ClipStatus[] = ["submitting", "queued_for_provider", "generating"];
 
 /** Recorded cost of the plan's clips, redo history included (same sum the backend caps on). */
+type ClipState = "done" | "review" | "failed" | "busy" | "waiting";
+
+// #1069: whole cuts only; a cut to check still counts as made, a failed one does not.
+export function overallClipProgress(counts: Record<ClipState, number>, total: number) {
+  const done = counts.done + counts.review;
+  return { done, total, percent: total ? Math.floor((done * 100) / total) : 0 };
+}
+
 function spentUsd(clips: Rc3Clip[]): number {
   return clips.reduce(
     (sum, clip) => sum + (clip.costUsd ?? 0) + clip.history.reduce((h, entry) => h + (entry.costUsd ?? 0), 0),
@@ -1120,7 +1128,6 @@ function PlanDetail({
   const nameOf = (id: string) => labels[id] ?? spellId(id);
 
   // What each clip needs, for the grid badges and the counts (display only).
-  type ClipState = "done" | "review" | "failed" | "busy" | "waiting";
   const clipState = (shotId: string): ClipState => {
     const clip = clipByShot.get(shotId);
     if (!clip) return "waiting";
@@ -1153,7 +1160,7 @@ function PlanDetail({
     busy: { icon: Loader2, className: "bg-brand text-white", tone: "running", key: "rc3_video_state_busy" },
     waiting: { icon: Clock, className: "bg-surface-overlay text-ink-muted", tone: "neutral", key: "rc3_video_state_waiting" },
   };
-  const spentShare = plan.budgetUsd > 0 ? Math.min(1, spent / plan.budgetUsd) : 0;
+  const progress = overallClipProgress(counts, jobs.length);
   const metaLabel = "text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-subtle";
 
   return (
@@ -1218,18 +1225,39 @@ function PlanDetail({
           )}
         </div>
 
+        {jobs.length > 0 && (
+          <div className="space-y-2" data-testid="video-overall-progress">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <span className={metaLabel}>{t("rc3_video_progress")}</span>
+              <span className="flex items-baseline gap-2 tabular-nums">
+                <span className="text-sm font-semibold text-ink">{progress.percent}%</span>
+                <span className="text-xs text-ink-muted">
+                  {interpolate(t("rc3_video_progress_done"), { done: progress.done, total: progress.total })}
+                </span>
+              </span>
+            </div>
+            <div
+              role="progressbar"
+              aria-label={t("rc3_video_progress")}
+              aria-valuenow={progress.percent}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]"
+            >
+              <div
+                className={cn("h-full rounded-full transition-[width]", progress.percent === 100 ? "bg-status-completed" : "bg-brand-gradient")}
+                style={{ width: `${progress.percent}%` }}
+              />
+            </div>
+          </div>
+        )}
+
         <div className="grid gap-4 sm:grid-cols-3">
           <div className="space-y-2">
             <div className={metaLabel}>{t("rc3_video_cost")}</div>
             <div className="text-sm text-ink-muted">
               {t("rc3_video_cap")}: <span className="font-mono text-xs text-ink">${plan.budgetUsd.toFixed(2)}</span>{" "}
               · {t("rc3_video_spent")}: <span className="font-mono text-xs text-ink">${spent.toFixed(2)}</span>
-            </div>
-            <div aria-hidden className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
-              <div
-                className={cn("h-full rounded-full", spentShare >= 0.9 ? "bg-status-draft" : "bg-brand-gradient")}
-                style={{ width: `${Math.round(spentShare * 100)}%` }}
-              />
             </div>
           </div>
           <div className="space-y-2">
