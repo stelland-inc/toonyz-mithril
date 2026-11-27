@@ -52,9 +52,10 @@ const REVIEWED: Record<string, Review> = {
   "src/app/api/prop-design/orchestrator/submit/route.ts": { names: 2, gated: false, prefix: "`props/", why: "its own props/ prefix" },
   "src/app/api/prop-design/style-anchors/upload/route.ts": { names: 2, gated: false, prefix: "`props/", why: "its own props/ prefix" },
   "src/app/api/video-splitter/orchestrator/presign/route.ts": { names: 4, gated: false, bucket: "VIDEOS", why: "the videos bucket" },
-  // No session check (pre-existing, reported): anyone may delete or upload these, in the videos bucket only.
-  "src/app/api/video/delete/route.ts": { names: 2, gated: false, bucket: "VIDEOS", why: "the videos bucket (no session check)" },
-  "src/app/api/mithril/s3/video/route.ts": { names: 4, gated: false, bucket: "VIDEOS", why: "the videos bucket (no session check)" },
+  // R-1: signed in and the project's owner (or an admin) before any write. Root-level `sora_` files must also be the
+  // output of one of the project's own jobs (`videoFilesOfProject`).
+  "src/app/api/video/delete/route.ts": { names: 2, gated: true, handlers: ["POST"], keyRule: "videoFilesOfProject(projectId as string, validFileNames)" },
+  "src/app/api/mithril/s3/video/route.ts": { names: 4, gated: true, handlers: ["POST", "DELETE"], keyRule: "getVideoKey(projectId, clipId)" },
   "src/app/api/video/providers/sora.ts": { names: 2, gated: false, bucket: "VIDEOS", why: "the videos bucket" },
   "src/app/api/video/providers/veo3.ts": { names: 2, gated: false, bucket: "VIDEOS", why: "the videos bucket" },
   "src/utils/audio/mux.ts": { names: 2, gated: false, bucket: "VIDEOS", why: "the videos bucket (audio/mux, audio/export-with-audio)" },
