@@ -1720,9 +1720,9 @@ describe('overall progress (#1069)', () => {
     expect(overallClipProgress(counts({ done: 9 }), 9).percent).toBe(100);
   });
 
-  it('steps up as clips finish and turns to the completed colour at 100%', () => {
+  it('steps up live as a clip finishes and turns to the completed colour at 100%', () => {
     show([plan()], [clip('SH1'), clip('SH2', { status: 'generating', videoKey: null, videoUrl: null })]);
-    const first = renderSection();
+    renderSection();
 
     const row = screen.getByTestId('video-overall-progress');
     expect(row.textContent).toContain('50%');
@@ -1730,11 +1730,12 @@ describe('overall progress (#1069)', () => {
     expect(bar().getAttribute('aria-valuenow')).toBe('50');
     expect(screen.getByText(interpolate(t('rc3_video_count_done'), { n: '1' }))).toBeTruthy();
     expect((bar().firstElementChild as HTMLElement).className).toContain('bg-brand-gradient');
-    first.unmount();
 
-    show([plan()], [clip('SH1'), clip('SH2')]);
-    renderSection();
-    expect(screen.getByTestId('video-overall-progress').textContent).toContain(doneText(2, 2));
+    // R5: the same subscription pushes SH2 done; no remount.
+    const pushClips = mockSubscribeClips.mock.calls.at(-1)?.[5] as (c: Rc3Clip[]) => void;
+    act(() => pushClips([clip('SH1'), clip('SH2')]));
+    expect(screen.getByTestId('video-overall-progress')).toBe(row);
+    expect(row.textContent).toContain(doneText(2, 2));
     expect(bar().getAttribute('aria-valuenow')).toBe('100');
     expect((bar().firstElementChild as HTMLElement).className).toContain('bg-status-completed');
   });

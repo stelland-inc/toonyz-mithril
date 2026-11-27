@@ -164,7 +164,6 @@ const CLIP_STATUS_KEYS: Record<Rc3ClipStatus, TranslationKey> = {
 
 const IN_FLIGHT: Rc3ClipStatus[] = ["submitting", "queued_for_provider", "generating"];
 
-/** Recorded cost of the plan's clips, redo history included (same sum the backend caps on). */
 type ClipState = "done" | "review" | "failed" | "busy" | "waiting";
 
 // #1069: whole cuts only; a cut to check still counts as made, a failed one does not.
@@ -173,6 +172,7 @@ export function overallClipProgress(counts: Record<ClipState, number>, total: nu
   return { done, total, percent: total ? Math.floor((done * 100) / total) : 0 };
 }
 
+/** Recorded cost of the plan's clips, redo history included (same sum the backend caps on). */
 function spentUsd(clips: Rc3Clip[]): number {
   return clips.reduce(
     (sum, clip) => sum + (clip.costUsd ?? 0) + clip.history.reduce((h, entry) => h + (entry.costUsd ?? 0), 0),
