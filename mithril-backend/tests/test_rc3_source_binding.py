@@ -213,16 +213,16 @@ class World(SimpleNamespace):
         return self.db.docs.get(BINDING)
 
     def expected(self) -> dict[str, Any]:
-        """What U1 says for the same inputs, as the writer must keep it."""
+        """What U1 says for the same inputs, as the writer must keep it: the run's server record and the conversion it
+        names (review H-1, option (i)), never the story document or the run document's ``source``."""
         conversion = {"mode": self.conversion_job.tagging_mode if self.conversion_job else None,
                       "chunks": [{"text": c["text"], "report": c["report"]} for c in self.chunks]}
         if conversion["mode"] != tc.SPAN_MODE:
             conversion["chunks"] = []
-        verdict = tc.bind(project_id=PROJECT, run_text=self.text, run_text_digest=self.run["source"]["textDigest"],
-                          run_source_revision=self.run["source"]["sourceRevision"], split=self.split,
-                          story_revision=self.id_doc.get("sourceRevision"), conversion=conversion,
-                          origin=self.origin if conversion["mode"] == tc.SPAN_MODE else None)
-        return {**verdict, "conversion": {"jobId": self.id_doc.get("batchJobId"), "mode": conversion["mode"]},
+        verdict = tc.bind(project_id=PROJECT, run_text=self.text, run_text_digest=self.job.rc3_provenance["textDigest"],
+                          run_source_revision=self.revision, split=self.split, story_revision=self.revision,
+                          conversion=conversion, origin=self.origin if conversion["mode"] == tc.SPAN_MODE else None)
+        return {**verdict, "conversion": {"jobId": self.job.rc3_provenance["conversionJobId"], "mode": conversion["mode"]},
                 "writer": sb.WRITER}
 
 
@@ -237,9 +237,11 @@ def world(monkeypatch, *, original: str = O_A, spans: list[dict] | None = None, 
         s3.objects[source_key] = original
         origin = {"kind": "file", "text": original}
         revision = tc.text_digest(original)
+        recorded = {"kind": "file", "digest": tc.text_digest(original)}  # as the conversion worker records it (H-1)
         conversion_job = SimpleNamespace(id=CONVERSION, project_id=PROJECT, tagging_mode=mode, total_chunks=len(chunks),
                                          source_key=source_key, chapter_sources=None, original_text=None,
-                                         type=JobType.ID_CONVERTER_BATCH, status=JobStatus.COMPLETED)
+                                         type=JobType.ID_CONVERTER_BATCH, status=JobStatus.COMPLETED,
+                                         rc3_original=recorded)
         whole_tagged = "".join(c["text"] for c in chunks)
     else:
         chunks, sources = [], []
@@ -250,14 +252,18 @@ def world(monkeypatch, *, original: str = O_A, spans: list[dict] | None = None, 
             sources.append({"id": chapter_id, "key": key})
         origin = {"kind": "chapters", "chapters": [{"id": i, "text": t} for i, t, _ in chapters]}
         revision = tc.text_digest("chapters:" + ",".join(i for i, _, _ in chapters))
+        recorded = {"kind": "chapters", "chapters": [{"id": i, "digest": tc.text_digest(t)} for i, t, _ in chapters]}
         conversion_job = SimpleNamespace(id=CONVERSION, project_id=PROJECT, tagging_mode=mode, total_chunks=len(chunks),
                                          source_key=None, chapter_sources=sources, original_text=None,
-                                         type=JobType.ID_CONVERTER_BATCH, status=JobStatus.COMPLETED)
+                                         type=JobType.ID_CONVERTER_BATCH, status=JobStatus.COMPLETED,
+                                         rc3_original=recorded)
         whole_tagged = "".join(c["text"] for c in chunks)
     for index, chunk in enumerate(chunks):
         s3.objects[chunk_key(index)] = chunk["text"]
         s3.objects[report_key(index)] = json.dumps(chunk["report"], ensure_ascii=False)
     text = whole_tagged if text is None else text
+    # What pages write: the run document's ``source`` and the story document. U3 never reads either for a binding (H-1);
+    # they stay here, honest, so a test can tamper with them and see nothing change.
     run = {"source": {"textDigest": tc.text_digest(text), "sourceRevision": revision, "partIndex": 0}, "status": "running"}
     id_doc = {"sourceRevision": revision, "batchJobId": CONVERSION,
               "textFileUrl": "https://elsewhere/mithril/p1/id-converter/not-this-one.txt"}
@@ -266,15 +272,27 @@ def world(monkeypatch, *, original: str = O_A, spans: list[dict] | None = None, 
     monkeypatch.setattr(sb, "get_rc3_run_service", lambda: runs)
     monkeypatch.setattr(sb, "get_job_queue_service", lambda: queue)
     monkeypatch.setattr(sb.settings, "pictures_bucket", BUCKET)
-    job = SimpleNamespace(id=RUN, project_id=PROJECT)
+    # The run job's record, as the submit fixes it (H-1): the conversion the page named, a copy of that conversion's
+    # record of its original, and the submitted text's digest.
+    provenance = {"conversionJobId": CONVERSION, "original": copy.deepcopy(recorded), "textDigest": tc.text_digest(text)}
+    job = SimpleNamespace(id=RUN, project_id=PROJECT, rc3_provenance=provenance)
     return World(s3=s3, db=db, runs=runs, queue=queue, job=job, text=text, split=split, id_doc=id_doc, run=run,
-                 chunks=chunks, origin=origin, conversion_job=conversion_job)
+                 chunks=chunks, origin=origin, conversion_job=conversion_job, revision=revision)
 
 
 def stored_without_time(w: World) -> dict[str, Any]:
     stored = w.stored()
     assert stored["writtenAt"] is SERVER_TIMESTAMP
     return {k: v for k, v in stored.items() if k != "writtenAt"}
+
+
+ORIGINAL_CHANGED = "the original read now is not the one the conversion read; nothing is bound"
+CHAPTERS_CHANGED = "the chapters read now are not the ones the conversion read; nothing is bound"
+
+
+def left_unbound(w: World) -> bool:
+    """H-1: nothing kept for the run, and Firestore's client never reached for a write, so no refusal can stand."""
+    return w.stored() is None and w.db.writes == [] and w.runs.db_used == 0
 
 
 # --- what is read, and what is written ---------------------------------------------------------------
@@ -315,15 +333,17 @@ async def test_a_single_chapter_run_is_bound_in_the_conversion_jobs_order(monkey
 
 
 @pytest.mark.asyncio
-async def test_a_chapter_without_an_address_or_object_is_a_missing_input(monkeypatch):
+async def test_a_chapter_without_an_address_or_object_leaves_the_run_unbound(monkeypatch, caplog):
+    """H-1: a chapter that cannot be read now is not the chapter the conversion recorded, so the run is left unbound and
+    nothing is written (before H-1 this kept an ``INPUT`` refusal for good)."""
     one = "나린은 웃었다.\n"
     t1, s1 = tag(one, WORDS)
     w = world(monkeypatch, chapters=[("c1", one, s1)], text=t1)
     w.conversion_job.chapter_sources = [{"id": "c1"}]
-    assert await w.bind() == sb.WRITTEN and stored_without_time(w)["reason"] == tc.INPUT
+    assert await w.bind() == sb.SKIPPED and left_unbound(w) and CHAPTERS_CHANGED in caplog.text
     w = world(monkeypatch, chapters=[("c1", one, s1)], text=t1)
     del w.s3.objects[w.conversion_job.chapter_sources[0]["key"]]
-    assert await w.bind() == sb.WRITTEN and stored_without_time(w)["reason"] == tc.INPUT
+    assert await w.bind() == sb.SKIPPED and left_unbound(w)
 
 
 @pytest.mark.asyncio
@@ -333,7 +353,7 @@ async def test_a_chapter_key_that_is_no_address_is_never_asked_for(monkeypatch, 
     t1, s1 = tag(one, WORDS)
     w = world(monkeypatch, chapters=[("c1", one, s1)], text=t1)
     w.conversion_job.chapter_sources = [{"id": "c1", "key": key}]
-    assert await w.bind() == sb.WRITTEN and stored_without_time(w)["reason"] == tc.INPUT
+    assert await w.bind() == sb.SKIPPED and left_unbound(w)  # H-1: not the chapter the conversion recorded
     assert all(isinstance(k, str) and k for _, k in w.s3.attempts)
 
 
@@ -349,13 +369,13 @@ async def test_an_old_job_with_its_original_inline_is_bound_without_reading_an_o
 
 
 @pytest.mark.asyncio
-async def test_a_job_naming_no_original_at_all_is_a_missing_input(monkeypatch):
+async def test_a_job_naming_no_original_at_all_leaves_the_run_unbound(monkeypatch, caplog):
+    """H-1: no original to read is not the original the conversion recorded (before H-1: an ``INPUT`` refusal)."""
     w = world(monkeypatch)
     w.conversion_job.source_key = None
     w.origin = None
-    assert await w.bind() == sb.WRITTEN
-    kept = stored_without_time(w)
-    assert kept == w.expected() and kept["reason"] == tc.INPUT
+    assert await w.bind() == sb.SKIPPED and left_unbound(w)
+    assert "the original read now is not of the recorded kind; nothing is bound" in caplog.text
 
 
 @pytest.mark.asyncio
@@ -369,10 +389,11 @@ async def test_a_span_job_without_a_whole_chunk_count_reads_no_chunk_and_is_refu
 
 
 UNUSABLE = {
-    "no_conversion_named": lambda w: w.id_doc.pop("batchJobId"),
-    "conversion_reset_to_empty": lambda w: w.id_doc.__setitem__("batchJobId", ""),
-    "id_not_text": lambda w: w.id_doc.__setitem__("batchJobId", 123),
-    "id_a_list": lambda w: w.id_doc.__setitem__("batchJobId", [CONVERSION]),
+    # H-1: the conversion is the one the run job's server record names (``rc3_provenance``), never the story document's.
+    "no_conversion_named": lambda w: w.job.rc3_provenance.pop("conversionJobId"),
+    "conversion_reset_to_empty": lambda w: w.job.rc3_provenance.__setitem__("conversionJobId", ""),
+    "id_not_text": lambda w: w.job.rc3_provenance.__setitem__("conversionJobId", 123),
+    "id_a_list": lambda w: w.job.rc3_provenance.__setitem__("conversionJobId", [CONVERSION]),
     "no_such_job": lambda w: w.queue.jobs.clear(),
     "another_jobs_document": lambda w: setattr(w.conversion_job, "id", "conv-2"),
     "another_projects_job": lambda w: setattr(w.conversion_job, "project_id", "p2"),
@@ -383,8 +404,10 @@ UNUSABLE = {
 }
 
 
-WHY = {"no_conversion_named": "names no conversion", "conversion_reset_to_empty": "names no conversion",
-       "id_not_text": "names no conversion", "id_a_list": "names no conversion", "no_such_job": ": no such job;",
+WHY = {"no_conversion_named": "the run's record names no conversion",
+       "conversion_reset_to_empty": "the run's record names no conversion",
+       "id_not_text": "the run's record names no conversion", "id_a_list": "the run's record names no conversion",
+       "no_such_job": ": no such job;",
        "another_jobs_document": "the job document is another job's", "another_projects_job": "another project's job",
        "not_a_conversion": "not a conversion", "glossary_job": "not a conversion",
        **{f"conversion_{s.value}": f"not finished ({s});" for s in JobStatus if s is not JobStatus.COMPLETED}}
@@ -392,9 +415,9 @@ WHY = {"no_conversion_named": "names no conversion", "conversion_reset_to_empty"
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case", sorted(UNUSABLE))
-async def test_only_the_finished_conversion_the_story_names_is_used_else_nothing_is_written(monkeypatch, caplog, case):
-    """A conversion not started, reset, under way, failed, of another project or not a conversion at all says nothing
-    lasting about the run: nothing is written, nothing is read from S3, and no other job is used in its place."""
+async def test_only_the_finished_conversion_the_runs_record_names_is_used_else_nothing_is_written(monkeypatch, caplog, case):
+    """A conversion not named, not started, reset, under way, failed, of another project or not a conversion at all says
+    nothing lasting about the run: nothing is written, nothing is read from S3, and no other job is used in its place."""
     w = world(monkeypatch)
     UNUSABLE[case](w)
     assert await w.bind() == sb.SKIPPED
@@ -418,30 +441,37 @@ async def test_a_conversion_still_under_way_is_not_kept_and_binds_once_finished(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("where", ["chunk", "original"])
 async def test_text_that_is_not_utf8_is_a_missing_input(monkeypatch, where):
+    """A chunk is a missing input of ``bind``; an original that is not text is not the original the conversion recorded,
+    so (H-1) the run is left unbound with nothing written."""
     w = world(monkeypatch)
     w.s3.undecodable.add(chunk_key(2) if where == "chunk" else f"mithril/{PROJECT}/id-converter/source.txt")
-    assert await w.bind() == sb.WRITTEN
-    assert stored_without_time(w)["reason"] == (tc.REPORT_INCOMPLETE if where == "chunk" else tc.INPUT)
+    if where == "chunk":
+        assert await w.bind() == sb.WRITTEN and stored_without_time(w)["reason"] == tc.REPORT_INCOMPLETE
+    else:
+        assert await w.bind() == sb.SKIPPED and left_unbound(w)
 
 
-# --- digests a browser can write are never trusted alone ----------------------------------------------
+# --- digests a browser can write are never read (H-1) -------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_a_tampered_run_or_story_digest_is_refused_by_content(monkeypatch):
-    w = world(monkeypatch)
-    w.runs.run["source"]["textDigest"] = tc.text_digest("another text")
-    assert await w.bind() == sb.WRITTEN and stored_without_time(w)["reason"] == tc.TAGGED_DIGEST
-    w = world(monkeypatch)
-    w.runs.run["source"]["sourceRevision"] = "0" * 64
-    assert await w.bind() == sb.WRITTEN and stored_without_time(w)["reason"] == tc.STORY_CHANGED
-    w = world(monkeypatch)
-    w.runs.run["source"]["sourceRevision"] = w.id_doc["sourceRevision"] = "f" * 64  # both agree, the content does not
-    assert await w.bind() == sb.WRITTEN and stored_without_time(w)["reason"] == tc.ORIGINAL_DIGEST
+async def test_digests_a_page_writes_change_nothing_and_a_new_original_leaves_the_run_unbound(monkeypatch, caplog):
+    """Before H-1 each of the first three was kept as a refusal for good (``TAGGED_DIGEST``, ``STORY_CHANGED``,
+    ``ORIGINAL_DIGEST``). The run document's ``source`` and the story document are no longer read, so they bind exactly as
+    an untouched run does. A new upload in the original's place is not the original the conversion recorded: unbound."""
+    honest = world(monkeypatch)
+    assert await honest.bind() == sb.WRITTEN
+    for tamper in (lambda w: w.runs.run["source"].__setitem__("textDigest", tc.text_digest("another text")),
+                   lambda w: w.runs.run["source"].__setitem__("sourceRevision", "0" * 64),
+                   lambda w: (w.runs.run["source"].__setitem__("sourceRevision", "f" * 64),
+                              w.id_doc.__setitem__("sourceRevision", "f" * 64))):
+        w = world(monkeypatch)
+        tamper(w)
+        assert await w.bind() == sb.WRITTEN and stored_without_time(w) == stored_without_time(honest)
     w = world(monkeypatch)
     w.s3.objects[f"mithril/{PROJECT}/id-converter/source.txt"] = O_A.replace("(계속)", "(끝)")  # a new upload in its place
     w.runs.run["source"]["sourceRevision"] = w.id_doc["sourceRevision"] = tc.text_digest(O_A.replace("(계속)", "(끝)"))
-    assert await w.bind() == sb.WRITTEN and stored_without_time(w)["reason"] == tc.ORIGINAL_MISMATCH
+    assert await w.bind() == sb.SKIPPED and left_unbound(w) and ORIGINAL_CHANGED in caplog.text
 
 
 @pytest.mark.asyncio
@@ -464,6 +494,9 @@ async def test_a_job_document_changed_by_anyone_but_the_server_gives_a_refusal_n
         other = f"mithril/{PROJECT}/id-converter/chapters/forged.txt"
         w.s3.objects[other] = O_A.replace("(계속)", "(끝)")
         w.conversion_job.source_key = other
+    if tamper == "another_original":  # H-1: not the original the conversion recorded, so nothing is kept at all
+        assert await w.bind() == sb.SKIPPED and left_unbound(w)
+        return
     assert await w.bind() == sb.WRITTEN
     assert stored_without_time(w)["status"] == tc.UNVERIFIED
 
@@ -477,9 +510,11 @@ async def test_an_object_that_does_not_exist_is_a_missing_input(monkeypatch, mis
     w = world(monkeypatch)
     key = {"chunk": chunk_key(3), "report": report_key(3), "original": f"mithril/{PROJECT}/id-converter/source.txt"}[missing]
     del w.s3.objects[key]
+    if missing == "original":  # H-1: an original that is gone is not the one the conversion recorded: left unbound
+        assert await w.bind() == sb.SKIPPED and left_unbound(w)
+        return
     assert await w.bind() == sb.WRITTEN
-    assert stored_without_time(w)["reason"] == {"chunk": tc.REPORT_INCOMPLETE, "report": tc.REPORT_INCOMPLETE,
-                                                "original": tc.INPUT}[missing]
+    assert stored_without_time(w)["reason"] == tc.REPORT_INCOMPLETE
 
 
 @pytest.mark.asyncio
@@ -559,9 +594,10 @@ async def test_parts_not_found_or_ambiguous_are_kept(monkeypatch):
     tagged, spans = tag(original, WORDS)
     w = world(monkeypatch, original=original, spans=spans, text=f"{NARIN}의 집이다.")
     assert await w.bind() == sb.WRITTEN and stored_without_time(w)["reason"] == tc.AMBIGUOUS_PART
+    # H-1: the run document's revision is not read, so its absence (``STORY_UNKNOWN`` before H-1) changes nothing.
     w = world(monkeypatch)
     w.runs.run["source"]["sourceRevision"] = None
-    assert await w.bind() == sb.WRITTEN and stored_without_time(w)["reason"] == tc.STORY_UNKNOWN
+    assert await w.bind() == sb.WRITTEN and stored_without_time(w)["status"] == tc.VERIFIED
 
 
 # --- written once ------------------------------------------------------------------------------------------

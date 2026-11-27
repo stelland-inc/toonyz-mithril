@@ -151,12 +151,15 @@ async def test_an_identical_rewrite_changes_nothing(emu):
 async def test_a_different_binding_already_stored_is_kept_and_never_overwritten(emu):
     w = emu()
     await seed(w.client, w)
-    w.runs_digest = w.run["source"]["textDigest"]
-    await w.client.document(RUN_PATH).update({"source.textDigest": tc.text_digest("another text")})  # tampered first
+    # H-1: the run document's digest is no longer read, so tampering with it binds as usual (below). A conversion job
+    # that names fewer chunks (a job document changed before rules R1) gives the first, different binding instead.
+    await w.client.document(RUN_PATH).update({"source.textDigest": tc.text_digest("another text")})
+    chunks = w.conversion_job.total_chunks
+    w.conversion_job.total_chunks = 1
     assert await w.bind() == sb.WRITTEN
     refused = await everything(w.client)
-    assert refused[BINDING][0]["reason"] == tc.TAGGED_DIGEST
-    await w.client.document(RUN_PATH).update({"source.textDigest": w.runs_digest})  # the run says the right thing again
+    assert refused[BINDING][0]["status"] == tc.UNVERIFIED
+    w.conversion_job.total_chunks = chunks  # the job says the right thing again
     after_fix = await everything(w.client)
     assert await w.bind() == sb.CONFLICT  # it would now verify, and still never replaces what was kept
     assert await everything(w.client) == after_fix

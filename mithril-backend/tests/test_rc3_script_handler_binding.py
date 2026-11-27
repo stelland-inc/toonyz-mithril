@@ -191,17 +191,19 @@ async def record_with(monkeypatch, name: str, setup) -> dict[str, Any]:
 
 def service_env(patch, state, *, run: dict[str, Any] | None = None, wrap_timeout: tuple[float, float] | None = None) -> None:
     """The real binding writer, its run read and its write on fakes: the run service is the worker's own recorded one,
-    so any write of the run document would show in the recording. The story names a finished conversion that was not
-    span-tagged (so ``bind`` refuses it on its mode, and S3 is never reached)."""
+    so any write of the run document would show in the recording. The run job's server record (H-1) names a finished
+    conversion that was not span-tagged (so ``bind`` refuses it on its mode, and S3 is never reached)."""
     from app.models.job import JobStatus, JobType
     from app.services import rc3_source_binding as sb
     from tests.test_rc3_source_binding import FakeDb
 
     patch.setattr(handler.settings, "rc3_source_binding_enabled", True)
     state.db, state.s3_reads, state.outcomes = FakeDb(), [], []
+    original = {"kind": "file", "digest": "a" * 64}
     conversion = SimpleNamespace(id="conv-1", project_id="proj-1", type=JobType.ID_CONVERTER_BATCH,
                                  status=JobStatus.COMPLETED, tagging_mode=None, total_chunks=1, source_key="k",
-                                 chapter_sources=None, original_text=None)
+                                 chapter_sources=None, original_text=None, rc3_original=original)
+    state.job.rc3_provenance = {"conversionJobId": "conv-1", "original": dict(original), "textDigest": _digest(SOURCE)}
     glossary_read = handler.load_id_converter_doc
 
     async def glossary_doc(project_id, prefix):

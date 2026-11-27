@@ -79,7 +79,9 @@ def many(monkeypatch, n: int, **kwargs: Any) -> SimpleNamespace:
         return copy.deepcopy(run)
 
     w.runs.get_run = get_run
-    w.jobs = [SimpleNamespace(id=f"run-{i}", project_id=PROJECT) for i in range(n)]
+    # Each run job carries the server's record of its source (H-1): here the same story's, as in ``world``.
+    w.jobs = [SimpleNamespace(id=f"run-{i}", project_id=PROJECT, rc3_provenance=copy.deepcopy(w.job.rc3_provenance))
+              for i in range(n)]
     return w
 
 
@@ -999,7 +1001,8 @@ async def test_repeated_timeouts_never_grow_the_pool_or_its_queue_and_later_runs
     w.s3.stall.set()
     await until(lambda: sb._POOL.free == sb.S3_THREADS)
     assert w.db.writes == [] and w.runs.db_used == 0
-    assert await bind(w, SimpleNamespace(id="run-after", project_id=PROJECT)) == sb.WRITTEN  # capacity is back
+    after = SimpleNamespace(id="run-after", project_id=PROJECT, rc3_provenance=copy.deepcopy(w.job.rc3_provenance))
+    assert await bind(w, after) == sb.WRITTEN  # capacity is back
 
 
 @pytest.mark.asyncio

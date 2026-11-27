@@ -8,23 +8,30 @@ The owner's decisions it follows (``docs/audit/m1-identity-foundation/M1_U3_BIND
   the run holds everything a binding needs, and the closest to the submit, so a new upload is unlikely to have replaced a
   one-file story's original yet (condition C5 of D-1 (b)).
 - **What.** U1's ``rc3_step3_text_context.bind``, unchanged, from server reads only: the run's own copy of its tagged text,
-  the run document, the conversion job the story names (``batchJobId``), its chunks and tag reports, and the original **the
-  conversion job itself names** (``source_key``, or ``chapter_sources`` in conversion order). Only a **finished** conversion
-  is used: the job document of that ID, of this project, an ID-converter batch, completed. While the story names none, or a
-  conversion that is not finished, nothing is decided and nothing is written. No other conversion or original is ever put
-  in place of a missing one. ``bind`` recomputes every digest from that content, so a digest field a browser can write is
-  never trusted alone.
+  the run job's ``rc3_provenance`` (review H-1, option (i): the conversion, a copy of the original it recorded and the
+  text's digest, fixed by the server at submit), the conversion job that record names, its chunks and tag reports, and
+  the original **the conversion job itself names** (``source_key``, or ``chapter_sources`` in conversion order). Only a
+  **finished** conversion is used: the job document of that ID, of this project, an ID-converter batch, completed, whose
+  own ``rc3_original`` is the record's. ``idConverter/data`` and the run document's ``source``, which pages write, are
+  never read for it. A run with no such record (submitted before H-1, or naming no usable conversion), a conversion not
+  finished, and anything that does not agree with the record (the run's text, the conversion's record, the original read
+  now) leave the run unbound, with nothing written. No other conversion or original is ever put in place of a missing
+  one. ``bind`` recomputes every digest from that content. Which conversion the record names is still the page's choice
+  at submit, from a field clients can write (blocker B; see ``BINDINGS_TRUSTED``).
 - **Where it is kept.** ``projects/{p}/rc3Runs/{runId}/textBinding/v1``, created once (Firestore ``create``). An equal
   document already there is left as it is; a different one is kept and the conflict logged, never overwritten. The run
   document is never written here.
-- **What is written.** Every verdict made from complete reads of a finished conversion, verified or refused
-  (``NOT_SPAN_TAGGED``, ``REPAIR_MODE``, ``STORY_CHANGED``, ``ORIGINAL_DIGEST``, ``PART_NOT_FOUND``, ``AMBIGUOUS_PART`` …):
-  facts that will not change. An object
-  S3 says does not exist (``NoSuchKey``), or one whose content cannot be read as text or JSON, is a missing input and goes
-  to ``bind`` as missing. A binding larger than ``MAX_BYTES`` is written as ``unverified`` / ``TOO_LARGE`` with its size,
-  without its map and fingerprints (owner decision 2), never cut.
-- **What is not written.** Any other S3 error (network, permission, throttling), any Firestore error, a story that names
-  no finished conversion, and a run past its time. They leave no document.
+- **What is written.** Every verdict made from complete reads of a finished conversion that agree with the run's record,
+  verified or refused (``NOT_SPAN_TAGGED``, ``REPAIR_MODE``, ``REPORT_INCOMPLETE``, ``RESTORE_FAILED``,
+  ``ORIGINAL_MISMATCH``, ``PART_NOT_FOUND``, ``AMBIGUOUS_PART`` …): facts that will not change. Since H-1, ``bind`` is given
+  the record's own revision and digest, so ``STORY_UNKNOWN``, ``STORY_CHANGED``, ``TAGGED_DIGEST``, ``ORIGINAL_DIGEST``
+  and ``CHAPTERS_CHANGED`` are no longer reached. A chunk or tag report that S3 says does not exist (``NoSuchKey``), or
+  whose content cannot be read as text or JSON, is a missing input and goes to ``bind`` as missing; an original that is
+  missing or unreadable is not the recorded one, and leaves the run unbound. A binding larger than ``MAX_BYTES`` is written
+  as ``unverified`` / ``TOO_LARGE`` with its size, without its map and fingerprints (owner decision 2), never cut.
+- **What is not written.** Any other S3 error (network, permission, throttling), any Firestore error, a run with no
+  whole server record or one that does not agree with it, a conversion not finished, and a run past its time. They leave
+  no document.
 - **Time.** The whole of it has ``TIMEOUT_SECONDS`` (``asyncio.timeout``, the same on Python 3.11 and 3.12). Reads and the
   binding stop at ``TIMEOUT_SECONDS - WRITE_RESERVE``; a write is begun only with at least ``MIN_WRITE_SECONDS`` left, and
   is stopped at the limit. A write Firestore has already applied cannot be undone by the client: a commit sent in time can
@@ -72,7 +79,7 @@ from botocore.exceptions import ClientError
 
 from app.config import get_settings
 from app.core import rc3_step3_text_context as text_context
-from app.models.job import JobStatus, JobType
+from app.models.job import JobStatus, JobType, rc3_original_problem
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.services.s3 import get_id_converter_chunk_key
 
@@ -401,9 +408,16 @@ TRUSTED, UNKNOWN = "verified", "unknown"
 # - identities cannot be forged;
 # - a conversion's chunks and tag reports can come only from the backend;
 # - the conversion and the story revision U3 binds a run against are fixed on the server for that run, not read from
-#   documents a client can write (``idConverter/data.batchJobId`` and ``sourceRevision``, the run's ``source``): today
-#   a client who changes them can plant a lasting refusal, or, with a second conversion of the project, turn a refusal
-#   into a verified binding (review 1 of the blockers round, H-1);
+#   documents a client can write (review 1 of the blockers round, H-1). Option (i) does this in code from the submit
+#   on: U3 binds against the run job's ``rc3_provenance`` and the conversion job's ``rc3_original``, never
+#   ``idConverter/data`` or the run's ``source``, and changing those after the submit changes nothing. Two things it
+#   does not do (review of H-1, M-1):
+#     - those two records are job documents, so this holds only once the rules above (R1) keep clients out of
+#       ``job_queue``;
+#     - which conversion a run names is still the page's choice, read from ``idConverter/data.batchJobId``, a field any
+#       client can write until design B (or narrower rules) makes it owner- or server-only (blocker B). Changed before
+#       the page submits, it can still name another conversion of the project: a false verified or a refusal kept for
+#       that run, as C2 and C3 were, only earlier;
 # - every binding written before the rules were closed has been deleted on that project: one planted earlier would
 #   otherwise read as verified for good.
 # Until then a binding may have been written, or steered, by anyone, so every binding reads as unknown.
@@ -576,22 +590,87 @@ async def _origin(job: Any, lane: _Lane) -> dict[str, Any] | None:
     return None
 
 
+def _is_digest(value: Any) -> bool:
+    return isinstance(value, str) and bool(text_context.DIGEST.fullmatch(value))
+
+
+def _original_problem(original: Any) -> str | None:
+    """Why ``original`` is not a well-formed ``rc3_original`` (the conversion worker's record); None when it is. The one
+    check the Script submit uses too (``app.models.job.rc3_original_problem``)."""
+    return rc3_original_problem(original)
+
+
+def _provenance_problem(provenance: Any) -> str | None:
+    """Why ``provenance`` (the run job's ``rc3_provenance``, fixed by the server at submit) is not a whole record of the
+    run's source; None when it is."""
+    if not isinstance(provenance, dict):
+        return "the run has no server record of its source"
+    conversion_id = provenance.get("conversionJobId")
+    if not isinstance(conversion_id, str) or not conversion_id:
+        return "the run's record names no conversion"
+    if not _is_digest(provenance.get("textDigest")):
+        return "the run's record has no text digest"
+    problem = _original_problem(provenance.get("original"))
+    return f"the run's record has {problem}" if problem else None
+
+
+def _revision(original: dict[str, Any]) -> str:
+    """The story revision of a recorded original, as the page computes ``sourceRevision`` and as ``bind`` checks it."""
+    if original["kind"] == text_context.FILE:
+        return original["digest"]
+    return text_context.text_digest("chapters:" + ",".join(c["id"] for c in original["chapters"]))
+
+
+def _origin_problem(origin: Any, original: dict[str, Any]) -> str | None:
+    """Why the original read now is not, text for text, the one the conversion recorded; None when it is."""
+    if not isinstance(origin, dict) or origin.get("kind") != original["kind"]:
+        return "the original read now is not of the recorded kind"
+    if original["kind"] == text_context.FILE:
+        text = origin.get("text")
+        if not isinstance(text, str) or text_context.text_digest(text) != original["digest"]:
+            return "the original read now is not the one the conversion read"
+        return None
+    chapters, recorded = origin.get("chapters"), original["chapters"]
+    if not isinstance(chapters, list) or len(chapters) != len(recorded) or not all(
+            isinstance(got, dict) and got.get("id") == want["id"] and isinstance(got.get("text"), str)
+            and text_context.text_digest(got["text"]) == want["digest"] for got, want in zip(chapters, recorded)):
+        return "the chapters read now are not the ones the conversion read"
+    return None
+
+
 async def _prepare(job: Any, text: str, split: str, id_converter_doc: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]] | None:
-    """``(document, conversion)`` to write, or None when there is nothing to bind (no run document)."""
+    """``(document, conversion)`` to write, or None when there is nothing to bind.
+
+    Review H-1, option (i): what the run is bound against is the run job's own record, fixed by the server at submit
+    (``job.rc3_provenance``: the conversion, a copy of the original that conversion recorded, the text's digest), and the
+    conversion job it names. Never ``id_converter_doc`` (``idConverter/data``) and never the run document's ``source``,
+    which pages write: ``id_converter_doc`` stays in the signature for the worker and is not read here, and of the run
+    document only its existence counts. A record that is missing, incomplete or malformed, or anything that does not
+    agree with it (the run's text, the conversion's own record, the original read now), leaves the run unbound with
+    nothing written, so no refusal can be planted through any of them.
+    """
     run = await get_rc3_run_service().get_run(job.project_id, job.id)
     if not run:
         logger.warning(f"[RC3-BINDING] {job.id}: no run document; nothing is bound")
         return None
-    source = run.get("source") or {}
-    batch_job_id = id_converter_doc.get("batchJobId")
-    if not isinstance(batch_job_id, str) or not batch_job_id:
-        # No conversion named (none yet, or Step 1 is being redone): nothing to decide now, and never another job.
-        logger.warning(f"[RC3-BINDING] {job.id}: the story names no conversion; nothing is bound")
+    provenance = getattr(job, "rc3_provenance", None)
+    problem = _provenance_problem(provenance)
+    if problem:
+        # A run submitted before H-1, or by a page that named no usable conversion: never bound, and no other job used.
+        logger.warning(f"[RC3-BINDING] {job.id}: {problem}; nothing is bound")
+        return None
+    batch_job_id, original = provenance["conversionJobId"], provenance["original"]
+    if not isinstance(text, str) or text_context.text_digest(text) != provenance["textDigest"]:
+        logger.warning(f"[RC3-BINDING] {job.id}: the run's text is not the one submitted; nothing is bound")
         return None
     conversion_job = await get_job_queue_service().get_job(batch_job_id)
     why = _not_usable(conversion_job, batch_job_id, job.project_id)
     if why:
         logger.warning(f"[RC3-BINDING] {job.id}: conversion {batch_job_id}: {why}; nothing is bound")
+        return None
+    if getattr(conversion_job, "rc3_original", None) != original:
+        logger.warning(f"[RC3-BINDING] {job.id}: conversion {batch_job_id}: its record of the original is not the one "
+                       "the run was submitted against; nothing is bound")
         return None
     if conversion_job.tagging_mode == text_context.SPAN_MODE:
         lane = _Lane(_pool())
@@ -599,12 +678,16 @@ async def _prepare(job: Any, text: str, split: str, id_converter_doc: dict[str, 
             conversion, origin = await _all([_conversion(conversion_job, lane), _origin(conversion_job, lane)])
         finally:
             lane.close()
+        problem = _origin_problem(origin, original)
+        if problem:
+            logger.warning(f"[RC3-BINDING] {job.id}: conversion {batch_job_id}: {problem}; nothing is bound")
+            return None
     else:  # ``bind`` refuses it on its mode alone: no chunk and no original is read
         conversion, origin = {"mode": conversion_job.tagging_mode, "chunks": []}, None
+    revision = _revision(original)
     verdict = await asyncio.to_thread(
-        text_context.bind, project_id=job.project_id, run_text=text, run_text_digest=source.get("textDigest"),
-        run_source_revision=source.get("sourceRevision"), split=split, story_revision=id_converter_doc.get("sourceRevision"),
-        conversion=conversion, origin=origin)
+        text_context.bind, project_id=job.project_id, run_text=text, run_text_digest=provenance["textDigest"],
+        run_source_revision=revision, split=split, story_revision=revision, conversion=conversion, origin=origin)
     meta = {"conversion": {"jobId": batch_job_id, "mode": conversion["mode"]}, "writer": WRITER}
     document = {**verdict, **meta}
     size = len(json.dumps(document, ensure_ascii=False, sort_keys=True).encode("utf-8"))
