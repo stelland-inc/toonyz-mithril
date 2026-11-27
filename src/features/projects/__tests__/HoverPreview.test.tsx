@@ -43,8 +43,10 @@ const props: ProjectItemProps = {
   onDelete: vi.fn(),
 };
 
+let cardProps: ProjectItemProps = props;
+
 function Card() {
-  const hover = useHoverPreview(props);
+  const hover = useHoverPreview(cardProps);
   return (
     <div data-testid="card" {...hover}>
       card
@@ -71,6 +73,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
+  cardProps = props;
 });
 
 describe('HoverPreview', () => {
@@ -117,5 +120,31 @@ describe('HoverPreview', () => {
     fireEvent.scroll(window);
     vi.useRealTimers();
     await waitFor(() => expect(preview()).toBeNull(), { timeout: 400 });
+  });
+});
+
+describe('HoverPreview — delete is unavailable (D-4)', () => {
+  it('shows Delete disabled, with the reason, and never calls it', () => {
+    cleanup();
+    const onDelete = vi.fn();
+    cardProps = { ...props, onDelete, deleteUnavailable: true };
+    render(
+      <HoverPreviewProvider>
+        <Card />
+      </HoverPreviewProvider>,
+    );
+    fireEvent.mouseEnter(screen.getByTestId('card'));
+    act(() => vi.advanceTimersByTime(450));
+    const button = screen.getByTitle(t('mithril_projects_delete_unavailable')) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(screen.queryByTitle(t('mithril_projects_action_delete'))).toBeNull();
+    fireEvent.click(button);
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  it('keeps Delete as before when it is available', () => {
+    fireEvent.mouseEnter(screen.getByTestId('card'));
+    act(() => vi.advanceTimersByTime(450));
+    expect((screen.getByTitle(t('mithril_projects_action_delete')) as HTMLButtonElement).disabled).toBe(false);
   });
 });

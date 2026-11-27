@@ -36,6 +36,16 @@ export interface ProjectMetadata {
   seriesId?: string;
   /** Set by `copyProject` (#978). Missing = an original project. */
   copiedFromProjectId?: string;
+  /**
+   * A copy's progress (D-4). `'copying'` while it is made, `'ready'` once it is complete, `'failed'` when it
+   * could not be finished. Missing = an original project, or a copy made before this field. Only a missing or
+   * `'ready'` value is a valid project; the others are hidden and never opened (`isUnfinishedOrArchivedProject`).
+   */
+  copyStatus?: 'copying' | 'ready' | 'failed';
+  /** Set (server time) when the project is archived: today only a failed copy. Archived projects are hidden. */
+  archivedAt?: Timestamp;
+  /** Why a copy failed, for checking (short). */
+  copyError?: string;
   createdAt: Timestamp;
   updatedAt: Timestamp;
   currentStage: number;
