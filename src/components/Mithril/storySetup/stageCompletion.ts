@@ -34,3 +34,21 @@ export function stageCompletionRule(
     return undefined;
   };
 }
+
+/**
+ * #1070: why Next is off, or null. Story setup's own block wins; then the RC3 Script step is held until the project
+ * has a usable approved script; else whatever the stage on screen reported.
+ */
+export function rc3NextBlock(facts: {
+  /** Story setup's block text; pass it only while Story setup is on screen. */
+  setupText: string | null;
+  onRc3ScriptStep: boolean;
+  scriptDone: boolean;
+  /** The text shown while the script is not approved. */
+  needsApprovalText: string;
+  stageReason: string | null;
+}): string | null {
+  if (facts.setupText) return facts.setupText;
+  if (facts.onRc3ScriptStep && !facts.scriptDone) return facts.needsApprovalText;
+  return facts.stageReason;
+}

@@ -4195,11 +4195,9 @@ export const TRANSLATIONS = {
   rc3_fidelity_title_stale: { ko: "원작 지키기 (이전 이야기로 만든 기준이라 지금은 쓰이지 않음)", en: "Stay true to the original (saved for an earlier story, not in use)" },
   rc3_fidelity_modal_title: { ko: "원작 지키기", en: "Stay true to the original" },
   rc3_fidelity_open: { ko: "설정", en: "Set up" },
-  rc3_screenplay_meta: { ko: "장면 {scenes} · {lines}줄", en: "{scenes} scenes · {lines} lines" },
   rc3_screenplay_duration: { ko: "약 {n}초", en: "~{n} sec" },
   rc3_screenplay_voiceover: { ko: "내레이션", en: "V.O." },
   rc3_screenplay_unknown_speaker: { ko: "화자 미상", en: "Unknown speaker" },
-  rc3_screenplay_end: { ko: "끝", en: "End" },
   rc3_fidelity_stale_story: { ko: "저장된 기준은 이전 이야기로 만든 것이라, 이 이야기의 대본에는 쓰이지 않습니다.", en: "The saved lines and scenes were made for an earlier story, so they aren't used for this story's script." },
   rc3_fidelity_stale_part: { ko: "저장된 기준은 이 부분의 이전 원문으로 만든 것이라, 지금 대본에는 쓰이지 않습니다.", en: "The saved lines and scenes were made for an earlier version of this part's text, so they aren't used for this script." },
   rc3_fidelity_stale_unverified: { ko: "저장된 기준이 지금 이야기의 것인지 확인할 수 없어, 대본에 쓰이지 않습니다.", en: "The saved lines and scenes can't be matched to the current story, so they aren't used for this script." },
@@ -5522,6 +5520,10 @@ export const TRANSLATIONS = {
   rc3_version_earlier: { ko: "이전 버전", en: "Earlier versions" },
   rc3_view_review: { ko: "검토", en: "Review" },
   rc3_nav_edited: { ko: "직접 고친 샷", en: "Edited by you" },
+  rc3_script_review_tab: { ko: "대본확인 및 수정", en: "Review and edit" },
+  rc3_script_row_label: { ko: "장면 {s} · {n}", en: "Scene {s} · {n}" },
+  rc3_script_story_go_review: { ko: "대본확인 및 수정에서 대본을 승인하세요", en: "Approve the script in Review and edit" },
+  rc3_script_next_needs_approval: { ko: "대본 승인 후 다음 단계로 이동할 수 있습니다.", en: "Approve the script to go to the next step." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

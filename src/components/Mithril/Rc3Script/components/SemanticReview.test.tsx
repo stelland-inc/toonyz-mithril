@@ -54,6 +54,8 @@ function show(reviews: Rc3SemanticReview[] | null, run = readyRun(), layout: "wo
       <RunDetail run={run} onApprove={vi.fn().mockResolvedValue(undefined)} projectId="p1" layout={layout} />
     </LanguageProvider>
   );
+  // #1070: in the workspace the approve button is under the lines.
+  if (layout === "workspace") fireEvent.click(screen.getByRole("button", { name: t("rc3_script_review_tab"), pressed: false }));
 }
 const section = () => screen.queryByTestId("rc3-semantic-review");
 const startButton = () => screen.queryByTestId("rc3-semantic-review-start");

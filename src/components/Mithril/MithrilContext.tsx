@@ -346,6 +346,8 @@ interface MithrilContextProps {
   isStageLocked: (stageId: number) => boolean;
   /** Audit F9: the step bar's done rule (see storySetup/stageCompletion.ts); undefined for the old workflow. */
   isStageComplete: ((stageId: number) => boolean | undefined) | undefined;
+  /** #1070: the project has an approved RC3 script that is not outdated; the Script step holds Next without it. */
+  rc3ScriptDone: boolean;
   /** Audit F8 (RC3): RC3 Story setup reports whether a settings change is saving or failed; the gate reads it. */
   setStorySetupSaveState: (state: StorySetupSaveState) => void;
   /** Live status of the applied story (`idConverter/data`), or null when there is none. */
@@ -2939,6 +2941,8 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   const goToNextStage = useCallback(() => {
     // Leaving Story setup follows the same gate as the rail: no way around it.
     if (currentStage === storySetupStageId && storySetupBlock !== null) return;
+    // #1070: the Script step is left only with an approved script.
+    if (getStageConfig(projectType, currentStage, uiMode)?.component === "Rc3ScriptStep" && !rc3ScriptDone) return;
     // Character (3, tool-only — see CHARACTER_HUB_PROJECT_TYPES) gets a
     // dedicated Next behavior instead of the generic raw-array-walk fallback
     // below: first visit, detour through Item (5) then Background (6) before
@@ -2974,7 +2978,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     if (rawIdx === -1) return;
     const next = allStages.slice(rawIdx + 1).find(s => pipelineStageIds.includes(s.id));
     if (next) setCurrentStage(next.id);
-  }, [currentStage, pipelineStageIds, setCurrentStage, projectType, uiMode, storySetupStageId, storySetupBlock]);
+  }, [currentStage, pipelineStageIds, setCurrentStage, projectType, uiMode, storySetupStageId, storySetupBlock, rc3ScriptDone]);
 
   const goToPreviousStage = useCallback(() => {
     const idx = pipelineStageIds.indexOf(currentStage);
@@ -3054,6 +3058,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         storySetupBlock,
         isStageLocked,
         isStageComplete,
+        rc3ScriptDone,
         setStorySetupSaveState,
         storySetupStatus: storySetupSnapshot.status,
         storySourceDigests,

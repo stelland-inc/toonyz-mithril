@@ -23,6 +23,7 @@ import type { Rc3Run } from "../services/firestore/types";
 import { useRc3Glossary } from "./hooks/useRc3Glossary";
 import { useRc3ScriptOrchestrator, type Rc3ScriptJobUpdate } from "./hooks/useRc3ScriptOrchestrator";
 import { RunDetail } from "./components/RunDetail";
+import { rc3NextBlock } from "../storySetup/stageCompletion";
 import {
   applySavedBrief,
   applySetupToForm,
@@ -75,6 +76,9 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     storySourceState,
     storySetupStatus,
     projectType,
+    goToNextStage,
+    rc3ScriptDone,
+    nextStageBlockedReason,
   } = useMithril();
   const { currentProjectId } = useProject();
   const glossary = useRc3Glossary(currentProjectId);
@@ -581,6 +585,14 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   );
 
   if (!nested) {
+    // #1070: the same reason the header Next reads.
+    const nextBlockedReason = rc3NextBlock({
+      setupText: null,
+      onRc3ScriptStep: true,
+      scriptDone: rc3ScriptDone,
+      needsApprovalText: t("rc3_script_next_needs_approval"),
+      stageReason: nextStageBlockedReason,
+    });
     return (
       <div
         className={cn(
@@ -613,6 +625,8 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
             banner={outdatedNotice}
             focusBeatId={focusBeat?.runId === selectedRun.id ? focusBeat.beatId : null}
             onFocusDone={clearFocusBeat}
+            onNext={goToNextStage}
+            nextBlockedReason={nextBlockedReason}
           />
         ) : (
           <div className="min-w-0 [grid-area:center]">{emptyState}</div>

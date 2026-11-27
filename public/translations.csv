@@ -4203,11 +4203,9 @@ rc3_fidelity_restore_failed,되돌리지 못했습니다,,Could not put the line
 rc3_fidelity_title_stale,원작 지키기 (이전 이야기로 만든 기준이라 지금은 쓰이지 않음),,"Stay true to the original (saved for an earlier story, not in use)"
 rc3_fidelity_modal_title,원작 지키기,,Stay true to the original
 rc3_fidelity_open,설정,,Set up
-rc3_screenplay_meta,장면 {scenes} · {lines}줄,,{scenes} scenes · {lines} lines
 rc3_screenplay_duration,약 {n}초,,~{n} sec
 rc3_screenplay_voiceover,내레이션,,V.O.
 rc3_screenplay_unknown_speaker,화자 미상,,Unknown speaker
-rc3_screenplay_end,끝,,End
 rc3_fidelity_stale_story,"저장된 기준은 이전 이야기로 만든 것이라, 이 이야기의 대본에는 쓰이지 않습니다.",,"The saved lines and scenes were made for an earlier story, so they aren't used for this story's script."
 rc3_fidelity_stale_part,"저장된 기준은 이 부분의 이전 원문으로 만든 것이라, 지금 대본에는 쓰이지 않습니다.",,"The saved lines and scenes were made for an earlier version of this part's text, so they aren't used for this script."
 rc3_fidelity_stale_unverified,"저장된 기준이 지금 이야기의 것인지 확인할 수 없어, 대본에 쓰이지 않습니다.",,"The saved lines and scenes can't be matched to the current story, so they aren't used for this script."
@@ -5538,3 +5536,7 @@ rc3_stage_find_other,{who}: 배치에서 확인할 점이 있습니다.,,{who}: 
 rc3_version_earlier,이전 버전,,Earlier versions
 rc3_view_review,검토,,Review
 rc3_nav_edited,직접 고친 샷,,Edited by you
+rc3_script_review_tab,대본확인 및 수정,,Review and edit,,,,,,
+rc3_script_row_label,장면 {s} · {n},,Scene {s} · {n},,,,,,
+rc3_script_story_go_review,대본확인 및 수정에서 대본을 승인하세요,,Approve the script in Review and edit,,,,,,
+rc3_script_next_needs_approval,대본 승인 후 다음 단계로 이동할 수 있습니다.,,Approve the script to go to the next step.,,,,,,
