@@ -471,8 +471,9 @@ def test_what_was_read_is_whole_or_refused():
     assert code(db.plan, request, stored=floats) == "HISTORY"
 
 
-def size_by_hand(value):
-    """Firestore's rule, written a second time."""
+def size_by_hand(value, empty=1):
+    """Firestore's documented rule, written a second time, and ``empty`` bytes for each empty list or map: 1 as the emulator
+    counts it (S25-1, phase 2.5a); 0 is the documented rule alone."""
     total, todo = 0, [value]
     while todo:
         x = todo.pop()
@@ -481,36 +482,209 @@ def size_by_hand(value):
         elif isinstance(x, str):
             total += 1 + sum(1 if c < "\x80" else 2 if c < "ࠀ" else 3 if c < "\U00010000" else 4 for c in x)
         elif isinstance(x, dict):
+            total += 0 if x else empty
             for k, inner in x.items():
                 todo += [k, inner]
         elif isinstance(x, list):
+            total += 0 if x else empty
             todo += x
         else:
             total += 8
     return total
 
 
-def test_case_8_a_document_is_counted_as_firestore_counts_it():
-    """The example of Firestore's documentation, and 200 documents against the rule written a second time. That the rule is
-    Firestore's own is phase 2's to show, on the emulator and then on Firestore."""
-    example = {"type": "Personal", "done": False, "priority": 1, "description": "Learn Cloud Firestore"}
-    assert store.document_size("users/jeff/tasks/my_task_id", example) == 147
-    rng = random.Random(8)
+def name_by_hand(path):
+    return sum(len(part.encode("utf-8")) + 1 for part in path.split("/")) + 16
+
+
+def fields_by_hand(data, empty=1):
+    """A document's fields: each name and each value. The fields are not a map value of their own."""
+    return sum(size_by_hand(k, empty) + size_by_hand(v, empty) for k, v in data.items())
+
+
+def documented(path, data):
+    """A document as Firestore's documentation counts it, an empty list or map as nothing: the planner's count before
+    phase 2.5a."""
+    return name_by_hand(path) + fields_by_hand(data, empty=0) + 32
+
+
+def empties(value):
+    """The empty lists and maps in a value, at every depth."""
+    if isinstance(value, dict):
+        return sum(empties(v) for v in value.values()) if value else 1
+    if isinstance(value, list):
+        return sum(empties(v) for v in value) if value else 1
+    return 0
+
+
+def empties_of(data):
+    """The empty lists and maps in a document's fields (a document of no fields is not an empty map)."""
+    return sum(empties(v) for v in data.values())
+
+
+def generated(rng, emptied, depth=4):
+    """A document's fields of every kind, its lists and maps of 0 to 4 values (``emptied``) or of 1 to 4."""
     words = ["", "a", "나린", "é", "😀", "x" * 300, "가" * 100]
+    least = 0 if emptied else 1
 
     def value(depth):
         kind = rng.randint(0, 6 if depth else 4)
         return {0: rng.choice(words), 1: None, 2: rng.random() < 0.5, 3: rng.randint(-9, 2**40), 4: rng.choice(words)}.get(
-            kind) if kind < 5 else [value(depth - 1) for _ in range(rng.randint(0, 4))] if kind == 5 else {
-            rng.choice(words) + str(i): value(depth - 1) for i in range(rng.randint(0, 5))}
+            kind) if kind < 5 else [value(depth - 1) for _ in range(rng.randint(least, 4))] if kind == 5 else {
+            rng.choice(words) + str(i): value(depth - 1) for i in range(rng.randint(least, 5))}
 
+    return {f"f{k}": value(depth) for k in range(rng.randint(0, 6))}
+
+
+def test_case_8_a_document_is_counted_as_firestore_counts_it():
+    """The example of Firestore's documentation, and 200 documents against the rule written a second time (with its empty
+    lists and maps at 1 byte each, phase 2.5a). That the rule is Firestore's own is phase 2's to show, on the emulator and
+    then on Firestore."""
+    example = {"type": "Personal", "done": False, "priority": 1, "description": "Learn Cloud Firestore"}
+    assert store.document_size("users/jeff/tasks/my_task_id", example) == 147
+    rng = random.Random(8)
+    with_empties = 0
     for i in range(200):
-        data = {f"f{k}": value(4) for k in range(rng.randint(0, 6))}
+        data = generated(rng, emptied=True)
         path = f"projects/p{i}/rc3Characters/chr_{i}"
         name = len("projects") + 1 + len(f"p{i}") + 1 + len("rc3Characters") + 1 + len(f"chr_{i}") + 1 + 16
-        assert store.document_size(path, data) == name + size_by_hand(data) + 32
+        assert name == name_by_hand(path)
+        assert store.document_size(path, data) == name + fields_by_hand(data) + 32
+        assert store.document_size(path, data) == documented(path, data) + empties_of(data)
+        with_empties += empties_of(data) > 0
+    assert with_empties > 50  # the rule is asked of many documents that hold empty lists and maps
     assert store.value_size({"t": datetime(2026, 11, 25)}) == 2 + 8
     assert code(store.value_size, {"t": object()}) == "STORED"
+
+
+# --- phase 2.5a (owner decision 2026-11-26, finding S25-1): an empty list or map counts 1 byte, as the emulator counts it --
+# The emulator half (its own count, measured) is in test_rc3_step3_store_emulator.py.
+
+DOC = "users/jeff/tasks/my_task_id"  # Firestore's documented example: a name of 44 bytes
+
+
+def test_s25_1_an_empty_list_and_an_empty_map_count_one_byte_each():
+    assert store.value_size([]) == 1 and store.value_size({}) == 1
+    assert name_by_hand(DOC) == 44
+    assert store.document_size(DOC, {"a": []}) == store.document_size(DOC, {"a": {}}) == 44 + 2 + 1 + 32
+    assert store.document_size(DOC, {"a": []}) == store.document_size(DOC, {"a": None})  # as much as a null
+    assert store.leaves({"a": []}) == store.leaves({"a": {}}) == 1  # the field count is as it was
+
+
+def test_s25_1_nested_empty_lists_and_maps_count_alike_at_every_depth():
+    assert store.value_size([{}]) == 1  # a list holding an empty map: the map's byte; the list holds something
+    assert store.value_size({"b": []}) == store.value_size({"b": {}}) == 2 + 1
+    assert store.value_size({"a": {"b": {"c": []}}}) == 2 + 2 + 2 + 1
+    assert store.value_size([{}, {"k": []}, {"k": {}}, {"k": "x"}]) == 1 + 3 + 3 + 4
+    deep = []
+    for i in range(20):  # 20 maps deep, Firestore's most, an empty list at the bottom
+        deep = {f"k{i % 10}": deep}
+    assert store.value_size(deep) == 20 * 3 + 1 and empties(deep) == 1
+    assert store.leaves({"a": [], "b": {}, "c": [{}], "d": {"e": []}}) == 4  # each empty one is one field, as before
+
+
+def test_s25_1_lists_and_maps_that_hold_something_count_as_before():
+    """Firestore's documented rule, unchanged: a list or a map that holds something is what it holds."""
+    assert store.value_size(["x"]) == 2 and store.value_size(["a", "b"]) == 4
+    assert store.value_size({"b": "x"}) == 4 and store.value_size({"a": {"b": "x"}}) == 2 + 4
+    assert store.value_size([1, 1.5, None, True, "가"]) == 8 + 8 + 1 + 1 + 4
+    rng = random.Random(25)
+    for i in range(200):  # 200 documents with no empty list or map: the documented rule to the byte
+        data = generated(rng, emptied=False)
+        path = f"series/s{i}/rc3Items/itm_{i}/versions/{i:06d}"
+        assert empties_of(data) == 0 and store.document_size(path, data) == documented(path, data)
+
+
+def test_s25_1_many_empty_lists_and_maps_add_up():
+    base = store.document_size(DOC, {"pad": ""})
+    for n in (1, 2, 10, 361, 1025, 1026, 1806):
+        data = {"pad": "", "e": [{} for _ in range(n)]}
+        assert store.document_size(DOC, data) == base + 2 + n  # the name "e", and 1 byte for each empty map in its list
+        assert store.document_size(DOC, data) - documented(DOC, data) == n == empties_of(data)
+    mixed = {f"a{i}": [] for i in range(10)} | {f"m{i}": {} for i in range(10)} | {"l": [{"x": []}, {}], "w": "x"}
+    assert empties_of(mixed) == 22 and store.document_size(DOC, mixed) == documented(DOC, mixed) + 22
+    assert store.history_size(PROJECT, KEY, {"head": None, "versions": [], "decisions": []}, [
+        {"path": DOC, "data": mixed}, {"path": DOC + "x", "data": {"e": [{}] * 5}}]) == (
+        documented(DOC, mixed) + 22 + documented(DOC + "x", {"e": [{}] * 5}) + 5)  # a history is its documents
+
+
+def test_s25_1_the_lines_count_each_empty_list_or_map():
+    """At each line a document is held to (the machines' 500 KB, the people's 700 KB, and Firestore's edge for what closes
+    and for a settle), a document of 1,100 empty maps and a word is written at exactly the line as the planner now counts
+    it, and refused one byte beyond; by the documented count it is 1,100 bytes smaller. The lines themselves are as decided."""
+    assert (LIMITS.document_machine, LIMITS.document, store.FIRESTORE_DOCUMENT - KB - 1) == (512_000, 716_800, 1_047_551)
+    path = store.version_path(PROJECT, KEY, 2)
+    many = [{} for _ in range(1100)]
+    edge = store.FIRESTORE_DOCUMENT - KB - 1
+    for kind, by, settles, rule, line in (("change", MODEL, False, "DOCUMENT_SIZE", LIMITS.document_machine),
+                                          ("change", OWNER, False, "DOCUMENT_SIZE", LIMITS.document),
+                                          ("approve", OWNER, False, "FIRESTORE_LIMIT", edge),
+                                          ("discard", OWNER, False, "FIRESTORE_LIMIT", edge),
+                                          ("change", OWNER, True, "FIRESTORE_LIMIT", edge)):
+        def write(n):
+            return [{"op": "set", "path": path, "data": {"e": many, "f": "x" * n}}]
+
+        n = line - store.document_size(path, write(0)[0]["data"])
+        assert store.document_size(path, write(n)[0]["data"]) == line == documented(path, write(n)[0]["data"]) + 1100
+        store._require_documents(kind, by, write(n), {}, LIMITS, settles)
+        err = refused(store._require_documents, kind, by, write(n + 1), {}, LIMITS, settles)
+        assert (err.code, err.detail) == (rule, {"field": path, "limit": line, "value": line + 1}), (kind, by, settles)
+
+
+def many_empties_at_the_line(chars=285):
+    """A record whose pending version holds 1,106 empty lists and maps, more than the 1,025 bytes Firestore's edge keeps
+    under 1 MiB, with a conflict whose settle by the owner is exactly at that edge, room for what closes included."""
+    content = spread(1100, chars)
+    line = store.FIRESTORE_DOCUMENT - KB - 1
+
+    def made_with(filler):
+        grown = Grown(content)
+        grown.edit(state("shared.eyes", "갈색", "갈색 머리"), suggest("behaviour.speech[+]", "x" * filler), by=MODEL).approve()
+        grown.edit(state("shared.eyes", "검은색", "검은 머리", "ep2"), by=MODEL)
+        return Db().put(grown.history)
+
+    first = made_with(1)
+    filler = 1 + line - needed(first, first.ask("change", ops=CHOOSE), "document") - room_of(first)[0]
+    db = made_with(filler)
+    assert needed(db, db.ask("change", ops=CHOOSE), "document") + room_of(db)[0] == line
+    return db, line
+
+
+def test_s25_1_decision_a_room_holds_on_a_record_of_many_empty_lists_and_maps():
+    """The case S25-1 found. A settle at Firestore's edge on a record whose pending version holds more empty lists and maps
+    than the room kept under 1 MiB: by the new count it is written at the edge and one byte beyond is refused, and the
+    approval and the discard after it stay within the edge. By the documented count, the planner would have let each of
+    these documents be as many bytes larger as it holds empties: past 1 MiB as the emulator counts it."""
+    db, line = many_empties_at_the_line()
+    planned = db.plan(db.ask("change", ops=CHOOSE))
+    assert planned["outcome"] == "write" and {n["code"] for n in planned["notes"]} >= {"SETTLED_BEYOND"}
+    version = next(w for w in planned["writes"] if "/versions/" in w["path"])
+    held = empties_of(version["data"])
+    assert held == 1106 and held > store.FIRESTORE_DOCUMENT - line == 1025
+    assert store.document_size(version["path"], version["data"]) == documented(version["path"], version["data"]) + held
+    assert line + held > store.FIRESTORE_DOCUMENT  # the documented count's widest settle, as the emulator counts it
+    for ops in (CHOOSE_AND_OVERRIDE, [op("choose", where="shared.eyes", reason="1화가 맞다!")]):  # one byte more, or many
+        err = refused(db.plan, db.ask("change", ops=ops))
+        assert (err.code, err.detail["limit"]) == ("FIRESTORE_LIMIT", line) and err.detail["value"] > line
+    db.commit(planned)
+    longest = unicodedata.normalize("NFD", words(1000, "각"))
+    for kind in ("approve", "discard"):
+        after = copy.deepcopy(db)
+        closed = after.plan(after.ask(kind, reason=longest), by="owner:" + OWNER_ID, at="2026-11-25T00:00:00.123456+09:00")
+        assert closed["outcome"] == "write", kind
+        for w in closed["writes"]:
+            assert store.document_size(w["path"], w["data"]) <= line, (kind, w["path"])
+            assert store.document_size(w["path"], w["data"]) == documented(w["path"], w["data"]) + empties_of(w["data"])
+
+
+def test_s25_1_firestores_documented_examples_are_counted_as_before():
+    """The documentation's task (147 bytes) and its sizes of each kind of value hold no empty list or map: unchanged."""
+    example = {"type": "Personal", "done": False, "priority": 1, "description": "Learn Cloud Firestore"}
+    assert store.document_size(DOC, example) == 147 == documented(DOC, example)
+    assert [store.value_size(v) for v in ("Learn Cloud Firestore", "Personal", False, None, 1, 1.5, datetime(2026, 11, 25))] == [
+        22, 9, 1, 1, 8, 8, 8]
+    assert store.value_size({"type": "Personal"}) == 5 + 9 and store.value_size(["Personal", 1]) == 9 + 8
+    assert store.document_size(DOC, {}) == 44 + 32  # a document of no fields: its name and 32 bytes, as before
 
 
 # --- a request: what it may say ------------------------------------------------------------------

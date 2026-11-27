@@ -23,6 +23,7 @@ import json
 import os
 import random
 import time
+import unicodedata
 import uuid
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
@@ -58,8 +59,11 @@ from tests.test_rc3_step3_store_plan import (
     conflicted,
     decidable,
     design,
+    documented,
+    empties_of,
     filled_to,
     made,
+    many_empties_at_the_line,
     sized,
     op,
     person,
@@ -639,13 +643,16 @@ async def test_a_failure_while_the_writes_are_staged_writes_none_of_them(monkeyp
 
 
 def _interfere(monkeypatch, client, change):
-    """Another writer's commit between the store's first plan and its first transaction; once only."""
-    real, pending = S.plan_request, []
+    """Another writer's commit between the store's first plan and its first transaction; once only. Since step 2.6 the
+    store plans in a planning thread, where no event loop runs: the commit is started on the test's loop from there
+    (``call_soon_threadsafe``), which runs it before the plan's own result reaches the loop."""
+    real, pending, started, loop = S.plan_request, [], [], asyncio.get_running_loop()
 
     def plan_then_another_commits(request, **given):
         planned = real(request, **given)
-        if not pending:
-            pending.append(asyncio.get_running_loop().create_task(change(client, planned)))
+        if not started:
+            started.append(True)
+            loop.call_soon_threadsafe(lambda: pending.append(loop.create_task(change(client, planned))))
         return planned
 
     monkeypatch.setattr(S, "plan_request", plan_then_another_commits)
@@ -1617,10 +1624,10 @@ async def written_at_the_line(db, request, by, client, store, clock):
     return stored, next(w["path"] for w in expected["writes"] if "/versions/" in w["path"]), result, twin
 
 
-def _generated(rng, i):
-    """Case 8: a document of the kinds Firestore holds, varied: maps and lists (never a list in a list, and none empty:
-    see the next test), words in three scripts and four-byte ones, whole and decimal numbers, true, false, none, times;
-    field names in two scripts."""
+def _generated(rng, i, emptied=False):
+    """Case 8: a document of the kinds Firestore holds, varied: maps and lists (never a list in a list; none empty, or with
+    ``emptied`` of 0 to 4 values, so that empty ones come at every depth: phase 2.5a), words in three scripts and four-byte
+    ones, whole and decimal numbers, true, false, none, times; field names in two scripts."""
     def name():
         return rng.choice(["k", "키", "field_", "이름"]) + str(rng.randrange(10**4))
 
@@ -1643,10 +1650,12 @@ def _generated(rng, i):
         if kind == "time":
             return datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=rng.randrange(10**15))
         if kind == "map":
-            return {name(): value(depth + 1) for _ in range(rng.randrange(1, 5))}
-        return [value(depth + 1, in_list=True) for _ in range(rng.randrange(1, 5))]
+            return {name(): value(depth + 1) for _ in range(rng.randrange(0 if emptied else 1, 5))}
+        return [value(depth + 1, in_list=True) for _ in range(rng.randrange(0 if emptied else 1, 5))]
 
     data = {name(): value(0) for _ in range(rng.randrange(1, 8))}
+    if emptied:  # and a list of up to 1,500 maps, empty or holding an empty list or map: past the 1,025 bytes of room too
+        data[name()] = [rng.choice([{}, {name(): []}, {name(): {}}]) for _ in range(rng.randrange(1, 1500))]
     data["pad"] = ""
     path = rng.choice([f"projects/p{i}/rc3Characters/chr_{i}", f"series/s{i}/rc3Items/itm_{i}/versions/{i:06d}",
                        f"projects/프로젝트{i}/rc3Characters/chr_{i}/decisions/{i:06d}"])
@@ -1687,23 +1696,29 @@ async def test_case_8_firestore_counts_a_document_as_the_planner_counts_it():
     assert (accepted, refused) == (100, 100)
 
 
+# --- phase 2.5a (owner decision 2026-11-26, finding S25-1): the planner counts an empty list or map 1 byte, as measured here
+
 EMPTIES = {"an empty list": ({"a": []}, 1), "two empty lists": ({"a": [], "b": []}, 2), "an empty map": ({"a": {}}, 1),
            "a list holding an empty map": ({"a": [{}]}, 1), "a map holding an empty list": ({"a": {"b": []}}, 1),
            "a map holding an empty map": ({"a": {"b": {}}}, 1), "ten empty lists": ({f"a{i}": [] for i in range(10)}, 10),
+           "five empty maps in a list": ({"a": [{}] * 5}, 5), "an empty list four maps deep": ({"a": {"b": {"c": {"d": []}}}}, 1),
+           "empty and full side by side": ({"a": [{}, {"k": "x"}, {"k": []}], "b": {}, "c": ["x"]}, 3),
+           "1,806 empty maps in a list": ({"a": [{} for _ in range(1806)]}, 1806),
            "a list of one word": ({"a": ["x"]}, 0), "a map of one word": ({"a": {"b": "x"}}, 0), "nothing more": ({}, 0)}
 
 
 @pytest.mark.asyncio
-async def test_case_8_the_emulator_counts_each_empty_list_or_map_as_one_byte_and_the_planner_as_none():
-    """Step 2.5 finding S25-1, pinned as measured (it is not decided here): the emulator counts every empty list and every
-    empty map as 1 byte, the planner's ``document_size`` as nothing (Firestore's documentation sums the values, and an
-    empty one has none). Containers that hold something agree to the byte. Which count a real Firestore keeps is case 21.
-    The planner is not changed in phase 2; this test makes any change of either count seen."""
+async def test_case_8_the_emulator_and_the_planner_count_each_empty_list_or_map_alike():
+    """Phase 2.5a (S25-1). Measured on the emulator by the longest pad it still accepts under 1 MiB: what it counts beyond
+    the planner is nothing, for every document here, empty lists and maps at every depth included. And each of them is,
+    by the planner, the documented count and 1 byte for each empty list or map (step 2.5 measured those bytes as the
+    emulator's beyond the documented count). Which count a real Firestore keeps is case 21."""
     client = make_client()
     path = "projects/p1/rc3Characters/chr_1/versions/000001"
-    measured = {}
-    for label, (data, _) in EMPTIES.items():
+    beyond = {}
+    for label, (data, held) in EMPTIES.items():
         data = {**data, "pad": ""}
+        assert empties_of(data) == held and P.document_size(path, data) == documented(path, data) + held, label
         low, high = 0, P.FIRESTORE_DOCUMENT
         while low < high:  # the longest pad the emulator accepts
             middle = (low + high + 1) // 2
@@ -1714,9 +1729,81 @@ async def test_case_8_the_emulator_counts_each_empty_list_or_map_as_one_byte_and
             except gexc.InvalidArgument:
                 high = middle - 1
         data["pad"] = "x" * low
-        measured[label] = P.FIRESTORE_DOCUMENT - P.document_size(path, data)  # what the emulator counts beyond the planner
-    print(f"\n[emulator] bytes the emulator counts beyond the planner: {measured}")
-    assert measured == {label: more for label, (_, more) in EMPTIES.items()}
+        beyond[label] = P.FIRESTORE_DOCUMENT - P.document_size(path, data)  # what the emulator counts beyond the planner
+    print(f"\n[emulator] bytes the emulator counts beyond the planner: {beyond}")
+    assert beyond == dict.fromkeys(EMPTIES, 0)
+
+
+@pytest.mark.asyncio
+async def test_case_8_with_empty_lists_and_maps_firestore_counts_a_document_as_the_planner_counts_it():
+    """Phase 2.5a: case 8 again, on 100 generated documents with empty lists and maps at every depth: each written at
+    exactly 1 MiB as the planner counts it (accepted) and one byte over (refused); what comes back is that size again."""
+    client = make_client()
+    rng = random.Random(25)
+    accepted = refused = held = past = 0
+    for i in range(100):
+        path, data = _generated(rng, i, emptied=True)
+        held, past = held + empties_of(data), past + (empties_of(data) > P.FIRESTORE_DOCUMENT - (P.FIRESTORE_DOCUMENT - P.KB - 1))
+        missing = P.FIRESTORE_DOCUMENT - P.document_size(path, data)
+        for extra, ok in ((0, True), (1, False)):
+            data["pad"] = "x" * (missing + extra)
+            assert P.document_size(path, data) == P.FIRESTORE_DOCUMENT + extra
+            try:
+                await client.document(path).set(data)
+                outcome = True
+            except gexc.InvalidArgument:
+                outcome = False
+            assert outcome is ok, (i, path, extra, empties_of(data))
+            accepted, refused = accepted + ok, refused + (not ok)
+        back = (await client.document(path).get()).to_dict()
+        assert P.document_size(path, back) == P.FIRESTORE_DOCUMENT and empties_of(back) == empties_of(data), (i, path)
+    print(f"\n[emulator] case 8 with {held} empty lists and maps ({past} documents of more than 1,025): {accepted} documents "
+          f"of exactly 1 MiB accepted, {refused} of one byte more refused")
+    assert (accepted, refused) == (100, 100) and held > 50_000 and past > 10
+
+
+@pytest.mark.asyncio
+async def test_s25_1_decision_a_room_holds_on_the_emulator_for_a_record_of_many_empty_lists_and_maps():
+    """Phase 2.5a, the case S25-1 found, on the emulator. The record's pending version holds 1,106 empty lists and maps,
+    more than the 1,025 bytes Firestore's edge keeps under 1 MiB. The owner's settle at that edge (planned with the owner
+    told, as phase 5 will; the Store tells no one yet, so it is written here as planned, not through the Store), and the
+    approval and the discard after it, are written to the emulator and kept as planned. For the widest document of each,
+    the emulator's count is the planner's to the byte: padded to exactly 1 MiB as the planner counts it, accepted; one byte
+    more, refused. The room under 1 MiB is the room the planner keeps."""
+    db, line = many_empties_at_the_line()
+    settled = db.plan(db.ask("change", ops=CHOOSE))  # Db plans with the owner told (owner_id), as phase 5 would
+    assert settled["outcome"] == "write" and "SETTLED_BEYOND" in {n["code"] for n in settled["notes"]}
+    after = copy.deepcopy(db)
+    after.commit(settled)
+    longest = unicodedata.normalize("NFD", words(1000, "각"))
+    closings = {kind: copy.deepcopy(after).plan(copy.deepcopy(after).ask(kind, reason=longest), by="owner:" + OWNER_ID,
+                                                at="2026-11-25T00:00:00.123456+09:00") for kind in ("approve", "discard")}
+    measured = {}
+    for label, before, planned in (("settle", db, settled), ("approve", after, closings["approve"]),
+                                   ("discard", after, closings["discard"])):
+        assert planned["outcome"] == "write", label
+        client = make_client()
+        await seed(client, before.docs)
+        for w in planned["writes"]:
+            await client.document(w["path"]).set(w["data"])
+        for w in planned["writes"]:  # kept as planned, and the size the planner counted
+            back = (await client.document(w["path"]).get()).to_dict()
+            assert P.document_size(w["path"], back) == P.document_size(w["path"], w["data"]) <= line, (label, w["path"])
+        widest = max(planned["writes"], key=lambda w: P.document_size(w["path"], w["data"]))
+        data = {**widest["data"], "pad": ""}
+        missing = P.FIRESTORE_DOCUMENT - P.document_size(widest["path"], data)
+        for extra, ok in ((0, True), (1, False)):
+            data["pad"] = "x" * (missing + extra)
+            try:
+                await client.document(widest["path"]).set(data)
+                outcome = True
+            except gexc.InvalidArgument:
+                outcome = False
+            assert outcome is ok, (label, widest["path"], extra)
+        measured[label] = (P.document_size(widest["path"], widest["data"]), empties_of(widest["data"]))
+    print(f"\n[emulator] decision A on 1,106 empties: widest document (planner bytes, empties) {measured}; each padded to "
+          f"exactly 1 MiB accepted, one byte more refused")
+    assert measured["settle"][1] == 1106 and all(held > P.FIRESTORE_DOCUMENT - line for _, held in measured.values())
 
 
 @pytest.mark.asyncio
@@ -1980,3 +2067,54 @@ async def test_case_24_a_person_is_written_while_machine_processes_at_their_fiel
     assert writes_begun(asked) == 1  # in this process, the person's; each machine's attempts are 0 above
     _, history = await whole(client)
     assert history["head"]["decisions"] == base + 1
+
+
+# --- step 2.6: planning off the event loop (case 19) ------------------------------------------------------------------
+
+
+@pytest.mark.slow
+@pytest.mark.asyncio
+@pytest.mark.parametrize("machines", [6, 12])
+async def test_case_19_machines_in_this_process_at_their_fields_line_read_and_are_answered_with_the_loop_free(machines):
+    """Step 2.6, the shape of step 2.5's finding S25-2: machines as coroutines of this test's one process, each reading a
+    version at their 16,000 fields on its own and then sending one fact more, twice. With planning in the store's planning
+    threads, every read is answered within CALL_S (in step 2.5, planned on the loop, a read waited past it: StoreTimeout),
+    every request is refused LEAVES at 16,000 with no transaction that writes, and a coroutine that asks to wake every 5 ms
+    keeps waking. The record is as it was. This Mac's numbers, not representative."""
+    db, ops, _ = _at_the_fields_line(people=False)
+    db.commit(db.plan(db.ask("change", ops=ops), by=READ))  # a machine filled the version to its 16,000
+    client, _, _, asked = await store_at_the_line(db)
+    base = db.history()["head"]["decisions"]
+    before = await everything(client, PROJECT, KEY)
+    loop, late, done = asyncio.get_running_loop(), [], []
+
+    async def beat():
+        while not done:
+            started = loop.time()
+            await asyncio.sleep(0.005)
+            late.append(loop.time() - started - 0.005)
+
+    async def machine(n):
+        store, mine = S.Rc3Step3Store(client), []
+        for _ in range(2):
+            snap = await store.snapshot(PROJECT, KEY)  # the machine's own read: bounded by CALL_S
+            current = snap.stored["head"]["doc"]["decisions"]
+            result = await store.submit(raw(request_of(current, n, [suggest("behaviour.speech[+]", f"m{n}")])), root=PROJECT,
+                                        by=MACHINES[n % 3])
+            mine.append((current, result.outcome, result.code, result.detail.get("limit"), result.attempts))
+        return mine
+
+    beating = asyncio.create_task(beat())
+    started = time.monotonic()
+    try:
+        each = await asyncio.gather(*(machine(n) for n in range(machines)), return_exceptions=True)
+    finally:
+        took = time.monotonic() - started
+        done.append(True)
+        await beating
+    print(f"\n[emulator] case 19: {machines} machines in this process at their 16,000 fields, 2 reads and 2 requests each, in "
+          f"{took:.1f} s; latest wake-up of the loop {max(late) * 1000:.0f} ms (this Mac: not representative)")
+    assert not [e for e in each if isinstance(e, BaseException)], each  # no StoreTimeout, nothing raised
+    assert all(r == (base, "refused", "LEAVES", 16_000, 0) for mine in each for r in mine), each
+    assert writes_begun(asked) == 0 and await everything(client, PROJECT, KEY) == before
+    assert max(late) < S.CALL_S / 4  # the loop was never held for anything near a read's time

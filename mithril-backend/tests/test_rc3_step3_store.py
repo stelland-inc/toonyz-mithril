@@ -6,11 +6,15 @@ writes, and what each error means. Records live in memory here (the planner test
 from __future__ import annotations
 
 import ast
+import asyncio
 import copy
 import inspect
 import json
 import math
 import re
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -36,11 +40,16 @@ from tests.test_rc3_step3_store_plan import (
     TEXTS,
     Db,
     Grown,
+    add_state,
     approved,
     conflicted,
     design,
+    filled_to,
+    long_history,
     made,
+    op,
     person,
+    spread,
     state,
     suggest,
 )
@@ -426,7 +435,8 @@ def test_the_store_imports_little_builds_no_client_and_nothing_uses_it():
             imported |= {alias.name for alias in node.names}
         elif isinstance(node, ast.ImportFrom):
             imported |= {f"{node.module}.{alias.name}" if node.module == "app.core" else node.module for alias in node.names}
-    assert imported == {"__future__", "asyncio", "logging", "math", "random", "re", "time", "collections.abc", "dataclasses", "datetime", "typing", "google.api_core",
+    assert imported == {"__future__", "asyncio", "functools", "logging", "math", "random", "re", "threading", "time", "collections.abc",
+                        "concurrent.futures", "dataclasses", "datetime", "typing", "google.api_core",  # functools, threading, futures: 2.6
                         "google.cloud.firestore_v1.async_transaction", "app.core.rc3_step3_store_plan",
                         "app.core.rc3_step3_versions", "grpc"}
     calls = {node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
@@ -1488,3 +1498,222 @@ def test_the_settling_reading_never_runs_past_the_requests_total_time(monkeypatc
         assert all(at + seconds <= S.TOTAL_S for _, at, seconds in given), given  # nothing past the request's 40 s
         assert settling == ([] if settling_given is None else [(write_took, settling_given)]), (write_took, given)
         monkeypatch.undo()
+
+
+# --- step 2.6: planning off the event loop (case 19) ------------------------------------------------------------------
+
+
+def where_it_runs(monkeypatch, name="plan_request"):
+    """Each call of ``S.<name>``: the name of the thread it ran in, and whether an event loop runs in that thread."""
+    seen, real = [], getattr(S, name)
+
+    def spy(*args, **kwargs):
+        try:
+            asyncio.get_running_loop()
+            on_a_loop = True
+        except RuntimeError:
+            on_a_loop = False
+        seen.append((threading.current_thread().name, on_a_loop))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(S, name, spy)
+    return seen
+
+
+def test_every_plan_and_every_reading_for_a_page_runs_in_a_planning_thread(monkeypatch):
+    """A plan (``submit``), the plan made again to settle a commit in doubt (``_settle``), and a record made for a page with
+    its replay (``read_record``) run in the store's planning threads, never on the event loop; what each comes to is as
+    before."""
+    def other_call_commits_first(loop, writes, sent):
+        sent.append(True)
+        loop.db.commit(others)  # the same request, by another call (planned by the test, before the spy)
+        raise gexc.Aborted("this call's commit met the other call's record")
+
+    ticks = iter(range(1, 10_000))
+    other = Loop(approved(), other_call_commits_first, now=lambda: NOW + timedelta(microseconds=next(ticks)))
+    request = change(other)
+    others = through_the_store(other.db, request, now=NOW + timedelta(seconds=5))
+    planned = where_it_runs(monkeypatch)
+    loop = Loop(approved(), committed)
+    assert run(loop.submit(change(loop))).outcome == "written"
+    assert run(other.submit(request)).outcome == "repeat"  # planned in submit, then again in _settle
+    read = where_it_runs(monkeypatch, "record_read")
+    record = run(loop.store.read_record(loop.db.root, KEY, replay=True))
+    assert record.exists and record.history_errors == [] and record.seal_errors == []
+    assert len(planned) == 3 and len(read) == 1, (planned, read)
+    assert all(name.startswith(S.PLAN_THREAD_NAME + "_") and not on_a_loop for name, on_a_loop in planned + read), planned + read
+
+
+def test_the_planning_threads_are_the_processs_own_bounded_and_named():
+    threads = S.planning_threads()
+    assert threads is S.planning_threads() and isinstance(threads, ThreadPoolExecutor)
+    assert (threads._max_workers, threads._thread_name_prefix) == (S.PLAN_THREADS, S.PLAN_THREAD_NAME) == (2, "rc3-step3-plan")
+    assert S.SLOW_PLAN_S == 1.0  # provisional, as PLAN_THREADS (decision B, T4)
+    assert S.Rc3Step3Store(object())._threads() is threads
+    own = ThreadPoolExecutor(max_workers=1)
+    assert S.Rc3Step3Store(object(), planning=own)._threads() is own
+    own.shutdown()
+
+
+def test_a_plan_over_slow_plan_s_is_logged_as_a_warning_and_runs_to_its_end(monkeypatch, caplog):
+    """Nothing stops a plan: one that takes longer than ``SLOW_PLAN_S`` is carried out and logged as a warning; any other is
+    logged at debug, so a request keeps its one line of timing at info."""
+    real = S.plan_request
+    monkeypatch.setattr(S, "SLOW_PLAN_S", 0.05)
+    monkeypatch.setattr(S, "plan_request", lambda *a, **k: time.sleep(0.12) or real(*a, **k))
+    caplog.set_level("DEBUG", logger=S.logger.name)
+    loop = Loop(approved(), committed)
+    assert run(loop.submit(change(loop))).outcome == "written"  # it ran to its end, and was written
+    lines = [r for r in caplog.records if "planning took" in r.getMessage()]
+    assert [r.levelname for r in lines] == ["WARNING"] and "over 0.1 s, and not stopped" in lines[0].getMessage()
+    assert f"in {S.PLAN_THREAD_NAME}_" in lines[0].getMessage()
+    monkeypatch.setattr(S, "plan_request", real)
+    caplog.clear()
+    run(loop.submit(loop.db.ask("change", ops=[design("shared.skin", "흰")])))
+    lines = [r for r in caplog.records if "planning took" in r.getMessage()]
+    assert [r.levelname for r in lines] == ["DEBUG"] and "not stopped" not in lines[0].getMessage()
+    assert [r.levelname for r in caplog.records if r.levelname != "DEBUG"] == ["INFO"]  # the request's one line
+
+
+def test_a_short_plan_is_not_held_behind_a_long_one(monkeypatch):
+    """Two planning threads: while one plan holds a thread, another request's plan runs in the other and is written."""
+    holding, release, calls, real = threading.Event(), threading.Event(), [], S.plan_request
+
+    def held_first(*args, **kwargs):
+        calls.append(True)
+        if len(calls) == 1:
+            holding.set()
+            assert release.wait(10)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(S, "plan_request", held_first)
+    pool = ThreadPoolExecutor(max_workers=S.PLAN_THREADS)
+    first, second = Loop(approved(), committed), Loop(approved(), committed)
+    first.store._planning = second.store._planning = pool
+
+    async def both():
+        long_one = asyncio.create_task(first.submit(change(first)))
+        assert await asyncio.get_running_loop().run_in_executor(None, holding.wait, 10)
+        short = await asyncio.wait_for(second.submit(change(second)), 10)  # done while the first still holds its thread
+        still_held = not long_one.done()
+        release.set()
+        return still_held, short, await long_one
+
+    still_held, short, long_one = run(both())
+    pool.shutdown()
+    assert still_held and (short.outcome, long_one.outcome) == ("written", "written")
+
+
+def test_a_plan_still_waiting_for_a_thread_never_begins_when_its_request_is_cancelled(monkeypatch):
+    pool, release, calls = ThreadPoolExecutor(max_workers=1), threading.Event(), []
+    pool.submit(release.wait, 10)  # the only planning thread is busy
+    real = S.plan_request
+    monkeypatch.setattr(S, "plan_request", lambda *a, **k: calls.append(True) or real(*a, **k))
+    loop = Loop(approved(), committed)
+    loop.store._planning = pool
+    before = copy.deepcopy(loop.db.docs)
+
+    async def cancelled():
+        task = asyncio.create_task(loop.submit(change(loop)))
+        for _ in range(100):  # until it has read the record and waits for a thread
+            await asyncio.sleep(0.01)
+            if loop.reads:
+                break
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    run(cancelled())
+    release.set()
+    pool.shutdown(wait=True)
+    assert loop.reads == 1 and calls == [] and loop.db.docs == before  # never planned, nothing written
+
+
+async def beating_while(work, tick=0.005):
+    """``work`` (a coroutine) awaited while another coroutine on the same loop asks to wake every ``tick`` seconds: what it
+    came to, how long it took, and how late each wake-up was."""
+    loop, late, done = asyncio.get_running_loop(), [], []
+
+    async def beat():
+        while not done:
+            asked = loop.time()
+            await asyncio.sleep(tick)
+            late.append(loop.time() - asked - tick)
+
+    beating = asyncio.create_task(beat())
+    await asyncio.sleep(tick)
+    began = time.perf_counter()
+    try:
+        result = await work
+    finally:
+        took = time.perf_counter() - began
+        done.append(True)
+        await beating
+    return result, took, late
+
+
+def _at_a_line(name):
+    """A record at one of the decided lines, the change a writer of that tier asks of it (within the line, so the plan is
+    made in full: two replays), and the writer."""
+    if name.startswith("document"):
+        limit, by = (512_000, MODEL) if "500" in name else (716_800, OWNER)
+        db, ops = filled_to(limit, by)  # sized with the planner tests' shorter times: without its last two, within the line
+        return db, db.ask("change", ops=ops[:-2]), by
+    if name.startswith("fields"):
+        fact = lambda n: suggest("behaviour.speech[+]", f"{n}")  # noqa: E731 - as step 2.5's _at_the_fields_line
+        if "18" in name:
+            db = Db().put(Grown(spread(1800, 10)).history)
+            return db, db.ask("change", ops=[*map(fact, range(22)), op("name", display={"ko": "나린", "en": "Narin"})]), OWNER
+        db = Db().put(Grown(spread(1590, 10)).edit(*(add_state(f"st_x{i}") for i in range(8)), by=MODEL).history)
+        return db, db.ask("change", ops=list(map(fact, range(23)))), MODEL
+    if name.startswith("entries"):
+        people = "1,000" in name
+        grown = Grown(person())
+        grown.edit(state("shared.eyes", "갈색", "갈색 머리"), by=MODEL).approve()
+        grown.edit(state("shared.eyes", "검은색", "검은 머리", "ep2"), suggest("shared.skin", "흰"), by=MODEL).rename(995 if people else 895)
+        db = Db().put(grown.history)
+        return db, db.ask("change", ops=[suggest("shared.build", "큰 키")]), OWNER if people else SCRIPT
+    people = "60,000" in name
+    db = Db().put(long_history(250, 238 if people else 98).history)
+    return db, db.ask("change", ops=[suggest("shared.outfit", "교복")]), OWNER if people else MODEL
+
+
+LINES_19 = ["document 500 KB, a machine", "document 700 KB, a person", "fields 16,000, a machine", "fields 18,000, a person",
+            "entries 900, a machine", "entries 1,000, a person", "work 25,000, a machine", "work 60,000, a person"]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("line", LINES_19)
+def test_case_19_the_loop_keeps_answering_while_a_plan_at_a_line_runs(line):
+    """Case 19, functional (numbers only on the backend's machine, step 2.7; these are this Mac's, not representative). The
+    request is planned in full at the line and written, and meanwhile a coroutine on the same loop that asks to wake every
+    5 ms is answered all along: its latest wake-up is a small part of the plan's time, where a plan on the loop (the next
+    test) holds it for as long as the plan."""
+    db, request, by = _at_a_line(line)
+    loop = Loop(db, committed)
+    result, took, late = run(beating_while(loop.submit(request, by=by)))
+    assert result.outcome == "written", (line, result)
+    late.sort()
+    p95 = late[int(0.95 * (len(late) - 1))]
+    print(f"\n[case 19] {line}: planned and written in {took:.2f} s; {len(late)} wake-ups, latest {late[-1] * 1000:.0f} ms, "
+          f"p95 {p95 * 1000:.0f} ms (this Mac: not representative)")
+    assert late[-1] < max(0.1, took / 3), (line, took, late[-1])  # (the document lines plan fast: bytes do not bound time)
+    assert len(late) >= took / 0.05  # it kept waking throughout, not only before and after
+
+
+@pytest.mark.slow
+def test_case_19_the_control_a_plan_made_on_the_loop_holds_it_for_as_long():
+    """The measurement above can fail: the same plan made on the event loop itself holds the coroutine's wake-up for about
+    the whole plan."""
+    db, request, by = _at_a_line("work 60,000, a person")
+
+    async def on_the_loop():
+        await asyncio.sleep(0)
+        return through_the_store(db, request, by=by)  # planned here, on the loop, as before step 2.6
+
+    planned, took, late = run(beating_while(on_the_loop()))
+    assert planned["outcome"] == "write" and took > 0.2
+    print(f"\n[case 19] control, planned on the loop in {took:.2f} s: latest wake-up {max(late) * 1000:.0f} ms late")
+    assert max(late) >= 0.8 * took
+

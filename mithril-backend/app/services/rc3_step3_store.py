@@ -32,24 +32,29 @@ sending's). Such a commit stays in doubt until one reading of the record at one 
 record (``written``), the same request stored by another call (``repeat``), another request under its ID
 (``REQUEST_MISMATCH``), or a document it would create taken by another commit while this request has no record (it can never
 be applied: not written). While a commit is in doubt no result says "not written" (``IN_DOUBT``).
+Step 2.6: planning off the event loop. Every plan, and the replay of a record read for a page, runs in the store's own
+planning threads (``PLAN_THREADS``), timed there; the event loop goes on answering every other request meanwhile (case 19).
 **What is bounded in time:** each Firestore read or write transaction the store runs, its public ``snapshot`` included
-(``CALL_S`` each; within ``submit`` none past ``TOTAL_S`` from the request's start). **What is not:** planning (decision B,
-step 2.6), and the end of an operation the store abandoned (the SDK may still roll it back, on its own, after the store has
-answered).
+(``CALL_S`` each; within ``submit`` none past ``TOTAL_S`` from the request's start). **What is not:** planning (decision B):
+a thread cannot be stopped, so a plan runs to its end and one over ``SLOW_PLAN_S`` is logged, never given up; and the end
+of an operation the store abandoned (the SDK may still roll it back, on its own, after the store has answered).
 """
 
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import math
 import random
 import re
+import threading
 import time
 from collections.abc import Callable, Iterable
+from concurrent.futures import Executor, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, TypeVar
 
 from google.api_core import exceptions as gexc
 from google.cloud.firestore_v1.async_transaction import async_transactional
@@ -514,9 +519,9 @@ DEADLINE_S = 20.0  # no attempt begins after this
 # request at 60 s. The SDK's own retries run inside these operations and are cut off with them: the transaction-level retry
 # is off (``max_attempts=1``), but the commit call keeps its transport retry (``ServiceUnavailable``, ``ResourceExhausted``),
 # which no public setting of the SDK turns off; a commit it sends again is in doubt like any other. NOT bounded: planning,
-# work of the processor on the event loop (decision B; step 2.6), and the end of an operation the store abandoned (it is
-# cancelled and never waited for; the SDK may still roll it back, on its own, after the store has answered). All four
-# numbers are provisional (decision B): only a real Firestore and the backend's machine can confirm them.
+# which runs in a planning thread that cannot be stopped (decision B; step 2.6, below), and the end of an operation the
+# store abandoned (it is cancelled and never waited for; the SDK may still roll it back, on its own, after the store has
+# answered). All four numbers are provisional (decision B): only a real Firestore and the backend's machine can confirm them.
 CALL_S = 10.0
 TOTAL_S = 40.0
 
@@ -554,6 +559,53 @@ def wait_before(attempt: int, left: float, draw: Callable[[float, float], float]
     if attempt > ATTEMPTS or left <= 0:
         return None
     return draw(0.0, min(MAX_WAIT_S, FIRST_WAIT_S * 2 ** (attempt - 2), left))
+
+
+# --- planning off the event loop (step 2.6) ------------------------------------------------------------------------
+
+# Planning replays a record's history (twice for a change: decision B), which is the processor's work and nothing else. On
+# the event loop it held every other request of the worker for as long (case 19; step 2.5 finding S25-2: twelve plans at the
+# fields line held a read past CALL_S). So the store plans, and replays a record read for a page, in threads of its own: the
+# GIL is shared, so a plan still slows the loop, but it no longer stops it. A thread cannot be stopped (decision 7 §5.2; the
+# phase 2 plan, section 8): a plan runs to its end whatever becomes of the request that asked for it, so none is given up
+# after any time; one that took over SLOW_PLAN_S is logged as a warning, every other at debug (a request's own timing line
+# stays its one line). A plan still waiting for a thread when its request is cancelled never starts. Whether planning moves
+# to processes, which can be stopped, is decided with decision B's numbers (T4, step 2.7). Both numbers are provisional.
+PLAN_THREADS = 2  # per process: one long plan does not hold every other, and the loop shares the GIL with only two
+SLOW_PLAN_S = 1.0
+PLAN_THREAD_NAME = "rc3-step3-plan"
+_planning: ThreadPoolExecutor | None = None
+_planning_made = threading.Lock()
+_T = TypeVar("_T")
+
+
+def planning_threads() -> ThreadPoolExecutor:
+    """The process's planning threads (``PLAN_THREADS``), made when first needed and kept for the life of the process."""
+    global _planning
+    with _planning_made:
+        if _planning is None:
+            _planning = ThreadPoolExecutor(max_workers=PLAN_THREADS, thread_name_prefix=PLAN_THREAD_NAME)
+        return _planning
+
+
+async def off_the_loop(threads: Executor, work: Callable[[], _T], what: str) -> _T:
+    """``work`` in one of ``threads``, timed there: its time on the clock and of the processor, and how long it waited for a
+    thread (logged at debug; over ``SLOW_PLAN_S``, as a warning). What it returns is returned here, and what it raises is
+    raised here. Nothing stops it once it has begun; cancelled while it still waits for a thread, it never begins."""
+    asked = time.perf_counter()
+
+    def timed() -> _T:
+        began, used = time.perf_counter(), time.thread_time()
+        try:
+            return work()
+        finally:
+            took = time.perf_counter() - began
+            log = logger.warning if took > SLOW_PLAN_S else logger.debug
+            log("[RC3-STEP3-STORE] %s took %.3fs (processor %.3fs) in %s, after %.3fs waiting for a thread%s", what, took,
+                time.thread_time() - used, threading.current_thread().name, began - asked,
+                f"; over {SLOW_PLAN_S:.1f} s, and not stopped" if took > SLOW_PLAN_S else "")
+
+    return await asyncio.get_running_loop().run_in_executor(threads, timed)
 
 
 # --- commits in doubt (the re-review of step 2.4) ------------------------------------------------------------------
@@ -625,11 +677,21 @@ class Rc3Step3Store:
 
     def __init__(self, client: Any, *, now: Callable[[], datetime] | None = None,
                  monotonic: Callable[[], float] | None = None, sleep: Callable[[float], Any] | None = None,
-                 draw: Callable[[float, float], float] | None = None) -> None:
+                 draw: Callable[[float, float], float] | None = None, planning: Executor | None = None) -> None:
         if client is None:
             raise ValueError("the store is given its Firestore client")
-        self._client, self._now = client, now
+        self._client, self._now, self._planning = client, now, planning
         self._monotonic, self._sleep, self._draw = monotonic or time.monotonic, sleep or asyncio.sleep, draw or random.uniform
+
+    def _threads(self) -> Executor:
+        """Where this store plans: the threads it was given (tests), else the process's own (``planning_threads``)."""
+        return self._planning if self._planning is not None else planning_threads()
+
+    async def _plan(self, request: dict[str, Any], *, root: str, by: str, at: str, stored: dict[str, Any],
+                    repeat: dict[str, Any] | None) -> dict[str, Any]:
+        """``plan_request`` in a planning thread (step 2.6): the event loop goes on meanwhile."""
+        work = functools.partial(plan_request, request, root=root, by=by, at=at, stored=stored, repeat=repeat)
+        return await off_the_loop(self._threads(), work, f"{root}/{request.get('recordKey')}: planning")
 
     def _limit(self, started: float) -> float:
         """The time one Firestore operation may take now: CALL_S, and never past TOTAL_S from the request's start."""
@@ -685,8 +747,8 @@ class Rc3Step3Store:
                 request_at = planner.request_path(root, key, request_id)
                 if snap.errors and snap.repeat is None:  # a repeat is answered from its record, whatever else is there
                     raise planner.PlanError("STORED", "a document stands where it does not belong", errors=snap.errors)
-                planned = plan_request(request, root=root, by=by, at=server_time(self._now), stored=snap.stored,
-                                       repeat=snap.repeat)
+                planned = await self._plan(request, root=root, by=by, at=server_time(self._now), stored=snap.stored,
+                                           repeat=snap.repeat)
             except (planner.PlanError, StoreDefect) as err:
                 if isinstance(err, StoreDefect) or err.code == "HISTORY":
                     logger.error("[RC3-STEP3-STORE] %s refused, nothing written: %s %s", root, err.code, err.detail)
@@ -760,7 +822,7 @@ class Rc3Step3Store:
             return found_written({"answer": own.answer}, attempts), []
         # Not this call's: no commit of this call can be applied now, so an unknown error of planning below is raised
         try:
-            again = plan_request(request, root=root, by=by, at=server_time(self._now), stored=snap.stored, repeat=record)
+            again = await self._plan(request, root=root, by=by, at=server_time(self._now), stored=snap.stored, repeat=record)
         except (planner.PlanError, StoreDefect) as err:
             return result_of_refusal(err, attempts), []
         return result_of_plan(again, attempts), []
@@ -836,5 +898,8 @@ class Rc3Step3Store:
 
     async def read_record(self, root: str, key: str, *, replay: bool = False) -> RecordRead:
         """A record for a page. ``replay``: also do its history again with today's rules (it costs a replay). The read is
-        bounded like any other (``snapshot``: CALL_S)."""
-        return record_read(await self.snapshot(root, key), replay=replay)
+        bounded like any other (``snapshot``: CALL_S); what is made of it, the replay included, is made in a planning thread
+        (step 2.6)."""
+        snap = await self.snapshot(root, key)
+        return await off_the_loop(self._threads(), functools.partial(record_read, snap, replay=replay),
+                                  f"{root}/{key}: reading for a page")

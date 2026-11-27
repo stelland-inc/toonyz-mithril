@@ -265,7 +265,9 @@ def _bytes(text: Any) -> int:
 
 
 def value_size(value: Any) -> int:
-    """What Firestore counts for a value (its documented rule, 2026-11-25)."""
+    """What Firestore counts for a value (its documented rule, 2026-11-25), and 1 byte for an empty list or an empty map,
+    as the emulator counts it (step 2.5 finding S25-1, measured; owner decision of 2026-11-26, phase 2.5a). A list or a map
+    that holds something is what it holds, as documented."""
     if isinstance(value, str):
         return _bytes(value) + 1
     if value is None or isinstance(value, bool):
@@ -273,15 +275,17 @@ def value_size(value: Any) -> int:
     if isinstance(value, (int, float, datetime)):  # a store's own time, in its part of a document
         return 8
     if isinstance(value, dict):
-        return sum(_bytes(k) + 1 + value_size(v) for k, v in value.items())
+        return sum(_bytes(k) + 1 + value_size(v) for k, v in value.items()) if value else 1
     if isinstance(value, list):
-        return sum(value_size(v) for v in value)
+        return sum(value_size(v) for v in value) if value else 1
     raise PlanError("STORED", "a document holds words, numbers, lists and objects")
 
 
 def document_size(path: str, data: dict[str, Any]) -> int:
-    """What Firestore counts for a document: its name, its fields, and 32 bytes."""
-    return sum(len(part.encode("utf-8")) + 1 for part in path.split("/")) + 16 + value_size(data) + 32
+    """What Firestore counts for a document: its name, its fields, and 32 bytes. A document's fields are not a map value:
+    a document with none adds nothing for them (S25-1 is about the lists and maps inside it)."""
+    fields = 0 if isinstance(data, dict) and not data else value_size(data)
+    return sum(len(part.encode("utf-8")) + 1 for part in path.split("/")) + 16 + fields + 32
 
 
 def leaves(value: Any) -> int:
