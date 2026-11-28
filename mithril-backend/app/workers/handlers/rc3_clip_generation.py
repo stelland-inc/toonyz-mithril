@@ -797,6 +797,18 @@ async def _generate_in(
     sources, lasting_states = await state_sources(
         runs, project_id, direction_doc, shot_id, settings.rc3_state_refs_enabled, base=sources
     )
+    # C-03 (S3-409, D3): with its switch on, the clip's references are the keyframe's actual ones (its frame doc's
+    # ``references``), after the shot's own (the direction shot's ``asset_ids``), each with the keyframe's picture.
+    # ``clip_job`` carries them to the W-3 room step and the request; the plan job itself is unchanged.
+    clip_job = plan_job
+    keyframe_refs: dict[str, Any] | None = None
+    if settings.rc4_clip_keyframe_refs_enabled:
+        own = rc3_video.own_reference_ids(direction_doc.get("direction"), shot_id)
+        chosen = rc3_video.keyframe_references(
+            frame, own if own is not None else list(plan_job.get("reference_ids") or []), sources)
+        sources = rc3_video.with_keyframe_images(sources, chosen["images"])
+        keyframe_refs = {**chosen["record"], "ownSource": "direction" if own is not None else "plan"}
+        clip_job = {**plan_job, "reference_ids": chosen["ids"]}
     room_set_text: str | None = None
     clip_room: dict[str, Any] | None = None
     clip_record: dict[str, Any] | None = None
@@ -807,7 +819,7 @@ async def _generate_in(
         # W-3 (2026-11-19): the clip continues its keyframe, so it is sent the room as the keyframe was drawn: the same
         # background picture and the same SET block. Read before anything is paid; a failed read sends no SET.
         sources, room_set_text, clip_room, clip_record = await _keyframe_room(
-            runs, project_id, frame, sources, plan_job.get("reference_ids") or []
+            runs, project_id, frame, sources, clip_job.get("reference_ids") or []
         )
         trail.step(rc3_env_trace.KEYFRAME, sources)
     # R0.2 / R0.3: the shot's staging and its background binding, recorded always; each stops the clip (before anything
@@ -823,7 +835,9 @@ async def _generate_in(
     if settings.rc3_background_binding_check_enabled and binding.get("code") in rc3_background_binding.ERRORS:
         raise ClipStopped(f"{rc3_background_binding.SHOT_PREFIX}_{binding['code']}",
                           rc3_background_binding.BINDING_MESSAGE, chain=False)
-    request = rc3_video.clip_request(plan_job, frame, sources, reply_job["provider_prompt"])
+    request = rc3_video.clip_request(clip_job, frame, sources, reply_job["provider_prompt"])
+    if keyframe_refs is not None:
+        request["keyframeRefs"] = keyframe_refs
     # RC4 SA-P4 P4-C-3 (owner decisions QPC3-5, QPC3-6): the shot's stamped reads come before the identity crops,
     # the line's TTS and Seedance, so a scene state that cannot be read stops the clip before anything is paid. They
     # are pure reads; their results go into the prompt below exactly as when they were read after the line was voiced.
@@ -1031,6 +1045,10 @@ async def _generate_in(
         room = max(0, rc3_video.REFERENCE_LIMIT - len(request["references"]) - len(card_refs))
         effects = story_abilities.effect_references(ability_uses, ability_profiles)
         request["references"].extend({k: e[k] for k in ("assetId", "name", "imageRef")} for e in effects[:room])
+    if keyframe_refs is not None:
+        # S3-409's measure: in first-frame mode the keyframe itself is the only image, so nothing can differ.
+        keyframe_refs["mismatches"] = [] if first_frame else rc3_video.reference_mismatches(
+            frame, request["references"])
     # The spoken line goes only into what is sent (D4/R4); providerPrompt and the text check
     # (R19) stay on the prompt without it.
     if native:

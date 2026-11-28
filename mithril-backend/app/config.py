@@ -1219,6 +1219,11 @@ class Settings(BaseSettings):
     # every named reference exactly" header. Bible views, zone views and Pipeline A frames never read it; the global
     # IMAGE_REFERENCE_ROLES_ENABLED is unchanged.
     rc4_rc3_reference_roles_enabled: bool = False
+    # C-03 (S3-409, owner decision D3): a clip is sent the references its keyframe was actually drawn with, read from
+    # the frame document's `references`: the shot's own assets first and never trimmed (their face crops never dropped
+    # to make room), then the keyframe's other assets, each with the keyframe's picture. A new switch: the declined
+    # rc3_frame_refs_in_clip_enabled (R-5) stays off and is not read; its storyboard-text source is never used.
+    rc4_clip_keyframe_refs_enabled: bool = False
 
 
 @lru_cache

@@ -972,3 +972,125 @@ def cost_unknown(clips: list[dict[str, Any]]) -> bool:
         if any(h.get("videoKey") and h.get("costUsd") is None for h in clip.get("history") or []):
             return True
     return False
+
+
+# --- S3-409 (C-03, owner decision D3): clip references equal to the keyframe's actual references -----------------------
+
+KEYFRAME_REFS_VERSION = "rc4.s3-409.v1"
+EFFECT_PREFIX = "FX:"  # W7 effect references: the clip adds its own (``story_abilities.effect_references``)
+CHARACTER_PREFIX = "CHAR:"
+# A character's sheet reaches a clip as two crops (face and head-to-toe, ``rc3_identity.choose(clip=True)``), so a
+# keyframe-only character is counted as two references before it is added; that way ``fit_limit`` never has to drop a
+# face crop of the shot's own characters to make room for it.
+CHARACTER_REFERENCE_COST = 2
+
+
+def _reference_cost(asset_id: str) -> int:
+    return CHARACTER_REFERENCE_COST if asset_id.startswith(CHARACTER_PREFIX) else 1
+
+
+def own_reference_ids(direction: dict[str, Any] | None, shot_id: Any) -> list[str] | None:
+    """The shot's own assets: the direction shot's ``asset_ids`` (``build_plan``'s base), never the old R-5 extras that
+    ``frame_reference_extras`` read from the storyboard text. None when the direction has no such shot."""
+    for shot in (direction or {}).get("shots") or []:
+        if isinstance(shot, dict) and shot.get("shot_id") == shot_id:
+            return [a for a in dict.fromkeys(shot.get("asset_ids") or []) if isinstance(a, str) and a]
+    return None
+
+
+def keyframe_references(
+    frame: dict[str, Any] | None,
+    own_ids: list[str],
+    asset_sources: dict[str, dict[str, Any]],
+    limit: int = REFERENCE_LIMIT,
+) -> dict[str, Any]:
+    """S3-409: the clip's reference ids and pictures, read from the keyframe's actual ``references`` (its frame doc).
+
+    Returns ``{"ids", "images", "record"}``:
+    - ``ids``: the shot's own assets first, in their order and never trimmed (#999 D7); then every asset the keyframe
+      was drawn with that the shot lacks (listeners, POV subjects), in the keyframe's order, while it fits ``limit``
+      (a character counted as ``CHARACTER_REFERENCE_COST``); the rest are ``dropped``;
+    - ``images``: for each keyframe asset sent, the picture the keyframe used (the sheet a crop was cut from, a state
+      sheet, a zone view or a plate) and its ``stateKey``, so the clip's crops are cut from the same sheet;
+    - ``record``: what was decided, for the clip doc.
+
+    Effect references (``FX:``) are left to the clip's own W7 step. A keyframe asset that is no longer an asset source,
+    or was recorded with no picture, is ``unavailable`` and not sent. With no recorded references (a keyframe drawn
+    before ``references`` were stored) the clip keeps the shot's own assets (``source`` "own_only")."""
+    own = [a for a in dict.fromkeys(own_ids or []) if isinstance(a, str) and a]
+    recorded = (frame or {}).get("references")
+    drawn: dict[str, dict[str, Any]] = {}
+    for reference in recorded if isinstance(recorded, list) else []:
+        if not isinstance(reference, dict):
+            continue
+        asset_id = reference.get("assetId")
+        if not isinstance(asset_id, str) or not asset_id or asset_id.startswith(EFFECT_PREFIX) or asset_id in drawn:
+            continue
+        image = reference.get("sheetImageRef") if reference.get("crop") else reference.get("imageRef")
+        drawn[asset_id] = {"imageRef": _text(image), "stateKey": reference.get("stateKey")}
+    unavailable = [a for a, d in drawn.items() if a not in asset_sources or not d["imageRef"]]
+    ids, added, dropped = list(own), [], []
+    cost = sum(_reference_cost(a) for a in own)
+    for asset_id in drawn:
+        if asset_id in own or asset_id in unavailable:
+            continue
+        if cost + _reference_cost(asset_id) > limit:
+            dropped.append(asset_id)
+            continue
+        ids.append(asset_id)
+        added.append(asset_id)
+        cost += _reference_cost(asset_id)
+    images = {a: drawn[a] for a in ids if a in drawn and a not in unavailable}
+    record = {
+        "version": KEYFRAME_REFS_VERSION,
+        "source": "keyframe" if drawn else "own_only",
+        "own": own,
+        "added": added,
+        "dropped": dropped,
+        "unavailable": unavailable,
+        "keyframeIds": list(drawn),
+    }
+    return {"ids": ids, "images": images, "record": record}
+
+
+def with_keyframe_images(
+    asset_sources: dict[str, dict[str, Any]], images: dict[str, dict[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    """S3-409: the asset sources with each keyframe asset's picture replaced by the one the keyframe used (and its
+    ``stateKey`` when it had one). Other sources are the same objects; the input is not changed."""
+    out = dict(asset_sources)
+    for asset_id, image in images.items():
+        if asset_id not in out or not image.get("imageRef"):
+            continue
+        entry = {**out[asset_id], "imageRef": image["imageRef"]}
+        if image.get("stateKey"):
+            entry["stateKey"] = image["stateKey"]
+        out[asset_id] = entry
+    return out
+
+
+def reference_mismatches(frame: dict[str, Any] | None, clip_references: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """S3-409's measure: each asset the keyframe was drawn with (effects aside) that the clip was not sent, or was sent
+    with another picture. A crop is compared by the sheet it was cut from. Empty means 0 mismatches."""
+    def picture(reference: dict[str, Any]) -> str:
+        return _text(reference.get("sheetImageRef") if reference.get("crop") else reference.get("imageRef"))
+
+    sent: dict[str, set[str]] = {}
+    for reference in clip_references or []:
+        if isinstance(reference, dict) and reference.get("assetId"):
+            sent.setdefault(reference["assetId"], set()).add(picture(reference))
+    out = []
+    seen: set[str] = set()
+    for reference in (frame or {}).get("references") or []:
+        if not isinstance(reference, dict):
+            continue
+        asset_id = reference.get("assetId")
+        if not asset_id or str(asset_id).startswith(EFFECT_PREFIX) or asset_id in seen:
+            continue
+        seen.add(asset_id)
+        if asset_id not in sent:
+            out.append({"assetId": asset_id, "kind": "missing"})
+        elif picture(reference) not in sent[asset_id]:
+            out.append({"assetId": asset_id, "kind": "picture", "keyframe": picture(reference),
+                        "clip": sorted(sent[asset_id])})
+    return out
