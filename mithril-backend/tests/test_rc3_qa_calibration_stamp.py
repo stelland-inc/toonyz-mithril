@@ -313,3 +313,76 @@ def test_scoring_without_save_still_reports_and_never_writes(tmp_path, monkeypat
     assert script.score(str(_csv(tmp_path, rows))) == 0
     captured = capsys.readouterr()
     assert "not stamped" in captured.err and "not stamped" not in captured.out
+
+
+# --- exact messages and rows (mutation follow-up, D-03 step report) -------------------------------------------------
+
+
+def test_the_reasons_are_exact():
+    first = _labelled(qa.calibration_rows("keyframe", "SH1", stored_check()))
+    second = _labelled(qa.calibration_rows("keyframe", "SH2", stored_check(model="m2")))
+    assert qa.calibration_stamp(first + second)[1] == (
+        "the labelled rows were answered by 2 model / prompt versions: "
+        f"{sorted({(MODEL, STAMP['promptId'], STAMP['promptVersion']), ('m2', STAMP['promptId'], STAMP['promptVersion'])})}")
+    bare = stored_check()
+    for field in ("promptId", "promptVersion"):
+        bare.pop(field)
+    assert qa.calibration_stamp(_labelled(qa.calibration_rows("keyframe", "SH1", bare))) == (
+        None, "the labelled rows do not say which promptId, promptVersion answered them (export them again)")
+    assert qa.calibration_mismatch(record(stamp={**STAMP, "model": "m2"}), STAMP) == (
+        f"calibrated for model 'm2'; the check now uses {MODEL!r}")
+
+
+def test_an_exported_row_is_exactly_the_answer_and_its_stamp():
+    check_doc = stored_check()
+    check_doc["answers"] = [{"id": "q1", "answer": "no"}, "not a dict", {"id": "q2", "answer": "yes", "seen": "x"}]
+    assert qa.calibration_rows("clip", "SH9", check_doc) == [
+        {"media": "clip", "shot_id": "SH9", "id": "q1", "kind": "crowd", "question": "Exactly one person?",
+         "expected": "yes", "answer": "no", "seen": "", "model": "fail", "pd": "",
+         "check_model": MODEL, "prompt_id": STAMP["promptId"], "prompt_version": STAMP["promptVersion"]},
+        {"media": "clip", "shot_id": "SH9", "id": "q2", "kind": "identity", "question": "Long black hair?",
+         "expected": "yes", "answer": "yes", "seen": "x", "model": "pass", "pd": "",
+         "check_model": MODEL, "prompt_id": STAMP["promptId"], "prompt_version": STAMP["promptVersion"]},
+    ]
+    bare = {"items": [{"id": "q1", "answer": "yes"}], "answers": [{"id": "q1", "answer": "yes"}]}
+    row = qa.calibration_rows("keyframe", "SH1", bare)[0]
+    assert (row["kind"], row["question"], row["expected"], row["model"]) == ("", "", "", "fail")
+
+
+def test_the_module_cache_starts_unread():
+    import ast
+    import inspect
+
+    tree = ast.parse(inspect.getsource(check))
+    value = next(n.value for n in tree.body if isinstance(n, ast.AnnAssign) and getattr(n.target, "id", "") == "_calibration")
+    assert ast.literal_eval(value) == {"at": None, "doc": None, "reason": None}
+
+
+@pytest.mark.asyncio
+async def test_a_matching_record_logs_nothing(worker, caplog):
+    worker(record())
+    with caplog.at_level(logging.WARNING):
+        assert await check.acting_kinds() == {"crowd"}
+    assert not [r for r in caplog.records if "calibration" in r.getMessage()]
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_record_acts_on_nothing_and_keeps_no_earlier_one(worker, monkeypatch, caplog):
+    from app.services import firestore
+
+    worker(record())
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(check.time, "monotonic", lambda: clock["now"])
+    assert await check.acting_kinds() == {"crowd"}
+
+    class Down:
+        async def get_qa_calibration(self):
+            raise RuntimeError("firestore down")
+
+    monkeypatch.setattr(firestore, "get_rc3_run_service", lambda: Down())
+    clock["now"] += check.CALIBRATION_TTL_SEC + 1
+    with caplog.at_level(logging.WARNING):
+        assert await check.acting_kinds() == set()
+    assert check._calibration["doc"] is None and check._calibration["reason"] == "no calibration record"
+    failed = [r for r in caplog.records if "could not read the calibration" in r.getMessage()]
+    assert len(failed) == 1 and failed[0].exc_info is not None
