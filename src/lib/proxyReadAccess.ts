@@ -183,3 +183,13 @@ export function safeContentHeaders(storedType: string | null | undefined): Recor
     "Content-Security-Policy": "sandbox",
   };
 }
+
+/**
+ * SR-2 (Phase 0, P0-4): what the video download and ZIP routes may read. The read proxy's rule (`mayRead`), except that
+ * the anime-background tool's sign-in-only kind is admins only here (owner's decision, 2026-11-28, review L2): those
+ * routes serve videos, and every key of no project is admins only there.
+ */
+export async function mayReadVideo(user: ProjectUser, key: string): Promise<boolean> {
+  if (keyAccess(key).kind === "signed-in") return user.role === "admin";
+  return mayRead(user, key);
+}

@@ -25,7 +25,7 @@ vi.mock("firebase/firestore", () => ({
   },
 }));
 
-import { allHosts, keyAccess, locate, mayRead, projectsOfVideoFile, proxyHosts, safeContentHeaders } from "./proxyReadAccess";
+import { allHosts, keyAccess, locate, mayRead, mayReadVideo, projectsOfVideoFile, proxyHosts, safeContentHeaders } from "./proxyReadAccess";
 
 const OWNER = { userId: "u1", role: "user" };
 const OTHER = { userId: "u2", role: "user" };
@@ -376,5 +376,17 @@ describe("safeContentHeaders: a stored file never runs as the app (SR-10)", () =
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy": "sandbox",
     });
+  });
+});
+
+describe("mayReadVideo: the video routes' rule (P0-4)", () => {
+  it("the anime-background tool's kind is admins only; everything else is mayRead", async () => {
+    expect(await mayReadVideo(OTHER, "tools/anime-bg/s1/result/r1.mp4")).toBe(false);
+    expect(await mayReadVideo({ userId: "u2", role: "Admin" }, "tools/anime-bg/s1/result/r1.mp4")).toBe(false);
+    expect(await mayReadVideo(ADMIN, "tools/anime-bg/s1/result/r1.mp4")).toBe(true);
+    expect(await mayRead(OTHER, "tools/anime-bg/s1/result/r1.mp4")).toBe(true); // the proxy keeps the owner's P0-3 choice
+    expect(await mayReadVideo(OWNER, "projects/p1/rc3/run/cuts/a.mp4")).toBe(true);
+    expect(await mayReadVideo(OTHER, "projects/p1/rc3/run/cuts/a.mp4")).toBe(false);
+    expect(await mayReadVideo(OWNER, "unknown/x.mp4")).toBe(false);
   });
 });

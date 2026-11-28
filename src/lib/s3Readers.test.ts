@@ -37,8 +37,9 @@ const REVIEWED: Record<string, Review> = {
   "src/app/api/mithril/s3/clear-project/route.ts": { names: 3, kind: "gated", handlers: ["DELETE"], check: OWNER_CHECK },
   "src/app/api/mithril/s3/copy-project/route.ts": { names: 2, kind: "gated", handlers: ["POST"], check: OWNER_CHECK },
   "src/app/api/mithril/s3/image/route.ts": { names: 8, kind: "gated", handlers: ["POST", "DELETE"], check: OWNER_CHECK },
-  "src/app/api/video/download/route.ts": { names: 2, kind: "open", finding: "SR-2", why: "no session yet: Phase 0 step P0-4" },
-  "src/app/api/video/zip/route.ts": { names: 2, kind: "open", finding: "SR-2", why: "no session yet: Phase 0 step P0-4" },
+  // P0-4: a session, then the video routes' rule on each key read (`mayReadVideo`), before any read.
+  "src/app/api/video/download/route.ts": { names: 2, kind: "gated", handlers: ["GET"], check: /await mayReadVideo\(session, s3FileName\)/ },
+  "src/app/api/video/zip/route.ts": { names: 2, kind: "gated", handlers: ["POST"], check: /await mayReadVideo\(session, clip\.s3FileName\)/ },
   "src/app/api/anime-bg/upload/route.ts": { names: 2, kind: "open", finding: "SR-5", why: "a session, but the tool's files have no owner yet (Phase 3)" },
   "src/app/api/audio/export-with-audio/route.ts": { names: 2, kind: "open", finding: "SR-5", why: "a session, no project-owner check (Phase 3)" },
   "src/utils/audio/mux.ts": { names: 2, kind: "open", finding: "SR-5", why: "the helper of /api/audio/mux: a session, no project-owner check (Phase 3)" },
