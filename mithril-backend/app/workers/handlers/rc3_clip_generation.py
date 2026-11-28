@@ -80,7 +80,8 @@ from app.providers.seedance import SEEDANCE_MODEL, SeedanceProvider
 from app.core import credit_limit
 from app.runtime import progress
 from app.runtime.errors import STATE_UNAVAILABLE
-from app.services import provider_readiness, rc3_identity_assets
+from app.core import rc3_request_record as rc3_request_record_core
+from app.services import provider_readiness, rc3_identity_assets, rc3_request_record
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
     get_seedance_token_cost,
@@ -1253,6 +1254,17 @@ async def _generate_in(
             return {"job_id": job.id, "status": "completed", "video_key": hit["videoKey"], "reused": True}
 
     provider = SeedanceProvider()
+    if settings.rc4_request_record_enabled:
+        # C-04: every Seedance submit this clip makes (the render, a re-render without audio, the native render without
+        # voice references) is recorded just before it is sent (fail-open); the submit itself is unchanged.
+        provider = rc3_request_record.RecordingVideoProvider(
+            provider,
+            lambda: {"references": request["references"], "card_refs": card_refs, "job_id": job.id,
+                     "ids": {"projectId": project_id, "runId": run_id, "directionId": direction_id,
+                             "storyboardId": storyboard_id, "planId": plan_id, "shotId": shot_id},
+                     "switches": rc3_request_record_core.switches(settings)},
+            model=SEEDANCE_MODEL,
+        )
     started = time.monotonic()
     renders: list[dict[str, Any]] = []
     # Audio V4: renders made with every mouth closed (a refused-audio render, or the fallback's).
@@ -1735,6 +1747,9 @@ async def _generate_in(
             "status": "done",
             "videoKey": video_key,
             "videoUrl": video_url,
+            # C-04: the request records of this clip's submits (ID and whether each was stored), only with its switch.
+            **({"requestRecords": list(provider.records)}
+               if isinstance(provider, rc3_request_record.RecordingVideoProvider) else {}),
             # #1017 R3: a new draw clears the page's pick; the latest draw is used again.
             "chosenVideoKey": None,
             "drawnAt": datetime.now(UTC).isoformat(),

@@ -1224,6 +1224,11 @@ class Settings(BaseSettings):
     # to make room), then the keyframe's other assets, each with the keyframe's picture. A new switch: the declined
     # rc3_frame_refs_in_clip_enabled (R-5) stays off and is not read; its storyboard-text source is never used.
     rc4_clip_keyframe_refs_enabled: bool = False
+    # C-04 (contract K-5, Feature 2 step 4): one rc3.request_record.v1 per distinct keyframe or clip request sent to the
+    # image or video model (job, kind, model, digest of the sent text, references with role and version, package
+    # version, switches, a server-assigned clientId), in projects/{id}/rc3RequestRecords. Written just before the call,
+    # fail-open: a record that cannot be written never stops or changes the request.
+    rc4_request_record_enabled: bool = False
 
 
 @lru_cache
