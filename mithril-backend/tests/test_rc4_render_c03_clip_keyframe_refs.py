@@ -55,6 +55,8 @@ def test_own_first_then_the_keyframes_extras_with_the_keyframes_pictures():
     r = out["record"]
     assert (r["source"], r["added"], r["dropped"], r["unavailable"]) == ("keyframe", ["CHAR:P2"], [], [])
     assert r["keyframeIds"] == ["CHAR:P1", "CHAR:P2", "BG:L1"] and r["version"] == v.KEYFRAME_REFS_VERSION
+    assert v.KEYFRAME_REFS_VERSION == "rc4.s3-409.v1" and r["own"] == ["CHAR:P1", "BG:L1"]
+    assert set(r) == {"version", "source", "own", "added", "dropped", "unavailable", "keyframeIds"}
 
 
 def test_the_shots_own_assets_are_never_trimmed_and_extras_that_do_not_fit_are_recorded():
@@ -117,6 +119,24 @@ def test_the_mismatch_measure():
                                                        "keyframe": "https://cdn/l1-plate-n.png",
                                                        "clip": ["https://cdn/l1.png"]}]
     assert v.reference_mismatches({}, sent) == [] and v.reference_mismatches(None, []) == []
+
+
+def test_the_mismatch_measure_skips_junk_and_counts_an_asset_once():
+    frame = {"references": ["junk", None, {"assetId": ""}, {"imageRef": "x"},
+                           _crop("CHAR:P9", "face", "s9"), _crop("CHAR:P9", "body", "s9"),
+                           {"assetId": "FX:f", "imageRef": "fx"}, {"assetId": "BG:L1", "imageRef": "bg"}]}
+    assert v.reference_mismatches(frame, []) == [{"assetId": "CHAR:P9", "kind": "missing"},
+                                                 {"assetId": "BG:L1", "kind": "missing"}]
+    sent = ["junk", {"imageRef": "bg"}, {"assetId": "", "imageRef": "bg"},
+            {"assetId": "CHAR:P9", "imageRef": "s9#face", "crop": "face", "sheetImageRef": "s9"},
+            {"assetId": "BG:L1", "imageRef": "bg"}]
+    assert v.reference_mismatches(frame, sent) == []
+    # A non-dict clip reference before a real one must not hide it, nor one with no asset ID count for it.
+    assert v.reference_mismatches({"references": [{"assetId": "BG:L1", "imageRef": "bg"}]},
+                                  [{"imageRef": "bg"}]) == [{"assetId": "BG:L1", "kind": "missing"}]
+    # An uncropped reference is compared by its own picture even when it names a sheet.
+    assert v.reference_mismatches({"references": [{"assetId": "BG:L1", "imageRef": "bg", "sheetImageRef": "z"}]},
+                                  [{"assetId": "BG:L1", "imageRef": "bg"}]) == []
 
 
 def test_the_switch_is_new_off_by_default_and_the_declined_one_stays_off():
@@ -230,3 +250,32 @@ async def test_on_with_room_rules_the_background_is_the_keyframes_picture_once(e
     submit, clip = await env.run(True)
     assert submit.reference_image_urls.count("https://cdn/l1-plate-n.png") == 1
     assert clip["keyframeRefs"]["mismatches"] == []
+
+
+def test_keyframe_references_edges():
+    frame = {"references": [
+        {"assetId": "CHAR:P2", "crop": "face", "imageRef": "p2#face", "sheetImageRef": "p2-sheet", "stateKey": "s1"},
+        {"assetId": "CHAR:P2", "imageRef": "other"},  # the same asset again: the first entry wins
+        {"assetId": 7, "imageRef": "x"}, {"assetId": "PROP:K", "crop": "body", "imageRef": "k#body"},
+    ]}
+    out = v.keyframe_references(frame, ["BG:L1", None, 3, "BG:L1"], SOURCES)
+    assert out["ids"] == ["BG:L1", "CHAR:P2"]
+    assert out["images"] == {"CHAR:P2": {"imageRef": "p2-sheet", "stateKey": "s1"}}
+    assert out["record"]["unavailable"] == ["PROP:K"]  # a crop with no sheet picture recorded
+    assert out["record"]["own"] == ["BG:L1"] and out["record"]["keyframeIds"] == ["CHAR:P2", "PROP:K"]
+    assert v.keyframe_references(frame, [], SOURCES, limit=1)["record"]["dropped"] == ["CHAR:P2"]
+    assert v.keyframe_references(frame, [], SOURCES, limit=2)["ids"] == ["CHAR:P2"]
+
+
+def test_own_reference_ids_edges():
+    direction = {"shots": ["junk", {"shot_id": "SH1", "asset_ids": ["CHAR:P1", None, 5, ""]}]}
+    assert v.own_reference_ids(direction, "SH1") == ["CHAR:P1"]
+    assert v.own_reference_ids({"shots": [{"shot_id": "SH1"}]}, "SH1") == []
+    assert v.own_reference_ids({}, "SH1") is None
+
+
+def test_with_keyframe_images_without_a_state_key_keeps_the_sources_own():
+    sources = {"CHAR:P1": {"name": "P1", "imageRef": "a", "stateKey": "old"}}
+    out = v.with_keyframe_images(sources, {"CHAR:P1": {"imageRef": "b", "stateKey": None}})
+    assert out["CHAR:P1"] == {"name": "P1", "imageRef": "b", "stateKey": "old"}
+    assert v.with_keyframe_images(sources, {}) == sources
