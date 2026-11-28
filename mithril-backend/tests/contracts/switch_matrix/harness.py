@@ -479,7 +479,7 @@ def reset_caches() -> None:
     from app.workers.handlers import rc3_visual_qa_check
 
     progress._eta_cache.clear()
-    rc3_visual_qa_check._calibration.update({"at": 0.0, "doc": None})
+    rc3_visual_qa_check._calibration.update({"at": None, "doc": None, "reason": None})
 
 
 def requests_under(settings: Settings, guard: NetworkGuard) -> dict[str, str]:

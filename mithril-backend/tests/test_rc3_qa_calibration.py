@@ -120,11 +120,16 @@ def test_the_checklist_asks_for_structured_answers_only_with_the_switch():
 # --- the κ gate ----------------------------------------------------------------------------
 
 
+# D-03: a calibration record is stamped with the model and prompt version it measured (tests/test_rc3_qa_calibration_stamp.py).
+STAMP = {"model": "gemini-3.5-flash-lite", "promptId": ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT.id,
+         "promptVersion": ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT.version}
+
+
 def test_only_kinds_the_calibration_marks_ready_act():
     stored = {"kinds": {"crowd": {"n": 60, "kappa": 0.71, "ready": True},
-                        "identity": {"n": 60, "kappa": 0.42, "ready": False}}}
-    assert qa.acting_kinds({"crowd", "identity", "text"}, stored) == {"crowd"}
-    assert qa.acting_kinds({"crowd"}, None) == set()
+                        "identity": {"n": 60, "kappa": 0.42, "ready": False}}, "stamp": STAMP}
+    assert qa.acting_kinds({"crowd", "identity", "text"}, stored, expected=STAMP) == {"crowd"}
+    assert qa.acting_kinds({"crowd"}, None, expected=STAMP) == set()
 
 
 @pytest.mark.asyncio
@@ -136,9 +141,10 @@ async def test_the_worker_reads_the_calibration_once_and_acts_on_nothing_without
     class Runs:
         async def get_qa_calibration(self):
             reads.append(1)
-            return {"kinds": {"crowd": {"ready": True}}}
+            return {"kinds": {"crowd": {"n": 60, "kappa": 0.71, "ready": True}}, "stamp": STAMP}
 
     monkeypatch.setattr(firestore, "get_rc3_run_service", lambda: Runs())
+    monkeypatch.setattr(check.settings, "rc3_visual_qa_model", STAMP["model"])
     monkeypatch.setattr(check.settings, "rc3_visual_qa_redraw_kinds", "crowd,text")
     monkeypatch.setattr(check, "_calibration", {"at": 0.0, "doc": None})
     monkeypatch.setattr(check.settings, "rc3_qa_calibration_enabled", False)
@@ -226,8 +232,9 @@ def test_the_sheet_links_each_image_and_the_record_holds_the_thresholds():
     )
     assert [(r["media"], r["image"]) for r in rows] == [("keyframe", "https://cdn/f.png"), ("clip", "https://cdn/c.mp4")]
     assert set(calibrate.COLUMNS) >= set(rows[0])
-    record = calibrate.calibration_doc({"crowd": {"n": 50, "kappa": 0.6, "ready": True}}, "labels.csv")
+    record = calibrate.calibration_doc({"crowd": {"n": 50, "kappa": 0.6, "ready": True}}, "labels.csv", STAMP)
     assert (record["minItems"], record["kappaReady"], record["source"]) == (50, 0.6, "labels.csv")
+    assert record["stamp"] == STAMP
 
 
 def test_rc3_v3_turns_on_calibration():
