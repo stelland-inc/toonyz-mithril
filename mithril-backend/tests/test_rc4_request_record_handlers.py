@@ -148,7 +148,60 @@ def test_the_recording_provider_sends_even_when_a_reference_cannot_be_versioned(
     wrapped = svc.RecordingVideoProvider(Inner(), lambda: ctx, model="seedance")
     req = SimpleNamespace(prompt="P", image_url="", reference_image_urls=[""], model_override=None)
     assert asyncio.run(wrapped.submit_job(req, "k")) == "task"
-    assert wrapped.records == [{"id": None, "written": False, "error": "invalid"}]
+    assert wrapped.records == [{"id": None, "written": False, "error": "invalid_reference"}]
+
+
+def test_store_and_record_use_the_workers_client_by_default(monkeypatch):
+    import app.services.firestore as firestore_module
+
+    db = FakeDb()
+    monkeypatch.setattr(firestore_module, "get_db", lambda: db)
+    rec = _record()
+    assert asyncio.run(svc.store(rec)) == {"id": rec["id"], "written": True}
+    out = asyncio.run(svc.record(kind=core.CLIP, job_id="j2", model="m", instruction="x", references=[],
+                                 ids={"projectId": "p1"}, switch_state={}))
+    assert out["written"] is True and len(db.docs) == 2
+
+
+def test_failures_are_logged(caplog):
+    import logging
+
+    db, rec = FakeDb(), _record()
+    db.raises = RuntimeError("down")
+    with caplog.at_level(logging.WARNING, logger=svc.logger.name):
+        asyncio.run(svc.store(rec, db))
+        asyncio.run(svc.record(db, kind="sheet", job_id="j", model="m", instruction="x", references=[],
+                               ids={"projectId": "p"}, switch_state={}))
+    stored, built = caplog.records
+    assert stored.getMessage() == f"[RC3-REQUEST-RECORD] could not store {rec['id']}" and stored.exc_info
+    assert built.getMessage() == "[RC3-REQUEST-RECORD] not recorded: unknown request kind 'sheet'"
+
+
+def test_clip_references_skip_junk_and_references_without_a_picture():
+    submit = SimpleNamespace(image_url=None, reference_image_urls=["https://p.png", "https://c.png"])
+    refs = ["junk", {"assetId": "CHAR:X"}, {"assetId": "CHAR:P1", "imageRef": "https://p.png"}]
+    cards = [None, {"name": "no picture"}, {"imageRef": "https://c.png"}]
+    out = svc.clip_references(submit, refs, cards)
+    assert [(r["role"], r["assetId"]) for r in out] == [("sheet", "CHAR:P1"), ("text_card", None)]
+
+
+def test_the_recording_provider_stores_through_the_default_client_and_keeps_a_model_override(monkeypatch):
+    import app.services.firestore as firestore_module
+
+    db = FakeDb()
+    monkeypatch.setattr(firestore_module, "get_db", lambda: db)
+
+    class Inner:
+        async def submit_job(self, request, key):
+            return "task"
+
+    ctx = {"references": [], "card_refs": [], "job_id": "j", "ids": {"projectId": "p"}, "switches": {}}
+    wrapped = svc.RecordingVideoProvider(Inner(), lambda: ctx, model="seedance")
+    for override in (None, "seedance-pro"):
+        req = SimpleNamespace(prompt=f"P{override}", image_url="u", reference_image_urls=[], model_override=override)
+        asyncio.run(wrapped.submit_job(req, "k"))
+    assert [r["written"] for r in wrapped.records] == [True, True]
+    assert sorted(d["model"] for d in db.docs.values()) == ["seedance", "seedance-pro"]
 
 
 def test_the_switch_is_off_by_default():

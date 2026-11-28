@@ -109,7 +109,8 @@ class RecordingVideoProvider:
         except core.RequestRecordError:
             refs = None
         if refs is None:
-            self.records.append({"id": None, "written": False, "error": "invalid"})
+            # A reference the record cannot version (an empty address): reported apart from an invalid record.
+            self.records.append({"id": None, "written": False, "error": "invalid_reference"})
         else:
             self.records.append(await record(
                 self._db, kind=core.CLIP, job_id=ctx["job_id"],
