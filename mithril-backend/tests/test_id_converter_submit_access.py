@@ -8,8 +8,10 @@ project's script runs to it. So only the project's owner or an admin may start o
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
@@ -25,7 +27,7 @@ OWNER, OTHER, ADMIN = SimpleNamespace(uid="u1", role=None), SimpleNamespace(uid=
 
 @pytest.fixture
 def world(monkeypatch):
-    state = SimpleNamespace(created=[], queued=[], reads=[])
+    state = SimpleNamespace(created=[], queued=[], reads=[], requests=[], queued_keys=[])
 
     async def get_project(project_id):
         state.reads.append(project_id)
@@ -36,10 +38,12 @@ def world(monkeypatch):
 
     async def create(req, uid):
         state.created.append((req.project_id, uid))
+        state.requests.append(req)
         return job()
 
     async def queue(job_id, api_key):
         state.queued.append(job_id)
+        state.queued_keys.append(api_key)
 
     async def is_admin(uid):
         state.admin_reads.append(uid)
@@ -213,3 +217,123 @@ async def test_access_is_checked_before_the_sources(world):
     with pytest.raises(HTTPException) as refused:
         await submit("batch", batch("theirs", source_key="mithril/elsewhere/x.txt"), OWNER)
     assert refused.value.status_code == 403
+
+
+# --- never a file URI (SR-6) -----------------------------------------------------------------------------------------
+# The glossary prompt reads a job's file URI instead of its text, and the source check above cannot check a URI. So the
+# server drops it, logs the drop without the URI's value, and the job reads only the project's own story.
+
+FILE_URI = "https://generativelanguage.googleapis.com/v1beta/files/not-this-projects-file"
+OWN_SOURCES = [
+    {"source_key": "mithril/mine/id-converter/source.txt"},
+    {"chapter_sources": [{"id": "c1", "key": "mithril/mine/id-converter/chapters/f1.txt"}]},
+    {"original_text": "x"},
+]
+
+
+def _drops(caplog) -> list:
+    return [r for r in caplog.records if "file_uri dropped" in r.getMessage()]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sources", OWN_SOURCES)
+@pytest.mark.parametrize("file_uri", [FILE_URI, "gs://bucket/other.txt", ""])
+async def test_a_file_uri_is_dropped_and_the_job_keeps_its_own_story(world, caplog, sources, file_uri):
+    with caplog.at_level(logging.DEBUG):
+        response = await submit("glossary", glossary("mine", file_uri=file_uri, **sources), OWNER)
+    assert response.job_id == "j1" and world.created == [("mine", "u1")] and world.queued == ["j1"]
+    stored = world.requests[0]
+    assert stored.file_uri is None
+    assert stored.model_dump(exclude={"file_uri"}) == glossary("mine", **sources).model_dump(exclude={"file_uri"})
+    drops = _drops(caplog)
+    assert len(drops) == 1 and drops[0].levelno == logging.WARNING
+    assert "user=u1" in drops[0].getMessage() and "project=mine" in drops[0].getMessage()
+    if file_uri:
+        assert file_uri not in caplog.text  # the value is never logged
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sources", OWN_SOURCES)
+async def test_the_drop_changes_nothing_but_the_uri(world, sources):
+    """The custom API key and every other field reach the store and the queue as sent."""
+    sent = glossary("mine", file_uri=FILE_URI, api_key="custom-key", **sources)
+    await submit("glossary", sent, OWNER)
+    stored = world.requests[0]
+    assert stored.model_dump() == {**sent.model_dump(), "file_uri": None}
+    assert stored.api_key == "custom-key" and world.queued_keys == ["custom-key"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sources", OWN_SOURCES)
+async def test_without_a_file_uri_nothing_is_dropped_or_logged(world, caplog, sources):
+    request = glossary("mine", **sources)
+    with caplog.at_level(logging.DEBUG):
+        await submit("glossary", request, OWNER)
+    assert world.requests == [request] and world.requests[0].file_uri is None
+    assert _drops(caplog) == []
+
+
+@pytest.mark.asyncio
+async def test_a_file_uri_does_not_change_who_is_refused(world):
+    with pytest.raises(HTTPException) as refused:
+        await submit("glossary", glossary("theirs", source_key="mithril/theirs/id-converter/source.txt", file_uri=FILE_URI), OWNER)
+    assert refused.value.status_code == 403
+    with pytest.raises(HTTPException) as refused:
+        await submit("glossary", glossary("mine", source_key="mithril/theirs/id-converter/source.txt", file_uri=FILE_URI), OWNER)
+    assert refused.value.status_code == 422
+    assert world.created == [] and world.queued == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stored", [FILE_URI, None])
+async def test_the_worker_never_attaches_a_stored_file_uri(monkeypatch, caplog, stored):
+    """A job stored before the route dropped it, or by any other writer, still reads only its own story text."""
+    from tests.test_id_converter_character_registry import REPORT, Wiring
+    from app.workers.handlers import id_converter_generation as handler
+
+    wiring = Wiring(monkeypatch, gate=False, series_id=None, resolve=AsyncMock(return_value=({}, REPORT)))
+    wiring.job.file_uri = stored
+    with caplog.at_level(logging.DEBUG):
+        result = await handler.process_glossary_analysis("job1")
+    assert result["status"] == "completed"
+    call = handler._analyze_glossary_with_gemini.call_args
+    assert call.args[0] == "text" and call.args[1] is None and "file_uri" not in call.kwargs
+    ignored = [r for r in caplog.records if "stored file_uri ignored" in r.getMessage()]
+    assert len(ignored) == (1 if stored else 0)
+    if stored:
+        assert ignored[0].levelno == logging.WARNING and "job1" in ignored[0].getMessage()
+        assert FILE_URI not in caplog.text
+
+
+def _failing_wiring(monkeypatch, stored, loaded_text):
+    from tests.test_id_converter_character_registry import REPORT, Wiring
+    from app.workers.handlers import id_converter_generation as handler
+
+    wiring = Wiring(monkeypatch, gate=False, series_id=None, resolve=AsyncMock(return_value=({}, REPORT)))
+    wiring.job.file_uri = stored
+    wiring.job.max_retries, wiring.job.retry_count = 3, 0
+    wiring.queue.move_to_dlq = AsyncMock()
+    monkeypatch.setattr(handler, "_load_source_text", AsyncMock(return_value=loaded_text))
+    return wiring, handler
+
+
+@pytest.mark.asyncio
+async def test_a_stored_uri_with_no_story_text_never_reaches_the_model(monkeypatch):
+    """Without its URI such a job has no story (the loader returns ""); it fails for good, before any model call."""
+    wiring, handler = _failing_wiring(monkeypatch, FILE_URI, "")
+    result = await handler.process_glossary_analysis("job1")
+    handler._analyze_glossary_with_gemini.assert_not_called()
+    assert result["status"] == "failed" and result["error_code"] == "invalid_request"
+    assert FILE_URI not in result["error_message"]
+    wiring.converter.update_glossary.assert_not_called()
+    failed = [c for c in wiring.queue.update_job_status.call_args_list if c.args[1] == JobStatus.FAILED]
+    assert len(failed) == 1 and failed[0].kwargs["error_retryable"] is False
+
+
+@pytest.mark.asyncio
+async def test_without_a_stored_uri_an_empty_text_behaves_as_before(monkeypatch):
+    """The refusal is the URI guard's only: a job with no URI and no text reaches the call as it did at base."""
+    wiring, handler = _failing_wiring(monkeypatch, None, "")
+    await handler.process_glossary_analysis("job1")
+    call = handler._analyze_glossary_with_gemini.call_args
+    assert call.args[0] == "" and call.args[1] is None
