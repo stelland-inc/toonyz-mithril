@@ -617,6 +617,15 @@ async def _keyframe_room(
     return out, text, {**(how or {"set": None}), "backgrounds": {a: drawn[a]["view"] for a in shared}}, record
 
 
+async def _identity_records(runs: Any, project_id: str) -> dict[str, dict[str, Any]]:
+    """Audit P1.3: the project's identity records; {} when they cannot be read (fail-open)."""
+    try:
+        return await runs.list_identity_records(project_id)
+    except Exception:
+        logger.warning(f"[RC3-CLIP] could not read the identity records of {project_id}", exc_info=True)
+        return {}
+
+
 async def _check_clip(
     job: Any,
     project_id: str,
@@ -626,8 +635,9 @@ async def _check_clip(
     request: dict[str, Any],
     video: bytes,
     speaker: str | None = None,
+    no_expression: set[str] | None = None,
 ) -> dict[str, Any] | None:
-    """Batch 6 (warn-only): ask the vision model about the shipped clip; fail-open (None)."""
+    """Batch 6 (warn-only): ask the vision model about the shipped clip; fail-open (None). ``no_expression``: C-01."""
     try:
         items = rc3_visual_qa.clip_checklist(
             direction_doc, shot_id, speaker,
@@ -641,6 +651,7 @@ async def _check_clip(
             sheet_look=settings.rc3_sheet_look_enabled,
             # W7: whether an ability used in the shot shows with its look.
             abilities=settings.rc3_abilities_enabled,
+            **({"no_expression": no_expression} if no_expression else {}),
         )
         if not items:
             return None
@@ -824,8 +835,16 @@ async def _generate_in(
         if settings.rc3_scene_graph_enabled
         else None
     )
+    # C-01 (S3-208 part, PC-12): with its switch on, the identity records are read here, before PERFORMANCE, so a face
+    # the source hides gets no expression in the clip text or its check; the identity crops below reuse the same read.
+    records: dict[str, dict[str, Any]] | None = None
+    no_expression: set[str] = set()
+    if settings.rc4_hidden_face_rules_enabled:
+        records = await _identity_records(runs, project_id)
+        no_expression = rc3_identity.face_hidden_ids(records)
     performance = (
-        rc3_scene_graph.performance_for_shot(direction_doc, shot_id, {})
+        rc3_scene_graph.performance_for_shot(
+            direction_doc, shot_id, {}, **({"face_hidden": no_expression} if no_expression else {}))
         if staging and settings.rc3_performance_enabled
         else None
     )
@@ -835,11 +854,8 @@ async def _generate_in(
     if settings.rc3_identity_assets_enabled:
         # Audit P1.3 (VIS-04/12/14): one head-to-toe crop per character in place of the whole sheet; a
         # hidden face or an outfit with no drawn image of its own is handled as in the keyframe.
-        try:
-            records = await runs.list_identity_records(project_id)
-        except Exception:
-            logger.warning(f"[RC3-CLIP] could not read the identity records of {project_id}", exc_info=True)
-            records = {}
+        if records is None:
+            records = await _identity_records(runs, project_id)
         face_hidden = rc3_identity.face_hidden_ids(records)
         visible = (rc3_shot_spec.build(direction_doc, shot_id, face_hidden) or {}).get("visibleCast") or []
         for reference in request["references"]:
@@ -1661,6 +1677,7 @@ async def _generate_in(
             "visualQa": await _check_clip(
                 job, project_id, run_id, shot_id, direction_doc, request, video,
                 prepared.speaker if prepared else None,
+                **({"no_expression": no_expression} if no_expression else {}),
             )
         }
 

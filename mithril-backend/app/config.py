@@ -1208,6 +1208,13 @@ class Settings(BaseSettings):
             return f"https://{self.cloudfront_domain}"
         return ""
 
+    # --- Stream C · render hand-off (master plan 2026-11-27 §2, §3). Append-only; every switch off by default, and
+    # off sends byte-identical requests (request snapshots in tests/test_rc4_render_*). ---------------------------
+    # C-01 (S3-208 part, PC-12): a character whose face the source never shows (the identity record's face_hidden
+    # constraint) gets no facial expression in the PERFORMANCE block of keyframes and clips, and neither visual check
+    # asks about one.
+    rc4_hidden_face_rules_enabled: bool = False
+
 
 @lru_cache
 def get_settings() -> Settings:

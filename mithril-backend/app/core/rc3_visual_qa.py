@@ -210,6 +210,7 @@ def keyframe_checklist(
     face_hidden: set[str] | None = None,
     place_record: dict[str, Any] | None = None,
     structured: bool = False,
+    no_expression: set[str] | None = None,
 ) -> list[dict[str, Any]] | None:
     """Questions for a shot's keyframe from the state at the start of the shot, or None.
 
@@ -237,6 +238,8 @@ def keyframe_checklist(
     ``structured`` (audit P2.3, VIS-19): the head count, the hair and the costume questions also ask
     for a structured answer (``report``) that ``judge`` compares in code, and the crowd question
     names who should be there, so its correction can say who to add or that someone must go.
+    ``no_expression`` (C-01, PC-12, ``RC4_HIDDEN_FACE_RULES_ENABLED``): characters whose face the source never shows
+    are not asked about an expression. None or empty leaves the checklist byte-identical.
     """
     from app.prompts.rc3_performance_lexicon import describe
 
@@ -255,7 +258,8 @@ def keyframe_checklist(
         return sg._v2("keyframe_checklist", direction_doc, shot_id, conditions=conditions, lasting=lasting,
                       abilities=abilities, sheet_look=sheet_look, keyframe_fixes=keyframe_fixes, sheet_ids=sheet_ids,
                       background=background, cards=cards, place_card=place_card, face_hidden=face_hidden,
-                      place_record=place_record, structured=structured)
+                      place_record=place_record, structured=structured,
+                      **({"no_expression": no_expression} if no_expression else {}))
     scene = _scene(graph)
     shot = (scene.get("shots") or [])[index]
     states, _ = sg.walk(graph)
@@ -359,7 +363,7 @@ def keyframe_checklist(
         what = _clean(name(opening_id))
         items.append(_item("opening", SOFT, f"Is {what} {value}?", "yes", f"redraw with {what} {value}"))
     for p in shot.get("performances") or []:
-        if p.get("entity_id") not in frame_ids:
+        if p.get("entity_id") not in frame_ids or (no_expression and p.get("entity_id") in no_expression):
             continue
         nuance = p.get("start_nuance") or p.get("nuance")
         if not nuance:
@@ -418,6 +422,7 @@ def clip_checklist(
     lasting: bool = False,
     abilities: bool = False,
     sheet_look: bool = False,
+    no_expression: set[str] | None = None,
 ) -> list[dict[str, Any]] | None:
     """Questions for a shot's clip from the change across the shot, or None.
 
@@ -426,6 +431,8 @@ def clip_checklist(
 
     ``speaker`` (audio design §6, by eye): the entity whose line the clip speaks. Their mouth
     should move and nobody else's; with no speaker, no mouth should move.
+
+    ``no_expression`` (C-01, PC-12): as in ``keyframe_checklist``, no expression question for these characters.
     """
     from app.prompts.rc3_performance_lexicon import describe
 
@@ -437,7 +444,8 @@ def clip_checklist(
         # RC4 SA-P4 P4-F.b (QFB-1): the change to the shot's own end comes from the v2 reader (explicitly registered;
         # fails closed until then), never from v1's next-shot state. Unstamped graphs never reach this branch.
         return sg._v2("clip_checklist", direction_doc, shot_id, speaker, timing=timing, conditions=conditions,
-                      lasting=lasting, abilities=abilities, sheet_look=sheet_look)
+                      lasting=lasting, abilities=abilities, sheet_look=sheet_look,
+                      **({"no_expression": no_expression} if no_expression else {}))
     scene = _scene(graph)
     shot = (scene.get("shots") or [])[index]
     states, _ = sg.walk(graph)
@@ -514,7 +522,7 @@ def clip_checklist(
                       f"regenerate; {what} is {value} at the end of the shot")
             )
     for p in shot.get("performances") or []:
-        if p.get("entity_id") not in cast:
+        if p.get("entity_id") not in cast or (no_expression and p.get("entity_id") in no_expression):
             continue
         nuance = p.get("end_nuance") or p.get("nuance")
         if not nuance:
