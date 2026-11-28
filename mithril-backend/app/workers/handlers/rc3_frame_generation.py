@@ -540,7 +540,8 @@ async def process_rc3_frame(job_id: str) -> dict:
             reference_images=images,
             reference_labels=labels,
             reference_roles=roles,
-            reference_roles_always=consistency,
+            # C-02: the role legend for RC3 keyframes only (``RC4_RC3_REFERENCE_ROLES_ENABLED``).
+            reference_roles_always=consistency or settings.rc4_rc3_reference_roles_enabled,
             aspect_ratio=aspect_ratio,
             allow_fallback=False,
             anchor_images=[style_image] if style_image else [],

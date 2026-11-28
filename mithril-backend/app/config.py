@@ -1214,6 +1214,11 @@ class Settings(BaseSettings):
     # constraint) gets no facial expression in the PERFORMANCE block of keyframes and clips, and neither visual check
     # asks about one.
     rc4_hidden_face_rules_enabled: bool = False
+    # C-02: the reference-roles legend (#967, image_reference_roles v5) for RC3 keyframes only, through the request's
+    # own opt-in (reference_roles_always). Fixes neighbour redraws, whose neighbour frames were sent under the "draw
+    # every named reference exactly" header. Bible views, zone views and Pipeline A frames never read it; the global
+    # IMAGE_REFERENCE_ROLES_ENABLED is unchanged.
+    rc4_rc3_reference_roles_enabled: bool = False
 
 
 @lru_cache
