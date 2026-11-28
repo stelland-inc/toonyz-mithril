@@ -344,6 +344,8 @@ def test_an_exported_row_is_exactly_the_answer_and_its_stamp():
          "expected": "yes", "answer": "yes", "seen": "x", "model": "pass", "pd": "",
          "check_model": MODEL, "prompt_id": STAMP["promptId"], "prompt_version": STAMP["promptVersion"]},
     ]
+    unnamed = {"items": [{"kind": "crowd", "expect": "yes"}], "answers": [{"answer": "yes"}]}
+    assert qa.calibration_rows("keyframe", "SH1", unnamed)[0]["id"] == ""
     bare = {"items": [{"id": "q1", "answer": "yes"}], "answers": [{"id": "q1", "answer": "yes"}]}
     row = qa.calibration_rows("keyframe", "SH1", bare)[0]
     assert (row["kind"], row["question"], row["expected"], row["model"]) == ("", "", "", "fail")
@@ -385,4 +387,4 @@ async def test_an_unreadable_record_acts_on_nothing_and_keeps_no_earlier_one(wor
         assert await check.acting_kinds() == set()
     assert check._calibration["doc"] is None and check._calibration["reason"] == "no calibration record"
     failed = [r for r in caplog.records if "could not read the calibration" in r.getMessage()]
-    assert len(failed) == 1 and failed[0].exc_info is not None
+    assert len(failed) == 1 and failed[0].exc_info and failed[0].exc_info[0] is RuntimeError
