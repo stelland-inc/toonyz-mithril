@@ -257,6 +257,30 @@ def test_no_external_program_runs(monkeypatch, golden):
     assert ran == [] and m.guard.attempts == []
 
 
+def test_the_request_record_changes_no_request():
+    """Stream C C-04 (K-5): the request record is written just before each call, fail-open, and never changes the
+    request. With it on, every request of the driven stages has the same text in the same order; the only additions
+    are the record writes themselves (refused here, at ``get_db``)."""
+    import re
+
+    def by_job(requests):
+        out = {}
+        for name, text in sorted(requests.items()):
+            m = re.match(r"(.*)\.call(\d+)\.(\w+)$", name)
+            if m and m.group(3) != "firestore_refused":
+                out.setdefault(m.group(1), []).append((int(m.group(2)), m.group(3), text))
+        return {job: [(kind, text) for _, kind, text in sorted(calls)] for job, calls in out.items()}
+
+    m = mx.Matrix()
+    off = harness.requests_under(m.base_settings, m.guard)
+    on_values, _ = mx.flip_values(["rc4_request_record_enabled"], m.base_values, m.base_settings)
+    on = harness.requests_under(mx.resolved(on_values), m.guard)
+    assert by_job(on) == by_job(off)
+    writes = sum(n.endswith(".firestore_refused") for n in on) - sum(n.endswith(".firestore_refused") for n in off)
+    assert writes > 0, "the switch wrote no record: the test no longer reaches it"
+    assert m.guard.attempts == []
+
+
 def _write(only_new: bool) -> None:
     old = json.loads(mx.GOLDEN_PATH.read_text(encoding="utf-8")) if mx.GOLDEN_PATH.exists() else None
     new = mx.compute(old, only_new=only_new)

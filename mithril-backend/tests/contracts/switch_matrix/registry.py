@@ -125,6 +125,17 @@ SWITCHES: tuple[S, ...] = (
     S("rc3_per_shot_currency_enabled", "existing"),
     S("rc3_dialogue_1030_enabled", "existing"),
     S("rc3_scene_text_enabled", "existing"),
+    # Stream C, render hand-off (wave 0; off sends byte-identical requests, tests/test_rc4_render_*).
+    S("rc4_hidden_face_rules_enabled", "C", "C-01: no expression for a face the source never shows (keyframe, clip, checks)"),
+    S("rc4_rc3_reference_roles_enabled", "C", "C-02: reference-roles legend on RC3 keyframes only"),
+    S("rc4_clip_keyframe_refs_enabled", "C", "C-03 (S3-409): a clip is sent its keyframe's own references"),
+    S("rc4_request_record_enabled", "C", "C-04 (K-5): one request record per keyframe or clip request, fail-open",
+      # Its refused record writes renumber the calls after them, so it shares request names with every switch that
+      # changes a keyframe request; the content is unchanged (test_the_request_record_changes_no_request).
+      interacts=("rc4_rc3_reference_roles_enabled",)),
+    # Stream F1, adaptation fidelity: stored source-check data only, no provider request.
+    S("rc4_adaptation_rules_enabled", "F1", "F1-02: deterministic adaptation findings in sourceChecks",
+      needs=("rc3_source_checks_enabled",)),
 )
 
 
@@ -197,4 +208,7 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc3_world_checks_enabled",
     "rc3_world_state_enabled",
     "rc3_zone_views_enabled",
+    "rc4_adaptation_rules_enabled",
+    "rc4_clip_keyframe_refs_enabled",
+    "rc4_hidden_face_rules_enabled",
 })
