@@ -94,18 +94,38 @@ class _Hermetic(Settings):
 
 @contextmanager
 def applied(settings: Settings) -> Iterator[None]:
-    """Copy ``settings`` onto the process's cached settings object (every module holds that one), then restore."""
-    live = get_settings()
-    saved = dict(live.__dict__)
+    """Copy ``settings`` onto every settings object the process uses, then restore each.
+
+    That is the cached ``get_settings()`` object **and** any other ``Settings`` instance an ``app`` module holds. Most
+    modules hold the cached one (``settings = get_settings()`` at import), but a module imported while a test had
+    cleared the cache keeps another object for the rest of the process. The phase gate's ``-n 4`` run showed it
+    (59ad1dc2, full suite seed 0): such a module saw no API key and stopped before its request."""
+    targets = _settings_objects()
+    saved = [(obj, dict(obj.__dict__)) for obj in targets]
     try:
-        live.__dict__.update(settings.__dict__)
-        for name in KEY_FIELDS:
-            if name in live.__dict__:
-                live.__dict__[name] = FAKE_KEY
+        for obj in targets:
+            obj.__dict__.update(settings.__dict__)
+            for name in KEY_FIELDS:
+                if name in obj.__dict__:
+                    obj.__dict__[name] = FAKE_KEY
         yield
     finally:
-        live.__dict__.clear()
-        live.__dict__.update(saved)
+        for obj, state in saved:
+            obj.__dict__.clear()
+            obj.__dict__.update(state)
+
+
+def _settings_objects() -> list[Settings]:
+    found: dict[int, Settings] = {}
+    live = get_settings()
+    found[id(live)] = live
+    for module in list(sys.modules.values()):
+        if not getattr(module, "__name__", "").startswith("app."):
+            continue
+        for value in list(getattr(module, "__dict__", {}).values()):
+            if isinstance(value, Settings):
+                found[id(value)] = value
+    return list(found.values())
 
 
 # --- canonical text -------------------------------------------------------------------------------------------------

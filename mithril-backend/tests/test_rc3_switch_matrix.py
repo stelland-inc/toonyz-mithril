@@ -200,6 +200,25 @@ def test_the_shell_environment_does_not_reach_the_matrix(monkeypatch):
     assert dirty.baseline == clean and dirty.guard.attempts == []
 
 
+def test_a_module_holding_another_settings_object_gets_the_same_configuration(monkeypatch):
+    """Phase gate 59ad1dc2 (-n 4, seed 0): a handler module imported while an earlier test had cleared the settings
+    cache holds its own ``Settings`` object. The matrix must configure that one too, or the handler sees no key and
+    stops before its request. Here every handler gets a stray object; the baseline must not move."""
+    from app.config import Settings as _Settings
+    from app.workers.handlers import (
+        rc3_clip_generation,
+        rc3_frame_generation,
+        rc3_video_request_generation,
+        rc3_visual_qa_check,
+    )
+
+    clean = mx.Matrix().baseline
+    for module in (rc3_frame_generation, rc3_clip_generation, rc3_video_request_generation, rc3_visual_qa_check):
+        monkeypatch.setattr(module, "settings", _Settings(_env_file=None))
+    stray = mx.Matrix()
+    assert stray.baseline == clean and stray.guard.attempts == []
+
+
 def _write(only_new: bool) -> None:
     old = json.loads(mx.GOLDEN_PATH.read_text(encoding="utf-8")) if mx.GOLDEN_PATH.exists() else None
     new = mx.compute(old, only_new=only_new)
