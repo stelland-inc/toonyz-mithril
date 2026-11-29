@@ -359,6 +359,14 @@ async def test_the_series_owner_is_read_on_the_series_and_compared_exactly(world
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("series_id", [None, 7, ["s-mine"]])
+async def test_a_series_id_that_is_not_text_is_refused_without_a_read(world, series_id):
+    """Phase gate GS-1: the series check reads nothing for an ID that is not text, whatever the reader would do."""
+    await refused(access.require_series_access(series_id, ADMIN))  # type: ignore[arg-type]
+    assert world.series_reads == [] and world.admin_reads == []
+
+
+@pytest.mark.asyncio
 async def test_the_series_check_ignores_the_forwarded_role(world):
     """An admin is one by mithrilUsers only, on the series check by itself too (not only behind the project check)."""
     await refused(access.require_series_access("s-theirs", FORGED))  # says admin, is not
