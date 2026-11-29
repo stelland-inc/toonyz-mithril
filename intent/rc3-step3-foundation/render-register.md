@@ -19,7 +19,7 @@ None of these is met yet. Each must be done before the named switch is turned on
 
 | # | Switch | Precondition | Source |
 |---|---|---|---|
-| AP-1 | `rc4_request_record_enabled` | **Must be done before any activation:** Firestore rules for `projects/{id}/rc3RequestRecords` that deny every client SDK read and write (the rules file is not in this repository; Stream A, then F2). Then an emulator test of `create()` / `AlreadyExists` | review M-5; OI-C04-1 |
+| AP-1 | `rc4_request_record_enabled` | **Must be done before any activation:** Firestore rules for `projects/{id}/rc3RequestRecords` that deny every client SDK read and write (the rules file is not in this repository; Stream A, then F2). The emulator test of `create()` / `AlreadyExists` exists (`tests/test_rc4_request_record_emulator.py`) and runs in the phase gate's emulator step | review M-5; OI-C04-1 |
 | AP-2 | `rc4_hidden_face_rules_enabled` | Turn on together with `rc3_identity_assets_enabled`. Alone, PERFORMANCE says "face not shown" while the full sheet is sent and no SOURCE CONSTRAINTS block is added | review L-4 |
 | AP-3 | `rc4_hidden_face_rules_enabled` | Paid validation checks that a face-hidden character still acts the feeling: its line keeps gaze and intent but no nuance | review L-5 |
 | AP-4 | `rc4_clip_keyframe_refs_enabled` | PV-6 paid validation on its own run card (D3) | D3 |
