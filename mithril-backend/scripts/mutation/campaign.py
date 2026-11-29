@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import ast
 import contextlib
-import dataclasses
 import os
 import queue
 import re
@@ -49,7 +48,7 @@ from .cache import Cache, check_policy, key_of
 from .envprofile import PROFILE, hermetic_env, interpreter_facts
 from .evidence import tool_record, write_evidence
 from .guard import GuardError, backstops, group_pids, kill_all_active, run_guarded
-from .machine import DEFAULT_LOCK, HeavyLock, QuietConfig, heavy_processes, load_1min, wait_until_quiet
+from .machine import DEFAULT_LOCK, QuietConfig, load_1min, wait_until_quiet
 from .operators import OPERATOR_SET, Site, mutate, sites
 from .register import load_register, match
 from .sandbox import (CopyError, digest, git_worktrees, make_copy, manifest, manifest_diff, quick_snapshot,
@@ -57,6 +56,8 @@ from .sandbox import (CopyError, digest, git_worktrees, make_copy, manifest, man
 from .scope import changed_scopes, scope_hashes
 from .support import support_files
 from .target import Target
+
+from scripts.phase_gate.lock import SHARED_MAX_PROCESSES, SHARED_MEM_CAP_MB, ClassLock, Quiet  # noqa: E402
 
 MAX_JOBS = 4  # testing policy D: at most four workers per session
 DEEP_PATHS = ("mithril-backend/app", "mithril-backend/tests", "mithril-backend/scripts")
@@ -99,6 +100,12 @@ class Options:
 
 COLLECTION_ERROR = re.compile(r"\d+ errors? during collection|^ERROR collecting ", re.MULTILINE)
 OUTPUT_TAIL_BYTES = 64 * 1024
+
+
+def lock_class(opts: "Options") -> str:
+    """TH-1: a phase-end full campaign is exclusive; every other campaign (diff-scoped step end, re-runs, small
+    acceptance campaigns) is shared."""
+    return "exclusive" if opts.phase_end else "shared"
 
 
 def classify(code: int | None, reason: str | None, output: str | None = None) -> tuple[str, str]:
@@ -161,6 +168,13 @@ def _validate(opts: Options) -> None:
         raise CampaignError("--since applies to --scope diff only")
     if bool(opts.overlays) != bool(opts.overlay_root):
         raise CampaignError("--overlay needs --overlay-root, and the other way round")
+    if lock_class(opts) == "shared":
+        if opts.jobs > SHARED_MAX_PROCESSES:
+            raise CampaignError(f"a shared-class campaign runs at most {SHARED_MAX_PROCESSES} copies (TH-1); only a "
+                                "phase-end campaign is exclusive")
+        if opts.jobs * opts.target.guard.mem_cap_mb > SHARED_MEM_CAP_MB:
+            raise CampaignError(f"a shared-class campaign's copies may use at most {SHARED_MEM_CAP_MB} MB together "
+                                f"(TH-1): lower --jobs or the target's mem_cap_mb")
     if opts.quiet is not None and (opts.quiet.samples < 1 or opts.quiet.interval_s < 0 or opts.quiet.max_load <= 0):
         raise CampaignError("the quiet gate needs at least 1 sample, a non-negative interval and a positive load limit")
     roots = {p for p in [_git_toplevel(opts.repo), *[_git_toplevel(w) for w in opts.worktree_checks]] if p}
@@ -180,40 +194,28 @@ def _validate(opts: Options) -> None:
 
 
 def _lock_when_quiet(stack: contextlib.ExitStack, opts: Options, purpose: str, record: dict, log) -> tuple[dict, dict]:
-    """Wait for a quiet machine **without** holding the lock, then take the lock, then check once more. If the machine
-    is busy again, release the lock and queue again: the lock is never held while waiting. The owner's instruction of
-    2026-11-28, after a campaign that held the lock while waiting deadlocked with another session's lock waiter.
-    The whole wait is bounded by ``opts.max_wait_s`` (review M-2)."""
-    attempts: list[dict] = []
-    deadline = None if opts.max_wait_s is None else time.monotonic() + opts.max_wait_s
+    """Take the shared lock tool's lock (``scripts.phase_gate.lock``, TH-1) in this campaign's class.
 
-    def left() -> float | None:
-        if deadline is None:
-            return None
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise TimeoutError(f"the machine was not quiet, with the lock free, within {opts.max_wait_s:g} s "
-                               f"({len(attempts)} attempts)")
-        return remaining
+    - **Exclusive** (phase end): take the intent lock (so no new shared job starts), wait for quiet without the
+      heavy-test lock (the load, plus unlocked exclusive-class jobs), take it, check once more; if busy, release it
+      and wait again.
+    - **Shared:** no quiet check (TH-1); at most two shared jobs at once, and none starts while an exclusive job waits.
 
-    while True:
-        cfg = dataclasses.replace(opts.quiet, max_wait_s=left())
-        gate = wait_until_quiet(cfg, log)
-        lock = HeavyLock(purpose, path=opts.lock_path, max_wait_s=left(), log=log)
-        held = lock.__enter__()
-        load = load_1min()
-        blockers = heavy_processes(opts.quiet.patterns, opts.lock_path)
-        attempts.append({"gate_waited_s": gate["waited_s"], "lock_waited_s": held["waited_s"],
-                         "recheck_load": round(load, 2), "recheck_blockers": blockers[:6]})
-        record["gate_attempts"] = attempts
-        if not blockers and load < opts.quiet.max_load:
-            stack.push(lock.__exit__)  # released when the campaign ends
-            gate["attempts"] = len(attempts)
-            gate["waited_s_total"] = round(sum(a["gate_waited_s"] + a["lock_waited_s"] for a in attempts), 1)
-            return held, gate
-        lock.__exit__(None, None, None)
-        log(f"busy again after taking the lock (load {load:.2f}, {len(blockers)} heavy): lock released, queueing "
-            "again")
+    The wait is bounded by ``opts.max_wait_s``. The owner's instruction of 2026-11-28 holds in both classes: the lock
+    (``heavy-test.lock``) is never held while waiting for quiet."""
+    cls = lock_class(opts)
+    quiet = None if opts.quiet is None or cls == "shared" else Quiet(opts.quiet.samples, opts.quiet.interval_s,
+                                                                     opts.quiet.max_load)
+    lock = ClassLock(cls, purpose, lock_dir=Path(opts.lock_path).parent,
+                     max_wait_s=opts.max_wait_s if opts.max_wait_s is not None else 7 * 24 * 3600.0, quiet=quiet,
+                     log=log)
+    held = stack.enter_context(lock)
+    record["gate_attempts"] = held["attempts"]
+    record["lock_class"] = cls
+    gate = {"class": cls, "waited_s_total": held["waited_s"], "attempts": len(held["attempts"]),
+            "quiet_check": "load and unlocked exclusive-class jobs (TH-1 condition 2, D3-b)" if quiet
+            else "not required for a shared job (TH-1)" if cls == "shared" else "not used (the tool's own tests)"}
+    return held, gate
 
 
 def run_campaign(opts: Options) -> dict:
@@ -244,7 +246,7 @@ def run_campaign(opts: Options) -> dict:
                  "rerun_after_remediation": opts.rerun_after_remediation, "jobs": opts.jobs,
                  "cache": {"policy": cache_note, "dir": str(opts.cache_dir) if opts.cache_dir else None}},
         "target": t.as_record(),
-        "machine": {"lock": None, "lock_used": opts.lock_path is not None,
+        "machine": {"lock": None, "lock_used": opts.lock_path is not None, "lock_class": lock_class(opts),
                     "lock_path": str(opts.lock_path) if opts.lock_path else None, "lock_standard": standard_lock,
                     "quiet_gate": None, "quiet_gate_used": opts.quiet is not None,
                     "quiet_gate_config": None if opts.quiet is None else {
@@ -281,12 +283,9 @@ def run_campaign(opts: Options) -> dict:
                 log("heavy-test lock: NOT used (the tool's own tests only)")
             if opts.quiet is None:
                 log("quiet gate: NOT used (the tool's own tests only)")
-            if opts.lock_path is not None and opts.quiet is not None:
+            if opts.lock_path is not None:
                 evidence["machine"]["lock"], evidence["machine"]["quiet_gate"] = _lock_when_quiet(
                     stack, opts, purpose, evidence["machine"], log)
-            elif opts.lock_path is not None:
-                evidence["machine"]["lock"] = stack.enter_context(
-                    HeavyLock(purpose, path=opts.lock_path, max_wait_s=opts.max_wait_s, log=log))
             elif opts.quiet is not None:
                 evidence["machine"]["quiet_gate"] = wait_until_quiet(opts.quiet, log)
             evidence["machine"]["load_at_start"] = round(load_1min(), 2)

@@ -96,9 +96,12 @@ def test_the_worktree_and_the_copy_are_unchanged_and_the_copies_are_removed(full
 
 def test_the_lock_was_taken_and_released(full_run):
     e = full_run["evidence"]
-    assert e["machine"]["lock"]["path"] == str(full_run["root"] / "heavy-test.lock")
-    assert e["machine"]["lock"]["released"]
-    assert (full_run["root"] / "heavy-test.lock").read_text() == ""
+    lock = e["machine"]["lock"]
+    assert lock["lock_dir"] == str(full_run["root"]) and lock["released"]
+    assert lock["class"] == e["machine"]["lock_class"] == "shared"  # not a phase-end campaign (TH-1)
+    for slot in ("heavy-test.shared-1", "heavy-test.shared-2"):
+        p = full_run["root"] / slot
+        assert not p.exists() or p.read_text() == "", "the holder record is cleared on release"
 
 
 def test_the_evidence_files_are_written(full_run):

@@ -1,52 +1,42 @@
-"""The lock is never held while waiting for a quiet machine; a busy recheck releases it and queues again
-(the owner's instruction of 2026-11-28, after a waiting campaign deadlocked with another session's lock waiter)."""
+"""The mutation tool takes the shared lock tool's lock in its TH-1 class: a phase-end campaign is exclusive, every
+other campaign is shared, at most 2 copies and 3.5 GB together."""
 
 from __future__ import annotations
 
 import contextlib
-import fcntl
-import os
+
+import pytest
 
 from scripts.mutation import campaign as C
-from scripts.mutation.machine import QuietConfig
+from scripts.mutation.target import load_target
+
+from .toyrepo import make_repo, target_file
 
 
-def _held_by_someone(path) -> bool:
-    fd = os.open(path, os.O_RDWR | os.O_CREAT)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        fcntl.flock(fd, fcntl.LOCK_UN)
-        return False
-    except BlockingIOError:
-        return True
-    finally:
-        os.close(fd)
+def _opts(tmp_path, **kw):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    repo, head = make_repo(tmp_path)
+    return C.Options(repo=repo, commit=head, target=load_target(target_file(tmp_path)), out_dir=tmp_path / "o",
+                     work_dir=tmp_path / "w", worktree_checks=(repo,), lock_path=tmp_path / "locks" / "heavy-test.lock",
+                     quiet=None, log=lambda m: None, **kw)
 
 
-def test_the_lock_is_free_while_waiting_and_released_when_busy_again(tmp_path, monkeypatch):
-    lock = tmp_path / "heavy-test.lock"
-    seen: list[tuple[str, bool]] = []
-    rechecks = iter([[{"pid": 1, "pattern": "x", "command": "busy"}], []])
+def test_the_class_follows_the_campaign_kind(tmp_path):
+    assert C.lock_class(_opts(tmp_path)) == "shared"
+    assert C.lock_class(_opts(tmp_path / "b", phase_end=True)) == "exclusive"
 
-    def fake_wait(cfg, log):
-        seen.append(("waiting", _held_by_someone(lock)))
-        return {"waited_s": 0.0}
 
-    def fake_heavy(patterns, lock_path=None):
-        seen.append(("recheck", _held_by_someone(lock)))
-        return next(rechecks)
+def test_a_shared_campaign_runs_at_most_two_copies(tmp_path):
+    with pytest.raises(C.CampaignError, match="at most 2 copies"):
+        C._validate(_opts(tmp_path, jobs=3))
+    C._validate(_opts(tmp_path / "b", jobs=4, phase_end=True))  # exclusive: up to the policy's four
 
-    monkeypatch.setattr(C, "wait_until_quiet", fake_wait)
-    monkeypatch.setattr(C, "heavy_processes", fake_heavy)
-    monkeypatch.setattr(C, "load_1min", lambda: 0.5)
-    opts = C.Options(repo=tmp_path, commit="x", target=None, out_dir=tmp_path / "o", work_dir=tmp_path / "w",
-                     lock_path=lock, quiet=QuietConfig(samples=1, interval_s=0), log=lambda m: None)
+
+def test_the_lock_record_names_its_class(tmp_path):
+    opts = _opts(tmp_path, phase_end=True)
     record: dict = {}
     with contextlib.ExitStack() as stack:
         held, gate = C._lock_when_quiet(stack, opts, "test", record, lambda m: None)
-        assert _held_by_someone(lock), "held for the campaign"
-        assert gate["attempts"] == 2
-    assert not _held_by_someone(lock), "released when the campaign ends"
-    assert seen == [("waiting", False), ("recheck", True), ("waiting", False), ("recheck", True)]
-    assert len(record["gate_attempts"]) == 2
-    assert record["gate_attempts"][0]["recheck_blockers"]
+        assert held["class"] == "exclusive" and record["lock_class"] == "exclusive"
+        assert (tmp_path / "locks" / "heavy-test.lock").read_text().strip()  # the holder is recorded
+    assert (tmp_path / "locks" / "heavy-test.lock").read_text() == ""  # released

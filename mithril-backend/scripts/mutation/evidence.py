@@ -87,7 +87,7 @@ def summary_text(e: dict) -> str:
         lock += f" (NON-STANDARD path {m.get('lock_path')})"
     if m.get("quiet_gate"):
         q = m["quiet_gate"]
-        gate = f"passed after {q.get('waited_s_total', q['waited_s'])} s"
+        gate = f"passed after {q.get('waited_s_total', q.get('waited_s'))} s"
         if q.get("attempts", 1) > 1:
             gate += f" ({q['attempts']} attempts; the lock was released between them)"
     else:

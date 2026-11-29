@@ -71,9 +71,11 @@ def _safe_member(name: str) -> PurePosixPath:
     return p
 
 
-def extract_archive(repo: Path | str, commit: str, paths: list[str], dest: Path) -> dict[str, str]:
+def extract_archive(repo: Path | str, commit: str, paths: list[str], dest: Path,
+                    exclude: frozenset[str] = frozenset()) -> dict[str, str]:
     """Extract the archive into the empty directory ``dest``. Returns {relative path: sha256} as the archive gave it
-    (a symlink is hashed as ``symlink:<target>``)."""
+    (a symlink is hashed as ``symlink:<target>``). Members in ``exclude`` are not written: paths that this file system
+    cannot store apart (the caller names them, and the evidence records them)."""
     dest = Path(dest)
     if dest.exists() and any(dest.iterdir()):
         raise CopyError(f"the copy directory is not empty: {dest}")
@@ -85,6 +87,8 @@ def extract_archive(repo: Path | str, commit: str, paths: list[str], dest: Path)
             if m.name == "pax_global_header" or m.type in (tarfile.XGLTYPE, tarfile.XHDTYPE):
                 continue
             rel = _safe_member(m.name)
+            if str(rel) in exclude:
+                continue
             target = dest / rel
             if m.isdir():
                 target.mkdir(parents=True, exist_ok=True)
@@ -141,15 +145,16 @@ def _blob_id(data: bytes, object_format: str) -> str:
     return (hashlib.sha256 if object_format == "sha256" else hashlib.sha1)(header + data).hexdigest()
 
 
-def blob_check(repo: Path | str, commit: str, paths: list[str], dest: Path) -> dict:
-    """Check every file of the copy against the commit's blob ids."""
+def blob_check(repo: Path | str, commit: str, paths: list[str], dest: Path,
+               exclude: frozenset[str] = frozenset()) -> dict:
+    """Check every file of the copy (except ``exclude``) against the commit's blob ids."""
     object_format = git(repo, "rev-parse", "--show-object-format").decode().strip() or "sha1"
     listing = git(repo, "ls-tree", "-r", "-z", "--full-tree", commit, "--", *paths).decode("utf-8", "surrogateescape")
     checked, matching, mismatched, missing = 0, 0, [], []
     for entry in filter(None, listing.split("\0")):
         meta, path = entry.split("\t", 1)
         mode, kind, blob = meta.split()
-        if kind != "blob":
+        if kind != "blob" or path in exclude:
             continue
         checked += 1
         local = Path(dest) / path
@@ -168,14 +173,16 @@ def blob_check(repo: Path | str, commit: str, paths: list[str], dest: Path) -> d
 
 
 def make_copy(repo: Path | str, commit: str, paths: list[str], dest: Path,
-              overlay_root: Path | None = None, overlays: tuple[str, ...] = ()) -> dict:
+              overlay_root: Path | None = None, overlays: tuple[str, ...] = (),
+              exclude: tuple[str, ...] = ()) -> dict:
     """The verified copy: the archive, then any overlay files (each from ``overlay_root``, SHA-256 checked). Returns
     the copy's record. Raises ``CopyError`` when the copy is not exactly the commit (plus the overlays)."""
-    members = extract_archive(repo, commit, paths, dest)
+    excluded = frozenset(exclude)
+    members = extract_archive(repo, commit, paths, dest, excluded)
     extracted = manifest(dest)
     if extracted != members:
         raise CopyError(f"the extracted copy differs from the archive: {manifest_diff(members, extracted)}")
-    blobs = blob_check(repo, commit, paths, dest)
+    blobs = blob_check(repo, commit, paths, dest, excluded)
     if blobs["missing"] or blobs["mismatched"] or blobs["checked"] != len(members):
         # A mismatch (for example a .gitattributes export filter) means the copy is not the commit: refuse it
         # (review H-2) rather than list it and go on.
@@ -197,7 +204,7 @@ def make_copy(repo: Path | str, commit: str, paths: list[str], dest: Path,
         applied.append({"path": rel, "sha256": a, "in_commit": rel in members})
     after = manifest(dest)
     return {"commit": commit, "paths": list(paths), "dir": str(dest), "files": len(after),
-            "archive_sha256": digest(members), "blob_check": blobs, "overlays": applied,
+            "archive_sha256": digest(members), "blob_check": blobs, "overlays": applied, "excluded": sorted(excluded),
             "manifest_sha256": digest(after), "_manifest": after}
 
 
