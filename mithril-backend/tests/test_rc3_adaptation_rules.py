@@ -611,3 +611,67 @@ def test_the_record_lists_what_the_rules_used():
     assert set(result["adaptation"]["coverage"]) == {"targetSec", "eventMinSec", "events", "moments", "capacity",
                                                       "requiredShown"}
     assert set(result["adaptation"]["knowledge"]) == {"nameReveals", "firstMentions"}
+
+
+# --- remediation of the run-1 mutation survivors (MUTATION.md) -------------------------------------------------------
+
+
+def test_the_stored_code_and_status_names_are_fixed():
+    # stored in sourceChecks and later read by the page: renaming one is a change of stored data
+    assert ar.CODES == ("LENGTH_COVERAGE_SHORT", "LENGTH_REQUIRED_OVER_TARGET", "KNOWLEDGE_NAME_EARLY",
+                        "KNOWLEDGE_MENTION_EARLY", "KNOWLEDGE_LINE_EARLY")
+    assert (ar.SHOWN, ar.LEFT_OUT, ar.DROPPED) == ("shown", "left_out", "dropped")
+
+
+def test_the_rules_module_imports_no_provider_settings_or_storage():
+    import ast
+
+    tree = ast.parse(Path(ar.__file__).read_text(encoding="utf-8"))
+    imported = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} | {
+        a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    names = {f"{n.module}.{a.name}" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names}
+    assert imported == {"__future__", "math", "re", "typing", "app.core"}
+    assert names - {"__future__.annotations", "typing.Any"} == {"app.core.rc3_duration", "app.core.rc3_source_checks"}
+
+
+def test_a_place_spoken_of_before_the_text_mentions_it_is_a_warning():
+    story_pack, script, paragraphs, glossary, brief = _case("faithful")
+    glossary.append({"name": "개울", "type": "LOCATION", "variants": [{"id": "L_STREAM"}]})  # first at P0017
+    fx.beat(script, "B02")["text"] = "윤아, 오늘도 개울에 갈 거니?"  # cites P0003
+    result = _run(story_pack, script, paragraphs, glossary, brief)
+    assert result["adaptation"]["knowledge"]["firstMentions"]["개울"] == "P0017"
+    [early] = _f1(result, ar.KNOWLEDGE_MENTION_EARLY)
+    assert (early["subject"], early["severity"], early["paragraphs"]) == ("B02", "warn", ["P0017"])
+
+
+def test_an_event_cited_by_a_beat_that_does_not_name_it_is_shown():
+    story_pack, script, paragraphs, glossary, brief = _case("faithful")
+    for scene in script["scenes"]:
+        for b in scene["beats"]:
+            b["event_refs"] = []
+    result = _run(story_pack, script, paragraphs, glossary, brief)
+    assert [e["status"] for e in result["adaptation"]["coverage"]["events"]] == [ar.SHOWN] * 8
+    assert _f1(result) == []
+
+
+@pytest.mark.parametrize(("refs", "shown"), [(["P0016"], False), (["P0017"], True), (["P0019"], True),
+                                              (["P0020"], False), (["P9999", "P0020"], False),
+                                              (["P9999", "P0019"], True)])
+def test_a_beat_naming_the_event_shows_it_only_from_the_next_paragraph(refs, shown):
+    story_pack, script, paragraphs, glossary, brief = _case("event_dropped")  # E03 is P0018 alone
+    fx.beat(script, "B09")["event_refs"] = ["E03"]
+    fx.beat(script, "B09")["source_refs"] = refs
+    result = _run(story_pack, script, paragraphs, glossary, brief)
+    assert result["failed"] == []  # an unknown paragraph in a linked beat is skipped, never a crash
+    status = {e["eventId"]: e["status"] for e in result["adaptation"]["coverage"]["events"]}["E03"]
+    assert status == (ar.SHOWN if shown else ar.DROPPED)
+
+
+def test_a_dialogue_beat_is_spoken_whatever_its_delivery_and_an_action_beat_is_not():
+    story_pack, script, paragraphs, glossary, brief = _case("name_early")
+    b = fx.beat(script, "B11")
+    b["delivery"] = "visual"
+    [early] = _f1(_run(story_pack, script, paragraphs, glossary, brief), ar.KNOWLEDGE_NAME_EARLY)
+    assert early["detail"]["spoken"] is True and early["severity"] == "warn"
+    b["kind"] = "action"
+    assert _f1(_run(story_pack, script, paragraphs, glossary, brief), ar.KNOWLEDGE_NAME_EARLY) == []

@@ -175,3 +175,16 @@ async def test_route_passes_the_contract_the_edit_was_checked_against(p2_env, mo
 def test_paragraph_split_is_unchanged_for_the_route_fixture():
     assert core.split_paragraphs("그녀는 소리쳤다.", core.PARAGRAPH_SPLIT_LINE) == [
         {"id": "P0001", "text": "그녀는 소리쳤다."}]
+
+
+@pytest.mark.asyncio
+async def test_route_recheck_hands_its_contract_to_the_rules(p2_env, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(route.get_settings(), "rc4_adaptation_rules_enabled", True)
+    spy = _Spy(monkeypatch)
+    contract = {"requiredMoments": [{"momentId": "M1", "sourceRefs": ["P0001"]}]}
+    run = p2_env.run
+    paragraphs = core.split_paragraphs("그녀는 소리쳤다.", core.paragraph_split_mode(run))
+    result = await route._recheck_sources("p", run, run["script"], paragraphs, "digest", contract=contract)
+    [(_, kwargs)] = spy.calls
+    assert kwargs == {"adaptation_rules": True, "contract": contract}
+    assert [m["momentId"] for m in result["adaptation"]["coverage"]["moments"]] == ["M1"]
