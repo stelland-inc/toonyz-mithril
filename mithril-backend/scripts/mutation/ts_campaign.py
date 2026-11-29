@@ -71,6 +71,9 @@ CACHE_PREFIX = "node_modules/"  # the copy's own package links and vitest's cach
 DEEP_PATHS = ("src", "mithril-backend/scripts")
 BASELINE_SHARE = 1 / 3
 FAIL_LINE = re.compile(r"^\s*(FAIL|×|✗)\s+\S", re.MULTILINE)
+# A file that failed to load (syntax, transform or import error): vitest prints ``FAIL <file> [ <file> ]``.
+FILE_FAIL = re.compile(r"^\s*FAIL\s+(\S+)\s+\[\s*\1\s*\]", re.MULTILINE)
+TESTS_TOTAL = re.compile(r"^\s*Tests\s+(.*?)\((\d+)\)\s*$", re.MULTILINE)
 TESTS_LINE = re.compile(r"^\s*Tests\s+.*$", re.MULTILINE)
 FILES_LINE = re.compile(r"^\s*Test Files\s+.*$", re.MULTILINE)
 
@@ -96,13 +99,30 @@ class TsOptions:
     python: str = sys.executable  # runs the guard's launcher
 
 
-def classify_ts(code: int | None, reason: str | None, output: str) -> tuple[str, str]:
-    """(outcome, by) of one finished vitest run."""
+def tests_total(output: str) -> tuple[int | None, bool]:
+    """(the total in vitest's ``Tests … (N)`` line, whether that line names a failed test)."""
+    m = TESTS_TOTAL.search(output)
+    if not m:
+        return None, False
+    return int(m.group(2)), "failed" in m.group(1)
+
+
+def classify_ts(code: int | None, reason: str | None, output: str,
+                baseline_tests: int | None = None) -> tuple[str, str]:
+    """(outcome, by) of one finished vitest run.
+
+    A kill is "collection" (stage 1's name: the mutant broke loading, not a test) when vitest reports a test file
+    that failed to load (``FAIL <file> [ <file> ]``), when its ``Tests`` line names no failed test, or when fewer
+    tests ran than in the baseline (review XE-stage2 M-1). Only the rest are kills by the tests."""
     if reason:
         return "killed", f"guard:{reason}"
     if code == 0:
         return "survived", "tests"
     if code == 1 and FAIL_LINE.search(output):
+        total, failed = tests_total(output)
+        if FILE_FAIL.search(output) or not failed or (
+                baseline_tests is not None and (total is None or total < baseline_tests)):
+            return "killed", "collection"
         return "killed", "tests"
     if code == 1:
         return "infrastructure", "exit 1 without a FAIL line (vitest did not report a failing test)"
@@ -164,9 +184,9 @@ def check_lockfile(copy_root: Path, source: Path) -> dict:
     lock_path = copy_root / "package-lock.json"
     installed_path = source / ".package-lock.json"
     rec = {"lockfile": None, "installed_lock": str(installed_path), "checked": 0, "missing_optional": 0}
-    if not lock_path.is_file():
-        rec["lockfile"] = "none in the copy: versions not checked"
-        return rec
+    if not lock_path.is_file():  # review L-1: never skip the check
+        raise CampaignError("the copy holds no package-lock.json: add it to the target's paths, so the installed "
+                            "package versions can be checked against the commit")
     if not installed_path.is_file():
         raise CampaignError(f"{installed_path} is missing: the source node_modules was not installed by npm")
     lock = json.loads(lock_path.read_text(encoding="utf-8")).get("packages", {})
@@ -210,17 +230,54 @@ def make_package_links(copy_root: Path, source: Path) -> dict:
             "not_linked": skipped}
 
 
-def _validate(opts: TsOptions) -> None:
-    t = opts.target
-    workers = t.max_workers()
-    if lock_class(opts) == "shared":
-        if workers is None or workers > SHARED_MAX_PROCESSES:
+WORKER_FLAGS = ("--maxWorkers", "--max-workers")
+
+
+def effective_runner_args(args: tuple[str, ...], cls: str) -> tuple[tuple[str, ...], int]:
+    """The ``vitest run`` arguments with the worker limit in one checked form (review XE-stage2 M-2).
+
+    Every form of the flag counts: ``--maxWorkers=N``, ``--maxWorkers N``, ``--max-workers=N``, ``--max-workers N``.
+    The value must be a plain positive integer (a percentage is refused), and there may be one flag only. The limit
+    is at most 4 in the exclusive class (testing policy D) and at most 2 in the shared class (TH-1). Without a flag,
+    an exclusive campaign gets ``--maxWorkers=4``; a shared one is refused (it must say how many it uses)."""
+    cap = SHARED_MAX_PROCESSES if cls == "shared" else MAX_WORKERS_EXCLUSIVE
+    rest, values, i = [], [], 0
+    while i < len(args):
+        a = args[i]
+        name, eq, value = a.partition("=")
+        if name in WORKER_FLAGS:
+            if not eq:
+                if i + 1 >= len(args):
+                    raise CampaignError(f"{a} has no value")
+                value, i = args[i + 1], i + 1
+            values.append(value)
+        elif a.startswith(("--maxWorkers", "--max-workers", "--minWorkers", "--min-workers", "--poolOptions",
+                           "--pool.")) or a in ("--no-file-parallelism",):
+            raise CampaignError(f"runner argument {a!r} changes the worker pool; give the limit as --maxWorkers=N only")
+        else:
+            rest.append(a)
+        i += 1
+    if len(values) > 1:
+        raise CampaignError(f"more than one worker limit in runner_args: {values}")
+    if not values:
+        if cls == "shared":
             raise CampaignError(f"a shared-class campaign runs vitest with at most {SHARED_MAX_PROCESSES} workers "
                                 f"(TH-1): add --maxWorkers=1 or 2 to runner_args, or use --phase-end")
-        if t.guard.mem_cap_mb > SHARED_MEM_CAP_MB:
-            raise CampaignError(f"a shared-class campaign may use at most {SHARED_MEM_CAP_MB} MB (TH-1)")
-    elif workers is not None and workers > MAX_WORKERS_EXCLUSIVE:
-        raise CampaignError(f"at most {MAX_WORKERS_EXCLUSIVE} vitest workers (testing policy D)")
+        values = [str(cap)]
+    if not values[0].isdigit() or int(values[0]) < 1:
+        raise CampaignError(f"the worker limit must be a positive whole number, not {values[0]!r}")
+    n = int(values[0])
+    if n > cap:
+        raise CampaignError(f"at most {cap} vitest workers in a {cls}-class campaign "
+                            f"({'TH-1' if cls == 'shared' else 'testing policy D'}), not {n}")
+    return (*rest, f"--maxWorkers={n}"), n
+
+
+def _validate(opts: TsOptions) -> None:
+    t = opts.target
+    effective_runner_args(t.runner_args, lock_class(opts))  # refuses before anything runs
+    if lock_class(opts) == "shared" and t.guard.mem_cap_mb > SHARED_MEM_CAP_MB:
+        raise CampaignError(f"a shared-class campaign may use at most {SHARED_MEM_CAP_MB} MB (TH-1)")
     if opts.quiet is not None and (opts.quiet.samples < 1 or opts.quiet.interval_s < 0 or opts.quiet.max_load <= 0):
         raise CampaignError("the quiet gate needs at least 1 sample, a non-negative interval and a positive load limit")
     roots = {p for p in [_git_toplevel(opts.repo), *[_git_toplevel(w) for w in opts.worktree_checks]] if p}
@@ -405,9 +462,17 @@ def _campaign(opts: TsOptions, evidence: dict, campaign_dir: Path, source: Path,
     originals = {f: (copy_dir / f).read_bytes() for f in t.files}
     texts = {f: b.decode("utf-8") for f, b in originals.items()}
     planned = []
+    def occurrences(text: str, old: str) -> list[int]:  # overlapping matches count too (review L-3)
+        found, at = [], text.find(old)
+        while at != -1:
+            found.append(at)
+            at = text.find(old, at + 1)
+        return found
+
     for n, m in enumerate(t.mutants):
         text = texts[m.file]
-        count = text.count(m.old)
+        starts = occurrences(text, m.old)
+        count = len(starts)
         if count == 0:
             raise CampaignError(f"mutant {n} {m.label!r}: its old text is not in {m.file} at {commit[:12]}")
         if m.occurrence is None and count != 1:
@@ -415,9 +480,7 @@ def _campaign(opts: TsOptions, evidence: dict, campaign_dir: Path, source: Path,
                                 "occurrence")
         if m.occurrence is not None and m.occurrence > count:
             raise CampaignError(f"mutant {n} {m.label!r}: occurrence {m.occurrence} of {count}")
-        at = -1
-        for _ in range(m.occurrence or 1):
-            at = text.index(m.old, at + 1)
+        at = starts[(m.occurrence or 1) - 1]
         mutated = text[:at] + m.new + text[at + len(m.old):]
         planned.append((n, m, mutated.encode("utf-8"), text.count("\n", 0, at) + 1))
 
@@ -427,7 +490,10 @@ def _campaign(opts: TsOptions, evidence: dict, campaign_dir: Path, source: Path,
     env, env_record = hermetic_env(t.seed, str(empty), str(tmp),
                                    dict(os.environ if opts.base_env is None else opts.base_env))
     env.update({"NO_COLOR": "1", "FORCE_COLOR": "0"})
-    cmd = [node, str(vitest), "run", *t.runner_args, *t.tests]
+    runner_args, workers = effective_runner_args(t.runner_args, lock_class(opts))
+    cmd = [node, str(vitest), "run", *runner_args, *t.tests]
+    evidence["environment"]["workers"] = {"max": workers, "runner_args_declared": list(t.runner_args),
+                                          "runner_args_effective": list(runner_args)}
     file_sha = {f: sha256_bytes(b) for f, b in originals.items()}
     evidence["environment"].update({"node": {"executable": node, "version": node_version},
                                     "vitest": vitest_version, **env_record, "set_by_engine": ["NO_COLOR", "FORCE_COLOR"],
@@ -467,6 +533,11 @@ def _campaign(opts: TsOptions, evidence: dict, campaign_dir: Path, source: Path,
     if base.code != 0 or base.reason:
         raise CampaignError("the unmutated copy does not pass its tests: the campaign would prove nothing "
                             "(see baseline-output.txt)")
+    baseline_tests = tests_total(base_text)[0]
+    if not baseline_tests:
+        raise CampaignError("the baseline output has no 'Tests … (N)' line: the outcome rule could not tell a test "
+                            "failure from a load failure")
+    evidence["guard"]["baseline_run"]["tests"] = baseline_tests
     if base.seconds > t.guard.timeout_s * BASELINE_SHARE:
         raise CampaignError(f"the baseline took {base.seconds} s, more than a third of the guard timeout "
                             f"({t.guard.timeout_s:g} s); raise timeout_s in the target")
@@ -484,7 +555,7 @@ def _campaign(opts: TsOptions, evidence: dict, campaign_dir: Path, source: Path,
             finally:
                 restore_and_check(m.label)
             output = _tail(run_out)
-            outcome, by = classify_ts(r.code, r.reason, output)
+            outcome, by = classify_ts(r.code, r.reason, output, baseline_tests)
             attempts.append({"code": r.code, "reason": r.reason, "seconds": r.seconds,
                              "summary": _counts_line(output) or [_summary_line(output)]})
             runs.append({"n": n, **r.as_record()})
@@ -503,8 +574,13 @@ def _campaign(opts: TsOptions, evidence: dict, campaign_dir: Path, source: Path,
             rec["infrastructure_attempts"] = attempts[:-1]
         results.append(rec)
         tag = "KILLED  " if outcome == "killed" else "SURVIVED"
-        log(f"{n:02d} {tag} {m.label}  ({r.seconds} s, peak {r.peak_mb} MB)"
-            + (f"  guard: {r.reason}" if r.reason else f"  {rec['failed'] or ''}"))
+        if r.reason:
+            detail = f"guard: {r.reason}"
+        elif by == "collection":
+            detail = f"LOAD ERROR, not a test kill: {rec['failed'] or ''}"
+        else:
+            detail = rec["failed"] or ""
+        log(f"{n:02d} {tag} {m.label}  ({r.seconds} s, peak {r.peak_mb} MB)  {detail}")
 
     final = manifest(copy_dir, exclude_dirs=("node_modules",))
     final.pop("node_modules", None)
@@ -533,7 +609,7 @@ def _campaign(opts: TsOptions, evidence: dict, campaign_dir: Path, source: Path,
         "sites": len(t.mutants), "in_scope": len(t.mutants), "out_of_scope": 0, "not_written": 0,
         "ran": len(results), "killed": sum(r["outcome"] == "killed" for r in results),
         "killed_by_tests": sum(r["by"] == "tests" and r["outcome"] == "killed" for r in results),
-        "killed_by_collection_error": 0,
+        "killed_by_collection_error": sum(r["by"] == "collection" for r in results),
         "killed_by_guard_timeout": sum(r["by"] == "guard:timeout" for r in results),
         "killed_by_guard_memory": sum(r["by"] == "guard:memory cap" for r in results),
         "survived": len(survivors), "survived_register": 0, "survived_unclassified": len(survivors),
@@ -546,10 +622,14 @@ def compare_ts_historical(evidence: dict, historical: Path) -> dict:
     hist = json.loads(Path(historical).read_text(encoding="utf-8"))
     old = {r["label"]: r["verdict"] for r in hist.get("results", [])}
     new = {r["label"]: ("KILLED" if r["outcome"] == "killed" else "SURVIVED") for r in evidence.get("mutants", [])}
+    old_file = {r["label"]: r.get("file") for r in hist.get("results", [])}
+    new_file = {r["label"]: r.get("file") for r in evidence.get("mutants", [])}
     differ = sorted(k for k in set(old) | set(new) if old.get(k) != new.get(k))
+    file_differs = sorted(k for k in set(old) & set(new) if old_file.get(k) and old_file[k] != new_file.get(k))
     return {"historical": str(historical), "historical_count": len(old), "count": len(new),
             "historical_killed": sum(v == "KILLED" for v in old.values()),
             "killed": sum(v == "KILLED" for v in new.values()),
             "only_historical": sorted(set(old) - set(new)), "only_new": sorted(set(new) - set(old)),
             "differ": [{"label": k, "historical": old.get(k), "now": new.get(k)} for k in differ],
-            "identical": not differ and evidence.get("result") == "complete"}
+            "file_differs": [{"label": k, "historical": old_file[k], "now": new_file.get(k)} for k in file_differs],
+            "identical": not differ and not file_differs and evidence.get("result") == "complete"}

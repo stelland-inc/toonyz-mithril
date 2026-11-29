@@ -72,7 +72,7 @@ class TsTarget:
     def files(self) -> tuple[str, ...]:
         return tuple(sorted({m.file for m in self.mutants}))
 
-    def max_workers(self) -> int | None:
+    def max_workers(self) -> int | None:  # informational; the engine checks every form (ts_campaign.effective_runner_args)
         found = [int(m.group(1)) for a in self.runner_args if (m := MAX_WORKERS.match(a))]
         return found[-1] if found else None
 

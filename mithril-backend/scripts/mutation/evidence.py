@@ -62,6 +62,9 @@ def summary_text(e: dict) -> str:
                      f"unclassified, {c['survived_register']} with a register entry); {c['not_written']} not written; "
                      f"{c['cached']} from the cache; {c.get('infrastructure_reruns', 0)} infrastructure re-runs; "
                      f"{c['in_scope']} of {c['sites']} sites in scope; exit codes {c.get('exit_codes')}")
+    loaders = [m["label"] for m in e.get("mutants", []) if m.get("by") == "collection"]
+    if loaders:  # review XE-stage2 M-1: a mutant that broke loading is not evidence that a test catches the change
+        lines.append(f"killed by a load or collection error, not by a test ({len(loaders)}): " + "; ".join(loaders))
     reg = e.get("register") or {}
     if reg.get("path"):
         matched = [s["id"] for s in e.get("survivors", []) if s.get("register_entry")]
