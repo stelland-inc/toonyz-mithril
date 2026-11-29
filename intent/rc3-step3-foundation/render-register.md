@@ -12,6 +12,10 @@ statuses are the ones defined in `activation-register.md`, kept apart. A status 
 | `rc4_rc3_reference_roles_enabled` | C-02 | off | The #967 role legend for RC3 keyframes only (`reference_roles_always`) | `rc3_frame_generation.py` | Same |
 | `rc4_clip_keyframe_refs_enabled` | C-03 (S3-409, D3) | off | A clip is sent its keyframe's actual references (frame doc `references`), the shot's own first and never trimmed | `rc3_clip_generation.py` | Same; PV-6 paid validation required before acceptance (D3) |
 | `rc4_request_record_enabled` | C-04 (K-5) | off | One `rc3.request_record.v1` per distinct keyframe or clip request in `projects/{id}/rc3RequestRecords` | `rc3_frame_generation.py`, `rc3_clip_generation.py` | Same; **must not be activated before AP-1** |
+| `rc4_video_request_keyframes_enabled` | C-08 (D9, the 06 part; delegated decision 2026-11-30) | off | The video-instruction step (06) is shown each shot's approved keyframe (scaled, as a reference) and an `approved_keyframes` payload input; Gemini runs only. Not first-frame mode | `rc3_video_request_generation.py` | Implementation complete on the branch; free validation complete; awaiting independent review; awaiting paid validation |
+
+**Deferred:** the "blocks" half of D9 (06 also receives the shot's actor blocking) depends on SC-2 (actor blocking),
+which waits for coordination with Rafi (E12). Not built; C-08 covers the approved keyframe only.
 
 ## Activation preconditions (review `C-wave0-phase-2026-11-29`, round 1)
 
@@ -23,6 +27,7 @@ None of these is met yet. Each must be done before the named switch is turned on
 | AP-2 | `rc4_hidden_face_rules_enabled` | Turn on together with `rc3_identity_assets_enabled`. Alone, PERFORMANCE says "face not shown" while the full sheet is sent and no SOURCE CONSTRAINTS block is added | review L-4 |
 | AP-3 | `rc4_hidden_face_rules_enabled` | Paid validation checks that a face-hidden character still acts the feeling: its line keeps gaze and intent but no nuance | review L-5 |
 | AP-4 | `rc4_clip_keyframe_refs_enabled` | PV-6 paid validation on its own run card (D3) | D3 |
+| AP-5 | `rc4_video_request_keyframes_enabled` | Paid validation that 06's instructions continue the approved keyframe (and that one 06 call with the attached keyframes stays within the model's request size on a full episode); its own run card | C-08 |
 
 Notes:
 - "The shot's own face crops are never dropped" (D3 condition 3) means that S3-409 never causes the drop: a
