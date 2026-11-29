@@ -1242,6 +1242,13 @@ class Settings(BaseSettings):
     # the run's `sourceChecks`. Warn-only (D12): never in checkErrors, never blocks approval or Direction, no model or
     # provider call, no prompt change. The Step 2 page has no wording for the new codes yet and lists none of them.
     rc4_adaptation_rules_enabled: bool = False
+    # --- Stream B · environments (master plan 2026-11-27 §2, §3). Append-only; every switch off by default, and off
+    # sends byte-identical requests (tests/test_rc3_bible_room_switch.py and the switch matrix). ---------------------
+    # B-01 / B-02 (S3-301, S3-304): approved place profiles. With it on, the room-record store
+    # (``app/services/rc3_bible_room_store.py``) creates, changes, approves and reads the new room records
+    # (``rc4.room_record.v1``, ``{projects/p}/roomRecords``) and plans imports of existing rooms as a dry run. It changes
+    # no request sent to a model and writes no existing Background Bible document. Default OFF; in no quality profile.
+    rc4_room_records_enabled: bool = False
 
 
 @lru_cache
