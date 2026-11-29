@@ -110,7 +110,12 @@ _EDIT_STATUS = {
 
 
 async def _recheck_sources(
-    project_id: str, run: dict, new_script: dict, paragraphs: list[dict[str, str]], script_digest: str
+    project_id: str,
+    run: dict,
+    new_script: dict,
+    paragraphs: list[dict[str, str]],
+    script_digest: str,
+    contract: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Audit P2: the run's ``sourceChecks`` made again for the edited script, or None to leave them as they are.
 
@@ -118,6 +123,9 @@ async def _recheck_sources(
     project's glossary may have changed since the run, and checks made with another glossary would not describe this
     run. Otherwise the old result stays, stamped with the old script, and the page shows it as out of date.
     Warn-only and fail-open: a failure here never refuses the edit.
+
+    F1-02: with ``rc4_adaptation_rules_enabled`` also on, the recheck adds the adaptation rules, as the run does, given
+    the fidelity contract the edit was checked against (``contract``). Off, the check is called exactly as before.
     """
     previous = run.get("sourceChecks") or {}
     if not get_settings().rc3_source_checks_enabled or not previous.get("glossaryDigest"):
@@ -129,8 +137,11 @@ async def _recheck_sources(
         if rc3_source_checks.glossary_digest(glossary) != previous["glossaryDigest"]:
             logger.info(f"[RC3-SCRIPT-API] Run {run.get('id') or ''}: glossary changed; source checks left as stale")
             return None
+        rules = (
+            {"adaptation_rules": True, "contract": contract} if get_settings().rc4_adaptation_rules_enabled else {}
+        )
         result = await asyncio.to_thread(
-            rc3_source_checks.check, run.get("storyPack"), new_script, paragraphs, glossary, run.get("brief")
+            rc3_source_checks.check, run.get("storyPack"), new_script, paragraphs, glossary, run.get("brief"), **rules
         )
         return rc3_source_checks.stamp(result, script_digest, glossary)
     except Exception:
@@ -203,6 +214,7 @@ async def edit_rc3_script(
     errors = rc3_script.run_check_script(new_script, paragraphs, story_pack, run.get("brief"))
     fidelity_refs: dict = {}
     fidelity_record: dict | None = None
+    contract: dict | None = None
     if get_settings().rc3_fidelity_contract_enabled:
         # Audit P1.1: the same contract check as the run, so an edit cannot hide a fidelity error. Audit F2: chosen by
         # the run's rule (``select_contract``), so a contract made for another story is not checked against.
@@ -229,7 +241,9 @@ async def edit_rc3_script(
         raise _edit_error("check_failed", "The edit fails the script checks", errors)
 
     views = rc3_script.render_views(new_script, story_pack)
-    source_checks = await _recheck_sources(request.project_id, run, new_script, paragraphs, views["scriptDigest"])
+    source_checks = await _recheck_sources(
+        request.project_id, run, new_script, paragraphs, views["scriptDigest"], contract=contract
+    )
     try:
         appended = await service.apply_script_edit(
             request.project_id,

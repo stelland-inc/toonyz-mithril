@@ -1208,6 +1208,14 @@ class Settings(BaseSettings):
             return f"https://{self.cloudfront_domain}"
         return ""
 
+    # --- Stream F1 · CEO Feature 1, adaptation fidelity (master plan 2026-11-27 §2, §3). Append-only; every switch off
+    # by default, and off leaves the stored data byte-identical (snapshot in tests/test_rc3_adaptation_rules.py). ------
+    # F1-02 (1b, the deterministic layer): with rc3_source_checks_enabled also on, the source checks add the coverage per
+    # target length and knowledge-timeline findings of app/core/rc3_adaptation_rules.py and an `adaptation` record to
+    # the run's `sourceChecks`. Warn-only (D12): never in checkErrors, never blocks approval or Direction, no model or
+    # provider call, no prompt change. The Step 2 page has no wording for the new codes yet and lists none of them.
+    rc4_adaptation_rules_enabled: bool = False
+
 
 @lru_cache
 def get_settings() -> Settings:
