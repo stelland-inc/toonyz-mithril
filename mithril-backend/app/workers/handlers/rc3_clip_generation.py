@@ -1047,9 +1047,15 @@ async def _generate_in(
         effects = story_abilities.effect_references(ability_uses, ability_profiles)
         request["references"].extend({k: e[k] for k in ("assetId", "name", "imageRef")} for e in effects[:room])
     if keyframe_refs is not None:
-        # S3-409's measure: in first-frame mode the keyframe itself is the only image, so nothing can differ.
-        keyframe_refs["mismatches"] = [] if first_frame else rc3_video.reference_mismatches(
-            frame, request["references"])
+        # S3-409's measure (review M-3): only when there is something to compare. In first-frame mode the keyframe is
+        # the only image, and a keyframe with no recorded references has nothing to compare: both are "not measured"
+        # (mismatches None), never 0 mismatches.
+        measured = not first_frame and keyframe_refs["source"] == "keyframe"
+        keyframe_refs["measured"] = measured
+        keyframe_refs["mismatches"] = rc3_video.reference_mismatches(
+            frame, request["references"], allowed_extra=keyframe_refs["own"]) if measured else None
+        keyframe_refs["ownNotDrawn"] = rc3_video.own_not_drawn(
+            frame, request["references"], keyframe_refs["own"]) if measured else []
     # The spoken line goes only into what is sent (D4/R4); providerPrompt and the text check
     # (R19) stay on the prompt without it.
     if native:

@@ -46,6 +46,8 @@ from app.prompts.rc3_shot_rules import KEEP_THE_PLACE, NO_LETTERING
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
 from app.providers.image.gemini import IMAGE_MODEL_USED
+from app.providers.image.gemini import sent_text as gemini_sent_text
+from app.providers.image.gemini import text_templates as gemini_text_templates
 from app.runtime import progress
 from app.runtime.errors import STATE_UNAVAILABLE
 from app.core import rc3_request_record as rc3_request_record_core
@@ -557,8 +559,10 @@ async def process_rc3_frame(job_id: str) -> dict:
             request_record = await rc3_request_record.record(
                 kind=rc3_request_record_core.KEYFRAME, job_id=job_id,
                 model=image_request.model or getattr(gemini_image_provider, "model_name", None) or "",
-                instruction=image_request.prompt,
-                references=_keyframe_record_references(image_request, references, asset_ids),
+                # Review M-1: every text part Gemini receives, not only the prompt; the prompt is digested apart.
+                instruction=gemini_sent_text(image_request), prompt=image_request.prompt,
+                templates=gemini_text_templates(image_request),
+                references=rc3_request_record.keyframe_references(image_request, references, asset_ids),
                 ids={"projectId": project_id, "runId": run_id, "directionId": direction_id,
                      "storyboardId": storyboard_id, "shotId": shot_id},
                 switch_state=rc3_request_record_core.switches(settings),
@@ -870,21 +874,6 @@ async def _auto_redraw(job: Any, ids: tuple, check: dict[str, Any], write_frame:
         next_job = await queue.create_rc3_frame_job(request, job.user_id)
     await enqueue_frame(next_job.id)
     return True
-
-
-def _keyframe_record_references(image_request: Any, references: list[dict[str, Any]],
-                                 asset_ids: list[Any]) -> list[dict[str, Any]]:
-    """C-04: the reference entries of one keyframe request, in the order Gemini receives them: the style anchors, then
-    each reference image with its role, asset, crop and label, versioned by the bytes sent."""
-    out = [rc3_request_record_core.reference(img, role="style_anchor") for img in image_request.anchor_images or []]
-    roles, labels = list(image_request.reference_roles or []), list(image_request.reference_labels or [])
-    for i, img in enumerate(image_request.reference_images or []):
-        out.append(rc3_request_record_core.reference(
-            img, role=roles[i] if i < len(roles) and roles[i] else "unknown",
-            asset_id=asset_ids[i] if i < len(asset_ids) else None,
-            crop=references[i].get("crop") if i < len(references) else None,
-            label=labels[i] if i < len(labels) else None))
-    return out
 
 
 async def _identity_records(runs: Any, project_id: str) -> dict[str, dict[str, Any]]:

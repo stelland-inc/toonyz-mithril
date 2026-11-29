@@ -1069,9 +1069,13 @@ def with_keyframe_images(
     return out
 
 
-def reference_mismatches(frame: dict[str, Any] | None, clip_references: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """S3-409's measure: each asset the keyframe was drawn with (effects aside) that the clip was not sent, or was sent
-    with another picture. A crop is compared by the sheet it was cut from. Empty means 0 mismatches."""
+def reference_mismatches(frame: dict[str, Any] | None, clip_references: list[dict[str, Any]],
+                         allowed_extra: list[str] | tuple[str, ...] = ()) -> list[dict[str, Any]]:
+    """S3-409's measure, both ways (review M-3): each asset the keyframe was drawn with (effects aside) that the clip was
+    not sent (``missing``) or was sent with another picture (``picture``), and each asset the clip was sent that the
+    keyframe was not drawn with (``extra``), unless it is in ``allowed_extra`` (the shot's own assets, which are never
+    trimmed; ``own_not_drawn`` lists them). A crop is compared by the sheet it was cut from. Empty means 0 mismatches;
+    whether anything was compared at all is the caller's (``keyframeRefs.measured``)."""
     def picture(reference: dict[str, Any]) -> str:
         return _text(reference.get("sheetImageRef") if reference.get("crop") else reference.get("imageRef"))
 
@@ -1093,4 +1097,17 @@ def reference_mismatches(frame: dict[str, Any] | None, clip_references: list[dic
         elif picture(reference) not in sent[asset_id]:
             out.append({"assetId": asset_id, "kind": "picture", "keyframe": picture(reference),
                         "clip": sorted(sent[asset_id])})
+    allowed = set(allowed_extra or ())
+    out.extend({"assetId": a, "kind": "extra"} for a in sent
+               if a not in seen and not str(a).startswith(EFFECT_PREFIX) and a not in allowed)
     return out
+
+
+def own_not_drawn(frame: dict[str, Any] | None, clip_references: list[dict[str, Any]],
+                  own_ids: list[str] | tuple[str, ...]) -> list[str]:
+    """The shot's own assets the clip was sent that its keyframe was not drawn with (for example a character who arrives
+    during the shot, or one the keyframe's reference budget left out): not mismatches, but listed for the benchmark."""
+    drawn = {r.get("assetId") for r in (frame or {}).get("references") or [] if isinstance(r, dict)}
+    own = set(own_ids or ())
+    return list(dict.fromkeys(r["assetId"] for r in clip_references or []
+                              if isinstance(r, dict) and r.get("assetId") in own and r["assetId"] not in drawn))

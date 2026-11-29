@@ -118,7 +118,19 @@ def test_the_mismatch_measure():
     assert v.reference_mismatches(KEYFRAME, wrong) == [{"assetId": "BG:L1", "kind": "picture",
                                                        "keyframe": "https://cdn/l1-plate-n.png",
                                                        "clip": ["https://cdn/l1.png"]}]
-    assert v.reference_mismatches({}, sent) == [] and v.reference_mismatches(None, []) == []
+    assert v.reference_mismatches(None, []) == []
+    # Both ways (review M-3): with nothing drawn, every asset sent is an extra; the caller says it was not measured.
+    assert v.reference_mismatches({}, sent) == [{"assetId": a, "kind": "extra"} for a in ("CHAR:P1", "CHAR:P2", "BG:L1")]
+    assert v.reference_mismatches(KEYFRAME, [*sent, {"assetId": "CHAR:P9", "imageRef": "x"},
+                                             {"assetId": "FX:g", "imageRef": "y"}]) == [{"assetId": "CHAR:P9",
+                                                                                         "kind": "extra"}]
+    assert v.reference_mismatches(KEYFRAME, [*sent, {"assetId": "CHAR:P9", "imageRef": "x"}],
+                                  allowed_extra=["CHAR:P9"]) == []
+    assert v.own_not_drawn(KEYFRAME, [*sent, {"assetId": "CHAR:P9", "imageRef": "x"},
+                                      {"assetId": "CHAR:P9", "imageRef": "z"}, "junk"], ["CHAR:P9", "CHAR:P1"]) == [
+        "CHAR:P9"]
+    assert v.own_not_drawn(None, [{"assetId": "CHAR:P1"}], ["CHAR:P1"]) == ["CHAR:P1"]
+    assert v.own_not_drawn(KEYFRAME, sent, []) == []
 
 
 def test_the_mismatch_measure_skips_junk_and_counts_an_asset_once():
@@ -199,6 +211,7 @@ async def test_on_the_clip_is_sent_the_keyframes_references_with_0_mismatches(en
     assert "CHAR:P3" not in [r["assetId"] for r in clip["references"]]  # never the storyboard text (R-5)
     record = clip["keyframeRefs"]
     assert record["mismatches"] == [] and record["added"] == ["CHAR:P2"] and record["ownSource"] == "direction"
+    assert record["measured"] is True and record["ownNotDrawn"] == []
     assert v.reference_mismatches(env.runs.frames[0], clip["references"]) == []
 
 
@@ -279,3 +292,31 @@ def test_with_keyframe_images_without_a_state_key_keeps_the_sources_own():
     out = v.with_keyframe_images(sources, {"CHAR:P1": {"imageRef": "b", "stateKey": None}})
     assert out["CHAR:P1"] == {"name": "P1", "imageRef": "b", "stateKey": "old"}
     assert v.with_keyframe_images(sources, {}) == sources
+
+
+
+@pytest.mark.asyncio
+async def test_nothing_to_compare_is_not_measured_never_0_mismatches(env):
+    """Review M-3: a keyframe with no recorded references (``own_only``) is not measured."""
+    env.runs.frames[0].pop("references")
+    _submit, clip = await env.run(True)
+    record = clip["keyframeRefs"]
+    assert record["source"] == "own_only" and record["measured"] is False and record["mismatches"] is None
+    assert record["ownNotDrawn"] == []
+
+
+@pytest.mark.asyncio
+async def test_first_frame_mode_is_not_measured(env, monkeypatch):
+    monkeypatch.setattr(handler.settings, "rc3_first_frame_mode_enabled", True)
+    env.runs.frames[0]["references"] = [r for r in KEYFRAME["references"] if r["assetId"] != "CHAR:P2"]
+    submit, clip = await env.run(True)
+    assert clip.get("frameMode") == v.FIRST_FRAME and submit.reference_image_urls == []
+    assert clip["keyframeRefs"]["measured"] is False and clip["keyframeRefs"]["mismatches"] is None
+
+
+@pytest.mark.asyncio
+async def test_an_own_asset_the_keyframe_lacks_is_listed_not_counted(env):
+    env.runs.frames[0]["references"] = [r for r in KEYFRAME["references"] if r["assetId"] != "BG:L1"]
+    _submit, clip = await env.run(True)
+    record = clip["keyframeRefs"]
+    assert record["measured"] is True and record["mismatches"] == [] and record["ownNotDrawn"] == ["BG:L1"]

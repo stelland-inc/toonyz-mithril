@@ -4,11 +4,15 @@ One record per distinct keyframe or clip request sent to an image or video model
 which model, a digest of the exact instruction text sent, every reference image in the order sent with its role and
 version, the package version, the switches the request ran with, and a ``clientId``.
 
-- **The digest matches the sent text:** ``instruction_digest`` is the SHA-256 of the exact text given to the provider
-  (the keyframe's ``sentPrompt``, the clip's Seedance ``prompt``), UTF-8, nothing stripped.
+- **The digest matches the sent text:** ``instruction_digest`` is the SHA-256 of the exact text the provider receives,
+  UTF-8, nothing stripped. Keyframe: every text part of the Gemini request (``gemini.sent_text``: the rendered image
+  prompt with the style prompt, and every header, label and closing line between the images; review M-1), with the
+  frame's own ``sentPrompt`` digested apart as ``promptDigest`` and the template versions in ``templates``. Clip: the
+  Seedance ``prompt``, the only text Seedance receives.
 - **A reference's version** is the SHA-256 of the image bytes sent when the worker holds them (keyframes), otherwise of
   the image address sent (clips: Seedance fetches by URL). Addresses themselves are not stored: a presigned URL can carry
-  a signature.
+  a signature. **``pictureKey``** (review M-2) is comparable across kinds: the SHA-256 of the picture's address, or for a
+  crop of the sheet it was cut from. ``compare`` reads it to measure S3-409 through the records.
 - **One record per distinct request:** the record ID is a digest of (kind, job, model, instruction digest, reference
   versions in order), so the same request sent twice (a retry, a lip-sync re-render of the same submit) is the same
   record, and any difference in what is sent is a new one.
@@ -66,8 +70,12 @@ def image_version(image: bytes | str) -> dict[str, str]:
 
 
 def reference(image: bytes | str, *, role: str, asset_id: str | None = None, crop: str | None = None,
-              label: str | None = None) -> dict[str, Any]:
-    """One reference entry: role, asset, crop, label and version. The address or bytes are not kept."""
+              label: str | None = None, address: str | None = None, sheet: str | None = None) -> dict[str, Any]:
+    """One reference entry: role, asset, crop, label, version and ``pictureKey``. The address or bytes are not kept.
+
+    ``address``: where the picture was read from (a keyframe's ``imageRef``; a clip's URL when ``image`` is bytes).
+    ``sheet``: for a crop, the sheet it was cut from. ``pictureKey`` is the digest of ``sheet`` for a crop that names
+    one, else of ``address``, else of ``image`` when ``image`` is an address; absent when none is known."""
     if not isinstance(role, str) or not role:
         raise RequestRecordError("every reference needs a role")
     out: dict[str, Any] = {"role": role, "assetId": asset_id if isinstance(asset_id, str) and asset_id else None,
@@ -76,6 +84,9 @@ def reference(image: bytes | str, *, role: str, asset_id: str | None = None, cro
         out["crop"] = str(crop)
     if label:
         out["label"] = str(label)
+    picture = next((p for p in ((sheet if crop else None), address, image) if isinstance(p, str) and p), None)
+    if picture is not None:
+        out["pictureKey"] = f"sha256:{sha256_hex(picture.encode('utf-8'))}"
     return out
 
 
@@ -105,8 +116,13 @@ def build(
     ids: dict[str, Any],
     switch_state: dict[str, Any],
     package_version: str | None = None,
+    prompt: str | None = None,
+    templates: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """The record, or ``RequestRecordError``. ``references`` come from ``reference`` in the order they were sent."""
+    """The record, or ``RequestRecordError``. ``references`` come from ``reference`` in the order they were sent.
+
+    ``instruction`` is every text the provider receives; ``prompt`` (keyframes) the request's own prompt, which the
+    frame stores as ``sentPrompt``; ``templates`` the versions of the provider-side templates that shaped the text."""
     if kind not in KINDS:
         raise RequestRecordError(f"unknown request kind {kind!r}")
     if not isinstance(job_id, str) or not job_id:
@@ -120,6 +136,8 @@ def build(
         raise RequestRecordError("a request record needs its project")
     if package_version is not None and (not isinstance(package_version, str) or not package_version):
         raise RequestRecordError("a package version is a non-empty string or None")
+    if templates is not None and not isinstance(templates, dict):
+        raise RequestRecordError("templates is a dict or None")
     digest = instruction_digest(instruction)
     return {
         "schema": SCHEMA,
@@ -130,6 +148,8 @@ def build(
         "model": model,
         "instructionDigest": digest,
         "instructionChars": len(instruction),
+        "promptDigest": instruction_digest(prompt) if prompt is not None else None,
+        "templates": dict(templates) if templates is not None else None,
         "references": [dict(r) for r in references],
         "packageVersion": package_version,
         "packageSource": "k3" if package_version is not None else NO_PACKAGE,
@@ -142,3 +162,46 @@ def build(
 def matches(record: dict[str, Any], sent_text: str) -> bool:
     """Whether the record's digest is the digest of ``sent_text``."""
     return isinstance(record, dict) and record.get("instructionDigest") == instruction_digest(sent_text)
+
+
+# --- S3-409 measured through the records (D3 condition 6; review M-2, M-3) ----------------------------------------------
+
+NOT_COMPARED_ROLES = frozenset({"style_anchor", "start", "end", "text_card", "audio", "continuity", "previous_shot",
+                                "next_shot", "unknown"})
+
+
+def _assets(record: dict[str, Any] | None) -> dict[str, set[Any]]:
+    """Asset ID -> the picture keys a record sent for it (effects and non-asset images left out)."""
+    out: dict[str, set[Any]] = {}
+    for r in (record or {}).get("references") or []:
+        asset_id = r.get("assetId") if isinstance(r, dict) else None
+        if not asset_id or str(asset_id).startswith("FX:") or r.get("role") in NOT_COMPARED_ROLES:
+            continue
+        out.setdefault(asset_id, set()).add(r.get("pictureKey"))
+    return out
+
+
+def compare(keyframe: dict[str, Any] | None, clip: dict[str, Any] | None,
+            allowed_extra: list[str] | tuple[str, ...] = ()) -> dict[str, Any]:
+    """The clip record's references against its keyframe record's, by asset and ``pictureKey``, both ways.
+
+    ``{"measured": False, "mismatches": None}`` when either record is missing or the keyframe sent no asset, so
+    "nothing compared" is never read as 0 mismatches. Otherwise each keyframe asset the clip lacks (``missing``) or sent
+    with no common picture (``picture``; ``picture_unknown`` when the keyframe's picture has no key), and each clip
+    asset the keyframe lacks (``extra``) unless it is in
+    ``allowed_extra`` (the shot's own assets the keyframe was not drawn with, listed apart as ``ownNotDrawn``)."""
+    kf, cl = _assets(keyframe), _assets(clip)
+    if not keyframe or not clip or not kf:
+        return {"measured": False, "mismatches": None, "ownNotDrawn": []}
+    out: list[dict[str, Any]] = []
+    for asset_id, keys in kf.items():
+        if asset_id not in cl:
+            out.append({"assetId": asset_id, "kind": "missing"})
+        elif not keys - {None}:
+            out.append({"assetId": asset_id, "kind": "picture_unknown"})  # cannot be verified, so never a pass
+        elif not (keys - {None}) & cl[asset_id]:
+            out.append({"assetId": asset_id, "kind": "picture"})
+    allowed = set(allowed_extra or ())
+    own_not_drawn = [a for a in cl if a not in kf and a in allowed]
+    out.extend({"assetId": a, "kind": "extra"} for a in cl if a not in kf and a not in allowed)
+    return {"measured": True, "mismatches": out, "ownNotDrawn": own_not_drawn}

@@ -57,10 +57,12 @@ def test_image_versions_of_bytes_and_of_addresses():
 def test_a_reference_keeps_role_asset_crop_label_and_never_the_address():
     a, b = _refs()
     assert a == {"role": "sheet", "assetId": "CHAR:P1", "version": _h(b"\x89PNG-a"), "versionOf": "bytes",
-                 "crop": "face", "label": "Mira's face"}
-    assert b == {"role": "background", "assetId": "BG:L1", "version": _h(b"https://cdn/bg.png"), "versionOf": "address"}
+                 "crop": "face", "label": "Mira's face"}  # bytes with no address: no picture key
+    assert b == {"role": "background", "assetId": "BG:L1", "version": _h(b"https://cdn/bg.png"), "versionOf": "address",
+                 "pictureKey": _h(b"https://cdn/bg.png")}
     assert "https://cdn/bg.png" not in json.dumps(b)
-    assert rr.reference("u", role="start") == {"role": "start", "assetId": None, **rr.image_version("u")}
+    assert rr.reference("u", role="start") == {"role": "start", "assetId": None, **rr.image_version("u"),
+                                               "pictureKey": _h(b"u")}
     assert rr.reference("u", role="start", asset_id="")["assetId"] is None
     assert rr.reference("u", role="start", asset_id=7)["assetId"] is None
     for bad in ("", None):
@@ -79,6 +81,7 @@ def test_a_record_has_every_field():
         "kind": "keyframe", "jobId": "job-1",
         "projectId": "p1", "runId": "r1", "directionId": "d1", "storyboardId": "s1", "planId": None, "shotId": "SH1",
         "model": "gemini-3-pro-image", "instructionDigest": digest, "instructionChars": len("Draw it.\n\nSTAGING"),
+        "promptDigest": None, "templates": None,
         "references": refs, "packageVersion": None, "packageSource": "none_k3_not_built",
         "switches": {"on": ["rc4_x"], "count": 2, "digest": "sha256:0"},
         "clientId": "internal", "clientIdSource": "server_internal_default",
@@ -164,3 +167,59 @@ def test_switches_of_the_real_settings_include_the_stream_c_ones():
     for name in ("rc4_hidden_face_rules_enabled", "rc4_rc3_reference_roles_enabled", "rc4_clip_keyframe_refs_enabled",
                  "rc4_request_record_enabled"):
         assert name in expected
+
+
+
+def test_picture_keys_compare_across_kinds():
+    sheet, crop_url = "https://cdn/p1.png", "https://cdn/p1.png#face"
+    kf = rr.reference(b"bytes", role="sheet", asset_id="CHAR:P1", crop="face", address=crop_url, sheet=sheet)
+    clip = rr.reference(crop_url, role="sheet", asset_id="CHAR:P1", crop="face", sheet=sheet)
+    assert kf["pictureKey"] == clip["pictureKey"] == _h(sheet.encode()) and kf["version"] != clip["version"]
+    whole = rr.reference(b"bytes", role="background", asset_id="BG:L1", address="https://cdn/bg.png")
+    assert whole["pictureKey"] == rr.reference("https://cdn/bg.png", role="background")["pictureKey"]
+    assert rr.reference(b"b", role="sheet", crop="face", address="a")["pictureKey"] == _h(b"a")  # crop, no sheet
+    assert rr.reference(b"b", role="sheet", sheet="s", address="a")["pictureKey"] == _h(b"a")  # sheet only for crops
+    assert "pictureKey" not in rr.reference(b"b", role="sheet", address="")
+
+
+def test_prompt_digest_and_templates_are_kept():
+    rec = _build(prompt="Draw it.", templates={"imagePrompt": "image_generation:v1", "referenceHeader": "roles"})
+    assert rec["promptDigest"] == _h(b"Draw it.") and rec["templates"] == {
+        "imagePrompt": "image_generation:v1", "referenceHeader": "roles"}
+    assert rec["id"] == _build()["id"]  # the ID follows what is sent: the instruction already holds it
+    with pytest.raises(rr.RequestRecordError):
+        _build(templates=["x"])
+    t = {"a": 1}
+    _build(templates=t)["templates"]["a"] = 2
+    assert t == {"a": 1}
+
+
+def _rec(*refs):
+    return {"references": list(refs)}
+
+
+def _r(asset, key, role="sheet"):
+    return {"assetId": asset, "pictureKey": key, "role": role}
+
+
+def test_compare_both_ways_and_never_a_pass_when_nothing_was_compared():
+    kf = _rec(_r("CHAR:P1", "k1"), _r("BG:L1", "b1", "background"), _r(None, "s", "style_anchor"),
+              _r("FX:f", "fx"), _r("CHAR:P1", "k1"))
+    same = _rec(_r(None, "f", "start"), _r("CHAR:P1", "k1"), _r("BG:L1", "b1", "background"), _r("FX:f", "zz"))
+    assert rr.compare(kf, same) == {"measured": True, "mismatches": [], "ownNotDrawn": []}
+    diff = _rec(_r("CHAR:P1", "other"), _r("CHAR:P2", "p2"), _r("CHAR:P3", "p3"), _r("X:t", "t", "text_card"))
+    assert rr.compare(kf, diff, allowed_extra=["CHAR:P3"]) == {"measured": True, "mismatches": [
+        {"assetId": "CHAR:P1", "kind": "picture"}, {"assetId": "BG:L1", "kind": "missing"},
+        {"assetId": "CHAR:P2", "kind": "extra"}], "ownNotDrawn": ["CHAR:P3"]}
+    assert rr.compare(kf, diff)["mismatches"][-1] == {"assetId": "CHAR:P3", "kind": "extra"}
+    unknown = _rec(_r("CHAR:P1", None))
+    assert rr.compare(unknown, _rec(_r("CHAR:P1", None)))["mismatches"] == [
+        {"assetId": "CHAR:P1", "kind": "picture_unknown"}]
+    assert rr.compare(_rec(_r("CHAR:P1", None), _r("CHAR:P1", "k")), _rec(_r("CHAR:P1", "k")))["mismatches"] == []
+    for a, b in ((None, same), (kf, None), ({}, same), (_rec(_r(None, "s", "style_anchor")), same),
+                 (_rec("junk", {"assetId": ""}), same)):
+        assert rr.compare(a, b) == {"measured": False, "mismatches": None, "ownNotDrawn": []}
+    assert rr.compare(kf, {"references": None})["mismatches"] == [{"assetId": "CHAR:P1", "kind": "missing"},
+                                                                   {"assetId": "BG:L1", "kind": "missing"}]
+    assert rr.NOT_COMPARED_ROLES == {"style_anchor", "start", "end", "text_card", "audio", "continuity",
+                                     "previous_shot", "next_shot", "unknown"}

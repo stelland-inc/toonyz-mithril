@@ -146,9 +146,51 @@ def test_the_recording_provider_sends_even_when_a_reference_cannot_be_versioned(
 
     ctx = {"references": [], "card_refs": [], "job_id": "j", "ids": {"projectId": "p"}, "switches": {}}
     wrapped = svc.RecordingVideoProvider(Inner(), lambda: ctx, model="seedance")
-    req = SimpleNamespace(prompt="P", image_url="", reference_image_urls=[""], model_override=None)
+    req = SimpleNamespace(prompt="P", image_url="u", reference_image_urls=[], model_override=None,
+                          send_reference_audio=True, reference_audio_urls=[""])
     assert asyncio.run(wrapped.submit_job(req, "k")) == "task"
     assert wrapped.records == [{"id": None, "written": False, "error": "invalid_reference"}]
+
+
+def test_the_recording_provider_sends_whatever_recording_raises(caplog):
+    import logging
+
+    class Inner:
+        async def submit_job(self, request, key):
+            return "task"
+
+    def broken():
+        raise KeyError("ids")
+    wrapped = svc.RecordingVideoProvider(Inner(), broken, model="seedance")
+    with caplog.at_level(logging.WARNING, logger=svc.logger.name):
+        assert asyncio.run(wrapped.submit_job(SimpleNamespace(prompt="P"), "k")) == "task"
+    assert wrapped.records == [{"id": None, "written": False, "error": "KeyError"}]
+    (log,) = caplog.records
+    assert log.getMessage() == "[RC3-REQUEST-RECORD] clip submit not recorded" and log.exc_info
+
+
+def test_a_stalled_store_is_cut_off(monkeypatch):
+    class Slow(FakeDb):
+        def collection(self, name):
+            outer = self
+
+            class C:
+                def document(self, _):
+                    return C()
+
+                def collection(self, _):
+                    return C()
+
+                async def create(self, data):
+                    await asyncio.sleep(10)
+                    outer.docs["late"] = data
+            return C()
+
+    monkeypatch.setattr(svc, "STORE_TIMEOUT_S", 0.05)
+    db = Slow()
+    out = asyncio.run(svc.store(_record(), db))
+    assert out["written"] is False and out["error"] == "TimeoutError" and db.docs == {}
+    assert svc.STORE_TIMEOUT_S == 0.05
 
 
 def test_store_and_record_use_the_workers_client_by_default(monkeypatch):
@@ -259,8 +301,15 @@ async def test_keyframe_on_one_record_whose_digest_is_the_sent_text(frame_env, m
     (rec,), frame = stored, frame_env.runs.frame
     assert seen_before_call == [1]  # stored before the image call
     assert rec["schema"] == core.SCHEMA and rec["kind"] == "keyframe" and rec["jobId"] == "frame-1"
-    assert rec["instructionDigest"] == _sha(req.prompt.encode()) == _sha(frame["sentPrompt"].encode())
-    assert core.matches(rec, frame["sentPrompt"])
+    from app.providers.image import gemini
+
+    # Review M-1: the digest is over every text part Gemini receives (prompt, style prompt, header, labels, closing);
+    # the frame's sentPrompt is digested apart.
+    assert rec["instructionDigest"] == _sha(gemini.sent_text(req).encode()) and core.matches(rec, gemini.sent_text(req))
+    assert rec["promptDigest"] == _sha(req.prompt.encode()) == _sha(frame["sentPrompt"].encode())
+    assert "ink" in gemini.sent_text(req) and rec["instructionDigest"] != rec["promptDigest"]
+    assert rec["templates"] == {"imagePrompt": "image_generation:v1", "referenceRoles": "image_reference_roles:v5",
+                                "referenceHeader": "named", "styled": True}
     assert [r["role"] for r in rec["references"]] == req.reference_roles
     assert [r["assetId"] for r in rec["references"]] == ["CHAR:P1", "BG:L1"]
     assert [r["version"] for r in rec["references"]] == [_sha(b) for b in req.reference_images]
@@ -350,20 +399,102 @@ async def test_clip_on_one_record_per_submit_with_the_sent_text(clip_env, monkey
 
 @pytest.mark.asyncio
 async def test_s3_409_measured_through_the_request_record(monkeypatch, stored):
-    """D3 condition 6: with C-03 and C-04 on, every asset the keyframe was drawn with is in the clip's request record,
-    and the clip records 0 mismatches."""
+    """D3 condition 6 (review M-2): with C-03 and C-04 on, the keyframe's record and the clip's record are compared by
+    asset and picture key, both ways (``core.compare``): 0 mismatches. Off, the same records show the gap."""
     from tests.test_rc4_render_c03_clip_keyframe_refs import env as c03_env
 
     state = c03_env.__wrapped__(monkeypatch)
+    frame_refs = state.runs.frames[0]["references"]
+    # The keyframe record, as the frame handler builds it from the request it sends and the references it stores.
+    image_request = SimpleNamespace(anchor_images=[b"anchor"], reference_images=[b"img%d" % i for i in range(len(frame_refs))],
+                                    reference_roles=[r["role"] for r in frame_refs],
+                                    reference_labels=[r["name"] for r in frame_refs])
+    keyframe = {"references": svc.keyframe_references(image_request, frame_refs, [r["assetId"] for r in frame_refs])}
     monkeypatch.setattr(clip_handler.settings, SWITCH, True)
     _submit, clip = await state.run(True)
     (rec,) = stored
-    sent = {r["assetId"] for r in rec["references"] if r["assetId"]}
-    drawn = {r["assetId"] for r in state.runs.frames[0]["references"] if not r["assetId"].startswith("FX:")}
-    assert drawn <= sent and clip["keyframeRefs"]["mismatches"] == []
+    result = core.compare(keyframe, rec, allowed_extra=clip["keyframeRefs"]["own"])
+    assert result == {"measured": True, "mismatches": [], "ownNotDrawn": []}
+    assert clip["keyframeRefs"]["mismatches"] == []
     monkeypatch.setattr(clip_handler.settings, "rc4_clip_keyframe_refs_enabled", False)
     stored.clear()
     state.runs.clips["SH1"] = {"shotId": "SH1", "order": 0, "status": "queued"}
     await clip_handler.process_rc3_clip("clip-SH1")
     (rec_off,) = stored
-    assert not drawn <= {r["assetId"] for r in rec_off["references"] if r["assetId"]}  # the gap, seen in the record
+    off = core.compare(keyframe, rec_off)
+    assert off["measured"] is True and {(m["assetId"], m["kind"]) for m in off["mismatches"]} == {
+        ("CHAR:P1", "picture"), ("CHAR:P2", "missing"), ("BG:L1", "picture")}
+
+@pytest.mark.asyncio
+async def test_keyframe_record_with_identity_crops_maps_crop_label_and_picture_per_image(frame_env, monkeypatch, stored):
+    """Review M-6: each entry lines up with the image at the same position: crop, label, asset and picture key."""
+    monkeypatch.setattr(frame_handler.settings, SWITCH, True)
+    monkeypatch.setattr(frame_handler.settings, "rc3_identity_assets_enabled", True)
+
+    async def identity_references(runs, job, project_id, references, **kw):
+        out = []
+        for r in references:
+            if r["assetId"] == "CHAR:P1":
+                out += [{**r, "imageRef": f"{r['imageRef']}#{k}", "crop": k, "name": f"P1 {k}",
+                         "sheetImageRef": r["imageRef"]} for k in ("face", "body")]
+            else:
+                out.append(r)
+        return out, {"P1": {"crops": ["face", "body"]}}
+
+    async def style_anchor(runs, project_id):
+        return None, None
+    monkeypatch.setattr(frame_handler.rc3_identity_assets, "identity_references", identity_references)
+    monkeypatch.setattr(frame_handler.rc3_identity_assets, "style_anchor", style_anchor)
+    await frame_handler.process_rc3_frame("frame-1")
+    (req, _), = frame_env.provider.requests
+    (rec,), sent = stored, frame_env.runs.frame["references"]
+    assert [r.get("crop") for r in sent] == ["face", "body", None]
+    assert len(rec["references"]) == len(req.reference_images) == 3
+    for entry, ref, label, img in zip(rec["references"], sent, req.reference_labels, req.reference_images, strict=True):
+        assert entry["assetId"] == ref["assetId"] and entry.get("crop") == ref.get("crop")
+        assert entry["label"] == label and entry["version"] == _sha(img)
+        picture = ref["sheetImageRef"] if ref.get("crop") else ref["imageRef"]
+        assert entry["pictureKey"] == _sha(picture.encode())
+    assert [e.get("label") for e in rec["references"]] == req.reference_labels
+
+
+def test_keyframe_references_alignment_and_edges():
+    req = SimpleNamespace(anchor_images=[b"A1", b"A2"], reference_images=[b"i0", b"i1", b"i2", b"i3"],
+                          reference_roles=["sheet", "", "continuity"], reference_labels=["L0", "L1"])
+    refs = [{"assetId": "CHAR:P1", "imageRef": "u0#face", "crop": "face", "sheetImageRef": "u0"},
+            "junk", {"assetId": "BG:L1", "imageRef": "u2"}]
+    out = svc.keyframe_references(req, refs, ["CHAR:P1", None, "BG:L1"])
+    assert [(e["role"], e["assetId"], e.get("crop"), e.get("label")) for e in out] == [
+        ("style_anchor", None, None, None), ("style_anchor", None, None, None),
+        ("sheet", "CHAR:P1", "face", "L0"), ("unknown", None, None, "L1"),
+        ("continuity", "BG:L1", None, None), ("unknown", None, None, None)]
+    assert [e["version"] for e in out] == [_sha(b) for b in (b"A1", b"A2", b"i0", b"i1", b"i2", b"i3")]
+    assert out[2]["pictureKey"] == _sha(b"u0") and out[4]["pictureKey"] == _sha(b"u2")
+    assert "pictureKey" not in out[0] and "pictureKey" not in out[3] and "pictureKey" not in out[5]
+    empty = SimpleNamespace(anchor_images=None, reference_images=None, reference_roles=None, reference_labels=None)
+    assert svc.keyframe_references(empty, [], []) == []
+
+
+def test_clip_references_follow_seedances_payload():
+    refs = [{"assetId": "CHAR:P1", "imageRef": "https://p.png#face", "crop": "face", "sheetImageRef": "https://p.png"}]
+    bound = SimpleNamespace(bind_frames=True, image_url="https://s.png", image_end_url="https://e.png",
+                            reference_image_urls=[])
+    assert [e["role"] for e in svc.clip_references(bound, refs, [])] == ["start", "end"]
+    assert [e["role"] for e in svc.clip_references(
+        SimpleNamespace(bind_frames=True, image_url="https://s.png", image_end_url=None), refs, [])] == ["start"]
+    dup = SimpleNamespace(image_url="https://s.png", image_end_url="https://e.png",
+                          reference_image_urls=["https://s.png", "https://p.png#face", "https://p.png#face"])
+    out = svc.clip_references(dup, refs, [])
+    assert [(e["role"], e["assetId"]) for e in out] == [("start", None), ("end", None), ("sheet", "CHAR:P1")]
+    assert out[2]["crop"] == "face" and out[2]["pictureKey"] == _sha(b"https://p.png")
+    many = SimpleNamespace(image_url="https://s.png", reference_image_urls=[f"https://r{i}.png" for i in range(12)])
+    assert len(svc.clip_references(many, [], [])) == 9  # Seedance's cap: start + 8
+    audio = SimpleNamespace(image_url="https://s.png", reference_image_urls=[], send_reference_audio=True,
+                            reference_audio_urls=["https://a1.mp3", "https://a2.mp3"])
+    assert [e["role"] for e in svc.clip_references(audio, [], [])] == ["start", "audio", "audio"]
+    one = SimpleNamespace(image_url="https://s.png", reference_image_urls=[], send_reference_audio=True,
+                          reference_audio_urls=[], reference_audio_url="https://a.mp3")
+    assert [e["role"] for e in svc.clip_references(one, [], [])] == ["start", "audio"]
+    unsent = SimpleNamespace(image_url="https://s.png", reference_image_urls=[], send_reference_audio=False,
+                             reference_audio_url="https://a.mp3")
+    assert [e["role"] for e in svc.clip_references(unsent, [], [])] == ["start"]
