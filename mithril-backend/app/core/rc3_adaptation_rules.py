@@ -29,12 +29,18 @@ Deterministic and warn-only, like the source checks:
 (``NEAR``), and no earlier beat of the script has reached that point (so a cold open does not make the rest early). A
 declared reorder, deferral, merge, compression or visualisation on the beat's paragraphs or on the point makes it a
 note.
-- ``KNOWLEDGE_NAME_EARLY``: a spoken beat says a character's name before the source reveals it. The reveal is the
-  first paragraph that says the name inside quotation marks, when that line is about a name ("내 이름은 태오다"). A
-  character first named in speech without such a line has no reveal: the people around them knew the name.
+- ``KNOWLEDGE_NAME_EARLY``: a line said in the scene (a dialogue beat or a ``spoken`` delivery, never a voice-over)
+  says a character's name before the source reveals it. The reveal is the first paragraph that says the name inside
+  quotation marks, when that line is about a name ("내 이름은 태오다"). A character first named in speech without such
+  a line has no reveal: the people around them knew the name. The reveal is what the people in the story know, so it binds only them.
 - ``KNOWLEDGE_MENTION_EARLY``: a beat names a character, place or item before the source first mentions it at all (an
-  ID tag or a name form). A warning in a spoken beat, a note in a visual one: a stage direction may legitimately
-  stage something before the text names it. A character with a name reveal is left to ``KNOWLEDGE_NAME_EARLY``.
+  ID tag or a name form). A warning in a spoken beat (a voice-over included), a note in a visual one: a stage
+  direction may legitimately stage something before the text names it. A voice-over is read as the narrator's voice
+  and a visual beat as a stage direction: like the source's narration, both may name a character from the first
+  mention, so for them a character with a name reveal is held to the first mention too.
+- In every case the point is a paragraph at or before every mention of its kind, so a beat that cites a paragraph
+  naming the key is never early: for a voice-over or a visual beat any mention there; for a line in the scene, the
+  name said inside quotation marks there (the narration naming a character does not tell the others the name).
 - ``KNOWLEDGE_LINE_EARLY``: a line the dialogue check found word for word in a paragraph the beat does not cite
   (``DIALOGUE_FROM_OTHER_PARAGRAPH``), when that paragraph comes later: a character says it before the story gets
   there.
@@ -52,7 +58,7 @@ from typing import Any
 from app.core import rc3_duration
 from app.core import rc3_source_checks as sc
 
-RULES = "f1-02.1"
+RULES = "f1-02.2"
 
 LENGTH_COVERAGE_SHORT = "LENGTH_COVERAGE_SHORT"
 LENGTH_REQUIRED_OVER_TARGET = "LENGTH_REQUIRED_OVER_TARGET"
@@ -69,7 +75,8 @@ EVENT_MIN_SEC = 2 * rc3_duration.RENDER_MIN  # an action and its reaction, each 
 NEAR = 1  # a beat citing the paragraph right before a point may carry it: a line and its narration travel together
 _NAME_WORDS = re.compile(r"이름|성함")
 _KNOWN_KINDS = frozenset({"CHARACTER", "LOCATION", "ITEM"})
-_SPOKEN_DELIVERY = frozenset({"spoken", "voiceover"})
+_VOICEOVER = "voiceover"
+_SPOKEN_DELIVERY = frozenset({"spoken", _VOICEOVER})
 
 
 def _target(brief: Any) -> float | None:
@@ -245,13 +252,12 @@ def knowledge(
             continue
         top = position[refs[-1]]
         spoken = _is_spoken(beat)
+        in_scene = spoken and beat.get("delivery") != _VOICEOVER  # said by someone in the story, not the narrator
         actors = sc._strs(beat.get("actor_refs"))
         keys = sorted({m.key for m in sc._mentions(str(beat.get("text") or ""), named, by_id)})
         for key in keys:
-            if key in reveals:
+            if key in reveals and in_scene:
                 code, point = KNOWLEDGE_NAME_EARLY, reveals[key]
-                if not spoken:
-                    continue
             elif key in first:
                 code, point = KNOWLEDGE_MENTION_EARLY, first[key]
             else:

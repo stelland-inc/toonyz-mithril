@@ -114,7 +114,7 @@ def test_the_faithful_script_has_no_f1_finding_plain_or_tagged():
     for tagged in (False, True):
         result = _run(*_case("faithful", tagged=tagged))
         assert _f1(result) == []
-        assert result["adaptation"]["rules"] == ar.RULES == "f1-02.1"
+        assert result["adaptation"]["rules"] == ar.RULES == "f1-02.2"
 
 
 # --- coverage per target length -------------------------------------------------------------------------------------
@@ -346,21 +346,98 @@ def test_the_latest_cited_paragraph_decides():
     assert _f1(_run(story_pack, script, paragraphs, glossary, brief), ar.KNOWLEDGE_NAME_EARLY) == []
 
 
-def test_a_visual_beat_naming_the_character_before_the_reveal_is_not_a_name_reveal():
+def test_a_visual_beat_naming_a_revealed_character_before_any_mention_is_a_mention_note():
+    # review L-4: a stage direction is held to the first mention, as a note (in QA-S1 태오's first mention is P0027)
     story_pack, script, paragraphs, glossary, brief = _case("faithful")
     fx.beat(script, "B10")["text"] = "태오가 나무 사이에서 걸어 나온다."
     result = _run(story_pack, script, paragraphs, glossary, brief)
-    assert _f1(result, ar.KNOWLEDGE_NAME_EARLY) == [] and _f1(result, ar.KNOWLEDGE_MENTION_EARLY) == []
+    assert _f1(result, ar.KNOWLEDGE_NAME_EARLY) == []
+    [early] = _f1(result, ar.KNOWLEDGE_MENTION_EARLY)
+    assert early["severity"] == "info" and early["subject"] == "B10" and early["paragraphs"] == ["P0027"]
+    assert early["detail"] == {"name": "태오", "cited": ["P0024"], "spoken": False, "bySelf": True, "declared": []}
 
 
-def test_a_voiceover_action_beat_counts_as_spoken():
+def test_a_voiceover_is_the_narrators_voice_held_to_the_first_mention():
     story_pack, script, paragraphs, glossary, brief = _case("faithful")
     b = fx.beat(script, "B10")
     b["text"], b["delivery"] = "그 사내의 이름은 태오였다.", "voiceover"
-    [early] = _f1(_run(story_pack, script, paragraphs, glossary, brief), ar.KNOWLEDGE_NAME_EARLY)
-    assert early["subject"] == "B10" and early["detail"]["spoken"] is True
+    result = _run(story_pack, script, paragraphs, glossary, brief)
+    assert _f1(result, ar.KNOWLEDGE_NAME_EARLY) == []
+    [early] = _f1(result, ar.KNOWLEDGE_MENTION_EARLY)  # before any mention at all: still a warning, it is heard
+    assert early["subject"] == "B10" and early["severity"] == "warn" and early["paragraphs"] == ["P0027"]
+    assert early["detail"]["spoken"] is True
     b["delivery"] = "spoken"
-    assert _f1(_run(story_pack, script, paragraphs, glossary, brief), ar.KNOWLEDGE_NAME_EARLY)
+    result = _run(story_pack, script, paragraphs, glossary, brief)
+    assert [f["code"] for f in _f1(result)] == [ar.KNOWLEDGE_NAME_EARLY]
+
+
+# Review M-1: a doorway story written for these tests. 태오 is named by the narration at P0003 and says his name at
+# P0006, so his first mention and his name reveal are three paragraphs apart.
+_DOOR = ["하윤은 부엌에서 불을 지폈다.", "문밖에서 발소리가 들렸다.", "태오가 문을 열고 들어왔다.",
+         "하윤은 낯선 사내를 바라보았다.", "사내는 한참 말이 없었다.", "“내 이름은 태오다.” 사내가 말했다."]
+_DOOR_GLOSSARY = [{"name": "태오", "type": "CHARACTER", "variants": [{"id": "C_TAEO", "gender": "male"}]},
+                  {"name": "하윤", "type": "CHARACTER", "variants": [{"id": "C_HAYUN", "gender": "female"}]}]
+_DOOR_PACK = {"entities": [{"entity_id": "C_TAEO", "source_refs": ["P0003"]},
+                           {"entity_id": "C_HAYUN", "source_refs": ["P0001"]}],
+              "events": [{"event_id": "E1", "source_refs": ["P0003"]}, {"event_id": "E2", "source_refs": ["P0006"]}]}
+_IN_SCENE = {"kind": "dialogue", "delivery": "spoken", "actor_refs": ["C_HAYUN"], "text": "“태오, 왔구나.”"}
+_VOICES = {
+    "in_scene": _IN_SCENE,
+    "in_scene_visual_delivery": {**_IN_SCENE, "delivery": "visual"},
+    "dialogue_voiceover": {"kind": "dialogue", "delivery": "voiceover", "actor_refs": ["C_HAYUN"],
+                           "text": "그날 태오가 문을 열고 들어왔다."},
+    "narration_voiceover": {"kind": "narration", "delivery": "voiceover", "actor_refs": ["C_TAEO"],
+                            "text": "태오가 문을 열고 들어온다."},
+    "visual": {"kind": "action", "delivery": "visual", "actor_refs": ["C_TAEO"], "text": "태오가 문을 열고 들어온다."},
+}
+
+
+def _door(voice, ref, tagged=False):
+    paragraphs = [{"id": f"P{i:04d}", "text": t.replace("태오가", "C_TAEO가") if tagged and i == 3 else t}
+                  for i, t in enumerate(_DOOR, 1)]
+    beat = {"beat_id": "B1", "source_refs": [ref], **copy.deepcopy(_VOICES[voice])}
+    script = {"scenes": [{"scene_id": "S1", "location_ref": "L_X", "beats": [beat]}]}
+    result = _run(copy.deepcopy(_DOOR_PACK), script, paragraphs, copy.deepcopy(_DOOR_GLOSSARY),
+                  {"purpose": "series_regular", "target_duration_sec": 30})
+    assert result["failed"] == []
+    return [(f["code"], f["severity"], f["paragraphs"]) for f in _f1(result) if f["code"].startswith("KNOWLEDGE")]
+
+
+@pytest.mark.parametrize("tagged", [False, True])
+@pytest.mark.parametrize("voice", ["dialogue_voiceover", "narration_voiceover"])
+def test_m1_a_voiceover_naming_a_character_where_the_narration_names_him_is_not_early(voice, tagged):
+    # the reviewer's repro: the narrator knows the name from the narration's first mention, not from the name line
+    assert _door(voice, "P0003", tagged) == []
+    assert _door(voice, "P0002", tagged) == []  # one paragraph before the first mention carries it (NEAR)
+    assert _door(voice, "P0001", tagged) == [(ar.KNOWLEDGE_MENTION_EARLY, "warn", ["P0003"])]
+
+
+@pytest.mark.parametrize("tagged", [False, True])
+def test_m1_a_visual_beat_is_held_to_the_first_mention_as_a_note(tagged):
+    assert _door("visual", "P0003", tagged) == [] and _door("visual", "P0002", tagged) == []
+    assert _door("visual", "P0001", tagged) == [(ar.KNOWLEDGE_MENTION_EARLY, "info", ["P0003"])]
+
+
+@pytest.mark.parametrize("tagged", [False, True])
+@pytest.mark.parametrize("voice", ["in_scene", "in_scene_visual_delivery"])
+def test_m1_a_line_in_the_scene_is_still_held_to_the_name_reveal(voice, tagged):
+    # 하윤 hearing the narration's name is not 하윤 knowing it: a spoken "태오" before his name line stays a warning,
+    # even on the paragraph where the narration names him
+    early = [(ar.KNOWLEDGE_NAME_EARLY, "warn", ["P0006"])]
+    for ref in ("P0001", "P0002", "P0003", "P0004"):
+        assert _door(voice, ref, tagged) == early, ref
+    assert _door(voice, "P0005", tagged) == [] and _door(voice, "P0006", tagged) == []
+
+
+@pytest.mark.parametrize("voice", sorted(_VOICES))
+def test_m1_no_beat_is_early_for_a_name_its_own_cited_paragraph_says_in_its_voice(voice):
+    # a narrator or a stage direction: any mention in the cited paragraph; a line in the scene: the name spoken there
+    in_scene = voice.startswith("in_scene")
+    for tagged in (False, True):
+        for i, text in enumerate(_DOOR, 1):
+            says = "“" in text if in_scene else "태오" in text
+            if says:
+                assert _door(voice, f"P{i:04d}", tagged) == [], (voice, i, tagged)
 
 
 def test_a_cold_open_that_already_showed_the_reveal_makes_nothing_early():
@@ -674,4 +751,7 @@ def test_a_dialogue_beat_is_spoken_whatever_its_delivery_and_an_action_beat_is_n
     [early] = _f1(_run(story_pack, script, paragraphs, glossary, brief), ar.KNOWLEDGE_NAME_EARLY)
     assert early["detail"]["spoken"] is True and early["severity"] == "warn"
     b["kind"] = "action"
-    assert _f1(_run(story_pack, script, paragraphs, glossary, brief), ar.KNOWLEDGE_NAME_EARLY) == []
+    result = _run(story_pack, script, paragraphs, glossary, brief)
+    assert _f1(result, ar.KNOWLEDGE_NAME_EARLY) == []
+    [note] = _f1(result, ar.KNOWLEDGE_MENTION_EARLY)  # a stage direction: the first mention, as a note
+    assert note["severity"] == "info" and note["detail"]["spoken"] is False
