@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import random
 
 import pytest
@@ -24,6 +25,7 @@ from app.prompts.rc3_templates import (
     DIRECTION_SOURCE_TEMPLATES,
     direction_template,
 )
+from app.workers.handlers import rc3_direction_generation as handler
 from tests import rc4_direction_source_cases as cases
 
 FIVE_ORDER = ("brief", "script", "story_view", "StoryPack", "preset_candidates")
@@ -443,11 +445,17 @@ async def test_on_the_package_fixture_sends_its_golden_request(monkeypatch, stat
 
 
 @pytest.mark.asyncio
-async def test_an_unreadable_source_sends_the_off_request(monkeypatch):
-    on, off = await _on_and_off(monkeypatch, "qa_s1", "plain", texts={})
+async def test_an_unreadable_source_sends_the_off_request(monkeypatch, caplog):
+    with caplog.at_level(logging.WARNING, logger=handler.__name__):
+        on, off = await _on_and_off(monkeypatch, "qa_s1", "plain", texts={})
 
     assert cases.sent(on.calls[0]) == cases.sent(off.calls[0])
     assert on.reads == [cases.QA_S1_KEY] and on.doc[source.RECORD_KEY]["status"] == source.UNAVAILABLE
+    # The failed read is logged with its cause, and the job goes on.
+    warned = [r for r in caplog.records if r.name == handler.__name__ and r.levelno == logging.WARNING]
+    assert [r.getMessage() for r in warned] == [
+        f"[RC3-DIRECTION] source text unavailable at {cases.QA_S1_KEY}; directing without cited paragraphs"]
+    assert warned[0].exc_info and warned[0].exc_info[0] is FileNotFoundError
 
 
 @pytest.mark.asyncio
