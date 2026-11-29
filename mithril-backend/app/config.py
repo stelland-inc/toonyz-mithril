@@ -1208,6 +1208,28 @@ class Settings(BaseSettings):
             return f"https://{self.cloudfront_domain}"
         return ""
 
+    # --- Stream C · render hand-off (master plan 2026-11-27 §2, §3). Append-only; every switch off by default, and
+    # off sends byte-identical requests (request snapshots in tests/test_rc4_render_*). ---------------------------
+    # C-01 (S3-208 part, PC-12): a character whose face the source never shows (the identity record's face_hidden
+    # constraint) gets no facial expression in the PERFORMANCE block of keyframes and clips, and neither visual check
+    # asks about one.
+    rc4_hidden_face_rules_enabled: bool = False
+    # C-02: the reference-roles legend (#967, image_reference_roles v5) for RC3 keyframes only, through the request's
+    # own opt-in (reference_roles_always). Fixes neighbour redraws, whose neighbour frames were sent under the "draw
+    # every named reference exactly" header. Bible views, zone views and Pipeline A frames never read it; the global
+    # IMAGE_REFERENCE_ROLES_ENABLED is unchanged.
+    rc4_rc3_reference_roles_enabled: bool = False
+    # C-03 (S3-409, owner decision D3): a clip is sent the references its keyframe was actually drawn with, read from
+    # the frame document's `references`: the shot's own assets first and never trimmed (their face crops never dropped
+    # to make room), then the keyframe's other assets, each with the keyframe's picture. A new switch: the declined
+    # rc3_frame_refs_in_clip_enabled (R-5) stays off and is not read; its storyboard-text source is never used.
+    rc4_clip_keyframe_refs_enabled: bool = False
+    # C-04 (contract K-5, Feature 2 step 4): one rc3.request_record.v1 per distinct keyframe or clip request sent to the
+    # image or video model (job, kind, model, digest of the sent text, references with role and version, package
+    # version, switches, a server-assigned clientId), in projects/{id}/rc3RequestRecords. Written just before the call,
+    # fail-open: a record that cannot be written never stops or changes the request.
+    rc4_request_record_enabled: bool = False
+
 
 @lru_cache
 def get_settings() -> Settings:

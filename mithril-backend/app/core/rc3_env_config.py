@@ -30,8 +30,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 SCHEMA = 1
 CREATOR, JOB = "creator", "job"
 DEFAULT, PROFILE, ENV, SANDBOX = "default", "profile", "env", "sandbox"
-# Render switches that predate the rc3_ prefix and change what a keyframe or clip is sent.
-EXTRA_KEYS = ("image_reference_roles_enabled", "place_registry_enabled")
+# Render switches that predate the rc3_ prefix and change what a keyframe or clip is sent, and Stream C's wave-0
+# switches (rc4_ prefix; review M-4, integrator's decision 2026-11-29), so runConfig shows which of C-01..C-04 a draw ran with.
+EXTRA_KEYS = ("image_reference_roles_enabled", "place_registry_enabled",
+              "rc4_hidden_face_rules_enabled", "rc4_rc3_reference_roles_enabled", "rc4_clip_keyframe_refs_enabled",
+              "rc4_request_record_enabled")
 # Whole name parts only: ``rc3_keyframe_fixes_enabled`` is a switch, ``*_api_key`` is a credential.
 _SECRET = re.compile(r"(?:^|_)(?:keys?|secrets?|tokens?|passwords?|credentials?|dsn)(?:_|$)", re.IGNORECASE)
 

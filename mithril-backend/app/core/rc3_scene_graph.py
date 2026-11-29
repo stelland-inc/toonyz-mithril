@@ -965,10 +965,32 @@ def _path_text(path: list[dict[str, Any]], intensity: Any, describe: Any) -> str
     return ", ".join(parts)
 
 
+# C-01 (S3-208 part, PC-12): what a face-hidden character's PERFORMANCE line says in place of the lexicon's face and
+# body cues, so no request asks for an expression on a face the source never shows.
+HIDDEN_FACE_CUE = "face not shown; the feeling reads only in posture and gesture"
+
+
+def hidden_face_sentence(p: dict[str, Any], names: dict[str, str]) -> str:
+    """C-01: one PERFORMANCE line for a character whose face the source hides: no nuance cue and no "Not …" contrast;
+    the gaze (v1's ``_ID_LIKE`` rule) and the intent are kept as in the normal line."""
+    parts = [f"{_name(p.get('entity_id'), names)}: {HIDDEN_FACE_CUE}"]
+    gaze = p.get("gaze")
+    if gaze and (gaze in names or not _ID_LIKE.fullmatch(str(gaze))):
+        parts.append(f"looking at {_name(gaze, names).rstrip('.')}")
+    sentence = "; ".join(parts) + "."
+    if p.get("intent"):
+        sentence += f" Intent: {p['intent'].rstrip('.')}."
+    return sentence
+
+
 def compile_performance(
-    graph: dict[str, Any] | None, shot_id: str, names: dict[str, str], first_frame: bool = False
+    graph: dict[str, Any] | None, shot_id: str, names: dict[str, str], first_frame: bool = False,
+    face_hidden: set[str] | None = None,
 ) -> str | None:
     """The PERFORMANCE block for one shot from the lexicon, or None without performances.
+
+    ``face_hidden`` (C-01, ``RC4_HIDDEN_FACE_RULES_ENABLED``): characters whose face the source never shows get
+    ``hidden_face_sentence`` instead of expression cues. None or empty leaves the block byte-identical.
 
     ``first_frame`` (``RC3_KEYFRAME_FIXES_ENABLED``, intent rc3-keyframe-draws-every-step): the block
     is for a keyframe, the shot's first frame, so each character gets only the starting expression.
@@ -978,7 +1000,8 @@ def compile_performance(
     from app.prompts.rc3_performance_lexicon import contrast, describe, known_path
 
     if _stamped(graph):
-        return _v2("compile_performance", graph, shot_id, names, first_frame=first_frame)
+        return _v2("compile_performance", graph, shot_id, names, first_frame=first_frame,
+                   **({"face_hidden": face_hidden} if face_hidden else {}))
     scene = _scene(graph)
     shot = next((s for s in scene.get("shots") or [] if s.get("shot_id") == shot_id), None)
     if not shot or not shot.get("performances"):
@@ -1016,6 +1039,9 @@ def compile_performance(
     lines = ["PERFORMANCE (keep exactly):"]
     for p in perfs:
         entity_id = p.get("entity_id")
+        if face_hidden and entity_id in face_hidden:
+            lines.append(hidden_face_sentence(p, names))
+            continue
         start = p.get("start_nuance") or p.get("nuance")
         end = p.get("end_nuance") or p.get("nuance")
         path = known_path(p.get("nuance_path"))
@@ -1047,16 +1073,18 @@ def compile_performance(
 
 
 def performance_for_shot(
-    direction_doc: dict[str, Any] | None, shot_id: str, names: dict[str, str], first_frame: bool = False
+    direction_doc: dict[str, Any] | None, shot_id: str, names: dict[str, str], first_frame: bool = False,
+    face_hidden: set[str] | None = None,
 ) -> str | None:
-    """The PERFORMANCE block from a current direction doc, or None (missing, stale, failed)."""
+    """The PERFORMANCE block from a current direction doc, or None (missing, stale, failed). ``face_hidden``: C-01."""
     if not graph_is_current(direction_doc):
         return None
     for entry in (direction_doc or {}).get("sceneGraphs", {}).values():
         graph = (entry or {}).get("graph")
         if not graph or (entry or {}).get("error"):
             continue
-        block = compile_performance(graph, shot_id, names, first_frame=first_frame)
+        block = (compile_performance(graph, shot_id, names, first_frame=first_frame, face_hidden=face_hidden)
+                 if face_hidden else compile_performance(graph, shot_id, names, first_frame=first_frame))
         if block:
             return block
     return None

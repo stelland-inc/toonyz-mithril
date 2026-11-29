@@ -46,9 +46,12 @@ from app.prompts.rc3_shot_rules import KEEP_THE_PLACE, NO_LETTERING
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
 from app.providers.image.gemini import IMAGE_MODEL_USED
+from app.providers.image.gemini import sent_text as gemini_sent_text
+from app.providers.image.gemini import text_templates as gemini_text_templates
 from app.runtime import progress
 from app.runtime.errors import STATE_UNAVAILABLE
-from app.services import rc3_camera_shadow, rc3_identity_assets, rc3_neighbours
+from app.core import rc3_request_record as rc3_request_record_core
+from app.services import rc3_camera_shadow, rc3_identity_assets, rc3_neighbours, rc3_request_record
 from app.services import rc3_places as rc3_places_service
 from app.services import rc3_sheet_cards as rc3_sheet_cards_service
 from app.services.firestore import (
@@ -171,6 +174,12 @@ async def process_rc3_frame(job_id: str) -> dict:
         if identity_on:
             # Audit P1.3 (VIS-14): a source constraint (a face never shown) outranks the sheet.
             face_hidden = rc3_identity.face_hidden_ids(await _identity_records(runs, project_id))
+        # C-01 (S3-208 part, PC-12): with its switch on, a face the source hides gets no expression in PERFORMANCE and
+        # no expression question; the same face_hidden constraint, read here when the identity parts are off.
+        no_expression: set[str] = set()
+        if settings.rc4_hidden_face_rules_enabled:
+            no_expression = face_hidden if identity_on else rc3_identity.face_hidden_ids(
+                await _identity_records(runs, project_id))
         shot_spec: dict[str, Any] | None = None
         spec_check: dict[str, Any] | None = None
         if settings.rc3_shot_spec_enabled:
@@ -452,7 +461,8 @@ async def process_rc3_frame(job_id: str) -> dict:
         if staging and settings.rc3_performance_enabled:
             # Batch 4: how each character in frame performs, from the lexicon.
             performance = rc3_scene_graph.performance_for_shot(
-                direction_doc, shot_id, {}, first_frame=settings.rc3_keyframe_fixes_enabled
+                direction_doc, shot_id, {}, first_frame=settings.rc3_keyframe_fixes_enabled,
+                **({"face_hidden": no_expression} if no_expression else {}),
             )
             if performance:
                 staging = f"{staging}\n\n{performance}"
@@ -533,7 +543,8 @@ async def process_rc3_frame(job_id: str) -> dict:
             reference_images=images,
             reference_labels=labels,
             reference_roles=roles,
-            reference_roles_always=consistency,
+            # C-02: the role legend for RC3 keyframes only (``RC4_RC3_REFERENCE_ROLES_ENABLED``).
+            reference_roles_always=consistency or settings.rc4_rc3_reference_roles_enabled,
             aspect_ratio=aspect_ratio,
             allow_fallback=False,
             anchor_images=[style_image] if style_image else [],
@@ -542,6 +553,20 @@ async def process_rc3_frame(job_id: str) -> dict:
         if validation_error:
             return await fail("invalid_request", validation_error)
 
+        request_record: dict[str, Any] | None = None
+        if settings.rc4_request_record_enabled:
+            # C-04: what this keyframe request sends, recorded just before it is sent (fail-open).
+            request_record = await rc3_request_record.record(
+                kind=rc3_request_record_core.KEYFRAME, job_id=job_id,
+                model=image_request.model or getattr(gemini_image_provider, "model_name", None) or "",
+                # Review M-1: every text part Gemini receives, not only the prompt; the prompt is digested apart.
+                instruction=gemini_sent_text(image_request), prompt=image_request.prompt,
+                templates=gemini_text_templates(image_request),
+                references=rc3_request_record.keyframe_references(image_request, references, asset_ids),
+                ids={"projectId": project_id, "runId": run_id, "directionId": direction_id,
+                     "storyboardId": storyboard_id, "shotId": shot_id},
+                switch_state=rc3_request_record_core.switches(settings),
+            )
         await progress.mark(job, "drawing", write_frame)
         started = time.monotonic()
         try:
@@ -601,6 +626,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 # blocks included, and the model that drew it.
                 "sentPrompt": sent_prompt,
                 "imageModel": IMAGE_MODEL_USED.get() or getattr(gemini_image_provider, "model_name", None),
+                # C-04: the request record of this draw (its ID and whether it was stored), only with its switch on.
+                **({"requestRecord": request_record} if request_record is not None else {}),
                 # the previous draw's checks moved to history; this draw has none until checked
                 **({"visualQa": None} if settings.rc3_evidence_fixes_enabled else {}),
                 "stagingBlock": staging,
@@ -635,6 +662,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 job, ids, direction_doc, image_bytes, references, images, write_frame,
                 cards=cards, place_card=place_card, face_hidden=face_hidden,
                 place_record=next(iter(place_records.values()), None),
+                **({"no_expression": no_expression} if no_expression else {}),
             )
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
         return {"job_id": job_id, "status": "completed", "image_key": image_key}
@@ -752,6 +780,7 @@ async def _check_frame(
     place_card: dict[str, Any] | None = None,
     face_hidden: set[str] | None = None,
     place_record: dict[str, Any] | None = None,
+    no_expression: set[str] | None = None,
 ) -> bool:
     """Batch 6 (warn-only): check the drawn keyframe against the plan; fail-open. True when the check
     queued an automatic redraw of this frame."""
@@ -783,6 +812,7 @@ async def _check_frame(
             face_hidden=face_hidden,
             place_record=place_record,
             structured=settings.rc3_qa_calibration_enabled,
+            **({"no_expression": no_expression} if no_expression else {}),
         )
         if not items:
             await write_frame({"visualQa": None})
