@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /* eslint-disable mithril/no-raw-hangul -- Korean values stand in for record data (QA-S1 synthetic cast), not UI copy */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { TRANSLATIONS, interpolate, translate, type TranslationKey } from '@/lib/i18n';
@@ -411,6 +411,64 @@ describe('plain words', () => {
     vi.stubGlobal('fetch', vi.fn(store.fetch));
     await act(async () => fireEvent.click(within(alert).getByRole('button', { name: t('rc3_s3rec_read_again') })));
     expect(await cardOf('Hayun')).toBeTruthy();
+  });
+});
+
+describe('guards the page keeps', () => {
+  it('one action at a time, also for two in the same tick', async () => {
+    const { result } = renderHook(() => useRc3Step3Records('proj1', true));
+    await waitFor(() => expect(result.current.list).not.toBeNull());
+    const record = result.current.list!.records.find((r) => r.recordKey === 'chr_mira')!;
+    let first: Promise<boolean> | undefined;
+    let second: Promise<boolean> | undefined;
+    await act(async () => {
+      first = result.current.change(record, [{ op: 'reject', where: 'states.st_now.outfit' }], 'x');
+      second = result.current.change(record, [{ op: 'reject', where: 'states.st_now.outfit' }], 'x');
+      await Promise.all([first, second]);
+    });
+    expect(await second).toBe(false);
+    expect(store.requests.filter((r) => r.path.endsWith('/change'))).toHaveLength(1);
+    // Once it ended, the next one goes.
+    await act(async () => {
+      await result.current.change(record, [{ op: 'reject', where: 'states.st_now.outfit' }], 'x');
+    });
+    expect(store.requests.filter((r) => r.path.endsWith('/change'))).toHaveLength(2);
+  });
+
+  it('a record a newer version of Mithril saved is shown, says so, and offers no change', async () => {
+    store.newerRules.add('chr_hayun');
+    show();
+    const card = await cardOf('Hayun');
+    expect(within(card).getByText(t('rc3_s3rec_read_only'))).toBeTruthy();
+    const buttons = within(card)
+      .getAllByRole('button')
+      .filter((b) => b.getAttribute('role') !== 'tab');
+    expect(buttons.every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
+    expect(within(card).queryByRole('button', { name: t('rc3_s3rec_decide') })).toBeNull();
+    const mira = await cardOf('Mira');
+    expect((within(mira).getByRole('button', { name: t('rc3_s3rec_approve_version') }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('someone not on the server\'s writers list is told so in its own words, and nothing is saved', async () => {
+    store.notAWriter = true;
+    show('ko');
+    const card = await cardOf('하윤');
+    fireEvent.click(within(rowOf(card, 'build')).getByRole('button', { name: t('rc3_s3rec_accept', 'ko') }));
+    expect(await within(card).findByRole('alert')).toHaveProperty('textContent', t('rc3_s3rec_fail_not_a_writer', 'ko'));
+    expect(t('rc3_s3rec_fail_not_a_writer', 'ko')).not.toBe(t('rc3_s3rec_fail_not_allowed', 'ko'));
+    expect(store.records.get('chr_hayun')!.content.states![0].appearance.build).toMatchObject({ origin: 'suggested' });
+  });
+
+  it('two versions of one life stage are told apart by number', async () => {
+    store.add(person('chr_dogyeom', { ko: '도겸', en: 'Dogyeom' }, [ageState('st_a', 'teenager'), ageState('st_b', 'young_adult'), ageState('st_c', 'teenager')]));
+    show();
+    const card = await cardOf('Dogyeom');
+    const tabs = within(card).getAllByRole('tab').map((tab) => tab.textContent ?? '');
+    const teen = t(stageKey('teenager'));
+    expect(tabs[0].startsWith(`${teen} (1)`)).toBe(true);
+    expect(tabs[1].startsWith(t(stageKey('young_adult')))).toBe(true);
+    expect(tabs[1]).not.toContain('(');
+    expect(tabs[2].startsWith(`${teen} (2)`)).toBe(true);
   });
 });
 

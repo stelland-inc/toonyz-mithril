@@ -114,6 +114,10 @@ export class FakeStep3Store {
   readonly requests: Array<{ path: string; method: string; body: unknown }> = [];
   phase5 = true;
   phase3 = true;
+  /** Records a newer version of the program wrote: readable, not changeable (the route's `changeable: false`). */
+  readonly newerRules = new Set<string>();
+  /** Writes refused with 403 `not_a_writer` (the server's writers list, K-2). */
+  notAWriter = false;
   private done = new Map<string, unknown>();
 
   constructor(readonly owner = 'u1') {}
@@ -139,7 +143,7 @@ export class FakeStep3Store {
     return {
       recordKey: key,
       readable: true,
-      changeable: true,
+      changeable: !this.newerRules.has(key),
       content: clone(held.content),
       approvedVersion: held.approvedVersion,
       pendingVersion: held.pendingVersion,
@@ -171,6 +175,7 @@ export class FakeStep3Store {
       const action = url.pathname.replace('/api/rc3-step3-records', '').replace(/^\//, '');
       if (method === 'GET' && action === '') return reply(200, this.list());
       if (method !== 'POST') throw new Refusal(404, 'unknown');
+      if (this.notAWriter) throw new Refusal(403, 'not_a_writer');
       const repeated = body?.requestId && this.done.get(body.requestId);
       if (repeated) return reply(200, repeated);
       let out: unknown;

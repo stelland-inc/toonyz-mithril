@@ -94,9 +94,12 @@ export function useRc3Step3Records(projectId: string | null, enabled: boolean): 
     if (project) void reload();
   }, [project, reload]);
 
+  // One action at a time, also for two calls in the same tick (a state value read in a closure would let both pass).
+  const running = useRef(false);
   const act = useCallback(
     async (target: string, run: () => Promise<unknown>): Promise<boolean> => {
-      if (!project || busy) return false;
+      if (!project || running.current) return false;
+      running.current = true;
       setBusy(target);
       setFailure(null);
       try {
@@ -106,13 +109,14 @@ export function useRc3Step3Records(projectId: string | null, enabled: boolean): 
         if (current.current === project) setFailure({ target, why: failureOf(error) });
         return false;
       } finally {
+        running.current = false;
         if (current.current === project) {
           setBusy(null);
           await reload();
         }
       }
     },
-    [project, busy, reload]
+    [project, reload]
   );
 
   const change = useCallback(
