@@ -140,12 +140,13 @@ def sent(value: Any) -> str:
 
 
 def _png(seed: str) -> bytes:
-    """A small PNG unique to ``seed``, so a changed reference changes the request digest."""
+    """A small PNG unique to ``seed``, so a changed reference changes the request digest. Stored uncompressed
+    (review L-4), so its bytes do not depend on the Pillow or zlib build."""
     from PIL import Image
 
     h = hashlib.sha256(seed.encode()).digest()
     out = io.BytesIO()
-    Image.new("RGB", (16, 9), (h[0], h[1], h[2])).save(out, format="PNG")
+    Image.new("RGB", (16, 9), (h[0], h[1], h[2])).save(out, format="PNG", compress_level=0)
     return out.getvalue()
 
 
