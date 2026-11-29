@@ -100,7 +100,8 @@ def test_other_image_requests_are_untouched():
     assert req.reference_roles_always is False
     root = pathlib.Path(__file__).resolve().parents[1] / "app"
     readers = sorted(str(p.relative_to(root)) for p in root.rglob("*.py") if SWITCH in p.read_text())
-    assert readers == ["config.py", "workers/handlers/rc3_frame_generation.py"]
+    # core/rc3_env_config.py only records the value in runConfig (review M-4); it changes no request.
+    assert readers == ["config.py", "core/rc3_env_config.py", "workers/handlers/rc3_frame_generation.py"]
     setters = sorted(str(p.relative_to(root)) for p in root.rglob("*.py") if "reference_roles_always=" in p.read_text())
     assert setters == ["workers/handlers/rc3_frame_generation.py"]
 

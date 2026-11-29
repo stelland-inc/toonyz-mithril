@@ -158,7 +158,8 @@ def test_the_switch_is_new_off_by_default_and_the_declined_one_stays_off():
     assert Settings.model_fields["rc3_frame_refs_in_clip_enabled"].default is False
     root = pathlib.Path(__file__).resolve().parents[1] / "app"
     readers = sorted(str(p.relative_to(root)) for p in root.rglob("*.py") if SWITCH in p.read_text())
-    assert readers == ["config.py", "workers/handlers/rc3_clip_generation.py"]
+    # core/rc3_env_config.py only records the value in runConfig (review M-4); it changes no request.
+    assert readers == ["config.py", "core/rc3_env_config.py", "workers/handlers/rc3_clip_generation.py"]
     src = (root / "workers/handlers/rc3_clip_generation.py").read_text()
     assert "rc3_frame_refs_in_clip_enabled" not in src and "frame_reference_extras" not in src
 
