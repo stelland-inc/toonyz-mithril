@@ -7,6 +7,11 @@ four switches are forced off and the requests must hash the same. 32 keyframe an
 reviewer's harness, V-1): consistency, neighbour redraw, in-order keyframes, scene graph with a face-hidden P1, and
 keyframe fixes; scene graph, identity crops, room rules and first-frame mode. Documents are left out on purpose: the
 frame's and clip's ``runConfig`` now records the four switches (review M-4). Offline, $0.
+
+The keyframe scenarios download their images as ``FIXTURE_PNG``, fixed bytes written into this file, not as the frame
+fixture's ``_png()``: ``_png()`` encodes with whatever zlib the interpreter's Pillow links (zlib-ng in the 3.12 venv,
+stock zlib in the Python 3.11 image), so the same 16×9 picture came out as 83 or 80 bytes and every keyframe digest
+differed on 3.11 (phase gate 20261129T170755-9e7b6c). The comparison is still over the exact bytes sent.
 """
 
 from __future__ import annotations
@@ -29,6 +34,10 @@ STREAM_C = ("rc4_hidden_face_rules_enabled", "rc4_rc3_reference_roles_enabled", 
 FRAMES = list(itertools.product([False, True], repeat=5))
 CLIPS = list(itertools.product([False, True], repeat=4))
 OUT: dict[str, str] = {}
+# A 16×9 RGB PNG, colour (10, 20, 30): the bytes ``_png()`` produced with Pillow 13.0.0 on zlib-ng, kept literally.
+FIXTURE_PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d4948445200000010000000090802000000b4483b650000001a49444154789c63e412916320053091a49a"
+    "6154037180e4600500780a004e4790ee740000000049454e44ae426082")
 
 
 def _norm(x):
@@ -87,6 +96,11 @@ async def test_keyframe_requests_equal_the_base(monkeypatch, consistency, neighb
     from tests.test_rc3_neighbour_redraw import NeighbourRuns
 
     state = ft.env.__wrapped__(monkeypatch)
+
+    async def download(url):
+        state.downloads.append(url)
+        return FIXTURE_PNG
+    monkeypatch.setattr(handler, "download_image", download)  # every image the keyframe sends, version-independent
     state.runs = NeighbourRuns(redraw=True)
     state.provider.model_name = "m-test"
     monkeypatch.setattr(handler, "get_rc3_run_service", lambda: state.runs)
@@ -102,7 +116,9 @@ async def test_keyframe_requests_equal_the_base(monkeypatch, consistency, neighb
     result = await handler.process_rc3_frame("frame-1")
     assert result["status"] == "completed"
     key = f"frame c{consistency:d} n{neighbours:d} s{sequential:d} g{graph:d} k{keyfix:d}"
-    _check(key, [r.model_dump() for r, _ in state.provider.requests])
+    requests = [r.model_dump() for r, _ in state.provider.requests]
+    assert requests and all(img == FIXTURE_PNG for r in requests for img in r["reference_images"]), key
+    _check(key, requests)
 
 
 @pytest.mark.asyncio
@@ -126,6 +142,18 @@ async def test_clip_submits_equal_the_base(monkeypatch, graph, identity, room, f
     key = f"clip g{graph:d} i{identity:d} r{room:d} f{first:d}"
     _check(key, {"submits": [s.model_dump() for inst in ct.FakeSeedance.instances for s, _ in inst.submits],
                  "json": state.json})
+
+
+def test_the_fixture_png_is_the_frame_fixtures_picture():
+    import io
+
+    from PIL import Image
+
+    from tests.test_rc3_frame_handler import _png
+
+    fixed, fresh = Image.open(io.BytesIO(FIXTURE_PNG)), Image.open(io.BytesIO(_png()))
+    assert (fixed.format, fixed.mode, fixed.size) == ("PNG", "RGB", (16, 9))
+    assert fixed.tobytes() == fresh.tobytes()  # the same pixels, whatever zlib encoded ``_png()``
 
 
 def test_zz_the_baseline_covers_every_scenario():
