@@ -11,10 +11,14 @@ room page is S3-302).
   series-scoped versions unreadable until design A and the series gate pass.
 - **Who.** ``by`` is the server's (the session's), never the request's. Approving and discarding check the server's
   approver allowlist (``approvers``, AR-a), never the browser-set Environment Owner; with no allowlist nothing is decided.
+  A person who is not on the allowlist writes nothing at all (no other human writes canon before client roles exist);
+  a model, a read of a picture or a script may create and change, and only ever suggests.
 - **Concurrency.** Each request names the number of decisions it read (``STALE`` otherwise) and a ``requestId``: a
   repeat of the same request replays its stored result, another request under the same id is refused. A version is
   created only where none exists, and set only while the stored one is pending: an approved version is never written.
-- **Imports** (S3-304) are dry runs: existing documents are read, never written, and the plan is returned.
+- **Imports** (S3-304) are dry runs: existing documents are read, never written, and the plan is returned. A project
+  is read only when it is on the server's opt-in list (``opted_in``, Question C), checked before any read; the frozen
+  evidence project (``FROZEN``) is refused whatever the list says.
 """
 
 from __future__ import annotations
@@ -27,8 +31,12 @@ from google.cloud import firestore
 
 from app.core import rc3_bible_room_import as room_import
 from app.core import rc3_bible_room_records as rooms
+from app.core import rc3_step3_facts as facts
 
 COLLECTION = "roomRecords"
+# The frozen evidence project: never read for an import, whatever the opt-in list says. The same set as the M1-5 importer's
+# (no other module may import that one; a test keeps the two equal).
+FROZEN = frozenset({"IvPqLgt2BOLTYtxQHMAu"})
 MAX_ATTEMPTS = 5
 ACTIONS = ("create", "change", "approve", "discard")
 _PROJECT_ROOT = re.compile(r"projects/[A-Za-z0-9_-]{1,128}")
@@ -99,13 +107,13 @@ class RoomRecordStore:
         self._require_on()
         return await self._history(record_path(root, room_key))
 
-    async def approved_room(self, root: str, room_key: str) -> dict[str, Any]:
+    async def approved_room(self, root: str, room_key: str, *, production: bool = False) -> dict[str, Any]:
         """K-4: the approved room, or ``not_approved`` (with the switch off too: today's room text is used)."""
         if not self.enabled:
             return {"schema": rooms.READ_SCHEMA, "kind": "rc4.room_record", "state": "not_approved"}
         if isinstance(root, str) and root.startswith("series/"):
             return rooms.approved_room(None, root=root)
-        return rooms.approved_room(await self._history(record_path(root, room_key)), root=root)
+        return rooms.approved_room(await self._history(record_path(root, room_key)), root=root, production=production)
 
     # --- writing --------------------------------------------------------------------------------------------------
 
@@ -125,6 +133,9 @@ class RoomRecordStore:
             raise RoomStoreRefused(422, "REQUEST_ID", "a request names its id")
         if not isinstance(args, dict):
             raise RoomStoreRefused(422, "ARGS", "a request's arguments are an object")
+        kind, _, uid = str(by).partition(":")
+        if kind == facts.OWNER and uid not in approvers:  # before any read
+            raise RoomStoreRefused(403, "NOT_APPROVER", "only an approver on the server's allowlist writes canon")
         body = {"action": action, "args": args}
         request_hash = rooms.digest(body)
         request_path = f"{base}/requests/{request_id}"
@@ -181,12 +192,16 @@ class RoomRecordStore:
 
     # --- importing (a dry run) ------------------------------------------------------------------------------------
 
-    async def plan_import(self, root: str, env_id: str, room_id: str, *, at: str,
+    async def plan_import(self, root: str, env_id: str, room_id: str, *, at: str, opted_in: frozenset[str],
                           name: dict[str, str] | None = None) -> dict[str, Any]:
         """S3-304: read one existing room and its current layout version, and return the import plan. Nothing is
-        written: not the existing room, and not a new record."""
+        written: not the existing room, and not a new record. ``opted_in`` is the server's opt-in list (Question C)."""
         self._require_on()
-        require_root(root)
+        project_id = require_root(root).split("/", 1)[1]
+        if project_id in FROZEN:  # before any read, whatever the list says
+            raise RoomStoreRefused(403, "FROZEN", "the frozen evidence project is never imported")
+        if not isinstance(opted_in, (set, frozenset)) or project_id not in opted_in:
+            raise RoomStoreRefused(403, "NOT_OPTED_IN", "only a project the owner opted in is read for an import")
         if not (isinstance(env_id, str) and _ENV_OR_ROOM.fullmatch(env_id) and isinstance(room_id, str)
                 and _ENV_OR_ROOM.fullmatch(room_id)):
             raise RoomStoreRefused(422, "ROOM", "an existing room is named by its environment and room ids")

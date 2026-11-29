@@ -943,10 +943,12 @@ def _read_object(obj: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def approved_room(history: Any, *, root: str) -> dict[str, Any]:
+def approved_room(history: Any, *, root: str, production: bool = False) -> dict[str, Any]:
     """K-4. ``state``: ``approved`` (with the room by wall, counts, openings and constraints, every value with its
     origin), ``not_approved`` (today's room text is used), ``gate_closed`` (a series-scoped record: unreadable until
-    the series gate opens, Q13-b) or ``broken`` (a history whose seal fails: read as not approved)."""
+    the series gate opens, Q13-b) or ``broken`` (a history whose seal fails: read as not approved). A ``production``
+    read counts only a version whose approval was made with a verified identity (AR-a conditions 3 and 4): one approved
+    before identity was verified reads as ``not_approved`` there until the owner re-confirms it after design A."""
     base = {"schema": READ_SCHEMA, "kind": "rc4.room_record"}
     if not isinstance(root, str) or not root.startswith("projects/"):
         return {**base, "state": "gate_closed"}
@@ -958,6 +960,8 @@ def approved_room(history: Any, *, root: str) -> dict[str, Any]:
     if head["approved"] is None:
         return {**base, "state": "not_approved", "roomKey": head["roomKey"]}
     doc = _version_of(history, head["approved"])
+    if production and doc["approval"]["identity"] != VERIFIED:
+        return {**base, "state": "not_approved", "roomKey": head["roomKey"], "why": BEFORE_VERIFIED}
     content = doc["content"]
     walls: dict[str, list[dict[str, Any]]] = {w: [] for w in WALLS}
     unplaced: list[dict[str, Any]] = []
