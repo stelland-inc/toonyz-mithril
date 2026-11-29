@@ -776,11 +776,21 @@ def link_request_of(body: Any) -> dict[str, Any]:
     page's). Refused unless it has exactly its fields, a request ID and a reason."""
     kind = body.get("kind") if isinstance(body, dict) else None
     if kind not in LINK_KINDS or set(body) != _LINK_REQUEST_FIELDS[kind] or not isinstance(body["run"], list) or (
-            not facts_filled(body["reason"])):
+            not facts_filled(body["reason"])) or not all(_is_entry(e) for e in body["run"]):
         raise planner.PlanError("REQUEST", "a resolve or an answer, with exactly its fields", kind=kind)
+    if kind == ANSWER and not isinstance(body["reply"], dict):
+        raise planner.PlanError("REQUEST", "an answer carries the owner's reply", kind=kind)
     planner._segment(body["requestId"], planner._REQUEST_ID, "request ID")
     planner._require_depth(body)
     return copy.deepcopy(body)
+
+
+def _is_entry(entry: Any) -> bool:
+    """One entry of a run, as ``rc3_step3_resolver.entries`` makes it."""
+    return (isinstance(entry, dict) and set(entry) == {"name", "type", "role", "from", "ids"} and isinstance(entry["name"], str)
+            and isinstance(entry["type"], str) and entry["from"] in ("glossary", "script") and isinstance(entry["ids"], list)
+            and bool(entry["ids"]) and all(isinstance(v, dict) and set(v) == {"id", "ageCategory"} and facts_filled(v["id"])
+                                           for v in entry["ids"]))
 
 
 def facts_filled(value: Any) -> bool:
@@ -1166,11 +1176,13 @@ class Rc3Step3Store:
                                         reply=body["reply"], states_used=states, heads=heads, marks=decider.marks, **common)
         writes: list[dict[str, Any]] = []
         before = linkplan.written_over(root, read.episode)
-        for request in done.records:
+        for item in done.records:
+            request = item["request"]
             stored = read.records.get(request["recordKey"], _EMPTY)
             link = read.episode.stored.get(request["recordKey"])
-            planned = plan_request(request, root=root, by=by, at=at, stored=stored, repeat=None, decider=decider,
-                                   links=[] if link is None else [link])
+            # what an answer creates or changes is no decision: its owner, never its marks (those are the answer log's)
+            planned = plan_request(request, root=root, by=item["by"], at=at, stored=stored, repeat=None,
+                                   decider=Decider(owner_id=decider.owner_id), links=[] if link is None else [link])
             writes += planned["writes"]
             if stored["head"] is not None:
                 before = {**before, **written_over(Snapshot(stored, None, []), root, request["recordKey"])}
@@ -1244,7 +1256,7 @@ class Rc3Step3Store:
                 await bounded(lambda: self._write(writes, before, sent, watched), self._limit(started))
             except Exception as exc:  # noqa: BLE001 - every ending is looked up in the table
                 if sent:
-                    return self._done(await self._settle_links(request_at, body, by, answer, attempts, started, exc),
+                    return self._done(await self._settle_links(request_at, body, by, at, attempts, started, exc),
                                       root, None, started)
                 last, final = self._ending(exc, attempts, [], root, "links")
                 if final:
@@ -1255,10 +1267,11 @@ class Rc3Step3Store:
                                       detail={**(last.detail if last is not None else {}), "written": False},
                                       attempts=attempts), root, None, started)
 
-    async def _settle_links(self, request_at: str, body: dict[str, Any], by: str, answer: dict[str, Any], attempts: int,
+    async def _settle_links(self, request_at: str, body: dict[str, Any], by: str, at: str, attempts: int,
                             started: float, exc: BaseException) -> StoreResult:
         """A link request's commit that failed once it was handed to Firestore: its request record, read afresh, settles
-        it (``written`` with ``found``; another request's is ``REQUEST_MISMATCH``); without one it stays in doubt."""
+        it. This call's own (planned at ``at``) is ``written`` with ``found``; the same request stored by another call is
+        ``repeat``; another request's is ``REQUEST_MISMATCH``. Without one it stays in doubt."""
         cause = type(transaction_error(exc)).__name__
         try:
             found = await bounded(lambda: self._read_now([request_at]), self._limit(started))
@@ -1271,6 +1284,8 @@ class Rc3Step3Store:
             repeated = link_repeat(record, body, by, attempts)
         except planner.PlanError as err:
             return result_of_refusal(err, attempts)
+        if planner.read_doc(record).get("at") != at:  # another call of the same request stored it
+            return repeated
         return StoreResult(WRITTEN, answer=repeated.answer, detail={"found": "its request record"}, attempts=attempts)
 
     async def questions(self, root: str, run: list[dict[str, Any]]) -> dict[str, Any]:

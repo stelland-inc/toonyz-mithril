@@ -42,7 +42,8 @@ class Ep:
             else:
                 assert w["path"] in self.docs, w["path"]
             self.docs[w["path"]] = copy.deepcopy(w["data"])
-        for request in planned.records:
+        for item in planned.records:
+            request = item["request"]
             if request["kind"] == "create":
                 self.current[request["recordKey"]] = copy.deepcopy(request["content"])
             else:
@@ -85,13 +86,13 @@ def test_the_first_run_makes_one_record_and_one_link_for_each_entry():
     ep = Ep()
     planned = ep.commit(ep.resolve(qa.RUN_1))
     assert planned.answer == {"held": 0, "attached": 0, "new": 4, "questions": 0, "links": 4}
-    assert [r["kind"] for r in planned.records] == ["create"] * 4
+    assert [(r["request"]["kind"], r["by"]) for r in planned.records] == [("create", "script:resolver")] * 4
     assert sorted(r["names"]["display"]["ko"] for r in ep.current.values()) == ["도겸", "목걸이", "미라", "하윤"]
     episode = ep.episode()
     assert episode.ids == {"C_HAYUN": key_of(ep, "하윤"), "C_MIRA": key_of(ep, "미라"), "C_DOGYEOM": key_of(ep, "도겸"),
                            "I_NECKLACE": key_of(ep, "목걸이")}
     assert (episode.history, episode.answers) == (4, 0)
-    assert [r["requestId"] for r in planned.records] == [f"resolve_0001_{n:03d}" for n in range(1, 5)]
+    assert [r["request"]["requestId"] for r in planned.records] == [f"resolve_0001_{n:03d}" for n in range(1, 5)]
     for n in range(1, 5):
         entry = P.read_doc(ep.docs[L.history_path(ROOT, n)])
         assert (entry["n"], entry["before"], entry["by"], entry["source"], entry["reason"]) == (
@@ -137,6 +138,7 @@ def test_an_answer_new_makes_taeos_record_and_logs_the_answer_with_its_marks():
     ep.commit(ep.resolve(qa.RUN_2))
     planned = ep.commit(ep.answer(qa.RUN_2, ["C_TAEO"], {"answer": "new"}))
     assert planned.answer == {"answered": 1, "records": 1, "states": 0, "links": 1}
+    assert [r["by"] for r in planned.records] == ["script:resolver"]  # M1-3: the code that made it creates it
     taeo = key_of(ep, "태오")
     assert {e["id"] for e in ep.link(taeo)["ids"]} == {"C_TAEO"}
     stored = ep.docs[L.answers_path(ROOT, 1)]
@@ -151,9 +153,10 @@ def test_an_answer_same_with_a_new_state_changes_the_record_and_its_link_togethe
     ep.commit(ep.resolve(qa.RUN_2))
     dogyeom = key_of(ep, "도겸")
     planned = ep.commit(ep.answer(qa.RUN_2, ["C_TAEO"], {"answer": "same", "recordKey": dogyeom, "states": {"C_TAEO": None}}))
-    [change] = planned.records
-    assert (change["kind"], change["recordKey"], change["decisions"], [o["op"] for o in change["ops"]]) == (
-        "change", dogyeom, 3, ["addState"])
+    [item] = planned.records
+    change = item["request"]
+    assert (change["kind"], change["recordKey"], change["decisions"], [o["op"] for o in change["ops"]], item["by"]) == (
+        "change", dogyeom, 3, ["addState"], OWNER)
     assert {e["id"] for e in ep.link(dogyeom)["ids"]} == {"C_DOGYEOM", "C_TAEO"}
     assert records.link_errors(ep.link(dogyeom), ep.current[dogyeom], from_series=False) == []
 

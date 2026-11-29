@@ -204,8 +204,9 @@ def states_ever(history: Any) -> set[str]:
 
 @dataclass(frozen=True)
 class Planned:
-    """What a resolve or an answer writes: the record requests for the record planner (``create`` of each new record, or a
-    ``change`` adding states, each as a request the store plans like any other), the link writes, and the answer."""
+    """What a resolve or an answer writes: the record requests for the record planner, each ``{"request", "by"}`` (a
+    ``create`` of each new record, or a ``change`` adding states, each planned by the store like any other request, with
+    the writer M1-3 wants for it), the link writes, and the answer."""
 
     records: list[dict[str, Any]]
     links: list[dict[str, Any]]
@@ -237,8 +238,8 @@ def plan_resolve(episode_root: str, episode: Episode, current: dict[str, dict[st
         record, link = resolver.record_from_entry(entry, project_id=project_id, taken=used, by=by)
         used.add(record["recordKey"])
         will[record["recordKey"]] = record
-        made.append({"requestId": _request_id(request_id, n), "kind": planner.CREATE, "recordKey": record["recordKey"],
-                     "reason": reason, "content": record})
+        made.append({"by": by, "request": {"requestId": _request_id(request_id, n), "kind": planner.CREATE,
+                                           "recordKey": record["recordKey"], "reason": reason, "content": record}})
         changed.append(link)
     writes = plan_links(episode_root, episode, changed, will, by=by, at=at, reason=reason, source="resolve")
     answer = {"held": len(report["held"]), "attached": len(report["attached"]), "new": len(report["new"]),
@@ -278,8 +279,11 @@ def plan_answer(episode_root: str, episode: Episode, current: dict[str, dict[str
     made, will = [], dict(current)
     for record in out["records"]:
         will[record["recordKey"]] = record
-        made.append({"requestId": _request_id(request_id, len(made) + 1), "kind": planner.CREATE,
-                     "recordKey": record["recordKey"], "reason": reason, "content": record})
+        # M1-3: a record made from the glossary is created by the code that made it, also for the owner's "new"; the
+        # link and the answer log name the owner
+        made.append({"by": resolver.RESOLVER, "request": {
+            "requestId": _request_id(request_id, len(made) + 1), "kind": planner.CREATE, "recordKey": record["recordKey"],
+            "reason": reason, "content": record}})
     added: dict[str, list[dict[str, Any]]] = {}
     for item in out["states"]:
         added.setdefault(item["recordKey"], []).append(item["state"])
@@ -287,8 +291,9 @@ def plan_answer(episode_root: str, episode: Episode, current: dict[str, dict[str
         grown = copy.deepcopy(will[key])
         grown["states"] = [*grown.get("states", []), *copy.deepcopy(states)]
         will[key] = grown
-        made.append({"requestId": _request_id(request_id, len(made) + 1), "kind": planner.CHANGE, "recordKey": key,
-                     "reason": reason, "decisions": heads[key], "ops": [{"op": "addState", **s} for s in states]})
+        made.append({"by": by, "request": {"requestId": _request_id(request_id, len(made) + 1), "kind": planner.CHANGE,
+                                           "recordKey": key, "reason": reason, "decisions": heads[key],
+                                           "ops": [{"op": "addState", **s} for s in states]}})
     writes = plan_links(episode_root, episode, out["links"], will, by=by, at=at, reason=reason, source="answer",
                         answers=out["answers"], marks=marks)
     answer = {"answered": len(out["answers"]), "records": len(out["records"]), "states": len(out["states"]),
