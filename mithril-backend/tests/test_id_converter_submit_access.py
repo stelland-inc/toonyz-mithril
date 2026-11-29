@@ -331,6 +331,18 @@ async def test_a_stored_uri_with_no_story_text_never_reaches_the_model(monkeypat
 
 
 @pytest.mark.asyncio
+async def test_a_stored_uri_with_no_story_text_records_its_fixed_reason(monkeypatch):
+    """Phase gate GS-3: the job's recorded error is this fixed text, in the result, the job and the dead-letter entry."""
+    wiring, handler = _failing_wiring(monkeypatch, FILE_URI, "")
+    result = await handler.process_glossary_analysis("job1")
+    reason = "This conversion has no story text of the project's own to read"
+    assert result["error_message"] == reason
+    failed = [c for c in wiring.queue.update_job_status.call_args_list if c.args[1] == JobStatus.FAILED]
+    assert failed[0].kwargs["error_message"] == reason
+    assert wiring.queue.move_to_dlq.call_args.args[1:3] == ("invalid_request", reason)
+
+
+@pytest.mark.asyncio
 async def test_without_a_stored_uri_an_empty_text_behaves_as_before(monkeypatch):
     """The refusal is the URI guard's only: a job with no URI and no text reaches the call as it did at base."""
     wiring, handler = _failing_wiring(monkeypatch, None, "")
