@@ -79,11 +79,28 @@ pytestmark = pytest.mark.skipif(not LOCAL, reason="no local Firestore emulator (
 NOW = "2026-11-26T09:30:15.123456+00:00"
 
 
+@pytest.fixture(autouse=True)
+def _the_two_people_of_these_tests_are_approvers(monkeypatch):
+    """Phase 5 (A-08): the store writes for a person only when they are on the approver allowlist. These tests' two people
+    (``OWNER``, ``OTHER``) are, so that what they prove of people (decision C's lines among them) stays proven; a person
+    who is not is refused, in ``test_rc3_step3_store_decisions.py``."""
+    from app.core import rc3_step3_approvers
+
+    monkeypatch.setattr(rc3_step3_approvers, "configured", lambda: frozenset({OWNER.partition(":")[2],
+                                                                             OTHER.partition(":")[2]}))
+
+
 def make_client():
     from google.auth.credentials import AnonymousCredentials
 
     assert os.environ.get("FIRESTORE_EMULATOR_HOST") == HOST, "the emulator host changed since these tests were collected"
-    return firestore.AsyncClient(project=f"demo-rc3s-{uuid.uuid4().hex[:8]}", credentials=AnonymousCredentials())
+    project = f"demo-rc3s-{uuid.uuid4().hex[:8]}"
+    # Phase 4 (A-07): the store writes a project's records only while the project is there. Its document, with no series,
+    # is put in place first, as the page would have made it (a plain client, before the test's own).
+    plain = firestore.Client(project=project, credentials=AnonymousCredentials())
+    plain.document(PROJECT).set({})
+    plain.close()
+    return firestore.AsyncClient(project=project, credentials=AnonymousCredentials())
 
 
 async def seed(client, docs):
@@ -511,7 +528,59 @@ async def no_wait(seconds):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("root", [PROJECT, SERIES])
+async def test_a_series_root_is_refused_and_nothing_is_written():
+    """Phase 4 (Q13 condition 4): a series' records are out of reach until design A, whatever the request. (Before phase 4
+    the test below also wrote under a series root.)"""
+    client = make_client()
+    store = S.Rc3Step3Store(client)
+    result = await store.submit(raw(Db(root=SERIES).ask("create", content=person())), root=SERIES, by=SCRIPT)
+    assert (result.outcome, result.code, result.attempts) == ("refused", "SERIES_GATE_CLOSED", 0)
+    assert await everything(client, SERIES, KEY) == {}
+
+
+PIN = "projects/p1/rc3Step3/scope"
+
+
+@pytest.mark.asyncio
+async def test_two_first_writes_of_one_project_at_once_leave_one_pin_and_both_records():
+    """Phase 4 (A-07): the pin is created in the transaction of the project's first write. Two first writes at once, of two
+    records: one creates the pin, the other collides on it, is planned again on the pin it then reads, and is written."""
+    client = make_client()
+    store = S.Rc3Step3Store(client, sleep=no_wait)
+    other = person()
+    other["recordKey"] = "chr_2"
+    asks = [Db().ask("create", content=person()), Db().ask("create", content=other, key="chr_2")]
+    results = await asyncio.gather(*(store.submit(raw(r), root=PROJECT, by=SCRIPT) for r in asks))
+    assert [r.outcome for r in results] == ["written", "written"]
+    pin = (await client.document(PIN).get()).to_dict()
+    assert pin["doc"]["root"] == PROJECT and pin["doc"]["by"] == SCRIPT and pin["meta"] == {"rules": P.RULES}
+    assert sorted(r.attempts for r in results) in ([1, 1], [1, 2])
+    scope_docs = [d.id async for d in client.collection("projects/p1/rc3Step3").list_documents()]
+    assert scope_docs == ["scope"]
+
+
+@pytest.mark.asyncio
+async def test_the_pin_holds_when_the_project_names_a_series_or_its_pin_another_root():
+    """Phase 4 (A-07, Q13-a): records are never moved. Once the project names a series, nothing of its records is written
+    or read for a page; a pin of another root refuses the same. The pin itself is never written again."""
+    client = make_client()
+    store, twin, _ = await written_through_the_store(client)
+    pinned = (await client.document(PIN).get()).to_dict()
+    before = await everything(client, PROJECT, KEY)
+    await client.document(PROJECT).set({"seriesId": "s1"})  # as the page would (the browser writes it)
+    result = await store.submit(raw(twin.ask("change", ops=[suggest("shared.face", "둥근")])), root=PROJECT, by=MODEL)
+    assert (result.outcome, result.code) == ("refused", "SERIES_GATE_CLOSED")
+    with pytest.raises(P.PlanError, match="SERIES_GATE_CLOSED"):
+        await store.read_record(PROJECT, KEY)
+    await client.document(PROJECT).set({})
+    await client.document(PIN).set({**pinned, "doc": {**pinned["doc"], "root": "projects/p9"}})
+    result = await store.submit(raw(twin.ask("change", ops=[suggest("shared.face", "둥근")])), root=PROJECT, by=MODEL)
+    assert (result.outcome, result.code) == ("refused", "SCOPE_MOVED")
+    assert await everything(client, PROJECT, KEY) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root", [PROJECT])
 async def test_each_request_is_written_exactly_as_it_was_planned(root):
     steps = (("create", {"content": person()}, SCRIPT), ("change", {"ops": [suggest("shared.skin", "흰")]}, MODEL),
              ("change", {"ops": [design("shared.build", "큰 키")]}, OWNER), ("change", {"ops": [suggest("shared.outfit", "교복")]}, OTHER),

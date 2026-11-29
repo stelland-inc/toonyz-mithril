@@ -25,6 +25,7 @@ import pytest
 from google.api_core import exceptions as gexc
 
 from app.core import rc3_step3_facts as facts
+from app.core import rc3_step3_scope as SC
 from app.core import rc3_step3_store_plan as P
 from app.services import rc3_step3_store as S
 from tests.test_rc3_step3_store_plan import (
@@ -82,17 +83,16 @@ def code_of(call, *args, **kwargs):
 # --- a request's intake -------------------------------------------------------------------------------------------
 
 
-def test_only_create_and_change_are_taken_and_nothing_else_is():
+def test_every_kind_of_request_is_taken_and_nothing_else_is():
+    """Phase 5 (A-08): create, change, approve, discard and confirm. (Phase 2 took create and change only.)"""
     db = approved()
-    for kind, given in (("create", {"content": person("chr_2")}), ("change", {"ops": [design("shared.build", "큰 키")]})):
-        assert S.intake(raw(db.ask(kind, **given)))["kind"] == kind
-    for kind in ("approve", "discard"):
-        err = pytest.raises(P.PlanError, S.intake, raw(db.ask(kind))).value
-        assert (err.code, err.detail) == ("NOT_IN_PHASE", {"kind": kind})
     confirm = {"requestId": "request_999999", "kind": "confirm", "recordKey": KEY, "reason": "r", "version": 1, "confirmations": 0}
-    assert code_of(S.intake, raw(confirm)) == "NOT_IN_PHASE"
+    for request in (db.ask("create", content=person("chr_2")), db.ask("change", ops=[design("shared.build", "큰 키")]),
+                    db.ask("approve"), db.ask("discard"), confirm):
+        assert S.intake(raw(request))["kind"] == request["kind"]
+    assert S.PHASE_KINDS == ("create", "change", "approve", "discard", "confirm")
     # what reaches plan_request without the intake is held to the same
-    for request in (db.ask("approve"), db.ask("discard"), confirm, {"kind": "erase"}, {}):
+    for request in ({"kind": "erase"}, {}):
         assert code_of(S.plan_request, request, root=db.root, by=OWNER, at=S.server_time(), stored=db.read(),
                        repeat=None) == "NOT_IN_PHASE"
 
@@ -115,16 +115,19 @@ def test_a_request_is_read_by_the_planner_as_it_was_received():
 
 
 def test_the_planner_is_given_no_owner_no_link_no_text_and_no_episode(monkeypatch):
-    assert list(inspect.signature(S.planner_inputs).parameters) == ["root", "by", "at", "stored", "repeat"]
-    assert list(inspect.signature(S.plan_request).parameters) == ["request", "root", "by", "at", "stored", "repeat"]
+    """Without a decider (phase 5's ``Decider``, made only by ``decider_of`` from the server's word) the planner is given
+    no owner and no marks; no link and no text in any case yet; an episode only for a confirmation."""
+    assert list(inspect.signature(S.planner_inputs).parameters) == ["root", "by", "at", "stored", "repeat", "decider", "kind"]
+    assert list(inspect.signature(S.plan_request).parameters) == ["request", "root", "by", "at", "stored", "repeat",
+                                                                  "decider"]
     db = approved()
     seen = []
     real = P.plan
     monkeypatch.setattr(P, "plan", lambda request, **given: seen.append(given) or real(request, **given))
     through_the_store(db, db.ask("change", ops=[design("shared.build", "큰 키")]))
     (given,) = seen
-    assert {k: given[k] for k in ("owner_id", "links", "texts", "episode_root", "episode")} == {
-        "owner_id": None, "links": [], "texts": None, "episode_root": None, "episode": None}
+    assert {k: given[k] for k in ("owner_id", "links", "texts", "episode_root", "episode", "marks")} == {
+        "owner_id": None, "links": [], "texts": None, "episode_root": None, "episode": None, "marks": None}
     assert given["limits"] is P.LIMITS and given["root"] == db.root and given["by"] == OWNER and facts.is_time(given["at"])
 
 
@@ -440,6 +443,8 @@ def test_the_store_imports_little_builds_no_client_and_nothing_uses_it():
     assert imported == {"__future__", "asyncio", "functools", "logging", "math", "random", "re", "threading", "time", "collections.abc",
                         "concurrent.futures", "dataclasses", "datetime", "typing", "google.api_core",  # functools, threading, futures: 2.6
                         "google.cloud.firestore_v1.async_transaction", "app.core.rc3_step3_store_plan",
+                        "app.core.rc3_step3_scope",  # phase 4 (A-07)
+                        "app.core.rc3_step3_approvers",  # phase 5 (A-08)
                         "app.core.rc3_step3_versions", "grpc"}
     calls = {node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
              for node in ast.walk(tree) if isinstance(node, ast.Call)}
@@ -636,9 +641,11 @@ class Loop:
     server's clock (fixed unless a test gives one that moves: the time is what tells one call's request record from
     another's)."""
 
-    def __init__(self, db, write, draw=lambda a, b: b, read=None, record=None, now=lambda: NOW):
+    def __init__(self, db, write, draw=lambda a, b: b, read=None, record=None, now=lambda: NOW, project=None):
         self.db, self.clock, self.waits, self.limits, self.reads, self.record_reads = db, 0.0, [], [], 0, 0
-        self.store = S.Rc3Step3Store(object(), now=now, monotonic=lambda: self.clock, sleep=self.sleep, draw=self.draw)
+        self.project = {} if project is None else project  # phase 4: the project's document, as a snapshot reads it
+        self.store = S.Rc3Step3Store(object(), now=now, monotonic=lambda: self.clock, sleep=self.sleep, draw=self.draw,
+                                     approvers=(OWNER_ID,))  # phase 5: the tests' owner is the one approver
         self._draw, self._write, self._read, self._record = draw, write, read, record
         self.store._snapshot, self.store._write, self.store._read_now = self.snapshot, self.write, self.read_now
 
@@ -660,8 +667,11 @@ class Loop:
         repeat = self.db.docs.get(asked) if asked else None
         present = [p for p in self.db.docs if p == base or p.startswith(f"{base}/versions/") or p.startswith(f"{base}/decisions/")]
         present += [asked] if repeat is not None else []
+        pin = self.db.docs.get(SC.pin_path(P.episode_of(root))) if not P.from_series(root) else None
+        present += [SC.pin_path(P.episode_of(root))] if pin is not None else []
+        scope = None if P.from_series(root) else (copy.deepcopy(self.project), copy.deepcopy(pin))
         return S.snapshot_of(copy.deepcopy(self.db.docs.get(base)), under("versions"), under("decisions"), copy.deepcopy(repeat),
-                             present=present)
+                             present=present, scope=scope)
 
     async def write(self, writes, before, sent):
         self._write(self, writes, sent)
@@ -1037,7 +1047,7 @@ def test_a_refusal_or_a_defect_before_the_commit_is_never_tried_again():
             "refused", code, defect, 1, 1, 0)
     loop = Loop(approved(), committed)
     for request, code in ((loop.db.ask("change", ops=[design("shared.build", "큰 키")], decisions=1), "STALE"),
-                          (loop.db.ask("approve"), "NOT_IN_PHASE")):
+                          (loop.db.ask("approve"), "SESSION_REF")):  # phase 5: no session reference was given
         result = run(loop.submit(request))
         assert (result.outcome, result.code, result.attempts) == ("refused", code, 0)
 
@@ -1934,8 +1944,16 @@ def memory_store(db):
     async def no_wait(seconds):
         pass
 
+    if not P.from_series(db.root):  # phase 4: the project the root names is there, with no series
+        db.docs.setdefault(SC.project_root(P.episode_of(db.root)), {})
     client = Memory(db.docs)
-    return client, S.Rc3Step3Store(client, now=lambda: NOW, sleep=no_wait, draw=lambda a, b: 0.0)
+    return client, S.Rc3Step3Store(client, now=lambda: NOW, sleep=no_wait, draw=lambda a, b: 0.0, approvers=(OWNER_ID,))
+
+
+def first_pin(db, by=OWNER):
+    """The pin the project's first write through the store creates (phase 4)."""
+    [pin] = SC.scope_writes(db.root, {}, None, by=by, at=S.server_time(lambda: NOW))
+    return {pin["path"]: pin["data"]}
 
 
 def test_through_its_client_the_store_reads_and_writes_exactly_what_was_planned():
@@ -1943,7 +1961,7 @@ def test_through_its_client_the_store_reads_and_writes_exactly_what_was_planned(
     client, store = memory_store(db)
     request = db.ask("change", ops=[design("shared.build", "큰 키")])
     planned = through_the_store(db, request)
-    expected = {**copy.deepcopy(db.docs), **{w["path"]: copy.deepcopy(w["data"]) for w in planned["writes"]}}
+    expected = {**copy.deepcopy(db.docs), **{w["path"]: copy.deepcopy(w["data"]) for w in planned["writes"]}, **first_pin(db)}
     result = run(store.submit(raw(request), root=db.root, by=OWNER))
     assert (result.outcome, result.answer, result.detail, result.attempts) == ("written", planned["answer"], {}, 1)
     assert db.docs == expected and P.versions.history_errors(db.history()) == []
@@ -1971,7 +1989,7 @@ def test_a_snapshot_through_its_client_is_the_record_its_request_and_what_was_th
     assert (plain.repeat, plain.present) == (None, there)
     assert (found.repeat, found.present) == (db.docs[asked], there | {asked})
     assert (absent.repeat, absent.present) == (None, there)
-    assert missing == S.Snapshot({"head": None, "versions": [], "decisions": []}, None, [], frozenset())
+    assert missing == S.Snapshot({"head": None, "versions": [], "decisions": []}, None, [], frozenset(), ({}, None))
     assert (read.exists, read.history_errors, replayed.history_errors) == (True, None, [])  # no replay unless asked
     assert client.transactions == [READ_ONLY] * 6
 
@@ -2062,7 +2080,8 @@ def test_an_operation_abandoned_at_its_time_or_cancelled_has_its_end_taken(monke
 def test_a_root_the_planner_refuses_is_refused_before_anything_is_read():
     loop = Loop(approved(), committed)
     result = run(loop.store.submit(raw(change(loop)), root="nowhere", by=OWNER))
-    assert (result.outcome, result.code, result.attempts, loop.reads) == ("refused", "ADDRESS", 0, 1)
+    # phase 4: the root is looked at (the series gate) before the first read, so not even the snapshot is taken now
+    assert (result.outcome, result.code, result.attempts, loop.reads) == ("refused", "ADDRESS", 0, 0)
 
 
 def test_a_plain_refusal_is_not_logged_as_an_error(caplog):
@@ -2117,6 +2136,9 @@ def test_a_store_given_only_its_client_uses_the_servers_clock():
     loop.store = S.Rc3Step3Store(object())
     loop.store._snapshot, loop.store._write, loop.store._read_now = loop.snapshot, loop.write, loop.read_now
     request = change(loop)
+    # phase 5: given no allowlist, a store holds the configured one, empty by default: the owner of the tests is nobody's
+    assert (run(loop.submit(request)).code, loop.reads) == (S.NOT_APPROVER, 0)
+    loop.store._approvers = frozenset({OWNER_ID})
     assert run(loop.submit(request)).outcome == "written"
     assert facts.is_time(_record_at(loop.db.docs[P.request_path(loop.db.root, KEY, request["requestId"])]))
     with pytest.raises(ValueError):
