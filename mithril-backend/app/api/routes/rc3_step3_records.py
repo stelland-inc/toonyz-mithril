@@ -1,0 +1,279 @@
+"""Step 3 Stream G wave 1 (M1-9, S3-201): the K-2 record routes the character page needs, thin over the M1 Store.
+
+The page shows one card per person, with each look fact and where it came from. The PD types a value, accepts a
+suggestion, approves a version, and answers the questions the resolver raises. What runs here:
+
+- ``GET  /rc3-step3-records``: the project's character records, each as the Store reads it for a page (its version as it
+  stands now, what is approved, what waits for approval). Never repaired: a record the Store cannot read is listed as such;
+- ``POST /rc3-step3-records/change``: one change of one record, made of the PD's own operations only (type a value,
+  accept, edit or reject a suggestion, a design that differs from the story, settle two story statements). Carried out
+  by ``Rc3Step3Store.submit`` in the PD's name (``owner:<uid>``, set here and never by the request);
+- ``POST /rc3-step3-records/approve`` and ``/answer``: the K-2 shapes, checked like every other write, then **409
+  ``not_available_yet``**. Approval needs Store Phase 5 (A-08, the D6 approver rule) and answers need Phase 3 (A-06, the
+  links and the answer log). Coordinator decision of 2026-11-30 (option B): the Store is not widened here.
+
+Every route is off unless ``rc3_step3_records_enabled`` and ``rc3_step3_foundation_enabled`` are both on (404). Then a
+project must be on the server's opt-in list (Question C), and the frozen evidence project never is (403). Reading needs
+the project's owner or an admin (``require_project_access``); every write needs the owner (``require_project_owner``).
+Records live under ``projects/{id}`` (a project's own records; series records wait for the Q13 gate). Nothing here builds
+or changes any image, clip or video request, and nothing here calls a model.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from typing import Any, Literal
+
+from fastapi import APIRouter, HTTPException, status
+from pydantic import BaseModel, Field
+
+from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_access, require_project_owner
+from app.config import get_settings
+from app.core import rc3_step3_import as step3_import
+from app.core import rc3_step3_versions as versions
+from app.services import rc3_step3_store as store_module
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/rc3-step3-records", tags=["rc3-step3-records"])
+
+# The operations the PD makes on the page: their own decisions. A suggestion, a story statement, a state, a rule or an
+# alias is never sent from the page (the proposal step and the import make those).
+PAGE_OPERATIONS = frozenset({"design", "accept", "reject", "override", "choose"})
+# Where a record's documents of persons live (the planner's ``record_path`` for a key that is not a prop's).
+CHARACTERS = "rc3Characters"
+MOST_RECORDS = 200  # a page lists at most this many records; more is said, never cut silently
+NOT_AVAILABLE = "not_available_yet"
+
+_PROJECT_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+_REQUEST_ID = r"^[A-Za-z0-9_-]{8,128}$"
+_RECORD_KEY = r"^[A-Za-z][A-Za-z0-9_]{0,79}$"
+
+_store: store_module.Rc3Step3Store | None = None
+_client: Any = None
+
+
+def _refused(code: str, message: str, http: int = status.HTTP_409_CONFLICT) -> HTTPException:
+    return HTTPException(status_code=http, detail={"code": code, "message": message})
+
+
+def get_client() -> Any:
+    """The server's Firestore client, which the Store is given and the list of record keys is read from. Tests put their
+    own in ``_client`` (and the Store on it in ``_store``)."""
+    global _client
+    if _client is None:
+        from app.services.firestore import get_db
+
+        _client = get_db()
+    return _client
+
+
+def get_store() -> store_module.Rc3Step3Store:
+    """The Store on the server's Firestore client, made once."""
+    global _store
+    if _store is None:
+        _store = store_module.Rc3Step3Store(get_client())
+    return _store
+
+
+def enabled() -> bool:
+    settings = get_settings()
+    return bool(settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled)
+
+
+def opted_in(project_id: str) -> bool:
+    """Question C: only a project on the server's opt-in list, and never the frozen evidence project."""
+    if not isinstance(project_id, str) or not _PROJECT_ID.fullmatch(project_id):
+        return False
+    if project_id in step3_import.FROZEN:
+        return False
+    return project_id in get_settings().rc3_step3_records_projects
+
+
+async def _allowed(project_id: str, user: AuthenticatedUser, *, write: bool) -> str:
+    """The root of the project's records, once the switch, the opt-in list and the person allow it."""
+    if not enabled():
+        raise _refused("step3_records_disabled", "Step 3 records are off for this deployment", status.HTTP_404_NOT_FOUND)
+    if not opted_in(project_id):
+        raise _refused("not_opted_in", "This project does not use Step 3 records", status.HTTP_403_FORBIDDEN)
+    if write:
+        await require_project_owner(project_id, user)
+    else:
+        await require_project_access(project_id, user)
+    return f"projects/{project_id}"
+
+
+def writer(user: AuthenticatedUser) -> str:
+    """Who asks, in the Store's words: the signed-in person, as the server knows them."""
+    uid = getattr(user, "uid", None)
+    if not isinstance(uid, str) or not uid:
+        raise _refused("forbidden", "Sign in to change a record", status.HTTP_403_FORBIDDEN)
+    return f"owner:{uid}"
+
+
+# --- reading ------------------------------------------------------------------------------------------------------
+
+
+def page_record(key: str, read: store_module.RecordRead) -> dict[str, Any] | None:
+    """One record as the page shows it, or None when there is no record under the key. A record that cannot be read is
+    listed with ``readable: False`` and no content: nothing is repaired or guessed."""
+    if not read.exists:
+        return None
+    problems = [*read.stored_errors, *read.seal_errors]
+    out: dict[str, Any] = {"recordKey": key, "readable": False, "changeable": False, "content": None,
+                           "approvedVersion": None, "pendingVersion": None, "decisions": 0, "waiting": [],
+                           "approvedParts": []}
+    if read.history is None or problems:
+        return out
+    try:
+        head = read.history["head"]
+        approved_version = head.get("approvedVersion")
+        out.update(
+            readable=True,
+            changeable=not read.newer_rules,
+            content=versions.current(read.history),
+            approvedVersion=approved_version,
+            pendingVersion=head.get("pendingVersion"),
+            decisions=head.get("decisions", 0),
+            waiting=versions.waiting(read.history),
+            approvedParts=versions.approved(read.history, approved_version)["parts"] if approved_version else [],
+        )
+    except versions.VersionError as err:
+        logger.warning("[STEP3-RECORDS] %s cannot be read for the page: %s", key, err.code)
+        return {**out, "readable": False, "changeable": False, "content": None}
+    return out
+
+
+async def record_keys(root: str) -> tuple[list[str], bool]:
+    """The keys of the root's character records, sorted, at most ``MOST_RECORDS``; and whether there were more."""
+    keys: list[str] = []
+    more = False
+    async for ref in get_client().collection(f"{root}/{CHARACTERS}").list_documents():
+        if len(keys) >= MOST_RECORDS:
+            more = True
+            break
+        keys.append(ref.id)
+    return sorted(keys), more
+
+
+def available() -> dict[str, bool]:
+    """What the routes carry out today. Approve and answer wait for Store Phases 5 and 3."""
+    return {"read": True, "change": True, "approve": False, "answer": False}
+
+
+@router.get("")
+async def list_records(project_id: str, user: AuthenticatedUser) -> dict:
+    root = await _allowed(project_id, user, write=False)
+    keys, more = await record_keys(root)
+    store = get_store()
+    shown = []
+    for key in keys:
+        made = page_record(key, await store.read_record(root, key))
+        if made is not None:
+            shown.append(made)
+    # Questions are the resolver's, kept with the episode's links and answer log (Store Phase 3). Until then none is
+    # stored, so none is listed.
+    return {"records": shown, "more": more, "questions": [], "available": available()}
+
+
+@router.get("/record")
+async def read_record(project_id: str, record_key: str, user: AuthenticatedUser) -> dict:
+    root = await _allowed(project_id, user, write=False)
+    if not re.fullmatch(_RECORD_KEY, record_key or ""):
+        raise _refused("record_unknown", "There is no such record", status.HTTP_404_NOT_FOUND)
+    made = page_record(record_key, await get_store().read_record(root, record_key))
+    if made is None:
+        raise _refused("record_unknown", "There is no such record", status.HTTP_404_NOT_FOUND)
+    return {"record": made, "available": available()}
+
+
+# --- changing -----------------------------------------------------------------------------------------------------
+
+
+class Step3ChangeRequest(BaseModel):
+    project_id: str
+    record_key: str = Field(pattern=_RECORD_KEY)
+    request_id: str = Field(pattern=_REQUEST_ID)
+    decisions: int = Field(ge=0)
+    ops: list[dict[str, Any]] = Field(min_length=1, max_length=50)
+    # Every decision of the log says why (M1-3). The page sends what the PD did, in plain words.
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+def change_request(body: Step3ChangeRequest) -> bytes:
+    """The Store's ``change`` request, as bytes. Only the PD's own operations; who asks and when are never in it."""
+    for op in body.ops:
+        if not isinstance(op, dict) or op.get("op") not in PAGE_OPERATIONS:
+            raise _refused("operation", "The page can only type, accept, reject or settle a value",
+                           422)
+    request = {"requestId": body.request_id, "kind": "change", "recordKey": body.record_key,
+               "reason": body.reason, "decisions": body.decisions, "ops": body.ops}
+    return json.dumps(request, ensure_ascii=False).encode("utf-8")
+
+
+def answered(result: store_module.StoreResult) -> dict:
+    """What a Store result is for the page: the answer of a stored decision, else an error it can word."""
+    if result.outcome in (store_module.WRITTEN, store_module.REPEAT):
+        return {"outcome": result.outcome, "answer": result.answer}
+    if result.outcome == store_module.REFUSED and not result.defect:
+        raise _refused(str(result.code).lower(), "The record did not take this change")
+    if result.outcome == store_module.REFUSED:
+        logger.error("[STEP3-RECORDS] the store refused a change for a reason in code: %s", result.code)
+        raise _refused("defect", "The change could not be saved", status.HTTP_500_INTERNAL_SERVER_ERROR)
+    raise _refused("busy", "The record is busy; try again", status.HTTP_503_SERVICE_UNAVAILABLE)
+
+
+@router.post("/change")
+async def change_record(body: Step3ChangeRequest, user: AuthenticatedUser) -> dict:
+    root = await _allowed(body.project_id, user, write=True)
+    raw = change_request(body)
+    return answered(await get_store().submit(raw, root=root, by=writer(user)))
+
+
+# --- the K-2 shapes that wait for Store Phases 3 and 5 ---------------------------------------------------------------
+
+
+class Step3ApproveRequest(BaseModel):
+    project_id: str
+    record_key: str = Field(pattern=_RECORD_KEY)
+    request_id: str = Field(pattern=_REQUEST_ID)
+    decisions: int = Field(ge=0)
+    version: int = Field(ge=1)
+    named: list[str] = Field(min_length=1, max_length=100)
+    reason: str = Field(default="", max_length=2000)
+
+
+class Step3AnswerReply(BaseModel):
+    answer: Literal["same", "new", "not_same"]
+    record_key: str | None = Field(default=None, pattern=_RECORD_KEY)
+    states: dict[str, str | None] | None = None
+    ids: list[str] | None = Field(default=None, max_length=100)
+    name: dict[str, str] | None = None
+
+
+class Step3AnswerRequest(BaseModel):
+    project_id: str
+    request_id: str = Field(pattern=_REQUEST_ID)
+    question_ids: list[str] = Field(min_length=1, max_length=100)
+    reply: Step3AnswerReply
+
+
+def _not_available(what: str) -> HTTPException:
+    return _refused(NOT_AVAILABLE, f"{what} is not available yet")
+
+
+@router.post("/approve")
+async def approve_record(body: Step3ApproveRequest, user: AuthenticatedUser) -> dict:
+    await _allowed(body.project_id, user, write=True)
+    writer(user)
+    raise _not_available("Approving a record")
+
+
+@router.post("/answer")
+async def answer_question(body: Step3AnswerRequest, user: AuthenticatedUser) -> dict:
+    await _allowed(body.project_id, user, write=True)
+    writer(user)
+    raise _not_available("Answering a question")

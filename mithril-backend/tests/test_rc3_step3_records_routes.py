@@ -1,0 +1,471 @@
+"""Stream G wave 1 (M1-9, S3-201): the K-2 record routes of the character page (``app/api/routes/rc3_step3_records.py``).
+
+Read, list and change run on the real M1 Store (``Rc3Step3Store``) over the Store tests' in-memory Firestore client.
+Approve and answer keep the K-2 shapes and checks and answer 409 ``not_available_yet`` until Store Phases 5 and 3
+(coordinator decision of 2026-11-30, option B).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import json
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+
+from app.api import rc3_access
+from app.api.routes import rc3_approvals
+from app.api.routes import rc3_step3_records as route
+from app.config import Settings, get_settings
+from app.core import rc3_step3_store_plan as P
+from app.core import rc3_step3_versions as versions
+from app.core.rc3_profiles import PROFILES
+from app.services import rc3_step3_store as S
+from tests.test_rc3_step3_store import NOW, Memory
+from tests.test_rc3_step3_store_plan import KEY, OWNER, OWNER_ID, Db, approved, design, made, person, suggest
+
+PROJECT_ID = "p1"
+OWNER_USER = SimpleNamespace(uid=OWNER_ID, role="user")
+STRANGER = SimpleNamespace(uid="u9", role="user")
+ADMIN = SimpleNamespace(uid="admin1", role="admin")
+SWITCHES = ("rc3_step3_records_enabled",)
+
+
+def run(coroutine):
+    return asyncio.run(coroutine)
+
+
+class _DocRef:
+    def __init__(self, doc_id):
+        self.id = doc_id
+
+
+class Listing(Memory):
+    """The Store tests' in-memory client, with the one listing the routes make: the documents of a collection."""
+
+    def collection(self, path):
+        client = self
+
+        class _Collection:
+            async def list_documents(self):
+                prefix = f"{path}/"
+                seen = sorted({p[len(prefix):].split("/")[0] for p in client.docs if p.startswith(prefix)})
+                for doc_id in seen:
+                    yield _DocRef(doc_id)
+
+        return _Collection()
+
+
+class Projects:
+    def __init__(self, owner=OWNER_ID):
+        self.owner = owner
+
+    async def get_project(self, project_id):
+        return {"ownerId": self.owner} if project_id == PROJECT_ID else None
+
+
+class Credits:
+    async def is_admin(self, uid):
+        return uid == ADMIN.uid
+
+
+@pytest.fixture
+def on(monkeypatch):
+    """Both switches on, the test project opted in, its owner known, and the Store on an empty in-memory database."""
+    settings = get_settings()
+    monkeypatch.setattr(settings, "rc3_step3_foundation_enabled", True)
+    monkeypatch.setattr(settings, "rc3_step3_records_enabled", True)
+    monkeypatch.setattr(settings, "rc3_step3_records_projects_csv", f"{PROJECT_ID}, other")
+    monkeypatch.setattr(rc3_access, "get_rc3_run_service", lambda: Projects())
+    from app.services import credits
+
+    monkeypatch.setattr(credits, "get_credits_service", lambda: Credits())
+    return use(monkeypatch, Db())
+
+
+def use(monkeypatch, db):
+    async def no_wait(seconds):
+        pass
+
+    client = Listing(db.docs)
+    monkeypatch.setattr(route, "_client", client)
+    monkeypatch.setattr(route, "_store", S.Rc3Step3Store(client, now=lambda: NOW, sleep=no_wait, draw=lambda a, b: 0.0))
+    return db
+
+
+def status_of(call):
+    with pytest.raises(HTTPException) as caught:
+        run(call)
+    return caught.value.status_code, caught.value.detail["code"]
+
+
+def change_body(db, *ops, key=KEY, request_id="page_request_1", decisions=None):
+    head = db.history(key)["head"] if db.history(key) else None
+    return route.Step3ChangeRequest(project_id=PROJECT_ID, record_key=key, request_id=request_id,
+                                    decisions=head["decisions"] if decisions is None else decisions, ops=list(ops),
+                                    reason="Typed on the character page")
+
+
+def approve_body(**given):
+    return route.Step3ApproveRequest(**{"project_id": PROJECT_ID, "record_key": KEY, "request_id": "page_request_2",
+                                        "decisions": 2, "version": 2, "named": ["state_st_adult"], **given})
+
+
+def answer_body(**given):
+    return route.Step3AnswerRequest(**{"project_id": PROJECT_ID, "request_id": "page_request_3",
+                                       "question_ids": ["C_NARIN_CHILD"],
+                                       "reply": {"answer": "new"}, **given})
+
+
+# --- the switches -------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", SWITCHES)
+def test_the_page_switch_is_off_by_default_and_in_no_profile(name):
+    assert Settings.model_fields[name].default is False
+    assert getattr(Settings(_env_file=None), name) is False
+    for profile in sorted(PROFILES):
+        assert name not in PROFILES[profile]
+        assert getattr(Settings(_env_file=None, rc3_quality_profile=profile), name) is False
+
+
+def test_no_project_is_opted_in_by_default():
+    assert Settings.model_fields["rc3_step3_records_projects_csv"].default == ""
+    assert Settings(_env_file=None).rc3_step3_records_projects == frozenset()
+    assert Settings(_env_file=None, rc3_step3_records_projects_csv=" a, ,b ").rc3_step3_records_projects == {"a", "b"}
+
+
+@pytest.mark.parametrize(("foundation", "records", "expected"),
+                         [(False, False, False), (False, True, False), (True, False, False), (True, True, True)])
+def test_the_config_says_the_page_is_on_only_with_both_switches(monkeypatch, foundation, records, expected):
+    monkeypatch.setattr(get_settings(), "rc3_step3_foundation_enabled", foundation)
+    monkeypatch.setattr(get_settings(), "rc3_step3_records_enabled", records)
+    config = run(rc3_approvals.rc3_config(OWNER_USER))
+    assert config["step3Records"] is expected
+    assert route.enabled() is expected
+
+
+@pytest.mark.parametrize("which", ["rc3_step3_foundation_enabled", "rc3_step3_records_enabled"])
+def test_every_route_is_not_found_while_a_switch_is_off(on, monkeypatch, which):
+    db = on
+    db.create()
+    before = copy.deepcopy(db.docs)
+    monkeypatch.setattr(get_settings(), which, False)
+    calls = [route.list_records(PROJECT_ID, OWNER_USER), route.read_record(PROJECT_ID, KEY, OWNER_USER),
+             route.change_record(change_body(db, design("shared.build", "큰 키")), OWNER_USER),
+             route.approve_record(approve_body(), OWNER_USER), route.answer_question(answer_body(), OWNER_USER)]
+    for call in calls:
+        assert status_of(call) == (404, "step3_records_disabled")
+    assert db.docs == before
+
+
+def test_the_routes_are_mounted_behind_the_rc3_gate():
+    from app.api import rc3_gate
+
+    assert route.router in rc3_gate.RC3_ROUTERS
+    paths = {(r.path, tuple(sorted(r.methods))) for r in route.router.routes}
+    assert paths == {("/rc3-step3-records", ("GET",)), ("/rc3-step3-records/record", ("GET",)),
+                     ("/rc3-step3-records/change", ("POST",)), ("/rc3-step3-records/approve", ("POST",)),
+                     ("/rc3-step3-records/answer", ("POST",))}
+
+
+# --- Question C and who may ---------------------------------------------------------------------------------------
+
+
+def test_a_project_not_on_the_opt_in_list_is_refused(on, monkeypatch):
+    on.create()
+    monkeypatch.setattr(get_settings(), "rc3_step3_records_projects_csv", "other")
+    assert status_of(route.list_records(PROJECT_ID, OWNER_USER)) == (403, "not_opted_in")
+    assert status_of(route.change_record(change_body(on, design("shared.build", "x")), OWNER_USER)) == (403, "not_opted_in")
+
+
+def test_the_frozen_evidence_project_is_refused_even_when_listed(on, monkeypatch):
+    monkeypatch.setattr(get_settings(), "rc3_step3_records_projects_csv", "IvPqLgt2BOLTYtxQHMAu")
+    assert route.opted_in("IvPqLgt2BOLTYtxQHMAu") is False
+    assert status_of(route.list_records("IvPqLgt2BOLTYtxQHMAu", OWNER_USER)) == (403, "not_opted_in")
+
+
+@pytest.mark.parametrize("bad", ["", "a/b", "a.b", "x" * 129, None])
+def test_a_project_id_that_is_not_one_is_never_opted_in(on, monkeypatch, bad):
+    monkeypatch.setattr(get_settings(), "rc3_step3_records_projects_csv", "a/b,a.b")
+    assert route.opted_in(bad) is False
+
+
+def test_reading_needs_the_owner_or_an_admin(on):
+    on.create()
+    assert status_of(route.list_records(PROJECT_ID, STRANGER)) == (403, "forbidden")
+    assert run(route.list_records(PROJECT_ID, ADMIN))["records"][0]["recordKey"] == KEY
+    assert run(route.list_records(PROJECT_ID, OWNER_USER))["records"][0]["recordKey"] == KEY
+
+
+def test_every_write_needs_the_owner_and_an_admin_is_no_exception(on):
+    db = on
+    db.create()
+    before = copy.deepcopy(db.docs)
+    for user in (STRANGER, ADMIN):
+        assert status_of(route.change_record(change_body(db, design("shared.build", "큰 키")), user)) == (403, "forbidden")
+        assert status_of(route.approve_record(approve_body(), user)) == (403, "forbidden")
+        assert status_of(route.answer_question(answer_body(), user)) == (403, "forbidden")
+    assert db.docs == before
+
+
+def test_who_asks_is_the_signed_in_person_and_never_the_request():
+    assert route.writer(SimpleNamespace(uid="u1")) == "owner:u1"
+    for user in (SimpleNamespace(uid=""), SimpleNamespace(uid=None), SimpleNamespace()):
+        with pytest.raises(HTTPException) as caught:
+            route.writer(user)
+        assert caught.value.status_code == 403
+    assert "by" not in route.Step3ChangeRequest.model_fields and "at" not in route.Step3ChangeRequest.model_fields
+
+
+# --- reading ------------------------------------------------------------------------------------------------------
+
+
+def test_the_list_is_each_record_as_it_stands_with_what_is_approved_and_what_waits(on):
+    db = on
+    db.create()
+    db.do("approve")
+    db.change(suggest("states.st_adult.hairColour", "검은 머리"), design("states.st_adult.build", "마른 체형"))
+    listed = run(route.list_records(PROJECT_ID, OWNER_USER))
+    assert listed["more"] is False and listed["questions"] == []
+    assert listed["available"] == {"read": True, "change": True, "approve": False, "answer": False}
+    (record,) = listed["records"]
+    history = db.history()
+    assert record == {"recordKey": KEY, "readable": True, "changeable": True, "content": versions.current(history),
+                      "approvedVersion": 1, "pendingVersion": 2, "decisions": 3, "waiting": ["state_st_adult"],
+                      "approvedParts": versions.approved(history, 1)["parts"]}
+    assert record["content"]["states"][0]["appearance"]["hairColour"]["origin"] == "suggested"
+    assert record["content"]["states"][0]["appearance"]["build"]["origin"] == "design"
+
+
+def test_a_new_record_has_no_approved_version_and_everything_waits(on):
+    db = on
+    db.create()
+    (record,) = run(route.list_records(PROJECT_ID, OWNER_USER))["records"]
+    assert (record["approvedVersion"], record["pendingVersion"], record["approvedParts"]) == (None, 1, [])
+    assert set(record["waiting"]) == set(versions.waiting(db.history()))
+
+
+def test_the_list_is_sorted_reads_characters_only_and_skips_keys_with_no_record(on):
+    db = on
+    db.create(person("chr_b"))
+    db.create(person("chr_a"))
+    db.docs["projects/p1/rc3Characters/chr_ghost/requests/request_x1234567"] = {"doc": {}, "meta": {}}
+    db.docs["projects/p1/rc3Items/itm_1"] = {"doc": {}, "meta": {}}
+    keys = [r["recordKey"] for r in run(route.list_records(PROJECT_ID, OWNER_USER))["records"]]
+    assert keys == ["chr_a", "chr_b"]
+
+
+def test_a_record_the_store_cannot_read_is_listed_as_unreadable_and_never_repaired(on):
+    db = on
+    db.create()
+    path = P.version_path(db.root, KEY, 1)
+    db.docs[path]["doc"]["content"]["names"]["display"] = {"ko": "고쳐 쓴 이름"}  # the seal no longer holds
+    before = copy.deepcopy(db.docs)
+    (record,) = run(route.list_records(PROJECT_ID, OWNER_USER))["records"]
+    assert (record["readable"], record["changeable"], record["content"]) == (False, False, None)
+    assert db.docs == before
+
+
+def test_a_record_written_by_newer_rules_is_readable_and_not_changeable(on):
+    db = on
+    db.create()
+    for path in list(db.docs):
+        db.docs[path]["meta"]["rules"] = P.RULES + 1
+    (record,) = run(route.list_records(PROJECT_ID, OWNER_USER))["records"]
+    assert (record["readable"], record["changeable"]) == (True, False)
+
+
+def test_more_records_than_a_page_lists_are_said(on, monkeypatch):
+    db = on
+    for n in range(3):
+        db.create(person(f"chr_{n}"))
+    monkeypatch.setattr(route, "MOST_RECORDS", 2)
+    listed = run(route.list_records(PROJECT_ID, OWNER_USER))
+    assert [r["recordKey"] for r in listed["records"]] == ["chr_0", "chr_1"] and listed["more"] is True
+    monkeypatch.setattr(route, "MOST_RECORDS", 3)
+    assert run(route.list_records(PROJECT_ID, OWNER_USER))["more"] is False
+
+
+def test_one_record_is_read_by_its_key(on):
+    db = on
+    db.create()
+    read = run(route.read_record(PROJECT_ID, KEY, OWNER_USER))
+    assert read["record"]["recordKey"] == KEY and read["available"]["approve"] is False
+    assert status_of(route.read_record(PROJECT_ID, "chr_none", OWNER_USER)) == (404, "record_unknown")
+    assert status_of(route.read_record(PROJECT_ID, "../x", OWNER_USER)) == (404, "record_unknown")
+
+
+# --- changing -----------------------------------------------------------------------------------------------------
+
+
+def test_a_typed_value_is_a_design_of_the_pd_written_by_the_store(on):
+    db = on
+    db.create()
+    result = run(route.change_record(change_body(db, design("states.st_adult.outfit", "교복")), OWNER_USER))
+    assert result["outcome"] == "written"
+    fact = db.content()["states"][0]["appearance"]["outfit"]
+    assert (fact["origin"], fact["text"], fact["by"]) == ("design", {"ko": "교복"}, OWNER)
+    assert db.history()["decisions"][-1]["by"] == OWNER
+    assert versions.history_errors(db.history()) == []
+
+
+def test_accepting_a_suggestion_makes_it_the_pds_design_and_nothing_is_approved(on):
+    db = on
+    db.create()
+    db.change(suggest("states.st_adult.eyes", "갈색 눈"), by="script:import")
+    result = run(route.change_record(change_body(db, {"op": "accept", "where": "states.st_adult.eyes"}), OWNER_USER))
+    assert result["outcome"] == "written"
+    fact = db.content()["states"][0]["appearance"]["eyes"]
+    assert (fact["origin"], fact["by"], fact["suggestedBy"]) == ("design", OWNER, "script:import")
+    assert db.history()["head"]["approvedVersion"] is None
+
+
+def test_the_same_change_sent_twice_is_done_once(on):
+    db = on
+    db.create()
+    body = change_body(db, design("states.st_adult.outfit", "교복"))
+    first = run(route.change_record(body, OWNER_USER))
+    second = run(route.change_record(body, OWNER_USER))
+    assert (first["outcome"], second["outcome"]) == ("written", "repeat") and first["answer"] == second["answer"]
+    assert db.history()["head"]["decisions"] == 2
+
+
+@pytest.mark.parametrize("op", [suggest("shared.build", "x"),
+                                {"op": "state", "where": "shared.build", "text": {"ko": "x"}, "quote": "x",
+                                 "paragraph": "P0001", "episode": "ep1"},
+                                {"op": "addState", "stateKey": "st_x"}, {"op": "role", "value": "main"},
+                                {"op": "sheet", "cardId": "c1"}, "design", {"where": "shared.build"}])
+def test_only_the_pds_own_operations_are_taken_from_the_page(on, op):
+    db = on
+    db.create()
+    before = copy.deepcopy(db.docs)
+    body = route.Step3ChangeRequest.model_construct(project_id=PROJECT_ID, record_key=KEY, request_id="page_request_9",
+                                                    decisions=1, ops=[op], reason="x")
+    assert status_of(route.change_record(body, OWNER_USER)) == (422, "operation")
+    assert db.docs == before
+
+
+def test_the_change_request_says_what_is_wanted_and_never_who_or_when():
+    body = route.Step3ChangeRequest(project_id=PROJECT_ID, record_key=KEY, request_id="page_request_1", decisions=4,
+                                    ops=[design("shared.build", "큰 키")], reason="Typed")
+    request = json.loads(route.change_request(body))
+    assert request == {"requestId": "page_request_1", "kind": "change", "recordKey": KEY, "reason": "Typed",
+                       "decisions": 4, "ops": [design("shared.build", "큰 키")]}
+    assert P.read_request(route.change_request(body)) == request
+
+
+def test_a_change_from_an_older_reading_is_refused_and_writes_nothing(on):
+    db = on
+    db.create()
+    stale = change_body(db, design("states.st_adult.outfit", "교복"), decisions=0)
+    db.change(design("shared.build", "큰 키"))
+    before = copy.deepcopy(db.docs)
+    assert status_of(route.change_record(stale, OWNER_USER)) == (409, "stale")
+    assert db.docs == before
+
+
+def test_a_change_the_record_refuses_is_a_conflict_the_page_words(on):
+    db = on
+    db.create()
+    before = copy.deepcopy(db.docs)
+    body = change_body(db, {"op": "accept", "where": "states.st_adult.eyes"})  # nothing is suggested there
+    code = status_of(route.change_record(body, OWNER_USER))
+    assert code[0] == 409 and code[1] not in ("busy", "defect")
+    assert db.docs == before
+
+
+def test_a_change_of_a_record_that_does_not_exist_is_refused(on):
+    db = on
+    body = change_body(db, design("shared.build", "큰 키"), key="chr_none", decisions=0)
+    assert status_of(route.change_record(body, OWNER_USER))[0] == 409
+    assert db.docs == {}
+
+
+@pytest.mark.parametrize(("result", "expected"), [
+    (S.StoreResult(S.WRITTEN, answer={"n": 2}), {"outcome": "written", "answer": {"n": 2}}),
+    (S.StoreResult(S.REPEAT, answer={"n": 2}), {"outcome": "repeat", "answer": {"n": 2}}),
+])
+def test_a_stored_decision_is_answered_with_its_answer(result, expected):
+    assert route.answered(result) == expected
+
+
+@pytest.mark.parametrize(("result", "expected"), [
+    (S.StoreResult(S.REFUSED, code="STALE"), (409, "stale")),
+    (S.StoreResult(S.REFUSED, code="STORE_WRITES", defect=True), (500, "defect")),
+    (S.StoreResult(S.BUSY, code="IN_DOUBT"), (503, "busy")),
+    (S.StoreResult(S.BUSY, code="COLLIDED"), (503, "busy")),
+])
+def test_what_the_store_did_not_do_is_an_error_the_page_can_word(result, expected):
+    with pytest.raises(HTTPException) as caught:
+        route.answered(result)
+    assert (caught.value.status_code, caught.value.detail["code"]) == expected
+
+
+# --- approve and answer: the K-2 shapes, not available yet ---------------------------------------------------------
+
+
+def test_approving_is_checked_and_then_not_available_yet_and_nothing_is_written(on):
+    db = on
+    db.create()
+    before = copy.deepcopy(db.docs)
+    assert status_of(route.approve_record(approve_body(), OWNER_USER)) == (409, "not_available_yet")
+    assert db.docs == before
+
+
+def test_answering_is_checked_and_then_not_available_yet_and_nothing_is_written(on):
+    db = on
+    db.create()
+    before = copy.deepcopy(db.docs)
+    for reply in ({"answer": "new"}, {"answer": "same", "record_key": KEY, "states": {"C_NARIN_CHILD": "st_child"}},
+                  {"answer": "not_same", "record_key": KEY}):
+        assert status_of(route.answer_question(answer_body(reply=reply), OWNER_USER)) == (409, "not_available_yet")
+    assert db.docs == before
+
+
+@pytest.mark.parametrize("bad", [{"version": 0}, {"named": []}, {"request_id": "short"}, {"record_key": "1bad"},
+                                 {"decisions": -1}])
+def test_an_approval_has_the_k2_shape(bad):
+    with pytest.raises(ValueError):
+        approve_body(**bad)
+
+
+@pytest.mark.parametrize("bad", [{"reply": {"answer": "maybe"}}, {"question_ids": []}, {"request_id": "x"}])
+def test_an_answer_has_the_k2_shape(bad):
+    with pytest.raises(ValueError):
+        answer_body(**bad)
+
+
+def test_the_store_is_made_once_on_the_servers_client(monkeypatch):
+    made_on = []
+    monkeypatch.setattr(route, "_store", None)
+    monkeypatch.setattr(route, "_client", None)
+    from app.services import firestore
+
+    monkeypatch.setattr(firestore, "get_db", lambda: made_on.append(1) or Listing({}))
+    first, second = route.get_store(), route.get_store()
+    assert first is second and made_on == [1] and route.get_client() is first._client
+
+
+def test_nothing_here_builds_a_request_for_a_model_or_a_picture():
+    import ast
+    from pathlib import Path
+
+    source = Path(route.__file__).read_text(encoding="utf-8")
+    imported = {node.module for node in ast.walk(ast.parse(source)) if isinstance(node, ast.ImportFrom)}
+    assert imported <= {"__future__", "typing", "fastapi", "pydantic", "app.api.deps", "app.api.rc3_access",
+                        "app.config", "app.core", "app.services", "app.services.firestore"}
+    for word in ("prompt", "gemini", "openai", "image_request", "ledger"):
+        assert word not in source.lower()
+
+
+def test_an_approved_record_listed_through_the_store_is_what_the_planner_approved(on, monkeypatch):
+    db = use(monkeypatch, approved())
+    (record,) = run(route.list_records(PROJECT_ID, OWNER_USER))["records"]
+    assert (record["approvedVersion"], record["pendingVersion"], record["waiting"]) == (1, None, [])
+    assert record["approvedParts"] == versions.approved(db.history(), 1)["parts"]
+    db2 = use(monkeypatch, made())
+    (fresh,) = run(route.list_records(PROJECT_ID, OWNER_USER))["records"]
+    assert fresh["approvedVersion"] is None and db2.history()["head"]["pendingVersion"] == 1

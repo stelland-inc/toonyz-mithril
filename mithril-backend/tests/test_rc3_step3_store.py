@@ -457,7 +457,8 @@ def test_the_store_imports_little_builds_no_client_and_nothing_uses_it():
     named = re.compile(r"rc3_step3_store(?![A-Za-z0-9_])")  # the store, and not its planner
     users = {p.relative_to(APP).as_posix() for p in APP.rglob("*.py") if p.name != "rc3_step3_store.py"
              and named.search(p.read_text(encoding="utf-8"))}
-    assert users == set()
+    # Stream G wave 1 (coordinator decision of 2026-11-30, option B): the K-2 page routes read, list and change through it.
+    assert users == {"api/routes/rc3_step3_records.py"}
     assert named.search("from app.services import rc3_step3_store") and not named.search("import rc3_step3_store_plan")
 
 

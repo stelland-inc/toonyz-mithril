@@ -33,6 +33,8 @@ import { rowKey, useRc3Sheets } from '../hooks/useRc3Sheets';
 import { useRc3StyleProfile } from '../hooks/useRc3StyleProfile';
 import { useRc3Voices } from '../hooks/useRc3Voices';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
+import { useRc3Step3Records } from '../hooks/useRc3Step3Records';
+import { Step3CharacterRecords } from '../components/Step3CharacterRecords';
 import StyleProfilePanel from '../../PropDesigner/StyleProfilePanel';
 import { Rc3LanguageFlag, Rc3ShowOriginalToggle } from '../components/Rc3Reading';
 import { sheetPromptCheck } from '../utils/language';
@@ -76,6 +78,10 @@ export default function Rc3SheetsStep() {
   // shows. Not everything M0 changed waits for it: the variant hint under the identity panel (rc3_identity_variant_hint)
   // was reworded and shows with identity assets on, whatever this switch says.
   const step3On = Boolean(config?.step3Foundation);
+  // Stream G wave 1 (S3-201, M1-9): the character page on the Step 3 records, one card per person. The server sends the
+  // page switch ANDed with the foundation switch (`step3Records`). Off, nothing is read and the page is as before.
+  const recordsOn = Boolean(config?.step3Records);
+  const step3Records = useRc3Step3Records(step.enabled ? step.projectId : null, recordsOn);
   const characters = sheets.rows.filter((row) => row.kind === 'character');
   // Audit P1.3: crops and identity records, re-read when a character sheet changes.
   const identity = useRc3Identity(
@@ -361,6 +367,7 @@ export default function Rc3SheetsStep() {
                 />
                 <Rc3ShowOriginalToggle reading={reading} value={showOriginal} onChange={setShowOriginal} />
               </div>
+              {recordsOn && activeKind === 'character' && <Step3CharacterRecords records={step3Records} />}
             <div className="grid items-start gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
               {/* Library: the entries of the open tab, with their sheet and state */}
               <nav

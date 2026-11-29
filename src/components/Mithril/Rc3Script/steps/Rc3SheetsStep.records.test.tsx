@@ -1,0 +1,234 @@
+// @vitest-environment jsdom
+/* eslint-disable mithril/no-raw-hangul -- Korean names stand in for story glossary data (QA-S1 synthetic cast), not UI copy */
+import fs from 'fs';
+import path from 'path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { LanguageProvider } from '@/contexts/LanguageContext';
+import { translate } from '@/lib/i18n';
+import { installFakeIntersectionObserver } from '../components/fakeIntersectionObserver';
+import type { Rc3SheetRow } from '../utils/sheets';
+
+/**
+ * Stream G wave 1 (S3-201, M1-9): the page switch. The server sends `step3Records` (its switch ANDed with the
+ * foundation switch). Off, whatever every other switch says, the records hook is asked for nothing, nothing is read and
+ * no records section is drawn, so the existing card page is as it was (its equality with the page of the base commit is
+ * checked once, outside this file: the X-F packet's switch-off evidence). On, the section is drawn on the Characters tab
+ * only, above the existing cards, which stay.
+ *
+ * The page harness is the M1-8 page tests' own (`Rc3SheetsStep.glossaryFields.test.tsx`), with QA-S1's synthetic cast.
+ */
+
+const records = vi.hoisted(() => ({ calls: [] as Array<[string | null, boolean]> }));
+vi.mock('../hooks/useRc3Step3Records', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../hooks/useRc3Step3Records')>();
+  return {
+    ...actual,
+    useRc3Step3Records: (projectId: string | null, enabled: boolean) => {
+      records.calls.push([projectId, enabled]);
+      return actual.useRc3Step3Records(projectId, enabled);
+    },
+  };
+});
+
+const page = vi.hoisted(() => ({
+  rows: [] as unknown[],
+  sameEntity: undefined as unknown,
+  glossary: null as unknown,
+  config: null as Record<string, unknown> | null,
+  identityList: null as unknown,
+  upstream: {} as Record<string, unknown>,
+  voiceBible: false,
+  voiceProfiles: [] as unknown[],
+}));
+vi.mock('@/lib/rc3/useRc3Config', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/rc3/useRc3Config')>();
+  return { ...actual, useRc3Config: () => page.config };
+});
+vi.mock('../hooks/useRc3Identity', () => ({
+  useRc3Identity: () => ({
+    list: page.identityList,
+    busy: [],
+    error: null,
+    cut: async () => {},
+    decide: async () => {},
+    saveRecord: async () => {},
+  }),
+}));
+vi.mock('./useRc3Step', () => ({
+  useRc3Step: () => ({
+    projectId: 'proj1',
+    enabled: true,
+    approver: { id: 'u1', name: 'PD' },
+    stageIdOf: (key: string) => ({ 'rc3-script': 40, 'rc3-sheets': 41, 'rc3-direction': 42, 'rc3-storyboard': 43 })[key],
+    goToStage: () => {},
+    rc3Selection: { partIndex: null, runId: null, directionId: null, storyboardId: null },
+    setRc3Selection: () => {},
+  }),
+}));
+vi.mock('../hooks/useRc3Upstream', () => ({ useRc3Upstream: () => page.upstream }));
+vi.mock('../hooks/useRc3Sheets', () => ({
+  MAX_REFERENCES: 4,
+  rowKey: (r: { kind: string; id: string }) => `${r.kind}:${r.id}`,
+  useRc3Sheets: () => ({
+    rows: page.rows,
+    loading: false,
+    creating: false,
+    error: null,
+    states: {},
+    styleText: 'webtoon style',
+    refresh: async () => {},
+    createEntries: async () => {},
+    draw: async () => {},
+    defaultPrompt: () => 'default prompt',
+    nextDrawing: (row: { referenceImageRefs: string[] }) => ({
+      promptText: 'default prompt', edited: false, prompt: 'default prompt', references: row.referenceImageRefs, anchor: null,
+      identity: { status: 'none' }, notSent: [],
+    }),
+    saveDescription: async () => {},
+    descriptionUnchanged: () => true,
+    savePrompt: async () => {},
+    rebuildPrompt: async () => {},
+    unsavedPrompt: () => null,
+    promptUnchanged: () => true,
+    addReferences: async () => {},
+    removeReference: async () => {},
+    removeAndDraw: async () => {},
+    restore: async () => {},
+    restoring: null,
+    restoreError: null,
+    linkOrphan: async () => {},
+    ...(page.sameEntity !== undefined ? { sameEntity: page.sameEntity } : {}),
+  }),
+}));
+vi.mock('../hooks/useRc3Glossary', () => ({ useRc3Glossary: () => page.glossary }));
+vi.mock('../hooks/useRc3Voices', () => ({
+  useRc3Voices: () => ({
+    picks: {},
+    loaded: true,
+    voiceFor: (id: string) => ({ voiceId: `auto-${id}`, picked: false }),
+    pick: () => {},
+  }),
+}));
+vi.mock('../hooks/useRc3StyleProfile', () => ({ useRc3StyleProfile: () => ({ profile: null, save: async () => {} }) }));
+vi.mock('../hooks/useRc3SeriesAssets', () => ({
+  useRc3SeriesAssets: () => ({ assets: null, busy: null, error: null, offerFor: () => null, apply: async () => false }),
+}));
+vi.mock('@/lib/rc3/rc3VoiceBible', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/rc3/rc3VoiceBible')>();
+  return { ...actual, isRc3VoiceBibleEnabled: () => page.voiceBible };
+});
+vi.mock('../hooks/useRc3VoiceProfiles', () => ({ useRc3VoiceProfiles: () => page.voiceProfiles }));
+vi.mock('../components/VoiceCastPanel', () => ({ VoiceCastPanel: () => <div data-testid="voice-cast" /> }));
+vi.mock('../components/RoomReviewPanel', () => ({
+  RoomReviewPanel: (p: { backgroundId: string }) => <div data-testid={`room-review-${p.backgroundId}`} />,
+}));
+
+import Rc3SheetsStep from './Rc3SheetsStep';
+
+const t = (key: Parameters<typeof translate>[0]) => translate(key, 'en');
+
+function row(kind: Rc3SheetRow['kind'], id: string, label: string): Rc3SheetRow {
+  return {
+    kind, id, label, description: '', glossaryDescription: null, prompt: null, promptSourceKo: null, promptBasis: null,
+    referenceImageRefs: [], sheetDrawnAt: null, docId: `doc_${id}`, imageRef: null, inGlossary: true, currentDraw: null,
+    history: [],
+  };
+}
+const ROWS = [row('character', 'C_HAYUN_PRESENT', '하윤'), row('character', 'C_MIRA_PRESENT', '미라'), row('background', 'L_SCHOOL', '학교')];
+
+/** Every boolean switch the page can read from the server config, read from the type's own source. */
+function serverConfig(on: boolean, step3Records: boolean): Record<string, unknown> {
+  const source = fs.readFileSync(path.join(process.cwd(), 'src/lib/rc3/useRc3Config.ts'), 'utf8');
+  const body = source.slice(source.indexOf('export interface Rc3ServerConfig'), source.indexOf('let cached'));
+  const keys = Array.from(body.matchAll(/^\s+(\w+)\??:\s*boolean;/gm), (m) => m[1]);
+  expect(keys).toContain('step3Records');
+  return {
+    qualityProfile: 'rc3.v4',
+    ...Object.fromEntries(keys.map((key) => [key, on])),
+    step3Records,
+    stateReview: { enabled: on, accept: on, notAcceptable: [] },
+  };
+}
+
+const run = { id: 'run00001' };
+let fetchMock: ReturnType<typeof vi.fn>;
+
+function show(config: Record<string, unknown> | null) {
+  page.rows = ROWS;
+  page.config = config;
+  page.identityList = { rows: [], records: {}, findings: [] };
+  page.upstream = { runs: [run], run, runTags: {}, directions: [], direction: null, storyboards: [], storyboard: null, frames: [] };
+  window.localStorage.setItem('language_override', 'en');
+  return render(
+    <LanguageProvider>
+      <Rc3SheetsStep />
+    </LanguageProvider>
+  );
+}
+
+const recordReads = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('rc3-step3-records'));
+
+beforeEach(() => {
+  installFakeIntersectionObserver();
+  records.calls = [];
+  window.localStorage.clear();
+  fetchMock = vi.fn(async (url: RequestInfo | URL) =>
+    String(url).includes('rc3-step3-records')
+      ? new Response(JSON.stringify({ records: [], more: false, questions: [], available: { read: true, change: true, approve: false, answer: false } }), { status: 200 })
+      : new Response('{}', { status: 200 })
+  );
+  vi.stubGlobal('fetch', fetchMock);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('the page switch (step3Records)', () => {
+  it.each([
+    ['every other switch off', false],
+    ['every other switch on', true],
+  ])('off, with %s: nothing is read and no records section is drawn', async (_name, others) => {
+    show(serverConfig(others, false));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(records.calls.length).toBeGreaterThan(0);
+    expect(records.calls.every(([, enabled]) => enabled === false)).toBe(true);
+    expect(recordReads()).toEqual([]);
+    expect(screen.queryByTestId('step3-records')).toBeNull();
+    expect(screen.queryByText(t('rc3_s3rec_title'))).toBeNull();
+    expect(screen.getAllByText('하윤').length).toBeGreaterThan(0); // the existing cards are there
+  });
+
+  it('a config the page could not read counts as off', async () => {
+    show(null);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(records.calls.every(([, enabled]) => enabled === false)).toBe(true);
+    expect(recordReads()).toEqual([]);
+    expect(screen.queryByTestId('step3-records')).toBeNull();
+  });
+
+  it('on: the section is drawn on the Characters tab above the existing cards, which stay; its project is the page\'s', async () => {
+    show(serverConfig(false, true));
+    expect(await screen.findByTestId('step3-records')).toBeTruthy();
+    expect(records.calls.some(([project, enabled]) => project === 'proj1' && enabled)).toBe(true);
+    expect(recordReads().map(([url]) => String(url))).toContain('/api/rc3-step3-records?projectId=proj1');
+    const section = screen.getByTestId('step3-records');
+    const list = screen.getByRole('navigation', { name: t('rc3_sheets_title') });
+    expect(section.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByText('하윤').length).toBeGreaterThan(0);
+  });
+
+  it('on: the Places tab draws no records section', async () => {
+    show(serverConfig(false, true));
+    await screen.findByTestId('step3-records');
+    act(() => {
+      screen.getByRole('button', { name: new RegExp(t('rc3_sheets_backgrounds')) }).click();
+    });
+    expect(screen.queryByTestId('step3-records')).toBeNull();
+  });
+});

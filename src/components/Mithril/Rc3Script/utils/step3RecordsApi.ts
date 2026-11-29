@@ -1,0 +1,193 @@
+'use client';
+
+/**
+ * Stream G wave 1 (M1-9, S3-201): the Step 3 record routes (K-2) the character page calls, through the Next proxy
+ * `/api/rc3-step3-records`. Shapes as the M1 Store keeps them (`rc3_step3_records`, `rc3_step3_facts`). Who asks is the
+ * session's: no request carries a writer or a time.
+ */
+
+export type Step3Origin = 'source' | 'design' | 'suggested' | 'unknown';
+export type Step3Text = { ko?: string; en?: string };
+
+export interface Step3Evidence {
+  episode: string;
+  paragraph: string;
+  fingerprint: string;
+  quote: string;
+}
+
+export interface Step3Other {
+  kind: string;
+  value: { text: Step3Text | null; origin: Step3Origin; evidence: Step3Evidence | null };
+  by: string;
+  at: string;
+  reason: string;
+  settled: boolean;
+}
+
+export interface Step3Fact {
+  text: Step3Text | null;
+  origin: Step3Origin;
+  evidence: Step3Evidence | null;
+  by: string | null;
+  at: string | null;
+  suggestedBy: string | null;
+  override: { text: Step3Text; by: string; at: string; reason: string } | null;
+  others: Step3Other[];
+}
+
+export type Step3Facts = Record<string, Step3Fact | Step3Fact[] | undefined>;
+
+export interface Step3State {
+  stateKey: string;
+  kind: 'age' | 'outfit' | 'transformation' | 'condition';
+  label: Step3Text;
+  ageCategory: string | null;
+  modifies: string | null;
+  appearance: Step3Facts;
+  appliesTo: string;
+  sheet: { cardId: string } | null;
+}
+
+export interface Step3Record {
+  recordKey: string;
+  kind: string;
+  names: { display: Step3Text; aliases: unknown[] };
+  role?: { value: string; origin: string } | null;
+  shared?: Step3Facts;
+  visualReference?: string | null;
+  states?: Step3State[];
+  behaviour?: Record<string, Step3Fact[]>;
+}
+
+/** One record as the page reads it (the backend's `page_record`). */
+export interface Step3PageRecord {
+  recordKey: string;
+  readable: boolean;
+  changeable: boolean;
+  content: Step3Record | null;
+  approvedVersion: number | null;
+  pendingVersion: number | null;
+  decisions: number;
+  waiting: string[];
+  approvedParts: string[];
+}
+
+/** A resolver question (M1-4 `resolve(...)["questions"]`): an entry whose IDs it could not match for certain. */
+export interface Step3Question {
+  name: string;
+  type: string;
+  role: string | null;
+  from: string;
+  ids: Array<{
+    id: string;
+    ageCategory: string | null;
+    why: string;
+    candidates: Array<{ recordKey: string; stateKey: string | null; why: string }>;
+  }>;
+}
+
+export interface Step3Available {
+  read: boolean;
+  change: boolean;
+  approve: boolean;
+  answer: boolean;
+}
+
+export interface Step3RecordList {
+  records: Step3PageRecord[];
+  more: boolean;
+  questions: Step3Question[];
+  available: Step3Available;
+}
+
+/** The PD's own operations (the backend's `PAGE_OPERATIONS`). */
+export type Step3Op =
+  | { op: 'design'; where: string; text: Step3Text }
+  | { op: 'accept'; where: string; text?: Step3Text }
+  | { op: 'reject'; where: string; reason?: string }
+  | { op: 'override'; where: string; text: Step3Text; reason: string }
+  | { op: 'choose'; where: string; text: Step3Text; reason?: string };
+
+export type Step3Reply =
+  | { answer: 'same'; recordKey: string; states: Record<string, string | null> }
+  | { answer: 'new'; ids?: string[] }
+  | { answer: 'not_same'; recordKey: string; ids?: string[] };
+
+/** A refusal the page words itself: the route's `code` and the HTTP status. */
+export class Step3RecordsError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string | undefined
+  ) {
+    super(code || `status ${status}`);
+    this.name = 'Step3RecordsError';
+  }
+}
+
+const BASE = '/api/rc3-step3-records';
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${BASE}${path}`, init);
+  const data = (await response.json().catch(() => ({}))) as T & { code?: string };
+  if (!response.ok) throw new Step3RecordsError(response.status, (data as { code?: string })?.code);
+  return data;
+}
+
+const post = (body: unknown): RequestInit => ({
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+/** A request ID for one action: the Store does a request sent twice once. */
+export function newRequestId(random: () => string = () => crypto.randomUUID()): string {
+  return `page_${random().replace(/[^A-Za-z0-9_-]/g, '')}`.slice(0, 128);
+}
+
+export function listStep3Records(projectId: string): Promise<Step3RecordList> {
+  return call<Step3RecordList>(`?projectId=${encodeURIComponent(projectId)}`);
+}
+
+export function changeStep3Record(
+  projectId: string,
+  record: Pick<Step3PageRecord, 'recordKey' | 'decisions'>,
+  ops: Step3Op[],
+  reason: string,
+  requestId: string = newRequestId()
+) {
+  return call<{ outcome: string }>(
+    '/change',
+    post({ projectId, recordKey: record.recordKey, requestId, decisions: record.decisions, ops, reason })
+  );
+}
+
+export function approveStep3Record(
+  projectId: string,
+  record: Pick<Step3PageRecord, 'recordKey' | 'decisions' | 'pendingVersion'>,
+  named: string[],
+  reason: string,
+  requestId: string = newRequestId()
+) {
+  return call<{ outcome: string }>(
+    '/approve',
+    post({
+      projectId,
+      recordKey: record.recordKey,
+      requestId,
+      decisions: record.decisions,
+      version: record.pendingVersion,
+      named,
+      reason,
+    })
+  );
+}
+
+export function answerStep3Question(
+  projectId: string,
+  questionIds: string[],
+  reply: Step3Reply,
+  requestId: string = newRequestId()
+) {
+  return call<{ outcome: string }>('/answer', post({ projectId, requestId, questionIds, reply }));
+}
