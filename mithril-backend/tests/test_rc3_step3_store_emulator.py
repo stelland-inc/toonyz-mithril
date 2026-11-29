@@ -880,7 +880,7 @@ async def test_the_store_touches_only_its_records_documents():
     assert [c.id async for c in client.collections()] == ["projects"]
     assert (await real(PROJECT).get()).to_dict() == {}  # the project document is read, never written
     assert sorted([c.id async for c in real(PROJECT).collections()]) == ["rc3Characters", "rc3Step3"]
-    assert [d.id for d in await client.collection(f"{SERIES}/rc3Characters").get()] == [KEY]
+    assert [d.id for d in await client.collection(f"{PROJECT}/rc3Characters").get()] == [KEY]
 
 
 # --- step 2.4: retries and writers at the same time (the real random waits) ----------------------------------------
