@@ -25,6 +25,7 @@ export type Step3Failure =
   | 'notAvailableYet'
   | 'changedSince'
   | 'notAllowed'
+  | 'notAWriter'
   | 'notTaken'
   | 'busy'
   | 'unreadable'
@@ -34,6 +35,7 @@ export function failureOf(error: unknown): Step3Failure {
   if (!(error instanceof Step3RecordsError)) return 'failed';
   if (error.code === 'not_available_yet') return 'notAvailableYet';
   if (error.code === 'stale') return 'changedSince';
+  if (error.code === 'not_a_writer') return 'notAWriter';
   if (error.status === 403 || error.status === 401) return 'notAllowed';
   if (error.status === 503) return 'busy';
   if (error.status === 409 || error.status === 422) return 'notTaken';

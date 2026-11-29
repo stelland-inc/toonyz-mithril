@@ -10,6 +10,7 @@ describe('failureOf', () => {
     [new Step3RecordsError(409, 'stale'), 'changedSince'],
     [new Step3RecordsError(403, 'forbidden'), 'notAllowed'],
     [new Step3RecordsError(403, 'not_opted_in'), 'notAllowed'],
+    [new Step3RecordsError(403, 'not_a_writer'), 'notAWriter'],
     [new Step3RecordsError(401, undefined), 'notAllowed'],
     [new Step3RecordsError(503, 'busy'), 'busy'],
     [new Step3RecordsError(409, 'not_unknown'), 'notTaken'],

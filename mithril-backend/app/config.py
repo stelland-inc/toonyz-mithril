@@ -1209,10 +1209,19 @@ class Settings(BaseSettings):
     # Question C (opt-in per existing project, D6): the projects whose Step 3 records the routes read and change, comma
     # separated. Server configuration only; the frozen evidence project is refused whatever is listed. Default: none.
     rc3_step3_records_projects_csv: str = ""
+    # K-2 / the D6 approver rule (b): who may change a Step 3 record from the page, comma separated user IDs. Server
+    # configuration only, never a browser-writable document; before design A it holds only the owner's user ID. Store
+    # Phase 5 (A-08) owns the approver allowlist for approving; this one gates the page's changes until it lands.
+    # Default: nobody.
+    rc3_step3_records_writers_csv: str = ""
 
     @property
     def rc3_step3_records_projects(self) -> frozenset[str]:
         return frozenset(x.strip() for x in self.rc3_step3_records_projects_csv.split(",") if x.strip())
+
+    @property
+    def rc3_step3_records_writers(self) -> frozenset[str]:
+        return frozenset(x.strip() for x in self.rc3_step3_records_writers_csv.split(",") if x.strip())
 
     @property
     def heldout_project_ids(self) -> frozenset[str]:

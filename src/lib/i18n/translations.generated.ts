@@ -5569,6 +5569,7 @@ export const TRANSLATIONS = {
   rc3_s3rec_candidate: { ko: "{name} · {version}", en: "{name} · {version}" },
   rc3_s3rec_candidate_new_version: { ko: "{name} (새 모습으로)", en: "{name} (as a new version)" },
   rc3_s3rec_approve_with_person: { ko: "이 인물을 처음 승인하는 것이라, 이름과 모든 나이에 같은 점도 함께 승인됩니다.", en: "This is the first approval of this person, so the name and what is the same at every age are approved with it." },
+  rc3_s3rec_fail_not_a_writer: { ko: "아직 기록을 바꿀 수 있는 사람으로 등록되지 않았습니다. 저장된 것은 없습니다.", en: "You are not yet listed as someone who can change records. Nothing was saved." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

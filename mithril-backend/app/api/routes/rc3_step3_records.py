@@ -14,7 +14,9 @@ suggestion, approves a version, and answers the questions the resolver raises. W
 
 Every route is off unless ``rc3_step3_records_enabled`` and ``rc3_step3_foundation_enabled`` are both on (404). Then a
 project must be on the server's opt-in list (Question C), and the frozen evidence project never is (403). Reading needs
-the project's owner or an admin (``require_project_access``); every write needs the owner (``require_project_owner``).
+the project's owner or an admin (``require_project_access``); every write needs the owner (``require_project_owner``)
+and a user ID on the server's allowlist of people who may change records (``rc3_step3_records_writers``; K-2: proposals
+come only from the allowlisted person, D6 approver rule (b)). Empty by default: nobody changes anything.
 Records live under ``projects/{id}`` (a project's own records; series records wait for the Q13 gate). Nothing here builds
 or changes any image, clip or video request, and nothing here calls a model.
 """
@@ -101,6 +103,9 @@ async def _allowed(project_id: str, user: AuthenticatedUser, *, write: bool) -> 
         raise _refused("not_opted_in", "This project does not use Step 3 records", status.HTTP_403_FORBIDDEN)
     if write:
         await require_project_owner(project_id, user)
+        if getattr(user, "uid", None) not in get_settings().rc3_step3_records_writers:
+            raise _refused("not_a_writer", "Only the people the server lists can change records",
+                           status.HTTP_403_FORBIDDEN)
     else:
         await require_project_access(project_id, user)
     return f"projects/{project_id}"

@@ -71,6 +71,7 @@ export const FAILURE_KEYS: Record<Step3Failure, TranslationKey> = {
   notAvailableYet: 'rc3_s3rec_fail_not_available',
   changedSince: 'rc3_s3rec_fail_changed',
   notAllowed: 'rc3_s3rec_fail_not_allowed',
+  notAWriter: 'rc3_s3rec_fail_not_a_writer',
   notTaken: 'rc3_s3rec_fail_not_taken',
   busy: 'rc3_s3rec_fail_busy',
   unreadable: 'rc3_s3rec_read_failed',

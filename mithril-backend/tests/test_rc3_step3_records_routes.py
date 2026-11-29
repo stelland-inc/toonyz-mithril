@@ -78,6 +78,7 @@ def on(monkeypatch):
     monkeypatch.setattr(settings, "rc3_step3_foundation_enabled", True)
     monkeypatch.setattr(settings, "rc3_step3_records_enabled", True)
     monkeypatch.setattr(settings, "rc3_step3_records_projects_csv", f"{PROJECT_ID}, other")
+    monkeypatch.setattr(settings, "rc3_step3_records_writers_csv", f"{OWNER_ID}, {ADMIN.uid}")
     monkeypatch.setattr(rc3_access, "get_rc3_run_service", lambda: Projects())
     from app.services import credits
 
@@ -209,6 +210,32 @@ def test_every_write_needs_the_owner_and_an_admin_is_no_exception(on):
         assert status_of(route.approve_record(approve_body(), user)) == (403, "forbidden")
         assert status_of(route.answer_question(answer_body(), user)) == (403, "forbidden")
     assert db.docs == before
+
+
+def test_nobody_may_change_records_by_default():
+    assert Settings.model_fields["rc3_step3_records_writers_csv"].default == ""
+    assert Settings(_env_file=None).rc3_step3_records_writers == frozenset()
+    assert Settings(_env_file=None, rc3_step3_records_writers_csv=" u1, ,u2 ").rc3_step3_records_writers == {"u1", "u2"}
+
+
+def test_every_write_needs_the_owner_on_the_servers_writer_list(on, monkeypatch):
+    db = on
+    db.create()
+    before = copy.deepcopy(db.docs)
+    for listed in ("", "u2", "admin1", "u1x"):
+        monkeypatch.setattr(get_settings(), "rc3_step3_records_writers_csv", listed)
+        assert status_of(route.change_record(change_body(db, design("shared.build", "큰 키")), OWNER_USER)) == (
+            403, "not_a_writer")
+        assert status_of(route.approve_record(approve_body(), OWNER_USER)) == (403, "not_a_writer")
+        assert status_of(route.answer_question(answer_body(), OWNER_USER)) == (403, "not_a_writer")
+    assert db.docs == before
+    # Reading needs no place on the list.
+    assert run(route.list_records(PROJECT_ID, OWNER_USER))["records"][0]["recordKey"] == KEY
+    # Listed but not the project's owner (an admin): still refused, as the owner check comes first.
+    monkeypatch.setattr(get_settings(), "rc3_step3_records_writers_csv", "admin1")
+    assert status_of(route.change_record(change_body(db, design("shared.build", "큰 키")), ADMIN)) == (403, "forbidden")
+    monkeypatch.setattr(get_settings(), "rc3_step3_records_writers_csv", "u1")
+    assert run(route.change_record(change_body(db, design("shared.build", "큰 키")), OWNER_USER))["outcome"] == "written"
 
 
 def test_who_asks_is_the_signed_in_person_and_never_the_request():
