@@ -146,6 +146,8 @@ def _copy(recorded, tmp_path, **manifest):
         ({"material": "사방신의 수호자"}, "only QA-S1 is authorized"),
         ({"material": "QA-S2"}, "only QA-S1 is authorized"),
         ({"material": None}, "only QA-S1 is authorized"),
+        ({"sourceDigest": "0" * 64}, "sourceDigest"),
+        ({"sourceDigest": None}, "sourceDigest"),
         ({"slice": "another"}, "slice"),
         ({"sceneMap": {"E1_S01": "E2 S01"}}, "sceneMap"),
         ({"sceneMap": {}}, "sceneMap"),
@@ -369,3 +371,23 @@ def test_the_command_line_prints_the_slice_and_scores(recorded, tmp_path, capsys
     assert cli.main(["compare", str(s), str(s)]) == 0
     assert json.loads(capsys.readouterr().out.split("\n", 1)[1])["differences"] == {}
     assert no_network == []
+
+
+# --- review M-1: the scar is a word, not a substring ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("prompt", [
+    "태오 runs. Not a jump scare.", "LOOK (keep exactly):\n태오: grey scarf.", "태오 looks scared.",
+    "태오 in a scarlet cloak.", "a scarecrow", "SCARF", "unscarred",
+])
+def test_words_that_only_contain_scar_never_pass(prompt):
+    assert bscore.mentions_scar(prompt) is False
+    rows = _rows([_frame(prompt=prompt)], [_clip(prompt=prompt)])
+    assert [v for _, _, v in _values(rows, "C-SCAR-REQ")] == ["fail", "fail"]
+
+
+@pytest.mark.parametrize("prompt", [
+    "태오: a long scar on the left cheek.", "Scar on the left cheek.", "two scars", "(scar)", "scar.", "왼쪽 뺨에 긴 흉터",
+])
+def test_the_scar_itself_passes(prompt):
+    assert bscore.mentions_scar(prompt) is True

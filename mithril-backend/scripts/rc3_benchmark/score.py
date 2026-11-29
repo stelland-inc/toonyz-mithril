@@ -3,6 +3,7 @@
 A recorded pass is a folder:
 
 - ``manifest.json``: ``schema`` (``mithril-benchmark-pass/v1``), ``pass`` (an ID), ``material`` (must be ``QA-S1``),
+  ``sourceDigest`` (the SHA-256 of the source text the run was made from; must be ``tests/fixtures/qa_s1/e1.txt``'s),
   ``slice`` (must be ``D11-QA-S1-v1``), ``synthetic`` (true for an offline pass with fake pictures), ``sceneMap`` (the
   run's scene ID -> the slice key, e.g. ``"E1_S01": "E1 S01"``) and ``cast`` (the run's entity ID -> the QA-S1 name);
 - ``frames.json`` and ``clips.json``: the stored frame and clip documents, each with its ``shotId``.
@@ -14,6 +15,7 @@ import csv
 import hashlib
 import io
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +51,11 @@ def load_pass(folder: Path) -> dict[str, Any]:
         raise PassRefused(f"manifest schema {manifest.get('schema')!r}, expected {SCHEMA!r}")
     if manifest.get("material") != bslice.MATERIAL:
         raise PassRefused(f"material {manifest.get('material')!r}: only {bslice.MATERIAL} is authorized (P6, D11)")
+    # Review L-2: the label alone is not evidence. The pass names the SHA-256 of the source text its run was made
+    # from, and it must be QA-S1's episode 1 as committed.
+    if manifest.get("sourceDigest") != bslice.definition()["fixture"]["e1.txt"]:
+        raise PassRefused("sourceDigest is not the SHA-256 of tests/fixtures/qa_s1/e1.txt: the pass is not bound to "
+                          "the authorized QA-S1 text")
     if manifest.get("slice") != bslice.SLICE_ID:
         raise PassRefused(f"slice {manifest.get('slice')!r}, expected {bslice.SLICE_ID!r}")
     keys = {s["key"] for s in bslice.definition()["scenes"]}
@@ -114,6 +121,15 @@ def _look_block(prompt: str) -> str:
     return ""
 
 
+# Review M-1: the word "scar" or "scars" on its own, or 흉터; never a word that only contains the letters (scare,
+# scared, scarf, scarlet), since the performance block can say "Not a jump scare."
+_SCAR = re.compile(r"(?<![a-z])scars?(?![a-z])|흉터", re.IGNORECASE)
+
+
+def mentions_scar(text: str) -> bool:
+    return bool(_SCAR.search(text))
+
+
 def _model_answer(doc: dict[str, Any]) -> str:
     qa = doc.get("visualQa") or {}
     if not qa:
@@ -177,8 +193,7 @@ def rows_for(data: dict[str, Any], must_stay: dict[str, Any]) -> list[dict[str, 
             for media, doc in (("keyframe", frame), ("clip", clip)):
                 if doc is None:
                     continue
-                text = str(doc.get("sentPrompt") or "").lower()
-                ok = "scar" in text or "흉터" in text
+                ok = mentions_scar(str(doc.get("sentPrompt") or ""))
                 add("C-SCAR-REQ", PASS if ok else FAIL, scene=scene, shot=shot, subject=f"{name(entity)} ({media})",
                     detail="" if ok else "the request does not mention the scar", evidence=f"{media}.sentPrompt")
                 add("C-SCAR-IMG", OWNER, scene=scene, shot=shot, subject=f"{name(entity)} ({media})",

@@ -26,7 +26,7 @@ same inputs give byte-identical outputs.
 
 ## A recorded pass
 
-A folder with `manifest.json` (`schema` `mithril-benchmark-pass/v1`, `pass`, `material` `QA-S1`, `slice`
+A folder with `manifest.json` (`schema` `mithril-benchmark-pass/v1`, `pass`, `material` `QA-S1`, `sourceDigest` (the SHA-256 of the run's source text, which must be QA-S1's `e1.txt`), `slice`
 `D11-QA-S1-v1`, `synthetic`, `sceneMap` from the run's scene IDs to the slice keys, `cast` from the run's entity IDs to
 the QA-S1 names), `frames.json` and `clips.json` (the stored frame and clip documents). Exporting a real pass from a
 benchmark project needs that project and its opt-in first (D11 c.4), each separately authorized.

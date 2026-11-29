@@ -46,6 +46,12 @@ def _volatile(doc: dict[str, Any]) -> dict[str, Any]:
     return _scrub(out)
 
 
+def _source_digest() -> str:
+    import hashlib
+
+    return hashlib.sha256((Path(__file__).parents[2] / "fixtures" / "qa_s1" / "e1.txt").read_bytes()).hexdigest()
+
+
 def build(audio_mode: str = "silent_draft") -> dict[str, Any]:
     from app.workers.handlers import rc3_clip_generation as clip_handler
     from app.workers.handlers import rc3_frame_generation as frame_handler
@@ -74,7 +80,7 @@ def build(audio_mode: str = "silent_draft") -> dict[str, Any]:
     return {
         "manifest": {
             "schema": "mithril-benchmark-pass/v1", "pass": f"offline-{audio_mode}", "material": "QA-S1",
-            "slice": "D11-QA-S1-v1", "synthetic": True, "sceneMap": SCENE_MAP, "cast": dict(ep.NAMES),
+            "slice": "D11-QA-S1-v1", "synthetic": True, "sourceDigest": _source_digest(), "sceneMap": SCENE_MAP, "cast": dict(ep.NAMES),
             "note": "offline: real handlers, faked providers, placeholder pictures (tests/contracts/switch_matrix)",
         },
         "frames": [_volatile(runs.frames[s]) for s in ep.SHOTS],
