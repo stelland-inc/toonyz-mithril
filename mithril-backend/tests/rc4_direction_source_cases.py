@@ -1,7 +1,7 @@
 """E-02 (D9, the 03 part): the Direction requests the snapshot tests build, and how they are captured.
 
-Material: **QA-S1** (``tests/fixtures/qa_s1``, synthetic, approved under P6), the RC3 package's own test fixture, and
-the S3-008 recorded run 2 (``tests/fixtures/rc3_step3_regression``), which is already a committed recorded fixture.
+Material (P6): **QA-S1** only (``tests/fixtures/qa_s1``, synthetic, approved as interim test material), QA-S1 text
+repeated to make a long synthetic variant, and the RC3 package's own test fixture. No blocked material is read.
 Nothing here calls a provider, Firestore or S3: the handler runs on fakes and the provider is a recorder.
 
 ``capture`` runs ``process_rc3_direction`` once and returns every provider call exactly as it was sent (user text,
@@ -29,8 +29,12 @@ from tests.contracts.switch_matrix import episode
 FIXTURES = Path(__file__).parent / "fixtures"
 QA_S1_TEXT = (FIXTURES / "qa_s1" / "e1.txt").read_text(encoding="utf-8")
 QA_S1_KEY = "rc3/qa-s1/source/e1.txt"
-RECORDED = json.loads((FIXTURES / "rc3_step3_regression" / "recorded_2026-11-20.json").read_text(encoding="utf-8"))
-RUN2_KEY = "rc3/recorded/source/run2.txt"
+QA_S1_LONG_KEY = "rc3/qa-s1-long/source/e1.txt"
+# QA-S1 E1 with every paragraph repeated 30 times (same IDs under the line rule): cited texts far over the budget.
+QA_S1_LONG_TEXT = "\n".join(
+    " ".join([p["text"]] * 30)
+    for p in rc3_script.split_paragraphs(QA_S1_TEXT, rc3_script.PARAGRAPH_SPLIT_LINE)
+)
 PACKAGE = contracts.ROOT / "tests"
 BLOCKED = {"status": "blocked", "payload": None,
            "issues": [{"code": "C", "path": "p", "message": "m", "repair_owner": "o"}]}
@@ -75,22 +79,10 @@ def qa_s1_run() -> dict[str, Any]:
     }
 
 
-def run2_text() -> str:
-    """Run 2's recorded paragraphs as one stored text (blank-line split gives the same IDs back)."""
-    return "\n\n".join(p["text"] for p in RECORDED["run2"]["paragraphs"])
-
-
-def run2_run() -> dict[str, Any]:
-    r = RECORDED["run2"]
-    return {
-        "brief": r["brief"],
-        "storyPack": r["storyPack"],
-        "script": r["scriptAsStored"],
-        "views": {"story": r["storyView"], "scriptDigest": "run2"},
-        "model": {"provider": "gemini", "model": "gemini-test-flash"},
-        "approval": {"scriptDigest": "run2"},
-        "source": {"s3Key": RUN2_KEY, "paragraphCount": len(r["paragraphs"])},
-    }
+def qa_s1_long_run() -> dict[str, Any]:
+    run = qa_s1_run()
+    run["source"] = {**run["source"], "s3Key": QA_S1_LONG_KEY}
+    return run
 
 
 def package_run() -> dict[str, Any]:
@@ -105,8 +97,8 @@ def package_run() -> dict[str, Any]:
     }
 
 
-RUNS = {"qa_s1": qa_s1_run, "run2": run2_run, "package": package_run}
-TEXTS = {QA_S1_KEY: QA_S1_TEXT, RUN2_KEY: run2_text()}
+RUNS = {"qa_s1": qa_s1_run, "qa_s1_long": qa_s1_long_run, "package": package_run}
+TEXTS = {QA_S1_KEY: QA_S1_TEXT, QA_S1_LONG_KEY: QA_S1_LONG_TEXT}
 # The 03 template states a direction can be built under: (one framing, shot budget, marked with the reading).
 TEMPLATE_STATES = {
     "plain": (False, False, False),

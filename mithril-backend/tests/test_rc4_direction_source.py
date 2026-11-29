@@ -2,8 +2,8 @@
 
 With ``rc4_direction_source_paragraphs_enabled`` on, the built 03 request for every recorded scene holds exactly the
 paragraphs that scene cites, in story order, each with its ID, and nothing else of the story; a scene that cites
-nothing is unchanged; the texts stay within the size budget, and the truncation rules hold. QA-S1, the RC3 package
-fixture and the recorded run 2 only; no provider, Firestore or S3 call. The switch-off identity is
+nothing is unchanged; the texts stay within the size budget, and the truncation rules hold. QA-S1 (and a long synthetic
+variant of it) and the RC3 package fixture only (P6); no provider, Firestore or S3 call. The switch-off identity is
 ``test_rc4_direction_source_off.py``.
 """
 
@@ -96,7 +96,7 @@ def test_qa_s1_sends_exactly_the_cited_paragraphs_in_story_order_with_their_ids(
     }
 
 
-@pytest.mark.parametrize("name", ["qa_s1", "run2"])
+@pytest.mark.parametrize("name", ["qa_s1", "qa_s1_long"])
 def test_each_recorded_scene_gets_exactly_its_cited_paragraphs(name):
     run = cases.RUNS[name]()
     paragraphs = _paragraphs(name)
@@ -325,7 +325,7 @@ async def _on_and_off(monkeypatch, name: str, state: str, **kwargs):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("name", ["qa_s1", "run2"])
+@pytest.mark.parametrize("name", ["qa_s1", "qa_s1_long"])
 @pytest.mark.parametrize("state", list(cases.TEMPLATE_STATES))
 async def test_on_the_request_adds_only_the_cited_paragraphs_and_the_block(monkeypatch, name, state):
     on, off = await _on_and_off(monkeypatch, name, state)
@@ -419,8 +419,8 @@ async def test_a_changed_source_sends_the_off_request(monkeypatch):
 @pytest.mark.asyncio
 async def test_a_long_source_is_cut_to_the_budget_in_the_built_request(monkeypatch):
     """QA-S1's own paragraphs, each repeated 30 times (same IDs): the cited texts are far over the budget."""
-    long_text = "\n".join(" ".join([p["text"]] * 30) for p in _paragraphs("qa_s1"))
-    on, _ = await _on_and_off(monkeypatch, "qa_s1", "plain", texts={cases.QA_S1_KEY: long_text})
+    long_text = cases.QA_S1_LONG_TEXT
+    on, _ = await _on_and_off(monkeypatch, "qa_s1_long", "plain")
 
     block = json.loads(on.calls[0]["prompt"])["source_paragraphs"]
     record = on.doc[source.RECORD_KEY]
