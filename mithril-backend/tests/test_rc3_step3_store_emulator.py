@@ -156,12 +156,12 @@ def states_and_rules():
 HISTORIES = {
     "made": lambda: (made(), KEY),
     "approved": lambda: (approved(), KEY),
-    "a story conflict, series root": lambda: (conflicted(), KEY),
+    "a story conflict": lambda: (conflicted(root=PROJECT), KEY),  # a series root before phase 4
     "states and rules, approved": states_and_rules,
     "a prop": a_prop,
     "discarded, then changed": discarded_and_changed,
     "about 40 KB": lambda: (decidable(40), KEY),
-    "a log of 99 entries, series root": lambda: (Db(root=SERIES).put(Grown().approve().rename(97).history), KEY),
+    "a log of 99 entries": lambda: (Db(root=PROJECT).put(Grown().approve().rename(97).history), KEY),  # a series root before phase 4
 }
 
 
@@ -554,7 +554,7 @@ async def test_two_first_writes_of_one_project_at_once_leave_one_pin_and_both_re
     assert [r.outcome for r in results] == ["written", "written"]
     pin = (await client.document(PIN).get()).to_dict()
     assert pin["doc"]["root"] == PROJECT and pin["doc"]["by"] == SCRIPT and pin["meta"] == {"rules": P.RULES}
-    assert sorted(r.attempts for r in results) in ([1, 1], [1, 2])
+    assert all(1 <= r.attempts <= S.ATTEMPTS for r in results)  # collisions are tried again, as many times as it takes
     scope_docs = [d.id async for d in client.collection("projects/p1/rc3Step3").list_documents()]
     assert scope_docs == ["scope"]
 
@@ -770,9 +770,9 @@ async def test_what_changed_after_the_plan_is_never_written_over(monkeypatch, wh
     pending = _interfere(monkeypatch, client, change)
     real_write = store._write
 
-    async def write_after(writes, before, sent):
+    async def write_after(writes, before, sent, watched=None):
         await asyncio.gather(*pending)  # the other writer's commit lands first
-        return await real_write(writes, before, sent)
+        return await real_write(writes, before, sent, watched)
 
     monkeypatch.setattr(store, "_write", write_after)
     clock.tick()
@@ -810,9 +810,9 @@ async def test_a_record_made_by_another_after_the_plan_is_not_created_again(monk
     pending = _interfere(monkeypatch, client, change)
     real_write = store._write
 
-    async def write_after(writes, before, sent):
+    async def write_after(writes, before, sent, watched=None):
         await asyncio.gather(*pending)
-        return await real_write(writes, before, sent)
+        return await real_write(writes, before, sent, watched)
 
     monkeypatch.setattr(store, "_write", write_after)
     result = await store.submit(raw(request), root=PROJECT, by=SCRIPT)
@@ -833,7 +833,7 @@ async def test_refusals_write_nothing_and_begin_no_write_transaction(caplog):
     client.transaction = transaction
     before = await everything(client, PROJECT, KEY)
     refusals = {
-        "NOT_IN_PHASE": raw(twin.ask("approve")),
+        "SESSION_REF": raw(twin.ask("approve")),  # phase 5: NOT_IN_PHASE before
         "REQUEST": b"{",
         "REQUEST_SIZE": raw({**twin.ask("change", ops=[design("shared.build", "큰 키")]), "reason": "가" * 90_000}),
         "STALE": raw(twin.ask("change", ops=[design("shared.build", "큰 키")], decisions=1)),
@@ -869,15 +869,17 @@ async def test_the_store_touches_only_its_records_documents():
         return real_transaction(**options)
 
     client.document, client.transaction = document, transaction
-    store, twin, _ = await written_through_the_store(client, SERIES, (
+    store, twin, _ = await written_through_the_store(client, PROJECT, (
         ("create", {"content": person()}, SCRIPT), ("change", {"ops": [suggest("shared.skin", "흰")]}, MODEL),
         ("change", {"ops": [design("shared.build", "큰 키")]}, OWNER)))
-    record = P.record_path(SERIES, KEY)
-    assert touched and all(p == record or p.startswith(f"{record}/") for p in touched)
+    record = P.record_path(PROJECT, KEY)
+    # phases 3 and 4: besides the record, its project (read), the project's pin and its link to the record
+    around = {PROJECT, "projects/p1/rc3Step3/scope", P.link_path(PROJECT, KEY)}
+    assert touched and all(p == record or p.startswith(f"{record}/") or p in around for p in touched)
     assert asked == [{"read_only": True, "max_attempts": 1}, {"max_attempts": 1}] * 3  # per request: a read, then one write
-    assert [c.id async for c in client.collections()] == ["series"]
-    assert not (await real(SERIES).get()).exists  # the series document is neither read nor written
-    assert [c.id async for c in real(SERIES).collections()] == ["rc3Characters"]
+    assert [c.id async for c in client.collections()] == ["projects"]
+    assert (await real(PROJECT).get()).to_dict() == {}  # the project document is read, never written
+    assert sorted([c.id async for c in real(PROJECT).collections()]) == ["rc3Characters", "rc3Step3"]
     assert [d.id for d in await client.collection(f"{SERIES}/rc3Characters").get()] == [KEY]
 
 
@@ -1209,9 +1211,9 @@ async def test_a_commit_between_the_transactions_reads_and_its_commit_is_never_w
     client.document = lambda *path: Watched(real_document(*path))
     real_write = store._write
 
-    async def write_armed(writes, before, sent):
+    async def write_armed(writes, before, sent, watched=None):
         armed.append(True)
-        return await real_write(writes, before, sent)
+        return await real_write(writes, before, sent, watched)
 
     store._write = write_armed
     request = request_of(db.history()["head"]["decisions"], 0, [design("shared.build", "큰 키")])
@@ -1393,11 +1395,11 @@ async def test_a_snapshot_names_every_document_that_is_there():
     client = make_client()
     store, twin, clock = await written_through_the_store(client)
     asked = sorted(p for p in twin.docs if "/requests/" in p)[0]
-    record = {p for p in twin.docs if "/requests/" not in p}
+    record = {p for p in twin.docs if "/requests/" not in p} | {PIN}  # phase 4: the project's pin, read with the record
     assert (await store.snapshot(PROJECT, KEY, asked.rsplit("/", 1)[1])).present == record | {asked}
     assert (await store.snapshot(PROJECT, KEY)).present == record
     assert (await store.snapshot(PROJECT, KEY, "request_never_made")).present == record
-    assert (await store.snapshot(PROJECT, "chr_9")).present == frozenset()
+    assert (await store.snapshot(PROJECT, "chr_9")).present == {PIN}
     assert any("/decisions/" in p for p in record) and any("/versions/" in p for p in record)
 
 
@@ -2008,27 +2010,31 @@ def _decision_a_records():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("line", ["ENTRIES", "DOCUMENT_SIZE", "WORK"])
-async def test_decision_a_is_inert_through_the_store_while_no_owner_is_trusted(line):
-    """Decision A: the planner lets the record's owner settle a conflict past a line, but only when it is told who the owner
-    is. The Store tells it no one (``owner_id=None``), so through the Store the owner's settle past each decided line is
-    refused like any change, before any transaction that writes, and nothing is stored. The planner told the owner, on the
-    same record, would have settled past it (SETTLED_BEYOND): the line is the Store's doing, not the record's."""
+async def test_decision_a_through_the_store_is_the_allowlisted_owners_alone(line):
+    """Decision A through the store (phase 5): the allowlisted owner's settle past each decided line is written, with its
+    SETTLED_BEYOND note, as the planner told the owner plans it. A person not on the allowlist is refused before anything
+    is read (before phase 5, when the store told the planner no owner, the owner's settle was refused at the line)."""
     db, ops, limit = _decision_a_records()[line]
     request = db.ask("change", ops=ops)
-    trusted = db.plan(request, by=OWNER, owner_id=OWNER_ID)  # what a trusted owner would get (phase 5)
+    trusted = db.plan(request, by=OWNER, owner_id=OWNER_ID)
     assert [(n["code"], n["rule"]) for n in trusted["notes"] if n["code"] == "SETTLED_BEYOND"] == [("SETTLED_BEYOND", line)]
     client, store, clock, asked = await store_at_the_line(db)
     before = await everything(client, db.root, KEY)
-    result = await store.submit(raw(request), root=db.root, by=OWNER)
-    assert (result.outcome, result.code, result.detail.get("limit"), result.attempts) == ("refused", line, limit, 0)
+    refused = await store.submit(raw(request), root=db.root, by="owner:u9")
+    assert (refused.outcome, refused.code, refused.attempts) == ("refused", "NOT_APPROVER", 0)
     assert await everything(client, db.root, KEY) == before and writes_begun(asked) == 0
-    print(f"\n[emulator] decision A at {line} {limit:,}: the owner's settle past the line refused through the Store")
+    result = await store.submit(raw(request), root=db.root, by=OWNER)
+    assert (result.outcome, result.attempts) == ("written", 1)
+    assert [(n["code"], n["rule"]) for n in result.notes if n["code"] == "SETTLED_BEYOND"] == [("SETTLED_BEYOND", line)]
+    read = await store.read_record(db.root, KEY, replay=True)
+    assert read.history_errors == []
+    print(f"\n[emulator] decision A at {line} {limit:,}: the allowlisted owner's settle written through the Store")
 
 
 @pytest.mark.asyncio
 async def test_decision_a_inside_the_lines_a_settle_through_the_store_is_an_ordinary_change():
     """Inside the lines the owner's settle through the Store is an ordinary change: written, with no SETTLED_BEYOND note."""
-    db = conflicted()
+    db = conflicted(root=PROJECT)
     client, store, clock, asked = await store_at_the_line(db)
     _, _, result, now = await written_at_the_line(db, db.ask("change", ops=CHOOSE), OWNER, client, store, clock)
     assert "SETTLED_BEYOND" not in [n["code"] for n in result.notes] and writes_begun(asked) == 1

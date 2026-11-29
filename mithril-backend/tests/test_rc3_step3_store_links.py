@@ -122,12 +122,20 @@ def test_a_commit_whose_answer_was_lost_is_settled_by_its_request_record():
     assert episode(client).answers == 1
 
 
-def test_a_commit_not_applied_and_without_an_answer_stays_in_doubt():
+def test_a_commit_not_applied_and_without_an_answer_is_tried_again_and_written():
     client, store = a_store()
     client.lost = ["not applied"]
     result = resolve(store, 1, qa.RUN_1)
+    assert (result.outcome, result.attempts) == (S.WRITTEN, 2) and len(keys(client)) == 4
+
+
+def test_while_every_commit_stays_without_an_answer_no_result_says_not_written():
+    client, store = a_store()
+    client.lost = ["not applied"] * 20
+    result = resolve(store, 1, qa.RUN_1)
     assert (result.outcome, result.code, result.detail["written"]) == (S.BUSY, S.IN_DOUBT, "unknown")
     assert keys(client) == []
+
 
 
 @pytest.mark.parametrize(("by", "ref", "code"), [

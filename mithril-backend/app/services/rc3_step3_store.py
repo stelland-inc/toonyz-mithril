@@ -1211,8 +1211,10 @@ class Rc3Step3Store:
         Both are refused when they would give one ID to two records (A6), a link would not fit its record, or the episode
         is not as the store writes it. The commit reads every document it writes and every linked record's head, and finds
         them as the plan was made, else it is planned again (at most ``ATTEMPTS``, none begun after ``DEADLINE_S``). A
-        failure once the commit was handed to Firestore is settled only by its request record: there, ``written``; else
-        ``busy`` / ``IN_DOUBT``, never "not written"."""
+        failure once the commit was handed to Firestore leaves that commit in doubt, as ``submit`` does, until one reading
+        settles it: its request record (``written``, or ``repeat`` for another call of the same request), or a document it
+        would create taken by another commit (it can never be applied). Meanwhile it is tried again; while one is in doubt
+        no result says "not written" (``busy`` / ``IN_DOUBT``)."""
         started = self._monotonic()
         try:
             body = link_request_of(body)
@@ -1224,6 +1226,7 @@ class Rc3Step3Store:
         except planner.PlanError as err:
             return self._done(result_of_refusal(err, 0), root, None, started)
         tries, attempts, last = 0, 0, None
+        doubts: list[Doubt] = []  # this call's commits that may be stored, each with the documents it would create
         request_at = link_request_path(root, body["requestId"])
         while (wait := wait_before(tries + 1, DEADLINE_S - (self._monotonic() - started), self._draw)) is not None:
             if wait:
@@ -1232,8 +1235,8 @@ class Rc3Step3Store:
             try:
                 read = await bounded(lambda: self._read_episode(root, body["requestId"]), self._limit(started))
                 scope.scope_of(root, *read.scope)
-                if read.repeat is not None:
-                    return self._done(link_repeat(read.repeat, body, by, attempts), root, None, started)
+                if read.repeat is not None:  # this call's own commit (its time), another call's, or another request's
+                    return self._done(link_settled(read.repeat, body, by, doubts, attempts), root, None, started)
                 at = server_time(self._now)
                 writes, answer, before, watched = await off_the_loop(
                     self._threads(), functools.partial(self._plan_link_request, body, read, root, by, at, decider),
@@ -1242,51 +1245,55 @@ class Rc3Step3Store:
                 if isinstance(err, StoreDefect) or err.code in ("HISTORY", linkplan.EPISODE_STORED):
                     logger.error("[RC3-STEP3-STORE] %s %s refused, nothing written: %s %s", root, body["kind"], err.code,
                                  err.detail)
-                return self._done(result_of_refusal(err, attempts), root, None, started)
+                if doubts:  # a commit of this call may be stored: only a reading may say it is not
+                    settled, doubts = await self._settle_links(request_at, body, by, doubts, attempts, started)
+                    if settled is not None:
+                        return self._done(settled, root, None, started)
+                return self._done(in_doubt(result_of_refusal(err, attempts), doubts), root, None, started)
             except Exception as exc:  # noqa: BLE001 - a read Firestore did not answer is tried again; the table decides
-                last, final = self._ending(exc, attempts, [], root, "links")
+                last, final = self._ending(exc, attempts, doubts, root, "links")
                 if final:
                     return self._done(last, root, None, started)
                 continue
             if not writes:  # nothing to write: the run says nothing new, or only asks
-                return self._done(StoreResult(WRITTEN, answer=answer, attempts=attempts), root, None, started)
+                return self._done(in_doubt(StoreResult(WRITTEN, answer=answer, attempts=attempts), doubts), root, None,
+                                  started)
             attempts += 1
             sent: list[bool] = []
             try:
                 await bounded(lambda: self._write(writes, before, sent, watched), self._limit(started))
             except Exception as exc:  # noqa: BLE001 - every ending is looked up in the table
-                if sent:
-                    return self._done(await self._settle_links(request_at, body, by, at, attempts, started, exc),
-                                      root, None, started)
-                last, final = self._ending(exc, attempts, [], root, "links")
+                if sent:  # handed to Firestore: in doubt, whatever came back, until a reading settles it
+                    ended = transaction_error(exc)
+                    cause = ended.__cause__ if is_retry_exhaustion(ended) else ended
+                    doubts = [*doubts, doubt_of(writes, request_at, type(cause).__name__, answer)]
+                    settled, doubts = await self._settle_links(request_at, body, by, doubts, attempts, started)
+                    if settled is not None:
+                        return self._done(settled, root, None, started)
+                last, final = self._ending(exc, attempts, doubts, root, "links")
                 if final:
                     return self._done(last, root, None, started)
                 continue
             return self._done(StoreResult(WRITTEN, answer=answer, attempts=attempts), root, None, started)
-        return self._done(StoreResult(BUSY, code=last.code if last is not None else None,
-                                      detail={**(last.detail if last is not None else {}), "written": False},
-                                      attempts=attempts), root, None, started)
+        ended_with = StoreResult(BUSY, code=last.code if last is not None else None,
+                                 detail={**(last.detail if last is not None else {}), "written": False}, attempts=attempts)
+        return self._done(in_doubt(ended_with, doubts), root, None, started)
 
-    async def _settle_links(self, request_at: str, body: dict[str, Any], by: str, at: str, attempts: int,
-                            started: float, exc: BaseException) -> StoreResult:
-        """A link request's commit that failed once it was handed to Firestore: its request record, read afresh, settles
-        it. This call's own (planned at ``at``) is ``written`` with ``found``; the same request stored by another call is
-        ``repeat``; another request's is ``REQUEST_MISMATCH``. Without one it stays in doubt."""
-        cause = type(transaction_error(exc)).__name__
+    async def _settle_links(self, request_at: str, body: dict[str, Any], by: str, doubts: list[Doubt], attempts: int,
+                            started: float) -> tuple[StoreResult | None, list[Doubt]]:
+        """The commits of this call in doubt, read afresh at one moment: the request record and every document they would
+        create. The request record there settles the request (``link_settled``). Without it, a commit one of whose
+        created documents another commit took can never be applied and no longer counts; the others stay in doubt (all
+        of them when the reading failed)."""
+        paths = [request_at, *sorted(set().union(*(d.creates for d in doubts)))]
         try:
-            found = await bounded(lambda: self._read_now([request_at]), self._limit(started))
-        except Exception:  # noqa: BLE001 - whatever stopped the reading, the commit stays in doubt
-            found = {}
+            found = await bounded(lambda: self._read_now(paths), self._limit(started))
+        except Exception:  # noqa: BLE001 - whatever stopped the reading, the commits stay in doubt
+            return None, doubts
         record = found.get(request_at)
         if record is None:
-            return StoreResult(BUSY, code=IN_DOUBT, detail={"written": "unknown", "commit": cause}, attempts=attempts)
-        try:
-            repeated = link_repeat(record, body, by, attempts)
-        except planner.PlanError as err:
-            return result_of_refusal(err, attempts)
-        if planner.read_doc(record).get("at") != at:  # another call of the same request stored it
-            return repeated
-        return StoreResult(WRITTEN, answer=repeated.answer, detail={"found": "its request record"}, attempts=attempts)
+            return None, still_in_doubt(doubts, {path for path, data in found.items() if data is not None})
+        return link_settled(record, body, by, doubts, attempts), []
 
     async def questions(self, root: str, run: list[dict[str, Any]]) -> dict[str, Any]:
         """What a run says against the episode, read only (for the page): the resolver's report, its questions among it.
@@ -1302,6 +1309,19 @@ class Rc3Step3Store:
 
 def facts_writer(by: Any) -> str:
     return by.partition(":")[0] if isinstance(by, str) else ""
+
+
+def link_settled(stored: Any, body: dict[str, Any], by: str, doubts: list[Doubt], attempts: int) -> StoreResult:
+    """A link request whose record is there: ``written`` (``found``) when it is the record a commit of this call planned
+    (``own_doubt``: equal, its time included), else the stored answer as a ``repeat``; another request's under its ID is
+    refused."""
+    try:
+        repeated = link_repeat(stored, body, by, attempts)
+    except planner.PlanError as err:
+        return result_of_refusal(err, attempts)
+    if own_doubt(stored, doubts) is not None:
+        return StoreResult(WRITTEN, answer=repeated.answer, detail={"found": "its request record"}, attempts=attempts)
+    return repeated
 
 
 def link_repeat(stored: Any, body: dict[str, Any], by: str, attempts: int) -> StoreResult:
