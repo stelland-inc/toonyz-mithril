@@ -13,6 +13,7 @@ the direction doc holds the payloads and the S3 keys only (1 MiB doc limit).
 
 import asyncio
 import contextlib
+import json
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -25,6 +26,7 @@ from app.core import (
     rc3_direction,
     rc3_direction_editor,
     rc3_direction_reading,
+    rc3_direction_source,
     rc3_env_config,
     rc3_env_trace,
     rc3_scene_graph,
@@ -109,6 +111,26 @@ async def _source_paragraphs(run: dict[str, Any]) -> list[dict[str, str]]:
         logger.warning(f"[RC3-DIRECTION] source text unavailable at {key}; staging without it", exc_info=True)
         return []
     return rc3_script.split_paragraphs(text, rc3_script.paragraph_split_mode(run))
+
+
+async def _direction_source(run: dict[str, Any]) -> tuple[list[dict[str, Any]] | None, dict[str, Any]]:
+    """E-02 (D9): the cited source paragraphs for 03 and the record of what was sent; fail-open (nothing sent).
+
+    The run's stored text, split by the run's own rule; ``None`` paragraphs (``unavailable``) when it has no stored
+    text or the text cannot be read. Never fails the job.
+    """
+    source = run.get("source") or {}
+    paragraphs: list[dict[str, str]] | None = None
+    key = source.get("s3Key")
+    if key:
+        try:
+            text = await download_text_object(key)
+        except Exception:  # noqa: BLE001 - the source only adds to the request; 03 runs without it
+            logger.warning(f"[RC3-DIRECTION] source text unavailable at {key}; directing without cited paragraphs",
+                           exc_info=True)
+        else:
+            paragraphs = rc3_script.split_paragraphs(text, rc3_script.paragraph_split_mode(run))
+    return rc3_direction_source.build(run["script"], paragraphs, source.get("paragraphCount"))
 
 
 async def _ledger_conflicts(
@@ -757,10 +779,24 @@ async def process_rc3_direction(job_id: str) -> dict:
             except _OpeningUnavailableError as unavailable:
                 return await fail(STATE_UNAVAILABLE, OPENING_MESSAGES[unavailable.status], stage=OPENING_STAGE)
 
+        # E-02 (D9, the 03 part): with the switch on, the paragraphs the scenes cite go to 03, and the doc records what
+        # was sent and the request's size with and without them. Off: no read, no field, the request is unchanged.
+        source_block: list[dict[str, Any]] | None = None
+        source_fields: dict[str, Any] = {}
+        payload = rc3_direction.direction_payload(run)
+        if settings.rc4_direction_source_paragraphs_enabled:
+            source_block, source_record = await _direction_source(run)
+            if source_block is not None:
+                without = len(json.dumps(payload, ensure_ascii=False))
+                payload = rc3_direction.direction_payload(run, source_block)
+                source_record["requestChars"] = {"without": without,
+                                                 "with": len(json.dumps(payload, ensure_ascii=False))}
+            source_fields = {rc3_direction_source.RECORD_KEY: source_record}
         await update_direction({
             "model": {"provider": provider_id, "model": model},
             # R0.1 (D11): the configuration this job ran with, against the one the doc was created with.
             "runConfig": rc3_env_config.run_record(direction_doc.get("envConfig")),
+            **source_fields,
         })
         from app.runtime import progress
 
@@ -789,12 +825,13 @@ async def process_rc3_direction(job_id: str) -> dict:
                 model=model,
                 api_key=api_key,
                 template=direction_template(
-                    settings.rc3_one_framing_enabled, settings.rc3_shot_budget_enabled, reading_on
+                    settings.rc3_one_framing_enabled, settings.rc3_shot_budget_enabled, reading_on,
+                    source=source_block is not None,
                 ),
                 stage="rc3_direction",
                 schema_name="direction",
                 file_name="03_direction.json",
-                payload=rc3_direction.direction_payload(run),
+                payload=payload,
                 **reading_call,
             )
         except RunStoppedError as stop:

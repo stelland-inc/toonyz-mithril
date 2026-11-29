@@ -143,6 +143,9 @@ SWITCHES: tuple[S, ...] = (
     # Stream A, M1 (on feat/rc4-m1-identity-foundation): the U3 binding writer, which keeps a run's textBinding/v1
     # sub-document and changes no request sent to a model.
     S("rc3_source_binding_enabled", "A", "M1 U3: binds a new run to its original text (textBinding/v1)"),
+    # Stream E, planning and scenes (off sends byte-identical Direction requests, tests/test_rc4_direction_source_off.py).
+    S("rc4_direction_source_paragraphs_enabled", "E", "E-02 (D9): Direction (03) is sent the source paragraphs its "
+      "scenes cite, within a size budget"),
 )
 
 
@@ -218,5 +221,8 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc3_zone_views_enabled",
     "rc4_adaptation_rules_enabled",
     "rc4_clip_keyframe_refs_enabled",
+    # E-02: read by the 03 handler, which the matrix does not drive (S3-008 builds 03 from direction_payload alone).
+    # Its on and off requests are tests/test_rc4_direction_source.py and tests/test_rc4_direction_source_off.py.
+    "rc4_direction_source_paragraphs_enabled",
     "rc4_hidden_face_rules_enabled",
 })
