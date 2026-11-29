@@ -63,6 +63,32 @@ A target spec is shown in `target.py`. The acceptance target `acceptance/m1_5_im
 These are the operators of M1-5's `full_undo_m15.py`, mutant for mutant (`operators.py`). Acceptance A0 checks this
 on M1-5's module: the same 1,075 sites in the same order, and identical mutated source for every one.
 
+## The TypeScript engine (X-E stage 2)
+
+`ts_campaign.py` and `ts_target.py` run TypeScript (vitest) campaigns with the same guarantees, in place of the
+one-off scripts that changed files **in place** in a live worktree (for example R-1's `r1_mutation_guarded.py`).
+
+| Requirement | How |
+|---|---|
+| A `git archive` copy, checked by SHA-256 | `sandbox.make_copy` of the target's `paths` (archive hashes, then git blob ids). The mutated files are restored and SHA-256 checked after every run; every other file of the copy must keep its size and mtime; the full manifest is checked at the end |
+| Packages without touching anyone's checkout | The copy gets its own `node_modules` **folder** with one symlink per entry of a source `node_modules` (default: the checkout's), except `.vite`, `.vitest`, `.cache` and a nested `node_modules` self-link. Vitest's cache is therefore created inside the copy. The source's versions must equal the copy's `package-lock.json` (only `optional` entries may be missing). The source's top-level entries and caches are snapshotted before and after: a change makes the result `unverified` |
+| Guarded runs | `guard.run_guarded`, the same as the Python engine: own process group, memory cap, timeout, launcher backstops, the reason recorded |
+| Lock | The shared lock tool, in the stage-1 classes: `--phase-end` is exclusive, anything else shared (and then at most `--maxWorkers=2`) |
+| Survivors never classified | Mutants are **declared** in the target (exact text replacements; each `old` text must occur once in the commit, or its `occurrence` is named). A surviving mutant is `unclassified`. Nothing is generated, cached or called equivalent |
+| Outcomes | exit 1 with a `FAIL` line: killed; exit 0: survived; a guard termination: killed with its reason; anything else: an infrastructure result, run once more, and a second one aborts |
+| Evidence | `mithril-mutation-evidence/v1` with `engine: typescript`, the same files as the Python engine, so D3's `mutation` step reads it |
+
+```bash
+python -B -m scripts.mutation run-ts --target <spec.toml> --commit <sha> --out <evidence dir> --work-dir <scratch dir> [--phase-end] [--node-modules <dir>] [--max-wait 21600]
+```
+
+```bash
+python -B -m scripts.mutation compare-ts --evidence <evidence.json> --historical <results.json>
+```
+
+The exit codes are those of `run`. A target spec is shown in `ts_target.py`; the acceptance target
+`acceptance/r1_video_routes.toml` holds R-1's 32 historical mutants word for word.
+
 ## Tests
 
 The tool's own tests are not part of the backend suite (`testpaths = ["tests"]`):
@@ -90,5 +116,8 @@ the first run is in `docs/audit/test-tooling-2026-11-27/` of the worktree where 
 - The quiet gate checks only before a campaign. A heavy run that another session starts later is not seen. The lock
   file only helps between sessions that take it. TH-1 condition 2 (count only locked jobs, plus the load) replaces
   the process scan once the shared lock tool exists (D3).
+- TypeScript engine: one copy at a time (no `--jobs`); mutants are declared by hand, no operator generates them;
+  the outcome rule reads vitest's `FAIL` lines; the source `node_modules` is trusted once its versions match the
+  lockfile (its files are not hashed).
 - The import closure that keys the cache is static: a dynamic import (`importlib.import_module(name)`) is not followed.
   The tests' whole helper and fixture tree is keyed anyway.

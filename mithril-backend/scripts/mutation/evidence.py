@@ -70,7 +70,8 @@ def summary_text(e: dict) -> str:
     g = e.get("guard", {})
     if g.get("baseline_run"):
         b = g["baseline_run"]
-        lines.append(f"baseline (unparsed original): exit {b['code']}, {b['seconds']} s, peak {b['peak_mb']} MB; "
+        what = "unmutated copy" if e.get("engine") == "typescript" else "unparsed original"
+        lines.append(f"baseline ({what}): exit {b['code']}, {b['seconds']} s, peak {b['peak_mb']} MB; "
                      f"guard {g['mem_cap_mb']} MB / {g['timeout_s']} s: {len(g.get('kills', []))} kills; completed "
                      f"runs at most {g.get('peak_mb_max_of_completed')} MB, {g.get('seconds_max_of_completed')} s")
     if "copy" in src:
