@@ -87,17 +87,17 @@ def cut_length(lengths: list[int], total: int, per: int = MAX_PARAGRAPH_CHARS) -
 
     The largest ``c <= per`` with ``sum(min(n, c)) <= total``. Ascending, a text is kept whole while every text left
     could be at least as long as it; the first one that cannot sets the shared length for itself and all after it.
+    The capped texts are over the total here, so that first one always exists before the list ends.
     """
     capped = [min(n, per) for n in lengths]
     if sum(capped) <= total:
         return per if any(n > per for n in lengths) else None
-    remaining = total
-    for index, n in enumerate(sorted(capped)):
-        left = len(capped) - index
-        if n * left > remaining:
-            return remaining // left
-        remaining -= n
-    return per  # not reached: the capped texts are over the total, so some text cannot be kept whole
+    ordered = sorted(capped)
+    remaining, index = total, 0
+    while ordered[index] * (len(ordered) - index) <= remaining:
+        remaining -= ordered[index]
+        index += 1
+    return remaining // (len(ordered) - index)
 
 
 def build(
@@ -138,9 +138,8 @@ def build(
                 if ref not in unknown:
                     unknown.append(ref)
                 continue
-            citing.setdefault(ref, [])
-            if scene_id not in citing[ref]:
-                citing[ref].append(scene_id)
+            # A scene's refs are already without repeats (scene_citations), so each scene is listed once.
+            citing.setdefault(ref, []).append(scene_id)
     record["unknownRefs"] = unknown
     if not citing:
         return None, record

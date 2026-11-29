@@ -117,6 +117,19 @@ def test_each_recorded_scene_gets_exactly_its_cited_paragraphs(name):
     assert record["blockChars"] == source.sent_size(block) <= source.MAX_BLOCK_CHARS
 
 
+def test_the_stored_record_names_are_fixed():
+    """The record is stored on the direction doc: its key, version and statuses are a data contract."""
+    assert (source.VERSION, source.RECORD_KEY, source.PAYLOAD_KEY) == ("e02.v1", "sourceParagraphs", "source_paragraphs")
+    assert (source.SENT, source.NONE_CITED, source.UNAVAILABLE, source.SOURCE_MISMATCH, source.OVER_BUDGET) == (
+        "sent", "none_cited", "unavailable", "source_mismatch", "over_budget")
+
+
+def _empty_record(status: str, **extra) -> dict:
+    return {"version": "e02.v1", "status": status, "paragraphIds": [], "truncated": [], "unknownRefs": [],
+            "cutTo": None, "chars": 0, "blockChars": 0, "budget": {"blockChars": 12000, "paragraphChars": 2000},
+            **extra}
+
+
 def test_no_known_citation_sends_nothing():
     paragraphs = _paragraphs("qa_s1")
     script = cases.qa_s1_script()
@@ -128,14 +141,24 @@ def test_no_known_citation_sends_nothing():
     block, record = source.build(script, paragraphs, len(paragraphs))
 
     assert block is None
-    assert record["status"] == source.NONE_CITED and record["unknownRefs"] == ["P9999"]
-    assert record["paragraphIds"] == [] and record["chars"] == 0
+    assert record == _empty_record("none_cited", unknownRefs=["P9999"])
+
+
+def test_an_unknown_id_two_scenes_cite_is_recorded_once():
+    paragraphs = _paragraphs("qa_s1")
+    script = {"scenes": [{"scene_id": "A", "source_refs": ["P9999", "P0001"], "beats": []},
+                         {"scene_id": "B", "source_refs": ["P9999", "P8888", "P0001"], "beats": []}]}
+
+    block, record = source.build(script, paragraphs, len(paragraphs))
+
+    assert record["unknownRefs"] == ["P9999", "P8888"]
+    assert block == [{"id": "P0001", "scene_ids": ["A", "B"], "text": paragraphs[0]["text"]}]
 
 
 def test_unreadable_source_sends_nothing():
     block, record = source.build(cases.qa_s1_script(), None, 88)
 
-    assert block is None and record["status"] == source.UNAVAILABLE and record["paragraphIds"] == []
+    assert block is None and record == _empty_record("unavailable")
 
 
 def test_a_source_that_no_longer_splits_as_recorded_sends_nothing():
@@ -143,8 +166,15 @@ def test_a_source_that_no_longer_splits_as_recorded_sends_nothing():
     block, record = source.build(cases.qa_s1_script(), paragraphs, len(paragraphs) + 1)
 
     assert block is None
-    assert record["status"] == source.SOURCE_MISMATCH
-    assert record["paragraphCount"] == {"recorded": len(paragraphs) + 1, "found": len(paragraphs)}
+    assert record == _empty_record("source_mismatch",
+                                   paragraphCount={"recorded": len(paragraphs) + 1, "found": len(paragraphs)})
+
+
+def test_without_a_recorded_count_the_split_is_not_checked():
+    paragraphs = _paragraphs("qa_s1")
+    block, record = source.build(cases.qa_s1_script(), paragraphs)
+
+    assert block is not None and record["status"] == "sent"
 
 
 @pytest.mark.parametrize("recorded", [None, True, "88", 88.0])
@@ -267,9 +297,9 @@ def test_too_many_cited_paragraphs_for_their_ids_send_nothing():
     frame = source.sent_size([{"id": p["id"], "scene_ids": ["S1"], "text": "", "truncated": True} for p in paragraphs])
 
     block, record = source.build(script, paragraphs, 5, budget=frame - 1)
-    assert block is None and record["status"] == source.OVER_BUDGET
-    assert record["frameChars"] == frame and record["citedIds"] == [p["id"] for p in paragraphs]
-    assert record["paragraphIds"] == [] and record["blockChars"] == 0
+    assert block is None
+    assert record == {**_empty_record("over_budget", frameChars=frame, citedIds=[p["id"] for p in paragraphs]),
+                      "budget": {"blockChars": frame - 1, "paragraphChars": 2000}}
 
     block, record = source.build(script, paragraphs, 5, budget=frame)
     assert record["status"] == source.SENT and [e["text"] for e in block] == [""] * 5 and record["cutTo"] == 0
@@ -312,6 +342,19 @@ def test_every_03_template_has_its_source_twin():
 def test_the_block_names_the_input_and_keeps_the_script_as_the_reference():
     for word in ("source_paragraphs", "scene_ids", "truncated", "script", "## "):
         assert word in RC3_DIRECTION_SOURCE_RULES
+
+
+def test_the_block_text_and_version_are_pinned():
+    """Any change to the block's wording is a new prompt: bump SOURCE_VERSION and update this digest on purpose."""
+    import hashlib
+
+    lines = RC3_DIRECTION_SOURCE_RULES.split("\n")
+    assert lines[0] == "## 원작 근거 문단" and len(lines) == 6 and all(line.startswith("- ") for line in lines[1:])
+    assert hashlib.sha256(RC3_DIRECTION_SOURCE_RULES.encode("utf-8")).hexdigest() == BLOCK_SHA256
+    assert SOURCE_VERSION == "source-v1"
+
+
+BLOCK_SHA256 = "c99992491469d5c06249d76b54b3d9b9eaf6fdae86a4356b1697341faff02afa"
 
 
 # --------------------------------------------------------------------------- the built request (handler)
