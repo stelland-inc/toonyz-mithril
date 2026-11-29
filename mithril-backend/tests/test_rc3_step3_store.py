@@ -1717,3 +1717,411 @@ def test_case_19_the_control_a_plan_made_on_the_loop_holds_it_for_as_long():
     print(f"\n[case 19] control, planned on the loop in {took:.2f} s: latest wake-up {max(late) * 1000:.0f} ms late")
     assert max(late) >= 0.8 * took
 
+
+
+# --- phase-end mutation evidence: the store's own reads and writes through a client in memory, and what no test pinned --
+
+
+class _Snap:
+    """What the SDK's DocumentSnapshot gives the store. ``to_dict`` is None for a document that is not there, as the SDK's."""
+
+    def __init__(self, reference, data):
+        self.reference, self.id, self.exists = reference, reference.path.rsplit("/", 1)[1], data is not None
+        self._data = copy.deepcopy(data)
+
+    def to_dict(self):
+        return copy.deepcopy(self._data) if self.exists else None
+
+
+class _Ref:
+    def __init__(self, client, path):
+        self._client, self.path = client, path
+
+    async def get(self, *, transaction=None, timeout=None):
+        self._client.gets.append((self.path, transaction, timeout))
+        return _Snap(self, self._client.docs.get(self.path))
+
+    def collection(self, name):
+        return _Collection(self._client, f"{self.path}/{name}")
+
+
+class _Collection:
+    def __init__(self, client, path):
+        self._client, self.path = client, path
+
+    async def get(self, *, transaction=None, timeout=None):
+        self._client.gets.append((self.path, transaction, timeout))
+        under = [p for p in self._client.docs if p.startswith(f"{self.path}/") and "/" not in p[len(self.path) + 1:]]
+        return [_Snap(_Ref(self._client, p), self._client.docs[p]) for p in sorted(under, reverse=True)]  # an order of its own
+
+
+class _Transaction:
+    """What the SDK's ``async_transactional`` uses of a transaction, and the creates and sets the store stages. A commit
+    applies them all or none (a create of a document that is there is refused, as Firestore does)."""
+
+    def __init__(self, client, read_only=False, max_attempts=5):
+        self._client, self._read_only, self._max_attempts, self._id, self.staged = client, read_only, max_attempts, None, []
+
+    def _clean_up(self):
+        self.staged, self._id = [], None
+
+    async def _begin(self, retry_id=None):
+        self._id = b"transaction"
+
+    async def _rollback(self):
+        self._clean_up()
+
+    def create(self, ref, data):
+        self.staged.append(("create", ref.path, data))
+
+    def set(self, ref, data):
+        self.staged.append(("set", ref.path, data))
+
+    async def _commit(self):
+        assert not (self._read_only and self.staged), "a write staged in a read-only transaction"
+        lost = self._client.lost.pop(0) if self.staged and self._client.lost else None
+        if lost != "not applied":
+            if any(op == "create" and path in self._client.docs for op, path, _ in self.staged):
+                raise gexc.AlreadyExists("a document to be created is there")
+            self._client.docs.update({path: copy.deepcopy(data) for _, path, data in self.staged})
+        self._clean_up()
+        if lost is not None:
+            raise gexc.DeadlineExceeded("the answer to the commit was lost")
+
+
+class Memory:
+    """A Firestore client in memory for the store's own ``_snapshot``, ``_write`` and ``_read_now``, run through the SDK's
+    ``async_transactional``: the documents (a ``Db``'s), every transaction asked for (its options), every read (its
+    transaction and its time). ``lost``: what becomes of the next write commits ("applied" or "not applied"; no answer)."""
+
+    def __init__(self, docs):
+        self.docs, self.transactions, self.gets, self.lost = docs, [], [], []
+
+    def document(self, path):
+        return _Ref(self, path)
+
+    def transaction(self, **options):
+        self.transactions.append(options)
+        return _Transaction(self, **options)
+
+
+READ_ONLY, WRITE = {"read_only": True, "max_attempts": 1}, {"max_attempts": 1}
+
+
+def memory_store(db):
+    async def no_wait(seconds):
+        pass
+
+    client = Memory(db.docs)
+    return client, S.Rc3Step3Store(client, now=lambda: NOW, sleep=no_wait, draw=lambda a, b: 0.0)
+
+
+def test_through_its_client_the_store_reads_and_writes_exactly_what_was_planned():
+    db = approved()
+    client, store = memory_store(db)
+    request = db.ask("change", ops=[design("shared.build", "큰 키")])
+    planned = through_the_store(db, request)
+    expected = {**copy.deepcopy(db.docs), **{w["path"]: copy.deepcopy(w["data"]) for w in planned["writes"]}}
+    result = run(store.submit(raw(request), root=db.root, by=OWNER))
+    assert (result.outcome, result.answer, result.detail, result.attempts) == ("written", planned["answer"], {}, 1)
+    assert db.docs == expected and P.versions.history_errors(db.history()) == []
+    assert client.transactions == [READ_ONLY, WRITE]  # a read-only read, then one write transaction, neither retried
+    assert client.gets and all(t is not None and timeout == S.CALL_S for _, t, timeout in client.gets)
+
+
+def test_a_snapshot_through_its_client_is_the_record_its_request_and_what_was_there():
+    db = approved()
+    db.change(design("shared.build", "큰 키"))
+    client, store = memory_store(db)
+    head = P.record_path(db.root, KEY)
+    there = frozenset(p for p in db.docs if p == head or p.startswith(f"{head}/versions/") or p.startswith(f"{head}/decisions/"))
+    asked = P.request_path(db.root, KEY, "request_000001")
+    assert asked in db.docs
+
+    async def main():
+        return (await store.snapshot(db.root, KEY), await store.snapshot(db.root, KEY, "request_000001"),
+                await store.snapshot(db.root, KEY, "request_absent"), await store.snapshot(db.root, "chr_9", "request_000001"),
+                await store.read_record(db.root, KEY), await store.read_record(db.root, KEY, replay=True))
+
+    plain, found, absent, missing, read, replayed = run(main())
+    for snap in (plain, found, absent):
+        assert snap.stored == db.read(KEY) and snap.errors == []
+    assert (plain.repeat, plain.present) == (None, there)
+    assert (found.repeat, found.present) == (db.docs[asked], there | {asked})
+    assert (absent.repeat, absent.present) == (None, there)
+    assert missing == S.Snapshot({"head": None, "versions": [], "decisions": []}, None, [], frozenset())
+    assert (read.exists, read.history_errors, replayed.history_errors) == (True, None, [])  # no replay unless asked
+    assert client.transactions == [READ_ONLY] * 6
+
+
+def test_a_commit_stored_while_its_answer_was_lost_is_settled_through_the_client_by_one_reading():
+    db = approved()
+    client, store = memory_store(db)
+    client.lost = ["applied"]
+    result = run(store.submit(raw(db.ask("change", ops=[design("shared.build", "큰 키")])), root=db.root, by=OWNER))
+    assert (result.outcome, result.detail, result.attempts) == ("written", {"found": "its request record", "notes": "not kept"}, 1)
+    assert client.transactions == [READ_ONLY, WRITE, READ_ONLY]  # the settling reading settles it: no reading after it
+    assert P.versions.history_errors(db.history()) == []
+    # not applied: the settling reading finds neither its record nor what it would create; the next attempt writes it
+    db = approved()
+    client, store = memory_store(db)
+    client.lost = ["not applied"]
+    result = run(store.submit(raw(db.ask("change", ops=[design("shared.build", "큰 키")])), root=db.root, by=OWNER))
+    assert (result.outcome, result.detail, result.attempts) == ("written", {}, 2)
+    assert client.transactions == [READ_ONLY, WRITE, READ_ONLY, READ_ONLY, WRITE]
+    assert P.versions.history_errors(db.history()) == []
+
+
+def test_a_write_transaction_through_the_client_stages_nothing_when_a_document_changed():
+    db = approved()
+    client, store = memory_store(db)
+    planned = through_the_store(db, db.ask("change", ops=[design("shared.build", "큰 키")]))
+    before = S.written_over(S.snapshot_of(*as_read(db)[1:], None), db.root, KEY)
+    head = P.record_path(db.root, KEY)
+    kept = copy.deepcopy(db.docs)
+    db.docs[head] = {**db.docs[head], "meta": {**db.docs[head]["meta"], "work": 1}}  # another commit, after the plan
+    changed = copy.deepcopy(db.docs)
+    sent = []
+    with pytest.raises(S._Changed) as caught:
+        run(store._write(planned["writes"], before, sent))
+    assert caught.value.path == head and sent == [] and db.docs == changed  # nothing staged, nothing sent
+    db.docs.clear()
+    db.docs.update(kept)
+    run(store._write(planned["writes"], before, sent))
+    assert len(sent) == 1 and db.docs == {**kept, **{w["path"]: w["data"] for w in planned["writes"]}}
+
+
+def test_the_end_of_an_abandoned_operation_is_taken_whatever_it_was():
+    import gc
+
+    async def main():
+        loop = asyncio.get_running_loop()
+        reported = []
+        loop.set_exception_handler(lambda _, context: reported.append(context["message"]))
+        cancelled, failed, answered = loop.create_future(), loop.create_future(), loop.create_future()
+        cancelled.cancel()
+        failed.set_exception(RuntimeError("the rollback failed"))
+        answered.set_result("an answer")
+        for task in (cancelled, failed, answered):
+            S._consume(task)  # never raises, whatever the end
+        del cancelled, failed, answered, task
+        gc.collect()
+        return reported
+
+    assert run(main()) == []  # the failed one's error was taken: nothing is reported as never retrieved
+
+
+def test_an_operation_abandoned_at_its_time_or_cancelled_has_its_end_taken(monkeypatch):
+    taken, real = [], S._consume
+    monkeypatch.setattr(S, "_consume", lambda task: (taken.append(task), real(task))[1])
+
+    async def fails_when_cancelled():
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            raise RuntimeError("its rollback failed") from None
+
+    async def main():
+        with pytest.raises(S.StoreTimeout):
+            await S.bounded(fails_when_cancelled, 0.01)  # it never answers: abandoned at its time
+        outer = asyncio.ensure_future(S.bounded(fails_when_cancelled, 30))
+        for _ in range(3):
+            await asyncio.sleep(0)
+        outer.cancel()  # the request is cancelled while the operation runs
+        with pytest.raises(asyncio.CancelledError):
+            await outer
+        for _ in range(10):
+            await asyncio.sleep(0)
+        return [type(task.exception()).__name__ for task in taken]
+
+    assert run(main()) == ["RuntimeError", "RuntimeError"]
+
+
+def test_a_root_the_planner_refuses_is_refused_before_anything_is_read():
+    loop = Loop(approved(), committed)
+    result = run(loop.store.submit(raw(change(loop)), root="nowhere", by=OWNER))
+    assert (result.outcome, result.code, result.attempts, loop.reads) == ("refused", "ADDRESS", 0, 1)
+
+
+def test_a_plain_refusal_is_not_logged_as_an_error(caplog):
+    loop = Loop(approved(), committed)
+    caplog.clear()
+    result = run(loop.submit(loop.db.ask("change", ops=[design("shared.build", "큰 키")], decisions=1)))
+    assert (result.outcome, result.code) == ("refused", "STALE")
+    assert [r for r in caplog.records if r.levelname == "ERROR"] == []  # only a defect or a broken history is
+
+
+def test_collisions_until_the_attempts_run_out_keep_what_the_last_one_said():
+    def write(loop, writes, sent):
+        raise S._Changed(writes[0]["path"])
+
+    loop = Loop(approved(), write, draw=lambda a, b: 0.0)
+    request = change(loop)
+    first = through_the_store(loop.db, request)["writes"][0]["path"]
+    result = run(loop.submit(request))
+    assert (result.outcome, result.code, result.detail, result.attempts) == ("busy", "COLLIDED", {"path": first, "written": False}, 8)
+
+
+def test_a_commit_in_doubt_after_the_sdks_attempts_ran_out_is_named_by_its_cause():
+    exhausted = chained(ValueError(f"{S._RETRIES_EXHAUSTED}1 attempts."), cause=gexc.Aborted("x"))
+    loop = Loop(approved(), sent_then(exhausted), draw=lambda a, b: 0.0)
+    result = run(loop.submit(change(loop)))
+    assert (result.outcome, result.code, result.detail, result.attempts) == (
+        "busy", "IN_DOUBT", {"written": "unknown", "commit": "Aborted", "then": "Aborted"}, 8)
+
+
+def test_the_time_of_a_request_is_counted_from_its_start_on_any_clock():
+    clock = [1000.0]
+    store = S.Rc3Step3Store(object(), monotonic=lambda: clock[0])
+    assert store._limit(1000.0) == 10.0
+    clock[0] = 1035.0
+    assert store._limit(1000.0) == 5.0
+    tries = []
+
+    def write(loop, writes, sent):
+        tries.append(True)
+        if len(tries) == 1:
+            raise S._Changed(writes[0]["path"])
+        committed(loop, writes, sent)
+
+    loop = Loop(approved(), write)
+    loop.clock = 1000.0  # a monotonic clock is anywhere when the request starts
+    result = run(loop.submit(change(loop)))
+    assert (result.outcome, result.attempts, loop.waits, loop.clock) == ("written", 2, [2.0], 1002.0)
+
+
+def test_a_store_given_only_its_client_uses_the_servers_clock():
+    loop = Loop(approved(), committed)
+    loop.store = S.Rc3Step3Store(object())
+    loop.store._snapshot, loop.store._write, loop.store._read_now = loop.snapshot, loop.write, loop.read_now
+    request = change(loop)
+    assert run(loop.submit(request)).outcome == "written"
+    assert facts.is_time(_record_at(loop.db.docs[P.request_path(loop.db.root, KEY, request["requestId"])]))
+    with pytest.raises(ValueError):
+        S.Rc3Step3Store(None)
+
+
+def test_what_is_read_and_what_is_in_doubt_cannot_be_changed_afterwards():
+    import dataclasses
+    empty = S.snapshot_of(None, [], [], None)
+    for value, name in ((empty, "repeat"), (S.record_read(empty), "exists"), (S.Doubt("Aborted", None, frozenset()), "cause")):
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            setattr(value, name, "changed")
+
+
+def test_a_result_says_nothing_it_was_not_given():
+    assert S.StoreResult("busy") == S.StoreResult("busy", answer=None, code=None, detail={}, notes=[], defect=False, attempts=0)
+    refused = S.result_of_refusal(P.PlanError("STALE", "x"), 0)
+    assert (refused.answer, refused.attempts) == (None, 0)
+
+
+def test_the_stores_codes_and_its_defects_read_as_the_planners_refusals():
+    assert (S.NOT_IN_PHASE, S.STORE_WRITES, S.STORE_SHAPE, S.COLLIDED, S.FIRESTORE_REFUSED, S.IN_DOUBT) == (
+        "NOT_IN_PHASE", "STORE_WRITES", "STORE_SHAPE", "COLLIDED", "FIRESTORE_REFUSED", "IN_DOUBT")
+    err = S.StoreDefect("STORE_SHAPE", "a value Firestore would refuse", where="doc.n")
+    assert (err.code, err.detail) == ("STORE_SHAPE", {"where": "doc.n"})
+    assert str(err) == str(P.PlanError("STORE_SHAPE", "a value Firestore would refuse")) == "STORE_SHAPE: a value Firestore would refuse"
+
+
+def test_what_is_wrong_with_a_plans_writes_is_said_exactly():
+    db, request, planned = planned_change()
+    writes = planned["writes"]
+    n, head = len(writes), P.record_path(db.root, KEY)
+    h = next(i for i, w in enumerate(writes) if w["path"] == head)
+    d = next(i for i, w in enumerate(writes) if "/decisions/" in w["path"])
+    a = next(i for i, w in enumerate(writes) if "/requests/" in w["path"])
+    at = lambda i, **given: [{**w, **given} if j == i else w for j, w in enumerate(writes)]  # noqa: E731
+    without = lambda i: [w for j, w in enumerate(writes) if j != i]  # noqa: E731
+    cases = {
+        "nothing": ([], ["a plan writes its record's documents"]),
+        "no list": ({"writes": writes}, ["a plan writes its record's documents"]),
+        "not a write": ([*writes, "x"], [f"writes[{n}]: not a write"]),
+        "a write with more": ([*writes, {**writes[h], "merge": True}], [f"writes[{n}]: not a write"]),
+        "elsewhere": ([*writes, {"op": "set", "path": "projects/p1/chapter/data", "data": {}}],
+                      [f"writes[{n}]: not one of this record's documents"]),
+        "no path": ([*writes, {"op": "set", "path": None, "data": {}}], [f"writes[{n}]: not one of this record's documents"]),
+        "an update": (at(h, op="update"), [f"writes[{h}]: 'update' is neither a create nor a set"]),
+        "written twice": ([*writes, copy.deepcopy(writes[h])], [f"writes[{n}]: {head} is written twice"]),
+        "an entry written over": (at(d, op="set"), [f"writes[{d}]: {writes[d]['path']} is created, never written over"]),
+        "a request written over": (at(a, op="set"), [f"writes[{a}]: {writes[a]['path']} is created, never written over",
+                                                     "the request is recorded with what it wrote"]),
+        "not the store's form": (at(h, data=writes[h]["data"]["doc"]), [f"writes[{h}]: not in the store's form"]),
+        "a nested array": (at(h, data=P.wrap({"x": [[1]]})), [f"writes[{h}].doc.x[0]: an array directly inside an array"]),
+        "no head": (without(h), ["the record's head is not written"]),
+        "no entry": (without(d), ["a plan adds one entry to the log"]),
+        "two entries": ([*writes, {**writes[d], "path": P.decision_path(db.root, KEY, 99)}], ["a plan adds one entry to the log"]),
+        "no request record": (without(a), ["the request is recorded with what it wrote", "a plan records one request"]),
+        "two requests": ([*writes, {**writes[a], "path": P.request_path(db.root, KEY, "request_two_")}], ["a plan records one request"]),
+    }
+    for name, (ws, errors) in cases.items():
+        assert S.write_errors(ws, root=db.root, key=KEY, request_id=request["requestId"]) == errors, name
+
+
+def test_what_firestore_would_refuse_is_said_exactly_and_where():
+    cases = {
+        "a name that is no word": ({"doc": {1: 1}}, ["doc: a field name is a word"]),
+        "a reserved name": ({"doc": {"a": {"__x__": 1}}}, ["doc.a: a field name of the form __…__"]),
+        "a reserved name, at the top": ({"__doc__": {}}, ["a field name of the form __…__"]),
+        "a name with a surrogate": ({"doc": {"\udc00": 1}}, ["doc: a field name is UTF-8"]),
+        "a name too long": ({"doc": {"x" * 1501: 1}}, ["doc: a field name of 1501 bytes"]),
+        "beyond 64 bits": ({"doc": {"n": 2**63}}, ["doc.n: an integer beyond 64 bits"]),
+        "not a number": ({"doc": {"n": math.nan}}, ["doc.n: a number JSON cannot hold"]),
+        "bytes": ({"doc": {"b": b"x"}}, ["doc.b: a bytes, which the store does not write"]),
+        "a lone surrogate": ({"doc": {"s": "\ud800"}}, ["doc.s: a text that is not UTF-8"]),
+        "an array in an array, deeper": ({"doc": {"a": [{"b": [1, [2]]}]}}, ["doc.a[0].b[1]: an array directly inside an array"]),
+        "an array at the top": ({"a": [1, {"b": 2}]}, []),
+        "an array in an array at the top": ({"a": [[1]]}, ["a[0]: an array directly inside an array"]),
+    }
+    for name, (data, errors) in cases.items():
+        assert S.firestore_value_errors(data) == errors, name
+
+
+def test_once_twenty_errors_are_found_nothing_more_is_looked_at():
+    looked = []
+
+    class Watched(str):
+        def encode(self, *args, **kwargs):
+            looked.append(True)
+            return str.encode(self, *args, **kwargs)
+
+    assert S.firestore_value_errors({"doc": {"z": Watched("v")}}) == [] and looked == [True]  # a text is looked at
+    looked.clear()
+    many = {"doc": {**{f"k{i}": [[1]] for i in range(S._MOST_ERRORS)}, "z": Watched("v")}}
+    assert len(S.firestore_value_errors(many)) == S._MOST_ERRORS and looked == []
+
+
+def test_what_a_document_at_the_wrong_address_holds_is_said_exactly():
+    db = approved()
+    _, head, versions_read, decisions_read = as_read(db)
+    for item, error in ((("000097", "x"), "decisions/000097: holds n None"),
+                        (("000098", {"doc": {}, "meta": {"rules": 1}}), "decisions/000098: holds n None"),
+                        (("000096", {"doc": {"n": "000096"}, "meta": {"rules": 1}}), "decisions/000096: holds n str"),
+                        (("000095", {"doc": {"n": 95.0}, "meta": {"rules": 1}}), "decisions/000095: holds n 95.0"),
+                        (("000001", {"doc": {"n": True}, "meta": {"rules": 1}}), "decisions/000001: holds n True")):
+        assert S.snapshot_of(head, versions_read, [*decisions_read, item], None).errors == [error], item
+
+
+def test_same_answers_true_or_false():
+    assert S.same(1, 1.0) is False and S.same({"a": 1}, {"b": 1}) is False and S.same([1], [1, 2]) is False
+    assert S.same({"a": [1]}, {"a": [1]}) is True
+
+
+def test_an_unreadable_record_is_not_said_to_be_newer_and_is_not_replayed():
+    db = approved()
+    _, head, versions_read, decisions_read = as_read(db)
+    for bad in ({"doc": head["doc"]}, {**head, "updatedAt": 1}):
+        for replay in (False, True):
+            read = S.record_read(S.snapshot_of(bad, versions_read, decisions_read, None), replay=replay)
+            assert (read.exists, read.history, read.newer_rules, read.seal_errors, read.history_errors) == (True, None, False, [], None)
+
+
+def test_firestores_refusal_is_named_with_its_message_cut_short():
+    refused = S.result_of_ending(gexc.InvalidArgument("too big"), 1)
+    assert refused.detail == {"error": "InvalidArgument", "message": "400 too big"}
+    long = S.result_of_ending(gexc.PermissionDenied("x" * 600), 1)
+    assert long.detail == {"error": "PermissionDenied", "message": str(gexc.PermissionDenied("x" * 600))[:500]}
+    assert len(long.detail["message"]) == 500
+
+
+def test_a_wait_is_never_longer_than_the_time_left_even_under_a_second():
+    assert S.wait_before(2, 0.5, lambda a, b: b) == 0.5 and S.wait_before(2, 1.0, lambda a, b: b) == 1.0

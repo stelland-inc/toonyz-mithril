@@ -3199,3 +3199,133 @@ def test_case_25_a_history_made_with_limits_is_the_one_made_without():
             result = versions.discard(alone, version=2, decisions=n - 1, owner_id=OWNER_ID, links=[], **said)
         alone = versions.applied(alone, result)
         assert db.history() == alone and versions.history_errors(alone) == []
+
+
+# --- what an answer names, exactly (M1-6 phase-end mutation evidence) ---------------------------------
+
+
+def test_an_address_that_is_refused_names_what_it_is_not():
+    """``detail["what"]`` reaches the store's answer (``StoreResult.detail``): each address names the part that is wrong."""
+    what = lambda call, *args: refused(call, *args).detail  # noqa: E731
+    assert what(store.from_series, "users/u1") == {"what": "root"} == what(store.record_path, "users/u1", KEY)
+    assert what(store.record_path, PROJECT, "a b") == {"what": "record key"} == what(store.link_path, "projects/p1", "a b")
+    assert what(store.version_path, PROJECT, KEY, 0) == {"what": "number"} == what(store.decision_path, PROJECT, KEY, 10**6)
+    assert what(store.request_path, PROJECT, KEY, "short") == {"what": "request ID"}
+    assert what(store.confirm_request_path, "projects/p1", KEY, "short") == {"what": "request ID"}
+    for plain in ("series/s1", "projects/p1/parts/2", "p1"):  # a plain string, and no place of an episode
+        assert what(store.link_path, plain, KEY) == {"what": "place of an episode"} == what(store.episode_of, plain)
+
+
+def test_a_request_that_is_refused_names_its_wrong_field():
+    db = approved()
+    request = db.ask("change", ops=[design("shared.eyes", "갈색")])
+    assert refused(db.plan, {**request, "requestId": "short"}).detail == {"what": "request ID"}
+    assert refused(db.plan, {**request, "recordKey": "a/b"}).detail == {"what": "record key"}
+    assert refused(store.read_request, json.dumps({**request, "requestId": "short"}).encode()).detail == {"what": "request ID"}
+    # the request's own check names the key (the test's Db.plan reads the record first, and record_path names it too)
+    assert refused(store.read_request, json.dumps({**request, "recordKey": "a/b"}).encode()).detail == {"what": "record key"}
+    # what is no field of a request is named by itself, or, when it is no word, by what it is
+    assert refused(db.plan, {**request, "extra": 1}).detail == {"missing": [], "unknown": ["extra"]}
+    assert refused(db.plan, {**request, 7: 1}).detail == {"missing": [], "unknown": ["int"]}
+    without = {k: v for k, v in request.items() if k != "reason"}
+    assert refused(db.plan, {**without, 7: 1, (1, 2): 2}).detail == {"missing": ["reason"], "unknown": ["int", "tuple"]}
+    err = refused(db.plan, request, by="owner:" + words(195))
+    assert (err.code, err.detail) == ("TOO_LONG", {"field": "by", "limit": 200, "value": 201, "name": "word"})
+    err = refused(db.plan, db.ask("change", ops=[design("shared.eyes", "갈색")], decisions=0))
+    assert (err.code, err.detail) == ("STALE", {"decisions": db.history()["head"]["decisions"]}) and err.detail["decisions"] == 2
+
+
+def test_an_episode_named_where_none_belongs_or_missing_where_one_does_is_named():
+    db, link = series_record()
+    err = refused(db.plan, db.ask("discard", version=1), episode_root="projects/p1", episode="p1")  # a place, and no confirmation
+    assert (err.code, err.detail) == ("ADDRESS", {"what": "episode"})
+    err = refused(confirm, db, link, episode_root=None, episode=None)  # a confirmation, and no place
+    assert (err.code, err.detail) == ("ADDRESS", {"what": "episode"})
+
+
+def test_a_notice_names_its_line_and_its_value():
+    db = made()
+    db.change(design("shared.eyes", "갈색"))
+    planned = db.plan(db.ask("approve"), limits=replace(LIMITS, work_note=0))
+    work = planned["writes"][0]["data"]["meta"]["work"]
+    assert work > 0 and planned["notes"] == [{"code": "WORK_NOTE", "limit": 0, "value": work}]
+    assert store._notes("approve", 100_001, 12 * MB + 1, LIMITS) == [
+        {"code": "WORK_NOTE", "limit": 15_000, "value": 100_001}, {"code": "WORK_CLOSING", "limit": 100_000, "value": 100_001},
+        {"code": "HISTORY_CLOSING", "limit": 12 * MB, "value": 12 * MB + 1}]
+
+
+def test_whether_is_answered_true_or_false():
+    """``is_store_path`` and ``settles`` say whether: a bool, and never anything else that only looks false."""
+    for path in (None, 5, b"projects/p1/rc3Characters/chr_1", "elsewhere"):
+        for episode_root in (None, "projects/p1"):
+            assert store.is_store_path(path, root=PROJECT, key=KEY, episode_root=episode_root) is False, path
+    assert store.is_store_path(store.record_path(PROJECT, KEY), root=PROJECT, key=KEY, episode_root=None) is True
+    db = conflicted()
+    now = state_of(db)
+    ask = lambda *ops: db.ask("change", ops=list(ops))  # noqa: E731
+    assert store.settles(ask(*CHOOSE), OWNER, OWNER_ID, *now) is True
+    assert store.settles({**ask(*CHOOSE), "kind": "approve"}, OWNER, OWNER_ID, *now) is False  # no change
+    assert store.settles(ask(*CHOOSE), MODEL, OWNER_ID, *now) is False  # not the owner
+    assert store.settles(ask(design("shared.build", "큰 키")), OWNER, OWNER_ID, *now) is False  # no settling operation
+    assert store.settles(ask(op("choose", where="nowhere.at_all", reason="r")), OWNER, OWNER_ID, *now) is False  # no conflict there
+    assert store.settles(ask(op("choose", where="shared.skin", reason="r")), OWNER, OWNER_ID, *now) is False
+    assert store.settles(ask(), OWNER, OWNER_ID, *now) is False  # nothing settled
+    again = made()  # a settle that opened a version, discarded: not once more before an approval
+    again.change(state("shared.eyes", "갈색", "갈색 머리"), state("shared.eyes", "검은색", "검은 머리", "ep2"), by=MODEL)
+    again.do("approve")
+    again.change(*CHOOSE)
+    again.do("discard")
+    assert again.history()["head"]["pendingVersion"] is None
+    assert store.settles(again.ask("change", ops=CHOOSE), OWNER, OWNER_ID, *state_of(again)) is False
+
+
+def test_the_lists_of_a_record_are_counted_and_nothing_else():
+    db = approved()
+    db.change(design("shared.eyes", "갈색"), suggest("shared.marks[+]", "점"), design("states.st_adult.eyes", "검은색"))
+    content = db.content()
+    assert isinstance(content["shared"]["eyes"], dict) and isinstance(content["states"][0]["appearance"]["eyes"], dict)
+    assert store.counts(content) == {"states": 2, "visibility": 0, "names.aliases": 0, "behaviour.personality": 0,
+                                     "behaviour.speech": 0, "shared.marks": 1}
+
+
+def test_what_is_no_word_in_a_link_is_never_counted_as_one():
+    """Whatever the line of a word is, an entry that is no object, or names no ID, has no word that is too long."""
+    for line in (0, -1):
+        lowered = replace(LIMITS, word=line)
+        assert store.link_errors({"ids": [1, None, "C_A", {}, {"id": 5}]}, lowered) == []
+        assert store.link_errors({"ids": [1, {"id": "C"}]}, lowered) == [f"ids[1].id: 1 of {line}"]
+
+
+def test_the_size_of_a_history_is_asked_after_the_change_is_planned():
+    """Before a change is planned only its work and its entries are asked; its size, and so the value a refusal names, comes
+    from the documents it writes. A change M1-3 refuses is refused by M1-3's rule."""
+    db = approved()
+    for by, change in ((OWNER, design("shared.eyes", "갈색")), (MODEL, suggest("shared.eyes", "갈색"))):
+        request = db.ask("change", ops=[change])
+        size = store.history_size(PROJECT, KEY, db.read(), db.plan(request, by=by)["writes"][:-1])
+        lowered = replace(LIMITS, history=0, history_machine=0)
+        err = refused(db.plan, request, by=by, limits=lowered)
+        assert (err.code, err.detail) == ("HISTORY_SIZE", {"limit": 0, "value": size}) and size > 1
+        assert code(db.plan, db.ask("change", ops=[{"op": "nonsense"}]), by=by, limits=lowered) == "OPERATION"
+
+
+def test_the_room_of_a_record_is_refused_at_its_first_line_and_only_beyond_it():
+    """``_require_room``: nothing within the lines, else the first one gone beyond (work, then size, then entries)."""
+    assert store._require_room(MODEL, 25_000, 6 * MB, 900, LIMITS) is None
+    assert store._require_room(OWNER, 60_000, 10 * MB, 1000, LIMITS) is None
+    for by, values, expected in ((MODEL, (25_001, 6 * MB + 1, 901), ("WORK", 25_000, 25_001)),
+                                 (MODEL, (0, 6 * MB + 1, 901), ("HISTORY_SIZE", 6 * MB, 6 * MB + 1)),
+                                 (OWNER, (0, 0, 1001), ("ENTRIES", 1000, 1001))):
+        err = refused(store._require_room, by, *values, LIMITS)
+        assert (err.code, err.detail["limit"], err.detail["value"]) == expected
+
+
+def test_a_confirmation_is_held_to_firestores_size_alone_as_every_closing_is():
+    """What closes is held to Firestore's limit of bytes only; the line of fields with room for what follows is a settle's.
+    A confirmation writes its link's ``meta`` as it was read, however many fields it holds."""
+    db, _ = series_record()
+    link = store.wrap(records.new_link(KEY), pad=[0] * (store.FIRESTORE_FIELDS + 1))
+    planned = confirm(db, link)
+    written = next(w for w in planned["writes"] if w["path"] == "projects/p1/rc3Links/chr_1")
+    assert planned["outcome"] == "write" and store.leaves(written["data"]) > store.FIRESTORE_FIELDS
+    assert store.document_size(written["path"], written["data"]) < store.FIRESTORE_DOCUMENT - KB
