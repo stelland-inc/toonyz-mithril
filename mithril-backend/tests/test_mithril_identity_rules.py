@@ -1,9 +1,9 @@
 """Default-ON blocker B, in Firestore: may a client forge a session, an admin, or the owner of a project or a series, or
 read the sessions and the password hashes?
 
-The deployed Firestore rules are not in this repository. Like ``tests/test_rc3_source_binding_rules.py`` (whose parser,
-which fails closed on rules it cannot read, and whose emulator helpers this file reuses), this file checks a rules file
-in two ways, and a deployed rules file must pass both:
+The deployed Firestore rules are not in this repository (``tests/deployed_rules.py`` says where they come from). Like
+``tests/test_rc3_source_binding_rules.py`` (whose parser, which fails closed on rules it cannot read, and whose emulator
+helpers this file reuses), this file checks a rules file in two ways, and a deployed rules file must pass both:
 
 1. **Statically (``identity_violations``).**
    - Every ``allow`` under a ``match`` that can cover ``mithrilSessions/{id}`` or ``mithrilUsers/{id}`` (literal
@@ -38,7 +38,9 @@ in two ways, and a deployed rules file must pass both:
 unauthenticated client SDK as the browser (``docs/audit/m1-identity-foundation/m1-u3-default-on-blockers-2026-11-27/
 IDENTITY_AND_FIRESTORE_WRITE_MAP.md``), so the deployed rules must let an anonymous client do the same, or login would
 not work. This check is the acceptance test of the identity migration (``M1_U3_DEFAULT_ON_BLOCKERS_2026-11-27.md``,
-section 2), not something to make pass by loosening it.
+section 2), not something to make pass by loosening it. The rules come from ``tests/deployed_rules.py``: the export
+``RC3_FIRESTORE_RULES_FILE`` names, otherwise the pinned snapshot outside the repository. The check is the same on
+either, and it is never skipped or marked as expected to fail.
 
     FIRESTORE_EMULATOR_HOST=127.0.0.1:8096 RC3_FIRESTORE_RULES_FILE=/path/to/deployed.rules \\
         python -m pytest -q -rs tests/test_mithril_identity_rules.py
@@ -48,15 +50,14 @@ from __future__ import annotations
 
 import re
 import uuid
-from pathlib import Path
 
 import pytest
 
+from tests.deployed_rules import deployed_rules, report_source
 from tests.test_rc3_source_binding_rules import (
     _HEAD,
     _TAIL,
     CALLERS,
-    RULES_FILE,
     UnreadableRulesError,
     _allows,
     _call,
@@ -306,10 +307,9 @@ def _attempt_all(docs: str, name: str, tokens: dict, reset: dict, allowed: list[
 
 
 @emulator
-def test_the_deployed_rules_protect_identity():
-    if not RULES_FILE:
-        pytest.skip("the deployed Firestore rules are not in this repository: export them and set RC3_FIRESTORE_RULES_FILE")
-    rules = Path(RULES_FILE).read_text(encoding="utf-8")
+def test_the_deployed_rules_protect_identity(record_property, capsys):
+    rules, source = deployed_rules()
+    report_source(source, record_property, capsys)
     assert identity_violations(rules) == []
     assert identity_attempts_allowed(rules) == []
 

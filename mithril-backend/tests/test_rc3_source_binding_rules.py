@@ -31,9 +31,10 @@ what it cannot.
 
 Tests:
 
-- ``test_the_deployed_rules_refuse_every_client_write``: the real check, on the rules file named by
-  ``RC3_FIRESTORE_RULES_FILE``, an export of the rules deployed to the project. It is skipped while there is none, so a
-  skip proves nothing about the deployed rules.
+- ``test_the_deployed_rules_refuse_every_client_write``: the real check, on the deployed rules (``tests/deployed_rules.py``):
+  the file named by ``RC3_FIRESTORE_RULES_FILE`` (an export of the rules deployed now) when it is set, otherwise the
+  pinned snapshot of rules R1 outside the repository (deployed to the Sandbox on 2026-11-27 at 18:29 WIB; SHA-256
+  pinned). It prints which, and fails when neither is there.
 - The rest are both checks on made-up rule sets (``FIXTURES``). These are **test fixtures only, not a proposal and not
   the deployed rules**:
   - open;
@@ -57,13 +58,13 @@ import json
 import os
 import re
 import uuid
-from pathlib import Path
 
 import pytest
 
+from tests.deployed_rules import deployed_rules, report_source
+
 HOST = os.environ.get("FIRESTORE_EMULATOR_HOST", "")
 LOCAL = HOST.rsplit(":", 1)[0] in ("localhost", "127.0.0.1", "[::1]")
-RULES_FILE = os.environ.get("RC3_FIRESTORE_RULES_FILE", "")
 emulator = pytest.mark.skipif(not LOCAL, reason="no local Firestore emulator (FIRESTORE_EMULATOR_HOST)")
 
 
@@ -438,10 +439,9 @@ def client_writes_allowed(rules: str) -> list[str]:
 
 
 @emulator
-def test_the_deployed_rules_refuse_every_client_write():
-    if not RULES_FILE:
-        pytest.skip("the deployed Firestore rules are not in this repository: export them and set RC3_FIRESTORE_RULES_FILE")
-    rules = Path(RULES_FILE).read_text(encoding="utf-8")
+def test_the_deployed_rules_refuse_every_client_write(record_property, capsys):
+    rules, source = deployed_rules()
+    report_source(source, record_property, capsys)
     assert static_violations(rules) == []
     assert client_writes_allowed(rules) == []
 

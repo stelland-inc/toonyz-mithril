@@ -8,13 +8,15 @@ from __future__ import annotations
 import ast
 import asyncio
 import copy
+import functools
+import gc
 import inspect
 import json
 import math
 import re
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Executor, Future, ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -1683,22 +1685,37 @@ LINES_19 = ["document 500 KB, a machine", "document 700 KB, a person", "fields 1
             "entries 900, a machine", "entries 1,000, a person", "work 25,000, a machine", "work 60,000, a person"]
 
 
+CASE_19_WORST_S = 0.25  # the ceiling on the single latest wake-up (smoke test; set 2026-11-29, packet step note G-3)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("line", LINES_19)
 def test_case_19_the_loop_keeps_answering_while_a_plan_at_a_line_runs(line):
-    """Case 19, functional (numbers only on the backend's machine, step 2.7; these are this Mac's, not representative). The
-    request is planned in full at the line and written, and meanwhile a coroutine on the same loop that asks to wake every
-    5 ms is answered all along: its latest wake-up is a small part of the plan's time, where a plan on the loop (the next
-    test) holds it for as long as the plan."""
+    """Case 19 in real time, a smoke test (numbers only on the backend's machine, step 2.7; these are this Mac's, not
+    representative). The property itself is proven on no clock by
+    ``test_case_19_on_no_clock_the_loop_has_control_at_every_await_while_a_request_is_pending``. The request is planned in
+    full at the line and written, and meanwhile a coroutine on the same loop that asks to wake every 5 ms is answered all
+    along. Its wake-ups (p95) are a small part of the plan's time, under the bound of step 2.6, where a plan on the loop
+    (the next test) holds it for as long as the plan. Its single latest wake-up stays under ``CASE_19_WORST_S``, so a call
+    that blocks the loop still fails here. The collector is off during the measured window only, so its pauses are not
+    counted against the Store."""
     db, request, by = _at_a_line(line)
     loop = Loop(db, committed)
-    result, took, late = run(beating_while(loop.submit(request, by=by)))
+    was_on = gc.isenabled()
+    gc.collect()
+    gc.disable()
+    try:
+        result, took, late = run(beating_while(loop.submit(request, by=by)))
+    finally:
+        if was_on:
+            gc.enable()
     assert result.outcome == "written", (line, result)
     late.sort()
     p95 = late[int(0.95 * (len(late) - 1))]
     print(f"\n[case 19] {line}: planned and written in {took:.2f} s; {len(late)} wake-ups, latest {late[-1] * 1000:.0f} ms, "
           f"p95 {p95 * 1000:.0f} ms (this Mac: not representative)")
-    assert late[-1] < max(0.1, took / 3), (line, took, late[-1])  # (the document lines plan fast: bytes do not bound time)
+    assert p95 < max(0.1, took / 3), (line, took, p95)  # (the document lines plan fast: bytes do not bound time)
+    assert late[-1] < CASE_19_WORST_S, (line, took, late[-1])
     assert len(late) >= took / 0.05  # it kept waking throughout, not only before and after
 
 
@@ -1716,6 +1733,111 @@ def test_case_19_the_control_a_plan_made_on_the_loop_holds_it_for_as_long():
     assert planned["outcome"] == "write" and took > 0.2
     print(f"\n[case 19] control, planned on the loop in {took:.2f} s: latest wake-up {max(late) * 1000:.0f} ms late")
     assert max(late) >= 0.8 * took
+
+
+class HeldThreads(Executor):
+    """Planning threads the test holds (case 19, on no clock). A plan handed over is kept, not begun, until the test lets
+    it go; then it runs in a thread of its own. A watchdog lets it go after ``WATCHDOG_S`` whatever happens, so a loop
+    that blocks waiting for it ends the test in a failure, not a hang (the test checks who let it go)."""
+
+    WATCHDOG_S = 5.0
+
+    def __init__(self, on_submit=lambda: None):
+        self.held, self.ran_on, self._on_submit, self._lock = [], [], on_submit, threading.Lock()
+
+    def submit(self, fn, /, *args, **kwargs):
+        self._on_submit()
+        job = {"work": functools.partial(fn, *args, **kwargs), "future": Future(), "by": None}
+        job["timer"] = threading.Timer(self.WATCHDOG_S, self.let_go, (job, "the watchdog"))
+        job["timer"].daemon = True
+        with self._lock:
+            self.held.append(job)
+        job["timer"].start()
+        return job["future"]
+
+    def let_go(self, job, by="the test"):
+        with self._lock:
+            if job["by"] is not None:
+                return
+            job["by"] = by
+        job["timer"].cancel()
+
+        def work():
+            self.ran_on.append(threading.get_ident())
+            try:
+                job["future"].set_result(job["work"]())
+            except BaseException as exc:  # noqa: BLE001 - handed back to the caller, as an executor does
+                job["future"].set_exception(exc)
+
+        threading.Thread(target=work, daemon=True).start()
+
+
+def test_case_19_on_no_clock_the_loop_has_control_at_every_await_while_a_request_is_pending(monkeypatch):
+    """Case 19, exactly (the property of step 2.6; the real-time test above is its smoke test). While one request is
+    pending in the Store, a coroutine on the same loop that only yields is run between every two steps of the request:
+    its read, the hand-over of its plan to the planning threads, and its write. The plan is held by the test for 100 turns
+    of the loop: the request is still pending and the loop goes on answering all that time. Nothing in the Store waits
+    with ``time.sleep`` on the loop's thread, and the plan runs on another thread."""
+    loop_thread, blocking, real_sleep = threading.get_ident(), [], time.sleep
+
+    def watched_sleep(seconds):
+        if threading.get_ident() == loop_thread:
+            blocking.append(seconds)
+        real_sleep(seconds)
+
+    monkeypatch.setattr(time, "sleep", watched_sleep)
+    turns, seen = [0], []
+    threads = HeldThreads(on_submit=lambda: seen.append(("plan", turns[0])))
+    loop = Loop(approved(), committed)
+    loop.store._planning = threads
+    read, write = loop.store._snapshot, loop.store._write
+
+    async def seen_read(*args, **kwargs):
+        seen.append(("read", turns[0]))
+        return await read(*args, **kwargs)
+
+    async def seen_write(*args, **kwargs):
+        seen.append(("write", turns[0]))
+        return await write(*args, **kwargs)
+
+    loop.store._snapshot, loop.store._write = seen_read, seen_write
+
+    async def scenario():
+        stop = []
+
+        async def yielding():
+            while not stop:
+                turns[0] += 1
+                await asyncio.sleep(0)
+
+        ticking = asyncio.create_task(yielding())
+        await asyncio.sleep(0)
+        began = turns[0]
+        pending = asyncio.create_task(loop.submit(change(loop)))
+        for _ in range(1000):
+            if threads.held:
+                break
+            await asyncio.sleep(0)
+        assert threads.held, "the plan was never handed to the planning threads"
+        held_at = turns[0]
+        for _ in range(100):
+            await asyncio.sleep(0)
+        held = (pending.done(), turns[0] - held_at)
+        threads.let_go(threads.held[0])
+        result = await pending
+        stop.append(True)
+        await ticking
+        return began, held, result, turns[0]
+
+    began, held, result, ended = run(scenario())
+    assert result.outcome == "written", result
+    assert held == (False, 100)  # pending all the while, and the loop answered every turn
+    assert [job["by"] for job in threads.held] == ["the test"]  # one plan, let go by the test, not by the watchdog
+    assert threads.ran_on and loop_thread not in threads.ran_on
+    assert blocking == []
+    assert [what for what, _ in seen] == ["read", "plan", "write"]
+    at = [began, *(turn for _, turn in seen), ended]
+    assert all(a < b for a, b in zip(at, at[1:])), (seen, began, ended)  # the loop ran between every two steps
 
 
 
