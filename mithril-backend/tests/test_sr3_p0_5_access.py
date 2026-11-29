@@ -359,6 +359,18 @@ async def test_the_series_owner_is_read_on_the_series_and_compared_exactly(world
 
 
 @pytest.mark.asyncio
+async def test_the_new_refusals_have_fixed_bodies_that_name_no_owner_and_echo_no_key(world):
+    """Phase gate GS-1 (review E-6.1): the series 403 and the story-key 422 are fixed bodies, word for word. They name
+    no owner and do not echo the key that was refused."""
+    key = "mithril/theirs/id-converter/source.txt"
+    series = await refused(access.require_series_access("s-theirs", OWNER))
+    assert series == {"code": "forbidden", "message": "Only the series' owner or an admin can do this"}
+    source = await refused(labeling.submit_character_labeling_job(label("mine", episode_text_s3_key=key), OWNER), 422)
+    assert source == {"code": "invalid_source", "message": "The episode text must be one of the project's own story files"}
+    assert key not in repr(source) and "u2" not in repr(series)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("series_id", [None, 7, ["s-mine"]])
 async def test_a_series_id_that_is_not_text_is_refused_without_a_read(world, series_id):
     """Phase gate GS-1: the series check reads nothing for an ID that is not text, whatever the reader would do."""
