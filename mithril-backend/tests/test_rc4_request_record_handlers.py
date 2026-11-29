@@ -498,3 +498,17 @@ def test_clip_references_follow_seedances_payload():
     unsent = SimpleNamespace(image_url="https://s.png", reference_image_urls=[], send_reference_audio=False,
                              reference_audio_url="https://a.mp3")
     assert [e["role"] for e in svc.clip_references(unsent, [], [])] == ["start"]
+
+
+def test_clip_references_edges_of_first_frame_mode_and_audio():
+    # First-frame mode sends the first and last frame only, whatever reference URLs the submit holds.
+    bound = SimpleNamespace(bind_frames=True, image_url="https://s.png", image_end_url=None,
+                            reference_image_urls=["https://r.png"])
+    assert [e["role"] for e in svc.clip_references(bound, [], [])] == ["start"]
+    # No send_reference_audio attribute: no audio, even with an audio address.
+    plain = SimpleNamespace(image_url="https://s.png", reference_image_urls=[], reference_audio_url="https://a.mp3")
+    assert [e["role"] for e in svc.clip_references(plain, [], [])] == ["start"]
+    # Audio requested but none given: nothing added, nothing refused.
+    none = SimpleNamespace(image_url="https://s.png", reference_image_urls=[], send_reference_audio=True,
+                           reference_audio_urls=[], reference_audio_url=None)
+    assert [e["role"] for e in svc.clip_references(none, [], [])] == ["start"]

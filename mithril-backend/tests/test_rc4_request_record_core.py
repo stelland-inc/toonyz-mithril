@@ -223,3 +223,10 @@ def test_compare_both_ways_and_never_a_pass_when_nothing_was_compared():
                                                                    {"assetId": "BG:L1", "kind": "missing"}]
     assert rr.NOT_COMPARED_ROLES == {"style_anchor", "start", "end", "text_card", "audio", "continuity",
                                      "previous_shot", "next_shot", "unknown"}
+
+
+def test_compare_ignores_an_unknown_key_beside_a_known_one():
+    """A keyframe asset with one known and one unknown picture key matches only on the known key."""
+    kf = _rec(_r("CHAR:P1", None), _r("CHAR:P1", "k"))
+    assert rr.compare(kf, _rec(_r("CHAR:P1", None)))["mismatches"] == [{"assetId": "CHAR:P1", "kind": "picture"}]
+    assert rr.compare(kf, _rec(_r("CHAR:P1", "k")))["mismatches"] == []

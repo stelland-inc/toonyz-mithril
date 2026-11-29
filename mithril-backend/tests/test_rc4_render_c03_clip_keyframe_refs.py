@@ -321,3 +321,8 @@ async def test_an_own_asset_the_keyframe_lacks_is_listed_not_counted(env):
     _submit, clip = await env.run(True)
     record = clip["keyframeRefs"]
     assert record["measured"] is True and record["mismatches"] == [] and record["ownNotDrawn"] == ["BG:L1"]
+
+
+def test_own_not_drawn_skips_junk_in_the_keyframe():
+    frame = {"references": ["junk", None, {"assetId": "CHAR:P1", "imageRef": "a"}]}
+    assert v.own_not_drawn(frame, [{"assetId": "CHAR:P1"}, {"assetId": "BG:L1"}], ["CHAR:P1", "BG:L1"]) == ["BG:L1"]
