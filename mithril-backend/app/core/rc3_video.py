@@ -395,6 +395,7 @@ def video_payload(
     plan: dict[str, Any],
     neighbours: bool = False,
     room_sets: dict[str, Any] | None = None,
+    keyframes: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Prompt 06 user payload: the seven inputs (R4).
 
@@ -404,6 +405,10 @@ def video_payload(
 
     W-1 (2026-11-19): with ``room_sets`` (each place's fixed elements, ``rc3_room_rules.room_sets``) another input,
     which the room block of the 06 system text reads.
+
+    C-08 (D9, the 06 part; ``RC4_VIDEO_REQUEST_KEYFRAMES_ENABLED``): with ``keyframes`` (``keyframe_input``) another input,
+    ``approved_keyframes``: which attached image is which shot's approved keyframe, and how 06 is to read it. None or
+    empty leaves the payload byte-identical.
     """
     shot_ids = [sid for job in plan["jobs"] for sid in job["shot_ids"]]
     direction = direction_doc["direction"]
@@ -420,7 +425,62 @@ def video_payload(
         payload["neighbour_states"] = neighbour_states(plan, direction)
     if room_sets:
         payload["room_sets"] = room_sets
+    if keyframes:
+        payload["approved_keyframes"] = keyframes
     return payload
+
+
+# --- C-08 (D9, the 06 part): the video-instruction step sees each shot's approved keyframe -------------------------------
+
+KEYFRAME_INPUT_VERSION = "rc4.c08.v1"
+# How 06 reads the images. A reference, never first-frame mode (declined 2026-11-18): the clip is still rendered from
+# its references, this keyframe among them (``clip_request``); nothing here binds it as the clip's opening frame.
+KEYFRAME_NOTE = (
+    "Each image attached after this text is the approved keyframe of the shot named in `shots` (image 1 is the first "
+    "attached image). It is the picture the PD approved for that shot, and the clip is rendered with it among its "
+    "references. Write that shot's instruction so the clip continues this picture: the same people in the same places, "
+    "the same clothes, light and setting. Describe what happens from it; never describe a different picture, and never "
+    "ask for the image to be copied as a still."
+)
+
+
+def approved_keyframes(
+    plan: dict[str, Any],
+    frames: list[dict[str, Any]],
+    storyboard_doc: dict[str, Any],
+    asset_sources: dict[str, dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """C-08: each planned shot's approved keyframe, in plan order: ``[{"shotId", "imageKey", "imageUrl"}]``.
+
+    Approved means ``frame_approved`` (the image the approval pins, drawn from the frame's current text, with the same
+    sheets), the rule the 06 job already checks for the whole storyboard. A shot with no approved frame, or whose frame
+    has no image address, is left out (its request part is unchanged)."""
+    by_shot = {f.get("shotId"): f for f in frames or [] if isinstance(f, dict)}
+    out: list[dict[str, Any]] = []
+    seen: set[Any] = set()
+    for job in (plan or {}).get("jobs") or []:
+        for shot_id in job.get("shot_ids") or []:
+            frame = by_shot.get(shot_id)
+            if shot_id in seen or frame is None or not frame.get("imageUrl"):
+                continue
+            if not frame_approved(frame, storyboard_doc, asset_sources):
+                continue
+            seen.add(shot_id)
+            out.append({"shotId": shot_id, "imageKey": frame["imageKey"], "imageUrl": frame["imageUrl"]})
+    return out
+
+
+def keyframe_input(sent: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """C-08: the ``approved_keyframes`` payload input for the keyframes actually attached, in attachment order; None
+    when none is attached (the payload is then unchanged)."""
+    if not sent:
+        return None
+    return {
+        "version": KEYFRAME_INPUT_VERSION,
+        "note": KEYFRAME_NOTE,
+        "shots": [{"shot_id": k["shotId"], "image": i + 1, "keyframe_version": k["imageKey"]}
+                  for i, k in enumerate(sent)],
+    }
 
 
 def _storyboard_frame(storyboard_doc: dict[str, Any], shot_id: Any) -> dict[str, Any] | None:
