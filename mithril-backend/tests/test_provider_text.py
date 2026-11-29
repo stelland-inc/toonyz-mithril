@@ -74,6 +74,11 @@ async def test_no_id_reaches_the_image_model(env, monkeypatch, consistency):  # 
     monkeypatch.setattr(frame_handler.settings, "rc3_keyframe_consistency_enabled", consistency)
     monkeypatch.setattr(frame_handler.settings, "rc3_scene_graph_enabled", False)
 
+    async def no_card(*args, **kwargs):  # X-B1: the card read is a vision call; this test is about IDs, so no card
+        return None                       # is read, exactly as when the read fails (the handler is fail-open)
+
+    monkeypatch.setattr(frame_handler.rc3_sheet_cards_service, "card_for", no_card)
+
     await frame_handler.process_rc3_frame("frame-1")
 
     request = env.provider.requests[-1][0]
