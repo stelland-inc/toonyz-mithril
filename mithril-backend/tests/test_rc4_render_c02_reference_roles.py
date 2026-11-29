@@ -31,6 +31,10 @@ async def _draw(env, monkeypatch, *, on: bool, redraw: bool, neighbours: bool = 
                 consistency: bool = False) -> ImageGenerateRequest:
     env.runs = NeighbourRuns(redraw=redraw)
     env.provider.requests.clear()
+
+    async def card_for(*args, **kwargs):  # the consistency card read (a vision call); offline it gives no card
+        return None
+    monkeypatch.setattr(handler.rc3_sheet_cards_service, "card_for", card_for)
     monkeypatch.setattr(handler.settings, "rc3_neighbour_redraw_enabled", neighbours)
     monkeypatch.setattr(handler.settings, "rc3_keyframe_consistency_enabled", consistency)
     monkeypatch.setattr(handler.settings, SWITCH, on)

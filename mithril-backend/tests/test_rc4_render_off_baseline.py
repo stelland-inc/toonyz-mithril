@@ -101,6 +101,14 @@ async def test_keyframe_requests_equal_the_base(monkeypatch, consistency, neighb
         state.downloads.append(url)
         return FIXTURE_PNG
     monkeypatch.setattr(handler, "download_image", download)  # every image the keyframe sends, version-independent
+    card_reads = []
+
+    async def card_for(*args, **kwargs):
+        # Keyframe consistency reads each sheet's card with a vision call (rc3_sheet_cards.card_for). Offline it fails
+        # and returns None, which is what the base recorded; stubbed here so no test reaches the network (X-B1).
+        card_reads.append(args[3])
+        return None
+    monkeypatch.setattr(handler.rc3_sheet_cards_service, "card_for", card_for)
     state.runs = NeighbourRuns(redraw=True)
     state.provider.model_name = "m-test"
     monkeypatch.setattr(handler, "get_rc3_run_service", lambda: state.runs)
@@ -118,6 +126,7 @@ async def test_keyframe_requests_equal_the_base(monkeypatch, consistency, neighb
     key = f"frame c{consistency:d} n{neighbours:d} s{sequential:d} g{graph:d} k{keyfix:d}"
     requests = [r.model_dump() for r, _ in state.provider.requests]
     assert requests and all(img == FIXTURE_PNG for r in requests for img in r["reference_images"]), key
+    assert bool(card_reads) == consistency, key  # the card read happens, and only with consistency on
     _check(key, requests)
 
 
