@@ -402,6 +402,10 @@ _PATCHED = (
     "get_s3_client",
     # ElevenLabs TTS: recorded as a request ("tts"); answers one second of silence as WAV.
     "synthesize_dialogue",
+    # The TTS cache read itself (``dialogue_mux``): a miss, recorded as the same S3 read. Faked above the S3 client
+    # because, in a shared -n 4 worker, an earlier test leaves ``dialogue_mux.ClientError`` bound to another class,
+    # so a real ``ClientError`` from the fake client was not caught (phase gate bb22064f).
+    "_get_object_or_none",
 )
 
 # Review M-2: the voiced dialogue shots stop after their TTS request. Their line needs speech alignment (ffmpeg and a
@@ -429,6 +433,10 @@ def fakes(rec: Recorder, runs: FakeRuns, job: Any) -> Iterator[None]:
     async def metrics(*a: Any, **k: Any) -> dict[str, Any]:
         return {}
 
+    async def s3_miss(key: str) -> None:
+        rec.add("s3", {"op": "get_object", "Bucket": get_settings().videos_bucket, "Key": key})
+        return None
+
     async def tts(text: str, voice_id: str, api_key: str = "", **k: Any) -> bytes:
         rec.add("tts", {"text": text, "voiceId": voice_id, **k})
         return _silence()
@@ -454,6 +462,7 @@ def fakes(rec: Recorder, runs: FakeRuns, job: Any) -> Iterator[None]:
         "maybe_check_voices": lambda *a, **k: False,
         "get_s3_client": lambda *a, **k: _FakeS3(rec),
         "synthesize_dialogue": tts,
+        "_get_object_or_none": s3_miss,
     }
     import httpx
 
@@ -470,8 +479,26 @@ def fakes(rec: Recorder, runs: FakeRuns, job: Any) -> Iterator[None]:
         http_record(request)
         raise ProviderCallBlocked(f"switch matrix: {request.method} {request.url.host} refused before sending")
 
+    import shutil
+    import subprocess
+
+    # Phase gate bb22064f (Python 3.11 container): ffmpeg is installed there and not on the developer Mac, so clip
+    # checks and audio muxing took different paths. Every external program is "not installed" here, on every machine.
+    async def no_program_async(*a: Any, **k: Any) -> Any:
+        raise FileNotFoundError("switch matrix: no external program is run")
+
+    def no_program(*a: Any, **k: Any) -> Any:
+        raise FileNotFoundError("switch matrix: no external program is run")
+
     saved: list[tuple[Any, str, Any]] = [(httpx.AsyncClient, "send", httpx.AsyncClient.send),
                                          (httpx.Client, "send", httpx.Client.send)]
+    for owner, name, value in ((shutil, "which", lambda *a, **k: None),
+                               (asyncio, "create_subprocess_exec", no_program_async),
+                               (asyncio, "create_subprocess_shell", no_program_async),
+                               (subprocess, "run", no_program), (subprocess, "Popen", no_program),
+                               (subprocess, "check_output", no_program), (subprocess, "call", no_program)):
+        saved.append((owner, name, getattr(owner, name)))
+        setattr(owner, name, value)
     httpx.AsyncClient.send = refuse_async  # type: ignore[method-assign]
     httpx.Client.send = refuse_sync  # type: ignore[method-assign]
     for module in list(sys.modules.values()):

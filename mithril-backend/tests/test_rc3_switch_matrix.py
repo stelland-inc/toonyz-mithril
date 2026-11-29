@@ -219,6 +219,41 @@ def test_a_module_holding_another_settings_object_gets_the_same_configuration(mo
     assert stray.baseline == clean and stray.guard.attempts == []
 
 
+def test_a_rebound_client_error_in_dialogue_mux_changes_nothing(monkeypatch):
+    """Phase gate bb22064f (-n 4): in a shared worker an earlier test leaves ``dialogue_mux.ClientError`` bound to
+    another class, so a "no such key" from the S3 fake was not caught and the voiced lines failed. The TTS cache read
+    is faked above the S3 client; with the class rebound, the baseline must not move."""
+    from app.core import dialogue_mux
+
+    clean = mx.Matrix().baseline
+    monkeypatch.setattr(dialogue_mux, "ClientError", type("OtherClientError", (Exception,), {}))
+    rebound = mx.Matrix()
+    assert rebound.baseline == clean and rebound.guard.attempts == []
+
+
+def test_no_external_program_runs(monkeypatch, golden):
+    """Phase gate bb22064f (Python 3.11 container, where ffmpeg is installed): the matrix treats every external
+    program as not installed, on every machine. With ffmpeg "installed", the two switches whose paths run it (clip
+    checks, native audio) must still match the golden, and no program may start."""
+    import asyncio
+    import subprocess
+
+    ran = []
+    monkeypatch.setattr("shutil.which", lambda name, *a, **k: f"/usr/bin/{name}")
+    real_exec = asyncio.create_subprocess_exec
+
+    async def spy(*a, **k):
+        ran.append(a[:1])
+        return await real_exec(*a, **k)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spy)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: ran.append(a[:1]))
+    m = mx.Matrix()
+    for name in ("rc3_clip_checks_enabled", "rc3_native_audio_enabled"):
+        assert m.run([name]) == golden["flips"][name], name
+    assert ran == [] and m.guard.attempts == []
+
+
 def _write(only_new: bool) -> None:
     old = json.loads(mx.GOLDEN_PATH.read_text(encoding="utf-8")) if mx.GOLDEN_PATH.exists() else None
     new = mx.compute(old, only_new=only_new)
