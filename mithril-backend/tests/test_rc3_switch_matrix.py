@@ -219,7 +219,7 @@ def test_a_module_holding_another_settings_object_gets_the_same_configuration(mo
     assert stray.baseline == clean and stray.guard.attempts == []
 
 
-def test_a_rebound_client_error_in_dialogue_mux_changes_nothing(monkeypatch):
+def test_a_rebound_client_error_in_dialogue_mux_changes_nothing(monkeypatch, golden):
     """Phase gate bb22064f (-n 4): in a shared worker an earlier test leaves ``dialogue_mux.ClientError`` bound to
     another class, so a "no such key" from the S3 fake was not caught and the voiced lines failed. The TTS cache read
     is faked above the S3 client; with the class rebound, the baseline must not move."""
@@ -229,6 +229,9 @@ def test_a_rebound_client_error_in_dialogue_mux_changes_nothing(monkeypatch):
     monkeypatch.setattr(dialogue_mux, "ClientError", type("OtherClientError", (Exception,), {}))
     rebound = mx.Matrix()
     assert rebound.baseline == clean and rebound.guard.attempts == []
+    # Phase gate 065b7995: the native-audio path reads the TTS cache through the S3 client directly.
+    assert rebound.run(["rc3_native_audio_enabled"]) == golden["flips"]["rc3_native_audio_enabled"]
+    assert rebound.guard.attempts == []
 
 
 def test_no_external_program_runs(monkeypatch, golden):

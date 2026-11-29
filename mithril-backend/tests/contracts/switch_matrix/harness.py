@@ -202,6 +202,28 @@ def _silence() -> bytes:
     return out.getvalue()
 
 
+def _no_such_key(operation: str) -> BaseException:
+    """A "NoSuchKey" error that every caller catches: an instance of botocore's ``ClientError`` and of every other
+    ``ClientError`` class an ``app`` module holds. In a shared -n 4 worker an earlier test leaves some modules bound to
+    another ``ClientError`` class (phase gates bb22064f, 065b7995), and a real one would slip past their ``except``."""
+    from botocore.exceptions import ClientError
+
+    found: list[type] = [ClientError]
+    for module in list(sys.modules.values()):
+        if not getattr(module, "__name__", "").startswith("app."):
+            continue
+        cls = getattr(module, "__dict__", {}).get("ClientError")
+        if isinstance(cls, type) and issubclass(cls, BaseException) and cls not in found:
+            found.append(cls)
+    bases = tuple(c for c in found if not any(o is not c and issubclass(o, c) for o in found))
+    miss = type("SwitchMatrixNoSuchKey", bases, {})
+    exc = miss.__new__(miss)
+    BaseException.__init__(exc, f"switch matrix: NoSuchKey ({operation})")
+    exc.response = {"Error": {"Code": "NoSuchKey", "Message": "switch matrix"}}
+    exc.operation_name = operation
+    return exc
+
+
 class _FakeS3:
     """The boto3 S3 client the handlers read with: every call is recorded as a request and finds nothing
     (``NoSuchKey`` for reads), as for an empty bucket. Nothing is sent; no boto3 client is built."""
@@ -211,11 +233,9 @@ class _FakeS3:
 
     def __getattr__(self, name: str) -> Any:
         def call(*a: Any, **k: Any) -> Any:
-            from botocore.exceptions import ClientError
-
             self.rec.add("s3", {"op": name, **{key: k[key] for key in ("Bucket", "Key", "Prefix") if key in k}})
             if name in ("get_object", "head_object"):
-                raise ClientError({"Error": {"Code": "NoSuchKey", "Message": "switch matrix"}}, name)
+                raise _no_such_key(name)
             if name.startswith("list_objects"):
                 return {"Contents": [], "KeyCount": 0}
             raise ProviderCallBlocked(f"switch matrix: S3 {name} is not faked")
