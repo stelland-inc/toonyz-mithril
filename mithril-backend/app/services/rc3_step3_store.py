@@ -43,7 +43,10 @@ of an operation the store abandoned (the SDK may still roll it back, on its own,
 from __future__ import annotations
 
 import asyncio
+import copy
 import functools
+import hashlib
+import json
 import logging
 import math
 import random
@@ -60,6 +63,8 @@ from google.api_core import exceptions as gexc
 from google.cloud.firestore_v1.async_transaction import async_transactional
 
 from app.core import rc3_step3_approvers as approvers
+from app.core import rc3_step3_link_plan as linkplan
+from app.core import rc3_step3_resolver as resolver
 from app.core import rc3_step3_scope as scope
 from app.core import rc3_step3_store_plan as planner
 from app.core import rc3_step3_versions as versions
@@ -187,23 +192,23 @@ def approvers_of(given: Iterable[str] | None) -> frozenset[str]:
 
 
 def planner_inputs(*, root: str, by: str, at: str, stored: dict[str, Any], repeat: dict[str, Any] | None,
-                   decider: Decider = NOBODY, kind: str | None = None) -> dict[str, Any]:
+                   decider: Decider = NOBODY, kind: str | None = None, links: Iterable[Any] = ()) -> dict[str, Any]:
     """Everything the planner is given besides the request. No link and no text yet (D-1: M1-3 refuses every quote); the
     owner and the marks only as ``decider_of`` made them; an episode only for a confirmation, the project of the root
     itself (U-2: an episode is a project); the limits are the decided ones."""
     episode_root = root if kind == planner.CONFIRM and not planner.from_series(root) else None
-    return {"root": root, "stored": stored, "by": by, "at": at, "owner_id": decider.owner_id, "links": [], "texts": None,
+    return {"root": root, "stored": stored, "by": by, "at": at, "owner_id": decider.owner_id, "links": list(links), "texts": None,
             "episode_root": episode_root, "episode": None if episode_root is None else planner.episode_of(episode_root),
             "repeat": repeat, "limits": planner.LIMITS, "marks": decider.marks}
 
 
 def plan_request(request: dict[str, Any], *, root: str, by: str, at: str, stored: dict[str, Any],
-                 repeat: dict[str, Any] | None, decider: Decider = NOBODY) -> dict[str, Any]:
+                 repeat: dict[str, Any] | None, decider: Decider = NOBODY, links: Iterable[Any] = ()) -> dict[str, Any]:
     """What a request writes, planned from what was read (outside any transaction) and checked before it is staged.
     Refused with the planner's ``PlanError``, or a ``StoreDefect`` when the plan itself is wrong."""
     _require_phase(request)
     planned = planner.plan(request, **planner_inputs(root=root, by=by, at=at, stored=stored, repeat=repeat,
-                                                     decider=decider, kind=request.get("kind")))
+                                                     decider=decider, kind=request.get("kind"), links=links))
     if not isinstance(planned, dict) or planned.get("outcome") not in ("write", "repeat"):
         raise StoreDefect(STORE_WRITES, "the planner answered with something that is neither writes nor a repeat")
     if planned["outcome"] == "write":
@@ -417,11 +422,12 @@ class Snapshot:
     errors: list[str]
     present: frozenset[str] = frozenset()
     scope: tuple[Any, Any] | None = None
+    link: Any = None  # phase 3 (A-06): the project's link to the record, as stored (None: there is none, or not read)
 
 
 def snapshot_of(head: dict[str, Any] | None, versions_read: list[tuple[str, Any]], decisions_read: list[tuple[str, Any]],
                 repeat: dict[str, Any] | None, *, present: Iterable[str] = (),
-                scope: tuple[Any, Any] | None = None) -> Snapshot:
+                scope: tuple[Any, Any] | None = None, link: Any = None) -> Snapshot:
     """What was read, as the planner takes it. ``versions_read`` and ``decisions_read``: (document ID, data) pairs in any
     order. ``present``: the addresses of the documents that were there. Nothing is converted, repaired or left out."""
     errors: list[str] = []
@@ -437,7 +443,7 @@ def snapshot_of(head: dict[str, Any] | None, versions_read: list[tuple[str, Any]
                 errors.append(f"{name}/{doc_id}: holds {number} {_short_value(held)}")
         lists[name] = [data for _, data in ordered]
     return Snapshot({"head": head, "versions": lists["versions"], "decisions": lists["decisions"]}, repeat, errors,
-                    frozenset(present), scope)
+                    frozenset(present), scope, link)
 
 
 def scope_read(snapshot: Snapshot) -> tuple[Any, Any]:
@@ -508,6 +514,24 @@ def written_over(snapshot: Snapshot, root: str, key: str) -> dict[str, Any]:
     for stored in snapshot.stored["versions"]:
         out[planner.version_path(root, key, stored["doc"]["version"])] = stored
     return out
+
+
+def watched_of(snapshot: Snapshot, root: str, key: str) -> dict[str, Any]:
+    """What a record's write depends on without writing it (phase 3): the project's link to the record, as it was read
+    (None: there was none). A change or a discard is planned with it, so it must be the same at the commit."""
+    if planner.from_series(root):
+        return {}
+    return {planner.link_path(root, key): snapshot.link}
+
+
+def changed_watch(watched: dict[str, Any], now: dict[str, tuple[bool, Any]]) -> str | None:
+    """The first document a write depends on that is not what it was read as, or None. ``watched``: each as read (None:
+    absent); ``now``: each in the transaction, as (exists, data)."""
+    for path, was in watched.items():
+        exists, data = now[path]
+        if (was is None) != (not exists) or (was is not None and not same(data, was)):
+            return path
+    return None
 
 
 def changed_target(writes: list[dict[str, Any]], before: dict[str, Any], now: dict[str, tuple[bool, Any]]) -> str | None:
@@ -730,6 +754,89 @@ def in_doubt(result: StoreResult, doubts: list[Doubt]) -> StoreResult:
                        attempts=result.attempts)
 
 
+
+# --- phase 3 (A-06): an episode's links, resolved and answered ---------------------------------------------------------
+
+RESOLVE, ANSWER = "resolve", "answer"
+LINK_KINDS = (RESOLVE, ANSWER)
+LINK_REQUESTS = "rc3LinkRequests"
+LINK_MOST_WRITES = 450  # Firestore commits at most 500 writes; a resolve that would make more is refused, never cut
+_LINK_REQUEST_FIELDS = {RESOLVE: frozenset({"requestId", "kind", "reason", "run"}),
+                        ANSWER: frozenset({"requestId", "kind", "reason", "run", "questionIds", "reply"})}
+_EMPTY = {"head": None, "versions": [], "decisions": []}
+
+
+def link_request_path(episode_root: str, request_id: str) -> str:
+    """A link request's record: ``projects/{p}/rc3LinkRequests/{requestId}``, created once, holding its hash and answer."""
+    return f"{planner._episode_root(episode_root)}/{LINK_REQUESTS}/{planner._segment(request_id, planner._REQUEST_ID, 'request ID')}"
+
+
+def link_request_of(body: Any) -> dict[str, Any]:
+    """A resolve or an answer as the server sends it (a dict it built: a run's entries from ``resolver.entries``, never a
+    page's). Refused unless it has exactly its fields, a request ID and a reason."""
+    kind = body.get("kind") if isinstance(body, dict) else None
+    if kind not in LINK_KINDS or set(body) != _LINK_REQUEST_FIELDS[kind] or not isinstance(body["run"], list) or (
+            not facts_filled(body["reason"])):
+        raise planner.PlanError("REQUEST", "a resolve or an answer, with exactly its fields", kind=kind)
+    planner._segment(body["requestId"], planner._REQUEST_ID, "request ID")
+    planner._require_depth(body)
+    return copy.deepcopy(body)
+
+
+def facts_filled(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def link_request_hash(body: dict[str, Any]) -> str:
+    return hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class EpisodeRead:
+    """An episode at one moment (one read-only transaction): its project and pin, its links, guard and answer log
+    (``episode``, ``answers``), each linked record's documents (``records``: the planner's ``stored``), every record key
+    under the root (``taken``), and the link request record asked for (``repeat``)."""
+
+    scope: tuple[Any, Any]
+    episode: linkplan.Episode
+    answers: list[dict[str, Any]]
+    records: dict[str, dict[str, Any]]
+    taken: frozenset[str]
+    repeat: dict[str, Any] | None
+
+
+def current_records(read: EpisodeRead) -> tuple[dict[str, dict[str, Any]], dict[str, set[str]], dict[str, int]]:
+    """Each linked record as it stands now (M1-3's ``current``), every state key each ever held, and each one's number of
+    decisions. Refused when a record cannot be read (``HISTORY``: never repaired)."""
+    current, states, heads = {}, {}, {}
+    for key, stored in read.records.items():
+        history = planner.history_of(stored)
+        if history is None or versions.history_errors(history):
+            raise planner.PlanError("HISTORY", "a linked record's history cannot be read", key=key)
+        current[key] = versions.current(history)
+        states[key] = linkplan.states_ever(history)
+        heads[key] = history["head"]["decisions"]
+    return current, states, heads
+
+
+def link_writes_errors(writes: list[dict[str, Any]], root: str) -> list[str]:
+    """What is wrong with a link request's writes: each stays in the project's own documents, each path once, every value
+    one Firestore takes, and not too many for one commit."""
+    out: list[str] = []
+    base = planner._episode_root(root)
+    for w in writes:
+        path = w.get("path") if isinstance(w, dict) else None
+        if not isinstance(path, str) or not path.startswith(base + "/") or w.get("op") not in ("create", "set"):
+            out.append(f"{path}: not a write of this project")
+        elif errors := firestore_value_errors(w["data"]):
+            out.append(f"{path}: {errors[0]}")
+    if len({w.get("path") for w in writes if isinstance(w, dict)}) != len(writes):
+        out.append("a document written twice")
+    if len(writes) > LINK_MOST_WRITES:
+        out.append(f"{len(writes)} writes in one commit")
+    return out
+
+
 class Rc3Step3Store:
     """The store, on the Firestore client it is given. In phase 2 only tests give it one, of a local emulator. ``now``: the
     server's clock; ``monotonic``, ``sleep`` and ``draw``: the clock, the wait and the random draw of the retries. Tests give
@@ -753,10 +860,11 @@ class Rc3Step3Store:
         return self._planning if self._planning is not None else planning_threads()
 
     async def _plan(self, request: dict[str, Any], *, root: str, by: str, at: str, stored: dict[str, Any],
-                    repeat: dict[str, Any] | None, decider: Decider = NOBODY) -> dict[str, Any]:
+                    repeat: dict[str, Any] | None, decider: Decider = NOBODY,
+                    links: Iterable[Any] = ()) -> dict[str, Any]:
         """``plan_request`` in a planning thread (step 2.6): the event loop goes on meanwhile."""
         work = functools.partial(plan_request, request, root=root, by=by, at=at, stored=stored, repeat=repeat,
-                                 decider=decider)
+                                 decider=decider, links=links)
         return await off_the_loop(self._threads(), work, f"{root}/{request.get('recordKey')}: planning")
 
     def _limit(self, started: float) -> float:
@@ -819,7 +927,7 @@ class Rc3Step3Store:
                     raise planner.PlanError("STORED", "a document stands where it does not belong", errors=snap.errors)
                 at = server_time(self._now)
                 planned = await self._plan(request, root=root, by=by, at=at, stored=snap.stored, repeat=snap.repeat,
-                                           decider=decider)
+                                           decider=decider, links=[] if snap.link is None else [snap.link])
                 if planned["outcome"] == "write":  # the project's first write pins its root (phase 4)
                     planned = {**planned, "writes": [*planned["writes"],
                                                      *scope.scope_writes(root, project, pin, by=by, at=at)]}
@@ -838,7 +946,8 @@ class Rc3Step3Store:
             attempts += 1
             sent: list[bool] = []
             try:
-                await bounded(lambda: self._write(planned["writes"], written_over(snap, root, key), sent), self._limit(started))
+                await bounded(lambda: self._write(planned["writes"], written_over(snap, root, key), sent,
+                                                  watched_of(snap, root, key)), self._limit(started))
             except Exception as exc:  # noqa: BLE001 - every ending is looked up in the table (_ending says what is raised)
                 if sent:  # handed to Firestore: in doubt, whatever came back, until a reading settles it
                     ended = transaction_error(exc)
@@ -923,11 +1032,14 @@ class Rc3Step3Store:
             result.attempts, took)
         return result
 
-    async def _write(self, writes: list[dict[str, Any]], before: dict[str, Any], sent: list[bool]) -> None:
-        """One write transaction, without the SDK's transaction retry: every document the plan writes is read first (all
-        reads come before any write), compared with what the plan was made from, and only then are the writes staged.
-        ``sent`` is marked once they are staged: from then on the commit may be handed to Firestore."""
-        refs = {write["path"]: self._client.document(write["path"]) for write in writes}
+    async def _write(self, writes: list[dict[str, Any]], before: dict[str, Any], sent: list[bool],
+                     watched: dict[str, Any] | None = None) -> None:
+        """One write transaction, without the SDK's transaction retry: every document the plan writes, and every one it
+        depends on (``watched``, phase 3), is read first (all reads come before any write) and compared with what the plan
+        was made from; only then are the writes staged. ``sent`` is marked once they are staged: from then on the commit
+        may be handed to Firestore."""
+        watched = {} if watched is None else watched
+        refs = {path: self._client.document(path) for path in [*(w["path"] for w in writes), *watched]}
 
         @async_transactional
         async def write(transaction: Any) -> None:
@@ -935,7 +1047,8 @@ class Rc3Step3Store:
             for path, ref in refs.items():
                 found = await ref.get(transaction=transaction, timeout=CALL_S)
                 now[path] = (found.exists, found.to_dict() if found.exists else None)
-            path = changed_target(writes, before, now)
+            path = changed_target(writes, before, now) or changed_watch(
+                {p: w for p, w in watched.items() if p not in {x["path"] for x in writes}}, now)
             if path is not None:
                 raise _Changed(path)
             stage_writes(transaction, refs.__getitem__, writes)
@@ -958,7 +1071,8 @@ class Rc3Step3Store:
         # Phase 4: a project root's project and pin, at the same moment (a series root's records are never read for use)
         scope_refs = None if planner.from_series(root) else (
             self._client.document(scope.project_root(planner.episode_of(root))),
-            self._client.document(scope.pin_path(planner.episode_of(root))))
+            self._client.document(scope.pin_path(planner.episode_of(root))),
+            self._client.document(planner.link_path(root, key)))  # phase 3: the project's link to the record
 
         @async_transactional
         async def read(transaction: Any) -> tuple[Any, Any, Any, Any, Any]:
@@ -976,12 +1090,13 @@ class Rc3Step3Store:
         present += [s.reference.path for s in (*versions_read, *decisions_read)]
         if repeat is not None and repeat.exists:
             present.append(request_ref.path)
-        if around is not None and around[1].exists:
-            present.append(scope_refs[1].path)
+        if around is not None:
+            present += [ref.path for ref, doc in zip(scope_refs[1:], around[1:], strict=True) if doc.exists]
         return snapshot_of(head.to_dict() if head.exists else None, [(s.id, s.to_dict()) for s in versions_read],
                            [(s.id, s.to_dict()) for s in decisions_read],
                            repeat.to_dict() if repeat is not None and repeat.exists else None, present=present,
-                           scope=None if around is None else tuple(d.to_dict() if d.exists else None for d in around))
+                           scope=None if around is None else tuple(d.to_dict() if d.exists else None for d in around[:2]),
+                           link=None if around is None or not around[2].exists else around[2].to_dict())
 
     async def read_record(self, root: str, key: str, *, replay: bool = False) -> RecordRead:
         """A record for a page. ``replay``: also do its history again with today's rules (it costs a replay). The read is
@@ -994,3 +1109,189 @@ class Rc3Step3Store:
         scope.scope_of(root, *scope_read(snap))
         return await off_the_loop(self._threads(), functools.partial(record_read, snap, replay=replay),
                                   f"{root}/{key}: reading for a page")
+
+    # --- phase 3 (A-06): an episode's links ------------------------------------------------------------------------
+
+    async def _read_episode(self, root: str, request_id: str | None) -> EpisodeRead:
+        """An episode at one moment, in one read-only transaction: the project and its pin, every link, the guard, the
+        answer log, every record head under the root, each linked record's versions and entries, and the link request
+        record of ``request_id``. A project root only (a series' records are never read)."""
+        project_id = scope.project_of(root)
+        client = self._client
+        refs = {"project": client.document(scope.project_root(project_id)), "pin": client.document(scope.pin_path(project_id)),
+                "guard": client.document(linkplan.guard_path(root))}
+        request_ref = None if request_id is None else client.document(link_request_path(root, request_id))
+
+        @async_transactional
+        async def read(transaction: Any) -> tuple[Any, ...]:
+            got = {name: await ref.get(transaction=transaction, timeout=CALL_S) for name, ref in refs.items()}
+            links = await client.collection(linkplan.links_collection(root)).get(transaction=transaction, timeout=CALL_S)
+            answers = await client.collection(f"{root}/rc3LinkAnswers").get(transaction=transaction, timeout=CALL_S)
+            heads = [*(await client.collection(f"{root}/rc3Characters").get(transaction=transaction, timeout=CALL_S)),
+                     *(await client.collection(f"{root}/rc3Items").get(transaction=transaction, timeout=CALL_S))]
+            logs = {}
+            for link in links:
+                head_ref = client.document(planner.record_path(root, link.id))
+                logs[link.id] = (await head_ref.collection("versions").get(transaction=transaction, timeout=CALL_S),
+                                 await head_ref.collection("decisions").get(transaction=transaction, timeout=CALL_S))
+            repeat = None if request_ref is None else await request_ref.get(transaction=transaction, timeout=CALL_S)
+            return got, links, answers, heads, logs, repeat
+
+        got, links, answers, heads, logs, repeat = await read(client.transaction(read_only=True, max_attempts=1))
+        data = {name: (doc.to_dict() if doc.exists else None) for name, doc in got.items()}
+        episode = linkplan.episode_of(root, [(d.id, d.to_dict()) for d in links], data["guard"])
+        by_key = {h.id: h.to_dict() for h in heads}
+        records_read = {}
+        for key, (versions_read, decisions_read) in logs.items():
+            snap = snapshot_of(by_key.get(key), [(d.id, d.to_dict()) for d in versions_read],
+                               [(d.id, d.to_dict()) for d in decisions_read], None)
+            if snap.errors:
+                raise planner.PlanError("STORED", "a linked record holds documents where they do not belong", key=key)
+            records_read[key] = snap.stored
+        return EpisodeRead((data["project"], data["pin"]), episode,
+                           linkplan.answer_log([(d.id, d.to_dict()) for d in answers], episode.answers), records_read,
+                           frozenset(by_key), repeat.to_dict() if repeat is not None and repeat.exists else None)
+
+    def _plan_link_request(self, body: dict[str, Any], read: EpisodeRead, root: str, by: str, at: str,
+                           decider: Decider) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any], dict[str, Any]]:
+        """A resolve or an answer planned on what was read: every write of its one commit, its answer, what the writes
+        may set over (``before``) and what they depend on (``watched``: every linked record's head)."""
+        current, states, heads = current_records(read)
+        common = {"run": body["run"], "taken": set(read.taken), "request_id": body["requestId"], "by": by, "at": at,
+                  "reason": body["reason"]}
+        if body["kind"] == RESOLVE:
+            done = linkplan.plan_resolve(root, read.episode, current, read.answers, **common)
+        else:
+            done = linkplan.plan_answer(root, read.episode, current, read.answers, question_ids=body["questionIds"],
+                                        reply=body["reply"], states_used=states, heads=heads, marks=decider.marks, **common)
+        writes: list[dict[str, Any]] = []
+        before = linkplan.written_over(root, read.episode)
+        for request in done.records:
+            stored = read.records.get(request["recordKey"], _EMPTY)
+            link = read.episode.stored.get(request["recordKey"])
+            planned = plan_request(request, root=root, by=by, at=at, stored=stored, repeat=None, decider=decider,
+                                   links=[] if link is None else [link])
+            writes += planned["writes"]
+            if stored["head"] is not None:
+                before = {**before, **written_over(Snapshot(stored, None, []), root, request["recordKey"])}
+        writes += done.links
+        answer = {"kind": body["kind"], **done.answer}
+        if writes:
+            writes += scope.scope_writes(root, *read.scope, by=by, at=at)
+            writes.append({"op": "create", "path": link_request_path(root, body["requestId"]), "data": planner.wrap(
+                {"requestId": body["requestId"], "hash": link_request_hash(body), "kind": body["kind"], "by": by, "at": at,
+                 "answer": answer})})
+        if errors := link_writes_errors(writes, root):
+            raise StoreDefect(STORE_WRITES, "a link request's writes are not its project's", errors=errors[:_MOST_ERRORS])
+        watched = {planner.record_path(root, key): stored["head"] for key, stored in read.records.items()
+                   if planner.record_path(root, key) not in {w["path"] for w in writes}}
+        return writes, answer, before, watched
+
+    async def submit_links(self, body: dict[str, Any], *, root: str, by: str, session_ref: str | None = None) -> StoreResult:
+        """A resolve or an answer for the episode whose project is ``root`` (phase 3, A-06), done once, in one transaction.
+
+        - ``resolve`` (``{requestId, kind, reason, run}``): the run's entries (``rc3_step3_resolver.entries``) read against the
+          episode; attached IDs go into their links, each new entry gets its record (created by ``by``) and link; questions
+          write nothing and are counted in the answer (``questions`` gives them).
+        - ``answer`` (``{requestId, kind, reason, run, questionIds, reply}``): the owner's answer to the question of that run
+          about exactly ``questionIds``, the run resolved again first. Only an approver answers, with a session reference.
+
+        Both are refused when they would give one ID to two records (A6), a link would not fit its record, or the episode
+        is not as the store writes it. The commit reads every document it writes and every linked record's head, and finds
+        them as the plan was made, else it is planned again (at most ``ATTEMPTS``, none begun after ``DEADLINE_S``). A
+        failure once the commit was handed to Firestore is settled only by its request record: there, ``written``; else
+        ``busy`` / ``IN_DOUBT``, never "not written"."""
+        started = self._monotonic()
+        try:
+            body = link_request_of(body)
+            scope.require_open(root)
+            closing = {**body, "kind": planner.APPROVE} if body["kind"] == ANSWER else body  # an answer decides
+            decider = decider_of(closing, by, self._approvers, session_ref)
+            if body["kind"] == ANSWER and facts_writer(by) != "owner":
+                raise planner.PlanError(NOT_APPROVER, "only the owner says who an ID is")
+        except planner.PlanError as err:
+            return self._done(result_of_refusal(err, 0), root, None, started)
+        tries, attempts, last = 0, 0, None
+        request_at = link_request_path(root, body["requestId"])
+        while (wait := wait_before(tries + 1, DEADLINE_S - (self._monotonic() - started), self._draw)) is not None:
+            if wait:
+                await self._sleep(wait)
+            tries += 1
+            try:
+                read = await bounded(lambda: self._read_episode(root, body["requestId"]), self._limit(started))
+                scope.scope_of(root, *read.scope)
+                if read.repeat is not None:
+                    return self._done(link_repeat(read.repeat, body, by, attempts), root, None, started)
+                at = server_time(self._now)
+                writes, answer, before, watched = await off_the_loop(
+                    self._threads(), functools.partial(self._plan_link_request, body, read, root, by, at, decider),
+                    f"{root}: planning a {body['kind']}")
+            except (planner.PlanError, StoreDefect) as err:
+                if isinstance(err, StoreDefect) or err.code in ("HISTORY", linkplan.EPISODE_STORED):
+                    logger.error("[RC3-STEP3-STORE] %s %s refused, nothing written: %s %s", root, body["kind"], err.code,
+                                 err.detail)
+                return self._done(result_of_refusal(err, attempts), root, None, started)
+            except Exception as exc:  # noqa: BLE001 - a read Firestore did not answer is tried again; the table decides
+                last, final = self._ending(exc, attempts, [], root, "links")
+                if final:
+                    return self._done(last, root, None, started)
+                continue
+            if not writes:  # nothing to write: the run says nothing new, or only asks
+                return self._done(StoreResult(WRITTEN, answer=answer, attempts=attempts), root, None, started)
+            attempts += 1
+            sent: list[bool] = []
+            try:
+                await bounded(lambda: self._write(writes, before, sent, watched), self._limit(started))
+            except Exception as exc:  # noqa: BLE001 - every ending is looked up in the table
+                if sent:
+                    return self._done(await self._settle_links(request_at, body, by, answer, attempts, started, exc),
+                                      root, None, started)
+                last, final = self._ending(exc, attempts, [], root, "links")
+                if final:
+                    return self._done(last, root, None, started)
+                continue
+            return self._done(StoreResult(WRITTEN, answer=answer, attempts=attempts), root, None, started)
+        return self._done(StoreResult(BUSY, code=last.code if last is not None else None,
+                                      detail={**(last.detail if last is not None else {}), "written": False},
+                                      attempts=attempts), root, None, started)
+
+    async def _settle_links(self, request_at: str, body: dict[str, Any], by: str, answer: dict[str, Any], attempts: int,
+                            started: float, exc: BaseException) -> StoreResult:
+        """A link request's commit that failed once it was handed to Firestore: its request record, read afresh, settles
+        it (``written`` with ``found``; another request's is ``REQUEST_MISMATCH``); without one it stays in doubt."""
+        cause = type(transaction_error(exc)).__name__
+        try:
+            found = await bounded(lambda: self._read_now([request_at]), self._limit(started))
+        except Exception:  # noqa: BLE001 - whatever stopped the reading, the commit stays in doubt
+            found = {}
+        record = found.get(request_at)
+        if record is None:
+            return StoreResult(BUSY, code=IN_DOUBT, detail={"written": "unknown", "commit": cause}, attempts=attempts)
+        try:
+            repeated = link_repeat(record, body, by, attempts)
+        except planner.PlanError as err:
+            return result_of_refusal(err, attempts)
+        return StoreResult(WRITTEN, answer=repeated.answer, detail={"found": "its request record"}, attempts=attempts)
+
+    async def questions(self, root: str, run: list[dict[str, Any]]) -> dict[str, Any]:
+        """What a run says against the episode, read only (for the page): the resolver's report, its questions among it.
+        Refused as a write would be for its scope and its episode; nothing is written."""
+        scope.require_open(root)
+        read = await bounded(lambda: self._read_episode(root, None), CALL_S)
+        scope.scope_of(root, *read.scope)
+        current, _, _ = current_records(read)
+        known = linkplan.known_of(read.episode, current)
+        return await off_the_loop(self._threads(), functools.partial(resolver.resolve, copy.deepcopy(run), known,
+                                                                     answers=read.answers), f"{root}: questions")
+
+
+def facts_writer(by: Any) -> str:
+    return by.partition(":")[0] if isinstance(by, str) else ""
+
+
+def link_repeat(stored: Any, body: dict[str, Any], by: str, attempts: int) -> StoreResult:
+    """The answer of a resolve or an answer that was done before; another request under its ID is refused."""
+    done = planner.read_doc(stored)
+    if (done.get("requestId"), done.get("hash"), done.get("by")) != (body["requestId"], link_request_hash(body), by):
+        raise planner.PlanError("REQUEST_MISMATCH", "this request ID was used for another request")
+    return StoreResult(REPEAT, answer=dict(done["answer"]), attempts=attempts)

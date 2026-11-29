@@ -116,10 +116,12 @@ def test_a_request_is_read_by_the_planner_as_it_was_received():
 
 def test_the_planner_is_given_no_owner_no_link_no_text_and_no_episode(monkeypatch):
     """Without a decider (phase 5's ``Decider``, made only by ``decider_of`` from the server's word) the planner is given
-    no owner and no marks; no link and no text in any case yet; an episode only for a confirmation."""
-    assert list(inspect.signature(S.planner_inputs).parameters) == ["root", "by", "at", "stored", "repeat", "decider", "kind"]
+    no owner and no marks; no text in any case yet; an episode only for a confirmation; the links only as the store read
+    them (phase 3: the project's link to the record, none here)."""
+    assert list(inspect.signature(S.planner_inputs).parameters) == ["root", "by", "at", "stored", "repeat", "decider", "kind",
+                                                                    "links"]
     assert list(inspect.signature(S.plan_request).parameters) == ["request", "root", "by", "at", "stored", "repeat",
-                                                                  "decider"]
+                                                                  "decider", "links"]
     db = approved()
     seen = []
     real = P.plan
@@ -445,6 +447,8 @@ def test_the_store_imports_little_builds_no_client_and_nothing_uses_it():
                         "google.cloud.firestore_v1.async_transaction", "app.core.rc3_step3_store_plan",
                         "app.core.rc3_step3_scope",  # phase 4 (A-07)
                         "app.core.rc3_step3_approvers",  # phase 5 (A-08)
+                        "app.core.rc3_step3_link_plan", "app.core.rc3_step3_resolver",  # phase 3 (A-06)
+                        "copy", "hashlib", "json",
                         "app.core.rc3_step3_versions", "grpc"}
     calls = {node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
              for node in ast.walk(tree) if isinstance(node, ast.Call)}
@@ -670,10 +674,13 @@ class Loop:
         pin = self.db.docs.get(SC.pin_path(P.episode_of(root))) if not P.from_series(root) else None
         present += [SC.pin_path(P.episode_of(root))] if pin is not None else []
         scope = None if P.from_series(root) else (copy.deepcopy(self.project), copy.deepcopy(pin))
+        link = None if P.from_series(root) else self.db.docs.get(P.link_path(root, key))  # phase 3
+        present += [P.link_path(root, key)] if link is not None else []
         return S.snapshot_of(copy.deepcopy(self.db.docs.get(base)), under("versions"), under("decisions"), copy.deepcopy(repeat),
-                             present=present, scope=scope)
+                             present=present, scope=scope, link=copy.deepcopy(link))
 
-    async def write(self, writes, before, sent):
+    async def write(self, writes, before, sent, watched=None):
+        self.watched = watched
         self._write(self, writes, sent)
 
     async def read_now(self, paths):

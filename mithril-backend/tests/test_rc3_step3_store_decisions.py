@@ -297,3 +297,69 @@ def test_the_planner_refuses_marks_on_anything_but_a_decision():
             P.plan(pending().ask("approve"), root=db.root, stored=pending().read(), by=OWNER, at=S.server_time(),
                    owner_id=OWNER_ID, links=[], texts=None, episode_root=None, episode=None, repeat=None, marks=marks)
         assert caught.value.code == "MARKS", marks
+
+
+# --- phase 3 (A-06): change and discard read the project's link to the record --------------------------------------
+
+
+def pending_state():
+    from tests.test_rc3_step3_store_plan import add_state
+
+    db = approved()
+    db.change(add_state("st_new"), by=MODEL)
+    return db
+
+
+def put_link(db, state_key):
+    from app.core import rc3_step3_records as records
+
+    link = records.new_link(KEY)
+    link["ids"].append({"id": "C_NARIN_NEW", "stateKey": state_key, "from": "glossary", "by": "script:resolver"})
+    db.docs[P.link_path(db.root, KEY)] = P.wrap(link)
+    return db
+
+
+def test_a_discard_is_refused_while_the_projects_link_uses_a_state_only_the_pending_version_has():
+    loop = Loop(put_link(pending_state(), "st_new"), committed)
+    result = decide(loop, "discard")
+    assert result.outcome == S.REFUSED and result.code.startswith("LINK")
+    assert not hasattr(loop, "watched")  # refused before any write transaction
+
+
+def test_without_that_link_the_same_discard_is_written_and_the_link_is_watched_at_its_commit():
+    loop = Loop(pending_state(), committed)
+    result = decide(loop, "discard")
+    assert result.outcome == S.WRITTEN
+    assert loop.watched == {P.link_path(loop.db.root, KEY): None}  # its absence is what the commit must find
+    linked = Loop(put_link(approved(), approved().read()["versions"][0]["doc"]["content"]["states"][0]["stateKey"]),
+                  committed)
+    assert run(linked.submit(linked.db.ask("change", ops=[design("shared.skin", "흰")]))).outcome == S.WRITTEN
+    assert linked.watched == {P.link_path(linked.db.root, KEY): linked.db.docs[P.link_path(linked.db.root, KEY)]}
+
+
+def test_the_planner_is_given_the_link_the_store_read():
+    seen = []
+    real = P.plan
+
+    def spy(request, **given):
+        seen.append(given["links"])
+        return real(request, **given)
+
+    loop = Loop(put_link(pending_state(), "st_new"), committed)
+    import unittest.mock as mock
+
+    with mock.patch.object(P, "plan", spy):
+        decide(loop, "discard")
+    assert seen == [[loop.db.docs[P.link_path(loop.db.root, KEY)]]]
+
+
+@pytest.mark.parametrize(("was", "now", "changed"), [
+    (None, (False, None), False), (None, (True, {}), True), ({"a": 1}, (False, None), True), ({"a": 1}, (True, {"a": 1}), False),
+    ({"a": 1}, (True, {"a": 1.0}), True), ({"a": 1}, (True, {"a": 2}), True),
+])
+def test_a_watched_document_must_be_found_as_it_was_read(was, now, changed):
+    assert (S.changed_watch({"p": was}, {"p": now}) == "p") is changed
+
+
+def test_a_series_record_watches_nothing_since_none_is_written():
+    assert S.watched_of(S.Snapshot({"head": None, "versions": [], "decisions": []}, None, []), "series/s1", KEY) == {}

@@ -2187,3 +2187,119 @@ async def test_case_19_machines_in_this_process_at_their_fields_line_read_and_ar
     assert all(r == (base, "refused", "LEAVES", 16_000, 0) for mine in each for r in mine), each
     assert writes_begun(asked) == 0 and await everything(client, PROJECT, KEY) == before
     assert max(late) < S.CALL_S / 4  # the loop was never held for anything near a read's time
+
+
+# --- phase 3 (A-06): an episode's links through the store ---------------------------------------------------------
+
+LINK_REF = "k1:" + "ab" * 32
+
+
+def link_body(kind, n, glossary, **more):
+    from tests.fixtures.rc3_step3_links import qa_s1_runs as qa
+
+    return {"requestId": f"{kind}_{n:06d}", "kind": kind, "reason": "the test's", "run": qa.run(glossary), **more}
+
+
+async def record_keys(client):
+    return sorted([d.id async for d in client.collection("projects/p1/rc3Characters").list_documents()] +
+                  [d.id async for d in client.collection("projects/p1/rc3Items").list_documents()])
+
+
+async def episode_now(client):
+    from app.core import rc3_step3_link_plan as L
+
+    links = [(d.id, d.to_dict()) for d in await client.collection("projects/p1/rc3Links").get()]
+    return L.episode_of(PROJECT, links, (await client.document(L.guard_path(PROJECT)).get()).to_dict())
+
+
+async def resolved_twice(client):
+    from app.core import rc3_step3_resolver as resolver
+    from tests.fixtures.rc3_step3_links import qa_s1_runs as qa
+
+    store = S.Rc3Step3Store(client, sleep=no_wait)
+    first = await store.submit_links(link_body("resolve", 1, qa.RUN_1), root=PROJECT, by=resolver.RESOLVER)
+    second = await store.submit_links(link_body("resolve", 2, qa.RUN_2), root=PROJECT, by=resolver.RESOLVER)
+    return store, first, second
+
+
+@pytest.mark.asyncio
+async def test_a1_the_second_run_on_the_first_through_the_store():
+    """M1 criterion A1 on QA-S1 (hand-written runs): one set of records, the new IDs attached in the links, and a question
+    only where name and age do not match (태오). The owner's answer is logged; the next run asks nothing more."""
+    from app.core import rc3_step3_link_plan as L
+    from tests.fixtures.rc3_step3_links import qa_s1_runs as qa
+
+    client = make_client()
+    store, first, second = await resolved_twice(client)
+    assert (first.outcome, first.answer) == ("written", {"kind": "resolve", "held": 0, "attached": 0, "new": 4,
+                                                         "questions": 0, "links": 4})
+    keys = await record_keys(client)
+    assert len(keys) == 4
+    assert (second.outcome, second.answer) == ("written", {"kind": "resolve", "held": 1, "attached": 2, "new": 0,
+                                                           "questions": 1, "links": 2})
+    assert await record_keys(client) == keys  # one set of records
+    episode = await episode_now(client)
+    assert {"C_HAYUN", "C_YUN", "I_NECKLACE", "I_PENDANT", "C_MIRA", "C_DOGYEOM"} == set(episode.ids)
+    assert episode.ids["C_YUN"] == episode.ids["C_HAYUN"] and episode.ids["I_PENDANT"] == episode.ids["I_NECKLACE"]
+    report = await store.questions(PROJECT, qa.run(qa.RUN_2))
+    assert [q["name"] for q in report["questions"]] == ["태오"]
+    answered = await store.submit_links(link_body("answer", 3, qa.RUN_2, questionIds=["C_TAEO"], reply={"answer": "new"}),
+                                        root=PROJECT, by=OWNER, session_ref=LINK_REF)
+    assert (answered.outcome, answered.answer) == ("written", {"kind": "answer", "answered": 1, "records": 1, "states": 0,
+                                                               "links": 1})
+    assert len(await record_keys(client)) == 5
+    assert (await store.questions(PROJECT, qa.run(qa.RUN_2)))["questions"] == []
+    log = (await client.document(L.answers_path(PROJECT, 1)).get()).to_dict()
+    assert log["meta"] == {"rules": P.RULES, "identity": "unverified", "session": LINK_REF}
+    assert [e["id"] for e in log["doc"]["entries"]] == ["C_TAEO"]
+    episode = await episode_now(client)
+    assert (episode.answers, episode.history) == (1, 7)
+    # done once: the same requests again get their stored answers; another body under one of their IDs is refused
+    again = await store.submit_links(link_body("resolve", 2, qa.RUN_2), root=PROJECT, by="script:resolver")
+    assert (again.outcome, again.answer) == ("repeat", second.answer)
+    other = await store.submit_links(link_body("resolve", 2, qa.RUN_1), root=PROJECT, by="script:resolver")
+    assert (other.outcome, other.code) == ("refused", "REQUEST_MISMATCH")
+    for key in await record_keys(client):
+        read = await store.read_record(PROJECT, key, replay=True)
+        assert (read.stored_errors, read.seal_errors, read.history_errors) == ([], [], []), key
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answers", [2, 6])
+async def test_a6_answers_at_once_that_would_give_one_id_to_two_records_leave_one(answers):
+    """M1 criterion A6 under simultaneous saves: several answers about 태오's ID at once, each naming another record (or a
+    new one). They meet at the guard: exactly one is written; each other is planned again, finds the question gone and
+    is refused. No ID is held by two records."""
+    from app.core import rc3_step3_records as records
+    from tests.fixtures.rc3_step3_links import qa_s1_runs as qa
+
+    client = make_client()
+    store, _, _ = await resolved_twice(client)
+    episode = await episode_now(client)
+    people = sorted({k for i, k in episode.ids.items() if i.startswith("C_")})
+    replies = [{"answer": "new"}] + [{"answer": "same", "recordKey": key, "states": {"C_TAEO": None}} for key in people]
+    bodies = [link_body("answer", 10 + n, qa.RUN_2, questionIds=["C_TAEO"], reply=replies[n % len(replies)])
+              for n in range(answers)]
+    results = await asyncio.gather(*(store.submit_links(b, root=PROJECT, by=OWNER, session_ref=LINK_REF) for b in bodies))
+    outcomes = sorted((r.outcome, r.code) for r in results)
+    assert outcomes.count(("written", None)) == 1, outcomes
+    assert all(r.outcome == "written" or (r.outcome, r.code) == ("refused", "QUESTION_GONE") for r in results), outcomes
+    episode = await episode_now(client)  # episode_of refuses an ID held twice: reading it is the check
+    assert "C_TAEO" in episode.ids and records.id_conflicts(list(episode.links.values())) == []
+    assert episode.answers == 1
+
+
+@pytest.mark.asyncio
+async def test_only_an_approver_answers_and_a_person_not_on_the_list_resolves_nothing():
+    from tests.fixtures.rc3_step3_links import qa_s1_runs as qa
+
+    client = make_client()
+    store, _, _ = await resolved_twice(client)
+    body = link_body("answer", 20, qa.RUN_2, questionIds=["C_TAEO"], reply={"answer": "new"})
+    for by, ref, code in ((MODEL, LINK_REF, "NOT_APPROVER"), ("owner:u9", LINK_REF, "NOT_APPROVER"), (OWNER, None, "SESSION_REF")):
+        result = await store.submit_links(body, root=PROJECT, by=by, session_ref=ref)
+        assert (result.outcome, result.code, result.attempts) == ("refused", code, 0), by
+    result = await store.submit_links(link_body("resolve", 21, qa.RUN_2), root=PROJECT, by="owner:u9")
+    assert (result.outcome, result.code) == ("refused", "NOT_APPROVER")
+    result = await store.submit_links(link_body("resolve", 22, qa.RUN_2), root=SERIES, by="script:resolver")
+    assert (result.outcome, result.code) == ("refused", "SERIES_GATE_CLOSED")
