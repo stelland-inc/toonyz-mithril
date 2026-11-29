@@ -139,6 +139,8 @@ SWITCHES: tuple[S, ...] = (
     # Stream A, M1 (on feat/rc4-m1-identity-foundation): the U3 binding writer, which keeps a run's textBinding/v1
     # sub-document and changes no request sent to a model.
     S("rc3_source_binding_enabled", "A", "M1 U3: binds a new run to its original text (textBinding/v1)"),
+    # Stream B, environments: the room-record store only, no request (tests/test_rc3_bible_room_switch.py).
+    S("rc4_room_records_enabled", "B", "B-01/B-02 (S3-301, S3-304): room records store and import dry run; no request"),
 )
 
 
@@ -215,4 +217,5 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc4_adaptation_rules_enabled",
     "rc4_clip_keyframe_refs_enabled",
     "rc4_hidden_face_rules_enabled",
+    "rc4_room_records_enabled",
 })
