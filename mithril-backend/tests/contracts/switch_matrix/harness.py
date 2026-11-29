@@ -1,12 +1,17 @@
-"""D-01 harness: build every request of the recorded / QA-S1 episodes under one switch configuration, offline.
+"""D-01 harness: build the requests of the driven stages under one switch configuration, offline.
 
-``requests_under(config)`` returns ``{name: exact text}`` for every request the backend would send under ``config``:
-the text stages (S3-008's recorded runs), the keyframe image requests, the model calls the render stages make on the
-way (identity crops, cards, visual checks, the 06 video request) and the clip submits. Nothing leaves the process:
+``requests_under(config)`` returns ``{name: exact text}`` for the requests the backend sends from the driven stages:
+the text-stage requests as S3-008 builds them (its recorded runs), the keyframe image requests, the model calls the
+render stages make on the way (people check, identity crops, cards, visual checks, the 06 video request), the S3 reads
+and TTS requests of the voiced paths, and the clip submits. It does not drive sheet requests, the text-stage handlers,
+speech alignment or post-render audio (see ``registry.NOT_REACHED``). Nothing leaves the process:
 
-- every provider, storage and Firestore entry point the handlers use is replaced by a recording fake;
-- the socket layer refuses any connection (``NetworkGuard``); an attempt is recorded and fails the matrix test, so a
-  path that would reach a provider is found, never paid for.
+- these entry points are recording fakes or refusals (``_PATCHED``): the LLM and image providers, Seedance, TTS
+  (``synthesize_dialogue``), S3 uploads, downloads and the S3 client (reads find nothing), the run and job services,
+  credits, Redis (fails as in an outage), ``get_db`` (refused before a client is built), the daily voice check;
+- any httpx request is recorded (method, host, path, body digest; never headers) and refused before it is sent;
+- the socket layer refuses any connection (``NetworkGuard``); an attempt is recorded and fails the matrix test;
+- settings are built from the given values only (``build_settings``): no OS environment, no env file.
 
 A handler that stops (a guard refuses, a reply fails its check) is recorded as its outcome, so the matrix still sees
 the difference between configurations.
@@ -73,8 +78,18 @@ class NetworkGuard:
 
 
 def build_settings(values: dict[str, Any]) -> Settings:
-    """``Settings`` exactly as the stack would build them from ``values`` (explicit, so the profile fills the rest)."""
-    return Settings(_env_file=None, **values)
+    """``Settings`` exactly as the stack would build them from ``values`` (explicit, so the profile fills the rest).
+
+    Review M-2: only ``values`` count. Neither the OS environment nor an env file is read, so an exported
+    ``RC3_*`` or ``VIDEOS_BUCKET`` in the shell running the tests cannot change the baseline."""
+    return _Hermetic(**values)
+
+
+class _Hermetic(Settings):
+    @classmethod
+    def settings_customise_sources(cls, settings_cls, init_settings, env_settings, dotenv_settings,
+                                   file_secret_settings):  # type: ignore[override]
+        return (init_settings,)
 
 
 @contextmanager
@@ -152,6 +167,39 @@ class _NoRedis:
             raise ConnectionError("switch matrix: no Redis")
 
         return refused
+
+
+def _silence() -> bytes:
+    import wave
+
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b"\0\0" * 16000)
+    return out.getvalue()
+
+
+class _FakeS3:
+    """The boto3 S3 client the handlers read with: every call is recorded as a request and finds nothing
+    (``NoSuchKey`` for reads), as for an empty bucket. Nothing is sent; no boto3 client is built."""
+
+    def __init__(self, rec: "Recorder") -> None:
+        self.rec = rec
+
+    def __getattr__(self, name: str) -> Any:
+        def call(*a: Any, **k: Any) -> Any:
+            from botocore.exceptions import ClientError
+
+            self.rec.add("s3", {"op": name, **{key: k[key] for key in ("Bucket", "Key", "Prefix") if key in k}})
+            if name in ("get_object", "head_object"):
+                raise ClientError({"Error": {"Code": "NoSuchKey", "Message": "switch matrix"}}, name)
+            if name.startswith("list_objects"):
+                return {"Contents": [], "KeyCount": 0}
+            raise ProviderCallBlocked(f"switch matrix: S3 {name} is not faked")
+
+        return call
 
 
 class FakeLLM:
@@ -325,11 +373,21 @@ def _job(kind: str, shot_id: str | None = None) -> Any:
 _PATCHED = (
     "get_llm_provider", "upload_json_object", "upload_image", "upload_video", "download_image", "get_rc3_run_service",
     "get_job_queue_service", "get_credits_service", "bind_job_context", "gemini_image_provider", "SeedanceProvider",
-    "enqueue_clip", "enqueue_frame", "get_id_converter_service", "get_job_metrics", "get_db", "get_redis",
+    "enqueue_clip", "enqueue_frame", "get_id_converter_service", "get_job_metrics", "get_db", "get_redis", "_get_redis",
     # #1033 R8: once per process per UTC day, the first dialogue job starts a background health check of the listed
     # voices (logged only). Which configuration would carry it depends on test order and the date, so it is held off.
     "maybe_check_voices",
+    # S3 reads (the TTS cache, dialogue audio): a recording fake that answers "no such key" (review M-2).
+    "get_s3_client",
+    # ElevenLabs TTS: recorded as a request ("tts"); answers one second of silence as WAV.
+    "synthesize_dialogue",
 )
+
+# Review M-2: the voiced dialogue shots stop after their TTS request. Their line needs speech alignment (ffmpeg and a
+# speech-to-text call), which this harness does not run, so these clips are pinned as this failure, not as their
+# Seedance submit. ``tests/test_rc3_switch_matrix.py`` checks that exactly these shots end so.
+VOICED_PINNED_FAILURES = ("SH002", "SH005", "SH006")
+VOICED_PINNED_ERROR = "The line's voice could not be prepared"
 
 
 @contextmanager
@@ -350,6 +408,10 @@ def fakes(rec: Recorder, runs: FakeRuns, job: Any) -> Iterator[None]:
     async def metrics(*a: Any, **k: Any) -> dict[str, Any]:
         return {}
 
+    async def tts(text: str, voice_id: str, api_key: str = "", **k: Any) -> bytes:
+        rec.add("tts", {"text": text, "voiceId": voice_id, **k})
+        return _silence()
+
     def no_redis(*a: Any, **k: Any) -> Any:
         return _NoRedis()
 
@@ -367,7 +429,10 @@ def fakes(rec: Recorder, runs: FakeRuns, job: Any) -> Iterator[None]:
         "get_job_metrics": metrics,
         "get_db": no_firestore,
         "get_redis": no_redis,
+        "_get_redis": no_redis,
         "maybe_check_voices": lambda *a, **k: False,
+        "get_s3_client": lambda *a, **k: _FakeS3(rec),
+        "synthesize_dialogue": tts,
     }
     import httpx
 

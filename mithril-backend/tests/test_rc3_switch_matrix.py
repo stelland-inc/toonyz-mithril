@@ -1,8 +1,17 @@
 """D-01 (M0, extends S3-008): the combined-switch test.
 
-Every request of the recorded / QA-S1 episodes (``tests/contracts/switch_matrix``) is built under the exact local
-switch set, then with each RC3 / RC4 switch flipped, then with the known interactions flipped together. Offline and $0:
-every provider, storage, Redis and Firestore entry point is a recording fake and the socket layer refuses connections.
+The requests of the **driven stages** are built under the exact local switch set, then with each RC3 / RC4 switch
+flipped, then with the known interactions flipped together. Driven: the text-stage requests as S3-008 builds them
+(calls 01, 02, 03, 05, from its recorded inputs), and over the QA-S1 slice episode the keyframe draws and redraws with
+the model calls on their way, the 06 video request, and the clip submits (silent; voiced up to the TTS request, see
+``harness.VOICED_PINNED_FAILURES``). Not driven: sheet requests, the text-stage and direction-reading handlers,
+dispatch gates above the handlers, speech alignment, music, sound bed, assembly. The switches no driven request reads
+are declared in ``registry.NOT_REACHED`` (an empty footprint is "not reached", not "no effect").
+
+Offline and $0: the providers (LLM, image, Seedance, TTS), S3 uploads, downloads and reads, the run and job services,
+credits, Redis and ``get_db`` are recording fakes or refusals; httpx requests are recorded and refused before sending;
+the socket layer refuses connections. Settings are built from the local switch set alone (no OS environment, no env
+file).
 
 What it proves:
 - **Off = byte-identical for every part:** the baseline (the local set, so every new part off) matches the golden
@@ -31,7 +40,8 @@ import pytest
 
 from app.config import Settings
 from tests.contracts.switch_matrix import matrix as mx
-from tests.contracts.switch_matrix.registry import SWITCHES
+from tests.contracts.switch_matrix import harness
+from tests.contracts.switch_matrix.registry import NOT_REACHED, SWITCHES
 
 
 @pytest.fixture(scope="module")
@@ -150,6 +160,44 @@ def test_requests_two_new_parts_both_change_are_declared_interactions(current):
             if shared and tuple(sorted((a, b))) not in declared:
                 undeclared.append((a, b, sorted(shared)[:3]))
     assert undeclared == [], f"declare these interactions in the registry: {undeclared}"
+
+
+def test_the_switches_no_driven_request_reaches_are_declared(golden):
+    """Review M-3: an empty footprint is "not reached", not "no effect"; each one is declared in the registry."""
+    empty = {name for name, entry in golden["flips"].items() if not entry["changed"]}
+    assert sorted(empty - NOT_REACHED) == [], "declare these in registry.NOT_REACHED (no driven request reads them)"
+    assert sorted(NOT_REACHED - empty) == [], "these are reached now: remove them from registry.NOT_REACHED"
+
+
+def test_the_voiced_dialogue_shots_are_pinned_as_their_known_failure(current):
+    """Review M-2: the speaking shots stop after their TTS request (no speech alignment here); exactly these, and
+    their TTS request is pinned."""
+    import json as _json
+
+    assert sum(n.startswith("clip.voiced.") and n.endswith(".outcome") for n in current["baseline"]) == 12
+    baseline = mx.Matrix()
+    requests = harness.requests_under(baseline.base_settings, baseline.guard)
+    stopped = sorted(
+        name.split(".")[2] for name, text in requests.items()
+        if name.startswith("clip.voiced.") and name.endswith(".outcome") and harness.VOICED_PINNED_ERROR in text
+    )
+    assert stopped == list(harness.VOICED_PINNED_FAILURES)
+    for shot in harness.VOICED_PINNED_FAILURES:
+        tts = [n for n in requests if n.startswith(f"clip.voiced.{shot}.") and n.endswith(".tts")]
+        assert tts, f"{shot}: its TTS request is not pinned"
+        assert _json.loads(requests[tts[0]])["text"] == {
+            "SH002": "“윤아, 오늘도 숲에 갈 거니?”", "SH005": "“그 불, 나에게 넘겨라.”", "SH006": "“누구세요?”"}[shot]
+    assert baseline.guard.attempts == []
+
+
+def test_the_shell_environment_does_not_reach_the_matrix(monkeypatch):
+    """Review M-2: exported variables are ignored; the baseline is built from the local switch set alone."""
+    clean = mx.Matrix().baseline
+    monkeypatch.setenv("VIDEOS_BUCKET", "reviewer-probe-bucket")
+    monkeypatch.setenv("RC3_SCENE_GRAPH_ENABLED", "false")
+    monkeypatch.setenv("RC3_QUALITY_PROFILE", "legacy")
+    dirty = mx.Matrix()
+    assert dirty.baseline == clean and dirty.guard.attempts == []
 
 
 def _write(only_new: bool) -> None:
