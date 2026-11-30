@@ -876,6 +876,18 @@ class JobQueueService:
         job_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc)
 
+        # #1071: the edit fields count only with the switch on.
+        edit_fields = {
+            name: value
+            for name in ("edit_base_url", "edit_before", "edit_after", "style_text")
+            if (value := getattr(request, name))
+        }
+        if edit_fields and not get_settings().rc3_sheet_edit_redraw_enabled:
+            logger.info(
+                f"Sheet edit redraw is off: ignoring {', '.join(edit_fields)} for prop {request.prop_id}"
+            )
+            edit_fields = {}
+
         job = JobDocument(
             id=job_id,
             type=JobType.PROP_DESIGN_SHEET,
@@ -904,6 +916,7 @@ class JobQueueService:
             style_rules=request.style_rules,
             max_style_retries=request.max_style_retries,
             correlation_id=current_correlation_id(),
+            **edit_fields,
         )
 
         # Store in Firestore

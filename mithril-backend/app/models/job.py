@@ -300,6 +300,14 @@ class JobDocument(BaseModel):
     # canonical appearance instead of as a generic prop reference.
     identity_anchors_used: list[str] = []
 
+    # #1071: a prop design sheet job that edits the current picture. ``prompt`` stays the sheet prompt a fresh
+    # draw would have sent; the worker renders the edit instruction from these.
+    edit_base_url: str | None = None
+    edit_before: str | None = None
+    edit_after: str | None = None
+    style_text: str | None = None
+    edit_correction: str | None = None  # style drift of the last edit attempt, for the retry's instruction
+
     # Panel editor-specific fields (for type=PANEL)
     session_id: str | None = None  # Session ID for standalone panel editor
     panel_id: str | None = None  # Panel ID within session
@@ -776,6 +784,20 @@ class PropDesignSheetJobSubmitRequest(BaseModel):
     identity_anchor_urls: list[str] = []
     style_rules: str = ""
     max_style_retries: int = 2
+    # #1071: edit the current picture instead of drawing from text alone (RC3_SHEET_EDIT_REDRAW_ENABLED).
+    edit_base_url: str | None = None
+    edit_before: str | None = None
+    edit_after: str | None = None
+    style_text: str | None = None
+
+    @model_validator(mode="after")
+    def _edit_fields_together(self) -> "PropDesignSheetJobSubmitRequest":
+        # #1071 review: an edit needs the picture and both texts; a part of one would send an instruction with
+        # empty quotes. Blank counts as absent, as job creation reads it.
+        given = [bool((v or "").strip()) for v in (self.edit_base_url, self.edit_before, self.edit_after)]
+        if any(given) and not all(given):
+            raise ValueError("edit_base_url, edit_before and edit_after go together: all three or none")
+        return self
 
 
 class PropDesignSheetJobStatusResponse(BaseModel):

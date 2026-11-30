@@ -3232,6 +3232,8 @@ export const TRANSLATIONS = {
   rc3_sheets_creating: { ko: "준비 중…", en: "Preparing…" },
   rc3_sheets_draw: { ko: "그리기", en: "Draw" },
   rc3_sheets_redraw: { ko: "다시 그리기", en: "Redraw" },
+  rc3_sheets_draw_new: { ko: "새로 그리기", en: "Draw new" },
+  rc3_sheets_no_style_hint: { ko: "아트 스타일이 정해지지 않아 사진처럼 그려질 수 있습니다. 위 ‘화풍 기준’에 기준 이미지를 올려 주세요.", en: "No art style is set, so drawings may look like photos. Upload reference images under “Art style” above." },
   rc3_sheets_drawing: { ko: "그리는 중…", en: "Drawing…" },
   rc3_sheets_characters: { ko: "캐릭터", en: "Characters" },
   rc3_sheets_backgrounds: { ko: "배경", en: "Places" },

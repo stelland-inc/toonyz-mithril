@@ -48,6 +48,8 @@ export interface Rc3ServerConfig {
   perShotCurrency?: boolean;
   /** Audit P2.5: the sheets step offers sheets other episodes of the series drew. */
   seriesAssets?: boolean;
+  /** #1071: a character or item redraw after a text change edits the current picture. */
+  sheetEditRedraw?: boolean;
   /** Audit P1.4: place sets: record, plates by wall, people checks (rc3.v2). */
   placeSets?: boolean;
   /** Audit P1.5: the speech-first duration planner; speed stays 1x (rc3.v2). */
