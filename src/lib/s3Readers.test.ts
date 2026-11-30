@@ -11,6 +11,8 @@ import { describe, expect, it } from "vitest";
  *   read (a direct one, or a call of the file's own function that reads);
  * - **open:** a reader with a known, recorded finding that a later step or phase closes. It is listed here so that it
  *   stays visible, never as reviewed-safe;
+ * - **helper:** a shared function that reads the keys it is given; every file that calls it is listed, and each of its
+ *   handlers that calls it asks for the session, then runs that caller's check, before the call;
  * - **no read:** it names a read command without making one.
  *
  * A file outside the table that names a read, a new name in a listed file, or a new handler fails this test until
@@ -25,6 +27,7 @@ const READ =
 
 type Review = { names: number } & (
   | { kind: "gated"; handlers: string[]; check: RegExp }
+  | { kind: "helper"; functions: string[]; callers: Record<string, RegExp> }
   | { kind: "open"; finding: string; why: string }
   | { kind: "no read"; why: string }
 );
@@ -41,8 +44,19 @@ const REVIEWED: Record<string, Review> = {
   "src/app/api/video/download/route.ts": { names: 2, kind: "gated", handlers: ["GET"], check: /await mayReadVideo\(session, s3FileName\)/ },
   "src/app/api/video/zip/route.ts": { names: 2, kind: "gated", handlers: ["POST"], check: /await mayReadVideo\(session, clip\.s3FileName\)/ },
   "src/app/api/anime-bg/upload/route.ts": { names: 2, kind: "open", finding: "SR-5", why: "a session, but the tool's files have no owner yet (Phase 3)" },
-  "src/app/api/audio/export-with-audio/route.ts": { names: 2, kind: "open", finding: "SR-5", why: "a session, no project-owner check (Phase 3)" },
-  "src/utils/audio/mux.ts": { names: 2, kind: "open", finding: "SR-5", why: "the helper of /api/audio/mux: a session, no project-owner check (Phase 3)" },
+  // P0-4b (P7-M1): a session, then the video routes' rule (`mayReadVideo`) on every key the export reads (each clip's
+  // video; with dialogue, the speech file and the muxed copy), before any read.
+  "src/app/api/audio/export-with-audio/route.ts": { names: 2, kind: "gated", handlers: ["POST"], check: /await mayReadVideo\(session, key\)/ },
+  // P0-4b (P7-M1): the mux helper reads the two keys it is given; each caller checks them (and the output key) first.
+  "src/utils/audio/mux.ts": {
+    names: 2,
+    kind: "helper",
+    functions: ["muxVideoAudio"],
+    callers: {
+      "src/app/api/audio/export-with-audio/route.ts": /await mayReadVideo\(session, key\)/,
+      "src/app/api/audio/mux/route.ts": /await mayReadVideo\(session, key\)/,
+    },
+  },
   "src/utils/s3.tsx": { names: 2, kind: "no read", why: "imports the read commands, makes no read" },
 };
 
@@ -117,6 +131,25 @@ describe("every S3 reader in src/ is reviewed (SR-1)", () => {
         checkedReads += reads.length;
       }
       expect(checkedReads, "a gated file makes at least one read").toBeGreaterThan(0);
+    } else if (review.kind === "helper") {
+      expect(readingFunctions(source), "each listed function reads").toEqual(expect.arrayContaining(review.functions));
+      const call = new RegExp(`\\b(${review.functions.join("|")})\\(`, "g");
+      const callers = all.filter((file) => file.path !== path && new RegExp(call.source).test(file.source)).map((file) => file.path);
+      expect(callers.sort(), "every caller is listed").toEqual(Object.keys(review.callers).sort());
+      for (const [caller, check] of Object.entries(review.callers)) {
+        let calls = 0;
+        for (const [name, body] of handlers(readFileSync(join(ROOT, caller), "utf8"))) {
+          const at = [...body.matchAll(call)].map((m) => m.index ?? -1);
+          if (at.length === 0) continue;
+          const session = body.indexOf("await getCurrentSession()");
+          const access = body.search(check);
+          expect(session, `${caller} ${name} asks for the session`).toBeGreaterThanOrEqual(0);
+          expect(access, `${caller} ${name} runs its check`).toBeGreaterThan(session);
+          for (const i of at) expect(i, `${caller} ${name} calls the helper only after its checks`).toBeGreaterThan(access);
+          calls += at.length;
+        }
+        expect(calls, `${caller} calls the helper from a handler`).toBeGreaterThan(0);
+      }
     } else if (review.kind === "no read") {
       expect(source).not.toMatch(READ);
     }
