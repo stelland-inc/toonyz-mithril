@@ -20,7 +20,8 @@ interface GlossarySubmitRequest {
   sourceKey?: string;
   chapterSources?: ChapterSourceRequest[];
   originalText?: string;
-  fileUri?: string;
+  /** Never forwarded (SR-6): a conversion reads only the project's own story files, so a file URI is dropped here. */
+  fileUri?: unknown;
   apiKey?: string;
 }
 
@@ -53,6 +54,16 @@ export async function POST(request: NextRequest) {
 
     const body: SubmitRequest = await request.json();
 
+    // SR-6: a file URI is never forwarded; the backend reads only the project's own story files. Logged on one line
+    // (JSON keeps control characters escaped), without the URI's value.
+    if ((body as { fileUri?: unknown }).fileUri != null) {
+      const who = JSON.stringify({
+        userId: session.userId,
+        projectId: typeof body.projectId === "string" ? body.projectId.slice(0, 128) : typeof body.projectId,
+      });
+      console.warn(`[id-converter submit] fileUri dropped: a conversion reads only the project's own story files ${who}`);
+    }
+
     let endpoint: string;
     let payload: Record<string, unknown>;
 
@@ -64,7 +75,6 @@ export async function POST(request: NextRequest) {
         source_key: body.sourceKey,
         chapter_sources: body.chapterSources,
         original_text: body.sourceKey || body.chapterSources ? undefined : body.originalText,
-        file_uri: body.fileUri,
         api_key: body.apiKey,
       };
     } else if (body.jobType === "batch") {

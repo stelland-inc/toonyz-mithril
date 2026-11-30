@@ -133,6 +133,10 @@ SWITCHES: tuple[S, ...] = (
       # Its refused record writes renumber the calls after them, so it shares request names with every switch that
       # changes a keyframe request; the content is unchanged (test_the_request_record_changes_no_request).
       interacts=("rc4_rc3_reference_roles_enabled",)),
+    S("rc4_video_request_keyframes_enabled", "C",
+      "C-08 (D9, the 06 part): 06 sees each shot's approved keyframe as a reference; Gemini only",
+      # With C-04 on, the 06 request record is written just before the 06 call, which renumbers that call.
+      interacts=("rc4_request_record_enabled",)),
     # Stream F1, adaptation fidelity: stored source-check data only, no provider request.
     S("rc4_adaptation_rules_enabled", "F1", "F1-02: deterministic adaptation findings in sourceChecks",
       needs=("rc3_source_checks_enabled",)),

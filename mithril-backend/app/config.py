@@ -1235,6 +1235,12 @@ class Settings(BaseSettings):
     # version, switches, a server-assigned clientId), in projects/{id}/rc3RequestRecords. Written just before the call,
     # fail-open: a record that cannot be written never stops or changes the request.
     rc4_request_record_enabled: bool = False
+    # C-08 (D9, the 06 part): the video-instruction step (06) is shown each shot's approved keyframe (the frame doc's
+    # approved image, scaled down) as a reference, with a payload input naming them. Gemini runs only; with another
+    # provider 06 runs unchanged. Not first-frame mode: clips are still rendered from their references. The blocks
+    # half of D9 waits for SC-2.
+    rc4_video_request_keyframes_enabled: bool = False
+
     # --- Stream F1 · CEO Feature 1, adaptation fidelity (master plan 2026-11-27 §2, §3). Append-only; every switch off
     # by default, and off leaves the stored data byte-identical (snapshot in tests/test_rc3_adaptation_rules.py). ------
     # F1-02 (1b, the deterministic layer): with rc3_source_checks_enabled also on, the source checks add the coverage per

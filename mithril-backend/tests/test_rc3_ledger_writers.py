@@ -47,6 +47,8 @@ import pytest
 
 APP = pathlib.Path(__file__).resolve().parents[1] / "app"
 FS = "services/firestore.py"
+# Phase 0 P0-5 (SR-3): the series-access check reads the series' owner through the same reader, read-only.
+ACCESS = "api/rc3_access.py"
 ROUTE = "api/routes/rc3_world.py"
 APPROVALS = "api/routes/rc3_approvals.py"  # N2-3: the owner's answer route
 CUT = "workers/handlers/rc3_cut_generation.py"
@@ -106,7 +108,7 @@ CALLERS = {
     "set_episode_order_guarded": {(ROUTE, "set_order")},
     # N2-3: the owner's answer route is the one caller of the guarded answer with its ledger fact.
     "answer_state_review_with_ledger": {(APPROVALS, "answer_rc3_state_review")},
-    "series_owner": {(ROUTE, "set_order")},
+    "series_owner": {(ROUTE, "set_order"), (ACCESS, "require_series_access")},
     "_run_guarded": {(FS, name) for name in GUARDED},
     "_write_condition_guard": {(FS, name) for name in GUARDED},
     "_condition_guard_ref": {(FS, "_read_condition_guard")},
@@ -428,7 +430,8 @@ def test_the_series_owner_reader_writes_nothing():
     assert not Bindings(reader).writes()
     assert f"{FS}:series_owner" not in writers_in(list(app_units()))
     assert identifier_sites(list(app_units()), "series_owner") == collections.Counter({
-        (FS, "series_owner", "def"): 1, (ROUTE, "set_order", "attribute"): 1})
+        (FS, "series_owner", "def"): 1, (ROUTE, "set_order", "attribute"): 1,
+        (ACCESS, "require_series_access", "attribute"): 1})
 
 
 def test_the_legacy_ledger_writer_is_gone_for_good():
