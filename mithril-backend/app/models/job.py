@@ -1,5 +1,6 @@
 """Job models for the video and image generation queue."""
 
+import re
 from datetime import datetime
 from enum import Enum
 from typing import Any, Literal
@@ -8,6 +9,41 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 from app.models.reference_roles import validate_reference_roles
 from app.runtime import errors as runtime_errors
+
+# Step 3 M1 H-1: the shape of ``JobDocument.rc3_original``, checked the same way by the Script submit (before it copies a
+# conversion's record onto a run) and by U3 (before it binds). The patterns are U1's (``rc3_step3_text_context.DIGEST``
+# and ``_CHAPTER_ID``); a test keeps them equal. At most RC3_ORIGINAL_MAX_CHAPTERS entries keeps a copied record far
+# below Firestore's 1 MiB document limit.
+_RC3_DIGEST = re.compile(r"[0-9a-f]{64}")
+_RC3_CHAPTER_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+RC3_ORIGINAL_MAX_CHAPTERS = 2000
+
+
+def _rc3_digest(value: Any) -> bool:
+    return isinstance(value, str) and bool(_RC3_DIGEST.fullmatch(value))
+
+
+def rc3_original_problem(original: Any) -> str | None:
+    """Why ``original`` is not a well-formed ``rc3_original`` (what the conversion worker records); None when it is.
+
+    Exactly ``{"kind": "file", "digest"}`` or ``{"kind": "chapters", "chapters": [{"id", "digest"}, ...]}``: digests are
+    64 lowercase hex characters, chapter IDs are distinct and of U1's form, and there is at least one chapter and at most
+    ``RC3_ORIGINAL_MAX_CHAPTERS``. Anything else (another key, another type, bytes, a Firestore value) is a problem, so a
+    record that could not be stored or serialised is never copied or used."""
+    if not isinstance(original, dict):
+        return "no original"
+    if original.get("kind") == "file":
+        return None if set(original) == {"kind", "digest"} and _rc3_digest(original["digest"]) else "a malformed original"
+    if original.get("kind") == "chapters":
+        chapters = original.get("chapters")
+        whole = (set(original) == {"kind", "chapters"} and isinstance(chapters, list)
+                 and 0 < len(chapters) <= RC3_ORIGINAL_MAX_CHAPTERS and all(
+                     isinstance(c, dict) and set(c) == {"id", "digest"} and isinstance(c["id"], str)
+                     and bool(_RC3_CHAPTER_ID.fullmatch(c["id"])) and _rc3_digest(c["digest"]) for c in chapters))
+        if not whole or len({c["id"] for c in chapters}) != len(chapters):
+            return "a malformed original"
+        return None
+    return "an original of no known kind"
 
 
 def _to_camel(value: str) -> str:
@@ -366,6 +402,11 @@ class JobDocument(BaseModel):
     chunks_data: list[dict] | None = None  # Legacy inline chunk data (pre-#895 jobs only)
     source_key: str | None = None  # S3 key (PICTURES_BUCKET) of the uploaded source text (#895)
     chapter_sources: list[dict] | None = None  # #1035: ordered [{id, key}] chapter files (Single Chapter)
+    # Step 3 M1 H-1: the original a span-tagged batch read, as the conversion worker read it, so a script run can be bound
+    # against a record only the server writes (once Firestore rules R1 keep clients out of job documents):
+    # {"kind": "file", "digest"} or {"kind": "chapters", "chapters": [{"id", "digest"}, ...]} in chapter_sources order
+    # (SHA-256 of each text); see rc3_original_problem. Absent on every other job and on jobs from before H-1.
+    rc3_original: dict | None = None
 
     # Story Splitter-specific fields (for type=STORY_SPLITTER)
     story_text: str | None = None  # Full story text to split
@@ -516,6 +557,10 @@ class JobDocument(BaseModel):
     # RC3 script-specific fields (for type=RC3_SCRIPT, #980). The run doc id is the job id.
     rc3_text_s3_key: str | None = None  # S3 key of the uploaded source text
     rc3_brief: dict | None = None  # RC3 brief as entered
+    # Step 3 M1 H-1: the run's source as the server fixed it at submit, the only input U3 binds against:
+    # {"conversionJobId", "original" (a copy of that conversion's rc3_original), "textDigest" (SHA-256 of the submitted
+    # text)}. None when the page named no usable conversion: such a run is never bound.
+    rc3_provenance: dict | None = None
     # RC3 direction-specific fields (for type=RC3_DIRECTION, #981). The direction doc id is the job id.
     rc3_run_id: str | None = None  # Run whose approved script this direction is for
     # RC3 storyboard / frame fields (for type=RC3_STORYBOARD / RC3_FRAME, #982). The storyboard doc id is the
@@ -1829,6 +1874,17 @@ class Rc3ScriptJobSubmitRequest(BaseModel):
     # Audit RC3-03: the applied story the page read the text from (idConverter/data.sourceRevision). The submit is
     # refused when it is no longer the applied one; absent from older pages, which are not checked.
     source_revision: str | None = None
+    # Step 3 M1 H-1: the conversion the page names (the applied story's batchJobId, read when the run is asked for; a field
+    # clients can write until blocker B). Only a selector: the server checks that it is a completed ID-converter batch of
+    # this project with a well-formed recorded original, and takes everything else from that job's own document. Missing
+    # or not usable, the submit goes ahead as before and the run is never bound (U3). A value that is not text counts as
+    # missing, so it never refuses a submit.
+    conversion_job_id: str | None = None
+
+    @field_validator("conversion_job_id", mode="before")
+    @classmethod
+    def _conversion_job_id_text_or_none(cls, value: Any) -> str | None:
+        return value if isinstance(value, str) else None
 
 
 class Rc3ScriptJobStatusResponse(BaseModel):

@@ -102,6 +102,7 @@ describe("RC3 script proxies: admin forwards", () => {
       brief: { purpose: "series_regular" },
       llm_provider: "anthropic",
       source_revision: "rev-now", // audit RC3-03
+      conversion_job_id: null, // H-1: the page named no conversion, so the run is never bound
     });
   });
 

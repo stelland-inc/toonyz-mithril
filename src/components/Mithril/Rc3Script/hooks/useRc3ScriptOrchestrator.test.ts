@@ -144,10 +144,28 @@ describe('useRc3ScriptOrchestrator', () => {
       brief: { a: 1 },
       llmProvider: 'anthropic',
       sourceRevision: null, // audit RC3-03: the page passes the applied story's revision when it has one
+      conversionJobId: null, // H-1: none given is sent as null, as before H-1 nothing was sent: the run is never bound
     });
 
     emit([job('j9', 'generating')]);
     expect(onJobUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('submitJob sends the conversion the page names as conversionJobId (H-1)', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ jobId: 'j8', status: 'pending' }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const { result } = renderHook(() => useRc3ScriptOrchestrator({ projectId: 'p1' }));
+    emit([]);
+
+    await act(() =>
+      result.current.submitJob({ text: '본문', brief: {}, sourceRevision: 'rev-1', conversionJobId: 'conv-7' })
+    );
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
+      text: '본문',
+      sourceRevision: 'rev-1',
+      conversionJobId: 'conv-7',
+    });
   });
 
   it('submitJob and cancelJob return the proxy error without tracking', async () => {

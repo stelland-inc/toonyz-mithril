@@ -338,6 +338,14 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             "sourceItemRefs": item_refs,
         }
     )
+    if settings.rc3_source_binding_enabled:
+        # Step 3 M1 U3: bind the run to its original text, once, before any model call. Never fails the run.
+        try:
+            from app.services import rc3_source_binding
+
+            await rc3_source_binding.bind_run(job, text=text, split=split_mode, id_converter_doc=id_converter_doc)
+        except Exception:
+            logger.warning(f"[RC3-SCRIPT] Job {job_id}: the text binding was skipped", exc_info=True)
     previous_state, previous_from = await _previous_state(job.project_id)
     if previous_from:
         await recorder.update({"previousStateFrom": previous_from})

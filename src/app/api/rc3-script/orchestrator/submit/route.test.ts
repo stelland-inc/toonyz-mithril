@@ -8,13 +8,13 @@ vi.mock("@/lib/observability/correlation", () => ({ correlationHeaders: () => ({
 
 const backend = vi.fn();
 
-async function submit() {
+async function submit(extra: Record<string, unknown> = {}) {
   vi.stubGlobal("fetch", backend);
   const { POST } = await import("./route");
   const response = await POST(
     new NextRequest("http://localhost/api/rc3-script/orchestrator/submit", {
       method: "POST",
-      body: JSON.stringify({ projectId: "p1", text: "본문", brief: {}, sourceRevision: "rev-2" }),
+      body: JSON.stringify({ projectId: "p1", text: "본문", brief: {}, sourceRevision: "rev-2", ...extra }),
     })
   );
   return { status: response.status, data: await response.json() };
@@ -50,5 +50,18 @@ describe("POST /api/rc3-script/orchestrator/submit", () => {
     );
     expect(await submit()).toEqual({ status: 200, data: { jobId: "j1", status: "pending", createdAt: "now" } });
     expect(JSON.parse(backend.mock.calls[0][1].body)).toMatchObject({ project_id: "p1", source_revision: "rev-2" });
+  });
+
+  it("forwards the page's conversion as conversion_job_id, and null when there is none (H-1)", async () => {
+    const accepted = () => new Response(JSON.stringify({ job_id: "j1", status: "pending" }), { status: 200 });
+    backend.mockImplementation(async () => accepted());
+    await submit({ conversionJobId: "conv-7" });
+    await submit();
+    await submit({ conversionJobId: null });
+    const sent = backend.mock.calls.map((call) => JSON.parse(call[1].body));
+    expect(sent[0]).toMatchObject({ project_id: "p1", text: "본문", source_revision: "rev-2", conversion_job_id: "conv-7" });
+    expect(sent[1].conversion_job_id).toBeNull();
+    expect(sent[2].conversion_job_id).toBeNull();
+    expect(Object.keys(sent[0]).filter((key) => key.includes("digest") || key.includes("provenance"))).toEqual([]);
   });
 });
