@@ -500,6 +500,24 @@ def test_a_change_names_a_known_writer_a_time_and_at_least_one_operation():
     refused("OPS", rooms.apply_ops, base(), [], by=OWNER, at=AT)
 
 
+def test_a_change_that_makes_no_fact_still_names_a_known_writer_and_its_time():
+    # a question makes no fact, so the fact rules cannot catch a bad writer or time: apply_ops does, before any operation
+    ask = {"op": "ask_count", "questionId": "q_count_vase", "kindKey": "vase", "objects": [], "note": "how many?"}
+    asked = rooms.apply_ops(base(), [ask], by=MODEL, at=AT)["questions"][-1]
+    assert (asked["questionId"], asked["askedBy"], asked["askedAt"]) == ("q_count_vase", MODEL, AT)
+    refused("WRITER", rooms.apply_ops, base(), [ask], by="nobody", at=AT)
+    refused("AT", rooms.apply_ops, base(), [ask], by=MODEL, at="noon")
+
+
+def test_an_owners_override_of_a_story_code_is_held_to_the_codes():
+    err = refused("SHAPE", change, created(), [_set("obj_kitchen_window", "kind", "porthole", reason="not a window")])
+    assert err.detail["errors"] == ["objects.obj_kitchen_window.kind: CODE"]
+    kind = obj(pending(change(created(), [_set("obj_kitchen_window", "kind", "door", reason="it is a door")])),
+               "obj_kitchen_window")["kind"]
+    assert kind["origin"] == facts.SOURCE and kind["override"]["text"] == {"en": "door"}
+    assert (rooms.code_of(kind), rooms.canon_code(kind)) == ("door", "door")
+
+
 # --- versions and their decisions ----------------------------------------------------------------------------------
 
 
@@ -663,6 +681,15 @@ def test_the_read_sorts_each_wall_by_order_and_shows_each_value_as_stated():
         "objectId": "obj_door",
         "kind": {"value": "door", "stated": "door", "origin": facts.DESIGN, "differsFromStory": False},
         "leadsTo": {"value": None, "stated": None, "origin": facts.UNKNOWN, "differsFromStory": False}}]
+
+
+def test_an_openings_leads_to_is_read_as_its_code():
+    history = rooms.create(KEY, [NAME, _add("obj_door", "door", "structural", {"en": "door"}),
+                                 _set("obj_door", "kind", "door"), _set("obj_door", "leadsTo", rooms.OUTSIDE)],
+                           by=OWNER, at=AT, reason="a room")["history"]
+    read = rooms.approved_room(approve(history), root="projects/p1")
+    assert read["openings"][0]["leadsTo"] == {"value": "outside", "stated": "outside", "origin": facts.DESIGN,
+                                              "differsFromStory": False}
 
 
 def test_the_read_shows_the_owners_override_of_a_story_word():

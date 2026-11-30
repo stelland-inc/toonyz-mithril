@@ -76,7 +76,8 @@ def plan_import(room: dict[str, Any], version: dict[str, Any], *, name: dict[str
         raise RoomImportError("NOT_A_ROOM", "an existing room and its layout version are needed")
     before = rooms.digest({"room": room, "version": version})
     room_key = _room_key(room["roomId"])
-    stored = [o for o in version.get("objects") or [] if isinstance(o, dict)]
+    # a stored object that is not a dict has no usable id or name: it is listed as left out, never dropped silently
+    stored = [o if isinstance(o, dict) else {} for o in version.get("objects") or []]
     ops: list[dict[str, Any]] = [{"op": "set", "field": "name",
                                   "value": dict(name) if facts.is_text(name) else {"en": room["roomId"]}}]
     left_out: list[dict[str, Any]] = []

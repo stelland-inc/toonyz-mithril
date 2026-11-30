@@ -86,7 +86,8 @@ def test_what_is_left_out_is_listed_with_why_and_nothing_else():
         {"objectId": "obj_a", "name": "lamp", "position": [1, 2], "yaw": 90, "mountHeight": 1.2},
         {"objectId": "obj_b", "name": "rug"},
         {"objectId": "obj_c"},
-        {"objectId": "bad id", "name": "x"}],
+        {"objectId": "bad id", "name": "x"},
+        "not an object"],
         zones=[{"zoneId": "z1"}, None])
     assert out["leftOut"] == [
         {"what": "position", "objectId": "obj_a", "why": "coordinates arrive with S3-310"},
@@ -94,6 +95,7 @@ def test_what_is_left_out_is_listed_with_why_and_nothing_else():
         {"what": "mountHeight", "objectId": "obj_a", "why": "coordinates arrive with S3-310"},
         {"what": "object", "objectId": "obj_c", "why": "no usable id or name"},
         {"what": "object", "objectId": "bad id", "why": "no usable id or name"},
+        {"what": "object", "objectId": None, "why": "no usable id or name"},
         {"what": "zone", "zoneId": "z1", "why": "zones and connections come later"},
         {"what": "zone", "zoneId": None, "why": "zones and connections come later"}]
     assert room_import.COORDINATES == ("position", "size", "yaw", "mountHeight")
