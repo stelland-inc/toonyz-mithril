@@ -9,7 +9,8 @@ own switch applies first.
 admin (``require_project_access``), writing needs the project's owner (``require_project_owner``), and then the store
 applies Store A's approver allowlist itself (``rc3_step3_approvers.configured()``; nothing here passes ``approvers=``).
 An import is refused before anything is read for a person who is not on that allowlist, as the store refuses them every
-write. Approving and discarding carry the session reference made by ``rc3_step3_approvers.configured_reference``.
+write. Approving and discarding carry the session reference made by ``rc3_step3_approvers.configured_reference``; until
+the shared session path SP-1 lands they answer 409 ``not_available_yet`` after these checks (CD-29, ``APPROVAL_AVAILABLE``).
 
 **What the page may send.** Not operations: intents. Accept one wall, answer one count question, approve or discard the
 pending version. The operations are worked out here (``rc4_room_page``) from the record as read, and the request names
@@ -83,9 +84,20 @@ def writer(user: AuthenticatedUser) -> str:
     return f"owner:{uid}"
 
 
+# CD-29 (coordinator, 2026-11-30): approving and discarding are not available yet, as on Stream G's page. The session
+# ID reaches the server only with the shared piece SP-1 (one internal header, hashed at once by configured_reference),
+# and A-09's rules come first (SA-4, Q13-a). SP-1 turns this on; the rest of the path below is ready and tested.
+APPROVAL_AVAILABLE = False
+
+
+def available() -> dict[str, bool]:
+    """What the page may offer: the decisions are offered only once SP-1 has landed."""
+    return {"approve": APPROVAL_AVAILABLE, "discard": APPROVAL_AVAILABLE}
+
+
 def session_reference(user: AuthenticatedUser) -> str | None:
     """The session reference an approval or a discard records (AR-b): ``configured_reference`` of the verified session's
-    ID. None while no session ID reaches the server, so every approval and discard is refused (``SESSION_REF``)."""
+    ID. None while no session ID reaches the server (SP-1), so every approval and discard is refused (``SESSION_REF``)."""
     session_id = getattr(user, "session_id", None)
     if not isinstance(session_id, str) or not session_id:
         return None
@@ -132,7 +144,7 @@ async def read_room(project_id: str, room_key: str, user: AuthenticatedUser) -> 
     read = room_page.page(history, root=root)
     if read["state"] == "none":
         raise _refused("no_record", "No such room record", status.HTTP_404_NOT_FOUND)
-    return read
+    return {**read, "available": available()}
 
 
 # --- writing ----------------------------------------------------------------------------------------------------
@@ -221,6 +233,9 @@ async def answer_count(body: AnswerCount, user: AuthenticatedUser) -> dict:
 async def _decide(action: str, body: Decide, user: AuthenticatedUser) -> dict:
     root = await _allowed(body.projectId, user, write=True)
     by = writer(user)
+    if not APPROVAL_AVAILABLE:  # CD-29: the request's shape and the person are checked; the decision waits for SP-1
+        raise _refused("not_available_yet", "Approving and discarding rooms is not available yet",
+                       status.HTTP_409_CONFLICT)
     try:
         return await get_store().submit(root, body.roomKey, action, by=by, at=_now(), request_id=body.requestId,
                                         args={"version": body.version, "decisions": body.decisions,

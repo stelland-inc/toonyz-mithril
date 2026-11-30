@@ -30,7 +30,8 @@ BASE = "/api/v1/rc4-room-records"
 
 
 class Api:
-    def __init__(self, monkeypatch, *, enabled=True, projects=P, approvers=OWNER, rc3=True, docs=None):
+    def __init__(self, monkeypatch, *, enabled=True, projects=P, approvers=OWNER, rc3=True, docs=None,
+                 approval=False):
         self.db = FakeFirestore(existing_docs() if docs is None else docs)
         self.db.write(f"projects/{P}", {"ownerId": OWNER})
         self.settings = config.Settings(_env_file=None, rc4_room_records_enabled=enabled,
@@ -54,6 +55,8 @@ class Api:
 
         monkeypatch.setattr(credits, "get_credits_service", lambda: Credits())
         self.ref = None
+        if approval:  # the path SP-1 turns on (CD-29): ready and tested, off in the code
+            monkeypatch.setattr(route, "APPROVAL_AVAILABLE", True)
         monkeypatch.setattr(route, "session_reference", lambda user: self.ref)
         self.user = CurrentUser(uid=OWNER)
         app = FastAPI()
@@ -163,7 +166,7 @@ def test_the_test_room_is_imported_as_suggestions_with_both_units_as_one_questio
 
 
 def test_the_owner_approves_the_test_room_wall_by_wall(monkeypatch):
-    api = Api(monkeypatch)
+    api = Api(monkeypatch, approval=True)
     key = api.imported()
     page = api.page(key)
     answer = api.post("/answer-count", roomKey=key, decisions=page["decisions"], questionId="q_count_air_conditioner",
@@ -191,7 +194,7 @@ def test_the_owner_approves_the_test_room_wall_by_wall(monkeypatch):
 
 
 def test_two_units_against_a_count_of_one_cannot_be_approved(monkeypatch):
-    api = Api(monkeypatch)
+    api = Api(monkeypatch, approval=True)
     key = "room_test_room"
     # the record of the store tests: a stated count of one and two units listed
     import asyncio
@@ -211,7 +214,7 @@ def test_two_units_against_a_count_of_one_cannot_be_approved(monkeypatch):
 
 
 def test_a_page_that_read_an_older_record_is_refused_and_nothing_is_written(monkeypatch):
-    api = Api(monkeypatch)
+    api = Api(monkeypatch, approval=True)
     key = api.imported()
     commits = api.db.commits
     for path, extra in (("/accept-wall", {"wall": "N"}),
@@ -249,7 +252,7 @@ def test_what_the_page_sends_is_checked(monkeypatch):
 
 
 def test_a_discard_needs_the_session_reference_too(monkeypatch):
-    api = Api(monkeypatch)
+    api = Api(monkeypatch, approval=True)
     key = api.imported()
     page = api.page(key)
     resp = api.post("/discard", roomKey=key, decisions=page["decisions"], version=1, reason="start again")
@@ -292,3 +295,22 @@ def test_the_pages_config_follows_the_switch(monkeypatch):
         monkeypatch.setattr(rc3_approvals, "get_settings",
                             lambda on=on: config.Settings(_env_file=None, rc4_room_records_enabled=on))
         assert asyncio.run(rc3_approvals.rc3_config(CurrentUser(uid=OWNER)))["roomRecords"] is on
+
+
+def test_approving_and_discarding_are_not_available_yet_and_the_page_is_told(monkeypatch):
+    assert route.APPROVAL_AVAILABLE is False and route.available() == {"approve": False, "discard": False}
+    api = Api(monkeypatch)
+    key = api.imported()
+    page = api.page(key)
+    assert page["available"] == {"approve": False, "discard": False}
+    api.ref = REF
+    commits = api.db.commits
+    for path in ("/approve", "/discard"):
+        resp = api.post(path, roomKey=key, decisions=page["decisions"], version=1, reason="x")
+        assert (resp.status_code, code(resp)) == (409, "not_available_yet")
+        resp = api.as_user(STRANGER).post(path, roomKey=key, decisions=page["decisions"], version=1, reason="x")
+        assert (resp.status_code, code(resp)) == (403, "forbidden")  # the person is checked first
+        api.as_user(OWNER)
+        resp = api.post(path, roomKey=key, decisions=page["decisions"], version=0, reason="")
+        assert resp.status_code == 422  # the K-2 shape is checked first
+    assert api.db.commits == commits
