@@ -86,8 +86,8 @@ quality. It runs on demand, outside production, like `npm run eval`.
 - **No production effect.** The eval never touches the production project. In phase 1 it writes only to sandbox
   projects made for eval cases, and spends only sandbox credits (P1).
 - **Reproducible.** Prompt versions, model IDs and switches are pinned per run and recorded in the report.
-- **Judge separate from generator.** The question-answering judge uses a different model or model setting from 02,
-  and sees only the beats, not the source or the story view.
+- **Judge separate from generator.** The question-answering judge is a separate call that sees only the beats, not
+  the source, the story view or 02's prompt. It may use the same Gemini model (D5).
 - **Cost stays small.** Text calls only. Roughly 2–3 generation calls per case per repeat, plus one judge call per
   question.
 
@@ -124,16 +124,19 @@ quality. It runs on demand, outside production, like `npm run eval`.
     too slow or costly.
   - **Schedule:** day 2 case format and drafting script; day 3 runner and scoring; day 4 report, first cases and
     baseline. Day 4 depends on source text the clients allow us to use (D2).
+- **D2 (2026-11-30):** The team has client consent for every episode it holds. The first set is 14 chapter-1 episodes
+  across 10 sub-genres (spec S9). Their text has to be supplied, because the labels don't include it.
+- **D5 (2026-11-30):** The judge uses Gemini, because Anthropic isn't configured on sandbox. Independence comes from
+  separate calls with no shared context (spec S4, S5).
+- **Eval user (2026-11-30):** An admin runs the eval with an admin account, which has no spending limit.
+- **D1 (2026-11-30):** The runner lives in `mithril-backend/scripts/rc3_eval/`, and cases stay in `eval/data/rc3/`
+  (spec S1).
+- **D3 (2026-11-30):** Not needed in phase 1: the runner goes through the sandbox backend (P1). It comes back only if
+  the handler's logic is later moved into `app/core/`.
+- **Backend version (2026-11-30):** The backend doesn't report its version. Runs record the runner's checkout SHA and
+  the config snapshot instead, and no version endpoint is added in phase 1.
 
 ## Open questions
 
-- **D1:** Where does it live: in `eval/` (separate venv, its own package) or in `mithril-backend/scripts/` (same
-  environment as the RC3 code it calls)? The runner must import backend code either way.
-- **D2:** Which series' source text do we hold, and which clients allow storing it and sending it to the model provider
-  for evaluation? Cases without agreement need a home outside the repo.
-- **D3:** Can the RC3 script handler's logic be called without Firestore today, or must part of it move to `app/core/`
-  first? How large is that change?
 - **D4:** How many repeats per case, and what spread counts as "stable"?
-- **D5:** Which model judges the audience questions, and which provider? It must differ from the one writing the
-  script.
 - **D6:** Who approves answer keys, and how much PD time is available? (About 15–20 minutes per episode.)
