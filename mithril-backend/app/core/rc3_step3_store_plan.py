@@ -658,9 +658,13 @@ def _beyond(settling: bool, notes: list[dict[str, Any]], faults: list[PlanError]
 
 def plan(request: dict[str, Any], *, root: str, stored: dict[str, Any], by: str, at: str, owner_id: str | None,
          links: list[dict[str, Any]], texts: versions.Texts | None, episode_root: str | None, episode: str | None,
-         repeat: dict[str, Any] | None, limits: Limits = LIMITS) -> dict[str, Any]:
+         repeat: dict[str, Any] | None, limits: Limits = LIMITS, marks: dict[str, str] | None = None) -> dict[str, Any]:
     """What a request writes: ``{"outcome": "write", "writes", "answer", "notes"}``, or ``{"outcome": "repeat", "answer"}``
     for one that was done before. Refused with a ``PlanError`` that names the rule.
+
+    ``marks`` (phase 5, A-08): what an approve, discard or confirmation carries beside M1-3's document, in its entry's
+    ``meta`` (the approver rule's identity mark and AR-b's session reference, ``{"identity", "session"}``); None for every
+    other request. M1-3's documents are never changed by them.
 
     Everything but ``request`` is the store's, read by the server. ``stored``: the record as it was read
     (``history_of``); for a confirmation also its ``link`` and ``confirmations``. ``links``: every episode's link to the
@@ -668,7 +672,8 @@ def plan(request: dict[str, Any], *, root: str, stored: dict[str, Any], by: str,
     ``episode``: of a confirmation, else None; ``episode`` is the project ID of ``episode_root`` (U-2)."""
     notes: list[dict[str, Any]] = []
     try:
-        return _plan(request, root, stored, by, at, owner_id, links, texts, episode_root, episode, repeat, limits, notes)
+        return _plan(request, root, stored, by, at, owner_id, links, texts, episode_root, episode, repeat, limits, notes,
+                     marks)
     except PlanError as err:
         err.notes = notes
         raise
@@ -676,12 +681,13 @@ def plan(request: dict[str, Any], *, root: str, stored: dict[str, Any], by: str,
 
 def _plan(request: dict[str, Any], root: str, stored: Any, by: str, at: str, owner_id: str | None, links: list[dict[str, Any]],
           texts: versions.Texts | None, episode_root: str | None, episode: str | None, repeat: dict[str, Any] | None,
-          limits: Limits, notes: list[dict[str, Any]]) -> dict[str, Any]:
+          limits: Limits, notes: list[dict[str, Any]], marks: dict[str, str] | None = None) -> dict[str, Any]:
     if facts.writer_kind(by) == facts.UNKNOWN_WRITER:
         raise PlanError("WRITER", "the server says who asks")
     _require_shape(request)
     _require_depth(request)
     kind, key, asked = request["kind"], request["recordKey"], request_hash(request)
+    _require_marks(kind, marks, limits)
     place = {"root": root, "episodeRoot": episode_root, "episode": episode}
     # U-2: an episode is the project of its place, named by that project's ID, as a plain string. Checked whenever either is
     # given, before a request sent again is looked at.
@@ -697,10 +703,12 @@ def _plan(request: dict[str, Any], root: str, stored: Any, by: str, at: str, own
     room: tuple[int, int] | None = None
     if kind == CONFIRM:
         at_path = confirm_request_path(episode_root, key, request["requestId"])
-        writes, answer = _plan_confirm(request, root, stored, by, at, owner_id, episode_root, episode, limits, notes)
+        writes, answer = _plan_confirm(request, root, stored, by, at, owner_id, episode_root, episode, limits, notes,
+                                       marks)
     else:
         at_path = request_path(root, key, request["requestId"])
-        writes, answer, wider, room = _plan_record(request, root, stored, by, at, owner_id, links, texts, limits, notes)
+        writes, answer, wider, room = _plan_record(request, root, stored, by, at, owner_id, links, texts, limits, notes,
+                                                   marks)
     writes.append({"op": "create", "path": at_path, "data": wrap(
         {"requestId": request["requestId"], "hash": asked, "kind": kind, "recordKey": key, "by": by, "at": at,
          "place": place, "answer": answer})})
@@ -712,6 +720,18 @@ def _plan(request: dict[str, Any], root: str, stored: Any, by: str, at: str, own
     if outside or len({w["path"] for w in writes}) != len(writes):
         raise PlanError("PATH", "a request writes its own record's documents, each once", paths=outside)
     return {"outcome": "write", "writes": writes, "answer": answer, "notes": notes}
+
+
+MARKS = frozenset({"identity", "session"})
+
+
+def _require_marks(kind: str, marks: Any, limits: Limits) -> None:
+    """Marks are of what closes, and only of that; each is a word (phase 5)."""
+    if marks is None:
+        return
+    if kind not in CLOSING or not isinstance(marks, dict) or set(marks) != MARKS or not all(
+            facts.filled(marks[name]) and length(marks[name]) <= limits.word for name in MARKS):
+        raise PlanError("MARKS", "an approve, discard or confirmation, and nothing else, carries its marks", kind=kind)
 
 
 def _repeated(repeat: Any, request_id: str, asked: str, by: str, place: dict[str, Any]) -> dict[str, Any]:
@@ -738,7 +758,8 @@ def _ruled(call: Callable[[], Any]) -> Any:
 
 def _plan_record(request: dict[str, Any], root: str, stored: Any, by: str, at: str, owner_id: str | None,
                  links: list[dict[str, Any]], texts: versions.Texts | None, limits: Limits,
-                 notes: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, tuple[int, int]], tuple[int, int] | None]:
+                 notes: list[dict[str, Any]], marks: dict[str, str] | None = None,
+                 ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, tuple[int, int]], tuple[int, int] | None]:
     kind, key = request["kind"], request["recordKey"]
     history = history_of(stored)
     said = {"by": by, "at": at, "reason": request["reason"]}
@@ -772,7 +793,7 @@ def _plan_record(request: dict[str, Any], root: str, stored: Any, by: str, at: s
             result = _ruled(lambda: versions.discard(history, links=_given_links(links, root), **decide))
     after = _checked(state, result)
     work = [*work, _entry_work(after, result["decision"])]
-    writes = _record_writes(root, key, history, result, work)
+    writes = _record_writes(root, key, history, result, work, marks)
     size, wider, room = history_size(root, key, stored, writes), {}, None
     if kind not in CLOSING:
         _require_counts(_current(state) if history is not None else None, _current(after), limits)
@@ -819,7 +840,7 @@ def _checked(state: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
 
 
 def _record_writes(root: str, key: str, history: versions.History | None, result: dict[str, Any],
-                   work: list[int]) -> list[dict[str, Any]]:
+                   work: list[int], marks: dict[str, str] | None = None) -> list[dict[str, Any]]:
     """The writes of a decision. An entry is created, never written over; a decided version is not written again."""
     head, decision = result["head"], result["decision"]
     was = {d["version"]: d["state"] for d in history["versions"]} if history is not None else {}
@@ -829,7 +850,8 @@ def _record_writes(root: str, key: str, history: versions.History | None, result
     out = [{"op": "create" if history is None else "set", "path": record_path(root, key), "data": wrap(head, **summed)}]
     out += [{"op": "set" if d["version"] in was else "create", "path": version_path(root, key, d["version"]),
              "data": wrap(d)} for d in result["versions"]]
-    out.append({"op": "create", "path": decision_path(root, key, decision["n"]), "data": wrap(decision, work=work[-1])})
+    out.append({"op": "create", "path": decision_path(root, key, decision["n"]),
+                "data": wrap(decision, work=work[-1], **(marks or {}))})
     return out
 
 
@@ -852,7 +874,8 @@ def _notes(kind: str, work: int, size: int, limits: Limits) -> list[dict[str, An
 
 
 def _plan_confirm(request: dict[str, Any], root: str, stored: Any, by: str, at: str, owner_id: str | None, episode_root: str,
-                  episode: str, limits: Limits, notes: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+                  episode: str, limits: Limits, notes: list[dict[str, Any]],
+                  marks: dict[str, str] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """The owner confirms a version of a series record for one episode: the entry of the episode's log, and its link with one
     field changed."""
     key = request["recordKey"]
@@ -873,7 +896,8 @@ def _plan_confirm(request: dict[str, Any], root: str, stored: Any, by: str, at: 
         history, link, log, episode=episode, version=request["version"], confirmations=request["confirmations"],
         owner_id=owner_id, by=by, at=at, reason=request["reason"]))
     number = done["decision"]["n"]
-    writes = [{"op": "create", "path": confirmation_path(episode_root, key, number), "data": wrap(done["decision"])},
+    writes = [{"op": "create", "path": confirmation_path(episode_root, key, number),
+               "data": wrap(done["decision"], **(marks or {}))},
               {"op": "set", "path": link_path(episode_root, key),
                "data": {"doc": {**copy.deepcopy(link), "seriesRecord": done["seriesRecord"]},
                         "meta": {**copy.deepcopy(stored["link"]["meta"]), "rules": RULES}}}]
