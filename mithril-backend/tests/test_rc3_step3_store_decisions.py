@@ -363,3 +363,70 @@ def test_a_watched_document_must_be_found_as_it_was_read(was, now, changed):
 
 def test_a_series_record_watches_nothing_since_none_is_written():
     assert S.watched_of(S.Snapshot({"head": None, "versions": [], "decisions": []}, None, []), "series/s1", KEY) == {}
+
+
+# --- the phase-end undo of the store's decisions: what each surviving mutant showed untested (X-F packet §4.5) ---------
+
+
+def test_what_the_server_says_of_who_decides_cannot_be_changed_afterwards():
+    import dataclasses
+
+    decider = S.decider_of({"kind": "approve"}, OWNER, frozenset({OWNER_ID}), REF)
+    assert decider == S.Decider(owner_id=OWNER_ID, marks={"identity": "unverified", "session": REF})
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        decider.owner_id = "u9"
+
+
+@pytest.mark.parametrize("kind", ["approve", "discard"])
+def test_a_machines_decision_is_refused_by_name_and_kind(kind):
+    with pytest.raises(P.PlanError) as caught:
+        S.decider_of({"kind": kind}, MODEL, frozenset({OWNER_ID}), REF)
+    assert (caught.value.code, caught.value.detail) == (S.NOT_APPROVER, {"by": MODEL, "kind": kind})
+
+
+def test_a_request_done_before_is_answered_only_while_its_project_keeps_its_records_here():
+    loop = Loop(approved(), committed)
+    request = loop.db.ask("change", ops=[design("shared.build", "큰 키")])
+    assert run(loop.submit(request)).outcome == S.WRITTEN
+    assert run(loop.submit(request)).outcome == S.REPEAT
+    loop.project = {"seriesId": "s1"}  # the project names a series now
+    result = run(loop.submit(request))
+    assert (result.outcome, result.code) == (S.REFUSED, "SERIES_GATE_CLOSED")
+
+
+def test_through_its_client_the_snapshot_reads_the_projects_link_to_the_record():
+    from tests.test_rc3_step3_store import memory_store
+
+    db = put_link(pending_state(), "st_new")
+    client, store = memory_store(db)
+    assert run(store.snapshot(db.root, KEY)).link == db.docs[P.link_path(db.root, KEY)]
+    result = run(store.submit(raw(db.ask("discard")), root=db.root, by=OWNER, session_ref=REF))
+    assert result.outcome == S.REFUSED and result.code.startswith("LINK")  # the link read through the client holds it
+    del db.docs[P.link_path(db.root, KEY)]
+    assert run(store.snapshot(db.root, KEY)).link is None
+
+
+def test_a_document_the_commit_writes_is_compared_with_what_was_read_never_with_what_is_watched():
+    from tests.test_rc3_step3_store import Memory
+
+    path = "projects/p1/rc3Links/chr_1"
+    client = Memory({path: {"doc": {"a": 1}}})
+    store = S.Rc3Step3Store(client, approvers=(OWNER_ID,))
+    sent = []
+    writes = [{"op": "set", "path": path, "data": {"doc": {"a": 2}}}]
+    run(store._write(writes, {path: {"doc": {"a": 1}}}, sent, {path: {"doc": {"a": 9}}}))
+    assert sent == [True] and client.docs[path] == {"doc": {"a": 2}}
+    watched = "projects/p1/rc3Characters/chr_2"
+    with pytest.raises(S._Changed):
+        run(store._write([{"op": "set", "path": path, "data": {"doc": {"a": 3}}}], {path: {"doc": {"a": 2}}}, [],
+                         {watched: {"doc": {"b": 1}}}))
+
+
+def test_a_read_the_planner_refuses_is_the_requests_refusal():
+    def refused(loop, n):
+        raise P.PlanError("ADDRESS", "x", what="record key")
+
+    loop = Loop(approved(), committed, read=refused)
+    result = run(loop.submit(loop.db.ask("change", ops=[design("shared.build", "큰 키")])))
+    assert (result.outcome, result.code, result.detail, result.attempts, loop.reads) == (
+        S.REFUSED, "ADDRESS", {"what": "record key"}, 0, 1)

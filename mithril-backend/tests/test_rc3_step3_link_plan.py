@@ -292,3 +292,171 @@ def test_states_ever_reads_every_version():
                             {"content": {}}]}
     assert L.states_ever(history) == {"st_a", "st_b"} and L.states_ever(None) == set()
     assert resolver.RESOLVER == "script:resolver"
+
+
+# --- the phase-end undo of this module: what each surviving mutant showed untested (A-06 X-F packet §4.5) ------------
+
+
+def test_the_names_the_store_writes_and_refuses_with_are_fixed():
+    """What is stored in Firestore and what a route reads in a refusal: changing one is a change of contract (K-1, K-2)."""
+    assert (L.GUARD_SCHEMA, L.HISTORY_SCHEMA, L.ANSWERS_SCHEMA) == ("rc3LinkGuard/1", "rc3LinkHistory/1", "rc3LinkAnswers/1")
+    assert (L.EPISODE_STORED, L.LINK, L.ID_CONFLICT) == ("EPISODE_STORED", "LINK", "ID_CONFLICT")
+    assert L.SOURCES == ("resolve", "answer")
+
+
+def test_what_was_read_and_what_was_planned_cannot_be_changed_afterwards():
+    import dataclasses
+
+    ep = first()
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        ep.episode().ids = {}
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        ep.resolve(qa.RUN_2).links = []
+
+
+def _agree(ep):
+    """The guard rewritten to what the stored links now claim, so that only the link itself is wrong."""
+    links = {p.rsplit("/", 1)[1]: P.unwrap(d) for p, d in ep.docs.items() if p.startswith(f"{ROOT}/rc3Links/")}
+    ep.docs[L.guard_path(ROOT)]["doc"]["ids"] = {e["id"]: k for k, link in links.items() for e in link["ids"]}
+
+
+@pytest.mark.parametrize("damage", ["under another key", "ids not a list", "an ID entry not a map", "an ID not a word"])
+def test_a_link_the_store_did_not_write_is_refused_even_when_the_guard_agrees(damage):
+    ep = first()
+    hayun = key_of(ep, "하윤")
+    stored = ep.docs[P.link_path(ROOT, hayun)]
+    if damage == "under another key":
+        ep.docs[P.link_path(ROOT, "chr_other")] = ep.docs.pop(P.link_path(ROOT, hayun))
+        _agree(ep)
+    elif damage == "ids not a list":
+        stored["doc"]["ids"] = {"C_HAYUN": stored["doc"]["ids"][0]}
+    elif damage == "an ID entry not a map":
+        stored["doc"]["ids"].append("C_X")
+    else:
+        stored["doc"]["ids"][0]["id"] = 7
+        _agree(ep)
+    with pytest.raises(P.PlanError) as caught:
+        ep.episode()
+    assert caught.value.code == L.EPISODE_STORED
+
+
+@pytest.mark.parametrize("guard", ["more fields", "a list"])
+def test_a_guard_in_another_form_is_refused(guard):
+    ep = first()
+    stored = ep.docs[L.guard_path(ROOT)]
+    ep.docs[L.guard_path(ROOT)] = {**stored, "extra": 1} if guard == "more fields" else [stored]
+    with pytest.raises(P.PlanError) as caught:
+        ep.episode()
+    assert caught.value.code == L.EPISODE_STORED
+
+
+def test_a_link_whose_record_is_gone_is_refused_by_name():
+    ep = first()
+    hayun = key_of(ep, "하윤")
+    current = {k: r for k, r in ep.current.items() if k != hayun}
+    with pytest.raises(P.PlanError) as caught:
+        L.known_of(ep.episode(), current)
+    assert (caught.value.code, caught.value.detail) == (L.EPISODE_STORED, {"keys": [hayun]})
+
+
+@pytest.mark.parametrize(("link", "detail"), [("a link", {"key": None}), ({"recordKey": ["chr_x"]}, {"key": ["chr_x"]})])
+def test_a_link_that_names_no_record_is_refused_before_it_is_checked(link, detail):
+    ep = first()
+    with pytest.raises(P.PlanError) as caught:
+        L.plan_links(ROOT, ep.episode(), [link], ep.current, by=OWNER, at=AT, reason="r", source="answer")
+    assert (caught.value.code, caught.value.detail) == (L.LINK, detail)
+
+
+def test_an_episode_link_never_confirms_a_series_record():
+    ep = first()
+    hayun = key_of(ep, "하윤")
+    confirming = {**copy.deepcopy(ep.link(hayun)), "seriesRecord": {"confirmedVersion": 1, "by": OWNER, "at": AT}}
+    with pytest.raises(P.PlanError) as caught:
+        L.plan_links(ROOT, ep.episode(), [confirming], ep.current, by=OWNER, at=AT, reason="r", source="answer")
+    assert caught.value.code == L.LINK and "SERIES_RECORD:$.seriesRecord" in caught.value.detail["errors"]
+
+
+def test_a_link_given_as_it_is_stored_writes_nothing():
+    ep = first()
+    hayun = key_of(ep, "하윤")
+    assert L.plan_links(ROOT, ep.episode(), [ep.link(hayun)], ep.current, by=OWNER, at=AT, reason="r",
+                        source="answer") == []
+
+
+def test_a_history_entry_is_exactly_what_changed_who_when_why_and_from_what():
+    ep = first()
+    hayun = key_of(ep, "하윤")
+    before = copy.deepcopy(ep.link(hayun)["ids"])
+    ep.commit(ep.resolve(qa.RUN_2))
+    [n] = [n for n in range(5, 7) if P.read_doc(ep.docs[L.history_path(ROOT, n)])["recordKey"] == hayun]
+    assert P.read_doc(ep.docs[L.history_path(ROOT, n)]) == {
+        "schema": "rc3LinkHistory/1", "n": n, "recordKey": hayun, "before": before, "after": ep.link(hayun)["ids"],
+        "by": "script:resolver", "at": AT, "reason": "a run", "source": "resolve"}
+    assert P.read_doc(ep.docs[L.history_path(ROOT, 1)])["before"] is None  # a link's first entry: nothing before
+
+
+def test_the_answer_log_is_read_in_its_numbers_order_and_each_answer_as_the_store_writes_it():
+    ep = first()
+    ep.commit(ep.resolve(qa.RUN_2))
+    dogyeom = key_of(ep, "도겸")
+    ep.commit(ep.answer(qa.RUN_2, ["C_TAEO"], {"answer": "not_same", "recordKey": dogyeom}))
+    ep.commit(ep.answer(qa.RUN_2, ["C_TAEO"], {"answer": "new"}))
+    docs = sorted(((p.rsplit("/", 1)[1], d) for p, d in ep.docs.items() if p.startswith(f"{ROOT}/rc3LinkAnswers/")),
+                  reverse=True)
+    assert [e["answer"] for e in L.answer_log(docs, 2)] == ["not_same", "new"]
+    first_doc = docs[-1][1]
+    for damage in ({"extra": 1}, {"schema": "rc3LinkAnswers/2"}, {"n": 2}, {"entries": "new"}):
+        bad = {**first_doc, "doc": {**first_doc["doc"], **damage}}
+        with pytest.raises(P.PlanError) as caught:
+            L.answer_log([("000001", bad)], 1)
+        assert (caught.value.code, caught.value.detail) == (L.EPISODE_STORED, {"n": 1}), damage
+
+
+def test_an_episode_without_a_guard_sets_over_nothing():
+    assert L.written_over(ROOT, Ep().episode()) == {}
+    ep = first()
+    assert L.guard_path(ROOT) in L.written_over(ROOT, ep.episode())
+
+
+def test_an_answer_is_to_the_question_about_exactly_its_ids():
+    ep = first()
+    report = ep.commit(ep.resolve(qa.RUN_2)).report
+    assert L.question_of(report, ["C_TAEO"])["name"] == "태오"
+    with pytest.raises(P.PlanError) as caught:
+        L.question_of(report, ["C_MIRA"])
+    assert caught.value.code == "QUESTION_GONE"
+
+
+def test_a_reply_that_is_no_map_is_refused_as_the_resolver_refuses_it():
+    ep = first()
+    ep.commit(ep.resolve(qa.RUN_2))
+    with pytest.raises(P.PlanError):
+        ep.answer(qa.RUN_2, ["C_TAEO"], "new")
+
+
+def test_a_state_key_the_record_ever_held_is_never_given_again():
+    ep = first()
+    ep.commit(ep.resolve(qa.RUN_2))
+    dogyeom = key_of(ep, "도겸")
+    reply = {"answer": "same", "recordKey": dogyeom, "states": {"C_TAEO": None}}
+
+    def new_state(used):
+        planned = L.plan_answer(ROOT, ep.episode(), ep.current, ep.answers(), run=qa.run(qa.RUN_2), question_ids=["C_TAEO"],
+                                reply=reply, taken=set(ep.current), states_used={dogyeom: used}, heads={dogyeom: 3},
+                                request_id="answer_0009", by=OWNER, at=AT, reason="r", marks=MARKS)
+        [change] = planned.records
+        [op] = change["request"]["ops"]
+        return op["stateKey"]
+
+    first_key = new_state(set())
+    assert new_state({first_key}) != first_key  # a discarded version's state, say: its key is not used again
+
+
+def test_the_record_requests_of_an_answer_are_numbered_from_one():
+    ep = first()
+    ep.commit(ep.resolve(qa.RUN_2))
+    made = ep.answer(qa.RUN_2, ["C_TAEO"], {"answer": "new"})
+    assert [r["request"]["requestId"] for r in made.records] == [f"answer_{ep.n:04d}_001"]
+    dogyeom = key_of(ep, "도겸")
+    grown = ep.answer(qa.RUN_2, ["C_TAEO"], {"answer": "same", "recordKey": dogyeom, "states": {"C_TAEO": None}})
+    assert [r["request"]["requestId"] for r in grown.records] == [f"answer_{ep.n:04d}_001"]

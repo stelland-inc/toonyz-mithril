@@ -253,3 +253,18 @@ def test_a_series_snapshot_reads_no_project():
     db = Db(root="series/s1")
     client, store = memory_store(db)
     assert run(store.snapshot(db.root, KEY)).scope is None
+
+
+# --- the phase-end undo of this module: what each surviving mutant showed untested (X-F packet §4.5) ------------------
+
+
+def test_the_codes_a_route_reads_are_fixed():
+    assert (SC.SERIES_GATE_CLOSED, SC.NO_PROJECT, SC.SERIES_ID, SC.SCOPE_MOVED, SC.PIN_STORED) == (
+        "SERIES_GATE_CLOSED", "NO_PROJECT", "SERIES_ID", "SCOPE_MOVED", "PIN_STORED")
+    assert (SC.SCOPE_SCHEMA, SC.SCOPE_COLLECTION, SC.SCOPE_DOC) == ("rc3Step3Scope/1", "rc3Step3", "scope")
+
+
+def test_a_project_id_that_is_none_is_refused_by_name():
+    with pytest.raises(P.PlanError) as caught:
+        SC.project_root("p/1")
+    assert (caught.value.code, caught.value.detail) == ("ADDRESS", {"what": "project"})
