@@ -35,7 +35,11 @@ from typing import Any
 
 SCHEMA = "rc3.request_record.v1"
 KEYFRAME, CLIP = "keyframe", "clip"
-KINDS = (KEYFRAME, CLIP)
+# C-08: the video-instruction step (06), when it is shown the approved keyframes (its text: the system text, then the
+# user payload, joined by ``TEXT_SEPARATOR``; its references: the keyframes attached).
+VIDEO_REQUEST = "video_request"
+KINDS = (KEYFRAME, CLIP, VIDEO_REQUEST)
+TEXT_SEPARATOR = "\x1e"
 INTERNAL_CLIENT_ID = "internal"
 CLIENT_ID_SOURCE = "server_internal_default"  # E8b: one internal client until client records exist (§13.2)
 NO_PACKAGE = "none_k3_not_built"
@@ -70,12 +74,15 @@ def image_version(image: bytes | str) -> dict[str, str]:
 
 
 def reference(image: bytes | str, *, role: str, asset_id: str | None = None, crop: str | None = None,
-              label: str | None = None, address: str | None = None, sheet: str | None = None) -> dict[str, Any]:
+              label: str | None = None, address: str | None = None, sheet: str | None = None,
+              source_version: str | None = None) -> dict[str, Any]:
     """One reference entry: role, asset, crop, label, version and ``pictureKey``. The address or bytes are not kept.
 
     ``address``: where the picture was read from (a keyframe's ``imageRef``; a clip's URL when ``image`` is bytes).
     ``sheet``: for a crop, the sheet it was cut from. ``pictureKey`` is the digest of ``sheet`` for a crop that names
-    one, else of ``address``, else of ``image`` when ``image`` is an address; absent when none is known."""
+    one, else of ``address``, else of ``image`` when ``image`` is an address; absent when none is known.
+    ``source_version`` (C-08): the version of the record the picture came from, such as an approved keyframe's
+    ``imageKey``, when the bytes sent are a scaled copy of it."""
     if not isinstance(role, str) or not role:
         raise RequestRecordError("every reference needs a role")
     out: dict[str, Any] = {"role": role, "assetId": asset_id if isinstance(asset_id, str) and asset_id else None,
@@ -84,6 +91,8 @@ def reference(image: bytes | str, *, role: str, asset_id: str | None = None, cro
         out["crop"] = str(crop)
     if label:
         out["label"] = str(label)
+    if source_version:
+        out["sourceVersion"] = str(source_version)
     picture = next((p for p in ((sheet if crop else None), address, image) if isinstance(p, str) and p), None)
     if picture is not None:
         out["pictureKey"] = f"sha256:{sha256_hex(picture.encode('utf-8'))}"

@@ -28,8 +28,9 @@ def _build(**kw):
 
 
 def test_constants():
-    assert rr.SCHEMA == "rc3.request_record.v1" and rr.KINDS == ("keyframe", "clip")
-    assert (rr.KEYFRAME, rr.CLIP) == ("keyframe", "clip")
+    assert rr.SCHEMA == "rc3.request_record.v1" and rr.KINDS == ("keyframe", "clip", "video_request")
+    assert (rr.KEYFRAME, rr.CLIP, rr.VIDEO_REQUEST) == ("keyframe", "clip", "video_request")
+    assert rr.TEXT_SEPARATOR == "\x1e"
     assert rr.INTERNAL_CLIENT_ID == "internal" and rr.CLIENT_ID_SOURCE == "server_internal_default"
     assert rr.COLLECTION == "rc3RequestRecords" and rr.NO_PACKAGE == "none_k3_not_built"
     assert (rr.VERSION_OF_BYTES, rr.VERSION_OF_ADDRESS) == ("bytes", "address")
@@ -64,6 +65,9 @@ def test_a_reference_keeps_role_asset_crop_label_and_never_the_address():
     assert rr.reference("u", role="start") == {"role": "start", "assetId": None, **rr.image_version("u"),
                                                "pictureKey": _h(b"u")}
     assert rr.reference("u", role="start", asset_id="")["assetId"] is None
+    assert rr.reference(b"b", role="keyframe", source_version="k1")["sourceVersion"] == "k1"
+    assert "sourceVersion" not in rr.reference(b"b", role="keyframe", source_version="")
+    assert rr.reference(b"b", role="keyframe", source_version=7)["sourceVersion"] == "7"
     assert rr.reference("u", role="start", asset_id=7)["assetId"] is None
     for bad in ("", None):
         with pytest.raises(rr.RequestRecordError):
