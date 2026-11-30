@@ -85,6 +85,15 @@ describe("proxyHosts: only the app's own buckets and the videos CDN", () => {
     expect(hosts.cdn.size).toBe(0);
   });
 
+  it.each(["bad host", "https://", "https://cdn.example.net:99999", "cdn<example>.net", "%zz.example.net"])(
+    "a CDN setting the URL parser refuses adds no host (gate GS-5): %s",
+    (value) => {
+      const hosts = proxyHosts({ ...ENV, NEXT_PUBLIC_VIDEOS_CLOUDFRONT: value } as unknown as NodeJS.ProcessEnv);
+      expect(hosts.cdn.size).toBe(0);
+      expect([...allHosts(hosts)].every((host) => host.endsWith(".amazonaws.com"))).toBe(true);
+    }
+  );
+
   it("a CDN host given with or without its scheme is the same host", () => {
     expect([...proxyHosts({ ...ENV, NEXT_PUBLIC_VIDEOS_CLOUDFRONT: "cdn.example.net" } as unknown as NodeJS.ProcessEnv).cdn]).toEqual([
       "cdn.example.net",
@@ -146,6 +155,15 @@ describe("locate: the key that is read", () => {
     "https://cdn.example.net/",
   ])("a key that cannot be read safely is refused: %s", (url) => {
     expect(at(url)).toBeNull();
+  });
+
+  it("a URL is placed by its host name; a port is the URL check's to refuse, not locate's (gate GS-6)", () => {
+    expect(at("https://videos-bucket.s3.amazonaws.com:8443/mithril/p1/a.mp4")).toEqual({
+      kind: "s3",
+      bucket: "videos-bucket",
+      key: "mithril/p1/a.mp4",
+    });
+    expect(at("https://cdn.example.net:8443/mithril/p1/a.webp")).toMatchObject({ kind: "cdn", host: "cdn.example.net" });
   });
 
   it("the key checked on a direct S3 address is the one its read uses, so an escaped prefix is not a project", () => {

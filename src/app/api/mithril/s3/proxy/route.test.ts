@@ -13,7 +13,17 @@ import * as Sentry from "@sentry/nextjs";
 const mockFetch = vi.fn();
 const mockSend = vi.fn();
 const mockSession = vi.fn();
-const mockAssertAllowedUrl = vi.fn(async (url: string, _options?: unknown) => new URL(url));
+/**
+ * P0-4b (P0-7 review P7-L1): the URL check is the real one (`urlSafety.ts`: https only, no port but 443, no
+ * credentials, the exact host list, no private address), so the route's tests see its port, protocol and address
+ * rules. Only the name lookup is replaced (a public test address by default), so no test reaches the network.
+ */
+const mockLookup = vi.fn(async (_host: string, _options?: unknown) => [{ address: "203.0.113.10", family: 4 }]);
+vi.mock("node:dns/promises", () => ({ lookup: (host: string, options: unknown) => mockLookup(host, options) }));
+const mockAssertAllowedUrl = vi.fn(async (url: string, options?: unknown) => {
+  const { assertAllowedUrl } = await vi.importActual<typeof import("@/utils/urlSafety")>("@/utils/urlSafety");
+  return assertAllowedUrl(url, options as Parameters<typeof assertAllowedUrl>[1]);
+});
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("@/utils/urlSafety", () => ({ assertAllowedUrl: (url: string, options: unknown) => mockAssertAllowedUrl(url, options) }));
 vi.mock("@/utils/s3", () => ({ s3Client: { send: (cmd: unknown) => mockSend(cmd) } }));
@@ -93,6 +103,7 @@ beforeEach(() => {
   mockSession.mockReset();
   mockSession.mockResolvedValue(OWNER);
   mockAssertAllowedUrl.mockClear();
+  mockLookup.mockClear();
   projects.clear();
   projects.set("p1", { ownerId: "u1" });
   projects.set("p2", { ownerId: "u2" });
@@ -507,5 +518,37 @@ describe("SR-1 (P0-3): a session, the app's own hosts, and only the user's proje
     expect(warn.mock.calls[0]).toHaveLength(1);
     expect(warn.mock.calls[0][0]).toBe("[s3-proxy] refused (no access to this key) user=u2");
     warn.mockRestore();
+  });
+
+  describe("the real URL check runs between the two host checks (P0-7 review P7-L1)", () => {
+    it.each([
+      ["another port on the CDN", "https://cdn.example.net:8443/mithril/p1/i2v/pages/1.webp"],
+      ["another port at S3", "https://test-bucket.s3.amazonaws.com:8443/mithril/p1/i2v/pages/1.webp"],
+      ["plain http", "http://cdn.example.net/mithril/p1/i2v/pages/1.webp"],
+      ["credentials in the address", "https://user:secret@cdn.example.net/mithril/p1/i2v/pages/1.webp"],
+    ])("%s: refused by the URL check, nothing read or fetched", async (_case, address) => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      await refusedPlainly(await get(`url=${encodeURIComponent(address)}`), 500);
+      expect(mockAssertAllowedUrl).toHaveBeenCalledTimes(1);
+      nothingRead();
+      error.mockRestore();
+    });
+
+    it("an app host whose name resolves to a private address: refused, nothing fetched", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      mockLookup.mockResolvedValueOnce([{ address: "10.0.0.8", family: 4 }]);
+      await refusedPlainly(await get(at("/mithril/p1/i2v/pages/1.webp")), 500);
+      expect(mockLookup).toHaveBeenCalledWith("cdn.example.net", { all: true });
+      nothingRead();
+      error.mockRestore();
+    });
+
+    it("the default port is the same address: the CDN is fetched on its own host, without a port", async () => {
+      mockFetch.mockResolvedValue(new Response("img", { status: 200, headers: { "content-type": "image/png" } }));
+      const res = await get(`url=${encodeURIComponent("https://cdn.example.net:443/mithril/p1/i2v/pages/1.webp")}`);
+      expect(res.status).toBe(200);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(String(mockFetch.mock.calls[0][0])).toBe("https://cdn.example.net/mithril/p1/i2v/pages/1.webp");
+    });
   });
 });
