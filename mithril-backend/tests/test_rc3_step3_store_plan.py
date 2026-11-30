@@ -1140,7 +1140,8 @@ def test_the_planner_only_reads_the_pure_modules_and_nothing_reads_it():
         readers = {place for place, text in sources.items() if module in text}
         assert readers <= {f"core/{module}.py", "services/rc3_step3_store.py"}, module
     store_users = {place for place, text in sources.items() if "rc3_step3_store" in text.replace("rc3_step3_store_plan", "")}
-    assert store_users <= {"services/rc3_step3_store.py"}
+    # Stream G wave 1 (coordinator decision of 2026-11-30, option B): the K-2 page routes read and change through the store.
+    assert store_users <= {"services/rc3_step3_store.py", "api/routes/rc3_step3_records.py"}
 
 
 # --- owner decision 7: the values ----------------------------------------------------------------

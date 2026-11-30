@@ -34,7 +34,6 @@ from pydantic import BaseModel, Field
 from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import require_project_access, require_project_owner
 from app.config import get_settings
-from app.core import rc3_step3_import as step3_import
 from app.core import rc3_step3_versions as versions
 from app.services import rc3_step3_store as store_module
 
@@ -49,6 +48,9 @@ PAGE_OPERATIONS = frozenset({"design", "accept", "reject", "override", "choose"}
 CHARACTERS = "rc3Characters"
 MOST_RECORDS = 200  # a page lists at most this many records; more is said, never cut silently
 NOT_AVAILABLE = "not_available_yet"
+# The frozen evidence project: never opted in, whatever the list says. It is the same one the M1-5 import planner names;
+# a test keeps the two equal (that planner is read by nothing in app/, so it is not imported here).
+FROZEN_PROJECTS = frozenset({"IvPqLgt2BOLTYtxQHMAu"})
 
 _PROJECT_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _REQUEST_ID = r"^[A-Za-z0-9_-]{8,128}$"
@@ -90,7 +92,7 @@ def opted_in(project_id: str) -> bool:
     """Question C: only a project on the server's opt-in list, and never the frozen evidence project."""
     if not isinstance(project_id, str) or not _PROJECT_ID.fullmatch(project_id):
         return False
-    if project_id in step3_import.FROZEN:
+    if project_id in FROZEN_PROJECTS:
         return False
     return project_id in get_settings().rc3_step3_records_projects
 

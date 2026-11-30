@@ -202,6 +202,12 @@ def test_the_frozen_evidence_project_is_refused_even_when_listed(on, monkeypatch
     assert status_of(route.list_records("IvPqLgt2BOLTYtxQHMAu", OWNER_USER)) == (403, "not_opted_in")
 
 
+def test_the_frozen_project_is_the_import_planners_own():
+    from app.core import rc3_step3_import
+
+    assert route.FROZEN_PROJECTS == rc3_step3_import.FROZEN == {"IvPqLgt2BOLTYtxQHMAu"}
+
+
 @pytest.mark.parametrize("bad", ["", "a/b", "a.b", "x" * 129, None])
 def test_a_project_id_that_is_not_one_is_never_opted_in(on, monkeypatch, bad):
     monkeypatch.setattr(get_settings(), "rc3_step3_records_projects_csv", "a/b,a.b")
@@ -498,6 +504,7 @@ def test_nothing_here_builds_a_request_for_a_model_or_a_picture():
     imported = {node.module for node in ast.walk(ast.parse(source)) if isinstance(node, ast.ImportFrom)}
     assert imported <= {"__future__", "typing", "fastapi", "pydantic", "app.api.deps", "app.api.rc3_access",
                         "app.config", "app.core", "app.services", "app.services.firestore"}
+    assert "rc3_step3_import" not in source and "rc3_step3_store_plan" not in source
     for word in ("prompt", "gemini", "openai", "image_request", "ledger"):
         assert word not in source.lower()
 
