@@ -145,8 +145,9 @@ New here:
   - `source.txt` is the text after ID conversion, as the RC3 run received it.
   - `glossary.json` is a snapshot of the glossary it was converted with.
   - The runner writes that glossary into the eval project before priming, so the handler finds it as in production.
-  - Questions, answers, moments and locked-line speakers are written with **names**, not IDs. The draft prompt gets an
-    ID → name list built from the glossary.
+  - Questions, answers, moments and wrong readings are written with **names**, not IDs. The draft prompt gets an
+    ID → name list built from the glossary, with each variant's description.
+  - Locked-line speakers are stored as the **variant ID** (`speaker_id`), with a readable `speaker` beside it (C5).
   - **Scope limit:** the eval measures RC3 *given a correct ID conversion*. ID converter mistakes are baked into the
     case, not detected. A good score says nothing about the ID converter.
 - **S11: Paragraph split mode is part of the case (review, 2026-11-30).** `case.yaml` records `paragraph_split`
@@ -179,7 +180,7 @@ New here:
     allow_voiceover: false
   contract:                       # saved with PUT /rc3-fidelity (Fact 4)
     required_moments: [{ id: M1, source_refs: [P0012, P0013], description: "..." }]
-    locked_lines: [{ text: "...", speaker: "나린", source_ref: P0013 }]   # speaker is a display name
+    locked_lines: [{ text: "...", speaker_id: C_NARIN_PRESENT, speaker: "나린", source_ref: P0013 }]  # C5
     dialogue_policy: null
   answer_key:
     questions: [{ id: Q1, q: "...", a: "...", source_refs: [P0013] }]
@@ -192,8 +193,13 @@ New here:
   `source_refs`, `ending_ref` or contract refs name a paragraph that doesn't exist. It also refuses a case with no
   questions, and a case whose `glossary.json` is missing or isn't a list. It computes the glossary digest with
   `rc3_source_version.glossary_digest`.
-- **C5.** A locked line's speaker must be a glossary name (an entity's `name`, or a variant's name from
-  `glossary_entries`), or empty. The loader refuses a speaker that looks like an entity ID.
+- **C5. Speakers are variant IDs.** A locked line has `speaker_id`, the variant ID of the one who says it (for
+  example `C_MYSTERIOUS_BOY_CHILD`), and `speaker`, a readable name for the PD only.
+  - *Why not names:* the glossary names whole entities, so the boy and the grown man are both 미스터리한 남자. Each run's
+    StoryPack names variants its own way (미스터리한 남자아이). Neither name is stable enough to match on.
+  - The loader refuses a `speaker_id` that isn't a variant in `glossary.json`, and a `speaker` that is an ID.
+  - `speaker` comes from the source run's StoryPack when exported with `--from-run`. Otherwise it's the glossary name,
+    plus the start of the variant's description when two variants share a name.
 - **C4.** `draft: true` cases run only with `--include-drafts`. They're never scored into the report's totals or the
   baseline.
 
@@ -204,7 +210,8 @@ New here:
   - `--from-run <projectId>/<runId>`: reads, read-only from sandbox, the run's text (`source.s3Key`), its
     `source.paragraphSplit`, and the project's glossary (`idConverter/data.glossary`). It warns when the glossary's
     digest differs from the run's `source.glossaryDigest`, since the glossary has changed since that run.
-  - `--source <file> --glossary <file>`: the same, from files.
+  - `--source <file> --glossary <file> [--paragraph-split blank|line]`: the same, from files. The split mode
+    defaults to `blank`, because a file doesn't record it.
 
   It writes `source.txt`, `glossary.json` and a draft `case.yaml` (with `paragraph_split` and `exported_from`).
 - **D2.** It calls one registered template, `app/prompts/rc3_eval_case_draft.py` (`v2`), with:
@@ -213,10 +220,10 @@ New here:
   - when given, the existing labels for that episode (`must_keep_element`, `evidence`, `viewer_question`)
 
   It returns 3–6 questions with answers and refs, 2–5 required moments, the locked-line candidates quoted exactly from
-  the paragraphs, `ending_ref`, and up to 3 `must_not` items.
-- **D3.** A locked-line candidate that doesn't appear word for word in its paragraph is dropped. A speaker that comes
-  back as an ID is mapped to its glossary name, and left empty with a note only when the ID isn't in the glossary. The
-  case is always written with `draft: true`.
+  the paragraphs with the speaker's variant ID, `ending_ref`, and up to 3 `must_not` items.
+- **D3.** A locked-line candidate that doesn't appear word for word in its paragraph is dropped. A `speaker_id` that
+  isn't a known variant ID is left empty with a note. The readable `speaker` is filled in per C5. The case is always
+  written with `draft: true`.
 - **D4.** It refuses to replace an existing `case.yaml` unless `--force` is given, before any model call.
 - **D5.** With `--labels`, only chapter 1's scenes are used: the episode-1 scenes up to where the `source_range` offset
   first goes back, and that start within the text.
@@ -262,8 +269,11 @@ New here:
 - **K3. Required moments.** A moment is covered when at least one beat's `source_refs` shares a ref with the
   moment's `source_refs`.
 - **K4. Locked lines.** A locked line is kept when a dialogue beat contains the line's normalised text and, when the
-  line has a speaker, one of the beat's `actor_refs` resolves to that name through `rc3_script.entity_names(storyPack)`.
-  This uses `rc3_fidelity.normalise`, imported rather than copied.
+  line has a `speaker_id`, that ID is in the beat's `actor_refs`. No names are compared (C5). This uses
+  `rc3_fidelity.normalise`, imported rather than copied.
+- **K4a. Contract sent to the backend.** Locked lines are sent with `speakerName` empty, so the backend's fidelity
+  check matches on the text alone, and a run's StoryPack naming can't cause a false failure. The speaker is checked by
+  K4 instead.
 - **K5. Ending.** The ending is kept when one of the last 3 beats of the last scene cites `ending_ref`, or a later
   paragraph.
 - **K6. Length.** `sum(estimated_duration_sec) / brief.target_duration_sec`, reported as a ratio. A ratio outside
@@ -300,7 +310,7 @@ New here:
 | A run made with another glossary or split mode is scored | N7 refuses it as `input_mismatch` |
 | The glossary isn't in the eval project, so the handler fails with `glossary_unavailable` or runs without it | N3 writes it before priming; a `glossary_unavailable` run is a failed run (N6), not a zero |
 | ID converter mistakes hidden inside a good score | S10 scope limit: stated in the report header and the intent; ID conversion is out of scope |
-| Locked lines fail because their speaker is an ID | C5 refuses ID speakers; D3 maps IDs to names |
+| Locked lines fail because of how a speaker is named | C5 stores variant IDs; K4 matches IDs; K4a sends no speaker name to the backend |
 
 Tests to run: `tests/test_prompt_lockfile.py` and `tests/test_prompt_version_guard.py` (CI). The runner and scoring
 have no unit tests in phase 1 (intent P1). The first baseline run is checked by reading its report against the

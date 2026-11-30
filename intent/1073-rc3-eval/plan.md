@@ -105,26 +105,33 @@ the scripts get no unit tests. Each step's "Done when" is a manual run.
      - `load_case` reads `glossary.json`, refusing a missing file or one that isn't a list. It splits with
        `split_paragraphs(text, case.paragraph_split)`, and stores the glossary and
        `rc3_source_version.glossary_digest(glossary)` on the case (excluded from the YAML).
-     - C5: it refuses a locked-line speaker that fully matches the entity-ID pattern. Move `_ENTITY_ID` from
-       `draft_case.py` into `case.py` so both use one pattern.
+     - C5: `LockedLine` gets `speaker_id`. The loader refuses a `speaker_id` that isn't a variant in the glossary, and
+       a `speaker` that matches the entity-ID pattern. The pattern lives in `scripts/rc3_eval/ids.py`, which has no
+       `app` imports, so `draft_case.py` can import it at the top without loading `app` before the guard.
    - **Template** (`rc3_eval_case_draft.py`):
-     - `render(paragraphs, names, labels)`, where `names` is `[(id, type, name)]` from `glossary_entries`.
-     - It adds a block "ENTITIES: the text uses these IDs; write the name, never the ID", and asks for speakers as
-       names.
+     - `render(paragraphs, names, labels)`, where `names` is `[(id, type, name, description)]` from
+       `glossary_entries`.
+     - It adds an ENTITIES block (the text uses these IDs; one person can have several; write names in prose), and asks
+       for each locked line's `speaker_id` as the exact variant ID. The response schema has `speaker_id` instead of
+       `speaker`.
      - Bump to `v2`, then relock (`guides/prompt-management.md`: text changes bump the version).
    - **Drafting script** (`draft_case.py`):
      - `--from-run <projectId>/<runId>`: after `_sandbox.prepare()`, it reads the run doc, downloads
        `source.s3Key` with `download_text_object`, takes `source.paragraphSplit`, and reads
        `idConverter/data.glossary` with `get_id_converter_service().get_data`. If the glossary's digest differs from
        `source.glossaryDigest`, it prints a warning: the case would then not reproduce that run.
-     - `--source --glossary` reads both from files instead. `--source` without `--glossary` is refused.
+     - `--source --glossary [--paragraph-split]` reads both from files instead. `--source` without `--glossary` is
+       refused.
      - It writes `glossary.json` (UTF-8, `ensure_ascii=False`, indent 2), and `paragraph_split` and `exported_from`
        into `case.yaml`.
-     - Speakers: an ID found in `glossary_entries` becomes its name. An unknown ID is left empty with a note, as now.
+     - Speakers: a known `speaker_id` is kept, and `readable_names` fills `speaker` from the run's StoryPack, or from
+       the glossary name plus the variant's description when names are shared. An unknown ID is left empty with a
+       note.
    - Refresh the narin draft with `--from-run 8ZWrQSohL98cZkw0Esuh/979ef9d9-af64-4877-9aa7-d135a717288f --force`.
 
-   Done when: the narin draft has `glossary.json`, `paragraph_split: blank`, and locked-line speakers as names (나린,
-   미스터리한 남자아이 …); the loader refuses a copy with `C_…` as a speaker, and a copy without `glossary.json`; the
+   Done when: the narin draft has `glossary.json`, `paragraph_split: blank`, and each locked line has the right
+   `speaker_id` (the boy's line `C_MYSTERIOUS_BOY_CHILD`, not the grown man's); the loader refuses a copy with an
+   unknown `speaker_id`, an ID as `speaker`, or no `glossary.json`; no `app` module loads before the guard; the
    lockfile tests pass at `v2`.
 
 ### Day 3
@@ -141,9 +148,9 @@ the scripts get no unit tests. Each step's "Done when" is a manual run.
      and touches no other field. It skips the write when the stored glossary already has the case's digest.
    - `prime(case)`: calls `write_glossary` first. If `projects.json` has no priming for the current
      `(text_digest(source), glossary_digest)` pair, it submits and waits once. Then it puts the contract with `PUT /api/v1/rc3-fidelity`, passing `run_id`, `part_index: 0` and
-     `editor_name: "rc3-eval"`. It maps the case contract into the item shapes `rc3_fidelity.clean_contract` expects:
-     check the field names there (`lockedLines[].text/speakerName/sourceRef`,
-     `requiredMoments[].sourceRefs/description`). It records the digest.
+     `editor_name: "rc3-eval"`. It maps the case contract into the item shapes `rc3_fidelity.clean_contract` expects
+     (`lockedLines[].text/sourceRef`, `requiredMoments[].sourceRefs/description`), with `speakerName` left out (K4a).
+     It records the digest.
 
    Done when: `narin_ep01` primes once, a second call doesn't prime again, and a following run's doc shows `fidelity`
    applied, not `skipped`, and a `source.glossaryDigest` equal to the case's.
@@ -163,8 +170,8 @@ the scripts get no unit tests. Each step's "Done when" is a manual run.
      - K1/K2: one answer call, then one grade call per question, both on Gemini with `--judge-model` (default: the
        script model from `GET /api/v1/rc3-script-jobs/models`).
      - K3: refs intersect.
-     - K4: uses `rc3_fidelity.normalise`, imported and not copied. A line with a speaker counts only when one of the
-       beat's `actor_refs` maps to that name through `entity_names(run.storyPack)`.
+     - K4: uses `rc3_fidelity.normalise`, imported and not copied. A line with a `speaker_id` counts only when that ID
+       is in the beat's `actor_refs`.
      - K5: the last 3 beats of the last scene cite `ending_ref`, or a later paragraph.
      - K6: the length ratio, flagged outside 0.8–1.25.
      - K7: the codes in `checkErrors` and `fidelity`.
