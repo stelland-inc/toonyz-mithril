@@ -21,6 +21,7 @@ AT = "2026-11-30T10:00:00+07:00"
 LATER = "2026-11-30T11:00:00+07:00"
 OWNER = "owner:uid_owner"
 APPROVERS = frozenset({"uid_owner"})
+REF = "k1:" + "b" * 64  # a session reference as Store A's configured_reference makes it
 KEY = "room_test_room"
 ROOM_PATH = f"{ROOT}/environments/env_x/rooms/room_x"
 OPTED_IN = frozenset({"p1"})
@@ -46,13 +47,26 @@ OPS = [{"op": "set", "field": "name", "value": {"en": "test room"}},
         "equals": 1, "stated": {"en": "one unit"}}]
 
 
+def allow(monkeypatch, uids):
+    """The server's approver allowlist, as Store A's guard parses it; the store reads it itself (SA-2).
+    ``test_the_store_reads_the_allowlist_from_the_servers_settings`` goes through the setting itself."""
+    from app.core import rc3_step3_approvers as guard
+
+    monkeypatch.setattr(guard, "configured", lambda: guard.allowlist(uids))
+
+
+@pytest.fixture(autouse=True)
+def configured_allowlist(monkeypatch):
+    allow(monkeypatch, ",".join(sorted(APPROVERS)))
+
+
 def on(db=None):
     return store.RoomRecordStore(db or FakeFirestore(existing_docs()), enabled=True)
 
 
 async def submit(s, action, args, request_id, by=OWNER, **extra):
     return await s.submit(ROOT, KEY, action, by=by, at=LATER, request_id=request_id, args=args,
-                          approvers=APPROVERS, **extra)
+                          **{"session_ref": REF, **extra})
 
 
 def refused(code, err):
@@ -102,14 +116,14 @@ async def test_created_and_approved_with_no_picture_and_only_its_own_documents_w
     await submit(s, "change", {"ops": [{"op": "remove_object", "object": "obj_air_conditioner_2", "reason": "one"}],
                                "decisions": 1, "reason": "one unit"}, "req_change_1")
     done = await submit(s, "approve", {"version": 1, "decisions": 2, "reason": "checked"}, "req_approve_2",
-                        session_ref={"keyId": "k1", "hash": "b" * 64})
+                        session_ref=REF)
     assert done["approved"] == 1 and done["pending"] is None
     after = db.snapshot()
     assert {p: d for p, d in after.items() if p in before} == before  # no existing document changed
     assert all(p.startswith(f"{ROOT}/roomRecords/{KEY}") for p in after.keys() - before.keys())
     read = await s.approved_room(ROOT, KEY)
     assert read["state"] == "approved" and read["counts"] == {"air_conditioner": 1}
-    assert read["approval"]["identity"] == rooms.BEFORE_VERIFIED and read["approval"]["sessionRef"]["keyId"] == "k1"
+    assert read["approval"] == {"by": OWNER, "at": LATER, "identity": "unverified", "session": REF}
     history = await s.history(ROOT, KEY)
     assert rooms.history_errors(history) == []
 
@@ -170,7 +184,7 @@ async def test_series_roots_and_bad_names_are_refused():
                                            ("create", "req_00001", [], "ARGS"),
                                            ("change", "req_00001", {"decisions": 0}, "NO_RECORD")):
         with pytest.raises(store.RoomStoreRefused) as err:
-            await s.submit(ROOT, KEY, action, by=OWNER, at=AT, request_id=request_id, args=args, approvers=APPROVERS)
+            await s.submit(ROOT, KEY, action, by=OWNER, at=AT, request_id=request_id, args=args)
         refused(code, err)
     with pytest.raises(store.RoomStoreRefused) as err:
         await s.plan_import("series/s1", "env_x", "room_x", at=AT, opted_in=frozenset({"s1"}))
@@ -178,22 +192,49 @@ async def test_series_roots_and_bad_names_are_refused():
 
 
 @pytest.mark.asyncio
-async def test_approval_needs_the_servers_allowlist_never_the_environment_owner():
+async def test_the_store_reads_the_allowlist_from_the_servers_settings(monkeypatch):
+    from app import config
+    from app.core import rc3_step3_approvers as guard
+
+    monkeypatch.undo()  # the real guard, read from the settings
+    import inspect
+
+    assert {"approvers", "identity_verified"}.isdisjoint(inspect.signature(store.RoomRecordStore.submit).parameters)
+    settings = {"uids": ""}
+    monkeypatch.setattr(config, "get_settings",
+                        lambda: config.Settings(_env_file=None, rc3_step3_approver_uids=settings["uids"]))
+    s = on()
+    with pytest.raises(store.RoomStoreRefused) as err:
+        await submit(s, "create", {"ops": OPS[:2], "reason": "x"}, "req_create_1")
+    refused("NOT_APPROVER", err)
+    settings["uids"] = " uid_other , uid_owner "
+    assert guard.configured() == frozenset({"uid_other", "uid_owner"})
+    assert (await submit(s, "create", {"ops": OPS[:2], "reason": "x"}, "req_create_2"))["pending"] == 1
+
+
+@pytest.mark.asyncio
+async def test_approval_needs_the_servers_allowlist_never_the_environment_owner(monkeypatch):
     s = on()
     await submit(s, "create", {"ops": OPS[:2], "reason": "x"}, "req_create_1")
     # the project document names a browser-set ownerId; it decides nothing here
     with pytest.raises(store.RoomStoreRefused) as err:
         await s.submit(ROOT, KEY, "approve", by="owner:uid_browser_set", at=LATER, request_id="req_approve_1",
-                       args={"version": 1, "decisions": 1, "reason": "x"}, approvers=APPROVERS)
+                       args={"version": 1, "decisions": 1, "reason": "x"}, session_ref=REF)
     refused("NOT_APPROVER", err)
+    allow(monkeypatch, "")  # no allowlist configured: the owner is on none
     with pytest.raises(store.RoomStoreRefused) as err:
         await s.submit(ROOT, KEY, "approve", by=OWNER, at=LATER, request_id="req_approve_2",
-                       args={"version": 1, "decisions": 1, "reason": "x"})
-    refused("NOT_APPROVER", err)  # no allowlist configured: the owner is on none
+                       args={"version": 1, "decisions": 1, "reason": "x"}, session_ref=REF)
+    refused("NOT_APPROVER", err)
     with pytest.raises(store.RoomStoreRefused) as err:
         await s.submit(ROOT, KEY, "approve", by="script:rc4_room_import", at=LATER, request_id="req_approve_3",
-                       args={"version": 1, "decisions": 1, "reason": "x"})
+                       args={"version": 1, "decisions": 1, "reason": "x"}, session_ref=REF)
     refused("NO_APPROVER", err)
+    allow(monkeypatch, "uid_owner")
+    with pytest.raises(store.RoomStoreRefused) as err:
+        await s.submit(ROOT, KEY, "approve", by=OWNER, at=LATER, request_id="req_approve_4",
+                       args={"version": 1, "decisions": 1, "reason": "x"})
+    refused("SESSION_REF", err)  # a decision without the session reference
     out = await submit(s, "discard", {"version": 1, "decisions": 1, "reason": "start again"}, "req_discard_1")
     assert out["pending"] is None and out["approved"] is None
 
@@ -242,7 +283,7 @@ async def test_a_person_not_on_the_allowlist_writes_nothing_and_is_refused_befor
     for action in ("create", "change", "approve", "discard"):
         with pytest.raises(store.RoomStoreRefused) as err:
             await s.submit(ROOT, KEY, action, by="owner:uid_browser_set", at=AT, request_id="req_00001",
-                           args={"ops": OPS, "reason": "x"}, approvers=APPROVERS)
+                           args={"ops": OPS, "reason": "x"}, session_ref=REF)
         assert refused("NOT_APPROVER", err).status == 403
     assert db.reads == 0 and db.commits == 0
     # a machine writer may create, and only suggests
@@ -268,19 +309,14 @@ async def test_an_import_reads_nothing_unless_the_project_is_opted_in_and_never_
 
 
 @pytest.mark.asyncio
-async def test_a_production_read_counts_only_an_approval_made_with_a_verified_identity():
+async def test_a_production_read_counts_no_approval_made_before_design_a():
     s = on()
     await submit(s, "create", {"ops": OPS[:2], "reason": "x"}, "req_create_1")
     await submit(s, "approve", {"version": 1, "decisions": 1, "reason": "x"}, "req_approve_1")
     assert (await s.approved_room(ROOT, KEY))["state"] == "approved"
     assert await s.approved_room(ROOT, KEY, production=True) == {
         "schema": rooms.READ_SCHEMA, "kind": "rc4.room_record", "state": "not_approved", "roomKey": KEY,
-        "why": rooms.BEFORE_VERIFIED}
-    await submit(s, "change", {"ops": [{"op": "set", "field": "name", "value": {"en": "renamed"}}], "decisions": 2,
-                               "reason": "x"}, "req_change_1")
-    await submit(s, "approve", {"version": 2, "decisions": 3, "reason": "x"}, "req_approve_2", identity_verified=True)
-    read = await s.approved_room(ROOT, KEY, production=True)
-    assert read["state"] == "approved" and read["version"] == 2 and read["approval"]["identity"] == rooms.VERIFIED
+        "why": "unverified"}
 
 
 def test_the_frozen_project_is_the_one_m1_5_never_imports():

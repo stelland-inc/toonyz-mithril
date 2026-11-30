@@ -47,8 +47,10 @@ a list of operations done here in the name of who asks (``by`` is the server's, 
 number of decisions its caller read, else it is ``STALE``.
 
 **Who approves** (decision AR-a): the server's approver allowlist, given by the caller as ``approvers``; never the
-browser-set Environment Owner. Every approval carries its identity mark (``verified`` or ``before_identity_verified``,
-AR-a condition 3) and, when given, a non-secret session reference (AR-b).
+browser-set Environment Owner. The guard is Store A's ``rc3_step3_approvers``, never a copy (S3-302): approving and
+discarding need the session reference it makes (AR-b, ``"<keyId>:<hex>"``), and every approval carries its marks
+(``identity``: ``unverified`` until design A, AR-a condition 3; ``session``: the reference). Nothing marks an approval
+``verified`` before design A, so a production read counts none yet.
 
 **What reads it** (contract K-4): ``approved_room``. A series-scoped record is not readable (Q13-b, the series gate is
 closed), and "not approved" means today's room text is used. Existing Background Bible rooms (``rc4.room.v1``) are never
@@ -68,6 +70,7 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
+from app.core import rc3_step3_approvers as guard
 from app.core import rc3_step3_facts as facts
 
 SCHEMA = "rc4.room_record.v1"
@@ -77,7 +80,7 @@ DECISION_SCHEMA = "rc4.room_record.decision.v1"
 READ_SCHEMA = "rc4.room_record.read.v1"  # K-4
 
 PENDING, APPROVED, DISCARDED = "pending", "approved", "discarded"
-VERIFIED, BEFORE_VERIFIED = "verified", "before_identity_verified"
+VERIFIED, BEFORE_VERIFIED = "verified", guard.IDENTITY  # only "verified" counts in production; none is, before design A
 
 WALLS = ("N", "E", "S", "W")
 THIRDS = ("left", "centre", "right")
@@ -118,7 +121,6 @@ _ROOM_KEY = re.compile(r"room_[a-z0-9_]{1,60}")
 _CONSTRAINT_ID = re.compile(r"(cnt|rel)_[a-z0-9_]{1,60}")
 _QUESTION_ID = re.compile(r"q_[a-z0-9_]{1,60}")
 _PLACE_ID = re.compile(r"[A-Za-z0-9_:-]{1,128}")
-_SESSION_HASH = re.compile(r"[0-9a-f]{64}")
 _ROOM_TYPE = re.compile(r"[a-z][a-z_]{0,39}")
 
 _ROOM_KEYS = frozenset({"schema", "roomKey", "placeIds", "name", "roomType", "setting", "recurring", "sizeNote",
@@ -132,7 +134,6 @@ _RELATION_KEYS = frozenset({"constraintId", "type", "a", "is", "b", "facing", "s
 _QUESTION_KEYS = frozenset({"questionId", "kind", "kindKey", "objects", "note", "askedBy", "askedAt", "state",
                             "answer"})
 _ANSWER_KEYS = frozenset({"count", "by", "at"})
-_SESSION_KEYS = frozenset({"keyId", "hash"})
 
 # The codes a coded field may hold (``None``: the room keys of other rooms, or ``outside``).
 _CODES: dict[str, tuple[str, ...] | None] = {
@@ -805,31 +806,29 @@ def change(history: dict[str, Any], ops: list[dict[str, Any]], *, decisions: int
 
 def _require_approver(by: str, approvers: Any) -> None:
     """AR-a: the server's approver allowlist, never the browser-set Environment Owner. With none, nothing is decided."""
-    kind, _, uid = by.partition(":")
     if not isinstance(approvers, (set, frozenset)) or not approvers:
         raise RoomError("NO_APPROVER", "no approver is configured, so nothing is approved or discarded")
-    if kind != facts.OWNER or uid not in approvers:
+    if guard.approver_id(by, frozenset(approvers)) is None:
         raise RoomError("NOT_APPROVER", "only an approver on the server's allowlist decides")
 
 
-def _session_ref(ref: Any) -> dict[str, str] | None:
-    """AR-b: a keyed hash of the session and the id of its key; never the session itself."""
-    if ref is None:
-        return None
-    if not (isinstance(ref, dict) and set(ref) == _SESSION_KEYS and isinstance(ref["keyId"], str)
-            and _KEY.fullmatch(ref["keyId"]) and isinstance(ref["hash"], str) and _SESSION_HASH.fullmatch(ref["hash"])):
-        raise RoomError("SESSION_REF", "a session reference is {keyId, hash}: a keyed hash, never the session")
-    return dict(ref)
+def _marks(session_ref: Any) -> dict[str, str]:
+    """AR-b: what an approver's decision carries, from Store A's guard: the identity mark and the session reference (a
+    keyed hash of the session, never the session itself). A decision without a reference is refused."""
+    try:
+        return guard.marks(session_ref)
+    except ValueError as err:
+        raise RoomError("SESSION_REF", "a decision carries the session reference: a keyed hash, never the session") from err
 
 
 def approve(history: dict[str, Any], *, version: int, decisions: int, by: str, at: str, reason: str,
-            approvers: frozenset[str], identity_verified: bool, session_ref: dict[str, str] | None = None
-            ) -> dict[str, Any]:
+            approvers: frozenset[str], session_ref: str) -> dict[str, Any]:
     """The pending version becomes the approved one, when the count-constraint gate lets it. It never changes again."""
     _require_history(history)
     _require_read(history, decisions)
     _require_decision(by, at, reason)
     _require_approver(by, approvers)
+    marks = _marks(session_ref)
     head = history["head"]
     if head["pending"] != version:
         raise RoomError("NOT_PENDING", f"version {version!r} is not the pending one")
@@ -837,8 +836,8 @@ def approve(history: dict[str, Any], *, version: int, decisions: int, by: str, a
     refused = approval_errors(doc["content"])
     if refused:
         raise RoomError("NOT_APPROVABLE", ", ".join(r["code"] for r in refused), refused=refused)
-    identity = VERIFIED if identity_verified is True else BEFORE_VERIFIED
-    approval = {"by": by, "at": at, "identity": identity, "sessionRef": _session_ref(session_ref)}
+    approval = {"by": by, "at": at, **marks}
+    identity = marks["identity"]
     doc.update(state=APPROVED, approval=approval)
     entry = _entry(history, "approve", version, doc["content"], by=by, at=at, reason=reason,
                    extra={"approval": approval})
@@ -848,18 +847,19 @@ def approve(history: dict[str, Any], *, version: int, decisions: int, by: str, a
 
 
 def discard(history: dict[str, Any], *, version: int, decisions: int, by: str, at: str, reason: str,
-            approvers: frozenset[str]) -> dict[str, Any]:
-    """The pending version is given up; its number is never used again."""
+            approvers: frozenset[str], session_ref: str) -> dict[str, Any]:
+    """The pending version is given up; its number is never used again. The decision carries the approver's marks."""
     _require_history(history)
     _require_read(history, decisions)
     _require_decision(by, at, reason)
     _require_approver(by, approvers)
+    marks = _marks(session_ref)
     head = history["head"]
     if head["pending"] != version:
         raise RoomError("NOT_PENDING", f"version {version!r} is not the pending one")
     doc = copy.deepcopy(_version_of(history, version))
     doc["state"] = DISCARDED
-    entry = _entry(history, "discard", version, doc["content"], by=by, at=at, reason=reason)
+    entry = _entry(history, "discard", version, doc["content"], by=by, at=at, reason=reason, extra={"marks": marks})
     new_head = _head(head["roomKey"], approved=head["approved"], pending=None, last=head["last"],
                      decisions=[*history["decisions"], entry], identity=head["approvedIdentity"])
     return _result(history, entry, new_head, [doc], set())

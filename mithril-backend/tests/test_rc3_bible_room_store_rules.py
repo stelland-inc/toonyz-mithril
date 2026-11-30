@@ -14,8 +14,7 @@ import pytest
 from app.core import rc3_bible_room_records as rooms
 from app.services import rc3_bible_room_store as store
 from tests.rc3_bible_fake_firestore import FakeDocRef, FakeFirestore, FakeSnapshot
-from tests.test_rc3_bible_room_store import (
-    APPROVERS,
+from tests.test_rc3_bible_room_store import (  # noqa: F401 (configured_allowlist is an autouse fixture)
     AT,
     KEY,
     OPS,
@@ -23,6 +22,7 @@ from tests.test_rc3_bible_room_store import (
     OWNER,
     ROOM_PATH,
     ROOT,
+    configured_allowlist,
     existing_docs,
     on,
     submit,
@@ -65,8 +65,7 @@ async def test_every_refusal_has_its_status_and_names_its_code_first():
 async def test_the_request_document_and_the_result_name_what_was_decided():
     db = FakeFirestore(existing_docs())
     args = {"ops": OPS[:2], "reason": "x"}
-    made = await on(db).submit(ROOT, KEY, "create", by=OWNER, at=AT, request_id="req_create_1", args=args,
-                               approvers=APPROVERS)
+    made = await on(db).submit(ROOT, KEY, "create", by=OWNER, at=AT, request_id="req_create_1", args=args)
     assert made == {"decision": 1, "decisions": 1, "approved": None, "pending": 1, "replayed": False,
                     "written": [BASE, f"{BASE}/versions/1", f"{BASE}/decisions/1", f"{BASE}/requests/req_create_1"]}
     assert db.docs[f"{BASE}/requests/req_create_1"] == {
@@ -83,7 +82,7 @@ async def test_a_record_is_created_with_the_room_fields_it_is_given_or_their_def
     assert (content["roomType"], content["setting"], content["recurring"], content["placeIds"]) == (
         "unknown", "unknown", True, [])
     other = "room_other"
-    await s.submit(ROOT, other, "create", by=OWNER, at=AT, request_id="req_create_2", approvers=APPROVERS,
+    await s.submit(ROOT, other, "create", by=OWNER, at=AT, request_id="req_create_2",
                    args={"ops": OPS[:1], "reason": "x", "roomType": "kitchen", "setting": "interior",
                          "recurring": False, "placeIds": ["L_KITCHEN"]})
     content = (await s.history(ROOT, other))["versions"][0]["content"]
@@ -140,6 +139,7 @@ async def test_a_write_outside_the_record_refuses_the_whole_request(monkeypatch)
 
 @pytest.mark.asyncio
 async def test_a_version_that_is_not_pending_is_never_written_again(monkeypatch):
+    plan_as_is = store._plan
     db = FakeFirestore(existing_docs())
     s = on(db)
     await submit(s, "create", {"ops": OPS[:2], "reason": "x"}, "req_create_1")
@@ -149,7 +149,7 @@ async def test_a_version_that_is_not_pending_is_never_written_again(monkeypatch)
     _planned_with(monkeypatch, lambda writes: [*writes, {"path": "versions/1", "op": "set", "data": version_1}])
     err = await refusal(submit(s, "change", {"ops": RENAME, "decisions": 2, "reason": "x"}, "req_change_1"))
     assert (err.status, err.code) == (500, "VERSION_LOCKED")
-    monkeypatch.undo()  # the second case alone: a version that was never stored, not the locked version 1 again
+    monkeypatch.setattr(store, "_plan", plan_as_is)  # the second case alone: a version never stored, not version 1 again
     _planned_with(monkeypatch, lambda writes: [*writes, {"path": "versions/9", "op": "set",
                                                          "data": {**version_1, "number": 9}}])
     err = await refusal(submit(s, "change", {"ops": RENAME, "decisions": 2, "reason": "x"}, "req_change_2"))
