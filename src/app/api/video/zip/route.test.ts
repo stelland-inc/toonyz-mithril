@@ -140,6 +140,27 @@ describe("POST /api/video/zip (SR-2)", () => {
     expect(mockSend).not.toHaveBeenCalled();
   });
 
+  it("the body null is a 400 before any lookup, not an error (gate GS-7)", async () => {
+    const res = await zipOf(null);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "clips array is required" });
+    expect(firestoreReads).toEqual([]);
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it("a clip whose read fails is left out, and only the error's message is logged (gate GS-8)", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockSend.mockImplementation(async (cmd: { input: { Key: string } }) => {
+      if (cmd.input.Key === MINE) throw Object.assign(new Error("The specified key does not exist."), { name: "NoSuchKey" });
+      return { Body: { transformToByteArray: async () => new TextEncoder().encode(cmd.input.Key) } };
+    });
+    const res = await zipOf({ clips: [clip(MINE), clip("projects/p1/c/2.mp4", { clipIndex: 1 })] });
+    expect(res.status).toBe(200);
+    expect(await entries(res)).toEqual(["scene_1_clip_2.mp4"]);
+    expect(error.mock.calls).toEqual([["Failed to fetch a clip for the ZIP:", "The specified key does not exist."]]);
+    error.mockRestore();
+  });
+
   it("more than 200 clips: 400 before any lookup", async () => {
     const res = await zipOf({ clips: Array.from({ length: 201 }, (_, i) => clip(`projects/p1/c/${i}.mp4`)) });
     expect(res.status).toBe(400);
