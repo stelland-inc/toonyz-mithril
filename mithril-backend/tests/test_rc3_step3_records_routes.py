@@ -197,14 +197,14 @@ def test_the_routes_are_mounted_behind_the_rc3_gate():
 def test_a_project_not_on_the_opt_in_list_is_refused(on, monkeypatch):
     on.create()
     monkeypatch.setattr(get_settings(), "rc3_step3_records_projects_csv", "other")
-    assert status_of(route.list_records(PROJECT_ID, OWNER_USER)) == (403, "not_opted_in")
-    assert status_of(route.change_record(change_body(on, design("shared.build", "x")), OWNER_USER)) == (403, "not_opted_in")
+    assert status_of(route.list_records(PROJECT_ID, OWNER_USER)) == (403, "forbidden")
+    assert status_of(route.change_record(change_body(on, design("shared.build", "x")), OWNER_USER)) == (403, "forbidden")
 
 
 def test_the_frozen_evidence_project_is_refused_even_when_listed(on, monkeypatch):
     monkeypatch.setattr(get_settings(), "rc3_step3_records_projects_csv", "IvPqLgt2BOLTYtxQHMAu")
     assert route.opted_in("IvPqLgt2BOLTYtxQHMAu") is False
-    assert status_of(route.list_records("IvPqLgt2BOLTYtxQHMAu", OWNER_USER)) == (403, "not_opted_in")
+    assert status_of(route.list_records("IvPqLgt2BOLTYtxQHMAu", OWNER_USER)) == (403, "forbidden")
 
 
 def test_the_frozen_project_is_the_import_planners_own():
@@ -741,3 +741,82 @@ def test_an_error_of_the_store_that_names_no_refusal_is_not_hidden(on, monkeypat
         run(route.read_for_page(f"projects/{PROJECT_ID}", KEY))
     assert (caught.value.status_code, caught.value.detail["code"]) == (409, "no_project")
     assert isinstance(caught.value.__cause__, ValueError)
+
+
+# --- review G-1..G-3 (sec-review-m1, CD-33) -------------------------------------------------------------------------
+
+
+def test_an_empty_record_key_is_no_record_and_never_reaches_the_store(on, monkeypatch):
+    """G-1: ``record_key=""`` is refused by the key pattern (404 ``record_unknown``); it never reaches the Store, which
+    would refuse it as an address (409)."""
+    on.create()
+    calls = []
+    real = route._store.read_record
+
+    async def spy(root, key, **kw):
+        calls.append(key)
+        return await real(root, key, **kw)
+
+    monkeypatch.setattr(route._store, "read_record", spy)
+    assert status_of(route.read_record(PROJECT_ID, "", OWNER_USER)) == (404, "record_unknown")
+    assert calls == []
+
+
+def _refusal(call):
+    with pytest.raises(HTTPException) as caught:
+        run(call)
+    return caught.value.status_code, caught.value.detail
+
+
+def test_a_project_not_opted_in_and_a_project_one_may_not_read_get_the_same_answer(on, monkeypatch):
+    """G-3: a person who owns neither project cannot tell which one is on the opt-in list."""
+    on.create()
+    monkeypatch.setattr(get_settings(), "rc3_step3_records_projects_csv", PROJECT_ID)
+    not_mine = _refusal(route.list_records(PROJECT_ID, STRANGER))  # opted in, someone else's
+    not_listed = _refusal(route.list_records("q2", STRANGER))  # not opted in
+    assert not_mine == not_listed == (403, {"code": "forbidden", "message": "These records are not available to you"})
+    for write in (route.change_record(change_body(on, design("shared.build", "x")), STRANGER),
+                  route.approve_record(approve_body(), STRANGER), route.answer_question(answer_body(), STRANGER)):
+        assert _refusal(write) == not_listed
+    monkeypatch.setattr(get_settings(), "rc3_step3_records_projects_csv", "")
+    assert _refusal(route.read_record(PROJECT_ID, KEY, OWNER_USER)) == not_listed
+
+
+def test_an_access_check_error_that_is_no_refusal_is_not_hidden(on, monkeypatch):
+    async def broken(project_id, user):
+        raise HTTPException(status_code=503, detail={"code": "busy", "message": "x"})
+
+    monkeypatch.setattr(route, "require_project_access", broken)
+    assert status_of(route.list_records(PROJECT_ID, OWNER_USER)) == (503, "busy")
+
+
+@pytest.mark.parametrize(("who", "listed"), [("stranger", True), ("owner", False)])
+def test_a_refused_read_reads_nothing(on, monkeypatch, who, listed):
+    """G-2: for another person's project, or a project not opted in, neither the collection listing nor the Store is
+    called, and a project that is not opted in is not even looked up."""
+    on.create()
+    if not listed:
+        monkeypatch.setattr(get_settings(), "rc3_step3_records_projects_csv", "other")
+    user = STRANGER if who == "stranger" else OWNER_USER
+    seen = {"keys": 0, "read": 0, "project": 0}
+
+    async def keys(root):
+        seen["keys"] += 1
+        return [], False
+
+    async def read(root, key, **kw):
+        seen["read"] += 1
+
+    class CountingProjects(Projects):
+        async def get_project(self, project_id):
+            seen["project"] += 1
+            return await super().get_project(project_id)
+
+    monkeypatch.setattr(route, "record_keys", keys)
+    monkeypatch.setattr(route._store, "read_record", read)
+    monkeypatch.setattr(rc3_access, "get_rc3_run_service", lambda: CountingProjects())
+    assert status_of(route.list_records(PROJECT_ID, user)) == (403, "forbidden")
+    assert status_of(route.read_record(PROJECT_ID, KEY, user)) == (403, "forbidden")
+    assert (seen["keys"], seen["read"]) == (0, 0)
+    if not listed:
+        assert seen["project"] == 0

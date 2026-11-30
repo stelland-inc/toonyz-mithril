@@ -13,7 +13,8 @@ suggestion, approves a version, and answers the questions the resolver raises. W
   links and the answer log). Coordinator decision of 2026-11-30 (option B): the Store is not widened here.
 
 Every route is off unless ``rc3_step3_records_enabled`` and ``rc3_step3_foundation_enabled`` are both on (404). Then a
-project must be on the server's opt-in list (Question C), and the frozen evidence project never is (403). Reading needs
+project must be on the server's opt-in list (Question C), and the frozen evidence project never is (403 ``forbidden``, the
+same answer as a person without access: review G-3). Reading needs
 the project's owner or an admin (``require_project_access``); every write needs the owner (``require_project_owner``)
 and a user ID on the server's allowlist of people who may change records (``rc3_step3_records_writers``; K-2: proposals
 come only from the allowlisted person, D6 approver rule (b)). Empty by default: nobody changes anything. The Store (Phase 5,
@@ -104,19 +105,32 @@ def opted_in(project_id: str) -> bool:
     return project_id in get_settings().rc3_step3_records_projects
 
 
+def _forbidden() -> HTTPException:
+    """One answer for a project that is not opted in and for a person who may not use it (review G-3): a person who owns
+    neither cannot tell from it which projects are on the opt-in list."""
+    return _refused("forbidden", "These records are not available to you", status.HTTP_403_FORBIDDEN)
+
+
 async def _allowed(project_id: str, user: AuthenticatedUser, *, write: bool) -> str:
-    """The root of the project's records, once the switch, the opt-in list and the person allow it."""
+    """The root of the project's records, once the switch, the opt-in list and the person allow it. The opt-in list is
+    asked first, before any project data is read (Question C, condition 9); its refusal and the access refusal are the
+    same answer (``_forbidden``)."""
     if not enabled():
         raise _refused("step3_records_disabled", "Step 3 records are off for this deployment", status.HTTP_404_NOT_FOUND)
     if not opted_in(project_id):
-        raise _refused("not_opted_in", "This project does not use Step 3 records", status.HTTP_403_FORBIDDEN)
-    if write:
-        await require_project_owner(project_id, user)
-        if getattr(user, "uid", None) not in get_settings().rc3_step3_records_writers:
-            raise _refused("not_a_writer", "Only the people the server lists can change records",
-                           status.HTTP_403_FORBIDDEN)
-    else:
-        await require_project_access(project_id, user)
+        raise _forbidden()
+    try:
+        if write:
+            await require_project_owner(project_id, user)
+        else:
+            await require_project_access(project_id, user)
+    except HTTPException as err:
+        if err.status_code == status.HTTP_403_FORBIDDEN:
+            raise _forbidden() from err
+        raise
+    # Only the project's owner gets this far on a write, and they know their project is opted in.
+    if write and getattr(user, "uid", None) not in get_settings().rc3_step3_records_writers:
+        raise _refused("not_a_writer", "Only the people the server lists can change records", status.HTTP_403_FORBIDDEN)
     return f"projects/{project_id}"
 
 
