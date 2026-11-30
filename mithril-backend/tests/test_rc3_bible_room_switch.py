@@ -52,7 +52,8 @@ def test_no_module_but_the_room_modules_imports_them():
 
 def test_only_the_store_reads_the_switch_and_it_is_off_by_default():
     readers = sorted(_module(p) for p in APP.rglob("*.py") if SWITCH in p.read_text(encoding="utf-8"))
-    assert readers == [ROUTE, "app.config", "app.services.rc3_bible_room_store"]
+    # the page's config (``roomRecords``) tells the page to show the room page; the route and the store refuse with it off
+    assert readers == ["app.api.routes.rc3_approvals", ROUTE, "app.config", "app.services.rc3_bible_room_store"]
     from app.config import Settings
     from app.core import rc3_profiles
 

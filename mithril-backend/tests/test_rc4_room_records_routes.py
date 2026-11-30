@@ -281,3 +281,14 @@ def test_who_asks_is_the_signed_in_person_only():
         with pytest.raises(Exception) as err:
             route.writer(user)
         assert (err.value.status_code, err.value.detail["code"]) == (403, "forbidden")
+
+
+def test_the_pages_config_follows_the_switch(monkeypatch):
+    import asyncio
+
+    from app.api.routes import rc3_approvals
+
+    for on in (False, True):
+        monkeypatch.setattr(rc3_approvals, "get_settings",
+                            lambda on=on: config.Settings(_env_file=None, rc4_room_records_enabled=on))
+        assert asyncio.run(rc3_approvals.rc3_config(CurrentUser(uid=OWNER)))["roomRecords"] is on
