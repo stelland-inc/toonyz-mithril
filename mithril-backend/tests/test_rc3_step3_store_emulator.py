@@ -79,11 +79,28 @@ pytestmark = pytest.mark.skipif(not LOCAL, reason="no local Firestore emulator (
 NOW = "2026-11-26T09:30:15.123456+00:00"
 
 
+@pytest.fixture(autouse=True)
+def _the_two_people_of_these_tests_are_approvers(monkeypatch):
+    """Phase 5 (A-08): the store writes for a person only when they are on the approver allowlist. These tests' two people
+    (``OWNER``, ``OTHER``) are, so that what they prove of people (decision C's lines among them) stays proven; a person
+    who is not is refused, in ``test_rc3_step3_store_decisions.py``."""
+    from app.core import rc3_step3_approvers
+
+    monkeypatch.setattr(rc3_step3_approvers, "configured", lambda: frozenset({OWNER.partition(":")[2],
+                                                                             OTHER.partition(":")[2]}))
+
+
 def make_client():
     from google.auth.credentials import AnonymousCredentials
 
     assert os.environ.get("FIRESTORE_EMULATOR_HOST") == HOST, "the emulator host changed since these tests were collected"
-    return firestore.AsyncClient(project=f"demo-rc3s-{uuid.uuid4().hex[:8]}", credentials=AnonymousCredentials())
+    project = f"demo-rc3s-{uuid.uuid4().hex[:8]}"
+    # Phase 4 (A-07): the store writes a project's records only while the project is there. Its document, with no series,
+    # is put in place first, as the page would have made it (a plain client, before the test's own).
+    plain = firestore.Client(project=project, credentials=AnonymousCredentials())
+    plain.document(PROJECT).set({})
+    plain.close()
+    return firestore.AsyncClient(project=project, credentials=AnonymousCredentials())
 
 
 async def seed(client, docs):
@@ -139,12 +156,12 @@ def states_and_rules():
 HISTORIES = {
     "made": lambda: (made(), KEY),
     "approved": lambda: (approved(), KEY),
-    "a story conflict, series root": lambda: (conflicted(), KEY),
+    "a story conflict": lambda: (conflicted(root=PROJECT), KEY),  # a series root before phase 4
     "states and rules, approved": states_and_rules,
     "a prop": a_prop,
     "discarded, then changed": discarded_and_changed,
     "about 40 KB": lambda: (decidable(40), KEY),
-    "a log of 99 entries, series root": lambda: (Db(root=SERIES).put(Grown().approve().rename(97).history), KEY),
+    "a log of 99 entries": lambda: (Db(root=PROJECT).put(Grown().approve().rename(97).history), KEY),  # a series root before phase 4
 }
 
 
@@ -511,7 +528,59 @@ async def no_wait(seconds):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("root", [PROJECT, SERIES])
+async def test_a_series_root_is_refused_and_nothing_is_written():
+    """Phase 4 (Q13 condition 4): a series' records are out of reach until design A, whatever the request. (Before phase 4
+    the test below also wrote under a series root.)"""
+    client = make_client()
+    store = S.Rc3Step3Store(client)
+    result = await store.submit(raw(Db(root=SERIES).ask("create", content=person())), root=SERIES, by=SCRIPT)
+    assert (result.outcome, result.code, result.attempts) == ("refused", "SERIES_GATE_CLOSED", 0)
+    assert await everything(client, SERIES, KEY) == {}
+
+
+PIN = "projects/p1/rc3Step3/scope"
+
+
+@pytest.mark.asyncio
+async def test_two_first_writes_of_one_project_at_once_leave_one_pin_and_both_records():
+    """Phase 4 (A-07): the pin is created in the transaction of the project's first write. Two first writes at once, of two
+    records: one creates the pin, the other collides on it, is planned again on the pin it then reads, and is written."""
+    client = make_client()
+    store = S.Rc3Step3Store(client, sleep=no_wait)
+    other = person()
+    other["recordKey"] = "chr_2"
+    asks = [Db().ask("create", content=person()), Db().ask("create", content=other, key="chr_2")]
+    results = await asyncio.gather(*(store.submit(raw(r), root=PROJECT, by=SCRIPT) for r in asks))
+    assert [r.outcome for r in results] == ["written", "written"]
+    pin = (await client.document(PIN).get()).to_dict()
+    assert pin["doc"]["root"] == PROJECT and pin["doc"]["by"] == SCRIPT and pin["meta"] == {"rules": P.RULES}
+    assert all(1 <= r.attempts <= S.ATTEMPTS for r in results)  # collisions are tried again, as many times as it takes
+    scope_docs = [d.id async for d in client.collection("projects/p1/rc3Step3").list_documents()]
+    assert scope_docs == ["scope"]
+
+
+@pytest.mark.asyncio
+async def test_the_pin_holds_when_the_project_names_a_series_or_its_pin_another_root():
+    """Phase 4 (A-07, Q13-a): records are never moved. Once the project names a series, nothing of its records is written
+    or read for a page; a pin of another root refuses the same. The pin itself is never written again."""
+    client = make_client()
+    store, twin, _ = await written_through_the_store(client)
+    pinned = (await client.document(PIN).get()).to_dict()
+    before = await everything(client, PROJECT, KEY)
+    await client.document(PROJECT).set({"seriesId": "s1"})  # as the page would (the browser writes it)
+    result = await store.submit(raw(twin.ask("change", ops=[suggest("shared.face", "둥근")])), root=PROJECT, by=MODEL)
+    assert (result.outcome, result.code) == ("refused", "SERIES_GATE_CLOSED")
+    with pytest.raises(P.PlanError, match="SERIES_GATE_CLOSED"):
+        await store.read_record(PROJECT, KEY)
+    await client.document(PROJECT).set({})
+    await client.document(PIN).set({**pinned, "doc": {**pinned["doc"], "root": "projects/p9"}})
+    result = await store.submit(raw(twin.ask("change", ops=[suggest("shared.face", "둥근")])), root=PROJECT, by=MODEL)
+    assert (result.outcome, result.code) == ("refused", "SCOPE_MOVED")
+    assert await everything(client, PROJECT, KEY) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root", [PROJECT])
 async def test_each_request_is_written_exactly_as_it_was_planned(root):
     steps = (("create", {"content": person()}, SCRIPT), ("change", {"ops": [suggest("shared.skin", "흰")]}, MODEL),
              ("change", {"ops": [design("shared.build", "큰 키")]}, OWNER), ("change", {"ops": [suggest("shared.outfit", "교복")]}, OTHER),
@@ -701,9 +770,9 @@ async def test_what_changed_after_the_plan_is_never_written_over(monkeypatch, wh
     pending = _interfere(monkeypatch, client, change)
     real_write = store._write
 
-    async def write_after(writes, before, sent):
+    async def write_after(writes, before, sent, watched=None):
         await asyncio.gather(*pending)  # the other writer's commit lands first
-        return await real_write(writes, before, sent)
+        return await real_write(writes, before, sent, watched)
 
     monkeypatch.setattr(store, "_write", write_after)
     clock.tick()
@@ -741,9 +810,9 @@ async def test_a_record_made_by_another_after_the_plan_is_not_created_again(monk
     pending = _interfere(monkeypatch, client, change)
     real_write = store._write
 
-    async def write_after(writes, before, sent):
+    async def write_after(writes, before, sent, watched=None):
         await asyncio.gather(*pending)
-        return await real_write(writes, before, sent)
+        return await real_write(writes, before, sent, watched)
 
     monkeypatch.setattr(store, "_write", write_after)
     result = await store.submit(raw(request), root=PROJECT, by=SCRIPT)
@@ -764,7 +833,7 @@ async def test_refusals_write_nothing_and_begin_no_write_transaction(caplog):
     client.transaction = transaction
     before = await everything(client, PROJECT, KEY)
     refusals = {
-        "NOT_IN_PHASE": raw(twin.ask("approve")),
+        "SESSION_REF": raw(twin.ask("approve")),  # phase 5: NOT_IN_PHASE before
         "REQUEST": b"{",
         "REQUEST_SIZE": raw({**twin.ask("change", ops=[design("shared.build", "큰 키")]), "reason": "가" * 90_000}),
         "STALE": raw(twin.ask("change", ops=[design("shared.build", "큰 키")], decisions=1)),
@@ -800,16 +869,18 @@ async def test_the_store_touches_only_its_records_documents():
         return real_transaction(**options)
 
     client.document, client.transaction = document, transaction
-    store, twin, _ = await written_through_the_store(client, SERIES, (
+    store, twin, _ = await written_through_the_store(client, PROJECT, (
         ("create", {"content": person()}, SCRIPT), ("change", {"ops": [suggest("shared.skin", "흰")]}, MODEL),
         ("change", {"ops": [design("shared.build", "큰 키")]}, OWNER)))
-    record = P.record_path(SERIES, KEY)
-    assert touched and all(p == record or p.startswith(f"{record}/") for p in touched)
+    record = P.record_path(PROJECT, KEY)
+    # phases 3 and 4: besides the record, its project (read), the project's pin and its link to the record
+    around = {PROJECT, "projects/p1/rc3Step3/scope", P.link_path(PROJECT, KEY)}
+    assert touched and all(p == record or p.startswith(f"{record}/") or p in around for p in touched)
     assert asked == [{"read_only": True, "max_attempts": 1}, {"max_attempts": 1}] * 3  # per request: a read, then one write
-    assert [c.id async for c in client.collections()] == ["series"]
-    assert not (await real(SERIES).get()).exists  # the series document is neither read nor written
-    assert [c.id async for c in real(SERIES).collections()] == ["rc3Characters"]
-    assert [d.id for d in await client.collection(f"{SERIES}/rc3Characters").get()] == [KEY]
+    assert [c.id async for c in client.collections()] == ["projects"]
+    assert (await real(PROJECT).get()).to_dict() == {}  # the project document is read, never written
+    assert sorted([c.id async for c in real(PROJECT).collections()]) == ["rc3Characters", "rc3Step3"]
+    assert [d.id for d in await client.collection(f"{PROJECT}/rc3Characters").get()] == [KEY]
 
 
 # --- step 2.4: retries and writers at the same time (the real random waits) ----------------------------------------
@@ -1140,9 +1211,9 @@ async def test_a_commit_between_the_transactions_reads_and_its_commit_is_never_w
     client.document = lambda *path: Watched(real_document(*path))
     real_write = store._write
 
-    async def write_armed(writes, before, sent):
+    async def write_armed(writes, before, sent, watched=None):
         armed.append(True)
-        return await real_write(writes, before, sent)
+        return await real_write(writes, before, sent, watched)
 
     store._write = write_armed
     request = request_of(db.history()["head"]["decisions"], 0, [design("shared.build", "큰 키")])
@@ -1324,11 +1395,11 @@ async def test_a_snapshot_names_every_document_that_is_there():
     client = make_client()
     store, twin, clock = await written_through_the_store(client)
     asked = sorted(p for p in twin.docs if "/requests/" in p)[0]
-    record = {p for p in twin.docs if "/requests/" not in p}
+    record = {p for p in twin.docs if "/requests/" not in p} | {PIN}  # phase 4: the project's pin, read with the record
     assert (await store.snapshot(PROJECT, KEY, asked.rsplit("/", 1)[1])).present == record | {asked}
     assert (await store.snapshot(PROJECT, KEY)).present == record
     assert (await store.snapshot(PROJECT, KEY, "request_never_made")).present == record
-    assert (await store.snapshot(PROJECT, "chr_9")).present == frozenset()
+    assert (await store.snapshot(PROJECT, "chr_9")).present == {PIN}
     assert any("/decisions/" in p for p in record) and any("/versions/" in p for p in record)
 
 
@@ -1939,27 +2010,31 @@ def _decision_a_records():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("line", ["ENTRIES", "DOCUMENT_SIZE", "WORK"])
-async def test_decision_a_is_inert_through_the_store_while_no_owner_is_trusted(line):
-    """Decision A: the planner lets the record's owner settle a conflict past a line, but only when it is told who the owner
-    is. The Store tells it no one (``owner_id=None``), so through the Store the owner's settle past each decided line is
-    refused like any change, before any transaction that writes, and nothing is stored. The planner told the owner, on the
-    same record, would have settled past it (SETTLED_BEYOND): the line is the Store's doing, not the record's."""
+async def test_decision_a_through_the_store_is_the_allowlisted_owners_alone(line):
+    """Decision A through the store (phase 5): the allowlisted owner's settle past each decided line is written, with its
+    SETTLED_BEYOND note, as the planner told the owner plans it. A person not on the allowlist is refused before anything
+    is read (before phase 5, when the store told the planner no owner, the owner's settle was refused at the line)."""
     db, ops, limit = _decision_a_records()[line]
     request = db.ask("change", ops=ops)
-    trusted = db.plan(request, by=OWNER, owner_id=OWNER_ID)  # what a trusted owner would get (phase 5)
+    trusted = db.plan(request, by=OWNER, owner_id=OWNER_ID)
     assert [(n["code"], n["rule"]) for n in trusted["notes"] if n["code"] == "SETTLED_BEYOND"] == [("SETTLED_BEYOND", line)]
     client, store, clock, asked = await store_at_the_line(db)
     before = await everything(client, db.root, KEY)
-    result = await store.submit(raw(request), root=db.root, by=OWNER)
-    assert (result.outcome, result.code, result.detail.get("limit"), result.attempts) == ("refused", line, limit, 0)
+    refused = await store.submit(raw(request), root=db.root, by="owner:u9")
+    assert (refused.outcome, refused.code, refused.attempts) == ("refused", "NOT_APPROVER", 0)
     assert await everything(client, db.root, KEY) == before and writes_begun(asked) == 0
-    print(f"\n[emulator] decision A at {line} {limit:,}: the owner's settle past the line refused through the Store")
+    result = await store.submit(raw(request), root=db.root, by=OWNER)
+    assert (result.outcome, result.attempts) == ("written", 1)
+    assert [(n["code"], n["rule"]) for n in result.notes if n["code"] == "SETTLED_BEYOND"] == [("SETTLED_BEYOND", line)]
+    read = await store.read_record(db.root, KEY, replay=True)
+    assert read.history_errors == []
+    print(f"\n[emulator] decision A at {line} {limit:,}: the allowlisted owner's settle written through the Store")
 
 
 @pytest.mark.asyncio
 async def test_decision_a_inside_the_lines_a_settle_through_the_store_is_an_ordinary_change():
     """Inside the lines the owner's settle through the Store is an ordinary change: written, with no SETTLED_BEYOND note."""
-    db = conflicted()
+    db = conflicted(root=PROJECT)
     client, store, clock, asked = await store_at_the_line(db)
     _, _, result, now = await written_at_the_line(db, db.ask("change", ops=CHOOSE), OWNER, client, store, clock)
     assert "SETTLED_BEYOND" not in [n["code"] for n in result.notes] and writes_begun(asked) == 1
@@ -2118,3 +2193,119 @@ async def test_case_19_machines_in_this_process_at_their_fields_line_read_and_ar
     assert all(r == (base, "refused", "LEAVES", 16_000, 0) for mine in each for r in mine), each
     assert writes_begun(asked) == 0 and await everything(client, PROJECT, KEY) == before
     assert max(late) < S.CALL_S / 4  # the loop was never held for anything near a read's time
+
+
+# --- phase 3 (A-06): an episode's links through the store ---------------------------------------------------------
+
+LINK_REF = "k1:" + "ab" * 32
+
+
+def link_body(kind, n, glossary, **more):
+    from tests.fixtures.rc3_step3_links import qa_s1_runs as qa
+
+    return {"requestId": f"{kind}_{n:06d}", "kind": kind, "reason": "the test's", "run": qa.run(glossary), **more}
+
+
+async def record_keys(client):
+    return sorted([d.id async for d in client.collection("projects/p1/rc3Characters").list_documents()] +
+                  [d.id async for d in client.collection("projects/p1/rc3Items").list_documents()])
+
+
+async def episode_now(client):
+    from app.core import rc3_step3_link_plan as L
+
+    links = [(d.id, d.to_dict()) for d in await client.collection("projects/p1/rc3Links").get()]
+    return L.episode_of(PROJECT, links, (await client.document(L.guard_path(PROJECT)).get()).to_dict())
+
+
+async def resolved_twice(client):
+    from app.core import rc3_step3_resolver as resolver
+    from tests.fixtures.rc3_step3_links import qa_s1_runs as qa
+
+    store = S.Rc3Step3Store(client, sleep=no_wait)
+    first = await store.submit_links(link_body("resolve", 1, qa.RUN_1), root=PROJECT, by=resolver.RESOLVER)
+    second = await store.submit_links(link_body("resolve", 2, qa.RUN_2), root=PROJECT, by=resolver.RESOLVER)
+    return store, first, second
+
+
+@pytest.mark.asyncio
+async def test_a1_the_second_run_on_the_first_through_the_store():
+    """M1 criterion A1 on QA-S1 (hand-written runs): one set of records, the new IDs attached in the links, and a question
+    only where name and age do not match (태오). The owner's answer is logged; the next run asks nothing more."""
+    from app.core import rc3_step3_link_plan as L
+    from tests.fixtures.rc3_step3_links import qa_s1_runs as qa
+
+    client = make_client()
+    store, first, second = await resolved_twice(client)
+    assert (first.outcome, first.answer) == ("written", {"kind": "resolve", "held": 0, "attached": 0, "new": 4,
+                                                         "questions": 0, "links": 4})
+    keys = await record_keys(client)
+    assert len(keys) == 4
+    assert (second.outcome, second.answer) == ("written", {"kind": "resolve", "held": 1, "attached": 2, "new": 0,
+                                                           "questions": 1, "links": 2})
+    assert await record_keys(client) == keys  # one set of records
+    episode = await episode_now(client)
+    assert {"C_HAYUN", "C_YUN", "I_NECKLACE", "I_PENDANT", "C_MIRA", "C_DOGYEOM"} == set(episode.ids)
+    assert episode.ids["C_YUN"] == episode.ids["C_HAYUN"] and episode.ids["I_PENDANT"] == episode.ids["I_NECKLACE"]
+    report = await store.questions(PROJECT, qa.run(qa.RUN_2))
+    assert [q["name"] for q in report["questions"]] == ["태오"]
+    answered = await store.submit_links(link_body("answer", 3, qa.RUN_2, questionIds=["C_TAEO"], reply={"answer": "new"}),
+                                        root=PROJECT, by=OWNER, session_ref=LINK_REF)
+    assert (answered.outcome, answered.answer) == ("written", {"kind": "answer", "answered": 1, "records": 1, "states": 0,
+                                                               "links": 1})
+    assert len(await record_keys(client)) == 5
+    assert (await store.questions(PROJECT, qa.run(qa.RUN_2)))["questions"] == []
+    log = (await client.document(L.answers_path(PROJECT, 1)).get()).to_dict()
+    assert log["meta"] == {"rules": P.RULES, "identity": "unverified", "session": LINK_REF}
+    assert [e["id"] for e in log["doc"]["entries"]] == ["C_TAEO"]
+    episode = await episode_now(client)
+    assert (episode.answers, episode.history) == (1, 7)
+    # done once: the same requests again get their stored answers; another body under one of their IDs is refused
+    again = await store.submit_links(link_body("resolve", 2, qa.RUN_2), root=PROJECT, by="script:resolver")
+    assert (again.outcome, again.answer) == ("repeat", second.answer)
+    other = await store.submit_links(link_body("resolve", 2, qa.RUN_1), root=PROJECT, by="script:resolver")
+    assert (other.outcome, other.code) == ("refused", "REQUEST_MISMATCH")
+    for key in await record_keys(client):
+        read = await store.read_record(PROJECT, key, replay=True)
+        assert (read.stored_errors, read.seal_errors, read.history_errors) == ([], [], []), key
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answers", [2, 6])
+async def test_a6_answers_at_once_that_would_give_one_id_to_two_records_leave_one(answers):
+    """M1 criterion A6 under simultaneous saves: several answers about 태오's ID at once, each naming another record (or a
+    new one). They meet at the guard: exactly one is written; each other is planned again, finds the question gone and
+    is refused. No ID is held by two records."""
+    from app.core import rc3_step3_records as records
+    from tests.fixtures.rc3_step3_links import qa_s1_runs as qa
+
+    client = make_client()
+    store, _, _ = await resolved_twice(client)
+    episode = await episode_now(client)
+    people = sorted({k for i, k in episode.ids.items() if i.startswith("C_")})
+    replies = [{"answer": "new"}] + [{"answer": "same", "recordKey": key, "states": {"C_TAEO": None}} for key in people]
+    bodies = [link_body("answer", 10 + n, qa.RUN_2, questionIds=["C_TAEO"], reply=replies[n % len(replies)])
+              for n in range(answers)]
+    results = await asyncio.gather(*(store.submit_links(b, root=PROJECT, by=OWNER, session_ref=LINK_REF) for b in bodies))
+    outcomes = sorted((r.outcome, r.code) for r in results)
+    assert outcomes.count(("written", None)) == 1, outcomes
+    assert all(r.outcome == "written" or (r.outcome, r.code) == ("refused", "QUESTION_GONE") for r in results), outcomes
+    episode = await episode_now(client)  # episode_of refuses an ID held twice: reading it is the check
+    assert "C_TAEO" in episode.ids and records.id_conflicts(list(episode.links.values())) == []
+    assert episode.answers == 1
+
+
+@pytest.mark.asyncio
+async def test_only_an_approver_answers_and_a_person_not_on_the_list_resolves_nothing():
+    from tests.fixtures.rc3_step3_links import qa_s1_runs as qa
+
+    client = make_client()
+    store, _, _ = await resolved_twice(client)
+    body = link_body("answer", 20, qa.RUN_2, questionIds=["C_TAEO"], reply={"answer": "new"})
+    for by, ref, code in ((MODEL, LINK_REF, "NOT_APPROVER"), ("owner:u9", LINK_REF, "NOT_APPROVER"), (OWNER, None, "SESSION_REF")):
+        result = await store.submit_links(body, root=PROJECT, by=by, session_ref=ref)
+        assert (result.outcome, result.code, result.attempts) == ("refused", code, 0), by
+    result = await store.submit_links(link_body("resolve", 21, qa.RUN_2), root=PROJECT, by="owner:u9")
+    assert (result.outcome, result.code) == ("refused", "NOT_APPROVER")
+    result = await store.submit_links(link_body("resolve", 22, qa.RUN_2), root=SERIES, by="script:resolver")
+    assert (result.outcome, result.code) == ("refused", "SERIES_GATE_CLOSED")

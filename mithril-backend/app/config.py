@@ -1250,6 +1250,18 @@ class Settings(BaseSettings):
     # no request sent to a model and writes no existing Background Bible document. Default OFF; in no quality profile.
     rc4_room_records_enabled: bool = False
 
+    # --- Stream A (M1 Store phases 3-5: A-06, A-07, A-08). Append-only block. ------------------------------------------
+    # The approver allowlist (D6, approver rule (b)): the user IDs whose ``owner:<uid>`` requests may approve, discard and
+    # confirm Step 3 canon, and the only people the store writes for at all (machine-write review (a), condition 3).
+    # Comma-separated. Server configuration, never a browser-writable document. Empty (the default): nobody, so nothing
+    # is approved. Before design A it holds only the owner's user ID. Read only through ``app.core.rc3_step3_approvers``.
+    rc3_step3_approver_uids: str = ""
+    # AR-b: the server secret of the non-secret session reference (a keyed hash of the session ID) that every approval,
+    # discard and confirmation records, and its key ID, stored with each reference so a rotation keeps correlation.
+    # Empty (the default): no reference can be made.
+    rc3_step3_session_ref_key: str = ""
+    rc3_step3_session_ref_key_id: str = "k1"
+
 
 @lru_cache
 def get_settings() -> Settings:
