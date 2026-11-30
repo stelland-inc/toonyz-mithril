@@ -10,8 +10,10 @@ Date: 2026-11-30
 Nothing measures RC3 script quality across stories. Phase 1 adds an offline runner in
 `mithril-backend/scripts/rc3_eval/` that:
 
-1. Loads cases from `eval/data/rc3/`.
-2. Submits each case as a real RC3 script job to the sandbox backend, in a sandbox project owned by an admin.
+1. Loads cases from `eval/data/rc3/`. Each case holds the ID-converted text and the glossary it was converted with
+   (spec S10), exported from a sandbox project.
+2. Writes the case's glossary into a sandbox project owned by an admin, then submits the case as a real RC3 script job
+   to the sandbox backend.
 3. Reads the finished run from sandbox Firestore.
 4. Scores it four ways: audience questions answered by a Gemini judge from the beats alone; contract moments, locked
    lines and the ending; length; and the run's check errors.
@@ -26,18 +28,18 @@ reused by #1072.
 |------|--------|-----|
 | `mithril-backend/scripts/_sandbox.py` (new) | Load `sandbox/.env`, call `sandbox.guard.enforce()` before any `app` import; shared with #1072 | N2 |
 | `mithril-backend/scripts/rc3_eval/__init__.py` (new) | Package | S1 |
-| `mithril-backend/scripts/rc3_eval/case.py` (new) | `Case` Pydantic model, `load_case`, `load_cases` | C1–C4, S2 |
-| `mithril-backend/app/prompts/rc3_eval_case_draft.py` (new) | `ACTIVE_RC3_EVAL_CASE_DRAFT_PROMPT` `v1` | D2 |
-| `mithril-backend/scripts/rc3_eval/draft_case.py` (new) | Draft `case.yaml` from a source and its labels | D1–D3 |
-| `mithril-backend/scripts/rc3_eval/sandbox_client.py` (new) | Eval projects, contract priming, submit, poll, read run | S3, S8, N2–N4 |
+| `mithril-backend/scripts/rc3_eval/case.py` (new) | `Case` Pydantic model, `load_case`, `load_cases`; glossary, split mode, speaker check | C1–C5, S2, S10, S11 |
+| `mithril-backend/app/prompts/rc3_eval_case_draft.py` (new) | `ACTIVE_RC3_EVAL_CASE_DRAFT_PROMPT` `v2` (ID → name list) | D2, S10 |
+| `mithril-backend/scripts/rc3_eval/draft_case.py` (new) | Draft a case from a sandbox run (`--from-run`) or from files; names for speakers | D1–D5, S10 |
+| `mithril-backend/scripts/rc3_eval/sandbox_client.py` (new) | Eval projects, glossary write, contract priming, submit, poll, read run | S3, S8, S10, N2–N4 |
 | `mithril-backend/app/prompts/rc3_eval_answer.py` (new) | `ACTIVE_RC3_EVAL_ANSWER_PROMPT` `v1` | K1, K2, S5 |
 | `mithril-backend/app/prompts/rc3_eval_grade.py` (new) | `ACTIVE_RC3_EVAL_GRADE_PROMPT` `v1` | K1 |
-| `mithril-backend/scripts/rc3_eval/score.py` (new) | K1–K7 | K1–K7, S4 |
-| `mithril-backend/scripts/rc3_eval/run.py` (new) | CLI: run, record inputs, concurrency, repeats | N1, N5, N6, S6 |
+| `mithril-backend/scripts/rc3_eval/score.py` (new) | K1–K7; K4 matches speakers by name | K1–K7, S4 |
+| `mithril-backend/scripts/rc3_eval/run.py` (new) | CLI: run, record inputs, concurrency, repeats, input check | N1, N5–N7, S6 |
 | `mithril-backend/scripts/rc3_eval/report.py` (new) | `results.json`, `report.md`, baseline diff and write | E1, E2, S7 |
 | `mithril-backend/app/prompts/registry.py` + `prompts.lock.json` | Register the three templates; `python -m scripts.prompts lock` | P1 |
 | `.gitignore` | `mithril-backend/.rc3_eval/`, `eval/data/rc3-private/` | S1, S2 |
-| `eval/data/rc3/<case_id>/source.txt`, `case.yaml` (new) | The 14 cases of S9 | S9, E3 |
+| `eval/data/rc3/<case_id>/source.txt`, `glossary.json`, `case.yaml` (new) | The 14 cases of S9 | S9, S10, E3 |
 | `eval/data/rc3/baseline.json` (new) | Scores only | S7, E2 |
 | `eval/README.md` | Short section: what the RC3 eval is and how to run it | — |
 
@@ -93,6 +95,38 @@ the scripts get no unit tests. Each step's "Done when" is a manual run.
    Done when: a draft is written for `narin_ep01` and one labeled series, and both load with step 2's loader using
    `--include-drafts`.
 
+   *Steps 1–4 were done on 2026-11-30, with the review fixes (D4 no overwrite, D5 chapter 1 labels, ID speakers left
+   empty). Step 4b brings them in line with S10 and S11.*
+
+4b. **ID-converted cases** (S10, S11, C1, C3, C5, D1–D3).
+   - **Loader** (`case.py`):
+     - `Case` gets `paragraph_split: Literal["blank", "line"] = "blank"` and
+       `exported_from: {project, run} | None`.
+     - `load_case` reads `glossary.json`, refusing a missing file or one that isn't a list. It splits with
+       `split_paragraphs(text, case.paragraph_split)`, and stores the glossary and
+       `rc3_source_version.glossary_digest(glossary)` on the case (excluded from the YAML).
+     - C5: it refuses a locked-line speaker that fully matches the entity-ID pattern. Move `_ENTITY_ID` from
+       `draft_case.py` into `case.py` so both use one pattern.
+   - **Template** (`rc3_eval_case_draft.py`):
+     - `render(paragraphs, names, labels)`, where `names` is `[(id, type, name)]` from `glossary_entries`.
+     - It adds a block "ENTITIES: the text uses these IDs; write the name, never the ID", and asks for speakers as
+       names.
+     - Bump to `v2`, then relock (`guides/prompt-management.md`: text changes bump the version).
+   - **Drafting script** (`draft_case.py`):
+     - `--from-run <projectId>/<runId>`: after `_sandbox.prepare()`, it reads the run doc, downloads
+       `source.s3Key` with `download_text_object`, takes `source.paragraphSplit`, and reads
+       `idConverter/data.glossary` with `get_id_converter_service().get_data`. If the glossary's digest differs from
+       `source.glossaryDigest`, it prints a warning: the case would then not reproduce that run.
+     - `--source --glossary` reads both from files instead. `--source` without `--glossary` is refused.
+     - It writes `glossary.json` (UTF-8, `ensure_ascii=False`, indent 2), and `paragraph_split` and `exported_from`
+       into `case.yaml`.
+     - Speakers: an ID found in `glossary_entries` becomes its name. An unknown ID is left empty with a note, as now.
+   - Refresh the narin draft with `--from-run 8ZWrQSohL98cZkw0Esuh/979ef9d9-af64-4877-9aa7-d135a717288f --force`.
+
+   Done when: the narin draft has `glossary.json`, `paragraph_split: blank`, and locked-line speakers as names (나린,
+   미스터리한 남자아이 …); the loader refuses a copy with `C_…` as a speaker, and a copy without `glossary.json`; the
+   lockfile tests pass at `v2`.
+
 ### Day 3
 
 5. **Sandbox client** (S3, S8, N3, N4). `sandbox_client.py`:
@@ -103,14 +137,16 @@ the scripts get no unit tests. Each step's "Done when" is a manual run.
      the headers `X-Internal-Secret` and `X-User-Id`. It returns the job ID, which is also the run ID.
    - `wait(project, run_id)` polls the run doc every 10 seconds until `status` is `ready` or failed, for at most 15
      minutes.
-   - `prime(case)`: if `projects.json` has no priming for the current `text_digest(source)`, it submits and waits
-     once. Then it puts the contract with `PUT /api/v1/rc3-fidelity`, passing `run_id`, `part_index: 0` and
+   - `write_glossary(case)` sets `projects/{p}/idConverter/data` to `{"glossary": case.glossary}` with `merge=True`,
+     and touches no other field. It skips the write when the stored glossary already has the case's digest.
+   - `prime(case)`: calls `write_glossary` first. If `projects.json` has no priming for the current
+     `(text_digest(source), glossary_digest)` pair, it submits and waits once. Then it puts the contract with `PUT /api/v1/rc3-fidelity`, passing `run_id`, `part_index: 0` and
      `editor_name: "rc3-eval"`. It maps the case contract into the item shapes `rc3_fidelity.clean_contract` expects:
      check the field names there (`lockedLines[].text/speakerName/sourceRef`,
      `requiredMoments[].sourceRefs/description`). It records the digest.
 
    Done when: `narin_ep01` primes once, a second call doesn't prime again, and a following run's doc shows `fidelity`
-   applied, not `skipped`.
+   applied, not `skipped`, and a `source.glossaryDigest` equal to the case's.
 
 6. **Answer and grade templates** (K1, K2, S5, P1).
    - `rc3_eval_answer.render(beats, questions, must_not)`. Beats are one line each:
@@ -127,7 +163,8 @@ the scripts get no unit tests. Each step's "Done when" is a manual run.
      - K1/K2: one answer call, then one grade call per question, both on Gemini with `--judge-model` (default: the
        script model from `GET /api/v1/rc3-script-jobs/models`).
      - K3: refs intersect.
-     - K4: uses `rc3_fidelity.normalise`, imported and not copied.
+     - K4: uses `rc3_fidelity.normalise`, imported and not copied. A line with a speaker counts only when one of the
+       beat's `actor_refs` maps to that name through `entity_names(run.storyPack)`.
      - K5: the last 3 beats of the last scene cite `ending_ref`, or a later paragraph.
      - K6: the length ratio, flagged outside 0.8–1.25.
      - K7: the codes in `checkErrors` and `fidelity`.
@@ -142,6 +179,8 @@ the scripts get no unit tests. Each step's "Done when" is a manual run.
    - For each case: `ensure_project`, `prime`, then N submits.
    - At most 3 jobs run at a time, through an `asyncio.Semaphore`.
    - A failed or timed-out run is stored with its reason and never scored.
+   - N7: before scoring, it compares the run's `source.paragraphSplit` and `source.glossaryDigest` with the case's. On
+     a mismatch, the run is stored as `input_mismatch`, naming which one differs, and isn't scored.
    - Inputs recorded (N5): the local git SHA (`git rev-parse HEAD`), `"backend_sha": "unknown"`, a `GET /config`
      snapshot, the prompt versions and model IDs from the run doc, and the judge model.
    - Output goes to `.rc3_eval/runs/<UTC timestamp>/`.
@@ -154,12 +193,16 @@ the scripts get no unit tests. Each step's "Done when" is a manual run.
      - mean and spread when N > 1, otherwise the noise note
      - a diff against `eval/data/rc3/baseline.json`, with changes over 10% marked
      - a warning that the backend SHA is unknown
+     - a header line with the S10 scope limit (RC3 given a correct ID conversion)
    - `--set-baseline` refuses if any run failed, and writes scores and inputs only, with no text.
 
    Done when: a report is readable and its numbers match `results.json`.
 
 10. **First set and baseline** (S9, E3).
-    - Draft the 14 cases with step 4 from the chapter 1 texts the team supplies.
+    - For each of the 13 labeled series, create a sandbox project, run story setup and ID conversion on the chapter 1
+      text, and run the RC3 script once. narin already has this
+      (`8ZWrQSohL98cZkw0Esuh/979ef9d9-af64-4877-9aa7-d135a717288f`).
+    - Draft each case with step 4b's `--from-run` and `--labels`.
     - A PD corrects each draft and sets `draft: false`, `labeled_by` and `checked_by`.
     - Run all approved cases, then `--set-baseline`.
     - Commit the cases and `baseline.json`.
@@ -167,6 +210,13 @@ the scripts get no unit tests. Each step's "Done when" is a manual run.
     Done when: at least 10 approved cases, from at least 5 sub-genres, are in the baseline (intent Measurement).
 
 ## Risks
+
+- **A glossary edited after export.** If the team edits a source project's glossary later, a new export would differ
+  from the committed case. The case keeps its own snapshot, so scores stay comparable. Re-export on purpose only.
+- **The ID conversion is wrong in a case.** It's baked in, and the eval can't see it (S10 scope limit). A PD approving
+  the answer key should also glance at `glossary.json`.
+- **Preparing 13 projects takes time.** Story setup and ID conversion are manual steps in the studio. It's about 13 runs
+  of those stages, and is the main time cost of step 10.
 
 - **Contract priming doesn't take.** If the run's `sourceRevision` and the contract's stamp differ (for example, if
   the project ever gets an applied story), `select_contract` skips the contract. Step 5 checks `fidelity` on the first

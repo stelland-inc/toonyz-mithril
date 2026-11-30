@@ -98,6 +98,7 @@ quality. It runs on demand, outside production, like `npm run eval`.
 - Running in CI or blocking a merge.
 - Changing any RC3 prompt. The eval supplies evidence; changes go through their own issues and the package authors.
 - Converting all 579 existing labels. Only the episodes picked for the first set are drafted.
+- The quality of ID conversion. Cases hold already converted text, so converter mistakes are part of the case.
 
 ## Measurement
 
@@ -129,6 +130,10 @@ quality. It runs on demand, outside production, like `npm run eval`.
 - **D5 (2026-11-30):** The judge uses Gemini, because Anthropic isn't configured on sandbox. Independence comes from
   separate calls with no shared context (spec S4, S5).
 - **Eval user (2026-11-30):** An admin runs the eval with an admin account, which has no spending limit.
+- **Cases use ID-converted text (2026-11-30):** A case holds the text as RC3 receives it in production, after ID
+  conversion, plus the glossary it was converted with, because RC3 reads both (spec S10). Each episode goes through
+  story setup and ID conversion once in a sandbox project, and the case is exported from it. The eval therefore
+  measures RC3 given a correct ID conversion; ID converter quality is out of scope.
 - **D1 (2026-11-30):** The runner lives in `mithril-backend/scripts/rc3_eval/`, and cases stay in `eval/data/rc3/`
   (spec S1).
 - **D3 (2026-11-30):** Not needed in phase 1: the runner goes through the sandbox backend (P1). It comes back only if
