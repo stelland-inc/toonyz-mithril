@@ -151,9 +151,17 @@
     "hash": "601eeb59326b",
     "version": "v3"
   },
+  "rc3_eval_answer": {
+    "hash": "6e63aa5fa45e",
+    "version": "v1"
+  },
   "rc3_eval_case_draft": {
     "hash": "0d209e859289",
     "version": "v2"
+  },
+  "rc3_eval_grade": {
+    "hash": "fe77f79b8b47",
+    "version": "v1"
   },
   "rc3_identity_crop": {
     "hash": "da005aecf5ba",
