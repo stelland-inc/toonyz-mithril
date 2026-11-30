@@ -1268,6 +1268,16 @@ class Settings(BaseSettings):
     rc3_step3_session_ref_key: str = ""
     rc3_step3_session_ref_key_id: str = "k1"
 
+    # --- Stream E · planning and scenes (master plan 2026-11-27 §2, §3). Append-only; every switch off by default, and
+    # off sends byte-identical Direction requests (snapshot in tests/test_rc4_direction_source_off.py). ---------------
+    # E-02 (roadmap SC-1, decision D9, the 03 part): Direction (03) is also sent the source paragraphs its scenes cite
+    # (scene and beat source_refs), once each, in story order, each with its ID, within a size budget
+    # (app/core/rc3_direction_source.py), plus a system block saying the script stays the reference. The direction doc
+    # records what was sent (`sourceParagraphs`). A scene that cites nothing gets nothing; with no known citation, or a
+    # source that cannot be read or no longer matches the run, the request is the one sent with the switch off. The
+    # editor pass and the video-instruction step (06) are not changed.
+    rc4_direction_source_paragraphs_enabled: bool = False
+
 
 @lru_cache
 def get_settings() -> Settings:

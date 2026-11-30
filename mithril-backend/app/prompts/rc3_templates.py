@@ -18,6 +18,7 @@ from app.prompts.base import PromptTemplate
 from app.prompts.rc3_direction_craft import RC3_DIRECTION_CRAFT_RULES
 from app.prompts.rc3_direction_editor import RC3_DIRECTION_EDITOR_RULES
 from app.prompts.rc3_direction_reading import RC3_DIRECTION_READING_RULES, RC3_TAKE_RULES
+from app.prompts.rc3_direction_source import with_source
 from app.prompts.rc3_language import (
     ADAPTATION,
     DIRECTION,
@@ -281,9 +282,7 @@ def direction_editor_template(reading: bool) -> PromptTemplate:
     return ACTIVE_RC3_DIRECTION_EDITOR_TAKES_PROMPT if reading else ACTIVE_RC3_DIRECTION_EDITOR_PROMPT
 
 
-def direction_template(one_framing: bool, shot_budget: bool, reading: bool = False) -> PromptTemplate:
-    """The 03 template for the batch gates that are on. ``reading`` (a marked direction) wins over both gates: its
-    template already carries both blocks."""
+def _direction_base_template(one_framing: bool, shot_budget: bool, reading: bool) -> PromptTemplate:
     if reading:
         return ACTIVE_RC3_DIRECTION_READING_PROMPT
     if one_framing and shot_budget:
@@ -293,6 +292,30 @@ def direction_template(one_framing: bool, shot_budget: bool, reading: bool = Fal
     if one_framing:
         return ACTIVE_RC3_DIRECTION_ONE_FRAMING_PROMPT
     return ACTIVE_RC3_DIRECTION_PROMPT
+
+
+def direction_template(
+    one_framing: bool, shot_budget: bool, reading: bool = False, source: bool = False
+) -> PromptTemplate:
+    """The 03 template for the batch gates that are on. ``reading`` (a marked direction) wins over both gates: its
+    template already carries both blocks. ``source`` (E-02: the request carries ``source_paragraphs``) appends the
+    source block last to whichever template that is; without it the template is exactly the one chosen before E-02."""
+    base = _direction_base_template(one_framing, shot_budget, reading)
+    return DIRECTION_SOURCE_TEMPLATES[base.id] if source else base
+
+
+# E-02 (D9, the 03 part): each 03 template with the cited-source block appended last, chosen only when the request
+# carries ``source_paragraphs`` (RC4_DIRECTION_SOURCE_PARAGRAPHS_ENABLED on and a scene cites a known paragraph).
+DIRECTION_SOURCE_TEMPLATES: dict[str, PromptTemplate] = {
+    template.id: with_source(template)
+    for template in (
+        ACTIVE_RC3_DIRECTION_PROMPT,
+        ACTIVE_RC3_DIRECTION_ONE_FRAMING_PROMPT,
+        ACTIVE_RC3_DIRECTION_BUDGET_PROMPT,
+        ACTIVE_RC3_DIRECTION_ONE_FRAMING_BUDGET_PROMPT,
+        ACTIVE_RC3_DIRECTION_READING_PROMPT,
+    )
+}
 
 
 ACTIVE_RC3_STORYBOARD_PROMPT = PromptTemplate(

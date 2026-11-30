@@ -664,15 +664,22 @@ def run_check_direction(
     return errors
 
 
-def direction_payload(run: dict[str, Any]) -> dict[str, Any]:
-    """Prompt 03 user payload: exactly the five RC3 inputs (R4); presets are off."""
-    return {
+def direction_payload(run: dict[str, Any], source_paragraphs: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Prompt 03 user payload: exactly the five RC3 inputs (R4); presets are off.
+
+    E-02 (D9): ``source_paragraphs`` (``rc3_direction_source.build``) is added last, only when it holds a paragraph;
+    ``None`` or empty gives exactly the five inputs.
+    """
+    payload = {
         "brief": run.get("brief") or {},
         "script": run["script"],
         "story_view": (run.get("views") or {})["story"],
         "StoryPack": run["storyPack"],
         "preset_candidates": [],
     }
+    if source_paragraphs:
+        payload["source_paragraphs"] = source_paragraphs
+    return payload
 
 
 def direction_digest(direction: dict[str, Any]) -> str:

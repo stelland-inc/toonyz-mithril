@@ -145,6 +145,9 @@ SWITCHES: tuple[S, ...] = (
     S("rc3_source_binding_enabled", "A", "M1 U3: binds a new run to its original text (textBinding/v1)"),
     # Stream B, environments: the room-record store only, no request (tests/test_rc3_bible_room_switch.py).
     S("rc4_room_records_enabled", "B", "B-01/B-02 (S3-301, S3-304): room records store and import dry run; no request"),
+    # Stream E, planning and scenes (off sends byte-identical Direction requests, tests/test_rc4_direction_source_off.py).
+    S("rc4_direction_source_paragraphs_enabled", "E", "E-02 (D9): Direction (03) is sent the source paragraphs its "
+      "scenes cite, within a size budget"),
 )
 
 
@@ -220,6 +223,9 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc3_zone_views_enabled",
     "rc4_adaptation_rules_enabled",
     "rc4_clip_keyframe_refs_enabled",
+    # E-02: read by the 03 handler, which the matrix does not drive (S3-008 builds 03 from direction_payload alone).
+    # Its on and off requests are tests/test_rc4_direction_source.py and tests/test_rc4_direction_source_off.py.
+    "rc4_direction_source_paragraphs_enabled",
     "rc4_hidden_face_rules_enabled",
     "rc4_room_records_enabled",
 })
