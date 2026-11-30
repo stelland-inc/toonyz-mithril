@@ -1,4 +1,5 @@
-"""RC3 story understanding (01), adaptation script (02), direction (03) storyboard (05) and video request (06) prompts (#980-#983).
+"""RC3 story understanding (01), adaptation script (02), direction (03) storyboard (05), video request (06) and
+semantic review (07) prompts (#980-#983, #1059).
 
 The prompt text is the RC3 package's, used as delivered: the system instruction is
 `00_common.txt` + a blank line + the stage's `.txt`. The files are read as bytes and
@@ -21,6 +22,7 @@ from app.prompts.rc3_direction_reading import RC3_DIRECTION_READING_RULES, RC3_T
 from app.prompts.rc3_language import (
     ADAPTATION,
     DIRECTION,
+    SEMANTIC_REVIEW,
     STORY,
     STORYBOARD,
     VIDEO_REQUEST,
@@ -47,6 +49,7 @@ ADAPTATION_SCRIPT_TEXT = _read("02_adaptation_script.txt")
 DIRECTION_TEXT = _read("03_direction.txt")
 STORYBOARD_TEXT = _read("05_storyboard.txt")
 VIDEO_REQUEST_TEXT = _read("06_video_request.txt")
+SEMANTIC_REVIEW_TEXT = _read("07_semantic_review.txt")
 
 
 def _system_text(stage_text: str, stage: str) -> str:
@@ -128,6 +131,10 @@ def _render_video_request() -> str:
     return _system_text(VIDEO_REQUEST_TEXT, VIDEO_REQUEST)
 
 
+def _render_semantic_review() -> str:
+    return _system_text(SEMANTIC_REVIEW_TEXT, SEMANTIC_REVIEW)
+
+
 def _render_video_request_neighbours() -> str:
     """Language block, then the neighbour block (batch 2), video request only, behind its gate."""
     return _system_text(VIDEO_REQUEST_TEXT, VIDEO_REQUEST) + "\n\n" + RC3_NEIGHBOUR_RULES
@@ -162,8 +169,8 @@ ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT = PromptTemplate(
 )
 ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT = PromptTemplate(
     id="rc3_adaptation_script",
-    # v7 (rc4 <- sandbox merge, #1057): sandbox's 02 .txt (v6) word for word, then rc4's purpose block (rc4 v3).
-    version="v7",
+    # v8: 02 .txt edited (PD prompt edit); v7 (rc4 <- sandbox merge, #1057): sandbox's 02 .txt (v6) word for word, then rc4's purpose block (rc4 v3).
+    version="v8",
     model=MODEL_NAME,
     _render=_render_adaptation_script,
     _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION), RC3_PURPOSE_RULES),
@@ -179,8 +186,8 @@ ACTIVE_RC3_STORY_UNDERSTANDING_CANON_PROMPT = PromptTemplate(
 )
 ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT = PromptTemplate(
     id="rc3_adaptation_script_canon",
-    # v3 (rc4 <- sandbox merge, #1057): as rc3_adaptation_script v7, then the canon rule.
-    version="v3",
+    # v4: as rc3_adaptation_script v8, then the canon rule. v3 (rc4 <- sandbox merge, #1057): as v7.
+    version="v4",
     model=MODEL_NAME,
     _render=_render_adaptation_script_canon,
     _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION), RC3_PURPOSE_RULES, CANON_RULE),
@@ -308,6 +315,14 @@ ACTIVE_RC3_VIDEO_REQUEST_PROMPT = PromptTemplate(
     model=MODEL_NAME,
     _render=_render_video_request,
     _hash_extra=(COMMON_TEXT, VIDEO_REQUEST_TEXT, language_lines(VIDEO_REQUEST)),
+)
+# #1059: the meaning review of a script before the PD approves it, behind RC3_SEMANTIC_REVIEW_ENABLED.
+ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT = PromptTemplate(
+    id="rc3_semantic_review",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_semantic_review,
+    _hash_extra=(COMMON_TEXT, SEMANTIC_REVIEW_TEXT, language_lines(SEMANTIC_REVIEW)),
 )
 # Chosen instead of ACTIVE_RC3_VIDEO_REQUEST_PROMPT when RC3_NEIGHBOUR_CONTEXT_ENABLED is on
 # (batch 2); the payload then carries `neighbour_states`.

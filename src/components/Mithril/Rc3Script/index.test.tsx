@@ -10,6 +10,8 @@ const mockAuth = vi.fn();
 const mockSubscribeRuns = vi.fn();
 const mockSubmitJob = vi.fn();
 const mockSetRc3Selection = vi.fn();
+const mockSetPipelineSettings = vi.fn();
+const mockFetch = vi.fn();
 const mockGetStorySplits = vi.fn();
 const mockGetChapter = vi.fn();
 const mockUnsubscribeSource = vi.fn();
@@ -28,8 +30,11 @@ const mithrilState = {
     | { digests: string[] | null; revision: string | null; appliedAt: number | null; glossaryDigest?: string | null; loaded?: boolean }
     | undefined,
   storySetupStatus: undefined as { sourceRevision?: string; step?: string } | undefined,
-  pipelineSettings: undefined as { targetDuration?: string; customInstruction?: string; genreHint?: string } | undefined,
+  pipelineSettings: undefined as
+    | { targetDuration?: string; customInstruction?: string; genreHint?: string; rc3Brief?: Record<string, unknown> }
+    | undefined,
   pipelineSettingsLoaded: false,
+  setPipelineSettings: (...args: unknown[]) => mockSetPipelineSettings(...args),
 };
 vi.mock('../MithrilContext', () => ({ useMithril: () => mithrilState }));
 vi.mock('@/contexts/ProjectContext', () => ({ useProject: () => ({ currentProjectId: 'p1' }) }));
@@ -61,6 +66,7 @@ vi.mock('./hooks/useRc3ScriptOrchestrator', () => ({
 }));
 
 import Rc3Script from './index';
+import { DEFAULT_BRIEF_FORM } from './utils/brief';
 
 const renderPage = () =>
   render(
@@ -75,6 +81,12 @@ beforeEach(() => {
   mockSubscribeRuns.mockReturnValue(() => {});
   mockSubmitJob.mockReset();
   mockSetRc3Selection.mockReset();
+  mockSetPipelineSettings.mockReset();
+  mockSetPipelineSettings.mockResolvedValue(undefined);
+  // The model picker asks the backend for its model names; by default the request fails and the labels stay plain.
+  mockFetch.mockReset();
+  mockFetch.mockResolvedValue({ ok: false, json: async () => ({}) });
+  vi.stubGlobal('fetch', mockFetch);
   mockGetStorySplits.mockReset();
   mockGetChapter.mockReset();
   mockSubscribeSource.mockReset();
@@ -133,29 +145,118 @@ describe('Rc3Script page', () => {
     expect(params.brief).toMatchObject({ package_version: 'RC3', purpose: 'series_regular', target_duration_sec: 60 });
   });
 
-  it('writes a trailer project as a trailer, and says so (audit RC3-02)', async () => {
+  it('writes a trailer project as a trailer (audit RC3-02)', async () => {
     mithrilState.projectType = 'webnovel-trailer-rc3';
     mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
     renderPage();
 
     await waitFor(() => expect((screen.getByText(t('rc3_script_run')).closest('button') as HTMLButtonElement).disabled).toBe(false));
-    expect(screen.getByText(t('rc3_script_purpose_from_project'))).toBeTruthy();
     fireEvent.click(screen.getByText(t('rc3_script_run')));
     await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
     expect(mockSubmitJob.mock.calls[0][0].brief.purpose).toBe('trailer');
   });
 
-  it("keeps the purpose the user picks over the project's default", async () => {
+  it('has no purpose field: the purpose is always worked out (owner request, Nov 2026)', async () => {
     mithrilState.projectType = 'webnovel-trailer-rc3';
-    mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
     renderPage();
-
     await waitFor(() => expect((screen.getByText(t('rc3_script_run')).closest('button') as HTMLButtonElement).disabled).toBe(false));
-    const purpose = screen.getByDisplayValue(t('rc3_script_purpose_trailer'));
-    fireEvent.change(purpose, { target: { value: 'series_final' } });
-    fireEvent.click(screen.getByText(t('rc3_script_run')));
-    await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
-    expect(mockSubmitJob.mock.calls[0][0].brief.purpose).toBe('series_final');
+    expect(document.querySelector('option[value="series_final"], option[value="trailer"]')).toBeNull();
+  });
+
+  describe('Apply the brief settings (owner request, Nov 2026)', () => {
+    const applyButton = () => screen.queryByTestId('rc3-brief-apply');
+
+    it('shows Apply only once a setting changed, and saves the settings for the project without writing', async () => {
+      mithrilState.pipelineSettingsLoaded = true;
+      mithrilState.pipelineSettings = { targetDuration: '60s' };
+      renderPage();
+      await waitFor(() => expect(screen.getByDisplayValue('60')).toBeTruthy());
+      expect(applyButton()).toBeNull();
+
+      fireEvent.change(screen.getByDisplayValue('60'), { target: { value: '45' } });
+      fireEvent.change(screen.getByDisplayValue(DEFAULT_BRIEF_FORM.style), { target: { value: 'INK WASH' } });
+      expect(applyButton()).toBeTruthy();
+      fireEvent.click(applyButton() as HTMLElement);
+
+      await waitFor(() => expect(mockSetPipelineSettings).toHaveBeenCalledTimes(1));
+      expect(mockSetPipelineSettings.mock.calls[0][0]).toEqual({
+        rc3Brief: { targetDurationSec: 45, style: 'INK WASH', productionConditions: '', allowVoiceover: false },
+      });
+      expect(mockSubmitJob).not.toHaveBeenCalled();
+    });
+
+    it('hides Apply again when the change is undone', async () => {
+      renderPage();
+      const style = await screen.findByDisplayValue(DEFAULT_BRIEF_FORM.style);
+      fireEvent.change(style, { target: { value: 'INK WASH' } });
+      expect(applyButton()).toBeTruthy();
+      fireEvent.change(screen.getByDisplayValue('INK WASH'), { target: { value: DEFAULT_BRIEF_FORM.style } });
+      expect(applyButton()).toBeNull();
+    });
+
+    it('starts from the applied settings, over Story setup and the last run, and writes with them', async () => {
+      mithrilState.pipelineSettingsLoaded = true;
+      mithrilState.pipelineSettings = {
+        targetDuration: '60s',
+        customInstruction: 'FROM SETUP',
+        rc3Brief: { targetDurationSec: 90, style: 'SAVED STYLE', productionConditions: 'SAVED NOTES', allowVoiceover: false },
+      };
+      mockSubscribeRuns.mockImplementation((_projectId: string, callback: (runs: unknown[]) => void) => {
+        callback([
+          {
+            id: 'r1', status: 'ready', source: { partIndex: 0, textDigest: '', paragraphCount: null },
+            brief: { purpose: 'series_final', style: 'RUN STYLE' },
+            views: { story: 'S', screenplay: 's', scriptDigest: 'd' }, model: null, storyIssues: [], scriptIssues: [],
+            checkErrors: [], calls: [], approval: null, error: null, jobId: 'r1',
+          },
+        ]);
+        return () => {};
+      });
+      mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
+      renderPage();
+      await waitFor(() => expect(screen.getByDisplayValue('SAVED STYLE')).toBeTruthy());
+      expect(screen.getByDisplayValue('90')).toBeTruthy();
+      expect(screen.getByDisplayValue('SAVED NOTES')).toBeTruthy();
+      expect(applyButton()).toBeNull();
+
+      fireEvent.click(screen.getByText(t('rc3_script_run')));
+      await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+      const brief = mockSubmitJob.mock.calls[0][0].brief;
+      expect(brief).toMatchObject({ target_duration_sec: 90, style: 'SAVED STYLE', production_conditions: 'SAVED NOTES' });
+      // Applied settings never stop the last run's purpose, which the page no longer shows.
+      expect(brief.purpose).toBe('series_final');
+    });
+
+    it('says so when the settings could not be saved', async () => {
+      mockSetPipelineSettings.mockRejectedValue(new Error('denied'));
+      renderPage();
+      fireEvent.change(await screen.findByDisplayValue(DEFAULT_BRIEF_FORM.style), { target: { value: 'INK WASH' } });
+      fireEvent.click(applyButton() as HTMLElement);
+      expect(await screen.findByText(t('rc3_script_apply_failed'))).toBeTruthy();
+      expect(applyButton()).toBeTruthy();
+    });
+  });
+
+  it('names the default AI model and each choice from the backend', async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        default: { provider: 'gemini', model: 'gemini-3.8-flash' },
+        choices: { gemini: 'gemini-3.8-flash', anthropic: 'claude-sonnet-5-5' },
+      }),
+    });
+    renderPage();
+    const label = t('rc3_script_provider_default_model').replace('{model}', 'Gemini 3.8 Flash');
+    expect(await screen.findByText(label)).toBeTruthy();
+    expect(screen.getByText('Claude Sonnet 5.5')).toBeTruthy();
+    expect(mockFetch).toHaveBeenCalledWith('/api/rc3-script/orchestrator/models');
+  });
+
+  it('keeps plain model labels when the model names cannot be read', async () => {
+    renderPage();
+    await waitFor(() => expect(mockFetch).toHaveBeenCalled());
+    expect(screen.getByText(t('rc3_script_provider_default'))).toBeTruthy();
+    expect(screen.getByText('Claude')).toBeTruthy();
   });
 
   it('shows the proxy error when submit fails', async () => {
@@ -484,8 +585,6 @@ describe('Rc3Script page', () => {
       // The last run was read: its style is back.
       await waitFor(() => expect(screen.getByDisplayValue('WATERCOLOUR STYLE')).toBeTruthy());
 
-      expect(screen.getByDisplayValue(t('rc3_script_purpose_trailer'))).toBeTruthy();
-      expect(screen.getByText(t('rc3_script_purpose_from_project'))).toBeTruthy();
       const brief = await submittedBrief();
       expect(brief.purpose).toBe('trailer');
       // The other fields of the last run are still restored.
@@ -507,7 +606,6 @@ describe('Rc3Script page', () => {
           <Rc3Script />
         </LanguageProvider>
       );
-      await waitFor(() => expect(screen.getByDisplayValue(t('rc3_script_purpose_trailer'))).toBeTruthy());
       expect((await submittedBrief()).purpose).toBe('trailer');
     });
 
@@ -528,16 +626,6 @@ describe('Rc3Script page', () => {
       if (lastPurpose) await waitFor(() => expect(screen.getByDisplayValue('WATERCOLOUR STYLE')).toBeTruthy());
       await waitFor(() => expect((screen.getByText(t('rc3_script_run')).closest('button') as HTMLButtonElement).disabled).toBe(false));
       expect((await submittedBrief()).purpose).toBe(expected);
-    });
-
-    it("the producer's pick still wins in a trailer project with earlier runs", async () => {
-      mithrilState.projectType = 'webnovel-trailer-rc3';
-      withRuns([earlierRun({ purpose: 'series_regular', style: 'WATERCOLOUR STYLE' })]);
-      mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
-      renderPage();
-      await waitFor(() => expect(screen.getByDisplayValue('WATERCOLOUR STYLE')).toBeTruthy());
-      fireEvent.change(screen.getByDisplayValue(t('rc3_script_purpose_trailer')), { target: { value: 'series_final' } });
-      expect((await submittedBrief()).purpose).toBe('series_final');
     });
 
     it('a regular project keeps the purpose of its latest run when the project type arrives late', async () => {

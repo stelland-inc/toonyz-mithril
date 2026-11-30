@@ -125,7 +125,11 @@ RC3_01_TEMPLATES = {"id_converter_span_tagging"}
 SANDBOX_MERGE_TEMPLATES = {"rc3_scene_text_read", "rc3_music_brief"}
 # Step 4 (2026-11-25, STEP4_FINAL_QUALITY_REPORT.md): the reading of 03 and the editor pass over it, off by default.
 STEP4_TEMPLATES = {"rc3_direction_reading", "rc3_direction_editor", "rc3_direction_editor_takes"}
-LATER_TEMPLATES = W1_ROOM_TEMPLATES | RC3_01_TEMPLATES | SANDBOX_MERGE_TEMPLATES | STEP4_TEMPLATES
+# #1059: the meaning review of a script (07).
+SEMANTIC_REVIEW_TEMPLATES = {"rc3_semantic_review"}
+LATER_TEMPLATES = (
+    W1_ROOM_TEMPLATES | RC3_01_TEMPLATES | SANDBOX_MERGE_TEMPLATES | STEP4_TEMPLATES | SEMANTIC_REVIEW_TEMPLATES
+)
 # Entries changed on purpose after P3, as they were before the change, so the digest below still proves that nothing
 # else moved. Audit RC3-02 (2026-11-20): the 02 prompts gained the purpose block.
 PRE_P3_ENTRIES_CHANGED_LATER: dict[str, dict[str, str]] = {

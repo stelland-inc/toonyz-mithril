@@ -557,3 +557,15 @@ async def test_a_failing_recheck_never_refuses_the_edit(p2_env, monkeypatch):
     monkeypatch.setattr(rc3_source_checks, "check", boom)
     response = await route.edit_rc3_script(_edit_request(p2_env), USER)
     assert response.edits_appended == 1 and "source_checks" not in p2_env.kwargs[0]
+
+
+@pytest.mark.asyncio
+async def test_models_names_the_default_and_each_choice(monkeypatch):
+    settings = SimpleNamespace(story_adaptation_llm_provider="gemini", story_adaptation_llm_model="gemini-x")
+    monkeypatch.setattr(route, "get_settings", lambda: settings)
+
+    models = await route.get_rc3_script_models(USER)
+
+    assert models["default"] == {"provider": "gemini", "model": "gemini-x"}
+    assert models["choices"]["gemini"] == "gemini-x"
+    assert models["choices"]["anthropic"].startswith("claude-")

@@ -7,7 +7,7 @@ import {
   mapStorySplitterJobToUpdate,
 } from "../services/firestore/jobQueue";
 import type { JobQueueDocument } from "../services/firestore/jobQueue";
-import { getStorySplits } from "../services/firestore";
+import { getStorySplits, updateStorySplitsJobId } from "../services/firestore";
 import type { StorySplitterState } from "../MithrilContext";
 
 interface UseStorySplitterSubscriptionParams {
@@ -22,7 +22,7 @@ interface UseStorySplitterSubscriptionParams {
 
 /**
  * Subscribes to story splitter job updates for the current project.
- * Handles completed, failed, generating, and pending/retrying statuses.
+ * Handles completed, failed, cancelled, generating, and pending/retrying statuses.
  * Deps: [currentProjectId] — intentionally simple; ref access avoids stale closures.
  */
 export function useStorySplitterSubscription({
@@ -85,6 +85,18 @@ export function useStorySplitterSubscription({
                   ? `AI output validation failed (${update.validationStage ?? "unknown stage"}): ${update.error ?? ""}`
                   : update.error ?? "Story splitting failed",
             }));
+          } else if (update.status === "cancelled") {
+            // Finished, with nothing to show and nothing to report (#1062)
+            if (storySplitterPendingTimeoutRef.current) {
+              clearTimeout(storySplitterPendingTimeoutRef.current);
+              storySplitterPendingTimeoutRef.current = null;
+            }
+            storySplitterJobIdRef.current = null;
+            setStorySplitterJobId(null);
+            setStorySplitter((prev) => ({ ...prev, isLoading: false, error: null }));
+            updateStorySplitsJobId(job.project_id, null).catch((error) =>
+              console.error("[story-split] Failed to clear the cancelled job id:", error)
+            );
           } else if (update.status === "generating") {
             // Job picked up by worker — clear the pending timeout
             if (storySplitterPendingTimeoutRef.current) {
