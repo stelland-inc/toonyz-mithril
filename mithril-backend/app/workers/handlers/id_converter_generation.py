@@ -300,11 +300,22 @@ async def process_glossary_analysis(
         # #970: the places glossary rides on the source-facts template, so it needs both gates.
         use_place_tags = use_source_facts and settings.id_converter_place_tags_enabled
 
+        # SR-6: a stored file URI is never attached (the submit route drops it; this covers jobs stored before that and
+        # any other writer). The glossary reads only the project's own story text loaded above.
+        if job.file_uri is not None:
+            logger.warning(
+                "[ID-CONV-GLOSSARY] %s - stored file_uri ignored: a conversion reads only the project's own story files",
+                job_id,
+            )
+            if not source_text:
+                # Without the URI such a job has no story at all; never spend a model call on an empty text.
+                raise VideoJobError.invalid_request("This conversion has no story text of the project's own to read")
+
         # Call Gemini for glossary analysis
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} - Calling Gemini API for entity extraction...")
         entities, _usage = await _analyze_glossary_with_gemini(
             source_text,
-            job.file_uri,
+            None,
             api_key,
             source_facts=use_source_facts,
             place_tags=use_place_tags,

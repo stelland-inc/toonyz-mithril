@@ -15,7 +15,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import require_project_decider
+from app.api.rc3_access import require_project_access
 from app.core import rc3_fidelity, rc3_script
 from app.services.firestore import get_rc3_run_service
 from app.services.s3 import download_text_object
@@ -47,6 +47,8 @@ async def _source(run: dict[str, Any]) -> tuple[str | None, list[dict[str, str]]
 
 @router.get("")
 async def get_rc3_fidelity(project_id: str, user: AuthenticatedUser, part_index: int = 0, run_id: str | None = None) -> dict:
+    # SR-3 (Phase 0, P0-5): the answer holds the run's source paragraphs; the project's owner or an admin only.
+    await require_project_access(project_id, user)
     service = get_rc3_run_service()
     contract = await service.get_fidelity_contract(project_id, part_index)
     candidates: dict[str, Any] = {"lines": [], "moments": []}
@@ -78,7 +80,8 @@ async def get_rc3_fidelity(project_id: str, user: AuthenticatedUser, part_index:
 
 @router.put("")
 async def put_rc3_fidelity(request: Rc3FidelityContractRequest, user: AuthenticatedUser) -> dict:
-    await require_project_decider(request.project_id, user)
+    # SR-3 (Phase 0, P0-5, owner's choice): always the project's owner or an admin, whatever the workflow setting.
+    await require_project_access(request.project_id, user)
     service = get_rc3_run_service()
     ids: set[str] | None = None
     story: dict[str, Any] | None = None

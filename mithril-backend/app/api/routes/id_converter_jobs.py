@@ -49,6 +49,23 @@ def _require_own_sources(project_id: str, source_key: str | None, chapter_source
             )
 
 
+def _without_file_uri(
+    request: IdConverterGlossaryJobSubmitRequest, user_id: str
+) -> IdConverterGlossaryJobSubmitRequest:
+    """SR-6: a glossary job never keeps a file URI. The prompt would read that file instead of the project's own story,
+    and ``_require_own_sources`` cannot check it, so it is dropped (not refused: the page never sends one) and the drop is
+    logged without the URI's value."""
+    if request.file_uri is None:
+        return request
+    logger.warning(
+        "[ID-CONVERTER-API] file_uri dropped: a conversion reads only the project's own story files "
+        "(user=%s, project=%s)",
+        user_id,
+        request.project_id,
+    )
+    return request.model_copy(update={"file_uri": None})
+
+
 @router.post("/submit-glossary", response_model=JobSubmitResponse)
 async def submit_glossary_analysis_job(
     request: IdConverterGlossaryJobSubmitRequest,
@@ -72,6 +89,7 @@ async def submit_glossary_analysis_job(
 
     await require_project_access(request.project_id, user)
     _require_own_sources(request.project_id, request.source_key, request.chapter_sources)
+    request = _without_file_uri(request, user.uid)
 
     job_queue_service = get_job_queue_service()
 

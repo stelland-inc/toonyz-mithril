@@ -67,3 +67,24 @@ async def require_project_owner(project_id: str, user: CurrentUser) -> None:
         status_code=status.HTTP_403_FORBIDDEN,
         detail={"code": "forbidden", "message": "Only the project's owner can answer its state-review items"},
     )
+
+
+async def require_series_access(series_id: str, user: CurrentUser) -> None:
+    """403 unless the series has an owner and ``user`` is that owner or an admin (by ``mithrilUsers``), always (Phase 0
+    P0-5, SR-3): the page's own rule for putting a project in a series (``projects.ts``: a series of one's own, or an
+    admin), on the server. For work that reads a series' records (its master characters) or writes into them (its
+    guide, its episode counter). The owner is read on the series itself, never from the project's ``seriesId``, which
+    the project's owner can change in the browser. A malformed or missing series, or one with no owner, is nobody's; a
+    failed read is an error, never access."""
+    owner = await get_rc3_run_service().series_owner(series_id) if isinstance(series_id, str) else None
+    if owner is not None:
+        if owner == user.uid:
+            return
+        from app.services.credits import get_credits_service
+
+        if user.uid and await get_credits_service().is_admin(user.uid):
+            return
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail={"code": "forbidden", "message": "Only the series' owner or an admin can do this"},
+    )
