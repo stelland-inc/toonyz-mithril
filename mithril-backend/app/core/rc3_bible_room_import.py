@@ -61,10 +61,11 @@ def _words(text: str) -> dict[str, str]:
 
 
 def _room_key(room_id: str) -> str:
-    key = room_id if re.fullmatch(r"room_[a-z0-9_]{1,60}", room_id or "") else (
-        "room_" + (_SLUG.sub("_", str(room_id or "").lower()).strip("_")[:40] or "imported")
-        + "_" + hashlib.sha1(str(room_id).encode("utf-8")).hexdigest()[:6])
-    return key
+    """The existing room's id when it is a room key already, else its slug and a digest of it."""
+    if rooms._ROOM_KEY.fullmatch(room_id):
+        return room_id
+    slug = _SLUG.sub("_", room_id.lower()).strip("_")[:40] or "imported"
+    return f"room_{slug}_{hashlib.sha1(room_id.encode('utf-8')).hexdigest()[:6]}"
 
 
 def plan_import(room: dict[str, Any], version: dict[str, Any], *, name: dict[str, str] | None = None,
@@ -87,7 +88,7 @@ def plan_import(room: dict[str, Any], version: dict[str, Any], *, name: dict[str
     groups: dict[str, list[str]] = {}
     for obj in stored:
         object_id, label = obj.get("objectId"), str(obj.get("name") or "").strip()
-        if not isinstance(object_id, str) or not re.fullmatch(r"obj_[a-z0-9_]{1,60}", object_id) or not facts.filled(label):
+        if not isinstance(object_id, str) or not rooms._OBJECT_ID.fullmatch(object_id) or not facts.filled(label):
             left_out.append({"what": "object", "objectId": object_id, "why": "no usable id or name"})
             continue
         key = kind_key(label)
@@ -114,16 +115,17 @@ def plan_import(room: dict[str, Any], version: dict[str, Any], *, name: dict[str
     questions = []
     for key, ids in groups.items():
         if len(ids) > 1:
-            question = {"op": "ask_count", "questionId": f"q_count_{key}"[:62], "kindKey": key, "objects": list(ids),
+            question = {"op": "ask_count", "questionId": f"q_count_{key}", "kindKey": key, "objects": list(ids),
                         "note": f"The stored room lists {len(ids)} of these, read from a picture. How many does this "
                                 f"room have?"}
             ops.append(question)
             questions.append({k: v for k, v in question.items() if k != "op"})
     for zone in version.get("zones") or []:
         left_out.append({"what": "zone", "zoneId": (zone or {}).get("zoneId"), "why": "zones and connections come later"})
-    draft = rooms.apply_ops(rooms.new_room(room_key, room_type=str(room.get("roomType") or "unknown")
-                                           if re.fullmatch(r"[a-z][a-z_]{0,39}", str(room.get("roomType") or ""))
-                                           else "unknown"), ops, by=IMPORTER, at=at)
+    room_type = room.get("roomType")
+    if not (isinstance(room_type, str) and rooms._ROOM_TYPE.fullmatch(room_type)):
+        room_type = "unknown"
+    draft = rooms.apply_ops(rooms.new_room(room_key, room_type=room_type), ops, by=IMPORTER, at=at)
     after = rooms.digest({"room": room, "version": version})
     if after != before:  # a defect here, never the room's: nothing is to be changed
         raise RoomImportError("CHANGED_INPUT", "the import changed what it read")

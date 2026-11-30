@@ -109,6 +109,8 @@ OBJECT_FACTS = ("name", "colour", "look", "wall", "order", "slot", "mount")
 ROOM_FACTS = ("name", "sizeNote")
 WALL_FACTS = ("label", "finish")
 MAX_ORDER = 99
+# The fields whose text is words, never a code: a constraint's ``stated`` too.
+_WORDS = frozenset((*WORD_FIELDS, *ROOM_FACTS, *WALL_FACTS, "stated"))
 
 _KEY = re.compile(r"[a-z][a-z0-9_]{0,59}")
 _OBJECT_ID = re.compile(r"obj_[a-z0-9_]{1,60}")
@@ -130,7 +132,6 @@ _RELATION_KEYS = frozenset({"constraintId", "type", "a", "is", "b", "facing", "s
 _QUESTION_KEYS = frozenset({"questionId", "kind", "kindKey", "objects", "note", "askedBy", "askedAt", "state",
                             "answer"})
 _ANSWER_KEYS = frozenset({"count", "by", "at"})
-_APPROVAL_KEYS = frozenset({"by", "at", "identity", "sessionRef"})
 _SESSION_KEYS = frozenset({"keyId", "hash"})
 
 # The codes a coded field may hold (``None``: the room keys of other rooms, or ``outside``).
@@ -163,7 +164,9 @@ def code_of(fact: Any) -> str | None:
 
 def canon_code(fact: Any) -> str | None:
     """The code a later step may use: a story fact's or a design's, never a suggestion's (``rc3_step3_facts.value``)."""
-    text = facts.value(fact) if isinstance(fact, dict) else None
+    if not isinstance(fact, dict):
+        return None
+    text = facts.value(fact)
     return text.get("en") if isinstance(text, dict) and set(text) == {"en"} else None
 
 
@@ -452,7 +455,7 @@ def approval_errors(content: Any) -> list[dict[str, Any]]:
         return [{"code": "SHAPE", "errors": found}]
     out: list[dict[str, Any]] = []
     for obj in content["objects"]:
-        if not facts.is_canon(obj["name"]) or facts.value(obj["name"]) is None:
+        if facts.value(obj["name"]) is None:  # a suggestion, or story statements that disagree
             out.append({"code": "OBJECT_NOT_DECIDED", "objectId": obj["objectId"]})
     for constraint in content["constraints"]:
         if not facts.is_canon(constraint["stated"]):
@@ -481,9 +484,9 @@ def _text_of(texts: dict[str, list[dict[str, str]]] | None, episode: Any) -> lis
 
 def _value_text(field: str, value: Any) -> dict[str, str]:
     """The text a fact of ``field`` is made with: a code as ``{"en": code}``, words as they are."""
-    if field in WORD_FIELDS or field in ROOM_FACTS or field in WALL_FACTS:
+    if field in _WORDS:
         return value
-    if isinstance(value, int) and type(value) is int:
+    if type(value) is int:
         value = str(value)
     return {"en": value} if isinstance(value, str) else value
 
@@ -626,7 +629,8 @@ def _apply(content: dict[str, Any], op: Any, by: str, at: str,
                 constraint["stated"] = facts.accept(constraint["stated"], by=by, at=at)
                 return
             if kind == "reject_constraint":
-                facts.reject(constraint["stated"], by=by, at=at, reason=str(op.get("reason") or ""))
+                # only a person refuses a suggested constraint; the reason stays in the decision's operations
+                facts.reject(constraint["stated"], by=by, at=at)
             else:
                 _require_owner(by, "removes a constraint")
                 if constraint["stated"]["origin"] == facts.SOURCE:
@@ -712,7 +716,7 @@ def _entry(history: dict[str, Any] | None, kind: str, version: int, content: dic
 def _head(room_key: str, *, approved: int | None, pending: int | None, last: int, decisions: list[dict[str, Any]],
           identity: str | None) -> dict[str, Any]:
     return {"schema": HEAD_SCHEMA, "roomKey": room_key, "approved": approved, "pending": pending, "last": last,
-            "decisions": len(decisions), "lastDecision": digest(decisions[-1]) if decisions else None,
+            "decisions": len(decisions), "lastDecision": digest(decisions[-1]),
             "approvedIdentity": identity}
 
 
@@ -753,11 +757,10 @@ def create(room_key: str, ops: list[dict[str, Any]], *, by: str, at: str, reason
     return _result(None, entry, head, [doc], {1})
 
 
-def _require_history(history: Any) -> dict[str, Any]:
+def _require_history(history: Any) -> None:
     found = history_errors(history)
     if found:
         raise RoomError("HISTORY", "; ".join(found), errors=found)
-    return history
 
 
 def _version_of(history: dict[str, Any], number: Any) -> dict[str, Any]:
@@ -887,8 +890,8 @@ def history_errors(history: Any) -> list[str]:
         state = states.get(number)
         if kind == "create" and i == 1 and number == 1:
             states[number] = PENDING
-        elif kind == "change" and (state == PENDING or (state is None and number == max(states, default=0) + 1
-                                                        and PENDING not in states.values() and approved)):
+        elif kind == "change" and (state == PENDING or (state is None and approved is not None
+                                                        and number == max(states) + 1 and PENDING not in states.values())):
             states[number] = PENDING
         elif kind in ("approve", "discard") and state == PENDING:
             if not (facts.writer_kind(entry.get("by")) == facts.OWNER):
