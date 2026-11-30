@@ -16,8 +16,9 @@ The raw material is already stored (checked on `sandbox`, 16a41f4cf):
 - **The model's draft and the edited script, side by side.** The first edit copies the draft to `run.modelScript`
   (`app/services/firestore.py`, `apply_script_edit`).
 - **One record per change.** Each edit to a beat's text or speaker is appended to `run.edits` as
-  `{kind, beatId, field, before, after, reason, baseDigest, newDigest, by, at}`. Resets are recorded as `reset_beat` /
-  `reset_all` (`app/core/rc3_script.py`, `apply_beat_edit`). Direction and storyboard keep `edits` the same way.
+  `{kind, beatId, field, before, after, reason, baseDigest, newDigest, by, at}`. Resets (`reset_beat` /
+  `reset_all`, `app/core/rc3_script.py`) put the model's text back,
+  so they undo a PD's edit and are not corrections. Direction and storyboard keep `edits` the same way.
 - **Approval tied to an exact version.** Approval stores the `script_digest` and the approver
   (`app/api/routes/rc3_approvals.py`, `approve_rc3_script`).
 - **Review findings.** The 07 semantic review (#1059, `rc3_semantic_review_enabled`) stores findings against the
@@ -29,7 +30,7 @@ What's missing:
 2. **Records say what changed, not why.** `reason` is optional free text and mostly empty. Two edits that fix the same
    kind of error can't be recognised as the same.
 3. **The costliest errors leave no diff.** Edits can only change a beat's text or speaker. A wrong central event, a lost
-   cause, or a dropped promise is fixed by resetting, re-running or abandoning the run, or in a written comment to the
+   cause, or a dropped promise is fixed by re-running or abandoning the run, or in a written comment to the
    team. None of these is recorded as an error with a type.
 4. **Lessons have been learned by hand, from one story.** `02_adaptation_script.txt` and `07_semantic_review.txt` hold
    rules written for a single test story (a dream of a younger self, a pinky promise to marry, the dream field vs. the
@@ -44,7 +45,7 @@ What's missing:
 A loop **beside** the pipeline, not a new stage in it. Per-story runs keep their shape. With no approved rules, they
 behave exactly as today.
 
-1. **Record more signals.** Besides beat edits: resets, re-runs of the script, abandoned runs, 07 findings the PD acted
+1. **Record more signals.** Besides beat edits: re-runs of the script, abandoned runs, 07 findings the PD acted
    on or dismissed, and written review comments on a run.
 2. **Give every signal a type.** The edit box offers one-tap reason chips from a fixed error list (for example
    `speech_level_wrong`, `tone_escalated`, `promise_terms_missing`, `cause_missing`, `dream_reality_merged`,
@@ -73,7 +74,7 @@ behave exactly as today.
   and storyboard edits are recorded the same way but are out of scope for rules (see Out of scope).
 - Frontend: reason chips in the script edit box (`Rc3Script`); a report and rule-decision page. New copy through
   `public/translations.csv`.
-- Backend: a typed `category` on edit records; new records for resets, re-runs, abandoned runs, comments and finding
+- Backend: a typed `category` on edit records; new records for re-runs, abandoned runs, comments and finding
   outcomes; an offline labeling and counting job (Taskiq, scheduled); rule storage with status
   (candidate / accepted / rejected / withdrawn); new checks in `app/core/rc3_script.py` or 07 inputs.
 - Prompts: a new backend template for labeling signals and one for drafting rules (registered, versioned, locked).
@@ -133,15 +134,18 @@ check which candidates repeat. The ones that do are the first real rules.
     back when the data shows it's needed.
   - **Schedule:** day 1 specs for both issues, the category list, `category` on edits, reason chips; day 5 labeling,
     backfill and counting; day 6 rule drafts, `rules.yaml` and export to the eval.
+- **D2 (2026-11-30):** An admin is the quality owner: an admin signs off rules and approves `rules.yaml` PRs.
+- **D4 (2026-11-30):** Model labels count from confidence 0.6. Labels below that are reported but don't count toward
+  a candidate.
+- **Sandbox data only (2026-11-30):** Phase 1 reads sandbox only, because production data is out of date. This also
+  narrows D6: the volume that matters is sandbox's.
 
 ## Open questions
 
 - **D1:** Is "2 works, 2 PDs" the right promotion threshold, or should it scale with volume?
-- **D2:** Who is the quality owner who accepts rules?
 - **D3:** Do accepted rules reach 02 as package wording (written by the authors), or as a separate, versioned failure
   list passed in as data and picked by genre? This needs the package authors' agreement either way.
-- **D4:** What labeling accuracy is good enough to start counting, and should low-confidence labels be counted at all?
 - **D5:** Where do written comments come from today (chat, a document, the app)? If not from the app, is a comment box
   on the run part of this issue?
-- **D6:** How many approved RC3 runs with edits exist on sandbox and production? If too few, the first step is only
+- **D6:** How many approved RC3 runs with edits exist on sandbox? If too few, the first step is only
   recording and chips, and counting starts later.
