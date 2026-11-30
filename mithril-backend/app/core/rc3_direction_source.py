@@ -192,12 +192,11 @@ def build(
         may_cut = [ref for ref in kept if len(texts[ref]) > floor]
         frame = sent_size(_block({ref: "" for ref in kept}, scenes, may_cut, omitted))
         room = budget - frame - sum(_escapes(texts[ref]) for ref in kept)
-        if room < 0:
-            return None
+        # A negative room gives a negative cut (``cut_length``), so the floor check also refuses a frame over budget.
         cut = cut_length([len(texts[ref]) for ref in kept], room, per)
         if cut is not None and cut < floor:
             return None
-        sent = {ref: texts[ref] if cut is None else texts[ref][:cut] for ref in kept}
+        sent = {ref: texts[ref][:cut] for ref in kept}  # ``[:None]`` is the whole text
         return _block(sent, scenes, [ref for ref in kept if len(sent[ref]) < len(texts[ref])], omitted), cut
 
     # Fewer paragraphs never fit worse (a smaller frame, fewer escapes, more room each), so the most that fit is found

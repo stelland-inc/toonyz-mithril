@@ -218,6 +218,8 @@ def test_cut_length_fills_evenly_and_keeps_short_texts_whole():
     assert source.cut_length([100, 100, 100], 10, 100) == 3
     assert source.cut_length([1, 1, 1], 2, 100) == 0
     assert source.cut_length([1, 50], 11, 100) == 10
+    # A frame over budget leaves a negative room: the cut is negative, so build's floor check refuses it.
+    assert source.cut_length([3, 5], -7, 100) == -4 and source.cut_length([0], -1, 100) == -1
 
 
 def _cut_by_search(lengths: list[int], total: int, per: int) -> int | None:
