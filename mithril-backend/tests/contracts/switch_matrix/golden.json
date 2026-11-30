@@ -404,7 +404,7 @@
   "video_request.voiced.outcome": "d87b3bb8ec588c504cb6abee87ac7269c9a2091af67c82e69a416d26d3efab67"
  },
  "combinations": {
-  "new-parts-together:rc3_source_binding_enabled+rc4_adaptation_rules_enabled+rc4_clip_keyframe_refs_enabled+rc4_direction_source_paragraphs_enabled+rc4_hidden_face_rules_enabled+rc4_rc3_reference_roles_enabled+rc4_request_record_enabled+rc4_room_records_enabled+rc4_video_request_keyframes_enabled": {
+  "new-parts-together:rc3_source_binding_enabled+rc3_step3_records_enabled+rc4_adaptation_rules_enabled+rc4_clip_keyframe_refs_enabled+rc4_direction_source_paragraphs_enabled+rc4_hidden_face_rules_enabled+rc4_rc3_reference_roles_enabled+rc4_request_record_enabled+rc4_room_records_enabled+rc4_video_request_keyframes_enabled": {
    "changed": {
     "clip.silent_draft.SH001.call04.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "clip.silent_draft.SH001.call04.video": null,
@@ -691,6 +691,7 @@
    "refused": null,
    "set": {
     "rc3_source_binding_enabled": true,
+    "rc3_step3_records_enabled": true,
     "rc4_adaptation_rules_enabled": true,
     "rc4_clip_keyframe_refs_enabled": true,
     "rc4_direction_source_paragraphs_enabled": true,
@@ -701,7 +702,8 @@
     "rc4_video_request_keyframes_enabled": true
    },
    "with": {
-    "rc3_source_checks_enabled": true
+    "rc3_source_checks_enabled": true,
+    "rc3_step3_foundation_enabled": true
    }
   },
   "rc3_camera_solver_enabled+rc3_room_rules_enabled": {
@@ -5066,6 +5068,16 @@
     "rc3_step3_foundation_enabled": true
    },
    "with": {}
+  },
+  "rc3_step3_records_enabled": {
+   "changed": {},
+   "refused": null,
+   "set": {
+    "rc3_step3_records_enabled": true
+   },
+   "with": {
+    "rc3_step3_foundation_enabled": true
+   }
   },
   "rc3_step3_sheet_pin_enforcement_enabled": {
    "changed": {},

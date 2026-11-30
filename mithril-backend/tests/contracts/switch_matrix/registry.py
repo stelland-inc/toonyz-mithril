@@ -148,6 +148,10 @@ SWITCHES: tuple[S, ...] = (
     # Stream E, planning and scenes (off sends byte-identical Direction requests, tests/test_rc4_direction_source_off.py).
     S("rc4_direction_source_paragraphs_enabled", "E", "E-02 (D9): Direction (03) is sent the source paragraphs its "
       "scenes cite, within a size budget"),
+    # Stream G wave 1 (S3-201, M1-9): the character page on the Step 3 records and its K-2 routes; it changes no request
+    # sent to a model or for a picture.
+    S("rc3_step3_records_enabled", "G", "G wave 1: the character page on the Step 3 records (K-2 routes)",
+      needs=("rc3_step3_foundation_enabled",)),
 )
 
 
@@ -207,6 +211,7 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc3_state_refs_enabled",
     "rc3_state_v2_readers_enabled",
     "rc3_step3_foundation_enabled",
+    "rc3_step3_records_enabled",
     "rc3_step3_sheet_pin_enforcement_enabled",
     "rc3_step3_sheet_prompt_guard_enabled",
     "rc3_story_timeline_enabled",

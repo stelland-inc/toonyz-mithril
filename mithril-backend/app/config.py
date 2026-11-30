@@ -1200,6 +1200,29 @@ class Settings(BaseSettings):
     # project + VM). Default OFF so nothing it gates can reach prod by accident.
     character_consistency_enabled: bool = False
 
+    # Step 3 Stream G wave 1 (M1-9, S3-201): the character page on the Step 3 records, and its routes
+    # (``app/api/routes/rc3_step3_records.py``). Counts only together with ``rc3_step3_foundation_enabled``. With both on,
+    # the sheets step shows one card per person with each look fact by its origin, and the PD can type a value or accept
+    # a suggestion (a change of the record, in the PD's name). It changes no image, clip or video request and calls no
+    # model. Default OFF; in no quality profile.
+    rc3_step3_records_enabled: bool = False
+    # Question C (opt-in per existing project, D6): the projects whose Step 3 records the routes read and change, comma
+    # separated. Server configuration only; the frozen evidence project is refused whatever is listed. Default: none.
+    rc3_step3_records_projects_csv: str = ""
+    # K-2 / the D6 approver rule (b): who may change a Step 3 record from the page, comma separated user IDs. Server
+    # configuration only, never a browser-writable document; before design A it holds only the owner's user ID. Store
+    # Phase 5 (A-08) owns the approver allowlist for approving; this one gates the page's changes until it lands.
+    # Default: nobody.
+    rc3_step3_records_writers_csv: str = ""
+
+    @property
+    def rc3_step3_records_projects(self) -> frozenset[str]:
+        return frozenset(x.strip() for x in self.rc3_step3_records_projects_csv.split(",") if x.strip())
+
+    @property
+    def rc3_step3_records_writers(self) -> frozenset[str]:
+        return frozenset(x.strip() for x in self.rc3_step3_records_writers_csv.split(",") if x.strip())
+
     @property
     def heldout_project_ids(self) -> frozenset[str]:
         return frozenset(x.strip() for x in self.heldout_project_ids_csv.split(",") if x.strip())
