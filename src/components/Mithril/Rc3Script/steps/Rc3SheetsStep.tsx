@@ -484,24 +484,27 @@ export default function Rc3SheetsStep() {
                             </code>
                           </details>
                         </div>
-                        {row.kind !== 'background' && sheets.nextDrawing(row, shownIdentity).edit && (
-                          // #1071 (S8): the main button edits the current picture; this one draws from scratch.
-                          <UiButton
-                            variant="secondary"
+                        {/* #1071: one group, so the header's space-between keeps Draw new next to Redraw. */}
+                        <div className="flex shrink-0 flex-wrap items-center gap-2">
+                          {row.kind !== 'background' && sheets.nextDrawing(row, shownIdentity).edit && (
+                            // #1071 (S8): the main button edits the current picture; this one draws from scratch.
+                            <UiButton
+                              variant="secondary"
+                              disabled={!row.docId || generating}
+                              onClick={() => void sheets.draw(row, identityOn ? identity.forDraw : undefined, { fresh: true })}
+                            >
+                              {t('rc3_sheets_draw_new')}
+                            </UiButton>
+                          )}
+                          <Button
+                            className="gap-2"
                             disabled={!row.docId || generating}
-                            onClick={() => void sheets.draw(row, identityOn ? identity.forDraw : undefined, { fresh: true })}
+                            onClick={() => void sheets.draw(row, identityOn ? identity.forDraw : undefined)}
                           >
-                            {t('rc3_sheets_draw_new')}
-                          </UiButton>
-                        )}
-                        <Button
-                          className="gap-2"
-                          disabled={!row.docId || generating}
-                          onClick={() => void sheets.draw(row, identityOn ? identity.forDraw : undefined)}
-                        >
-                          {generating && <Loader2 className="h-4 w-4 animate-spin" />}
-                          {generating ? t('rc3_sheets_drawing') : t(drawActionKey(row))}
-                        </Button>
+                            {generating && <Loader2 className="h-4 w-4 animate-spin" />}
+                            {generating ? t('rc3_sheets_drawing') : t(drawActionKey(row))}
+                          </Button>
+                        </div>
                       </header>
                       {row.imageRef && up.direction && (() => {
                         // #1027 S16: what a redraw would send back to be drawn or rendered again.
