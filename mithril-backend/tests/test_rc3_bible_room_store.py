@@ -325,3 +325,28 @@ def test_the_frozen_project_is_the_one_m1_5_never_imports():
     from app.core import rc3_step3_import
 
     assert store.FROZEN == rc3_step3_import.FROZEN
+
+
+@pytest.mark.asyncio
+async def test_the_page_lists_only_room_records_and_existing_rooms_with_ids_of_their_form():
+    """S3-302: ``record_keys`` and ``existing_rooms`` answer nothing with the switch off, and leave out a document whose
+    id is not of a room record's (or an environment's or room's) form."""
+    docs = existing_docs()
+    docs[ROOM_PATH]["name"] = {"en": "test room"}
+    docs = {**docs,
+            f"{ROOT}/roomRecords/notes": {"x": 1},
+            f"{ROOT}/environments/env x": {"envId": "env x"},
+            f"{ROOT}/environments/env x/rooms/room_y": {"name": {"en": "hidden"}, "currentVersion": 1},
+            f"{ROOT}/environments/env_x/rooms/room z": {"name": {"en": "hidden"}, "currentVersion": 1}}
+    db = FakeFirestore(docs)
+    off = store.RoomRecordStore(db, enabled=False)
+    for call in (off.record_keys(ROOT), off.existing_rooms(ROOT)):
+        with pytest.raises(store.RoomStoreRefused) as err:
+            await call
+        assert refused("ROOM_RECORDS_OFF", err).status == 404
+    assert db.reads == 0
+    s = on(db)
+    await submit(s, "create", {"ops": OPS[:2], "reason": "x"}, "req_create_1")
+    assert await s.record_keys(ROOT) == [KEY]
+    assert await s.existing_rooms(ROOT) == [{"envId": "env_x", "roomId": "room_x", "name": {"en": "test room"},
+                                             "currentVersion": 3}]

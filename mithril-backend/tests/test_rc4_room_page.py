@@ -88,10 +88,13 @@ def test_the_page_names_the_room_and_each_wall_and_object_as_the_record_says():
     history = rooms.create(KEY, [NAME, _add("obj_door", "door", "structural", {"en": "door"}),
                                  _set("obj_door", "wall", "N"),
                                  {"op": "set", "wall": "E", "field": "finish", "value": {"en": "plaster"}},
+                                 {"op": "set", "wall": "W", "field": "label", "value": {"en": "window wall"}},
                                  {"op": "add_constraint", "constraintId": "cnt_vase", "type": "count", "kindKey": "vase",
                                   "equals": 2, "stated": {"en": "two vases"}}],
                            by=OWNER, at=AT, reason="x", room_type="kitchen", setting="interior")["history"]
     page = room_page.page(history, root=ROOT)
+    assert page["walls"][3]["label"] == {"value": {"en": "window wall"}, "stated": {"en": "window wall"},
+                                         "origin": facts.DESIGN, "differsFromStory": False}  # words, never a code
     assert page["name"] == {"value": {"en": "a room"}, "stated": {"en": "a room"}, "origin": facts.DESIGN,
                             "differsFromStory": False}
     assert (page["roomType"], page["setting"]) == ("kitchen", "interior")

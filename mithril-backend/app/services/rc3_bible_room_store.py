@@ -58,9 +58,10 @@ def require_client(client: Any) -> dict[str, str]:
     return dict(client)
 
 
-def _unstamped(doc: dict[str, Any] | None) -> dict[str, Any] | None:
-    """A stored document as the room rules read it: without the client label the store adds to every document."""
-    return None if doc is None else {k: v for k, v in doc.items() if k not in CLIENT_FIELDS}
+def _unstamped(doc: dict[str, Any]) -> dict[str, Any]:
+    """A stored document as the room rules read it: without the client label the store adds to every document. Only
+    documents that exist are read (the head after ``exists``, versions and decisions as streamed)."""
+    return {k: v for k, v in doc.items() if k not in CLIENT_FIELDS}
 
 
 class RoomStoreRefused(Exception):  # noqa: N818 (a refusal, not a defect)

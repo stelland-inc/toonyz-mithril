@@ -432,8 +432,9 @@ def _too(n):
 
 
 @pytest.mark.parametrize("path,field,good,bad", [
-    ("/accept-wall", "projectId", None, ""), ("/accept-wall", "projectId", None, _too(129)),
+    ("/accept-wall", "projectId", "p", ""), ("/accept-wall", "projectId", None, _too(129)),
     ("/accept-wall", "roomKey", "room_" + _too(65), ""), ("/accept-wall", "roomKey", None, "room_" + _too(66)),
+    ("/accept-wall", "roomKey", "r", ""),  # one character is past the shape check; the store then refuses its form
     ("/accept-wall", "requestId", _too(8), _too(7)), ("/accept-wall", "requestId", _too(128), _too(129)),
     ("/accept-wall", "decisions", 1, 0), ("/accept-wall", "wall", "N", ""), ("/accept-wall", "wall", None, "NE"),
     ("/answer-count", "questionId", "q", ""), ("/answer-count", "questionId", "q" * 70, "q" * 71),
@@ -442,7 +443,7 @@ def _too(n):
     ("/import", "envId", "e", ""), ("/import", "envId", "e" * 128, "e" * 129),
     ("/import", "roomId", "r", ""), ("/import", "roomId", "r" * 128, "r" * 129),
     ("/import", "requestId", _too(8), _too(7)), ("/import", "requestId", _too(128), _too(129)),
-    ("/import", "projectId", None, ""), ("/import", "projectId", None, _too(129)),
+    ("/import", "projectId", "p", ""), ("/import", "projectId", None, _too(129)),
 ])
 def test_what_the_page_may_send_is_bounded(monkeypatch, path, field, good, bad):
     api = Api(monkeypatch)
