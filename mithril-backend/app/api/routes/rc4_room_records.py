@@ -1,0 +1,262 @@
+"""Step 3 M4 (S3-302, B-03): the room page's routes, on the room-record store (``rc3_bible_room_store``).
+
+Behind ``rc4_room_records_enabled`` (default off: every route answers 404 ``room_records_off``) and the project opt-in
+``rc4_room_records_projects`` (Question C; the frozen evidence project never). Mounted with the RC3 routers, so RC3's
+own switch applies first.
+
+**Who asks (C2, SA-1, SA-2).** The person is the verified session's (``AuthenticatedUser``), never the request body's:
+``by = owner:<uid>``. Access to the project is checked before any store call: reading needs the project's owner or an
+admin (``require_project_access``), writing needs the project's owner (``require_project_owner``), and then the store
+applies Store A's approver allowlist itself (``rc3_step3_approvers.configured()``; nothing here passes ``approvers=``).
+An import is refused before anything is read for a person who is not on that allowlist, as the store refuses them every
+write. Approving and discarding carry the session reference made by ``rc3_step3_approvers.configured_reference``.
+
+**What the page may send.** Not operations: intents. Accept one wall, answer one count question, approve or discard the
+pending version. The operations are worked out here (``rc4_room_page``) from the record as read, and the request names
+the number of decisions the page read, so they are applied to exactly that state or refused as ``STALE``. A browser
+cannot send an arbitrary change, a quote or a value through these routes.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, status
+from pydantic import BaseModel, Field
+
+from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_access, require_project_owner
+from app.config import get_settings
+from app.core import rc3_bible_room_import as room_import
+from app.core import rc3_bible_room_records as rooms
+from app.core import rc3_step3_approvers as guard
+from app.core import rc4_room_page as room_page
+from app.services import rc3_bible_room_store as store_module
+
+router = APIRouter(prefix="/rc4-room-records", tags=["rc4-room-records"])
+
+_PROJECT_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+_store: store_module.RoomRecordStore | None = None
+
+
+def _refused(code: str, message: str, http: int, **extra: Any) -> HTTPException:
+    return HTTPException(status_code=http, detail={"code": code, "message": message, **extra})
+
+
+def get_store() -> store_module.RoomRecordStore:
+    """The room-record store on the server's Firestore client, made once. Tests put their own in ``_store``."""
+    global _store
+    if _store is None:
+        from app.services.firestore import get_db
+
+        _store = store_module.RoomRecordStore(get_db())
+    return _store
+
+
+def opted_in(project_id: str) -> bool:
+    """Question C: only a project on the server's opt-in list, and never the frozen evidence project."""
+    if not isinstance(project_id, str) or not _PROJECT_ID.fullmatch(project_id) or project_id in store_module.FROZEN:
+        return False
+    listed = {p.strip() for p in str(get_settings().rc4_room_records_projects or "").split(",")}
+    return project_id in listed
+
+
+async def _allowed(project_id: str, user: AuthenticatedUser, *, write: bool) -> str:
+    """The project's root, once the switch, the opt-in list and the person allow it; checked before any store call."""
+    if not get_settings().rc4_room_records_enabled:
+        raise _refused("room_records_off", "Room records are off for this deployment", status.HTTP_404_NOT_FOUND)
+    if not opted_in(project_id):
+        raise _refused("not_opted_in", "This project does not use room records", status.HTTP_403_FORBIDDEN)
+    if write:
+        await require_project_owner(project_id, user)
+    else:
+        await require_project_access(project_id, user)
+    return f"projects/{project_id}"
+
+
+def writer(user: AuthenticatedUser) -> str:
+    """Who asks, in the store's words: the signed-in person as the server knows them, never the request body."""
+    uid = getattr(user, "uid", None)
+    if not isinstance(uid, str) or not uid:
+        raise _refused("forbidden", "Sign in to change a room", status.HTTP_403_FORBIDDEN)
+    return f"owner:{uid}"
+
+
+def session_reference(user: AuthenticatedUser) -> str | None:
+    """The session reference an approval or a discard records (AR-b): ``configured_reference`` of the verified session's
+    ID. None while no session ID reaches the server, so every approval and discard is refused (``SESSION_REF``)."""
+    session_id = getattr(user, "session_id", None)
+    if not isinstance(session_id, str) or not session_id:
+        return None
+    try:
+        return guard.configured_reference(session_id)
+    except ValueError:  # no key configured (SA-D7): nothing can be approved
+        return None
+
+
+def _now() -> str:
+    from datetime import datetime
+
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def _answer(err: store_module.RoomStoreRefused) -> HTTPException:
+    return _refused(err.code, str(err), err.status, **err.extra)
+
+
+# --- reading ----------------------------------------------------------------------------------------------------
+
+
+@router.get("")
+async def list_rooms(project_id: str, user: AuthenticatedUser) -> dict:
+    """The project's room records and the existing rooms an import can start from."""
+    root = await _allowed(project_id, user, write=False)
+    store = get_store()
+    records = []
+    for key in await store.record_keys(root):
+        read = room_page.page(await store.history(root, key), root=root)
+        records.append({"roomKey": key, "state": read["state"], "name": read.get("name"),
+                        "approved": read.get("approved"), "pending": read.get("pending")})
+    return {"records": records, "rooms": await store.existing_rooms(root)}
+
+
+@router.get("/record")
+async def read_room(project_id: str, room_key: str, user: AuthenticatedUser) -> dict:
+    """One room record as the page shows it (``rc4_room_page.page``)."""
+    root = await _allowed(project_id, user, write=False)
+    try:
+        history = await get_store().history(root, room_key)
+    except store_module.RoomStoreRefused as err:
+        raise _answer(err) from err
+    read = room_page.page(history, root=root)
+    if read["state"] == "none":
+        raise _refused("no_record", "No such room record", status.HTTP_404_NOT_FOUND)
+    return read
+
+
+# --- writing ----------------------------------------------------------------------------------------------------
+
+
+class _Request(BaseModel):
+    projectId: str = Field(min_length=1, max_length=128)  # noqa: N815 (the page's names)
+    roomKey: str = Field(min_length=1, max_length=70)  # noqa: N815
+    requestId: str = Field(min_length=8, max_length=128)  # noqa: N815
+    decisions: int = Field(ge=1)  # the number of decisions the page read
+
+
+class AcceptWall(_Request):
+    wall: str = Field(min_length=1, max_length=1)
+
+
+class AnswerCount(_Request):
+    questionId: str = Field(min_length=1, max_length=70)  # noqa: N815
+    keep: list[str] = Field(max_length=99)
+
+
+class Decide(_Request):
+    version: int = Field(ge=1)
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class ImportRoom(BaseModel):
+    projectId: str = Field(min_length=1, max_length=128)  # noqa: N815
+    envId: str = Field(min_length=1, max_length=128)  # noqa: N815
+    roomId: str = Field(min_length=1, max_length=128)  # noqa: N815
+    requestId: str = Field(min_length=8, max_length=128)  # noqa: N815
+
+
+async def _content_as_read(root: str, body: _Request) -> dict[str, Any]:
+    """The content the page showed, read again: refused as ``STALE`` when the record moved since the page read it."""
+    try:
+        history = await get_store().history(root, body.roomKey)
+    except store_module.RoomStoreRefused as err:
+        raise _answer(err) from err
+    if history is None:
+        raise _refused("NO_RECORD", "No such room record", status.HTTP_404_NOT_FOUND)
+    if rooms.history_errors(history) or history["head"]["decisions"] != body.decisions:
+        raise _refused("STALE", "The room changed since the page read it: read again", status.HTTP_409_CONFLICT)
+    content = room_page.shown_content(history)
+    if content is None or history["head"]["pending"] is None:
+        raise _refused("NOTHING_PENDING", "No version of this room waits for a decision", status.HTTP_409_CONFLICT)
+    return content
+
+
+async def _change(root: str, body: _Request, ops: list[dict[str, Any]], reason: str, by: str) -> dict:
+    try:
+        return await get_store().submit(root, body.roomKey, "change", by=by, at=_now(), request_id=body.requestId,
+                                        args={"ops": ops, "decisions": body.decisions, "reason": reason})
+    except store_module.RoomStoreRefused as err:
+        raise _answer(err) from err
+
+
+@router.post("/accept-wall")
+async def accept_wall(body: AcceptWall, user: AuthenticatedUser) -> dict:
+    """Decide every suggested value on one wall, the objects of an open count question left out."""
+    root = await _allowed(body.projectId, user, write=True)
+    by = writer(user)
+    content = await _content_as_read(root, body)
+    try:
+        ops = room_page.wall_accept_ops(content, body.wall)
+    except rooms.RoomError as err:
+        raise _refused(err.code, str(err), 422) from err
+    if not ops:
+        raise _refused("NOTHING_TO_ACCEPT", "Nothing on this wall is a suggestion", status.HTTP_409_CONFLICT)
+    return await _change(root, body, ops, f"the owner accepted wall {body.wall}", by)
+
+
+@router.post("/answer-count")
+async def answer_count(body: AnswerCount, user: AuthenticatedUser) -> dict:
+    """The owner's answer to a count question: the objects kept; every other one it asked about is rejected."""
+    root = await _allowed(body.projectId, user, write=True)
+    by = writer(user)
+    content = await _content_as_read(root, body)
+    try:
+        ops = room_page.count_answer_ops(content, body.questionId, list(body.keep))
+    except rooms.RoomError as err:
+        raise _refused(err.code, str(err), 422) from err
+    return await _change(root, body, ops, "the owner answered how many there are", by)
+
+
+async def _decide(action: str, body: Decide, user: AuthenticatedUser) -> dict:
+    root = await _allowed(body.projectId, user, write=True)
+    by = writer(user)
+    try:
+        return await get_store().submit(root, body.roomKey, action, by=by, at=_now(), request_id=body.requestId,
+                                        args={"version": body.version, "decisions": body.decisions,
+                                              "reason": body.reason},
+                                        session_ref=session_reference(user))
+    except store_module.RoomStoreRefused as err:
+        raise _answer(err) from err
+
+
+@router.post("/approve")
+async def approve_room(body: Decide, user: AuthenticatedUser) -> dict:
+    """The pending version becomes the approved one, when the count-constraint gate lets it."""
+    return await _decide("approve", body, user)
+
+
+@router.post("/discard")
+async def discard_room(body: Decide, user: AuthenticatedUser) -> dict:
+    """The pending version is given up."""
+    return await _decide("discard", body, user)
+
+
+@router.post("/import")
+async def import_room(body: ImportRoom, user: AuthenticatedUser) -> dict:
+    """An existing room brought in as suggestions (S3-304): its plan, then a new record created from it in the
+    importer's name. The existing room is read, never written."""
+    root = await _allowed(body.projectId, user, write=True)
+    if guard.approver_id(writer(user), guard.configured()) is None:  # before any read, as the store refuses them
+        raise _refused("NOT_APPROVER", "Only an approver on the server's allowlist brings rooms in",
+                       status.HTTP_403_FORBIDDEN)
+    store = get_store()
+    at = _now()
+    try:
+        plan = await store.plan_import(root, body.envId, body.roomId, at=at, opted_in=frozenset({body.projectId}))
+        result = await store.submit(root, plan["roomKey"], "create", by=room_import.IMPORTER, at=at,
+                                    request_id=body.requestId,
+                                    args={"ops": plan["ops"], "reason": f"brought in from room {body.roomId}"})
+    except store_module.RoomStoreRefused as err:
+        raise _answer(err) from err
+    return {"roomKey": plan["roomKey"], "questions": plan["questions"], "leftOut": plan["leftOut"], **result}

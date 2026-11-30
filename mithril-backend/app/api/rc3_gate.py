@@ -23,6 +23,7 @@ from app.api.routes import (
     rc3_video_request_jobs,
     rc3_voice_bible,
     rc3_world,
+    rc4_room_records,
 )
 
 RC3_ROUTERS = (
@@ -45,6 +46,7 @@ RC3_ROUTERS = (
     rc3_series_assets.router,
     rc3_bible.router,
     rc3_music_jobs.router,
+    rc4_room_records.router,
 )
 
 

@@ -109,6 +109,29 @@ class RoomRecordStore:
         self._require_on()
         return await self._history(record_path(root, room_key))
 
+    async def record_keys(self, root: str) -> list[str]:
+        """S3-302: the keys of the project's room records, sorted (the room page's list)."""
+        self._require_on()
+        root = require_root(root)
+        keys = [d.id async for d in self.db.collection(f"{root}/{COLLECTION}").stream()]
+        return sorted(k for k in keys if rooms._ROOM_KEY.fullmatch(k))
+
+    async def existing_rooms(self, root: str) -> list[dict[str, Any]]:
+        """S3-302: the project's existing Background Bible rooms an import can start from, read only: each one's
+        environment, id, name and current layout version. Nothing is written."""
+        self._require_on()
+        root = require_root(root)
+        out = []
+        async for env in self.db.collection(f"{root}/environments").stream():
+            if not _ENV_OR_ROOM.fullmatch(env.id):
+                continue
+            async for room in self.db.collection(f"{root}/environments/{env.id}/rooms").stream():
+                data = room.to_dict() or {}
+                if _ENV_OR_ROOM.fullmatch(room.id):
+                    out.append({"envId": env.id, "roomId": room.id, "name": data.get("name"),
+                                "currentVersion": data.get("currentVersion")})
+        return sorted(out, key=lambda r: (r["envId"], r["roomId"]))
+
     async def approved_room(self, root: str, room_key: str, *, production: bool = False) -> dict[str, Any]:
         """K-4: the approved room, or ``not_approved`` (with the switch off too: today's room text is used)."""
         if not self.enabled:
