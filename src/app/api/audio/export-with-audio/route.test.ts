@@ -166,10 +166,33 @@ describe("POST /api/audio/export-with-audio (P0-4b, P7-M1)", () => {
     nothingDone();
   });
 
-  it("an index that would climb out of the project's audio folder is refused", async () => {
+  it("an index that would climb out of the project's audio folder is refused before any lookup", async () => {
     const res = await exportOf({ projectId: "p1", clips: [spoken(MINE, { sceneIndex: "x/../../../projects/p2/audio/s1" })] });
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(400);
+    expect(firestoreReads).toEqual([]);
     nothingDone();
+  });
+
+  it.each([
+    ["a folder in the scene index", { sceneIndex: "a/b" }],
+    ["a climbing scene index", { sceneIndex: "../../evil/x" }],
+    ["a rooted clip index", { clipIndex: "/abs" }],
+    ["a numeral as text", { clipIndex: "1" }],
+    ["a negative index", { sceneIndex: -1 }],
+    ["a fractional index", { clipIndex: 1.5 }],
+    ["a missing index", { sceneIndex: undefined }],
+  ])("%s never names a ZIP entry: 400 before any lookup (P4b-L1)", async (_case, extra) => {
+    const res = await exportOf({ projectId: "p1", clips: [clip(MINE, extra)] });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "Invalid sceneIndex or clipIndex" });
+    expect(firestoreReads).toEqual([]);
+    nothingDone();
+  });
+
+  it("whole-number indices name the entries as before, 0 included", async () => {
+    const res = await exportOf({ projectId: "p1", clips: [clip(MINE, { sceneIndex: 0, clipIndex: 0 }), clip(MINE_2, { sceneIndex: 9, clipIndex: 12 })] });
+    expect(res.status).toBe(200);
+    expect(await entries(res)).toEqual(["scene_10_clip_13.mp4", "scene_1_clip_1.mp4"]);
   });
 
   it("when the mux fails, the original video (already checked) is read instead", async () => {

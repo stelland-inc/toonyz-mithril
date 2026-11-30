@@ -43,6 +43,11 @@ async function downloadS3ToBuffer(s3Key: string): Promise<Buffer> {
   return Buffer.from(bytes);
 }
 
+/** A scene or clip index: a non-negative integer, never text. */
+function isIndex(value: unknown): value is number {
+  return Number.isSafeInteger(value) && (value as number) >= 0;
+}
+
 function hasDialogue(clip: AudioExportClip): boolean {
   return typeof clip.dialogueEn === 'string' && clip.dialogueEn.trim().length > 0;
 }
@@ -82,6 +87,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const withVideo = clips.filter((clip) => clip && clip.videoS3FileName);
     if (withVideo.some((clip) => typeof clip.videoS3FileName !== 'string' || clip.videoS3FileName.length > 1024)) {
       return failure(400, 'Invalid videoS3FileName');
+    }
+    // P4b-L1: the indices name the ZIP entries (and the derived keys), so they must be plain counts.
+    if (withVideo.some((clip) => !isIndex(clip.sceneIndex) || !isIndex(clip.clipIndex))) {
+      return failure(400, 'Invalid sceneIndex or clipIndex');
     }
 
     const keys = new Set(withVideo.flatMap((clip) => keysRead(projectId, clip)));
