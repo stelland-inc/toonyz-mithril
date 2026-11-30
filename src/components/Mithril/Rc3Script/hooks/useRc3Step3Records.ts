@@ -35,7 +35,8 @@ export function failureOf(error: unknown): Step3Failure {
   if (!(error instanceof Step3RecordsError)) return 'failed';
   if (error.code === 'not_available_yet') return 'notAvailableYet';
   if (error.code === 'stale') return 'changedSince';
-  if (error.code === 'not_a_writer') return 'notAWriter';
+  // The route's writers list, or the Store's approver allowlist (Store A, phase 5): either way the person is not listed.
+  if (error.code === 'not_a_writer' || error.code === 'not_approver') return 'notAWriter';
   if (error.status === 403 || error.status === 401) return 'notAllowed';
   if (error.status === 503) return 'busy';
   if (error.status === 409 || error.status === 422) return 'notTaken';

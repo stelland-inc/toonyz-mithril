@@ -19,6 +19,7 @@ from app.api import rc3_access
 from app.api.routes import rc3_approvals
 from app.api.routes import rc3_step3_records as route
 from app.config import Settings, get_settings
+from app.core import rc3_step3_scope as SC
 from app.core import rc3_step3_store_plan as P
 from app.core import rc3_step3_versions as versions
 from app.core.rc3_profiles import PROFILES
@@ -104,9 +105,13 @@ def use(monkeypatch, db):
     async def no_wait(seconds):
         pass
 
+    if not P.from_series(db.root):  # Store Phase 4: the project the root names is there, with no series
+        db.docs.setdefault(SC.project_root(P.episode_of(db.root)), {})
     client = Listing(db.docs)
     monkeypatch.setattr(route, "_client", client)
-    monkeypatch.setattr(route, "_store", S.Rc3Step3Store(client, now=lambda: NOW, sleep=no_wait, draw=lambda a, b: 0.0))
+    # Store Phase 5: the tests' owner is the one approver (in production the Store reads the server's configuration).
+    monkeypatch.setattr(route, "_store", S.Rc3Step3Store(client, now=lambda: NOW, sleep=no_wait, draw=lambda a, b: 0.0,
+                                                         approvers=(OWNER_ID,)))
     return db
 
 
@@ -319,7 +324,7 @@ def test_a_record_the_store_cannot_read_is_listed_as_unreadable_and_never_repair
 def test_a_record_written_by_newer_rules_is_readable_and_not_changeable(on):
     db = on
     db.create()
-    for path in list(db.docs):
+    for path in [p for p in db.docs if "/rc3Characters/" in p]:
         db.docs[path]["meta"]["rules"] = P.RULES + 1
     (record,) = run(route.list_records(PROJECT_ID, OWNER_USER))["records"]
     assert (record["readable"], record["changeable"]) == (True, False)
@@ -427,8 +432,9 @@ def test_a_change_the_record_refuses_is_a_conflict_the_page_words(on):
 def test_a_change_of_a_record_that_does_not_exist_is_refused(on):
     db = on
     body = change_body(db, design("shared.build", "큰 키"), key="chr_none", decisions=0)
+    before = copy.deepcopy(db.docs)
     assert status_of(route.change_record(body, OWNER_USER))[0] == 409
-    assert db.docs == {}
+    assert db.docs == before and not any("/rc3Characters/" in p for p in db.docs)
 
 
 @pytest.mark.parametrize(("result", "expected"), [
@@ -656,3 +662,82 @@ def test_the_k2_request_shapes_and_their_limits():
         "states": {"default": None}, "ids": {"maxItems": 100, "default": None}, "name": {"default": None}}
     assert _constraints(route.Step3AnswerRequest) == {
         "project_id": {}, "request_id": {"pattern": rid}, "question_ids": {"minItems": 1, "maxItems": 100}, "reply": {}}
+
+
+# --- after the rebuild on Store A (eb096c1b, CD-27) ------------------------------------------------------------------
+
+
+def test_a_writer_the_stores_approver_list_does_not_name_is_refused_by_the_store(on, monkeypatch):
+    db = on
+    db.create()
+    before = copy.deepcopy(db.docs)
+    route_store = route._store
+    monkeypatch.setattr(route, "_store", S.Rc3Step3Store(route_store._client, now=lambda: NOW, approvers=("someone_else",)))
+    assert status_of(route.change_record(change_body(db, design("shared.build", "큰 키")), OWNER_USER)) == (409, "not_approver")
+    assert db.docs == before
+
+
+def test_the_store_is_built_with_the_servers_approver_configuration_and_never_given_approvers():
+    import ast
+    from pathlib import Path
+
+    tree = ast.parse(Path(route.__file__).read_text(encoding="utf-8"))
+    built = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "Rc3Step3Store"]
+    assert len(built) == 1 and [k.arg for k in built[0].keywords] == [] and len(built[0].args) == 1
+
+
+@pytest.mark.parametrize(("project", "code"), [(None, "no_project"), ({"seriesId": "s1"}, "series_gate_closed")])
+def test_a_read_the_projects_scope_does_not_allow_is_refused_and_never_a_server_error(on, project, code):
+    db = on
+    db.create()
+    place = SC.project_root(PROJECT_ID)
+    if project is None:
+        db.docs.pop(place, None)
+    else:
+        db.docs[place] = project
+    status, got = status_of(route.list_records(PROJECT_ID, OWNER_USER))
+    assert (status, got) == (409, code)
+    assert status_of(route.read_record(PROJECT_ID, KEY, OWNER_USER))[0] == 409
+
+
+def test_c2_by_is_the_sessions_and_root_the_checked_projects(on, monkeypatch):
+    """C2 (M1 security review): the Store is called with ``owner:<session uid>`` and ``projects/<the checked project>``,
+    whatever the request says."""
+    db = on
+    db.create()
+    seen = {}
+    real = route._store.submit
+
+    async def spy(raw, *, root, by, **kw):
+        seen.update(root=root, by=by, raw=json.loads(raw))
+        return await real(raw, root=root, by=by, **kw)
+
+    monkeypatch.setattr(route._store, "submit", spy)
+    body = change_body(db, design("shared.build", "큰 키"))
+    run(route.change_record(body, OWNER_USER))
+    assert (seen["root"], seen["by"]) == (f"projects/{PROJECT_ID}", f"owner:{OWNER_ID}")
+    assert not {"by", "root", "at", "owner_id", "session_ref"} & set(seen["raw"])
+
+
+def test_an_error_of_the_store_that_names_no_refusal_is_not_hidden(on, monkeypatch):
+    on.create()
+
+    class Broken:
+        async def read_record(self, root, key):
+            raise ValueError("not a refusal")
+
+    monkeypatch.setattr(route, "_store", Broken())
+    with pytest.raises(ValueError, match="not a refusal"):
+        run(route.read_for_page(f"projects/{PROJECT_ID}", KEY))
+
+    class Refusing:
+        async def read_record(self, root, key):
+            err = ValueError("NO_PROJECT: there is no such project")
+            err.code = "NO_PROJECT"
+            raise err
+
+    monkeypatch.setattr(route, "_store", Refusing())
+    with pytest.raises(HTTPException) as caught:
+        run(route.read_for_page(f"projects/{PROJECT_ID}", KEY))
+    assert (caught.value.status_code, caught.value.detail["code"]) == (409, "no_project")
+    assert isinstance(caught.value.__cause__, ValueError)

@@ -143,6 +143,10 @@ SWITCHES: tuple[S, ...] = (
     # Stream A, M1 (on feat/rc4-m1-identity-foundation): the U3 binding writer, which keeps a run's textBinding/v1
     # sub-document and changes no request sent to a model.
     S("rc3_source_binding_enabled", "A", "M1 U3: binds a new run to its original text (textBinding/v1)"),
+    # Stream G wave 1 (S3-201, M1-9): the character page on the Step 3 records and its K-2 routes; it changes no request
+    # sent to a model or for a picture.
+    S("rc3_step3_records_enabled", "G", "G wave 1: the character page on the Step 3 records (K-2 routes)",
+      needs=("rc3_step3_foundation_enabled",)),
 )
 
 
@@ -202,6 +206,7 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc3_state_refs_enabled",
     "rc3_state_v2_readers_enabled",
     "rc3_step3_foundation_enabled",
+    "rc3_step3_records_enabled",
     "rc3_step3_sheet_pin_enforcement_enabled",
     "rc3_step3_sheet_prompt_guard_enabled",
     "rc3_story_timeline_enabled",

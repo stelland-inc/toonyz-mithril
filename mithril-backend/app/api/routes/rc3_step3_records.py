@@ -16,7 +16,14 @@ Every route is off unless ``rc3_step3_records_enabled`` and ``rc3_step3_foundati
 project must be on the server's opt-in list (Question C), and the frozen evidence project never is (403). Reading needs
 the project's owner or an admin (``require_project_access``); every write needs the owner (``require_project_owner``)
 and a user ID on the server's allowlist of people who may change records (``rc3_step3_records_writers``; K-2: proposals
-come only from the allowlisted person, D6 approver rule (b)). Empty by default: nobody changes anything.
+come only from the allowlisted person, D6 approver rule (b)). Empty by default: nobody changes anything. The Store (Phase 5,
+Store A) also refuses any person not on its own approver allowlist (``rc3_step3_approver_uids``), so a writer must be on
+both; the Store is built with the server's configuration and is never given ``approvers=`` here (SA-2).
+
+**C2 (M1 security review):** the Store trusts ``root`` and ``by`` from its caller. Here ``by`` is always
+``owner:<uid of the verified session>`` (``writer``), never from the request; ``root`` is always ``projects/<id>`` of
+the project the session was just checked against (``_allowed``: switch, opt-in, then owner or admin for a read, owner
+and writers list for a change), before the Store is called.
 Records live under ``projects/{id}`` (a project's own records; series records wait for the Q13 gate). Nothing here builds
 or changes any image, clip or video request, and nothing here calls a model.
 """
@@ -168,14 +175,25 @@ def available() -> dict[str, bool]:
     return {"read": True, "change": True, "approve": False, "answer": False}
 
 
+async def read_for_page(root: str, key: str) -> store_module.RecordRead:
+    """The Store's read of one record. Store Phase 4 refuses a read the project's scope does not allow (no such project,
+    records that moved under a series, the closed series gate): that is a refusal the page words, never a server error."""
+    try:
+        return await get_store().read_record(root, key)
+    except ValueError as err:
+        code = getattr(err, "code", None)
+        if not isinstance(code, str):
+            raise
+        raise _refused(code.lower(), "These records cannot be read here") from err
+
+
 @router.get("")
 async def list_records(project_id: str, user: AuthenticatedUser) -> dict:
     root = await _allowed(project_id, user, write=False)
     keys, more = await record_keys(root)
-    store = get_store()
     shown = []
     for key in keys:
-        made = page_record(key, await store.read_record(root, key))
+        made = page_record(key, await read_for_page(root, key))
         if made is not None:
             shown.append(made)
     # Questions are the resolver's, kept with the episode's links and answer log (Store Phase 3). Until then none is
@@ -188,7 +206,7 @@ async def read_record(project_id: str, record_key: str, user: AuthenticatedUser)
     root = await _allowed(project_id, user, write=False)
     if not re.fullmatch(_RECORD_KEY, record_key or ""):
         raise _refused("record_unknown", "There is no such record", status.HTTP_404_NOT_FOUND)
-    made = page_record(record_key, await get_store().read_record(root, record_key))
+    made = page_record(record_key, await read_for_page(root, record_key))
     if made is None:
         raise _refused("record_unknown", "There is no such record", status.HTTP_404_NOT_FOUND)
     return {"record": made, "available": available()}
