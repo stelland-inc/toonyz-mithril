@@ -73,6 +73,8 @@ _CREDENTIAL_KEYS = (
     "authorization",
     "credential",
     "service_account",
+    # SP-1: a Mithril session ID is the signed-in person's live credential (`X-Mithril-Session-Id`).
+    "session_id",
 )
 
 # User-generated content. Dropped by default; set SENTRY_SCRUB_CONTENT=false to
@@ -104,8 +106,18 @@ def _scrub_mapping(data: dict[str, Any], scrub_content: bool) -> dict[str, Any]:
     }
 
 
+def _scrub_headers(headers: dict[str, Any]) -> dict[str, Any]:
+    """Request headers without credentials. Sentry's own filter (with `send_default_pii=False`) drops only a fixed list
+    (Authorization, Cookie, X-Api-Key, ...), so `X-Internal-Secret` and SP-1's `X-Mithril-Session-Id` would be sent as
+    they arrived. A header name is matched as a variable name is (`-` read as `_`)."""
+    return {
+        key: _SCRUBBED if _should_scrub(str(key).replace("-", "_"), False) else value
+        for key, value in headers.items()
+    }
+
+
 def _before_send(event: dict[str, Any], hint: dict[str, Any]) -> dict[str, Any]:
-    """Strip credentials and user content from frame locals and request data."""
+    """Strip credentials and user content from frame locals, request headers and request data."""
     scrub_content = settings.sentry_scrub_content
 
     for exception in (event.get("exception") or {}).get("values") or []:
@@ -114,6 +126,8 @@ def _before_send(event: dict[str, Any], hint: dict[str, Any]) -> dict[str, Any]:
                 frame["vars"] = _scrub_mapping(frame["vars"], scrub_content)
 
     request = event.get("request")
+    if isinstance(request, dict) and isinstance(request.get("headers"), dict):
+        request["headers"] = _scrub_headers(request["headers"])
     if isinstance(request, dict) and isinstance(request.get("data"), dict):
         request["data"] = _scrub_mapping(request["data"], scrub_content)
 
