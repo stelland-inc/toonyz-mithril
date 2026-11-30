@@ -118,7 +118,21 @@ check which candidates repeat. The ones that do are the first real rules.
 
 ## Decisions
 
-None yet.
+- **P1 (2026-11-30): Phase 1 scope, about 2 days of a 6-day plan shared with #1073.**
+  - **In:** the fixed category list on both sides; an optional `category` on script edits; reason chips in the script
+    edit box; a labeling script with a one-time backfill of existing `run.edits`; counting with the 2 works / 2 PDs
+    threshold and only abstract patterns across projects; rule drafts written into the report; accepted rules kept in
+    a versioned `rules.yaml`; export of a rule's cases into #1073 cases.
+  - **Rules are decided through a PR, not a page.** Accepting a rule means adding it to `rules.yaml` in a reviewed PR.
+    A person still decides, and the PR keeps the history.
+  - **Scripts run by hand, not on a schedule.** Labeling and counting are offline scripts, not a Taskiq job.
+  - **Tests:** registering and locking the new templates (CI enforces it), and one test for `category` on the script
+    edit route, the only change to a production route. The offline scripts are not unit-tested in phase 1.
+  - **Postponed:** signals from re-runs, abandoned runs, acted-on or dismissed 07 findings and written comments (D5);
+    the report and decision page; the scheduled job; the repair pass; rules passed into 02 as data (D3). Each comes
+    back when the data shows it's needed.
+  - **Schedule:** day 1 specs for both issues, the category list, `category` on edits, reason chips; day 5 labeling,
+    backfill and counting; day 6 rule drafts, `rules.yaml` and export to the eval.
 
 ## Open questions
 
