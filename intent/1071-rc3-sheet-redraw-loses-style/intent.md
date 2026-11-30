@@ -45,9 +45,7 @@ Today's code works like this (checked on `sandbox`, d334deae5):
   mentioned).
 - In the PD example, the result is the same cartoon character, in the same style, in a white hanbok.
 - Every draw carries the project's style, including a draw from edited instructions. A PD's edit can
-  no longer silently drop it.
-- Character and item sheets in non-live-action styles get the same protection against a photo look
-  that backgrounds have today. A live-action project is not pushed away from realism.
+  no longer silently drop it. (A guard against a photo look on fresh draws is out of scope, D6.)
 - A sheet with no picture yet is drawn as it is today.
 - The PD can still ask for a completely new drawing instead of an edit (D1).
 - The sheet's history shows the redraw as a new version, and the replaced picture stays restorable
@@ -113,6 +111,9 @@ off.
 - **D5:** No separate spike. The edit sends a short change instruction (not the whole sheet prompt)
   with the current picture labelled as the picture to edit, apart from style, identity and PD
   references. Style holding is checked on sandbox behind the switch, by the Measurement above.
+- **D6 (from the spec, 2026-11-30):** No separate "not a photograph" wording for fresh draws. The
+  edit carries the base picture's style, and every draw carries the style text; a fresh draw that
+  still comes back photoreal is a follow-up issue, decided from the sandbox measurement.
 
 ## Open questions
 
