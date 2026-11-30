@@ -276,6 +276,8 @@ async def test_the_request_record_holds_the_06_text_and_the_keyframe(env, monkey
     (content,) = on["prompt"]
     sent_text = on["system_instruction"] + core.TEXT_SEPARATOR + content["parts"][0]["text"]
     assert rec["kind"] == "video_request" and rec["jobId"] == "plan-1" and rec["planId"] == "plan-1"
+    assert (rec["projectId"], rec["runId"], rec["directionId"], rec["storyboardId"], rec["shotId"]) == (
+        "proj-1", "run-1", "dir-1", "sb-1", None)
     assert rec["instructionDigest"] == _sha(sent_text.encode()) and core.matches(rec, sent_text)
     assert rec["model"] == "gemini-test-pro" and rec["id"].startswith("video_request-")
     (ref,) = rec["references"]
@@ -300,3 +302,29 @@ def test_the_switch_is_off_by_default_and_not_first_frame_mode():
     assert readers == ["config.py", "core/rc3_env_config.py", "workers/handlers/rc3_video_request_generation.py"]
     src = (root / "workers/handlers/rc3_video_request_generation.py").read_text()
     assert "first_frame" not in src and "bind_frames" not in src
+
+
+
+# --- cases the first mutation pass left alive -------------------------------------------------------------------------
+
+def test_a_reference_without_a_role_names_the_problem():
+    with pytest.raises(core.RequestRecordError, match="^every reference needs a role$"):
+        core.reference(b"b", role="")
+
+
+def test_an_unreadable_keyframe_is_logged_with_its_shot(caplog):
+    import logging
+
+    with caplog.at_level(logging.WARNING, logger=kf.logger.name):
+        out = _gather([_frame("SH1", "k1", "u1")], fail=("u1",))
+    assert out["record"]["unavailable"] == ["SH1"]
+    (log,) = [r for r in caplog.records if r.name == kf.logger.name]
+    assert log.getMessage() == "[RC3-06-KEYFRAME] could not read the keyframe of SH1" and log.exc_info
+
+
+def test_approved_keyframes_without_sources_does_not_compare_the_sheets():
+    """Without ``asset_sources`` the sheets a frame was drawn from are not compared (as ``frame_approved``)."""
+    with_refs = {**_frame(), "inputReferences": [{"assetId": "CHAR:P1", "imageRef": "https://cdn/old.png"}]}
+    assert [k["shotId"] for k in v.approved_keyframes(PLAN, [with_refs], SB)] == ["SH1"]
+    live = {"CHAR:P1": {"name": "P1", "imageRef": "https://cdn/new.png"}}
+    assert v.approved_keyframes(PLAN, [with_refs], SB, live) == []  # a redrawn sheet since: no longer approved
