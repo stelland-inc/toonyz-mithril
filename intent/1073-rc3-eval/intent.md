@@ -79,11 +79,12 @@ quality. It runs on demand, outside production, like `npm run eval`.
 ## Constraints
 
 - **Same code as production.** If the runner renders prompts or applies checks differently from the worker, scores
-  mean nothing. Where the handler mixes logic with Firestore I/O, the logic is moved into `app/core/` and called from
-  both, not copied.
+  mean nothing. Phase 1 runs real jobs on the sandbox backend (P1). If that is replaced later, the handler's logic is
+  moved into `app/core/` and called from both, not copied.
 - **Client IP.** Source text from a client's work is stored and sent to the model provider only with that client's
   agreement. Cases without it stay out of the repo (D2).
-- **No production effect.** The eval writes nothing to Firestore or S3, spends no credits and changes no run.
+- **No production effect.** The eval never touches the production project. In phase 1 it writes only to sandbox
+  projects made for eval cases, and spends only sandbox credits (P1).
 - **Reproducible.** Prompt versions, model IDs and switches are pinned per run and recorded in the report.
 - **Judge separate from generator.** The question-answering judge uses a different model or model setting from 02,
   and sees only the beats, not the source or the story view.
@@ -109,7 +110,20 @@ quality. It runs on demand, outside production, like `npm run eval`.
 
 ## Decisions
 
-None yet.
+- **P1 (2026-11-30): Phase 1 scope, about 4 days of a 6-day plan shared with #1072.**
+  - **In:** the case format and loader; the drafting script; a runner that submits each case as a real RC3 script
+    job to the **sandbox backend** and reads the finished run; the judge template; question, contract, length and
+    check-error scores; the report against a baseline; the first cases and one baseline run.
+  - **Runner through sandbox, not a refactor.** This settles D3 for phase 1: running the jobs on sandbox uses the
+    production code itself, so nothing moves into `app/core/` yet. Cost: sandbox must be up, runs use sandbox
+    credits and take minutes per case, and each case needs a sandbox project.
+  - **Tests:** only what CI enforces (registering and locking the judge template). The runner and scoring are offline
+    and are not unit-tested in phase 1.
+  - **Postponed:** repeats per case and the stability threshold (D4); until then, score changes under about 10% are
+    treated as noise. The blind PD comparison. Moving the handler's logic into `app/core/`, if sandbox runs become
+    too slow or costly.
+  - **Schedule:** day 2 case format and drafting script; day 3 runner and scoring; day 4 report, first cases and
+    baseline. Day 4 depends on source text the clients allow us to use (D2).
 
 ## Open questions
 
