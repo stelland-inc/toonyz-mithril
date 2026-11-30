@@ -13,7 +13,7 @@ import pytest
 
 from app.core import rc3_bible_room_records as rooms
 from app.services import rc3_bible_room_store as store
-from tests.rc3_bible_fake_firestore import FakeDocRef, FakeFirestore
+from tests.rc3_bible_fake_firestore import FakeDocRef, FakeFirestore, FakeSnapshot
 from tests.test_rc3_bible_room_store import (
     APPROVERS,
     AT,
@@ -149,6 +149,7 @@ async def test_a_version_that_is_not_pending_is_never_written_again(monkeypatch)
     _planned_with(monkeypatch, lambda writes: [*writes, {"path": "versions/1", "op": "set", "data": version_1}])
     err = await refusal(submit(s, "change", {"ops": RENAME, "decisions": 2, "reason": "x"}, "req_change_1"))
     assert (err.status, err.code) == (500, "VERSION_LOCKED")
+    monkeypatch.undo()  # the second case alone: a version that was never stored, not the locked version 1 again
     _planned_with(monkeypatch, lambda writes: [*writes, {"path": "versions/9", "op": "set",
                                                          "data": {**version_1, "number": 9}}])
     err = await refusal(submit(s, "change", {"ops": RENAME, "decisions": 2, "reason": "x"}, "req_change_2"))
@@ -164,6 +165,24 @@ async def test_a_document_created_twice_is_a_lost_race(monkeypatch):
     _planned_with(monkeypatch, lambda writes: [{**w, "op": "create"} if w["path"] == "" else w for w in writes])
     err = await refusal(submit(s, "change", {"ops": RENAME, "decisions": 1, "reason": "x"}, "req_change_1"))
     assert (err.status, err.code) == (409, "STALE")
+
+
+@pytest.mark.asyncio
+async def test_a_request_document_is_created_never_written_over_even_when_a_read_missed_it(monkeypatch):
+    request = f"{BASE}/requests/req_create_1"
+    theirs = {"requestId": "req_create_1", "requestHash": "theirs", "by": OWNER, "at": AT, "action": "create",
+              "result": {}}
+    db = FakeFirestore({**existing_docs(), request: theirs})
+    real_get = FakeDocRef.get
+
+    async def missed(self, transaction=None):
+        snap = await real_get(self, transaction)
+        return FakeSnapshot(self.path, None) if self.path == request else snap  # a read that did not see it
+
+    monkeypatch.setattr(FakeDocRef, "get", missed)
+    err = await refusal(submit(on(db), "create", {"ops": OPS, "reason": "x"}, "req_create_1"))
+    assert (err.status, err.code) == (409, "STALE")
+    assert db.snapshot()[request] == theirs and f"{BASE}" not in db.snapshot()
 
 
 @pytest.mark.asyncio
