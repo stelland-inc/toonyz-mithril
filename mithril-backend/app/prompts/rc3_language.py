@@ -19,6 +19,7 @@ ADAPTATION = "adaptation"
 DIRECTION = "direction"
 STORYBOARD = "storyboard"
 VIDEO_REQUEST = "video_request"
+SEMANTIC_REVIEW = "semantic_review"
 
 _HEADER = "## 출력 언어 규칙"
 
@@ -64,6 +65,12 @@ _BY_STAGE: dict[str, tuple[str, ...]] = {
     VIDEO_REQUEST: (
         "- `jobs[].provider_prompt`는 값 전체를 영어로 작성한다. 이 필드는 영상 생성 모델에 그대로 "
         "전달된다.",
+        _ISSUES_KO,
+        _KEEP,
+    ),
+    SEMANTIC_REVIEW: (
+        _KOREAN_ALL
+        + " (`findings[].observation`, `findings[].suggested_fix`, `unverified_items[]`)",
         _ISSUES_KO,
         _KEEP,
     ),

@@ -15,6 +15,7 @@ from app.api.deps import AuthenticatedUser
 from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
 from app.core import rc3_fidelity, rc3_script, rc3_workflow
+from app.core.llm_stage_selection import resolve_stage_llm
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -33,6 +34,7 @@ from app.services.firestore import (
     get_rc3_run_service,
 )
 from app.services.s3 import download_text_object
+from app.workers.handlers.rc3_calls import SUPPORTED_PROVIDERS
 from app.workers.tasks import process_rc3_script_job
 
 logger = logging.getLogger(__name__)
@@ -267,6 +269,34 @@ async def edit_rc3_script(
     return Rc3ScriptEditResponse(
         script_digest=views["scriptDigest"], views=views, edits_appended=appended
     )
+
+
+@router.get("/models")
+async def get_rc3_script_models(user: AuthenticatedUser) -> dict:
+    """The models a script job would use, so the stage 40 model picker can name them.
+
+    `default` is what a job with no `llm_provider` runs on (the deploy's story-adaptation provider and model);
+    `choices` is the model each selectable provider resolves to. Same resolution as the worker
+    (`rc3_script_generation._run_script`).
+    """
+    settings = get_settings()
+
+    def resolve(override: str | None) -> tuple[str, str]:
+        return resolve_stage_llm(
+            "story_adaptation",
+            settings.story_adaptation_llm_provider,
+            settings.story_adaptation_llm_model,
+            override,
+        )
+
+    default_provider, default_model = resolve(None)
+    choices: dict[str, str] = {}
+    for provider_id in SUPPORTED_PROVIDERS:
+        try:
+            choices[provider_id] = resolve(provider_id)[1]
+        except ValueError:
+            continue
+    return {"default": {"provider": default_provider, "model": default_model}, "choices": choices}
 
 
 @router.get("/{job_id}/status", response_model=Rc3ScriptJobStatusResponse)

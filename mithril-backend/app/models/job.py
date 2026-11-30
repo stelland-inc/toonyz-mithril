@@ -93,6 +93,7 @@ class JobType(str, Enum):
     RC3_CLIP = "rc3_clip"
     RC3_CUT = "rc3_cut"
     RC3_MUSIC = "rc3_music"
+    RC3_SEMANTIC_REVIEW = "rc3_semantic_review"
     DIRECTION_ANALYSIS = "direction_analysis"
     VIDEO_SPLITTER = "video_splitter"
     VIDEO_RESTYLE = "video_restyle"
@@ -591,6 +592,10 @@ class JobDocument(BaseModel):
     # RC3 music track (for type=RC3_MUSIC, #1044). The track doc id is the job id; the length is
     # the timeline's current length in seconds, rounded and clamped by the handler.
     rc3_music_length_sec: float | None = None
+    # RC3 semantic review (for type=RC3_SEMANTIC_REVIEW, #1059). The review doc id is the job id; the digest is the
+    # script's when the review was queued, and `rc3_review_trigger` is "auto" or "manual".
+    rc3_script_digest: str | None = None
+    rc3_review_trigger: str | None = None
 
     # Direction Analysis-specific fields (for type=DIRECTION_ANALYSIS)
     direction_analysis_clips_count: int | None = None
@@ -2374,6 +2379,31 @@ class Rc3MusicJobStatusResponse(BaseModel):
     direction_id: str
     storyboard_id: str
     plan_id: str
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+class Rc3SemanticReviewJobSubmitRequest(BaseModel):
+    """Request model for starting one RC3 meaning review by hand (#1059 D8)."""
+
+    project_id: str
+    run_id: str
+    # The script the page shows; refused when the run's script is another one.
+    script_digest: str
+
+
+class Rc3SemanticReviewJobStatusResponse(BaseModel):
+    """Response model for RC3 semantic review job status queries.
+
+    The result is the review doc `projects/{projectId}/rc3Runs/{runId}/semanticReviews/{jobId}`.
+    """
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    run_id: str
     error: JobError | None = None
     created_at: datetime
     updated_at: datetime

@@ -93,7 +93,7 @@ vi.mock('../hooks/useRc3ClipOrchestrator', () => ({
   }),
 }));
 
-import { VideoSection } from './VideoSection';
+import { overallClipProgress, VideoSection } from './VideoSection';
 import { toRc3Clip, toRc3Frame, toRc3Storyboard, toRc3VideoPlan } from '../../services/firestore/rc3Runs';
 
 const run = {
@@ -1694,5 +1694,74 @@ describe('dialogue fit (#1030 R7, R8)', () => {
     renderSection();
     expect(screen.getByTestId('dialogue-lengthened-SH2')).toBeTruthy();
     expect(screen.queryByTestId('dialogue-shorten-SH2')).toBeNull();
+  });
+});
+
+describe('overall progress (#1069)', () => {
+  const counts = (extra: Partial<Parameters<typeof overallClipProgress>[0]> = {}) => ({
+    done: 0,
+    review: 0,
+    failed: 0,
+    busy: 0,
+    waiting: 0,
+    ...extra,
+  });
+  const doneText = (done: number, total: number) => interpolate(t('rc3_video_progress_done'), { done, total });
+  const bar = () => screen.getByRole('progressbar', { name: t('rc3_video_progress') });
+
+  it('counts done and to-check cuts, whole cuts only, rounded down', () => {
+    expect(overallClipProgress(counts(), 0)).toEqual({ done: 0, total: 0, percent: 0 });
+    expect(overallClipProgress(counts({ done: 2, review: 1, failed: 1, busy: 1, waiting: 4 }), 9)).toEqual({
+      done: 3,
+      total: 9,
+      percent: 33,
+    });
+    expect(overallClipProgress(counts({ done: 8, waiting: 1 }), 9).percent).toBe(88);
+    expect(overallClipProgress(counts({ done: 9 }), 9).percent).toBe(100);
+  });
+
+  it('steps up live as a clip finishes and turns to the completed colour at 100%', () => {
+    show([plan()], [clip('SH1'), clip('SH2', { status: 'generating', videoKey: null, videoUrl: null })]);
+    renderSection();
+
+    const row = screen.getByTestId('video-overall-progress');
+    expect(row.textContent).toContain('50%');
+    expect(row.textContent).toContain(doneText(1, 2));
+    expect(bar().getAttribute('aria-valuenow')).toBe('50');
+    expect(screen.getByText(interpolate(t('rc3_video_count_done'), { n: '1' }))).toBeTruthy();
+    expect((bar().firstElementChild as HTMLElement).className).toContain('bg-brand-gradient');
+
+    // R5: the same subscription pushes SH2 done; no remount.
+    const pushClips = mockSubscribeClips.mock.calls.at(-1)?.[5] as (c: Rc3Clip[]) => void;
+    act(() => pushClips([clip('SH1'), clip('SH2')]));
+    expect(screen.getByTestId('video-overall-progress')).toBe(row);
+    expect(row.textContent).toContain(doneText(2, 2));
+    expect(bar().getAttribute('aria-valuenow')).toBe('100');
+    expect((bar().firstElementChild as HTMLElement).className).toContain('bg-status-completed');
+  });
+
+  it('shows 0% before any clip exists', () => {
+    show([plan()]);
+    renderSection();
+
+    expect(screen.getByTestId('video-overall-progress').textContent).toContain(doneText(0, 2));
+    expect(bar().getAttribute('aria-valuenow')).toBe('0');
+  });
+
+  it('shows no bar for a plan with no shots', () => {
+    show([plan({ plan: { script_hash: 'a', direction_hash: 'b', jobs: [] } })]);
+    renderSection();
+
+    expect(screen.getByTestId('video-plan-detail')).toBeTruthy();
+    expect(screen.queryByTestId('video-overall-progress')).toBeNull();
+  });
+
+  it('leaves the overall bar as the only one: the cost column is text', () => {
+    show([plan()], [clip('SH1')]);
+    renderSection();
+
+    const cost = screen.getByText(t('rc3_video_cost')).parentElement as HTMLElement;
+    expect(cost.children).toHaveLength(2);
+    expect(cost.querySelector('[style]')).toBeNull();
   });
 });
