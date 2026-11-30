@@ -5,20 +5,32 @@ calls this module).
 
 **What is sent.** A scene cites paragraphs through its own ``source_refs`` and its beats' ``source_refs`` (the
 paragraph IDs ``P0001``… of ``rc3_script.split_paragraphs``). 03 receives exactly the paragraphs some scene cites,
-once each, in story order (the source's order), each with its ID, the scenes that cite it and its text. Nothing else
-of the story is sent: a paragraph no scene cites is never in the request, and a cited ID the source does not have is
-left out (and recorded). A scene that cites nothing gets nothing; when no scene cites a known paragraph, nothing is
-sent at all and the request is the one sent with the switch off.
+once each, in story order (the source's order), each under its ID, and for each citing scene the IDs it cites, in story
+order. Nothing else of the story is sent: a paragraph no scene cites is never in the request, and a cited ID the
+source does not have is left out (and recorded). A scene that cites nothing gets nothing; when no scene cites a known
+paragraph, nothing is sent at all and the request is the one sent with the switch off. The block (E-02b, compact)::
+
+    {"paragraphs": {"P0001": "<text>", ...}, "scenes": {"E1_S01": ["P0001", ...], ...},
+     "truncated": ["P0004", ...], "omitted": {"from": "P0156", "count": 12}}
+
+``truncated`` (IDs sent cut) appears only when not empty, ``omitted`` only when cited paragraphs were left out for
+size: they are always the latest in story order, so the block names the first of them and how many (the record keeps
+every ID). A paragraph costs its ID twice and its text (about 23 characters of frame), so the frame stays small on
+episodes of short lines (review M-1: the first format repeated keys and scene lists per paragraph, about 60 each).
 
 **Size budget, measured as sent.** The block, serialized the way the request is (``json.dumps``, non-ASCII kept), is
 at most ``MAX_BLOCK_CHARS`` characters: the IDs, the scene lists, the keys and every escape count, not only the text.
-One paragraph's text is at most ``MAX_PARAGRAPH_CHARS``. The texts get the room left after the block's frame (every
-entry with an empty text and a truncation mark) and after their own JSON escapes. When the cited texts do not fit,
-every paragraph is still sent with its ID, and the longest are cut to one shared length, the largest that fits (water
-filling): a paragraph shorter than that length is sent whole, every longer one is cut to its first ``cutTo``
-characters and marked ``"truncated": true``. So the cut falls on the longest paragraphs first and evenly, and a short
-line of dialogue is never cut to make room for a long one. When even the frame does not fit (hundreds of cited
-paragraphs), nothing is sent (``over_budget``) rather than a list of IDs without text.
+One paragraph's text is at most ``MAX_PARAGRAPH_CHARS``. The texts get the room left after the frame (every kept
+paragraph with an empty text, the scene lists, the ``omitted`` list, and a ``truncated`` mark for every paragraph long
+enough to be cut) and after their own JSON escapes. When the cited texts do not fit:
+
+1. the longest are cut to one shared length, the largest that fits (water filling): a paragraph shorter than that
+   length is sent whole, every longer one is cut to its first ``cutTo`` characters and listed in ``truncated``. A short
+   line of dialogue is never cut to make room for a long one;
+2. the shared length never goes below ``MIN_CUT_CHARS`` (or the paragraph cap, if smaller), so no paragraph is sent
+   as a stub: when it would, the latest cited paragraphs in story order are left out whole, one at a time, and listed
+   in ``omitted``, until the rest fit;
+3. when not even the first cited paragraph fits, nothing is sent (``over_budget``).
 
 **Integrity.** When the run recorded how many paragraphs its source had (``source.paragraphCount``) and the stored
 text now splits into a different number, the IDs may no longer point at the same text: nothing is sent
@@ -30,7 +42,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-VERSION = "e02.v1"
+VERSION = "e02.v2"
 # The 03 user payload's key for the block, and the direction doc's key for what was sent.
 PAYLOAD_KEY = "source_paragraphs"
 RECORD_KEY = "sourceParagraphs"
@@ -38,6 +50,8 @@ RECORD_KEY = "sourceParagraphs"
 # form, so it bounds what 03's user text grows by (plus the key, ``SEPARATOR_CHARS``).
 MAX_BLOCK_CHARS = 12000
 MAX_PARAGRAPH_CHARS = 2000
+# The shortest length a cut paragraph is sent at (rule 2); shorter paragraphs are never cut.
+MIN_CUT_CHARS = 200
 # ``, "source_paragraphs": `` between the five inputs and the block in the sent JSON.
 SEPARATOR_CHARS = len(', "' + PAYLOAD_KEY + '": ')
 
@@ -100,6 +114,26 @@ def cut_length(lengths: list[int], total: int, per: int = MAX_PARAGRAPH_CHARS) -
     return remaining // (len(ordered) - index)
 
 
+def _scene_lists(scene_order: list[str], citing: dict[str, list[str]], kept: list[str]) -> dict[str, list[str]]:
+    """Each citing scene's kept IDs, scenes in script order, IDs in story order (``kept`` is in story order); a scene
+    left with no kept ID is dropped."""
+    out: dict[str, list[str]] = {scene_id: [] for scene_id in scene_order}
+    for ref in kept:
+        for scene_id in citing[ref]:
+            out[scene_id].append(ref)
+    return {scene_id: refs for scene_id, refs in out.items() if refs}
+
+
+def _block(texts: dict[str, str], scenes: dict[str, list[str]], truncated: list[str],
+           omitted: list[str]) -> dict[str, Any]:
+    block: dict[str, Any] = {"paragraphs": texts, "scenes": scenes}
+    if truncated:
+        block["truncated"] = truncated
+    if omitted:
+        block["omitted"] = {"from": omitted[0], "count": len(omitted)}
+    return block
+
+
 def build(
     script: dict[str, Any],
     paragraphs: list[dict[str, str]] | None,
@@ -107,7 +141,8 @@ def build(
     *,
     budget: int = MAX_BLOCK_CHARS,
     per: int = MAX_PARAGRAPH_CHARS,
-) -> tuple[list[dict[str, Any]] | None, dict[str, Any]]:
+    min_cut: int = MIN_CUT_CHARS,
+) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     """The block for 03 (``None`` = send nothing) and the record of what was sent, for the direction doc.
 
     ``paragraphs`` is the run's source split by the run's own rule; ``None`` when it could not be read.
@@ -117,12 +152,13 @@ def build(
         "version": VERSION,
         "status": NONE_CITED,
         "paragraphIds": [],
+        "omittedIds": [],
         "truncated": [],
         "unknownRefs": [],
         "cutTo": None,
         "chars": 0,
         "blockChars": 0,
-        "budget": {"blockChars": budget, "paragraphChars": per},
+        "budget": {"blockChars": budget, "paragraphChars": per, "minCutChars": min_cut},
     }
     if paragraphs is None:
         return None, {**record, "status": UNAVAILABLE}
@@ -132,7 +168,8 @@ def build(
     order = {p["id"]: n for n, p in enumerate(paragraphs)}
     citing: dict[str, list[str]] = {}
     unknown: list[str] = []
-    for scene_id, refs in scene_citations(script).items():
+    citations = scene_citations(script)
+    for scene_id, refs in citations.items():
         for ref in refs:
             if ref not in order:
                 if ref not in unknown:
@@ -145,25 +182,44 @@ def build(
         return None, record
     cited = sorted(citing, key=order.__getitem__)
     texts = {ref: paragraphs[order[ref]]["text"] for ref in cited}
-    frame = sent_size([{"id": ref, "scene_ids": citing[ref], "text": "", "truncated": True} for ref in cited])
-    room = budget - frame - sum(_escapes(texts[ref]) for ref in cited)
-    if room < 0:
-        return None, {**record, "status": OVER_BUDGET, "frameChars": frame, "citedIds": cited}
-    cut = cut_length([len(texts[ref]) for ref in cited], room, per)
-    block: list[dict[str, Any]] = []
-    for ref in cited:
-        text = texts[ref]
-        entry: dict[str, Any] = {"id": ref, "scene_ids": citing[ref], "text": text}
-        if cut is not None and len(text) > cut:
-            entry["text"] = text[:cut]
-            entry["truncated"] = True
-            record["truncated"].append(ref)
-        block.append(entry)
-    record.update({
-        "status": SENT,
-        "paragraphIds": cited,
-        "cutTo": cut,
-        "chars": sum(len(entry["text"]) for entry in block),
-        "blockChars": sent_size(block),
-    })
-    return block, record
+    floor = min(per, min_cut)
+    scene_order = list(citations)
+
+    def fit(keep: int) -> tuple[dict[str, Any], int | None] | None:
+        """The block with the first ``keep`` cited paragraphs, and its cut length; ``None`` when they do not fit."""
+        kept, omitted = cited[:keep], cited[keep:]
+        scenes = _scene_lists(scene_order, citing, kept)
+        may_cut = [ref for ref in kept if len(texts[ref]) > floor]
+        frame = sent_size(_block({ref: "" for ref in kept}, scenes, may_cut, omitted))
+        room = budget - frame - sum(_escapes(texts[ref]) for ref in kept)
+        if room < 0:
+            return None
+        cut = cut_length([len(texts[ref]) for ref in kept], room, per)
+        if cut is not None and cut < floor:
+            return None
+        sent = {ref: texts[ref] if cut is None else texts[ref][:cut] for ref in kept}
+        return _block(sent, scenes, [ref for ref in kept if len(sent[ref]) < len(texts[ref])], omitted), cut
+
+    # Fewer paragraphs never fit worse (a smaller frame, fewer escapes, more room each), so the most that fit is found
+    # by bisection: ``low`` always fits (0 = nothing), ``high`` never does.
+    low, high, best = 0, len(cited) + 1, None
+    while high - low > 1:
+        middle = (low + high) // 2
+        result = fit(middle)
+        if result is None:
+            high = middle
+        else:
+            low, best = middle, result
+    if best is not None:
+        block, cut = best
+        record.update({
+            "status": SENT,
+            "paragraphIds": cited[:low],
+            "omittedIds": cited[low:],
+            "truncated": block.get("truncated", []),
+            "cutTo": cut,
+            "chars": sum(len(text) for text in block["paragraphs"].values()),
+            "blockChars": sent_size(block),
+        })
+        return block, record
+    return None, {**record, "status": OVER_BUDGET, "citedIds": cited}

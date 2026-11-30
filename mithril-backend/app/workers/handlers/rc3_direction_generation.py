@@ -113,7 +113,7 @@ async def _source_paragraphs(run: dict[str, Any]) -> list[dict[str, str]]:
     return rc3_script.split_paragraphs(text, rc3_script.paragraph_split_mode(run))
 
 
-async def _direction_source(run: dict[str, Any]) -> tuple[list[dict[str, Any]] | None, dict[str, Any]]:
+async def _direction_source(run: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     """E-02 (D9): the cited source paragraphs for 03 and the record of what was sent; fail-open (nothing sent).
 
     The run's stored text, split by the run's own rule; ``None`` paragraphs (``unavailable``) when it has no stored
@@ -781,7 +781,7 @@ async def process_rc3_direction(job_id: str) -> dict:
 
         # E-02 (D9, the 03 part): with the switch on, the paragraphs the scenes cite go to 03, and the doc records what
         # was sent and the request's size with and without them. Off: no read, no field, the request is unchanged.
-        source_block: list[dict[str, Any]] | None = None
+        source_block: dict[str, Any] | None = None
         source_fields: dict[str, Any] = {}
         payload = rc3_direction.direction_payload(run)
         if settings.rc4_direction_source_paragraphs_enabled:
