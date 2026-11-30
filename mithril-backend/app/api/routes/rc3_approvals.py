@@ -374,6 +374,8 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         "stateReview": _state_review_config(settings),
         # #1059: the advisory meaning review beside the script approval.
         "semanticReview": settings.rc3_semantic_review_enabled,
+        # #1072: the script editor offers correction-category chips.
+        "correctionSignals": settings.rc3_correction_signals_enabled,
         # R-1: the storyboard offers "redraw from here, in order" only where frames are drawn in order.
         "sequentialKeyframes": settings.rc3_sequential_keyframes_enabled,
         # R-2: a redraw is sent its neighbours, so the page holds a redraw while a neighbour is being drawn.

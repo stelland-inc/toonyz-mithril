@@ -203,6 +203,9 @@ class Settings(BaseSettings):
     # (``rc3_semantic_review``), and the script step shows the findings beside the approval. Advisory: nothing
     # downstream reads them. A paid call, in no quality profile. Default OFF.
     rc3_semantic_review_enabled: bool = False
+    # #1072: a PD may tag a script edit with a correction category (a chip beside the reason). With it off, chips are
+    # not shown, a `category` in an edit request is dropped, and stored edit records are as before. In no profile.
+    rc3_correction_signals_enabled: bool = False
     # Its own provider and model, apart from the script writer's. gemini or anthropic only; any other fails the review.
     rc3_semantic_review_llm_provider: str = "gemini"
     rc3_semantic_review_llm_model: str = "gemini-3.8-flash"

@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException, status
 from app.api.deps import AuthenticatedUser
 from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
-from app.core import rc3_fidelity, rc3_script, rc3_workflow
+from app.core import rc3_corrections, rc3_fidelity, rc3_script, rc3_workflow
 from app.core.llm_stage_selection import resolve_stage_llm
 from app.models.job import (
     JobError,
@@ -108,6 +108,7 @@ _EDIT_STATUS = {
     "beat_not_found": status.HTTP_404_NOT_FOUND,
     "script_changed": status.HTTP_409_CONFLICT,
     "run_not_editable": status.HTTP_409_CONFLICT,
+    "bad_category": status.HTTP_400_BAD_REQUEST,
 }
 
 
@@ -158,6 +159,10 @@ async def edit_rc3_script(
     Synchronous and checked: the change is applied to a copy, run through the schema and
     ``check_script``, and written only if both pass. No job, credits or model call.
     """
+    # #1072: with the switch off the value is dropped unchecked; with it on, an unknown ID is refused. A reset has none.
+    category = request.category if get_settings().rc3_correction_signals_enabled and not request.reset else None
+    if category is not None and not rc3_corrections.is_category(category):
+        raise _edit_error("bad_category", "Unknown correction category")
     service = get_rc3_run_service()
     run = await service.get_run(request.project_id, request.run_id)
     if run is None:
@@ -242,6 +247,7 @@ async def edit_rc3_script(
             records,
             request.editor.model_dump(),
             request.reason,
+            **({"category": category} if category is not None else {}),
             **({"check_errors": remaining, "check_error_refs": refs} if remaining is not None else {}),
             **({"source_checks": source_checks} if source_checks is not None else {}),
             **({"fidelity": fidelity_record} if fidelity_record is not None else {}),

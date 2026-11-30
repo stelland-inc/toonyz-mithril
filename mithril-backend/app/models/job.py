@@ -1896,6 +1896,8 @@ class Rc3ScriptEditRequest(BaseModel):
     text: str | None = None
     speaker: str | None = None
     reason: str | None = None
+    # #1072: a correction category (app/core/rc3_corrections.py); checked and kept only with the switch on.
+    category: str | None = None
     reset: Literal["beat", "all"] | None = None
     editor: Rc3Editor
 

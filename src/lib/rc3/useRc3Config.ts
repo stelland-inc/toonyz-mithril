@@ -64,6 +64,8 @@ export interface Rc3ServerConfig {
   stateReview?: { enabled: boolean; accept: boolean; notAcceptable: string[] };
   /** #1059: the advisory meaning review beside the script approval. */
   semanticReview?: boolean;
+  /** #1072: the script editor offers correction-category chips (the server keeps and checks the choice). */
+  correctionSignals?: boolean;
   /** R-1: frames are drawn in order within a scene, so "redraw from here, in order" is offered. */
   sequentialKeyframes?: boolean;
   /** R-2: a redraw is sent its scene neighbours, so it waits while a neighbour is being drawn. */

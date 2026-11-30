@@ -3092,6 +3092,8 @@ export interface Rc3ScriptEdit {
   before: string | null;
   after: string | null;
   reason?: string | null;
+  /** #1072: the PD's correction category, when they chose one (see `RC3_CORRECTION_CATEGORIES`). */
+  category?: string | null;
   baseDigest: string;
   newDigest: string;
   by: { id: string; name: string };

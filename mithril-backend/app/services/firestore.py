@@ -6485,6 +6485,7 @@ class Rc3RunService:
         check_error_refs: dict | None = None,
         source_checks: dict | None = None,
         fidelity: dict | None = None,
+        category: str | None = None,
     ) -> int:
         """Write one accepted PD edit atomically (#995 D3, D4, D8).
 
@@ -6526,6 +6527,8 @@ class Rc3RunService:
                 {
                     **record,
                     "reason": reason,
+                    # #1072: only when the PD chose one (and the route let it through).
+                    **({"category": category} if category is not None else {}),
                     "baseDigest": base_digest,
                     "newDigest": new_digest,
                     "by": {"id": editor["id"], "name": editor["name"]},
