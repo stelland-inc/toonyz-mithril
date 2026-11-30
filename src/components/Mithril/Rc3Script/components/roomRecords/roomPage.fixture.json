@@ -1,0 +1,2486 @@
+{
+ "imported": {
+  "schema": "rc4.room_page.v1",
+  "state": "ready",
+  "roomKey": "room_l_narin_studio_apartment_9ccc66",
+  "approved": null,
+  "pending": 1,
+  "decisions": 1,
+  "shown": 1,
+  "name": {
+   "value": null,
+   "stated": {
+    "en": "room_l_narin_studio_apartment_9ccc66"
+   },
+   "origin": "suggested",
+   "differsFromStory": false
+  },
+  "roomType": "unknown",
+  "setting": "unknown",
+  "walls": [
+   {
+    "wallId": "N",
+    "label": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "finish": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "objects": [
+     {
+      "objectId": "obj_window",
+      "kindKey": "window",
+      "category": "structural",
+      "inQuestion": false,
+      "decided": false,
+      "name": {
+       "value": null,
+       "stated": {
+        "en": "window"
+       },
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": null,
+       "stated": {
+        "en": "white sliding window"
+       },
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": null,
+       "stated": "N",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": null,
+       "stated": "1",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "kind": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "glazing": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "hinge": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "opens": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "opening": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "covering": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "leadsTo": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     },
+     {
+      "objectId": "obj_nightstand",
+      "kindKey": "nightstand",
+      "category": "furniture",
+      "inQuestion": false,
+      "decided": false,
+      "name": {
+       "value": null,
+       "stated": {
+        "en": "nightstand"
+       },
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": null,
+       "stated": {
+        "en": "small wooden nightstand"
+       },
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": null,
+       "stated": "N",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": null,
+       "stated": "2",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     },
+     {
+      "objectId": "obj_door",
+      "kindKey": "door",
+      "category": "structural",
+      "inQuestion": false,
+      "decided": false,
+      "name": {
+       "value": null,
+       "stated": {
+        "en": "door"
+       },
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": null,
+       "stated": {
+        "en": "grey glazed door"
+       },
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": null,
+       "stated": "N",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": null,
+       "stated": "3",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "kind": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "glazing": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "hinge": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "opens": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "opening": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "covering": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "leadsTo": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     }
+    ],
+    "accept": [
+     {
+      "op": "accept",
+      "object": "obj_window",
+      "field": "name"
+     },
+     {
+      "op": "accept",
+      "object": "obj_window",
+      "field": "look"
+     },
+     {
+      "op": "accept",
+      "object": "obj_window",
+      "field": "wall"
+     },
+     {
+      "op": "accept",
+      "object": "obj_window",
+      "field": "order"
+     },
+     {
+      "op": "accept",
+      "object": "obj_nightstand",
+      "field": "name"
+     },
+     {
+      "op": "accept",
+      "object": "obj_nightstand",
+      "field": "look"
+     },
+     {
+      "op": "accept",
+      "object": "obj_nightstand",
+      "field": "wall"
+     },
+     {
+      "op": "accept",
+      "object": "obj_nightstand",
+      "field": "order"
+     },
+     {
+      "op": "accept",
+      "object": "obj_door",
+      "field": "name"
+     },
+     {
+      "op": "accept",
+      "object": "obj_door",
+      "field": "look"
+     },
+     {
+      "op": "accept",
+      "object": "obj_door",
+      "field": "wall"
+     },
+     {
+      "op": "accept",
+      "object": "obj_door",
+      "field": "order"
+     }
+    ]
+   },
+   {
+    "wallId": "E",
+    "label": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "finish": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "objects": [
+     {
+      "objectId": "obj_air_conditioner_2",
+      "kindKey": "air_conditioner",
+      "category": "fixture",
+      "inQuestion": true,
+      "decided": false,
+      "name": {
+       "value": null,
+       "stated": {
+        "en": "air conditioner"
+       },
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": null,
+       "stated": "E",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": null,
+       "stated": "1",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     },
+     {
+      "objectId": "obj_desk",
+      "kindKey": "desk",
+      "category": "furniture",
+      "inQuestion": false,
+      "decided": false,
+      "name": {
+       "value": null,
+       "stated": {
+        "en": "desk"
+       },
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": null,
+       "stated": {
+        "en": "wooden desk with three drawers"
+       },
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": null,
+       "stated": "E",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": null,
+       "stated": "2",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     }
+    ],
+    "accept": [
+     {
+      "op": "accept",
+      "object": "obj_desk",
+      "field": "name"
+     },
+     {
+      "op": "accept",
+      "object": "obj_desk",
+      "field": "look"
+     },
+     {
+      "op": "accept",
+      "object": "obj_desk",
+      "field": "wall"
+     },
+     {
+      "op": "accept",
+      "object": "obj_desk",
+      "field": "order"
+     }
+    ]
+   },
+   {
+    "wallId": "S",
+    "label": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "finish": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "objects": [],
+    "accept": []
+   },
+   {
+    "wallId": "W",
+    "label": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "finish": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "objects": [
+     {
+      "objectId": "obj_air_conditioner",
+      "kindKey": "air_conditioner",
+      "category": "fixture",
+      "inQuestion": true,
+      "decided": false,
+      "name": {
+       "value": null,
+       "stated": {
+        "en": "air conditioner"
+       },
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": null,
+       "stated": "W",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": null,
+       "stated": "1",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     },
+     {
+      "objectId": "obj_bed",
+      "kindKey": "bed",
+      "category": "furniture",
+      "inQuestion": false,
+      "decided": false,
+      "name": {
+       "value": null,
+       "stated": {
+        "en": "bed"
+       },
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": null,
+       "stated": {
+        "en": "light wood single bed"
+       },
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": null,
+       "stated": "W",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": null,
+       "stated": "2",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     }
+    ],
+    "accept": [
+     {
+      "op": "accept",
+      "object": "obj_bed",
+      "field": "name"
+     },
+     {
+      "op": "accept",
+      "object": "obj_bed",
+      "field": "look"
+     },
+     {
+      "op": "accept",
+      "object": "obj_bed",
+      "field": "wall"
+     },
+     {
+      "op": "accept",
+      "object": "obj_bed",
+      "field": "order"
+     }
+    ]
+   }
+  ],
+  "unplaced": [],
+  "constraints": [],
+  "questions": [
+   {
+    "questionId": "q_count_air_conditioner",
+    "kindKey": "air_conditioner",
+    "objects": [
+     "obj_air_conditioner",
+     "obj_air_conditioner_2"
+    ],
+    "note": "The stored room lists 2 of these, read from a picture. How many does this room have?"
+   }
+  ],
+  "counts": {
+   "window": 1,
+   "nightstand": 1,
+   "door": 1,
+   "air_conditioner": 2,
+   "bed": 1,
+   "desk": 1
+  },
+  "blocking": [
+   {
+    "code": "OBJECT_NOT_DECIDED",
+    "objectId": "obj_window"
+   },
+   {
+    "code": "OBJECT_NOT_DECIDED",
+    "objectId": "obj_nightstand"
+   },
+   {
+    "code": "OBJECT_NOT_DECIDED",
+    "objectId": "obj_door"
+   },
+   {
+    "code": "OBJECT_NOT_DECIDED",
+    "objectId": "obj_air_conditioner"
+   },
+   {
+    "code": "OBJECT_NOT_DECIDED",
+    "objectId": "obj_bed"
+   },
+   {
+    "code": "OBJECT_NOT_DECIDED",
+    "objectId": "obj_air_conditioner_2"
+   },
+   {
+    "code": "OBJECT_NOT_DECIDED",
+    "objectId": "obj_desk"
+   },
+   {
+    "code": "OPEN_QUESTION",
+    "questionId": "q_count_air_conditioner"
+   }
+  ],
+  "approvable": false
+ },
+ "answered": {
+  "schema": "rc4.room_page.v1",
+  "state": "ready",
+  "roomKey": "room_l_narin_studio_apartment_9ccc66",
+  "approved": null,
+  "pending": 1,
+  "decisions": 2,
+  "shown": 1,
+  "name": {
+   "value": null,
+   "stated": {
+    "en": "room_l_narin_studio_apartment_9ccc66"
+   },
+   "origin": "suggested",
+   "differsFromStory": false
+  },
+  "roomType": "unknown",
+  "setting": "unknown",
+  "walls": [
+   {
+    "wallId": "N",
+    "label": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "finish": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "objects": [
+     {
+      "objectId": "obj_window",
+      "kindKey": "window",
+      "category": "structural",
+      "inQuestion": false,
+      "decided": false,
+      "name": {
+       "value": null,
+       "stated": {
+        "en": "window"
+       },
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": null,
+       "stated": {
+        "en": "white sliding window"
+       },
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": null,
+       "stated": "N",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": null,
+       "stated": "1",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "kind": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "glazing": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "hinge": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "opens": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "opening": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "covering": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "leadsTo": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     },
+     {
+      "objectId": "obj_nightstand",
+      "kindKey": "nightstand",
+      "category": "furniture",
+      "inQuestion": false,
+      "decided": false,
+      "name": {
+       "value": null,
+       "stated": {
+        "en": "nightstand"
+       },
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": null,
+       "stated": {
+        "en": "small wooden nightstand"
+       },
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": null,
+       "stated": "N",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": null,
+       "stated": "2",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     },
+     {
+      "objectId": "obj_door",
+      "kindKey": "door",
+      "category": "structural",
+      "inQuestion": false,
+      "decided": false,
+      "name": {
+       "value": null,
+       "stated": {
+        "en": "door"
+       },
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": null,
+       "stated": {
+        "en": "grey glazed door"
+       },
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": null,
+       "stated": "N",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": null,
+       "stated": "3",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "kind": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "glazing": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "hinge": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "opens": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "opening": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "covering": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "leadsTo": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     }
+    ],
+    "accept": [
+     {
+      "op": "accept",
+      "object": "obj_window",
+      "field": "name"
+     },
+     {
+      "op": "accept",
+      "object": "obj_window",
+      "field": "look"
+     },
+     {
+      "op": "accept",
+      "object": "obj_window",
+      "field": "wall"
+     },
+     {
+      "op": "accept",
+      "object": "obj_window",
+      "field": "order"
+     },
+     {
+      "op": "accept",
+      "object": "obj_nightstand",
+      "field": "name"
+     },
+     {
+      "op": "accept",
+      "object": "obj_nightstand",
+      "field": "look"
+     },
+     {
+      "op": "accept",
+      "object": "obj_nightstand",
+      "field": "wall"
+     },
+     {
+      "op": "accept",
+      "object": "obj_nightstand",
+      "field": "order"
+     },
+     {
+      "op": "accept",
+      "object": "obj_door",
+      "field": "name"
+     },
+     {
+      "op": "accept",
+      "object": "obj_door",
+      "field": "look"
+     },
+     {
+      "op": "accept",
+      "object": "obj_door",
+      "field": "wall"
+     },
+     {
+      "op": "accept",
+      "object": "obj_door",
+      "field": "order"
+     }
+    ]
+   },
+   {
+    "wallId": "E",
+    "label": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "finish": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "objects": [
+     {
+      "objectId": "obj_desk",
+      "kindKey": "desk",
+      "category": "furniture",
+      "inQuestion": false,
+      "decided": false,
+      "name": {
+       "value": null,
+       "stated": {
+        "en": "desk"
+       },
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": null,
+       "stated": {
+        "en": "wooden desk with three drawers"
+       },
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": null,
+       "stated": "E",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": null,
+       "stated": "2",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     }
+    ],
+    "accept": [
+     {
+      "op": "accept",
+      "object": "obj_desk",
+      "field": "name"
+     },
+     {
+      "op": "accept",
+      "object": "obj_desk",
+      "field": "look"
+     },
+     {
+      "op": "accept",
+      "object": "obj_desk",
+      "field": "wall"
+     },
+     {
+      "op": "accept",
+      "object": "obj_desk",
+      "field": "order"
+     }
+    ]
+   },
+   {
+    "wallId": "S",
+    "label": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "finish": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "objects": [],
+    "accept": []
+   },
+   {
+    "wallId": "W",
+    "label": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "finish": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "objects": [
+     {
+      "objectId": "obj_air_conditioner",
+      "kindKey": "air_conditioner",
+      "category": "fixture",
+      "inQuestion": false,
+      "decided": false,
+      "name": {
+       "value": null,
+       "stated": {
+        "en": "air conditioner"
+       },
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": null,
+       "stated": "W",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": null,
+       "stated": "1",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     },
+     {
+      "objectId": "obj_bed",
+      "kindKey": "bed",
+      "category": "furniture",
+      "inQuestion": false,
+      "decided": false,
+      "name": {
+       "value": null,
+       "stated": {
+        "en": "bed"
+       },
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": null,
+       "stated": {
+        "en": "light wood single bed"
+       },
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": null,
+       "stated": "W",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": null,
+       "stated": "2",
+       "origin": "suggested",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     }
+    ],
+    "accept": [
+     {
+      "op": "accept",
+      "object": "obj_air_conditioner",
+      "field": "name"
+     },
+     {
+      "op": "accept",
+      "object": "obj_air_conditioner",
+      "field": "wall"
+     },
+     {
+      "op": "accept",
+      "object": "obj_air_conditioner",
+      "field": "order"
+     },
+     {
+      "op": "accept",
+      "object": "obj_bed",
+      "field": "name"
+     },
+     {
+      "op": "accept",
+      "object": "obj_bed",
+      "field": "look"
+     },
+     {
+      "op": "accept",
+      "object": "obj_bed",
+      "field": "wall"
+     },
+     {
+      "op": "accept",
+      "object": "obj_bed",
+      "field": "order"
+     }
+    ]
+   }
+  ],
+  "unplaced": [],
+  "constraints": [
+   {
+    "constraintId": "cnt_air_conditioner",
+    "type": "count",
+    "stated": {
+     "value": {
+      "en": "exactly 1: air_conditioner"
+     },
+     "stated": {
+      "en": "exactly 1: air_conditioner"
+     },
+     "origin": "design",
+     "differsFromStory": false
+    },
+    "kindKey": "air_conditioner",
+    "equals": 1,
+    "listed": 1
+   }
+  ],
+  "questions": [],
+  "counts": {
+   "window": 1,
+   "nightstand": 1,
+   "door": 1,
+   "air_conditioner": 1,
+   "bed": 1,
+   "desk": 1
+  },
+  "blocking": [
+   {
+    "code": "OBJECT_NOT_DECIDED",
+    "objectId": "obj_window"
+   },
+   {
+    "code": "OBJECT_NOT_DECIDED",
+    "objectId": "obj_nightstand"
+   },
+   {
+    "code": "OBJECT_NOT_DECIDED",
+    "objectId": "obj_door"
+   },
+   {
+    "code": "OBJECT_NOT_DECIDED",
+    "objectId": "obj_air_conditioner"
+   },
+   {
+    "code": "OBJECT_NOT_DECIDED",
+    "objectId": "obj_bed"
+   },
+   {
+    "code": "OBJECT_NOT_DECIDED",
+    "objectId": "obj_desk"
+   }
+  ],
+  "approvable": false
+ },
+ "approvable": {
+  "schema": "rc4.room_page.v1",
+  "state": "ready",
+  "roomKey": "room_l_narin_studio_apartment_9ccc66",
+  "approved": null,
+  "pending": 1,
+  "decisions": 5,
+  "shown": 1,
+  "name": {
+   "value": null,
+   "stated": {
+    "en": "room_l_narin_studio_apartment_9ccc66"
+   },
+   "origin": "suggested",
+   "differsFromStory": false
+  },
+  "roomType": "unknown",
+  "setting": "unknown",
+  "walls": [
+   {
+    "wallId": "N",
+    "label": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "finish": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "objects": [
+     {
+      "objectId": "obj_window",
+      "kindKey": "window",
+      "category": "structural",
+      "inQuestion": false,
+      "decided": true,
+      "name": {
+       "value": {
+        "en": "window"
+       },
+       "stated": {
+        "en": "window"
+       },
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": {
+        "en": "white sliding window"
+       },
+       "stated": {
+        "en": "white sliding window"
+       },
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": "N",
+       "stated": "N",
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": "1",
+       "stated": "1",
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "kind": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "glazing": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "hinge": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "opens": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "opening": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "covering": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "leadsTo": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     },
+     {
+      "objectId": "obj_nightstand",
+      "kindKey": "nightstand",
+      "category": "furniture",
+      "inQuestion": false,
+      "decided": true,
+      "name": {
+       "value": {
+        "en": "nightstand"
+       },
+       "stated": {
+        "en": "nightstand"
+       },
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": {
+        "en": "small wooden nightstand"
+       },
+       "stated": {
+        "en": "small wooden nightstand"
+       },
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": "N",
+       "stated": "N",
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": "2",
+       "stated": "2",
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     },
+     {
+      "objectId": "obj_door",
+      "kindKey": "door",
+      "category": "structural",
+      "inQuestion": false,
+      "decided": true,
+      "name": {
+       "value": {
+        "en": "door"
+       },
+       "stated": {
+        "en": "door"
+       },
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": {
+        "en": "grey glazed door"
+       },
+       "stated": {
+        "en": "grey glazed door"
+       },
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": "N",
+       "stated": "N",
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": "3",
+       "stated": "3",
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "kind": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "glazing": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "hinge": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "opens": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "opening": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "covering": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "leadsTo": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     }
+    ],
+    "accept": []
+   },
+   {
+    "wallId": "E",
+    "label": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "finish": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "objects": [
+     {
+      "objectId": "obj_desk",
+      "kindKey": "desk",
+      "category": "furniture",
+      "inQuestion": false,
+      "decided": true,
+      "name": {
+       "value": {
+        "en": "desk"
+       },
+       "stated": {
+        "en": "desk"
+       },
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": {
+        "en": "wooden desk with three drawers"
+       },
+       "stated": {
+        "en": "wooden desk with three drawers"
+       },
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": "E",
+       "stated": "E",
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": "2",
+       "stated": "2",
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     }
+    ],
+    "accept": []
+   },
+   {
+    "wallId": "S",
+    "label": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "finish": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "objects": [],
+    "accept": []
+   },
+   {
+    "wallId": "W",
+    "label": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "finish": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "objects": [
+     {
+      "objectId": "obj_air_conditioner",
+      "kindKey": "air_conditioner",
+      "category": "fixture",
+      "inQuestion": false,
+      "decided": true,
+      "name": {
+       "value": {
+        "en": "air conditioner"
+       },
+       "stated": {
+        "en": "air conditioner"
+       },
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": "W",
+       "stated": "W",
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": "1",
+       "stated": "1",
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     },
+     {
+      "objectId": "obj_bed",
+      "kindKey": "bed",
+      "category": "furniture",
+      "inQuestion": false,
+      "decided": true,
+      "name": {
+       "value": {
+        "en": "bed"
+       },
+       "stated": {
+        "en": "bed"
+       },
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": {
+        "en": "light wood single bed"
+       },
+       "stated": {
+        "en": "light wood single bed"
+       },
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": "W",
+       "stated": "W",
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": "2",
+       "stated": "2",
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     }
+    ],
+    "accept": []
+   }
+  ],
+  "unplaced": [],
+  "constraints": [
+   {
+    "constraintId": "cnt_air_conditioner",
+    "type": "count",
+    "stated": {
+     "value": {
+      "en": "exactly 1: air_conditioner"
+     },
+     "stated": {
+      "en": "exactly 1: air_conditioner"
+     },
+     "origin": "design",
+     "differsFromStory": false
+    },
+    "kindKey": "air_conditioner",
+    "equals": 1,
+    "listed": 1
+   }
+  ],
+  "questions": [],
+  "counts": {
+   "window": 1,
+   "nightstand": 1,
+   "door": 1,
+   "air_conditioner": 1,
+   "bed": 1,
+   "desk": 1
+  },
+  "blocking": [],
+  "approvable": true
+ },
+ "approved": {
+  "schema": "rc4.room_page.v1",
+  "state": "ready",
+  "roomKey": "room_l_narin_studio_apartment_9ccc66",
+  "approved": 1,
+  "pending": null,
+  "decisions": 6,
+  "shown": 1,
+  "name": {
+   "value": null,
+   "stated": {
+    "en": "room_l_narin_studio_apartment_9ccc66"
+   },
+   "origin": "suggested",
+   "differsFromStory": false
+  },
+  "roomType": "unknown",
+  "setting": "unknown",
+  "walls": [
+   {
+    "wallId": "N",
+    "label": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "finish": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "objects": [
+     {
+      "objectId": "obj_window",
+      "kindKey": "window",
+      "category": "structural",
+      "inQuestion": false,
+      "decided": true,
+      "name": {
+       "value": {
+        "en": "window"
+       },
+       "stated": {
+        "en": "window"
+       },
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": {
+        "en": "white sliding window"
+       },
+       "stated": {
+        "en": "white sliding window"
+       },
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": "N",
+       "stated": "N",
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": "1",
+       "stated": "1",
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "kind": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "glazing": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "hinge": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "opens": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "opening": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "covering": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "leadsTo": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     },
+     {
+      "objectId": "obj_nightstand",
+      "kindKey": "nightstand",
+      "category": "furniture",
+      "inQuestion": false,
+      "decided": true,
+      "name": {
+       "value": {
+        "en": "nightstand"
+       },
+       "stated": {
+        "en": "nightstand"
+       },
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": {
+        "en": "small wooden nightstand"
+       },
+       "stated": {
+        "en": "small wooden nightstand"
+       },
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": "N",
+       "stated": "N",
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": "2",
+       "stated": "2",
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     },
+     {
+      "objectId": "obj_door",
+      "kindKey": "door",
+      "category": "structural",
+      "inQuestion": false,
+      "decided": true,
+      "name": {
+       "value": {
+        "en": "door"
+       },
+       "stated": {
+        "en": "door"
+       },
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": {
+        "en": "grey glazed door"
+       },
+       "stated": {
+        "en": "grey glazed door"
+       },
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": "N",
+       "stated": "N",
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": "3",
+       "stated": "3",
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "kind": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "glazing": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "hinge": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "opens": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "opening": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "covering": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "leadsTo": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     }
+    ],
+    "accept": []
+   },
+   {
+    "wallId": "E",
+    "label": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "finish": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "objects": [
+     {
+      "objectId": "obj_desk",
+      "kindKey": "desk",
+      "category": "furniture",
+      "inQuestion": false,
+      "decided": true,
+      "name": {
+       "value": {
+        "en": "desk"
+       },
+       "stated": {
+        "en": "desk"
+       },
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": {
+        "en": "wooden desk with three drawers"
+       },
+       "stated": {
+        "en": "wooden desk with three drawers"
+       },
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": "E",
+       "stated": "E",
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": "2",
+       "stated": "2",
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     }
+    ],
+    "accept": []
+   },
+   {
+    "wallId": "S",
+    "label": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "finish": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "objects": [],
+    "accept": []
+   },
+   {
+    "wallId": "W",
+    "label": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "finish": {
+     "value": null,
+     "stated": null,
+     "origin": "unknown",
+     "differsFromStory": false
+    },
+    "objects": [
+     {
+      "objectId": "obj_air_conditioner",
+      "kindKey": "air_conditioner",
+      "category": "fixture",
+      "inQuestion": false,
+      "decided": true,
+      "name": {
+       "value": {
+        "en": "air conditioner"
+       },
+       "stated": {
+        "en": "air conditioner"
+       },
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": "W",
+       "stated": "W",
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": "1",
+       "stated": "1",
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     },
+     {
+      "objectId": "obj_bed",
+      "kindKey": "bed",
+      "category": "furniture",
+      "inQuestion": false,
+      "decided": true,
+      "name": {
+       "value": {
+        "en": "bed"
+       },
+       "stated": {
+        "en": "bed"
+       },
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "colour": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "look": {
+       "value": {
+        "en": "light wood single bed"
+       },
+       "stated": {
+        "en": "light wood single bed"
+       },
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "wall": {
+       "value": "W",
+       "stated": "W",
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "order": {
+       "value": "2",
+       "stated": "2",
+       "origin": "design",
+       "differsFromStory": false
+      },
+      "slot": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      },
+      "mount": {
+       "value": null,
+       "stated": null,
+       "origin": "unknown",
+       "differsFromStory": false
+      }
+     }
+    ],
+    "accept": []
+   }
+  ],
+  "unplaced": [],
+  "constraints": [
+   {
+    "constraintId": "cnt_air_conditioner",
+    "type": "count",
+    "stated": {
+     "value": {
+      "en": "exactly 1: air_conditioner"
+     },
+     "stated": {
+      "en": "exactly 1: air_conditioner"
+     },
+     "origin": "design",
+     "differsFromStory": false
+    },
+    "kindKey": "air_conditioner",
+    "equals": 1,
+    "listed": 1
+   }
+  ],
+  "questions": [],
+  "counts": {
+   "window": 1,
+   "nightstand": 1,
+   "door": 1,
+   "air_conditioner": 1,
+   "bed": 1,
+   "desk": 1
+  },
+  "blocking": [],
+  "approvable": false
+ },
+ "list": {
+  "records": [
+   {
+    "roomKey": "room_l_narin_studio_apartment_9ccc66",
+    "state": "ready",
+    "name": {
+     "value": null,
+     "stated": {
+      "en": "room_l_narin_studio_apartment_9ccc66"
+     },
+     "origin": "suggested",
+     "differsFromStory": false
+    },
+    "approved": null,
+    "pending": 1
+   }
+  ],
+  "rooms": [
+   {
+    "envId": "env_x",
+    "roomId": "room_x",
+    "name": null,
+    "currentVersion": 3
+   }
+  ]
+ }
+}
