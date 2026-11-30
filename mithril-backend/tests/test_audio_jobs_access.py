@@ -27,7 +27,7 @@ from app.models.job import AudioEmbedJobSubmitRequest, AudioExportJobSubmitReque
 from app.workers.handlers import audio_embed_generation as embed_worker
 from app.workers.handlers import audio_export_generation as export_worker
 
-PROJECTS = {"p1": {"ownerId": "u1"}, "p2": {"ownerId": "u2"}, "legacy": {"ownerId": ""}}
+PROJECTS = {"p1": {"ownerId": "u1"}, "p2": {"ownerId": "u2"}, "legacy": {"ownerId": ""}, "px": {"ownerId": "x"}}
 ADMINS = {"a1"}
 OWNER = SimpleNamespace(uid="u1", role=None)
 OTHER = SimpleNamespace(uid="u2", role="user")
@@ -109,6 +109,11 @@ async def refused(call, code=403):
     ("projects/p1/audio/x.mp3", ("project", "p1")),
     ("mithril/p1/videos/c1.mp4", ("project", "p1")),
     ("images/p1/a.png", ("project", "p1")),
+    ("backgrounds/p1/bg/front.png", ("project", "p1")),
+    ("props/p1/a.png", ("project", "p1")),
+    ("refs/p1/a.png", ("project", "p1")),
+    ("rc3/p1/a.json", ("project", "p1")),
+    ("story-adaptation/p1/a.json", ("project", "p1")),
     ("video-splitter/p1/a.mp4", ("project", "p1")),
     ("mithril/rc3/p1/x.mp4", ("project", "p1")),
     ("mithril/story-splitter/inputs/p1/x.txt", ("project", "p1")),
@@ -119,6 +124,15 @@ async def refused(call, code=403):
     ("voice-bible/projects/p1/x.mp3", ("project", "p1")),
     ("tools/anime-bg/s/t/x.mp4", ("signed-in", None)),
     ("tools/anime-bg/s", ("admin", None)),
+    ("tools/anime-bg/s/x.mp4", ("signed-in", None)),
+    ("tools/other/s/x.mp4", ("admin", None)),
+    ("rc3-bible/series/p1/x.json", ("admin", None)),
+    ("elsewhere/projects/p1/x.json", ("admin", None)),
+    ("rc3-bible/projects", ("invalid", None)),
+    ("voice-bible/projects", ("invalid", None)),
+    ("mithril/story-splitter/inputs", ("invalid", None)),
+    ("mithril/eval/frames", ("invalid", None)),
+    ("mithril/temp/video-frames", ("invalid", None)),
     ("sora_1_mine.mp4", ("video-file", "sora_1_mine.mp4")),
     ("notes.txt", ("admin", None)),
     ("mithril/temp/x.mp4", ("admin", None)),
@@ -166,6 +180,46 @@ async def test_a_file_with_no_job_is_looked_up_once_and_an_admin_needs_no_job_lo
     assert world.job_reads == []
 
 
+def test_the_refusal_carries_one_of_two_fixed_texts():
+    assert str(keys.AudioJobRefused()) == "This job names a project or file its user may not use"
+    assert str(keys.AudioJobRefused(invalid=True)) == "The dialogue hash is malformed"
+    assert keys.AudioJobRefused(invalid=True).invalid is True and keys.AudioJobRefused().invalid is False
+
+
+class _Query:
+    """A Firestore stand-in that records the query and returns its documents unfiltered."""
+
+    def __init__(self, calls, docs):
+        self.calls, self.docs = calls, docs
+
+    def collection(self, name):
+        self.calls.append(("collection", name))
+        return self
+
+    def where(self, *, filter):
+        self.calls.append(("where", filter.field_path, filter.op_string, filter.value))
+        return self
+
+    async def get(self):
+        return [SimpleNamespace(to_dict=lambda d=d: d) for d in self.docs]
+
+
+@pytest.mark.asyncio
+async def test_projects_of_video_file_asks_job_queue_by_exact_file_name(monkeypatch):
+    import app.services.firestore as firestore
+
+    calls = []
+    docs = [
+        {"s3_file_name": "sora_1_mine.mp4", "project_id": "p1"},
+        {"s3_file_name": "sora_1_mine.mp4", "project_id": "p3"},
+        {"s3_file_name": "SORA_1_MINE.mp4", "project_id": "p2"},  # a store that matched loosely: dropped here
+        None,  # a document with no data
+    ]
+    monkeypatch.setattr(firestore, "get_db", lambda: _Query(calls, docs))
+    assert await keys.projects_of_video_file("sora_1_mine.mp4") == ["p1", "p3"]
+    assert calls == [("collection", "job_queue"), ("where", "s3_file_name", "==", "sora_1_mine.mp4")]
+
+
 # --- the export submit route ---------------------------------------------------------------------------------------
 
 
@@ -203,7 +257,8 @@ async def test_an_admin_exports_any_project(world):
 
 @pytest.mark.asyncio
 async def test_more_than_200_clips_is_a_400_before_any_lookup(world):
-    await refused(export_route.submit_audio_export_job(export_request("p1", *([MINE] * 201)), OWNER), 400)
+    detail = await refused(export_route.submit_audio_export_job(export_request("p1", *([MINE] * 201)), OWNER), 400)
+    assert detail == "At most 200 clips per export"
     assert world.reads == [] and world.created == []
     await export_route.submit_audio_export_job(export_request("p1", *([MINE] * 200)), OWNER)
     assert world.created == [("p1", "u1")]
@@ -313,6 +368,29 @@ async def test_the_export_worker_reads_nothing_for_a_job_its_user_may_not_read(w
     assert result["status"] == "failed" and state.downloads == []
     status, fields = state.statuses[-1]
     assert status == JobStatus.FAILED and fields["error_message"] == "This job names a project or file its user may not use"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("project_id", ["p1", "px", "legacy"])
+async def test_a_job_with_no_user_is_nobody_s_in_both_workers(world, monkeypatch, project_id):
+    state = SimpleNamespace(updates=[], statuses=[], downloads=[])
+
+    async def download(key, path):
+        state.downloads.append(key)
+
+    export_job = SimpleNamespace(id="j1", user_id=None, project_id=project_id, cancellation_requested=False,
+                                 audio_export_clips=[{"sceneIndex": 0, "clipIndex": 0, "videoS3FileName": f"mithril/{project_id}/v.mp4"}])
+    worker_world(monkeypatch, export_worker, export_job, state)
+    monkeypatch.setattr(export_worker, "_download_s3_object", download)
+    assert (await export_worker.process_audio_export_generation("j1", "w1"))["status"] == "failed"
+    embed_job = SimpleNamespace(id="j2", user_id=None, project_id=project_id, cancellation_requested=False,
+                                audio_embed_video_s3_file_name=f"mithril/{project_id}/v.mp4", audio_embed_cached_audio_s3_key=None,
+                                audio_embed_dialogue_hash=HASH, audio_embed_prewarm_only=False,
+                                audio_embed_scene_index=0, audio_embed_clip_index=0, audio_embed_variant="A")
+    worker_world(monkeypatch, embed_worker, embed_job, state)
+    monkeypatch.setattr(embed_worker, "download_s3_object", download)
+    assert (await embed_worker.process_audio_embed_generation("j2", "w1"))["status"] == "failed"
+    assert state.downloads == []
 
 
 @pytest.mark.asyncio
