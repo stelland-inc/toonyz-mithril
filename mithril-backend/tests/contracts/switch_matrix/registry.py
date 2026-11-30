@@ -136,6 +136,9 @@ SWITCHES: tuple[S, ...] = (
     # Stream F1, adaptation fidelity: stored source-check data only, no provider request.
     S("rc4_adaptation_rules_enabled", "F1", "F1-02: deterministic adaptation findings in sourceChecks",
       needs=("rc3_source_checks_enabled",)),
+    # Stream A, M1 (on feat/rc4-m1-identity-foundation): the U3 binding writer, which keeps a run's textBinding/v1
+    # sub-document and changes no request sent to a model.
+    S("rc3_source_binding_enabled", "A", "M1 U3: binds a new run to its original text (textBinding/v1)"),
 )
 
 
@@ -188,6 +191,7 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc3_series_voices_enabled",
     "rc3_shot_budget_enabled",
     "rc3_sound_bed_enabled",
+    "rc3_source_binding_enabled",
     "rc3_source_checks_enabled",
     "rc3_span_tagging_enabled",
     "rc3_staging_guard_enabled",
