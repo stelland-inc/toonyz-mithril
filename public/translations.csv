@@ -3240,6 +3240,8 @@ rc3_sheets_create,설정화 준비,,Prepare sheets,,,,,,
 rc3_sheets_creating,준비 중…,,Preparing…,,,,,,
 rc3_sheets_draw,그리기,,Draw
 rc3_sheets_redraw,다시 그리기,,Redraw
+rc3_sheets_draw_new,새로 그리기,,Draw new
+rc3_sheets_no_style_hint,아트 스타일이 정해지지 않아 사진처럼 그려질 수 있습니다. 위 ‘화풍 기준’에 기준 이미지를 올려 주세요.,,"No art style is set, so drawings may look like photos. Upload reference images under “Art style” above."
 rc3_sheets_drawing,그리는 중…,,Drawing…
 rc3_sheets_characters,캐릭터,,Characters
 rc3_sheets_backgrounds,배경,,Places,,,,,,
@@ -3306,6 +3308,21 @@ rc3_script_edit_text,문장,,Text
 rc3_script_edit_speaker,화자,,Speaker
 rc3_script_edit_speaker_placeholder,화자를 선택하세요,,Select a speaker
 rc3_script_edit_reason,수정 이유 (선택),,Reason (optional)
+rc3_correction_chips_label,수정 이유 유형,,Type of correction
+rc3_correction_cat_event_missing,사건 누락,,Event missing
+rc3_correction_cat_promise_terms_missing,약속 내용 누락,,Promise terms missing
+rc3_correction_cat_cause_missing,원인 누락,,Cause missing
+rc3_correction_cat_order_wrong,순서 오류,,Wrong order
+rc3_correction_cat_place_time_merged,장소·시간 혼동,,Places or times merged
+rc3_correction_cat_speaker_wrong,화자 오류,,Wrong speaker
+rc3_correction_cat_spoken_line_in_action,대사가 행동 속에 있음,,Spoken line inside an action
+rc3_correction_cat_speech_level_wrong,존댓말·반말 오류,,Wrong speech level
+rc3_correction_cat_voice_off,말투·성격 불일치,,Doesn't sound like the character
+rc3_correction_cat_tone_shifted,감정·분위기 변화,,Tone changed
+rc3_correction_cat_invented,원작에 없는 내용,,Not in the source
+rc3_correction_cat_too_long,너무 김,,Too long
+rc3_correction_cat_wording,표현 다듬기,,Wording only
+rc3_correction_cat_other,기타,,Other
 rc3_script_edit_button,수정,,Edit
 rc3_script_edit_save,저장,,Save
 rc3_script_edit_saving,저장 중…,,Saving…

@@ -339,7 +339,7 @@ class GeminiImageProvider(ImageProvider):
                                 logger.info(f"[GEMINI-IMAGE] ✓✓✓ Image extracted successfully: {len(image_bytes)} bytes")
                                 log_ai_call(
                                     stage=getattr(request, "stage", "image_generation"),
-                                    prompt_version=ACTIVE_IMAGE_PROMPT.version,
+                                    prompt_version=request.prompt_version or ACTIVE_IMAGE_PROMPT.version,
                                     model=model_name,
                                     latency_ms=_latency_ms,
                                     status="success",

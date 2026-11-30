@@ -368,10 +368,14 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         "voiceStages": settings.rc3_voice_bible_enabled and settings.rc3_voice_stages_enabled,
         "progress": settings.rc3_progress_enabled,
         "seriesAssets": settings.rc3_series_assets_enabled,
+        # #1071: a sheet redraw after a text change edits the current picture.
+        "sheetEditRedraw": settings.rc3_sheet_edit_redraw_enabled,
         "voiceDelivery": settings.rc3_voice_delivery_enabled,
         "stateReview": _state_review_config(settings),
         # #1059: the advisory meaning review beside the script approval.
         "semanticReview": settings.rc3_semantic_review_enabled,
+        # #1072: the script editor offers correction-category chips.
+        "correctionSignals": settings.rc3_correction_signals_enabled,
         # R-1: the storyboard offers "redraw from here, in order" only where frames are drawn in order.
         "sequentialKeyframes": settings.rc3_sequential_keyframes_enabled,
         # R-2: a redraw is sent its neighbours, so the page holds a redraw while a neighbour is being drawn.

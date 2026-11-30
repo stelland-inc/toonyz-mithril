@@ -203,6 +203,9 @@ class Settings(BaseSettings):
     # (``rc3_semantic_review``), and the script step shows the findings beside the approval. Advisory: nothing
     # downstream reads them. A paid call, in no quality profile. Default OFF.
     rc3_semantic_review_enabled: bool = False
+    # #1072: a PD may tag a script edit with a correction category (a chip beside the reason). With it off, chips are
+    # not shown, a `category` in an edit request is dropped, and stored edit records are as before. In no profile.
+    rc3_correction_signals_enabled: bool = False
     # Its own provider and model, apart from the script writer's. gemini or anthropic only; any other fails the review.
     rc3_semantic_review_llm_provider: str = "gemini"
     rc3_semantic_review_llm_model: str = "gemini-3.8-flash"
@@ -503,6 +506,10 @@ class Settings(BaseSettings):
     # still fails closed. Nothing in production stamps a graph yet. Worker processes only: the API never
     # runs it. In no quality profile. Step 4's blocking plan does not need it (``rc3_blocking._engine``).
     rc3_state_v2_readers_enabled: bool = False
+    # #1071: a character or item sheet redraw after a text change edits the current picture (``edit_image``)
+    # instead of drawing from text alone, and every such draw carries the project style. Off: job creation
+    # drops the edit fields and the page sends none. In no quality profile.
+    rc3_sheet_edit_redraw_enabled: bool = False
     # RC4 E1 P1b (D5 (c); owner decisions P1b-Q1 to Q5): the production door fix. Each scene staged on the v1 path
     # (gate off, or constrained without v4) is stamped ``{"doorModel": "v2"}`` before it is checked, and for a graph
     # with that stamp ``open``/``close`` honour ``to`` ("ajar" is real) and ALREADY_* fires only when nothing changes;

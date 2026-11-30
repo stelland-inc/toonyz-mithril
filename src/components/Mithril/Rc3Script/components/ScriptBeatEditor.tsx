@@ -4,13 +4,15 @@ import { useEffect, useRef, useState } from "react";
 import { canSpeak, entityLabels, spellId } from "../utils/entityLabels";
 import { variantWord } from "./variantWord";
 import { PencilLine, RotateCcw } from "lucide-react";
-import { Button, Field, Input, NativeSelect, Textarea, cn } from "@/ui";
+import { Button, Field, FilterTabs, Input, NativeSelect, Textarea, cn } from "@/ui";
 import { Disclosure, FormActions, UnsavedNote } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
 import type { IdConverterEntity, Rc3Run, Rc3ScriptEdit } from "../../services/firestore/types";
 import { useRc3ScriptEdit } from "../hooks/useRc3ScriptEdit";
+import { useRc3Config } from "@/lib/rc3/useRc3Config";
+import { RC3_CORRECTION_CATEGORIES, RC3_CORRECTION_CHIPS_LABEL_KEY } from "@/lib/rc3/correctionCategories";
 import { placeNames, sceneSlug, scenesOf, type ScreenplayBeat as Beat } from "../utils/screenplay";
 
 /**
@@ -84,6 +86,7 @@ export function ScriptBeatEditor({
   glossary = null,
 }: ScriptBeatEditorProps) {
   const { t } = useLanguage();
+  const correctionSignals = useRc3Config()?.correctionSignals === true;
   const { save, reset, pending, errorCodes, errorBeatId, conflict, clearError } = useRc3ScriptEdit({
     projectId,
     runId: run.id,
@@ -93,6 +96,8 @@ export function ScriptBeatEditor({
   const [draftText, setDraftText] = useState("");
   const [draftSpeaker, setDraftSpeaker] = useState("");
   const [draftReason, setDraftReason] = useState("");
+  // #1072: at most one chip; none by default.
+  const [draftCategory, setDraftCategory] = useState<string | null>(null);
   const [confirmingReset, setConfirmingReset] = useState(false);
   const beatRefs = useRef(new Map<string, HTMLLIElement>());
   const rows = variant === "rows";
@@ -132,6 +137,7 @@ export function ScriptBeatEditor({
     setDraftText(beat.text);
     setDraftSpeaker(speakerOf(beat));
     setDraftReason("");
+    setDraftCategory(null);
   };
 
   // #1030 R8: opened once per request; a beat the script no longer has just clears it.
@@ -150,7 +156,7 @@ export function ScriptBeatEditor({
   }, [openBeatId, run.script, onOpenDone]);
 
   const handleSave = async (beat: Beat) => {
-    const input: { text?: string; speaker?: string; reason?: string } = {};
+    const input: { text?: string; speaker?: string; reason?: string; category?: string } = {};
     if (draftText !== beat.text) input.text = draftText;
     if (beat.kind === "dialogue" && draftSpeaker && draftSpeaker !== speakerOf(beat)) input.speaker = draftSpeaker;
     if (Object.keys(input).length === 0) {
@@ -158,6 +164,7 @@ export function ScriptBeatEditor({
       return;
     }
     if (draftReason.trim()) input.reason = draftReason.trim();
+    if (correctionSignals && draftCategory) input.category = draftCategory;
     const result = await save(beat.beat_id, input);
     if (result.success) setEditingId(null);
   };
@@ -194,6 +201,11 @@ export function ScriptBeatEditor({
   };
 
   const edits = run.edits ?? [];
+  // #1072: a stored category the page no longer lists (or an older one) shows as its raw ID, never as nothing.
+  const correctionLabel = (id: string): string => {
+    const known = RC3_CORRECTION_CATEGORIES.find((c) => c.id === id);
+    return known ? t(known.key) : id;
+  };
   const places = placeNames(glossary);
   const sectionTitle =
     "flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-subtle after:h-px after:flex-1 after:bg-line after:content-['']";
@@ -278,6 +290,16 @@ export function ScriptBeatEditor({
               onChange={(e) => setDraftReason(e.target.value)}
             />
           </Field>
+          {correctionSignals && (
+            <FilterTabs
+              size="sm"
+              className="md:col-span-2"
+              label={t(RC3_CORRECTION_CHIPS_LABEL_KEY)}
+              items={RC3_CORRECTION_CATEGORIES.map((c) => ({ value: c.id as string, label: t(c.key) }))}
+              value={draftCategory ?? ""}
+              onChange={(id) => setDraftCategory((current) => (current === id ? null : id))}
+            />
+          )}
         </div>
         <div
           className={cn(
@@ -422,6 +444,7 @@ export function ScriptBeatEditor({
             {edit.reason ? (
               <span className="text-ink-subtle"> · {interpolate(t("rc3_script_edit_log_reason"), { reason: edit.reason })}</span>
             ) : null}
+            {edit.category ? <span className="text-ink-subtle"> · {correctionLabel(edit.category)}</span> : null}
           </li>
         ))}
       </ul>

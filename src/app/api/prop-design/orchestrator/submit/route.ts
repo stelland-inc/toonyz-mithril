@@ -38,6 +38,24 @@ interface PropDesignSubmitRequest {
   identityAnchorImages?: string[]; // Canonical sheet(s) of this character (base64 or URL)
   aspectRatio?: "16:9" | "9:16" | "1:1";
   apiKey?: string;
+  /** #1071: edit this picture from the text change instead of drawing from the prompt alone. */
+  editBase?: { url: string; before: string; after: string };
+  /** #1071: the project style an edit names. */
+  styleText?: string;
+}
+
+const isText = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
+
+/** An https picture and both texts. Which hosts may be fetched is the worker's allowlist (`download_image`). */
+function isEditBase(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  const { url, before, after } = value as Record<string, unknown>;
+  if (!isText(url) || !isText(before) || !isText(after)) return false;
+  try {
+    return new URL(url).protocol === "https:";
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -96,6 +114,14 @@ export async function POST(request: NextRequest) {
     }
 
     const body: PropDesignSubmitRequest = await request.json();
+
+    // Before any upload: a bad edit request goes nowhere.
+    if (body.editBase !== undefined && !isEditBase(body.editBase)) {
+      return NextResponse.json(
+        { error: "editBase needs an https url and the before and after text" },
+        { status: 400 }
+      );
+    }
 
     const styleProfile = await getStyleProfile(body.projectId);
     const anchorUrls: string[] = styleProfile?.anchors ?? [];
@@ -185,6 +211,12 @@ export async function POST(request: NextRequest) {
         max_style_retries: 2,
         aspect_ratio: body.aspectRatio || "1:1",
         api_key: body.apiKey,
+        ...(body.editBase && {
+          edit_base_url: body.editBase.url,
+          edit_before: body.editBase.before,
+          edit_after: body.editBase.after,
+        }),
+        ...(body.styleText && { style_text: body.styleText }),
       }),
     });
 

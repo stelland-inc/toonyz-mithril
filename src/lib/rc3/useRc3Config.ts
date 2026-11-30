@@ -48,6 +48,8 @@ export interface Rc3ServerConfig {
   perShotCurrency?: boolean;
   /** Audit P2.5: the sheets step offers sheets other episodes of the series drew. */
   seriesAssets?: boolean;
+  /** #1071: a character or item redraw after a text change edits the current picture. */
+  sheetEditRedraw?: boolean;
   /** Audit P1.4: place sets: record, plates by wall, people checks (rc3.v2). */
   placeSets?: boolean;
   /** Audit P1.5: the speech-first duration planner; speed stays 1x (rc3.v2). */
@@ -62,6 +64,8 @@ export interface Rc3ServerConfig {
   stateReview?: { enabled: boolean; accept: boolean; notAcceptable: string[] };
   /** #1059: the advisory meaning review beside the script approval. */
   semanticReview?: boolean;
+  /** #1072: the script editor offers correction-category chips (the server keeps and checks the choice). */
+  correctionSignals?: boolean;
   /** R-1: frames are drawn in order within a scene, so "redraw from here, in order" is offered. */
   sequentialKeyframes?: boolean;
   /** R-2: a redraw is sent its scene neighbours, so it waits while a neighbour is being drawn. */

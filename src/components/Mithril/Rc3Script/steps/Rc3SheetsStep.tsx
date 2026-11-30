@@ -65,6 +65,7 @@ export default function Rc3SheetsStep() {
   const up = useRc3Upstream(step.projectId, step.enabled, 3, step.rc3Selection, step.sourceState);
   const sheets = useRc3Sheets(step.enabled ? step.projectId : null, up.run);
   const style = useRc3StyleProfile(step.enabled ? step.projectId : null);
+  const hasStyleImages = (style.profile?.anchors?.length ?? 0) > 0;
   const reading = usePromptReadingTranslation(step.enabled ? step.projectId : null);
   const [showOriginal, setShowOriginal] = useState(false);
   // The open tab (characters, places, props) and the entry open in each; the first until the PD picks.
@@ -483,14 +484,27 @@ export default function Rc3SheetsStep() {
                             </code>
                           </details>
                         </div>
-                        <Button
-                          className="gap-2"
-                          disabled={!row.docId || generating}
-                          onClick={() => void sheets.draw(row, identityOn ? identity.forDraw : undefined)}
-                        >
-                          {generating && <Loader2 className="h-4 w-4 animate-spin" />}
-                          {generating ? t('rc3_sheets_drawing') : t(drawActionKey(row))}
-                        </Button>
+                        {/* #1071: one group, so the header's space-between keeps Draw new next to Redraw. */}
+                        <div className="flex shrink-0 flex-wrap items-center gap-2">
+                          {row.kind !== 'background' && sheets.nextDrawing(row, shownIdentity).edit && (
+                            // #1071 (S8): the main button edits the current picture; this one draws from scratch.
+                            <UiButton
+                              variant="secondary"
+                              disabled={!row.docId || generating}
+                              onClick={() => void sheets.draw(row, identityOn ? identity.forDraw : undefined, { fresh: true })}
+                            >
+                              {t('rc3_sheets_draw_new')}
+                            </UiButton>
+                          )}
+                          <Button
+                            className="gap-2"
+                            disabled={!row.docId || generating}
+                            onClick={() => void sheets.draw(row, identityOn ? identity.forDraw : undefined)}
+                          >
+                            {generating && <Loader2 className="h-4 w-4 animate-spin" />}
+                            {generating ? t('rc3_sheets_drawing') : t(drawActionKey(row))}
+                          </Button>
+                        </div>
                       </header>
                       {row.imageRef && up.direction && (() => {
                         // #1027 S16: what a redraw would send back to be drawn or rendered again.
@@ -591,6 +605,13 @@ export default function Rc3SheetsStep() {
                               />
                             ) : null;
                           })()}
+                          {config?.sheetEditRedraw && row.kind !== 'background' && !sheets.styleText && !hasStyleImages && !row.imageRef && (
+                            // #1071 (D4): suggested, never required: Draw stays enabled. Style images saved in the
+                            // panel above also set the style (every draw sends them), so they clear the hint too.
+                            <p className="text-xs leading-relaxed text-status-draft" data-testid={`sheet-no-style-${row.id}`}>
+                              {t('rc3_sheets_no_style_hint')}
+                            </p>
+                          )}
                           <SheetEditArea
                             row={row}
                             actions={sheets}
