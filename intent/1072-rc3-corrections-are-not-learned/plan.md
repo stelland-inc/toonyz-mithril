@@ -183,7 +183,9 @@ After each backend step: the touched tests and `.venv/bin/ruff check app scripts
 
 11. **Export** (O5). `export.py`:
     - For each `accepted` rule, and each correction in its category from a project in `consent.yaml`, it finds or
-      creates the draft case `eval/data/rc3/<projectId>_<runId[:8]>/`, using #1073's `case.py` model.
+      creates the draft case `eval/data/rc3/<projectId>_<runId[:8]>/`, using #1073's `case.py` model. A new case is
+      created through #1073's `draft_case --from-run` logic, so it gets `source.txt`, `glossary.json` and
+      `paragraph_split` (#1073 S10, S11).
     - It adds the model's line to `must_not`, and for `speech_level_wrong` / `voice_off` adds the PD's line as a
       `characters` note. Each item is tagged with the rule ID, and `draft: true` is kept.
 
