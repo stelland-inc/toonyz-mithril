@@ -1,0 +1,21 @@
+# X-E acceptance A1 (assurance A): reproduce M1-5's recorded full undo campaign of 2026-11-27 17:47-18:02
+# (toonyz-mithril-m1-5 .../phase-end/review-5.7-fix/undo/results.json): 1,039 of 1,075 mutants killed, 36 survived,
+# 0 not written, 0 guard kills. Module c002fc8b..., tests 75f3b3cd..., committed as f0004be8 on feat/rc4-m1-5-import
+# (= e258687e plus the two files). Read only through `git archive f0004be8`.
+#
+# The same tests, seed, pytest arguments, message call and guard limits as full_undo_m15.py / _guarded.py.
+# This is an acceptance target, not an entry of the critical-module inventory.
+
+[target]
+name = "m1-5-import (X-E acceptance A1)"
+backend_dir = "mithril-backend"
+module = "app/core/rc3_step3_import.py"
+tests = ["tests/test_rc3_step3_import.py"]
+message_calls = [{name = "ImportRefused", nargs = 2, arg = 1}]
+seed = 0
+pytest_args = ["-x", "-q", "-p", "no:cacheprovider"]
+
+[guard]
+mem_cap_mb = 1536
+timeout_s = 60
+poll_s = 0.1

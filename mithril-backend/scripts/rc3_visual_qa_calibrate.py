@@ -11,6 +11,9 @@ No provider calls, no spend. Two steps:
           kind is ready to block (at least 50 items and kappa >= 0.6).
           With --save (audit P2.3), store the result: with RC3_QA_CALIBRATION_ENABLED a redraw
           kind acts only once this record marks it ready.
+          D-03: the record is stamped with the model and prompt version that answered the labelled
+          rows (columns check_model, prompt_id, prompt_version). --save refuses rows that mix
+          versions or do not say, and the worker uses a record only for the same model and prompt.
 
 Export with --append to add another storyboard's rows to the same sheet (about 50 frames per
 kind). The `image` column links the frame or clip the PD labels.
@@ -32,7 +35,10 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from app.core import rc3_visual_qa  # noqa: E402
 
-COLUMNS = ["media", "shot_id", "id", "kind", "question", "expected", "answer", "seen", "model", "pd", "image"]
+COLUMNS = ["media", "shot_id", "id", "kind", "question", "expected", "answer", "seen", "model", "pd", "image",
+           *rc3_visual_qa.CALIBRATION_STAMP_COLUMNS]
+# D-03: exit code of ``score --save`` when the labelled rows cannot be stamped; nothing is written.
+REFUSED = 2
 
 
 def rows_from(frames: list[dict[str, Any]], clips: list[dict[str, Any]]) -> list[dict[str, str]]:
@@ -46,11 +52,13 @@ def rows_from(frames: list[dict[str, Any]], clips: list[dict[str, Any]]) -> list
     return out
 
 
-def calibration_doc(scores: dict[str, dict[str, Any]], source: str) -> dict[str, Any]:
+def calibration_doc(scores: dict[str, dict[str, Any]], source: str, stamp: dict[str, str]) -> dict[str, Any]:
     from datetime import UTC, datetime
 
     return {
         "kinds": scores,
+        # D-03: the model and prompt version these labels calibrated (``rc3_visual_qa.calibration_mismatch``).
+        "stamp": dict(stamp),
         "minItems": rc3_visual_qa.CALIBRATION_MIN_ITEMS,
         "kappaReady": rc3_visual_qa.KAPPA_READY,
         "source": source,
@@ -89,10 +97,18 @@ def score(path: str, save: bool = False) -> int:
         rows = list(csv.DictReader(f))
     scores = rc3_visual_qa.score_rows(rows)
     print(report(scores))
+    stamp, reason = rc3_visual_qa.calibration_stamp(rows)
+    # The table stays the only thing on stdout; the stamp line goes to stderr.
+    print(f"calibrated: {stamp['model']}, {stamp['promptId']} {stamp['promptVersion']}" if stamp
+          else f"not stamped: {reason}", file=sys.stderr)
     if save:
+        if stamp is None:
+            print("refused: nothing saved; a calibration must say which model and prompt version it measured",
+                  file=sys.stderr)
+            return REFUSED
         from app.services.firestore import get_rc3_run_service
 
-        asyncio.run(get_rc3_run_service().set_qa_calibration(calibration_doc(scores, Path(path).name)))
+        asyncio.run(get_rc3_run_service().set_qa_calibration(calibration_doc(scores, Path(path).name, stamp)))
         print("saved: rc3Calibration/visualQa")
     return 0
 
