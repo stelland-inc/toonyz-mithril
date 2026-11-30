@@ -16,6 +16,7 @@ from app.services import rc3_bible_room_store as store
 from tests.rc3_bible_fake_firestore import FakeDocRef, FakeFirestore, FakeSnapshot
 from tests.test_rc3_bible_room_store import (  # noqa: F401 (configured_allowlist is an autouse fixture)
     AT,
+    CLIENT,
     KEY,
     OPS,
     OPTED_IN,
@@ -42,11 +43,11 @@ async def refusal(coro):
 async def test_every_refusal_has_its_status_and_names_its_code_first():
     s = on()
     cases = [
-        (s.submit("projects/a/b", KEY, "create", by=OWNER, at=AT, request_id="req_00001", args={}), 422, "ROOT"),
-        (s.submit(ROOT, "kitchen", "create", by=OWNER, at=AT, request_id="req_00001", args={}), 422, "ROOM_KEY"),
-        (s.submit(ROOT, KEY, "delete", by=OWNER, at=AT, request_id="req_00001", args={}), 422, "ACTION"),
-        (s.submit(ROOT, KEY, "create", by=OWNER, at=AT, request_id="short", args={}), 422, "REQUEST_ID"),
-        (s.submit(ROOT, KEY, "create", by=OWNER, at=AT, request_id="req_00001", args=[]), 422, "ARGS"),
+        (s.submit("projects/a/b", KEY, "create", by=OWNER, at=AT, client=CLIENT, request_id="req_00001", args={}), 422, "ROOT"),
+        (s.submit(ROOT, "kitchen", "create", by=OWNER, at=AT, client=CLIENT, request_id="req_00001", args={}), 422, "ROOM_KEY"),
+        (s.submit(ROOT, KEY, "delete", by=OWNER, at=AT, client=CLIENT, request_id="req_00001", args={}), 422, "ACTION"),
+        (s.submit(ROOT, KEY, "create", by=OWNER, at=AT, client=CLIENT, request_id="short", args={}), 422, "REQUEST_ID"),
+        (s.submit(ROOT, KEY, "create", by=OWNER, at=AT, client=CLIENT, request_id="req_00001", args=[]), 422, "ARGS"),
         (submit(s, "change", {"ops": RENAME, "decisions": 0, "reason": "x"}, "req_00001"), 404, "NO_RECORD"),
         (submit(s, "create", {"ops": [], "reason": "x"}, "req_00002"), 422, "OPS"),
     ]
@@ -65,13 +66,45 @@ async def test_every_refusal_has_its_status_and_names_its_code_first():
 async def test_the_request_document_and_the_result_name_what_was_decided():
     db = FakeFirestore(existing_docs())
     args = {"ops": OPS[:2], "reason": "x"}
-    made = await on(db).submit(ROOT, KEY, "create", by=OWNER, at=AT, request_id="req_create_1", args=args)
+    made = await on(db).submit(ROOT, KEY, "create", by=OWNER, at=AT, client=CLIENT, request_id="req_create_1", args=args)
     assert made == {"decision": 1, "decisions": 1, "approved": None, "pending": 1, "replayed": False,
                     "written": [BASE, f"{BASE}/versions/1", f"{BASE}/decisions/1", f"{BASE}/requests/req_create_1"]}
     assert db.docs[f"{BASE}/requests/req_create_1"] == {
         "requestId": "req_create_1", "requestHash": rooms.digest({"action": "create", "args": args}), "by": OWNER,
         "at": AT, "action": "create",
-        "result": {"decision": 1, "decisions": 1, "approved": None, "pending": 1}}
+        "result": {"decision": 1, "decisions": 1, "approved": None, "pending": 1}, **CLIENT}
+
+
+@pytest.mark.asyncio
+async def test_every_document_carries_the_servers_client_and_never_the_requests():
+    """P4 (review-d M-1): head, version, decision and request documents, from the first write; args cannot set it."""
+    db = FakeFirestore(existing_docs())
+    s = on(db)
+    before = set(db.snapshot())
+    theirs = {"clientId": "client_b", "clientIdSource": "browser"}
+    await submit(s, "create", {"ops": OPS[:2], "reason": "x", **theirs, "client": theirs}, "req_create_1")
+    await submit(s, "change", {"ops": RENAME, "decisions": 1, "reason": "x", **theirs}, "req_change_1")
+    written = {p: d for p, d in db.snapshot().items() if p not in before}
+    assert sorted(written) == sorted([BASE, f"{BASE}/versions/1", f"{BASE}/decisions/1", f"{BASE}/decisions/2",
+                                      f"{BASE}/requests/req_create_1", f"{BASE}/requests/req_change_1"])
+    assert all({k: d[k] for k in store.CLIENT_FIELDS} == CLIENT for d in written.values())
+    history = await s.history(ROOT, KEY)  # read as the room rules read it: the label is the store's, not the rules'
+    assert all("clientId" not in d for d in [history["head"], *history["versions"], *history["decisions"]])
+    assert rooms.history_errors(history) == []
+    assert store.CLIENT_FIELDS == ("clientId", "clientIdSource")
+
+
+@pytest.mark.asyncio
+async def test_a_request_without_the_servers_client_is_refused_before_anything_is_read():
+    db = FakeFirestore(existing_docs())
+    for client in (None, {}, {"clientId": "internal"}, {**CLIENT, "x": "y"}, {**CLIENT, "clientId": ""},
+                   {**CLIENT, "clientId": "a b"}, {**CLIENT, "clientIdSource": 5}, {**CLIENT, "clientId": "x" * 65}):
+        err = await refusal(on(db).submit(ROOT, KEY, "create", by=OWNER, at=AT, client=client, request_id="req_00001",
+                                          args={"ops": OPS, "reason": "x"}))
+        assert (err.status, err.code) == (500, "CLIENT"), client
+    assert db.reads == 0 and db.commits == 0
+    assert store.require_client({"clientId": "x" * 64, "clientIdSource": "a:b_c-d"}) == {
+        "clientId": "x" * 64, "clientIdSource": "a:b_c-d"}
 
 
 @pytest.mark.asyncio
@@ -82,7 +115,7 @@ async def test_a_record_is_created_with_the_room_fields_it_is_given_or_their_def
     assert (content["roomType"], content["setting"], content["recurring"], content["placeIds"]) == (
         "unknown", "unknown", True, [])
     other = "room_other"
-    await s.submit(ROOT, other, "create", by=OWNER, at=AT, request_id="req_create_2",
+    await s.submit(ROOT, other, "create", by=OWNER, at=AT, client=CLIENT, request_id="req_create_2",
                    args={"ops": OPS[:1], "reason": "x", "roomType": "kitchen", "setting": "interior",
                          "recurring": False, "placeIds": ["L_KITCHEN"]})
     content = (await s.history(ROOT, other))["versions"][0]["content"]

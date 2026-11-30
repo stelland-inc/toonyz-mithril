@@ -21,7 +21,9 @@ AT = "2026-11-30T10:00:00+07:00"
 LATER = "2026-11-30T11:00:00+07:00"
 OWNER = "owner:uid_owner"
 APPROVERS = frozenset({"uid_owner"})
-REF = "k1:" + "b" * 64  # a session reference as Store A's configured_reference makes it
+REF = "k1:" + "b" * 64
+# P4: the server's client, as the route gives it (rc4_room_records.client_of)
+CLIENT = {"clientId": "internal", "clientIdSource": "server_internal_default"}  # a session reference as Store A's configured_reference makes it
 KEY = "room_test_room"
 ROOM_PATH = f"{ROOT}/environments/env_x/rooms/room_x"
 OPTED_IN = frozenset({"p1"})
@@ -65,7 +67,7 @@ def on(db=None):
 
 
 async def submit(s, action, args, request_id, by=OWNER, **extra):
-    return await s.submit(ROOT, KEY, action, by=by, at=LATER, request_id=request_id, args=args,
+    return await s.submit(ROOT, KEY, action, by=by, at=LATER, client=CLIENT, request_id=request_id, args=args,
                           **{"session_ref": REF, **extra})
 
 
@@ -78,7 +80,7 @@ def refused(code, err):
 async def test_switched_off_nothing_answers_and_nothing_is_read():
     db = FakeFirestore(existing_docs())
     off = store.RoomRecordStore(db, enabled=False)
-    for call in (off.submit(ROOT, KEY, "create", by=OWNER, at=AT, request_id="req_00001", args={"ops": OPS}),
+    for call in (off.submit(ROOT, KEY, "create", by=OWNER, at=AT, client=CLIENT, request_id="req_00001", args={"ops": OPS}),
                  off.history(ROOT, KEY), off.plan_import(ROOT, "env_x", "room_x", at=AT, opted_in=OPTED_IN)):
         with pytest.raises(store.RoomStoreRefused) as err:
             await call
@@ -173,18 +175,18 @@ async def test_a_stale_change_and_a_competing_commit_are_refused():
 async def test_series_roots_and_bad_names_are_refused():
     s = on()
     with pytest.raises(store.RoomStoreRefused) as err:
-        await s.submit("series/s1", KEY, "create", by=OWNER, at=AT, request_id="req_create_1", args={"ops": OPS})
+        await s.submit("series/s1", KEY, "create", by=OWNER, at=AT, client=CLIENT, request_id="req_create_1", args={"ops": OPS})
     assert refused("SERIES_GATE_CLOSED", err).status == 403
     assert (await s.approved_room("series/s1", KEY))["state"] == "gate_closed"
     for root, key, code in (("projects/p1/x", KEY, "ROOT"), ("projects/p1", "kitchen", "ROOM_KEY")):
         with pytest.raises(store.RoomStoreRefused) as err:
-            await s.submit(root, key, "create", by=OWNER, at=AT, request_id="req_create_1", args={})
+            await s.submit(root, key, "create", by=OWNER, at=AT, client=CLIENT, request_id="req_create_1", args={})
         refused(code, err)
     for action, request_id, args, code in (("delete", "req_00001", {}, "ACTION"), ("create", "short", {}, "REQUEST_ID"),
                                            ("create", "req_00001", [], "ARGS"),
                                            ("change", "req_00001", {"decisions": 0}, "NO_RECORD")):
         with pytest.raises(store.RoomStoreRefused) as err:
-            await s.submit(ROOT, KEY, action, by=OWNER, at=AT, request_id=request_id, args=args)
+            await s.submit(ROOT, KEY, action, by=OWNER, at=AT, client=CLIENT, request_id=request_id, args=args)
         refused(code, err)
     with pytest.raises(store.RoomStoreRefused) as err:
         await s.plan_import("series/s1", "env_x", "room_x", at=AT, opted_in=frozenset({"s1"}))
@@ -218,21 +220,21 @@ async def test_approval_needs_the_servers_allowlist_never_the_environment_owner(
     await submit(s, "create", {"ops": OPS[:2], "reason": "x"}, "req_create_1")
     # the project document names a browser-set ownerId; it decides nothing here
     with pytest.raises(store.RoomStoreRefused) as err:
-        await s.submit(ROOT, KEY, "approve", by="owner:uid_browser_set", at=LATER, request_id="req_approve_1",
+        await s.submit(ROOT, KEY, "approve", by="owner:uid_browser_set", at=LATER, client=CLIENT, request_id="req_approve_1",
                        args={"version": 1, "decisions": 1, "reason": "x"}, session_ref=REF)
     refused("NOT_APPROVER", err)
     allow(monkeypatch, "")  # no allowlist configured: the owner is on none
     with pytest.raises(store.RoomStoreRefused) as err:
-        await s.submit(ROOT, KEY, "approve", by=OWNER, at=LATER, request_id="req_approve_2",
+        await s.submit(ROOT, KEY, "approve", by=OWNER, at=LATER, client=CLIENT, request_id="req_approve_2",
                        args={"version": 1, "decisions": 1, "reason": "x"}, session_ref=REF)
     refused("NOT_APPROVER", err)
     with pytest.raises(store.RoomStoreRefused) as err:
-        await s.submit(ROOT, KEY, "approve", by="script:rc4_room_import", at=LATER, request_id="req_approve_3",
+        await s.submit(ROOT, KEY, "approve", by="script:rc4_room_import", at=LATER, client=CLIENT, request_id="req_approve_3",
                        args={"version": 1, "decisions": 1, "reason": "x"}, session_ref=REF)
     refused("NO_APPROVER", err)
     allow(monkeypatch, "uid_owner")
     with pytest.raises(store.RoomStoreRefused) as err:
-        await s.submit(ROOT, KEY, "approve", by=OWNER, at=LATER, request_id="req_approve_4",
+        await s.submit(ROOT, KEY, "approve", by=OWNER, at=LATER, client=CLIENT, request_id="req_approve_4",
                        args={"version": 1, "decisions": 1, "reason": "x"})
     refused("SESSION_REF", err)  # a decision without the session reference
     out = await submit(s, "discard", {"version": 1, "decisions": 1, "reason": "start again"}, "req_discard_1")
@@ -282,12 +284,12 @@ async def test_a_person_not_on_the_allowlist_writes_nothing_and_is_refused_befor
     s = on(db)
     for action in ("create", "change", "approve", "discard"):
         with pytest.raises(store.RoomStoreRefused) as err:
-            await s.submit(ROOT, KEY, action, by="owner:uid_browser_set", at=AT, request_id="req_00001",
+            await s.submit(ROOT, KEY, action, by="owner:uid_browser_set", at=AT, client=CLIENT, request_id="req_00001",
                            args={"ops": OPS, "reason": "x"}, session_ref=REF)
         assert refused("NOT_APPROVER", err).status == 403
     assert db.reads == 0 and db.commits == 0
     # a machine writer may create, and only suggests
-    made = await s.submit(ROOT, KEY, "create", by="script:rc4_room_import", at=AT, request_id="req_00002",
+    made = await s.submit(ROOT, KEY, "create", by="script:rc4_room_import", at=AT, client=CLIENT, request_id="req_00002",
                           args={"ops": OPS[:2], "reason": "x"})
     history = await s.history(ROOT, KEY)
     assert made["pending"] == 1 and history["versions"][0]["content"]["objects"][0]["name"]["origin"] == "suggested"

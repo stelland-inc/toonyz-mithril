@@ -44,6 +44,23 @@ ACTIONS = ("create", "change", "approve", "discard")
 _PROJECT_ROOT = re.compile(r"projects/[A-Za-z0-9_-]{1,128}")
 _REQUEST_ID = re.compile(r"[A-Za-z0-9_-]{8,128}")
 _ENV_OR_ROOM = re.compile(r"[A-Za-z0-9_-]{1,128}")
+# P4 (review-d M-1): every roomRecords document carries the client it belongs to, assigned by the server and given by the
+# caller (``client``), never read from a request's ``args``. A label from the first write; isolation by client is Phase 3.
+CLIENT_FIELDS = ("clientId", "clientIdSource")
+_CLIENT_VALUE = re.compile(r"[A-Za-z0-9_:-]{1,64}")
+
+
+def require_client(client: Any) -> dict[str, str]:
+    """The server's client of a request: exactly ``clientId`` and ``clientIdSource``, each a short label."""
+    if not (isinstance(client, dict) and set(client) == set(CLIENT_FIELDS)
+            and all(isinstance(client[k], str) and _CLIENT_VALUE.fullmatch(client[k]) for k in CLIENT_FIELDS)):
+        raise RoomStoreRefused(500, "CLIENT", "a request names the server's client: clientId and clientIdSource")
+    return dict(client)
+
+
+def _unstamped(doc: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A stored document as the room rules read it: without the client label the store adds to every document."""
+    return None if doc is None else {k: v for k, v in doc.items() if k not in CLIENT_FIELDS}
 
 
 class RoomStoreRefused(Exception):  # noqa: N818 (a refusal, not a defect)
@@ -101,7 +118,9 @@ class RoomRecordStore:
             return None
         versions = [d.to_dict() async for d in self.db.collection(f"{base}/versions").stream(transaction=transaction)]
         decisions = [d.to_dict() async for d in self.db.collection(f"{base}/decisions").stream(transaction=transaction)]
-        return {"head": head.to_dict(), "versions": sorted(versions, key=lambda d: d.get("number") or 0),
+        versions = [_unstamped(d) for d in versions]
+        decisions = [_unstamped(d) for d in decisions]
+        return {"head": _unstamped(head.to_dict()), "versions": sorted(versions, key=lambda d: d.get("number") or 0),
                 "decisions": sorted(decisions, key=lambda d: d.get("n") or 0)}
 
     async def history(self, root: str, room_key: str) -> dict[str, Any] | None:
@@ -143,15 +162,17 @@ class RoomRecordStore:
     # --- writing --------------------------------------------------------------------------------------------------
 
     async def submit(self, root: str, room_key: str, action: str, *, by: str, at: str, request_id: str,
-                     args: dict[str, Any], session_ref: str | None = None) -> dict[str, Any]:
+                     args: dict[str, Any], client: dict[str, str], session_ref: str | None = None) -> dict[str, Any]:
         """One request in one transaction. ``args`` are the request's (ops, version, decisions, reason, …); ``by``,
-        ``at`` and ``session_ref`` (AR-b's reference, from ``configured_reference``) are the server's, and the approver
-        allowlist is read here from the server's configuration. No quote
+        ``at``, ``client`` (P4: written on every document) and ``session_ref`` (AR-b's reference, from
+        ``configured_reference``) are the server's, and the approver allowlist is read here from the server's
+        configuration. No quote
         is checked here: the text a quote is checked against is not decided (D-1), so an operation with a quote is
         refused (``NO_TEXT``), as M1's store does. Returns ``{decision, decisions, replayed,
         written}``."""
         self._require_on()
         base = record_path(root, room_key)
+        client = require_client(client)
         if action not in ACTIONS:
             raise RoomStoreRefused(422, "ACTION", f"{action!r} is not a room record action")
         if not isinstance(request_id, str) or not _REQUEST_ID.fullmatch(request_id):
@@ -194,10 +215,11 @@ class RoomRecordStore:
                                     "action": action, "result": result}})
             for w in writes:
                 target = db.document(w["path"])
+                data = {**w["data"], **client}  # P4: the server's client on every document, never the request's
                 if w["op"] == "create":
-                    transaction.create(target, w["data"])
+                    transaction.create(target, data)
                 else:
-                    transaction.set(target, w["data"])
+                    transaction.set(target, data)
             return {**result, "replayed": False, "written": [w["path"] for w in writes]}
 
         try:

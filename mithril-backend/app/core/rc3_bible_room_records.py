@@ -916,6 +916,8 @@ def history_errors(history: Any) -> list[str]:
             out.append(f"versions.{number}: CONTENT")
         if errors(doc.get("content")):
             out.append(f"versions.{number}: SHAPE")
+        elif doc.get("state") == APPROVED and approval_errors(doc.get("content")):
+            out.append(f"versions.{number}: NOT_APPROVABLE")  # review-d L-1: an approved version passes the gate again
         if doc.get("state") == APPROVED and doc.get("approval") != entry.get("approval"):
             out.append(f"versions.{number}: APPROVAL")
     pending = next((n for n, s in states.items() if s == PENDING), None)

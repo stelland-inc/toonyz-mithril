@@ -39,7 +39,8 @@ class Api:
         monkeypatch.setattr(route, "get_settings", lambda: self.settings)
         monkeypatch.setattr(config, "get_settings", lambda: self.settings)  # Store A's guard reads it here
         monkeypatch.setattr(deps, "get_settings", lambda: SimpleNamespace(rc3_enabled=rc3))
-        monkeypatch.setattr(route, "_store", store_module.RoomRecordStore(self.db, enabled=enabled))
+        self.store = store_module.RoomRecordStore(self.db, enabled=enabled)
+        monkeypatch.setattr(route, "get_store", lambda: self.store)
         db = self.db
 
         class Projects:
@@ -111,8 +112,8 @@ def test_only_an_opted_in_project_and_never_the_frozen_one(monkeypatch):
     frozen = next(iter(store_module.FROZEN))
     api = Api(monkeypatch, projects=f" p2 , {frozen} ")
     assert (api.get().status_code, code(api.get())) == (403, "not_opted_in")
-    assert route.opted_in("p2") and not route.opted_in(frozen) and not route.opted_in("p1/x")
-    assert not route.opted_in(None)
+    assert route.opted_in("p2") is True
+    assert [route.opted_in(p) for p in (frozen, "p1/x", None, "p3", "")] == [False] * 5
     resp = api.client.get(BASE, params={"project_id": frozen})
     assert (resp.status_code, code(resp)) == (403, "not_opted_in")
 
@@ -155,14 +156,17 @@ def test_the_test_room_is_imported_as_suggestions_with_both_units_as_one_questio
     assert {p: d for p, d in after.items() if p in before} == before  # no existing document changed
     assert all(p.startswith(f"projects/{P}/roomRecords/{out['roomKey']}") for p in after.keys() - before.keys())
     listed = api.get().json()
-    assert listed["records"] == [{"roomKey": out["roomKey"], "state": "ready", "name": listed["records"][0]["name"],
+    page = api.page(out["roomKey"])
+    assert page["name"]["stated"] and page["name"]["origin"] == "suggested"
+    assert listed["records"] == [{"roomKey": out["roomKey"], "state": "ready", "name": page["name"],
                                   "approved": None, "pending": 1}]
     assert listed["rooms"] == [{"envId": "env_x", "roomId": "room_x", "name": before[
         f"projects/{P}/environments/env_x/rooms/room_x"].get("name"), "currentVersion": 3}]
-    page = api.page(out["roomKey"])
     assert page["questions"][0]["questionId"] == "q_count_air_conditioner" and page["approvable"] is False
     history = api.db.docs[f"projects/{P}/roomRecords/{out['roomKey']}/decisions/1"]
     assert history["by"] == "script:rc4_room_import"
+    assert history["reason"] == "brought in from room room_x"
+    assert out["leftOut"] and all(item["why"] for item in out["leftOut"])  # the stored room's coordinates, listed
 
 
 def test_the_owner_approves_the_test_room_wall_by_wall(monkeypatch):
@@ -201,8 +205,9 @@ def test_two_units_against_a_count_of_one_cannot_be_approved(monkeypatch):
 
     from tests.test_rc3_bible_room_store import OPS
 
-    asyncio.run(route._store.submit(f"projects/{P}", key, "create", by=f"owner:{OWNER}", at="2026-11-30T10:00:00+07:00",
-                                    request_id="req_create_x", args={"ops": OPS, "reason": "x"}))
+    asyncio.run(api.store.submit(f"projects/{P}", key, "create", by=f"owner:{OWNER}", at="2026-11-30T10:00:00+07:00",
+                                    request_id="req_create_x", args={"ops": OPS, "reason": "x"},
+                                    client=route.client_of()))
     page = api.page(key)
     assert {"code": "COUNT", "constraintId": "cnt_air_conditioner", "kindKey": "air_conditioner", "equals": 1,
             "listed": 2} in page["blocking"] and page["approvable"] is False
@@ -314,3 +319,138 @@ def test_approving_and_discarding_are_not_available_yet_and_the_page_is_told(mon
         resp = api.post(path, roomKey=key, decisions=page["decisions"], version=0, reason="")
         assert resp.status_code == 422  # the K-2 shape is checked first
     assert api.db.commits == commits
+
+
+def test_another_users_project_is_refused_before_the_store_is_called_for_every_route(monkeypatch):
+    """Review-d M-2 (C2): access to root's project is checked before any store call, reads included."""
+    api = Api(monkeypatch, projects=f"{P},p2")
+    api.db.write("projects/p2", {"ownerId": "uid_someone_else"})
+    called = []
+
+    class Spy:
+        def __getattr__(self, name):
+            called.append(name)
+            raise AssertionError(f"the store was called: {name}")
+
+    monkeypatch.setattr(route, "get_store", Spy)
+    reads, commits = api.db.reads, api.db.commits
+    get = {"project_id": "p2"}
+    post = {"projectId": "p2", "roomKey": "room_x", "decisions": 1}
+    for resp in (api.client.get(BASE, params=get), api.client.get(BASE + "/record", params={**get, "room_key": "room_x"}),
+                 api.client.post(BASE + "/import", json={"projectId": "p2", "envId": "env_x", "roomId": "room_x",
+                                                         "requestId": api.rid()}),
+                 api.client.post(BASE + "/accept-wall", json={**post, "requestId": api.rid(), "wall": "N"}),
+                 api.client.post(BASE + "/answer-count", json={**post, "requestId": api.rid(), "questionId": "q_x",
+                                                               "keep": []}),
+                 api.client.post(BASE + "/approve", json={**post, "requestId": api.rid(), "version": 1, "reason": "x"}),
+                 api.client.post(BASE + "/discard", json={**post, "requestId": api.rid(), "version": 1, "reason": "x"})):
+        assert (resp.status_code, code(resp)) == (403, "forbidden"), resp.json()
+    assert called == [] and (api.db.reads, api.db.commits) == (reads, commits)
+
+
+def test_the_route_writes_the_servers_client_and_who_asks_from_the_session(monkeypatch):
+    """Review-d M-1 and M-2: a body's clientId or by is never read; every document carries the server's client."""
+    api = Api(monkeypatch)
+    out = api.client.post(BASE + "/import", json={"projectId": P, "envId": "env_x", "roomId": "room_x",
+                                                  "requestId": api.rid(), "clientId": "client_b", "by": "owner:x"})
+    key = out.json()["roomKey"]
+    page = api.page(key)
+    api.client.post(BASE + "/answer-count", json={
+        "projectId": P, "roomKey": key, "requestId": api.rid(), "decisions": page["decisions"],
+        "questionId": "q_count_air_conditioner", "keep": ["obj_air_conditioner"], "clientId": "client_b",
+        "clientIdSource": "browser", "by": "owner:uid_stranger"})
+    docs = {p: d for p, d in api.db.docs.items() if p.startswith(f"projects/{P}/roomRecords/")}
+    assert len(docs) == 6  # head, version 1, decisions 1-2, two requests
+    assert all((d["clientId"], d["clientIdSource"]) == ("internal", "server_internal_default") for d in docs.values())
+    assert route.client_of() == {"clientId": "internal", "clientIdSource": "server_internal_default"}
+    assert docs[f"projects/{P}/roomRecords/{key}/decisions/2"]["by"] == f"owner:{OWNER}"
+    assert docs[f"projects/{P}/roomRecords/{key}/decisions/2"]["reason"] == "the owner answered how many there are"
+
+
+def test_the_store_is_made_once_on_the_servers_firestore(monkeypatch):
+    import app.services.firestore as firestore
+
+    made = []
+    monkeypatch.setattr(firestore, "get_db", lambda: made.append(1) or FakeFirestore())
+    route.get_store.cache_clear()
+    try:
+        first, second = route.get_store(), route.get_store()
+        assert first is second and isinstance(first, store_module.RoomRecordStore) and made == [1]
+    finally:
+        route.get_store.cache_clear()
+
+
+def test_an_admin_reads_but_never_writes_and_a_refusal_says_why(monkeypatch):
+    api = Api(monkeypatch)
+    key = api.imported()
+    d = api.page(key)["decisions"]
+    api.as_user(ADMIN)
+    assert api.get().status_code == 200 and api.get("/record", room_key=key).status_code == 200
+    commits = api.db.commits
+    for path, extra in (("/import", {"envId": "env_x", "roomId": "room_x"}),
+                        ("/accept-wall", {"roomKey": key, "decisions": d, "wall": "N"}),
+                        ("/answer-count", {"roomKey": key, "decisions": d, "questionId": "q_count_air_conditioner",
+                                           "keep": []}),
+                        ("/approve", {"roomKey": key, "decisions": d, "version": 1, "reason": "x"}),
+                        ("/discard", {"roomKey": key, "decisions": d, "version": 1, "reason": "x"})):
+        resp = api.post(path, **extra)
+        assert (resp.status_code, code(resp)) == (403, "forbidden"), path
+    assert api.db.commits == commits
+    off = Api(monkeypatch, enabled=False).get()
+    assert off.json()["detail"] == {"code": "room_records_off", "message": "Room records are off for this deployment"}
+
+
+def test_a_record_whose_seal_fails_is_never_written_to(monkeypatch):
+    api = Api(monkeypatch)
+    key = api.imported()
+    head = f"projects/{P}/roomRecords/{key}"
+    api.db.write(head, {k: v for k, v in api.db.docs[head].items() if k != "decisions"})  # a broken head
+    commits = api.db.commits
+    resp = api.post("/accept-wall", roomKey=key, decisions=1, wall="N")
+    assert (resp.status_code, code(resp)) == (409, "STALE")
+    assert api.get("/record", room_key=key).json()["state"] == "broken" and api.db.commits == commits
+
+
+def test_the_list_names_each_records_approved_version(monkeypatch):
+    api = Api(monkeypatch, approval=True)
+    key = api.imported()
+    page = api.page(key)
+    api.post("/answer-count", roomKey=key, decisions=page["decisions"], questionId="q_count_air_conditioner",
+             keep=["obj_air_conditioner"])
+    for wall in "NESW":
+        page = api.page(key)
+        if page["walls"]["NESW".index(wall)]["accept"]:
+            api.post("/accept-wall", roomKey=key, decisions=page["decisions"], wall=wall)
+    api.ref = REF
+    api.post("/approve", roomKey=key, decisions=api.page(key)["decisions"], version=1, reason="ok")
+    assert api.get().json()["records"][0] | {"name": None} == {"roomKey": key, "state": "ready", "name": None,
+                                                               "approved": 1, "pending": None}
+
+
+def _too(n):
+    return "a" * n
+
+
+@pytest.mark.parametrize("path,field,good,bad", [
+    ("/accept-wall", "projectId", None, ""), ("/accept-wall", "projectId", None, _too(129)),
+    ("/accept-wall", "roomKey", "room_" + _too(65), ""), ("/accept-wall", "roomKey", None, "room_" + _too(66)),
+    ("/accept-wall", "requestId", _too(8), _too(7)), ("/accept-wall", "requestId", _too(128), _too(129)),
+    ("/accept-wall", "decisions", 1, 0), ("/accept-wall", "wall", "N", ""), ("/accept-wall", "wall", None, "NE"),
+    ("/answer-count", "questionId", "q", ""), ("/answer-count", "questionId", "q" * 70, "q" * 71),
+    ("/answer-count", "keep", ["obj_a"] * 99, ["obj_a"] * 100),
+    ("/approve", "version", 1, 0), ("/approve", "reason", "r", ""), ("/approve", "reason", "r" * 500, "r" * 501),
+    ("/import", "envId", "e", ""), ("/import", "envId", "e" * 128, "e" * 129),
+    ("/import", "roomId", "r", ""), ("/import", "roomId", "r" * 128, "r" * 129),
+    ("/import", "requestId", _too(8), _too(7)), ("/import", "requestId", _too(128), _too(129)),
+    ("/import", "projectId", None, ""), ("/import", "projectId", None, _too(129)),
+])
+def test_what_the_page_may_send_is_bounded(monkeypatch, path, field, good, bad):
+    api = Api(monkeypatch)
+    body = ({"projectId": P, "envId": "env_x", "roomId": "room_x", "requestId": "req_00001"} if path == "/import" else
+            {"projectId": P, "roomKey": "room_x", "requestId": "req_00001", "decisions": 1, "wall": "N",
+             "questionId": "q_x", "keep": [], "version": 1, "reason": "x"})
+    resp = api.client.post(BASE + path, json={**body, field: bad})
+    assert resp.status_code == 422 and isinstance(resp.json()["detail"], list), resp.json()  # refused by its shape
+    if good is not None:
+        resp = api.client.post(BASE + path, json={**body, field: good})
+        assert not isinstance(resp.json().get("detail"), list), resp.json()  # past the shape check

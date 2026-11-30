@@ -84,6 +84,33 @@ def test_a_wall_accepts_its_own_values_and_every_suggested_value_of_what_stands_
     assert err.value.code == "WALL"
 
 
+def test_the_page_names_the_room_and_each_wall_and_object_as_the_record_says():
+    history = rooms.create(KEY, [NAME, _add("obj_door", "door", "structural", {"en": "door"}),
+                                 _set("obj_door", "wall", "N"),
+                                 {"op": "set", "wall": "E", "field": "finish", "value": {"en": "plaster"}},
+                                 {"op": "add_constraint", "constraintId": "cnt_vase", "type": "count", "kindKey": "vase",
+                                  "equals": 2, "stated": {"en": "two vases"}}],
+                           by=OWNER, at=AT, reason="x", room_type="kitchen", setting="interior")["history"]
+    page = room_page.page(history, root=ROOT)
+    assert page["name"] == {"value": {"en": "a room"}, "stated": {"en": "a room"}, "origin": facts.DESIGN,
+                            "differsFromStory": False}
+    assert (page["roomType"], page["setting"]) == ("kitchen", "interior")
+    north, east = page["walls"][0], page["walls"][1]
+    assert north["label"] == {"value": None, "stated": None, "origin": facts.UNKNOWN, "differsFromStory": False}
+    assert east["finish"] == {"value": {"en": "plaster"}, "stated": {"en": "plaster"}, "origin": facts.DESIGN,
+                              "differsFromStory": False}
+    door = north["objects"][0]
+    assert (door["objectId"], door["kindKey"], door["category"], door["inQuestion"]) == (
+        "obj_door", "door", "structural", False)
+    assert door["wall"] == {"value": "N", "stated": "N", "origin": facts.DESIGN, "differsFromStory": False}
+    assert page["unplaced"] == [] and [len(w["objects"]) for w in page["walls"]] == [1, 0, 0, 0]
+    assert page["constraints"] == [{"constraintId": "cnt_vase", "type": "count",
+                                    "stated": {"value": {"en": "two vases"}, "stated": {"en": "two vases"},
+                                               "origin": facts.DESIGN, "differsFromStory": False},
+                                    "kindKey": "vase", "equals": 2, "listed": 0}]
+    assert {"code": "COUNT", "constraintId": "cnt_vase", "kindKey": "vase", "equals": 2, "listed": 0} in page["blocking"]
+
+
 def test_a_structural_object_carries_its_opening_fields_and_others_do_not():
     page = room_page.page(made([_add("obj_door", "door", "structural", {"en": "door"}),
                                 _add("obj_lamp", "lamp", "decor", {"en": "lamp"})]), root=ROOT)

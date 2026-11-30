@@ -25,6 +25,7 @@ from app.core import rc3_bible_room_records as rooms
 from app.core import rc3_step3_facts as facts
 
 PAGE_SCHEMA = "rc4.room_page.v1"
+RoomError = rooms.RoomError
 
 
 def _view(fact: dict[str, Any], coded: bool) -> dict[str, Any]:
@@ -51,9 +52,9 @@ def _object_view(obj: dict[str, Any], asked: set[str]) -> dict[str, Any]:
 
 
 def _wall_of(obj: dict[str, Any]) -> str | None:
-    """The wall an object is shown against: the one it is placed on, decided or suggested; None when unplaced."""
-    wall = rooms.code_of(obj["wall"])
-    return wall if wall in rooms.WALLS else None
+    """The wall an object is shown against: the one it is placed on, decided or suggested; None when unplaced. A wall's
+    code is always one of ``WALLS`` (the record's shape check refuses any other)."""
+    return rooms.code_of(obj["wall"])
 
 
 def _order_key(view: dict[str, Any]) -> tuple[bool, int, str]:
@@ -65,7 +66,7 @@ def wall_accept_ops(content: dict[str, Any], wall: str) -> list[dict[str, Any]]:
     """The ``accept`` operations that decide every suggested value on ``wall``, the objects of an open count question
     left out. [] when nothing on the wall is suggested."""
     if wall not in rooms.WALLS:
-        raise rooms.RoomError("WALL", f"{wall!r} is not a wall")
+        raise RoomError("WALL", f"{wall!r} is not a wall")
     asked = _asked(content)
     holder = content["walls"][rooms.WALLS.index(wall)]
     ops = [{"op": "accept", "wall": wall, "field": f} for f in rooms.WALL_FACTS if holder[f]["origin"] == facts.SUGGESTED]
@@ -82,9 +83,9 @@ def count_answer_ops(content: dict[str, Any], question_id: str, keep: Any) -> li
     every other object it asked about. The objects kept are not accepted here: each is then decided with its wall."""
     question = next((q for q in content["questions"] if q["questionId"] == question_id), None)
     if question is None or question["state"] != "open":
-        raise rooms.RoomError("QUESTION", f"{question_id!r} is not an open question")
+        raise RoomError("QUESTION", f"{question_id!r} is not an open question")
     if not isinstance(keep, list) or len(set(keep)) != len(keep) or not set(keep) <= set(question["objects"]):
-        raise rooms.RoomError("KEEP", "the objects kept are some of the objects the question asks about, once each")
+        raise RoomError("KEEP", "the objects kept are some of the objects the question asks about, once each")
     ops: list[dict[str, Any]] = [{"op": "answer_count", "question": question_id, "count": len(keep)}]
     ops += [{"op": "reject", "object": o, "field": "name", "reason": "the owner's answer to how many there are"}
             for o in question["objects"] if o not in keep]
@@ -130,7 +131,7 @@ def page(history: Any, *, root: str) -> dict[str, Any]:
     questions = [{"questionId": q["questionId"], "kindKey": q["kindKey"], "objects": list(q["objects"]),
                   "note": q["note"]} for q in content["questions"] if q["state"] == "open"]
     pending = head["pending"] is not None
-    blocking = rooms.approval_errors(content) if pending else []
+    blocking = rooms.approval_errors(content)  # [] for an approved version: the seal re-runs the gate on it (L-1)
     return {**out, "shown": head["pending"] if pending else head["approved"],
             "name": _view(content["name"], False), "roomType": content["roomType"], "setting": content["setting"],
             "walls": walls, "unplaced": [v for w, v in views if w is None],

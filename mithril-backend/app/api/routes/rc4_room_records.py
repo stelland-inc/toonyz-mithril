@@ -20,6 +20,7 @@ cannot send an arbitrary change, a quote or a value through these routes.
 
 from __future__ import annotations
 
+import functools
 import re
 from typing import Any
 
@@ -31,36 +32,33 @@ from app.api.rc3_access import require_project_access, require_project_owner
 from app.config import get_settings
 from app.core import rc3_bible_room_import as room_import
 from app.core import rc3_bible_room_records as rooms
+from app.core import rc3_request_record as request_record
 from app.core import rc3_step3_approvers as guard
 from app.core import rc4_room_page as room_page
 from app.services import rc3_bible_room_store as store_module
 
-router = APIRouter(prefix="/rc4-room-records", tags=["rc4-room-records"])
+router = APIRouter(prefix="/rc4-room-records")
 
 _PROJECT_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
-_store: store_module.RoomRecordStore | None = None
 
 
 def _refused(code: str, message: str, http: int, **extra: Any) -> HTTPException:
     return HTTPException(status_code=http, detail={"code": code, "message": message, **extra})
 
 
+@functools.cache
 def get_store() -> store_module.RoomRecordStore:
-    """The room-record store on the server's Firestore client, made once. Tests put their own in ``_store``."""
-    global _store
-    if _store is None:
-        from app.services.firestore import get_db
+    """The room-record store on the server's Firestore client, made once. Tests put their own in place of this."""
+    from app.services.firestore import get_db
 
-        _store = store_module.RoomRecordStore(get_db())
-    return _store
+    return store_module.RoomRecordStore(get_db())
 
 
 def opted_in(project_id: str) -> bool:
     """Question C: only a project on the server's opt-in list, and never the frozen evidence project."""
     if not isinstance(project_id, str) or not _PROJECT_ID.fullmatch(project_id) or project_id in store_module.FROZEN:
         return False
-    listed = {p.strip() for p in str(get_settings().rc4_room_records_projects or "").split(",")}
-    return project_id in listed
+    return project_id in {p.strip() for p in str(get_settings().rc4_room_records_projects).split(",")}
 
 
 async def _allowed(project_id: str, user: AuthenticatedUser, *, write: bool) -> str:
@@ -76,9 +74,16 @@ async def _allowed(project_id: str, user: AuthenticatedUser, *, write: bool) -> 
     return f"projects/{project_id}"
 
 
+def client_of() -> dict[str, str]:
+    """P4 (review-d M-1): the client a write belongs to, assigned by the server. No client records exist yet, so it is
+    the platform's single internal client, labelled as such (as ``rc3_request_record``); never anything a request sends.
+    Isolation by client is not claimed before Phase 3."""
+    return {"clientId": request_record.INTERNAL_CLIENT_ID, "clientIdSource": request_record.CLIENT_ID_SOURCE}
+
+
 def writer(user: AuthenticatedUser) -> str:
     """Who asks, in the store's words: the signed-in person as the server knows them, never the request body."""
-    uid = getattr(user, "uid", None)
+    uid = vars(user).get("uid")
     if not isinstance(uid, str) or not uid:
         raise _refused("forbidden", "Sign in to change a room", status.HTTP_403_FORBIDDEN)
     return f"owner:{uid}"
@@ -98,12 +103,9 @@ def available() -> dict[str, bool]:
 def session_reference(user: AuthenticatedUser) -> str | None:
     """The session reference an approval or a discard records (AR-b): ``configured_reference`` of the verified session's
     ID. None while no session ID reaches the server (SP-1), so every approval and discard is refused (``SESSION_REF``)."""
-    session_id = getattr(user, "session_id", None)
-    if not isinstance(session_id, str) or not session_id:
-        return None
     try:
-        return guard.configured_reference(session_id)
-    except ValueError:  # no key configured (SA-D7): nothing can be approved
+        return guard.configured_reference(vars(user).get("session_id"))
+    except ValueError:  # no session ID, or no key configured (SA-D7): nothing can be approved
         return None
 
 
@@ -188,16 +190,16 @@ async def _content_as_read(root: str, body: _Request) -> dict[str, Any]:
         raise _refused("NO_RECORD", "No such room record", status.HTTP_404_NOT_FOUND)
     if rooms.history_errors(history) or history["head"]["decisions"] != body.decisions:
         raise _refused("STALE", "The room changed since the page read it: read again", status.HTTP_409_CONFLICT)
-    content = room_page.shown_content(history)
-    if content is None or history["head"]["pending"] is None:
+    if history["head"]["pending"] is None:  # nothing waits for a decision (the shown content is then the approved one)
         raise _refused("NOTHING_PENDING", "No version of this room waits for a decision", status.HTTP_409_CONFLICT)
-    return content
+    return room_page.shown_content(history)
 
 
 async def _change(root: str, body: _Request, ops: list[dict[str, Any]], reason: str, by: str) -> dict:
     try:
         return await get_store().submit(root, body.roomKey, "change", by=by, at=_now(), request_id=body.requestId,
-                                        args={"ops": ops, "decisions": body.decisions, "reason": reason})
+                                        args={"ops": ops, "decisions": body.decisions, "reason": reason},
+                                        client=client_of())
     except store_module.RoomStoreRefused as err:
         raise _answer(err) from err
 
@@ -240,7 +242,7 @@ async def _decide(action: str, body: Decide, user: AuthenticatedUser) -> dict:
         return await get_store().submit(root, body.roomKey, action, by=by, at=_now(), request_id=body.requestId,
                                         args={"version": body.version, "decisions": body.decisions,
                                               "reason": body.reason},
-                                        session_ref=session_reference(user))
+                                        client=client_of(), session_ref=session_reference(user))
     except store_module.RoomStoreRefused as err:
         raise _answer(err) from err
 
@@ -271,7 +273,8 @@ async def import_room(body: ImportRoom, user: AuthenticatedUser) -> dict:
         plan = await store.plan_import(root, body.envId, body.roomId, at=at, opted_in=frozenset({body.projectId}))
         result = await store.submit(root, plan["roomKey"], "create", by=room_import.IMPORTER, at=at,
                                     request_id=body.requestId,
-                                    args={"ops": plan["ops"], "reason": f"brought in from room {body.roomId}"})
+                                    args={"ops": plan["ops"], "reason": f"brought in from room {body.roomId}"},
+                                    client=client_of())
     except store_module.RoomStoreRefused as err:
         raise _answer(err) from err
     return {"roomKey": plan["roomKey"], "questions": plan["questions"], "leftOut": plan["leftOut"], **result}

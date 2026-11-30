@@ -610,6 +610,20 @@ def test_a_production_read_counts_only_an_approval_marked_verified():
     assert read["state"] == "approved" and read["approval"]["identity"] == "verified"
 
 
+def test_an_approved_version_that_no_longer_passes_the_gate_breaks_the_seal():
+    """Review-d L-1: the seal re-runs the approval gate on every approved version, not only on the decision."""
+    h = approve(created())
+    undecided = rooms.change(h, [_add("obj_lamp_x", "lamp", "decor", {"en": "lamp"})], decisions=2, by=MODEL,
+                             at=LATER, reason="x")["history"]["versions"][1]["content"]
+    assert rooms.approval_errors(undecided) and not rooms.errors(undecided)
+    h["versions"][0]["content"] = copy.deepcopy(undecided)
+    h["decisions"][1]["contentDigest"] = rooms.digest(undecided)
+    assert rooms.history_errors(reseal(h)) == ["versions.1: NOT_APPROVABLE"]
+    assert rooms.approved_room(h, root="projects/p1")["state"] == "broken"
+    pending = change(approve(created()), [_add("obj_lamp_x", "lamp", "decor", {"en": "lamp"})], by=MODEL)
+    assert rooms.history_errors(pending) == []  # a pending version may still have undecided values
+
+
 def test_the_seal_names_each_tampering_exactly():
     assert rooms.history_errors(three()) == []
 
