@@ -386,16 +386,16 @@ Scores RC3 scripts across stories. Cases live in `eval/data/rc3/<case_id>/` (`so
 without client consent go in `eval/data/rc3-private/` (git-ignored). The runner is
 `mithril-backend/scripts/rc3_eval/` and works only against the sandbox (`sandbox/.env`, guarded).
 
-Draft a case from an episode text, then have a PD correct it and set `draft: false`:
+Draft a case from a sandbox RC3 run (or `--source` with `--glossary`), then have a PD correct it and set `draft: false`:
 
 ```bash
 cd mithril-backend
-python -m scripts.rc3_eval.draft_case --source ep01.txt --case-id narin_ep01 --genre romance-fantasy \
-  [--labels ../eval/data/episodes/<series>.json]
+python -m scripts.rc3_eval.draft_case --from-run <projectId>/<runId> --case-id narin_ep01 --genre romance-fantasy \
+  [--force] [--labels ../eval/data/episodes/<series>.json]
 ```
 
 The script refuses to replace an existing `case.yaml`, which may hold a PD's corrections; pass `--force` to do it
-anyway. With `--labels`, only chapter 1's scenes are used. Locked-line speakers that come back as entity IDs are left
-empty for the PD to name.
+anyway. With `--labels`, only chapter 1's scenes are used. Locked lines store the speaker's variant ID (`speaker_id`),
+which scoring matches; `speaker` is a readable name for the PD.
 
 Set `RC3_EVAL_USER_ID` (the sandbox admin the eval runs as) in `.env.sandbox`. Running and scoring land with day 3 and 4.

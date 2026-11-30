@@ -49,10 +49,10 @@ RESPONSE_SCHEMA = {
                 "type": "object",
                 "properties": {
                     "text": {"type": "string"},
-                    "speaker": {"type": "string"},
+                    "speaker_id": {"type": "string"},
                     "source_ref": {"type": "string"},
                 },
-                "required": ["text", "speaker", "source_ref"],
+                "required": ["text", "speaker_id", "source_ref"],
             },
         },
         "ending_ref": {"type": "string"},
@@ -69,7 +69,12 @@ _LABEL_FIELDS = (
 )
 
 
-def _render_case_draft(paragraphs: list[dict[str, str]], labels: list[dict[str, Any]] | None = None) -> str:
+def _render_case_draft(
+    paragraphs: list[dict[str, str]],
+    names: list[tuple[str, str, str, str]] | None = None,
+    labels: list[dict[str, Any]] | None = None,
+) -> str:
+    """``names`` is ``(id, type, name, description)`` per glossary variant (``glossary_entries``)."""
     text = "\n".join(f"{p['id']}: {p['text']}" for p in paragraphs)
     parts = [
         "You help a producer prepare a test for an adaptation of a story episode into a short video script. "
@@ -77,6 +82,16 @@ def _render_case_draft(paragraphs: list[dict[str, str]], labels: list[dict[str, 
         "Propose the answer key for the test. Use only paragraph IDs that appear below.",
         f"EPISODE\n{text}",
     ]
+    if names:
+        rows = "\n".join(
+            f"{entity_id} ({(kind or 'entity').lower()}): {name}" + (f", {description}" if description else "")
+            for entity_id, kind, name, description in names
+        )
+        parts.append(
+            "ENTITIES: the episode text uses these IDs for people, places and things. One person can have several "
+            "IDs (for example as a child and as an adult). In questions, answers, descriptions and wrong readings, "
+            "write the name, never the ID. Quoted lines stay exactly as in the text.\n" + rows
+        )
     if labels:
         lines = []
         for label in labels:
@@ -96,7 +111,8 @@ def _render_case_draft(paragraphs: list[dict[str, str]], labels: list[dict[str, 
         f"2. {MIN_MOMENTS} to {MAX_MOMENTS} required moments: what the video must show for the story to hold, "
         "each with a one-line description and its paragraph IDs.\n"
         "3. Locked lines: dialogue that must stay word for word (a promise, a threat, a key reveal, a line that "
-        "is echoed later). Quote each exactly as written in its paragraph, with the speaker and the paragraph ID. "
+        "is echoed later). Quote each exactly as written in its paragraph, with speaker_id: the ID of the one who "
+        "says it, exactly as it appears in ENTITIES (the ID for that age or form), and the paragraph ID. "
         "Fewer is better; give none if no line is that important.\n"
         "4. ending_ref: the paragraph ID of the last event the video must reach.\n"
         f"5. Up to {MAX_MUST_NOT} wrong readings: things a careless adaptation might say or show that are not "
@@ -109,7 +125,7 @@ def _render_case_draft(paragraphs: list[dict[str, str]], labels: list[dict[str, 
 
 ACTIVE_RC3_EVAL_CASE_DRAFT_PROMPT = PromptTemplate(
     id="rc3_eval_case_draft",
-    version="v1",
+    version="v2",
     model=MODEL_NAME,
     _render=_render_case_draft,
     _hash_extra=(

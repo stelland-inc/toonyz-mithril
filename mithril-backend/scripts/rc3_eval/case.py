@@ -3,21 +3,20 @@
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from app.core.rc3_script import split_paragraphs
+from app.core.rc3_script import glossary_entries, split_paragraphs
+from app.core.rc3_source_version import glossary_digest
+from scripts.rc3_eval.ids import ENTITY_ID
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 REPO_ROOT = BACKEND_ROOT.parent
 CASE_ROOTS = (REPO_ROOT / "eval" / "data" / "rc3", REPO_ROOT / "eval" / "data" / "rc3-private")
 BRIEF_EXAMPLE = BACKEND_ROOT / "app" / "prompts" / "rc3" / "data" / "brief.example.json"
-
-_REF = re.compile(r"^P\d{4,}$")
 
 
 class _Model(BaseModel):
@@ -30,6 +29,11 @@ class Consent(_Model):
     date: str | None = None
 
 
+class ExportedFrom(_Model):
+    project: str
+    run: str
+
+
 class RequiredMoment(_Model):
     id: str
     source_refs: list[str]
@@ -37,7 +41,15 @@ class RequiredMoment(_Model):
 
 
 class LockedLine(_Model):
+    """A line that must stay word for word.
+
+    ``speaker_id`` is the variant ID (``C_MYSTERIOUS_BOY_CHILD``): exact, and what scoring matches against a beat's
+    ``actor_refs`` (K4). ``speaker`` is only for the PD to read. The glossary names whole entities, so two variants can
+    share a name, and each run's StoryPack names variants its own way; neither name is reliable for matching (C5).
+    """
+
     text: str
+    speaker_id: str | None = None
     speaker: str | None = None
     source_ref: str | None = None
 
@@ -76,6 +88,8 @@ class Case(_Model):
     checked_by: str | None = None
     consent: Consent = Field(default_factory=Consent)
     provider: str = "gemini"
+    paragraph_split: Literal["blank", "line"] = "blank"
+    exported_from: ExportedFrom | None = None
     brief: dict[str, Any] = Field(default_factory=dict)
     contract: Contract = Field(default_factory=Contract)
     answer_key: AnswerKey
@@ -83,6 +97,8 @@ class Case(_Model):
     # Set by the loader, not read from the YAML.
     source_text: str = Field(default="", exclude=True)
     paragraphs: list[dict[str, str]] = Field(default_factory=list, exclude=True)
+    glossary: list[Any] = Field(default_factory=list, exclude=True)
+    glossary_digest: str = Field(default="", exclude=True)
     directory: Path | None = Field(default=None, exclude=True)
 
     def refs(self) -> list[tuple[str, str]]:
@@ -118,8 +134,13 @@ def load_case(directory: Path | str) -> Case:
     try:
         raw = yaml.safe_load((directory / "case.yaml").read_text(encoding="utf-8")) or {}
         text = (directory / "source.txt").read_text(encoding="utf-8")
+        glossary = json.loads((directory / "glossary.json").read_text(encoding="utf-8"))
     except FileNotFoundError as err:
         raise ValueError(f"{label}: missing {Path(err.filename).name}") from err
+    except json.JSONDecodeError as err:
+        raise ValueError(f"{label}: glossary.json is not valid JSON: {err}") from err
+    if not isinstance(glossary, list):
+        raise ValueError(f"{label}: glossary.json must be a list of entities")
     try:
         case = Case.model_validate(raw)
     except ValidationError as err:
@@ -128,7 +149,19 @@ def load_case(directory: Path | str) -> Case:
         )
         raise ValueError(f"{label}: {problems}") from err
 
-    paragraphs = split_paragraphs(text)
+    # C5: the ID goes in speaker_id, and it must be a variant the glossary has; speaker stays a readable name.
+    variant_ids = {row["id"] for row in glossary_entries(glossary) if row.get("id")}
+    bad_speakers = []
+    for line in case.contract.locked_lines:
+        where = f"{line.text[:20]!r}"
+        if line.speaker and ENTITY_ID.fullmatch(line.speaker):
+            bad_speakers.append(f"{where}: speaker {line.speaker!r} is an ID; put it in speaker_id")
+        if line.speaker_id and line.speaker_id not in variant_ids:
+            bad_speakers.append(f"{where}: speaker_id {line.speaker_id!r} is not in glossary.json")
+    if bad_speakers:
+        raise ValueError(f"{label}: locked lines: " + "; ".join(bad_speakers))
+
+    paragraphs = split_paragraphs(text, case.paragraph_split)
     known = {p["id"] for p in paragraphs}
     bad = [f"{where} -> {ref}" for where, ref in case.refs() if ref not in known]
     if bad:
@@ -136,6 +169,8 @@ def load_case(directory: Path | str) -> Case:
 
     case.source_text = text
     case.paragraphs = paragraphs
+    case.glossary = glossary
+    case.glossary_digest = glossary_digest(glossary)
     case.directory = directory
     return case
 
