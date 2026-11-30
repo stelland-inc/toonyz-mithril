@@ -1,0 +1,170 @@
+"""An RC3 eval case: the episode text and its ``case.yaml`` (#1073 C1-C4, S2)."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+from app.core.rc3_script import split_paragraphs
+
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = BACKEND_ROOT.parent
+CASE_ROOTS = (REPO_ROOT / "eval" / "data" / "rc3", REPO_ROOT / "eval" / "data" / "rc3-private")
+BRIEF_EXAMPLE = BACKEND_ROOT / "app" / "prompts" / "rc3" / "data" / "brief.example.json"
+
+_REF = re.compile(r"^P\d{4,}$")
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Consent(_Model):
+    client_agreed: bool = False
+    by: str | None = None
+    date: str | None = None
+
+
+class RequiredMoment(_Model):
+    id: str
+    source_refs: list[str]
+    description: str
+
+
+class LockedLine(_Model):
+    text: str
+    speaker: str | None = None
+    source_ref: str | None = None
+
+
+class Contract(_Model):
+    required_moments: list[RequiredMoment] = Field(default_factory=list)
+    locked_lines: list[LockedLine] = Field(default_factory=list)
+    dialogue_policy: Any = None
+
+
+class Question(_Model):
+    id: str
+    q: str
+    a: str
+    source_refs: list[str] = Field(default_factory=list)
+
+
+class Character(_Model):
+    name: str
+    voice: str | None = None
+
+
+class AnswerKey(_Model):
+    questions: list[Question]
+    ending_ref: str | None = None
+    must_not: list[str] = Field(default_factory=list)
+    characters: list[Character] = Field(default_factory=list)
+
+
+class Case(_Model):
+    case_id: str
+    genre: str
+    media_type: str = "webnovel"
+    draft: bool = True
+    labeled_by: str | None = None
+    checked_by: str | None = None
+    consent: Consent = Field(default_factory=Consent)
+    provider: str = "gemini"
+    brief: dict[str, Any] = Field(default_factory=dict)
+    contract: Contract = Field(default_factory=Contract)
+    answer_key: AnswerKey
+
+    # Set by the loader, not read from the YAML.
+    source_text: str = Field(default="", exclude=True)
+    paragraphs: list[dict[str, str]] = Field(default_factory=list, exclude=True)
+    directory: Path | None = Field(default=None, exclude=True)
+
+    def refs(self) -> list[tuple[str, str]]:
+        """Every paragraph ref the case names, as ``(where, ref)``."""
+        out: list[tuple[str, str]] = []
+        for m in self.contract.required_moments:
+            out += [(f"contract.required_moments[{m.id}].source_refs", r) for r in m.source_refs]
+        for i, line in enumerate(self.contract.locked_lines):
+            if line.source_ref:
+                out.append((f"contract.locked_lines[{i}].source_ref", line.source_ref))
+        for q in self.answer_key.questions:
+            out += [(f"answer_key.questions[{q.id}].source_refs", r) for r in q.source_refs]
+        if self.answer_key.ending_ref:
+            out.append(("answer_key.ending_ref", self.answer_key.ending_ref))
+        return out
+
+    @model_validator(mode="after")
+    def _needs_questions(self) -> Case:
+        if not self.answer_key.questions:
+            raise ValueError("answer_key.questions: a case needs at least one question")
+        return self
+
+    def full_brief(self) -> dict[str, Any]:
+        """The example brief with the case's fields laid over it."""
+        base = json.loads(BRIEF_EXAMPLE.read_text(encoding="utf-8"))
+        return {**base, **self.brief}
+
+
+def load_case(directory: Path | str) -> Case:
+    """Read ``source.txt`` and ``case.yaml``; refuse unknown refs and a case with no questions."""
+    directory = Path(directory)
+    label = str(directory)
+    try:
+        raw = yaml.safe_load((directory / "case.yaml").read_text(encoding="utf-8")) or {}
+        text = (directory / "source.txt").read_text(encoding="utf-8")
+    except FileNotFoundError as err:
+        raise ValueError(f"{label}: missing {Path(err.filename).name}") from err
+    try:
+        case = Case.model_validate(raw)
+    except ValidationError as err:
+        problems = "; ".join(
+            f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in err.errors()
+        )
+        raise ValueError(f"{label}: {problems}") from err
+
+    paragraphs = split_paragraphs(text)
+    known = {p["id"] for p in paragraphs}
+    bad = [f"{where} -> {ref}" for where, ref in case.refs() if ref not in known]
+    if bad:
+        raise ValueError(f"{label}: unknown paragraph refs (the text has {len(known)}): " + "; ".join(bad))
+
+    case.source_text = text
+    case.paragraphs = paragraphs
+    case.directory = directory
+    return case
+
+
+def load_cases(
+    roots: tuple[Path, ...] | list[Path] = CASE_ROOTS,
+    ids: list[str] | None = None,
+    include_drafts: bool = False,
+) -> list[Case]:
+    """Cases from every root (public and private). Drafts only with ``include_drafts``.
+
+    Asking for an id that isn't found is an error; so is a case that fails to load.
+    """
+    cases: dict[str, Case] = {}
+    for root in roots:
+        if not Path(root).is_dir():
+            continue
+        for sub in sorted(p for p in Path(root).iterdir() if (p / "case.yaml").exists()):
+            if ids and sub.name not in ids:
+                continue
+            case = load_case(sub)
+            if case.case_id != sub.name:
+                raise ValueError(f"{sub}: case_id {case.case_id!r} does not match the folder name")
+            if case.case_id in cases:
+                raise ValueError(f"{sub}: case_id {case.case_id!r} is in two roots")
+            if case.draft and not include_drafts:
+                continue
+            cases[case.case_id] = case
+    missing = [i for i in ids or [] if i not in cases]
+    if missing:
+        raise ValueError(f"cases not found (or still draft; use --include-drafts): {', '.join(missing)}")
+    return list(cases.values())

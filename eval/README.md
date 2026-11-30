@@ -379,3 +379,23 @@ Translation exit codes: `0` = all succeeded, `1` = one or more episodes failed.
 Gate 0 schema validation runs automatically on every push or pull request to `main` when any file under `eval/**` changes. See `.github/workflows/eval-gate0.yml`.
 
 **Heavy metrics (AlignScore, BERTScore) are NOT run in CI** — they require large model checkpoints and take minutes per episode. They are intended for offline evaluation runs only.
+
+## RC3 eval (#1073)
+
+Scores RC3 scripts across stories. Cases live in `eval/data/rc3/<case_id>/` (`source.txt` and `case.yaml`); cases
+without client consent go in `eval/data/rc3-private/` (git-ignored). The runner is
+`mithril-backend/scripts/rc3_eval/` and works only against the sandbox (`sandbox/.env`, guarded).
+
+Draft a case from an episode text, then have a PD correct it and set `draft: false`:
+
+```bash
+cd mithril-backend
+python -m scripts.rc3_eval.draft_case --source ep01.txt --case-id narin_ep01 --genre romance-fantasy \
+  [--labels ../eval/data/episodes/<series>.json]
+```
+
+The script refuses to replace an existing `case.yaml`, which may hold a PD's corrections; pass `--force` to do it
+anyway. With `--labels`, only chapter 1's scenes are used. Locked-line speakers that come back as entity IDs are left
+empty for the PD to name.
+
+Set `RC3_EVAL_USER_ID` (the sandbox admin the eval runs as) in `.env.sandbox`. Running and scoring land with day 3 and 4.
