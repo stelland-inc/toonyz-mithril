@@ -24,7 +24,21 @@ from app.core import rc3_step3_versions as versions
 from app.core.rc3_profiles import PROFILES
 from app.services import rc3_step3_store as S
 from tests.test_rc3_step3_store import NOW, Memory
-from tests.test_rc3_step3_store_plan import KEY, OWNER, OWNER_ID, Db, approved, design, made, person, suggest
+from tests.test_rc3_step3_store_plan import (
+    KEY,
+    MODEL,
+    OWNER,
+    OWNER_ID,
+    PROJECT,
+    Db,
+    approved,
+    conflicted,
+    design,
+    made,
+    person,
+    state,
+    suggest,
+)
 
 PROJECT_ID = "p1"
 OWNER_USER = SimpleNamespace(uid=OWNER_ID, role="user")
@@ -496,3 +510,142 @@ def test_an_approved_record_listed_through_the_store_is_what_the_planner_approve
     db2 = use(monkeypatch, made())
     (fresh,) = run(route.list_records(PROJECT_ID, OWNER_USER))["records"]
     assert fresh["approvedVersion"] is None and db2.history()["head"]["pendingVersion"] == 1
+
+
+# --- after the first mutation campaign (2026-11-30): what its survivors showed untested ----------------------------
+
+
+def test_rejecting_a_suggestion_through_the_route_leaves_the_field_not_known(on):
+    db = on
+    db.create()
+    db.change(suggest("states.st_adult.eyes", "갈색 눈"), by="script:import")
+    body = change_body(db, {"op": "reject", "where": "states.st_adult.eyes", "reason": "다른 인물"})
+    assert run(route.change_record(body, OWNER_USER))["outcome"] == "written"
+    fact = db.content()["states"][0]["appearance"]["eyes"]
+    assert fact["origin"] == "unknown" and [o["kind"] for o in fact["others"]] == ["rejected"]
+
+
+def test_a_design_beside_a_story_fact_through_the_route_keeps_the_story_fact(on):
+    db = on
+    db.create()
+    db.change(state("states.st_adult.hairColour", "검은 머리"), by=MODEL)
+    body = change_body(db, {"op": "override", "where": "states.st_adult.hairColour", "text": {"ko": "은발"},
+                            "reason": "시리즈 설정"})
+    assert run(route.change_record(body, OWNER_USER))["outcome"] == "written"
+    fact = db.content()["states"][0]["appearance"]["hairColour"]
+    assert (fact["origin"], fact["text"]) == ("source", {"ko": "검은 머리"})
+    assert (fact["override"]["text"], fact["override"]["reason"], fact["override"]["by"]) == ({"ko": "은발"}, "시리즈 설정", OWNER)
+
+
+def test_settling_two_story_statements_through_the_route(on, monkeypatch):
+    db = use(monkeypatch, conflicted(root=PROJECT))
+    body = change_body(db, {"op": "choose", "where": "shared.eyes", "text": {"ko": "검은색"}, "reason": "2화가 맞다"})
+    assert run(route.change_record(body, OWNER_USER))["outcome"] == "written"
+    fact = db.content()["shared"]["eyes"]
+    assert fact["text"] == {"ko": "검은색"} and all(o["settled"] for o in fact["others"])
+
+
+def test_the_page_operations_are_exactly_the_pds_own():
+    assert route.PAGE_OPERATIONS == {"design", "accept", "reject", "override", "choose"}
+
+
+def test_a_page_lists_at_most_two_hundred_records():
+    assert route.MOST_RECORDS == 200
+
+
+def test_the_module_starts_with_no_store_and_no_client():
+    import subprocess
+    import sys
+
+    code = ("from app.api.routes import rc3_step3_records as r; "
+            "print(r._store is None, r._client is None)")
+    out = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, check=True,
+                         cwd=str(__import__("pathlib").Path(route.__file__).resolve().parents[3]))
+    assert out.stdout.split() == ["True", "True"]
+
+
+def test_a_refusal_carries_a_code_and_a_message_for_the_proxy():
+    err = route._refused("stale", "The record changed")
+    assert (err.status_code, err.detail) == (409, {"code": "stale", "message": "The record changed"})
+    assert route._refused("x", "y", 404).status_code == 404
+
+
+def test_who_asks_without_a_name_is_refused_as_forbidden():
+    with pytest.raises(HTTPException) as caught:
+        route.writer(SimpleNamespace(uid=""))
+    assert (caught.value.status_code, caught.value.detail["code"]) == (403, "forbidden")
+
+
+def test_an_unreadable_record_says_nothing_else_about_itself(on):
+    db = on
+    db.create()
+    db.docs[P.version_path(db.root, KEY, 1)]["doc"]["content"]["names"]["display"] = {"ko": "고쳐 쓴 이름"}
+    (record,) = run(route.list_records(PROJECT_ID, OWNER_USER))["records"]
+    assert record == {"recordKey": KEY, "readable": False, "changeable": False, "content": None, "approvedVersion": None,
+                      "pendingVersion": None, "decisions": 0, "waiting": [], "approvedParts": []}
+
+
+def test_a_record_with_a_document_out_of_place_is_unreadable(on):
+    db = on
+    db.create()
+    db.docs[f"{P.record_path(db.root, KEY)}/versions/000009"] = copy.deepcopy(db.docs[P.version_path(db.root, KEY, 1)])
+    (record,) = run(route.list_records(PROJECT_ID, OWNER_USER))["records"]
+    assert (record["readable"], record["content"]) == (False, None)
+
+
+def test_a_record_whose_documents_are_not_the_stores_is_unreadable_and_nothing_raises():
+    read = S.RecordRead(exists=True, history=None, newer_rules=False, stored_errors=["head: not the store's"],
+                        seal_errors=[], history_errors=None)
+    assert route.page_record(KEY, read)["readable"] is False
+    read = S.RecordRead(exists=True, history=None, newer_rules=False, stored_errors=[], seal_errors=[],
+                        history_errors=None)
+    assert route.page_record(KEY, read)["readable"] is False
+    assert route.page_record(KEY, S.RecordRead(False, None, False, [], [], None)) is None
+
+
+def test_one_record_is_read_by_an_admin_and_by_an_owner_who_may_not_change_it(on, monkeypatch):
+    db = on
+    db.create()
+    assert run(route.read_record(PROJECT_ID, KEY, ADMIN))["record"]["recordKey"] == KEY
+    monkeypatch.setattr(get_settings(), "rc3_step3_records_writers_csv", "")
+    assert run(route.read_record(PROJECT_ID, KEY, OWNER_USER))["record"]["recordKey"] == KEY
+    assert status_of(route.read_record(PROJECT_ID, KEY, STRANGER)) == (403, "forbidden")
+
+
+def test_the_change_request_keeps_korean_as_utf_8():
+    body = route.Step3ChangeRequest(project_id=PROJECT_ID, record_key=KEY, request_id="page_request_1", decisions=0,
+                                    ops=[design("shared.build", "큰 키")], reason="키")
+    assert "큰 키".encode("utf-8") in route.change_request(body)
+
+
+def test_a_refusal_for_a_reason_in_code_is_logged(caplog):
+    with caplog.at_level("ERROR", logger=route.__name__), pytest.raises(HTTPException):
+        route.answered(S.StoreResult(S.REFUSED, code="STORE_WRITES", defect=True))
+    assert any("STORE_WRITES" in r.getMessage() for r in caplog.records)
+
+
+def _constraints(model):
+    schema = model.model_json_schema()
+    keep = ("minLength", "maxLength", "minimum", "maxItems", "minItems", "pattern", "default", "enum")
+    out = {}
+    for name, prop in schema["properties"].items():
+        options = prop.get("anyOf", [prop])
+        out[name] = {k: v for o in options for k, v in o.items() if k in keep} | {
+            k: prop[k] for k in keep if k in prop}
+    return out
+
+
+def test_the_k2_request_shapes_and_their_limits():
+    rk, rid = route._RECORD_KEY, route._REQUEST_ID
+    assert _constraints(route.Step3ChangeRequest) == {
+        "project_id": {}, "record_key": {"pattern": rk}, "request_id": {"pattern": rid}, "decisions": {"minimum": 0},
+        "ops": {"minItems": 1, "maxItems": 50}, "reason": {"minLength": 1, "maxLength": 2000}}
+    assert _constraints(route.Step3ApproveRequest) == {
+        "project_id": {}, "record_key": {"pattern": rk}, "request_id": {"pattern": rid}, "decisions": {"minimum": 0},
+        "version": {"minimum": 1}, "named": {"minItems": 1, "maxItems": 100},
+        "reason": {"maxLength": 2000, "default": ""}}
+    assert _constraints(route.Step3AnswerReply) == {
+        "answer": {"enum": ["same", "new", "not_same"]}, "record_key": {"pattern": rk, "default": None},
+        "states": {"default": None}, "ids": {"maxItems": 100, "default": None}, "name": {"default": None}}
+    assert _constraints(route.Step3AnswerRequest) == {
+        "project_id": {}, "request_id": {"pattern": rid}, "question_ids": {"minItems": 1, "maxItems": 100}, "reply": {}}

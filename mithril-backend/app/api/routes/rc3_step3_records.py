@@ -131,24 +131,21 @@ def page_record(key: str, read: store_module.RecordRead) -> dict[str, Any] | Non
     out: dict[str, Any] = {"recordKey": key, "readable": False, "changeable": False, "content": None,
                            "approvedVersion": None, "pendingVersion": None, "decisions": 0, "waiting": [],
                            "approvedParts": []}
+    # The readers below go by the seal only (M1-3), and an empty ``seal_errors`` is that seal: nothing more is checked.
     if read.history is None or problems:
         return out
-    try:
-        head = read.history["head"]
-        approved_version = head.get("approvedVersion")
-        out.update(
-            readable=True,
-            changeable=not read.newer_rules,
-            content=versions.current(read.history),
-            approvedVersion=approved_version,
-            pendingVersion=head.get("pendingVersion"),
-            decisions=head.get("decisions", 0),
-            waiting=versions.waiting(read.history),
-            approvedParts=versions.approved(read.history, approved_version)["parts"] if approved_version else [],
-        )
-    except versions.VersionError as err:
-        logger.warning("[STEP3-RECORDS] %s cannot be read for the page: %s", key, err.code)
-        return {**out, "readable": False, "changeable": False, "content": None}
+    head = read.history["head"]
+    approved_version = head["approvedVersion"]
+    out.update(
+        readable=True,
+        changeable=not read.newer_rules,
+        content=versions.current(read.history),
+        approvedVersion=approved_version,
+        pendingVersion=head["pendingVersion"],
+        decisions=head["decisions"],
+        waiting=versions.waiting(read.history),
+        approvedParts=versions.approved(read.history, approved_version)["parts"] if approved_version else [],
+    )
     return out
 
 
@@ -273,12 +270,10 @@ def _not_available(what: str) -> HTTPException:
 @router.post("/approve")
 async def approve_record(body: Step3ApproveRequest, user: AuthenticatedUser) -> dict:
     await _allowed(body.project_id, user, write=True)
-    writer(user)
     raise _not_available("Approving a record")
 
 
 @router.post("/answer")
 async def answer_question(body: Step3AnswerRequest, user: AuthenticatedUser) -> dict:
     await _allowed(body.project_id, user, write=True)
-    writer(user)
     raise _not_available("Answering a question")
