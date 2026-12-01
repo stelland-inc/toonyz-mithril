@@ -365,10 +365,10 @@
   "text.sourceItemRefs.storedB.blank.names=True": "79a5b432e1bf2acd0544a50f809032d030a7e49089a71c7026c1110325421a26",
   "text.sourceItemRefs.storedB.line.names=False": "e589989a44c6457fc61c7732c7065878447f92c5d0becd8a67bc51a25eaf1c3a",
   "text.sourceItemRefs.storedB.line.names=True": "e589989a44c6457fc61c7732c7065878447f92c5d0becd8a67bc51a25eaf1c3a",
-  "text.system.01": "14f1a9c88a9eda7e6d590e199d20e85e83aebe23121d7a57b5aa4cea9ff29fbc",
-  "text.system.01.canon": "9927fd1e9090bd2f8996d32ad8e34995500e6af544dacec49bfb4989c5b07f76",
-  "text.system.02": "a4b6d1b651e4dabc20aeaaaba8d7975a142759caaf7c49bdcd0c82dd53521b6e",
-  "text.system.02.canon": "07ae28da5c7b3512bd6d479f6b9cea539aacf88ef308a6a0c88a7c557911a990",
+  "text.system.01": "92d3ee9480675450bc3145b17b8e456e982b5dafa278ac50a332bf43a23031ce",
+  "text.system.01.canon": "9ccef9b230ab1c74ea05d6bcd8bbf768ccd5c709cfaf72eafbc24e9b62a26b89",
+  "text.system.02": "b04759ac6254f4ecc173ccf3d0552979394cf123af0a5e9b8a09366dd9a6b603",
+  "text.system.02.canon": "9bffbc9e346b6518296f44b904deea98cf63336e36e073128f1e8060cf5fbbc3",
   "text.system.03.oneFraming=False.budget=False": "67033dee513afc0631fb248667ac00d2c79b7ae7bdfa084dc95b171b5b4eb910",
   "text.system.03.oneFraming=False.budget=True": "5dda37ce231f2d5441aa080f472270ab8e2a0cbc288c7849c7ebf0bdf9943f5a",
   "text.system.03.oneFraming=True.budget=False": "0c51f5806aaa3678dcbb6533415a4b0f103c2ad5b21fd916eaaa5a9bfa88de31",
@@ -404,7 +404,7 @@
   "video_request.voiced.outcome": "d87b3bb8ec588c504cb6abee87ac7269c9a2091af67c82e69a416d26d3efab67"
  },
  "combinations": {
-  "new-parts-together:rc3_source_binding_enabled+rc4_adaptation_rules_enabled+rc4_clip_keyframe_refs_enabled+rc4_hidden_face_rules_enabled+rc4_rc3_reference_roles_enabled+rc4_request_record_enabled+rc4_room_records_enabled+rc4_video_request_keyframes_enabled": {
+  "new-parts-together:rc3_source_binding_enabled+rc3_step3_records_enabled+rc4_adaptation_rules_enabled+rc4_clip_keyframe_refs_enabled+rc4_direction_source_paragraphs_enabled+rc4_hidden_face_rules_enabled+rc4_rc3_reference_roles_enabled+rc4_request_record_enabled+rc4_room_records_enabled+rc4_video_request_keyframes_enabled": {
    "changed": {
     "clip.silent_draft.SH001.call04.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "clip.silent_draft.SH001.call04.video": null,
@@ -691,8 +691,10 @@
    "refused": null,
    "set": {
     "rc3_source_binding_enabled": true,
+    "rc3_step3_records_enabled": true,
     "rc4_adaptation_rules_enabled": true,
     "rc4_clip_keyframe_refs_enabled": true,
+    "rc4_direction_source_paragraphs_enabled": true,
     "rc4_hidden_face_rules_enabled": true,
     "rc4_rc3_reference_roles_enabled": true,
     "rc4_request_record_enabled": true,
@@ -700,7 +702,8 @@
     "rc4_video_request_keyframes_enabled": true
    },
    "with": {
-    "rc3_source_checks_enabled": true
+    "rc3_source_checks_enabled": true,
+    "rc3_step3_foundation_enabled": true
    }
   },
   "rc3_camera_solver_enabled+rc3_room_rules_enabled": {
@@ -4772,6 +4775,14 @@
    },
    "with": {}
   },
+  "rc3_semantic_review_enabled": {
+   "changed": {},
+   "refused": null,
+   "set": {
+    "rc3_semantic_review_enabled": true
+   },
+   "with": {}
+  },
   "rc3_sequential_keyframes_enabled": {
    "changed": {
     "frame.draw.SH002.call04.image": "43d650cf87647d577a1a4da61d8045e44424932a85ef7d8740f07ccee8b20fc1",
@@ -5065,6 +5076,16 @@
     "rc3_step3_foundation_enabled": true
    },
    "with": {}
+  },
+  "rc3_step3_records_enabled": {
+   "changed": {},
+   "refused": null,
+   "set": {
+    "rc3_step3_records_enabled": true
+   },
+   "with": {
+    "rc3_step3_foundation_enabled": true
+   }
   },
   "rc3_step3_sheet_pin_enforcement_enabled": {
    "changed": {},
@@ -5367,6 +5388,14 @@
    "refused": null,
    "set": {
     "rc4_clip_keyframe_refs_enabled": true
+   },
+   "with": {}
+  },
+  "rc4_direction_source_paragraphs_enabled": {
+   "changed": {},
+   "refused": null,
+   "set": {
+    "rc4_direction_source_paragraphs_enabled": true
    },
    "with": {}
   },

@@ -674,7 +674,8 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
     if (!frame) return "waiting";
     if (frame.status === "failed") return "failed";
     if (frame.status === "drawing" || (frame.status === "queued" && frame.jobId)) return "busy";
-    if (frame.status === "done") return isRc3FrameApproved(frame, storyboard) ? "approved" : "review";
+    // Judged as the card judges it: a frame drawn from an older sheet or text is not approved (#1027 S11, #1037 D9).
+    if (frame.status === "done") return isRc3FrameApproved(frame, storyboard, assetSources, sceneTexts) ? "approved" : "review";
     return "waiting";
   };
   const counts = boardFrames.reduce(

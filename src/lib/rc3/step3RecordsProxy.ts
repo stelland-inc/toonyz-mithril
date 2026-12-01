@@ -1,0 +1,59 @@
+/**
+ * Stream G wave 1 (K-2): how the Step 3 records proxy (`src/app/api/rc3-step3-records`) speaks to the backend
+ * (`app/api/routes/rc3_step3_records.py`): its own field names, and nothing else the page sent. Who asks is never in it.
+ */
+
+type Body = Record<string, unknown>;
+
+const READS = new Set(["", "record"]);
+
+/** The backend's body for each write, in its own field names. Unknown fields of the page are never passed on. */
+const WRITES: Record<string, (b: Body) => Body> = {
+  change: (b) => ({
+    project_id: b.projectId,
+    record_key: b.recordKey,
+    request_id: b.requestId,
+    decisions: b.decisions,
+    ops: b.ops,
+    reason: b.reason,
+  }),
+  approve: (b) => ({
+    project_id: b.projectId,
+    record_key: b.recordKey,
+    request_id: b.requestId,
+    decisions: b.decisions,
+    version: b.version,
+    named: b.named,
+    reason: b.reason ?? "",
+  }),
+  answer: (b) => {
+    const reply = (b.reply ?? {}) as Body;
+    return {
+      project_id: b.projectId,
+      request_id: b.requestId,
+      question_ids: b.questionIds,
+      reply: {
+        answer: reply.answer,
+        record_key: reply.recordKey ?? null,
+        states: reply.states ?? null,
+        ids: reply.ids ?? null,
+        name: reply.name ?? null,
+      },
+    };
+  },
+};
+
+/** The backend's query for a read, or null for an action that is no read. */
+export function step3RecordsBackendQuery(action: string, params: URLSearchParams): URLSearchParams | null {
+  if (!READS.has(action)) return null;
+  const query = new URLSearchParams({ project_id: params.get("projectId") || "" });
+  if (action === "record") query.set("record_key", params.get("recordKey") || "");
+  return query;
+}
+
+/** The backend's body for a write, or null for an action that is no write. */
+export function step3RecordsBackendBody(action: string, body: unknown): Body | null {
+  const build = Object.prototype.hasOwnProperty.call(WRITES, action) ? WRITES[action] : null;
+  if (!build) return null;
+  return build((body && typeof body === "object" ? body : {}) as Body);
+}

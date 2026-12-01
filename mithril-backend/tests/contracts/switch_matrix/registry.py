@@ -143,8 +143,18 @@ SWITCHES: tuple[S, ...] = (
     # Stream A, M1 (on feat/rc4-m1-identity-foundation): the U3 binding writer, which keeps a run's textBinding/v1
     # sub-document and changes no request sent to a model.
     S("rc3_source_binding_enabled", "A", "M1 U3: binds a new run to its original text (textBinding/v1)"),
+    # Rafi's #1059 (merged from origin 2026-12-01): the 07 meaning review of a script; a separate advisory job, no
+    # change to any request the matrix drives.
+    S("rc3_semantic_review_enabled", "existing", "#1059: the 07 semantic (meaning) review of a script, advisory"),
     # Stream B, environments: the room-record store only, no request (tests/test_rc3_bible_room_switch.py).
     S("rc4_room_records_enabled", "B", "B-01/B-02 (S3-301, S3-304): room records store and import dry run; no request"),
+    # Stream E, planning and scenes (off sends byte-identical Direction requests, tests/test_rc4_direction_source_off.py).
+    S("rc4_direction_source_paragraphs_enabled", "E", "E-02 (D9): Direction (03) is sent the source paragraphs its "
+      "scenes cite, within a size budget"),
+    # Stream G wave 1 (S3-201, M1-9): the character page on the Step 3 records and its K-2 routes; it changes no request
+    # sent to a model or for a picture.
+    S("rc3_step3_records_enabled", "G", "G wave 1: the character page on the Step 3 records (K-2 routes)",
+      needs=("rc3_step3_foundation_enabled",)),
 )
 
 
@@ -198,12 +208,15 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc3_shot_budget_enabled",
     "rc3_sound_bed_enabled",
     "rc3_source_binding_enabled",
+    # #1059: the 07 review runs as its own job, which the matrix does not drive.
+    "rc3_semantic_review_enabled",
     "rc3_source_checks_enabled",
     "rc3_span_tagging_enabled",
     "rc3_staging_guard_enabled",
     "rc3_state_refs_enabled",
     "rc3_state_v2_readers_enabled",
     "rc3_step3_foundation_enabled",
+    "rc3_step3_records_enabled",
     "rc3_step3_sheet_pin_enforcement_enabled",
     "rc3_step3_sheet_prompt_guard_enabled",
     "rc3_story_timeline_enabled",
@@ -220,6 +233,9 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc3_zone_views_enabled",
     "rc4_adaptation_rules_enabled",
     "rc4_clip_keyframe_refs_enabled",
+    # E-02: read by the 03 handler, which the matrix does not drive (S3-008 builds 03 from direction_payload alone).
+    # Its on and off requests are tests/test_rc4_direction_source.py and tests/test_rc4_direction_source_off.py.
+    "rc4_direction_source_paragraphs_enabled",
     "rc4_hidden_face_rules_enabled",
     "rc4_room_records_enabled",
 })

@@ -34,6 +34,8 @@ import { rowKey, useRc3Sheets } from '../hooks/useRc3Sheets';
 import { useRc3StyleProfile } from '../hooks/useRc3StyleProfile';
 import { useRc3Voices } from '../hooks/useRc3Voices';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
+import { useRc3Step3Records } from '../hooks/useRc3Step3Records';
+import { Step3CharacterRecords } from '../components/Step3CharacterRecords';
 import StyleProfilePanel from '../../PropDesigner/StyleProfilePanel';
 import { Rc3LanguageFlag, Rc3ShowOriginalToggle } from '../components/Rc3Reading';
 import { sheetPromptCheck } from '../utils/language';
@@ -66,6 +68,7 @@ export default function Rc3SheetsStep() {
   const up = useRc3Upstream(step.projectId, step.enabled, 3, step.rc3Selection, step.sourceState);
   const sheets = useRc3Sheets(step.enabled ? step.projectId : null, up.run);
   const style = useRc3StyleProfile(step.enabled ? step.projectId : null);
+  const hasStyleImages = (style.profile?.anchors?.length ?? 0) > 0;
   const reading = usePromptReadingTranslation(step.enabled ? step.projectId : null);
   const [showOriginal, setShowOriginal] = useState(false);
   // The open tab (characters, places, props) and the entry open in each; the first until the PD picks.
@@ -77,6 +80,10 @@ export default function Rc3SheetsStep() {
   // shows. Not everything M0 changed waits for it: the variant hint under the identity panel (rc3_identity_variant_hint)
   // was reworded and shows with identity assets on, whatever this switch says.
   const step3On = Boolean(config?.step3Foundation);
+  // Stream G wave 1 (S3-201, M1-9): the character page on the Step 3 records, one card per person. The server sends the
+  // page switch ANDed with the foundation switch (`step3Records`). Off, nothing is read and the page is as before.
+  const recordsOn = Boolean(config?.step3Records);
+  const step3Records = useRc3Step3Records(step.enabled ? step.projectId : null, recordsOn);
   const characters = sheets.rows.filter((row) => row.kind === 'character');
   // Audit P1.3: crops and identity records, re-read when a character sheet changes.
   const identity = useRc3Identity(
@@ -362,6 +369,7 @@ export default function Rc3SheetsStep() {
                 />
                 <Rc3ShowOriginalToggle reading={reading} value={showOriginal} onChange={setShowOriginal} />
               </div>
+              {recordsOn && activeKind === 'character' && <Step3CharacterRecords records={step3Records} />}
             <div className="grid items-start gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
               {/* Library: the entries of the open tab, with their sheet and state */}
               <nav
@@ -484,14 +492,27 @@ export default function Rc3SheetsStep() {
                             </code>
                           </details>
                         </div>
-                        <Button
-                          className="gap-2"
-                          disabled={!row.docId || generating}
-                          onClick={() => void sheets.draw(row, identityOn ? identity.forDraw : undefined)}
-                        >
-                          {generating && <Loader2 className="h-4 w-4 animate-spin" />}
-                          {generating ? t('rc3_sheets_drawing') : t(drawActionKey(row))}
-                        </Button>
+                        {/* #1071: one group, so the header's space-between keeps Draw new next to Redraw. */}
+                        <div className="flex shrink-0 flex-wrap items-center gap-2">
+                          {row.kind !== 'background' && sheets.nextDrawing(row, shownIdentity).edit && (
+                            // #1071 (S8): the main button edits the current picture; this one draws from scratch.
+                            <UiButton
+                              variant="secondary"
+                              disabled={!row.docId || generating}
+                              onClick={() => void sheets.draw(row, identityOn ? identity.forDraw : undefined, { fresh: true })}
+                            >
+                              {t('rc3_sheets_draw_new')}
+                            </UiButton>
+                          )}
+                          <Button
+                            className="gap-2"
+                            disabled={!row.docId || generating}
+                            onClick={() => void sheets.draw(row, identityOn ? identity.forDraw : undefined)}
+                          >
+                            {generating && <Loader2 className="h-4 w-4 animate-spin" />}
+                            {generating ? t('rc3_sheets_drawing') : t(drawActionKey(row))}
+                          </Button>
+                        </div>
                       </header>
                       {row.imageRef && up.direction && (() => {
                         // #1027 S16: what a redraw would send back to be drawn or rendered again.
@@ -592,6 +613,13 @@ export default function Rc3SheetsStep() {
                               />
                             ) : null;
                           })()}
+                          {config?.sheetEditRedraw && row.kind !== 'background' && !sheets.styleText && !hasStyleImages && !row.imageRef && (
+                            // #1071 (D4): suggested, never required: Draw stays enabled. Style images saved in the
+                            // panel above also set the style (every draw sends them), so they clear the hint too.
+                            <p className="text-xs leading-relaxed text-status-draft" data-testid={`sheet-no-style-${row.id}`}>
+                              {t('rc3_sheets_no_style_hint')}
+                            </p>
+                          )}
                           <SheetEditArea
                             row={row}
                             actions={sheets}

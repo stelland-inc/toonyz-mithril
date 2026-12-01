@@ -20,6 +20,8 @@ interface Rc3ScriptEditBody {
   text?: string;
   speaker?: string;
   reason?: string;
+  /** #1072: a correction category; the backend checks it and drops it unless its switch is on. */
+  category?: string;
   reset?: "beat" | "all";
 }
 
@@ -54,6 +56,7 @@ export async function POST(request: NextRequest) {
         text: body.text,
         speaker: body.speaker,
         reason: body.reason,
+        category: body.category,
         reset: body.reset,
         editor: { id: session.userId, name: session.displayName || session.email || session.userId },
       }),

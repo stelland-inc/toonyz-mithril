@@ -10,6 +10,14 @@ export interface TtsResult {
 }
 
 /**
+ * The key a clip's speech file is written to (videos bucket). P0-4b: `/api/audio/export-with-audio` checks this exact
+ * key before anything is synthesized, written or read.
+ */
+export function ttsAudioKey(projectId: string, sceneIndex: number, clipIndex: number): string {
+  return `projects/${projectId}/audio/s${sceneIndex}_c${clipIndex}.mp3`;
+}
+
+/**
  * Synthesize dialogue text to MP3 via ElevenLabs TTS and upload to S3.
  * Returns the S3 file name and a CloudFront URL.
  *
@@ -54,7 +62,7 @@ export async function synthesizeDialogue(
   }
 
   const audioBuffer = Buffer.from(await ttsRes.arrayBuffer());
-  const s3FileName = `projects/${projectId}/audio/s${sceneIndex}_c${clipIndex}.mp3`;
+  const s3FileName = ttsAudioKey(projectId, sceneIndex, clipIndex);
 
   await s3Client.send(
     new PutObjectCommand({

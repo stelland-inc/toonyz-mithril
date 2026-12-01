@@ -116,12 +116,12 @@
     "version": "v1"
   },
   "rc3_adaptation_script": {
-    "hash": "27e2f8a7aa83",
-    "version": "v7"
+    "hash": "9c94045dda8d",
+    "version": "v8"
   },
   "rc3_adaptation_script_canon": {
-    "hash": "699dce77eb61",
-    "version": "v3"
+    "hash": "b00aa99f7a75",
+    "version": "v4"
   },
   "rc3_direction": {
     "hash": "e842a8952e9b",
@@ -130,6 +130,10 @@
   "rc3_direction_budget": {
     "hash": "0557cc584e93",
     "version": "v1"
+  },
+  "rc3_direction_budget_source": {
+    "hash": "9ec630828552",
+    "version": "v1.source-v2"
   },
   "rc3_direction_editor": {
     "hash": "a5d1025bdd45",
@@ -147,9 +151,25 @@
     "hash": "4b6f8a208634",
     "version": "v1"
   },
+  "rc3_direction_one_framing_budget_source": {
+    "hash": "d351ed784571",
+    "version": "v1.source-v2"
+  },
+  "rc3_direction_one_framing_source": {
+    "hash": "07abc2abc2af",
+    "version": "v1.source-v2"
+  },
   "rc3_direction_reading": {
     "hash": "601eeb59326b",
     "version": "v3"
+  },
+  "rc3_direction_reading_source": {
+    "hash": "905c814cd4f0",
+    "version": "v3.source-v2"
+  },
+  "rc3_direction_source": {
+    "hash": "3ca99693fb3d",
+    "version": "v2.source-v2"
   },
   "rc3_identity_crop": {
     "hash": "da005aecf5ba",
@@ -171,8 +191,16 @@
     "hash": "737a57e98d55",
     "version": "v1"
   },
+  "rc3_semantic_review": {
+    "hash": "617cab21f1df",
+    "version": "v1"
+  },
   "rc3_sheet_card": {
     "hash": "8e88548e7bb1",
+    "version": "v1"
+  },
+  "rc3_sheet_edit": {
+    "hash": "2a12d390bc9c",
     "version": "v1"
   },
   "rc3_staging": {
@@ -416,11 +444,11 @@
     "version": "v4.2"
   },
   "rc3_story_understanding": {
-    "hash": "0e2b9762e18c",
+    "hash": "8dd3b710e8b6",
     "version": "v8"
   },
   "rc3_story_understanding_canon": {
-    "hash": "03a94b88367c",
+    "hash": "efd8b76d4c96",
     "version": "v2"
   },
   "rc3_storyboard": {

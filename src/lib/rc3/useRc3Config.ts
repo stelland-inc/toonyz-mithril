@@ -42,12 +42,19 @@ export interface Rc3ServerConfig {
    */
   step3SheetPin?: boolean;
   /**
+   * Stream G wave 1 (S3-201, M1-9): the character page on the Step 3 records (one card per person, each value with its
+   * origin). The server sends its switch ANDed with the foundation switch. In no profile.
+   */
+  step3Records?: boolean;
+  /**
    * Sandbox's #1027 per-shot currency (merge of integration/rc4-redesign, owner decision 2026-11-24; off by default).
    * Off: no frame or clip is copied from an earlier storyboard or plan, so the page does not say they carry over.
    */
   perShotCurrency?: boolean;
   /** Audit P2.5: the sheets step offers sheets other episodes of the series drew. */
   seriesAssets?: boolean;
+  /** #1071: a character or item redraw after a text change edits the current picture. */
+  sheetEditRedraw?: boolean;
   /** Audit P1.4: place sets: record, plates by wall, people checks (rc3.v2). */
   placeSets?: boolean;
   /**
@@ -65,6 +72,10 @@ export interface Rc3ServerConfig {
   voiceStages?: boolean;
   /** RC4 E4a: the owner's review answers (the v4 path), whether accepting is available, and the rules never accepted. */
   stateReview?: { enabled: boolean; accept: boolean; notAcceptable: string[] };
+  /** #1059: the advisory meaning review beside the script approval. */
+  semanticReview?: boolean;
+  /** #1072: the script editor offers correction-category chips (the server keeps and checks the choice). */
+  correctionSignals?: boolean;
   /** R-1: frames are drawn in order within a scene, so "redraw from here, in order" is offered. */
   sequentialKeyframes?: boolean;
   /** R-2: a redraw is sent its scene neighbours, so it waits while a neighbour is being drawn. */

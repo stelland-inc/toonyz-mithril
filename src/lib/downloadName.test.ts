@@ -44,6 +44,11 @@ describe("safeFileName", () => {
     expect(cut).toBe("😀".repeat(150));
   });
 
+  it("a name cut at a space keeps no space at its end (gate GS-9)", () => {
+    expect(safeFileName(`${"a".repeat(149)} bc.mp4`, "f")).toBe("a".repeat(149));
+    expect(safeFileName(`${"가".repeat(149)} 나다.mp4`, "f")).toBe("가".repeat(149));
+  });
+
   it("a broken surrogate never makes the name unusable", () => {
     const safe = safeFileName("bad\uD800name.mp4", "f");
     expect(() => encodeURIComponent(safe)).not.toThrow();

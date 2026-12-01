@@ -19,6 +19,7 @@ from app.models.job import JobDocument, JobStatus
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
 from app.prompts.prop_head_crop import ACTIVE_PROP_HEAD_CROP_PROMPT
+from app.prompts.rc3_sheet_edit import ACTIVE_RC3_SHEET_EDIT_PROMPT
 from app.services.firestore import get_job_queue_service, get_prop_design_sheet_service
 from app.services.image_processor import make_blank_page
 from app.services.s3 import download_image, generate_prop_design_sheet_filename, upload_image
@@ -115,7 +116,9 @@ async def process_prop_design_sheet_generation(
         api_key = _get_api_key(job, custom_api_key)
 
         # === Stage 1: Prepare - fetch reference images ===
-        anchor_images, identity_anchor_images, reference_images, negative_reference_images = await _stage_prepare(job, state_machine)
+        anchor_images, identity_anchor_images, reference_images, negative_reference_images, edit_base = (
+            await _stage_prepare(job, state_machine)
+        )
 
         # === CHECKPOINT 2: Before generating ===
         await check_cancellation(job_id)
@@ -123,7 +126,7 @@ async def process_prop_design_sheet_generation(
         # === Stage 2: Generate image ===
         image_bytes = await _stage_generate(
             job, anchor_images, identity_anchor_images, reference_images,
-            negative_reference_images, api_key, state_machine,
+            negative_reference_images, api_key, state_machine, edit_base=edit_base,
         )
 
         # === CHECKPOINT 3: Before upload ===
@@ -233,15 +236,19 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
 async def _stage_prepare(
     job: JobDocument,
     state_machine: JobStateMachine,
-) -> tuple[list[bytes], list[bytes], list[bytes], list[bytes]]:
+) -> tuple[list[bytes], list[bytes], list[bytes], list[bytes], bytes | None]:
     """Stage 1: Fetch reference images from S3.
 
     Returns:
-        (anchor_images, identity_anchor_images, prop_reference_images, negative_reference_images)
+        (anchor_images, identity_anchor_images, prop_reference_images, negative_reference_images, edit_base)
         - anchor_images: style exemplars from the project StyleProfile
         - identity_anchor_images: canonical sheet(s) of this character (variant -> base sheet)
         - prop_reference_images: prop-specific references (mannequin, sketch, etc.)
         - negative_reference_images: outputs from previous failed style attempts (Gemini only)
+        - edit_base: the picture an edit job changes (#1071), else None
+
+    Raises:
+        VideoJobError: an edit job's picture could not be read. It never falls back to a fresh draw.
     """
     job_queue_service = get_job_queue_service()
 
@@ -268,6 +275,14 @@ async def _stage_prepare(
         f"[PROP-GEN] {job.id} - References: {len(anchor_image_urls)} anchors, "
         f"{len(identity_image_urls)} identity anchors, {len(prop_reference_urls)} prop refs"
     )
+
+    edit_base: bytes | None = None
+    if job.edit_base_url:
+        try:
+            edit_base = await download_image(job.edit_base_url)
+        except Exception as e:
+            logger.error(f"[PROP-GEN] {job.id} - ✗ Failed to fetch edit base {job.edit_base_url}: {e}")
+            raise VideoJobError.invalid_request("edit base could not be read")
 
     async def _fetch(url: str, label: str) -> bytes | None:
         try:
@@ -306,7 +321,7 @@ async def _stage_prepare(
         f"{len(anchor_images)} anchors, {len(identity_anchor_images)} identity anchors, "
         f"{len(reference_images)} prop refs, {len(negative_reference_images)} negative refs"
     )
-    return anchor_images, identity_anchor_images, reference_images, negative_reference_images
+    return anchor_images, identity_anchor_images, reference_images, negative_reference_images, edit_base
 
 
 async def _stage_generate(
@@ -317,6 +332,7 @@ async def _stage_generate(
     negative_reference_images: list[bytes],
     api_key: str,
     state_machine: JobStateMachine,
+    edit_base: bytes | None = None,
 ) -> bytes:
     """Stage 2: Generate image using the job's provider (WaveSpeed or Gemini)."""
     job_queue_service = get_job_queue_service()
@@ -333,7 +349,7 @@ async def _stage_generate(
     else:
         image_bytes = await _generate_with_gemini(
             job, anchor_images, identity_anchor_images, reference_images,
-            negative_reference_images, api_key,
+            negative_reference_images, api_key, edit_base=edit_base,
         )
 
     try:
@@ -357,6 +373,10 @@ async def _stage_generate(
 
 async def _generate_with_wavespeed(job: JobDocument) -> bytes:
     """Generate image using WaveSpeed GPT-Image-2-Edit."""
+    if job.edit_base_url:
+        # #1071: this path has no edit instruction; drawing from ``job.prompt`` would be a fresh draw.
+        raise VideoJobError.invalid_request("Editing a sheet picture needs the Gemini provider")
+
     from app.providers.wavespeed_gpt_image2 import generate_image as wavespeed_generate
 
     wavespeed_key = settings.wavespeed_api_key
@@ -386,20 +406,38 @@ async def _generate_with_gemini(
     reference_images: list[bytes],
     negative_reference_images: list[bytes],
     api_key: str,
+    edit_base: bytes | None = None,
 ) -> bytes:
-    """Generate image using Gemini."""
+    """Generate image using Gemini.
+
+    With ``edit_base`` (#1071) the call edits that picture: the instruction is the sheet edit template, and no
+    layout page goes with it because the picture already has the layout. ``job.prompt`` is left alone.
+    """
     # Character sheets are the only job type the layout page was measured on, and the only one
     # that lays out many panels on a page — object sheets are a single subject and have no grid
     # to suppress. See app/providers/image/gemini.py for the measurement.
     layout_page = None
-    if job.prop_category == "character":
+    if job.prop_category == "character" and edit_base is None:
         try:
             layout_page = make_blank_page(job.aspect_ratio)
         except ValueError as e:
             logger.warning(f"[PROP-GEN] {job.id} - No layout page, generating without one: {e}")
 
+    prompt, prompt_version = job.prompt, None
+    if edit_base is not None:
+        prompt = ACTIVE_RC3_SHEET_EDIT_PROMPT.render(
+            kind="character" if job.prop_category == "character" else "item",
+            before=job.edit_before or "",
+            after=job.edit_after or "",
+            style=job.style_text or "",
+            correction=job.edit_correction or "",
+        )
+        prompt_version = ACTIVE_RC3_SHEET_EDIT_PROMPT.version
+
     request = ImageGenerateRequest(
-        prompt=job.prompt,
+        prompt=prompt,
+        prompt_version=prompt_version,
+        edit_image=edit_base,
         style_prompt=None,
         anchor_images=anchor_images,
         identity_anchor_images=identity_anchor_images,
@@ -600,10 +638,16 @@ async def _queue_style_retry(
     from app.workers.tasks import retry_style_prop_design_sheet_job
 
     job_queue_service = get_job_queue_service()
+    # #1071 (S5): an edit job keeps ``prompt``; the drift goes into the next edit instruction.
+    correction = (
+        {"edit_correction": style_score.drift_description}
+        if job.edit_base_url
+        else {"prompt": corrective_prompt}
+    )
     await job_queue_service.update_job(
         job.id,
         status="pending",
-        prompt=corrective_prompt,
+        **correction,
         style_retry_count=job.style_retry_count + 1,
         style_attempt=job.style_attempt + 1,
     )

@@ -30,6 +30,8 @@ JOB_ESTIMATE_USD: dict[str, float] = {
     "rc3_video_request": 0.13,
     # Single sample on sandbox (0.083): rounded up.
     "rc3_music": 0.10,
+    # #1059 D10: provisional (about $0.06 on Flash before thinking tokens); re-tune from the measurement.
+    "rc3_semantic_review": 0.10,
 }
 
 # Job types `check` is never asked about.

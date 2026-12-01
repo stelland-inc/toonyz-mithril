@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * Step 2 UX: RunDetail's workspace layout (the RC3 Script step). The document and the checks are two cells of the page
- * grid, each with its own scroll; the Review panel's summary matches its findings, its actions open the line in "Edit
- * lines", and approval follows the server's rules (outdated: no button; check errors with the workflow contract: the
+ * grid, each with its own scroll; the Review panel's summary matches its findings, its actions open the line in "Review
+ * and edit" (#1070), and approval, under the document, follows the server's rules (outdated: no button; check errors with the workflow contract: the
  * button stays, with what to resolve; warnings never disable it).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,8 +16,16 @@ import type { IdConverterEntity, Rc3Run } from "../../services/firestore/types";
 vi.mock("./DirectionSection", () => ({ DirectionSection: () => <div data-testid="direction-section" /> }));
 vi.mock("../hooks/useRc3SheetDocs", () => ({ useRc3SheetDocs: () => ({ props: [], backgrounds: [], loaded: false }) }));
 vi.mock("./ScriptBeatEditor", () => ({
-  ScriptBeatEditor: (props: { run: { id: string }; focusBeatId?: string | null; focusNonce?: number; stickyActions?: boolean }) => (
-    <div data-testid="beat-editor" data-focus={props.focusBeatId ?? ""} data-nonce={props.focusNonce ?? 0} data-sticky={props.stickyActions ? "yes" : "no"}>
+  ScriptBeatEditor: (props: {
+    run: { id: string };
+    focusBeatId?: string | null;
+    focusNonce?: number;
+    stickyActions?: boolean;
+    variant?: string;
+    readOnly?: boolean;
+    openBeatId?: string | null;
+  }) => (
+    <div data-testid="beat-editor" data-variant={props.variant} data-readonly={props.readOnly ? "yes" : "no"} data-open={props.openBeatId ?? ""} data-focus={props.focusBeatId ?? ""} data-nonce={props.focusNonce ?? 0} data-sticky={props.stickyActions ? "yes" : "no"}>
       {props.run.id}
     </div>
   ),
@@ -39,6 +47,9 @@ const script = {
 const views = { story: "SYNOPSIS TEXT", screenplay: "SCREENPLAY TEXT", scriptDigest: "d1" };
 const readyRun = (extra: Partial<Rc3Run> = {}) =>
   toRc3Run("run-1", { status: "ready", views, script, model: { provider: "gemini", model: "m1" }, ...extra } as Partial<Rc3Run>);
+
+const openReview = () => fireEvent.click(screen.getByRole("button", { name: t("rc3_script_review_tab"), pressed: false }));
+const footer = () => screen.getByTestId("script-approval-footer");
 
 const renderWorkspace = (run: Rc3Run, props: Partial<Parameters<typeof RunDetail>[0]> = {}) => {
   const onApprove = vi.fn().mockResolvedValue(undefined);
@@ -85,7 +96,7 @@ describe("RunDetail workspace layout", () => {
     expect(screen.queryByTestId("rc3-review-items")).toBeNull();
   });
 
-  it("'Go to line' opens Edit lines at that line, each time it is used", () => {
+  it("'Go to line' opens the rows at that line, each time it is used", () => {
     renderWorkspace(readyRun({ unnamedSpeakerRepairs: [{ beatId: "S01_B02", kind: "dialogue", delivery: "voiceover", text: "" }] }));
     expect(screen.queryByTestId("beat-editor")).toBeNull();
     fireEvent.click(within(screen.getByTestId("rc3-review-unnamed-speaker")).getByTestId("rc3-review-go-to-line"));
@@ -93,11 +104,22 @@ describe("RunDetail workspace layout", () => {
     expect(editor.dataset.focus).toBe("S01_B02");
     expect(editor.dataset.nonce).toBe("1");
     expect(editor.dataset.sticky).toBe("yes");
+    expect(editor.dataset.variant).toBe("rows");
+    expect(editor.dataset.readonly).toBe("no");
     fireEvent.click(within(screen.getByTestId("rc3-review-unnamed-speaker")).getByTestId("rc3-review-location"));
     expect(screen.getByTestId("beat-editor").dataset.nonce).toBe("2");
   });
 
-  it("offers no 'Go to line' when the run cannot be edited (no fake actions)", () => {
+  it("'Go to line' works on read-only rows too (a run that is not ready)", () => {
+    renderWorkspace(
+      readyRun({ status: "blocked", unnamedSpeakerRepairs: [{ beatId: "S01_B02", kind: "dialogue", delivery: "voiceover", text: "" }] })
+    );
+    fireEvent.click(within(screen.getByTestId("rc3-review-unnamed-speaker")).getByTestId("rc3-review-go-to-line"));
+    expect(screen.getByTestId("beat-editor").dataset.focus).toBe("S01_B02");
+    expect(screen.getByTestId("beat-editor").dataset.readonly).toBe("yes");
+  });
+
+  it("offers no 'Go to line' when there are no rows to go to (no fake actions)", () => {
     const run = readyRun({ unnamedSpeakerRepairs: [{ beatId: "S01_B02", kind: "dialogue", delivery: "voiceover", text: "" }] });
     renderWorkspace(run, { projectId: null });
     expect(screen.getByTestId("rc3-review-unnamed-speaker")).toBeTruthy();
@@ -121,43 +143,94 @@ describe("RunDetail workspace layout", () => {
         scriptIssues: [{ code: "PACING", path: "", message: "note", repair_owner: "pd" }],
       })
     );
+    openReview();
     expect(screen.queryByTestId("approval-attention")).toBeNull();
-    fireEvent.click(screen.getByText(t("rc3_approve_and_start_direction")));
+    fireEvent.click(within(footer()).getByText(t("rc3_approve_and_start_direction")));
     expect(onApprove).toHaveBeenCalledTimes(1);
   });
 
   it("check errors with the workflow contract: what to resolve, with links; the button stays (the server decides)", () => {
     renderWorkspace(readyRun({ checkErrors: ["VOICEOVER_DISABLED", "SCHEMA:x"], checkErrorRefs: { VOICEOVER_DISABLED: ["S01_B02"] } }));
     expect(screen.getByTestId("rc3-review-summary").textContent).toContain(interpolate2(t("rc3_review_summary_blocking_many"), 2));
-    const attention = screen.getByTestId("approval-attention");
+    openReview();
+    const attention = within(footer()).getByTestId("approval-attention");
     expect(attention.textContent).toContain(t("rc3_review_check_VOICEOVER_DISABLED"));
     expect(attention.textContent).toContain(t("rc3_review_check_SCHEMA"));
     fireEvent.click(within(attention).getByRole("button"));
     expect(screen.getByTestId("beat-editor").dataset.focus).toBe("S01_B02");
-    expect(screen.getByText(t("rc3_approve_and_start_direction"))).toBeTruthy();
+    expect(within(footer()).getByText(t("rc3_approve_and_start_direction"))).toBeTruthy();
   });
 
   it("check errors without the workflow contract are worth a look, not blocking", () => {
     config.value = { workflowContract: false };
     renderWorkspace(readyRun({ checkErrors: ["UNKNOWN_ACTOR"], checkErrorRefs: { UNKNOWN_ACTOR: ["S02_B01"] } }));
     expect(screen.getByTestId("rc3-review-check-UNKNOWN_ACTOR").dataset.severity).toBe("warning");
+    openReview();
     expect(screen.queryByTestId("approval-attention")).toBeNull();
   });
 
   it("a script of an earlier story: a blocking card, and no approve button (as the server refuses it)", () => {
     renderWorkspace(readyRun(), { sourceMatch: "outdated", outdatedReason: "story_changed" });
     expect(screen.getByTestId("rc3-review-outdated").dataset.severity).toBe("blocking");
-    expect(screen.getByTestId("script-outdated-no-approve")).toBeTruthy();
+    openReview();
+    expect(within(footer()).getByTestId("script-outdated-no-approve")).toBeTruthy();
     expect(screen.queryByText(t("rc3_approve_and_start_direction"))).toBeNull();
   });
 
-  it("the Screenplay tab sets the script as a screenplay; the fidelity form opens as a modal", () => {
+  it("has two tabs, the summary and the rows; the fidelity form opens as a modal", () => {
     config.value = { workflowContract: true, fidelityContract: true };
-    renderWorkspace(readyRun({ storyPack: { entities: [] } } as Partial<Rc3Run>));
+    renderWorkspace(readyRun());
     expect(screen.getByTestId("fidelity-stub").dataset.presentation).toBe("dialog");
-    fireEvent.click(screen.getByText(t("rc3_script_view_screenplay")));
-    expect(screen.getByTestId("screenplay")).toBeTruthy();
-    expect(screen.queryByText("SCREENPLAY TEXT")).toBeNull();
+    expect(within(screen.getByRole("group")).getAllByRole("button").map((tab) => tab.textContent)).toEqual([t("rc3_script_view_story"), t("rc3_script_review_tab")]);
+    expect(screen.queryByTestId("beat-editor")).toBeNull();
+    openReview();
+    expect(screen.getByTestId("beat-editor").dataset.variant).toBe("rows");
+    expect(screen.queryByText("SYNOPSIS TEXT")).toBeNull();
+  });
+
+  it("a script without scenes falls back to the plain screenplay text", () => {
+    renderWorkspace(readyRun({ script: { scenes: [] } } as Partial<Rc3Run>));
+    openReview();
+    expect(screen.getByText("SCREENPLAY TEXT")).toBeTruthy();
+    expect(screen.queryByTestId("beat-editor")).toBeNull();
+  });
+
+  it("the summary has no approve button, only the way to the rows", () => {
+    renderWorkspace(readyRun(), { onNext: vi.fn() });
+    expect(screen.queryByText(t("rc3_approve_and_start_direction"))).toBeNull();
+    expect(screen.queryByText(t("mithril_next"))).toBeNull();
+    expect(within(footer()).getByText(t("rc3_script_story_go_review"))).toBeTruthy();
+    fireEvent.click(within(footer()).getByRole("button", { name: t("rc3_script_review_tab") }));
+    expect(screen.getByTestId("beat-editor")).toBeTruthy();
+    expect(within(footer()).getByText(t("rc3_approve_and_start_direction"))).toBeTruthy();
+  });
+
+  it("the decision sits under the document, and the right column has no Approval panel", () => {
+    renderWorkspace(readyRun());
+    openReview();
+    expect(screen.getByTestId("script-editor").contains(footer())).toBe(true);
+    expect(screen.getByTestId("script-editor-scroll").contains(footer())).toBe(false);
+    expect(within(screen.getByTestId("script-review-column")).queryByText(t("rc3_ws_approval"))).toBeNull();
+    expect(within(screen.getByTestId("script-review-column")).queryByText(t("rc3_approve_and_start_direction"))).toBeNull();
+  });
+
+  it("Next under the rows is off with its reason, and on without one", () => {
+    const onNext = vi.fn();
+    renderWorkspace(readyRun(), { onNext, nextBlockedReason: "NOT YET" });
+    openReview();
+    const next = () => within(footer()).getByRole("button", { name: t("mithril_next") }) as HTMLButtonElement;
+    expect(next().disabled).toBe(true);
+    expect(within(footer()).getByText("NOT YET")).toBeTruthy();
+    cleanup();
+    renderWorkspace(readyRun(), { onNext });
+    openReview();
+    fireEvent.click(next());
+    expect(onNext).toHaveBeenCalledTimes(1);
+  });
+
+  it("a line asked for by the video step opens the rows with it (#1030 R8)", () => {
+    renderWorkspace(readyRun(), { focusBeatId: "S01_B02" });
+    expect(screen.getByTestId("beat-editor").dataset.open).toBe("S01_B02");
   });
 
   it("an unknown check code is worded generally, its code kept as a detail", () => {

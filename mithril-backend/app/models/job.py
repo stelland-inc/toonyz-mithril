@@ -93,6 +93,7 @@ class JobType(str, Enum):
     RC3_CLIP = "rc3_clip"
     RC3_CUT = "rc3_cut"
     RC3_MUSIC = "rc3_music"
+    RC3_SEMANTIC_REVIEW = "rc3_semantic_review"
     DIRECTION_ANALYSIS = "direction_analysis"
     VIDEO_SPLITTER = "video_splitter"
     VIDEO_RESTYLE = "video_restyle"
@@ -334,6 +335,14 @@ class JobDocument(BaseModel):
     # reference_urls, split back out by the handler and labelled as the character's
     # canonical appearance instead of as a generic prop reference.
     identity_anchors_used: list[str] = []
+
+    # #1071: a prop design sheet job that edits the current picture. ``prompt`` stays the sheet prompt a fresh
+    # draw would have sent; the worker renders the edit instruction from these.
+    edit_base_url: str | None = None
+    edit_before: str | None = None
+    edit_after: str | None = None
+    style_text: str | None = None
+    edit_correction: str | None = None  # style drift of the last edit attempt, for the retry's instruction
 
     # Panel editor-specific fields (for type=PANEL)
     session_id: str | None = None  # Session ID for standalone panel editor
@@ -591,6 +600,10 @@ class JobDocument(BaseModel):
     # RC3 music track (for type=RC3_MUSIC, #1044). The track doc id is the job id; the length is
     # the timeline's current length in seconds, rounded and clamped by the handler.
     rc3_music_length_sec: float | None = None
+    # RC3 semantic review (for type=RC3_SEMANTIC_REVIEW, #1059). The review doc id is the job id; the digest is the
+    # script's when the review was queued, and `rc3_review_trigger` is "auto" or "manual".
+    rc3_script_digest: str | None = None
+    rc3_review_trigger: str | None = None
 
     # Direction Analysis-specific fields (for type=DIRECTION_ANALYSIS)
     direction_analysis_clips_count: int | None = None
@@ -816,6 +829,20 @@ class PropDesignSheetJobSubmitRequest(BaseModel):
     identity_anchor_urls: list[str] = []
     style_rules: str = ""
     max_style_retries: int = 2
+    # #1071: edit the current picture instead of drawing from text alone (RC3_SHEET_EDIT_REDRAW_ENABLED).
+    edit_base_url: str | None = None
+    edit_before: str | None = None
+    edit_after: str | None = None
+    style_text: str | None = None
+
+    @model_validator(mode="after")
+    def _edit_fields_together(self) -> "PropDesignSheetJobSubmitRequest":
+        # #1071 review: an edit needs the picture and both texts; a part of one would send an instruction with
+        # empty quotes. Blank counts as absent, as job creation reads it.
+        given = [bool((v or "").strip()) for v in (self.edit_base_url, self.edit_before, self.edit_after)]
+        if any(given) and not all(given):
+            raise ValueError("edit_base_url, edit_before and edit_after go together: all three or none")
+        return self
 
 
 class PropDesignSheetJobStatusResponse(BaseModel):
@@ -1925,6 +1952,8 @@ class Rc3ScriptEditRequest(BaseModel):
     text: str | None = None
     speaker: str | None = None
     reason: str | None = None
+    # #1072: a correction category (app/core/rc3_corrections.py); checked and kept only with the switch on.
+    category: str | None = None
     reset: Literal["beat", "all"] | None = None
     editor: Rc3Editor
 
@@ -2374,6 +2403,31 @@ class Rc3MusicJobStatusResponse(BaseModel):
     direction_id: str
     storyboard_id: str
     plan_id: str
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+class Rc3SemanticReviewJobSubmitRequest(BaseModel):
+    """Request model for starting one RC3 meaning review by hand (#1059 D8)."""
+
+    project_id: str
+    run_id: str
+    # The script the page shows; refused when the run's script is another one.
+    script_digest: str
+
+
+class Rc3SemanticReviewJobStatusResponse(BaseModel):
+    """Response model for RC3 semantic review job status queries.
+
+    The result is the review doc `projects/{projectId}/rc3Runs/{runId}/semanticReviews/{jobId}`.
+    """
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    run_id: str
     error: JobError | None = None
     created_at: datetime
     updated_at: datetime

@@ -199,6 +199,16 @@ class Settings(BaseSettings):
     # paragraphs and the glossary (app/core/rc3_source_checks.py) and store the findings as `sourceChecks` on the run.
     # Warn-only: never added to checkErrors, so approval and Direction are unaffected. No model call. Default OFF.
     rc3_source_checks_enabled: bool = False
+    # #1059: when a script run becomes ready, RC3 prompt 07 compares its meaning with the source, as its own job
+    # (``rc3_semantic_review``), and the script step shows the findings beside the approval. Advisory: nothing
+    # downstream reads them. A paid call, in no quality profile. Default OFF.
+    rc3_semantic_review_enabled: bool = False
+    # #1072: a PD may tag a script edit with a correction category (a chip beside the reason). With it off, chips are
+    # not shown, a `category` in an edit request is dropped, and stored edit records are as before. In no profile.
+    rc3_correction_signals_enabled: bool = False
+    # Its own provider and model, apart from the script writer's. gemini or anthropic only; any other fails the review.
+    rc3_semantic_review_llm_provider: str = "gemini"
+    rc3_semantic_review_llm_model: str = "gemini-3.8-flash"
     # Per-job in-flight chunk calls. The cross-job/cross-worker cap is the
     # "gemini_text" entry in app/core/rate_limiter.py.
     id_converter_chunk_concurrency: int = 5
@@ -502,6 +512,10 @@ class Settings(BaseSettings):
     # still fails closed. Nothing in production stamps a graph yet. Worker processes only: the API never
     # runs it. In no quality profile. Step 4's blocking plan does not need it (``rc3_blocking._engine``).
     rc3_state_v2_readers_enabled: bool = False
+    # #1071: a character or item sheet redraw after a text change edits the current picture (``edit_image``)
+    # instead of drawing from text alone, and every such draw carries the project style. Off: job creation
+    # drops the edit fields and the page sends none. In no quality profile.
+    rc3_sheet_edit_redraw_enabled: bool = False
     # RC4 E1 P1b (D5 (c); owner decisions P1b-Q1 to Q5): the production door fix. Each scene staged on the v1 path
     # (gate off, or constrained without v4) is stamped ``{"doorModel": "v2"}`` before it is checked, and for a graph
     # with that stamp ``open``/``close`` honour ``to`` ("ajar" is real) and ALREADY_* fires only when nothing changes;
@@ -1200,6 +1214,29 @@ class Settings(BaseSettings):
     # project + VM). Default OFF so nothing it gates can reach prod by accident.
     character_consistency_enabled: bool = False
 
+    # Step 3 Stream G wave 1 (M1-9, S3-201): the character page on the Step 3 records, and its routes
+    # (``app/api/routes/rc3_step3_records.py``). Counts only together with ``rc3_step3_foundation_enabled``. With both on,
+    # the sheets step shows one card per person with each look fact by its origin, and the PD can type a value or accept
+    # a suggestion (a change of the record, in the PD's name). It changes no image, clip or video request and calls no
+    # model. Default OFF; in no quality profile.
+    rc3_step3_records_enabled: bool = False
+    # Question C (opt-in per existing project, D6): the projects whose Step 3 records the routes read and change, comma
+    # separated. Server configuration only; the frozen evidence project is refused whatever is listed. Default: none.
+    rc3_step3_records_projects_csv: str = ""
+    # K-2 / the D6 approver rule (b): who may change a Step 3 record from the page, comma separated user IDs. Server
+    # configuration only, never a browser-writable document; before design A it holds only the owner's user ID. Store
+    # Phase 5 (A-08) owns the approver allowlist for approving; this one gates the page's changes until it lands.
+    # Default: nobody.
+    rc3_step3_records_writers_csv: str = ""
+
+    @property
+    def rc3_step3_records_projects(self) -> frozenset[str]:
+        return frozenset(x.strip() for x in self.rc3_step3_records_projects_csv.split(",") if x.strip())
+
+    @property
+    def rc3_step3_records_writers(self) -> frozenset[str]:
+        return frozenset(x.strip() for x in self.rc3_step3_records_writers_csv.split(",") if x.strip())
+
     @property
     def heldout_project_ids(self) -> frozenset[str]:
         return frozenset(x.strip() for x in self.heldout_project_ids_csv.split(",") if x.strip())
@@ -1270,6 +1307,16 @@ class Settings(BaseSettings):
     # Empty (the default): no reference can be made.
     rc3_step3_session_ref_key: str = ""
     rc3_step3_session_ref_key_id: str = "k1"
+
+    # --- Stream E · planning and scenes (master plan 2026-11-27 §2, §3). Append-only; every switch off by default, and
+    # off sends byte-identical Direction requests (snapshot in tests/test_rc4_direction_source_off.py). ---------------
+    # E-02 (roadmap SC-1, decision D9, the 03 part): Direction (03) is also sent the source paragraphs its scenes cite
+    # (scene and beat source_refs), once each, in story order, each with its ID, within a size budget
+    # (app/core/rc3_direction_source.py), plus a system block saying the script stays the reference. The direction doc
+    # records what was sent (`sourceParagraphs`). A scene that cites nothing gets nothing; with no known citation, or a
+    # source that cannot be read or no longer matches the run, the request is the one sent with the switch off. The
+    # editor pass and the video-instruction step (06) are not changed.
+    rc4_direction_source_paragraphs_enabled: bool = False
 
 
 @lru_cache
