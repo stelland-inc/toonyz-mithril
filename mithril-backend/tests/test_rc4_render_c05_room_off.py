@@ -11,9 +11,14 @@ The scenarios are the ones whose request carries room text today (W-1 to W-3):
 - clips: room rules on or off x five keyframes (placed by the solver, doorway inside, doorway outside, plain, no place
   set) = 10.
 
-On the head each scenario runs in three modes, and every one must hash as the base did:
+On the head each scenario runs in four modes, and every one must hash as the base did:
 - ``off``: ``rc4_approved_room_text_enabled`` off;
-- ``seam``: the switch on, with the resolver seam ``room_key_for`` as shipped (it returns None until K-4b lands);
+- ``seam``: the switch on, with the resolver seam ``room_key_for`` as shipped and nothing else set (no project opted
+  in: the seam answers None before reading anything);
+- ``wired``: the switch on, the seam wired to K-4b for real (``app.services.rc4_room_background``), the project opted
+  in, the room-records switch on, and the store holding an approved room, verified, bound to the scene's background
+  (``L1``). K-4b reads it and answers None, because no record states the Bible-faced convention yet (K4B-Q1); the
+  diagnosis is checked to be ``WALL_CONVENTION``;
 - ``unusable``: the switch on, with the seam returning reads that must be refused (not approved, no wall convention,
   another convention, broken). These record why on the frame doc (``approvedRoom``), which is not hashed here and is
   asserted in ``test_rc4_render_c05_approved_room.py``.
@@ -42,7 +47,7 @@ CAMERAS = ("solved_n", "solved_w", "unknown", "none", "doorway_in", "doorway_out
 FRAMES = [(p, r, c) for p, r in itertools.product([False, True], repeat=2) for c in CAMERAS]
 KEYFRAMES = ("placed", "doorway_in", "doorway_out", "plain", "no_place_set")
 CLIPS = list(itertools.product([False, True], KEYFRAMES))
-MODES = ("off", "seam", "unusable")
+MODES = ("off", "seam", "wired", "unusable")
 OUT: dict[str, str] = {}
 
 # Reads the seam may return that must never be used (CD-36: fail closed).
@@ -86,11 +91,31 @@ def _mode(monkeypatch, settings, mode: str, pick: int = 0) -> list:
 
     shipped = rc3_approved_rooms.room_key_for
     read = UNUSABLE[pick % len(UNUSABLE)]
+    if mode == "wired":
+        from app.core import rc3_step3_approvers as guard
+        from app.services import firestore
+        from app.services import rc4_room_background as k4b
+        from tests.rc3_bible_fake_firestore import FakeFirestore
+        from tests.test_rc4_room_background import APPROVERS, stored
+
+        db, seeded = FakeFirestore(), []
+        monkeypatch.setattr(guard, "configured", lambda: guard.allowlist(",".join(sorted(APPROVERS))))
+        monkeypatch.setattr(firestore, "get_db", lambda: db)
+        monkeypatch.setattr(settings, "rc4_room_records_enabled", True)
+        monkeypatch.setattr(settings, "rc4_room_records_projects", "proj-1")
 
     async def seam(project_id, background):
         calls.append((project_id, dict(background)))
         if mode == "seam":
             return await shipped(project_id, background)
+        if mode == "wired":
+            if not seeded:
+                seeded.append(await stored(db, place_ids=("L1",), verified=True, root=f"projects/{project_id}"))
+            answer = await shipped(project_id, background)
+            found = await k4b.lookup_room_for_background(db, f"projects/{project_id}", background["assetId"],
+                                                         production=True)
+            assert answer is None and found["why"] == k4b.lookup.WALL_CONVENTION, found
+            return answer
         if isinstance(read, Exception):
             raise read
         return read
@@ -170,7 +195,7 @@ async def test_keyframe_room_text_equals_the_base(monkeypatch, place, room, came
     _check(key, {"requests": requests, "placeSet": frame.get("placeSet"), "roomSet": frame.get("roomSet")})
     # The seam is asked only where the switch can act: place sets and room rules both on.
     assert bool(calls) == (mode != "off" and place and room), key
-    if mode == "seam":
+    if mode in ("seam", "wired"):
         assert "approvedRoom" not in frame, key  # the seam's None leaves no trace
         assert calls == [] or calls == [("proj-1", {**state.runs.direction["assetSources"]["BG:L1"], "assetId": "BG:L1"})]
     if mode == "unusable" and calls:

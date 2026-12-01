@@ -2,8 +2,10 @@
 
 The approved room is built with Stream B's own module (``rc3_bible_room_records``: create, a picture read's suggestion,
 approve) and read through K-4 (``approved_room``), then marked with the Bible-faced wall convention the seam expects
-from K-4b. The seam (``rc3_approved_rooms.room_key_for``) is replaced in each test; as shipped it returns None
-(``test_rc4_render_c05_room_off.py`` holds the requests equal to the base). Offline and $0: no provider is called.
+from K-4b. The seam (``rc3_approved_rooms.room_key_for``) is replaced in most tests; as shipped it asks K-4b
+(``app.services.rc4_room_background``) for an opted-in project only, and K-4b answers None today
+(``test_rc4_render_c05_room_off.py`` holds the requests equal to the base, K-4b wired in). The tests at the end run the
+real seam and K-4b on the Bible tests' fake Firestore. Offline and $0: no provider is called.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from tests.test_rc3_bible_room_records import APPROVERS, AT, LATER, OWNER, REF, 
 from tests.test_rc4_render_off_baseline import FIXTURE_PNG
 
 SWITCH = "rc4_approved_room_text_enabled"
+REAL_SEAM = service.room_key_for  # as shipped, before any test replaces it
 
 
 def _ops():
@@ -752,3 +755,122 @@ async def test_with_no_place_record_and_no_room_the_trace_names_no_record(monkey
     await handler.process_rc3_frame("frame-1")
     assert state.runs.frame["envTrace"]["set"] == {"kind": None}
     assert "approvedRoom" not in state.runs.frame and [c[1]["assetId"] for c in calls] == ["BG:L1"]
+
+
+# --- the seam wired to K-4b (integration 0fdda692; K-4b review condition C-3) --------------------------------------------
+
+
+def _k4b(monkeypatch, *, projects="proj-1", records=True):
+    """The room-record store as the server has it: the opt-in list and the room-records switch set here, the approver
+    allowlist configured, and the server's Firestore client a fake one."""
+    from app.config import get_settings
+    from app.core import rc3_step3_approvers as guard
+    from app.services import firestore
+    from tests.rc3_bible_fake_firestore import FakeFirestore
+    from tests.test_rc4_room_background import APPROVERS
+
+    db = FakeFirestore()
+    monkeypatch.setattr(guard, "configured", lambda: guard.allowlist(",".join(sorted(APPROVERS))))
+    monkeypatch.setattr(firestore, "get_db", lambda: db)
+    monkeypatch.setattr(get_settings(), "rc4_room_records_enabled", records)
+    monkeypatch.setattr(get_settings(), "rc4_room_records_projects", projects)
+    return db
+
+
+def _spy(monkeypatch, answer=None):
+    from app.services import rc4_room_background as k4b
+
+    calls = []
+
+    async def approved_room_for_background(*args, **kwargs):
+        calls.append((args, kwargs))
+        return answer
+
+    monkeypatch.setattr(k4b, "approved_room_for_background", approved_room_for_background)
+    return calls
+
+
+def test_the_frozen_project_and_the_project_id_rule_are_the_room_page_s():
+    from app.api.routes import rc4_room_records as routes
+    from app.services import rc3_bible_room_store as store
+
+    assert service.FROZEN_PROJECTS == store.FROZEN
+    assert service._PROJECT_ID.pattern == routes._PROJECT_ID.pattern
+    assert service.PRODUCTION is True
+
+
+@pytest.mark.parametrize("projects,project_id,expected", [
+    ("", "proj-1", False),  # the default: no project
+    ("proj-1", "proj-1", True), (" proj-0 , proj-1 ", "proj-1", True), ("proj-0", "proj-1", False),
+    ("IvPqLgt2BOLTYtxQHMAu", "IvPqLgt2BOLTYtxQHMAu", False),  # the frozen project, whatever the list says
+    ("bad id", "bad id", False), ("p/1", "p/1", False), ("proj-1", None, False), ("proj-1", "", False),
+])
+def test_only_a_well_formed_opted_in_project_that_is_not_frozen_is_asked(monkeypatch, projects, project_id, expected):
+    _k4b(monkeypatch, projects=projects)
+    assert service.opted_in(project_id) is expected
+
+
+@pytest.mark.asyncio
+async def test_the_seam_asks_k4b_only_for_an_opted_in_project_and_never_passes_enabled(monkeypatch):
+    from app.services import firestore
+
+    _k4b(monkeypatch, projects="proj-1")
+    calls = _spy(monkeypatch, answer=READ)
+    assert await service.room_key_for("proj-2", {"assetId": "BG:L1"}) is None
+    assert await service.room_key_for("IvPqLgt2BOLTYtxQHMAu", {"assetId": "BG:L1"}) is None
+    assert calls == []  # refused before anything is read
+    assert await service.room_key_for("proj-1", {"assetId": "BG:L1", "docId": "bg"}) is READ
+    assert calls == [((firestore.get_db(), "projects/proj-1", "BG:L1"), {"production": True})]
+
+
+def test_the_seam_s_one_call_to_k4b_names_production_and_never_enabled():
+    import ast
+
+    tree = ast.parse((APP / "services/rc3_approved_rooms.py").read_text(encoding="utf-8"))
+    k4b_calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                 and isinstance(n.func.value, ast.Name) and n.func.value.id == "rc4_room_background"]
+    assert [c.func.attr for c in k4b_calls] == ["approved_room_for_background"]
+    assert [k.arg for k in k4b_calls[0].keywords] == ["production"]
+    assert len(k4b_calls[0].args) == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("records,verified,why", [
+    (False, True, "ROOM_RECORDS_OFF"),  # the room-records switch off: nothing is read
+    (True, False, "BEFORE_VERIFIED"),  # a production read counts only a verified approval
+    (True, True, "WALL_CONVENTION"),  # today: no record states the Bible-faced convention (K4B-Q1)
+])
+async def test_with_the_real_k4b_the_seam_answers_none_today(monkeypatch, records, verified, why):
+    from app.services import rc4_room_background as k4b
+    from tests.test_rc4_room_background import stored
+
+    db = _k4b(monkeypatch, records=records)
+    await stored(db, place_ids=("L1",), verified=verified, root="projects/proj-1")
+    reads = db.reads
+    assert await service.room_key_for("proj-1", {"assetId": "BG:L1"}) is None
+    assert await service.approved_room_for("proj-1", "BG:L1", None) == (None, None)  # None: nothing recorded
+    found = await k4b.lookup_room_for_background(db, "projects/proj-1", "BG:L1", production=True)
+    assert found["why"] == why
+    if not records:
+        assert db.reads == reads
+
+
+@pytest.mark.asyncio
+async def test_once_a_record_states_the_bible_faced_convention_the_keyframe_is_sent_its_room(monkeypatch):
+    """K4B-Q1 answered (simulated as K-4b's own tests do, by its convention reader): a verified approved room bound to
+    the background reaches the keyframe through the real seam, by its walls."""
+    from app.core import rc4_room_background as lookup
+    from app.services import rc4_room_background as k4b
+    from tests.test_rc4_room_background import stored
+
+    handler, state, _ = _keyframe(monkeypatch, None)
+    monkeypatch.setattr(service, "room_key_for", REAL_SEAM)
+    db = _k4b(monkeypatch)
+    await stored(db, place_ids=("L1",), verified=True, root="projects/proj-1")
+    monkeypatch.setattr(lookup, "wall_convention", lambda read: lookup.BIBLE_FACED)
+    room = await k4b.approved_room_for_background(db, "projects/proj-1", "BG:L1", production=True)
+    assert text.usable(room) == (room, None)
+    await handler.process_rc3_frame("frame-1")
+    assert text.approved_set_block(room, "N") in state.provider.requests[-1][0].prompt
+    assert state.runs.frame["approvedRoom"] == {"assetId": "BG:L1", "roomKey": "room_kitchen", "version": 1,
+                                                "set": "placed", "faced": "N", "source": "solver", "outside": False}

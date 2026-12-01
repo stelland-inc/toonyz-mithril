@@ -138,7 +138,7 @@ SWITCHES: tuple[S, ...] = (
       # With C-04 on, the 06 request record is written just before the 06 call, which renumbers that call.
       interacts=("rc4_request_record_enabled",)),
     S("rc4_approved_room_text_enabled", "C",
-      "C-05 (S3-309, S3-305): the SET block from the approved room, wall by wall (seam None until K-4b)",
+      "C-05 (S3-309, S3-305): the SET block from the approved room, wall by wall (K-4b answers None today)",
       # It acts only where the SET block exists (place sets) and is placed (room rules, W-1 to W-3); the camera
       # solver decides the wall the block is placed for.
       needs=("rc3_place_sets_enabled", "rc3_room_rules_enabled"), interacts=("rc3_camera_solver_enabled",)),
@@ -244,9 +244,10 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc3_world_state_enabled",
     "rc3_zone_views_enabled",
     "rc4_adaptation_rules_enabled",
-    # C-05: reached by every keyframe draw and clip submit, but its seam returns None until K-4b lands, so no request
-    # changes. Its on requests are tests/test_rc4_render_c05_approved_room.py; off and seam-None,
-    # tests/test_rc4_render_c05_room_off.py. It leaves this list when the seam is swapped.
+    # C-05: reached by every keyframe draw and clip submit, but its seam asks K-4b only for an opted-in project and K-4b
+    # answers None today (K4B-Q1), so no request changes. Its on requests are
+    # tests/test_rc4_render_c05_approved_room.py; off, seam None and K-4b wired, tests/test_rc4_render_c05_room_off.py.
+    # It leaves this list when a record can state the Bible-faced convention.
     "rc4_approved_room_text_enabled",
     "rc4_clip_keyframe_refs_enabled",
     # E-02: read by the 03 handler, which the matrix does not drive (S3-008 builds 03 from direction_payload alone).

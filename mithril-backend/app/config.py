@@ -1281,8 +1281,10 @@ class Settings(BaseSettings):
     # keyframe's SET block comes from the approved room of its background (contract K-4), wall by wall: the objects of
     # the wall the camera faces, of each side wall and (by name) behind the camera, with their looks, thirds, mounts and
     # count constraints; and its clip is sent the same block (W-3). The room is found through one resolver seam
-    # (app/services/rc3_approved_rooms.room_key_for), which returns None until Stream B's K-4b lands, so the requests
-    # stay byte-identical. A room not approved, or whose walls do not follow the Background Bible's, keeps today's text.
+    # (app/services/rc3_approved_rooms.room_key_for), which asks Stream B's K-4b only for a project on
+    # rc4_room_records_projects (never the frozen one). K-4b answers None today (no record states the Bible's walls,
+    # K4B-Q1), so the requests stay byte-identical. A room not approved, or whose walls do not follow the Background
+    # Bible's, keeps today's text.
     rc4_approved_room_text_enabled: bool = False
 
     # --- Stream F1 · CEO Feature 1, adaptation fidelity (master plan 2026-11-27 §2, §3). Append-only; every switch off
