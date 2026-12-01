@@ -368,6 +368,7 @@ async def test_the_export_worker_reads_nothing_for_a_job_its_user_may_not_read(w
     assert result["status"] == "failed" and state.downloads == []
     status, fields = state.statuses[-1]
     assert status == JobStatus.FAILED and fields["error_message"] == "This job names a project or file its user may not use"
+    assert fields["error_code"] == "invalid_request" and fields["error_retryable"] is False
 
 
 @pytest.mark.asyncio
@@ -391,6 +392,7 @@ async def test_a_job_with_no_user_is_nobody_s_in_both_workers(world, monkeypatch
     monkeypatch.setattr(embed_worker, "download_s3_object", download)
     assert (await embed_worker.process_audio_embed_generation("j2", "w1"))["status"] == "failed"
     assert state.downloads == []
+    assert all(f["error_code"] == "invalid_request" and f["error_retryable"] is False for _, f in state.statuses)
 
 
 @pytest.mark.asyncio
@@ -439,7 +441,10 @@ async def test_the_embed_worker_reads_nothing_for_a_job_its_user_may_not_read(wo
     monkeypatch.setattr(embed_worker, "await_tts_cache", cache)
     result = await embed_worker.process_audio_embed_generation("j1", "w1")
     assert result["status"] == "failed" and state.downloads == [] and state.cache_reads == []
-    assert state.statuses[-1][0] == JobStatus.FAILED
+    status, recorded = state.statuses[-1]
+    assert status == JobStatus.FAILED
+    assert recorded["error_code"] == "invalid_request" and recorded["error_retryable"] is False
+    assert recorded["error_message"] in ("This job names a project or file its user may not use", "The dialogue hash is malformed")
 
 
 @pytest.mark.asyncio

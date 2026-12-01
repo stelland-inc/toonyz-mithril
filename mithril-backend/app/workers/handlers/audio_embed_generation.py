@@ -18,7 +18,7 @@ import shutil
 import tempfile
 
 from app.api.deps import CurrentUser
-from app.api.video_key_access import check_audio_job
+from app.api.video_key_access import AudioJobRefused, check_audio_job
 from app.config import get_settings
 from app.core.dialogue import spoken_text
 from app.core.dialogue_mux import (
@@ -33,7 +33,7 @@ from app.core.dialogue_mux import (
     tts_cache_key,
     upload_tts_cache,
 )
-from app.core.errors import classify_exception
+from app.core.errors import VideoJobError, classify_exception
 from app.models.job import JobStatus
 from app.observability import bind_job_context
 from app.services.firestore import get_job_queue_service
@@ -312,7 +312,8 @@ async def process_audio_embed_generation(
         # Genuine setup errors only (job missing, no source video key, etc.) —
         # TTS/mux failures are caught and soft-failed above, never reach here.
         logger.exception(f"[AUDIO-EMBED-HANDLER] {job_id}: failed — {exc}")
-        err = classify_exception(exc)
+        # A refusal is final: the same job is refused again before any read (P4c-R2-L1).
+        err = VideoJobError.invalid_request(str(exc)) if isinstance(exc, AudioJobRefused) else classify_exception(exc)
         await svc.update_job_status(
             job_id,
             JobStatus.FAILED,
