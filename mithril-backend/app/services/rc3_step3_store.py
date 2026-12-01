@@ -815,6 +815,50 @@ class EpisodeRead:
     repeat: dict[str, Any] | None
 
 
+@dataclass(frozen=True)
+class PackageRead:
+    """An episode as the package (S3-107, contract K-3) is built from it, read at one moment. Nothing in it is interpreted:
+    what counts is the package's to say.
+
+    ``links``: the episode's links (M1-2's documents) by record key. ``histories``: each linked record's history, M1-3's
+    documents as ``history_of`` reads them (None: no record of that key is in the project). ``unreadable``: the linked keys
+    whose documents are not as the store writes them, or were written by newer rules (never repaired, never in
+    ``histories``). ``marks``: for each key in ``histories``, the identity mark each approve entry carries (A-08's
+    ``meta``), by the version it approved; None for an entry that carries none."""
+
+    links: dict[str, dict[str, Any]]
+    histories: dict[str, dict[str, Any] | None]
+    unreadable: frozenset[str]
+    marks: dict[str, dict[int, str | None]]
+
+
+def approval_marks(stored: dict[str, Any]) -> dict[int, str | None]:
+    """The identity mark of each approve entry of a record whose documents ``history_of`` has read, by the version it
+    approved; None where an entry carries none."""
+    out: dict[int, str | None] = {}
+    for entry in stored["decisions"]:
+        if entry["doc"].get("kind") == versions.APPROVE:
+            identity = entry["meta"].get("identity")
+            out[entry["doc"].get("version")] = identity if isinstance(identity, str) else None
+    return out
+
+
+def package_read_of(read: EpisodeRead) -> PackageRead:
+    """An episode read as the package takes it. Nothing is repaired: a record whose documents are not the store's is named
+    in ``unreadable``."""
+    histories: dict[str, dict[str, Any] | None] = {}
+    marks: dict[str, dict[int, str | None]] = {}
+    unreadable: set[str] = set()
+    for key, stored in read.records.items():
+        try:
+            histories[key] = planner.history_of(stored)
+        except planner.PlanError:
+            unreadable.add(key)
+            continue
+        marks[key] = approval_marks(stored)
+    return PackageRead(copy.deepcopy(read.episode.links), copy.deepcopy(histories), frozenset(unreadable), marks)
+
+
 def current_records(read: EpisodeRead) -> tuple[dict[str, dict[str, Any]], dict[str, set[str]], dict[str, int]]:
     """Each linked record as it stands now (M1-3's ``current``), every state key each ever held, and each one's number of
     decisions. Refused when a record cannot be read (``HISTORY``: never repaired)."""
@@ -1294,6 +1338,15 @@ class Rc3Step3Store:
         if record is None:
             return None, still_in_doubt(doubts, {path for path, data in found.items() if data is not None})
         return link_settled(record, body, by, doubts, attempts), []
+
+    async def read_for_package(self, root: str) -> PackageRead:
+        """The episode as the package (S3-107, K-3) is built from it, read only, in one read-only transaction: its links,
+        each linked record's history and the identity marks of its approvals (``PackageRead``). Refused as a read is for its scope (a series root, a project
+        that is not there or whose records moved: ``PlanError``); nothing is written."""
+        scope.require_open(root)
+        read = await bounded(lambda: self._read_episode(root, None), CALL_S)
+        scope.scope_of(root, *read.scope)
+        return await off_the_loop(self._threads(), functools.partial(package_read_of, read), f"{root}: package read")
 
     async def questions(self, root: str, run: list[dict[str, Any]]) -> dict[str, Any]:
         """What a run says against the episode, read only (for the page): the resolver's report, its questions among it.
