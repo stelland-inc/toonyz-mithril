@@ -173,9 +173,17 @@ def test_source_key_refuses_every_other_address(world, url):
     assert vja.source_key(url) is None
 
 
-def test_source_key_refuses_everything_without_a_configured_cdn(world, monkeypatch):
-    monkeypatch.setattr(get_settings(), "cloudfront_domain", "")
+@pytest.mark.parametrize("domain", ["", "  ", "https://", "https:///x"])
+def test_source_key_refuses_everything_without_a_configured_cdn(world, monkeypatch, domain):
+    monkeypatch.setattr(get_settings(), "cloudfront_domain", domain)
     assert vja.source_key(SOURCE) is None
+    assert vja.source_key("https:///projects/p1/a.mp4") is None
+
+
+def test_an_address_with_no_host_is_never_the_cdn(world, monkeypatch):
+    monkeypatch.setattr(get_settings(), "cloudfront_domain", "x")
+    assert vja.source_key("https://x/projects/p1/a.mp4") == "projects/p1/a.mp4"
+    assert vja.source_key("https:///projects/p1/a.mp4") is None
 
 
 def test_source_url_is_built_from_the_key_escaped_once(world, monkeypatch):
@@ -227,7 +235,7 @@ def test_gcs_upload_ok_refuses_everything_without_an_input_bucket(world, monkeyp
 
 
 @pytest.mark.parametrize("name,expected", [
-    ("clip.mp4", True), ("mask.png", True), ("내 영상 (1).mov", True), ("x" * 255, True),
+    ("clip.mp4", True), ("mask.png", True), ("a", True), ("내 영상 (1).mov", True), ("x" * 255, True),
     ("", False), (".", False), ("..", False), ("a/b.mp4", False), ("../x", False), ("a\\b", False),
     ("a\nb", False), ("a\x00b", False), ("x" * 256, False), (None, False),
 ])
@@ -442,6 +450,15 @@ async def test_the_owner_gets_an_upload_url_under_their_project_and_its_uri_pass
 
 
 @pytest.mark.asyncio
+async def test_an_upload_refusal_is_logged_with_the_user_never_a_name(world, caplog):
+    with caplog.at_level(logging.WARNING, logger=inpaint_route.logger.name):
+        await refused(inpaint_route.get_signed_upload_url(signed_request(name="../secret"), OWNER))
+    assert [r.getMessage() for r in caplog.records] == [
+        "[VIDEO-INPAINT-API] upload refused (no access to the project or a bad name) user=u1"
+    ]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("user,project_id,name", [
     (OTHER, "p1", "clip.mp4"), (FORGED, "p1", "clip.mp4"), (OWNER, "p2", "clip.mp4"), (OWNER, "missing", "clip.mp4"),
     (OWNER, "p1", "../../p2/video/x.mp4"), (OWNER, "p1", "a/b.mp4"), (OWNER, "p1", ".."), (OWNER, "p1", ""),
@@ -539,7 +556,7 @@ async def test_the_assemble_worker_takes_200_restyle_jobs(world, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_restyle_job_s_own_file_is_read_not_its_stored_url(world, monkeypatch):
+async def test_a_restyle_job_s_own_file_is_read_not_its_stored_url(world, monkeypatch, caplog):
     state = new_state()
     worker_world(monkeypatch, assemble_worker, assemble_job(), state, RESTYLE)
 
@@ -548,12 +565,44 @@ async def test_a_restyle_job_s_own_file_is_read_not_its_stored_url(world, monkey
         raise Stop("stop at the first read")
 
     monkeypatch.setattr(assemble_worker, "_download_file", download)
-    await assemble_worker.process_video_assemble_generation("ja", "w1")
+    with caplog.at_level(logging.INFO, logger=assemble_worker.logger.name):
+        await assemble_worker.process_video_assemble_generation("ja", "w1")
     assert state.downloads == [f"https://{CDN}/seedance_1_mine.mp4"]
+    assert "[VIDEO-ASSEMBLE-HANDLER] ja: downloading segment 0" in [r.getMessage() for r in caplog.records]
+    assert not any(CDN in r.getMessage() or "elsewhere" in r.getMessage() for r in caplog.records)
+    # Any other failure keeps its own classification: only a refusal is final.
+    status, fields = state.statuses[-1]
+    expected = assemble_worker.classify_exception(Stop("stop at the first read"))
+    assert status == JobStatus.FAILED and fields["error_code"] == expected.code.value != "invalid_request"
+    assert fields["error_retryable"] is expected.retryable
 
 
 @pytest.mark.asyncio
-async def test_the_assemble_worker_reads_the_audio_from_the_address_it_builds(world, monkeypatch):
+async def test_the_assemble_worker_without_audio_reads_only_the_segments(world, monkeypatch):
+    state = new_state()
+    worker_world(monkeypatch, assemble_worker, assemble_job(audio_url=None), state, RESTYLE)
+
+    async def download(url, path):
+        state.downloads.append(url)
+        open(path, "wb").close()
+
+    async def ffmpeg(args, label):
+        open(args[-1], "wb").close()
+
+    async def upload(data, key, content_type):
+        state.provider.append(key)
+        return f"https://{CDN}/{key}"
+
+    monkeypatch.setattr(assemble_worker, "_download_file", download)
+    monkeypatch.setattr(assemble_worker, "_run_ffmpeg", ffmpeg)
+    monkeypatch.setattr(assemble_worker, "upload_video", upload)
+    result = await assemble_worker.process_video_assemble_generation("ja", "w1")
+    assert result["status"] == "completed"
+    assert state.downloads == [f"https://{CDN}/seedance_1_mine.mp4"] and state.provider == ["projects/p1/assembled/ja.mp4"]
+
+
+@pytest.mark.asyncio
+async def test_the_assemble_worker_reads_the_audio_from_the_address_it_builds(world, monkeypatch, caplog):
     state = new_state()
     worker_world(monkeypatch, assemble_worker, assemble_job(audio_url=AUDIO.replace(CDN, CDN.upper())), state, RESTYLE)
 
@@ -568,8 +617,11 @@ async def test_the_assemble_worker_reads_the_audio_from_the_address_it_builds(wo
 
     monkeypatch.setattr(assemble_worker, "_download_file", download)
     monkeypatch.setattr(assemble_worker, "_run_ffmpeg", ffmpeg)
-    await assemble_worker.process_video_assemble_generation("ja", "w1")
+    with caplog.at_level(logging.INFO, logger=assemble_worker.logger.name):
+        await assemble_worker.process_video_assemble_generation("ja", "w1")
     assert state.downloads == [f"https://{CDN}/seedance_1_mine.mp4", AUDIO]
+    assert "[VIDEO-ASSEMBLE-HANDLER] ja: downloading original audio" in [r.getMessage() for r in caplog.records]
+    assert not any(CDN in r.getMessage() for r in caplog.records)
 
 
 @pytest.mark.asyncio
@@ -639,7 +691,7 @@ async def test_the_splitter_worker_reads_nothing_for_a_job_its_user_may_not_read
 
 
 @pytest.mark.asyncio
-async def test_the_splitter_worker_fetches_the_address_built_from_the_stored_key(world, monkeypatch):
+async def test_the_splitter_worker_fetches_the_address_built_from_the_stored_key(world, monkeypatch, caplog):
     state = new_state()
     stored = SOURCE.replace(CDN, CDN.upper())
     worker_world(monkeypatch, splitter_worker, splitter_job(source_video_url=stored), state)
@@ -650,8 +702,11 @@ async def test_the_splitter_worker_fetches_the_address_built_from_the_stored_key
         state.retries.append(args)
 
     monkeypatch.setattr(tasks.retry_failed_video_splitter_job, "kiq", retry)
-    await splitter_worker.process_video_splitter_generation("js", stored, None, "w1")
+    with caplog.at_level(logging.INFO, logger=splitter_worker.logger.name):
+        await splitter_worker.process_video_splitter_generation("js", stored, None, "w1")
     assert state.downloads == [SOURCE]
+    assert "[VIDEO-SPLITTER-HANDLER] js - Downloading the source video" in [r.getMessage() for r in caplog.records]
+    assert not any(CDN in r.getMessage() for r in caplog.records)
 
 
 def inpaint_job(**fields):
