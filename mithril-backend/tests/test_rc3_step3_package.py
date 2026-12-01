@@ -140,7 +140,8 @@ def test_a_package_holds_the_approved_record_its_lookup_its_cast_its_pins_and_wh
     assert set(package["lookup"]) == {"C_HAYUN", "C_MIRA", "C_DOGYEOM", "I_NECKLACE"}
     age = package["lookup"]["C_HAYUN"]["stateKey"]
     assert package["lookup"]["C_HAYUN"] == {"recordKey": hayun, "stateKey": age, "approved": True}
-    assert package["lookup"]["C_MIRA"]["approved"] is False and package["lookup"]["I_NECKLACE"]["stateKey"] is None
+    assert package["lookup"]["C_MIRA"] == {"recordKey": mira, "stateKey": ep.age("C_MIRA"), "approved": False}
+    assert package["lookup"]["I_NECKLACE"]["stateKey"] is None
     entry = package["entries"][hayun]
     history = ep.history(hayun)
     approved = V.approved(history, 1)
@@ -210,6 +211,7 @@ def test_the_cast_is_in_the_order_the_lines_name_it_once_per_record_and_unknown_
     cast = package["scenes"]["S1"]["cast"]
     assert [(m["recordKey"], m["ids"]) for m in cast] == [
         (ep.key("C_MIRA"), ["C_MIRA"]), (ep.key("C_HAYUN"), ["C_HAYUN"]), (None, ["C_GHOST"])]
+    assert cast[2] == {"recordKey": None, "ids": ["C_GHOST"], "approved": False, "by": "line", "states": [], "visibility": []}
     assert package["scenes"]["S1"]["cited"] == ["P0002"] and package["scenes"]["S2"] == {"cited": [], "cast": []}
     assert (None, "C_GHOST", None, None, K.NO_RECORD) in reasons(package)
     assert list(package["scenes"]) == ["S1", "S2"]
@@ -306,6 +308,7 @@ def test_a_group_appears_where_its_paragraphs_are_cited_and_a_placeholder_that_i
     s1 = package["scenes"]["S1"]["cast"]
     assert [(m["recordKey"], m["by"], m["approved"]) for m in s1] == [
         (ep.key("C_HAYUN"), "line", True), ("grp_crowd", "appearsIn", True)]
+    assert s1[1] == {"recordKey": "grp_crowd", "ids": [], "approved": True, "by": "appearsIn", "states": [], "visibility": []}
     assert [m["recordKey"] for m in package["scenes"]["S2"]["cast"]] == [ep.key("C_HAYUN")]
     assert package["entries"]["grp_crowd"]["facts"] == {"look.who": {"ko": "광장의 사람들"}}
     assert package["lookup"]["G_CROWD"] == {"recordKey": "grp_crowd", "stateKey": None, "approved": True}
@@ -420,7 +423,7 @@ def test_a_script_the_package_cannot_read_is_refused_and_no_package_is_made(ep, 
 
 @pytest.mark.parametrize("paragraphs", [
     None, {}, [None], [{"id": "P0001"}], [{"text": "x"}], [{"id": "X1", "text": "x"}], [{"id": "P0001", "text": 1}],
-    [{"id": "P0001", "text": "a"}, {"id": "P01", "text": "b"}]])
+    [{"id": "P0001", "text": "a"}, {"id": "P00001", "text": "b"}]])
 def test_paragraphs_the_package_cannot_read_are_refused(ep, paragraphs):
     with pytest.raises(K.PackageError) as caught:
         K.build(ep.read(), episode="p1", script={"scenes": []}, paragraphs=paragraphs)
@@ -696,3 +699,100 @@ def test_building_through_the_store_runs_off_the_event_loop(ep, monkeypatch):
     monkeypatch.setattr(K.asyncio, "to_thread", spy)
     run(K.build_for_episode(ep.store, PROJECT, script={"scenes": []}, paragraphs=[], settings=ON))
     assert seen == [K.build]
+
+
+# --- the words of the contract, and what the mutation campaign asked for ----------------------------------------------
+
+
+def test_the_reasons_and_codes_are_the_contracts_words():
+    assert (K.UNREADABLE, K.MISSING, K.SERIES, K.HISTORY, K.LINK, K.NOT_APPROVED, K.NO_MARK) == (
+        "UNREADABLE", "MISSING", "SERIES", "HISTORY", "LINK", "NOT_APPROVED", "NO_MARK")
+    assert (K.STATE_NOT_APPROVED, K.RULE_NOT_APPROVED, K.MOMENT_NOT_FOUND, K.NO_RECORD) == (
+        "STATE_NOT_APPROVED", "RULE_NOT_APPROVED", "MOMENT_NOT_FOUND", "NO_RECORD")
+    assert (K.OFF, K.SCRIPT, K.PARAGRAPHS) == ("OFF", "SCRIPT", "PARAGRAPHS")
+
+
+@pytest.mark.parametrize(("script", "named"), [
+    ({"scenes": [{"scene_id": "S1", "source_refs": "P0001"}]}, "source_refs"),
+    ({"scenes": [{"scene_id": "S1", "beats": [{"source_refs": [1]}]}]}, "source_refs"),
+    ({"scenes": [{"scene_id": "S1", "beats": [{"actor_refs": [1]}]}]}, "actor_refs")])
+def test_a_refusal_says_its_code_and_what_is_wrong(script, named):
+    with pytest.raises(K.PackageError) as caught:
+        K.scenes_of(script)
+    assert str(caught.value) == f"SCRIPT: {named} is a list of IDs" and caught.value.args == (str(caught.value),)
+
+
+def test_a_scene_cites_each_paragraph_once_by_its_number():
+    script = {"scenes": [{"scene_id": "S1", "source_refs": ["P12345", "P0002"],
+                          "beats": [{"actor_refs": ["A", "B", "A"], "source_refs": ["P00002", "P012345", "P0003"]}]}]}
+    assert K.scenes_of(script) == [("S1", ["A", "B"], [12345, 2, 3])]
+
+
+def test_a_prop_named_by_a_line_has_no_state_in_the_scene(ep):
+    ep.approve("I_NECKLACE")
+    [hayun, necklace] = ep.package({"scenes": [scene("S1", "C_HAYUN", "I_NECKLACE")]})["scenes"]["S1"]["cast"]
+    assert necklace == {"recordKey": ep.key("I_NECKLACE"), "ids": ["I_NECKLACE"], "approved": True, "by": "line",
+                        "states": [], "visibility": []}
+
+
+def test_rules_not_tied_to_paragraphs_apply_in_every_scene_the_person_is_in(ep):
+    ep.change("C_HAYUN", add_rule("vis_always", "always"), add_rule("vis_reveal", "until_reveal"), add_rule("vis_m"))
+    ep.approve("C_HAYUN")
+    package = ep.package({"scenes": [scene("S1", "C_HAYUN", refs=["P0001"]), scene("S2", "C_HAYUN"), scene("S3", "C_MIRA")]})
+    assert [m["visibility"] for m in package["scenes"]["S1"]["cast"]] == [["vis_always", "vis_reveal"]]
+    assert [m["visibility"] for m in package["scenes"]["S2"]["cast"]] == [["vis_always", "vis_reveal"]]
+    assert [m["visibility"] for m in package["scenes"]["S3"]["cast"]] == [[]]
+
+
+def test_moments_of_a_rule_approved_as_always_and_now_pending_as_moments_are_not_approved(ep):
+    ep.change("C_HAYUN", add_rule("vis_x", "always"))
+    ep.approve("C_HAYUN")
+    ep.change("C_HAYUN", {"op": "ruleIs", "ruleKey": "vis_x", "scope": "moments"})
+    ep.put_link("C_HAYUN", visibilityMoments={"vis_x": [moment(4)]})
+    package = ep.package({"scenes": [scene("S1", "C_HAYUN", refs=["P0004"])]})
+    hayun = ep.key("C_HAYUN")
+    assert package["entries"][hayun]["visibility"]["vis_x"]["scope"] == "always"
+    assert reasons(package, hayun) == [(hayun, None, "vis_x", None, K.RULE_NOT_APPROVED)]
+
+
+def test_the_approval_of_the_approved_version_itself_needs_its_mark(ep):
+    ep.change("C_HAYUN", design("shared.build", "작은 키"))
+    ep.approve("C_HAYUN")
+    hayun = ep.key("C_HAYUN")
+    path = P.decision_path(PROJECT, hayun, ep.history(hayun)["head"]["decisions"])  # version 2's approval, the last entry
+    assert ep.client.docs[path]["doc"]["kind"] == "approve"
+    ep.client.docs[path] = {**ep.client.docs[path], "meta": {"rules": P.RULES}}
+    assert ep.read().marks[hayun] == {1: "unverified", 2: None}
+    assert reasons(ep.package(), hayun) == [(hayun, None, None, None, K.NO_MARK)]
+
+
+def test_an_entry_names_each_identity_mark_once_in_order(ep):
+    ep.change("C_HAYUN", add_state("st_rain", ep.age("C_HAYUN")))
+    ep.approve("C_HAYUN")  # version 2 carries version 1's parts and its own
+    hayun = ep.key("C_HAYUN")
+    path = P.decision_path(PROJECT, hayun, ep.history(hayun)["head"]["decisions"])
+    ep.client.docs[path] = {**ep.client.docs[path], "meta": {**ep.client.docs[path]["meta"], "identity": "a-mark"}}
+    assert ep.package()["entries"][hayun]["identities"] == ["a-mark", "unverified"]
+
+
+def test_a_member_made_in_step3_appears_where_its_paragraphs_are_cited(ep):
+    age = ep.age("C_HAYUN")
+    ep.put_link("C_HAYUN", ids=[*ep.link("C_HAYUN")["ids"], {"id": "X_HAYUN_BACK", "stateKey": age, "from": "step3",
+                                                                "by": OWNER}], appearsIn=[moment(3)])
+    guard = ep.client.docs[L.guard_path(PROJECT)]
+    ep.client.docs[L.guard_path(PROJECT)] = {**guard, "doc": {**guard["doc"], "ids": {
+        **guard["doc"]["ids"], "X_HAYUN_BACK": ep.key("C_HAYUN")}}}
+    package = ep.package({"scenes": [scene("S1", "C_MIRA", refs=["P0003"]), scene("S2", "C_MIRA", refs=["P0001"])]})
+    assert [(m["recordKey"], m["by"]) for m in package["scenes"]["S1"]["cast"]] == [
+        (ep.key("C_MIRA"), "line"), (ep.key("C_HAYUN"), "appearsIn")]
+    assert [m["recordKey"] for m in package["scenes"]["S2"]["cast"]] == [ep.key("C_MIRA")]
+
+
+def test_records_changed_since_reads_the_servers_switch_by_default(ep, monkeypatch):
+    import app.config as config
+
+    spy = Spy(ep.store)
+    monkeypatch.setattr(config, "get_settings", lambda: Settings(_env_file=None))
+    with pytest.raises(K.PackageError) as caught:
+        run(K.records_changed_since(spy, PROJECT, ep.package(), script={"scenes": []}, paragraphs=[]))
+    assert caught.value.code == K.OFF and spy.calls == []

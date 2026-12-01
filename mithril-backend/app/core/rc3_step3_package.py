@@ -13,7 +13,8 @@ The Step 3 proposal (revision 3, 2026-11-22), sections 5.11, 5.12, 9.4 and 10.5;
   facts that do not count (``omitted``: a suggestion, what is not known, story statements that disagree; never their
   text), its approved states and the visibility rules whose statement counts;
 - ``scenes``: each scene of the script, with its cast: the records its lines name by ID (in the order the lines name
-  them), then the placeholders and groups whose ``appearsIn`` paragraphs the scene cites; for each member the IDs it is
+  them), then the records whose ``appearsIn`` paragraphs the scene cites (placeholders, groups and members made in
+  Step 3: ``rc3_step3_records.link_errors`` allows ``appearsIn`` for no one else); for each member the IDs it is
   in the scene by, the states that apply there and the visibility rules that apply there;
 - ``pins``: each approved record's version and digest, and the sheet each approved state (or prop) names; ``rooms`` is
   None: approved rooms are pinned once K-4 can be read (K-4b);
@@ -31,7 +32,7 @@ approval that made the approved version carries no identity mark). Within an app
 an approved state applied by ID is ``STATE_NOT_APPROVED``; the moments (``stateMoments``, ``visibilityMoments``) of a
 state or a rule that is not approved (or whose statement does not count) are left out as ``STATE_NOT_APPROVED`` or
 ``RULE_NOT_APPROVED``; a moment (those, and ``appearsIn``) whose paragraph the given text does not have with the same
-fingerprint is ``MOMENT_NOT_FOUND``. A placeholder or a group that is not approved is in no scene's cast. A script ID no link holds is ``NO_RECORD``. A suggestion's text is never
+fingerprint is ``MOMENT_NOT_FOUND``. A record that is not approved is in a scene's cast only where a line names it. A script ID no link holds is ``NO_RECORD``. A suggestion's text is never
 in a package.
 
 **What it decides nothing about.** Who may approve, and what the identity marks mean (condition 4: an approval marked
@@ -127,7 +128,9 @@ def scenes_of(script: Any) -> list[tuple[str, list[str], list[int]]]:
         cited: list[int] = []
         refs = [*_ids(scene.get("source_refs", []), "source_refs")]
         for beat in beats:
-            actors += [a for a in _ids(beat.get("actor_refs", []), "actor_refs") if a not in actors]
+            for actor in _ids(beat.get("actor_refs", []), "actor_refs"):
+                if actor not in actors:
+                    actors.append(actor)
             refs += _ids(beat.get("source_refs", []), "source_refs")
         for ref in refs:
             number = _number(ref)
@@ -174,19 +177,18 @@ def _why_not(key: str, read: Any) -> str | None:
         return LINK
     if history["head"]["approvedVersion"] is None:
         return NOT_APPROVED
-    if None in _identities(history, read.marks.get(key, {})):
+    if _identities(history, read.marks.get(key, {})) is None:
         return NO_MARK
     return None
 
 
-def _identities(history: dict[str, Any], marks: dict[int, str | None]) -> list[str | None]:
-    """The identity mark of every approval that made a part of the approved version (a part approved earlier is carried
-    in it with the version that approved it), sorted, once each; None stands for an approval that carries none."""
+def _identities(history: dict[str, Any], marks: dict[int, str | None]) -> list[str] | None:
+    """The identity marks of every approval that made a part of the approved version (a part approved earlier is carried
+    in it with the version that approved it), sorted, once each. None when one of those approvals carries none."""
     number = history["head"]["approvedVersion"]
     doc = next(d for d in history["versions"] if d["version"] == number)
-    made_by = {approval["version"] for approval in doc["approvals"].values()}
-    found = {marks.get(version) for version in made_by}
-    return sorted(found, key=lambda mark: (mark is not None, mark or ""))
+    found = [marks.get(approval["version"]) for approval in doc["approvals"].values()]
+    return None if None in found else sorted(set(found))
 
 
 def _entry(key: str, history: dict[str, Any], marks: dict[int, str | None]) -> dict[str, Any]:
@@ -249,7 +251,7 @@ def build(read: Any, *, episode: str, script: Any, paragraphs: Any) -> dict[str,
     lookup: dict[str, dict[str, Any]] = {}
     ids_state: dict[str, str | None] = {}  # an approved ID's state (None for a record without states)
     moments: dict[str, dict[str, dict[str, set[int]]]] = {}  # an approved record's applied moments, by field and key
-    appears: dict[str, set[int]] = {}  # where an approved placeholder or group appears
+    appears: dict[str, set[int]] = {}  # where an approved record appears without a line naming it
 
     for key in sorted(read.links):
         link = read.links[key]
@@ -279,9 +281,8 @@ def build(read: Any, *, episode: str, script: Any, paragraphs: Any) -> dict[str,
             for name in sorted(set(link[field]) & known):
                 applied[name], lost = _moments(link[field][name], prints)
                 left_out += [_missing(MOMENT_NOT_FOUND, key=key, state=name, paragraph=p) for p in lost]
-        if entry["kind"] in (records.PLACEHOLDER, records.GROUP):
-            appears[key], lost = _moments(link["appearsIn"], prints)
-            left_out += [_missing(MOMENT_NOT_FOUND, key=key, paragraph=p) for p in lost]
+        appears[key], lost = _moments(link["appearsIn"], prints)  # placeholders, groups, members made in Step 3
+        left_out += [_missing(MOMENT_NOT_FOUND, key=key, paragraph=p) for p in lost]
 
     out_scenes: dict[str, dict[str, Any]] = {}
     for scene_id, actors, cited in scenes:
@@ -377,7 +378,7 @@ async def build_for_episode(store: Any, root: str, *, script: Any, paragraphs: A
     _require_on(_settings(settings))
     script, paragraphs = copy.deepcopy(script), copy.deepcopy(paragraphs)
     read = await store.read_for_package(root)
-    return await asyncio.to_thread(build, read, episode=root.split("/", 1)[1], script=script, paragraphs=paragraphs)
+    return await asyncio.to_thread(build, read, episode=root.split("/")[1], script=script, paragraphs=paragraphs)
 
 
 async def records_changed_since(store: Any, root: str, package: dict[str, Any], *, script: Any, paragraphs: Any,
