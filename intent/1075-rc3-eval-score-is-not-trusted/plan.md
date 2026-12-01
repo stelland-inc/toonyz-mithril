@@ -33,7 +33,7 @@ Starts after #1073 day 4: the runner and report committed, and approved cases ar
 | `mithril-backend/scripts/rc3_eval/report.py` | Noise-based diff with fallback; objective verdict first; trust label | E1–E3, S15 |
 | `mithril-backend/scripts/rc3_eval/study.py` (new) | `Protocol` and `Objective` Pydantic models, loaders, protocol digest and committed check | T1, T2, O1, S2 |
 | `mithril-backend/scripts/rc3_eval/objective.py` (new) | Objective per run, verdict between two sets, guardrails; pure | O1–O3 |
-| `mithril-backend/scripts/rc3_eval/render.py` (new) | Source and script as readable HTML with names for IDs; shared with the case review page | B2, G1 |
+| `mithril-backend/scripts/rc3_eval/render.py` | Add `script_html`; the module comes from the case-set plan | B2, G1 |
 | `mithril-backend/scripts/rc3_eval/pairs.py` (new) | `draw`, `page`, `import`, `grading`, `grading-import`, `agreement` | B1–B4, G1–G2, A1–A3 |
 | `mithril-backend/tests/test_rc3_eval_stats.py` (new) | `stats.py`, `objective.py`, pair drawing, report verdicts | — |
 | `eval/data/rc3/study/protocol.yaml` (new) | Agreed in the protocol session, committed before any verdict | T1, S2 |
@@ -141,13 +141,13 @@ study restarts from that point.
    Done when: tests show the same seed gives the same pairs, no case over the cap, and the band shares within one
    pair of the target.
 
-10. **Readable rendering** (B2, G1). `render.py`, shared with the case review page:
-    - `source_html(case)`: paragraphs with `P` numbers, entity IDs replaced by glossary names (`glossary_entries`).
+10. **Readable rendering** (B2, G1). `render.py` already exists from the case-set plan (step 4, week 2), with
+    `source_html(case)`. Add:
     - `script_html(run)`: scenes and beats with speaker names, from the run's StoryPack, as `score.beat_lines` reads
       them.
     - Everything escaped; no run IDs, versions, dates or scores.
 
-    Done when: the narin source and one narin script render with names and no `C_`/`P_` IDs left in text.
+    Done when: one narin script renders with names and no entity IDs left in text.
 
 11. **Comparison page** (B2, B3, S10). `pairs.py page --batch <n>` writes `.rc3_eval/pairs/batch-<n>.html`, one
     self-contained file:

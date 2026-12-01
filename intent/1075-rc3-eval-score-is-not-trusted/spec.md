@@ -209,7 +209,7 @@ New here:
   - choice buttons A, B, "no real difference", reason tags from `CATEGORIES` (Fact 10), and an optional note.
 
   No scores, run IDs, versions or dates appear anywhere in the page. The source rendering is shared with the case
-  review page of intent/rc3-eval-case-set-is-too-small.
+  review page of intent/1076-rc3-eval-case-set-is-too-small.
 - **B3.** The page keeps choices in the browser while the PD works, and has a "Download verdicts" button that saves
   `verdicts-<pd>-batch-<n>.json`. Closing the page doesn't lose work.
 - **B4.** `pairs.py import <file> --pd <label>` validates pair IDs, records choice, tags, PD label and protocol digest

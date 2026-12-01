@@ -1,7 +1,7 @@
 # Intent: The RC3 eval has 14 hand-picked cases and no held-out set, so a tuned prompt can't be told apart from an overfitted one
 
 - **Author:** Rafi Ramadhan
-- **Issue:** (not filed yet; follows #1073 and intent/1075-rc3-eval-score-is-not-trusted, needed by the prompt optimizer)
+- **Issue:** #1076 (follows #1073 and #1075, needed by the prompt optimizer)
 - **Type:** improvement
 - **Status:** draft
 - **Date:** 2026-11-30
@@ -135,6 +135,10 @@ A case set large and varied enough to tune against, split so that one part is ne
 - Reviewer and PD time.
 
 ## Open questions
+
+Settled on 2026-12-01 in [spec.md](spec.md) §6: Q2 per-value coverage; Q3 context snapshot in the case; Q4
+80% on 6 shared cases; Q5 internal reviewers with PD spot checks; Q6 a sandbox S3 prefix; Q7 phase-1 cases on
+train; Q8 weighted points, 10 per version. Q1 waits for #1075's noise table. The original questions follow.
 
 - **Q1:** The target smallest detectable change on the held-out side, which fixes the size. Decided once the noise is
   known.

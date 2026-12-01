@@ -134,7 +134,7 @@ The script step's logic runs as a function, called both by the worker and by an 
 - intent/rc3-accepted-rules-are-never-tried: its cycle-time measurement shows whether running the eval is the
   bottleneck for manual trials, which decides whether this starts before the optimizer is planned. That work doesn't
   depend on this one (its trials go through sandbox). The optimizer needs this work either way.
-- Later-chapter cases (intent/rc3-eval-case-set-is-too-small Q3) need series canon and previous state in the case
+- Later-chapter cases (intent/1076-rc3-eval-case-set-is-too-small Q3) need series canon and previous state in the case
   for local mode to cover them.
 
 ## Open questions

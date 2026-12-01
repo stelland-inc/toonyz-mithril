@@ -2,7 +2,7 @@
 
 - **Author:** Rafi Ramadhan
 - **Issue:** (not filed yet; #1072 phase 2. Follows #1072 phase 1, #1073, intent/1075-rc3-eval-score-is-not-trusted and
-  intent/rc3-eval-case-set-is-too-small. Needed by the prompt optimizer)
+  intent/1076-rc3-eval-case-set-is-too-small. Needed by the prompt optimizer)
 - **Type:** improvement
 - **Status:** draft
 - **Date:** 2026-11-30
@@ -22,7 +22,7 @@ built:
   still open). Phase 1 postponed all three. `check` in `rules.yaml` stays `none`.
 - **The keep-or-drop test is not the eval's.** #1072's Measurement uses each category's rate before and after. Since
   then, intent/1075-rc3-eval-score-is-not-trusted defines an objective and measured noise, and
-  intent/rc3-eval-case-set-is-too-small a held-out set. A rule should be kept by those, not by its own category alone.
+  intent/1076-rc3-eval-case-set-is-too-small a held-out set. A rule should be kept by those, not by its own category alone.
 - **Attempts aren't recorded.** When a change is tried and dropped, nothing keeps what was tried, how it scored and
   why it was dropped. The next person tries it again. The future optimizer has no history of which kinds of change
   helped.
@@ -100,7 +100,7 @@ corrections → candidate (#1072) → accepted rule → candidate change → tri
   commit to the package.
 - **Held-out is not consulted while drafting.** Changes are drafted and tuned on train only; held-out is run once
   per 02 trial, for the decision, and each run counts against the shared held-out budget
-  (intent/rc3-eval-case-set-is-too-small). Check and 07 trials don't use held-out.
+  (intent/1076-rc3-eval-case-set-is-too-small). Check and 07 trials don't use held-out.
 - **New checks are warn-only** until their rule is kept and shipped (#1072).
 - **Every trial is logged**, including dropped and abandoned ones.
 - **New behaviour behind a switch**, default off (#1072 constraint).
@@ -136,7 +136,7 @@ corrections → candidate (#1072) → accepted rule → candidate change → tri
 - #1073: the runner and report. Trials run through the sandbox backend (D1); this work doesn't wait for the offline
   runner of intent/rc3-eval-runs-take-minutes-each.
 - intent/1075-rc3-eval-score-is-not-trusted: the objective and measured noise (the keep-or-drop rule uses both).
-- intent/rc3-eval-case-set-is-too-small: the held-out set. Trials run before it exists are logged as "train only"
+- intent/1076-rc3-eval-case-set-is-too-small: the held-out set. Trials run before it exists are logged as "train only"
   and re-run on held-out once it does.
 - The package authors' agreement on trials of 02 wording (D2).
 - Enough accepted rules. If #1072 phase 1 finds none (its D6), this waits.

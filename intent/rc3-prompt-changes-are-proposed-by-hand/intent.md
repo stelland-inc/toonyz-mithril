@@ -1,7 +1,7 @@
 # Intent: Every RC3 prompt change is proposed by a person, one at a time, so few variants are ever tried
 
 - **Author:** Rafi Ramadhan
-- **Issue:** (not filed yet; follows intent/1075-rc3-eval-score-is-not-trusted, intent/rc3-eval-case-set-is-too-small,
+- **Issue:** (not filed yet; follows intent/1075-rc3-eval-score-is-not-trusted, intent/1076-rc3-eval-case-set-is-too-small,
   intent/rc3-accepted-rules-are-never-tried and intent/rc3-eval-runs-take-minutes-each)
 - **Type:** improvement
 - **Status:** draft
@@ -99,7 +99,7 @@ An offline optimizer that proposes, tests and ranks changes to 02, and hands the
 
 - **Nothing ships automatically.** The optimizer ends with a report and a candidate; people decide.
 - **Held-out is used once per optimizer run**, for the promotion decision. That use counts against the same held-out
-  budget as manual trials (intent/rc3-eval-case-set-is-too-small), and is logged there. A run doesn't start its
+  budget as manual trials (intent/1076-rc3-eval-case-set-is-too-small), and is logged there. A run doesn't start its
   promotion step if the budget is used up; held-out is refreshed first.
 - **Fixed inputs during a run.** The case set version, the objective, the judge and the models don't change while
   an optimizer run is in progress.
@@ -138,7 +138,7 @@ An offline optimizer that proposes, tests and ranks changes to 02, and hands the
 
 - intent/1075-rc3-eval-score-is-not-trusted: a validated judge, measured noise and the objective. Without these the
   optimizer climbs the judge's bias.
-- intent/rc3-eval-case-set-is-too-small: at least 40 cases with a held-out set.
+- intent/1076-rc3-eval-case-set-is-too-small: at least 40 cases with a held-out set.
 - intent/rc3-accepted-rules-are-never-tried: the experiment log, at least two manual wins (proof that the eval detects
   real gains), and the package authors' agreement on trials.
 - intent/rc3-eval-runs-take-minutes-each: the local runner, templates as arguments, the 01 cache, budgets and parity.
@@ -150,7 +150,7 @@ An offline optimizer that proposes, tests and ranks changes to 02, and hands the
   configured on sandbox (#1073 D5)?
 - **Q3:** Run size: candidates per generation, batch size, generations, and the budget per run.
 - **Q4:** Should optimizer promotions cost more of the held-out budget than a manual trial, since the optimizer has
-  tried far more variants before reaching held-out? (The budget's size is intent/rc3-eval-case-set-is-too-small Q8.)
+  tried far more variants before reaching held-out? (The budget's size is intent/1076-rc3-eval-case-set-is-too-small Q8.)
 - **Q5:** Is a winner's block reviewed for wording quality only, or also for whether it reads as a sensible general
   rule (the #1072 standard)?
 - **Q6:** Should a second judge (another model or prompt) score the winner before promotion, to check it hasn't
