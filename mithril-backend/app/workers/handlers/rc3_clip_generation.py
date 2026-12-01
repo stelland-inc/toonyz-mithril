@@ -81,7 +81,7 @@ from app.core import credit_limit
 from app.runtime import progress
 from app.runtime.errors import STATE_UNAVAILABLE
 from app.core import rc3_request_record as rc3_request_record_core
-from app.services import provider_readiness, rc3_identity_assets, rc3_request_record
+from app.services import provider_readiness, rc3_approved_rooms, rc3_identity_assets, rc3_request_record
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
     get_seedance_token_cost,
@@ -822,6 +822,16 @@ async def _generate_in(
         sources, room_set_text, clip_room, clip_record = await _keyframe_room(
             runs, project_id, frame, sources, clip_job.get("reference_ids") or []
         )
+        if clip_room and settings.rc3_place_sets_enabled and settings.rc4_approved_room_text_enabled:
+            # C-05 (S3-305): a keyframe drawn in an approved room lends that room's block, rebuilt as the keyframe had
+            # it; a room refused or changed since keeps the block above, and says why. Other keyframes ask nothing.
+            approved_text, approved = await rc3_approved_rooms.clip_room_text(
+                project_id, frame, direction_doc.get("assetSources") or {}, list(clip_room.get("backgrounds") or {}),
+                clip_record)
+            if approved_text:
+                room_set_text, clip_room = approved_text, {**approved, "backgrounds": clip_room.get("backgrounds")}
+            elif approved:
+                clip_room = {**clip_room, "approvedRoom": approved}
         trail.step(rc3_env_trace.KEYFRAME, sources)
     # R0.2 / R0.3: the shot's staging and its background binding, recorded always; each stops the clip (before anything
     # is paid) only with its guard on.

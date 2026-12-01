@@ -1,7 +1,10 @@
 """Step 3 M4 (S3-301, S3-304): ``rc4_room_records_enabled`` off sends byte-identical requests.
 
 Two proofs. Here, statically: no module of the application but the room-record modules themselves imports them, and
-nothing but the store reads the switch, so no request builder can reach a room record whatever the switch says. And
+nothing but the store reads the switch. The two callers outside them are named: the room page's routes, and C-05's
+resolver seam (``app.services.rc3_approved_rooms``, CD-36), which imports only K-4b's read and reaches a room record
+only with its own switch on, the project opted in and this switch on (the store reads it), so with this switch off no
+request builder reaches a room record. And
 the switch matrix (``tests/test_rc3_switch_matrix.py``, Stream D, not yet on this branch): with this switch's line in
 ``tests/contracts/switch_matrix/registry.py`` every baseline request is unchanged and its flip changes none (the B-01
 review packet has the run and the registry lines to add at merge). Offline, $0.
@@ -19,6 +22,8 @@ ROOM_MODULES = {"app.core.rc3_bible_room_records", "app.core.rc3_bible_room_impo
                 "app.core.rc4_room_background", "app.services.rc4_room_background"}
 # S3-302: the room page's routes are the one caller outside the room modules.
 ROUTE = "app.api.routes.rc4_room_records"
+# C-05 (CD-36): the render path's resolver seam, which imports K-4b's service and nothing else of the room modules.
+SEAM = "app.services.rc3_approved_rooms"
 SWITCH = "rc4_room_records_enabled"
 
 
@@ -43,7 +48,7 @@ def test_no_module_but_the_room_modules_imports_them():
         found = _imports(ast.parse(path.read_text(encoding="utf-8"))) & ROOM_MODULES
         if found:
             importers[_module(path)] = found
-    assert set(importers) <= ROOM_MODULES | {ROUTE}, importers
+    assert set(importers) <= ROOM_MODULES | {ROUTE, SEAM}, importers
     assert importers == {"app.core.rc3_bible_room_import": {"app.core.rc3_bible_room_records"},
                          "app.services.rc3_bible_room_store": {"app.core.rc3_bible_room_import",
                                                                "app.core.rc3_bible_room_records"},
@@ -53,7 +58,8 @@ def test_no_module_but_the_room_modules_imports_them():
                          "app.core.rc4_room_background": {"app.core.rc3_bible_room_records"},
                          "app.services.rc4_room_background": {"app.core.rc3_bible_room_records",
                                                               "app.core.rc4_room_background",
-                                                              "app.services.rc3_bible_room_store"}}
+                                                              "app.services.rc3_bible_room_store"},
+                         SEAM: {"app.services.rc4_room_background"}}
 
 
 def test_only_the_store_reads_the_switch_and_it_is_off_by_default():

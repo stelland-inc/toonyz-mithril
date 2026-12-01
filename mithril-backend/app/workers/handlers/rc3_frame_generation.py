@@ -51,7 +51,7 @@ from app.providers.image.gemini import text_templates as gemini_text_templates
 from app.runtime import progress
 from app.runtime.errors import STATE_UNAVAILABLE
 from app.core import rc3_request_record as rc3_request_record_core
-from app.services import rc3_camera_shadow, rc3_identity_assets, rc3_neighbours, rc3_request_record
+from app.services import rc3_approved_rooms, rc3_camera_shadow, rc3_identity_assets, rc3_neighbours, rc3_request_record
 from app.services import rc3_places as rc3_places_service
 from app.services import rc3_sheet_cards as rc3_sheet_cards_service
 from app.services.firestore import (
@@ -491,6 +491,14 @@ async def process_rc3_frame(job_id: str) -> dict:
             # set grouped by wall (or, outside, the door alone); otherwise the plain block stays.
             placed, room_set_how = rc3_places.room_set(place_record, camera_shadow, shot_spec)
             set_text = placed or set_text
+        approved_room: dict[str, Any] | None = None
+        if place_on and settings.rc3_room_rules_enabled and settings.rc4_approved_room_text_enabled:
+            # C-05 (S3-309, S3-305): an approved room (K-4, through the CD-36 seam) is the SET block, wall by wall; any
+            # room not approved, or not on the Bible's walls, keeps the block above.
+            approved_text, approved_room = await rc3_approved_rooms.keyframe_room_text(
+                project_id, place_records, direction_doc.get("assetSources") or {}, list(frame.get("asset_ids") or []),
+                camera_shadow, shot_spec)
+            set_text = approved_text or set_text
         if set_text:
             # Audit P1.4 (VIS-15): what the place is made of, with no positions; FRAMING places it.
             head = "\n\n".join(x for x in (head, set_text) if x)
@@ -633,6 +641,9 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "stagingBlock": staging,
                 # W-1/W-2: how the SET block was placed (the wall, solver or doorway rule, inside or outside).
                 **({"roomSet": room_set_how} if room_set_how else {}),
+                # C-05: the approved room the SET was built from, or why a read was refused (the seam's None: nothing),
+                # every key written and tied to this draw's picture (review C05-R-M1).
+                **({"approvedRoom": rc3_approved_rooms.frame_record(approved_room, image_key)} if approved_room else {}),
                 "qaCorrection": None,
                 "redrawnFor": corrections or None,
                 "previousShot": previous_shot,
@@ -650,7 +661,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "envTrace": _env_trace(
                     staging_record=rc3_scene_graph.staging_record(staging_status, staging), camera_shadow=camera_shadow,
                     direction_doc=direction_doc, references=references, trail=trail, place_choice=place_choice,
-                    place_records=place_records, set_text=set_text, room_set_how=room_set_how, binding=binding,
+                    place_records=place_records, set_text=set_text, room_set_how=room_set_how, approved_room=approved_room,
+                    binding=binding,
                     kept_entries=kept_entries, budget_omitted=budget_omitted, neighbours_sent=neighbours_sent,
                     previous_shot=previous_shot, provider_max=provider_max, anchors=anchors, integrity=integrity,
                 ),
@@ -714,6 +726,7 @@ def _env_trace(*, staging_record: dict[str, Any], camera_shadow: dict[str, Any] 
                direction_doc: dict[str, Any], references: list[dict[str, Any]], trail: Any,
                place_choice: dict[str, Any], place_records: dict[str, dict[str, Any]], set_text: str | None,
                room_set_how: dict[str, Any] | None, binding: dict[str, Any], kept_entries: list[dict[str, Any]],
+               approved_room: dict[str, Any] | None,
                budget_omitted: list[dict[str, Any]], neighbours_sent: dict[str, Any] | None,
                previous_shot: dict[str, Any] | None, provider_max: int, anchors: int, integrity: bool) -> dict[str, Any]:
     """R0.1/R0.2/R0.4: the keyframe's ``envTrace``; a failure to build it is recorded, never raised."""
@@ -731,6 +744,13 @@ def _env_trace(*, staging_record: dict[str, Any], camera_shadow: dict[str, Any] 
         if set_text:
             set_kind = ("outside" if (room_set_how or {}).get("outside") else "placed") if room_set_how else "plain"
         set_asset = next(iter(place_records), None)
+        set_record = ({"recordAssetId": set_asset, "recordVersion": (place_records.get(set_asset) or {}).get("version")}
+                      if set_asset else None)
+        if set_text and (approved_room or {}).get("roomKey"):
+            # C-05: the SET came from the approved room.
+            set_kind = "approved"
+            set_record = {"recordAssetId": approved_room["assetId"], "roomKey": approved_room["roomKey"],
+                          "roomVersion": approved_room["version"]}
         sent = list(kept_entries)
         record = (neighbours_sent or {}).get("record") or {}
         for kind, side in ((rc3_reference_budget.NEIGHBOUR_BEFORE, "before"), (rc3_reference_budget.NEIGHBOUR_AFTER, "after")):
@@ -747,8 +767,7 @@ def _env_trace(*, staging_record: dict[str, Any], camera_shadow: dict[str, Any] 
             camera_shadow=camera_shadow,
             backgrounds=backgrounds,
             set_kind=set_kind,
-            set_record={"recordAssetId": set_asset, "recordVersion": (place_records.get(set_asset) or {}).get("version")}
-            if set_asset else None,
+            set_record=set_record,
             binding=binding,
             references=rc3_reference_budget.record(
                 IMAGE_MODEL_USED.get() or getattr(gemini_image_provider, "model_name", None), provider_max, anchors,
