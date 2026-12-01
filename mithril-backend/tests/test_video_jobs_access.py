@@ -41,7 +41,8 @@ from app.workers.handlers import video_splitter_generation as splitter_worker
 CDN = "cdn.example.net"
 BUCKET = "inpaint-in"
 UUID = "0f8fad5b-d9cb-469f-a165-70867728950e"
-PROJECTS = {"p1": {"ownerId": "u1"}, "p2": {"ownerId": "u2"}, "p3": {"ownerId": "u1"}, "legacy": {"ownerId": ""}}
+PROJECTS = {"p1": {"ownerId": "u1"}, "p2": {"ownerId": "u2"}, "p3": {"ownerId": "u1"}, "legacy": {"ownerId": ""},
+            "px": {"ownerId": "x"}}
 ADMINS = {"a1"}
 OWNER = SimpleNamespace(uid="u1", role=None)
 OTHER = SimpleNamespace(uid="u2", role="user")
@@ -64,7 +65,8 @@ def restyle(job_id="r1", project_id="p1", s3_file_name="seedance_1_mine.mp4", ty
 
 
 RESTYLE = {"r1": restyle(), "r2": restyle("r2", clip_index=1), "rp2": restyle("rp2", "p2"),
-           "rimg": restyle("rimg", type=JobType.IMAGE), "rp3": restyle("rp3", "p3")}
+           "rimg": restyle("rimg", type=JobType.IMAGE), "rp3": restyle("rp3", "p3"),
+           "rpx": restyle("rpx", "px")}
 
 
 @pytest.fixture
@@ -234,7 +236,7 @@ def test_upload_name_ok(name, expected):
 
 
 def test_restyle_rules():
-    assert vja.restyle_ids_ok(["r1", "a-B_9"]) and vja.restyle_ids_ok([])
+    assert vja.restyle_ids_ok(["r1", "a-B_9", "x" * 128]) and vja.restyle_ids_ok([])
     for bad in (["a/b"], [""], ["x" * 129], [7], ["a.b"], ["r1", "../x"]):
         assert not vja.restyle_ids_ok(bad)
     vja.check_restyle_job(RESTYLE["r1"], "p1")
@@ -506,6 +508,7 @@ def assemble_job(**fields):
     {"audio_url": f"https://{CDN}/video-splitter/p2/s/audio.m4a"},
     {"user_id": "u2"},
     {"user_id": None},
+    {"user_id": None, "project_id": "px", "restyle_job_ids": ["rpx"], "audio_url": None},  # a job with no user is nobody's
     {"project_id": "legacy"},
 ])
 async def test_the_assemble_worker_reads_nothing_for_a_job_its_user_may_not_read(world, monkeypatch, fields):
@@ -519,6 +522,20 @@ async def test_the_assemble_worker_reads_nothing_for_a_job_its_user_may_not_read
     result = await assemble_worker.process_video_assemble_generation("ja", "w1")
     assert result["status"] == "failed" and state.downloads == []
     final_refusal(state)
+
+
+@pytest.mark.asyncio
+async def test_the_assemble_worker_takes_200_restyle_jobs(world, monkeypatch):
+    state = new_state()
+    worker_world(monkeypatch, assemble_worker, assemble_job(restyle_job_ids=["r1"] * 200), state, RESTYLE)
+
+    async def download(url, path):
+        state.downloads.append(url)
+        raise Stop("stop at the first read")
+
+    monkeypatch.setattr(assemble_worker, "_download_file", download)
+    await assemble_worker.process_video_assemble_generation("ja", "w1")
+    assert state.downloads == [f"https://{CDN}/seedance_1_mine.mp4"]
 
 
 @pytest.mark.asyncio
@@ -603,6 +620,8 @@ def fake_http(state):
     ({"source_video_url": None}, SOURCE),
     ({"user_id": "u2"}, SOURCE),
     ({"user_id": None}, SOURCE),
+    ({"user_id": None, "project_id": "px", "source_video_url": f"https://{CDN}/projects/px/a.mp4"},
+     f"https://{CDN}/projects/px/a.mp4"),
 ])
 async def test_the_splitter_worker_reads_nothing_for_a_job_its_user_may_not_read(world, monkeypatch, fields, arg):
     state = new_state()
@@ -677,6 +696,8 @@ def inpaint_world(monkeypatch, state, job):
     {"video_gcs_uri": None, "s3_video_url": f"https://{CDN}/seedance_2_theirs.mp4"},
     {"user_id": "u2"},
     {"user_id": None},
+    {"user_id": None, "project_id": "px", "video_gcs_uri": GS_VIDEO.replace("/p1/", "/px/"),
+     "mask_gcs_uri": GS_MASK.replace("/p1/", "/px/")},
 ])
 async def test_the_inpaint_worker_reads_and_submits_nothing_for_a_job_its_user_may_not_read(world, monkeypatch, fields):
     state = new_state()
