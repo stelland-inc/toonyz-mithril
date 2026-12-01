@@ -262,6 +262,9 @@ def init_sentry(service: str) -> None:
         send_default_pii=False,
         max_request_body_size="never",
         before_send=_before_send,
+        # The SDK runs `before_send` on error events only. A transaction (when tracing is on) carries the request's
+        # headers too, so it goes through the same scrubber (review SP-1-rereview-1-M1).
+        before_send_transaction=_before_send,
     )
     sentry_sdk.set_tag("service", service)
 

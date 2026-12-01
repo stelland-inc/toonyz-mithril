@@ -152,6 +152,64 @@ def test_without_the_scrubber_the_values_would_be_there(records_app, monkeypatch
     assert SESSION.encode() in blob and SECRET.encode() in blob
 
 
+# --- transactions, with tracing on, through `init_sentry` itself (review SP-1-rereview-1-M1) -------------------------
+
+
+def start_traced(monkeypatch, drop=()):
+    """`init_sentry` as production calls it, with tracing on. Only the transport is added, so nothing is sent; ``drop``
+    removes options from what `init_sentry` passes (the control)."""
+    kept: list[tuple[str, bytes]] = []
+
+    class Keep(Transport):
+        def capture_envelope(self, envelope):
+            for item in envelope.items:
+                kept.append((item.type, item.payload.get_bytes()))
+
+    real_init = sentry_sdk.init
+
+    def init(**options):
+        for name in drop:
+            options.pop(name)
+        return real_init(transport=Keep, **options)
+
+    monkeypatch.setattr(sentry_sdk, "init", init)
+    monkeypatch.setattr(observability.settings, "sentry_dsn", "https://public@example.invalid/1")
+    monkeypatch.setattr(observability.settings, "sentry_traces_sample_rate", 1.0)
+    monkeypatch.setattr(observability, "_initialized", False)
+    observability.init_sentry("api")
+    return kept
+
+
+def approve_traced(records_app, monkeypatch, kept) -> bytes:
+    """A successful approve (no error at all), its transaction captured."""
+    try:
+        store = AStore(store_module.StoreResult(store_module.WRITTEN))
+        monkeypatch.setattr(route, "get_store", lambda: store)
+        answer = records_app.post("/api/v1/rc3-step3-records/approve", json=APPROVE, headers=HEADERS)
+        sentry_sdk.flush()
+        assert answer.status_code == 200 and store.seen[0].startswith("k1:")
+    finally:
+        client = sentry_sdk.get_client()
+        client.close()
+        sentry_sdk.get_global_scope().set_client(None)
+    transactions = [payload for kind, payload in kept if kind == "transaction"]
+    assert transactions, "no transaction was captured: the test would prove nothing"
+    return b"\n".join(transactions)
+
+
+def test_a_traced_request_sends_a_transaction_that_carries_neither_value(records_app, monkeypatch):
+    blob = approve_traced(records_app, monkeypatch, start_traced(monkeypatch))
+    for value in (SESSION, SECRET):
+        for form in forms(value):
+            assert form not in blob
+
+
+def test_without_the_transaction_hook_the_values_would_be_there(records_app, monkeypatch):
+    """The control: the same request, with `init_sentry`'s options minus ``before_send_transaction``."""
+    blob = approve_traced(records_app, monkeypatch, start_traced(monkeypatch, drop=("before_send_transaction",)))
+    assert SESSION.encode() in blob and SECRET.encode() in blob
+
+
 # --- the scrubber's own rules, on the shapes the SDK sends ------------------------------------------------------------
 
 
