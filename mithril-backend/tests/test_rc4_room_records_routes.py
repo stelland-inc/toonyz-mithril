@@ -232,7 +232,9 @@ def test_the_test_room_is_imported_as_suggestions_with_both_units_as_one_questio
     assert [q["objects"] for q in out["questions"]] == [["obj_air_conditioner", "obj_air_conditioner_2"]]
     after = api.db.snapshot()
     assert {p: d for p, d in after.items() if p in before} == before  # no existing document changed
-    assert all(p.startswith(f"projects/{P}/roomRecords/{out['roomKey']}") for p in after.keys() - before.keys())
+    pin = f"projects/{P}/rc3Step3/scope"  # B-PIN: the import's write pins the project, as Store A's first write does
+    assert all(p.startswith(f"projects/{P}/roomRecords/{out['roomKey']}") for p in after.keys() - before.keys() - {pin})
+    assert after[pin]["doc"]["by"] == "script:rc4_room_import" and "requestedBy" not in after[pin]["doc"]
     listed = api.get().json()
     page = api.page(out["roomKey"])
     assert page["name"]["stated"] and page["name"]["origin"] == "suggested"
@@ -533,3 +535,18 @@ def test_what_the_page_may_send_is_bounded(monkeypatch, path, field, good, bad):
     if good is not None:
         resp = api.client.post(BASE + path, json={**body, field: good})
         assert not isinstance(resp.json().get("detail"), list), resp.json()  # past the shape check
+
+
+def test_a_project_in_a_series_writes_nothing_through_any_route(monkeypatch):
+    """B-PIN (CD-39, A09-R-M1): the route hands the store ``projects/{p}``; the store reads the project's ``seriesId``
+    in its transaction and refuses, as Store A does, before anything is written. A record made while the project was in
+    no series is not changed once it is in one (the deployed rules do not stop a client from moving it)."""
+    api = Api(monkeypatch)
+    key = api.imported()
+    assert api.db.docs[f"projects/{P}/rc3Step3/scope"]["doc"]["root"] == f"projects/{P}"
+    api.db.write(f"projects/{P}", {"ownerId": OWNER, "seriesId": "s1"})
+    before, commits = api.db.snapshot(), api.db.commits
+    for resp in (api.post("/import", envId="env_x", roomId="room_x"),
+                 api.post("/accept-wall", roomKey=key, decisions=1, wall="N")):
+        assert (resp.status_code, code(resp)) == (403, "SERIES_GATE_CLOSED")
+    assert api.db.snapshot() == before and api.db.commits == commits

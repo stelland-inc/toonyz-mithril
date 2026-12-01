@@ -21,6 +21,7 @@ from tests.test_rc3_bible_room_store import (  # noqa: F401 (configured_allowlis
     OPS,
     OPTED_IN,
     OWNER,
+    PIN,
     ROOM_PATH,
     ROOT,
     configured_allowlist,
@@ -68,7 +69,8 @@ async def test_the_request_document_and_the_result_name_what_was_decided():
     args = {"ops": OPS[:2], "reason": "x"}
     made = await on(db).submit(ROOT, KEY, "create", by=OWNER, at=AT, client=CLIENT, request_id="req_create_1", args=args)
     assert made == {"decision": 1, "decisions": 1, "approved": None, "pending": 1, "replayed": False,
-                    "written": [BASE, f"{BASE}/versions/1", f"{BASE}/decisions/1", f"{BASE}/requests/req_create_1"]}
+                    "written": [BASE, f"{BASE}/versions/1", f"{BASE}/decisions/1", f"{BASE}/requests/req_create_1",
+                                PIN]}  # B-PIN: the project's first write pins it
     assert db.docs[f"{BASE}/requests/req_create_1"] == {
         "requestId": "req_create_1", "requestHash": rooms.digest({"action": "create", "args": args}), "by": OWNER,
         "at": AT, "action": "create",
@@ -86,7 +88,9 @@ async def test_every_document_carries_the_servers_client_and_never_the_requests(
     await submit(s, "change", {"ops": RENAME, "decisions": 1, "reason": "x", **theirs}, "req_change_1")
     written = {p: d for p, d in db.snapshot().items() if p not in before}
     assert sorted(written) == sorted([BASE, f"{BASE}/versions/1", f"{BASE}/decisions/1", f"{BASE}/decisions/2",
-                                      f"{BASE}/requests/req_create_1", f"{BASE}/requests/req_change_1"])
+                                      f"{BASE}/requests/req_create_1", f"{BASE}/requests/req_change_1", PIN])
+    pin = written.pop(PIN)  # B-PIN: the pin is Store A's document, exactly as Store A writes it, with no client label
+    assert set(pin) == {"doc", "meta"}
     assert all({k: d[k] for k in store.CLIENT_FIELDS} == CLIENT for d in written.values())
     history = await s.history(ROOT, KEY)  # read as the room rules read it: the label is the store's, not the rules'
     assert all("clientId" not in d for d in [history["head"], *history["versions"], *history["decisions"]])
