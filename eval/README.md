@@ -382,7 +382,7 @@ Gate 0 schema validation runs automatically on every push or pull request to `ma
 
 ## RC3 eval (#1073)
 
-Scores RC3 scripts across stories. Cases live in `eval/data/rc3/<case_id>/` (`source.txt` and `case.yaml`); cases
+Scores RC3 scripts across stories. Cases live in `eval/data/rc3/<case_id>/` (`source.txt`, `glossary.json` and `case.yaml`); cases
 without client consent go in `eval/data/rc3-private/` (git-ignored). The runner is
 `mithril-backend/scripts/rc3_eval/` and works only against the sandbox (`sandbox/.env`, guarded).
 
@@ -398,4 +398,26 @@ The script refuses to replace an existing `case.yaml`, which may hold a PD's cor
 anyway. With `--labels`, only chapter 1's scenes are used. Locked lines store the speaker's variant ID (`speaker_id`),
 which scoring matches; `speaker` is a readable name for the PD.
 
-Set `RC3_EVAL_USER_ID` (the sandbox admin the eval runs as) in `.env.sandbox`. Running and scoring land with day 3 and 4.
+Run the eval (real RC3 script jobs on the sandbox backend, a few minutes per run):
+
+```bash
+cd mithril-backend
+python -m scripts.rc3_eval.run [--case narin_ep01 ...] [--repeats N] [--include-drafts] [--set-baseline] \
+  [--judge-model <gemini model>] [--concurrency 3]
+```
+
+It needs `RC3_EVAL_USER_ID` (the sandbox admin the eval runs as) in `.env.sandbox`, and `MITHRIL_BACKEND_URL` to reach
+the sandbox backend. Each case gets its own sandbox project (`eval-<case_id>`, kept in
+`mithril-backend/.rc3_eval/projects.json`). The first run of a case makes one extra, unscored run so its contract can
+be saved.
+
+Output goes to `mithril-backend/.rc3_eval/runs/<UTC timestamp>/` (git-ignored): `report.md`, `results.json` with every
+score and the judges' reasons, and `beats/` with the lines the judge read. The report compares the run with
+`eval/data/rc3/baseline.json` (scores only) and marks changes over 10%.
+
+- Draft cases run only with `--include-drafts`, and are never in the means or the baseline.
+- A run that failed, timed out or was made with another glossary or paragraph split is listed as not scored, never as
+  zero. The command then exits with 1.
+- `--set-baseline` rewrites the baseline from this run. It refuses when any run was not scored, and with `--case`,
+  since the baseline must cover every case.
+- The scores describe RC3 given a correct ID conversion. They say nothing about the ID converter.

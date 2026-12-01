@@ -213,6 +213,20 @@ the scripts get no unit tests. Each step's "Done when" is a manual run.
    Needs `RC3_EVAL_USER_ID` (a sandbox admin) in `.env.sandbox`, and the `localhost:8000` tunnel to be the sandbox
    backend, not a local compose.
 
+   *Checks 1 and 2 were run on 2026-12-01 against project `AqVzCgxMlvS1N8KC0Mae`:*
+   - *Check 1 (`20261201T012909Z`) primed once (`bd2f1c55-…`), saved the contract with a matching digest and scored
+     run `7e4b6a7c-…`. The run's glossary digest and split matched the case. The contract showed `none`: sandbox's
+     `legacy` profile has `rc3_fidelity_contract_enabled` off.*
+   - *Production has it on, so `RC3_FIDELITY_CONTRACT_ENABLED=true` was added to `sandbox/.env` and the api and worker
+     were recreated. A sandbox without it can't pass step 5's `applied` check.*
+   - *Check 2 (`20261201T020552Z`) did not prime again or rewrite the glossary, and run `594f091d-…` shows the
+     contract `applied`.*
+   - *Step 7 hand check: moments, locked lines (with speaker IDs), ending, length and codes match both scripts. The
+     question scores (0.40, then 0.50) are pulled down by the draft key: answers carry details their questions don't
+     ask for, and Q1/Q2 ask about "repeated" and "unlike usual", which a trailer has no way to show. The PD review of
+     the key (step 10) should trim these before the grade prompt is reconsidered.*
+   - *Check 3 waits for a second case (step 10).*
+
 9. **Report and baseline** (E1, E2, S7).
    - `report.py` writes `results.json` and `report.md`:
      - a table per case, means per genre and overall
