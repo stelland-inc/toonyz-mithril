@@ -1,8 +1,7 @@
 # Intent: Each RC3 eval run is a full sandbox job that takes minutes, so trying many prompt variants is too slow to do
 
 - **Author:** Rafi Ramadhan
-- **Issue:** (not filed yet; follows #1073 and intent/1077-rc3-accepted-rules-are-never-tried, needed by the prompt
-  optimizer)
+- **Issue:** #1078 (follows #1073 and #1077, needed by the prompt optimizer)
 - **Type:** improvement
 - **Status:** draft
 - **Date:** 2026-11-30
@@ -138,6 +137,10 @@ The script step's logic runs as a function, called both by the worker and by an 
   for local mode to cover them.
 
 ## Open questions
+
+Settled on 2026-12-01 in [spec.md](spec.md) §6: Q1 a staged generation of about 340 runs, 2 hours cached and 4
+uncached; Q2 two model stages with place data passed in; Q3 by #1076's context snapshot; Q4 a per-machine cache; Q5 the
+eval's own Gemini key with adaptive concurrency. The original questions follow.
 
 - **Q1:** The target: how big is one generation, and how long may it take?
 - **Q2:** Where does the function's boundary sit: does it include place remapping (which reads place sheets from

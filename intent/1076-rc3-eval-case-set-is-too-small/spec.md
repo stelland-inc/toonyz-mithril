@@ -102,7 +102,7 @@ New here:
 - **S3: Later chapters carry their context (Q3, 2026-12-01).** A case with `chapter > 1` has a `context/` folder:
   - `inputs.json`: the 01 request's `previous_state` and `series_canon`, read from the source run's stored request
     (Fact 4). This is the truth the case is scored against, and what the local runner of
-    intent/rc3-eval-runs-take-minutes-each passes in.
+    intent/1078-rc3-eval-runs-take-minutes-each passes in.
   - `raw/`: what the handler derives those from: the predecessor's `rc3EndState`, its approved ledger facts, and the
     series' master characters, as stored in sandbox.
   - `switches.json`: the source run's values of the switches in Fact 3.

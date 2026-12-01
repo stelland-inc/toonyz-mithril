@@ -2,7 +2,7 @@
 
 - **Author:** Rafi Ramadhan
 - **Issue:** (not filed yet; follows intent/1075-rc3-eval-score-is-not-trusted, intent/1076-rc3-eval-case-set-is-too-small,
-  intent/1077-rc3-accepted-rules-are-never-tried and intent/rc3-eval-runs-take-minutes-each)
+  intent/1077-rc3-accepted-rules-are-never-tried and intent/1078-rc3-eval-runs-take-minutes-each)
 - **Type:** improvement
 - **Status:** draft
 - **Date:** 2026-11-30
@@ -24,7 +24,7 @@ fast runner. Changes to 02 are still proposed by hand:
 What makes 02 suitable for a first automated attempt:
 
 - **02 is the stage PDs correct most** (#1072).
-- **The fast runner can cache 01** and run 02 alone (intent/rc3-eval-runs-take-minutes-each).
+- **The fast runner can cache 01** and run 02 alone (intent/1078-rc3-eval-runs-take-minutes-each).
 - **There's a precedent for Mithril-owned additions.** 02's system text is the package's `02_adaptation_script.txt`
   (about 11 KB) plus Mithril's own blocks, appended in Python (`RC3_PURPOSE_RULES`, `CANON_RULE`, in
   `app/prompts/rc3_templates.py`). So there's a way to change 02's behaviour without editing package text.
@@ -43,7 +43,7 @@ An offline optimizer that proposes, tests and ranks changes to 02, and hands the
    - its scores.
 
    The worker never loads them. They reach the runner only as template arguments
-   (intent/rc3-eval-runs-take-minutes-each).
+   (intent/1078-rc3-eval-runs-take-minutes-each).
 3. **Reflective proposals, not random mutation.** Each generation:
    - **Pick parents** from the candidates that are best on at least one train case (a Pareto front across cases),
      not only the best average, so a candidate that fixes one genre isn't lost to one that is slightly better
@@ -89,7 +89,7 @@ An offline optimizer that proposes, tests and ranks changes to 02, and hands the
 - Users: the quality owner (runs the optimizer, reviews winners); the package authors (review, and agree to the search
   space); PDs (blind check, then corrections after shipping).
 - Scripts: a new optimizer under `mithril-backend/scripts/` (candidate store, reflection, selection, budget,
-  promotion report). It drives the runner from intent/rc3-eval-runs-take-minutes-each.
+  promotion report). It drives the runner from intent/1078-rc3-eval-runs-take-minutes-each.
 - Prompts: a new registered, versioned, locked template for the reflector. 02's Mithril-owned block changes only when
   a winner ships, through its own PR. `app/prompts/rc3/` changes only with the package authors (Q1).
 - Data: the candidate store and experiment log entries; nothing new in production.
@@ -141,7 +141,7 @@ An offline optimizer that proposes, tests and ranks changes to 02, and hands the
 - intent/1076-rc3-eval-case-set-is-too-small: at least 40 cases with a held-out set.
 - intent/1077-rc3-accepted-rules-are-never-tried: the experiment log, at least two manual wins (proof that the eval detects
   real gains), and the package authors' agreement on trials.
-- intent/rc3-eval-runs-take-minutes-each: the local runner, templates as arguments, the 01 cache, budgets and parity.
+- intent/1078-rc3-eval-runs-take-minutes-each: the local runner, templates as arguments, the 01 cache, budgets and parity.
 
 ## Open questions
 

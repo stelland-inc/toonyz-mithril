@@ -133,7 +133,7 @@ corrections → candidate (#1072) → accepted rule → candidate change → tri
 
 - #1072 phase 1: categories, labels, counts, `rules.yaml`, export to eval cases.
 - #1073: the runner and report. Trials run through the sandbox backend (D1); this work doesn't wait for the offline
-  runner of intent/rc3-eval-runs-take-minutes-each.
+  runner of intent/1078-rc3-eval-runs-take-minutes-each.
 - intent/1075-rc3-eval-score-is-not-trusted: the objective and measured noise (the keep-or-drop rule uses both).
 - intent/1076-rc3-eval-case-set-is-too-small: the held-out set. Trials run before it exists are logged as "train only"
   and re-run on held-out once it does.
