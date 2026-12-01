@@ -372,7 +372,10 @@ class _Only:
 
 async def stored(db, key="room_kitchen", place_ids=(REF,), *, approve=True, verified=False, root=ROOT):
     """A record written through the store; ``verified`` then marks its stored approval verified, sealed, in place (the
-    store writes none before design A), keeping the client label the store adds to every document."""
+    store writes none before design A), keeping the client label the store adds to every document. B-PIN: the store
+    writes only for a project that is there (Store A's scope rule), so its document is put in place first."""
+    if root.startswith("projects/") and root not in db.docs:
+        db.write(root, {"ownerId": "uid_owner"})
     s = store.RoomRecordStore(db, enabled=True)
     await s.submit(root, key, "create", by=OWNER, at=AT, request_id=f"req_create_{key}", client=CLIENT,
                    args={"ops": OPS, "reason": "the kitchen", "placeIds": list(place_ids)})

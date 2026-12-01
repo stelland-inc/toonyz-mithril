@@ -4,7 +4,8 @@ network, $0.
 
 What is proved: with the switch off nothing answers and nothing is read; a room record is created and approved with no
 picture; every write lands in ``projects/{p}/roomRecords`` and no existing Background Bible document changes; an import
-is a dry run that only reads; a series root is refused; requests replay and stale requests are refused.
+is a dry run that only reads; a series root is refused; requests replay and stale requests are refused. B-PIN's own
+tests are in ``test_rc3_bible_room_store_pin``.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ CLIENT = {"clientId": "internal", "clientIdSource": "server_internal_default"}  
 KEY = "room_test_room"
 ROOM_PATH = f"{ROOT}/environments/env_x/rooms/room_x"
 OPTED_IN = frozenset({"p1"})
+PIN = f"{ROOT}/rc3Step3/scope"  # B-PIN: Store A's scope pin of the project (``rc3_step3_scope.pin_path``)
 
 
 def existing_docs():
@@ -122,7 +124,8 @@ async def test_created_and_approved_with_no_picture_and_only_its_own_documents_w
     assert done["approved"] == 1 and done["pending"] is None
     after = db.snapshot()
     assert {p: d for p, d in after.items() if p in before} == before  # no existing document changed
-    assert all(p.startswith(f"{ROOT}/roomRecords/{KEY}") for p in after.keys() - before.keys())
+    assert all(p.startswith(f"{ROOT}/roomRecords/{KEY}") for p in after.keys() - before.keys() - {PIN})
+    assert PIN in after.keys() - before.keys()  # B-PIN: and the project's scope pin, Store A's marker
     read = await s.approved_room(ROOT, KEY)
     assert read["state"] == "approved" and read["counts"] == {"air_conditioner": 1}
     assert read["approval"] == {"by": OWNER, "at": LATER, "identity": "unverified", "session": REF}
