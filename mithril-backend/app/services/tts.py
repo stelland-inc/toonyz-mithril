@@ -7,6 +7,8 @@ holds if every caller goes through `distributed_rate_limit` here.
 """
 
 import logging
+import re
+from urllib.parse import quote
 
 import httpx
 
@@ -19,6 +21,9 @@ ELEVENLABS_TTS_URL = "https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
 ELEVENLABS_MODEL_ID = "eleven_multilingual_v2"
 ELEVENLABS_V3_MODEL_ID = "eleven_v3"
 TTS_TIMEOUT_SECONDS = 120.0
+# P4b-L2 (Phase 0, P0-4c): the provider's voice IDs are letters and digits. Anything else is refused before any call,
+# so a request's voice ID can never steer the server's key to another path (quoting alone keeps a `..` segment).
+_VOICE_ID = re.compile(r"[A-Za-z0-9]{1,64}")
 
 
 async def synthesize_dialogue(
@@ -41,8 +46,11 @@ async def synthesize_dialogue(
     request is unchanged.
 
     Raises:
+        ValueError: when ``voice_id`` is not 1 to 64 letters and digits (no call is made).
         RuntimeError: on any non-2xx response from ElevenLabs.
     """
+    if not isinstance(voice_id, str) or not _VOICE_ID.fullmatch(voice_id):
+        raise ValueError("The voice ID is malformed")
     body: dict = {"text": text, "model_id": model_id}
     if voice_settings:
         body["voice_settings"] = voice_settings
@@ -58,7 +66,7 @@ async def synthesize_dialogue(
             # Audio V0: a rate limit, server error or timeout is retried before it fails a line.
             response = await send_with_retries(
                 lambda: client.post(
-                    ELEVENLABS_TTS_URL.format(voice_id=voice_id),
+                    ELEVENLABS_TTS_URL.format(voice_id=quote(voice_id, safe="")),
                     headers={
                         "xi-api-key": api_key,
                         "Content-Type": "application/json",

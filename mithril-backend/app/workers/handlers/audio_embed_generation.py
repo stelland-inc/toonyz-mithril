@@ -17,6 +17,8 @@ import os
 import shutil
 import tempfile
 
+from app.api.deps import CurrentUser
+from app.api.video_key_access import check_audio_job
 from app.config import get_settings
 from app.core.dialogue import spoken_text
 from app.core.dialogue_mux import (
@@ -127,6 +129,14 @@ async def process_audio_embed_generation(
             raise RuntimeError(f"Job {job_id} not found")
 
         bind_job_context(job)
+        # SR-12 (P0-4c): the job's user must still be allowed the project, the video and any cached audio, and the
+        # dialogue hash must be well formed, before any read (the prewarm path included).
+        await check_audio_job(
+            CurrentUser(uid=job.user_id or ""),
+            job.project_id,
+            [job.audio_embed_video_s3_file_name, job.audio_embed_cached_audio_s3_key],
+            dialogue_hash=job.audio_embed_dialogue_hash,
+        )
 
         if job.audio_embed_prewarm_only:
             return await _process_prewarm(svc, job, tmpdir, api_key)

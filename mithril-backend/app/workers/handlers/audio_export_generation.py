@@ -12,6 +12,8 @@ import shutil
 import tempfile
 import zipfile
 
+from app.api.deps import CurrentUser
+from app.api.video_key_access import check_audio_job
 from app.config import get_settings
 from app.core.dialogue import spoken_text
 from app.core.dialogue_mux import (
@@ -75,6 +77,8 @@ async def process_audio_export_generation(
         clips = job.audio_export_clips or []
         if not clips:
             raise ValueError("audio_export job has no clips")
+        # SR-12 (P0-4c): the job's user must still be allowed the project and every video, before any read.
+        await check_audio_job(CurrentUser(uid=job.user_id or ""), job.project_id, [c.get("videoS3FileName") for c in clips])
 
         project_id = job.project_id
         tts_key = api_key or settings.elevenlabs_api_key
