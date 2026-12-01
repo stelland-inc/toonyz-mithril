@@ -572,3 +572,184 @@ async def test_with_the_request_record_on_its_digests_cover_the_approved_text_se
     assert core.matches(rec, gemini.sent_text(req))
     assert rec["promptDigest"] == "sha256:" + hashlib.sha256(state.runs.frame["sentPrompt"].encode()).hexdigest()
     assert SWITCH in rec["switches"]["on"]
+
+
+# --- mutation pass 1 (targeted campaigns at 90b413f91): the gaps it found ------------------------------------------------
+
+
+def _v(en=None, ko=None):
+    """A K-4 word value: a design, usable."""
+    return {"value": {"en": en, "ko": ko}, "stated": True, "origin": "design", "differsFromStory": False}
+
+
+def _c(code):
+    """A K-4 coded value: a design, usable."""
+    return {"value": code, "stated": True, "origin": "design", "differsFromStory": False}
+
+
+def _o(name, **coded):
+    return {"name": _v(name), **{k: _c(v) for k, v in coded.items()}}
+
+
+def _small(**changes):
+    """A small approved room, written as K-4 reads it: two doors on N, a lamp on W, E and S bare, no ``unplaced`` key and
+    no constraint. The marker is spelled out (OQ-1): a K-4b read carrying exactly these words is used."""
+    room = {"schema": "rc4.room_record.read.v1", "state": "approved", "roomKey": "room_small", "version": 2,
+            "wallConvention": "bible_faced", "constraints": [],
+            "walls": {"N": {"label": _v("door wall"), "objects": [_o("blue door", kind="door", slot="left", mount="floor"),
+                                                                 _o("green door", kind="doorway", slot="right")]},
+                      "E": {"label": None, "objects": []}, "S": {"label": None, "objects": []},
+                      "W": {"label": None, "objects": [_o("lamp", mount="wall-low")]}}}
+    room.update(changes)
+    return room
+
+
+RULE_PLACED = ("Draw each fixed object only on the wall this set gives it, nothing that is behind the camera, and no fixed "
+               "object the set does not list.")
+RULE_WALLS = "Keep each fixed object on its wall, and add no fixed object the set does not list."
+HEAD_PLACED = "SET (this place's fixed objects, from the approved room, placed for this camera; keep how each looks):"
+HEAD_WALLS = ("SET (this place's fixed objects by wall, from the approved room; keep how each looks, wherever the camera "
+              "is):")
+
+
+def test_the_marker_is_spelled_wall_convention_bible_faced_and_the_bible_walls_are_the_environment_s():
+    from app.core.rc3_environments import WALL_TO_COMPASS
+
+    assert (text.WALL_CONVENTION_KEY, text.BIBLE_FACED) == ("wallConvention", "bible_faced")
+    assert text.usable(_small()) == (_small(), None)
+    assert text._BIBLE_TO_ROOM == WALL_TO_COMPASS
+
+
+@pytest.mark.parametrize("field,code,words", [
+    ("slot", "left", "at the left"), ("slot", "centre", "in the middle"), ("slot", "right", "at the right"),
+    ("slot", "left centre", "from the left to the middle"), ("slot", "centre right", "from the middle to the right"),
+    ("slot", "left centre right", "across the whole wall"),
+    ("mount", "floor", "on the floor"), ("mount", "wall-low", "low on the wall"),
+    ("mount", "wall-high", "high on the wall"), ("mount", "ceiling", "on the ceiling"),
+])
+def test_each_slot_and_mount_has_its_words(field, code, words):
+    assert text.object_text(_o("x", **{field: code})) == f"x ({words})"
+
+
+def test_a_coded_value_that_is_not_a_code_is_not_printed():
+    assert text.object_text({"name": _v("x"), "slot": {"value": ["left"]}, "mount": {"value": {"a": 1}}}) == "x"
+
+
+def test_a_state_is_named_in_its_reason_with_its_spaces_kept_single():
+    assert text.usable(_small(state=" not\n approved   yet ")) == (None, "state:not approved yet")
+
+
+def test_bare_walls_and_no_constraints_add_no_line():
+    assert text.approved_set_block(_small(), "N").splitlines() == [
+        HEAD_PLACED,
+        "- On the wall the camera faces: blue door (at the left, on the floor); green door (at the right).",
+        "- On the side wall to the left: lamp (low on the wall).",
+        text.SIDES_NOTE, RULE_PLACED]
+    assert text.approved_set_block(_small(), "S").splitlines() == [
+        HEAD_PLACED,
+        "- On the side wall to the right: lamp (low on the wall).",
+        "- Behind the camera, so not in this picture: blue door; green door.",
+        RULE_PLACED]
+    assert text.approved_walls_block(_small()).splitlines() == [
+        HEAD_WALLS,
+        "- On the door wall: blue door (at the left, on the floor); green door (at the right).",
+        "- On wall W: lamp (low on the wall).",
+        text.SIDES_NOTE, RULE_WALLS]
+
+
+def test_objects_with_no_wall_are_listed_and_count_for_the_sides_note():
+    room = _small(unplaced=[_o("rug", slot="centre"), _o("plant")])
+    room["walls"]["N"]["objects"] = [_o("blue door", kind="door")]
+    elsewhere = "- Elsewhere in the room: rug (in the middle); plant."
+    assert text.approved_set_block(room, "N").splitlines() == [
+        HEAD_PLACED, "- On the wall the camera faces: blue door.", "- On the side wall to the left: lamp (low on the wall).",
+        elsewhere, text.SIDES_NOTE, RULE_PLACED]
+    assert text.approved_walls_block(room).splitlines() == [
+        HEAD_WALLS, "- On the door wall: blue door.", "- On wall W: lamp (low on the wall).", elsewhere, text.SIDES_NOTE,
+        RULE_WALLS]
+
+
+def test_outside_every_approved_opening_of_the_wall_is_listed():
+    assert text.approved_outside_block(_small(), "N").splitlines()[1] == (
+        "- In front of the camera: blue door (at the left, on the floor); green door (at the right).")
+    assert text.approved_outside_block(_small(), "W") is None and text.approved_outside_block(_small(), "far") is None
+
+
+def test_a_camera_record_that_is_not_a_record_gets_the_room_by_wall():
+    walls = (text.approved_walls_block(READ), {"set": "walls", "faced": None, "source": None, "outside": False})
+    for shadow in ("unknown", ["x"], {"status": "unknown", "shotState": "x"},
+                   {"status": "unknown", "shotState": {"unknown": "angle_pov"}}):
+        assert text.approved_room_set(READ, shadow, _spec("fore"), PLACE) == walls
+
+
+def test_a_clip_of_a_doorway_keyframe_rebuilds_it_from_the_keyframe_s_own_shot():
+    how = {"set": "outside", "faced": "N", "source": "doorway:target_outside_room", "outside": True}
+    frame = {"cameraShadow": _unknown("target_outside_room"), "shotSpec": _spec("fore"),
+             "approvedRoom": {"assetId": "BG:L1", "roomKey": "room_narin", "version": 1, **how}}
+    assert text.clip_approved_set(READ, frame, PLACE) == (text.approved_outside_block(READ, "N"), None)
+    assert text.clip_approved_set(READ, {**frame, "shotSpec": _spec("mid")}, PLACE) == (None, "placed_differently")
+
+
+@pytest.mark.asyncio
+async def test_the_service_answers_exactly_as_its_contract_says(monkeypatch):
+    sources = {"CHAR:P1": {"sheetType": "character"}, "BG:L1": {"sheetType": "background", "docId": "bg"}}
+    calls = _seam(monkeypatch, K4)
+    assert await service.keyframe_room_text("p", {}, sources, ["CHAR:P1"], SOLVED_N, None) == (None, None)
+    assert calls == []  # no background: the seam is never asked
+    assert await service.keyframe_room_text("p", {}, sources, ["BG:L1"], SOLVED_N, None) == (
+        None, {"assetId": "BG:L1", "refused": "no_wall_convention"})
+    _seam(monkeypatch, None)
+    assert await service.keyframe_room_text("p", {}, sources, ["BG:L1"], SOLVED_N, None) == (None, None)
+    assert await service.clip_room_text("p", {"approvedRoom": DRAWN}, sources, ["BG:L1"], PLACE) == (
+        None, {"refused": "no_room"})
+    for stored in (None, {"assetId": "BG:L1", "refused": "x"}, {**DRAWN, "assetId": "BG:L9"}):
+        assert await service.clip_room_text("p", {"approvedRoom": stored}, sources, ["BG:L1"], PLACE) == (None, None)
+    _seam(monkeypatch, READ)
+    frame = {"approvedRoom": {**DRAWN, "version": 2}, "cameraShadow": SOLVED_N}
+    assert await service.clip_room_text("p", frame, sources, ["BG:L1"], PLACE) == (None, {"refused": "room_changed"})
+    frame = {"approvedRoom": DRAWN, "cameraShadow": SOLVED_N}
+    assert await service.clip_room_text("p", frame, sources, ["BG:L1"], PLACE) == (
+        text.approved_set_block(READ, "N"),
+        {"set": "approved", "faced": "N", "source": "solver", "outside": False, "approved": DRAWN})
+
+
+@pytest.mark.asyncio
+async def test_a_seam_that_raises_is_logged_with_its_traceback(monkeypatch, caplog):
+    _seam(monkeypatch, RuntimeError("down"))
+    with caplog.at_level("WARNING", logger=service.__name__):
+        await service.approved_room_for("p", "BG:L1", None)
+    (entry,) = [r for r in caplog.records if r.name == service.__name__]
+    assert entry.levelname == "WARNING"
+    assert entry.getMessage() == "[RC4-ROOM] could not read the approved room of BG:L1"
+    assert entry.exc_info and entry.exc_info[0] is RuntimeError
+
+
+@pytest.mark.asyncio
+async def test_a_refused_room_keeps_today_s_set_record_in_the_trace(monkeypatch):
+    from tests.test_rc3_places import RECORD
+
+    handler, state, _ = _keyframe(monkeypatch, K4)
+
+    async def get_record(project_id, background_id):
+        return {**RECORD, "zones": {}, "version": 3}
+
+    state.runs.get_place_record = get_record
+    await handler.process_rc3_frame("frame-1")
+    assert state.runs.frame["envTrace"]["set"] == {"kind": "placed", "recordAssetId": "BG:L1", "recordVersion": 3}
+
+
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+async def test_a_clip_asks_the_seam_about_its_background_with_the_direction_s_source(monkeypatch):
+    handler, state, ct, calls = _clip(monkeypatch, READ, DRAWN)
+    await handler.process_rc3_clip("clip-SH1")
+    assert calls == [("proj-1", {"assetId": "BG:L1", **state.runs.direction["assetSources"]["BG:L1"]})]
+    assert calls[0][1]["docId"] == "bg-l1"
+
+
+@pytest.mark.asyncio
+async def test_with_no_place_record_and_no_room_the_trace_names_no_record(monkeypatch):
+    handler, state, calls = _keyframe(monkeypatch, None, place=False, shadow=None)
+    await handler.process_rc3_frame("frame-1")
+    assert state.runs.frame["envTrace"]["set"] == {"kind": None}
+    assert "approvedRoom" not in state.runs.frame and [c[1]["assetId"] for c in calls] == ["BG:L1"]

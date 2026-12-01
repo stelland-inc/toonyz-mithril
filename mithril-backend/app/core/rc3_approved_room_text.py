@@ -169,7 +169,7 @@ def approved_set_block(room: dict[str, Any], faced: str | None) -> str | None:
         lines.append(f"- Elsewhere in the room: {'; '.join(elsewhere)}.")
     if groups["behind"]:
         lines.append(f"- Behind the camera, so not in this picture: {'; '.join(groups['behind'])}.")
-    return "\n".join(lines + _tail(room, shown, (
+    return "\n".join(lines + _tail(room, shown + list(room.get("unplaced") or []), (
         "Draw each fixed object only on the wall this set gives it, nothing that is behind the camera, and no fixed "
         "object the set does not list.")))
 
@@ -218,9 +218,11 @@ def approved_room_set(room: dict[str, Any], camera_shadow: dict[str, Any] | None
         block = approved_set_block(room, faced)
         if block:
             return block, {"set": "placed", "faced": faced, "source": "solver", "outside": False}
-    shot_state = (camera_shadow or {}).get("shotState") if isinstance(camera_shadow, dict) else None
-    code = ((shot_state or {}).get("unknown") or {}).get("code") if isinstance(shot_state, dict) else None
-    if not faced and (camera_shadow or {}).get("status") == "unknown" and code in FALLBACK_CODES:
+    shadow = camera_shadow if isinstance(camera_shadow, dict) else {}
+    shot_state = shadow.get("shotState") if isinstance(shadow.get("shotState"), dict) else {}
+    unknown = shot_state.get("unknown") if isinstance(shot_state.get("unknown"), dict) else {}
+    code = unknown.get("code")
+    if not faced and shadow.get("status") == "unknown" and code in FALLBACK_CODES:
         found = doorway_wall(spec, record)
         wall = _BIBLE_TO_ROOM.get((found or {}).get("wall"))
         if wall:

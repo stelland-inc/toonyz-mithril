@@ -725,7 +725,7 @@ def _env_trace(*, staging_record: dict[str, Any], camera_shadow: dict[str, Any] 
                direction_doc: dict[str, Any], references: list[dict[str, Any]], trail: Any,
                place_choice: dict[str, Any], place_records: dict[str, dict[str, Any]], set_text: str | None,
                room_set_how: dict[str, Any] | None, binding: dict[str, Any], kept_entries: list[dict[str, Any]],
-               approved_room: dict[str, Any] | None = None,
+               approved_room: dict[str, Any] | None,
                budget_omitted: list[dict[str, Any]], neighbours_sent: dict[str, Any] | None,
                previous_shot: dict[str, Any] | None, provider_max: int, anchors: int, integrity: bool) -> dict[str, Any]:
     """R0.1/R0.2/R0.4: the keyframe's ``envTrace``; a failure to build it is recorded, never raised."""
