@@ -656,6 +656,7 @@ def test_the_read_names_what_it_cannot_read_and_hands_out_nothing_it_shares(ep):
     gone(ep, ep.key("C_DOGYEOM"))
     read = ep.read()
     assert read.unreadable == frozenset({ep.key("C_MIRA")}) and ep.key("C_MIRA") not in read.histories
+    assert ep.key("C_MIRA") not in read.marks  # what cannot be read is not read further
     assert read.histories[ep.key("C_DOGYEOM")] is None and read.marks[ep.key("C_DOGYEOM")] == {}
     episode_read = run(ep.store._read_episode(PROJECT, None))
     package_read = S.package_read_of(episode_read)
@@ -796,3 +797,11 @@ def test_records_changed_since_reads_the_servers_switch_by_default(ep, monkeypat
     with pytest.raises(K.PackageError) as caught:
         run(K.records_changed_since(spy, PROJECT, ep.package(), script={"scenes": []}, paragraphs=[]))
     assert caught.value.code == K.OFF and spy.calls == []
+
+
+def test_what_the_store_hands_the_package_cannot_be_changed_in_place(ep):
+    import dataclasses
+
+    read = ep.read()
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        read.links = {}
