@@ -1,0 +1,140 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import {
+  Step3RecordsError,
+  answerStep3Question,
+  approveStep3Record,
+  changeStep3Record,
+  listStep3Records,
+  type Step3Op,
+  type Step3PageRecord,
+  type Step3RecordList,
+  type Step3Reply,
+} from '../utils/step3RecordsApi';
+
+/**
+ * Stream G wave 1 (S3-201, M1-9): the project's Step 3 character records for the character page. Read only while
+ * `enabled` (the page switch, `step3Records`): off, nothing is fetched. After every write the list is read again, so the
+ * page always shows what the Store holds; nothing is changed on the page before the server says so.
+ */
+
+/** A failed action, in a form the page words itself. */
+export type Step3Failure =
+  | 'notAvailableYet'
+  | 'changedSince'
+  | 'notAllowed'
+  | 'notAWriter'
+  | 'notTaken'
+  | 'busy'
+  | 'unreadable'
+  | 'failed';
+
+export function failureOf(error: unknown): Step3Failure {
+  if (!(error instanceof Step3RecordsError)) return 'failed';
+  if (error.code === 'not_available_yet') return 'notAvailableYet';
+  if (error.code === 'stale') return 'changedSince';
+  // The route's writers list, or the Store's approver allowlist (Store A, phase 5): either way the person is not listed.
+  if (error.code === 'not_a_writer' || error.code === 'not_approver') return 'notAWriter';
+  if (error.status === 403 || error.status === 401) return 'notAllowed';
+  if (error.status === 503) return 'busy';
+  if (error.status === 409 || error.status === 422) return 'notTaken';
+  return 'failed';
+}
+
+export interface UseRc3Step3Records {
+  list: Step3RecordList | null;
+  loading: boolean;
+  /** The last read that failed (the list shown, if any, is the one before). */
+  readFailure: Step3Failure | null;
+  /** The last action that failed, and on which record (or question ID). */
+  failure: { target: string; why: Step3Failure } | null;
+  /** The record (or question ID) an action is running for. */
+  busy: string | null;
+  reload: () => Promise<void>;
+  change: (record: Step3PageRecord, ops: Step3Op[], reason: string) => Promise<boolean>;
+  approve: (record: Step3PageRecord, named: string[]) => Promise<boolean>;
+  answer: (questionId: string, reply: Step3Reply) => Promise<boolean>;
+}
+
+export const REASONS = {
+  change: 'Decided on the character page',
+  approve: 'Approved on the character page',
+} as const;
+
+export function useRc3Step3Records(projectId: string | null, enabled: boolean): UseRc3Step3Records {
+  const [list, setList] = useState<Step3RecordList | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [readFailure, setReadFailure] = useState<Step3Failure | null>(null);
+  const [failure, setFailure] = useState<UseRc3Step3Records['failure']>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const project = enabled ? projectId : null;
+  const current = useRef(project);
+  current.current = project;
+
+  const reload = useCallback(async () => {
+    if (!project) return;
+    setLoading(true);
+    try {
+      const read = await listStep3Records(project);
+      if (current.current !== project) return;
+      setList(read);
+      setReadFailure(null);
+    } catch (error) {
+      if (current.current === project) setReadFailure(failureOf(error));
+    } finally {
+      if (current.current === project) setLoading(false);
+    }
+  }, [project]);
+
+  useEffect(() => {
+    setList(null);
+    setFailure(null);
+    setReadFailure(null);
+    if (project) void reload();
+  }, [project, reload]);
+
+  // One action at a time, also for two calls in the same tick (a state value read in a closure would let both pass).
+  const running = useRef(false);
+  const act = useCallback(
+    async (target: string, run: () => Promise<unknown>): Promise<boolean> => {
+      if (!project || running.current) return false;
+      running.current = true;
+      setBusy(target);
+      setFailure(null);
+      try {
+        await run();
+        return true;
+      } catch (error) {
+        if (current.current === project) setFailure({ target, why: failureOf(error) });
+        return false;
+      } finally {
+        running.current = false;
+        if (current.current === project) {
+          setBusy(null);
+          await reload();
+        }
+      }
+    },
+    [project, reload]
+  );
+
+  const change = useCallback(
+    (record: Step3PageRecord, ops: Step3Op[], reason: string) =>
+      act(record.recordKey, () => changeStep3Record(project as string, record, ops, reason)),
+    [act, project]
+  );
+  const approve = useCallback(
+    (record: Step3PageRecord, named: string[]) =>
+      act(record.recordKey, () => approveStep3Record(project as string, record, named, REASONS.approve)),
+    [act, project]
+  );
+  const answer = useCallback(
+    (questionId: string, reply: Step3Reply) =>
+      act(questionId, () => answerStep3Question(project as string, [questionId], reply)),
+    [act, project]
+  );
+
+  return { list, loading, readFailure, failure, busy, reload, change, approve, answer };
+}

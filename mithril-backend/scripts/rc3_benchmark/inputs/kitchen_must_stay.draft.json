@@ -1,0 +1,13 @@
+{
+ "_comment": "DRAFT. NOT APPROVED. NOT AN ORACLE. Claude's candidate kitchen must-stay list under D11 option (ii), condition 3, transcribed from docs/audit/QA_S1_KITCHEN_MUST_STAY_DRAFT.md (2026-11-27). The owner approves it object by object and answers K-Q1 to K-Q6; until then the benchmark reports every measure that needs it as blocked. Paragraph IDs are QA-S1 episode 1 (tests/fixtures/qa_s1/oracle.json).",
+ "status": "draft",
+ "approvedBy": null,
+ "approvedAt": null,
+ "material": "QA-S1",
+ "scenes": ["E1 S01", "E1 S05"],
+ "objects": [
+  {"id": "KM-1", "name": "식탁", "gloss": "the table", "stated": {"E1 S01": "P0002", "E1 S05": "P0040"}, "count": "1 (inferred)", "wall": null, "openQuestions": ["K-Q1", "K-Q3", "K-Q4"]},
+  {"id": "KM-2", "name": "부엌 창문", "gloss": "the kitchen window", "stated": {"E1 S01": "P0001"}, "inferredIn": {"E1 S05": "same-room inference"}, "count": ">= 1", "wall": null, "openQuestions": ["K-Q1", "K-Q2", "K-Q3", "K-Q4"]},
+  {"id": "KM-3", "name": "부엌 의자", "gloss": "the kitchen chair", "stated": {"E1 S05": "P0038"}, "inferredIn": {"E1 S01": "same-room inference"}, "count": ">= 1", "wall": null, "openQuestions": ["K-Q1", "K-Q2", "K-Q3", "K-Q4"]}
+ ]
+}

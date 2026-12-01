@@ -42,6 +42,11 @@ export interface Rc3ServerConfig {
    */
   step3SheetPin?: boolean;
   /**
+   * Stream G wave 1 (S3-201, M1-9): the character page on the Step 3 records (one card per person, each value with its
+   * origin). The server sends its switch ANDed with the foundation switch. In no profile.
+   */
+  step3Records?: boolean;
+  /**
    * Sandbox's #1027 per-shot currency (merge of integration/rc4-redesign, owner decision 2026-11-24; off by default).
    * Off: no frame or clip is copied from an earlier storyboard or plan, so the page does not say they carry over.
    */

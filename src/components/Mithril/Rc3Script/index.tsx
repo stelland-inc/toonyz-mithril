@@ -330,6 +330,9 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
       brief: buildBrief(form, { genre: toWorkGenreId(pipelineSettings?.genreHint) }),
       llmProvider: provider === "" ? undefined : provider,
       sourceRevision: storySetupStatus?.sourceRevision ?? null,
+      // Step 3 M1 H-1: the conversion the applied story names now (`idConverter/data.batchJobId`), a reference the server
+      // checks. It is read at the click, not when the parts were loaded, and a client can write that field (blocker B).
+      conversionJobId: storySetupStatus?.batchJobId ?? null,
     });
     setSubmitting(false);
     if (!response.success) {

@@ -6,11 +6,18 @@ Async job orchestrator for video generation pipeline.
 
 The dev extras (`pip install -e ".[dev]"`) include pytest-asyncio and pytest-xdist.
 
-- **The whole suite** (the full regression at the end of a phase, once per seed 0, 1 and 12345), on four workers:
+- **The whole suite** (the full regression at the end of a phase, once per seed 0, 1 and 12345) is two runs. Together they run every test:
+  - everything but the slow tests, on four workers:
 
-  ```
-  PYTHONHASHSEED=0 python -m pytest tests -n 4 --dist loadfile -p no:cacheprovider
-  ```
+    ```
+    PYTHONHASHSEED=0 python -m pytest tests -n 4 --dist loadfile -p no:cacheprovider -m "not slow"
+    ```
+
+  - the slow tests (`@pytest.mark.slow`: real timeouts, real concurrency), on their own in one process. CPU from other workers breaks what they measure, so they never share a run with the workers (decision X-B2):
+
+    ```
+    PYTHONHASHSEED=0 python -m pytest tests -p no:cacheprovider -m slow
+    ```
 
   - Always set `PYTHONHASHSEED` with `-n`: every worker must collect the same test IDs.
   - `--dist loadfile` runs each file whole and in order on one worker.

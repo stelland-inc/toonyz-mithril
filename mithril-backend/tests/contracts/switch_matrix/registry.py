@@ -1,0 +1,241 @@
+"""D-01 switch registry (contract K-9 for the switch matrix): every RC3 / RC4 switch, one line each.
+
+**Adding a switch is one line** in ``SWITCHES``: ``S("rc4_my_part_enabled", "C", "what it changes")``. The stream letter
+says who owns it (master plan §2); ``"existing"`` marks the switches that were on ``integration`` at ``c4f2d27a``.
+``tests/test_rc3_switch_matrix.py`` fails while a boolean ``rc3_*_enabled`` / ``rc4_*_enabled`` field of ``Settings``
+has no line here, and while a line names a field that does not exist. Then record the new switch's footprint, which
+adds it and changes nothing already recorded:
+
+    python -m tests.test_rc3_switch_matrix --write-new
+
+Optional fields:
+- ``needs``: switches that must also be on for this one to act (the matrix turns them on with it when the local set
+  has them off). Config prerequisites (``V4_STAGING_PREREQUISITES``, ``DIRECTION_READING_PREREQUISITES``) are read
+  from ``app.config`` and need not be repeated.
+- ``interacts``: switches known to change what this one does. Each pair is also flipped together, and its footprint is
+  recorded separately, so the interaction is explicit.
+
+Never edit another stream's line except to fix its name.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class S:
+    name: str
+    stream: str
+    note: str = ""
+    needs: tuple[str, ...] = ()
+    interacts: tuple[str, ...] = ()
+
+
+SWITCHES: tuple[S, ...] = (
+    S("rc3_span_tagging_enabled", "existing"),
+    S("rc3_source_checks_enabled", "existing"),
+    S("rc3_enabled", "existing"),
+    S("rc3_provider_readiness_enabled", "existing"),
+    S("rc3_export_contract_enabled", "existing"),
+    S("rc3_workflow_contract_enabled", "existing"),
+    S("rc3_durable_runtime_enabled", "existing"),
+    S("rc3_fidelity_contract_enabled", "existing"),
+    S("rc3_shot_spec_enabled", "existing"),
+    S("rc3_identity_assets_enabled", "existing"),
+    S("rc3_step3_foundation_enabled", "existing"),
+    S("rc3_step3_sheet_pin_enforcement_enabled", "existing"),
+    S("rc3_step3_sheet_prompt_guard_enabled", "existing"),
+    S("rc3_place_sets_enabled", "existing"),
+    S("rc3_duration_planner_enabled", "existing"),
+    S("rc3_voice_identity_enabled", "existing"),
+    S("rc3_progress_enabled", "existing"),
+    S("rc3_throughput_enabled", "existing"),
+    S("rc3_assembly_enabled", "existing"),
+    S("rc3_qa_calibration_enabled", "existing", "structured QA prompt; redraw gate", interacts=('rc3_visual_qa_enabled',)),
+    S("rc3_series_assets_enabled", "existing"),
+    S("rc3_voice_delivery_enabled", "existing"),
+    S("rc3_series_canon_enabled", "existing"),
+    S("rc3_scene_state_enabled", "existing"),
+    S("rc3_constrained_staging_enabled", "existing"),
+    S("rc3_constrained_staging_v4_enabled", "existing"),
+    S("rc3_state_v2_readers_enabled", "existing"),
+    S("rc3_door_model_v2_enabled", "existing"),
+    S("rc3_camera_solver_enabled", "existing"),
+    S("rc3_room_rules_enabled", "existing", "SET block by wall", interacts=('rc3_place_sets_enabled', 'rc3_camera_solver_enabled')),
+    S("rc3_staging_guard_enabled", "existing"),
+    S("rc3_background_binding_check_enabled", "existing"),
+    S("rc3_reference_integrity_enabled", "existing"),
+    S("rc3_line_paragraphs_enabled", "existing"),
+    S("rc3_frame_refs_in_clip_enabled", "existing"),
+    S("rc3_review_override_enabled", "existing"),
+    S("rc3_one_framing_enabled", "existing"),
+    S("rc3_neighbour_context_enabled", "existing"),
+    S("rc3_shot_budget_enabled", "existing"),
+    S("rc3_direction_reading_enabled", "existing"),
+    S("rc3_direction_editor_enabled", "existing"),
+    S("rc3_first_frame_mode_enabled", "existing"),
+    S("rc3_clip_checks_enabled", "existing"),
+    S("rc3_scene_graph_enabled", "existing"),
+    S("rc3_sequential_keyframes_enabled", "existing", "previous-shot reference on a first draw", interacts=('rc3_neighbour_redraw_enabled',)),
+    S("rc3_neighbour_redraw_enabled", "existing"),
+    S("rc3_performance_enabled", "existing", "PERFORMANCE block", interacts=('rc3_scene_graph_enabled',)),
+    S("rc3_transitions_enabled", "existing"),
+    S("rc3_visual_qa_enabled", "existing"),
+    S("rc3_mouth_rules_enabled", "existing"),
+    S("rc3_sound_bed_enabled", "existing"),
+    S("rc3_foley_enabled", "existing"),
+    S("rc3_jl_cuts_enabled", "existing"),
+    S("rc3_audio_fixes_enabled", "existing"),
+    S("rc3_master_loudness_enabled", "existing"),
+    S("rc3_carry_forward_enabled", "existing"),
+    S("rc3_continuity_fixes_enabled", "existing"),
+    S("rc3_evidence_fixes_enabled", "existing"),
+    S("rc3_sheet_look_enabled", "existing"),
+    S("rc3_keyframe_fixes_enabled", "existing", "first-frame staging, keep-the-place line", interacts=('rc3_place_sets_enabled',)),
+    S("rc3_zone_views_enabled", "existing"),
+    S("rc3_keyframe_consistency_enabled", "existing", "named sheets, sheet and place cards", interacts=('rc3_place_sets_enabled', 'rc3_sheet_look_enabled')),
+    S("rc3_story_timeline_enabled", "existing"),
+    S("rc3_world_state_enabled", "existing"),
+    S("rc3_state_refs_enabled", "existing"),
+    S("rc3_world_checks_enabled", "existing"),
+    S("rc3_nuance_path_enabled", "existing"),
+    S("rc3_timeline_state_enabled", "existing"),
+    S("rc3_abilities_enabled", "existing"),
+    S("rc3_relationships_enabled", "existing"),
+    S("rc3_series_voices_enabled", "existing"),
+    S("rc3_voice_bible_enabled", "existing"),
+    S("rc3_voice_stages_enabled", "existing"),
+    S("rc3_voice_design_enabled", "existing"),
+    S("rc3_voice_performance_enabled", "existing"),
+    S("rc3_voice_language_enabled", "existing"),
+    S("rc3_alignment_enabled", "existing"),
+    S("rc3_closed_mouth_fallback_enabled", "existing"),
+    S("rc3_audio_qa_enabled", "existing"),
+    S("rc3_revoice_enabled", "existing"),
+    S("rc3_dialogue_director_enabled", "existing"),
+    S("rc3_voiceover_enabled", "existing"),
+    S("rc3_vocal_layer_enabled", "existing"),
+    S("rc3_no_lettering_enabled", "existing"),
+    S("rc3_speech_timing_enabled", "existing"),
+    S("rc3_clip_reuse_enabled", "existing"),
+    S("rc3_music_enabled", "existing"),
+    S("rc3_dialogue_lipsync_enabled", "existing"),
+    S("rc3_native_audio_enabled", "existing"),
+    S("rc3_per_shot_currency_enabled", "existing"),
+    S("rc3_dialogue_1030_enabled", "existing"),
+    S("rc3_scene_text_enabled", "existing"),
+    # Stream C, render hand-off (wave 0; off sends byte-identical requests, tests/test_rc4_render_*).
+    S("rc4_hidden_face_rules_enabled", "C", "C-01: no expression for a face the source never shows (keyframe, clip, checks)"),
+    S("rc4_rc3_reference_roles_enabled", "C", "C-02: reference-roles legend on RC3 keyframes only"),
+    S("rc4_clip_keyframe_refs_enabled", "C", "C-03 (S3-409): a clip is sent its keyframe's own references"),
+    S("rc4_request_record_enabled", "C", "C-04 (K-5): one request record per keyframe or clip request, fail-open",
+      # Its refused record writes renumber the calls after them, so it shares request names with every switch that
+      # changes a keyframe request; the content is unchanged (test_the_request_record_changes_no_request).
+      interacts=("rc4_rc3_reference_roles_enabled",)),
+    S("rc4_video_request_keyframes_enabled", "C",
+      "C-08 (D9, the 06 part): 06 sees each shot's approved keyframe as a reference; Gemini only",
+      # With C-04 on, the 06 request record is written just before the 06 call, which renumbers that call.
+      interacts=("rc4_request_record_enabled",)),
+    # Stream F1, adaptation fidelity: stored source-check data only, no provider request.
+    S("rc4_adaptation_rules_enabled", "F1", "F1-02: deterministic adaptation findings in sourceChecks",
+      needs=("rc3_source_checks_enabled",)),
+    # Stream A, M1 (on feat/rc4-m1-identity-foundation): the U3 binding writer, which keeps a run's textBinding/v1
+    # sub-document and changes no request sent to a model.
+    S("rc3_source_binding_enabled", "A", "M1 U3: binds a new run to its original text (textBinding/v1)"),
+    # Rafi's #1059 (merged from origin 2026-12-01): the 07 meaning review of a script; a separate advisory job, no
+    # change to any request the matrix drives.
+    S("rc3_semantic_review_enabled", "existing", "#1059: the 07 semantic (meaning) review of a script, advisory"),
+    # Stream B, environments: the room-record store only, no request (tests/test_rc3_bible_room_switch.py).
+    S("rc4_room_records_enabled", "B", "B-01/B-02 (S3-301, S3-304): room records store and import dry run; no request"),
+    # Stream E, planning and scenes (off sends byte-identical Direction requests, tests/test_rc4_direction_source_off.py).
+    S("rc4_direction_source_paragraphs_enabled", "E", "E-02 (D9): Direction (03) is sent the source paragraphs its "
+      "scenes cite, within a size budget"),
+    # Stream G wave 1 (S3-201, M1-9): the character page on the Step 3 records and its K-2 routes; it changes no request
+    # sent to a model or for a picture.
+    S("rc3_step3_records_enabled", "G", "G wave 1: the character page on the Step 3 records (K-2 routes)",
+      needs=("rc3_step3_foundation_enabled",)),
+)
+
+
+# Review M-3: the switches whose flip changes no driven request on this episode. An empty footprint means **not
+# reached**, never "no effect": the matrix drives the text-stage builders as S3-008 builds them (calls 01, 02, 03, 05,
+# not their handlers), keyframe draws and redraws, the 06 video request and clip submits (silent, and voiced up to the
+# TTS request). It does not drive sheet requests, the text-stage and direction-reading handlers, dispatch gates above
+# the handlers, speech alignment, voice design, music, sound bed, assembly or the runtime. A switch moves out of this
+# list when a driven request starts to read it; a new switch with an empty footprint is added here.
+# ``test_the_switches_no_driven_request_reaches_are_declared`` keeps this list equal to the golden.
+NOT_REACHED: frozenset[str] = frozenset({
+    "rc3_abilities_enabled",
+    "rc3_alignment_enabled",
+    "rc3_assembly_enabled",
+    "rc3_audio_qa_enabled",
+    "rc3_background_binding_check_enabled",
+    "rc3_carry_forward_enabled",
+    "rc3_clip_checks_enabled",
+    "rc3_clip_reuse_enabled",
+    "rc3_closed_mouth_fallback_enabled",
+    "rc3_constrained_staging_enabled",
+    "rc3_constrained_staging_v4_enabled",
+    "rc3_dialogue_1030_enabled",
+    "rc3_dialogue_director_enabled",
+    "rc3_direction_editor_enabled",
+    "rc3_direction_reading_enabled",
+    "rc3_door_model_v2_enabled",
+    "rc3_durable_runtime_enabled",
+    "rc3_enabled",
+    "rc3_evidence_fixes_enabled",
+    "rc3_export_contract_enabled",
+    "rc3_fidelity_contract_enabled",
+    "rc3_frame_refs_in_clip_enabled",
+    "rc3_jl_cuts_enabled",
+    "rc3_line_paragraphs_enabled",
+    "rc3_master_loudness_enabled",
+    "rc3_music_enabled",
+    "rc3_nuance_path_enabled",
+    "rc3_per_shot_currency_enabled",
+    "rc3_progress_enabled",
+    "rc3_provider_readiness_enabled",
+    "rc3_reference_integrity_enabled",
+    "rc3_relationships_enabled",
+    "rc3_review_override_enabled",
+    "rc3_revoice_enabled",
+    "rc3_scene_state_enabled",
+    "rc3_scene_text_enabled",
+    "rc3_series_assets_enabled",
+    "rc3_series_canon_enabled",
+    "rc3_series_voices_enabled",
+    "rc3_shot_budget_enabled",
+    "rc3_sound_bed_enabled",
+    "rc3_source_binding_enabled",
+    # #1059: the 07 review runs as its own job, which the matrix does not drive.
+    "rc3_semantic_review_enabled",
+    "rc3_source_checks_enabled",
+    "rc3_span_tagging_enabled",
+    "rc3_staging_guard_enabled",
+    "rc3_state_refs_enabled",
+    "rc3_state_v2_readers_enabled",
+    "rc3_step3_foundation_enabled",
+    "rc3_step3_records_enabled",
+    "rc3_step3_sheet_pin_enforcement_enabled",
+    "rc3_step3_sheet_prompt_guard_enabled",
+    "rc3_story_timeline_enabled",
+    "rc3_throughput_enabled",
+    "rc3_timeline_state_enabled",
+    "rc3_transitions_enabled",
+    "rc3_voice_design_enabled",
+    "rc3_voice_identity_enabled",
+    "rc3_voice_stages_enabled",
+    "rc3_voiceover_enabled",
+    "rc3_workflow_contract_enabled",
+    "rc3_world_checks_enabled",
+    "rc3_world_state_enabled",
+    "rc3_zone_views_enabled",
+    "rc4_adaptation_rules_enabled",
+    "rc4_clip_keyframe_refs_enabled",
+    # E-02: read by the 03 handler, which the matrix does not drive (S3-008 builds 03 from direction_payload alone).
+    # Its on and off requests are tests/test_rc4_direction_source.py and tests/test_rc4_direction_source_off.py.
+    "rc4_direction_source_paragraphs_enabled",
+    "rc4_hidden_face_rules_enabled",
+    "rc4_room_records_enabled",
+})

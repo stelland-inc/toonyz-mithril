@@ -1,0 +1,289 @@
+"""Step 3 M4 (S3-301, S3-304): the room-record store, ``app.services.rc3_bible_room_store``, on the in-process Firestore
+of the Bible tests (``tests.rc3_bible_fake_firestore``, driven by the real ``async_transactional`` loop). No emulator, no
+network, $0.
+
+What is proved: with the switch off nothing answers and nothing is read; a room record is created and approved with no
+picture; every write lands in ``projects/{p}/roomRecords`` and no existing Background Bible document changes; an import
+is a dry run that only reads; a series root is refused; requests replay and stale requests are refused.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from app.core import rc3_bible_room_records as rooms
+from app.services import rc3_bible_room_store as store
+from tests.rc3_bible_fake_firestore import FakeFirestore
+from tests.test_rc3_camera import narin_room
+
+ROOT = "projects/p1"
+AT = "2026-11-30T10:00:00+07:00"
+LATER = "2026-11-30T11:00:00+07:00"
+OWNER = "owner:uid_owner"
+APPROVERS = frozenset({"uid_owner"})
+KEY = "room_test_room"
+ROOM_PATH = f"{ROOT}/environments/env_x/rooms/room_x"
+OPTED_IN = frozenset({"p1"})
+
+
+def existing_docs():
+    """An existing Background Bible room (the recorded test room) and a sheet beside it."""
+    room = narin_room()
+    version = room.pop("version")
+    return {f"{ROOT}": {"ownerId": "uid_browser_set"},
+            f"{ROOT}/environments/env_x": {"envId": "env_x", "placeIds": ["L_ROOM"]},
+            ROOM_PATH: {**room, "roomId": "room_x", "currentVersion": 3},
+            f"{ROOM_PATH}/versions/3": version,
+            f"{ROOT}/backgroundSheets/bg1": {"name": "room"}}
+
+
+OPS = [{"op": "set", "field": "name", "value": {"en": "test room"}},
+       {"op": "add_object", "objectId": "obj_air_conditioner", "kindKey": "air_conditioner", "category": "fixture",
+        "name": {"en": "air conditioner"}},
+       {"op": "add_object", "objectId": "obj_air_conditioner_2", "kindKey": "air_conditioner", "category": "fixture",
+        "name": {"en": "air conditioner"}},
+       {"op": "add_constraint", "constraintId": "cnt_air_conditioner", "type": "count", "kindKey": "air_conditioner",
+        "equals": 1, "stated": {"en": "one unit"}}]
+
+
+def on(db=None):
+    return store.RoomRecordStore(db or FakeFirestore(existing_docs()), enabled=True)
+
+
+async def submit(s, action, args, request_id, by=OWNER, **extra):
+    return await s.submit(ROOT, KEY, action, by=by, at=LATER, request_id=request_id, args=args,
+                          approvers=APPROVERS, **extra)
+
+
+def refused(code, err):
+    assert err.value.code == code, err.value
+    return err.value
+
+
+@pytest.mark.asyncio
+async def test_switched_off_nothing_answers_and_nothing_is_read():
+    db = FakeFirestore(existing_docs())
+    off = store.RoomRecordStore(db, enabled=False)
+    for call in (off.submit(ROOT, KEY, "create", by=OWNER, at=AT, request_id="req_00001", args={"ops": OPS}),
+                 off.history(ROOT, KEY), off.plan_import(ROOT, "env_x", "room_x", at=AT, opted_in=OPTED_IN)):
+        with pytest.raises(store.RoomStoreRefused) as err:
+            await call
+        assert refused("ROOM_RECORDS_OFF", err).status == 404
+    assert (await off.approved_room(ROOT, KEY))["state"] == "not_approved"
+    assert db.reads == 0 and db.commits == 0
+
+
+@pytest.mark.asyncio
+async def test_the_switch_defaults_off(monkeypatch):
+    from app.config import Settings, get_settings
+
+    assert Settings.model_fields["rc4_room_records_enabled"].default is False
+    monkeypatch.delenv("RC4_ROOM_RECORDS_ENABLED", raising=False)
+    get_settings.cache_clear()
+    try:
+        assert store.RoomRecordStore(FakeFirestore()).enabled is False
+        monkeypatch.setenv("RC4_ROOM_RECORDS_ENABLED", "true")
+        get_settings.cache_clear()
+        assert store.RoomRecordStore(FakeFirestore()).enabled is True
+    finally:
+        get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_created_and_approved_with_no_picture_and_only_its_own_documents_written():
+    db = FakeFirestore(existing_docs())
+    before = db.snapshot()
+    s = on(db)
+    made = await submit(s, "create", {"ops": OPS, "reason": "the room before any picture"}, "req_create_1")
+    assert made["decisions"] == 1 and made["pending"] == 1 and made["replayed"] is False
+    with pytest.raises(store.RoomStoreRefused) as err:
+        await submit(s, "approve", {"version": 1, "decisions": 1, "reason": "x"}, "req_approve_1")
+    assert refused("NOT_APPROVABLE", err).extra["refused"][0]["code"] == "COUNT"
+    await submit(s, "change", {"ops": [{"op": "remove_object", "object": "obj_air_conditioner_2", "reason": "one"}],
+                               "decisions": 1, "reason": "one unit"}, "req_change_1")
+    done = await submit(s, "approve", {"version": 1, "decisions": 2, "reason": "checked"}, "req_approve_2",
+                        session_ref={"keyId": "k1", "hash": "b" * 64})
+    assert done["approved"] == 1 and done["pending"] is None
+    after = db.snapshot()
+    assert {p: d for p, d in after.items() if p in before} == before  # no existing document changed
+    assert all(p.startswith(f"{ROOT}/roomRecords/{KEY}") for p in after.keys() - before.keys())
+    read = await s.approved_room(ROOT, KEY)
+    assert read["state"] == "approved" and read["counts"] == {"air_conditioner": 1}
+    assert read["approval"]["identity"] == rooms.BEFORE_VERIFIED and read["approval"]["sessionRef"]["keyId"] == "k1"
+    history = await s.history(ROOT, KEY)
+    assert rooms.history_errors(history) == []
+
+
+@pytest.mark.asyncio
+async def test_a_request_replays_and_another_under_its_id_is_refused():
+    s = on()
+    first = await submit(s, "create", {"ops": OPS, "reason": "x"}, "req_create_1")
+    again = await submit(s, "create", {"ops": OPS, "reason": "x"}, "req_create_1")
+    assert again == {**first, "replayed": True, "written": []}
+    with pytest.raises(store.RoomStoreRefused) as err:
+        await submit(s, "create", {"ops": OPS, "reason": "other"}, "req_create_1")
+    refused("REQUEST_MISMATCH", err)
+    with pytest.raises(store.RoomStoreRefused) as err:
+        await submit(s, "create", {"ops": OPS, "reason": "x"}, "req_create_1", by="script:rc4_room_import")
+    refused("REQUEST_MISMATCH", err)
+    with pytest.raises(store.RoomStoreRefused) as err:
+        await submit(s, "create", {"ops": OPS, "reason": "x"}, "req_create_2")
+    refused("EXISTS", err)
+
+
+@pytest.mark.asyncio
+async def test_a_stale_change_and_a_competing_commit_are_refused():
+    db = FakeFirestore(existing_docs())
+    s = on(db)
+    await submit(s, "create", {"ops": OPS, "reason": "x"}, "req_create_1")
+    rename = {"ops": [{"op": "set", "field": "name", "value": {"en": "renamed"}}], "decisions": 0, "reason": "x"}
+    with pytest.raises(store.RoomStoreRefused) as err:
+        await submit(s, "change", rename, "req_change_1")
+    assert refused("STALE", err).status == 409
+
+    async def competitor():  # another change is committed between this one's read and its commit
+        await submit(s, "change", {**rename, "decisions": 1, "reason": "the other one"}, "req_other_1")
+
+    attempts = db.attempts
+    db.before_commit = competitor
+    with pytest.raises(store.RoomStoreRefused) as err:
+        await submit(s, "change", {**rename, "decisions": 1}, "req_change_2")
+    assert refused("STALE", err).extra == {"decisions": 2}
+    assert db.attempts - attempts == 3  # this one, the competitor's, and this one's retry, which read it all again
+    history = await s.history(ROOT, KEY)
+    assert [d["reason"] for d in history["decisions"]] == ["x", "the other one"]
+    assert f"{ROOT}/roomRecords/{KEY}/requests/req_change_2" not in db.docs
+
+
+@pytest.mark.asyncio
+async def test_series_roots_and_bad_names_are_refused():
+    s = on()
+    with pytest.raises(store.RoomStoreRefused) as err:
+        await s.submit("series/s1", KEY, "create", by=OWNER, at=AT, request_id="req_create_1", args={"ops": OPS})
+    assert refused("SERIES_GATE_CLOSED", err).status == 403
+    assert (await s.approved_room("series/s1", KEY))["state"] == "gate_closed"
+    for root, key, code in (("projects/p1/x", KEY, "ROOT"), ("projects/p1", "kitchen", "ROOM_KEY")):
+        with pytest.raises(store.RoomStoreRefused) as err:
+            await s.submit(root, key, "create", by=OWNER, at=AT, request_id="req_create_1", args={})
+        refused(code, err)
+    for action, request_id, args, code in (("delete", "req_00001", {}, "ACTION"), ("create", "short", {}, "REQUEST_ID"),
+                                           ("create", "req_00001", [], "ARGS"),
+                                           ("change", "req_00001", {"decisions": 0}, "NO_RECORD")):
+        with pytest.raises(store.RoomStoreRefused) as err:
+            await s.submit(ROOT, KEY, action, by=OWNER, at=AT, request_id=request_id, args=args, approvers=APPROVERS)
+        refused(code, err)
+    with pytest.raises(store.RoomStoreRefused) as err:
+        await s.plan_import("series/s1", "env_x", "room_x", at=AT, opted_in=frozenset({"s1"}))
+    refused("SERIES_GATE_CLOSED", err)
+
+
+@pytest.mark.asyncio
+async def test_approval_needs_the_servers_allowlist_never_the_environment_owner():
+    s = on()
+    await submit(s, "create", {"ops": OPS[:2], "reason": "x"}, "req_create_1")
+    # the project document names a browser-set ownerId; it decides nothing here
+    with pytest.raises(store.RoomStoreRefused) as err:
+        await s.submit(ROOT, KEY, "approve", by="owner:uid_browser_set", at=LATER, request_id="req_approve_1",
+                       args={"version": 1, "decisions": 1, "reason": "x"}, approvers=APPROVERS)
+    refused("NOT_APPROVER", err)
+    with pytest.raises(store.RoomStoreRefused) as err:
+        await s.submit(ROOT, KEY, "approve", by=OWNER, at=LATER, request_id="req_approve_2",
+                       args={"version": 1, "decisions": 1, "reason": "x"})
+    refused("NOT_APPROVER", err)  # no allowlist configured: the owner is on none
+    with pytest.raises(store.RoomStoreRefused) as err:
+        await s.submit(ROOT, KEY, "approve", by="script:rc4_room_import", at=LATER, request_id="req_approve_3",
+                       args={"version": 1, "decisions": 1, "reason": "x"})
+    refused("NO_APPROVER", err)
+    out = await submit(s, "discard", {"version": 1, "decisions": 1, "reason": "start again"}, "req_discard_1")
+    assert out["pending"] is None and out["approved"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_quote_is_refused_while_no_text_is_given():
+    s = on()
+    ops = [*OPS[:1], {**OPS[1], "quote": "에어컨", "paragraph": "P0001", "episode": "1"}]
+    with pytest.raises(store.RoomStoreRefused) as err:
+        await submit(s, "create", {"ops": ops, "reason": "x"}, "req_create_1")
+    refused("NO_TEXT", err)
+
+
+@pytest.mark.asyncio
+async def test_an_import_is_a_dry_run_that_only_reads():
+    db = FakeFirestore(existing_docs())
+    before = db.snapshot()
+    plan = await on(db).plan_import(ROOT, "env_x", "room_x", at=AT, opted_in=OPTED_IN, name={"en": "the test room"})
+    assert db.snapshot() == before and db.commits == 0 and db.staged == 0
+    assert plan["writes"] == [] and [q["kindKey"] for q in plan["questions"]] == ["air_conditioner"]
+    assert plan["existing"]["layoutVersion"] == 3
+    for env_id, room_id, code in (("env_x", "room_none", "NO_ROOM"), ("env/x", "room_x", "ROOM")):
+        with pytest.raises(store.RoomStoreRefused) as err:
+            await on(db).plan_import(ROOT, env_id, room_id, at=AT, opted_in=OPTED_IN)
+        refused(code, err)
+    db.docs.pop(f"{ROOM_PATH}/versions/3")
+    with pytest.raises(store.RoomStoreRefused) as err:
+        await on(db).plan_import(ROOT, "env_x", "room_x", at=AT, opted_in=OPTED_IN)
+    refused("NO_VERSION", err)
+
+
+def test_a_record_writes_only_its_own_documents():
+    base = f"{ROOT}/roomRecords/{KEY}"
+    assert store.is_record_path(base, ROOT, KEY)
+    for ok in ("versions/1", "decisions/12", "requests/req_00001"):
+        assert store.is_record_path(f"{base}/{ok}", ROOT, KEY)
+    for bad in (f"{base}/views/1", f"{base}/versions/1/x", f"{ROOT}/roomRecords/room_other",
+                f"{ROOT}/environments/env_x/rooms/room_x", f"{base}x"):
+        assert not store.is_record_path(bad, ROOT, KEY)
+
+
+@pytest.mark.asyncio
+async def test_a_person_not_on_the_allowlist_writes_nothing_and_is_refused_before_any_read():
+    db = FakeFirestore(existing_docs())
+    s = on(db)
+    for action in ("create", "change", "approve", "discard"):
+        with pytest.raises(store.RoomStoreRefused) as err:
+            await s.submit(ROOT, KEY, action, by="owner:uid_browser_set", at=AT, request_id="req_00001",
+                           args={"ops": OPS, "reason": "x"}, approvers=APPROVERS)
+        assert refused("NOT_APPROVER", err).status == 403
+    assert db.reads == 0 and db.commits == 0
+    # a machine writer may create, and only suggests
+    made = await s.submit(ROOT, KEY, "create", by="script:rc4_room_import", at=AT, request_id="req_00002",
+                          args={"ops": OPS[:2], "reason": "x"})
+    history = await s.history(ROOT, KEY)
+    assert made["pending"] == 1 and history["versions"][0]["content"]["objects"][0]["name"]["origin"] == "suggested"
+
+
+@pytest.mark.asyncio
+async def test_an_import_reads_nothing_unless_the_project_is_opted_in_and_never_the_frozen_project():
+    db = FakeFirestore(existing_docs())
+    for opted_in, code in ((frozenset(), "NOT_OPTED_IN"), (frozenset({"p2"}), "NOT_OPTED_IN"), (None, "NOT_OPTED_IN"),
+                           (["p1"], "NOT_OPTED_IN")):
+        with pytest.raises(store.RoomStoreRefused) as err:
+            await on(db).plan_import(ROOT, "env_x", "room_x", at=AT, opted_in=opted_in)
+        assert refused(code, err).status == 403
+    frozen = "IvPqLgt2BOLTYtxQHMAu"
+    with pytest.raises(store.RoomStoreRefused) as err:
+        await on(db).plan_import(f"projects/{frozen}", "env_x", "room_x", at=AT, opted_in=frozenset({frozen}))
+    refused("FROZEN", err)
+    assert db.reads == 0
+
+
+@pytest.mark.asyncio
+async def test_a_production_read_counts_only_an_approval_made_with_a_verified_identity():
+    s = on()
+    await submit(s, "create", {"ops": OPS[:2], "reason": "x"}, "req_create_1")
+    await submit(s, "approve", {"version": 1, "decisions": 1, "reason": "x"}, "req_approve_1")
+    assert (await s.approved_room(ROOT, KEY))["state"] == "approved"
+    assert await s.approved_room(ROOT, KEY, production=True) == {
+        "schema": rooms.READ_SCHEMA, "kind": "rc4.room_record", "state": "not_approved", "roomKey": KEY,
+        "why": rooms.BEFORE_VERIFIED}
+    await submit(s, "change", {"ops": [{"op": "set", "field": "name", "value": {"en": "renamed"}}], "decisions": 2,
+                               "reason": "x"}, "req_change_1")
+    await submit(s, "approve", {"version": 2, "decisions": 3, "reason": "x"}, "req_approve_2", identity_verified=True)
+    read = await s.approved_room(ROOT, KEY, production=True)
+    assert read["state"] == "approved" and read["version"] == 2 and read["approval"]["identity"] == rooms.VERIFIED
+
+
+def test_the_frozen_project_is_the_one_m1_5_never_imports():
+    from app.core import rc3_step3_import
+
+    assert store.FROZEN == rc3_step3_import.FROZEN
