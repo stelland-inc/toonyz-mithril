@@ -1,8 +1,7 @@
 # Intent: An accepted correction rule can't be tried and measured before it ships, so the #1072 loop never closes
 
 - **Author:** Rafi Ramadhan
-- **Issue:** (not filed yet; #1072 phase 2. Follows #1072 phase 1, #1073, intent/1075-rc3-eval-score-is-not-trusted and
-  intent/1076-rc3-eval-case-set-is-too-small. Needed by the prompt optimizer)
+- **Issue:** #1077 (#1072 phase 2; follows #1072 phase 1, #1073, #1075 and #1076; needed by the prompt optimizer)
 - **Type:** improvement
 - **Status:** draft
 - **Date:** 2026-11-30
@@ -142,6 +141,11 @@ corrections → candidate (#1072) → accepted rule → candidate change → tri
 - Enough accepted rules. If #1072 phase 1 finds none (its D6), this waits.
 
 ## Open questions
+
+Settled on 2026-12-01 in [spec.md](spec.md) §6: D1 a sandbox-only per-project switch; D2 Mithril writes 02 lines
+in its own block, the package authors review them; D3 kept rules go into that block as a versioned list; D4 one YAML
+file per trial; D5 a computed verdict with the quality owner's sign-off; D6 a new train baseline right after
+shipping; D7 70% catch and at most 5% false alarms by default. The original questions follow.
 
 - **D1:** How does the eval run a candidate without deploying it to all of sandbox? For example: a sandbox-only switch
   that eval projects set to pick a candidate template version or check; a second sandbox backend for trials; or a

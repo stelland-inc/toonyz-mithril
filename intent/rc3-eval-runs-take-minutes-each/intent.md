@@ -1,7 +1,7 @@
 # Intent: Each RC3 eval run is a full sandbox job that takes minutes, so trying many prompt variants is too slow to do
 
 - **Author:** Rafi Ramadhan
-- **Issue:** (not filed yet; follows #1073 and intent/rc3-accepted-rules-are-never-tried, needed by the prompt
+- **Issue:** (not filed yet; follows #1073 and intent/1077-rc3-accepted-rules-are-never-tried, needed by the prompt
   optimizer)
 - **Type:** improvement
 - **Status:** draft
@@ -20,7 +20,7 @@ phase 1: it uses the production code as deployed, with no refactor. It doesn't s
 - **Everything is re-run, even what didn't change.** A trial of 02 wording also re-runs 01 story understanding on
   every case and repeat, though 01 is unchanged.
 - **Only what's deployed can run.** A candidate has to be deployed to sandbox, or reached through the trial path of
-  intent/rc3-accepted-rules-are-never-tried (D1).
+  intent/1077-rc3-accepted-rules-are-never-tried (D1).
 - **The scale needed is far above this.** One optimizer generation is, for example, 10 variants × 40 train cases × 3
   repeats = 1,200 runs. At a few minutes each, 3 at a time, that's most of a day per generation, and an optimizer
   needs many generations.
@@ -58,7 +58,7 @@ The script step's logic runs as a function, called both by the worker and by an 
 2. **Templates are arguments.** The function takes the 01 and 02 templates as arguments instead of importing the
    active ones. The worker passes the registry's; the offline runner can pass a candidate without deploying it. This
    is for the optimizer and for fast offline trials. It doesn't replace the sandbox trial path of
-   intent/rc3-accepted-rules-are-never-tried (D1), which stays the way a kept change is confirmed.
+   intent/1077-rc3-accepted-rules-are-never-tried (D1), which stays the way a kept change is confirmed.
 3. **An offline runner.** `scripts/rc3_eval/` gets a local mode that calls the function straight from the case files:
    - no sandbox project, priming run, polling or credits;
    - the contract and glossary are read from the case;
@@ -131,7 +131,7 @@ The script step's logic runs as a function, called both by the worker and by an 
 
 - #1073: case format and runner.
 - intent/1075-rc3-eval-score-is-not-trusted: the noise used for score parity.
-- intent/rc3-accepted-rules-are-never-tried: its cycle-time measurement shows whether running the eval is the
+- intent/1077-rc3-accepted-rules-are-never-tried: its cycle-time measurement shows whether running the eval is the
   bottleneck for manual trials, which decides whether this starts before the optimizer is planned. That work doesn't
   depend on this one (its trials go through sandbox). The optimizer needs this work either way.
 - Later-chapter cases (intent/1076-rc3-eval-case-set-is-too-small Q3) need series canon and previous state in the case

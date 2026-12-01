@@ -49,7 +49,7 @@ Four parts, each usable as soon as it lands:
 8. **No way to run another 02 version today.** The submit request takes `text`, `brief` and `llm_provider` only
    (`app/models/job.py:1847`). Sandbox serves one active 02 template (`rc3_templates.py`: v8, canon variant v4), and
    earlier versions aren't kept in code. A script from a different 02 version needs a deploy, or the sandbox-only
-   switch of intent/rc3-accepted-rules-are-never-tried (D1).
+   switch of intent/1077-rc3-accepted-rules-are-never-tried (D1).
 9. **02's Mithril-owned part.** 02's system text is the package's `02_adaptation_script.txt` plus `RC3_PURPOSE_RULES`,
    appended in Python (`rc3_templates.py:72`).
 10. **Correction categories exist.** `app/core/rc3_corrections.CATEGORIES` (#1072 S2) lists PD correction reasons
@@ -102,7 +102,7 @@ New here:
 - **S9: Cross-version pairs.** The intent asks for some pairs from a different 02 version. Today there's no way to
   run one for eval projects only (Fact 8).
   - The variant is **02 without `RC3_PURPOSE_RULES`** (Fact 9): a real, weaker version that doesn't touch package
-    text. It runs through the sandbox-only switch of intent/rc3-accepted-rules-are-never-tried, due in the same
+    text. It runs through the sandbox-only switch of intent/1077-rc3-accepted-rules-are-never-tried, due in the same
     timeline before the PD sessions (S16).
   - Their share (protocol, suggested a quarter) is fixed in advance like every other threshold.
   - If the switch isn't on sandbox for batch 2, cross-version pairs move to a later batch, and "agrees with PDs" is

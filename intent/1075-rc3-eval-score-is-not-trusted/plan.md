@@ -175,7 +175,7 @@ study restarts from that point.
 **Data, weeks 4–5:**
 - **Protocol session** (about Dec 14, before step 9 runs for real): the quality owner and the PD fix the weights,
   thresholds and the PD's label. Commit `protocol.yaml` and `objective/v1.yaml` on their own, before any verdict.
-- **Cross-version runs** (S9): blocked on the sandbox-only switch of intent/rc3-accepted-rules-are-never-tried. When
+- **Cross-version runs** (S9): blocked on the sandbox-only switch of intent/1077-rc3-accepted-rules-are-never-tried. When
   it's on sandbox, run each case 5 times with 02 without `RC3_PURPOSE_RULES`; `pairs.py draw` then adds
   `cross_version` pairs at the protocol's share. If it isn't on sandbox by batch 2, batch 2 is single-version only.
 - **Drive folder** (Q7): create it, readable only by the team.

@@ -2,7 +2,7 @@
 
 - **Author:** Rafi Ramadhan
 - **Issue:** (not filed yet; follows intent/1075-rc3-eval-score-is-not-trusted, intent/1076-rc3-eval-case-set-is-too-small,
-  intent/rc3-accepted-rules-are-never-tried and intent/rc3-eval-runs-take-minutes-each)
+  intent/1077-rc3-accepted-rules-are-never-tried and intent/rc3-eval-runs-take-minutes-each)
 - **Type:** improvement
 - **Status:** draft
 - **Date:** 2026-11-30
@@ -14,7 +14,7 @@ fast runner. Changes to 02 are still proposed by hand:
 
 - **Each trial needs a person to write the change.** A rule from #1072 is turned into wording, the package authors
   write it, and one trial runs. A cycle takes days, mostly waiting for people (measured in
-  intent/rc3-accepted-rules-are-never-tried).
+  intent/1077-rc3-accepted-rules-are-never-tried).
 - **Few variants are tried.** Each accepted rule is usually tried in one wording. A better wording, or a different
   rule that fixes the same failures, is never tried.
 - **The eval already explains its failures.** Judge reasons ("Q2 partial: the script never says 자격"), missed
@@ -34,7 +34,7 @@ What makes 02 suitable for a first automated attempt:
 An offline optimizer that proposes, tests and ranks changes to 02, and hands the best one to people to decide.
 
 1. **What it may change (v1).** A Mithril-owned block appended to 02, like `RC3_PURPOSE_RULES`. It starts from the
-   current block plus any rules kept by hand (intent/rc3-accepted-rules-are-never-tried). Package text is not changed
+   current block plus any rules kept by hand (intent/1077-rc3-accepted-rules-are-never-tried). Package text is not changed
    by the optimizer unless the package authors agree to it (Q1). Both 02 variants (with and without series canon)
    get the same block.
 2. **A candidate store.** Candidates live outside the prompt registry. Each has:
@@ -80,7 +80,7 @@ An offline optimizer that proposes, tests and ranks changes to 02, and hands the
       contradicts the package text. They may edit it, which sends it back to step 1.
    4. **Ship:** through the normal route, with a version bump and relock (and `SHA256SUMS.txt` if package text
       changes), like any prompt change.
-   5. **Watch:** PD correction rates after shipping, as in intent/rc3-accepted-rules-are-never-tried.
+   5. **Watch:** PD correction rates after shipping, as in intent/1077-rc3-accepted-rules-are-never-tried.
 7. **Every candidate is logged** in the experiment log, with its lineage, so people can see how the winner came
    about and which ideas failed.
 
@@ -130,7 +130,7 @@ An offline optimizer that proposes, tests and ranks changes to 02, and hands the
 - **If it doesn't win:** the three measures above apply only to a candidate that reaches them. If the run's best
   candidate fails a promotion step, the run still counts as complete: the step it failed and why are logged, and that
   decides whether the next run changes the search space, the budget or the reflector.
-- **It beats doing it by hand:** compared with the manual trials of intent/rc3-accepted-rules-are-never-tried, the
+- **It beats doing it by hand:** compared with the manual trials of intent/1077-rc3-accepted-rules-are-never-tried, the
   optimizer finds kept changes at a lower cost in people's time per kept change. If it doesn't after two runs, that
   is recorded and the manual loop stays the main path.
 
@@ -139,7 +139,7 @@ An offline optimizer that proposes, tests and ranks changes to 02, and hands the
 - intent/1075-rc3-eval-score-is-not-trusted: a validated judge, measured noise and the objective. Without these the
   optimizer climbs the judge's bias.
 - intent/1076-rc3-eval-case-set-is-too-small: at least 40 cases with a held-out set.
-- intent/rc3-accepted-rules-are-never-tried: the experiment log, at least two manual wins (proof that the eval detects
+- intent/1077-rc3-accepted-rules-are-never-tried: the experiment log, at least two manual wins (proof that the eval detects
   real gains), and the package authors' agreement on trials.
 - intent/rc3-eval-runs-take-minutes-each: the local runner, templates as arguments, the 01 cache, budgets and parity.
 
