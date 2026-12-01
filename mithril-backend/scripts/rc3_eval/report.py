@@ -271,7 +271,12 @@ def render(results: dict[str, Any], baseline: dict[str, Any] | None) -> str:
             [name, case["genre"], f"{case['scored']}/{case['runs']}", *(_cell(case, k) for k in keys), contract]
         )
     out += _table(["Case", "Genre", "Scored", *titles, "Contract"], rows)
-    out += ["", "Must-not and error codes are counts per run (lower is better). Length is seconds over the target.", ""]
+    out += [
+        "",
+        "Must-not and error codes are counts per run (lower is better). Length is the script's estimated seconds "
+        "divided by the brief's target: 1.00 is on target, and below 0.80 or above 1.25 is flagged.",
+        "",
+    ]
     if any(case["draft"] for case in summary["cases"].values()):
         out += ["Draft cases have unapproved answer keys. They are not in the means below or in the baseline.", ""]
 
