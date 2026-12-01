@@ -1323,10 +1323,17 @@ def check(
     paragraphs: list[dict[str, str]],
     glossary: Any,
     brief: Any = None,
+    *,
+    adaptation_rules: bool = False,
+    contract: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The integrity checks and the evidence map for one run. ``script`` is None when R2 stopped (blocked).
 
     Each check runs on its own: one that crashes on a malformed field is named in ``failed`` and the rest still run.
+
+    F1-02 (``rc3_adaptation_rules``): with ``adaptation_rules`` the result also carries that module's findings and an
+    ``adaptation`` record (None without a script); ``contract`` is the fidelity contract that applies to the run, if
+    any. Without it the result is exactly what it was before F1-02: the module is not even imported.
     """
     story_pack = story_pack if isinstance(story_pack, dict) else {}
     script = script if isinstance(script, dict) else None
@@ -1370,6 +1377,7 @@ def check(
     coverage: dict[str, Any] | None = None
     evidence: dict[str, Any] = {}
     candidates: list[dict[str, Any]] = []
+    adaptation: dict[str, Any] | None = None
     if script:
         inferred = {f["subject"] for f in findings if f["code"] == "CHARACTER_IDENTITY_INFERRED"}
         findings += run("script_references", lambda: _script_references(script, story_pack, paragraph_ids, by_id), [])
@@ -1389,6 +1397,15 @@ def check(
             findings += run("dropped_lines", lambda: _dropped_lines(script, story_pack, words, by_id, named, events_at),
                             [])
         findings += run("reveal", lambda: _revealed(script, inferred, by_id, named), [])
+        if adaptation_rules:
+            from app.core import rc3_adaptation_rules
+
+            base = list(findings)
+            more, adaptation = run("adaptation", lambda: rc3_adaptation_rules.check(
+                script=script, story_pack=story_pack, paragraphs=paragraphs, index=index, named=named + extra,
+                by_id=by_id, events_at=events_at, purpose=purpose, brief=brief, contract=contract, findings=base,
+            ), ([], None))
+            findings += more
         candidates = run("candidates", lambda: _candidates(script, paragraphs, index, by_id), [])
         moved = {f["subject"] for f in ordered}
         unevidenced: dict[str, list[str]] = {}
@@ -1419,4 +1436,5 @@ def check(
         "evidence": evidence,
         "candidates": candidates,
         "failed": list(dict.fromkeys(failed)),
+        **({"adaptation": adaptation} if adaptation_rules else {}),
     }

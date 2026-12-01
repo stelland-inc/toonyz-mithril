@@ -18,6 +18,7 @@ Every call's request and reply goes to S3 under
 """
 
 import asyncio
+import json
 import logging
 import shutil
 import tempfile
@@ -41,7 +42,10 @@ from app.prompts.rc3 import contracts
 from app.prompts.rc3_shot_budget import BUDGET_REQUEST_DURATIONS_SEC, over_target
 from app.prompts.rc3_templates import video_request_template
 from app.providers.llm import get_llm_provider
+from app.core import rc3_request_record as rc3_request_record_core
 from app.services import rc3_places as rc3_places_service
+from app.services import rc3_request_record, rc3_video_keyframes
+from app.services.s3 import download_image
 from app.services.firestore import (
     get_job_queue_service,
     get_rc3_run_service,
@@ -463,6 +467,37 @@ async def process_rc3_video_request(job_id: str) -> dict:
             await rc3_places_service.room_sets_for(runs, project_id, direction_doc)
             if settings.rc3_room_rules_enabled else {}
         )
+        # C-08 (D9, the 06 part): each shot's approved keyframe, as a reference the 06 model sees (Gemini only; attached
+        # media needs it). Off, or with nothing to attach, the payload and the call are exactly as before.
+        keyframes: dict[str, Any] = {"input": None, "media": [], "sent": []}
+        if settings.rc4_video_request_keyframes_enabled:
+            if provider_id == "gemini":
+                keyframes = await rc3_video_keyframes.gather(
+                    plan, frames, storyboard_doc, sources, download=download_image)
+                keyframe_record = keyframes["record"]
+            else:
+                keyframe_record = {"version": rc3_video.KEYFRAME_INPUT_VERSION, "sent": [],
+                                   "notSent": "provider", "provider": provider_id}
+            await update_plan({"keyframeInput": keyframe_record})
+        template = video_request_template(neighbours, bool(room_sets))
+        payload = rc3_video.video_payload(
+            run, direction_doc, storyboard_doc["storyboard"], brief, plan, neighbours, room_sets,
+            **({"keyframes": keyframes["input"]} if keyframes["input"] else {}),
+        )
+        if keyframes["input"] and settings.rc4_request_record_enabled:
+            # C-04 (K-5): the 06 request with its keyframes, recorded just before it is sent (fail-open).
+            request_record = await rc3_request_record.record(
+                kind=rc3_request_record_core.VIDEO_REQUEST, job_id=job_id, model=model,
+                instruction=template.render() + rc3_request_record_core.TEXT_SEPARATOR
+                + json.dumps(payload, ensure_ascii=False),
+                references=[rc3_request_record_core.reference(
+                    k["bytes"], role="keyframe", asset_id=f"FRAME:{k['shotId']}", label=k["shotId"],
+                    address=k["imageUrl"], source_version=k["imageKey"]) for k in keyframes["sent"]],
+                ids={"projectId": project_id, "runId": run_id, "directionId": direction_id,
+                     "storyboardId": storyboard_id, "planId": job_id},
+                switch_state=rc3_request_record_core.switches(settings),
+            )
+            await update_plan({"requestRecord": request_record})
 
         try:
             reply = await call_stage(
@@ -471,13 +506,12 @@ async def process_rc3_video_request(job_id: str) -> dict:
                 provider_id=provider_id,
                 model=model,
                 api_key=api_key,
-                template=video_request_template(neighbours, bool(room_sets)),
+                template=template,
                 stage="rc3_video_request",
                 schema_name="generation",
                 file_name="06_video_request.json",
-                payload=rc3_video.video_payload(
-                    run, direction_doc, storyboard_doc["storyboard"], brief, plan, neighbours, room_sets
-                ),
+                payload=payload,
+                **({"media": keyframes["media"]} if keyframes["input"] else {}),
             )
         except RunStoppedError as stop:
             await job_queue_service.fail_job(job_id, "provider_error", str(stop), retryable=False)

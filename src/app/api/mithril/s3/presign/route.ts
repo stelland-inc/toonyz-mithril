@@ -3,6 +3,8 @@ import { s3Client } from "@/utils/s3";
 import { PutObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { getCurrentSession } from "@/lib/mithrilAuth";
+import { canWriteProject } from "@/lib/projectAccess";
+import { deleteTarget, uploadTarget } from "@/lib/presignKeys";
 
 import * as Sentry from "@sentry/nextjs";
 export const dynamic = "force-dynamic";
@@ -17,6 +19,9 @@ const PICTURES_S3 = process.env.NEXT_PUBLIC_PICTURES_S3;
  *
  * Request: { key: string; contentType: string }
  * Response: { presignedUrl: string; fileUrl: string }
+ *
+ * Only the keys `src/lib/presignKeys.ts` lists, and a project's only for its owner or an admin: never the files the
+ * server writes for itself (a conversion's chunks and tag reports, a story's original), nor another project's.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -32,6 +37,13 @@ export async function POST(request: NextRequest) {
     const { key, contentType } = await request.json();
     if (!key || !contentType) {
       return NextResponse.json({ error: "key and contentType are required" }, { status: 400 });
+    }
+    const target = uploadTarget(key);
+    if (!target) {
+      return NextResponse.json({ error: "Invalid key" }, { status: 400 });
+    }
+    if (target.kind === "project" && !(await canWriteProject(session, target.projectId))) {
+      return NextResponse.json({ error: "You do not have access to this project" }, { status: 403 });
     }
 
     const command = new PutObjectCommand({
@@ -57,7 +69,7 @@ export async function POST(request: NextRequest) {
 /**
  * DELETE /api/mithril/s3/presign
  * Delete a previously uploaded temporary file from S3.
- * Only allows deletion of keys under an allowlisted set of prefixes for safety.
+ * Only the keys `src/lib/presignKeys.ts` lists for deletion, and a project's only for its owner or an admin.
  *
  * Request: { key: string }
  */
@@ -73,12 +85,12 @@ export async function DELETE(request: NextRequest) {
     }
 
     const { key } = await request.json();
-    const isAllowed =
-      typeof key === "string" &&
-      (key.startsWith("mithril/3d-screenshots/") ||
-        /^mithril\/[^/]+\/webtoon\/preview-cache\//.test(key));
-    if (!isAllowed) {
+    const target = deleteTarget(key);
+    if (!target) {
       return NextResponse.json({ error: "Invalid key" }, { status: 400 });
+    }
+    if (target.kind === "project" && !(await canWriteProject(session, target.projectId))) {
+      return NextResponse.json({ error: "You do not have access to this project" }, { status: 403 });
     }
 
     await s3Client.send(new DeleteObjectCommand({ Bucket: BUCKET_NAME, Key: key }));

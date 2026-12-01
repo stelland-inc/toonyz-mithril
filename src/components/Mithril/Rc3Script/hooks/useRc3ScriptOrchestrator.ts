@@ -22,6 +22,12 @@ interface SubmitJobParams {
   llmProvider?: 'gemini' | 'anthropic';
   /** Audit RC3-03: the applied story this page read the part from; the backend refuses a stale one. */
   sourceRevision?: string | null;
+  /**
+   * Step 3 M1 H-1: the conversion the page names for the part (the applied story's `batchJobId`). A reference only: the
+   * backend checks that it is a completed conversion of this project and takes everything else from its own records.
+   * Missing, the run is never bound.
+   */
+  conversionJobId?: string | null;
 }
 
 interface SubmitJobResponse {
@@ -136,6 +142,7 @@ export function useRc3ScriptOrchestrator({
           brief: params.brief,
           llmProvider: params.llmProvider,
           sourceRevision: params.sourceRevision ?? null,
+          conversionJobId: params.conversionJobId ?? null,
         }),
       });
 

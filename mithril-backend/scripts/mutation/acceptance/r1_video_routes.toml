@@ -1,0 +1,213 @@
+# X-E stage 2 acceptance target: the R-1 video-route security fix (commit c4f2d27a, integration/rc4-redesign).
+#
+# The 32 mutants are copied word for word from the historical one-off script, which changed the files in place in
+# the worktree toonyz-mithril-r1-video: docs/audit/m1-identity-foundation/r1-video-routes-2026-11-27/
+# r1_mutation_guarded.py (SHA-256 f045c921c57d5da7ec232440d75745cf815156df03b3dcc082cac011d501dd81).
+# Its result, r1-mutation.json (SHA-256 6c3fbe08923f9df61e8b415b10a1980956677ffb95d07b2d7c019daa9acb8a6f): 32 mutants, 32 killed.
+# The acceptance criterion (owner, X-E): the TypeScript engine reproduces 32 of 32 killed with the safe copy method.
+# The tests, the guard limits (3,072 MB, 240 s, poll 0.5 s) and --maxWorkers=2 are the historical script's.
+
+[target]
+name = "r1-video-routes"
+engine = "typescript"
+paths = ["src", "vitest.config.ts", "tsconfig.json", "package.json", "package-lock.json"]
+tests = ["src/app/api/mithril/s3/video/route.test.ts", "src/app/api/video/delete/route.test.ts", "src/lib/videoFileAccess.test.ts", "src/lib/s3Writers.test.ts"]
+runner_args = ["--maxWorkers=2"]
+seed = 0
+
+[guard]
+mem_cap_mb = 3072
+timeout_s = 240
+poll_s = 0.5
+
+[[mutant]]
+label = "s3/video POST: session check removed"
+file = "src/app/api/mithril/s3/video/route.ts"
+old = "    if (!session) {\n      return NextResponse.json({ success: false, s3Key: \"\", url: \"\", error: \"Authentication required\" }, { status: 401 });\n    }\n"
+new = ""
+
+[[mutant]]
+label = "s3/video POST: owner check removed"
+file = "src/app/api/mithril/s3/video/route.ts"
+old = "if (!(await canWriteProject(session, projectId))) {\n      return NextResponse.json(\n        { success: false, s3Key: \"\""
+new = "if (false) {\n      return NextResponse.json(\n        { success: false, s3Key: \"\""
+
+[[mutant]]
+label = "s3/video POST: clip ID check removed"
+file = "src/app/api/mithril/s3/video/route.ts"
+old = "    if (typeof clipId !== \"string\" || !CLIP_ID.test(clipId)) {\n      return NextResponse.json({ success: false, s3Key: \"\", url: \"\", error: \"Invalid clipId\" }, { status: 400 });\n    }\n"
+new = ""
+
+[[mutant]]
+label = "s3/video DELETE: session check removed"
+file = "src/app/api/mithril/s3/video/route.ts"
+old = "    if (!session) {\n      return NextResponse.json({ success: false, deletedKey: \"\", error: \"Authentication required\" }, { status: 401 });\n    }\n"
+new = ""
+
+[[mutant]]
+label = "s3/video DELETE: owner check removed"
+file = "src/app/api/mithril/s3/video/route.ts"
+old = "if (!(await canWriteProject(session, projectId))) {\n      return NextResponse.json(\n        { success: false, deletedKey: \"\""
+new = "if (false) {\n      return NextResponse.json(\n        { success: false, deletedKey: \"\""
+
+[[mutant]]
+label = "s3/video DELETE: clip ID check removed"
+file = "src/app/api/mithril/s3/video/route.ts"
+old = "    if (typeof clipId !== \"string\" || !CLIP_ID.test(clipId)) {\n      return NextResponse.json({ success: false, deletedKey: \"\", error: \"Invalid clipId\" }, { status: 400 });\n    }\n"
+new = ""
+
+[[mutant]]
+label = "clip ID rule allows any character"
+file = "src/app/api/mithril/s3/video/route.ts"
+old = "const CLIP_ID = /^[A-Za-z0-9_-]{1,128}$/;"
+new = "const CLIP_ID = /^.{1,128}$/;"
+
+[[mutant]]
+label = "clip ID rule has no length bound"
+file = "src/app/api/mithril/s3/video/route.ts"
+old = "const CLIP_ID = /^[A-Za-z0-9_-]{1,128}$/;"
+new = "const CLIP_ID = /^[A-Za-z0-9_-]+$/;"
+
+[[mutant]]
+label = "clip ID type check removed"
+file = "src/app/api/mithril/s3/video/route.ts"
+old = "    if (typeof clipId !== \"string\" || !CLIP_ID.test(clipId)) {\n      return NextResponse.json({ success: false, s3Key: \"\""
+new = "    if (!CLIP_ID.test(clipId as never)) {\n      return NextResponse.json({ success: false, s3Key: \"\""
+
+[[mutant]]
+label = "s3/video POST: URL check not awaited (pre-existing bug, fixed)"
+file = "src/app/api/mithril/s3/video/route.ts"
+old = "safeVideoUrl = await assertAllowedUrl("
+new = "safeVideoUrl = assertAllowedUrl("
+
+[[mutant]]
+label = "s3/video POST: rejected URL answered 500"
+file = "src/app/api/mithril/s3/video/route.ts"
+old = "error: \"Video URL is not allowed\" }, { status: 400 }"
+new = "error: \"Video URL is not allowed\" }, { status: 500 }"
+
+[[mutant]]
+label = "s3/video POST: redirects followed"
+file = "src/app/api/mithril/s3/video/route.ts"
+old = "{ redirect: \"error\" }"
+new = "{}"
+
+[[mutant]]
+label = "s3/video POST: declared size not capped"
+file = "src/app/api/mithril/s3/video/route.ts"
+old = "if (declaredLength > MAX_VIDEO_BYTES) {"
+new = "if (false) {"
+
+[[mutant]]
+label = "s3/video POST: body size not capped"
+file = "src/app/api/mithril/s3/video/route.ts"
+old = "if (videoBlob.byteLength > MAX_VIDEO_BYTES) {"
+new = "if (false) {"
+
+[[mutant]]
+label = "video/delete: session check removed"
+file = "src/app/api/video/delete/route.ts"
+old = "    if (!session) {\n      return NextResponse.json({ error: \"Authentication required\" }, { status: 401 });\n    }\n"
+new = ""
+
+[[mutant]]
+label = "video/delete: owner check removed"
+file = "src/app/api/video/delete/route.ts"
+old = "if (!(await canWriteProject(session, projectId))) {"
+new = "if (false) {"
+
+[[mutant]]
+label = "video/delete: unproven files deleted too"
+file = "src/app/api/video/delete/route.ts"
+old = "Objects: provenFileNames.map("
+new = "Objects: validFileNames.map("
+
+[[mutant]]
+label = "video/delete: proof filter inverted"
+file = "src/app/api/video/delete/route.ts"
+old = "validFileNames.filter((name) => owned.has(name))"
+new = "validFileNames.filter((name) => !owned.has(name))"
+
+[[mutant]]
+label = "video/delete: no refusal when nothing is proven"
+file = "src/app/api/video/delete/route.ts"
+old = "if (provenFileNames.length === 0) {"
+new = "if (false) {"
+
+[[mutant]]
+label = "video/delete: request size not capped"
+file = "src/app/api/video/delete/route.ts"
+old = "if (fileNames.length > MAX_FILES) {"
+new = "if (false) {"
+
+[[mutant]]
+label = "video/delete: names not de-duplicated"
+file = "src/app/api/video/delete/route.ts"
+old = "      ...new Set(\n        fileNames.filter("
+new = "      ...Array.from(\n        fileNames.filter("
+
+[[mutant]]
+label = "video/delete: name filter loosened"
+file = "src/app/api/video/delete/route.ts"
+old = "        name.startsWith(\"sora_\") &&\n"
+new = ""
+
+[[mutant]]
+label = "video/delete: ownership asked for the wrong names"
+file = "src/app/api/video/delete/route.ts"
+old = "videoFilesOfProject(projectId as string, validFileNames)"
+new = "videoFilesOfProject(projectId as string, fileNames)"
+
+[[mutant]]
+label = "ownership ignores the project"
+file = "src/lib/videoFileAccess.ts"
+old = "data.project_id === projectId && "
+new = ""
+
+[[mutant]]
+label = "ownership accepts names not asked for"
+file = "src/lib/videoFileAccess.ts"
+old = " && chunk.includes(data.s3_file_name)"
+new = ""
+
+[[mutant]]
+label = "ownership chunk size wrong"
+file = "src/lib/videoFileAccess.ts"
+old = "const IN_LIMIT = 30;"
+new = "const IN_LIMIT = 31;"
+
+[[mutant]]
+label = "ownership does not de-duplicate"
+file = "src/lib/videoFileAccess.ts"
+old = "const wanted = [...new Set(fileNames)];"
+new = "const wanted = [...fileNames];"
+
+[[mutant]]
+label = "ownership reads the wrong collection"
+file = "src/lib/videoFileAccess.ts"
+old = "collection(db, \"job_queue\")"
+new = "collection(db, \"jobs\")"
+
+[[mutant]]
+label = "VideoGenerator page drops the project"
+file = "src/components/Mithril/VideoGenerator/index.tsx"
+old = "JSON.stringify({ projectId: currentProjectId, fileNames: s3FileNames })"
+new = "JSON.stringify({ fileNames: s3FileNames })"
+
+[[mutant]]
+label = "VideoGenerator page calls without a project"
+file = "src/components/Mithril/VideoGenerator/index.tsx"
+old = "if (s3FileNames.length > 0 && currentProjectId) {"
+new = "if (s3FileNames.length > 0) {"
+
+[[mutant]]
+label = "Orchestrator page drops the project"
+file = "src/components/Mithril/VideoGenerator/VideoGeneratorOrchestrator.tsx"
+old = "JSON.stringify({ projectId: currentProjectId, fileNames: s3FileNames })"
+new = "JSON.stringify({ fileNames: s3FileNames })"
+
+[[mutant]]
+label = "I2V page drops the project"
+file = "src/components/Mithril/ImageToVideo/VideoGenerator/index.tsx"
+old = "JSON.stringify({ projectId: currentProjectId, fileNames: s3FileNames })"
+new = "JSON.stringify({ fileNames: s3FileNames })"

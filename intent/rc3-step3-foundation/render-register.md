@@ -1,0 +1,59 @@
+# Stream C (render hand-off): switch and activation register
+
+Stream C's own register (master plan §3: each stream keeps its own register file; the integrator links it from
+`activation-register.md`). Contract K-9: every switch here is new, off by default, and in no quality profile. The
+statuses are the ones defined in `activation-register.md`, kept apart. A status is never inferred from a passing test.
+
+## Switches (wave 0, branch `claude/rc4-render-wave0-6d39ea`)
+
+| Switch | Item | Default | What it turns on | Read by | Status |
+|---|---|---|---|---|---|
+| `rc4_hidden_face_rules_enabled` | C-01 (S3-208 part, PC-12) | off | A face the identity record hides gets no expression in PERFORMANCE (keyframes, clips) and no expression question in either check | `rc3_frame_generation.py`, `rc3_clip_generation.py` | Implementation complete on the branch; free validation complete (step report C-01); awaiting independent review; awaiting paid validation |
+| `rc4_rc3_reference_roles_enabled` | C-02 | off | The #967 role legend for RC3 keyframes only (`reference_roles_always`) | `rc3_frame_generation.py` | Same |
+| `rc4_clip_keyframe_refs_enabled` | C-03 (S3-409, D3) | off | A clip is sent its keyframe's actual references (frame doc `references`), the shot's own first and never trimmed | `rc3_clip_generation.py` | Same; PV-6 paid validation required before acceptance (D3) |
+| `rc4_request_record_enabled` | C-04 (K-5) | off | One `rc3.request_record.v1` per distinct keyframe or clip request in `projects/{id}/rc3RequestRecords` | `rc3_frame_generation.py`, `rc3_clip_generation.py` | Same; **must not be activated before AP-1** |
+| `rc4_video_request_keyframes_enabled` | C-08 (D9, the 06 part; delegated decision 2026-11-30) | off | The video-instruction step (06) is shown each shot's approved keyframe (scaled, as a reference) and an `approved_keyframes` payload input; Gemini runs only. Not first-frame mode | `rc3_video_request_generation.py` | Implementation complete on the branch; free validation complete; awaiting independent review; awaiting paid validation |
+
+**Deferred:** the "blocks" half of D9 (06 also receives the shot's actor blocking) depends on SC-2 (actor blocking),
+which waits for coordination with Rafi (E12). Not built; C-08 covers the approved keyframe only.
+
+## Activation preconditions (review `C-wave0-phase-2026-11-29`, round 1)
+
+None of these is met yet. Each must be done before the named switch is turned on in any environment.
+
+| # | Switch | Precondition | Source |
+|---|---|---|---|
+| AP-1 | `rc4_request_record_enabled` | **Must be done before any activation:** Firestore rules for `projects/{id}/rc3RequestRecords` that deny every client SDK read and write (the rules file is not in this repository; Stream A, then F2). The emulator test of `create()` / `AlreadyExists` exists (`tests/test_rc4_request_record_emulator.py`) and runs in the phase gate's emulator step | review M-5; OI-C04-1 |
+| AP-2 | `rc4_hidden_face_rules_enabled` | Turn on together with `rc3_identity_assets_enabled`. Alone, PERFORMANCE says "face not shown" while the full sheet is sent and no SOURCE CONSTRAINTS block is added | review L-4 |
+| AP-3 | `rc4_hidden_face_rules_enabled` | Paid validation checks that a face-hidden character still acts the feeling: its line keeps gaze and intent but no nuance | review L-5 |
+| AP-4 | `rc4_clip_keyframe_refs_enabled` | PV-6 paid validation on its own run card (D3) | D3 |
+| AP-5 | `rc4_video_request_keyframes_enabled` | Paid validation that 06's instructions continue the approved keyframe (and that one 06 call with the attached keyframes stays within the model's request size on a full episode); its own run card | C-08 |
+
+Notes:
+- "The shot's own face crops are never dropped" (D3 condition 3) means that S3-409 never causes the drop: a
+  keyframe-only character is added only while it fits (two crops each). When the shot's own characters alone exceed
+  the clip's 8 references, `fit_limit` still drops own face crops, as it did before S3-409 (review L-6).
+- The background-binding check reads the plan job's IDs, while W-3 and the request read the keyframe's (C-03 on). The
+  binding check is about the plan, so this is deliberate; a change needs its own decision (review L-7).
+- S3-409's measure: `keyframeRefs.measured` is false (and `mismatches` null) in first-frame mode and for a keyframe with
+  no recorded references. The shot's own assets the keyframe lacks are listed as `ownNotDrawn`, not counted.
+  Through the request records: `rc3_request_record.compare` (keyframe record against clip record, both ways).
+
+## Configuration records
+
+The four switches are in `rc3_env_config.EXTRA_KEYS` (review M-4, integrator's decision 2026-11-29). So every stage
+`envConfig` and every frame, clip and job `runConfig` records them as four new keys
+(`rc4_hidden_face_rules_enabled`, `rc4_rc3_reference_roles_enabled`, `rc4_clip_keyframe_refs_enabled`,
+`rc4_request_record_enabled`), with their values and sources. The requests are unchanged:
+`tests/test_rc4_render_off_baseline.py` holds them equal to the base `c4f2d27a`. Documents written before this change
+read as "differs from its stage" on these keys only.
+
+## Listed apart (K-9)
+
+- `rc3_frame_refs_in_clip_enabled` (R-5): **declined, off, not read by C-03.** Its storyboard-text source is not used.
+- The global `image_reference_roles_enabled`: unchanged by C-02.
+
+## Not authorized
+
+No switch here is approved for activation in any environment. Turning one on (local stack, sandbox or production) is
+a separate act on the owner's instruction.

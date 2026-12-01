@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { s3Client } from "@/utils/s3";
 import { PutObjectCommand, DeleteObjectsCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import * as Sentry from "@sentry/nextjs";
+import { getCurrentSession } from "@/lib/mithrilAuth";
+import { canWriteProject } from "@/lib/projectAccess";
+import { isRawImageKey } from "@/lib/presignKeys";
 import {
   UploadImageRequest,
   UploadImageResponse,
@@ -55,6 +58,9 @@ function escapeRegExp(value: string): string {
 /**
  * POST /api/mithril/s3/image
  * Upload an image to S3 with project-based key structure
+ *
+ * Signed in, and only for a project the user owns (or as an admin); a ``raw`` key only for one of the project's image
+ * files, never under its ``id-converter/`` (M1 U3 security).
  */
 export async function POST(request: NextRequest): Promise<NextResponse<UploadImageResponse>> {
   try {
@@ -68,10 +74,21 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadIma
     const body: UploadImageRequest = await request.json();
     const { projectId, imageType, base64, mimeType = "image/webp" } = body;
 
+    const session = await getCurrentSession();
+    if (!session) {
+      return NextResponse.json({ success: false, s3Key: "", url: "", error: "Authentication required" }, { status: 401 });
+    }
+
     if (!projectId || !imageType || !base64) {
       return NextResponse.json(
         { success: false, s3Key: "", url: "", error: "Missing required fields: projectId, imageType, base64" },
         { status: 400 }
+      );
+    }
+    if (!(await canWriteProject(session, projectId))) {
+      return NextResponse.json(
+        { success: false, s3Key: "", url: "", error: "You do not have access to this project" },
+        { status: 403 }
       );
     }
 
@@ -334,9 +351,9 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadIma
           );
         }
         // Validate the key belongs to this project to prevent writing to arbitrary paths.
-        if (!rawKey.startsWith(`mithril/${projectId}/`)) {
+        if (!isRawImageKey(projectId, rawKey)) {
           return NextResponse.json(
-            { success: false, s3Key: "", url: "", error: "rawKey must be scoped to the project" },
+            { success: false, s3Key: "", url: "", error: "rawKey must be one of the project's image files" },
             { status: 403 }
           );
         }
@@ -403,6 +420,11 @@ export async function DELETE(request: NextRequest): Promise<NextResponse<DeleteI
       );
     }
 
+    const session = await getCurrentSession();
+    if (!session) {
+      return NextResponse.json({ success: false, deletedKeys: [], error: "Authentication required" }, { status: 401 });
+    }
+
     const body: DeleteImageRequest = await request.json();
     const { projectId, imageType } = body;
 
@@ -410,6 +432,12 @@ export async function DELETE(request: NextRequest): Promise<NextResponse<DeleteI
       return NextResponse.json(
         { success: false, deletedKeys: [], error: "Missing required fields: projectId, imageType" },
         { status: 400 }
+      );
+    }
+    if (!(await canWriteProject(session, projectId))) {
+      return NextResponse.json(
+        { success: false, deletedKeys: [], error: "You do not have access to this project" },
+        { status: 403 }
       );
     }
 
@@ -694,9 +722,9 @@ export async function DELETE(request: NextRequest): Promise<NextResponse<DeleteI
             { status: 400 }
           );
         }
-        if (!rawKey.startsWith(`mithril/${projectId}/`)) {
+        if (!isRawImageKey(projectId, rawKey)) {
           return NextResponse.json(
-            { success: false, deletedKeys: [], error: "rawKey must be scoped to the project" },
+            { success: false, deletedKeys: [], error: "rawKey must be one of the project's image files" },
             { status: 403 }
           );
         }

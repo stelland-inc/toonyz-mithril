@@ -10,6 +10,7 @@
  * └── videos/{clipId}.mp4
  */
 
+import { assertProjectDeletionAvailable } from '@/lib/projectDeletion';
 import {
   UploadImageRequest,
   UploadImageResponse,
@@ -404,9 +405,12 @@ export async function deleteVideo(
 
 /**
  * Clear all S3 files for a project (images and videos)
- * Used when deleting a project
+ * Used when deleting a project. Refuses before any request while project deletion is unavailable (D-4,
+ * src/lib/projectDeletion.ts); the route refuses as well.
  */
 export async function clearAllProjectFiles(projectId: string): Promise<number> {
+  assertProjectDeletionAvailable();
+
   const request: ClearProjectRequest = {
     projectId,
   };

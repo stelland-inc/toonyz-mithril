@@ -68,6 +68,7 @@ from app.models.job import (
     VideoAssembleJobSubmitRequest,
     VideoRestyleJobSubmitRequest,
     VideoSplitterJobSubmitRequest,
+    rc3_original_problem,
 )
 from app.prompts.storyboard import STORYBOARD_PROMPT_ENGINE_VERSION
 from app.services.datasets.direction_type import genre_lookup_keys
@@ -2428,6 +2429,56 @@ class JobQueueService:
         await self.db.collection(self.DLQ_COLLECTION).document(dlq_id).set(dlq_doc)
         logger.warning(f"Job {job_id} moved to DLQ as {dlq_id}")
 
+    async def _rc3_provenance(self, request: Rc3ScriptJobSubmitRequest) -> dict[str, Any] | None:
+        """Step 3 M1 H-1: the run's source as the server fixes it (``JobDocument.rc3_provenance``), or None, in which case
+        the run is never bound.
+
+        The page only names a conversion (the applied story's ``batchJobId``, a field clients can write until blocker B).
+        That counts only when the job is a completed ID-converter batch of this very project that carries a well-formed
+        record of the original it read (``rc3_original``, which the conversion worker writes; ``rc3_original_problem``). The record is copied from that job's own document and the text's digest is computed
+        here from the submitted text: nothing comes from the page beyond the name, nor from ``idConverter/data`` or the
+        run document. Any doubt gives None, never a refusal: the submit goes ahead as it did before H-1.
+        """
+        conversion_id = request.conversion_job_id
+        if not isinstance(conversion_id, str) or not conversion_id:
+            return None
+        if len(conversion_id) > 128 or "/" in conversion_id:
+            logger.warning(f"[RC3-SCRIPT] project {request.project_id}: the named conversion is not a job ID; "
+                           "the run will not be bound")
+            return None
+        try:
+            conversion = await self.get_job(conversion_id)
+        except Exception:
+            logger.warning(f"[RC3-SCRIPT] project {request.project_id}: conversion {conversion_id} could not be read; "
+                           "the run will not be bound", exc_info=True)
+            return None
+        original = getattr(conversion, "rc3_original", None)
+        if conversion is None:
+            why = "no such job"
+        elif conversion.id != conversion_id:
+            why = "the job document is another job's"
+        elif conversion.project_id != request.project_id:
+            why = "another project's job"
+        elif conversion.type != JobType.ID_CONVERTER_BATCH:
+            why = "not a conversion"
+        elif conversion.status != JobStatus.COMPLETED:
+            why = f"not finished ({conversion.status})"
+        else:
+            # Review of H-1, M-2: the record is copied onto the run's job document, so it must be exactly what the
+            # conversion worker writes (U3's own check). Anything else could not be stored or serialised there and would
+            # fail the submit; it is not used instead.
+            problem = rc3_original_problem(original)
+            why = f"its record has {problem}" if problem else None
+        if why:
+            logger.warning(f"[RC3-SCRIPT] project {request.project_id}: conversion {conversion_id}: {why}; "
+                           "the run will not be bound")
+            return None
+        return {
+            "conversionJobId": conversion_id,
+            "original": copy.deepcopy(original),
+            "textDigest": hashlib.sha256(request.text.encode("utf-8")).hexdigest(),
+        }
+
     async def create_rc3_script_job(
         self,
         request: Rc3ScriptJobSubmitRequest,
@@ -2463,6 +2514,9 @@ class JobQueueService:
                 "The new story is still being prepared. Write the script again when it's ready.",
             )
 
+        # Step 3 M1 H-1: what U3 may bind this run against, fixed now (None: never bound).
+        provenance = await self._rc3_provenance(request)
+
         job_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc)
 
@@ -2488,6 +2542,7 @@ class JobQueueService:
             part_index=request.part_index,
             rc3_text_s3_key=text_s3_key,
             rc3_brief=request.brief,
+            rc3_provenance=provenance,
             llm_provider=request.llm_provider,
             max_retries=1,
             correlation_id=current_correlation_id(),

@@ -2,6 +2,7 @@
 
 import asyncio
 import copy
+import hashlib
 import json
 import logging
 import time
@@ -163,6 +164,20 @@ def _chapter_sources(job: JobDocument) -> list[dict] | None:
     return getattr(job, "chapter_sources", None) or None
 
 
+def _original_record(*, source_text: str | None = None, chapter_sources: list[dict] | None = None,
+                     chapter_texts: list[str] | None = None) -> dict:
+    """Step 3 M1 H-1: ``JobDocument.rc3_original`` for what this batch read: the SHA-256 of its one file, or of each of its
+    chapters in ``chapter_sources`` order. A script run is bound only when the original read again then is exactly this,
+    so the record comes from this worker's own read and never from a page."""
+    def digest(text: str) -> str:
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+    if chapter_sources is not None:
+        return {"kind": "chapters", "chapters": [{"id": c.get("id"), "digest": digest(text)}
+                                                 for c, text in zip(chapter_sources, chapter_texts or [])]}
+    return {"kind": "file", "digest": digest(source_text or "")}
+
+
 async def _load_chapter_texts(job: JobDocument) -> list[str]:
     """Chapter texts of a Single Chapter job, in `chapter_sources` order (#1035)."""
     _require_pictures_bucket()
@@ -285,11 +300,22 @@ async def process_glossary_analysis(
         # #970: the places glossary rides on the source-facts template, so it needs both gates.
         use_place_tags = use_source_facts and settings.id_converter_place_tags_enabled
 
+        # SR-6: a stored file URI is never attached (the submit route drops it; this covers jobs stored before that and
+        # any other writer). The glossary reads only the project's own story text loaded above.
+        if job.file_uri is not None:
+            logger.warning(
+                "[ID-CONV-GLOSSARY] %s - stored file_uri ignored: a conversion reads only the project's own story files",
+                job_id,
+            )
+            if not source_text:
+                # Without the URI such a job has no story at all; never spend a model call on an empty text.
+                raise VideoJobError.invalid_request("This conversion has no story text of the project's own to read")
+
         # Call Gemini for glossary analysis
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} - Calling Gemini API for entity extraction...")
         entities, _usage = await _analyze_glossary_with_gemini(
             source_text,
-            job.file_uri,
+            None,
             api_key,
             source_facts=use_source_facts,
             place_tags=use_place_tags,
@@ -980,12 +1006,16 @@ async def process_batch_conversion(
         # `chunks_data` (jobs created before #895, manual fallback submits).
         chapter_sources = _chapter_sources(job)  # #1035
         use_s3 = bool(job.source_key or chapter_sources)
+        original_record = None  # Step 3 M1 H-1: what this batch read; kept below for a span-tagged job only
         if chapter_sources:
-            chunks_data = create_chapter_chunks(await _load_chapter_texts(job))
+            chapter_texts = await _load_chapter_texts(job)
+            chunks_data = create_chapter_chunks(chapter_texts)
+            original_record = _original_record(chapter_sources=chapter_sources, chapter_texts=chapter_texts)
         elif use_s3:
             _require_pictures_bucket()
             source_text = await download_text_object(job.source_key, bucket=settings.pictures_bucket)
             chunks_data = create_chunks(source_text)
+            original_record = _original_record(source_text=source_text)
         else:
             chunks_data = job.chunks_data or []
         total_chunks = len(chunks_data)
@@ -1004,6 +1034,10 @@ async def process_batch_conversion(
         span_mode = tagging_mode == SPAN_MODE
         if span_mode:
             parallel = False  # each chunk's variant hint comes from the chunk before it
+        if span_mode and original_record is not None:
+            # Step 3 M1 H-1: the original as this attempt read it, on the job's own document (written by the server
+            # alone once Firestore rules R1 are deployed). Every other job writes nothing new.
+            await job_queue_service.update_job(job_id, rc3_original=original_record)
         # #898: parallel tagging completes out of order, so resume tracks a set of
         # indexes. Jobs without one (sequential / pre-#898) are a prefix of length
         # completed_chunks. The sequential loop resumes from the contiguous prefix,

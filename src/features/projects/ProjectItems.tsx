@@ -26,6 +26,8 @@ export type ProjectItemProps = {
   onSettings: () => void;
   onCopy: () => void;
   onDelete: () => void;
+  /** Project deletion is unavailable for now (D-4): Delete is shown disabled, with the reason. */
+  deleteUnavailable?: boolean;
 };
 
 /* ───────────────────────────── Shared pieces ───────────────────────────── */
@@ -151,6 +153,7 @@ export function ProjectActionsMenu({
   onSettings,
   onCopy,
   onDelete,
+  deleteUnavailable = false,
   className,
 }: {
   t: Translate;
@@ -163,6 +166,7 @@ export function ProjectActionsMenu({
   onSettings: () => void;
   onCopy: () => void;
   onDelete: () => void;
+  deleteUnavailable?: boolean;
   className?: string;
 }) {
   return (
@@ -194,9 +198,15 @@ export function ProjectActionsMenu({
           {t('mithril_projects_action_copy')}
         </MenuItem>
         <MenuSeparator />
-        <MenuItem tone="danger" icon={<Trash2 />} disabled={deleting} onSelect={onDelete}>
-          {t('mithril_projects_action_delete')}
-        </MenuItem>
+        {deleteUnavailable ? (
+          <MenuItem icon={<Trash2 />} disabled title={t('mithril_projects_delete_unavailable')}>
+            {t('mithril_projects_delete_unavailable_short')}
+          </MenuItem>
+        ) : (
+          <MenuItem tone="danger" icon={<Trash2 />} disabled={deleting} onSelect={onDelete}>
+            {t('mithril_projects_action_delete')}
+          </MenuItem>
+        )}
       </MenuContent>
     </Menu>
   );
@@ -294,6 +304,7 @@ export function ProjectCard(props: ProjectItemProps) {
               onSettings={props.onSettings}
               onCopy={props.onCopy}
               onDelete={props.onDelete}
+              deleteUnavailable={props.deleteUnavailable}
               className="border border-white/10 bg-canvas/60 backdrop-blur-md data-[state=open]:opacity-100"
             />
           </span>
@@ -430,6 +441,7 @@ export function ProjectRow(props: ProjectItemProps) {
             onSettings={props.onSettings}
             onCopy={props.onCopy}
             onDelete={props.onDelete}
+            deleteUnavailable={props.deleteUnavailable}
           />
         )}
       </span>

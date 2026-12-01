@@ -359,6 +359,8 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         "step3SheetPromptGuard": settings.rc3_step3_foundation_enabled and settings.rc3_step3_sheet_prompt_guard_enabled,
         # S3-007 SW-1 (O-10): sheet image pinning is enforced only with the foundation switch on too.
         "step3SheetPin": settings.rc3_step3_foundation_enabled and settings.rc3_step3_sheet_pin_enforcement_enabled,
+        # Stream G wave 1 (M1-9, S3-201): the character page on the Step 3 records, only with the foundation switch on too.
+        "step3Records": settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled,
         # Merge of integration/rc4-redesign (owner decision 2026-11-24): sandbox's #1027 per-shot currency, off.
         "perShotCurrency": settings.rc3_per_shot_currency_enabled,
         "placeSets": settings.rc3_place_sets_enabled,

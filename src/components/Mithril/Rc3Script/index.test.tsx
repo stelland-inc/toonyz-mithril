@@ -29,7 +29,7 @@ const mithrilState = {
   storySourceState: undefined as
     | { digests: string[] | null; revision: string | null; appliedAt: number | null; glossaryDigest?: string | null; loaded?: boolean }
     | undefined,
-  storySetupStatus: undefined as { sourceRevision?: string; step?: string } | undefined,
+  storySetupStatus: undefined as { sourceRevision?: string; step?: string; batchJobId?: string } | undefined,
   pipelineSettings: undefined as
     | { targetDuration?: string; customInstruction?: string; genreHint?: string; rc3Brief?: Record<string, unknown> }
     | undefined,
@@ -352,15 +352,36 @@ describe('Rc3Script page', () => {
     expect(mockSubmitJob.mock.calls[0][0].sourceRevision).toBe('rev-now');
   });
 
+  it("sends the conversion the applied story names at the click, and null when there is none (H-1)", async () => {
+    mithrilState.storySetupStatus = { sourceRevision: 'rev-now', batchJobId: 'conv-7' };
+    mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
+    const view = renderPage();
+    await waitFor(() => expect((screen.getByText(t('rc3_script_run')).closest('button') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByText(t('rc3_script_run')));
+    await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+    const sent = mockSubmitJob.mock.calls[0][0];
+    expect(sent).toMatchObject({ sourceRevision: 'rev-now', conversionJobId: 'conv-7' });
+    expect(typeof sent.text === 'string' && sent.text.length > 0).toBe(true);
+    view.unmount();
+
+    mockSubmitJob.mockClear();
+    mithrilState.storySetupStatus = { sourceRevision: 'rev-now' }; // an older story document names no conversion
+    renderPage();
+    await waitFor(() => expect((screen.getByText(t('rc3_script_run')).closest('button') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByText(t('rc3_script_run')));
+    await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+    expect(mockSubmitJob.mock.calls[0][0].conversionJobId).toBeNull();
+  });
+
   it('reads the parts again when the story changes while the page is open (audit F4)', async () => {
-    mithrilState.storySetupStatus = { sourceRevision: 'rev-1' };
+    mithrilState.storySetupStatus = { sourceRevision: 'rev-1', batchJobId: 'conv-1' };
     mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
     mockGetStorySplits.mockResolvedValue({ parts: [{ text: 'NEW STORY FIRST PART' }] });
     const view = renderPage();
     await waitFor(() => expect((screen.getByText(t('rc3_script_run')).closest('button') as HTMLButtonElement).disabled).toBe(false));
     expect(mockGetStorySplits).not.toHaveBeenCalled(); // the first load uses the studio's split
 
-    mithrilState.storySetupStatus = { sourceRevision: 'rev-2' }; // another story applied elsewhere
+    mithrilState.storySetupStatus = { sourceRevision: 'rev-2', batchJobId: 'conv-2' }; // another story applied elsewhere
     view.rerender(
       <LanguageProvider>
         <Rc3Script />
@@ -370,7 +391,12 @@ describe('Rc3Script page', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     fireEvent.click(screen.getByText(t('rc3_script_run')));
     await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
-    expect(mockSubmitJob.mock.calls[0][0]).toMatchObject({ text: 'NEW STORY FIRST PART', sourceRevision: 'rev-2' });
+    // H-1: the new story's text goes with the new story's conversion, never the one the page loaded first.
+    expect(mockSubmitJob.mock.calls[0][0]).toMatchObject({
+      text: 'NEW STORY FIRST PART',
+      sourceRevision: 'rev-2',
+      conversionJobId: 'conv-2',
+    });
   });
 
   it('follows a Story setup length change made while the page is open (audit F7)', async () => {

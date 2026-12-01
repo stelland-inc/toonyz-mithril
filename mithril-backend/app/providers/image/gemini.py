@@ -96,6 +96,193 @@ def _handle_common_errors(error: Exception) -> None:
     raise RuntimeError(f"Generation failed: {error_msg}")
 
 
+def build_parts(request: Any, full_prompt: str, part: Any, log: Any = logger) -> list[Any]:
+    """The parts of one Gemini image request, in the order sent (``part`` is ``types.Part``, or a text-only stand-in
+    for ``sent_text``). The only place the request's parts are assembled."""
+    # Build parts array
+    parts: list[Any] = []
+
+    # Add text prompt
+    parts.append(part.from_text(text=full_prompt))
+    log.debug(f"[GEMINI-IMAGE] Added text prompt part")
+
+    # Edit source — the image being modified in place. Deliberately unlabelled and placed
+    # immediately after the instruction: any caption here competes with the edit prompt.
+    if request.edit_image:
+        log.info(f"[GEMINI-IMAGE] Adding edit source ({len(request.edit_image)} bytes)")
+        parts.append(part.from_bytes(
+            data=request.edit_image, mime_type=_detect_mime_type(request.edit_image)))
+
+    # Layout page — a blank white page the model composes onto. Measured on character design
+    # sheets (80 runs, .probe/): panels separated by whitespace alone rose from 35% to 70% of
+    # runs, while every prompt-level rewording was statistically noise. The page carries no
+    # slots or labels on purpose — a labelled variant suppressed grids no better and made the
+    # model print every panel's label twice (1/20 -> 15/20).
+    #
+    # The label below is worded for a slotted template rather than a blank page. It reads odd,
+    # but it is verbatim what the winning arm sent; rewording it is an untested change.
+    if request.layout_page_image:
+        log.info(f"[GEMINI-IMAGE] Adding layout page ({len(request.layout_page_image)} bytes)")
+        parts.append(part.from_text(
+            text="LAYOUT TEMPLATE — this image defines panel placement ONLY. Reproduce this exact "
+                 "arrangement on one continuous white page. It contains no character; do not copy its "
+                 "text verbatim."
+        ))
+        parts.append(part.from_bytes(data=request.layout_page_image, mime_type="image/png"))
+
+    # Add style anchor images — define the target visual style. Style anchors are
+    # finished project artwork and usually contain characters, so the style-only
+    # scope has to be stated: without it the model is free to lift the anchor
+    # character's face, hair, and outfit into the sheet.
+    if request.anchor_images:
+        log.info(f"[GEMINI-IMAGE] Adding {len(request.anchor_images)} style anchor(s)")
+        parts.append(part.from_text(
+            text="STYLE ANCHORS — these images define the target visual style ONLY. "
+                 "Match their line weight, coloring method, shading treatment, and color palette. "
+                 "Never take the face shape, hairstyle, hair color, eye color, outfit, or body "
+                 "proportions of any character shown in them. Drawing a character copied from a "
+                 "style anchor is a failure:"
+        ))
+        for i, img_bytes in enumerate(request.anchor_images):
+            mime_type = _detect_mime_type(img_bytes)
+            parts.append(part.from_bytes(data=img_bytes, mime_type=mime_type))
+            log.info(f"[GEMINI-IMAGE] ✓ Added style anchor {i+1}/{len(request.anchor_images)}: {mime_type}, {len(img_bytes)} bytes")
+
+    # Add identity anchor images — the canonical appearance of THIS character (its
+    # previously generated master sheet, or for a variant its base character's sheet).
+    # Separate from prop references because the instruction is different in kind:
+    # prop references are reproduced as a subject, an identity anchor defines who the
+    # character IS while the prompt text still governs the sheet's layout.
+    if request.identity_anchor_images:
+        log.info(f"[GEMINI-IMAGE] Adding {len(request.identity_anchor_images)} identity anchor(s)")
+        parts.append(part.from_text(
+            text="IDENTITY ANCHOR — this is the character's canonical appearance. Use it as the "
+                 "PRIMARY reference for facial features, hair style, and hair color. It does not "
+                 "define the page layout, and the style-only rule above still applies to the "
+                 "STYLE ANCHORS:"
+        ))
+        for i, img_bytes in enumerate(request.identity_anchor_images):
+            mime_type = _detect_mime_type(img_bytes)
+            parts.append(part.from_bytes(data=img_bytes, mime_type=mime_type))
+            log.info(f"[GEMINI-IMAGE] ✓ Added identity anchor {i+1}/{len(request.identity_anchor_images)}: {mime_type}, {len(img_bytes)} bytes")
+
+    # Add negative reference images (previous failed style attempts) — labeled so the
+    # model understands these show what NOT to produce
+    if request.negative_reference_images:
+        log.info(f"[GEMINI-IMAGE] Adding {len(request.negative_reference_images)} negative reference(s) (failed style attempts)")
+        parts.append(part.from_text(
+            text="PREVIOUS FAILED ATTEMPT(S) — the style of these images is WRONG. "
+                 "Do NOT reproduce their visual style, line weight, shading, or color treatment:"
+        ))
+        for i, img_bytes in enumerate(request.negative_reference_images):
+            mime_type = _detect_mime_type(img_bytes)
+            parts.append(part.from_bytes(data=img_bytes, mime_type=mime_type))
+            log.info(f"[GEMINI-IMAGE] ✓ Added negative reference {i+1}: {mime_type}, {len(img_bytes)} bytes")
+
+    # Add prop-specific reference images — define the subject (shape, design, form).
+    # Not for characters: a character's references are mannequin/pose templates and
+    # user scaffolds, and "reproduce the subject faithfully" contradicts the prompt's
+    # identity-from-text rule — several characters sharing one mannequin came out as
+    # look-alikes.
+    has_reference_images = len(request.reference_images) > 0
+    if has_reference_images:
+        log.info(f"[GEMINI-IMAGE] Adding {len(request.reference_images)} prop reference(s)")
+        use_roles = role_references(request)
+        if use_roles:
+            ref_label = ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT.render(part="header")
+        elif request.subject_is_character:
+            ref_label = (
+                "POSE REFERENCE IMAGES — these are generic pose and proportion scaffolds. "
+                "Use them for posing and framing only. Do not copy their face, hairstyle, "
+                "hair color, eye color, or clothing — the character's identity comes from "
+                "the description in the prompt:"
+            )
+        elif named_references(request):
+            ref_label = (
+                "NAMED REFERENCE IMAGES — each image below is introduced by a line saying what it shows "
+                "(a character, an item, a background or a previous frame). Draw every named character and "
+                "item exactly as its reference image shows it: same face, hair, outfit, colors and proportions. "
+                "Use background references for the setting. Apply the style from the STYLE ANCHORS above:"
+            )
+        else:
+            ref_label = (
+                "PROP REFERENCE IMAGES — these define the subject (shape, design, and form of the prop). "
+                "Reproduce the subject faithfully while applying the style from the STYLE ANCHORS above:"
+            )
+        parts.append(part.from_text(text=ref_label))
+        for i, img_bytes in enumerate(request.reference_images):
+            mime_type = _detect_mime_type(img_bytes)
+            if use_roles:
+                label = sanitize_label(request.reference_labels[i]) if i < len(request.reference_labels) else ""
+                parts.append(part.from_text(text=ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT.render(
+                    part="intro", index=i, label=label, role=request.reference_roles[i])))
+            elif named_references(request) and not request.subject_is_character:
+                parts.append(part.from_text(text=reference_intro(i, request.reference_labels[i])))
+            parts.append(part.from_bytes(data=img_bytes, mime_type=mime_type))
+            log.info(f"[GEMINI-IMAGE] ✓ Added prop reference {i+1}/{len(request.reference_images)}: {mime_type}, {len(img_bytes)} bytes")
+        if use_roles:
+            parts.append(part.from_text(text=ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT.render(part="closing")))
+
+    log.info(
+        f"[GEMINI-IMAGE] Total parts built: {len(parts)} "
+        f"(1 text + {len(request.anchor_images)} anchors + {len(request.identity_anchor_images)} identity "
+        f"+ {len(request.negative_reference_images)} negative + {len(request.reference_images)} prop refs)"
+    )
+    return parts
+
+
+SENT_TEXT_SEPARATOR = "\x1e"  # ASCII record separator: between two text parts, never inside a prompt
+
+
+class _TextPart:
+    """A text-only stand-in for ``types.Part``: images become ``None``."""
+
+    @staticmethod
+    def from_text(text: str) -> str:
+        return text
+
+    @staticmethod
+    def from_bytes(data: bytes, mime_type: str) -> None:
+        return None
+
+
+_SILENT = logging.getLogger(__name__ + ".sent_text")
+_SILENT.disabled = True
+
+
+def reference_header(request: Any) -> str | None:
+    """Which header ``build_parts`` puts before the reference images: ``roles`` (#967 legend), ``pose``, ``named``,
+    ``prop``, or None without reference images. For the request record (review M-1); ``sent_text`` holds the words."""
+    if not request.reference_images:
+        return None
+    if role_references(request):
+        return "roles"
+    if request.subject_is_character:
+        return "pose"
+    return "named" if named_references(request) else "prop"
+
+
+def text_templates(request: Any) -> dict[str, Any]:
+    """The provider-side templates that shaped this request's text, by ID and version (review M-1)."""
+    return {
+        "imagePrompt": f"{ACTIVE_IMAGE_PROMPT.id}:{ACTIVE_IMAGE_PROMPT.version}",
+        "referenceRoles": f"{ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT.id}:{ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT.version}",
+        "referenceHeader": reference_header(request),
+        "styled": bool(request.style_prompt),
+    }
+
+
+def sent_text(request: Any) -> str:
+    """Every text part Gemini receives for ``request``, in order, joined by ``SENT_TEXT_SEPARATOR``: the rendered image
+    prompt (prompt and style prompt), and every header, label and closing line ``build_parts`` adds between the images.
+    Stream C C-04 (review M-1): the request record's digest is taken over this text, so a change in the style prompt,
+    the reference header or a label is a different request."""
+    full_prompt = ACTIVE_IMAGE_PROMPT.render(prompt=request.prompt, style_prompt=request.style_prompt)
+    return SENT_TEXT_SEPARATOR.join(t for t in build_parts(request, full_prompt, _TextPart, _SILENT) if t is not None)
+
+
+
+
 class GeminiImageProvider(ImageProvider):
     """Google Gemini image generation provider."""
 
@@ -163,135 +350,8 @@ class GeminiImageProvider(ImageProvider):
         client = genai.Client(api_key=api_key)
         logger.debug(f"[GEMINI-IMAGE] Client initialized")
 
-        # Build parts array
-        parts: list[Any] = []
-
-        # Add text prompt
-        parts.append(types.Part.from_text(text=full_prompt))
-        logger.debug(f"[GEMINI-IMAGE] Added text prompt part")
-
-        # Edit source — the image being modified in place. Deliberately unlabelled and placed
-        # immediately after the instruction: any caption here competes with the edit prompt.
-        if request.edit_image:
-            logger.info(f"[GEMINI-IMAGE] Adding edit source ({len(request.edit_image)} bytes)")
-            parts.append(types.Part.from_bytes(
-                data=request.edit_image, mime_type=_detect_mime_type(request.edit_image)))
-
-        # Layout page — a blank white page the model composes onto. Measured on character design
-        # sheets (80 runs, .probe/): panels separated by whitespace alone rose from 35% to 70% of
-        # runs, while every prompt-level rewording was statistically noise. The page carries no
-        # slots or labels on purpose — a labelled variant suppressed grids no better and made the
-        # model print every panel's label twice (1/20 -> 15/20).
-        #
-        # The label below is worded for a slotted template rather than a blank page. It reads odd,
-        # but it is verbatim what the winning arm sent; rewording it is an untested change.
-        if request.layout_page_image:
-            logger.info(f"[GEMINI-IMAGE] Adding layout page ({len(request.layout_page_image)} bytes)")
-            parts.append(types.Part.from_text(
-                text="LAYOUT TEMPLATE — this image defines panel placement ONLY. Reproduce this exact "
-                     "arrangement on one continuous white page. It contains no character; do not copy its "
-                     "text verbatim."
-            ))
-            parts.append(types.Part.from_bytes(data=request.layout_page_image, mime_type="image/png"))
-
-        # Add style anchor images — define the target visual style. Style anchors are
-        # finished project artwork and usually contain characters, so the style-only
-        # scope has to be stated: without it the model is free to lift the anchor
-        # character's face, hair, and outfit into the sheet.
-        if request.anchor_images:
-            logger.info(f"[GEMINI-IMAGE] Adding {len(request.anchor_images)} style anchor(s)")
-            parts.append(types.Part.from_text(
-                text="STYLE ANCHORS — these images define the target visual style ONLY. "
-                     "Match their line weight, coloring method, shading treatment, and color palette. "
-                     "Never take the face shape, hairstyle, hair color, eye color, outfit, or body "
-                     "proportions of any character shown in them. Drawing a character copied from a "
-                     "style anchor is a failure:"
-            ))
-            for i, img_bytes in enumerate(request.anchor_images):
-                mime_type = _detect_mime_type(img_bytes)
-                parts.append(types.Part.from_bytes(data=img_bytes, mime_type=mime_type))
-                logger.info(f"[GEMINI-IMAGE] ✓ Added style anchor {i+1}/{len(request.anchor_images)}: {mime_type}, {len(img_bytes)} bytes")
-
-        # Add identity anchor images — the canonical appearance of THIS character (its
-        # previously generated master sheet, or for a variant its base character's sheet).
-        # Separate from prop references because the instruction is different in kind:
-        # prop references are reproduced as a subject, an identity anchor defines who the
-        # character IS while the prompt text still governs the sheet's layout.
-        if request.identity_anchor_images:
-            logger.info(f"[GEMINI-IMAGE] Adding {len(request.identity_anchor_images)} identity anchor(s)")
-            parts.append(types.Part.from_text(
-                text="IDENTITY ANCHOR — this is the character's canonical appearance. Use it as the "
-                     "PRIMARY reference for facial features, hair style, and hair color. It does not "
-                     "define the page layout, and the style-only rule above still applies to the "
-                     "STYLE ANCHORS:"
-            ))
-            for i, img_bytes in enumerate(request.identity_anchor_images):
-                mime_type = _detect_mime_type(img_bytes)
-                parts.append(types.Part.from_bytes(data=img_bytes, mime_type=mime_type))
-                logger.info(f"[GEMINI-IMAGE] ✓ Added identity anchor {i+1}/{len(request.identity_anchor_images)}: {mime_type}, {len(img_bytes)} bytes")
-
-        # Add negative reference images (previous failed style attempts) — labeled so the
-        # model understands these show what NOT to produce
-        if request.negative_reference_images:
-            logger.info(f"[GEMINI-IMAGE] Adding {len(request.negative_reference_images)} negative reference(s) (failed style attempts)")
-            parts.append(types.Part.from_text(
-                text="PREVIOUS FAILED ATTEMPT(S) — the style of these images is WRONG. "
-                     "Do NOT reproduce their visual style, line weight, shading, or color treatment:"
-            ))
-            for i, img_bytes in enumerate(request.negative_reference_images):
-                mime_type = _detect_mime_type(img_bytes)
-                parts.append(types.Part.from_bytes(data=img_bytes, mime_type=mime_type))
-                logger.info(f"[GEMINI-IMAGE] ✓ Added negative reference {i+1}: {mime_type}, {len(img_bytes)} bytes")
-
-        # Add prop-specific reference images — define the subject (shape, design, form).
-        # Not for characters: a character's references are mannequin/pose templates and
-        # user scaffolds, and "reproduce the subject faithfully" contradicts the prompt's
-        # identity-from-text rule — several characters sharing one mannequin came out as
-        # look-alikes.
-        has_reference_images = len(request.reference_images) > 0
-        if has_reference_images:
-            logger.info(f"[GEMINI-IMAGE] Adding {len(request.reference_images)} prop reference(s)")
-            use_roles = role_references(request)
-            if use_roles:
-                ref_label = ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT.render(part="header")
-            elif request.subject_is_character:
-                ref_label = (
-                    "POSE REFERENCE IMAGES — these are generic pose and proportion scaffolds. "
-                    "Use them for posing and framing only. Do not copy their face, hairstyle, "
-                    "hair color, eye color, or clothing — the character's identity comes from "
-                    "the description in the prompt:"
-                )
-            elif named_references(request):
-                ref_label = (
-                    "NAMED REFERENCE IMAGES — each image below is introduced by a line saying what it shows "
-                    "(a character, an item, a background or a previous frame). Draw every named character and "
-                    "item exactly as its reference image shows it: same face, hair, outfit, colors and proportions. "
-                    "Use background references for the setting. Apply the style from the STYLE ANCHORS above:"
-                )
-            else:
-                ref_label = (
-                    "PROP REFERENCE IMAGES — these define the subject (shape, design, and form of the prop). "
-                    "Reproduce the subject faithfully while applying the style from the STYLE ANCHORS above:"
-                )
-            parts.append(types.Part.from_text(text=ref_label))
-            for i, img_bytes in enumerate(request.reference_images):
-                mime_type = _detect_mime_type(img_bytes)
-                if use_roles:
-                    label = sanitize_label(request.reference_labels[i]) if i < len(request.reference_labels) else ""
-                    parts.append(types.Part.from_text(text=ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT.render(
-                        part="intro", index=i, label=label, role=request.reference_roles[i])))
-                elif named_references(request) and not request.subject_is_character:
-                    parts.append(types.Part.from_text(text=reference_intro(i, request.reference_labels[i])))
-                parts.append(types.Part.from_bytes(data=img_bytes, mime_type=mime_type))
-                logger.info(f"[GEMINI-IMAGE] ✓ Added prop reference {i+1}/{len(request.reference_images)}: {mime_type}, {len(img_bytes)} bytes")
-            if use_roles:
-                parts.append(types.Part.from_text(text=ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT.render(part="closing")))
-
-        logger.info(
-            f"[GEMINI-IMAGE] Total parts built: {len(parts)} "
-            f"(1 text + {len(request.anchor_images)} anchors + {len(request.identity_anchor_images)} identity "
-            f"+ {len(request.negative_reference_images)} negative + {len(request.reference_images)} prop refs)"
-        )
+        # Build parts array (``build_parts``: also what ``sent_text`` reads, so the request record digests exactly this)
+        parts = build_parts(request, full_prompt, types.Part)
 
         try:
             # The only attempt: request.model, else the provider's Pro image model
