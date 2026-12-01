@@ -152,8 +152,16 @@ the scripts get no unit tests. Each step's "Done when" is a manual run.
      (`lockedLines[].text/sourceRef`, `requiredMoments[].sourceRefs/description`), with `speakerName` left out (K4a).
      It records the digest.
 
-   Done when: `narin_ep01` primes once, a second call doesn't prime again, and a following run's doc shows `fidelity`
-   applied, not `skipped`, and a `source.glossaryDigest` equal to the case's.
+   - After the priming run, `prime` checks the run's `source.paragraphSplit` and `source.glossaryDigest` against the
+     case (`input_mismatch`, reused by N7 in step 8) and stops before recording the priming if either differs. The
+     backend picks the split from its own setting, not from the request.
+   - After the `PUT`, it checks that the stored contract's `digest` equals the local one, and stops without recording
+     it if the backend dropped refs.
+   - `wait` also stops on a job that is `cancelled` before the run doc exists.
+
+   Done when: checked through the first `run.py` run in step 8 (no throwaway driver). `narin_ep01` primes once, a second
+   run doesn't prime again, and the scored run's doc shows `fidelity` applied, not `skipped`, and a
+   `source.glossaryDigest` equal to the case's.
 
 6. **Answer and grade templates** (K1, K2, S5, P1).
    - `rc3_eval_answer.render(beats, questions, must_not)`. Beats are one line each:
@@ -175,9 +183,14 @@ the scripts get no unit tests. Each step's "Done when" is a manual run.
      - K5: the last 3 beats of the last scene cite `ending_ref`, or a later paragraph.
      - K6: the length ratio, flagged outside 0.8–1.25.
      - K7: the codes in `checkErrors` and `fidelity`.
-   - It returns a dict with every score and the judges' reasons.
+   - It returns a dict with every score and the judges' reasons. A must-not claim the answerer left out is listed in
+     `must_not_unanswered`, not counted as a pass.
 
-   Done when: the scores for the primed `narin_ep01` run read correctly against the script, checked by hand.
+   Done when: the scores of the first `run.py` run of `narin_ep01` (step 8) read correctly against the script, checked
+   by hand.
+
+   *Steps 5–7 were written on 2026-11-30 and fixed after review on 2026-12-01. Their live checks move to the start of
+   day 4: the runner does what a separate driver would, so they run through it.*
 
 ### Day 4
 
@@ -192,7 +205,13 @@ the scripts get no unit tests. Each step's "Done when" is a manual run.
      snapshot, the prompt versions and model IDs from the run doc, and the judge model.
    - Output goes to `.rc3_eval/runs/<UTC timestamp>/`.
 
-   Done when: two cases with `--repeats 2` produce four scored runs.
+   Done when, in this order:
+   1. `run.py --case narin_ep01 --include-drafts` passes step 5's check, and its scores pass step 7's hand check.
+   2. Run again, it doesn't prime.
+   3. Two cases with `--repeats 2` produce four scored runs.
+
+   Needs `RC3_EVAL_USER_ID` (a sandbox admin) in `.env.sandbox`, and the `localhost:8000` tunnel to be the sandbox
+   backend, not a local compose.
 
 9. **Report and baseline** (E1, E2, S7).
    - `report.py` writes `results.json` and `report.md`:
