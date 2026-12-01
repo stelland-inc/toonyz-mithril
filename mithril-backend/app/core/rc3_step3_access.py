@@ -35,8 +35,3 @@ def opted_in(project_id: Any, settings: Any) -> bool:
     if project_id in FROZEN_PROJECTS:
         return False
     return project_id in settings.rc3_step3_records_projects
-
-
-def open_for(project_id: Any, settings: Any) -> bool:
-    """Both: the switch is on and the project is opted in. Nothing of the project may be read otherwise."""
-    return enabled(settings) and opted_in(project_id, settings)

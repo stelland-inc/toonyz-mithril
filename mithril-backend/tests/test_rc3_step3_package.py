@@ -589,7 +589,8 @@ def test_by_default_the_servers_switch_is_read_and_is_off(ep, monkeypatch):
 
 @pytest.mark.parametrize(("root", "projects"), [
     (PROJECT, ""), (PROJECT, "p2"), (PROJECT, " p11 , p "), (f"projects/{FROZEN}", FROZEN), (f"projects/{FROZEN}", f"p1,{FROZEN}"),
-    ("series/s1", "s1"), ("projects/p1/x", "p1/x"), ("p1", "p1"), (None, "p1")])
+    ("series/s1", "s1"), ("projects/p1/x", "p1/x"), ("projects/p1/x", "p1"), ("projects/", "p1"), ("p1", "p1"),
+    (None, "p1")])
 def test_a_project_that_is_not_opted_in_or_is_the_frozen_one_is_never_read(ep, root, projects):
     spy = Spy(ep.store)
     for call in (K.build_for_episode(spy, root, script={"scenes": []}, paragraphs=[], settings=settings_of(projects=projects)),
@@ -784,7 +785,7 @@ def test_the_reasons_and_codes_are_the_contracts_words():
         "UNREADABLE", "MISSING", "SERIES", "HISTORY", "LINK", "NOT_APPROVED", "NO_MARK")
     assert (K.STATE_NOT_APPROVED, K.RULE_NOT_APPROVED, K.MOMENT_NOT_FOUND, K.NO_RECORD) == (
         "STATE_NOT_APPROVED", "RULE_NOT_APPROVED", "MOMENT_NOT_FOUND", "NO_RECORD")
-    assert (K.OFF, K.SCRIPT, K.PARAGRAPHS) == ("OFF", "SCRIPT", "PARAGRAPHS")
+    assert (K.OFF, K.NOT_OPTED_IN, K.SCRIPT, K.PARAGRAPHS) == ("OFF", "NOT_OPTED_IN", "SCRIPT", "PARAGRAPHS")
 
 
 @pytest.mark.parametrize(("script", "named"), [
