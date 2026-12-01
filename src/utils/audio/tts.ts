@@ -2,6 +2,12 @@ import { s3Client } from '@/utils/s3';
 import { PutObjectCommand } from '@aws-sdk/client-s3';
 
 const VIDEOS_BUCKET_NAME = process.env.VIDEOS_BUCKET_NAME ?? '';
+/**
+ * P4b-L2 (Phase 0, P0-4c): the speech service's voice IDs are letters and digits. Anything else is refused before any
+ * call, so a request's voice ID can never steer the server's key to another path of the service (an encoded `..` stays
+ * a dot segment, so encoding alone is not enough).
+ */
+const VOICE_ID = /^[A-Za-z0-9]{1,64}$/;
 
 export interface TtsResult {
   s3FileName: string;
@@ -36,13 +42,16 @@ export async function synthesizeDialogue(
   clipIndex: number,
   apiKey?: string
 ): Promise<TtsResult> {
+  if (typeof voiceId !== 'string' || !VOICE_ID.test(voiceId)) {
+    throw new Error('The voice ID is malformed');
+  }
   const key = apiKey ?? process.env.ELEVENLABS_API_KEY;
   if (!key) {
     throw new Error('No ElevenLabs API key available for TTS synthesis');
   }
 
   const ttsRes = await fetch(
-    `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`,
+    `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`,
     {
       method: 'POST',
       headers: {

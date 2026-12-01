@@ -12,7 +12,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any, Literal
 
-AutoStage = Literal["direction", "storyboard", "plan"]
+AutoStage = Literal["direction", "storyboard", "plan", "semantic_review"]
 
 # A doc in either state already covers its upstream version; a failed one does not (S4).
 BLOCKING_STATUSES = ("running", "ready")
@@ -22,7 +22,7 @@ def lock_key(stage: AutoStage, upstream_id: str, digest: str) -> str:
     """Stable lock-doc id for one stage on one upstream version (S3).
 
     Direction: (run id, scriptDigest). Storyboard: (direction id, directionDigest).
-    Plan: (storyboard id, storyboardDigest). The parts are NUL-joined so no two
+    Plan: (storyboard id, storyboardDigest). Semantic review (#1059): (run id, scriptDigest). The parts are NUL-joined so no two
     different triples can build the same string.
     """
     raw = "\0".join((stage, upstream_id, digest))

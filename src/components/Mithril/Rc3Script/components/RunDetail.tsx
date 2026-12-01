@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { BadgeCheck, CheckCircle, Cpu, ExternalLink, Loader2, ShieldCheck } from "lucide-react";
+import { BadgeCheck, CheckCircle, ChevronRight, Cpu, ExternalLink, Loader2, ShieldCheck } from "lucide-react";
 import { Disclosure, DocumentView, Panel, SegmentTabs, StatusPill, type StatusTone } from "@/features/studio/Workspace";
 import { cn } from "@/ui";
 import { Button } from "@/features/studio/StudioButton";
@@ -28,13 +28,15 @@ import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
 import { useRc3SheetDocs } from "../hooks/useRc3SheetDocs";
 import { rc3ApproveLabel, rc3HasCurrentDirection, rc3AutoStartErrorText } from "../utils/autoStart";
 import { GlossaryGaps } from "./GlossaryGaps";
+import { SemanticReview } from "./SemanticReview";
 import { SourceChecks, visibleSourceChecks } from "./SourceChecks";
 import { ReviewList, ReviewSummary, checkTitleKey, useLocationLabel } from "./ReviewPanel";
 import { blockingItems, buildReviewItems, reviewCounts } from "../utils/reviewItems";
 import { DirectionSection } from "./DirectionSection";
 import { ScriptBeatEditor } from "./ScriptBeatEditor";
-import { ScreenplayView } from "./ScreenplayView";
 import { SceneTextPanel, sceneTextOptions } from "./SceneTextPanel";
+import { NextBlockedNote } from "../../StudioChrome";
+import { scenesOf } from "../utils/screenplay";
 
 const STATUS_KEYS: Record<Rc3RunStatus, TranslationKey> = {
   running: "rc3_script_status_running",
@@ -105,6 +107,9 @@ interface RunDetailProps {
   /** #1030 R8: open the beat editor on this beat ("Shorten the line" from the video step). */
   focusBeatId?: string | null;
   onFocusDone?: () => void;
+  /** #1070, workspace only: the Next button under the approval, and why it is off. */
+  onNext?: () => void;
+  nextBlockedReason?: string | null;
 }
 
 export function RunDetail({
@@ -120,13 +125,17 @@ export function RunDetail({
   banner,
   focusBeatId = null,
   onFocusDone,
+  onNext,
+  nextBlockedReason = null,
 }: RunDetailProps) {
   const { t } = useLanguage();
-  // #1030 R8: a beat to shorten opens the edit view straight away.
-  const [view, setView] = useState<"story" | "screenplay" | "edit">(focusBeatId ? "edit" : "story");
+  // #1070: the workspace reads and edits on one tab (`review`); the stacked layout keeps `screenplay` and `edit`.
+  const editView = layout === "workspace" ? "review" : "edit";
+  // #1030 R8: a beat to shorten opens the lines straight away.
+  const [view, setView] = useState<"story" | "screenplay" | "edit" | "review">(focusBeatId ? editView : "story");
   useEffect(() => {
-    if (focusBeatId) setView("edit");
-  }, [focusBeatId]);
+    if (focusBeatId) setView(editView);
+  }, [focusBeatId, editView]);
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
   // Audit P0.3: the server asked for a reason to approve over check errors that allow it.
@@ -160,7 +169,7 @@ export function RunDetail({
   const approvedEarlier = isRc3ScriptApprovedEarlier(run);
   // Editing needs a ready run (#995 D8); a run that left ready also drops the tab.
   const canEdit = run.status === "ready" && Boolean(projectId) && run.script !== null;
-  const activeView = view === "edit" && !canEdit ? "story" : view;
+  const activeView = view === "review" || (view === "edit" && !canEdit) ? "story" : view;
   const outdated = sourceMatch === "outdated";
   const canApprove = run.status === "ready" && run.views !== null && !approved && !outdated;
   const gaps = useMemo(
@@ -226,19 +235,24 @@ export function RunDetail({
     (run.sourceChecks?.failed?.length ?? 0) > 0;
   const gapIds = useMemo(() => new Set(gaps.map((g) => g.id)), [gaps]);
 
+  const approvedLine =
+    approved && run.approval ? (
+      <p className="flex items-start gap-2 text-sm font-medium text-status-completed">
+        <CheckCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+        <span>
+          {interpolate(t("rc3_script_approved_by"), {
+            name: run.approval.approvedBy.name,
+            time: approvedAtLabel(run),
+          })}
+        </span>
+      </p>
+    ) : null;
+
   // Shared by both layouts: the approval decision, and what the model did.
   const approvalBody = (
     <>
-      {approved && run.approval ? (
-        <p className="flex items-start gap-2 text-sm font-medium text-status-completed">
-          <CheckCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
-          <span>
-            {interpolate(t("rc3_script_approved_by"), {
-              name: run.approval.approvedBy.name,
-              time: approvedAtLabel(run),
-            })}
-          </span>
-        </p>
+      {approvedLine ? (
+        approvedLine
       ) : outdated && run.status === "ready" ? (
         <p role="status" className="text-sm text-status-draft" data-testid="script-outdated-no-approve">
           {t(
@@ -319,12 +333,16 @@ export function RunDetail({
     ) : null;
 
   if (layout === "workspace") {
-    const goToBeat = canEdit
-      ? (beatId: string) => {
-          setView("edit");
-          setFocus((prev) => ({ beatId, nonce: (prev?.nonce ?? 0) + 1 }));
-        }
-      : undefined;
+    const workspaceView = view === "review" ? "review" : "story";
+    // The rows need the project and a script with lines; a run that cannot be edited shows them read-only.
+    const hasRows = Boolean(projectId) && scenesOf(run.script).some((scene) => scene.beats.length > 0);
+    const goToBeat =
+      run.views && hasRows
+        ? (beatId: string) => {
+            setView("review");
+            setFocus((prev) => ({ beatId, nonce: (prev?.nonce ?? 0) + 1 }));
+          }
+        : undefined;
     const reviewItems = buildReviewItems({
       run,
       gaps,
@@ -359,7 +377,14 @@ export function RunDetail({
               )}
               {run.views && (
                 <span className="ml-auto">
-                  <SegmentTabs items={views.map((tab) => ({ id: tab, label: viewLabel(tab) }))} value={activeView} onChange={setView} />
+                  <SegmentTabs
+                    items={[
+                      { id: "story" as const, label: t("rc3_script_view_story") },
+                      { id: "review" as const, label: t("rc3_script_review_tab") },
+                    ]}
+                    value={workspaceView}
+                    onChange={setView}
+                  />
                 </span>
               )}
             </div>
@@ -387,31 +412,86 @@ export function RunDetail({
                   presentation="dialog"
                 />
               )}
-              {activeView === "edit" && projectId ? (
+              {workspaceView === "story" ? (
+                <DocumentView className="max-h-none overflow-visible">{run.views.story}</DocumentView>
+              ) : hasRows && projectId ? (
                 <ScriptBeatEditor
                   run={run}
                   projectId={projectId}
+                  variant="rows"
+                  readOnly={!canEdit}
+                  glossary={glossary}
                   focusBeatId={focus?.beatId}
                   focusNonce={focus?.nonce}
                   stickyActions
                   openBeatId={focusBeatId}
                   onOpenDone={onFocusDone}
                 />
-              ) : activeView === "screenplay" ? (
-                <ScreenplayView
-                  script={run.script}
-                  storyPack={run.storyPack}
-                  glossary={glossary}
-                  fallback={<DocumentView className="max-h-none overflow-visible">{run.views.screenplay}</DocumentView>}
-                />
               ) : (
-                <DocumentView className="max-h-none overflow-visible">{run.views.story}</DocumentView>
+                <DocumentView className="max-h-none overflow-visible">{run.views.screenplay}</DocumentView>
+              )}
+            </div>
+          )}
+          {/* #1070: the decision stays under the document, outside its scroll. */}
+          {run.views && (
+            <div
+              className="max-h-[45dvh] shrink-0 space-y-3 overflow-y-auto border-t border-line px-5 py-4"
+              data-testid="script-approval-footer"
+            >
+              {workspaceView === "review" ? (
+                <>
+                  {!approved && !outdated && run.status === "ready" && blockingChecks.length > 0 && (
+                    <div className="space-y-2 rounded-xl border border-status-failed/25 bg-status-failed/[0.06] px-3 py-2.5" data-testid="approval-attention">
+                      <p className="text-sm font-semibold text-status-failed">{t("rc3_review_approval_attention")}</p>
+                      <ul className="space-y-1 text-xs text-ink">
+                        {blockingChecks.map((item) =>
+                          item.kind === "check" ? (
+                            <li key={item.code} className="flex min-w-0 items-center gap-2">
+                              <span className="min-w-0 flex-1 truncate" title={t(checkTitleKey(item.code))}>
+                                {t(checkTitleKey(item.code))}
+                              </span>
+                              {goToBeat && item.locations[0] && (
+                                <button
+                                  type="button"
+                                  onClick={() => goToBeat(item.locations[0].beatId)}
+                                  className="shrink-0 font-medium text-brand-strong underline-offset-4 outline-none hover:underline focus-visible:underline"
+                                >
+                                  {locationLabel(item.locations[0])}
+                                </button>
+                              )}
+                            </li>
+                          ) : null
+                        )}
+                      </ul>
+                    </div>
+                  )}
+                  {approvalBody}
+                  {onNext && (
+                    <div className="flex flex-wrap items-center justify-end gap-3">
+                      <NextBlockedNote reason={nextBlockedReason} className="mr-auto" />
+                      <Button className="h-10 gap-1" variant="secondary" onClick={onNext} disabled={Boolean(nextBlockedReason)}>
+                        {t("mithril_next")}
+                        <ChevronRight className="h-4 w-4" aria-hidden />
+                      </Button>
+                    </div>
+                  )}
+                </>
+              ) : (
+                (approvedLine ?? (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-sm text-ink-muted">{t("rc3_script_story_go_review")}</p>
+                    <Button className="h-10 gap-1" onClick={() => setView("review")}>
+                      {t("rc3_script_review_tab")}
+                      <ChevronRight className="h-4 w-4" aria-hidden />
+                    </Button>
+                  </div>
+                ))
               )}
             </div>
           )}
         </section>
 
-        {/* Review, the decision and what the model did: one scroll for the column, the decision pinned at its foot. */}
+        {/* Review and what the model did: one scroll for the column. */}
         <aside className="flex min-w-0 flex-col gap-4 [grid-area:right] xl:min-h-0 xl:overflow-y-auto" data-testid="script-review-column">
           {hasChecks && (
             <Panel title={t("rc3_ws_checks")} icon={ShieldCheck} className="xl:shrink-0" bodyClassName="space-y-4">
@@ -426,44 +506,8 @@ export function RunDetail({
                 storyPack={run.storyPack}
                 onGoToBeat={goToBeat}
               />
-            </Panel>
-          )}
-
-          {run.views && (
-            <Panel
-              title={t("rc3_ws_approval")}
-              icon={BadgeCheck}
-              // Pinned to the bottom of the column while the review scrolls above it; opaque, with the panel's own tint.
-              className="xl:sticky xl:bottom-0 xl:z-10 xl:shrink-0 xl:shadow-[0_-16px_24px_-16px_rgb(0_0_0/0.7)] xl:[background:linear-gradient(rgb(var(--m-surface-raised)/0.4),rgb(var(--m-surface-raised)/0.4)),rgb(var(--m-surface))]"
-            >
-              <div className="space-y-3">
-                {!approved && !outdated && run.status === "ready" && blockingChecks.length > 0 && (
-                  <div className="space-y-2 rounded-xl border border-status-failed/25 bg-status-failed/[0.06] px-3 py-2.5" data-testid="approval-attention">
-                    <p className="text-sm font-semibold text-status-failed">{t("rc3_review_approval_attention")}</p>
-                    <ul className="space-y-1 text-xs text-ink">
-                      {blockingChecks.map((item) =>
-                        item.kind === "check" ? (
-                          <li key={item.code} className="flex min-w-0 items-center gap-2">
-                            <span className="min-w-0 flex-1 truncate" title={t(checkTitleKey(item.code))}>
-                              {t(checkTitleKey(item.code))}
-                            </span>
-                            {goToBeat && item.locations[0] && (
-                              <button
-                                type="button"
-                                onClick={() => goToBeat(item.locations[0].beatId)}
-                                className="shrink-0 font-medium text-brand-strong underline-offset-4 outline-none hover:underline focus-visible:underline"
-                              >
-                                {locationLabel(item.locations[0])}
-                              </button>
-                            )}
-                          </li>
-                        ) : null
-                      )}
-                    </ul>
-                  </div>
-                )}
-                {approvalBody}
-              </div>
+              {/* #1059: advisory; never part of the counts above or of the approval. */}
+              <SemanticReview run={run} projectId={projectId} enabled={config?.semanticReview === true} onGoToBeat={goToBeat} />
             </Panel>
           )}
 
@@ -564,6 +608,9 @@ export function RunDetail({
                   script={run.script}
                   storyPack={run.storyPack}
                 />
+
+                {/* #1059: advisory. */}
+                <SemanticReview run={run} projectId={projectId} enabled={config?.semanticReview === true} />
 
                 {run.views && <GlossaryGaps gaps={gaps} />}
 

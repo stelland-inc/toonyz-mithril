@@ -164,6 +164,18 @@ async def _source_checks(
         return {}
 
 
+async def _start_semantic_review(job: Any, script_digest: str) -> None:
+    """#1059 D6: queue the advisory meaning review of a ready script. Nothing here can change the script job."""
+    if not get_settings().rc3_semantic_review_enabled:
+        return
+    try:
+        from app.workers.handlers.rc3_semantic_review_generation import start_automatic
+
+        await start_automatic(job, script_digest)
+    except Exception:
+        logger.warning(f"[RC3-SCRIPT] {job.id} semantic review not started", exc_info=True)
+
+
 async def _remap_places(job: Any, glossary: Any, story_pack: dict[str, Any], recorder: Any) -> dict[str, Any]:
     """Audit P2.5: map new place IDs back onto earlier runs' IDs that have a sheet; fail-open."""
     from app.core import rc3_place_remap
@@ -492,6 +504,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
         }
     )
     await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
+    await _start_semantic_review(job, views["scriptDigest"])
     return {
         "job_id": job_id,
         "status": "completed",

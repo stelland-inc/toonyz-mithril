@@ -18,6 +18,7 @@ import logging
 import pytest
 
 from app.core import rc3_bible_room_records as rooms
+from app.core import rc3_step3_approvers as guard
 from app.core import rc4_room_background as lookup
 from app.services import rc3_bible_room_store as store
 from app.services import rc4_room_background as service
@@ -30,6 +31,8 @@ OWNER = "owner:uid_owner"
 APPROVERS = frozenset({"uid_owner"})
 REF = "L_KITCHEN"
 BG = f"BG:{REF}"
+SESSION = "k1:" + "c" * 64  # a session reference as Store A's configured_reference makes it (S3-302)
+CLIENT = {"clientId": "internal", "clientIdSource": "server_internal_default"}  # P4: the server's client
 
 OPS = [{"op": "set", "field": "name", "value": {"en": "kitchen"}},
        {"op": "add_object", "objectId": "obj_fridge", "kindKey": "fridge", "category": "fixture",
@@ -38,13 +41,46 @@ OPS = [{"op": "set", "field": "name", "value": {"en": "kitchen"}},
        {"op": "set", "object": "obj_fridge", "field": "order", "value": 1}]
 
 
+@pytest.fixture(autouse=True)
+def configured_allowlist(monkeypatch):
+    """The server's approver allowlist, as Store A's guard parses it; the store reads it itself (S3-302, SA-2)."""
+    monkeypatch.setattr(guard, "configured", lambda: guard.allowlist(",".join(sorted(APPROVERS))))
+
+
+def reseal(history):
+    """A changed history with its chain and its head made consistent again (as S3-302's rules tests do)."""
+    previous = None
+    for entry in history["decisions"]:
+        entry["previous"] = previous
+        previous = rooms.digest(entry)
+    history["head"].update(decisions=len(history["decisions"]), lastDecision=previous)
+    return history
+
+
+def marked_verified(history):
+    """Nothing marks an approval verified before design A (S3-302: every approval is Store A's ``unverified``), so the
+    store cannot write one. A history that says so, sealed, is what a production read would count."""
+    out = copy.deepcopy(history)
+    for entry in out["decisions"]:
+        if entry["kind"] == "approve":
+            entry["approval"]["identity"] = rooms.VERIFIED
+    for doc in out["versions"]:
+        if doc["state"] == rooms.APPROVED:
+            doc["approval"]["identity"] = rooms.VERIFIED
+    out["head"]["approvedIdentity"] = rooms.VERIFIED
+    return reseal(out)
+
+
 def history(key="room_kitchen", place_ids=(REF,), *, approve=True, verified=False):
-    """A record made and (by default) approved by the owner, as ``rc3_bible_room_records`` makes it."""
+    """A record made and (by default) approved by the owner, as ``rc3_bible_room_records`` makes it; ``verified`` marks
+    its approval verified, sealed (``marked_verified``)."""
     made = rooms.create(key, OPS, by=OWNER, at=AT, reason="the kitchen", place_ids=place_ids)["history"]
     if not approve:
         return made
-    return rooms.approve(made, version=1, decisions=1, by=OWNER, at=LATER, reason="checked", approvers=APPROVERS,
-                         identity_verified=verified)["history"]
+    approved = rooms.approve(made, version=1, decisions=1, by=OWNER, at=LATER, reason="checked", approvers=APPROVERS,
+                             session_ref=SESSION)["history"]
+    assert approved["head"]["approvedIdentity"] == rooms.BEFORE_VERIFIED
+    return marked_verified(approved) if verified else approved
 
 
 @pytest.fixture
@@ -105,6 +141,22 @@ def test_the_kind_prefixes_are_the_render_paths():
     assert lookup.KIND_PREFIXES == (rc3_direction.BACKGROUND_PREFIX, rc3_direction.CHARACTER_PREFIX,
                                     rc3_direction.ITEM_PREFIX)
     assert lookup.background_ref("BG:CHARx:L1") == "CHARx:L1"  # only the kinds themselves, not words that start so
+
+
+@pytest.mark.asyncio
+async def test_the_verified_fixtures_are_sealed_and_the_store_alone_writes_none():
+    """S3-302: the store marks every approval ``unverified``; the verified histories these tests use are sealed."""
+    assert rooms.history_errors(history(verified=True)) == []
+    assert history(verified=True)["versions"][0]["approval"]["identity"] == rooms.VERIFIED
+    db = await stored(FakeFirestore())
+    s = store.RoomRecordStore(db, enabled=True)
+    assert (await s.history(ROOT, "room_kitchen"))["head"]["approvedIdentity"] == rooms.BEFORE_VERIFIED
+    await stored(db, "room_hall", ("L_HALL",), verified=True)
+    hall = await s.history(ROOT, "room_hall")
+    assert rooms.history_errors(hall) == [] and hall["head"]["approvedIdentity"] == rooms.VERIFIED
+    assert (await s.approved_room(ROOT, "room_hall", production=True))["state"] == "approved"
+    assert all(set(store.CLIENT_FIELDS) <= set(doc) for path, doc in db.docs.items()
+               if path.startswith(f"{ROOT}/roomRecords/room_hall") and "/requests/" not in path)
 
 
 # --- AC-6: the wall convention ----------------------------------------------------------------------------------------
@@ -319,13 +371,29 @@ class _Only:
 
 
 async def stored(db, key="room_kitchen", place_ids=(REF,), *, approve=True, verified=False, root=ROOT):
+    """A record written through the store; ``verified`` then marks its stored approval verified, sealed, in place (the
+    store writes none before design A), keeping the client label the store adds to every document."""
     s = store.RoomRecordStore(db, enabled=True)
-    await s.submit(root, key, "create", by=OWNER, at=AT, request_id=f"req_create_{key}", approvers=APPROVERS,
+    await s.submit(root, key, "create", by=OWNER, at=AT, request_id=f"req_create_{key}", client=CLIENT,
                    args={"ops": OPS, "reason": "the kitchen", "placeIds": list(place_ids)})
     if approve:
-        await s.submit(root, key, "approve", by=OWNER, at=LATER, request_id=f"req_approve_{key}", approvers=APPROVERS,
-                       args={"version": 1, "decisions": 1, "reason": "checked"}, identity_verified=verified)
+        await s.submit(root, key, "approve", by=OWNER, at=LATER, request_id=f"req_approve_{key}", client=CLIENT,
+                       args={"version": 1, "decisions": 1, "reason": "checked"}, session_ref=SESSION)
+    if verified:
+        await rewrite(db, key, marked_verified, root=root)
     return db
+
+
+async def rewrite(db, key, change, *, root=ROOT):
+    """A stored record's history changed by ``change`` (which seals it) and written back in place, each document keeping
+    the client label the store adds to it (S3-302 P4; the seal is over the history without it)."""
+    base = f"{root}/roomRecords/{key}"
+    changed = change(await store.RoomRecordStore(db, enabled=True).history(root, key))
+    db.write(base, {**db.docs[base], **changed["head"]})
+    for doc in changed["versions"]:
+        db.write(f"{base}/versions/{doc['number']}", {**db.docs[f"{base}/versions/{doc['number']}"], **doc})
+    for entry in changed["decisions"]:
+        db.write(f"{base}/decisions/{entry['n']}", {**db.docs[f"{base}/decisions/{entry['n']}"], **entry})
 
 
 async def ask(db, background=BG, *, root=ROOT, production=False, enabled=True):
@@ -542,16 +610,11 @@ def _list_as_a_versions_number(db):
     db.write(f"{RECORD}/versions/1", doc)
 
 
-def _resealed_with_no_approval(db):
-    decision = copy.deepcopy(db.docs[f"{RECORD}/decisions/2"])
-    decision["approval"] = None
-    db.write(f"{RECORD}/decisions/2", decision)
-    version = copy.deepcopy(db.docs[f"{RECORD}/versions/1"])
-    version["approval"] = None
-    db.write(f"{RECORD}/versions/1", version)
-    head = copy.deepcopy(db.docs[RECORD])
-    head["approvedIdentity"], head["lastDecision"] = None, rooms.digest(decision)
-    db.write(RECORD, head)
+def _with_no_approval(history):
+    history["decisions"][1]["approval"] = None
+    history["versions"][0]["approval"] = None
+    history["head"]["approvedIdentity"] = None
+    return reseal(history)
 
 
 @pytest.mark.asyncio
@@ -572,7 +635,8 @@ async def test_a_stored_shape_the_k4_read_cannot_judge_is_a_broken_record_never_
 async def test_a_resealed_record_with_no_approval_is_not_verified_in_production(bible_faced):
     db = await stored(FakeFirestore(), verified=True)
     assert (await ask(db, production=True))["state"] == "approved"
-    _resealed_with_no_approval(db)
+    await rewrite(db, "room_kitchen", _with_no_approval)
+    assert rooms.history_errors(await store.RoomRecordStore(db, enabled=True).history(ROOT, "room_kitchen")) == []
     found = await ask(db, production=True)
     assert (found["why"], found["room"], found["candidates"]) == (lookup.BEFORE_VERIFIED, None, ["room_kitchen"])
     assert await service.approved_room_for_background(db, ROOT, BG, production=True, enabled=True) is None

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, CircleStop, History, Play, ScrollText, Settings2, SlidersHorizontal } from "lucide-react";
+import { Check, CircleStop, History, Play, Save, ScrollText, Settings2, SlidersHorizontal } from "lucide-react";
 import { Button, Checkbox, Field, Input, NativeSelect, Textarea, cn } from "@/ui";
 import {
   Disclosure,
@@ -23,25 +23,31 @@ import type { Rc3Run } from "../services/firestore/types";
 import { useRc3Glossary } from "./hooks/useRc3Glossary";
 import { useRc3ScriptOrchestrator, type Rc3ScriptJobUpdate } from "./hooks/useRc3ScriptOrchestrator";
 import { RunDetail } from "./components/RunDetail";
+import { rc3NextBlock } from "../storySetup/stageCompletion";
 import {
+  applySavedBrief,
   applySetupToForm,
   buildBrief,
   DEFAULT_BRIEF_FORM,
   durationSecondsFromSetting,
   formFromRunBrief,
   isRc3VoiceoverEnabled,
-  RC3_PURPOSES,
+  readSavedBrief,
   runBriefPurpose,
+  savedBriefDiffers,
+  savedBriefOf,
   startingPurpose,
   type BriefEdits,
   type Rc3BriefForm,
   type Rc3Purpose,
 } from "./utils/brief";
-import type { TranslationKey } from "@/lib/i18n";
 import { runOutdatedReason, runSourceMatch } from "./utils/sourceVersion";
 import { toWorkGenreId } from "../config/workGenres";
 import { isRc3Enabled } from "@/lib/rc3/rc3Enabled";
 import { formatRc3RunTag, rc3RunTags } from "./utils/runLabel";
+import { formatModelName } from "./utils/modelName";
+import { useRc3ScriptModels } from "./hooks/useRc3ScriptModels";
+import type { Rc3SavedBrief } from "../services/firestore/types";
 
 type ProviderChoice = "" | "gemini" | "anthropic";
 
@@ -58,13 +64,6 @@ const RUN_TONE: Record<Rc3Run["status"], StatusTone> = {
  * synopsis + screenplay, and lets the PD approve the script. Additive: nothing here reads or
  * writes Story Adaptation data.
  */
-/** Audit RC3-02: what each `brief.purpose` value is called on the page. */
-const PURPOSE_LABELS: Record<Rc3Purpose, TranslationKey> = {
-  series_regular: "rc3_script_purpose_series_regular",
-  series_final: "rc3_script_purpose_series_final",
-  trailer: "rc3_script_purpose_trailer",
-};
-
 export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) {
   const {
     storySplitter,
@@ -73,9 +72,13 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     setRc3Selection,
     pipelineSettings,
     pipelineSettingsLoaded,
+    setPipelineSettings,
     storySourceState,
     storySetupStatus,
     projectType,
+    goToNextStage,
+    rc3ScriptDone,
+    nextStageBlockedReason,
   } = useMithril();
   const { currentProjectId } = useProject();
   const glossary = useRc3Glossary(currentProjectId);
@@ -94,7 +97,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   // just before Next could be missed), until the producer edits that field here; then the producer's value wins.
   const [briefFromSetup, setBriefFromSetup] = useState(false);
   const briefEditsRef = useRef<BriefEdits>({ length: false, conditions: false });
-  // Style, purpose or narration changed here: the part's last run no longer fills them in (audit RC3-29).
+  // Style or narration changed here: the part's last run no longer fills them in (audit RC3-29).
   const briefOtherEditedRef = useRef(false);
   const setupDuration = pipelineSettings?.targetDuration;
   const setupInstruction = pipelineSettings?.customInstruction;
@@ -109,15 +112,56 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   // follows it until the user picks one.
   // Audit N1: the purpose is worked out from the project and the part's last run together (`startingPurpose`), each
   // time either arrives, so a trailer project stays a trailer whatever its earlier runs recorded, and in whichever order
-  // the two load. Only the producer's own pick on this page (`purposeChosenRef`) stops it.
-  const purposeChosenRef = useRef(false);
+  // the two load. The page no longer shows the purpose (owner request, Nov 2026): it is always this one.
   const [lastRunPurpose, setLastRunPurpose] = useState<Rc3Purpose | null>(null);
   useEffect(() => {
-    if (purposeChosenRef.current) return;
     const purpose = startingPurpose(projectType, lastRunPurpose);
     setForm((current) => (current.purpose === purpose ? current : { ...current, purpose }));
   }, [projectType, lastRunPurpose]);
+  // [적용] (owner request, Nov 2026): the settings the producer applied for this project. Once saved they start the
+  // brief and win over Story setup's length and requests (F7) and the part's last run (RC3-29), as an edit here does.
+  // Followed live, so an apply in another tab reaches this page too.
+  const savedBrief = useMemo(() => readSavedBrief(pipelineSettings?.rc3Brief), [pipelineSettings?.rc3Brief]);
+  const savedBriefKey = savedBrief ? JSON.stringify(savedBrief) : null;
+  useEffect(() => {
+    if (!pipelineSettingsLoaded || !savedBrief) return;
+    briefEditsRef.current = { length: true, conditions: true };
+    briefOtherEditedRef.current = true;
+    setBriefFromSetup(false);
+    setForm((current) => applySavedBrief(current, savedBrief));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the saved values, not the object's identity
+  }, [pipelineSettingsLoaded, savedBriefKey]);
+  // What [적용] compares against: the applied settings, or before any apply the settings as they were when the producer
+  // first changed one. The button shows only while the form differs from it.
+  const [editBaseline, setEditBaseline] = useState<Rc3SavedBrief | null>(null);
+  const appliedBrief = savedBrief ? savedBriefOf(applySavedBrief(form, savedBrief)) : editBaseline;
+  const briefDirty = appliedBrief !== null && savedBriefDiffers(savedBriefOf(form), appliedBrief);
+  const editBrief = (patch: Partial<Rc3BriefForm>) => {
+    if (!savedBrief) setEditBaseline((baseline) => baseline ?? savedBriefOf(form));
+    setForm({ ...form, ...patch });
+  };
+  const [applying, setApplying] = useState(false);
+  const [applyError, setApplyError] = useState(false);
+  const handleApply = async () => {
+    setApplying(true);
+    setApplyError(false);
+    try {
+      await setPipelineSettings({ rc3Brief: savedBriefOf(form) });
+      setEditBaseline(null);
+    } catch (err) {
+      console.error("Failed to apply the script settings:", err);
+      setApplyError(true);
+    } finally {
+      setApplying(false);
+    }
+  };
+
   const [provider, setProvider] = useState<ProviderChoice>("");
+  const models = useRc3ScriptModels(rc3Allowed);
+  const modelLabel = (choice: Exclude<ProviderChoice, "">, fallback: string) => {
+    const model = models?.choices[choice];
+    return model ? formatModelName(model) : fallback;
+  };
   const [runs, setRuns] = useState<Rc3Run[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -182,6 +226,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     projectRef.current = currentProjectId;
     setPartIndex(0);
     setSelectedRunId(null);
+    setEditBaseline(null);
   }, [currentProjectId]);
 
   useEffect(() => {
@@ -231,11 +276,12 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     const last = partRuns.find((run) => run.brief && typeof run.brief === "object");
     if (!last) return; // no runs yet, or not loaded yet: looked at again when they arrive
     restoredPartRef.current = partIndex;
-    if (briefOtherEditedRef.current) return;
-    setForm((current) => formFromRunBrief(current, last.brief));
-    // A run with no readable purpose leaves the purpose as it is, as before.
+    // A run with no readable purpose leaves the purpose as it is, as before. The purpose is no longer on the page, so
+    // edits or applied settings never stop it.
     const purpose = runBriefPurpose(last.brief);
     if (purpose) setLastRunPurpose(purpose);
+    if (briefOtherEditedRef.current) return;
+    setForm((current) => formFromRunBrief(current, last.brief));
   }, [partIndex, partRuns]);
 
   const selectedRun = partRuns.find((run) => run.id === selectedRunId) ?? partRuns[0] ?? null;
@@ -329,6 +375,14 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
               {t("rc3_script_cancel")}
             </Button>
           )}
+          {applyError && <span className="text-small text-status-failed">{t("rc3_script_apply_failed")}</span>}
+          {briefDirty && (
+            // Saves the changed settings for the project without writing a script (no credits).
+            <Button variant="secondary" size="sm" onClick={handleApply} loading={applying} data-testid="rc3-brief-apply">
+              {!applying && <Save aria-hidden />}
+              {t("rc3_script_apply")}
+            </Button>
+          )}
           {/* The stage's main action, built from the settings panel below; pinned with the toolbar. */}
           <Button
             variant={partRuns.length === 0 ? "primary" : "secondary"}
@@ -376,30 +430,9 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
               onChange={(event) => {
                 briefEditsRef.current.length = true; // audit F7: from now on the producer's length wins
                 setBriefFromSetup(false);
-                setForm({ ...form, targetDurationSec: Math.max(1, Number(event.target.value) || 1) });
+                editBrief({ targetDurationSec: Math.max(1, Number(event.target.value) || 1) });
               }}
             />
-          </Field>
-
-          <Field
-            label={t("rc3_script_purpose")}
-            hint={projectType === "webnovel-trailer-rc3" && form.purpose === "trailer" ? t("rc3_script_purpose_from_project") : undefined}
-          >
-            <NativeSelect
-              className="h-10 text-small"
-              value={form.purpose}
-              onChange={(event) => {
-                purposeChosenRef.current = true;
-                briefOtherEditedRef.current = true;
-                setForm({ ...form, purpose: event.target.value });
-              }}
-            >
-              {RC3_PURPOSES.map((purpose) => (
-                <option key={purpose} value={purpose}>
-                  {t(PURPOSE_LABELS[purpose])}
-                </option>
-              ))}
-            </NativeSelect>
           </Field>
 
           <Field label={t("rc3_script_style")}>
@@ -408,7 +441,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
               value={form.style}
               onChange={(event) => {
                 briefOtherEditedRef.current = true;
-                setForm({ ...form, style: event.target.value });
+                editBrief({ style: event.target.value });
               }}
             />
           </Field>
@@ -423,7 +456,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
             value={form.productionConditions}
             onChange={(event) => {
               briefEditsRef.current.conditions = true; // audit F7: from now on the producer's requests win
-              setForm({ ...form, productionConditions: event.target.value });
+              editBrief({ productionConditions: event.target.value });
             }}
           />
         </Field>
@@ -437,7 +470,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
               checked={Boolean(form.allowVoiceover)}
               onChange={(event) => {
                 briefOtherEditedRef.current = true;
-                setForm({ ...form, allowVoiceover: event.target.checked });
+                editBrief({ allowVoiceover: event.target.checked });
               }}
             />
             <span className="min-w-0">
@@ -456,9 +489,13 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
                 value={provider}
                 onChange={(event) => setProvider(event.target.value as ProviderChoice)}
               >
-                <option value="">{t("rc3_script_provider_default")}</option>
-                <option value="gemini">Gemini</option>
-                <option value="anthropic">Claude</option>
+                <option value="">
+                  {models?.default
+                    ? interpolate(t("rc3_script_provider_default_model"), { model: formatModelName(models.default.model) })
+                    : t("rc3_script_provider_default")}
+                </option>
+                <option value="gemini">{modelLabel("gemini", "Gemini")}</option>
+                <option value="anthropic">{modelLabel("anthropic", "Claude")}</option>
               </NativeSelect>
             </Field>
           </div>
@@ -551,6 +588,14 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   );
 
   if (!nested) {
+    // #1070: the same reason the header Next reads.
+    const nextBlockedReason = rc3NextBlock({
+      setupText: null,
+      onRc3ScriptStep: true,
+      scriptDone: rc3ScriptDone,
+      needsApprovalText: t("rc3_script_next_needs_approval"),
+      stageReason: nextStageBlockedReason,
+    });
     return (
       <div
         className={cn(
@@ -583,6 +628,8 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
             banner={outdatedNotice}
             focusBeatId={focusBeat?.runId === selectedRun.id ? focusBeat.beatId : null}
             onFocusDone={clearFocusBeat}
+            onNext={goToNextStage}
+            nextBlockedReason={nextBlockedReason}
           />
         ) : (
           <div className="min-w-0 [grid-area:center]">{emptyState}</div>

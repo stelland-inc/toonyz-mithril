@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc, deleteDoc, Timestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, deleteDoc, arrayUnion, Timestamp } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
 import { StorySplitsDocument, SaveStorySplitsInput } from './types';
 
@@ -34,6 +34,13 @@ export async function getStorySplits(
 
   if (data.parts && data.parts.length > 0) {
     return data;
+  }
+
+  // #1062: the worker may save just after the page cancelled it, putting its job id back.
+  // That split is not the producer's any more.
+  if (data.jobId && data.cancelledJobIds?.includes(data.jobId)) {
+    const { jobId: _jobId, resultKey: _resultKey, partsMetadata: _partsMetadata, ...rest } = data;
+    return rest;
   }
 
   if (data.jobId) {
@@ -94,6 +101,23 @@ export async function updateStorySplitsJobId(
 ): Promise<void> {
   const docRef = getStorySplitsRef(projectId);
   await setDoc(docRef, { jobId }, { merge: true });
+}
+
+/**
+ * Remember a split job the page cancelled, so whatever it still saves is ignored (#1062).
+ * `clearJobId` also stops a reload from picking the job up; leave it off for a job whose id
+ * was never saved, so a newer job's id is not wiped.
+ */
+export async function markStorySplitJobCancelled(
+  projectId: string,
+  jobId: string,
+  { clearJobId }: { clearJobId: boolean }
+): Promise<void> {
+  await setDoc(
+    getStorySplitsRef(projectId),
+    { cancelledJobIds: arrayUnion(jobId), ...(clearJobId ? { jobId: null } : {}) },
+    { merge: true }
+  );
 }
 
 /**

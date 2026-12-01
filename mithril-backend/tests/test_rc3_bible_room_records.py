@@ -25,6 +25,7 @@ LATER = "2026-11-30T11:00:00+07:00"
 OWNER = "owner:uid_owner"
 OTHER = "owner:uid_someone"
 APPROVERS = frozenset({"uid_owner"})
+REF = "k1:" + "a" * 64  # a session reference as Store A's configured_reference makes it
 READ = "read:view_kitchen_n"
 SCRIPT = "script:rc4_room_import"
 MODEL = "model:step3"
@@ -65,7 +66,7 @@ def created(ops=None, by=OWNER):
 
 def approve(history, **extra):
     args = {"version": history["head"]["pending"], "decisions": len(history["decisions"]), "by": OWNER, "at": LATER,
-            "reason": "checked wall by wall", "approvers": APPROVERS, "identity_verified": False, **extra}
+            "reason": "checked wall by wall", "approvers": APPROVERS, "session_ref": REF, **extra}
     return rooms.approve(history, **args)["history"]
 
 
@@ -118,7 +119,7 @@ def test_a_room_is_created_and_approved_before_any_picture_of_it_exists():
     assert read["state"] == "approved" and read["version"] == 1
     assert [o["objectId"] for o in read["walls"]["N"]["objects"]] == ["obj_kitchen_window"]
     assert [o["objectId"] for o in read["unplaced"]] == ["obj_dining_table"]
-    assert read["approval"] == {"by": OWNER, "at": LATER, "identity": rooms.BEFORE_VERIFIED, "sessionRef": None}
+    assert read["approval"] == {"by": OWNER, "at": LATER, "identity": "unverified", "session": REF}
 
 
 def test_two_air_conditioners_and_a_count_of_one_cannot_be_approved():
@@ -371,8 +372,8 @@ def test_an_approved_version_never_changes_and_a_change_opens_the_next():
     assert second["head"]["approved"] == 1 and second["head"]["pending"] == 2
     assert second["versions"][0] == approved_doc and second["versions"][1]["basedOn"] == 1
     assert rooms.approved_room(second, root="projects/p1")["version"] == 1
-    third = approve(second, identity_verified=True)
-    assert rooms.approved_room(third, root="projects/p1")["approval"]["identity"] == rooms.VERIFIED
+    third = approve(second)
+    assert rooms.approved_room(third, root="projects/p1")["version"] == 2
     assert third["versions"][0] == approved_doc
     writes = rooms.change(third, [_set("obj_dining_table", "colour", {"en": "pine"})], decisions=4, by=OWNER, at=LATER,
                           reason="x")["writes"]
@@ -385,11 +386,12 @@ def test_an_approved_version_never_changes_and_a_change_opens_the_next():
 def test_a_discarded_number_is_never_used_again():
     first = approve(created())
     second = change(first, [_set("obj_dining_table", "colour", {"en": "oak"})])
-    gone = rooms.discard(second, version=2, decisions=3, by=OWNER, at=LATER, reason="no", approvers=APPROVERS)["history"]
+    gone = rooms.discard(second, version=2, decisions=3, by=OWNER, at=LATER, reason="no", approvers=APPROVERS,
+                         session_ref=REF)["history"]
     assert gone["head"]["pending"] is None and gone["head"]["last"] == 2
     assert change(gone, [_set("obj_dining_table", "colour", {"en": "oak"})])["head"]["pending"] == 3
     lone = rooms.discard(created(), version=1, decisions=1, by=OWNER, at=LATER, reason="no",
-                         approvers=APPROVERS)["history"]
+                         approvers=APPROVERS, session_ref=REF)["history"]
     refused("NOTHING_TO_CHANGE", change, lone, [_set("obj_dining_table", "colour", {"en": "oak"})])
 
 
@@ -398,25 +400,30 @@ def test_every_change_names_what_it_read():
     refused("STALE", rooms.change, history, [_set("obj_dining_table", "colour", {"en": "oak"})], decisions=0, by=OWNER,
             at=LATER, reason="x")
     refused("STALE", rooms.approve, history, version=1, decisions=2, by=OWNER, at=LATER, reason="x",
-            approvers=APPROVERS, identity_verified=False)
+            approvers=APPROVERS, session_ref=REF)
     refused("STALE", rooms.change, history, [_set("obj_dining_table", "colour", {"en": "oak"})], decisions=True,
             by=OWNER, at=LATER, reason="x")
 
 
-def test_only_the_servers_allowlist_approves_and_each_approval_carries_its_identity_mark():
+def test_only_the_servers_allowlist_approves_and_each_decision_carries_store_as_marks():
     history = created()
     refused("NO_APPROVER", approve, history, approvers=frozenset())
     refused("NO_APPROVER", approve, history, approvers=None)
     refused("NOT_APPROVER", approve, history, by=OTHER)
     refused("NOT_APPROVER", approve, history, by="script:uid_owner")
     refused("NOT_APPROVER", rooms.discard, history, version=1, decisions=1, by=OTHER, at=LATER, reason="x",
-            approvers=APPROVERS)
+            approvers=APPROVERS, session_ref=REF)
     refused("NOT_PENDING", approve, history, version=2)
-    ref = {"keyId": "k1", "hash": "a" * 64}
-    assert approve(history, session_ref=ref)["versions"][0]["approval"]["sessionRef"] == ref
-    for raw in ("session-id", {"keyId": "k1", "hash": "raw"}, {"keyId": "k1", "hash": "a" * 64, "id": "s"}):
+    approved = approve(history)
+    assert approved["versions"][0]["approval"] == {"by": OWNER, "at": LATER, "identity": "unverified", "session": REF}
+    assert approved["head"]["approvedIdentity"] == rooms.BEFORE_VERIFIED == "unverified"
+    gone = rooms.discard(history, version=1, decisions=1, by=OWNER, at=LATER, reason="x", approvers=APPROVERS,
+                         session_ref=REF)["history"]
+    assert gone["decisions"][-1]["marks"] == {"identity": "unverified", "session": REF}
+    for raw in (None, "session-id", "k1:" + "A" * 64, "k1:" + "a" * 63, {"keyId": "k1", "hash": "a" * 64}):
         refused("SESSION_REF", approve, history, session_ref=raw)
-    assert approve(history, identity_verified=1)["head"]["approvedIdentity"] == rooms.BEFORE_VERIFIED
+        refused("SESSION_REF", rooms.discard, history, version=1, decisions=1, by=OWNER, at=LATER, reason="x",
+                approvers=APPROVERS, session_ref=raw)
 
 
 def test_a_story_fact_is_never_erased():

@@ -140,7 +140,12 @@ def _plain(value: Any) -> Any:
     if isinstance(value, (bytes, bytearray)):
         return _digest_bytes(bytes(value))
     if hasattr(value, "model_dump"):
-        return _plain(value.model_dump())
+        dumped = value.model_dump()
+        # ``ImageGenerateRequest.prompt_version`` (#1071) only labels the AI call log and is never sent; while unset it
+        # is left out, so the requests recorded before it existed still match. A set value is kept.
+        if isinstance(dumped, dict) and "prompt_version" in dumped and dumped["prompt_version"] is None:
+            del dumped["prompt_version"]
+        return _plain(dumped)
     if isinstance(value, dict):
         return {str(k): _plain(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
