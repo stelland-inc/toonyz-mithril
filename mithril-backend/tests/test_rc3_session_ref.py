@@ -127,6 +127,12 @@ def test_the_session_id_is_never_logged_or_put_in_an_exception(configured, monke
         assert SESSION not in str(caught.value) and SESSION not in repr(caught.value.args)
 
 
+@pytest.mark.parametrize(("key", "can"), [("k" * 32, True), ("k" * 31, False), ("", False)])
+def test_references_can_be_made_exactly_when_configured_reference_takes_the_key(configured, monkeypatch, key, can):
+    monkeypatch.setattr(configured, "rc3_step3_session_ref_key", key)
+    assert sref.references_can_be_made() is can
+
+
 def test_the_dependency_is_the_one_thing_a_route_needs():
     assert asyncio.run(sref.session_reference(None, SESSION)) is None
     assert sref.SESSION_HEADER == "X-Mithril-Session-Id"

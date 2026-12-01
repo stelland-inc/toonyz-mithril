@@ -60,6 +60,17 @@ def reference_of(internal_secret: object, session_id: object) -> str | None:
         return None
 
 
+def references_can_be_made() -> bool:
+    """Whether this server can make a session reference at all: a key is configured that ``configured_reference``
+    takes (review L1: a key that is set but unusable refuses every decision, so the page must not offer them). Asked
+    with a fixed value of the session-ID form, never a real one."""
+    try:
+        approvers.configured_reference("0" * 64)
+    except ValueError:
+        return False
+    return True
+
+
 async def session_reference(
     x_internal_secret: Annotated[str | None, Header(include_in_schema=False)] = None,
     x_mithril_session_id: Annotated[str | None, Header(include_in_schema=False)] = None,

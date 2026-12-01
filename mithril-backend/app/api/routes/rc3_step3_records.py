@@ -48,7 +48,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import require_project_access, require_project_owner
-from app.api.rc3_session_ref import SessionReference
+from app.api.rc3_session_ref import SessionReference, references_can_be_made
 from app.config import get_settings
 from app.core import rc3_step3_resolver as resolver
 from app.core import rc3_step3_versions as versions
@@ -196,9 +196,9 @@ async def record_keys(root: str) -> tuple[list[str], bool]:
 
 
 def available() -> dict[str, bool]:
-    """What the routes carry out. Approve and answer need a session reference key on the server (SA-D7): without one every
-    decision is refused, so the page does not offer them."""
-    decides = bool(get_settings().rc3_step3_session_ref_key)
+    """What the routes carry out. Approve and answer need a usable session reference key on the server (SA-D7): without
+    one every decision is refused, so the page does not offer them (a key that is set but too short included, review L1)."""
+    decides = references_can_be_made()
     return {"read": True, "change": True, "approve": decides, "answer": decides}
 
 
