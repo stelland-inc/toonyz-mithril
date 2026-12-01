@@ -225,7 +225,8 @@ the scripts get no unit tests. Each step's "Done when" is a manual run.
      question scores (0.40, then 0.50) are pulled down by the draft key: answers carry details their questions don't
      ask for, and Q1/Q2 ask about "repeated" and "unlike usual", which a trailer has no way to show. The PD review of
      the key (step 10) should trim these before the grade prompt is reconsidered.*
-   - *Check 3 waits for a second case (step 10).*
+   - *Check 3 needs a second case, a draft is enough: the first series prepared in step 10, or a temporary copy of
+     narin in `eval/data/rc3-private/`.*
 
 9. **Report and baseline** (E1, E2, S7).
    - `report.py` writes `results.json` and `report.md`:
