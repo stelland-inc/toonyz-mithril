@@ -123,6 +123,10 @@
     "hash": "b00aa99f7a75",
     "version": "v4"
   },
+  "rc3_correction_label": {
+    "hash": "778bfca3d3a3",
+    "version": "v1"
+  },
   "rc3_direction": {
     "hash": "e842a8952e9b",
     "version": "v2"
