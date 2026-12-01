@@ -395,6 +395,7 @@ def video_payload(
     plan: dict[str, Any],
     neighbours: bool = False,
     room_sets: dict[str, Any] | None = None,
+    keyframes: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Prompt 06 user payload: the seven inputs (R4).
 
@@ -404,6 +405,10 @@ def video_payload(
 
     W-1 (2026-11-19): with ``room_sets`` (each place's fixed elements, ``rc3_room_rules.room_sets``) another input,
     which the room block of the 06 system text reads.
+
+    C-08 (D9, the 06 part; ``RC4_VIDEO_REQUEST_KEYFRAMES_ENABLED``): with ``keyframes`` (``keyframe_input``) another input,
+    ``approved_keyframes``: which attached image is which shot's approved keyframe, and how 06 is to read it. None or
+    empty leaves the payload byte-identical.
     """
     shot_ids = [sid for job in plan["jobs"] for sid in job["shot_ids"]]
     direction = direction_doc["direction"]
@@ -420,7 +425,62 @@ def video_payload(
         payload["neighbour_states"] = neighbour_states(plan, direction)
     if room_sets:
         payload["room_sets"] = room_sets
+    if keyframes:
+        payload["approved_keyframes"] = keyframes
     return payload
+
+
+# --- C-08 (D9, the 06 part): the video-instruction step sees each shot's approved keyframe -------------------------------
+
+KEYFRAME_INPUT_VERSION = "rc4.c08.v1"
+# How 06 reads the images. A reference, never first-frame mode (declined 2026-11-18): the clip is still rendered from
+# its references, this keyframe among them (``clip_request``); nothing here binds it as the clip's opening frame.
+KEYFRAME_NOTE = (
+    "Each image attached after this text is the approved keyframe of the shot named in `shots` (image 1 is the first "
+    "attached image). It is the picture the PD approved for that shot, and the clip is rendered with it among its "
+    "references. Write that shot's instruction so the clip continues this picture: the same people in the same places, "
+    "the same clothes, light and setting. Describe what happens from it; never describe a different picture, and never "
+    "ask for the image to be copied as a still."
+)
+
+
+def approved_keyframes(
+    plan: dict[str, Any],
+    frames: list[dict[str, Any]],
+    storyboard_doc: dict[str, Any],
+    asset_sources: dict[str, dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """C-08: each planned shot's approved keyframe, in plan order: ``[{"shotId", "imageKey", "imageUrl"}]``.
+
+    Approved means ``frame_approved`` (the image the approval pins, drawn from the frame's current text, with the same
+    sheets), the rule the 06 job already checks for the whole storyboard. A shot with no approved frame, or whose frame
+    has no image address, is left out (its request part is unchanged)."""
+    by_shot = {f.get("shotId"): f for f in frames or [] if isinstance(f, dict)}
+    out: list[dict[str, Any]] = []
+    seen: set[Any] = set()
+    for job in (plan or {}).get("jobs") or []:
+        for shot_id in job.get("shot_ids") or []:
+            frame = by_shot.get(shot_id)
+            if shot_id in seen or frame is None or not frame.get("imageUrl"):
+                continue
+            if not frame_approved(frame, storyboard_doc, asset_sources):
+                continue
+            seen.add(shot_id)
+            out.append({"shotId": shot_id, "imageKey": frame["imageKey"], "imageUrl": frame["imageUrl"]})
+    return out
+
+
+def keyframe_input(sent: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """C-08: the ``approved_keyframes`` payload input for the keyframes actually attached, in attachment order; None
+    when none is attached (the payload is then unchanged)."""
+    if not sent:
+        return None
+    return {
+        "version": KEYFRAME_INPUT_VERSION,
+        "note": KEYFRAME_NOTE,
+        "shots": [{"shot_id": k["shotId"], "image": i + 1, "keyframe_version": k["imageKey"]}
+                  for i, k in enumerate(sent)],
+    }
 
 
 def _storyboard_frame(storyboard_doc: dict[str, Any], shot_id: Any) -> dict[str, Any] | None:
@@ -972,3 +1032,142 @@ def cost_unknown(clips: list[dict[str, Any]]) -> bool:
         if any(h.get("videoKey") and h.get("costUsd") is None for h in clip.get("history") or []):
             return True
     return False
+
+
+# --- S3-409 (C-03, owner decision D3): clip references equal to the keyframe's actual references -----------------------
+
+KEYFRAME_REFS_VERSION = "rc4.s3-409.v1"
+EFFECT_PREFIX = "FX:"  # W7 effect references: the clip adds its own (``story_abilities.effect_references``)
+CHARACTER_PREFIX = "CHAR:"
+# A character's sheet reaches a clip as two crops (face and head-to-toe, ``rc3_identity.choose(clip=True)``), so a
+# keyframe-only character is counted as two references before it is added; that way ``fit_limit`` never has to drop a
+# face crop of the shot's own characters to make room for it.
+CHARACTER_REFERENCE_COST = 2
+
+
+def _reference_cost(asset_id: str) -> int:
+    return CHARACTER_REFERENCE_COST if asset_id.startswith(CHARACTER_PREFIX) else 1
+
+
+def own_reference_ids(direction: dict[str, Any] | None, shot_id: Any) -> list[str] | None:
+    """The shot's own assets: the direction shot's ``asset_ids`` (``build_plan``'s base), never the old R-5 extras that
+    ``frame_reference_extras`` read from the storyboard text. None when the direction has no such shot."""
+    for shot in (direction or {}).get("shots") or []:
+        if isinstance(shot, dict) and shot.get("shot_id") == shot_id:
+            return [a for a in dict.fromkeys(shot.get("asset_ids") or []) if isinstance(a, str) and a]
+    return None
+
+
+def keyframe_references(
+    frame: dict[str, Any] | None,
+    own_ids: list[str],
+    asset_sources: dict[str, dict[str, Any]],
+    limit: int = REFERENCE_LIMIT,
+) -> dict[str, Any]:
+    """S3-409: the clip's reference ids and pictures, read from the keyframe's actual ``references`` (its frame doc).
+
+    Returns ``{"ids", "images", "record"}``:
+    - ``ids``: the shot's own assets first, in their order and never trimmed (#999 D7); then every asset the keyframe
+      was drawn with that the shot lacks (listeners, POV subjects), in the keyframe's order, while it fits ``limit``
+      (a character counted as ``CHARACTER_REFERENCE_COST``); the rest are ``dropped``;
+    - ``images``: for each keyframe asset sent, the picture the keyframe used (the sheet a crop was cut from, a state
+      sheet, a zone view or a plate) and its ``stateKey``, so the clip's crops are cut from the same sheet;
+    - ``record``: what was decided, for the clip doc.
+
+    Effect references (``FX:``) are left to the clip's own W7 step. A keyframe asset that is no longer an asset source,
+    or was recorded with no picture, is ``unavailable`` and not sent. With no recorded references (a keyframe drawn
+    before ``references`` were stored) the clip keeps the shot's own assets (``source`` "own_only")."""
+    own = [a for a in dict.fromkeys(own_ids or []) if isinstance(a, str) and a]
+    recorded = (frame or {}).get("references")
+    drawn: dict[str, dict[str, Any]] = {}
+    for reference in recorded if isinstance(recorded, list) else []:
+        if not isinstance(reference, dict):
+            continue
+        asset_id = reference.get("assetId")
+        if not isinstance(asset_id, str) or not asset_id or asset_id.startswith(EFFECT_PREFIX) or asset_id in drawn:
+            continue
+        image = reference.get("sheetImageRef") if reference.get("crop") else reference.get("imageRef")
+        drawn[asset_id] = {"imageRef": _text(image), "stateKey": reference.get("stateKey")}
+    unavailable = [a for a, d in drawn.items() if a not in asset_sources or not d["imageRef"]]
+    ids, added, dropped = list(own), [], []
+    cost = sum(_reference_cost(a) for a in own)
+    for asset_id in drawn:
+        if asset_id in own or asset_id in unavailable:
+            continue
+        if cost + _reference_cost(asset_id) > limit:
+            dropped.append(asset_id)
+            continue
+        ids.append(asset_id)
+        added.append(asset_id)
+        cost += _reference_cost(asset_id)
+    images = {a: drawn[a] for a in ids if a in drawn and a not in unavailable}
+    record = {
+        "version": KEYFRAME_REFS_VERSION,
+        "source": "keyframe" if drawn else "own_only",
+        "own": own,
+        "added": added,
+        "dropped": dropped,
+        "unavailable": unavailable,
+        "keyframeIds": list(drawn),
+    }
+    return {"ids": ids, "images": images, "record": record}
+
+
+def with_keyframe_images(
+    asset_sources: dict[str, dict[str, Any]], images: dict[str, dict[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    """S3-409: the asset sources with each keyframe asset's picture replaced by the one the keyframe used (and its
+    ``stateKey`` when it had one). Other sources are the same objects; the input is not changed."""
+    out = dict(asset_sources)
+    for asset_id, image in images.items():
+        if asset_id not in out or not image.get("imageRef"):
+            continue
+        entry = {**out[asset_id], "imageRef": image["imageRef"]}
+        if image.get("stateKey"):
+            entry["stateKey"] = image["stateKey"]
+        out[asset_id] = entry
+    return out
+
+
+def reference_mismatches(frame: dict[str, Any] | None, clip_references: list[dict[str, Any]],
+                         allowed_extra: list[str] | tuple[str, ...] = ()) -> list[dict[str, Any]]:
+    """S3-409's measure, both ways (review M-3): each asset the keyframe was drawn with (effects aside) that the clip was
+    not sent (``missing``) or was sent with another picture (``picture``), and each asset the clip was sent that the
+    keyframe was not drawn with (``extra``), unless it is in ``allowed_extra`` (the shot's own assets, which are never
+    trimmed; ``own_not_drawn`` lists them). A crop is compared by the sheet it was cut from. Empty means 0 mismatches;
+    whether anything was compared at all is the caller's (``keyframeRefs.measured``)."""
+    def picture(reference: dict[str, Any]) -> str:
+        return _text(reference.get("sheetImageRef") if reference.get("crop") else reference.get("imageRef"))
+
+    sent: dict[str, set[str]] = {}
+    for reference in clip_references or []:
+        if isinstance(reference, dict) and reference.get("assetId"):
+            sent.setdefault(reference["assetId"], set()).add(picture(reference))
+    out = []
+    seen: set[str] = set()
+    for reference in (frame or {}).get("references") or []:
+        if not isinstance(reference, dict):
+            continue
+        asset_id = reference.get("assetId")
+        if not asset_id or str(asset_id).startswith(EFFECT_PREFIX) or asset_id in seen:
+            continue
+        seen.add(asset_id)
+        if asset_id not in sent:
+            out.append({"assetId": asset_id, "kind": "missing"})
+        elif picture(reference) not in sent[asset_id]:
+            out.append({"assetId": asset_id, "kind": "picture", "keyframe": picture(reference),
+                        "clip": sorted(sent[asset_id])})
+    allowed = set(allowed_extra or ())
+    out.extend({"assetId": a, "kind": "extra"} for a in sent
+               if a not in seen and not str(a).startswith(EFFECT_PREFIX) and a not in allowed)
+    return out
+
+
+def own_not_drawn(frame: dict[str, Any] | None, clip_references: list[dict[str, Any]],
+                  own_ids: list[str] | tuple[str, ...]) -> list[str]:
+    """The shot's own assets the clip was sent that its keyframe was not drawn with (for example a character who arrives
+    during the shot, or one the keyframe's reference budget left out): not mismatches, but listed for the benchmark."""
+    drawn = {r.get("assetId") for r in (frame or {}).get("references") or [] if isinstance(r, dict)}
+    own = set(own_ids or ())
+    return list(dict.fromkeys(r["assetId"] for r in clip_references or []
+                              if isinstance(r, dict) and r.get("assetId") in own and r["assetId"] not in drawn))

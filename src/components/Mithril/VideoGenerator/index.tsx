@@ -843,14 +843,19 @@ export default function VideoGenerator() {
       .filter((c) => c.s3FileName)
       .map((c) => c.s3FileName as string);
 
-    // Delete from S3 if there are files to delete
-    if (s3FileNames.length > 0) {
+    // Delete from S3 if there are files to delete (the route checks the project and that its jobs made them, R-1)
+    if (s3FileNames.length > 0 && currentProjectId) {
       try {
-        await fetch("/api/video/delete", {
+        const deleteResponse = await fetch("/api/video/delete", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ fileNames: s3FileNames }),
+          body: JSON.stringify({ projectId: currentProjectId, fileNames: s3FileNames }),
         });
+        // Files no job of this project made (e.g. from the older direct video route) are kept (R-1).
+        const deleteResult = await deleteResponse.json().catch(() => null);
+        if (!deleteResponse.ok || deleteResult?.rejected) {
+          console.warn("Some generated videos were not deleted from storage:", deleteResponse.status, deleteResult);
+        }
       } catch (err) {
         console.error("Error deleting videos from S3:", err);
         // Continue with local clear even if S3 delete fails

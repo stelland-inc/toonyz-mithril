@@ -18,6 +18,8 @@ interface Rc3ScriptSubmitRequest {
   llmProvider?: "gemini" | "openai" | "anthropic";
   /** Audit RC3-03: the applied story the page read the text from; the backend refuses a stale one. */
   sourceRevision?: string | null;
+  /** Step 3 M1 H-1: the conversion the page names; a reference the backend checks, never a source of truth. */
+  conversionJobId?: string | null;
 }
 
 export async function POST(request: NextRequest) {
@@ -44,6 +46,7 @@ export async function POST(request: NextRequest) {
         brief: body.brief,
         llm_provider: body.llmProvider,
         source_revision: body.sourceRevision ?? null,
+        conversion_job_id: body.conversionJobId ?? null,
       }),
     });
 

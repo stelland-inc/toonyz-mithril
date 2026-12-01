@@ -418,6 +418,12 @@ class Settings(BaseSettings):
     # producer accepts, as their own edit of the description. Read only together with ``rc3_step3_foundation_enabled``.
     # Default OFF; in no quality profile.
     rc3_step3_sheet_prompt_guard_enabled: bool = False
+    # Step 3 M1 (U3; docs/audit/m1-identity-foundation/M1_U3_BINDING_WRITER_PLAN_2026-11-26.md): the binding writer.
+    # With it on, the script worker binds each new run to the original text it was tagged from, once, before any model
+    # call, and keeps the result in the run's ``textBinding/v1`` sub-document (never the run document). Fail-open, within
+    # 20 seconds. It changes no request sent to a model. Default OFF; in no quality profile and no environment default
+    # (owner decision 3, 2026-11-26).
+    rc3_source_binding_enabled: bool = False
     # Audit P1.4 (RC-04, VIS-02/15/16): place sets. A camera-independent place record (elements by
     # wall, no positions), plates picked by the wall the camera faces, the SET block and rule in
     # place of KEEP_THE_PLACE and position-bearing cards, a previous-shot note that does not copy the
@@ -1208,6 +1214,29 @@ class Settings(BaseSettings):
     # project + VM). Default OFF so nothing it gates can reach prod by accident.
     character_consistency_enabled: bool = False
 
+    # Step 3 Stream G wave 1 (M1-9, S3-201): the character page on the Step 3 records, and its routes
+    # (``app/api/routes/rc3_step3_records.py``). Counts only together with ``rc3_step3_foundation_enabled``. With both on,
+    # the sheets step shows one card per person with each look fact by its origin, and the PD can type a value or accept
+    # a suggestion (a change of the record, in the PD's name). It changes no image, clip or video request and calls no
+    # model. Default OFF; in no quality profile.
+    rc3_step3_records_enabled: bool = False
+    # Question C (opt-in per existing project, D6): the projects whose Step 3 records the routes read and change, comma
+    # separated. Server configuration only; the frozen evidence project is refused whatever is listed. Default: none.
+    rc3_step3_records_projects_csv: str = ""
+    # K-2 / the D6 approver rule (b): who may change a Step 3 record from the page, comma separated user IDs. Server
+    # configuration only, never a browser-writable document; before design A it holds only the owner's user ID. Store
+    # Phase 5 (A-08) owns the approver allowlist for approving; this one gates the page's changes until it lands.
+    # Default: nobody.
+    rc3_step3_records_writers_csv: str = ""
+
+    @property
+    def rc3_step3_records_projects(self) -> frozenset[str]:
+        return frozenset(x.strip() for x in self.rc3_step3_records_projects_csv.split(",") if x.strip())
+
+    @property
+    def rc3_step3_records_writers(self) -> frozenset[str]:
+        return frozenset(x.strip() for x in self.rc3_step3_records_writers_csv.split(",") if x.strip())
+
     @property
     def heldout_project_ids(self) -> frozenset[str]:
         return frozenset(x.strip() for x in self.heldout_project_ids_csv.split(",") if x.strip())
@@ -1221,6 +1250,70 @@ class Settings(BaseSettings):
         if self.cloudfront_domain:
             return f"https://{self.cloudfront_domain}"
         return ""
+
+    # --- Stream C · render hand-off (master plan 2026-11-27 §2, §3). Append-only; every switch off by default, and
+    # off sends byte-identical requests (request snapshots in tests/test_rc4_render_*). ---------------------------
+    # C-01 (S3-208 part, PC-12): a character whose face the source never shows (the identity record's face_hidden
+    # constraint) gets no facial expression in the PERFORMANCE block of keyframes and clips, and neither visual check
+    # asks about one.
+    rc4_hidden_face_rules_enabled: bool = False
+    # C-02: the reference-roles legend (#967, image_reference_roles v5) for RC3 keyframes only, through the request's
+    # own opt-in (reference_roles_always). Fixes neighbour redraws, whose neighbour frames were sent under the "draw
+    # every named reference exactly" header. Bible views, zone views and Pipeline A frames never read it; the global
+    # IMAGE_REFERENCE_ROLES_ENABLED is unchanged.
+    rc4_rc3_reference_roles_enabled: bool = False
+    # C-03 (S3-409, owner decision D3): a clip is sent the references its keyframe was actually drawn with, read from
+    # the frame document's `references`: the shot's own assets first and never trimmed (their face crops never dropped
+    # to make room), then the keyframe's other assets, each with the keyframe's picture. A new switch: the declined
+    # rc3_frame_refs_in_clip_enabled (R-5) stays off and is not read; its storyboard-text source is never used.
+    rc4_clip_keyframe_refs_enabled: bool = False
+    # C-04 (contract K-5, Feature 2 step 4): one rc3.request_record.v1 per distinct keyframe or clip request sent to the
+    # image or video model (job, kind, model, digest of the sent text, references with role and version, package
+    # version, switches, a server-assigned clientId), in projects/{id}/rc3RequestRecords. Written just before the call,
+    # fail-open: a record that cannot be written never stops or changes the request.
+    rc4_request_record_enabled: bool = False
+    # C-08 (D9, the 06 part): the video-instruction step (06) is shown each shot's approved keyframe (the frame doc's
+    # approved image, scaled down) as a reference, with a payload input naming them. Gemini runs only; with another
+    # provider 06 runs unchanged. Not first-frame mode: clips are still rendered from their references. The blocks
+    # half of D9 waits for SC-2.
+    rc4_video_request_keyframes_enabled: bool = False
+
+    # --- Stream F1 · CEO Feature 1, adaptation fidelity (master plan 2026-11-27 §2, §3). Append-only; every switch off
+    # by default, and off leaves the stored data byte-identical (snapshot in tests/test_rc3_adaptation_rules.py). ------
+    # F1-02 (1b, the deterministic layer): with rc3_source_checks_enabled also on, the source checks add the coverage per
+    # target length and knowledge-timeline findings of app/core/rc3_adaptation_rules.py and an `adaptation` record to
+    # the run's `sourceChecks`. Warn-only (D12): never in checkErrors, never blocks approval or Direction, no model or
+    # provider call, no prompt change. The Step 2 page has no wording for the new codes yet and lists none of them.
+    rc4_adaptation_rules_enabled: bool = False
+    # --- Stream B · environments (master plan 2026-11-27 §2, §3). Append-only; every switch off by default, and off
+    # sends byte-identical requests (tests/test_rc3_bible_room_switch.py and the switch matrix). ---------------------
+    # B-01 / B-02 (S3-301, S3-304): approved place profiles. With it on, the room-record store
+    # (``app/services/rc3_bible_room_store.py``) creates, changes, approves and reads the new room records
+    # (``rc4.room_record.v1``, ``{projects/p}/roomRecords``) and plans imports of existing rooms as a dry run. It changes
+    # no request sent to a model and writes no existing Background Bible document. Default OFF; in no quality profile.
+    rc4_room_records_enabled: bool = False
+
+    # --- Stream A (M1 Store phases 3-5: A-06, A-07, A-08). Append-only block. ------------------------------------------
+    # The approver allowlist (D6, approver rule (b)): the user IDs whose ``owner:<uid>`` requests may approve, discard and
+    # confirm Step 3 canon, and the only people the store writes for at all (machine-write review (a), condition 3).
+    # Comma-separated. Server configuration, never a browser-writable document. Empty (the default): nobody, so nothing
+    # is approved. Before design A it holds only the owner's user ID. Read only through ``app.core.rc3_step3_approvers``.
+    rc3_step3_approver_uids: str = ""
+    # AR-b: the server secret of the non-secret session reference (a keyed hash of the session ID) that every approval,
+    # discard and confirmation records, and its key ID, stored with each reference so a rotation keeps correlation.
+    # Empty (the default): no reference can be made.
+    rc3_step3_session_ref_key: str = ""
+    rc3_step3_session_ref_key_id: str = "k1"
+
+    # --- Stream E · planning and scenes (master plan 2026-11-27 §2, §3). Append-only; every switch off by default, and
+    # off sends byte-identical Direction requests (snapshot in tests/test_rc4_direction_source_off.py). ---------------
+    # E-02 (roadmap SC-1, decision D9, the 03 part): Direction (03) is also sent the source paragraphs its scenes cite
+    # (scene and beat source_refs), once each, in story order, each with its ID, within a size budget
+    # (app/core/rc3_direction_source.py), plus a system block saying the script stays the reference. The direction doc
+    # records what was sent (`sourceParagraphs`). A scene that cites nothing gets nothing; with no known citation, or a
+    # source that cannot be read or no longer matches the run, the request is the one sent with the switch off. The
+    # editor pass and the video-instruction step (06) are not changed.
+    rc4_direction_source_paragraphs_enabled: bool = False
 
 
 @lru_cache

@@ -1,0 +1,240 @@
+"""Step 3 M4 (S3-301, S3-304): the store of the new room records, behind ``rc4_room_records_enabled`` (default off).
+
+The rules are ``rc3_bible_room_records``'s and the import is ``rc3_bible_room_import``'s; this module reads, asks them
+what to write, and writes exactly that in one Firestore transaction. It is wired into no route and no worker yet (the
+room page is S3-302).
+
+- **Where.** ``projects/{p}/roomRecords/{roomKey}`` (the head) with ``versions/{n}``, ``decisions/{n}`` and
+  ``requests/{requestId}``. A new collection: no existing Background Bible document (``environments``,
+  ``backgroundBindings``, ``bibleRuns``) is ever written, and nothing outside ``roomRecords`` either.
+- **Series.** A series-scoped room is refused for reading and writing (``SERIES_GATE_CLOSED``): Q13-b keeps the new
+  series-scoped versions unreadable until design A and the series gate pass.
+- **Who.** ``by`` is the server's (the session's), never the request's. Approving and discarding check the server's
+  approver allowlist (``approvers``, AR-a), never the browser-set Environment Owner; with no allowlist nothing is decided.
+  A person who is not on the allowlist writes nothing at all (no other human writes canon before client roles exist);
+  a model, a read of a picture or a script may create and change, and only ever suggests.
+- **Concurrency.** Each request names the number of decisions it read (``STALE`` otherwise) and a ``requestId``: a
+  repeat of the same request replays its stored result, another request under the same id is refused. A version is
+  created only where none exists, and set only while the stored one is pending: an approved version is never written.
+- **Imports** (S3-304) are dry runs: existing documents are read, never written, and the plan is returned. A project
+  is read only when it is on the server's opt-in list (``opted_in``, Question C), checked before any read; the frozen
+  evidence project (``FROZEN``) is refused whatever the list says.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from google.api_core import exceptions as gexc
+from google.cloud import firestore
+
+from app.core import rc3_bible_room_import as room_import
+from app.core import rc3_bible_room_records as rooms
+from app.core import rc3_step3_facts as facts
+
+COLLECTION = "roomRecords"
+# The frozen evidence project: never read for an import, whatever the opt-in list says. The same set as the M1-5 importer's
+# (no other module may import that one; a test keeps the two equal).
+FROZEN = frozenset({"IvPqLgt2BOLTYtxQHMAu"})
+MAX_ATTEMPTS = 5
+ACTIONS = ("create", "change", "approve", "discard")
+_PROJECT_ROOT = re.compile(r"projects/[A-Za-z0-9_-]{1,128}")
+_REQUEST_ID = re.compile(r"[A-Za-z0-9_-]{8,128}")
+_ENV_OR_ROOM = re.compile(r"[A-Za-z0-9_-]{1,128}")
+
+
+class RoomStoreRefused(Exception):  # noqa: N818 (a refusal, not a defect)
+    """A request that was not carried out, with its HTTP status and code. Nothing was written."""
+
+    def __init__(self, status: int, code: str, message: str, **extra: Any):
+        super().__init__(f"{code}: {message}")
+        self.status, self.code, self.extra = status, code, extra
+
+
+def _enabled() -> bool:
+    from app.config import get_settings
+
+    return bool(get_settings().rc4_room_records_enabled)
+
+
+def require_root(root: Any) -> str:
+    """``projects/{p}`` only. A series root is the closed gate of Q13-b."""
+    if isinstance(root, str) and root.startswith("series/"):
+        raise RoomStoreRefused(403, "SERIES_GATE_CLOSED", "series-scoped room records stay closed until design A")
+    if not isinstance(root, str) or not _PROJECT_ROOT.fullmatch(root):
+        raise RoomStoreRefused(422, "ROOT", "a room record lives under projects/{id}")
+    return root
+
+
+def record_path(root: str, room_key: str) -> str:
+    if not isinstance(room_key, str) or not rooms._ROOM_KEY.fullmatch(room_key):
+        raise RoomStoreRefused(422, "ROOM_KEY", "a room key is room_<letters, digits, _>")
+    return f"{require_root(root)}/{COLLECTION}/{room_key}"
+
+
+def is_record_path(path: str, root: str, room_key: str) -> bool:
+    """Whether ``path`` is the head, or a document of its own sub-collections, of this one room record."""
+    base = record_path(root, room_key)
+    return path == base or re.fullmatch(re.escape(base) + r"/(versions|decisions|requests)/[A-Za-z0-9_-]{1,128}",
+                                        path) is not None
+
+
+class RoomRecordStore:
+    """The room records of one Firestore client. ``enabled`` defaults to the switch."""
+
+    def __init__(self, db: Any, *, enabled: bool | None = None):
+        self.db = db
+        self.enabled = _enabled() if enabled is None else bool(enabled)
+
+    def _require_on(self) -> None:
+        if not self.enabled:
+            raise RoomStoreRefused(404, "ROOM_RECORDS_OFF", "room records are switched off")
+
+    # --- reading --------------------------------------------------------------------------------------------------
+
+    async def _history(self, base: str, transaction: Any = None) -> dict[str, Any] | None:
+        head = await self.db.document(base).get(transaction=transaction)
+        if not head.exists:
+            return None
+        versions = [d.to_dict() async for d in self.db.collection(f"{base}/versions").stream(transaction=transaction)]
+        decisions = [d.to_dict() async for d in self.db.collection(f"{base}/decisions").stream(transaction=transaction)]
+        return {"head": head.to_dict(), "versions": sorted(versions, key=lambda d: d.get("number") or 0),
+                "decisions": sorted(decisions, key=lambda d: d.get("n") or 0)}
+
+    async def history(self, root: str, room_key: str) -> dict[str, Any] | None:
+        """The stored history of a room record, as read; None when there is none."""
+        self._require_on()
+        return await self._history(record_path(root, room_key))
+
+    async def approved_room(self, root: str, room_key: str, *, production: bool = False) -> dict[str, Any]:
+        """K-4: the approved room, or ``not_approved`` (with the switch off too: today's room text is used)."""
+        if not self.enabled:
+            return {"schema": rooms.READ_SCHEMA, "kind": "rc4.room_record", "state": "not_approved"}
+        if isinstance(root, str) and root.startswith("series/"):
+            return rooms.approved_room(None, root=root)
+        return rooms.approved_room(await self._history(record_path(root, room_key)), root=root, production=production)
+
+    # --- writing --------------------------------------------------------------------------------------------------
+
+    async def submit(self, root: str, room_key: str, action: str, *, by: str, at: str, request_id: str,
+                     args: dict[str, Any], approvers: frozenset[str] = frozenset(),
+                     identity_verified: bool = False, session_ref: dict[str, str] | None = None) -> dict[str, Any]:
+        """One request in one transaction. ``args`` are the request's (ops, version, decisions, reason, …); ``by``,
+        ``at``, ``approvers``, ``identity_verified`` and ``session_ref`` (AR-b's keyed hash) are the server's. No quote
+        is checked here: the text a quote is checked against is not decided (D-1), so an operation with a quote is
+        refused (``NO_TEXT``), as M1's store does. Returns ``{decision, decisions, replayed,
+        written}``."""
+        self._require_on()
+        base = record_path(root, room_key)
+        if action not in ACTIONS:
+            raise RoomStoreRefused(422, "ACTION", f"{action!r} is not a room record action")
+        if not isinstance(request_id, str) or not _REQUEST_ID.fullmatch(request_id):
+            raise RoomStoreRefused(422, "REQUEST_ID", "a request names its id")
+        if not isinstance(args, dict):
+            raise RoomStoreRefused(422, "ARGS", "a request's arguments are an object")
+        kind, _, uid = str(by).partition(":")
+        if kind == facts.OWNER and uid not in approvers:  # before any read
+            raise RoomStoreRefused(403, "NOT_APPROVER", "only an approver on the server's allowlist writes canon")
+        body = {"action": action, "args": args}
+        request_hash = rooms.digest(body)
+        request_path = f"{base}/requests/{request_id}"
+        db = self.db
+
+        @firestore.async_transactional
+        async def _txn(transaction: Any) -> dict[str, Any]:
+            prior = await db.document(request_path).get(transaction=transaction)
+            if prior.exists:
+                stored = prior.to_dict()
+                if stored.get("requestHash") != request_hash or stored.get("by") != by:
+                    raise RoomStoreRefused(409, "REQUEST_MISMATCH", "this requestId was used for another request")
+                return {**stored["result"], "replayed": True, "written": []}
+            history = await self._history(base, transaction)
+            planned = _plan(history, room_key, action, args, by=by, at=at, approvers=approvers,
+                            identity_verified=identity_verified, session_ref=session_ref)
+            stored_versions = {d["number"]: d for d in (history or {}).get("versions", [])}
+            writes = [{**w, "path": f"{base}/{w['path']}" if w["path"] else base} for w in planned["writes"]]
+            for w in writes:
+                if not is_record_path(w["path"], root, room_key):  # never expected: refuse the whole request
+                    raise RoomStoreRefused(500, "PATH_REFUSED", f"a room record writes only its own documents: {w['path']}")
+                if "/versions/" in w["path"] and w["op"] == "set":
+                    was = stored_versions.get(w["data"]["number"])
+                    if was is None or was.get("state") != rooms.PENDING:
+                        raise RoomStoreRefused(500, "VERSION_LOCKED", "only a pending version is ever written again")
+            head = planned["history"]["head"]
+            result = {"decision": planned["history"]["decisions"][-1]["n"], "decisions": head["decisions"],
+                      "approved": head["approved"], "pending": head["pending"]}
+            writes.append({"path": request_path, "op": "create",
+                           "data": {"requestId": request_id, "requestHash": request_hash, "by": by, "at": at,
+                                    "action": action, "result": result}})
+            for w in writes:
+                target = db.document(w["path"])
+                if w["op"] == "create":
+                    transaction.create(target, w["data"])
+                else:
+                    transaction.set(target, w["data"])
+            return {**result, "replayed": False, "written": [w["path"] for w in writes]}
+
+        try:
+            return await _txn(db.transaction(max_attempts=MAX_ATTEMPTS))
+        except RoomStoreRefused:
+            raise
+        except rooms.RoomError as err:
+            raise RoomStoreRefused(409 if err.code == "STALE" else 422, err.code, str(err), **err.detail) from err
+        except gexc.AlreadyExists as err:
+            raise RoomStoreRefused(409, "STALE", "another request was recorded first: read again") from err
+        except gexc.Aborted as err:
+            raise RoomStoreRefused(503, "BUSY", "the room record is busy: try again") from err
+        except ValueError as err:
+            if isinstance(err.__cause__, gexc.Aborted):
+                raise RoomStoreRefused(503, "BUSY", "the room record is busy: try again") from err
+            raise
+
+    # --- importing (a dry run) ------------------------------------------------------------------------------------
+
+    async def plan_import(self, root: str, env_id: str, room_id: str, *, at: str, opted_in: frozenset[str],
+                          name: dict[str, str] | None = None) -> dict[str, Any]:
+        """S3-304: read one existing room and its current layout version, and return the import plan. Nothing is
+        written: not the existing room, and not a new record. ``opted_in`` is the server's opt-in list (Question C)."""
+        self._require_on()
+        project_id = require_root(root).split("/", 1)[1]
+        if project_id in FROZEN:  # before any read, whatever the list says
+            raise RoomStoreRefused(403, "FROZEN", "the frozen evidence project is never imported")
+        if not isinstance(opted_in, (set, frozenset)) or project_id not in opted_in:
+            raise RoomStoreRefused(403, "NOT_OPTED_IN", "only a project the owner opted in is read for an import")
+        if not (isinstance(env_id, str) and _ENV_OR_ROOM.fullmatch(env_id) and isinstance(room_id, str)
+                and _ENV_OR_ROOM.fullmatch(room_id)):
+            raise RoomStoreRefused(422, "ROOM", "an existing room is named by its environment and room ids")
+        room_path = f"{root}/environments/{env_id}/rooms/{room_id}"
+        room = (await self.db.document(room_path).get()).to_dict()
+        if room is None:
+            raise RoomStoreRefused(404, "NO_ROOM", "no such existing room")
+        current = room.get("currentVersion") or 1
+        version = (await self.db.document(f"{room_path}/versions/{current}").get()).to_dict()
+        if version is None:
+            raise RoomStoreRefused(404, "NO_VERSION", "the existing room has no current layout version")
+        try:
+            return room_import.plan_import(room, version, name=name, at=at)
+        except (room_import.RoomImportError, rooms.RoomError) as err:
+            raise RoomStoreRefused(422, err.code, str(err)) from err
+
+
+def _plan(history: dict[str, Any] | None, room_key: str, action: str, args: dict[str, Any], *, by: str, at: str,
+          approvers: frozenset[str], identity_verified: bool, session_ref: dict[str, str] | None) -> dict[str, Any]:
+    reason = args.get("reason")
+    if action == "create":
+        if history is not None:
+            raise RoomStoreRefused(409, "EXISTS", "this room record exists already")
+        return rooms.create(room_key, args.get("ops"), by=by, at=at, reason=reason,
+                            room_type=args.get("roomType", "unknown"), setting=args.get("setting", "unknown"),
+                            recurring=args.get("recurring", True), place_ids=args.get("placeIds") or ())
+    if history is None:
+        raise RoomStoreRefused(404, "NO_RECORD", "no such room record")
+    if action == "change":
+        return rooms.change(history, args.get("ops"), decisions=args.get("decisions"), by=by, at=at, reason=reason)
+    if action == "approve":
+        return rooms.approve(history, version=args.get("version"), decisions=args.get("decisions"), by=by, at=at,
+                             reason=reason, approvers=approvers, identity_verified=identity_verified,
+                             session_ref=session_ref)
+    return rooms.discard(history, version=args.get("version"), decisions=args.get("decisions"), by=by, at=at,
+                         reason=reason, approvers=approvers)

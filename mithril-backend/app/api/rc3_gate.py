@@ -20,6 +20,7 @@ from app.api.routes import (
     rc3_script_jobs,
     rc3_semantic_review_jobs,
     rc3_series_assets,
+    rc3_step3_records,
     rc3_storyboard_jobs,
     rc3_video_request_jobs,
     rc3_voice_bible,
@@ -46,6 +47,7 @@ RC3_ROUTERS = (
     rc3_series_assets.router,
     rc3_bible.router,
     rc3_music_jobs.router,
+    rc3_step3_records.router,
     rc3_semantic_review_jobs.router,
 )
 

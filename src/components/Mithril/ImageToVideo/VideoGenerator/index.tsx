@@ -809,13 +809,19 @@ export default function I2VVideoGenerator() {
       .filter((c) => c.s3FileName)
       .map((c) => c.s3FileName as string);
 
-    if (s3FileNames.length > 0) {
+    // The route checks the project and that its jobs made these files (R-1).
+    if (s3FileNames.length > 0 && currentProjectId) {
       try {
-        await fetch("/api/video/delete", {
+        const deleteResponse = await fetch("/api/video/delete", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ fileNames: s3FileNames }),
+          body: JSON.stringify({ projectId: currentProjectId, fileNames: s3FileNames }),
         });
+        // Files no job of this project made (e.g. from the older direct video route) are kept (R-1).
+        const deleteResult = await deleteResponse.json().catch(() => null);
+        if (!deleteResponse.ok || deleteResult?.rejected) {
+          console.warn("Some generated videos were not deleted from storage:", deleteResponse.status, deleteResult);
+        }
       } catch (err) {
         console.error("Error deleting videos from S3:", err);
       }

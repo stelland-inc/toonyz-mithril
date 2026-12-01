@@ -203,9 +203,9 @@ function PreviewCard({ target, onKeep, onLeave, onClose }: { target: HoverTarget
           <button
             type="button"
             tabIndex={-1}
-            title={t('mithril_projects_action_delete')}
+            title={props.deleteUnavailable ? t('mithril_projects_delete_unavailable') : t('mithril_projects_action_delete')}
             onClick={run(props.onDelete)}
-            disabled={props.busy === 'deleting'}
+            disabled={props.deleteUnavailable || props.busy === 'deleting'}
             className={cn(round, 'hover:border-status-failed hover:bg-status-failed/15 hover:text-status-failed disabled:opacity-40')}
           >
             <Trash2 />

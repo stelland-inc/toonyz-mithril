@@ -49,6 +49,11 @@ export interface StorySetupStatus {
   step: IdConverterStep;
   uploadType?: UploadType;
   sourceRevision?: string;
+  /**
+   * Step 3 M1 H-1: the conversion the applied story's prepared text came from (`idConverter/data.batchJobId`). The Script
+   * page sends it with a run as a reference only: the server checks it and takes nothing else from the page.
+   */
+  batchJobId?: string;
   /** When the current story was applied (ms); absent on docs written before ed789d9d. */
   sourceAppliedAt?: number;
   /** Audit F5: the glossary as canonical JSON (`[]` when there is none), hashed into `storySourceState`. */
@@ -80,6 +85,7 @@ export function subscribeStorySetupStatus(
         currentStep?: IdConverterStep;
         uploadType?: UploadType | null;
         sourceRevision?: string;
+        batchJobId?: unknown;
         sourceAppliedAt?: Timestamp | null;
         convertedTextUrl?: string | null;
         chapters?: ChapterFile[];
@@ -103,6 +109,7 @@ export function subscribeStorySetupStatus(
         step,
         uploadType: data.uploadType ?? undefined,
         sourceRevision: data.sourceRevision,
+        batchJobId: typeof data.batchJobId === "string" && data.batchJobId ? data.batchJobId : undefined,
         sourceAppliedAt: typeof data.sourceAppliedAt?.toMillis === "function" ? data.sourceAppliedAt.toMillis() : undefined,
         glossaryJson: canonicalJson(data.glossary ?? []),
         chaptersStale:

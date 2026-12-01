@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_access, require_series_access
 from app.models.job import (
     JobDocument,
     JobError,
@@ -107,6 +108,12 @@ async def submit_story_splitter_job(
     )
     logger.info(f"[STORY-SPLITTER-API] Has guidelines: {bool(request.guidelines)}")
     logger.info(f"[STORY-SPLITTER-API] Has custom API key: {bool(request.api_key)}")
+
+    # SR-3 (Phase 0, P0-5): the job replaces the project's split, and with a series it writes the series' guide and
+    # episode counter; so only the project's owner (or an admin) may start it, and only on a series of their own.
+    await require_project_access(request.project_id, user)
+    if request.series_id:
+        await require_series_access(request.series_id, user)
 
     job_queue_service = get_job_queue_service()
 

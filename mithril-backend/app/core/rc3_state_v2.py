@@ -2408,7 +2408,7 @@ def _verified_performance_inputs(graph: dict[str, Any], shot: dict[str, Any],
 
 
 def compile_performance_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str],
-                           first_frame: bool = False) -> str | None:
+                           first_frame: bool = False, face_hidden: set[str] | None = None) -> str | None:
     """``rc3_scene_graph.compile_performance`` for a stamped graph (SA-P4 B2-4): v1's PERFORMANCE block over verified
     state. v1's rendering is kept exactly (order, ``describe`` / ``contrast`` / ``known_path``, ``_path_text``, the
     ``_ID_LIKE`` gaze rule, ``_name``, the name merge order). Verified state gives the entry's prop and character names
@@ -2417,7 +2417,9 @@ def compile_performance_v2(graph: dict[str, Any], shot_id: str, names: dict[str,
 
     ``performance_for_shot`` asks every graph of a direction for the shot, so a shot this graph does not hold, or one
     with no performances, is ``None`` before the stamp is read or checked, even on a malformed or unwalked stamp
-    (Q-B2-4a). Otherwise malformed state, ``in_frame`` or ``performances`` and an unwalked scene fail closed."""
+    (Q-B2-4a). Otherwise malformed state, ``in_frame`` or ``performances`` and an unwalked scene fail closed.
+
+    ``face_hidden`` (C-01, PC-12): as in v1, a face-hidden character's line is ``sg.hidden_face_sentence``."""
     from app.prompts.rc3_performance_lexicon import contrast, describe, known_path
 
     scene = sg._scene(graph)
@@ -2453,6 +2455,9 @@ def compile_performance_v2(graph: dict[str, Any], shot_id: str, names: dict[str,
     lines = ["PERFORMANCE (keep exactly):"]
     for p in perfs:
         entity_id = p.get("entity_id")
+        if face_hidden and entity_id in face_hidden:
+            lines.append(sg.hidden_face_sentence(p, names))
+            continue
         start = p.get("start_nuance") or p.get("nuance")
         end = p.get("end_nuance") or p.get("nuance")
         path = known_path(p.get("nuance_path"))
@@ -3559,6 +3564,7 @@ def keyframe_checklist_v2(
     face_hidden: set[str] | None = None,
     place_record: dict[str, Any] | None = None,
     structured: bool = False,
+    no_expression: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """``rc3_visual_qa.keyframe_checklist`` for a stamped graph (SA-P4 P4-F.b; QFB-1), served as the
     ``keyframe_checklist`` reader only after an explicit ``register_readers()`` call (F.b-2). v1's signature, flags,
@@ -3679,7 +3685,7 @@ def keyframe_checklist_v2(
             items.append(vq._item("opening", vq.SOFT, f"Is {holder} holding {what} open?", "yes",
                                   f"redraw with {holder} holding {what} open"))
     for p in shot.get("performances") or []:
-        if p.get("entity_id") not in frame_ids:
+        if p.get("entity_id") not in frame_ids or (no_expression and p.get("entity_id") in no_expression):  # C-01
             continue
         nuance = p.get("start_nuance") or p.get("nuance")
         if not nuance:
@@ -3726,6 +3732,7 @@ def clip_checklist_v2(
     lasting: bool = False,
     abilities: bool = False,
     sheet_look: bool = False,
+    no_expression: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """``rc3_visual_qa.clip_checklist`` for a stamped graph (SA-P4 P4-F.b; QFB-1), served as the ``clip_checklist``
     reader only after an explicit ``register_readers()`` call (F.b-2). v1's signature, flags, building blocks and
@@ -3837,7 +3844,7 @@ def clip_checklist_v2(
                 items.append(vq._item("opening", vq.SOFT, f"At the end of the clip, is {holder_then} holding {what} open?",
                                       "no", f"regenerate; {holder_then} lets go of {what} during the shot"))
     for p in shot.get("performances") or []:
-        if p.get("entity_id") not in cast:
+        if p.get("entity_id") not in cast or (no_expression and p.get("entity_id") in no_expression):  # C-01
             continue
         nuance = p.get("end_nuance") or p.get("nuance")
         if not nuance:
