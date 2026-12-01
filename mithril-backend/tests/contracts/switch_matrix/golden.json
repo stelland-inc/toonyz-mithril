@@ -3225,6 +3225,14 @@
    },
    "with": {}
   },
+  "rc3_correction_signals_enabled": {
+   "changed": {},
+   "refused": null,
+   "set": {
+    "rc3_correction_signals_enabled": true
+   },
+   "with": {}
+  },
   "rc3_dialogue_1030_enabled": {
    "changed": {},
    "refused": null,
@@ -4822,6 +4830,14 @@
    "refused": null,
    "set": {
     "rc3_series_voices_enabled": true
+   },
+   "with": {}
+  },
+  "rc3_sheet_edit_redraw_enabled": {
+   "changed": {},
+   "refused": null,
+   "set": {
+    "rc3_sheet_edit_redraw_enabled": true
    },
    "with": {}
   },

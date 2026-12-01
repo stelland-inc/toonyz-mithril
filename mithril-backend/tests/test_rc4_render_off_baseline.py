@@ -44,7 +44,10 @@ def _norm(x):
     if isinstance(x, (bytes, bytearray)):
         return "bytes:" + hashlib.sha256(bytes(x)).hexdigest()
     if isinstance(x, dict):
-        return {str(k): _norm(v) for k, v in sorted(x.items(), key=lambda kv: str(kv[0]))}
+        # ``prompt_version`` (#1071, after the base) only labels the AI call log and is never sent; left out while
+        # unset, so a request the base sent still hashes the same. A set value is kept and would differ.
+        return {str(k): _norm(v) for k, v in sorted(x.items(), key=lambda kv: str(kv[0]))
+                if not (k == "prompt_version" and v is None)}
     if isinstance(x, (list, tuple)):
         return [_norm(v) for v in x]
     if isinstance(x, (str, int, float, bool)) or x is None:
