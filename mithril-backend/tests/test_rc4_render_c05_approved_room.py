@@ -18,7 +18,7 @@ from app.core import rc3_approved_room_text as text
 from app.core import rc3_bible_room_records as rooms
 from app.core import rc3_places
 from app.services import rc3_approved_rooms as service
-from tests.test_rc3_bible_room_records import APPROVERS, AT, LATER, OWNER, TEXTS, _add, _set
+from tests.test_rc3_bible_room_records import APPROVERS, AT, LATER, OWNER, REF, TEXTS, _add, _set
 from tests.test_rc4_render_off_baseline import FIXTURE_PNG
 
 SWITCH = "rc4_approved_room_text_enabled"
@@ -56,8 +56,7 @@ def _history():
                            decisions=len(history["decisions"]), by="read:view_e", at=LATER, reason="a picture read",
                            texts=TEXTS)["history"]
     return rooms.approve(history, version=history["head"]["pending"], decisions=len(history["decisions"]), by=OWNER,
-                         at=LATER, reason="checked wall by wall", approvers=APPROVERS,
-                         identity_verified=False)["history"]
+                         at=LATER, reason="checked wall by wall", approvers=APPROVERS, session_ref=REF)["history"]
 
 
 K4 = rooms.approved_room(_history(), root="projects/p1")
