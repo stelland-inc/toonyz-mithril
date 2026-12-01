@@ -1263,6 +1263,13 @@ class Settings(BaseSettings):
     # provider 06 runs unchanged. Not first-frame mode: clips are still rendered from their references. The blocks
     # half of D9 waits for SC-2.
     rc4_video_request_keyframes_enabled: bool = False
+    # C-05 (S3-309, S3-305; decision CD-36, option A): with rc3_place_sets_enabled and rc3_room_rules_enabled also on, a
+    # keyframe's SET block comes from the approved room of its background (contract K-4), wall by wall: the objects of
+    # the wall the camera faces, of each side wall and (by name) behind the camera, with their looks, thirds, mounts and
+    # count constraints; and its clip is sent the same block (W-3). The room is found through one resolver seam
+    # (app/services/rc3_approved_rooms.room_key_for), which returns None until Stream B's K-4b lands, so the requests
+    # stay byte-identical. A room not approved, or whose walls do not follow the Background Bible's, keeps today's text.
+    rc4_approved_room_text_enabled: bool = False
 
     # --- Stream F1 · CEO Feature 1, adaptation fidelity (master plan 2026-11-27 §2, §3). Append-only; every switch off
     # by default, and off leaves the stored data byte-identical (snapshot in tests/test_rc3_adaptation_rules.py). ------

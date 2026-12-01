@@ -55,6 +55,7 @@ UNUSABLE = (
     {"schema": "rc4.room_record.read.v1", "state": "approved", "roomKey": "room_l1", "version": 1,
      "wallConvention": "room_own", "walls": {w: {"objects": []} for w in "NESW"}, "unplaced": []},
     "not a read",
+    RuntimeError("the room store is down"),  # the seam raises
 )
 
 
@@ -70,8 +71,9 @@ def _check(key: str, value) -> None:
     assert digest == json.loads(GOLDEN.read_text())["requests"][key], key
 
 
-def _mode(monkeypatch, settings, mode: str) -> list:
-    """Sets the C-05 switch for ``mode``; returns the list the seam appends its calls to (empty for ``off``)."""
+def _mode(monkeypatch, settings, mode: str, pick: int = 0) -> list:
+    """Sets the C-05 switch for ``mode``; returns the list the seam appends its calls to (empty for ``off``). In
+    ``unusable`` the seam answers ``UNUSABLE[pick]`` (raising it when it is an exception)."""
     calls: list = []
     if SWITCH not in type(settings).model_fields:  # the base: only ``off`` exists
         if mode != "off":
@@ -83,13 +85,15 @@ def _mode(monkeypatch, settings, mode: str) -> list:
     from app.services import rc3_approved_rooms
 
     shipped = rc3_approved_rooms.room_key_for
-    reads = iter(UNUSABLE * 4)
+    read = UNUSABLE[pick % len(UNUSABLE)]
 
     async def seam(project_id, background):
         calls.append((project_id, dict(background)))
         if mode == "seam":
             return await shipped(project_id, background)
-        return next(reads)
+        if isinstance(read, Exception):
+            raise read
+        return read
 
     monkeypatch.setattr(rc3_approved_rooms, "room_key_for", seam)
     return calls
@@ -155,7 +159,7 @@ async def test_keyframe_room_text_equals_the_base(monkeypatch, place, room, came
     monkeypatch.setattr(handler.rc3_shot_spec, "validate",
                         lambda spec, asset_ids, sources: {"assetIds": list(asset_ids), "missing": [], "added": [],
                                                           "dropped": []})
-    calls = _mode(monkeypatch, handler.settings, mode)
+    calls = _mode(monkeypatch, handler.settings, mode, FRAMES.index((place, room, camera)))
 
     result = await handler.process_rc3_frame("frame-1")
     assert result["status"] == "completed"
@@ -168,6 +172,10 @@ async def test_keyframe_room_text_equals_the_base(monkeypatch, place, room, came
     assert bool(calls) == (mode != "off" and place and room), key
     if mode == "seam":
         assert "approvedRoom" not in frame, key  # the seam's None leaves no trace
+        assert calls == [] or calls == [("proj-1", {**state.runs.direction["assetSources"]["BG:L1"], "assetId": "BG:L1"})]
+    if mode == "unusable" and calls:
+        assert frame["approvedRoom"]["assetId"] == "BG:L1" and frame["approvedRoom"]["refused"], key
+        assert "roomKey" not in frame["approvedRoom"], key
 
 
 def _keyframe(kind: str) -> dict:
