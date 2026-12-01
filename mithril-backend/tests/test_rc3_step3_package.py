@@ -18,6 +18,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.config import Settings
+from app.core import rc3_step3_approvers as A
 from app.core import rc3_step3_facts as facts
 from app.core import rc3_step3_link_plan as L
 from app.core import rc3_step3_package as K
@@ -33,7 +34,14 @@ from tests.test_rc3_step3_store_plan import OWNER, PROJECT, SCRIPT
 APP = Path(__file__).resolve().parents[1] / "app"
 TEXT = ["하윤이 교복을 입고 학교에 갔다.", "하윤은 비옷을 입었다.", "사람들이 광장에 모였다.", "얼굴이 그림자에 가렸다."]
 PARAGRAPHS = [{"id": f"P{i + 1:04d}", "text": t} for i, t in enumerate(TEXT)]
-ON = SimpleNamespace(rc3_step3_foundation_enabled=True, rc3_step3_records_enabled=True)
+ON = SimpleNamespace(rc3_step3_foundation_enabled=True, rc3_step3_records_enabled=True,
+                     rc3_step3_records_projects=frozenset({"p1"}))
+FROZEN = "IvPqLgt2BOLTYtxQHMAu"
+
+
+def settings_of(foundation=True, records_on=True, projects="p1"):
+    return Settings(_env_file=None, rc3_step3_foundation_enabled=foundation, rc3_step3_records_enabled=records_on,
+                    rc3_step3_records_projects_csv=projects)
 
 
 def moment(n):
@@ -514,7 +522,7 @@ def test_the_package_module_reads_no_client_writes_nothing_and_has_no_clock():
             imported |= {alias.name for alias in node.names}
         elif isinstance(node, ast.ImportFrom):
             imported |= {f"{node.module}.{alias.name}" for alias in node.names}
-    assert imported == {"__future__.annotations", "asyncio", "copy", "hashlib", "json", "typing.Any",
+    assert imported == {"__future__.annotations", "asyncio", "copy", "hashlib", "json", "typing.Any", "app.core.rc3_step3_access",
                         "app.core.rc3_step3_facts", "app.core.rc3_step3_records", "app.core.rc3_step3_versions",
                         "app.config.get_settings"}
     called = {n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "") for n in ast.walk(tree)
@@ -544,7 +552,7 @@ class Spy:
 @pytest.mark.parametrize(("foundation", "records_on"), [(False, False), (False, True), (True, False)])
 def test_with_the_switch_off_nothing_is_read_and_no_package_is_made(ep, foundation, records_on):
     spy = Spy(ep.store)
-    settings = Settings(_env_file=None, rc3_step3_foundation_enabled=foundation, rc3_step3_records_enabled=records_on)
+    settings = settings_of(foundation, records_on)
     for call in (K.build_for_episode(spy, PROJECT, script={"scenes": []}, paragraphs=[], settings=settings),
                  K.records_changed_since(spy, PROJECT, ep.package(), script={"scenes": []}, paragraphs=[],
                                          settings=settings)):
@@ -556,7 +564,7 @@ def test_with_the_switch_off_nothing_is_read_and_no_package_is_made(ep, foundati
 
 def test_with_the_switch_on_the_package_is_read_once_from_the_root_it_is_given(ep):
     spy = Spy(ep.store)
-    settings = Settings(_env_file=None, rc3_step3_foundation_enabled=True, rc3_step3_records_enabled=True)
+    settings = settings_of()
     package = run(K.build_for_episode(spy, PROJECT, script={"scenes": [scene("S1", "C_HAYUN", "C_MIRA", refs=["P0001"])]},
                                       paragraphs=PARAGRAPHS, settings=settings))
     assert spy.calls == [PROJECT] and package == ep.package()
@@ -569,22 +577,78 @@ def test_by_default_the_servers_switch_is_read_and_is_off(ep, monkeypatch):
     monkeypatch.setattr(config, "get_settings", lambda: Settings(_env_file=None))
     with pytest.raises(K.PackageError):
         run(K.build_for_episode(spy, PROJECT, script={"scenes": []}, paragraphs=[]))
-    monkeypatch.setattr(config, "get_settings", lambda: Settings(
-        _env_file=None, rc3_step3_foundation_enabled=True, rc3_step3_records_enabled=True))
+    monkeypatch.setattr(config, "get_settings", lambda: settings_of(projects=""))  # on, but no project opted in
+    with pytest.raises(K.PackageError) as caught:
+        run(K.build_for_episode(spy, PROJECT, script={"scenes": []}, paragraphs=[]))
+    assert caught.value.code == K.NOT_OPTED_IN and spy.calls == []
+    monkeypatch.setattr(config, "get_settings", lambda: settings_of())
     assert run(K.build_for_episode(spy, PROJECT, script={"scenes": []}, paragraphs=[]))["schema"] == K.SCHEMA
     assert spy.calls == [PROJECT]
     assert Settings.model_fields["rc3_step3_records_enabled"].default is False
 
 
-@pytest.mark.parametrize(("foundation", "records_on"), [(False, False), (False, True), (True, False), (True, True)])
-def test_the_switch_is_the_record_routes_own_rule(monkeypatch, foundation, records_on):
+@pytest.mark.parametrize(("root", "projects"), [
+    (PROJECT, ""), (PROJECT, "p2"), (PROJECT, " p11 , p "), (f"projects/{FROZEN}", FROZEN), (f"projects/{FROZEN}", f"p1,{FROZEN}"),
+    ("series/s1", "s1"), ("projects/p1/x", "p1/x"), ("p1", "p1"), (None, "p1")])
+def test_a_project_that_is_not_opted_in_or_is_the_frozen_one_is_never_read(ep, root, projects):
+    spy = Spy(ep.store)
+    for call in (K.build_for_episode(spy, root, script={"scenes": []}, paragraphs=[], settings=settings_of(projects=projects)),
+                 K.records_changed_since(spy, root, ep.package(), script={"scenes": []}, paragraphs=[],
+                                         settings=settings_of(projects=projects))):
+        with pytest.raises(K.PackageError) as caught:
+            run(call)
+        assert caught.value.code == K.NOT_OPTED_IN
+    assert spy.calls == []
+
+
+def test_a_project_opted_out_after_its_records_were_approved_is_no_longer_read(ep):
+    spy = Spy(ep.store)
+    script = {"scenes": [scene("S1", "C_HAYUN")]}
+    earlier = run(K.build_for_episode(spy, PROJECT, script=script, paragraphs=PARAGRAPHS, settings=settings_of()))
+    assert earlier["entries"] and spy.calls == [PROJECT]
+    with pytest.raises(K.PackageError) as caught:
+        run(K.records_changed_since(spy, PROJECT, earlier, script=script, paragraphs=PARAGRAPHS,
+                                    settings=settings_of(projects="p2")))
+    assert caught.value.code == K.NOT_OPTED_IN and spy.calls == [PROJECT]
+
+
+GATE_CASES = [(f, r, projects, pid) for f in (False, True) for r in (False, True)
+              for projects in ("", "p1", "p2", f"p1,{FROZEN}", FROZEN) for pid in ("p1", FROZEN, "p2")]
+
+
+@pytest.mark.parametrize(("foundation", "records_on", "projects", "project_id"), GATE_CASES)
+def test_the_package_reads_exactly_when_the_record_routes_would(ep, monkeypatch, foundation, records_on, projects,
+                                                               project_id):
+    """The full gate before any read: the switch and Question C, the routes' ``enabled() and opted_in()`` (H1)."""
     import app.config as config
     from app.api.routes import rc3_step3_records as routes
 
-    settings = Settings(_env_file=None, rc3_step3_foundation_enabled=foundation, rc3_step3_records_enabled=records_on)
+    settings = settings_of(foundation, records_on, projects)
     monkeypatch.setattr(config, "get_settings", lambda: settings)
-    monkeypatch.setattr(routes, "get_settings", lambda: settings, raising=False)
-    assert K.enabled(settings) is routes.enabled() is (foundation and records_on)
+    monkeypatch.setattr(routes, "get_settings", lambda: settings)
+    routes_would = routes.enabled() and routes.opted_in(project_id)
+    spy = Spy(ep.store)
+    try:
+        run(K.build_for_episode(spy, f"projects/{project_id}", script={"scenes": []}, paragraphs=[], settings=settings))
+        read = True
+    except K.PackageError as err:
+        assert err.code == (K.OFF if not (foundation and records_on) else K.NOT_OPTED_IN)
+        read = False
+    except P.PlanError:  # the gate let it through and the store refused the project (not in the test's documents)
+        read = True
+    assert read is routes_would and spy.calls == ([f"projects/{project_id}"] if routes_would else [])
+
+
+def test_the_routes_and_the_package_share_one_rule():
+    from app.api.routes import rc3_step3_records as routes
+    from app.core import rc3_step3_access as access
+
+    assert routes.FROZEN_PROJECTS is access.FROZEN_PROJECTS == frozenset({FROZEN})
+    source = (APP / "api" / "routes" / "rc3_step3_records.py").read_text(encoding="utf-8")
+    package = (APP / "core" / "rc3_step3_package.py").read_text(encoding="utf-8")
+    for text in (source, package):
+        assert "rc3_step3_records_projects" not in text and "FROZEN_PROJECTS = frozenset" not in text
+    assert "access.enabled(" in package and "access.opted_in(" in package
 
 
 def test_nothing_in_the_app_calls_the_package_yet():
@@ -666,14 +730,24 @@ def test_the_read_names_what_it_cannot_read_and_hands_out_nothing_it_shares(ep):
     assert P.history_of(episode_read.records[ep.key("C_HAYUN")])["head"]["recordKey"] == ep.key("C_HAYUN")
 
 
+def marked(meta):
+    return {"decisions": [{"doc": {"kind": "create", "version": 1}, "meta": {"rules": 1, "identity": "anything"}},
+                          {"doc": {"kind": "approve", "version": 1}, "meta": meta},
+                          {"doc": {"kind": "discard", "version": 2}, "meta": {"rules": 1, "identity": "unverified"}}]}
+
+
 @pytest.mark.parametrize(("meta", "mark"), [
-    ({"rules": 1, "identity": "unverified", "session": REF}, "unverified"), ({"rules": 1, "session": REF}, None),
-    ({"rules": 1, "identity": 7}, None), ({"rules": 1, "identity": "verified"}, "verified")])
-def test_the_mark_of_an_approval_is_read_as_stored_and_only_a_word_counts(meta, mark):
-    stored = {"decisions": [{"doc": {"kind": "create", "version": 1}, "meta": {"rules": 1}},
-                            {"doc": {"kind": "approve", "version": 1}, "meta": meta},
-                            {"doc": {"kind": "discard", "version": 2}, "meta": {"rules": 1, "identity": "unverified"}}]}
-    assert S.approval_marks(stored) == {1: mark}
+    ({"rules": 1, "identity": A.IDENTITY, "session": REF}, A.IDENTITY), ({"rules": 1, "session": REF}, None),
+    ({"rules": 1, "identity": None}, None)])
+def test_the_mark_of_an_approval_is_the_approver_rules_own_or_none(meta, mark):
+    assert S.approval_marks(marked(meta)) == {1: mark}
+
+
+@pytest.mark.parametrize("identity", ["verified", "", "Unverified", "unverified ", 7, True, ["unverified"], {}])
+def test_a_mark_the_approver_rule_never_writes_is_refused(identity):
+    with pytest.raises(P.PlanError) as caught:
+        S.approval_marks(marked({"rules": 1, "identity": identity}))
+    assert caught.value.code == "STORED"
 
 
 def test_the_read_runs_off_the_event_loop(ep, monkeypatch):
@@ -767,13 +841,16 @@ def test_the_approval_of_the_approved_version_itself_needs_its_mark(ep):
     assert reasons(ep.package(), hayun) == [(hayun, None, None, None, K.NO_MARK)]
 
 
-def test_an_entry_names_each_identity_mark_once_in_order(ep):
+def test_an_approval_with_a_mark_the_rule_never_writes_makes_its_record_unreadable(ep):
     ep.change("C_HAYUN", add_state("st_rain", ep.age("C_HAYUN")))
     ep.approve("C_HAYUN")  # version 2 carries version 1's parts and its own
     hayun = ep.key("C_HAYUN")
+    assert ep.package()["entries"][hayun]["identities"] == [A.IDENTITY]
     path = P.decision_path(PROJECT, hayun, ep.history(hayun)["head"]["decisions"])
-    ep.client.docs[path] = {**ep.client.docs[path], "meta": {**ep.client.docs[path]["meta"], "identity": "a-mark"}}
-    assert ep.package()["entries"][hayun]["identities"] == ["a-mark", "unverified"]
+    ep.client.docs[path] = {**ep.client.docs[path], "meta": {**ep.client.docs[path]["meta"], "identity": "verified"}}
+    read = ep.read()
+    assert hayun in read.unreadable and hayun not in read.histories and hayun not in read.marks
+    assert reasons(ep.package(), hayun) == [(hayun, None, None, None, K.UNREADABLE)]
 
 
 def test_a_member_made_in_step3_appears_where_its_paragraphs_are_cited(ep):
@@ -805,3 +882,53 @@ def test_what_the_store_hands_the_package_cannot_be_changed_in_place(ep):
     read = ep.read()
     with pytest.raises(dataclasses.FrozenInstanceError):
         read.links = {}
+
+
+# --- review M1: a changed moment is a changed record ------------------------------------------------------------------
+
+
+def moments_ep(ep):
+    ep.change("C_HAYUN", add_state("st_rain", ep.age("C_HAYUN")), add_rule("vis_shadow"))
+    ep.approve("C_HAYUN")
+    return {"scenes": [scene("S1", "C_HAYUN", refs=["P0002"]), scene("S2", "C_HAYUN", refs=["P0004"])]}
+
+
+@pytest.mark.parametrize(("before", "after"), [
+    ({}, {"stateMoments": {"st_rain": [moment(2)]}}),                                     # a state moment added
+    ({"stateMoments": {"st_rain": [moment(2)]}}, {}),                                     # removed
+    ({}, {"visibilityMoments": {"vis_shadow": [moment(4)]}}),                             # a rule moment added
+    ({"visibilityMoments": {"vis_shadow": [moment(4)]}}, {}),                             # removed
+    ({"stateMoments": {"st_rain": [moment(2)]}}, {"stateMoments": {"st_rain": [moment(4)]}}),  # moved to another scene
+])
+def test_a_changed_moment_names_its_record(ep, before, after):
+    script = moments_ep(ep)
+    empty = {"stateMoments": {}, "visibilityMoments": {}}
+    ep.put_link("C_HAYUN", **{**empty, **before})
+    earlier = ep.package(script)
+    ep.put_link("C_HAYUN", **{**empty, **after})
+    newer = ep.package(script)
+    assert newer["digest"] != earlier["digest"]
+    assert K.changed_records(earlier, newer) == [ep.key("C_HAYUN")]
+    assert K.changed_records(newer, newer) == [] and K.changed_records(earlier, earlier) == []
+
+
+def test_a_moment_on_a_paragraph_no_scene_cites_changes_nothing(ep):
+    script = moments_ep(ep)
+    earlier = ep.package(script)
+    ep.put_link("C_HAYUN", stateMoments={"st_rain": [moment(3)]})
+    newer = ep.package(script)
+    assert newer["digest"] == earlier["digest"] and K.changed_records(earlier, newer) == []
+
+
+def test_an_appears_in_change_names_its_record(ep):
+    age = ep.age("C_HAYUN")
+    ep.put_link("C_HAYUN", ids=[*ep.link("C_HAYUN")["ids"], {"id": "X_HAYUN_BACK", "stateKey": age, "from": "step3",
+                                                                "by": OWNER}])
+    guard = ep.client.docs[L.guard_path(PROJECT)]
+    ep.client.docs[L.guard_path(PROJECT)] = {**guard, "doc": {**guard["doc"], "ids": {
+        **guard["doc"]["ids"], "X_HAYUN_BACK": ep.key("C_HAYUN")}}}
+    script = {"scenes": [scene("S1", "C_MIRA", refs=["P0003"])]}
+    earlier = ep.package(script)
+    ep.put_link("C_HAYUN", appearsIn=[moment(3)])
+    newer = ep.package(script)
+    assert K.changed_records(earlier, newer) == [ep.key("C_HAYUN")]

@@ -834,12 +834,15 @@ class PackageRead:
 
 def approval_marks(stored: dict[str, Any]) -> dict[int, str | None]:
     """The identity mark of each approve entry of a record whose documents ``history_of`` has read, by the version it
-    approved; None where an entry carries none."""
+    approved; None where an entry carries none. A mark the approver rule never writes (``approvers.IDENTITY`` is the only
+    one) is refused (``STORED``): the record is then unreadable, never trusted (A-19 review L2)."""
     out: dict[int, str | None] = {}
     for entry in stored["decisions"]:
         if entry["doc"].get("kind") == versions.APPROVE:
             identity = entry["meta"].get("identity")
-            out[entry["doc"].get("version")] = identity if isinstance(identity, str) else None
+            if identity is not None and identity != approvers.IDENTITY:
+                raise planner.PlanError("STORED", "an approval carries a mark the approver rule does not write")
+            out[entry["doc"].get("version")] = identity
     return out
 
 
@@ -851,11 +854,11 @@ def package_read_of(read: EpisodeRead) -> PackageRead:
     unreadable: set[str] = set()
     for key, stored in read.records.items():
         try:
-            histories[key] = planner.history_of(stored)
+            history, marks[key] = planner.history_of(stored), approval_marks(stored)
         except planner.PlanError:
             unreadable.add(key)
             continue
-        marks[key] = approval_marks(stored)
+        histories[key] = history
     return PackageRead(copy.deepcopy(read.episode.links), copy.deepcopy(histories), frozenset(unreadable), marks)
 
 

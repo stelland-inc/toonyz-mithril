@@ -24,7 +24,8 @@ The Step 3 proposal (revision 3, 2026-11-22), sections 5.11, 5.12, 9.4 and 10.5;
 
 **Approved only, fail closed.** A record counts only when all of this holds; otherwise it has no entry, its IDs stand in
 the lookup as not approved, and ``notApproved`` names it with the first reason that holds, in this order:
-``UNREADABLE`` (its documents are not as the store writes them), ``MISSING`` (no record of its key in the project),
+``UNREADABLE`` (its documents are not as the store writes them, or an approval carries a mark the approver rule never
+writes; a document at an address it does not belong to, or a link the store would not write, refuses the whole read), ``MISSING`` (no record of its key in the project),
 ``SERIES`` (the link carries a series confirmation: series records are not read here, Q13), ``HISTORY`` (its history does
 not hold: ``rc3_step3_versions.history_errors``, which ``approved`` requires of a package), ``LINK`` (the link does not fit
 the record as it stands now: ``rc3_step3_records.link_errors``), ``NOT_APPROVED`` (no approved version), ``NO_MARK`` (an
@@ -44,9 +45,17 @@ The gate (S3-110) is not here: what is not approved is listed, never let in.
 **A later change.** A package is a value: a change to a record never changes one. ``changed_records`` says which records
 of an earlier package a newer one sees differently (the direction is then "not current", E-04's to mark).
 
-**Switch.** ``build_for_episode`` and ``records_changed_since`` read only with the Step 3 records switch on, together with
-the foundation switch (the routes' own rule); otherwise they refuse (``OFF``) before anything is read. Both stay off
-everywhere until the A-09 rules are deployed (G-5, SA-4). Nothing calls them yet: the call site at direction time is E-03.
+**Switch and opt-in.** ``build_for_episode`` and ``records_changed_since`` read only when the K-2 routes would: the one
+shared rule ``rc3_step3_access`` (A-19 review H1). The Step 3 records switch, together with the foundation switch, or they
+refuse ``OFF``; then the project must be on the server's opt-in list and never the frozen evidence project (Question C,
+conditions 3, 7 and 9), or they refuse ``NOT_OPTED_IN``. Both refusals come before anything is read. The switches stay off
+everywhere until the A-09 rules are deployed (G-5, SA-4). Nothing calls them yet: the call site at direction time is E-03,
+which also checks the person (C2).
+
+**Off the event loop.** ``build`` runs in the default executor (``asyncio.to_thread``), not in the store's planning
+threads: this module may not import the store (the store's users are pinned to the K-2 routes by a test), and its one
+planned caller (E-03) is the direction worker, not the API's event loop. Like the store's planning, a build is not
+bounded in time (it replays each linked record's history once).
 
 Pure but for those two: no provider, no clock, no Firestore client of its own (the store is given), no write.
 """
@@ -59,6 +68,7 @@ import hashlib
 import json
 from typing import Any
 
+from app.core import rc3_step3_access as access
 from app.core import rc3_step3_facts as facts
 from app.core import rc3_step3_records as records
 from app.core import rc3_step3_versions as versions
@@ -72,6 +82,7 @@ STATE_NOT_APPROVED, RULE_NOT_APPROVED = "STATE_NOT_APPROVED", "RULE_NOT_APPROVED
 MOMENT_NOT_FOUND, NO_RECORD = "MOMENT_NOT_FOUND", "NO_RECORD"
 
 OFF = "OFF"  # the switch is off: nothing was read
+NOT_OPTED_IN = "NOT_OPTED_IN"  # the project is not opted in, or is the frozen evidence project: nothing was read
 SCRIPT = "SCRIPT"  # a script the package cannot be built from
 PARAGRAPHS = "PARAGRAPHS"  # paragraphs the package cannot be built from
 
@@ -82,16 +93,11 @@ _ALWAYS = ("always", "until_reveal")  # a rule not tied to paragraphs: it applie
 
 
 class PackageError(ValueError):
-    """A package that is not built. ``code``: ``OFF``, ``SCRIPT`` or ``PARAGRAPHS``."""
+    """A package that is not built. ``code``: ``OFF``, ``NOT_OPTED_IN``, ``SCRIPT`` or ``PARAGRAPHS``."""
 
     def __init__(self, code: str, message: str):
         super().__init__(f"{code}: {message}")
         self.code = code
-
-
-def enabled(settings: Any) -> bool:
-    """The Step 3 records switch, which counts only together with the foundation switch (the K-2 routes' rule)."""
-    return bool(settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled)
 
 
 # --- what the package is given -----------------------------------------------------------------------------------------
@@ -339,28 +345,38 @@ def digest(package: dict[str, Any]) -> str:
 
 
 def _view(package: dict[str, Any], key: str) -> Any:
-    """All a package says of one record: its entry, the IDs that stand for it and what was left out of it."""
+    """All a package says of one record: its entry, the IDs that stand for it, what was left out of it, and where it is
+    in each scene's cast with the states and rules that apply there (so a changed moment is seen)."""
     return (package["entries"].get(key),
             sorted((i, v["stateKey"], v["approved"]) for i, v in package["lookup"].items() if v["recordKey"] == key),
-            [m for m in package["notApproved"] if m["recordKey"] == key])
+            [m for m in package["notApproved"] if m["recordKey"] == key],
+            [(scene_id, member) for scene_id, scene in package["scenes"].items() for member in scene["cast"]
+             if member["recordKey"] == key])
 
 
 def changed_records(earlier: dict[str, Any], newer: dict[str, Any]) -> list[str]:
     """The record keys a newer package of the same episode sees differently from an earlier one: a new approved version, a
-    record that no longer counts or now counts, a changed link. [] when nothing changed; then the direction built on the
-    earlier one is still current."""
+    record that no longer counts or now counts, a changed link (its IDs, or moments that change a scene's cast, states or
+    rules). [] when nothing changed; then the direction built on the earlier one is still current."""
     keys = {*earlier["entries"], *newer["entries"],
             *(v["recordKey"] for p in (earlier, newer) for v in p["lookup"].values()),
-            *(m["recordKey"] for p in (earlier, newer) for m in p["notApproved"] if m["recordKey"] is not None)}
+            *(m["recordKey"] for p in (earlier, newer) for m in p["notApproved"] if m["recordKey"] is not None),
+            *(m["recordKey"] for p in (earlier, newer) for scene in p["scenes"].values() for m in scene["cast"]
+              if m["recordKey"] is not None)}
     return sorted(k for k in keys if _view(earlier, k) != _view(newer, k))
 
 
 # --- through the store, behind the switch ----------------------------------------------------------------------------
 
 
-def _require_on(settings: Any) -> None:
-    if not enabled(settings):
+def _require_open(settings: Any, root: Any) -> str:
+    """The project of ``root``, once the shared rule allows it to be read (``rc3_step3_access``); refused before any read."""
+    if not access.enabled(settings):
         raise PackageError(OFF, "the Step 3 records switch is off: nothing is read")
+    project_id = root.split("/", 1)[1] if isinstance(root, str) and root.startswith("projects/") else None
+    if not access.opted_in(project_id, settings):
+        raise PackageError(NOT_OPTED_IN, "the project is not opted in: nothing is read")
+    return project_id
 
 
 def _settings(settings: Any) -> Any:
@@ -373,17 +389,17 @@ def _settings(settings: Any) -> Any:
 
 async def build_for_episode(store: Any, root: str, *, script: Any, paragraphs: Any, settings: Any = None) -> dict[str, Any]:
     """The package of the episode at ``root`` (``projects/{id}``, set by the server), read through the store in one
-    read-only transaction and built off the event loop. Refused (``OFF``) before anything is read while the switch is
-    off; a refused read is the store's (``PlanError``)."""
-    _require_on(_settings(settings))
+    read-only transaction and built off the event loop. Refused before anything is read while the switch is off (``OFF``)
+    or the project is not opted in (``NOT_OPTED_IN``); a refused read is the store's (``PlanError``)."""
+    project_id = _require_open(_settings(settings), root)
     script, paragraphs = copy.deepcopy(script), copy.deepcopy(paragraphs)
     read = await store.read_for_package(root)
-    return await asyncio.to_thread(build, read, episode=root.split("/")[1], script=script, paragraphs=paragraphs)
+    return await asyncio.to_thread(build, read, episode=project_id, script=script, paragraphs=paragraphs)
 
 
 async def records_changed_since(store: Any, root: str, package: dict[str, Any], *, script: Any, paragraphs: Any,
                                 settings: Any = None) -> list[str]:
     """The records that changed since ``package`` was built (``changed_records`` of it and a package built now from the
-    same script and paragraphs). Behind the switch, as ``build_for_episode``."""
+    same script and paragraphs). Behind the switch and the opt-in, as ``build_for_episode``."""
     newer = await build_for_episode(store, root, script=script, paragraphs=paragraphs, settings=settings)
     return changed_records(package, newer)
