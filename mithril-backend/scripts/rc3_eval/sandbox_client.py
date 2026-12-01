@@ -50,6 +50,29 @@ class RunTimeoutError(RuntimeError):
     """The run did not finish within the time limit (N4)."""
 
 
+class InputMismatchError(RuntimeError):
+    """The run was made from other inputs than the case's (N7): ``differs`` names which."""
+
+    def __init__(self, run_id: str, differs: list[str]):
+        super().__init__(f"run {run_id} input mismatch: {', '.join(differs)}")
+        self.run_id = run_id
+        self.differs = differs
+
+
+def input_mismatch(case: Case, run: dict[str, Any]) -> list[str]:
+    """What differs between the run's inputs and the case's (N7): ``paragraph_split`` and/or ``glossary``.
+
+    The backend picks the split from its own setting, not from the request, so a case can only check it afterwards.
+    """
+    source = run.get("source") or {}
+    differs = []
+    if source.get("paragraphSplit") != case.paragraph_split:
+        differs.append(f"paragraph_split (run {source.get('paragraphSplit')!r}, case {case.paragraph_split!r})")
+    if source.get("glossaryDigest") != case.glossary_digest:
+        differs.append("glossary (run's glossaryDigest differs from the case's)")
+    return differs
+
+
 def _load_state() -> dict[str, Any]:
     if PROJECTS_FILE.exists():
         return json.loads(PROJECTS_FILE.read_text(encoding="utf-8"))
@@ -205,9 +228,11 @@ class SandboxClient:
                     raise RunFailedError(status, _reason(run))
             else:
                 job = await self._call("GET", f"/rc3-script-jobs/{run_id}/status")
-                if job.get("status") == "failed":
+                if job.get("status") in ("failed", "cancelled"):
                     error = job.get("error") or {}
-                    raise RunFailedError("failed", str(error.get("message") or error or "job failed before a run began"))
+                    raise RunFailedError(
+                        job["status"], str(error.get("message") or error or f"job {job['status']} before a run began")
+                    )
             if time.monotonic() >= deadline:
                 raise RunTimeoutError(f"run {run_id} not ready after {timeout:.0f}s")
             await asyncio.sleep(poll)
@@ -231,8 +256,13 @@ class SandboxClient:
         priming = entry.get("priming") or {}
         if priming.get("text_digest") != text_digest or priming.get("glossary_digest") != case.glossary_digest:
             run_id = await self.submit(project_id, case)
-            await self.wait(project_id, run_id)
-            priming = {"text_digest": text_digest, "glossary_digest": case.glossary_digest, "run_id": run_id}
+            run = await self.wait(project_id, run_id)
+            # A contract saved against a run cut into other paragraphs would point its refs at the wrong text, and
+            # the backend would stamp it all the same. Stop here, before anything is recorded as primed.
+            differs = input_mismatch(case, run)
+            if differs:
+                raise InputMismatchError(run_id, differs)
+            priming ={"text_digest": text_digest, "glossary_digest": case.glossary_digest, "run_id": run_id}
             entry["priming"] = priming
             entry.pop("contract_digest", None)  # a new text is a new story for the contract
             _save_state(self.state)
@@ -242,7 +272,7 @@ class SandboxClient:
         ids = {p["id"] for p in case.paragraphs}
         digest = rc3_fidelity.clean_contract(payload, ids)["digest"]
         if entry.get("contract_digest") != digest:
-            await self._call(
+            body = await self._call(
                 "PUT",
                 "/rc3-fidelity",
                 json={
@@ -255,6 +285,14 @@ class SandboxClient:
                     "editor_name": EDITOR_NAME,
                 },
             )
+            # The backend cleans the contract against the priming run's paragraphs and drops refs it doesn't have.
+            # A different digest means it stored something other than the case's contract; don't record it as saved.
+            stored = (body or {}).get("contract") or {}
+            if stored.get("digest") != digest:
+                raise RuntimeError(
+                    f"contract for {case.case_id} stored with digest {stored.get('digest')!r}, expected {digest!r}: "
+                    "the backend dropped part of it (refs not in the priming run's paragraphs?)"
+                )
             entry["contract_digest"] = digest
             _save_state(self.state)
             did["contract_saved"] = digest

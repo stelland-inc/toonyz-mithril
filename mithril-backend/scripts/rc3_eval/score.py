@@ -179,11 +179,16 @@ async def score_questions(case: Case, run: dict[str, Any], judge_model: str) -> 
         for cid, text in must_not
         if (claims.get(cid) or {}).get("says_or_shows") is True
     ]
+    # A claim the answerer left out (or answered without a yes/no) is neither a pass nor a violation; list it.
+    unanswered = [
+        text for cid, text in must_not if not isinstance((claims.get(cid) or {}).get("says_or_shows"), bool)
+    ]
     return {
         "score": sum(GRADE_POINTS[g["grade"]] for g in graded) / len(graded),
         "questions": graded,
-        "must_not_checked": len(must_not),
+        "must_not_checked": len(must_not) - len(unanswered),
         "must_not_violations": violations,
+        "must_not_unanswered": unanswered,
     }
 
 
