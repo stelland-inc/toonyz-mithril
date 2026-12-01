@@ -1,8 +1,7 @@
 # Intent: Every RC3 prompt change is proposed by a person, one at a time, so few variants are ever tried
 
 - **Author:** Rafi Ramadhan
-- **Issue:** (not filed yet; follows intent/1075-rc3-eval-score-is-not-trusted, intent/1076-rc3-eval-case-set-is-too-small,
-  intent/1077-rc3-accepted-rules-are-never-tried and intent/1078-rc3-eval-runs-take-minutes-each)
+- **Issue:** #1079 (follows #1075, #1076, #1077 and #1078)
 - **Type:** improvement
 - **Status:** draft
 - **Date:** 2026-11-30
@@ -144,6 +143,10 @@ An offline optimizer that proposes, tests and ranks changes to 02, and hands the
 - intent/1078-rc3-eval-runs-take-minutes-each: the local runner, templates as arguments, the 01 cache, budgets and parity.
 
 ## Open questions
+
+Settled on 2026-12-01 in [spec.md](spec.md) §6: Q1 the learned-rules block only; Q2 a stronger Gemini model on the
+eval's key; Q3 a 5-generation pilot first; Q4 by #1076 (a promotion costs 2 points); Q5 each line reviewed as a rule
+with its evidence; Q6 no second judge, the blind PD check is the guard. The original questions follow.
 
 - **Q1:** The search space: only the Mithril-owned block, or 02's package text too? Needs the package authors.
 - **Q2:** Which model reflects? The same Gemini model as the writer, a stronger one, or another provider if one is

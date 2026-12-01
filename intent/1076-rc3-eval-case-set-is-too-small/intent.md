@@ -62,7 +62,7 @@ A case set large and varied enough to tune against, split so that one part is ne
    - A change counts as an improvement only if it also improves on held-out, within the measured noise.
    - **One budget for held-out uses.** Every run on held-out counts against one budget for the current held-out
      version, whoever runs it: a #1072 trial decision (intent/1077-rc3-accepted-rules-are-never-tried), an optimizer
-     promotion (intent/rc3-prompt-changes-are-proposed-by-hand), or an explicit look at per-case results. Each use is
+     promotion (intent/1079-rc3-prompt-changes-are-proposed-by-hand), or an explicit look at per-case results. Each use is
      recorded in the experiment log with its reason. Repeated decisions against the same cases slowly tune to them,
      so when the budget is used up, held-out is refreshed: new cases are added on the held-out side, and the old
      held-out cases move to train (and never move back). The held-out version is recorded with every result.
