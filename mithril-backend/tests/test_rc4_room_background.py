@@ -12,6 +12,7 @@ approvals and never hides a candidate; every v1 record reads as ``room_labels`` 
 from __future__ import annotations
 
 import copy
+import datetime
 import logging
 
 import pytest
@@ -71,6 +72,7 @@ def test_a_background_is_its_asset_id_or_its_bare_location_ref(given, ref):
 @pytest.mark.parametrize("given", [
     None, 7, {"assetId": BG}, ["BG:L_KITCHEN"], b"BG:L_KITCHEN", "", "BG:", "CHAR:L_KITCHEN", "ITEM:L_KITCHEN",
     "bg:L_KITCHEN", "BG:L KITCHEN", "BG:" + "x" * 129, "x" * 129, "BG:L_KITCHEN\n", " L_KITCHEN",
+    "BG:CHAR:L_KITCHEN", "BG:BG:L_KITCHEN", "BG:ITEM:L_KITCHEN", "BG:BG:",
 ])
 def test_anything_else_is_not_a_background(given):
     assert lookup.background_ref(given) is None
@@ -94,6 +96,15 @@ def test_a_result_with_no_candidates_has_an_empty_list():
                      "why": "NO_ROOM", "room": None, "candidates": []}
     assert type(found["candidates"]) is list
     assert lookup.result("L_KITCHEN", None, room={}, candidates=("a", "b"))["candidates"] == ["a", "b"]
+
+
+def test_the_kind_prefixes_are_the_render_paths():
+    """Review L-2: a ``BG:`` ref that starts with an asset kind is refused; the kinds are ``rc3_direction``'s."""
+    from app.core import rc3_direction
+
+    assert lookup.KIND_PREFIXES == (rc3_direction.BACKGROUND_PREFIX, rc3_direction.CHARACTER_PREFIX,
+                                    rc3_direction.ITEM_PREFIX)
+    assert lookup.background_ref("BG:CHARx:L1") == "CHARx:L1"  # only the kinds themselves, not words that start so
 
 
 # --- AC-6: the wall convention ----------------------------------------------------------------------------------------
@@ -249,6 +260,34 @@ def test_the_histories_are_left_unchanged_and_the_room_is_a_copy(bible_faced):
     assert pick(histories)["room"]["walls"]["N"]["objects"]
 
 
+# --- AC-10, review M-1: never raises ----------------------------------------------------------------------------------
+
+
+def test_a_record_the_k4_read_cannot_judge_is_a_broken_record(bible_faced, monkeypatch):
+    real = rooms.approved_room
+
+    def approved_room(h, **kwargs):
+        if h is broken:
+            raise TypeError("unhashable type: 'list'")
+        return real(h, **kwargs)
+
+    broken = history("room_odd", ("L_HALL",))
+    monkeypatch.setattr(rooms, "approved_room", approved_room)
+    found = pick({"room_kitchen": history(), "room_odd": broken})
+    assert (found["state"], found["why"], found["room"], found["candidates"]) == (
+        "not_approved", lookup.BROKEN_RECORD, None, ["room_odd"])
+
+
+@pytest.mark.parametrize("approval", [None, "verified", [], {"identity": None}, {}])
+def test_in_production_an_approval_that_is_not_a_verified_record_is_not_verified(bible_faced, monkeypatch,
+                                                                                  approval):
+    read = rooms.approved_room(history(verified=True), root=ROOT)
+    monkeypatch.setattr(rooms, "approved_room", lambda h, **kwargs: {**read, "approval": approval})
+    found = pick({"room_kitchen": history()}, production=True)
+    assert (found["why"], found["room"], found["candidates"]) == (lookup.BEFORE_VERIFIED, None, ["room_kitchen"])
+    assert pick({"room_kitchen": history()}, production=False)["state"] == "approved"
+
+
 # --- the store read (app.services.rc4_room_background) ---------------------------------------------------------------
 
 
@@ -263,7 +302,7 @@ class ReadOnlyFirestore:
         return _Only(self._db.document(path), {"get", "id", "path"})
 
     def collection(self, path):
-        return _Only(self._db.collection(path), {"stream", "where"})
+        return _Only(self._db.collection(path), {"stream", "where", "limit"})
 
     def __getattr__(self, name):
         raise AssertionError(f"the lookup used db.{name}")
@@ -478,3 +517,122 @@ async def test_a_record_removed_between_listing_and_reading_is_no_room(bible_fac
             return db.document(path)
 
     assert (await ask(Vanishing()))["why"] == lookup.NO_ROOM
+
+
+# --- review M-1: stored shapes the K-4 read does not expect (written outside the store) ------------------------------
+
+RECORD = f"{ROOT}/roomRecords/room_kitchen"
+
+
+def _timestamp_in_a_decision(db):
+    doc = copy.deepcopy(db.docs[f"{RECORD}/decisions/1"])
+    doc["at"] = datetime.datetime(2026, 12, 1, 3, 0, tzinfo=datetime.timezone.utc)  # what Firestore hands back
+    db.write(f"{RECORD}/decisions/1", doc)
+
+
+def _list_as_a_decisions_version(db):
+    doc = copy.deepcopy(db.docs[f"{RECORD}/decisions/2"])
+    doc["version"] = [1]
+    db.write(f"{RECORD}/decisions/2", doc)
+
+
+def _list_as_a_versions_number(db):
+    doc = copy.deepcopy(db.docs[f"{RECORD}/versions/1"])
+    doc["number"] = [1]
+    db.write(f"{RECORD}/versions/1", doc)
+
+
+def _resealed_with_no_approval(db):
+    decision = copy.deepcopy(db.docs[f"{RECORD}/decisions/2"])
+    decision["approval"] = None
+    db.write(f"{RECORD}/decisions/2", decision)
+    version = copy.deepcopy(db.docs[f"{RECORD}/versions/1"])
+    version["approval"] = None
+    db.write(f"{RECORD}/versions/1", version)
+    head = copy.deepcopy(db.docs[RECORD])
+    head["approvedIdentity"], head["lastDecision"] = None, rooms.digest(decision)
+    db.write(RECORD, head)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("shape", [_timestamp_in_a_decision, _list_as_a_decisions_version, _list_as_a_versions_number])
+@pytest.mark.parametrize("production", [False, True])
+async def test_a_stored_shape_the_k4_read_cannot_judge_is_a_broken_record_never_raised(bible_faced, shape,
+                                                                                        production):
+    db = await stored(await stored(FakeFirestore(), "room_hall", ("L_HALL",)))
+    shape(db)
+    found = await ask(db, production=production)
+    assert (found["state"], found["why"], found["room"], found["candidates"]) == (
+        "not_approved", lookup.BROKEN_RECORD, None, ["room_kitchen"])
+    assert await service.approved_room_for_background(db, ROOT, "BG:L_HALL", production=production,
+                                                      enabled=True) is None
+
+
+@pytest.mark.asyncio
+async def test_a_resealed_record_with_no_approval_is_not_verified_in_production(bible_faced):
+    db = await stored(FakeFirestore(), verified=True)
+    assert (await ask(db, production=True))["state"] == "approved"
+    _resealed_with_no_approval(db)
+    found = await ask(db, production=True)
+    assert (found["why"], found["room"], found["candidates"]) == (lookup.BEFORE_VERIFIED, None, ["room_kitchen"])
+    assert await service.approved_room_for_background(db, ROOT, BG, production=True, enabled=True) is None
+
+
+@pytest.mark.asyncio
+async def test_anything_the_picker_cannot_judge_is_a_broken_record_and_is_logged(bible_faced, monkeypatch, caplog):
+    db = await stored(FakeFirestore())
+
+    def fails(*args, **kwargs):
+        raise TypeError("a shape nobody expected")
+
+    monkeypatch.setattr(lookup, "room_for_background", fails)
+    with caplog.at_level(logging.WARNING, logger=service.__name__):
+        found = await ask(db)
+        assert await service.approved_room_for_background(db, ROOT, BG, production=False, enabled=True) is None
+    assert (found["state"], found["why"], found["background"], found["room"], found["candidates"]) == (
+        "not_approved", lookup.BROKEN_RECORD, REF, None, [])
+    assert any("could not be judged" in r.getMessage() and r.exc_info for r in caplog.records)
+
+
+# --- review L-1: the listing is capped --------------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_listing_stops_one_past_the_limit(bible_faced, monkeypatch):
+    db = FakeFirestore()
+    for n in range(5):
+        await stored(db, f"room_{n}", (f"L_{n}",))
+    seen: dict[str, int] = {}
+
+    class Counting:
+        def document(self, path):
+            return db.document(path)
+
+        def collection(self, path):
+            inner = db.collection(path)
+            if path != f"{ROOT}/roomRecords":
+                return inner  # a record's versions and decisions
+
+            class Listing:
+                def limit(self, count):
+                    seen["limit"] = count
+                    query = inner.limit(count)
+
+                    class Stream:
+                        async def stream(self):
+                            async for snap in query.stream():
+                                seen["listed"] = seen.get("listed", 0) + 1
+                                yield snap
+
+                    return Stream()
+
+            return Listing()
+
+    monkeypatch.setattr(service, "MAX_RECORDS", 2)
+    reads = db.reads
+    assert (await ask(Counting()))["why"] == lookup.TOO_MANY
+    assert seen == {"limit": 3, "listed": 3} and db.reads == reads + 1
+    monkeypatch.setattr(service, "MAX_RECORDS", 5)
+    seen.clear()
+    assert (await ask(Counting(), "BG:L_4"))["state"] == "approved"
+    assert seen["limit"] == 6 and seen["listed"] == 5

@@ -18,6 +18,8 @@ A; option B, reading the Background Bible's bindings or the importer's privates 
   one place that changes then.
 - **Production** counts only an approval made with a verified identity (AR-a conditions 3 and 4), as K-4 does. A room
   approved before identity was verified still counts as a candidate, so it never hides behind another room.
+- **Never raises** (review M-1). A stored shape the K-4 read does not expect (written outside the store) is
+  ``BROKEN_RECORD`` for that record, like a failed seal; an approval that is not a record is not verified.
 
 ``room_for_background`` returns the diagnosis (``state``, ``why``, ``room``, ``candidates``); the store-facing caller is
 ``app.services.rc4_room_background``.
@@ -33,6 +35,9 @@ from app.core import rc3_bible_room_records as rooms
 
 RESULT_SCHEMA = "rc4.room_for_background.v1"
 BACKGROUND_PREFIX = "BG:"
+# The render path's asset kinds (``rc3_direction``: BG, CHAR, ITEM). A location ref never starts with one of them, so
+# ``BG:CHAR:x`` and ``BG:BG:x`` are refused rather than read as the refs ``CHAR:x`` and ``BG:x``.
+KIND_PREFIXES = ("BG:", "CHAR:", "ITEM:")
 
 BIBLE_FACED = "bible_faced"  # N is the wall the background's master picture faces (WALL_TO_COMPASS)
 ROOM_LABELS = "room_labels"  # N, E, S, W are the room's own labels (D8), with no stated tie to the Bible's walls
@@ -55,12 +60,15 @@ WALL_CONVENTION = "WALL_CONVENTION"
 
 
 def background_ref(background: Any) -> str | None:
-    """The location ref of a background: ``BG:<ref>`` or the bare ``<ref>``. None for anything else, another kind's
-    asset id (``CHAR:…``, ``ITEM:…``) included."""
+    """The location ref of a background: ``BG:<ref>`` or the bare ``<ref>``. None for anything else: another kind's
+    asset id (``CHAR:…``, ``ITEM:…``), a bare ref with a colon, and a ``BG:`` ref that itself starts with a kind
+    prefix (``BG:CHAR:x``, ``BG:BG:x``). After ``BG:`` a ref may hold a colon (``_PLACE_ID`` allows it)."""
     if not isinstance(background, str):
         return None
     if background.startswith(BACKGROUND_PREFIX):
         ref = background[len(BACKGROUND_PREFIX):]
+        if ref.startswith(KIND_PREFIXES):
+            return None
     elif ":" in background:
         return None
     else:
@@ -94,7 +102,10 @@ def room_for_background(histories: Mapping[str, Any], background: Any, *, root: 
         return result(ref, SERIES_GATE_CLOSED if isinstance(root, str) and root.startswith("series/") else ROOT)
     candidates: list[tuple[str, dict[str, Any]]] = []
     for key in sorted(histories):
-        read = rooms.approved_room(histories[key], root=root, production=False)
+        try:
+            read = rooms.approved_room(histories[key], root=root, production=False)
+        except Exception:  # a shape ``history_errors`` does not expect (review I-1): what it names cannot be known
+            return result(ref, BROKEN_RECORD, candidates=[key])
         if read["state"] == "broken" or (read.get("roomKey") is not None and read["roomKey"] != key):
             return result(ref, BROKEN_RECORD, candidates=[key])
         if read["state"] == APPROVED and ref in read["placeIds"]:
@@ -105,7 +116,8 @@ def room_for_background(histories: Mapping[str, Any], background: Any, *, root: 
     if len(candidates) > 1:
         return result(ref, AMBIGUOUS, candidates=keys)
     read = candidates[0][1]
-    if production and read["approval"]["identity"] != rooms.VERIFIED:
+    approval = read.get("approval")
+    if production and not (isinstance(approval, Mapping) and approval.get("identity") == rooms.VERIFIED):
         return result(ref, BEFORE_VERIFIED, candidates=keys)
     convention = wall_convention(read)
     if convention != BIBLE_FACED:

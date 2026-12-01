@@ -7,7 +7,10 @@ read (its head, versions and decisions, as ``RoomRecordStore.history`` reads the
 transaction, no set, no create. Wired into no request; Stream C's C-05 resolver seam ``room_key_for`` calls
 ``approved_room_for_background`` once its own switch allows (CD-36).
 
-Every refusal is an answer, never an exception: a render keeps today's text when the lookup cannot answer.
+Every refusal is an answer, never an exception: a render keeps today's text when the lookup cannot answer. A read
+error is ``READ_FAILED``; anything the picker cannot judge in what was read is ``BROKEN_RECORD`` (review M-1). Both
+are logged. The listing is capped at ``MAX_RECORDS + 1`` documents, so ``TOO_MANY`` never lists the whole collection
+(review L-1).
 """
 
 from __future__ import annotations
@@ -41,7 +44,8 @@ async def lookup_room_for_background(db: Any, root: str, background: Any, *, pro
     reader = store.RoomRecordStore(db, enabled=True)
     histories: dict[str, Any] = {}
     try:
-        keys = [snap.id async for snap in db.collection(f"{root}/{store.COLLECTION}").stream()]
+        listing = db.collection(f"{root}/{store.COLLECTION}").limit(MAX_RECORDS + 1)
+        keys = [snap.id async for snap in listing.stream()]
         if len(keys) > MAX_RECORDS:
             return lookup.result(ref, lookup.TOO_MANY)
         for key in keys:
@@ -51,7 +55,11 @@ async def lookup_room_for_background(db: Any, root: str, background: Any, *, pro
     except Exception:  # a render keeps today's text; the cause goes to the log
         logger.warning("[RC4-ROOMS] the room records of %s could not be read for a background", root, exc_info=True)
         return lookup.result(ref, lookup.READ_FAILED)
-    return lookup.room_for_background(histories, ref, root=root, production=production)
+    try:
+        return lookup.room_for_background(histories, ref, root=root, production=production)
+    except Exception:  # never reached by any known shape (the picker guards each record); a render keeps today's text
+        logger.warning("[RC4-ROOMS] the room records of %s could not be judged for a background", root, exc_info=True)
+        return lookup.result(ref, lookup.BROKEN_RECORD)
 
 
 async def approved_room_for_background(db: Any, root: str, background: Any, *, production: bool,
