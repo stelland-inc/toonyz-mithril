@@ -14,7 +14,9 @@ import pathlib
 
 APP = pathlib.Path(__file__).resolve().parents[1] / "app"
 ROOM_MODULES = {"app.core.rc3_bible_room_records", "app.core.rc3_bible_room_import",
-                "app.services.rc3_bible_room_store"}
+                "app.services.rc3_bible_room_store",
+                # K-4b (CD-36): the approved room for a background, read through the store (its switch)
+                "app.core.rc4_room_background", "app.services.rc4_room_background"}
 SWITCH = "rc4_room_records_enabled"
 
 
@@ -42,7 +44,11 @@ def test_no_module_but_the_room_modules_imports_them():
     assert set(importers) <= ROOM_MODULES, importers
     assert importers == {"app.core.rc3_bible_room_import": {"app.core.rc3_bible_room_records"},
                          "app.services.rc3_bible_room_store": {"app.core.rc3_bible_room_import",
-                                                               "app.core.rc3_bible_room_records"}}
+                                                               "app.core.rc3_bible_room_records"},
+                         "app.core.rc4_room_background": {"app.core.rc3_bible_room_records"},
+                         "app.services.rc4_room_background": {"app.core.rc3_bible_room_records",
+                                                              "app.core.rc4_room_background",
+                                                              "app.services.rc3_bible_room_store"}}
 
 
 def test_only_the_store_reads_the_switch_and_it_is_off_by_default():
