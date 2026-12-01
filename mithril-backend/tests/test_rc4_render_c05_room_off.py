@@ -200,7 +200,7 @@ async def test_keyframe_room_text_equals_the_base(monkeypatch, place, room, came
         assert calls == [] or calls == [("proj-1", {**state.runs.direction["assetSources"]["BG:L1"], "assetId": "BG:L1"})]
     if mode == "unusable" and calls:
         assert frame["approvedRoom"]["assetId"] == "BG:L1" and frame["approvedRoom"]["refused"], key
-        assert "roomKey" not in frame["approvedRoom"], key
+        assert frame["approvedRoom"]["roomKey"] is None, key  # a refusal names no room (C05-R-M1)
 
 
 def _keyframe(kind: str) -> dict:

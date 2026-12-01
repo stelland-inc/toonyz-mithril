@@ -641,8 +641,9 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "stagingBlock": staging,
                 # W-1/W-2: how the SET block was placed (the wall, solver or doorway rule, inside or outside).
                 **({"roomSet": room_set_how} if room_set_how else {}),
-                # C-05: the approved room the SET was built from, or why a read was refused (the seam's None: nothing).
-                **({"approvedRoom": approved_room} if approved_room else {}),
+                # C-05: the approved room the SET was built from, or why a read was refused (the seam's None: nothing),
+                # every key written and tied to this draw's picture (review C05-R-M1).
+                **({"approvedRoom": rc3_approved_rooms.frame_record(approved_room, image_key)} if approved_room else {}),
                 "qaCorrection": None,
                 "redrawnFor": corrections or None,
                 "previousShot": previous_shot,

@@ -1,7 +1,10 @@
 """Step 3 M4 (S3-301, S3-304): ``rc4_room_records_enabled`` off sends byte-identical requests.
 
 Two proofs. Here, statically: no module of the application but the room-record modules themselves imports them, and
-nothing but the store reads the switch, so no request builder can reach a room record whatever the switch says. And
+nothing but the store reads the switch. The two callers outside them are named: the room page's routes, and C-05's
+resolver seam (``app.services.rc3_approved_rooms``, CD-36), which imports only K-4b's read and reaches a room record
+only with its own switch on, the project opted in and this switch on (the store reads it), so with this switch off no
+request builder reaches a room record. And
 the switch matrix (``tests/test_rc3_switch_matrix.py``, Stream D, not yet on this branch): with this switch's line in
 ``tests/contracts/switch_matrix/registry.py`` every baseline request is unchanged and its flip changes none (the B-01
 review packet has the run and the registry lines to add at merge). Offline, $0.

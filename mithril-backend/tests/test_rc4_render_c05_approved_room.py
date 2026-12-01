@@ -401,7 +401,8 @@ async def test_a_keyframe_in_an_approved_room_is_sent_the_room_by_wall_and_recor
     assert prompt.count("SET (") == 1 and rc3_places.SET_RULE in prompt
     frame = state.runs.frame
     assert frame["approvedRoom"] == {"assetId": "BG:L1", "roomKey": "room_narin", "version": 1, "set": "placed",
-                                     "faced": "N", "source": "solver", "outside": False}
+                                     "faced": "N", "source": "solver", "outside": False, "refused": None,
+                                     "imageKey": frame["imageKey"]}  # tied to this draw (C05-R-M1)
     assert frame["roomSet"] == {"faced": "N", "source": "solver", "outside": False}  # W-1's own record, unchanged
     assert frame["sentPrompt"] == prompt
     assert frame["envTrace"]["set"] == {"kind": "approved", "recordAssetId": "BG:L1", "roomKey": "room_narin",
@@ -436,7 +437,8 @@ async def test_a_refused_room_keeps_today_s_set_and_says_why(monkeypatch, answer
     await handler.process_rc3_frame("frame-1")
     prompt = state.provider.requests[-1][0].prompt
     assert "SET (this place's fixed elements, placed for this camera" in prompt and "approved room" not in prompt
-    assert state.runs.frame["approvedRoom"] == {"assetId": "BG:L1", "refused": reason}
+    assert state.runs.frame["approvedRoom"] == {**dict.fromkeys(service.RECORD_KEYS), "assetId": "BG:L1",
+                                                "refused": reason, "imageKey": state.runs.frame["imageKey"]}
     assert state.runs.frame["envTrace"]["set"]["kind"] == "placed"
 
 
@@ -465,8 +467,10 @@ def _clip(monkeypatch, answer, approved):
     return handler, state, ct, _seam(monkeypatch, answer)
 
 
+# The keyframe's approvedRoom as the frame handler writes it (``frame_record``), for the picture the frame holds
+# (the clip test env's frame SH1: ``imageKey`` "k-SH1").
 DRAWN = {"assetId": "BG:L1", "roomKey": "room_narin", "version": 1, "set": "placed", "faced": "N", "source": "solver",
-         "outside": False}
+         "outside": False, "refused": None, "imageKey": "k-SH1"}
 
 
 @pytest.mark.asyncio
@@ -702,14 +706,15 @@ async def test_the_service_answers_exactly_as_its_contract_says(monkeypatch):
         None, {"assetId": "BG:L1", "refused": "no_wall_convention"})
     _seam(monkeypatch, None)
     assert await service.keyframe_room_text("p", {}, sources, ["BG:L1"], SOLVED_N, None) == (None, None)
-    assert await service.clip_room_text("p", {"approvedRoom": DRAWN}, sources, ["BG:L1"], PLACE) == (
-        None, {"refused": "no_room"})
+    assert await service.clip_room_text("p", {"approvedRoom": DRAWN, "imageKey": "k-SH1"}, sources, ["BG:L1"],
+                                        PLACE) == (None, {"refused": "no_room"})
     for stored in (None, {"assetId": "BG:L1", "refused": "x"}, {**DRAWN, "assetId": "BG:L9"}):
-        assert await service.clip_room_text("p", {"approvedRoom": stored}, sources, ["BG:L1"], PLACE) == (None, None)
+        assert await service.clip_room_text("p", {"approvedRoom": stored, "imageKey": "k-SH1"}, sources, ["BG:L1"],
+                                            PLACE) == (None, None)
     _seam(monkeypatch, READ)
-    frame = {"approvedRoom": {**DRAWN, "version": 2}, "cameraShadow": SOLVED_N}
+    frame = {"approvedRoom": {**DRAWN, "version": 2}, "cameraShadow": SOLVED_N, "imageKey": "k-SH1"}
     assert await service.clip_room_text("p", frame, sources, ["BG:L1"], PLACE) == (None, {"refused": "room_changed"})
-    frame = {"approvedRoom": DRAWN, "cameraShadow": SOLVED_N}
+    frame = {"approvedRoom": DRAWN, "cameraShadow": SOLVED_N, "imageKey": "k-SH1"}
     assert await service.clip_room_text("p", frame, sources, ["BG:L1"], PLACE) == (
         text.approved_set_block(READ, "N"),
         {"set": "approved", "faced": "N", "source": "solver", "outside": False, "approved": DRAWN})
@@ -873,4 +878,117 @@ async def test_once_a_record_states_the_bible_faced_convention_the_keyframe_is_s
     await handler.process_rc3_frame("frame-1")
     assert text.approved_set_block(room, "N") in state.provider.requests[-1][0].prompt
     assert state.runs.frame["approvedRoom"] == {"assetId": "BG:L1", "roomKey": "room_kitchen", "version": 1,
-                                                "set": "placed", "faced": "N", "source": "solver", "outside": False}
+                                                "set": "placed", "faced": "N", "source": "solver", "outside": False,
+                                                "refused": None, "imageKey": state.runs.frame["imageKey"]}
+
+
+# --- review C05-R-M1 and C05-R-L1 -------------------------------------------------------------------------------------
+
+
+def _firestore_merge(doc, fields):
+    """``set(fields, merge=True)`` as Firestore applies it: nested maps are merged key by key, other values replaced."""
+    for key, value in fields.items():
+        if isinstance(value, dict) and isinstance(doc.get(key), dict):
+            _firestore_merge(doc[key], value)
+        else:
+            doc[key] = copy.deepcopy(value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("redraw", ["refused", "raised", "seam_none", "switch_off", "room_rules_off"])
+async def test_a_redraw_never_leaves_another_draw_s_room_for_the_clip(monkeypatch, redraw):
+    """M-1: a keyframe drawn in the approved room, then redrawn without it. The frame doc is written as Firestore merges
+    it; the clip of the redrawn keyframe must not ask the seam, and the frame doc must not name the earlier room."""
+    handler, state, _ = _keyframe(monkeypatch, READ)
+
+    async def upsert_frame(project_id, run_id, direction_id, storyboard_id, shot_id, fields):
+        state.runs.writes.append(fields)
+        _firestore_merge(state.runs.frame, fields)
+
+    monkeypatch.setattr(state.runs, "upsert_frame", upsert_frame)
+    await handler.process_rc3_frame("frame-1")
+    first = copy.deepcopy(state.runs.frame)
+    assert first["approvedRoom"]["roomKey"] == "room_narin"
+    if redraw == "refused":
+        _seam(monkeypatch, K4)
+    elif redraw == "raised":
+        _seam(monkeypatch, RuntimeError("down"))
+    elif redraw == "seam_none":
+        _seam(monkeypatch, None)
+    elif redraw == "switch_off":
+        monkeypatch.setattr(handler.settings, SWITCH, False)
+    else:
+        monkeypatch.setattr(handler.settings, "rc3_room_rules_enabled", False)
+    await handler.process_rc3_frame("frame-2")
+    frame = state.runs.frame
+    assert frame["imageKey"] != first["imageKey"]
+    assert text.approved_set_block(READ, "N") not in frame["sentPrompt"]  # drawn with today's text
+    if redraw in ("refused", "raised"):
+        assert {k: frame["approvedRoom"][k] for k in ("roomKey", "version", "set", "faced")} == dict.fromkeys(
+            ("roomKey", "version", "set", "faced"))
+        assert frame["approvedRoom"]["refused"] and frame["approvedRoom"]["imageKey"] == frame["imageKey"]
+    else:  # nothing written: the earlier draw's record stays, tied to the earlier picture
+        assert frame["approvedRoom"] == first["approvedRoom"]
+    asked = _seam(monkeypatch, READ)
+    sources = state.runs.direction["assetSources"]
+    assert await service.clip_room_text("proj-1", frame, sources, ["BG:L1"], PLACE) == (None, None)
+    assert asked == []
+    # and the same record does continue the draw it belongs to
+    assert (await service.clip_room_text("proj-1", first, sources, ["BG:L1"], PLACE))[0] == text.approved_set_block(
+        READ, "N")
+
+
+def test_the_frame_record_writes_every_key_and_the_draw_s_picture():
+    assert service.RECORD_KEYS == ("assetId", "roomKey", "version", "set", "faced", "source", "outside", "refused")
+    assert service.frame_record({"assetId": "BG:L1", "refused": "x"}, "k-2") == {
+        "assetId": "BG:L1", "roomKey": None, "version": None, "set": None, "faced": None, "source": None,
+        "outside": None, "refused": "x", "imageKey": "k-2"}
+
+
+@pytest.mark.asyncio
+async def test_a_clip_continues_only_the_draw_whose_picture_the_frame_holds(monkeypatch):
+    asked = _seam(monkeypatch, READ)
+    sources = {"BG:L1": {"sheetType": "background"}}
+    for frame in ({"approvedRoom": DRAWN, "cameraShadow": SOLVED_N, "imageKey": "k-other"},
+                  {"approvedRoom": DRAWN, "cameraShadow": SOLVED_N},
+                  {"approvedRoom": {**DRAWN, "imageKey": None}, "cameraShadow": SOLVED_N, "imageKey": None},
+                  {"approvedRoom": {**DRAWN, "refused": "read_failed"}, "cameraShadow": SOLVED_N, "imageKey": "k-SH1"}):
+        assert await service.clip_room_text("p", frame, sources, ["BG:L1"], PLACE) == (None, None)
+    assert asked == []
+
+
+@pytest.mark.asyncio
+async def test_a_fault_in_building_the_text_keeps_today_s_text_and_says_so(monkeypatch, caplog):
+    _seam(monkeypatch, READ)
+    with caplog.at_level("WARNING", logger=service.__name__):
+        assert await service.keyframe_room_text("p", {}, {"BG:L1": "not a source"}, ["BG:L1"], SOLVED_N, None) == (
+            None, {"assetId": None, "refused": "build_failed"})
+
+        def broken(*args, **kwargs):
+            raise KeyError("walls")
+
+        monkeypatch.setattr(text, "approved_room_set", broken)
+        assert await service.keyframe_room_text("p", {"BG:L1": PLACE}, {}, ["BG:L1"], SOLVED_N, None) == (
+            None, {"assetId": "BG:L1", "refused": "build_failed"})
+        monkeypatch.setattr(text, "clip_approved_set", broken)
+        frame = {"approvedRoom": DRAWN, "cameraShadow": SOLVED_N, "imageKey": "k-SH1"}
+        assert await service.clip_room_text("p", frame, {}, ["BG:L1"], PLACE) == (None, {"refused": "build_failed"})
+    logged = [r for r in caplog.records if r.name == service.__name__]
+    assert [r.getMessage() for r in logged] == ["[RC4-ROOM] the approved room text of None could not be built"] + [
+        "[RC4-ROOM] the approved room text of BG:L1 could not be built"] * 2
+    assert all(r.levelname == "WARNING" and r.exc_info for r in logged)
+
+
+@pytest.mark.asyncio
+async def test_a_keyframe_whose_approved_text_cannot_be_built_is_drawn_with_today_s_set(monkeypatch):
+    handler, state, _ = _keyframe(monkeypatch, READ)
+
+    def broken(*args, **kwargs):
+        raise TypeError("a malformed shot spec")
+
+    monkeypatch.setattr(text, "approved_room_set", broken)
+    assert (await handler.process_rc3_frame("frame-1"))["status"] == "completed"
+    prompt = state.provider.requests[-1][0].prompt
+    assert "SET (this place's fixed elements, placed for this camera" in prompt and "approved room" not in prompt
+    assert state.runs.frame["approvedRoom"]["refused"] == "build_failed"
+    assert state.runs.frame["envTrace"]["set"]["kind"] == "placed"
