@@ -151,6 +151,24 @@ def test_a_project_not_opted_in_and_one_you_may_not_use_get_the_same_answer(monk
     assert "p3" not in looked_up and "p2" in looked_up
 
 
+def test_only_an_access_refusal_becomes_the_one_forbidden_answer(monkeypatch):
+    """Review B-2: a 403 from the access check becomes ``forbidden``; any other error of that check (a failing project
+    lookup) is passed on as it is, never disguised as a refusal, and the store is not called."""
+    from fastapi import HTTPException
+
+    api = Api(monkeypatch)
+
+    async def failing(project_id, user):
+        raise HTTPException(status_code=503, detail={"code": "busy", "message": "try again"})
+
+    monkeypatch.setattr(route, "require_project_access", failing)
+    monkeypatch.setattr(route, "require_project_owner", failing)
+    reads = api.db.reads
+    for resp in (api.get(), api.post("/accept-wall", roomKey="room_x", decisions=1, wall="N")):
+        assert (resp.status_code, resp.json()["detail"]) == (503, {"code": "busy", "message": "try again"})
+    assert api.db.reads == reads
+
+
 def test_an_import_hands_the_store_the_servers_opt_in_list(monkeypatch):
     """Review B-3: the store's own opt-in check stays a second check. Were the route's check skipped, a project not
     on the server's list is still never read for an import."""
