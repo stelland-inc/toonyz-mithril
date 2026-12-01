@@ -110,12 +110,72 @@ def test_every_route_is_off_with_the_switch_and_reads_nothing(monkeypatch):
 
 def test_only_an_opted_in_project_and_never_the_frozen_one(monkeypatch):
     frozen = next(iter(store_module.FROZEN))
-    api = Api(monkeypatch, projects=f" p2 , {frozen} ")
-    assert (api.get().status_code, code(api.get())) == (403, "not_opted_in")
-    assert route.opted_in("p2") is True
+    api = Api(monkeypatch, projects=f" p2 , {frozen} ,p1/x,, p_3 ")
+    assert (api.get().status_code, code(api.get())) == (403, "forbidden")
+    assert route.opted_in("p2") is True and route.opted_in("p_3") is True
     assert [route.opted_in(p) for p in (frozen, "p1/x", None, "p3", "")] == [False] * 5
+    assert route.opted_in_projects() == frozenset({"p2", "p_3"})
     resp = api.client.get(BASE, params={"project_id": frozen})
-    assert (resp.status_code, code(resp)) == (403, "not_opted_in")
+    assert (resp.status_code, code(resp)) == (403, "forbidden")
+
+
+def test_a_project_not_opted_in_and_one_you_may_not_use_get_the_same_answer(monkeypatch):
+    """Review B-2 (as Stream G's G-3): nobody learns from a refusal which projects are on the opt-in list. The opt-in
+    list is still asked first: a project that is not on it is not even looked up."""
+    api = Api(monkeypatch, projects=f"{P},p2")
+    api.db.write("projects/p2", {"ownerId": "uid_someone_else"})
+    api.db.write("projects/p3", {"ownerId": "uid_someone_else"})
+    looked_up = []
+    real = rc3_access.get_rc3_run_service()
+
+    class Projects:
+        async def get_project(self, project_id):
+            looked_up.append(project_id)
+            return await real.get_project(project_id)
+
+    monkeypatch.setattr(rc3_access, "get_rc3_run_service", lambda: Projects())
+    api.as_user(STRANGER)
+    for path, method, body in (("", "get", {}), ("/record", "get", {"room_key": "room_x"}),
+                               ("/import", "post", {"envId": "env_x", "roomId": "room_x"}),
+                               ("/accept-wall", "post", {"roomKey": "room_x", "decisions": 1, "wall": "N"}),
+                               ("/approve", "post", {"roomKey": "room_x", "decisions": 1, "version": 1, "reason": "x"})):
+        answers = []
+        for project in ("p2", "p3"):  # p2 is opted in (someone else's), p3 is not
+            if method == "get":
+                resp = api.client.get(BASE + path, params={"project_id": project, **body})
+            else:
+                resp = api.client.post(BASE + path, json={"projectId": project, "requestId": api.rid(), **body})
+            answers.append((resp.status_code, resp.json()))
+        assert answers[0] == answers[1], path
+        assert answers[0] == (403, {"detail": {"code": "forbidden", "message": "Room records are not available to you"}})
+    assert "p3" not in looked_up and "p2" in looked_up
+
+
+def test_an_import_hands_the_store_the_servers_opt_in_list(monkeypatch):
+    """Review B-3: the store's own opt-in check stays a second check. Were the route's check skipped, a project not
+    on the server's list is still never read for an import."""
+    api = Api(monkeypatch, projects=P)
+    docs = existing_docs()
+    for path, data in docs.items():
+        api.db.write(path.replace(f"projects/{P}", "projects/p2", 1), data)
+    api.db.write("projects/p2", {"ownerId": OWNER})
+    monkeypatch.setattr(route, "opted_in", lambda project_id: True)  # a route that forgot its own check
+    reads, commits = api.db.reads, api.db.commits
+    resp = api.client.post(BASE + "/import", json={"projectId": "p2", "envId": "env_x", "roomId": "room_x",
+                                                   "requestId": api.rid()})
+    assert (resp.status_code, code(resp)) == (403, "NOT_OPTED_IN")
+    assert (api.db.reads, api.db.commits) == (reads, commits)
+    assert not any(p.startswith("projects/p2/roomRecords") for p in api.db.docs)
+
+
+def test_an_import_records_who_asked_for_it(monkeypatch):
+    """Review B-4: the record is the importer's (a machine's suggestions); the request document names the person."""
+    api = Api(monkeypatch)
+    key = api.imported()
+    requests = {p: d for p, d in api.db.docs.items() if p.startswith(f"projects/{P}/roomRecords/{key}/requests/")}
+    assert len(requests) == 1
+    (request,) = requests.values()
+    assert (request["by"], request["requestedBy"]) == ("script:rc4_room_import", f"owner:{OWNER}")
 
 
 def test_reading_needs_the_projects_owner_or_an_admin_and_writing_its_owner(monkeypatch):

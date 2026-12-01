@@ -5612,7 +5612,6 @@ export const TRANSLATIONS = {
   rc4_room_no_pending: { ko: "결정을 기다리는 버전이 없습니다.", en: "No version waits for a decision." },
   rc4_room_working: { ko: "저장하는 중…", en: "Saving…" },
   rc4_room_saved: { ko: "저장했습니다.", en: "Saved." },
-  rc4_room_err_not_opted_in: { ko: "이 프로젝트에서는 아직 방 기록을 쓸 수 없습니다.", en: "Room records are not turned on for this project." },
   rc4_room_err_forbidden: { ko: "이 작업을 할 권한이 없습니다.", en: "You don't have permission to do this." },
   rc4_room_err_not_approver: { ko: "승인 권한이 있는 사람만 할 수 있습니다.", en: "Only an approver can do this." },
   rc4_room_err_stale: { ko: "연 뒤에 방이 바뀌었습니다. 최신 내용을 다시 불러왔으니 확인한 뒤 다시 시도해 주세요.", en: "The room changed since you opened it. The latest version is shown now; check it and try again." },

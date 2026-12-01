@@ -41,8 +41,6 @@ export function roomErrorKey(error: unknown): TranslationKey {
   switch (error.code) {
     case 'STALE':
       return 'rc4_room_err_stale';
-    case 'not_opted_in':
-      return 'rc4_room_err_not_opted_in';
     case 'forbidden':
       return 'rc4_room_err_forbidden';
     case 'NOT_APPROVER':

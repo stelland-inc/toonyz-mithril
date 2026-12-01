@@ -296,6 +296,37 @@ async def test_a_person_not_on_the_allowlist_writes_nothing_and_is_refused_befor
 
 
 @pytest.mark.asyncio
+async def test_a_machine_write_names_the_approver_who_asked_for_it(monkeypatch):
+    """Review B-4: an import is written as the importer (a machine), and the request document names the person who
+    asked (``requestedBy``). Only an approver may be named; a repeat by anyone else under the same id is refused."""
+    machine = "script:rc4_room_import"
+    allow(monkeypatch, "uid_owner,uid_other")
+    db = FakeFirestore(existing_docs())
+    s = on(db)
+    with pytest.raises(store.RoomStoreRefused) as err:  # a person not on the allowlist: before any read
+        await s.submit(ROOT, KEY, "create", by=machine, at=AT, client=CLIENT, request_id="req_00001",
+                       args={"ops": OPS[:2], "reason": "x"}, requested_by="owner:uid_browser_set")
+    assert refused("NOT_APPROVER", err).status == 403 and (db.reads, db.commits) == (0, 0)
+    made = await s.submit(ROOT, KEY, "create", by=machine, at=AT, client=CLIENT, request_id="req_00002",
+                          args={"ops": OPS[:2], "reason": "x"}, requested_by=OWNER)
+    request = db.docs[f"{ROOT}/roomRecords/{KEY}/requests/req_00002"]
+    assert (request["by"], request["requestedBy"]) == (machine, OWNER)
+    assert "requestedBy" not in db.docs[f"{ROOT}/roomRecords/{KEY}/decisions/1"]  # the record's history is unchanged
+    again = await s.submit(ROOT, KEY, "create", by=machine, at=AT, client=CLIENT, request_id="req_00002",
+                           args={"ops": OPS[:2], "reason": "x"}, requested_by=OWNER)
+    assert again == {**made, "replayed": True, "written": []}
+    for other in ("owner:uid_other", None):
+        with pytest.raises(store.RoomStoreRefused) as err:
+            await s.submit(ROOT, KEY, "create", by=machine, at=AT, client=CLIENT, request_id="req_00002",
+                           args={"ops": OPS[:2], "reason": "x"}, requested_by=other)
+        refused("REQUEST_MISMATCH", err)
+    plain = await submit(s, "change", {"ops": [{"op": "set", "field": "name", "value": {"en": "x"}}], "decisions": 1,
+                                       "reason": "x"}, "req_00003")
+    assert plain["replayed"] is False
+    assert "requestedBy" not in db.docs[f"{ROOT}/roomRecords/{KEY}/requests/req_00003"]
+
+
+@pytest.mark.asyncio
 async def test_an_import_reads_nothing_unless_the_project_is_opted_in_and_never_the_frozen_project():
     db = FakeFirestore(existing_docs())
     for opted_in, code in ((frozenset(), "NOT_OPTED_IN"), (frozenset({"p2"}), "NOT_OPTED_IN"), (None, "NOT_OPTED_IN"),

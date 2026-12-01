@@ -5628,7 +5628,6 @@ rc4_room_not_available,방 승인은 아직 사용할 수 없습니다. 질문�
 rc4_room_no_pending,결정을 기다리는 버전이 없습니다.,,No version waits for a decision.,,,,,,
 rc4_room_working,저장하는 중…,,Saving…,,,,,,
 rc4_room_saved,저장했습니다.,,Saved.,,,,,,
-rc4_room_err_not_opted_in,이 프로젝트에서는 아직 방 기록을 쓸 수 없습니다.,,Room records are not turned on for this project.,,,,,,
 rc4_room_err_forbidden,이 작업을 할 권한이 없습니다.,,You don't have permission to do this.,,,,,,
 rc4_room_err_not_approver,승인 권한이 있는 사람만 할 수 있습니다.,,Only an approver can do this.,,,,,,
 rc4_room_err_stale,연 뒤에 방이 바뀌었습니다. 최신 내용을 다시 불러왔으니 확인한 뒤 다시 시도해 주세요.,,The room changed since you opened it. The latest version is shown now; check it and try again.,,,,,,

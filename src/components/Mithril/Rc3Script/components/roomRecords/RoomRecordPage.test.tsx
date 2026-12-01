@@ -260,7 +260,7 @@ describe('RoomRecordPage (S3-302)', () => {
   });
 
   it('shows, never hides, another failure of the list, with a retry', async () => {
-    routes.list = [fail(403, 'not_opted_in'), ok(fixture.list)];
+    routes.list = [fail(403, 'forbidden'), ok(fixture.list)];
     render(
       <LanguageProvider>
         <RoomRecordPage projectId="p1" />

@@ -163,11 +163,13 @@ class RoomRecordStore:
     # --- writing --------------------------------------------------------------------------------------------------
 
     async def submit(self, root: str, room_key: str, action: str, *, by: str, at: str, request_id: str,
-                     args: dict[str, Any], client: dict[str, str], session_ref: str | None = None) -> dict[str, Any]:
+                     args: dict[str, Any], client: dict[str, str], session_ref: str | None = None,
+                     requested_by: str | None = None) -> dict[str, Any]:
         """One request in one transaction. ``args`` are the request's (ops, version, decisions, reason, …); ``by``,
         ``at``, ``client`` (P4: written on every document) and ``session_ref`` (AR-b's reference, from
         ``configured_reference``) are the server's, and the approver allowlist is read here from the server's
-        configuration. No quote
+        configuration. ``requested_by`` is the person who asked for a machine's write (an import, review B-4): an
+        ``owner:<uid>`` on the allowlist, recorded on the request document as ``requestedBy``. No quote
         is checked here: the text a quote is checked against is not decided (D-1), so an operation with a quote is
         refused (``NO_TEXT``), as M1's store does. Returns ``{decision, decisions, replayed,
         written}``."""
@@ -183,6 +185,9 @@ class RoomRecordStore:
         approvers = guard.configured()
         if guard.is_refused_person(by, approvers):  # before any read
             raise RoomStoreRefused(403, "NOT_APPROVER", "only an approver on the server's allowlist writes canon")
+        if requested_by is not None and guard.approver_id(requested_by, approvers) is None:  # before any read
+            raise RoomStoreRefused(403, "NOT_APPROVER", "only an approver on the server's allowlist asks for a write")
+        asked = {} if requested_by is None else {"requestedBy": requested_by}
         body = {"action": action, "args": args}
         request_hash = rooms.digest(body)
         request_path = f"{base}/requests/{request_id}"
@@ -193,7 +198,8 @@ class RoomRecordStore:
             prior = await db.document(request_path).get(transaction=transaction)
             if prior.exists:
                 stored = prior.to_dict()
-                if stored.get("requestHash") != request_hash or stored.get("by") != by:
+                if (stored.get("requestHash") != request_hash or stored.get("by") != by
+                        or stored.get("requestedBy") != requested_by):
                     raise RoomStoreRefused(409, "REQUEST_MISMATCH", "this requestId was used for another request")
                 return {**stored["result"], "replayed": True, "written": []}
             history = await self._history(base, transaction)
@@ -213,7 +219,7 @@ class RoomRecordStore:
                       "approved": head["approved"], "pending": head["pending"]}
             writes.append({"path": request_path, "op": "create",
                            "data": {"requestId": request_id, "requestHash": request_hash, "by": by, "at": at,
-                                    "action": action, "result": result}})
+                                    "action": action, "result": result, **asked}})
             for w in writes:
                 target = db.document(w["path"])
                 data = {**w["data"], **client}  # P4: the server's client on every document, never the request's

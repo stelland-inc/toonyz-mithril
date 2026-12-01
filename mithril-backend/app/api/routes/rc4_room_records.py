@@ -54,23 +54,42 @@ def get_store() -> store_module.RoomRecordStore:
     return store_module.RoomRecordStore(get_db())
 
 
+def opted_in_projects() -> frozenset[str]:
+    """Question C: the server's opt-in list (``rc4_room_records_projects``), each ID trimmed. A malformed ID and the
+    frozen evidence project are never on it. The store's import is handed this set (review B-3), never one a route
+    makes up."""
+    listed = (p.strip() for p in str(get_settings().rc4_room_records_projects).split(","))
+    return frozenset(p for p in listed if _PROJECT_ID.fullmatch(p) and p not in store_module.FROZEN)
+
+
 def opted_in(project_id: str) -> bool:
     """Question C: only a project on the server's opt-in list, and never the frozen evidence project."""
-    if not isinstance(project_id, str) or not _PROJECT_ID.fullmatch(project_id) or project_id in store_module.FROZEN:
-        return False
-    return project_id in {p.strip() for p in str(get_settings().rc4_room_records_projects).split(",")}
+    return isinstance(project_id, str) and project_id in opted_in_projects()
+
+
+def _forbidden() -> HTTPException:
+    """One answer for a project that is not opted in and for a person who may not use it (review B-2, as Stream G's
+    G-3): a person who owns neither cannot tell from it which projects are on the opt-in list."""
+    return _refused("forbidden", "Room records are not available to you", status.HTTP_403_FORBIDDEN)
 
 
 async def _allowed(project_id: str, user: AuthenticatedUser, *, write: bool) -> str:
-    """The project's root, once the switch, the opt-in list and the person allow it; checked before any store call."""
+    """The project's root, once the switch, the opt-in list and the person allow it; checked before any store call.
+    The opt-in list is asked first, before any project data is read; its refusal and the access refusal are the same
+    answer (``_forbidden``)."""
     if not get_settings().rc4_room_records_enabled:
         raise _refused("room_records_off", "Room records are off for this deployment", status.HTTP_404_NOT_FOUND)
     if not opted_in(project_id):
-        raise _refused("not_opted_in", "This project does not use room records", status.HTTP_403_FORBIDDEN)
-    if write:
-        await require_project_owner(project_id, user)
-    else:
-        await require_project_access(project_id, user)
+        raise _forbidden()
+    try:
+        if write:
+            await require_project_owner(project_id, user)
+        else:
+            await require_project_access(project_id, user)
+    except HTTPException as err:
+        if err.status_code == status.HTTP_403_FORBIDDEN:
+            raise _forbidden() from err
+        raise
     return f"projects/{project_id}"
 
 
@@ -262,17 +281,20 @@ async def discard_room(body: Decide, user: AuthenticatedUser) -> dict:
 @router.post("/import")
 async def import_room(body: ImportRoom, user: AuthenticatedUser) -> dict:
     """An existing room brought in as suggestions (S3-304): its plan, then a new record created from it in the
-    importer's name. The existing room is read, never written."""
+    importer's name, with the person who asked recorded on the request document (``requestedBy``, review B-4). The
+    store reads the existing room only for a project on the server's opt-in list (review B-3). The existing room is
+    read, never written."""
     root = await _allowed(body.projectId, user, write=True)
-    if guard.approver_id(writer(user), guard.configured()) is None:  # before any read, as the store refuses them
+    asker = writer(user)
+    if guard.approver_id(asker, guard.configured()) is None:  # before any read, as the store refuses them
         raise _refused("NOT_APPROVER", "Only an approver on the server's allowlist brings rooms in",
                        status.HTTP_403_FORBIDDEN)
     store = get_store()
     at = _now()
     try:
-        plan = await store.plan_import(root, body.envId, body.roomId, at=at, opted_in=frozenset({body.projectId}))
+        plan = await store.plan_import(root, body.envId, body.roomId, at=at, opted_in=opted_in_projects())
         result = await store.submit(root, plan["roomKey"], "create", by=room_import.IMPORTER, at=at,
-                                    request_id=body.requestId,
+                                    request_id=body.requestId, requested_by=asker,
                                     args={"ops": plan["ops"], "reason": f"brought in from room {body.roomId}"},
                                     client=client_of())
     except store_module.RoomStoreRefused as err:
