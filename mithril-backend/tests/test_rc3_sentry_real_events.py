@@ -210,6 +210,23 @@ def test_without_the_transaction_hook_the_values_would_be_there(records_app, mon
     assert SESSION.encode() in blob and SECRET.encode() in blob
 
 
+def test_init_sentry_passes_the_scrubber_for_both_kinds_of_event_and_no_personal_data(monkeypatch):
+    """The options production uses, pinned: the same scrubber for errors and transactions, no default PII, no request
+    bodies, the configured tracing rate, and no release when none is set."""
+    seen: dict = {}
+    monkeypatch.setattr(sentry_sdk, "init", lambda **options: seen.update(options))
+    monkeypatch.setattr(sentry_sdk, "set_tag", lambda *args: None)
+    monkeypatch.setattr(observability.settings, "sentry_dsn", "https://public@example.invalid/1")
+    monkeypatch.setattr(observability.settings, "sentry_release", "")
+    monkeypatch.setattr(observability.settings, "sentry_traces_sample_rate", 0.25)
+    monkeypatch.setattr(observability, "_initialized", False)
+    observability.init_sentry("api")
+    assert seen["before_send"] is observability._before_send
+    assert seen["before_send_transaction"] is observability._before_send
+    assert seen["send_default_pii"] is False and seen["max_request_body_size"] == "never"
+    assert seen["traces_sample_rate"] == 0.25 and seen["release"] is None
+
+
 # --- the scrubber's own rules, on the shapes the SDK sends ------------------------------------------------------------
 
 
