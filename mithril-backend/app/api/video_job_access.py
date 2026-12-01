@@ -40,7 +40,6 @@ _ENCODED_SEPARATOR = re.compile(r"%2f|%5c", re.IGNORECASE)
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 # The upload name the signed-upload route derives: `{uuid4}_{file name}`.
 _UPLOAD_NAME = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_.+")
-GCS_FOLDERS = ("video", "mask")
 
 
 class VideoJobRefused(Exception):
@@ -51,9 +50,7 @@ class VideoJobRefused(Exception):
 
 
 def _cdn_host() -> str | None:
-    value = (get_settings().cloudfront_domain or "").strip()
-    if not value:
-        return None
+    value = get_settings().cloudfront_domain.strip()
     host = urlsplit(value if "://" in value else f"https://{value}").hostname
     return host.lower() if host else None
 
