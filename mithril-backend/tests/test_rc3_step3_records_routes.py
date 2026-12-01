@@ -508,8 +508,8 @@ def test_approving_through_the_route_records_the_proxied_sessions_reference(deci
     meta = [doc["meta"] for path, doc in db.docs.items() if "/decisions/" in path and doc["meta"].get("session")]
     assert meta == [{**meta[0], "identity": "unverified", "session": ref}]
     assert no_session_in(db.docs) and no_session_in(result)
-    # the server wrote its reason, since the page gave none
-    assert route.APPROVE_REASON in repr(db.docs)
+    # the server wrote its reason, since the page gave none: the plain words the decision log shows (M1-3)
+    assert "approved on the character page" in repr(db.docs)
 
 
 def test_an_approval_done_before_is_answered_as_a_repeat(decides):
@@ -612,6 +612,13 @@ def test_the_approval_request_is_the_stores_own_shape():
     assert json.loads(route.approve_request(approve_body(reason="맞다")))["reason"] == "맞다"
 
 
+def test_the_approval_request_is_sent_as_utf8_so_its_size_is_the_texts_own():
+    """The Store measures a request by the bytes that arrive (``REQUEST_SIZE``). Escaping non-ASCII text (``\\uXXXX``)
+    would double a Korean reason's size and could refuse a reason the limit allows."""
+    raw = route.approve_request(approve_body(reason="맞다"))
+    assert "맞다".encode("utf-8") in raw and b"\\u" not in raw
+
+
 # --- answers ---------------------------------------------------------------------------------------------------------
 
 
@@ -648,7 +655,7 @@ def test_answering_a_question_through_the_route_on_the_servers_own_run(decides, 
     assert glossaries.asked == [PROJECT_ID]
     assert client.docs[L.answers_path(PROJECT, 1)]["meta"] == {"rules": P.RULES, "identity": "unverified", "session": proxied()}
     assert no_session_in(client.docs)
-    assert route.ANSWER_REASON in repr(client.docs)
+    assert "answered on the character page" in repr(client.docs)  # the server's reason, in the words the log shows
 
 
 def test_an_answer_to_a_question_the_servers_run_does_not_ask_is_refused(decides, monkeypatch):

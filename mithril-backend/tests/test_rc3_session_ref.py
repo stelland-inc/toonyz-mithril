@@ -59,6 +59,8 @@ def test_the_proxys_session_becomes_its_reference_made_by_configured_reference(c
 @pytest.mark.parametrize("given", [None, "", "wrong", SECRET + " ", SECRET.upper(), SECRET[:-1], 7])
 def test_without_the_internal_secret_the_header_is_ignored(configured, given):
     assert sref.reference_of(given, SESSION) is None
+    assert sref.internal_secret_holds(given) is False  # a bool, never a falsy stand-in
+    assert sref.internal_secret_holds(SECRET) is True
 
 
 @pytest.mark.parametrize("configured_secret", ["", None])
@@ -147,6 +149,17 @@ def test_sentry_events_carry_neither_the_session_id_nor_the_internal_secret():
     frame = sent["exception"]["values"][0]["stacktrace"]["frames"][0]["vars"]
     assert frame["x_mithril_session_id"] == frame["session_id"] == "[scrubbed]" and frame["project_id"] == "p1"
     assert SESSION not in repr(sent) and SECRET not in repr(sent)
+
+
+def test_headers_are_scrubbed_for_credentials_only_never_for_content_words(monkeypatch):
+    """A header carries no story text, so a header name is matched against the credential words alone, even while frame
+    locals and request data are scrubbed of content words (``sentry_scrub_content``)."""
+    monkeypatch.setattr(observability.settings, "sentry_scrub_content", True)
+    event = {"request": {"headers": {"X-Prompt-Version": "v3", "X-Caption-Lang": "ko", "X-Internal-Secret": SECRET}},
+             "exception": {"values": [{"stacktrace": {"frames": [{"vars": {"prompt": "a story", "caption": "a line"}}]}}]}}
+    sent = observability._before_send(event, {})
+    assert sent["request"]["headers"] == {"X-Prompt-Version": "v3", "X-Caption-Lang": "ko", "X-Internal-Secret": "[scrubbed]"}
+    assert sent["exception"]["values"][0]["stacktrace"]["frames"][0]["vars"] == {"prompt": "[scrubbed]", "caption": "[scrubbed]"}
 
 
 def test_a_request_without_headers_is_left_as_it_is():
