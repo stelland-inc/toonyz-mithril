@@ -202,3 +202,56 @@ def test_short_values_are_not_searched_for_and_ordinary_events_are_unchanged(mon
     sent = observability._before_send(event, {})
     assert sent["message"] == "short and testserver" and sent["tags"] == {"service": "api"} and sent["level"] == 40
     assert sent["request"]["headers"] == {"X-Api-Token": "[scrubbed]", "Host": "testserver"}
+
+
+# --- each rule pinned exactly (round-2 mutation of the remediation) --------------------------------------------------
+
+
+def test_a_value_of_exactly_the_shortest_length_is_searched_for(monkeypatch):
+    monkeypatch.setattr(observability.settings, "internal_service_secret", "")
+    value = "Ab3dE5gH"
+    assert len(value) == observability._CREDENTIAL_SHORTEST
+    event = {"contexts": {"c": {"x_mithril_session_id": value}}, "message": f"seen {value} here"}
+    sent = observability._before_send(event, {})
+    assert sent["message"] == "seen [scrubbed] here"
+    assert sent["contexts"] == {"c": {"x_mithril_session_id": "[scrubbed]"}}
+
+
+def test_copies_are_cut_out_exactly_wherever_they_sit(monkeypatch):
+    """Every copy in one string, nothing beside it; and a run of the first characters in the middle of a text stays."""
+    value = "k9Q2wZ7mT"  # one character past the searched head, so an odd remainder
+    monkeypatch.setattr(observability.settings, "internal_service_secret", value)
+    event = {"message": f"{value} and {value} then a long tail of ordinary text",
+             "breadcrumbs": {"values": [{"message": f"before {value}after"},
+                                        {"message": f"some leading words {value[:8]}X and more"}]}}
+    sent = observability._before_send(event, {})
+    assert sent["message"] == "[scrubbed] and [scrubbed] then a long tail of ordinary text"
+    crumbs = sent["breadcrumbs"]["values"]
+    assert crumbs[0]["message"] == "before [scrubbed]after"
+    assert crumbs[1]["message"] == f"some leading words {value[:8]}X and more"
+
+
+def test_a_credential_that_contains_another_is_scrubbed_whole(monkeypatch):
+    """The longer value goes first, so a shorter credential inside it never leaves the rest of it behind."""
+    short = "k9Q2wZ7mT-short"
+    longer = short + "-and-a-longer-tail"
+    monkeypatch.setattr(observability.settings, "internal_service_secret", longer)
+    event = {"contexts": {"c": {"x_mithril_session_id": short}}, "message": f"seen {longer} here"}
+    sent = observability._before_send(event, {})
+    assert sent["message"] == "seen [scrubbed] here"
+
+
+def test_whatever_sits_under_a_credential_name_is_scrubbed_whole_at_any_depth(monkeypatch):
+    """Short values and non-text values too: the name decides, not the search."""
+    monkeypatch.setattr(observability.settings, "internal_service_secret", "")
+    event = {"contexts": {"c": {"x_mithril_session_id": "abc", "authorization": ["Bearer", "tok"], "plain": "abc"}}}
+    sent = observability._before_send(event, {})
+    assert sent["contexts"] == {"c": {"x_mithril_session_id": "[scrubbed]", "authorization": "[scrubbed]",
+                                      "plain": "abc"}}
+
+
+def test_keys_that_are_not_text_are_kept(monkeypatch):
+    monkeypatch.setattr(observability.settings, "internal_service_secret", SECRET)
+    event = {"contexts": {"c": {1: "one", None: "none", "note": f"with {SECRET}"}}}
+    sent = observability._before_send(event, {})
+    assert sent["contexts"] == {"c": {1: "one", None: "none", "note": "with [scrubbed]"}}
