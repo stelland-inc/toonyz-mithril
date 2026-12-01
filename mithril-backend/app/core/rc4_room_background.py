@@ -26,7 +26,7 @@ A; option B, reading the Background Bible's bindings or the importer's privates 
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from app.core import rc3_bible_room_records as rooms
@@ -77,10 +77,10 @@ def wall_convention(read: Mapping[str, Any]) -> str:
 
 
 def result(ref: str | None, why: str | None, *, room: dict[str, Any] | None = None,
-           candidates: list[str] | None = None) -> dict[str, Any]:
+           candidates: Iterable[str] = ()) -> dict[str, Any]:
     """The answer for one background: approved with its room, or not approved and why."""
     return {"schema": RESULT_SCHEMA, "background": ref, "state": APPROVED if room is not None else NOT_APPROVED,
-            "why": why, "room": room, "candidates": list(candidates or [])}
+            "why": why, "room": room, "candidates": list(candidates)}
 
 
 def room_for_background(histories: Mapping[str, Any], background: Any, *, root: str,

@@ -79,6 +79,23 @@ def test_anything_else_is_not_a_background(given):
         "not_approved", lookup.NOT_A_BACKGROUND, None, None)
 
 
+def test_the_diagnosis_codes_are_published_and_distinct():
+    """C-05 and the packet read these words; a renamed code is a contract change (K-4)."""
+    codes = ("ROOM_RECORDS_OFF", "NOT_A_BACKGROUND", "SERIES_GATE_CLOSED", "ROOT", "READ_FAILED", "TOO_MANY",
+             "BROKEN_RECORD", "NO_ROOM", "AMBIGUOUS", "BEFORE_VERIFIED", "WALL_CONVENTION")
+    assert [getattr(lookup, code) for code in codes] == list(codes)
+    assert (lookup.RESULT_SCHEMA, lookup.APPROVED, lookup.NOT_APPROVED) == (
+        "rc4.room_for_background.v1", "approved", "not_approved")
+
+
+def test_a_result_with_no_candidates_has_an_empty_list():
+    found = lookup.result("L_KITCHEN", lookup.NO_ROOM)
+    assert found == {"schema": "rc4.room_for_background.v1", "background": "L_KITCHEN", "state": "not_approved",
+                     "why": "NO_ROOM", "room": None, "candidates": []}
+    assert type(found["candidates"]) is list
+    assert lookup.result("L_KITCHEN", None, room={}, candidates=("a", "b"))["candidates"] == ["a", "b"]
+
+
 # --- AC-6: the wall convention ----------------------------------------------------------------------------------------
 
 
@@ -87,7 +104,7 @@ def test_a_v1_record_states_no_convention_so_it_reads_as_room_labels():
     assert read["state"] == "approved"
     assert lookup.wall_convention(read) == lookup.ROOM_LABELS == "room_labels"
     assert lookup.BIBLE_FACED == "bible_faced"
-    assert lookup.wall_convention({}) == lookup.UNKNOWN_CONVENTION
+    assert lookup.wall_convention({}) == lookup.UNKNOWN_CONVENTION == "unknown"
     assert lookup.wall_convention({**read, "schema": "rc4.room_record.read.v2"}) == lookup.UNKNOWN_CONVENTION
     assert lookup.wall_convention({**read, "kind": "rc4.room"}) == lookup.UNKNOWN_CONVENTION
 
@@ -282,7 +299,8 @@ async def test_switched_off_nothing_is_read_and_there_is_no_room(bible_faced):
     reads = db.reads
     for production in (False, True):
         found = await ask(db, enabled=False, production=production)
-        assert (found["state"], found["why"], found["room"]) == ("not_approved", lookup.ROOM_RECORDS_OFF, None)
+        assert (found["state"], found["why"], found["room"], found["background"], found["candidates"]) == (
+            "not_approved", lookup.ROOM_RECORDS_OFF, None, None, [])
         assert await service.approved_room_for_background(db, ROOT, BG, production=production, enabled=False) is None
     assert db.reads == reads
 
@@ -301,6 +319,8 @@ async def test_the_switch_decides_by_default_and_defaults_off(bible_faced, monke
         monkeypatch.setenv("RC4_ROOM_RECORDS_ENABLED", "true")
         get_settings.cache_clear()
         assert (await service.approved_room_for_background(db, ROOT, BG, production=False))["roomKey"] == "room_kitchen"
+        found = await service.lookup_room_for_background(db, ROOT, BG, production=False)
+        assert (found["state"], found["room"]["roomKey"]) == ("approved", "room_kitchen")
     finally:
         get_settings.cache_clear()
 
@@ -322,7 +342,8 @@ async def test_a_refused_root_or_background_reads_nothing(bible_faced, root, bac
     db = await stored(FakeFirestore())
     reads = db.reads
     found = await ask(db, background, root=root)
-    assert (found["state"], found["why"]) == ("not_approved", why)
+    assert (found["state"], found["why"], found["room"]) == ("not_approved", why, None)
+    assert found["background"] == (None if why == lookup.NOT_A_BACKGROUND else "L_KITCHEN")
     assert db.reads == reads
 
 
