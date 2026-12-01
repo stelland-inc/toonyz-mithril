@@ -57,6 +57,11 @@ export interface Rc3ServerConfig {
   sheetEditRedraw?: boolean;
   /** Audit P1.4: place sets: record, plates by wall, people checks (rc3.v2). */
   placeSets?: boolean;
+  /**
+   * S3-302: the room page (`rc4_room_records_enabled`). On, a background row of the sheets step shows the room page in
+   * place of the room review, views and place-set panels. In no profile.
+   */
+  roomRecords?: boolean;
   /** Audit P1.5: the speech-first duration planner; speed stays 1x (rc3.v2). */
   durationPlanner?: boolean;
   /** Audit P1.6: voice identity enforced (Voice Bible approval or acknowledgement) (rc3.v2). */

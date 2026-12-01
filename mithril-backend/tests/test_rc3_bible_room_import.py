@@ -82,7 +82,7 @@ def test_the_importer_is_a_script_and_cannot_decide_anything():
     history = rooms.create(plan["roomKey"], plan["ops"], by=room_import.IMPORTER, at=AT, reason="import")["history"]
     with pytest.raises(rooms.RoomError) as err:
         rooms.approve(history, version=1, decisions=1, by=room_import.IMPORTER, at=LATER, reason="x",
-                      approvers=frozenset({"uid_owner"}), identity_verified=False)
+                      approvers=frozenset({"uid_owner"}), session_ref="k1:" + "a" * 64)
     assert err.value.code == "NOT_APPROVER"
 
 
@@ -97,7 +97,7 @@ def test_the_pd_answers_the_count_and_then_the_room_can_be_approved():
            *accept, {"op": "accept", "field": "name"}]
     decided = rooms.change(history, ops, decisions=1, by=OWNER, at=LATER, reason="the PD's answers")["history"]
     approved = rooms.approve(decided, version=1, decisions=2, by=OWNER, at=LATER, reason="checked",
-                             approvers=frozenset({"uid_owner"}), identity_verified=False)["history"]
+                             approvers=frozenset({"uid_owner"}), session_ref="k1:" + "a" * 64)["history"]
     read = rooms.approved_room(approved, root="projects/p1")
     assert read["counts"]["air_conditioner"] == 1 and read["name"]["value"] == {"ko": "나린의 자취방"}
     # the wall and order the picture suggested stay suggestions until the owner decides them

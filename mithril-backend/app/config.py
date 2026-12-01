@@ -1292,6 +1292,9 @@ class Settings(BaseSettings):
     # (``rc4.room_record.v1``, ``{projects/p}/roomRecords``) and plans imports of existing rooms as a dry run. It changes
     # no request sent to a model and writes no existing Background Bible document. Default OFF; in no quality profile.
     rc4_room_records_enabled: bool = False
+    # B-03 (S3-302): the projects whose room page reads and writes room records (Question C, the owner's opt-in), as
+    # comma-separated project IDs. Empty (the default): none. The frozen evidence project is refused whatever it says.
+    rc4_room_records_projects: str = ""
 
     # --- Stream A (M1 Store phases 3-5: A-06, A-07, A-08). Append-only block. ------------------------------------------
     # The approver allowlist (D6, approver rule (b)): the user IDs whose ``owner:<uid>`` requests may approve, discard and
