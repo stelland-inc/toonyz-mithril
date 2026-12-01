@@ -2978,3 +2978,48 @@ describe('M0 CP1.3: Draw uses the card’s identity list; a reference not used i
     });
   });
 });
+
+describe('#1071: a redraw after a text change edits the current picture', () => {
+  const BASE = 'https://cdn/current.webp';
+  const OLD = 'a black coat';
+  const NEW = 'a white hanbok';
+  const changed = () =>
+    prop({
+      designSheetImageRef: BASE,
+      description: NEW,
+      sheetDraw: {
+        imageRef: BASE, prompt: 'old prompt', promptSourceKo: null, promptBasis: null, drawnAt: 1, references: [],
+        description: OLD,
+      },
+    } as Partial<PropDocument>);
+
+  async function drawn(config: Record<string, unknown> | null, options?: { fresh?: boolean }) {
+    rc3Config.value = config;
+    m.getProps.mockResolvedValue([changed()]);
+    fetchMock.mockResolvedValue(ok({ jobId: 'j9' }));
+    const { result } = await mount();
+    const row = result.current.rows.find((r) => r.kind === 'character')!;
+    const next = result.current.nextDrawing(row, null);
+    await act(() => result.current.draw(row, undefined, options));
+    return { body: JSON.parse(fetchMock.mock.calls[0][1].body as string), next };
+  }
+
+  it('sends the picture, the text before and after, and the style', async () => {
+    const { body, next } = await drawn({ sheetEditRedraw: true });
+    expect(body.editBase).toEqual({ url: BASE, before: OLD, after: NEW });
+    expect(body.styleText).toBe('webtoon style');
+    expect(body.prompt).toBe(next.prompt);
+    expect(m.markPropSheetDrawPending).toHaveBeenCalledWith('proj1', 'p1', { jobId: 'j9', description: NEW, references: [] });
+  });
+
+  it('Draw new: the same draw without the picture', async () => {
+    const { body } = await drawn({ sheetEditRedraw: true }, { fresh: true });
+    expect(body).not.toHaveProperty('editBase');
+    expect(body.styleText).toBe('webtoon style');
+  });
+
+  it('switch off: the request is as it was', async () => {
+    const { body } = await drawn(null);
+    expect(Object.keys(body).sort()).toEqual(['apiKey', 'aspectRatio', 'category', 'projectId', 'prompt', 'propId', 'propName']);
+  });
+});

@@ -1683,6 +1683,26 @@ async def process_rc3_cut_job(job_id: str) -> dict:
 
 @broker.task
 @isolate_job_scope
+async def process_rc3_semantic_review_job(job_id: str) -> dict:
+    """RC3 task: compare a ready script's meaning with its source (07, #1059)."""
+    from app.workers.handlers.rc3_semantic_review_generation import process_rc3_semantic_review
+
+    logger.info(f"[RC3-REVIEW-TASK] Starting RC3 semantic review job {job_id}")
+
+    try:
+        from app.runtime.lease import job_lease
+
+        async with job_lease(job_id):
+            result = await process_rc3_semantic_review(job_id)
+        logger.info(f"[RC3-REVIEW-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
+        return result
+    except Exception as e:
+        logger.exception(f"[RC3-REVIEW-TASK] Job {job_id} failed with exception: {e}")
+        return {"job_id": job_id, "status": "error", "error": str(e)}
+
+
+@broker.task
+@isolate_job_scope
 async def process_rc3_music_job(job_id: str) -> dict:
     """RC3 task: make one instrumental music track for a video plan (#1044)."""
     from app.workers.handlers.rc3_music_generation import process_rc3_music

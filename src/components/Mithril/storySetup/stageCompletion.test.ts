@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Rc3Run } from "../services/firestore/types";
-import { hasUsableApprovedScript, RC3_SCRIPT_STAGE_ID, stageCompletionRule } from "./stageCompletion";
+import { hasUsableApprovedScript, RC3_SCRIPT_STAGE_ID, rc3NextBlock, stageCompletionRule } from "./stageCompletion";
 
 const story = { digests: ["d-part1"], revision: "rev-2", appliedAt: 2000, loaded: true };
 const run = (overrides: Partial<Rc3Run> & { approved?: boolean } = {}): Rc3Run => {
@@ -61,5 +61,24 @@ describe("stageCompletionRule (audit F9)", () => {
     const rule = stageCompletionRule("text-to-video-rc3", { setupStageId: 1, storySetupBlock: null, scriptDone: true })!;
     expect(rule(41)).toBeUndefined();
     expect(rule(42)).toBeUndefined();
+  });
+});
+
+describe("rc3NextBlock (#1070)", () => {
+  const facts = { setupText: null, onRc3ScriptStep: true, scriptDone: false, needsApprovalText: "approve", stageReason: null };
+
+  it("holds the Script step until the script is approved", () => {
+    expect(rc3NextBlock(facts)).toBe("approve");
+    expect(rc3NextBlock({ ...facts, scriptDone: true })).toBeNull();
+  });
+
+  it("leaves other steps alone", () => {
+    expect(rc3NextBlock({ ...facts, onRc3ScriptStep: false })).toBeNull();
+    expect(rc3NextBlock({ ...facts, onRc3ScriptStep: false, stageReason: "busy" })).toBe("busy");
+  });
+
+  it("puts Story setup first, and passes the stage's reason through once approved", () => {
+    expect(rc3NextBlock({ ...facts, setupText: "setup" })).toBe("setup");
+    expect(rc3NextBlock({ ...facts, scriptDone: true, stageReason: "busy" })).toBe("busy");
   });
 });

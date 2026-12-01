@@ -5,6 +5,7 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.video_key_access import AudioJobRefused, check_audio_job
 from app.models.job import (
     AudioExportJobStatusResponse,
     AudioExportJobSubmitRequest,
@@ -17,6 +18,9 @@ from app.services.firestore import get_job_queue_service
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/audio-export-jobs", tags=["audio-export"])
+
+# At most this many clips per export, refused before any lookup (as the video ZIP and the Next.js export).
+MAX_CLIPS = 200
 
 
 @router.post("/submit", response_model=JobSubmitResponse)
@@ -32,6 +36,21 @@ async def submit_audio_export_job(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="clips must be a non-empty array",
         )
+    if len(request.clips) > MAX_CLIPS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"At most {MAX_CLIPS} clips per export",
+        )
+
+    # SR-12 (Phase 0, P0-4c): the project, and every video the export reads, checked before the job exists.
+    try:
+        await check_audio_job(user, request.project_id, [clip.videoS3FileName for clip in request.clips])
+    except AudioJobRefused:
+        logger.warning(f"[AUDIO-EXPORT-API] refused (no access to the project or a file) user={user.uid}")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "forbidden", "message": "Only the project's owner or an admin can export these files"},
+        ) from None
 
     job_queue_service = get_job_queue_service()
 

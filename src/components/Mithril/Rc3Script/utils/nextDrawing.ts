@@ -14,8 +14,15 @@ export interface Rc3NextDrawing {
   promptText: string;
   /** `promptText` is the PD's own edit. */
   edited: boolean;
-  /** Exactly the prompt the draw sends: `promptText`, then the same-person sentence when there is an anchor. */
+  /**
+   * Exactly the prompt the draw sends: `promptText`, then the same-person sentence when there is an anchor, then
+   * `styleSentence` when there is one.
+   */
   prompt: string;
+  /** #1071 (S7): the project style the draw adds because `promptText` does not name it, or null. */
+  styleSentence: string | null;
+  /** #1071 (S2): the draw edits the row's current picture, from this text change; null for a fresh draw. */
+  edit: Rc3SheetEdit | null;
   /** The reference images the draw sends, in order: the identity reference first when there is one. */
   references: string[];
   /** The base's identity the drawing follows, or null (not linked, identity assets off, or no base picture). */
@@ -27,6 +34,13 @@ export interface Rc3NextDrawing {
    * `maxReferences` places, so with a full set of uploads the last ones are left out. Empty when every upload is sent.
    */
   notSent: string[];
+}
+
+/** #1071: what an edit redraw changes: the current picture, and the text before and after the PD's change. */
+export interface Rc3SheetEdit {
+  baseUrl: string;
+  before: string;
+  after: string;
 }
 
 /**
@@ -53,6 +67,10 @@ export interface Rc3NextDrawingContext {
   baseNames: Record<string, string>;
   /** How many reference images a draw takes. */
   maxReferences: number;
+  /** #1071: the server's sheet-edit-redraw switch. Absent or false: no edit and no style sentence. */
+  editRedraw?: boolean;
+  /** #1071: the style text a draw uses (the project's, else the run brief's). */
+  style?: string;
 }
 
 /**
@@ -66,14 +84,42 @@ export function rc3NextDrawing(row: Rc3SheetRow, ctx: Rc3NextDrawingContext): Rc
   const edited = Boolean(row.promptBasis && row.prompt);
   const ownPrompt = edited ? (row.prompt as string) : ctx.defaultPrompt(false);
   const references = row.referenceImageRefs;
+  const style = ctx.editRedraw && row.kind !== 'background' ? (ctx.style ?? '').trim() : '';
+  /** The prompt, style sentence and edit of a drawing whose box holds `text` and whose unstyled prompt is `unstyled`. */
+  const sentAs = (text: string, unstyled: string) => {
+    const styleSentence = style && !text.includes(style) ? `Style: ${style}` : null;
+    const prompt = styleSentence ? `${unstyled} ${styleSentence}` : unstyled;
+    return { prompt, styleSentence, edit: ctx.editRedraw ? editOf(row, edited, [unstyled, prompt]) : null };
+  };
   const { anchor, link } =
     ctx.identityAssets && row.kind === 'character' ? identityOf(row.id, ctx) : { anchor: null, link: NONE };
   if (!anchor || references.includes(anchor.imageUrl)) {
-    return { promptText: ownPrompt, edited, prompt: ownPrompt, references, anchor: null, identity: anchor ? NONE : link, notSent: [] };
+    return { promptText: ownPrompt, edited, ...sentAs(ownPrompt, ownPrompt), references, anchor: null, identity: anchor ? NONE : link, notSent: [] };
   }
   const promptText = edited ? ownPrompt : ctx.defaultPrompt(true);
   const { sent, notSent } = sendOrder(anchor.imageUrl, references, ctx.maxReferences);
-  return { promptText, edited, prompt: `${promptText} ${anchor.sentence}`, references: sent, anchor, identity: link, notSent };
+  return { promptText, edited, ...sentAs(promptText, `${promptText} ${anchor.sentence}`), references: sent, anchor, identity: link, notSent };
+}
+
+/** What the worker appends to a fresh job's prompt on a style retry (`_build_corrective_prompt`). */
+const STYLE_CORRECTION_MARK = '\n\nSTYLE CORRECTION:';
+
+/**
+ * #1071 (S2, S3): the edit the next drawing makes, or null for a fresh draw (no current picture, nothing known to
+ * compare with, or nothing changed: the PD wants another take). With the PD's own instructions in force the text is
+ * the instructions, else the description. `sends` is what a draw of the unchanged instructions would send, the
+ * prompt as sent last: the stored prompt carries the sentences the draw added, so matching one of these is no change
+ * either. With the instructions, `after` is that sent prompt too, so both sides carry the added sentences and the
+ * style (or the same-person sentence) never reads as part of the change (#1071 review).
+ */
+function editOf(row: Rc3SheetRow, edited: boolean, sends: string[]): Rc3SheetEdit | null {
+  const current = row.currentDraw;
+  if (row.kind === 'background' || !current) return null;
+  const before = (edited ? current.prompt?.split(STYLE_CORRECTION_MARK)[0] : current.description)?.trim();
+  const after = (edited ? sends[sends.length - 1] : row.description)?.trim();
+  if (!before || !after || before === after) return null;
+  if (edited && sends.some((sent) => sent.trim() === before)) return null;
+  return { baseUrl: current.imageRef, before, after };
 }
 
 /**

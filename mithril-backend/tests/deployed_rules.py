@@ -42,9 +42,9 @@ def deployed_rules() -> tuple[str, str]:
     return data.decode("utf-8"), f"the pinned snapshot {SNAPSHOT}, {SNAPSHOT_IS} (sha256 {digest})"
 
 
-def report_source(source: str, record_property, capsys) -> None:
+def report_source(source: str, record_property, capsys, what: str = "deployed rules") -> None:
     """The source goes in the test's output (past pytest's capture, so a run without ``-s`` shows it too) and in its
-    JUnit properties."""
-    record_property("deployed_rules_source", source)
+    JUnit properties, under ``what`` (``"deployed rules"``, or ``"proposed rules"`` for ``tests/candidate_rules.py``)."""
+    record_property(f"{what.replace(' ', '_')}_source", source)
     with capsys.disabled():
-        print(f"\n[deployed rules] {source}", flush=True)
+        print(f"\n[{what}] {source}", flush=True)

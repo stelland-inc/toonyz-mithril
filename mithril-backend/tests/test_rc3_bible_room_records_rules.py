@@ -23,6 +23,7 @@ from tests.test_rc3_bible_room_records import (
     MODEL,
     OWNER,
     READ,
+    REF,
     TEXTS,
     _add,
     _set,
@@ -73,7 +74,7 @@ def test_the_stored_names_and_the_d8_code_lists_are_the_decided_ones():
         "rc4.room_record.v1", "rc4.room_record.head.v1", "rc4.room_record.version.v1", "rc4.room_record.decision.v1",
         "rc4.room_record.read.v1")
     assert (rooms.PENDING, rooms.APPROVED, rooms.DISCARDED) == ("pending", "approved", "discarded")
-    assert (rooms.VERIFIED, rooms.BEFORE_VERIFIED) == ("verified", "before_identity_verified")
+    assert (rooms.VERIFIED, rooms.BEFORE_VERIFIED) == ("verified", "unverified")  # the second is Store A's IDENTITY
     assert rooms.WALLS == ("N", "E", "S", "W")
     assert rooms.SLOTS == ("left", "centre", "right", "left centre", "centre right", "left centre right")  # D8-1
     assert rooms.KINDS == ("door", "doorway", "window", "other")  # D8-2
@@ -556,8 +557,9 @@ def test_the_documents_of_a_create_a_change_and_an_approval():
 def test_a_decision_names_a_known_writer_a_time_and_a_reason():
     refused("REASON", rooms.create, KEY, [NAME], by=OWNER, at=AT, reason=" ")
     history = created()
-    args = {"version": 1, "decisions": 1, "by": OWNER, "at": LATER, "reason": "x", "approvers": APPROVERS}
-    for fn, extra in ((rooms.approve, {"identity_verified": True}), (rooms.discard, {})):
+    args = {"version": 1, "decisions": 1, "by": OWNER, "at": LATER, "reason": "x", "approvers": APPROVERS,
+            "session_ref": REF}
+    for fn, extra in ((rooms.approve, {}), (rooms.discard, {})):
         refused("WRITER", fn, history, **{**args, **extra, "by": "nobody"})
         refused("AT", fn, history, **{**args, **extra, "at": "noon"})
         refused("REASON", fn, history, **{**args, **extra, "reason": ""})
@@ -590,6 +592,36 @@ def _entry(history, **fields):
 def three():
     """Created, approved, and a pending change: versions 1 (approved) and 2 (pending), three decisions."""
     return change(approve(created()), [{"op": "set", "field": "name", "value": {"en": "renamed"}}])
+
+
+def test_a_production_read_counts_only_an_approval_marked_verified():
+    approved = approve(created())
+    assert rooms.approved_room(approved, root="projects/p1", production=True) == {
+        "schema": rooms.READ_SCHEMA, "kind": "rc4.room_record", "state": "not_approved", "roomKey": KEY,
+        "why": "unverified"}
+    # nothing marks an approval verified before design A; a history that says so, sealed, is what production counts
+    verified = copy.deepcopy(approved)
+    verified["decisions"][-1]["approval"]["identity"] = rooms.VERIFIED
+    verified["versions"][0]["approval"]["identity"] = rooms.VERIFIED
+    verified["head"]["approvedIdentity"] = rooms.VERIFIED
+    reseal(verified)
+    assert rooms.history_errors(verified) == []
+    read = rooms.approved_room(verified, root="projects/p1", production=True)
+    assert read["state"] == "approved" and read["approval"]["identity"] == "verified"
+
+
+def test_an_approved_version_that_no_longer_passes_the_gate_breaks_the_seal():
+    """Review-d L-1: the seal re-runs the approval gate on every approved version, not only on the decision."""
+    h = approve(created())
+    undecided = rooms.change(h, [_add("obj_lamp_x", "lamp", "decor", {"en": "lamp"})], decisions=2, by=MODEL,
+                             at=LATER, reason="x")["history"]["versions"][1]["content"]
+    assert rooms.approval_errors(undecided) and not rooms.errors(undecided)
+    h["versions"][0]["content"] = copy.deepcopy(undecided)
+    h["decisions"][1]["contentDigest"] = rooms.digest(undecided)
+    assert rooms.history_errors(reseal(h)) == ["versions.1: NOT_APPROVABLE"]
+    assert rooms.approved_room(h, root="projects/p1")["state"] == "broken"
+    pending = change(approve(created()), [_add("obj_lamp_x", "lamp", "decor", {"en": "lamp"})], by=MODEL)
+    assert rooms.history_errors(pending) == []  # a pending version may still have undecided values
 
 
 def test_the_seal_names_each_tampering_exactly():

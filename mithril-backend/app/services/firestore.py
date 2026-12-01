@@ -14,6 +14,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Any
 
 from google.cloud import firestore
@@ -21,7 +22,7 @@ from google.cloud.firestore_v1 import DocumentReference
 from google.oauth2 import service_account
 
 from app.config import get_settings
-from app.core import rc3_auto_start, story_entities, story_position
+from app.core import rc3_auto_start, rc3_semantic_review, story_entities, story_position
 from app.core.character_registry import apply_registry
 from app.core.clip_provenance import GENERATION_PROVENANCE_KEYS
 from app.core.judge_rollup import rollup_judge_verdicts
@@ -326,6 +327,18 @@ class Rc3ReviewRefused(Exception):
 
     ``reason`` is ``not_found`` (route: 404), or one of ``rc3_review.refusal``'s codes:
     ``not_in_review``, ``no_result``, ``has_check_errors`` (route: 409).
+    """
+
+    def __init__(self, reason: str, message: str):
+        self.reason = reason
+        super().__init__(message)
+
+
+class Rc3SemanticReviewRefused(Exception):
+    """Raised when a meaning review cannot start (#1059 D8).
+
+    ``reason`` is one of ``rc3_semantic_review.start_refusal``'s codes: ``run_not_found`` (route: 404),
+    ``run_not_ready``, ``script_changed`` or ``review_running`` (409).
     """
 
     def __init__(self, reason: str, message: str):
@@ -864,6 +877,18 @@ class JobQueueService:
         job_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc)
 
+        # #1071: the edit fields count only with the switch on.
+        edit_fields = {
+            name: value
+            for name in ("edit_base_url", "edit_before", "edit_after", "style_text")
+            if (value := getattr(request, name))
+        }
+        if edit_fields and not get_settings().rc3_sheet_edit_redraw_enabled:
+            logger.info(
+                f"Sheet edit redraw is off: ignoring {', '.join(edit_fields)} for prop {request.prop_id}"
+            )
+            edit_fields = {}
+
         job = JobDocument(
             id=job_id,
             type=JobType.PROP_DESIGN_SHEET,
@@ -892,6 +917,7 @@ class JobQueueService:
             style_rules=request.style_rules,
             max_style_retries=request.max_style_retries,
             correlation_id=current_correlation_id(),
+            **edit_fields,
         )
 
         # Store in Firestore
@@ -3435,6 +3461,49 @@ class JobQueueService:
             },
         )
         logger.info(f"Created RC3 music job {job.id} for plan {request.plan_id}")
+        return job
+
+    async def create_rc3_semantic_review_job(
+        self,
+        project_id: str,
+        run_id: str,
+        script_digest: str,
+        user_id: str,
+        trigger: str,
+    ) -> JobDocument:
+        """Create a meaning review job and its ``running`` document in one transaction (#1059 D4, D5, D8).
+
+        The job id is the document id. The run and its reviews are read in the same transaction, so two starts at
+        once cannot both run. The run is never written.
+        """
+        runs = get_rc3_run_service()
+        job = self._rc3_job(
+            JobType.RC3_SEMANTIC_REVIEW,
+            SimpleNamespace(project_id=project_id, run_id=run_id, direction_id=None),
+            user_id,
+            rc3_script_digest=script_digest,
+            rc3_review_trigger=trigger,
+        )
+        run_ref = runs._doc_ref(project_id, run_id)
+        reviews = runs._semantic_reviews(project_id, run_id)
+        job_ref = self._job_ref(job.id)
+        review_ref = runs._semantic_review_ref(project_id, run_id, job.id)
+        fields = rc3_semantic_review.new_document(script_digest, trigger, user_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> None:
+            snapshot = await run_ref.get(transaction=transaction)
+            run = (snapshot.to_dict() or {}) if snapshot.exists else None
+            docs = [doc.to_dict() or {} async for doc in reviews.stream(transaction=transaction)]
+            code = rc3_semantic_review.start_refusal(run, script_digest, docs, datetime.now(timezone.utc))
+            if code:
+                raise Rc3SemanticReviewRefused(code, rc3_semantic_review.MESSAGES[code])
+            transaction.set(job_ref, job.model_dump(mode="json"))
+            transaction.set(review_ref, {**fields, "createdAt": firestore.SERVER_TIMESTAMP})
+
+        await _txn(transaction)
+        logger.info(f"Created RC3 semantic review job {job.id} ({trigger}) for run {run_id}")
         return job
 
     async def create_story_adaptation_job(
@@ -6415,6 +6484,13 @@ def _transaction_error(exc: BaseException) -> BaseException:
     return ended
 
 
+def _finished(fields: dict) -> dict:
+    """#1059: a review's fields, with the server time when they finish it."""
+    if fields.get("status") not in rc3_semantic_review.TERMINAL:
+        return fields
+    return {**fields, "finishedAt": firestore.SERVER_TIMESTAMP}
+
+
 class Rc3RunService:
     """RC3 test-lane run docs: ``projects/{projectId}/rc3Runs/{runId}`` (#980).
 
@@ -6464,6 +6540,7 @@ class Rc3RunService:
         check_error_refs: dict | None = None,
         source_checks: dict | None = None,
         fidelity: dict | None = None,
+        category: str | None = None,
     ) -> int:
         """Write one accepted PD edit atomically (#995 D3, D4, D8).
 
@@ -6505,6 +6582,8 @@ class Rc3RunService:
                 {
                     **record,
                     "reason": reason,
+                    # #1072: only when the PD chose one (and the route let it through).
+                    **({"category": category} if category is not None else {}),
                     "baseDigest": base_digest,
                     "newDigest": new_digest,
                     "by": {"id": editor["id"], "name": editor["name"]},
@@ -6681,6 +6760,36 @@ class Rc3RunService:
         await self._auto_start_ref(project_id, run_id, key).update(
             {"jobId": job_id, "status": status}
         )
+
+    # --- meaning reviews (#1059): rc3Runs/{r}/semanticReviews/{jobId} ----------------------
+
+    def _semantic_reviews(self, project_id: str, run_id: str) -> Any:
+        return self._doc_ref(project_id, run_id).collection("semanticReviews")
+
+    def _semantic_review_ref(self, project_id: str, run_id: str, review_id: str) -> DocumentReference:
+        return self._semantic_reviews(project_id, run_id).document(review_id)
+
+    async def create_semantic_review(self, project_id: str, run_id: str, review_id: str, fields: dict) -> None:
+        """A review document without a job (``not_run``, D7)."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self._semantic_review_ref(project_id, run_id, review_id).set(
+            {**_finished(fields), "createdAt": SERVER_TIMESTAMP}
+        )
+
+    async def update_semantic_review(self, project_id: str, run_id: str, review_id: str, fields: dict) -> None:
+        """Merge ``fields`` onto the review; a finishing status also writes ``finishedAt``."""
+        await self._semantic_review_ref(project_id, run_id, review_id).update(_finished(fields))
+
+    async def get_semantic_review(self, project_id: str, run_id: str, review_id: str) -> dict | None:
+        snapshot = await self._semantic_review_ref(project_id, run_id, review_id).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def list_semantic_reviews(self, project_id: str, run_id: str) -> list[dict]:
+        return [
+            {**(doc.to_dict() or {}), "id": doc.id}
+            async for doc in self._semantic_reviews(project_id, run_id).stream()
+        ]
 
     async def list_storyboards(
         self, project_id: str, run_id: str, direction_id: str

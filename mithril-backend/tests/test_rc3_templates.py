@@ -27,6 +27,7 @@ def _text(name: str) -> str:
         (t.ACTIVE_RC3_DIRECTION_PROMPT, "03_direction.txt", "direction"),
         (t.ACTIVE_RC3_STORYBOARD_PROMPT, "05_storyboard.txt", "storyboard"),
         (t.ACTIVE_RC3_VIDEO_REQUEST_PROMPT, "06_video_request.txt", "video_request"),
+        (t.ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT, "07_semantic_review.txt", "semantic_review"),
     ],
 )
 def test_system_text_is_package_text_then_language_block(template, stage_file, stage):
@@ -56,13 +57,15 @@ def test_ids_versions_and_registration():
     # v8: sandbox's PD wording (merge #1057); v4 was the #1016 place-ID block.
     assert t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT.version == "v8"
     # v7: sandbox's PD wording (v6) then the audit RC3-02 purpose block (rc4 v3), merge #1057.
-    assert t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT.version == "v7"
+    assert t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT.version == "v8"
     assert ids["rc3_direction"] is t.ACTIVE_RC3_DIRECTION_PROMPT
     assert t.ACTIVE_RC3_DIRECTION_PROMPT.version == "v2"
     assert ids["rc3_storyboard"] is t.ACTIVE_RC3_STORYBOARD_PROMPT
     assert t.ACTIVE_RC3_STORYBOARD_PROMPT.version == "v2"
     assert ids["rc3_video_request"] is t.ACTIVE_RC3_VIDEO_REQUEST_PROMPT
     assert t.ACTIVE_RC3_VIDEO_REQUEST_PROMPT.version == "v2"
+    assert ids["rc3_semantic_review"] is t.ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT
+    assert t.ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT.version == "v1"
 
 
 def test_hash_changes_when_a_txt_byte_changes(monkeypatch):
@@ -129,8 +132,11 @@ def test_prompt_files_match_delivered_checksums():
         "02_adaptation_script.txt",
         "03_direction.txt",
         "05_storyboard.txt",
+        "07_semantic_review.txt",
     ):
         assert hashlib.sha256((PROMPTS / name).read_bytes()).hexdigest() == sums[f"prompts/{name}"]
+    schema = PROMPTS.parent / "schemas" / "review.schema.json"
+    assert hashlib.sha256(schema.read_bytes()).hexdigest() == sums["schemas/review.schema.json"]
 
 
 def test_language_block_names_only_the_stage_own_fields():
@@ -143,7 +149,7 @@ def test_language_block_names_only_the_stage_own_fields():
     assert "provider_prompt" not in storyboard and "start_state" not in video
     assert "provider_prompt" in video
     assert "start_state" not in story and "provider_prompt" not in story
-    for stage in ("story", "adaptation", "direction", "storyboard", "video_request"):
+    for stage in ("story", "adaptation", "direction", "storyboard", "video_request", "semantic_review"):
         assert "issues[].message" in language_lines(stage)
 
 
@@ -199,3 +205,32 @@ def test_the_02_prompt_maps_every_purpose_value_and_defaults_to_a_regular_episod
     assert "`brief.purpose`가 없거나 위 값이 아니면 `series_regular`로 본다." in rendered  # earlier runs unchanged
     assert t.ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT.render().startswith(rendered)
     assert RC3_PURPOSE_RULES not in t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT.render()
+
+
+def test_semantic_review_language_block_names_the_review_fields():
+    review = language_lines("semantic_review")
+    for field in ("findings[].observation", "findings[].suggested_fix", "unverified_items[]"):
+        assert field in review
+        for other in ("story", "adaptation", "direction", "storyboard", "video_request"):
+            assert field not in language_lines(other)
+    for foreign in ("start_state", "provider_prompt", "beats[]", "shots[]", "entities[]"):
+        assert foreign not in review
+
+
+def test_hash_of_the_review_template_follows_its_own_file(monkeypatch):
+    before = t.ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT.content_hash
+    script = t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT.content_hash
+    real_read_bytes = Path.read_bytes
+
+    def patched(self):
+        data = real_read_bytes(self)
+        return data + b" " if self.name == "07_semantic_review.txt" else data
+
+    monkeypatch.setattr(Path, "read_bytes", patched)
+    reloaded = importlib.reload(t)
+    try:
+        assert reloaded.ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT.content_hash != before
+        assert reloaded.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT.content_hash == script
+    finally:
+        monkeypatch.undo()
+        importlib.reload(t)

@@ -154,9 +154,9 @@ export interface UseRc3Sheets {
    * draw goes by the list it confirms, after any read or identity action still running, so the card (which shows the
    * same list) and the draw never differ, and a reference about to be replaced is never sent. If no list can be
    * confirmed the draw goes without the identity reference and the card says so (see `identityNotices`). Absent: the
-   * draw reads the list itself at the press.
+   * draw reads the list itself at the press. #1071: `options.fresh` draws from scratch, never from the current picture.
    */
-  draw: (row: Rc3SheetRow, identity?: Rc3DrawIdentity) => Promise<void>;
+  draw: (row: Rc3SheetRow, identity?: Rc3DrawIdentity, options?: Rc3DrawOptions) => Promise<void>;
   /** The prompt a draw sends for this row today, built from its current description and style. */
   defaultPrompt: (row: Rc3SheetRow) => string;
   /**
@@ -236,6 +236,11 @@ export interface UseRc3Sheets {
    * face-hidden constraint. Never sets it: only the PD does, in the identity panel.
    */
   faceHiddenInStory?: (row: Rc3SheetRow) => boolean;
+}
+
+export interface Rc3DrawOptions {
+  /** #1071: "Draw new": never edit the current picture. */
+  fresh?: boolean;
 }
 
 export const rowKey = (row: Pick<Rc3SheetRow, 'kind' | 'id'>): string => `${row.kind}:${row.id}`;
@@ -805,6 +810,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       identityList,
       baseNames: Object.fromEntries(rowsRef.current.map((r) => [r.id, r.label])),
       maxReferences: MAX_REFERENCES,
+      editRedraw: Boolean(configRef.current?.sheetEditRedraw),
+      style: stylePrompt(),
     });
 
   /**
@@ -836,7 +843,13 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
    * Submit the Prop Designer job (#1001 D1-D3). The worker adds the layout page and style anchors
    * and writes `image_url` on the job doc; the subscription below lands it on the prop.
    */
-  const submitSheetJob = async (pid: string, row: Rc3SheetRow, docId: string, drawIdentity: Rc3DrawIdentity | undefined) => {
+  const submitSheetJob = async (
+    pid: string,
+    row: Rc3SheetRow,
+    docId: string,
+    drawIdentity: Rc3DrawIdentity | undefined,
+    options: Rc3DrawOptions
+  ) => {
     // Audit P1.3 (VIS-08, SER-04): a variant (child, adult) is drawn on its base character's face. S3-005 final pass: on
     // the list the page confirms for this draw (`forDraw`), the one the card shows. Fail-open: with no confirmed list
     // the draw goes without the identity reference, never with one from a list that could not be read again.
@@ -846,7 +859,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       : await (drawIdentity ?? readAtPress)(pid).catch((): Rc3IdentityForDraw => ({ status: 'unchecked', previous: null }));
     const identityList = resolved?.status === 'current' ? resolved.list : null;
     // A reply no anchor can be read from counts as no list (CP1.2 review L-1, in `rc3NextDrawing`).
-    const { prompt, references: refs, identity, anchor, notSent } = nextDrawing(row, identityList);
+    const { prompt, references: refs, identity, anchor, notSent, edit } = nextDrawing(row, identityList);
     const notice = !resolved ? null : identityNotice(row, resolved, identity, anchor, notSent);
     const res = await fetch('/api/prop-design/orchestrator/submit', {
       method: 'POST',
@@ -859,6 +872,9 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         prompt,
         aspectRatio: '16:9',
         apiKey: customApiKey || undefined,
+        // #1071: edit the current picture, unless the PD asked for a new one; the style goes with every draw.
+        ...(configRef.current?.sheetEditRedraw && { styleText: stylePrompt() }),
+        ...(edit && !options.fresh && { editBase: { url: edit.baseUrl, before: edit.before, after: edit.after } }),
         // Character references are the PD's picture of who this is: identity anchors, not pose guides (D2).
         ...(refs.length > 0 && (row.kind === 'item' ? { referenceUrls: refs } : { identityAnchorImages: refs })),
       }),
@@ -1024,7 +1040,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   }, [jobs, rows, loading, projectId, patchRow, setState, refresh]);
 
   const draw = useCallback(
-    async (rowAtClick: Rc3SheetRow, identity?: Rc3DrawIdentity) => {
+    async (rowAtClick: Rc3SheetRow, identity?: Rc3DrawIdentity, options: Rc3DrawOptions = {}) => {
       const key = rowKey(rowAtClick);
       if (!projectId || drawingRef.current.has(key)) return;
       if (!rowAtClick.docId) {
@@ -1053,7 +1069,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         const docId = row.docId ?? rowAtClick.docId;
         if (row.kind === 'character' || row.kind === 'item') {
           // Stays "drawing" until the job's own snapshot says otherwise (survives a reload).
-          await submitSheetJob(projectId, row, docId, identity);
+          await submitSheetJob(projectId, row, docId, identity, options);
           return;
         }
         await drawBackground(projectId, row, docId);
