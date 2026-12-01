@@ -225,8 +225,12 @@ the scripts get no unit tests. Each step's "Done when" is a manual run.
      question scores (0.40, then 0.50) are pulled down by the draft key: answers carry details their questions don't
      ask for, and Q1/Q2 ask about "repeated" and "unlike usual", which a trailer has no way to show. The PD review of
      the key (step 10) should trim these before the grade prompt is reconsidered.*
-   - *Check 3 needs a second case, a draft is enough: the first series prepared in step 10, or a temporary copy of
-     narin in `eval/data/rc3-private/`.*
+   - *Check 3 (`20261201T021936Z`) ran `narin_ep01` and a temporary copy of it (`narin_ep01_copy`, since removed) with
+     `--repeats 2`: four scored runs, all `applied`. The copy primed once in its own project; narin did not prime again.
+     Questions scored 0.40/0.50 and 0.50/0.70, so one case spreads by 0.1-0.2 between repeats on the draft key, which
+     matters for the 10% noise note. One narin run tripped a must-not (the childhood promise read as real).*
+   - *Step 9 check: `report.md` matches `results.json` for every column. With only draft cases, the genre and overall
+     sections say no approved case was scored, and there is no baseline file yet, as designed.*
 
 9. **Report and baseline** (E1, E2, S7).
    - `report.py` writes `results.json` and `report.md`:
