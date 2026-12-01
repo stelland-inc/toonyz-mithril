@@ -800,7 +800,7 @@ def test_the_frozen_project_and_the_project_id_rule_are_the_room_page_s():
 
 
 @pytest.mark.parametrize("projects,project_id,expected", [
-    ("", "proj-1", False),  # the default: no project
+    ("", "proj-1", False), ("", "x", False), (None, "x", False),  # the default: no project, whatever its ID
     ("proj-1", "proj-1", True), (" proj-0 , proj-1 ", "proj-1", True), ("proj-0", "proj-1", False),
     ("IvPqLgt2BOLTYtxQHMAu", "IvPqLgt2BOLTYtxQHMAu", False),  # the frozen project, whatever the list says
     ("bad id", "bad id", False), ("p/1", "p/1", False), ("proj-1", None, False), ("proj-1", "", False),
