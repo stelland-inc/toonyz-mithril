@@ -30,6 +30,15 @@ def pick_labels(labels: list[dict]) -> dict[str, dict[str, dict]]:
     return picked
 
 
+def counted_category(row: dict, labels: dict[str, dict[str, dict]], floor: float) -> str | None:
+    """The category a row counts under, or None when it has no label or only a model label below the floor."""
+    found = labels.get(row["correctionId"], {})
+    label = found.get("pd") or found.get("model")
+    if not label or (label["source"] == "model" and label["confidence"] < floor):
+        return None
+    return label["category"] if label["category"] in CATEGORIES else "other"
+
+
 def tally(rows: list[dict], labels: dict[str, dict[str, dict]], floor: float) -> dict:
     """Per category: beats, projects, PDs (counted), and ``below_floor`` model labels (not counted)."""
     cats: dict[str, dict] = {
@@ -46,10 +55,11 @@ def tally(rows: list[dict], labels: dict[str, dict[str, dict]], floor: float) ->
         if not label:
             unlabeled += 1
             continue
-        c = cats[label["category"]] if label["category"] in cats else cats["other"]
-        if label["source"] == "model" and label["confidence"] < floor:
-            c["below_floor"] += 1
+        category = counted_category(row, labels, floor)
+        if category is None:
+            cats[label["category"] if label["category"] in cats else "other"]["below_floor"] += 1
             continue
+        c = cats[category]
         c["beats"] += 1
         c["projects"].add(row["projectId"])
         c["pds"].update(row.get("editors") or [])
