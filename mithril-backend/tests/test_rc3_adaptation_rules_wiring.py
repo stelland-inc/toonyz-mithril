@@ -19,6 +19,9 @@ from app.workers.handlers import rc3_script_generation as handler
 from tests.test_rc3_script_handler import SOURCE, _run, env, script_reply, story_reply  # noqa: F401
 from tests.test_rc3_script_route import USER, _edit_request, edit_env, p2_env  # noqa: F401
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 
 def test_the_switch_is_off_by_default():
     assert Settings.model_fields["rc4_adaptation_rules_enabled"].default is False

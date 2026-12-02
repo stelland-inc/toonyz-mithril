@@ -25,6 +25,9 @@ from app.services.firestore import (
     Rc3StoryboardRefused,
 )
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 USER = SimpleNamespace(uid="u1")
 REQUEST = Rc3StoryboardJobSubmitRequest(project_id="p", run_id="r", direction_id="d")
 FRAME_REQUEST = Rc3FrameJobSubmitRequest(

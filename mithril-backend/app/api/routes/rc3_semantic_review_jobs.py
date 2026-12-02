@@ -10,6 +10,7 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_access
 from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
 from app.core import rc3_semantic_review as core
@@ -39,6 +40,8 @@ async def submit_rc3_semantic_review_job(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": core.GATE_OFF, "message": core.MESSAGES[core.GATE_OFF]},
         )
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
+
     await enforce_spend(user.uid, "rc3_semantic_review")
 
     try:

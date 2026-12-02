@@ -31,6 +31,9 @@ from tests.test_rc3_direction_route import (  # noqa: F401 - edit_env is the fix
     route,
 )
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 BRIEF = {"target_duration_sec": 20, "text_policy": {"overlays": [], "scene_text": []}}
 
 

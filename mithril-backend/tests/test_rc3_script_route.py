@@ -10,6 +10,9 @@ from app.api.routes import rc3_script_jobs as route
 from app.models.job import JobStatus, JobType, Rc3ScriptJobSubmitRequest
 from app.services.firestore import Rc3RunService
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 USER = SimpleNamespace(uid="u1")
 
 

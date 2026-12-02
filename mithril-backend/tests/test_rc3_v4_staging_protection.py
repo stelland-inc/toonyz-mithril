@@ -16,6 +16,9 @@ from app.core import rc3_profiles
 from app.services.firestore import V4_NOT_EDITABLE_MESSAGE, Rc3DirectionEditRefused
 from tests.test_rc3_direction_route import USER, _apply, _edit_request, dir_service, edit_env, route  # noqa: F401
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 ALL_ON = {name: True for name in V4_STAGING_PREREQUISITES}
 SUMMARY = {"status": "accepted", "reviewScenes": [], "unstagedScenes": [], "rejectedRepairs": [], "staleAnswers": []}
 

@@ -26,6 +26,9 @@ from app.prompts.rc3_shot_budget import RC3_SHOT_BUDGET_RULES
 from app.prompts.rc3_shot_rules import RC3_ONE_FRAMING_RULES
 from app.prompts.registry import ALL_PROMPT_TEMPLATES
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 PROMPTS = contracts.ROOT / "prompts"
 
 # --------------------------------------------------------------------------- fixtures: a 3-scene episode

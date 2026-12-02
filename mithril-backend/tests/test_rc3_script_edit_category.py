@@ -18,6 +18,9 @@ from tests.test_rc3_script_route import (  # noqa: F401  (fixtures and helpers o
     run_service,
 )
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 
 def _switch(monkeypatch, on):
     monkeypatch.setattr(route, "get_settings", lambda: Settings(_env_file=None, rc3_correction_signals_enabled=on))

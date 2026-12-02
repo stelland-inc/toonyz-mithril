@@ -13,6 +13,9 @@ from app.models.job import JobStatus, JobType, Rc3CutJobSubmitRequest
 from app.services import firestore as fs
 from app.services.firestore import JobQueueService, Rc3StoryboardRefused
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 USER = SimpleNamespace(uid="u1")
 
 

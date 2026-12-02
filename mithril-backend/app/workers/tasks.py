@@ -1531,6 +1531,12 @@ async def process_rc3_script_job(job_id: str) -> dict:
     logger.info(f"[RC3-SCRIPT-TASK] Starting RC3 script job {job_id}")
 
     try:
+        # Phase 0 P0-4e (SR-16): the job's user may use its project, checked before the handler reads anything.
+        from app.workers import rc3_job_access
+
+        if not await rc3_job_access.may_run(job_id):
+            return rc3_job_access.refused(job_id)
+
         # Audit P0.2: a lease the reaper can see expire if this worker dies.
         from app.runtime.lease import job_lease
 
@@ -1556,6 +1562,12 @@ async def process_rc3_direction_job(job_id: str) -> dict:
     logger.info(f"[RC3-DIRECTION-TASK] Starting RC3 direction job {job_id}")
 
     try:
+        # Phase 0 P0-4e (SR-16): the job's user may use its project, checked before the handler reads anything.
+        from app.workers import rc3_job_access
+
+        if not await rc3_job_access.may_run(job_id):
+            return rc3_job_access.refused(job_id)
+
         # Audit P0.2: a lease the reaper can see expire if this worker dies.
         from app.runtime.lease import job_lease
 
@@ -1581,6 +1593,12 @@ async def process_rc3_storyboard_job(job_id: str) -> dict:
     logger.info(f"[RC3-STORYBOARD-TASK] Starting RC3 storyboard job {job_id}")
 
     try:
+        # Phase 0 P0-4e (SR-16): the job's user may use its project, checked before the handler reads anything.
+        from app.workers import rc3_job_access
+
+        if not await rc3_job_access.may_run(job_id):
+            return rc3_job_access.refused(job_id)
+
         # Audit P0.2: a lease the reaper can see expire if this worker dies.
         from app.runtime.lease import job_lease
 
@@ -1602,6 +1620,12 @@ async def process_rc3_frame_job(job_id: str) -> dict:
     logger.info(f"[RC3-FRAME-TASK] Starting RC3 frame job {job_id}")
 
     try:
+        # Phase 0 P0-4e (SR-16): the job's user may use its project, checked before the handler reads anything.
+        from app.workers import rc3_job_access
+
+        if not await rc3_job_access.may_run(job_id):
+            return rc3_job_access.refused(job_id)
+
         # Audit P0.2: a lease the reaper can see expire if this worker dies.
         from app.runtime.lease import job_lease
 
@@ -1627,6 +1651,12 @@ async def process_rc3_video_request_job(job_id: str) -> dict:
     logger.info(f"[RC3-VIDEO-TASK] Starting RC3 video request job {job_id}")
 
     try:
+        # Phase 0 P0-4e (SR-16): the job's user may use its project, checked before the handler reads anything.
+        from app.workers import rc3_job_access
+
+        if not await rc3_job_access.may_run(job_id):
+            return rc3_job_access.refused(job_id)
+
         # Audit P0.2: a lease the reaper can see expire if this worker dies.
         from app.runtime.lease import job_lease
 
@@ -1648,6 +1678,12 @@ async def process_rc3_clip_job(job_id: str) -> dict:
     logger.info(f"[RC3-CLIP-TASK] Starting RC3 clip job {job_id}")
 
     try:
+        # Phase 0 P0-4e (SR-16): the job's user may use its project, checked before the handler reads anything.
+        from app.workers import rc3_job_access
+
+        if not await rc3_job_access.may_run(job_id):
+            return rc3_job_access.refused(job_id)
+
         # Audit P0.2: a lease the reaper can see expire if this worker dies.
         from app.runtime.lease import job_lease
 
@@ -1669,6 +1705,12 @@ async def process_rc3_cut_job(job_id: str) -> dict:
     logger.info(f"[RC3-CUT-TASK] Starting RC3 cut job {job_id}")
 
     try:
+        # Phase 0 P0-4e (SR-16): the job's user may use its project, checked before the handler reads anything.
+        from app.workers import rc3_job_access
+
+        if not await rc3_job_access.may_run(job_id):
+            return rc3_job_access.refused(job_id)
+
         # Audit P0.2: a lease the reaper can see expire if this worker dies.
         from app.runtime.lease import job_lease
 
@@ -1690,6 +1732,12 @@ async def process_rc3_semantic_review_job(job_id: str) -> dict:
     logger.info(f"[RC3-REVIEW-TASK] Starting RC3 semantic review job {job_id}")
 
     try:
+        # Phase 0 P0-4e (SR-16): the job's user may use its project, checked before the handler reads anything.
+        from app.workers import rc3_job_access
+
+        if not await rc3_job_access.may_run(job_id):
+            return rc3_job_access.refused(job_id)
+
         from app.runtime.lease import job_lease
 
         async with job_lease(job_id):
@@ -1710,6 +1758,12 @@ async def process_rc3_music_job(job_id: str) -> dict:
     logger.info(f"[RC3-MUSIC-TASK] Starting RC3 music job {job_id}")
 
     try:
+        # Phase 0 P0-4e (SR-16): the job's user may use its project, checked before the handler reads anything.
+        from app.workers import rc3_job_access
+
+        if not await rc3_job_access.may_run(job_id):
+            return rc3_job_access.refused(job_id)
+
         result = await process_rc3_music(job_id)
         logger.info(f"[RC3-MUSIC-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
         return result

@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_access
 from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
 from app.core import (
@@ -78,6 +79,8 @@ async def submit_rc3_direction_job(
         f"[RC3-DIRECTION-API] Received job for project: {request.project_id}, "
         f"run: {request.run_id}, user: {user.uid}"
     )
+
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
 
     await enforce_spend(user.uid, "rc3_direction")
 
@@ -151,6 +154,7 @@ async def edit_rc3_direction(
     Synchronous and checked: the change is applied to a copy, run through the schema and
     ``check_direction``, and written only if both pass. No job, credits, model call or S3 read.
     """
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
     from app.core import rc3_script
 
     service = get_rc3_run_service()

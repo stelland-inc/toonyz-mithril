@@ -423,3 +423,41 @@ def _no_daily_voice_check():
     lipsync._voice_check_day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     yield
     lipsync._voice_check_day = before
+
+
+_RC3_JOB_ROUTE_MODULES = (
+    "rc3_script_jobs",
+    "rc3_direction_jobs",
+    "rc3_storyboard_jobs",
+    "rc3_frame_jobs",
+    "rc3_video_request_jobs",
+    "rc3_clip_jobs",
+    "rc3_cut_jobs",
+    "rc3_music_jobs",
+    "rc3_semantic_review_jobs",
+)
+
+
+@pytest.fixture
+def rc3_project_access_allowed(monkeypatch):
+    """Phase 0 P0-4e: the RC3 job routes and tasks check the project (``require_project_access``; the task's
+    ``rc3_job_access.may_run``). Tests of what those routes and tasks do after the check opt in to this, by name, so the
+    caller passes it. The check itself is tested in ``test_p0_4e_rc3_job_access.py``, which never uses this. Records
+    each (project, user ID) the routes asked about."""
+    import importlib
+
+    asked: list[tuple[str, str]] = []
+
+    async def allowed(project_id, user):
+        asked.append((project_id, getattr(user, "uid", None)))
+
+    for name in _RC3_JOB_ROUTE_MODULES:
+        monkeypatch.setattr(importlib.import_module(f"app.api.routes.{name}"), "require_project_access", allowed)
+
+    async def may_run(job_id):
+        return True
+
+    from app.workers import rc3_job_access
+
+    monkeypatch.setattr(rc3_job_access, "may_run", may_run)
+    return asked

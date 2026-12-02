@@ -20,6 +20,9 @@ from app.services.firestore import Rc3StoryboardRefused
 from tests import test_rc3_storyboard_route as sb
 from tests import test_rc3_video_route as vid
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 # --------------------------------------------------------------------------- storyboard
 
 SB_AUTO = Rc3StoryboardJobSubmitRequest(

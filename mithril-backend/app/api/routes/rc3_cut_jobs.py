@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import require_project_decider
+from app.api.rc3_access import require_project_access, require_project_decider
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -58,6 +58,8 @@ async def submit_rc3_cut_job(
         f"[RC3-CUT-API] Received job for project: {request.project_id}, "
         f"plan: {request.plan_id}, clips: {len(request.clips)}, user: {user.uid}"
     )
+
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
 
     try:
         job = await get_job_queue_service().create_rc3_cut_job(request, user.uid)
