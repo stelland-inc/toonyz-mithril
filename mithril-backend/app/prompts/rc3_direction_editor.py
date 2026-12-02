@@ -1,6 +1,6 @@
 """Step 4 editor pass: the director's second look at a 03 draft (STEP4_FINAL_QUALITY_REPORT.md).
 
-Behind ``rc3_direction_editor_enabled`` (default off). A second call reads the 03 draft with the same script, the
+For a direction marked ``directionEditor`` (every new one). A second call reads the 03 draft with the same script, the
 facts code measured about it (``rc3_direction_editor.code_facts``) and the craft rules (``rc3_direction_craft``), lists
 what it changes (``review``) and returns the whole direction again. The package files stay byte-identical; the reply is the package
 direction reply with ``review`` in front.

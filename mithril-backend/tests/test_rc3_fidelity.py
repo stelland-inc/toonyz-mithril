@@ -168,7 +168,6 @@ def _allow_access(monkeypatch, route):
 
 @pytest.mark.asyncio
 async def test_the_route_stores_a_cleaned_contract(monkeypatch):
-    from app.api import rc3_access
     from app.api.routes import rc3_fidelity as route
 
     stored = []
@@ -186,7 +185,6 @@ async def test_the_route_stores_a_cleaned_contract(monkeypatch):
     service = SimpleNamespace(set_fidelity_contract=set_fidelity_contract, get_run=get_run)
     monkeypatch.setattr(route, "get_rc3_run_service", lambda: service)
     monkeypatch.setattr(route, "download_text_object", download)
-    monkeypatch.setattr(rc3_access.get_settings(), "rc3_workflow_contract_enabled", False)
     asked = _allow_access(monkeypatch, route)
     request = route.Rc3FidelityContractRequest(
         project_id="p", part_index=0, run_id="r",
@@ -395,7 +393,6 @@ def _edit_env(monkeypatch, contract):
     monkeypatch.setattr(route, "get_rc3_run_service", lambda: runs)
     monkeypatch.setattr(route, "download_text_object", download)
     monkeypatch.setattr(route.get_settings(), "rc3_fidelity_contract_enabled", True)
-    monkeypatch.setattr(route.get_settings(), "rc3_workflow_contract_enabled", False)
     from app.models.job import Rc3ScriptEditRequest
 
     request = Rc3ScriptEditRequest(project_id="p", run_id="r", editor={"id": "u1", "name": "PD"},
@@ -455,7 +452,6 @@ def _route_service(run_source, stored=None, saved=None):
 
 @pytest.mark.asyncio
 async def test_a_saved_contract_is_stamped_with_the_story_of_its_run(monkeypatch):
-    from app.api import rc3_access
     from app.api.routes import rc3_fidelity as route
 
     text = "\n".join(p["text"] for p in PARAGRAPHS)
@@ -467,7 +463,6 @@ async def test_a_saved_contract_is_stamped_with_the_story_of_its_run(monkeypatch
     monkeypatch.setattr(route, "get_rc3_run_service",
                         lambda: _route_service({"s3Key": "k", "sourceRevision": "rev-2"}, saved=saved))
     monkeypatch.setattr(route, "download_text_object", download)
-    monkeypatch.setattr(rc3_access.get_settings(), "rc3_workflow_contract_enabled", False)
     asked = _allow_access(monkeypatch, route)
     request = route.Rc3FidelityContractRequest(project_id="p", run_id="r",
                                                locked_lines=[{"text": "내일 다시 올게.", "sourceRef": "P0001"}])

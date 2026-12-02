@@ -27,7 +27,7 @@ SCENES = {x["scene_id"]: x for x in s.load("script_scenes.json")}
 PLACE = "L_HOST_STUDIO_APARTMENT"
 S04 = {"scene_id": "S04_AFTER", "location_ref": PLACE, "time_context": "직후", "beats": []}
 ON = ("rc3_scene_graph_enabled", "rc3_constrained_staging_enabled", "rc3_constrained_staging_v4_enabled",
-      "rc3_workflow_contract_enabled", "rc3_state_v2_readers_enabled")
+      "rc3_state_v2_readers_enabled")
 SUMMARY_KEYS = {"status", "reviewScenes", "unstagedScenes", "rejectedRepairs", "staleAnswers"}
 
 

@@ -17,13 +17,18 @@ import re
 import pytest
 
 from app.core import rc3_approved_room_text as text
+from app.core import rc3_native_audio as native_core
 from app.core import rc3_bible_room_records as rooms
 from app.core import rc3_places
+from app.prompts.rc3_shot_rules import ONE_CONTINUOUS_SHOT
 from app.services import rc3_approved_rooms as service
 from tests.test_rc3_bible_room_records import APPROVERS, AT, LATER, OWNER, REF, TEXTS, _add, _set
 from tests.test_rc4_render_off_baseline import FIXTURE_PNG
 
 SWITCH = "rc4_approved_room_text_enabled"
+# Every clip prompt ends with the one-framing line and native audio's sound line, both always on since #1080
+# (intent/1080-rc3-switches-are-too-many-to-set); the set block is what comes right before them.
+CLIP_TAIL = f"\n{ONE_CONTINUOUS_SHOT}; {native_core.SOUND_SUFFIX_NO_LINE}"
 REAL_SEAM = service.room_key_for  # as shipped, before any test replaces it
 
 
@@ -479,7 +484,7 @@ async def test_a_clip_continues_its_keyframe_s_approved_room(monkeypatch):
     handler, state, ct, calls = _clip(monkeypatch, READ, DRAWN)
     assert (await handler.process_rc3_clip("clip-SH1"))["status"] == "completed"
     request, _ = ct.FakeSeedance.instances[0].submits[0]
-    assert request.prompt.endswith(f"\n\n{text.approved_set_block(READ, 'N')}\n{rc3_places.CLIP_SET_RULE}")
+    assert request.prompt.endswith(f"\n\n{text.approved_set_block(READ, 'N')}\n{rc3_places.CLIP_SET_RULE}{CLIP_TAIL}")
     clip = state.runs.clips["SH1"]
     assert clip["roomSet"] == {"set": "approved", "faced": "N", "source": "solver", "outside": False,
                                "approved": DRAWN, "backgrounds": {"BG:L1": "medium"}}
@@ -500,7 +505,7 @@ async def test_a_clip_whose_approved_room_changed_keeps_today_s_set_and_says_why
     handler, state, ct, _ = _clip(monkeypatch, answer, drawn)
     await handler.process_rc3_clip("clip-SH1")
     request, _ = ct.FakeSeedance.instances[0].submits[0]
-    assert request.prompt.endswith(f"\n\n{rc3_places.placed_set_block(PLACE, 'N')}\n{rc3_places.CLIP_SET_RULE}")
+    assert request.prompt.endswith(f"\n\n{rc3_places.placed_set_block(PLACE, 'N')}\n{rc3_places.CLIP_SET_RULE}{CLIP_TAIL}")
     room = state.runs.clips["SH1"]["roomSet"]
     assert room["set"] == "placed" and room["approvedRoom"] == {"refused": reason}
 
@@ -513,7 +518,7 @@ async def test_a_clip_whose_keyframe_used_no_approved_room_never_asks(monkeypatc
     handler, state, ct, calls = _clip(monkeypatch, READ, drawn)
     await handler.process_rc3_clip("clip-SH1")
     request, _ = ct.FakeSeedance.instances[0].submits[0]
-    assert request.prompt.endswith(f"\n\n{rc3_places.placed_set_block(PLACE, 'N')}\n{rc3_places.CLIP_SET_RULE}")
+    assert request.prompt.endswith(f"\n\n{rc3_places.placed_set_block(PLACE, 'N')}\n{rc3_places.CLIP_SET_RULE}{CLIP_TAIL}")
     assert calls == [] and "approvedRoom" not in state.runs.clips["SH1"]["roomSet"]
 
 

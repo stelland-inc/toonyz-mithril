@@ -85,16 +85,14 @@ class _Service:
         return approval
 
 
-@pytest.fixture(params=[False, True], ids=["contract-off", "contract-on"])
-def owner(request, monkeypatch):
-    """The owner decides; the workflow contract off and on (the sheet check runs either way)."""
-    monkeypatch.setattr(get_settings(), "rc3_workflow_contract_enabled", request.param)
-
+@pytest.fixture
+def owner(monkeypatch):
+    """The owner decides (the workflow contract is always on since intent/1080-rc3-switches-are-too-many-to-set)."""
     async def get_project(project_id):
         return {"ownerId": "u1"}
 
     monkeypatch.setattr(rc3_access, "get_rc3_run_service", lambda: SimpleNamespace(get_project=get_project))
-    return request.param
+    return True
 
 
 def _switches(monkeypatch, foundation, enforcement):
@@ -251,8 +249,6 @@ async def test_someone_who_may_not_decide_is_refused_before_any_sheet_is_read(mo
 async def test_changed_sheets_are_refused_before_check_errors_are_judged(monkeypatch, owner):
     """Review finding A5: with the workflow contract, a direction whose sheets changed is refused for them, not asked
     for an override reason; with current sheets the check errors refuse as before."""
-    if not owner:
-        pytest.skip("check errors block only with the workflow contract")
     errors = {"checkErrors": ["DUPLICATE_ACTOR"]}
     refused = await _refused(monkeypatch, _Service(_mina_pinned(**errors), [{**MINA, "description": "short"}]))
     assert refused.detail["code"] == "sheets_changed"

@@ -1,7 +1,6 @@
 """RC3 semantic review job API endpoints (#1059).
 
-Additive test lane behind the RC3 kill-switch and ``rc3_semantic_review_enabled``: with it off a submit is a 404. The
-result is ``projects/{projectId}/rc3Runs/{runId}/semanticReviews/{jobId}``, which the frontend reads through Firestore.
+Behind the RC3 kill-switch. The result is ``projects/{projectId}/rc3Runs/{runId}/semanticReviews/{jobId}``, which the frontend reads through Firestore.
 Any user who may submit an RC3 script may start a review, and the one who starts it pays (D9).
 """
 
@@ -12,7 +11,6 @@ from fastapi import APIRouter, HTTPException, status
 from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import require_project_access
 from app.api.rc3_spend import enforce_spend
-from app.config import get_settings
 from app.core import rc3_semantic_review as core
 from app.models.job import (
     JobError,
@@ -35,11 +33,6 @@ async def submit_rc3_semantic_review_job(
     user: AuthenticatedUser,
 ) -> JobSubmitResponse:
     """Start one meaning review of a run's current script."""
-    if not get_settings().rc3_semantic_review_enabled:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": core.GATE_OFF, "message": core.MESSAGES[core.GATE_OFF]},
-        )
     await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
 
     await enforce_spend(user.uid, "rc3_semantic_review")

@@ -6,10 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.core import lipsync_warp as warp
-from app.models.provider import VideoSubmitResult
-from app.prompts.rc3_shot_rules import NOBODY_SPEAKS
 from app.services import alignment
-from app.workers.handlers import lipsync_dialogue as loop
 from app.workers.handlers import rc3_clip_generation as handler
 from app.workers.handlers import rc3_lipsync
 from app.workers.handlers.lipsync_dialogue import LipsyncResult, RenderOutcome
@@ -206,77 +203,6 @@ def test_onset_errors_and_the_timing_record():
 
 
 @pytest.mark.asyncio
-async def test_with_the_gate_a_failed_sync_ships_a_closed_mouth_render_with_the_line(lip, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(handler.settings, "rc3_closed_mouth_fallback_enabled", True)
-    monkeypatch.setattr(handler.settings, "rc3_closed_mouth_lead_sec", 0.3)
-    lip.runs.plan["budgetUsd"] = 100.0  # room for the extra render (the cap test is below)
-
-    async def script(render_fn, before_regen, params):
-        outcome = await render_fn(1)
-        return LipsyncResult(status="fallback", video_path=outcome.video_path, raw_video_path=outcome.video_path,
-                             reason="wrong_line", renders=1)
-
-    async def placed(path, beats, onset, transcribe):
-        raise AssertionError("a laid take is timed from its own words")
-
-    lip.fakes.script = script
-    monkeypatch.setattr(handler.rc3_lipsync, "placed_timing", placed)
-    await handler.process_rc3_clip("clip-SH1")
-
-    submits = FakeSeedance.instances[-1].submits
-    closed, _ = submits[-1]
-    assert len(submits) == 2 and closed.generate_audio is False and closed.prompt.endswith(NOBODY_SPEAKS)
-    mux = lip.fakes.mux_calls[-1]
-    assert mux["delay_sec"] == 0.3 and mux["raw_path"].endswith("raw_a90.mp4")
-    clip = lip.runs.clips["SH1"]
-    assert clip["lipsyncFallback"] == "closed_mouth"
-    assert clip["lipsyncTiming"] == {"source": "placed-stt", "alignmentLoss": None, "onsetErrorMs": None}
-    # Owner decision R1: the take is laid in every mode, timed from its own words at the lead (0.3 + 1.0).
-    assert clip["dialogueTiming"] == [{"beatId": "B2", "startSec": 0.3, "endSec": pytest.approx(1.3)}]
-
-
-@pytest.mark.asyncio
-async def test_a_refused_audio_render_is_already_closed_and_the_cap_skips_the_extra_render(lip, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(handler.settings, "rc3_audio_fixes_enabled", True)
-    monkeypatch.setattr(handler.settings, "rc3_closed_mouth_fallback_enabled", True)
-
-    async def submit_job(self, request, api_key):
-        self.submits.append((request, api_key))
-        if request.send_reference_audio:
-            raise RuntimeError("input audio may contain sensitive information")
-        return VideoSubmitResult(job_id="task-silent")
-
-    monkeypatch.setattr(FakeSeedance, "submit_job", submit_job)
-
-    async def script(render_fn, before_regen, params):
-        outcome = await render_fn(1)
-        return LipsyncResult(status="fallback", video_path=outcome.video_path, raw_video_path=outcome.video_path,
-                             reason=loop.REASON_MODERATION, renders=1)
-
-    lip.fakes.script = script
-    await handler.process_rc3_clip("clip-SH1")
-    assert len(FakeSeedance.instances[-1].submits) == 2  # the refused submit and its silent retry only
-    assert lip.runs.clips["SH1"]["lipsyncFallback"] == "closed_mouth"
-
-
-@pytest.mark.asyncio
-async def test_without_the_gate_the_talking_fallback_stays(lip, monkeypatch):  # noqa: F811
-    async def script(render_fn, before_regen, params):
-        outcome = await render_fn(1)
-        return LipsyncResult(status="fallback", video_path=outcome.video_path, raw_video_path=outcome.video_path,
-                             reason="wrong_line", renders=1)
-
-    lip.fakes.script = script
-    await handler.process_rc3_clip("clip-SH1")
-    assert len(FakeSeedance.instances[-1].submits) == 1
-    assert lip.runs.clips["SH1"]["lipsyncFallback"] == "talking"
-    # Owner decision R1: the talking fallback lays the line's take (never a v2 read), timed from its own words.
-    assert lip.fakes.mux_calls[-1]["take"].audio == b"v3"
-    assert lip.runs.clips["SH1"]["lipsyncTiming"] == {"source": "placed-stt", "alignmentLoss": None, "onsetErrorMs": None}
-    assert lip.runs.clips["SH1"]["dialogueTiming"] == [{"beatId": "B2", "startSec": 0.0, "endSec": 1.0}]
-
-
-@pytest.mark.asyncio
 async def test_the_closed_mouth_render_respects_the_cap():
     calls = []
 
@@ -303,18 +229,3 @@ async def test_the_closed_mouth_render_respects_the_cap():
         handler.settings.rc3_closed_mouth_fallback_enabled = original
 
 
-@pytest.mark.asyncio
-async def test_the_loop_gets_the_aligner_only_with_its_gate(lip, monkeypatch):  # noqa: F811
-    seen = []
-
-    async def fake_run(params, *, line, render_fn, before_regen, align_fn=None, **_):
-        seen.append(align_fn)
-        outcome = await render_fn(1)
-        return LipsyncResult(status="fallback", video_path=outcome.video_path, raw_video_path=outcome.video_path,
-                             reason="wrong_line", renders=1)
-
-    monkeypatch.setattr(handler, "run_lipsync", fake_run)
-    await handler.process_rc3_clip("clip-SH1")
-    monkeypatch.setattr(handler.settings, "rc3_alignment_enabled", True)
-    await handler.process_rc3_clip("clip-SH1")
-    assert seen[0] is None and callable(seen[1])

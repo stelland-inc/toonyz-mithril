@@ -9,7 +9,6 @@ import httpx
 import pytest
 
 from app.core import dialogue_mux, http_retry, loudness, speech_language
-from app.models.provider import VideoSubmitResult
 from app.prompts.rc3_shot_rules import NOBODY_SPEAKS
 from app.services import stt
 from app.workers.handlers import lipsync_dialogue as loop
@@ -19,7 +18,6 @@ from app.workers.handlers import rc3_lipsync
 from app.workers.handlers.lipsync_dialogue import (
     LineAudio,
     LipsyncParams,
-    LipsyncResult,
     RenderOutcome,
 )
 from tests import test_rc3_cut_handler as cut_tests
@@ -270,60 +268,6 @@ async def test_the_placed_line_is_timed_from_its_own_words_at_the_onset(tmp_path
     timing = await rc3_lipsync.placed_timing(str(path), [{"id": "B1", "text": "도와줘 빨리"}], 1.5, transcribe)
     assert timing == [{"beatId": "B1", "startSec": 1.6, "endSec": 2.6}]
     assert await rc3_lipsync.placed_timing(str(tmp_path / "missing.mp3"), [{"id": "B1", "text": "x"}], 1.0, transcribe) == []
-
-
-@pytest.mark.asyncio
-async def test_with_the_gate_the_fallback_is_laid_at_the_onset_and_timed(lip, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(handler.settings, "rc3_audio_fixes_enabled", True)
-
-    async def script(render_fn, before_regen, params):
-        outcome = await render_fn(1)
-        result = LipsyncResult(status="fallback", video_path=outcome.video_path, raw_video_path=outcome.video_path,
-                               reason="wrong_line", renders=1)
-        result.report = {"attempts": [{"seed_words": [{"text": "도와줘", "start": 0.8, "end": 1.3}]}]}
-        return result
-
-    async def placed(path, beats, onset, transcribe):
-        raise AssertionError("a laid take is timed from its own words")
-
-    lip.fakes.script = script
-    monkeypatch.setattr(handler.rc3_lipsync, "placed_timing", placed)
-    await handler.process_rc3_clip("clip-SH1")
-
-    assert lip.fakes.mux_calls[-1]["delay_sec"] == 0.8
-    # Owner decision R1: the take is laid in every mode, timed from its own words at the onset (0.8 + 1.0).
-    assert lip.fakes.mux_calls[-1]["take"] is PREPARED.line
-    clip = lip.runs.clips["SH1"]
-    assert clip["dialogueTiming"] == [{"beatId": "B2", "startSec": 0.8, "endSec": pytest.approx(1.8)}]
-    assert clip["dialogueAudio"] == "voice"
-
-
-@pytest.mark.asyncio
-async def test_with_the_gate_a_refused_submit_renders_without_audio(lip, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(handler.settings, "rc3_audio_fixes_enabled", True)
-    refused = []
-
-    async def submit_job(self, request, api_key):
-        self.submits.append((request, api_key))
-        if request.send_reference_audio:
-            refused.append(1)
-            raise RuntimeError("input audio 'content[2]' may contain sensitive information")
-        return VideoSubmitResult(job_id="task-silent")
-
-    monkeypatch.setattr(FakeSeedance, "submit_job", submit_job)
-    outcomes = []
-
-    async def script(render_fn, before_regen, params):
-        outcome = await render_fn(1)
-        outcomes.append(outcome)
-        return LipsyncResult(status="fallback", video_path=outcome.video_path, raw_video_path=outcome.video_path,
-                             reason=loop.REASON_MODERATION, renders=1)
-
-    lip.fakes.script = script
-    await handler.process_rc3_clip("clip-SH1")
-    silent, _ = FakeSeedance.instances[-1].submits[-1]
-    assert refused == [1] and silent.generate_audio is False and silent.prompt.endswith(NOBODY_SPEAKS)
-    assert outcomes[0].moderation is True and lip.runs.clips["SH1"]["status"] == "done"
 
 
 # --- master loudness --------------------------------------------------------------------------------

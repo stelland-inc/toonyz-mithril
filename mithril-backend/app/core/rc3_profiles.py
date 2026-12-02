@@ -26,9 +26,7 @@ PROFILES: dict[str, dict[str, Any]] = {
     RC3_V1: {
         # Text stages: seen working on the 2026-11-13 and 2026-11-14 runs.
         "rc3_line_paragraphs_enabled": True,
-        "rc3_shot_budget_enabled": True,
         "rc3_scene_graph_enabled": True,
-        "rc3_one_framing_enabled": True,
         "rc3_neighbour_context_enabled": True,
         "rc3_evidence_fixes_enabled": True,
         "rc3_continuity_fixes_enabled": True,
@@ -46,9 +44,9 @@ PROFILES: dict[str, dict[str, Any]] = {
         # Phase 0 safety contracts.
         "rc3_provider_readiness_enabled": True,
         "rc3_export_contract_enabled": True,
-        "rc3_workflow_contract_enabled": True,
         "rc3_durable_runtime_enabled": True,
-        # With the role check of the workflow contract (UX-07).
+        # With the role check of the workflow contract (UX-07), which, like shot budget and one framing, is always on
+        # since intent/1080-rc3-switches-are-too-many-to-set.
         "rc3_review_override_enabled": True,
     },
 }

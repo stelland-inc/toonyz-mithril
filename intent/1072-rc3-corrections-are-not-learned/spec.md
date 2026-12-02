@@ -186,7 +186,9 @@ All in `mithril-backend/scripts/rc3_corrections/`, run with `.venv/bin/python -m
   adds an item to that project's draft #1073 case (`eval/data/rc3/<case_id>/case.yaml`, with the `draft` flag on).
   - The model's wrong line goes in as a `must_not` item.
   - For `speech_level_wrong` and `voice_off`, the PD's line also goes in as a `characters` note.
-  - If no case exists for the project, a draft case is created with the run's text as `source.txt`.
+  - If no case exists for the project, a draft case is created the way #1073 exports one (#1073 spec S10, D1
+    `--from-run`): the run's text as `source.txt`, the project's glossary as `glossary.json`, and the run's
+    `source.paragraphSplit` as `paragraph_split`. Without these, the #1073 loader refuses the case.
   - Each item records the rule ID. A PD approves the case as #1073 requires.
 - **P1.** Both templates are added to `app/prompts/registry.py` and the lockfile
   (`python -m scripts.prompts lock`). `app/prompts/rc3/` isn't touched.

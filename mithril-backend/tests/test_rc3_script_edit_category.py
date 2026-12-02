@@ -4,7 +4,6 @@
 import pytest
 from fastapi import HTTPException
 
-from app.api.routes import rc3_approvals
 from app.api.routes import rc3_script_jobs as route
 from app.config import Settings
 from app.core import rc3_corrections
@@ -22,31 +21,25 @@ from tests.test_rc3_script_route import (  # noqa: F401  (fixtures and helpers o
 pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
 
 
-def _switch(monkeypatch, on):
-    monkeypatch.setattr(route, "get_settings", lambda: Settings(_env_file=None, rc3_correction_signals_enabled=on))
+def _plain_settings(monkeypatch):
+    """Defaults only (correction chips are always on since intent/1080-rc3-switches-are-too-many-to-set)."""
+    monkeypatch.setattr(route, "get_settings", lambda: Settings(_env_file=None))
 
 
 @pytest.mark.asyncio
-async def test_switch_on_category_reaches_the_service(edit_env, monkeypatch):
-    _switch(monkeypatch, True)
+async def test_category_reaches_the_service(edit_env, monkeypatch):
+    _plain_settings(monkeypatch)
     await route.edit_rc3_script(_edit_request(edit_env, category="speech_level_wrong"), USER)
     assert edit_env.kwargs[0]["category"] == "speech_level_wrong"
 
 
 @pytest.mark.asyncio
-async def test_switch_on_unknown_category_is_400_and_writes_nothing(edit_env, monkeypatch):
-    _switch(monkeypatch, True)
+async def test_unknown_category_is_400_and_writes_nothing(edit_env, monkeypatch):
+    _plain_settings(monkeypatch)
     with pytest.raises(HTTPException) as exc:
         await route.edit_rc3_script(_edit_request(edit_env, category="made_up"), USER)
     assert exc.value.status_code == 400 and exc.value.detail["code"] == "bad_category"
     assert edit_env.calls == []
-
-
-@pytest.mark.asyncio
-async def test_switch_off_drops_the_category_unchecked(edit_env, monkeypatch):
-    _switch(monkeypatch, False)
-    await route.edit_rc3_script(_edit_request(edit_env, category="made_up"), USER)
-    assert "category" not in edit_env.kwargs[0]
 
 
 @pytest.mark.asyncio
@@ -61,12 +54,6 @@ async def test_record_carries_category_only_when_given(run_service):
         "p", "r", "d1", NEW_SCRIPT, {"scriptDigest": "d2"}, _records("text"), {"id": "u1", "name": "PD"}, "r"
     )
     assert "category" not in run_service.ref.data["edits"][1]
-
-
-@pytest.mark.asyncio
-async def test_config_default_is_off(monkeypatch):
-    monkeypatch.setattr(rc3_approvals, "get_settings", lambda: Settings(_env_file=None))
-    assert (await rc3_approvals.rc3_config(USER))["correctionSignals"] is False
 
 
 def test_categories_are_the_spec_list():

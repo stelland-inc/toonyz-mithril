@@ -42,7 +42,6 @@ def env(monkeypatch):
     monkeypatch.setattr(route, "get_job_queue_service", lambda: Queue())
     monkeypatch.setattr(route, "enqueue", enqueue)
     monkeypatch.setattr(route, "enforce_spend", spend)
-    monkeypatch.setattr(route.get_settings(), "rc3_semantic_review_enabled", True)
     state.monkeypatch = monkeypatch
     return state
 
@@ -60,15 +59,6 @@ async def test_a_finished_review_may_be_started_again(env):
     await route.submit_rc3_semantic_review_job(REQUEST, USER)
     await route.submit_rc3_semantic_review_job(REQUEST, USER)
     assert env.queued == ["rev-1", "rev-2"]
-
-
-@pytest.mark.asyncio
-async def test_gate_off_is_404_and_checks_nothing(env):
-    env.monkeypatch.setattr(route.get_settings(), "rc3_semantic_review_enabled", False)
-    with pytest.raises(HTTPException) as exc:
-        await route.submit_rc3_semantic_review_job(REQUEST, USER)
-    assert exc.value.status_code == 404
-    assert env.spend == [] and env.created == []
 
 
 @pytest.mark.asyncio
@@ -121,7 +111,6 @@ async def test_status_refusals(env, job, code):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("on", [True, False])
-async def test_the_config_says_whether_the_gate_is_on(env, on):
-    env.monkeypatch.setattr(route.get_settings(), "rc3_semantic_review_enabled", on)
-    assert (await rc3_approvals.rc3_config(USER))["semanticReview"] is on
+async def test_the_config_says_the_review_is_on(env):
+    """Always on since intent/1080-rc3-switches-are-too-many-to-set; still sent so an older page reads the same value."""
+    assert (await rc3_approvals.rc3_config(USER))["semanticReview"] is True

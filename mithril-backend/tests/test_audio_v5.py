@@ -102,39 +102,6 @@ def test_the_record_takes_the_worst_level_and_the_line_cer_the_shipped_attempt()
 
 
 @pytest.mark.asyncio
-async def test_a_clip_with_audio_gets_a_qa_record_only_with_the_gate(lip, monkeypatch):  # noqa: F811
-    from tests.test_rc3_clip_lipsync import _applied
-
-    measured = []
-
-    async def run_measure(path):
-        measured.append(path)
-        return qa.parse(TONE_THEN_SILENCE)
-
-    async def script(render_fn, before_regen, params):
-        outcome = await render_fn(1)
-        return _applied(outcome.video_path)
-
-    lip.fakes.script = script
-    monkeypatch.setattr(qa, "run_measure", run_measure)
-    await handler.process_rc3_clip("clip-SH1")
-    assert "audioQa" not in lip.runs.clips["SH1"] and measured == []
-
-    monkeypatch.setattr(handler.settings, "rc3_audio_qa_enabled", True)
-    await handler.process_rc3_clip("clip-SH1")
-    record = lip.runs.clips["SH1"]["audioQa"]
-    assert record["level"] == "ok" and {c["kind"] for c in record["checks"]} == {"true_peak", "clipping", "truncation"}
-
-    async def broken(path):
-        raise RuntimeError("ffmpeg exited 1")
-
-    monkeypatch.setattr(qa, "run_measure", broken)
-    await handler.process_rc3_clip("clip-SH1")
-    assert lip.runs.clips["SH1"]["audioQa"]["error"] == "ffmpeg exited 1"
-    assert lip.runs.clips["SH1"]["status"] == "done"
-
-
-@pytest.mark.asyncio
 async def test_the_cut_is_judged_against_the_master_target(monkeypatch):
     cut_env = cut_tests.env.__wrapped__(monkeypatch)
     settings = cut_handler.get_settings()

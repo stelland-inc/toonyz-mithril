@@ -74,7 +74,7 @@ async def test_clips_are_told_to_draw_no_lettering_only_with_the_gate(monkeypatc
     clip_tests.env.__wrapped__(monkeypatch)
     monkeypatch.setattr(clip_handler.settings, "rc3_no_lettering_enabled", True)
     await clip_handler.process_rc3_clip("clip-SH1")
-    assert clip_tests.FakeSeedance.instances[-1].submits[0][0].prompt.endswith(f"\n{NO_LETTERING}")
+    assert f"\n{NO_LETTERING}" in clip_tests.FakeSeedance.instances[-1].submits[0][0].prompt  # native audio's line follows
 
     monkeypatch.setattr(clip_handler.settings, "rc3_no_lettering_enabled", False)
     await clip_handler.process_rc3_clip("clip-SH1")

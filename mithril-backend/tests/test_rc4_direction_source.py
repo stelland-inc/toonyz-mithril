@@ -533,7 +533,7 @@ async def test_on_the_request_adds_only_the_cited_paragraphs_and_the_block(monke
 
 @pytest.mark.asyncio
 async def test_a_scene_with_no_citation_is_unchanged(monkeypatch):
-    on, _ = await _on_and_off(monkeypatch, "qa_s1", "plain")
+    on, _ = await _on_and_off(monkeypatch, "qa_s1", "oneFraming+budget")
     block = json.loads(on.calls[0]["prompt"])["source_paragraphs"]
 
     assert set(block["scenes"]) == {"E1_S01", "E1_S04"}  # E1_S05 cites nothing
@@ -574,7 +574,7 @@ async def test_on_the_package_fixture_sends_its_golden_request(monkeypatch, stat
 @pytest.mark.asyncio
 async def test_an_unreadable_source_sends_the_off_request(monkeypatch, caplog):
     with caplog.at_level(logging.WARNING, logger=handler.__name__):
-        on, off = await _on_and_off(monkeypatch, "qa_s1", "plain", texts={})
+        on, off = await _on_and_off(monkeypatch, "qa_s1", "oneFraming+budget", texts={})
 
     assert cases.sent(on.calls[0]) == cases.sent(off.calls[0])
     assert on.reads == [cases.QA_S1_KEY] and on.doc[source.RECORD_KEY]["status"] == source.UNAVAILABLE
@@ -588,7 +588,7 @@ async def test_an_unreadable_source_sends_the_off_request(monkeypatch, caplog):
 @pytest.mark.asyncio
 async def test_a_changed_source_sends_the_off_request(monkeypatch):
     texts = {cases.QA_S1_KEY: cases.QA_S1_TEXT + "\n덧붙인 문단."}
-    on, off = await _on_and_off(monkeypatch, "qa_s1", "plain", texts=texts)
+    on, off = await _on_and_off(monkeypatch, "qa_s1", "oneFraming+budget", texts=texts)
 
     assert cases.sent(on.calls[0]) == cases.sent(off.calls[0])
     assert on.doc[source.RECORD_KEY]["status"] == source.SOURCE_MISMATCH
@@ -598,7 +598,7 @@ async def test_a_changed_source_sends_the_off_request(monkeypatch):
 async def test_a_long_source_is_cut_to_the_budget_in_the_built_request(monkeypatch):
     """QA-S1's own paragraphs, each repeated 30 times (same IDs): the cited texts are far over the budget."""
     long_text = cases.QA_S1_LONG_TEXT
-    on, _ = await _on_and_off(monkeypatch, "qa_s1_long", "plain")
+    on, _ = await _on_and_off(monkeypatch, "qa_s1_long", "oneFraming+budget")
 
     block = json.loads(on.calls[0]["prompt"])["source_paragraphs"]
     record = on.doc[source.RECORD_KEY]

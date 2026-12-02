@@ -38,7 +38,6 @@ SWITCHES: tuple[S, ...] = (
     S("rc3_enabled", "existing"),
     S("rc3_provider_readiness_enabled", "existing"),
     S("rc3_export_contract_enabled", "existing"),
-    S("rc3_workflow_contract_enabled", "existing"),
     S("rc3_durable_runtime_enabled", "existing"),
     S("rc3_fidelity_contract_enabled", "existing"),
     S("rc3_shot_spec_enabled", "existing"),
@@ -69,11 +68,7 @@ SWITCHES: tuple[S, ...] = (
     S("rc3_line_paragraphs_enabled", "existing"),
     S("rc3_frame_refs_in_clip_enabled", "existing"),
     S("rc3_review_override_enabled", "existing"),
-    S("rc3_one_framing_enabled", "existing"),
     S("rc3_neighbour_context_enabled", "existing"),
-    S("rc3_shot_budget_enabled", "existing"),
-    S("rc3_direction_reading_enabled", "existing"),
-    S("rc3_direction_editor_enabled", "existing"),
     S("rc3_first_frame_mode_enabled", "existing"),
     S("rc3_clip_checks_enabled", "existing"),
     S("rc3_scene_graph_enabled", "existing"),
@@ -119,12 +114,8 @@ SWITCHES: tuple[S, ...] = (
     S("rc3_no_lettering_enabled", "existing"),
     S("rc3_speech_timing_enabled", "existing"),
     S("rc3_clip_reuse_enabled", "existing"),
-    S("rc3_music_enabled", "existing"),
-    S("rc3_dialogue_lipsync_enabled", "existing"),
-    S("rc3_native_audio_enabled", "existing"),
     S("rc3_per_shot_currency_enabled", "existing"),
     S("rc3_dialogue_1030_enabled", "existing"),
-    S("rc3_scene_text_enabled", "existing"),
     # Stream C, render hand-off (wave 0; off sends byte-identical requests, tests/test_rc4_render_*).
     S("rc4_hidden_face_rules_enabled", "C", "C-01: no expression for a face the source never shows (keyframe, clip, checks)"),
     S("rc4_rc3_reference_roles_enabled", "C", "C-02: reference-roles legend on RC3 keyframes only"),
@@ -142,35 +133,36 @@ SWITCHES: tuple[S, ...] = (
       # It acts only where the SET block exists (place sets) and is placed (room rules, W-1 to W-3); the camera
       # solver decides the wall the block is placed for.
       needs=("rc3_place_sets_enabled", "rc3_room_rules_enabled"), interacts=("rc3_camera_solver_enabled",)),
+    S("rc4_render_pins_enabled", "C",
+      "C-07 (S3-407A): keyframes and clips record the views, crops, sheets and record versions they used; a clip "
+      "reports what changed since its keyframe (no request changes)"),
     # Stream F1, adaptation fidelity: stored source-check data only, no provider request.
     S("rc4_adaptation_rules_enabled", "F1", "F1-02: deterministic adaptation findings in sourceChecks",
       needs=("rc3_source_checks_enabled",)),
     # Stream A, M1 (on feat/rc4-m1-identity-foundation): the U3 binding writer, which keeps a run's textBinding/v1
     # sub-document and changes no request sent to a model.
     S("rc3_source_binding_enabled", "A", "M1 U3: binds a new run to its original text (textBinding/v1)"),
-    # Rafi's #1059 (merged from origin 2026-12-01): the 07 meaning review of a script; a separate advisory job, no
-    # change to any request the matrix drives.
-    S("rc3_semantic_review_enabled", "existing", "#1059: the 07 semantic (meaning) review of a script, advisory"),
-    # Rafi's #1071 and #1072 (merged from origin 2026-12-01): a sheet redraw that edits the current picture (sheet
-    # requests, which the matrix does not drive) and a correction category on a script edit (stored data only).
-    S("rc3_sheet_edit_redraw_enabled", "existing", "#1071: a sheet redraw after a text change edits the current picture"),
-    S("rc3_correction_signals_enabled", "existing", "#1072: a PD tags a script edit with a correction category"),
+    # #1059 (the 07 meaning review), #1071 (sheet edit redraw) and #1072 (correction signals) had lines here; #1080
+    # (intent/1080-rc3-switches-are-too-many-to-set) removed their switches, so they are always on and not registered.
     # Stream B, environments: the room-record store only, no request (tests/test_rc3_bible_room_switch.py).
     S("rc4_room_records_enabled", "B", "B-01/B-02 (S3-301, S3-304): room records store and import dry run; no request"),
     # Stream E, planning and scenes (off sends byte-identical Direction requests, tests/test_rc4_direction_source_off.py).
     S("rc4_direction_source_paragraphs_enabled", "E", "E-02 (D9): Direction (03) is sent the source paragraphs its "
       "scenes cite, within a size budget"),
     # Stream G wave 1 (S3-201, M1-9): the character page on the Step 3 records and its K-2 routes; it changes no request
-    # sent to a model or for a picture.
-    S("rc3_step3_records_enabled", "G", "G wave 1: the character page on the Step 3 records (K-2 routes)",
+    # sent to a model or for a picture. E-03 (S3-107) uses the same switch, with the project opt-in, to store the Step 3
+    # package beside each new direction: store reads and writes only, the 03 request is unchanged
+    # (tests/test_rc3_direction_step3_package.py), and the matrix drives the 03 builder, not its handler.
+    S("rc3_step3_records_enabled", "G", "G wave 1: the character page on the Step 3 records (K-2 routes); E-03: the "
+      "Step 3 package stored beside each new direction (no request)",
       needs=("rc3_step3_foundation_enabled",)),
 )
 
 
 # Review M-3: the switches whose flip changes no driven request on this episode. An empty footprint means **not
 # reached**, never "no effect": the matrix drives the text-stage builders as S3-008 builds them (calls 01, 02, 03, 05,
-# not their handlers), keyframe draws and redraws, the 06 video request and clip submits (silent, and voiced up to the
-# TTS request). It does not drive sheet requests, the text-stage and direction-reading handlers, dispatch gates above
+# not their handlers), keyframe draws and redraws, the 06 video request and clip submits (silent, and voiced: since
+# #1080 a voiced clip is Seedance's native audio, so it is driven to its submit). It does not drive sheet requests, the text-stage and direction-reading handlers, dispatch gates above
 # the handlers, speech alignment, voice design, music, sound bed, assembly or the runtime. A switch moves out of this
 # list when a driven request starts to read it; a new switch with an empty footprint is added here.
 # ``test_the_switches_no_driven_request_reaches_are_declared`` keeps this list equal to the golden.
@@ -188,8 +180,6 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc3_constrained_staging_v4_enabled",
     "rc3_dialogue_1030_enabled",
     "rc3_dialogue_director_enabled",
-    "rc3_direction_editor_enabled",
-    "rc3_direction_reading_enabled",
     "rc3_door_model_v2_enabled",
     "rc3_durable_runtime_enabled",
     "rc3_enabled",
@@ -200,7 +190,6 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc3_jl_cuts_enabled",
     "rc3_line_paragraphs_enabled",
     "rc3_master_loudness_enabled",
-    "rc3_music_enabled",
     "rc3_nuance_path_enabled",
     "rc3_per_shot_currency_enabled",
     "rc3_progress_enabled",
@@ -210,18 +199,11 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc3_review_override_enabled",
     "rc3_revoice_enabled",
     "rc3_scene_state_enabled",
-    "rc3_scene_text_enabled",
     "rc3_series_assets_enabled",
     "rc3_series_canon_enabled",
     "rc3_series_voices_enabled",
-    "rc3_shot_budget_enabled",
     "rc3_sound_bed_enabled",
     "rc3_source_binding_enabled",
-    # #1059: the 07 review runs as its own job, which the matrix does not drive.
-    "rc3_semantic_review_enabled",
-    # #1071 drives sheet requests only; #1072 changes stored edit records only. Neither is a request the matrix drives.
-    "rc3_sheet_edit_redraw_enabled",
-    "rc3_correction_signals_enabled",
     "rc3_source_checks_enabled",
     "rc3_span_tagging_enabled",
     "rc3_staging_guard_enabled",
@@ -239,7 +221,6 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc3_voice_identity_enabled",
     "rc3_voice_stages_enabled",
     "rc3_voiceover_enabled",
-    "rc3_workflow_contract_enabled",
     "rc3_world_checks_enabled",
     "rc3_world_state_enabled",
     "rc3_zone_views_enabled",
@@ -250,6 +231,10 @@ NOT_REACHED: frozenset[str] = frozenset({
     # It leaves this list when a record can state the Bible-faced convention.
     "rc4_approved_room_text_enabled",
     "rc4_clip_keyframe_refs_enabled",
+    # C-07: reached by every keyframe draw and clip submit, but it only records (renderPins) and changes no request, on
+    # or off; with the Step 3 records switch off (the matrix's local set) it reads nothing either. Its on behaviour is
+    # tests/test_rc4_render_c07_pins.py; off, gate closed, wired and broken, tests/test_rc4_render_c07_pins_off.py.
+    "rc4_render_pins_enabled",
     # E-02: read by the 03 handler, which the matrix does not drive (S3-008 builds 03 from direction_payload alone).
     # Its on and off requests are tests/test_rc4_direction_source.py and tests/test_rc4_direction_source_off.py.
     "rc4_direction_source_paragraphs_enabled",

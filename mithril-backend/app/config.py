@@ -10,7 +10,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # RC4 SA-P4 P4-C-7b (owner decision B2; spec F7): the switches the verified v4 staging path needs. Without the workflow
 # contract, approval would not read the STATE_REVIEW codes; without the v2 readers, no stamped graph could be read.
 V4_STAGING_PREREQUISITES = (
-    "rc3_workflow_contract_enabled",
     "rc3_scene_graph_enabled",
     "rc3_constrained_staging_enabled",
     "rc3_state_v2_readers_enabled",
@@ -24,34 +23,6 @@ def _refuse_v4_staging_without_its_prerequisites(settings: "Settings") -> None:
     missing = [name for name in V4_STAGING_PREREQUISITES if not getattr(settings, name)]
     if missing:
         raise ValueError(f"rc3_constrained_staging_v4_enabled needs {', '.join(missing)} on")
-
-
-# Step 4 (STEP4_FINAL_QUALITY_REPORT.md): the reading and editor templates carry the one-framing and shot-budget blocks,
-# and their check errors are read and overridden with a reason only by server approval (the workflow contract).
-DIRECTION_READING_PREREQUISITES = (
-    "rc3_one_framing_enabled",
-    "rc3_shot_budget_enabled",
-    "rc3_workflow_contract_enabled",
-)
-
-
-def _refuse_direction_reading_without_its_prerequisites(settings: "Settings") -> None:
-    """Refuse the settings at startup when a Step 4 switch is on without every prerequisite."""
-    from app.core.app_environment import SANDBOX_SWITCHES, is_sandbox
-
-    for switch in SANDBOX_SWITCHES:
-        if not getattr(settings, switch):
-            continue
-        missing = [name for name in DIRECTION_READING_PREREQUISITES if not getattr(settings, name)]
-        if missing:
-            # A Sandbox default is never dropped in silence because one of its prerequisites was turned off.
-            hint = (
-                f" ({switch} is on by default in the Sandbox: turn {', '.join(m.upper() for m in missing)} on, or set "
-                f"{switch.upper()}=false)"
-                if is_sandbox(settings) and switch not in settings.model_fields_set
-                else ""
-            )
-            raise ValueError(f"{switch} needs {', '.join(missing)} on{hint}")
 
 
 class Settings(BaseSettings):
@@ -72,15 +43,11 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _apply_rc3_quality_profile(self):
-        from app.core.app_environment import apply_sandbox_defaults
         from app.core.rc3_profiles import apply_profile
 
         apply_profile(self)
-        # Owner decision of 2026-11-25: after the profile, so no profile can turn a Sandbox default off.
-        apply_sandbox_defaults(self, DIRECTION_READING_PREREQUISITES)
         # RC4 SA-P4 P4-C-7b (owner decision B2): checked after the profile, so the profile's switches count.
         _refuse_v4_staging_without_its_prerequisites(self)
-        _refuse_direction_reading_without_its_prerequisites(self)
         return self
 
     # What this environment calls itself (app/core/app_environment.py). The compose files set it: "development" locally
@@ -199,14 +166,8 @@ class Settings(BaseSettings):
     # paragraphs and the glossary (app/core/rc3_source_checks.py) and store the findings as `sourceChecks` on the run.
     # Warn-only: never added to checkErrors, so approval and Direction are unaffected. No model call. Default OFF.
     rc3_source_checks_enabled: bool = False
-    # #1059: when a script run becomes ready, RC3 prompt 07 compares its meaning with the source, as its own job
-    # (``rc3_semantic_review``), and the script step shows the findings beside the approval. Advisory: nothing
-    # downstream reads them. A paid call, in no quality profile. Default OFF.
-    rc3_semantic_review_enabled: bool = False
-    # #1072: a PD may tag a script edit with a correction category (a chip beside the reason). With it off, chips are
-    # not shown, a `category` in an edit request is dropped, and stored edit records are as before. In no profile.
-    rc3_correction_signals_enabled: bool = False
-    # Its own provider and model, apart from the script writer's. gemini or anthropic only; any other fails the review.
+    # #1059: the semantic review (prompt 07, its own job when a script run becomes ready; always on since
+    # intent/1080-rc3-switches-are-too-many-to-set) has its own provider and model, apart from the script writer's. gemini or anthropic only; any other fails the review.
     rc3_semantic_review_llm_provider: str = "gemini"
     rc3_semantic_review_llm_model: str = "gemini-3.8-flash"
     # Per-job in-flight chunk calls. The cross-job/cross-worker cap is the
@@ -344,9 +305,9 @@ class Settings(BaseSettings):
     # Default OFF, no behavior change until flipped.
     clip_splitting_enabled: bool = False
 
-    # RC3 test lane kill-switch (#991): every /rc3-*-jobs route returns 404 unless ON.
-    # ON in sandbox only; prod stays OFF so a sandbox -> prod promotion exposes nothing.
-    # Default OFF, no behavior change until flipped.
+    # RC3 kill-switch (#991): every /rc3-*-jobs route returns 404 unless ON. ON in the sandbox and in production.
+    # The only switch RC3 needs: a feature that runs well in the sandbox loses its own switch before the merge that
+    # takes it to production (intent/1080-rc3-switches-are-too-many-to-set). Default OFF.
     rc3_enabled: bool = False
 
     # RC3 quality profile (audit P0.6, intent rc3-fixes-ship-as-loose-gates): one named set of
@@ -369,13 +330,6 @@ class Settings(BaseSettings):
     # never does. Changes business logic (a cut is no longer final by default), so default OFF; ON in
     # the rc3.v1 profile.
     rc3_export_contract_enabled: bool = False
-
-    # Workflow contract (audit P0.3, intent rc3-approvals-skip-their-own-checks): script and
-    # direction approvals are applied by the server, refused while check errors remain unless every
-    # one may be overridden and the PD gives a reason; the stage that consumes an approval re-checks
-    # it; an edit is refused only when it adds an error; a disallowed voice-over and an out-of-scope
-    # acting note are repaired before the checks. Default OFF (stricter approval); ON in rc3.v1.
-    rc3_workflow_contract_enabled: bool = False
 
     # Durable job runtime (audit P0.2, intent rc3-a-lost-worker-loses-the-job): RC3 jobs hold a
     # refreshed lease; the reaper (every rc3_reaper_interval_seconds) re-enqueues expired leases and due
@@ -512,10 +466,6 @@ class Settings(BaseSettings):
     # still fails closed. Nothing in production stamps a graph yet. Worker processes only: the API never
     # runs it. In no quality profile. Step 4's blocking plan does not need it (``rc3_blocking._engine``).
     rc3_state_v2_readers_enabled: bool = False
-    # #1071: a character or item sheet redraw after a text change edits the current picture (``edit_image``)
-    # instead of drawing from text alone, and every such draw carries the project style. Off: job creation
-    # drops the edit fields and the page sends none. In no quality profile.
-    rc3_sheet_edit_redraw_enabled: bool = False
     # RC4 E1 P1b (D5 (c); owner decisions P1b-Q1 to Q5): the production door fix. Each scene staged on the v1 path
     # (gate off, or constrained without v4) is stamped ``{"doorModel": "v2"}`` before it is checked, and for a graph
     # with that stamp ``open``/``close`` honour ``to`` ("ajar" is real) and ALREADY_* fires only when nothing changes;
@@ -570,37 +520,10 @@ class Settings(BaseSettings):
     # Default OFF: the PD reruns the stage, as decided in #982.
     rc3_review_override_enabled: bool = False
 
-    # RC3 one framing per shot (batch 1, intent rc3-shots-cut-inside-a-clip): direction (03) gets
-    # Mithril's one-framing block, the clip prompt asks for one continuous shot, and shots that
-    # still describe a cut are listed on the direction (warn-only). Default OFF.
-    rc3_one_framing_enabled: bool = False
-
     # RC3 neighbour states for prompt 06 (batch 2, intent rc3-clips-ignore-the-shot-before): the
     # video request gets each job's previous and next shot states and a block telling it to start
     # where the previous shot ended. Default OFF: 06 gets one context with null neighbours, as now.
     rc3_neighbour_context_enabled: bool = False
-
-    # RC3 shot budget (batch 2, intent rc3-shot-count-ignores-target-duration): 03 is asked for
-    # about target / 5 shots (within 15 %), the direction records its count against that budget,
-    # clips may be any whole 4-10 s, and the plan warns OVER_TARGET above target + 15 %. Default
-    # OFF: no budget, the 5/8/10 grid, no warning.
-    rc3_shot_budget_enabled: bool = False
-
-    # Step 4 direction reading (STEP4_FINAL_QUALITY_REPORT.md): 03 first writes a short reading (the viewer's question,
-    # the moments that must land, what changes in each scene) and, per shot, one take (the camera's path, why, and whose
-    # faces it sees); code lists what it can verify as advice, and the brief's text policy and the shot budget are check
-    # errors the PD can override with a reason. Forward only: a direction is marked when it is created with the switch
-    # on, and only a marked direction is affected. Needs the one-framing, shot-budget and workflow-contract switches. In
-    # no quality profile. ON by default in the Sandbox (app/core/app_environment.py), OFF everywhere else, Staging and
-    # Production included: 03 is then exactly as before.
-    rc3_direction_reading_enabled: bool = False
-
-    # Step 4 editor pass (STEP4_FINAL_QUALITY_REPORT.md): after 03, a second call edits the draft with the craft rules
-    # and the facts code measured about it. The draft is kept when the call fails or the edit breaks a check the draft
-    # passed. Independent of the reading; works with or without it. Forward only, same prerequisites, in no quality
-    # profile, one more paid call per direction. ON by default in the Sandbox (app/core/app_environment.py), OFF
-    # everywhere else, Staging and Production included: no second call.
-    rc3_direction_editor_enabled: bool = False
 
     # RC3 first-frame mode (batch 2, intent rc3-clip-opening-frame-is-only-a-hint): the approved
     # storyboard frame is sent as Seedance's first frame (no sheets; that mode cannot carry them)
@@ -859,9 +782,7 @@ class Settings(BaseSettings):
         Path(__file__).parent / "assets" / "fonts" / "NotoSansKR-Variable.ttf"
     )
 
-    # RC3 music bed (#1044 D1/D5): the PD opts in on the final cut step. Default OFF: no
-    # `rc3_music` job is accepted and a cut request carrying music is cut without it.
-    rc3_music_enabled: bool = False
+    # RC3 music bed (#1044 D1/D5): the PD opts in on the final cut step.
     # ElevenLabs Music API price per minute (read 2026-11-20), booked per generated track.
     elevenlabs_music_cost_per_min: float = 0.15
 
@@ -894,14 +815,10 @@ class Settings(BaseSettings):
 
     # Lip-synced dialogue (#1009). Seedance renders the line into the prompt + reference audio
     # so the mouth moves to our words; the shipped audio is eleven_v3 warped onto that clip's
-    # word timing. Two deploy-wide switches, both default OFF: WebnovelTrailer
-    # (video_generation.py) and RC3 (rc3_clip_generation.py, its own switch for the #979 A/B).
+    # word timing. This switch is WebnovelTrailer's (video_generation.py), default OFF. RC3 (rc3_clip_generation.py)
+    # always lip-syncs, with #1041's native audio on top, since intent/1080-rc3-switches-are-too-many-to-set.
     # Thresholds are starting values, tuned on the sandbox validation set (plan step 12).
     dialogue_lipsync_enabled: bool = False
-    rc3_dialogue_lipsync_enabled: bool = False
-    # #1041: Seedance makes the clip's dialogue and effects itself; ships when STT hears exactly
-    # the script's lines. Acts only with rc3_dialogue_lipsync_enabled also on.
-    rc3_native_audio_enabled: bool = False
     # Merge of integration/rc4-redesign into sandbox (owner decision 2026-11-24): sandbox's #1027 per-shot currency,
     # off by default so integration/rc4-redesign's rules hold. On: new directions, storyboards and plans pin per-shot
     # text (``shotBeats``, ``shotDirections``, ``shotContexts``), new frames and clips record ``inputReferences`` and
@@ -914,8 +831,6 @@ class Settings(BaseSettings):
     # integration/rc4-redesign's path holds everywhere (owner decision R1: the line's own eleven_v3 take, never a v2
     # read). On, the #1030 path runs unless an RC4 audio switch is on (``rc3_lipsync.rc4_audio``).
     rc3_dialogue_1030_enabled: bool = False
-    # #1037: find written lines in the RC3 script, carry them to shots (default OFF).
-    rc3_scene_text_enabled: bool = False
     lipsync_max_regenerations: int = 2      # 3 Seedance renders at most
     lipsync_stretch_min: float = 0.70
     lipsync_stretch_max: float = 1.35
@@ -1286,6 +1201,13 @@ class Settings(BaseSettings):
     # K4B-Q1), so the requests stay byte-identical. A room not approved, or whose walls do not follow the Background
     # Bible's, keeps today's text.
     rc4_approved_room_text_enabled: bool = False
+    # C-07 (S3-407A, M7): each keyframe and clip records which views, crops and sheets it was sent and which Step 3
+    # record versions it was drawn from (renderPins, from the Step 3 package, K-3 / A-19, read only through its entry
+    # point and only for a project its gate lets in: rc3_step3_records_enabled with the foundation
+    # switch, the opt-in list, never the frozen project). A clip checks its keyframe's pins against the sheets, views,
+    # crops and records as they are now and records what changed since (renderPins.keyframe): reported, never
+    # redrawn. No request changes; off, nothing is read or written.
+    rc4_render_pins_enabled: bool = False
 
     # --- Stream F1 · CEO Feature 1, adaptation fidelity (master plan 2026-11-27 §2, §3). Append-only; every switch off
     # by default, and off leaves the stored data byte-identical (snapshot in tests/test_rc3_adaptation_rules.py). ------

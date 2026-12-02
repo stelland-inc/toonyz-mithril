@@ -229,16 +229,11 @@ async def plan_problem(
     """The first provider this Generate, Redo or Re-voice needs that is not ready, or None.
 
     Returns ``{code, provider, status, reason, message}``. Seedance is always needed (except for a
-    re-voice); ElevenLabs when lip-sync is on and the shots speak, unless the PD chose a silent draft.
+    re-voice); ElevenLabs when the shots speak, unless the PD chose a silent draft.
     """
-    settings = get_settings()
     needs = [] if revoice else ["ark"]
     silent = (audio_mode or plan_doc.get("audioMode")) == SILENT_DRAFT
-    if revoice or (
-        settings.rc3_dialogue_lipsync_enabled
-        and not silent
-        and plan_has_dialogue(plan_doc, direction_doc or {}, script or {}, shot_ids)
-    ):
+    if revoice or (not silent and plan_has_dialogue(plan_doc, direction_doc or {}, script or {}, shot_ids)):
         needs.append("elevenlabs")
     for provider in needs:
         record = await check(provider)

@@ -134,8 +134,6 @@ def world(monkeypatch):
             if hasattr(module, name):
                 monkeypatch.setattr(module, name, downstream(f"{module.__name__.rsplit('.', 1)[1]}.{name}"))
     settings = get_settings()
-    monkeypatch.setattr(settings, "rc3_music_enabled", True)
-    monkeypatch.setattr(settings, "rc3_semantic_review_enabled", True)
     monkeypatch.setattr(settings, "rc3_provider_readiness_enabled", True)
     return state
 
@@ -266,8 +264,13 @@ async def test_cut_accept_refuses_a_job_on_a_project_its_user_may_not_use(world,
     assert world.proceeded == []  # no cut read, no manifest write, no final video
 
 
+# After #1080 the decider rule (``require_project_decider``) always runs after this check and takes the session's role
+# for an admin; an admin therefore needs both: ``mithrilUsers`` (this check) and the session role (the decider).
+SESSION_ADMIN = SimpleNamespace(uid="a1", role="admin")
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize("project_id, user", [("mine", OWNER), ("theirs", ADMIN)], ids=["owner", "admin"])
+@pytest.mark.parametrize("project_id, user", [("mine", OWNER), ("theirs", SESSION_ADMIN)], ids=["owner", "admin"])
 async def test_cut_accept_goes_on_for_the_owner_or_an_admin(world, monkeypatch, project_id, user):
     job = SimpleNamespace(id="cut-1", type=models.JobType.RC3_CUT, user_id=user.uid, project_id=project_id)
 
@@ -281,6 +284,26 @@ async def test_cut_accept_goes_on_for_the_owner_or_an_admin(world, monkeypatch, 
 
     assert project_id in world.project_reads
     assert world.proceeded == ["rc3_cut_jobs.get_rc3_run_service"]
+
+
+@pytest.mark.asyncio
+async def test_cut_accept_needs_an_admin_by_mithril_users_and_by_session(world, monkeypatch):
+    """C-2 (after #1080): an admin by ``mithrilUsers`` without the session role passes this check and is then refused by
+    the decider rule; a session that only says admin is refused by this check (``FORGED`` in the refusal test)."""
+    job = SimpleNamespace(id="cut-1", type=models.JobType.RC3_CUT, user_id="a1", project_id="theirs")
+
+    async def get_job(job_id):
+        return job
+
+    monkeypatch.setattr(rc3_cut_jobs, "get_job_queue_service", lambda: SimpleNamespace(get_job=get_job))
+
+    with pytest.raises(HTTPException) as caught:
+        await rc3_cut_jobs.accept_rc3_cut("cut-1", models.Rc3CutAcceptRequest(reason="A reason long enough"), ADMIN)
+
+    assert caught.value.status_code == 403
+    assert caught.value.detail["message"] == "Only the project's owner or an admin can make this decision"
+    assert world.admin_reads == ["a1"]  # this check let the admin by mithrilUsers through
+    assert world.proceeded == []
 
 
 # --------------------------------------------------------------------------------------------------------------- workers
@@ -487,3 +510,4 @@ async def test_worker_read_failure_is_reported_as_an_error_of_the_job(worker, ta
 
     assert result == {"job_id": "j1", "status": "error", "error": "firestore down"}
     assert worker.queue.failed == []
+

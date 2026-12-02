@@ -10,7 +10,6 @@ import pytest
 from fastapi import HTTPException
 from jsonschema import Draft202012Validator
 
-from app.config import Settings, get_settings
 from app.core import rc3_direction, rc3_direction_reading as reading_core, rc3_script, rc3_workflow
 from app.prompts import rc3_templates as templates
 from app.prompts.rc3 import contracts
@@ -448,19 +447,6 @@ def test_shot_rules_block_strict_approval_until_a_reason_is_given():
 # --------------------------------------------------------------------------- settings
 
 
-def test_the_switch_is_off_by_default_and_refused_without_its_prerequisites():
-    assert Settings.model_fields["rc3_direction_reading_enabled"].default is False
-    with pytest.raises(ValueError, match="rc3_direction_reading_enabled needs"):
-        Settings(rc3_direction_reading_enabled=True, rc3_one_framing_enabled=True)
-    settings = Settings(
-        rc3_direction_reading_enabled=True,
-        rc3_one_framing_enabled=True,
-        rc3_shot_budget_enabled=True,
-        rc3_workflow_contract_enabled=True,
-    )
-    assert settings.rc3_direction_reading_enabled
-
-
 def test_the_mark_is_a_positive_reading_version():
     assert reading_core.is_marked({"directionReading": 1})
     for doc in (None, {}, {"directionReading": 0}, {"directionReading": True}, {"directionReading": "1"}):
@@ -583,7 +569,6 @@ from tests.test_rc3_direction_route import (  # noqa: E402
 
 @pytest.mark.asyncio
 async def test_an_edit_that_adds_text_to_a_marked_direction_is_refused(edit_env, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(get_settings(), "rc3_workflow_contract_enabled", True)
     edit_env.doc["directionReading"] = 1
     edit_env.run["brief"] = {"text_policy": {"overlays": [], "scene_text": []}}
     with pytest.raises(HTTPException) as exc:
@@ -594,7 +579,6 @@ async def test_an_edit_that_adds_text_to_a_marked_direction_is_refused(edit_env,
 
 @pytest.mark.asyncio
 async def test_an_edit_that_removes_the_text_clears_the_code(edit_env, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(get_settings(), "rc3_workflow_contract_enabled", True)
     edit_env.doc["directionReading"] = 1
     edit_env.run["brief"] = {"text_policy": {"overlays": [], "scene_text": []}}
     edit_env.doc["direction"]["shots"][0]["composition"] = "화면 아래 자막이 뜬다."
@@ -607,17 +591,13 @@ async def test_an_edit_that_removes_the_text_clears_the_code(edit_env, monkeypat
 
 @pytest.mark.asyncio
 async def test_an_unmarked_direction_never_gets_the_shot_rules_on_edit(edit_env, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(get_settings(), "rc3_workflow_contract_enabled", True)
     await route.edit_rc3_direction(_edit_request(edit_env, fields={"composition": "화면 아래 자막이 뜬다."}), USER)
     assert edit_env.kwargs["check_errors"] == []
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("on", [False, True])
-async def test_a_direction_is_marked_only_when_made_with_the_switch_on(monkeypatch, on):
-    monkeypatch.setattr(get_settings(), "rc3_direction_reading_enabled", on)
+async def test_every_new_direction_is_marked_with_the_reading_version(monkeypatch):
+    """Always on since intent/1080-rc3-switches-are-too-many-to-set."""
     service, runs, _ = _service(monkeypatch, _approved_run())
     await service.create_rc3_direction_job(REQUEST, "u1")
-    data = runs.created[0][3]
-    assert (data.get("directionReading") == READING_VERSION) is on
-    assert ("directionReading" in data) is on
+    assert runs.created[0][3]["directionReading"] == READING_VERSION

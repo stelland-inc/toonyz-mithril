@@ -52,6 +52,7 @@ from app.runtime import progress
 from app.runtime.errors import STATE_UNAVAILABLE
 from app.core import rc3_request_record as rc3_request_record_core
 from app.services import rc3_approved_rooms, rc3_camera_shadow, rc3_identity_assets, rc3_neighbours, rc3_request_record
+from app.services import rc4_render_pins
 from app.services import rc3_places as rc3_places_service
 from app.services import rc3_sheet_cards as rc3_sheet_cards_service
 from app.services.firestore import (
@@ -222,13 +223,11 @@ async def process_rc3_frame(job_id: str) -> dict:
         if settings.rc3_background_binding_check_enabled and binding.get("code") in rc3_background_binding.ERRORS:
             return await fail("invalid_request", f"{rc3_background_binding.FRAME_PREFIX}_{binding['code']}: "
                                                  f"{rc3_background_binding.BINDING_MESSAGE}")
-        # #1037 D7: gated; with the gate off none of this runs and the request is unchanged.
-        scene_text: dict[str, str] | None = None
+        # #1037 D7.
         text_cards: list[dict[str, Any]] | None = None
-        if settings.rc3_scene_text_enabled:
-            scene_text = await shot_scene_text(runs, project_id, run_id, direction_doc, shot_id)
-            if scene_text:
-                text_cards = await upload_scene_cards(project_id, scene_text)
+        scene_text = await shot_scene_text(runs, project_id, run_id, direction_doc, shot_id)
+        if scene_text:
+            text_cards = await upload_scene_cards(project_id, scene_text)
         request_parts = (
             rc3_storyboard.frame_request(frame, sources, text_cards)
             if text_cards
@@ -575,6 +574,12 @@ async def process_rc3_frame(job_id: str) -> dict:
                      "storyboardId": storyboard_id, "shotId": shot_id},
                 switch_state=rc3_request_record_core.switches(settings),
             )
+        render_pins: dict[str, Any] | None = None
+        if settings.rc4_render_pins_enabled:
+            # C-07 (S3-407A): the views, crops and sheets this keyframe is sent and the record versions it is drawn
+            # from, pinned before the call (fail-open: a refusal or a fault pins nothing and changes nothing).
+            render_pins = await rc4_render_pins.keyframe_pins(
+                runs, project_id, run_id, direction_doc, shot_id, references, sources, job_id=job_id)
         await progress.mark(job, "drawing", write_frame)
         started = time.monotonic()
         try:
@@ -644,6 +649,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 # C-05: the approved room the SET was built from, or why a read was refused (the seam's None: nothing),
                 # every key written and tied to this draw's picture (review C05-R-M1).
                 **({"approvedRoom": rc3_approved_rooms.frame_record(approved_room, image_key)} if approved_room else {}),
+                # C-07: this draw's pins, every key written and tied to its picture (a clip checks only those).
+                **({"renderPins": rc4_render_pins.for_draw(render_pins, image_key)} if render_pins is not None else {}),
                 "qaCorrection": None,
                 "redrawnFor": corrections or None,
                 "previousShot": previous_shot,

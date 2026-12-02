@@ -3,7 +3,7 @@
 The requests of the **driven stages** are built under the exact local switch set, then with each RC3 / RC4 switch
 flipped, then with the known interactions flipped together. Driven: the text-stage requests as S3-008 builds them
 (calls 01, 02, 03, 05, from its recorded inputs), and over the QA-S1 slice episode the keyframe draws and redraws with
-the model calls on their way, the 06 video request, and the clip submits (silent; voiced up to the TTS request, see
+the model calls on their way, the 06 video request, and the clip submits (silent, and voiced with native audio; see
 ``harness.VOICED_PINNED_FAILURES``). Not driven: sheet requests, the text-stage and direction-reading handlers,
 dispatch gates above the handlers, speech alignment, music, sound bed, assembly. The switches no driven request reads
 are declared in ``registry.NOT_REACHED`` (an empty footprint is "not reached", not "no effect").
@@ -229,15 +229,15 @@ def test_a_rebound_client_error_in_dialogue_mux_changes_nothing(monkeypatch, gol
     monkeypatch.setattr(dialogue_mux, "ClientError", type("OtherClientError", (Exception,), {}))
     rebound = mx.Matrix()
     assert rebound.baseline == clean and rebound.guard.attempts == []
-    # Phase gate 065b7995: the native-audio path reads the TTS cache through the S3 client directly.
-    assert rebound.run(["rc3_native_audio_enabled"]) == golden["flips"]["rc3_native_audio_enabled"]
-    assert rebound.guard.attempts == []
+    # Phase gate 065b7995: the native-audio path (always on, so in the baseline) reads the TTS cache through the S3
+    # client directly.
+    assert rebound.baseline == golden["baseline"] and rebound.guard.attempts == []
 
 
 def test_no_external_program_runs(monkeypatch, golden):
     """Phase gate bb22064f (Python 3.11 container, where ffmpeg is installed): the matrix treats every external
-    program as not installed, on every machine. With ffmpeg "installed", the two switches whose paths run it (clip
-    checks, native audio) must still match the golden, and no program may start."""
+    program as not installed, on every machine. With ffmpeg "installed", the two paths that run it (clip checks, and
+    native audio in the baseline) must still match the golden, and no program may start."""
     import asyncio
     import subprocess
 
@@ -252,8 +252,8 @@ def test_no_external_program_runs(monkeypatch, golden):
     monkeypatch.setattr(asyncio, "create_subprocess_exec", spy)
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: ran.append(a[:1]))
     m = mx.Matrix()
-    for name in ("rc3_clip_checks_enabled", "rc3_native_audio_enabled"):
-        assert m.run([name]) == golden["flips"][name], name
+    assert m.baseline == golden["baseline"]  # native audio is always on, so its path is in the baseline
+    assert m.run(["rc3_clip_checks_enabled"]) == golden["flips"]["rc3_clip_checks_enabled"]
     assert ran == [] and m.guard.attempts == []
 
 

@@ -200,7 +200,8 @@ ACTIVE_RC3_DIRECTION_PROMPT = PromptTemplate(
     _render=_render_direction,
     _hash_extra=(COMMON_TEXT, DIRECTION_TEXT, language_lines(DIRECTION)),
 )
-# Chosen instead of ACTIVE_RC3_DIRECTION_PROMPT when RC3_ONE_FRAMING_ENABLED is on (batch 1).
+# Batch 1's one-framing block. Since intent/1080-rc3-switches-are-too-many-to-set an unmarked direction gets the template with
+# both batch blocks; this one and the budget-only one are kept so earlier records still name a registered template.
 ACTIVE_RC3_DIRECTION_ONE_FRAMING_PROMPT = PromptTemplate(
     id="rc3_direction_one_framing",
     version="v1",
@@ -208,7 +209,7 @@ ACTIVE_RC3_DIRECTION_ONE_FRAMING_PROMPT = PromptTemplate(
     _render=_render_direction_one_framing,
     _hash_extra=(COMMON_TEXT, DIRECTION_TEXT, language_lines(DIRECTION), RC3_ONE_FRAMING_RULES),
 )
-# Chosen when RC3_SHOT_BUDGET_ENABLED is on (batch 2), alone or with the one-framing gate.
+# Batch 2's shot-budget block, alone or with the one-framing block.
 ACTIVE_RC3_DIRECTION_BUDGET_PROMPT = PromptTemplate(
     id="rc3_direction_budget",
     version="v1",
@@ -231,8 +232,8 @@ ACTIVE_RC3_DIRECTION_ONE_FRAMING_BUDGET_PROMPT = PromptTemplate(
 )
 
 
-# Step 4 direction reading (STEP4_DIRECTION_TARGET_ARCHITECTURE.md): chosen for a direction created with
-# RC3_DIRECTION_READING_ENABLED on (it is marked ``directionReading``); its prerequisites put both batch blocks in.
+# Step 4 direction reading (STEP4_DIRECTION_TARGET_ARCHITECTURE.md): chosen for a direction marked ``directionReading``
+# (every direction created since intent/1080-rc3-switches-are-too-many-to-set); it carries both batch blocks.
 ACTIVE_RC3_DIRECTION_READING_PROMPT = PromptTemplate(
     id="rc3_direction_reading",
     version="v3",  # v3: a short reading (what must land) and a take per shot (STEP4_FINAL_QUALITY_REPORT.md)
@@ -249,8 +250,8 @@ ACTIVE_RC3_DIRECTION_READING_PROMPT = PromptTemplate(
     ),
 )
 
-# Step 4 editor pass (STEP4_FINAL_QUALITY_REPORT.md): the second call over a 03 draft, for a direction created with
-# RC3_DIRECTION_EDITOR_ENABLED on (it is marked ``directionEditor``). Never the first call.
+# Step 4 editor pass (STEP4_FINAL_QUALITY_REPORT.md): the second call over a 03 draft, for a direction marked
+# ``directionEditor``. Never the first call.
 ACTIVE_RC3_DIRECTION_EDITOR_PROMPT = PromptTemplate(
     id="rc3_direction_editor",
     version="v1",
@@ -339,7 +340,7 @@ ACTIVE_RC3_VIDEO_REQUEST_PROMPT = PromptTemplate(
     _render=_render_video_request,
     _hash_extra=(COMMON_TEXT, VIDEO_REQUEST_TEXT, language_lines(VIDEO_REQUEST)),
 )
-# #1059: the meaning review of a script before the PD approves it, behind RC3_SEMANTIC_REVIEW_ENABLED.
+# #1059: the meaning review of a script before the PD approves it.
 ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT = PromptTemplate(
     id="rc3_semantic_review",
     version="v1",
