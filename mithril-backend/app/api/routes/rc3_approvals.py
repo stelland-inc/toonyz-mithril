@@ -18,7 +18,12 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import require_project_decider, require_project_owner, require_series_of_project_access
+from app.api.rc3_access import (
+    SeriesCheckedRoute,
+    require_project_decider,
+    require_project_owner,
+    require_series_of_project_access,
+)
 from app.config import get_settings
 from app.core import rc3_continuity_calibration as cal
 from app.core import rc3_derived, rc3_ledger, rc3_script, rc3_state_review, rc3_workflow
@@ -30,7 +35,8 @@ from app.services.firestore import get_rc3_run_service
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/rc3-approvals", tags=["rc3-approvals"])
+# Phase 0 P0-4i (SR-30): a changed series link is the series check's 403 (the state-review answer, P4g-R-SW-1).
+router = APIRouter(prefix="/rc3-approvals", tags=["rc3-approvals"], route_class=SeriesCheckedRoute)
 
 
 class Rc3ScriptApprovalRequest(BaseModel):
