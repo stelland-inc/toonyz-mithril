@@ -63,9 +63,11 @@ def summarise(runs: list[dict[str, Any]]) -> dict[str, Any]:
         case = cases.setdefault(
             run["case_id"],
             {"genre": run["genre"], "draft": run["draft"], "runs": 0, "scored": 0, "rows": [], "contract": [],
-             "codes": Counter()},
+             "codes": Counter(), "digests": set()},
         )
         case["runs"] += 1
+        if run.get("case_digest"):
+            case["digests"].add(run["case_digest"])
         if run["status"] != "scored":
             continue
         case["scored"] += 1
@@ -76,9 +78,13 @@ def summarise(runs: list[dict[str, Any]]) -> dict[str, Any]:
     out_cases: dict[str, Any] = {}
     for case_id, case in cases.items():
         rows = case.pop("rows")
+        digests = case.pop("digests")
         known = {key: [r[key] for r in rows if r[key] is not None] for key, _, _ in METRICS}
         out_cases[case_id] = {
             **case,
+            # #1076 S15: the case's digest when every repeat agrees; None when none was recorded or they differ.
+            "case_digest": next(iter(digests)) if len(digests) == 1 else None,
+            "digest_conflict": len(digests) > 1,
             "codes": dict(sorted(case["codes"].items())),
             "means": _means(rows),
             "min": {key: min(values) if values else None for key, values in known.items()},
@@ -115,6 +121,10 @@ def baseline_refusal(results: dict[str, Any]) -> str | None:
     if bad:
         listed = ", ".join(f"{run['case_id']} ({run['status']})" for run in bad)
         return f"{len(bad)} run(s) were not scored: {listed}"
+    # Drafts never enter the baseline, so a draft edited during the run doesn't block it.
+    split = [c for c, case in results["summary"]["cases"].items() if case.get("digest_conflict") and not case["draft"]]
+    if split:
+        return f"the repeats of {', '.join(split)} saw different case digests (the case changed during the run)"
     if not results["summary"]["overall"]["cases"]:
         return "no approved case was scored (draft cases are never in the baseline)"
     return None
@@ -129,7 +139,8 @@ def baseline_content(results: dict[str, Any]) -> dict[str, Any]:
         "overall": summary["overall"],
         "genres": summary["genres"],
         "cases": {
-            case_id: {"genre": case["genre"], "runs": case["scored"], "means": case["means"]}
+            case_id: {"genre": case["genre"], "runs": case["scored"], "case_digest": case.get("case_digest"),
+                  "means": case["means"]}
             for case_id, case in summary["cases"].items()
             if not case["draft"] and case["scored"]
         },
@@ -151,13 +162,39 @@ def _marked(kind: str, old: float, new: float) -> bool:
     return delta > THRESHOLD + 1e-9
 
 
-def diff_rows(summary: dict[str, Any], baseline: dict[str, Any]) -> list[dict[str, Any]]:
-    """One row for the overall means and one per case that both this run and the baseline scored."""
-    pairs = [("overall", baseline["overall"]["means"], summary["overall"]["means"])]
+def changed_cases(summary: dict[str, Any], baseline: dict[str, Any]) -> list[str]:
+    """Cases scored here whose digest differs from the baseline's (#1076 S15, V2).
+
+    A case the baseline recorded no digest for (an older baseline) is not "changed": it is compared as before.
+    """
+    out = []
     for case_id, old in baseline.get("cases", {}).items():
         new = summary["cases"].get(case_id)
-        if new and not new["draft"] and new["scored"]:
-            pairs.append((case_id, old["means"], new["means"]))
+        if not new or new["draft"] or not new["scored"] or not old.get("case_digest"):
+            continue
+        if new.get("case_digest") != old["case_digest"]:
+            out.append(case_id)
+    return out
+
+
+def digests_not_recorded(baseline: dict[str, Any]) -> bool:
+    return any(not c.get("case_digest") for c in baseline.get("cases", {}).values())
+
+
+def diff_rows(summary: dict[str, Any], baseline: dict[str, Any]) -> list[dict[str, Any]]:
+    """One row for the overall means and one per case that both this run and the baseline scored.
+
+    The overall row is the mean over those shared cases on both sides, so a case that only one side scored, or one
+    changed since the baseline (#1076 S15), moves neither side's overall.
+    """
+    changed = set(changed_cases(summary, baseline))
+    shared = []
+    for case_id, old in baseline.get("cases", {}).items():
+        new = summary["cases"].get(case_id)
+        if case_id not in changed and new and not new["draft"] and new["scored"]:
+            shared.append((case_id, old, new))
+    pairs = [("overall", _means([o["means"] for _, o, _ in shared]), _means([n["means"] for _, _, n in shared]))]
+    pairs += [(cid, o["means"], n["means"]) for cid, o, n in shared]
     rows = []
     for name, old, new in pairs:
         cells: dict[str, Any] = {}
@@ -338,7 +375,15 @@ def render(results: dict[str, Any], baseline: dict[str, Any] | None) -> str:
         out.append(f"Change against the baseline; `=` is none.{MARK} marks a change over 10%.")
         new = [c for c, case in summary["cases"].items()
                if not case["draft"] and case["scored"] and c not in baseline.get("cases", {})]
-        gone = [c for c in baseline.get("cases", {}) if c not in {r["name"] for r in diff}]
+        stale = changed_cases(summary, baseline)
+        gone = [c for c in baseline.get("cases", {}) if c not in {r["name"] for r in diff} and c not in stale]
+        if stale:
+            out.append(
+                f"Changed since the baseline: {', '.join(stale)}. Left out of the table above and of the overall "
+                "comparison; `--set-baseline` sets the baseline again."
+            )
+        if digests_not_recorded(baseline):
+            out.append("This baseline records no case digests for some cases, so edited cases can't be told apart.")
         if new:
             out.append(f"Not in the baseline: {', '.join(new)}.")
         if gone:
