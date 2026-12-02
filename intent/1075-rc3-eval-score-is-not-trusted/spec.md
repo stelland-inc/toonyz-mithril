@@ -84,8 +84,10 @@ New here:
   answer and grade calls.
 - **S6: How noise is computed.** For each metric (length as `|ratio − 1|`):
   - **Per case:** the sample variance across that case's repeats, using the first judging of each run.
-  - **Pooled:** the mean of the per-case variances, `σ²`. Per-case variances from 5 repeats are too rough to use
-    alone, so comparisons use the pooled value.
+  - **Pooled:** the per-case variances averaged with each case weighted by its degrees of freedom (scored repeats
+    − 1), `σ²`. With the same number of repeats on every case this is the plain mean; when a run fails, a case with
+    fewer repeats counts for less. A case with under 2 scored repeats has no variance and is left out. Per-case
+    variances from 5 repeats are too rough to use alone, so comparisons use the pooled value.
   - **Comparing two runs over the same `n` cases**, with `r_a` and `r_b` repeats per case:
     `SE = sqrt(σ² × (1/r_a + 1/r_b) / n)`. A change is **within noise** when `|Δ| ≤ 1.96 × SE`. For one case, `n` is 1.
   - **Smallest detectable change** (5% level, 80% power): `2.8 × SE`, tabled for `r` = 1, 3, 5 and 10 on both sides.
@@ -160,9 +162,13 @@ New here:
 
 ### 4.2 Judge noise (week 1)
 
-- **J1.** `python -m scripts.rc3_eval.rejudge <results.json> [--times 3]` reads each scored run back with `get_run`.
+- **J1.** `python -m scripts.rc3_eval.rejudge <run dir> [--times 3]` reads each scored run in the run dir's
+  `results.json` back with `get_run`. It refuses the whole run dir when the judge prompts' versions
+  (`rc3_eval_answer`, `rc3_eval_grade`) differ from the `eval_prompt_versions` the run recorded, naming each: other
+  judge prompts would measure the prompt change, not the judge's noise (S4).
 - **J2.** It skips a run whose `views.scriptDigest` no longer matches the recorded `script_digest`, or whose case
-  files changed since the run (J4), and lists it.
+  files changed since the run (J4), and lists it. A case that is missing or no longer loads skips only its own runs,
+  with the reason.
 - **J3.** It calls `score_questions` `--times` times per run, with the recorded judge model, and writes the extra
   judgings next to the original in a `rejudge.json` beside the results file. `noise.py` reads it for the judge share.
 

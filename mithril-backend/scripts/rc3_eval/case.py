@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any, Literal
@@ -16,6 +17,7 @@ from scripts.rc3_eval.ids import ENTITY_ID
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 REPO_ROOT = BACKEND_ROOT.parent
 CASE_ROOTS = (REPO_ROOT / "eval" / "data" / "rc3", REPO_ROOT / "eval" / "data" / "rc3-private")
+COVERAGE_PATH = REPO_ROOT / "eval" / "data" / "rc3" / "coverage.yaml"
 BRIEF_EXAMPLE = BACKEND_ROOT / "app" / "prompts" / "rc3" / "data" / "brief.example.json"
 
 
@@ -90,6 +92,12 @@ class Case(_Model):
     provider: str = "gemini"
     paragraph_split: Literal["blank", "line"] = "blank"
     exported_from: ExportedFrom | None = None
+    # Coverage fields (#1076 S1); all optional so older cases load unchanged.
+    series: str | None = None
+    chapter: int | None = Field(default=None, ge=1)
+    sub_genre: str | None = None
+    stresses: list[str] = Field(default_factory=list)
+    brief_id: str | None = None
     brief: dict[str, Any] = Field(default_factory=dict)
     contract: Contract = Field(default_factory=Contract)
     answer_key: AnswerKey
@@ -161,6 +169,8 @@ def load_case(directory: Path | str) -> Case:
     if bad_speakers:
         raise ValueError(f"{label}: locked lines: " + "; ".join(bad_speakers))
 
+    _check_coverage_fields(case, label)
+
     paragraphs = split_paragraphs(text, case.paragraph_split)
     known = {p["id"] for p in paragraphs}
     bad = [f"{where} -> {ref}" for where, ref in case.refs() if ref not in known]
@@ -173,6 +183,51 @@ def load_case(directory: Path | str) -> Case:
     case.glossary_digest = glossary_digest(glossary)
     case.directory = directory
     return case
+
+
+def _check_coverage_fields(case: Case, label: str) -> None:
+    """R1: ``stresses`` and ``brief_id`` must be in ``coverage.yaml``, and the case's full brief mustn't contradict it.
+
+    Skipped when the matrix file doesn't exist yet, or when the case sets none of these fields.
+    """
+    if not (case.stresses or case.brief_id) or not COVERAGE_PATH.is_file():
+        return
+    matrix = yaml.safe_load(COVERAGE_PATH.read_text(encoding="utf-8")) or {}
+    problems: list[str] = []
+    known_stresses = matrix.get("stresses") or []
+    bad = [s for s in case.stresses if s not in known_stresses]
+    if bad:
+        problems.append(f"stresses {bad} not in coverage.yaml (known: {', '.join(known_stresses)})")
+    if case.brief_id:
+        briefs = ((matrix.get("dimensions") or {}).get("brief") or {}).get("values") or {}
+        if case.brief_id not in briefs:
+            problems.append(f"brief_id {case.brief_id!r} not in coverage.yaml (known: {', '.join(briefs)})")
+        else:
+            # Compare with the brief the run gets: fields the case leaves out come from brief.example.json.
+            fields = briefs[case.brief_id] or {}
+            effective = case.full_brief()
+            problems += [
+                f"brief.{k}={effective.get(k)!r} but {case.brief_id} has {v!r}"
+                + ("" if k in case.brief else " (not set in the case, so taken from brief.example.json)")
+                for k, v in fields.items()
+                if effective.get(k) != v
+            ]
+    if problems:
+        raise ValueError(f"{label}: " + "; ".join(problems))
+
+
+def case_digest(directory: Path | str) -> str:
+    """SHA-256 over ``case.yaml``, ``source.txt`` and ``glossary.json``, each prefixed by its name (#1075 J4).
+
+    Any edit to the case, even whitespace, changes it, so a re-judge can tell that the case moved since the run.
+    """
+    directory = Path(directory)
+    h = hashlib.sha256()
+    for name in ("case.yaml", "source.txt", "glossary.json"):
+        h.update(name.encode("utf-8") + b"\0")
+        h.update((directory / name).read_bytes())
+        h.update(b"\0")
+    return h.hexdigest()
 
 
 def load_cases(

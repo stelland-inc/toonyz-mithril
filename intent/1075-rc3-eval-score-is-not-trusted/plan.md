@@ -70,7 +70,8 @@ Each step leaves the tree green. After every step, run `.venv/bin/ruff check app
 
 3. **Re-judge** (J1–J3, S5). `python -m scripts.rc3_eval.rejudge <run dir> [--times 3]`:
    - For each scored run in `results.json`: `get_run(project_id, run_id)`, then check `views.scriptDigest` and the
-     current `case_digest` against the record. Mismatches are listed and skipped.
+     current `case_digest` against the record. Mismatches are listed and skipped, and so is a case that is missing
+     or no longer loads. Judge prompt versions that differ from the run's `eval_prompt_versions` refuse the run dir.
    - Calls `score.score_questions(case, run, judge_model)` `--times` times, with the recorded judge model, at most 3
      at a time.
    - Writes `rejudge.json` in the same run dir: per run, the K1 score and must-not count of each judging, and the

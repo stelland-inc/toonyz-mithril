@@ -13,6 +13,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from scripts.rc3_eval import stats
+
 SCOPE_LIMIT = (
     "Scope: this measures RC3 given a correct ID conversion. Each case's text and glossary are already ID-converted, "
     "so ID converter mistakes are baked into the case and not detected. A good score says nothing about the ID "
@@ -21,6 +23,8 @@ SCOPE_LIMIT = (
 NOISE_NOTE = "One run per case: treat score changes under about 10% as noise."
 MARK = " ⚠"
 THRESHOLD = 0.10
+# Metrics the noise table can't give a verdict for in the diff; they keep the 10% rule (see `_cell_verdict`).
+NO_VERDICT = frozenset({"length"})
 
 # (key, column title, kind). A score is 0-1, a ratio is around 1, a count is a number of things per run.
 METRICS: tuple[tuple[str, str, str], ...] = (
@@ -63,9 +67,11 @@ def summarise(runs: list[dict[str, Any]]) -> dict[str, Any]:
         case = cases.setdefault(
             run["case_id"],
             {"genre": run["genre"], "draft": run["draft"], "runs": 0, "scored": 0, "rows": [], "contract": [],
-             "codes": Counter()},
+             "codes": Counter(), "digests": set()},
         )
         case["runs"] += 1
+        if run.get("case_digest"):
+            case["digests"].add(run["case_digest"])
         if run["status"] != "scored":
             continue
         case["scored"] += 1
@@ -76,9 +82,13 @@ def summarise(runs: list[dict[str, Any]]) -> dict[str, Any]:
     out_cases: dict[str, Any] = {}
     for case_id, case in cases.items():
         rows = case.pop("rows")
+        digests = case.pop("digests")
         known = {key: [r[key] for r in rows if r[key] is not None] for key, _, _ in METRICS}
         out_cases[case_id] = {
             **case,
+            # #1076 S15: the case's digest when every repeat agrees; None when none was recorded or they differ.
+            "case_digest": next(iter(digests)) if len(digests) == 1 else None,
+            "digest_conflict": len(digests) > 1,
             "codes": dict(sorted(case["codes"].items())),
             "means": _means(rows),
             "min": {key: min(values) if values else None for key, values in known.items()},
@@ -115,6 +125,10 @@ def baseline_refusal(results: dict[str, Any]) -> str | None:
     if bad:
         listed = ", ".join(f"{run['case_id']} ({run['status']})" for run in bad)
         return f"{len(bad)} run(s) were not scored: {listed}"
+    # Drafts never enter the baseline, so a draft edited during the run doesn't block it.
+    split = [c for c, case in results["summary"]["cases"].items() if case.get("digest_conflict") and not case["draft"]]
+    if split:
+        return f"the repeats of {', '.join(split)} saw different case digests (the case changed during the run)"
     if not results["summary"]["overall"]["cases"]:
         return "no approved case was scored (draft cases are never in the baseline)"
     return None
@@ -129,7 +143,8 @@ def baseline_content(results: dict[str, Any]) -> dict[str, Any]:
         "overall": summary["overall"],
         "genres": summary["genres"],
         "cases": {
-            case_id: {"genre": case["genre"], "runs": case["scored"], "means": case["means"]}
+            case_id: {"genre": case["genre"], "runs": case["scored"], "case_digest": case.get("case_digest"),
+                  "means": case["means"]}
             for case_id, case in summary["cases"].items()
             if not case["draft"] and case["scored"]
         },
@@ -151,22 +166,102 @@ def _marked(kind: str, old: float, new: float) -> bool:
     return delta > THRESHOLD + 1e-9
 
 
-def diff_rows(summary: dict[str, Any], baseline: dict[str, Any]) -> list[dict[str, Any]]:
-    """One row for the overall means and one per case that both this run and the baseline scored."""
-    pairs = [("overall", baseline["overall"]["means"], summary["overall"]["means"])]
+def changed_cases(summary: dict[str, Any], baseline: dict[str, Any]) -> list[str]:
+    """Cases scored here whose digest differs from the baseline's (#1076 S15, V2).
+
+    A case the baseline recorded no digest for (an older baseline) is not "changed": it is compared as before.
+    """
+    out = []
     for case_id, old in baseline.get("cases", {}).items():
         new = summary["cases"].get(case_id)
-        if new and not new["draft"] and new["scored"]:
-            pairs.append((case_id, old["means"], new["means"]))
+        if not new or new["draft"] or not new["scored"] or not old.get("case_digest"):
+            continue
+        if new.get("case_digest") != old["case_digest"]:
+            out.append(case_id)
+    return out
+
+
+def digests_not_recorded(baseline: dict[str, Any]) -> bool:
+    return any(not c.get("case_digest") for c in baseline.get("cases", {}).values())
+
+
+def load_noise(path: Path) -> dict[str, Any] | None:
+    """The committed noise table (#1075 M4), or ``None`` when there is none yet."""
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def noise_fallback_reason(noise: dict[str, Any] | None, inputs: dict[str, Any]) -> str | None:
+    """Why the diff keeps the 10% rule instead of the noise table (#1075 S15), or ``None`` when the table applies."""
+    if noise is None:
+        return "there is no noise table yet (`eval/data/rc3/study/noise.json`)"
+    differs = inputs_changed(inputs, {"inputs": noise.get("inputs")})
+    if differs:
+        return f"the noise table was measured with other inputs ({', '.join(differs)})"
+    return None
+
+
+def _cell_verdict(
+    key: str, old: float, new: float, noise: dict[str, Any], runs_old: list[int], runs_new: list[int]
+) -> str | None:
+    """better, worse or within noise for one cell; ``None`` where the table can't be read for this metric.
+
+    ``runs_old`` and ``runs_new`` hold the runs per case behind each side's mean, one entry per case in the mean.
+
+    No verdict (the 10% rule stays) when:
+    - the metric showed no spread in the study (variance 0 or unknown): the SE would be 0, and any change at all
+      would read as better or worse;
+    - the metric is length: the table measures the spread of ``|ratio - 1|`` per run, but the summary keeps only mean
+      ratios, and ``|mean ratio - 1|`` is not the same quantity (ratios either side of 1 cancel in a mean).
+    """
+    if key in NO_VERDICT:
+        return None
+    var = (noise.get("metrics") or {}).get(key, {}).get("pooled_variance")
+    if not var or not runs_old:
+        return None
+    n = len(runs_old)
+    # The mean of n case means has Var = var/n^2 * sum(1/r): stats.standard_error with the harmonic mean of r.
+    r_old = n / sum(1 / r for r in runs_old)
+    r_new = n / sum(1 / r for r in runs_new)
+    delta = stats.metric_value(key, new) - stats.metric_value(key, old)  # type: ignore[operator]
+    return stats.verdict(key, delta, stats.standard_error(var, r_old, r_new, n))
+
+
+def diff_rows(
+    summary: dict[str, Any], baseline: dict[str, Any], noise: dict[str, Any] | None = None
+) -> list[dict[str, Any]]:
+    """One row for the overall means and one per case that both this run and the baseline scored.
+
+    The overall row is the mean over those shared cases on both sides, so a case that only one side scored, or one
+    changed since the baseline (#1076 S15), moves neither side's overall.
+
+    With ``noise`` (a table whose inputs match), each cell also has a ``verdict`` (#1075 E1); without it, or where the
+    table has no spread for the metric, the cell keeps the 10% ``marked`` rule only.
+    """
+    changed = set(changed_cases(summary, baseline))
+    shared = []
+    for case_id, old in baseline.get("cases", {}).items():
+        new = summary["cases"].get(case_id)
+        if case_id not in changed and new and not new["draft"] and new["scored"]:
+            shared.append((case_id, old, new))
+    pairs = [("overall", [(o, n) for _, o, n in shared], _means([o["means"] for _, o, _ in shared]),
+              _means([n["means"] for _, _, n in shared]))]
+    pairs += [(cid, [(o, n)], o["means"], n["means"]) for cid, o, n in shared]
     rows = []
-    for name, old, new in pairs:
+    for name, members, old, new in pairs:
         cells: dict[str, Any] = {}
         for key, _, kind in METRICS:
             a, b = old.get(key), new.get(key)
             if a is None or b is None:
                 cells[key] = None
                 continue
-            cells[key] = {"baseline": a, "now": b, "delta": b - a, "marked": _marked(kind, a, b)}
+            # Only the cases with a mean for this metric are in the mean, so only their runs count.
+            have = [(o, n) for o, n in members if o["means"].get(key) is not None and n["means"].get(key) is not None]
+            verdict = (
+                _cell_verdict(key, a, b, noise, [max(o["runs"], 1) for o, _ in have],
+                              [max(n["scored"], 1) for _, n in have])
+                if noise is not None else None
+            )
+            cells[key] = {"baseline": a, "now": b, "delta": b - a, "marked": _marked(kind, a, b), "verdict": verdict}
         rows.append({"name": name, "cells": cells})
     return rows
 
@@ -238,7 +333,7 @@ def _details(run: dict[str, Any]) -> list[str]:
     return lines
 
 
-def render(results: dict[str, Any], baseline: dict[str, Any] | None) -> str:
+def render(results: dict[str, Any], baseline: dict[str, Any] | None, noise: dict[str, Any] | None = None) -> str:
     summary, inputs, runs = results["summary"], results["inputs"], results["runs"]
     titles = [title for _, title, _ in METRICS]
     keys = [key for key, _, _ in METRICS]
@@ -258,7 +353,11 @@ def render(results: dict[str, Any], baseline: dict[str, Any] | None) -> str:
         "",
     ]
     if inputs["repeats"] < 2:
-        out += [NOISE_NOTE, ""]
+        # #1075 E1: the 10% note is the fallback; with a usable noise table the diff reads changes against it.
+        if baseline is None or noise_fallback_reason(noise, inputs) is not None:
+            out += [NOISE_NOTE, ""]
+        else:
+            out += ["One run per case: changes against the baseline are read against the noise table.", ""]
     else:
         out += ["Cells show the mean over the repeats, with the lowest and highest in brackets.", ""]
 
@@ -321,7 +420,8 @@ def render(results: dict[str, Any], baseline: dict[str, Any] | None) -> str:
         out.append(f"Baseline written from run `{baseline.get('written_from')}`.")
         if changed:
             out.append(f"Inputs that differ from the baseline's: {', '.join(changed)}.")
-        diff = diff_rows(summary, baseline)
+        reason = noise_fallback_reason(noise, inputs)
+        diff = diff_rows(summary, baseline, noise if reason is None else None)
         table_rows = []
         for row in diff:
             cells = []
@@ -331,14 +431,35 @@ def render(results: dict[str, Any], baseline: dict[str, Any] | None) -> str:
                     cells.append("–")
                 elif abs(cell["delta"]) < 5e-3:
                     cells.append("=")
+                elif cell.get("verdict"):
+                    cells.append(f"{cell['delta']:+.2f} {cell['verdict']}")
                 else:
                     cells.append(f"{cell['delta']:+.2f}{MARK if cell['marked'] else ''}")
             table_rows.append([row["name"], *cells])
         out += ["", *_table(["", *titles], table_rows), ""]
-        out.append(f"Change against the baseline; `=` is none.{MARK} marks a change over 10%.")
+        if reason is None:
+            out.append(
+                "Change against the baseline; `=` is none. Better, worse or within noise is read against the noise "
+                "table (5% level, using the runs per case on each side)."
+                f"{MARK} marks a change over 10% where the table can't be read: length (the table measures "
+                "|ratio − 1| per run, the summary keeps only mean ratios) and metrics with no spread in the study."
+            )
+        else:
+            out.append(
+                f"Change against the baseline; `=` is none.{MARK} marks a change over 10%. "
+                f"Not read against the noise, because {reason}."
+            )
         new = [c for c, case in summary["cases"].items()
                if not case["draft"] and case["scored"] and c not in baseline.get("cases", {})]
-        gone = [c for c in baseline.get("cases", {}) if c not in {r["name"] for r in diff}]
+        stale = changed_cases(summary, baseline)
+        gone = [c for c in baseline.get("cases", {}) if c not in {r["name"] for r in diff} and c not in stale]
+        if stale:
+            out.append(
+                f"Changed since the baseline: {', '.join(stale)}. Left out of the table above and of the overall "
+                "comparison; `--set-baseline` sets the baseline again."
+            )
+        if digests_not_recorded(baseline):
+            out.append("This baseline records no case digests for some cases, so edited cases can't be told apart.")
         if new:
             out.append(f"Not in the baseline: {', '.join(new)}.")
         if gone:
@@ -354,10 +475,12 @@ def render(results: dict[str, Any], baseline: dict[str, Any] | None) -> str:
     return "\n".join(out) + "\n"
 
 
-def write(results: dict[str, Any], directory: Path, baseline: dict[str, Any] | None) -> None:
+def write(
+    results: dict[str, Any], directory: Path, baseline: dict[str, Any] | None, noise: dict[str, Any] | None = None
+) -> None:
     """``results.json`` (everything, with the judges' reasons) and ``report.md`` (E1)."""
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "results.json").write_text(
         json.dumps(results, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8"
     )
-    (directory / "report.md").write_text(render(results, baseline), encoding="utf-8")
+    (directory / "report.md").write_text(render(results, baseline, noise), encoding="utf-8")
