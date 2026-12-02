@@ -4,14 +4,20 @@ Moved off the Next.js route `/api/audio/tts/synthesize`, which called ElevenLabs
 directly and therefore bypassed both the account-wide concurrency cap and credit
 recording. Preview is a seconds-long operation, so it stays a synchronous request
 rather than a job type — only the export path needs the queue.
+
+Phase 0 P0-4h (SR-28): the request's project is checked (``require_project_access``: its owner, or an admin by
+``mithrilUsers``) before the provider call, the upload under that project and the spend record; the voice ID, which
+becomes part of the upload's key, must be one key segment.
 """
 
 import hashlib
 import logging
+import re
 
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_access
 from app.config import get_settings
 from app.core.dialogue import parse_dialogue
 from app.models.job import AudioTtsPreviewRequest, AudioTtsPreviewResponse
@@ -28,6 +34,9 @@ PREVIEW_JOB_TYPE = "audio_tts_preview"
 
 MAX_PREVIEW_CHARS = 5000
 
+# The provider's voice IDs, as ``app.services.tts`` accepts them (P4b-L2): letters and digits, so one key segment.
+_VOICE_ID = re.compile(r"[A-Za-z0-9]{1,64}")
+
 
 @router.post("/preview", response_model=AudioTtsPreviewResponse)
 async def preview_dialogue_tts(
@@ -43,6 +52,10 @@ async def preview_dialogue_tts(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="project_id, text, and voice_id are required",
         )
+
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4h (SR-28)
+    if not _VOICE_ID.fullmatch(request.voice_id):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="voice_id is malformed")
 
     if len(text) > MAX_PREVIEW_CHARS:
         raise HTTPException(
