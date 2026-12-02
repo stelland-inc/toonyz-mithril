@@ -394,3 +394,56 @@ async def test_worker_fails_closed_when_the_project_cannot_be_read(worker, task,
 
     assert worker.handled == []
     assert result["status"] == "error"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("job, allowed", [(_job("u3"), False), (_job("u1"), True), (None, True)],
+                         ids=["refused", "owner", "missing"])
+async def test_may_run_answers_true_or_false(worker, job, allowed):
+    """The rule's own answer, as the tasks read it (a refusal is ``False``, never ``None``)."""
+    from app.workers import rc3_job_access
+
+    if job is not None:
+        worker.queue.jobs["j1"] = job
+
+    assert await rc3_job_access.may_run("j1") is allowed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("task", TASKS, ids=TASK_IDS)
+async def test_worker_refusal_names_the_job(worker, task):
+    worker.queue.jobs["j1"] = _job("u3")
+
+    result = await _run(worker, task)
+
+    assert result == {"job_id": "j1", "status": "failed", "error": WORKER_REFUSED}
+
+
+@pytest.mark.asyncio
+async def test_worker_refusal_logs_the_job_and_user_only(worker, caplog):
+    """One warning: the job ID and the user ID; never the project ID."""
+    import logging
+
+    worker.queue.jobs["j1"] = _job("u3", "mine")
+
+    with caplog.at_level(logging.WARNING, logger="app.workers.rc3_job_access"):
+        await _run(worker, TASKS[1])
+
+    lines = [r.getMessage() for r in caplog.records if r.name == "app.workers.rc3_job_access"]
+    assert lines == ["[RC3-ACCESS] Job j1 refused before any read: user 'u3' may not use its project"]
+    assert "mine" not in lines[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("task", TASKS, ids=TASK_IDS)
+async def test_worker_read_failure_is_reported_as_an_error_of_the_job(worker, task, monkeypatch):
+    async def get_project(project_id):
+        raise RuntimeError("firestore down")
+
+    monkeypatch.setattr(access, "get_rc3_run_service", lambda: SimpleNamespace(get_project=get_project))
+    worker.queue.jobs["j1"] = _job("u1")
+
+    result = await _run(worker, task)
+
+    assert result == {"job_id": "j1", "status": "error", "error": "firestore down"}
+    assert worker.queue.failed == []
