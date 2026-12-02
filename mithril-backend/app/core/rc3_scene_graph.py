@@ -1229,7 +1229,8 @@ def changes_outfit_from_source(graph: dict[str, Any] | None, entity_id: str) -> 
 
 def look_for_shot(
     direction_doc: dict[str, Any] | None, shot_id: str, first_frame: bool = False,
-    cards: dict[str, dict[str, Any]] | None = None,
+    cards: dict[str, dict[str, Any]] | None = None, approved: dict[str, dict[str, Any]] | None = None,
+    only_approved: bool = False,
 ) -> str | None:
     """The LOOK block for a keyframe: each character in frame and their sheet's identity phrases.
 
@@ -1243,12 +1244,17 @@ def look_for_shot(
     face, build and costume, read from the sheet image; QA Q2 drew Baek Eunho's hanbok coat as a
     bathrobe when nothing named it. The costume is left out when the scene changes the character's
     outfit from a source: before the change they wear something else, after it STAGING prints it.
+
+    ``approved`` (entity id → approved look, C-06 / S3-205, ``RC4_APPROVED_LOOK_TEXT_ENABLED``): a character with one
+    gets its approved record's line (``rc4_approved_look.line``) in place of its card or sheet line, the costume left
+    out exactly where a card's is. ``only_approved`` (the clip) gives only those lines. Without them, as before.
     """
     from app.core import rc3_sheet_cards
 
     graph = _current_graph_with(direction_doc, shot_id)
     if _stamped(graph):
-        return _v2("look_for_shot", direction_doc, shot_id, first_frame=first_frame, cards=cards)
+        extra = {"approved": approved, "only_approved": only_approved} if approved or only_approved else {}
+        return _v2("look_for_shot", direction_doc, shot_id, first_frame=first_frame, cards=cards, **extra)
     shots = _scene(graph).get("shots") or []
     index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
     if graph is None or index is None:
@@ -1264,6 +1270,16 @@ def look_for_shot(
         if not c or c.get("appearance"):
             continue
         name = c.get("name") or entity_id
+        look = (approved or {}).get(entity_id)
+        if look is not None:
+            from app.core import rc4_approved_look
+
+            line = rc4_approved_look.line(name, look, costume=not changes_outfit_from_source(graph, entity_id))
+            if line:
+                lines.append(line)
+            continue
+        if only_approved:
+            continue
         card = (cards or {}).get(entity_id)
         if card:
             line = rc3_sheet_cards.look_line(name, card, costume=not changes_outfit_from_source(graph, entity_id))

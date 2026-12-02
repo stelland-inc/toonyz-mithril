@@ -52,7 +52,7 @@ from app.runtime import progress
 from app.runtime.errors import STATE_UNAVAILABLE
 from app.core import rc3_request_record as rc3_request_record_core
 from app.services import rc3_approved_rooms, rc3_camera_shadow, rc3_identity_assets, rc3_neighbours, rc3_request_record
-from app.services import rc4_render_pins
+from app.services import rc4_approved_look, rc4_render_pins
 from app.services import rc3_places as rc3_places_service
 from app.services import rc3_sheet_cards as rc3_sheet_cards_service
 from app.services.firestore import (
@@ -466,11 +466,26 @@ async def process_rc3_frame(job_id: str) -> dict:
             if performance:
                 staging = f"{staging}\n\n{performance}"
         head = ""
+        approved_look: dict[str, Any] | None = None
         if staging and settings.rc3_sheet_look_enabled:
             # Intent rc3-keyframe-does-not-name-the-look: who has which hair, from the sheets.
-            look = rc3_scene_graph.look_for_shot(
-                direction_doc, shot_id, first_frame=settings.rc3_keyframe_fixes_enabled, cards=cards
-            )
+            if settings.rc4_approved_look_text_enabled:
+                # C-06 (S3-205): a character with an approved Step 3 record version for its state here gets that
+                # version's look line in place of its card or sheet line; any other keeps today's (fail-open).
+                looks, found = await rc4_approved_look.looks_for_shot(
+                    runs, project_id, run_id, direction_doc, shot_id, job_id=job_id)
+                look, sent = rc4_approved_look.block(
+                    looks,
+                    lambda: rc3_scene_graph.look_for_shot(direction_doc, shot_id,
+                                                          first_frame=settings.rc3_keyframe_fixes_enabled, cards=cards,
+                                                          approved=looks),
+                    lambda: rc3_scene_graph.look_for_shot(direction_doc, shot_id,
+                                                          first_frame=settings.rc3_keyframe_fixes_enabled, cards=cards))
+                approved_look = rc4_approved_look.for_draw(found, sent)
+            else:
+                look = rc3_scene_graph.look_for_shot(
+                    direction_doc, shot_id, first_frame=settings.rc3_keyframe_fixes_enabled, cards=cards
+                )
             if look and consistency:
                 head = look
             elif look:
@@ -651,6 +666,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 **({"approvedRoom": rc3_approved_rooms.frame_record(approved_room, image_key)} if approved_room else {}),
                 # C-07: this draw's pins, every key written and tied to its picture (a clip checks only those).
                 **({"renderPins": rc4_render_pins.for_draw(render_pins, image_key)} if render_pins is not None else {}),
+                # C-06: whose approved look this draw was sent, and why the others kept today's line; tied to its picture.
+                **({"approvedLook": {**approved_look, "imageKey": image_key}} if approved_look is not None else {}),
                 "qaCorrection": None,
                 "redrawnFor": corrections or None,
                 "previousShot": previous_shot,

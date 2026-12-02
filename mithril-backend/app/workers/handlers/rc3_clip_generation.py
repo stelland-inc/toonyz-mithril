@@ -82,7 +82,7 @@ from app.runtime import progress
 from app.runtime.errors import STATE_UNAVAILABLE
 from app.core import rc3_request_record as rc3_request_record_core
 from app.services import provider_readiness, rc3_approved_rooms, rc3_identity_assets, rc3_request_record
-from app.services import rc4_render_pins
+from app.services import rc4_approved_look, rc4_render_pins
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
     get_seedance_token_cost,
@@ -874,6 +874,17 @@ async def _generate_in(
         if staging and settings.rc3_performance_enabled
         else None
     )
+    clip_look: str | None = None
+    approved_look: dict[str, Any] | None = None
+    if staging and settings.rc3_sheet_look_enabled and settings.rc4_approved_look_text_enabled:
+        # C-06 (S3-205): the shot's characters with an approved Step 3 record version for their state here get the
+        # keyframe's approved look lines, in a LOOK block of their own; nobody else gets a line (today's clip has none).
+        looks, found = await rc4_approved_look.looks_for_shot(
+            runs, project_id, run_id, direction_doc, shot_id, job_id=job.id)
+        clip_look, sent = rc4_approved_look.block(
+            looks, lambda: rc3_scene_graph.look_for_shot(direction_doc, shot_id, approved=looks, only_approved=True),
+            lambda: None)
+        approved_look = rc4_approved_look.for_draw(found, sent)
     if settings.rc3_mouth_rules_enabled:
         # The speaker is known only once the line is prepared (``_speaker_name``); the names it reads, read now.
         rc3_scene_graph.names_for_shot(direction_doc, shot_id)
@@ -1079,6 +1090,9 @@ async def _generate_in(
     if staging:
         # Batch 3: where everyone is, what they wear and hold, and what changes in this shot.
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{staging}"
+    if clip_look:
+        # C-06: the approved look lines, as the keyframe's LOOK block words them.
+        sent_prompt = f"{sent_prompt.rstrip()}\n\n{clip_look}"
     if room_set_text:
         # W-3: the keyframe's SET block, and that the set holds still for the whole clip.
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{room_set_text}\n{rc3_places.CLIP_SET_RULE}"
@@ -1203,6 +1217,8 @@ async def _generate_in(
             **({"roomSet": clip_room} if clip_room else {}),
             # C-07: this clip's pins and its keyframe's checked, every key written.
             **({"renderPins": render_pins} if render_pins is not None else {}),
+            # C-06: whose approved look this clip was sent, and why the others were not.
+            **({"approvedLook": approved_look} if approved_look is not None else {}),
             # R0.1/R0.2/R0.4 (D8, D11): the configuration this clip ran with, and what it actually used.
             "runConfig": rc3_env_config.run_record(plan_doc.get("envConfig")),
             "envTrace": _clip_trace(

@@ -9,7 +9,7 @@ from app.core import rc3_env_config as env
 
 STREAM_C = ("rc4_hidden_face_rules_enabled", "rc4_rc3_reference_roles_enabled", "rc4_clip_keyframe_refs_enabled",
             "rc4_request_record_enabled", "rc4_video_request_keyframes_enabled", "rc4_approved_room_text_enabled",
-            "rc4_render_pins_enabled")
+            "rc4_render_pins_enabled", "rc4_approved_look_text_enabled")
 
 
 def test_the_four_switches_are_recorded():

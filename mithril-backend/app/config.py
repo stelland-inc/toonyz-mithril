@@ -1208,6 +1208,14 @@ class Settings(BaseSettings):
     # crops and records as they are now and records what changed since (renderPins.keyframe): reported, never
     # redrawn. No request changes; off, nothing is read or written.
     rc4_render_pins_enabled: bool = False
+    # C-06 (S3-205, M7): with the scene graph's staging and the sheet look on, the LOOK block of a keyframe gives each
+    # character with an approved Step 3 record version for its state in the scene that version's look text (shared
+    # traits filled in, the state's own and the scene's outfit or condition applied, the owner's correction included),
+    # in English only (Question B, proposed), and its clip is sent the same lines. Read only from the Step 3 package
+    # (K-3), through C-07's gated reader (rc3_step3_records_enabled with the foundation switch, the opt-in list, never
+    # the frozen project). A character with no usable approved version keeps today's line; a hidden face gets no face
+    # words. Off, nothing is read or written and every request is byte-identical.
+    rc4_approved_look_text_enabled: bool = False
 
     # --- Stream F1 · CEO Feature 1, adaptation fidelity (master plan 2026-11-27 §2, §3). Append-only; every switch off
     # by default, and off leaves the stored data byte-identical (snapshot in tests/test_rc3_adaptation_rules.py). ------

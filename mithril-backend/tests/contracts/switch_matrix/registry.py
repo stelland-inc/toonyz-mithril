@@ -136,6 +136,11 @@ SWITCHES: tuple[S, ...] = (
     S("rc4_render_pins_enabled", "C",
       "C-07 (S3-407A): keyframes and clips record the views, crops, sheets and record versions they used; a clip "
       "reports what changed since its keyframe (no request changes)"),
+    S("rc4_approved_look_text_enabled", "C",
+      "C-06 (S3-205): the LOOK lines of keyframes and clips from each character's approved Step 3 record version, "
+      "in English only (Question B, proposed); no approved version keeps today's line",
+      # It acts only where the LOOK block is built: the scene graph's staging with the sheet look.
+      needs=("rc3_scene_graph_enabled", "rc3_sheet_look_enabled")),
     # Stream F1, adaptation fidelity: stored source-check data only, no provider request.
     S("rc4_adaptation_rules_enabled", "F1", "F1-02: deterministic adaptation findings in sourceChecks",
       needs=("rc3_source_checks_enabled",)),
@@ -235,6 +240,11 @@ NOT_REACHED: frozenset[str] = frozenset({
     # or off; with the Step 3 records switch off (the matrix's local set) it reads nothing either. Its on behaviour is
     # tests/test_rc4_render_c07_pins.py; off, gate closed, wired and broken, tests/test_rc4_render_c07_pins_off.py.
     "rc4_render_pins_enabled",
+    # C-06: reached where a keyframe or clip builds a LOOK block, but it reads only through the Step 3 package's gate,
+    # which the matrix's local set keeps closed (the Step 3 records switch off), so no request changes. Its on requests
+    # are tests/test_rc4_render_c06_approved_look.py; off, gate closed, wired and broken,
+    # tests/test_rc4_render_c06_look_off.py. It leaves this list when a project is opted in to the Step 3 records.
+    "rc4_approved_look_text_enabled",
     # E-02: read by the 03 handler, which the matrix does not drive (S3-008 builds 03 from direction_payload alone).
     # Its on and off requests are tests/test_rc4_direction_source.py and tests/test_rc4_direction_source_off.py.
     "rc4_direction_source_paragraphs_enabled",
