@@ -149,6 +149,12 @@ SWITCHES: tuple[S, ...] = (
     # Stream E, planning and scenes (off sends byte-identical Direction requests, tests/test_rc4_direction_source_off.py).
     S("rc4_direction_source_paragraphs_enabled", "E", "E-02 (D9): Direction (03) is sent the source paragraphs its "
       "scenes cite, within a size budget"),
+    # SC-2 / E-01 (owner decision E12; off everywhere, development included): off sends byte-identical staging
+    # requests, tests/test_rc3_sc2_staging_off_baseline.py.
+    S("rc3_blocking_prompt_enabled", "E", "SC-2 / E-01 (E12): the BLOCKING rules on the v4 staging prompt and each "
+      "shot's wanted faces (faces_seen) in its payload; v4's schema and calls",
+      # It acts only on the verified v4 staging path; its config prerequisites come with it.
+      needs=("rc3_constrained_staging_v4_enabled",)),
     # Stream G wave 1 (S3-201, M1-9): the character page on the Step 3 records and its K-2 routes; it changes no request
     # sent to a model or for a picture. E-03 (S3-107) uses the same switch, with the project opt-in, to store the Step 3
     # package beside each new direction: store reads and writes only, the 03 request is unchanged
@@ -238,6 +244,10 @@ NOT_REACHED: frozenset[str] = frozenset({
     # E-02: read by the 03 handler, which the matrix does not drive (S3-008 builds 03 from direction_payload alone).
     # Its on and off requests are tests/test_rc4_direction_source.py and tests/test_rc4_direction_source_off.py.
     "rc4_direction_source_paragraphs_enabled",
+    # SC-2 / E-01: read by the 03 handler's staging pass on the v4 path, which the matrix does not drive (as
+    # rc3_constrained_staging_v4_enabled). Its off requests are tests/test_rc3_sc2_staging_off_baseline.py; on, off the
+    # v4 path and the engine's view of the rules, tests/test_rc3_blocking_wiring.py.
+    "rc3_blocking_prompt_enabled",
     "rc4_hidden_face_rules_enabled",
     "rc4_room_records_enabled",
 })

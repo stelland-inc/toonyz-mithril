@@ -703,6 +703,7 @@ async def _stage(
     enforcement: dict[str, str] | None = None,
     opening: dict[str, Any] | None = None,
     entity_names: dict[str, Any] | None = None,
+    faces: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
     """Batch 3 staging pass: ``{sceneGraphs, sceneGraphDigest}`` for the direction doc.
 
@@ -715,6 +716,9 @@ async def _stage(
     RC4 SA-P4 N2-2b (Q7-j, Q7-k): with carry-forward and the world state on, each scene is evaluated with its own engine
     facts (``V4Staging.ledger_facts``) and its record stores them as ``stateFacts``, written in the job's one final
     write; otherwise no scene gets facts and no record carries them.
+    SC-2 / E-01 (owner decision E12): with ``rc3_blocking_prompt_enabled`` (off everywhere) and the v4 path, the v4
+    template with the BLOCKING rules, and ``faces`` (each shot's wanted faces, from the reading's takes) on the staging
+    payloads. The schema and the calls are v4's.
     """
     # Batches 4-5: the same call also writes performances, event salience and transitions;
     # audio V2: and how each speaker says the line.
@@ -724,6 +728,10 @@ async def _stage(
     gate = {"constrained": True} if constrained else {}
     if v4:
         gate = {"constrained_v4": True}  # B1: the v4 template and schema, in place of the v1 constrained ones
+    # SC-2 / E-01 (E12): the BLOCKING rules and each shot's wanted faces, on the v4 path only. Off: no new argument.
+    blocking = v4 and settings.rc3_blocking_prompt_enabled
+    if blocking:
+        gate["blocking"] = True
     template, schema, validator = staging_bundle(
         settings.rc3_performance_enabled,
         settings.rc3_transitions_enabled,
@@ -792,6 +800,7 @@ async def _stage(
         # RC4 E1 P1b (D5 (c)): the production door fix stamps v1-path scenes. With the flag off the call is exactly
         # what it was (no new argument at all); the v4 path stamps its own graphs and ignores it.
         **({"door_model_v2": True} if settings.rc3_door_model_v2_enabled else {}),
+        **({"faces": faces} if blocking and faces else {}),
     )
     out = {"sceneGraphs": graphs, "sceneGraphDigest": rc3_direction.direction_digest(direction)}
     # RC4 SA-P4 P4-C-6 (QPC6-1 to QPC6-3): a derived field whose verified scene state cannot be read
@@ -1060,6 +1069,10 @@ async def process_rc3_direction(job_id: str) -> dict:
                 enforcement=stages,
                 opening=opening_record,
                 entity_names=await _entity_names(job.project_id) if settings.rc3_span_tagging_enabled else None,
+                # SC-2 / E-01 (E12): the faces each shot's take sees (a direction made with the reading), read only
+                # with the blocking prompt rules on the v4 path; off, nothing is read and no new argument is passed.
+                **({"faces": rc3_direction_reading.faces_by_shot(split.notes)}
+                   if v4 and settings.rc3_blocking_prompt_enabled and split is not None else {}),
             )
             unavailable = staging_fields.pop(_STATE_UNAVAILABLE_MARK, [])
             if v4:
