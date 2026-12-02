@@ -19,6 +19,9 @@ from tests import rc3_sheet_pin_support as pin_support
 from tests.test_rc3_clip_handler import PLAN, FakeSeedance, env  # noqa: F401  (fixture)
 from tests.test_rc3_direction_route import USER, _edit_request, edit_env  # noqa: F401  (fixture)
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 # --- the clip ---------------------------------------------------------------------------------------------------------
 
 

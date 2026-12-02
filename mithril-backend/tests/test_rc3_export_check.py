@@ -20,6 +20,9 @@ from app.prompts.rc3 import contracts
 from app.workers.handlers import rc3_cut_generation as handler
 from tests.test_rc3_cut_handler import env, item, make_job  # noqa: F401  (fixture)
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 
 def _script(*dialogue_beats):
     beats = [{"beat_id": b, "kind": "dialogue", "text": "대사"} for b in dialogue_beats]

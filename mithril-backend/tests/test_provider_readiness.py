@@ -24,6 +24,9 @@ from tests.test_rc3_clip_handler import FakeSeedance, env  # noqa: F401  (fixtur
 from tests.test_rc3_clip_lipsync import lip  # noqa: F401  (fixture)
 from tests.test_rc3_lipsync_tts_booking import _prepare, tts  # noqa: F401  (fixture)
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 INVALID = 'ElevenLabs TTS error 401: {"detail":{"status":"invalid_api_key","message":"Invalid API key"}}'
 QUOTA = 'ElevenLabs TTS error 401: {"detail":{"status":"quota_exceeded","message":"This request exceeds your quota"}}'
 

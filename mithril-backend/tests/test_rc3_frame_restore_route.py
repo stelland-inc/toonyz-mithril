@@ -13,6 +13,9 @@ from app.services import firestore as fs
 from app.services.firestore import Rc3RunService, Rc3StoryboardRefused
 from tests import rc3_sheet_pin_support as pin_support
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 USER = SimpleNamespace(uid="u1")
 STORY_FRAME = {"shot_id": "SH1", "start_state": "Start.", "visual_instruction": "Draw it."}
 TEXT = core.frame_prompt(STORY_FRAME)

@@ -152,15 +152,16 @@ async def _stage_status(runs: Any, job: dict[str, Any]) -> str | None:
     return (doc or {}).get("status")
 
 
-async def fail_stage_doc(job: dict[str, Any], message: str) -> None:
+async def fail_stage_doc(job: dict[str, Any], message: str, code: str = "lost_worker") -> None:
     """The stage document the page watches, failed with the job (so it stops loading). A doc that
-    already finished, failed, or belongs to a later job is left as it is."""
+    already finished, failed, or belongs to a later job is left as it is. ``code`` names why (Phase 0 P0-4e: a job
+    refused at the worker passes ``invalid_request``)."""
     from app.services.firestore import get_rc3_run_service
 
     runs = get_rc3_run_service()
     p, r = job.get("project_id"), job.get("rc3_run_id") or job.get("id")
     d, s, plan, shot = job.get("rc3_direction_id"), job.get("rc3_storyboard_id"), job.get("rc3_plan_id"), job.get("rc3_shot_id")
-    error = {"code": "lost_worker", "message": message}
+    error = {"code": code, "message": message}
     try:
         if await _stage_status(runs, job) not in IN_PROGRESS:
             return

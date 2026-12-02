@@ -17,6 +17,9 @@ from tests.test_rc3_script_route import (  # noqa: F401  (fixtures and helpers o
     run_service,
 )
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 
 def _plain_settings(monkeypatch):
     """Defaults only (correction chips are always on since intent/1080-rc3-switches-are-too-many-to-set)."""

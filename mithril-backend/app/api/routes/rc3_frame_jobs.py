@@ -9,6 +9,7 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_access
 from app.api.rc3_spend import enforce_spend
 from app.models.job import (
     JobError,
@@ -63,6 +64,8 @@ async def submit_rc3_frame_job(
         f"run: {request.run_id}, storyboard: {request.storyboard_id}, "
         f"shot: {request.shot_id}, user: {user.uid}"
     )
+
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
 
     await enforce_spend(user.uid, "rc3_frame")
 
@@ -127,6 +130,7 @@ async def restore_rc3_frame(
 
     Synchronous: one Firestore transaction. No job, credits, model call or S3 access.
     """
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
     logger.info(
         f"[RC3-FRAME-API] Restore {request.image_key} for shot: {request.shot_id}, "
         f"storyboard: {request.storyboard_id}, user: {user.uid}"

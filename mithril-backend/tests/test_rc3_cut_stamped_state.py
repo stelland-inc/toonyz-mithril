@@ -33,6 +33,9 @@ from tests.rc4_e1_support import HOST
 from tests.test_rc3_state_v2_episode_carry import _doc, _ref
 from tests.test_rc3_state_v2_readers_b2 import _passthrough
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 APPROVED = "The verified scene state of this episode could not be read, so the sound was not mixed: "
 MARK = "_stateUnavailable"
 FLAGS = ("rc3_sound_bed_enabled", "rc3_scene_graph_enabled", "rc3_vocal_layer_enabled", "rc3_jl_cuts_enabled",
