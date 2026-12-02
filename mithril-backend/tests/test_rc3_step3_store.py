@@ -460,7 +460,10 @@ def test_the_store_imports_little_builds_no_client_and_nothing_uses_it():
     # Stream G wave 1 (coordinator decision of 2026-11-30, option B): the K-2 page routes read, list and change through it.
     # E-03 (S3-107, A-19 RR1-I1): the direction handler makes the store for the package's entry point only and never
     # reads through it itself (tests/test_rc3_direction_step3_package.py pins that).
-    assert users == {"api/routes/rc3_step3_records.py", "workers/handlers/rc3_direction_generation.py"}
+    # C-07 (S3-407A): the render pins make a store for the package's entry point and never read it themselves
+    # (tests/test_rc4_render_c07_pins.py pins that they never name ``read_for_package``).
+    assert users == {"api/routes/rc3_step3_records.py", "workers/handlers/rc3_direction_generation.py",
+                     "services/rc4_render_pins.py"}
     assert named.search("from app.services import rc3_step3_store") and not named.search("import rc3_step3_store_plan")
 
 

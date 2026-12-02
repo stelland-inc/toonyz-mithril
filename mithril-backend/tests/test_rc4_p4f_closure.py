@@ -103,6 +103,11 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     "app/services/rc3_camera_shadow.py::shadow_for_frame": (CONSUMER, None, "RC4 E3-3 (T-5): first_frame for the "
                                                                             "shadow record; only its solved wall is "
                                                                             "read back (W-1)"),
+    "app/services/rc4_render_pins.py::_found": (CONSUMER, None, "C-07: names_for_shot, dispatched, for the entities "
+                                                                 "a draw pins; a stamped failure pins nothing "
+                                                                 "(build_failed), the draw goes on"),
+    "app/services/rc4_render_pins.py::keyframe_pins": (CONSUMER, None, "C-07: _found"),
+    "app/services/rc4_render_pins.py::clip_pins": (CONSUMER, None, "C-07: _found"),
     "app/services/rc3_places.py::walls_needed": (CONSUMER, None, "B-3: shot specs for the walls the shots face; a "
                                                                  "stamped failure leaves that shot's wall unknown"),
     "app/api/routes/rc3_places.py::get_rc3_place_needs": (CONSUMER, None, "B-3: walls_needed for one direction, "

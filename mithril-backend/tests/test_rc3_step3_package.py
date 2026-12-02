@@ -657,8 +657,10 @@ def test_only_the_direction_handler_calls_the_package():
     users = {p.relative_to(APP).as_posix() for p in APP.rglob("*.py") if p.name != "rc3_step3_package.py"
              and named.search(p.read_text(encoding="utf-8"))}
     # E-03 (S3-107): the call site at direction time, through the entry point only (A19-D7, RR1-I1, RR1-I2; pinned by
-    # tests/test_rc3_direction_step3_package.py). Any other caller is a change this pin makes a reviewer see.
-    assert users == {"workers/handlers/rc3_direction_generation.py"}
+    # tests/test_rc3_direction_step3_package.py). C-07 (S3-407A), the render pins, through build_for_episode only and
+    # with no settings argument (tests/test_rc4_render_c07_pins.py). Any other caller is a change this pin makes a
+    # reviewer see.
+    assert users == {"workers/handlers/rc3_direction_generation.py", "services/rc4_render_pins.py"}
 
 
 # --- AC-7: a later change ----------------------------------------------------------------------------------------------
