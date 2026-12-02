@@ -142,29 +142,27 @@ SWITCHES: tuple[S, ...] = (
     # Stream A, M1 (on feat/rc4-m1-identity-foundation): the U3 binding writer, which keeps a run's textBinding/v1
     # sub-document and changes no request sent to a model.
     S("rc3_source_binding_enabled", "A", "M1 U3: binds a new run to its original text (textBinding/v1)"),
-    # Rafi's #1059 (merged from origin 2026-12-01): the 07 meaning review of a script; a separate advisory job, no
-    # change to any request the matrix drives.
-    S("rc3_semantic_review_enabled", "existing", "#1059: the 07 semantic (meaning) review of a script, advisory"),
-    # Rafi's #1071 and #1072 (merged from origin 2026-12-01): a sheet redraw that edits the current picture (sheet
-    # requests, which the matrix does not drive) and a correction category on a script edit (stored data only).
-    S("rc3_sheet_edit_redraw_enabled", "existing", "#1071: a sheet redraw after a text change edits the current picture"),
-    S("rc3_correction_signals_enabled", "existing", "#1072: a PD tags a script edit with a correction category"),
+    # #1059 (the 07 meaning review), #1071 (sheet edit redraw) and #1072 (correction signals) had lines here; #1080
+    # (intent/1080-rc3-switches-are-too-many-to-set) removed their switches, so they are always on and not registered.
     # Stream B, environments: the room-record store only, no request (tests/test_rc3_bible_room_switch.py).
     S("rc4_room_records_enabled", "B", "B-01/B-02 (S3-301, S3-304): room records store and import dry run; no request"),
     # Stream E, planning and scenes (off sends byte-identical Direction requests, tests/test_rc4_direction_source_off.py).
     S("rc4_direction_source_paragraphs_enabled", "E", "E-02 (D9): Direction (03) is sent the source paragraphs its "
       "scenes cite, within a size budget"),
     # Stream G wave 1 (S3-201, M1-9): the character page on the Step 3 records and its K-2 routes; it changes no request
-    # sent to a model or for a picture.
-    S("rc3_step3_records_enabled", "G", "G wave 1: the character page on the Step 3 records (K-2 routes)",
+    # sent to a model or for a picture. E-03 (S3-107) uses the same switch, with the project opt-in, to store the Step 3
+    # package beside each new direction: store reads and writes only, the 03 request is unchanged
+    # (tests/test_rc3_direction_step3_package.py), and the matrix drives the 03 builder, not its handler.
+    S("rc3_step3_records_enabled", "G", "G wave 1: the character page on the Step 3 records (K-2 routes); E-03: the "
+      "Step 3 package stored beside each new direction (no request)",
       needs=("rc3_step3_foundation_enabled",)),
 )
 
 
 # Review M-3: the switches whose flip changes no driven request on this episode. An empty footprint means **not
 # reached**, never "no effect": the matrix drives the text-stage builders as S3-008 builds them (calls 01, 02, 03, 05,
-# not their handlers), keyframe draws and redraws, the 06 video request and clip submits (silent, and voiced up to the
-# TTS request). It does not drive sheet requests, the text-stage and direction-reading handlers, dispatch gates above
+# not their handlers), keyframe draws and redraws, the 06 video request and clip submits (silent, and voiced: since
+# #1080 a voiced clip is Seedance's native audio, so it is driven to its submit). It does not drive sheet requests, the text-stage and direction-reading handlers, dispatch gates above
 # the handlers, speech alignment, voice design, music, sound bed, assembly or the runtime. A switch moves out of this
 # list when a driven request starts to read it; a new switch with an empty footprint is added here.
 # ``test_the_switches_no_driven_request_reaches_are_declared`` keeps this list equal to the golden.
@@ -206,11 +204,6 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc3_series_voices_enabled",
     "rc3_sound_bed_enabled",
     "rc3_source_binding_enabled",
-    # #1059: the 07 review runs as its own job, which the matrix does not drive.
-    "rc3_semantic_review_enabled",
-    # #1071 drives sheet requests only; #1072 changes stored edit records only. Neither is a request the matrix drives.
-    "rc3_sheet_edit_redraw_enabled",
-    "rc3_correction_signals_enabled",
     "rc3_source_checks_enabled",
     "rc3_span_tagging_enabled",
     "rc3_staging_guard_enabled",
