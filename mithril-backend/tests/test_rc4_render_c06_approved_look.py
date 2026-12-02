@@ -140,7 +140,7 @@ def test_a_scene_the_package_does_not_have_or_does_not_cast_it_in_keeps_today():
     assert L.look_of(built, "C_HAYUN", None)[1]["reason"] == L.NO_SCENE
     uncast = copy.deepcopy(built)
     uncast["scenes"]["SC1"]["cast"] = [m for m in uncast["scenes"]["SC1"]["cast"] if m["ids"] != ["C_HAYUN"]]
-    assert L.look_of(uncast, "C_HAYUN", "SC1")[1]["reason"] == L.NOT_IN_SCENE
+    assert L.look_of(uncast, "C_HAYUN", "SC1") == (None, {"id": "C_HAYUN", "reason": L.NOT_IN_SCENE})
 
 
 def test_a_state_applied_by_paragraphs_overrides_the_age_state_only_in_scenes_that_cite_them():
@@ -184,15 +184,43 @@ def test_the_correction_is_the_text_the_package_counts():
     assert look["parts"]["marks"] == "a scar over the left eyebrow"
 
 
+def test_only_a_state_that_modifies_the_id_s_own_age_by_paragraphs_is_layered():
+    """A second age state of the record in the scene (another ID of it), or a state by paragraphs that changes another
+    age, is not this ID's: only its own age's state by paragraphs applies."""
+    built = copy.deepcopy(package("rain", "P0002"))
+    e = episode("rain")
+    key = e.key("C_HAYUN")
+    age = built["lookup"]["C_HAYUN"]["stateKey"]
+    entry = built["entries"][key]
+    entry["states"]["st_adult"] = {**entry["states"][age], "ageCategory": "adult"}
+    entry["states"]["st_cape"] = {**entry["states"]["st_rain"], "modifies": "st_adult"}
+    entry["facts"]["states.st_adult.build"] = both("큰", "broad")
+    entry["facts"]["states.st_cape.outfit"] = both("망토", "a cape")
+    member = next(m for m in built["scenes"]["SC1"]["cast"] if m["recordKey"] == key)
+    member["states"] = [age, "st_adult", "st_cape", "st_rain"]
+    look, source = L.look_of(built, "C_HAYUN", "SC1")
+    assert look["parts"]["build"] == "slim" and look["parts"]["outfit"] == "a yellow raincoat"
+    assert source["states"] == [age, "st_rain"]
+
+
+def test_a_scene_id_that_is_no_name_is_no_scene():
+    built = package("approved")
+    assert L.look_of(built, "C_HAYUN", ["SC1"]) == (None, {"id": "C_HAYUN", "reason": L.NO_SCENE})
+    assert L.look_of(built, "C_HAYUN", 3) == (None, {"id": "C_HAYUN", "reason": L.NO_SCENE})
+
+
 def test_a_look_that_says_nothing_is_no_usable_look():
     built = package("approved")
     e = episode("approved")
     empty = copy.deepcopy(built)
     empty["entries"][e.key("C_HAYUN")]["facts"] = {}
-    assert L.look_of(empty, "C_HAYUN", "SC1")[1]["reason"] == L.EMPTY
+    assert L.look_of(empty, "C_HAYUN", "SC1") == (None, {"id": "C_HAYUN", "reason": L.EMPTY})
     kinded = copy.deepcopy(built)
     kinded["entries"][e.key("C_HAYUN")]["kind"] = "group"
-    assert L.look_of(kinded, "C_HAYUN", "SC1")[1]["reason"] == L.NOT_A_PERSON
+    assert L.look_of(kinded, "C_HAYUN", "SC1") == (None, {"id": "C_HAYUN", "reason": L.NOT_A_PERSON})
+    stateless = copy.deepcopy(built)
+    stateless["lookup"]["C_HAYUN"]["stateKey"] = "st_gone"
+    assert L.look_of(stateless, "C_HAYUN", "SC1") == (None, {"id": "C_HAYUN", "reason": L.NOT_A_PERSON})
     truthy = copy.deepcopy(built)
     truthy["lookup"]["C_HAYUN"]["approved"] = 1
     assert L.look_of(truthy, "C_HAYUN", "SC1")[1]["reason"] == L.NOT_APPROVED
@@ -204,6 +232,10 @@ def test_the_line_has_the_card_line_form_and_leaves_the_costume_out_where_the_ca
     assert L.line("A", look) == "A: age teen; hair short; face round; skin pale; wearing a coat; accessories a ring."
     assert L.line("A", look, costume=False) == "A: age teen; hair short; face round; skin pale."
     assert L.line("A", {"parts": {"eyes": "grey"}, "faceHidden": True}) == ""
+    assert L.line("A", {"parts": {"face": "round", "marks": "a scar", "eyes": "grey", "skin": "pale"},
+                        "faceHidden": True}) == "A: skin pale."
+    assert L.body(look) == "age teen; hair short; face round; skin pale; wearing a coat; accessories a ring"
+    assert L.body({"parts": {"outfit": "a coat"}}) == "wearing a coat" and L.body({}) == ""
     assert L.sent_ids("X\nA: age teen; hair short; face round; skin pale.", {"A": look, "B": look}) == ["A", "B"]
     assert L.sent_ids(None, {"A": look}) == [] and L.sent_ids("A: other.", {"A": look}) == []
 
@@ -214,6 +246,16 @@ def test_looks_of_is_sorted_and_says_why_for_each_other_id():
     assert list(looks) == ["C_HAYUN"] and [s["id"] for s in sources] == ["C_HAYUN"]
     assert fallback == [{"id": "C_MIRA", "reason": L.NOT_APPROVED}]
     assert L.looks_of(built, None, "SC1") == ({}, [], [])
+
+
+def test_the_words_a_record_writes_are_fixed():
+    """The stored words are a contract: the reasons and refusals a frame or clip document records."""
+    assert (L.NO_RECORD, L.NOT_APPROVED, L.NOT_A_PERSON, L.NO_SCENE, L.NOT_IN_SCENE, L.STATES_AMBIGUOUS, L.NO_LANGUAGE,
+            L.EMPTY, L.IDENTITY_UNREADABLE, L.BUILD_FAILED) == (
+        "no_record", "not_approved", "not_a_person", "no_scene", "not_in_scene", "states_ambiguous", "no_language",
+        "empty", "identity_unreadable", "build_failed")
+    assert L.RECORD_KEYS == ("schema", "imageKey", "jobId", "refused", "language", "looks", "fallback", "sent")
+    assert L.FACE == ("eyes", "face", "marks") and L.COSTUME == ("outfit", "accessories")
 
 
 def test_the_record_writes_every_key():
@@ -577,6 +619,45 @@ async def test_with_the_switch_off_the_reader_is_never_asked(monkeypatch):
         monkeypatch.setattr(svc, name, asked)
     await keyframe(monkeypatch, on=False)
     await clip(monkeypatch, on=False)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault,message", [
+    ("identity", "[RC4-LOOK] the identity records of shot SH1 could not be read"),
+    ("looks", "[RC4-LOOK] the approved looks of shot SH1 could not be made"),
+    ("block", "[RC4-LOOK] the LOOK block with the approved looks could not be built")])
+async def test_every_fault_is_logged_once_with_its_trace(monkeypatch, caplog, fault, message):
+    import logging
+
+    def boom(*args, **kwargs):
+        raise ValueError("bad")
+
+    if fault == "looks":
+        monkeypatch.setattr(L, "looks_of", boom)
+    if fault == "block":
+        monkeypatch.setattr(L, "line", boom)
+    with caplog.at_level(logging.WARNING, logger=svc.__name__):
+        await keyframe(monkeypatch, fault=fault if fault == "identity" else None)
+    mine = [r for r in caplog.records if r.name == svc.__name__]
+    assert [r.getMessage() for r in mine] == [message]
+    assert mine[0].levelno == logging.WARNING and isinstance(mine[0].exc_info[1], (ValueError, RuntimeError))
+
+
+@pytest.mark.asyncio
+async def test_a_draw_with_looks_logs_nothing(monkeypatch, caplog):
+    import logging
+
+    with caplog.at_level(logging.DEBUG, logger=svc.__name__):
+        await keyframe(monkeypatch)
+        await clip(monkeypatch)
+    assert [r for r in caplog.records if r.name == svc.__name__] == []
+
+
+def test_for_draw_adds_what_was_sent_and_copies_the_list():
+    sent = ["A"]
+    out = svc.for_draw(L.record(job_id="j"), sent)
+    sent.append("B")
+    assert out == {**L.record(job_id="j"), "sent": ["A"]}
 
 
 def test_block_without_looks_is_today_s_and_a_fault_falls_back_to_today_s():
