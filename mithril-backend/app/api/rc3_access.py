@@ -90,7 +90,7 @@ async def _require_stored_series_access(project_id: str, project: dict, user: Cu
         await require_series_access(series_id, user)
     # Phase 0 P0-4i (SR-30): the series just checked (None: no series) is the only one this request may reach through
     # the project; the store compares every later read of its link with it (``app.core.series_link``).
-    bind_checked_series(project_id, series_id or None)
+    bind_checked_series(project_id, series_id)
 
 
 async def require_project_owner(project_id: str, user: CurrentUser) -> None:

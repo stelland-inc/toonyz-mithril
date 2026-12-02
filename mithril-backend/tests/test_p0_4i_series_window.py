@@ -373,6 +373,15 @@ def test_each_router_answers_the_refusal_with_the_series_shared_403(env, monkeyp
     assert _reached(env.db, "series/s-theirs") == [] and _writes(env.db) == []
 
 
+def test_the_refusal_is_logged_with_the_route_and_the_project(env, monkeypatch, caplog):
+    _flip_after_check(monkeypatch, env.db, "p-own", "s-theirs")
+    with caplog.at_level("WARNING", logger="app.api.rc3_access"):
+        response = _client(env).post("/rc3-world/entities", json={"project_id": "p-own"})
+    assert response.status_code == 403
+    assert [r.getMessage() for r in caplog.records if r.name == "app.api.rc3_access"] == [
+        "[RC3-ACCESS] POST /rc3-world/entities refused: the series link of project p-own changed after its check"]
+
+
 def test_every_route_of_the_four_routers_maps_the_refusal():
     route_class = getattr(access, "SeriesCheckedRoute", None)
     assert route_class is not None
@@ -652,13 +661,32 @@ async def test_a_recorded_check_lasts_for_its_request_only(env):
 def test_two_checks_of_one_project_that_disagree_are_refused():
     from app.core import series_link
 
-    async def run():
+    async def same_none():  # an empty link is no series, the same check as None
+        series_link.bind_checked_series("p", None)
+        series_link.bind_checked_series("p", "")
+        return series_link._CHECKED_SERIES.get()
+
+    async def disagree():
         series_link.bind_checked_series("p", "s1")
-        series_link.bind_checked_series("p", "s1")  # the same again: fine
         series_link.bind_checked_series("p", "s2")
 
-    with pytest.raises(series_link.SeriesLinkChanged):
-        asyncio.run(run())
+    assert asyncio.run(same_none()) == {"p": None}
+    with pytest.raises(series_link.SeriesLinkChanged) as raised:
+        asyncio.run(disagree())
+    assert raised.value.project_id == "p"
+    assert str(raised.value) == "the series link of project p is not the one its route checked"
+
+
+def test_the_same_check_twice_is_one_record():
+    from app.core import series_link
+
+    async def run():
+        series_link.bind_checked_series("p", "s1")
+        series_link.bind_checked_series("p", "s1")
+        series_link.bind_checked_series("q", None)
+        return series_link._CHECKED_SERIES.get()
+
+    assert asyncio.run(run()) == {"p": "s1", "q": None}
 
 
 @pytest.mark.parametrize("stored, refused", [("s1", False), ("s2", True), (None, True), ("", True), (7, True),
