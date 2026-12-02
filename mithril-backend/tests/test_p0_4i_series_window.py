@@ -491,11 +491,14 @@ def test_the_state_review_route_refuses_a_link_its_check_never_saw_and_writes_no
 
     m94.db.docs[("projects", golden.PROJECT)] = {"ownerId": "owner-1", "seriesId": "s-theirs"}
     before = {p: d for p, d in m94.db.docs.items()}
-    with pytest.raises(Exception) as raised:
-        ra._answer(m94, item=m94.pwe)
-    assert [p for p in m94.db.docs if p[:2] == ("series", "s-theirs")] == []
+    try:
+        outcome = ra._answer(m94, item=m94.pwe)
+    except Exception as exc:  # noqa: BLE001 - the outcome is examined below
+        outcome = exc
+    written = [p for p in m94.db.docs if p[:2] == ("series", "s-theirs")]
+    assert written == [], f"the answer wrote another user's series: {written}"
     assert m94.db.docs == before
-    assert LINK is not None and isinstance(raised.value, LINK)
+    assert LINK is not None and isinstance(outcome, LINK), outcome
 
 
 # --- the readers the state-review answer reads before its transaction -------------------------------------------------
@@ -570,6 +573,24 @@ async def test_with_no_check_recorded_the_store_follows_the_stored_link_as_befor
 
     await asyncio.create_task(call(env.service))
     assert _reached(env.db, scope), f"{name} did not follow the stored link"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name, call, scope", STORE_READS, ids=[r[0] for r in STORE_READS])
+@pytest.mark.parametrize("checked", ["s-own", None], ids=["checked-s-own", "checked-no-series"])
+async def test_with_a_check_recorded_every_store_reader_refuses_a_moved_link(env, name, call, scope, checked):
+    """Each store function that finds a project's series compares it on its own, whoever calls it."""
+    env.db.put("projects/p-own", {"ownerId": "u1", "seriesId": "s-theirs"})
+    env.db.touched.clear()
+
+    async def run():
+        _bound("p-own", checked)
+        return await call(env.service)
+
+    with pytest.raises(Exception) as raised:
+        await asyncio.create_task(run())
+    assert LINK is not None and isinstance(raised.value, LINK)
+    assert _reached(env.db, "series/s-theirs") == [] and _writes(env.db) == []
 
 
 @pytest.mark.asyncio
