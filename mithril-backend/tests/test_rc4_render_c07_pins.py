@@ -957,3 +957,11 @@ async def test_every_fault_is_logged_with_its_trace(monkeypatch, caplog, gate, c
     else:
         await svc.keyframe_pins(runs, "p1", "run-1", {}, "SH1", REFS, SOURCES, job_id="j1")
     assert _warnings(caplog) == [(message, True)]
+
+
+def test_a_crop_whose_sheet_is_not_named_has_no_cache_key():
+    """A crop's cache key comes only from the sheet address it was cut from; an empty or non-text one names none."""
+    refs = [{"assetId": "CHAR:C_A", "role": "sheet", "imageRef": "https://cdn/a-face.png", "crop": "face",
+             "sheetImageRef": sheet} for sheet in ("", 5, None, SHEET)]
+    crops = P.pins_of({}, entities=[], references=refs, sources=None)["crops"]
+    assert [c["cropKey"] for c in crops] == [None, None, None, rc3_identity.crop_key(SHEET)]
