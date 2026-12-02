@@ -2,8 +2,12 @@
 
 ``fixtures/rc4_c05_room_off_baseline.json`` holds, per scenario, the SHA-256 of every Gemini keyframe request and every
 Seedance clip submit (with the room fields the handlers store beside them: ``placeSet``, ``roomSet``, ``sentPrompt``)
-as the handlers sent them on the base commit ``4f84b747``, before C-05. It was written by running this same file there
-with ``RC4_C05_BASELINE_WRITE=<path>``.
+as the handlers sent them on a base without C-05. It was written by running this same file there with
+``RC4_C05_BASELINE_WRITE=<path>``: first on ``4f84b747``, before C-05; re-recorded for #1080 (SYNC-1080, 2026-12-02)
+on ``7142579e`` (Rafi's sandbox merge with #1080) with C-05's merge ``aac9b4d4`` reverted (``git merge-tree
+--write-tree --merge-base aac9b4d4 7142579e aac9b4d4^1``, tree ``aec0c5f7``). The only differences from the first
+recording are #1080's always-on parts in every clip submit: ``generate_audio`` true and the one-framing and sound lines
+at the end of the prompt. Keyframe requests are unchanged. Evidence: ``docs/audit/sync-1080-2026-12-02/03-evidence.md``.
 
 The scenarios are the ones whose request carries room text today (W-1 to W-3):
 - keyframes: place sets on or off x room rules on or off x six cameras (solved facing N, solved facing W, unknown
@@ -41,7 +45,7 @@ from tests.test_rc4_render_off_baseline import FIXTURE_PNG, _norm
 
 GOLDEN = Path(__file__).parent / "fixtures" / "rc4_c05_room_off_baseline.json"
 WRITE = os.environ.get("RC4_C05_BASELINE_WRITE")
-BASE = "4f84b747"
+BASE = "7142579e-aac9b4d4"  # 7142579e with C-05 reverted (first recording: 4f84b747)
 SWITCH = "rc4_approved_room_text_enabled"
 CAMERAS = ("solved_n", "solved_w", "unknown", "none", "doorway_in", "doorway_out")
 FRAMES = [(p, r, c) for p, r in itertools.product([False, True], repeat=2) for c in CAMERAS]
