@@ -37,6 +37,9 @@ from tests.test_rc3_state_v2_episode_carry import _doc, _ref
 from tests.test_rc3_state_v2_readers_b2 import _passthrough
 from tests.test_rc4_p4f_closure import FACT, PROFILES
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 FIELDS = ("shotStates", "worldChecks", "identityStates", "abilityUses", "abilityChecks", "soundPlan")
 LEDGER = ("ledgerConflicts", "ledgerConflictsShadow")
 APART = ("sceneTimelines", "timelineChecks", "relationshipChecks")  # they read no verified state
