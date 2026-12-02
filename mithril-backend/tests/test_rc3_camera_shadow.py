@@ -384,6 +384,11 @@ async def test_on_real_shapes_the_job_sends_the_same_request_and_records_the_bed
     monkeypatch.setattr("app.services.firestore.get_db", lambda: db)
     env.job.rc3_shot_id = "SH004"
     env.runs = _real_runs()
+
+    async def no_scene_text(*args, **kwargs):  # always on; this script's scenes have no beats to read
+        return {}
+
+    monkeypatch.setattr(handler, "shot_scene_text", no_scene_text)
     assert (await handler.process_rc3_frame("frame-1"))["status"] == "completed"
     off_request, off_writes, off_reads = _request(env), _writes(env), db.reads
     assert off_reads == 0 and not any("cameraShadow" in w for w in env.runs.writes)  # off: no Bible read at all

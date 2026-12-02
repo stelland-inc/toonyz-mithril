@@ -481,11 +481,11 @@ def test_the_switch_is_off_by_default_and_in_no_profile_or_environment_default()
     name = "rc3_source_binding_enabled"
     assert Settings.model_fields[name].default is False
     assert getattr(Settings(_env_file=None), name) is False
-    # No list of switches an environment turns on (``DEVELOPMENT_SWITCHES``, called ``SANDBOX_SWITCHES`` on the
-    # integration branch) and no list of prerequisites names it, whatever they are called.
+    # No list of prerequisites names it, whatever it is called (the Sandbox turns no switch on since
+    # intent/1080-rc3-switches-are-too-many-to-set).
     lists = {f"{m.__name__}.{k}": v for m in (config_module, app_environment) for k, v in vars(m).items()
              if isinstance(v, (tuple, list, set, frozenset)) and v and all(isinstance(x, str) for x in v)}
-    assert any("SWITCHES" in k for k in lists) and not [k for k, v in lists.items() if name in v]
+    assert not [k for k, v in lists.items() if name in v]
     for profile in PROFILES:
         assert name not in PROFILES[profile]
         assert getattr(Settings(_env_file=None, rc3_quality_profile=profile), name) is False

@@ -100,8 +100,6 @@ async def process_rc3_music(job_id: str) -> dict:
         await job_queue_service.update_job_status(job.id, JobStatus.PREPARING)
         await update_track({"status": "running"})
 
-        if not settings.rc3_music_enabled:
-            raise MusicFailedError("invalid_request", "RC3 music is not enabled")
         if not settings.gemini_api_key:
             raise MusicFailedError("invalid_request", "No Gemini API key configured")
         if not settings.elevenlabs_api_key:

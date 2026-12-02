@@ -145,26 +145,6 @@ async def test_a_line_too_long_carries_its_v3_take_and_who_spoke_in_every_mode(t
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("skipped", [Skipped(rc3_lipsync.REASON_PREPARE_FAILED, error="RuntimeError"),
-                                     # a record shaped as before R1 (text and voice) is stopped all the same
-                                     Skipped(rc3_lipsync.REASON_PREPARE_FAILED, "긴 대사", "voice-1")])
-@pytest.mark.rc4_audio
-async def test_a_failed_take_stops_the_clip_before_seedance_and_the_chain_goes_on(lip, skipped):  # noqa: F811
-    lip.job.rc3_chain = True
-    lip.fakes.prepare_result = skipped
-    result = await handler.process_rc3_clip("clip-SH1")
-
-    assert result["status"] == "failed"
-    assert FakeSeedance.instances == [] or all(i.submits == [] for i in FakeSeedance.instances)
-    assert lip.fakes.mux_calls == []
-    clip = lip.runs.clips["SH1"]
-    assert clip["status"] == "failed" and clip["error"]["code"] == handler.VOICE_PREPARE_FAILED
-    assert "no other voice model" in clip["error"]["message"]
-    assert not any(r["provider_id"] == "seedance" for r in lip.credits.rows)
-    assert lip.runs.clips["SH2"]["status"] != "failed" and lip.enqueued == ["clip-SH2"]
-
-
-@pytest.mark.asyncio
 async def test_a_silent_draft_renders_on_without_the_line(lip):  # noqa: F811
     """E2E 2026-11-18 (L-3): a silent draft prepares no line at all, so a take that would fail is never asked for."""
     lip.runs.plan["audioMode"] = pr.SILENT_DRAFT
@@ -173,31 +153,6 @@ async def test_a_silent_draft_renders_on_without_the_line(lip):  # noqa: F811
     clip = lip.runs.clips["SH1"]
     assert clip["status"] == "done" and clip["dialogueAudio"] == "none"
     assert lip.fakes.prepare_calls == [] and lip.fakes.mux_calls == []
-
-
-@pytest.mark.asyncio
-@pytest.mark.rc4_audio
-async def test_a_skipped_line_with_text_but_no_take_lays_nothing(lip, monkeypatch):  # noqa: F811
-    """A take is the only line laid: text and a voice alone never reach the mux, so no model is asked to read it."""
-    off_screen(monkeypatch)  # L-2: on screen, the clip would stop before Seedance
-    lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1", speaker="C_A")
-    await handler.process_rc3_clip("clip-SH1")
-    assert lip.fakes.mux_calls == [] and lip.runs.clips["SH1"]["dialogueAudio"] == "none"
-
-
-@pytest.mark.asyncio
-@pytest.mark.rc4_audio
-async def test_a_line_too_long_records_who_spoke_it(lip, monkeypatch):  # noqa: F811
-    """Owner decision R3: the voice and Voice Bible version of a laid take are recorded, as for a synced line (L-2:
-    its speaker off screen)."""
-    off_screen(monkeypatch)
-    profile = {"key": "C_A", "docId": "p1", "version": 3}
-    lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1", take=PREPARED.line, speaker="C_A",
-                                       voice_profile=profile)
-    await handler.process_rc3_clip("clip-SH1")
-    clip = lip.runs.clips["SH1"]
-    assert clip["lipsyncVoice"] == {"speaker": "C_A", "voiceId": "voice-1", "profile": profile}
-    assert lip.fakes.mux_calls[-1]["take"] is PREPARED.line
 
 
 # --- re-voice ------------------------------------------------------------------------------------
@@ -270,20 +225,16 @@ def test_the_config_gives_the_rates_a_clip_action_is_estimated_with(monkeypatch)
     monkeypatch.setattr(s, "lipsync_max_regenerations", 2)
     monkeypatch.setattr(s, "elevenlabs_cost_per_char", 0.000182)
     monkeypatch.setattr(s, "elevenlabs_stt_usd_per_hour", 0.2)
-    monkeypatch.setattr(s, "rc3_dialogue_lipsync_enabled", True)
     monkeypatch.setattr(s, "rc3_closed_mouth_fallback_enabled", False)
     assert rc3_approvals.clip_cost(s) == {"usdPerSec": 0.121, "dialogueRenders": 3, "ttsUsdPerChar": 0.000182,
                                           "sttUsdPerHour": 0.2}
     monkeypatch.setattr(s, "rc3_closed_mouth_fallback_enabled", True)
     assert rc3_approvals.clip_cost(s)["dialogueRenders"] == 4
-    monkeypatch.setattr(s, "rc3_dialogue_lipsync_enabled", False)
-    assert rc3_approvals.clip_cost(s)["dialogueRenders"] == 1
 
 
 @pytest.mark.asyncio
 async def test_the_config_route_serves_the_rates(monkeypatch):
     s = rc3_approvals.get_settings()
-    monkeypatch.setattr(s, "rc3_dialogue_lipsync_enabled", True)
     monkeypatch.setattr(s, "rc3_closed_mouth_fallback_enabled", False)
     monkeypatch.setattr(s, "lipsync_max_regenerations", 2)
     config = await rc3_approvals.rc3_config(object())

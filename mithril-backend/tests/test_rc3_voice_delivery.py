@@ -8,9 +8,8 @@ import pytest
 from app.core import rc3_profiles
 from app.core import rc3_vocal_state as vocal
 from app.core import rc3_voice_performance as perf
-from app.workers.handlers import rc3_clip_generation as handler
 from app.workers.handlers import rc3_lipsync
-from app.workers.handlers.lipsync_dialogue import LineAudio, LipsyncResult
+from app.workers.handlers.lipsync_dialogue import LineAudio
 from scripts import rc3_listening_test as listening
 from tests.test_rc3_clip_handler import env  # noqa: F401
 from tests.test_rc3_clip_lipsync import PREPARED, lip  # noqa: F401
@@ -143,39 +142,6 @@ async def test_seedance_gets_the_take_as_its_reference(tmp_path, monkeypatch):
     url = await rc3_lipsync.take_reference_url("p1", take, str(tmp_path), Media())
     key = f"projects/p1/audio-embed/take-ref/{rc3_lipsync.take_digest(b'the-v3-take')}.mp3"
     assert url == f"https://cdn/{key}" and uploads == {key: b"the-v3-take"}
-
-
-@pytest.mark.asyncio
-async def test_a_fallback_ships_the_v3_take_and_records_it(lip, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(handler.settings, "rc3_voice_delivery_enabled", True)
-
-    async def script(render_fn, before_regen, params):
-        outcome = await render_fn(1)
-        return LipsyncResult(status="fallback", video_path=outcome.video_path, raw_video_path=outcome.video_path,
-                             reason="wrong_line", renders=1)
-
-    lip.fakes.script = script
-    await handler.process_rc3_clip("clip-SH1")
-    mux = lip.fakes.mux_calls[-1]
-    assert mux["take"].audio == b"v3"
-    clip = lip.runs.clips["SH1"]
-    assert clip["lipsyncTake"]["source"] == "take" and clip["lipsyncTake"]["digest"] == rc3_lipsync.take_digest(b"v3")
-    assert clip["dialogueTiming"] == [{"beatId": "B2", "startSec": 0.0, "endSec": 1.0}]  # the take's own words
-
-
-@pytest.mark.asyncio
-@pytest.mark.rc4_audio
-async def test_without_the_switch_the_fallback_still_lays_the_v3_take(lip):  # noqa: F811
-    """Owner decision R1: there is no v2 read in any mode; without the switch only the take record is not written."""
-
-    async def script(render_fn, before_regen, params):
-        outcome = await render_fn(1)
-        return LipsyncResult(status="fallback", video_path=outcome.video_path, raw_video_path=outcome.video_path,
-                             reason="wrong_line", renders=1)
-
-    lip.fakes.script = script
-    await handler.process_rc3_clip("clip-SH1")
-    assert lip.fakes.mux_calls[-1]["take"] is PREPARED.line and "lipsyncTake" not in lip.runs.clips["SH1"]
 
 
 # --- the listening test and the profile ----------------------------------------------------

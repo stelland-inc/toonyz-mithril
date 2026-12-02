@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
+from app.api import rc3_access
 from app.api.deps import CurrentUser
 from app.api.routes import rc3_review as route
 from app.core import rc3_review as core
@@ -88,6 +89,11 @@ def env(monkeypatch):
         return ["SH1"], []
 
     monkeypatch.setattr(storyboard_handler, "queue_storyboard_frames", fake_queue)
+
+    async def get_project(project_id):
+        return {"ownerId": USER.uid}  # the decider check is always on (the workflow contract)
+
+    monkeypatch.setattr(rc3_access, "get_rc3_run_service", lambda: SimpleNamespace(get_project=get_project))
     return state
 
 

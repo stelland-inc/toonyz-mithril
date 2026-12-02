@@ -8,7 +8,6 @@ from app.prompts.rc3_shot_rules import (
     RC3_ONE_FRAMING_RULES,
     multi_framing_shots,
 )
-from app.workers.handlers import rc3_direction_generation as direction_handler
 from tests.test_rc3_direction_handler import _process, direction_reply, env  # noqa: F401
 
 
@@ -53,21 +52,11 @@ def test_one_framing_template_appends_the_block_after_the_language_block():
 async def test_direction_uses_the_one_framing_prompt_and_records_warnings_with_the_gate(
     env, monkeypatch  # noqa: F811
 ):
-    monkeypatch.setattr(direction_handler.settings, "rc3_one_framing_enabled", True)
     await _process(env, [direction_reply()])
     call = env.provider.calls[0]
     assert RC3_ONE_FRAMING_RULES in call["system_instruction"]
     assert call["meta"]["prompt_version"] == "v1"
     assert isinstance(env.runs.doc["framingWarnings"], list)
-
-
-@pytest.mark.asyncio
-async def test_direction_is_unchanged_with_the_gate_off(env, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(direction_handler.settings, "rc3_one_framing_enabled", False)
-    await _process(env, [direction_reply()])
-    call = env.provider.calls[0]
-    assert RC3_ONE_FRAMING_RULES not in call["system_instruction"]
-    assert "framingWarnings" not in env.runs.doc
 
 
 def test_suffix_names_one_continuous_shot():
@@ -80,9 +69,8 @@ async def test_clip_prompt_asks_for_one_continuous_shot_with_the_gate(monkeypatc
     from tests import test_rc3_clip_handler as clip_tests
 
     # Reuse the clip handler test environment as a context manager-free fixture call.
-    env = clip_tests.env.__wrapped__(monkeypatch)
-    monkeypatch.setattr(clip_handler.settings, "rc3_one_framing_enabled", True)
+    env = clip_tests.env.__wrapped__(monkeypatch)  # noqa: F811 - a local, not the direction fixture
     await clip_handler.process_rc3_clip("clip-SH1")
     request, _ = clip_tests.FakeSeedance.instances[-1].submits[0]
-    assert request.prompt.endswith("\n" + ONE_CONTINUOUS_SHOT)
+    assert "\n" + ONE_CONTINUOUS_SHOT in request.prompt  # native audio's sound line follows it
     assert env.runs.clips["SH1"]["sentPrompt"] == request.prompt

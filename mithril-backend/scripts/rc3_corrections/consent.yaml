@@ -1,0 +1,10 @@
+# Sandbox projects whose client allows their text to be stored in this repo as eval cases (#1072 S9; #1073 S2).
+# Per #1073 D2 (2026-11-30) that is every project the team holds. `export` skips any project not listed here, so add
+# a project's ID when it gets consent.
+projects:
+  - 7N2yqInYXht4cUKlmPgX
+  - 8ZWrQSohL98cZkw0Esuh
+  - NSuTYl1g0HPKCvfMZijW
+  - OFfO2U7z0zypHCxTz8sG
+  - mJAIrIoSgLEMrrXw3yvl
+  - nlfRNvVcy4gqz2V8fUke

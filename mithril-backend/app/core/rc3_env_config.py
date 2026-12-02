@@ -6,7 +6,6 @@ not be told apart from another made with them off. This record holds every scala
 switches without that prefix, each with where its value came from:
 
 - ``env``: the environment set it explicitly (``Settings.model_fields_set``; an explicit value always wins);
-- ``sandbox``: a Sandbox default (``app_environment``), which no profile can turn off;
 - ``profile``: the active quality profile set it (``rc3_profiles.apply_profile`` writes past ``model_fields_set``);
 - ``default``: neither did, so the field's own default holds.
 
@@ -29,7 +28,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 SCHEMA = 1
 CREATOR, JOB = "creator", "job"
-DEFAULT, PROFILE, ENV, SANDBOX = "default", "profile", "env", "sandbox"
+# Records written before intent/1080-rc3-switches-are-too-many-to-set may also say "sandbox": a Sandbox default, now gone.
+DEFAULT, PROFILE, ENV = "default", "profile", "env"
 # Render switches that predate the rc3_ prefix and change what a keyframe or clip is sent, and Stream C's wave-0
 # switches (rc4_ prefix; review M-4, integrator's decision 2026-11-29), so runConfig shows which of C-01..C-04 a draw ran with.
 EXTRA_KEYS = ("image_reference_roles_enabled", "place_registry_enabled",
@@ -52,16 +52,12 @@ def recorded_keys(settings: Any) -> tuple[str, ...]:
 
 
 def source_of(settings: Any, key: str) -> str:
-    """Where ``key``'s value came from: ``env``, ``sandbox``, ``profile`` or ``default``."""
-    from app.config import DIRECTION_READING_PREREQUISITES
-    from app.core.app_environment import set_by_sandbox
+    """Where ``key``'s value came from: ``env``, ``profile`` or ``default``."""
     from app.core.rc3_profiles import PROFILES
 
     if key in settings.model_fields_set:
         return ENV
     profile = PROFILES.get(getattr(settings, "rc3_quality_profile", ""), {})
-    if set_by_sandbox(settings, key, profile, DIRECTION_READING_PREREQUISITES):
-        return SANDBOX
     if key in profile:
         return PROFILE
     return DEFAULT

@@ -174,24 +174,49 @@ After each backend step: the touched tests and `.venv/bin/ruff check app scripts
      - Drafts are appended to `cross_project.md` under "Rule drafts", with their evidence counts.
 
    Done when: candidates (if any) have drafts in the report.
+   - *Entity IDs carry romanized names (`C_NARIN_PRESENT`), and the cases' speakers and paragraphs are full of them, so
+     `draft.py` swaps each ID for "Character N" / "Place N" / "Item N" (numbered per case) before rendering. The leak
+     check also treats any entity ID in a draft as a name. The template text is unchanged.*
+   - *Checked on a copy of the report with `--min-projects 1 --min-pds 1`: four candidates, four drafts, none naming a
+     character. A failed model call is reported as a failure, not as "no draft".*
 
 10. **Rules and consent files** (S8, S9, S11). `rules.yaml` starts as `[]`, with a header comment listing the fields
     and that an admin approves changes. `consent.yaml` lists the sandbox project IDs with consent; per #1073 D2, that's
     every project we hold. `draft.py` and `export.py` validate `rules.yaml` against the S8 fields, and fail on a
     malformed entry.
     Done when: both files load.
+    - *Both load: `rules.yaml` as `[]`, `consent.yaml` with 6 project IDs.*
 
 11. **Export** (O5). `export.py`:
     - For each `accepted` rule, and each correction in its category from a project in `consent.yaml`, it finds or
-      creates the draft case `eval/data/rc3/<projectId>_<runId[:8]>/`, using #1073's `case.py` model.
+      creates the draft case `eval/data/rc3/<projectId>_<runId[:8]>/`, using #1073's `case.py` model. A new case is
+      created through #1073's `draft_case --from-run` logic, so it gets `source.txt`, `glossary.json` and
+      `paragraph_split` (#1073 S10, S11).
     - It adds the model's line to `must_not`, and for `speech_level_wrong` / `voice_off` adds the PD's line as a
       `characters` note. Each item is tagged with the rule ID, and `draft: true` is kept.
 
     Done when: with a test entry in a local copy of `rules.yaml`, the export writes a draft case that #1073's loader
     reads with `--include-drafts`.
+    - *Changed: items carry no rule tag. #1073's grader asks "Does the script say or show that `<must_not>`?", so a tag
+      would end up in its question. Each case gets a `corrections.yaml` beside `case.yaml` recording rule, correction
+      and item (`load_case` ignores it). A key listed there is never added again, so a PD's deletion sticks. The model's
+      line goes in as a statement, `the script has the line "…" (word for word or nearly)`, so the grader looks for the
+      line rather than its meaning. Whether a `must_not` suits `speech_level_wrong` / `voice_off` at all is still open.*
+    - *Checked with a test R001 on a scratch copy of `narin_ep01`: 2 items added, the project without consent skipped, a
+      second run added nothing, and `load_case` reads the result. The case is checked against `Case` before it's
+      written.*
 
 12. **Sandbox run.** Run collect → label → count → draft on sandbox. Attach `cross_project.md` to the PR. It's safe
     to share because it has no quotes.
+    - *Ran 2026-12-01: 74 runs read, 9 with `modelScript`, 8 with edits; 10 corrected beats in 7 runs (6 projects), all
+      approved and labeled. **No candidates**: every correction is from one PD, so no category reaches 2 PDs (intent
+      D6). `draft` wrote "No candidate needs a draft". The report has no Korean text.*
+    - *Tried `--min-pds 1` on a copy: `order_wrong` (2 projects) and `too_long` (3) were drafted. Neither should be
+      accepted on one PD's evidence. The `too_long` draft ("only the single most essential statement") would also
+      work against the `promise_terms_missing` correction, where the PD put a promise's terms back.*
+    - *Open: if production has one PD editing most scripts, the D1 threshold will rarely produce a candidate. One option
+      is a stricter single-PD route (at least 3 projects, marked "single PD" in the report). That changes D1 and O3, so
+      it's an admin decision.*
 
 ## Risks
 

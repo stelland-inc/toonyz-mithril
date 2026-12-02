@@ -159,8 +159,9 @@ def retries(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_rerun_clip_polls_its_task_instead_of_paying_again(clip_env, monkeypatch):  # noqa: F811
-    """PERF-T07."""
+    """PERF-T07. A silent draft: with native audio (always on) a voiced clip does not resume its task yet."""
     monkeypatch.setattr(clip_handler.settings, "rc3_durable_runtime_enabled", True)
+    clip_env.runs.plan = {**clip_env.runs.plan, "audioMode": "silent_draft"}
     clip_env.runs.clips["SH1"].update({"status": "generating", "seedanceTaskId": "task-old", "jobId": clip_env.job.id})
     await clip_handler.process_rc3_clip(clip_env.job.id)
     seedance = FakeSeedance.instances[0]
@@ -170,7 +171,9 @@ async def test_a_rerun_clip_polls_its_task_instead_of_paying_again(clip_env, mon
 
 @pytest.mark.asyncio
 async def test_a_poll_blip_becomes_a_retry_and_keeps_the_task(clip_env, monkeypatch, retries):  # noqa: F811
+    """A silent draft, as above."""
     monkeypatch.setattr(clip_handler.settings, "rc3_durable_runtime_enabled", True)
+    clip_env.runs.plan = {**clip_env.runs.plan, "audioMode": "silent_draft"}
 
     async def blip(self, job_id, api_key):
         raise ConnectionError("Server disconnected")

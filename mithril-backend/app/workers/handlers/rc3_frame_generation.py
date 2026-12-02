@@ -223,13 +223,11 @@ async def process_rc3_frame(job_id: str) -> dict:
         if settings.rc3_background_binding_check_enabled and binding.get("code") in rc3_background_binding.ERRORS:
             return await fail("invalid_request", f"{rc3_background_binding.FRAME_PREFIX}_{binding['code']}: "
                                                  f"{rc3_background_binding.BINDING_MESSAGE}")
-        # #1037 D7: gated; with the gate off none of this runs and the request is unchanged.
-        scene_text: dict[str, str] | None = None
+        # #1037 D7.
         text_cards: list[dict[str, Any]] | None = None
-        if settings.rc3_scene_text_enabled:
-            scene_text = await shot_scene_text(runs, project_id, run_id, direction_doc, shot_id)
-            if scene_text:
-                text_cards = await upload_scene_cards(project_id, scene_text)
+        scene_text = await shot_scene_text(runs, project_id, run_id, direction_doc, shot_id)
+        if scene_text:
+            text_cards = await upload_scene_cards(project_id, scene_text)
         request_parts = (
             rc3_storyboard.frame_request(frame, sources, text_cards)
             if text_cards

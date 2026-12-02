@@ -91,37 +91,22 @@ quality-profile entry for it. A `RC3_BLOCKING_ENABLED` left in an old `.env` is 
 - Deploy the backend before the web app, or together. An older backend has no such route; until it is replaced the page
   says the positions could not be read and offers to try again, and draws none.
 
-### What is on in the Sandbox only
+### What RC3 runs once `RC3_ENABLED` is on
 
-Step 4's direction reading and AI editor pass (`RC3_DIRECTION_READING_ENABLED`, `RC3_DIRECTION_EDITOR_ENABLED`) are on in
-the Sandbox and off in Staging and Production (owner decision of 2026-11-25). **The editor pass is one more paid call for
-every direction:** about $0.11 booked on `gemini-3.8-flash` (seen: $0.05 to $0.19).
+RC3 needs no other variable for what has been validated in the Sandbox (intent/1080-rc3-switches-are-too-many-to-set). These
+used to be separate switches and are now always on, in the Sandbox and in Production alike: lip-synced dialogue with
+Seedance's native audio, on-screen scene text, the music bed, the script's meaning review (07), sheet edit redraws, PD
+correction chips, Step 4's direction reading and editor pass, one framing per shot, the shot budget, and the workflow
+contract (server-side approvals). Lines for them left in an old `.env` are ignored.
 
-- **The Sandbox is the process whose guard passed** (`sandbox/guard.py`, run by `sandbox.main` and `sandbox.broker`) on the
-  Firebase project `toonyz-mithril-sandbox`. No variable says it: `APP_ENVIRONMENT=development` turns nothing on, and the
-  plain local stack (`docker compose up`) has both off.
-- There the three switches they need are on too where the profile does not turn them on (`RC3_ONE_FRAMING_ENABLED`,
-  `RC3_SHOT_BUDGET_ENABLED`, `RC3_WORKFLOW_CONTRACT_ENABLED`), and startup is refused when one of them is set to `false`.
-  Staging and Production are unchanged by this, those three included.
-- Each Sandbox process logs a `[STEP4]` line at startup with the values it uses. To check by hand:
-
-  ```bash
-  # Sandbox: the guard first (one AWS identity call), then the values. No provider, no database.
-  docker compose run --rm --no-deps api python -m sandbox.step4
-  # Production, before the running containers are replaced: both must be off.
-  docker compose -p mithril -f docker-compose.yml -f docker-compose.prod.yml run --rm --no-deps api python -m app.core.step4_report
-  ```
-
-- **An explicit value in the environment always wins, in every environment.** Order, highest first: the environment, the
-  Sandbox default, the quality profile, off.
-  - `RC3_DIRECTION_READING_ENABLED=true` or `RC3_DIRECTION_EDITOR_ENABLED=true` in Staging's or Production's `.env` turns
-    that feature on there. Off in those two is a default, not a lock: leave both variables out of their `.env`.
-  - Outside the Sandbox an explicit `true` turns on none of the three switches above. Under a profile from `rc3.v1` they
-    are on already; under `legacy` the API and the worker do not start until all three are set to `true` as well.
-- **To stop one in the Sandbox without a release:** set it to `false` in the Sandbox's `.env` and restart the API and the
-  worker. Directions already marked still get their editor pass.
-- **Spending:** the account spend limit (`CREDIT_LIMIT_ENABLED`) is off unless the environment turns it on, and this does
-  not turn it on. While it is off nothing in the app limits what an account spends on directions.
+- **Paid calls on every run:** the meaning review on every script, and the editor pass on every direction (about $0.11
+  booked on `gemini-3.8-flash`; seen $0.05 to $0.19).
+- **Forward only:** a direction made before this change keeps its own marks; only a marked direction gets the reading and
+  the editor pass.
+- **Spending:** the account spend limit (`CREDIT_LIMIT_ENABLED`) is off unless the environment turns it on. While it is off
+  nothing in the app limits what an account spends.
+- **A new RC3 feature** gets its own switch, off by default. Once it runs well in the Sandbox, the switch is removed before
+  the merge that takes it to Production, instead of being added to Production's `.env`.
 
 The staging prompt rules of commit `3153c3bf` are not in the code.
 

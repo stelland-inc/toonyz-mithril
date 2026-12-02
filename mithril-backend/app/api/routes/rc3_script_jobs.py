@@ -170,8 +170,8 @@ async def edit_rc3_script(
     Synchronous and checked: the change is applied to a copy, run through the schema and
     ``check_script``, and written only if both pass. No job, credits or model call.
     """
-    # #1072: with the switch off the value is dropped unchecked; with it on, an unknown ID is refused. A reset has none.
-    category = request.category if get_settings().rc3_correction_signals_enabled and not request.reset else None
+    # #1072: an unknown ID is refused. A reset has none.
+    category = request.category if not request.reset else None
     if category is not None and not rc3_corrections.is_category(category):
         raise _edit_error("bad_category", "Unknown correction category")
     service = get_rc3_run_service()
@@ -233,19 +233,13 @@ async def edit_rc3_script(
             new_script, paragraphs, contract, skipped, rc3_script.entity_names(story_pack)
         )
         errors = sorted(set(errors) | set(codes))
-    remaining: list[str] | None = None
-    refs: dict | None = None
-    if get_settings().rc3_workflow_contract_enabled:
-        # Audit P0.3 (STY-06, UX-05): refuse only what the edit adds; keep what it did not fix.
-        added = rc3_workflow.edit_check(run.get("checkErrors") or [], errors)
-        if added:
-            raise _edit_error("check_failed", "The edit adds check errors", added)
-        remaining = errors
-        located = rc3_script.run_check_error_refs(new_script, story_pack, paragraphs, run.get("brief"))
-        refs = {code: located[code] for code in errors if code in located}
-        refs.update(fidelity_refs)
-    elif errors:
-        raise _edit_error("check_failed", "The edit fails the script checks", errors)
+    # Audit P0.3 (STY-06, UX-05): refuse only what the edit adds; keep what it did not fix.
+    added = rc3_workflow.edit_check(run.get("checkErrors") or [], errors)
+    if added:
+        raise _edit_error("check_failed", "The edit adds check errors", added)
+    located = rc3_script.run_check_error_refs(new_script, story_pack, paragraphs, run.get("brief"))
+    refs = {code: located[code] for code in errors if code in located}
+    refs.update(fidelity_refs)
 
     views = rc3_script.render_views(new_script, story_pack)
     source_checks = await _recheck_sources(
@@ -262,7 +256,8 @@ async def edit_rc3_script(
             request.editor.model_dump(),
             request.reason,
             **({"category": category} if category is not None else {}),
-            **({"check_errors": remaining, "check_error_refs": refs} if remaining is not None else {}),
+            check_errors=errors,
+            check_error_refs=refs,
             **({"source_checks": source_checks} if source_checks is not None else {}),
             **({"fidelity": fidelity_record} if fidelity_record is not None else {}),
         )

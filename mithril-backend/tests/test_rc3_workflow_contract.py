@@ -173,8 +173,6 @@ class _Service:
 
 @pytest.fixture
 def strict(monkeypatch):
-    monkeypatch.setattr(route.get_settings(), "rc3_workflow_contract_enabled", True)
-
     async def get_project(project_id):
         return {"ownerId": "u1"}
 
@@ -234,10 +232,8 @@ def _placed(monkeypatch, match):
         ("glossary_changed", "script_glossary_outdated", "glossary changed"),
     ],
 )
-@pytest.mark.parametrize("contract", [True, False])
 @pytest.mark.asyncio
-async def test_the_script_route_refuses_a_script_of_an_earlier_story(monkeypatch, strict, contract, why, code, says):
-    monkeypatch.setattr(route.get_settings(), "rc3_workflow_contract_enabled", contract)
+async def test_the_script_route_refuses_a_script_of_an_earlier_story(monkeypatch, strict, why, code, says):
     run = _run()
     service = _Service(run, run=run)
     monkeypatch.setattr(route, "get_rc3_run_service", lambda: service)

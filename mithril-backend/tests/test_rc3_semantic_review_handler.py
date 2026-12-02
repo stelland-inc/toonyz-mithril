@@ -123,7 +123,7 @@ def env(monkeypatch):
 
     settings = handler.get_settings()
     for name, value in {
-        "rc3_semantic_review_enabled": True, "rc3_semantic_review_llm_provider": "gemini",
+        "rc3_semantic_review_llm_provider": "gemini",
         "rc3_semantic_review_llm_model": "gemini-3.8-flash", "gemini_api_key": "key", "anthropic_api_key": "",
         "rc3_fidelity_contract_enabled": False,
     }.items():
@@ -286,13 +286,12 @@ async def test_findings_of_the_same_version_are_not_sent(env):
 @pytest.mark.parametrize(
     "settings",
     [
-        {"rc3_semantic_review_enabled": False},
         {"rc3_semantic_review_llm_provider": "openai"},
         {"gemini_api_key": ""},
         {"rc3_semantic_review_llm_provider": "anthropic"},
     ],
 )
-async def test_no_call_is_made_without_the_gate_a_provider_or_a_key(env, settings):
+async def test_no_call_is_made_without_a_provider_or_a_key(env, settings):
     for name, value in settings.items():
         env.set(name, value)
     result, doc = await _run(env)

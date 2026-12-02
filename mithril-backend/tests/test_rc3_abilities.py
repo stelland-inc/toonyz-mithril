@@ -7,10 +7,12 @@ from fastapi import HTTPException
 
 from app.api.routes import rc3_world as route
 from app.core import rc3_ledger, rc3_visual_qa
+from app.core import rc3_native_audio as native_core
 from app.core import rc3_scene_graph as sg
 from app.core import story_abilities as sa
 from app.core import story_state as ss
 from app.prompts import rc3_staging as staging_prompt
+from app.prompts.rc3_shot_rules import ONE_CONTINUOUS_SHOT
 from app.workers.handlers import rc3_clip_generation as clip_handler
 from app.workers.handlers import rc3_direction_generation as direction_handler
 from app.workers.handlers import rc3_frame_generation as frame_handler
@@ -27,6 +29,10 @@ FIRE_ID = FIRE["abilityId"]
 GLOSSARY = [{"type": "CHARACTER", "name": "나린", "variants": [{"id": "P1"}]},
             {"type": "CHARACTER", "name": "은호", "variants": [{"id": "P2"}]}]
 OWNERS = sa.owners(GLOSSARY, [FIRE, {**FIRE, "abilityId": "abl_draft", "status": "draft"}])
+
+# Every clip ends with the one-framing line and native audio's sound line (both always on since
+# intent/1080-rc3-switches-are-too-many-to-set).
+CLIP_TAIL = f"\n{ONE_CONTINUOUS_SHOT}; {native_core.SOUND_SUFFIX_NO_LINE}"
 
 
 def ev(verb, detail=FIRE_ID, actor="P1", refs=("P0001",)):
@@ -330,4 +336,4 @@ async def test_a_clip_sends_the_effect_within_the_reference_limit(monkeypatch):
     await clip_handler.process_rc3_clip("clip-SH1")
     request, _ = clip_tests.FakeSeedance.instances[0].submits[0]
     assert request.reference_image_urls == ["https://cdn/p1.png", "https://cdn/l1.png", "https://cdn/fire.png"]
-    assert request.prompt.endswith("ABILITY IN USE (keep the look):\nP1 uses fire manipulation: " + FIRE["look"] + ".")
+    assert request.prompt.endswith("ABILITY IN USE (keep the look):\nP1 uses fire manipulation: " + FIRE["look"] + "." + CLIP_TAIL)

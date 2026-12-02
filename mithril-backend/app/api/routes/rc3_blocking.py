@@ -26,7 +26,7 @@ router = APIRouter(prefix="/rc3-blocking", tags=["rc3-blocking"])
 async def get_rc3_blocking(project_id: str, run_id: str, direction_id: str, user: AuthenticatedUser) -> dict:
     """The blocking plan and its findings for one direction."""
     # The page's own rule (an admin, or the project's owner): the plan holds the story's blocking.
-    await require_project_decider(project_id, user, always=True)
+    await require_project_decider(project_id, user)
     runs = get_rc3_run_service()
     direction = await runs.get_direction(project_id, run_id, direction_id)
     run = await runs.get_run(project_id, run_id) if direction else None

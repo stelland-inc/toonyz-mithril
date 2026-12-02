@@ -1,0 +1,28 @@
+# RC3 eval coverage matrix (#1076 S2). Requirement is per value of each dimension, never per combination,
+# unless a combination is named under `combinations:`.
+# Genres, length bands and briefs are PLACEHOLDERS until production's values are known (#1076 Q9).
+version: 1
+min_per_side: 2            # each required value, on train and on held-out, unless the dimension sets its own
+dimensions:
+  genre:
+    required: [romance-fantasy, modern-romance, martial-arts, fantasy, horror]
+    min_per_side: 3
+  position:
+    required: [first, later]
+  length:                  # characters of source.txt; [from, to), null = open
+    bands:
+      short: [0, 4000]
+      typical: [4000, 9000]
+      long: [9000, null]
+    required: [short, typical, long]
+  split:                   # the case's paragraph_split
+    required: [blank, line]
+  brief:
+    values:
+      trailer_60_no_vo:
+        purpose: trailer
+        target_duration_sec: 60
+        allow_voiceover: false
+    required: [trailer_60_no_vo]
+combinations: []           # e.g. - { genre: horror, position: later, min_per_side: 1 }
+stresses: [dream_vs_reality, flashback, time_jump, speech_levels, tone_lock, many_characters, dialogue_heavy, narration_heavy, promise_terms]

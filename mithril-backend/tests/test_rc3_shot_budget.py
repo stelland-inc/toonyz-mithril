@@ -17,7 +17,6 @@ from app.prompts.rc3_shot_budget import (
 )
 from app.prompts.rc3_shot_rules import RC3_ONE_FRAMING_RULES
 from app.providers.seedance import SeedanceProvider
-from app.workers.handlers import rc3_direction_generation as direction_handler
 from tests.test_rc3_direction_handler import _process, direction_reply, env  # noqa: F401
 
 # --- budget ------------------------------------------------------------------------------
@@ -78,8 +77,6 @@ def test_direction_template_follows_the_gates():
 async def test_direction_asks_for_the_budget_and_records_the_count_with_the_gate(
     env, monkeypatch  # noqa: F811
 ):
-    monkeypatch.setattr(direction_handler.settings, "rc3_shot_budget_enabled", True)
-    monkeypatch.setattr(direction_handler.settings, "rc3_one_framing_enabled", False)
     env.runs.run["brief"] = {**env.runs.run.get("brief", {}), "target_duration_sec": 60}
 
     await _process(env, [direction_reply()])
@@ -88,14 +85,6 @@ async def test_direction_asks_for_the_budget_and_records_the_count_with_the_gate
     report = env.runs.doc["shotBudget"]
     assert (report["low"], report["high"], report["targetSec"]) == (10, 14, 60)
     assert report["shots"] == len(env.runs.doc["direction"]["shots"])
-
-
-@pytest.mark.asyncio
-async def test_direction_has_no_budget_with_the_gate_off(env, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(direction_handler.settings, "rc3_shot_budget_enabled", False)
-    await _process(env, [direction_reply()])
-    assert RC3_SHOT_BUDGET_RULES not in env.provider.calls[0]["system_instruction"]
-    assert "shotBudget" not in env.runs.doc
 
 
 # --- lengths -----------------------------------------------------------------------------

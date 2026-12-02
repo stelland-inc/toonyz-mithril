@@ -927,10 +927,7 @@ async def process_rc3_direction(job_id: str) -> dict:
                 provider_id=provider_id,
                 model=model,
                 api_key=api_key,
-                template=direction_template(
-                    settings.rc3_one_framing_enabled, settings.rc3_shot_budget_enabled, reading_on,
-                    source=source_block is not None,
-                ),
+                template=direction_template(True, True, reading_on, source=source_block is not None),
                 stage="rc3_direction",
                 schema_name="direction",
                 file_name="03_direction.json",
@@ -974,13 +971,11 @@ async def process_rc3_direction(job_id: str) -> dict:
 
         def checked(payload: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]], list[str]]:
             """A package payload linked, its acting scope repaired (workflow contract), and its check errors."""
-            linked = rc3_direction.link_asset_ids(payload, run["script"], assets, run.get("sourceItemRefs"))
-            repairs: list[dict[str, Any]] = []
-            if settings.rc3_workflow_contract_enabled:
-                # Audit P0.3 (UX-06): an acting note for a listener was a dead end (ACTING_SCOPE).
-                from app.core import rc3_workflow
+            from app.core import rc3_workflow
 
-                linked, repairs = rc3_workflow.repair_acting_scope(linked, run["script"])
+            linked = rc3_direction.link_asset_ids(payload, run["script"], assets, run.get("sourceItemRefs"))
+            # Audit P0.3 (UX-06): an acting note for a listener was a dead end (ACTING_SCOPE).
+            linked, repairs = rc3_workflow.repair_acting_scope(linked, run["script"])
             # A direction without a Step 4 mark is checked exactly as before (no new arguments at all).
             errors = rc3_direction.run_check_direction(
                 linked, run["script"], assets, **({"shot_rules": True, "brief": run.get("brief")} if shot_rules else {})
@@ -1139,24 +1134,12 @@ async def process_rc3_direction(job_id: str) -> dict:
                 "directionDigest": rc3_direction.direction_digest(direction),
                 # Warn-only (batch 1): shots whose text still describes a cut or a 2nd framing. A direction made with the
                 # reading lists them in its advice instead.
-                **(
-                    {"framingWarnings": multi_framing_shots(direction)}
-                    if settings.rc3_one_framing_enabled and not reading_on
-                    else {}
-                ),
+                **({"framingWarnings": multi_framing_shots(direction)} if not reading_on else {}),
                 **reading_fields(direction),
                 **editor_fields,
                 **staging_fields,
                 # Warn-only (batch 2): the shot count against target / 5 shots, within 15 %.
-                **(
-                    {
-                        "shotBudget": budget_report(
-                            direction, (run.get("brief") or {}).get("target_duration_sec")
-                        )
-                    }
-                    if settings.rc3_shot_budget_enabled
-                    else {}
-                ),
+                "shotBudget": budget_report(direction, (run.get("brief") or {}).get("target_duration_sec")),
                 # #1027 S1: the beat text each shot read; a later beat edit shows as a note. Only with #1027 on.
                 **({"shotBeats": rc3_direction.shot_beats(direction, run["script"])} if settings.rc3_per_shot_currency_enabled else {}),
             }

@@ -583,28 +583,14 @@ SCENE_SCRIPT = {"scenes": [{"scene_id": "S1", "beats": [{"beat_id": "B1", "actor
 SCENE_ENTRIES = [{"id": "ST1", "beatId": "B1", "itemId": "I_NOTE", "text": "가자", "source": "auto"}]
 
 
-def _with_scene_text(env, monkeypatch, enabled=True):
+def _with_scene_text(env, monkeypatch):
     env.runs.run.update({"script": SCENE_SCRIPT, "sceneText": SCENE_ENTRIES})
     env.runs.direction["direction"] = {"shots": [{"shot_id": "SH1", "primary_beat_ids": ["B1"]}]}
-    monkeypatch.setattr(handler.settings, "rc3_scene_text_enabled", enabled)
 
     async def fake_cards(project_id, texts):
         return [{"itemId": i, "text": t, "imageRef": "https://cdn/card.png"} for i, t in texts.items()]
 
     monkeypatch.setattr(handler, "upload_scene_cards", fake_cards)
-
-
-@pytest.mark.asyncio
-async def test_gate_off_frame_request_and_doc_are_unchanged_even_for_a_text_shot(env, monkeypatch):
-    _with_scene_text(env, monkeypatch, enabled=False)
-
-    await handler.process_rc3_frame("frame-1")
-
-    request, _ = env.provider.requests[0]
-    assert request.prompt == "Start.\n\nDraw it."
-    assert request.reference_labels == ["P1", "Alley"]
-    assert env.downloads == ["https://cdn/p1.png", "https://cdn/a.png"]
-    assert not {"sceneText", "sceneTextRefs", "sceneTextNoRoom"} & set(env.runs.frame)
 
 
 @pytest.mark.asyncio

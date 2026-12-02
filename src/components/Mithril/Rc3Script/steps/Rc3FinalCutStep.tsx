@@ -50,9 +50,6 @@ const CUT_NOTE_KEYS: Record<Rc3CutNote, TranslationKey> = {
   old_voice: 'rc3_cut_note_old_voice',
 };
 
-/** #1044 R1: no music controls, requests or preview unless this build has the flag on. */
-const musicFlagOn = () => process.env.NEXT_PUBLIC_RC3_MUSIC_ENABLED === 'true';
-
 /** Hand a finished cut to the browser, like A's timeline export (the same download route). */
 function downloadCut(cut: Rc3Cut) {
   if (!cut.videoKey) return;
@@ -361,9 +358,9 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, seriesI
     onCutUpdate: handleCutUpdate,
   });
 
-  const musicFlag = musicFlagOn();
+  // #1044: always offered since intent/1080-rc3-switches-are-too-many-to-set (no NEXT_PUBLIC_RC3_MUSIC_ENABLED).
   const music = plan.music;
-  const musicEnabled = musicFlag && !!music?.enabled;
+  const musicEnabled = !!music?.enabled;
   const planRef = useRef(plan);
   planRef.current = plan;
   // Tracks this tab asked for: when one lands it is picked (D8). A track that lands for an
@@ -403,9 +400,8 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, seriesI
     storyboardId: storyboard.id,
     planId: plan.id,
     onTrackUpdate: handleTrackUpdate,
-    enabled: musicFlag,
   });
-  const musicRunning = musicFlag && musicJobRunning;
+  const musicRunning = musicJobRunning;
   useEffect(() => {
     if (pendingTracks.length > 0) clearPendingTracks();
   }, [pendingTracks, clearPendingTracks]);
@@ -589,18 +585,16 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, seriesI
         </div>
       ) : (
         <>
-          {musicFlag && (
-            <Rc3MusicPanel
-              enabled={musicEnabled}
-              tracks={musicTracks}
-              pickedTrackId={music?.trackId ?? null}
-              running={musicJobRunning}
-              timelineSec={timelineSec}
-              onToggle={handleMusicToggle}
-              onNewTrack={() => void startTrack()}
-              onUse={(trackId) => void planMusic({ trackId })}
-            />
-          )}
+          <Rc3MusicPanel
+            enabled={musicEnabled}
+            tracks={musicTracks}
+            pickedTrackId={music?.trackId ?? null}
+            running={musicJobRunning}
+            timelineSec={timelineSec}
+            onToggle={handleMusicToggle}
+            onNewTrack={() => void startTrack()}
+            onUse={(trackId) => void planMusic({ trackId })}
+          />
           <ExportDialog
             open={dialogOpen}
             isExporting={submitting}

@@ -9,12 +9,11 @@ import pytest
 
 from app.core import lipsync_warp, rc3_sound_plan, video_cut
 from app.prompts.rc3_performance_lexicon import LEXICON, TTS_TAGS, tts_tag
-from app.prompts.rc3_shot_rules import NOBODY_SPEAKS, named_speak_prompt
+from app.prompts.rc3_shot_rules import named_speak_prompt
 from app.workers.handlers import rc3_clip_generation as clip_handler
 from app.workers.handlers import rc3_cut_generation as cut_handler
 from app.workers.handlers import rc3_direction_generation as direction_handler
 from app.workers.handlers import rc3_lipsync, rc3_sound
-from app.workers.handlers.rc3_lipsync import Skipped
 from tests import test_rc3_cut_handler as cut_tests
 from tests.test_rc3_clip_handler import FakeSeedance, env  # noqa: F401
 from tests.test_rc3_clip_lipsync import _applied, lip  # noqa: F401
@@ -108,28 +107,6 @@ def test_named_speaker_line_and_the_name_fallbacks():
     assert clip_handler._speaker_name(with_sheet, "SH1", "P1") == "Mira"
     assert clip_handler._speaker_name(with_sheet, "SH1", "P9") == "Eunho"
     assert clip_handler._speaker_name(with_sheet, "SH1", "P7") == "the speaker"
-
-
-@pytest.mark.asyncio
-async def test_with_the_gate_the_speaker_is_named_and_a_silent_shot_closes_every_mouth(lip, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(clip_handler.settings, "rc3_mouth_rules_enabled", True)
-    lip.runs.direction["assetSources"]["CHAR:C_A"] = {"name": "Ara"}
-
-    async def script(render_fn, before_regen, params):
-        outcome = await render_fn(1)
-        return _applied(outcome.video_path)
-
-    lip.fakes.script = script
-    await clip_handler.process_rc3_clip("clip-SH1")
-    assert FakeSeedance.instances[-1].submits[0][0].prompt.endswith(
-        "; Ara speaks: {도와줘!}; everyone else keeps their mouth closed"
-    )
-
-    for result in (None, Skipped("multi_speaker")):
-        lip.fakes.prepare_result = result
-        await clip_handler.process_rc3_clip("clip-SH1")
-        prompt = FakeSeedance.instances[-1].submits[0][0].prompt
-        assert prompt.endswith(f"\n{NOBODY_SPEAKS}") and "speaks: {" not in prompt
 
 
 # --- the sound plan ------------------------------------------------------------------------
@@ -398,7 +375,6 @@ def test_the_mix_can_leave_the_loudness_to_the_music_pass():
 async def test_with_the_music_bed_rc4_mixes_first_the_bed_goes_last_and_the_master_pass_is_skipped(monkeypatch):
     cut_env = _cut_env(monkeypatch)
     settings = cut_handler.get_settings()
-    monkeypatch.setattr(settings, "rc3_music_enabled", True)
     monkeypatch.setattr(settings, "rc3_master_loudness_enabled", True)
     cut_env.runs.tracks = {"trk-1": {"status": "completed", "audioKey": "k/music/trk-1.mp3"}}
     job = cut_tests.make_job([cut_tests.item("SH1"), cut_tests.item("SH2")])

@@ -288,7 +288,6 @@ def contracts(world, monkeypatch):
                               set_fidelity_contract=set_fidelity_contract)
     monkeypatch.setattr(fidelity, "get_rc3_run_service", lambda: service)
     monkeypatch.setattr(fidelity, "download_text_object", download)
-    monkeypatch.setattr(access.get_settings(), "rc3_workflow_contract_enabled", False)
     return calls
 
 
