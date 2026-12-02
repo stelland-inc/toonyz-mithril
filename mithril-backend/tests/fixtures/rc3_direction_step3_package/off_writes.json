@@ -1,0 +1,14 @@
+{
+  "_comment": "E-03 off: SHA-256 of the direction-doc writes of each 03 job (runConfig named, not compared), written on the base commit 2bb20bd6 before E-03 existed, by tests/test_rc3_direction_step3_package.py --write; never edit by hand.",
+  "writes": {
+    "package.oneFraming+budget": "cb5f9a7205c0c005bb10985cf0b12adab366a6709f4bdd4c423d8a1cf09a47c6",
+    "package.plain": "1532c547a4ef017c7bdb41955858889dcf783d9565663d7c04c68b2cc9819e75",
+    "package.reading": "cbe368900df5098a23ed3824b03289ab188915f1e82fdcf441246c58b52c2dc8",
+    "qa_s1.oneFraming+budget": "4a63ae10c3870b2d7d0a97962d6bbad1f9ee3d119cdba33fa22f0b288383131e",
+    "qa_s1.plain": "ac6a552f972cf3959da38b2d05c78d826867b53b8185251bc5684f6a74e07363",
+    "qa_s1.reading": "520077581039da8928e087846dbe4095f199fee89c4d901a0ed0419cafdcccec",
+    "qa_s1_long.oneFraming+budget": "4a63ae10c3870b2d7d0a97962d6bbad1f9ee3d119cdba33fa22f0b288383131e",
+    "qa_s1_long.plain": "ac6a552f972cf3959da38b2d05c78d826867b53b8185251bc5684f6a74e07363",
+    "qa_s1_long.reading": "520077581039da8928e087846dbe4095f199fee89c4d901a0ed0419cafdcccec"
+  }
+}
