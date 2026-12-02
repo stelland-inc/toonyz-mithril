@@ -49,10 +49,10 @@ class VideoJobRefused(Exception):
         super().__init__(REFUSED)
 
 
-def _cdn_host() -> str | None:
+def _cdn_host() -> str:
+    """The videos CDN host in lower case, or ``""`` when none is configured (then every source is refused)."""
     value = get_settings().cloudfront_domain.strip()
-    host = urlsplit(value if "://" in value else f"https://{value}").hostname
-    return host.lower() if host else None
+    return (urlsplit(value if "://" in value else f"https://{value}").hostname or "").lower()
 
 
 def source_key(url: object) -> str | None:
@@ -81,8 +81,12 @@ def source_key(url: object) -> str | None:
 
 
 def source_url(key: str) -> str:
-    """The address the server fetches for a checked key: the videos CDN, the key escaped once (S3 decodes it once)."""
-    return f"https://{_cdn_host()}/{quote(key, safe='/')}"
+    """The address the server fetches for a checked key: the videos CDN, the key escaped once (S3 decodes it once).
+    With no CDN host configured, nothing is built: refused (P4d-R1-L1), never a placeholder host."""
+    host = _cdn_host()
+    if not host:
+        raise VideoJobRefused()
+    return f"https://{host}/{quote(key, safe='/')}"
 
 
 async def may_use_key(user: CurrentUser, project_id: str, key: object) -> bool:

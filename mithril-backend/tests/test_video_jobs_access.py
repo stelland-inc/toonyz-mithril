@@ -178,6 +178,21 @@ def test_source_key_refuses_everything_without_a_configured_cdn(world, monkeypat
     monkeypatch.setattr(get_settings(), "cloudfront_domain", domain)
     assert vja.source_key(SOURCE) is None
     assert vja.source_key("https:///projects/p1/a.mp4") is None
+    assert vja.source_key("https://x/projects/p1/a.mp4") is None
+    assert vja.source_key("https://none/projects/p1/a.mp4") is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("domain", ["", "  ", "https://", "https:///x"])
+async def test_no_cdn_host_refuses_every_server_built_address(world, monkeypatch, domain):
+    """P4d-R1-L1: with no videos CDN host, no address is built (never a placeholder host), for any source."""
+    monkeypatch.setattr(get_settings(), "cloudfront_domain", domain)
+    with pytest.raises(vja.VideoJobRefused):
+        vja.source_url("seedance_1_mine.mp4")
+    with pytest.raises(vja.VideoJobRefused):
+        vja.restyle_source(RESTYLE["r1"], "p1")
+    with pytest.raises(vja.VideoJobRefused):
+        await vja.check_source(OWNER, "p1", SOURCE)
 
 
 def test_an_address_with_no_host_is_never_the_cdn(world, monkeypatch):
@@ -531,6 +546,23 @@ def assemble_job(**fields):
 async def test_the_assemble_worker_reads_nothing_for_a_job_its_user_may_not_read(world, monkeypatch, fields):
     state = new_state()
     worker_world(monkeypatch, assemble_worker, assemble_job(**fields), state, RESTYLE)
+
+    async def download(url, path):
+        state.downloads.append(url)
+
+    monkeypatch.setattr(assemble_worker, "_download_file", download)
+    result = await assemble_worker.process_video_assemble_generation("ja", "w1")
+    assert result["status"] == "failed" and state.downloads == []
+    final_refusal(state)
+
+
+@pytest.mark.asyncio
+async def test_the_assemble_worker_refuses_without_a_cdn_host_before_any_read(world, monkeypatch):
+    """P4d-R1-L1: an assemble job with no audio passes the route's checks; its worker must not build a segment address
+    on a placeholder host when no CDN host is configured."""
+    monkeypatch.setattr(get_settings(), "cloudfront_domain", "")
+    state = new_state()
+    worker_world(monkeypatch, assemble_worker, assemble_job(audio_url=None), state, RESTYLE)
 
     async def download(url, path):
         state.downloads.append(url)
