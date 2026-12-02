@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any, Literal
@@ -173,6 +174,20 @@ def load_case(directory: Path | str) -> Case:
     case.glossary_digest = glossary_digest(glossary)
     case.directory = directory
     return case
+
+
+def case_digest(directory: Path | str) -> str:
+    """SHA-256 over ``case.yaml``, ``source.txt`` and ``glossary.json``, each prefixed by its name (#1075 J4).
+
+    Any edit to the case, even whitespace, changes it, so a re-judge can tell that the case moved since the run.
+    """
+    directory = Path(directory)
+    h = hashlib.sha256()
+    for name in ("case.yaml", "source.txt", "glossary.json"):
+        h.update(name.encode("utf-8") + b"\0")
+        h.update((directory / name).read_bytes())
+        h.update(b"\0")
+    return h.hexdigest()
 
 
 def load_cases(
