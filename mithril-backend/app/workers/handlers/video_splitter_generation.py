@@ -20,6 +20,8 @@ import uuid
 
 import httpx
 
+from app.api.deps import CurrentUser
+from app.api.video_job_access import VideoJobRefused, check_source
 from app.config import get_settings
 from app.core.errors import VideoJobError, classify_exception
 from app.core.retry import RetryState
@@ -339,13 +341,22 @@ async def process_video_splitter_generation(
             if not s3_video_url:
                 raise VideoJobError.invalid_request("No source video URL provided")
 
+            # SR-14 (P0-4d): the job's user must still be allowed the project, and the video must be the one the job
+            # stored at submit, a key of the project on the videos CDN; it is fetched from the address built from
+            # that key. A refusal is final (lesson P4c-R2-L1).
+            try:
+                if s3_video_url != getattr(job, "source_video_url", None):
+                    raise VideoJobRefused()
+                source = await check_source(
+                    CurrentUser(uid=job.user_id or ""), job.project_id, job.source_video_url
+                )
+            except VideoJobRefused as refused:
+                raise VideoJobError.invalid_request(str(refused)) from None
+
             video_path = os.path.join(tmpdir, "source.mp4")
-            logger.info(
-                f"[VIDEO-SPLITTER-HANDLER] {job_id} - Downloading video from "
-                f"{s3_video_url[:80]}..."
-            )
+            logger.info(f"[VIDEO-SPLITTER-HANDLER] {job_id} - Downloading the source video")
             async with httpx.AsyncClient(timeout=300.0) as http:
-                resp = await http.get(s3_video_url)
+                resp = await http.get(source)
                 resp.raise_for_status()
                 await asyncio.to_thread(
                     lambda: open(video_path, "wb").write(resp.content)

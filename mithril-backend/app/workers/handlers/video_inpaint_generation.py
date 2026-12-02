@@ -4,6 +4,8 @@ import asyncio
 import logging
 from datetime import datetime, timezone
 
+from app.api.deps import CurrentUser
+from app.api.video_job_access import VideoJobRefused, check_project, check_source, gcs_upload_ok
 from app.config import get_settings
 from app.core.errors import ErrorCode, VideoJobError, classify_exception
 from app.core.retry import RetryState
@@ -115,13 +117,30 @@ async def _stage_submit(
     if not settings.gcs_output_bucket:
         raise VideoJobError.invalid_request("GCS_OUTPUT_BUCKET not configured")
 
+    # SR-15 (P0-4d): the job's user must still be allowed the project; the source video must be an upload derived for
+    # this project or a key of the project on the videos CDN (fetched from the address built from that key), and the
+    # mask such an upload, before any read or provider call. A refusal is final (lesson P4c-R2-L1).
+    source_url: str | None = None
+    try:
+        user = CurrentUser(uid=job.user_id or "")
+        await check_project(user, job.project_id)
+        if job.video_gcs_uri:
+            if not gcs_upload_ok(job.video_gcs_uri, job.project_id, "video"):
+                raise VideoJobRefused()
+        else:
+            source_url = await check_source(user, job.project_id, job.s3_video_url)
+        if not gcs_upload_ok(job.mask_gcs_uri, job.project_id, "mask"):
+            raise VideoJobRefused()
+    except VideoJobRefused as refused:
+        raise VideoJobError.invalid_request(str(refused)) from None
+
     # If the source video is an S3/CloudFront URL, download it and upload to GCS first
     video_gcs_uri = job.video_gcs_uri
     if not video_gcs_uri:
         if not settings.gcs_input_bucket:
             raise VideoJobError.invalid_request("GCS_INPUT_BUCKET not configured")
         try:
-            video_bytes = await vertex_inpaint.download_video_from_url(job.s3_video_url)  # type: ignore[arg-type]
+            video_bytes = await vertex_inpaint.download_video_from_url(source_url)  # type: ignore[arg-type]
         except Exception as e:
             raise classify_exception(e)
         blob_name = f"video-inpaint/{job.project_id}/video/{job.id}_source.mp4"

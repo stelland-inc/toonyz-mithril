@@ -14,8 +14,18 @@ import tempfile
 
 import httpx
 
+from app.api.deps import CurrentUser
+from app.api.video_job_access import (
+    MAX_RESTYLE_JOBS,
+    VideoJobRefused,
+    check_project,
+    check_restyle_job,
+    check_source,
+    restyle_ids_ok,
+    restyle_source,
+)
 from app.config import get_settings
-from app.core.errors import classify_exception
+from app.core.errors import VideoJobError, classify_exception
 from app.models.job import JobDocument, JobStatus
 from app.services.firestore import get_job_queue_service
 from app.services.s3 import upload_video
@@ -46,8 +56,9 @@ async def _check_cancellation(job_id: str) -> None:
 async def _wait_for_restyle_jobs(
     assemble_job_id: str,
     restyle_job_ids: list[str],
+    project_id: str,
 ) -> list[JobDocument]:
-    """Poll until all restyle jobs complete. Returns completed job docs."""
+    """Poll until all restyle jobs complete. Returns completed job docs, each a video_restyle job on ``project_id``."""
     svc = get_job_queue_service()
     terminal = {JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED}
     elapsed = 0.0
@@ -61,6 +72,8 @@ async def _wait_for_restyle_jobs(
             rjob = await svc.get_job(rjid)
             if rjob is None:
                 raise RuntimeError(f"Restyle job {rjid} not found in Firestore")
+            # SR-13 (P0-4d): only the project's own restyle jobs, on every read of their documents.
+            check_restyle_job(rjob, project_id)
             if rjob.status in {JobStatus.FAILED, JobStatus.CANCELLED}:
                 raise RuntimeError(
                     f"Restyle job {rjid} ended with status {rjob.status.value}"
@@ -141,8 +154,16 @@ async def process_video_assemble_generation(job_id: str, worker_id: str) -> dict
             raise ValueError("video_assemble job has no restyle_job_ids")
 
         audio_mode = job.audio_mode or "original"
-        audio_url = job.audio_url
         project_id = job.project_id
+
+        # SR-13 (P0-4d): the job's user must still be allowed the project, every restyle job ID must be well formed
+        # and the audio must be a key of the project on the videos CDN, before any read. The audio is fetched from
+        # the address built from the checked key, never from the stored string.
+        user = CurrentUser(uid=job.user_id or "")
+        if len(restyle_job_ids) > MAX_RESTYLE_JOBS or not restyle_ids_ok(restyle_job_ids):
+            raise VideoJobRefused()
+        await check_project(user, project_id)
+        audio_url = await check_source(user, project_id, job.audio_url) if job.audio_url else None
 
         logger.info(
             f"[VIDEO-ASSEMBLE-HANDLER] {job_id}: assembling {len(restyle_job_ids)} "
@@ -153,7 +174,7 @@ async def process_video_assemble_generation(job_id: str, worker_id: str) -> dict
         # 1. PREPARING: wait for child restyle jobs
         # ------------------------------------------------------------------ #
         await svc.update_job_status(job_id, JobStatus.PREPARING, progress=0.05)
-        restyle_jobs = await _wait_for_restyle_jobs(job_id, restyle_job_ids)
+        restyle_jobs = await _wait_for_restyle_jobs(job_id, restyle_job_ids, project_id)
 
         # Sort by shot (scene_index) then segment (clip_index) ascending
         restyle_jobs.sort(key=lambda j: (j.scene_index or 0, j.clip_index or 0))
@@ -167,14 +188,11 @@ async def process_video_assemble_generation(job_id: str, worker_id: str) -> dict
 
         segment_paths: list[str] = []
         for i, rjob in enumerate(restyle_jobs):
-            if not rjob.video_url:
-                raise RuntimeError(f"Restyle job {rjob.id} has no video_url")
+            # SR-13 (P0-4d): the segment's address is built from the restyle job's own file, not its stored URL.
+            segment_url = restyle_source(rjob, project_id)
             raw_path = os.path.join(tmpdir, f"raw_{i:03d}.mp4")
-            logger.info(
-                f"[VIDEO-ASSEMBLE-HANDLER] {job_id}: downloading segment {i} "
-                f"from {rjob.video_url[:80]}"
-            )
-            await _download_file(rjob.video_url, raw_path)
+            logger.info(f"[VIDEO-ASSEMBLE-HANDLER] {job_id}: downloading segment {i}")
+            await _download_file(segment_url, raw_path)
             segment_paths.append(raw_path)
 
             progress = 0.1 + (i + 1) / len(restyle_jobs) * 0.3
@@ -231,10 +249,7 @@ async def process_video_assemble_generation(job_id: str, worker_id: str) -> dict
         if audio_mode == "original" and audio_url:
             # Route A: mux extracted original audio onto the concat video
             audio_path = os.path.join(tmpdir, "original_audio")
-            logger.info(
-                f"[VIDEO-ASSEMBLE-HANDLER] {job_id}: downloading original audio "
-                f"from {audio_url[:80]}"
-            )
+            logger.info(f"[VIDEO-ASSEMBLE-HANDLER] {job_id}: downloading original audio")
             await _download_file(audio_url, audio_path)
             await _run_ffmpeg(
                 [
@@ -289,7 +304,8 @@ async def process_video_assemble_generation(job_id: str, worker_id: str) -> dict
 
     except Exception as exc:
         logger.exception(f"[VIDEO-ASSEMBLE-HANDLER] {job_id}: failed — {exc}")
-        err = classify_exception(exc)
+        # A refusal is final: the same job is refused again before any read (lesson P4c-R2-L1).
+        err = VideoJobError.invalid_request(str(exc)) if isinstance(exc, VideoJobRefused) else classify_exception(exc)
         await svc.update_job_status(
             job_id,
             JobStatus.FAILED,
