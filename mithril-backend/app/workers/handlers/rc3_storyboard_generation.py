@@ -39,10 +39,8 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 
-def _scene_texts(cfg: Any, run: dict[str, Any], direction_doc: dict[str, Any]) -> dict[str, dict[str, str]] | None:
-    """#1037 D9: each shot's on-screen texts now; ``None`` (no comparison) with the gate off."""
-    if not cfg.rc3_scene_text_enabled:
-        return None
+def _scene_texts(run: dict[str, Any], direction_doc: dict[str, Any]) -> dict[str, dict[str, str]]:
+    """#1037 D9: each shot's on-screen texts now."""
     return rc3_scene_text.texts_by_shot(
         direction_doc.get("direction") or {}, run.get("sceneText"), run.get("script"), run.get("sourceItemRefs")
     )
@@ -280,7 +278,7 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                             "storyboardDigest": rc3_storyboard.storyboard_digest(storyboard),
                         },
                         await live_asset_sources(runs, project_id, direction_doc),
-                        scene_texts=_scene_texts(settings, run, direction_doc),
+                        scene_texts=_scene_texts(run, direction_doc),
                     )
                 except Exception:
                     logger.warning(f"[RC3-STORYBOARD] {job_id} carry-over failed", exc_info=True)

@@ -3,9 +3,8 @@
 The page used to write ``approval`` straight into Firestore, with Approve enabled while check errors
 remained; the backend re-checked the script one stage later and never re-checked the direction.
 Approving now goes through these routes: the rule in ``app.core.rc3_workflow`` is applied to the
-document as it is now, inside a transaction. With ``RC3_WORKFLOW_CONTRACT_ENABLED`` check errors
-block, unless every one may be overridden and the PD gives a reason; without it the rule is the one
-the page applied (ready, current digest). A direction's approval also checks its sheets, by the rule
+document as it is now, inside a transaction. Check errors block, unless every one may be overridden
+and the PD gives a reason. A direction's approval also checks its sheets, by the rule
 every later step applies (S3-007 R-M1): a changed sheet refuses it, and so do sheets that cannot be read.
 """
 
@@ -110,13 +109,12 @@ async def approve_rc3_script(request: Rc3ScriptApprovalRequest, user: Authentica
         source, why = await firestore_service._script_source_match(request.project_id, run)
         if source == sv.OUTDATED:
             raise _refused(_outdated_script(why))
-    strict = get_settings().rc3_workflow_contract_enabled
     approver = {"id": user.uid, "name": request.approver_name}
     try:
         approval = await service.write_approval(
             service.run_ref(request.project_id, request.run_id),
             lambda run: rc3_workflow.approve_script(
-                run, request.script_digest, approver, strict=strict, reason=request.reason
+                run, request.script_digest, approver, strict=True, reason=request.reason
             ),
         )
     except ApprovalRefusedError as refused:
@@ -149,7 +147,6 @@ async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: Auth
     """Approve a direction."""
     await require_project_decider(request.project_id, user)
     service = get_rc3_run_service()
-    strict = get_settings().rc3_workflow_contract_enabled
     approver = {"id": user.uid, "name": request.approver_name}
     run = await service.get_run(request.project_id, request.run_id)
     if run is None:
@@ -160,16 +157,12 @@ async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: Auth
     except Exception as error:  # noqa: BLE001 - S3-007 R-M1: the sheet check needs the direction; fail closed
         logger.warning(f"[RC3-APPROVAL] direction {request.direction_id} could not be read", exc_info=True)
         raise _refused(rc3_workflow.sheets_unreadable_refusal()) from error
-    if not strict and rc3_workflow.is_v4(current):
-        # RC4 SA-P4 P4-D-2 (owner decision K-7): a v4 direction is decided by its owner or an admin and approved strictly
-        # (approve_direction, inside the transaction), whatever the workflow-contract setting is now.
-        await require_project_decider(request.project_id, user, always=True)
     changed = await _changed_sheets_for_approval(service, request.project_id, current)
     try:
         approval = await service.write_approval(
             service.direction_ref(request.project_id, request.run_id, request.direction_id),
             lambda doc: rc3_workflow.approve_direction(
-                doc, request.direction_digest, approver, strict=strict,
+                doc, request.direction_digest, approver, strict=True,
                 script_current=rc3_script.direction_is_current(run, doc), reason=request.reason,
                 changed_sheets=changed or [], sheets_unreadable=changed is None,
             ),
@@ -348,7 +341,8 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
     return {
         "qualityProfile": settings.rc3_quality_profile,
         "reviewOverride": settings.rc3_review_override_enabled,
-        "workflowContract": settings.rc3_workflow_contract_enabled,
+        # Always on since intent/1080-rc3-switches-are-too-many-to-set; still sent so an older page reads the same value.
+        "workflowContract": True,
         "exportContract": settings.rc3_export_contract_enabled,
         "providerReadiness": settings.rc3_provider_readiness_enabled,
         "fidelityContract": settings.rc3_fidelity_contract_enabled,
@@ -371,13 +365,13 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         "progress": settings.rc3_progress_enabled,
         "seriesAssets": settings.rc3_series_assets_enabled,
         # #1071: a sheet redraw after a text change edits the current picture.
-        "sheetEditRedraw": settings.rc3_sheet_edit_redraw_enabled,
+        "sheetEditRedraw": True,
         "voiceDelivery": settings.rc3_voice_delivery_enabled,
         "stateReview": _state_review_config(settings),
         # #1059: the advisory meaning review beside the script approval.
-        "semanticReview": settings.rc3_semantic_review_enabled,
+        "semanticReview": True,
         # #1072: the script editor offers correction-category chips.
-        "correctionSignals": settings.rc3_correction_signals_enabled,
+        "correctionSignals": True,
         # R-1: the storyboard offers "redraw from here, in order" only where frames are drawn in order.
         "sequentialKeyframes": settings.rc3_sequential_keyframes_enabled,
         # R-2: a redraw is sent its neighbours, so the page holds a redraw while a neighbour is being drawn.
@@ -393,9 +387,8 @@ def clip_cost(settings: Any) -> dict[str, Any]:
     ``usdPerSec`` is the per-second rate the budget reserves for a Seedance render. A shot with a lip-synced line
     takes up to ``dialogueRenders`` renders (the first, the regenerations, and the closed-mouth render when that
     fallback is on). Voice is ``ttsUsdPerChar`` per character of a new take and ``sttUsdPerHour`` for the checks."""
-    lipsync = bool(settings.rc3_dialogue_lipsync_enabled)
-    renders = 1 + (settings.lipsync_max_regenerations if lipsync else 0)
-    if lipsync and settings.rc3_closed_mouth_fallback_enabled:
+    renders = 1 + settings.lipsync_max_regenerations
+    if settings.rc3_closed_mouth_fallback_enabled:
         renders += 1
     return {
         "usdPerSec": settings.rc3_clip_reserve_usd_per_sec,

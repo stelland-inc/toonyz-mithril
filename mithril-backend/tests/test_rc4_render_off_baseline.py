@@ -28,7 +28,9 @@ from app.core import rc3_identity
 
 GOLDEN = Path(__file__).parent / "fixtures" / "rc4_render_off_baseline.json"
 WRITE = os.environ.get("RC4_RENDER_BASELINE_WRITE")
-BASE = "c4f2d27a"
+# Re-recorded on 2026-12-02 for intent/1080-rc3-switches-are-too-many-to-set: one framing and native audio are always on, so
+# every clip submit gained their lines. The keyframe requests are still the base's, byte for byte.
+BASE = "c4f2d27a+rc3-switches-are-too-many-to-set"
 STREAM_C = ("rc4_hidden_face_rules_enabled", "rc4_rc3_reference_roles_enabled", "rc4_clip_keyframe_refs_enabled",
             "rc4_request_record_enabled")
 FRAMES = list(itertools.product([False, True], repeat=5))

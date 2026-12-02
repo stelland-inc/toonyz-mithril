@@ -62,7 +62,6 @@ def native(lip, monkeypatch):  # noqa: F811
     lip.heard = []   # per transcribe call
     lip.found = SINGLE
     lip.media = MediaStub()
-    monkeypatch.setattr(handler.settings, "rc3_native_audio_enabled", True)
     monkeypatch.setattr(handler.rc3_dialogue, "shot_lines", lambda *a, **k: lip.found)
     monkeypatch.setattr(handler, "FfmpegMedia", lambda: lip.media)
 
@@ -86,28 +85,11 @@ def native(lip, monkeypatch):  # noqa: F811
 # --- gate -----------------------------------------------------------------------------------
 
 
-@pytest.mark.asyncio
-async def test_gate_off_submit_json_and_clip_doc_are_unchanged(lip):  # noqa: F811
-    async def script(render_fn, before_regen, params):
-        return _applied((await render_fn(1)).video_path)
-
-    lip.fakes.script = script
-    await handler.process_rc3_clip("clip-SH1")
-
-    request, _ = FakeSeedance.instances[0].submits[0]
-    assert request.reference_audio_urls == [] and "Sound:" not in request.prompt
-    stored = next(v for k, v in lip.json.items() if k.endswith("clip-SH1.json"))
-    assert "reference_audio_urls" not in stored["submit"]
-    clip = lip.runs.clips["SH1"]
-    assert not any(k in clip for k in ("audioSource", "nativeReason", "referenceAudio"))
-
-
 # --- every path is Seedance's own audio ---------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_native_works_without_the_lipsync_gate_and_never_warps_or_muxes(native, monkeypatch):
-    monkeypatch.setattr(handler.settings, "rc3_dialogue_lipsync_enabled", False)
+async def test_native_never_warps_or_muxes(native, monkeypatch):
     native.heard = [_words("도와줘")]
     await handler.process_rc3_clip("clip-SH1")
 
@@ -167,7 +149,9 @@ async def test_no_dialogue_keeps_whatever_sound_seedance_made(native):
 
 
 @pytest.mark.asyncio
-async def test_a_redo_without_native_audio_clears_the_old_audio_fields(lip):  # noqa: F811
+async def test_a_silent_redo_clears_the_old_audio_fields(lip):  # noqa: F811
+    """Native audio is always on; only a silent draft renders without it."""
+    lip.runs.plan = {**lip.runs.plan, "audioMode": "silent_draft"}
     lip.runs.clips["SH1"] = {
         "shotId": "SH1", "order": 0, "status": "failed",
         "audioSource": "native", "nativeReason": None, "referenceAudio": [{"speaker": "x"}],

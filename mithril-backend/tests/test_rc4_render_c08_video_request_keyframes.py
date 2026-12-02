@@ -37,6 +37,9 @@ except ImportError:  # the base commit, where only the off snapshot (written the
 SWITCH = "rc4_video_request_keyframes_enabled"
 GOLDEN = pathlib.Path(__file__).parent / "fixtures" / "rc4_c08_video_request_off_baseline.json"
 WRITE = os.environ.get("RC4_C08_BASELINE_WRITE")
+# Re-recorded on 2026-12-02 for intent/1080-rc3-switches-are-too-many-to-set: the shot budget is always on, so 06 gets the
+# budget's request durations.
+C08_BASE = "c4f2d27a+rc3-switches-are-too-many-to-set"
 SCENARIOS = [(n, r) for n in (False, True) for r in (False, True)]
 OUT: dict[str, str] = {}
 
@@ -202,10 +205,10 @@ def test_zz_the_off_baseline_covers_every_scenario():
     keys = {f"06 n{n:d} r{r:d}" for n, r in SCENARIOS}
     if WRITE:
         assert set(OUT) == keys
-        pathlib.Path(WRITE).write_text(json.dumps({"base": "c4f2d27a", "requests": OUT}, indent=1, sort_keys=True) + "\n")
+        pathlib.Path(WRITE).write_text(json.dumps({"base": C08_BASE, "requests": OUT}, indent=1, sort_keys=True) + "\n")
         return
     golden = json.loads(GOLDEN.read_text())
-    assert golden["base"] == "c4f2d27a" and set(golden["requests"]) == keys
+    assert golden["base"] == C08_BASE and set(golden["requests"]) == keys
 
 
 @pytest.mark.asyncio

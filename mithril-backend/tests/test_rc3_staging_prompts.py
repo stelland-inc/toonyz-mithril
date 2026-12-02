@@ -52,7 +52,6 @@ async def test_frame_has_no_block_when_the_graph_is_stale_or_the_gate_is_off(env
 async def test_clip_prompt_carries_the_block_before_the_one_shot_line(monkeypatch):
     state = clip_tests.env.__wrapped__(monkeypatch)
     monkeypatch.setattr(clip_handler.settings, "rc3_scene_graph_enabled", True)
-    monkeypatch.setattr(clip_handler.settings, "rc3_one_framing_enabled", True)
     _with_graph(state.runs.direction, shot_ids=("SH1", "SH2", "SH3"))
 
     await clip_handler.process_rc3_clip("clip-SH1")

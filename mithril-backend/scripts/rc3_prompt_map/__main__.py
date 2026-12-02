@@ -66,7 +66,6 @@ EXPECTED_GATE_DEFAULTS = {
     "id_converter_tag_only_enabled": True,
     "id_converter_glossary_source_facts_enabled": False,
     "id_converter_place_tags_enabled": False,
-    "rc3_semantic_review_enabled": False,
 }
 
 # Markers whose value is HTML, not text to escape.

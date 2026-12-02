@@ -72,10 +72,8 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 
-def _scene_texts(cfg: Any, run: dict[str, Any], direction_doc: dict[str, Any]) -> dict[str, dict[str, str]] | None:
-    """#1037 D9: each shot's on-screen texts now; ``None`` (no comparison) with the gate off."""
-    if not cfg.rc3_scene_text_enabled:
-        return None
+def _scene_texts(run: dict[str, Any], direction_doc: dict[str, Any]) -> dict[str, dict[str, str]]:
+    """#1037 D9: each shot's on-screen texts now."""
     return rc3_scene_text.texts_by_shot(
         direction_doc.get("direction") or {}, run.get("sceneText"), run.get("script"), run.get("sourceItemRefs")
     )
@@ -244,7 +242,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
         planner = settings.rc3_duration_planner_enabled
         durations = (
             rc3_duration.DURATIONS if planner
-            else BUDGET_REQUEST_DURATIONS_SEC if settings.rc3_shot_budget_enabled else None
+            else BUDGET_REQUEST_DURATIONS_SEC
         )
         brief = rc3_video.brief_overlay(
             run.get("brief"), plan_doc.get("budgetUsd") or 0, durations
@@ -272,7 +270,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
         measured: dict[str, dict[str, Any]] = {}
         # E2E 2026-11-18 (L-3): a silent draft voices no line, so it measures none and pays no TTS for it.
         silent = plan_doc.get("audioMode") == "silent_draft"
-        measuring = settings.rc3_speech_timing_enabled and settings.rc3_dialogue_lipsync_enabled and not silent
+        measuring = settings.rc3_speech_timing_enabled and not silent
         if measuring and not voice_errors:
             # Batch 10: synthesize and measure each line first, then fit its shot to it.
             async def book_tts(characters: int) -> None:
@@ -308,8 +306,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
         dialogue_measured: dict[str, rc3_lipsync.Measure] = {}
         dialogue_minimum: dict[str, int] = {}
         if (
-            settings.rc3_dialogue_lipsync_enabled
-            and not silent
+            not silent
             and not measuring
             and not planner
             and not rc3_lipsync.rc4_audio()
@@ -350,7 +347,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
         if planner:
             # Audit P1.5: speech first, then one solve for every shot within tolerance of the target.
             # E2E 2026-11-18 (L-1): a voiced plan sizes each dialogue shot so its clip can lip-sync the line.
-            lipsync_stretch = settings.lipsync_stretch_max if settings.rc3_dialogue_lipsync_enabled and not silent else None
+            lipsync_stretch = settings.lipsync_stretch_max if not silent else None
             duration = rc3_duration.solve(
                 rc3_duration.needs(
                     direction, script, measured, rc3_video.shot_shares(script, direction), stretch_max=lipsync_stretch
@@ -411,7 +408,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
         # Warn-only (batch 2): the plan runs more than 15 % over the target.
         plan_warnings = (
             ["OVER_TARGET"]
-            if settings.rc3_shot_budget_enabled and not planner
+            if not planner
             and over_target(total_sec, brief.get("target_duration_sec"))
             else []
         ) + speech_warnings
@@ -559,7 +556,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
             carried = [] if not settings.rc3_per_shot_currency_enabled else await carry_clips(
                 runs, project_id, run_id, direction_id, storyboard_id, job_id,
                 {**plan_doc, "plan": plan, "generation": reply["payload"]}, run, direction_doc, frames, sources,
-                scene_texts=_scene_texts(settings, run, direction_doc),
+                scene_texts=_scene_texts(run, direction_doc),
             )
         except Exception:
             logger.warning(f"[RC3-VIDEO] {job_id} carry-over failed", exc_info=True)

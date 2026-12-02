@@ -23,7 +23,6 @@ from fastapi.testclient import TestClient
 
 from app.api import deps
 from app.api.routes import rc3_clip_jobs as clip_route
-from app.core import rc3_dialogue
 from app.core import rc3_scene_graph as sg
 from app.core import rc3_state_v2 as v2
 from app.models.job import JobStatus, JobType
@@ -41,7 +40,7 @@ from tests.test_rc3_state_v2_readers_b2 import _passthrough
 
 APPROVED = "The verified scene state of this shot could not be read, so nothing was rendered: "
 FLAGS = ("rc3_identity_assets_enabled", "rc3_scene_graph_enabled", "rc3_performance_enabled",
-         "rc3_voice_performance_enabled", "rc3_voice_delivery_enabled", "rc3_dialogue_lipsync_enabled",
+         "rc3_voice_performance_enabled", "rc3_voice_delivery_enabled",
          "rc3_mouth_rules_enabled", "rc3_dialogue_director_enabled", "rc3_visual_qa_enabled",
          "rc3_relationships_enabled", "rc3_voice_identity_enabled", "rc3_provider_readiness_enabled",
          "rc3_first_frame_mode_enabled", "rc3_throughput_enabled", "rc3_clip_reuse_enabled", "rc3_audio_qa_enabled",
@@ -61,9 +60,8 @@ SITES = {
     "identity names": (("rc3_identity_assets_enabled",), "names_for_shot"),
     "early staging": (("rc3_scene_graph_enabled",), "compile_staging"),
     "early performance": (("rc3_scene_graph_enabled", "rc3_performance_enabled"), "compile_performance"),
-    "early names": (("rc3_dialogue_lipsync_enabled", "rc3_mouth_rules_enabled"), "names_for_shot"),
-    "line_delivery in prepare": (("rc3_dialogue_lipsync_enabled", "rc3_scene_graph_enabled", "rc3_performance_enabled",
-                                  "rc3_voice_performance_enabled"), "condition_of"),
+    "early names": (("rc3_mouth_rules_enabled",), "names_for_shot"),
+    # "line_delivery in prepare" went with the ElevenLabs line: native audio is always on and prepares none.
 }
 DELIVERY = ("rc3_scene_graph_enabled", "rc3_performance_enabled", "rc3_voice_performance_enabled")
 SHOTS = {"SH1": "SH010", "SH2": "SH011", "SH3": "SH012"}
@@ -227,11 +225,9 @@ async def test_a_stamped_state_the_clip_cannot_read_stops_it_before_anything_is_
     _on(monkeypatch, *flags)
     if site == "identity names":
         monkeypatch.setattr(handler.rc3_shot_spec, "build", lambda *a, **k: {"visibleCast": []})
-    if site in ("early performance", "line_delivery in prepare"):
+    if site == "early performance":
         # Each earlier read is stubbed so the read under test is the first stamped one.
         monkeypatch.setattr(sg, "staging_for_shot", lambda *a, **k: "STAGING (stub)")
-    if site == "line_delivery in prepare":
-        monkeypatch.setattr(sg, "performance_for_shot", lambda *a, **k: None)
     stamped.use(case, performances=site == "early performance")
 
     result = await handler.process_rc3_clip("clip-SH010")
@@ -248,7 +244,7 @@ async def test_a_stamped_state_the_clip_cannot_read_stops_it_before_anything_is_
 async def test_the_stamped_reads_come_before_the_identity_crops_and_the_lines_tts(stamped, monkeypatch, case, site):
     """QPC3-5: with lipsync and identity on and the identity reads passing, the STAGING or PERFORMANCE read fails before
     the identity crops and the line's TTS. Read where it used to be, after ``prepare``, both would be paid first."""
-    _on(monkeypatch, "rc3_dialogue_lipsync_enabled", "rc3_identity_assets_enabled", *SITES[site][0])
+    _on(monkeypatch, "rc3_identity_assets_enabled", *SITES[site][0])
     monkeypatch.setattr(handler.rc3_shot_spec, "build", lambda *a, **k: {"visibleCast": []})
     monkeypatch.setattr(sg, "names_for_shot", lambda *a, **k: {})
     if site == "early performance":
@@ -297,22 +293,20 @@ async def test_a_subclass_is_the_same_failure_and_it_is_logged_at_error(stamped,
 
 
 @pytest.mark.asyncio
-async def test_the_early_names_read_waits_for_lipsync_and_mouth_rules(stamped, monkeypatch):
-    """QPC3-6: with only one of the two settings, the names are not read before the clip (the stub would raise)."""
+async def test_the_early_names_read_waits_for_mouth_rules(stamped, monkeypatch):
+    """QPC3-6: without mouth rules, the names are not read before the clip (the stub would raise). Lip-sync is always
+    on since intent/1080-rc3-switches-are-too-many-to-set."""
     def boom(*a, **k):
-        raise AssertionError("names read without lipsync and mouth rules")
+        raise AssertionError("names read without mouth rules")
 
     async def no_dialogue(**kwargs):
         return None
     monkeypatch.setattr(sg, "names_for_shot", boom)
     monkeypatch.setattr(handler.rc3_lipsync, "prepare", no_dialogue)
-    for flag in ("rc3_dialogue_lipsync_enabled", "rc3_mouth_rules_enabled"):
-        monkeypatch.setattr(handler.settings, flag, True)
-        monkeypatch.setattr(handler.settings, {"rc3_dialogue_lipsync_enabled": "rc3_mouth_rules_enabled",
-                                               "rc3_mouth_rules_enabled": "rc3_dialogue_lipsync_enabled"}[flag], False)
-        stamped.runs.clips["SH010"] = {"shotId": "SH010", "order": 0, "status": "queued"}
-        result = await handler.process_rc3_clip("clip-SH010")
-        assert result["status"] == "completed", stamped.runs.clips["SH010"].get("error")
+    monkeypatch.setattr(handler.settings, "rc3_mouth_rules_enabled", False)
+    stamped.runs.clips["SH010"] = {"shotId": "SH010", "order": 0, "status": "queued"}
+    result = await handler.process_rc3_clip("clip-SH010")
+    assert result["status"] == "completed", stamped.runs.clips["SH010"].get("error")
 
 
 # --- lipsync: line_delivery and its three callers ---------------------------------------------------------------
@@ -593,34 +587,6 @@ async def test_any_other_re_voice_failure_keeps_its_code(stamped, monkeypatch):
 
 
 # --- after the render: the job's other lines (QPC3-4) ------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_a_stamped_failure_while_laying_lines_keeps_the_rendered_clip(stamped, monkeypatch):
-    """An unstamped direction whose laid line's delivery read fails as a stamped state would: the render is kept, the
-    layers are left out with the standard message, no layer TTS is paid and Seedance is booked once."""
-    _on(monkeypatch, "rc3_dialogue_lipsync_enabled", "rc3_dialogue_director_enabled", *DELIVERY)
-    layer = {"lineId": "L2", "speaker": HOST, "text": "Again.", "shotId": "SH010", "interrupts": False}
-
-    async def prepare(**kwargs):
-        return rc3_lipsync.Skipped(rc3_dialogue.LAYERED, layers=[layer])
-    monkeypatch.setattr(handler.rc3_lipsync, "prepare", prepare)
-
-    def raises(*a, **k):
-        raise sg.StampedGraphError("condition_of: a ROOM_UNAVAILABLE scene has no verified shot states")
-    monkeypatch.setattr(sg, "condition_of", raises)
-
-    result = await handler.process_rc3_clip("clip-SH010")
-
-    clip = stamped.runs.clips["SH010"]
-    assert result["status"] == "completed" and clip["status"] == "done"
-    assert clip["dialogueLayers"] == {
-        "mode": "closed_mouth", "placed": [], "overflow": [],
-        "error": f"{APPROVED}condition_of: a ROOM_UNAVAILABLE scene has no verified shot states"}
-    assert stamped.tts == [] and stamped.failed == []
-    assert [r["provider_id"] for r in stamped.credits.rows] == ["seedance"]
-    assert sum(len(seedance.submits) for seedance in FakeSeedance.instances) == 1
-    assert stamped.queue.statuses[-1] == JobStatus.COMPLETED
 
 
 # --- the clip status endpoint -------------------------------------------------------------------------------------

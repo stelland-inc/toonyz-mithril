@@ -22,7 +22,6 @@ from app.api.routes import rc3_approvals, rc3_blocking as route
 from app.config import Settings
 from app.core import app_environment, rc3_profiles
 from app.core import rc3_scene_graph as sg
-from app.core.app_environment import SANDBOX_SWITCHES
 from app.prompts.registry import ALL_PROMPT_TEMPLATES
 from app.workers import worker_startup
 from tests import rc3_blocking_support as t
@@ -83,7 +82,7 @@ def server(monkeypatch):
         return t.ROOMS
 
     def start(settings: Settings) -> TestClient:
-        for module in (deps, rc3_access, rc3_approvals, worker_startup):
+        for module in (deps, rc3_approvals, worker_startup):
             monkeypatch.setattr(module, "get_settings", lambda: settings)
         monkeypatch.setattr(deps, "settings", settings)  # the internal secret is read from here
         monkeypatch.setattr(route, "get_rc3_run_service", lambda: runs)
@@ -184,13 +183,6 @@ def test_reading_it_changes_nothing_stored_and_registers_no_reader(environment, 
     monkeypatch.setattr(route, "get_rc3_run_service", lambda: runs)
     assert client.get(URL, headers=OWNER).status_code == 200
     assert (runs.direction, runs.script) == before and sg._V2_READERS == {}
-
-
-@pytest.mark.parametrize("environment, on", [("sandbox", True), ("staging", False), ("production", False)])
-@pytest.mark.parametrize("profile", PROFILES)
-def test_the_paid_step_4_features_keep_their_own_decision(environment, on, profile):
-    settings = _settings(environment, rc3_quality_profile=profile)
-    assert [getattr(settings, name) for name in SANDBOX_SWITCHES] == [on, on]
 
 
 def test_the_staging_prompt_rules_are_not_here():

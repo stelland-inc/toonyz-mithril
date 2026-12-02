@@ -43,20 +43,12 @@ function backendReturns(data: unknown, ok = true, statusCode = 200) {
 
 beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_RC3_ENABLED", "true");
-  vi.stubEnv("NEXT_PUBLIC_RC3_MUSIC_ENABLED", "true");
   mockGetCurrentSession.mockReset();
   mockFetch.mockReset();
   vi.stubGlobal("fetch", mockFetch);
 });
 
 describe("RC3 music proxies: gate and session", () => {
-  it("submit is 404 and calls nothing while the music flag is off (R1)", async () => {
-    vi.stubEnv("NEXT_PUBLIC_RC3_MUSIC_ENABLED", "false");
-    mockGetCurrentSession.mockResolvedValue(ADMIN);
-    expect((await submit(post("/s", BODY))).status).toBe(404);
-    expect(mockFetch).not.toHaveBeenCalled();
-  });
-
   const calls: Array<[string, () => Promise<Response>]> = [
     ["submit", () => submit(post("/s", BODY))],
     ["status", () => status(new NextRequest("http://localhost/s?jobId=j1", { method: "GET" }))],

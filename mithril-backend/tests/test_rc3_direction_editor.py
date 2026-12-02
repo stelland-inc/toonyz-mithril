@@ -10,7 +10,6 @@ import json
 import pytest
 from jsonschema import Draft202012Validator
 
-from app.config import Settings, get_settings
 from app.core import rc3_direction, rc3_direction_editor as editor, rc3_direction_reading as reading_core, rc3_script
 from app.prompts import rc3_templates as templates
 from app.prompts.rc3 import contracts
@@ -150,15 +149,6 @@ def test_the_edit_is_kept_only_when_it_breaks_nothing(edited, draft_errors, edit
 # --------------------------------------------------------------------------- settings and the mark
 
 
-def test_the_switch_is_off_by_default_independent_of_the_reading_and_needs_its_prerequisites():
-    assert Settings.model_fields["rc3_direction_editor_enabled"].default is False
-    with pytest.raises(ValueError, match="rc3_direction_editor_enabled needs"):
-        Settings(rc3_direction_editor_enabled=True)
-    on = Settings(rc3_direction_editor_enabled=True, rc3_one_framing_enabled=True, rc3_shot_budget_enabled=True,
-                  rc3_workflow_contract_enabled=True)
-    assert on.rc3_direction_editor_enabled and not on.rc3_direction_reading_enabled
-
-
 def test_the_mark_is_a_positive_version_and_turns_the_shot_rules_on():
     assert editor.mark() == {"directionEditor": EDITOR_VERSION} and editor.is_marked(editor.mark())
     for doc in (None, {}, {"directionEditor": 0}, {"directionEditor": True}, {"directionEditor": "1"}):
@@ -167,13 +157,12 @@ def test_the_mark_is_a_positive_version_and_turns_the_shot_rules_on():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("on", [False, True])
-async def test_a_direction_is_marked_for_the_editor_only_when_made_with_the_switch_on(monkeypatch, on):
-    monkeypatch.setattr(get_settings(), "rc3_direction_editor_enabled", on)
+async def test_every_new_direction_is_marked_for_the_editor_and_the_reading(monkeypatch):
+    """Always on since intent/1080-rc3-switches-are-too-many-to-set."""
     service, runs, _ = _service(monkeypatch, _approved_run())
     await service.create_rc3_direction_job(REQUEST, "u1")
     data = runs.created[0][3]
-    assert ("directionEditor" in data) is on and "directionReading" not in data
+    assert data["directionEditor"] == EDITOR_VERSION and data["directionReading"] == READING_VERSION
 
 
 # --------------------------------------------------------------------------- the worker
@@ -309,8 +298,6 @@ async def test_a_blocked_draft_is_never_edited(env):  # noqa: F811
 @pytest.mark.asyncio
 async def test_an_edit_of_a_direction_the_editor_made_gets_the_shot_rules(edit_env, monkeypatch):  # noqa: F811
     from fastapi import HTTPException
-
-    monkeypatch.setattr(get_settings(), "rc3_workflow_contract_enabled", True)
     edit_env.doc["directionEditor"] = EDITOR_VERSION
     edit_env.run["brief"] = {"text_policy": {"overlays": [], "scene_text": []}}
     with pytest.raises(HTTPException) as exc:

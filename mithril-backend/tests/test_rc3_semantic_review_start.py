@@ -21,9 +21,11 @@ FIXTURE = Path(__file__).parent / "fixtures" / "rc3_script_writes_before_1059.js
 
 
 def recorded(env):
-    """What the script job wrote, without the clock reading and the prompt versions (a PD edit moves those)."""
+    """What the script job wrote, without the clock reading and the prompt versions (a PD edit moves those), and
+    without ``sceneText``, which #1037 writes on every ready run since intent/1080-rc3-switches-are-too-many-to-set."""
     writes = json.loads(json.dumps(env.runs.writes, ensure_ascii=False))
     for fields in writes:
+        fields.pop("sceneText", None)
         for call in fields.get("calls", []):
             call.pop("latencyMs", None)
             call.pop("promptVersion", None)
@@ -75,7 +77,6 @@ def auto(monkeypatch):
         return state.decision
 
     settings = review.get_settings()
-    monkeypatch.setattr(settings, "rc3_semantic_review_enabled", True)
     monkeypatch.setattr(settings, "credit_limit_enabled", False)
     monkeypatch.setattr(review, "get_rc3_run_service", lambda: runs)
     monkeypatch.setattr(review, "get_job_queue_service", lambda: queue)
@@ -93,14 +94,6 @@ def _script_is_ready(env, result):
     assert result["status"] == "completed" and result["run_status"] == "ready"
     assert env.runs.doc["status"] == "ready"
     assert env.queue.statuses == [JobStatus.GENERATING, JobStatus.COMPLETED] and env.queue.failures == []
-
-
-@pytest.mark.asyncio
-async def test_gate_off_writes_what_it_wrote_before(script_env, auto):  # noqa: F811
-    auto.set("rc3_semantic_review_enabled", False)
-    _script_is_ready(script_env, await _script(script_env))
-    assert recorded(script_env) == json.loads(FIXTURE.read_text(encoding="utf-8"))
-    assert auto.queue.created == [] and auto.runs.locks == {} and auto.runs.reviews == {} and auto.sent == []
 
 
 @pytest.mark.asyncio
