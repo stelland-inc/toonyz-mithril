@@ -9,6 +9,7 @@ import {
   castSides,
   comparePlain,
   lookAlikes,
+  markRows,
   marksOf,
   notesFor,
   plain,
@@ -61,6 +62,9 @@ describe('plain: how two values are compared', () => {
     expect(plain('긴 생머리')).toBe(plain('긴생머리'));
     expect(plain('ＢＬＡＣＫ')).toBe('black');
     expect(plain('검은 머리')).not.toBe(plain('검은색 머리'));
+    // S207-R-L6: symbols are folded away too.
+    expect(plain('black★')).toBe(plain('black'));
+    expect(plain('긴 생머리 ♡')).toBe(plain('긴생머리'));
   });
 
   it('two values are the same only in a language both have, and in every language both have', () => {
@@ -154,6 +158,25 @@ describe('lookAlikes: two characters in one scene who look alike', () => {
     expect(lookAlikes(glasses, [scene('S1', 1, ['a'], ['b'])])).toMatchObject([{ marks: 'none' }]);
   });
 
+  it('S207-R-M1: a mark that is not known (stated two ways, or not stated) is no "no mark": no note follows from it', () => {
+    const twoWays = {
+      ...storyFact({ ko: '흉터' }, '흉터'),
+      others: [{ kind: 'source', value: { text: { ko: '점' }, origin: 'source' as const, evidence: null }, by: 'm', at: 'x', reason: '', settled: false }],
+    };
+    const notStated = fact('unknown', null);
+    for (const unknown of [twoWays, notStated]) {
+      const people = cast(['a', [teen({ ...LOOK, marks: [unknown] })]], ['b', [teen()]]);
+      expect(marksOf(people[0], people[0].versions[0])).toEqual([]);
+      expect(markRows(people[0], people[0].versions[0]).map((r) => r.kind)).toEqual([unknown === notStated ? 'notStated' : 'conflict']);
+      expect(lookAlikes(people, [scene('S1', 1, ['a'], ['b'])])).toEqual([]);
+      // On the other side too, and as a shared mark.
+      expect(lookAlikes(cast(['a', [teen()]], ['b', [teen()], { shared: { marks: [unknown] } }]), [scene('S1', 1, ['a'], ['b'])])).toEqual([]);
+    }
+    // A known mark beside an unknown one on both sides: still not known as a whole, so no note.
+    const both = { ...LOOK, marks: [design('흉터'), twoWays] };
+    expect(lookAlikes(cast(['a', [teen(both)]], ['b', [teen(both)]]), [scene('S1', 1, ['a'], ['b'])])).toEqual([]);
+  });
+
   it('two people who look alike but never share a scene get no note', () => {
     const people = cast(['a', [teen()]], ['b', [teen()]]);
     expect(lookAlikes(people, [scene('S1', 1, ['a']), scene('S2', 2, ['b'])])).toEqual([]);
@@ -234,8 +257,11 @@ describe('lookAlikes: two characters in one scene who look alike', () => {
     ]);
     // A child in a scene with a teenager: different age groups, no note.
     expect(lookAlikes(people, [scene('S1', 1, ['a', ['st_child']], ['b', ['st_teen']])])).toEqual([]);
-    // A state key the person does not have: the card's version.
-    expect(castSides(people[0], ['st_gone']).map((v) => v.state.stateKey)).toEqual(['st_now']);
+    // S207-R-L4: a scene that names versions the person does not have compares none of the person's versions; only a
+    // scene that names no version at all falls back to the card's version.
+    expect(castSides(people[0], ['st_gone'])).toEqual([]);
+    expect(castSides(people[0], []).map((v) => v.state.stateKey)).toEqual(['st_now']);
+    expect(lookAlikes(people, [scene('S1', 1, ['a', ['st_gone']], ['b'])])).toEqual([]);
     expect(castSides(people[0], ['st_child', 'st_now', 'st_child']).map((v) => v.state.stateKey)).toEqual(['st_now', 'st_child']);
   });
 

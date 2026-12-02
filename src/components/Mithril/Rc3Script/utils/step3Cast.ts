@@ -10,7 +10,8 @@
  * - their hair colour, hairstyle and build are each known on both and the same, and so is their age group (the life
  *   stage when both versions have one, else the stated age), and
  * - no outfit tells them apart (the same outfit, or one not decided on either side), and
- * - no lasting mark tells them apart (neither has one, or they have the same ones).
+ * - no lasting mark tells them apart (neither has one, or they have the same ones), and every mark on both is known (a
+ *   mark the story states two ways, or one not stated, is not known, so no note follows: S207-R-M1).
  *
  * A key fact counts when the character page counts or proposes it: a story fact, a design, a design that differs from
  * the story, a shared trait, or a suggestion. A fact not stated, or one the story states two ways, is not known, and an
@@ -89,18 +90,25 @@ export function referenceVersion(person: PersonView): VersionView | null {
   return person.versions.find((v) => v.state.stateKey === chosen) ?? person.versions[0] ?? null;
 }
 
-/** The person's versions a scene names (in the card's order); the card's own version when it names none of them. */
+/**
+ * The person's versions a scene names (in the card's order). Only a scene that names no version at all compares the
+ * version the card shows; one that names versions the person does not have (a link to a removed state) compares none
+ * (S207-R-L4).
+ */
 export function castSides(person: PersonView, stateKeys: string[]): VersionView[] {
-  const named = person.versions.filter((v) => stateKeys.includes(v.state.stateKey));
-  if (named.length > 0) return named;
+  if (stateKeys.length > 0) return person.versions.filter((v) => stateKeys.includes(v.state.stateKey));
   const shown = referenceVersion(person);
   return shown ? [shown] : [];
 }
 
-/** The lasting marks of a version: the person's shared ones, then the version's own; only those that are known. */
+/** Every lasting-mark row of a version, known or not: the person's shared ones, then the version's own. */
+export function markRows(person: PersonView, view: VersionView): FactRow[] {
+  return [...person.shared, ...view.lists].filter((row) => row.field === 'marks');
+}
+
+/** The lasting marks of a version that are known (approved or proposed). */
 export function marksOf(person: PersonView, view: VersionView): Step3Text[] {
-  return [...person.shared, ...view.lists]
-    .filter((row) => row.field === 'marks')
+  return markRows(person, view)
     .map(valueOf)
     .filter((value): value is Step3Text => value !== null);
 }
@@ -133,6 +141,8 @@ function compare(
   const outfit = comparePlain(ownOutfit, otherOutfit);
   // Two outfits that cannot be compared (no language in common) may well differ: only a missing one is "not decided".
   if (outfit === 'different' || (outfit === 'unknown' && ownOutfit && otherOutfit)) return null;
+  // A mark that is not known may tell them apart: unknown never makes a likeness (D-9, S207-R-M1).
+  if ([...markRows(p, x), ...markRows(q, y)].some((row) => valueOf(row) === null)) return null;
   const [ownMarks, otherMarks] = [marksOf(p, x), marksOf(q, y)];
   if (!sameMarks(ownMarks, otherMarks)) return null;
   return {

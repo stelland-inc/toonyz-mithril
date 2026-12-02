@@ -12,6 +12,7 @@ import { stageKey } from '@/lib/rc3/voiceStages';
 import type { UseRc3Step3Cast } from '../hooks/useRc3Step3Cast';
 import {
   lookAlikes,
+  markRows,
   notesFor,
   referenceVersion,
   valueOf,
@@ -128,7 +129,8 @@ function CastCard({
   const notes = notesFor(record.recordKey, alikes);
   const status = READINESS[person.readiness];
   const name = personName(record, language) || t('rc3_s3rec_unnamed');
-  const marks = view ? [...person.shared, ...view.lists].filter((row) => row.field === 'marks' && valueOf(row)) : [];
+  // Every mark row, known or not: one the story states two ways shows "Not decided yet" with its origin (S207-R-M1).
+  const marks = view ? markRows(person, view) : [];
 
   return (
     <article
