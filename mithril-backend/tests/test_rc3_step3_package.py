@@ -652,11 +652,13 @@ def test_the_routes_and_the_package_share_one_rule():
     assert "access.enabled(" in package and "access.opted_in(" in package
 
 
-def test_nothing_in_the_app_calls_the_package_yet():
+def test_only_the_direction_handler_calls_the_package():
     named = re.compile(r"rc3_step3_package(?![A-Za-z0-9_])")
     users = {p.relative_to(APP).as_posix() for p in APP.rglob("*.py") if p.name != "rc3_step3_package.py"
              and named.search(p.read_text(encoding="utf-8"))}
-    assert users == set()  # the call site at direction time is E-03
+    # E-03 (S3-107): the call site at direction time, through the entry point only (A19-D7, RR1-I1, RR1-I2; pinned by
+    # tests/test_rc3_direction_step3_package.py). Any other caller is a change this pin makes a reviewer see.
+    assert users == {"workers/handlers/rc3_direction_generation.py"}
 
 
 # --- AC-7: a later change ----------------------------------------------------------------------------------------------
