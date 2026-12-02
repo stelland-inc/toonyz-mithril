@@ -202,7 +202,7 @@ def test_sa1_a_session_reference_reaches_the_store_only_from_this_dependency():
         if "configured_reference(" in source or "session_reference(" in source:
             making.append(relative)
     routes = [relative for relative in passing if relative.startswith("api/")]
-    assert "api/routes/rc3_step3_records.py" in routes
+    assert "api/routes/rc3_step3_records.py" in routes and "api/routes/rc4_room_records.py" in routes
     for relative in routes:
         assert "from app.api.rc3_session_ref import SessionReference" in (APP / relative).read_text(encoding="utf-8")
     assert set(passing) - set(routes) <= {"services/rc3_step3_store.py", "services/rc3_bible_room_store.py"}

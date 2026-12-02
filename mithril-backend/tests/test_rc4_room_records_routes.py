@@ -2,7 +2,8 @@
 
 Mounted as production mounts them (``include_rc3_routers``), on the in-process Firestore of the Bible tests with the
 recorded test room. C2: the person is the session's, never the body's; access to the project is checked before any
-store call; Store A's allowlist is read by the store itself; approvals carry ``configured_reference``. Offline, $0.
+store call; Store A's allowlist is read by the store itself; approvals carry the session reference from SP-1's
+dependency (``SessionReference``), never one made here. Offline, $0.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app import config
-from app.api import deps, rc3_access
+from app.api import deps, rc3_access, rc3_session_ref
 from app.api.deps import CurrentUser
 from app.api.rc3_gate import include_rc3_routers
 from app.api.routes import rc4_room_records as route
@@ -31,7 +32,7 @@ BASE = "/api/v1/rc4-room-records"
 
 class Api:
     def __init__(self, monkeypatch, *, enabled=True, projects=P, approvers=OWNER, rc3=True, docs=None,
-                 approval=False):
+                 approval=False, real_reference=False):
         self.db = FakeFirestore(existing_docs() if docs is None else docs)
         self.db.write(f"projects/{P}", {"ownerId": OWNER})
         self.settings = config.Settings(_env_file=None, rc4_room_records_enabled=enabled,
@@ -58,11 +59,12 @@ class Api:
         self.ref = None
         if approval:  # the path SP-1 turns on (CD-29): ready and tested, off in the code
             monkeypatch.setattr(route, "APPROVAL_AVAILABLE", True)
-        monkeypatch.setattr(route, "session_reference", lambda user: self.ref)
         self.user = CurrentUser(uid=OWNER)
         app = FastAPI()
         include_rc3_routers(app)
         app.dependency_overrides[deps.get_current_user] = lambda: self.user
+        if not real_reference:  # SP-1's dependency is tested on its own; here the reference is the test's
+            app.dependency_overrides[rc3_session_ref.session_reference] = lambda: self.ref
         self.client = TestClient(app)
         self.n = 0
 
@@ -349,18 +351,66 @@ def test_a_discard_needs_the_session_reference_too(monkeypatch):
     assert (resp.status_code, code(resp)) == (409, "NOTHING_PENDING")
 
 
-def test_the_session_reference_is_store_as_keyed_hash_of_the_verified_session(monkeypatch):
-    settings = {"key": ""}
-    monkeypatch.setattr(config, "get_settings", lambda: config.Settings(
-        _env_file=None, rc3_step3_session_ref_key=settings["key"], rc3_step3_session_ref_key_id="k7"))
-    real = route.session_reference
-    assert real(CurrentUser(uid=OWNER)) is None  # no session ID reaches the server
-    assert real(SimpleNamespace(uid=OWNER, session_id="")) is None
-    assert real(SimpleNamespace(uid=OWNER, session_id="sess-1")) is None  # no key configured (SA-D7)
-    settings["key"] = "s" * 40
-    made = real(SimpleNamespace(uid=OWNER, session_id="sess-1"))
-    assert made == guard.configured_reference("sess-1") and guard.is_reference(made) and made.startswith("k7:")
-    assert "sess-1" not in made
+SESSION_ID = "0123456789abcdef" * 4  # the form of the app's session IDs
+INTERNAL = "internal-secret-for-room-tests"
+
+
+@pytest.mark.parametrize("path", ["/approve", "/discard"])
+def test_the_session_reference_comes_from_sp1s_dependency_only(monkeypatch, path):
+    """SA-1: approve and discard take the reference from ``SessionReference`` (the proxy's internal header, read only
+    beside the internal secret), and the store records only the keyed hash of it, never the session ID."""
+    api = Api(monkeypatch, approval=True, real_reference=True)
+    api.settings.rc3_step3_session_ref_key = "s" * 40
+    api.settings.rc3_step3_session_ref_key_id = "k7"
+    api.settings.internal_service_secret = INTERNAL
+    monkeypatch.setattr(rc3_session_ref, "get_settings", lambda: api.settings)
+    seen = []
+    submit = api.store.submit
+
+    async def spy(*args, **kwargs):
+        seen.append(kwargs.get("session_ref"))
+        return await submit(*args, **kwargs)
+
+    monkeypatch.setattr(api.store, "submit", spy)
+    key = api.imported()
+    if path == "/approve":  # an approvable room, as in the wall-by-wall test
+        page = api.page(key)
+        assert api.post("/answer-count", roomKey=key, decisions=page["decisions"],
+                        questionId="q_count_air_conditioner", keep=["obj_air_conditioner"]).status_code == 200
+        for wall in ("N", "E", "S", "W"):
+            page = api.page(key)
+            if page["walls"]["NESW".index(wall)]["accept"]:
+                assert api.post("/accept-wall", roomKey=key, decisions=page["decisions"], wall=wall).status_code == 200
+    seen.clear()
+    d = api.page(key)["decisions"]
+
+    def decide(headers):
+        return api.client.post(BASE + path, headers=headers, json={"projectId": P, "requestId": api.rid(),
+                                                                   "roomKey": key, "decisions": d, "version": 1,
+                                                                   "reason": "x"})
+
+    for headers in ({}, {"X-Mithril-Session-Id": SESSION_ID},  # no secret: the header is ignored
+                    {"X-Internal-Secret": "wrong", "X-Mithril-Session-Id": SESSION_ID},
+                    {"X-Internal-Secret": INTERNAL, "X-Mithril-Session-Id": "not-a-session-id"}):
+        resp = decide(headers)
+        assert (resp.status_code, code(resp)) == (422, "SESSION_REF")
+    assert seen == [None, None, None, None]
+    resp = decide({"X-Internal-Secret": INTERNAL, "X-Mithril-Session-Id": SESSION_ID})
+    assert resp.status_code == 200, resp.json()
+    with monkeypatch.context() as m:
+        m.setattr(config, "get_settings", lambda: api.settings)
+        expected = guard.configured_reference(SESSION_ID)
+    assert seen[-1] == expected and expected.startswith("k7:") and SESSION_ID not in repr(api.db.docs)
+    if path == "/approve":
+        assert api.db.docs[f"projects/{P}/roomRecords/{key}/versions/1"]["approval"]["session"] == expected
+
+
+@pytest.mark.parametrize("can", [True, False])
+def test_once_on_the_decisions_are_offered_only_when_a_reference_can_be_made(monkeypatch, can):
+    """As on Stream G's page (review SP-1 L1): a key that is set but unusable refuses every decision, so none is offered."""
+    monkeypatch.setattr(route, "APPROVAL_AVAILABLE", True)
+    monkeypatch.setattr(route, "references_can_be_made", lambda: can)
+    assert route.available() == {"approve": can, "discard": can}
 
 
 def test_who_asks_is_the_signed_in_person_only():
