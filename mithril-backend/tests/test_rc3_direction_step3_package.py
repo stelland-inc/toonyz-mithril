@@ -420,6 +420,26 @@ def test_a_store_write_that_fails_never_fails_the_direction(monkeypatch, ep):
     assert got.store == [f"projects/{PROJECT_ID}"]
 
 
+@pytest.mark.parametrize(("source", "status", "code"), [
+    ("s3://not-a-map", handler.STEP3_FAILED, "AttributeError"),  # a string
+    (["s3Key", cases.QA_S1_KEY], handler.STEP3_FAILED, "AttributeError"),  # a list
+    (7, handler.STEP3_FAILED, "AttributeError"),  # a number
+    (None, handler.STEP3_SOURCE_UNAVAILABLE, None),  # no source: the status it always had
+    ([], handler.STEP3_SOURCE_UNAVAILABLE, None),  # an empty value is no source
+])
+def test_a_run_whose_source_is_not_a_map_gets_a_status_never_a_failed_direction(monkeypatch, ep, caplog, source, status,
+                                                                                code):
+    """E03-R-L1: the run's ``source`` is server-written, but a malformed one must not fail the direction with the switch
+    on where it completes with the switch off; it is stored as a status, logged once, and nothing else is read."""
+    caplog.set_level("DEBUG", logger=handler.logger.name)
+    run_doc = cases.qa_s1_run()
+    run_doc["source"] = source
+    got, doc = _only_status(monkeypatch, run_doc=run_doc, store=Store(ep.store))
+    assert doc == {"schema": K.SCHEMA, "status": status, **({"code": code} if code else {})}
+    assert got.reads == [] and got.store == []
+    assert step3_logs(caplog) == ([("WARNING", True)] if code else [])
+
+
 # --- what is said, and to whom: the status words and the log ---------------------------------------------------------
 
 

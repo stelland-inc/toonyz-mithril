@@ -225,7 +225,11 @@ async def _step3_package(job: Any, run_id: str, run: dict[str, Any]) -> None:
     except Exception:  # noqa: BLE001 - the person is not known to be allowed: nothing is read or stored
         logger.warning(f"[RC3-DIRECTION] {job.id}: the person check failed; no Step 3 package", exc_info=True)
         return
-    record = await _step3_record(project_id, run)
+    try:
+        record = await _step3_record(project_id, run)
+    except Exception as exc:  # noqa: BLE001 - E03-R-L1: a malformed run (a ``source`` that is not a map) is a status
+        logger.warning(f"[RC3-DIRECTION] {job.id}: the run could not be read for the Step 3 package", exc_info=True)
+        record = {"status": STEP3_FAILED, "code": type(exc).__name__}
     if record is None:
         return
     try:
