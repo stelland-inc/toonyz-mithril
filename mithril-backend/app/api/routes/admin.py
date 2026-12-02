@@ -3,16 +3,18 @@
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 
-from app.api.deps import AuthenticatedUser
+from app.api.deps import AuthenticatedUser, require_admin
 from app.services.firestore import get_job_queue_service
 from app.workers.tasks import process_dlq_job
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/admin", tags=["admin"])
+# Phase 0 P0-4g (SR-23): every route here is an admin's, by ``mithrilUsers`` (``require_admin``), never by the role
+# the proxy forwards; checked before the route reads or writes anything.
+router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_admin)])
 
 
 class DLQEntry(BaseModel):

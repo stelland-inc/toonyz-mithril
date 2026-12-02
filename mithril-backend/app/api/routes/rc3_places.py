@@ -15,7 +15,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import require_project_decider
+from app.api.rc3_access import require_project_access, require_project_decider
 from app.config import get_settings
 from app.core import rc3_places, rc3_zone_views
 from app.services import rc3_places as places
@@ -84,6 +84,7 @@ async def _view(project_id: str, background: dict[str, Any]) -> dict[str, Any]:
 @router.get("")
 async def get_rc3_place(project_id: str, background_id: str, user: AuthenticatedUser) -> dict:
     _enabled()
+    await require_project_access(project_id, user)  # Phase 0 P0-4g (SR-22)
     return await _view(project_id, await _background(project_id, background_id))
 
 
@@ -91,6 +92,7 @@ async def get_rc3_place(project_id: str, background_id: str, user: Authenticated
 async def get_rc3_place_needs(project_id: str, run_id: str, direction_id: str, user: AuthenticatedUser) -> dict:
     """B-3: the walls a direction's shots face and which still have no plate, before keyframes are drawn. Read only."""
     _enabled()
+    await require_project_access(project_id, user)  # Phase 0 P0-4g (SR-22)
     runs = get_rc3_run_service()
     direction = await runs.get_direction(project_id, run_id, direction_id)
     if not direction:

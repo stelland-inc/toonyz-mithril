@@ -16,7 +16,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import require_project_decider
+from app.api.rc3_access import require_project_access, require_project_decider
 from app.config import get_settings
 from app.core import rc3_direction
 from app.core import rc3_identity as identity
@@ -76,6 +76,7 @@ async def _sheets(project_id: str) -> dict[str, dict[str, Any]]:
 @router.get("")
 async def get_rc3_identity(project_id: str, user: AuthenticatedUser) -> dict:
     _enabled()
+    await require_project_access(project_id, user)  # Phase 0 P0-4g (SR-22)
     service = get_rc3_run_service()
     sheets = await _sheets(project_id)
     records = await service.list_identity_records(project_id)
