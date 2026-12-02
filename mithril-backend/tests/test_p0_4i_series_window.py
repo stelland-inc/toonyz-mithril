@@ -594,6 +594,29 @@ async def test_with_a_check_recorded_every_store_reader_refuses_a_moved_link(env
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("bound", [True, False], ids=["checked", "nothing-recorded"])
+async def test_the_predecessor_chain_follows_only_the_checked_series(env, monkeypatch, bound):
+    """Without the episode order (W1 off) the earlier episodes are the predecessor chain inside the project's series:
+    a link moved to another series would read that series' episodes' ledgers. Checked: refused before the chain."""
+    monkeypatch.setattr(get_settings(), "rc3_story_timeline_enabled", False)
+    env.db.put("projects/p-other/rc3Ledger/fact", dict(PROPOSED, status="approved"))
+    env.db.put("projects/p-own", {"ownerId": "u1", "seriesId": "s-theirs", "predecessorId": "p-other"})
+    env.db.touched.clear()
+
+    async def run():
+        if bound:
+            _bound("p-own", "s-own")
+        return await env.service.list_earlier_ledger("p-own")
+
+    outcome = await _attempt(lambda _: run(), "p-own")
+    other = [t for t in env.db.touched if t[1].startswith("projects/p-other")]
+    if bound:
+        assert LINK is not None and isinstance(outcome, LINK) and other == []
+    else:
+        assert [e["projectId"] for e in outcome] == ["p-other"] and other  # as before: nothing recorded
+
+
+@pytest.mark.asyncio
 async def test_a_check_recorded_for_one_project_leaves_every_other_project_alone(env):
     env.db.put("projects/p-solo", {"ownerId": "u1", "seriesId": "s-theirs"})
 
