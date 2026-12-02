@@ -25,6 +25,7 @@ from fastapi.testclient import TestClient
 
 import app.api.rc3_access as access
 from app.api import deps
+from app.api.pipeline_a import FROZEN_MESSAGE
 from app.api.routes import audio_tts, monitoring, qa_review
 from app.config import get_settings
 from app.models.job import (
@@ -92,6 +93,8 @@ JOBS = {
     # A review on the owner's job that points at another project's job (as the earlier re-run, or the one to promote).
     "j-own-foreign-regen": _job("j-own-foreign-regen", "solo", "story_adaptation"),
     "j-own-promote": _job("j-own-promote", "solo", "story_adaptation"),
+    "j-own-gone-regen": _job("j-own-gone-regen", "solo", "story_adaptation"),
+    "j-own-promote-gone": _job("j-own-promote-gone", "solo", "story_adaptation"),
     "j-own-promote-foreign": _job("j-own-promote-foreign", "solo", "story_adaptation"),
     "j-theirs-promote": _job("j-theirs-promote", "theirs", "story_adaptation"),
     "r-own-done": _job("r-own-done", "solo", "story_adaptation", story_adaptation_result={"clips": ["own"]}),
@@ -104,6 +107,8 @@ REVIEWS = {
     ("j-own-foreign-regen", PROP_GATE): {"regeneration_job_id": "r-theirs-running"},
     ("j-own-promote", STORY_GATE): {"regeneration_job_id": "r-own-done"},
     ("j-theirs-promote", STORY_GATE): {"regeneration_job_id": "r-theirs-done"},
+    ("j-own-gone-regen", STORY_GATE): {"regeneration_job_id": "r-gone", "regeneration_attempt_count": 1},
+    ("j-own-promote-gone", STORY_GATE): {"regeneration_job_id": "r-gone"},
     ("j-own-promote-foreign", STORY_GATE): {"regeneration_job_id": "r-theirs-done"},  # another project's re-run
 }
 
@@ -350,6 +355,25 @@ async def test_a_promote_goes_on_for_the_owner_or_an_admin_with_a_rerun_of_the_s
 
 
 @pytest.mark.asyncio
+async def test_a_rerun_goes_on_when_the_earlier_rerun_no_longer_exists(store):
+    """A review naming a re-run that is gone: nothing to compare, so the re-run is not in flight (as before)."""
+    reply = await _route_call("regenerate", "j-own-gone-regen", STORY_GATE, OWNER)
+
+    assert reply.attempt_number == 2
+    assert ("get_job", "r-gone") in store.calls
+    assert store.queued == [("process_story_adaptation_job", "new-story")]
+
+
+@pytest.mark.asyncio
+async def test_a_promote_answers_a_rerun_that_no_longer_exists_as_not_finished(store):
+    with pytest.raises(HTTPException) as caught:
+        await _route_call("promote", "j-own-promote-gone", STORY_GATE, OWNER)
+
+    assert caught.value.status_code == 409
+    assert not [c for c in store.calls if c[0] in WRITES]
+
+
+@pytest.mark.asyncio
 async def test_a_promote_refuses_a_rerun_of_another_project(store):
     """The owner's job, whose review names another project's finished re-run: its result is never copied in."""
     with pytest.raises(HTTPException) as caught:
@@ -381,7 +405,7 @@ async def test_a_rerun_in_a_frozen_pipeline_a_project_is_refused_while_the_freez
         await _route_call("regenerate", job_id, gate, OWNER)
 
     assert caught.value.status_code == 423
-    assert caught.value.detail["code"] == "pipeline_a_frozen"
+    assert caught.value.detail == {"code": "pipeline_a_frozen", "message": FROZEN_MESSAGE}  # the guard's own body
     assert store.calls == [("get_job", job_id)]  # after the project check, before the review, any read or queueing
     assert store.project_reads == ["frozen"]  # the project the check read, not a second read
     assert store.queued == [] and store.downloads == []
@@ -472,6 +496,7 @@ async def test_the_tts_preview_refuses_a_voice_id_that_is_not_one_key_segment(tt
         await _tts("solo", OWNER, voice_id=voice_id)
 
     assert caught.value.status_code == 400
+    assert caught.value.detail == "voice_id is malformed"
     assert tts.calls == []
 
 
