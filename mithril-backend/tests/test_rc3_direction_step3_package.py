@@ -97,13 +97,13 @@ def switches(monkeypatch, foundation=True, records=True, projects=PROJECT_ID) ->
 
 async def capture(monkeypatch, *, name="qa_s1", state="plain", project_id=PROJECT_ID, store: Store | None = None,
                   access: bool | Exception = True, texts: dict[str, str] | None = None, put_error: Exception | None = None,
-                  run_doc: dict[str, Any] | None = None) -> SimpleNamespace:
+                  run_doc: dict[str, Any] | None = None, user_id: str | None = USER) -> SimpleNamespace:
     """Run the 03 job once on fakes; return the provider calls, the source reads, the direction-doc writes, the person
     checks, the store reads and the Step 3 documents stored. Patches that only E-03's code has are set without
     ``raising``, so the same harness runs on the base commit (where nothing calls them)."""
     one_framing, budget, reading = cases.TEMPLATE_STATES[state]
     job = SimpleNamespace(id="dir-1", project_id=project_id, rc3_run_id="run-1", status=JobStatus.PENDING,
-                          cancellation_requested=False, user_id=USER)
+                          cancellation_requested=False, user_id=user_id)
     runs = cases._Runs(run_doc if run_doc is not None else cases.RUNS[name](), cases.direction_doc(reading))
     provider = cases._Provider()
     reads: list[str] = []
@@ -416,6 +416,58 @@ def test_a_store_write_that_fails_never_fails_the_direction(monkeypatch, ep):
     got = run(capture(monkeypatch, store=Store(ep.store), put_error=RuntimeError("too big")))
     the_same_as_off(got, off)
     assert got.store == [f"projects/{PROJECT_ID}"]
+
+
+# --- what is said, and to whom: the status words and the log ---------------------------------------------------------
+
+
+def test_the_status_words_are_the_documents_contract():
+    """E-04 reads them from Firestore: the words themselves, not only the handler's names for them."""
+    assert (handler.STEP3_STORED, handler.STEP3_TOO_LARGE, handler.STEP3_SOURCE_UNAVAILABLE, handler.STEP3_FAILED) == (
+        "STORED", "TOO_LARGE", "SOURCE_UNAVAILABLE", "FAILED")
+
+
+def step3_logs(caplog) -> list[tuple[str, bool]]:
+    """The handler's own log lines about the package: (level, with a traceback)."""
+    return [(r.levelname, r.exc_info is not None) for r in caplog.records
+            if r.name == handler.logger.name and ("Step 3" in r.getMessage() or "person" in r.getMessage())]
+
+
+def test_a_refusal_logs_nothing_and_on_logs_nothing(monkeypatch, ep, caplog):
+    caplog.set_level("DEBUG", logger=handler.logger.name)
+    switches(monkeypatch, projects="p2")
+    run(capture(monkeypatch, store=Store(ep.store)))
+    switches(monkeypatch)
+    run(capture(monkeypatch, store=Store(ep.store)))
+
+    async def refuse(*args, **kwargs):
+        raise K.PackageError(K.OFF, "refused")
+
+    monkeypatch.setattr(K, "build_for_episode", refuse)
+    got = run(capture(monkeypatch, store=Store(ep.store)))
+    assert got.puts == [] and step3_logs(caplog) == []
+
+
+@pytest.mark.parametrize(("kw", "logged"), [
+    ({"access": False}, [("WARNING", False)]),  # the person may not use the project: said, no traceback
+    ({"access": RuntimeError("unreadable")}, [("WARNING", True)]),
+    ({"texts": {}}, [("WARNING", True)]),  # the source text cannot be read
+    ({"store": "raises"}, [("WARNING", True)]),
+    ({"put_error": RuntimeError("too big")}, [("WARNING", True)]),
+])
+def test_what_goes_wrong_is_logged_once_with_its_traceback(monkeypatch, ep, caplog, kw, logged):
+    caplog.set_level("DEBUG", logger=handler.logger.name)
+    switches(monkeypatch)
+    if kw.get("store") == "raises":
+        kw = {**kw, "store": Store(error=RuntimeError("deadline"))}
+    run(capture(monkeypatch, **{"store": Store(ep.store), **kw}))
+    assert step3_logs(caplog) == logged
+
+
+def test_a_job_with_no_user_is_checked_as_nobody(monkeypatch, ep):
+    switches(monkeypatch)
+    got = run(capture(monkeypatch, store=Store(ep.store), access=False, user_id=None))
+    assert got.checks == [(PROJECT_ID, "")] and got.store == [] and got.puts == []
 
 
 # --- A-19's binding conditions (A19-D7, RR1-I1, RR1-I2), read from the handler's source ---------------------------------
