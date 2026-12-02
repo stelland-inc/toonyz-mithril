@@ -220,7 +220,28 @@ def rc3_world_access_allowed(monkeypatch):
         asked.append((project_id, getattr(user, "uid", None)))
 
     for module in (rc3_world, rc3_voice_bible):
+        monkeypatch.setattr(module, "require_project_access", allowed, raising=False)
+        # Phase 0 P0-4g (SR-26): the series-scoped routes check the project and its stored series in one call
+        # (``require_project_and_series_access``); tested in ``test_p0_4g_access.py``, which never uses this.
+        monkeypatch.setattr(module, "require_project_and_series_access", allowed)
+    return asked
+
+
+@pytest.fixture
+def rc3_read_access_allowed(monkeypatch):
+    """Phase 0 P0-4g (SR-22): the RC3 place, identity and series-asset read routes check the project. Tests of what
+    those routes do after the check opt in to this, by name. The check itself is tested in ``test_p0_4g_access.py``,
+    which never uses this. Records each (project, user ID) asked about."""
+    from app.api.routes import rc3_identity, rc3_places, rc3_series_assets
+
+    asked: list[tuple[str, str]] = []
+
+    async def allowed(project_id, user):
+        asked.append((project_id, getattr(user, "uid", None)))
+
+    for module in (rc3_places, rc3_identity):
         monkeypatch.setattr(module, "require_project_access", allowed)
+    monkeypatch.setattr(rc3_series_assets, "require_project_and_series_access", allowed)
     return asked
 
 

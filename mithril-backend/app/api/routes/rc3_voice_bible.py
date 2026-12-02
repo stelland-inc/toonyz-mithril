@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import require_project_access
+from app.api.rc3_access import require_project_and_series_access
 from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
 from app.core import pronunciation, voice_bible
@@ -144,7 +144,7 @@ async def _change(project_id: str, doc_id: str, change: Any) -> dict[str, Any]:
 async def seed_profiles(request: ProjectRequest, user: AuthenticatedUser) -> dict[str, Any]:
     """A draft profile for every glossary character without one. No paid call."""
     _require()
-    await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-18)
+    await require_project_and_series_access(request.project_id, user)  # Phase 0 P0-4f (SR-18), P0-4g (SR-26)
     result = await rc3_voices.seed_all(request.project_id)
     logger.info(f"[RC3-VOICES] seeded {len(result['created'])} profiles in {request.project_id} for {user.uid}")
     return result
@@ -154,7 +154,7 @@ async def seed_profiles(request: ProjectRequest, user: AuthenticatedUser) -> dic
 async def set_voice(request: VoiceRequest, user: AuthenticatedUser) -> dict[str, Any]:
     """The PD picks a voice for a profile (or a series master's, from Pipeline A's card)."""
     _require()
-    await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-18)
+    await require_project_and_series_access(request.project_id, user)  # Phase 0 P0-4f (SR-18), P0-4g (SR-26)
     if bool(request.doc_id) == bool(request.master_id):
         raise _error(422, "missing_id", "Give a doc_id or a master_id")
     doc_id = request.doc_id
@@ -192,7 +192,7 @@ async def set_voice(request: VoiceRequest, user: AuthenticatedUser) -> dict[str,
 async def set_traits(request: TraitsRequest, user: AuthenticatedUser) -> dict[str, Any]:
     """The PD describes the voice (and its languages). No new version."""
     _require()
-    await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-18)
+    await require_project_and_series_access(request.project_id, user)  # Phase 0 P0-4f (SR-18), P0-4g (SR-26)
     profile = await _change(
         request.project_id,
         request.doc_id,
@@ -213,10 +213,11 @@ async def acknowledge_drafts(request: AcknowledgeRequest, user: AuthenticatedUse
     A later change to the profile makes a new version, which needs approval or a new acknowledgement."""
     from datetime import UTC, datetime
 
-    from app.api.rc3_access import require_project_decider
+    from app.api.rc3_access import require_project_decider, require_series_of_project_access
 
     _require()
     await require_project_decider(request.project_id, user)
+    await require_series_of_project_access(request.project_id, user)  # Phase 0 P0-4g (SR-26): the profiles' series
     runs = get_rc3_run_service()
     run = await runs.get_run(request.project_id, request.run_id)
     if not run:
@@ -242,7 +243,7 @@ async def acknowledge_drafts(request: AcknowledgeRequest, user: AuthenticatedUse
 async def approve_profile(request: ProfileRequest, user: AuthenticatedUser) -> dict[str, Any]:
     """Approve the profile's current version; refused when a main character would share a voice."""
     _require()
-    await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-18)
+    await require_project_and_series_access(request.project_id, user)  # Phase 0 P0-4f (SR-18), P0-4g (SR-26)
     _, others = await _profile(request.project_id, request.doc_id)
     by, at = _editor(request, user), rc3_voices.now_iso()
     profile = await _change(request.project_id, request.doc_id, lambda p: voice_bible.approve(p, others, by=by, at=at))
@@ -273,7 +274,7 @@ async def _book_design(user_id: str, project_id: str) -> None:
 async def design_voice(request: DesignRequest, user: AuthenticatedUser) -> dict[str, Any]:
     """Paid: three Voice Design previews from the profile's traits, kept on the profile."""
     _require(design=True)
-    await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-18)
+    await require_project_and_series_access(request.project_id, user)  # Phase 0 P0-4f (SR-18), P0-4g (SR-26)
     settings = get_settings()
     if not settings.elevenlabs_api_key:
         raise _error(status.HTTP_400_BAD_REQUEST, "no_key", "No ElevenLabs API key")
@@ -325,7 +326,7 @@ async def pick_design(request: PickRequest, user: AuthenticatedUser) -> dict[str
     """Keep one preview as the profile's voice: a new version, origin ``designed``, its preview the
     first reference sample. Still a draft until approved."""
     _require(design=True)
-    await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-18)
+    await require_project_and_series_access(request.project_id, user)  # Phase 0 P0-4f (SR-18), P0-4g (SR-26)
     settings = get_settings()
     if not settings.elevenlabs_api_key:
         raise _error(status.HTTP_400_BAD_REQUEST, "no_key", "No ElevenLabs API key")
@@ -397,7 +398,7 @@ async def make_reference(request: ReferenceRequest, user: AuthenticatedUser) -> 
     """Paid (one short TTS line): a reference sample of the character in one language, with the
     voice for that language and the series dictionary. Kept unapproved until the PD approves it."""
     _require_language()
-    await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-18)
+    await require_project_and_series_access(request.project_id, user)  # Phase 0 P0-4f (SR-18), P0-4g (SR-26)
     settings = get_settings()
     if not settings.elevenlabs_api_key:
         raise _error(status.HTTP_400_BAD_REQUEST, "no_key", "No ElevenLabs API key")
@@ -439,7 +440,7 @@ async def make_reference(request: ReferenceRequest, user: AuthenticatedUser) -> 
 @router.post("/reference/approve")
 async def approve_reference(request: ReferenceApproveRequest, user: AuthenticatedUser) -> dict[str, Any]:
     _require_language()
-    await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-18)
+    await require_project_and_series_access(request.project_id, user)  # Phase 0 P0-4f (SR-18), P0-4g (SR-26)
     by, at = _editor(request, user), rc3_voices.now_iso()
     profile = await _change(
         request.project_id, request.doc_id, lambda p: voice_bible.approve_reference(p, request.asset_key, by=by, at=at)
@@ -468,7 +469,7 @@ async def _change_lexicon(project_id: str, change: Any) -> dict[str, Any]:
 async def seed_lexicon(request: ProjectRequest, user: AuthenticatedUser) -> dict[str, Any]:
     """The glossary's names as terms (no alias yet). No provider call."""
     _require_language(bible=False)
-    await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-18)
+    await require_project_and_series_access(request.project_id, user)  # Phase 0 P0-4f (SR-18), P0-4g (SR-26)
     from app.services.firestore import get_id_converter_service
 
     glossary = ((await get_id_converter_service().get_data(request.project_id)) or {}).get("glossary")
@@ -488,7 +489,7 @@ async def seed_lexicon(request: ProjectRequest, user: AuthenticatedUser) -> dict
 async def save_lexicon(request: LexiconTermsRequest, user: AuthenticatedUser) -> dict[str, Any]:
     """The PD's terms: a new version. The provider copy is behind until the next sync."""
     _require_language(bible=False)
-    await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-18)
+    await require_project_and_series_access(request.project_id, user)  # Phase 0 P0-4f (SR-18), P0-4g (SR-26)
     try:
         terms = pronunciation.clean_terms(request.terms)
     except pronunciation.Refused as refused:
@@ -502,7 +503,7 @@ async def save_lexicon(request: LexiconTermsRequest, user: AuthenticatedUser) ->
 async def sync_lexicon(request: ProjectRequest, user: AuthenticatedUser) -> dict[str, Any]:
     """Create or update the ElevenLabs dictionary from the lexicon (a provider write, not billed)."""
     _require_language(bible=False)
-    await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-18)
+    await require_project_and_series_access(request.project_id, user)  # Phase 0 P0-4f (SR-18), P0-4g (SR-26)
     settings = get_settings()
     if not settings.elevenlabs_api_key:
         raise _error(status.HTTP_400_BAD_REQUEST, "no_key", "No ElevenLabs API key")
