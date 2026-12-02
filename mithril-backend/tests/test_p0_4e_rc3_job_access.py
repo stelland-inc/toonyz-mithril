@@ -616,3 +616,21 @@ async def test_fail_stage_doc_takes_the_code_it_is_given(monkeypatch, status, wr
          {"status": "failed", "error": {"code": "invalid_request", "message": WORKER_REFUSED}}),
         ("clip", "mine", "r1", "d1", "s1", "pl", "sh", {"status": "failed", "error": {"code": "lost_worker", "message": "lost"}}),
     ]
+
+
+@pytest.mark.asyncio
+async def test_worker_stage_document_input_is_plain_and_tolerates_missing_ids(worker):
+    """The reaper gets plain values: the job type as its string, and None for an ID or a type the job does not carry."""
+    worker.queue.jobs["j1"] = SimpleNamespace(id="j1", user_id="u3", project_id="mine", status=JobStatus.PENDING,
+                                              type=models.JobType.RC3_CLIP, rc3_run_id="r1")
+    worker.queue.jobs["j2"] = SimpleNamespace(id="j2", user_id="u3", project_id="mine", status=JobStatus.PENDING)
+    from app.workers import rc3_job_access
+
+    assert await rc3_job_access.may_run("j1") is False
+    assert await rc3_job_access.may_run("j2") is False
+
+    first, second = (job for job, _, _ in worker.stage_failed)
+    assert first == {"id": "j1", "project_id": "mine", "rc3_run_id": "r1", "rc3_direction_id": None,
+                     "rc3_storyboard_id": None, "rc3_plan_id": None, "rc3_shot_id": None, "type": "rc3_clip"}
+    assert type(first["type"]) is str
+    assert second["type"] is None and second["rc3_run_id"] is None
