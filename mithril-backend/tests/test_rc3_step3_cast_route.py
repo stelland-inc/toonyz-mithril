@@ -141,6 +141,12 @@ def test_a_person_named_by_two_ids_of_two_versions_in_one_scene_carries_both_ver
         {"recordKey": "r1", "stateKeys": ["st_a", "st_b"]}, {"recordKey": "r2", "stateKeys": []}]}]
 
 
+def test_an_id_the_lookup_does_not_hold_gives_no_version_and_never_fails():
+    package = {"lookup": {"A": {"recordKey": "r1", "stateKey": "st_a"}},
+               "scenes": {"S1": {"cast": [{"recordKey": "r1", "ids": ["Q", "A"]}]}}}
+    assert route.cast_of(package) == [{"sceneId": "S1", "number": 1, "cast": [{"recordKey": "r1", "stateKeys": ["st_a"]}]}]
+
+
 def test_a_member_without_an_id_of_the_lookup_has_no_version():
     """A member who appears by a paragraph (``appearsIn``) has no ID: it is in the cast with no version."""
     package = {"lookup": {}, "scenes": {"S1": {"cast": [{"recordKey": "r9", "ids": []}]}}}
@@ -284,3 +290,31 @@ def test_the_run_is_the_projects_own_read_from_the_run_service(monkeypatch):
     assert run(route.read_run(PROJECT_ID, RUN_ID)) == {"script": SCRIPT}
     assert run(route.read_run("p2", RUN_ID)) is None
     assert calls == [(PROJECT_ID, RUN_ID), ("p2", RUN_ID)]
+
+
+def message_of(call):
+    with pytest.raises(HTTPException) as caught:
+        run(call)
+    return caught.value.detail["message"]
+
+
+def test_each_refusal_says_in_plain_words_what_is_refused(ep, monkeypatch):
+    """The proxy passes the message on as the answer's ``error``; it names no ID and no rule."""
+    assert message_of(route.read_cast(PROJECT_ID, "a/b", OWNER_USER)) == "There is no such script"
+    ep.reads.runs = {}
+    assert message_of(route.read_cast(PROJECT_ID, RUN_ID, OWNER_USER)) == "There is no such script"
+    ep.reads.runs = {(PROJECT_ID, RUN_ID): {"script": {"scenes": [scene("S1"), scene("S1")]}}}
+    assert message_of(route.read_cast(PROJECT_ID, RUN_ID, OWNER_USER)) == "The scenes of this script cannot be read"
+    ep.reads.runs = {(PROJECT_ID, RUN_ID): {"script": SCRIPT}}
+
+    async def refused(root):
+        raise P.PlanError("SCOPE_MOVED", "the records moved")
+
+    monkeypatch.setattr(ep.store, "read_for_package", refused)
+    assert message_of(route.read_cast(PROJECT_ID, RUN_ID, OWNER_USER)) == "These records cannot be read here"
+
+    async def off(*args, **kwargs):
+        raise K.PackageError(K.OFF, "refused")
+
+    monkeypatch.setattr(K, "build_for_episode", off)
+    assert message_of(route.read_cast(PROJECT_ID, RUN_ID, OWNER_USER)) == "Step 3 records are off for this deployment"

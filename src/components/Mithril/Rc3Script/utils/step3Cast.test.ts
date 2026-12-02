@@ -146,6 +146,9 @@ describe('lookAlikes: two characters in one scene who look alike', () => {
   it('outfits written in languages with none in common may differ: no note; an accessory is no mark', () => {
     const korean = cast(['a', [teen({ ...LOOK, outfit: design('교복') })]], ['b', [teen({ ...LOOK, outfit: fact('design', { en: 'apron' }) })]]);
     expect(lookAlikes(korean, [scene('S1', 1, ['a'], ['b'])])).toEqual([]);
+    // Marks with no language in common may differ, so they tell the two apart.
+    const marked = cast(['a', [teen({ ...LOOK, marks: [design('흉터')] })]], ['b', [teen({ ...LOOK, marks: [fact('design', { en: 'scar' })] })]]);
+    expect(lookAlikes(marked, [scene('S1', 1, ['a'], ['b'])])).toEqual([]);
     const glasses = cast(['a', [teen({ ...LOOK, accessories: [design('안경')] })]], ['b', [teen()]]);
     expect(marksOf(glasses[0], glasses[0].versions[0])).toEqual([]);
     expect(lookAlikes(glasses, [scene('S1', 1, ['a'], ['b'])])).toMatchObject([{ marks: 'none' }]);
