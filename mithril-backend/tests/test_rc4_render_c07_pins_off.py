@@ -1,12 +1,17 @@
 """C-07 (S3-407A), off-identity: keyframe and clip requests, and what the handlers read and write, equal the **base's**.
 
-``fixtures/rc4_c07_pins_off_baseline.json`` holds, per scenario, as the handlers ran on the base commit ``2bb20bd6``
-(integration before C-07), the SHA-256 of
+``fixtures/rc4_c07_pins_off_baseline.json`` holds, per scenario, as the handlers ran on a base without C-07, the
+SHA-256 of
 - every Gemini keyframe request with the references (addresses, views, crops) the frame stores as sent, or every
   Seedance clip submit with the submit JSON stored beside it (``requests``);
 - the names of the run-store methods the handler called, in order (``reads``): what it read and wrote;
 - the field names of every frame or clip document write, in order (``writes``): which fields it wrote.
-It was written by running this same file there with ``RC4_C07_BASELINE_WRITE=<path>``.
+It was written by running this same file there with ``RC4_C07_BASELINE_WRITE=<path>``. First on ``2bb20bd6``
+(integration before C-07); re-recorded for #1080 (SYNC-1080, 2026-12-02) on the tree ``git merge-tree --write-tree
+7142579e 2ab10ffd5`` (``8c15cb3f``: Rafi's sandbox merge with #1080, plus E-03, without C-07). The only differences
+from the first recording are #1080's always-on parts: native audio (``generate_audio`` true, the sound line and the
+``.native.json`` report), the one-framing line, and scene text (``get_run`` read, ``sceneText*`` fields written).
+Evidence: ``docs/audit/sync-1080-2026-12-02/03-evidence.md``.
 
 The scenarios are the ones whose pictures C-07 pins: views (zone views, place plates), identity crops, whole sheets
 and state sheets:
@@ -39,7 +44,7 @@ from tests.test_rc4_render_off_baseline import FIXTURE_PNG, _norm
 
 GOLDEN = Path(__file__).parent / "fixtures" / "rc4_c07_pins_off_baseline.json"
 WRITE = os.environ.get("RC4_C07_BASELINE_WRITE")
-BASE = "2bb20bd6"
+BASE = "7142579e+2ab10ffd5"  # merge-tree of the two, without C-07 (first recording: 2bb20bd6)
 SWITCH = "rc4_render_pins_enabled"
 FRAMES = list(itertools.product([False, True], repeat=5))
 CLIPS = list(itertools.product([False, True], repeat=4))
