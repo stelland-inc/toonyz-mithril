@@ -802,3 +802,158 @@ def test_the_switch_is_off_registered_and_in_no_profile():
     register = APP.parents[1] / "intent" / "rc3-step3-foundation" / "render-register.md"
     if register.parent.parent.exists():  # a ``git archive`` of mithril-backend alone (mutation copies) has no intent/
         assert "`rc4_render_pins_enabled`" in register.read_text(encoding="utf-8")
+
+
+# --- the step-end mutation pass (diff-scoped, f0a541ca7): the edges its survivors showed ------------------------------
+
+
+def test_the_words_a_record_writes_are_fixed():
+    """What a frame or clip stores, and what a reader of ``renderPins`` matches on, never changes under it."""
+    assert (P.SOURCE_UNAVAILABLE, P.READ_FAILED, P.BUILD_FAILED) == ("source_unavailable", "read_failed", "build_failed")
+    assert (P.NO_PINS, P.PINS_REFUSED, P.OTHER_DRAW) == ("no_pins", "pins_refused", "other_draw")
+    assert (P.RECORD_CHANGED, P.RECORD_NOT_APPROVED, P.VIEW_CHANGED, P.VIEW_GONE, P.CROP_CHANGED, P.CROP_SHEET_CHANGED,
+            P.CROP_GONE, P.SHEET_CHANGED, P.SHEET_GONE) == (
+        "record_changed", "record_not_approved", "view_changed", "view_gone", "crop_changed", "crop_sheet_changed",
+        "crop_gone", "sheet_changed", "sheet_gone")
+    assert P.record() == {"schema": P.SCHEMA, "imageKey": None, "jobId": None, "refused": None, "package": None,
+                          "records": [], "views": [], "crops": [], "sheets": [], "keyframe": None}
+
+
+@pytest.mark.parametrize("field,value,kind", [
+    ("recordKey", "chr_x", "record_changed"), ("stateKey", "st_adult", "record_changed"),
+    ("version", 4, "record_changed"), ("digest", "other", "record_changed"), ("cardId", "d2", "record_changed"),
+    ("approved", False, "record_not_approved")])
+def test_any_one_field_of_a_pinned_record_changed_alone_is_detected(field, value, kind):
+    was = {"id": "C_A", "recordKey": "chr_a", "stateKey": "st", "approved": True, "version": 3, "digest": "d",
+           "cardId": "d1"}
+    assert P.changes({"records": [was]}, {"records": [was]}) == []
+    assert P.changes({"records": [was]}, {"records": [{**was, field: value}]}) == [
+        {"kind": kind, "id": "C_A", "recordKey": "chr_a"}]
+
+
+def test_a_record_not_approved_pins_no_version_or_card_even_when_the_package_holds_them():
+    package = {"lookup": {"C_A": {"recordKey": "chr_a", "stateKey": None, "approved": False}},
+               "pins": {"records": {"chr_a": {"version": 3, "digest": "d"}}, "sheets": {"chr_a": {"record": {"cardId": "c"}}}}}
+    assert P.records_of(package, ["C_A"]) == [{"id": "C_A", "recordKey": "chr_a", "stateKey": None, "approved": False,
+                                               "version": None, "digest": None, "cardId": None}]
+
+
+def test_cast_names_that_are_not_ids_are_dropped():
+    assert P.entities_of([], ["C_A", 5, None, "", ("C_B",)]) == ["C_A"]
+
+
+def test_only_pictures_of_characters_items_and_places_are_pinned_and_the_background_role_is_a_view():
+    refs = [{"assetId": "TEXT:card", "role": "sheet", "imageRef": "https://cdn/t.png"},  # no entity: never a picture
+            {"assetId": "CARD", "imageRef": "https://cdn/c.png"},
+            {"assetId": "CHAR:C_A", "role": "background", "imageRef": "https://cdn/a-bg.png"}]
+    found = P.pins_of({}, entities=[], references=refs, sources=None)
+    assert found["sheets"] == [] and found["crops"] == []
+    # Sent in the background role: a view, whatever the asset. With no source, no sheet type and no document.
+    assert found["views"] == [{"assetId": "CHAR:C_A", "sheetType": None, "docId": None, "sheetState": None,
+                               "recordKey": None, "approved": False, "image": "https://cdn/a-bg.png", "view": None}]
+
+
+def test_a_picture_sent_with_no_state_reads_its_sheet_even_beside_an_unnamed_state_sheet():
+    unnamed = {"assetId": "CHAR:C_HAYUN", "status": "approved", "imageRef": "https://cdn/h-other.png",
+               "baseImageRef": SHEET}  # a state sheet with no state named
+    assert P.changes(pinned(), now(state_sheets=[unnamed])) == []
+
+
+def test_entries_that_are_not_documents_are_skipped_when_read_again():
+    assert P.changes(pinned(), now(props=[None, "x", *PROPS], backgrounds=[3, *BACKGROUNDS])) == []
+    view = {"assetId": "BG:L1", "view": None, "image": "https://cdn/a.png"}
+    assert P.changes({"views": [view]}, {"views": ["x", None, view]}) == []
+
+
+@pytest.mark.asyncio
+async def test_a_check_reads_lists_that_come_back_empty_and_pins_stored_as_null(gate):
+    runs = Runs(props=None)
+    built, _ = await svc.package_for(runs, "p1", "run-1")
+
+    async def none(project_id):
+        return None
+    runs.list_object_props = none
+    pins = P.record(P.pins_of(built, entities=[], references=REFS[2:4], sources=SOURCES), image_key="k1")
+    result = await svc.check(runs, "p1", {"imageKey": "k1", "renderPins": pins}, built)
+    assert result == {"imageKey": "k1", "checked": True, "reason": None,
+                      "changed": [{"kind": P.SHEET_GONE, "assetId": "ITEM:I_NECK"}]}  # no prop lists: its sheet is gone
+    runs = Runs()
+    for empty in ("views", "crops", "sheets"):
+        stored = {**pins, empty: None}
+        assert (await svc.check(runs, "p1", {"imageKey": "k1", "renderPins": stored}, built))["checked"] is True, empty
+
+
+@pytest.mark.asyncio
+async def test_a_crop_cut_from_a_state_sheet_asks_for_the_state_sheets(gate):
+    runs = Runs(state_sheets=[{"assetId": "CHAR:C_HAYUN", "stateKey": "wet", "status": "approved",
+                               "imageRef": SHEET, "baseImageRef": SHEET}])
+    built, _ = await svc.package_for(runs, "p1", "run-1")
+    crop = {**REFS[0], "stateKey": "wet"}
+    pins = P.record(P.pins_of(built, entities=[], references=[crop], sources=SOURCES), image_key="k1")
+    assert pins["crops"][0]["sheetState"] == "wet" and not pins["views"] and not pins["sheets"]
+    runs.calls.clear()
+    assert (await svc.check(runs, "p1", {"imageKey": "k1", "renderPins": pins}, built))["changed"] == []
+    assert "list_state_sheets" in runs.calls
+
+
+def _warnings(caplog):
+    return [(r.getMessage(), r.exc_info is not None) for r in caplog.records
+            if r.name == svc.logger.name and r.levelname == "WARNING"]
+
+
+@pytest.mark.asyncio
+async def test_what_changed_is_logged_and_nothing_is_when_nothing_did(caplog, gate):
+    import logging
+
+    caplog.set_level(logging.WARNING, logger=svc.logger.name)
+    runs = Runs()
+    built, _ = await svc.package_for(runs, "p1", "run-1")
+    frame = {"imageKey": "k1", "renderPins": svc.for_draw(P.record(P.pins_of(
+        built, entities=[], references=REFS, sources=SOURCES)), "k1")}
+    await svc.check(runs, "p1", frame, built)
+    assert _warnings(caplog) == []
+    runs.backgrounds = [{"id": "b1", "angles": [{"angle": "view:doorway", "imageRef": "https://cdn/door-v2.png"}]}]
+    runs.crops = {rc3_identity.crop_key(SHEET): crop_doc(body="https://cdn/h-body-v2.png")}
+    await svc.check(runs, "p1", frame, built)
+    assert _warnings(caplog) == [(
+        "[RC4-PINS] the keyframe k1 was drawn from pictures or records that changed since: "
+        "['crop_changed', 'view_changed']; reported, not redrawn", False)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case,message", [
+    ("text_fails", "[RC4-PINS] the run's text could not be read at texts/run-1.txt"),
+    ("run_fails", "[RC4-PINS] the run run-1 could not be read"),
+    ("store_fails", "[RC4-PINS] the Step 3 package of p1 could not be read"),
+    ("keyframe_fails", "[RC4-PINS] the pins of keyframe SH1 could not be made"),
+    ("clip_fails", "[RC4-PINS] the pins of clip SH1 could not be made"),
+    ("check_fails", "[RC4-PINS] the pins of frame k1 could not be checked")])
+async def test_every_fault_is_logged_with_its_trace(monkeypatch, caplog, gate, case, message):
+    import logging
+
+    caplog.set_level(logging.WARNING, logger=svc.logger.name)
+    runs = Runs()
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("down")
+
+    def bad(*args, **kwargs):
+        raise ValueError("bad")
+    if case == "text_fails":
+        monkeypatch.setattr(svc, "download_text_object", broken)
+    if case == "run_fails":
+        runs.get_run = broken
+    if case == "store_fails":
+        monkeypatch.setattr(svc, "_store", lambda: StoreAt(None, gate, broken=True))
+    if case in ("keyframe_fails", "clip_fails"):
+        monkeypatch.setattr(P, "pins_of", bad)
+    if case == "check_fails":
+        built, _ = await svc.package_for(runs, "p1", "run-1")
+        pins = P.record(P.pins_of(built, entities=[], references=REFS, sources=SOURCES), image_key="k1")
+        runs.list_backgrounds = broken
+        await svc.check(runs, "p1", {"imageKey": "k1", "renderPins": pins}, built)
+    elif case == "clip_fails":
+        await svc.clip_pins(runs, "p1", "run-1", {}, "SH1", {}, REFS, SOURCES, job_id="j1")
+    else:
+        await svc.keyframe_pins(runs, "p1", "run-1", {}, "SH1", REFS, SOURCES, job_id="j1")
+    assert _warnings(caplog) == [(message, True)]
