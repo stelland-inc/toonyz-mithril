@@ -897,7 +897,7 @@ async def test_a_crop_cut_from_a_state_sheet_asks_for_the_state_sheets(gate):
 
 
 def _warnings(caplog):
-    return [(r.getMessage(), r.exc_info is not None) for r in caplog.records
+    return [(r.getMessage(), bool(r.exc_info) and r.exc_info[0] is not None) for r in caplog.records
             if r.name == svc.logger.name and r.levelname == "WARNING"]
 
 
