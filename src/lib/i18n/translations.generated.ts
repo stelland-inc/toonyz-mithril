@@ -5767,7 +5767,7 @@ export const TRANSLATIONS = {
   rc3_s3cast_checking: { ko: "같은 장면에 나오는 인물을 확인하는 중…", en: "Checking who appears in the same scenes…" },
   rc3_s3cast_failed: { ko: "어떤 인물이 같은 장면에 나오는지 읽지 못해 비슷해 보이는 인물을 알려 드릴 수 없습니다.", en: "Which people share a scene could not be read, so look-alike notes cannot be shown." },
   rc3_s3cast_no_run: { ko: "대본이 있어야 어떤 인물이 같은 장면에 나오는지 알 수 있습니다.", en: "Look-alike notes need a script, to know who shares a scene." },
-  rc3_s3cast_none_alike: { ko: "같은 장면에 나오는 인물 가운데 너무 비슷해 보이는 사람은 없습니다.", en: "No two people who share a scene look too much alike." },
+  rc3_s3cast_none_alike: { ko: "지금까지 정한 겉모습으로는 비슷해 보이는 인물 알림이 없습니다.", en: "No look-alike notes for the looks decided so far." },
   rc3_s3cast_alike_count: { ko: "비슷해 보이는 인물 알림: {count}개", en: "Look-alike notes: {count}" },
   rc3_script_review_tab: { ko: "대본확인 및 수정", en: "Review and edit" },
   rc3_script_row_label: { ko: "장면 {s} · {n}", en: "Scene {s} · {n}" },

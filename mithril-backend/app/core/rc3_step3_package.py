@@ -49,13 +49,21 @@ of an earlier package a newer one sees differently (the direction is then "not c
 shared rule ``rc3_step3_access`` (A-19 review H1). The Step 3 records switch, together with the foundation switch, or they
 refuse ``OFF``; then the project must be on the server's opt-in list and never the frozen evidence project (Question C,
 conditions 3, 7 and 9), or they refuse ``NOT_OPTED_IN``. Both refusals come before anything is read. The switches stay off
-everywhere until the A-09 rules are deployed (G-5, SA-4). Nothing calls them yet: the call site at direction time is E-03,
-which also checks the person (C2).
+everywhere until the A-09 rules are deployed (G-5, SA-4).
+
+**Its callers** (pinned by ``tests/test_rc3_step3_package.py::test_only_the_direction_handler_calls_the_package``), each
+through ``build_for_episode`` only, with no ``settings`` argument, and each checking the person first (C2):
+
+- the direction handler (E-03, ``app/workers/handlers/rc3_direction_generation.py``), once per direction, in the worker;
+- the render pins (C-07, ``app/services/rc4_render_pins.py``);
+- the K-2 cast route (S3-207, ``GET /rc3-step3-records/cast`` in ``app/api/routes/rc3_step3_records.py``), from the API:
+  **one build per cast read** (once per page load of the character page, and again after its records change shape or an
+  approval or answer is taken), with the run's script and no paragraphs, only to say who shares which scene.
 
 **Off the event loop.** ``build`` runs in the default executor (``asyncio.to_thread``), not in the store's planning
-threads: this module may not import the store (the store's users are pinned to the K-2 routes by a test), and its one
-planned caller (E-03) is the direction worker, not the API's event loop. Like the store's planning, a build is not
-bounded in time (it replays each linked record's history once).
+threads: this module may not import the store (the store's users are pinned to the K-2 routes by a test). Like the
+store's planning, a build is **not bounded in time** (it replays each linked record's history once); for the cast route
+this cost is paid per request, on the API's default thread pool (S3-207 DF-6: no cache yet).
 
 Pure but for those two: no provider, no clock, no Firestore client of its own (the store is given), no write.
 """

@@ -199,6 +199,13 @@ def test_a_project_that_does_not_exist_is_refused_like_one_without_access(ep, mo
     assert nothing_read(ep)
 
 
+def test_an_outsider_with_a_malformed_run_id_is_refused_as_an_outsider_and_nothing_is_read(ep):
+    """S207-R-L6: the person is asked before the run ID is even looked at, so an outsider learns nothing from it."""
+    for run_id in ("a/b", "", None):
+        assert status_of(route.read_cast(PROJECT_ID, run_id, STRANGER)) == (403, "forbidden")
+    assert nothing_read(ep)
+
+
 def test_the_person_is_asked_before_the_run_is_read(ep, monkeypatch):
     order = []
 
