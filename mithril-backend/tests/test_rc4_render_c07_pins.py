@@ -1056,3 +1056,16 @@ async def test_a_picture_obtained_any_way_reads_back_unchanged_and_its_own_redra
     # The room's document deleted, and no state sheet left: nothing holds a picture for it any more.
     gone = P.changes(pins, P.now_of(pins, {}, props=[], backgrounds=[], state_sheets=[], crop_docs={}))
     assert [c["kind"] for c in gone] == [P.VIEW_GONE], how
+
+
+def test_an_unlabelled_picture_that_was_the_medium_angle_changes_when_another_first_angle_is_drawn():
+    """No view name: the live sheet (the first angle with a picture) was sent. The medium angle stands only for a
+    ``medium``-labelled picture (the people fallback), so a new first angle is a change here."""
+    before = {"id": "b1", "angles": [{"angle": "medium", "imageRef": MEDIUM_PIC}]}
+    pins = P.pins_of({}, entities=[], references=[{"assetId": "BG:L1", "role": "background", "imageRef": MEDIUM_PIC}],
+                     sources={"BG:L1": {"sheetType": "background", "docId": "b1"}})
+    assert _read_back(pins, before, ()) == []
+    after = {**before, "angles": [{"angle": "wide", "imageRef": WIDE}, *before["angles"]]}
+    assert _read_back(pins, after, ()) == [{"kind": P.VIEW_CHANGED, "assetId": "BG:L1", "view": None}]
+    labelled = {**pins, "views": [{**pins["views"][0], "view": "medium"}]}  # the fallback: still the medium angle
+    assert _read_back(labelled, after, ()) == []

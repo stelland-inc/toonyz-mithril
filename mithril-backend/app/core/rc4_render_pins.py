@@ -258,19 +258,19 @@ def _view_now(picture: dict[str, Any], docs: dict[tuple, Any], state_sheets: Any
     view = picture.get("view")
     if view and view != MEDIUM:
         return view_image(room, view, None)
-    held = [_sheet_now({**picture, "sheetType": "background"}, docs, state_sheets)]
+    held = [_sheet_now(picture, docs, state_sheets)]
     if view == MEDIUM:
         held.append(normalize_image_address((rc3_zone_views.medium_angle(room) or {}).get("imageRef")))
     was = picture.get("image")
-    return was if was and was in held else next((h for h in held if h), "")
+    return was if was and was in held else held[0]
 
 
 def now_of(pinned: dict[str, Any], package: dict[str, Any], *, props: Any, backgrounds: Any, state_sheets: Any,
            crop_docs: dict[str, Any]) -> dict[str, Any]:
     """What ``pinned`` reads as now, in ``pins_of``'s shape, for ``changes``: each pinned record in ``package`` (built
-    now), each view from its background document by how it was obtained (``_view_now``), each sheet from its sheet document (or state sheet), each crop from
-    the crop cache document of the sheet it was cut from (``crop_docs``, by cache key; a crop the PD rejected reads as
-    none) together with the sheet its asset would be sent now."""
+    now), each view from its background document by how it was obtained (``_view_now``), each sheet from its sheet
+    document (or state sheet), each crop from the crop cache document of the sheet it was cut from (``crop_docs``, by
+    cache key; a crop the PD rejected reads as none) together with the sheet its asset would be sent now."""
     docs: dict[tuple, Any] = {}
     for sheet_type, listed in (("prop", props), ("background", backgrounds)):
         for doc in listed or []:
