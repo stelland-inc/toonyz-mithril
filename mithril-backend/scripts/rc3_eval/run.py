@@ -49,6 +49,7 @@ async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
     from app.prompts.rc3_eval_grade import ACTIVE_RC3_EVAL_GRADE_PROMPT as GRADE
     from scripts.rc3_eval import report, score
     from scripts.rc3_eval.case import CASE_ROOTS, case_digest, load_cases
+    from scripts.rc3_eval.noise import NOISE_PATH
     from scripts.rc3_eval.sandbox_client import (
         STATE_DIR,
         InputMismatchError,
@@ -175,7 +176,10 @@ async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
         "runs": runs,
     }
     results["summary"] = report.summarise(runs)
-    report.write(results, out_dir, report.load_baseline(baseline_path))
+    report.write(
+        results, out_dir, report.load_baseline(baseline_path),
+        report.load_noise(NOISE_PATH),
+    )
     _say(f"report: {out_dir / 'report.md'}")
 
     not_scored = results["summary"]["not_scored"]

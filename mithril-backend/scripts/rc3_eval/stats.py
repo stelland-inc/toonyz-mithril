@@ -61,7 +61,7 @@ def pooled_variance(per_case: Iterable[Iterable[float | None]]) -> float | None:
     return num / dof if dof else None
 
 
-def standard_error(var: float, r_a: int, r_b: int, n: int) -> float:
+def standard_error(var: float, r_a: float, r_b: float, n: int) -> float:
     """SE of the difference between two means of ``n`` cases, run ``r_a`` and ``r_b`` times each."""
     if r_a < 1 or r_b < 1 or n < 1:
         raise ValueError("runs per case and the number of cases must be at least 1")
