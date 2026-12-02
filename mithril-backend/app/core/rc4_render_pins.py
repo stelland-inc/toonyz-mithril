@@ -41,7 +41,8 @@ from typing import Any
 
 from app.core import rc3_identity
 from app.core.rc3_direction import BACKGROUND_PREFIX, CHARACTER_PREFIX, ITEM_PREFIX, normalize_image_address
-from app.core.rc3_zone_views import VIEW_PREFIX
+from app.core import rc3_zone_views
+from app.core.rc3_zone_views import MEDIUM, VIEW_PREFIX
 
 SCHEMA = "rc4.render_pins.v1"
 PREFIXES = (CHARACTER_PREFIX, ITEM_PREFIX, BACKGROUND_PREFIX)
@@ -245,10 +246,29 @@ def _sheet_now(picture: dict[str, Any], docs: dict[tuple, Any], state_sheets: An
     return normalize_image_address(base)
 
 
+def _view_now(picture: dict[str, Any], docs: dict[tuple, Any], state_sheets: Any) -> str:
+    """The picture a background picture reads as now, by how it was obtained (review C07-R-M1), not by the labels later
+    steps keep: a zone view or a plate (a named angle other than ``medium``) is that angle, even when the source still
+    carries the state sheet it replaced (reference integrity off); any other picture is what the source held before
+    the views, that is the approved state sheet while it is still drawn from the live sheet (W4), else the live sheet
+    (the first angle with a picture). ``medium`` names no picture of its own: the word match keeps the picture the
+    source held, and the people fallback sends the medium angle, so a ``medium`` picture is unchanged while it is
+    either one."""
+    room = docs.get(("background", picture.get("docId")))
+    view = picture.get("view")
+    if view and view != MEDIUM:
+        return view_image(room, view, None)
+    held = [_sheet_now({**picture, "sheetType": "background"}, docs, state_sheets)]
+    if view == MEDIUM:
+        held.append(normalize_image_address((rc3_zone_views.medium_angle(room) or {}).get("imageRef")))
+    was = picture.get("image")
+    return was if was and was in held else next((h for h in held if h), "")
+
+
 def now_of(pinned: dict[str, Any], package: dict[str, Any], *, props: Any, backgrounds: Any, state_sheets: Any,
            crop_docs: dict[str, Any]) -> dict[str, Any]:
     """What ``pinned`` reads as now, in ``pins_of``'s shape, for ``changes``: each pinned record in ``package`` (built
-    now), each view from its background document, each sheet from its sheet document (or state sheet), each crop from
+    now), each view from its background document by how it was obtained (``_view_now``), each sheet from its sheet document (or state sheet), each crop from
     the crop cache document of the sheet it was cut from (``crop_docs``, by cache key; a crop the PD rejected reads as
     none) together with the sheet its asset would be sent now."""
     docs: dict[tuple, Any] = {}
@@ -256,11 +276,7 @@ def now_of(pinned: dict[str, Any], package: dict[str, Any], *, props: Any, backg
         for doc in listed or []:
             if isinstance(doc, dict):
                 docs.setdefault((sheet_type, str(doc.get("id") or "")), doc)
-    # A background sent as an approved state sheet (W4) is read as that state sheet, not as an angle.
-    views = [{"assetId": v["assetId"], "view": v.get("view"),
-              "image": _sheet_now(v, docs, state_sheets) if v.get("sheetState") else
-              view_image(docs.get(("background", v.get("docId"))), v.get("view"),
-                         sheet_image("background", docs.get(("background", v.get("docId")))))}
+    views = [{"assetId": v["assetId"], "view": v.get("view"), "image": _view_now(v, docs, state_sheets)}
              for v in pinned.get("views") or []]
     crops = []
     for c in pinned.get("crops") or []:

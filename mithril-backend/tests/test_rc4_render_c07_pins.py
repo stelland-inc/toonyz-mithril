@@ -965,3 +965,94 @@ def test_a_crop_whose_sheet_is_not_named_has_no_cache_key():
              "sheetImageRef": sheet} for sheet in ("", 5, None, SHEET)]
     crops = P.pins_of({}, entities=[], references=refs, sources=None)["crops"]
     assert [c["cropKey"] for c in crops] == [None, None, None, rc3_identity.crop_key(SHEET)]
+
+
+# --- review C07-R-M1: a picture read back by how it was obtained -----------------------------------------------------
+
+WIDE, MEDIUM_PIC, DOOR, LEFT, NIGHT = ("https://cdn/a-wide.png", "https://cdn/a-medium.png", "https://cdn/a-door.png",
+                                       "https://cdn/a-left.png", "https://cdn/a-night.png")
+# The first angle is not the medium one (review C07-R-M1 b): the live sheet is the first angle with a picture.
+ROOM = {"id": "b1", "description": "an alley", "angles": [
+    {"angle": "wide", "imageRef": WIDE},
+    {"angle": "medium", "imageRef": MEDIUM_PIC},
+    {"angle": "view:doorway", "rc3View": True, "description": "the doorway with the door", "imageRef": DOOR,
+     "baseImageRef": MEDIUM_PIC},
+    {"angle": "view:left-wall", "rc3View": True, "description": "the left wall", "imageRef": LEFT,
+     "baseImageRef": MEDIUM_PIC, "faces": "left", "peopleCheck": "pass"}]}
+NIGHT_SHEET = {"assetId": "BG:L1", "stateKey": "night", "status": "approved", "imageRef": NIGHT, "baseImageRef": WIDE}
+DOORWAY_WORDS, NO_WORDS = "the doorway with the door", "a quiet moment"
+
+# How a background picture can be obtained: (state sheet on, zone words or None, plate wall or None, integrity,
+# people check of the plate), and the picture that must be sent.
+OBTAINED = {
+    "master": (False, None, None, False, "pass", WIDE),
+    "state_sheet": (True, None, None, False, "pass", NIGHT),
+    "zone_view": (False, DOORWAY_WORDS, None, False, "pass", DOOR),
+    "medium_label_keeps_the_first_angle": (False, NO_WORDS, None, False, "pass", WIDE),  # C07-R-M1 (b)
+    "state_sheet_then_zone_view": (True, DOORWAY_WORDS, None, False, "pass", DOOR),  # C07-R-M1 (a)
+    "state_sheet_then_medium_label": (True, NO_WORDS, None, False, "pass", NIGHT),
+    "state_sheet_locked": (True, DOORWAY_WORDS, "left", True, "pass", NIGHT),
+    "plate": (False, None, "left", False, "pass", LEFT),
+    "state_sheet_then_plate": (True, None, "left", False, "pass", LEFT),  # C07-R-M1 (a), a plate
+    "zone_view_then_plate": (False, DOORWAY_WORDS, "left", False, "pass", LEFT),
+    "people_fallback_to_the_medium_angle": (False, None, "left", True, "fail", MEDIUM_PIC),
+    "far_wall_keeps_the_zone_view": (False, DOORWAY_WORDS, "far", False, "pass", DOOR),
+}
+
+
+async def _obtain(monkeypatch, how, room=ROOM, sheets=(NIGHT_SHEET,)):
+    """The background's final source and the frame's references, made by the real W4, zone-view and plate steps in
+    the keyframe handler's order."""
+    from app.core import rc3_env_trace, rc3_state_refs, rc3_storyboard, rc3_zone_views
+    from app.services import rc3_places as places_service
+
+    state_on, words, wall, integrity, people, _ = OBTAINED[how]
+    sources = {"BG:L1": {"sheetType": "background", "docId": "b1", "name": "Alley",
+                         "imageRef": P.sheet_image("background", room)}}
+    if state_on:
+        sources = rc3_state_refs.sources_for_shot(
+            sources, [{"assetId": "BG:L1", "stateKey": "night", "stateText": "at night"}], list(sheets))
+    locked = rc3_env_trace.state_locked(sources) if integrity else frozenset()
+    if words is not None:
+        sources = rc3_zone_views.sources_for_shot(sources, [room], [words], skip_stale=integrity, locked=locked)
+    if wall is not None:
+        class PlaceRuns:
+            async def get_place_record(self, project_id, doc_id):
+                return {"id": doc_id}
+
+            async def get_background(self, project_id, doc_id):
+                return room
+
+        async def check(runs, job, project_id, image_ref, image=None, *, check_now=True, record=None):
+            return {"status": people if image_ref == LEFT else "pass"}
+        monkeypatch.setattr(places_service, "people_check", check)
+        monkeypatch.setattr(places_service.rc3_places, "faced_wall", lambda spec, record: wall)
+        sources, _, _ = await places_service.place_sources(PlaceRuns(), None, "p1", sources, None, ["BG:L1"],
+                                                            integrity=integrity, locked=locked)
+    frame = {"asset_ids": ["BG:L1"], "start_state": "s", "visual_instruction": "v"}
+    return sources, rc3_storyboard.frame_request(frame, sources)["references"]
+
+
+def _read_back(pins, room=ROOM, sheets=(NIGHT_SHEET,)):
+    return P.changes(pins, P.now_of(pins, {}, props=[], backgrounds=[room], state_sheets=list(sheets), crop_docs={}))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("how", list(OBTAINED))
+async def test_a_picture_obtained_any_way_reads_back_unchanged_and_its_own_redraw_is_seen(monkeypatch, how):
+    sources, refs = await _obtain(monkeypatch, how)
+    assert [r["imageRef"] for r in refs] == [OBTAINED[how][-1]], how  # the steps did what the case says
+    pins = P.pins_of({}, entities=[], references=refs, sources=sources)
+    assert _read_back(pins) == [], how
+    # The picture that was sent, redrawn (a new address) where it lives: reported.
+    sent = OBTAINED[how][-1]
+    room = copy.deepcopy(ROOM)
+    for angle in room["angles"]:
+        if angle["imageRef"] == sent:
+            angle["imageRef"] = sent.replace(".png", "-v2.png")
+    sheets = [{**NIGHT_SHEET, "imageRef": NIGHT.replace(".png", "-v2.png")}] if sent == NIGHT else [NIGHT_SHEET]
+    changed = _read_back(pins, room, sheets)
+    assert [c["kind"] for c in changed] == [P.VIEW_CHANGED], how
+    # The room's document deleted, and no state sheet left: nothing holds a picture for it any more.
+    gone = P.changes(pins, P.now_of(pins, {}, props=[], backgrounds=[], state_sheets=[], crop_docs={}))
+    assert [c["kind"] for c in gone] == [P.VIEW_GONE], how
