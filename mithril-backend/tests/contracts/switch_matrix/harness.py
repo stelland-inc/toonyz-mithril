@@ -433,10 +433,10 @@ _PATCHED = (
     "_get_object_or_none",
 )
 
-# Review M-2: the voiced dialogue shots stop after their TTS request. Their line needs speech alignment (ffmpeg and a
-# speech-to-text call), which this harness does not run, so these clips are pinned as this failure, not as their
-# Seedance submit. ``tests/test_rc3_switch_matrix.py`` checks that exactly these shots end so.
-VOICED_PINNED_FAILURES = ("SH002", "SH005", "SH006")
+# Review M-2: the voiced dialogue shots used to stop after their TTS request (their ElevenLabs line needs speech
+# alignment, which this harness does not run). Since native audio is always on (intent/1080-rc3-switches-are-too-many-to-set)
+# Seedance voices them and none stops. ``tests/test_rc3_switch_matrix.py`` checks that exactly these shots end so.
+VOICED_PINNED_FAILURES: tuple[str, ...] = ()
 VOICED_PINNED_ERROR = "The line's voice could not be prepared"
 
 

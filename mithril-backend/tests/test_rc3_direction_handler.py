@@ -9,6 +9,7 @@ import pytest
 from app.core import rc3_direction as core
 from app.models.job import JobStatus
 from app.prompts.rc3 import contracts
+from app.prompts.rc3_templates import ACTIVE_RC3_DIRECTION_ONE_FRAMING_BUDGET_PROMPT
 from app.providers.llm.base import Usage
 from app.workers.handlers import rc3_calls
 from app.workers.handlers import rc3_direction_generation as handler
@@ -250,7 +251,10 @@ async def test_payload_is_exactly_the_five_inputs(env):
     payload = json.loads(env.provider.calls[0]["prompt"])
     assert set(payload) == {"brief", "script", "story_view", "StoryPack", "preset_candidates"}
     assert payload["preset_candidates"] == [] and payload["story_view"] == "story text"
-    assert env.provider.calls[0]["meta"] == {"stage": "rc3_direction", "prompt_version": "v2"}
+    # One framing and the shot budget are always on: an unmarked direction gets their template.
+    assert env.provider.calls[0]["meta"] == {
+        "stage": "rc3_direction", "prompt_version": ACTIVE_RC3_DIRECTION_ONE_FRAMING_BUDGET_PROMPT.version,
+    }
 
 
 @pytest.mark.asyncio

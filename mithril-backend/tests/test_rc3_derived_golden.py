@@ -71,8 +71,8 @@ GATES = ("rc3_story_timeline_enabled", "rc3_state_refs_enabled", "rc3_world_stat
 # progress timestamps, and the batch 1-2 warnings off.
 FIXED = {"rc3_scene_graph_enabled": True, "rc3_constrained_staging_enabled": False,
          "rc3_constrained_staging_v4_enabled": False, "rc3_scene_state_enabled": False,
-         "rc3_workflow_contract_enabled": False, "rc3_progress_enabled": False, "rc3_one_framing_enabled": False,
-         "rc3_shot_budget_enabled": False, "rc3_series_assets_enabled": False, "gemini_api_key": "key"}
+         "rc3_progress_enabled": False,
+         "rc3_series_assets_enabled": False, "gemini_api_key": "key"}
 # "populated" runs with the last scene a flashback anchored in an earlier episode (so the flashback state, and with it
 # the episode order, is read); "plain" runs with no timeline override or anchor at all.
 VARIANTS = ("populated", "empty", "fail:ledger", "fail:index", "fail:order", "fail:abilities", "fail:profiles",
@@ -288,7 +288,7 @@ def run_job(scenes: dict[str, Any], folder: Path, settings: dict[str, Any], vari
 
 
 V4_ON = ("rc3_scene_graph_enabled", "rc3_constrained_staging_enabled", "rc3_constrained_staging_v4_enabled",
-         "rc3_workflow_contract_enabled", "rc3_state_v2_readers_enabled")
+         "rc3_state_v2_readers_enabled")
 
 
 def run_v4_job(settings: dict[str, Any], variant: str) -> tuple[dict, dict]:

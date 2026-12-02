@@ -13,7 +13,8 @@ RC3 script jobs to the sandbox backend and scores what comes back.
 
 ## 1. Summary
 
-A case is an episode's text plus a `case.yaml` holding:
+A case is an episode's text as RC3 receives it in production (after ID conversion, S10), the glossary it was converted
+with, and a `case.yaml` holding:
 
 - the brief
 - the fidelity contract
@@ -21,7 +22,8 @@ A case is an episode's text plus a `case.yaml` holding:
 
 The runner works in a sandbox project made for each case:
 
-1. It saves the contract, submits an RC3 script job (01 → 02 → checks) and waits for the run.
+1. It writes the case's glossary into the project, saves the contract, submits an RC3 script job (01 → 02 → checks)
+   and waits for the run.
 2. It scores the script four ways:
    - **Questions:** a separate model answers the questions from the script's beats alone, and the answers are graded
      against the key.
@@ -65,6 +67,18 @@ The runner works in a sandbox project made for each case:
    `must_keep_element`, `evidence` and `viewer_question` can seed drafts.
 10. **Sandbox guard.** `.env.sandbox` holds the sandbox project's settings. `npm run dev:sandbox` refuses production
     values. The runner needs the same guard.
+11. **RC3 reads text and glossary together** (`app/workers/handlers/rc3_script_generation.py`, about lines 301–338).
+    - The text it receives has entity IDs instead of names. The narin run's text has `C_NARIN_PRESENT` 46 times.
+    - Before any model call, the handler loads the glossary from `projects/{p}/idConverter/data` (field `glossary`),
+      and fails the job with `glossary_unavailable` if the read fails.
+    - The glossary drives the series canon (which also picks the 01 and 02 prompt variant), the per-paragraph item tags,
+      the place-ID repair after 01 and the source checks. The run records `source.glossaryDigest`
+      (`rc3_source_version.glossary_digest`).
+    - Each entry is `{name, role, type, variants}`. `rc3_script.glossary_entries(glossary)` flattens it into one
+      `{id, type, name, description}` row per variant, and the variant ID is the ID the text uses.
+12. **Paragraph split mode.** The handler splits by blank lines, or by single lines when
+    `rc3_line_paragraphs_enabled` is on (set by a quality profile in `app/core/rc3_profiles.py`). The run records the
+    mode as `source.paragraphSplit`. Sandbox used `blank` for the narin run.
 
 ## 3. Decisions
 
@@ -123,13 +137,30 @@ New here:
   | `surgeon_ep01` | `surgeon1_01-010.json` | medical drama | Workplace speech levels; jargon |
   | `forest_ep01` | `forest_01-10.json` | fantasy | Little dialogue; a discovery shown, not said |
 
-  The labels have no text, so the team supplies each episode's chapter 1 text. For series files labeled as one long
-  episode, only chapter 1 is used. Each case is drafted with D1 and approved by a PD before it counts (C4).
+  The labels have no text, so each episode is first taken through story setup and ID conversion in a sandbox project,
+  and the case is exported from that project (S10, D1). For series files labeled as one long episode, only chapter 1
+  is used. Each case is drafted with D1 and approved by a PD before it counts (C4).
+- **S10: Cases hold the ID-converted text and its glossary (2026-11-30).** The eval measures what RC3 receives in
+  production (Fact 11), not raw text.
+  - `source.txt` is the text after ID conversion, as the RC3 run received it.
+  - `glossary.json` is a snapshot of the glossary it was converted with.
+  - The runner writes that glossary into the eval project before priming, so the handler finds it as in production.
+  - Questions, answers, moments and wrong readings are written with **names**, not IDs. The draft prompt gets an
+    ID → name list built from the glossary, with each variant's description.
+  - Locked-line speakers are stored as the **variant ID** (`speaker_id`), with a readable `speaker` beside it (C5).
+  - **Scope limit:** the eval measures RC3 *given a correct ID conversion*. ID converter mistakes are baked into the
+    case, not detected. A good score says nothing about the ID converter.
+- **S11: Paragraph split mode is part of the case (review, 2026-11-30).** `case.yaml` records `paragraph_split`
+  (`blank` or `line`). The loader splits with it, and the runner refuses to score a run whose `source.paragraphSplit`
+  differs (N7). This keeps refs from silently pointing at different text if sandbox's profile changes.
 ## 4. Requirements
 
 ### 4.1 Case format and loader (day 2)
 
-- **C1.** `eval/data/rc3/<case_id>/source.txt`: the episode text, with paragraphs separated by blank lines.
+- **C1.** `eval/data/rc3/<case_id>/` holds three files:
+  - `source.txt`: the ID-converted episode text, exactly as the RC3 run received it (S10)
+  - `glossary.json`: the glossary snapshot, in the stored shape (`[{name, role, type, variants}]`)
+  - `case.yaml` (C2)
 - **C2.** `case.yaml`, as a Pydantic model in `scripts/rc3_eval/case.py`:
 
   ```yaml
@@ -141,13 +172,15 @@ New here:
   checked_by: null
   consent: { client_agreed: false, by: null, date: null }
   provider: gemini                # script provider (S4)
+  paragraph_split: blank          # blank | line (S11); must match the run's source.paragraphSplit
+  exported_from: { project: "...", run: "..." }   # where source.txt and glossary.json came from, if exported
   brief:                          # RC3 brief fields (Fact 6); defaults from brief.example.json
     purpose: trailer
     target_duration_sec: 60
     allow_voiceover: false
   contract:                       # saved with PUT /rc3-fidelity (Fact 4)
     required_moments: [{ id: M1, source_refs: [P0012, P0013], description: "..." }]
-    locked_lines: [{ text: "...", speaker: "...", source_ref: P0013 }]
+    locked_lines: [{ text: "...", speaker_id: C_NARIN_PRESENT, speaker: "나린", source_ref: P0013 }]  # C5
     dialogue_policy: null
   answer_key:
     questions: [{ id: Q1, q: "...", a: "...", source_refs: [P0013] }]
@@ -156,21 +189,44 @@ New here:
     characters: [{ name: "...", voice: "..." }]
   ```
 
-- **C3.** The loader splits `source.txt` with `split_paragraphs` and refuses a case whose `source_refs`, `ending_ref`
-  or contract refs name a paragraph that doesn't exist. It also refuses a case with no questions.
+- **C3.** The loader splits `source.txt` with `split_paragraphs(text, paragraph_split)` and refuses a case whose
+  `source_refs`, `ending_ref` or contract refs name a paragraph that doesn't exist. It also refuses a case with no
+  questions, and a case whose `glossary.json` is missing or isn't a list. It computes the glossary digest with
+  `rc3_source_version.glossary_digest`.
+- **C5. Speakers are variant IDs.** A locked line has `speaker_id`, the variant ID of the one who says it (for
+  example `C_MYSTERIOUS_BOY_CHILD`), and `speaker`, a readable name for the PD only.
+  - *Why not names:* the glossary names whole entities, so the boy and the grown man are both 미스터리한 남자. Each run's
+    StoryPack names variants its own way (미스터리한 남자아이). Neither name is stable enough to match on.
+  - The loader refuses a `speaker_id` that isn't a variant in `glossary.json`, and a `speaker` that is an ID.
+  - `speaker` comes from the source run's StoryPack when exported with `--from-run`. Otherwise it's the glossary name,
+    plus the start of the variant's description when two variants share a name.
 - **C4.** `draft: true` cases run only with `--include-drafts`. They're never scored into the report's totals or the
   baseline.
 
 ### 4.2 Drafting script (day 2)
 
-- **D1.** `scripts/rc3_eval/draft_case.py --source <file> [--labels <episodes json>] --case-id <id> --genre <g>`
-  writes a draft `case.yaml` beside a copy of the source.
-- **D2.** It calls one registered template, `app/prompts/rc3_eval_case_draft.py` (`v1`), with the paragraphs and,
-  when given, the existing labels for that episode (`must_keep_element`, `evidence`, `viewer_question`). It returns
-  3–6 questions with answers and refs, 2–5 required moments, the locked-line candidates quoted exactly from the
-  paragraphs, `ending_ref`, and up to 3 `must_not` items.
-- **D3.** A locked-line candidate that doesn't appear word for word in its paragraph is dropped. The case is always
+- **D1.** `scripts/rc3_eval/draft_case.py --case-id <id> --genre <g> [--labels <episodes json>]`, with the input from
+  one of:
+  - `--from-run <projectId>/<runId>`: reads, read-only from sandbox, the run's text (`source.s3Key`), its
+    `source.paragraphSplit`, and the project's glossary (`idConverter/data.glossary`). It warns when the glossary's
+    digest differs from the run's `source.glossaryDigest`, since the glossary has changed since that run.
+  - `--source <file> --glossary <file> [--paragraph-split blank|line]`: the same, from files. The split mode
+    defaults to `blank`, because a file doesn't record it.
+
+  It writes `source.txt`, `glossary.json` and a draft `case.yaml` (with `paragraph_split` and `exported_from`).
+- **D2.** It calls one registered template, `app/prompts/rc3_eval_case_draft.py` (`v2`), with:
+  - the paragraphs
+  - an ID → name list from `glossary_entries`, telling the model to write names, never IDs
+  - when given, the existing labels for that episode (`must_keep_element`, `evidence`, `viewer_question`)
+
+  It returns 3–6 questions with answers and refs, 2–5 required moments, the locked-line candidates quoted exactly from
+  the paragraphs with the speaker's variant ID, `ending_ref`, and up to 3 `must_not` items.
+- **D3.** A locked-line candidate that doesn't appear word for word in its paragraph is dropped. A `speaker_id` that
+  isn't a known variant ID is left empty with a note. The readable `speaker` is filled in per C5. The case is always
   written with `draft: true`.
+- **D4.** It refuses to replace an existing `case.yaml` unless `--force` is given, before any model call.
+- **D5.** With `--labels`, only chapter 1's scenes are used: the episode-1 scenes up to where the `source_range` offset
+  first goes back, and that start within the text.
 
 ### 4.3 Runner (day 3)
 
@@ -178,8 +234,12 @@ New here:
 - **N2. Sandbox guard.** The runner reads the backend URL, internal secret, eval admin's user ID (S8) and Firestore
   project from `.env.sandbox`. It refuses to start if the Firestore project isn't the sandbox one, or if the backend URL isn't the
   sandbox backend.
-- **N3.** For each case, it ensures the case's project and the priming run (S3), then submits `repeats` script jobs
-  with `text`, `brief` and `llm_provider`. `part_index` and `source_revision` are left unset.
+- **N3.** For each case, it ensures the case's project, then:
+  1. Writes the case's glossary to `projects/{p}/idConverter/data` as `{glossary: [...]}`, merged, and nothing else.
+     It's written only when the stored glossary's digest differs from the case's.
+  2. Primes (S3). It primes again when the text digest or the glossary digest changed since the last priming.
+  3. Submits `repeats` script jobs with `text`, `brief` and `llm_provider`. `part_index` and `source_revision` are
+     left unset.
 - **N4.** It polls the status endpoint until the job is done or failed. The time limit is 15 minutes per job, and a
   job that runs out of time is recorded as `timeout`. It then reads the run doc (Fact 3) with the sandbox credentials.
 - **N5.** It records each run's inputs:
@@ -192,6 +252,9 @@ New here:
   Prompt versions and the config snapshot are what make two runs comparable. A version endpoint isn't added in
   phase 1.
 - **N6.** Jobs run up to 3 at a time. A failed or timed-out job is reported as such and never scored as zero.
+- **N7. Input check before scoring.** A run is scored only when its `source.paragraphSplit` equals the case's
+  `paragraph_split` and its `source.glossaryDigest` equals the case glossary's digest. Otherwise it's reported as
+  `input_mismatch`, naming which one differs, and isn't scored.
 
 ### 4.4 Scoring (day 3)
 
@@ -205,8 +268,12 @@ New here:
   or show that …?"). A `yes` is a violation.
 - **K3. Required moments.** A moment is covered when at least one beat's `source_refs` shares a ref with the
   moment's `source_refs`.
-- **K4. Locked lines.** A locked line is kept when a dialogue beat whose speaker matches contains the line's
-  normalised text. This uses the same normalising as `rc3_fidelity`, imported rather than copied.
+- **K4. Locked lines.** A locked line is kept when a dialogue beat contains the line's normalised text and, when the
+  line has a `speaker_id`, that ID is in the beat's `actor_refs`. No names are compared (C5). This uses
+  `rc3_fidelity.normalise`, imported rather than copied.
+- **K4a. Contract sent to the backend.** Locked lines are sent with `speakerName` empty, so the backend's fidelity
+  check matches on the text alone, and a run's StoryPack naming can't cause a false failure. The speaker is checked by
+  K4 instead.
 - **K5. Ending.** The ending is kept when one of the last 3 beats of the last scene cites `ending_ref`, or a later
   paragraph.
 - **K6. Length.** `sum(estimated_duration_sec) / brief.target_duration_sec`, reported as a ratio. A ratio outside
@@ -216,6 +283,7 @@ New here:
 ### 4.5 Report and baseline (day 4)
 
 - **E1.** Each run writes `results.json` (every case, repeat and score, with the judges' reasons) and `report.md`:
+  - a header stating the S10 scope limit (RC3 given a correct ID conversion)
   - a table per case (question score, must-not violations, moments, locked lines, ending, length, error codes)
   - mean per genre
   - overall means
@@ -223,7 +291,7 @@ New here:
 - **E2.** `--set-baseline` writes the overall and per-case scores to `baseline.json`, with the run's inputs (N5).
   It refuses when any case failed or timed out.
 - **E3.** Day 4 also drafts the first cases with D1 and makes one baseline run with the approved ones.
-- **P1.** The three templates (`rc3_eval_case_draft`, `rc3_eval_answer`, `rc3_eval_grade`) are added to
+- **P1.** The three templates (`rc3_eval_case_draft` at `v2`, `rc3_eval_answer`, `rc3_eval_grade`) are added to
   `registry.py` and the lockfile. `app/prompts/rc3/` is not touched.
 
 ## 5. Risks and proof
@@ -239,6 +307,10 @@ New here:
 | A failed job counted as a bad script | N6: failures and timeouts are reported apart and never scored |
 | Client text committed without consent | S2: consent is recorded per case; work without consent goes to the git-ignored folder |
 | Drafted keys treated as truth | C4: drafts are never in totals or the baseline |
+| A run made with another glossary or split mode is scored | N7 refuses it as `input_mismatch` |
+| The glossary isn't in the eval project, so the handler fails with `glossary_unavailable` or runs without it | N3 writes it before priming; a `glossary_unavailable` run is a failed run (N6), not a zero |
+| ID converter mistakes hidden inside a good score | S10 scope limit: stated in the report header and the intent; ID conversion is out of scope |
+| Locked lines fail because of how a speaker is named | C5 stores variant IDs; K4 matches IDs; K4a sends no speaker name to the backend |
 
 Tests to run: `tests/test_prompt_lockfile.py` and `tests/test_prompt_version_guard.py` (CI). The runner and scoring
 have no unit tests in phase 1 (intent P1). The first baseline run is checked by reading its report against the

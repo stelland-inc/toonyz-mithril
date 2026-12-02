@@ -26,7 +26,7 @@ SUMMARY = {"status": "accepted", "reviewScenes": [], "unstagedScenes": [], "reje
 def test_the_setting_is_off_by_default_and_in_no_profile():
     assert Settings().rc3_constrained_staging_v4_enabled is False
     assert not any("rc3_constrained_staging_v4_enabled" in profile for profile in rc3_profiles.PROFILES.values())
-    assert V4_STAGING_PREREQUISITES == ("rc3_workflow_contract_enabled", "rc3_scene_graph_enabled",
+    assert V4_STAGING_PREREQUISITES == ("rc3_scene_graph_enabled",
                                         "rc3_constrained_staging_enabled", "rc3_state_v2_readers_enabled")
 
 
@@ -54,13 +54,10 @@ def test_without_v4_nothing_is_required():
 def test_the_check_runs_after_the_profile_so_its_switches_count():
     explicit = {"rc3_constrained_staging_enabled": True, "rc3_state_v2_readers_enabled": True}
     s = Settings(rc3_quality_profile="rc3.v4", rc3_constrained_staging_v4_enabled=True, **explicit)
-    assert s.rc3_workflow_contract_enabled and s.rc3_scene_graph_enabled  # from the profile
-    with pytest.raises(ValidationError, match="rc3_workflow_contract_enabled"):
-        Settings(rc3_quality_profile="rc3.v4", rc3_constrained_staging_v4_enabled=True,
-                 rc3_workflow_contract_enabled=False, **explicit)
+    assert s.rc3_scene_graph_enabled  # from the profile
     with pytest.raises(ValidationError, match="rc3_scene_graph_enabled"):
         Settings(rc3_quality_profile="legacy", rc3_constrained_staging_v4_enabled=True,
-                 rc3_workflow_contract_enabled=True, **explicit)
+                 **explicit)
 
 
 def test_the_environment_alone_cannot_turn_v4_on_without_its_prerequisites(monkeypatch):
@@ -75,14 +72,10 @@ def test_the_environment_alone_cannot_turn_v4_on_without_its_prerequisites(monke
 # --- B8: a v4 direction is never edited or reset ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("contract", [False, True], ids=["contract-off", "contract-on"])
 @pytest.mark.parametrize("change", [dict(fields={"purpose": "new purpose"}), dict(reset="all", shot_id=None),
                                     dict(reset="shot", fields=None)], ids=["edit", "reset-all", "reset-shot"])
 @pytest.mark.asyncio
-async def test_the_route_refuses_an_edit_or_reset_of_a_v4_direction_with_409(edit_env, monkeypatch, contract, change):  # noqa: F811
-    from app.config import get_settings
-
-    monkeypatch.setattr(get_settings(), "rc3_workflow_contract_enabled", contract)
+async def test_the_route_refuses_an_edit_or_reset_of_a_v4_direction_with_409(edit_env, monkeypatch, change):  # noqa: F811
     edit_env.doc["stateValidationSummary"] = copy.deepcopy(SUMMARY)
     with pytest.raises(HTTPException) as refused:
         await route.edit_rc3_direction(_edit_request(edit_env, **change), USER)

@@ -570,22 +570,8 @@ describe('Rc3FinalCutStep music (#1044)', () => {
     ...extra,
   });
   const withMusic = (music?: Record<string, unknown>) => {
-    vi.stubEnv('NEXT_PUBLIC_RC3_MUSIC_ENABLED', 'true');
     state.plans = [{ ...plan('newest'), music }];
   };
-
-  it('flag off: no panel, no music subscription, no music in the export (R1)', async () => {
-    state.plans = [{ ...plan('newest'), music: { enabled: true, trackId: 't1', mutedShotIds: [] } }];
-    state.musicTracks = [track('t1')];
-    wrap();
-    expect(screen.queryByTestId('music-panel')).toBeNull();
-    expect(state.musicOrchEnabled).toBe(false);
-    expect(state.editorProps.musicEnabled).toBe(false);
-    fireEvent.click(screen.getByText(t('rc3_cut_export')));
-    fireEvent.click(screen.getByText('confirm-export'));
-    await waitFor(() => expect(state.submitJob).toHaveBeenCalledTimes(1));
-    expect((state.submitJob.mock.calls[0][0] as { music?: unknown }).music).toBeUndefined();
-  });
 
   it('switching on with no finished track saves enabled and starts one track for the timeline length (R2)', async () => {
     withMusic();

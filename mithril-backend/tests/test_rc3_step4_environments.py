@@ -1,7 +1,9 @@
-"""Owner decision of 2026-11-25: Step 4's short reading and AI editor pass are on in the Sandbox and off in Staging and
-Production. How a process is known to be the Sandbox (the guard, never a name), every layer above and below the settings,
-the compose files, and the way from a new direction to the worker's two calls. Deterministic: fake providers, no network,
-no paid call."""
+"""Step 4's short reading and AI editor pass in every environment (intent/1080-rc3-switches-are-too-many-to-set).
+
+Until 2026-12-02 they were on in the Sandbox only (owner decision of 2026-11-25); now every new direction is marked for
+both, whatever the environment, and the Sandbox turns nothing on. What stays: how a process is known to be the Sandbox
+(the guard, never a name), the compose files, and the way from a new direction to the worker's two calls.
+Deterministic: fake providers, no network, no paid call."""
 
 from __future__ import annotations
 
@@ -9,7 +11,6 @@ import asyncio
 import base64
 import copy
 import json
-import logging
 import os
 import re
 import subprocess
@@ -21,9 +22,8 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from app.config import DIRECTION_READING_PREREQUISITES, Settings, get_settings
-from app.core import app_environment, rc3_direction_editor as editor, rc3_env_config, rc3_profiles, step4_report
-from app.core.app_environment import SANDBOX_SWITCHES
+from app.config import Settings, get_settings
+from app.core import app_environment, rc3_direction_editor as editor, rc3_profiles
 from app.models.job import Rc3DirectionJobSubmitRequest
 from app.prompts.rc3_direction_editor import EDITOR_VERSION
 from app.prompts.rc3_direction_reading import READING_VERSION
@@ -32,16 +32,17 @@ from app.services import firestore as fs
 from app.workers import tasks
 from app.workers.handlers import rc3_calls
 from app.workers.handlers import rc3_direction_generation as handler
-from sandbox import guard, step4
+from sandbox import guard
 from tests.test_rc3_direction_editor import _edited, _review
 from tests.test_rc3_direction_handler import FakeProvider, _process, direction_reply, env  # noqa: F401 - env is the fixture
 from tests.test_rc3_direction_reading import _fixture_extended, _take
 from tests.test_rc3_direction_route import APPROVAL, AUTO, REQUEST, USER, _approved_run, _auto_service, _service, route
 
 BACKEND = Path(__file__).resolve().parents[1]
-READING, EDITOR = SANDBOX_SWITCHES
 PROFILES = sorted(rc3_profiles.PROFILES)
-SWITCH_ENV = [name.upper() for name in (*SANDBOX_SWITCHES, *DIRECTION_READING_PREREQUISITES)]
+# The switches this file used to cover; a line for one left in an old .env must change nothing.
+REMOVED = ("RC3_DIRECTION_READING_ENABLED", "RC3_DIRECTION_EDITOR_ENABLED", "RC3_ONE_FRAMING_ENABLED",
+           "RC3_SHOT_BUDGET_ENABLED", "RC3_WORKFLOW_CONTRACT_ENABLED")
 SANDBOX_PROJECT = "toonyz-mithril-sandbox"
 # What the guard reads on the Sandbox, nothing real.
 SANDBOX_ENV = {
@@ -71,7 +72,7 @@ elsewhere = pytest.mark.parametrize("environment", list(ELSEWHERE))
 @pytest.fixture(autouse=True)
 def _only_what_the_test_sets(monkeypatch):
     """No switch, environment, profile or project from the shell that runs the tests, and no guard that passed."""
-    for name in (*SWITCH_ENV, *SANDBOX_ENV, "RC3_QUALITY_PROFILE"):
+    for name in (*REMOVED, *SANDBOX_ENV, "RC3_QUALITY_PROFILE"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(app_environment, "_confirmed_project", "")
     monkeypatch.setattr(guard, "iam_problem", lambda *a: None)  # the real one makes an STS call
@@ -106,67 +107,44 @@ def sandbox(monkeypatch):
     _in(monkeypatch, "sandbox")
 
 
-def _on(settings):
-    return [getattr(settings, name) for name in SANDBOX_SWITCHES]
+
+def _sandbox(settings):
+    return app_environment.is_sandbox(settings)
 
 
-# --------------------------------------------------------------------------- the Sandbox on, everything else off
+# --------------------------------------------------------------------------- the Sandbox turns nothing on
 
 
-def test_the_two_step_4_switches_are_the_sandbox_switches_and_off_by_default():
-    assert SANDBOX_SWITCHES == ("rc3_direction_reading_enabled", "rc3_direction_editor_enabled")
-    assert all(Settings.model_fields[name].default is False for name in SANDBOX_SWITCHES)
+def test_the_step_4_switches_and_their_prerequisites_are_gone():
+    assert not {name.lower() for name in REMOVED} & set(Settings.model_fields)
     assert Settings.model_fields["app_environment"].default == ""
 
 
 @pytest.mark.parametrize("profile", PROFILES)
-def test_the_sandbox_turns_both_on_under_every_profile(sandbox, profile):
-    s = _settings(rc3_quality_profile=profile)
-    assert app_environment.is_sandbox(s) and _on(s) == [True, True]
-    assert all(getattr(s, name) for name in DIRECTION_READING_PREREQUISITES)
-    assert [rc3_env_config.source_of(s, name) for name in SANDBOX_SWITCHES] == ["sandbox", "sandbox"]
-    # A prerequisite the profile already turns on is still the profile's.
-    expected = "sandbox" if profile == "legacy" else "profile"
-    assert {rc3_env_config.source_of(s, name) for name in DIRECTION_READING_PREREQUISITES} == {expected}
+def test_the_sandbox_resolves_exactly_the_settings_any_other_process_does(monkeypatch, profile):
+    _in(monkeypatch, "sandbox")
+    confirmed = _settings(rc3_quality_profile=profile)
+    assert _sandbox(confirmed)
+    monkeypatch.setattr(app_environment, "_confirmed_project", "")
+    assert not _sandbox(_settings(rc3_quality_profile=profile))
+    assert confirmed.model_dump() == _settings(rc3_quality_profile=profile).model_dump()
 
 
-@elsewhere
-@pytest.mark.parametrize("profile", PROFILES)
-def test_no_other_environment_turns_anything_on_under_any_profile(monkeypatch, environment, profile):
-    _in(monkeypatch, environment)
-    s = _settings(rc3_quality_profile=profile)
-    assert not app_environment.is_sandbox(s) and _on(s) == [False, False]
-    assert [rc3_env_config.source_of(s, name) for name in SANDBOX_SWITCHES] == ["default", "default"]
-    for name in DIRECTION_READING_PREREQUISITES:  # nor a prerequisite the profile does not turn on
-        assert getattr(s, name) is rc3_profiles.PROFILES[profile].get(name, False)
-
-
-@elsewhere
-@pytest.mark.parametrize("profile", PROFILES)
-def test_no_other_environment_has_one_setting_changed(monkeypatch, environment, profile):
-    # What these settings were without this module's defaults at all, every field of them.
-    _in(monkeypatch, environment)
-    now = _settings(rc3_quality_profile=profile).model_dump()
-    monkeypatch.setattr(app_environment, "apply_sandbox_defaults", lambda *a: None)
-    assert now == _settings(rc3_quality_profile=profile).model_dump()
-
-
-def test_the_sandbox_changes_these_switches_and_nothing_else(sandbox, monkeypatch):
-    legacy, v4 = (_settings(rc3_quality_profile=profile).model_dump() for profile in ("legacy", "rc3.v4"))
-    monkeypatch.setattr(app_environment, "apply_sandbox_defaults", lambda *a: None)
-    for profile, dumped, touched in (("legacy", legacy, {*SANDBOX_SWITCHES, *DIRECTION_READING_PREREQUISITES}),
-                                     ("rc3.v4", v4, set(SANDBOX_SWITCHES))):
-        plain = _settings(rc3_quality_profile=profile).model_dump()
-        assert {key for key in plain if plain[key] != dumped[key]} == touched
+@pytest.mark.parametrize("value", ["true", "false"])
+def test_an_old_env_line_for_a_removed_switch_changes_nothing(monkeypatch, value):
+    plain = _settings().model_dump()
+    for name in REMOVED:
+        monkeypatch.setenv(name, value)
+    assert _settings().model_dump() == plain
 
 
 # --------------------------------------------------------------------------- how the Sandbox is known
 
 
 @pytest.mark.parametrize("value", ["development", " Development ", "DEVELOPMENT"])
-def test_the_label_turns_nothing_on(monkeypatch, value):
+def test_the_label_does_not_make_the_sandbox(monkeypatch, value):
     monkeypatch.setenv("APP_ENVIRONMENT", value)
-    assert _on(_settings()) == _on(_settings(firebase_project_id=SANDBOX_PROJECT)) == [False, False]
+    assert not _sandbox(_settings()) and not _sandbox(_settings(firebase_project_id=SANDBOX_PROJECT))
 
 
 @pytest.mark.parametrize("value", ["dev", "prod", "sandbox", "true"])
@@ -175,24 +153,25 @@ def test_an_unknown_label_is_refused_not_guessed(value):
         _settings(app_environment=value)
 
 
+
 @pytest.mark.parametrize("label", ["", "development"])
 def test_the_sandbox_does_not_need_its_label(monkeypatch, label):
     _in(monkeypatch, "sandbox")
     monkeypatch.setenv("APP_ENVIRONMENT", label)
-    assert _on(_settings()) == [True, True]
+    assert _sandbox(_settings())
 
 
 def test_the_sentry_default_means_nothing():
     # It is "development" on every deployment that leaves it unset, production included.
     assert Settings.model_fields["sentry_environment"].default == "development"
-    assert _on(_settings(sentry_environment="development")) == [False, False]
+    assert not _sandbox(_settings(sentry_environment="development"))
 
 
 @pytest.mark.parametrize("sentry", ["", "sandbox", "development"])
 def test_the_sandbox_is_known_under_each_sentry_tag_it_may_carry(monkeypatch, sentry):
     _in(monkeypatch, "sandbox")
     monkeypatch.setenv("SENTRY_ENVIRONMENT", sentry)
-    assert _on(_settings()) == [True, True]
+    assert _sandbox(_settings())
 
 
 @pytest.mark.parametrize(
@@ -206,14 +185,14 @@ def test_the_sandbox_is_known_under_each_sentry_tag_it_may_carry(monkeypatch, se
         ({"FIREBASE_PROJECT_ID": ""}, "not the Sandbox's Firebase project"),
     ],
 )
-def test_after_the_guard_anything_that_says_another_environment_wins_and_is_logged(monkeypatch, caplog, said, reason):
+def test_after_the_guard_anything_that_says_another_environment_wins(monkeypatch, said, reason):
     _in(monkeypatch, "sandbox")
     for name, value in said.items():
         monkeypatch.setenv(name, value)
-    with caplog.at_level(logging.WARNING, logger=app_environment.__name__):
-        s = _settings()
-    assert _on(s) == [False, False] and not any(getattr(s, name) for name in DIRECTION_READING_PREREQUISITES)
-    assert reason in caplog.text
+    s = _settings()
+    assert not _sandbox(s)
+    if reason != "not the Sandbox's Firebase project":
+        assert reason in app_environment.evidence_against_sandbox(s)
 
 
 @pytest.mark.parametrize("project", ["toonyz-mithril-staging", "toonyz-mithril-sandbox-2", "toonyz-mithril-sandbo"])
@@ -224,8 +203,8 @@ def test_a_guard_that_passed_on_another_project_is_not_the_sandbox(monkeypatch, 
     monkeypatch.setenv("FIREBASE_PROJECT_ID", project)
     monkeypatch.setenv("FIREBASE_SERVICE_ACCOUNT_JSON", json.dumps({"project_id": project}))
     guard.enforce()
-    assert _on(_settings()) == [False, False]
-    assert _on(_settings(firebase_project_id=SANDBOX_PROJECT)) == [False, False]  # the project it confirmed, no other
+    assert not _sandbox(_settings())
+    assert not _sandbox(_settings(firebase_project_id=SANDBOX_PROJECT))  # the project it confirmed, no other
 
 
 @pytest.mark.parametrize(
@@ -247,7 +226,7 @@ def test_the_aws_user_is_part_of_it(monkeypatch):
     monkeypatch.setattr(guard, "iam_problem", lambda *a: "AWS credentials resolve to staging's user")
     with pytest.raises(SystemExit, match="staging's user"):
         guard.enforce()
-    assert _on(_settings()) == [False, False]
+    assert not _sandbox(_settings())
 
 
 def test_checking_another_environment_confirms_nothing_about_this_one():
@@ -283,9 +262,9 @@ def _entry_point(module, said):
         "sandbox.guard.iam_problem = lambda *a: None\n"
         f"import {module}\n"
         "from app.config import get_settings\n"
-        "from app.core.step4_report import summary\n"
+        "from app.core.app_environment import is_sandbox\n"
         "import json\n"
-        "print('RESULT ' + json.dumps(summary(get_settings())))\n"
+        "print('RESULT ' + json.dumps({'sandbox': is_sandbox(get_settings())}))\n"
     )
     environment = {k: v for k, v in os.environ.items() if not k.startswith("RC3_")}
     run = subprocess.run([sys.executable, "-c", code], cwd=BACKEND, env={**environment, **said}, capture_output=True, text=True,
@@ -295,19 +274,18 @@ def _entry_point(module, said):
 
 
 @pytest.mark.parametrize("module", ["sandbox.main", "sandbox.broker"])
-def test_the_api_and_the_worker_of_the_sandbox_resolve_to_on(module):
+def test_the_api_and_the_worker_of_the_sandbox_know_they_are_the_sandbox(module):
     run, found = _entry_point(module, SANDBOX_ENV)
     assert found, run.stderr[-2000:]
-    assert found["sandbox"] and all(switch["on"] for switch in found["switches"].values())
-    assert {found["switches"][name]["from"] for name in SANDBOX_SWITCHES} == {"sandbox"}
+    assert found["sandbox"]
 
 
 @pytest.mark.parametrize("module", ["app.main", "app.workers.broker"])
 @pytest.mark.parametrize("environment", ["staging", "production", "local development on the Sandbox's project"])
-def test_the_api_and_the_worker_of_every_other_environment_resolve_to_off(module, environment):
+def test_the_api_and_the_worker_of_every_other_environment_are_not_the_sandbox(module, environment):
     run, found = _entry_point(module, ELSEWHERE[environment])
     assert found, run.stderr[-2000:]
-    assert not found["sandbox"] and not any(switch["on"] for switch in found["switches"].values())
+    assert not found["sandbox"]
 
 
 def test_the_sandbox_entry_point_does_not_start_with_productions_settings():
@@ -318,104 +296,6 @@ def test_the_sandbox_entry_point_does_not_start_with_productions_settings():
 def test_productions_image_has_no_sandbox_package():
     copied = re.findall(r"^COPY (.+)$", (BACKEND / "Dockerfile").read_text(encoding="utf-8"), re.MULTILINE)
     assert copied and not any("sandbox" in line or line.startswith(". ") for line in copied)
-
-
-# --------------------------------------------------------------------------- what a process says about itself
-
-
-def test_the_report_names_switches_only(sandbox):
-    found = step4_report.summary(_settings())
-    assert set(found) == {"sandbox", "switches", "rc3Enabled", "qualityProfile", "spendLimitOn"}
-    assert set(found["switches"]) == {*SANDBOX_SWITCHES, *DIRECTION_READING_PREREQUISITES}
-    assert found["spendLimitOn"] is False
-    text = json.dumps(found)
-    assert not any(value in text for value in SANDBOX_ENV.values() if len(value) > 12)
-
-
-def test_refused_settings_are_told_without_the_environment(sandbox, monkeypatch, capsys):
-    monkeypatch.setenv("RC3_SHOT_BUDGET_ENABLED", "false")
-    get_settings.cache_clear()
-    try:
-        assert step4_report.main() == 1
-    finally:
-        get_settings.cache_clear()
-    out = capsys.readouterr().out
-    assert "would not start" in out and "rc3_shot_budget_enabled" in out
-    assert "input_value" not in out and SANDBOX_PROJECT not in out and "a" * 64 not in out
-
-
-def test_a_sandbox_process_logs_what_it_uses_and_warns_when_it_is_not_one(sandbox, monkeypatch, caplog):
-    for confirmed, level in ((SANDBOX_PROJECT, logging.INFO), ("", logging.WARNING)):
-        caplog.clear()
-        monkeypatch.setattr(app_environment, "_confirmed_project", confirmed)
-        get_settings.cache_clear()
-        try:
-            with caplog.at_level(logging.INFO, logger=step4.__name__):
-                step4.announce()
-        finally:
-            get_settings.cache_clear()
-        (line,) = [record for record in caplog.records if record.name == step4.__name__]
-        assert line.levelno == level and "[STEP4]" in line.getMessage() and READING in line.getMessage()
-
-
-# --------------------------------------------------------------------------- precedence: nothing turns them off in silence
-
-
-def test_no_profile_names_a_sandbox_switch():
-    assert not set(SANDBOX_SWITCHES) & {key for profile in rc3_profiles.PROFILES.values() for key in profile}
-
-
-@pytest.mark.parametrize("profile", PROFILES)
-def test_a_profile_that_said_off_would_not_turn_one_off(sandbox, monkeypatch, profile):
-    off = {**rc3_profiles.PROFILES[profile], **dict.fromkeys((*SANDBOX_SWITCHES, *DIRECTION_READING_PREREQUISITES), False)}
-    monkeypatch.setitem(rc3_profiles.PROFILES, profile, off)
-    s = _settings(rc3_quality_profile=profile)
-    assert _on(s) == [True, True] and all(getattr(s, name) for name in DIRECTION_READING_PREREQUISITES)
-    assert {rc3_env_config.source_of(s, name) for name in (*SANDBOX_SWITCHES, *DIRECTION_READING_PREREQUISITES)} == {"sandbox"}
-
-
-@pytest.mark.parametrize("off", SANDBOX_SWITCHES)
-def test_an_explicit_off_is_obeyed_warned_about_and_recorded(sandbox, monkeypatch, caplog, off):
-    monkeypatch.setenv(off.upper(), "false")
-    with caplog.at_level(logging.WARNING, logger=app_environment.__name__):
-        s = _settings()
-    other = next(name for name in SANDBOX_SWITCHES if name != off)
-    assert getattr(s, off) is False and getattr(s, other) is True
-    assert rc3_env_config.source_of(s, off) == "env" and rc3_env_config.source_of(s, other) == "sandbox"
-    assert off.upper() in caplog.text and other.upper() not in caplog.text
-
-
-def test_nothing_is_warned_about_when_nothing_is_turned_off(sandbox, monkeypatch, caplog):
-    with caplog.at_level(logging.WARNING, logger=app_environment.__name__):
-        _settings()
-        monkeypatch.setattr(app_environment, "_confirmed_project", "")
-        for environment in ELSEWHERE:
-            _in(monkeypatch, environment)
-            _settings()
-    assert caplog.text == ""
-
-
-def test_with_both_off_the_prerequisites_are_left_alone(sandbox):
-    s = _settings(**dict.fromkeys(SANDBOX_SWITCHES, False))
-    assert not any(getattr(s, name) for name in DIRECTION_READING_PREREQUISITES)
-    assert {rc3_env_config.source_of(s, name) for name in DIRECTION_READING_PREREQUISITES} == {"default"}
-
-
-@pytest.mark.parametrize("prerequisite", DIRECTION_READING_PREREQUISITES)
-@pytest.mark.parametrize("profile", ["legacy", "rc3.v4"])
-def test_a_prerequisite_turned_off_stops_startup_instead_of_dropping_the_feature(monkeypatch, prerequisite, profile):
-    assert _on(_settings(rc3_quality_profile=profile, **{prerequisite: False})) == [False, False]  # elsewhere it is fine
-    _in(monkeypatch, "sandbox")
-    with pytest.raises(ValidationError, match=f"needs {prerequisite} on .*RC3_DIRECTION_READING_ENABLED=false"):
-        _settings(rc3_quality_profile=profile, **{prerequisite: False})
-
-
-@elsewhere
-def test_outside_the_sandbox_the_prerequisites_rule_is_what_it_was(monkeypatch, environment):
-    # An explicit on still needs all three there, and turns none of them on.
-    _in(monkeypatch, environment)
-    with pytest.raises(ValidationError, match="rc3_direction_editor_enabled needs rc3_one_framing_enabled"):
-        _settings(rc3_quality_profile="legacy", rc3_direction_editor_enabled=True)
 
 
 # --------------------------------------------------------------------------- the files that start each environment
@@ -446,7 +326,6 @@ def test_each_compose_file_names_its_environment_for_the_api_and_the_worker(path
     # `environment:` beats `env_file:`, so a copied .env cannot change what a compose file says.
     environment = _environment(path, service)
     assert environment.get("APP_ENVIRONMENT") == expected
-    assert not set(SWITCH_ENV) & set(environment)  # the switches themselves are in no compose file
 
 
 def test_only_the_sandbox_stack_starts_the_guarded_entry_points():
@@ -463,14 +342,14 @@ def test_only_the_sandbox_stack_starts_the_guarded_entry_points():
     assert "sandbox.broker:broker" in started["sandbox/docker-compose.yml", "worker"]
 
 
-def test_the_example_env_files_turn_neither_switch_on_or_off():
+def test_the_example_env_files_set_no_environment_label_and_no_removed_switch():
     for path in (".env.example", "sandbox/.env.example"):
         lines = (BACKEND / path).read_text(encoding="utf-8").splitlines()
         active = {line.split("=", 1)[0].strip() for line in lines if "=" in line and not line.lstrip().startswith("#")}
-        assert not active & {"APP_ENVIRONMENT", *(name.upper() for name in SANDBOX_SWITCHES)}, path
+        assert not active & {"APP_ENVIRONMENT", *REMOVED}, path
 
 
-# --------------------------------------------------------------------------- every new direction, with nothing per run
+# --------------------------------------------------------------------------- every new direction, in every environment
 
 
 def _environment_settings(monkeypatch, environment, profile="rc3.v4", **kw):
@@ -496,30 +375,18 @@ def test_directions_are_created_in_one_place():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("environment", ["sandbox", *ELSEWHERE])
 @pytest.mark.parametrize("profile", PROFILES)
 @pytest.mark.parametrize("automatic", [False, True], ids=["started by hand", "started after the approval"])
-async def test_every_new_direction_in_the_sandbox_is_marked_for_both(monkeypatch, profile, automatic):
-    _environment_settings(monkeypatch, "sandbox", profile)
+async def test_every_new_direction_is_marked_for_both(monkeypatch, environment, profile, automatic):
+    _environment_settings(monkeypatch, environment, profile)
     service, runs, _ = (_auto_service if automatic else _service)(monkeypatch, _approved_run(approval=APPROVAL))
     await service.create_rc3_direction_job(AUTO if automatic else REQUEST, "u1")
     data = runs.created[0][3]
     assert data["directionReading"] == READING_VERSION == 3 and data["directionEditor"] == EDITOR_VERSION == 1
-    # The direction's own record says what was on and that the Sandbox turned it on.
     stamped = fs._with_profile(data)  # what Firestore is given
     assert (stamped["directionReading"], stamped["directionEditor"]) == (READING_VERSION, EDITOR_VERSION)
-    assert [stamped["envConfig"]["switches"][name] for name in SANDBOX_SWITCHES] == [True, True]
-    assert [stamped["envConfig"]["sources"][name] for name in SANDBOX_SWITCHES] == ["sandbox", "sandbox"]
-
-
-@pytest.mark.asyncio
-@elsewhere
-@pytest.mark.parametrize("profile", PROFILES)
-@pytest.mark.parametrize("automatic", [False, True], ids=["started by hand", "started after the approval"])
-async def test_no_new_direction_outside_the_sandbox_is_marked(monkeypatch, environment, profile, automatic):
-    _environment_settings(monkeypatch, environment, profile)
-    service, runs, _ = (_auto_service if automatic else _service)(monkeypatch, _approved_run(approval=APPROVAL))
-    await service.create_rc3_direction_job(AUTO if automatic else REQUEST, "u1")
-    assert not {"directionReading", "directionEditor"} & set(runs.created[0][3])
+    assert not {name.lower() for name in REMOVED} & set(stamped["envConfig"]["switches"])
 
 
 # --------------------------------------------------------------------------- from a new direction to the worker's calls
@@ -551,10 +418,9 @@ def _uncovered_edit():
 
 
 @pytest.mark.asyncio
-async def test_in_the_sandbox_the_worker_reads_then_edits(monkeypatch, env, booked):  # noqa: F811
-    await _new_direction(monkeypatch, env, "sandbox")
-    # The worker follows the direction, not its own switches: they are off in this process.
-    assert not handler.settings.rc3_direction_reading_enabled and not handler.settings.rc3_direction_editor_enabled
+@pytest.mark.parametrize("environment", ["sandbox", "production"])
+async def test_the_worker_reads_then_edits(monkeypatch, env, booked, environment):  # noqa: F811
+    await _new_direction(monkeypatch, env, environment)
     result = await _process(env, [_fixture_extended(), _edited(takes=True)])
 
     assert result["status"] == "completed" and env.queue.failures == []
@@ -581,7 +447,7 @@ async def test_in_the_sandbox_the_worker_reads_then_edits(monkeypatch, env, book
 async def test_from_the_submit_route_to_the_worker_task_with_nothing_configured_per_run(monkeypatch, env, booked):  # noqa: F811
     # The API's route and job creation, then the task the queue runs. Only the stores and the model are fakes.
     with monkeypatch.context() as patch:
-        _environment_settings(patch, "sandbox")
+        _environment_settings(patch, "production")
         service, runs, _ = _service(patch, env.runs.run)
         queued = []
         patch.setattr(route, "get_job_queue_service", lambda: service)
@@ -604,11 +470,11 @@ async def _queue(queued, job_id):
 
 
 @pytest.mark.asyncio
-async def test_in_the_sandbox_the_editor_gets_the_facts_code_measured(monkeypatch, env, booked):  # noqa: F811
+async def test_the_editor_gets_the_facts_code_measured(monkeypatch, env, booked):  # noqa: F811
     env.runs.run = copy.deepcopy(env.runs.run)
     # A line no clip can hold, and a reaction the draft's camera does not see.
     env.runs.run["script"]["scenes"][0]["beats"][1]["text"] = "가" * 70
-    await _new_direction(monkeypatch, env, "sandbox")
+    await _new_direction(monkeypatch, env, "production")
     draft = _fixture_extended(faces=["P2"])
     await _process(env, [draft, _edited(takes=True)])
 
@@ -641,10 +507,10 @@ async def test_in_the_sandbox_the_editor_gets_the_facts_code_measured(monkeypatc
     ids=["call fails", "invalid reply", "not an object", "provider timeout", "hangs", "blocked", "breaks a check",
          "more facts", "drops its takes"],
 )
-async def test_in_the_sandbox_the_draft_survives_the_editor(
+async def test_the_draft_survives_the_editor(
     monkeypatch, env, booked, second, outcome, reason,  # noqa: F811
 ):
-    await _new_direction(monkeypatch, env, "sandbox")
+    await _new_direction(monkeypatch, env, "production")
     alone = await _draft_alone(monkeypatch, env)
     if second == "hang":
         monkeypatch.setattr(editor, "TIMEOUT_SEC", 0.05)
@@ -680,7 +546,7 @@ async def _draft_alone(monkeypatch, env):  # noqa: F811
 
 @pytest.mark.asyncio
 async def test_an_edit_that_keeps_its_takes_is_still_kept(monkeypatch, env, booked):  # noqa: F811
-    await _new_direction(monkeypatch, env, "sandbox")
+    await _new_direction(monkeypatch, env, "production")
     await _process(env, [_fixture_extended(), _edited(takes=True)])
     assert env.runs.doc["editorPass"]["outcome"] == "edited"
     assert env.runs.doc["editorPass"]["review"] == [_review("S01_SH01")]
@@ -698,10 +564,12 @@ def test_dropping_takes_is_not_an_improvement():
 
 
 @pytest.mark.asyncio
-@elsewhere
-async def test_outside_the_sandbox_the_worker_makes_one_call_and_stores_no_step_4_field(monkeypatch, env, booked, environment):  # noqa: F811
+@pytest.mark.asyncio
+async def test_a_direction_made_before_the_change_gets_one_call_and_no_step_4_field(monkeypatch, env, booked):  # noqa: F811
+    """Forward only: a direction without the marks (made before every new one was marked) is directed as before."""
     before = copy.deepcopy(env.runs.doc)
-    await _new_direction(monkeypatch, env, environment)
+    await _new_direction(monkeypatch, env, "production")
+    env.runs.doc = {k: v for k, v in env.runs.doc.items() if k not in ("directionReading", "directionEditor")}
     await _process(env, [direction_reply()])
     (call,) = env.provider.calls
     assert call["meta"]["stage"] == "rc3_direction"
@@ -709,10 +577,8 @@ async def test_outside_the_sandbox_the_worker_makes_one_call_and_stores_no_step_
     doc = env.runs.doc
     assert not {"reading", "directionAdvice", "editorPass", "directionReading", "directionEditor"} & set(doc)
     assert [c["stage"] for c in doc["calls"]] == ["rc3_direction"] and booked == ["gemini_text"]
-    assert doc["direction"]["shots"][0]["shot_id"] == "SH1"  # not even a shot is renamed
     assert before["assets"] == doc["assets"]
 
 
 def test_the_test_process_itself_is_not_the_sandbox():
-    # The suite runs no guard, so every other test still covers the switches off.
-    assert not app_environment.is_sandbox(get_settings()) and _on(get_settings()) == [False, False]
+    assert not app_environment.is_sandbox(get_settings())

@@ -546,7 +546,8 @@ async def test_no_recheck_with_the_switch_off_or_on_a_run_without_checks(p2_env,
     del p2_env.run["sourceChecks"]
     p2_env.run["views"] = core.render_views(p2_env.run["script"], PACK)
     await route.edit_rc3_script(_edit_request(p2_env, text="또 바꿈"), USER)
-    assert p2_env.kwargs == [{}, {}]
+    # The check errors are always passed (the workflow contract); no source checks are.
+    assert len(p2_env.kwargs) == 2 and not any("source_checks" in kwargs for kwargs in p2_env.kwargs)
 
 
 @pytest.mark.asyncio

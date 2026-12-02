@@ -27,14 +27,12 @@ REPLY_BLOCKED = "blocked"
 # rc3_inflight stops holding a job's money.
 STUCK_AFTER = timedelta(hours=2)
 
-GATE_OFF = "semantic_review_disabled"
 RUN_NOT_FOUND = "run_not_found"
 RUN_NOT_READY = "run_not_ready"
 SCRIPT_CHANGED = "script_changed"
 REVIEW_RUNNING = "review_running"
 
 MESSAGES = {
-    GATE_OFF: "The meaning review is not enabled",
     RUN_NOT_FOUND: "The RC3 run was not found",
     RUN_NOT_READY: "Only a ready script can be reviewed",
     SCRIPT_CHANGED: "The script changed since it was loaded",

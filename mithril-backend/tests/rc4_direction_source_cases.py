@@ -101,7 +101,6 @@ RUNS = {"qa_s1": qa_s1_run, "qa_s1_long": qa_s1_long_run, "package": package_run
 TEXTS = {QA_S1_KEY: QA_S1_TEXT, QA_S1_LONG_KEY: QA_S1_LONG_TEXT}
 # The 03 template states a direction can be built under: (one framing, shot budget, marked with the reading).
 TEMPLATE_STATES = {
-    "plain": (False, False, False),
     "oneFraming+budget": (True, True, False),
     "reading": (True, True, True),
 }
@@ -187,8 +186,6 @@ async def capture(monkeypatch, name: str, state: str, *, source_on: bool, texts:
     monkeypatch.setattr(rc3_calls, "upload_json_object", upload)
     monkeypatch.setattr(rc3_calls, "book_rc3_cost", book)
     monkeypatch.setattr(handler.settings, "gemini_api_key", "key")
-    monkeypatch.setattr(handler.settings, "rc3_one_framing_enabled", one_framing)
-    monkeypatch.setattr(handler.settings, "rc3_shot_budget_enabled", budget)
     monkeypatch.setattr(handler.settings, "rc3_scene_graph_enabled", False)
     monkeypatch.setattr(handler.settings, "rc3_constrained_staging_v4_enabled", False)
     if hasattr(handler.settings, "rc4_direction_source_paragraphs_enabled"):

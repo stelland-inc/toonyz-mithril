@@ -166,8 +166,6 @@ async def _source_checks(
 
 async def _start_semantic_review(job: Any, script_digest: str) -> None:
     """#1059 D6: queue the advisory meaning review of a ready script. Nothing here can change the script job."""
-    if not get_settings().rc3_semantic_review_enabled:
-        return
     try:
         from app.workers.handlers.rc3_semantic_review_generation import start_automatic
 
@@ -447,7 +445,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
     await progress.mark(job, "checking", recorder.update)
     script, repairs = rc3_script.repair_unnamed_speakers(script_reply["payload"])
     voiceover_repairs: list[dict[str, Any]] = []
-    if get_settings().rc3_workflow_contract_enabled and not rc3_script.voiceover_allowed(brief):
+    if not rc3_script.voiceover_allowed(brief):
         # Audit P0.3 (STY-06): a voice-over the project does not allow would be a dead end.
         from app.core import rc3_workflow
 
@@ -478,12 +476,8 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
 
         load = rc3_duration.speech_load(script, brief.get("target_duration_sec"))
         speech_fields = {"speechLoad": load} if load else {}
-    # #1037 D2/D4: gated; off writes no field at all.
-    scene_text = (
-        {"sceneText": rc3_scene_text.find(script, item_refs)}
-        if settings.rc3_scene_text_enabled
-        else {}
-    )
+    # #1037 D2/D4.
+    scene_text = {"sceneText": rc3_scene_text.find(script, item_refs)}
     await recorder.update(
         {
             **speech_fields,

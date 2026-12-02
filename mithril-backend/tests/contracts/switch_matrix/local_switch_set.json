@@ -1,5 +1,5 @@
 {
- "_comment": "D-01: the exact switch set of the local Docker stack (compose project mithril-sandbox), read on 2026-11-29 from the switch lines only (names matching *_ENABLED and RC3_QUALITY_PROFILE; no other line was read or copied) of the stack's env file, read-only. No key, address or model pin is here. Values are as the env states them; Settings resolves the profile and the Sandbox defaults on top. 'notSettingsFields' are env lines this code line has no field for (ignored by pydantic, extra='ignore'). Refresh only by the same filtered read, and record the date.",
+ "_comment": "D-01: the exact switch set of the local Docker stack (compose project mithril-sandbox), read on 2026-11-29 from the switch lines only (names matching *_ENABLED and RC3_QUALITY_PROFILE; no other line was read or copied) of the stack's env file, read-only. No key, address or model pin is here. Values are as the env states them; Settings resolves the profile and the Sandbox defaults on top. 'notSettingsFields' are env lines this code line has no field for (ignored by pydantic, extra='ignore'). Refresh only by the same filtered read, and record the date. 2026-12-02: the RC3 switches removed by intent/1080-rc3-switches-are-too-many-to-set (always on now) are in 'notSettingsFields' too.",
  "capturedAt": "2026-11-29",
  "source": "rc4-step4-direction-reading/mithril-backend/sandbox/.env (switch lines only)",
  "env": {
@@ -55,6 +55,8 @@
  "notSettingsFields": [
   "RC3_BIBLE_REVIEW_ENABLED",
   "RC3_BIBLE_VIEWS_ENABLED",
+  "RC3_DIALOGUE_LIPSYNC_ENABLED",
+  "RC3_DIRECTION_READING_ENABLED",
   "SEEDANCE_REVOICE_ENABLED"
  ]
 }

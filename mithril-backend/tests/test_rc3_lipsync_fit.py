@@ -81,7 +81,6 @@ def _plan_needs(monkeypatch, audio_mode):
 
     monkeypatch.setattr(request_handler.rc3_duration, "needs", spy)
     monkeypatch.setattr(request_handler.settings, "rc3_duration_planner_enabled", True)
-    monkeypatch.setattr(request_handler.settings, "rc3_dialogue_lipsync_enabled", True)
     monkeypatch.setattr(request_handler.settings, "lipsync_stretch_max", STRETCH)
     return seen
 
@@ -97,60 +96,11 @@ async def test_the_plan_sizes_by_the_lip_sync_rule_unless_it_is_a_silent_draft(r
     assert seen["stretch_max"] == expected
 
 
-@pytest.mark.asyncio
-async def test_without_lip_sync_the_plan_sizes_as_before(request_env, monkeypatch):  # noqa: F811
-    seen = _plan_needs(monkeypatch, None)
-    monkeypatch.setattr(request_handler.settings, "rc3_dialogue_lipsync_enabled", False)
-    await _process(request_env, [generation_reply()])
-    assert seen["stretch_max"] is None
-
-
 # --- L-2: a line too long for its shot, spoken on screen, is not rendered ----------------------------------------------
 
 
 def _too_long(**kwargs):
     return Skipped(rc3_dialogue.LINE_TOO_LONG, "긴 대사", "voice-1", take=PREPARED.line, speaker="C_A", **kwargs)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("in_frame", [None, ["C_A"], ["C_OTHER", "C_A"]])  # no graph: a mouth may be on screen
-@pytest.mark.rc4_audio
-async def test_a_line_too_long_spoken_on_screen_stops_before_seedance(lip, monkeypatch, in_frame):  # noqa: F811
-    monkeypatch.setattr(handler.rc3_scene_graph, "in_frame_of", lambda direction_doc, shot_id: in_frame)
-    lip.job.rc3_chain = True
-    lip.fakes.prepare_result = _too_long(line_sec=3.96, limit_sec=2.59)
-    result = await handler.process_rc3_clip("clip-SH1")
-
-    assert result["status"] == "failed"
-    assert all(i.submits == [] for i in FakeSeedance.instances)
-    assert lip.fakes.mux_calls == []
-    clip = lip.runs.clips["SH1"]
-    assert clip["error"]["code"] == handler.LINE_DOES_NOT_FIT
-    assert "4.0 s" in clip["error"]["message"] and "2.6 s" in clip["error"]["message"]
-    assert clip["lipsyncFit"] == {"lineSec": 3.96, "limitSec": 2.59}
-    assert not any(r["provider_id"] == "seedance" for r in lip.credits.rows)
-    assert lip.enqueued == ["clip-SH2"]  # the chain goes on: the next line may fit
-
-
-@pytest.mark.asyncio
-@pytest.mark.rc4_audio
-async def test_without_the_numbers_the_stop_says_it_plainly(lip):  # noqa: F811
-    lip.fakes.prepare_result = _too_long()
-    await handler.process_rc3_clip("clip-SH1")
-    clip = lip.runs.clips["SH1"]
-    assert clip["error"] == {"code": handler.LINE_DOES_NOT_FIT, "message": handler.LINE_DOES_NOT_FIT_MESSAGE}
-    assert "lipsyncFit" not in clip
-
-
-@pytest.mark.asyncio
-@pytest.mark.rc4_audio
-async def test_an_off_screen_speaker_s_line_is_still_laid(lip, monkeypatch):  # noqa: F811
-    off_screen(monkeypatch)
-    lip.fakes.prepare_result = _too_long(line_sec=3.96, limit_sec=2.59)
-    await handler.process_rc3_clip("clip-SH1")
-    clip = lip.runs.clips["SH1"]
-    assert clip["status"] == "done" and clip["dialogueAudio"] == "voice"
-    assert lip.fakes.mux_calls[-1]["take"] is PREPARED.line
 
 
 def test_who_is_on_screen(monkeypatch):
@@ -183,13 +133,6 @@ async def test_a_silent_draft_prepares_no_line_and_closes_every_mouth(lip, monke
     assert not any(r["provider_id"].startswith("elevenlabs") for r in lip.credits.rows)
 
 
-@pytest.mark.asyncio
-async def test_a_voiced_plan_still_prepares_its_line(lip):  # noqa: F811
-    lip.runs.plan["audioMode"] = "voiced"
-    await handler.process_rc3_clip("clip-SH1")
-    assert len(lip.fakes.prepare_calls) == 1
-
-
 def test_a_silent_draft_reserves_one_render_a_shot():
     duration = {"shots": [{"shotId": "D1", "kind": "dialogue"}, {"shotId": "A1", "kind": "action"}]}
     voiced = rc3_video.lipsync_renders({"duration": duration}, 3)
@@ -210,7 +153,6 @@ async def test_a_silent_draft_measures_no_line(request_env, monkeypatch, audio_m
 
     monkeypatch.setattr(request_handler.rc3_lipsync, "measure_lines", measure_lines)
     monkeypatch.setattr(request_handler.settings, "rc3_speech_timing_enabled", True)
-    monkeypatch.setattr(request_handler.settings, "rc3_dialogue_lipsync_enabled", True)
     monkeypatch.setattr(request_handler.settings, "rc3_voice_identity_enabled", False)
     if audio_mode:
         request_env.runs.doc["audioMode"] = audio_mode

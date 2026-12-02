@@ -27,7 +27,7 @@ from tests import rc4_e1_support as s
 
 ROOMS = s.load("bible_rooms.json")
 SCENES = {x["scene_id"]: x for x in s.load("script_scenes.json")}
-PINNED = ("rc3_workflow_contract_enabled", "rc3_scene_graph_enabled", "rc3_constrained_staging_enabled",
+PINNED = ("rc3_scene_graph_enabled", "rc3_constrained_staging_enabled",
           "rc3_state_v2_readers_enabled", "rc3_constrained_staging_v4_enabled")
 SANDBOX = "toonyz-mithril-sandbox"
 PARAGRAPHS = [{"id": r, "text": f"text of {r}"} for sc in SCENES.values() for b in sc["beats"] for r in b["source_refs"]]

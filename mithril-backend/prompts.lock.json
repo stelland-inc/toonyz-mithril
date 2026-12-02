@@ -123,6 +123,10 @@
     "hash": "b00aa99f7a75",
     "version": "v4"
   },
+  "rc3_correction_label": {
+    "hash": "778bfca3d3a3",
+    "version": "v1"
+  },
   "rc3_direction": {
     "hash": "e842a8952e9b",
     "version": "v2"
@@ -163,6 +167,18 @@
     "hash": "601eeb59326b",
     "version": "v3"
   },
+  "rc3_eval_answer": {
+    "hash": "6e63aa5fa45e",
+    "version": "v1"
+  },
+  "rc3_eval_case_draft": {
+    "hash": "0d209e859289",
+    "version": "v2"
+  },
+  "rc3_eval_grade": {
+    "hash": "fe77f79b8b47",
+    "version": "v1"
+  },
   "rc3_direction_reading_source": {
     "hash": "905c814cd4f0",
     "version": "v3.source-v2"
@@ -185,6 +201,10 @@
   },
   "rc3_place_record": {
     "hash": "9125d8824b1d",
+    "version": "v1"
+  },
+  "rc3_rule_draft": {
+    "hash": "aa39cb89816e",
     "version": "v1"
   },
   "rc3_scene_text_read": {

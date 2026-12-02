@@ -94,8 +94,6 @@ async def _review(job: Any, runs: Any, queue: Any, update_review: Any, fail: Any
         await queue.update_job_status(job.id, JobStatus.COMPLETED)
         return {"job_id": job.id, "status": "completed", "review_status": existing["status"]}
 
-    if not settings.rc3_semantic_review_enabled:
-        return await fail("invalid_request", core.MESSAGES[core.GATE_OFF])
     provider_id = settings.rc3_semantic_review_llm_provider
     model = settings.rc3_semantic_review_llm_model
     if provider_id not in SUPPORTED_PROVIDERS:
@@ -213,7 +211,7 @@ async def start_automatic(script_job: Any, digest: str | None) -> None:
     The lock is claimed before anything is created and never released, so a replayed script job starts no second
     review of the same script. The account that made the script pays (D9).
     """
-    if not get_settings().rc3_semantic_review_enabled or not digest:
+    if not digest:
         return
     try:
         await _start_automatic(script_job, digest)

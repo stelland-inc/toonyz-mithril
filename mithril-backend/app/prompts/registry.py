@@ -95,6 +95,11 @@ from app.prompts.rc3_templates import (
 from app.prompts.rc3_visual_qa import ACTIVE_RC3_VISUAL_QA_PROMPT, ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT
 from app.prompts.rc3_identity_crop import ACTIVE_RC3_IDENTITY_CROP_PROMPT
 from app.prompts.rc3_place_read import ACTIVE_RC3_PEOPLE_CHECK_PROMPT, ACTIVE_RC3_PLACE_RECORD_PROMPT
+from app.prompts.rc3_eval_answer import ACTIVE_RC3_EVAL_ANSWER_PROMPT
+from app.prompts.rc3_correction_label import ACTIVE_RC3_CORRECTION_LABEL_PROMPT
+from app.prompts.rc3_rule_draft import ACTIVE_RC3_RULE_DRAFT_PROMPT
+from app.prompts.rc3_eval_case_draft import ACTIVE_RC3_EVAL_CASE_DRAFT_PROMPT
+from app.prompts.rc3_eval_grade import ACTIVE_RC3_EVAL_GRADE_PROMPT
 from app.prompts.rc3_sheet_card import ACTIVE_RC3_SHEET_CARD_PROMPT
 from app.prompts.rc3_sheet_edit import ACTIVE_RC3_SHEET_EDIT_PROMPT
 from app.prompts.rc3_staging import (
@@ -198,6 +203,11 @@ ALL_PROMPT_TEMPLATES: list[PromptTemplate] = [
     ACTIVE_RC3_IDENTITY_CROP_PROMPT,
     ACTIVE_RC3_PLACE_RECORD_PROMPT,
     ACTIVE_RC3_PEOPLE_CHECK_PROMPT,
+    ACTIVE_RC3_EVAL_ANSWER_PROMPT,
+    ACTIVE_RC3_CORRECTION_LABEL_PROMPT,
+    ACTIVE_RC3_RULE_DRAFT_PROMPT,
+    ACTIVE_RC3_EVAL_CASE_DRAFT_PROMPT,
+    ACTIVE_RC3_EVAL_GRADE_PROMPT,
 ]
 
 _ids = [t.id for t in ALL_PROMPT_TEMPLATES]

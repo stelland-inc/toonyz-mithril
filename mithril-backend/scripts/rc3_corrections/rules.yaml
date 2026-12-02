@@ -1,0 +1,14 @@
+# Rules decided from PD corrections (#1072 S8). Nothing writes to this file: an admin adds or changes an entry in a PR
+# (S11), after reading the draft in .rc3_corrections/cross_project.md. Rejected rules stay so the same draft isn't
+# proposed again. `draft` and `export` fail on a malformed entry.
+#
+# - id: R001
+#   status: accepted          # accepted | rejected | withdrawn
+#   category: speech_level_wrong   # one of app/core/rc3_corrections.py CATEGORIES
+#   rule: "When a character addresses someone of higher status, keep the formal speech level the source uses."
+#   exceptions: "A deliberate switch to casual speech in the source (for example, to insult)."   # "" if none
+#   evidence: { projects: 3, pds: 3, corrections: 9, report: "2026-12-07" }
+#   decided_by: <admin name>
+#   decided_at: 2026-12-08
+#   check: none               # none | planned | <check code>, once one exists
+[]
