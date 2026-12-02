@@ -12,13 +12,21 @@ running colocated with the Redis the GPU workers actually consume. The backend's
 Redis (Seoul) and the GPU box's Redis (us-east-2, local) are different Redises; pushing a
 Taskiq message here would target the wrong one on the real deploy. Firestore is the only
 channel that crosses that region boundary, same as everywhere else in this architecture.
+
+Phase 0 P0-4j (SR-32): `/submit` checks the request's project (``require_project_access``'s rule: its owner, or an
+admin by ``mithrilUsers``) and then that the source job is a job of that project, before it looks for an earlier
+evaluation (the 409 answer), writes the job doc or lets the poller queue it. The worker writes its verdict into the
+source job named on that doc, so the source job is checked here. A missing, malformed or another project's source job
+gets the same refusal as another user's project.
 """
 
 import logging
+import re
 
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_access
 from app.models.job import (
     GpuEvalJobStatusResponse,
     GpuEvalJobSubmitRequest,
@@ -32,6 +40,25 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/gpu-eval-jobs", tags=["gpu-eval-jobs"])
 
+# A job ID as the server makes them: one Firestore path segment.
+_JOB_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+
+
+def _forbidden() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail={"code": "forbidden", "message": "Only the project's owner or an admin can do this"},
+    )
+
+
+async def _require_source_job_of_project(job_queue_service, source_job_id: str, project_id: str) -> None:
+    """Phase 0 P0-4j (SR-32): 403 unless ``source_job_id`` names a stored job of ``project_id`` (already checked)."""
+    if not (isinstance(source_job_id, str) and _JOB_ID.fullmatch(source_job_id)):
+        raise _forbidden()
+    source = await job_queue_service.get_job(source_job_id)
+    if source is None or source.project_id != project_id:
+        raise _forbidden()
+
 
 @router.post("/submit", response_model=JobSubmitResponse)
 async def submit_gpu_eval_job(
@@ -44,7 +71,9 @@ async def submit_gpu_eval_job(
         f"evaluator={request.evaluator}, source_job_id={request.source_job_id}"
     )
 
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4j (SR-32)
     job_queue_service = get_job_queue_service()
+    await _require_source_job_of_project(job_queue_service, request.source_job_id, request.project_id)
 
     try:
         job = await job_queue_service.create_gpu_eval_job(request, user.uid)
