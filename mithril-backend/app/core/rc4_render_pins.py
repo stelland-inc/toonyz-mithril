@@ -256,9 +256,11 @@ def now_of(pinned: dict[str, Any], package: dict[str, Any], *, props: Any, backg
         for doc in listed or []:
             if isinstance(doc, dict):
                 docs.setdefault((sheet_type, str(doc.get("id") or "")), doc)
+    # A background sent as an approved state sheet (W4) is read as that state sheet, not as an angle.
     views = [{"assetId": v["assetId"], "view": v.get("view"),
-              "image": view_image(docs.get(("background", v.get("docId"))), v.get("view"),
-                                  sheet_image("background", docs.get(("background", v.get("docId")))))}
+              "image": _sheet_now(v, docs, state_sheets) if v.get("sheetState") else
+              view_image(docs.get(("background", v.get("docId"))), v.get("view"),
+                         sheet_image("background", docs.get(("background", v.get("docId")))))}
              for v in pinned.get("views") or []]
     crops = []
     for c in pinned.get("crops") or []:

@@ -112,7 +112,7 @@ async def now_for(runs: Any, project_id: str, pinned: dict[str, Any], built: dic
     """``pinned`` read again from the documents as they are now (``rc4_render_pins.now_of``)."""
     props = [*(await runs.list_character_props(project_id) or []), *(await runs.list_object_props(project_id) or [])]
     backgrounds = await runs.list_backgrounds(project_id)
-    pictures = [*(pinned.get("crops") or []), *(pinned.get("sheets") or [])]
+    pictures = [*(pinned.get("views") or []), *(pinned.get("crops") or []), *(pinned.get("sheets") or [])]
     state_sheets = await runs.list_state_sheets(project_id) if any(p.get("sheetState") for p in pictures) else []
     crop_docs: dict[str, Any] = {}
     for crop in pinned.get("crops") or []:

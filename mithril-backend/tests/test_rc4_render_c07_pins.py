@@ -237,6 +237,21 @@ def test_a_state_sheet_is_read_while_it_is_still_drawn_from_its_sheet():
             {"kind": P.SHEET_CHANGED, "assetId": "CHAR:C_HAYUN"}], sheets
 
 
+def test_a_background_sent_as_a_state_sheet_is_read_as_that_state_sheet():
+    refs = [{"assetId": "BG:L1", "role": "background", "imageRef": "https://cdn/a-night.png"}]
+    pins = P.pins_of({}, entities=[], references=refs, sources={"BG:L1": {**SOURCES["BG:L1"], "stateKey": "night"}})
+    night = {"assetId": "BG:L1", "stateKey": "night", "status": "approved", "imageRef": "https://cdn/a-night.png",
+             "baseImageRef": "https://cdn/a.png"}
+    assert pins["views"][0]["sheetState"] == "night"
+    assert P.changes(pins, now(pins, state_sheets=[night])) == []
+    assert P.changes(pins, now(pins, state_sheets=[{**night, "imageRef": "https://cdn/a-night-v2.png"}])) == [
+        {"kind": P.VIEW_CHANGED, "assetId": "BG:L1", "view": None}]
+    # The master redrawn under it: the state sheet no longer applies, the master would be sent.
+    redrawn = [{"id": "b1", "angles": [{"angle": "front", "imageRef": "https://cdn/a-v2.png"}]}]
+    assert P.changes(pins, now(pins, backgrounds=redrawn, state_sheets=[night])) == [
+        {"kind": P.VIEW_CHANGED, "assetId": "BG:L1", "view": None}]
+
+
 def test_a_record_s_new_version_relink_or_lost_approval_is_detected():
     def with_lookup(script_id, **item):
         return {**PACKAGE, "lookup": {**PACKAGE["lookup"], script_id: {**PACKAGE["lookup"][script_id], **item}}}
@@ -552,6 +567,14 @@ async def test_state_sheets_are_read_only_when_one_was_pinned(gate):
     runs.calls.clear()
     assert (await svc.check(runs, "p1", frame, built))["changed"] == []
     assert "list_state_sheets" in runs.calls and "get_identity_crop" not in runs.calls
+    # A background sent as a state sheet asks for them too.
+    bg = [{"assetId": "BG:L1", "role": "background", "imageRef": "https://cdn/a-night.png"}]
+    frame = {"imageKey": "k1", "renderPins": P.record(P.pins_of(built, entities=[], references=bg, sources={
+        "BG:L1": {**SOURCES["BG:L1"], "stateKey": "night"}}), image_key="k1")}
+    runs.calls.clear()
+    assert (await svc.check(runs, "p1", frame, built))["changed"] == [
+        {"kind": P.VIEW_CHANGED, "assetId": "BG:L1", "view": None}]  # no approved night sheet now: the master is sent
+    assert "list_state_sheets" in runs.calls
 
 
 # --- the handlers ----------------------------------------------------------------------------------------------------
@@ -776,5 +799,6 @@ def test_the_switch_is_off_registered_and_in_no_profile():
     line = next(s for s in registry.SWITCHES if s.name == "rc4_render_pins_enabled")
     assert line.stream == "C" and "rc4_render_pins_enabled" in registry.NOT_REACHED
     assert "rc4_render_pins_enabled" not in (APP / "core" / "rc3_profiles.py").read_text(encoding="utf-8")
-    register = (APP.parents[1] / "intent" / "rc3-step3-foundation" / "render-register.md").read_text(encoding="utf-8")
-    assert "`rc4_render_pins_enabled`" in register
+    register = APP.parents[1] / "intent" / "rc3-step3-foundation" / "render-register.md"
+    if register.parent.parent.exists():  # a ``git archive`` of mithril-backend alone (mutation copies) has no intent/
+        assert "`rc4_render_pins_enabled`" in register.read_text(encoding="utf-8")
