@@ -93,11 +93,11 @@ ROUTES = [
     ("semantic-review-submit", rc3_semantic_review_jobs, "submit_rc3_semantic_review_job",
      models.Rc3SemanticReviewJobSubmitRequest, {**_RUN, "script_digest": "g"}),
 ]
-# Routes of these modules that need no project check: they act on the caller's own job (``job.user_id == user.uid``)
-# or read no project (the script model list). Cut accept also asks ``require_project_decider``.
+# Routes of these modules that need no project check: they read no project (the script model list). The status and
+# cancel routes act on the caller's own job (``job.user_id == user.uid``). Cut accept writes the project's final video,
+# so it checks the project as well (P4e-R-L2, tested below).
 NOT_PROJECT_ROUTES = {
     "get_rc3_script_models",
-    "accept_rc3_cut",
 }
 
 
@@ -241,6 +241,46 @@ def test_every_project_route_of_the_rc3_job_routers_is_covered():
             seen.add(name)
             assert name in covered or name in NOT_PROJECT_ROUTES, f"{module.__name__}.{name} has no P0-4e test"
     assert covered <= seen
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "project_id, user",
+    [("mine", STRANGER), ("mine", FORGED), ("legacy", STRANGER), ("missing", OWNER), ("a/b", OWNER)],
+    ids=["stranger", "forged-admin-role", "empty-owner", "missing", "malformed"],
+)
+async def test_cut_accept_refuses_a_job_on_a_project_its_user_may_not_use(world, monkeypatch, project_id, user):
+    """P4e-R-L2: the caller's own cut job is not enough to make it another project's final video."""
+    job = SimpleNamespace(id="cut-1", type=models.JobType.RC3_CUT, user_id=user.uid, project_id=project_id)
+
+    async def get_job(job_id):
+        return job
+
+    monkeypatch.setattr(rc3_cut_jobs, "get_job_queue_service", lambda: SimpleNamespace(get_job=get_job))
+
+    with pytest.raises(HTTPException) as caught:
+        await rc3_cut_jobs.accept_rc3_cut("cut-1", models.Rc3CutAcceptRequest(reason="A reason long enough"), user)
+
+    assert caught.value.status_code == 403
+    assert caught.value.detail == FORBIDDEN
+    assert world.proceeded == []  # no cut read, no manifest write, no final video
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("project_id, user", [("mine", OWNER), ("theirs", ADMIN)], ids=["owner", "admin"])
+async def test_cut_accept_goes_on_for_the_owner_or_an_admin(world, monkeypatch, project_id, user):
+    job = SimpleNamespace(id="cut-1", type=models.JobType.RC3_CUT, user_id=user.uid, project_id=project_id)
+
+    async def get_job(job_id):
+        return job
+
+    monkeypatch.setattr(rc3_cut_jobs, "get_job_queue_service", lambda: SimpleNamespace(get_job=get_job))
+
+    with pytest.raises(Proceeded):
+        await rc3_cut_jobs.accept_rc3_cut("cut-1", models.Rc3CutAcceptRequest(reason="A reason long enough"), user)
+
+    assert project_id in world.project_reads
+    assert world.proceeded == ["rc3_cut_jobs.get_rc3_run_service"]
 
 
 # --------------------------------------------------------------------------------------------------------------- workers
