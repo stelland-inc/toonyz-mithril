@@ -340,8 +340,11 @@ class _Queue:
         self.failed.append((job_id, error_code, error_message, retryable))
 
 
-def _job(user_id, project_id="mine", status=JobStatus.PENDING):
-    return SimpleNamespace(id="j1", user_id=user_id, project_id=project_id, status=status)
+def _job(user_id, project_id="mine", status=JobStatus.PENDING, **ids):
+    fields = {"rc3_run_id": "r1", "rc3_direction_id": None, "rc3_storyboard_id": None, "rc3_plan_id": None,
+              "rc3_shot_id": None, **ids}
+    return SimpleNamespace(id="j1", type=models.JobType.RC3_DIRECTION, user_id=user_id, project_id=project_id,
+                           status=status, **fields)
 
 
 @pytest.fixture
@@ -351,8 +354,15 @@ def worker(world, monkeypatch):
     import app.services.firestore as firestore
     from app.workers import tasks
 
-    state = SimpleNamespace(handled=[], queue=_Queue({}), world=world, tasks=tasks)
+    import app.runtime.reaper as reaper
+
+    state = SimpleNamespace(handled=[], queue=_Queue({}), world=world, tasks=tasks, stage_failed=[])
     monkeypatch.setattr(firestore, "get_job_queue_service", lambda: state.queue)
+
+    async def fail_stage_doc(job, message, code="lost_worker"):
+        state.stage_failed.append((job, message, code))
+
+    monkeypatch.setattr(reaper, "fail_stage_doc", fail_stage_doc)
 
     @contextlib.asynccontextmanager
     async def no_lease(job_id):
@@ -439,6 +449,8 @@ async def test_worker_does_not_rewrite_a_finished_refused_job(worker, task, stat
 
     result = await _run(worker, task)
 
+    assert worker.stage_failed == []
+
     assert worker.handled == []
     assert worker.queue.failed == []
     assert result["status"] == "failed"
@@ -511,3 +523,96 @@ async def test_worker_read_failure_is_reported_as_an_error_of_the_job(worker, ta
     assert result == {"job_id": "j1", "status": "error", "error": "firestore down"}
     assert worker.queue.failed == []
 
+
+# ------------------------------------------------------------------------------------- P4e-R-L1: the refused stage doc
+
+STAGE_JOB = {"id": "j1", "project_id": "mine", "rc3_run_id": "r1", "rc3_direction_id": "d1", "rc3_storyboard_id": None,
+             "rc3_plan_id": None, "rc3_shot_id": None, "type": "rc3_direction"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("task", TASKS, ids=TASK_IDS)
+async def test_worker_closes_the_refused_jobs_stage_document(worker, task):
+    """The page stops loading: the stage document is failed with the same fixed text, code ``invalid_request``."""
+    worker.queue.jobs["j1"] = _job("u3", rc3_direction_id="d1")
+
+    await _run(worker, task)
+
+    assert worker.stage_failed == [(STAGE_JOB, WORKER_REFUSED, "invalid_request")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("task", TASKS, ids=TASK_IDS)
+async def test_worker_closes_no_stage_document_of_an_allowed_job(worker, task):
+    worker.queue.jobs["j1"] = _job("u1")
+
+    await _run(worker, task)
+
+    assert worker.stage_failed == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "job",
+    [
+        _job("u3", "a/b"),
+        _job("u3", None),
+        _job("u3", rc3_run_id="r/x"),
+        _job("u3", rc3_direction_id="../d"),
+        _job("u3", rc3_storyboard_id=""),
+        _job("u3", rc3_plan_id=7),
+        _job("u3", rc3_shot_id="s" * 129),
+    ],
+    ids=["project-slash", "no-project", "run-slash", "direction-dots", "storyboard-empty", "plan-number", "shot-long"],
+)
+async def test_worker_writes_no_stage_document_by_an_unsafe_path(worker, job):
+    """The stage document's path is built from the job's IDs; one that is not a single segment means no write."""
+    worker.queue.jobs["j1"] = job
+
+    await _run(worker, TASKS[1])
+
+    assert worker.queue.failed == [("j1", "invalid_request", WORKER_REFUSED, False)]
+    assert worker.stage_failed == []
+
+
+class _StageRuns:
+    def __init__(self, status):
+        self.status = status
+        self.writes = []
+
+    async def get_direction(self, p, r, d):
+        return {"status": self.status}
+
+    async def update_direction(self, p, r, d, fields):
+        self.writes.append(("direction", p, r, d, fields))
+
+    async def get_clip(self, *ids):
+        return {"status": self.status, "jobId": "j1"}
+
+    async def upsert_clip(self, *args):
+        self.writes.append(("clip", *args))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status, written", [("running", True), ("ready", False)])
+async def test_fail_stage_doc_takes_the_code_it_is_given(monkeypatch, status, written):
+    import app.runtime.reaper as reaper
+    import app.services.firestore as firestore
+
+    runs = _StageRuns(status)
+    monkeypatch.setattr(firestore, "get_rc3_run_service", lambda: runs)
+
+    await reaper.fail_stage_doc(STAGE_JOB, WORKER_REFUSED, code="invalid_request")
+    clip = {**STAGE_JOB, "type": "rc3_clip", "rc3_storyboard_id": "s1", "rc3_plan_id": "pl", "rc3_shot_id": "sh"}
+    await reaper.fail_stage_doc(clip, WORKER_REFUSED, code="invalid_request")
+    await reaper.fail_stage_doc(clip, "lost")
+
+    if not written:
+        assert runs.writes == []
+        return
+    assert runs.writes == [
+        ("direction", "mine", "r1", "j1", {"status": "failed", "error": WORKER_REFUSED}),
+        ("clip", "mine", "r1", "d1", "s1", "pl", "sh",
+         {"status": "failed", "error": {"code": "invalid_request", "message": WORKER_REFUSED}}),
+        ("clip", "mine", "r1", "d1", "s1", "pl", "sh", {"status": "failed", "error": {"code": "lost_worker", "message": "lost"}}),
+    ]
