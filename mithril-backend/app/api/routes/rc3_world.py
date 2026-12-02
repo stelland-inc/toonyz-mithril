@@ -17,6 +17,7 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_access
 from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
 from app.core import (
@@ -93,6 +94,7 @@ async def _order_view(project_id: str) -> dict[str, Any]:
 async def episodes(request: ProjectRequest, user: AuthenticatedUser) -> dict[str, Any]:
     """The series' episode order, where it comes from, and what the PD must settle."""
     _require()
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-17)
     return _view(await _order_view(request.project_id))
 
 
@@ -136,6 +138,7 @@ async def set_order(request: OrderRequest, user: AuthenticatedUser) -> dict[str,
 async def set_timeline(request: TimelineRequest, user: AuthenticatedUser) -> dict[str, Any]:
     """The PD sets one scene's timeline, or clears it (null) to use the derived one."""
     _require()
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-17)
     if request.timeline is not None and request.timeline not in story_position.TIMELINES:
         raise _error(422, "unknown_timeline", f"Unknown timeline {request.timeline!r}")
     runs = get_rc3_run_service()
@@ -234,6 +237,7 @@ async def entities(request: ProjectRequest, user: AuthenticatedUser) -> dict[str
     """Every character, place and item of the series, the IDs each episode used, and what the PD
     may need to decide."""
     _require_identity()
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-17)
     return _entity_view(await _identity_index(request.project_id), request.project_id)
 
 
@@ -242,6 +246,7 @@ async def entity_decision(request: DecisionRequest, user: AuthenticatedUser) -> 
     """One PD decision: link two names, mark a name as different in this episode, or confirm a
     recurring item; or undo one. Keys are computed here, never sent by the client."""
     _require_identity()
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-17)
     allowed = _DECISIONS.get(request.kind)
     if not allowed:
         raise _error(422, "unknown_kind", f"Unknown kind {request.kind!r}")
@@ -318,6 +323,7 @@ async def ledger(request: LedgerRequest, user: AuthenticatedUser) -> dict[str, A
     ``decide_ledger_entry``. The actor is the authenticated principal, and only the project's owner may write: the
     transaction checks it before reporting a missing entry. A refusal keeps its status, code and detail."""
     _require_world()
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-17)
     if request.action not in _LEDGER_ACTIONS:
         raise _error(422, "unknown_action", f"Unknown ledger action {request.action!r}")
     if request.permanence is not None and request.permanence not in story_state.PERMANENCE:
@@ -480,6 +486,7 @@ async def state_sheets(request: StateSheetRequest, user: AuthenticatedUser) -> d
     """The lasting states a direction's shots need and their sheets; drawing one (paid) and the PD's
     approval. Only approved sheets drawn from the asset's current sheet reach frames and clips."""
     _require_state_refs()
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-17)
     if request.action not in _STATE_SHEET_ACTIONS:
         raise _error(422, "unknown_action", f"Unknown state sheet action {request.action!r}")
     runs = get_rc3_run_service()
@@ -599,6 +606,7 @@ async def abilities(request: AbilityRequest, user: AuthenticatedUser) -> dict[st
     """The series' ability profiles: list, save, approve or retire one, draw its effect reference
     (paid), or read the Character Bible's ability attributes as suggestions."""
     _require_abilities()
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-17)
     if request.action not in _ABILITY_ACTIONS:
         raise _error(422, "unknown_action", f"Unknown ability action {request.action!r}")
     runs = get_rc3_run_service()
@@ -707,6 +715,7 @@ async def relationships(request: RelationshipRequest, user: AuthenticatedUser) -
     from app.core import story_relations
 
     _require_relations()
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-17)
     if request.action not in ("list", "save", "approve", "retire", "candidates"):
         raise _error(422, "unknown_action", f"Unknown relationship action {request.action!r}")
     runs = get_rc3_run_service()
@@ -758,6 +767,7 @@ async def identity_states(request: IdentityStateRequest, user: AuthenticatedUser
     from app.core import story_identity
 
     _require_relations()
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-17)
     if request.action not in ("list", "save", "approve", "retire"):
         raise _error(422, "unknown_action", f"Unknown identity state action {request.action!r}")
     runs = get_rc3_run_service()
@@ -824,6 +834,7 @@ async def background_views(request: BackgroundViewRequest, user: AuthenticatedUs
     from app.services.credits import get_credit_cost
 
     _require_zone_views()
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-17)
     if request.action not in _VIEW_ACTIONS:
         raise _error(422, "unknown_action", f"Unknown background view action {request.action!r}")
     if not request.background_id:

@@ -20,6 +20,9 @@ from tests import test_rc3_clip_handler as clip_tests
 from tests import test_rc3_frame_handler as frame_tests
 from tests.test_rc3_staging import ASSETS, DIRECTION, SCRIPT, staging_reply
 
+# Phase 0 P0-4f: these tests reach past the story-world and Voice Bible routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_world_access_allowed")
+
 USER = SimpleNamespace(uid="u1", name="PD Kim", email=None)
 FIRE = {"abilityId": sa.ability_id("나린", "fire manipulation"), "ownerName": "나린", "ownerKey": "나린",
         "name": "fire manipulation", "look": "orange-white flame with blue cores; palms glow first",

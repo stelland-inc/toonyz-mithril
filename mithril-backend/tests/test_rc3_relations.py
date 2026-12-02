@@ -17,6 +17,9 @@ from app.workers.handlers import rc3_direction_generation as direction_handler
 from app.workers.handlers import rc3_lipsync
 from tests.test_rc3_staging import ASSETS, SCRIPT, staging_reply
 
+# Phase 0 P0-4f: these tests reach past the story-world and Voice Bible routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_world_access_allowed")
+
 USER = SimpleNamespace(uid="u1", name="PD Kim", email=None)
 MOTHER = {"relationshipId": sr.relationship_id("수진", "나린", "parent"), "fromName": "수진", "fromKey": "수진",
           "toName": "나린", "toKey": "나린", "type": "parent", "label": "엄마", "dynamics": "protective",
