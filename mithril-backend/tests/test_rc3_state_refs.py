@@ -17,6 +17,9 @@ from tests import test_rc3_clip_handler as clip_tests
 from tests import test_rc3_frame_handler as frame_tests
 from tests.test_rc3_staging import ASSETS, DIRECTION, SCRIPT, staging_reply
 
+# Phase 0 P0-4f: these tests reach past the story-world and Voice Bible routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_world_access_allowed")
+
 USER = SimpleNamespace(uid="u1", name="PD Kim", email=None)
 
 # Every clip ends with the one-framing line and native audio's sound line (both always on since

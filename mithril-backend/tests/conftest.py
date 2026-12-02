@@ -206,6 +206,24 @@ def mock_settings():
     settings.cloudfront_domain = "cdn.example.com"
     return settings
 
+
+@pytest.fixture
+def rc3_world_access_allowed(monkeypatch):
+    """Phase 0 P0-4f: the RC3 story-world and Voice Bible routes check the project (``require_project_access``). Tests
+    of what those routes do after the check opt in to this, by name, so the caller passes it. The check itself is tested
+    in ``test_p0_4f_rc3_world_voice_access.py``, which never uses this. Records each (project, user ID) asked about."""
+    from app.api.routes import rc3_voice_bible, rc3_world
+
+    asked: list[tuple[str, str]] = []
+
+    async def allowed(project_id, user):
+        asked.append((project_id, getattr(user, "uid", None)))
+
+    for module in (rc3_world, rc3_voice_bible):
+        monkeypatch.setattr(module, "require_project_access", allowed)
+    return asked
+
+
 # Merge of integration/rc4-redesign with sandbox (owner decision 2026-11-24): RC3 clip dialogue takes the RC4 path
 # (owner decision R1, audio V0-V6) unless ``rc3_dialogue_1030_enabled`` is on (``rc3_lipsync.rc4_audio``). Tests
 # written for sandbox's #1030 path carry ``@pytest.mark.dialogue_1030``; ``@pytest.mark.rc4_audio`` still pins the
