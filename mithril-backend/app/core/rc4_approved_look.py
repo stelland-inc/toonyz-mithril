@@ -67,10 +67,11 @@ COSTUME = ("outfit", "accessories")
 
 
 def model_text(text: Any) -> str | None:
-    """Question B: the form of a fact's text a model is sent (its ``LOOK_LANGUAGE`` form, trimmed), or None when the
-    fact has none."""
+    """Question B: the form of a fact's text a model is sent (its ``LOOK_LANGUAGE`` form, every run of whitespace one
+    space, so a line break can never split the one-line-per-character LOOK block or start a line of its own; review
+    C06-R-L2), or None when the fact has none, or nothing but whitespace."""
     value = text.get(LOOK_LANGUAGE) if isinstance(text, dict) else None
-    return value.strip() if isinstance(value, str) and value.strip() else None
+    return (" ".join(value.split()) or None) if isinstance(value, str) else None
 
 
 def scene_of(direction_doc: Any, shot_id: str) -> str | None:
