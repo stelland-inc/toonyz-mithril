@@ -143,6 +143,14 @@ describe('lookAlikes: two characters in one scene who look alike', () => {
     expect(found.marks).toBe('same');
   });
 
+  it('outfits written in languages with none in common may differ: no note; an accessory is no mark', () => {
+    const korean = cast(['a', [teen({ ...LOOK, outfit: design('교복') })]], ['b', [teen({ ...LOOK, outfit: fact('design', { en: 'apron' }) })]]);
+    expect(lookAlikes(korean, [scene('S1', 1, ['a'], ['b'])])).toEqual([]);
+    const glasses = cast(['a', [teen({ ...LOOK, accessories: [design('안경')] })]], ['b', [teen()]]);
+    expect(marksOf(glasses[0], glasses[0].versions[0])).toEqual([]);
+    expect(lookAlikes(glasses, [scene('S1', 1, ['a'], ['b'])])).toMatchObject([{ marks: 'none' }]);
+  });
+
   it('two people who look alike but never share a scene get no note', () => {
     const people = cast(['a', [teen()]], ['b', [teen()]]);
     expect(lookAlikes(people, [scene('S1', 1, ['a']), scene('S2', 2, ['b'])])).toEqual([]);
@@ -237,6 +245,7 @@ describe('lookAlikes: two characters in one scene who look alike', () => {
     const people = cast(['a', [teen()]], ['b', [teen()]]);
     const s2 = scene('S2', 2, ['a'], ['b']);
     const [found] = lookAlikes(people, [s2, scene('S1', 1, ['b'], ['a']), s2, scene('S1', 1, ['a'], ['b', ['st_now']])]);
+    expect(lookAlikes(people, [scene('S1', 1, ['a'], ['a', ['st_now']], ['b'], ['b'])])[0].scenes).toEqual([{ sceneId: 'S1', number: 1 }]);
     expect(found.scenes).toEqual([
       { sceneId: 'S1', number: 1 },
       { sceneId: 'S2', number: 2 },
