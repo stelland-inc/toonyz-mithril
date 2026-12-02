@@ -1141,7 +1141,10 @@ def test_the_planner_only_reads_the_pure_modules_and_nothing_reads_it():
         assert readers <= {f"core/{module}.py", "services/rc3_step3_store.py"}, module
     store_users = {place for place, text in sources.items() if "rc3_step3_store" in text.replace("rc3_step3_store_plan", "")}
     # Stream G wave 1 (coordinator decision of 2026-11-30, option B): the K-2 page routes read and change through the store.
-    assert store_users <= {"services/rc3_step3_store.py", "api/routes/rc3_step3_records.py"}
+    # E-03 (S3-107, A19-D7 RR1-I1): the direction handler makes the store for the package's entry point and reads nothing
+    # through it itself (tests/test_rc3_direction_step3_package.py).
+    assert store_users <= {"services/rc3_step3_store.py", "api/routes/rc3_step3_records.py",
+                           "workers/handlers/rc3_direction_generation.py"}
 
 
 # --- owner decision 7: the values ----------------------------------------------------------------
