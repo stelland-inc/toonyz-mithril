@@ -125,7 +125,13 @@ CASES: dict[str, dict[str, Any]] = {
     "solo_and_trio_reading_faces": {"scenes": ("S10_SOLO", "S11_TRIO"), "takes": CUSTOM_TAKES},
     "pair_performance_reading_faces": {"scenes": ("S02_MEETING", "S03_WARNING"), "takes": PAIR_TAKES,
                                        "gates": PERFORMANCE},
+    # Review SC2-R-L6 (recorded on the 26febeee7 tree): the v1 paths, whose shared payload code SC-2 also touches.
+    "v1_plain_reading_faces": {"scenes": ("S02_MEETING", "S03_WARNING"), "takes": PAIR_TAKES, "path": "plain"},
+    "v1_constrained_reading_faces": {"scenes": ("S02_MEETING", "S03_WARNING"), "takes": PAIR_TAKES,
+                                     "path": "constrained"},
 }
+PATHS = {"v4": V4, "constrained": ("rc3_scene_graph_enabled", "rc3_constrained_staging_enabled"),
+         "plain": ("rc3_scene_graph_enabled",)}
 
 
 def _sha(value: Any) -> str:
@@ -188,7 +194,7 @@ class Arranged:
         direction = {"shots": [x for sid in scenes for x in (
             copy.deepcopy(CUSTOM_SHOTS[sid]) if sid in CUSTOM_SHOTS
             else [{**y, "scene_id": sid} for y in sg._scene(GRAPHS[sid]())["shots"]])]}
-        pin_switches(monkeypatch, (*V4, *case.get("gates", ()), *on))
+        pin_switches(monkeypatch, (*PATHS[case.get("path", "v4")], *case.get("gates", ()), *on))
         monkeypatch.setattr(handler.rc3_direction, "link_asset_ids", lambda *a, **k: copy.deepcopy(direction))
         monkeypatch.setattr(handler.rc3_direction, "run_check_direction", lambda *a, **k: [])
         monkeypatch.setattr(handler.rc3_direction, "direction_payload", lambda run: {})
@@ -271,6 +277,9 @@ def test_the_baseline_covers_what_it_says():
     assert [x["scene"] for x in cases["solo_and_trio_reading_faces"]] == ["S10_SOLO", "S11_TRIO"]
     assert len({x["system"] for x in cases["pair_reading_faces"] + cases["pair_performance_reading_faces"]}) == 2
     assert len({x["schema"] for x in cases["pair_reading_faces"] + cases["pair_performance_reading_faces"]}) == 2
+    assert {x["system"] for x in cases["v1_plain_reading_faces"]}.isdisjoint({x["system"] for x in cases["pair_reading_faces"]})
+    assert {x["system"] for x in cases["v1_constrained_reading_faces"]}.isdisjoint(
+        {x["system"] for x in cases["pair_reading_faces"] + cases["v1_plain_reading_faces"]})
     people = {sid: {a for b in scene["beats"] for a in b["actor_refs"] if a.startswith("C_")}
               for sid, scene in {**SCENES, **CUSTOM}.items()}
     assert {len(people[sid]) for sid in ("S10_SOLO", "S02_MEETING", "S11_TRIO")} == {1, 2, 3}

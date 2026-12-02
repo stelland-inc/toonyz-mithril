@@ -129,12 +129,34 @@ def _entity(asset_id: str) -> str:
     return asset_id.split(":", 1)[1] if ":" in asset_id else asset_id
 
 
-def _staged_shot(shot: dict[str, Any], faces: dict[str, list[str]] | None) -> dict[str, Any]:
-    """One shot of the staging payload; with SC-2's ``faces``, its wanted faces last, when it names some."""
+def _scene_cast(scene: dict[str, Any], shots: list[dict[str, Any]]) -> list[str]:
+    """SC-2 (review SC2-R-M1): the scene's character ids, in order of first appearance: its beats' ``actor_refs``,
+    then its shots' character assets. Only ``C_`` ids: an item or a place is never a face."""
+    refs = [r for beat in scene.get("beats") or [] for r in beat.get("actor_refs") or []]
+    refs += [_entity(a) for shot in shots for a in shot.get("asset_ids") or [] if isinstance(a, str)]
+    cast: list[str] = []
+    for ref in refs:
+        if isinstance(ref, str) and ref.startswith("C_") and ref not in cast:
+            cast.append(ref)
+    return cast
+
+
+def _wanted_faces(named: Any, cast: list[str]) -> list[str]:
+    """SC-2 (review SC2-R-M1): the faces a take names, kept only when they are this scene's characters, each once, in
+    the take's order, at most one per cast member. Model-written text never reaches the staging request as is."""
+    out: list[str] = []
+    for face in named if isinstance(named, list) else []:
+        if isinstance(face, str) and face in cast and face not in out:
+            out.append(face)
+    return out[: len(cast)]
+
+
+def _staged_shot(shot: dict[str, Any], faces: dict[str, list[str]] | None, cast: list[str]) -> dict[str, Any]:
+    """One shot of the staging payload; with SC-2's ``faces``, its wanted faces of the scene's cast last, when any."""
     out = {k: shot.get(k) for k in _SHOT_FIELDS}
-    wanted = (faces or {}).get(shot.get("shot_id"))
+    wanted = _wanted_faces((faces or {}).get(shot.get("shot_id")), cast)
     if wanted:
-        out["faces_seen"] = list(wanted)
+        out["faces_seen"] = wanted
     return out
 
 
@@ -156,7 +178,8 @@ def staging_payload(
     ``time_context``, so ``look`` follows the script instead of a guess. ``constrained`` (RC4 D6) is
     ``{room_context, initial_state}``: it replaces ``previous_state``. ``faces`` (SC-2, E12; the blocking prompt
     rules): ``{shot_id: [character ids]}``, sent as ``faces_seen`` after the shot's own fields, on the shots that name
-    some faces only; None or empty leaves every shot exactly as it was."""
+    some faces of the scene's own characters only (``_wanted_faces``: filtered, deduplicated, capped at the cast size);
+    None or empty leaves every shot exactly as it was."""
     beats = scene.get("beats") or []
     used = {scene.get("location_ref")}
     for beat in beats:
@@ -179,7 +202,7 @@ def staging_payload(
     ]
     payload: dict[str, Any] = {
         "scene": staged_scene,
-        "shots": [_staged_shot(shot, faces) for shot in shots],
+        "shots": [_staged_shot(shot, faces, _scene_cast(scene, shots) if faces else []) for shot in shots],
         "assets": [
             {k: a.get(k) for k in ("asset_id", "kind", "entity_ref", "description")}
             for a in assets

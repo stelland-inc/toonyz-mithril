@@ -655,7 +655,8 @@ def _blocking_variant(base: PromptTemplate) -> PromptTemplate:
 
     return PromptTemplate(
         id=f"{base.id}_blocking",
-        version="v1",
+        # The base's version and the rules' own (review SC2-R-L4): a call record names its arm without the template id.
+        version=f"{base.version}-b1",
         model=MODEL_NAME,
         _render=render_blocking,
         _hash_extra=(base.content_hash, RC3_BLOCKING_TEXT),

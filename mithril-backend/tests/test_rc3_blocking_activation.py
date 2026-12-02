@@ -162,6 +162,11 @@ def test_there_is_no_blocking_switch_to_configure_anywhere():
             readers.append(str(path.relative_to(BACKEND)))  # the field, or an attribute read of it
     assert found == [] and said == []
     assert sorted(readers) == ["app/config.py", "app/workers/handlers/rc3_direction_generation.py"]
+    # Review SC2-R-L5: a string-based read (a defaults tuple, getattr, an env name) would pass the check above; the name
+    # appears in app code only in these files: the field and its warning, the job, and three docstrings or comments.
+    named = sorted(str(p.relative_to(BACKEND)) for p in code if PROMPT_SWITCH in p.read_text(encoding="utf-8").lower())
+    assert named == ["app/config.py", "app/core/rc3_direction_reading.py", "app/core/rc3_staging.py",
+                     "app/prompts/rc3_staging.py", "app/workers/handlers/rc3_direction_generation.py"]
 
 
 @pytest.mark.parametrize(("environment", "profile"), list(itertools.product(ENVIRONMENTS, PROFILES)))

@@ -1,5 +1,6 @@
 """Application configuration using Pydantic Settings."""
 
+import logging
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -14,6 +15,15 @@ V4_STAGING_PREREQUISITES = (
     "rc3_constrained_staging_enabled",
     "rc3_state_v2_readers_enabled",
 )
+
+
+def _warn_blocking_rules_without_v4(settings: "Settings") -> None:
+    """SC-2 (review SC2-R-L2): the blocking prompt rules act on the v4 staging path only. On without it, they do nothing;
+    said once at startup, so the setting is never mistaken for one that works."""
+    if settings.rc3_blocking_prompt_enabled and not settings.rc3_constrained_staging_v4_enabled:
+        logging.getLogger(__name__).warning(
+            "rc3_blocking_prompt_enabled is on but rc3_constrained_staging_v4_enabled is off: the blocking prompt rules "
+            "act on the v4 staging path only, so nothing changes")
 
 
 def _refuse_v4_staging_without_its_prerequisites(settings: "Settings") -> None:
@@ -48,6 +58,7 @@ class Settings(BaseSettings):
         apply_profile(self)
         # RC4 SA-P4 P4-C-7b (owner decision B2): checked after the profile, so the profile's switches count.
         _refuse_v4_staging_without_its_prerequisites(self)
+        _warn_blocking_rules_without_v4(self)
         return self
 
     # What this environment calls itself (app/core/app_environment.py). The compose files set it: "development" locally
