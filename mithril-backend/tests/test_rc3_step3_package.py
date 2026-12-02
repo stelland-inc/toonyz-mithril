@@ -656,7 +656,9 @@ def test_nothing_in_the_app_calls_the_package_yet():
     named = re.compile(r"rc3_step3_package(?![A-Za-z0-9_])")
     users = {p.relative_to(APP).as_posix() for p in APP.rglob("*.py") if p.name != "rc3_step3_package.py"
              and named.search(p.read_text(encoding="utf-8"))}
-    assert users == set()  # the call site at direction time is E-03
+    # C-07 (S3-407A), the render pins, through build_for_episode only and with no settings argument (A19-D7, RR1-I1,
+    # RR1-I2; tests/test_rc4_render_c07_pins.py). The call site at direction time is E-03.
+    assert users == {"services/rc4_render_pins.py"}
 
 
 # --- AC-7: a later change ----------------------------------------------------------------------------------------------

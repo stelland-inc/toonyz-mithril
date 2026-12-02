@@ -115,7 +115,7 @@ def _common_runs(runs, *, state: bool):
     runs.list_state_sheets, runs.list_identity_records = list_state_sheets, list_identity_records
 
 
-def _mode(monkeypatch, settings, mode: str) -> dict:
+def _mode(monkeypatch, settings, mode: str, runs=None) -> dict:
     """Sets C-07 for ``mode``. Returns what the pins asked of the package and the text: ``{"built": [...],
     "texts": [...]}`` (empty for ``off`` and ``closed``)."""
     seen: dict = {"built": [], "texts": []}
@@ -128,7 +128,7 @@ def _mode(monkeypatch, settings, mode: str) -> dict:
         return seen
     from tests.test_rc4_render_c07_pins import open_gate
 
-    open_gate(monkeypatch, settings, seen, broken=mode == "broken")
+    open_gate(monkeypatch, settings, seen, runs=runs, broken=mode == "broken")
     return seen
 
 
@@ -197,7 +197,7 @@ async def test_keyframe_requests_reads_and_writes_equal_the_base(monkeypatch, id
                     integrity=integrity)
     spy = Spy(state.runs)
     monkeypatch.setattr(handler, "get_rc3_run_service", lambda: spy)
-    seen = _mode(monkeypatch, handler.settings, mode)
+    seen = _mode(monkeypatch, handler.settings, mode, state.runs)
 
     result = await handler.process_rc3_frame("frame-1")
     assert result["status"] == "completed"
@@ -269,7 +269,7 @@ async def test_clip_submits_reads_and_writes_equal_the_base(monkeypatch, identit
         monkeypatch.setattr(handler.settings, name, value)
     spy = Spy(runs)
     monkeypatch.setattr(handler, "get_rc3_run_service", lambda: spy)
-    seen = _mode(monkeypatch, handler.settings, mode)
+    seen = _mode(monkeypatch, handler.settings, mode, runs)
 
     result = await handler.process_rc3_clip("clip-SH1")
     assert result["status"] == "completed"

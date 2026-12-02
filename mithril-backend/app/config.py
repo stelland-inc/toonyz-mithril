@@ -1286,6 +1286,13 @@ class Settings(BaseSettings):
     # K4B-Q1), so the requests stay byte-identical. A room not approved, or whose walls do not follow the Background
     # Bible's, keeps today's text.
     rc4_approved_room_text_enabled: bool = False
+    # C-07 (S3-407A, M7): each keyframe and clip records which views, crops and sheets it was sent and which Step 3
+    # record versions it was drawn from (renderPins, from the Step 3 package, K-3 / A-19, read only through its entry
+    # point and only for a project its gate lets in: rc3_step3_records_enabled with the foundation
+    # switch, the opt-in list, never the frozen project). A clip checks its keyframe's pins against the sheets, views,
+    # crops and records as they are now and records what changed since (renderPins.keyframe): reported, never
+    # redrawn. No request changes; off, nothing is read or written.
+    rc4_render_pins_enabled: bool = False
 
     # --- Stream F1 · CEO Feature 1, adaptation fidelity (master plan 2026-11-27 §2, §3). Append-only; every switch off
     # by default, and off leaves the stored data byte-identical (snapshot in tests/test_rc3_adaptation_rules.py). ------

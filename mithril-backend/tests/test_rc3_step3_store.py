@@ -458,7 +458,9 @@ def test_the_store_imports_little_builds_no_client_and_nothing_uses_it():
     users = {p.relative_to(APP).as_posix() for p in APP.rglob("*.py") if p.name != "rc3_step3_store.py"
              and named.search(p.read_text(encoding="utf-8"))}
     # Stream G wave 1 (coordinator decision of 2026-11-30, option B): the K-2 page routes read, list and change through it.
-    assert users == {"api/routes/rc3_step3_records.py"}
+    # C-07 (S3-407A): the render pins make a store for the package's entry point and never read it themselves
+    # (tests/test_rc4_render_c07_pins.py pins that they never name ``read_for_package``).
+    assert users == {"api/routes/rc3_step3_records.py", "services/rc4_render_pins.py"}
     assert named.search("from app.services import rc3_step3_store") and not named.search("import rc3_step3_store_plan")
 
 
