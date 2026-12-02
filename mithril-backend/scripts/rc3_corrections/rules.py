@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+import re
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -16,6 +18,14 @@ CONSENT_FILE = HERE / "consent.yaml"
 
 STATUSES = ("accepted", "rejected", "withdrawn")
 EVIDENCE_KEYS = ("projects", "pds", "corrections", "report")
+TRIAL_ID = re.compile(r"E\d{3,}")
+# #1077 T3: optional per-rule override of the keep-or-drop thresholds: (low, high, whole number only).
+TRIAL_THRESHOLDS = {
+    "catch": (0.0, 1.0, False),
+    "false_alarm": (0.0, 1.0, False),
+    "min_positive": (1, None, True),
+    "min_negative": (1, None, True),
+}
 
 
 def check_rule(rule: Any, at: str) -> list[str]:
@@ -39,6 +49,33 @@ def check_rule(rule: Any, at: str) -> list[str]:
         problems.append(f"{at}: decided_at must be a date")
     if not (isinstance(rule.get("check"), str) and rule["check"].strip()):
         problems.append(f"{at}: check must be none, planned or a check code")
+    problems += _check_trial_fields(rule, at)
+    return problems
+
+
+def _check_trial_fields(rule: dict[str, Any], at: str) -> list[str]:
+    """#1077 T3: the optional ``trials`` and ``trial_thresholds`` fields."""
+    problems = []
+    if "trials" in rule:
+        trials = rule["trials"]
+        if not (isinstance(trials, list) and all(isinstance(t, str) and TRIAL_ID.fullmatch(t) for t in trials)):
+            problems.append(f"{at}: trials must be a list of trial IDs such as E004")
+        elif len(set(trials)) != len(trials):
+            problems.append(f"{at}: trials has a duplicate ID")
+    if "trial_thresholds" in rule:
+        th = rule["trial_thresholds"]
+        if not isinstance(th, dict):
+            problems.append(f"{at}: trial_thresholds must be a mapping")
+        else:
+            for key, value in th.items():
+                if key not in TRIAL_THRESHOLDS:
+                    problems.append(f"{at}: trial_thresholds.{key} is not one of {', '.join(TRIAL_THRESHOLDS)}")
+                    continue
+                low, high, whole = TRIAL_THRESHOLDS[key]
+                ok = isinstance(value, int if whole else (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+                if not ok or value < low or (high is not None and value > high):
+                    kind = "a whole number of at least 1" if whole else "a number from 0 to 1"
+                    problems.append(f"{at}: trial_thresholds.{key} must be {kind}, got {value!r}")
     return problems
 
 
