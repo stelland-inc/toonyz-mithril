@@ -18,6 +18,7 @@ from __future__ import annotations
 import contextvars
 import functools
 import logging
+import re
 import time
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
@@ -73,6 +74,8 @@ _CREDENTIAL_KEYS = (
     "authorization",
     "credential",
     "service_account",
+    # SP-1: a Mithril session ID is the signed-in person's live credential (`X-Mithril-Session-Id`).
+    "session_id",
 )
 
 # User-generated content. Dropped by default; set SENTRY_SCRUB_CONTENT=false to
@@ -104,9 +107,109 @@ def _scrub_mapping(data: dict[str, Any], scrub_content: bool) -> dict[str, Any]:
     }
 
 
+def _scrub_headers(headers: dict[str, Any]) -> dict[str, Any]:
+    """Request headers without credentials. Sentry's own filter (with `send_default_pii=False`) drops only a fixed list
+    (Authorization, Cookie, X-Api-Key, ...), so `X-Internal-Secret` and SP-1's `X-Mithril-Session-Id` would be sent as
+    they arrived. A header name is matched as a variable name is (`-` read as `_`)."""
+    return {
+        key: _SCRUBBED if _should_scrub(str(key).replace("-", "_"), False) else value
+        for key, value in headers.items()
+    }
+
+
+# A credential value is searched for everywhere in an event (below). Shorter values are not: matching them would scrub
+# ordinary text, and no credential this server takes is that short. A copy the SDK cut short is found by its first
+# `_CREDENTIAL_SHORTEST` characters.
+_CREDENTIAL_SHORTEST = 8
+# The SDK serializes an event before `before_send`, and bytes arrive as their repr: an ASGI header is `b'name'`.
+_BYTES_REPR = re.compile(r"^b(['\"])(.*)\1$", re.DOTALL)
+_HEADER_NAME = re.compile(r"[A-Za-z0-9_-]+")
+_CUT = "..."  # what the SDK appends to a string it cut (`sentry_sdk.utils.strip_string`)
+
+
+def _plain(text: str) -> str:
+    match = _BYTES_REPR.match(text)
+    return match.group(2) if match else text
+
+
+def _is_credential_name(name: Any) -> bool:
+    return isinstance(name, str) and _should_scrub(_plain(name).replace("-", "_"), False)
+
+
+def _is_credential_header(name: Any) -> bool:
+    """The name of an ASGI header pair ``[name, value]``: one token, no spaces (so two lines of source context are never
+    read as a pair)."""
+    return isinstance(name, str) and _HEADER_NAME.fullmatch(_plain(name)) is not None and _is_credential_name(name)
+
+
+def _credential_values(node: Any, found: set[str]) -> None:
+    """Every value the event holds under a credential name: a mapping key (a header, a frame local, at any depth) or an
+    ASGI header pair ``[name, value]`` (the `scope` local of every Starlette and FastAPI frame)."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if _is_credential_name(key) and isinstance(value, str):
+                found.add(_plain(value))
+            _credential_values(value, found)
+    elif isinstance(node, list | tuple):
+        if len(node) == 2 and _is_credential_header(node[0]) and isinstance(node[1], str):
+            found.add(_plain(node[1]))
+        for item in node:
+            _credential_values(item, found)
+
+
+def _without_values(text: str, values: list[str]) -> str:
+    """``text`` with every copy of each value scrubbed. A copy the SDK cut short is scrubbed too: it begins with the
+    value's first characters and ends the text, bare or followed by the SDK's ``...``. A shorter run elsewhere is
+    ordinary text that happens to share the value's first characters, and stays."""
+    for value in values:
+        head = value[:_CREDENTIAL_SHORTEST]
+        start = text.find(head)
+        while start != -1:
+            end = start + len(head)
+            while end < len(text) and end - start < len(value) and text[end] == value[end - start]:
+                end += 1
+            if end - start < len(value) and text[end:] not in ("", _CUT):
+                start = text.find(head, end)
+                continue
+            text = text[:start] + _SCRUBBED + text[end:]
+            start = text.find(head, start + len(_SCRUBBED))
+    return text
+
+
+def _scrub_deep(node: Any, values: list[str]) -> Any:
+    """``node`` with credentials gone at every depth: values under a credential name, ASGI credential header pairs, and
+    every copy of a known credential value in any string (a key included)."""
+    if isinstance(node, dict):
+        return {
+            (_without_values(key, values) if isinstance(key, str) else key):
+                _SCRUBBED if _is_credential_name(key) else _scrub_deep(value, values)
+            for key, value in node.items()
+        }
+    if isinstance(node, list | tuple):
+        if len(node) == 2 and _is_credential_header(node[0]):
+            items = [_scrub_deep(node[0], values), _SCRUBBED]
+        else:
+            items = [_scrub_deep(item, values) for item in node]
+        return items if isinstance(node, list) else tuple(items)
+    if isinstance(node, str):
+        return _without_values(node, values)
+    return node
+
+
 def _before_send(event: dict[str, Any], hint: dict[str, Any]) -> dict[str, Any]:
-    """Strip credentials and user content from frame locals and request data."""
+    """Strip credentials and user content from frame locals, request headers and request data; then strip every copy of
+    a credential from the whole event.
+
+    The SDK sends the locals of every frame, the framework's included (review SP-1 H1): Starlette's and FastAPI's
+    `scope`, `request` and `conn` hold the request's raw headers, `X-Internal-Secret` and `X-Mithril-Session-Id` among
+    them, under names no credential word matches. So the values themselves are taken (the server's internal secret,
+    and every value the event holds under a credential name) and removed wherever they appear."""
     scrub_content = settings.sentry_scrub_content
+    found: set[str] = set()
+    if settings.internal_service_secret:
+        found.add(settings.internal_service_secret)
+    _credential_values(event, found)
+    values = sorted((v for v in found if len(v) >= _CREDENTIAL_SHORTEST and v != _SCRUBBED), key=len, reverse=True)
 
     for exception in (event.get("exception") or {}).get("values") or []:
         for frame in (exception.get("stacktrace") or {}).get("frames") or []:
@@ -114,13 +217,15 @@ def _before_send(event: dict[str, Any], hint: dict[str, Any]) -> dict[str, Any]:
                 frame["vars"] = _scrub_mapping(frame["vars"], scrub_content)
 
     request = event.get("request")
+    if isinstance(request, dict) and isinstance(request.get("headers"), dict):
+        request["headers"] = _scrub_headers(request["headers"])
     if isinstance(request, dict) and isinstance(request.get("data"), dict):
         request["data"] = _scrub_mapping(request["data"], scrub_content)
 
     if isinstance(event.get("extra"), dict):
         event["extra"] = _scrub_mapping(event["extra"], scrub_content)
 
-    return event
+    return _scrub_deep(event, values)
 
 
 # ---------------------------------------------------------------------------
@@ -157,6 +262,9 @@ def init_sentry(service: str) -> None:
         send_default_pii=False,
         max_request_body_size="never",
         before_send=_before_send,
+        # The SDK runs `before_send` on error events only. A transaction (when tracing is on) carries the request's
+        # headers too, so it goes through the same scrubber (review SP-1-rereview-1-M1).
+        before_send_transaction=_before_send,
     )
     sentry_sdk.set_tag("service", service)
 

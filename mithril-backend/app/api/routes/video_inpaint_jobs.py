@@ -6,6 +6,7 @@ import uuid
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.video_job_access import VideoJobRefused, check_project, check_source, gcs_upload_ok, upload_name_ok
 from app.config import get_settings
 from app.models.job import (
     JobError,
@@ -47,6 +48,19 @@ async def get_signed_upload_url(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="GCS_INPUT_BUCKET not configured",
         )
+
+    # SR-15 (Phase 0, P0-4d): an upload goes only under a project the user may use, in one segment, so the URI it
+    # derives is the only form the submit route accepts for that project.
+    try:
+        if not upload_name_ok(request.file_name):
+            raise VideoJobRefused()
+        await check_project(user, request.project_id)
+    except VideoJobRefused:
+        logger.warning(f"[VIDEO-INPAINT-API] upload refused (no access to the project or a bad name) user={user.uid}")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "forbidden", "message": "Only the project's owner or an admin can upload here"},
+        ) from None
 
     blob_name = f"video-inpaint/{request.project_id}/{request.file_type}/{uuid.uuid4()}_{request.file_name}"
 
@@ -94,6 +108,24 @@ async def submit_inpaint_job(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Vertex AI credentials not configured",
         )
+
+    # SR-15 (Phase 0, P0-4d): the project, the source video (a key of the project on the videos CDN, or an upload the
+    # signed-upload route derived for this project) and the mask (such an upload), checked before the job exists.
+    try:
+        await check_project(user, request.project_id)
+        if request.video_gcs_uri:
+            if not gcs_upload_ok(request.video_gcs_uri, request.project_id, "video"):
+                raise VideoJobRefused()
+        else:
+            await check_source(user, request.project_id, request.s3_video_url)
+        if not gcs_upload_ok(request.mask_gcs_uri, request.project_id, "mask"):
+            raise VideoJobRefused()
+    except VideoJobRefused:
+        logger.warning(f"[VIDEO-INPAINT-API] refused (no access to the project or a file) user={user.uid}")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "forbidden", "message": "Only the project's owner or an admin can edit this video"},
+        ) from None
 
     job = await job_queue_service.create_video_inpaint_job(request, user.uid)
 

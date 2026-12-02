@@ -8,9 +8,16 @@ suggestion, approves a version, and answers the questions the resolver raises. W
 - ``POST /rc3-step3-records/change``: one change of one record, made of the PD's own operations only (type a value,
   accept, edit or reject a suggestion, a design that differs from the story, settle two story statements). Carried out
   by ``Rc3Step3Store.submit`` in the PD's name (``owner:<uid>``, set here and never by the request);
-- ``POST /rc3-step3-records/approve`` and ``/answer``: the K-2 shapes, checked like every other write, then **409
-  ``not_available_yet``**. Approval needs Store Phase 5 (A-08, the D6 approver rule) and answers need Phase 3 (A-06, the
-  links and the answer log). Coordinator decision of 2026-11-30 (option B): the Store is not widened here.
+- ``POST /rc3-step3-records/approve``: approve a version, carried out by ``Rc3Step3Store.submit`` (Store Phase 5, A-08);
+- ``POST /rc3-step3-records/answer``: the owner's answer to a question the resolver raised, carried out by
+  ``Rc3Step3Store.submit_links`` (Store Phase 3, A-06) against the run the server makes from the project's own glossary
+  (``rc3_step3_resolver.entries``), never a run from the page.
+
+Both are decisions: each records the reference of the session it was made in (AR-b), which reaches this module only
+through SP-1 (``app.api.rc3_session_ref``, CD-34): the proxy's internal header, read only beside the internal secret and
+turned at once into its reference. Without one (no key configured, a caller that is not the proxy) the decision is
+refused with ``session_ref`` before the Store is called, and the Store refuses it too (``SESSION_REF``). Until SP-1 they
+answered 409 ``not_available_yet`` (CD-29, option B).
 
 Every route is off unless ``rc3_step3_records_enabled`` and ``rc3_step3_foundation_enabled`` are both on (404). Then a
 project must be on the server's opt-in list (Question C), and the frozen evidence project never is (403 ``forbidden``, the
@@ -41,7 +48,10 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import require_project_access, require_project_owner
+from app.api.rc3_session_ref import SessionReference, references_can_be_made
 from app.config import get_settings
+from app.core import rc3_step3_access as access
+from app.core import rc3_step3_resolver as resolver
 from app.core import rc3_step3_versions as versions
 from app.services import rc3_step3_store as store_module
 
@@ -55,12 +65,11 @@ PAGE_OPERATIONS = frozenset({"design", "accept", "reject", "override", "choose"}
 # Where a record's documents of persons live (the planner's ``record_path`` for a key that is not a prop's).
 CHARACTERS = "rc3Characters"
 MOST_RECORDS = 200  # a page lists at most this many records; more is said, never cut silently
-NOT_AVAILABLE = "not_available_yet"
-# The frozen evidence project: never opted in, whatever the list says. It is the same one the M1-5 import planner names;
-# a test keeps the two equal (that planner is read by nothing in app/, so it is not imported here).
-FROZEN_PROJECTS = frozenset({"IvPqLgt2BOLTYtxQHMAu"})
-
-_PROJECT_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+# The reasons the server writes when the page gives none (M1-3: every decision of the log says why).
+APPROVE_REASON = "approved on the character page"
+ANSWER_REASON = "answered on the character page"
+# The frozen evidence project: the shared rule's (``rc3_step3_access``), which the package reads too.
+FROZEN_PROJECTS = access.FROZEN_PROJECTS
 _REQUEST_ID = r"^[A-Za-z0-9_-]{8,128}$"
 _RECORD_KEY = r"^[A-Za-z][A-Za-z0-9_]{0,79}$"
 
@@ -92,17 +101,14 @@ def get_store() -> store_module.Rc3Step3Store:
 
 
 def enabled() -> bool:
-    settings = get_settings()
-    return bool(settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled)
+    """The switch, by the one shared rule (``rc3_step3_access.enabled``) on the server's settings."""
+    return access.enabled(get_settings())
 
 
 def opted_in(project_id: str) -> bool:
-    """Question C: only a project on the server's opt-in list, and never the frozen evidence project."""
-    if not isinstance(project_id, str) or not _PROJECT_ID.fullmatch(project_id):
-        return False
-    if project_id in FROZEN_PROJECTS:
-        return False
-    return project_id in get_settings().rc3_step3_records_projects
+    """Question C, by the one shared rule (``rc3_step3_access.opted_in``): only a project on the server's opt-in list,
+    and never the frozen evidence project."""
+    return access.opted_in(project_id, get_settings())
 
 
 def _forbidden() -> HTTPException:
@@ -185,8 +191,10 @@ async def record_keys(root: str) -> tuple[list[str], bool]:
 
 
 def available() -> dict[str, bool]:
-    """What the routes carry out today. Approve and answer wait for Store Phases 5 and 3."""
-    return {"read": True, "change": True, "approve": False, "answer": False}
+    """What the routes carry out. Approve and answer need a usable session reference key on the server (SA-D7): without
+    one every decision is refused, so the page does not offer them (a key that is set but too short included, review L1)."""
+    decides = references_can_be_made()
+    return {"read": True, "change": True, "approve": decides, "answer": decides}
 
 
 async def read_for_page(root: str, key: str) -> store_module.RecordRead:
@@ -269,7 +277,7 @@ async def change_record(body: Step3ChangeRequest, user: AuthenticatedUser) -> di
     return answered(await get_store().submit(raw, root=root, by=writer(user)))
 
 
-# --- the K-2 shapes that wait for Store Phases 3 and 5 ---------------------------------------------------------------
+# --- decisions: approve and answer (SP-1) ----------------------------------------------------------------------------
 
 
 class Step3ApproveRequest(BaseModel):
@@ -297,17 +305,53 @@ class Step3AnswerRequest(BaseModel):
     reply: Step3AnswerReply
 
 
-def _not_available(what: str) -> HTTPException:
-    return _refused(NOT_AVAILABLE, f"{what} is not available yet")
+def _decided_in(session_ref: str | None) -> str:
+    """The session reference a decision records, or the refusal that nothing can be decided without one (asked after the
+    access checks, before the Store: nothing is read for it)."""
+    if session_ref is None:
+        raise _refused("session_ref", "Decisions cannot be recorded on this server yet")
+    return session_ref
+
+
+def approve_request(body: Step3ApproveRequest) -> bytes:
+    """The Store's ``approve`` request, as bytes. Who asks, when and in which session are never in it."""
+    request = {"requestId": body.request_id, "kind": "approve", "recordKey": body.record_key,
+               "reason": body.reason.strip() or APPROVE_REASON, "decisions": body.decisions, "version": body.version,
+               "named": body.named}
+    return json.dumps(request, ensure_ascii=False).encode("utf-8")
+
+
+def store_reply(reply: Step3AnswerReply) -> dict[str, Any]:
+    """The owner's reply in the resolver's words: only what the page gave. A field the kind of answer does not take is
+    passed on, so the resolver refuses it, never drops it."""
+    given = {"answer": reply.answer, "recordKey": reply.record_key, "states": reply.states, "ids": reply.ids,
+             "name": reply.name}
+    return {key: value for key, value in given.items() if value is not None}
+
+
+async def project_run(project_id: str) -> list[dict[str, Any]]:
+    """The run the server makes from the project's glossary as it stands (``resolver.entries``). The Store resolves it
+    again before it takes the answer: a question that run no longer asks is refused."""
+    from app.services.firestore import get_id_converter_service
+
+    glossary = ((await get_id_converter_service().get_data(project_id)) or {}).get("glossary")
+    return resolver.entries(glossary)
 
 
 @router.post("/approve")
-async def approve_record(body: Step3ApproveRequest, user: AuthenticatedUser) -> dict:
-    await _allowed(body.project_id, user, write=True)
-    raise _not_available("Approving a record")
+async def approve_record(body: Step3ApproveRequest, user: AuthenticatedUser, session_ref: SessionReference) -> dict:
+    root = await _allowed(body.project_id, user, write=True)
+    by = writer(user)
+    decided_in = _decided_in(session_ref)
+    return answered(await get_store().submit(approve_request(body), root=root, by=by, session_ref=decided_in))
 
 
 @router.post("/answer")
-async def answer_question(body: Step3AnswerRequest, user: AuthenticatedUser) -> dict:
-    await _allowed(body.project_id, user, write=True)
-    raise _not_available("Answering a question")
+async def answer_question(body: Step3AnswerRequest, user: AuthenticatedUser, session_ref: SessionReference) -> dict:
+    root = await _allowed(body.project_id, user, write=True)
+    by = writer(user)
+    decided_in = _decided_in(session_ref)
+    request = {"requestId": body.request_id, "kind": "answer", "reason": ANSWER_REASON,
+               "run": await project_run(body.project_id), "questionIds": list(body.question_ids),
+               "reply": store_reply(body.reply)}
+    return answered(await get_store().submit_links(request, root=root, by=by, session_ref=decided_in))

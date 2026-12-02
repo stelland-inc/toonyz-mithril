@@ -27,6 +27,7 @@ import { useRc3SeriesAssets } from '../hooks/useRc3SeriesAssets';
 import { offerRowKind } from '@/lib/rc3/rc3SeriesAssets';
 import { PlaceSetPanel } from '../components/PlaceSetPanel';
 import { RoomReviewPanel } from '../components/RoomReviewPanel';
+import { RoomRecordPage } from '../components/roomRecords/RoomRecordPage';
 import { rc3GlossaryGenders, rc3ResolveVoice } from '@/lib/rc3/voices';
 import { useRc3Glossary } from '../hooks/useRc3Glossary';
 import { rowKey, useRc3Sheets } from '../hooks/useRc3Sheets';
@@ -651,7 +652,7 @@ export default function Rc3SheetsStep() {
                       {/* Identity and place tools, full width under the sheet */}
                       {((identityOn && row.kind === 'character' && row.docId) ||
                         (voiceBibleOn && row.kind === 'character' && step.projectId) ||
-                        (row.kind === 'background' && row.docId && step.projectId)) && (
+                        (!config?.roomRecords && row.kind === 'background' && row.docId && step.projectId)) && (
                         <div className="space-y-4 border-t border-line px-6 py-5">
                           {voiceBibleOn && row.kind === 'character' && step.projectId && (
                             // VC P-1: this character's own voice, on its card.
@@ -679,15 +680,15 @@ export default function Rc3SheetsStep() {
                               faceHiddenInStory={sheets.faceHiddenInStory?.(row) ?? false}
                             />
                           )}
-                          {row.kind === 'background' && row.docId && row.imageRef && step.projectId && (
+                          {!config?.roomRecords && row.kind === 'background' && row.docId && row.imageRef && step.projectId && (
                             // Intent rc3-one-background-for-every-zone: views for other zones of this place.
                             <BackgroundViewsPanel projectId={step.projectId} backgroundId={row.docId} />
                           )}
-                          {config?.placeSets && row.kind === 'background' && row.docId && row.imageRef && step.projectId && (
+                          {!config?.roomRecords && config?.placeSets && row.kind === 'background' && row.docId && row.imageRef && step.projectId && (
                             // Audit P1.4: the place as a set: record, plate walls, people checks.
                             <PlaceSetPanel projectId={step.projectId} backgroundId={row.docId} />
                           )}
-                          {row.kind === 'background' && row.docId && step.projectId && (
+                          {!config?.roomRecords && row.kind === 'background' && row.docId && step.projectId && (
                             // RC4 E2-3: the owner's review of the Bible room this sheet is bound to (hidden when off or unbound).
                             <RoomReviewPanel projectId={step.projectId} backgroundId={row.docId} />
                           )}
@@ -696,6 +697,10 @@ export default function Rc3SheetsStep() {
                     </article>
                   );
                 })}
+                {config?.roomRecords && activeKind === 'background' && step.projectId && (
+                  // S3-302: the project's room page, once, in place of each background's three room panels.
+                  <RoomRecordPage projectId={step.projectId} />
+                )}
               </div>
             </div>
             </div>

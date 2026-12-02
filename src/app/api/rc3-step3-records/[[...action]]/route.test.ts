@@ -2,22 +2,25 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 
 /** Stream G wave 1 (K-2): the Step 3 records proxy. Signed in first; the backend gets its own field names only. */
+const { SESSION_ID } = vi.hoisted(() => ({ SESSION_ID: "0123456789abcdef".repeat(4) }));
 const gate = vi.hoisted(() => ({ signedIn: true }));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("../../rc3-script/orchestrator/rc3Session", () => ({
   requireRc3Session: async () =>
     gate.signedIn
-      ? { session: { userId: "u1", email: "pd@example.test", role: "user" } }
+      ? { session: { id: SESSION_ID, userId: "u1", email: "pd@example.test", role: "user" } }
       : { response: NextResponse.json({ error: "Authentication required" }, { status: 401 }) },
 }));
 vi.mock("@/lib/observability/correlation", () => ({ correlationHeaders: () => ({}) }));
 
 const backend = vi.fn();
 
-async function call(method: "GET" | "POST", url: string, action: string[] | undefined, body?: unknown) {
+async function call(
+  method: "GET" | "POST", url: string, action: string[] | undefined, body?: unknown, headers?: Record<string, string>
+) {
   vi.stubGlobal("fetch", backend);
   const route = await import("./route");
-  const request = new NextRequest(url, body === undefined ? { method } : { method, body: JSON.stringify(body) });
+  const request = new NextRequest(url, body === undefined ? { method, headers } : { method, body: JSON.stringify(body), headers });
   const handler = method === "GET" ? route.GET : route.POST;
   const response = await handler(request, { params: Promise.resolve({ action }) });
   return { status: response.status, data: await response.json() };
@@ -86,6 +89,57 @@ describe("/api/rc3-step3-records", () => {
     expect((await call("GET", "http://localhost/api/rc3-step3-records?projectId=p1", undefined)).status).toBe(401);
     expect((await call("POST", "http://localhost/api/rc3-step3-records/change", ["change"], {})).status).toBe(401);
     expect(backend).not.toHaveBeenCalled();
+  });
+
+  describe("SP-1: the session a decision is made in", () => {
+    const FORGED = { "X-Mithril-Session-Id": "f".repeat(64), "x-internal-secret": "forged" };
+    const approve = { projectId: "p1", recordKey: "chr_1", requestId: "page_abcdefgh", decisions: 3, version: 2, named: ["record"] };
+    const answer = { projectId: "p1", requestId: "page_abcdefgh", questionIds: ["C_A"], reply: { answer: "new" } };
+
+    it("approve and answer carry the session's own ID beside the internal secret, never the browser's copy", async () => {
+      await call("POST", "http://localhost/api/rc3-step3-records/approve", ["approve"], approve, FORGED);
+      await call("POST", "http://localhost/api/rc3-step3-records/answer", ["answer"], answer, FORGED);
+      for (const n of [0, 1]) {
+        const { init } = sent(n);
+        expect(init.headers).toMatchObject({ "X-Mithril-Session-Id": SESSION_ID, "X-Internal-Secret": "test-secret", "X-User-Id": "u1" });
+        expect(JSON.stringify(init.headers)).not.toContain("f".repeat(64));
+        expect(JSON.stringify(init.headers)).not.toContain("forged");
+        expect(String(init.body)).not.toContain(SESSION_ID);
+      }
+    });
+
+    it("reads and changes never carry it", async () => {
+      await call("GET", "http://localhost/api/rc3-step3-records?projectId=p1", undefined, undefined, FORGED);
+      await call("GET", "http://localhost/api/rc3-step3-records/record?projectId=p1&recordKey=chr_1", ["record"], undefined, FORGED);
+      await call("POST", "http://localhost/api/rc3-step3-records/change", ["change"], { projectId: "p1" }, FORGED);
+      for (const n of [0, 1, 2]) {
+        const headers = sent(n).init.headers as Record<string, string>;
+        expect(Object.keys(headers).map((k) => k.toLowerCase())).not.toContain("x-mithril-session-id");
+        expect(JSON.stringify(headers)).not.toContain(SESSION_ID);
+        expect(headers["X-Internal-Secret"]).toBe("test-secret");
+      }
+    });
+
+    it("a page's answer to the proxy never contains it", async () => {
+      backend.mockResolvedValueOnce(new Response(JSON.stringify({ outcome: "written", answer: { version: 2 } }), { status: 200 }));
+      const answered = await call("POST", "http://localhost/api/rc3-step3-records/approve", ["approve"], approve);
+      expect(answered).toEqual({ status: 200, data: { outcome: "written", answer: { version: 2 } } });
+      expect(JSON.stringify(answered)).not.toContain(SESSION_ID);
+    });
+
+    it("is not sent without an internal secret", async () => {
+      vi.stubEnv("INTERNAL_SERVICE_SECRET", "");
+      vi.resetModules();
+      try {
+        await call("POST", "http://localhost/api/rc3-step3-records/approve", ["approve"], approve);
+        const headers = sent().init.headers as Record<string, string>;
+        expect(headers["X-Internal-Secret"]).toBe("");
+        expect(Object.keys(headers)).not.toContain("X-Mithril-Session-Id");
+      } finally {
+        vi.unstubAllEnvs();
+        vi.resetModules();
+      }
+    });
   });
 
   it("relays a refusal's code and status for the page to word", async () => {

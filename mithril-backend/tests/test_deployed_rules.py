@@ -74,3 +74,9 @@ def test_the_source_is_shown_past_the_capture_and_kept_in_the_report(capsys):
     D.report_source(line, lambda name, value: kept.append((name, value)), capsys)
     assert kept == [("deployed_rules_source", line)]
     assert capsys.readouterr().out == ""  # printed with the capture disabled, so not captured
+
+
+def test_the_proposed_rules_are_reported_under_their_own_name(capsys):
+    kept = []
+    D.report_source("(a proposed source)", lambda name, value: kept.append((name, value)), capsys, "proposed rules")
+    assert kept == [("proposed_rules_source", "(a proposed source)")]

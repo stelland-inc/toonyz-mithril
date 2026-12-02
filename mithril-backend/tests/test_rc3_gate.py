@@ -26,6 +26,7 @@ RC3_PREFIXES = (
     "/api/v1/rc3-fidelity",
     "/api/v1/rc3-bible",
     "/api/v1/rc3-blocking",
+    "/api/v1/rc4-room-records",
 )
 
 

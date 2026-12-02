@@ -93,8 +93,10 @@ def configured_reference(session_id: str) -> str:
 
 
 def is_reference(value: Any) -> bool:
-    """Whether ``value`` has the form of a session reference (a key ID and 64 lowercase hex digits). A raw session ID never
-    has it."""
+    """Whether ``value`` has the form of a session reference (a key ID and 64 lowercase hex digits). The form only: a bare
+    session ID never has it, but the app's session IDs are 64 lowercase hex digits too, so ``"<keyId>:" + session ID``
+    passes (review SA-1). A reference is therefore made only by ``configured_reference``, on the server; in a route, only
+    through ``app.api.rc3_session_ref`` (SP-1)."""
     return type(value) is str and _REFERENCE.fullmatch(value) is not None
 
 

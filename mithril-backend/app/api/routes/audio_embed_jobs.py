@@ -5,6 +5,7 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.video_key_access import AudioJobRefused, check_audio_job
 from app.models.job import (
     AudioEmbedJobStatusResponse,
     AudioEmbedJobSubmitRequest,
@@ -32,6 +33,30 @@ async def submit_audio_embed_job(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="video_s3_file_name is required",
         )
+
+    # SR-12 (Phase 0, P0-4c): the project, the video and any cached audio the job reads, and the dialogue hash its
+    # speech-cache key is built from, checked before the job exists.
+    try:
+        await check_audio_job(
+            user,
+            request.project_id,
+            [request.video_s3_file_name, request.cached_audio_s3_key],
+            dialogue_hash=request.dialogue_hash,
+        )
+    except AudioJobRefused as refused:
+        logger.warning(
+            f"[AUDIO-EMBED-API] refused ({'malformed hash' if refused.invalid else 'no access to the project or a file'}) "
+            f"user={user.uid}"
+        )
+        if refused.invalid:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={"code": "invalid_dialogue_hash", "message": "The dialogue hash is malformed"},
+            ) from None
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "forbidden", "message": "Only the project's owner or an admin can embed these files"},
+        ) from None
 
     job_queue_service = get_job_queue_service()
 

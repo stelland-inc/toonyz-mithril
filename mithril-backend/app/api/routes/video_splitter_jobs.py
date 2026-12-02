@@ -5,6 +5,7 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.video_job_access import VideoJobRefused, check_source
 from app.models.job import (
     JobError,
     JobStatus,
@@ -35,6 +36,17 @@ async def submit_video_splitter_job(
     5. Write the shot manifest and audio URL to Firestore
     """
     from app.workers.tasks import process_video_splitter_job
+
+    # SR-14 (Phase 0, P0-4d): the project and the video the job fetches (a key of the project on the videos CDN),
+    # checked before the job exists.
+    try:
+        await check_source(user, request.project_id, request.s3_video_url)
+    except VideoJobRefused:
+        logger.warning(f"[VIDEO-SPLITTER-API] refused (no access to the project or the file) user={user.uid}")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "forbidden", "message": "Only the project's owner or an admin can split this video"},
+        ) from None
 
     job_queue_service = get_job_queue_service()
 

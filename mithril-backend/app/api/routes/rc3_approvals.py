@@ -358,6 +358,8 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         # Merge of integration/rc4-redesign (owner decision 2026-11-24): sandbox's #1027 per-shot currency, off.
         "perShotCurrency": settings.rc3_per_shot_currency_enabled,
         "placeSets": settings.rc3_place_sets_enabled,
+        # S3-302 (B-03): the room page in place of the three room panels.
+        "roomRecords": settings.rc4_room_records_enabled,
         "durationPlanner": settings.rc3_duration_planner_enabled,
         "voiceIdentity": settings.rc3_voice_bible_enabled and settings.rc3_voice_identity_enabled,
         # VS-8: one Voice Bible profile per life stage.
