@@ -285,3 +285,48 @@ def test_zz_the_baseline_covers_every_scenario():
         return
     golden = json.loads(GOLDEN.read_text())
     assert golden["base"] == BASE and set(golden["scenarios"]) == keys and len(keys) == 48
+
+
+# --- the first-frame cast (review C06-R-L4, MC-2) --------------------------------------------------------------------
+# The 48 scenarios above show both characters at the start of every shot, so keyframe fixes on and off give the same
+# LOOK block there. Here SH1 is a close-up of Mira: with keyframe fixes the keyframe's first frame shows only her, and
+# its LOOK block names only her; without them, both. Asserted directly (no digest), so the recorded fixture is unchanged
+# and this runs on the base too (where only ``off`` exists).
+
+
+def close_up_fields() -> dict:
+    fields = direction_fields()
+    graph = fields["sceneGraphs"]["SC1"]["graph"]
+    graph["scene"]["shots"][0]["camera"] = {"size": "CU", "angle": "eye", "move": "static", "toward": "P1"}
+    return fields
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("fixes", [False, True])
+async def test_keyframe_look_names_the_first_frame_cast_with_keyframe_fixes(monkeypatch, fixes, mode):
+    from app.workers.handlers import rc3_frame_generation as handler
+    from tests import test_rc3_frame_handler as ft
+
+    state = ft.env.__wrapped__(monkeypatch)
+
+    async def download(url):
+        return FIXTURE_PNG
+
+    monkeypatch.setattr(handler, "download_image", download)
+    runs = state.runs
+    runs.direction.update(close_up_fields())
+    runs.run = {**runs.run, "script": copy.deepcopy(SCRIPT)}
+    common_runs(runs)
+    for name, value in (("rc3_scene_graph_enabled", True), ("rc3_performance_enabled", True),
+                        ("rc3_sheet_look_enabled", True), ("rc3_keyframe_consistency_enabled", False),
+                        ("rc3_keyframe_fixes_enabled", fixes), ("rc3_identity_assets_enabled", False)):
+        monkeypatch.setattr(handler.settings, name, value)
+    _mode(monkeypatch, handler.settings, mode, runs)
+
+    assert (await handler.process_rc3_frame("frame-1"))["status"] == "completed"
+    prompt = state.provider.requests[-1][0].prompt
+    block = prompt[prompt.index("LOOK (keep exactly"):].split("\n\n")[0].splitlines()
+    mira, jun = "Mira: long black hair; brown eyes.", "Jun: short grey hair; a scar on the left cheek."
+    named = [line for line in block[1:] if line.startswith(("Mira: ", "Jun: "))]  # the lines after it are not LOOK's
+    assert named == ([mira] if fixes else [mira, jun]), (mode, fixes, block)
