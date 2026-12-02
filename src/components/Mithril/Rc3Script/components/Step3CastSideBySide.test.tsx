@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate, type TranslationKey } from '@/lib/i18n';
 import { stageKey } from '@/lib/rc3/voiceStages';
-import { useRc3Step3Cast } from '../hooks/useRc3Step3Cast';
+import { castRefreshKey, useRc3Step3Cast } from '../hooks/useRc3Step3Cast';
 import { useRc3Step3Records } from '../hooks/useRc3Step3Records';
 import { FakeStep3Store, ageState, fact, person, storyFact } from '../utils/step3RecordsFake.testkit';
 import type { Step3Facts } from '../utils/step3RecordsApi';
@@ -28,7 +28,7 @@ let store: FakeStep3Store;
 
 function Harness({ enabled = true, runId = 'run00001', withCast = true }: { enabled?: boolean; runId?: string | null; withCast?: boolean }) {
   const records = useRc3Step3Records('proj1', enabled);
-  const refresh = records.list ? records.list.records.map((r) => r.recordKey).join('|') : '';
+  const refresh = castRefreshKey(records.list, records.decided);
   const cast = useRc3Step3Cast('proj1', runId, enabled && records.list !== null, refresh);
   return (
     <Step3CharacterRecords
@@ -127,6 +127,24 @@ describe('the cast side by side', () => {
     const row = factOf(hayun, 'hairColour');
     expect(within(row).getByTestId('step3-cast-not-decided')).toBeTruthy();
     expect(within(row).getByTestId('step3-cast-origin').textContent).toBe(t('rc3_s3rec_origin_conflict'));
+  });
+
+  it('S207-R-M1: a mark the story states two ways is "not decided yet" with its origin, never "none yet"', async () => {
+    store.records.get('chr_hayun')!.content.states![0].appearance.marks = [
+      {
+        ...storyFact({ ko: '흉터' }, '흉터'),
+        others: [{ kind: 'source', value: { text: { ko: '점' }, origin: 'source', evidence: null }, by: 'm', at: 'x', reason: '', settled: false }],
+      },
+    ];
+    show();
+    const hayun = await cardOf('Hayun');
+    const row = factOf(hayun, 'marks');
+    expect(within(row).queryByTestId('step3-cast-no-marks')).toBeNull();
+    expect(within(row).getByTestId('step3-cast-not-decided').textContent).toBe(t('rc3_s3cast_not_decided'));
+    expect(within(row).getByTestId('step3-cast-origin').textContent).toBe(t('rc3_s3rec_origin_conflict'));
+    // And Hayun's unknown mark raises no note with Mira.
+    await waitFor(() => expect(screen.getByTestId('step3-cast-state').textContent).toBe(t('rc3_s3cast_none_alike')));
+    expect(screen.queryAllByTestId('step3-cast-alike')).toEqual([]);
   });
 
   it('an approved version says so, and a lasting mark shared across ages is on every version', async () => {
@@ -264,6 +282,21 @@ describe('its states', () => {
     show();
     await screen.findByText(t('rc3_s3rec_empty'));
     expect(screen.queryByTestId('step3-cast')).toBeNull();
+  });
+
+  it('S207-R-L3: an answer that links an ID to an existing version reads the cast again', async () => {
+    store.questions = [
+      {
+        name: '하윤', type: 'CHARACTER', role: 'main', from: 'glossary',
+        ids: [{ id: 'C_HAYUN_2', ageCategory: 'teenager', why: 'SAME_ID_OTHER_NAME', candidates: [{ recordKey: 'chr_hayun', stateKey: 'st_now', why: 'same_name' }] }],
+      },
+    ];
+    show();
+    await waitFor(() => expect(castReads()).toHaveLength(1));
+    const panel = await screen.findByTestId('step3-questions');
+    fireEvent.click(within(panel).getByRole('button', { name: t('rc3_s3rec_q_yes') }));
+    await waitFor(() => expect(store.answers).toHaveLength(1));
+    await waitFor(() => expect(castReads()).toHaveLength(2));
   });
 
   it('a change on the page reads the cast again only when the records list changes what it is made of', async () => {

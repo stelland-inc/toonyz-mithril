@@ -36,7 +36,7 @@ import { useRc3Voices } from '../hooks/useRc3Voices';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
 import { useRc3Step3Records } from '../hooks/useRc3Step3Records';
 import { Step3CharacterRecords } from '../components/Step3CharacterRecords';
-import { useRc3Step3Cast } from '../hooks/useRc3Step3Cast';
+import { castRefreshKey, useRc3Step3Cast } from '../hooks/useRc3Step3Cast';
 import { Step3CastSideBySide } from '../components/Step3CastSideBySide';
 import { placeNames, sceneSlug, scenesOf } from '../utils/screenplay';
 import StyleProfilePanel from '../../PropDesigner/StyleProfilePanel';
@@ -113,14 +113,9 @@ export default function Rc3SheetsStep() {
   const genders = useMemo(() => rc3GlossaryGenders(glossary), [glossary]);
   // S3-207 (G-03): the cast side by side, on the same switch as the character records. Which characters share which
   // scenes of the run shown here; read once the records list is there, and again when it changes what it is made of (a
-  // person, a version, an answered question). Off, nothing is read.
+  // person, a version) or after an approval or answer was taken (S207-R-L3). Off, nothing is read.
   const recordList = step3Records.list;
-  const castRefresh = recordList
-    ? [
-        recordList.questions.length,
-        ...recordList.records.map((r) => `${r.recordKey}:${(r.content?.states ?? []).map((s) => s.stateKey).join(',')}`),
-      ].join('|')
-    : '';
+  const castRefresh = castRefreshKey(recordList, step3Records.decided);
   const step3Cast = useRc3Step3Cast(
     step.enabled ? step.projectId : null,
     up.run?.id ?? null,
