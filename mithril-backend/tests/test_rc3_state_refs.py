@@ -6,7 +6,9 @@ import pytest
 from fastapi import HTTPException
 
 from app.api.routes import rc3_world as route
+from app.core import rc3_native_audio as native_core
 from app.core import rc3_state_refs as sr
+from app.prompts.rc3_shot_rules import ONE_CONTINUOUS_SHOT
 from app.workers.handlers import rc3_clip_generation as clip_handler
 from app.workers.handlers import rc3_direction_generation as direction_handler
 from app.workers.handlers import rc3_frame_generation as frame_handler
@@ -16,6 +18,10 @@ from tests import test_rc3_frame_handler as frame_tests
 from tests.test_rc3_staging import ASSETS, DIRECTION, SCRIPT, staging_reply
 
 USER = SimpleNamespace(uid="u1", name="PD Kim", email=None)
+
+# Every clip ends with the one-framing line and native audio's sound line (both always on since
+# intent/1080-rc3-switches-are-too-many-to-set).
+CLIP_TAIL = f"\n{ONE_CONTINUOUS_SHOT}; {native_core.SOUND_SUFFIX_NO_LINE}"
 
 
 def ev(verb, actor="P1", target=None, detail=None):
@@ -231,7 +237,7 @@ async def test_a_clip_uses_the_state_sheet_and_names_the_lasting_state(monkeypat
     await clip_handler.process_rc3_clip("clip-SH1")
     request, _ = clip_tests.FakeSeedance.instances[0].submits[0]
     assert request.reference_image_urls == ["https://cdn/p1-blind.png", "https://cdn/l1.png"]
-    assert request.prompt.endswith("\n\nLASTING STATE (keep):\nP1: blind (eyes clouded).")
+    assert request.prompt.endswith("\n\nLASTING STATE (keep):\nP1: blind (eyes clouded)." + CLIP_TAIL)
     assert env.runs.clips["SH1"]["references"][0]["name"] == "P1 (blind (eyes clouded))"
 
 

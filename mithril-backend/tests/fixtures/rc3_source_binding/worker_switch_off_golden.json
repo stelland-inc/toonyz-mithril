@@ -1207,6 +1207,7 @@
     {
      "checkErrorRefs": {},
      "checkErrors": [],
+     "sceneText": [],
      "script": {
       "adaptation_changes": [],
       "scenes": [
@@ -2193,6 +2194,7 @@
     {
      "checkErrorRefs": {},
      "checkErrors": [],
+     "sceneText": [],
      "script": {
       "adaptation_changes": [],
       "scenes": [

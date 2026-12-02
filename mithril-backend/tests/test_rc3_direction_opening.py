@@ -67,7 +67,7 @@ CURRENT, PRED, PRED_RUN, PRED_DIR = "proj-1", "p0", "r0", "d0"
 POINTER = {"projectId": PRED, "runId": PRED_RUN, "directionId": PRED_DIR}
 ROOMS = s.load("bible_rooms.json")
 V4 = ("rc3_scene_graph_enabled", "rc3_constrained_staging_enabled", "rc3_constrained_staging_v4_enabled",
-      "rc3_workflow_contract_enabled", "rc3_state_v2_readers_enabled")
+      "rc3_state_v2_readers_enabled")
 READ_AT = "2026-11-17T12:00:00+00:00"
 SECRET = "detail-for-the-log-only"
 REASON = "the inherited zone is right here"
@@ -194,7 +194,7 @@ def _settings(mp, **changes):
     """The v4 path, carry-forward on and the identity registry ``on`` (U-3, U-4); every other derived gate off."""
     values = {**dict.fromkeys(rc3_derived.FLAGS, False), **dict.fromkeys(V4, True), "rc3_carry_forward_enabled": True,
               "rc3_entity_registry_mode": "on", "rc3_scene_state_enabled": False, "rc3_progress_enabled": False,
-              "rc3_one_framing_enabled": False, "rc3_shot_budget_enabled": False, "gemini_api_key": "key", **changes}
+              "gemini_api_key": "key", **changes}
     for name, value in values.items():
         mp.setattr(handler.settings, name, value)
 

@@ -877,17 +877,12 @@ class JobQueueService:
         job_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc)
 
-        # #1071: the edit fields count only with the switch on.
+        # #1071: a redraw after a text change edits the current picture.
         edit_fields = {
             name: value
             for name in ("edit_base_url", "edit_before", "edit_after", "style_text")
             if (value := getattr(request, name))
         }
-        if edit_fields and not get_settings().rc3_sheet_edit_redraw_enabled:
-            logger.info(
-                f"Sheet edit redraw is off: ignoring {', '.join(edit_fields)} for prop {request.prop_id}"
-            )
-            edit_fields = {}
 
         job = JobDocument(
             id=job_id,
@@ -2609,9 +2604,7 @@ class JobQueueService:
 
         from app.core import rc3_workflow
 
-        if run.get("checkErrors") and not (
-            get_settings().rc3_workflow_contract_enabled and rc3_workflow.approval_is_clean(run)
-        ):
+        if run.get("checkErrors") and not rc3_workflow.approval_is_clean(run):
             raise Rc3DirectionRefused(
                 "script_checks_failed",
                 "The run's script fails its checks: " + rc3_script.check_error_message(run),
@@ -2734,15 +2727,11 @@ class JobQueueService:
                 # S3-007 (O-8, forward only): only a direction made with both switches on is marked, so only it is
                 # ever refused for its pinned image. With either switch off the doc is exactly as before.
                 **({rc3_direction.SHEET_PIN_IMAGE_MARK: True} if sheet_pin_enforced() else {}),
-                # Step 4 direction reading (forward only): a direction made with the switch on is marked with the
-                # reading version; only a marked direction is directed with the reading and gets the shot rules.
-                **(
-                    {rc3_direction_reading.MARK: rc3_direction_reading.READING_VERSION}
-                    if get_settings().rc3_direction_reading_enabled
-                    else {}
-                ),
+                # Step 4 direction reading (forward only): every new direction is marked with the reading version;
+                # only a marked direction is directed with the reading and gets the shot rules.
+                rc3_direction_reading.MARK: rc3_direction_reading.READING_VERSION,
                 # Step 4 editor pass (forward only): only a marked direction is edited by a second call.
-                **(rc3_direction_editor.mark() if get_settings().rc3_direction_editor_enabled else {}),
+                **rc3_direction_editor.mark(),
                 "unused": built["unused"],
                 "unlinked": built["unlinked"],
                 "missing": missing,
@@ -2921,15 +2910,13 @@ class JobQueueService:
             )
         from app.core import rc3_workflow
 
-        # RC4 SA-P4 P4-D-2 (owner decision K-7): a v4 direction is checked whatever the setting is now.
-        if get_settings().rc3_workflow_contract_enabled or rc3_workflow.is_v4(direction):
-            # Audit P0.3 (UX-04): the direction was never re-checked; an approval with errors
-            # stands only when each error was overridden with a reason.
-            if not rc3_workflow.approval_is_clean(direction):
-                raise Rc3StoryboardRefused(
-                    "direction_checks_failed",
-                    "The direction fails its checks: " + ", ".join(direction.get("checkErrors") or []),
-                )
+        # Audit P0.3 (UX-04): the direction was never re-checked; an approval with errors
+        # stands only when each error was overridden with a reason.
+        if not rc3_workflow.approval_is_clean(direction):
+            raise Rc3StoryboardRefused(
+                "direction_checks_failed",
+                "The direction fails its checks: " + ", ".join(direction.get("checkErrors") or []),
+            )
         _refuse_stale_direction(run, direction)
         await _refuse_stale_sheets(runs, request.project_id, direction)
         # #1027 S3 (block): a shot written from beat text that has since changed waits for the PD

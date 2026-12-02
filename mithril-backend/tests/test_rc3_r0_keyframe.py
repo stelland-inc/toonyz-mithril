@@ -19,6 +19,16 @@ from tests.test_rc3_places import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _no_scene_text(monkeypatch):
+    """Scene text runs on every frame (always on since intent/1080-rc3-switches-are-too-many-to-set); these scripts have
+    scenes without beats, which it reads. Nothing here is about written text."""
+    async def none(*args, **kwargs):
+        return {}
+
+    monkeypatch.setattr(handler, "shot_scene_text", none)
+
+
 def _set(monkeypatch, **switches):
     for name, value in switches.items():
         monkeypatch.setattr(handler.settings, name, value)

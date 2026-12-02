@@ -1,6 +1,6 @@
 """Step 4 direction reading: pure logic (STEP4_FINAL_QUALITY_REPORT.md; STEP4_DIRECTION_TARGET_ARCHITECTURE.md §3-§5).
 
-Behind ``rc3_direction_reading_enabled`` and, per direction, the forward-only mark ``directionReading``:
+For a direction with the forward-only mark ``directionReading``:
 
 - ``split_reply``: takes the model's reading and each shot's ``take`` off the 03 reply, so what remains is exactly the
   package reply (``check_direction`` and every later stage see the package shot, as before).

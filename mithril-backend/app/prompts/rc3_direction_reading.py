@@ -1,6 +1,6 @@
 """Step 4 direction reading, version 3: a short reading before the shots (STEP4_FINAL_QUALITY_REPORT.md).
 
-Behind ``rc3_direction_reading_enabled`` (default off). The package files (``00_common.txt``, ``03_direction.txt``,
+For a direction marked ``directionReading`` (every new one). The package files (``00_common.txt``, ``03_direction.txt``,
 ``direction.schema.json``) stay byte-identical: the craft rules and this block are appended after the language,
 one-framing and shot-budget blocks, and the schema sent to the model is the package schema extended here.
 

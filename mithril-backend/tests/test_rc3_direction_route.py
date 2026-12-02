@@ -873,10 +873,10 @@ async def test_edit_stale_digest_is_409(edit_env):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "change", [{"status": "review"}, {"status": "failed"}, {"checkErrors": ["SCHEMA:x"]}]
-)
-async def test_edit_non_ready_or_failing_direction_is_not_editable(edit_env, change):
+@pytest.mark.parametrize("change", [{"status": "review"}, {"status": "failed"}])
+async def test_edit_non_ready_direction_is_not_editable(edit_env, change):
+    """A ready direction with check errors is editable: the workflow contract (always on) refuses only what an edit
+    adds."""
     edit_env.doc.update(change)
     exc = await _refusal(edit_env)
     assert exc.status_code == 409 and exc.detail["code"] == "direction_not_editable"

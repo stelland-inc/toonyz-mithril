@@ -13,7 +13,6 @@ from fastapi import HTTPException
 from app.api import rc3_access
 from app.api.routes import rc3_approvals as route
 from app.core import rc3_workflow as wf
-from app.services import firestore as fs
 from app.services.firestore import Rc3StoryboardRefused
 from tests.test_rc3_storyboard_route import REQUEST, _direction_doc, _FakeRuns, _service
 
@@ -69,13 +68,8 @@ def test_a_v1_direction_keeps_today_s_rule():
 # --- the storyboard: the consuming stage checks a v4 direction whatever the setting -----------------------------------
 
 
-@pytest.fixture
-def contract_off(monkeypatch):
-    monkeypatch.setattr(fs.get_settings(), "rc3_workflow_contract_enabled", False)
-
-
 @pytest.mark.asyncio
-async def test_the_storyboard_refuses_a_v4_direction_approved_with_open_codes(monkeypatch, contract_off):
+async def test_the_storyboard_refuses_a_v4_direction_approved_with_open_codes(monkeypatch):
     runs = _FakeRuns(direction=_direction_doc(checkErrors=[REVIEW], stateValidationSummary=dict(SUMMARY)))
     service, ref = _service(monkeypatch, runs)
     with pytest.raises(Rc3StoryboardRefused) as refused:
@@ -84,7 +78,7 @@ async def test_the_storyboard_refuses_a_v4_direction_approved_with_open_codes(mo
 
 
 @pytest.mark.asyncio
-async def test_the_storyboard_takes_a_v4_direction_approved_as_is_with_a_reason(monkeypatch, contract_off):
+async def test_the_storyboard_takes_a_v4_direction_approved_as_is_with_a_reason(monkeypatch):
     approval = {"directionDigest": "dd", "approvedBy": "x", "override": {"codes": [REVIEW], "reason": REASON}}
     runs = _FakeRuns(direction=_direction_doc(checkErrors=[REVIEW], stateValidationSummary=dict(SUMMARY),
                                               approval=approval))
@@ -94,11 +88,14 @@ async def test_the_storyboard_takes_a_v4_direction_approved_as_is_with_a_reason(
 
 
 @pytest.mark.asyncio
-async def test_the_storyboard_keeps_today_s_rule_for_a_v1_direction(monkeypatch, contract_off):
+async def test_the_storyboard_rechecks_a_v1_direction_too(monkeypatch):
+    """The workflow contract is always on (intent/1080-rc3-switches-are-too-many-to-set): a v1 approval with open codes and
+    no override is refused like a v4 one."""
     runs = _FakeRuns(direction=_direction_doc(checkErrors=[REVIEW]))
     service, _ref = _service(monkeypatch, runs)
-    await service.create_rc3_storyboard_job(REQUEST, "u1")  # contract off: a v1 approval is not re-checked
-    assert len(runs.created) == 1
+    with pytest.raises(Rc3StoryboardRefused) as refused:
+        await service.create_rc3_storyboard_job(REQUEST, "u1")
+    assert refused.value.reason == "direction_checks_failed" and runs.created == []
 
 
 # --- the approval route: owner or admin for a v4 direction, whatever the setting --------------------------------------
@@ -129,9 +126,7 @@ def _request(reason=REASON):
 
 
 @pytest.fixture
-def route_contract_off(monkeypatch):
-    monkeypatch.setattr(route.get_settings(), "rc3_workflow_contract_enabled", False)
-    monkeypatch.setattr(rc3_access.get_settings(), "rc3_workflow_contract_enabled", False)
+def route_owner(monkeypatch):
 
     async def get_project(project_id):
         return {"ownerId": "owner-1"}
@@ -140,8 +135,7 @@ def route_contract_off(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_with_the_contract_off_only_the_owner_or_an_admin_approves_a_v4_direction(monkeypatch,
-                                                                                       route_contract_off):
+async def test_only_the_owner_or_an_admin_approves_a_v4_direction(monkeypatch, route_owner):
     service = _Service(_v4([REVIEW]))
     monkeypatch.setattr(route, "get_rc3_run_service", lambda: service)
     with pytest.raises(HTTPException) as refused:
@@ -157,9 +151,13 @@ async def test_with_the_contract_off_only_the_owner_or_an_admin_approves_a_v4_di
 
 
 @pytest.mark.asyncio
-async def test_with_the_contract_off_a_v1_direction_keeps_today_s_route(monkeypatch, route_contract_off):
+async def test_a_v1_direction_is_approved_by_the_same_rule(monkeypatch, route_owner):
+    """The workflow contract is always on: only the owner or an admin decides, and an open code needs a reason."""
     v1 = {k: v for k, v in _v4([REVIEW]).items() if k != "stateValidationSummary"}
     service = _Service(v1)
     monkeypatch.setattr(route, "get_rc3_run_service", lambda: service)
-    out = await route.approve_rc3_direction(_request(reason=None), SimpleNamespace(uid="someone-else", role="user"))
-    assert out["approval"]["override"] is None and len(service.written) == 1
+    with pytest.raises(HTTPException) as refused:
+        await route.approve_rc3_direction(_request(reason=None), SimpleNamespace(uid="someone-else", role="user"))
+    assert refused.value.status_code == 403 and service.written == []
+    out = await route.approve_rc3_direction(_request(), SimpleNamespace(uid="owner-1", role="user"))
+    assert out["approval"]["override"] == {"codes": [REVIEW], "reason": REASON} and len(service.written) == 1

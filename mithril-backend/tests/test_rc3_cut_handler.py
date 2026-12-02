@@ -33,6 +33,7 @@ def make_job(clips, captions=True, options=None):
         rc3_cut_clips=clips,
         rc3_cut_captions_enabled=captions,
         rc3_cut_options=options,
+        rc3_cut_music=None,
         user_id="u1",
         type=JobType.RC3_CUT,
         status=JobStatus.PENDING,
@@ -401,7 +402,7 @@ def music_job(clips, track_id="trk-1", muted=()):
 @pytest.fixture
 def music_on(env, monkeypatch):
     # Merge (#1057): the real settings with the music gate on, since rc4's cut reads its own gates too.
-    settings = handler.get_settings().model_copy(update={"rc3_cut_font_path": __file__, "rc3_music_enabled": True})
+    settings = handler.get_settings().model_copy(update={"rc3_cut_font_path": __file__})
     monkeypatch.setattr(handler, "get_settings", lambda: settings)
     env.runs.tracks = {"trk-1": {"status": "completed", "audioKey": "k/music/trk-1.mp3"}}
     return env
@@ -466,15 +467,3 @@ async def test_a_foreign_or_unfinished_track_fails_invalid_request(music_on, tra
     assert env.downloads == [] and env.uploads == [] and env.ffmpeg_runs == []
 
 
-@pytest.mark.asyncio
-async def test_gate_off_ignores_music(env):
-    env.runs.tracks = {"trk-1": {"status": "completed", "audioKey": "k/a.mp3"}}
-    env.install(music_job([item("SH1")]))
-
-    result = await handler.process_rc3_cut("cut-1234567890")
-
-    assert result["status"] == "completed"
-    assert env.downloads == ["k/SH1-new.mp4"] and env.measure_runs == []
-    assert "music" not in env.runs.cut()
-    graph = env.ffmpeg_args[env.ffmpeg_args.index("-filter_complex") + 1]
-    assert "amix" not in graph

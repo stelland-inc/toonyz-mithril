@@ -57,13 +57,9 @@ def resolved(values: dict[str, Any]) -> Settings:
 
 def _dependents_off(values: dict[str, Any], name: str, base: Settings) -> dict[str, bool]:
     """Switches that are on and need ``name`` (the config's own prerequisite lists): they go off with it."""
-    from app.core.app_environment import SANDBOX_SWITCHES
-
     off: dict[str, bool] = {}
     if name in app_config.V4_STAGING_PREREQUISITES and base.rc3_constrained_staging_v4_enabled:
         off["rc3_constrained_staging_v4_enabled"] = False
-    if name in app_config.DIRECTION_READING_PREREQUISITES:
-        off.update({s: False for s in SANDBOX_SWITCHES if getattr(base, s)})
     return off
 
 
@@ -71,10 +67,6 @@ def _needs_on(switch: S, base: Settings) -> dict[str, bool]:
     needs = set(switch.needs)
     if switch.name == "rc3_constrained_staging_v4_enabled":
         needs |= set(app_config.V4_STAGING_PREREQUISITES)
-    from app.core.app_environment import SANDBOX_SWITCHES
-
-    if switch.name in SANDBOX_SWITCHES:
-        needs |= set(app_config.DIRECTION_READING_PREREQUISITES)
     return {n: True for n in sorted(needs) if not getattr(base, n)}
 
 

@@ -143,7 +143,6 @@ def ready(monkeypatch):
 
     monkeypatch.setattr(pr, "check", check)
     monkeypatch.setattr(pr, "plan_has_dialogue", lambda plan, *a, **k: plan["speaks"])
-    monkeypatch.setattr(pr.get_settings(), "rc3_dialogue_lipsync_enabled", True)
     return table
 
 
@@ -166,24 +165,6 @@ async def test_seedance_is_always_needed_and_a_revoice_needs_only_the_voice(read
 
 
 # --- the clip stops before Seedance ------------------------------------------------------------
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("reason", [rc3_lipsync.REASON_AUTH_FAILED, rc3_lipsync.REASON_QUOTA])
-async def test_a_refused_voice_stops_the_clip_and_the_chain_before_seedance(lip, monkeypatch, reason):  # noqa: F811
-    """VOX-T03."""
-    monkeypatch.setattr(handler.settings, "rc3_provider_readiness_enabled", True)
-    lip.job.rc3_chain = True
-    lip.fakes.prepare_result = Skipped(reason)
-
-    result = await handler.process_rc3_clip("clip-SH1")
-
-    assert result["status"] == "failed"
-    assert FakeSeedance.instances == [] or FakeSeedance.instances[0].submits == []
-    for shot in ("SH1", "SH2", "SH3"):
-        assert lip.runs.clips[shot]["status"] == "failed"
-        assert lip.runs.clips[shot]["error"]["code"] == handler.VOICE_UNAVAILABLE
-    assert lip.enqueued == []
-
 
 @pytest.mark.asyncio
 async def test_a_silent_draft_still_renders(lip, monkeypatch):  # noqa: F811

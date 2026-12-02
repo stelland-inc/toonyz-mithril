@@ -161,11 +161,10 @@ async def edit_rc3_direction(
         raise _edit_error("direction_not_found", f"RC3 direction {request.direction_id} not found")
     if doc.get("directionDigest") != request.base_digest:
         raise _edit_error("direction_changed", "The direction changed since it was loaded")
-    incremental = get_settings().rc3_workflow_contract_enabled
     # R0.2: a direction edited after staging carries STAGING_STALE; that alone never makes it uneditable.
     own_errors = [e for e in doc.get("checkErrors") or [] if e != rc3_staging_status.STAGING_STALE]
-    if doc.get("status") != "ready" or not doc.get("direction") or (own_errors and not incremental):
-        raise _edit_error("direction_not_editable", "Only a ready, clean direction can be edited")
+    if doc.get("status") != "ready" or not doc.get("direction"):
+        raise _edit_error("direction_not_editable", "Only a ready direction can be edited")
     if doc.get("stateValidationSummary") is not None:
         # RC4 SA-P4 P4-C-7b (owner decision B8): a v4 direction's verified scene states, STATE_REVIEW codes and stamps
         # belong to the direction as staged; an edit (or a reset) would leave them stale or erase the codes.
@@ -220,15 +219,11 @@ async def edit_rc3_direction(
         {"shot_rules": True, "brief": run.get("brief")} if rc3_direction_editor.shot_rules(doc) else {}
     )
     errors = rc3_direction.run_check_direction(new_direction, run.get("script") or {}, assets, **shot_rules)
-    remaining: list[str] | None = None
-    if incremental:
-        # Audit P0.3 (UX-06): refuse only what the edit adds; keep what it did not fix.
-        added = rc3_workflow.edit_check(own_errors, errors)
-        if added:
-            raise _edit_error("check_failed", "The edit adds check errors", added)
-        remaining = errors
-    elif errors:
-        raise _edit_error("check_failed", "The edit fails the direction checks", errors)
+    # Audit P0.3 (UX-06): refuse only what the edit adds; keep what it did not fix.
+    added = rc3_workflow.edit_check(own_errors, errors)
+    if added:
+        raise _edit_error("check_failed", "The edit adds check errors", added)
+    remaining = list(errors)
 
     # #1027 S3: the shots whose beat note this action clears. Reset-all clears every shot's.
     if request.reset == "all":
@@ -244,7 +239,6 @@ async def edit_rc3_direction(
     # (``stagingStale``); with the staging guard on it is also a check error that approving needs a reason for.
     stale = rc3_staging_status.staging_stale_record(doc, new_digest, datetime.now(UTC).isoformat())
     if get_settings().rc3_staging_guard_enabled:
-        remaining = list(remaining if remaining is not None else errors)
         if stale:
             remaining.append(rc3_staging_status.STAGING_STALE)
     try:
@@ -256,7 +250,7 @@ async def edit_rc3_direction(
             records,
             request.editor.model_dump(),
             request.reason,
-            **({"check_errors": remaining} if remaining is not None else {}),
+            check_errors=remaining,
             **_r0_edit_records(doc, stale, new_direction, run.get("script") or {}, assets),
             shot_beats=shot_beats,
         )

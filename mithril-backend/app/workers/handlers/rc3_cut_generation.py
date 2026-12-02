@@ -6,7 +6,7 @@ the files by key, probes them, runs one ffmpeg graph, uploads
 `projects/{projectId}/rc3/{runId}/cuts/{jobId}.{ext}`, writes the cut doc
 `.../videoPlans/{planId}/cuts/{jobId}` and the project's `finalVideoUrl` (D17).
 
-With a music track (#1044, gate `RC3_MUSIC_ENABLED`) the handler checks the track doc first (D10),
+With a music track (#1044) the handler checks the track doc first (D10),
 downloads its audio, runs an audio-only loudnorm measure pass, then renders with the readings (D12).
 
 The browser sends ids and keys, never URLs. A `video_key` is accepted only if it is that clip's
@@ -241,8 +241,7 @@ async def process_rc3_cut(job_id: str) -> dict:
                 ),
                 "lines": len(plan_doc["dialogueRecord"].get("lines") or []),
             }
-        # R1: with the gate off the music request is ignored and the cut is made as before.
-        music_request = job.rc3_cut_music if get_settings().rc3_music_enabled else None
+        music_request = job.rc3_cut_music
         track: dict = {}
         if music_request:  # D10: refused before any file is read
             track = await _check_music_track(runs, ids, plan_id, music_request["track_id"])

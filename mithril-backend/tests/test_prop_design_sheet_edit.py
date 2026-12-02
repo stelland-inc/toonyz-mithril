@@ -6,16 +6,13 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from pydantic import ValidationError
 
-from app.config import Settings, get_settings
 from app.core.errors import ErrorCode, VideoJobError
-from app.core.rc3_profiles import PROFILES
 from app.core.style_scorer import StyleScore
 from app.models.job import JobDocument, JobStatus, JobType, PropDesignSheetJobSubmitRequest
 from app.prompts.rc3_sheet_edit import ACTIVE_RC3_SHEET_EDIT_PROMPT
 from app.services.firestore import JobQueueService
 from app.workers.handlers import prop_design_sheet_generation as handler
 
-SWITCH = "rc3_sheet_edit_redraw_enabled"
 BASE_URL = "https://cdn/sheets/mina.png"
 EDIT = {"edit_base_url": BASE_URL, "edit_before": "a black coat", "edit_after": "a white hanbok", "style_text": "cartoon"}
 
@@ -32,19 +29,13 @@ def make_job(**overrides) -> JobDocument:
 # --- the switch and job creation (S1, B1-B3) ------------------------------------------------------------------------
 
 
-def test_the_switch_is_off_by_default_and_in_no_profile():
-    assert getattr(Settings(_env_file=None), SWITCH) is False
-    assert all(SWITCH not in PROFILES[name] for name in PROFILES)
-
-
 @pytest.mark.asyncio
-@pytest.mark.parametrize("on", [False, True])
-async def test_the_config_says_whether_sheet_edit_redraw_is_on(monkeypatch, on):
+async def test_the_config_says_sheet_edit_redraw_is_on():
+    """Always on since intent/1080-rc3-switches-are-too-many-to-set; still sent so an older page reads the same value."""
     from app.api.routes import rc3_approvals
 
-    monkeypatch.setattr(get_settings(), SWITCH, on)
     config = await rc3_approvals.rc3_config(SimpleNamespace(uid="u1", role="user"))
-    assert config["sheetEditRedraw"] is on
+    assert config["sheetEditRedraw"] is True
 
 
 async def create(request_fields: dict) -> JobDocument:
@@ -62,22 +53,10 @@ async def create(request_fields: dict) -> JobDocument:
 
 
 @pytest.mark.asyncio
-async def test_switch_on_stores_the_edit_fields(monkeypatch):
-    monkeypatch.setattr(get_settings(), SWITCH, True)
+async def test_the_edit_fields_are_stored(monkeypatch):
     job = await create(EDIT)
     assert {name: getattr(job, name) for name in EDIT} == EDIT
     assert job.prompt == "SHEET PROMPT"
-
-
-@pytest.mark.asyncio
-async def test_switch_off_drops_them_and_the_job_is_as_without_them(monkeypatch, caplog):
-    monkeypatch.setattr(get_settings(), SWITCH, False)
-    with caplog.at_level("INFO"):
-        job = await create(EDIT)
-    plain = await create({})
-    per_job = {"id", "created_at", "updated_at"}
-    assert job.model_dump(exclude=per_job) == plain.model_dump(exclude=per_job)
-    assert sum("Sheet edit redraw is off" in r.message for r in caplog.records) == 1
 
 
 @pytest.mark.parametrize("missing", ["edit_base_url", "edit_before", "edit_after"])

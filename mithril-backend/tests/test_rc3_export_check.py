@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
+from app.api import rc3_access
 from app.api.routes import rc3_cut_jobs as cut_route
 from app.core import rc3_export_check as ec
 from app.core.video_cut import CutClip
@@ -201,6 +202,11 @@ def accept(monkeypatch):
         return job
 
     monkeypatch.setattr(cut_route, "get_job_queue_service", lambda: SimpleNamespace(get_job=get_job))
+
+    async def get_project(project_id):
+        return {"ownerId": "u1"}  # the decider check is always on (the workflow contract)
+
+    monkeypatch.setattr(rc3_access, "get_rc3_run_service", lambda: SimpleNamespace(get_project=get_project))
     state = SimpleNamespace(runs=None)
 
     def use(cut):

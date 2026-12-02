@@ -1,6 +1,6 @@
 """Step 4 editor pass: pure logic (STEP4_FINAL_QUALITY_REPORT.md).
 
-Behind ``rc3_direction_editor_enabled`` and, per direction, the forward-only mark ``directionEditor``. After the 03
+For a direction with the forward-only mark ``directionEditor``. After the 03
 draft, a second call edits it. This module measures the draft (``code_facts``), builds the call's input, takes the
 editor's ``review`` off the reply and decides whether the edited direction is kept.
 

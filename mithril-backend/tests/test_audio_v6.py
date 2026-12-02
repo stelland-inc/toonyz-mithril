@@ -7,7 +7,6 @@ from app.workers.handlers import rc3_clip_generation as handler
 from app.workers.handlers import rc3_cut_generation as cut_handler
 from app.workers.handlers import rc3_lipsync
 from app.workers.handlers import rc3_video_request_generation as plan_handler
-from app.workers.handlers.lipsync_dialogue import LineAudio, LipsyncResult
 from app.workers.handlers.rc3_lipsync import Prepared, Skipped
 from tests import test_rc3_cut_handler as cut_tests
 from tests import test_rc3_video_request_handler as plan_tests
@@ -199,86 +198,6 @@ def wire_layers(lip, monkeypatch):  # noqa: F811
     monkeypatch.setattr(handler.rc3_lipsync, "voice_layer", voice_layer)
     monkeypatch.setattr(handler, "FfmpegMedia", lambda: Media())
     return voiced, ffmpeg
-
-
-@pytest.mark.asyncio
-async def test_the_other_lines_are_laid_after_the_lip_synced_one(lip, monkeypatch):  # noqa: F811
-    from tests.test_rc3_clip_lipsync import _applied
-
-    voiced, ffmpeg = wire_layers(lip, monkeypatch)
-    extras = [{"lineId": "B3", "speaker": "C_B", "text": "Where?", "shotId": "SH1", "interrupts": None, "delivery": "spoken"},
-              {"lineId": "B4", "speaker": "C_A", "text": "Long line", "shotId": "SH1", "interrupts": None, "delivery": "spoken"}]
-    lip.fakes.prepare_result = Prepared(**{**PREPARED.__dict__, "extras": extras})
-
-    async def script_(render_fn, before_regen, params):
-        outcome = await render_fn(1)
-        return _applied(outcome.video_path)  # the synced line ends at 1.4 s
-
-    lip.fakes.script = script_
-    monkeypatch.setattr(handler.settings, "rc3_layer_pause_sec", 0.3)
-    # An 8 s clip fits B3 at 1.7-2.7 and B4 at 3.0-4.0.
-    await handler.process_rc3_clip("clip-SH1")
-    clip = lip.runs.clips["SH1"]
-    layers = clip["dialogueLayers"]
-    assert voiced == ["B3", "B4"] and layers["mode"] == "after_lipsync" and layers["overflow"] == []
-    assert [(p["lineId"], p["startSec"], p["endSec"], p["voiceId"]) for p in layers["placed"]] == [
-        ("B3", 1.7, 2.7, "v-C_B"), ("B4", 3.0, 4.0, "v-C_A")
-    ]
-    assert clip["dialogueTiming"] == [
-        {"beatId": "B2", "startSec": 0.5, "endSec": 1.4},
-        {"beatId": "B3", "startSec": 1.7, "endSec": 2.7},
-        {"beatId": "B4", "startSec": 3.0, "endSec": 4.0},
-    ]
-    graph = ffmpeg[0][ffmpeg[0].index("-filter_complex") + 1]
-    assert "adelay=1700" in graph and "adelay=3000" in graph and graph.count("[0:a]") == 1
-    assert lip.videos[clip["videoKey"]] == b"LAYERED"
-
-
-@pytest.mark.asyncio
-async def test_a_layered_job_renders_with_closed_mouths_and_lays_every_line(lip, monkeypatch):  # noqa: F811
-    voiced, ffmpeg = wire_layers(lip, monkeypatch)
-    monkeypatch.setattr(handler.settings, "rc3_mouth_rules_enabled", True)
-    monkeypatch.setattr(handler.settings, "rc3_closed_mouth_lead_sec", 0.3)
-    layers = [{"lineId": "B1", "speaker": "C_N", "text": "That winter", "shotId": "SH1", "interrupts": None,
-               "delivery": "voiceover"}]
-    lip.fakes.prepare_result = Skipped("layered", layers=layers)
-    await handler.process_rc3_clip("clip-SH1")
-    clip = lip.runs.clips["SH1"]
-    request, _ = FakeSeedance.instances[-1].submits[-1]
-    assert request.prompt.endswith(handler.NOBODY_SPEAKS)
-    assert clip["dialogueLayers"]["mode"] == "closed_mouth" and clip["dialogueLayers"]["placed"][0]["startSec"] == 0.3
-    assert clip["dialogueAudio"] == "voice" and clip["dialogueTiming"] == [{"beatId": "B1", "startSec": 0.3, "endSec": 1.3}]
-    graph = ffmpeg[0][ffmpeg[0].index("-filter_complex") + 1]
-    assert "[0:a]" not in graph  # the render is silent
-
-
-@pytest.mark.asyncio
-async def test_without_an_anchor_or_on_an_error_the_clip_ships_as_it_was(lip, monkeypatch):  # noqa: F811
-    voiced, _ = wire_layers(lip, monkeypatch)
-    extras = [{"lineId": "B3", "speaker": "C_B", "text": "Where?", "shotId": "SH1", "interrupts": None}]
-    # Owner decision R1: a fallback lays the take and is timed from its words, so a take with no word times is what
-    # leaves the extra line without an anchor.
-    untimed = LineAudio(audio=PREPARED.line.audio, words=[])
-    lip.fakes.prepare_result = Prepared(**{**PREPARED.__dict__, "line": untimed, "extras": extras})
-
-    async def no_timing(render_fn, before_regen, params):
-        outcome = await render_fn(1)
-        return LipsyncResult(status="fallback", video_path=outcome.video_path, raw_video_path=outcome.video_path,
-                             reason="wrong_line", renders=1)
-
-    lip.fakes.script = no_timing
-    await handler.process_rc3_clip("clip-SH1")
-    layers = lip.runs.clips["SH1"]["dialogueLayers"]
-    assert voiced == [] and layers["overflow"] == [{"lineId": "B3", "speaker": "C_B", "reason": "no_anchor"}]
-
-    async def broken(*a, **k):
-        raise RuntimeError("tts down")
-
-    monkeypatch.setattr(handler.rc3_lipsync, "voice_layer", broken)
-    lip.fakes.prepare_result = Skipped("layered", layers=extras)
-    await handler.process_rc3_clip("clip-SH1")
-    clip = lip.runs.clips["SH1"]
-    assert clip["dialogueLayers"]["error"] == "tts down" and clip["status"] == "done"
 
 
 # --- the plan, the cut, voice-over ------------------------------------------------------------

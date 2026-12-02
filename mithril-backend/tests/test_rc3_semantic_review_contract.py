@@ -11,9 +11,10 @@ from app.models.job import JobType
 from app.services import rc3_inflight
 
 
-def test_the_gate_defaults_to_off_and_is_in_no_quality_profile():
+def test_the_review_has_no_switch_and_its_own_model():
+    """Always on since intent/1080-rc3-switches-are-too-many-to-set."""
     s = Settings(_env_file=None)
-    assert s.rc3_semantic_review_enabled is False
+    assert "rc3_semantic_review_enabled" not in Settings.model_fields
     assert (s.rc3_semantic_review_llm_provider, s.rc3_semantic_review_llm_model) == ("gemini", "gemini-3.8-flash")
     assert all("rc3_semantic_review_enabled" not in switches for switches in PROFILES.values())
 

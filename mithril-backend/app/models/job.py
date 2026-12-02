@@ -829,7 +829,7 @@ class PropDesignSheetJobSubmitRequest(BaseModel):
     identity_anchor_urls: list[str] = []
     style_rules: str = ""
     max_style_retries: int = 2
-    # #1071: edit the current picture instead of drawing from text alone (RC3_SHEET_EDIT_REDRAW_ENABLED).
+    # #1071: edit the current picture instead of drawing from text alone.
     edit_base_url: str | None = None
     edit_before: str | None = None
     edit_after: str | None = None
