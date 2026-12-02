@@ -658,9 +658,12 @@ def test_only_the_direction_handler_calls_the_package():
              and named.search(p.read_text(encoding="utf-8"))}
     # E-03 (S3-107): the call site at direction time, through the entry point only (A19-D7, RR1-I1, RR1-I2; pinned by
     # tests/test_rc3_direction_step3_package.py). C-07 (S3-407A), the render pins, through build_for_episode only and
-    # with no settings argument (tests/test_rc4_render_c07_pins.py). Any other caller is a change this pin makes a
+    # with no settings argument (tests/test_rc4_render_c07_pins.py). S3-207 (G-03), the cast side by side: the K-2 page
+    # route ``/rc3-step3-records/cast``, through build_for_episode only, with no settings argument, after the route's own
+    # switch, opt-in and person checks (tests/test_rc3_step3_cast_route.py). Any other caller is a change this pin makes a
     # reviewer see.
-    assert users == {"workers/handlers/rc3_direction_generation.py", "services/rc4_render_pins.py"}
+    assert users == {"workers/handlers/rc3_direction_generation.py", "services/rc4_render_pins.py",
+                     "api/routes/rc3_step3_records.py"}
 
 
 # --- AC-7: a later change ----------------------------------------------------------------------------------------------

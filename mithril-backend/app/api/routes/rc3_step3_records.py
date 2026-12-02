@@ -11,7 +11,11 @@ suggestion, approves a version, and answers the questions the resolver raises. W
 - ``POST /rc3-step3-records/approve``: approve a version, carried out by ``Rc3Step3Store.submit`` (Store Phase 5, A-08);
 - ``POST /rc3-step3-records/answer``: the owner's answer to a question the resolver raised, carried out by
   ``Rc3Step3Store.submit_links`` (Store Phase 3, A-06) against the run the server makes from the project's own glossary
-  (``rc3_step3_resolver.entries``), never a run from the page.
+  (``rc3_step3_resolver.entries``), never a run from the page;
+- ``GET  /rc3-step3-records/cast`` (S3-207, G-03): which records share which scenes of the script of one run, for the cast
+  side by side. Read through the K-3 package's entry point (``rc3_step3_package.build_for_episode``), the one gated
+  reader of the episode's links, with the run's script as the server stores it and no paragraphs; only each scene's
+  record keys and the states its IDs stand for are answered. Read only: the page compares the looks itself.
 
 Both are decisions: each records the reference of the session it was made in (AR-b), which reaches this module only
 through SP-1 (``app.api.rc3_session_ref``, CD-34): the proxy's internal header, read only beside the internal secret and
@@ -51,6 +55,7 @@ from app.api.rc3_access import require_project_access, require_project_owner
 from app.api.rc3_session_ref import SessionReference, references_can_be_made
 from app.config import get_settings
 from app.core import rc3_step3_access as access
+from app.core import rc3_step3_package
 from app.core import rc3_step3_resolver as resolver
 from app.core import rc3_step3_versions as versions
 from app.services import rc3_step3_store as store_module
@@ -72,6 +77,7 @@ ANSWER_REASON = "answered on the character page"
 FROZEN_PROJECTS = access.FROZEN_PROJECTS
 _REQUEST_ID = r"^[A-Za-z0-9_-]{8,128}$"
 _RECORD_KEY = r"^[A-Za-z][A-Za-z0-9_]{0,79}$"
+_RUN_ID = r"^[A-Za-z0-9_-]{1,128}$"  # a run's document name under ``projects/{id}/rc3Runs``
 
 _store: store_module.Rc3Step3Store | None = None
 _client: Any = None
@@ -232,6 +238,63 @@ async def read_record(project_id: str, record_key: str, user: AuthenticatedUser)
     if made is None:
         raise _refused("record_unknown", "There is no such record", status.HTTP_404_NOT_FOUND)
     return {"record": made, "available": available()}
+
+
+# --- the cast side by side (S3-207, G-03) --------------------------------------------------------------------------
+
+
+async def read_run(project_id: str, run_id: str) -> dict[str, Any] | None:
+    """The run the page shows, as stored (``projects/{id}/rc3Runs/{run}``); None when there is none."""
+    from app.services.firestore import get_rc3_run_service
+
+    return await get_rc3_run_service().get_run(project_id, run_id)
+
+
+def cast_of(package: dict[str, Any]) -> list[dict[str, Any]]:
+    """Each scene of a package, in the script's order and numbered from 1, with the records in it in the order its lines
+    name them: each record's key and the states its IDs in the scene stand for (sorted; none for a record in the scene
+    by a paragraph only). An ID no link holds has no record, so no card: it is left out, and no script ID is answered."""
+    lookup = package["lookup"]
+    scenes = []
+    for number, (scene_id, scene) in enumerate(package["scenes"].items(), start=1):
+        cast = []
+        for member in scene["cast"]:
+            if member["recordKey"] is None:
+                continue
+            states = {lookup[i]["stateKey"] for i in member["ids"] if i in lookup}
+            cast.append({"recordKey": member["recordKey"], "stateKeys": sorted(s for s in states if s is not None)})
+        scenes.append({"sceneId": scene_id, "number": number, "cast": cast})
+    return scenes
+
+
+@router.get("/cast")
+async def read_cast(project_id: str, run_id: str, user: AuthenticatedUser) -> dict:
+    """Which records share which scenes of the run's script. The switch, the opt-in list and the person first
+    (``_allowed``); then the run; then the episode's links through the package's entry point, which asks the switch and
+    the opt-in again with the server's settings. Paragraphs are not read (no source text is fetched): a record in a scene
+    only by a paragraph (``appearsIn``) is not in its cast here."""
+    root = await _allowed(project_id, user, write=False)
+    if not isinstance(run_id, str) or not re.fullmatch(_RUN_ID, run_id):
+        raise _refused("run_unknown", "There is no such script", status.HTTP_404_NOT_FOUND)
+    stored = await read_run(project_id, run_id)
+    script = stored.get("script") if isinstance(stored, dict) else None
+    if not isinstance(script, dict):
+        raise _refused("run_unknown", "There is no such script", status.HTTP_404_NOT_FOUND)
+    try:
+        package = await rc3_step3_package.build_for_episode(get_store(), root, script=script, paragraphs=[])
+    except rc3_step3_package.PackageError as err:
+        if err.code == rc3_step3_package.OFF:
+            raise _refused("step3_records_disabled", "Step 3 records are off for this deployment",
+                           status.HTTP_404_NOT_FOUND) from err
+        if err.code == rc3_step3_package.NOT_OPTED_IN:
+            raise _forbidden() from err
+        raise _refused("script_unreadable", "The scenes of this script cannot be read") from err
+    except ValueError as err:
+        code = getattr(err, "code", None)
+        if not isinstance(code, str):
+            raise
+        raise _refused(code.lower(), "These records cannot be read here") from err
+    return {"scenes": cast_of(package)}
 
 
 # --- changing -----------------------------------------------------------------------------------------------------

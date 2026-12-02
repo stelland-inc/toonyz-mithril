@@ -5,7 +5,8 @@
 
 type Body = Record<string, unknown>;
 
-const READS = new Set(["", "record"]);
+// S3-207 (G-03): `cast`, which records share which scenes of one run's script.
+const READS = new Set(["", "record", "cast"]);
 
 /** The backend's body for each write, in its own field names. Unknown fields of the page are never passed on. */
 const WRITES: Record<string, (b: Body) => Body> = {
@@ -48,6 +49,7 @@ export function step3RecordsBackendQuery(action: string, params: URLSearchParams
   if (!READS.has(action)) return null;
   const query = new URLSearchParams({ project_id: params.get("projectId") || "" });
   if (action === "record") query.set("record_key", params.get("recordKey") || "");
+  if (action === "cast") query.set("run_id", params.get("runId") || "");
   return query;
 }
 

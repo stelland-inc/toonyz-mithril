@@ -232,3 +232,47 @@ describe('the page switch (step3Records)', () => {
     expect(screen.queryByTestId('step3-records')).toBeNull();
   });
 });
+
+describe('the cast side by side (S3-207, G-03), on the same switch', () => {
+  const HAYUN = {
+    recordKey: 'chr_hayun', readable: true, changeable: true, approvedVersion: null, pendingVersion: 1, decisions: 1,
+    waiting: ['record', 'state_st_now'], approvedParts: [],
+    content: {
+      recordKey: 'chr_hayun', kind: 'person', names: { display: { ko: '하윤', en: 'Hayun' }, aliases: [] }, role: null,
+      shared: {}, visualReference: null, behaviour: {},
+      states: [{ stateKey: 'st_now', kind: 'age', label: { en: 'now' }, ageCategory: 'teenager', modifies: null, appearance: {}, appliesTo: 'ids', sheet: null }],
+    },
+  };
+  const castReads = () => recordReads().filter(([url]) => String(url).includes('/cast'));
+
+  it('off: no cast is read and none is drawn', async () => {
+    show(serverConfig(true, false));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(castReads()).toEqual([]);
+    expect(screen.queryByTestId('step3-cast')).toBeNull();
+  });
+
+  it('on: the scenes of the run the page shows are read once the records are there, and the cast is drawn above the person cards', async () => {
+    fetchMock.mockImplementation(async (url: RequestInfo | URL) => {
+      const address = String(url);
+      if (address.includes('rc3-step3-records/cast')) {
+        return new Response(JSON.stringify({ scenes: [{ sceneId: 'S01', number: 1, cast: [{ recordKey: 'chr_hayun', stateKeys: ['st_now'] }] }] }), { status: 200 });
+      }
+      if (address.includes('rc3-step3-records')) {
+        return new Response(JSON.stringify({ records: [HAYUN], more: false, questions: [], available: { read: true, change: true, approve: false, answer: false } }), { status: 200 });
+      }
+      return new Response('{}', { status: 200 });
+    });
+    show(serverConfig(false, true));
+    const cast = await screen.findByTestId('step3-cast');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(castReads().map(([url]) => String(url))).toEqual(['/api/rc3-step3-records/cast?projectId=proj1&runId=run00001']);
+    expect(screen.getByTestId('step3-cast-state').textContent).toBe(t('rc3_s3cast_none_alike'));
+    const firstPerson = screen.getAllByTestId('step3-person')[0];
+    expect(cast.compareDocumentPosition(firstPerson) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});

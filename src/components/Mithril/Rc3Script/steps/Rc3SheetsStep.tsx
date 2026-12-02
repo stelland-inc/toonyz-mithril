@@ -36,6 +36,9 @@ import { useRc3Voices } from '../hooks/useRc3Voices';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
 import { useRc3Step3Records } from '../hooks/useRc3Step3Records';
 import { Step3CharacterRecords } from '../components/Step3CharacterRecords';
+import { useRc3Step3Cast } from '../hooks/useRc3Step3Cast';
+import { Step3CastSideBySide } from '../components/Step3CastSideBySide';
+import { placeNames, sceneSlug, scenesOf } from '../utils/screenplay';
 import StyleProfilePanel from '../../PropDesigner/StyleProfilePanel';
 import { Rc3LanguageFlag, Rc3ShowOriginalToggle } from '../components/Rc3Reading';
 import { sheetPromptCheck } from '../utils/language';
@@ -108,6 +111,32 @@ export default function Rc3SheetsStep() {
   const voices = useRc3Voices(step.enabled ? step.projectId : null);
   const glossary = useRc3Glossary(step.enabled ? step.projectId : null);
   const genders = useMemo(() => rc3GlossaryGenders(glossary), [glossary]);
+  // S3-207 (G-03): the cast side by side, on the same switch as the character records. Which characters share which
+  // scenes of the run shown here; read once the records list is there, and again when it changes what it is made of (a
+  // person, a version, an answered question). Off, nothing is read.
+  const recordList = step3Records.list;
+  const castRefresh = recordList
+    ? [
+        recordList.questions.length,
+        ...recordList.records.map((r) => `${r.recordKey}:${(r.content?.states ?? []).map((s) => s.stateKey).join(',')}`),
+      ].join('|')
+    : '';
+  const step3Cast = useRc3Step3Cast(
+    step.enabled ? step.projectId : null,
+    up.run?.id ?? null,
+    recordsOn && recordList !== null,
+    castRefresh
+  );
+  const sceneLabels = useMemo(() => {
+    if (!recordsOn) return {};
+    const places = placeNames(glossary);
+    return Object.fromEntries(
+      scenesOf(up.run?.script)
+        .filter((scene) => scene.scene_id)
+        .map((scene) => [scene.scene_id, sceneSlug(scene, places)])
+        .filter(([, slug]) => slug)
+    );
+  }, [recordsOn, glossary, up.run?.script]);
 
   const runId = up.run?.id ?? null;
   const directionId = up.direction?.id ?? null;
@@ -369,7 +398,14 @@ export default function Rc3SheetsStep() {
                 />
                 <Rc3ShowOriginalToggle reading={reading} value={showOriginal} onChange={setShowOriginal} />
               </div>
-              {recordsOn && activeKind === 'character' && <Step3CharacterRecords records={step3Records} />}
+              {recordsOn && activeKind === 'character' && (
+                <Step3CharacterRecords
+                  records={step3Records}
+                  cast={
+                    <Step3CastSideBySide records={recordList?.records ?? []} cast={step3Cast} sceneLabels={sceneLabels} />
+                  }
+                />
+              )}
             <div className="grid items-start gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
               {/* Library: the entries of the open tab, with their sheet and state */}
               <nav
