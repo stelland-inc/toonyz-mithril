@@ -28,6 +28,7 @@ import app.api.rc3_access as access
 from app.api import deps
 from app.api.routes import (
     admin,
+    rc3_approvals,
     rc3_identity,
     rc3_places,
     rc3_series_assets,
@@ -63,6 +64,7 @@ PROJECTS = {
     "odd-series": {"ownerId": "u1", "seriesId": 7},
     "theirs": {"ownerId": "u2", "seriesId": "s-theirs"},
     "theirs-solo": {"ownerId": "u2"},
+    "admins-own-foreign-series": {"ownerId": "a1", "seriesId": "s-theirs"},  # an admin's own project, u2's series
 }
 PROJECT_FORBIDDEN = {"code": "forbidden", "message": "Only the project's owner or an admin can do this"}
 SERIES_FORBIDDEN = {"code": "forbidden", "message": "Only the series' owner or an admin can do this"}
@@ -455,3 +457,75 @@ async def test_the_series_of_project_check_ignores_a_project_with_no_series(stor
     assert store.series_reads == []
     with pytest.raises(HTTPException):
         await access.require_series_of_project_access("foreign-series", OWNER)
+
+
+# --------------------------------------------------------------------------------------- P4g-R-SW-1 (review M-2)
+
+
+@pytest.fixture
+def state_review(store, monkeypatch):
+    """The state-review answer route, with both of its switches on; whatever it does after its checks is recorded."""
+    for name in ("get_rc3_run_service", "rc3_derived_inputs"):
+        assert hasattr(rc3_approvals, name), name
+        monkeypatch.setattr(rc3_approvals, name, _Recorder(f"rc3_approvals.{name}", store))
+    settings = get_settings()
+    monkeypatch.setattr(settings, "rc3_constrained_staging_v4_enabled", True)
+    monkeypatch.setattr(settings, "rc3_state_v2_readers_enabled", True)
+    return store
+
+
+def _answer(project_id, answer="accept_staged"):
+    return rc3_approvals.answer_rc3_state_review(
+        rc3_approvals.Rc3StateReviewAnswerRequest(
+            project_id=project_id, run_id="r", direction_id="d", direction_digest="dd", scene_id="S1", item_id="i1",
+            answer=answer, reason="the staged state is right"),
+        OWNER if project_id != "admins-own-foreign-series" else ADMIN)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("project_id", ["foreign-series", "ownerless-series", "missing-series", "bad-series"])
+async def test_the_state_review_answer_refuses_a_series_that_is_not_the_owners(state_review, project_id):
+    """The project's owner, whose project points at a series that is not theirs, is refused before anything is read,
+    written or derived: the series' ledger, abilities and profiles stay unread and its guard unwritten."""
+    with pytest.raises(HTTPException) as caught:
+        await _answer(project_id)
+    assert caught.value.status_code == 403
+    assert caught.value.detail == SERIES_FORBIDDEN
+    assert state_review.proceeded == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("user", [STRANGER, FORGED, ADMIN], ids=["stranger", "forged-admin-role", "admin-not-owner"])
+async def test_the_state_review_answer_still_refuses_anyone_but_the_projects_owner(state_review, user):
+    """Its own rule is unchanged (D-9: the owner answers; no admin exception), and it is answered first."""
+    request = rc3_approvals.Rc3StateReviewAnswerRequest(
+        project_id="own-series", run_id="r", direction_id="d", direction_digest="dd", scene_id="S1", item_id="i1",
+        answer="keep_inherited")
+    with pytest.raises(HTTPException) as caught:
+        await rc3_approvals.answer_rc3_state_review(request, user)
+    assert caught.value.status_code == 403
+    assert caught.value.detail["code"] == "forbidden" and caught.value.detail != SERIES_FORBIDDEN
+    assert state_review.proceeded == [] and state_review.series_reads == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "project_id, series_reads",
+    [("own-series", ["s-own"]), ("solo", []), ("admins-own-foreign-series", ["s-theirs"])],
+    ids=["owner-own-series", "owner-no-series", "admin-owner-foreign-series"],
+)
+async def test_the_state_review_answer_goes_on_for_the_owner_of_the_project_and_its_series(
+        state_review, project_id, series_reads):
+    with pytest.raises(Proceeded):
+        await _answer(project_id)
+    assert state_review.series_reads == series_reads
+    assert state_review.proceeded == ["rc3_approvals.get_rc3_run_service"]
+
+
+@pytest.mark.asyncio
+async def test_the_state_review_answer_switched_off_answers_as_before(state_review, monkeypatch):
+    monkeypatch.setattr(get_settings(), "rc3_constrained_staging_v4_enabled", False)
+    with pytest.raises(HTTPException) as caught:
+        await _answer("foreign-series")
+    assert caught.value.status_code == 404
+    assert state_review.project_reads == [] and state_review.proceeded == []
