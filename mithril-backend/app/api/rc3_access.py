@@ -73,7 +73,7 @@ async def require_series_of_project_access(project_id: str, user: CurrentUser) -
     """Phase 0 P0-4g (SR-26): for a route that keeps its own project rule (``require_project_decider``) and still
     reaches series-level records: when the stored project is in a series, ``require_series_access`` on it. Call it
     after the route's own project check."""
-    project = await get_rc3_run_service().get_project(project_id) if isinstance(project_id, str) else None
+    project = await get_rc3_run_service().get_project(project_id)
     await _require_stored_series_access(project or {}, user)
 
 
