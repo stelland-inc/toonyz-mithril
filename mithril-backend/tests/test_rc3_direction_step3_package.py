@@ -67,6 +67,10 @@ USER = "u1"
 # The Step 3 episode's own paragraphs, as the run's stored text: one paragraph per line (the QA-S1 run's split rule).
 STEP3_TEXT = "\n".join(TEXT)
 CASES = [(name, state) for name in cases.RUNS for state in cases.TEMPLATE_STATES]
+# The 03 template state a job runs under by default. One framing and the shot budget are always on since #1080
+# (intent/1080-rc3-switches-are-too-many-to-set), so the old "plain" state (both off) no longer exists; this is the
+# state every direction is now built under unless marked with the reading.
+BASE_STATE = "oneFraming+budget"
 OFF = [(False, False), (False, True), (True, False)]  # (foundation, records): every pair that is not both on
 
 
@@ -95,13 +99,13 @@ def switches(monkeypatch, foundation=True, records=True, projects=PROJECT_ID) ->
     monkeypatch.setattr(settings, "rc3_step3_records_projects_csv", projects)
 
 
-async def capture(monkeypatch, *, name="qa_s1", state="plain", project_id=PROJECT_ID, store: Store | None = None,
+async def capture(monkeypatch, *, name="qa_s1", state=BASE_STATE, project_id=PROJECT_ID, store: Store | None = None,
                   access: bool | Exception = True, texts: dict[str, str] | None = None, put_error: Exception | None = None,
                   run_doc: dict[str, Any] | None = None, user_id: str | None = USER) -> SimpleNamespace:
     """Run the 03 job once on fakes; return the provider calls, the source reads, the direction-doc writes, the person
     checks, the store reads and the Step 3 documents stored. Patches that only E-03's code has are set without
     ``raising``, so the same harness runs on the base commit (where nothing calls them)."""
-    one_framing, budget, reading = cases.TEMPLATE_STATES[state]
+    _one_framing, _budget, reading = cases.TEMPLATE_STATES[state]  # both always on since #1080
     job = SimpleNamespace(id="dir-1", project_id=project_id, rc3_run_id="run-1", status=JobStatus.PENDING,
                           cancellation_requested=False, user_id=user_id)
     runs = cases._Runs(run_doc if run_doc is not None else cases.RUNS[name](), cases.direction_doc(reading))
@@ -147,8 +151,6 @@ async def capture(monkeypatch, *, name="qa_s1", state="plain", project_id=PROJEC
     monkeypatch.setattr(rc3_calls, "upload_json_object", upload)
     monkeypatch.setattr(rc3_calls, "book_rc3_cost", book)
     monkeypatch.setattr(handler.settings, "gemini_api_key", "key")
-    monkeypatch.setattr(handler.settings, "rc3_one_framing_enabled", one_framing)
-    monkeypatch.setattr(handler.settings, "rc3_shot_budget_enabled", budget)
     monkeypatch.setattr(handler.settings, "rc3_scene_graph_enabled", False)
     monkeypatch.setattr(handler.settings, "rc3_constrained_staging_v4_enabled", False)
     monkeypatch.setattr(handler.settings, "rc4_direction_source_paragraphs_enabled", False)
@@ -224,8 +226,8 @@ def test_every_off_pair_reads_nothing_whatever_is_opted_in(monkeypatch, foundati
     switches(monkeypatch, foundation=foundation, records=records, projects=projects)
     got = run(capture(monkeypatch))
 
-    assert requests(got) == golden_requests("qa_s1", "plain")
-    assert writes_digest(got.writes) == json.loads(GOLDEN_PATH.read_text(encoding="utf-8"))["writes"]["qa_s1.plain"]
+    assert requests(got) == golden_requests("qa_s1", BASE_STATE)
+    assert writes_digest(got.writes) == json.loads(GOLDEN_PATH.read_text(encoding="utf-8"))["writes"][f"qa_s1.{BASE_STATE}"]
     assert got.reads == [] and got.checks == [] and got.store == [] and got.puts == []
 
 
