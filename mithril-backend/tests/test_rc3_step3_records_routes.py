@@ -1,8 +1,9 @@
 """Stream G wave 1 (M1-9, S3-201): the K-2 record routes of the character page (``app/api/routes/rc3_step3_records.py``).
 
 Read, list and change run on the real M1 Store (``Rc3Step3Store``) over the Store tests' in-memory Firestore client.
-Approve and answer keep the K-2 shapes and checks and answer 409 ``not_available_yet`` until Store Phases 5 and 3
-(coordinator decision of 2026-11-30, option B).
+Approve and answer run on it too since SP-1 (CD-34): each records the session reference the proxy's internal header
+gives (``app.api.rc3_session_ref``), and is refused without one. Until SP-1 they answered 409 ``not_available_yet``
+(CD-29, option B).
 """
 
 from __future__ import annotations
@@ -16,14 +17,19 @@ import pytest
 from fastapi import HTTPException
 
 from app.api import rc3_access
+from app.api import rc3_session_ref as session_ref_module
 from app.api.routes import rc3_approvals
 from app.api.routes import rc3_step3_records as route
 from app.config import Settings, get_settings
+from app.core import rc3_step3_approvers as approvers
+from app.core import rc3_step3_link_plan as L
 from app.core import rc3_step3_scope as SC
 from app.core import rc3_step3_store_plan as P
 from app.core import rc3_step3_versions as versions
 from app.core.rc3_profiles import PROFILES
 from app.services import rc3_step3_store as S
+from tests import test_rc3_step3_store_links as links
+from tests.fixtures.rc3_step3_links import qa_s1_runs as qa
 from tests.test_rc3_step3_store import NOW, Memory
 from tests.test_rc3_step3_store_plan import (
     KEY,
@@ -46,6 +52,7 @@ OWNER_USER = SimpleNamespace(uid=OWNER_ID, role="user")
 STRANGER = SimpleNamespace(uid="u9", role="user")
 ADMIN = SimpleNamespace(uid="admin1", role="admin")
 SWITCHES = ("rc3_step3_records_enabled",)
+REF = "k1:" + "ab" * 32  # a reference of the form AR-b gives, for the checks made before any decision
 
 
 def run(coroutine):
@@ -175,7 +182,7 @@ def test_every_route_is_not_found_while_a_switch_is_off(on, monkeypatch, which):
     monkeypatch.setattr(get_settings(), which, False)
     calls = [route.list_records(PROJECT_ID, OWNER_USER), route.read_record(PROJECT_ID, KEY, OWNER_USER),
              route.change_record(change_body(db, design("shared.build", "큰 키")), OWNER_USER),
-             route.approve_record(approve_body(), OWNER_USER), route.answer_question(answer_body(), OWNER_USER)]
+             route.approve_record(approve_body(), OWNER_USER, REF), route.answer_question(answer_body(), OWNER_USER, REF)]
     for call in calls:
         assert status_of(call) == (404, "step3_records_disabled")
     assert db.docs == before
@@ -232,8 +239,8 @@ def test_every_write_needs_the_owner_and_an_admin_is_no_exception(on):
     before = copy.deepcopy(db.docs)
     for user in (STRANGER, ADMIN):
         assert status_of(route.change_record(change_body(db, design("shared.build", "큰 키")), user)) == (403, "forbidden")
-        assert status_of(route.approve_record(approve_body(), user)) == (403, "forbidden")
-        assert status_of(route.answer_question(answer_body(), user)) == (403, "forbidden")
+        assert status_of(route.approve_record(approve_body(), user, REF)) == (403, "forbidden")
+        assert status_of(route.answer_question(answer_body(), user, REF)) == (403, "forbidden")
     assert db.docs == before
 
 
@@ -251,8 +258,8 @@ def test_every_write_needs_the_owner_on_the_servers_writer_list(on, monkeypatch)
         monkeypatch.setattr(get_settings(), "rc3_step3_records_writers_csv", listed)
         assert status_of(route.change_record(change_body(db, design("shared.build", "큰 키")), OWNER_USER)) == (
             403, "not_a_writer")
-        assert status_of(route.approve_record(approve_body(), OWNER_USER)) == (403, "not_a_writer")
-        assert status_of(route.answer_question(answer_body(), OWNER_USER)) == (403, "not_a_writer")
+        assert status_of(route.approve_record(approve_body(), OWNER_USER, REF)) == (403, "not_a_writer")
+        assert status_of(route.answer_question(answer_body(), OWNER_USER, REF)) == (403, "not_a_writer")
     assert db.docs == before
     # Reading needs no place on the list.
     assert run(route.list_records(PROJECT_ID, OWNER_USER))["records"][0]["recordKey"] == KEY
@@ -457,25 +464,257 @@ def test_what_the_store_did_not_do_is_an_error_the_page_can_word(result, expecte
     assert (caught.value.status_code, caught.value.detail["code"]) == expected
 
 
-# --- approve and answer: the K-2 shapes, not available yet ---------------------------------------------------------
+# --- approve and answer (SP-1): decisions, each with the session reference the proxy's header gives -----------------
+
+SECRET = "internal-secret-for-tests"
+SESSION = "0123456789abcdef" * 4  # one of the app's session IDs (64 lowercase hex characters)
 
 
-def test_approving_is_checked_and_then_not_available_yet_and_nothing_is_written(on):
-    db = on
+@pytest.fixture
+def decides(on, monkeypatch):
+    """``on``, with the internal secret and a session reference key configured."""
+    settings = get_settings()
+    monkeypatch.setattr(settings, "internal_service_secret", SECRET)
+    monkeypatch.setattr(settings, "rc3_step3_session_ref_key", "k" * 32)
+    monkeypatch.setattr(settings, "rc3_step3_session_ref_key_id", "k1")
+    return on
+
+
+def proxied():
+    """The reference the dependency makes of the proxy's header, beside the internal secret."""
+    return session_ref_module.reference_of(SECRET, SESSION)
+
+
+def waiting_approval(db):
+    """The page's approval of the version that waits, with everything that waits named."""
+    head = db.history()["head"]
+    return approve_body(decisions=head["decisions"], version=head["pendingVersion"],
+                        named=versions.waiting(db.history()), reason="")
+
+
+def no_session_in(docs):
+    return SESSION not in repr(docs)
+
+
+def test_approving_through_the_route_records_the_proxied_sessions_reference(decides):
+    db = decides
+    db.create()
+    ref = proxied()
+    assert ref == approvers.configured_reference(SESSION)
+    result = run(route.approve_record(waiting_approval(db), OWNER_USER, ref))
+    assert result["outcome"] == "written"
+    history = db.history()
+    assert history["head"]["approvedVersion"] == 1 and history["head"]["pendingVersion"] is None
+    meta = [doc["meta"] for path, doc in db.docs.items() if "/decisions/" in path and doc["meta"].get("session")]
+    assert meta == [{**meta[0], "identity": "unverified", "session": ref}]
+    assert no_session_in(db.docs) and no_session_in(result)
+    # the server wrote its reason, since the page gave none: the plain words the decision log shows (M1-3)
+    assert "approved on the character page" in repr(db.docs)
+
+
+def test_an_approval_done_before_is_answered_as_a_repeat(decides):
+    db = decides
+    db.create()
+    body = waiting_approval(db)
+    assert run(route.approve_record(body, OWNER_USER, proxied()))["outcome"] == "written"
+    assert run(route.approve_record(body, OWNER_USER, proxied()))["outcome"] == "repeat"
+
+
+def test_without_a_session_reference_a_decision_is_refused_before_the_store(decides, monkeypatch):
+    db = decides
     db.create()
     before = copy.deepcopy(db.docs)
-    assert status_of(route.approve_record(approve_body(), OWNER_USER)) == (409, "not_available_yet")
+    monkeypatch.setattr(route, "_store", None)  # the Store is never reached: building one would fail the test
+    monkeypatch.setattr(route, "get_store", lambda: pytest.fail("the Store was called"))
+    assert status_of(route.approve_record(waiting_approval(db), OWNER_USER, None)) == (409, "session_ref")
+    assert status_of(route.answer_question(answer_body(), OWNER_USER, None)) == (409, "session_ref")
     assert db.docs == before
 
 
-def test_answering_is_checked_and_then_not_available_yet_and_nothing_is_written(on):
-    db = on
+@pytest.mark.parametrize("given", [None, "wrong"])
+def test_a_caller_without_the_internal_secret_decides_nothing(decides, given):
+    db = decides
     db.create()
     before = copy.deepcopy(db.docs)
-    for reply in ({"answer": "new"}, {"answer": "same", "record_key": KEY, "states": {"C_NARIN_CHILD": "st_child"}},
-                  {"answer": "not_same", "record_key": KEY}):
-        assert status_of(route.answer_question(answer_body(reply=reply), OWNER_USER)) == (409, "not_available_yet")
+    ref = session_ref_module.reference_of(given, SESSION)
+    assert ref is None
+    assert status_of(route.approve_record(waiting_approval(db), OWNER_USER, ref)) == (409, "session_ref")
     assert db.docs == before
+
+
+def test_with_no_key_configured_nothing_is_approved_and_the_page_is_not_offered_it(decides, monkeypatch):
+    db = decides
+    db.create()
+    assert route.available() == {"read": True, "change": True, "approve": True, "answer": True}
+    # review L1: a key that is set but too short makes no reference either, so the page is not offered decisions
+    monkeypatch.setattr(get_settings(), "rc3_step3_session_ref_key", "k" * 31)
+    assert route.available() == {"read": True, "change": True, "approve": False, "answer": False}
+    assert status_of(route.approve_record(waiting_approval(db), OWNER_USER, proxied())) == (409, "session_ref")
+    monkeypatch.setattr(get_settings(), "rc3_step3_session_ref_key", "")
+    assert route.available() == {"read": True, "change": True, "approve": False, "answer": False}
+    before = copy.deepcopy(db.docs)
+    assert status_of(route.approve_record(waiting_approval(db), OWNER_USER, proxied())) == (409, "session_ref")
+    assert db.docs == before
+
+
+def test_the_store_refuses_a_reference_made_any_other_way_too(decides):
+    db = decides
+    db.create()
+    before = copy.deepcopy(db.docs)
+    # the route only passes on what it is given: a value of another form reaches the Store, which refuses it
+    assert status_of(route.approve_record(waiting_approval(db), OWNER_USER, "not-a-reference")) == (409, "session_ref")
+    assert db.docs == before
+
+
+@pytest.mark.parametrize("who", ["stranger", "admin", "not_opted_in"])
+def test_another_users_project_is_403_and_nothing_is_written_or_read(decides, monkeypatch, who):
+    db = decides
+    db.create()
+    before = copy.deepcopy(db.docs)
+    monkeypatch.setattr(route, "get_store", lambda: pytest.fail("the Store was called"))
+    user = {"stranger": STRANGER, "admin": ADMIN, "not_opted_in": OWNER_USER}[who]
+    project = "elsewhere" if who == "not_opted_in" else PROJECT_ID
+    assert status_of(route.approve_record(waiting_approval(db).model_copy(update={"project_id": project}), user,
+                                          proxied())) == (403, "forbidden")
+    assert status_of(route.answer_question(answer_body(project_id=project), user, proxied())) == (403, "forbidden")
+    assert db.docs == before
+
+
+def test_the_owner_not_on_the_writers_list_decides_nothing(decides, monkeypatch):
+    db = decides
+    db.create()
+    before = copy.deepcopy(db.docs)
+    monkeypatch.setattr(get_settings(), "rc3_step3_records_writers_csv", ADMIN.uid)
+    assert status_of(route.approve_record(waiting_approval(db), OWNER_USER, proxied())) == (403, "not_a_writer")
+    assert db.docs == before
+
+
+def test_who_decides_is_the_verified_user_never_the_request(decides, monkeypatch):
+    db = decides
+    db.create()
+    seen = []
+    real = route.get_store()
+
+    class Spy:
+        async def submit(self, raw, *, root, by, session_ref=None):
+            seen.append((root, by, session_ref, json.loads(raw)))
+            return await real.submit(raw, root=root, by=by, session_ref=session_ref)
+
+    monkeypatch.setattr(route, "get_store", lambda: Spy())
+    assert run(route.approve_record(waiting_approval(db), OWNER_USER, proxied()))["outcome"] == "written"
+    ((root, by, ref, request),) = seen
+    assert (root, by, ref) == (f"projects/{PROJECT_ID}", f"owner:{OWNER_ID}", proxied())
+    assert set(request) == {"requestId", "kind", "recordKey", "reason", "decisions", "version", "named"}
+    assert request["kind"] == "approve" and SESSION not in json.dumps(request)
+
+
+def test_the_approval_request_is_the_stores_own_shape():
+    body = approve_body(reason="  ")
+    request = json.loads(route.approve_request(body))
+    assert request == {"requestId": "page_request_2", "kind": "approve", "recordKey": KEY, "reason": route.APPROVE_REASON,
+                       "decisions": 2, "version": 2, "named": ["state_st_adult"]}
+    assert json.loads(route.approve_request(approve_body(reason="맞다")))["reason"] == "맞다"
+
+
+def test_the_approval_request_is_sent_as_utf8_so_its_size_is_the_texts_own():
+    """The Store measures a request by the bytes that arrive (``REQUEST_SIZE``). Escaping non-ASCII text (``\\uXXXX``)
+    would double a Korean reason's size and could refuse a reason the limit allows."""
+    raw = route.approve_request(approve_body(reason="맞다"))
+    assert "맞다".encode("utf-8") in raw and b"\\u" not in raw
+
+
+# --- answers ---------------------------------------------------------------------------------------------------------
+
+
+class Glossaries:
+    def __init__(self, glossary):
+        self.glossary = glossary
+        self.asked = []
+
+    async def get_data(self, project_id):
+        self.asked.append(project_id)
+        return None if self.glossary is None else {"glossary": copy.deepcopy(self.glossary)}
+
+
+def with_episode(monkeypatch, glossary):
+    """The route's Store on an in-memory episode the resolver has read twice (QA-S1's two hand-written runs: 태오 is asked
+    about), and the server's glossary as ``glossary``."""
+    from app.services import firestore
+
+    client, store = links.a_store({SC.project_root(PROJECT_ID): {}})
+    assert links.resolve(store, 1, qa.RUN_1).outcome == S.WRITTEN
+    assert links.resolve(store, 2, qa.RUN_2).outcome == S.WRITTEN
+    monkeypatch.setattr(route, "_client", client)
+    monkeypatch.setattr(route, "_store", store)
+    glossaries = Glossaries(glossary)
+    monkeypatch.setattr(firestore, "get_id_converter_service", lambda: glossaries)
+    return client, glossaries
+
+
+def test_answering_a_question_through_the_route_on_the_servers_own_run(decides, monkeypatch):
+    client, glossaries = with_episode(monkeypatch, qa.RUN_2)
+    body = answer_body(question_ids=["C_TAEO"], reply={"answer": "new"})
+    result = run(route.answer_question(body, OWNER_USER, proxied()))
+    assert result == {"outcome": "written", "answer": {"kind": "answer", "answered": 1, "records": 1, "states": 0, "links": 1}}
+    assert glossaries.asked == [PROJECT_ID]
+    assert client.docs[L.answers_path(PROJECT, 1)]["meta"] == {"rules": P.RULES, "identity": "unverified", "session": proxied()}
+    assert no_session_in(client.docs)
+    assert "answered on the character page" in repr(client.docs)  # the server's reason, in the words the log shows
+
+
+def test_an_answer_to_a_question_the_servers_run_does_not_ask_is_refused(decides, monkeypatch):
+    client, _ = with_episode(monkeypatch, qa.RUN_1)  # the glossary as it was before: nobody is asked about
+    before = copy.deepcopy(client.docs)
+    status, code = status_of(route.answer_question(answer_body(question_ids=["C_TAEO"], reply={"answer": "new"}),
+                                                   OWNER_USER, proxied()))
+    assert status == 409 and code != "written"
+    assert client.docs == before
+
+
+def test_a_project_with_no_glossary_answers_nothing(decides, monkeypatch):
+    client, _ = with_episode(monkeypatch, None)
+    before = copy.deepcopy(client.docs)
+    assert status_of(route.answer_question(answer_body(question_ids=["C_TAEO"], reply={"answer": "new"}), OWNER_USER,
+                                           proxied()))[0] == 409
+    assert client.docs == before
+
+
+def test_the_answer_sent_to_the_store_is_the_servers_with_the_pages_reply_only(decides, monkeypatch):
+    with_episode(monkeypatch, qa.RUN_2)
+    seen = []
+    real = route.get_store()
+
+    class Spy:
+        async def submit_links(self, body, *, root, by, session_ref=None):
+            seen.append((copy.deepcopy(body), root, by, session_ref))
+            return await real.submit_links(body, root=root, by=by, session_ref=session_ref)
+
+    monkeypatch.setattr(route, "get_store", lambda: Spy())
+    run(route.answer_question(answer_body(question_ids=["C_TAEO"], reply={"answer": "new", "ids": ["C_TAEO"]}),
+                              OWNER_USER, proxied()))
+    ((body, root, by, ref),) = seen
+    assert (root, by, ref) == (f"projects/{PROJECT_ID}", f"owner:{OWNER_ID}", proxied())
+    assert body == {"requestId": "page_request_3", "kind": "answer", "reason": route.ANSWER_REASON,
+                    "run": qa.run(qa.RUN_2), "questionIds": ["C_TAEO"], "reply": {"answer": "new", "ids": ["C_TAEO"]}}
+
+
+@pytest.mark.parametrize(("reply", "expected"), [
+    ({"answer": "new"}, {"answer": "new"}),
+    ({"answer": "new", "ids": ["A"], "name": {"ko": "가", "en": "Ga"}}, {"answer": "new", "ids": ["A"], "name": {"ko": "가", "en": "Ga"}}),
+    ({"answer": "same", "record_key": KEY, "states": {"A": None}}, {"answer": "same", "recordKey": KEY, "states": {"A": None}}),
+    ({"answer": "not_same", "record_key": KEY, "ids": ["A"]}, {"answer": "not_same", "recordKey": KEY, "ids": ["A"]}),
+    ({"answer": "new", "record_key": KEY}, {"answer": "new", "recordKey": KEY}),  # passed on, for the resolver to refuse
+])
+def test_the_reply_is_put_in_the_resolvers_words(reply, expected):
+    assert route.store_reply(route.Step3AnswerReply(**reply)) == expected
+
+
+def test_a_reply_the_resolver_does_not_take_is_refused_and_nothing_is_written(decides, monkeypatch):
+    client, _ = with_episode(monkeypatch, qa.RUN_2)
+    before = copy.deepcopy(client.docs)
+    bad = answer_body(question_ids=["C_TAEO"], reply={"answer": "new", "record_key": KEY})
+    assert status_of(route.answer_question(bad, OWNER_USER, proxied()))[0] == 409
+    assert client.docs == before
 
 
 @pytest.mark.parametrize("bad", [{"version": 0}, {"named": []}, {"request_id": "short"}, {"record_key": "1bad"},
@@ -509,7 +748,7 @@ def test_nothing_here_builds_a_request_for_a_model_or_a_picture():
     source = Path(route.__file__).read_text(encoding="utf-8")
     imported = {node.module for node in ast.walk(ast.parse(source)) if isinstance(node, ast.ImportFrom)}
     assert imported <= {"__future__", "typing", "fastapi", "pydantic", "app.api.deps", "app.api.rc3_access",
-                        "app.config", "app.core", "app.services", "app.services.firestore"}
+                        "app.api.rc3_session_ref", "app.config", "app.core", "app.services", "app.services.firestore"}
     assert "rc3_step3_import" not in source and "rc3_step3_store_plan" not in source
     for word in ("prompt", "gemini", "openai", "image_request", "ledger"):
         assert word not in source.lower()
@@ -776,7 +1015,7 @@ def test_a_project_not_opted_in_and_a_project_one_may_not_read_get_the_same_answ
     not_listed = _refusal(route.list_records("q2", STRANGER))  # not opted in
     assert not_mine == not_listed == (403, {"code": "forbidden", "message": "These records are not available to you"})
     for write in (route.change_record(change_body(on, design("shared.build", "x")), STRANGER),
-                  route.approve_record(approve_body(), STRANGER), route.answer_question(answer_body(), STRANGER)):
+                  route.approve_record(approve_body(), STRANGER, REF), route.answer_question(answer_body(), STRANGER, REF)):
         assert _refusal(write) == not_listed
     monkeypatch.setattr(get_settings(), "rc3_step3_records_projects_csv", "")
     assert _refusal(route.read_record(PROJECT_ID, KEY, OWNER_USER)) == not_listed

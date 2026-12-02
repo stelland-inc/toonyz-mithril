@@ -9,8 +9,10 @@ own switch applies first.
 admin (``require_project_access``), writing needs the project's owner (``require_project_owner``), and then the store
 applies Store A's approver allowlist itself (``rc3_step3_approvers.configured()``; nothing here passes ``approvers=``).
 An import is refused before anything is read for a person who is not on that allowlist, as the store refuses them every
-write. Approving and discarding carry the session reference made by ``rc3_step3_approvers.configured_reference``; until
-the shared session path SP-1 lands they answer 409 ``not_available_yet`` after these checks (CD-29, ``APPROVAL_AVAILABLE``).
+write. Approving and discarding carry the session reference of the request, taken only from SP-1's dependency
+(``app.api.rc3_session_ref.SessionReference``: the proxy's internal session header, read only beside the internal secret
+and turned at once into its reference), never made here. They answer 409 ``not_available_yet`` after these checks until
+the decisions are turned on (CD-29, ``APPROVAL_AVAILABLE``; it waits for A-09's rules, B-PIN-D1 and design A).
 
 **What the page may send.** Not operations: intents. Accept one wall, answer one count question, approve or discard the
 pending version. The operations are worked out here (``rc4_room_page``) from the record as read, and the request names
@@ -29,6 +31,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import require_project_access, require_project_owner
+from app.api.rc3_session_ref import SessionReference, references_can_be_made
 from app.config import get_settings
 from app.core import rc3_bible_room_import as room_import
 from app.core import rc3_bible_room_records as rooms
@@ -108,24 +111,17 @@ def writer(user: AuthenticatedUser) -> str:
     return f"owner:{uid}"
 
 
-# CD-29 (coordinator, 2026-11-30): approving and discarding are not available yet, as on Stream G's page. The session
-# ID reaches the server only with the shared piece SP-1 (one internal header, hashed at once by configured_reference),
-# and A-09's rules come first (SA-4, Q13-a). SP-1 turns this on; the rest of the path below is ready and tested.
+# CD-29 (coordinator, 2026-11-30): approving and discarding are not available yet, as on Stream G's page. SP-1 wires the
+# session reference (``SessionReference`` below); turning the decisions on waits for A-09's rules (SA-4, Q13-a),
+# B-PIN-D1 and design A. The rest of the path below is ready and tested.
 APPROVAL_AVAILABLE = False
 
 
 def available() -> dict[str, bool]:
-    """What the page may offer: the decisions are offered only once SP-1 has landed."""
-    return {"approve": APPROVAL_AVAILABLE, "discard": APPROVAL_AVAILABLE}
-
-
-def session_reference(user: AuthenticatedUser) -> str | None:
-    """The session reference an approval or a discard records (AR-b): ``configured_reference`` of the verified session's
-    ID. None while no session ID reaches the server (SP-1), so every approval and discard is refused (``SESSION_REF``)."""
-    try:
-        return guard.configured_reference(vars(user).get("session_id"))
-    except ValueError:  # no session ID, or no key configured (SA-D7): nothing can be approved
-        return None
+    """What the page may offer: the decisions, only once they are turned on and this server can make a session reference
+    (as on Stream G's page, review SP-1 L1: a key that is set but unusable refuses every decision)."""
+    decides = APPROVAL_AVAILABLE and references_can_be_made()
+    return {"approve": decides, "discard": decides}
 
 
 def _now() -> str:
@@ -251,7 +247,7 @@ async def answer_count(body: AnswerCount, user: AuthenticatedUser) -> dict:
     return await _change(root, body, ops, "the owner answered how many there are", by)
 
 
-async def _decide(action: str, body: Decide, user: AuthenticatedUser) -> dict:
+async def _decide(action: str, body: Decide, user: AuthenticatedUser, session_ref: str | None) -> dict:
     root = await _allowed(body.projectId, user, write=True)
     by = writer(user)
     if not APPROVAL_AVAILABLE:  # CD-29: the request's shape and the person are checked; the decision waits for SP-1
@@ -261,21 +257,21 @@ async def _decide(action: str, body: Decide, user: AuthenticatedUser) -> dict:
         return await get_store().submit(root, body.roomKey, action, by=by, at=_now(), request_id=body.requestId,
                                         args={"version": body.version, "decisions": body.decisions,
                                               "reason": body.reason},
-                                        client=client_of(), session_ref=session_reference(user))
+                                        client=client_of(), session_ref=session_ref)
     except store_module.RoomStoreRefused as err:
         raise _answer(err) from err
 
 
 @router.post("/approve")
-async def approve_room(body: Decide, user: AuthenticatedUser) -> dict:
+async def approve_room(body: Decide, user: AuthenticatedUser, session_ref: SessionReference) -> dict:
     """The pending version becomes the approved one, when the count-constraint gate lets it."""
-    return await _decide("approve", body, user)
+    return await _decide("approve", body, user, session_ref)
 
 
 @router.post("/discard")
-async def discard_room(body: Decide, user: AuthenticatedUser) -> dict:
+async def discard_room(body: Decide, user: AuthenticatedUser, session_ref: SessionReference) -> dict:
     """The pending version is given up."""
-    return await _decide("discard", body, user)
+    return await _decide("discard", body, user, session_ref)
 
 
 @router.post("/import")

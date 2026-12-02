@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { correlationHeaders } from "@/lib/observability/correlation";
 import { requireRc3Session } from "../../rc3-script/orchestrator/rc3Session";
+import { sessionHeader } from "@/lib/rc3/sessionReferenceHeader";
 
 import * as Sentry from "@sentry/nextjs";
 
@@ -15,12 +16,18 @@ import * as Sentry from "@sentry/nextjs";
  * The page sends intents, never operations: only the body fields each call reads are forwarded (no `by`, no `ops`,
  * no quote, no free value but the approve or discard reason). The caller's identity comes from the session, sent as
  * the internal service headers every RC3 proxy uses. The backend's whole error detail is relayed (`code`, `message`).
+ *
+ * SP-1: approve and discard are decisions, so they also carry the session's ID in `X-Mithril-Session-Id`
+ * (`sessionReferenceHeader.ts`), beside the internal secret. Reads and the other writes never carry it. The headers are
+ * built here from the session alone; nothing of the browser's request headers is passed on.
  */
 
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
 const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
 
-type Session = { userId: string; email?: string | null; role?: string | null };
+type Session = { id?: string; userId: string; email?: string | null; role?: string | null };
+/** The actions that decide, and so record the session they were made in (SP-1). */
+const DECISIONS = new Set(["approve", "discard"]);
 type Context = { params: Promise<{ action?: string[] }> };
 
 // The backend's formats, checked here too so nothing else reaches the query string.
@@ -37,7 +44,7 @@ const POST_FIELDS: Record<string, readonly string[]> = {
   discard: [...WRITE, "version", "reason"],
 };
 
-function headers(session: Session) {
+function headers(session: Session, decision = false) {
   return {
     "Content-Type": "application/json",
     "X-Internal-Secret": INTERNAL_SERVICE_SECRET,
@@ -45,6 +52,7 @@ function headers(session: Session) {
     "X-User-Email": session.email || "",
     "X-User-Role": session.role || "",
     ...correlationHeaders(),
+    ...(decision ? sessionHeader(INTERNAL_SERVICE_SECRET, session.id) : {}),
   };
 }
 
@@ -125,7 +133,7 @@ export async function POST(request: NextRequest, context: Context) {
     return relay(
       await fetch(`${ORCHESTRATOR_URL}/api/v1/rc4-room-records/${name}`, {
         method: "POST",
-        headers: headers(gate.session),
+        headers: headers(gate.session, DECISIONS.has(name)),
         body: JSON.stringify(body),
       })
     );

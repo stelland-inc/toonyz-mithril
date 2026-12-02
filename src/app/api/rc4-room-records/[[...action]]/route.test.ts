@@ -22,11 +22,12 @@ function backendReturns(data: unknown, status = 200) {
 beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_RC3_ENABLED", "true");
   mockGetCurrentSession.mockReset();
-  mockGetCurrentSession.mockResolvedValue({ userId: "u1", email: "a@b.c", role: "user" });
+  mockGetCurrentSession.mockResolvedValue({ id: SESSION_ID, userId: "u1", email: "a@b.c", role: "user" });
   mockFetch.mockReset();
   vi.stubGlobal("fetch", mockFetch);
 });
 
+const SESSION_ID = "0123456789abcdef".repeat(4);
 const WRITE = { projectId: "p1", roomKey: "room_a", requestId: "rq_12345678", decisions: 3 };
 const STRAY = { by: "owner:someone-else", ops: [{ op: "accept", object: "obj_x", field: "name" }], quote: "x", evil: true };
 
@@ -95,6 +96,70 @@ describe("S3-302 room page proxy", () => {
       expect(JSON.parse(init.body)).toEqual(body);
       expect(init.headers["X-User-Id"]).toBe("u1");
     }
+  });
+
+  describe("SP-1: the session a decision is made in", () => {
+    const FORGED = { "X-Mithril-Session-Id": "f".repeat(64), "x-internal-secret": "forged" };
+    const decide = (name: string, headers?: Record<string, string>) =>
+      POST(new NextRequest(`http://localhost/api/rc4-room-records/${name}`, {
+        method: "POST", body: JSON.stringify({ ...WRITE, version: 1, reason: "checked" }), headers,
+      }), ctx(name));
+
+    it("approve and discard carry the session's own ID beside the internal secret, never the browser's copy", async () => {
+      backendReturns({ ok: true });
+      for (const name of ["approve", "discard"]) expect((await decide(name, FORGED)).status).toBe(200);
+      for (const n of [0, 1]) {
+        const init = mockFetch.mock.calls[n][1];
+        expect(init.headers).toMatchObject({ "X-Mithril-Session-Id": SESSION_ID, "X-Internal-Secret": "test-secret", "X-User-Id": "u1" });
+        expect(JSON.stringify(init.headers)).not.toContain("f".repeat(64));
+        expect(JSON.stringify(init.headers)).not.toContain("forged");
+        expect(String(init.body)).not.toContain(SESSION_ID);
+      }
+    });
+
+    it("reads and the other writes never carry it", async () => {
+      backendReturns({ ok: true });
+      const forged = (path: string) => new NextRequest(`http://localhost/api/rc4-room-records${path}`, { headers: FORGED });
+      await GET(forged("?project_id=p1"), ctx());
+      await GET(forged("/record?project_id=p1&room_key=room_a"), ctx("record"));
+      for (const [name, body] of [["import", { projectId: "p1", envId: "env_x", roomId: "room_x", requestId: "rq_12345678" }],
+        ["accept-wall", { ...WRITE, wall: "N" }], ["answer-count", { ...WRITE, questionId: "q_count_ac", keep: [] }]] as const) {
+        await POST(new NextRequest(`http://localhost/api/rc4-room-records/${name}`, {
+          method: "POST", body: JSON.stringify(body), headers: FORGED,
+        }), ctx(name));
+      }
+      expect(mockFetch).toHaveBeenCalledTimes(5);
+      for (const [, init] of mockFetch.mock.calls) {
+        expect(Object.keys(init.headers).map((k) => k.toLowerCase())).not.toContain("x-mithril-session-id");
+        expect(JSON.stringify(init.headers)).not.toContain(SESSION_ID);
+        expect(init.headers["X-Internal-Secret"]).toBe("test-secret");
+      }
+    });
+
+    it("a page's answer to the proxy never contains it", async () => {
+      backendReturns({ outcome: "written", pending: null });
+      const res = await decide("approve");
+      expect(res.status).toBe(200);
+      expect(JSON.stringify(await res.json())).not.toContain(SESSION_ID);
+    });
+
+    it("is not sent without an internal secret", async () => {
+      vi.stubEnv("INTERNAL_SERVICE_SECRET", "");
+      vi.resetModules();
+      try {
+        const route = await import("./route");
+        backendReturns({ ok: true });
+        await route.POST(new NextRequest("http://localhost/api/rc4-room-records/approve", {
+          method: "POST", body: JSON.stringify({ ...WRITE, version: 1, reason: "checked" }),
+        }), ctx("approve"));
+        const headers = mockFetch.mock.calls[0][1].headers as Record<string, string>;
+        expect(headers["X-Internal-Secret"]).toBe("");
+        expect(Object.keys(headers)).not.toContain("X-Mithril-Session-Id");
+      } finally {
+        vi.unstubAllEnvs();
+        vi.resetModules();
+      }
+    });
   });
 
   it("refuses a body that is not a JSON object", async () => {

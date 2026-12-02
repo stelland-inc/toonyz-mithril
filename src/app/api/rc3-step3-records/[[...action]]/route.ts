@@ -2,12 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { correlationHeaders } from "@/lib/observability/correlation";
 import { requireRc3Session } from "../../rc3-script/orchestrator/rc3Session";
 import { step3RecordsBackendBody, step3RecordsBackendQuery } from "@/lib/rc3/step3RecordsProxy";
+import { sessionHeader } from "@/lib/rc3/sessionReferenceHeader";
 
 import * as Sentry from "@sentry/nextjs";
 
 /**
  * Stream G wave 1 (M1-9, S3-201): the Step 3 record routes (K-2) for the character page. A thin relay to the backend
  * (`app/api/routes/rc3_step3_records.py`): signed in first; who asks is the session's, never the body's.
+ *
+ * SP-1: approve and answer are decisions, so they also carry the session's ID in `X-Mithril-Session-Id`
+ * (`sessionReferenceHeader.ts`), beside the internal secret. Reads and changes never carry it. The headers are built here
+ * from the session alone; nothing of the browser's request headers is passed on.
  */
 
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
@@ -15,10 +20,12 @@ const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
 
 export const maxDuration = 60;
 
-type Session = { userId: string; email?: string | null; role?: string | null };
+type Session = { id?: string; userId: string; email?: string | null; role?: string | null };
+/** The actions that decide, and so record the session they were made in (SP-1). */
+const DECISIONS = new Set(["approve", "answer"]);
 type Context = { params: Promise<{ action?: string[] }> };
 
-function headers(session: Session) {
+function headers(session: Session, decision = false) {
   return {
     "Content-Type": "application/json",
     "X-Internal-Secret": INTERNAL_SERVICE_SECRET,
@@ -26,6 +33,7 @@ function headers(session: Session) {
     "X-User-Email": session.email || "",
     "X-User-Role": session.role || "",
     ...correlationHeaders(),
+    ...(decision ? sessionHeader(INTERNAL_SERVICE_SECRET, session.id) : {}),
   };
 }
 
@@ -78,7 +86,7 @@ export async function POST(request: NextRequest, context: Context) {
     return relay(
       await fetch(`${ORCHESTRATOR_URL}/api/v1/rc3-step3-records/${action}`, {
         method: "POST",
-        headers: headers(gate.session),
+        headers: headers(gate.session, DECISIONS.has(action)),
         body: JSON.stringify(body),
       })
     );
