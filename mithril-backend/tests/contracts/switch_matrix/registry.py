@@ -137,12 +137,24 @@ SWITCHES: tuple[S, ...] = (
       "C-08 (D9, the 06 part): 06 sees each shot's approved keyframe as a reference; Gemini only",
       # With C-04 on, the 06 request record is written just before the 06 call, which renumbers that call.
       interacts=("rc4_request_record_enabled",)),
+    S("rc4_approved_room_text_enabled", "C",
+      "C-05 (S3-309, S3-305): the SET block from the approved room, wall by wall (K-4b answers None today)",
+      # It acts only where the SET block exists (place sets) and is placed (room rules, W-1 to W-3); the camera
+      # solver decides the wall the block is placed for.
+      needs=("rc3_place_sets_enabled", "rc3_room_rules_enabled"), interacts=("rc3_camera_solver_enabled",)),
     # Stream F1, adaptation fidelity: stored source-check data only, no provider request.
     S("rc4_adaptation_rules_enabled", "F1", "F1-02: deterministic adaptation findings in sourceChecks",
       needs=("rc3_source_checks_enabled",)),
     # Stream A, M1 (on feat/rc4-m1-identity-foundation): the U3 binding writer, which keeps a run's textBinding/v1
     # sub-document and changes no request sent to a model.
     S("rc3_source_binding_enabled", "A", "M1 U3: binds a new run to its original text (textBinding/v1)"),
+    # Rafi's #1059 (merged from origin 2026-12-01): the 07 meaning review of a script; a separate advisory job, no
+    # change to any request the matrix drives.
+    S("rc3_semantic_review_enabled", "existing", "#1059: the 07 semantic (meaning) review of a script, advisory"),
+    # Rafi's #1071 and #1072 (merged from origin 2026-12-01): a sheet redraw that edits the current picture (sheet
+    # requests, which the matrix does not drive) and a correction category on a script edit (stored data only).
+    S("rc3_sheet_edit_redraw_enabled", "existing", "#1071: a sheet redraw after a text change edits the current picture"),
+    S("rc3_correction_signals_enabled", "existing", "#1072: a PD tags a script edit with a correction category"),
     # Stream B, environments: the room-record store only, no request (tests/test_rc3_bible_room_switch.py).
     S("rc4_room_records_enabled", "B", "B-01/B-02 (S3-301, S3-304): room records store and import dry run; no request"),
     # Stream E, planning and scenes (off sends byte-identical Direction requests, tests/test_rc4_direction_source_off.py).
@@ -205,6 +217,11 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc3_shot_budget_enabled",
     "rc3_sound_bed_enabled",
     "rc3_source_binding_enabled",
+    # #1059: the 07 review runs as its own job, which the matrix does not drive.
+    "rc3_semantic_review_enabled",
+    # #1071 drives sheet requests only; #1072 changes stored edit records only. Neither is a request the matrix drives.
+    "rc3_sheet_edit_redraw_enabled",
+    "rc3_correction_signals_enabled",
     "rc3_source_checks_enabled",
     "rc3_span_tagging_enabled",
     "rc3_staging_guard_enabled",
@@ -227,6 +244,11 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc3_world_state_enabled",
     "rc3_zone_views_enabled",
     "rc4_adaptation_rules_enabled",
+    # C-05: reached by every keyframe draw and clip submit, but its seam asks K-4b only for an opted-in project and K-4b
+    # answers None today (K4B-Q1), so no request changes. Its on requests are
+    # tests/test_rc4_render_c05_approved_room.py; off, seam None and K-4b wired, tests/test_rc4_render_c05_room_off.py.
+    # It leaves this list when a record can state the Bible-faced convention.
+    "rc4_approved_room_text_enabled",
     "rc4_clip_keyframe_refs_enabled",
     # E-02: read by the 03 handler, which the matrix does not drive (S3-008 builds 03 from direction_payload alone).
     # Its on and off requests are tests/test_rc4_direction_source.py and tests/test_rc4_direction_source_off.py.

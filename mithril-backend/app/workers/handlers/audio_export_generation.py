@@ -12,6 +12,8 @@ import shutil
 import tempfile
 import zipfile
 
+from app.api.deps import CurrentUser
+from app.api.video_key_access import AudioJobRefused, check_audio_job
 from app.config import get_settings
 from app.core.dialogue import spoken_text
 from app.core.dialogue_mux import (
@@ -20,7 +22,7 @@ from app.core.dialogue_mux import (
     run_ffmpeg as _run_ffmpeg,
     synthesize_and_mux,
 )
-from app.core.errors import classify_exception
+from app.core.errors import VideoJobError, classify_exception
 from app.models.job import JobStatus
 from app.observability import bind_job_context
 from app.services.firestore import get_job_queue_service
@@ -75,6 +77,8 @@ async def process_audio_export_generation(
         clips = job.audio_export_clips or []
         if not clips:
             raise ValueError("audio_export job has no clips")
+        # SR-12 (P0-4c): the job's user must still be allowed the project and every video, before any read.
+        await check_audio_job(CurrentUser(uid=job.user_id or ""), job.project_id, [c.get("videoS3FileName") for c in clips])
 
         project_id = job.project_id
         tts_key = api_key or settings.elevenlabs_api_key
@@ -187,7 +191,8 @@ async def process_audio_export_generation(
 
     except Exception as exc:
         logger.exception(f"[AUDIO-EXPORT-HANDLER] {job_id}: failed — {exc}")
-        err = classify_exception(exc)
+        # A refusal is final: the same job is refused again before any read (P4c-R2-L1).
+        err = VideoJobError.invalid_request(str(exc)) if isinstance(exc, AudioJobRefused) else classify_exception(exc)
         await svc.update_job_status(
             job_id,
             JobStatus.FAILED,

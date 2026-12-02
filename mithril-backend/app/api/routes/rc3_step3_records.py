@@ -50,6 +50,7 @@ from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import require_project_access, require_project_owner
 from app.api.rc3_session_ref import SessionReference, references_can_be_made
 from app.config import get_settings
+from app.core import rc3_step3_access as access
 from app.core import rc3_step3_resolver as resolver
 from app.core import rc3_step3_versions as versions
 from app.services import rc3_step3_store as store_module
@@ -67,11 +68,8 @@ MOST_RECORDS = 200  # a page lists at most this many records; more is said, neve
 # The reasons the server writes when the page gives none (M1-3: every decision of the log says why).
 APPROVE_REASON = "approved on the character page"
 ANSWER_REASON = "answered on the character page"
-# The frozen evidence project: never opted in, whatever the list says. It is the same one the M1-5 import planner names;
-# a test keeps the two equal (that planner is read by nothing in app/, so it is not imported here).
-FROZEN_PROJECTS = frozenset({"IvPqLgt2BOLTYtxQHMAu"})
-
-_PROJECT_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+# The frozen evidence project: the shared rule's (``rc3_step3_access``), which the package reads too.
+FROZEN_PROJECTS = access.FROZEN_PROJECTS
 _REQUEST_ID = r"^[A-Za-z0-9_-]{8,128}$"
 _RECORD_KEY = r"^[A-Za-z][A-Za-z0-9_]{0,79}$"
 
@@ -103,17 +101,14 @@ def get_store() -> store_module.Rc3Step3Store:
 
 
 def enabled() -> bool:
-    settings = get_settings()
-    return bool(settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled)
+    """The switch, by the one shared rule (``rc3_step3_access.enabled``) on the server's settings."""
+    return access.enabled(get_settings())
 
 
 def opted_in(project_id: str) -> bool:
-    """Question C: only a project on the server's opt-in list, and never the frozen evidence project."""
-    if not isinstance(project_id, str) or not _PROJECT_ID.fullmatch(project_id):
-        return False
-    if project_id in FROZEN_PROJECTS:
-        return False
-    return project_id in get_settings().rc3_step3_records_projects
+    """Question C, by the one shared rule (``rc3_step3_access.opted_in``): only a project on the server's opt-in list,
+    and never the frozen evidence project."""
+    return access.opted_in(project_id, get_settings())
 
 
 def _forbidden() -> HTTPException:

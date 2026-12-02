@@ -104,6 +104,8 @@ export function SheetEditArea({
   // M0 CP1.2: what the next draw of a character or item sends, from the same builder the draw uses.
   const next = row.kind === 'background' ? null : actions.nextDrawing(row, identityList);
   const anchor = next?.anchor ?? null;
+  // #1071 (S7): the project style the next draw adds, when the instructions do not name it.
+  const styleSentence = next?.styleSentence ?? null;
   // S3-005 review R-1: a base the page does not name (renamed, or outside this run's cast) is named as the identity
   // panel names it: the name its sheet has, else its ID spelled out as words; never the raw ID (the identity list's
   // `name` is the ID itself when the sheet has no other). Display only: the sentence the drawing sends is unchanged.
@@ -389,13 +391,23 @@ export function SheetEditArea({
                 onBlur={leavePromptBox}
               />
             </Field>
-            {anchor && (
-              // M0 CP1.2: the sentence the next draw adds after the instructions above, exactly as it is sent.
-              <div className="space-y-1 rounded-xl border border-line bg-white/[0.03] px-3 py-2" data-testid={`sheet-identity-added-${row.id}`}>
+            {(anchor || styleSentence) && (
+              // M0 CP1.2, #1071: the sentences the next draw adds after the instructions above, exactly and in the order sent.
+              <div
+                className="space-y-1 rounded-xl border border-line bg-white/[0.03] px-3 py-2"
+                data-testid={`${anchor ? 'sheet-identity-added' : 'sheet-style-added'}-${row.id}`}
+              >
                 <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-subtle">{t('rc3_sheets_identity_added')}</div>
-                <p className="whitespace-pre-wrap text-xs leading-relaxed text-ink" data-testid={`sheet-identity-sentence-${row.id}`}>
-                  {anchor.sentence}
-                </p>
+                {anchor && (
+                  <p className="whitespace-pre-wrap text-xs leading-relaxed text-ink" data-testid={`sheet-identity-sentence-${row.id}`}>
+                    {anchor.sentence}
+                  </p>
+                )}
+                {styleSentence && (
+                  <p className="whitespace-pre-wrap text-xs leading-relaxed text-ink" data-testid={`sheet-style-sentence-${row.id}`}>
+                    {styleSentence}
+                  </p>
+                )}
               </div>
             )}
             <Rc3LanguageFlag check={promptCheck} testId={`sheet-lang-flag-${row.id}`} hintKey="rc3_language_flag_sheet_hint" />

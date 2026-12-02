@@ -199,6 +199,16 @@ class Settings(BaseSettings):
     # paragraphs and the glossary (app/core/rc3_source_checks.py) and store the findings as `sourceChecks` on the run.
     # Warn-only: never added to checkErrors, so approval and Direction are unaffected. No model call. Default OFF.
     rc3_source_checks_enabled: bool = False
+    # #1059: when a script run becomes ready, RC3 prompt 07 compares its meaning with the source, as its own job
+    # (``rc3_semantic_review``), and the script step shows the findings beside the approval. Advisory: nothing
+    # downstream reads them. A paid call, in no quality profile. Default OFF.
+    rc3_semantic_review_enabled: bool = False
+    # #1072: a PD may tag a script edit with a correction category (a chip beside the reason). With it off, chips are
+    # not shown, a `category` in an edit request is dropped, and stored edit records are as before. In no profile.
+    rc3_correction_signals_enabled: bool = False
+    # Its own provider and model, apart from the script writer's. gemini or anthropic only; any other fails the review.
+    rc3_semantic_review_llm_provider: str = "gemini"
+    rc3_semantic_review_llm_model: str = "gemini-3.8-flash"
     # Per-job in-flight chunk calls. The cross-job/cross-worker cap is the
     # "gemini_text" entry in app/core/rate_limiter.py.
     id_converter_chunk_concurrency: int = 5
@@ -502,6 +512,10 @@ class Settings(BaseSettings):
     # still fails closed. Nothing in production stamps a graph yet. Worker processes only: the API never
     # runs it. In no quality profile. Step 4's blocking plan does not need it (``rc3_blocking._engine``).
     rc3_state_v2_readers_enabled: bool = False
+    # #1071: a character or item sheet redraw after a text change edits the current picture (``edit_image``)
+    # instead of drawing from text alone, and every such draw carries the project style. Off: job creation
+    # drops the edit fields and the page sends none. In no quality profile.
+    rc3_sheet_edit_redraw_enabled: bool = False
     # RC4 E1 P1b (D5 (c); owner decisions P1b-Q1 to Q5): the production door fix. Each scene staged on the v1 path
     # (gate off, or constrained without v4) is stamped ``{"doorModel": "v2"}`` before it is checked, and for a graph
     # with that stamp ``open``/``close`` honour ``to`` ("ajar" is real) and ALREADY_* fires only when nothing changes;
@@ -1263,6 +1277,15 @@ class Settings(BaseSettings):
     # provider 06 runs unchanged. Not first-frame mode: clips are still rendered from their references. The blocks
     # half of D9 waits for SC-2.
     rc4_video_request_keyframes_enabled: bool = False
+    # C-05 (S3-309, S3-305; decision CD-36, option A): with rc3_place_sets_enabled and rc3_room_rules_enabled also on, a
+    # keyframe's SET block comes from the approved room of its background (contract K-4), wall by wall: the objects of
+    # the wall the camera faces, of each side wall and (by name) behind the camera, with their looks, thirds, mounts and
+    # count constraints; and its clip is sent the same block (W-3). The room is found through one resolver seam
+    # (app/services/rc3_approved_rooms.room_key_for), which asks Stream B's K-4b only for a project on
+    # rc4_room_records_projects (never the frozen one). K-4b answers None today (no record states the Bible's walls,
+    # K4B-Q1), so the requests stay byte-identical. A room not approved, or whose walls do not follow the Background
+    # Bible's, keeps today's text.
+    rc4_approved_room_text_enabled: bool = False
 
     # --- Stream F1 · CEO Feature 1, adaptation fidelity (master plan 2026-11-27 §2, §3). Append-only; every switch off
     # by default, and off leaves the stored data byte-identical (snapshot in tests/test_rc3_adaptation_rules.py). ------
@@ -1278,6 +1301,9 @@ class Settings(BaseSettings):
     # (``rc4.room_record.v1``, ``{projects/p}/roomRecords``) and plans imports of existing rooms as a dry run. It changes
     # no request sent to a model and writes no existing Background Bible document. Default OFF; in no quality profile.
     rc4_room_records_enabled: bool = False
+    # B-03 (S3-302): the projects whose room page reads and writes room records (Question C, the owner's opt-in), as
+    # comma-separated project IDs. Empty (the default): none. The frozen evidence project is refused whatever it says.
+    rc4_room_records_projects: str = ""
 
     # --- Stream A (M1 Store phases 3-5: A-06, A-07, A-08). Append-only block. ------------------------------------------
     # The approver allowlist (D6, approver rule (b)): the user IDs whose ``owner:<uid>`` requests may approve, discard and

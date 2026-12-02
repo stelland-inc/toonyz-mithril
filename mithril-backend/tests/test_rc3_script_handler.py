@@ -304,7 +304,7 @@ async def test_calls_recorded_with_s3_keys_for_01_and_02(env):
     ]
     assert all(c["status"] == "ok" for c in calls)
     # Merge #1057: story v8 (sandbox wording), script v7 (sandbox wording + RC3-02 purpose block).
-    assert [c["promptVersion"] for c in calls] == ["v8", "v7"]
+    assert [c["promptVersion"] for c in calls] == ["v8", "v8"]  # 02 bumped to v8 in f9f1f3f6e
     assert calls[0]["usage"] == {
         "inputTokens": 10,
         "outputTokens": 20,
