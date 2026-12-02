@@ -4,9 +4,9 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
-from app.api.deps import AuthenticatedUser
+from app.api.deps import AuthenticatedUser, require_admin
 from app.services import health_metrics, provider_metrics
 from app.services.firestore import get_job_queue_service
 from app.services.monitoring import (
@@ -18,7 +18,9 @@ from app.services.monitoring import (
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/monitoring", tags=["monitoring"])
+# Phase 0 P0-4h (SR-29): every route here is an admin's, by ``mithrilUsers`` (``require_admin``), never by the role the
+# proxy forwards; checked before the route reads metrics, the cache or any job document.
+router = APIRouter(prefix="/monitoring", tags=["monitoring"], dependencies=[Depends(require_admin)])
 
 VALID_RANGES = list(RANGE_CONFIG.keys())
 

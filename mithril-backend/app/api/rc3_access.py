@@ -40,6 +40,12 @@ async def require_project_access(project_id: str, user: CurrentUser) -> None:
     await _accessible_project(project_id, user)
 
 
+async def accessible_project(project_id: str, user: CurrentUser) -> dict:
+    """Phase 0 P0-4h (SR-27): ``require_project_access``, returning the project as its one read stored it, for a route
+    that also needs a field of the checked project (its type, for the Pipeline A freeze)."""
+    return await _accessible_project(project_id, user)
+
+
 async def _accessible_project(project_id: str, user: CurrentUser) -> dict:
     """The project as stored, once ``require_project_access``'s rule passes (read once); else its 403."""
     if isinstance(project_id, str) and _PROJECT_ID.fullmatch(project_id):
