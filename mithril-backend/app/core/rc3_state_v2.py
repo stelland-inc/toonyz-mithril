@@ -2351,7 +2351,8 @@ def _first_frame_outfit_changed(character: dict[str, Any]) -> bool:
 
 
 def look_for_shot_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_frame: bool = False,
-                     cards: dict[str, dict[str, Any]] | None = None) -> str | None:
+                     cards: dict[str, dict[str, Any]] | None = None, approved: dict[str, dict[str, Any]] | None = None,
+                     only_approved: bool = False) -> str | None:
     """``rc3_scene_graph.look_for_shot`` for a stamped graph (SA-P4 B2-3): the LOOK block from the shot's **first
     frame** (``walk_v2``). v1's selection and rendering are kept: ``first_frame`` keeps who is present at the start (a
     close-up only its subject), otherwise every listed character the state knows; a character whose look an event
@@ -2359,7 +2360,8 @@ def look_for_shot_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_f
     the sheet's identity phrases. The costume is left out only from the verified walk, never on staging's claim alone:
     when the walk changed that character's outfit in this scene (Q-B2-3b), or when the shot's verified first frame
     already has it changed (``outfitChanged``, carried over a continuous scene boundary; QF-6, SA-P4 P4-F.a-4), which
-    is when STAGING prints the outfit itself."""
+    is when STAGING prints the outfit itself. ``approved`` and ``only_approved`` (C-06) as in v1: an approved look's
+    line in place of the card or sheet line, its costume left out exactly where a card's is."""
     from app.core import rc3_sheet_cards
 
     graph, shot, state, reader = _first_frame_for(direction_doc, shot_id, "look_for_shot")
@@ -2373,12 +2375,20 @@ def look_for_shot_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_f
         if not c or c.get("appearance"):
             continue
         name = c.get("name") or entity_id
+        look = (approved or {}).get(entity_id)
         card = (cards or {}).get(entity_id)
-        if card:
+        if look is None and only_approved:
+            continue
+        if look is not None or card:
             if changed is None:
                 changed = _outfits_changed_in_scene(graph, reader)
             costume = entity_id not in changed and not _first_frame_outfit_changed(c)  # Q-B2-3b, QF-6
-            line = rc3_sheet_cards.look_line(name, card, costume=costume)
+            if look is not None:
+                from app.core import rc4_approved_look
+
+                line = rc4_approved_look.line(name, look, costume=costume)
+            else:
+                line = rc3_sheet_cards.look_line(name, card, costume=costume)
             if line:
                 lines.append(line)
             continue

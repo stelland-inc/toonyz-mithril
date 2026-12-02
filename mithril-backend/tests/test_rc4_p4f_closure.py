@@ -108,6 +108,9 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
                                                                  "(build_failed), the draw goes on"),
     "app/services/rc4_render_pins.py::keyframe_pins": (CONSUMER, None, "C-07: _found"),
     "app/services/rc4_render_pins.py::clip_pins": (CONSUMER, None, "C-07: _found"),
+    "app/services/rc4_approved_look.py::looks_for_shot": (CONSUMER, None, "C-06: names_for_shot, dispatched, for the "
+                                                                          "characters of the shot's scene; a stamped "
+                                                                          "failure uses no approved look (build_failed)"),
     "app/services/rc3_places.py::walls_needed": (CONSUMER, None, "B-3: shot specs for the walls the shots face; a "
                                                                  "stamped failure leaves that shot's wall unknown"),
     "app/api/routes/rc3_places.py::get_rc3_place_needs": (CONSUMER, None, "B-3: walls_needed for one direction, "

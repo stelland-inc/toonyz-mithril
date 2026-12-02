@@ -1,0 +1,215 @@
+"""C-06 (S3-205, M7): a character's look text from its approved Step 3 record, per state, in one language, for the LOOK
+block of keyframes and clips.
+
+The Step 3 proposal, sections 5.3 to 5.5 and 9.4 ("each state's approved look text in one language, with shared traits
+already filled in and overrides applied"); the master plan's C-06 row (acceptance: "No approved version: byte-identical;
+approved: the record's text, with the correction").
+
+**From the package (K-3, A-19), approved facts only.** A script ID stands for one record and one state of it in the
+package's ``lookup``; only an ID the package marks ``approved`` counts. Its look is composed (``compose``) in layers,
+each overriding the one before field by field: the record's shared traits (``shared``), then the ID's own state (an age
+state), then at most one state that applies in the shot's scene by its paragraphs (an outfit, a transformation or a
+condition that ``modifies`` that age state; the scene's cast in the package names it). Two such states are a question for
+the owner (proposal 5.4), so the character keeps today's line. A fact counts as the package counts it
+(``rc3_step3_facts.value``): an override (the owner's correction) where there is one, else a story fact or a design. A
+field whose fact does not count at a more specific layer (a suggestion, what is not known, a disagreement) is left
+unstated there: the less specific layer is not used in its place, so a disagreement on a state never falls back to a
+shared value. A list (marks, accessories) is taken whole from the most specific layer that has one.
+
+**One language (Question B, proposed by the owner, not confirmed).** ``LOOK_LANGUAGE`` and ``model_text`` are the one
+place the language is chosen: a fact's English form only. A character whose composed look has a fact with no English
+form has no usable approved look and keeps today's line. Confirming or changing Question B changes only these two.
+
+**The hidden-face rule wins (S3-208a, C-01).** For a character whose face is hidden (the source's face-hidden
+constraint, or any visibility rule the package applies in the scene), nothing of the face is said: no ``eyes``, ``face``
+or ``marks`` (a mark may be on the face; the record does not say where).
+
+**The line** (``line``) has the card line's form (``rc3_sheet_cards.look_line``): ``"Name: hair …; eyes …; …."``, so
+a keyframe and its clip say the same words for one character. ``costume`` False leaves the outfit and accessories out,
+exactly where the card line leaves them out (the scene changes the outfit).
+
+Pure: no I/O, no clock, no settings. The reads are ``app.services.rc4_approved_look``.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from app.core import rc3_step3_records as records
+
+SCHEMA = "rc4.approved_look.v1"
+
+# Question B (proposed, not confirmed): the one language of the text a model is sent. See ``model_text``.
+LOOK_LANGUAGE = "en"
+
+# Why a character keeps today's line.
+NO_RECORD = "no_record"  # no link holds the ID
+NOT_APPROVED = "not_approved"  # the record or the ID's state is not approved
+NOT_A_PERSON = "not_a_person"  # a record of a kind with no states (a group, a prop, the narrator)
+NO_SCENE = "no_scene"  # the shot's scene is not in the package
+NOT_IN_SCENE = "not_in_scene"  # the record is not in the scene's cast
+STATES_AMBIGUOUS = "states_ambiguous"  # two states apply by paragraphs in the scene: the owner's question
+NO_LANGUAGE = "no_language"  # a fact of the look has no form in LOOK_LANGUAGE
+EMPTY = "empty"  # the approved look states nothing
+
+# Why nothing was looked up (besides the package's own refusals: OFF, NOT_OPTED_IN, SCRIPT, PARAGRAPHS, and C-07's
+# source_unavailable and read_failed).
+IDENTITY_UNREADABLE = "identity_unreadable"  # the face-hidden constraints could not be read
+BUILD_FAILED = "build_failed"  # the looks could not be made from what was read
+
+RECORD_KEYS = ("schema", "imageKey", "jobId", "refused", "language", "looks", "fallback", "sent")
+
+FIELDS = records.APPEARANCE  # apparentAge, hairColour, hairStyle, eyes, build, outfit, face, skin
+LISTS = records.APPEARANCE_LISTS  # marks, accessories
+FACE = ("eyes", "face", "marks")
+COSTUME = ("outfit", "accessories")
+
+
+def model_text(text: Any) -> str | None:
+    """Question B: the form of a fact's text a model is sent (its ``LOOK_LANGUAGE`` form, every run of whitespace one
+    space, so a line break can never split the one-line-per-character LOOK block or start a line of its own; review
+    C06-R-L2), or None when the fact has none, or nothing but whitespace."""
+    value = text.get(LOOK_LANGUAGE) if isinstance(text, dict) else None
+    return (" ".join(value.split()) or None) if isinstance(value, str) else None
+
+
+def scene_of(direction_doc: Any, shot_id: str) -> str | None:
+    """The scene ID the direction gives the shot, or None."""
+    shots = ((direction_doc or {}).get("direction") or {}).get("shots") or []
+    return next((s.get("scene_id") for s in shots if isinstance(s, dict) and s.get("shot_id") == shot_id), None)
+
+
+def _layer(entry: dict[str, Any], layer: str) -> tuple[dict[str, Any], dict[str, list[Any]]]:
+    """What one layer (``shared`` or ``states.<key>``) says: ``{field: text}`` for the fields whose fact counts or None
+    for those whose fact does not; ``{list: [text, ...]}`` for each list it has (counting items, in order)."""
+    counted, omitted = entry.get("facts") or {}, set(entry.get("omitted") or [])
+    said: dict[str, Any] = {}
+    for field in FIELDS:
+        place = f"{layer}.{field}"
+        if place in counted:
+            said[field] = counted[place]
+        elif place in omitted:
+            said[field] = None
+    lists: dict[str, list[Any]] = {}
+    for name in LISTS:
+        item = re.compile(re.escape(f"{layer}.{name}") + r"\[([0-9]+)\]")
+        items = sorted((int(m.group(1)), t) for p, t in counted.items() if (m := item.fullmatch(p)))
+        if items or any(item.fullmatch(p) for p in omitted):
+            lists[name] = [t for _, t in items]
+    return said, lists
+
+
+def compose(entry: dict[str, Any], layers: list[str]) -> dict[str, Any]:
+    """The look of ``layers`` (least specific first), each overriding the one before: ``{field: text}`` and
+    ``{list: [text, ...]}`` in one map, only what counts, texts as stored (every language)."""
+    look: dict[str, Any] = {}
+    for layer in layers:
+        said, lists = _layer(entry, layer)
+        look.update(said)
+        look.update(lists)
+    return {k: v for k, v in look.items() if v}
+
+
+def _member(scene: dict[str, Any], key: str) -> dict[str, Any] | None:
+    return next((m for m in scene.get("cast") or [] if isinstance(m, dict) and m.get("recordKey") == key), None)
+
+
+def look_of(package: dict[str, Any], script_id: str, scene_id: str | None,
+            face_hidden: bool = False) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """``(look, source)`` for one script ID in one scene, or ``(None, {id, reason})`` when it has no usable approved
+    look. ``look``: ``{"parts": {field: text}, "faceHidden": bool}``, texts in ``LOOK_LANGUAGE`` (lists joined with
+    ", "); ``source``: the record key, the ID's state, the states composed, the approved version and its digest."""
+    item = (package.get("lookup") or {}).get(script_id)
+    if not isinstance(item, dict) or not item.get("recordKey"):
+        return None, {"id": script_id, "reason": NO_RECORD}
+    key, age = item["recordKey"], item.get("stateKey")
+    entry = (package.get("entries") or {}).get(key)
+    if item.get("approved") is not True or not isinstance(entry, dict):
+        return None, {"id": script_id, "reason": NOT_APPROVED}
+    if entry.get("kind") not in records.WITH_STATES or age not in (entry.get("states") or {}):
+        return None, {"id": script_id, "reason": NOT_A_PERSON}
+    scene = (package.get("scenes") or {}).get(scene_id) if isinstance(scene_id, str) else None
+    if not isinstance(scene, dict):
+        return None, {"id": script_id, "reason": NO_SCENE}
+    member = _member(scene, key)
+    if member is None:
+        return None, {"id": script_id, "reason": NOT_IN_SCENE}
+    states = entry["states"]
+    extra = [s for s in member.get("states") or [] if s != age and (states.get(s) or {}).get("appliesTo") ==
+             records.BY_MOMENTS and states[s].get("modifies") == age]
+    if len(extra) > 1:
+        return None, {"id": script_id, "reason": STATES_AMBIGUOUS}
+    composed = compose(entry, ["shared", f"states.{age}", *(f"states.{s}" for s in extra)])
+    parts: dict[str, str] = {}
+    for field, value in composed.items():
+        texts = [model_text(t) for t in (value if isinstance(value, list) else [value])]
+        if None in texts:
+            return None, {"id": script_id, "reason": NO_LANGUAGE}
+        parts[field] = ", ".join(texts)
+    if not parts:
+        return None, {"id": script_id, "reason": EMPTY}
+    hidden = bool(face_hidden or member.get("visibility"))
+    source = {"id": script_id, "recordKey": key, "stateKey": age, "states": [age, *extra],
+              "version": entry.get("version"), "digest": entry.get("digest"), "faceHidden": hidden}
+    return {"parts": parts, "faceHidden": hidden}, source
+
+
+def looks_of(package: dict[str, Any], script_ids: Any, scene_id: str | None,
+             face_hidden: Any = ()) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """``(looks by ID, sources, fallback)`` for each ID, in sorted order: the usable approved looks, where each came
+    from, and why each other ID keeps today's line."""
+    hidden = set(face_hidden or ())
+    looks: dict[str, dict[str, Any]] = {}
+    sources: list[dict[str, Any]] = []
+    fallback: list[dict[str, Any]] = []
+    for script_id in sorted({i for i in script_ids or () if isinstance(i, str) and i}):
+        look, source = look_of(package, script_id, scene_id, script_id in hidden)
+        if look is None:
+            fallback.append(source)
+        else:
+            looks[script_id] = look
+            sources.append(source)
+    return looks, sources, fallback
+
+
+def body(look: dict[str, Any], costume: bool = True) -> str:
+    """The words of one approved look, in the card line's order and form; "" when nothing is left to say."""
+    parts = dict(look.get("parts") or {})
+    if look.get("faceHidden"):
+        for field in FACE:
+            parts.pop(field, None)
+    if not costume:
+        for field in COSTUME:
+            parts.pop(field, None)
+    hair = ", ".join(parts[f] for f in ("hairColour", "hairStyle") if parts.get(f))
+    out = [f"age {parts['apparentAge']}"] if parts.get("apparentAge") else []
+    out += [f"hair {hair}"] if hair else []
+    out += [f"{label} {parts[f]}" for f, label in (("eyes", "eyes"), ("face", "face"), ("skin", "skin"),
+                                                   ("build", "build"), ("marks", "marks")) if parts.get(f)]
+    out += [f"wearing {parts['outfit']}"] if parts.get("outfit") else []
+    out += [f"accessories {parts['accessories']}"] if parts.get("accessories") else []
+    return "; ".join(out)
+
+
+def line(name: str, look: dict[str, Any], costume: bool = True) -> str:
+    """One character's LOOK line from its approved look, in the card line's form; "" when nothing is left to say."""
+    said = body(look, costume)
+    return f"{name}: {said}." if said else ""
+
+
+def sent_ids(block: str | None, looks: dict[str, dict[str, Any]]) -> list[str]:
+    """The IDs whose approved words are in ``block`` (with or without the costume), sorted."""
+    if not block:
+        return []
+    return sorted(i for i, look in looks.items()
+                  if any(b and f": {b}." in block for b in (body(look, True), body(look, False))))
+
+
+def record(*, image_key: str | None = None, job_id: str | None = None, refused: str | None = None,
+           sources: list[dict[str, Any]] | None = None, fallback: list[dict[str, Any]] | None = None,
+           sent: list[str] | None = None) -> dict[str, Any]:
+    """What a keyframe or clip records of its approved looks (``approvedLook``): every key of ``RECORD_KEYS``, lists not
+    maps, so a merge write never keeps another draw's (C05-R-M1)."""
+    return {"schema": SCHEMA, "imageKey": image_key, "jobId": job_id, "refused": refused, "language": LOOK_LANGUAGE,
+            "looks": list(sources or []), "fallback": list(fallback or []), "sent": list(sent or [])}
