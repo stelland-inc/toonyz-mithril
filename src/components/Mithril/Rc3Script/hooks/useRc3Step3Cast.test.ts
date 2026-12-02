@@ -66,6 +66,19 @@ describe('useRc3Step3Cast', () => {
     expect(result.current.loading).toBe(false);
   });
 
+  it('switched off while a read is on its way: its answer is dropped', async () => {
+    const { pending } = heldFetch();
+    const { result, rerender } = renderHook(({ on }) => useRc3Step3Cast('proj1', 'runA', on, 'k'), {
+      initialProps: { on: true },
+    });
+    await waitFor(() => expect(pending).toHaveLength(1));
+    rerender({ on: false });
+    await act(async () => pending[0].resolve([sceneOf('A1')]));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+    expect(result.current.scenes).toBeNull();
+    expect(result.current.loading).toBe(false);
+  });
+
   it('switched off or with no run, nothing is read', async () => {
     const { fetchMock } = heldFetch();
     renderHook(() => useRc3Step3Cast('proj1', null, true, 'k'));
