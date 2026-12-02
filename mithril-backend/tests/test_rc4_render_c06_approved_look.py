@@ -175,6 +175,14 @@ def test_layers_override_field_by_field_a_disagreement_blocks_and_lists_go_whole
     assert L.compose({}, ["shared"]) == {}
 
 
+def test_a_list_is_sent_as_its_items_joined_in_order():
+    built = copy.deepcopy(package("approved"))
+    key = episode("approved").key("C_HAYUN")
+    built["entries"][key]["facts"]["shared.marks[1]"] = both("점", "a mole on the neck")
+    look, _ = L.look_of(built, "C_HAYUN", "SC1")
+    assert look["parts"]["marks"] == "a thin scar on the chin, a mole on the neck"
+
+
 def test_the_correction_is_the_text_the_package_counts():
     built = package("approved")
     e = episode("approved")
@@ -327,17 +335,43 @@ def test_v2_gives_the_approved_lines_as_v1(registered):
     assert res["status"] == "accepted"
     one = {"sceneGraphDigest": "d", "directionDigest": "d", "assets": []}
     v1, v2doc = {**one, "sceneGraphs": {"S": {"graph": twin}}}, {**one, "sceneGraphs": {"S": {"graph": stamped}}}
+    CARDS = {HOST: {"hair": "brown"}, VISITOR: {"hair": "brown"}}  # noqa: N806
     compared = 0
     for x in twin["scene"]["shots"]:
         for first_frame in (False, True):
-            for approved, only in (({HOST: LOOK}, False), ({HOST: LOOK, VISITOR: LOOK}, True), ({}, True)):
-                a = sg.look_for_shot(v2doc, x["shot_id"], first_frame=first_frame, approved=approved, only_approved=only)
-                b = sg.look_for_shot(v1, x["shot_id"], first_frame=first_frame, approved=approved, only_approved=only)
-                assert a == b, (x["shot_id"], first_frame, approved)
-                compared += a is not None
-            assert sg.look_for_shot(v2doc, x["shot_id"], first_frame=first_frame) == \
-                sg.look_for_shot(v1, x["shot_id"], first_frame=first_frame)
+            for approved, only in (({HOST: LOOK}, False), ({HOST: LOOK, VISITOR: LOOK}, True), ({}, True),
+                                   ({HOST: LOOK}, True)):
+                for cards in (None, CARDS):
+                    a = sg.look_for_shot(v2doc, x["shot_id"], first_frame=first_frame, cards=cards, approved=approved,
+                                         only_approved=only)
+                    b = sg.look_for_shot(v1, x["shot_id"], first_frame=first_frame, cards=cards, approved=approved,
+                                         only_approved=only)
+                    assert a == b, (x["shot_id"], first_frame, approved, cards)
+                    compared += a is not None
+                    if only and a is not None:
+                        assert "hair brown" not in a  # only the approved lines, never a card's
+            for cards in (None, CARDS):
+                today = sg.look_for_shot(v1, x["shot_id"], first_frame=first_frame, cards=cards)
+                assert sg.look_for_shot(v2doc, x["shot_id"], first_frame=first_frame, cards=cards) == today
+                assert cards is None or today is not None  # the cards give today's lines: the comparison is not empty
     assert compared > 0
+
+
+def test_without_approved_looks_a_v2_reader_is_called_as_before(registered, monkeypatch):
+    """Off, the v2 reader is called exactly as before C-06: no new argument reaches it."""
+    from tests.test_rc3_state_v2_readers_b2_4 import _stamp, _twin
+
+    stamped, _ = _stamp(_twin())
+    doc = {"sceneGraphDigest": "d", "directionDigest": "d", "assets": [], "sceneGraphs": {"S": {"graph": stamped}}}
+    seen = []
+
+    def before_c06(direction_doc, shot_id, first_frame=False, cards=None):
+        seen.append((shot_id, first_frame, cards))
+        return "today"
+
+    monkeypatch.setitem(sg._V2_READERS, "look_for_shot", before_c06)
+    assert sg.look_for_shot(doc, "SH1") == "today" and sg.look_for_shot(doc, "SH1", approved={}) == "today"
+    assert seen == [("SH1", False, None), ("SH1", False, None)]
 
 
 def test_v2_leaves_the_approved_costume_out_where_the_walk_changed_the_outfit(registered, monkeypatch):
