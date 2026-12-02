@@ -15,6 +15,8 @@ import copy
 import hashlib
 import itertools
 import json
+import re
+from pathlib import Path
 
 import pytest
 
@@ -42,6 +44,8 @@ REPLIES = {"S02_MEETING": [s.ref_s02()], "S03_WARNING": [s.ref_s03()]}
 # The BLOCKING text of 3153c3bf, byte for byte (SHA-256 of RC3_BLOCKING_TEXT there and here).
 ORIGINAL_TEXT_SHA256 = "2b6ddf744a828c170c3ae84911b723e8c831425b7a1b47ff346b7e83a3826705"
 FLAGS = list(itertools.product([False, True], repeat=8))
+# prompts.lock.json on the base 86179f24a, byte for byte.
+BASE_LOCK_SHA256 = "dd7e1918c5fe785f8f02456228e9528c4d452ab8497cbb0fa34d0571435cd0da"
 
 
 @pytest.fixture
@@ -65,6 +69,17 @@ def test_the_rules_are_appended_to_every_v4_template_and_change_nothing_else():
         assert variant.render() == base.render() + "\n\n" + sp.RC3_BLOCKING_TEXT
         assert variant.content_hash != base.content_hash
     assert {x.id for x in sp.BLOCKING_STAGING_PROMPTS.values()} <= {x.id for x in ALL_PROMPT_TEMPLATES}
+
+
+def test_the_lock_adds_the_twenty_entries_each_after_its_v4_template_and_moves_no_byte_of_the_rest():
+    """Every existing entry is where it was and as it was: the lock less the twenty new blocks is the base's file."""
+    text = (Path(__file__).resolve().parents[1] / "prompts.lock.json").read_text(encoding="utf-8")
+    block = re.compile(r'  "(?P<id>[a-z0-9_]+_constrained_v4)_blocking": \{\n    "hash": "[0-9a-f]{12}",\n    "version": "v1"\n  \},\n')
+    found = block.findall(text)
+    assert sorted(found) == sorted(x.id for x in sp.CONSTRAINED_V4_STAGING_PROMPTS.values())
+    for base_id in found:  # each right after its v4 entry
+        assert re.search(rf'  "{base_id}": \{{\n[^}}]*\}},\n  "{base_id}_blocking": ', text), base_id
+    assert hashlib.sha256(block.sub("", text).encode("utf-8")).hexdigest() == BASE_LOCK_SHA256
 
 
 @pytest.mark.parametrize("flags", FLAGS)
