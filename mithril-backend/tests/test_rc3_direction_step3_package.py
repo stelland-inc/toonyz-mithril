@@ -429,7 +429,7 @@ def test_the_status_words_are_the_documents_contract():
 
 def step3_logs(caplog) -> list[tuple[str, bool]]:
     """The handler's own log lines about the package: (level, with a traceback)."""
-    return [(r.levelname, r.exc_info is not None) for r in caplog.records
+    return [(r.levelname, bool(r.exc_info)) for r in caplog.records
             if r.name == handler.logger.name and ("Step 3" in r.getMessage() or "person" in r.getMessage())]
 
 
