@@ -1111,3 +1111,100 @@ def test_the_shared_403_is_the_series_check_s_own():
     with pytest.raises(HTTPException) as raised:
         asyncio.run(access.require_series_access(None, OWNER))  # nobody's series
     assert raised.value.detail == SERIES_FORBIDDEN
+
+
+# --- the touched store readers' own behaviour (Phase 0 close-out: survivors of the touched-function campaign) -------
+
+
+@pytest.mark.asyncio
+async def test_the_series_ledger_lists_only_the_other_episodes_of_the_series_and_nothing_without_one(env):
+    env.db.put("projects/p-sib", {"ownerId": "u1", "seriesId": "s-own"})
+    env.db.put("projects/p-sib/rc3Ledger/x", dict(PROPOSED))
+    for project in ("p-empty", "p-empty2"):  # an empty link is no series: never "the series named ''"
+        env.db.put(f"projects/{project}", {"ownerId": "u1", "seriesId": ""})
+        env.db.put(f"projects/{project}/rc3Ledger/y", dict(PROPOSED))
+
+    got = await env.service.list_series_ledger("p-own")
+    assert sorted((e["projectId"], e["entryId"]) for e in got) == [("p-sib", "x")]  # never its own entries
+    assert all(e["attribute"] == "outfit" for e in got)
+    assert await env.service.list_series_ledger("p-empty") == []
+    assert await env.service.list_series_ledger("p-solo") == []
+
+
+@pytest.mark.asyncio
+async def test_the_predecessor_chain_needs_a_series_and_stops_at_a_cycle(env, monkeypatch):
+    monkeypatch.setattr(get_settings(), "rc3_story_timeline_enabled", False)
+    env.db.put("projects/p-e0", {"ownerId": "u1", "seriesId": ""})
+    env.db.put("projects/p-e1", {"ownerId": "u1", "seriesId": "", "predecessorId": "p-e0"})
+    assert await env.service.earlier_projects("p-e1") == []  # no series, no chain
+
+    env.db.put("projects/p-own", {"ownerId": "u1", "seriesId": "s-own", "predecessorId": "p-c1"})
+    env.db.put("projects/p-c1", {"ownerId": "u1", "seriesId": "s-own", "predecessorId": "p-c2"})
+    env.db.put("projects/p-c2", {"ownerId": "u1", "seriesId": "s-own", "predecessorId": "p-c1"})
+    assert await env.service.earlier_projects("p-own") == ["p-c1", "p-c2"]  # the loop back to p-c1 ends the chain
+
+
+@pytest.mark.asyncio
+async def test_the_voice_cast_of_a_project_with_no_series_is_its_own(env):
+    assert await env.service.list_cast_voices("p-solo") == {"A": "v0"}
+    assert ("read", "projects/p-solo/rc3VoiceCast") in env.db.touched
+    assert not any(path.startswith("series/") for _, path in env.db.touched)
+
+
+@pytest.mark.asyncio
+async def test_the_identity_index_goes_on_without_an_episode_order(env, monkeypatch):
+    async def no_order(project_id):
+        return None
+
+    monkeypatch.setattr(env.service, "episode_order", no_order)
+    index = await env.service.entity_index("p-own")
+    assert index is not None and index["seriesId"] == "s-own"
+
+
+@pytest.mark.asyncio
+async def test_with_no_episode_order_the_earlier_episodes_follow_the_predecessor_chain(env, monkeypatch):
+    async def no_order(project_id):
+        return None
+
+    monkeypatch.setattr(env.service, "episode_order", no_order)
+    env.db.put("projects/p-own", {"ownerId": "u1", "seriesId": "s-own", "predecessorId": "p-c1"})
+    env.db.put("projects/p-c1", {"ownerId": "u1", "seriesId": "s-own"})
+    assert await env.service.earlier_projects("p-own") == ["p-c1"]
+
+
+@pytest.mark.asyncio
+async def test_the_voice_bible_of_a_project_with_no_series_names_no_series(env):
+    _, series_id = await env.service.voice_bible_scope("p-solo")
+    assert series_id is None
+    _, series_id = await env.service.voice_bible_scope("p-own")
+    assert series_id == "s-own"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("project_id, actor, message", [
+    ("p/own", "u1", "project_id must be a project ID"),
+    ("p-own", "", "actor_uid is the authenticated, server-derived UID"),
+    ("p-own", None, "actor_uid is the authenticated, server-derived UID"),
+])
+async def test_a_guarded_condition_read_refuses_a_malformed_caller_before_any_read(env, project_id, actor, message):
+    with pytest.raises(TypeError) as raised:
+        await env.service._read_condition_snapshot(None, project_id, actor)
+    assert str(raised.value) == message
+    assert env.db.touched == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("project_id, stored, actor, refusal", [
+    ("p-gone", None, "u1", ("not_found", "No such project", 404)),
+    ("p-own", None, "u2", ("forbidden", "Only the project's owner can change its ledger", 403)),
+    ("p-bad", {"ownerId": "u1", "seriesId": "s/x"}, "u1", ("heal_context_invalid", "The project's series is malformed", 409)),
+])
+async def test_a_guarded_condition_read_refuses_with_its_fixed_texts(env, project_id, stored, actor, refusal):
+    from app.core.rc3_ledger import LedgerFactRefused
+
+    if stored is not None:
+        env.db.put(f"projects/{project_id}", stored)
+    with pytest.raises(LedgerFactRefused) as raised:
+        await env.service._read_condition_snapshot(None, project_id, actor)
+    got = raised.value
+    assert (got.code, got.message, got.status) == refusal
