@@ -870,3 +870,12 @@ async def test_an_inpaint_with_no_video_is_a_422_and_nothing_created(world):
                                                       prompt="remove the cup")
     await refused(inpaint_route.submit_inpaint_job(request, OWNER), 422)
     assert world.created == [] and world.queued == [] and world.reads == []
+
+
+def test_a_restyle_job_with_no_project_is_never_one_of_an_empty_project():
+    """Close-out (tool survivor L154 of ``video_job_access.py``): a job document with no ``project_id`` matches no
+    project, not even an empty project ID."""
+    job = SimpleNamespace(type=JobType.VIDEO_RESTYLE, s3_file_name="seedance_1_mine.mp4")
+    for project_id in ("", "p1"):
+        with pytest.raises(vja.VideoJobRefused):
+            vja.check_restyle_job(job, project_id)

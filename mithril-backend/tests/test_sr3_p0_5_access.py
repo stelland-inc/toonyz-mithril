@@ -424,3 +424,21 @@ async def test_only_the_submitter_reads_or_cancels_a_character_labeling_job(labe
     assert (await labeling.get_character_labeling_job_status("cl-1", SimpleNamespace(uid="u1", role=None))).job_id == "cl-1"
     reply = await labeling.cancel_character_labeling_job("cl-1", SimpleNamespace(uid="u1", role=None))
     assert reply["message"] == "Cancellation requested" and labeling_jobs.marked == ["cl-1"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("user", [OTHER, ADMIN, FORGED, SimpleNamespace(uid="", role=None)])
+async def test_only_the_project_s_owner_answers_its_state_review_items(monkeypatch, user):
+    """``require_project_owner`` (D-9): the owner only, an admin no exception, with its own fixed refusal (Phase 0
+    close-out: tool survivors L110 of ``rc3_access.py``)."""
+    async def get_project(project_id):
+        return {"p-own": {"ownerId": "u1"}, "p-none": {"ownerId": ""}}.get(project_id)
+
+    monkeypatch.setattr(access, "get_rc3_run_service", lambda: SimpleNamespace(get_project=get_project))
+    await access.require_project_owner("p-own", OWNER)
+    for project_id in ("p-own", "p-none", "p-missing"):
+        with pytest.raises(HTTPException) as caught:
+            await access.require_project_owner(project_id, user)
+        assert caught.value.status_code == 403
+        assert caught.value.detail == {"code": "forbidden",
+                                       "message": "Only the project's owner can answer its state-review items"}

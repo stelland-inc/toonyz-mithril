@@ -837,6 +837,14 @@ def test_the_record_guard_catches_every_spelling(source, caught):
     assert caught in _record_writes(source, "api/somewhere.py")
 
 
+def test_the_record_s_variable_carries_the_name_the_guard_looks_for():
+    """The guard above refuses any other context variable named ``rc3_checked_series``; that only means something while
+    the record's own variable has that name (close-out: tool survivor L33 of ``series_link.py``)."""
+    from app.core import series_link
+
+    assert series_link._CHECKED_SERIES.name == "rc3_checked_series"
+
+
 def test_the_record_guard_catches_a_second_writer_inside_series_link():
     source = pathlib.Path(APP / "core/series_link.py").read_text(encoding="utf-8")
     source += "\n\ndef forget(project_id):\n    _CHECKED_SERIES.set({})\n"
