@@ -398,6 +398,38 @@ The script refuses to replace an existing `case.yaml`, which may hold a PD's cor
 anyway. With `--labels`, only chapter 1's scenes are used. Locked lines store the speaker's variant ID (`speaker_id`),
 which scoring matches; `speaker` is a readable name for the PD.
 
+### Two drafts and the review page (#1076)
+
+Draft each new case twice, with the script model and a second Gemini model, then merge the drafts and review the result
+on a page:
+
+```bash
+cd mithril-backend
+python -m scripts.rc3_eval.draft_case --from-run <projectId>/<runId> --case-id <id> --genre <genre> --out-name draft-a.yaml
+python -m scripts.rc3_eval.draft_case --from-run <projectId>/<runId> --case-id <id> --genre <genre> --out-name draft-b.yaml \
+  --model <second model>
+python -m scripts.rc3_eval.compare_drafts <id>        # case.yaml (draft) + compare.json
+python -m scripts.rc3_eval.review page <id>           # .rc3_eval/review/<id>.html
+python -m scripts.rc3_eval.review apply review-<id>-<reviewer>.json
+```
+
+- `compare_drafts` writes the union of both drafts' items to `case.yaml` and marks each item `agreed`, `only_a` or
+  `only_b` in `compare.json`. The marks only order the review: agreed items are reviewed too. It won't replace an
+  existing `case.yaml` without `--force`.
+- The page shows the source with paragraph numbers and names, and each item with links to its paragraphs,
+  disagreements first. Keep, edit or drop every item, enter your reviewer label and press "Download review". Choices
+  stay in the browser until then. The page counts time only while its tab is visible. Share pages and review files
+  only through the team's Drive folder.
+- `apply` refuses a review of a case that changed after its page was made, and any edit the loader refuses (an unknown
+  paragraph, a locked line that isn't word for word). Otherwise it approves the case (`draft: false`, `labeled_by`,
+  `checked_by`), deletes `compare.json` and both drafts, and logs the review time and counts in `review_log.jsonl`.
+- After every 5 approvals, `review spot [--seed N]` draws 1 in 5 approved cases for a PD to check; record the result
+  with `review spot-result <id> ok|sent-back --by <PD> [--reason ...]`. A case sent back is a draft again.
+- Two reviewers first review the same 6 cases independently: `review agreement <files>...` must report at least 80%
+  of items with the same decision. Below that, fix the guideline and review 6 new cases by both.
+- Checklists on the page come from `eval/data/rc3/GUIDELINE.md`: `- [ ]` lines under `## Moments`, `## Locked lines`,
+  `## Questions`, `## Must not` or `## Ending`.
+
 Run the eval (real RC3 script jobs on the sandbox backend, a few minutes per run):
 
 ```bash
