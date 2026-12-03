@@ -9,9 +9,10 @@ import pytest
 import yaml
 
 from scripts.rc3_eval import case as case_mod
-from scripts.rc3_eval.case import REPO_ROOT, load_case
+from scripts.rc3_eval.case import load_case
 
-NARIN = REPO_ROOT / "eval" / "data" / "rc3" / "narin_ep01"
+# A fixed copy of narin_ep01 as #1073 drafted it, so the tests don't follow the real case through its review.
+NARIN = Path(__file__).parent / "fixtures" / "rc3_eval" / "narin_ep01"
 
 MATRIX = {
     "version": 1,
@@ -165,7 +166,7 @@ def test_repo_matrix_is_consistent_and_cli_runs(capsys):
     matrix = cov.load_matrix()
     assert matrix["version"] == 1 and matrix["dimensions"]["brief"]["required"]
     assert cov.main(["--include-drafts"]) == 0
-    assert "narin_ep01" in capsys.readouterr().out
+    assert "coverage matrix v1" in capsys.readouterr().out
 
 
 # --- case digest in the baseline (#1076 V1, V2, S15) -------------------------------------------------------------
@@ -310,9 +311,21 @@ def test_draft_names_need_no_force_but_case_yaml_does(tmp_path):
 def test_draft_beside_a_case_refuses_another_text(tmp_path):
     draft_mod.write_inputs(tmp_path, "text", [], "draft-a.yaml")
     draft_mod.write_inputs(tmp_path, "text", [], "draft-b.yaml")  # same input: fine
-    with pytest.raises(SystemExit, match="same text"):
+    with pytest.raises(SystemExit, match="source.txt differ"):
         draft_mod.write_inputs(tmp_path, "other", [], "draft-b.yaml")
     assert (tmp_path / "source.txt").read_text(encoding="utf-8") == "text"
+
+
+def test_draft_beside_a_case_compares_the_glossary_by_digest(tmp_path):
+    glossary = json.loads((NARIN / "glossary.json").read_text(encoding="utf-8"))
+    draft_mod.write_inputs(tmp_path, "text", glossary, "draft-a.yaml")
+    # The stored glossary's keys come back in another order on each read; that is the same glossary.
+    reordered = [dict(reversed(list(e.items()))) for e in glossary]
+    draft_mod.check_inputs(tmp_path, "text", reordered, "draft-b.yaml")
+    changed = json.loads(json.dumps(glossary))
+    changed[0]["variants"][0]["id"] = "C_SOMEONE_ELSE"
+    with pytest.raises(SystemExit, match="glossary.json differ"):
+        draft_mod.check_inputs(tmp_path, "text", changed, "draft-b.yaml")
 
 
 def _narin_raw() -> dict:
@@ -352,6 +365,19 @@ def test_compare_marks_and_merge(tmp_path):
     assert case.draft and case.answer_key.questions[0].q == _narin_raw()["answer_key"]["questions"][0]["q"]
     assert case.answer_key.ending_ref == "P0007"
     assert result["case_digest"] == case_digest(d)
+
+
+@pytest.mark.parametrize("a_refs, b_refs, agreed", [
+    (["P1", "P2", "P3", "P4", "P5"], ["P1", "P2", "P3", "P6", "P7", "P8"], True),  # 3 shared of 5: mostly
+    (["P1", "P2", "P3", "P4", "P5"], ["P1", "P2", "P6", "P7", "P8"], False),  # 2 of 5: not
+    (["P1", "P2"], ["P2", "P3", "P4", "P5"], True),  # 1 of the smaller 2
+])
+def test_moments_agree_when_their_refs_mostly_overlap(a_refs, b_refs, agreed):
+    a = {"contract": {"required_moments": [{"id": "M1", "source_refs": a_refs, "description": "a"}]}, "answer_key": {}}
+    b = {"contract": {"required_moments": [{"id": "M1", "source_refs": b_refs, "description": "b"}]}, "answer_key": {}}
+    case, marks, _ = cmp.merge(a, b)
+    assert (marks["moment:M1"] == "agreed") is agreed
+    assert len(case["contract"]["required_moments"]) == (1 if agreed else 2)
 
 
 def test_compare_refuses_to_replace_a_case(tmp_path):

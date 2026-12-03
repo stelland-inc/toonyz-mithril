@@ -156,19 +156,37 @@ def refuse_overwrite(target: Path, force: bool, out_name: str = CASE_FILE) -> No
         raise SystemExit(f"{target / 'case.yaml'} already exists (it may be a PD's approved case); use --force to replace it")
 
 
+def check_inputs(target: Path, text: str, glossary: list[Any], out_name: str) -> None:
+    """For a draft beside an existing case, refuse a different text or glossary, before any model call.
+
+    The text must match byte for byte. The glossary is compared by ``glossary_digest``, as the eval matches runs: the
+    stored glossary's map keys come back in a different order on each read, so its JSON text isn't stable.
+    """
+    if out_name == CASE_FILE:
+        return
+    from app.core.rc3_source_version import glossary_digest
+
+    problems = []
+    if (target / "source.txt").exists() and (target / "source.txt").read_text(encoding="utf-8") != text:
+        problems.append("source.txt")
+    if (target / "glossary.json").exists():
+        stored = json.loads((target / "glossary.json").read_text(encoding="utf-8"))
+        if glossary_digest(stored) != glossary_digest(glossary):
+            problems.append("glossary.json")
+    if problems:
+        raise SystemExit(
+            f"{target}: {' and '.join(problems)} differ from this draft's input; "
+            "both drafts must come from the same text and glossary"
+        )
+
+
 def write_inputs(target: Path, text: str, glossary: list[Any], out_name: str) -> None:
-    """Write ``source.txt`` and ``glossary.json``. For a draft beside an existing case, refuse a different input."""
+    """Write ``source.txt`` and ``glossary.json``. Beside an existing case, the files already there are kept."""
+    check_inputs(target, text, glossary, out_name)
     files = {
         "source.txt": text,
         "glossary.json": json.dumps(glossary, ensure_ascii=False, indent=2) + "\n",
     }
-    if out_name != CASE_FILE:
-        for name, content in files.items():
-            path = target / name
-            if path.exists() and path.read_text(encoding="utf-8") != content:
-                raise SystemExit(
-                    f"{path} differs from this draft's input; both drafts must come from the same text and glossary"
-                )
     target.mkdir(parents=True, exist_ok=True)
     for name, content in files.items():
         if out_name == CASE_FILE or not (target / name).exists():
@@ -261,6 +279,7 @@ async def draft(
         if not isinstance(glossary, list):
             raise SystemExit(f"{glossary_file} must be a list of entities")
         split, exported_from = paragraph_split, None
+    check_inputs(out / case_id, text, glossary, out_name)  # before the model call
     paragraphs = split_paragraphs(text, split)
     if not paragraphs:
         raise SystemExit("the source has no text")

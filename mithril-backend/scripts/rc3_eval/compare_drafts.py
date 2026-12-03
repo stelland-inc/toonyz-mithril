@@ -6,7 +6,8 @@ Reads ``draft-a.yaml`` and ``draft-b.yaml`` (``draft_case.py --out-name``), writ
 items, A's wording where both have an item, still ``draft: true``) and ``compare.json`` with a mark per item:
 ``agreed``, ``only_a`` or ``only_b``. The marks only order the review; agreed items are reviewed too.
 
-- Moments agree when they cite the same refs.
+- Moments agree when they mostly cite the same refs: the shared refs are at least half of the smaller moment's.
+  On texts cut into many short paragraphs, two drafts of one moment rarely cite exactly the same ones.
 - Locked lines agree when they have the same ref, the same text (whitespace and Unicode form aside) and the same
   ``speaker_id``.
 - Questions agree when their refs overlap.
@@ -81,8 +82,11 @@ def _pair(
     return pairs, left
 
 
-def _same_refs(a: dict, b: dict) -> int:
-    return int(set(a.get("source_refs") or []) == set(b.get("source_refs") or []))
+def _mostly_same_refs(a: dict, b: dict) -> int:
+    """The number of shared refs when they are at least half of the smaller moment's refs, else 0."""
+    ra, rb = set(a.get("source_refs") or []), set(b.get("source_refs") or [])
+    shared = len(ra & rb)
+    return shared if ra and rb and shared * 2 >= min(len(ra), len(rb)) else 0
 
 
 def _overlap(a: dict, b: dict) -> int:
@@ -113,7 +117,7 @@ def merge(a: dict[str, Any], b: dict[str, Any]) -> tuple[dict[str, Any], dict[st
         return [(x, AGREED if y is not None else ONLY_A) for x, y in pairs] + [(y, ONLY_B) for y in only_b]
 
     moments = []
-    for item, mark in union(ca.get("required_moments") or [], cb.get("required_moments") or [], _same_refs):
+    for item, mark in union(ca.get("required_moments") or [], cb.get("required_moments") or [], _mostly_same_refs):
         moments.append({**item, "id": f"M{len(moments) + 1}"})
         marks[f"moment:{moments[-1]['id']}"] = mark
     lines = []

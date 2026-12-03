@@ -98,7 +98,7 @@ and the genres and briefs in use (Q9).
 
 5. **Two drafts and comparison** (W1, W2, S7).
    - `draft_case.py --out-name draft-a.yaml` writes beside the case, and doesn't need `--force` for that name.
-   - `compare_drafts.py <case_id>`: loads both drafts, matches items per S7 (moments and lines by refs, lines also by
+   - `compare_drafts.py <case_id>`: loads both drafts, matches items per S7 (moments by mostly shared refs, lines by ref,
      normalised text and `speaker_id`; questions by overlapping refs; ending by `ending_ref`), writes `case.yaml`
      (union of items, A's wording where matched, `draft: true`) and `compare.json` (`{item key: agreed | only_a |
      only_b}`).
