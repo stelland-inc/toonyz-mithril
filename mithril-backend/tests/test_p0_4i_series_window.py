@@ -1028,7 +1028,9 @@ def test_each_comparison_takes_the_value_just_read_for_its_project_before_any_us
 # not compare: it is on no series-checked route, so nothing is recorded where it runs, or it reads a value the store
 # compared already, or it is a check of its own on the same read.
 ELSEWHERE = {
-    ("api/routes/rc3_bible.py", "get_project_rooms"): "checks the owner of the series named by this same read",
+    ("api/routes/rc3_bible.py", "get_project_rooms"): "one read, on no series-checked route; lists only bindings made "
+                                                      "for this project (projectId filter), behind the Bible switch "
+                                                      "(noted under P0C-SW-1)",
     ("api/routes/rc3_world.py", "_view"): "the seriesId of the episode-order view, which episode_order compared",
     ("api/routes/rc3_world.py", "set_order"): "the seriesId of the episode-order view, which episode_order compared",
     ("api/routes/rc3_world.py", "_entity_view"): "the seriesId of the identity index, which entity_index compared",
@@ -1040,11 +1042,11 @@ ELSEWHERE = {
     ("services/rc3_blocking.py", "bible_rooms"): "on the blocking route, which records no series check: P0C-SW-1 "
                                                  "(registered at the Phase 0 close-out)",
     ("services/rc3_camera_shadow.py", "shadow_for_frame"): "a frame job: no route check is recorded in a job "
-                                                           "(SR-26 jobs residual, P0C-SW-1)",
+                                                           "(P0C-SW-2, registered at the Phase 0 close-out)",
     ("workers/handlers/rc3_direction_generation.py", "_bible_room_read"): "a direction job: no route check is "
-                                                                          "recorded in a job (P0C-SW-1)",
+                                                                          "recorded in a job (P0C-SW-2)",
     ("workers/handlers/rc3_script_generation.py", "_series_canon"): "a script job: no route check is recorded in a "
-                                                                    "job (P0C-SW-1)",
+                                                                    "job (P0C-SW-2)",
 }
 
 
