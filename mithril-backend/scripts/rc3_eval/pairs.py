@@ -24,7 +24,18 @@ later sitting's file may repeat earlier verdicts: unchanged ones are skipped, ch
 protocol that isn't committed or has changed, a file not from the page as drawn now, unknown or repeated pair IDs,
 a PD label not in the protocol's ``agreed_with``, and a second PD under the same protocol.
 
-The grading and agreement subcommands come in later steps of the plan.
+    python -m scripts.rc3_eval.pairs grading <run dir>...
+    python -m scripts.rc3_eval.pairs grading-import <grading-verdicts.json> --pd <label>
+
+``grading`` (G1, S13) samples the protocol's ``grading_sample`` questions from scored runs of approved cases, spread
+over cases and over the judge's grades (seeded), adds the sample (IDs and the judge's grade, no text) to
+``study/grading_sample.json``, one per protocol, and the page to ``.rc3_eval/pairs/grading.html``: the beats the answerer saw, the
+question and the key answer, and correct / partial / wrong. The judge's grade and answer are not on the page.
+``grading-import`` (G2) adds to ``study/grading.json``: question, run, the PD's grade, the judge's, PD label and
+protocol digest per grade. Like ``import``, it skips grades already in, refuses changed ones, and checks the file's
+token and the PD label.
+
+The agreement subcommand comes in a later step of the plan.
 
 No ``app`` imports at module level (``page`` imports them after the sandbox is prepared).
 """
@@ -38,6 +49,7 @@ import html
 import json
 import random
 import sys
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -50,6 +62,9 @@ PAIRS_PATH = study.STUDY_DIR / "pairs.json"
 VERDICTS_PATH = study.STUDY_DIR / "verdicts.json"
 NOTES_DIR = Path(__file__).resolve().parents[2] / ".rc3_eval" / "notes"
 CHOICES = ("a", "b", "none")
+GRADING_SAMPLE_PATH = study.STUDY_DIR / "grading_sample.json"
+GRADING_PATH = study.STUDY_DIR / "grading.json"
+GRADES = ("correct", "partial", "wrong")
 PAGES_DIR = Path(__file__).resolve().parents[2] / ".rc3_eval" / "pairs"
 Band = Literal["small", "medium", "large"]
 BANDS: tuple[Band, ...] = ("small", "medium", "large")
@@ -420,6 +435,278 @@ def cmd_import(args: argparse.Namespace) -> None:
     )
 
 
+# --- grading spot check (G1, G2, S13) -------------------------------------------------------------------------------
+
+
+def sample_questions(items: list[dict[str, Any]], size: int, seed: int) -> list[dict[str, Any]]:
+    """``size`` items spread over the judge's grades, then over cases, then over runs; the same seed gives the same.
+
+    Each item has ``case_id``, ``run_id``, ``question_id`` and the judge's ``grade``. The grades are taken in turn
+    (correct, partial, wrong), each time the item whose case and run have been picked least; a grade with nothing
+    left is skipped. Fewer than ``size`` come back only when there are fewer items.
+    """
+    rng = random.Random(seed)
+    pool = {g: [i for i in items if i["grade"] == g] for g in GRADES}
+    for g in GRADES:
+        pool[g].sort(key=lambda i: (i["case_id"], i["run_id"], i["question_id"]))
+        rng.shuffle(pool[g])
+    per_case: Counter[str] = Counter()
+    per_run: Counter[str] = Counter()
+    chosen: list[dict[str, Any]] = []
+    while len(chosen) < size and any(pool.values()):
+        for g in GRADES:
+            if not pool[g] or len(chosen) >= size:
+                continue
+            best = min(pool[g], key=lambda i: (per_case[i["case_id"]], per_run[i["run_id"]]))  # first wins ties
+            pool[g].remove(best)
+            per_case[best["case_id"]] += 1
+            per_run[best["run_id"]] += 1
+            chosen.append(best)
+    order = list(range(len(chosen)))
+    rng.shuffle(order)
+    return [{**chosen[i], "id": f"g-{n:02d}"} for n, i in enumerate(order, 1)]
+
+
+def grading_token(protocol_digest: str, seed: int, items: list[dict[str, Any]]) -> str:
+    """An opaque ID for one drawn sample: the protocol, the seed and each item's question, run and case, in order.
+
+    Item IDs alone (``g-01``…) are the same in every sample, so a sample drawn again (F1) would open with the old
+    grades and accept the old file; this doesn't. It reveals nothing about the runs.
+    """
+    h = hashlib.sha256(f"grading\0{protocol_digest}\0{seed}".encode())
+    for i in items:
+        h.update(f"\0{i['id']}\0{i['case_id']}\0{i['run_id']}\0{i['question_id']}".encode())
+    return h.hexdigest()[:16]
+
+
+def grading_page_html(entries: list[dict[str, Any]], token: str) -> str:
+    """``entries`` are ``{id, beats, question, key}`` of already-escaped HTML. Nothing of the judge's goes in."""
+    payload = json.dumps({"token": token, "grades": list(GRADES), "items": entries}, ensure_ascii=False)
+    return _GRADING_PAGE.replace("@@DATA@@", payload.replace("</", "<\\/"))
+
+
+def check_grading(
+    data: Any, sample: dict[str, Any], done: dict[str, dict[str, Any]]
+) -> tuple[list[dict[str, Any]], int]:
+    """The PD's grades as records joined to the sample's judge grades, and how many were already in. Nothing is
+    written; ``ValueError`` says what is wrong.
+
+    ``done`` maps item IDs to grades already imported under this protocol. The page downloads every grade so far, so
+    a later sitting's file repeats earlier ones: an unchanged grade is skipped, a changed one is refused.
+    """
+    items = {i["id"]: i for i in sample.get("items") or []}
+    if not isinstance(data, dict) or not isinstance(data.get("grades"), list):
+        raise ValueError("not a grading file from the grading page")
+    if data.get("token") != sample.get("token"):
+        raise ValueError("the file is not from the grading page of the sample as drawn now")
+    out, seen, changed, already = [], set(), [], 0
+    for g in data["grades"]:
+        gid = g.get("id") if isinstance(g, dict) else None
+        if gid not in items:
+            raise ValueError(f"unknown question {gid!r}")
+        if gid in seen:
+            raise ValueError(f"question {gid} appears twice in the file")
+        seen.add(gid)
+        if g.get("grade") not in GRADES:
+            raise ValueError(f"question {gid}: grade must be one of {', '.join(GRADES)}")
+        if gid in done:
+            if done[gid]["pd_grade"] != g["grade"]:
+                changed.append(gid)
+            else:
+                already += 1
+            continue
+        i = items[gid]
+        out.append({
+            "id": gid, "case_id": i["case_id"], "run_id": i["run_id"], "question_id": i["question_id"],
+            "pd_grade": g["grade"], "judge_grade": i["grade"],
+        })
+    if changed:
+        raise ValueError(
+            f"grade changed since it was imported for {', '.join(changed)}; nothing imported. "
+            "Decide with the PD which stands, then fix the file"
+        )
+    if not out and not already:
+        raise ValueError("the file holds no grades")
+    return out, already
+
+
+def load_grading_samples(path: Path | None = None) -> dict[str, Any]:
+    path = path or GRADING_SAMPLE_PATH
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"samples": []}
+
+
+def sample_for(samples: dict[str, Any], protocol_digest: str) -> dict[str, Any] | None:
+    """The sample drawn under this protocol; samples under earlier ones stay in the file for their grades (F1)."""
+    return next((x for x in samples["samples"] if x.get("protocol_digest") == protocol_digest), None)
+
+
+def _gradable(dirs: list[str]) -> list[dict[str, Any]]:
+    """Judge-graded questions of scored runs of approved cases, from run dirs whose inputs match the first's."""
+    loaded = [(Path(d).name, *noise_mod.load_run_dir(Path(d))) for d in dirs]
+    kept, left_out = noise_mod.keep_matching(loaded)
+    for name, differs in left_out:
+        _say(f"left out {name}: inputs differ in {', '.join(differs)}")
+    digests: dict[str, str] = {}
+    items = []
+    for _, results, _ in kept:
+        for run in results.get("runs") or []:
+            if (
+                run.get("status") != "scored" or run["draft"] or not run.get("case_digest") or not run.get("run_id")
+                or not run.get("script_digest")  # the page checks the script it shows is the one graded (J2)
+            ):
+                continue
+            if digests.setdefault(run["case_id"], run["case_digest"]) != run["case_digest"]:
+                continue
+            for q in run["scores"]["questions"]["questions"]:
+                if q.get("grade") in GRADES:
+                    items.append({
+                        "case_id": run["case_id"], "project_id": run["project_id"], "run_id": run["run_id"],
+                        "question_id": q["id"], "grade": q["grade"], "case_digest": run["case_digest"],
+                        "script_digest": run["script_digest"],
+                    })
+    return items
+
+
+async def cmd_grading(args: argparse.Namespace, sandbox: Any) -> None:
+    from scripts.rc3_eval import score
+    from scripts.rc3_eval.case import case_digest
+    from scripts.rc3_eval.rejudge import load_one
+
+    loaded = study.load_protocol()
+    committed, why = study.protocol_committed(loaded)
+    if not committed:
+        raise SystemExit(f"refusing to sample: the protocol {why} (S2)")
+    samples = load_grading_samples(GRADING_SAMPLE_PATH)
+    if sample_for(samples, loaded.digest):
+        raise SystemExit(f"a sample is already drawn under this protocol in {GRADING_SAMPLE_PATH}: one per protocol")
+    items = _gradable(args.run_dirs)
+    cases = {cid: load_one(cid) for cid in sorted({i["case_id"] for i in items})}
+    # A case edited since the run no longer shows the questions the judge graded (J4).
+    items = [
+        i for i in items
+        if cases[i["case_id"]][0] is not None and cases[i["case_id"]][0].directory
+        and case_digest(cases[i["case_id"]][0].directory) == i["case_digest"]
+    ]
+    sample = sample_questions(items, loaded.protocol.grading_sample, loaded.protocol.pairs.seed)
+    if len(sample) < loaded.protocol.grading_sample:
+        raise SystemExit(f"only {len(sample)} gradable questions; the protocol needs {loaded.protocol.grading_sample}")
+    runs = await _fetch_runs(
+        [{"runs": [{k: i[k] for k in ("run_id", "project_id", "script_digest")}]} for i in sample], sandbox
+    )
+    entries = []
+    for i in sample:
+        q = next(q for q in cases[i["case_id"]][0].answer_key.questions if q.id == i["question_id"])
+        beats = "".join(f"<p>{html.escape(line)}</p>" for line in score.beat_lines(runs[i["run_id"]]))
+        entries.append({"id": i["id"], "beats": beats, "question": html.escape(q.q), "key": html.escape(q.a)})
+    GRADING_SAMPLE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    keep = ("id", "case_id", "run_id", "question_id", "grade")
+    items = [{k: i[k] for k in keep} for i in sample]
+    seed = loaded.protocol.pairs.seed
+    token = grading_token(loaded.digest, seed, items)
+    samples["samples"].append({"protocol_digest": loaded.digest, "seed": seed, "token": token, "items": items})
+    GRADING_SAMPLE_PATH.write_text(json.dumps(samples, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    PAGES_DIR.mkdir(parents=True, exist_ok=True)
+    path = PAGES_DIR / "grading.html"
+    path.write_text(grading_page_html(entries, token), encoding="utf-8")
+    _say(f"wrote {GRADING_SAMPLE_PATH} and {path}: {len(entries)} questions over {len({i['case_id'] for i in sample})} cases")
+
+
+def cmd_grading_import(args: argparse.Namespace) -> None:
+    loaded = study.load_protocol()
+    committed, why = study.protocol_committed(loaded)
+    if not committed:
+        raise SystemExit(f"refusing to import: the protocol {why} (S2)")
+    if args.pd not in loaded.protocol.agreed_with:
+        raise SystemExit(
+            f"refusing to import: PD label {args.pd!r} is not in the protocol's agreed_with "
+            f"({', '.join(loaded.protocol.agreed_with)}) (S12)"
+        )
+    sample = sample_for(load_grading_samples(GRADING_SAMPLE_PATH), loaded.digest)
+    if sample is None:
+        raise SystemExit("refusing to import: no grading sample drawn under this protocol")
+    # Each grade carries its protocol digest; grades under an earlier protocol stay and are never reused (F1).
+    file = json.loads(GRADING_PATH.read_text(encoding="utf-8")) if GRADING_PATH.exists() else {"grades": []}
+    current = [g for g in file["grades"] if g.get("protocol_digest") == loaded.digest]
+    others = sorted({g["pd"] for g in current} - {args.pd})
+    if others:
+        raise SystemExit(
+            f"refusing to import: grades under this protocol are from PD {', '.join(others)}, not {args.pd!r}; "
+            "a second PD is a new protocol version (S12)"
+        )
+    try:
+        data = json.loads(Path(args.file).read_text(encoding="utf-8"))
+        new, already = check_grading(data, sample, {g["id"]: g for g in current})
+    except (OSError, json.JSONDecodeError, ValueError) as err:
+        raise SystemExit(f"refusing to import {args.file}: {err}") from None
+    if not new:
+        _say(f"nothing new: all {already} grades in the file are already imported")
+        return
+    records = [{**r, "pd": args.pd, "protocol_digest": loaded.digest} for r in new]
+    out = {"grades": [*file["grades"], *records]}
+    GRADING_PATH.parent.mkdir(parents=True, exist_ok=True)
+    GRADING_PATH.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    _say(
+        f"imported {len(new)} new grades ({already} already in); "
+        f"{len(current) + len(new)} of {len(sample['items'])} under this protocol in {GRADING_PATH}"
+    )
+
+
+_GRADING_PAGE = """<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>Grade the answers</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;margin:0 auto;padding:0 1rem 4rem;max-width:900px}
+header{position:sticky;top:0;background:#fff;border-bottom:1px solid #ccc;padding:.5rem 0;display:flex;gap:1rem;
+align-items:center}
+.item{border-bottom:2px solid #888;padding:1.5rem 0}
+.beats{border:1px solid #ccc;border-radius:6px;padding:.25rem 1rem;max-height:20rem;overflow:auto}
+.beats p{margin:.25rem 0}
+button.on{background:#333;color:#fff}button{margin-right:.5rem}
+</style></head><body>
+<header><strong>Grade the answers</strong><span id="count"></span><button id="dl">Download grades</button></header>
+<main id="items"></main>
+<script>
+const DATA = @@DATA@@;
+const KEY = 'grading-' + DATA.token;
+const state = JSON.parse(localStorage.getItem(KEY) || '{}');
+const count = () => {
+  document.getElementById('count').textContent =
+    DATA.items.filter(i => state[i.id]).length + ' of ' + DATA.items.length + ' done';
+};
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) k === 'html' ? (e.innerHTML = v) : e.setAttribute(k, v);
+  kids.forEach(k => e.append(k));
+  return e;
+};
+DATA.items.forEach((it, n) => {
+  const box = el('section', { class: 'item' }, el('h3', {}, 'Question ' + (n + 1)));
+  box.append(el('div', { class: 'beats', html: it.beats }));
+  box.append(el('p', { html: '<strong>Question:</strong> ' + it.question }));
+  box.append(el('p', { html: '<strong>Key answer:</strong> ' + it.key }));
+  box.append(el('p', {}, 'Does the script above show the key answer?'));
+  const row = el('div');
+  DATA.grades.forEach(g => {
+    const b = el('button', { type: 'button' }, g);
+    const paint = () => b.classList.toggle('on', state[it.id] === g);
+    b.onclick = () => { state[it.id] = g; localStorage.setItem(KEY, JSON.stringify(state)); count();
+      row.querySelectorAll('button').forEach(x => x.dispatchEvent(new Event('paint'))); };
+    b.addEventListener('paint', paint); paint();
+    row.append(b);
+  });
+  box.append(row);
+  document.getElementById('items').append(box);
+});
+document.getElementById('dl').onclick = () => {
+  const out = { token: DATA.token, grades: DATA.items.filter(i => state[i.id]).map(i => ({ id: i.id, grade: state[i.id] })) };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' }));
+  const a = el('a', { href: url, download: 'grading-verdicts.json' });
+  document.body.append(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+};
+count();
+</script></body></html>
+"""
+
+
 # --- page (B2, B3, S10) ---------------------------------------------------------------------------------------------
 
 
@@ -604,17 +891,26 @@ def main() -> None:
     page.add_argument("--batch", type=int, required=True)
     page.add_argument("--env-file")
     page.add_argument("--backend-url")
-    page.set_defaults(func=None)
+    page.set_defaults(func=None, run=cmd_page)
     imp = sub.add_parser("import", help="record the verdicts a PD downloaded")
     imp.add_argument("file")
     imp.add_argument("--pd", required=True, help="the PD's label from the protocol, not a name")
     imp.set_defaults(func=cmd_import)
+    gr = sub.add_parser("grading", help="sample questions and write the grading page")
+    gr.add_argument("run_dirs", nargs="+")
+    gr.add_argument("--env-file")
+    gr.add_argument("--backend-url")
+    gr.set_defaults(func=None, run=cmd_grading)
+    gi = sub.add_parser("grading-import", help="record the grades a PD downloaded")
+    gi.add_argument("file")
+    gi.add_argument("--pd", required=True)
+    gi.set_defaults(func=cmd_grading_import)
     args = parser.parse_args()
     if args.func is None:
         from scripts import _sandbox
 
         sandbox = _sandbox.prepare(args.env_file or _sandbox.DEFAULT_ENV_FILE, args.backend_url)
-        asyncio.run(cmd_page(args, sandbox))
+        asyncio.run(getattr(args, "run", cmd_page)(args, sandbox))
     else:
         args.func(args)
 

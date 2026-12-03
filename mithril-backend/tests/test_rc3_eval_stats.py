@@ -881,3 +881,128 @@ def test_import_refuses_an_uncommitted_protocol(tmp_path, monkeypatch) -> None:
     with pytest.raises(SystemExit, match="uncommitted"):
         pairs.cmd_import(args)
     assert not (tmp_path / "verdicts.json").exists()
+
+
+def _questions() -> list[dict]:
+    return [
+        {"case_id": f"c{c}", "run_id": f"r{c}{r}", "question_id": f"Q{q}", "grade": g}
+        for c in range(4) for r in range(2) for q, g in enumerate(["correct"] * 4 + ["partial"] * 2 + ["wrong"], 1)
+    ]
+
+
+def test_sample_spreads_over_grades_and_cases_and_follows_the_seed() -> None:
+    s = pairs.sample_questions(_questions(), 12, seed=3)
+    assert len(s) == 12 and len({i["id"] for i in s}) == 12
+    assert Counter(i["grade"] for i in s) == {"correct": 4, "partial": 4, "wrong": 4}
+    assert set(Counter(i["case_id"] for i in s).values()) == {3}
+    assert s == pairs.sample_questions(_questions(), 12, seed=3)
+    assert s != pairs.sample_questions(_questions(), 12, seed=4)
+
+
+def test_sample_skips_an_empty_grade_and_stops_when_short() -> None:
+    only = [i for i in _questions() if i["grade"] != "wrong"][:5]
+    s = pairs.sample_questions(only, 9, seed=1)
+    assert len(s) == 5 and "wrong" not in {i["grade"] for i in s}
+
+
+def _grading_sample(digest: str = "d1", runs: tuple[str, str] = ("r00", "r10")) -> dict:
+    items = [
+        {"id": "g-01", "case_id": "c0", "run_id": runs[0], "question_id": "Q1", "grade": "wrong"},
+        {"id": "g-02", "case_id": "c1", "run_id": runs[1], "question_id": "Q2", "grade": "correct"},
+    ]
+    return {"protocol_digest": digest, "seed": 1, "token": pairs.grading_token(digest, 1, items), "items": items}
+
+
+def test_grading_page_has_no_judge_grade_or_ids_and_check_joins_the_judge_grade() -> None:
+    sample = _grading_sample()
+    page = pairs.grading_page_html([{"id": i["id"], "beats": "<p>b</p>", "question": "q", "key": "k"}
+                                    for i in sample["items"]], sample["token"])
+    low = page.lower()
+    assert "r00" not in low and "wrong" in low  # the PD's own button is named wrong, nothing is tied to a run
+    data = json.loads(page.split("const DATA = ", 1)[1].split(";\n", 1)[0].replace("<\\/", "</"))
+    assert data["token"] == sample["token"] and all("grade" not in i for i in data["items"])
+    assert '<html lang="ko">' in page
+    token = sample["token"]
+    out, already = pairs.check_grading({"token": token, "grades": [{"id": "g-01", "grade": "partial"}]}, sample, {})
+    assert already == 0 and out == [{"id": "g-01", "case_id": "c0", "run_id": "r00", "question_id": "Q1",
+                                     "pd_grade": "partial", "judge_grade": "wrong"}]
+    for bad, why in [({"token": "x", "grades": []}, "not from the grading page"),
+                     ({"token": token, "grades": [{"id": "g-09", "grade": "wrong"}]}, "unknown"),
+                     ({"token": token, "grades": [{"id": "g-01", "grade": "wrong"}] * 2}, "twice"),
+                     ({"token": token, "grades": [{"id": "g-01", "grade": "fine"}]}, "grade must"),
+                     ({"token": token, "grades": []}, "no grades")]:
+        with pytest.raises(ValueError, match=why):
+            pairs.check_grading(bad, sample, {})
+
+
+def test_grading_token_differs_for_a_redrawn_sample_with_the_same_ids() -> None:
+    first, redrawn, new_protocol = _grading_sample(), _grading_sample(runs=("r01", "r11")), _grading_sample("d2")
+    assert len({first["token"], redrawn["token"], new_protocol["token"]}) == 3
+    with pytest.raises(ValueError, match="not from the grading page"):
+        pairs.check_grading({"token": first["token"], "grades": [{"id": "g-01", "grade": "wrong"}]}, redrawn, {})
+
+
+def test_check_grading_skips_unchanged_and_refuses_changed_grades() -> None:
+    sample = _grading_sample()
+    file = {"token": sample["token"], "grades": [{"id": "g-01", "grade": "wrong"}, {"id": "g-02", "grade": "correct"}]}
+    new, already = pairs.check_grading(file, sample, {"g-01": {"pd_grade": "wrong"}})
+    assert [g["id"] for g in new] == ["g-02"] and already == 1
+    with pytest.raises(ValueError, match="changed since.*g-01"):
+        pairs.check_grading(file, sample, {"g-01": {"pd_grade": "partial"}})
+
+
+def _grading_import_setup(tmp_path, monkeypatch):
+    import argparse
+    from types import SimpleNamespace
+
+    holder = {"digest": "d1"}
+    monkeypatch.setattr(pairs.study, "load_protocol", lambda: SimpleNamespace(
+        digest=holder["digest"], protocol=SimpleNamespace(agreed_with=["pd-1", "pd-2"])))
+    monkeypatch.setattr(pairs.study, "protocol_committed", lambda loaded: (True, ""))
+    monkeypatch.setattr(pairs, "GRADING_SAMPLE_PATH", tmp_path / "grading_sample.json")
+    monkeypatch.setattr(pairs, "GRADING_PATH", tmp_path / "grading.json")
+    (tmp_path / "grading_sample.json").write_text(json.dumps(
+        {"samples": [_grading_sample("d1"), _grading_sample("d2", runs=("r01", "r11"))]}), encoding="utf-8")
+    f = tmp_path / "g.json"
+
+    def write(*grades):
+        token = _grading_sample(holder["digest"], runs=("r00", "r10") if holder["digest"] == "d1" else ("r01", "r11"))
+        f.write_text(json.dumps({"token": token["token"], "grades": [{"id": i, "grade": g} for i, g in grades]}),
+                     encoding="utf-8")
+
+    return argparse.Namespace(file=str(f), pd="pd-1"), write, holder
+
+
+def test_grading_import_sittings_pd_label_and_a_new_protocol(tmp_path, monkeypatch) -> None:
+    args, write, holder = _grading_import_setup(tmp_path, monkeypatch)
+    write(("g-01", "wrong"))
+    pairs.cmd_grading_import(args)
+    write(("g-01", "wrong"), ("g-02", "partial"))  # sitting 2 repeats sitting 1
+    pairs.cmd_grading_import(args)
+    saved = json.loads((tmp_path / "grading.json").read_text())["grades"]
+    assert [(g["id"], g["pd"], g["protocol_digest"]) for g in saved] == [("g-01", "pd-1", "d1"), ("g-02", "pd-1", "d1")]
+    args.pd = "pd-2"
+    with pytest.raises(SystemExit, match="second PD"):
+        pairs.cmd_grading_import(args)
+    args.pd = "../x"
+    with pytest.raises(SystemExit, match="agreed_with"):
+        pairs.cmd_grading_import(args)
+    args.pd, holder["digest"] = "pd-1", "d2"  # F1: new protocol, its own sample, same item IDs
+    write(("g-01", "correct"))
+    pairs.cmd_grading_import(args)  # not "changed since": the d1 grade belongs to the old protocol
+    saved = json.loads((tmp_path / "grading.json").read_text())["grades"]
+    assert [(g["id"], g["pd_grade"], g["protocol_digest"]) for g in saved][-1] == ("g-01", "correct", "d2")
+    assert saved[0]["protocol_digest"] == "d1"  # the old grades keep their protocol
+
+
+def test_gradable_carries_the_script_digest_and_skips_runs_without_one(tmp_path) -> None:
+    def run(run_id, script_digest):
+        return {"status": "scored", "draft": False, "case_id": "c", "genre": "g", "project_id": "p", "repeat": 1,
+                "run_id": run_id, "case_digest": "cd", "script_digest": script_digest,
+                "scores": {"questions": {"questions": [{"id": "Q1", "grade": "correct"}]}}}
+    d = tmp_path / "run"
+    d.mkdir()
+    (d / "results.json").write_text(json.dumps({"inputs": {}, "runs": [run("a", "sa"), run("b", None)]}))
+    items = pairs._gradable([str(d)])
+    assert [(i["run_id"], i["script_digest"]) for i in items] == [("a", "sa")]
+    assert pairs.script_problems({"a": items[0]}, {"a": {"views": {"scriptDigest": "sa"}}}) == []
