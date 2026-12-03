@@ -60,6 +60,17 @@ IDENTITY_CONTINUITY_THRESHOLD = 0.68
 # Frames handed to the VLM per clip. 16 is what the #875 eval set is built at, so a
 # verdict in production sees the same clip coverage the model was ranked under.
 DEFAULT_INTENT_FRAMES = 16
+# Phase 0 P0-4k (SR-35): the most frames one intent evaluation may hand the VLM (twice the eval set's 16). The submit
+# route refuses more; the evaluator caps any count it is given, whoever wrote the job doc.
+MAX_INTENT_FRAMES = 32
+
+
+def _intent_frame_count(value: object) -> int:
+    """Phase 0 P0-4k (SR-35): the frame count an intent evaluation uses: a whole number from 1 to
+    ``MAX_INTENT_FRAMES``; a missing, zero or unreadable count is the default, a larger one the cap."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or value < 1:
+        return DEFAULT_INTENT_FRAMES
+    return int(min(value, MAX_INTENT_FRAMES))
 
 
 async def _identity_evaluator(payload: dict) -> dict:
@@ -168,7 +179,7 @@ async def _intent_evaluator(payload: dict) -> dict:
     video_url = payload.get("video_url")
     prose_label = payload.get("prose_label") or {}
     characters = payload.get("characters") or []
-    frame_count = int(payload.get("frame_count") or DEFAULT_INTENT_FRAMES)
+    frame_count = _intent_frame_count(payload.get("frame_count"))
 
     if not video_url:
         return {
@@ -329,6 +340,11 @@ async def process_gpu_eval(job_id: str) -> dict:
         await job_queue_service.update_job_status(job_id, JobStatus.CANCELLED, progress=0.0)
         return {"evaluator": evaluator_name, "source_job_id": source_job_id, "status": "cancelled"}
 
+    # Phase 0 P0-4k (SR-35): a verdict a person has reviewed is never replaced; checked before the GPU is spent and again
+    # just before the write (a review can land while the evaluator runs).
+    if source_job_id and await _reviewed(job_queue_service, source_job_id, evaluator_name):
+        return await _finish_without_verdict(job_id, evaluator_name, source_job_id, "reviewed")
+
     await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
 
     payload = job.gpu_eval_payload or {}
@@ -353,6 +369,10 @@ async def process_gpu_eval(job_id: str) -> dict:
         "gpu_eval_job_id": job_id,
     }
 
+    if source_job_id and await _reviewed(job_queue_service, source_job_id, evaluator_name):
+        logger.info(f"[GPU-EVAL] job {job_id}: source job {source_job_id} was reviewed meanwhile; verdict discarded")
+        return await _finish_without_verdict(job_id, evaluator_name, source_job_id, "reviewed")
+
     if source_job_id:
         await job_queue_service.write_judge_verdict(source_job_id, evaluator_name, verdict_doc)
         logger.info(
@@ -364,6 +384,12 @@ async def process_gpu_eval(job_id: str) -> dict:
     await job_queue_service.update_gpu_eval_job(job_id, status=JobStatus.COMPLETED, verdict=verdict_doc)
 
     return {"evaluator": evaluator_name, "source_job_id": source_job_id, "verdict": verdict_doc}
+
+
+async def _reviewed(job_queue_service, source_job_id: str, evaluator: str) -> bool:
+    """Phase 0 P0-4k (SR-35): whether the source job's verdict for ``evaluator`` has a human review (#682), which joins
+    to the one verdict doc by (job, gate); replacing that verdict would move the decision onto one nobody judged."""
+    return bool(await job_queue_service.get_human_review(source_job_id, evaluator))
 
 
 async def _cancellation_requested(job_queue_service, job_id: str) -> bool:

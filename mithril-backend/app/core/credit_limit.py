@@ -4,6 +4,7 @@ Pure: no Firestore, no settings, no provider calls. Callers load ``user_credits/
 admin flag, then ask ``check``. The backend works in USD; credits are a frontend display rate.
 """
 
+import math
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -120,7 +121,10 @@ def check(
     balance = remaining_usd(doc)
     if balance is None:
         return SpendDecision(False, "no_credits", None, estimate, committed)
-    # Round to the cent-tenth so float noise never refuses an exact fit.
-    if round(balance - committed - estimate, 6) < 0:
+    # Round to the cent-tenth so float noise never refuses an exact fit. Phase 0 P0-4k (SR-34): a margin that is not a
+    # finite number (a not-a-number total or grant stored before the booking guard) is refused, never let through by a
+    # comparison that is false for it.
+    margin = balance - committed - estimate
+    if not math.isfinite(margin) or round(margin, 6) < 0:
         return SpendDecision(False, "balance_too_low", balance, estimate, committed)
     return SpendDecision(True, None, balance, estimate, committed)
