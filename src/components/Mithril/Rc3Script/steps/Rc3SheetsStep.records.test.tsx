@@ -3,7 +3,7 @@
 import fs from 'fs';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { translate } from '@/lib/i18n';
 import { installFakeIntersectionObserver } from '../components/fakeIntersectionObserver';
@@ -274,5 +274,36 @@ describe('the cast side by side (S3-207, G-03), on the same switch', () => {
     expect(screen.getByTestId('step3-cast-state').textContent).toBe(t('rc3_s3cast_none_alike'));
     const firstPerson = screen.getAllByTestId('step3-person')[0];
     expect(cast.compareDocumentPosition(firstPerson) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('S207-R-L3: after an answer is taken, the page reads the cast again, though no record changed shape', async () => {
+    const question = {
+      name: '하윤', type: 'CHARACTER', role: 'main', from: 'glossary',
+      ids: [{ id: 'C_HAYUN_2', ageCategory: 'teenager', why: 'SAME_ID_OTHER_NAME', candidates: [{ recordKey: 'chr_hayun', stateKey: 'st_now', why: 'same_name' }] }],
+    };
+    let answered = false;
+    fetchMock.mockImplementation(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const address = String(url);
+      if (address.includes('rc3-step3-records/answer') && init?.method === 'POST') {
+        answered = true;
+        return new Response(JSON.stringify({ outcome: 'written' }), { status: 200 });
+      }
+      if (address.includes('rc3-step3-records/cast')) return new Response(JSON.stringify({ scenes: [] }), { status: 200 });
+      if (address.includes('rc3-step3-records')) {
+        return new Response(
+          JSON.stringify({ records: [HAYUN], more: false, questions: answered ? [] : [question], available: { read: true, change: true, approve: true, answer: true } }),
+          { status: 200 }
+        );
+      }
+      return new Response('{}', { status: 200 });
+    });
+    show(serverConfig(false, true));
+    const panel = await screen.findByTestId('step3-questions');
+    await waitFor(() => expect(castReads()).toHaveLength(1));
+    act(() => {
+      within(panel).getByRole('button', { name: t('rc3_s3rec_q_yes') }).click();
+    });
+    await waitFor(() => expect(answered).toBe(true));
+    await waitFor(() => expect(castReads()).toHaveLength(2));
   });
 });

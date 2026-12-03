@@ -66,6 +66,23 @@ describe('useRc3Step3Cast', () => {
     expect(result.current.loading).toBe(false);
   });
 
+  it('an older answer arriving first neither shows its scenes nor ends the loading of the latest read', async () => {
+    const { pending } = heldFetch();
+    const { result, rerender } = renderHook(({ refresh }) => useRc3Step3Cast('proj1', 'runA', true, refresh), {
+      initialProps: { refresh: 'one' },
+    });
+    await waitFor(() => expect(pending).toHaveLength(1));
+    rerender({ refresh: 'two' });
+    await waitFor(() => expect(pending).toHaveLength(2));
+    await act(async () => pending[0].resolve([sceneOf('OLD')]));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+    expect(result.current.scenes).toBeNull();
+    expect(result.current.loading).toBe(true);
+    await act(async () => pending[1].resolve([sceneOf('NEW')]));
+    await waitFor(() => expect(result.current.scenes).toEqual([sceneOf('NEW')]));
+    expect(result.current.loading).toBe(false);
+  });
+
   it('switched off while a read is on its way: its answer is dropped', async () => {
     const { pending } = heldFetch();
     const { result, rerender } = renderHook(({ on }) => useRc3Step3Cast('proj1', 'runA', on, 'k'), {
