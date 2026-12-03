@@ -61,11 +61,11 @@ B2_LINES = {
                 "those characters who is in the scene is in in_frame with their face visible, so never put one of them in the "
                 "foreground facing what the camera faces (that is a back view). Everyone else present who acts in the shot or "
                 "witnesses its high-salience event stays in in_frame with a performance, seen from behind, at the side or in "
-                "part; never take someone out of in_frame or performances to meet faces_seen. A reaction to a high-salience "
-                "event is written in that event's shot; when the face cannot be seen there, the next shot also shows that "
-                "face. Never leave a reaction out because it cannot be seen.",
+                "part; never take someone out of in_frame or performances to meet faces_seen. A reaction (reacts_to) to a "
+                "high-salience event is written in that event's shot; when the face cannot be seen there, the next shot also "
+                "shows that face. Never leave a reaction out because it cannot be seen.",
 }
-B2_TEXT_SHA256 = "475c1e8f809287def7774f5b3edf3031b1c89543219595172cf9e6e8b87ac2d0"
+B2_TEXT_SHA256 = "6d91455bb5301156aa01354dd572584e0b2f368312f943c1f8280569cec42dcc"
 FLAGS = list(itertools.product([False, True], repeat=8))
 # prompts.lock.json on the base 86179f24a (review SC2-R-L3: compared entry by entry, so a later template elsewhere does
 # not fail this test).
@@ -153,10 +153,10 @@ def test_the_rules_use_the_reply_s_own_words_and_invent_no_field():
     for verb in ("turn", "stand", "move", "enter", "cross", "exit", "open", "hug", "push", "hand_over", "reblock"):
         assert verb in event["verb"]["enum"] and verb in text, verb
     assert {"to", "target"} <= set(event) and {"in_frame", "camera"} <= set(shot)
-    assert all(word in text for word in ("in_frame", "performances", "toward", "faces_seen", "initial_state", "room_context"))
-    # SC-2b: ANALYSIS-P1.md section 5's b2 Faces line, taken word for word, no longer names reacts_to (b1 did); recorded
-    # as SC2B-D1 in docs/audit/sc2b-2026-12-03/05-deferred.md, not changed here.
-    assert "reacts_to" not in text
+    assert all(word in text for word in ("reacts_to", "in_frame", "performances", "toward", "faces_seen", "initial_state",
+                                         "room_context"))
+    # SC-2b (SC2B-D1, coordinator decision): the b2 Faces line names reacts_to, as b1 did.
+    assert "A reaction (reacts_to) to a high-salience event" in text
     assert "Never leave a reaction out" in text and "Never invent a distance" in text
 
 
