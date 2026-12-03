@@ -218,5 +218,8 @@ def test_the_staging_prompt_rules_are_only_the_v4_blocking_variants():
     assert sorted(name for name in dir(prompts) if "BLOCKING" in name.upper()) == [
         "BLOCKING_STAGING_PROMPTS", "RC3_BLOCKING_TEXT", "_blocking_variant"]
     ids = sorted(template.id for template in ALL_PROMPT_TEMPLATES if "blocking" in template.id)
-    assert ids == sorted(f"{base}_blocking" for base in prompts.CONSTRAINED_V4_STAGING_PROMPTS.values() for base in [base.id])
-    assert len(ids) == 20
+    # E-04 (S3-206): each also has its Step 3 variant (``*_blocking_step3``: the same rules with the APPROVED OUTFITS
+    # block after them), picked only on that same path, and only for a payload carrying approved outfits.
+    blocking = sorted(f"{base}_blocking" for base in prompts.CONSTRAINED_V4_STAGING_PROMPTS.values() for base in [base.id])
+    assert ids == sorted([*blocking, *(f"{b}_step3" for b in blocking)])
+    assert len(blocking) == 20

@@ -131,13 +131,25 @@
     "hash": "e842a8952e9b",
     "version": "v2"
   },
+  "rc3_direction_step3": {
+    "hash": "e886b63c37ac",
+    "version": "v2.step3-v1"
+  },
   "rc3_direction_budget": {
     "hash": "0557cc584e93",
     "version": "v1"
   },
+  "rc3_direction_budget_step3": {
+    "hash": "b5f1ee5e7783",
+    "version": "v1.step3-v1"
+  },
   "rc3_direction_budget_source": {
     "hash": "9ec630828552",
     "version": "v1.source-v2"
+  },
+  "rc3_direction_budget_source_step3": {
+    "hash": "a5026ae3e4d8",
+    "version": "v1.source-v2.step3-v1"
   },
   "rc3_direction_editor": {
     "hash": "a5d1025bdd45",
@@ -151,21 +163,41 @@
     "hash": "7c2fd38c2f00",
     "version": "v1"
   },
+  "rc3_direction_one_framing_step3": {
+    "hash": "cb1be221265b",
+    "version": "v1.step3-v1"
+  },
   "rc3_direction_one_framing_budget": {
     "hash": "4b6f8a208634",
     "version": "v1"
+  },
+  "rc3_direction_one_framing_budget_step3": {
+    "hash": "bc38d31c0ae4",
+    "version": "v1.step3-v1"
   },
   "rc3_direction_one_framing_budget_source": {
     "hash": "d351ed784571",
     "version": "v1.source-v2"
   },
+  "rc3_direction_one_framing_budget_source_step3": {
+    "hash": "a7da00e98cff",
+    "version": "v1.source-v2.step3-v1"
+  },
   "rc3_direction_one_framing_source": {
     "hash": "07abc2abc2af",
     "version": "v1.source-v2"
   },
+  "rc3_direction_one_framing_source_step3": {
+    "hash": "007791a9d8b4",
+    "version": "v1.source-v2.step3-v1"
+  },
   "rc3_direction_reading": {
     "hash": "601eeb59326b",
     "version": "v3"
+  },
+  "rc3_direction_reading_step3": {
+    "hash": "4010cc5ccef1",
+    "version": "v3.step3-v1"
   },
   "rc3_eval_answer": {
     "hash": "6e63aa5fa45e",
@@ -183,9 +215,17 @@
     "hash": "905c814cd4f0",
     "version": "v3.source-v2"
   },
+  "rc3_direction_reading_source_step3": {
+    "hash": "75ed6683cf1b",
+    "version": "v3.source-v2.step3-v1"
+  },
   "rc3_direction_source": {
     "hash": "3ca99693fb3d",
     "version": "v2.source-v2"
+  },
+  "rc3_direction_source_step3": {
+    "hash": "cada63f54f7b",
+    "version": "v2.source-v2.step3-v1"
   },
   "rc3_identity_crop": {
     "hash": "da005aecf5ba",
@@ -239,6 +279,14 @@
     "hash": "0cd9b1476208",
     "version": "v4.2-b1"
   },
+  "rc3_staging_constrained_v4_blocking_step3": {
+    "hash": "eef11e6e0d83",
+    "version": "v4.2-b1.step3-v1"
+  },
+  "rc3_staging_constrained_v4_step3": {
+    "hash": "88b83a4f9b9f",
+    "version": "v4.2.step3-v1"
+  },
   "rc3_staging_performance": {
     "hash": "e3c6dd48feba",
     "version": "v1"
@@ -254,6 +302,14 @@
   "rc3_staging_performance_constrained_v4_blocking": {
     "hash": "acd1753c60d9",
     "version": "v4.2-b1"
+  },
+  "rc3_staging_performance_constrained_v4_blocking_step3": {
+    "hash": "58e5422bf7d0",
+    "version": "v4.2-b1.step3-v1"
+  },
+  "rc3_staging_performance_constrained_v4_step3": {
+    "hash": "47da27124ddf",
+    "version": "v4.2.step3-v1"
   },
   "rc3_staging_performance_expression": {
     "hash": "d3fa4b3f022f",
@@ -271,6 +327,14 @@
     "hash": "94f92286f051",
     "version": "v4.2-b1"
   },
+  "rc3_staging_performance_expression_constrained_v4_blocking_step3": {
+    "hash": "b27b1034e1d8",
+    "version": "v4.2-b1.step3-v1"
+  },
+  "rc3_staging_performance_expression_constrained_v4_step3": {
+    "hash": "aefc059762a0",
+    "version": "v4.2.step3-v1"
+  },
   "rc3_staging_performance_transitions": {
     "hash": "b703038da756",
     "version": "v1"
@@ -286,6 +350,14 @@
   "rc3_staging_performance_transitions_constrained_v4_blocking": {
     "hash": "ac0d3e1e6103",
     "version": "v4.2-b1"
+  },
+  "rc3_staging_performance_transitions_constrained_v4_blocking_step3": {
+    "hash": "0b1b466fa432",
+    "version": "v4.2-b1.step3-v1"
+  },
+  "rc3_staging_performance_transitions_constrained_v4_step3": {
+    "hash": "eeb77c6dbb47",
+    "version": "v4.2.step3-v1"
   },
   "rc3_staging_performance_transitions_expression": {
     "hash": "4f9359902215",
@@ -303,6 +375,14 @@
     "hash": "c3412fa0dffe",
     "version": "v4.2-b1"
   },
+  "rc3_staging_performance_transitions_expression_constrained_v4_blocking_step3": {
+    "hash": "24a993fcb61c",
+    "version": "v4.2-b1.step3-v1"
+  },
+  "rc3_staging_performance_transitions_expression_constrained_v4_step3": {
+    "hash": "37c0ea8c270b",
+    "version": "v4.2.step3-v1"
+  },
   "rc3_staging_performance_transitions_voice": {
     "hash": "54cce6ce5a35",
     "version": "v1"
@@ -318,6 +398,14 @@
   "rc3_staging_performance_transitions_voice_constrained_v4_blocking": {
     "hash": "40e8a6aab495",
     "version": "v4.2-b1"
+  },
+  "rc3_staging_performance_transitions_voice_constrained_v4_blocking_step3": {
+    "hash": "1bb4d8c65560",
+    "version": "v4.2-b1.step3-v1"
+  },
+  "rc3_staging_performance_transitions_voice_constrained_v4_step3": {
+    "hash": "7521b549d376",
+    "version": "v4.2.step3-v1"
   },
   "rc3_staging_performance_transitions_voice_expression": {
     "hash": "cc3013c9ac93",
@@ -335,6 +423,14 @@
     "hash": "5eb9e599a419",
     "version": "v4.2-b1"
   },
+  "rc3_staging_performance_transitions_voice_expression_constrained_v4_blocking_step3": {
+    "hash": "4db6a8b3efd4",
+    "version": "v4.2-b1.step3-v1"
+  },
+  "rc3_staging_performance_transitions_voice_expression_constrained_v4_step3": {
+    "hash": "8ccccdf8071f",
+    "version": "v4.2.step3-v1"
+  },
   "rc3_staging_performance_transitions_voice_world": {
     "hash": "55734a31d119",
     "version": "v1"
@@ -350,6 +446,14 @@
   "rc3_staging_performance_transitions_voice_world_constrained_v4_blocking": {
     "hash": "e444c175e3d8",
     "version": "v4.2-b1"
+  },
+  "rc3_staging_performance_transitions_voice_world_constrained_v4_blocking_step3": {
+    "hash": "d5c261cccbdd",
+    "version": "v4.2-b1.step3-v1"
+  },
+  "rc3_staging_performance_transitions_voice_world_constrained_v4_step3": {
+    "hash": "9f1e75c1b401",
+    "version": "v4.2.step3-v1"
   },
   "rc3_staging_performance_transitions_voice_world_expression": {
     "hash": "96342de16392",
@@ -367,6 +471,14 @@
     "hash": "1740590e2a3c",
     "version": "v4.2-b1"
   },
+  "rc3_staging_performance_transitions_voice_world_expression_constrained_v4_blocking_step3": {
+    "hash": "dcdc8b2b3986",
+    "version": "v4.2-b1.step3-v1"
+  },
+  "rc3_staging_performance_transitions_voice_world_expression_constrained_v4_step3": {
+    "hash": "91b05a321660",
+    "version": "v4.2.step3-v1"
+  },
   "rc3_staging_performance_transitions_world": {
     "hash": "e31de653fc8e",
     "version": "v1"
@@ -382,6 +494,14 @@
   "rc3_staging_performance_transitions_world_constrained_v4_blocking": {
     "hash": "f464a34f7161",
     "version": "v4.2-b1"
+  },
+  "rc3_staging_performance_transitions_world_constrained_v4_blocking_step3": {
+    "hash": "2249abc18b59",
+    "version": "v4.2-b1.step3-v1"
+  },
+  "rc3_staging_performance_transitions_world_constrained_v4_step3": {
+    "hash": "c15b0f4a5dda",
+    "version": "v4.2.step3-v1"
   },
   "rc3_staging_performance_transitions_world_expression": {
     "hash": "967c87a90616",
@@ -399,6 +519,14 @@
     "hash": "180956b05879",
     "version": "v4.2-b1"
   },
+  "rc3_staging_performance_transitions_world_expression_constrained_v4_blocking_step3": {
+    "hash": "94093e883ca7",
+    "version": "v4.2-b1.step3-v1"
+  },
+  "rc3_staging_performance_transitions_world_expression_constrained_v4_step3": {
+    "hash": "68955e3ed1d2",
+    "version": "v4.2.step3-v1"
+  },
   "rc3_staging_performance_voice": {
     "hash": "728aadae998b",
     "version": "v1"
@@ -414,6 +542,14 @@
   "rc3_staging_performance_voice_constrained_v4_blocking": {
     "hash": "bd466404229f",
     "version": "v4.2-b1"
+  },
+  "rc3_staging_performance_voice_constrained_v4_blocking_step3": {
+    "hash": "1d875fbe9f23",
+    "version": "v4.2-b1.step3-v1"
+  },
+  "rc3_staging_performance_voice_constrained_v4_step3": {
+    "hash": "d4a5d7626dca",
+    "version": "v4.2.step3-v1"
   },
   "rc3_staging_performance_voice_expression": {
     "hash": "d792232e2879",
@@ -431,6 +567,14 @@
     "hash": "f8b91bcb3228",
     "version": "v4.2-b1"
   },
+  "rc3_staging_performance_voice_expression_constrained_v4_blocking_step3": {
+    "hash": "b4cd8eafb588",
+    "version": "v4.2-b1.step3-v1"
+  },
+  "rc3_staging_performance_voice_expression_constrained_v4_step3": {
+    "hash": "047d53ade947",
+    "version": "v4.2.step3-v1"
+  },
   "rc3_staging_performance_voice_world": {
     "hash": "da05d899e01d",
     "version": "v1"
@@ -446,6 +590,14 @@
   "rc3_staging_performance_voice_world_constrained_v4_blocking": {
     "hash": "e9c3ee78a43a",
     "version": "v4.2-b1"
+  },
+  "rc3_staging_performance_voice_world_constrained_v4_blocking_step3": {
+    "hash": "8ecb508d10ef",
+    "version": "v4.2-b1.step3-v1"
+  },
+  "rc3_staging_performance_voice_world_constrained_v4_step3": {
+    "hash": "2011c63ac659",
+    "version": "v4.2.step3-v1"
   },
   "rc3_staging_performance_voice_world_expression": {
     "hash": "2220dec75736",
@@ -463,6 +615,14 @@
     "hash": "e2d6ec9bec37",
     "version": "v4.2-b1"
   },
+  "rc3_staging_performance_voice_world_expression_constrained_v4_blocking_step3": {
+    "hash": "29610659334d",
+    "version": "v4.2-b1.step3-v1"
+  },
+  "rc3_staging_performance_voice_world_expression_constrained_v4_step3": {
+    "hash": "6b7b17ce2e5d",
+    "version": "v4.2.step3-v1"
+  },
   "rc3_staging_performance_world": {
     "hash": "a5e7780e437f",
     "version": "v1"
@@ -478,6 +638,14 @@
   "rc3_staging_performance_world_constrained_v4_blocking": {
     "hash": "ee691971f0a8",
     "version": "v4.2-b1"
+  },
+  "rc3_staging_performance_world_constrained_v4_blocking_step3": {
+    "hash": "e504cceca5f5",
+    "version": "v4.2-b1.step3-v1"
+  },
+  "rc3_staging_performance_world_constrained_v4_step3": {
+    "hash": "e94e6526ad47",
+    "version": "v4.2.step3-v1"
   },
   "rc3_staging_performance_world_expression": {
     "hash": "0d1a5dbdbc82",
@@ -495,6 +663,14 @@
     "hash": "9857579c24c4",
     "version": "v4.2-b1"
   },
+  "rc3_staging_performance_world_expression_constrained_v4_blocking_step3": {
+    "hash": "dd350dd4f678",
+    "version": "v4.2-b1.step3-v1"
+  },
+  "rc3_staging_performance_world_expression_constrained_v4_step3": {
+    "hash": "479a55872927",
+    "version": "v4.2.step3-v1"
+  },
   "rc3_staging_transitions": {
     "hash": "db0ef2fc07af",
     "version": "v1"
@@ -510,6 +686,14 @@
   "rc3_staging_transitions_constrained_v4_blocking": {
     "hash": "437b441f93a1",
     "version": "v4.2-b1"
+  },
+  "rc3_staging_transitions_constrained_v4_blocking_step3": {
+    "hash": "0153a941753a",
+    "version": "v4.2-b1.step3-v1"
+  },
+  "rc3_staging_transitions_constrained_v4_step3": {
+    "hash": "cb418357d5d8",
+    "version": "v4.2.step3-v1"
   },
   "rc3_staging_transitions_world": {
     "hash": "984bfe36f3d3",
@@ -527,6 +711,14 @@
     "hash": "77539d422989",
     "version": "v4.2-b1"
   },
+  "rc3_staging_transitions_world_constrained_v4_blocking_step3": {
+    "hash": "e239299fb4dd",
+    "version": "v4.2-b1.step3-v1"
+  },
+  "rc3_staging_transitions_world_constrained_v4_step3": {
+    "hash": "b3d483d06ced",
+    "version": "v4.2.step3-v1"
+  },
   "rc3_staging_world": {
     "hash": "78f55b0a7890",
     "version": "v1"
@@ -543,6 +735,14 @@
     "hash": "707c96fe7c0c",
     "version": "v4.2-b1"
   },
+  "rc3_staging_world_constrained_v4_blocking_step3": {
+    "hash": "9649e0aee972",
+    "version": "v4.2-b1.step3-v1"
+  },
+  "rc3_staging_world_constrained_v4_step3": {
+    "hash": "1c43f59a9c7f",
+    "version": "v4.2.step3-v1"
+  },
   "rc3_story_understanding": {
     "hash": "8dd3b710e8b6",
     "version": "v8"
@@ -555,9 +755,17 @@
     "hash": "9dc4557c6e36",
     "version": "v2"
   },
+  "rc3_storyboard_step3": {
+    "hash": "e9bce7cd3464",
+    "version": "v2.step3-v1"
+  },
   "rc3_storyboard_room": {
     "hash": "7a1fa3c918a5",
     "version": "v1"
+  },
+  "rc3_storyboard_room_step3": {
+    "hash": "a53779cefd31",
+    "version": "v1.step3-v1"
   },
   "rc3_video_request": {
     "hash": "6feecf335be6",

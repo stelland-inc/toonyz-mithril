@@ -112,6 +112,9 @@ def _ended_by_walk(result: dict[str, Any]) -> frozenset[tuple[Any, Any]]:
 
     return frozenset(parts((result.get("reader") or {}).get("entry")) - parts(result.get("effectiveExit")))
 
+# E-04 (S3-206): the staging payload field of the scene's approved outfits (``rc3_step3_planning.STAGING_FIELD``).
+STEP3_OUTFITS_FIELD = "approved_outfits"
+
 _SHOT_FIELDS = (
     "shot_id", "primary_beat_ids", "composition", "camera_movement", "focus",
     "entry_state", "exit_state", "acting", "asset_ids",
@@ -173,13 +176,16 @@ def staging_payload(
     extras: dict[str, Any] | None = None,
     constrained: dict[str, Any] | None = None,
     faces: dict[str, list[str]] | None = None,
+    outfits: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The user JSON for one scene's staging call. ``with_time`` (W0) adds the script's
     ``time_context``, so ``look`` follows the script instead of a guess. ``constrained`` (RC4 D6) is
     ``{room_context, initial_state}``: it replaces ``previous_state``. ``faces`` (SC-2, E12; the blocking prompt
     rules): ``{shot_id: [character ids]}``, sent as ``faces_seen`` after the shot's own fields, on the shots that name
     some faces of the scene's own characters only (``_wanted_faces``: filtered, deduplicated, capped at the cast size);
-    None or empty leaves every shot exactly as it was."""
+    None or empty leaves every shot exactly as it was. ``outfits`` (E-04, S3-206; ``rc3_step3_planning_enabled``): the
+    scene's approved outfits from the Step 3 package (``rc3_step3_planning.outfits_block``), sent last as
+    ``approved_outfits``; None or empty adds nothing."""
     beats = scene.get("beats") or []
     used = {scene.get("location_ref")}
     for beat in beats:
@@ -224,6 +230,8 @@ def staging_payload(
         payload.pop("previous_state", None)
         payload["room_context"] = constrained.get("room_context")
         payload["initial_state"] = constrained.get("initial_state")
+    if outfits:
+        payload[STEP3_OUTFITS_FIELD] = copy.deepcopy(outfits)
     return payload
 
 
@@ -246,12 +254,17 @@ async def stage_scenes(
     v4: V4Staging | None = None,
     door_model_v2: bool = False,
     faces: dict[str, list[str]] | None = None,
+    outfits: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """``{scene_id: {graph, violations, repaired, error, model}}`` for every scene with shots.
 
     ``faces`` (SC-2, E12; ``rc3_blocking_prompt_enabled``, off by default): ``{shot_id: [character ids]}``, sent as
     ``faces_seen`` on those shots of the v4 path's payloads, first attempt and repair alike. Ignored off the v4 path,
     whose templates carry no BLOCKING rules to read it.
+
+    ``outfits`` (E-04, S3-206; ``rc3_step3_planning_enabled``, off by default): ``{scene_id: [approved outfits]}`` from
+    the Step 3 package, sent as ``approved_outfits`` on that scene's v4 payloads, first attempt and repair alike. Ignored
+    off the v4 path, as ``faces``; a scene it does not name gets nothing.
 
     ``opening_state`` (W0) is the first scene's ``previous_state``: the previous episode's end
     state with its approved facts, as RC3 01 receives it. ``None`` keeps the empty start.
@@ -414,6 +427,7 @@ async def stage_scenes(
                          constrained_for(scene, previous, last_scene, (info or {}).get("timeline") or "main")
                          if constrained_for else None),
             faces=faces if v4 is not None else None,
+            outfits=(outfits or {}).get(scene_id) if v4 is not None else None,
         )
         entry: dict[str, Any] = {
             "graph": None, "violations": [], "repaired": False, "error": None, "model": model,

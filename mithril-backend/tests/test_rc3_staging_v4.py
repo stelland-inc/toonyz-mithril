@@ -138,9 +138,19 @@ CORRECTION_TEMPLATES = {"rc3_correction_label", "rc3_rule_draft"}
 EVAL_TEMPLATES = {"rc3_eval_case_draft", "rc3_eval_answer", "rc3_eval_grade"}
 # SC-2 / E-01 (owner decision E12, 2026-12-03; from 3153c3bf): the BLOCKING rules on each v4 template, off everywhere.
 SC2_BLOCKING_TEMPLATES = {f"{b.id}_constrained_v4_blocking" for b in BASES}
+# E-04 (S3-206; CD-61): the Step 3 package's block on each 03 template (with and without E-02's source block), each v4
+# staging template (with and without SC-2's blocking rules) and both 05 templates; off everywhere.
+_E04_03 = ("rc3_direction", "rc3_direction_one_framing", "rc3_direction_budget", "rc3_direction_one_framing_budget",
+           "rc3_direction_reading")
+E04_STEP3_TEMPLATES = (
+    {f"{t}_step3" for t in _E04_03} | {f"{t}_source_step3" for t in _E04_03}
+    | {f"{b.id}_constrained_v4_step3" for b in BASES} | {f"{b.id}_constrained_v4_blocking_step3" for b in BASES}
+    | {"rc3_storyboard_step3", "rc3_storyboard_room_step3"}
+)
 LATER_TEMPLATES = (
     W1_ROOM_TEMPLATES | RC3_01_TEMPLATES | SANDBOX_MERGE_TEMPLATES | STEP4_TEMPLATES | E02_TEMPLATES
     | SEMANTIC_REVIEW_TEMPLATES | SHEET_EDIT_TEMPLATES | CORRECTION_TEMPLATES | EVAL_TEMPLATES | SC2_BLOCKING_TEMPLATES
+    | E04_STEP3_TEMPLATES
 )
 # Entries changed on purpose after P3, as they were before the change, so the digest below still proves that nothing
 # else moved. Audit RC3-02 (2026-11-20): the 02 prompts gained the purpose block.
