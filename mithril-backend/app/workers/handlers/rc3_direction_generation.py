@@ -39,6 +39,7 @@ from app.core import (
     rc3_state_review,
     rc3_step3_access,
     rc3_step3_package,
+    rc3_step3_planning,
     story_abilities,
     story_entities,
     story_identity,
@@ -52,6 +53,7 @@ from app.prompts.rc3_direction_editor import extend_editor_schema
 from app.prompts.rc3_direction_reading import add_takes, extend_direction_schema, reading_schema_errors
 from app.prompts.rc3_shot_budget import budget_report
 from app.prompts.rc3_shot_rules import multi_framing_shots
+from app.prompts import rc3_step3_planning as planning_prompts
 from app.prompts.rc3_staging import staging_bundle
 from app.prompts.rc3_templates import direction_editor_template, direction_template
 from app.providers.llm import get_llm_provider
@@ -147,6 +149,9 @@ STEP3_SOURCE_UNAVAILABLE = "SOURCE_UNAVAILABLE"  # the run has no stored source 
 STEP3_FAILED = "FAILED"  # the store refused or something raised: ``code`` names it; no package
 # Under Firestore's 1 MiB document, with room for the rest of the document.
 STEP3_MOST_BYTES = 900_000
+# E-04 (S3-206): why a direction planned with nothing from the package (``step3Planning.refused``).
+STEP3_PLANNING_NO_PACKAGE = "NO_PACKAGE"  # E-03 built none: the gate refused, the person may not, or it failed
+STEP3_PLANNING_BUILD_FAILED = "BUILD_FAILED"  # the planning reads could not be made from the package
 _STEP3_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,39}")
 
 
@@ -166,17 +171,18 @@ def _step3_open(project_id: str) -> bool:
     return rc3_step3_access.enabled(current) and rc3_step3_access.opted_in(project_id, current)
 
 
-async def _step3_record(project_id: str, run: dict[str, Any]) -> dict[str, Any] | None:
-    """The package document of this direction, or None when the package's own gate refuses (nothing is stored then)."""
+async def _step3_record(project_id: str, run: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """``(the package document of this direction, the package)``: ``(None, None)`` when the package's own gate refuses
+    (nothing is stored then); the package is None whenever none was built."""
     source = run.get("source") or {}
     key = source.get("s3Key")
     if not key:
-        return {"status": STEP3_SOURCE_UNAVAILABLE}
+        return {"status": STEP3_SOURCE_UNAVAILABLE}, None
     try:
         text = await download_text_object(key)
     except Exception:  # noqa: BLE001 - a status, never a failed direction
         logger.warning(f"[RC3-DIRECTION] source text unavailable at {key}; no Step 3 package", exc_info=True)
-        return {"status": STEP3_SOURCE_UNAVAILABLE}
+        return {"status": STEP3_SOURCE_UNAVAILABLE}, None
     split = rc3_script.paragraph_split_mode(run)
     try:
         # A-19 RR1-I1, RR1-I2: the entry point only (it checks the switch and the opt-in again, then reads), and no
@@ -187,13 +193,13 @@ async def _step3_record(project_id: str, run: dict[str, Any]) -> dict[str, Any] 
         )
     except rc3_step3_package.PackageError as exc:
         if exc.code in (rc3_step3_package.OFF, rc3_step3_package.NOT_OPTED_IN):
-            return None
-        return {"status": STEP3_FAILED, "code": exc.code}
+            return None, None
+        return {"status": STEP3_FAILED, "code": exc.code}, None
     except Exception as exc:  # noqa: BLE001 - a status, never a failed direction
         logger.warning(f"[RC3-DIRECTION] the Step 3 package of {project_id} was not built", exc_info=True)
         code = getattr(exc, "code", None)
         return {"status": STEP3_FAILED,
-                "code": code if isinstance(code, str) and _STEP3_CODE.fullmatch(code) else type(exc).__name__}
+                "code": code if isinstance(code, str) and _STEP3_CODE.fullmatch(code) else type(exc).__name__}, None
     body = json.dumps(package, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     record = {
         "digest": package["digest"],
@@ -202,11 +208,11 @@ async def _step3_record(project_id: str, run: dict[str, Any]) -> dict[str, Any] 
         "inputs": {"scriptDigest": (run.get("views") or {}).get("scriptDigest"), "sourceKey": key, "paragraphSplit": split},
     }
     if len(body.encode("utf-8")) > STEP3_MOST_BYTES:
-        return {"status": STEP3_TOO_LARGE, **record}
-    return {"status": STEP3_STORED, **record, "packageJson": body}
+        return {"status": STEP3_TOO_LARGE, **record}, package
+    return {"status": STEP3_STORED, **record, "packageJson": body}, package
 
 
-async def _step3_package(job: Any, run_id: str, run: dict[str, Any]) -> None:
+async def _step3_package(job: Any, run_id: str, run: dict[str, Any]) -> dict[str, Any] | None:
     """E-03: build and store the Step 3 package of this direction. Never raises and never changes the direction.
 
     With the switch off, or the project not opted in (the frozen evidence project never is), nothing is read or written.
@@ -214,28 +220,50 @@ async def _step3_package(job: Any, run_id: str, run: dict[str, Any]) -> None:
     must still be allowed the project (``require_project_access``'s rule: its owner, or an admin by ``mithrilUsers``);
     a refusal, or a check that cannot be read, stores nothing. A refusal of the package's own gate stores nothing either;
     anything else is stored as a status.
+
+    E-04 (S3-206): returns the package it built (stored whole or too large to store), for the planning reads; None
+    whenever none was built. Nothing else of E-03 changes.
     """
     project_id = job.project_id
     try:
         if not _step3_open(project_id):
-            return
+            return None
         if not await has_project_access(project_id, CurrentUser(uid=job.user_id or "")):
             logger.warning(f"[RC3-DIRECTION] {job.id}: the job's user may not use project {project_id}; no Step 3 package")
-            return
+            return None
     except Exception:  # noqa: BLE001 - the person is not known to be allowed: nothing is read or stored
         logger.warning(f"[RC3-DIRECTION] {job.id}: the person check failed; no Step 3 package", exc_info=True)
-        return
+        return None
+    package: dict[str, Any] | None = None
     try:
-        record = await _step3_record(project_id, run)
+        record, package = await _step3_record(project_id, run)
     except Exception as exc:  # noqa: BLE001 - E03-R-L1: a malformed run (a ``source`` that is not a map) is a status
         logger.warning(f"[RC3-DIRECTION] {job.id}: the run could not be read for the Step 3 package", exc_info=True)
         record = {"status": STEP3_FAILED, "code": type(exc).__name__}
     if record is None:
-        return
+        return None
     try:
         await rc3_direction_step3.put_package(project_id, run_id, job.id, {"schema": rc3_step3_package.SCHEMA, **record})
     except Exception:  # noqa: BLE001 - like the scene state snapshots, it never fails the direction
         logger.warning(f"[RC3-DIRECTION] the Step 3 package of {job.id} was not stored", exc_info=True)
+    return package
+
+
+def _step3_planning(package: dict[str, Any] | None,
+                    run: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, list[dict[str, Any]]], dict[str, Any]]:
+    """E-04 (S3-206): ``(the 03 field's value or None, each scene's approved outfits for v4 staging, the direction's
+    ``step3Planning`` record)`` from the package E-03 built (None: nothing to send, ``refused`` says why). Never raises:
+    a package the planning reads cannot use sends nothing (``BUILD_FAILED``)."""
+    if package is None:
+        return None, {}, rc3_step3_planning.record(None, refused=STEP3_PLANNING_NO_PACKAGE)
+    try:
+        people, direction_part = rc3_step3_planning.direction_block(package, run["script"])
+        outfits, staging_part = rc3_step3_planning.outfits_block(package, run["script"])
+    except Exception:  # noqa: BLE001 - the planning reads only add to the requests; Direction runs as today
+        logger.warning("[RC3-DIRECTION] the Step 3 planning reads could not be made; planning as today", exc_info=True)
+        return None, {}, rc3_step3_planning.record(package, refused=STEP3_PLANNING_BUILD_FAILED)
+    return people, outfits, rc3_step3_planning.record(
+        package, parts={"direction": direction_part, "staging": staging_part})
 
 
 async def _ledger_conflicts(
@@ -704,6 +732,7 @@ async def _stage(
     opening: dict[str, Any] | None = None,
     entity_names: dict[str, Any] | None = None,
     faces: dict[str, list[str]] | None = None,
+    outfits: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """Batch 3 staging pass: ``{sceneGraphs, sceneGraphDigest}`` for the direction doc.
 
@@ -719,6 +748,9 @@ async def _stage(
     SC-2 / E-01 (owner decision E12): with ``rc3_blocking_prompt_enabled`` (off everywhere) and the v4 path, the v4
     template with the BLOCKING rules, and ``faces`` (each shot's wanted faces, from the reading's takes) on the staging
     payloads. The schema and the calls are v4's.
+    E-04 (S3-206): with ``rc3_step3_planning_enabled`` and the v4 path, ``outfits`` (each scene's approved outfits from
+    the Step 3 package) on the payloads of the scenes it names, and the v4 template with the APPROVED OUTFITS block for
+    exactly those payloads (``rc3_step3_planning.staging``); every other payload and its template are as without it.
     """
     # Batches 4-5: the same call also writes performances, event salience and transitions;
     # audio V2: and how each speaker says the line.
@@ -754,7 +786,8 @@ async def _stage(
             provider_id=provider_id,
             model=model,
             api_key=api_key,
-            template=template,
+            # E-04: the APPROVED OUTFITS block only for a payload that carries approved outfits (v4 only).
+            template=(planning_prompts.staging(template) if rc3_staging.STEP3_OUTFITS_FIELD in payload else template),
             stage="rc3_staging",
             schema_name="staging",
             file_name=f"03s_staging_{scene_id}_a{attempt}.json",
@@ -801,6 +834,8 @@ async def _stage(
         # what it was (no new argument at all); the v4 path stamps its own graphs and ignores it.
         **({"door_model_v2": True} if settings.rc3_door_model_v2_enabled else {}),
         **({"faces": faces} if blocking and faces else {}),
+        # E-04 (S3-206): the scenes' approved outfits, on the v4 path only. Off or empty: no new argument.
+        **({"outfits": outfits} if v4 and outfits else {}),
     )
     out = {"sceneGraphs": graphs, "sceneGraphDigest": rc3_direction.direction_digest(direction)}
     # RC4 SA-P4 P4-C-6 (QPC6-1 to QPC6-3): a derived field whose verified scene state cannot be read
@@ -913,7 +948,17 @@ async def process_rc3_direction(job_id: str) -> dict:
             **source_fields,
         })
         # E-03 (S3-107): the Step 3 package, stored beside the direction; off, nothing is read or written.
-        await _step3_package(job, run_id, run)
+        built = await _step3_package(job, run_id, run)
+        # E-04 (S3-206): with rc3_step3_planning_enabled, Direction and v4 staging plan with that package: 03 is sent
+        # each scene's approved people's behaviour facts, staging each person's outfit from their state there. The
+        # direction records what was sent. Off: nothing is read, written or sent; with nothing to send, 03 is unchanged.
+        step3_people: dict[str, Any] | None = None
+        step3_outfits: dict[str, list[dict[str, Any]]] = {}
+        if settings.rc3_step3_planning_enabled:
+            step3_people, step3_outfits, step3_record = _step3_planning(built, run)
+            if step3_people is not None:
+                payload = {**payload, rc3_step3_planning.DIRECTION_FIELD: step3_people}
+            await update_direction({"step3Planning": step3_record})
         from app.runtime import progress
 
         await progress.mark(job, "directing", update_direction)
@@ -933,6 +978,9 @@ async def process_rc3_direction(job_id: str) -> dict:
             if reading_on
             else {}
         )
+        template = direction_template(True, True, reading_on, source=source_block is not None)
+        if step3_people is not None:
+            template = planning_prompts.direction(template)  # E-04: the step3_people block, last
         try:
             reply = await call_stage(
                 recorder,
@@ -940,7 +988,7 @@ async def process_rc3_direction(job_id: str) -> dict:
                 provider_id=provider_id,
                 model=model,
                 api_key=api_key,
-                template=direction_template(True, True, reading_on, source=source_block is not None),
+                template=template,
                 stage="rc3_direction",
                 schema_name="direction",
                 file_name="03_direction.json",
@@ -1073,6 +1121,9 @@ async def process_rc3_direction(job_id: str) -> dict:
                 # with the blocking prompt rules on the v4 path; off, nothing is read and no new argument is passed.
                 **({"faces": rc3_direction_reading.faces_by_shot(split.notes)}
                    if v4 and settings.rc3_blocking_prompt_enabled and split is not None else {}),
+                # E-04 (S3-206): each scene's approved outfits, read only with the planning switch on the v4 path;
+                # off, or nothing approved, no new argument is passed.
+                **({"outfits": step3_outfits} if v4 and step3_outfits else {}),
             )
             unavailable = staging_fields.pop(_STATE_UNAVAILABLE_MARK, [])
             if v4:

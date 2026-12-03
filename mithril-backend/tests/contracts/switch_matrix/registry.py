@@ -160,6 +160,13 @@ SWITCHES: tuple[S, ...] = (
       "shot's wanted faces (faces_seen) in its payload; v4's schema and calls",
       # It acts only on the verified v4 staging path; its config prerequisites come with it.
       needs=("rc3_constrained_staging_v4_enabled",)),
+    # E-04 (S3-206; CD-61): off sends byte-identical Direction, staging and storyboard requests,
+    # tests/test_rc4_e04_planning_off_baseline.py. It reads only through the Step 3 package's gate (the records switch
+    # with the foundation switch and the opt-in list), which the matrix's local set keeps closed. AC-E04-1: never turned
+    # on anywhere until E-04b (S3-110, the graded gate) exists; see the activation register, section "E-04".
+    S("rc3_step3_planning_enabled", "E", "E-04 (S3-206): Direction is sent each scene's approved people's behaviour "
+      "facts, v4 staging each person's outfit from their state, the storyboard each person's approved look; English "
+      "only, from the Step 3 package; never a role or a relationship (Q7)"),
     # Stream G wave 1 (S3-201, M1-9): the character page on the Step 3 records and its K-2 routes; it changes no request
     # sent to a model or for a picture. E-03 (S3-107) uses the same switch, with the project opt-in, to store the Step 3
     # package beside each new direction: store reads and writes only, the 03 request is unchanged
@@ -258,6 +265,10 @@ NOT_REACHED: frozenset[str] = frozenset({
     # rc3_constrained_staging_v4_enabled). Its off requests are tests/test_rc3_sc2_staging_off_baseline.py; on, off the
     # v4 path and the engine's view of the rules, tests/test_rc3_blocking_wiring.py.
     "rc3_blocking_prompt_enabled",
+    # E-04: read by the 03 handler (03 and its staging pass) and the 05 handler, which the matrix does not drive, and only
+    # through the Step 3 package's gate, which the local set keeps closed. Its off requests are
+    # tests/test_rc4_e04_planning_off_baseline.py; on, tests/test_rc4_e04_planning.py.
+    "rc3_step3_planning_enabled",
     "rc4_hidden_face_rules_enabled",
     "rc4_room_records_enabled",
 })

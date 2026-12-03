@@ -1274,6 +1274,20 @@ class Settings(BaseSettings):
     # source that cannot be read or no longer matches the run, the request is the one sent with the switch off. The
     # editor pass and the video-instruction step (06) are not changed.
     rc4_direction_source_paragraphs_enabled: bool = False
+    # E-04 (S3-206; CD-61: Q3 and Q7 as the Step 3 proposal states them): Direction (03), staging (the v4 path) and the
+    # storyboard (05) read the Step 3 package (K-3, A-19): approved facts only, English only (Question B, CD-47).
+    # Direction is sent each scene's approved people's behaviour facts (personality, speech; never a role or a
+    # relationship, Q7), v4 staging each person's outfit from their state in that scene, the storyboard each person's
+    # approved look. Read only through the package's gate (rc3_step3_records_enabled with the foundation switch, the
+    # opt-in list, never the frozen project): Direction reuses the package E-03 builds at direction time; the storyboard
+    # builds one through the render's gated reader after the person check. Each step records what it sent
+    # (``step3Planning``: IDs and codes only). A request with nothing approved to send is unchanged. OFF in every
+    # environment and in no quality profile: it changes text-model requests and needs paid validation (PV-12). Off,
+    # every Direction, staging and storyboard request is byte-identical (tests/test_rc4_e04_planning_off_baseline.py).
+    # AC-E04-1: MUST NOT be turned on anywhere until E-04b (S3-110, the graded gate: warn or stop when main characters
+    # are not approved, an override recorded with its reason) exists; CD-61 switches the two on together. Its other
+    # activation conditions are in intent/rc3-step3-foundation/activation-register.md (section "E-04").
+    rc3_step3_planning_enabled: bool = False
 
 
 @lru_cache

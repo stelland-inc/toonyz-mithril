@@ -30,6 +30,7 @@ A part can be in several columns at once; the columns are never merged into one 
 | `rc3_step3_foundation_enabled` | off | No (checked by `tests/test_rc3_step3_switches.py`) | S3-004 a (the "No look stated" badge), the S3-005 "versions of one person" block (only when identity assets are also on), S3-007's shadow log (alone it refuses nothing for a picture; S3-007's refusals need the switch below as well) | Backend `config.py` and `changed_sheets`; the page through `/rc3-approvals/config` as `step3Foundation` |
 | `rc3_step3_sheet_pin_enforcement_enabled` (S3-007 SW-1, owner decision O-10; added by `43539ac8`) | off | No (checked by `tests/test_rc3_step3_switches.py`) | S3-007 image pinning, and only together with the foundation switch: a direction made then is marked `sheetPinImage: true`, and a marked direction whose pinned picture is no longer on its sheet reads as changed (refused) | Backend `config.py`, `changed_sheets` and direction creation (`sheet_pin_enforced()`); the page through the same config as `step3SheetPin` (the server sends the two switches ANDed) |
 | `rc3_step3_sheet_prompt_guard_enabled` | off | No | S3-004 b, and only together with the foundation switch | The page through the same config as `step3SheetPromptGuard`; the page reads that key only (a hook test and a real-page test since `14a081be`; section "Open verification gaps") |
+| `rc3_step3_planning_enabled` (E-04a, S3-206; CD-61) | off, in every environment | No (checked by `tests/test_rc4_e04_planning.py`) | Direction (03) is sent each scene's approved people's behaviour facts; v4 staging each approved ID's outfit at the scene's start; the storyboard (05) each approved ID's look; English only; only through the Step 3 package's gate (records switch with the foundation switch, opt-in list). **Must not be turned on anywhere until E-04b (S3-110, the graded gate) exists** (AC-E04-1; section "E-04: Step 3 planning reads and the graded gate") | Backend `config.py`; the direction (03, staging) and storyboard (05) handlers |
 
 One switch carries S3-004 a and the S3-005 versions block, so neither can be switched on alone. S3-007 has its own
 switch since `43539ac8` (owner decision O-10 of 2026-11-23, which settles S3-007-D4): its refusals need both switches,
@@ -44,6 +45,33 @@ block above the form needs the foundation switch as well.
 **S3-006 is behind no switch** (`a0e47cf0`, Step 1; section "S3-006: Step 1 protagonist check and glossary save
 order"). It runs in every RC3 project wherever a backend built from this branch runs, with every switch off
 (switches-off item 13); Pipeline A is unchanged.
+
+## E-04: Step 3 planning reads (S3-206) and the graded gate (S3-110)
+
+E-04a (`work/e04-scene-planning-reads-package`, reviewed READY WITH CONDITIONS 2026-12-03) built the reads behind
+`rc3_step3_planning_enabled`, off. E-04b, the graded gate, is not built. Coordinator decision CD-61 (2026-12-03) adopts
+Q3 and Q7 as the proposal states them: with the switch on, a graded gate warns or stops when main characters are not
+approved, and an override is recorded with its reason; roles and relationships are never sent to Direction.
+
+| Status | E-04a (S3-206) | E-04b (S3-110) |
+|---|---|---|
+| Implementation complete | On the branch, not yet on `integration/rc4-redesign` | No |
+| Free validation complete | Yes (off-baseline, on-tests, mutants, D3 gate on `32c3a8aa6`) | No |
+| Independently reviewed | Yes, READY WITH CONDITIONS | No |
+| Awaiting user decision | Question B (the language of model text) | Its role source decided (CD-66: A-19 amendment, option (a)); the rest with its own review |
+| Awaiting paid validation | PV-12 | — |
+
+Activation conditions, each to be met before `rc3_step3_planning_enabled` is turned on anywhere:
+
+| ID | Condition |
+|---|---|
+| AC-E04-1 | **E-04b exists**: the graded gate (S3-110) built, reviewed and gated, switched on together with the reads. The switch is never turned on before it |
+| AC-E04-2 | The owner decides Question B (`rc4_approved_look.LOOK_LANGUAGE` / `model_text` are the one place) |
+| AC-E04-3 | The Step 3 records switch's own conditions (A-09 rules live, G-5, SA-4, the project's opt-in) |
+| AC-E04-4 | Approver rule condition 4: an approval marked `unverified` is re-confirmed before production use |
+| AC-E04-5 | PV-12 paid validation, on QA-S1 only, measuring entry-outfit adherence per person and scene (a reply post-check follows if adherence is below the owner's bar) |
+| AC-E04-6 | Request sizes measured on a real QA-S1 episode with the switch on |
+| AC-R4 | The "not current" mark (or the storyboard reusing the direction's stored package) decided, so 03 and 05 cannot silently plan from different approved versions |
 
 ## Local commit, push and deploy (risk statement; corrected after the eighth re-review, updated after the ninth; release gate: the owner's Option A of 2026-11-23)
 
