@@ -335,6 +335,27 @@ async def test_a_repair_that_puts_them_back_is_verified_kept_and_closes_the_chec
 
 
 @pytest.mark.asyncio
+async def test_an_accepted_repair_is_stored_with_its_own_evaluation(monkeypatch):
+    """Mutant M28: the kept repair's record is the engine's evaluation of the repaired graph, never the first reply's.
+    The engine's result for a graph with Dogyeom in SH03 (only the repair has him there) is marked."""
+    real = v2.evaluate_scene
+
+    def marked(scene, inherited, **kw):
+        out = real(scene, inherited, **kw)
+        sh3 = next(x for x in sg._scene(scene["graph"])["shots"] if x["shot_id"] == "S01_SH03")
+        if any(x.get("entity_id") == DOGYEOM for x in sh3.get("in_frame") or []):
+            out["findings"] = [*out["findings"], {"rule": "SC2C_TEST_MARK", "level": "record"}]
+        return out
+
+    monkeypatch.setattr(v2, "evaluate_scene", marked)
+    cell = "QS-E1S04A:b2:1"
+    repaired = _restore(_reply_of(cell), _reply_of("QS-E1S04A:control:1"), FLAGGED[cell])
+    record, _made = await _stage(cell, presence=True, repairs={2: repaired})
+    assert record["stateValidation"]["repairs"]["model"]["accepted"] is True
+    assert {"rule": "SC2C_TEST_MARK", "level": "record"} in record["stateValidation"]["findings"]
+
+
+@pytest.mark.asyncio
 async def test_a_repair_that_takes_a_required_person_out_is_refused_and_replays_as_a_rejected_repair():
     cell = "QS-E1S04A:b2:1"
     first = _reply_of(cell)
