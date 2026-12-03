@@ -186,42 +186,42 @@
    },
    {
     "attempt": 1,
-    "options": "714f255df2c16d69bf32e51681a6c10b69dbc771330637d333914520c0acc24c",
-    "request": "5f6bedeeb1475b6ad7f6902157f5dd2625bc5eef116a149bf6dfd88dd707aba5",
+    "options": "064c22bbe684dbe0f270d564b280c1fc50d816fb5dab12f2f4c50804b029970d",
+    "request": "8d19be94899d659fa681951d47a9f06f447248e048d3d3797e88e3b1fc869188",
     "scene": "S02_MEETING",
     "schema": "2815fa4e6eb603a6dff82b0a932b64d1f13fe3af5198766e49c6e7b01abe1069",
     "stage": "staging",
-    "system": "a96cd3432c105f5a3d7c1129179e6c9d5996ca0bb9c3b2ec4463f037b57f16b4",
+    "system": "03a9ee07b73d911b0615293a037e02d93a859dab324603300fc9a3db624b68a5",
     "user": "05b17005dee7af97b84e1a0c8522c03622020424279d02d60e87b3b89c682ad4"
    },
    {
     "attempt": 1,
-    "options": "714f255df2c16d69bf32e51681a6c10b69dbc771330637d333914520c0acc24c",
-    "request": "b039d1db463b852ff5feef84bee7c6f75786e9d9f1482b558b6da79edfff18bf",
+    "options": "064c22bbe684dbe0f270d564b280c1fc50d816fb5dab12f2f4c50804b029970d",
+    "request": "de974a499961b974defcb2c763161555ea3af74043f3a76941cc98994b7e4f69",
     "scene": "S03_WARNING",
     "schema": "2815fa4e6eb603a6dff82b0a932b64d1f13fe3af5198766e49c6e7b01abe1069",
     "stage": "staging",
-    "system": "a96cd3432c105f5a3d7c1129179e6c9d5996ca0bb9c3b2ec4463f037b57f16b4",
+    "system": "03a9ee07b73d911b0615293a037e02d93a859dab324603300fc9a3db624b68a5",
     "user": "cf0531c3b296262b6b8e8c9e751fe5e2f1e2cde6938a0471e88ac3403389650c"
    },
    {
     "attempt": 1,
-    "options": "714f255df2c16d69bf32e51681a6c10b69dbc771330637d333914520c0acc24c",
-    "request": "2e21374270f320b15cff6dd05cae476e9680e656c76874a8efdc6418d389f5ec",
+    "options": "064c22bbe684dbe0f270d564b280c1fc50d816fb5dab12f2f4c50804b029970d",
+    "request": "bd737930233442fe22943f394df561bd231d781448aa68d8e915218f0900eb85",
     "scene": "E4_S1",
     "schema": "2815fa4e6eb603a6dff82b0a932b64d1f13fe3af5198766e49c6e7b01abe1069",
     "stage": "staging",
-    "system": "a96cd3432c105f5a3d7c1129179e6c9d5996ca0bb9c3b2ec4463f037b57f16b4",
+    "system": "03a9ee07b73d911b0615293a037e02d93a859dab324603300fc9a3db624b68a5",
     "user": "38f02c8037011b6d0a0c446611498b88048528029d499441e250e16b7e56694b"
    },
    {
     "attempt": 1,
-    "options": "714f255df2c16d69bf32e51681a6c10b69dbc771330637d333914520c0acc24c",
-    "request": "7e5967e3cea370e67af3e2c2b6680dcdd34094d384fd0989ae4462abb008c165",
+    "options": "064c22bbe684dbe0f270d564b280c1fc50d816fb5dab12f2f4c50804b029970d",
+    "request": "9f53251165cb1046efacc799a87c245a4f4c75e89bd05cce26ae42d65845a54d",
     "scene": "E4_S2",
     "schema": "2815fa4e6eb603a6dff82b0a932b64d1f13fe3af5198766e49c6e7b01abe1069",
     "stage": "staging",
-    "system": "a96cd3432c105f5a3d7c1129179e6c9d5996ca0bb9c3b2ec4463f037b57f16b4",
+    "system": "03a9ee07b73d911b0615293a037e02d93a859dab324603300fc9a3db624b68a5",
     "user": "3ef1622e406dec7d95d5c12b3b7caeaf0e0d1f6ed879e5229bdf07d570207f7d"
    }
   ],
@@ -443,5 +443,12 @@
     "user": "882fc710cf68992f013eb1a5d2164b14863587c6053fb5f0ac96c7c587a3f605"
    }
   ]
+ },
+ "rerecorded": {
+  "v4_reading_blocking_records_on": {
+   "on": "141f0312a",
+   "reason": "SC-2b (6041f4110, blocking rules v4.2-b2) changed the v4 blocking staging template this arm sends; MC-1 / E04-R-M4: only this arm re-recorded, on the integration that holds SC-2b and no E-04 code",
+   "without": "E-04's code"
+  }
  }
 }

@@ -357,6 +357,10 @@ def test_the_baseline_covers_what_it_says():
     data = recorded()
     cases = data["cases"]
     assert data["base"] == BASE
+    # MC-1 / E04-R-M4: SC-2b changed the blocking template; only that arm was re-recorded, on the integration that
+    # holds SC-2b and none of E-04's code (141f0312a). Every other arm is as recorded on the base.
+    assert data["rerecorded"] == {"v4_reading_blocking_records_on": {
+        "on": "141f0312a", "without": "E-04's code", "reason": data["rerecorded"]["v4_reading_blocking_records_on"]["reason"]}}
     assert set(cases) == {*DIRECTION_CASES, *STORYBOARD_CASES}
     assert any(x["attempt"] == 2 for x in cases["v4_repair_records_on"])
     v4 = cases["v4_records_on"]
