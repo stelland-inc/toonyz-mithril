@@ -50,10 +50,10 @@ describe('E-04b step3Gate helpers', () => {
   it('names every script ID of the people it stopped on, sorted and once', () => {
     const gate = parseStep3Gate({
       status: 'STOP',
-      required: [{ ids: ['C_B', 'C_A'] }, { ids: ['C_A'] }],
+      required: [{ ids: ['C_B', 'C_B_CHILD'] }, { ids: ['C_A'] }, { ids: ['C_A'] }],
       optional: [{ ids: ['C_Z'] }],
     });
-    expect(gate && step3OverrideIds(gate)).toEqual(['C_A', 'C_B']);
+    expect(gate && step3OverrideIds(gate)).toEqual(['C_A', 'C_B', 'C_B_CHILD']);
   });
 
   it('accepts a reason of 10 to 1,000 characters after trimming', () => {

@@ -10,7 +10,8 @@ CD-66 (E04B-Q1: the role comes from the package's ``roles`` map, A-19 amendment;
 cast (who a line of the script names), its ``lookup`` (whether each script ID is approved), its ``notApproved`` list and
 its ``roles`` and ``kinds`` (``role_of`` / ``kind_of``: a package without them reads as unknown). Never a record.
 
-**Who counts** (E04B-Q3, from section 12.5's table), for each record a line of the script names in any scene:
+**Who counts** (E04B-Q3, from section 12.5's table), for each record on a scene's cast (named by a line, or there by a
+paragraph):
 
 - **required** (not ready: Direction stops): a person, creature or placeholder whose role is ``main`` or
   ``supporting``; one of those kinds with no role; a record whose kind is not known (unreadable, missing, or no record
@@ -27,9 +28,10 @@ character that is not approved stops Direction as a main one does. ``ROLE_CLASS`
 state an approved state applied by ID), and, for a required one, no state of it that this episode applies by its moments
 is unapproved (``STATE_NOT_APPROVED``) and no visibility rule this episode applies to it is undecided
 (``RULE_NOT_APPROVED``). A series record not confirmed for the episode is not approved (``SERIES``, Q13). A record in a
-scene only by a paragraph (``appearsIn``) is approved by construction and is not asked about. A moment whose paragraph
-the given text lacks (``MOMENT_NOT_FOUND``) is not asked about: the gate is built without paragraphs, and its verdict
-does not depend on them.
+scene only by a paragraph (``appearsIn``) is approved by construction; only its states and rules are asked about (the
+gate's own package, built without paragraphs, has no such member). A moment whose paragraph the given text lacks
+(``MOMENT_NOT_FOUND``) is not asked about: the gate is built without paragraphs, and its verdict does not depend on
+them.
 
 **Not checked yet** (``NOT_CHECKED``, always listed): recurring rooms (K-4b), story props (M5), open identity questions
 on a required entry (no reader yet), and the "check: source changed" flags (Q11, not built). Never called ready.
@@ -125,9 +127,7 @@ def evaluate(package: dict[str, Any]) -> dict[str, Any]:
     order: list[tuple[str, str]] = []
     for scene_id, scene in package["scenes"].items():
         for member in scene["cast"]:
-            if member["by"] != "line":
-                continue  # in the scene by a paragraph only: approved by construction
-            key = member["recordKey"]
+            key = member["recordKey"]  # one by a paragraph only (appearsIn) is approved: its parts are asked
             if key is None:
                 script_id = member["ids"][0]
                 kind = records.PROP if rc3_direction.is_item_ref(script_id) else None

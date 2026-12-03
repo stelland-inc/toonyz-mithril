@@ -191,10 +191,17 @@ def test_each_kind_and_role_is_classed_as_section_12_5_says(kind, role, part):
     assert G.class_of(kind, role) == {"required": G.REQUIRED, "optional": G.OPTIONAL, None: G.NOT_A_CHARACTER}[part]
 
 
-def test_a_record_in_a_scene_only_by_a_paragraph_is_not_asked_about():
-    package = shaped([member("grp", [], by="appearsIn", approved=True)], roles={"grp": None}, kinds={"grp": None},
+def test_a_record_in_a_scene_only_by_a_paragraph_is_ready_unless_a_part_of_it_is_not_approved():
+    package = shaped([member("grp", [], by="appearsIn", approved=True)], roles={"grp": None}, kinds={"grp": "group"},
                      entries=["grp"])
     assert G.evaluate(package)["status"] == G.READY
+    shadow = shaped([member("chr_shadow", [], by="appearsIn", approved=True)], roles={"chr_shadow": None},
+                    kinds={"chr_shadow": "placeholder"}, entries=["chr_shadow"],
+                    not_approved=[missing("chr_shadow", K.STATE_NOT_APPROVED, state="st_rain")])
+    verdict = G.evaluate(shadow)
+    assert verdict["status"] == G.STOP
+    assert [(i["recordKey"], i["ids"], i["why"]) for i in verdict["required"]] == [
+        ("chr_shadow", [], [K.STATE_NOT_APPROVED])]
 
 
 def test_a_moment_whose_paragraph_is_not_found_is_not_asked_about():
