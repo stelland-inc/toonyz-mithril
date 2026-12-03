@@ -20,8 +20,9 @@ approved, and its state an approved state applied by ID): the same rule as C-06'
   and a child say, each get their own: MC-3) with its **outfit at the scene's start** (CD-66): the record's shared
   outfit, then its age state's. A state that applies by a paragraph the scene itself cites (an outfit, transformation
   or condition that modifies that age state) is a change **during** the scene, never its entry outfit; the package does
-  not say at which paragraph, so the change is not sent and the record notes it (``CHANGES_IN_SCENE``). Staging writes
-  it with ``change_outfit`` from the script and its source, as today. Accessories go with the outfit only when every
+  not say at which paragraph, nor whether the state began in an earlier scene and still holds (E04-S-M1), so for such an
+  ID **no outfit is sent**: staging keeps its own carried state and writes a change with ``change_outfit`` from the
+  script and its source, as today; the record notes it (``CHANGES_IN_SCENE``). Accessories go with the outfit only when every
   item can be sent and there are at most ``MOST_ITEMS``; otherwise none, and the record says so. A layer whose outfit
   fact does not count leaves it unstated there; the less specific layer is not used in its place.
 - **Storyboard** (``storyboard_block``): for each scene, each approved ID with its approved look at the scene's start,
@@ -229,6 +230,11 @@ def outfit_of(package: dict[str, Any], script_id: str,
     entry = package["entries"][package["lookup"][script_id]["recordKey"]]
     composed = looks.compose(entry, layers)
     notes = [{"reason": CHANGES_IN_SCENE}] if changes_in_scene(package, script_id, scene_id) else []
+    if notes:
+        # E04-S-M1: the package lists a state in a scene whenever any of its paragraphs is cited there, so it cannot
+        # tell a change that starts in this scene from one that began in an earlier scene and still holds. Either way
+        # the entry outfit is not known from the package: none is sent (staging keeps its own carried state), noted.
+        return None, CHANGES_IN_SCENE, notes
     if "outfit" not in composed:
         return None, NO_FACTS, notes
     outfit, why = clean(composed["outfit"])

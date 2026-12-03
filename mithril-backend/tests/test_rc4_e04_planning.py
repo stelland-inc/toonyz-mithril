@@ -95,23 +95,23 @@ def test_no_role_and_no_relationship_ever_reaches_direction_even_when_a_package_
 def test_staging_is_sent_each_persons_outfit_at_the_scenes_start():
     outfits, part = P.outfits_block(package(), SCRIPT)
     assert outfits == {"E4_S1": [{"ids": ["C_HAYUN"], "outfit": "a navy school uniform"},
-                                 {"ids": ["C_MIRA"], "outfit": "a green apron"}],
-                       "E4_S2": [{"ids": ["C_HAYUN"], "outfit": "a navy school uniform"}]}
-    assert part["sent"] == [["E4_S1", "C_HAYUN"], ["E4_S1", "C_MIRA"], ["E4_S2", "C_HAYUN"]]
+                                 {"ids": ["C_MIRA"], "outfit": "a green apron"}]}  # E4_S2: her outfit changes there
+    assert part["sent"] == [["E4_S1", "C_HAYUN"], ["E4_S1", "C_MIRA"]]
 
 
 def test_a_state_whose_paragraph_is_inside_the_scene_is_a_change_never_the_entry_outfit():
-    """CD-66 (E04-R-M2): E4_S2's beat "하윤이 비옷을 입는다" (P0002) is where the raincoat state applies. She enters in
-    her uniform; the raincoat is a change during the scene, which staging writes with change_outfit from the script. The
-    package does not say at which paragraph the state applies, so the change is not sent: the record notes it."""
+    """CD-66 (E04-R-M2) with E04-S-M1: E4_S2's beat "하윤이 비옷을 입는다" (P0002) is where the raincoat state applies.
+    The raincoat is never sent as her entry outfit. The package cannot tell a change starting here from one that began
+    earlier and still holds, so no staging outfit is sent for her in E4_S2 (staging keeps its carried state and writes
+    change_outfit from the script); the record notes it."""
     built = package()
     assert w.E4_S2["beats"][0]["text"] == "하윤이 비옷을 입는다." and w.E4_S2["beats"][0]["source_refs"] == ["P0002"]
     assert P.changes_in_scene(built, "C_HAYUN", "E4_S2") == ["st_rain"]
     assert P.changes_in_scene(built, "C_HAYUN", "E4_S1") == []
     outfits, part = P.outfits_block(built, SCRIPT)
-    assert outfits["E4_S2"] == [{"ids": ["C_HAYUN"], "outfit": "a navy school uniform"}]
-    assert "raincoat" not in json.dumps(outfits)
+    assert "E4_S2" not in outfits and "raincoat" not in json.dumps(outfits)
     assert part["notes"] == [{"scene": "E4_S2", "id": "C_HAYUN", "reason": P.CHANGES_IN_SCENE}]
+    assert {"scene": "E4_S2", "id": "C_HAYUN", "reason": P.CHANGES_IN_SCENE} in part["leftOut"]
     block, sb = P.storyboard_block(built, SCRIPT)
     assert block["scenes"][1]["people"] == [{"ids": ["C_HAYUN"], "look": "hair black"}]  # no outfit words there
     assert sb["notes"] == [{"scene": "E4_S2", "id": "C_HAYUN", "reason": P.CHANGES_IN_SCENE}]
@@ -123,7 +123,7 @@ def test_the_entry_outfit_is_the_one_c06_composes_where_the_scene_changes_nothin
     assert P.outfit_of(built, "C_HAYUN", "E4_S1")[0]["outfit"] == look["parts"]["outfit"]
 
 
-def test_two_in_scene_states_still_leave_the_entry_outfit_and_one_note():
+def test_two_in_scene_states_send_no_outfit_and_one_note():
     built = package()
     key = built["lookup"]["C_HAYUN"]["recordKey"]
     age = built["lookup"]["C_HAYUN"]["stateKey"]
@@ -132,8 +132,7 @@ def test_two_in_scene_states_still_leave_the_entry_outfit_and_one_note():
     member = next(m for m in built["scenes"]["E4_S2"]["cast"] if m["recordKey"] == key)
     member["states"].append("st_wet")
     assert P.changes_in_scene(built, "C_HAYUN", "E4_S2") == ["st_rain", "st_wet"]
-    assert P.outfit_of(built, "C_HAYUN", "E4_S2") == ({"outfit": "a navy school uniform"}, None,
-                                                       [{"reason": P.CHANGES_IN_SCENE}])
+    assert P.outfit_of(built, "C_HAYUN", "E4_S2") == (None, P.CHANGES_IN_SCENE, [{"reason": P.CHANGES_IN_SCENE}])
 
 
 def test_an_outfit_that_does_not_count_on_the_age_state_is_never_replaced_by_the_shared_one():
@@ -428,20 +427,21 @@ async def test_on_v4_staging_is_sent_approved_outfits_only_for_the_scenes_with_a
     by_scene = {x["scene"]: x for x in job.sent if x["stage"] == "staging"}
     assert _user(by_scene["E4_S1"])[P.STAGING_FIELD] == [{"ids": ["C_HAYUN"], "outfit": "a navy school uniform"},
                                                          {"ids": ["C_MIRA"], "outfit": "a green apron"}]
-    # CD-66: she enters E4_S2 in her uniform; the raincoat is put on in the scene (change_outfit, from the script).
-    assert _user(by_scene["E4_S2"])[P.STAGING_FIELD] == [{"ids": ["C_HAYUN"], "outfit": "a navy school uniform"}]
-    assert list(_user(by_scene["E4_S2"]))[-1] == P.STAGING_FIELD
+    # CD-66 / E04-S-M1: her outfit changes in E4_S2, so no outfit is sent there: that request is exactly the off one.
+    assert P.STAGING_FIELD not in _user(by_scene["E4_S2"])
+    assert list(_user(by_scene["E4_S1"]))[-1] == P.STAGING_FIELD
     assert by_scene["E4_S1"]["system"].endswith("\n\n" + prompts.RC3_STEP3_STAGING_TEXT)
     for sent, was in zip(job.sent[1:], off[1:], strict=True):
         h = base.hashes([sent])[0]
-        if sent["scene"] in ("S02_MEETING", "S03_WARNING"):  # nobody approved there: exactly as off
+        if sent["scene"] in ("S02_MEETING", "S03_WARNING", "E4_S2"):  # nothing to send there: exactly as off
             assert h == was
         else:
             user = {k: v for k, v in _user(sent).items() if k != P.STAGING_FIELD}
             assert base._sha(json.dumps(user, ensure_ascii=False)) == was["user"] and h["schema"] == was["schema"]
             assert sent["system"] == job.sent[1]["system"] + "\n\n" + prompts.RC3_STEP3_STAGING_TEXT
     record = next(x["step3Planning"] for x in env.runs.writes if "step3Planning" in x)
-    assert record["staging"]["sent"] == [["E4_S1", "C_HAYUN"], ["E4_S1", "C_MIRA"], ["E4_S2", "C_HAYUN"]]
+    assert record["staging"]["sent"] == [["E4_S1", "C_HAYUN"], ["E4_S1", "C_MIRA"]]
+    assert record["staging"]["notes"] == [{"scene": "E4_S2", "id": "C_HAYUN", "reason": P.CHANGES_IN_SCENE}]
 
 
 @pytest.mark.asyncio
@@ -811,3 +811,30 @@ def test_a_look_with_one_fact_not_in_english_is_not_sent_at_all():
     block, part = P.storyboard_block(built, {"scenes": [w.E4_S1]})
     assert [p["ids"] for p in block["scenes"][0]["people"]] == [["C_MIRA"]]
     assert {"scene": "E4_S1", "id": "C_HAYUN", "reason": P.NO_LANGUAGE} in part["leftOut"]
+
+
+def test_a_state_that_spans_two_scenes_sends_no_outfit_in_either():
+    """E04-S-M1 (the spot-check's probe S5): raincoat moments at P0002 (put on) and P0003 (still worn); S2 cites P0002,
+    S3 only P0003. The package lists the state in both scenes and cannot say it began in S2, so neither scene is sent
+    an entry outfit (S3 is never told "the uniform", which would contradict staging's carried state); both are noted."""
+    def en(text):
+        return {"ko": "가", "en": text}
+
+    entry = {"recordKey": "R1", "kind": "person", "facts": {"states.age.outfit": en("a navy school uniform"),
+             "states.st_rain.outfit": en("a yellow raincoat"), "shared.hairColour": en("black")}, "omitted": [],
+             "states": {"age": {"appliesTo": "ids", "modifies": None},
+                        "st_rain": {"appliesTo": "moments", "modifies": "age"}}, "visibility": {}}
+
+    def member():
+        return {"recordKey": "R1", "ids": ["C_HAYUN"], "approved": True, "by": "line", "states": ["age", "st_rain"],
+                "visibility": []}
+
+    built = {"digest": "x", "entries": {"R1": entry},
+             "lookup": {"C_HAYUN": {"recordKey": "R1", "stateKey": "age", "approved": True}},
+             "scenes": {"S2": {"cited": ["P0002"], "cast": [member()]}, "S3": {"cited": ["P0003"], "cast": [member()]}}}
+    script = {"scenes": [{"scene_id": "S2"}, {"scene_id": "S3"}]}
+    outfits, part = P.outfits_block(built, script)
+    assert outfits == {} and "uniform" not in json.dumps(outfits)
+    assert part["notes"] == [{"scene": s_, "id": "C_HAYUN", "reason": P.CHANGES_IN_SCENE} for s_ in ("S2", "S3")]
+    block, _ = P.storyboard_block(built, script)
+    assert [p["look"] for s_ in block["scenes"] for p in s_["people"]] == ["hair black", "hair black"]
