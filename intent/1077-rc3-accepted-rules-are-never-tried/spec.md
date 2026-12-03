@@ -75,7 +75,7 @@ New here:
     block (rc3-prompt-changes-are-proposed-by-hand) has the same limit.
   - Each line carries its rule ID. A unit test checks every ID is `accepted` in `rules.yaml` with a kept trial.
   - **Package authors** review every 02 and 07 line before it ships, and may reword it; a reworded line is tried
-    again. Their review is recorded in the trial (S9). This needs their agreement, asked this week.
+    again. Their review is recorded in the trial (S9). The package authors agreed to this on 2026-12-03 (D2a).
   - Shipping a line bumps the template version and relocks, as any prompt change (`guides/prompt-management.md`).
 - **S3: The candidate switch (D1, 2026-12-01).** `RC3_CANDIDATES_ENABLED` (setting `rc3_candidates_enabled`,
   default off).
@@ -254,9 +254,9 @@ model, verdicts per kind, threshold freezing and `check`. Sandbox runs are check
 ## 6. Open questions
 
 Settled on 2026-12-01: D1 (S3–S5), D2 (S2), D3 (S2), D4 (S9), D5 (S8), D6 (S10), D7 (S7).
+Settled on 2026-12-03: D2a (S2), the package authors agreed to Mithril-owned blocks for 02 and 07 and to
+reviewing each line before it ships.
 
-- **D2a:** Will the package authors agree to Mithril-owned blocks for 02 and 07, and to reviewing each line? Asked
-  this week; until they agree, only check trials run.
 - **D8:** Who is the quality owner who signs off trials (#1072 D2 names "an admin")?
 - **D9:** With 10 corrections today, the first detector trials will be `too_few`. How long to collect before the
   first trial (#1072 decides how fast corrections come in)?
