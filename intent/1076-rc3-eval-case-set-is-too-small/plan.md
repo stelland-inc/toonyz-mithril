@@ -236,6 +236,8 @@ without context (S6).
 - **The context rebuild doesn't reproduce the original.** The handler derives context with switches and identity
   annotations. Step 17 refuses any run whose context differs, so a bad rebuild shows as `input_mismatch`, not as a
   wrong score.
+- **Held-out results land on laptops.** `results.json` of a held-out run is written to the local run folder. #1086
+  stores run results in sandbox S3, held-out under the held-out prefix; land it before or with step 10.
 - **Later-chapter text isn't supplied** (Q10). Later chapters stay a coverage gap; the report shows it.
 
 ## Rejected alternatives
