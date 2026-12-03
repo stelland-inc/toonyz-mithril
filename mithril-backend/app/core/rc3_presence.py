@@ -1,0 +1,232 @@
+"""SC-2c: the staging engine keeps everyone present in a shot (behind SC-2's blocking prompt switch, off everywhere;
+``rc3_staging.stage_scenes``'s ``presence``).
+
+Two paid checks on QA-S1 (SC-2 P1, SC-2b V3) showed that with ``faces_seen`` in the staging payload the model cuts a
+shot's ``in_frame`` down to its ``faces_seen`` in the three-person scene, under both wordings of the BLOCKING rules: the
+witnesses leave the frame, and their performances and reactions with them. Prompt wording alone does not stop it, so the
+v4 staging pass checks every first reply here and sends what it finds through its one existing repair call.
+
+``check`` finds, for each shot, the characters who must be in it and are not: in ``in_frame`` with a performance.
+
+- **The scene's cast** is the scene's beats' ``actor_refs`` (the approved script), never the reply. A scene with more than
+  ``MAX_CAST`` characters or ``MAX_SHOTS`` shots is not checked (``skipped: "bounds"``).
+- **acts**: an actor of an ``action`` or ``reaction`` beat among the shot's ``primary_beat_ids`` (the direction's shot).
+  A dialogue line may be heard from off screen, so a speaker is never required for the line alone.
+- **witness**: in a shot where two or more cast members act (action or reaction beats: something passes between people
+  in one place), every other cast member who is there at that point of the scene. "There" is the only thing the engine's
+  verified walk of the reply is used for, and only to *exclude*: a witness the walk has not yet brought in or has
+  already taken out (a sourced ``enter`` or ``exit``) at the start of the shot and at its end is not required, so the
+  check never asks for someone the story has away. An actor is required whatever the walk says.
+
+``faces_seen`` is not read: a wanted face left out of the frame is the blocking plan's ``FACE_NOT_STAGED`` (advice), and
+the trimming this answers is of the people *outside* ``faces_seen``.
+
+Nothing reads model-written text (composition, acting notes, descriptions), and the reply's own event salience is never
+read (paid check analysis E-3: a reply could escape it by labelling its events low). The input's two-or-more-actors
+shot is the structural stand-in for "its high-salience event", which only the text could tell.
+
+**Nothing is invented.** The engine never writes an ``in_frame`` entry or a performance. ``violations`` turns the
+findings into repair violations (``PRESENCE_DROPPED``, IDs only, at most ``MAX_SENT``); the model writes the repair, and
+``rc3_staging.stage_scenes`` verifies it as any repair (``verify_repair``), then refuses it here too when it takes out of a
+shot someone the first reply had in it (``lost``). What stays open after that is recorded (``record``) for review.
+
+Activation (the switch also carries SC-2's rules; turning it on is the owner's decision, never because tests pass):
+AC-SC2C-1, the SC-2c paid check on QA-S1 run on the owner's own yes and not refuted; AC-SC2C-2, SC-2c independently
+reviewed and merged through a gated batch; AC-SC2C-3, the owner decides whether an open presence check blocks approval
+(today it is advice: no review item, no check code); AC-SC2C-4, the owner accepts the cost (one extra repair call for a
+scene nothing else sent to repair); AC-SC2C-5, the two-or-more-actors stand-in for "high-salience" looked at on a real
+episode cleared by P6, or accepted as is. The register: intent/rc3-step3-foundation/activation-register.md, "SC-2c".
+
+Pure: no I/O, no settings, no provider.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+CODE = "PRESENCE_DROPPED"
+VERSION = 1
+
+# Bounds. A real scene has a handful of characters and fewer than twenty shots; the check runs on no larger scene.
+MAX_CAST = 12
+MAX_SHOTS = 40
+MAX_ID = 64
+# At most this many violations go to the repair, and at most this many findings are stored (the rest are counted).
+MAX_SENT = 8
+MAX_STORED = 24
+
+ACTS, WITNESS = "acts", "witness"
+_VISIBLE = frozenset({"action", "reaction"})
+_ORDER = {ACTS: 0, WITNESS: 1}
+
+
+def _ok_id(value: Any) -> bool:
+    """A character ID: ``C_``, as SC-2's cast (``rc3_staging._scene_cast``); an item or a place in ``actor_refs`` is never
+    required in the frame."""
+    return isinstance(value, str) and value.startswith("C_") and len(value) <= MAX_ID
+
+
+def _dicts(value: Any) -> list[dict[str, Any]]:
+    return [x for x in value if isinstance(x, dict)] if isinstance(value, list) else []
+
+
+def _scene(reply: Any) -> dict[str, Any]:
+    scene = reply.get("scene") if isinstance(reply, dict) else None
+    return scene if isinstance(scene, dict) else {}
+
+
+def cast_of(scene: dict[str, Any]) -> list[str]:
+    """The scene's characters, in script order, once each: every character ``actor_refs`` entry of its beats."""
+    out: dict[str, None] = {}
+    for beat in _dicts((scene or {}).get("beats")):
+        for ref in beat.get("actor_refs") or []:
+            if _ok_id(ref):
+                out.setdefault(ref, None)
+    return list(out)
+
+
+def _kept(shot: dict[str, Any]) -> dict[str, list[str]]:
+    """Who a staged shot has in ``in_frame`` and who has a performance in it."""
+    framed = {x.get("entity_id") for x in _dicts(shot.get("in_frame"))}
+    performing = {x.get("entity_id") for x in _dicts(shot.get("performances"))}
+    return {"in_frame": sorted(x for x in framed if isinstance(x, str)),
+            "performance": sorted(x for x in performing if isinstance(x, str))}
+
+
+def kept_pairs(reply: Any) -> set[tuple[str, str]]:
+    """``(shot_id, character)`` for everyone a reply has in a shot's ``in_frame`` (with a performance, when the reply
+    has performances at all)."""
+    shots = _dicts(_scene(reply).get("shots"))
+    performed = any("performances" in shot for shot in shots)
+    out: set[tuple[str, str]] = set()
+    for shot in shots:
+        kept = _kept(shot)
+        both = set(kept["in_frame"]) & set(kept["performance"]) if performed else set(kept["in_frame"])
+        out |= {(shot.get("shot_id"), x) for x in both}
+    return out
+
+
+def _there(states: list[Any], exit_state: Any, index: int, cid: str) -> bool:
+    """Whether the walk has someone present at the start of shot ``index`` or at its end (the next shot's start, or the
+    scene's exit after the last shot)."""
+    after = states[index + 1] if index + 1 < len(states) else exit_state
+    for state in (states[index], after):
+        characters = (state or {}).get("characters") if isinstance(state, dict) else None
+        person = characters.get(cid) if isinstance(characters, dict) else None
+        if isinstance(person, dict) and person.get("present"):
+            return True
+    return False
+
+
+def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result: dict[str, Any] | None) -> dict[str, Any]:
+    """``{skipped, findings}`` for one staged scene. ``scene`` is the script scene, ``shots`` the direction's shots of
+    the scene, ``reply`` the staging reply and ``result`` the engine's evaluation of it (``states``, ``effectiveExit``).
+    Each finding is ``{shot, entity, reason, missing, actors}``: ``reason`` is acts or witness, ``missing`` what the
+    reply lacks (in_frame, performance) and ``actors`` the shot's acting cast for a witness (else empty). Ordered by
+    shot, then reason, then the cast's order. ``skipped`` is ``bounds``, ``unwalked`` or ``no_frame`` (see below), else
+    None."""
+    cast = cast_of(scene)
+    direction = _dicts(shots)
+    if len(cast) > MAX_CAST or len(direction) > MAX_SHOTS:
+        return {"skipped": "bounds", "findings": []}
+    if len(cast) < 1:
+        return {"skipped": None, "findings": []}
+    states = list((result or {}).get("states") or [])
+    staged = _dicts(_scene(reply).get("shots"))
+    if not staged or len(states) != len(staged):
+        # An engine failure or a passthrough has no walk: nothing here can tell who is there (the engine reports it).
+        return {"skipped": "unwalked", "findings": []}
+    # What the reply's schema has: a staging without the PERFORMANCE gate has no performances to require.
+    parts = [part for part, key in (("in_frame", "in_frame"), ("performance", "performances"))
+             if any(key in shot for shot in staged)]
+    if "in_frame" not in parts:
+        return {"skipped": "no_frame", "findings": []}
+    exit_state = (result or {}).get("effectiveExit")
+    index = {s.get("shot_id"): i for i, s in enumerate(staged)}
+    beats = {b.get("beat_id"): b for b in _dicts(scene.get("beats"))}
+    members = set(cast)
+    findings: list[dict[str, Any]] = []
+    for shot in direction:
+        shot_id = shot.get("shot_id")
+        if shot_id not in index:
+            continue  # a shot staging left out is the engine's and the plan's to report
+        i = index[shot_id]
+        actors: dict[str, None] = {}
+        for beat_id in shot.get("primary_beat_ids") or []:
+            beat = beats.get(beat_id) or {}
+            if beat.get("kind") in _VISIBLE:
+                for ref in beat.get("actor_refs") or []:
+                    if ref in members:
+                        actors.setdefault(ref, None)
+        wanted: dict[str, str] = {cid: ACTS for cid in actors}
+        if len(actors) >= 2:
+            for cid in cast:
+                if cid not in wanted and _there(states, exit_state, i, cid):
+                    wanted[cid] = WITNESS
+        kept = _kept(staged[i])
+        for cid, reason in wanted.items():
+            missing = [part for part in parts if cid not in kept[part]]
+            if missing:
+                findings.append({"shot": shot_id, "entity": cid, "reason": reason, "missing": missing,
+                                 "actors": list(actors) if reason == WITNESS else []})
+    position = {cid: n for n, cid in enumerate(cast)}
+    order = {s.get("shot_id"): n for n, s in enumerate(direction)}
+    findings.sort(key=lambda f: (order[f["shot"]], _ORDER[f["reason"]], position[f["entity"]]))
+    return {"skipped": None, "findings": findings}
+
+
+def _message(finding: dict[str, Any]) -> str:
+    who, shot_id, reason = finding["entity"], finding["shot"], finding["reason"]
+    if reason == ACTS:
+        why = "acts in an action or reaction beat of this shot"
+    else:
+        why = f"is present and witnesses what {' and '.join(finding['actors'][:2])} do in this shot"
+    lacks = " and ".join({"in_frame": "in_frame", "performance": "performances"}[m] for m in finding["missing"])
+    return (f"{who} {why}, but the reply leaves {who} out of {lacks} of {shot_id}. Put {who} in in_frame of {shot_id} "
+            "with a performance (seen from behind, at the side or in part when the face is not in faces_seen); "
+            "change nothing else.")
+
+
+def violations(checked: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """The repair violations for a check's findings, in the engine's violation shape, at most ``MAX_SENT``."""
+    return [{"level": "error", "code": CODE, "shot_id": f["shot"], "message": _message(f)}
+            for f in ((checked or {}).get("findings") or [])[:MAX_SENT]]
+
+
+def lost(first_reply: Any, after: dict[str, Any] | None) -> list[str]:
+    """The repair's refusal reasons: each required person the repaired reply leaves out of a shot whose first reply had
+    them in it, in ``in_frame`` with a performance. Empty when the repair took nobody out."""
+    had = kept_pairs(first_reply)
+    return [f"{f['shot']}: the repair took {f['entity']} out of in_frame or performances (presence check, SC-2c)"
+            for f in (after or {}).get("findings") or [] if (f["shot"], f["entity"]) in had][:MAX_SENT]
+
+
+def refused(verdict: dict[str, Any], reasons: list[str], scene_id: Any) -> dict[str, Any]:
+    """A ``verify_repair`` verdict refused for ``reasons`` as well, in its own finding shape
+    (``REPAIR_UNSUPPORTED_CHANGE``, integrity, no shot), so a stored rejected repair replays as any other (D-5)."""
+    findings = [{"rule": "REPAIR_UNSUPPORTED_CHANGE", "level": "integrity", "scene": scene_id, "shot": None,
+                 "eventIndex": None, "entity": None, "attribute": None, "message": reason, "evidence": {}}
+                for reason in reasons]
+    return {**verdict, "ok": False, "reasons": [*verdict.get("reasons", []), *reasons],
+            "findings": [*verdict.get("findings", []), *findings]}
+
+
+def _stored(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{k: (list(v) if isinstance(v, list) else v) for k, v in f.items()} for f in findings[:MAX_STORED]]
+
+
+def record(first: dict[str, Any], final: dict[str, Any], sent: int, accepted: bool | None) -> dict[str, Any]:
+    """``stateValidation.repairs.presence``: what the first reply lacked (``found``), what the kept reply still lacks
+    (``open``) and ``status``: ``ok`` (nothing found), ``skipped`` (with its reason), ``repaired`` (a verified repair
+    left nothing open) or ``review`` (something is open)."""
+    found, still = first.get("findings") or [], final.get("findings") or []
+    if first.get("skipped"):
+        status = "skipped"
+    elif not found:
+        status = "ok"
+    elif not still and accepted:
+        status = "repaired"
+    else:
+        status = "review"
+    return {"version": VERSION, "status": status, "skipped": first.get("skipped"), "sent": sent,
+            "foundTotal": len(found), "found": _stored(found), "openTotal": len(still), "open": _stored(still)}

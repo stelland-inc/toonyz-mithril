@@ -719,6 +719,8 @@ async def _stage(
     SC-2 / E-01 (owner decision E12): with ``rc3_blocking_prompt_enabled`` (off everywhere) and the v4 path, the v4
     template with the BLOCKING rules, and ``faces`` (each shot's wanted faces, from the reading's takes) on the staging
     payloads. The schema and the calls are v4's.
+    SC-2c: and ``presence``, the engine's presence check, whose findings ride in each scene's one repair call
+    (``rc3_staging.stage_scenes``, ``rc3_presence``).
     """
     # Batches 4-5: the same call also writes performances, event salience and transitions;
     # audio V2: and how each speaker says the line.
@@ -801,6 +803,9 @@ async def _stage(
         # what it was (no new argument at all); the v4 path stamps its own graphs and ignores it.
         **({"door_model_v2": True} if settings.rc3_door_model_v2_enabled else {}),
         **({"faces": faces} if blocking and faces else {}),
+        # SC-2c: with the blocking rules on the v4 path, each first reply's presence check (rc3_presence) rides in the
+        # scene's one repair call. Off: no new argument at all.
+        **({"presence": True} if blocking else {}),
     )
     out = {"sceneGraphs": graphs, "sceneGraphDigest": rc3_direction.direction_digest(direction)}
     # RC4 SA-P4 P4-C-6 (QPC6-1 to QPC6-3): a derived field whose verified scene state cannot be read

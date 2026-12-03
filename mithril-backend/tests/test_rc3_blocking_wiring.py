@@ -526,8 +526,10 @@ async def test_off_the_v4_path_the_switch_does_nothing(env, monkeypatch):  # noq
 
 @pytest.mark.asyncio
 async def test_the_stored_direction_is_the_same_with_the_rules_on_for_the_same_reply(env, monkeypatch):  # noqa: F811
-    """The rules change what the model is asked, never how its reply is checked or stored."""
-    docs = []
+    """The rules change what the model is asked, never how its reply is checked or stored. SC-2c: with the switch on,
+    each scene also records its presence check (``stateValidation.repairs.presence``); for a reply that drops nobody it
+    is ``ok``, asks for no repair, and everything else stored is the same."""
+    docs, presence = [], []
     for prompt in (False, True):
         with monkeypatch.context() as patch:
             job = _arrange(env, patch, prompt=prompt, faces={"SH007": [s.HOST]})
@@ -535,10 +537,15 @@ async def test_the_stored_direction_is_the_same_with_the_rules_on_for_the_same_r
             await job.run()
             kept = {k: copy.deepcopy(job.doc.get(k)) for k in ("sceneGraphs", "stateChain", "stateValidationSummary", "checkErrors")}
             kept["stateValidationSummary"].pop("enforcement")  # holds the time it was read
+            presence.append({sid: r["stateValidation"]["repairs"].pop("presence", None)
+                             for sid, r in kept["sceneGraphs"].items()})
             docs.append(kept)
             env.runs.doc.clear()
             env.runs.doc.update(before)
     assert docs[0] == docs[1]
+    assert presence[0] == {"S02_MEETING": None, "S03_WARNING": None}
+    assert {sid: (p["status"], p["sent"]) for sid, p in presence[1].items()} == {"S02_MEETING": ("ok", 0),
+                                                                                 "S03_WARNING": ("ok", 0)}
 
 
 @pytest.mark.asyncio
