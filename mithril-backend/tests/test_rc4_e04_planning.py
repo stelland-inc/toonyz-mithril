@@ -92,22 +92,38 @@ def test_no_role_and_no_relationship_ever_reaches_direction_even_when_a_package_
     assert "rival" not in json.dumps(block) and "main" not in json.dumps(block)
 
 
-def test_staging_is_sent_each_persons_outfit_from_their_state_in_that_scene():
+def test_staging_is_sent_each_persons_outfit_at_the_scenes_start():
     outfits, part = P.outfits_block(package(), SCRIPT)
     assert outfits == {"E4_S1": [{"ids": ["C_HAYUN"], "outfit": "a navy school uniform"},
                                  {"ids": ["C_MIRA"], "outfit": "a green apron"}],
-                       "E4_S2": [{"ids": ["C_HAYUN"], "outfit": "a yellow raincoat"}]}  # the raincoat state at P0002
+                       "E4_S2": [{"ids": ["C_HAYUN"], "outfit": "a navy school uniform"}]}
     assert part["sent"] == [["E4_S1", "C_HAYUN"], ["E4_S1", "C_MIRA"], ["E4_S2", "C_HAYUN"]]
 
 
-def test_the_outfit_is_the_one_c06s_look_composes_for_the_same_id_and_scene():
+def test_a_state_whose_paragraph_is_inside_the_scene_is_a_change_never_the_entry_outfit():
+    """CD-66 (E04-R-M2): E4_S2's beat "하윤이 비옷을 입는다" (P0002) is where the raincoat state applies. She enters in
+    her uniform; the raincoat is a change during the scene, which staging writes with change_outfit from the script. The
+    package does not say at which paragraph the state applies, so the change is not sent: the record notes it."""
     built = package()
-    for scene_id in ("E4_S1", "E4_S2"):
-        look, _ = looks.look_of(built, "C_HAYUN", scene_id)
-        assert P.outfit_of(built, "C_HAYUN", scene_id)[0]["outfit"] == look["parts"]["outfit"]
+    assert w.E4_S2["beats"][0]["text"] == "하윤이 비옷을 입는다." and w.E4_S2["beats"][0]["source_refs"] == ["P0002"]
+    assert P.changes_in_scene(built, "C_HAYUN", "E4_S2") == ["st_rain"]
+    assert P.changes_in_scene(built, "C_HAYUN", "E4_S1") == []
+    outfits, part = P.outfits_block(built, SCRIPT)
+    assert outfits["E4_S2"] == [{"ids": ["C_HAYUN"], "outfit": "a navy school uniform"}]
+    assert "raincoat" not in json.dumps(outfits)
+    assert part["notes"] == [{"scene": "E4_S2", "id": "C_HAYUN", "reason": P.CHANGES_IN_SCENE}]
+    block, sb = P.storyboard_block(built, SCRIPT)
+    assert block["scenes"][1]["people"] == [{"ids": ["C_HAYUN"], "look": "hair black"}]  # no outfit words there
+    assert sb["notes"] == [{"scene": "E4_S2", "id": "C_HAYUN", "reason": P.CHANGES_IN_SCENE}]
 
 
-def test_two_states_that_apply_in_a_scene_send_no_outfit():
+def test_the_entry_outfit_is_the_one_c06_composes_where_the_scene_changes_nothing():
+    built = package()
+    look, _ = looks.look_of(built, "C_HAYUN", "E4_S1")
+    assert P.outfit_of(built, "C_HAYUN", "E4_S1")[0]["outfit"] == look["parts"]["outfit"]
+
+
+def test_two_in_scene_states_still_leave_the_entry_outfit_and_one_note():
     built = package()
     key = built["lookup"]["C_HAYUN"]["recordKey"]
     age = built["lookup"]["C_HAYUN"]["stateKey"]
@@ -115,21 +131,21 @@ def test_two_states_that_apply_in_a_scene_send_no_outfit():
                                                  "modifies": age, "appliesTo": "moments", "sheet": None}
     member = next(m for m in built["scenes"]["E4_S2"]["cast"] if m["recordKey"] == key)
     member["states"].append("st_wet")
-    assert P.outfit_of(built, "C_HAYUN", "E4_S2") == (None, P.STATES_AMBIGUOUS)
-    outfits, part = P.outfits_block(built, SCRIPT)
-    assert "E4_S2" not in outfits
-    assert {"scene": "E4_S2", "id": "C_HAYUN", "reason": P.STATES_AMBIGUOUS} in part["leftOut"]
+    assert P.changes_in_scene(built, "C_HAYUN", "E4_S2") == ["st_rain", "st_wet"]
+    assert P.outfit_of(built, "C_HAYUN", "E4_S2") == ({"outfit": "a navy school uniform"}, None,
+                                                       [{"reason": P.CHANGES_IN_SCENE}])
 
 
-def test_an_outfit_that_does_not_count_on_the_state_is_never_replaced_by_a_less_specific_one():
+def test_an_outfit_that_does_not_count_on_the_age_state_is_never_replaced_by_the_shared_one():
     built = package()
     key = built["lookup"]["C_HAYUN"]["recordKey"]
+    age = built["lookup"]["C_HAYUN"]["stateKey"]
     entry = built["entries"][key]
     entry["facts"]["shared.outfit"] = {"en": "a shared coat"}
-    entry["omitted"].append("states.st_rain.outfit")
-    del entry["facts"]["states.st_rain.outfit"]
-    assert P.outfit_of(built, "C_HAYUN", "E4_S2") == (None, P.NO_FACTS)
     assert P.outfit_of(built, "C_HAYUN", "E4_S1")[0]["outfit"] == "a navy school uniform"
+    entry["omitted"].append(f"states.{age}.outfit")
+    del entry["facts"][f"states.{age}.outfit"]
+    assert P.outfit_of(built, "C_HAYUN", "E4_S1")[:2] == (None, P.NO_FACTS)
 
 
 def test_accessories_go_with_the_outfit_only_when_every_item_can_be_sent():
@@ -138,17 +154,78 @@ def test_accessories_go_with_the_outfit_only_when_every_item_can_be_sent():
     age = built["lookup"]["C_HAYUN"]["stateKey"]
     entry["facts"][f"states.{age}.accessories[0]"] = {"en": "a red scarf"}
     entry["facts"][f"states.{age}.accessories[1]"] = {"en": "a wristwatch"}
-    assert P.outfit_of(built, "C_HAYUN", "E4_S1")[0] == {"outfit": "a navy school uniform",
-                                                          "accessories": "a red scarf, a wristwatch"}
+    assert P.outfit_of(built, "C_HAYUN", "E4_S1") == ({"outfit": "a navy school uniform",
+                                                        "accessories": "a red scarf, a wristwatch"}, None, [])
     entry["facts"][f"states.{age}.accessories[1]"] = {"ko": "손목시계"}
-    assert P.outfit_of(built, "C_HAYUN", "E4_S1")[0] == {"outfit": "a navy school uniform"}
+    assert P.outfit_of(built, "C_HAYUN", "E4_S1") == ({"outfit": "a navy school uniform"}, None,
+                                                       [{"reason": P.NO_LANGUAGE, "field": "accessories"}])
+
+
+@pytest.mark.parametrize("count", [P.MOST_ITEMS, P.MOST_ITEMS + 1])
+def test_accessories_over_the_bound_are_left_out_whole_and_named(count):
+    """MC-3 (E04-R-L1; kills reviewer mutant R14): never cut to the first four."""
+    built = package()
+    entry = built["entries"][built["lookup"]["C_HAYUN"]["recordKey"]]
+    age = built["lookup"]["C_HAYUN"]["stateKey"]
+    for i in range(count):
+        entry["facts"][f"states.{age}.accessories[{i}]"] = {"en": f"ring {i}"}
+    outfits, part = P.outfits_block(built, {"scenes": [w.E4_S1]})
+    looks_block, sb = P.storyboard_block(built, {"scenes": [w.E4_S1]})
+    hayun = outfits["E4_S1"][0]
+    look = looks_block["scenes"][0]["people"][0]["look"]
+    if count <= P.MOST_ITEMS:
+        assert hayun["accessories"] == ", ".join(f"ring {i}" for i in range(count)) and "ring 0" in look
+        assert part["notes"] == [] and sb["notes"] == []
+    else:
+        assert "accessories" not in hayun and "ring 0" not in look and "accessories" not in look
+        note = {"scene": "E4_S1", "id": "C_HAYUN", "reason": P.OVER_LIMIT, "field": "accessories"}
+        assert part["notes"] == [note] and sb["notes"] == [note]
+
+
+def _two_ages(built, *, eyes=True):
+    """하윤 named in E4_S1 by two IDs of her record: C_HAYUN (her teenage state) and C_HAYUN_ADULT (an adult state),
+    as a flashback or a memory does. Each state has its own outfit."""
+    key = built["lookup"]["C_HAYUN"]["recordKey"]
+    entry = built["entries"][key]
+    entry["states"]["st_adult"] = {"kind": "age", "label": {"en": "adult"}, "ageCategory": "adult", "modifies": None,
+                                   "appliesTo": "ids", "sheet": None}
+    entry["facts"]["states.st_adult.outfit"] = {"en": "a grey suit"}
+    if eyes:
+        entry["facts"]["shared.eyes"] = {"en": "tired brown eyes"}
+    built["lookup"]["C_HAYUN_ADULT"] = {"recordKey": key, "stateKey": "st_adult", "approved": True}
+    member = next(m for m in built["scenes"]["E4_S1"]["cast"] if m["recordKey"] == key)
+    member["ids"].append("C_HAYUN_ADULT")
+    member["states"].append("st_adult")
+    return built
+
+
+def test_two_ids_of_one_person_in_a_scene_each_get_their_own_outfit_and_look():
+    """MC-3 (E04-R-M1): one entry per ID; the child never wears the adult's suit."""
+    built = _two_ages(package())
+    outfits, part = P.outfits_block(built, {"scenes": [w.E4_S1]})
+    assert outfits["E4_S1"][:2] == [{"ids": ["C_HAYUN"], "outfit": "a navy school uniform"},
+                                    {"ids": ["C_HAYUN_ADULT"], "outfit": "a grey suit"}]
+    block, _ = P.storyboard_block(built, {"scenes": [w.E4_S1]})
+    people = block["scenes"][0]["people"]
+    assert people[0] == {"ids": ["C_HAYUN"], "look": "hair black; eyes tired brown eyes; wearing a navy school uniform"}
+    assert people[1] == {"ids": ["C_HAYUN_ADULT"], "look": "hair black; eyes tired brown eyes; wearing a grey suit"}
+    # Direction's facts are the record's: one entry with both IDs.
+    direction, _ = P.direction_block(built, {"scenes": [w.E4_S1]})
+    assert direction["scenes"][0]["people"][0]["ids"] == ["C_HAYUN", "C_HAYUN_ADULT"]
+
+
+@pytest.mark.parametrize("hidden", [{"C_HAYUN"}, {"C_HAYUN_ADULT"}])
+def test_a_person_any_of_whose_ids_is_hidden_gets_no_face_words_for_any_id(hidden):
+    """MC-3 (E04-R-M1): the hidden-face rule wins whichever ID carries the constraint."""
+    block, _ = P.storyboard_block(_two_ages(package()), {"scenes": [w.E4_S1]}, face_hidden=hidden)
+    hayun = [p["look"] for p in block["scenes"][0]["people"] if p["ids"][0].startswith("C_HAYUN")]
+    assert len(hayun) == 2 and all("eyes" not in look and "wearing" in look for look in hayun)
 
 
 def test_the_storyboard_is_sent_each_persons_approved_look_without_face_words_for_a_hidden_face():
     built = package()
     block, part = P.storyboard_block(built, SCRIPT)
     assert block["scenes"][0]["people"][0] == {"ids": ["C_HAYUN"], "look": "hair black; wearing a navy school uniform"}
-    assert block["scenes"][1]["people"] == [{"ids": ["C_HAYUN"], "look": "hair black; wearing a yellow raincoat"}]
     entry = built["entries"][built["lookup"]["C_HAYUN"]["recordKey"]]
     entry["facts"]["shared.eyes"] = {"en": "dark brown"}
     shown, _ = P.storyboard_block(built, SCRIPT)
@@ -156,6 +233,33 @@ def test_the_storyboard_is_sent_each_persons_approved_look_without_face_words_fo
     assert "eyes dark brown" in json.dumps(shown) and "eyes" not in json.dumps(hidden)
     assert part["sent"] == [["E4_S1", "C_HAYUN"], ["E4_S1", "C_MIRA"], ["E4_S2", "C_HAYUN"]]
     _none_of(json.dumps(block, ensure_ascii=False))
+
+
+def test_a_look_is_cleaned_and_bounded_at_600_characters():
+    """Kills reviewer mutants R03 (the look sent without ``clean``) and R04 (the look bound 200, not 600)."""
+    built = package()
+    entry = built["entries"][built["lookup"]["C_HAYUN"]["recordKey"]]
+    entry["facts"]["shared.hairStyle"] = {"en": "long\u202e tied\u200b back"}
+    entry["facts"]["shared.build"] = {"en": "b" * 250}
+    block, _ = P.storyboard_block(built, {"scenes": [w.E4_S1]})
+    look = block["scenes"][0]["people"][0]["look"]
+    assert "\u202e" not in look and "\u200b" not in look and "black, long tied back" in look
+    assert P.MOST_FACT_CHARS < len(look) <= P.MOST_LOOK_CHARS
+    entry["facts"]["shared.build"] = {"en": "b" * (P.MOST_LOOK_CHARS + 1)}
+    block, part = P.storyboard_block(built, {"scenes": [w.E4_S1]})
+    assert all(p["ids"] != ["C_HAYUN"] for p in block["scenes"][0]["people"])
+    assert {"scene": "E4_S1", "id": "C_HAYUN", "reason": P.TOO_LONG} in part["leftOut"]
+
+
+def test_a_person_with_no_behaviour_facts_is_not_sent_to_direction():
+    """Kills reviewer mutant R15: never an entry with IDs only."""
+    built = package()
+    entry = built["entries"][built["lookup"]["C_MIRA"]["recordKey"]]
+    for place in [p for p in entry["facts"] if p.startswith("behaviour.")]:
+        del entry["facts"][place]
+    block, part = P.direction_block(built, {"scenes": [w.E4_S1]})
+    assert [p["ids"] for p in block["scenes"][0]["people"]] == [["C_HAYUN"]]
+    assert {"scene": "E4_S1", "id": "C_MIRA", "reason": P.NO_FACTS} in part["leftOut"]
 
 
 def test_nothing_approved_sends_nothing():
@@ -243,7 +347,7 @@ def test_an_id_whose_state_is_not_approved_is_never_sent_though_its_record_is():
 
 
 def test_a_scene_state_that_modifies_another_age_state_is_not_applied():
-    """Added after mutant M10 survived round 1: only a state that modifies the ID's own age state is a layer of its look (C-06's rule)."""
+    """Added after mutant M10 survived round 1: only a state that modifies the ID's own age state is a change for it."""
     built = package()
     key = built["lookup"]["C_HAYUN"]["recordKey"]
     entry = built["entries"][key]
@@ -254,7 +358,8 @@ def test_a_scene_state_that_modifies_another_age_state_is_not_applied():
     entry["facts"]["states.st_suit.outfit"] = {"en": "a black suit"}
     member = next(m for m in built["scenes"]["E4_S1"]["cast"] if m["recordKey"] == key)
     member["states"].append("st_suit")
-    assert P.outfit_of(built, "C_HAYUN", "E4_S1") == ({"outfit": "a navy school uniform"}, None)
+    assert P.changes_in_scene(built, "C_HAYUN", "E4_S1") == []
+    assert P.outfit_of(built, "C_HAYUN", "E4_S1") == ({"outfit": "a navy school uniform"}, None, [])
 
 
 def test_an_id_not_of_the_scripts_form_is_never_sent():
@@ -323,7 +428,8 @@ async def test_on_v4_staging_is_sent_approved_outfits_only_for_the_scenes_with_a
     by_scene = {x["scene"]: x for x in job.sent if x["stage"] == "staging"}
     assert _user(by_scene["E4_S1"])[P.STAGING_FIELD] == [{"ids": ["C_HAYUN"], "outfit": "a navy school uniform"},
                                                          {"ids": ["C_MIRA"], "outfit": "a green apron"}]
-    assert _user(by_scene["E4_S2"])[P.STAGING_FIELD] == [{"ids": ["C_HAYUN"], "outfit": "a yellow raincoat"}]
+    # CD-66: she enters E4_S2 in her uniform; the raincoat is put on in the scene (change_outfit, from the script).
+    assert _user(by_scene["E4_S2"])[P.STAGING_FIELD] == [{"ids": ["C_HAYUN"], "outfit": "a navy school uniform"}]
     assert list(_user(by_scene["E4_S2"]))[-1] == P.STAGING_FIELD
     assert by_scene["E4_S1"]["system"].endswith("\n\n" + prompts.RC3_STEP3_STAGING_TEXT)
     for sent, was in zip(job.sent[1:], off[1:], strict=True):
@@ -448,7 +554,7 @@ async def test_on_05_is_sent_approved_looks_last_with_its_block(monkeypatch):
     assert [(s["scene_id"], p["ids"], p["look"]) for s in user[P.STORYBOARD_FIELD]["scenes"] for p in s["people"]] == [
         ("E4_S1", ["C_HAYUN"], "hair black; wearing a navy school uniform"),
         ("E4_S1", ["C_MIRA"], "wearing a green apron"),
-        ("E4_S2", ["C_HAYUN"], "hair black; wearing a yellow raincoat")]
+        ("E4_S2", ["C_HAYUN"], "hair black")]  # CD-66: the scene changes her outfit, so no outfit words
     without = {k: v for k, v in user.items() if k != P.STORYBOARD_FIELD}
     assert base._sha(json.dumps(without, ensure_ascii=False)) == off[0]["user"]
     assert job.sent[0]["system"] == storyboard_template(False).render() + "\n\n" + prompts.RC3_STEP3_STORYBOARD_RULES
@@ -607,3 +713,66 @@ def test_the_planning_module_is_pure_and_reads_no_store():
                 for n in ast.walk(ast.parse(text)) if isinstance(n, ast.Import | ast.ImportFrom)}
     assert imported <= {"__future__", "json", "re", "unicodedata", "typing", "app.core"}
     assert "get_settings" not in text and "firestore" not in text
+
+
+# --- reviewer mutants R09, R11, R20 (E04-R-L4) ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_directions_planning_record_holds_ids_and_codes_never_a_text(env, monkeypatch):  # noqa: F811
+    """Kills reviewer mutant R09: what the handler stores, not only what ``record`` makes."""
+    await base.direction_requests(env, monkeypatch, "v4_records_on", on=ON)
+    record = next(x["step3Planning"] for x in env.runs.writes if "step3Planning" in x)
+    text = json.dumps(record, ensure_ascii=False)
+    for word in ("stubborn", "plain sentences", "talkative", "uniform", "apron", "raincoat", *w.KOREAN_FACTS):
+        assert word not in text, word
+    assert set(record) == {"schema", "language", "refused", "packageDigest", "direction", "staging"}
+    for part in (record["direction"], record["staging"]):
+        assert set(part) == {"sent", "leftOut", "notes"}
+        assert all(set(x) <= {"scene", "id", "reason", "field"} for x in part["leftOut"] + part["notes"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("v4", [None, "v4"])
+async def test_stage_scenes_sends_outfits_on_the_v4_path_only(v4):
+    """Kills reviewer mutant R11 at ``stage_scenes`` level (the handler passes outfits only on v4 as well)."""
+    sent = []
+
+    async def call_pass(payload, scene_id, attempt):
+        sent.append(copy.deepcopy(payload))
+        raise RuntimeError("stop after the request")
+
+    outfits = {"E4_S1": [{"ids": ["C_HAYUN"], "outfit": "a navy school uniform"}]}
+    kw = {"v4": rc3_staging.V4Staging(rooms={}, unavailable=frozenset(), enforcement={})} if v4 else {}
+    await rc3_staging.stage_scenes(script={"scenes": [w.E4_S1]}, direction={"shots": w.E4_SHOTS["E4_S1"]}, assets=[],
+                                   paragraphs=w.paragraphs(), call_pass=call_pass, outfits=outfits, **kw)
+    assert len(sent) == 1
+    assert (P.STAGING_FIELD in sent[0]) is bool(v4)
+    if v4:
+        assert sent[0][P.STAGING_FIELD] == outfits["E4_S1"] and list(sent[0])[-1] == P.STAGING_FIELD
+
+
+@pytest.mark.asyncio
+async def test_a_package_too_large_to_store_is_still_planned_with(env, monkeypatch):  # noqa: F811
+    """Kills reviewer mutant R20 (E04-D8): planning uses the facts, not the stored copy."""
+    monkeypatch.setattr(handler, "STEP3_MOST_BYTES", 10)
+    _, job = await base.direction_requests(env, monkeypatch, "v4_records_on", on=ON)
+    assert job.puts and job.puts[0][3]["status"] == handler.STEP3_TOO_LARGE and "packageJson" not in job.puts[0][3]
+    assert P.DIRECTION_FIELD in _user(job.sent[0])
+    record = next(x["step3Planning"] for x in env.runs.writes if "step3Planning" in x)
+    assert record["refused"] is None and record["packageDigest"] == job.puts[0][3]["digest"]
+
+
+def test_ac_e04_1_is_stated_where_the_switch_is_set_and_registered():
+    """MC-2 (E04-R-M3): the switch must not be turned on until E-04b exists, in tracked files a person turning it on
+    reads: the setting's comment, the switch-matrix registry and the activation register."""
+    backend = APP.parent
+    config_text = (APP / "config.py").read_text(encoding="utf-8")
+    field = config_text.index("    rc3_step3_planning_enabled: bool = False")
+    assert "AC-E04-1" in config_text[field - 900:field] and "E-04b" in config_text[field - 900:field]
+    registry = (backend / "tests" / "contracts" / "switch_matrix" / "registry.py").read_text(encoding="utf-8")
+    line = registry.index('S("rc3_step3_planning_enabled"')
+    assert "AC-E04-1" in registry[line - 600:line]
+    register = (backend.parent / "intent" / "rc3-step3-foundation" / "activation-register.md").read_text(encoding="utf-8")
+    assert "| `rc3_step3_planning_enabled` (E-04a, S3-206; CD-61) |" in register
+    assert "| AC-E04-1 | **E-04b exists**" in register

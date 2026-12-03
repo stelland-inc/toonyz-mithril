@@ -162,7 +162,8 @@ SWITCHES: tuple[S, ...] = (
       needs=("rc3_constrained_staging_v4_enabled",)),
     # E-04 (S3-206; CD-61): off sends byte-identical Direction, staging and storyboard requests,
     # tests/test_rc4_e04_planning_off_baseline.py. It reads only through the Step 3 package's gate (the records switch
-    # with the foundation switch and the opt-in list), which the matrix's local set keeps closed.
+    # with the foundation switch and the opt-in list), which the matrix's local set keeps closed. AC-E04-1: never turned
+    # on anywhere until E-04b (S3-110, the graded gate) exists; see the activation register, section "E-04".
     S("rc3_step3_planning_enabled", "E", "E-04 (S3-206): Direction is sent each scene's approved people's behaviour "
       "facts, v4 staging each person's outfit from their state, the storyboard each person's approved look; English "
       "only, from the Step 3 package; never a role or a relationship (Q7)"),

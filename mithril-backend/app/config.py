@@ -1284,6 +1284,9 @@ class Settings(BaseSettings):
     # (``step3Planning``: IDs and codes only). A request with nothing approved to send is unchanged. OFF in every
     # environment and in no quality profile: it changes text-model requests and needs paid validation (PV-12). Off,
     # every Direction, staging and storyboard request is byte-identical (tests/test_rc4_e04_planning_off_baseline.py).
+    # AC-E04-1: MUST NOT be turned on anywhere until E-04b (S3-110, the graded gate: warn or stop when main characters
+    # are not approved, an override recorded with its reason) exists; CD-61 switches the two on together. Its other
+    # activation conditions are in intent/rc3-step3-foundation/activation-register.md (section "E-04").
     rc3_step3_planning_enabled: bool = False
 
 
