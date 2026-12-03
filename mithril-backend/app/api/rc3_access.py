@@ -7,12 +7,19 @@ checked the project. The rule here is the page's own (`hasProjectAccess` in
 Always applied (the workflow contract, always on since intent/1080-rc3-switches-are-too-many-to-set).
 """
 
+import logging
 import re
+from collections.abc import Callable, Coroutine
+from typing import Any
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException, Request, Response, status
+from fastapi.routing import APIRoute
 
 from app.api.deps import CurrentUser
+from app.core.series_link import SeriesLinkChanged, bind_checked_series
 from app.services.firestore import get_rc3_run_service
+
+logger = logging.getLogger(__name__)
 
 
 async def require_project_decider(project_id: str, user: CurrentUser) -> None:
@@ -72,7 +79,7 @@ async def require_project_and_series_access(project_id: str, user: CurrentUser) 
     owning the series it points at. One project read; the series is the one that read returned, never a requested
     one."""
     project = await _accessible_project(project_id, user)
-    await _require_stored_series_access(project, user)
+    await _require_stored_series_access(project_id, project, user)
 
 
 async def require_series_of_project_access(project_id: str, user: CurrentUser) -> None:
@@ -80,13 +87,16 @@ async def require_series_of_project_access(project_id: str, user: CurrentUser) -
     reaches series-level records: when the stored project is in a series, ``require_series_access`` on it. Call it
     after the route's own project check."""
     project = await get_rc3_run_service().get_project(project_id)
-    await _require_stored_series_access(project or {}, user)
+    await _require_stored_series_access(project_id, project or {}, user)
 
 
-async def _require_stored_series_access(project: dict, user: CurrentUser) -> None:
+async def _require_stored_series_access(project_id: str, project: dict, user: CurrentUser) -> None:
     series_id = project.get("seriesId")
     if series_id:
         await require_series_access(series_id, user)
+    # Phase 0 P0-4i (SR-30): the series just checked (None: no series) is the only one this request may reach through
+    # the project; the store compares every later read of its link with it (``app.core.series_link``).
+    bind_checked_series(project_id, series_id)
 
 
 async def require_project_owner(project_id: str, user: CurrentUser) -> None:
@@ -120,3 +130,27 @@ async def require_series_access(series_id: str, user: CurrentUser) -> None:
         status_code=status.HTTP_403_FORBIDDEN,
         detail={"code": "forbidden", "message": "Only the series' owner or an admin can do this"},
     )
+
+
+# Phase 0 P0-4i (SR-30): the series check's refusal, as ``require_series_access`` gives it.
+SERIES_FORBIDDEN = {"code": "forbidden", "message": "Only the series' owner or an admin can do this"}
+
+
+class SeriesCheckedRoute(APIRoute):
+    """Phase 0 P0-4i (SR-30): the route class of the routers whose routes check a project's stored series. A
+    ``SeriesLinkChanged`` from the store (the project's series link is no longer the one the route checked) is answered
+    as the series check answers: the shared 403, the same body a foreign series gets. Every other outcome is
+    untouched."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def series_checked_handler(request: Request) -> Response:
+            try:
+                return await handler(request)
+            except SeriesLinkChanged as changed:
+                logger.warning(f"[RC3-ACCESS] {request.method} {request.url.path} refused: the series link of project "
+                               f"{changed.project_id} changed after its check")
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=dict(SERIES_FORBIDDEN)) from None
+
+        return series_checked_handler

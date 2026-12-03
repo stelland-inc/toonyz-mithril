@@ -1,0 +1,825 @@
+"""Phase 0 P0-4i (SR-30): the series a route checked is the series its store reaches.
+
+P0-4g (SR-26) made 21 series-scoped routes (and P4g-R-SW-1 the state-review answer) check the series the project points
+at, from one read of the project. The store then read the project again and found the series from that second read, so
+a project owner who changed ``seriesId`` between the two reads could reach another series once. Here the route's check
+records the series it checked for that project, for the rest of the request (``app.core.series_link``); every store
+read that finds a project's series compares the stored link with it, and a different link is refused
+(``SeriesLinkChanged``) before any series record is read or written. A guarded ledger transaction compares on its own
+read of the project, inside the transaction. The four routers answer the refusal with the series' shared 403. With no
+check recorded (every other caller: jobs, scripts, other routes), nothing changes.
+
+The race is simulated deterministically: the route's check runs for real, and right after it a concurrent write moves
+the project to another series (or out of its series); then the route goes on against the real store, on an in-memory
+Firestore that records every path it reads or writes. Offline and $0: no network, no provider, no emulator."""
+
+from __future__ import annotations
+
+import ast
+import asyncio
+import pathlib
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
+import app.api.rc3_access as access
+from app.api import deps
+from app.api.routes import rc3_approvals, rc3_series_assets, rc3_voice_bible, rc3_world
+from app.config import get_settings
+from app.core import story_state
+from app.services import firestore as fs
+from app.services import rc3_derived_inputs as inputs_
+from app.workers.handlers import rc3_voices
+from tests import rc4_ledger_firestore as fake
+
+APP = pathlib.Path(__file__).resolve().parents[1] / "app"
+OWNER = SimpleNamespace(uid="u1", role=None, name=None, email=None)
+ADMINS: set[str] = set()
+SERIES_FORBIDDEN = {"code": "forbidden", "message": "Only the series' owner or an admin can do this"}
+try:
+    from app.core.series_link import SeriesLinkChanged as LINK
+except ImportError:  # before P0-4i: every refusal check below then fails
+    LINK = None
+
+
+class Stopped(Exception):  # noqa: N818 - "the route went on to a provider, a spend or an upload"
+    """A stand-in for a provider call, the spend limit or an upload: the route got that far."""
+
+
+class RecordingFirestore(fake.FakeLedgerFirestore):
+    """The ledger fake, recording every document and query path read and every path written (with a query's filters,
+    so a ``seriesId == s`` query names its series)."""
+
+    def __init__(self):
+        super().__init__()
+        self.touched: list[tuple[str, str]] = []
+
+    def _read_doc(self, parts, transaction):
+        self.touched.append(("read", "/".join(parts)))
+        return super()._read_doc(parts, transaction)
+
+    def _read_query(self, query, transaction):
+        values = "".join(f"?{f}={v}" for f, _, v in query.filters)
+        self.touched.append(("read", "/".join(query.parts) + values))
+        return super()._read_query(query, transaction)
+
+    def _apply(self, ops):
+        for kind, parts, _ in ops:
+            self.touched.append((kind, "/".join(parts)))
+        return super()._apply(ops)
+
+
+# The projects, all u1's; three series.
+SERIES = {"s-own": "u1", "s-own2": "u1", "s-theirs": "u2"}
+PROJECT_IDS = ("p-own", "p-solo")
+HEAL = {"attribute": "condition", "entityId": "C_A", "value": "healed", "key": story_state.UNRESOLVED_HEAL_KEY,
+        "status": "proposed", "permanence": "lasting", "cause": {"verb": "heal"},
+        "validFrom": {"sceneId": "S07", "shotId": "SH3"}}
+PROPOSED = {"attribute": "outfit", "entityId": "C_A", "value": "a coat", "key": "outfit", "status": "proposed",
+            "permanence": "scene", "validFrom": {"sceneId": "S01", "shotId": None}}
+PROFILE = {"characterKey": "c1", "displayName": "A", "version": 1, "status": "draft",
+           "voice": {"providerVoiceId": "v0"}, "traits": {}, "languages": ["ko"]}
+
+
+def _scope_docs(root: str) -> dict[str, dict]:
+    """What a series (or a project without one) keeps at its level."""
+    return {
+        f"{root}/voiceBible/c1": dict(PROFILE),
+        f"{root}/abilities/x": {"ownerKey": "a", "name": "Fire", "look": "flames", "status": "draft"},
+        f"{root}/relationships/x": {"fromName": "A", "toName": "B", "type": "friend", "status": "draft"},
+        f"{root}/identityStates/x": {"ownerName": "A", "label": "Mask", "kind": "disguise", "status": "draft"},
+        f"{root}/pronunciation/lexicon": {"terms": [{"term": "A", "alias": "Ay"}], "version": 1},
+        f"{root}/rc3VoiceCast/c": {"identity": "A", "voiceId": "v0"},
+    }
+
+
+def _seed(db: RecordingFirestore) -> None:
+    for series, owner in SERIES.items():
+        db.put(f"series/{series}", {"ownerId": owner})
+        for path, data in _scope_docs(f"series/{series}").items():
+            db.put(path, data)
+    db.put("projects/p-own", {"ownerId": "u1", "seriesId": "s-own"})
+    db.put("projects/p-solo", {"ownerId": "u1"})
+    db.put("projects/p-other", {"ownerId": "u2", "seriesId": "s-theirs"})  # the other series' own episode
+    for project in PROJECT_IDS:
+        for path, data in _scope_docs(f"projects/{project}").items():
+            db.put(path, data)
+        db.put(f"projects/{project}/rc3Ledger/e1", dict(PROPOSED))
+        db.put(f"projects/{project}/rc3Ledger/heal", dict(HEAL))
+        db.put(f"projects/{project}/rc3Runs/r", {"script": {"scenes": []}})
+        db.put(f"projects/{project}/rc3Runs/r/directions/d", {"createdAt": None})
+    db.touched.clear()
+
+
+@pytest.fixture
+def env(monkeypatch):
+    """The real store on the recording fake, every RC3 service lookup pointed at it; providers, the spend limit,
+    uploads and the masters stopped or recorded; every gate these routes need on."""
+    db = RecordingFirestore()
+    service = fs.Rc3RunService.__new__(fs.Rc3RunService)
+    service.db = db
+    _seed(db)
+    monkeypatch.setattr(fs, "get_db", lambda: (_ for _ in ()).throw(AssertionError("a real client was asked for")))
+    monkeypatch.setattr(fs.firestore, "async_transactional", fake.async_transactional(db))
+    monkeypatch.setattr(fs, "_rc3_run_service", service)
+
+    class Converter:
+        async def get_data(self, project_id):
+            db.touched.append(("read", f"projects/{project_id}/idConverter/data"))
+            return {"glossary": []}
+
+    monkeypatch.setattr(fs, "_id_converter_service", Converter())
+
+    async def is_admin(uid):
+        return uid in ADMINS
+
+    async def record_credit(**kwargs):
+        return None
+
+    import app.services.credits as credits
+
+    monkeypatch.setattr(credits, "get_credits_service",
+                        lambda: SimpleNamespace(is_admin=is_admin, record_credit=record_credit))
+
+    async def load_masters(series_id):
+        if series_id:
+            db.touched.append(("read", f"series/{series_id}/masters"))
+        return []
+
+    monkeypatch.setattr(rc3_voices, "load_masters", load_masters)
+
+    def stop(name):
+        async def stopped(*args, **kwargs):
+            raise Stopped(name)
+        return stopped
+
+    monkeypatch.setattr(rc3_world, "enforce_spend", stop("enforce_spend"))
+    monkeypatch.setattr(rc3_world, "_draw_effect", stop("_draw_effect"))
+    monkeypatch.setattr(rc3_voice_bible, "enforce_spend", stop("enforce_spend"))
+    monkeypatch.setattr(rc3_voice_bible, "upload_video", stop("upload_video"))
+    monkeypatch.setattr(rc3_voice_bible, "synthesize_dialogue", stop("synthesize_dialogue"))
+    monkeypatch.setattr(rc3_voice_bible, "voice_design",
+                        SimpleNamespace(design_previews=stop("design_previews"), create_voice=stop("create_voice")))
+    monkeypatch.setattr(rc3_voice_bible, "pronunciation_dictionary",
+                        SimpleNamespace(create=stop("dictionary.create"), set_rules=stop("dictionary.set_rules")))
+    settings = get_settings()
+    for flag in ("rc3_story_timeline_enabled", "rc3_world_state_enabled", "rc3_abilities_enabled",
+                 "rc3_relationships_enabled", "rc3_voice_bible_enabled", "rc3_voice_design_enabled",
+                 "rc3_voice_language_enabled", "rc3_series_assets_enabled", "rc3_constrained_staging_v4_enabled"):
+        monkeypatch.setattr(settings, flag, True)
+    for flag in ("rc3_series_canon_enabled", "rc3_state_v2_readers_enabled", "rc3_voice_stages_enabled"):
+        monkeypatch.setattr(settings, flag, False, raising=False)
+    monkeypatch.setattr(settings, "rc3_entity_registry_mode", "on")
+    monkeypatch.setattr(settings, "elevenlabs_api_key", "test-key")
+    monkeypatch.setattr(settings, "gemini_api_key", "test-key")
+    return SimpleNamespace(db=db, service=service)
+
+
+def _flip_after_check(monkeypatch, db, project_id, new_series):
+    """Right after the route's own series check (P0-4g's ``_require_stored_series_access``, whatever its arguments),
+    a concurrent write moves the project to ``new_series`` (None: out of its series)."""
+    real = access._require_stored_series_access
+
+    async def checked_then_moved(*args, **kwargs):
+        await real(*args, **kwargs)
+        project = db.get(f"projects/{project_id}")
+        project.pop("seriesId", None)
+        if new_series:
+            project["seriesId"] = new_series
+        db.put(f"projects/{project_id}", project)
+        db.touched.clear()  # from here on: only what the route does after its check
+
+    monkeypatch.setattr(access, "_require_stored_series_access", checked_then_moved)
+
+
+W, V, A = rc3_world, rc3_voice_bible, rc3_series_assets
+_FACT = {"entity_id": "C_A", "attribute": "outfit", "value": "a coat", "scene_id": "S01", "name": "A"}
+
+# (id, call(project_id) -> awaitable). Every route P0-4g made series-checked (SR-26), each action that reaches the
+# series, the two routes that keep their own project rule and add the series check, and the state-review answer
+# (P4g-R-SW-1) on its guarded ledger path.
+ROUTES = [
+    ("world-episodes", lambda p: W.episodes(W.ProjectRequest(project_id=p), OWNER)),
+    ("world-entities", lambda p: W.entities(W.ProjectRequest(project_id=p), OWNER)),
+    ("world-entity-decision", lambda p: W.entity_decision(
+        W.DecisionRequest(project_id=p, action="link", kind="C", name="A", canonical="B"), OWNER)),
+    ("world-ledger-approve", lambda p: W.ledger(W.LedgerRequest(project_id=p, action="approve", entry_id="e1"), OWNER)),
+    ("world-ledger-approve-heal", lambda p: W.ledger(
+        W.LedgerRequest(project_id=p, action="approve", entry_id="heal"), OWNER)),
+    ("world-ledger-retire", lambda p: W.ledger(W.LedgerRequest(project_id=p, action="retire", entry_id="e1"), OWNER)),
+    ("world-ledger-add", lambda p: W.ledger(W.LedgerRequest(project_id=p, action="add", **_FACT), OWNER)),
+    ("world-abilities-list", lambda p: W.abilities(W.AbilityRequest(project_id=p, action="list"), OWNER)),
+    ("world-abilities-candidates", lambda p: W.abilities(W.AbilityRequest(project_id=p, action="candidates"), OWNER)),
+    ("world-abilities-save", lambda p: W.abilities(
+        W.AbilityRequest(project_id=p, action="save", profile={"ownerName": "A", "name": "Fire", "look": "f"}), OWNER)),
+    ("world-abilities-approve", lambda p: W.abilities(
+        W.AbilityRequest(project_id=p, action="approve", ability_id="x"), OWNER)),
+    ("world-abilities-draw-effect", lambda p: W.abilities(
+        W.AbilityRequest(project_id=p, action="draw_effect", ability_id="x"), OWNER)),
+    ("world-relationships-list", lambda p: W.relationships(W.RelationshipRequest(project_id=p, action="list"), OWNER)),
+    ("world-relationships-candidates", lambda p: W.relationships(
+        W.RelationshipRequest(project_id=p, action="candidates"), OWNER)),
+    ("world-relationships-save", lambda p: W.relationships(W.RelationshipRequest(
+        project_id=p, action="save", profile={"fromName": "A", "toName": "B", "type": "friend"}), OWNER)),
+    ("world-relationships-retire", lambda p: W.relationships(
+        W.RelationshipRequest(project_id=p, action="retire", relationship_id="x"), OWNER)),
+    ("world-identity-states-list", lambda p: W.identity_states(
+        W.IdentityStateRequest(project_id=p, action="list"), OWNER)),
+    ("world-identity-states-save", lambda p: W.identity_states(W.IdentityStateRequest(
+        project_id=p, action="save", profile={"ownerName": "A", "label": "Mask", "kind": "disguise"}), OWNER)),
+    ("world-identity-states-approve", lambda p: W.identity_states(
+        W.IdentityStateRequest(project_id=p, action="approve", state_id="x"), OWNER)),
+    ("voice-seed", lambda p: V.seed_profiles(V.ProjectRequest(project_id=p), OWNER)),
+    ("voice-voice-doc", lambda p: V.set_voice(V.VoiceRequest(project_id=p, doc_id="c1", voice_id="v1"), OWNER)),
+    ("voice-voice-master", lambda p: V.set_voice(V.VoiceRequest(project_id=p, master_id="m1", voice_id="v1"), OWNER)),
+    ("voice-traits", lambda p: V.set_traits(V.TraitsRequest(project_id=p, doc_id="c1", traits={"pitch": "low"}), OWNER)),
+    ("voice-acknowledge", lambda p: V.acknowledge_drafts(
+        V.AcknowledgeRequest(project_id=p, run_id="r", profiles=[{"docId": "c1", "version": 1}]), OWNER)),
+    ("voice-approve", lambda p: V.approve_profile(V.ProfileRequest(project_id=p, doc_id="c1"), OWNER)),
+    ("voice-design", lambda p: V.design_voice(V.DesignRequest(project_id=p, doc_id="c1"), OWNER)),
+    ("voice-design-pick", lambda p: V.pick_design(V.PickRequest(project_id=p, doc_id="c1", generated_voice_id="g1"),
+                                                  OWNER)),
+    ("voice-reference", lambda p: V.make_reference(
+        V.ReferenceRequest(project_id=p, doc_id="c1", lang="ko", text="안녕하세요, 오늘은 날씨가 좋네요."), OWNER)),
+    ("voice-reference-approve", lambda p: V.approve_reference(
+        V.ReferenceApproveRequest(project_id=p, doc_id="c1", asset_key="k"), OWNER)),
+    ("voice-lexicon-seed", lambda p: V.seed_lexicon(V.ProjectRequest(project_id=p), OWNER)),
+    ("voice-lexicon-terms", lambda p: V.save_lexicon(V.LexiconTermsRequest(project_id=p, terms=[]), OWNER)),
+    ("voice-lexicon-sync", lambda p: V.sync_lexicon(V.ProjectRequest(project_id=p), OWNER)),
+    ("series-assets-get", lambda p: A.get_series_assets(p, OWNER)),
+    ("series-assets-use", lambda p: A.use_series_sheet(
+        A.Rc3SeriesSheetUseRequest(project_id=p, entity_id="C_A", from_project_id="p-other", doc_id="d1"), OWNER)),
+    ("approvals-state-review-ledger", lambda p: rc3_approvals.answer_rc3_state_review(
+        rc3_approvals.Rc3StateReviewAnswerRequest(project_id=p, run_id="r", direction_id="d", direction_digest="dd",
+                                                  scene_id="S01", item_id="i1", answer="accept_staged"), OWNER)),
+]
+ROUTE_IDS = [r[0] for r in ROUTES]
+
+
+@pytest.fixture
+def guarded_answer(monkeypatch):
+    """The state-review answer takes its guarded ledger path (P4g-R-SW-1): the choice made before the transaction."""
+    async def guarded(request, service):
+        return True
+
+    monkeypatch.setattr(rc3_approvals, "_ledger_path", guarded)
+
+
+async def _attempt(call, project_id):
+    """Run the route in its own task (as a request is), so what it records does not outlive it; its outcome."""
+    try:
+        return await asyncio.create_task(call(project_id))
+    except Exception as exc:  # noqa: BLE001 - the outcome is examined by the test
+        return exc
+
+
+def _reached(db, scope: str) -> list[tuple[str, str]]:
+    """Every recorded read or write of ``scope`` (``series/<id>``, or a project's own level), including a
+    ``seriesId == <id>`` query."""
+    series = scope.split("/", 1)[1] if scope.startswith("series/") else None
+    return [(op, path) for op, path in db.touched
+            if path == scope or path.startswith(scope + "/") or (series and path.endswith(f"seriesId={series}"))]
+
+
+def _writes(db) -> list[tuple[str, str]]:
+    return [(op, path) for op, path in db.touched if op != "read"]
+
+
+# The project's own level, used instead of a series when the project has none.
+_OWN_LEVEL = ("voiceBible", "abilities", "relationships", "identityStates", "pronunciation", "rc3VoiceCast",
+              "rc3LedgerGuards")
+
+MOVES = [
+    ("p-own", "s-theirs", "series/s-theirs"),  # from the owner's series to another user's
+    ("p-solo", "s-theirs", "series/s-theirs"),  # from no series to another user's
+    ("p-own", "s-own2", "series/s-own2"),  # to another series of the owner's own: still not the one checked
+    ("p-own", None, "projects/p-own"),  # out of its series: the project's own level is not the one checked
+]
+MOVE_IDS = ["own-to-theirs", "solo-to-theirs", "own-to-own2", "own-to-none"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("route", ROUTES, ids=ROUTE_IDS)
+@pytest.mark.parametrize("project_id, new_series, target", MOVES, ids=MOVE_IDS)
+async def test_a_series_link_changed_after_the_check_is_refused_before_the_new_target_is_reached(
+        env, monkeypatch, guarded_answer, route, project_id, new_series, target):
+    _flip_after_check(monkeypatch, env.db, project_id, new_series)
+    outcome = await _attempt(route[1], project_id)
+
+    reached = _reached(env.db, target)
+    if target.startswith("projects/"):
+        reached = [t for t in reached if t[1].split("/")[2:3] and t[1].split("/")[2] in _OWN_LEVEL]
+    assert reached == [], f"after the move the route reached {target}: {reached}"
+    assert _writes(env.db) == []  # nothing written anywhere
+    assert LINK is not None and isinstance(outcome, LINK), f"not refused: {outcome!r}"
+    assert outcome.project_id == project_id
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("route", ROUTES, ids=ROUTE_IDS)
+@pytest.mark.parametrize("project_id, scope", [("p-own", "series/s-own"), ("p-solo", "projects/p-solo")],
+                         ids=["in-a-series", "no-series"])
+async def test_an_unchanged_link_goes_on_as_before(env, guarded_answer, route, project_id, scope):
+    outcome = await _attempt(route[1], project_id)
+
+    assert not (LINK is not None and isinstance(outcome, LINK)), outcome
+    assert not (isinstance(outcome, HTTPException) and outcome.status_code == 403), outcome.detail
+    reached = _reached(env.db, scope)
+    if scope.startswith("projects/"):
+        reached = [t for t in reached if t[1].split("/")[2:3] and t[1].split("/")[2] in _OWN_LEVEL]
+    if not (scope.startswith("projects/") and route[0] in SERIES_ONLY):
+        assert reached, f"{route[0]} never reached {scope}"
+    assert _reached(env.db, "series/s-theirs") == [] and _reached(env.db, "series/s-own2") == []
+
+
+# Actions that exist only for a project in a series: without one they answer "no series" (or nothing to offer) and
+# read no level of records at all.
+SERIES_ONLY = {"world-episodes", "world-entities", "world-entity-decision", "world-abilities-candidates",
+               "world-relationships-candidates", "voice-voice-master", "series-assets-get", "series-assets-use"}
+
+
+# --- the four routers answer the refusal with the series' shared 403 -------------------------------------------------
+
+
+def _client(env):
+    application = FastAPI()
+    for module in (rc3_world, rc3_voice_bible, rc3_series_assets, rc3_approvals):
+        application.include_router(module.router)
+    application.dependency_overrides[deps.get_current_user] = lambda: deps.CurrentUser(uid="u1", role=None)
+    return TestClient(application, raise_server_exceptions=False)
+
+
+HTTP = [
+    ("world", "post", "/rc3-world/entities", {"json": {"project_id": "p-own"}}),
+    ("world-ledger", "post", "/rc3-world/ledger", {"json": {"project_id": "p-own", "action": "approve",
+                                                            "entry_id": "e1"}}),
+    ("voice", "post", "/rc3-voice-bible/traits", {"json": {"project_id": "p-own", "doc_id": "c1", "traits": {}}}),
+    ("series-assets", "get", "/rc3-series-assets", {"params": {"project_id": "p-own"}}),
+    ("approvals", "post", "/rc3-approvals/direction/state-review", {"json": {
+        "project_id": "p-own", "run_id": "r", "direction_id": "d", "direction_digest": "dd", "scene_id": "S01",
+        "item_id": "i1", "answer": "accept_staged"}}),
+]
+
+
+@pytest.mark.parametrize("name, method, path, kwargs", HTTP, ids=[h[0] for h in HTTP])
+def test_each_router_answers_the_refusal_with_the_series_shared_403(env, monkeypatch, guarded_answer, name, method,
+                                                                    path, kwargs):
+    _flip_after_check(monkeypatch, env.db, "p-own", "s-theirs")
+    response = getattr(_client(env), method)(path, **kwargs)
+
+    assert (response.status_code, response.json().get("detail")) == (403, SERIES_FORBIDDEN)
+    assert _reached(env.db, "series/s-theirs") == [] and _writes(env.db) == []
+
+
+def test_the_refusal_is_logged_with_the_route_and_the_project(env, monkeypatch, caplog):
+    _flip_after_check(monkeypatch, env.db, "p-own", "s-theirs")
+    with caplog.at_level("WARNING", logger="app.api.rc3_access"):
+        response = _client(env).post("/rc3-world/entities", json={"project_id": "p-own"})
+    assert response.status_code == 403
+    assert [r.getMessage() for r in caplog.records if r.name == "app.api.rc3_access"] == [
+        "[RC3-ACCESS] POST /rc3-world/entities refused: the series link of project p-own changed after its check"]
+
+
+def test_every_route_of_the_four_routers_maps_the_refusal():
+    route_class = getattr(access, "SeriesCheckedRoute", None)
+    assert route_class is not None
+    for module in (rc3_world, rc3_voice_bible, rc3_series_assets, rc3_approvals):
+        assert module.router.route_class is route_class, module.__name__
+        assert module.router.routes and all(isinstance(r, route_class) for r in module.router.routes)
+
+
+def test_an_unchanged_link_over_http_is_not_refused(env):
+    response = _client(env).post("/rc3-world/entities", json={"project_id": "p-own"})
+    assert response.status_code == 200 and response.json()["seriesId"] == "s-own"
+
+
+# --- inside the guarded ledger transactions ---------------------------------------------------------------------------
+
+
+ACTOR = {"uid": "u1", "name": "u1"}
+
+LEDGER_CALLS = [
+    ("decide", lambda s: s.decide_ledger_entry("p-own", "e1", ACTOR, lambda entry: {"status": "retired"})),
+    ("create", lambda s: s.create_ledger_fact("p-own", dict(_FACT), ACTOR)),
+    ("heal", lambda s: s.approve_ledger_heal("p-own", "heal", "cond:left arm cut", ACTOR)),
+]
+
+
+@pytest.fixture
+def ledger_env(env, monkeypatch):
+    """The heal has a condition to end: an earlier episode of the owner's series with an injured arm."""
+    settings = get_settings()
+    monkeypatch.setattr(settings, "rc3_story_timeline_enabled", False)
+    monkeypatch.setattr(settings, "rc3_entity_registry_mode", "off")
+    env.db.put("projects/p-prev", {"ownerId": "u1", "seriesId": "s-own"})
+    env.db.put("projects/p-prev/rc3Ledger/arm", {
+        "attribute": "condition", "entityId": "C_A", "value": "injured", "status": "approved",
+        "validFrom": {"sceneId": "S01", "shotId": None}, "key": "cond:left arm cut", "detail": "left arm cut"})
+    env.db.put("projects/p-own", {"ownerId": "u1", "seriesId": "s-own", "predecessorId": "p-prev"})
+    env.db.touched.clear()
+    return env
+
+
+def _bound(project_id, series_id):
+    from app.core import series_link
+
+    series_link.bind_checked_series(project_id, series_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name, call", LEDGER_CALLS, ids=[c[0] for c in LEDGER_CALLS])
+async def test_a_move_between_the_transaction_s_reads_and_its_commit_is_refused_on_the_retry(ledger_env, name,
+                                                                                            call):
+    """The comparison is on the transaction's own read: a move that lands after the first attempt read the project
+    aborts that attempt (the project changed), and the retry reads the new link and refuses. Nothing is written."""
+    env = ledger_env
+    env.db.once(lambda attempt: env.db.put("projects/p-own", {"ownerId": "u1", "seriesId": "s-theirs"}))
+
+    async def run():
+        _bound("p-own", "s-own")
+        return await call(env.service)
+
+    before = fake._copy(env.db.docs)
+    with pytest.raises(Exception) as raised:
+        await asyncio.create_task(run())
+    assert LINK is not None and isinstance(raised.value, LINK)
+    after = fake._copy(env.db.docs)
+    changed = {p for p in set(before) | set(after) if before.get(p) != after.get(p)}
+    assert changed == {("projects", "p-own")}  # only the concurrent move itself was written
+    assert [p for op, p in _writes(env.db) if p != "projects/p-own"] == []
+    assert env.db.attempts >= 2  # the first attempt was aborted by the move and retried
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name, call", LEDGER_CALLS, ids=[c[0] for c in LEDGER_CALLS])
+async def test_the_ledger_transactions_with_the_checked_link_go_on_as_before(ledger_env, name, call):
+    env = ledger_env
+
+    async def run():
+        _bound("p-own", "s-own")
+        return await call(env.service)
+
+    result = await asyncio.create_task(run())
+    assert result["changed"] is True
+    assert ("create", "series/s-own/rc3LedgerGuards/conditions") in _writes(env.db)
+
+
+@pytest.mark.asyncio
+async def test_the_state_review_answer_transaction_compares_inside_it(env):
+    """P4g-R-SW-1: the answer's guarded transaction reads the project and compares its link before the guard."""
+    env.db.put("projects/p-own", {"ownerId": "u1", "seriesId": "s-theirs"})
+    env.db.touched.clear()
+
+    def decide(*args):
+        raise AssertionError("decided on another series' guard")
+
+    async def run():
+        _bound("p-own", "s-own")
+        return await env.service.answer_state_review_with_ledger("p-own", "r", "d", decide, ACTOR)
+
+    with pytest.raises(Exception) as raised:
+        await asyncio.create_task(run())
+    assert LINK is not None and isinstance(raised.value, LINK)
+    assert _reached(env.db, "series/s-theirs") == [] and _writes(env.db) == []
+
+
+# --- the state-review answer route on its full v4 job (P4g-R-SW-1) ----------------------------------------------------
+
+
+from tests.test_rc3_state_review_answers import app_env  # noqa: E402, F401 - app_env is a fixture
+from tests.test_rc3_state_review_ledger import m94  # noqa: E402, F401 - m94 is a fixture
+
+
+def test_the_state_review_route_refuses_a_link_its_check_never_saw_and_writes_nothing(m94):  # noqa: F811
+    """The route's check read the project with no series (``rc3_access``'s reader); the store's transaction reads it
+    in another user's series. Before P0-4i the accept wrote that series' condition guard."""
+    from tests import test_rc3_derived_golden as golden
+    from tests import test_rc3_state_review_route_accept as ra
+
+    m94.db.docs[("projects", golden.PROJECT)] = {"ownerId": "owner-1", "seriesId": "s-theirs"}
+    before = {p: d for p, d in m94.db.docs.items()}
+    try:
+        outcome = ra._answer(m94, item=m94.pwe)
+    except Exception as exc:  # noqa: BLE001 - the outcome is examined below
+        outcome = exc
+    written = [p for p in m94.db.docs if p[:2] == ("series", "s-theirs")]
+    assert written == [], f"the answer wrote another user's series: {written}"
+    assert m94.db.docs == before
+    assert LINK is not None and isinstance(outcome, LINK), outcome
+
+
+# --- the readers the state-review answer reads before its transaction -------------------------------------------------
+
+
+FLAGS = {"rc3_world_state_enabled": True, "rc3_entity_registry_mode": "on", "rc3_story_timeline_enabled": True,
+         "rc3_abilities_enabled": True, "rc3_relationships_enabled": True, "rc3_continuity_fixes_enabled": True}
+
+READERS = [
+    ("world_state", lambda r: inputs_.world_state(r, "p", FLAGS)),
+    ("world_states_as_of", lambda r: inputs_.world_states_as_of(r, "p", {"S01": {"start": True}}, FLAGS)),
+    ("abilities", lambda r: inputs_.abilities(r, r, "p", FLAGS)),
+    ("relations", lambda r: inputs_.relations(r, r, "p", FLAGS)),
+    ("ledger_facts", lambda r: inputs_.ledger_facts(r, "p", FLAGS, by_entity=True)),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name, read", READERS, ids=[r[0] for r in READERS])
+async def test_a_reader_passes_the_refusal_on_and_never_reports_it_as_a_failed_read(name, read):
+    """A failed read is a status the answer may live with; a changed link is a refusal of the whole request."""
+    assert LINK is not None
+
+    class Runs:
+        def __getattr__(self, attr):
+            async def refused(*args, **kwargs):
+                raise LINK("p")
+            return refused
+
+    runs = Runs()
+    with pytest.raises(LINK):
+        await read(lambda: runs)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name, read", READERS, ids=[r[0] for r in READERS])
+async def test_a_reader_still_reports_any_other_failure_as_a_failed_read(name, read):
+    class Runs:
+        def __getattr__(self, attr):
+            async def failed(*args, **kwargs):
+                raise RuntimeError("boom")
+            return failed
+
+    runs = Runs()
+    assert (await read(lambda: runs)).status == inputs_.FAILED
+
+
+# --- every other caller: nothing recorded, nothing changes -------------------------------------------------------------
+
+
+STORE_READS = [
+    ("episode_order", lambda s: s.episode_order("p-own"), "series/s-theirs"),
+    ("entity_index", lambda s: s.entity_index("p-own"), "series/s-theirs"),
+    ("list_abilities", lambda s: s.list_abilities("p-own"), "series/s-theirs/abilities"),
+    ("list_profiles", lambda s: s.list_profiles("p-own", "relationships", "relationshipId"),
+     "series/s-theirs/relationships"),
+    ("list_voice_profiles", lambda s: s.list_voice_profiles("p-own"), "series/s-theirs/voiceBible"),
+    ("get_lexicon", lambda s: s.get_lexicon("p-own"), "series/s-theirs/pronunciation/lexicon"),
+    ("list_cast_voices", lambda s: s.list_cast_voices("p-own"), "series/s-theirs/rc3VoiceCast"),
+    ("list_series_ledger", lambda s: s.list_series_ledger("p-own"), "series/s-theirs"),
+    ("earlier_projects", lambda s: s.earlier_projects("p-own"), "series/s-theirs"),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name, call, scope", STORE_READS, ids=[r[0] for r in STORE_READS])
+async def test_with_no_check_recorded_the_store_follows_the_stored_link_as_before(env, name, call, scope):
+    """A job, a script or any other route records no check: the store resolves the series from its own read, as it
+    always did (here the link moved and nothing is refused)."""
+    env.db.put("projects/p-own", {"ownerId": "u1", "seriesId": "s-theirs"})
+    env.db.touched.clear()
+
+    await asyncio.create_task(call(env.service))
+    assert _reached(env.db, scope), f"{name} did not follow the stored link"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name, call, scope", STORE_READS, ids=[r[0] for r in STORE_READS])
+@pytest.mark.parametrize("checked", ["s-own", None], ids=["checked-s-own", "checked-no-series"])
+async def test_with_a_check_recorded_every_store_reader_refuses_a_moved_link(env, name, call, scope, checked):
+    """Each store function that finds a project's series compares it on its own, whoever calls it."""
+    env.db.put("projects/p-own", {"ownerId": "u1", "seriesId": "s-theirs"})
+    env.db.touched.clear()
+
+    async def run():
+        _bound("p-own", checked)
+        return await call(env.service)
+
+    with pytest.raises(Exception) as raised:
+        await asyncio.create_task(run())
+    assert LINK is not None and isinstance(raised.value, LINK)
+    assert _reached(env.db, "series/s-theirs") == [] and _writes(env.db) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bound", [True, False], ids=["checked", "nothing-recorded"])
+async def test_the_predecessor_chain_follows_only_the_checked_series(env, monkeypatch, bound):
+    """Without the episode order (W1 off) the earlier episodes are the predecessor chain inside the project's series:
+    a link moved to another series would read that series' episodes' ledgers. Checked: refused before the chain."""
+    monkeypatch.setattr(get_settings(), "rc3_story_timeline_enabled", False)
+    env.db.put("projects/p-other/rc3Ledger/fact", dict(PROPOSED, status="approved"))
+    env.db.put("projects/p-own", {"ownerId": "u1", "seriesId": "s-theirs", "predecessorId": "p-other"})
+    env.db.touched.clear()
+
+    async def run():
+        if bound:
+            _bound("p-own", "s-own")
+        return await env.service.list_earlier_ledger("p-own")
+
+    outcome = await _attempt(lambda _: run(), "p-own")
+    other = [t for t in env.db.touched if t[1].startswith("projects/p-other")]
+    if bound:
+        assert LINK is not None and isinstance(outcome, LINK) and other == []
+    else:
+        assert [e["projectId"] for e in outcome] == ["p-other"] and other  # as before: nothing recorded
+
+
+@pytest.mark.asyncio
+async def test_a_check_recorded_for_one_project_leaves_every_other_project_alone(env):
+    env.db.put("projects/p-solo", {"ownerId": "u1", "seriesId": "s-theirs"})
+
+    async def run():
+        _bound("p-own", "s-own")
+        return await env.service.list_abilities("p-solo")
+
+    await asyncio.create_task(run())
+    assert _reached(env.db, "series/s-theirs/abilities")
+
+
+@pytest.mark.asyncio
+async def test_a_recorded_check_lasts_for_its_request_only(env):
+    """A request runs in its own task: what one records is never seen by the next one, nor by the caller."""
+    from app.core import series_link
+
+    async def first():
+        _bound("p-own", "s-own")
+        return await env.service.list_abilities("p-own")
+
+    await asyncio.create_task(first())
+    env.db.put("projects/p-own", {"ownerId": "u1", "seriesId": "s-own2"})  # moved between two requests: legitimate
+
+    async def second():
+        _bound("p-own", "s-own2")
+        return await env.service.list_abilities("p-own")
+
+    await asyncio.create_task(second())
+    assert series_link._CHECKED_SERIES.get() is None
+    assert _reached(env.db, "series/s-own2/abilities")
+
+
+def test_two_checks_of_one_project_that_disagree_are_refused():
+    from app.core import series_link
+
+    async def same_none():  # an empty link is no series, the same check as None
+        series_link.bind_checked_series("p", None)
+        series_link.bind_checked_series("p", "")
+        return series_link._CHECKED_SERIES.get()
+
+    async def disagree():
+        series_link.bind_checked_series("p", "s1")
+        series_link.bind_checked_series("p", "s2")
+
+    assert asyncio.run(same_none()) == {"p": None}
+    with pytest.raises(series_link.SeriesLinkChanged) as raised:
+        asyncio.run(disagree())
+    assert raised.value.project_id == "p"
+    assert str(raised.value) == "the series link of project p is not the one its route checked"
+
+
+def test_the_same_check_twice_is_one_record():
+    from app.core import series_link
+
+    async def run():
+        series_link.bind_checked_series("p", "s1")
+        series_link.bind_checked_series("p", "s1")
+        series_link.bind_checked_series("q", None)
+        return series_link._CHECKED_SERIES.get()
+
+    assert asyncio.run(run()) == {"p": "s1", "q": None}
+
+
+@pytest.mark.parametrize("stored, refused", [("s1", False), ("s2", True), (None, True), ("", True), (7, True),
+                                             (" s1", True)])
+def test_the_comparison_is_exact_with_none_for_no_series(stored, refused):
+    from app.core import series_link
+
+    async def run():
+        series_link.bind_checked_series("p", "s1")
+        series_link.match_checked_series("p", stored)
+
+    if refused:
+        with pytest.raises(series_link.SeriesLinkChanged):
+            asyncio.run(run())
+    else:
+        asyncio.run(run())
+
+
+@pytest.mark.parametrize("stored, refused", [(None, False), ("", False), ({}, False), ("s1", True)])
+def test_a_project_checked_with_no_series_refuses_any_series(stored, refused):
+    from app.core import series_link
+
+    async def run():
+        series_link.bind_checked_series("p", None)
+        series_link.match_checked_series("p", stored)
+
+    if refused:
+        with pytest.raises(series_link.SeriesLinkChanged):
+            asyncio.run(run())
+    else:
+        asyncio.run(run())
+
+
+def test_only_the_route_s_series_check_records_a_checked_series():
+    """The record is made in one place: right after P0-4g's series check passes (both helpers go through it)."""
+    callers = []
+    for path in APP.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                func = node.func
+                name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+                if name == "bind_checked_series":
+                    callers.append(str(path.relative_to(APP)))
+    assert callers == ["api/rc3_access.py"]
+
+
+# --- every place a route's store path finds a project's series compares it ---------------------------------------------
+
+# Functions that read a project's ``seriesId`` to reach series-level records, and must compare it; and those that read
+# it for something else, with why they need not.
+MUST_COMPARE = {
+    "services/firestore.py": {
+        "_profiles_col", "_abilities_col", "list_series_ledger", "earlier_projects", "episode_order", "entity_index",
+        "_read_condition_snapshot", "_voice_cast_ref", "voice_bible_scope", "lexicon_ref",
+    },
+    "api/routes/rc3_world.py": {"abilities", "relationships"},
+    "workers/handlers/rc3_voices.py": {"seed_all", "master_profile"},
+    # The rest of the checked routes' path: no read of a project's link of their own, or one classified below.
+    "api/rc3_access.py": set(),
+    "api/routes/rc3_voice_bible.py": set(),
+    "api/routes/rc3_series_assets.py": set(),
+    "api/routes/rc3_approvals.py": set(),
+    "services/rc3_series_assets.py": set(),
+    "services/rc3_derived_inputs.py": set(),
+    "workers/handlers/rc3_lipsync.py": set(),
+}
+NEED_NOT = {
+    ("services/firestore.py", "create_id_converter_glossary_job"): "a job submit (SR-3's pattern), on no "
+                                                                   "series-checked route",
+    ("services/firestore.py", "set_episode_order_guarded.fn"): "the episode order's own rule (D-3c-6), on no "
+                                                               "series-checked route: compares the series its route "
+                                                               "read inside the transaction and refuses another (409)",
+    ("services/firestore.py", "_earlier_projects_in"): "membership of other projects in the compared series",
+    ("api/rc3_access.py", "_require_stored_series_access"): "the route's series check itself, which records it",
+    ("services/rc3_series_assets.py", "view"): "the series of the identity index, which entity_index compared",
+    ("workers/handlers/rc3_voices.py", "lookup"): "the clip job's reader, never on a series-checked route",
+    ("workers/handlers/rc3_voices.py", "resolve"): "the clip job's reader, never on a series-checked route",
+}
+
+
+def _own_nodes(fn):
+    """The nodes of ``fn``'s own body, not those of the functions defined inside it."""
+    stack = [n for n in fn.body if not isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)]
+    while stack:
+        node = stack.pop()
+        yield node
+        stack.extend(child for child in ast.iter_child_nodes(node)
+                     if not isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda))
+
+
+def _series_readers(path: pathlib.Path) -> dict[str, bool]:
+    """``{qualified function name: compares}`` for every function whose own body reads ``.get("seriesId")``."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    out: dict[str, bool] = {}
+
+    def visit(node, prefix):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
+                name = f"{prefix}{child.name}"
+                reads = compares = False
+                for inner in _own_nodes(child):
+                    if not isinstance(inner, ast.Call):
+                        continue
+                    func = inner.func
+                    if (isinstance(func, ast.Attribute) and func.attr == "get" and inner.args
+                            and isinstance(inner.args[0], ast.Constant) and inner.args[0].value == "seriesId"):
+                        reads = True
+                    called = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+                    compares |= called == "match_checked_series"
+                if reads:
+                    out[name] = compares
+                visit(child, f"{name}.")
+            elif isinstance(child, ast.ClassDef):
+                visit(child, "")
+            else:
+                visit(child, prefix)
+
+    visit(tree, "")
+    return out
+
+
+@pytest.mark.parametrize("module", sorted(MUST_COMPARE))
+def test_every_store_read_of_a_project_s_series_on_a_checked_route_compares_it(module):
+    found = _series_readers(APP / module)
+    missing = sorted(f for f in MUST_COMPARE[module] if not found.get(f))
+    assert missing == [], f"{module}: these find a project's series without comparing it: {missing}"
+    unclassified = sorted(f for f, compares in found.items()
+                          if not compares and f not in MUST_COMPARE[module] and (module, f) not in NEED_NOT)
+    assert unclassified == [], f"{module}: classify these series readers: {unclassified}"
+
+
+def test_the_shared_403_is_the_series_check_s_own():
+    with pytest.raises(HTTPException) as raised:
+        asyncio.run(access.require_series_access(None, OWNER))  # nobody's series
+    assert raised.value.detail == SERIES_FORBIDDEN

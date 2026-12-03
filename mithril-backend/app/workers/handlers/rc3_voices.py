@@ -20,6 +20,7 @@ from typing import Any
 
 from app.config import get_settings
 from app.core import voice_bible
+from app.core.series_link import match_checked_series
 from app.core.voice_assignment import pick_voice
 from app.services.firestore import get_id_converter_service, get_rc3_run_service
 from app.services.tts import ELEVENLABS_V3_MODEL_ID
@@ -214,6 +215,7 @@ async def seed_all(project_id: str) -> dict[str, Any]:
     runs = get_rc3_run_service()
     glossary = await _glossary(project_id)
     series_id = (await runs.get_project(project_id) or {}).get("seriesId")
+    match_checked_series(project_id, series_id)  # Phase 0 P0-4i (SR-30): the series the route checked
     masters = await load_masters(series_id)
     profiles = await runs.list_voice_profiles(project_id)
     cast = await _cast(project_id)
@@ -256,6 +258,7 @@ async def master_profile(project_id: str, master_id: str) -> dict[str, Any]:
     """
     runs = get_rc3_run_service()
     series_id = (await runs.get_project(project_id) or {}).get("seriesId")
+    match_checked_series(project_id, series_id)  # Phase 0 P0-4i (SR-30): the series the route checked
     if not series_id:
         raise voice_bible.Refused("no_series", "The project is not in a series")
     masters = await load_masters(series_id)

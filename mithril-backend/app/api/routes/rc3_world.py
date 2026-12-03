@@ -17,7 +17,7 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import require_project_access, require_project_and_series_access
+from app.api.rc3_access import SeriesCheckedRoute, require_project_access, require_project_and_series_access
 from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
 from app.core import (
@@ -28,11 +28,13 @@ from app.core import (
     story_position,
     story_state,
 )
+from app.core.series_link import match_checked_series
 from app.services.firestore import get_rc3_run_service
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/rc3-world", tags=["rc3-world"])
+# Phase 0 P0-4i (SR-30): a changed series link is the series check's 403.
+router = APIRouter(prefix="/rc3-world", tags=["rc3-world"], route_class=SeriesCheckedRoute)
 
 
 class ProjectRequest(BaseModel):
@@ -619,6 +621,7 @@ async def abilities(request: AbilityRequest, user: AuthenticatedUser) -> dict[st
         from app.workers.handlers.rc3_voices import load_masters
 
         series_id = (await runs.get_project(request.project_id) or {}).get("seriesId")
+        match_checked_series(request.project_id, series_id)  # Phase 0 P0-4i (SR-30): the series the route checked
         return {"candidates": story_abilities.candidates(await load_masters(series_id))}
     if request.action == "save":
         fields = _profile_fields(request.profile or {})
@@ -726,6 +729,7 @@ async def relationships(request: RelationshipRequest, user: AuthenticatedUser) -
         from app.workers.handlers.rc3_voices import load_masters
 
         series_id = (await runs.get_project(request.project_id) or {}).get("seriesId")
+        match_checked_series(request.project_id, series_id)  # Phase 0 P0-4i (SR-30): the series the route checked
         return {"candidates": story_relations.candidates(await load_masters(series_id))}
     if request.action == "save":
         raw = request.profile or {}

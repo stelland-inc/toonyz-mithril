@@ -27,6 +27,7 @@ from app.core.character_registry import apply_registry
 from app.core.clip_provenance import GENERATION_PROVENANCE_KEYS
 from app.core.judge_rollup import rollup_judge_verdicts
 from app.core.qa_rollup import rollup_qa_reports
+from app.core.series_link import match_checked_series
 from app.models.job import (
     AudioEmbedJobSubmitRequest,
     AudioExportJobSubmitRequest,
@@ -7698,6 +7699,7 @@ class Rc3RunService:
     async def _profiles_col(self, project_id: str, name: str) -> Any:
         """``series/{s}/{name}``, or the project's own without a series."""
         series_id = (await self.get_project(project_id) or {}).get("seriesId")
+        match_checked_series(project_id, series_id)  # Phase 0 P0-4i (SR-30)
         root = (
             self.db.collection("series").document(series_id)
             if series_id
@@ -7724,6 +7726,7 @@ class Rc3RunService:
     async def _abilities_col(self, project_id: str) -> Any:
         """``series/{s}/abilities``, or the project's own without a series."""
         series_id = (await self.get_project(project_id) or {}).get("seriesId")
+        match_checked_series(project_id, series_id)  # Phase 0 P0-4i (SR-30)
         root = (
             self.db.collection("series").document(series_id)
             if series_id
@@ -8109,6 +8112,7 @@ class Rc3RunService:
         """Batch 16: the ledger entries of every other project in this project's series, each
         with its ``projectId``; [] without a series."""
         series_id = (await self.get_project(project_id) or {}).get("seriesId")
+        match_checked_series(project_id, series_id)  # Phase 0 P0-4i (SR-30)
         if not series_id:
             return []
         out: list[dict] = []
@@ -8125,6 +8129,7 @@ class Rc3RunService:
         """
         project = await self.get_project(project_id) or {}
         series_id = project.get("seriesId")
+        match_checked_series(project_id, series_id)  # Phase 0 P0-4i (SR-30)
         if not series_id:
             return []
         if get_settings().rc3_story_timeline_enabled:
@@ -8168,6 +8173,7 @@ class Rc3RunService:
     async def episode_order(self, project_id: str) -> dict | None:
         """``{seriesId, projects, order, source, problems}`` for the project's series; None without one."""
         series_id = (await self.get_project(project_id) or {}).get("seriesId")
+        match_checked_series(project_id, series_id)  # Phase 0 P0-4i (SR-30)
         if not series_id:
             return None
         projects = await self.series_projects(series_id)
@@ -8223,6 +8229,7 @@ class Rc3RunService:
         """The series identity index (``story_entities.series_index``) with ``seriesId`` and the
         registry docs; None without a series. Ordered by W1 when that is on."""
         series_id = (await self.get_project(project_id) or {}).get("seriesId")
+        match_checked_series(project_id, series_id)  # Phase 0 P0-4i (SR-30)
         if not series_id:
             return None
         order = None
@@ -8490,6 +8497,9 @@ class Rc3RunService:
         if project.get("ownerId") != actor_uid:
             raise LedgerFactRefused("forbidden", "Only the project's owner can change its ledger", status=403)
         series_id = project.get("seriesId") or None
+        # Phase 0 P0-4i (SR-30): on this transaction's own read, so a move after it aborts the commit and the retry
+        # reads the new link and refuses it.
+        match_checked_series(project_id, series_id)
         if series_id is not None and not _plain_id(series_id):
             raise LedgerFactRefused("heal_context_invalid", "The project's series is malformed", status=409)
         guard = await self._read_condition_guard(transaction, project_id, series_id)
@@ -8899,6 +8909,7 @@ class Rc3RunService:
         """``series/{s}/rc3VoiceCast`` when the project is in a series, else the project's own."""
         project = await self.get_project(project_id) or {}
         series_id = project.get("seriesId")
+        match_checked_series(project_id, series_id)  # Phase 0 P0-4i (SR-30)
         if series_id:
             return self.db.collection("series").document(series_id).collection("rc3VoiceCast")
         return self.db.collection("projects").document(project_id).collection("rc3VoiceCast")
@@ -8941,6 +8952,7 @@ class Rc3RunService:
         """(collection, series id): ``series/{s}/voiceBible`` in a series, else the project's own."""
         project = await self.get_project(project_id) or {}
         series_id = project.get("seriesId") or None
+        match_checked_series(project_id, series_id)  # Phase 0 P0-4i (SR-30)
         if series_id:
             return self.db.collection("series").document(series_id).collection("voiceBible"), series_id
         return self.db.collection("projects").document(project_id).collection("voiceBible"), None
@@ -8985,6 +8997,7 @@ class Rc3RunService:
         """``series/{s}/pronunciation/lexicon`` in a series, else the project's own."""
         project = await self.get_project(project_id) or {}
         series_id = project.get("seriesId") or None
+        match_checked_series(project_id, series_id)  # Phase 0 P0-4i (SR-30)
         root = (
             self.db.collection("series").document(series_id)
             if series_id
