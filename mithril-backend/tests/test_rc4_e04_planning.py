@@ -205,12 +205,56 @@ def test_a_scene_sends_at_most_its_people_and_a_request_at_most_its_block():
     block, part = P.direction_block(built, {"scenes": [w.E4_S1]})
     assert [p["ids"] for p in block["scenes"][0]["people"]] == [[i] for i in ids[:P.MOST_PEOPLE]]
     assert [x["id"] for x in part["leftOut"] if x["reason"] == P.OVER_LIMIT] == ids[P.MOST_PEOPLE:]
+
+
+def test_a_request_block_stops_at_its_bound_in_scene_order_and_names_every_person_left_out():
+    """Added after mutant M14 survived round 1: three scenes of eight people with long facts are over ``MOST_BLOCK_CHARS``."""
+    built = package()
+    key = built["lookup"]["C_HAYUN"]["recordKey"]
     entry = built["entries"][key]
     for i in range(4):
-        entry["facts"][f"behaviour.speech[{i}]"] = {"en": "z" * P.MOST_FACT_CHARS}
-    block, part = P.direction_block(built, {"scenes": [w.E4_S1]})
-    assert len(json.dumps(block["scenes"], ensure_ascii=False)) <= P.MOST_BLOCK_CHARS + 200
-    assert any(x["reason"] == P.OVER_LIMIT for x in part["leftOut"])
+        entry["facts"][f"behaviour.speech[{i}]"] = {"en": chr(ord("a") + i) * P.MOST_FACT_CHARS}
+    scenes = []
+    for n in range(3):
+        ids = [f"C_S{n}P{i}" for i in range(P.MOST_PEOPLE)]
+        for i in ids:
+            built["lookup"][i] = dict(built["lookup"]["C_HAYUN"])
+        built["scenes"][f"X{n}"] = {"cited": [], "cast": [
+            {"recordKey": key, "ids": [i], "approved": True, "by": "line", "states": [], "visibility": []} for i in ids]}
+        scenes.append({"scene_id": f"X{n}", "beats": []})
+    block, part = P.direction_block(built, {"scenes": scenes})
+    people = [p for s in block["scenes"] for p in s["people"]]
+    sizes = [len(json.dumps(p, ensure_ascii=False)) for p in people]
+    assert sum(sizes) <= P.MOST_BLOCK_CHARS < sum(sizes) + sizes[0]
+    sent = [i for p in people for i in p["ids"]]
+    left = [x["id"] for x in part["leftOut"] if x["reason"] == P.OVER_LIMIT]
+    assert sent + left == [f"C_S{n}P{i}" for n in range(3) for i in range(P.MOST_PEOPLE)]
+    assert [x[1] for x in part["sent"]] == sent
+
+
+def test_an_id_whose_state_is_not_approved_is_never_sent_though_its_record_is():
+    """Added after mutant M03 survived round 1: the lookup's ``approved`` decides, not the entry's presence."""
+    built = package()
+    built["lookup"]["C_HAYUN"]["approved"] = False
+    block, part = P.direction_block(built, SCRIPT)
+    assert all(p["ids"] != ["C_HAYUN"] for s in block["scenes"] for p in s["people"])
+    assert {"scene": "E4_S1", "id": "C_HAYUN", "reason": P.NOT_APPROVED} in part["leftOut"]
+    assert "E4_S2" not in P.outfits_block(built, SCRIPT)[0]
+
+
+def test_a_scene_state_that_modifies_another_age_state_is_not_applied():
+    """Added after mutant M10 survived round 1: only a state that modifies the ID's own age state is a layer of its look (C-06's rule)."""
+    built = package()
+    key = built["lookup"]["C_HAYUN"]["recordKey"]
+    entry = built["entries"][key]
+    entry["states"]["st_adult"] = {"kind": "age", "label": {"en": "adult"}, "ageCategory": "adult", "modifies": None,
+                                   "appliesTo": "ids", "sheet": None}
+    entry["states"]["st_suit"] = {"kind": "outfit", "label": {"en": "suit"}, "ageCategory": None,
+                                  "modifies": "st_adult", "appliesTo": "moments", "sheet": None}
+    entry["facts"]["states.st_suit.outfit"] = {"en": "a black suit"}
+    member = next(m for m in built["scenes"]["E4_S1"]["cast"] if m["recordKey"] == key)
+    member["states"].append("st_suit")
+    assert P.outfit_of(built, "C_HAYUN", "E4_S1") == ({"outfit": "a navy school uniform"}, None)
 
 
 def test_an_id_not_of_the_scripts_form_is_never_sent():
