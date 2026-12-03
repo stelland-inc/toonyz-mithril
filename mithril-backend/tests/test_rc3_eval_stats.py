@@ -687,3 +687,29 @@ def test_variant_run_of_an_edited_case_is_left_out() -> None:
     digests: dict[str, str] = {}
     assert len(pairs.study_runs(kept("d1", "a"), o, digests)) == 1
     assert pairs.study_runs(kept("d2", "v"), o, digests) == []
+
+
+def test_script_html_shows_names_and_nothing_else() -> None:
+    from scripts.rc3_eval import render
+
+    run = {
+        "storyPack": {"entities": [{"entity_id": "C_NARIN", "display_name": "Narin"}]},
+        "script": {"scenes": [{"purpose": "SECRET", "beats": [
+            {"kind": "dialogue", "actor_refs": ["C_NARIN"], "text": "Hi <b>", "source_refs": ["P1"]},
+            {"kind": "action", "text": "C_NARIN runs."},
+        ]}]},
+        "runId": "run_zzz",
+    }
+    out = render.script_html(run)
+    assert "Narin" in out and "Hi &lt;b&gt;" in out and "Narin runs." in out
+    assert "C_NARIN" not in out and "SECRET" not in out and "P1" not in out and "run_zzz" not in out
+
+
+def test_script_html_dialogue_without_speaker_and_empty_run() -> None:
+    from scripts.rc3_eval import render
+
+    run = {"storyPack": {"entities": []},
+           "script": {"scenes": [{"beats": [{"kind": "dialogue", "actor_refs": [], "text": "Who?"}]}]}}
+    out = render.script_html(run)
+    assert '<span class="speaker">unknown speaker</span> Who?' in out
+    assert render.script_html({}) == ""

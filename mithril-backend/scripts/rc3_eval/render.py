@@ -8,7 +8,7 @@ from __future__ import annotations
 import html
 from typing import Any
 
-from app.core.rc3_script import glossary_entries
+from app.core.rc3_script import entity_names, glossary_entries
 from scripts.rc3_eval.draft_case import readable_names
 from scripts.rc3_eval.ids import ENTITY_ID
 
@@ -45,3 +45,27 @@ def source_html(case: Any, names: dict[str, str] | None = None) -> str:
             f'<span class="pnum">{ref}</span><p>{text}</p></div>'
         )
     return "\n".join(blocks)
+
+
+def script_html(run: dict[str, Any]) -> str:
+    """A run's script for a reader (#1075 B2, G1): scenes and beats, speaker names in place of entity IDs.
+
+    Reads the beats the way ``score.beat_lines`` does (kind, speaker, text) but shows no beat numbers, source refs,
+    scene purposes, run IDs, versions, dates or scores, so nothing on the page tells two runs apart but the script.
+    """
+    names = entity_names(run.get("storyPack") or {})
+    scenes = []
+    for si, scene in enumerate((run.get("script") or {}).get("scenes") or [], start=1):
+        beats = []
+        for beat in scene.get("beats") or []:
+            kind = str(beat.get("kind") or "beat")
+            text = html.escape(replace_ids(str(beat.get("text") or "").strip(), names)).replace("\n", "<br>")
+            css = "".join(c for c in kind if c.isalnum() or c in "-_") or "beat"
+            if kind == "dialogue":
+                actors = beat.get("actor_refs") or []
+                speaker = html.escape(names.get(actors[0], "unknown speaker") if actors else "unknown speaker")
+                beats.append(f'<p class="beat {css}"><span class="speaker">{speaker}</span> {text}</p>')
+            else:
+                beats.append(f'<p class="beat {css}">{text}</p>')
+        scenes.append(f'<section class="scene"><h4>Scene {si}</h4>\n' + "\n".join(beats) + "</section>")
+    return "\n".join(scenes)
