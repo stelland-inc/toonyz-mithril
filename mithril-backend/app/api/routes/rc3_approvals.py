@@ -18,7 +18,7 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import require_project_decider, require_project_owner
+from app.api.rc3_access import require_project_decider, require_project_owner, require_series_of_project_access
 from app.config import get_settings
 from app.core import rc3_continuity_calibration as cal
 from app.core import rc3_derived, rc3_ledger, rc3_script, rc3_state_review, rc3_workflow
@@ -260,6 +260,9 @@ async def answer_rc3_state_review(request: Rc3StateReviewAnswerRequest, user: Au
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
                             detail={"code": "not_found", "message": "State review is not enabled here", "errors": []})
     await require_project_owner(request.project_id, user)
+    # Phase 0 P0-4g (P4g-R-SW-1): the answer reads the project's series records and writes its guard; owning the project
+    # is not owning the series it points at.
+    await require_series_of_project_access(request.project_id, user)
     service = get_rc3_run_service()
     at = datetime.now(UTC).isoformat()
     ids = {"projectId": request.project_id, "runId": request.run_id, "directionId": request.direction_id}

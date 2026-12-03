@@ -6,6 +6,8 @@
 - the links ``projects/{p}/rc3Links/{key}``, with ``confirmations`` and ``requests``;
 - ``rc3LinkGuard``, ``rc3LinkHistory``, ``rc3LinkAnswers`` and ``rc3LinkRequests``;
 - the room records ``{projects|series}/{id}/roomRecords/{key}``, with ``versions``, ``decisions`` and ``requests``.
+- E-03's Step 3 package beside each direction, ``projects/{p}/rc3Runs/{r}/directions/{d}/step3/package`` (review
+  E03-R-L2), written by the direction job on the server's credentials. No rule names it; it is refused by non-match.
 
 Every client (anonymous, as the app's own requests are, and signed in) is refused every read and write of them. The
 server writes them with a service account, which bypasses the rules; in the emulator that is the ``owner`` token, and it
@@ -95,19 +97,30 @@ def _shape(path: str) -> list[str | None]:
 
 SHAPES = sorted({tuple(_shape(p)) for p in STEP3_DOCUMENTS})
 
+# E-03 (S3-107; review E03-R-L2): the Step 3 package stored beside each direction, by the direction job on the server's
+# credentials, is a copy of approved Step 3 content, so no client may read or write it either. Today it is refused only
+# because no rule matches it; these paths pin that, so a later ``match`` under ``directions`` cannot expose it unseen.
+# Kept apart from ``STEP3_DOCUMENTS``, which lists the Store's own collections.
+DIRECTION_PACKAGE = "projects/p1/rc3Runs/run-1/directions/dir-1/step3/package"
+PACKAGE_DOCUMENTS = [DIRECTION_PACKAGE]
+# The run and the direction as the server writes them (the rules may read them; they are not attempted here).
+PACKAGE_PARENTS = {"projects/p1/rc3Runs/run-1": {"projectId": "p1", "ownerId": "u1"},
+                   "projects/p1/rc3Runs/run-1/directions/dir-1": {"projectId": "p1", "status": "completed"}}
 
-def static_grants(rules: str) -> list[str]:
+
+def static_grants(rules: str, documents: list[str] = STEP3_DOCUMENTS) -> list[str]:
     """Every ``allow`` that could let a client write an A-09 document: ``"{path} allow {ops}: if {cond}"``.
 
     Reads are checked by the black box only: a recursive wildcard anywhere (``/{path=**}/eval_scores/...``) is read as
     covering every path, which is conservative for writes and too broad for reads."""
+    shapes = SHAPES if documents is STEP3_DOCUMENTS else sorted({tuple(_shape(p)) for p in documents})
     out = []
     for path, ops, cond in _allows(rules):
         granted = ops & WRITES
         if not granted or cond.replace(" ", "").strip("()") == "false":
             continue
         out += [f"/{'/'.join(_document_path(path))} allow {', '.join(sorted(granted))}: if {cond}"
-                for shape in SHAPES if covers_target(path, list(shape))]
+                for shape in shapes if covers_target(path, list(shape))]
     return sorted(set(out))
 
 
@@ -128,18 +141,18 @@ def _server(method: str, url: str, body: dict | None = None) -> int:
     return _call(method, url, body, token="owner")
 
 
-def _seed(docs: str) -> None:
-    for parent, fields in PARENTS.items():
+def _seed(docs: str, documents: list[str] = STEP3_DOCUMENTS) -> None:
+    for parent, fields in {**PARENTS, **(PACKAGE_PARENTS if documents is PACKAGE_DOCUMENTS else {})}.items():
         assert _server("PATCH", f"{docs}/{parent}", _doc(**fields)) == 200
-    for path in STEP3_DOCUMENTS:
+    for path in documents:
         assert _server("PATCH", f"{docs}/{path}", _doc(**STORED)) == 200, f"the server could not write {path}"
 
 
-def _attempts(docs: str, name: str) -> list[tuple[str, str, str, dict | None]]:
+def _attempts(docs: str, name: str, documents: list[str] = STEP3_DOCUMENTS) -> list[tuple[str, str, str, dict | None]]:
     """Every client access tried: ``(what, method, url, body)``. An attempt on one document meets it as the server
     wrote it (``client_access_allowed`` writes it again first)."""
     out = []
-    for path in STEP3_DOCUMENTS:
+    for path in documents:
         parent, doc_id = path.rsplit("/", 1)
         out += [
             (f"get {path}", "GET", f"{docs}/{path}", None),
@@ -154,20 +167,21 @@ def _attempts(docs: str, name: str) -> list[tuple[str, str, str, dict | None]]:
                 "currentDocument": {"exists": False}}]}),
         ]
     out += [(f"query the {group} group", "POST", f"{docs}:runQuery",
-             {"structuredQuery": {"from": [{"collectionId": group, "allDescendants": True}]}}) for group in GROUPS]
+             {"structuredQuery": {"from": [{"collectionId": group, "allDescendants": True}]}})
+            for group in sorted({p.split("/")[-2] for p in documents})]
     return out
 
 
-def client_access_allowed(rules: str) -> list[str]:
+def client_access_allowed(rules: str, documents: list[str] = STEP3_DOCUMENTS) -> list[str]:
     """Which client reads and writes of A-09 documents the rules let through, as ``"{who} {what}"``. The server writes
     every document first, and again before each attempt, so each attempt meets the world as the server left it."""
     docs, name, tokens = _load(rules)
-    _seed(docs)
+    _seed(docs, documents)
     allowed = []
     for who in CALLERS:
-        for what, method, url, body in _attempts(docs, name):
+        for what, method, url, body in _attempts(docs, name, documents):
             target = what.split(" ", 1)[1].removesuffix(" one field")
-            if target in STEP3_DOCUMENTS:  # an update, an overwrite or a delete: the document as the server wrote it
+            if target in documents:  # an update, an overwrite or a delete: the document as the server wrote it
                 assert _server("PATCH", f"{docs}/{target}", _doc(**STORED)) == 200
             elif target.startswith("beside "):  # a create: its new document does not exist yet
                 beside = target.removeprefix("beside ").removesuffix(" by commit")
@@ -257,6 +271,15 @@ def test_the_proposed_rules_refuse_every_client_access_to_step3_and_room_records
 
 
 @emulator
+def test_the_proposed_rules_refuse_every_client_access_to_the_direction_step3_package(record_property, capsys):
+    """E03-R-L2: the package beside each direction (E-03), refused to every client, read and write."""
+    rules, source = candidate_rules()
+    report_source(source, record_property, capsys, "proposed rules")
+    assert static_grants(rules, PACKAGE_DOCUMENTS) == []
+    assert client_access_allowed(rules, PACKAGE_DOCUMENTS) == []
+
+
+@emulator
 def test_the_proposed_rules_hold_the_membership_guard(record_property, capsys):
     rules, source = candidate_rules()
     report_source(source, record_property, capsys, "proposed rules")
@@ -279,6 +302,16 @@ def test_the_server_still_writes_every_step3_and_room_record_under_the_proposed_
 
 
 @emulator
+def test_the_server_still_writes_the_direction_step3_package_under_the_proposed_rules(record_property, capsys):
+    rules, source = candidate_rules()
+    report_source(source, record_property, capsys, "proposed rules")
+    docs, _name, _tokens = _load(rules)
+    _seed(docs, PACKAGE_DOCUMENTS)  # creates the run, the direction and the package as the server
+    assert _server("PATCH", f"{docs}/{DIRECTION_PACKAGE}?currentDocument.exists=true", _doc(**{**STORED, "n": 2})) == 200
+    assert _server("DELETE", f"{docs}/{DIRECTION_PACKAGE}") == 200
+
+
+@emulator
 def test_the_proposed_rules_keep_bindings_and_jobs_closed(record_property, capsys):
     """The proposed rules loosen nothing the source-binding check covers."""
     rules, source = candidate_rules()
@@ -297,6 +330,15 @@ def test_the_deployed_rules_refuse_every_client_access_to_step3_and_room_records
     assert client_access_allowed(rules) == []
 
 
+@emulator
+def test_the_deployed_rules_refuse_every_client_access_to_the_direction_step3_package(record_property, capsys):
+    """E03-R-L2 on the deployed rules (the switch is off everywhere; this pins today's refusal by non-match)."""
+    rules, source = deployed_rules()
+    report_source(source, record_property, capsys)
+    assert static_grants(rules, PACKAGE_DOCUMENTS) == []
+    assert client_access_allowed(rules, PACKAGE_DOCUMENTS) == []
+
+
 # --- the checks themselves, on made-up rules (test fixtures only: not a proposal, not the deployed rules) -----------
 
 def _fixture(*blocks: str) -> str:
@@ -307,6 +349,10 @@ CLOSED = _fixture("    match /projects/{p} { allow get, list, create, update: if
 OPEN_ROOMS = _fixture("    match /projects/{p}/roomRecords/{d=**} { allow read, write: if true; }\n")
 READ_RECORDS = _fixture("    match /projects/{p}/rc3Characters/{d=**} { allow get: if true; }\n")
 OPEN_EVERYTHING = _fixture("    match /{d=**} { allow read, write: if true; }\n")
+# A later rule under ``directions`` that would reach the package (E03-R-L2's scenario).
+OPEN_DIRECTION_TREE = _fixture("    match /projects/{p}/rc3Runs/{r}/directions/{d}/{rest=**} { allow read: if true; }\n")
+WRITE_DIRECTION_TREE = _fixture(
+    "    match /projects/{p}/rc3Runs/{r}/directions/{d}/{rest=**} { allow write: if true; }\n")
 NO_GUARD = _fixture("    match /projects/{p} { allow get, create, update: if true; }\n")
 GUARD = _fixture(
     "    match /projects/{p} {\n      allow get: if true;\n"
@@ -322,6 +368,12 @@ def test_the_static_check_finds_a_write_grant_on_a_store_path():
     assert static_grants(OPEN_ROOMS) == ["/projects/{p}/roomRecords/{d=**} allow write: if true"]
     assert static_grants(OPEN_EVERYTHING) == ["/{d=**} allow write: if true"]
     assert static_grants(READ_RECORDS) == []  # a read only: left to the black box
+    assert static_grants(CLOSED, PACKAGE_DOCUMENTS) == []
+    assert static_grants(OPEN_ROOMS, PACKAGE_DOCUMENTS) == []
+    assert static_grants(WRITE_DIRECTION_TREE, PACKAGE_DOCUMENTS) == [
+        "/projects/{p}/rc3Runs/{r}/directions/{d}/{rest=**} allow write: if true"]
+    assert static_grants(OPEN_EVERYTHING, PACKAGE_DOCUMENTS) == ["/{d=**} allow write: if true"]
+    assert static_grants(WRITE_DIRECTION_TREE) == []  # the Store's own paths are not under directions
 
 
 def test_every_store_path_shape_is_listed():
@@ -345,6 +397,12 @@ def test_the_black_box_finds_what_a_client_can_reach():
     everything = client_access_allowed(OPEN_EVERYTHING)
     assert "anonymous create beside projects/p1/rc3Step3/scope by commit" in everything
     assert "admin query the versions group" in everything
+    assert client_access_allowed(CLOSED, PACKAGE_DOCUMENTS) == []
+    package = client_access_allowed(OPEN_DIRECTION_TREE, PACKAGE_DOCUMENTS)
+    assert f"anonymous get {DIRECTION_PACKAGE}" in package
+    assert "other list projects/p1/rc3Runs/run-1/directions/dir-1/step3" in package
+    assert not [a for a in package if " update " in a or " delete " in a or " create " in a]
+    assert f"anonymous update {DIRECTION_PACKAGE}" in client_access_allowed(WRITE_DIRECTION_TREE, PACKAGE_DOCUMENTS)
 
 
 @emulator

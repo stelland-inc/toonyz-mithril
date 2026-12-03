@@ -16,6 +16,9 @@ from app.services import rc3_places as places
 from tests.test_rc3_places import ANGLES, RECORD, spec
 from tests.test_rc3_visual_qa import doc
 
+# Phase 0 P0-4g: these tests reach past the place routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_read_access_allowed")
+
 USER = SimpleNamespace(uid="u1", name="PD Kim", email=None)
 BG = {"sheetType": "background", "docId": "b1", "name": "Narin's room"}
 

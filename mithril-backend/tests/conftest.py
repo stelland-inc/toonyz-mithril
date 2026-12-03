@@ -206,6 +206,45 @@ def mock_settings():
     settings.cloudfront_domain = "cdn.example.com"
     return settings
 
+
+@pytest.fixture
+def rc3_world_access_allowed(monkeypatch):
+    """Phase 0 P0-4f: the RC3 story-world and Voice Bible routes check the project (``require_project_access``). Tests
+    of what those routes do after the check opt in to this, by name, so the caller passes it. The check itself is tested
+    in ``test_p0_4f_rc3_world_voice_access.py``, which never uses this. Records each (project, user ID) asked about."""
+    from app.api.routes import rc3_voice_bible, rc3_world
+
+    asked: list[tuple[str, str]] = []
+
+    async def allowed(project_id, user):
+        asked.append((project_id, getattr(user, "uid", None)))
+
+    for module in (rc3_world, rc3_voice_bible):
+        monkeypatch.setattr(module, "require_project_access", allowed, raising=False)
+        # Phase 0 P0-4g (SR-26): the series-scoped routes check the project and its stored series in one call
+        # (``require_project_and_series_access``); tested in ``test_p0_4g_access.py``, which never uses this.
+        monkeypatch.setattr(module, "require_project_and_series_access", allowed)
+    return asked
+
+
+@pytest.fixture
+def rc3_read_access_allowed(monkeypatch):
+    """Phase 0 P0-4g (SR-22): the RC3 place, identity and series-asset read routes check the project. Tests of what
+    those routes do after the check opt in to this, by name. The check itself is tested in ``test_p0_4g_access.py``,
+    which never uses this. Records each (project, user ID) asked about."""
+    from app.api.routes import rc3_identity, rc3_places, rc3_series_assets
+
+    asked: list[tuple[str, str]] = []
+
+    async def allowed(project_id, user):
+        asked.append((project_id, getattr(user, "uid", None)))
+
+    for module in (rc3_places, rc3_identity):
+        monkeypatch.setattr(module, "require_project_access", allowed)
+    monkeypatch.setattr(rc3_series_assets, "require_project_and_series_access", allowed)
+    return asked
+
+
 # Merge of integration/rc4-redesign with sandbox (owner decision 2026-11-24): RC3 clip dialogue takes the RC4 path
 # (owner decision R1, audio V0-V6) unless ``rc3_dialogue_1030_enabled`` is on (``rc3_lipsync.rc4_audio``). Tests
 # written for sandbox's #1030 path carry ``@pytest.mark.dialogue_1030``; ``@pytest.mark.rc4_audio`` still pins the
@@ -423,3 +462,41 @@ def _no_daily_voice_check():
     lipsync._voice_check_day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     yield
     lipsync._voice_check_day = before
+
+
+_RC3_JOB_ROUTE_MODULES = (
+    "rc3_script_jobs",
+    "rc3_direction_jobs",
+    "rc3_storyboard_jobs",
+    "rc3_frame_jobs",
+    "rc3_video_request_jobs",
+    "rc3_clip_jobs",
+    "rc3_cut_jobs",
+    "rc3_music_jobs",
+    "rc3_semantic_review_jobs",
+)
+
+
+@pytest.fixture
+def rc3_project_access_allowed(monkeypatch):
+    """Phase 0 P0-4e: the RC3 job routes and tasks check the project (``require_project_access``; the task's
+    ``rc3_job_access.may_run``). Tests of what those routes and tasks do after the check opt in to this, by name, so the
+    caller passes it. The check itself is tested in ``test_p0_4e_rc3_job_access.py``, which never uses this. Records
+    each (project, user ID) the routes asked about."""
+    import importlib
+
+    asked: list[tuple[str, str]] = []
+
+    async def allowed(project_id, user):
+        asked.append((project_id, getattr(user, "uid", None)))
+
+    for name in _RC3_JOB_ROUTE_MODULES:
+        monkeypatch.setattr(importlib.import_module(f"app.api.routes.{name}"), "require_project_access", allowed)
+
+    async def may_run(job_id):
+        return True
+
+    from app.workers import rc3_job_access
+
+    monkeypatch.setattr(rc3_job_access, "may_run", may_run)
+    return asked

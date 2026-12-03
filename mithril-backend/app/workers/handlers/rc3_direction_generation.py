@@ -15,10 +15,13 @@ import asyncio
 import contextlib
 import json
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
+from app.api.deps import CurrentUser
+from app.api.video_key_access import has_project_access
 from app.config import get_settings
 from app.core import (
     rc3_background_binding,
@@ -34,6 +37,8 @@ from app.core import (
     rc3_script,
     rc3_staging,
     rc3_state_review,
+    rc3_step3_access,
+    rc3_step3_package,
     story_abilities,
     story_entities,
     story_identity,
@@ -51,7 +56,7 @@ from app.prompts.rc3_staging import staging_bundle
 from app.prompts.rc3_templates import direction_editor_template, direction_template
 from app.providers.llm import get_llm_provider
 from app.runtime.errors import STATE_UNAVAILABLE
-from app.services import rc3_derived_inputs
+from app.services import rc3_derived_inputs, rc3_direction_step3, rc3_step3_store
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.services.s3 import download_text_object
 from app.workers.handlers.rc3_calls import (
@@ -131,6 +136,106 @@ async def _direction_source(run: dict[str, Any]) -> tuple[dict[str, Any] | None,
         else:
             paragraphs = rc3_script.split_paragraphs(text, rc3_script.paragraph_split_mode(run))
     return rc3_direction_source.build(run["script"], paragraphs, source.get("paragraphCount"))
+
+
+# E-03 (S3-107, M6, contract K-3): the Step 3 package at direction time, stored beside the direction
+# (``rc3_direction_step3``: ``directions/{jobId}/step3/package``, as the scene state snapshots are), so a later record
+# change can mark the direction "not current" through ``rc3_step3_package.records_changed_since``. Its ``status``:
+STEP3_STORED = "STORED"  # the package, whole, as its canonical JSON (``packageJson``), with its digest and versions
+STEP3_TOO_LARGE = "TOO_LARGE"  # built, but over ``STEP3_MOST_BYTES``: its digest and versions only
+STEP3_SOURCE_UNAVAILABLE = "SOURCE_UNAVAILABLE"  # the run has no stored source text, or it cannot be read: no package
+STEP3_FAILED = "FAILED"  # the store refused or something raised: ``code`` names it; no package
+# Under Firestore's 1 MiB document, with room for the rest of the document.
+STEP3_MOST_BYTES = 900_000
+_STEP3_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,39}")
+
+
+def _step3_store() -> Any:
+    """The Step 3 store on the server's Firestore client (A-19's package reads through it; nothing here calls it)."""
+    from app.services.firestore import get_db
+
+    return rc3_step3_store.Rc3Step3Store(get_db())
+
+
+def _step3_open(project_id: str) -> bool:
+    """The shared rule the package's entry point applies again (``rc3_step3_access``), on the server's settings as they
+    are now: asked first, so a project whose records may not be read costs no read at all (not even its source text)."""
+    from app import config
+
+    current = config.get_settings()
+    return rc3_step3_access.enabled(current) and rc3_step3_access.opted_in(project_id, current)
+
+
+async def _step3_record(project_id: str, run: dict[str, Any]) -> dict[str, Any] | None:
+    """The package document of this direction, or None when the package's own gate refuses (nothing is stored then)."""
+    source = run.get("source") or {}
+    key = source.get("s3Key")
+    if not key:
+        return {"status": STEP3_SOURCE_UNAVAILABLE}
+    try:
+        text = await download_text_object(key)
+    except Exception:  # noqa: BLE001 - a status, never a failed direction
+        logger.warning(f"[RC3-DIRECTION] source text unavailable at {key}; no Step 3 package", exc_info=True)
+        return {"status": STEP3_SOURCE_UNAVAILABLE}
+    split = rc3_script.paragraph_split_mode(run)
+    try:
+        # A-19 RR1-I1, RR1-I2: the entry point only (it checks the switch and the opt-in again, then reads), and no
+        # settings of our own: it reads the server's.
+        package = await rc3_step3_package.build_for_episode(
+            _step3_store(), f"projects/{project_id}", script=run["script"],
+            paragraphs=rc3_script.split_paragraphs(text, split),
+        )
+    except rc3_step3_package.PackageError as exc:
+        if exc.code in (rc3_step3_package.OFF, rc3_step3_package.NOT_OPTED_IN):
+            return None
+        return {"status": STEP3_FAILED, "code": exc.code}
+    except Exception as exc:  # noqa: BLE001 - a status, never a failed direction
+        logger.warning(f"[RC3-DIRECTION] the Step 3 package of {project_id} was not built", exc_info=True)
+        code = getattr(exc, "code", None)
+        return {"status": STEP3_FAILED,
+                "code": code if isinstance(code, str) and _STEP3_CODE.fullmatch(code) else type(exc).__name__}
+    body = json.dumps(package, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    record = {
+        "digest": package["digest"],
+        "versions": {k: pin["version"] for k, pin in package["pins"]["records"].items()},
+        # What it was built from, for ``records_changed_since`` (the same script and paragraphs).
+        "inputs": {"scriptDigest": (run.get("views") or {}).get("scriptDigest"), "sourceKey": key, "paragraphSplit": split},
+    }
+    if len(body.encode("utf-8")) > STEP3_MOST_BYTES:
+        return {"status": STEP3_TOO_LARGE, **record}
+    return {"status": STEP3_STORED, **record, "packageJson": body}
+
+
+async def _step3_package(job: Any, run_id: str, run: dict[str, Any]) -> None:
+    """E-03: build and store the Step 3 package of this direction. Never raises and never changes the direction.
+
+    With the switch off, or the project not opted in (the frozen evidence project never is), nothing is read or written.
+    Then the person (A-19 C2): the job's user, set by the server from the verified session when the job was submitted,
+    must still be allowed the project (``require_project_access``'s rule: its owner, or an admin by ``mithrilUsers``);
+    a refusal, or a check that cannot be read, stores nothing. A refusal of the package's own gate stores nothing either;
+    anything else is stored as a status.
+    """
+    project_id = job.project_id
+    try:
+        if not _step3_open(project_id):
+            return
+        if not await has_project_access(project_id, CurrentUser(uid=job.user_id or "")):
+            logger.warning(f"[RC3-DIRECTION] {job.id}: the job's user may not use project {project_id}; no Step 3 package")
+            return
+    except Exception:  # noqa: BLE001 - the person is not known to be allowed: nothing is read or stored
+        logger.warning(f"[RC3-DIRECTION] {job.id}: the person check failed; no Step 3 package", exc_info=True)
+        return
+    try:
+        record = await _step3_record(project_id, run)
+    except Exception as exc:  # noqa: BLE001 - E03-R-L1: a malformed run (a ``source`` that is not a map) is a status
+        logger.warning(f"[RC3-DIRECTION] {job.id}: the run could not be read for the Step 3 package", exc_info=True)
+        record = {"status": STEP3_FAILED, "code": type(exc).__name__}
+    if record is None:
+        return
+    try:
+        await rc3_direction_step3.put_package(project_id, run_id, job.id, {"schema": rc3_step3_package.SCHEMA, **record})
+    except Exception:  # noqa: BLE001 - like the scene state snapshots, it never fails the direction
+        logger.warning(f"[RC3-DIRECTION] the Step 3 package of {job.id} was not stored", exc_info=True)
 
 
 async def _ledger_conflicts(
@@ -798,6 +903,8 @@ async def process_rc3_direction(job_id: str) -> dict:
             "runConfig": rc3_env_config.run_record(direction_doc.get("envConfig")),
             **source_fields,
         })
+        # E-03 (S3-107): the Step 3 package, stored beside the direction; off, nothing is read or written.
+        await _step3_package(job, run_id, run)
         from app.runtime import progress
 
         await progress.mark(job, "directing", update_direction)

@@ -12,6 +12,9 @@ from app.core.credit_limit import FRAME_USD
 from app.api.deps import CurrentUser, get_current_user
 from app.api.routes import rc3_script_jobs
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 
 def _settings(enabled: bool):
     return patch.object(rc3_spend, "get_settings", return_value=SimpleNamespace(credit_limit_enabled=enabled))

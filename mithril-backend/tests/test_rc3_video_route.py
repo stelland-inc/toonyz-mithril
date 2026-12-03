@@ -15,6 +15,9 @@ from tests import rc3_sheet_pin_support as pin_support
 from tests.rc3_lock_fakes import LockFakes
 from app.services.firestore import JobQueueService, Rc3StoryboardRefused
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 USER = SimpleNamespace(uid="u1")
 REQUEST = Rc3VideoRequestJobSubmitRequest(
     project_id="p", run_id="r", direction_id="d", storyboard_id="s", budget_usd=20

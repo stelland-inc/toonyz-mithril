@@ -37,20 +37,50 @@ async def require_project_access(project_id: str, user: CurrentUser) -> None:
     ``hasProjectAccess``). For work started on a project that writes into it: a conversion job becomes the project's
     ``idConverter`` conversion and its S3 files, so no one else may start one. An admin is one by ``mithrilUsers/{uid}``
     (as ``require_admin``), not by the role the proxy forwards."""
+    await _accessible_project(project_id, user)
+
+
+async def _accessible_project(project_id: str, user: CurrentUser) -> dict:
+    """The project as stored, once ``require_project_access``'s rule passes (read once); else its 403."""
     if isinstance(project_id, str) and _PROJECT_ID.fullmatch(project_id):
         project = await get_rc3_run_service().get_project(project_id)
         if project is not None:
             owner = project.get("ownerId")
             if isinstance(owner, str) and owner and owner == user.uid:
-                return
+                return project
             from app.services.credits import get_credits_service
 
             if user.uid and await get_credits_service().is_admin(user.uid):
-                return
+                return project
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
         detail={"code": "forbidden", "message": "Only the project's owner or an admin can do this"},
     )
+
+
+async def require_project_and_series_access(project_id: str, user: CurrentUser) -> None:
+    """Phase 0 P0-4g (SR-26): ``require_project_access``, and then, when the stored project is in a series,
+    ``require_series_access`` on that stored series. For routes that reach records kept at the series level (its
+    identity registry, episode list, profiles, masters, Voice Bible, lexicon, ledger guard, other episodes' sheets)
+    through the project's ``seriesId``, which the project's owner can change in the browser: owning the project is not
+    owning the series it points at. One project read; the series is the one that read returned, never a requested
+    one."""
+    project = await _accessible_project(project_id, user)
+    await _require_stored_series_access(project, user)
+
+
+async def require_series_of_project_access(project_id: str, user: CurrentUser) -> None:
+    """Phase 0 P0-4g (SR-26): for a route that keeps its own project rule (``require_project_decider``) and still
+    reaches series-level records: when the stored project is in a series, ``require_series_access`` on it. Call it
+    after the route's own project check."""
+    project = await get_rc3_run_service().get_project(project_id)
+    await _require_stored_series_access(project or {}, user)
+
+
+async def _require_stored_series_access(project: dict, user: CurrentUser) -> None:
+    series_id = project.get("seriesId")
+    if series_id:
+        await require_series_access(series_id, user)
 
 
 async def require_project_owner(project_id: str, user: CurrentUser) -> None:

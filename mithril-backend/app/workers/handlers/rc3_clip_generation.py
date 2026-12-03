@@ -82,6 +82,7 @@ from app.runtime import progress
 from app.runtime.errors import STATE_UNAVAILABLE
 from app.core import rc3_request_record as rc3_request_record_core
 from app.services import provider_readiness, rc3_approved_rooms, rc3_identity_assets, rc3_request_record
+from app.services import rc4_render_pins
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
     get_seedance_token_cost,
@@ -1149,6 +1150,12 @@ async def _generate_in(
     no_ref_submit = submit.model_copy(
         update={"reference_audio_urls": [], "send_reference_audio": False}
     )
+    render_pins: dict[str, Any] | None = None
+    if settings.rc4_render_pins_enabled:
+        # C-07 (S3-407A): the views, crops and sheets this clip is sent and the record versions it is made from, and
+        # what changed since its keyframe was drawn (reported, never redrawn; fail-open). The submit is unchanged.
+        render_pins = await rc4_render_pins.clip_pins(
+            runs, project_id, run_id, direction_doc, shot_id, frame, request["references"], sources, job_id=job.id)
     prefix = f"rc3/{project_id}/{run_id}/video/{plan_id}/clips/{shot_id}/{job.id}"
     submit_json = submit.model_dump(mode="json")
     if not submit.reference_audio_urls:
@@ -1194,6 +1201,8 @@ async def _generate_in(
             "stagingBlock": staging,
             # W-3: which background picture the keyframe lent the clip, and which SET it was sent.
             **({"roomSet": clip_room} if clip_room else {}),
+            # C-07: this clip's pins and its keyframe's checked, every key written.
+            **({"renderPins": render_pins} if render_pins is not None else {}),
             # R0.1/R0.2/R0.4 (D8, D11): the configuration this clip ran with, and what it actually used.
             "runConfig": rc3_env_config.run_record(plan_doc.get("envConfig")),
             "envTrace": _clip_trace(

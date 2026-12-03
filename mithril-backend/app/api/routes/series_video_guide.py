@@ -16,6 +16,7 @@ import logging
 from fastapi import APIRouter, HTTPException
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_access, require_series_access
 from app.models.job import (
     SeriesVideoGuide,
     SeriesVideoGuideRegenerateRequest,
@@ -86,6 +87,7 @@ async def get_series_video_guide(
     omitted, which a null body expresses without making the client treat a
     normal state as an error.
     """
+    await require_series_access(series_id, user)  # Phase 0 P0-4g (SR-24)
     guide = await get_series_video_guide_service().get(series_id)
     if not guide:
         return SeriesVideoGuideResponse(guide=None)
@@ -108,6 +110,7 @@ async def update_series_video_guide(
     Omitted fields keep their current value, so the view can PATCH only what
     the user actually touched.
     """
+    await require_series_access(request.series_id, user)  # Phase 0 P0-4g (SR-24)
     guide_service = get_series_video_guide_service()
     existing = await guide_service.get(request.series_id)
     if not existing:
@@ -153,6 +156,10 @@ async def regenerate_series_video_guide(
     """
     from app.workers.handlers.series_video_guide import generate_series_video_guide
 
+    # Phase 0 P0-4g (SR-24): the guide is the series' and the story read into it is the project's, so only their
+    # owner (or an admin) may regenerate it: checked before anything is read, and before the provider call.
+    await require_project_access(request.project_id, user)
+    await require_series_access(request.series_id, user)
     guide_service = get_series_video_guide_service()
     existing = await guide_service.get(request.series_id)
     previous_version = existing.get("version") if existing else None

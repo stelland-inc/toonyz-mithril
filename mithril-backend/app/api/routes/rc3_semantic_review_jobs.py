@@ -9,6 +9,7 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_access
 from app.api.rc3_spend import enforce_spend
 from app.core import rc3_semantic_review as core
 from app.models.job import (
@@ -32,6 +33,8 @@ async def submit_rc3_semantic_review_job(
     user: AuthenticatedUser,
 ) -> JobSubmitResponse:
     """Start one meaning review of a run's current script."""
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
+
     await enforce_spend(user.uid, "rc3_semantic_review")
 
     try:

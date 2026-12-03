@@ -9,6 +9,7 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_access
 from app.api.rc3_spend import enforce_spend
 from app.core import rc3_auto_start, rc3_video
 from app.models.job import (
@@ -66,6 +67,8 @@ async def submit_rc3_video_request_job(
         f"[RC3-VIDEO-API] Received job for project: {request.project_id}, "
         f"run: {request.run_id}, storyboard: {request.storyboard_id}, user: {user.uid}"
     )
+
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
 
     await enforce_spend(user.uid, "rc3_video_request")
 
@@ -131,6 +134,7 @@ async def edit_rc3_video_prompt(
     Synchronous and checked: the change is applied to a copy of ``generation``, run through
     06's reply check, and written only if it passes. No job, credits, model call or S3 read.
     """
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
     from app.core import rc3_direction, rc3_script
 
     service = get_rc3_run_service()

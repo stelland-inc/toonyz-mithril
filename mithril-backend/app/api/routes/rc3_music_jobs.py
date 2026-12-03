@@ -9,6 +9,7 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_access
 from app.api.rc3_spend import enforce_spend
 from app.models.job import (
     JobError,
@@ -55,6 +56,8 @@ async def submit_rc3_music_job(
         f"[RC3-MUSIC-API] Received job for project: {request.project_id}, "
         f"plan: {request.plan_id}, length: {request.length_sec}, user: {user.uid}"
     )
+
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
 
     await enforce_spend(user.uid, "rc3_music")
 

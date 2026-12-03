@@ -38,6 +38,9 @@ from tests.test_rc3_direction_handler import FakeProvider, _process, direction_r
 from tests.test_rc3_direction_reading import _fixture_extended, _take
 from tests.test_rc3_direction_route import APPROVAL, AUTO, REQUEST, USER, _approved_run, _auto_service, _service, route
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 BACKEND = Path(__file__).resolve().parents[1]
 PROFILES = sorted(rc3_profiles.PROFILES)
 # The switches this file used to cover; a line for one left in an old .env must change nothing.

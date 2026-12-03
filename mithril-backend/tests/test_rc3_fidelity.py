@@ -15,6 +15,9 @@ from app.core import rc3_workflow
 from app.workers.handlers import rc3_script_generation as handler
 from tests.test_rc3_script_handler import SOURCE, _run, env, script_reply, story_reply  # noqa: F401
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 PARAGRAPHS = [
     {"id": "P0001", "text": "그날 밤, 소녀가 말했다. “내일 다시 올게.” 소년은 고개를 끄덕였다."},
     {"id": "P0002", "text": "“약속이야.” “응, 약속.”"},

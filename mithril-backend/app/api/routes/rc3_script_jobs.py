@@ -12,6 +12,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_access
 from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
 from app.core import rc3_corrections, rc3_fidelity, rc3_script, rc3_workflow
@@ -82,6 +83,8 @@ async def submit_rc3_script_job(
         f"[RC3-SCRIPT-API] Received job for project: {request.project_id}, "
         f"user: {user.uid}, text length: {len(request.text)} chars"
     )
+
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
 
     await enforce_spend(user.uid, "rc3_script")
 
@@ -170,6 +173,7 @@ async def edit_rc3_script(
     Synchronous and checked: the change is applied to a copy, run through the schema and
     ``check_script``, and written only if both pass. No job, credits or model call.
     """
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
     # #1072: an unknown ID is refused. A reset has none.
     category = request.category if not request.reset else None
     if category is not None and not rc3_corrections.is_category(category):

@@ -16,6 +16,9 @@ from app.core import rc3_direction
 from app.core import rc3_zone_views as zv
 from tests import test_rc3_frame_handler as frame_tests
 
+# Phase 0 P0-4f: these tests reach past the story-world and Voice Bible routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_world_access_allowed")
+
 USER = SimpleNamespace(uid="u1", name="PD Kim", email=None)
 ROOM = "A cramped tiny one-room studio apartment in Seoul, empty and unoccupied, the front door visible."
 HALLWAY = "The narrow hallway outside the apartment's front door, seen from the hallway"

@@ -14,6 +14,9 @@ from app.providers.llm.base import Usage
 from app.services.firestore import Rc3StoryboardRefused
 from app.workers.handlers import rc3_music_generation as handler
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 USER = SimpleNamespace(uid="u1")
 BRIEF = {"prompt": "Soft piano rising to strings, sparse.", "mood": ["calm", "tense"]}
 

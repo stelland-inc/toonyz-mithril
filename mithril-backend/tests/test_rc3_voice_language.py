@@ -12,6 +12,9 @@ from app.services import tts
 from app.workers.handlers import rc3_lipsync, rc3_voices
 from tests.test_rc3_voice_bible import USER, Store, profile, wire
 
+# Phase 0 P0-4f: these tests reach past the story-world and Voice Bible routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_world_access_allowed")
+
 AT = "2026-11-14T00:00:00+00:00"
 GLOSSARY = [
     {"type": "CHARACTER", "name": "수완", "variants": [{"id": "C_SUWAN"}]},
