@@ -309,6 +309,8 @@ def test_sc2c_r_h1_a_repair_that_only_adds_the_named_witness_reacting_to_the_sho
      "SH1: C_C was put back without a reaction to an event of SH1"),
     (lambda r: r["scene"]["shots"][1]["performances"][2].update(reacts_to="SH1#7"),
      "SH1: C_C was put back without a reaction to an event of SH1"),
+    (lambda r: r["scene"]["shots"][1]["performances"][2].update(reacts_to="SH1#1"),
+     "SH1: C_C was put back without a reaction to an event of SH1"),  # one past the shot's only event
     (lambda r: r["scene"]["shots"][1]["performances"][2].update(reacts_to="SH0#0"),
      "SH1: C_C was put back without a reaction to an event of SH1"),
     (lambda r: r["scene"]["shots"][1]["events"].append(_ev(C)) or
@@ -630,6 +632,37 @@ async def test_sc2c_r_h1_the_reviewer_s_three_probes_are_refused(probe, reasons)
         assert "S01_SH03: C_DOGYEOM was put back without a reaction to an event of S01_SH03 (presence check, SC-2c)" \
             in model["rejectedFor"]
     assert sg._scene(record["graph"])["shots"][2]["in_frame"] == _reply_of(cell)["scene"]["shots"][2]["in_frame"]
+
+
+@pytest.mark.asyncio
+async def test_sc2c_r_m1_staging_judges_the_repair_with_the_first_reply_s_framing(monkeypatch):
+    """The witness bound reads the first reply's framing for the repaired reply too (``frames``), so people the repair
+    put back never make new witnesses required next to them."""
+    seen = []
+    real = rc3_staging.rc3_presence.check
+
+    def spy(*args, **kw):
+        seen.append(kw.get("frames"))
+        return real(*args, **kw)
+
+    monkeypatch.setattr(rc3_staging.rc3_presence, "check", spy)
+    cell = "QS-E1S04A:b2:1"
+    await _stage(cell, presence=True, repairs={2: _restore(_reply_of(cell), _reply_of("QS-E1S04A:control:1"), FLAGGED[cell])})
+    assert seen == [None, _reply_of(cell)]
+
+
+@pytest.mark.asyncio
+async def test_sc2c_r_h1_with_the_engine_s_violations_too_a_named_shot_may_change_its_camera_an_unnamed_one_may_not():
+    cell = "QS-E1S04A:control:2"
+    repaired = _restore(_reply_of(cell), _reply_of("QS-E1S04A:control:1"), [("S01_SH03", DOGYEOM)])
+    shots = {x["shot_id"]: x for x in repaired["scene"]["shots"]}
+    shots["S01_SH03"]["camera"] = {**shots["S01_SH03"]["camera"], "size": "WS"}
+    record, _made = await _stage(cell, presence=True, repairs={2: repaired})
+    assert record["stateValidation"]["repairs"]["model"]["accepted"] is True
+    shots["S01_SH01"]["camera"] = {**shots["S01_SH01"]["camera"], "size": "ECU"}
+    record, _made = await _stage(cell, presence=True, repairs={2: repaired})
+    assert record["stateValidation"]["repairs"]["model"]["rejectedFor"] == [
+        "S01_SH01: the repair changed the camera of a shot no violation names (presence check, SC-2c)"]
 
 
 @pytest.mark.asyncio
