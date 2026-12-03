@@ -466,6 +466,23 @@ def test_a_payload_at_the_bound_is_taken(gpu_app):
     assert reply.status_code == 200
 
 
+@pytest.mark.parametrize("size, taken", [(65_536, True), (65_537, False)])
+def test_the_payload_bound_is_64_kib_of_json(gpu_app, size, taken):
+    """Phase 0 close-out (P4k-R-L7): the bound's value is pinned here by literals, not read from the constant, so a
+    wider bound (the reviewer's mutant R09: 64 MiB) fails."""
+    payload = {"blob": "x" * (size - len(json.dumps({"blob": ""})))}
+    assert len(json.dumps(payload).encode("utf-8")) == size
+
+    reply = _evaluate(gpu_app, evaluator="noop", payload=payload)
+
+    if taken:
+        assert reply.status_code == 200
+    else:
+        assert reply.status_code == 422
+        assert reply.json() == _invalid("The payload is too large or malformed")
+        assert "create_gpu_eval_job" not in [c[0] for c in gpu_app.state.calls]
+
+
 def test_a_payload_with_a_non_finite_number_is_refused(gpu_app):
     gpu_app.caller["user"] = {"uid": "a1"}
     raw = ('{"project_id": "solo", "source_job_id": "render", "evaluator": "noop", '

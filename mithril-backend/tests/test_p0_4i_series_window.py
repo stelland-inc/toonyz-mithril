@@ -689,6 +689,31 @@ def test_the_same_check_twice_is_one_record():
     assert asyncio.run(run()) == {"p": "s1", "q": None}
 
 
+def test_a_check_recorded_in_a_child_task_never_reaches_its_parent_or_its_siblings():
+    """Phase 0 close-out (the P0-4i reviewer's mutant M20, under P4i-R-L2): each record is a new dict. A task started
+    from a context that already holds a record (a ``gather`` child, a background task) adds its own checks to a copy;
+    the dict its parent and its siblings still hold never changes, so no check leaks out of the task that made it."""
+    from app.core import series_link
+
+    async def child(project_id, series_id):
+        series_link.bind_checked_series(project_id, series_id)
+        await asyncio.sleep(0)  # the siblings run in between
+        return dict(series_link._CHECKED_SERIES.get())
+
+    async def run():
+        series_link.bind_checked_series("p", "s1")
+        before = series_link._CHECKED_SERIES.get()
+        seen = await asyncio.gather(child("q", "s2"), child("r", None))
+        after = series_link._CHECKED_SERIES.get()
+        series_link.match_checked_series("q", "s-other")  # the child's check is not the parent's: nothing compared
+        series_link.match_checked_series("r", "s-any")
+        return before, after, seen
+
+    before, after, seen = asyncio.run(run())
+    assert after is before and after == {"p": "s1"}
+    assert seen == [{"p": "s1", "q": "s2"}, {"p": "s1", "r": None}]
+
+
 @pytest.mark.parametrize("stored, refused", [("s1", False), ("s2", True), (None, True), ("", True), (7, True),
                                              (" s1", True)])
 def test_the_comparison_is_exact_with_none_for_no_series(stored, refused):
@@ -732,6 +757,90 @@ def test_only_the_route_s_series_check_records_a_checked_series():
                 if name == "bind_checked_series":
                     callers.append(str(path.relative_to(APP)))
     assert callers == ["api/rc3_access.py"]
+
+
+# Phase 0 close-out (P4i-R-L3): the guard above counts calls by their plain name only. These also catch an aliased
+# import, a call through a module alias or ``getattr``, and a write of the context variable itself.
+RECORD_NAMES = {"bind_checked_series", "_CHECKED_SERIES"}
+
+
+def _record_writes(source: str, module: str) -> list[str]:
+    """Every way ``module``'s source can make or touch the series record outside its one allowed place: an import of
+    the recorder or the variable (any alias), a call of the recorder, any use of the variable (``.set`` included), the
+    two names as strings (``getattr``), and a context variable of the record's name. Each as ``what@function``."""
+    tree = ast.parse(source)
+    found: list[str] = []
+
+    def visit(node, where):
+        for child in ast.iter_child_nodes(node):
+            inner = where
+            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+                inner = f"{where}.{child.name}" if where else child.name
+            if isinstance(child, ast.ImportFrom) and child.module == "app.core.series_link":
+                found.extend(f"import {a.name}@{where or '<module>'}" for a in child.names if a.name in RECORD_NAMES
+                             or a.name == "*")
+            elif isinstance(child, ast.Call):
+                func = child.func
+                name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+                if name == "bind_checked_series":
+                    found.append(f"call bind_checked_series@{where or '<module>'}")
+                if name == "ContextVar" and child.args and isinstance(child.args[0], ast.Constant) \
+                        and child.args[0].value == "rc3_checked_series":
+                    found.append(f"ContextVar rc3_checked_series@{where or '<module>'}")
+            elif isinstance(child, ast.Attribute) and child.attr == "_CHECKED_SERIES":
+                found.append(f"use _CHECKED_SERIES@{where or '<module>'}")
+            elif isinstance(child, ast.Name) and child.id == "_CHECKED_SERIES":
+                found.append(f"use _CHECKED_SERIES@{where or '<module>'}")
+            elif isinstance(child, ast.Constant) and child.value in RECORD_NAMES:
+                found.append(f"string {child.value}@{where or '<module>'}")
+            visit(child, inner)
+
+    visit(tree, "")
+    if module == "core/series_link.py":  # its own variable: read anywhere in it, set only by the recorder
+        sets = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                and n.func.attr == "set" and isinstance(n.func.value, ast.Name) and n.func.value.id == "_CHECKED_SERIES"]
+        recorder = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "bind_checked_series")
+        inside = {id(n) for n in ast.walk(recorder)}
+        return [f"set _CHECKED_SERIES@{'bind_checked_series' if id(n) in inside else 'elsewhere'}" for n in sets]
+    return found
+
+
+def test_the_series_record_is_made_and_touched_in_its_one_place_only_whatever_the_spelling():
+    found = {}
+    for path in sorted(APP.rglob("*.py")):
+        module = str(path.relative_to(APP))
+        writes = _record_writes(path.read_text(encoding="utf-8"), module)
+        if writes:
+            found[module] = writes
+    assert found == {
+        "api/rc3_access.py": ["import bind_checked_series@<module>", "call bind_checked_series@_require_stored_series_access"],
+        "core/series_link.py": ["set _CHECKED_SERIES@bind_checked_series"],
+    }
+
+
+@pytest.mark.parametrize("source, caught", [
+    ("from app.core.series_link import bind_checked_series as remember\ndef f():\n    remember('p', 's')\n",
+     "import bind_checked_series@<module>"),
+    ("import app.core.series_link as sl\ndef f():\n    sl.bind_checked_series('p', 's')\n",
+     "call bind_checked_series@f"),
+    ("from app.core import series_link\ndef f():\n    series_link._CHECKED_SERIES.set({'p': 's'})\n",
+     "use _CHECKED_SERIES@f"),
+    ("from app.core.series_link import _CHECKED_SERIES as v\ndef f():\n    v.set({'p': 's'})\n",
+     "import _CHECKED_SERIES@<module>"),
+    ("from app.core import series_link\ndef f():\n    getattr(series_link, 'bind_checked_series')('p', 's')\n",
+     "string bind_checked_series@f"),
+    ("from contextvars import ContextVar\nX = ContextVar('rc3_checked_series')\n",
+     "ContextVar rc3_checked_series@<module>"),
+])
+def test_the_record_guard_catches_every_spelling(source, caught):
+    """P4i-R-L3, on synthetic modules: each way around the plain-name guard is caught."""
+    assert caught in _record_writes(source, "api/somewhere.py")
+
+
+def test_the_record_guard_catches_a_second_writer_inside_series_link():
+    source = pathlib.Path(APP / "core/series_link.py").read_text(encoding="utf-8")
+    source += "\n\ndef forget(project_id):\n    _CHECKED_SERIES.set({})\n"
+    assert "set _CHECKED_SERIES@elsewhere" in _record_writes(source, "core/series_link.py")
 
 
 # --- every place a route's store path finds a project's series compares it ---------------------------------------------
@@ -778,9 +887,21 @@ def _own_nodes(fn):
                      if not isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda))
 
 
-def _series_readers(path: pathlib.Path) -> dict[str, bool]:
-    """``{qualified function name: compares}`` for every function whose own body reads ``.get("seriesId")``."""
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+def _reads_series(node) -> bool:
+    """``x.get("seriesId")`` or ``x["seriesId"]`` (a read, not a write)."""
+    if isinstance(node, ast.Call):
+        func = node.func
+        return (isinstance(func, ast.Attribute) and func.attr == "get" and bool(node.args)
+                and isinstance(node.args[0], ast.Constant) and node.args[0].value == "seriesId")
+    return (isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load)
+            and isinstance(node.slice, ast.Constant) and node.slice.value == "seriesId")
+
+
+def _series_readers(path: pathlib.Path | str) -> dict[str, bool]:
+    """``{qualified function name: compares}`` for every function whose own body reads ``.get("seriesId")`` or
+    ``["seriesId"]``. ``path``: a file, or a module's source."""
+    source = path if isinstance(path, str) else path.read_text(encoding="utf-8")
+    tree = ast.parse(source)
     out: dict[str, bool] = {}
 
     def visit(node, prefix):
@@ -789,12 +910,10 @@ def _series_readers(path: pathlib.Path) -> dict[str, bool]:
                 name = f"{prefix}{child.name}"
                 reads = compares = False
                 for inner in _own_nodes(child):
+                    reads |= _reads_series(inner)  # P4i-R-L3: ``x["seriesId"]`` too
                     if not isinstance(inner, ast.Call):
                         continue
                     func = inner.func
-                    if (isinstance(func, ast.Attribute) and func.attr == "get" and inner.args
-                            and isinstance(inner.args[0], ast.Constant) and inner.args[0].value == "seriesId"):
-                        reads = True
                     called = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
                     compares |= called == "match_checked_series"
                 if reads:
@@ -815,8 +934,167 @@ def test_every_store_read_of_a_project_s_series_on_a_checked_route_compares_it(m
     missing = sorted(f for f in MUST_COMPARE[module] if not found.get(f))
     assert missing == [], f"{module}: these find a project's series without comparing it: {missing}"
     unclassified = sorted(f for f, compares in found.items()
-                          if not compares and f not in MUST_COMPARE[module] and (module, f) not in NEED_NOT)
+                          if not compares and f not in MUST_COMPARE[module] and (module, f) not in NEED_NOT
+                          and (module, f) not in ELSEWHERE)
     assert unclassified == [], f"{module}: classify these series readers: {unclassified}"
+
+
+# Phase 0 close-out (P4i-R-L3): "compares" above is any call anywhere in the function. For the functions that must
+# compare, the comparison must take the very value just read, for the project it was read for, before that value is
+# used for anything.
+PROJECT_ID_SPELLINGS = {"project_id", "request.project_id"}
+
+
+def _functions(tree):
+    def visit(node, prefix):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
+                name = f"{prefix}{child.name}"
+                yield name, child
+                yield from visit(child, f"{name}.")
+            elif isinstance(child, ast.ClassDef):
+                yield from visit(child, "")
+            else:
+                yield from visit(child, prefix)
+
+    yield from visit(tree, "")
+
+
+def _pos(node):
+    return node.lineno, node.col_offset
+
+
+def _comparison_problems(fn) -> list[str]:
+    """Why ``fn`` does not compare each series link it reads before using it (empty: it does). Each read must be held in
+    one name by its own statement, and the first ``match_checked_series`` of that name, for the project the link was
+    read for, must come before any other use of it."""
+    own = list(_own_nodes(fn))
+    parent = {id(child): node for node in own for child in ast.iter_child_nodes(node)}
+    calls = [n for n in own if isinstance(n, ast.Call)
+             and (n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", None))
+             == "match_checked_series"]
+    asked = {ast.unparse(n.args[0]) for n in own if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+             and n.func.attr == "get_project" and n.args}
+    statements, against = [], {}  # against: a read compared, as it is read, with a name (another project's link)
+    for read in (n for n in own if _reads_series(n)):
+        node = parent[id(read)]
+        if isinstance(node, ast.Compare) and len(node.comparators) == 1 and isinstance(node.ops[0], ast.Eq | ast.NotEq):
+            other = node.comparators[0] if node.left is read else node.left
+            if isinstance(other, ast.Name):
+                against[id(read)] = other.id
+        node = read
+        while not isinstance(node, ast.stmt):
+            node = parent[id(node)]
+        statements.append((node, read))
+    if not statements:
+        return ["reads no series link"]
+    problems, compared = [], set()
+    for statement, read in sorted(statements, key=lambda pair: _pos(pair[1])):
+        if against.get(id(read)) in compared:
+            continue  # membership of another project in the series just compared (as ``_earlier_projects_in``)
+        targets = (statement.targets if isinstance(statement, ast.Assign)
+                   else [statement.target] if isinstance(statement, ast.AnnAssign) else [])
+        if len(targets) != 1 or not isinstance(targets[0], ast.Name):
+            problems.append(f"line {statement.lineno}: the link is not held in one name before its use")
+            continue
+        held = targets[0].id
+        mine = [c for c in calls if len(c.args) == 2 and isinstance(c.args[1], ast.Name) and c.args[1].id == held
+                and _pos(c) > _pos(statement)]
+        if not mine:
+            problems.append(f"line {statement.lineno}: {held} is never compared")
+            continue
+        first = min(mine, key=_pos)
+        project = ast.unparse(first.args[0])
+        if project not in PROJECT_ID_SPELLINGS or (asked and project not in asked):
+            problems.append(f"line {first.lineno}: compared for {project}, read for {sorted(asked) or 'its project'}")
+        inside = {id(n) for n in ast.walk(first)}
+        used = [n for n in own if isinstance(n, ast.Name) and n.id == held and isinstance(n.ctx, ast.Load)
+                and id(n) not in inside and _pos(statement) < _pos(n) < _pos(first)]
+        if used:
+            problems.append(f"line {used[0].lineno}: {held} is used before it is compared")
+        compared.add(held)
+    return problems
+
+
+@pytest.mark.parametrize("module", sorted(m for m, names in MUST_COMPARE.items() if names))
+def test_each_comparison_takes_the_value_just_read_for_its_project_before_any_use(module):
+    tree = ast.parse((APP / module).read_text(encoding="utf-8"))
+    functions = dict(_functions(tree))
+    problems = {name: _comparison_problems(functions[name]) for name in sorted(MUST_COMPARE[module])}
+    assert {k: v for k, v in problems.items() if v} == {}
+
+
+# Every other function in ``app`` that reads a ``seriesId`` (P4i-R-L3: the guard covered 11 modules), and why it need
+# not compare: it is on no series-checked route, so nothing is recorded where it runs, or it reads a value the store
+# compared already, or it is a check of its own on the same read.
+ELSEWHERE = {
+    ("api/routes/rc3_bible.py", "get_project_rooms"): "checks the owner of the series named by this same read",
+    ("api/routes/rc3_world.py", "_view"): "the seriesId of the episode-order view, which episode_order compared",
+    ("api/routes/rc3_world.py", "set_order"): "the seriesId of the episode-order view, which episode_order compared",
+    ("api/routes/rc3_world.py", "_entity_view"): "the seriesId of the identity index, which entity_index compared",
+    ("api/routes/rc3_world.py", "entity_decision"): "the seriesId of the identity index, which entity_index compared",
+    ("core/rc3_background_inventory.py", "places"): "a row's own seriesId, in memory; reads no project",
+    ("core/rc3_bible_drafts.py", "scope_of"): "a draft row's own seriesId, in memory; reads no project",
+    ("core/rc3_step3_scope.py", "root_of"): "Store A's scope (Q13 D): its callers refuse a series (series gate closed)",
+    ("services/rc3_bible_room_store.py", "scope_check"): "refuses any series (SERIES_GATE_CLOSED, until design A)",
+    ("services/rc3_blocking.py", "bible_rooms"): "on the blocking route, which records no series check: P0C-SW-1 "
+                                                 "(registered at the Phase 0 close-out)",
+    ("services/rc3_camera_shadow.py", "shadow_for_frame"): "a frame job: no route check is recorded in a job "
+                                                           "(SR-26 jobs residual, P0C-SW-1)",
+    ("workers/handlers/rc3_direction_generation.py", "_bible_room_read"): "a direction job: no route check is "
+                                                                          "recorded in a job (P0C-SW-1)",
+    ("workers/handlers/rc3_script_generation.py", "_series_canon"): "a script job: no route check is recorded in a "
+                                                                    "job (P0C-SW-1)",
+}
+
+
+def test_every_series_reader_in_the_app_compares_or_is_classified():
+    found = {}
+    for path in sorted(APP.rglob("*.py")):
+        module = str(path.relative_to(APP))
+        for name, compares in _series_readers(path).items():
+            found[(module, name)] = compares
+    must = {(m, n) for m, names in MUST_COMPARE.items() for n in names}
+    unclassified = sorted(k for k, compares in found.items()
+                          if k not in must and k not in NEED_NOT and k not in ELSEWHERE and not compares)
+    assert unclassified == [], f"classify these series readers: {unclassified}"
+    assert sorted(k for k in must if not found.get(k)) == []
+    stale = sorted(k for k in [*NEED_NOT, *ELSEWHERE] if k not in found)
+    assert stale == [], f"these classified readers no longer read a series link: {stale}"
+
+
+@pytest.mark.parametrize("body, caught", [
+    ("    project = await self.get_project(project_id) or {}\n    series_id = project['seriesId']\n"
+     "    return self.db.collection('series').document(series_id)\n", "never compared"),
+    ("    series_id = (await self.get_project(project_id) or {}).get('seriesId')\n"
+     "    root = self.db.collection('series').document(series_id)\n"
+     "    match_checked_series(project_id, series_id)\n    return root\n", "used before it is compared"),
+    ("    series_id = (await self.get_project(project_id) or {}).get('seriesId')\n"
+     "    match_checked_series(project_id, other)\n    return self.db.collection('series').document(series_id)\n",
+     "never compared"),
+    ("    series_id = (await self.get_project(project_id) or {}).get('seriesId')\n"
+     "    match_checked_series(other_project, series_id)\n    return series_id\n", "compared for other_project"),
+    ("    series_id = (await self.get_project(project_id) or {}).get('seriesId')\n"
+     "    match_checked_series(source_id, series_id)\n    return series_id\n", "compared for source_id"),
+    ("    return self.db.collection('series').document((await self.get_project(project_id))['seriesId'])\n",
+     "not held in one name"),
+    ("    series_id = (await self.get_project(project_id) or {}).get('seriesId')\n"
+     "    match_checked_series(project_id, series_id)\n    return self.db.collection('series').document(series_id)\n",
+     None),
+    ("    series_id = (await self.get_project(project_id) or {}).get('seriesId')\n"
+     "    doc = await self.get_project(other)\n    if doc.get('seriesId') != series_id:\n        return None\n"
+     "    match_checked_series(project_id, series_id)\n    return series_id\n", "used before it is compared"),
+])
+def test_the_comparison_guard_catches_late_wrong_and_subscript_reads(body, caught):
+    """P4i-R-L3, on synthetic functions: a subscript read never compared, a comparison after the first use, a
+    comparison of another value, one for another project, and a link used inline are each caught; the store's own
+    pattern is not."""
+    tree = ast.parse("async def f(self, project_id, other, other_project, source_id):\n" + body)
+    problems = _comparison_problems(tree.body[0])
+    if caught is None:  # the pattern the store uses: nothing to report
+        assert problems == []
+    else:
+        assert any(caught in p for p in problems), problems
 
 
 def test_the_shared_403_is_the_series_check_s_own():
