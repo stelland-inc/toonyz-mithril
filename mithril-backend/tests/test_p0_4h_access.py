@@ -25,7 +25,7 @@ from fastapi.testclient import TestClient
 
 import app.api.rc3_access as access
 from app.api import deps
-from app.api.pipeline_a import FROZEN_MESSAGE
+from app.api.pipeline_a import FROZEN_MESSAGE, PIPELINE_A_TYPES
 from app.api.routes import audio_tts, monitoring, qa_review
 from app.config import get_settings
 from app.models.job import (
@@ -396,10 +396,12 @@ async def test_a_promote_still_refuses_another_gate_before_any_read(store):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("project_type", sorted(PIPELINE_A_TYPES))  # Phase 0 P0-4j (P4h-R-L2): every Pipeline A type
 @pytest.mark.parametrize("job_id, gate", [("j-frozen", PROP_GATE), ("j-frozen-story", STORY_GATE)],
                          ids=["prop", "story"])
 async def test_a_rerun_in_a_frozen_pipeline_a_project_is_refused_while_the_freeze_is_on(store, monkeypatch, job_id,
-                                                                                        gate):
+                                                                                        gate, project_type):
+    monkeypatch.setitem(PROJECTS, "frozen", {"ownerId": "u1", "projectType": project_type})
     monkeypatch.setattr(get_settings(), "pipeline_a_frozen", True)
     with pytest.raises(HTTPException) as caught:
         await _route_call("regenerate", job_id, gate, OWNER)

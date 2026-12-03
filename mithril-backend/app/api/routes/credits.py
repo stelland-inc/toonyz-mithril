@@ -190,9 +190,11 @@ async def get_my_dashboard(
     )
 
 
+# Phase 0 P0-4j (SR-31): the six cross-user usage routes below are an admin's, by ``mithrilUsers`` (``AdminUser``,
+# ``require_admin``), never by the role the proxy forwards; checked before any read of the credit transactions.
 @router.get("/usage/summary")
 async def get_usage_summary(
-    user: AuthenticatedUser,
+    admin: AdminUser,
     user_id: Annotated[str | None, Query()] = None,
     project_id: Annotated[str | None, Query()] = None,
     start_date: Annotated[str | None, Query()] = None,
@@ -207,7 +209,7 @@ async def get_usage_summary(
 
 @router.get("/usage/providers")
 async def get_usage_provider_breakdown(
-    user: AuthenticatedUser,
+    admin: AdminUser,
     user_id: Annotated[str | None, Query()] = None,
     project_id: Annotated[str | None, Query()] = None,
     start_date: Annotated[str | None, Query()] = None,
@@ -224,7 +226,7 @@ async def get_usage_provider_breakdown(
 
 @router.get("/usage/stages")
 async def get_usage_stage_breakdown(
-    user: AuthenticatedUser,
+    admin: AdminUser,
     user_id: Annotated[str | None, Query()] = None,
     project_id: Annotated[str | None, Query()] = None,
     start_date: Annotated[str | None, Query()] = None,
@@ -244,7 +246,7 @@ async def get_usage_stage_breakdown(
 
 @router.get("/usage/projects")
 async def get_usage_project_breakdown(
-    user: AuthenticatedUser,
+    admin: AdminUser,
     user_id: Annotated[str | None, Query()] = None,
     project_id: Annotated[str | None, Query()] = None,
     start_date: Annotated[str | None, Query()] = None,
@@ -261,7 +263,7 @@ async def get_usage_project_breakdown(
 
 @router.get("/usage/dashboard")
 async def get_usage_dashboard(
-    user: AuthenticatedUser,
+    admin: AdminUser,
     user_id: Annotated[str | None, Query()] = None,
     project_id: Annotated[str | None, Query()] = None,
     start_date: Annotated[str | None, Query()] = None,
@@ -276,7 +278,7 @@ async def get_usage_dashboard(
 
 @router.get("/usage")
 async def get_usage_breakdown(
-    user: AuthenticatedUser,
+    admin: AdminUser,
     user_id: Annotated[str | None, Query()] = None,
     provider_id: Annotated[str | None, Query()] = None,
     job_type: Annotated[str | None, Query()] = None,
