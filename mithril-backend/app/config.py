@@ -1287,6 +1287,10 @@ class Settings(BaseSettings):
     # AC-E04-1: MUST NOT be turned on anywhere until E-04b (S3-110, the graded gate: warn or stop when main characters
     # are not approved, an override recorded with its reason) exists; CD-61 switches the two on together. Its other
     # activation conditions are in intent/rc3-step3-foundation/activation-register.md (section "E-04").
+    # E-04b (S3-110): this switch also turns on the graded gate on the Direction submit route (manual and automatic
+    # start): a main or supporting character, or one whose role is not known, that is not approved stops Direction (409
+    # step3_not_ready) unless a person on rc3_step3_approver_uids starts it with a written reason, stored beside the
+    # direction (directions/{d}/step3/gate); extras, groups and narrators only warn. Off: the route is today's.
     rc3_step3_planning_enabled: bool = False
 
 

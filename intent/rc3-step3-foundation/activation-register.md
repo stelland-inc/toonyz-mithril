@@ -49,23 +49,30 @@ order"). It runs in every RC3 project wherever a backend built from this branch 
 ## E-04: Step 3 planning reads (S3-206) and the graded gate (S3-110)
 
 E-04a (`work/e04-scene-planning-reads-package`, reviewed READY WITH CONDITIONS 2026-12-03) built the reads behind
-`rc3_step3_planning_enabled`, off. E-04b, the graded gate, is not built. Coordinator decision CD-61 (2026-12-03) adopts
+`rc3_step3_planning_enabled`, off. E-04b (`work/e04b-readiness-gate`) built the graded gate behind the same switch: the
+Direction submit route (which the automatic start also uses) builds one package (A-19, amended by CD-66 with a `roles`
+and `kinds` map, schema v2) and stops when a main or supporting character, or one whose role is not known, is not
+approved; extras, groups and narrators only warn; story props and rooms are listed as not checked. A start with a
+written reason, by a person the approver rule lists, goes on and is stored beside the direction
+(`directions/{d}/step3/gate`: who, when, the reason, the script IDs). Coordinator decision CD-61 (2026-12-03) adopts
 Q3 and Q7 as the proposal states them: with the switch on, a graded gate warns or stops when main characters are not
 approved, and an override is recorded with its reason; roles and relationships are never sent to Direction.
 
 | Status | E-04a (S3-206) | E-04b (S3-110) |
 |---|---|---|
-| Implementation complete | On the branch, not yet on `integration/rc4-redesign` | No |
-| Free validation complete | Yes (off-baseline, on-tests, mutants, D3 gate on `32c3a8aa6`) | No |
+| Implementation complete | On `integration/rc4-redesign` (MERGE 39, `78e6be495`) | On its branch, not yet on `integration/rc4-redesign` |
+| Free validation complete | Yes (off-baseline, on-tests, mutants, D3 gate on `32c3a8aa6`) | Step-end checks only (CD-64); the merge-batch D3 gate is the coordinator's |
 | Independently reviewed | Yes, READY WITH CONDITIONS | No |
-| Awaiting user decision | Question B (the language of model text) | Its role source decided (CD-66: A-19 amendment, option (a)); the rest with its own review |
-| Awaiting paid validation | PV-12 | — |
+| Awaiting user decision | Question B (the language of model text) | Role source decided (CD-66). Supporting characters stop as main ones do (section 12.5; E04B-Q3, the author's reading) — to confirm |
+| Awaiting paid validation | PV-12 | None of its own (the gate sends nothing to a model); it is switched on with PV-12's reads |
 
 Activation conditions, each to be met before `rc3_step3_planning_enabled` is turned on anywhere:
 
 | ID | Condition |
 |---|---|
-| AC-E04-1 | **E-04b exists**: the graded gate (S3-110) built, reviewed and gated, switched on together with the reads. The switch is never turned on before it |
+| AC-E04-1 | **E-04b exists**: the graded gate (S3-110) built, reviewed and gated, switched on together with the reads. The switch is never turned on before it. E-04b is built on `work/e04b-readiness-gate`; not reviewed, not merged |
+| AC-E04B-1 | The approver allowlist (`rc3_step3_approver_uids`) names the owner where the switch is turned on; with it empty nobody can start Direction past a stop with a reason (the gate still stops) |
+| AC-E04B-2 | Whoever turns the switch on reads that the gate builds one Step 3 package per Direction submit on the API (one read-only store transaction, the history of each linked record replayed; not bounded in time, as the K-2 cast route's) |
 | AC-E04-2 | The owner decides Question B (`rc4_approved_look.LOOK_LANGUAGE` / `model_text` are the one place) |
 | AC-E04-3 | The Step 3 records switch's own conditions (A-09 rules live, G-5, SA-4, the project's opt-in) |
 | AC-E04-4 | Approver rule condition 4: an approval marked `unverified` is re-confirmed before production use |
