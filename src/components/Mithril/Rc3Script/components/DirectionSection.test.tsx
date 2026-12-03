@@ -1258,3 +1258,72 @@ describe('DirectionSection, Step 4 direction reading', () => {
     expect(screen.queryByTestId('shot-reading-SH1')).toBeNull();
   });
 });
+
+describe('DirectionSection, E-04b character approval check', () => {
+  const stop = {
+    success: false,
+    error: 'Direction did not start',
+    code: 'step3_not_ready',
+    step3: { status: 'STOP', required: [{ ids: ['C_MIRA'], role: 'supporting' }], optional: [], failed: false },
+  };
+
+  it('shows nothing of the check when the backend never sends it (its switch off)', async () => {
+    mockSubmitJob.mockResolvedValue({ success: true, jobId: 'dir-new' });
+    renderSection();
+    fireEvent.click(screen.getByText(t('rc3_direction_run')));
+    await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+    expect(mockSubmitJob).toHaveBeenCalledWith();
+    expect(screen.queryByTestId('step3-gate-notice')).toBeNull();
+    expect(screen.queryByTestId('step3-gate-warning')).toBeNull();
+  });
+
+  it('a stop shows who is not approved, in plain names, and no error line', async () => {
+    mockSubmitJob.mockResolvedValue(stop);
+    renderSection();
+    fireEvent.click(screen.getByText(t('rc3_direction_run')));
+    await waitFor(() => expect(screen.getByTestId('step3-gate-notice')).toBeTruthy());
+    expect(screen.getByTestId('step3-gate-names').textContent).toBe('Mira');
+    expect(screen.queryByText('Direction did not start')).toBeNull();
+    expect(screen.queryByText(/C_MIRA/)).toBeNull();
+  });
+
+  it('starting anyway sends the reason with every listed ID, then clears the notice', async () => {
+    mockSubmitJob.mockResolvedValueOnce(stop).mockResolvedValueOnce({ success: true, jobId: 'dir-new' });
+    renderSection();
+    fireEvent.click(screen.getByText(t('rc3_direction_run')));
+    await waitFor(() => expect(screen.getByTestId('step3-gate-notice')).toBeTruthy());
+    fireEvent.change(screen.getByTestId('step3-gate-reason'), { target: { value: ' 미라는 이번 화에 뒷모습만 나옵니다 ' } });
+    fireEvent.click(screen.getByTestId('step3-gate-start'));
+    await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(2));
+    expect(mockSubmitJob.mock.calls[1]).toEqual([{ reason: '미라는 이번 화에 뒷모습만 나옵니다', ids: ['C_MIRA'] }]);
+    await waitFor(() => expect(screen.queryByTestId('step3-gate-notice')).toBeNull());
+  });
+
+  it('a start that goes on with extras not approved yet warns once', async () => {
+    mockSubmitJob.mockResolvedValue({
+      success: true,
+      jobId: 'dir-new',
+      step3: { status: 'WARN', required: [], optional: [{ ids: ['C_PASSERBY'], role: 'extra' }], failed: false },
+    });
+    renderSection();
+    fireEvent.click(screen.getByText(t('rc3_direction_run')));
+    await waitFor(() => expect(screen.getByTestId('step3-gate-warning')).toBeTruthy());
+    expect(screen.getByTestId('step3-gate-warning').textContent).toBe(
+      interpolate(t('rc3_step3_gate_warning'), { names: 'Passerby' })
+    );
+  });
+
+  it('words the refusal of a start with a reason in the page language', async () => {
+    mockSubmitJob.mockResolvedValueOnce(stop).mockResolvedValueOnce({
+      success: false, error: 'Only a person allowed to approve characters can start Direction without approval.',
+      code: 'step3_override_forbidden',
+    });
+    renderSection();
+    fireEvent.click(screen.getByText(t('rc3_direction_run')));
+    await waitFor(() => expect(screen.getByTestId('step3-gate-notice')).toBeTruthy());
+    fireEvent.change(screen.getByTestId('step3-gate-reason'), { target: { value: '미라는 이번 화에 뒷모습만 나옵니다' } });
+    fireEvent.click(screen.getByTestId('step3-gate-start'));
+    await waitFor(() => expect(screen.getByText(t('rc3_step3_gate_override_forbidden'))).toBeTruthy());
+    expect(screen.getByTestId('step3-gate-notice')).toBeTruthy(); // the list stays on screen
+  });
+});

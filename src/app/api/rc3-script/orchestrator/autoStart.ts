@@ -29,9 +29,10 @@ export function submitError(
   balanceUsd?: number | null;
   estimateUsd?: number;
   committedUsd?: number;
+  step3?: unknown;
 } {
   if (detail && typeof detail === "object") {
-    const { code, message, jobId, missing, balanceUsd, estimateUsd, committedUsd } = detail as Record<string, unknown>;
+    const { code, message, jobId, missing, balanceUsd, estimateUsd, committedUsd, step3 } = detail as Record<string, unknown>;
     return {
       error: typeof message === "string" && message ? message : fallback,
       ...(typeof code === "string" ? { code } : {}),
@@ -43,6 +44,8 @@ export function submitError(
       ...(typeof estimateUsd === "number" ? { estimateUsd } : {}),
       // What the account's unfinished jobs still hold against the balance (#1053 step 16).
       ...(typeof committedUsd === "number" ? { committedUsd } : {}),
+      // `step3_not_ready` (E-04b): the characters the approval check found not approved yet.
+      ...(step3 && typeof step3 === "object" ? { step3 } : {}),
     };
   }
   return { error: typeof detail === "string" && detail ? detail : fallback };

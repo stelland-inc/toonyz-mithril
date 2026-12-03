@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { interpolate, translate } from '@/lib/i18n';
 import { rc3FramePrompt, toRc3Frame, toRc3Storyboard, toRc3VideoPlan } from '../../services/firestore/rc3Runs';
 import type { Rc3Frame } from '../../services/firestore/types';
 import {
@@ -11,6 +12,7 @@ import {
   rc3HasCurrentStoryboard,
   rc3ApproveLabel,
   isWaitingAutoStartRefusal,
+  rc3AutoStartErrorText,
 } from './autoStart';
 
 const shot = (shot_id: string) => ({ shot_id, start_state: `S ${shot_id}`, visual_instruction: 'V' });
@@ -197,5 +199,19 @@ describe('re-approval covered by a current doc (#1027 S17)', () => {
     expect(rc3ApproveLabel('direction', { hasCurrentStoryboard: false })).toEqual({
       key: 'rc3_approve_and_make_storyboard',
     });
+  });
+});
+
+describe('rc3AutoStartErrorText, E-04b character approval check', () => {
+  const tr = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
+
+  it('says in plain words that the automatic start waits for main characters to be approved', () => {
+    expect(rc3AutoStartErrorText({ code: 'step3_not_ready', message: 'Direction did not start: …' }, tr, { stage: 's', step: 'x' }))
+      .toBe(tr('rc3_step3_gate_auto_stopped'));
+  });
+
+  it('leaves every other code as it was', () => {
+    expect(rc3AutoStartErrorText({ code: 'script_not_approved', message: 'nope' }, tr, { stage: 's', step: 'x' }))
+      .toBe(interpolate(tr('rc3_auto_start_failed'), { stage: 's', code: 'nope', step: 'x' }));
   });
 });
