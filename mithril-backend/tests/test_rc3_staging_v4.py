@@ -136,9 +136,11 @@ SHEET_EDIT_TEMPLATES = {"rc3_sheet_edit"}
 # answer and grade. Both arrived with the 2026-12-02 sandbox merge (7142579e) without a line here.
 CORRECTION_TEMPLATES = {"rc3_correction_label", "rc3_rule_draft"}
 EVAL_TEMPLATES = {"rc3_eval_case_draft", "rc3_eval_answer", "rc3_eval_grade"}
+# #1077 P3: the candidate 02 texts, sent only on the Sandbox for a project that names one.
+CANDIDATE_TEMPLATES = {"rc3_adaptation_script_cand_no_purpose_rules", "rc3_adaptation_script_canon_cand_no_purpose_rules"}
 LATER_TEMPLATES = (
     W1_ROOM_TEMPLATES | RC3_01_TEMPLATES | SANDBOX_MERGE_TEMPLATES | STEP4_TEMPLATES | E02_TEMPLATES
-    | SEMANTIC_REVIEW_TEMPLATES | SHEET_EDIT_TEMPLATES | CORRECTION_TEMPLATES | EVAL_TEMPLATES
+    | SEMANTIC_REVIEW_TEMPLATES | SHEET_EDIT_TEMPLATES | CORRECTION_TEMPLATES | EVAL_TEMPLATES | CANDIDATE_TEMPLATES
 )
 # Entries changed on purpose after P3, as they were before the change, so the digest below still proves that nothing
 # else moved. Audit RC3-02 (2026-11-20): the 02 prompts gained the purpose block.

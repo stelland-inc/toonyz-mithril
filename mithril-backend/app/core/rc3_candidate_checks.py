@@ -1,4 +1,5 @@
-"""Candidate checks and 07 items for the correction-rule trials (#1077 C1).
+"""Candidate checks for the correction-rule trials (#1077 C1). 07 candidates are prompt text, registered and locked in
+``app/prompts/rc3_candidates.py``.
 
 Pure: nothing here reads Firestore, a provider or the clock, and the RC3 handlers do not import this module. It is the
 registry ``scripts/rc3_eval/trial.py`` looks a trial's ``change`` up in. A check that is kept is shipped on its own
@@ -55,7 +56,3 @@ CHECKS: dict[str, Check] = {
     "example_every_dialogue_beat": example_every_dialogue_beat,
     "too_long_by_kind": too_long_by_kind,
 }
-
-# 07 candidates: name -> the one line added to 07 in a trial. The rule ID is appended when it is rendered, so a line
-# written here carries none.
-REVIEW_ITEM_CANDIDATES: dict[str, str] = {}

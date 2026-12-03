@@ -144,6 +144,8 @@ SWITCHES: tuple[S, ...] = (
     S("rc3_source_binding_enabled", "A", "M1 U3: binds a new run to its original text (textBinding/v1)"),
     # #1059 (the 07 meaning review), #1071 (sheet edit redraw) and #1072 (correction signals) had lines here; #1080
     # (intent/1080-rc3-switches-are-too-many-to-set) removed their switches, so they are always on and not registered.
+    # #1077: Sandbox-only (Settings refuses it elsewhere); a project's rc3Candidate swaps 02's template. Sets no request itself.
+    S("rc3_candidates_enabled", "existing", "#1077: a Sandbox eval project may run a candidate 02 text (rc3Candidate)"),
     # Stream B, environments: the room-record store only, no request (tests/test_rc3_bible_room_switch.py).
     S("rc4_room_records_enabled", "B", "B-01/B-02 (S3-301, S3-304): room records store and import dry run; no request"),
     # Stream E, planning and scenes (off sends byte-identical Direction requests, tests/test_rc4_direction_source_off.py).
@@ -172,6 +174,7 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc3_assembly_enabled",
     "rc3_audio_qa_enabled",
     "rc3_background_binding_check_enabled",
+    "rc3_candidates_enabled",
     "rc3_carry_forward_enabled",
     "rc3_clip_checks_enabled",
     "rc3_clip_reuse_enabled",

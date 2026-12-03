@@ -131,11 +131,11 @@ def save_trial(trial: Trial, directory: Path | None = None) -> Path:
 
 
 def registered_changes(kind: str) -> set[str]:
-    """Names a trial of this kind may point at: candidate checks (C1) for check, candidate 07 lines for review_item
-    (both in ``rc3_candidate_checks``), candidates (P3) for rule_02, which arrives in weeks 4-5."""
+    """Names a trial of this kind may point at: candidate checks (C1, ``rc3_candidate_checks``) for check, 07
+    candidates for review_item and 02 candidates (P3) for rule_02 (both in ``rc3_candidates``, registered and locked)."""
     module, attr = {
         "check": ("app.core.rc3_candidate_checks", "CHECKS"),
-        "review_item": ("app.core.rc3_candidate_checks", "REVIEW_ITEM_CANDIDATES"),
+        "review_item": ("app.prompts.rc3_candidates", "REVIEW_CANDIDATES"),
         "rule_02": ("app.prompts.rc3_candidates", "CANDIDATES"),
     }[kind]
     try:
@@ -398,36 +398,19 @@ def beats_flagged_by_findings(findings: list[dict[str, Any]], beat_ids: Iterable
     return flagged
 
 
-REVIEW_ITEMS_HEADER = (
-    "Also review against the numbered items below. Start the observation of any finding that comes from one of them "
-    "with that item's ID in brackets, such as [R001] (the ID is in parentheses at the end of the item)."
-)
+def review_template(change: str, rule_id: str) -> Any:
+    """The 07 candidate's registered, locked template (``rc3_candidates.REVIEW_CANDIDATES``): 07 as deployed with the
+    candidate line added to ``REVIEW_ITEMS``, under the shipped block's heading, so a kept line ships as it was tried.
+    The heading asks 07 to start the observation with the item's ID, which is how a finding is matched to the item.
+    Refuses a candidate written for another rule."""
+    from app.prompts.rc3_candidates import REVIEW_CANDIDATES, review_candidate_template
 
-
-def review_template(change: str, line: str, rule_id: str) -> Any:
-    """07 as deployed, then ``REVIEW_ITEMS_HEADER`` and the candidate line numbered and ending with its rule ID (the
-    shape of the week 4-5 block). The header asks 07 to name the ID, which is how a finding is matched to the item.
-
-    The version names the change and a digest of the added text (header and line), so a reworded line or header is a
-    new version and is recorded as such. It is not in the prompt registry yet: it joins the lockfile with the 02
-    candidates (step 9). The header needs the package authors' review before it ships in ``REVIEW_ITEMS`` (S2).
-    """
-    from app.prompts.base import PromptTemplate
-    from app.prompts.rc3_templates import ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT as BASE
-
-    tail = line.strip() if _cites(line, rule_id) else f"{line.strip()} ({rule_id})"
-    digest = hashlib.sha256(f"{REVIEW_ITEMS_HEADER}\n{tail}".encode()).hexdigest()[:6]
-
-    def _render() -> str:
-        return f"{BASE.render()}\n\n{REVIEW_ITEMS_HEADER}\n1. {tail}"
-
-    return PromptTemplate(
-        id=f"rc3_semantic_review_cand_{change}",
-        version=f"{BASE.version}+{change}.{digest}",
-        model=BASE.model,
-        _render=_render,
-        _hash_extra=(BASE.content_hash, REVIEW_ITEMS_HEADER, tail),
-    )
+    candidate = REVIEW_CANDIDATES.get(change)
+    if candidate is None:
+        raise SystemExit(f"{change!r} is not a registered 07 candidate (app/prompts/rc3_candidates.py)")
+    if candidate.rule_id != rule_id:
+        raise SystemExit(f"07 candidate {change!r} is written for {candidate.rule_id}, not {rule_id}")
+    return review_candidate_template(change)
 
 
 def _default_corrections_dir() -> Path:
@@ -626,12 +609,7 @@ async def run_detector_trial(
             except Exception as exc:  # noqa: BLE001 - name the run, so a check that breaks on one script is findable
                 raise SystemExit(f"check {trial.change} failed on {run.project_id}/{run.run_id}: {type(exc).__name__}: {exc}") from exc
     else:
-        from app.core.rc3_candidate_checks import REVIEW_ITEM_CANDIDATES
-
-        line = REVIEW_ITEM_CANDIDATES.get(trial.change)
-        if line is None:
-            raise SystemExit(f"{trial.change!r} is not a registered 07 candidate line")
-        template = review_template(trial.change, line, trial.rule)
+        template = review_template(trial.change, trial.rule)
         print(f"{len(usable)} call(s) to 07 (prompt version {template.version}), one per usable run")
         if confirm is not None and not confirm(len(usable)):
             raise SystemExit("not run: no calls were made")
@@ -737,7 +715,37 @@ def check_trials(
             continue
         if trial.thresholds != expected:
             problems.append(f"{at}: thresholds changed (now {trial.thresholds.model_dump()}, {source} {expected.model_dump()})")
+    problems += shipped_line_problems(trials, rules)
     return problems, trials
+
+
+def shipped_line_problems(
+    trials: list[Trial],
+    rules: dict[str, dict[str, Any]],
+    learned: Iterable[tuple[str, str]] | None = None,
+    review: Iterable[tuple[str, str]] | None = None,
+) -> list[str]:
+    """S2: every line in ``LEARNED_RULES`` (02) and ``REVIEW_ITEMS`` (07) names an accepted rule that has a trial of
+    the matching kind with a signed ``keep``. Defaults to the shipped blocks."""
+    if learned is None or review is None:
+        from app.prompts.rc3_learned_rules import LEARNED_RULES
+        from app.prompts.rc3_review_items import REVIEW_ITEMS
+
+        learned = LEARNED_RULES if learned is None else learned
+        review = REVIEW_ITEMS if review is None else review
+    problems = []
+    for block, kind, lines in (("LEARNED_RULES", "rule_02", learned), ("REVIEW_ITEMS", "review_item", review)):
+        for rule_id, _ in lines:
+            status = (rules.get(rule_id) or {}).get("status")
+            if status != "accepted":
+                problems.append(f"{block}: {rule_id} is {status or 'not in rules.yaml'}, not accepted")
+            kept = [
+                t.id for t in trials
+                if t.rule == rule_id and t.kind == kind and t.decision == "keep" and (t.decided_by or "").strip()
+            ]
+            if not kept:
+                problems.append(f"{block}: {rule_id} has no {kind} trial with a signed keep")
+    return problems
 
 
 def fix_withdrawals(trials: list[Trial], rules_file: Path | None = None) -> list[str]:
@@ -770,7 +778,10 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--env-file", default=None)
     verdict = sub.add_parser("verdict", help="compute keep, drop or too_few from the recorded counts")
     verdict.add_argument("trial")
-    check = sub.add_parser("check", help="refuse unsigned decisions, unexplained overrides and moved thresholds")
+    check = sub.add_parser(
+        "check",
+        help="refuse unsigned decisions, unexplained overrides, moved thresholds and shipped lines without a kept trial",
+    )
     check.add_argument("--fix", action="store_true", help="withdraw the rule of every signed drop")
     args = parser.parse_args(argv)
 

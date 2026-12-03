@@ -29,9 +29,13 @@ from app.prompts.rc3_language import (
     VIDEO_REQUEST,
     language_lines,
 )
+from app.prompts.rc3_learned_rules import LEARNED_RULES
+from app.prompts.rc3_learned_rules import render_block as render_learned_rules
 from app.prompts.rc3_neighbour_rules import RC3_NEIGHBOUR_RULES
 from app.prompts.rc3_place_ids import RC3_PLACE_ID_RULES
-from app.prompts.rc3_purpose import RC3_PURPOSE_RULES
+from app.prompts.rc3_purpose import RC3_PURPOSE_RULES as PURPOSE_RULES_TEXT
+from app.prompts.rc3_review_items import REVIEW_ITEMS
+from app.prompts.rc3_review_items import render_block as render_review_items
 from app.prompts.rc3_room_rules import RC3_ROOM_RULES
 from app.prompts.rc3_shot_budget import RC3_SHOT_BUDGET_RULES
 from app.prompts.rc3_shot_rules import RC3_ONE_FRAMING_RULES
@@ -53,9 +57,27 @@ VIDEO_REQUEST_TEXT = _read("06_video_request.txt")
 SEMANTIC_REVIEW_TEXT = _read("07_semantic_review.txt")
 
 
-def _system_text(stage_text: str, stage: str) -> str:
-    """Package text as delivered, then Mithril's language block last (#1010)."""
-    return COMMON_TEXT + "\n\n" + stage_text + "\n\n" + language_lines(stage)
+# #1077 S2: 02's purpose block, then Mithril's learned-rules block when ``LEARNED_RULES`` has lines. Bound to the name the
+# 02 render functions and hashes already use, so with no lines the text, the hash and the render functions' source are
+# exactly what they were and no version moves. The candidates (``rc3_candidates``) use ``PURPOSE_RULES_TEXT`` alone.
+def _purpose_with_learned(lines: tuple[tuple[str, str], ...]) -> str:
+    return PURPOSE_RULES_TEXT + ("\n\n" + render_learned_rules(lines) if lines else "")
+
+
+RC3_PURPOSE_RULES = _purpose_with_learned(LEARNED_RULES)
+
+
+def _system_text(
+    stage_text: str, stage: str, review_items: tuple[tuple[str, str], ...] | None = None
+) -> str:
+    """Package text as delivered, then Mithril's language block (#1010). 07 gets its review-items block after that
+    (#1077 S2), only when there are items: ``REVIEW_ITEMS`` unless a 07 candidate passes its own (``rc3_candidates``),
+    so a trial renders exactly the block that would ship."""
+    text = COMMON_TEXT + "\n\n" + stage_text + "\n\n" + language_lines(stage)
+    items = REVIEW_ITEMS if review_items is None else review_items
+    if stage == SEMANTIC_REVIEW and items:
+        text += "\n\n" + render_review_items(items)
+    return text
 
 
 def _render_story_understanding() -> str:
@@ -346,7 +368,8 @@ ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT = PromptTemplate(
     version="v1",
     model=MODEL_NAME,
     _render=_render_semantic_review,
-    _hash_extra=(COMMON_TEXT, SEMANTIC_REVIEW_TEXT, language_lines(SEMANTIC_REVIEW)),
+    _hash_extra=(COMMON_TEXT, SEMANTIC_REVIEW_TEXT, language_lines(SEMANTIC_REVIEW))
+    + ((render_review_items(REVIEW_ITEMS),) if REVIEW_ITEMS else ()),
 )
 # Chosen instead of ACTIVE_RC3_VIDEO_REQUEST_PROMPT when RC3_NEIGHBOUR_CONTEXT_ENABLED is on
 # (batch 2); the payload then carries `neighbour_states`.

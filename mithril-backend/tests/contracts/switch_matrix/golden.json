@@ -3324,6 +3324,14 @@
    },
    "with": {}
   },
+  "rc3_candidates_enabled": {
+   "changed": {},
+   "refused": "Value error, rc3_candidates_enabled is on, but this process is not the Sandbox (the sandbox guard did not confirm this process)",
+   "set": {
+    "rc3_candidates_enabled": true
+   },
+   "with": {}
+  },
   "rc3_carry_forward_enabled": {
    "changed": {},
    "refused": null,

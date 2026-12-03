@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import yaml
@@ -383,24 +385,78 @@ def test_findings_flag_a_beat_only_when_it_is_cited_and_the_rule_is_named() -> N
     assert flagged == {"S03_B04"}
 
 
-def test_review_template_appends_the_numbered_line_with_its_rule_id_and_a_versioned_name() -> None:
+def _review_candidate(monkeypatch: pytest.MonkeyPatch, rule_id: str = "R001") -> Any:
+    """Register a 07 candidate for the test, as a PR would (its template built the same way as the registered ones)."""
+    from app.prompts import rc3_candidates
+
+    candidate = rc3_candidates.ReviewCandidate("formal_speech", "v1", rule_id, "Flag a speech drop.")
+    monkeypatch.setitem(rc3_candidates.REVIEW_CANDIDATES, candidate.name, candidate)
+    monkeypatch.setitem(rc3_candidates.REVIEW_CANDIDATE_PROMPTS, candidate.name, rc3_candidates._review_template(candidate))
+    monkeypatch.setattr(trial_mod, "registered_changes", lambda kind: {candidate.name})
+    return candidate
+
+
+def test_review_template_is_the_registered_candidate_with_the_shipped_heading(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.prompts import rc3_review_items
     from app.prompts.rc3_templates import ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT as BASE
 
-    template = trial_mod.review_template("formal_speech", "Flag a formal-to-casual speech drop.", "R001")
+    _review_candidate(monkeypatch)
+    template = trial_mod.review_template("formal_speech", "R001")
     text = template.render()
+    assert template.id == "rc3_semantic_review_cand_formal_speech" and template.version == "v1"
     assert text.startswith(BASE.render())
-    assert text.endswith(f"{trial_mod.REVIEW_ITEMS_HEADER}\n1. Flag a formal-to-casual speech drop. (R001)")
-    assert "observation" in trial_mod.REVIEW_ITEMS_HEADER  # 07 is told where to name the item's ID
-    assert template.version.startswith(f"{BASE.version}+formal_speech.")
-    assert trial_mod.review_template("formal_speech", "Another line.", "R001").version != template.version
-    assert BASE.render() == BASE.render()  # the deployed 07 is untouched
+    # exactly the block that would ship with the line in REVIEW_ITEMS
+    assert text.endswith(rc3_review_items.render_block((("R001", "Flag a speech drop."),)))
+    assert text.endswith(f"{rc3_review_items.HEADING}\n1. Flag a speech drop. [R001]")
+    assert "observation" in rc3_review_items.HEADING  # 07 is told where to name the item's ID
+
+
+def test_review_template_refuses_an_unregistered_candidate_or_another_rules(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(SystemExit, match="not a registered 07 candidate"):
+        trial_mod.review_template("formal_speech", "R001")
+    _review_candidate(monkeypatch, rule_id="R002")
+    with pytest.raises(SystemExit, match="written for R002"):
+        trial_mod.review_template("formal_speech", "R001")
+
+
+def test_a_finding_naming_the_bracketed_id_the_heading_asks_for_is_matched() -> None:
+    findings = [{"location": "S01_B1", "observation": "[R001] the speech level drops", "artifact_id": "script"}]
+    assert trial_mod.beats_flagged_by_findings(findings, ["S01_B1"], "R001") == {"S01_B1"}
+
+
+def _trial(rule: str, kind: str, decision: str | None, decided_by: str | None = "owner") -> Any:
+    return SimpleNamespace(id="E001", rule=rule, kind=kind, decision=decision, decided_by=decided_by)
+
+
+def test_shipped_lines_need_an_accepted_rule_and_a_signed_keep_of_their_kind() -> None:
+    rules = {"R001": {"status": "accepted"}, "R002": {"status": "withdrawn"}}
+    line = [("R001", "Keep the speech level.")]
+    keep_02 = _trial("R001", "rule_02", "keep")
+    assert trial_mod.shipped_line_problems([keep_02], rules, learned=line, review=[]) == []
+    assert trial_mod.shipped_line_problems([], rules, learned=[], review=[]) == []
+    assert trial_mod.shipped_line_problems([keep_02], rules, learned=[], review=line) == [
+        "REVIEW_ITEMS: R001 has no review_item trial with a signed keep"
+    ]
+    for trials in ([_trial("R001", "rule_02", "drop")], [_trial("R001", "rule_02", "keep", decided_by="")], []):
+        assert trial_mod.shipped_line_problems(trials, rules, learned=line, review=[]) == [
+            "LEARNED_RULES: R001 has no rule_02 trial with a signed keep"
+        ]
+    assert trial_mod.shipped_line_problems([_trial("R002", "rule_02", "keep")], rules,
+                                           learned=[("R002", "x")], review=[]) == [
+        "LEARNED_RULES: R002 is withdrawn, not accepted"
+    ]
+
+
+def test_the_shipped_blocks_pass_the_kept_trial_check() -> None:
+    problems, trials = trial_mod.check_trials(base_of=lambda p: None)
+    rules = {r["id"]: r for r in rules_mod.load_rules(rules_mod.RULES_FILE)}
+    assert trial_mod.shipped_line_problems(trials, rules) == []
 
 
 def test_review_item_trial_counts_findings_and_records_the_candidate_version(
     env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setitem(rc3_candidate_checks.REVIEW_ITEM_CANDIDATES, "formal_speech", "Flag a speech drop.")
-    monkeypatch.setattr(trial_mod, "registered_changes", lambda kind: {"formal_speech"})
+    _review_candidate(monkeypatch)
     trial = start(env, kind="review_item", change="formal_speech")
     cdir = tmp_path / "corr"
     cdir.mkdir()
@@ -463,8 +519,7 @@ def _one_correction(tmp_path: Path, category: str = "speech_level_wrong") -> Pat
 def test_review_item_trial_skips_and_counts_a_failed_call_and_keeps_the_others(
     env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setitem(rc3_candidate_checks.REVIEW_ITEM_CANDIDATES, "formal_speech", "Flag a speech drop.")
-    monkeypatch.setattr(trial_mod, "registered_changes", lambda kind: {"formal_speech"})
+    _review_candidate(monkeypatch)
     trial = start(env, kind="review_item", change="formal_speech")
     cdir = _one_correction(tmp_path)
 
@@ -501,8 +556,7 @@ def test_run_clears_the_old_verdict(env, tmp_path: Path, monkeypatch: pytest.Mon
 
 
 def test_review_item_trial_makes_no_call_when_not_confirmed(env, tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setitem(rc3_candidate_checks.REVIEW_ITEM_CANDIDATES, "formal_speech", "Flag a speech drop.")
-    monkeypatch.setattr(trial_mod, "registered_changes", lambda kind: {"formal_speech"})
+    _review_candidate(monkeypatch)
     trial = start(env, kind="review_item", change="formal_speech")
     cdir = tmp_path / "corr"
     cdir.mkdir()

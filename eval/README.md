@@ -463,18 +463,19 @@ cd mithril-backend
 python -m scripts.rc3_eval.trial start --rule R001 --kind check --change <check name>   # kind: check | review_item | rule_02
 python -m scripts.rc3_eval.trial run E004 [--yes]     # check and review_item only
 python -m scripts.rc3_eval.trial verdict E004         # keep | drop | too_few
-python -m scripts.rc3_eval.trial check [--fix]        # run before each PR that changes a trial file
+python -m scripts.rc3_eval.trial check [--fix]        # run before each PR that changes a trial file or ships a line
 ```
 
 - `run` reads `.rc3_corrections/corrections.jsonl` and `labels.jsonl` (run `scripts.rc3_corrections.collect` and `label`
   first), then each stored run (read only) and its source from the sandbox. A **check** (`app/core/rc3_candidate_checks.py`)
-  is run on each run's `modelScript`. A **07 item** (`REVIEW_ITEM_CANDIDATES` in the same module) is tried by one 07 call
-  per run, so it prints the number of calls and asks before making them (`--yes` skips the question).
+  is run on each run's `modelScript`. A **07 item** (`REVIEW_CANDIDATES` in `app/prompts/rc3_candidates.py`, registered and
+  locked: adding one needs a relock) is tried by one 07 call per run, so it prints the number of calls and asks before making them (`--yes` skips the question).
 - **catch:** of the beats corrected in the rule's category, how many fired. **false alarm:** of beats nobody corrected, in
   runs of other projects than the rule's corrections and in the latest scored train run of each approved case, how many
   fired. Runs without a `modelScript` or source, and runs whose 07 call failed, are skipped and counted under
-  `inputs.skipped`. 07 sees the line under a short header asking it to start `observation` with the item's rule ID in brackets;
-  a catch is a finding that names the ID and cites the beat.
+  `inputs.skipped`. 07 sees the line added to `REVIEW_ITEMS` under the shipped block's heading, which asks it to start
+  `observation` with the item's rule ID in brackets, so a kept line ships as tried; a catch is a finding that names the ID
+  and cites the beat.
 - `run` refuses a trial that is already decided (start a new one) and clears an earlier `verdict`, so run `verdict`
   again after it.
 - `verdict` is `too_few` below the minimums, else `keep` when catch is at least 70% and false alarms at most 5% (a rule
