@@ -2,10 +2,15 @@
 
     python -m scripts.rc3_eval.draft_case (--from-run <projectId>/<runId> | --source ep01.txt --glossary g.json) \
         --case-id narin_ep01 --genre romance-fantasy [--force] \
-        [--labels ../eval/data/episodes/anicenter_001-010.json] [--model ...] [--out ../eval/data/rc3]
+        [--labels ../eval/data/episodes/anicenter_001-010.json] [--model ...] [--out ../eval/data/rc3] \
+        [--out-name draft-a.yaml|draft-b.yaml]
 
 Writes ``<out>/<case_id>/source.txt``, ``glossary.json`` and ``case.yaml`` with ``draft: true``. A person corrects the draft and
 sets ``draft: false``, ``labeled_by`` and ``checked_by`` before it counts (C4).
+
+With ``--out-name`` (#1076 W1) the draft goes to ``draft-a.yaml`` or ``draft-b.yaml`` beside the case instead, for
+``compare_drafts.py``. That needs no ``--force``; the source and glossary are written only when the folder has none,
+and a different text or glossary is refused, since both drafts must cite the same paragraphs.
 """
 
 from __future__ import annotations
@@ -25,6 +30,8 @@ from scripts.rc3_eval.ids import (
 )
 
 EPISODE_ONE_MARK = "_EP_001_"
+CASE_FILE = "case.yaml"
+DRAFT_NAMES = ("draft-a.yaml", "draft-b.yaml")
 
 _CHAR_RANGE = re.compile(r"char:(\d+)-(\d+)")
 
@@ -138,10 +145,52 @@ def build_case_dict(
     return case, notes
 
 
-def refuse_overwrite(target: Path, force: bool) -> None:
-    """Stop before any model call when the case already exists: it may hold a PD's corrections."""
+def refuse_overwrite(target: Path, force: bool, out_name: str = CASE_FILE) -> None:
+    """Stop before any model call when the case already exists: it may hold a PD's corrections.
+
+    A second-opinion draft (``draft-a.yaml``, ``draft-b.yaml``) never holds corrections, so it is replaced freely.
+    """
+    if out_name != CASE_FILE:
+        return
     if (target / "case.yaml").exists() and not force:
         raise SystemExit(f"{target / 'case.yaml'} already exists (it may be a PD's approved case); use --force to replace it")
+
+
+def check_inputs(target: Path, text: str, glossary: list[Any], out_name: str) -> None:
+    """For a draft beside an existing case, refuse a different text or glossary, before any model call.
+
+    The text must match byte for byte. The glossary is compared by ``glossary_digest``, as the eval matches runs: the
+    stored glossary's map keys come back in a different order on each read, so its JSON text isn't stable.
+    """
+    if out_name == CASE_FILE:
+        return
+    from app.core.rc3_source_version import glossary_digest
+
+    problems = []
+    if (target / "source.txt").exists() and (target / "source.txt").read_text(encoding="utf-8") != text:
+        problems.append("source.txt")
+    if (target / "glossary.json").exists():
+        stored = json.loads((target / "glossary.json").read_text(encoding="utf-8"))
+        if glossary_digest(stored) != glossary_digest(glossary):
+            problems.append("glossary.json")
+    if problems:
+        raise SystemExit(
+            f"{target}: {' and '.join(problems)} differ from this draft's input; "
+            "both drafts must come from the same text and glossary"
+        )
+
+
+def write_inputs(target: Path, text: str, glossary: list[Any], out_name: str) -> None:
+    """Write ``source.txt`` and ``glossary.json``. Beside an existing case, the files already there are kept."""
+    check_inputs(target, text, glossary, out_name)
+    files = {
+        "source.txt": text,
+        "glossary.json": json.dumps(glossary, ensure_ascii=False, indent=2) + "\n",
+    }
+    target.mkdir(parents=True, exist_ok=True)
+    for name, content in files.items():
+        if out_name == CASE_FILE or not (target / name).exists():
+            (target / name).write_text(content, encoding="utf-8")
 
 
 def readable_names(entries: list[dict[str, str]], story_names: dict[str, str] | None = None) -> dict[str, str]:
@@ -160,7 +209,7 @@ def readable_names(entries: list[dict[str, str]], story_names: dict[str, str] | 
             continue
         name = e["name"]
         if counts[name] > 1 and e.get("description"):
-            name = f"{name} ({e['description'][:24]})"
+            name = f"{name} ({e['description'][:24].rstrip()})"
         out[e["id"]] = (story_names or {}).get(e["id"]) or name
     return out
 
@@ -209,6 +258,7 @@ async def draft(
     source: Path | None = None,
     glossary_file: Path | None = None,
     paragraph_split: str = "blank",
+    out_name: str = CASE_FILE,
 ) -> Path:
     import yaml
 
@@ -218,7 +268,7 @@ async def draft(
     from app.prompts.rc3_eval_case_draft import RESPONSE_SCHEMA
     from app.providers.llm import get_llm_provider
 
-    refuse_overwrite(out / case_id, force)
+    refuse_overwrite(out / case_id, force, out_name)
     settings = get_settings()
     story_names: dict[str, str] = {}
     if from_run:
@@ -229,6 +279,7 @@ async def draft(
         if not isinstance(glossary, list):
             raise SystemExit(f"{glossary_file} must be a list of entities")
         split, exported_from = paragraph_split, None
+    check_inputs(out / case_id, text, glossary, out_name)  # before the model call
     paragraphs = split_paragraphs(text, split)
     if not paragraphs:
         raise SystemExit("the source has no text")
@@ -252,18 +303,14 @@ async def draft(
     case, notes = build_case_dict(reply, paragraphs, case_id, genre, id_names, split, exported_from)
 
     target = out / case_id
-    target.mkdir(parents=True, exist_ok=True)
-    (target / "source.txt").write_text(text, encoding="utf-8")
-    (target / "glossary.json").write_text(
-        json.dumps(glossary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    (target / "case.yaml").write_text(
+    write_inputs(target, text, glossary, out_name)
+    (target / out_name).write_text(
         yaml.safe_dump(case, allow_unicode=True, sort_keys=False, width=100), encoding="utf-8"
     )
     for note in notes:
         print(f"  note: {note}", file=sys.stderr)
     print(
-        f"{target}: {len(case['answer_key']['questions'])} questions, "
+        f"{target / out_name}: {len(case['answer_key']['questions'])} questions, "
         f"{len(case['contract']['required_moments'])} moments, "
         f"{len(case['contract']['locked_lines'])} locked lines (draft: true)"
     )
@@ -286,19 +333,23 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=_sandbox.REPO_ROOT / "eval" / "data" / "rc3")
     parser.add_argument("--env-file", default=_sandbox.DEFAULT_ENV_FILE)
     parser.add_argument("--force", action="store_true", help="replace an existing case.yaml")
+    parser.add_argument(
+        "--out-name", choices=(CASE_FILE, *DRAFT_NAMES), default=CASE_FILE,
+        help="write a second-opinion draft beside the case, for compare_drafts.py (#1076 W1)",
+    )
     args = parser.parse_args()
 
     if bool(args.from_run) == bool(args.source):
         parser.error("give either --from-run or --source with --glossary")
     if args.source and not args.glossary:
         parser.error("--source needs --glossary (the text is ID-converted; names come from it)")
-    refuse_overwrite(args.out / args.case_id, args.force)  # before the sandbox checks, too
+    refuse_overwrite(args.out / args.case_id, args.force, args.out_name)  # before the sandbox checks, too
     _sandbox.prepare(args.env_file, require_user=False)  # before any app import
     asyncio.run(
         draft(
             args.case_id, args.genre, args.labels, args.model, args.out, args.force,
             from_run=args.from_run, source=args.source, glossary_file=args.glossary,
-            paragraph_split=args.paragraph_split,
+            paragraph_split=args.paragraph_split, out_name=args.out_name,
         )
     )
 

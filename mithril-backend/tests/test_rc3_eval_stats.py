@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 import pytest
 
@@ -137,10 +138,9 @@ def test_rejudge_refuses_changed_judge_prompts() -> None:
 def _copy_case(tmp_path, name: str = "narin_ep01"):
     import shutil
 
-    from scripts.rc3_eval.case import CASE_ROOTS
-
+    fixture = Path(__file__).parent / "fixtures" / "rc3_eval" / name  # fixed copy, not the case under review
     root = tmp_path / "cases"
-    shutil.copytree(CASE_ROOTS[0] / name, root / name)
+    shutil.copytree(fixture, root / name)
     return root, root / name
 
 

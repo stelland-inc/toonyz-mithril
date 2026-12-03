@@ -9,9 +9,10 @@ import pytest
 import yaml
 
 from scripts.rc3_eval import case as case_mod
-from scripts.rc3_eval.case import REPO_ROOT, load_case
+from scripts.rc3_eval.case import load_case
 
-NARIN = REPO_ROOT / "eval" / "data" / "rc3" / "narin_ep01"
+# A fixed copy of narin_ep01 as #1073 drafted it, so the tests don't follow the real case through its review.
+NARIN = Path(__file__).parent / "fixtures" / "rc3_eval" / "narin_ep01"
 
 MATRIX = {
     "version": 1,
@@ -165,7 +166,7 @@ def test_repo_matrix_is_consistent_and_cli_runs(capsys):
     matrix = cov.load_matrix()
     assert matrix["version"] == 1 and matrix["dimensions"]["brief"]["required"]
     assert cov.main(["--include-drafts"]) == 0
-    assert "narin_ep01" in capsys.readouterr().out
+    assert "coverage matrix v1" in capsys.readouterr().out
 
 
 # --- case digest in the baseline (#1076 V1, V2, S15) -------------------------------------------------------------
@@ -263,3 +264,280 @@ _INPUTS = {
     "runner_git_sha": "x", "runner_git_dirty": False, "backend_sha": "unknown", "backend_url": "u",
     "config": {}, "script_models": [], "judge_model": "j", "prompt_versions": {}, "repeats": 2,
 }
+
+
+# --- source rendering (#1076 W3) ----------------------------------------------------------------------------------
+
+import json  # noqa: E402
+
+from scripts.rc3_eval import compare_drafts as cmp  # noqa: E402
+from scripts.rc3_eval import draft_case as draft_mod  # noqa: E402
+from scripts.rc3_eval import render  # noqa: E402
+from scripts.rc3_eval import review as rv  # noqa: E402
+from scripts.rc3_eval.case import case_digest  # noqa: E402
+from scripts.rc3_eval.ids import ENTITY_ID  # noqa: E402
+
+
+def test_source_renders_names_not_ids():
+    case = load_case(NARIN)
+    names = render.variant_names(case.glossary)
+    out = render.source_html(case, names)
+    assert not [m for m in ENTITY_ID.findall(out) if m in names]
+    assert f'id="{render.paragraph_anchor("P0004")}"' in out and ">P0004<" in out
+
+
+def test_variants_with_one_name_are_told_apart():
+    names = render.variant_names(load_case(NARIN).glossary)
+    boy, man = names["C_MYSTERIOUS_BOY_CHILD"], names["C_MYSTERIOUS_MAN_PRESENT"]
+    assert boy != man and boy.startswith("미스터리한 남자") and man.startswith("미스터리한 남자")
+
+
+def test_source_is_escaped():
+    case = Case.model_construct(paragraphs=[{"id": "P0001", "text": "<script>x</script> C_A"}], glossary=[])
+    out = render.source_html(case, {"C_A": "<b>"})
+    assert "<script>" not in out and "&lt;script&gt;" in out and "&lt;b&gt;" in out
+
+
+# --- two drafts (#1076 W1, W2) ------------------------------------------------------------------------------------
+
+
+def test_draft_names_need_no_force_but_case_yaml_does(tmp_path):
+    (tmp_path / "case.yaml").write_text("x", encoding="utf-8")
+    draft_mod.refuse_overwrite(tmp_path, False, "draft-a.yaml")
+    with pytest.raises(SystemExit):
+        draft_mod.refuse_overwrite(tmp_path, False, "case.yaml")
+
+
+def test_draft_beside_a_case_refuses_another_text(tmp_path):
+    draft_mod.write_inputs(tmp_path, "text", [], "draft-a.yaml")
+    draft_mod.write_inputs(tmp_path, "text", [], "draft-b.yaml")  # same input: fine
+    with pytest.raises(SystemExit, match="source.txt differ"):
+        draft_mod.write_inputs(tmp_path, "other", [], "draft-b.yaml")
+    assert (tmp_path / "source.txt").read_text(encoding="utf-8") == "text"
+
+
+def test_draft_beside_a_case_compares_the_glossary_by_digest(tmp_path):
+    glossary = json.loads((NARIN / "glossary.json").read_text(encoding="utf-8"))
+    draft_mod.write_inputs(tmp_path, "text", glossary, "draft-a.yaml")
+    # The stored glossary's keys come back in another order on each read; that is the same glossary.
+    reordered = [dict(reversed(list(e.items()))) for e in glossary]
+    draft_mod.check_inputs(tmp_path, "text", reordered, "draft-b.yaml")
+    changed = json.loads(json.dumps(glossary))
+    changed[0]["variants"][0]["id"] = "C_SOMEONE_ELSE"
+    with pytest.raises(SystemExit, match="glossary.json differ"):
+        draft_mod.check_inputs(tmp_path, "text", changed, "draft-b.yaml")
+
+
+def _narin_raw() -> dict:
+    return yaml.safe_load((NARIN / "case.yaml").read_text(encoding="utf-8"))
+
+
+def _two_drafts(tmp_path: Path) -> Path:
+    """A is narin's case; B rewords Q1, gives line 0 another speaker, drops M3, adds a moment and ends earlier."""
+    d = tmp_path / "rc3" / "narin_ep01"
+    d.mkdir(parents=True)
+    for name in ("source.txt", "glossary.json"):
+        shutil.copy2(NARIN / name, d / name)
+    a = _narin_raw()
+    b = _narin_raw()
+    b["answer_key"]["questions"][0]["q"] = "나린이 되풀이해서 꾸는 꿈은?"
+    b["contract"]["locked_lines"][0]["speaker_id"] = "C_MYSTERIOUS_MAN_PRESENT"
+    b["contract"]["required_moments"] = b["contract"]["required_moments"][:2] + [
+        {"id": "M9", "source_refs": ["P0005"], "description": "B only"}
+    ]
+    b["answer_key"]["ending_ref"] = "P0006"
+    for name, raw in (("draft-a.yaml", a), ("draft-b.yaml", b)):
+        (d / name).write_text(yaml.safe_dump(raw, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    return d
+
+
+def test_compare_marks_and_merge(tmp_path):
+    d = _two_drafts(tmp_path)
+    result = cmp.compare(d)
+    marks = result["marks"]
+    assert marks["question:Q1"] == "agreed"  # same refs, other wording
+    assert (marks["line:0"], marks["line:3"]) == ("only_a", "only_b")  # same line, other speaker
+    assert marks["line:1"] == marks["line:2"] == "agreed"
+    assert (marks["moment:M3"], marks["moment:M4"]) == ("only_a", "only_b")
+    assert marks["ending"] == "only_a" and "P0006" in result["notes"]["ending"]
+    assert all(marks[f"must_not:{i}"] == "agreed" for i in range(3))
+    case = load_case(d)
+    assert case.draft and case.answer_key.questions[0].q == _narin_raw()["answer_key"]["questions"][0]["q"]
+    assert case.answer_key.ending_ref == "P0007"
+    assert result["case_digest"] == case_digest(d)
+
+
+@pytest.mark.parametrize("a_refs, b_refs, agreed", [
+    (["P1", "P2", "P3", "P4", "P5"], ["P1", "P2", "P3", "P6", "P7", "P8"], True),  # 3 shared of 5: mostly
+    (["P1", "P2", "P3", "P4", "P5"], ["P1", "P2", "P6", "P7", "P8"], False),  # 2 of 5: not
+    (["P1", "P2"], ["P2", "P3", "P4", "P5"], True),  # 1 of the smaller 2
+])
+def test_moments_agree_when_their_refs_mostly_overlap(a_refs, b_refs, agreed):
+    a = {"contract": {"required_moments": [{"id": "M1", "source_refs": a_refs, "description": "a"}]}, "answer_key": {}}
+    b = {"contract": {"required_moments": [{"id": "M1", "source_refs": b_refs, "description": "b"}]}, "answer_key": {}}
+    case, marks, _ = cmp.merge(a, b)
+    assert (marks["moment:M1"] == "agreed") is agreed
+    assert len(case["contract"]["required_moments"]) == (1 if agreed else 2)
+
+
+def test_compare_refuses_to_replace_a_case(tmp_path):
+    d = _two_drafts(tmp_path)
+    shutil.copy2(NARIN / "case.yaml", d / "case.yaml")
+    with pytest.raises(ValueError, match="--force"):
+        cmp.compare(d)
+
+
+# --- review page and apply (#1076 W3, W4, S16) --------------------------------------------------------------------
+
+
+def _case_copy(tmp_path: Path, case_id: str = "narin_ep01", **fields) -> Path:
+    d = tmp_path / "rc3" / case_id
+    shutil.copytree(NARIN, d)
+    raw = {**_narin_raw(), "case_id": case_id, **fields}
+    (d / "case.yaml").write_text(yaml.safe_dump(raw, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    return d
+
+
+def _review(d: Path, reviewer="kim", **overrides) -> dict:
+    raw = yaml.safe_load((d / "case.yaml").read_text(encoding="utf-8"))
+    decisions = {k: {"action": "keep"} for k in cmp.item_keys(raw)}
+    decisions.update(overrides)
+    return {"format": 1, "case_id": d.name, "case_digest": case_digest(d), "reviewer": reviewer,
+            "seconds": 600, "decisions": decisions}
+
+
+def test_page_has_no_run_ids_and_puts_disagreements_first(tmp_path, monkeypatch):
+    d = _two_drafts(tmp_path)
+    cmp.compare(d)
+    monkeypatch.setattr(rv, "find_case_dir", lambda cid: d)
+    path = rv.write_page("narin_ep01", tmp_path / "pages")
+    page = path.read_text(encoding="utf-8")
+    assert _narin_raw()["exported_from"]["run"] not in page and case_digest(d) in page
+    data = rv.page_data(d)
+    marks = [it["mark"] for it in data["items"]]
+    assert marks.index("agreed") > max(i for i, m in enumerate(marks) if m in ("only_a", "only_b"))
+
+
+def test_guideline_checklists(tmp_path):
+    g = tmp_path / "GUIDELINE.md"
+    g.write_text("# Guide\n## Questions\nprose\n- [ ] answerable from the text\n### Example\n- [ ] one fact\n"
+                 "## Locked lines\n- [ ] word for word\n", encoding="utf-8")
+    assert rv.guideline_checklists(g) == {"question": ["answerable from the text", "one fact"],
+                                         "line": ["word for word"]}
+
+
+def test_apply_keep_edit_drop(tmp_path):
+    d = _case_copy(tmp_path)
+    for name in ("compare.json", "draft-a.yaml", "draft-b.yaml"):
+        (d / name).write_text("{}", encoding="utf-8")
+    review = _review(d, **{
+        "question:Q1": {"action": "edit", "fields": {"q": "새 질문", "a": "새 답", "source_refs": ["P0004", "P0005"]}},
+        "line:0": {"action": "edit", "fields": {"text": "내가 자격을 갖추면", "speaker_id": "C_MYSTERIOUS_BOY_CHILD",
+                                               "source_ref": "P0004"}},
+        "moment:M2": {"action": "drop"},
+        "must_not:1": {"action": "drop"},
+    })
+    entry = rv.apply_review(review, d, today="2026-12-14")
+    case = load_case(d)
+    assert not case.draft and case.labeled_by == "kim" and case.checked_by == "kim"
+    assert [m.id for m in case.contract.required_moments] == ["M1", "M3"]
+    assert case.answer_key.questions[0].q == "새 질문" and case.answer_key.questions[0].source_refs == ["P0004", "P0005"]
+    assert case.contract.locked_lines[0].text == "내가 자격을 갖추면"
+    assert case.contract.locked_lines[0].speaker.startswith("미스터리한 남자")
+    assert len(case.answer_key.must_not) == 2
+    assert not any((d / n).exists() for n in ("compare.json", "draft-a.yaml", "draft-b.yaml"))
+    assert (entry["kept"], entry["edited"], entry["dropped"], entry["minutes"]) == (11, 2, 2, 10.0)
+    logged = [json.loads(x) for x in (d.parent / "review_log.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert logged == [entry] and entry["case_digest"] == case_digest(d)
+
+
+def test_apply_refuses_a_stale_digest(tmp_path):
+    d = _case_copy(tmp_path)
+    review = _review(d)
+    with (d / "case.yaml").open("a", encoding="utf-8") as f:
+        f.write("\n")
+    with pytest.raises(ValueError, match="changed since"):
+        rv.apply_review(review, d)
+
+
+@pytest.mark.parametrize("override, match", [
+    ({"moment:M1": {"action": "edit", "fields": {"description": "x", "source_refs": ["P9999"]}}}, "P9999"),
+    ({"line:1": {"action": "edit", "fields": {"text": "없는 대사", "speaker_id": None, "source_ref": "P0006"}}},
+     "word for word"),
+    ({"question:Q1": {"action": "edit", "fields": {"q": "", "a": "a", "source_refs": ["P0004"]}}}, "needs text"),
+    ({"question:Q9": {"action": "keep"}}, "no item question:Q9"),
+])
+def test_apply_refuses_a_bad_edit_and_writes_nothing(tmp_path, override, match):
+    d = _case_copy(tmp_path)
+    before = (d / "case.yaml").read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match=match):
+        rv.apply_review(_review(d, **override), d)
+    assert (d / "case.yaml").read_text(encoding="utf-8") == before
+    assert not (d.parent / "review_log.jsonl").exists()
+
+
+def test_apply_refuses_an_undecided_item(tmp_path):
+    d = _case_copy(tmp_path)
+    review = _review(d)
+    del review["decisions"]["ending"]
+    with pytest.raises(ValueError, match="no decision for ending"):
+        rv.apply_review(review, d)
+
+
+# --- spot checks and agreement (#1076 W5, W6) ---------------------------------------------------------------------
+
+
+def test_spot_draws_one_in_five_and_keeps_pending_picks(tmp_path):
+    for i in range(6):
+        _case_copy(tmp_path, f"c{i}", draft=False)
+    _case_copy(tmp_path, "still_draft")
+    roots = [tmp_path / "rc3"]
+    picked, new = rv.spot_pick(roots, seed=7)
+    assert new and len(picked) == 2 and "still_draft" not in picked
+    assert rv.spot_pick(roots, seed=99) == (picked, False)  # no redraw while picks wait
+    for cid in picked:
+        rv.spot_result(cid, "ok", "pd", roots=roots)
+    again, new = rv.spot_pick(roots, seed=7)
+    assert new and len(again) == 1 and not set(again) & set(picked)
+
+
+def test_sent_back_case_is_a_draft_again(tmp_path):
+    d = _case_copy(tmp_path, "c0", draft=False)
+    roots = [tmp_path / "rc3"]
+    with pytest.raises(ValueError, match="--reason"):
+        rv.spot_result("c0", "sent-back", "pd", roots=roots)
+    entry = rv.spot_result("c0", "sent-back", "pd", "Q3 answer is wrong", roots=roots)
+    assert load_case(d).draft and entry["result"] == "sent-back"
+    with pytest.raises(ValueError, match="not an approved case"):
+        rv.spot_result("c0", "ok", "pd", roots=roots)
+
+
+def _decisions(actions: str) -> dict:
+    kinds = ["moment:M1", "moment:M2", "line:0", "line:1", "question:Q1", "question:Q2", "question:Q3",
+             "must_not:0", "must_not:1", "ending"]
+    names = {"k": "keep", "e": "edit", "d": "drop"}
+    return {k: {"action": names[a]} for k, a in zip(kinds, actions, strict=True)}
+
+
+def _file(case_id, reviewer, actions, digest="d"):
+    return {"case_id": case_id, "reviewer": reviewer, "case_digest": digest, "decisions": _decisions(actions)}
+
+
+def test_agreement_rate_per_type_and_verdict():
+    out = rv.agreement([_file("c1", "kim", "kkkkkkkkkk"), _file("c1", "lee", "kkkkkkkked"),
+                        _file("c2", "kim", "kkkkkkkkkk"), _file("c2", "lee", "kkkkkkkkkk")])
+    assert out["overall"] == (18, 20) and out["passed"]
+    assert out["types"]["must_not"] == (3, 4) and out["types"]["ending"] == (1, 2)
+    assert out["types"]["question"] == (6, 6)
+    low = rv.agreement([_file("c1", "kim", "kkkkkkkkkk"), _file("c1", "lee", "dddkkkkkkk")])
+    assert low["rate"] == pytest.approx(0.7) and not low["passed"]
+
+
+@pytest.mark.parametrize("files, match", [
+    ([_file("c1", "kim", "k" * 10), _file("c1", "kim", "k" * 10)], "two reviewers"),
+    ([_file("c1", "kim", "k" * 10)], "two reviewers"),
+    ([_file("c1", "kim", "k" * 10), _file("c1", "lee", "k" * 10, digest="other")], "different versions"),
+])
+def test_agreement_refuses_unpaired_reviews(files, match):
+    with pytest.raises(ValueError, match=match):
+        rv.agreement(files)
