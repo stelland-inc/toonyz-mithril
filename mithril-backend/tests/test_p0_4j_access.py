@@ -8,6 +8,11 @@ SR-32: the GPU-evaluation submit route checks the request's project (``require_p
 an admin by ``mithrilUsers``) and then that the source job is a stored job of that project, before it looks for an
 earlier evaluation (the 409 answer), writes the job doc or lets the poller queue it. A missing, malformed or another
 project's source job gets the same refusal as another user's project.
+
+Phase 0 P0-4k: the route is an admin's only since SR-35, so the SR-32 checks are pinned for an admin; a project owner
+now gets the admin refusal (``test_p0_4k_access.py`` holds the rest of SR-35). P4j-R-L2: every SR-32 case goes through
+the app (``TestClient``), so the route's dependencies and request parsing are on the tested path and every id the
+route compares is one it parsed from the request, never the test's own string object.
 """
 
 from __future__ import annotations
@@ -83,7 +88,11 @@ def store(monkeypatch):
             raise DuplicateGpuEvalJob(request.source_job_id, request.evaluator, existing)
         return SimpleNamespace(id="new-eval", status=JobStatus.PENDING, created_at=NOW)
 
-    queue = SimpleNamespace(get_job=get_job, create_gpu_eval_job=create_gpu_eval_job)
+    async def get_human_review(job_id, gate):
+        state.calls.append(("get_human_review", job_id, gate))
+        return None
+
+    queue = SimpleNamespace(get_job=get_job, create_gpu_eval_job=create_gpu_eval_job, get_human_review=get_human_review)
     monkeypatch.setattr(gpu_eval_jobs, "get_job_queue_service", lambda: queue)
     return state
 
@@ -218,104 +227,122 @@ def test_every_admin_credits_route_carries_the_admin_check():
 
 
 # ------------------------------------------------------------------------------------------------------------ SR-32
+# Since P0-4k (SR-35) the submit route is an admin's only; the SR-32 checks run after that, so they are pinned for an
+# admin here, through the app.
+
+ADMIN_ONLY = {"detail": "Admin only"}
 
 
-def _submit(project_id, source_job_id, user, replace_existing=False):
-    return gpu_eval_jobs.submit_gpu_eval_job(
-        GpuEvalJobSubmitRequest(project_id=project_id, source_job_id=source_job_id, evaluator="noop",
-                                payload={"clip_uid": "c1"}, replace_existing=replace_existing), user)
+@pytest.fixture
+def gpu_app(store):
+    application = FastAPI()
+    application.include_router(gpu_eval_jobs.router)
+    caller = {}
+    application.dependency_overrides[deps.get_current_user] = lambda: deps.CurrentUser(**caller["user"])
+    return SimpleNamespace(client=TestClient(application, raise_server_exceptions=False), caller=caller, state=store)
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "project_id, source_job_id, user, project_read",
-    [
-        ("theirs", "j-theirs", STRANGER, "theirs"),
-        ("theirs", "j-theirs", FORGED, "theirs"),  # the proxy's role is not trusted
-        ("theirs", "j-theirs", OWNER, "theirs"),  # a project owner, but not of this project
-        ("theirs", "j-theirs-dup", STRANGER, "theirs"),  # never told another job's earlier evaluations (the 409)
-        ("theirs", "a/b", STRANGER, "theirs"),  # the project before the source job
-        ("solo", "j-own", EMPTY, "solo"),
-        ("ownerless", "j-ownerless", OWNER, "ownerless"),
-        ("odd-owner", "j-own", OWNER, "odd-owner"),
-        ("gone", "j-own", OWNER, "gone"),
-        ("a/b", "j-own", OWNER, None),
-        ("..", "j-own", OWNER, None),
-        ("", "j-own", OWNER, None),
-    ],
-    ids=["stranger", "forged-admin-role", "owner-of-another-project", "stranger-duplicate", "stranger-malformed-source",
-         "no-uid", "ownerless", "odd-owner", "missing", "malformed-slash", "dot-dot", "empty"],
-)
-async def test_a_gpu_evaluation_refuses_a_project_that_is_not_the_callers(store, project_id, source_job_id, user,
-                                                                          project_read):
-    with pytest.raises(HTTPException) as caught:
-        await _submit(project_id, source_job_id, user)
-
-    assert caught.value.status_code == 403
-    assert caught.value.detail == FORBIDDEN
-    assert store.calls == []  # no job read, no earlier-evaluation lookup, no job written
-    assert store.project_reads == ([project_read] if project_read else [])
+def _submit(app, project_id, source_job_id, user, replace_existing=False):
+    app.caller["user"] = {"uid": user.uid, "role": user.role}
+    return app.client.post("/gpu-eval-jobs/submit", json={
+        "project_id": project_id, "source_job_id": source_job_id, "evaluator": "noop",
+        "payload": {"clip_uid": "c1"}, "replace_existing": replace_existing,
+    })
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "project_id, source_job_id, user, job_read",
-    [
-        ("solo", "j-theirs", OWNER, True),  # another project's job
-        ("solo", "j-theirs-dup", OWNER, True),  # another project's job with an evaluation: 403, not its 409
-        ("solo", "j-missing", OWNER, True),
-        ("solo", "j-no-project", OWNER, True),
-        ("solo", "j-odd-project", OWNER, True),
-        ("theirs", "j-own", ADMIN, True),  # an admin too: the source job must be of the requested project
-        ("solo", "a/b", OWNER, False),
-        ("solo", "..", OWNER, False),
-        ("solo", "", OWNER, False),
-        ("solo", "x" * 129, OWNER, False),
-        ("solo", "j own", OWNER, False),
-    ],
-    ids=["foreign", "foreign-duplicate", "missing", "project-less", "odd-project", "admin-foreign", "slash", "dot-dot",
-         "empty", "too-long", "space"],
-)
-async def test_a_gpu_evaluation_refuses_a_source_job_that_is_not_of_the_project(store, project_id, source_job_id,
-                                                                                user, job_read):
-    with pytest.raises(HTTPException) as caught:
-        await _submit(project_id, source_job_id, user)
-
-    assert caught.value.status_code == 403
-    assert caught.value.detail == FORBIDDEN  # the same answer as for another user's project
-    assert store.calls == ([("get_job", source_job_id)] if job_read else [])  # nothing written, no 409 lookup
-    assert store.project_reads == [project_id]
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "project_id, source_job_id, user",
-    [("solo", "j-own", OWNER), ("theirs", "j-theirs", ADMIN), ("solo", "x" * 128, OWNER)],
-    ids=["owner", "admin", "longest-id"],
+    [
+        ("theirs", "j-theirs", STRANGER),
+        ("theirs", "j-theirs", FORGED),  # the proxy's role is not trusted
+        ("solo", "j-own", OWNER),  # the project's own owner: no longer enough (SR-35)
+        ("theirs", "j-theirs-dup", STRANGER),  # never told another job's earlier evaluations (the 409)
+        ("solo", "j-own", EMPTY),
+        ("gone", "a/b", OWNER),
+    ],
+    ids=["stranger", "forged-admin-role", "project-owner", "stranger-duplicate", "no-uid", "missing-malformed"],
 )
-async def test_a_gpu_evaluation_goes_on_for_a_source_job_of_the_callers_project(store, monkeypatch, project_id,
-                                                                                source_job_id, user):
+def test_a_gpu_evaluation_refuses_anyone_but_an_admin_before_any_read(gpu_app, project_id, source_job_id, user):
+    reply = _submit(gpu_app, project_id, source_job_id, user)
+
+    assert reply.status_code == 403
+    assert reply.json() == ADMIN_ONLY  # one answer, whatever the request names
+    assert gpu_app.state.calls == []  # no job read, no earlier-evaluation lookup, no job written
+    assert gpu_app.state.project_reads == []
+    assert gpu_app.state.admin_reads == [user.uid]
+
+
+@pytest.mark.parametrize(
+    "project_id, project_read",
+    [("gone", True), ("a/b", False), ("..", False), ("", False), ("x" * 129, False)],
+    ids=["missing", "malformed-slash", "dot-dot", "empty", "too-long"],
+)
+def test_a_gpu_evaluation_refuses_an_admin_a_project_that_does_not_exist(gpu_app, project_id, project_read):
+    reply = _submit(gpu_app, project_id, "j-own", ADMIN)
+
+    assert reply.status_code == 403
+    assert reply.json() == {"detail": FORBIDDEN}
+    assert gpu_app.state.calls == []
+    assert gpu_app.state.project_reads == ([project_id] if project_read else [])
+
+
+@pytest.mark.parametrize(
+    "project_id, source_job_id, job_read",
+    [
+        ("solo", "j-theirs", True),  # another project's job
+        ("solo", "j-theirs-dup", True),  # another project's job with an evaluation: 403, not its 409
+        ("solo", "j-missing", True),
+        ("solo", "j-no-project", True),
+        ("solo", "j-odd-project", True),
+        ("theirs", "j-own", True),  # the source job must be of the requested project
+        ("solo", "a/b", False),
+        ("solo", "..", False),
+        ("solo", "", False),
+        ("solo", "x" * 129, False),
+        ("solo", "j own", False),
+    ],
+    ids=["foreign", "foreign-duplicate", "missing", "project-less", "odd-project", "other-project", "slash", "dot-dot",
+         "empty", "too-long", "space"],
+)
+def test_a_gpu_evaluation_refuses_a_source_job_that_is_not_of_the_project(gpu_app, project_id, source_job_id,
+                                                                          job_read):
+    reply = _submit(gpu_app, project_id, source_job_id, ADMIN)
+
+    assert reply.status_code == 403
+    assert reply.json() == {"detail": FORBIDDEN}  # the same answer as for a project that does not exist
+    assert gpu_app.state.calls == ([("get_job", source_job_id)] if job_read else [])  # nothing written, no 409 lookup
+    assert gpu_app.state.project_reads == [project_id]
+
+
+@pytest.mark.parametrize(
+    "project_id, source_job_id",
+    [("solo", "j-own"), ("theirs", "j-theirs"), ("ownerless", "j-ownerless"), ("solo", "x" * 128)],
+    ids=["one-project", "another-project", "ownerless", "longest-id"],
+)
+def test_a_gpu_evaluation_goes_on_for_an_admin_and_a_source_job_of_the_project(gpu_app, monkeypatch, project_id,
+                                                                               source_job_id):
     monkeypatch.setitem(JOBS, "x" * 128, SimpleNamespace(id="x" * 128, project_id="solo"))
-    reply = await _submit(project_id, source_job_id, user)
+    reply = _submit(gpu_app, project_id, source_job_id, ADMIN)
 
-    assert reply.job_id == "new-eval"
-    assert store.project_reads == [project_id]
-    assert store.calls == [("get_job", source_job_id),
-                           ("create_gpu_eval_job", project_id, source_job_id, user.uid)]
-
-
-@pytest.mark.asyncio
-async def test_the_owner_still_gets_the_duplicate_answer_for_a_job_of_their_project(store):
-    with pytest.raises(HTTPException) as caught:
-        await _submit("solo", "j-own-dup", OWNER)
-
-    assert caught.value.status_code == 409
-    assert caught.value.detail["existing_jobs"] == [{"job_id": "e-own", "status": "completed"}]
-    assert caught.value.detail["source_job_id"] == "j-own-dup"
+    assert reply.status_code == 200
+    assert reply.json()["job_id"] == "new-eval"
+    assert gpu_app.state.project_reads == [project_id]
+    assert gpu_app.state.calls == [("get_job", source_job_id),
+                                   ("create_gpu_eval_job", project_id, source_job_id, ADMIN.uid)]
 
 
-@pytest.mark.asyncio
-async def test_the_owner_may_still_re_evaluate_a_job_of_their_project_deliberately(store):
-    reply = await _submit("solo", "j-own-dup", OWNER, replace_existing=True)
-    assert reply.job_id == "new-eval"
-    assert store.calls[-1] == ("create_gpu_eval_job", "solo", "j-own-dup", "u1")
+def test_an_admin_still_gets_the_duplicate_answer_for_a_job_of_the_project(gpu_app):
+    reply = _submit(gpu_app, "solo", "j-own-dup", ADMIN)
+
+    assert reply.status_code == 409
+    assert reply.json()["detail"]["existing_jobs"] == [{"job_id": "e-own", "status": "completed"}]
+    assert reply.json()["detail"]["source_job_id"] == "j-own-dup"
+
+
+def test_an_admin_may_still_re_evaluate_an_unreviewed_job_deliberately(gpu_app):
+    reply = _submit(gpu_app, "solo", "j-own-dup", ADMIN, replace_existing=True)
+
+    assert reply.status_code == 200
+    assert reply.json()["job_id"] == "new-eval"
+    assert gpu_app.state.calls[-2:] == [("get_human_review", "j-own-dup", "noop"),
+                                        ("create_gpu_eval_job", "solo", "j-own-dup", "a1")]
