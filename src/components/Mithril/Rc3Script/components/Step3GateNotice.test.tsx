@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+/* eslint-disable mithril/no-raw-hangul -- test data: the story's own names and a typed reason, not UI text */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';

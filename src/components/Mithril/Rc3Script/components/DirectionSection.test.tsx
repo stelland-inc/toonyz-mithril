@@ -1292,10 +1292,10 @@ describe('DirectionSection, E-04b character approval check', () => {
     renderSection();
     fireEvent.click(screen.getByText(t('rc3_direction_run')));
     await waitFor(() => expect(screen.getByTestId('step3-gate-notice')).toBeTruthy());
-    fireEvent.change(screen.getByTestId('step3-gate-reason'), { target: { value: ' 미라는 이번 화에 뒷모습만 나옵니다 ' } });
+    fireEvent.change(screen.getByTestId('step3-gate-reason'), { target: { value: ' Mira is only seen from behind in this episode ' } });
     fireEvent.click(screen.getByTestId('step3-gate-start'));
     await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(2));
-    expect(mockSubmitJob.mock.calls[1]).toEqual([{ reason: '미라는 이번 화에 뒷모습만 나옵니다', ids: ['C_MIRA'] }]);
+    expect(mockSubmitJob.mock.calls[1]).toEqual([{ reason: 'Mira is only seen from behind in this episode', ids: ['C_MIRA'] }]);
     await waitFor(() => expect(screen.queryByTestId('step3-gate-notice')).toBeNull());
   });
 
@@ -1321,7 +1321,7 @@ describe('DirectionSection, E-04b character approval check', () => {
     renderSection();
     fireEvent.click(screen.getByText(t('rc3_direction_run')));
     await waitFor(() => expect(screen.getByTestId('step3-gate-notice')).toBeTruthy());
-    fireEvent.change(screen.getByTestId('step3-gate-reason'), { target: { value: '미라는 이번 화에 뒷모습만 나옵니다' } });
+    fireEvent.change(screen.getByTestId('step3-gate-reason'), { target: { value: 'Mira is only seen from behind in this episode' } });
     fireEvent.click(screen.getByTestId('step3-gate-start'));
     await waitFor(() => expect(screen.getByText(t('rc3_step3_gate_override_forbidden'))).toBeTruthy());
     expect(screen.getByTestId('step3-gate-notice')).toBeTruthy(); // the list stays on screen
