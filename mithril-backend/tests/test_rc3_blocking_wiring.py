@@ -41,8 +41,31 @@ from tests.test_rc3_staging_schema_budget import FULL
 PROMPT = "rc3_blocking_prompt_enabled"
 SCENE_IDS = ("S02_MEETING", "S03_WARNING")
 REPLIES = {"S02_MEETING": [s.ref_s02()], "S03_WARNING": [s.ref_s03()]}
-# The BLOCKING text of 3153c3bf, byte for byte (SHA-256 of RC3_BLOCKING_TEXT there and here).
+# The BLOCKING text of 3153c3bf, byte for byte (SHA-256 of RC3_BLOCKING_TEXT there, and here up to v4.2-b1).
 ORIGINAL_TEXT_SHA256 = "2b6ddf744a828c170c3ae84911b723e8c831425b7a1b47ff346b7e83a3826705"
+# SC-2b (v4.2-b2, docs/audit/sc2b-2026-12-03, ANALYSIS-P1.md section 5): the two lines of 3153c3bf replaced, word for word.
+B1_LINES = {
+    "- In the frame:": "- In the frame: only who is present, or arrives in this shot, and can be seen from the camera; nobody behind a "
+                       "closed door. The character the camera faces (toward) is always in in_frame.",
+    "- Faces:": "- Faces: when a shot has faces_seen, each of those characters who is in the scene is in in_frame and their face "
+                "can be seen. A character in the foreground who faces the same person or thing the camera faces is seen from "
+                "behind. A strong reaction (reacts_to) is seen in that shot or in the next one; when the framing cannot show "
+                "it, keep the reaction and let the next shot show that face. Never leave a reaction out because it cannot be "
+                "seen.",
+}
+B2_LINES = {
+    "- In the frame:": "- In the frame: everyone present whom the camera can see, also from behind, at the side or in part, and "
+                       "whoever arrives in this shot; nobody behind a closed door. The character the camera faces (toward) is "
+                       "always in in_frame.",
+    "- Faces:": "- Faces: faces_seen names the faces this shot must show; it is not the list of who is in the shot. Each of "
+                "those characters who is in the scene is in in_frame with their face visible, so never put one of them in the "
+                "foreground facing what the camera faces (that is a back view). Everyone else present who acts in the shot or "
+                "witnesses its high-salience event stays in in_frame with a performance, seen from behind, at the side or in "
+                "part; never take someone out of in_frame or performances to meet faces_seen. A reaction to a high-salience "
+                "event is written in that event's shot; when the face cannot be seen there, the next shot also shows that "
+                "face. Never leave a reaction out because it cannot be seen.",
+}
+B2_TEXT_SHA256 = "475c1e8f809287def7774f5b3edf3031b1c89543219595172cf9e6e8b87ac2d0"
 FLAGS = list(itertools.product([False, True], repeat=8))
 # prompts.lock.json on the base 86179f24a (review SC2-R-L3: compared entry by entry, so a later template elsewhere does
 # not fail this test).
@@ -58,16 +81,33 @@ def readers(monkeypatch):
 # --- the prompt ---------------------------------------------------------------------------------------------------------
 
 
-def test_the_rules_are_3153c3bf_s_text_unchanged():
-    assert hashlib.sha256(sp.RC3_BLOCKING_TEXT.encode("utf-8")).hexdigest() == ORIGINAL_TEXT_SHA256
+def test_the_rules_are_3153c3bf_s_text_with_only_the_in_the_frame_and_faces_lines_replaced():
+    """SC-2b: putting the two b1 lines back gives 3153c3bf's text byte for byte; every other line is unchanged."""
+    lines = sp.RC3_BLOCKING_TEXT.split("\n")
+    for start, line in B2_LINES.items():
+        assert [x for x in lines if x.startswith(start)] == [line]
+    restored = "\n".join(next((B1_LINES[k] for k in B1_LINES if x.startswith(k)), x) for x in lines)
+    assert hashlib.sha256(restored.encode("utf-8")).hexdigest() == ORIGINAL_TEXT_SHA256
+    assert hashlib.sha256(sp.RC3_BLOCKING_TEXT.encode("utf-8")).hexdigest() == B2_TEXT_SHA256
+    assert sum(a != b for a, b in zip(lines, restored.split("\n"), strict=True)) == 2
+
+
+def test_the_b2_lines_keep_faces_seen_a_minimum_and_never_a_cast_list():
+    """SC-2b: what P1 lost (people outside faces_seen trimmed from the frame) is said against, in the rules' own words."""
+    text = sp.RC3_BLOCKING_TEXT
+    assert "only who is present" not in text  # the b1 wording that read as a cast list
+    assert "it is not the list of who is in the shot" in text
+    assert "never take someone out of in_frame or performances to meet faces_seen" in text
+    assert "also from behind, at the side or in part" in text
+    assert "(that is a back view)" in text and "the next shot also shows that face" in text
 
 
 def test_the_rules_are_appended_to_every_v4_template_and_change_nothing_else():
     assert len(sp.BLOCKING_STAGING_PROMPTS) == len(sp.CONSTRAINED_V4_STAGING_PROMPTS) == 20
     for base in sp.CONSTRAINED_V4_STAGING_PROMPTS.values():
         variant = sp.BLOCKING_STAGING_PROMPTS[base.id]
-        assert (variant.id, variant.version, variant.model) == (f"{base.id}_blocking", f"{base.version}-b1", base.model)
-        assert variant.version == "v4.2-b1"  # the base's version, then the rules' own (review SC2-R-L4)
+        assert (variant.id, variant.version, variant.model) == (f"{base.id}_blocking", f"{base.version}-b2", base.model)
+        assert variant.version == "v4.2-b2"  # the base's version, then the rules' own (review SC2-R-L4; SC-2b: b2)
         assert variant.render() == base.render() + "\n\n" + sp.RC3_BLOCKING_TEXT
         assert variant.content_hash != base.content_hash
     assert {x.id for x in sp.BLOCKING_STAGING_PROMPTS.values()} <= {x.id for x in ALL_PROMPT_TEMPLATES}
@@ -76,7 +116,7 @@ def test_the_rules_are_appended_to_every_v4_template_and_change_nothing_else():
 def test_the_lock_adds_the_twenty_entries_each_after_its_v4_template_and_moves_no_entry_of_the_base():
     """Every entry of the base lock is as it was and in the same order; the twenty new ones each follow their v4 entry."""
     text = (Path(__file__).resolve().parents[1] / "prompts.lock.json").read_text(encoding="utf-8")
-    block = re.compile(r'  "(?P<id>[a-z0-9_]+_constrained_v4)_blocking": \{\n    "hash": "[0-9a-f]{12}",\n    "version": "v4\.2-b1"\n  \},\n')
+    block = re.compile(r'  "(?P<id>[a-z0-9_]+_constrained_v4)_blocking": \{\n    "hash": "[0-9a-f]{12}",\n    "version": "v4\.2-b2"\n  \},\n')
     found = block.findall(text)
     assert sorted(found) == sorted(x.id for x in sp.CONSTRAINED_V4_STAGING_PROMPTS.values())
     for base_id in found:  # each right after its v4 entry
@@ -113,7 +153,10 @@ def test_the_rules_use_the_reply_s_own_words_and_invent_no_field():
     for verb in ("turn", "stand", "move", "enter", "cross", "exit", "open", "hug", "push", "hand_over", "reblock"):
         assert verb in event["verb"]["enum"] and verb in text, verb
     assert {"to", "target"} <= set(event) and {"in_frame", "camera"} <= set(shot)
-    assert all(word in text for word in ("reacts_to", "in_frame", "toward", "faces_seen", "initial_state", "room_context"))
+    assert all(word in text for word in ("in_frame", "performances", "toward", "faces_seen", "initial_state", "room_context"))
+    # SC-2b: ANALYSIS-P1.md section 5's b2 Faces line, taken word for word, no longer names reacts_to (b1 did); recorded
+    # as SC2B-D1 in docs/audit/sc2b-2026-12-03/05-deferred.md, not changed here.
+    assert "reacts_to" not in text
     assert "Never leave a reaction out" in text and "Never invent a distance" in text
 
 
@@ -531,7 +574,7 @@ async def test_on_each_request_is_the_off_request_with_the_rules_and_the_faces_a
         assert after["schema"] == before["schema"] and after["model"] == before["model"]
         assert after["system"] == before["system"] + "\n\n" + sp.RC3_BLOCKING_TEXT
         assert {**after["options"], "meta": None} == {**before["options"], "meta": None}
-        assert after["options"]["meta"] == {**before["options"]["meta"], "prompt_version": "v4.2-b1"}
+        assert after["options"]["meta"] == {**before["options"]["meta"], "prompt_version": "v4.2-b2"}
         wanted = json.loads(before["user"])
         for x in wanted["shots"]:
             if takes.get(x["shot_id"]):
