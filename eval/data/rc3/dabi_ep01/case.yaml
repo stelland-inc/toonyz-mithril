@@ -1,0 +1,90 @@
+case_id: dabi_ep01
+genre: modern-romance
+media_type: webnovel
+draft: false
+labeled_by: rafi
+checked_by: rafi
+consent:
+  client_agreed: true
+  by: null
+  date: '2026-12-03'
+provider: gemini
+paragraph_split: blank
+exported_from:
+  project: S2hur1eAOMip74tBqaKt
+  run: e8b26fc7-b7eb-44ca-8a40-d07bd102659e
+brief:
+  purpose: trailer
+  target_duration_sec: 60
+  allow_voiceover: false
+contract:
+  required_moments:
+  - id: M1
+    source_refs:
+    - P0026
+    - P0030
+    - P0034
+    description: 승준이 다비를 부잣집 골목에 바래다주고, 다비가 자신은 부자가 아니라 얹혀사는 처지라고 해명하는 장면
+  - id: M2
+    source_refs:
+    - P0056
+    - P0066
+    - P0067
+    - P0075
+    - P0077
+    description: 승준이 다비의 엉뚱한 행동에 크게 웃은 뒤 돈을 돌려주며 다음 데이트를 제안하고 안아주는 장면
+  - id: M3
+    source_refs:
+    - P0082
+    - P0085
+    - P0087
+    - P0088
+    - P0093
+    - P0096
+    description: 모자와 후드를 쓴 이준이 나타나 다비를 끌어안고 다비의 애인 행세를 하며 위협적인 말을 건네는 장면
+  locked_lines:
+  - text: 자기, 나 돌아왔어.
+    speaker_id: C_IJUN_PRESENT
+    speaker: 이준
+    source_ref: P0088
+  - text: 정답, 그냥 애인 사이로 마무리 짓자. 더 험한 꼴 보여주고 싶지 않으면.
+    speaker_id: C_IJUN_PRESENT
+    speaker: 이준
+    source_ref: P0096
+  - text: 이렇게 하죠. 이 돈 다음 데이트 때 쓰는 걸로. 어때요?
+    speaker_id: C_SEUNGJUN_PRESENT
+    speaker: 승준
+    source_ref: P0067
+  dialogue_policy: null
+answer_key:
+  questions:
+  - id: Q1
+    q: 승준은 왜 다비가 부잣집 동네에 사는 것을 보고 비아냥거렸는가?
+    a: 다비의 검소하고 털털한 모습이 부잣집 딸임을 숨기기 위한 내숭이자 사기처럼 느껴져 자존심이 상했기 때문이다.
+    source_refs:
+    - P0030
+    - P0031
+    - P0032
+  - id: Q2
+    q: 다비가 뒤쫓아온 승준에게 당황하며 돈을 내민 이유는 무엇인가?
+    a: 승준이 데이트 비용을 청구하려고 쫓아온 것으로 오해했기 때문이다.
+    source_refs:
+    - P0050
+    - P0052
+    - P0054
+    - P0055
+  - id: Q4
+    q: 승준이 다비에게 다음 데이트를 제안하며 호감을 표현한 이유는 무엇인가?
+    a: 데이트 비용을 정산하겠다며 순수하게 돈을 건네는 다비의 솔직하고 독특한 모습에 흥미와 호감을 느꼈기 때문이다.
+    source_refs:
+    - P0052
+    - P0055
+    - P0056
+    - P0057
+    - P0067
+    - P0077
+  ending_ref: P0097
+  must_not:
+  - 이준이 다비의 진짜 현재 연인이고 둘이 반갑게 재회하는 것처럼 다정하게 묘사해서는 안 된다.
+  - 다비와 이준이 실제로 사이좋은 진짜 연인 사이인 것처럼 묘사해서는 안 된다.
+  characters: []
