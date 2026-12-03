@@ -2,38 +2,52 @@
 
 import logging
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.api.deps import AdminUser, AuthenticatedUser
+from app.api.video_key_access import has_project_access
 from app.services.credits import get_credit_cost, get_credits_service, get_text_cost
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/credits", tags=["credits"])
 
+# Phase 0 P0-4k (SR-34): the most tokens one reported call may carry, per count. Five times the largest context window
+# priced here (2M), so no real call reaches it; it bounds one row at a few hundred dollars, booked to the caller.
+MAX_REPORTED_TOKENS = 10_000_000
+# A job type or provider name as the callers send them; each becomes a key of the global stats (``stages.{job_type}``,
+# ``providers.{provider_id}``), so no dot, slash or other path character.
+_LABEL = r"^[A-Za-z0-9_-]{1,64}$"
+# The largest grant or correction one admin action may make, in USD.
+MAX_GRANT_USD = 10_000.0
+
 
 class RecordCreditRequest(BaseModel):
-    model: str = ""
-    input_tokens: int = 0
-    output_tokens: int = 0
+    """Phase 0 P0-4k (SR-34): every count is a whole number from 0 to ``MAX_REPORTED_TOKENS``, so the cost computed from
+    them is never negative (a negative count booked a negative cost, which raised the caller's own balance)."""
+
+    model: str = Field(default="", max_length=128)
+    input_tokens: int = Field(default=0, ge=0, le=MAX_REPORTED_TOKENS)
+    output_tokens: int = Field(default=0, ge=0, le=MAX_REPORTED_TOKENS)
     # Gemini ``thoughtsTokenCount``: billed at the output rate, not in output_tokens.
-    thinking_tokens: int = 0
-    job_type: str
-    provider_id: str = "gemini"
-    project_id: str | None = None
+    thinking_tokens: int = Field(default=0, ge=0, le=MAX_REPORTED_TOKENS)
+    job_type: str = Field(pattern=_LABEL)
+    provider_id: str = Field(default="gemini", pattern=_LABEL)
+    project_id: str | None = Field(default=None, max_length=128)
     # "text" (default, token-based via get_text_cost) or "image" (flat
     # per-image cost via get_credit_cost, same table the job-queue image
     # handlers use) — direct synchronous image routes have no token usage.
-    cost_kind: str = "text"
+    cost_kind: Literal["text", "image"] = "text"
 
 
 class GrantRequest(BaseModel):
     user_id: str = Field(min_length=1)
-    # May be negative (a correction); zero would be a no-op row, so it is refused.
-    amount_usd: float
+    # May be negative (a correction); zero would be a no-op row, so it is refused. Phase 0 P0-4k (SR-34): a finite
+    # number within MAX_GRANT_USD either way (a not-a-number grant would leave the balance not a number).
+    amount_usd: float = Field(ge=-MAX_GRANT_USD, le=MAX_GRANT_USD, allow_inf_nan=False)
     note: str = ""
 
 
@@ -306,16 +320,24 @@ async def get_usage_breakdown(
 
 @router.post("/record")
 async def record_direct_credit(body: RecordCreditRequest, user: AuthenticatedUser) -> dict:
-    """Record cost for a direct (non-orchestrated) Gemini call reported by the frontend."""
+    """Record cost for a direct (non-orchestrated) Gemini call reported by the frontend.
+
+    Phase 0 P0-4k (SR-34): the counts are bounded and non-negative (``RecordCreditRequest``), and the service refuses a
+    negative or non-finite cost whoever calls it. The row is always the caller's. It names the request's project only
+    when the caller may use it (``require_project_access``'s rule: its owner, or an admin by ``mithrilUsers``); any
+    other project, missing or malformed, is booked as ``unknown``, the same as no project. The cost is never dropped,
+    so naming a project one may not use never avoids a charge, and the answer is the same whatever the project is.
+    """
     cost = (
         get_credit_cost(body.job_type, body.provider_id)
         if body.cost_kind == "image"
         else get_text_cost(body.model, body.input_tokens, body.output_tokens, body.thinking_tokens)
     )
+    project_id = body.project_id if body.project_id and await has_project_access(body.project_id, user) else "unknown"
     credits_service = get_credits_service()
     await credits_service.record_credit(
         user_id=user.uid,
-        project_id=body.project_id or "unknown",
+        project_id=project_id,
         job_id=f"direct-{uuid.uuid4()}",
         job_type=body.job_type,
         provider_id=body.provider_id,
