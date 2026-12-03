@@ -776,3 +776,38 @@ def test_ac_e04_1_is_stated_where_the_switch_is_set_and_registered():
     register = (backend.parent / "intent" / "rc3-step3-foundation" / "activation-register.md").read_text(encoding="utf-8")
     assert "| `rc3_step3_planning_enabled` (E-04a, S3-206; CD-61) |" in register
     assert "| AC-E04-1 | **E-04b exists**" in register
+
+
+# --- added after fix-pass mutants F02, F11, F19 survived ---------------------------------------------------------------
+
+
+def test_a_state_applied_by_id_is_never_a_change_during_the_scene():
+    """F02: only a state that applies by the scene's own paragraphs is a change; one applied by an ID is that ID's."""
+    built = package()
+    key = built["lookup"]["C_HAYUN"]["recordKey"]
+    age = built["lookup"]["C_HAYUN"]["stateKey"]
+    built["entries"][key]["states"]["st_coat"] = {"kind": "outfit", "label": {"en": "coat"}, "ageCategory": None,
+                                                  "modifies": age, "appliesTo": "ids", "sheet": None}
+    next(m for m in built["scenes"]["E4_S1"]["cast"] if m["recordKey"] == key)["states"].append("st_coat")
+    assert P.changes_in_scene(built, "C_HAYUN", "E4_S1") == []
+    assert P.outfit_of(built, "C_HAYUN", "E4_S1")[2] == []
+
+
+def test_a_visibility_rule_of_the_scene_hides_the_face_words_without_a_source_constraint():
+    """F11: the scene's visibility rules count, as in C-06."""
+    built = package()
+    key = built["lookup"]["C_HAYUN"]["recordKey"]
+    built["entries"][key]["facts"]["shared.eyes"] = {"en": "dark brown"}
+    assert "eyes dark brown" in json.dumps(P.storyboard_block(built, {"scenes": [w.E4_S1]})[0])
+    next(m for m in built["scenes"]["E4_S1"]["cast"] if m["recordKey"] == key)["visibility"] = ["vis_face"]
+    block, _ = P.storyboard_block(built, {"scenes": [w.E4_S1]})
+    assert "eyes" not in json.dumps(block) and "hair black" in json.dumps(block)
+
+
+def test_a_look_with_one_fact_not_in_english_is_not_sent_at_all():
+    """F19: C-06's rule: a look is all in English or not sent (never a look with a fact silently missing)."""
+    built = package()
+    built["entries"][built["lookup"]["C_HAYUN"]["recordKey"]]["facts"]["shared.eyes"] = {"ko": "갈색 눈"}
+    block, part = P.storyboard_block(built, {"scenes": [w.E4_S1]})
+    assert [p["ids"] for p in block["scenes"][0]["people"]] == [["C_MIRA"]]
+    assert {"scene": "E4_S1", "id": "C_HAYUN", "reason": P.NO_LANGUAGE} in part["leftOut"]
