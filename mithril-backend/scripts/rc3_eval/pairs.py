@@ -16,7 +16,15 @@ each. Without them no cross-version pair is drawn, and the output says so.
 verdicts" saves ``verdicts-batch-<n>.json`` with the page's token. It refuses a case or a script that changed since
 the runs were scored. The page holds no run IDs, scores, versions, dates or pair kind and band.
 
-The import, grading and agreement subcommands come in later steps of the plan.
+    python -m scripts.rc3_eval.pairs import verdicts-batch-1.json --pd <label>
+
+``import`` (B4, S2) checks the file against ``pairs.json`` and adds choice, tags, PD label and protocol digest per
+verdict to ``study/verdicts.json``; notes are merged into ``.rc3_eval/notes/`` only, because they may quote text. A
+later sitting's file may repeat earlier verdicts: unchanged ones are skipped, changed ones refused. It refuses a
+protocol that isn't committed or has changed, a file not from the page as drawn now, unknown or repeated pair IDs,
+a PD label not in the protocol's ``agreed_with``, and a second PD under the same protocol.
+
+The grading and agreement subcommands come in later steps of the plan.
 
 No ``app`` imports at module level (``page`` imports them after the sandbox is prepared).
 """
@@ -39,6 +47,9 @@ from scripts.rc3_eval import objective as objective_mod
 from scripts.rc3_eval import report, stats, study
 
 PAIRS_PATH = study.STUDY_DIR / "pairs.json"
+VERDICTS_PATH = study.STUDY_DIR / "verdicts.json"
+NOTES_DIR = Path(__file__).resolve().parents[2] / ".rc3_eval" / "notes"
+CHOICES = ("a", "b", "none")
 PAGES_DIR = Path(__file__).resolve().parents[2] / ".rc3_eval" / "pairs"
 Band = Literal["small", "medium", "large"]
 BANDS: tuple[Band, ...] = ("small", "medium", "large")
@@ -284,6 +295,131 @@ def cmd_draw(args: argparse.Namespace) -> None:
     _say(f"wrote {len(new)} pairs to {PAIRS_PATH} over {len({p['case_id'] for p in new})} cases; bands {by_band}")
 
 
+# --- import (B4, S2) ---------------------------------------------------------------------------------------------
+
+
+def check_verdicts(
+    data: Any,
+    pairs_file: dict[str, Any],
+    tags: tuple[str, ...],
+    judged: dict[str, dict[str, Any]],
+) -> tuple[list[dict[str, Any]], int, dict[str, str]]:
+    """Read one downloaded file against ``pairs.json``. Nothing is written.
+
+    ``judged`` maps pair IDs to verdicts already imported under the current protocol. The page downloads every pair
+    chosen so far, so a later sitting's file repeats earlier ones: a pair recorded with the same choice and tags is
+    skipped, and one whose choice or tags changed since is refused (the engineer decides). Returns the new records
+    (no notes), how many were already in, and every non-empty note in the file by pair ID. ``ValueError`` says what
+    is wrong.
+    """
+    if not isinstance(data, dict) or not isinstance(data.get("verdicts"), list) or not isinstance(data.get("batch"), int):
+        raise ValueError("not a verdicts file from the comparison page")
+    batch = data["batch"]
+    drawn = [p for p in pairs_file.get("pairs") or [] if p["batch"] == batch]
+    if not drawn:
+        raise ValueError(f"no pairs drawn for batch {batch}")
+    # The same token the page was written with (page_token, in pairs.json order), so a file from an earlier draw of
+    # this batch, or from another protocol, is refused (B3, S2).
+    if data.get("page") != page_token(pairs_file.get("protocol_digest") or "", batch, drawn):
+        raise ValueError(f"the file is not from the page of batch {batch} as drawn now (an earlier draw, or another "
+                         "protocol)")
+    batch_pairs = {p["id"]: p for p in drawn}
+    new: list[dict[str, Any]] = []
+    notes: dict[str, str] = {}
+    already = 0
+    changed: list[str] = []
+    seen: set[str] = set()
+    for v in data["verdicts"]:
+        pid = v.get("pair_id") if isinstance(v, dict) else None
+        if pid not in batch_pairs:
+            raise ValueError(f"unknown pair {pid!r} for batch {batch}")
+        if pid in seen:
+            raise ValueError(f"pair {pid} appears twice in the file")
+        seen.add(pid)
+        if v.get("choice") not in CHOICES:
+            raise ValueError(f"pair {pid}: choice must be one of {', '.join(CHOICES)}")
+        chosen_tags = v.get("tags") or []
+        if not isinstance(chosen_tags, list) or any(t not in tags for t in chosen_tags):
+            raise ValueError(f"pair {pid}: unknown reason tag")
+        note = str(v.get("note") or "")
+        if note:
+            notes[pid] = note
+        record_tags = sorted(set(chosen_tags))
+        if pid in judged:
+            if judged[pid]["choice"] != v["choice"] or sorted(judged[pid].get("tags") or []) != record_tags:
+                changed.append(pid)
+            else:
+                already += 1
+            continue
+        runs = batch_pairs[pid]["runs"]  # A is the left side, runs[0] (B2)
+        winner = {"a": runs[0]["run_id"], "b": runs[1]["run_id"], "none": None}[v["choice"]]
+        new.append({"pair_id": pid, "batch": batch, "choice": v["choice"], "chosen_run": winner, "tags": record_tags})
+    if changed:
+        raise ValueError(
+            f"choice or tags changed since they were imported for {', '.join(changed)}; nothing imported. "
+            "Decide with the PD which stands, then fix the file"
+        )
+    if not new and not already:
+        raise ValueError("the file holds no verdicts")
+    return new, already, notes
+
+
+def load_verdicts(path: Path | None = None) -> dict[str, Any]:
+    path = path or VERDICTS_PATH
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"verdicts": []}
+
+
+def cmd_import(args: argparse.Namespace) -> None:
+    from app.core.rc3_corrections import CATEGORIES
+
+    loaded = study.load_protocol()
+    committed, why = study.protocol_committed(loaded)
+    if not committed:
+        raise SystemExit(f"refusing to import: the protocol {why} (S2)")
+    if args.pd not in loaded.protocol.agreed_with:
+        raise SystemExit(
+            f"refusing to import: PD label {args.pd!r} is not in the protocol's agreed_with "
+            f"({', '.join(loaded.protocol.agreed_with)}) (S12)"
+        )
+    pairs_file = load_pairs()
+    if pairs_file.get("protocol_digest") != loaded.digest:
+        raise SystemExit("refusing to import: pairs.json was drawn under another protocol (S2)")
+    # Each verdict carries its protocol digest. Verdicts under an earlier protocol stay in the file and are never
+    # reused (F1); only those under this one count as already judged.
+    file = load_verdicts(VERDICTS_PATH)
+    current = [v for v in file["verdicts"] if v.get("protocol_digest") == loaded.digest]
+    others = sorted({v["pd"] for v in current} - {args.pd})
+    if others:
+        raise SystemExit(
+            f"refusing to import: verdicts under this protocol are from PD {', '.join(others)}, not {args.pd!r}; "
+            "a second PD is a new protocol version (S12)"
+        )
+    try:
+        data = json.loads(Path(args.file).read_text(encoding="utf-8"))
+        new, already, notes = check_verdicts(
+            data, pairs_file, CATEGORIES, {v["pair_id"]: v for v in current}
+        )
+    except (OSError, json.JSONDecodeError, ValueError) as err:
+        raise SystemExit(f"refusing to import {args.file}: {err}") from None
+    if notes:
+        # Notes may quote client text: never in git. Merged, so a later sitting's file keeps earlier notes.
+        NOTES_DIR.mkdir(parents=True, exist_ok=True)
+        notes_path = NOTES_DIR / f"batch-{data['batch']}-{args.pd}.json"
+        kept = json.loads(notes_path.read_text(encoding="utf-8")) if notes_path.exists() else {}
+        notes_path.write_text(json.dumps({**kept, **notes}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if not new:
+        _say(f"nothing new: all {already} verdicts in the file are already imported")
+        return
+    records = [{**r, "pd": args.pd, "protocol_digest": loaded.digest} for r in new]
+    out = {"verdicts": [*file["verdicts"], *records]}
+    VERDICTS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    VERDICTS_PATH.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    _say(
+        f"imported {len(new)} new verdicts from batch {data['batch']} ({already} already in); "
+        f"{len(current) + len(new)} under this protocol in {VERDICTS_PATH}"
+    )
+
+
 # --- page (B2, B3, S10) ---------------------------------------------------------------------------------------------
 
 
@@ -469,6 +605,10 @@ def main() -> None:
     page.add_argument("--env-file")
     page.add_argument("--backend-url")
     page.set_defaults(func=None)
+    imp = sub.add_parser("import", help="record the verdicts a PD downloaded")
+    imp.add_argument("file")
+    imp.add_argument("--pd", required=True, help="the PD's label from the protocol, not a name")
+    imp.set_defaults(func=cmd_import)
     args = parser.parse_args()
     if args.func is None:
         from scripts import _sandbox

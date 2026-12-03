@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import shutil
 import subprocess
@@ -757,3 +758,126 @@ def test_script_problems_names_missing_and_changed_scripts() -> None:
     problems = pairs.script_problems(wanted, fetched)
     assert len(problems) == 3 and not any(p.startswith("r1") for p in problems)
     assert any("r3" in p and "read back" in p for p in problems)
+
+
+def _pairs_file(digest: str = "d1", run_prefix: str = "r") -> dict:
+    ps = [{"id": f"b1-0{i}", "batch": 1, "runs": [{"run_id": f"{run_prefix}a{i}"}, {"run_id": f"{run_prefix}b{i}"}]}
+          for i in (1, 2)]
+    return {"protocol_digest": digest, "pairs": ps}
+
+
+def _verdicts(pairs_file: dict | None = None, **over) -> dict:
+    """A file in the format the page downloads (``page_html``'s script): batch, page token, verdicts."""
+    pf = pairs_file or _pairs_file()
+    return {"batch": 1, "page": pairs.page_token(pf["protocol_digest"], 1, pf["pairs"]), "verdicts": [
+        {"pair_id": "b1-01", "choice": "b", "tags": ["other", "other"], "note": "n"},
+        {"pair_id": "b1-02", "choice": "none", "tags": [], "note": ""},
+    ], **over}
+
+
+def test_check_verdicts_maps_choice_to_run_and_returns_notes_apart() -> None:
+    new, already, notes = pairs.check_verdicts(_verdicts(), _pairs_file(), ("other",), {})
+    assert [(v["pair_id"], v["chosen_run"], v["tags"]) for v in new] == [("b1-01", "rb1", ["other"]), ("b1-02", None, [])]
+    assert already == 0 and notes == {"b1-01": "n"} and all("note" not in v for v in new)
+
+
+def test_check_verdicts_accepts_the_token_the_page_writes() -> None:
+    pf = _pairs_file()
+    page = pairs.page_html(1, [], ("other",), pairs.page_token(pf["protocol_digest"], 1, pf["pairs"]))
+    token = json.loads(page.split("const DATA = ", 1)[1].split(";\n", 1)[0].replace("<\\/", "</"))["page"]
+    assert pairs.check_verdicts(_verdicts(page=token), pf, ("other",), {})[0]
+
+
+@pytest.mark.parametrize("change, why", [
+    ({"page": "x"}, "not from the page"),
+    ({"verdicts": [{"pair_id": "b9-01", "choice": "a"}]}, "unknown pair"),
+    ({"verdicts": [{"pair_id": "b1-01", "choice": "a"}] * 2}, "twice"),
+    ({"verdicts": [{"pair_id": "b1-01", "choice": "c"}]}, "choice"),
+    ({"verdicts": [{"pair_id": "b1-01", "choice": "a", "tags": ["nope"]}]}, "tag"),
+    ({"verdicts": []}, "no verdicts"),
+    ({"batch": 2}, "no pairs drawn"),
+])
+def test_check_verdicts_refuses(change, why) -> None:
+    with pytest.raises(ValueError, match=why):
+        pairs.check_verdicts(_verdicts(**change), _pairs_file(), ("other",), {})
+
+
+def test_check_verdicts_refuses_a_file_from_an_earlier_draw_or_protocol() -> None:
+    old_draw = _verdicts(_pairs_file(run_prefix="old"))  # same pair IDs, other runs
+    with pytest.raises(ValueError, match="not from the page"):
+        pairs.check_verdicts(old_draw, _pairs_file(), ("other",), {})
+    with pytest.raises(ValueError, match="not from the page"):
+        pairs.check_verdicts(_verdicts(_pairs_file("d0")), _pairs_file(), ("other",), {})
+
+
+def test_check_verdicts_skips_unchanged_and_refuses_changed_earlier_verdicts() -> None:
+    judged = {"b1-01": {"choice": "b", "tags": ["other"]}}
+    new, already, _ = pairs.check_verdicts(_verdicts(), _pairs_file(), ("other",), judged)
+    assert [v["pair_id"] for v in new] == ["b1-02"] and already == 1
+    with pytest.raises(ValueError, match="changed since.*b1-01"):
+        pairs.check_verdicts(_verdicts(), _pairs_file(), ("other",), {"b1-01": {"choice": "a", "tags": ["other"]}})
+
+
+def _import_setup(tmp_path, monkeypatch, committed=(True, ""), digest="d1"):
+    import argparse
+    from types import SimpleNamespace
+
+    holder = {"digest": digest}
+    monkeypatch.setattr(pairs.study, "load_protocol", lambda: SimpleNamespace(
+        digest=holder["digest"], protocol=SimpleNamespace(agreed_with=["pd-1", "pd-2"])))
+    monkeypatch.setattr(pairs.study, "protocol_committed", lambda loaded: committed)
+    monkeypatch.setattr(pairs, "VERDICTS_PATH", tmp_path / "verdicts.json")
+    monkeypatch.setattr(pairs, "NOTES_DIR", tmp_path / "notes")
+    monkeypatch.setattr(pairs, "load_pairs", lambda: _pairs_file(holder["digest"]))
+    f = tmp_path / "v.json"
+
+    def write(**over):
+        f.write_text(json.dumps(_verdicts(_pairs_file(holder["digest"]), **over)), encoding="utf-8")
+
+    write(verdicts=[{"pair_id": "b1-01", "choice": "b", "tags": ["other"], "note": "first"}])
+    return argparse.Namespace(file=str(f), pd="pd-1"), write, holder
+
+
+def test_import_sittings_merge_and_notes_stay_out_of_the_committed_file(tmp_path, monkeypatch) -> None:
+    args, write, _ = _import_setup(tmp_path, monkeypatch)
+    pairs.cmd_import(args)  # sitting 1: one pair
+    write(verdicts=[  # sitting 2: the page downloads everything chosen so far
+        {"pair_id": "b1-01", "choice": "b", "tags": ["other"], "note": "first"},
+        {"pair_id": "b1-02", "choice": "a", "tags": [], "note": "second"},
+    ])
+    pairs.cmd_import(args)
+    saved = json.loads((tmp_path / "verdicts.json").read_text())["verdicts"]
+    assert [(v["pair_id"], v["pd"], v["protocol_digest"]) for v in saved] == [("b1-01", "pd-1", "d1"), ("b1-02", "pd-1", "d1")]
+    assert all("note" not in v for v in saved)
+    assert json.loads((tmp_path / "notes" / "batch-1-pd-1.json").read_text()) == {"b1-01": "first", "b1-02": "second"}
+    pairs.cmd_import(args)  # the same file again: nothing new, nothing duplicated
+    assert len(json.loads((tmp_path / "verdicts.json").read_text())["verdicts"]) == 2
+
+
+def test_import_refuses_labels_and_a_second_pd(tmp_path, monkeypatch) -> None:
+    args, _, _ = _import_setup(tmp_path, monkeypatch)
+    args.pd = "../oops"
+    with pytest.raises(SystemExit, match="agreed_with"):
+        pairs.cmd_import(args)
+    args.pd = "pd-1"
+    pairs.cmd_import(args)
+    args.pd = "pd-2"
+    with pytest.raises(SystemExit, match="second PD"):
+        pairs.cmd_import(args)
+
+
+def test_import_under_a_new_protocol_keeps_old_verdicts_and_never_reuses_them(tmp_path, monkeypatch) -> None:
+    args, write, holder = _import_setup(tmp_path, monkeypatch)
+    pairs.cmd_import(args)
+    holder["digest"] = "d2"  # F1: new protocol, new draw (same pair IDs)
+    write(verdicts=[{"pair_id": "b1-01", "choice": "a", "tags": [], "note": ""}])
+    pairs.cmd_import(args)  # not "changed since": the old verdict belongs to the old protocol
+    saved = json.loads((tmp_path / "verdicts.json").read_text())["verdicts"]
+    assert [(v["choice"], v["protocol_digest"]) for v in saved] == [("b", "d1"), ("a", "d2")]
+
+
+def test_import_refuses_an_uncommitted_protocol(tmp_path, monkeypatch) -> None:
+    args, _, _ = _import_setup(tmp_path, monkeypatch, committed=(False, "has uncommitted changes: protocol.yaml"))
+    with pytest.raises(SystemExit, match="uncommitted"):
+        pairs.cmd_import(args)
+    assert not (tmp_path / "verdicts.json").exists()
