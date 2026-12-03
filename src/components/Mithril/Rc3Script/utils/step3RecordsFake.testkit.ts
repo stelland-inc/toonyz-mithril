@@ -20,6 +20,7 @@
  */
 
 import type {
+  Step3CastScene,
   Step3Fact,
   Step3PageRecord,
   Step3Question,
@@ -118,6 +119,9 @@ export class FakeStep3Store {
   readonly newerRules = new Set<string>();
   /** Writes refused with 403 `not_a_writer` (the server's writers list, K-2). */
   notAWriter = false;
+  /** S3-207: what `GET /cast` answers, as the route builds it from the run's script (a refusal when set). */
+  castScenes: Step3CastScene[] = [];
+  castRefusal: { status: number; code: string } | null = null;
   private done = new Map<string, unknown>();
 
   constructor(readonly owner = 'u1') {}
@@ -174,6 +178,11 @@ export class FakeStep3Store {
       if (!url.pathname.startsWith('/api/rc3-step3-records')) throw new Refusal(404, 'unknown');
       const action = url.pathname.replace('/api/rc3-step3-records', '').replace(/^\//, '');
       if (method === 'GET' && action === '') return reply(200, this.list());
+      if (method === 'GET' && action === 'cast') {
+        if (!url.searchParams.get('runId')) throw new Refusal(404, 'run_unknown');
+        if (this.castRefusal) throw new Refusal(this.castRefusal.status, this.castRefusal.code);
+        return reply(200, { scenes: clone(this.castScenes) });
+      }
       if (method !== 'POST') throw new Refusal(404, 'unknown');
       if (this.notAWriter) throw new Refusal(403, 'not_a_writer');
       const repeated = body?.requestId && this.done.get(body.requestId);

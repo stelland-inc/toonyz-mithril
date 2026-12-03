@@ -101,6 +101,21 @@ export interface Step3RecordList {
   available: Step3Available;
 }
 
+/**
+ * S3-207 (G-03): one scene of a run's script with the records in it, in the order its lines name them, and the versions
+ * (states) its IDs stand for (`GET /rc3-step3-records/cast`). No script ID is in it.
+ */
+export interface Step3CastScene {
+  sceneId: string;
+  /** The scene's place in the script, from 1. */
+  number: number;
+  cast: Array<{ recordKey: string; stateKeys: string[] }>;
+}
+
+export interface Step3Cast {
+  scenes: Step3CastScene[];
+}
+
 /** The PD's own operations (the backend's `PAGE_OPERATIONS`). */
 export type Step3Op =
   | { op: 'design'; where: string; text: Step3Text }
@@ -147,6 +162,11 @@ export function newRequestId(random: () => string = () => crypto.randomUUID()): 
 
 export function listStep3Records(projectId: string): Promise<Step3RecordList> {
   return call<Step3RecordList>(`?projectId=${encodeURIComponent(projectId)}`);
+}
+
+/** S3-207: which records share which scenes of the run's script. Read only. */
+export function readStep3Cast(projectId: string, runId: string): Promise<Step3Cast> {
+  return call<Step3Cast>(`/cast?projectId=${encodeURIComponent(projectId)}&runId=${encodeURIComponent(runId)}`);
 }
 
 export function changeStep3Record(

@@ -195,7 +195,7 @@ def test_the_routes_are_mounted_behind_the_rc3_gate():
     paths = {(r.path, tuple(sorted(r.methods))) for r in route.router.routes}
     assert paths == {("/rc3-step3-records", ("GET",)), ("/rc3-step3-records/record", ("GET",)),
                      ("/rc3-step3-records/change", ("POST",)), ("/rc3-step3-records/approve", ("POST",)),
-                     ("/rc3-step3-records/answer", ("POST",))}
+                     ("/rc3-step3-records/answer", ("POST",)), ("/rc3-step3-records/cast", ("GET",))}
 
 
 # --- Question C and who may ---------------------------------------------------------------------------------------

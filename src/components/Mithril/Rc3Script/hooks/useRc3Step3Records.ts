@@ -52,6 +52,8 @@ export interface UseRc3Step3Records {
   failure: { target: string; why: Step3Failure } | null;
   /** The record (or question ID) an action is running for. */
   busy: string | null;
+  /** How many approvals and answers were taken on this page (S3-207: the cast is read again after each). */
+  decided: number;
   reload: () => Promise<void>;
   change: (record: Step3PageRecord, ops: Step3Op[], reason: string) => Promise<boolean>;
   approve: (record: Step3PageRecord, named: string[]) => Promise<boolean>;
@@ -69,6 +71,7 @@ export function useRc3Step3Records(projectId: string | null, enabled: boolean): 
   const [readFailure, setReadFailure] = useState<Step3Failure | null>(null);
   const [failure, setFailure] = useState<UseRc3Step3Records['failure']>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [decided, setDecided] = useState(0);
   const project = enabled ? projectId : null;
   const current = useRef(project);
   current.current = project;
@@ -92,6 +95,7 @@ export function useRc3Step3Records(projectId: string | null, enabled: boolean): 
     setList(null);
     setFailure(null);
     setReadFailure(null);
+    setDecided(0);
     if (project) void reload();
   }, [project, reload]);
 
@@ -125,16 +129,22 @@ export function useRc3Step3Records(projectId: string | null, enabled: boolean): 
       act(record.recordKey, () => changeStep3Record(project as string, record, ops, reason)),
     [act, project]
   );
+  // A decision that was taken (an approval or an answer) is counted, so what depends on the links is read again.
+  const counted = useCallback(async (done: Promise<boolean>) => {
+    const ok = await done;
+    if (ok) setDecided((n) => n + 1);
+    return ok;
+  }, []);
   const approve = useCallback(
     (record: Step3PageRecord, named: string[]) =>
-      act(record.recordKey, () => approveStep3Record(project as string, record, named, REASONS.approve)),
-    [act, project]
+      counted(act(record.recordKey, () => approveStep3Record(project as string, record, named, REASONS.approve))),
+    [act, counted, project]
   );
   const answer = useCallback(
     (questionId: string, reply: Step3Reply) =>
-      act(questionId, () => answerStep3Question(project as string, [questionId], reply)),
-    [act, project]
+      counted(act(questionId, () => answerStep3Question(project as string, [questionId], reply))),
+    [act, counted, project]
   );
 
-  return { list, loading, readFailure, failure, busy, reload, change, approve, answer };
+  return { list, loading, readFailure, failure, busy, decided, reload, change, approve, answer };
 }

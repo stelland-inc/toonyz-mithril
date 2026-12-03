@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Loader2, UserRound } from 'lucide-react';
 
 import { Button } from '@/features/studio/StudioButton';
@@ -61,7 +61,7 @@ export const FIELD_KEYS: Record<FactRow['field'], TranslationKey> = {
   accessories: 'rc3_s3rec_field_accessories',
 };
 
-const READINESS: Record<Readiness, { key: TranslationKey; tone: StatusTone }> = {
+export const READINESS: Record<Readiness, { key: TranslationKey; tone: StatusTone }> = {
   needsInformation: { key: 'rc3_s3rec_ready_needs', tone: 'blocked' },
   toReview: { key: 'rc3_s3rec_ready_review', tone: 'running' },
   ready: { key: 'rc3_s3rec_ready_ready', tone: 'ready' },
@@ -78,7 +78,7 @@ export const FAILURE_KEYS: Record<Step3Failure, TranslationKey> = {
   failed: 'rc3_s3rec_fail_failed',
 };
 
-const ORIGIN_TONE: Record<RowKind, string> = {
+export const ORIGIN_TONE: Record<RowKind, string> = {
   stated: 'border-status-completed/30 text-status-completed',
   design: 'border-brand-strong/30 text-brand-strong',
   suggestion: 'border-status-draft/40 text-status-draft',
@@ -284,12 +284,12 @@ function ListAdder({
   );
 }
 
-function versionName(view: VersionView, language: string, t: (key: TranslationKey) => string): string {
+export function versionName(view: VersionView, language: string, t: (key: TranslationKey) => string): string {
   const { state } = view;
   return state.ageCategory ? t(stageKey(state.ageCategory)) : textIn(state.label, language) || t('rc3_s3rec_version_unnamed');
 }
 
-function approvalText(view: VersionView, record: Step3PageRecord, t: (key: TranslationKey) => string): string {
+export function approvalText(view: VersionView, record: Step3PageRecord, t: (key: TranslationKey) => string): string {
   if (view.approval === 'approved') return interpolate(t('rc3_s3rec_approved'), { version: record.approvedVersion ?? '' });
   if (view.approval === 'changedSinceApproval') return t('rc3_s3rec_changed');
   return t('rc3_s3rec_not_approved');
@@ -488,7 +488,11 @@ function PersonCard({
   );
 }
 
-export function Step3CharacterRecords({ records }: { records: UseRc3Step3Records }) {
+/**
+ * `cast` (S3-207, G-03): the cast side by side (`Step3CastSideBySide`), drawn above the person cards when there is a
+ * person; the page passes it, so this page draws exactly as before without it.
+ */
+export function Step3CharacterRecords({ records, cast }: { records: UseRc3Step3Records; cast?: ReactNode }) {
   const { t } = useLanguage();
   const { list } = records;
   const people = list ? personViews(list.records) : [];
@@ -537,6 +541,7 @@ export function Step3CharacterRecords({ records }: { records: UseRc3Step3Records
             <p className="px-1 text-xs text-ink-muted">{interpolate(t('rc3_s3rec_unreadable'), { count: unreadable })}</p>
           )}
           {list.more && <p className="px-1 text-xs text-ink-muted">{t('rc3_s3rec_more')}</p>}
+          {people.length > 0 && cast}
           <div className="space-y-4">
             {people.map((person) => (
               <PersonCard
