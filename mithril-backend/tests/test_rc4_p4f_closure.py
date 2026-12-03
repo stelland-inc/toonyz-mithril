@@ -165,11 +165,12 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_clip_generation.py::_speaker_on_screen": (ACTING, None, "in_frame: L-2, E2E 2026-11-18"),
     W + "rc3_lipsync.py::performance_tag": (ACTING, None, "performance"),
     # SC-2c: the presence check reads a staging reply's in_frame and performances; who is there comes from the engine
-    # result stage_scenes passes it (its evaluated states), never from a walk of its own.
+    # result stage_scenes passes it (its evaluated states), never from a walk of its own. The repair's scope (SC2C-R-H1)
+    # compares the first and the repaired reply's in_frame, performances and reacts_to.
     C + "rc3_presence.py::_kept": (ACTING, None, "in_frame and performances of one staged shot"),
-    C + "rc3_presence.py::kept_pairs": (ACTING, None, "in_frame and performances of a staging reply"),
     C + "rc3_presence.py::check": (ACTING, None, "in_frame and performances against the engine result it is given"),
-    C + "rc3_presence.py::lost": (ACTING, None, "in_frame and performances of the first and the repaired reply"),
+    C + "rc3_presence.py::scope_reasons": (ACTING, None, "in_frame, performances and reacts_to of the first and the "
+                                                         "repaired reply"),
     # --- monitoring (S0): F2 is open; these are the documented v1 transitions on stamped graphs ----------------------
     C + "rc3_scene_state.py::_events": (MONITORING, None, "S0"),
     C + "rc3_scene_state.py::_first_kind": (MONITORING, None, "S0"),
@@ -182,6 +183,9 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
                                                              "the v4 path evaluates, repairs, stamps (P4-C-7a)"),
     C + "rc3_staging.py::_ended_by_walk": (ORCHESTRATION, None, "D9: the fact parts the verified walk ended, from the "
                                                                 "engine result's reader.entry (N2-2a)"),
+    # SC-2c: a staged reply's events, counted for a witness's repair instruction and read for the repair's scope (the
+    # reaction it names is an event of that shot); never applied to a state.
+    C + "rc3_presence.py::_events": (ORCHESTRATION, None, "a staged shot's events, for the repair instruction and scope"),
     # SA-P4 P4-D-0: the pure review module; it reads stored scene records, and only the engine evaluates them.
     C + "rc3_state_review.py::_answer_view": (ORCHESTRATION, None, "a record without what an answer may change "
                                                                    "(P4-D-3)"),

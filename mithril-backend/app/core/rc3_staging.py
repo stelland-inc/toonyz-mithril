@@ -260,9 +260,11 @@ async def stage_scenes(
     beats, and the witnesses of a shot where two or more people act). Its findings (``PRESENCE_DROPPED``, at
     most ``rc3_presence.MAX_SENT``) go into the scene's one repair call, after the engine's own violations, so a scene
     never gets a second repair call; a scene whose first reply has neither gets none. The repair is verified as any
-    repair, its ``violations_sent`` naming those shots, and also refused (``REPAIR_UNSUPPORTED_CHANGE``) when it takes a
-    required person out of a shot the first reply had them in (``rc3_presence.lost``). The engine writes no performance
-    and no ``in_frame`` entry. ``stateValidation.repairs.presence`` records what was found and what stays open; it is
+    repair, its ``violations_sent`` naming those shots, and also refused (``REPAIR_UNSUPPORTED_CHANGE``) when it leaves
+    its scope (``rc3_presence.scope_reasons``, SC2C-R-H1): a repair sent presence violations only may only add the named
+    people to their shots (a witness reacting to an event of that shot); any repair made with the check on keeps every
+    person, performance and ``reacts_to`` of the first reply and the camera of every shot no violation names. The engine
+    writes no performance and no ``in_frame`` entry. ``stateValidation.repairs.presence`` records what was found and what stays open; it is
     advice (no review item and no check code). With ``presence`` False nothing here changes.
 
     ``opening_state`` (W0) is the first scene's ``previous_state``: the previous episode's end
@@ -508,8 +510,14 @@ async def stage_scenes(
                         evaluated = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": repaired}, previous,
                                                 enforcement=v4.enforcement, facts=scene_facts, previous_camera=camera)
                         if first_presence is not None:
-                            after = rc3_presence.check(scene, shots, repaired, evaluated)
-                            taken = rc3_presence.lost(reply, after)
+                            # SC2C-R-H1: a repair made with the check on stays within its scope (strict when it was
+                            # sent presence violations only); the repaired reply is judged on its own walk, with the
+                            # first reply's framing for the witness bound.
+                            after = rc3_presence.check(scene, shots, repaired, evaluated, frames=reply)
+                            asked = first_presence["findings"][:rc3_presence.MAX_SENT] if len(sent) > len(brief) else []
+                            taken = rc3_presence.scope_reasons(reply, repaired, asked,
+                                                               {v.get("shot_id") for v in sent if v.get("shot_id")},
+                                                               strict=bool(asked) and not brief)
                             if taken:
                                 verdict = rc3_presence.refused(verdict, taken, sg._scene(reply).get("scene_id"))
                             else:

@@ -2597,7 +2597,7 @@ under both wordings. SC-2c (`work/sc2c-presence-guarantee`, from `141f0312a`) ad
 `app/core/rc3_presence.py` finds a character who acts in a shot (an action or reaction beat of it) or, where two or
 more people act, is there and witnesses it, and who is left out of `in_frame` or performances; the findings
 (`PRESENCE_DROPPED`) ride in the scene's one existing repair call, the repair is verified as any repair and refused
-when it takes a required person out; the engine writes no performance. What stays open is recorded in
+when it leaves its scope (review SC2C-R-H1: a repair sent presence violations only may only add the named people, a witness reacting to an event of that shot, coordinator decision CD-67; any repair keeps every person, performance and `reacts_to` of the first reply and the camera of every shot no violation names); the engine writes no performance. What stays open is recorded in
 `stateValidation.repairs.presence` (advice: no review item, no check code). Off, every staging request and stored record
 is unchanged (`tests/test_rc3_sc2_staging_off_baseline.py`, `tests/test_rc3_sc2c_presence.py`).
 
@@ -2617,8 +2617,8 @@ the owner's paid staging check, stays):
 
 | ID | Condition |
 |---|---|
-| AC-SC2C-1 | **The SC-2c paid check on QA-S1** (packet `docs/audit/sc2c-2026-12-03/06-paid-check-plan.md`, git-ignored) has run on the owner's own yes for that run and is not refuted. The switch is never turned on before it |
+| AC-SC2C-1 | **The SC-2c paid check on QA-S1** (packet `docs/audit/sc2c-2026-12-03/06-paid-check-plan.md`, git-ignored) has run on the owner's own yes for that run and is not refuted. The switch is never turned on before it. That check covers `rc3_step3_planning_enabled` off only; the two switches on together (the `_blocking_step3` templates) need their own check (review SC2C-R-L3) |
 | AC-SC2C-2 | SC-2c independently reviewed, its conditions met, and merged through a gated batch |
 | AC-SC2C-3 | The owner decides whether an open presence check (`repairs.presence.status: review`) blocks approval; today it is advice only |
 | AC-SC2C-4 | The owner accepts the cost: at most one extra staging repair call for a scene nothing else sent to repair (measured on QA-S1: 3 of 17 stored replies, ≈ $0.06 to $0.15 each at P1/V3 prices) |
-| AC-SC2C-5 | The witness rule's stand-in for "high-salience" (two or more people act in the shot, from the script's action and reaction beats) is looked at on a real episode that P6 clears, or the owner accepts it as is; a threat spoken in dialogue alone is not covered |
+| AC-SC2C-5 | The witness rule's stand-in for "high-salience" (two or more people act in the shot, from the script's action and reaction beats) is looked at on a real episode that P6 clears, or the owner accepts it as is; a threat spoken in dialogue alone is not covered. It includes false positives on a crowded scene (review SC2C-R-M1): since the fix pass a witness is required only when the first reply framed them in a neighbouring shot, and at most two per shot |

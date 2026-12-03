@@ -74,10 +74,16 @@ def _result(*states, exit_state=None):
 TRIO = _scene(_beat("B1", "action", A), _beat("B2", "action", A, B), _beat("B3", "reaction", A),
               _beat("B4", "action", C), _beat("B5", "dialogue", B))
 EVERYONE = _state(A, B, C)
+WIDE = _shot("SH0", [A, B, C])  # a shot before that frames everyone (the witness bound reads the neighbours)
 
 
 def _pairs(checked):
     return [(f["shot"], f["entity"], f["reason"], tuple(f["missing"])) for f in checked["findings"]]
+
+
+def _with_wide(*shots):
+    """The direction's and the reply's shots with ``WIDE`` first, and its walk state."""
+    return [_dir("SH0", "B5"), *shots]
 
 
 def test_an_actor_of_an_action_or_reaction_beat_is_required_whatever_the_walk_says():
@@ -94,16 +100,48 @@ def test_a_speaker_alone_is_never_required_a_voice_can_be_off_screen():
 
 def test_a_shot_where_one_person_acts_needs_nobody_else():
     """QS-E1S05's close shots: one person's action or reaction; the others present may be off screen."""
-    found = pr.check(TRIO, [_dir("SH1", "B1"), _dir("SH2", "B4")], _reply(_shot("SH1", [A]), _shot("SH2", [C])),
-                     _result(EVERYONE, EVERYONE))
+    found = pr.check(TRIO, _with_wide(_dir("SH1", "B1"), _dir("SH2", "B4")),
+                     _reply(WIDE, _shot("SH1", [A]), _shot("SH2", [C])), _result(EVERYONE, EVERYONE, EVERYONE))
     assert found["findings"] == []
 
 
-def test_where_two_people_act_everyone_else_there_witnesses():
-    found = pr.check(TRIO, [_dir("SH1", "B2")], _reply(_shot("SH1", [A, B])), _result(EVERYONE))
+def test_where_two_people_act_everyone_else_there_and_framed_nearby_witnesses():
+    found = pr.check(TRIO, _with_wide(_dir("SH1", "B2")), _reply(WIDE, _shot("SH1", [A, B])), _result(EVERYONE, EVERYONE))
     assert [(f["shot"], f["entity"], f["reason"], f["actors"]) for f in found["findings"]] == [("SH1", C, "witness", [A, B])]
-    two_beats = pr.check(TRIO, [_dir("SH1", "B3", "B4")], _reply(_shot("SH1", [A, C])), _result(EVERYONE))
+    two_beats = pr.check(TRIO, _with_wide(_dir("SH1", "B3", "B4")), _reply(WIDE, _shot("SH1", [A, C])),
+                         _result(EVERYONE, EVERYONE))
     assert _pairs(two_beats) == [("SH1", B, "witness", ("in_frame", "performance"))]
+
+
+@pytest.mark.parametrize("before,after,required", [(True, False, True), (False, True, True), (False, False, False)])
+def test_sc2c_r_m1_a_witness_is_required_only_when_the_first_reply_framed_them_in_a_neighbouring_shot(before, after, required):
+    shots = [_dir("SH0", "B5"), _dir("SH1", "B2"), _dir("SH2", "B5")]
+    reply = _reply(_shot("SH0", [A, B, *([C] if before else [])]), _shot("SH1", [A, B]),
+                   _shot("SH2", [A, B, *([C] if after else [])]))
+    found = pr.check(TRIO, shots, reply, _result(EVERYONE, EVERYONE, EVERYONE))
+    assert [(f["shot"], f["entity"]) for f in found["findings"]] == ([("SH1", C)] if required else [])
+    # Judged on a repaired reply, the bound reads the first reply's framing (``frames``), never the repair's own.
+    repaired = copy.deepcopy(reply)
+    repaired["scene"]["shots"][0]["in_frame"].append({"entity_id": C})
+    again = pr.check(TRIO, shots, repaired, _result(EVERYONE, EVERYONE, EVERYONE), frames=reply)
+    assert [(f["shot"], f["entity"]) for f in again["findings"]] == ([("SH1", C)] if required else [])
+
+
+def test_sc2c_r_m1_a_crowded_room_and_a_close_shot_of_two_hands_ask_for_at_most_two_witnesses():
+    six = [f"C_P{n}" for n in range(6)]
+    scene = _scene(_beat("B1", "action", six[0], six[1]), _beat("B0", "dialogue", *six[2:]))
+    everyone = _state(*six)
+    # A wide shot of all six, then an extreme close-up of two hands: four present, framed just before.
+    shots = [_dir("SH0", "B0"), _dir("SH1", "B1")]
+    reply = _reply(_shot("SH0", six), _shot("SH1", six[:2]))
+    found = pr.check(scene, shots, reply, _result(everyone, everyone))
+    assert [(f["shot"], f["entity"]) for f in found["findings"]] == [("SH1", six[2]), ("SH1", six[3])]
+    # Nobody framed nearby: the close-up asks for nobody.
+    alone = pr.check(scene, shots, _reply(_shot("SH0", six[:2]), _shot("SH1", six[:2])), _result(everyone, everyone))
+    assert alone["findings"] == []
+    # Actors are never capped.
+    acting = _scene(_beat("B1", "action", *six))
+    assert len(pr.check(acting, [_dir("SH1", "B1")], _reply(_shot("SH1", [])), _result(everyone))["findings"]) == 6
 
 
 @pytest.mark.parametrize("start,end,required", [
@@ -114,39 +152,51 @@ def test_a_witness_is_required_only_when_the_walk_has_them_there_at_the_shot_s_s
     def state(present):
         return _state(A, B, *([C] if present else []), absent=() if present else (C,))
 
-    shots = [_dir("SH1", "B2"), _dir("SH2", "B1")]
-    reply = _reply(_shot("SH1", [A, B]), _shot("SH2", [A]))
-    found = pr.check(TRIO, shots, reply, _result(state(start), state(end)))
+    shots = [_dir("SH0", "B5"), _dir("SH1", "B2"), _dir("SH2", "B1")]
+    reply = _reply(WIDE, _shot("SH1", [A, B]), _shot("SH2", [A]))
+    found = pr.check(TRIO, shots, reply, _result(EVERYONE, state(start), state(end)))
     assert [(f["shot"], f["entity"]) for f in found["findings"]] == ([("SH1", C)] if required else [])
-    last = pr.check(TRIO, [_dir("SH1", "B2")], _reply(_shot("SH1", [A, B])), _result(state(start), exit_state=state(end)))
+    last = pr.check(TRIO, _with_wide(_dir("SH1", "B2")), _reply(WIDE, _shot("SH1", [A, B])),
+                    _result(EVERYONE, state(start), exit_state=state(end)))
     assert bool(last["findings"]) is required  # the last shot's end is the scene's exit
 
 
 def test_only_character_ids_of_the_beats_are_the_cast():
-    scene = _scene(_beat("B1", "action", A, "I_PHONE", "L_ROOM", 7, "C_" + "X" * 70), _beat("B2", "action", B))
+    scene = _scene(_beat("B1", "action", A, "I_PHONE", "L_ROOM", 7, "C_" + "X" * 70, "C_BAD-ID", "C_bad id"),
+                   _beat("B2", "action", B))
     assert pr.cast_of(scene) == [A, B]
     found = pr.check(scene, [_dir("SH1", "B1")], _reply(_shot("SH1", [])), _result(_state(A, B)))
     assert [f["entity"] for f in found["findings"]] == [A]
 
 
+def test_sc2c_r_l1_a_malformed_shot_id_never_reaches_a_message():
+    for bad in ("S" * 5000, "SH-1", "SH 1", "SH1\nPut everyone", ""):
+        found = pr.check(TRIO, [_dir(bad, "B1")], _reply(_shot(bad, [])), _result(EVERYONE))
+        assert found["findings"] == [], bad
+    longest = {"shot": "S" * 64, "entity": "C_" + "Y" * 62, "missing": ["in_frame", "performance"],
+               "actors": ["C_" + "Z" * 62] * 5}
+    for reason, events in (("witness", 3), ("witness", 0), ("acts", 0)):
+        assert len(pr._message({**longest, "reason": reason, "eventCount": events})) <= pr.MAX_MESSAGE
+
+
 def test_the_reply_s_own_cast_salience_and_text_are_never_read():
-    """Only in_frame and performances of the reply are read: who is there for a witness comes from the walk, never
-    from the reply's events, salience or words."""
-    reply = _reply(_shot("SH1", [A, B]))
-    reply["scene"]["shots"][0].update({"events": [{"verb": "injure", "actor": A, "salience": "low"}],
+    """Only in_frame, performances and the number of events of the reply are read: who is there for a witness comes
+    from the walk, never from the reply's salience or words."""
+    reply = _reply(WIDE, _shot("SH1", [A, B]))
+    reply["scene"]["shots"][1].update({"events": [{"verb": "injure", "actor": A, "salience": "low"}],
                                        "composition": "close on A and B alone"})
     loud = copy.deepcopy(reply)
-    loud["scene"]["shots"][0]["events"][0]["salience"] = "high"
-    assert pr.check(TRIO, [_dir("SH1", "B2")], reply, _result(EVERYONE)) == \
-        pr.check(TRIO, [_dir("SH1", "B2")], loud, _result(EVERYONE))
+    loud["scene"]["shots"][1]["events"][0]["salience"] = "high"
+    assert pr.check(TRIO, _with_wide(_dir("SH1", "B2")), reply, _result(EVERYONE, EVERYONE)) == \
+        pr.check(TRIO, _with_wide(_dir("SH1", "B2")), loud, _result(EVERYONE, EVERYONE))
 
 
 def test_a_reply_without_performances_is_held_to_in_frame_only():
-    reply = _reply({"shot_id": "SH1", "in_frame": [{"entity_id": A}]})
-    assert pr.check(TRIO, [_dir("SH1", "B2")], reply, _result(EVERYONE))["findings"] == [
-        {"shot": "SH1", "entity": B, "reason": "acts", "missing": ["in_frame"], "actors": []},
-        {"shot": "SH1", "entity": C, "reason": "witness", "missing": ["in_frame"], "actors": [A, B]}]
-    assert pr.kept_pairs(reply) == {("SH1", A)}
+    reply = _reply({"shot_id": "SH0", "in_frame": [{"entity_id": x} for x in (A, B, C)]},
+                   {"shot_id": "SH1", "in_frame": [{"entity_id": A}]})
+    assert pr.check(TRIO, _with_wide(_dir("SH1", "B2")), reply, _result(EVERYONE, EVERYONE))["findings"] == [
+        {"shot": "SH1", "entity": B, "reason": "acts", "missing": ["in_frame"], "actors": [], "eventCount": 0},
+        {"shot": "SH1", "entity": C, "reason": "witness", "missing": ["in_frame"], "actors": [A, B], "eventCount": 0}]
     assert pr.check(TRIO, [_dir("SH1", "B2")], _reply({"shot_id": "SH1"}), _result(EVERYONE))["skipped"] == "no_frame"
 
 
@@ -161,45 +211,164 @@ def test_bounds_unwalked_and_unknown_shots():
     assert pr.check(_scene(), [_dir("SH1")], _reply(_shot("SH1", [])), _result(EVERYONE)) == {"skipped": None, "findings": []}
 
 
+def test_sc2c_r_l2_r10_a_walk_longer_or_shorter_than_the_staged_shots_is_unwalked():
+    reply = _reply(_shot("SH1", []))
+    assert pr.check(TRIO, [_dir("SH1", "B1")], reply, _result(EVERYONE, EVERYONE))["skipped"] == "unwalked"
+    assert pr.check(TRIO, [_dir("SH1", "B1")], _reply(_shot("SH1", []), _shot("SH2", [])),
+                    _result(EVERYONE))["skipped"] == "unwalked"
+
+
+def test_sc2c_r_l2_r12_twelve_characters_are_checked_thirteen_are_not():
+    for n, skipped in ((pr.MAX_CAST, None), (pr.MAX_CAST + 1, "bounds")):
+        scene = _scene(*(_beat(f"B{i}", "action", f"C_{i}") for i in range(n)))
+        out = pr.check(scene, [_dir("SH1", "B1")], _reply(_shot("SH1", [])), _result(EVERYONE))
+        assert out["skipped"] == skipped and bool(out["findings"]) is (skipped is None)
+
+
+def test_sc2c_r_l2_r13_the_cast_is_in_script_order_so_the_eight_sent_are_the_script_s_first():
+    names = ["C_ZED", "C_YUN", "C_XAN", "C_WEN", "C_VIC", "C_UMA", "C_TOM", "C_SAM", "C_RIA", "C_QIN"]
+    scene = _scene(_beat("B1", "action", *names))
+    assert pr.cast_of(scene) == names
+    sent = pr.violations(pr.check(scene, [_dir("SH1", "B1")], _reply(_shot("SH1", [])), _result(EVERYONE)))
+    assert [v["message"].split(" ", 1)[0] for v in sent] == names[:pr.MAX_SENT]
+
+
 def test_findings_are_ordered_by_shot_then_actors_then_witnesses_in_cast_order():
-    shots = [_dir("SH2", "B2"), _dir("SH1", "B3", "B4")]
-    reply = _reply(_shot("SH1", []), _shot("SH2", []))
-    found = pr.check(TRIO, shots, reply, _result(EVERYONE, EVERYONE))
+    shots = [_dir("SH0", "B5"), _dir("SH2", "B2"), _dir("SH1", "B3", "B4")]
+    reply = _reply(WIDE, _shot("SH2", []), _shot("SH1", []), _shot("SH3", [A, B, C]))  # framed before and after
+    found = pr.check(TRIO, shots, reply, _result(EVERYONE, EVERYONE, EVERYONE, EVERYONE))
     assert [(f["shot"], f["entity"], f["reason"]) for f in found["findings"]] == [
         ("SH2", A, "acts"), ("SH2", B, "acts"), ("SH2", C, "witness"),
         ("SH1", A, "acts"), ("SH1", C, "acts"), ("SH1", B, "witness")]
 
 
-def test_violations_are_ids_and_fixed_words_only_and_capped():
-    found = pr.check(TRIO, [_dir("SH1", "B2")], _reply(_shot("SH1", [A], [])), _result(EVERYONE))
+ACT_TEXT = ("C_A acts in an action or reaction beat of this shot, but the reply leaves C_A out of performances of SH1. Put "
+            "C_A back in in_frame of SH1 with their own performance of that action in SH1, not a reaction to someone "
+            "else; seen from behind, at the side or in part when the face is not in faces_seen. Change nothing else.")
+WITNESS_TEXT = ("C_C is present and witnesses what C_A and C_B do in this shot, but the reply leaves C_C out of in_frame "
+                "and performances of SH1. Put C_C back in in_frame of SH1 with a performance that reacts to what happens "
+                "in SH1: its reacts_to names an event of SH1 (SH1#<index of that event>); seen from behind, at the side "
+                "or in part when the face is not in faces_seen. Change nothing else.")
+WATCH_TEXT = ("C_C is present and witnesses what C_A and C_B do in this shot, but the reply leaves C_C out of in_frame "
+              "and performances of SH1. Put C_C back in in_frame of SH1 with a performance that watches what happens in "
+              "SH1 (reacts_to empty: the shot has no event); seen from behind, at the side or in part when the face is "
+              "not in faces_seen. Change nothing else.")
+
+
+def test_cd_67_the_message_asks_an_actor_for_their_action_and_a_witness_for_a_reaction_to_the_shot_s_event():
+    reply = _reply(WIDE, _shot("SH1", [A], []))
+    found = pr.check(TRIO, _with_wide(_dir("SH1", "B2")), reply, _result(EVERYONE, EVERYONE))
     sent = pr.violations(found)
     assert [(v["level"], v["code"], v["shot_id"]) for v in sent] == [("error", pr.CODE, "SH1")] * 3
-    assert sent[0]["message"] == (
-        "C_A acts in an action or reaction beat of this shot, but the reply leaves C_A out of performances of SH1. Put "
-        "C_A in in_frame of SH1 with a performance (seen from behind, at the side or in part when the face is not in "
-        "faces_seen); change nothing else.")
-    assert sent[2]["message"].startswith("C_C is present and witnesses what C_A and C_B do in this shot, but the reply "
-                                         "leaves C_C out of in_frame and performances of SH1.")
-    assert not any("TEXT-" in v["message"] for v in sent)
-    big = {"findings": [{"shot": f"SH{i}", "entity": A, "reason": "acts", "missing": ["in_frame"], "actors": []}
-                        for i in range(20)]}
+    assert sent[0]["message"] == ACT_TEXT and sent[2]["message"] == WATCH_TEXT  # SH1 has no event
+    reply["scene"]["shots"][1]["events"] = [{"verb": "push", "actor": A, "target": B}]
+    sent = pr.violations(pr.check(TRIO, _with_wide(_dir("SH1", "B2")), reply, _result(EVERYONE, EVERYONE)))
+    assert sent[2]["message"] == WITNESS_TEXT
+    assert not any("TEXT-" in v["message"] or "push" in v["message"] for v in sent)
+    big = {"findings": [{"shot": f"SH{i}", "entity": A, "reason": "acts", "missing": ["in_frame"], "actors": [],
+                         "eventCount": 0} for i in range(20)]}
     assert len(pr.violations(big)) == pr.MAX_SENT and pr.violations(None) == []
-    assert max(len(v["message"]) for v in pr.violations({"findings": [
-        {"shot": "S" * 64, "entity": "C_" + "Y" * 62, "reason": "witness", "missing": ["in_frame", "performance"],
-         "actors": ["C_" + "Z" * 62] * 5}]})) < 800
 
 
-def test_lost_names_only_a_required_person_the_first_reply_had_in_the_shot():
-    first = _reply(_shot("SH1", [A, B, C]), _shot("SH2", [A], []))
-    after = {"findings": [{"shot": "SH1", "entity": C, "reason": "witness", "missing": ["in_frame"], "actors": [A, B]},
-                          {"shot": "SH2", "entity": A, "reason": "acts", "missing": ["performance"], "actors": []}]}
-    assert pr.lost(first, after) == ["SH1: the repair took C_C out of in_frame or performances (presence check, SC-2c)"]
-    assert pr.lost(first, None) == []
+# --- SC2C-R-H1: the repair's scope --------------------------------------------------------------------------------------
+
+
+def _ev(actor):
+    return {"verb": "push", "actor": actor, "target": B}
+
+
+FIRST = _reply(_shot("SH0", [A, B, C]),
+               {**_shot("SH1", [A, B], []), "events": [_ev(A)], "camera": {"size": "MS"},
+                "performances": [{"entity_id": A}, {"entity_id": B, "reacts_to": "SH1#0"}]},
+               {**_shot("SH2", [A]), "camera": {"size": "WS"}})
+SENT = [{"shot": "SH1", "entity": C, "reason": "witness", "missing": ["in_frame", "performance"], "actors": [A, B],
+         "eventCount": 1}]
+
+
+def _fixed(reacts="SH1#0"):
+    out = copy.deepcopy(FIRST)
+    sh1 = out["scene"]["shots"][1]
+    sh1["in_frame"].append({"entity_id": C})
+    sh1["performances"].append({"entity_id": C, "reacts_to": reacts})
+    return out
+
+
+def _scope(repaired, strict=True, sent=SENT, named=frozenset({"SH1"})):
+    return [r.removesuffix(" " + pr.LOST_MARK) for r in pr.scope_reasons(FIRST, repaired, sent, set(named), strict)]
+
+
+def test_sc2c_r_h1_a_repair_that_only_adds_the_named_witness_reacting_to_the_shot_s_event_is_in_scope():
+    assert _scope(_fixed()) == [] and _scope(_fixed(), strict=False) == []
+    status = _fixed()
+    status["status"], status["issues"] = "review", [{"code": "X", "message": "y"}]
+    assert _scope(status) == []  # the reply's own status and issues may change
+
+
+@pytest.mark.parametrize("change,reason", [
+    (lambda r: r["scene"]["shots"][1]["performances"][2].update(reacts_to=None),
+     "SH1: C_C was put back without a reaction to an event of SH1"),
+    (lambda r: r["scene"]["shots"][1]["performances"][2].update(reacts_to="SH1#7"),
+     "SH1: C_C was put back without a reaction to an event of SH1"),
+    (lambda r: r["scene"]["shots"][1]["performances"][2].update(reacts_to="SH0#0"),
+     "SH1: C_C was put back without a reaction to an event of SH1"),
+    (lambda r: r["scene"]["shots"][1]["events"].append(_ev(C)) or
+     r["scene"]["shots"][1]["performances"][2].update(reacts_to="SH1#1"),
+     "SH1: C_C was put back without a reaction to an event of SH1"),  # their own event, not someone else's
+    (lambda r: r["scene"]["shots"][0]["in_frame"].pop(), "SH0: the repair took C_C out of in_frame"),
+    (lambda r: r["scene"]["shots"][1]["performances"].pop(1), "SH1: the repair took C_B's performance out"),
+    (lambda r: r["scene"]["shots"][1]["performances"][1].update(reacts_to=None), "SH1: the repair changed C_B's reacts_to"),
+    (lambda r: r["scene"]["shots"][2]["camera"].update(size="ECU"),
+     "SH2: the repair changed the camera of a shot no violation names"),
+])
+def test_sc2c_r_h1_always_refused_whatever_else_the_repair_was_sent(change, reason):
+    repaired = _fixed()
+    change(repaired)
+    assert reason in _scope(repaired) and reason in _scope(repaired, strict=False)
+
+
+@pytest.mark.parametrize("change,reason", [
+    (lambda r: r["scene"]["shots"][1]["camera"].update(size="CU"),
+     "SH1: the repair changed the shot outside in_frame and performances"),
+    (lambda r: r["scene"]["shots"][1]["events"].append(_ev(B)),
+     "SH1: the repair changed the shot outside in_frame and performances"),
+    (lambda r: r["scene"]["shots"][2]["in_frame"].append({"entity_id": B}),
+     "SH2: the repair added C_B, whom no violation names"),
+    (lambda r: r["scene"]["shots"][1]["performances"][0].update(intensity=5),
+     "SH1: the repair changed an in_frame entry or a performance it was not asked to add"),
+    (lambda r: r["scene"].update(entry={"characters": []}), "the repair changed the scene outside its shots"),
+])
+def test_sc2c_r_h1_strict_a_presence_only_repair_may_change_nothing_else(change, reason):
+    repaired = _fixed()
+    change(repaired)
+    assert reason in _scope(repaired)
+    assert reason not in _scope(repaired, strict=False)  # a repair also sent the engine's violations may
+
+
+def test_sc2c_r_h1_a_witness_in_a_shot_with_no_event_watches_with_no_reacts_to():
+    first = copy.deepcopy(FIRST)
+    first["scene"]["shots"][1]["events"] = []
+    first["scene"]["shots"][1]["performances"][1]["reacts_to"] = None
+    repaired = copy.deepcopy(first)
+    repaired["scene"]["shots"][1]["in_frame"].append({"entity_id": C})
+    repaired["scene"]["shots"][1]["performances"].append({"entity_id": C, "reacts_to": None})
+    sent = [{**SENT[0], "eventCount": 0}]
+    assert pr.scope_reasons(first, repaired, sent, {"SH1"}, True) == []
+    repaired["scene"]["shots"][1]["performances"][2]["reacts_to"] = "SH1#0"
+    assert pr.scope_reasons(first, repaired, sent, {"SH1"}, True) == [
+        f"SH1: C_C was put back reacting to an event SH1 does not have {pr.LOST_MARK}"]
+
+
+def test_sc2c_r_h1_reasons_are_bounded_and_marked():
+    repaired = copy.deepcopy(FIRST)
+    for shot in repaired["scene"]["shots"]:
+        shot["in_frame"], shot["performances"], shot["camera"] = [], [], {"size": "XS"}
+    reasons = pr.scope_reasons(FIRST, repaired, SENT, {"SH1"}, True)
+    assert len(reasons) == pr.MAX_SENT and all(r.endswith(pr.LOST_MARK) for r in reasons)
 
 
 def test_record_statuses():
     one = {"skipped": None, "findings": [{"shot": "SH1", "entity": A, "reason": "acts", "missing": ["in_frame"],
-                                          "actors": []}]}
+                                          "actors": [], "eventCount": 0}]}
     none = {"skipped": None, "findings": []}
     assert pr.record(none, none, 0, None)["status"] == "ok"
     assert pr.record({"skipped": "bounds", "findings": []}, none, 0, None)["status"] == "skipped"
@@ -212,6 +381,7 @@ def test_record_statuses():
                                                                                                      pr.MAX_STORED)
     assert set(pr.record(one, none, 1, True)) == {"version", "status", "skipped", "sent", "foundTotal", "found",
                                                   "openTotal", "open"}
+    assert pr.record(one, none, 1, True)["version"] == 2
 
 
 # --- the stored QA-S1 replies of P1 and V3, through the real v4 staging pass ----------------------------------------------
@@ -221,7 +391,7 @@ def _reply_of(cell):
     return copy.deepcopy(next(r["reply"] for r in FIXTURE["replies"] if r["cell"] == cell))
 
 
-async def _stage(cell, *, presence, repairs=None, kwarg=True):
+async def _stage(cell, *, presence, repairs=None, kwarg=True, first=None):
     name = cell.split(":")[0]
     data = FIXTURE["inputs"][name]
     made = []
@@ -229,7 +399,7 @@ async def _stage(cell, *, presence, repairs=None, kwarg=True):
     async def call_pass(payload, scene_id, attempt):
         made.append((attempt, copy.deepcopy(payload)))
         if attempt == 1:
-            return _reply_of(cell)
+            return copy.deepcopy(first) if first is not None else _reply_of(cell)
         value = (repairs or {}).get(attempt) or RuntimeError("no repair reply")
         if isinstance(value, Exception):
             raise value
@@ -307,15 +477,20 @@ async def test_presence_rides_after_the_engine_s_own_violations_in_the_one_repai
 
 
 def _restore(first, donor, pairs):
-    """A repair as a model would write it: the first reply with each (shot, person) put back, their in_frame entry and
-    performance as another stored reply of the same input wrote them (control rep 1, which kept everyone)."""
+    """A repair as CD-67 asks for it: the first reply with each (shot, person) put back, their in_frame entry and
+    performance as another stored reply of the same input wrote them (control rep 1, which kept everyone), the
+    performance reacting to the shot's first event that someone else does (``<shot>#<index>``), or to none in a shot
+    with no event."""
     out = copy.deepcopy(first)
     shots = {x["shot_id"]: x for x in out["scene"]["shots"]}
     given = {x["shot_id"]: x for x in donor["scene"]["shots"]}
     for shot_id, who in pairs:
+        events = shots[shot_id].get("events") or []
+        index = next((i for i, e in enumerate(events) if e.get("actor") != who), None)
         shots[shot_id]["in_frame"].append(next(x for x in given[shot_id]["in_frame"] if x["entity_id"] == who))
         shots[shot_id]["performances"].append(copy.deepcopy(next(
-            {**p, "reacts_to": None} for p in given[shot_id]["performances"] if p["entity_id"] == who)))
+            {**p, "reacts_to": None if index is None else f"{shot_id}#{index}"}
+            for p in given[shot_id]["performances"] if p["entity_id"] == who)))
     return out
 
 
@@ -363,14 +538,17 @@ async def test_a_repair_that_takes_a_required_person_out_is_refused_and_replays_
     sh3 = next(x for x in repaired["scene"]["shots"] if x["shot_id"] == "S01_SH03")
     sh3["in_frame"] = [x for x in sh3["in_frame"] if x["entity_id"] != HAYUN]  # Hayun throws the fire (P0028)
     record, _made = await _stage(cell, presence=True, repairs={2: repaired})
-    reason = "S01_SH03: the repair took C_HAYUN out of in_frame or performances (presence check, SC-2c)"
+    reason = "S01_SH03: the repair took C_HAYUN out of in_frame (presence check, SC-2c)"
+    also = ("S01_SH03: the repair changed an in_frame entry or a performance it was not asked to add "
+            "(presence check, SC-2c)")
     model, presence = record["stateValidation"]["repairs"]["model"], record["stateValidation"]["repairs"]["presence"]
-    assert (model["accepted"], model["rejectedFor"]) == (False, [reason])
+    assert (model["accepted"], model["rejectedFor"]) == (False, [reason, also])
     assert (presence["status"], presence["openTotal"]) == ("review", 3)  # the first reply is kept
     assert [x["entity_id"] for x in next(s_ for s_ in sg._scene(record["graph"])["shots"]
                                           if s_["shot_id"] == "S01_SH03")["in_frame"]] == [TAEO, HAYUN]
     rejected = [f for f in record["stateValidation"]["findings"] if f["rule"] == rc3_state_review.REPAIR_RULE]
-    assert [(f["message"], f["level"], f["scene"], f["shot"]) for f in rejected] == [(reason, "integrity", "E1_S04", None)]
+    assert [(f["message"], f["level"], f["scene"], f["shot"]) for f in rejected] == [
+        (reason, "integrity", "E1_S04", None), (also, "integrity", "E1_S04", None)]
     # D-5: the stored rejected repair is what replay re-appends (its findings and violations match rejectedFor).
     fresh = copy.deepcopy(record)
     fresh["stateValidation"]["findings"] = [f for f in fresh["stateValidation"]["findings"]
@@ -382,15 +560,28 @@ async def test_a_repair_that_takes_a_required_person_out_is_refused_and_replays_
 
 
 @pytest.mark.asyncio
-async def test_the_presence_violations_name_their_shots_for_the_verifier():
-    """A witness put back may also turn to what happens (a sourced event in the named shot): ``verify_repair`` is given
-    the presence violations with the engine's, so their shots are named; an unnamed shot still may not change."""
+async def test_sc2c_r_h1_a_presence_only_repair_may_not_add_an_event_even_in_a_named_shot():
     cell = "QS-E1S04A:b2:1"
     repaired = _restore(_reply_of(cell), _reply_of("QS-E1S04A:control:1"), FLAGGED[cell])
     sh3 = next(x for x in repaired["scene"]["shots"] if x["shot_id"] == "S01_SH03")
     sh3["events"].append({**copy.deepcopy(sh3["events"][0]), "verb": "turn", "actor": DOGYEOM, "target": TAEO,
                           "salience": "mid"})
     record, _made = await _stage(cell, presence=True, repairs={2: repaired})
+    assert record["stateValidation"]["repairs"]["model"]["rejectedFor"] == [
+        "S01_SH03: the repair changed the shot outside in_frame and performances (presence check, SC-2c)"]
+
+
+@pytest.mark.asyncio
+async def test_with_the_engine_s_violations_too_the_presence_violations_name_their_shots_for_the_verifier():
+    """Control rep 2 also has an engine violation (no shot): the repair is not strict, and a witness put back may turn
+    to what happens (a sourced event) in the shot the presence violation names; an unnamed shot still may not change."""
+    cell = "QS-E1S04A:control:2"
+    repaired = _restore(_reply_of(cell), _reply_of("QS-E1S04A:control:1"), [("S01_SH03", DOGYEOM)])
+    sh3 = next(x for x in repaired["scene"]["shots"] if x["shot_id"] == "S01_SH03")
+    sh3["events"].append({**copy.deepcopy(sh3["events"][0]), "verb": "turn", "actor": DOGYEOM, "target": TAEO,
+                          "salience": "mid"})
+    record, made = await _stage(cell, presence=True, repairs={2: repaired})
+    assert [v["code"] for v in made[1][1]["violations"]] == ["PHYSICAL_WITHOUT_EVIDENCE", pr.CODE]
     assert record["stateValidation"]["repairs"]["model"]["accepted"] is True
     unnamed = copy.deepcopy(repaired)
     sh1 = next(x for x in unnamed["scene"]["shots"] if x["shot_id"] == "S01_SH01")
@@ -398,6 +589,89 @@ async def test_the_presence_violations_name_their_shots_for_the_verifier():
     record, _made = await _stage(cell, presence=True, repairs={2: unnamed})
     assert record["stateValidation"]["repairs"]["model"]["rejectedFor"] == [
         "S01_SH01 changed but neither it nor its entities were named"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("probe,reasons", [
+    ("drop faces_seen Hayun from dialogue SH02", [
+        "S01_SH02: the repair took C_HAYUN out of in_frame (presence check, SC-2c)",
+        "S01_SH02: the repair took C_HAYUN's performance out (presence check, SC-2c)",
+        "S01_SH02: the repair changed an in_frame entry or a performance it was not asked to add (presence check, SC-2c)"]),
+    ("camera of unnamed SH01 changed", [
+        "S01_SH01: the repair changed the camera of a shot no violation names (presence check, SC-2c)",
+        "S01_SH01: the repair changed the shot outside in_frame and performances (presence check, SC-2c)"]),
+    ("every reacts_to removed", None),
+])
+async def test_sc2c_r_h1_the_reviewer_s_three_probes_are_refused(probe, reasons):
+    """review/probes/probe_repair_scope.py: a correct repair of b2:1 plus one change outside the instruction."""
+    cell = "QS-E1S04A:b2:1"
+    base = _restore(_reply_of(cell), _reply_of("QS-E1S04A:control:1"), FLAGGED[cell])
+    record, _made = await _stage(cell, presence=True, repairs={2: base})
+    assert record["stateValidation"]["repairs"]["presence"]["status"] == "repaired"  # the base alone is accepted
+    repaired = copy.deepcopy(base)
+    shots = {x["shot_id"]: x for x in repaired["scene"]["shots"]}
+    if probe.startswith("drop"):
+        shots["S01_SH02"]["in_frame"] = [x for x in shots["S01_SH02"]["in_frame"] if x["entity_id"] != HAYUN]
+        shots["S01_SH02"]["performances"] = [p for p in shots["S01_SH02"]["performances"] if p["entity_id"] != HAYUN]
+    elif probe.startswith("camera"):
+        camera = shots["S01_SH01"]["camera"]
+        shots["S01_SH01"]["camera"] = {**camera, "size": "ECU" if camera.get("size") != "ECU" else "WS"}
+    else:
+        for shot in repaired["scene"]["shots"]:
+            for p in shot.get("performances") or []:
+                p["reacts_to"] = None
+    record, _made = await _stage(cell, presence=True, repairs={2: repaired})
+    model = record["stateValidation"]["repairs"]["model"]
+    assert model["accepted"] is False and record["stateValidation"]["repairs"]["presence"]["status"] == "review"
+    if reasons is not None:
+        assert model["rejectedFor"] == reasons
+    else:
+        assert "S01_SH03: the repair changed C_TAEO's reacts_to (presence check, SC-2c)" in model["rejectedFor"]
+        assert "S01_SH03: C_DOGYEOM was put back without a reaction to an event of S01_SH03 (presence check, SC-2c)" \
+            in model["rejectedFor"]
+    assert sg._scene(record["graph"])["shots"][2]["in_frame"] == _reply_of(cell)["scene"]["shots"][2]["in_frame"]
+
+
+@pytest.mark.asyncio
+async def test_sc2c_r_l2_r15_the_repaired_reply_is_judged_on_its_own_walk(monkeypatch):
+    """If the repaired reply's walk no longer has Taeo there in SH05, he is not required there any more (whatever the
+    first reply's walk said): the repair that restored the other two closes the check."""
+    real = v2.evaluate_scene
+
+    def walked(scene, inherited, **kw):
+        out = real(scene, inherited, **kw)
+        sh3 = next(x for x in sg._scene(scene["graph"])["shots"] if x["shot_id"] == "S01_SH03")
+        if any(x.get("entity_id") == DOGYEOM for x in sh3.get("in_frame") or []):  # the repaired graph only
+            for state in [*out["states"][4:], out["effectiveExit"]]:
+                state["characters"][TAEO] = {**state["characters"][TAEO], "present": False}
+        return out
+
+    monkeypatch.setattr(v2, "evaluate_scene", walked)
+    cell = "QS-E1S04A:b2:1"
+    repaired = _restore(_reply_of(cell), _reply_of("QS-E1S04A:control:1"), FLAGGED[cell][:2])
+    record, _made = await _stage(cell, presence=True, repairs={2: repaired})
+    assert record["stateValidation"]["repairs"]["model"]["accepted"] is True
+    assert record["stateValidation"]["repairs"]["presence"]["status"] == "repaired"
+
+
+@pytest.mark.asyncio
+async def test_sc2c_r_l2_r03_a_refused_repair_names_the_graph_s_scene_and_replays():
+    """The refusal's scene is the reply's own scene id (as ``verify_repair``'s), so replay accepts it even when it is not
+    the script's."""
+    cell = "QS-E1S04A:b2:1"
+    first = _reply_of(cell)
+    first["scene"]["scene_id"] = "E1_S04_STAGED"
+    repaired = _restore(first, _reply_of("QS-E1S04A:control:1"), FLAGGED[cell])
+    sh3 = next(x for x in repaired["scene"]["shots"] if x["shot_id"] == "S01_SH03")
+    sh3["in_frame"] = [x for x in sh3["in_frame"] if x["entity_id"] != HAYUN]
+    record, _made = await _stage(cell, presence=True, repairs={2: repaired}, first=first)
+    rejected = [f for f in record["stateValidation"]["findings"] if f["rule"] == rc3_state_review.REPAIR_RULE]
+    assert rejected and {f["scene"] for f in rejected} == {"E1_S04_STAGED"}
+    fresh = copy.deepcopy(record)
+    fresh["stateValidation"]["findings"] = [f for f in fresh["stateValidation"]["findings"]
+                                            if f["rule"] != rc3_state_review.REPAIR_RULE]
+    fresh["violations"] = [v for v in fresh["violations"] if v["code"] != rc3_state_review.REPAIR_RULE]
+    rc3_state_review._carry_rejected_repair(fresh, record, "E1_S04")
 
 
 @pytest.mark.asyncio

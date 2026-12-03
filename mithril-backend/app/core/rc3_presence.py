@@ -26,9 +26,11 @@ read (paid check analysis E-3: a reply could escape it by labelling its events l
 shot is the structural stand-in for "its high-salience event", which only the text could tell.
 
 **Nothing is invented.** The engine never writes an ``in_frame`` entry or a performance. ``violations`` turns the
-findings into repair violations (``PRESENCE_DROPPED``, IDs only, at most ``MAX_SENT``); the model writes the repair, and
+findings into repair violations (``PRESENCE_DROPPED``, IDs and fixed words only, at most ``MAX_SENT``; an actor is asked
+for their own action, a witness for a reaction to the shot's event, CD-67); the model writes the repair, and
 ``rc3_staging.stage_scenes`` verifies it as any repair (``verify_repair``), then refuses it here too when it takes out of a
-shot someone the first reply had in it (``lost``). What stays open after that is recorded (``record``) for review.
+shot someone the first reply had in it, or changes anything else (``scope_reasons``, SC2C-R-H1). What stays open after
+that is recorded (``record``) for review.
 
 Activation (the switch also carries SC-2's rules; turning it on is the owner's decision, never because tests pass):
 AC-SC2C-1, the SC-2c paid check on QA-S1 run on the owner's own yes and not refuted; AC-SC2C-2, SC-2c independently
@@ -42,10 +44,11 @@ Pure: no I/O, no settings, no provider.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 CODE = "PRESENCE_DROPPED"
-VERSION = 1
+VERSION = 2  # 2: CD-67 wording, the witness bound (SC2C-R-M1), the repair scope (SC2C-R-H1)
 
 # Bounds. A real scene has a handful of characters and fewer than twenty shots; the check runs on no larger scene.
 MAX_CAST = 12
@@ -54,6 +57,16 @@ MAX_ID = 64
 # At most this many violations go to the repair, and at most this many findings are stored (the rest are counted).
 MAX_SENT = 8
 MAX_STORED = 24
+# SC2C-R-M1: at most this many witness findings per shot, so a repair never adds more than two watching bodies to a
+# shot (the observed trims drop one); and a witness is required only where the first reply framed them in a
+# neighbouring shot (see ``check``).
+MAX_WITNESSES = 2
+# SC2C-R-L1: only IDs of these shapes reach a message; a finding with another shot or character ID is not made. With
+# them a message is at most ``MAX_MESSAGE`` characters.
+_SHOT_ID = re.compile(r"[A-Za-z0-9_]{1,64}")
+_CHAR_ID = re.compile(r"C_[A-Za-z0-9_]{1,62}")
+MAX_MESSAGE = 1024
+LOST_MARK = "(presence check, SC-2c)"
 
 ACTS, WITNESS = "acts", "witness"
 _VISIBLE = frozenset({"action", "reaction"})
@@ -61,9 +74,18 @@ _ORDER = {ACTS: 0, WITNESS: 1}
 
 
 def _ok_id(value: Any) -> bool:
-    """A character ID: ``C_``, as SC-2's cast (``rc3_staging._scene_cast``); an item or a place in ``actor_refs`` is never
-    required in the frame."""
-    return isinstance(value, str) and value.startswith("C_") and len(value) <= MAX_ID
+    """A character ID: ``C_``, as SC-2's cast (``rc3_staging._scene_cast``), letters, digits and ``_`` only, at most
+    ``MAX_ID`` characters; an item or a place in ``actor_refs`` is never required in the frame."""
+    return isinstance(value, str) and bool(_CHAR_ID.fullmatch(value))
+
+
+def _ok_shot(value: Any) -> bool:
+    return isinstance(value, str) and bool(_SHOT_ID.fullmatch(value))
+
+
+def _events(shot: dict[str, Any]) -> list[dict[str, Any]]:
+    """A staged shot's events (for the reaction a witness is asked for, and the repair's scope)."""
+    return _dicts(shot.get("events"))
 
 
 def _dicts(value: Any) -> list[dict[str, Any]]:
@@ -93,19 +115,6 @@ def _kept(shot: dict[str, Any]) -> dict[str, list[str]]:
             "performance": sorted(x for x in performing if isinstance(x, str))}
 
 
-def kept_pairs(reply: Any) -> set[tuple[str, str]]:
-    """``(shot_id, character)`` for everyone a reply has in a shot's ``in_frame`` (with a performance, when the reply
-    has performances at all)."""
-    shots = _dicts(_scene(reply).get("shots"))
-    performed = any("performances" in shot for shot in shots)
-    out: set[tuple[str, str]] = set()
-    for shot in shots:
-        kept = _kept(shot)
-        both = set(kept["in_frame"]) & set(kept["performance"]) if performed else set(kept["in_frame"])
-        out |= {(shot.get("shot_id"), x) for x in both}
-    return out
-
-
 def _there(states: list[Any], exit_state: Any, index: int, cid: str) -> bool:
     """Whether the walk has someone present at the start of shot ``index`` or at its end (the next shot's start, or the
     scene's exit after the last shot)."""
@@ -118,13 +127,20 @@ def _there(states: list[Any], exit_state: Any, index: int, cid: str) -> bool:
     return False
 
 
-def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result: dict[str, Any] | None) -> dict[str, Any]:
+def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result: dict[str, Any] | None,
+          frames: Any = None) -> dict[str, Any]:
     """``{skipped, findings}`` for one staged scene. ``scene`` is the script scene, ``shots`` the direction's shots of
     the scene, ``reply`` the staging reply and ``result`` the engine's evaluation of it (``states``, ``effectiveExit``).
-    Each finding is ``{shot, entity, reason, missing, actors}``: ``reason`` is acts or witness, ``missing`` what the
-    reply lacks (in_frame, performance) and ``actors`` the shot's acting cast for a witness (else empty). Ordered by
-    shot, then reason, then the cast's order. ``skipped`` is ``bounds``, ``unwalked`` or ``no_frame`` (see below), else
-    None."""
+    Each finding is ``{shot, entity, reason, missing, actors, eventCount}``: ``reason`` is acts or witness, ``missing``
+    what the reply lacks (in_frame, performance), ``actors`` the shot's acting cast for a witness (else empty) and
+    ``eventCount`` how many events the reply's shot has (a witness is asked to react to one of them). Ordered by shot, then reason,
+    then the cast's order. ``skipped`` is ``bounds``, ``unwalked`` or ``no_frame`` (see below), else None.
+
+    The witness bound (SC2C-R-M1): a witness is required only when ``frames`` (the first reply; ``reply`` itself by
+    default) had them in ``in_frame`` of the shot before or after: the observed failure is a person cut from the middle
+    of a run of shots that show them, and a person the reply never framed nearby (a crowded room, a close shot of two
+    hands) is not asked for. Then at most ``MAX_WITNESSES`` witness findings per shot, in the cast's order. Like the walk,
+    ``frames`` can only take a witness out, never add one."""
     cast = cast_of(scene)
     direction = _dicts(shots)
     if len(cast) > MAX_CAST or len(direction) > MAX_SHOTS:
@@ -143,13 +159,19 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
         return {"skipped": "no_frame", "findings": []}
     exit_state = (result or {}).get("effectiveExit")
     index = {s.get("shot_id"): i for i, s in enumerate(staged)}
+    framed_shots = _dicts(_scene(reply if frames is None else frames).get("shots"))
+    framed = [{x.get("entity_id") for x in _dicts(s.get("in_frame"))} for s in framed_shots]
+
+    def nearby(i: int, cid: str) -> bool:
+        return any(0 <= j < len(framed) and cid in framed[j] for j in (i - 1, i + 1))
+
     beats = {b.get("beat_id"): b for b in _dicts(scene.get("beats"))}
     members = set(cast)
     findings: list[dict[str, Any]] = []
     for shot in direction:
         shot_id = shot.get("shot_id")
-        if shot_id not in index:
-            continue  # a shot staging left out is the engine's and the plan's to report
+        if shot_id not in index or not _ok_shot(shot_id):
+            continue  # a shot staging left out is the engine's and the plan's to report; a malformed id is never used
         i = index[shot_id]
         actors: dict[str, None] = {}
         for beat_id in shot.get("primary_beat_ids") or []:
@@ -161,14 +183,18 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
         wanted: dict[str, str] = {cid: ACTS for cid in actors}
         if len(actors) >= 2:
             for cid in cast:
-                if cid not in wanted and _there(states, exit_state, i, cid):
+                if cid not in wanted and _there(states, exit_state, i, cid) and nearby(i, cid):
                     wanted[cid] = WITNESS
         kept = _kept(staged[i])
+        events = len(_events(staged[i]))
+        witnesses = 0
         for cid, reason in wanted.items():
             missing = [part for part in parts if cid not in kept[part]]
-            if missing:
-                findings.append({"shot": shot_id, "entity": cid, "reason": reason, "missing": missing,
-                                 "actors": list(actors) if reason == WITNESS else []})
+            if not missing or (reason == WITNESS and witnesses >= MAX_WITNESSES):
+                continue
+            witnesses += reason == WITNESS
+            findings.append({"shot": shot_id, "entity": cid, "reason": reason, "missing": missing,
+                             "actors": list(actors) if reason == WITNESS else [], "eventCount": events})
     position = {cid: n for n, cid in enumerate(cast)}
     order = {s.get("shot_id"): n for n, s in enumerate(direction)}
     findings.sort(key=lambda f: (order[f["shot"]], _ORDER[f["reason"]], position[f["entity"]]))
@@ -176,15 +202,24 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
 
 
 def _message(finding: dict[str, Any]) -> str:
+    """The repair instruction for one finding: IDs and fixed words only (coordinator decision CD-67), at most
+    ``MAX_MESSAGE`` characters. A dropped actor is put back with their own performance of their action in that shot; a
+    dropped witness with a performance that reacts to what happens in that shot, its ``reacts_to`` naming an event of
+    that shot (when the shot has none, a performance that watches, ``reacts_to`` left empty). The face may be unseen."""
     who, shot_id, reason = finding["entity"], finding["shot"], finding["reason"]
+    lacks = " and ".join({"in_frame": "in_frame", "performance": "performances"}[m] for m in finding["missing"])
     if reason == ACTS:
         why = "acts in an action or reaction beat of this shot"
+        wanted = f"with their own performance of that action in {shot_id}, not a reaction to someone else"
     else:
         why = f"is present and witnesses what {' and '.join(finding['actors'][:2])} do in this shot"
-    lacks = " and ".join({"in_frame": "in_frame", "performance": "performances"}[m] for m in finding["missing"])
-    return (f"{who} {why}, but the reply leaves {who} out of {lacks} of {shot_id}. Put {who} in in_frame of {shot_id} "
-            "with a performance (seen from behind, at the side or in part when the face is not in faces_seen); "
-            "change nothing else.")
+        wanted = (f"with a performance that reacts to what happens in {shot_id}: its reacts_to names an event of "
+                  f"{shot_id} ({shot_id}#<index of that event>)" if finding.get("eventCount") else
+                  f"with a performance that watches what happens in {shot_id} (reacts_to empty: the shot has no event)")
+    text = (f"{who} {why}, but the reply leaves {who} out of {lacks} of {shot_id}. Put {who} back in in_frame of "
+            f"{shot_id} {wanted}; seen from behind, at the side or in part when the face is not in faces_seen. "
+            "Change nothing else.")
+    return text[:MAX_MESSAGE]
 
 
 def violations(checked: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -193,12 +228,77 @@ def violations(checked: dict[str, Any] | None) -> list[dict[str, Any]]:
             for f in ((checked or {}).get("findings") or [])[:MAX_SENT]]
 
 
-def lost(first_reply: Any, after: dict[str, Any] | None) -> list[str]:
-    """The repair's refusal reasons: each required person the repaired reply leaves out of a shot whose first reply had
-    them in it, in ``in_frame`` with a performance. Empty when the repair took nobody out."""
-    had = kept_pairs(first_reply)
-    return [f"{f['shot']}: the repair took {f['entity']} out of in_frame or performances (presence check, SC-2c)"
-            for f in (after or {}).get("findings") or [] if (f["shot"], f["entity"]) in had][:MAX_SENT]
+def _reacts(shot_id: str, key: Any, events: list[dict[str, Any]], who: str) -> bool:
+    """``key`` names an event of this shot (``<shot>#<index>``) that someone else does."""
+    if not isinstance(key, str) or not key.startswith(f"{shot_id}#"):
+        return False
+    index = key[len(shot_id) + 1:]
+    return index.isdigit() and int(index) < len(events) and events[int(index)].get("actor") != who
+
+
+def scope_reasons(first: Any, repaired: Any, sent: list[dict[str, Any]], named: set[Any], strict: bool) -> list[str]:
+    """SC2C-R-H1: the refusal reasons of a repair made with the presence check on (empty: within scope), each ending
+    ``LOST_MARK``, at most ``MAX_SENT``. ``sent``: the presence findings the repair was sent; ``named``: every shot a
+    sent violation names.
+
+    Always (any repair while the check is on): nobody the first reply had in a shot's ``in_frame`` or performances is
+    taken out, no ``reacts_to`` of the first reply changes, and no shot no violation names changes its camera. A person
+    put back for a sent witness finding reacts to an event of that shot that someone else does (``<shot>#<index>``), or,
+    in a shot with no event, has no ``reacts_to``.
+
+    ``strict`` (the repair was sent presence violations only): the repaired reply equals the first reply except for
+    ``in_frame`` entries and performances **added** for the people the sent findings name, in their shots; every other
+    field of the scene and of each shot, and every existing entry, is unchanged (the reply's own ``status`` and
+    ``issues`` may change)."""
+    reasons: list[str] = []
+    a = {s.get("shot_id"): s for s in _dicts(_scene(first).get("shots"))}
+    b = {s.get("shot_id"): s for s in _dicts(_scene(repaired).get("shots"))}
+    wanted = {(f["shot"], f["entity"]): f for f in sent}
+    if strict:
+        outside = ("status", "issues", "scene")
+        if {k: v for k, v in (first or {}).items() if k not in outside} != \
+                {k: v for k, v in (repaired or {}).items() if k not in outside} or \
+                {k: v for k, v in _scene(first).items() if k != "shots"} != \
+                {k: v for k, v in _scene(repaired).items() if k != "shots"}:
+            reasons.append("the repair changed the scene outside its shots")
+    for shot_id, sa in a.items():
+        sb = b.get(shot_id)
+        if sb is None:
+            reasons.append(f"{shot_id}: the repair left the shot out")
+            continue
+        fa = [x.get("entity_id") for x in _dicts(sa.get("in_frame"))]
+        fb = [x.get("entity_id") for x in _dicts(sb.get("in_frame"))]
+        pa = {p.get("entity_id"): p for p in _dicts(sa.get("performances"))}
+        pb = {p.get("entity_id"): p for p in _dicts(sb.get("performances"))}
+        reasons += [f"{shot_id}: the repair took {who} out of in_frame" for who in fa if who not in fb]
+        for who, p in pa.items():
+            if who not in pb:
+                reasons.append(f"{shot_id}: the repair took {who}'s performance out")
+            elif p.get("reacts_to") and pb[who].get("reacts_to") != p.get("reacts_to"):
+                reasons.append(f"{shot_id}: the repair changed {who}'s reacts_to")
+        if shot_id not in named and sa.get("camera") != sb.get("camera"):
+            reasons.append(f"{shot_id}: the repair changed the camera of a shot no violation names")
+        for who in dict.fromkeys([*(x for x in fb if x not in fa), *(x for x in pb if x not in pa)]):
+            finding = wanted.get((shot_id, who))
+            if finding is None:
+                if strict:
+                    reasons.append(f"{shot_id}: the repair added {who}, whom no violation names")
+                continue
+            if finding["reason"] == WITNESS and who in pb:
+                events, key = _events(sa), pb[who].get("reacts_to")
+                if events and not _reacts(shot_id, key, _events(sb), who):
+                    reasons.append(f"{shot_id}: {who} was put back without a reaction to an event of {shot_id}")
+                elif not events and key:
+                    reasons.append(f"{shot_id}: {who} was put back reacting to an event {shot_id} does not have")
+        if strict:
+            rest = ("in_frame", "performances")
+            if {k: v for k, v in sa.items() if k not in rest} != {k: v for k, v in sb.items() if k not in rest}:
+                reasons.append(f"{shot_id}: the repair changed the shot outside in_frame and performances")
+            if [x for x in _dicts(sb.get("in_frame")) if x.get("entity_id") in fa] != _dicts(sa.get("in_frame")) or \
+                    [p for p in _dicts(sb.get("performances")) if p.get("entity_id") in pa] != \
+                    _dicts(sa.get("performances")):
+                reasons.append(f"{shot_id}: the repair changed an in_frame entry or a performance it was not asked to add")
+    return [f"{r} {LOST_MARK}" for r in dict.fromkeys(reasons)][:MAX_SENT]
 
 
 def refused(verdict: dict[str, Any], reasons: list[str], scene_id: Any) -> dict[str, Any]:
