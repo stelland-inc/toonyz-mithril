@@ -129,6 +129,37 @@ def _entity(asset_id: str) -> str:
     return asset_id.split(":", 1)[1] if ":" in asset_id else asset_id
 
 
+def _scene_cast(scene: dict[str, Any], shots: list[dict[str, Any]]) -> list[str]:
+    """SC-2 (review SC2-R-M1): the scene's character ids, in order of first appearance: its beats' ``actor_refs``,
+    then its shots' character assets. Only ``C_`` ids: an item or a place is never a face."""
+    refs = [r for beat in scene.get("beats") or [] for r in beat.get("actor_refs") or []]
+    refs += [_entity(a) for shot in shots for a in shot.get("asset_ids") or [] if isinstance(a, str)]
+    cast: list[str] = []
+    for ref in refs:
+        if isinstance(ref, str) and ref.startswith("C_") and ref not in cast:
+            cast.append(ref)
+    return cast
+
+
+def _wanted_faces(named: Any, cast: list[str]) -> list[str]:
+    """SC-2 (review SC2-R-M1): the faces a take names, kept only when they are this scene's characters, each once, in
+    the take's order, at most one per cast member. Model-written text never reaches the staging request as is."""
+    out: list[str] = []
+    for face in named if isinstance(named, list) else []:
+        if isinstance(face, str) and face in cast and face not in out:
+            out.append(face)
+    return out[: len(cast)]
+
+
+def _staged_shot(shot: dict[str, Any], faces: dict[str, list[str]] | None, cast: list[str]) -> dict[str, Any]:
+    """One shot of the staging payload; with SC-2's ``faces``, its wanted faces of the scene's cast last, when any."""
+    out = {k: shot.get(k) for k in _SHOT_FIELDS}
+    wanted = _wanted_faces((faces or {}).get(shot.get("shot_id")), cast)
+    if wanted:
+        out["faces_seen"] = wanted
+    return out
+
+
 def staging_payload(
     scene: dict[str, Any],
     shots: list[dict[str, Any]],
@@ -141,10 +172,14 @@ def staging_payload(
     abilities: dict[str, Any] | None = None,
     extras: dict[str, Any] | None = None,
     constrained: dict[str, Any] | None = None,
+    faces: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
     """The user JSON for one scene's staging call. ``with_time`` (W0) adds the script's
     ``time_context``, so ``look`` follows the script instead of a guess. ``constrained`` (RC4 D6) is
-    ``{room_context, initial_state}``: it replaces ``previous_state``."""
+    ``{room_context, initial_state}``: it replaces ``previous_state``. ``faces`` (SC-2, E12; the blocking prompt
+    rules): ``{shot_id: [character ids]}``, sent as ``faces_seen`` after the shot's own fields, on the shots that name
+    some faces of the scene's own characters only (``_wanted_faces``: filtered, deduplicated, capped at the cast size);
+    None or empty leaves every shot exactly as it was."""
     beats = scene.get("beats") or []
     used = {scene.get("location_ref")}
     for beat in beats:
@@ -167,7 +202,7 @@ def staging_payload(
     ]
     payload: dict[str, Any] = {
         "scene": staged_scene,
-        "shots": [{k: shot.get(k) for k in _SHOT_FIELDS} for shot in shots],
+        "shots": [_staged_shot(shot, faces, _scene_cast(scene, shots) if faces else []) for shot in shots],
         "assets": [
             {k: a.get(k) for k in ("asset_id", "kind", "entity_ref", "description")}
             for a in assets
@@ -210,8 +245,13 @@ async def stage_scenes(
     constrained_for: Callable[..., dict[str, Any]] | None = None,
     v4: V4Staging | None = None,
     door_model_v2: bool = False,
+    faces: dict[str, list[str]] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """``{scene_id: {graph, violations, repaired, error, model}}`` for every scene with shots.
+
+    ``faces`` (SC-2, E12; ``rc3_blocking_prompt_enabled``, off by default): ``{shot_id: [character ids]}``, sent as
+    ``faces_seen`` on those shots of the v4 path's payloads, first attempt and repair alike. Ignored off the v4 path,
+    whose templates carry no BLOCKING rules to read it.
 
     ``opening_state`` (W0) is the first scene's ``previous_state``: the previous episode's end
     state with its approved facts, as RC3 01 receives it. ``None`` keeps the empty start.
@@ -373,6 +413,7 @@ async def stage_scenes(
                          if v4 is not None else
                          constrained_for(scene, previous, last_scene, (info or {}).get("timeline") or "main")
                          if constrained_for else None),
+            faces=faces if v4 is not None else None,
         )
         entry: dict[str, Any] = {
             "graph": None, "violations": [], "repaired": False, "error": None, "model": model,

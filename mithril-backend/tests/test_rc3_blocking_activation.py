@@ -1,7 +1,8 @@
 """Owner decision of 2026-11-25: Step 4's verified blocking plan is on in Sandbox, Staging and Production, with nothing to
 configure. Every configuration those environments can have gives the same plan over HTTP; only the RC3 kill-switch, which
-every RC3 route is behind, hides it. The staging prompt rules of 3153c3bf stay out, and the reading and the editor pass
-keep their own decision (development only). Offline, $0: the stored direction is synthetic and nothing can be written."""
+every RC3 route is behind, hides it. The staging prompt rules of 3153c3bf, ported by SC-2 / E-01 (owner decision E12,
+2026-12-03), have their own switch, off in every environment, development included, and in no profile; the plan never
+reads it. Offline, $0: the stored direction is synthetic and nothing can be written."""
 
 from __future__ import annotations
 
@@ -138,15 +139,39 @@ def test_the_compose_files_need_to_say_nothing(path, server):
 # --- no switch of its own ----------------------------------------------------------------------------------------------
 
 
+PROMPT_SWITCH = "rc3_blocking_prompt_enabled"  # SC-2 / E-01 (E12): the staging prompt rules' own switch, off everywhere
+
+
 def test_there_is_no_blocking_switch_to_configure_anywhere():
-    assert not [name for name in Settings.model_fields if "blocking" in name]
+    """The plan has no switch. The only blocking setting is the staging prompt rules' (E12), which no environment, compose
+    file, example env file, profile or page sets, and which only the settings and the direction job read."""
+    assert [name for name in Settings.model_fields if "blocking" in name] == [PROMPT_SWITCH]
     assert not [key for profile in rc3_profiles.PROFILES.values() for key in profile if "blocking" in key]
-    found = []
-    for path in [*BACKEND.glob("*.yml"), *BACKEND.glob("sandbox/*"), *BACKEND.glob(".env*example"), *(BACKEND / "app").rglob("*.py"),
+    code = [*(BACKEND / "app").rglob("*.py")]
+    found, said, readers = [], [], []
+    for path in [*BACKEND.glob("*.yml"), *BACKEND.glob("sandbox/*"), *BACKEND.glob(".env*example"), *code,
                  *(p for p in (REPO / "src").rglob("*.ts*") if ".test." not in p.name)]:
-        if path.is_file() and re.search(r"rc3_blocking_(?:prompt_)?enabled", path.read_text(encoding="utf-8"), re.IGNORECASE):
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        if re.search(r"rc3_blocking_enabled", text, re.IGNORECASE):
             found.append(str(path.relative_to(REPO)))
-    assert found == []
+        if path not in code and re.search(PROMPT_SWITCH, text, re.IGNORECASE):
+            said.append(str(path.relative_to(REPO)))  # an environment, compose file or page that sets or reads it
+        if path in code and re.search(rf"\.{PROMPT_SWITCH}\b|^\s*{PROMPT_SWITCH}\s*:", text, re.MULTILINE):
+            readers.append(str(path.relative_to(BACKEND)))  # the field, or an attribute read of it
+    assert found == [] and said == []
+    assert sorted(readers) == ["app/config.py", "app/workers/handlers/rc3_direction_generation.py"]
+    # Review SC2-R-L5: a string-based read (a defaults tuple, getattr, an env name) would pass the check above; the name
+    # appears in app code only in these files: the field and its warning, the job, and three docstrings or comments.
+    named = sorted(str(p.relative_to(BACKEND)) for p in code if PROMPT_SWITCH in p.read_text(encoding="utf-8").lower())
+    assert named == ["app/config.py", "app/core/rc3_direction_reading.py", "app/core/rc3_staging.py",
+                     "app/prompts/rc3_staging.py", "app/workers/handlers/rc3_direction_generation.py"]
+
+
+@pytest.mark.parametrize(("environment", "profile"), list(itertools.product(ENVIRONMENTS, PROFILES)))
+def test_the_staging_prompt_rules_are_off_in_every_environment_under_every_profile(environment, profile):
+    assert getattr(_settings(environment, rc3_quality_profile=profile), PROMPT_SWITCH) is False
 
 
 @pytest.mark.parametrize("environment", ENVIRONMENTS)
@@ -185,8 +210,13 @@ def test_reading_it_changes_nothing_stored_and_registers_no_reader(environment, 
     assert (runs.direction, runs.script) == before and sg._V2_READERS == {}
 
 
-def test_the_staging_prompt_rules_are_not_here():
+def test_the_staging_prompt_rules_are_only_the_v4_blocking_variants():
+    """SC-2 / E-01 (E12): the rules exist only as the twenty ``*_constrained_v4_blocking`` templates, which only the v4
+    staging path with its own switch picks (tests/test_rc3_blocking_wiring.py)."""
     from app.prompts import rc3_staging as prompts
 
-    assert not [name for name in dir(prompts) if "BLOCKING" in name.upper()]
-    assert not [template.id for template in ALL_PROMPT_TEMPLATES if "blocking" in template.id]
+    assert sorted(name for name in dir(prompts) if "BLOCKING" in name.upper()) == [
+        "BLOCKING_STAGING_PROMPTS", "RC3_BLOCKING_TEXT", "_blocking_variant"]
+    ids = sorted(template.id for template in ALL_PROMPT_TEMPLATES if "blocking" in template.id)
+    assert ids == sorted(f"{base}_blocking" for base in prompts.CONSTRAINED_V4_STAGING_PROMPTS.values() for base in [base.id])
+    assert len(ids) == 20

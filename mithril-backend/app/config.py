@@ -1,5 +1,6 @@
 """Application configuration using Pydantic Settings."""
 
+import logging
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -14,6 +15,15 @@ V4_STAGING_PREREQUISITES = (
     "rc3_constrained_staging_enabled",
     "rc3_state_v2_readers_enabled",
 )
+
+
+def _warn_blocking_rules_without_v4(settings: "Settings") -> None:
+    """SC-2 (review SC2-R-L2): the blocking prompt rules act on the v4 staging path only. On without it, they do nothing;
+    said once at startup, so the setting is never mistaken for one that works."""
+    if settings.rc3_blocking_prompt_enabled and not settings.rc3_constrained_staging_v4_enabled:
+        logging.getLogger(__name__).warning(
+            "rc3_blocking_prompt_enabled is on but rc3_constrained_staging_v4_enabled is off: the blocking prompt rules "
+            "act on the v4 staging path only, so nothing changes")
 
 
 def _refuse_v4_staging_without_its_prerequisites(settings: "Settings") -> None:
@@ -48,6 +58,7 @@ class Settings(BaseSettings):
         apply_profile(self)
         # RC4 SA-P4 P4-C-7b (owner decision B2): checked after the profile, so the profile's switches count.
         _refuse_v4_staging_without_its_prerequisites(self)
+        _warn_blocking_rules_without_v4(self)
         return self
 
     # What this environment calls itself (app/core/app_environment.py). The compose files set it: "development" locally
@@ -460,6 +471,13 @@ class Settings(BaseSettings):
     # workflow contract, the scene graph, constrained staging and the v2 readers are all on (F7). Off by default, in no
     # quality profile; the v4 prompt has never been sent to a provider, so turning it on needs its own paid probe.
     rc3_constrained_staging_v4_enabled: bool = False
+    # SC-2 / E-01 (owner decision E12, 2026-12-03; ported from 3153c3bf): on the v4 staging path only, the BLOCKING
+    # rules are appended to the v4 staging prompt (``BLOCKING_STAGING_PROMPTS``) and each shot whose take
+    # names faces is sent its ``faces_seen``. The reply schema, the calls and the checks are v4's, unchanged. OFF in
+    # every environment, development included, and in no quality profile: it has not been run on the real model, and
+    # turning it on anywhere needs the owner's paid staging check first. Off, every staging request is byte-identical
+    # (tests/test_rc3_sc2_staging_off_baseline.py); off the v4 path it does nothing.
+    rc3_blocking_prompt_enabled: bool = False
     # RC4 SA-P4 P4-C-1: each Taskiq worker process registers the 17 RC4 v2 scene-state readers at
     # WORKER_STARTUP, before it fetches a task, and refuses to start if the registry is not exactly those
     # readers (app/workers/worker_startup.py). Off: nothing is registered or imported, and a stamped graph
