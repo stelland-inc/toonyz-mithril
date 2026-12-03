@@ -217,7 +217,7 @@ New here:
   No scores, run IDs, versions or dates appear anywhere in the page. The source rendering is shared with the case
   review page of intent/1076-rc3-eval-case-set-is-too-small.
 - **B3.** The page keeps choices in the browser while the PD works, and has a "Download verdicts" button that saves
-  `verdicts-<pd>-batch-<n>.json`. Closing the page doesn't lose work.
+  `verdicts-batch-<n>.json` with the page's token (the PD label comes in at import). Closing the page doesn't lose work.
 - **B4.** `pairs.py import <file> --pd <label>` validates pair IDs, records choice, tags, PD label and protocol digest
   in `study/verdicts.json` (S2). Notes go to `.rc3_eval/notes/` only, because they may quote text.
 

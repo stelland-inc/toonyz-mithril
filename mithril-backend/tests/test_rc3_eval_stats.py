@@ -681,7 +681,7 @@ def test_variant_run_of_an_edited_case_is_left_out() -> None:
 
     def kept(digest: str, run_id: str) -> list:
         run = {"status": "scored", "draft": False, "case_id": "c", "genre": "g", "project_id": "p",
-               "run_id": run_id, "case_digest": digest, "scores": scores}
+               "run_id": run_id, "case_digest": digest, "script_digest": "s" + run_id, "scores": scores}
         return [("x", {"runs": [run]}, None)]
 
     digests: dict[str, str] = {}
@@ -713,3 +713,47 @@ def test_script_html_dialogue_without_speaker_and_empty_run() -> None:
     out = render.script_html(run)
     assert '<span class="speaker">unknown speaker</span> Who?' in out
     assert render.script_html({}) == ""
+
+
+def test_comparison_page_holds_texts_and_nothing_that_identifies_a_run() -> None:
+    entries = [{"id": "b1-01", "source": "<p>src</p>", "a": "<p>one</p>", "b": "<p>two </script></p>"}]
+    page = pairs.page_html(1, entries, ("event_missing", "other"), "tok123")
+    assert "b1-01" in page and "event_missing" in page and "<p>one<\\/p>" in page
+    assert "</script>" not in page.split("</style>")[1].rsplit("</script>", 1)[0]  # a script's own text can't close the page's script tag
+    low = page.lower()
+    for word in ("run_", "score", "version", "band", "2026", "prompt"):
+        assert word not in low
+
+
+def test_page_token_follows_the_draw_and_the_page_uses_it() -> None:
+    drawn = [{"id": "b1-01", "runs": [{"run_id": "r1"}, {"run_id": "r2"}]}]
+    token = pairs.page_token("proto", 1, drawn)
+    assert token == pairs.page_token("proto", 1, drawn)
+    assert token != pairs.page_token("proto2", 1, drawn)  # a new protocol
+    redrawn = [{"id": "b1-01", "runs": [{"run_id": "r3"}, {"run_id": "r2"}]}]
+    assert token != pairs.page_token("proto", 1, redrawn)  # same pair ID, other scripts
+    assert "r1" not in token
+    page = pairs.page_html(1, [], ("other",), token)
+    assert f'"page": "{token}"' in page and "DATA.page" in page.split("const KEY", 1)[1].split("\n", 1)[0]
+    assert "page: DATA.page" in page
+
+
+def test_draw_records_digests_and_skips_runs_without_a_script_digest() -> None:
+    drawn, _ = _draw(pool=[
+        pairs.StudyRun("c", "g", "p", f"r{i}", 0.1 * i, "cd", f"sd{i}") for i in range(4)
+    ], size=2, cfg=_cfg(cross_version_share=0.0, min_cases=1, min_decisive=1))
+    assert drawn and all(p["case_digest"] == "cd" for p in drawn)
+    assert all(r["script_digest"] == "sd" + r["run_id"][1:] for p in drawn for r in p["runs"])
+    run = {"status": "scored", "draft": False, "case_id": "c", "genre": "g", "project_id": "p", "run_id": "r",
+           "case_digest": "d", "scores": {}}
+    assert pairs.study_runs([("x", {"runs": [run]}, None)], _objective()) == []
+
+
+def test_script_problems_names_missing_and_changed_scripts() -> None:
+    wanted = {"r1": {"script_digest": "a"}, "r2": {"script_digest": "b"}, "r3": {"script_digest": "c"},
+              "r4": {}}
+    fetched = {"r1": {"views": {"scriptDigest": "a"}}, "r2": {"views": {"scriptDigest": "x"}}, "r3": None,
+               "r4": {"views": {"scriptDigest": "d"}}}
+    problems = pairs.script_problems(wanted, fetched)
+    assert len(problems) == 3 and not any(p.startswith("r1") for p in problems)
+    assert any("r3" in p and "read back" in p for p in problems)

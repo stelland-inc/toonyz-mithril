@@ -9,14 +9,24 @@ band, kind and which side is left. No text. Refuses unless the protocol is commi
 ``--cross-version`` takes run dirs made with the variant 02 (S9, intent/1077); a cross-version pair has one run of
 each. Without them no cross-version pair is drawn, and the output says so.
 
-The page, import, grading and agreement subcommands come in later steps of the plan.
+    python -m scripts.rc3_eval.pairs page --batch 1
 
-No ``app`` imports.
+``page`` writes ``.rc3_eval/pairs/batch-<n>.html`` (B2, B3): per pair the source, then scripts A and B side by side
+(A is the pair's left side), with choice buttons, reason tags and a note. Choices stay in the browser; "Download
+verdicts" saves ``verdicts-batch-<n>.json`` with the page's token. It refuses a case or a script that changed since
+the runs were scored. The page holds no run IDs, scores, versions, dates or pair kind and band.
+
+The import, grading and agreement subcommands come in later steps of the plan.
+
+No ``app`` imports at module level (``page`` imports them after the sandbox is prepared).
 """
 
 from __future__ import annotations
 
 import argparse
+import asyncio
+import hashlib
+import html
 import json
 import random
 import sys
@@ -29,6 +39,7 @@ from scripts.rc3_eval import objective as objective_mod
 from scripts.rc3_eval import report, stats, study
 
 PAIRS_PATH = study.STUDY_DIR / "pairs.json"
+PAGES_DIR = Path(__file__).resolve().parents[2] / ".rc3_eval" / "pairs"
 Band = Literal["small", "medium", "large"]
 BANDS: tuple[Band, ...] = ("small", "medium", "large")
 
@@ -44,6 +55,8 @@ class StudyRun:
     project_id: str
     run_id: str
     value: float
+    case_digest: str = ""
+    script_digest: str = ""
 
 
 def band_of(gap_sd: float) -> Band:
@@ -73,14 +86,20 @@ def study_runs(
     digests = {} if digests is None else digests
     for _, results, _ in kept:
         for run in results.get("runs") or []:
-            if run.get("status") != "scored" or run["draft"] or not run.get("case_digest") or not run.get("run_id"):
+            if (
+                run.get("status") != "scored" or run["draft"] or not run.get("case_digest") or not run.get("run_id")
+                or not run.get("script_digest")  # the page checks the script it shows is the one scored
+            ):
                 continue
             if digests.setdefault(run["case_id"], run["case_digest"]) != run["case_digest"]:
                 continue
             mv = {k: stats.metric_value(k, v) for k, v in report.metrics(run["scores"]).items()}
             value = objective_mod.value(objective, mv)
             if value is not None:
-                out.append(StudyRun(run["case_id"], run["genre"], run["project_id"], run["run_id"], value))
+                out.append(StudyRun(
+                    run["case_id"], run["genre"], run["project_id"], run["run_id"], value,
+                    run["case_digest"], run["script_digest"],
+                ))
     return out
 
 
@@ -165,7 +184,12 @@ def draw_pairs(
             "batch": batch,
             "case_id": a.case_id,
             "genre": a.genre,
-            "runs": [{"project_id": r.project_id, "run_id": r.run_id} for r in (left, right)],
+            # Digests let the page refuse a case or script that changed since it was scored (J2, J4).
+            "case_digest": a.case_digest,
+            "runs": [
+                {"project_id": r.project_id, "run_id": r.run_id, "script_digest": r.script_digest}
+                for r in (left, right)
+            ],
             "left": left.run_id,
             "band": band_of(gap),
             "gap_sd": round(gap, 3),
@@ -260,6 +284,177 @@ def cmd_draw(args: argparse.Namespace) -> None:
     _say(f"wrote {len(new)} pairs to {PAIRS_PATH} over {len({p['case_id'] for p in new})} cases; bands {by_band}")
 
 
+# --- page (B2, B3, S10) ---------------------------------------------------------------------------------------------
+
+
+def page_token(protocol_digest: str, batch: int, pairs: list[dict[str, Any]]) -> str:
+    """An opaque ID for one draw of one batch: the protocol, the pair IDs and their runs, in order.
+
+    The page keeps choices under it and writes it into the verdicts file, so a batch drawn again (a new protocol, F1)
+    neither opens with the old choices nor accepts the old file at import. It reveals nothing about the runs.
+    """
+    h = hashlib.sha256(f"{protocol_digest}\0{batch}".encode())
+    for p in pairs:
+        h.update(("\0" + p["id"] + "\0" + "\0".join(r["run_id"] for r in p["runs"])).encode())
+    return h.hexdigest()[:16]
+
+
+def page_html(batch: int, pairs: list[dict[str, Any]], tags: tuple[str, ...], token: str) -> str:
+    """One self-contained page. ``pairs`` are ``{id, source, a, b}`` with the three texts already rendered HTML."""
+    payload = json.dumps({"batch": batch, "page": token, "tags": list(tags), "pairs": pairs}, ensure_ascii=False)
+    return _PAGE.replace("@@TITLE@@", html.escape(f"Compare scripts, batch {batch}")).replace(
+        "@@DATA@@", payload.replace("</", "<\\/")
+    )
+
+
+def pair_texts(pair: dict[str, Any], case: Any, runs: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """The page's entry for one pair: A is ``runs[0]``, the left side. Nothing but the id and the rendered texts."""
+    from scripts.rc3_eval import render
+
+    a, b = (runs[r["run_id"]] for r in pair["runs"])
+    return {
+        "id": pair["id"],
+        "source": render.source_html(case),
+        "a": render.script_html(a),
+        "b": render.script_html(b),
+    }
+
+
+async def _fetch_runs(pairs: list[dict[str, Any]], sandbox: Any) -> dict[str, dict[str, Any]]:
+    from scripts.rc3_eval.sandbox_client import SandboxClient
+
+    client = SandboxClient(sandbox)
+    wanted = {r["run_id"]: r for p in pairs for r in p["runs"]}
+    gate = asyncio.Semaphore(3)
+
+    async def one(ref: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
+        async with gate:
+            return ref["run_id"], await client.get_run(ref["project_id"], ref["run_id"])
+
+    try:
+        fetched = dict(await asyncio.gather(*(one(ref) for ref in wanted.values())))
+    finally:
+        await client.aclose()
+    problems = script_problems(wanted, fetched)
+    if problems:
+        raise SystemExit("nothing written:\n  " + "\n  ".join(problems))
+    return fetched  # type: ignore[return-value]
+
+
+def script_problems(wanted: dict[str, dict[str, Any]], fetched: dict[str, dict[str, Any] | None]) -> list[str]:
+    """Runs the page can't show: gone from sandbox, or whose script isn't the one scored (J2). Pair-free wording,
+    since this is printed for the engineer, not the PD."""
+    out = []
+    for run_id, ref in wanted.items():
+        run = fetched.get(run_id)
+        if not run:
+            out.append(f"{run_id}: can't be read back from sandbox")
+        elif not ref.get("script_digest") or (run.get("views") or {}).get("scriptDigest") != ref["script_digest"]:
+            out.append(f"{run_id}: script changed since it was scored (or no digest was recorded at draw)")
+    return out
+
+
+async def cmd_page(args: argparse.Namespace, sandbox: Any) -> None:
+    from app.core.rc3_corrections import CATEGORIES
+    from scripts.rc3_eval.case import case_digest
+    from scripts.rc3_eval.rejudge import load_one
+
+    file = load_pairs()
+    pairs = [p for p in file["pairs"] if p["batch"] == args.batch]
+    if not pairs:
+        raise SystemExit(f"no pairs drawn for batch {args.batch}")
+    cases = {cid: load_one(cid) for cid in sorted({p["case_id"] for p in pairs})}
+    for cid, (case, reason) in cases.items():
+        if case is None:
+            raise SystemExit(f"{cid}: {reason}")
+    # The source shown must be the one the scripts were written from (J4).
+    changed = sorted({
+        p["case_id"] for p in pairs if p.get("case_digest") != case_digest(cases[p["case_id"]][0].directory)
+    })
+    if changed:
+        raise SystemExit(f"case changed since its runs were scored (or no digest at draw): {', '.join(changed)}")
+    runs = await _fetch_runs(pairs, sandbox)
+    entries = [pair_texts(p, cases[p["case_id"]][0], runs) for p in pairs]
+    token = page_token(file.get("protocol_digest") or "", args.batch, pairs)
+    PAGES_DIR.mkdir(parents=True, exist_ok=True)
+    path = PAGES_DIR / f"batch-{args.batch}.html"
+    path.write_text(page_html(args.batch, entries, CATEGORIES, token), encoding="utf-8")
+    _say(f"wrote {path}: {len(entries)} pairs")
+
+
+_PAGE = """<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>@@TITLE@@</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;margin:0;padding:0 1rem 4rem;max-width:1400px;margin-inline:auto}
+header{position:sticky;top:0;background:#fff;border-bottom:1px solid #ccc;padding:.5rem 0;display:flex;gap:1rem;
+align-items:center;z-index:2}
+.pair{border-bottom:2px solid #888;padding:1.5rem 0}
+details{margin-bottom:1rem}
+.para{display:flex;gap:.5rem}.pnum{color:#888;min-width:3rem}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+.col{border:1px solid #ccc;border-radius:6px;padding:.5rem 1rem}
+.beat{margin:.3rem 0}.speaker{font-weight:600}.dialogue .speaker::after{content:":"}
+.choices button,.tags label{margin-right:.5rem}
+.choices button.on{background:#333;color:#fff}
+textarea{width:100%;min-height:3rem}
+</style></head><body>
+<header><strong>@@TITLE@@</strong><span id="count"></span><button id="dl">Download verdicts</button></header>
+<main id="pairs"></main>
+<script>
+const DATA = @@DATA@@;
+const KEY = 'pairs-batch-' + DATA.batch + '-' + DATA.page;  // a redrawn batch starts empty
+const state = JSON.parse(localStorage.getItem(KEY) || '{}');
+const save = () => { localStorage.setItem(KEY, JSON.stringify(state)); count(); };
+const entry = id => (state[id] = state[id] || { choice: null, tags: [], note: '' });
+const count = () => {
+  const done = DATA.pairs.filter(p => (state[p.id] || {}).choice).length;
+  document.getElementById('count').textContent = done + ' of ' + DATA.pairs.length + ' done';
+};
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) k === 'html' ? (e.innerHTML = v) : e.setAttribute(k, v);
+  kids.forEach(k => e.append(k));
+  return e;
+};
+const root = document.getElementById('pairs');
+DATA.pairs.forEach((p, i) => {
+  const s = entry(p.id);
+  const box = el('section', { class: 'pair' }, el('h3', {}, 'Pair ' + (i + 1)));
+  box.append(el('details', {}, el('summary', {}, 'Source'), el('div', { html: p.source })));
+  box.append(el('div', { class: 'cols' },
+    el('div', { class: 'col' }, el('h4', {}, 'A'), el('div', { html: p.a })),
+    el('div', { class: 'col' }, el('h4', {}, 'B'), el('div', { html: p.b }))));
+  const choices = el('div', { class: 'choices' });
+  [['a', 'A'], ['b', 'B'], ['none', 'No real difference']].forEach(([value, label]) => {
+    const b = el('button', { type: 'button' }, label);
+    const paint = () => b.classList.toggle('on', s.choice === value);
+    b.onclick = () => { s.choice = value; save(); choices.querySelectorAll('button').forEach(x => x.dispatchEvent(new Event('paint'))); };
+    b.addEventListener('paint', paint); paint();
+    choices.append(b);
+  });
+  const tags = el('div', { class: 'tags' });
+  DATA.tags.forEach(t => {
+    const c = el('input', { type: 'checkbox' }); c.checked = s.tags.includes(t);
+    c.onchange = () => { s.tags = c.checked ? [...s.tags, t] : s.tags.filter(x => x !== t); save(); };
+    tags.append(el('label', {}, c, ' ' + t.replace(/_/g, ' ')));
+  });
+  const note = el('textarea', { placeholder: 'Note (optional)' }); note.value = s.note;
+  note.oninput = () => { s.note = note.value; save(); };
+  box.append(choices, el('div', {}, 'What decided it (optional):'), tags, note);
+  root.append(box);
+});
+document.getElementById('dl').onclick = () => {
+  const out = { batch: DATA.batch, page: DATA.page, verdicts: DATA.pairs.filter(p => (state[p.id] || {}).choice)
+    .map(p => ({ pair_id: p.id, choice: state[p.id].choice, tags: state[p.id].tags, note: state[p.id].note })) };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' }));
+  const a = el('a', { href: url, download: 'verdicts-batch-' + DATA.batch + '.json' });
+  document.body.append(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+};
+count();
+</script></body></html>
+"""
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -269,8 +464,19 @@ def main() -> None:
     draw.add_argument("--size", type=int, default=20, help="pairs in this batch (default 20: two batches make 40)")
     draw.add_argument("--cross-version", nargs="*", default=[], metavar="RUN_DIR", help="run dirs of the variant 02")
     draw.set_defaults(func=cmd_draw)
+    page = sub.add_parser("page", help="write the comparison page of a batch")
+    page.add_argument("--batch", type=int, required=True)
+    page.add_argument("--env-file")
+    page.add_argument("--backend-url")
+    page.set_defaults(func=None)
     args = parser.parse_args()
-    args.func(args)
+    if args.func is None:
+        from scripts import _sandbox
+
+        sandbox = _sandbox.prepare(args.env_file or _sandbox.DEFAULT_ENV_FILE, args.backend_url)
+        asyncio.run(cmd_page(args, sandbox))
+    else:
+        args.func(args)
 
 
 if __name__ == "__main__":
