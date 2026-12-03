@@ -1,0 +1,17 @@
+# Objective v1 (#1075 S14). PROPOSAL until the protocol session fixes the weights; then status becomes `agreed`.
+# A new version is a new file; never edit this one after verdicts exist.
+version: 1
+status: proposal
+owner: quality owner
+form: guardrails_then_weighted
+weights:
+  questions: 0.4
+  moments: 0.2
+  locked_lines: 0.2
+  ending: 0.2
+# A change must not make these worse beyond noise; only then does the weighted score decide.
+guardrails: [questions, ending]
+penalties:
+  must_not_each: 0.05   # per must-not violation
+  length_band: 0.25     # |ratio - 1| allowed before the penalty starts
+  length_each: 0.5      # per unit of |ratio - 1| beyond the band

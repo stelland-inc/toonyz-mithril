@@ -92,3 +92,14 @@ def verdict(key: str, delta: float, se: float | None) -> Literal["better", "wors
         return "within noise"
     better = delta > 0 if DIRECTION[key] == "higher" else delta < 0
     return "better" if better else "worse"
+
+
+def repeats_for(var: float, n: int, target: float, max_runs: int = 100) -> int | None:
+    """The smallest runs per case ``r`` (same on both sides, ``n`` cases) with ``detectable_change <= target``.
+
+    ``None`` when ``max_runs`` isn't enough. A metric with no spread (variance 0) needs 1.
+    """
+    for r in range(1, max_runs + 1):
+        if detectable_change(standard_error(var, r, r, n)) <= target:
+            return r
+    return None

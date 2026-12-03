@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import math
+import shutil
+import subprocess
+from collections import Counter
 from pathlib import Path
 
 import pytest
+import yaml
 
-from scripts.rc3_eval import stats
+from scripts.rc3_eval import noise as noise_mod
+from scripts.rc3_eval import objective as obj
+from scripts.rc3_eval import pairs, stats, study
 
 
 def test_case_variance_is_sample_variance() -> None:
@@ -402,3 +408,282 @@ def test_report_one_run_note_only_in_the_fallback() -> None:
     assert report.NOISE_NOTE in _render_with(_noise(judge_model="k"), repeats=1)
     text = _render_with(_noise(), repeats=1)
     assert report.NOISE_NOTE not in text and "read against the noise table" in text
+
+
+# -- week 4: protocol, objective, objective noise, pair draw (#1075 steps 6-9) ------------------------------------
+
+REAL_OBJECTIVE = Path(__file__).resolve().parents[2] / "eval" / "data" / "rc3" / "objective"
+PROTOCOL = {
+    "version": 1, "agreed_on": "2026-12-14", "agreed_with": ["pd1"], "objective": "v1",
+    "pairs": {"total": 40, "min_decisive": 30, "min_cases": 8, "cap_per_case": 5,
+              "bands": {"small": 0.34, "medium": 0.33, "large": 0.33}, "cross_version_share": 0.25, "seed": 20261214},
+    "thresholds": {"agreement": 0.75, "grading_exact": 0.70, "detectable_change_target": 0.05},
+    "grading_sample": 30,
+}
+
+
+def _objective(**over) -> study.Objective:
+    base = yaml.safe_load((REAL_OBJECTIVE / "v1.yaml").read_text(encoding="utf-8"))
+    return study.Objective.model_validate({**base, **over})
+
+
+def test_objective_v1_loads() -> None:
+    o, _ = study.load_objective("v1", REAL_OBJECTIVE)
+    assert o.version == 1 and o.status == "proposal" and o.guardrails == ["questions", "ending"]
+
+
+@pytest.mark.parametrize("weights", [
+    {"questions": 0.5, "moments": 0.6},  # sums to 1.1
+    {"questions": 1.2, "moments": -0.2},  # negative
+    {"questions": 0.5, "length": 0.5},  # length takes a penalty, not a weight
+])
+def test_objective_refuses_bad_weights(weights) -> None:
+    with pytest.raises(ValueError):
+        _objective(weights=weights)
+
+
+def test_objective_refuses_unknown_guardrail_and_weighted_with_guardrails() -> None:
+    with pytest.raises(ValueError):
+        _objective(guardrails=["nope"])
+    with pytest.raises(ValueError):
+        _objective(form="weighted")  # v1 has guardrails
+
+
+def test_protocol_refuses_inconsistent_fit_and_bands() -> None:
+    study.Protocol.model_validate(PROTOCOL)
+    with pytest.raises(ValueError):
+        study.Protocol.model_validate({**PROTOCOL, "objective_fitted": True})
+    bad = {**PROTOCOL["pairs"], "bands": {"small": 0.5, "medium": 0.5, "large": 0.5}}
+    with pytest.raises(ValueError):
+        study.Protocol.model_validate({**PROTOCOL, "pairs": bad})
+
+
+def test_protocol_committed_follows_git(tmp_path, monkeypatch) -> None:
+    repo = tmp_path
+    (repo / "study").mkdir()
+    (repo / "objective").mkdir()
+    shutil.copy(REAL_OBJECTIVE / "v1.yaml", repo / "objective" / "v1.yaml")
+    (repo / "study" / "protocol.yaml").write_text(yaml.safe_dump(PROTOCOL), encoding="utf-8")
+
+    def git(*a):
+        subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True,
+                       capture_output=True)
+
+    git("init", "-q")
+    monkeypatch.setattr(study, "REPO_ROOT", repo)
+    loaded = study.load_protocol(repo / "study" / "protocol.yaml", repo / "objective")
+    assert study.protocol_committed(loaded)[0] is False  # never committed
+    git("add", "."), git("commit", "-qm", "protocol")
+    assert study.protocol_committed(loaded) == (True, "")
+    digest = loaded.digest
+    (repo / "study" / "protocol.yaml").write_text(yaml.safe_dump({**PROTOCOL, "grading_sample": 31}), encoding="utf-8")
+    ok, why = study.protocol_committed(loaded)
+    assert not ok and "uncommitted" in why
+    assert study.load_protocol(repo / "study" / "protocol.yaml", repo / "objective").digest != digest
+
+
+def test_objective_value_and_rescaled_weights() -> None:
+    o = _objective()
+    full = {"questions": 1.0, "moments": 0.5, "locked_lines": 0.5, "ending": 1.0, "must_not": 0.0, "length": 0.0}
+    assert obj.value(o, full) == pytest.approx(0.4 + 0.1 + 0.1 + 0.2)
+    # locked lines has nothing to check: its 0.2 is dropped and the other 0.8 rescaled (O3)
+    missing = {**full, "locked_lines": None}
+    assert obj.value(o, missing) == pytest.approx((0.4 + 0.1 + 0.2) / 0.8)
+    assert obj.value(o, {k: None for k in full}) is None
+
+
+def test_objective_penalties() -> None:
+    o = _objective()
+    base = {"questions": 1.0, "moments": 1.0, "locked_lines": 1.0, "ending": 1.0}
+    assert obj.value(o, {**base, "must_not": 2.0}) == pytest.approx(1.0 - 0.10)
+    assert obj.value(o, {**base, "length": 0.25}) == pytest.approx(1.0)  # inside the band
+    assert obj.value(o, {**base, "length": 0.45}) == pytest.approx(1.0 - 0.5 * 0.2)
+
+
+def _mv(q: float, ending: float = 1.0, moments: float = 0.5) -> dict:
+    return {"questions": q, "moments": moments, "locked_lines": 0.5, "ending": ending, "must_not": 0.0, "length": 0.0}
+
+
+def _noise_for(o: study.Objective, objective_var: float = 0.01, q_var: float = 0.01, end_var: float = 0.01) -> dict:
+    return {"metrics": {"questions": {"pooled_variance": q_var}, "ending": {"pooled_variance": end_var}},
+            "objective": {"version": o.version, "digest": study.objective_digest(o), "pooled_variance": objective_var}}
+
+
+def _set(f, n_cases: int = 4, repeats: int = 5) -> dict:
+    return {f"c{i}": [f(i, r) for r in range(repeats)] for i in range(n_cases)}
+
+
+def test_objective_verdict_better_worse_within_noise() -> None:
+    o = _objective()
+    noise = _noise_for(o)
+    base = _set(lambda i, r: _mv(0.5))
+    # SE = sqrt(0.01 * (1/5 + 1/5) / 4) = 0.0316; the 1.96 SE limit is about 0.062
+    assert obj.verdict(o, noise, base, _set(lambda i, r: _mv(0.55, moments=0.5)))["verdict"] == "within noise"
+    up = obj.verdict(o, noise, base, _set(lambda i, r: _mv(0.9)))
+    assert up["verdict"] == "better" and up["blocked_by"] == []
+    down = obj.verdict(o, noise, _set(lambda i, r: _mv(0.9)), base)
+    assert down["verdict"] == "worse"
+
+
+def test_guardrail_crossing_overrides_a_better_value() -> None:
+    o = _objective()
+    noise = _noise_for(o)
+    old = _set(lambda i, r: _mv(0.5, ending=1.0, moments=0.0))
+    new = _set(lambda i, r: _mv(0.5, ending=0.7, moments=1.0))  # moments carry the value up, ending falls
+    result = obj.verdict(o, noise, old, new)
+    assert result["value"]["verdict"] == "better"
+    assert result["verdict"] == "worse" and result["blocked_by"] == ["ending"]
+
+
+def test_weighted_form_has_no_guardrails_and_unmeasured_guardrail_is_not_crossed() -> None:
+    o = _objective(form="weighted", guardrails=[])
+    old, new = _set(lambda i, r: _mv(0.5, ending=1.0, moments=0.0)), _set(lambda i, r: _mv(0.5, ending=0.7, moments=1.0))
+    assert obj.verdict(o, _noise_for(o), old, new)["verdict"] == "better"
+    g = _objective()
+    noise = _noise_for(g)
+    noise["metrics"]["ending"]["pooled_variance"] = None
+    result = obj.verdict(g, noise, old, new)
+    assert result["blocked_by"] == [] and result["guardrails"][1]["measured"] is False
+
+
+def test_objective_verdict_refuses_noise_from_another_objective_version() -> None:
+    o = _objective()
+    noise = _noise_for(o)
+    noise["objective"]["version"] = 2
+    with pytest.raises(ValueError):
+        obj.verdict(o, noise, _set(lambda i, r: _mv(0.5)), _set(lambda i, r: _mv(0.5)))
+
+
+def test_objective_verdict_refuses_noise_from_the_same_version_with_other_weights() -> None:
+    proposal = _objective()
+    agreed = _objective(weights={"questions": 0.5, "moments": 0.2, "locked_lines": 0.1, "ending": 0.2})
+    assert study.objective_digest(proposal) != study.objective_digest(agreed)
+    with pytest.raises(ValueError):
+        obj.verdict(agreed, _noise_for(proposal), _set(lambda i, r: _mv(0.5)), _set(lambda i, r: _mv(0.5)))
+
+
+def test_repeats_for_target() -> None:
+    # detectable(r) = 2.8 * sqrt(var * 2 / (r * n)); r >= 2 * var * (2.8 / target)^2 / n
+    assert stats.repeats_for(0.01, 4, 0.10) == 4  # 3.92 -> 4
+    assert stats.repeats_for(0.01, 4, 0.05) == 16  # 15.68 -> 16
+    assert stats.repeats_for(0.0, 4, 0.05) == 1
+    assert stats.repeats_for(1.0, 1, 0.01, max_runs=10) is None
+
+
+def test_noise_objective_row_and_recommendation() -> None:
+    o = _objective()
+    values = {
+        "c1": {"questions": [0.4, 0.6, 0.5], "moments": [0.5] * 3, "locked_lines": [None] * 3,
+               "ending": [1.0] * 3, "must_not": [0.0] * 3, "length": [0.0] * 3, "errors": [0.0] * 3},
+        "c2": {"questions": [0.5, 0.5, 0.5], "moments": [0.5] * 3, "locked_lines": [None] * 3,
+               "ending": [1.0] * 3, "must_not": [0.0] * 3, "length": [0.0] * 3, "errors": [0.0] * 3},
+    }
+    row = noise_mod.objective_row(values, o)
+    assert row["digest"] == study.objective_digest(o)
+    assert row["version"] == 1 and row["cases"] == 2 and row["judge_share"] is None
+    assert row["direction"] == "higher"
+    # only questions moves, at weight 0.4 / 0.8 after rescaling: variance of case c1 = 0.01 * 0.25 = 0.0025
+    assert row["pooled_variance"] == pytest.approx(0.0025 / 2)
+    r = noise_mod.recommended_repeats(row, 0.05)
+    assert r is not None
+    assert noise_mod.recommended_repeats(row, 0.025) >= r  # a tighter target never needs fewer runs
+
+
+# -- pair draw -------------------------------------------------------------------------------------------------------
+
+
+def _pool(cases: int = 10, runs: int = 5) -> list[pairs.StudyRun]:
+    return [
+        pairs.StudyRun(f"case{c}", "g" if c % 2 else "h", f"proj{c}", f"c{c}r{r}", 0.3 + 0.07 * r + 0.01 * c)
+        for c in range(cases) for r in range(runs)
+    ]
+
+
+def _cfg(**over) -> study.Pairs:
+    return study.Pairs.model_validate({**PROTOCOL["pairs"], **over})
+
+
+def _draw(pool=None, batch: int = 1, size: int = 20, existing=None, cross=None, cfg=None):
+    pool = pool or _pool()
+    return pairs.draw_pairs(pairs.candidates(pool, 0.1), cross or [], size=size, pairs_config=cfg or _cfg(),
+                            batch=batch, existing=existing or [])
+
+
+def test_band_of_and_counts() -> None:
+    assert [pairs.band_of(x) for x in (0.0, 0.99, 1.0, 2.0, 2.01)] == ["small", "small", "medium", "medium", "large"]
+    counts = pairs.band_counts(15, {"small": 0.34, "medium": 0.33, "large": 0.33})
+    assert sum(counts.values()) == 15 and max(counts.values()) - min(counts.values()) <= 1
+    assert sum(pairs.band_counts(7, {"small": 0.5, "medium": 0.3, "large": 0.2}).values()) == 7
+
+
+def test_same_seed_same_pairs_other_seed_other_pairs() -> None:
+    a, _ = _draw()
+    b, _ = _draw()
+    assert a == b
+    c, _ = _draw(cfg=_cfg(seed=1))
+    assert c != a
+
+
+def test_draw_respects_cap_cases_bands_and_sides() -> None:
+    drawn, notes = _draw(cfg=_cfg(cross_version_share=0.0))
+    assert len(drawn) == 20 and notes == []
+    per_case = Counter(p["case_id"] for p in drawn)
+    assert max(per_case.values()) <= 5 and len(per_case) >= 8
+    bands = Counter(p["band"] for p in drawn)
+    assert all(abs(bands[b] - 20 * share) <= 1 for b, share in (("small", 0.34), ("medium", 0.33), ("large", 0.33)))
+    assert len({frozenset(r["run_id"] for r in p["runs"]) for p in drawn}) == 20  # no pair twice
+    assert {p["left"] for p in drawn} <= {r["run_id"] for p in drawn for r in p["runs"]}
+    assert all(p["left"] == p["runs"][0]["run_id"] for p in drawn)
+
+
+def test_second_batch_counts_the_first_towards_the_cap_and_never_repeats_a_pair() -> None:
+    cfg = _cfg(cross_version_share=0.0)
+    first, _ = _draw(cfg=cfg)
+    flat = [{**p, "runs": [r["run_id"] for r in p["runs"]]} for p in first]
+    second, _ = _draw(batch=2, existing=flat, cfg=cfg)
+    both = [*first, *second]
+    assert max(Counter(p["case_id"] for p in both).values()) <= 5
+    assert len({frozenset(r["run_id"] for r in p["runs"]) for p in both}) == len(both)
+    assert {p["id"] for p in first}.isdisjoint(p["id"] for p in second)
+
+
+def test_draw_says_what_fell_short_and_cross_version() -> None:
+    drawn, notes = _draw(pool=_pool(cases=2), cfg=_cfg(cross_version_share=0.0))  # 2 cases x cap 5 = 10 pairs
+    assert len(drawn) <= 10 and any("no single pair left" in n for n in notes)
+    _, notes = _draw(cfg=_cfg(cross_version_share=0.25))
+    assert any("single-version pairs only" in n for n in notes)
+    pool = _pool()
+    variant = [pairs.StudyRun(r.case_id, r.genre, r.project_id, "v" + r.run_id, r.value - 0.2) for r in pool]
+    drawn, _ = _draw(pool=pool, cross=pairs.candidates(pool, 0.1, variant))
+    assert Counter(p["kind"] for p in drawn)["cross_version"] == 5
+
+
+def test_cross_version_share_is_made_up_in_a_later_batch() -> None:
+    pool = _pool()
+    variant = [pairs.StudyRun(r.case_id, r.genre, r.project_id, "v" + r.run_id, r.value - 0.2) for r in pool]
+    cross = pairs.candidates(pool, 0.1, variant)
+    first, _ = _draw(pool=pool)  # the switch isn't on sandbox yet: no cross-version runs
+    assert not any(p["kind"] == "cross_version" for p in first)
+    flat = [{**p, "runs": [r["run_id"] for r in p["runs"]]} for p in first]
+    second, _ = _draw(pool=pool, batch=2, existing=flat, cross=cross)
+    assert Counter(p["kind"] for p in second)["cross_version"] == 10  # a quarter of all 40
+    both_had = _draw(pool=pool, cross=cross)[0]
+    flat = [{**p, "runs": [r["run_id"] for r in p["runs"]]} for p in both_had]
+    again, _ = _draw(pool=pool, batch=2, existing=flat, cross=cross)
+    assert Counter(p["kind"] for p in again)["cross_version"] == 5
+
+
+def test_variant_run_of_an_edited_case_is_left_out() -> None:
+    o = _objective()
+    scores = {"questions": {"score": 0.5, "must_not_violations": []}, "moments": {"score": 0.5},
+              "locked_lines": {"score": 0.5}, "ending": {"score": 1.0}, "length": {"ratio": 1.0},
+              "errors": {"total": 0}}
+
+    def kept(digest: str, run_id: str) -> list:
+        run = {"status": "scored", "draft": False, "case_id": "c", "genre": "g", "project_id": "p",
+               "run_id": run_id, "case_digest": digest, "scores": scores}
+        return [("x", {"runs": [run]}, None)]
+
+    digests: dict[str, str] = {}
+    assert len(pairs.study_runs(kept("d1", "a"), o, digests)) == 1
+    assert pairs.study_runs(kept("d2", "v"), o, digests) == []
