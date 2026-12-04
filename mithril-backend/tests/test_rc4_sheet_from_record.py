@@ -73,6 +73,12 @@ def episode(name):
                 e.change("C_HAYUN", {**add_rule("vis_face", scope="always"), "text": both("얼굴이 보이지 않는다")})
             if name == "veiled_moments":
                 e.change("C_HAYUN", add_rule("vis_face", scope="moments"))
+            if name == "blind":  # CD-71: a condition applied by ID, on top of the age state it modifies
+                e.change("C_HAYUN", {"op": "addState", "stateKey": "st_blind", "kind": "condition",
+                                     "label": both("실명"), "ageCategory": None, "modifies": age, "appearance": {},
+                                     "appliesTo": "ids", "sheet": None},
+                         design("states.st_blind.marks[+]", "흐린 눈", "clouded eyes"),
+                         design("states.st_blind.outfit", "환자복", "a hospital gown"))
             if name != "none":
                 e.approve("C_HAYUN")
             if name == "noise":
@@ -80,6 +86,15 @@ def episode(name):
                 e.change("C_HAYUN", design("shared.hairColour", "적발", "red"))  # pending: never approved
             if name == "veiled_moments":
                 e.put_link("C_HAYUN", visibilityMoments={"vis_face": [moment(2)]})
+            if name == "blind":  # a second script ID for the condition, in the link and in the episode's guard
+                from app.core import rc3_step3_link_plan as LP
+                from tests.test_rc3_step3_store_plan import PROJECT
+
+                ids = e.link("C_HAYUN")["ids"]
+                e.put_link("C_HAYUN", ids=[*ids, {**ids[0], "id": "C_HAYUN_BLIND", "stateKey": "st_blind"}])
+                guard = e.client.docs[LP.guard_path(PROJECT)]
+                e.client.docs[LP.guard_path(PROJECT)] = {**guard, "doc": {
+                    **guard["doc"], "ids": {**guard["doc"]["ids"], "C_HAYUN_BLIND": e.key("C_HAYUN")}}}
             return e
 
         with concurrent.futures.ThreadPoolExecutor(1) as pool:
@@ -127,6 +142,75 @@ def test_a_sheet_says_the_same_words_as_its_keyframes_and_clips_in_a_scene_with_
     look, _ = S.look_of(built, "C_HAYUN")
     assert look["text"] == f"{L.body(c06, costume=True)}."
     assert L.line("하윤", c06) == f"하윤: {look['text']}"
+
+
+# --- CD-71 (review C12-R-M1): a state applied by ID that modifies an age state is drawn on top of that age state ------
+
+
+def test_a_condition_applied_by_id_is_drawn_on_top_of_the_age_state_it_modifies():
+    """Real store: 하윤's blind ID keeps her age state's look and adds (or replaces) only what the condition states: her
+    marks gain the clouded eyes and her outfit is the condition's."""
+    built = package("blind")
+    item = built["lookup"]["C_HAYUN_BLIND"]
+    assert item["approved"] is True and item["stateKey"] == "st_blind"
+    look, source = S.look_of(built, "C_HAYUN_BLIND")
+    assert look == {"text": "hair black, long, tied back; eyes dark brown; build slim; marks clouded eyes; "
+                            "wearing a hospital gown."}
+    assert source["stateKey"] == "st_blind" and source["recordKey"] == item["recordKey"]
+    # The age ID is unchanged.
+    assert S.look_of(built, "C_HAYUN")[0] == {"text": HAYUN}
+
+
+def _jun_package():
+    """The review's probe P1 (``review/probes/p1_condition_by_ids.py``), as the package carries it."""
+    def en(t):
+        return {"en": t}
+
+    entry = {
+        "recordKey": "rk_jun", "kind": "person", "version": 3, "digest": "d" * 64,
+        "facts": {"shared.eyes": en("brown"), "states.st_adult.hairStyle": en("short, swept back"),
+                  "states.st_adult.build": en("tall, lean"), "states.st_adult.outfit": en("grey coat"),
+                  "states.st_blind.marks[0]": en("clouded eyes")},
+        "omitted": [],
+        "states": {"st_adult": {"kind": "age", "appliesTo": "ids", "modifies": None},
+                   "st_blind": {"kind": "condition", "appliesTo": "ids", "modifies": "st_adult"}},
+        "visibility": {},
+    }
+    return {"lookup": {"C_JUN": {"recordKey": "rk_jun", "stateKey": "st_adult", "approved": True},
+                       "C_JUN_BLIND": {"recordKey": "rk_jun", "stateKey": "st_blind", "approved": True}},
+            "entries": {"rk_jun": entry}, "undecidedRules": {}}
+
+
+def test_p1_condition_by_ids_the_blind_id_shows_the_same_person():
+    built = _jun_package()
+    assert S.look_of(built, "C_JUN")[0] == {"text": "hair short, swept back; eyes brown; build tall, lean; "
+                                                     "wearing grey coat."}
+    assert S.look_of(built, "C_JUN_BLIND")[0] == {"text": "hair short, swept back; eyes brown; build tall, lean; "
+                                                           "marks clouded eyes; wearing grey coat."}
+
+
+def test_the_by_id_state_wins_over_the_age_state_field_by_field_and_the_age_state_over_shared():
+    built = _jun_package()
+    facts = built["entries"]["rk_jun"]["facts"]
+    facts["shared.hairStyle"] = {"en": "long"}  # the age state's own wins over shared
+    facts["states.st_blind.outfit"] = {"en": "a dark robe"}  # the condition's own wins over the age state's
+    assert S.look_of(built, "C_JUN_BLIND")[0] == {"text": "hair short, swept back; eyes brown; build tall, lean; "
+                                                           "marks clouded eyes; wearing a dark robe."}
+
+
+@pytest.mark.parametrize("modifies", ["st_missing", "st_blind"])
+def test_a_state_that_modifies_a_state_the_version_does_not_have_or_itself_draws_as_today(modifies):
+    built = _jun_package()
+    built["entries"]["rk_jun"]["states"]["st_blind"]["modifies"] = modifies
+    assert S.look_of(built, "C_JUN_BLIND") == (None, {"id": "C_JUN_BLIND", "reason": S.NO_BASE_STATE})
+    assert S.look_of(built, "C_JUN")[0] is not None
+
+
+def test_an_age_state_and_a_state_with_no_modifies_layer_nothing_more():
+    built = _jun_package()
+    built["entries"]["rk_jun"]["states"]["st_blind"] = "not a map"  # read as modifying nothing
+    assert S.look_of(built, "C_JUN_BLIND")[0] == {"text": "eyes brown; marks clouded eyes."}
+    assert S.NO_BASE_STATE == "no_base_state"
 
 
 def test_a_face_rule_for_every_scene_leaves_out_every_face_word_as_c06_does_in_every_scene():

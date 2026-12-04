@@ -8,7 +8,9 @@ character.
 
 **C-06's builder, not a copy** (``app.core.rc4_approved_look``). A script ID stands for one record and one state of it in
 the package's ``lookup``; only an ID the package marks ``approved`` counts. Its look is ``compose``d from the record's
-shared traits, then the ID's own state, field by field, each fact as the package counts it (an override where there is
+shared traits, then, when the ID's own state is an outfit, transformation or condition applied by ID, the age state that
+state ``modifies`` (proposal 5.4: such a state "defines only what differs"; coordinator decision CD-71, review
+C12-R-M1), then the ID's own state, field by field, each fact as the package counts it (an override where there is
 one, else a story fact or a design; a suggestion, what is not known or a disagreement is never a fact of a package).
 No state applied by paragraphs is added: those are scene moments (an outfit or a condition in some scenes), and a
 sheet is the state the ID stands for in every scene. ``parts_of`` puts it in the one language (Question B, proposed:
@@ -41,6 +43,7 @@ NO_RECORD = looks.NO_RECORD  # no link holds the ID
 NOT_APPROVED = looks.NOT_APPROVED  # the record or the ID's state is not approved
 NOT_A_PERSON = looks.NOT_A_PERSON  # a record of a kind with no states (a group, a prop, the narrator)
 NO_LANGUAGE = looks.NO_LANGUAGE  # a fact of the look has no form in LOOK_LANGUAGE
+NO_BASE_STATE = "no_base_state"  # the ID's state modifies a state the approved version does not have (CD-71)
 EMPTY = looks.EMPTY  # the approved look states nothing (or, for a hidden face, nothing but the face)
 
 # Why no look was made at all (besides the reader's own refusals: OFF, NOT_OPTED_IN, source_unavailable, read_failed).
@@ -86,7 +89,14 @@ def look_of(package: dict[str, Any], script_id: str,
         return None, {"id": script_id, "reason": NOT_APPROVED}
     if entry.get("kind") not in records.WITH_STATES or state not in (entry.get("states") or {}):
         return None, {"id": script_id, "reason": NOT_A_PERSON}
-    parts, why = looks.parts_of(looks.compose(entry, ["shared", f"states.{state}"]))
+    # CD-71 (C12-R-M1): a state that modifies another (an outfit, a transformation or a condition; an age state
+    # modifies nothing) is drawn on top of the age state it names, which supplies everything it does not change.
+    own = entry["states"][state]
+    base = own.get("modifies") if isinstance(own, dict) else None
+    if base is not None and (base == state or base not in entry["states"]):
+        return None, {"id": script_id, "reason": NO_BASE_STATE}
+    base_layer = [f"states.{base}"] if base is not None else []
+    parts, why = looks.parts_of(looks.compose(entry, ["shared", *base_layer, f"states.{state}"]))
     if parts is None:
         return None, {"id": script_id, "reason": why}
     by = [name for name, hides in ((BY_SOURCE, face_hidden), (BY_RULE, hidden_in_every_scene(entry)),
