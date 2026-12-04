@@ -15,7 +15,9 @@ output, with those switches on; with them off nothing reads a record at all.
 - ``planning``: E-04's three blocks (``storyboard_block``, with the face hidden by the source or not;
   ``outfits_block``; ``direction_block``) for the scene;
 - ``d04``: D-04's record questions for every C-06 look, across clip, costume, face asked and the structured report;
-- ``package``: the package itself (``K.build``) and the shape check of every approved record content in it;
+- ``package``: the package itself (``K.build``) and, for each record it was built from (read from the store, since a
+  package entry holds no content: review GEN-R-L1), its content as it stands now and as approved, with the record
+  shape check (``record_errors``) of each;
 - ``settings``: every setting at its own default (E-04c's ``_defaults``): the two switches and the Step 3 switches, and
   C-12's service answer with them (refused before anything is read).
 
@@ -38,6 +40,7 @@ import pytest
 from app.core import rc3_step3_package as K
 from app.core import rc3_step3_planning as P
 from app.core import rc3_step3_records as records
+from app.core import rc3_step3_versions as versions
 from app.core import rc4_approved_look as L
 from app.core import rc4_record_check_questions as Q
 from app.core import rc4_sheet_from_record as S
@@ -118,8 +121,20 @@ def test_no_gender_fact_gives_the_base_s_looks(module, name, refs):
                                                "direction": P.direction_block(built, story)}
                     for hidden in ((), ("C_HAYUN",))}
     _check(key, "planning", out_planning)
-    shapes = {k: records.record_errors(e.get("content")) for k, e in sorted((built.get("entries") or {}).items())
-              if isinstance(e, dict) and "content" in e}
+    # Review GEN-R-L1: a package entry holds no content, so the records are read from the store the package was built
+    # from: each linked record's content as it stands now and as approved, and the record shape check of each.
+    read = (c06 if module == "c06" else c12).episode(name).read()
+    shapes = {}
+    for record_key, history in sorted(read.histories.items()):
+        if history is None:
+            shapes[record_key] = None
+            continue
+        number = history["head"]["approvedVersion"]
+        current = versions.current(history)
+        approved = versions.approved(history, number)["content"] if number else None
+        shapes[record_key] = {"current": current, "currentErrors": records.record_errors(current),
+                              "approved": approved,
+                              "approvedErrors": None if approved is None else records.record_errors(approved)}
     _check(key, "package", {"package": built, "shapes": shapes})
 
 
