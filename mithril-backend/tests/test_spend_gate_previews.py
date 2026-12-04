@@ -494,10 +494,14 @@ async def test_a_label_outside_the_set_is_booked_as_other_at_the_same_cost(booke
 async def test_an_image_with_a_label_outside_the_set_costs_what_its_sent_label_costs(booked):
     await _record(job_type="made_up_stage", provider_id="made_up_provider", cost_kind="image")
     await _record(job_type="character_sheet_master", provider_id="gemini", cost_kind="image")
+    await _record(job_type="panel", provider_id="gemini", cost_kind="image")  # priced, but sent by no direct caller
     assert [(r["job_type"], r["provider_id"]) for r in booked] == [("other", "other"),
-                                                                     ("character_sheet_master", "gemini")]
+                                                                     ("character_sheet_master", "gemini"),
+                                                                     ("other", "gemini")]
     assert booked[0]["cost_usd"] == pytest.approx(get_credit_cost("made_up_stage", "made_up_provider"))
     assert booked[1]["cost_usd"] == pytest.approx(get_credit_cost("character_sheet_master", "gemini"))
+    assert booked[2]["cost_usd"] == pytest.approx(get_credit_cost("panel", "gemini"))
+    assert get_credit_cost("panel", "gemini") != get_credit_cost("other", "gemini")  # the sent label sets the price
 
 
 @pytest.mark.asyncio
