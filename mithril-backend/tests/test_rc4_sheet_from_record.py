@@ -138,6 +138,19 @@ def test_a_face_rule_for_every_scene_leaves_out_every_face_word_as_c06_does_in_e
     assert c06["faceHidden"] is True and f"{L.body(c06)}." == look["text"]
 
 
+@pytest.mark.parametrize("scope,hidden", [("always", True), ("until_reveal", True), ("moments", False), ("later", False)])
+def test_only_a_rule_for_every_scene_hides_the_face_until_reveal_included(scope, hidden):
+    """The package lists a rule of scope ``always`` or ``until_reveal`` in every scene's cast (M11 decides reveals)."""
+    built = package("veiled")
+    key = built["lookup"]["C_HAYUN"]["recordKey"]
+    changed = copy.deepcopy(built)
+    changed["entries"][key]["visibility"]["vis_face"]["scope"] = scope
+    look, source = S.look_of(changed, "C_HAYUN")
+    assert look == {"text": HAYUN_NO_FACE if hidden else HAYUN}
+    assert source["faceHiddenBy"] == (["rule"] if hidden else [])
+    assert S.EVERY_SCENE == ("always", "until_reveal")
+
+
 def test_a_face_rule_tied_to_paragraphs_hides_the_face_only_in_those_scenes_so_the_sheet_keeps_it():
     built = package("veiled_moments", "P0002")
     look, source = S.look_of(built, "C_HAYUN")
