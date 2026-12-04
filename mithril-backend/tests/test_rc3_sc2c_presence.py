@@ -16,6 +16,7 @@ import copy
 import inspect
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -1163,3 +1164,38 @@ def test_the_activation_conditions_are_stated_where_the_switch_is_set_registered
         assert f"| {ac} |" in register
     module = (APP / "core" / "rc3_presence.py").read_text(encoding="utf-8")
     assert "AC-SC2C-1" in module
+
+
+# --- SC2C-R-L12: _engine_shots and the event-list rule's edges (mutants Y03, Y06, Y07, Y10) ---------------------------
+
+
+def test_sc2c_r_l12_engine_shots_counts_what_the_verifier_accepts_on_the_engine_s_violations_alone():
+    """Y06 / Y07: the brief's own shots, plus every shot the verifier (asked with the brief and its findings) does not
+    report as changed without a name; a presence violation never adds one."""
+    asked = []
+
+    def verify_repair(first, second, sent, room, beats, *, findings, paragraphs, inherited, entity_names):
+        asked.append((sent, findings))
+        return {"ok": False, "reasons": ["SH3 changed but neither it nor its entities were named"]}
+
+    fake = SimpleNamespace(verify_repair=verify_repair, initial_state_prop_ids=lambda state: set())
+    repaired = _reply(_shot("SH1", [A]), _shot("SH2", [A]), _shot("SH3", [A]))
+    brief = [{"code": "PHYSICAL_WITHOUT_EVIDENCE", "shot_id": None}, {"code": "X", "shot_id": "SH1"}]
+    findings = [{"rule": "PHYSICAL_WITHOUT_EVIDENCE", "entity": A, "shot": None}]
+    got = rc3_staging._engine_shots(FIRST, repaired, brief, {}, {"beats": []}, findings,
+                                    {"source": [], "initial_state": {}}, fake, None)
+    assert got == {"SH1", "SH2"}
+    assert asked == [(brief, findings)]
+    assert rc3_staging._engine_shots(FIRST, repaired, [], {}, {"beats": []}, findings, {"initial_state": {}}, fake,
+                                     None) == set()
+
+
+def test_sc2c_r_l12_y03_a_field_outside_the_event_identity_changing_is_no_event_change():
+    def louder(shot):
+        shot["events"][0]["salience"] = "high"
+    assert _presence_only(louder) == []
+
+
+def test_sc2c_r_l12_y10_a_reaction_beat_actor_reacting_to_a_system_event_is_refused():
+    assert _reaction_shots([{"verb": "set_condition", "actor": "system"}], [], "SH1#0") == [
+        "SH2: C_B was put back reacting to someone else's event, not acting"]
