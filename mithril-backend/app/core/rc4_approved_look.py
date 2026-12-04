@@ -49,6 +49,7 @@ NOT_APPROVED = "not_approved"  # the record or the ID's state is not approved
 NOT_A_PERSON = "not_a_person"  # a record of a kind with no states (a group, a prop, the narrator)
 NO_SCENE = "no_scene"  # the shot's scene is not in the package
 NOT_IN_SCENE = "not_in_scene"  # the record is not in the scene's cast
+NO_BASE_STATE = "no_base_state"  # the ID's state modifies a state the approved version does not have (CD-71)
 STATES_AMBIGUOUS = "states_ambiguous"  # two states apply by paragraphs in the scene: the owner's question
 NO_LANGUAGE = "no_language"  # a fact of the look has no form in LOOK_LANGUAGE
 EMPTY = "empty"  # the approved look states nothing
@@ -151,15 +152,29 @@ def look_of(package: dict[str, Any], script_id: str, scene_id: str | None,
     if member is None:
         return None, {"id": script_id, "reason": NOT_IN_SCENE}
     states = entry["states"]
-    extra = [s for s in member.get("states") or [] if s != age and (states.get(s) or {}).get("appliesTo") ==
-             records.BY_MOMENTS and states[s].get("modifies") == age]
-    if len(extra) > 1:
+    # CD-71 (C-12 review C12-R-M1, the keyframe side): an ID whose state modifies another (an outfit, a transformation
+    # or a condition applied by ID) is drawn on top of the age state it names, which supplies everything it does not
+    # change; an age state modifies nothing. The same rule as the sheet (``rc4_sheet_from_record.look_of``).
+    own = states[age]
+    base = own.get("modifies") if isinstance(own, dict) else None
+    if base is not None and (base == age or base not in states):
+        return None, {"id": script_id, "reason": NO_BASE_STATE}
+    def cited(over: str | None) -> list[str]:
+        """The states the scene applies by paragraphs (by moments) that modify ``over``."""
+        return [s for s in member.get("states") or [] if s not in (age, base) and (states.get(s) or {}).get(
+            "appliesTo") == records.BY_MOMENTS and states[s].get("modifies") == over]
+
+    # CD-71 (review CD71-R-M1): a by-ID state is drawn over its base as the base would be drawn in this scene, so a
+    # by-paragraph state of the base (pyjamas on waking) is layered too, before the ID's own state, whose facts win.
+    extra, over_base = cited(age), cited(base) if base is not None else []
+    if len(extra) > 1 or len(over_base) > 1:
         return None, {"id": script_id, "reason": STATES_AMBIGUOUS}
-    parts, why = parts_of(compose(entry, ["shared", f"states.{age}", *(f"states.{s}" for s in extra)]))
+    layers = [*([base] if base is not None else []), *over_base, age, *extra]
+    parts, why = parts_of(compose(entry, ["shared", *(f"states.{s}" for s in layers)]))
     if parts is None:
         return None, {"id": script_id, "reason": why}
     hidden = bool(face_hidden or member.get("visibility"))
-    source = {"id": script_id, "recordKey": key, "stateKey": age, "states": [age, *extra],
+    source = {"id": script_id, "recordKey": key, "stateKey": age, "states": layers,
               "version": entry.get("version"), "digest": entry.get("digest"), "faceHidden": hidden}
     return {"parts": parts, "faceHidden": hidden}, source
 
