@@ -15,6 +15,12 @@ switch off each of these must be exactly as on the base. For every case the fixt
 - the page config (``GET /rc3-approvals/config``): the whole answer, with every Step 3 switch off, and with the Step 3
   foundation and records switches on but the planning switch off.
 
+Every case first sets every setting to its own default (the shell and env files left out), so a setting another test
+file left changed cannot move a hash (the storyboard's ``runConfig`` is a digest of all of them). Recorded first on the
+base without that step (``9b16c449b``); re-recorded on a ``git archive`` of the base with it, after the first run in a
+45-file targeted set showed the storyboard writes moving with a setting left changed by an earlier file
+(``03-evidence/E1b-off-baseline-rerecorded-on-base.txt``).
+
 Re-recording is only for a deliberate, recorded change: ``E04C_WRITE_OFF_BASELINE=1 pytest
 tests/test_rc4_e04c_off_baseline.py``. Offline and $0.
 """
@@ -63,6 +69,25 @@ def _check(name: str, got: dict[str, Any]) -> None:
     assert got == recorded()["cases"][name]
 
 
+def _defaults(monkeypatch) -> Any:
+    """Every setting at its own default, the shell and env files left out; returns the settings object. A default that
+    holds this checkout's own folder (a font or store path) holds ``<backend>`` in its place, so the record does not
+    depend on where the tree is (the base is recorded in a ``git archive`` copy)."""
+    from app.config import Settings, get_settings
+
+    for name in Settings.model_fields:
+        monkeypatch.delenv(name.upper(), raising=False)
+    defaults = Settings(_env_file=None)
+    settings = get_settings()
+    here = str(Path(__file__).resolve().parents[1])
+    for name in Settings.model_fields:
+        value = getattr(defaults, name)
+        if isinstance(value, str) and here in value:
+            value = value.replace(here, "<backend>")
+        monkeypatch.setattr(settings, name, value)
+    return settings
+
+
 # --- the storyboard job ------------------------------------------------------------------------------------------------
 
 
@@ -72,6 +97,9 @@ STORED = {"schema": "rc3.step3.package.v2", "status": "STORED", "digest": "d", "
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", list(base.STORYBOARD_CASES))
 async def test_the_storyboard_job_is_byte_identical_to_the_off_baseline(monkeypatch, name):
+    # Every setting at its own default first (the storyboard's ``runConfig`` is a digest of all of them, so a setting
+    # another test file left changed would move it); the harness then pins the RC3 / RC4 switches as E-04a's does.
+    _defaults(monkeypatch)
     job = base.StoryboardJob(monkeypatch, base.STORYBOARD_CASES[name])
     stored_reads: list[tuple[str, str, str]] = []
 
@@ -110,6 +138,7 @@ async def test_the_direction_submit_is_byte_identical_to_the_off_baseline(monkey
                                                                           override, auto):
     from tests import test_rc3_step3_gate_route as gate_route
 
+    _defaults(monkeypatch)
     world = gate_route.World(monkeypatch, on=False, verdict=gate_route.STOP, approvers=())
     value = {"none": None, "override": {"reason": gate_route.REASON, "ids": ["C_MIRA"]},
              "garbage": "anything at all"}[override]
@@ -135,14 +164,8 @@ async def test_the_direction_submit_is_byte_identical_to_the_off_baseline(monkey
 @pytest.mark.asyncio
 @pytest.mark.parametrize("records", [False, True])
 async def test_the_page_config_is_byte_identical_to_the_off_baseline(monkeypatch, records):
-    from app.config import Settings
-
-    for name in Settings.model_fields:
-        monkeypatch.delenv(name.upper(), raising=False)
-    defaults = Settings(_env_file=None)
-    settings = rc3_approvals.get_settings()
-    for name in Settings.model_fields:
-        monkeypatch.setattr(settings, name, getattr(defaults, name))
+    settings = _defaults(monkeypatch)
+    assert settings is rc3_approvals.get_settings()
     if records:
         for name in ("rc3_step3_foundation_enabled", "rc3_step3_records_enabled"):
             monkeypatch.setattr(settings, name, True)
