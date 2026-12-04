@@ -490,8 +490,15 @@ def rc3_project_access_allowed(monkeypatch):
     async def allowed(project_id, user):
         asked.append((project_id, getattr(user, "uid", None)))
 
+    async def series_allowed(project_id, user):
+        return None
+
     for name in _RC3_JOB_ROUTE_MODULES:
         monkeypatch.setattr(importlib.import_module(f"app.api.routes.{name}"), "require_project_access", allowed)
+        # Phase 0 P0C-SW-2: the job submit routes check the project's series too; tested in
+        # ``test_p0c_sw2_job_series.py``, which never uses this.
+        monkeypatch.setattr(importlib.import_module(f"app.api.routes.{name}"), "require_series_of_project_access",
+                            series_allowed)
 
     async def may_run(job_id):
         return True

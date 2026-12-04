@@ -130,6 +130,24 @@ class ErrorCode(str, Enum):
     # RC4 SA-P4 P4-C-2: a stamped scene state that cannot be read (no v2 reader, an unwalked scene, a
     # tampered stamp). The value is the runtime's one definition (app/runtime/errors.py), never retyped.
     STATE_UNAVAILABLE = runtime_errors.STATE_UNAVAILABLE
+    # Phase 0 P0C-SW-2 (review P0CSW2-R-M1): every code the app stores on a job is a member, so the status routes and
+    # the project job list, which build ``JobError(code=job.error_code)``, read it back instead of answering 500.
+    # The job's project names a series its user may not use (``rc3_job_access.SERIES_REFUSED_CODE``).
+    SERIES_FORBIDDEN = "series_forbidden"
+    # A direction job abandoned by the Step 3 gate (``rc3_direction_jobs._abandon``; P0CSW2-R-I2).
+    STEP3_GATE = "step3_gate"
+    # The reaper's final failure of a job whose worker died (``firestore`` reaper path).
+    LOST_WORKER = "lost_worker"
+    # RC3 script and semantic review, and story adaptation: the story's glossary or source text could not be read.
+    GLOSSARY_UNAVAILABLE = "glossary_unavailable"
+    SOURCE_TEXT_UNAVAILABLE = "source_text_unavailable"
+    # RC3 semantic review: the review could not be queued.
+    QUEUE_FAILED = "queue_failed"
+    # The worker-side codes of ``app.core.errors.ErrorCode`` that handlers store as ``error.code.value``.
+    NOT_FOUND = "not_found"
+    STYLE_DRIFT = "style_drift"
+    VALIDATION_ERROR = "validation_error"
+    CONTENT_POLICY = "content_policy"
 
 
 class CharacterRefFormat(str, Enum):

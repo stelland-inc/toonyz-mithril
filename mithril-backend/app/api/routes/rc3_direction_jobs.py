@@ -13,7 +13,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import require_project_access
+from app.api.rc3_access import SeriesCheckedRoute, require_project_access, require_series_of_project_access
 from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
 from app.core import (
@@ -48,7 +48,9 @@ from app.workers.tasks import process_rc3_direction_job
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/rc3-direction-jobs", tags=["rc3-direction-jobs"])
+# Phase 0 P0C-SW-2: the job submit checks the project's series too (its job reads that series); a link changed after
+# the check is the series' shared 403 (P0-4i, SR-30).
+router = APIRouter(prefix="/rc3-direction-jobs", tags=["rc3-direction-jobs"], route_class=SeriesCheckedRoute)
 
 
 async def _get_owned_job(job_id: str, user: AuthenticatedUser):
@@ -259,6 +261,7 @@ async def submit_rc3_direction_job(
     )
 
     await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
+    await require_series_of_project_access(request.project_id, user)  # Phase 0 P0C-SW-2: the job reads its series
 
     # E-04b (S3-110): the readiness gate, only while rc3_step3_planning_enabled is on. Off, nothing here runs: no read,
     # no write, and the answer is today's.

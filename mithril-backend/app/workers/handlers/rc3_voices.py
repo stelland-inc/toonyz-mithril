@@ -170,6 +170,9 @@ async def lookup(project_id: str, speakers: list[str]) -> dict[str, dict[str, An
     runs = get_rc3_run_service()
     glossary = await _glossary(project_id)
     series_id = (await runs.get_project(project_id) or {}).get("seriesId")
+    # Phase 0 P0C-SW-2: the series the job's check recorded (``rc3_job_access.may_run``); a link changed since is
+    # refused (``SeriesLinkChanged``, the job fails) before any master or profile is read.
+    match_checked_series(project_id, series_id)
     masters = await load_masters(series_id)
     profiles = await runs.list_voice_profiles(project_id)
     out: dict[str, dict[str, Any] | None] = {}
@@ -187,6 +190,9 @@ async def resolve(project_id: str, speaker: str) -> Choice | None:
         runs = get_rc3_run_service()
         glossary = await _glossary(project_id)
         series_id = (await runs.get_project(project_id) or {}).get("seriesId")
+        # Phase 0 P0C-SW-2: the series the job's check recorded (``rc3_job_access.may_run``); a link changed since is
+        # refused before any master or profile is read: no voice is picked or drafted (None, the caller's fallback).
+        match_checked_series(project_id, series_id)
         masters = await load_masters(series_id)
         profiles = await runs.list_voice_profiles(project_id)
         entity = voice_bible.entity_for(glossary, speaker)

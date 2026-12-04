@@ -9,7 +9,7 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import require_project_access
+from app.api.rc3_access import SeriesCheckedRoute, require_project_access, require_series_of_project_access
 from app.api.rc3_spend import enforce_spend
 from app.core import rc3_semantic_review as core
 from app.models.job import (
@@ -24,7 +24,11 @@ from app.workers.handlers.rc3_semantic_review_generation import enqueue
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/rc3-semantic-review-jobs", tags=["rc3-semantic-review-jobs"])
+# Phase 0 P0C-SW-2: the job submit checks the project's series too (its job reads that series); a link changed after
+# the check is the series' shared 403 (P0-4i, SR-30).
+router = APIRouter(
+    prefix="/rc3-semantic-review-jobs", tags=["rc3-semantic-review-jobs"], route_class=SeriesCheckedRoute
+)
 
 
 @router.post("/submit", response_model=JobSubmitResponse)
@@ -34,6 +38,7 @@ async def submit_rc3_semantic_review_job(
 ) -> JobSubmitResponse:
     """Start one meaning review of a run's current script."""
     await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
+    await require_series_of_project_access(request.project_id, user)  # Phase 0 P0C-SW-2: the job reads its series
 
     await enforce_spend(user.uid, "rc3_semantic_review")
 

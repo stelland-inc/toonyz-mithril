@@ -25,6 +25,7 @@ from app.core import (
     story_entities,
 )
 from app.core.llm_stage_selection import resolve_stage_llm
+from app.core.series_link import match_checked_series
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
@@ -121,6 +122,9 @@ async def _series_canon(job: Any, glossary: Any) -> list[dict[str, Any]]:
 
     try:
         series_id = ((await get_rc3_run_service().get_project(job.project_id)) or {}).get("seriesId")
+        # Phase 0 P0C-SW-2: the series the job's check recorded (``rc3_job_access.may_run``); a link changed since is
+        # refused before any master is read, and the script goes without canon, as with the switch off (logged).
+        match_checked_series(job.project_id, series_id)
         masters = await load_masters(series_id)
         return rc3_canon.rows(masters, rc3_script.glossary_entries(glossary)) if masters else []
     except Exception:
