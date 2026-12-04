@@ -111,6 +111,21 @@ def compose(entry: dict[str, Any], layers: list[str]) -> dict[str, Any]:
     return {k: v for k, v in look.items() if v}
 
 
+def parts_of(composed: dict[str, Any]) -> tuple[dict[str, str] | None, str | None]:
+    """``(parts, None)``: a composed look (``compose``) in ``LOOK_LANGUAGE``, ``{field: text}`` (a list's items joined
+    with ", ", in order); or ``(None, NO_LANGUAGE)`` when a fact of it has no form in that language, ``(None, EMPTY)``
+    when it states nothing. Shared by C-06's look of a shot and C-12's look of a sheet (``rc4_sheet_from_record``)."""
+    parts: dict[str, str] = {}
+    for field, value in composed.items():
+        texts = [model_text(t) for t in (value if isinstance(value, list) else [value])]
+        if None in texts:
+            return None, NO_LANGUAGE
+        parts[field] = ", ".join(texts)
+    if not parts:
+        return None, EMPTY
+    return parts, None
+
+
 def _member(scene: dict[str, Any], key: str) -> dict[str, Any] | None:
     return next((m for m in scene.get("cast") or [] if isinstance(m, dict) and m.get("recordKey") == key), None)
 
@@ -140,15 +155,9 @@ def look_of(package: dict[str, Any], script_id: str, scene_id: str | None,
              records.BY_MOMENTS and states[s].get("modifies") == age]
     if len(extra) > 1:
         return None, {"id": script_id, "reason": STATES_AMBIGUOUS}
-    composed = compose(entry, ["shared", f"states.{age}", *(f"states.{s}" for s in extra)])
-    parts: dict[str, str] = {}
-    for field, value in composed.items():
-        texts = [model_text(t) for t in (value if isinstance(value, list) else [value])]
-        if None in texts:
-            return None, {"id": script_id, "reason": NO_LANGUAGE}
-        parts[field] = ", ".join(texts)
-    if not parts:
-        return None, {"id": script_id, "reason": EMPTY}
+    parts, why = parts_of(compose(entry, ["shared", f"states.{age}", *(f"states.{s}" for s in extra)]))
+    if parts is None:
+        return None, {"id": script_id, "reason": why}
     hidden = bool(face_hidden or member.get("visibility"))
     source = {"id": script_id, "recordKey": key, "stateKey": age, "states": [age, *extra],
               "version": entry.get("version"), "digest": entry.get("digest"), "faceHidden": hidden}
