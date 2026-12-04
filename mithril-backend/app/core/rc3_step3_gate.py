@@ -239,6 +239,21 @@ def record(verdict: dict[str, Any], *, by: str, at: Any, auto: bool, reason: str
     return {**verdict, "auto": bool(auto), "startedBy": by, "startedAt": at, "override": override}
 
 
+# E-04c (E04B-D3, AC-E04B-6): the field of the direction document that carries a copy of what the gate said, for the
+# later screens (the page reads the direction document already; it never reads ``directions/{d}/step3/gate``).
+DIRECTION_FIELD = "step3Gate"
+
+
+def direction_copy(stored: dict[str, Any]) -> dict[str, Any]:
+    """What the direction document carries of the gate record (``record``): its status, whether the start was
+    automatic, and the override's time, reason and script IDs (None when nothing was overridden). Never who: the user ID
+    stays in the gate record."""
+    override = stored.get("override")
+    return {"status": stored["status"], "auto": bool(stored.get("auto")),
+            "override": None if override is None else {"at": override["at"], "reason": override["reason"],
+                                                       "ids": list(override["ids"])}}
+
+
 def page_view(verdict: dict[str, Any]) -> dict[str, Any]:
     """What the page is told of a verdict: the script IDs and roles of each listed record (it words them itself, in the
     story's own names), and whether the records could not be read. No record key, no code of the package."""

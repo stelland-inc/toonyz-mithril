@@ -92,3 +92,75 @@ const REFUSAL_KEYS: Record<string, TranslationKey> = {
 export function step3RefusalText(code: string | null | undefined, t: Translate): string | null {
   return code && REFUSAL_KEYS[code] ? t(REFUSAL_KEYS[code]) : null;
 }
+
+/**
+ * E-04c (E04B-D3): what the server copied onto a direction of what the character check said when it started
+ * (`step3Gate`), written only while the check's switch is on. The page marks the direction only when a stop was
+ * overridden with a reason; the reason is the person's own text, shown as plain text.
+ */
+export interface Rc3Step3DirectionMark {
+  /** The script IDs the stop listed. */
+  ids: string[];
+  reason: string;
+}
+
+/** The override a direction was started with, or null when there was none (or the copy is not one). */
+export function parseStep3DirectionMark(value: unknown): Rc3Step3DirectionMark | null {
+  if (!value || typeof value !== 'object') return null;
+  const { status, override } = value as { status?: unknown; override?: unknown };
+  if (status !== 'STOP' || !override || typeof override !== 'object') return null;
+  const { ids, reason } = override as { ids?: unknown; reason?: unknown };
+  if (typeof reason !== 'string' || reason.trim().length === 0) return null;
+  const kept = Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string' && SCRIPT_ID.test(id)) : [];
+  return { ids: [...new Set(kept)], reason: reason.trim() };
+}
+
+/**
+ * E-04c (E04B-D1 b, AC-R4): whether a storyboard was made from the same approved characters as its direction
+ * (`step3Planning.directionPackage`, written by the storyboard job while the switch is on).
+ *
+ * - `changed`: marked, with the names when known.
+ * - `unknown` for a fault (E04C-R-L1, coordinator decision): one quiet line, "could not check". The faults are the
+ *   comparison's own (`STEP3_PACKAGE_FAULTS`), and a storyboard that could not build its own package for a reason that
+ *   is not an expected closed gate (`NO_PACKAGE` with a refusal outside `STEP3_EXPECTED_REFUSALS`).
+ * - `current`, and `unknown` for an expected state (`NOT_PLANNED`: the direction was made before the switch or its
+ *   planning was refused; `TOO_LARGE` / `INPUTS_CHANGED` with the same versions, which a beat edit gives; a closed
+ *   gate): nothing.
+ */
+export const STEP3_PACKAGE_FAULTS: readonly string[] = ['NOT_BUILT', 'READ_FAILED', 'UNREADABLE', 'MISSING', 'OTHER_PACKAGE'];
+/** The storyboard's own package refusals that are a closed gate, not a fault (`rc3_step3_access`, the person check). */
+export const STEP3_EXPECTED_REFUSALS: readonly string[] = ['OFF', 'NOT_OPTED_IN', 'PERSON_REFUSED'];
+
+export type Rc3Step3PackageMark =
+  | {
+      kind: 'changed';
+      /** The script IDs of the characters that changed, when known. */
+      ids: string[];
+    }
+  | { kind: 'unchecked' };
+
+/** What a storyboard's record against its direction shows, or null when it shows nothing (or it is not one). */
+export function parseStep3PackageMark(storyboardPlanning: unknown): Rc3Step3PackageMark | null {
+  if (!storyboardPlanning || typeof storyboardPlanning !== 'object') return null;
+  const { directionPackage: found, refused } = storyboardPlanning as { directionPackage?: unknown; refused?: unknown };
+  if (!found || typeof found !== 'object') return null;
+  const { status, ids, reason } = found as { status?: unknown; ids?: unknown; reason?: unknown };
+  if (status === 'changed') {
+    const kept = Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string' && SCRIPT_ID.test(id)) : [];
+    return { kind: 'changed', ids: [...new Set(kept)] };
+  }
+  if (status !== 'unknown' || typeof reason !== 'string') return null;
+  if (STEP3_PACKAGE_FAULTS.includes(reason)) return { kind: 'unchecked' };
+  if (reason === 'NO_PACKAGE' && typeof refused === 'string' && !STEP3_EXPECTED_REFUSALS.includes(refused)) {
+    return { kind: 'unchecked' };
+  }
+  return null;
+}
+
+/** Each name once, in the story's words, for a list of script IDs (two IDs of one person read as one name). */
+export function step3NamesOfIds(ids: string[], nameOf: (id: string) => string): string[] {
+  return step3Names(
+    ids.map((id) => ({ ids: [id], role: null })),
+    nameOf
+  );
+}

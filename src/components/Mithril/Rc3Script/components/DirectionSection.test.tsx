@@ -1348,3 +1348,36 @@ describe('DirectionSection, E-04b character approval check', () => {
     expect(screen.queryByTestId('step3-gate-notice')).toBeNull();
   });
 });
+
+describe('DirectionSection, E-04c later-screen mark', () => {
+  const overridden = {
+    status: 'STOP',
+    auto: false,
+    override: { at: {}, reason: 'Mira is only seen from behind in this episode', ids: ['C_MIRA'] },
+  };
+  afterEach(() => {
+    mockConfig.value = null;
+  });
+
+  it('marks the shown direction that was started past the check, with the reason, while the switch is on', () => {
+    mockConfig.value = { step3Planning: true };
+    showDirections([direction({ step3Gate: overridden } as Partial<Rc3Direction>)]);
+    renderSection();
+    expect(screen.getByTestId('step3-direction-mark')).toBeTruthy();
+    expect(screen.getByText(t('rc3_step3_mark_unapproved_title'))).toBeTruthy();
+    expect(screen.getByTestId('step3-direction-mark-reason').textContent).toBe('Mira is only seen from behind in this episode');
+    expect(screen.getByTestId('step3-direction-mark-names').textContent).toContain('Mira');
+    expect(screen.getByTestId('step3-direction-mark').textContent).not.toContain('C_MIRA');
+  });
+
+  it('marks nothing with the switch off, or for a direction that started without overriding', () => {
+    showDirections([direction({ step3Gate: overridden } as Partial<Rc3Direction>)]);
+    renderSection();
+    expect(screen.queryByTestId('step3-direction-mark')).toBeNull();
+    cleanup();
+    mockConfig.value = { step3Planning: true };
+    showDirections([direction({ step3Gate: { status: 'READY', auto: false, override: null } } as Partial<Rc3Direction>)]);
+    renderSection();
+    expect(screen.queryByTestId('step3-direction-mark')).toBeNull();
+  });
+});

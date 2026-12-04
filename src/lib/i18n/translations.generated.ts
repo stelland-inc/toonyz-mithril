@@ -5786,6 +5786,13 @@ export const TRANSLATIONS = {
   rc3_step3_gate_override_forbidden: { ko: "캐릭터 승인 권한이 있는 사람만 승인 없이 연출을 시작할 수 있습니다.", en: "Only a person allowed to approve characters can start Direction without approval." },
   rc3_step3_gate_reason_invalid: { ko: "이유를 10자 이상 1,000자 이하로 적어 주세요.", en: "Write a reason of 10 to 1,000 characters." },
   rc3_step3_gate_script_changed: { ko: "대본이 시작하는 중에 바뀌어 연출을 시작하지 않았습니다. 다시 시작하세요.", en: "Direction did not start: the script changed while it was starting. Start it again." },
+  rc3_step3_mark_unapproved_title: { ko: "승인되지 않은 인물이 있는 채로 만든 연출입니다", en: "Planned with characters not approved" },
+  rc3_step3_mark_unapproved_names: { ko: "승인 없이 시작한 인물: {names}", en: "Started without approval for: {names}" },
+  rc3_step3_mark_unapproved_reason: { ko: "시작할 때 남긴 이유", en: "Reason given at the start" },
+  rc3_step3_mark_changed_title: { ko: "연출 이후 인물이 바뀌었습니다", en: "Characters changed since Direction" },
+  rc3_step3_mark_changed_hint: { ko: "이 스토리보드는 연출 때와 다른 승인된 인물 정보로 만들었습니다. 맞추려면 연출을 다시 만드세요.", en: "This storyboard used approved character details that differ from the ones its direction was planned with. Make the direction again to match them." },
+  rc3_step3_mark_changed_names: { ko: "바뀐 인물: {names}", en: "Changed: {names}" },
+  rc3_step3_mark_unchecked: { ko: "연출과 인물 정보를 비교하지 못했습니다", en: "Could not check the characters against Direction" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

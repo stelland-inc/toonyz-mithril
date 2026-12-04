@@ -3560,6 +3560,12 @@ export interface Rc3Direction {
   id: string;
   /** Audit P2.2: the running direction job's phase and ETA. */
   progress?: Rc3JobProgress | null;
+  /**
+   * E-04c (E04B-D3): the server's copy of what the character approval check said when this direction started
+   * (`{status, auto, override: {at, reason, ids} | null}`), written only while the Step 3 planning switch is on. Read
+   * through `parseStep3DirectionMark` only.
+   */
+  step3Gate?: unknown;
   /** Step 4 direction reading: set (to the reading version) when the direction was made with the reading on. */
   directionReading?: number;
   /** Step 4 direction reading: the AI's reading; null when nothing valid came back. */
@@ -3738,6 +3744,12 @@ export interface Rc3StoryboardEdit {
  */
 export interface Rc3Storyboard {
   id: string;
+  /**
+   * E-04 / E-04c: what the storyboard job read of the Step 3 records, written only while the Step 3 planning switch is
+   * on; E-04c's `directionPackage` says whether its direction was planned from the same approved characters. Read
+   * through `parseStep3PackageMark` only.
+   */
+  step3Planning?: unknown;
   /** Set when the PD continued past the model's review. */
   reviewOverride?: Rc3ReviewOverride | null;
   runId: string;

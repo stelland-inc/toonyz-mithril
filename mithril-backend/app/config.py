@@ -1288,6 +1288,11 @@ class Settings(BaseSettings):
     # source that cannot be read or no longer matches the run, the request is the one sent with the switch off. The
     # editor pass and the video-instruction step (06) are not changed.
     rc4_direction_source_paragraphs_enabled: bool = False
+    # E-04c (E04B-D1 b, E04B-D3), on the switch below, rc3_step3_planning_enabled: the storyboard compares its package
+    # with the one its direction stored (step3Planning.directionPackage: current, changed or unknown; never a refusal),
+    # the submit route copies what the gate said onto the direction (step3Gate), and the page config says the switch is
+    # on (step3Planning), so the page marks a direction started past a stop and a storyboard whose characters changed
+    # since its direction. Off: all three are as before (tests/test_rc4_e04c_off_baseline.py).
     # E-04 (S3-206; CD-61: Q3 and Q7 as the Step 3 proposal states them): Direction (03), staging (the v4 path) and the
     # storyboard (05) read the Step 3 package (K-3, A-19): approved facts only, English only (Question B, CD-47).
     # Direction is sent each scene's approved people's behaviour facts (personality, speech; never a role or a

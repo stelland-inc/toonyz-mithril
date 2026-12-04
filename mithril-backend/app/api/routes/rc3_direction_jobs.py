@@ -236,11 +236,14 @@ async def _step3_judge_created(request: Rc3DirectionJobSubmitRequest, user: Auth
         raise _step3_refusal(STEP3_SCRIPT_CHANGED, status.HTTP_409_CONFLICT)
     # What the gate said, and the override with who, when, its reason and the listed IDs, beside the direction, before
     # the job is queued: a start past a stop is never made without its record (a failed write: _step3_after_create).
-    await rc3_direction_step3.put_gate(
-        request.project_id, request.run_id, job.id,
-        gate.record(verdict, by=user.uid, at=datetime.now(UTC), auto=request.auto is not None,
-                    reason=override.get("reason"), ids=override.get("ids")),
-    )
+    stored = gate.record(verdict, by=user.uid, at=datetime.now(UTC), auto=request.auto is not None,
+                         reason=override.get("reason"), ids=override.get("ids"))
+    await rc3_direction_step3.put_gate(request.project_id, request.run_id, job.id, stored)
+    # E-04c (E04B-D3): and a copy on the direction document for the later screens (status, the override's time,
+    # reason and IDs; no user ID), through the run service's own update, never the job creation. Before the job is
+    # queued too: a failed write is a failed record (_step3_after_create), so no start past a stop goes unmarked.
+    await runs.update_direction(request.project_id, request.run_id, job.id,
+                                {gate.DIRECTION_FIELD: gate.direction_copy(stored)})
     return verdict
 
 

@@ -47,6 +47,7 @@ import { rc3ApproveLabel, rc3HasCurrentStoryboard, rc3AutoStartErrorText } from 
 import { useRc3DirectionOrchestrator, type Rc3DirectionJobUpdate } from "../hooks/useRc3DirectionOrchestrator";
 import { STEP3_NOT_READY, parseStep3Gate, step3OverrideIds, step3RefusalText, type Rc3Step3Gate } from "../utils/step3Gate";
 import { Step3GateNotice, Step3GateWarning } from "./Step3GateNotice";
+import { Step3DirectionMark } from "./Step3PlanningMarks";
 import { rc3CallUrl } from "../utils/brief";
 import { StoryboardSection } from "./StoryboardSection";
 import { beatTextById, isRc3DirectionEditable, sheetChangeLabel, sheetDisplayNames } from "../utils/direction";
@@ -297,6 +298,8 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
 
   return (
     <div ref={top} className="scroll-mt-[var(--ws-sticky-top,0px)] space-y-5">
+      {/* E-04c (E04B-D3): started past the character approval check; only while its switch is on. */}
+      <Step3DirectionMark step3Gate={direction.step3Gate} nameOf={nameOf} />
       {direction.direction && (
         <ViewTabs tabs={tabs} value={shown} onChange={setView}>
           <p className="hidden pb-1 text-sm text-ink-muted sm:block xl:hidden" data-testid="direction-readiness-line">

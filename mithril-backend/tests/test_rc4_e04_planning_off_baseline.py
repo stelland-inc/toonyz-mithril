@@ -231,6 +231,9 @@ class StoryboardJob:
     def __init__(self, monkeypatch, case: dict[str, Any], *, on=(), world: str = "main", access: bool = True,
                  project_id: str = w.PROJECT_ID, identity: Any = None):
         self.sent, self.checks, self.reads = [], [], []
+        # E-04c: the package the direction stored (None: none stored), and each read of it.
+        self.stored: Any = None
+        self.stored_reads: list[tuple[str, str, str]] = []
         scenes = case.get("scenes", ("S02_MEETING", "E4_S1", "E4_S2"))
         script = {"scenes": [copy.deepcopy(w.E4_SCENES.get(sid) or SCENES[sid]) for sid in scenes]}
         run = {"brief": {"package_version": "RC3"}, "storyPack": {"entities": [], "locations": [], "events": [],
@@ -288,6 +291,15 @@ class StoryboardJob:
         monkeypatch.setattr(rc4_render_pins, "_store", lambda: self.store)
         # E-04's own seam, where it exists (absent on the base, where nothing calls it).
         monkeypatch.setattr(storyboard_handler, "has_project_access", has_project_access, raising=False)
+
+        async def get_package(project_id, run_id, direction_id):
+            self.stored_reads.append((project_id, run_id, direction_id))
+            return copy.deepcopy(self.stored)
+
+        from app.services import rc3_direction_step3
+
+        # E-04c's read of the direction's stored package (absent before E-04c), never the real Firestore client.
+        monkeypatch.setattr(rc3_direction_step3, "get_package", get_package, raising=False)
 
     @staticmethod
     async def _upload(key, payload, **_):

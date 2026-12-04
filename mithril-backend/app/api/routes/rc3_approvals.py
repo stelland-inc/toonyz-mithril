@@ -364,6 +364,10 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         "step3SheetPin": settings.rc3_step3_foundation_enabled and settings.rc3_step3_sheet_pin_enforcement_enabled,
         # Stream G wave 1 (M1-9, S3-201): the character page on the Step 3 records, only with the foundation switch on too.
         "step3Records": settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled,
+        # E-04c (E04B-D3): the Step 3 planning switch, so the page marks a direction started past the character
+        # check and a storyboard whose characters changed since its direction. Sent only while on: off, the answer is
+        # as before.
+        **({"step3Planning": True} if settings.rc3_step3_planning_enabled else {}),
         # Merge of integration/rc4-redesign (owner decision 2026-11-24): sandbox's #1027 per-shot currency, off.
         "perShotCurrency": settings.rc3_per_shot_currency_enabled,
         "placeSets": settings.rc3_place_sets_enabled,

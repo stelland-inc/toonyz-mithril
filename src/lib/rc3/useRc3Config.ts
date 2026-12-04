@@ -52,6 +52,12 @@ export interface Rc3ServerConfig {
    */
   sheetFromRecord?: boolean;
   /**
+   * E-04c (E04B-D3): the Step 3 planning switch (`rc3_step3_planning_enabled`). The server sends it only while it is
+   * on. On, a direction started past the character approval check and a storyboard whose characters changed since its
+   * direction are marked. In no profile.
+   */
+  step3Planning?: boolean;
+  /**
    * Sandbox's #1027 per-shot currency (merge of integration/rc4-redesign, owner decision 2026-11-24; off by default).
    * Off: no frame or clip is copied from an earlier storyboard or plan, so the page does not say they carry over.
    */
