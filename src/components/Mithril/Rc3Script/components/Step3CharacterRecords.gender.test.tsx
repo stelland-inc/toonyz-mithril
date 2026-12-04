@@ -86,11 +86,13 @@ describe('the gender of a person', () => {
       t('rc3_s3rec_gender_female', lang),
       t('rc3_s3rec_gender_male', lang),
     ]);
+    expect(select.options[0].disabled).toBe(true); // the placeholder is no choice
     fireEvent.change(select, { target: { value: text.en } });
     expect(save.disabled).toBe(false);
     fireEvent.click(save);
     await waitFor(() => expect(originOf(sharedGender(card, lang))).toBe(t('rc3_s3rec_origin_design', lang)));
     expect(sentOps()).toEqual([[{ op: 'design', where: 'shared.gender', text }]]);
+    expect(within(sharedGender(card, lang)).queryByRole('combobox')).toBeNull(); // the editor closes
     expect(sharedGender(card, lang).textContent).toContain(label);
     expect(store.records.get('chr_hayun')!.content.shared!.gender).toMatchObject({ origin: 'design', text, by: 'owner:u1' });
   });
@@ -150,6 +152,15 @@ describe('the gender of a person', () => {
     expect(own.textContent).toContain('남성');
     expect(originOf(own)).toBe(t('rc3_s3rec_origin_design', 'ko'));
     expect(sharedGender(card, 'ko').textContent).toContain('여성');
+  });
+
+  it("another field's text is shown as written, even when it is a gender's word", async () => {
+    store.records.get('chr_hayun')!.content.states![0].appearance.build = fact('design', { en: 'male' }, { by: 'owner:u1' });
+    show();
+    const card = await cardOf('Hayun');
+    const build = card.querySelector('[data-testid="step3-version"] [data-field="build"]') as HTMLElement;
+    expect(build.textContent).toContain('male');
+    expect(build.textContent).not.toContain('Male');
   });
 
   it('cancel sends nothing', async () => {
