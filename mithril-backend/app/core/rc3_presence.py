@@ -45,7 +45,7 @@ Pure: no I/O, no settings, no provider.
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, Callable
 
 CODE = "PRESENCE_DROPPED"
 VERSION = 2  # 2: CD-67 wording, the witness bound (SC2C-R-M1), the repair scope (SC2C-R-H1)
@@ -236,15 +236,49 @@ def _reacts(shot_id: str, key: Any, events: list[dict[str, Any]], who: str) -> b
     return index.isdigit() and int(index) < len(events) and events[int(index)].get("actor") != who
 
 
-def scope_reasons(first: Any, repaired: Any, sent: list[dict[str, Any]], named: set[Any], strict: bool) -> list[str]:
+def _whole(event: dict[str, Any]) -> dict[str, Any]:
+    return event
+
+
+def _named_event(key: Any, shots: dict[Any, dict[str, Any]]) -> dict[str, Any] | None:
+    """The event a ``reacts_to`` (``<shot>#<index>``) names among ``shots`` (``{shot_id: staged shot}``), else None."""
+    if not isinstance(key, str) or "#" not in key:
+        return None
+    shot_id, _, index = key.rpartition("#")
+    events = _events(shots.get(shot_id) or {})
+    return events[int(index)] if index.isdigit() and int(index) < len(events) else None
+
+
+def _same_reaction(before: Any, after: Any, a: dict[Any, dict[str, Any]], b: dict[Any, dict[str, Any]],
+                   key: Callable[[dict[str, Any]], Any]) -> bool:
+    """SC2C-R-M4: whether the repair's ``reacts_to`` (``after``) names the event the first reply's (``before``) named.
+    Compared by the event, not the text: an engine repair that inserts an event before it re-indexes the reaction
+    (``SH1#0`` → ``SH1#1``), which keeps it; a stale index that now names the inserted event does not. ``key`` is the
+    event's identity: the repair verifier's own (``rc3_state_v2._event_key``), passed in by ``rc3_staging`` so this
+    module never loads the engine. A ``before`` that names no event of the first reply can only stay as it was."""
+    if not isinstance(before, str) or not isinstance(after, str) or \
+            before.rpartition("#")[0] != after.rpartition("#")[0]:
+        return before == after
+    was = _named_event(before, a)
+    if was is None:
+        return before == after
+    now = _named_event(after, b)
+    return now is not None and key(now) == key(was)
+
+
+def scope_reasons(first: Any, repaired: Any, sent: list[dict[str, Any]], named: set[Any], strict: bool,
+                  event_key: Callable[[dict[str, Any]], Any] | None = None) -> list[str]:
     """SC2C-R-H1: the refusal reasons of a repair made with the presence check on (empty: within scope), each ending
     ``LOST_MARK``, at most ``MAX_SENT``. ``sent``: the presence findings the repair was sent; ``named``: every shot a
-    sent violation names.
+    sent violation names; ``event_key``: an event's identity for a kept reaction (``_same_reaction``; the repair
+    verifier's ``rc3_state_v2._event_key`` on the staging path), else the whole event.
 
     Always (any repair while the check is on): nobody the first reply had in a shot's ``in_frame`` or performances is
-    taken out, no ``reacts_to`` of the first reply changes, and no shot no violation names changes its camera. A person
-    put back for a sent witness finding reacts to an event of that shot that someone else does (``<shot>#<index>``), or,
-    in a shot with no event, has no ``reacts_to``.
+    taken out, no ``reacts_to`` of the first reply comes to name another event (compared by the event, so a re-index
+    after an inserted event keeps it: ``_same_reaction``, SC2C-R-M4), and no shot no violation names changes its
+    camera. A person put back for a sent witness finding reacts to an event of that shot that someone else does
+    (``<shot>#<index>``), or, in a shot with no event, has no ``reacts_to``; a person put back for a sent actor finding
+    never reacts to an event someone else does (SC2C-R-L5).
 
     ``strict`` (the repair was sent presence violations only): the repaired reply equals the first reply except for
     ``in_frame`` entries and performances **added** for the people the sent findings name, in their shots; every other
@@ -274,7 +308,8 @@ def scope_reasons(first: Any, repaired: Any, sent: list[dict[str, Any]], named: 
         for who, p in pa.items():
             if who not in pb:
                 reasons.append(f"{shot_id}: the repair took {who}'s performance out")
-            elif p.get("reacts_to") and pb[who].get("reacts_to") != p.get("reacts_to"):
+            elif p.get("reacts_to") and not _same_reaction(p.get("reacts_to"), pb[who].get("reacts_to"), a, b,
+                                                               event_key or _whole):
                 reasons.append(f"{shot_id}: the repair changed {who}'s reacts_to")
         if shot_id not in named and sa.get("camera") != sb.get("camera"):
             reasons.append(f"{shot_id}: the repair changed the camera of a shot no violation names")
@@ -290,6 +325,12 @@ def scope_reasons(first: Any, repaired: Any, sent: list[dict[str, Any]], named: 
                     reasons.append(f"{shot_id}: {who} was put back without a reaction to an event of {shot_id}")
                 elif not events and key:
                     reasons.append(f"{shot_id}: {who} was put back reacting to an event {shot_id} does not have")
+            elif finding["reason"] == ACTS and who in pb:
+                # SC2C-R-L5 (CD-67): an actor is put back with their own performance of their action, never as a
+                # reaction to an event someone else does.
+                event = _named_event(pb[who].get("reacts_to"), b)
+                if event is not None and event.get("actor") != who:
+                    reasons.append(f"{shot_id}: {who} was put back reacting to someone else's event, not acting")
         if strict:
             rest = ("in_frame", "performances")
             if {k: v for k, v in sa.items() if k not in rest} != {k: v for k, v in sb.items() if k not in rest}:

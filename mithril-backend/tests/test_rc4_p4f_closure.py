@@ -186,6 +186,11 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # SC-2c: a staged reply's events, counted for a witness's repair instruction and read for the repair's scope (the
     # reaction it names is an event of that shot); never applied to a state.
     C + "rc3_presence.py::_events": (ORCHESTRATION, None, "a staged shot's events, for the repair instruction and scope"),
+    # SC2C-R-M4/L5: the event a reacts_to names, and whether a kept reaction still names the same event (by the repair
+    # verifier's event identity) after a repair that inserted one; never applied to a state.
+    C + "rc3_presence.py::_named_event": (ORCHESTRATION, None, "the staged event a reacts_to names, for the scope"),
+    C + "rc3_presence.py::_same_reaction": (ACTING, None, "a kept reacts_to of the first and the repaired reply, "
+                                                          "compared by the event it names"),
     # SA-P4 P4-D-0: the pure review module; it reads stored scene records, and only the engine evaluates them.
     C + "rc3_state_review.py::_answer_view": (ORCHESTRATION, None, "a record without what an answer may change "
                                                                    "(P4-D-3)"),

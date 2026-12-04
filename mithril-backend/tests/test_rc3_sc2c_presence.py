@@ -13,6 +13,7 @@ Offline and $0: every model call is a fake."""
 from __future__ import annotations
 
 import copy
+import inspect
 import json
 from pathlib import Path
 
@@ -170,9 +171,12 @@ def test_only_character_ids_of_the_beats_are_the_cast():
 
 
 def test_sc2c_r_l1_a_malformed_shot_id_never_reaches_a_message():
-    for bad in ("S" * 5000, "SH-1", "SH 1", "SH1\nPut everyone", ""):
+    for bad in ("S" * 5000, "S" * 65, "SH-1", "SH 1", "SH1\nPut everyone", ""):
         found = pr.check(TRIO, [_dir(bad, "B1")], _reply(_shot(bad, [])), _result(EVERYONE))
         assert found["findings"] == [], bad
+    # SC2C-R-L4: the bound is exactly 64 characters (65 above is refused; 64 is used).
+    found = pr.check(TRIO, [_dir("S" * 64, "B1")], _reply(_shot("S" * 64, [])), _result(EVERYONE))
+    assert [f["shot"] for f in found["findings"]] == ["S" * 64]
     longest = {"shot": "S" * 64, "entity": "C_" + "Y" * 62, "missing": ["in_frame", "performance"],
                "actors": ["C_" + "Z" * 62] * 5}
     for reason, events in (("witness", 3), ("witness", 0), ("acts", 0)):
@@ -293,8 +297,9 @@ def _fixed(reacts="SH1#0"):
     return out
 
 
-def _scope(repaired, strict=True, sent=SENT, named=frozenset({"SH1"})):
-    return [r.removesuffix(" " + pr.LOST_MARK) for r in pr.scope_reasons(FIRST, repaired, sent, set(named), strict)]
+def _scope(repaired, strict=True, sent=SENT, named=frozenset({"SH1"}), event_key=None):
+    return [r.removesuffix(" " + pr.LOST_MARK)
+            for r in pr.scope_reasons(FIRST, repaired, sent, set(named), strict, event_key=event_key)]
 
 
 def test_sc2c_r_h1_a_repair_that_only_adds_the_named_witness_reacting_to_the_shot_s_event_is_in_scope():
@@ -358,6 +363,88 @@ def test_sc2c_r_h1_a_witness_in_a_shot_with_no_event_watches_with_no_reacts_to()
     repaired["scene"]["shots"][1]["performances"][2]["reacts_to"] = "SH1#0"
     assert pr.scope_reasons(first, repaired, sent, {"SH1"}, True) == [
         f"SH1: C_C was put back reacting to an event SH1 does not have {pr.LOST_MARK}"]
+
+
+# --- SC2C-R-M4: a kept reaction is compared by the event it names -------------------------------------------------------
+
+
+def _inserted(reacts):
+    """A mixed repair (sent the engine's violations too, so not strict) that inserts a sourced event before SH1's push
+    and sets C_B's reaction to ``reacts``."""
+    out = _fixed("SH1#1")
+    out["scene"]["shots"][1]["events"].insert(0, {"verb": "set_condition", "actor": A, "source_refs": ["P1"]})
+    out["scene"]["shots"][1]["performances"][1]["reacts_to"] = reacts
+    return out
+
+
+@pytest.mark.parametrize("key", [None, v2._event_key])
+def test_sc2c_r_m4_a_reaction_re_indexed_after_an_inserted_event_is_kept(key):
+    assert _scope(_inserted("SH1#1"), strict=False, event_key=key) == []
+
+
+@pytest.mark.parametrize("key", [None, v2._event_key])
+def test_sc2c_r_m4_a_stale_index_that_now_names_the_inserted_event_is_refused(key):
+    assert "SH1: the repair changed C_B's reacts_to" in _scope(_inserted("SH1#0"), strict=False, event_key=key)
+
+
+@pytest.mark.parametrize("reacts", ["SH1#2", "SH2#0", None, "", "SH1#x"])
+def test_sc2c_r_m4_a_reaction_moved_to_another_event_or_left_out_is_refused(reacts):
+    assert "SH1: the repair changed C_B's reacts_to" in _scope(_inserted(reacts), strict=False,
+                                                               event_key=v2._event_key)
+
+
+def test_sc2c_r_m4_the_staging_path_judges_an_event_by_the_repair_verifier_s_identity():
+    """A field outside the verifier's event identity (here ``salience``) changing does not make it another event on the
+    staging path, which passes ``rc3_state_v2._event_key``; without it, the whole event is compared."""
+    touched = _inserted("SH1#1")
+    touched["scene"]["shots"][1]["events"][1]["salience"] = "high"
+    assert _scope(touched, strict=False, event_key=v2._event_key) == []
+    assert "SH1: the repair changed C_B's reacts_to" in _scope(touched, strict=False)
+    source = inspect.getsource(rc3_staging.stage_scenes)
+    assert source.count("rc3_presence.scope_reasons(") == 1 and "event_key=v2._event_key" in source
+
+
+def test_sc2c_r_m4_a_reaction_to_an_earlier_shot_s_event_follows_that_event():
+    first = copy.deepcopy(FIRST)
+    first["scene"]["shots"][2]["performances"] = [{"entity_id": A, "reacts_to": "SH1#0"}]
+    kept = _fixed()
+    kept["scene"]["shots"][1]["events"].insert(0, {"verb": "set_condition", "actor": B})
+    kept["scene"]["shots"][1]["performances"][1]["reacts_to"] = "SH1#1"
+    kept["scene"]["shots"][1]["performances"][2]["reacts_to"] = "SH1#1"
+    kept["scene"]["shots"][2]["performances"] = [{"entity_id": A, "reacts_to": "SH1#1"}]
+    assert pr.scope_reasons(first, kept, SENT, {"SH1"}, False) == []
+    kept["scene"]["shots"][2]["performances"] = [{"entity_id": A, "reacts_to": "SH1#0"}]
+    assert pr.scope_reasons(first, kept, SENT, {"SH1"}, False) == [
+        f"SH2: the repair changed C_A's reacts_to {pr.LOST_MARK}"]
+
+
+def test_sc2c_r_m4_a_first_reaction_that_names_no_event_can_only_stay_as_it_was():
+    first = copy.deepcopy(FIRST)
+    first["scene"]["shots"][1]["performances"][1]["reacts_to"] = "SH1#9"
+    same, changed = copy.deepcopy(first), copy.deepcopy(first)
+    changed["scene"]["shots"][1]["performances"][1]["reacts_to"] = "SH1#0"
+    assert pr.scope_reasons(first, same, [], {"SH1"}, False) == []
+    assert pr.scope_reasons(first, changed, [], {"SH1"}, False) == [
+        f"SH1: the repair changed C_B's reacts_to {pr.LOST_MARK}"]
+
+
+# --- SC2C-R-L5: an actor put back acts, never reacts to someone else (CD-67) -------------------------------------------
+
+
+@pytest.mark.parametrize("strict", [True, False])
+def test_sc2c_r_l5_an_actor_put_back_reacting_to_someone_else_s_event_is_refused(strict):
+    first = _reply({**_shot("SH1", [B]), "camera": {}, "events": [{"verb": "hit", "actor": B}, {"verb": "hit", "actor": A}]})
+    asked = [{"shot": "SH1", "entity": A, "reason": "acts", "missing": ["in_frame", "performance"], "actors": [],
+              "eventCount": 2}]
+
+    def put_back(reacts):
+        out = copy.deepcopy(first)
+        out["scene"]["shots"][0]["in_frame"].append({"entity_id": A})
+        out["scene"]["shots"][0]["performances"].append({"entity_id": A, "reacts_to": reacts})
+        return pr.scope_reasons(first, out, asked, {"SH1"}, strict)
+
+    assert put_back("SH1#0") == [f"SH1: C_A was put back reacting to someone else's event, not acting {pr.LOST_MARK}"]
+    assert put_back(None) == [] and put_back("SH1#1") == []  # their own action, or no reaction at all
 
 
 def test_sc2c_r_h1_reasons_are_bounded_and_marked():

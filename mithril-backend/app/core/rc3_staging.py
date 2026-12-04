@@ -517,7 +517,8 @@ async def stage_scenes(
                             asked = first_presence["findings"][:rc3_presence.MAX_SENT] if len(sent) > len(brief) else []
                             taken = rc3_presence.scope_reasons(reply, repaired, asked,
                                                                {v.get("shot_id") for v in sent if v.get("shot_id")},
-                                                               strict=bool(asked) and not brief)
+                                                               strict=bool(asked) and not brief,
+                                                               event_key=v2._event_key)  # SC2C-R-M4
                             if taken:
                                 verdict = rc3_presence.refused(verdict, taken, sg._scene(reply).get("scene_id"))
                             else:

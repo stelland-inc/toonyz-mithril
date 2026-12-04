@@ -2608,9 +2608,9 @@ E-04a's row there; the coordinator may move it when both are merged.
 |---|---|
 | Implementation complete | On the branch, not on `integration/rc4-redesign` |
 | Free validation complete | Step-end checks only (CD-64): targeted tests at seed 0, manual mutants under the lock, the off-baseline, `scripts.prompts check`; the offline replay on the 17 stored QA-S1 replies. No D3 gate (the coordinator gates the merge batch) |
-| Independently reviewed | No |
+| Independently reviewed | Yes: 06 NOT READY (SC2C-R-H1) → fix pass `e77475389` → spot-check READY WITH CONDITIONS (MC-1: SC2C-R-M4, with L4, L5; MC-2: the E-04a merge). MC-1 fixed in the next commit; spot-check of it pending |
 | Awaiting user decision | AC-SC2C-3, AC-SC2C-4 |
-| Awaiting paid validation | AC-SC2C-1 (plan only, not run) |
+| Awaiting paid validation | None of its own: AC-SC2C-1 ran 2026-12-04 (V4, 5 calls, $0.2977 of the $0.90 cap): PASS, "not refuted" on one scene, n = 3 |
 
 Activation conditions, each to be met before `rc3_blocking_prompt_enabled` is turned on anywhere (SC-2's own condition,
 the owner's paid staging check, stays):
@@ -2621,4 +2621,4 @@ the owner's paid staging check, stays):
 | AC-SC2C-2 | SC-2c independently reviewed, its conditions met, and merged through a gated batch |
 | AC-SC2C-3 | The owner decides whether an open presence check (`repairs.presence.status: review`) blocks approval; today it is advice only |
 | AC-SC2C-4 | The owner accepts the cost: at most one extra staging repair call for a scene nothing else sent to repair (measured on QA-S1: 3 of 17 stored replies, ≈ $0.06 to $0.15 each at P1/V3 prices) |
-| AC-SC2C-5 | The witness rule's stand-in for "high-salience" (two or more people act in the shot, from the script's action and reaction beats) is looked at on a real episode that P6 clears, or the owner accepts it as is; a threat spoken in dialogue alone is not covered. It includes false positives on a crowded scene (review SC2C-R-M1): since the fix pass a witness is required only when the first reply framed them in a neighbouring shot, and at most two per shot |
+| AC-SC2C-5 | The witness rule's stand-in for "high-salience" (two or more people act in the shot, from the script's action and reaction beats) is looked at on a real episode that P6 clears, or the owner accepts it as is; a threat spoken in dialogue alone is not covered. It includes false positives on a crowded scene (review SC2C-R-M1): since the fix pass a witness is required only when the first reply framed them in a neighbouring shot, and at most two per shot. Since the spot-check (SC2C-R-M3): a person trimmed from several shots in a row is flagged only at the first of them, so one repair restores one shot; look at it with the rest of this row |
