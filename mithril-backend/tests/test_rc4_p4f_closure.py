@@ -133,6 +133,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
                                                           "(caught: P4-C reporting), never v1 state"),
     W + "rc3_lipsync.py::measure_lines": (CONSUMER, None, "line delivery"),
     W + "rc3_lipsync.py::prepare": (CONSUMER, None, "line delivery"),
+    W + "rc3_lipsync.py::_prepare_rc4": (CONSUMER, None, "line delivery (split out of prepare on sandbox, D8)"),
     W + "rc3_lipsync.py::voice_layer": (CONSUMER, None, "line delivery"),
     W + "rc3_video_request_generation.py::process_rc3_video_request": (CONSUMER, None, "dialogue record, lipsync"),
     "app/workers/tasks.py::process_rc3_clip_job": (CONSUMER, None, "task wrapper"),
