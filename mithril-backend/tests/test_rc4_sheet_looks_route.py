@@ -177,3 +177,53 @@ def test_mounted_it_answers_404_while_rc3_is_off_and_asks_who_is_there_while_it_
     assert (res.status_code == 404) is (not rc3_on), res.status_code
     if rc3_on:
         assert res.status_code in (401, 403)
+
+
+@pytest.mark.parametrize("call,detail", [
+    ("off", {"code": "sheet_from_record_disabled", "message": "Sheets from records are off for this deployment"}),
+    ("records_off", {"code": "step3_records_disabled", "message": "Step 3 records are off for this deployment"}),
+    ("not_opted_in", {"code": "forbidden", "message": "These records are not available to you"}),
+    ("stranger", {"code": "forbidden", "message": "These records are not available to you"}),
+    ("bad_run", {"code": "run_unknown", "message": "There is no such script"}),
+])
+def test_each_refusal_says_what_it_is_in_the_route_s_own_words(gate, monkeypatch, call, detail):
+    """The access rule's own 403 (its own words) becomes the route's one answer, so the answer never tells a stranger
+    apart from a project that is not opted in."""
+    settings = get_settings()
+    project, user, run_id = PROJECT_ID, OWNER_USER, "run_0001"
+    if call == "off":
+        monkeypatch.setattr(settings, "rc4_sheet_from_record_enabled", False)
+    elif call == "records_off":
+        monkeypatch.setattr(settings, "rc3_step3_records_enabled", False)
+    elif call == "not_opted_in":
+        project = "not_opted_in"
+    elif call == "stranger":
+        user = STRANGER
+    else:
+        run_id = "../x"
+    with pytest.raises(HTTPException) as caught:
+        run(route.read_sheet_looks(project, run_id, user))
+    assert caught.value.detail == detail
+
+
+@pytest.mark.parametrize("code", [401, 404, 500])
+def test_any_other_refusal_of_the_access_rule_is_passed_on_unchanged(gate, monkeypatch, code):
+    refusal = HTTPException(status_code=code, detail={"code": "own", "message": "the rule's"})
+
+    async def refuse(project_id, user):
+        raise refusal
+
+    monkeypatch.setattr(route, "require_project_access", refuse)
+    with pytest.raises(HTTPException) as caught:
+        run(route.read_sheet_looks(PROJECT_ID, "run_0001", OWNER_USER))
+    assert caught.value is refusal
+    assert nothing_read(gate)
+
+
+def test_the_reads_go_to_the_server_s_run_service_and_the_route_is_tagged(monkeypatch):
+    from app.services import firestore
+
+    service = object()
+    monkeypatch.setattr(firestore, "get_rc3_run_service", lambda: service)
+    assert route.runs() is service
+    assert route.router.prefix == "/rc4-sheet-looks" and route.router.tags == ["rc4-sheet-looks"]
