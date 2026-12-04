@@ -1,8 +1,9 @@
 """The Firestore rules the deployed-rules tests check, and where they came from.
 
 - **``RC3_FIRESTORE_RULES_FILE`` set:** that file is used, as an export of the rules deployed now.
-- **Not set:** the pinned snapshot ``~/.mithril/deployed-rules/sandbox-R1-7fdbe01e.rules`` is used: rules R1 as
-  deployed to the Sandbox on 2026-11-27 at 18:29 WIB. It lives outside every checkout and is never committed; on this
+- **Not set:** the pinned snapshot ``~/.mithril/deployed-rules/sandbox-live-2026-12-05-r4-185063e3.rules`` is used:
+  rules r4 (with r3 / A-09 and r2 / D-4) as deployed to the Sandbox on 2026-12-05 at 04:13 WIB (before it: R1,
+  ``sandbox-R1-7fdbe01e.rules``, 2026-11-27). It lives outside every checkout and is never committed; on this
   machine it links to the export kept in the git-ignored audit evidence. Its SHA-256 is pinned below, and a copy that
   differs fails the test.
 - **Neither there:** the calling test fails and says how to provide the rules. It never skips.
@@ -19,9 +20,9 @@ from pathlib import Path
 import pytest
 
 RULES_ENV = "RC3_FIRESTORE_RULES_FILE"
-SNAPSHOT = Path.home() / ".mithril" / "deployed-rules" / "sandbox-R1-7fdbe01e.rules"
-SNAPSHOT_SHA256 = "7fdbe01efc7d3ac271fa0b053759dd6abfaddaf7e84f6032a1fb461180a0b199"
-SNAPSHOT_IS = "rules R1, deployed to the Sandbox on 2026-11-27 at 18:29 WIB"
+SNAPSHOT = Path.home() / ".mithril" / "deployed-rules" / "sandbox-live-2026-12-05-r4-185063e3.rules"
+SNAPSHOT_SHA256 = "185063e35834f5eca4254d93e9f00bc242a714f15ea9610bc48c22eb124ef0ba"
+SNAPSHOT_IS = "rules r4, deployed to the Sandbox on 2026-12-05 at 04:13 WIB"
 
 
 def deployed_rules() -> tuple[str, str]:
