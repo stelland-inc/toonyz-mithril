@@ -2,6 +2,7 @@
 
 import logging
 import uuid
+from types import MappingProxyType
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query
@@ -21,6 +22,36 @@ MAX_REPORTED_TOKENS = 10_000_000
 # A job type or provider name as the callers send them; each becomes a key of the global stats (``stages.{job_type}``,
 # ``providers.{provider_id}``), so no dot, slash or other path character.
 _LABEL = r"^[A-Za-z0-9_-]{1,64}$"
+# Spend-gate slice A6 (P4k-SW-1): the closed set of labels the direct route books under, per field: exactly the labels
+# the app's callers send today (the Next.js helpers in ``src/lib/ai/recordCredit.ts`` and their call sites; text calls
+# leave the provider at "gemini"). Each label is a key of the one global stats document, so a free label let any
+# signed-in caller grow that document without bound. A label outside the set is booked under ``OTHER_LABEL``, never
+# refused: the helpers fire and forget, so a refusal would silently drop a real cost (a call site added without its
+# label here), while ``other`` keeps the row, the caller's balance and the global total exact and only folds the
+# breakdown. A new call site adds its label here; ``tests/test_spend_gate_previews.py`` reads every call site.
+DIRECT_CREDIT_LABELS: MappingProxyType[str, frozenset[str]] = MappingProxyType({
+    "job_type": frozenset({
+        "background",
+        "bg_analyze",
+        "bg_generate_name",
+        "bg_plan_prompts",
+        "character_sheet_master",
+        "character_sheet_profile",
+        "character_style_lock",
+        "dataset_evaluate",
+        "dataset_repair",
+        "i2v_analyze_storyboard",
+        "i2v_extract_characters",
+        "i2v_split_start_end",
+        "i2v_suggest_palette",
+        "manga_detect_character_bbox",
+        "prop_design_sheet",
+        "prop_detect",
+        "prop_generate_name",
+    }),
+    "provider_id": frozenset({"gemini", "z_image_turbo"}),
+})
+OTHER_LABEL = "other"
 # The largest grant or correction one admin action may make, in USD.
 MAX_GRANT_USD = 10_000.0
 
@@ -327,6 +358,9 @@ async def record_direct_credit(body: RecordCreditRequest, user: AuthenticatedUse
     when the caller may use it (``require_project_access``'s rule: its owner, or an admin by ``mithrilUsers``); any
     other project, missing or malformed, is booked as ``unknown``, the same as no project. The cost is never dropped,
     so naming a project one may not use never avoids a charge, and the answer is the same whatever the project is.
+
+    Spend-gate slice A6 (P4k-SW-1): the cost is computed from the labels as sent (so it is the base's), and the row is
+    booked under them only when they are in ``DIRECT_CREDIT_LABELS``; any other label is booked as ``OTHER_LABEL``.
     """
     cost = (
         get_credit_cost(body.job_type, body.provider_id)
@@ -334,14 +368,23 @@ async def record_direct_credit(body: RecordCreditRequest, user: AuthenticatedUse
         else get_text_cost(body.model, body.input_tokens, body.output_tokens, body.thinking_tokens)
     )
     project_id = body.project_id if body.project_id and await has_project_access(body.project_id, user) else "unknown"
+    job_type, provider_id = _closed_label("job_type", body.job_type), _closed_label("provider_id", body.provider_id)
     credits_service = get_credits_service()
     await credits_service.record_credit(
         user_id=user.uid,
         project_id=project_id,
         job_id=f"direct-{uuid.uuid4()}",
-        job_type=body.job_type,
-        provider_id=body.provider_id,
+        job_type=job_type,
+        provider_id=provider_id,
         cost_usd=cost,
         update_job_doc=False,
     )
     return {"recorded": True, "cost_usd": round(cost, 6)}
+
+
+def _closed_label(field: str, label: str) -> str:
+    """``label`` when it is in the closed set of ``field``; otherwise ``OTHER_LABEL``, logged (A6, P4k-SW-1)."""
+    if label in DIRECT_CREDIT_LABELS[field]:
+        return label
+    logger.warning(f"[CREDITS] direct record: {field} {label!r} is not in the closed set; booked as {OTHER_LABEL!r}")
+    return OTHER_LABEL
