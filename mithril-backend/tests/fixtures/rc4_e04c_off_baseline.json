@@ -1,0 +1,326 @@
+{
+ "base": "a600340b4",
+ "cases": {
+  "config:closed": {
+   "config": "1ebd8f52a03271c9249660c17678c1e98eb38cc87fa06284c4d8bbac63358d61",
+   "keys": [
+    "clipCost",
+    "correctionSignals",
+    "durationPlanner",
+    "exportContract",
+    "fidelityContract",
+    "identityAssets",
+    "neighbourRedraw",
+    "perShotCurrency",
+    "placeSets",
+    "progress",
+    "providerReadiness",
+    "qualityProfile",
+    "reviewOverride",
+    "roomRecords",
+    "semanticReview",
+    "sequentialKeyframes",
+    "seriesAssets",
+    "sheetEditRedraw",
+    "shotSpec",
+    "stateReview",
+    "step3Foundation",
+    "step3Records",
+    "step3SheetPin",
+    "step3SheetPromptGuard",
+    "voiceDelivery",
+    "voiceIdentity",
+    "voiceStages",
+    "workflowContract"
+   ]
+  },
+  "config:records": {
+   "config": "089db4aca829b1671f6047af2cbb8734bc9b19acf8f3d83fcbd52e0e723f792b",
+   "keys": [
+    "clipCost",
+    "correctionSignals",
+    "durationPlanner",
+    "exportContract",
+    "fidelityContract",
+    "identityAssets",
+    "neighbourRedraw",
+    "perShotCurrency",
+    "placeSets",
+    "progress",
+    "providerReadiness",
+    "qualityProfile",
+    "reviewOverride",
+    "roomRecords",
+    "semanticReview",
+    "sequentialKeyframes",
+    "seriesAssets",
+    "sheetEditRedraw",
+    "shotSpec",
+    "stateReview",
+    "step3Foundation",
+    "step3Records",
+    "step3SheetPin",
+    "step3SheetPromptGuard",
+    "voiceDelivery",
+    "voiceIdentity",
+    "voiceStages",
+    "workflowContract"
+   ]
+  },
+  "storyboard:storyboard_records_off": {
+   "checks": [],
+   "failures": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "reads": [],
+   "requests": [
+    {
+     "attempt": 1,
+     "options": "e3000d619aafc669229a2546815b7c78a27bf9907ed948397f56686f852f1b4b",
+     "request": "8f6a5daebc8e50c74d40f6e6e50df0dada5623ac35657f67343e066acaa8018b",
+     "scene": null,
+     "schema": "83d2a9805daa4f1154483f37d9cc17f936ecf17efc7ed051215dd7e85ad64ce9",
+     "stage": "05",
+     "system": "1111c3a4d95c9472211858bea0a6d38039f0a4d2194199d60a110c49588fe14c",
+     "user": "a1650eeefc23b6389a3fcb55c3508c0831592c5bcfcff848c7be078096ab7a3f"
+    }
+   ],
+   "result": "76da1186ed5282049585d7107f0b3c2afa95d8d221518c46802317afb6459988",
+   "statuses": "96431a2ae23624bf7d44c2a1c2c68834171e73ab3678b51c2c9cb7c9c08550f4",
+   "storeCalls": [],
+   "storedReads": [],
+   "writeKeys": [
+    [
+     "model",
+     "runConfig"
+    ],
+    [
+     "calls"
+    ],
+    [
+     "issues",
+     "status"
+    ]
+   ],
+   "writes": "cb7038b30eee3bf3744ea6f44a21dd9d9d0f57f20345b72ae8b15af43eca5436"
+  },
+  "storyboard:storyboard_records_on": {
+   "checks": [],
+   "failures": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "reads": [],
+   "requests": [
+    {
+     "attempt": 1,
+     "options": "e3000d619aafc669229a2546815b7c78a27bf9907ed948397f56686f852f1b4b",
+     "request": "8f6a5daebc8e50c74d40f6e6e50df0dada5623ac35657f67343e066acaa8018b",
+     "scene": null,
+     "schema": "83d2a9805daa4f1154483f37d9cc17f936ecf17efc7ed051215dd7e85ad64ce9",
+     "stage": "05",
+     "system": "1111c3a4d95c9472211858bea0a6d38039f0a4d2194199d60a110c49588fe14c",
+     "user": "a1650eeefc23b6389a3fcb55c3508c0831592c5bcfcff848c7be078096ab7a3f"
+    }
+   ],
+   "result": "76da1186ed5282049585d7107f0b3c2afa95d8d221518c46802317afb6459988",
+   "statuses": "96431a2ae23624bf7d44c2a1c2c68834171e73ab3678b51c2c9cb7c9c08550f4",
+   "storeCalls": [],
+   "storedReads": [],
+   "writeKeys": [
+    [
+     "model",
+     "runConfig"
+    ],
+    [
+     "calls"
+    ],
+    [
+     "issues",
+     "status"
+    ]
+   ],
+   "writes": "1d55c31a137ef7c24a49601cb7b3e12a2a7bb0dcc894bd4ae2a6f8f956b06fe8"
+  },
+  "storyboard:storyboard_room_records_on": {
+   "checks": [],
+   "failures": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "reads": [],
+   "requests": [
+    {
+     "attempt": 1,
+     "options": "27d21c6e55b970f24a258fa3f319e56b2a28f6767e70b51635b0503b90f832e9",
+     "request": "785ac81b75e332f417ea792a67b4f5b0141425e6b22d950a7ba3107839ea5a6f",
+     "scene": null,
+     "schema": "83d2a9805daa4f1154483f37d9cc17f936ecf17efc7ed051215dd7e85ad64ce9",
+     "stage": "05",
+     "system": "986f29ab8c6b9736635dbcb020fb439a2ffb797b320288a8f4a281ce02ac4dca",
+     "user": "906bc8dd988d31f777a57b5e3e2b3f7416147a47050b1bf87975f1d5c20b3b9d"
+    }
+   ],
+   "result": "76da1186ed5282049585d7107f0b3c2afa95d8d221518c46802317afb6459988",
+   "statuses": "96431a2ae23624bf7d44c2a1c2c68834171e73ab3678b51c2c9cb7c9c08550f4",
+   "storeCalls": [],
+   "storedReads": [],
+   "writeKeys": [
+    [
+     "model",
+     "runConfig"
+    ],
+    [
+     "calls"
+    ],
+    [
+     "issues",
+     "status"
+    ]
+   ],
+   "writes": "c2cfba2da43d0e8615006e694462a88e4e0ddde571d98c320bf04c29231f6971"
+  },
+  "submit:garbage:auto": {
+   "created": 1,
+   "failedJobs": [],
+   "puts": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "queued": [
+    "job-1"
+   ],
+   "reads": [
+    [
+     "run",
+     "p",
+     "r"
+    ]
+   ],
+   "response": "318a8626df5d856141e63195680a50822014c1d32e546de5140f842ebd7f52bd",
+   "spends": [
+    [
+     "u2",
+     "rc3_direction"
+    ]
+   ],
+   "type": "JobSubmitResponse",
+   "updates": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "verdicts": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  },
+  "submit:garbage:manual": {
+   "created": 1,
+   "failedJobs": [],
+   "puts": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "queued": [
+    "job-1"
+   ],
+   "reads": [
+    [
+     "run",
+     "p",
+     "r"
+    ]
+   ],
+   "response": "318a8626df5d856141e63195680a50822014c1d32e546de5140f842ebd7f52bd",
+   "spends": [
+    [
+     "u2",
+     "rc3_direction"
+    ]
+   ],
+   "type": "JobSubmitResponse",
+   "updates": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "verdicts": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  },
+  "submit:none:auto": {
+   "created": 1,
+   "failedJobs": [],
+   "puts": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "queued": [
+    "job-1"
+   ],
+   "reads": [
+    [
+     "run",
+     "p",
+     "r"
+    ]
+   ],
+   "response": "318a8626df5d856141e63195680a50822014c1d32e546de5140f842ebd7f52bd",
+   "spends": [
+    [
+     "u2",
+     "rc3_direction"
+    ]
+   ],
+   "type": "JobSubmitResponse",
+   "updates": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "verdicts": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  },
+  "submit:none:manual": {
+   "created": 1,
+   "failedJobs": [],
+   "puts": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "queued": [
+    "job-1"
+   ],
+   "reads": [
+    [
+     "run",
+     "p",
+     "r"
+    ]
+   ],
+   "response": "318a8626df5d856141e63195680a50822014c1d32e546de5140f842ebd7f52bd",
+   "spends": [
+    [
+     "u2",
+     "rc3_direction"
+    ]
+   ],
+   "type": "JobSubmitResponse",
+   "updates": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "verdicts": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  },
+  "submit:override:auto": {
+   "created": 1,
+   "failedJobs": [],
+   "puts": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "queued": [
+    "job-1"
+   ],
+   "reads": [
+    [
+     "run",
+     "p",
+     "r"
+    ]
+   ],
+   "response": "318a8626df5d856141e63195680a50822014c1d32e546de5140f842ebd7f52bd",
+   "spends": [
+    [
+     "u2",
+     "rc3_direction"
+    ]
+   ],
+   "type": "JobSubmitResponse",
+   "updates": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "verdicts": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  },
+  "submit:override:manual": {
+   "created": 1,
+   "failedJobs": [],
+   "puts": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "queued": [
+    "job-1"
+   ],
+   "reads": [
+    [
+     "run",
+     "p",
+     "r"
+    ]
+   ],
+   "response": "318a8626df5d856141e63195680a50822014c1d32e546de5140f842ebd7f52bd",
+   "spends": [
+    [
+     "u2",
+     "rc3_direction"
+    ]
+   ],
+   "type": "JobSubmitResponse",
+   "updates": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "verdicts": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  }
+ }
+}
