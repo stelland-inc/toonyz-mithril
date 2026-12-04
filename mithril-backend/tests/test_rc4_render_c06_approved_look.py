@@ -769,3 +769,36 @@ def test_the_look_reads_the_package_only_through_c07_s_gated_reader():
     assert "rc4_render_pins.package_for(runs, project_id, run_id)" in service
     core = ast.parse((APP / "core/rc4_approved_look.py").read_text(encoding="utf-8"))
     assert {n.module for n in ast.walk(core) if isinstance(n, ast.ImportFrom)} <= {"__future__", "typing", "app.core"}
+
+
+# --- CD-71 (C-12 review C12-R-M1, the keyframe side): a by-ID state is drawn on top of the age state it modifies -------
+
+
+def test_cd_71_a_condition_applied_by_id_keeps_its_age_state_s_look_in_the_keyframe():
+    from tests.test_rc4_sheet_from_record import package as sheet_package
+
+    built = sheet_package("blind")
+    look, source = L.look_of(built, "C_HAYUN_BLIND", "SC1")
+    assert look["parts"]["build"] == "slim"  # from the age state: lost before CD-71
+    assert (look["parts"]["marks"], look["parts"]["outfit"]) == ("clouded eyes", "a hospital gown")
+    age_key = built["entries"][source["recordKey"]]["states"]["st_blind"]["modifies"]
+    assert source["stateKey"] == "st_blind" and source["states"] == [age_key, "st_blind"]
+    # The keyframe and the sheet say the same words for the same ID.
+    from app.core import rc4_sheet_from_record as S
+
+    assert f"{L.body(look, costume=True)}." == S.look_of(built, "C_HAYUN_BLIND")[0]["text"]
+    # The age ID is unchanged.
+    age, age_source = L.look_of(built, "C_HAYUN", "SC1")
+    assert age_source["states"] == [age_key] and age["parts"].get("marks") != "clouded eyes"
+
+
+@pytest.mark.parametrize("modifies", ["st_missing", "st_blind"])
+def test_cd_71_a_state_that_modifies_a_missing_state_or_itself_keeps_today_s_line(modifies):
+    from tests.test_rc4_sheet_from_record import package as sheet_package
+
+    built = sheet_package("blind")
+    key = built["lookup"]["C_HAYUN_BLIND"]["recordKey"]
+    built["entries"][key]["states"]["st_blind"]["modifies"] = modifies
+    assert L.look_of(built, "C_HAYUN_BLIND", "SC1") == (None, {"id": "C_HAYUN_BLIND", "reason": L.NO_BASE_STATE})
+    assert L.look_of(built, "C_HAYUN", "SC1")[0] is not None
+    assert L.NO_BASE_STATE == "no_base_state"
