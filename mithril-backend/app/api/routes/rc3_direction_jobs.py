@@ -76,15 +76,20 @@ STEP3_NOT_READY = "step3_not_ready"
 STEP3_OVERRIDE_REASON = "step3_override_reason"
 STEP3_OVERRIDE_FORBIDDEN = "step3_override_forbidden"
 STEP3_OVERRIDE_MANUAL_ONLY = "step3_override_manual_only"
+STEP3_SCRIPT_CHANGED = "step3_script_changed"
 _STEP3_MESSAGES = {
-    STEP3_NOT_READY: "Direction did not start: some main characters are not approved yet. Approve them in the "
-                     "Characters step, or start anyway with a written reason.",
+    STEP3_NOT_READY: "Direction did not start: some characters are not approved yet. Approve them in the Characters "
+                     "step, or start anyway with a written reason.",
     "failed": "Direction did not start: the character records could not be checked. Try again, or start anyway with "
               "a written reason.",
     STEP3_OVERRIDE_REASON: "Write a reason of at least 10 characters (at most 1,000) to start without approval.",
     STEP3_OVERRIDE_FORBIDDEN: "Only a person allowed to approve characters can start Direction without approval.",
     STEP3_OVERRIDE_MANUAL_ONLY: "An automatic start cannot skip the approval check.",
+    STEP3_SCRIPT_CHANGED: "Direction did not start: the script changed while it was starting. Start it again.",
 }
+# The job creation's own words for the two refusals the gate now gives first (``create_rc3_direction_job``).
+_RUN_NOT_FOUND = "RC3 run {run_id} not found"
+_SCRIPT_NOT_APPROVED = "The run's script is not approved (or changed since)"
 
 
 def _step3_refusal(code: str, http_status: int, step3: dict[str, Any] | None = None, *,
@@ -95,6 +100,20 @@ def _step3_refusal(code: str, http_status: int, step3: dict[str, Any] | None = N
     return HTTPException(status_code=http_status, detail=detail)
 
 
+def _refused_http(refused: Rc3DirectionRefused) -> HTTPException:
+    """A refused direction start as the submit has always answered it."""
+    code = status.HTTP_404_NOT_FOUND if refused.reason == "run_not_found" else status.HTTP_409_CONFLICT
+    # An auto-start refusal (#1023) names the code and the job already there.
+    # sheets_missing (#1025) also carries the lists the page shows.
+    detail = rc3_auto_start.refusal_detail(
+        refused.reason,
+        str(refused),
+        refused.job_id,
+        {"missing": refused.missing} if refused.missing is not None else None,
+    )
+    return HTTPException(status_code=code, detail=detail)
+
+
 def _script_approved(run: dict | None) -> bool:
     """The first condition ``create_rc3_direction_job`` refuses on (a run with an approved, unchanged script)."""
     if not isinstance(run, dict):
@@ -103,19 +122,21 @@ def _script_approved(run: dict | None) -> bool:
     return bool(run.get("script")) and bool(digest) and (run.get("approval") or {}).get("scriptDigest") == digest
 
 
-async def _step3_gate(request: Rc3DirectionJobSubmitRequest, user: AuthenticatedUser) -> tuple[dict, dict] | None:
+async def _step3_gate(request: Rc3DirectionJobSubmitRequest, user: AuthenticatedUser) -> dict[str, Any]:
     """E-04b (S3-110, Q3 as CD-61 adopts it): the graded readiness gate before Direction, only while
-    ``rc3_step3_planning_enabled`` is on (the caller asks). Returns ``(verdict, override or {})`` for a start that may
-    go on, None when the gate does not apply; raises the refusal otherwise.
+    ``rc3_step3_planning_enabled`` is on (the caller asks). Returns ``{verdict, override, covered}`` for a start that
+    may go on (``verdict`` None: the shared Step 3 rule makes the gate not apply here); raises the refusal otherwise.
 
     In this order, after the route's person check: an override on an automatic start is refused (the automatic start
     follows the gate and never skips it); an override by a person the approver rule does not list is refused, before
-    anything is read (so the refusal says nothing of the project's records). Then the run: a run that is missing or
-    whose script is not approved is left to ``create_rc3_direction_job``'s own refusal, as is an automatic start that a
-    running or ready direction already covers (its quiet ``already_exists``). Then one package
-    (``rc3_step3_gate.verdict_for``; the shared Step 3 rule may make the gate not apply). A stop (``step3_not_ready``,
-    409) lists the records by script ID and role; with an override that names every listed script ID and gives a valid
-    reason, Direction starts."""
+    anything is read (so the refusal says nothing of the project's records). Then the run: a missing run, or a script
+    not approved, is refused here with the job creation's own code and words (``run_not_found``,
+    ``script_not_approved``; E04B-R-M1: never a plain "does not apply", which a run changed before the job creation's
+    own read would pass). An automatic start that a running or ready direction already covers is marked ``covered``:
+    the job creation then normally refuses it quietly (``already_exists``), and a direction it makes all the same is
+    judged after it is made (``_step3_after_create``). Then one package (``rc3_step3_gate.verdict_for``, which names
+    the script it judged). A stop (``step3_not_ready``, 409) lists the records by script ID and role; with an override
+    that names every listed script ID and gives a valid reason, Direction starts."""
     from app.core import rc3_script, rc3_step3_approvers
     from app.core import rc3_step3_gate as gate
     from app.services import rc3_step3_gate as gate_service
@@ -128,15 +149,17 @@ async def _step3_gate(request: Rc3DirectionJobSubmitRequest, user: Authenticated
             raise _step3_refusal(STEP3_OVERRIDE_FORBIDDEN, status.HTTP_403_FORBIDDEN)
     runs = get_rc3_run_service()
     run = await runs.get_run(request.project_id, request.run_id)
+    if not run:
+        raise _refused_http(Rc3DirectionRefused("run_not_found", _RUN_NOT_FOUND.format(run_id=request.run_id)))
     if not _script_approved(run):
-        return None
+        raise _refused_http(Rc3DirectionRefused("script_not_approved", _SCRIPT_NOT_APPROVED))
     if request.auto is not None and rc3_auto_start.blocking_doc(
             await runs.list_directions(request.project_id, request.run_id), "scriptDigest",
             run["views"]["scriptDigest"], covers=lambda doc: rc3_script.direction_is_current(run, doc)):
-        return None
+        return {"verdict": None, "override": {}, "covered": True}
     verdict = await gate_service.verdict_for(request.project_id, run)
     if verdict is None or verdict["status"] != gate.STOP:
-        return (verdict, {}) if verdict is not None else None
+        return {"verdict": verdict, "override": {}, "covered": False}
     page = gate.page_view(verdict)
     if override is None:
         raise _step3_refusal(STEP3_NOT_READY, status.HTTP_409_CONFLICT, page,
@@ -149,7 +172,63 @@ async def _step3_gate(request: Rc3DirectionJobSubmitRequest, user: Authenticated
         raise _step3_refusal(STEP3_NOT_READY, status.HTTP_409_CONFLICT, page)
     if errors:
         raise _step3_refusal(STEP3_OVERRIDE_REASON, 422)
-    return verdict, {"reason": gate.clean_reason(reason), "ids": ids}
+    return {"verdict": verdict, "override": {"reason": gate.clean_reason(reason), "ids": ids}, "covered": False}
+
+
+async def _abandon(request: Rc3DirectionJobSubmitRequest, job_id: str, message: str) -> None:
+    """A direction the job creation made that the gate will not let start: marked failed, its job failed, never queued.
+    Best effort (E04B-D5): a write that fails is logged; the refusal is answered all the same."""
+    try:
+        await get_rc3_run_service().update_direction(
+            request.project_id, request.run_id, job_id, {"status": "failed", "error": {"stage": "step3_gate",
+                                                                                       "message": message}})
+        await get_job_queue_service().fail_job(job_id, "step3_gate", message, retryable=False)
+    except Exception:  # noqa: BLE001 - the direction is not queued either way
+        logger.warning(f"[RC3-DIRECTION-API] {job_id}: the direction the gate refused could not be marked failed",
+                       exc_info=True)
+
+
+async def _step3_after_create(request: Rc3DirectionJobSubmitRequest, user: AuthenticatedUser, job: Any,
+                              step3: dict[str, Any]) -> dict[str, Any] | None:
+    """E-04b (E04B-R-M1): after ``create_rc3_direction_job``, before anything is queued. The verdict must be on the
+    script the created direction holds (its ``scriptDigest``, written from the job creation's own read of the run);
+    otherwise the direction is marked failed and the start refused (``step3_script_changed``, 409). A ``covered``
+    automatic start whose direction was made all the same (the covering one was gone by then) is judged now, on the run
+    as it is, and refused if it stops (an automatic start never overrides). Then the record is stored beside the
+    direction. Returns the verdict (None: the gate does not apply)."""
+    from app.core import rc3_step3_gate as gate
+    from app.services import rc3_direction_step3
+    from app.services import rc3_step3_gate as gate_service
+
+    runs = get_rc3_run_service()
+    verdict, override = step3["verdict"], step3["override"]
+    if step3["covered"]:
+        run = await runs.get_run(request.project_id, request.run_id)
+        verdict = await gate_service.verdict_for(request.project_id, run) if _script_approved(run) else (
+            gate.failed(gate.FAILED_READ))
+        if verdict is not None and verdict["status"] == gate.STOP:
+            await _abandon(request, job.id, _STEP3_MESSAGES[STEP3_NOT_READY])
+            raise _step3_refusal(STEP3_NOT_READY, status.HTTP_409_CONFLICT, gate.page_view(verdict),
+                                 message="failed" if verdict["failed"] is not None else None)
+    if verdict is None:
+        return None
+    direction = await runs.get_direction(request.project_id, request.run_id, job.id)
+    made = direction.get("scriptDigest") if isinstance(direction, dict) else None
+    if not verdict.get("scriptDigest") or made != verdict["scriptDigest"]:
+        await _abandon(request, job.id, _STEP3_MESSAGES[STEP3_SCRIPT_CHANGED])
+        raise _step3_refusal(STEP3_SCRIPT_CHANGED, status.HTTP_409_CONFLICT)
+    try:
+        # What the gate said, and the override with who, when, its reason and the listed IDs, beside the direction,
+        # before the job is queued: a start past a stop is never made without its record.
+        await rc3_direction_step3.put_gate(
+            request.project_id, request.run_id, job.id,
+            gate.record(verdict, by=user.uid, at=datetime.now(UTC), auto=request.auto is not None,
+                        reason=override.get("reason"), ids=override.get("ids")),
+        )
+    except Exception:
+        await _abandon(request, job.id, "The approval check could not be recorded")
+        raise
+    return verdict
 
 
 @router.post("/submit", response_model=Rc3DirectionJobSubmitResponse, response_model_exclude_none=True)
@@ -174,43 +253,18 @@ async def submit_rc3_direction_job(
     try:
         job = await get_job_queue_service().create_rc3_direction_job(request, user.uid)
     except Rc3DirectionRefused as refused:
-        code = (
-            status.HTTP_404_NOT_FOUND
-            if refused.reason == "run_not_found"
-            else status.HTTP_409_CONFLICT
-        )
-        # An auto-start refusal (#1023) names the code and the job already there.
-        # sheets_missing (#1025) also carries the lists the page shows.
-        detail = rc3_auto_start.refusal_detail(
-            refused.reason,
-            str(refused),
-            refused.job_id,
-            {"missing": refused.missing} if refused.missing is not None else None,
-        )
-        raise HTTPException(status_code=code, detail=detail) from refused
+        raise _refused_http(refused) from refused
 
-    if step3 is not None:
-        # E-04b: what the gate said, and the override with who, when, its reason and IDs, beside the direction, before
-        # the job is queued: a start past a stop is never made without its record (a failed write fails the submit,
-        # as a failed queue does today).
-        from app.core import rc3_step3_gate as gate
-        from app.services import rc3_direction_step3
-
-        verdict, override = step3
-        await rc3_direction_step3.put_gate(
-            request.project_id, request.run_id, job.id,
-            gate.record(verdict, by=user.uid, at=datetime.now(UTC), auto=request.auto is not None,
-                        reason=override.get("reason"), ids=override.get("ids")),
-        )
+    verdict = await _step3_after_create(request, user, job, step3) if step3 is not None else None
 
     await process_rc3_direction_job.kiq(job.id)
     logger.info(f"[RC3-DIRECTION-API] Job {job.id} queued")
 
-    if step3 is not None and step3[0]["optional"]:
+    if verdict is not None and verdict["optional"]:
         from app.core import rc3_step3_gate as gate
 
         return Rc3DirectionJobSubmitResponse(
-            job_id=job.id, status=job.status, created_at=job.created_at, step3_gate=gate.page_view(step3[0]))
+            job_id=job.id, status=job.status, created_at=job.created_at, step3_gate=gate.page_view(verdict))
     return JobSubmitResponse(
         job_id=job.id,
         status=job.status,

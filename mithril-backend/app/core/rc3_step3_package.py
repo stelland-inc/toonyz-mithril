@@ -27,6 +27,11 @@ The Step 3 proposal (revision 3, 2026-11-22), sections 5.11, 5.12, 9.4 and 10.5;
   (S3-110, ``rc3_step3_gate``) and nothing else: the planning reads (``rc3_step3_planning``) never read either map, so
   no role reaches a model (Q7; pinned by ``tests/test_rc3_step3_gate_package.py``). ``role_of`` and ``kind_of`` read
   them; a package of schema v1 (stored by E-03 before the amendment) has neither, and reads as role and kind unknown;
+- ``undecidedRules`` (E-04b fix pass MC-2, the same amendment): for each approved record, the keys of the visibility
+  rules of its approved version that the tool raised and nobody decided (still a suggestion, or story statements that
+  still disagree). A dismissed rule is decided and is not listed. Rule keys only, no text; for the gate's visibility
+  row (section 12.5), never read by the planning reads; ``undecided_rules_of`` reads it (a package without it, v1 or
+  v2 before the fix pass, reads as **not known**: the gate then treats every rule in ``omitted`` as undecided);
 - ``digest``: SHA-256 of the rest, in one fixed form. The same read, script and paragraphs give the same package, byte
   for byte.
 
@@ -232,6 +237,16 @@ def role_of(package: dict[str, Any], key: Any) -> str | None:
     return value if value in records.ROLES else None
 
 
+def undecided_rules_of(package: dict[str, Any], key: Any) -> list[str] | None:
+    """The rule keys of an approved record's undecided visibility rules ([] when none), or None when the package does
+    not say (it has no ``undecidedRules``)."""
+    found = package.get("undecidedRules") if isinstance(package, dict) else None
+    if not isinstance(found, dict) or not isinstance(key, str):
+        return None
+    rules = found.get(key, [])
+    return [r for r in rules if isinstance(r, str)] if isinstance(rules, list) else None
+
+
 def kind_of(package: dict[str, Any], key: Any) -> str | None:
     """A linked record's kind as the package says it, or None (not known; a package of schema v1 has no ``kinds``)."""
     kinds = package.get("kinds") if isinstance(package, dict) else None
@@ -248,7 +263,8 @@ def _identities(history: dict[str, Any], marks: dict[int, str | None]) -> list[s
     return None if None in found else sorted(set(found))
 
 
-def _entry(key: str, history: dict[str, Any], marks: dict[int, str | None]) -> dict[str, Any]:
+def _entry(key: str, history: dict[str, Any], marks: dict[int, str | None],
+           undecided: list[str] | None = None) -> dict[str, Any]:
     """An approved record as the package carries it: only what counts (the module's docstring)."""
     number = history["head"]["approvedVersion"]
     approved = versions.approved(history, number)
@@ -259,6 +275,11 @@ def _entry(key: str, history: dict[str, Any], marks: dict[int, str | None]) -> d
         text = facts.value(fact)
         if text is None:
             omitted.append(where)
+            # E-04b (MC-2): a rule the tool raised that nobody decided (a suggestion, or story statements that still
+            # disagree); a dismissed one (rejected: no longer a suggestion) is decided.
+            if undecided is not None and where.startswith("visibility.") and (
+                    fact.get("origin") == facts.SUGGESTED or facts.open_conflicts(fact)):
+                undecided.append(where.partition(".")[2])
         else:
             counted[where] = text
     rules = {rule["ruleKey"]: {k: rule[k] for k in _RULE_FIELDS} for rule in content.get("visibility") or []
@@ -311,6 +332,7 @@ def build(read: Any, *, episode: str, script: Any, paragraphs: Any) -> dict[str,
     appears: dict[str, set[int]] = {}  # where an approved record appears without a line naming it
     roles: dict[str, str | None] = {}  # E-04b: every linked record's role and kind, approved or not (current version)
     kinds: dict[str, str | None] = {}
+    undecided_rules: dict[str, list[str]] = {}  # E-04b MC-2: an approved record's rules nobody decided
 
     for key in sorted(read.links):
         link = read.links[key]
@@ -321,7 +343,10 @@ def build(read: Any, *, episode: str, script: Any, paragraphs: Any) -> dict[str,
             for item in link.get("ids") or []:
                 lookup[item["id"]] = {"recordKey": key, "stateKey": item.get("stateKey"), "approved": False}
             continue
-        entry = entries[key] = _entry(key, read.histories[key], read.marks.get(key, {}))
+        undecided_here: list[str] = []
+        entry = entries[key] = _entry(key, read.histories[key], read.marks.get(key, {}), undecided_here)
+        if undecided_here:
+            undecided_rules[key] = sorted(undecided_here)
         states, rules = entry["states"], entry["visibility"]
         for item in link["ids"]:
             state_key = item["stateKey"]
@@ -387,7 +412,7 @@ def build(read: Any, *, episode: str, script: Any, paragraphs: Any) -> dict[str,
     unique = {json.dumps(m, sort_keys=True): m for m in left_out}
     package = {"schema": SCHEMA, "episode": episode, "lookup": dict(sorted(lookup.items())), "entries": entries,
                "scenes": out_scenes, "pins": pins,
-               "notApproved": [unique[k] for k in sorted(unique)], "roles": roles, "kinds": kinds}
+               "notApproved": [unique[k] for k in sorted(unique)], "roles": roles, "kinds": kinds, "undecidedRules": undecided_rules}
     package["digest"] = digest(package)
     return copy.deepcopy(package)
 

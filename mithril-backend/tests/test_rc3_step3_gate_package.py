@@ -152,7 +152,12 @@ def test_the_same_read_still_gives_the_same_package_byte_for_byte(ep):
 # --- Q7: the planning readers never read the maps ------------------------------------------------------------------------
 
 
-PLANNING_MODULES = (APP / "core" / "rc3_step3_planning.py", APP / "prompts" / "rc3_step3_planning.py")
+# E04B-R-L4 (fix pass): every module that turns the package into a model request, not only the planning module: the
+# planning reads, Direction's and the storyboard's handlers (the direction handler stores ``packageJson`` and sends none
+# of it), the render pins (keyframes and clips) and staging.
+PLANNING_MODULES = (APP / "core" / "rc3_step3_planning.py", APP / "prompts" / "rc3_step3_planning.py",
+                    APP / "services" / "rc4_render_pins.py", APP / "workers" / "handlers" / "rc3_storyboard_generation.py",
+                    APP / "workers" / "handlers" / "rc3_direction_generation.py", APP / "core" / "rc3_staging.py")
 
 
 def test_the_planning_readers_never_read_roles_or_kinds():
@@ -161,8 +166,21 @@ def test_the_planning_readers_never_read_roles_or_kinds():
         strings = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
         names = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)} | {
             n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
-        assert not strings & {"roles", "kinds", "role"}, path.name
-        assert not names & {"role_of", "kind_of", "roles", "kinds", "ROLES", "ROLE_CLASS"}, path.name
+        assert not strings & {"roles", "kinds", "role", "undecidedRules"}, path.name
+        assert not names & {"role_of", "kind_of", "undecided_rules_of", "roles", "kinds", "ROLES", "ROLE_CLASS"}, \
+            path.name
+
+
+def test_every_importer_of_the_package_is_a_planning_reader_pinned_above_or_a_known_non_planning_one():
+    """E04B-R-L4: a new importer of the package must be added to the pin above (or named here) by its author."""
+    import re
+
+    named = re.compile(r"rc3_step3_package(?![A-Za-z0-9_])")
+    users = {p.relative_to(APP).as_posix() for p in APP.rglob("*.py") if p.name != "rc3_step3_package.py"
+             and named.search(p.read_text(encoding="utf-8"))}
+    pinned = {p.relative_to(APP).as_posix() for p in PLANNING_MODULES}
+    known = {"core/rc3_step3_gate.py", "services/rc3_step3_gate.py", "api/routes/rc3_step3_records.py"}
+    assert users <= pinned | known, users - pinned - known
 
 
 def _blocks(package):

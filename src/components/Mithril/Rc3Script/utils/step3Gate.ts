@@ -13,6 +13,8 @@ export const STEP3_NOT_READY = 'step3_not_ready';
 export const STEP3_OVERRIDE_FORBIDDEN = 'step3_override_forbidden';
 export const STEP3_OVERRIDE_REASON = 'step3_override_reason';
 export const STEP3_OVERRIDE_MANUAL_ONLY = 'step3_override_manual_only';
+/** The script changed between the check and the start (the direction made was never started). */
+export const STEP3_SCRIPT_CHANGED = 'step3_script_changed';
 
 /** As the backend's `rc3_step3_gate`: at least 10 characters, at most 1,000, after trimming. */
 export const STEP3_LEAST_REASON = 10;
@@ -83,6 +85,7 @@ const REFUSAL_KEYS: Record<string, TranslationKey> = {
   [STEP3_OVERRIDE_FORBIDDEN]: 'rc3_step3_gate_override_forbidden',
   [STEP3_OVERRIDE_REASON]: 'rc3_step3_gate_reason_invalid',
   [STEP3_NOT_READY]: 'rc3_step3_gate_title',
+  [STEP3_SCRIPT_CHANGED]: 'rc3_step3_gate_script_changed',
 };
 
 /** The page's own words for a refusal of the check, or null for any other code. */

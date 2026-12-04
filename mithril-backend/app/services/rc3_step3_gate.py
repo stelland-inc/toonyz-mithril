@@ -42,7 +42,17 @@ def _store() -> Any:
 
 
 async def verdict_for(project_id: str, run: dict[str, Any]) -> dict[str, Any] | None:
-    """The gate's verdict on the run's script, or None when the gate does not apply (the shared rule refuses)."""
+    """The gate's verdict on the run's script, or None when the gate does not apply (the shared rule refuses). The
+    verdict names the script it judged (``scriptDigest``, the run's ``views.scriptDigest``; E04B-R-M1), so the route
+    can hold it against the direction the job creation makes from its own read of the run."""
+    verdict = await _judge(project_id, run)
+    if verdict is None:
+        return None
+    digest = (run.get("views") or {}).get("scriptDigest") if isinstance(run, dict) else None
+    return {**verdict, "scriptDigest": digest if isinstance(digest, str) else None}
+
+
+async def _judge(project_id: str, run: dict[str, Any]) -> dict[str, Any] | None:
     settings = get_settings()
     if not access.enabled(settings) or not access.opted_in(project_id, settings):
         return None

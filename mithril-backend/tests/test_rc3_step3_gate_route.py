@@ -45,38 +45,64 @@ WARN = {**READY, "status": G.WARN, "optional": [
 
 
 class World:
-    """The route's collaborators, recorded."""
+    """The route's collaborators, recorded. ``run`` is the run every read returns, or ``runs`` the run each successive
+    read returns (the gate reads first, the job creation second, as ``create_rc3_direction_job`` reads it again). The
+    job creation, like the real one, refuses a run its own read sees unapproved and writes the direction with the
+    script digest of its own read; ``refuse`` forces a refusal of its own."""
 
-    def __init__(self, monkeypatch, *, on=True, verdict=READY, run=APPROVED_RUN, directions=(), approvers=("u1",),
-                 refuse=None, put_error=None, real_gate=False):
+    def __init__(self, monkeypatch, *, on=True, verdict=READY, run=APPROVED_RUN, runs=None, directions=(),
+                 approvers=("u1",), refuse=None, put_error=None, real_gate=False):
         self.created, self.queued, self.puts, self.verdicts, self.spends, self.reads = [], [], [], [], [], []
-        self.verdict, self.run, self.directions, self.refuse, self.put_error = verdict, run, list(directions), refuse, \
-            put_error
+        self.updates, self.failed_jobs, self.made = [], [], {}
+        self.verdict, self.refuse, self.put_error = verdict, refuse, put_error
+        self.runs = list(runs) if runs is not None else [run]
+        self.directions = [list(d) for d in directions] if directions and isinstance(directions[0], (list, tuple)) \
+            else [list(directions)]
         world = self
+
+        def next_of(seq):
+            return seq.pop(0) if len(seq) > 1 else seq[0]
+
+        class Runs:
+            async def get_run(self, project_id, run_id):
+                world.reads.append(("run", project_id, run_id))
+                return next_of(world.runs)
+
+            async def list_directions(self, project_id, run_id):
+                world.reads.append(("directions", project_id, run_id))
+                return next_of(world.directions)
+
+            async def get_direction(self, project_id, run_id, direction_id):
+                world.reads.append(("direction", direction_id))
+                return world.made.get(direction_id)
+
+            async def update_direction(self, project_id, run_id, direction_id, fields):
+                world.updates.append((direction_id, fields))
 
         class Queue:
             async def create_rc3_direction_job(self, request, user_id):
                 if world.refuse:
                     raise world.refuse
+                doc = await Runs().get_run(request.project_id, request.run_id)
+                if not route._script_approved(doc):
+                    raise Rc3DirectionRefused("script_not_approved", "The run's script is not approved (or changed since)")
                 world.created.append((request, user_id))
+                world.made["job-1"] = {"status": "running", "scriptDigest": doc["views"]["scriptDigest"]}
                 return SimpleNamespace(id="job-1", status=JobStatus.PENDING, created_at=CREATED)
 
-        class Runs:
-            async def get_run(self, project_id, run_id):
-                world.reads.append(("run", project_id, run_id))
-                return world.run
-
-            async def list_directions(self, project_id, run_id):
-                world.reads.append(("directions", project_id, run_id))
-                return world.directions
+            async def fail_job(self, job_id, code, message, retryable=False):
+                world.failed_jobs.append((job_id, code, retryable))
 
         class Task:
             async def kiq(self, job_id):
                 world.queued.append(job_id)
 
         async def verdict_for(project_id, run):
+            # As the real service: the verdict names the script it judged.
             world.verdicts.append((project_id, run))
-            return world.verdict
+            if world.verdict is None:
+                return None
+            return {**world.verdict, "scriptDigest": (run.get("views") or {}).get("scriptDigest")}
 
         async def put_gate(project_id, run_id, direction_id, doc):
             if world.put_error:
@@ -118,7 +144,8 @@ async def test_off_the_gate_reads_and_writes_nothing_and_the_answer_is_todays(mo
     response = await route.submit_rc3_direction_job(request(override=override), OTHER)
     assert type(response) is JobSubmitResponse
     assert response.model_dump() == {"job_id": "job-1", "status": JobStatus.PENDING, "created_at": CREATED}
-    assert (world.verdicts, world.puts, world.reads) == ([], [], [])
+    # One read of the run, the job creation's own; nothing of the gate (no read, no direction read, no write).
+    assert (world.verdicts, world.puts, world.reads, world.updates) == ([], [], [("run", "p", "r")], [])
     assert world.queued == ["job-1"] and world.spends == [("u2", "rc3_direction")]
 
 
@@ -165,8 +192,9 @@ async def test_a_stop_overridden_with_a_reason_by_an_approver_starts_and_is_reco
     [(_, _, direction, doc)] = world.puts
     assert direction == "job-1" and doc["status"] == G.STOP and doc["required"] == STOP["required"]
     override = doc["override"]
-    assert (override["by"], override["reason"], override["ids"]) == ("u1", REASON, ["C_MIRA"])
+    assert (override["by"], override["reason"], override["ids"], override["extraIds"]) == ("u1", REASON, ["C_MIRA"], 0)
     assert isinstance(override["at"], datetime) and override["at"].tzinfo is not None
+    assert doc["scriptDigest"] == "sd1"  # E04B-R-L3: the script the verdict judged, the created direction's
 
 
 @pytest.mark.asyncio
@@ -248,13 +276,105 @@ async def test_the_gate_does_not_apply_when_the_step3_records_cannot_be_read_her
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("run", [None, {"script": None}, {**APPROVED_RUN, "approval": {"scriptDigest": "old"}},
-                                 {**APPROVED_RUN, "views": {}}, "not a run"])
-async def test_a_run_that_cannot_be_directed_keeps_its_own_refusal(monkeypatch, run):
-    world = World(monkeypatch, verdict=STOP, run=run, refuse=Rc3DirectionRefused("script_not_approved", "nope"))
+@pytest.mark.parametrize("run", [{"script": None}, {**APPROVED_RUN, "approval": {"scriptDigest": "old"}},
+                                 {**APPROVED_RUN, "views": {}}, {**APPROVED_RUN, "approval": None}, "not a run"])
+async def test_a_run_whose_script_is_not_approved_is_refused_with_the_job_creations_own_answer(monkeypatch, run):
+    """E04B-R-M1: refused by the gate itself (never a plain "does not apply"), with the code and words of
+    ``create_rc3_direction_job``, before the spend check and the job creation."""
+    world = World(monkeypatch, verdict=STOP, run=run)
     exc = await refused(request())
-    assert exc.status_code == 409 and exc.detail == {"code": "script_not_approved", "message": "nope"}
-    assert world.verdicts == []
+    assert exc.status_code == 409
+    assert exc.detail == {"code": "script_not_approved", "message": "The run's script is not approved (or changed since)"}
+    assert (world.verdicts, world.spends, world.created, world.queued) == ([], [], [], [])
+
+
+@pytest.mark.asyncio
+async def test_a_missing_run_is_refused_with_the_job_creations_own_answer(monkeypatch):
+    world = World(monkeypatch, verdict=STOP, run=None)
+    exc = await refused(request())
+    assert (exc.status_code, exc.detail) == (404, {"code": "run_not_found", "message": "RC3 run r not found"})
+    assert (world.verdicts, world.spends, world.created) == ([], [], [])
+
+
+UNAPPROVED_RUN = {**APPROVED_RUN, "approval": None}
+RE_APPROVED_RUN = {**APPROVED_RUN, "views": {"scriptDigest": "sd2"}, "approval": {"scriptDigest": "sd2"}}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("approvers", [(), ("u1",)])
+async def test_p1_a_script_approved_between_the_gates_read_and_the_jobs_read_starts_nothing(monkeypatch, approvers):
+    """The reviewer's probe P1: not approved (gate's read) -> spend -> approved (job's read) -> created. Now the gate
+    refuses on its own read: nothing is created, nothing queued, nothing recorded."""
+    world = World(monkeypatch, verdict=STOP, runs=[UNAPPROVED_RUN, APPROVED_RUN], approvers=approvers)
+    exc = await refused(request(), OTHER)
+    assert exc.detail["code"] == "script_not_approved"
+    assert (world.created, world.queued, world.puts, world.spends) == ([], [], [], [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("auto", [False, True])
+@pytest.mark.parametrize("verdict", [READY, STOP])
+async def test_a_script_changed_and_approved_again_between_the_reads_is_never_queued(monkeypatch, auto, verdict):
+    """The second effect of E04B-R-M1: the gate judged script sd1; the job creation read sd2 and made its direction
+    from it. The direction is marked failed, its job failed, nothing is queued or recorded (manual and automatic)."""
+    world = World(monkeypatch, verdict=verdict, runs=[APPROVED_RUN, RE_APPROVED_RUN])
+    override = {"reason": REASON, "ids": ["C_MIRA"]} if verdict is STOP and not auto else None
+    if verdict is STOP and auto:
+        assert (await refused(request(auto=True))).detail["code"] == "step3_not_ready" and world.created == []
+        return
+    exc = await refused(request(override=override, auto=auto))
+    assert (exc.status_code, exc.detail["code"]) == (409, "step3_script_changed")
+    assert world.created and world.queued == [] and world.puts == []
+    assert world.updates == [("job-1", {"status": "failed", "error": {
+        "stage": "step3_gate", "message": route._STEP3_MESSAGES["step3_script_changed"]}})]
+    assert world.failed_jobs == [("job-1", "step3_gate", False)]
+
+
+@pytest.mark.asyncio
+async def test_a_direction_that_cannot_be_read_after_creation_is_never_queued(monkeypatch):
+    world = World(monkeypatch)
+    real_create = route.get_job_queue_service().create_rc3_direction_job
+
+    async def create_without_doc(req, uid):
+        job = await real_create(req, uid)
+        world.made.clear()
+        return job
+
+    queue = route.get_job_queue_service()
+    monkeypatch.setattr(type(queue), "create_rc3_direction_job", lambda self, req, uid: create_without_doc(req, uid))
+    exc = await refused(request())
+    assert exc.detail["code"] == "step3_script_changed" and world.queued == [] and world.puts == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("verdict, started", [(READY, True), (WARN, True), (STOP, False)])
+async def test_p1b_an_automatic_start_seen_covered_whose_direction_is_made_all_the_same_is_judged_then(
+        monkeypatch, verdict, started):
+    """The reviewer's probe P1b: the gate sees a covering direction (so it does not judge yet); by the job creation's
+    claim the covering one is gone and a direction is made. It is judged then, on the run as it is: a stop is refused
+    and the direction failed; a pass is recorded as automatic and queued."""
+    covering = {"status": "running", "scriptDigest": "sd1"}
+    world = World(monkeypatch, verdict=verdict, directions=[[covering], []])
+    if started:
+        await route.submit_rc3_direction_job(request(auto=True), USER)
+        [(_, _, _, doc)] = world.puts
+        assert world.queued == ["job-1"] and doc["auto"] is True and doc["scriptDigest"] == "sd1"
+        assert len(world.verdicts) == 1 and doc["status"] == verdict["status"]
+    else:
+        exc = await refused(request(auto=True))
+        assert exc.detail["code"] == "step3_not_ready" and exc.detail["step3"]["required"]
+        assert world.queued == [] and world.puts == [] and world.failed_jobs == [("job-1", "step3_gate", False)]
+        assert world.updates and world.updates[0][1]["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_p2_the_record_keeps_only_the_ids_the_stop_listed_and_counts_the_rest(monkeypatch):
+    """E04B-R-L2 (the reviewer's probe P2): IDs the stop never listed are ignored; their number is kept."""
+    world = World(monkeypatch, verdict=STOP)
+    extra = [f"C_NOT_SHOWN_{i}" for i in range(198)]  # with C_MIRA twice: 200, the most a request may send
+    await route.submit_rc3_direction_job(request(override={"reason": REASON, "ids": ["C_MIRA", *extra, "C_MIRA"]}), USER)
+    override = world.puts[0][3]["override"]
+    assert (override["ids"], override["extraIds"]) == (["C_MIRA"], 198)
 
 
 @pytest.mark.asyncio
@@ -275,6 +395,8 @@ async def test_a_record_that_cannot_be_written_fails_the_submit_and_queues_nothi
     with pytest.raises(RuntimeError):
         await route.submit_rc3_direction_job(request(override={"reason": REASON, "ids": ["C_MIRA"]}), USER)
     assert world.queued == []
+    # E04B-D5 (reviewer's recommendation): the direction and its job are marked failed, best effort.
+    assert world.updates[0][1]["status"] == "failed" and world.failed_jobs == [("job-1", "step3_gate", False)]
 
 
 @pytest.mark.asyncio
@@ -412,3 +534,9 @@ async def test_end_to_end_a_stop_then_a_start_with_a_reason(monkeypatch, records
     await route.submit_rc3_direction_job(req, USER)
     [(_, _, _, doc)] = world.puts
     assert doc["override"]["ids"] == ["C_DOGYEOM"] and doc["required"][0]["recordKey"] == w.world().key("C_DOGYEOM")
+
+
+def test_no_answer_calls_the_characters_it_stops_on_main_characters():
+    """E04B-R-L7: the stop covers supporting characters, unknown roles and IDs with no record too."""
+    for code, message in route._STEP3_MESSAGES.items():
+        assert "main" not in message.lower(), code

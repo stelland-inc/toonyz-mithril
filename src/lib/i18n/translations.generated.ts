@@ -5773,16 +5773,17 @@ export const TRANSLATIONS = {
   rc3_script_row_label: { ko: "장면 {s} · {n}", en: "Scene {s} · {n}" },
   rc3_script_story_go_review: { ko: "대본확인 및 수정에서 대본을 승인하세요", en: "Approve the script in Review and edit" },
   rc3_script_next_needs_approval: { ko: "대본 승인 후 다음 단계로 이동할 수 있습니다.", en: "Approve the script to go to the next step." },
-  rc3_step3_gate_title: { ko: "아직 승인되지 않은 주요 인물이 있어 연출을 시작하지 않았습니다", en: "Direction did not start: some main characters are not approved yet" },
+  rc3_step3_gate_title: { ko: "아직 승인되지 않은 인물이 있어 연출을 시작하지 않았습니다", en: "Direction did not start: some characters are not approved yet" },
   rc3_step3_gate_failed_title: { ko: "인물 기록을 확인하지 못해 연출을 시작하지 않았습니다", en: "Direction did not start: the character records could not be checked" },
   rc3_step3_gate_hint: { ko: "캐릭터 단계에서 먼저 승인하거나, 이유를 적고 그대로 시작하세요.", en: "Approve them in the Characters step first, or write a reason and start anyway." },
   rc3_step3_gate_failed_hint: { ko: "잠시 후 다시 시도하거나, 이유를 적고 그대로 시작하세요.", en: "Try again in a moment, or write a reason and start anyway." },
   rc3_step3_gate_reason_placeholder: { ko: "승인 없이 시작하는 이유 (10자 이상)", en: "Why start without approval? (10+ characters)" },
   rc3_step3_gate_start_anyway: { ko: "이유와 함께 시작", en: "Start with this reason" },
   rc3_step3_gate_warning: { ko: "연출을 시작했습니다. 아직 승인되지 않은 인물: {names}. 이 인물이 나오는 장면은 승인된 모습 없이 계획될 수 있습니다.", en: "Direction started. Not approved yet: {names}. Scenes with them may be planned without an approved look." },
-  rc3_step3_gate_auto_stopped: { ko: "자동으로 연출을 시작하지 않았습니다. 아직 승인되지 않은 주요 인물이 있습니다. 연출 단계에서 누구인지 확인하세요.", en: "Direction did not start automatically: some main characters are not approved yet. Open the Direction step to see who." },
+  rc3_step3_gate_auto_stopped: { ko: "자동으로 연출을 시작하지 않았습니다. 아직 승인되지 않은 인물이 있습니다. 연출 단계에서 누구인지 확인하세요.", en: "Direction did not start automatically: some characters are not approved yet. Open the Direction step to see who." },
   rc3_step3_gate_override_forbidden: { ko: "캐릭터 승인 권한이 있는 사람만 승인 없이 연출을 시작할 수 있습니다.", en: "Only a person allowed to approve characters can start Direction without approval." },
   rc3_step3_gate_reason_invalid: { ko: "이유를 10자 이상 1,000자 이하로 적어 주세요.", en: "Write a reason of 10 to 1,000 characters." },
+  rc3_step3_gate_script_changed: { ko: "대본이 시작하는 중에 바뀌어 연출을 시작하지 않았습니다. 다시 시작하세요.", en: "Direction did not start: the script changed while it was starting. Start it again." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

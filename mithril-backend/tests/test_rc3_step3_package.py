@@ -145,7 +145,8 @@ def test_a_package_holds_the_approved_record_its_lookup_its_cast_its_pins_and_wh
     hayun, mira = ep.key("C_HAYUN"), ep.key("C_MIRA")
     # E-04b (CD-66): the A-19 amendment adds ``roles`` and ``kinds`` and bumps the schema to v2.
     assert set(package) == {"schema", "episode", "lookup", "entries", "scenes", "pins", "notApproved", "roles", "kinds",
-                            "digest"}
+                            "undecidedRules", "digest"}
+    assert package["undecidedRules"] == {}  # E-04b MC-2: 하윤's suggestion is not a visibility rule
     assert (package["schema"], package["episode"]) == ("rc3.step3.package.v2", "p1")
     assert set(package["lookup"]) == {"C_HAYUN", "C_MIRA", "C_DOGYEOM", "I_NECKLACE"}
     age = package["lookup"]["C_HAYUN"]["stateKey"]

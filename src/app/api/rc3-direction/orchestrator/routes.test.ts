@@ -289,4 +289,11 @@ describe("RC3 direction submit proxy: E-04b character approval check", () => {
       jobId: "j1", status: "pending", createdAt: "t",
     });
   });
+
+  it.each(["WARN", 7, true])("drops a gate note that is not an object (%s) (E04B-R-L9, W06)", async (note) => {
+    backendReturns({ job_id: "j1", status: "pending", created_at: "t", step3_gate: note });
+    expect(await (await submit(post("/s", { projectId: "p", runId: "r" }))).json()).toEqual({
+      jobId: "j1", status: "pending", createdAt: "t",
+    });
+  });
 });

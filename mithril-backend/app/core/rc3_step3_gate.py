@@ -26,15 +26,21 @@ character that is not approved stops Direction as a main one does. ``ROLE_CLASS`
 
 **Ready** for a record: it is approved (it has an entry), every script ID it is named by in a scene is approved (its
 state an approved state applied by ID), and, for a required one, no state of it that this episode applies by its moments
-is unapproved (``STATE_NOT_APPROVED``) and no visibility rule this episode applies to it is undecided
-(``RULE_NOT_APPROVED``). A series record not confirmed for the episode is not approved (``SERIES``, Q13). A record in a
-scene only by a paragraph (``appearsIn``) is approved by construction; only its states and rules are asked about (the
-gate's own package, built without paragraphs, has no such member). A moment whose paragraph the given text lacks
-(``MOMENT_NOT_FOUND``) is not asked about: the gate is built without paragraphs, and its verdict does not depend on
-them.
+is unapproved (``STATE_NOT_APPROVED``), no visibility rule this episode applies to it by moments is undecided, and no
+visibility rule of its approved version, of any scope, was raised by the tool and left undecided (``undecidedRules``;
+both ``RULE_NOT_APPROVED``). A dismissed rule is decided. A series record not confirmed for the episode is not
+approved (``SERIES``, Q13). A record in a scene only by a paragraph (``appearsIn``) is approved by construction; only
+its states and rules are asked about (the gate's own package, built without paragraphs, has no such member). A moment
+whose paragraph the given text lacks (``MOMENT_NOT_FOUND``) is not asked about: the gate is built without paragraphs.
 
 **Not checked yet** (``NOT_CHECKED``, always listed): recurring rooms (K-4b), story props (M5), open identity questions
-on a required entry (no reader yet), and the "check: source changed" flags (Q11, not built). Never called ready.
+on a required entry (no reader yet), the "check: source changed" flags (Q11, not built), visibility rules raised after
+the approved version (``PENDING_RULES``: the package carries approved versions only) and records in a scene only by a
+paragraph (``PARAGRAPH_ONLY_MEMBERS``: the gate's package has none). Never called ready.
+
+**What the verdict records** (E04B-R-L3): the approved versions it saw (``versions``, comparable with the versions of
+the direction's stored package; the two digests are not, since only the direction's package is built with paragraphs)
+and the script digest it judged (``scriptDigest``, set by the service from the run it read).
 
 **The verdict.** ``STOP`` when a required record is not ready, or when the records could not be read at all (``failed``:
 fail closed); ``WARN`` when only optional ones are not ready; ``READY`` otherwise. A ``STOP`` lets Direction start only
@@ -75,7 +81,10 @@ _RECORD_REASONS = (package_module.UNREADABLE, package_module.MISSING, package_mo
 _REQUIRED_PARTS = (package_module.STATE_NOT_APPROVED, package_module.RULE_NOT_APPROVED)
 
 # What the gate cannot read yet and so never calls ready (section 12.5 rows it has no reader for).
-NOT_CHECKED = ("ROOMS", "PROPS", "IDENTITY_QUESTIONS", "SOURCE_FLAGS")
+# E-04b fix pass: PENDING_RULES (MC-2, E04B-R-M2) are visibility rules raised after the approved version, in a pending
+# one the package does not carry; PARAGRAPH_ONLY_MEMBERS (E04B-R-L8) are records in a scene only by a paragraph, which
+# the gate's package (built without paragraphs) does not have.
+NOT_CHECKED = ("ROOMS", "PROPS", "IDENTITY_QUESTIONS", "SOURCE_FLAGS", "PENDING_RULES", "PARAGRAPH_ONLY_MEMBERS")
 
 # Why the records could not be read (``failed``): the package was refused or its build raised.
 FAILED_READ = "READ_FAILED"
@@ -123,6 +132,15 @@ def evaluate(package: dict[str, Any]) -> dict[str, Any]:
             whole.setdefault(key, reason)
         elif reason in _REQUIRED_PARTS and missing["id"] is None:
             parts.setdefault(key, set()).add(reason)
+    for key, entry in package["entries"].items():
+        # MC-2 (section 12.5, "every visibility rule the tool raised ... confirmed or dismissed"): a rule of the
+        # approved version nobody decided, whatever its scope. A package that does not say which (no
+        # ``undecidedRules``) counts every rule it left out as undecided (fail closed).
+        undecided = package_module.undecided_rules_of(package, key)
+        if undecided is None:
+            undecided = [w for w in entry.get("omitted") or [] if isinstance(w, str) and w.startswith("visibility.")]
+        if undecided:
+            parts.setdefault(key, set()).add(package_module.RULE_NOT_APPROVED)
     items: dict[tuple[str, str], dict[str, Any]] = {}
     order: list[tuple[str, str]] = []
     for scene_id, scene in package["scenes"].items():
@@ -158,15 +176,19 @@ def evaluate(package: dict[str, Any]) -> dict[str, Any]:
     required = [{k: v for k, v in i.items() if k != "class"} for i in listed if i["class"] == REQUIRED]
     optional = [{k: v for k, v in i.items() if k != "class"} for i in listed if i["class"] == OPTIONAL]
     status = STOP if required else WARN if optional else READY
+    # E04B-R-L3: the approved versions the verdict saw (they do not depend on paragraphs, so they compare with the
+    # direction's stored package's ``versions``; its digest does not, since that package is built with paragraphs).
+    versions = {k: pin.get("version") for k, pin in ((package.get("pins") or {}).get("records") or {}).items()}
     return {"schema": SCHEMA, "status": status, "required": required, "optional": optional,
-            "notChecked": list(NOT_CHECKED), "failed": None, "packageDigest": package.get("digest")}
+            "notChecked": list(NOT_CHECKED), "failed": None, "packageDigest": package.get("digest"),
+            "versions": dict(sorted(versions.items())), "scriptDigest": None}
 
 
 def failed(code: str) -> dict[str, Any]:
     """The verdict when the records could not be read: a stop (fail closed), with nothing listed and ``failed`` set."""
     return {"schema": SCHEMA, "status": STOP, "required": [], "optional": [], "notChecked": list(NOT_CHECKED),
             "failed": code if isinstance(code, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,39}", code) else FAILED_READ,
-            "packageDigest": None}
+            "packageDigest": None, "versions": {}, "scriptDigest": None}
 
 
 def required_ids(verdict: dict[str, Any]) -> list[str]:
@@ -205,11 +227,15 @@ def override_errors(verdict: dict[str, Any], reason: Any, ids: Any) -> list[str]
 def record(verdict: dict[str, Any], *, by: str, at: Any, auto: bool, reason: str | None = None,
            ids: list[str] | None = None) -> dict[str, Any]:
     """What is stored beside the direction (``directions/{d}/step3/gate``): the verdict as it was when Direction
-    started, whether the start was automatic, and the override (who, when, the reason and the script IDs it named)
-    when a stop was overridden; None otherwise."""
+    started (with the script digest it judged and the approved versions it saw), whether the start was automatic, and
+    the override when a stop was overridden; None otherwise. The override holds who, when, the reason and the script
+    IDs the stop **listed** (E04B-R-L2: never what the page sent beyond them; ``extraIds`` counts those, which are
+    ignored)."""
     override = None
     if verdict["status"] == STOP and reason is not None:
-        override = {"by": by, "at": at, "reason": reason, "ids": sorted(set(ids or []))}
+        listed = required_ids(verdict)
+        sent = {i for i in ids or [] if isinstance(i, str)}
+        override = {"by": by, "at": at, "reason": reason, "ids": listed, "extraIds": len(sent - set(listed))}
     return {**verdict, "auto": bool(auto), "startedBy": by, "startedAt": at, "override": override}
 
 

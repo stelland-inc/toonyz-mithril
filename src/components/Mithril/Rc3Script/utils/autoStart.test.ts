@@ -210,6 +210,11 @@ describe('rc3AutoStartErrorText, E-04b character approval check', () => {
       .toBe(tr('rc3_step3_gate_auto_stopped'));
   });
 
+  it('says the script changed while an automatic start was starting', () => {
+    expect(rc3AutoStartErrorText({ code: 'step3_script_changed', message: 'x' }, tr, { stage: 's', step: 'x' }))
+      .toBe(tr('rc3_step3_gate_script_changed'));
+  });
+
   it('leaves every other code as it was', () => {
     expect(rc3AutoStartErrorText({ code: 'script_not_approved', message: 'nope' }, tr, { stage: 's', step: 'x' }))
       .toBe(interpolate(tr('rc3_auto_start_failed'), { stage: 's', code: 'nope', step: 'x' }));

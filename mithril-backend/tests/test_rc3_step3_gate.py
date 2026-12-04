@@ -51,7 +51,11 @@ def test_main_and_supporting_characters_not_approved_stop_and_a_story_prop_is_no
     assert listed(verdict, "required") == [(["C_MIRA"], "supporting", ["S1"], [K.NOT_APPROVED]),
                                            (["C_DOGYEOM"], "supporting", ["S2"], [K.NOT_APPROVED])]
     assert verdict["optional"] == []  # the necklace (a prop, not approved) is not listed: props are M5's
-    assert verdict["notChecked"] == ["ROOMS", "PROPS", "IDENTITY_QUESTIONS", "SOURCE_FLAGS"]
+    assert verdict["notChecked"] == ["ROOMS", "PROPS", "IDENTITY_QUESTIONS", "SOURCE_FLAGS", "PENDING_RULES",
+                                     "PARAGRAPH_ONLY_MEMBERS"]
+    # E04B-R-L3: the approved versions it saw (comparable with the direction's stored package); the script digest is
+    # the service's to set.
+    assert verdict["versions"] == {ep.key("C_HAYUN"): 1} and verdict["scriptDigest"] is None
     assert verdict["required"][0]["recordKey"] == ep.key("C_MIRA") and verdict["failed"] is None
     assert verdict["packageDigest"] == ep.package(SCRIPT)["digest"]
 
@@ -258,6 +262,8 @@ IDS = ["C_A", "C_A_CHILD", "C_B"]
     ("too short", IDS, [G.REASON_TOO_SHORT]),
     ("x" * 1001, IDS, [G.REASON_TOO_LONG]),
     ("tab\there is fine?", IDS, [G.REASON_CONTROL]),
+    ("carriage\rreturn here", IDS, [G.REASON_CONTROL]),  # E04B-R-L9 (V11): a line break is "\n" only
+    ("windows line\r\nbreak here", IDS, [G.REASON_CONTROL]),
     ("zero​width sneaks", IDS, [G.REASON_CONTROL]),
     ("line separator text", IDS, [G.REASON_CONTROL]),
     ("a good long reason", ["C_A", "C_B"], [G.IDS_NOT_COVERED]),
@@ -278,8 +284,11 @@ def test_an_override_of_a_failed_read_needs_only_the_reason():
 
 def test_what_is_stored_beside_the_direction():
     at = datetime(2026, 12, 3, tzinfo=UTC)
-    stored = G.record(STOPPED, by="u1", at=at, auto=False, reason="The owner approved it.", ids=["C_B", "C_A", "C_B"])
-    assert stored["override"] == {"by": "u1", "at": at, "reason": "The owner approved it.", "ids": ["C_A", "C_B"]}
+    stored = G.record(STOPPED, by="u1", at=at, auto=False, reason="The owner approved it.",
+                      ids=["C_B", "C_A", "C_A_CHILD", "C_B", "C_NEVER_SHOWN", "C_OTHER"])
+    # E04B-R-L2: the IDs the stop listed (the server's list), never the page's extras; those are only counted.
+    assert stored["override"] == {"by": "u1", "at": at, "reason": "The owner approved it.",
+                                  "ids": ["C_A", "C_A_CHILD", "C_B"], "extraIds": 2}
     assert (stored["status"], stored["auto"], stored["startedBy"], stored["startedAt"]) == (G.STOP, False, "u1", at)
     assert stored["required"] == STOPPED["required"] and stored["schema"] == G.SCHEMA
     warned = {**STOPPED, "status": G.WARN, "required": []}
@@ -296,3 +305,84 @@ def test_the_page_is_told_script_ids_and_roles_only():
     kept = copy.deepcopy(STOPPED)
     view["required"][0]["ids"].append("C_Z")
     assert STOPPED == kept  # the view shares nothing with the verdict
+
+
+# --- E-04b fix pass: section 12.5's visibility row (MC-2, E04B-R-M2), and V22 (E04B-R-L9) -------------------------------
+
+
+def _model_rule(e, scope, rule="vis"):
+    """A visibility rule the tool raises (a model's suggestion), as the store takes it."""
+    from tests.test_rc3_step3_package import PROJECT, S, raw, run
+
+    key = e.key("C_HAYUN")
+    head = e.history(key)["head"]
+    e.n += 1
+    result = run(e.store.submit(raw({"requestId": f"pkg_rule_{e.n:04d}", "kind": "change", "recordKey": key,
+                                     "reason": "the tool's", "decisions": head["decisions"],
+                                     "ops": [add_rule(f"{rule}_{scope}", scope)]}), root=PROJECT, by="model:proposal"))
+    assert result.outcome == S.WRITTEN, (result.code, result.detail)
+
+
+ONE = {"scenes": [scene("S1", "C_HAYUN")]}
+
+
+@pytest.mark.parametrize("scope", ["always", "until_reveal", "moments"])
+def test_p3_a_rule_the_tool_raised_that_nobody_decided_keeps_an_approved_main_character_from_ready(scope):
+    """The reviewer's probe P3: the record is approved, the rule's statement stays a suggestion."""
+    e = Episode()
+    _model_rule(e, scope)
+    e.approve("C_HAYUN")
+    package = K.build(e.read(), episode="p1", script=ONE, paragraphs=[])
+    assert package["undecidedRules"] == {e.key("C_HAYUN"): [f"vis_{scope}"]}
+    assert listed(G.evaluate(package), "required") == [(["C_HAYUN"], "main", ["S1"], [K.RULE_NOT_APPROVED])]
+
+
+@pytest.mark.parametrize("decision", ["reject", "accept"])
+def test_a_rule_confirmed_or_dismissed_is_decided(decision):
+    e = Episode()
+    _model_rule(e, "always")
+    e.change("C_HAYUN", {"op": decision, "where": "visibility.vis_always",
+                         **({"reason": "not in this story"} if decision == "reject" else {})})
+    e.approve("C_HAYUN")
+    package = K.build(e.read(), episode="p1", script=ONE, paragraphs=[])
+    assert package["undecidedRules"] == {}
+    assert G.evaluate(package)["status"] == G.READY
+
+
+@pytest.mark.parametrize("scope", ["always", "moments"])
+def test_p3b_a_rule_raised_after_approval_is_listed_as_not_checked(scope):
+    """The reviewer's probe P3b: a rule only in a pending version. The package carries approved versions only, so the
+    gate cannot see it: it is never called checked (``PENDING_RULES``)."""
+    e = Episode()
+    e.approve("C_HAYUN")
+    _model_rule(e, scope)
+    verdict = G.evaluate(K.build(e.read(), episode="p1", script=ONE, paragraphs=[]))
+    assert verdict["status"] == G.READY and "PENDING_RULES" in verdict["notChecked"]
+
+
+def test_a_package_that_does_not_say_which_rules_are_undecided_counts_every_rule_left_out():
+    base = shaped([member("k1", ["C_A"], approved=True)], roles={"k1": "main"}, kinds={"k1": "person"},
+                  entries=["k1"], lookup={"C_A": {"recordKey": "k1", "approved": True}})
+    base["entries"]["k1"] = {"omitted": ["visibility.r1", "shared.eyes"]}
+    assert G.evaluate(base)["required"][0]["why"] == [K.RULE_NOT_APPROVED]  # no undecidedRules: fail closed
+    assert G.evaluate({**base, "undecidedRules": {}})["status"] == G.READY  # it says: none undecided
+    assert G.evaluate({**base, "undecidedRules": {"k1": ["r1"]}})["status"] == G.STOP
+    base["entries"]["k1"] = {"omitted": ["shared.eyes"]}
+    assert G.evaluate(base)["status"] == G.READY  # nothing of visibility left out
+
+
+def test_an_extra_with_an_undecided_rule_is_ready():
+    package = shaped([member("k1", ["C_A"], approved=True)], roles={"k1": "extra"}, kinds={"k1": "person"},
+                     entries=["k1"], lookup={"C_A": {"recordKey": "k1", "approved": True}})
+    package["undecidedRules"] = {"k1": ["r1"]}
+    assert G.evaluate(package)["status"] == G.READY
+
+
+def test_v22_a_person_named_in_one_scene_by_two_ids_one_not_approved_is_not_ready():
+    """E04B-R-L9 (V22): every ID of the member must be approved, not just one."""
+    package = shaped([member("k1", ["C_A", "C_A_CHILD"], approved=True)], roles={"k1": "main"},
+                     kinds={"k1": "person"}, entries=["k1"],
+                     lookup={"C_A": {"recordKey": "k1", "approved": True},
+                             "C_A_CHILD": {"recordKey": "k1", "approved": False}})
+    package["undecidedRules"] = {}
+    assert listed(G.evaluate(package), "required") == [(["C_A", "C_A_CHILD"], "main", ["S1"], [G.ID_NOT_APPROVED])]

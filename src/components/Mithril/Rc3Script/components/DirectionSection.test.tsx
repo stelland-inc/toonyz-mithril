@@ -1326,4 +1326,25 @@ describe('DirectionSection, E-04b character approval check', () => {
     await waitFor(() => expect(screen.getByText(t('rc3_step3_gate_override_forbidden'))).toBeTruthy());
     expect(screen.getByTestId('step3-gate-notice')).toBeTruthy(); // the list stays on screen
   });
+
+  it('clears the notice when another run is opened (E04B-R-L9, W08)', async () => {
+    mockSubmitJob.mockResolvedValue(stop);
+    const view = renderSection();
+    fireEvent.click(screen.getByText(t('rc3_direction_run')));
+    await waitFor(() => expect(screen.getByTestId('step3-gate-notice')).toBeTruthy());
+    view.rerender(
+      <LanguageProvider>
+        <DirectionSection projectId="p1" run={{ ...run, id: 'run-2' } as Rc3Run} approver={{ id: 'u1', name: 'PD Kim' }} />
+      </LanguageProvider>
+    );
+    await waitFor(() => expect(screen.queryByTestId('step3-gate-notice')).toBeNull());
+  });
+
+  it('says in the page language that the script changed while starting', async () => {
+    mockSubmitJob.mockResolvedValue({ success: false, error: 'Direction did not start', code: 'step3_script_changed' });
+    renderSection();
+    fireEvent.click(screen.getByText(t('rc3_direction_run')));
+    await waitFor(() => expect(screen.getByText(t('rc3_step3_gate_script_changed'))).toBeTruthy());
+    expect(screen.queryByTestId('step3-gate-notice')).toBeNull();
+  });
 });
