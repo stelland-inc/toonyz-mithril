@@ -9,8 +9,11 @@ another series between the route's check and the store's read reaches nothing of
 
 The record lives in a context variable: it belongs to the request's own task (each request, like each job, runs in a
 task of its own, which starts from a copy of its parent's context and never hands its own back), so it lasts for that
-request only and nothing else ever sees it. Where nothing was recorded (a job, a script, a route that makes no series
-check, another project), nothing is compared and nothing changes. No I/O here.
+request only and nothing else ever sees it. Where nothing was recorded (a script, a route that makes no series check,
+another project), nothing is compared and nothing changes. No I/O here.
+
+Phase 0 P0C-SW-2: an RC3 job records it too. Its task's check (``rc3_job_access.may_run``) runs the same series check
+for the job's stored user, so every read of the project's link later in that job's task compares with it.
 """
 
 from __future__ import annotations

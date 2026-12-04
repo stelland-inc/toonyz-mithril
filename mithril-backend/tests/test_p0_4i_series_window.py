@@ -861,10 +861,17 @@ MUST_COMPARE = {
         "_read_condition_snapshot", "_voice_cast_ref", "voice_bible_scope", "lexicon_ref",
     },
     "api/routes/rc3_world.py": {"abilities", "relationships"},
-    "workers/handlers/rc3_voices.py": {"seed_all", "master_profile"},
+    "workers/handlers/rc3_voices.py": {"seed_all", "master_profile", "lookup", "resolve"},
     # P0C-SW-1 (registered at the Phase 0 close-out, fixed after it): the blocking route checks the project's series and
     # its Bible room read compares the link it reads.
     "services/rc3_blocking.py": {"bible_rooms"},
+    # P0C-SW-2 (registered at the Phase 0 close-out, fixed after it): the job-time readers. Each RC3 job's check
+    # (``rc3_job_access.may_run``) checks the series its project names for the job's user and records it for the job's
+    # task, as a route's check does; the readers compare the link they read with it.
+    "services/rc3_camera_shadow.py": {"shadow_for_frame"},
+    "workers/handlers/rc3_direction_generation.py": {"_bible_room_read"},
+    "workers/handlers/rc3_script_generation.py": {"_series_canon"},
+    "workers/rc3_job_access.py": set(),
     # The rest of the checked routes' path: no read of a project's link of their own, or one classified below.
     "api/rc3_access.py": set(),
     "api/routes/rc3_voice_bible.py": set(),
@@ -876,19 +883,17 @@ MUST_COMPARE = {
     "workers/handlers/rc3_lipsync.py": set(),
 }
 NEED_NOT = {
-    ("services/firestore.py", "create_id_converter_glossary_job"): "a job submit (SR-3's pattern), on no "
-                                                                   "series-checked route; a job-time series reader "
-                                                                   "(P0C-SW-2, widened by P0C-R-L4)",
+    ("services/firestore.py", "create_id_converter_glossary_job"): "a job submit that stores the project's series "
+                                                                   "on the job, behind the registry switches; covered "
+                                                                   "by P0C-SW-2: its route checks that series with a "
+                                                                   "registry on, and the job uses it only while its "
+                                                                   "user may use it (_usable_series)",
     ("services/firestore.py", "set_episode_order_guarded.fn"): "the episode order's own rule (D-3c-6), on no "
                                                                "series-checked route: compares the series its route "
                                                                "read inside the transaction and refuses another (409)",
     ("services/firestore.py", "_earlier_projects_in"): "membership of other projects in the compared series",
     ("api/rc3_access.py", "_require_stored_series_access"): "the route's series check itself, which records it",
     ("services/rc3_series_assets.py", "view"): "the series of the identity index, which entity_index compared",
-    ("workers/handlers/rc3_voices.py", "lookup"): "the clip job's reader, never on a series-checked route; a "
-                                                  "job-time series reader (P0C-SW-2, widened by P0C-R-L4)",
-    ("workers/handlers/rc3_voices.py", "resolve"): "the clip job's reader, never on a series-checked route; a "
-                                                   "job-time series reader (P0C-SW-2, widened by P0C-R-L4)",
 }
 
 
@@ -957,7 +962,7 @@ def test_every_store_read_of_a_project_s_series_on_a_checked_route_compares_it(m
 # Phase 0 close-out (P4i-R-L3): "compares" above is any call anywhere in the function. For the functions that must
 # compare, the comparison must take the very value just read, for the project it was read for, before that value is
 # used for anything.
-PROJECT_ID_SPELLINGS = {"project_id", "request.project_id"}
+PROJECT_ID_SPELLINGS = {"project_id", "request.project_id", "job.project_id"}  # job: P0C-SW-2 (a job's own project)
 
 
 def _functions(tree):
@@ -1054,12 +1059,6 @@ ELSEWHERE = {
     ("core/rc3_bible_drafts.py", "scope_of"): "a draft row's own seriesId, in memory; reads no project",
     ("core/rc3_step3_scope.py", "root_of"): "Store A's scope (Q13 D): its callers refuse a series (series gate closed)",
     ("services/rc3_bible_room_store.py", "scope_check"): "refuses any series (SERIES_GATE_CLOSED, until design A)",
-    ("services/rc3_camera_shadow.py", "shadow_for_frame"): "a frame job: no route check is recorded in a job "
-                                                           "(P0C-SW-2, registered at the Phase 0 close-out)",
-    ("workers/handlers/rc3_direction_generation.py", "_bible_room_read"): "a direction job: no route check is "
-                                                                          "recorded in a job (P0C-SW-2)",
-    ("workers/handlers/rc3_script_generation.py", "_series_canon"): "a script job: no route check is recorded in a "
-                                                                    "job (P0C-SW-2)",
 }
 
 

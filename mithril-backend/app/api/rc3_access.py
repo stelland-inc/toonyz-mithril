@@ -132,6 +132,19 @@ async def require_series_access(series_id: str, user: CurrentUser) -> None:
     )
 
 
+async def may_use_series(series_id: str | None, user_id: str | None) -> bool:
+    """Phase 0 P0C-SW-2: ``require_series_access`` as a yes or no, for work that runs for a stored user (a job's
+    ``user_id``): the same rule and the same reads (the series' owner, or an admin by ``mithrilUsers``). No user is
+    nobody. A failed read is raised, never read as access."""
+    if not isinstance(user_id, str) or not user_id:
+        return False
+    try:
+        await require_series_access(series_id, CurrentUser(uid=user_id))
+    except HTTPException:
+        return False
+    return True
+
+
 # Phase 0 P0-4i (SR-30): the series check's refusal, as ``require_series_access`` gives it.
 SERIES_FORBIDDEN = {"code": "forbidden", "message": "Only the series' owner or an admin can do this"}
 

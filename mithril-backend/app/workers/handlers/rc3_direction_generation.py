@@ -46,6 +46,7 @@ from app.core import (
     story_position,
     story_relations,
 )
+from app.core.series_link import match_checked_series
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
@@ -407,6 +408,9 @@ async def _bible_room_read(project_id: str) -> tuple[dict[str, dict[str, Any]], 
         from app.services.rc3_background_bible import BibleStore
 
         series_id = ((await get_rc3_run_service().get_project(project_id)) or {}).get("seriesId")
+        # Phase 0 P0C-SW-2: the series the job's check recorded (``rc3_job_access.may_run``); a link changed since is
+        # refused before any room is read and reported as a failed read (every place unavailable), never as roomless.
+        match_checked_series(project_id, series_id)
         root = f"series/{series_id}" if series_id else f"projects/{project_id}"
         return await BibleStore(get_db()).rooms_by_place(root), False
     except Exception:
