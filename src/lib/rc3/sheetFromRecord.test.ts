@@ -105,6 +105,8 @@ describe('sheetLookFor and fromRecordOf', () => {
     expect(fromRecordOf(looks, 'C_JUN')).toEqual({ schema: SHEET_FROM_RECORD_SCHEMA, source: null, fallback: 'not_approved' });
     expect(fromRecordOf(looks, 'C_NEW').fallback).toBe('no_record');
     expect(fromRecordOf(parseSheetLooks(answer({ refused: 'OFF', looks: {}, fallback: [] }))!, 'C_MINA').fallback).toBe('OFF');
+    // A refusal of the whole read wins over an ID's own reason.
+    expect(fromRecordOf(parseSheetLooks(answer({ refused: 'NOT_OPTED_IN', looks: {} }))!, 'C_JUN').fallback).toBe('NOT_OPTED_IN');
     expect(fromRecordOf(READ_FAILED, 'C_MINA')).toEqual({ schema: SHEET_FROM_RECORD_SCHEMA, source: null, fallback: 'page_read_failed' });
     expect(fromRecordOf(NO_RUN, 'C_MINA').fallback).toBe('page_no_run');
     // The record is its own copy.
@@ -131,6 +133,11 @@ describe('fetchRc3SheetLooks', () => {
       vi.stubGlobal('fetch', vi.fn(async () => reply));
       await expect(fetchRc3SheetLooks('p', 'r')).rejects.toThrow();
     }
+  });
+
+  it('a refusal is never read as an answer, even with an answer in its body', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 409, json: async () => answer() })));
+    await expect(fetchRc3SheetLooks('p', 'r')).rejects.toThrow('The approved looks could not be read.');
   });
 
   it('the proxy passes the project and the run only', () => {

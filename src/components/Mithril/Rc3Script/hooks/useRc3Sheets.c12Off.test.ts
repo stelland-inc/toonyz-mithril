@@ -454,6 +454,47 @@ describe('C-12 on the head: a character with an approved look is drawn from it a
     });
   });
 
+  it('a read that fails at the press draws as today, never from the copy the page read when it opened', async () => {
+    let answers = 0;
+    answer((url) => {
+      if (url !== LOOKS) return undefined;
+      answers += 1;
+      return answers === 1 ? ok(approvedAnswer()) : fail(500, 'down');
+    });
+    const { out } = await runScenario(withSwitch(CONFIGS.plain, true), DRAWS.card);
+    expect(out.prompts.sent).toContain(LOOK_TEXT); // the box had the look
+    const [sent] = only(out, SUBMIT);
+    expect(sent.body.prompt).not.toContain(LOOK_TEXT);
+    expect(sent.body.prompt).toContain('ponytail');
+    expect(out.pending[0][2].fromRecord).toEqual({ schema: 'rc4.sheet_from_record.v1', source: null, fallback: 'page_read_failed' });
+  });
+
+  it('an item is drawn as today even if the answer names it', async () => {
+    const off = (await runScenario(CONFIGS.plain, DRAWS.item)).out;
+    vi.clearAllMocks();
+    answer((url) => (url === LOOKS ? ok(approvedAnswer({ I_SWORD: 'a silver sword.', C_MINA: LOOK_TEXT })) : undefined));
+    const on = (await runScenario(withSwitch(CONFIGS.plain, true), DRAWS.item)).out;
+    expect(only(on, SUBMIT)).toEqual(only(off, SUBMIT));
+    expect(on.prompts).toEqual(off.prompts);
+  });
+
+  it('the box never shows the looks of another run while the new run\'s read is pending', async () => {
+    rc3Config.value = withSwitch(CONFIGS.plain, true);
+    m.getProps.mockResolvedValue(DRAWS.card.props);
+    answer((url) => {
+      if (url === LOOKS) return ok(approvedAnswer());
+      if (url.startsWith('/api/rc4-sheet-looks?')) return new Promise(() => {}); // the other run's read never ends
+      return undefined;
+    });
+    const hook = renderHook(({ r }) => useRc3Sheets('proj1', r), { initialProps: { r: run } });
+    const mina = () => hook.result.current.rows.find((r) => r.id === 'C_MINA')!;
+    await waitFor(() => expect(hook.result.current.rows.some((r) => r.id === 'C_MINA')).toBe(true));
+    await waitFor(() => expect(hook.result.current.defaultPrompt(mina())).toContain(LOOK_TEXT));
+    hook.rerender({ r: { ...run, id: 'run2' } as unknown as Rc3Run });
+    expect(hook.result.current.defaultPrompt(mina())).not.toContain(LOOK_TEXT);
+    expect(hook.result.current.defaultPrompt(mina())).toContain('ponytail');
+  });
+
   it('the switch off never reads the looks, even with an answer waiting', async () => {
     answer((url) => (url === LOOKS ? ok(approvedAnswer()) : undefined));
     const { out } = await runScenario(CONFIGS.assets, DRAWS.card);
