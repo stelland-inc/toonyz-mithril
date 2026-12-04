@@ -10,8 +10,8 @@ Every call's request and reply goes to S3 under `rc3/{projectId}/{runId}/`; the 
 holds the payloads and the S3 keys only (1 MiB doc limit).
 """
 
-import asyncio
 import logging
+from dataclasses import replace
 from typing import Any
 
 from app.config import get_settings
@@ -19,12 +19,12 @@ from app.core import (
     rc3_derived,
     rc3_fidelity,
     rc3_ledger,
-    rc3_scene_text,
     rc3_script,
-    rc3_source_version,
+    rc3_script_step,
     story_entities,
 )
 from app.core.llm_stage_selection import resolve_stage_llm
+from app.core.rc3_switches import ScriptSwitches
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
@@ -138,42 +138,6 @@ def _project_candidate(project: dict[str, Any]) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-async def _source_checks(
-    story_pack: dict[str, Any],
-    script: dict[str, Any] | None,
-    paragraphs: Any,
-    glossary: Any,
-    brief: Any,
-    script_digest: str | None = None,
-    contract: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Audit RC3-06 / RC3-13: ``{"sourceChecks": …}``, the StoryPack and the script checked against the source.
-
-    Warn-only and fail-open. The run's verdict (``checkErrors``) and status never depend on it. Empty when
-    ``rc3_source_checks_enabled`` is off, or when the check itself fails. Stamped with the script's digest and the
-    glossary's, so the page hides it once an edit changes the script and the edit route can recheck with the same
-    glossary. Runs in a thread: the check is pure Python and takes up to about a second on a long episode.
-
-    F1-02: with ``rc4_adaptation_rules_enabled`` also on, the check adds the adaptation rules, given the fidelity
-    contract that applies to the run (``contract``). Off, the check is called exactly as before.
-    """
-    if not get_settings().rc3_source_checks_enabled:
-        return {}
-    try:
-        from app.core import rc3_source_checks
-
-        rules = (
-            {"adaptation_rules": True, "contract": contract} if get_settings().rc4_adaptation_rules_enabled else {}
-        )
-        result = await asyncio.to_thread(
-            rc3_source_checks.check, story_pack, script, paragraphs, glossary, brief, **rules
-        )
-        return {"sourceChecks": rc3_source_checks.stamp(result, script_digest, glossary)}
-    except Exception:
-        logger.warning("[RC3-SCRIPT] source checks failed; the run goes on without them", exc_info=True)
-        return {}
-
-
 async def _start_semantic_review(job: Any, script_digest: str) -> None:
     """#1059 D6: queue the advisory meaning review of a ready script. Nothing here can change the script job."""
     try:
@@ -184,10 +148,9 @@ async def _start_semantic_review(job: Any, script_digest: str) -> None:
         logger.warning(f"[RC3-SCRIPT] {job.id} semantic review not started", exc_info=True)
 
 
-async def _remap_places(job: Any, glossary: Any, story_pack: dict[str, Any], recorder: Any) -> dict[str, Any]:
-    """Audit P2.5: map new place IDs back onto earlier runs' IDs that have a sheet; fail-open."""
-    from app.core import rc3_place_remap
-
+async def _place_inputs(job: Any, glossary: Any) -> rc3_script_step.PlaceInputs | None:
+    """Audit P2.5: what the place remap reads (earlier runs, this run's text record, the places with a sheet).
+    None when a read fails: the remap is then skipped, fail-open."""
     try:
         runs = get_rc3_run_service()
         # Audit F3: the job id is the run id (``rc3_run_id`` is a direction job's field, None here). This run's text
@@ -201,20 +164,10 @@ async def _remap_places(job: Any, glossary: Any, story_pack: dict[str, Any], rec
             for i in [background.get("matchedLocationId"), *(background.get("rc3Aliases") or [])]
             if i
         }
-        glossary_ids = {
-            e["id"] for e in rc3_script.glossary_entries(glossary) if str(e.get("type")).upper() == "LOCATION"
-        }
-        known = rc3_place_remap.known_places(earlier, sheet_ids)
-        same_text = rc3_place_remap.known_places(rc3_place_remap.same_text_runs(earlier, current), sheet_ids)
-        repairs, unsure = rc3_place_remap.plan(story_pack, known, glossary_ids, source_known=same_text)
-        if not repairs and not unsure:
-            return story_pack
-        remapped = rc3_place_remap.apply(story_pack, repairs)
-        await recorder.update({"storyPack": remapped, "placeIdRepairs": repairs, "placeIdQueue": unsure})
-        return remapped
+        return rc3_script_step.PlaceInputs(earlier_runs=earlier, current_run=current, sheet_ids=sheet_ids)
     except Exception:
         logger.warning(f"[RC3-SCRIPT] {job.id} place ID remap skipped", exc_info=True)
-        return story_pack
+        return None
 
 
 async def _previous_state(project_id: str) -> tuple[dict[str, Any] | None, str | None]:
@@ -288,12 +241,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
     state_machine.transition_to(JobStatus.GENERATING)
     await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
 
-    split_mode = (
-        rc3_script.PARAGRAPH_SPLIT_LINE
-        if settings.rc3_line_paragraphs_enabled
-        else rc3_script.PARAGRAPH_SPLIT_BLANK
-    )
-    paragraphs = rc3_script.split_paragraphs(text, split_mode)
+    switches = ScriptSwitches.from_settings(settings)
     fidelity_contract: dict[str, Any] | None = None
     fidelity_skipped: dict[str, Any] | None = None
     if settings.rc3_fidelity_contract_enabled:
@@ -347,82 +295,79 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
                 return await fail("unknown_candidate", f"No candidate named {candidate_name!r} is registered.")
             script_template = candidate_template(candidate_name, bool(canon))
             candidate_fields = {"candidate": {"name": candidate_name, "version": CANDIDATES[candidate_name].version}}
-    canon_input = {"series_canon": canon} if canon else {}
     brief = job.rc3_brief or {}
-    brief_fields: dict[str, Any] = {}
-    if brief.get("allow_voiceover") and not rc3_script.voiceover_allowed(brief):
-        # Audio V6: narration is an optional choice per run, only where the feature is on.
-        brief = {**brief, "allow_voiceover": False}
-        # Audit F10c: the run's brief is what edits, Direction and the storyboard read later, so it says what this
-        # run used; the request is kept beside it.
-        brief_fields = {"brief": brief, "briefOverrides": {"allow_voiceover": {"asked": True, "used": False}}}
-    item_refs = rc3_script.item_refs_by_paragraph(
-        paragraphs, glossary, include_names=settings.rc3_span_tagging_enabled
+    inputs = rc3_script_step.ScriptInputs(
+        text=text,
+        s3_key=job.rc3_text_s3_key,
+        brief=brief,
+        glossary=glossary,
+        fidelity_contract=fidelity_contract,
+        fidelity_skipped=fidelity_skipped,
+        canon=canon,
+        previous_state=None,
+        place=None,
+        story_template=story_template,
+        script_template=script_template,
+        provider_id=provider_id,
+        model=model,
+        switches=switches,
     )
+    prepared = rc3_script_step.prepare(inputs)
 
     if canon:
         await recorder.update({"seriesCanon": {"characters": len(canon), "ids": [row["id"] for row in canon]}})
     await recorder.update(
         {
             "model": {"provider": provider_id, "model": model},
-            **brief_fields,
+            **prepared.brief_fields,
             **candidate_fields,
-            "source.s3Key": job.rc3_text_s3_key,
-            "source.paragraphCount": len(paragraphs),
-            # The rule the source was cut with; the edit route re-splits with the same one.
-            "source.paragraphSplit": split_mode,
-            # Audit F5: the glossary the run was made with, so a later glossary change shows the run as outdated.
-            "source.glossaryDigest": rc3_source_version.glossary_digest(glossary),
-            # #999: which glossary items each paragraph tags, so the sheets step and the
-            # direction job never re-split the text.
-            "sourceItemRefs": item_refs,
+            **prepared.fields,
         }
     )
+    split_mode = prepared.split_mode
     if settings.rc3_source_binding_enabled:
         # Step 3 M1 U3: bind the run to its original text, once, before any model call. Never fails the run.
         try:
             from app.services import rc3_source_binding
 
-            await rc3_source_binding.bind_run(job, text=text, split=split_mode, id_converter_doc=id_converter_doc)
+            await rc3_source_binding.bind_run(
+                job, text=text, split=split_mode, id_converter_doc=id_converter_doc
+            )
         except Exception:
             logger.warning(f"[RC3-SCRIPT] Job {job_id}: the text binding was skipped", exc_info=True)
     previous_state, previous_from = await _previous_state(job.project_id)
     if previous_from:
         await recorder.update({"previousStateFrom": previous_from})
+    place = await _place_inputs(job, glossary) if switches.series_assets else None
+    inputs = replace(inputs, previous_state=previous_state, place=place)
 
     provider = get_llm_provider(provider_id)
 
-    from app.runtime import progress
-
-    await progress.mark(job, "understanding", recorder.update)
-    try:
-        story_reply = await call_stage(
+    async def ask(template: Any, stage: str, schema_name: str, file_name: str, payload: dict[str, Any]) -> Any:
+        return await call_stage(
             recorder,
             provider=provider,
             provider_id=provider_id,
             model=model,
             api_key=api_key,
-            template=story_template,
-            stage="rc3_story_understanding",
-            schema_name="story",
-            file_name="01_story_understanding.json",
-            payload={
-                "brief": brief,
-                "source_bundle": rc3_script.build_source_bundle(paragraphs, glossary),
-                "previous_state": previous_state,
-                **canon_input,
-            },
+            template=template,
+            stage=stage,
+            schema_name=schema_name,
+            file_name=file_name,
+            payload=payload,
         )
-        if story_reply["status"] == "blocked":
-            await recorder.update({"status": "blocked", "storyIssues": story_reply["issues"]})
+
+    from app.runtime import progress
+
+    await progress.mark(job, "understanding", recorder.update)
+    try:
+        understood = await rc3_script_step.understand(inputs, prepared, ask)
+        await recorder.update(understood.fields)
+        if understood.blocked:
             await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
             return {"job_id": job_id, "status": "completed", "run_status": "blocked"}
-
-        story_pack = story_reply["payload"]
-        await recorder.update({"storyPack": story_pack, "storyIssues": story_reply["issues"]})
-        if settings.rc3_series_assets_enabled:
-            # Audit P2.5 (SER-01/02): a rerun keeps the place IDs that already have sheets.
-            story_pack = await _remap_places(job, glossary, story_pack, recorder)
+        if understood.remap_fields:
+            await recorder.update(understood.remap_fields)
 
         current = await job_queue_service.get_job(job_id)
         if current and current.cancellation_requested:
@@ -433,105 +378,24 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             return {"job_id": job_id, "status": "cancelled"}
 
         await progress.mark(job, "writing", recorder.update)
-        script_reply = await call_stage(
-            recorder,
-            provider=provider,
-            provider_id=provider_id,
-            model=model,
-            api_key=api_key,
-            template=script_template,
-            stage="rc3_adaptation_script",
-            schema_name="adaptation",
-            file_name="02_adaptation_script.json",
-            payload={
-                "brief": brief,
-                "StoryPack": story_pack,
-                "editorial_contract": {
-                    **rc3_script.build_editorial_contract(paragraphs, story_pack),
-                    # Audit P1.1: what must survive, from the fidelity contract.
-                    **rc3_fidelity.editorial_inputs(fidelity_contract),
-                },
-                "source": paragraphs,
-                "timing_feedback": None,
-                **canon_input,
-            },
-        )
+
+        async def on_checking() -> None:
+            await progress.mark(job, "checking", recorder.update)
+
+        adapted = await rc3_script_step.adapt(inputs, prepared, understood, ask, on_checking)
     except RunStoppedError as stop:
         await job_queue_service.fail_job(job_id, "provider_error", str(stop), retryable=False)
         return {"job_id": job_id, "status": "failed", "error": str(stop)}
 
-    script_issues = script_reply["issues"]
-    if script_reply["status"] == "blocked":
-        await recorder.update(
-            {
-                "status": "blocked",
-                "scriptIssues": script_issues,
-                **await _source_checks(story_pack, None, paragraphs, glossary, brief, contract=fidelity_contract),
-            }
-        )
+    await recorder.update(adapted.fields)
+    if adapted.blocked:
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
         return {"job_id": job_id, "status": "completed", "run_status": "blocked"}
-
-    await progress.mark(job, "checking", recorder.update)
-    script, repairs = rc3_script.repair_unnamed_speakers(script_reply["payload"])
-    voiceover_repairs: list[dict[str, Any]] = []
-    if not rc3_script.voiceover_allowed(brief):
-        # Audit P0.3 (STY-06): a voice-over the project does not allow would be a dead end.
-        from app.core import rc3_workflow
-
-        script, voiceover_repairs = rc3_workflow.repair_voiceover(script)
-    locked_repairs: list[dict[str, Any]] = []
-    if fidelity_contract is not None:
-        # Audit P1.1 follow-up: a locked line the model changed goes back into its beat, from the source.
-        script, locked_repairs = rc3_fidelity.restore_locked_lines(
-            script, paragraphs, fidelity_contract, rc3_script.entity_names(story_pack)
-        )
-    check_errors = rc3_script.run_check_script(script, paragraphs, story_pack, brief)
-    located = rc3_script.run_check_error_refs(script, story_pack, paragraphs, brief)
-    check_error_refs = {code: located[code] for code in check_errors if code in located}
-    # Audit P1.1: the contract's codes join the package's; every dialogue beat gets its record. Audit F2: a contract
-    # made for another story is not checked against; the run records why instead.
-    codes, where, fidelity_record = rc3_fidelity.run_fidelity(
-        script, paragraphs, fidelity_contract, fidelity_skipped, rc3_script.entity_names(story_pack)
-    )
-    if fidelity_contract is not None:
-        check_errors = sorted(set(check_errors) | set(codes))
-        check_error_refs.update(where)
-    fidelity_fields: dict[str, Any] = {"fidelity": fidelity_record} if fidelity_record is not None else {}
-    views = rc3_script.render_views(script, story_pack)
-    speech_fields: dict[str, Any] = {}
-    if get_settings().rc3_duration_planner_enabled:
-        # Audit P1.5 (DUR-01, STY-16): the dialogue's spoken seconds against the target, warn-only.
-        from app.core import rc3_duration
-
-        load = rc3_duration.speech_load(script, brief.get("target_duration_sec"))
-        speech_fields = {"speechLoad": load} if load else {}
-    # #1037 D2/D4.
-    scene_text = {"sceneText": rc3_scene_text.find(script, item_refs)}
-    await recorder.update(
-        {
-            **speech_fields,
-            **scene_text,
-            "status": "ready",
-            "script": script,
-            "scriptIssues": script_issues,
-            "checkErrors": check_errors,
-            "checkErrorRefs": check_error_refs,
-            "views": views,
-            "unnamedSpeakerRepairs": repairs,
-            **fidelity_fields,
-            **({"voiceoverRepairs": voiceover_repairs} if voiceover_repairs else {}),
-            **({"lockedLineRepairs": locked_repairs} if locked_repairs else {}),
-            **await _source_checks(
-                story_pack, script, paragraphs, glossary, brief, views["scriptDigest"], contract=fidelity_contract
-            ),
-        }
-    )
     await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
-    await _start_semantic_review(job, views["scriptDigest"])
+    await _start_semantic_review(job, adapted.script_digest)
     return {
         "job_id": job_id,
         "status": "completed",
         "run_status": "ready",
-        "check_errors": check_errors,
+        "check_errors": adapted.check_errors,
     }
