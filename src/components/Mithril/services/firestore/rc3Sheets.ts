@@ -1,4 +1,4 @@
-import { doc, runTransaction, updateDoc } from 'firebase/firestore';
+import { deleteField, doc, runTransaction, updateDoc } from 'firebase/firestore';
 
 import { db } from '@/lib/firestore';
 import { withoutVariantSentence } from '@/lib/rc3/rc3Identity';
@@ -11,6 +11,7 @@ import {
   RC3_BG_ANGLE,
   rawHistory,
   replaceAngle,
+  replacingDraw,
   restorePatch,
   type Rc3SheetDocKind,
   type Rc3SheetRestoreCode,
@@ -75,6 +76,23 @@ function appendOutgoing(
   return withOutgoing(rawHistory(data), outgoing, incomingImageRef);
 }
 
+/**
+ * C-12 review C12-R-M2: `sheetDraw` as a merge write stores it. A `fromRecord: null` in the record (`replacingDraw`: the
+ * stored picture had one, the new one has none) removes the stored key (`deleteField()`); a record that never names
+ * one is written exactly as before. A new `fromRecord` always carries every key (`fromRecordOf`), so a key-by-key merge
+ * leaves none of the replaced one's.
+ */
+function sheetDrawForMerge(draw: Rc3SheetDraw): Rc3SheetDraw | Record<string, unknown> {
+  return draw.fromRecord === null ? { ...draw, fromRecord: deleteField() } : draw;
+}
+
+/** The record as the page holds it: no `fromRecord: null` (that is only a write's instruction). */
+function held(draw: Rc3SheetDraw): Rc3SheetDraw {
+  if (draw.fromRecord !== null) return draw;
+  const { fromRecord: _cleared, ...rest } = draw;
+  return rest;
+}
+
 function result(draw: Rc3SheetDraw, sheetDrawnAt: number, sheetHistory: unknown[]): Rc3SheetWriteResult {
   return {
     imageRef: draw.imageRef,
@@ -103,6 +121,8 @@ export async function markPropSheetDrawPending(
     jobId: pending.jobId,
     description: pending.description,
     references: [...pending.references],
+    // C-12 (S3-202): only a draw made with sheets from records on carries it, so a draw with it off writes as before.
+    ...(pending.fromRecord && { fromRecord: pending.fromRecord }),
   };
   await updateDoc(propRef(projectId, propId), { sheetDrawPending: value });
 }
@@ -149,6 +169,8 @@ export async function applyPropSheetDraw(
       drawnAt,
       references: started.references,
       description: started.description,
+      // C-12 (S3-202): what the drawing was drawn from, kept from its pending record; absent for a draw with it off.
+      ...(started.fromRecord && { fromRecord: started.fromRecord }),
     };
     const sheetHistory = appendOutgoing('prop', data, imageRef);
 
@@ -160,7 +182,7 @@ export async function applyPropSheetDraw(
         pushedToAssets: true,
         identitySheetSource: 'local',
         sheetDrawnAt: drawnAt,
-        sheetDraw,
+        sheetDraw: sheetDrawForMerge(replacingDraw(sheetDraw, data.sheetDraw)),
         sheetHistory,
         sheetDrawPending: null,
       },
@@ -255,8 +277,9 @@ export async function restorePropSheet(
     if (!snap.exists()) throw new Rc3SheetRestoreError('sheet_changed');
     const outcome = restorePatch('prop', snap.data() as PropDocument, args);
     if (!outcome.ok) throw new Rc3SheetRestoreError(outcome.code);
-    transaction.set(ref, outcome.patch, { merge: true });
-    return result(outcome.patch.sheetDraw, outcome.stamp, outcome.patch.sheetHistory);
+    const { sheetDraw } = outcome.patch;
+    transaction.set(ref, sheetDraw.fromRecord === null ? { ...outcome.patch, sheetDraw: sheetDrawForMerge(sheetDraw) } : outcome.patch, { merge: true });
+    return result(held(sheetDraw), outcome.stamp, outcome.patch.sheetHistory);
   });
 }
 

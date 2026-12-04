@@ -1224,6 +1224,29 @@ export interface Rc3SheetDraw {
   references: string[];
   /** Description the draw started from; null only if unknown. */
   description: string | null;
+  /**
+   * C-12 (S3-202): present only when the draw was made with sheets from records on (see `Rc3SheetFromRecord`). `null`
+   * only in a patch that replaces a picture which had one with a picture that has none (review C12-R-M2): the writer
+   * removes the stored key then; a document never holds `null`.
+   */
+  fromRecord?: Rc3SheetFromRecord | null;
+}
+
+/**
+ * C-12 (S3-202): what a character draw made with sheets from records on drew from: the approved Step 3 record version
+ * (`source`), or why it was drawn as today (`fallback`: the server's reason, or the page's when it had no answer).
+ * Exactly one of the two is set. Never written with the switch off.
+ */
+export interface Rc3SheetFromRecord {
+  schema: string;
+  source: {
+    recordKey: string;
+    stateKey: string | null;
+    version: number | null;
+    digest: string | null;
+    faceHiddenBy: string[];
+  } | null;
+  fallback: string | null;
 }
 
 /** What an RC3 character/item draw started from, written right after submit (#1020 S3). */
@@ -1231,6 +1254,8 @@ export interface Rc3SheetDrawPending {
   jobId: string;
   description: string;
   references: string[];
+  /** C-12 (S3-202): written only with sheets from records on. */
+  fromRecord?: Rc3SheetFromRecord;
 }
 
 export interface BackgroundReferenceAnalysis {

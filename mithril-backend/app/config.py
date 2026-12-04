@@ -1239,6 +1239,15 @@ class Settings(BaseSettings):
     # the frozen project). A character with no usable approved version keeps today's line; a hidden face gets no face
     # words. Off, nothing is read or written and every request is byte-identical.
     rc4_approved_look_text_enabled: bool = False
+    # C-12 (S3-202, M2): a character sheet the RC3 sheets step draws is drawn from its script ID's approved Step 3 record
+    # version (shared traits, then the ID's own state; the owner's correction included), in English only (Question B,
+    # proposed), with C-06's words, through a new template function: no card line, no PD-edited prompt, no edit
+    # instruction. A hidden face (the source's constraint, or an approved rule for every scene) gets no face words. The
+    # page reads the looks from GET /rc4-sheet-looks, only through C-07's gated package reader (the Step 3 records switch
+    # with the foundation switch, the opt-in list, never the frozen project). A character with no usable approved
+    # version is drawn as today, and the draw records why. Off, the route answers 404, the page reads nothing and every
+    # sheet request is byte-identical.
+    rc4_sheet_from_record_enabled: bool = False
 
     # --- Stream F1 · CEO Feature 1, adaptation fidelity (master plan 2026-11-27 §2, §3). Append-only; every switch off
     # by default, and off leaves the stored data byte-identical (snapshot in tests/test_rc3_adaptation_rules.py). ------

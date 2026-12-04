@@ -141,6 +141,11 @@ SWITCHES: tuple[S, ...] = (
       "in English only (Question B, proposed); no approved version keeps today's line",
       # It acts only where the LOOK block is built: the scene graph's staging with the sheet look.
       needs=("rc3_scene_graph_enabled", "rc3_sheet_look_enabled")),
+    S("rc4_sheet_from_record_enabled", "C",
+      "C-12 (S3-202): the RC3 sheets step draws a character sheet from its approved Step 3 record version (English "
+      "only, Question B, proposed) through a new template function; no approved version draws as today",
+      # The page reads the looks through GET /rc4-sheet-looks, which answers only with the Step 3 records switch on.
+      needs=("rc3_step3_foundation_enabled", "rc3_step3_records_enabled")),
     # Stream F1, adaptation fidelity: stored source-check data only, no provider request.
     S("rc4_adaptation_rules_enabled", "F1", "F1-02: deterministic adaptation findings in sourceChecks",
       needs=("rc3_source_checks_enabled",)),
@@ -261,6 +266,11 @@ NOT_REACHED: frozenset[str] = frozenset({
     # are tests/test_rc4_render_c06_approved_look.py; off, gate closed, wired and broken,
     # tests/test_rc4_render_c06_look_off.py. It leaves this list when a project is opted in to the Step 3 records.
     "rc4_approved_look_text_enabled",
+    # C-12: no backend request reads it. It gates the route GET /rc4-sheet-looks (which answers only after the Step 3
+    # gate, kept closed by the matrix's local set) and the page's ``sheetFromRecord``; the sheet request is built on the
+    # page. Its on answers are tests/test_rc4_sheet_from_record.py; its route, tests/test_rc4_sheet_looks_route.py; the
+    # page's draws, off and on, src/components/Mithril/Rc3Script/hooks/useRc3Sheets.c12Off.test.ts.
+    "rc4_sheet_from_record_enabled",
     # E-02: read by the 03 handler, which the matrix does not drive (S3-008 builds 03 from direction_payload alone).
     # Its on and off requests are tests/test_rc4_direction_source.py and tests/test_rc4_direction_source_off.py.
     "rc4_direction_source_paragraphs_enabled",

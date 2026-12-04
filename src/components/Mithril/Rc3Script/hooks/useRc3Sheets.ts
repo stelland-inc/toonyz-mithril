@@ -3,6 +3,15 @@
 import { arrayUnion } from 'firebase/firestore';
 import { useRc3Config } from '@/lib/rc3/useRc3Config';
 import { fetchRc3Identity, type Rc3IdentityList } from '@/lib/rc3/rc3Identity';
+import {
+  fetchRc3SheetLooks,
+  fromRecordOf,
+  NO_RUN,
+  READ_FAILED,
+  sheetLookFor,
+  type Rc3SheetLook,
+  type Rc3SheetLooks,
+} from '@/lib/rc3/sheetFromRecord';
 import { nanoid } from 'nanoid';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -52,6 +61,8 @@ import {
   rc3FaceHiddenInStory,
   rc3LookSuggestion,
   rc3PropSheetPrompt,
+  rc3RecordRow,
+  rc3RecordSheetPrompt,
   type Rc3LookSuggestion,
 } from '../utils/sheetPrompt';
 import { buildRc3SheetRows, promptBasisOf, type Rc3SheetRow } from '../utils/sheets';
@@ -165,6 +176,12 @@ export interface UseRc3Sheets {
    * the prompt box shows it from the list the page holds.
    */
   nextDrawing: (row: Rc3SheetRow, identityList: Rc3IdentityList | null) => Rc3NextDrawing;
+  /**
+   * C-12 (S3-202, review C12-R-M3): the approved look a character row's next draw is built from (sheets from records on,
+   * as the page last read the looks), or null: the row is drawn as before. The prompt box shows the record's prompt
+   * then, and says that the PD's own edit is not used.
+   */
+  recordLook?: (row: Rc3SheetRow) => Rc3SheetLook | null;
   /** Save the description verbatim (D2: no translation; direction reads it as is). */
   saveDescription: (row: Rc3SheetRow, text: string) => Promise<void>;
   /**
@@ -323,6 +340,29 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   configRef.current = config;
   const pipelineSettingsRef = useRef(pipelineSettings);
   pipelineSettingsRef.current = pipelineSettings;
+
+  // C-12 (S3-202): with sheets from records on, the approved looks of the run's episode, read from the server when the
+  // step opens (for the prompt box) and again at each character draw (the draw sends what is approved at the press).
+  // Off, nothing is read and every prompt is built as before.
+  const sheetFromRecord = Boolean(config?.sheetFromRecord);
+  const runId = run?.id ?? null;
+  const runIdRef = useRef(runId);
+  runIdRef.current = runId;
+  const [sheetLooks, setSheetLooks] = useState<{ key: string; looks: Rc3SheetLooks | null } | null>(null);
+  useEffect(() => {
+    if (!sheetFromRecord || !projectId || !runId) return;
+    let live = true;
+    const key = `${projectId}/${runId}`;
+    fetchRc3SheetLooks(projectId, runId).then(
+      (looks) => live && setSheetLooks({ key, looks }),
+      () => live && setSheetLooks({ key, looks: null })
+    );
+    return () => {
+      live = false;
+    };
+  }, [sheetFromRecord, projectId, runId]);
+  const pageLooksRef = useRef<Rc3SheetLooks | null>(null);
+  pageLooksRef.current = sheetFromRecord && sheetLooks?.key === `${projectId}/${runId}` ? sheetLooks.looks : null;
 
   // S3-004b review R3-3: what ends after the page moved to another project never lands on that project's rows (row IDs
   // repeat across a series' episodes). Each callback keeps the `refresh`, `setState` and `patchRow` of the project it was
@@ -778,15 +818,21 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     return typeof brief === 'string' ? brief.trim() : '';
   };
 
-  const defaultPrompt = (row: Rc3SheetRow, anchor = false): string => {
+  /** C-12 (S3-202): the approved look a character row is drawn from, in `looks`, or null (drawn as today). */
+  const recordLookOf = (row: Rc3SheetRow, looks: Rc3SheetLooks | null) =>
+    row.kind === 'character' ? sheetLookFor(looks, row.id) : null;
+
+  const defaultPrompt = (row: Rc3SheetRow, anchor = false, looks: Rc3SheetLooks | null = pageLooksRef.current): string => {
     const style = stylePrompt();
     if (row.kind === 'background') return buildBgImagePrompt(style, row.description || row.label);
-    return rc3PropSheetPrompt(row, anchor, {
+    const ctx = {
       style,
       genre: rc3GenreLabel(pipelineSettingsRef.current?.genreHint),
       identityAssets: Boolean(configRef.current?.identityAssets),
       // S3-004b CP4.2 (O-11): the prompt guard never changes the request; the description is sent as it stands.
-    });
+    };
+    const look = recordLookOf(row, looks);
+    return look ? rc3RecordSheetPrompt(row, anchor, ctx, look.text) : rc3PropSheetPrompt(row, anchor, ctx);
   };
 
   /** The row as it is now, after any edit that finished since the caller captured it. */
@@ -803,9 +849,14 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
    * M0 CP1.2: the next draw of a character or item row (`rc3NextDrawing`), the one builder the draw and the prompt box
    * share. It reads the config through its ref (CP1.1) and the base names from the rows as they are now.
    */
-  const nextDrawing = (row: Rc3SheetRow, identityList: Rc3IdentityList | null): Rc3NextDrawing =>
-    rc3NextDrawing(row, {
-      defaultPrompt: (anchor) => defaultPrompt(row, anchor),
+  const nextDrawing = (
+    row: Rc3SheetRow,
+    identityList: Rc3IdentityList | null,
+    looks: Rc3SheetLooks | null = pageLooksRef.current
+  ): Rc3NextDrawing =>
+    // C-12 (S3-202): a row with an approved look is drawn fresh from it, never from the PD's edit or a #1071 edit.
+    rc3NextDrawing(recordLookOf(row, looks) ? rc3RecordRow(row) : row, {
+      defaultPrompt: (anchor) => defaultPrompt(row, anchor, looks),
       identityAssets: Boolean(configRef.current?.identityAssets),
       identityList,
       baseNames: Object.fromEntries(rowsRef.current.map((r) => [r.id, r.label])),
@@ -840,6 +891,22 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   };
 
   /**
+   * C-12 (S3-202): the approved looks for a draw, read at the press, or why there are none (`NO_RUN`, `READ_FAILED`).
+   * The page's copy is replaced by what was read, while the page still shows the same project and run.
+   */
+  const readLooksAtPress = async (pid: string): Promise<Rc3SheetLooks | string> => {
+    const rid = runIdRef.current;
+    if (!rid) return NO_RUN;
+    try {
+      const looks = await fetchRc3SheetLooks(pid, rid);
+      if (aliveRef.current && projectRef.current === pid && runIdRef.current === rid) setSheetLooks({ key: `${pid}/${rid}`, looks });
+      return looks;
+    } catch {
+      return READ_FAILED;
+    }
+  };
+
+  /**
    * Submit the Prop Designer job (#1001 D1-D3). The worker adds the layout page and style anchors
    * and writes `image_url` on the job doc; the subscription below lands it on the prop.
    */
@@ -858,8 +925,14 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       ? null
       : await (drawIdentity ?? readAtPress)(pid).catch((): Rc3IdentityForDraw => ({ status: 'unchecked', previous: null }));
     const identityList = resolved?.status === 'current' ? resolved.list : null;
+    // C-12 (S3-202): with sheets from records on, a character draw reads the approved looks again at the press. No answer
+    // (no run, a read that fails) draws as today, and the draw records why (`fromRecord`).
+    const fromRecordOn = Boolean(configRef.current?.sheetFromRecord) && row.kind === 'character';
+    const drawLooks = fromRecordOn ? await readLooksAtPress(pid) : null;
+    const looks = drawLooks !== null && typeof drawLooks === 'object' ? drawLooks : null;
+    const drawnLook = recordLookOf(row, looks);
     // A reply no anchor can be read from counts as no list (CP1.2 review L-1, in `rc3NextDrawing`).
-    const { prompt, references: refs, identity, anchor, notSent, edit } = nextDrawing(row, identityList);
+    const { prompt, references: refs, identity, anchor, notSent, edit } = nextDrawing(row, identityList, looks);
     const notice = !resolved ? null : identityNotice(row, resolved, identity, anchor, notSent);
     const res = await fetch('/api/prop-design/orchestrator/submit', {
       method: 'POST',
@@ -893,7 +966,14 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     // the description while it runs. The draw itself went through, so a failure is only logged.
     if (data?.jobId) {
       try {
-        await markPropSheetDrawPending(pid, docId, { jobId: data.jobId, description: row.description, references: refs });
+        await markPropSheetDrawPending(pid, docId, {
+          jobId: data.jobId,
+          // C-12 review C12-R-L3: a sheet drawn from the record started from the record's words, not the card line (a
+          // later #1071 edit compares with what the picture was drawn from).
+          description: drawnLook ? drawnLook.text : row.description,
+          references: refs,
+          ...(fromRecordOn && { fromRecord: fromRecordOf(drawLooks ?? READ_FAILED, row.id) }),
+        });
       } catch (err) {
         console.warn('[rc3-sheets] could not record the pending draw', err);
       }
@@ -1236,6 +1316,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     rows, loading, creating, error, states, styleText: stylePrompt(), refresh, createEntries, draw, defaultPrompt,
     nextDrawing, saveDescription, descriptionUnchanged, savePrompt, rebuildPrompt, unsavedPrompt, promptUnchanged, addReferences, removeReference, removeAndDraw, restore, restoring,
     restoreError, linkOrphan, ...(step3 ? { sameEntity } : {}),
+    // C-12 (review C12-R-M3): only with sheets from records on, so the step's API is as before with it off.
+    ...(sheetFromRecord ? { recordLook: (row: Rc3SheetRow) => recordLookOf(row, pageLooksRef.current) } : {}),
     ...(guardOn ? { lookSuggestion, acceptLookSuggestion, keepLookSuggestion, lookSuggestionAccepting, faceHiddenInStory } : {}),
     ...(identityOn ? { identityNotices } : {}),
   };

@@ -406,6 +406,25 @@ export function getCharacterDesignSheetPrompt(
   return buildCharacterIdentitySheetPrompt({ name: prop.name, description, genre, identityAnchor, textFree });
 }
 
+/**
+ * C-12 (S3-202, M2): a character sheet drawn from its approved Step 3 record version. A new template function beside
+ * the ones above, which stay byte-identical. `lookText` is the approved look the server composed
+ * (`app/core/rc4_sheet_from_record.py`: the record's shared traits and the ID's own state, English only, in the card
+ * line's words, no face words for a hidden face), and it is the character description: nothing else of the character
+ * is added (no card line, no glossary `csvDescription`, no gender word). The layout, the identity rule (the look comes
+ * only from the description), the identity-anchor sentence, the printed-text choice and the genre are the identity
+ * sheet's own.
+ */
+export function getCharacterSheetFromRecordPrompt(
+  name: string,
+  lookText: string,
+  genre: string,
+  identityAnchor?: boolean,
+  textFree?: boolean
+): string {
+  return buildCharacterIdentitySheetPrompt({ name, description: lookText, genre, identityAnchor, textFree });
+}
+
 // Easy Mode template for character design sheet
 export function getEasyModeCharacterPrompt(
   prop: {

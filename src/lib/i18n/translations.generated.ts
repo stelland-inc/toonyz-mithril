@@ -3255,6 +3255,7 @@ export const TRANSLATIONS = {
   rc3_sheets_prompt_edited: { ko: "직접 고친 지시문", en: "Edited instructions" },
   rc3_sheets_prompt_hint: { ko: "다음에 그릴 때 이 지시문을 그대로 사용합니다. 한국어로 써도 영어로 바꿔 저장합니다.", en: "The next drawing follows these instructions exactly. Korean is saved in English." },
   rc3_sheets_prompt_older: { ko: "이 지시문은 설명을 바꾸기 전에 쓴 것입니다.", en: "These instructions were written before the description changed." },
+  rc3_sheets_prompt_from_record: { ko: "이 설정화는 승인된 캐릭터 기록으로 그립니다. 위 글이 그대로 보내지며, 기록이 승인되어 있는 동안에는 직접 고친 프롬프트는 쓰이지 않습니다.", en: "This sheet is drawn from the approved character record. The text above is exactly what is sent; while the record is approved, your own edits to the prompt are not used." },
   rc3_sheets_prompt_rebuild: { ko: "설명으로 다시 만들기", en: "Rebuild from the description" },
   rc3_sheets_prompt_unsaved: { ko: "그림 지시문이 아직 저장되지 않아 ‘{action}’를 눌러도 그리지 않습니다. 그림 지시문 칸을 눌렀다가 밖을 누르면 다시 저장하고, ‘설명으로 다시 만들기’를 누르면 고친 지시문을 버립니다.", en: "The drawing instructions are not saved yet, so {action} will not start. Click into their box and out again to save them, or press “Rebuild from the description” to drop them." },
   rc3_sheets_references: { ko: "참고 이미지", en: "Reference images" },
