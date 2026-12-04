@@ -1,0 +1,1346 @@
+{
+ "base": "fc971c030",
+ "cases": {
+  "camera_shadow/empty-link": {
+   "record": {
+    "digest": "sha256:ac7310a80a3792f8347332fbe06dd44d168baa5eb4c064174a81fdbb759da701",
+    "error": null,
+    "inputs": {
+     "envId": "env1",
+     "layoutVersion": 2,
+     "placeId": "L_HOME",
+     "roomApproval": {
+      "state": "approved"
+     },
+     "roomId": "room1",
+     "sceneId": "S1",
+     "viewIds": [
+      "v1"
+     ]
+    },
+    "shotState": {
+     "room": {
+      "approval": {
+       "state": "approved"
+      },
+      "envId": "env1",
+      "layoutVersion": 2,
+      "masterSelection": {
+       "viewId": "v1"
+      },
+      "roomId": "room1"
+     },
+     "status": "solved",
+     "views": [
+      {
+       "viewId": "v1"
+      }
+     ]
+    },
+    "status": "solved",
+    "wouldSend": {
+     "questions": [
+      "q"
+     ],
+     "reference": null,
+     "visibleSet": "SET"
+    }
+   },
+   "roots": [
+    "projects/empty-link",
+    "camera:projects/empty-link/env1/room1"
+   ],
+   "seriesAsked": []
+  },
+  "camera_shadow/solo": {
+   "record": {
+    "digest": "sha256:ac7310a80a3792f8347332fbe06dd44d168baa5eb4c064174a81fdbb759da701",
+    "error": null,
+    "inputs": {
+     "envId": "env1",
+     "layoutVersion": 2,
+     "placeId": "L_HOME",
+     "roomApproval": {
+      "state": "approved"
+     },
+     "roomId": "room1",
+     "sceneId": "S1",
+     "viewIds": [
+      "v1"
+     ]
+    },
+    "shotState": {
+     "room": {
+      "approval": {
+       "state": "approved"
+      },
+      "envId": "env1",
+      "layoutVersion": 2,
+      "masterSelection": {
+       "viewId": "v1"
+      },
+      "roomId": "room1"
+     },
+     "status": "solved",
+     "views": [
+      {
+       "viewId": "v1"
+      }
+     ]
+    },
+    "status": "solved",
+    "wouldSend": {
+     "questions": [
+      "q"
+     ],
+     "reference": null,
+     "visibleSet": "SET"
+    }
+   },
+   "roots": [
+    "projects/solo",
+    "camera:projects/solo/env1/room1"
+   ],
+   "seriesAsked": []
+  },
+  "direction_rooms/empty-link": {
+   "failed": false,
+   "rooms": {
+    "L_HOME": {
+     "approval": {
+      "state": "approved"
+     },
+     "envId": "env1",
+     "layoutVersion": 2,
+     "roomId": "room1"
+    }
+   },
+   "roots": [
+    "projects/empty-link",
+    "projects/empty-link"
+   ],
+   "seriesAsked": [],
+   "wrapped": {
+    "L_HOME": {
+     "approval": {
+      "state": "approved"
+     },
+     "envId": "env1",
+     "layoutVersion": 2,
+     "roomId": "room1"
+    }
+   }
+  },
+  "direction_rooms/solo": {
+   "failed": false,
+   "rooms": {
+    "L_HOME": {
+     "approval": {
+      "state": "approved"
+     },
+     "envId": "env1",
+     "layoutVersion": 2,
+     "roomId": "room1"
+    }
+   },
+   "roots": [
+    "projects/solo",
+    "projects/solo"
+   ],
+   "seriesAsked": [],
+   "wrapped": {
+    "L_HOME": {
+     "approval": {
+      "state": "approved"
+     },
+     "envId": "env1",
+     "layoutVersion": 2,
+     "roomId": "room1"
+    }
+   }
+  },
+  "glossary_job/off": {
+   "chained": [
+    "C_YOORA_PRESENT",
+    "L_CAFE"
+   ],
+   "characterReport": null,
+   "placeReport": null,
+   "placeResolved": 0,
+   "resolved": 0,
+   "saved": [
+    "C_YOORA_PRESENT",
+    "L_CAFE"
+   ],
+   "savedSeries": null,
+   "seriesAsked": [],
+   "status": "completed"
+  },
+  "glossary_job/on": {
+   "chained": [
+    "C_YOORA_PRESENT",
+    "L_CAFE"
+   ],
+   "characterReport": null,
+   "placeReport": null,
+   "placeResolved": 0,
+   "resolved": 0,
+   "saved": [
+    "C_YOORA_PRESENT",
+    "L_CAFE"
+   ],
+   "savedSeries": null,
+   "seriesAsked": [],
+   "status": "completed"
+  },
+  "route/clip-submit/empty-link/off": {
+   "outcome": "proceeded:rc3_clip_jobs._require_ready_providers",
+   "proceeded": [
+    "rc3_clip_jobs._require_ready_providers"
+   ],
+   "seriesAsked": []
+  },
+  "route/clip-submit/empty-link/on": {
+   "outcome": "proceeded:rc3_clip_jobs._require_ready_providers",
+   "proceeded": [
+    "rc3_clip_jobs._require_ready_providers"
+   ],
+   "seriesAsked": []
+  },
+  "route/clip-submit/solo/off": {
+   "outcome": "proceeded:rc3_clip_jobs._require_ready_providers",
+   "proceeded": [
+    "rc3_clip_jobs._require_ready_providers"
+   ],
+   "seriesAsked": []
+  },
+  "route/clip-submit/solo/on": {
+   "outcome": "proceeded:rc3_clip_jobs._require_ready_providers",
+   "proceeded": [
+    "rc3_clip_jobs._require_ready_providers"
+   ],
+   "seriesAsked": []
+  },
+  "route/cut-submit/empty-link/off": {
+   "outcome": "proceeded:rc3_cut_jobs.get_job_queue_service",
+   "proceeded": [
+    "rc3_cut_jobs.get_job_queue_service"
+   ],
+   "seriesAsked": []
+  },
+  "route/cut-submit/empty-link/on": {
+   "outcome": "proceeded:rc3_cut_jobs.get_job_queue_service",
+   "proceeded": [
+    "rc3_cut_jobs.get_job_queue_service"
+   ],
+   "seriesAsked": []
+  },
+  "route/cut-submit/solo/off": {
+   "outcome": "proceeded:rc3_cut_jobs.get_job_queue_service",
+   "proceeded": [
+    "rc3_cut_jobs.get_job_queue_service"
+   ],
+   "seriesAsked": []
+  },
+  "route/cut-submit/solo/on": {
+   "outcome": "proceeded:rc3_cut_jobs.get_job_queue_service",
+   "proceeded": [
+    "rc3_cut_jobs.get_job_queue_service"
+   ],
+   "seriesAsked": []
+  },
+  "route/direction-submit/empty-link/off": {
+   "outcome": "proceeded:rc3_direction_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_direction_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/direction-submit/empty-link/on": {
+   "outcome": "proceeded:rc3_direction_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_direction_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/direction-submit/solo/off": {
+   "outcome": "proceeded:rc3_direction_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_direction_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/direction-submit/solo/on": {
+   "outcome": "proceeded:rc3_direction_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_direction_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/frame-submit/empty-link/off": {
+   "outcome": "proceeded:rc3_frame_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_frame_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/frame-submit/empty-link/on": {
+   "outcome": "proceeded:rc3_frame_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_frame_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/frame-submit/solo/off": {
+   "outcome": "proceeded:rc3_frame_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_frame_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/frame-submit/solo/on": {
+   "outcome": "proceeded:rc3_frame_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_frame_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/glossary-submit/empty-link/off": {
+   "outcome": "proceeded:id_converter_jobs.get_job_queue_service",
+   "proceeded": [
+    "id_converter_jobs.get_job_queue_service"
+   ],
+   "seriesAsked": []
+  },
+  "route/glossary-submit/empty-link/on": {
+   "outcome": "proceeded:id_converter_jobs.get_job_queue_service",
+   "proceeded": [
+    "id_converter_jobs.get_job_queue_service"
+   ],
+   "seriesAsked": []
+  },
+  "route/glossary-submit/solo/off": {
+   "outcome": "proceeded:id_converter_jobs.get_job_queue_service",
+   "proceeded": [
+    "id_converter_jobs.get_job_queue_service"
+   ],
+   "seriesAsked": []
+  },
+  "route/glossary-submit/solo/on": {
+   "outcome": "proceeded:id_converter_jobs.get_job_queue_service",
+   "proceeded": [
+    "id_converter_jobs.get_job_queue_service"
+   ],
+   "seriesAsked": []
+  },
+  "route/music-submit/empty-link/off": {
+   "outcome": "proceeded:rc3_music_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_music_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/music-submit/empty-link/on": {
+   "outcome": "proceeded:rc3_music_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_music_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/music-submit/solo/off": {
+   "outcome": "proceeded:rc3_music_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_music_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/music-submit/solo/on": {
+   "outcome": "proceeded:rc3_music_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_music_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/script-submit/empty-link/off": {
+   "outcome": "proceeded:rc3_script_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_script_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/script-submit/empty-link/on": {
+   "outcome": "proceeded:rc3_script_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_script_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/script-submit/solo/off": {
+   "outcome": "proceeded:rc3_script_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_script_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/script-submit/solo/on": {
+   "outcome": "proceeded:rc3_script_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_script_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/semantic-review-submit/empty-link/off": {
+   "outcome": "proceeded:rc3_semantic_review_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_semantic_review_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/semantic-review-submit/empty-link/on": {
+   "outcome": "proceeded:rc3_semantic_review_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_semantic_review_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/semantic-review-submit/solo/off": {
+   "outcome": "proceeded:rc3_semantic_review_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_semantic_review_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/semantic-review-submit/solo/on": {
+   "outcome": "proceeded:rc3_semantic_review_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_semantic_review_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/storyboard-submit/empty-link/off": {
+   "outcome": "proceeded:rc3_storyboard_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_storyboard_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/storyboard-submit/empty-link/on": {
+   "outcome": "proceeded:rc3_storyboard_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_storyboard_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/storyboard-submit/solo/off": {
+   "outcome": "proceeded:rc3_storyboard_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_storyboard_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/storyboard-submit/solo/on": {
+   "outcome": "proceeded:rc3_storyboard_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_storyboard_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/video-request-submit/empty-link/off": {
+   "outcome": "proceeded:rc3_video_request_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_video_request_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/video-request-submit/empty-link/on": {
+   "outcome": "proceeded:rc3_video_request_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_video_request_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/video-request-submit/solo/off": {
+   "outcome": "proceeded:rc3_video_request_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_video_request_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "route/video-request-submit/solo/on": {
+   "outcome": "proceeded:rc3_video_request_jobs.enforce_spend",
+   "proceeded": [
+    "rc3_video_request_jobs.enforce_spend"
+   ],
+   "seriesAsked": []
+  },
+  "series_canon/empty-link": {
+   "canon": [],
+   "mastersAsked": [],
+   "seriesAsked": []
+  },
+  "series_canon/solo": {
+   "canon": [],
+   "mastersAsked": [],
+   "seriesAsked": []
+  },
+  "voice_lookup/empty-link": {
+   "created": [],
+   "found": {
+    "C_A": null,
+    "C_B": {
+     "characterKey": "name:비",
+     "docId": "p-b",
+     "names": [
+      "비"
+     ],
+     "projects": [
+      "solo",
+      "empty-link"
+     ],
+     "status": "approved",
+     "variantIds": [
+      "C_B"
+     ],
+     "version": 2,
+     "voice": {
+      "model": "eleven_v3",
+      "providerVoiceId": "vB"
+     }
+    },
+    "C_X": null
+   },
+   "mastersAsked": [],
+   "noted": [],
+   "seriesAsked": []
+  },
+  "voice_lookup/solo": {
+   "created": [],
+   "found": {
+    "C_A": null,
+    "C_B": {
+     "characterKey": "name:비",
+     "docId": "p-b",
+     "names": [
+      "비"
+     ],
+     "projects": [
+      "solo",
+      "empty-link"
+     ],
+     "status": "approved",
+     "variantIds": [
+      "C_B"
+     ],
+     "version": 2,
+     "voice": {
+      "model": "eleven_v3",
+      "providerVoiceId": "vB"
+     }
+    },
+    "C_X": null
+   },
+   "mastersAsked": [],
+   "noted": [],
+   "seriesAsked": []
+  },
+  "voice_resolve/empty-link": {
+   "created": [
+    {
+     "approvedAt": null,
+     "approvedBy": null,
+     "approvedVersion": null,
+     "characterKey": "name:에이",
+     "displayName": "에이",
+     "history": [
+      {
+       "at": "2026-12-05T00:00:00+00:00",
+       "by": null,
+       "change": "seeded from rc3VoiceCast",
+       "model": "eleven_v3",
+       "origin": "premade",
+       "version": 1,
+       "voiceId": "vA"
+      }
+     ],
+     "languages": {
+      "primary": "ko",
+      "secondary": []
+     },
+     "masterId": null,
+     "names": [
+      "에이"
+     ],
+     "projectIds": [
+      "empty-link"
+     ],
+     "references": [],
+     "role": null,
+     "source": "rc3VoiceCast",
+     "status": "draft",
+     "traits": {},
+     "variantIds": [
+      "C_A"
+     ],
+     "version": 1,
+     "voice": {
+      "model": "eleven_v3",
+      "origin": "premade",
+      "provider": "elevenlabs",
+      "providerVoiceId": "vA"
+     }
+    }
+   ],
+   "mastersAsked": [],
+   "noted": [
+    [
+     "empty-link",
+     "p-b",
+     {
+      "projectIds": [
+       "empty-link"
+      ]
+     }
+    ]
+   ],
+   "picked": {
+    "C_A": {
+     "profile": {
+      "docId": "new-1",
+      "expressiveness": null,
+      "key": "name:에이",
+      "languageVoices": {},
+      "model": "eleven_v3",
+      "primaryLanguage": "ko",
+      "status": "draft",
+      "version": 1
+     },
+     "voice_id": "vA"
+    },
+    "C_B": {
+     "profile": {
+      "docId": "p-b",
+      "expressiveness": null,
+      "key": "name:비",
+      "languageVoices": {},
+      "model": "eleven_v3",
+      "primaryLanguage": null,
+      "status": "approved",
+      "version": 2
+     },
+     "voice_id": "vB"
+    }
+   },
+   "seriesAsked": []
+  },
+  "voice_resolve/solo": {
+   "created": [
+    {
+     "approvedAt": null,
+     "approvedBy": null,
+     "approvedVersion": null,
+     "characterKey": "name:에이",
+     "displayName": "에이",
+     "history": [
+      {
+       "at": "2026-12-05T00:00:00+00:00",
+       "by": null,
+       "change": "seeded from rc3VoiceCast",
+       "model": "eleven_v3",
+       "origin": "premade",
+       "version": 1,
+       "voiceId": "vA"
+      }
+     ],
+     "languages": {
+      "primary": "ko",
+      "secondary": []
+     },
+     "masterId": null,
+     "names": [
+      "에이"
+     ],
+     "projectIds": [
+      "solo"
+     ],
+     "references": [],
+     "role": null,
+     "source": "rc3VoiceCast",
+     "status": "draft",
+     "traits": {},
+     "variantIds": [
+      "C_A"
+     ],
+     "version": 1,
+     "voice": {
+      "model": "eleven_v3",
+      "origin": "premade",
+      "provider": "elevenlabs",
+      "providerVoiceId": "vA"
+     }
+    }
+   ],
+   "mastersAsked": [],
+   "noted": [
+    [
+     "solo",
+     "p-b",
+     {
+      "projectIds": [
+       "solo"
+      ]
+     }
+    ]
+   ],
+   "picked": {
+    "C_A": {
+     "profile": {
+      "docId": "new-1",
+      "expressiveness": null,
+      "key": "name:에이",
+      "languageVoices": {},
+      "model": "eleven_v3",
+      "primaryLanguage": "ko",
+      "status": "draft",
+      "version": 1
+     },
+     "voice_id": "vA"
+    },
+    "C_B": {
+     "profile": {
+      "docId": "p-b",
+      "expressiveness": null,
+      "key": "name:비",
+      "languageVoices": {},
+      "model": "eleven_v3",
+      "primaryLanguage": null,
+      "status": "approved",
+      "version": 2
+     },
+     "voice_id": "vB"
+    }
+   },
+   "seriesAsked": []
+  },
+  "worker/process_rc3_clip_job/empty-link/u1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_clip_job/solo/a1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_clip_job/solo/u1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_clip_job/solo/u3": {
+   "failed": [
+    [
+     "j1",
+     "invalid_request",
+     "This job names a project its user may not use",
+     false
+    ]
+   ],
+   "handled": [],
+   "result": {
+    "error": "This job names a project its user may not use",
+    "job_id": "j1",
+    "status": "failed"
+   },
+   "seriesAsked": [],
+   "stageFailed": [
+    [
+     {
+      "id": "j1",
+      "project_id": "solo",
+      "rc3_direction_id": null,
+      "rc3_plan_id": null,
+      "rc3_run_id": "r1",
+      "rc3_shot_id": null,
+      "rc3_storyboard_id": null,
+      "type": "rc3_direction"
+     },
+     "This job names a project its user may not use",
+     "invalid_request"
+    ]
+   ]
+  },
+  "worker/process_rc3_cut_job/empty-link/u1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_cut_job/solo/a1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_cut_job/solo/u1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_cut_job/solo/u3": {
+   "failed": [
+    [
+     "j1",
+     "invalid_request",
+     "This job names a project its user may not use",
+     false
+    ]
+   ],
+   "handled": [],
+   "result": {
+    "error": "This job names a project its user may not use",
+    "job_id": "j1",
+    "status": "failed"
+   },
+   "seriesAsked": [],
+   "stageFailed": [
+    [
+     {
+      "id": "j1",
+      "project_id": "solo",
+      "rc3_direction_id": null,
+      "rc3_plan_id": null,
+      "rc3_run_id": "r1",
+      "rc3_shot_id": null,
+      "rc3_storyboard_id": null,
+      "type": "rc3_direction"
+     },
+     "This job names a project its user may not use",
+     "invalid_request"
+    ]
+   ]
+  },
+  "worker/process_rc3_direction_job/empty-link/u1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_direction_job/solo/a1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_direction_job/solo/u1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_direction_job/solo/u3": {
+   "failed": [
+    [
+     "j1",
+     "invalid_request",
+     "This job names a project its user may not use",
+     false
+    ]
+   ],
+   "handled": [],
+   "result": {
+    "error": "This job names a project its user may not use",
+    "job_id": "j1",
+    "status": "failed"
+   },
+   "seriesAsked": [],
+   "stageFailed": [
+    [
+     {
+      "id": "j1",
+      "project_id": "solo",
+      "rc3_direction_id": null,
+      "rc3_plan_id": null,
+      "rc3_run_id": "r1",
+      "rc3_shot_id": null,
+      "rc3_storyboard_id": null,
+      "type": "rc3_direction"
+     },
+     "This job names a project its user may not use",
+     "invalid_request"
+    ]
+   ]
+  },
+  "worker/process_rc3_frame_job/empty-link/u1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_frame_job/solo/a1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_frame_job/solo/u1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_frame_job/solo/u3": {
+   "failed": [
+    [
+     "j1",
+     "invalid_request",
+     "This job names a project its user may not use",
+     false
+    ]
+   ],
+   "handled": [],
+   "result": {
+    "error": "This job names a project its user may not use",
+    "job_id": "j1",
+    "status": "failed"
+   },
+   "seriesAsked": [],
+   "stageFailed": [
+    [
+     {
+      "id": "j1",
+      "project_id": "solo",
+      "rc3_direction_id": null,
+      "rc3_plan_id": null,
+      "rc3_run_id": "r1",
+      "rc3_shot_id": null,
+      "rc3_storyboard_id": null,
+      "type": "rc3_direction"
+     },
+     "This job names a project its user may not use",
+     "invalid_request"
+    ]
+   ]
+  },
+  "worker/process_rc3_music_job/empty-link/u1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_music_job/solo/a1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_music_job/solo/u1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_music_job/solo/u3": {
+   "failed": [
+    [
+     "j1",
+     "invalid_request",
+     "This job names a project its user may not use",
+     false
+    ]
+   ],
+   "handled": [],
+   "result": {
+    "error": "This job names a project its user may not use",
+    "job_id": "j1",
+    "status": "failed"
+   },
+   "seriesAsked": [],
+   "stageFailed": [
+    [
+     {
+      "id": "j1",
+      "project_id": "solo",
+      "rc3_direction_id": null,
+      "rc3_plan_id": null,
+      "rc3_run_id": "r1",
+      "rc3_shot_id": null,
+      "rc3_storyboard_id": null,
+      "type": "rc3_direction"
+     },
+     "This job names a project its user may not use",
+     "invalid_request"
+    ]
+   ]
+  },
+  "worker/process_rc3_script_job/empty-link/u1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_script_job/solo/a1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_script_job/solo/u1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_script_job/solo/u3": {
+   "failed": [
+    [
+     "j1",
+     "invalid_request",
+     "This job names a project its user may not use",
+     false
+    ]
+   ],
+   "handled": [],
+   "result": {
+    "error": "This job names a project its user may not use",
+    "job_id": "j1",
+    "status": "failed"
+   },
+   "seriesAsked": [],
+   "stageFailed": [
+    [
+     {
+      "id": "j1",
+      "project_id": "solo",
+      "rc3_direction_id": null,
+      "rc3_plan_id": null,
+      "rc3_run_id": "r1",
+      "rc3_shot_id": null,
+      "rc3_storyboard_id": null,
+      "type": "rc3_direction"
+     },
+     "This job names a project its user may not use",
+     "invalid_request"
+    ]
+   ]
+  },
+  "worker/process_rc3_semantic_review_job/empty-link/u1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_semantic_review_job/solo/a1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_semantic_review_job/solo/u1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_semantic_review_job/solo/u3": {
+   "failed": [
+    [
+     "j1",
+     "invalid_request",
+     "This job names a project its user may not use",
+     false
+    ]
+   ],
+   "handled": [],
+   "result": {
+    "error": "This job names a project its user may not use",
+    "job_id": "j1",
+    "status": "failed"
+   },
+   "seriesAsked": [],
+   "stageFailed": [
+    [
+     {
+      "id": "j1",
+      "project_id": "solo",
+      "rc3_direction_id": null,
+      "rc3_plan_id": null,
+      "rc3_run_id": "r1",
+      "rc3_shot_id": null,
+      "rc3_storyboard_id": null,
+      "type": "rc3_direction"
+     },
+     "This job names a project its user may not use",
+     "invalid_request"
+    ]
+   ]
+  },
+  "worker/process_rc3_storyboard_job/empty-link/u1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_storyboard_job/solo/a1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_storyboard_job/solo/u1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_storyboard_job/solo/u3": {
+   "failed": [
+    [
+     "j1",
+     "invalid_request",
+     "This job names a project its user may not use",
+     false
+    ]
+   ],
+   "handled": [],
+   "result": {
+    "error": "This job names a project its user may not use",
+    "job_id": "j1",
+    "status": "failed"
+   },
+   "seriesAsked": [],
+   "stageFailed": [
+    [
+     {
+      "id": "j1",
+      "project_id": "solo",
+      "rc3_direction_id": null,
+      "rc3_plan_id": null,
+      "rc3_run_id": "r1",
+      "rc3_shot_id": null,
+      "rc3_storyboard_id": null,
+      "type": "rc3_direction"
+     },
+     "This job names a project its user may not use",
+     "invalid_request"
+    ]
+   ]
+  },
+  "worker/process_rc3_video_request_job/empty-link/u1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_video_request_job/solo/a1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_video_request_job/solo/u1": {
+   "failed": [],
+   "handled": [
+    "j1"
+   ],
+   "result": {
+    "job_id": "j1",
+    "status": "completed"
+   },
+   "seriesAsked": [],
+   "stageFailed": []
+  },
+  "worker/process_rc3_video_request_job/solo/u3": {
+   "failed": [
+    [
+     "j1",
+     "invalid_request",
+     "This job names a project its user may not use",
+     false
+    ]
+   ],
+   "handled": [],
+   "result": {
+    "error": "This job names a project its user may not use",
+    "job_id": "j1",
+    "status": "failed"
+   },
+   "seriesAsked": [],
+   "stageFailed": [
+    [
+     {
+      "id": "j1",
+      "project_id": "solo",
+      "rc3_direction_id": null,
+      "rc3_plan_id": null,
+      "rc3_run_id": "r1",
+      "rc3_shot_id": null,
+      "rc3_storyboard_id": null,
+      "type": "rc3_direction"
+     },
+     "This job names a project its user may not use",
+     "invalid_request"
+    ]
+   ]
+  }
+ }
+}
