@@ -7,6 +7,7 @@ snapshot is read, and its hash checked, by the emulator tests that use it."""
 from __future__ import annotations
 
 import hashlib
+import re
 from pathlib import Path
 
 import pytest
@@ -28,7 +29,8 @@ def pinned(monkeypatch, tmp_path):
 
 
 def test_the_snapshot_is_outside_the_repository_and_named_after_its_pin():
-    assert D.SNAPSHOT.name == f"sandbox-R1-{D.SNAPSHOT_SHA256[:8]}.rules"
+    # Named after its pin: sandbox-live-<date>-<revision>-<hash8>.rules since r4 (runbook R4-R-I5); R1's was sandbox-R1-<hash8>.
+    assert re.fullmatch(rf"sandbox-(live-\d{{4}}-\d{{2}}-\d{{2}}-r\d+|R1)-{D.SNAPSHOT_SHA256[:8]}\.rules", D.SNAPSHOT.name)
     assert D.SNAPSHOT.parent.parent == Path.home() / ".mithril"
     checkout = Path(D.__file__).resolve().parents[2]  # tests/ -> mithril-backend/ -> the checkout
     assert checkout not in D.SNAPSHOT.parents
