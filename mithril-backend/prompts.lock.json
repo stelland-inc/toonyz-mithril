@@ -116,20 +116,20 @@
     "version": "v1"
   },
   "rc3_adaptation_script": {
-    "hash": "d9d3202df7fe",
-    "version": "v9"
+    "hash": "160c34c99424",
+    "version": "v10"
   },
   "rc3_adaptation_script_cand_no_purpose_rules": {
-    "hash": "e4077b2ca304",
-    "version": "v2"
+    "hash": "ea968db23d56",
+    "version": "v3"
   },
   "rc3_adaptation_script_canon": {
-    "hash": "fcfd14a8278b",
-    "version": "v5"
+    "hash": "f512ce75db54",
+    "version": "v6"
   },
   "rc3_adaptation_script_canon_cand_no_purpose_rules": {
-    "hash": "e29edbfe54cd",
-    "version": "v2"
+    "hash": "a03f8449c146",
+    "version": "v3"
   },
   "rc3_correction_label": {
     "hash": "778bfca3d3a3",

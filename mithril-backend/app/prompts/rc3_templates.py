@@ -193,9 +193,10 @@ ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT = PromptTemplate(
 )
 ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT = PromptTemplate(
     id="rc3_adaptation_script",
+    # v10: PD 02 .txt edit 2026-12-04 (world-building paragraphs need no own scene).
     # v9: PD prompt edit 2026-12-04 (00_common + stage .txt).
     # v8: 02 .txt edited (PD prompt edit); v7 (rc4 <- sandbox merge, #1057): sandbox's 02 .txt (v6) word for word, then rc4's purpose block (rc4 v3).
-    version="v9",
+    version="v10",
     model=MODEL_NAME,
     _render=_render_adaptation_script,
     _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION), RC3_PURPOSE_RULES),
@@ -212,9 +213,10 @@ ACTIVE_RC3_STORY_UNDERSTANDING_CANON_PROMPT = PromptTemplate(
 )
 ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT = PromptTemplate(
     id="rc3_adaptation_script_canon",
+    # v6: as rc3_adaptation_script v10, then the canon rule.
     # v5: PD prompt edit 2026-12-04 (00_common + stage .txt).
     # v4: as rc3_adaptation_script v8, then the canon rule. v3 (rc4 <- sandbox merge, #1057): as v7.
-    version="v5",
+    version="v6",
     model=MODEL_NAME,
     _render=_render_adaptation_script_canon,
     _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION), RC3_PURPOSE_RULES, CANON_RULE),
