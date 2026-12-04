@@ -1031,3 +1031,39 @@ async def test_a_revoice_job_is_submitted_and_runs_under_its_submitter_with_the_
     result = await worker.run("process_rc3_clip_job", "RC3_CLIP-1")
     assert result["got"] == "vOwnMaster"
 
+
+
+# ============================================================================== a changed link over HTTP (the router)
+
+
+def _client(module):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.api import deps
+
+    application = FastAPI()
+    application.include_router(module.router)
+    application.dependency_overrides[deps.get_current_user] = lambda: deps.CurrentUser(uid="u1", role=None)
+    return TestClient(application, raise_server_exceptions=False)
+
+
+HTTP_ROUTES = [r for r in ROUTES if r[0] != "revoice"]
+
+
+@pytest.mark.parametrize("route", HTTP_ROUTES, ids=[r[0] for r in HTTP_ROUTES])
+def test_over_http_a_link_changed_after_a_submit_s_check_is_the_series_shared_403(env, routes, route, monkeypatch):
+    """Each RC3 job router answers ``SeriesLinkChanged`` (a link changed after the route's check, seen by the store
+    while the job is created) with the series' shared 403, as the series check answers (``SeriesCheckedRoute``)."""
+    name, module, endpoint, model, fields = route
+
+    def changed(*args, **kwargs):
+        raise SeriesLinkChanged("own-series")
+
+    for downstream in DOWNSTREAM:
+        if hasattr(module, downstream):
+            monkeypatch.setattr(module, downstream, changed)
+    path = next(r.path for r in module.router.routes if getattr(r, "endpoint", None) is getattr(module, endpoint))
+    body = model(project_id="own-series", **fields).model_dump(mode="json")
+    response = _client(module).post(path, json=body)
+    assert (response.status_code, response.json().get("detail")) == (403, SERIES_FORBIDDEN)
