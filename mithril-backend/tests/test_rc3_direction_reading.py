@@ -148,7 +148,7 @@ def test_reading_template_is_package_text_then_every_block_in_order():
 def test_reading_template_is_registered_and_chosen_only_for_a_marked_direction():
     ids = {t.id: t for t in ALL_PROMPT_TEMPLATES}
     assert ids["rc3_direction_reading"] is templates.ACTIVE_RC3_DIRECTION_READING_PROMPT
-    assert templates.ACTIVE_RC3_DIRECTION_READING_PROMPT.version == "v3" and READING_VERSION == 3
+    assert templates.ACTIVE_RC3_DIRECTION_READING_PROMPT.version == "v4" and READING_VERSION == 3
     for one_framing in (False, True):
         for budget in (False, True):
             assert templates.direction_template(one_framing, budget, True) is templates.ACTIVE_RC3_DIRECTION_READING_PROMPT
