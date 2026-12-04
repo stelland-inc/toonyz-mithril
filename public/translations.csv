@@ -5721,6 +5721,10 @@ rc3_s3rec_field_face,얼굴,,Face
 rc3_s3rec_field_skin,피부,,Skin
 rc3_s3rec_field_marks,흉터·점 같은 표시,,Marks such as scars
 rc3_s3rec_field_accessories,장신구,,Accessories
+rc3_s3rec_field_gender,성별,,Gender
+rc3_s3rec_gender_female,여성,,Female
+rc3_s3rec_gender_male,남성,,Male
+rc3_s3rec_gender_choose,골라 주세요,,Choose one
 rc3_s3rec_ready_needs,정보 필요,,Needs information
 rc3_s3rec_ready_review,검토할 제안 있음,,Proposal to review
 rc3_s3rec_ready_ready,그릴 준비 됨,,Ready to draw
