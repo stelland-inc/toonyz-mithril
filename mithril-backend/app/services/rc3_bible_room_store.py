@@ -102,7 +102,7 @@ def require_root(root: Any) -> str:
 # read its scope and planning modules (the reader boundary its planner tests hold). ``test_rc3_bible_room_store_pin``
 # holds every value and every verdict here equal to Store A's, case by case; a change on either side fails it.
 PIN_SCHEMA = "rc3Step3Scope/1"
-PIN_RULES = 1  # the rules version Store A's pin records in its ``meta``
+PIN_RULES = 2  # the rules version Store A's pin records in its ``meta`` (Store A's ``RULES``; 2 since C4's gender fact)
 _PIN_FIELDS = frozenset({"schema", "projectId", "root", "by", "at"})
 _SCOPE_ID = re.compile(r"(?!__[^/]*__(?:/|\Z))[A-Za-z0-9_-]{1,128}")  # a document ID, as Store A takes one
 

@@ -13,7 +13,9 @@ state ``modifies`` (proposal 5.4: such a state "defines only what differs"; coor
 C12-R-M1), then the ID's own state, field by field, each fact as the package counts it (an override where there is
 one, else a story fact or a design; a suggestion, what is not known or a disagreement is never a fact of a package).
 No state applied by paragraphs is added: those are scene moments (an outfit or a condition in some scenes), and a
-sheet is the state the ID stands for in every scene. ``parts_of`` puts it in the one language (Question B, proposed:
+sheet is the state the ID stands for in every scene. An approved gender (coordinator decision C4, C12-A10) is one of
+these facts, layered the same way and said first, next to the age; a look without one is the text it was. ``parts_of``
+puts it in the one language (Question B, proposed:
 English only, ``LOOK_LANGUAGE`` / ``model_text``), and ``body`` says it in the card line's words, so a sheet, its
 keyframes and its clips (C-06) say the same words for one character in one state. Behaviour (``personality``,
 ``speech``) is no appearance field, so it is never in it.

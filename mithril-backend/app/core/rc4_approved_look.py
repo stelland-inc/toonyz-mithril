@@ -25,7 +25,9 @@ constraint, or any visibility rule the package applies in the scene), nothing of
 or ``marks`` (a mark may be on the face; the record does not say where).
 
 **The line** (``line``) has the card line's form (``rc3_sheet_cards.look_line``): ``"Name: hair …; eyes …; …."``, so
-a keyframe and its clip say the same words for one character. ``costume`` False leaves the outfit and accessories out,
+a keyframe and its clip say the same words for one character. An approved gender (coordinator decision C4, an optional
+fact of the record, ``records.GENDERS``) comes first, as its one English word, next to the age: ``"Name: female; age
+…; hair …."``; it is layered as every field is, and a hidden face keeps it. A look without one is the line it was. ``costume`` False leaves the outfit and accessories out,
 exactly where the card line leaves them out (the scene changes the outfit).
 
 Pure: no I/O, no clock, no settings. The reads are ``app.services.rc4_approved_look``.
@@ -61,7 +63,8 @@ BUILD_FAILED = "build_failed"  # the looks could not be made from what was read
 
 RECORD_KEYS = ("schema", "imageKey", "jobId", "refused", "language", "looks", "fallback", "sent")
 
-FIELDS = records.APPEARANCE  # apparentAge, hairColour, hairStyle, eyes, build, outfit, face, skin
+# apparentAge, hairColour, hairStyle, eyes, build, outfit, face, skin; then C4's gender (``records.IDENTITY``)
+FIELDS = (*records.APPEARANCE, *records.IDENTITY)
 LISTS = records.APPEARANCE_LISTS  # marks, accessories
 FACE = ("eyes", "face", "marks")
 COSTUME = ("outfit", "accessories")
@@ -207,7 +210,9 @@ def body(look: dict[str, Any], costume: bool = True) -> str:
         for field in COSTUME:
             parts.pop(field, None)
     hair = ", ".join(parts[f] for f in ("hairColour", "hairStyle") if parts.get(f))
-    out = [f"age {parts['apparentAge']}"] if parts.get("apparentAge") else []
+    # C4: the gender word first, next to the age ("female; age early 20s"); never a face word, so a hidden face keeps it.
+    out = [parts[records.GENDER]] if parts.get(records.GENDER) else []
+    out += [f"age {parts['apparentAge']}"] if parts.get("apparentAge") else []
     out += [f"hair {hair}"] if hair else []
     out += [f"{label} {parts[f]}" for f, label in (("eyes", "eyes"), ("face", "face"), ("skin", "skin"),
                                                    ("build", "build"), ("marks", "marks")) if parts.get(f)]

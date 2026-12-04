@@ -27,7 +27,9 @@ approved, and its state an approved state applied by ID): the same rule as C-06'
   fact does not count leaves it unstated there; the less specific layer is not used in its place.
 - **Storyboard** (``storyboard_block``): for each scene, each approved ID with its approved look at the scene's start,
   in the words of C-06's look line (``rc4_approved_look.body``); no face words when the source hides the face of any
-  of the person's IDs or a visibility rule of the scene hides it; no outfit words when the scene changes the outfit.
+  of the person's IDs or a visibility rule of the scene hides it; no outfit words when the scene changes the outfit; no
+  gender word (coordinator decision C4 states it only behind C-06's and C-12's switches, so a look here is the words
+  C-06's line has without it).
 
 **One language (Question B, not yet decided by the owner; CD-47).** Only a fact's English form is sent, through C-06's
 ``rc4_approved_look.model_text``, the one place the language is chosen. A fact with no English form is left out.
@@ -277,6 +279,8 @@ def look_of(package: dict[str, Any], script_id: str, scene_id: str,
     composed = looks.compose(package["entries"][key], layers)
     changes = bool(changes_in_scene(package, script_id, scene_id))
     notes: list[dict[str, Any]] = [{"reason": CHANGES_IN_SCENE}] if changes else []
+    # C4: the gender fact is stated only behind C-06's and C-12's switches (their LOOK line and sheet), not in planning.
+    composed.pop(records.GENDER, None)
     if "accessories" in composed and len(composed["accessories"]) > MOST_ITEMS:
         del composed["accessories"]
         notes.insert(0, {"reason": OVER_LIMIT, "field": "accessories"})
