@@ -1186,3 +1186,59 @@ def _doc(status: str, o: study.Objective | None = None, version: int | None = No
             "scorers": {"objective": {"agree": 24, "n": 30}}, "grading": {"status": "passed"}}
 
 
+def test_trust_line_says_trusted_only_when_agreement_passed_on_this_objective() -> None:
+    o = _objective()
+    assert "none" in rep.trust_line(None, None)
+    assert "not yet trusted" in rep.trust_line(None, o) and "not yet measured" in rep.trust_line(None, o)
+    assert "trusted (24 of 30" in rep.trust_line(_doc("passed"), o)
+    assert "not yet trusted (failed" in rep.trust_line(_doc("failed"), o)
+    assert "not yet measured" in rep.trust_line(_doc("not yet measured"), o)
+    other = _objective(weights={"questions": 0.7, "moments": 0.1, "locked_lines": 0.1, "ending": 0.1})
+    line = rep.trust_line(_doc("passed", other), o)
+    assert "not yet trusted" in line and "other content" in line
+
+
+def _objective_inputs(old_q: float, new_q: float, o: study.Objective, runs: int = 5, **over):
+    baseline = {"objective": rep.objective_record(o), "cases": {
+        f"c{i}": {**_side({}, runs), "case_digest": None, "values": [_mv(old_q)] * runs} for i in range(4)}}
+    summary = {"cases": {f"c{i}": {**_side({}, runs), "values": [_mv(new_q)] * runs} for i in range(4)}}
+    return summary, {**baseline, **over}
+
+
+def test_report_puts_the_objective_verdict_and_guardrail_first() -> None:
+    o = _objective()
+    noise = _noise_for(o)
+    summary, baseline = _objective_inputs(0.5, 0.9, o)
+    assert "**better**" in rep.objective_lines(summary, baseline, noise, o, None)[0]
+    summary, baseline = _objective_inputs(0.5, 0.52, o)
+    assert "**within noise**" in rep.objective_lines(summary, baseline, noise, o, None)[0]
+    summary, baseline = _objective_inputs(0.9, 0.5, o)
+    lines = rep.objective_lines(summary, baseline, noise, o, None)
+    assert "**worse**" in lines[0] and "Guardrail crossed: questions" in lines[1]
+
+
+def test_report_objective_changed_missing_and_no_noise() -> None:
+    o = _objective()
+    noise = _noise_for(o)
+    summary, baseline = _objective_inputs(0.5, 0.9, o)
+    other = _objective(weights={"questions": 0.7, "moments": 0.1, "locked_lines": 0.1, "ending": 0.1})
+    changed = rep.objective_lines(summary, {**baseline, "objective": rep.objective_record(other)}, noise, o, None)
+    assert "Objective changed" in changed[0] and "no verdict" in changed[0]
+    assert "written before" in rep.objective_lines(summary, {**baseline, "objective": None}, noise, o, None)[0]
+    assert "because there is no noise table" in rep.objective_lines(summary, baseline, None, o, "there is no noise table")[0]
+    assert rep.objective_lines(summary, baseline, noise, None, None) == []
+    stale = _noise_for(other)  # the table was measured on another objective
+    assert "Objective verdict: none" in rep.objective_lines(summary, baseline, stale, o, None)[0]
+
+
+def test_summary_keeps_per_run_values_and_baseline_records_the_objective() -> None:
+    scored = {"questions": {"score": 0.5, "must_not_violations": []}, "moments": {"score": 0.5},
+              "locked_lines": {"score": None}, "ending": {"score": 1.0}, "length": {"ratio": 1.1},
+              "errors": {"total": 0, "codes": [], "contract": "applied"}}
+    run = {"case_id": "c", "genre": "g", "draft": False, "status": "scored", "scores": scored}
+    summary = rep.summarise([run, run])
+    assert len(summary["cases"]["c"]["values"]) == 2 and summary["cases"]["c"]["values"][0]["length"] == pytest.approx(0.1)
+    o = _objective()
+    results = {"run_id": "r", "inputs": {}, "summary": summary, "objective": rep.objective_record(o)}
+    content = rep.baseline_content(results)
+    assert content["objective"] == rep.objective_record(o) and len(content["cases"]["c"]["values"]) == 2

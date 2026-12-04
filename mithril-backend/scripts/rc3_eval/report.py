@@ -13,7 +13,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from scripts.rc3_eval import stats
+from scripts.rc3_eval import objective as objective_mod
+from scripts.rc3_eval import stats, study
 
 SCOPE_LIMIT = (
     "Scope: this measures RC3 given a correct ID conversion. Each case's text and glossary are already ID-converted, "
@@ -66,7 +67,7 @@ def summarise(runs: list[dict[str, Any]]) -> dict[str, Any]:
     for run in runs:
         case = cases.setdefault(
             run["case_id"],
-            {"genre": run["genre"], "draft": run["draft"], "runs": 0, "scored": 0, "rows": [], "contract": [],
+            {"genre": run["genre"], "draft": run["draft"], "runs": 0, "scored": 0, "rows": [], "contract": [], "values": [],
              "codes": Counter(), "digests": set()},
         )
         case["runs"] += 1
@@ -76,6 +77,8 @@ def summarise(runs: list[dict[str, Any]]) -> dict[str, Any]:
             continue
         case["scored"] += 1
         case["rows"].append(metrics(run["scores"]))
+        # #1075 E2: per run, as the objective reads it (length as |ratio - 1|), for the objective's verdict.
+        case["values"].append({k: stats.metric_value(k, v) for k, v in case["rows"][-1].items()})
         case["contract"].append(run["scores"]["errors"]["contract"])
         case["codes"].update(run["scores"]["errors"]["codes"])
 
@@ -140,11 +143,12 @@ def baseline_content(results: dict[str, Any]) -> dict[str, Any]:
     return {
         "written_from": results["run_id"],
         "inputs": results["inputs"],
+        "objective": results.get("objective"),  # #1075 E2: {version, digest} the values below were scored under
         "overall": summary["overall"],
         "genres": summary["genres"],
         "cases": {
             case_id: {"genre": case["genre"], "runs": case["scored"], "case_digest": case.get("case_digest"),
-                  "means": case["means"]}
+                  "means": case["means"], "values": case.get("values") or []}
             for case_id, case in summary["cases"].items()
             if not case["draft"] and case["scored"]
         },
@@ -333,7 +337,101 @@ def _details(run: dict[str, Any]) -> list[str]:
     return lines
 
 
-def render(results: dict[str, Any], baseline: dict[str, Any] | None, noise: dict[str, Any] | None = None) -> str:
+def load_agreement(path: Path) -> dict[str, Any] | None:
+    """The committed PD agreement (#1075 A2), or ``None`` when it hasn't been measured."""
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def objective_record(objective: study.Objective | None) -> dict[str, Any] | None:
+    """What results and the baseline record of the objective their numbers were read with (#1075 E2)."""
+    if objective is None:
+        return None
+    return {"version": objective.version, "digest": study.objective_digest(objective)}
+
+
+def trust_line(agreement: dict[str, Any] | None, objective: study.Objective | None) -> str:
+    """Whether the objective has passed PD agreement (#1075 E3). Only "passed" says trusted (F1)."""
+    if objective is None:
+        return "Objective: none (no `eval/data/rc3/objective/` file)."
+    head = f"Objective v{objective.version}"
+    if agreement is None:
+        return f"{head}: not yet trusted (agreement with the PD is not yet measured)."
+    measured = agreement.get("objective") or {}
+    if measured.get("digest") != study.objective_digest(objective):
+        return (
+            f"{head}: not yet trusted (agreement with the PD was measured on objective v{measured.get('version')}, "
+            "or on other content of it)."
+        )
+    objective_agreement = (agreement.get("scorers") or {}).get("objective") or {}
+    detail = (
+        f"{objective_agreement['agree']} of {objective_agreement['n']} decisive pairs agree with the PD"
+        if objective_agreement.get("n") else "no decisive pairs"
+    )
+    if agreement.get("status") == "passed":
+        return f"{head}: trusted ({detail}; passed)."
+    if agreement.get("status") == "failed":
+        return f"{head}: not yet trusted (failed PD agreement: {detail})."
+    return (
+        f"{head}: not yet trusted (agreement with the PD is not yet measured: objective "
+        f"{measured.get('status')}, question grading {(agreement.get('grading') or {}).get('status')})."
+    )
+
+
+def objective_lines(
+    summary: dict[str, Any],
+    baseline: dict[str, Any],
+    noise: dict[str, Any] | None,
+    objective: study.Objective | None,
+    noise_reason: str | None,
+) -> list[str]:
+    """The objective's verdict against the baseline, and any guardrail crossed (#1075 E2). Words, no table."""
+    if objective is None:
+        return []
+    now = objective_record(objective)
+    then = baseline.get("objective")
+    if not then:
+        return ["Objective verdict: none. The baseline was written before it recorded an objective "
+                "(`--set-baseline` writes it again)."]
+    if then != now:
+        return [f"Objective changed since the baseline (v{then.get('version')} to v{now['version']}, or other content "
+                "of it): no verdict. `--set-baseline` sets the baseline again."]
+    if noise is None or noise_reason is not None:
+        return [f"Objective verdict: none, because {noise_reason}."]
+    changed = set(changed_cases(summary, baseline))
+    a: dict[str, list[dict[str, float | None]]] = {}
+    b: dict[str, list[dict[str, float | None]]] = {}
+    for case_id, old in baseline.get("cases", {}).items():
+        new = summary["cases"].get(case_id)
+        if case_id in changed or not new or new["draft"] or not new["scored"] or not old.get("values"):
+            continue
+        a[case_id], b[case_id] = old["values"], new["values"]
+    if not a:
+        return ["Objective verdict: none. No case has per-run values in both the baseline and this run."]
+    try:
+        result = objective_mod.verdict(objective, noise, a, b)
+    except ValueError as err:
+        return [f"Objective verdict: none. {err}."]
+    main = result["value"]
+    if main["delta"] is None:
+        return ["Objective verdict: none. No case has an objective value on both sides."]
+    spread = "" if main["measured"] else ", no spread measured"
+    out = [f"Objective verdict: **{result['verdict']}** (value {main['delta']:+.3f} over {main['cases']} case(s)"
+           f"{spread})."]
+    if result["blocked_by"]:
+        out.append(
+            f"Guardrail crossed: {', '.join(result['blocked_by'])}. A guardrail worse beyond noise makes the verdict "
+            "worse whatever the weighted score says."
+        )
+    return out
+
+
+def render(
+    results: dict[str, Any],
+    baseline: dict[str, Any] | None,
+    noise: dict[str, Any] | None = None,
+    objective: study.Objective | None = None,
+    agreement: dict[str, Any] | None = None,
+) -> str:
     summary, inputs, runs = results["summary"], results["inputs"], results["runs"]
     titles = [title for _, title, _ in METRICS]
     keys = [key for key, _, _ in METRICS]
@@ -350,6 +448,7 @@ def render(results: dict[str, Any], baseline: dict[str, Any] | None, noise: dict
         "- Prompt versions: "
         + (", ".join(f"{s} {'/'.join(v)}" for s, v in inputs["prompt_versions"].items()) or "none recorded"),
         f"- Repeats: {inputs['repeats']}",
+        f"- {trust_line(agreement, objective)}",
         "",
     ]
     if inputs["repeats"] < 2:
@@ -421,6 +520,7 @@ def render(results: dict[str, Any], baseline: dict[str, Any] | None, noise: dict
         if changed:
             out.append(f"Inputs that differ from the baseline's: {', '.join(changed)}.")
         reason = noise_fallback_reason(noise, inputs)
+        out += ["", *objective_lines(summary, baseline, noise, objective, reason)]
         diff = diff_rows(summary, baseline, noise if reason is None else None)
         table_rows = []
         for row in diff:
@@ -476,11 +576,16 @@ def render(results: dict[str, Any], baseline: dict[str, Any] | None, noise: dict
 
 
 def write(
-    results: dict[str, Any], directory: Path, baseline: dict[str, Any] | None, noise: dict[str, Any] | None = None
+    results: dict[str, Any],
+    directory: Path,
+    baseline: dict[str, Any] | None,
+    noise: dict[str, Any] | None = None,
+    objective: study.Objective | None = None,
+    agreement: dict[str, Any] | None = None,
 ) -> None:
     """``results.json`` (everything, with the judges' reasons) and ``report.md`` (E1)."""
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "results.json").write_text(
         json.dumps(results, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8"
     )
-    (directory / "report.md").write_text(render(results, baseline, noise), encoding="utf-8")
+    (directory / "report.md").write_text(render(results, baseline, noise, objective, agreement), encoding="utf-8")
