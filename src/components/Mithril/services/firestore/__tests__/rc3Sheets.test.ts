@@ -95,6 +95,20 @@ describe('markPropSheetDrawPending (S3)', () => {
     expect(mockSetDoc).not.toHaveBeenCalled();
   });
 
+  it('C-12: a draw made with sheets from records on records what it drew from; the record is written as given', async () => {
+    store.set(PROP_PATH, propDoc());
+    const fromRecord = {
+      schema: 'rc4.sheet_from_record.v1',
+      source: { recordKey: 'rec_1', stateKey: 'st_age', version: 2, digest: 'd', faceHiddenBy: [] },
+      fallback: null,
+    };
+    await markPropSheetDrawPending('proj', 'p1', { jobId: 'j1', description: 'd', references: [], fromRecord });
+    expect(mockUpdateDoc).toHaveBeenCalledWith(
+      { path: PROP_PATH },
+      { sheetDrawPending: { jobId: 'j1', description: 'd', references: [], fromRecord } }
+    );
+  });
+
   it('fails on a deleted prop instead of creating a ghost doc', async () => {
     await expect(
       markPropSheetDrawPending('proj', 'p1', { jobId: 'j1', description: 'd', references: [] })
@@ -146,6 +160,19 @@ describe('applyPropSheetDraw (S4, R6, R8)', () => {
     ]);
     expect(res?.history).toHaveLength(1);
     expect(res?.currentDraw.imageRef).toBe('https://cdn/new1.png');
+  });
+
+  it('C-12: the landed draw keeps what its pending record says it was drawn from, and nothing for another job', async () => {
+    const fromRecord = { schema: 'rc4.sheet_from_record.v1', source: null, fallback: 'not_approved' };
+    store.set(PROP_PATH, propDoc({ sheetDrawPending: { jobId: 'j1', description: 'at submit', references: [], fromRecord } }));
+    await applyPropSheetDraw('proj', 'p1', job('j1', 'https://cdn/new1.png', t1), fallback);
+    expect(prop().sheetDraw).toEqual({
+      imageRef: 'https://cdn/new1.png', prompt: 'prompt j1', promptSourceKo: null, promptBasis: null,
+      drawnAt: Date.parse(t1), references: [], description: 'at submit', fromRecord,
+    });
+    store.set(PROP_PATH, propDoc({ sheetDrawPending: { jobId: 'other', description: 'x', references: [], fromRecord } }));
+    await applyPropSheetDraw('proj', 'p1', job('j2', 'https://cdn/new2.png', t2), fallback);
+    expect(prop().sheetDraw).not.toHaveProperty('fromRecord');
   });
 
   it("falls back to the row's values when the pending record is for another job", async () => {

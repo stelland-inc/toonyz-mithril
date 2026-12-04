@@ -47,6 +47,11 @@ export interface Rc3ServerConfig {
    */
   step3Records?: boolean;
   /**
+   * C-12 (S3-202): character sheets are drawn from their approved Step 3 record versions (`/api/rc4-sheet-looks`).
+   * The server sends its switch ANDed with the foundation and the Step 3 records switches. In no profile.
+   */
+  sheetFromRecord?: boolean;
+  /**
    * Sandbox's #1027 per-shot currency (merge of integration/rc4-redesign, owner decision 2026-11-24; off by default).
    * Off: no frame or clip is copied from an earlier storyboard or plan, so the page does not say they carry over.
    */

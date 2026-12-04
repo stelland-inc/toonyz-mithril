@@ -77,6 +77,7 @@ vi.mock('../../services/firestore', () => ({ recordPromptProvenance: m.any }));
 vi.mock('../../services/s3', () => ({ uploadBackgroundImage: m.any, uploadPropReferenceImage: m.any }));
 
 import type { Rc3IdentityList } from '@/lib/rc3/rc3Identity';
+import type { Rc3SheetRow } from '../utils/sheets';
 import { useRc3Sheets } from './useRc3Sheets';
 
 const GOLDEN = path.join(__dirname, '__fixtures__', 'rc4_c12_sheet_off_baseline.json');
@@ -224,7 +225,10 @@ async function runScenario(config: Record<string, unknown> | null, draw: (typeof
   const next = hook.result.current.nextDrawing(row(), identityList);
   const prompts = {
     default: hook.result.current.defaultPrompt(row()),
-    anchored: row().kind === 'character' ? hook.result.current.defaultPrompt(row(), true) : null,
+    // The hook's `defaultPrompt` takes the identity-clause flag too (as `nextDrawing` calls it); its interface names one.
+    anchored: row().kind === 'character'
+      ? (hook.result.current.defaultPrompt as (r: Rc3SheetRow, anchor?: boolean) => string)(row(), true)
+      : null,
     box: next.promptText,
     sent: next.prompt,
     edit: next.edit,
@@ -268,4 +272,192 @@ describe('C-12 off-identity: the sheet draws and prompts equal the base', () => 
 
 afterAll(() => {
   if (WRITE) fs.writeFileSync(WRITE, JSON.stringify({ base: BASE, scenarios: written }, null, 1) + '\n');
+});
+
+// --- C-12 on the head: the switch false, and the switch on with no usable look, draw exactly as off --------------------
+
+const LOOKS = '/api/rc4-sheet-looks?projectId=proj1&runId=run1';
+const looksAnswer = (looks: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => ({
+  schema: 'rc4.sheet_from_record.v1',
+  language: 'en',
+  refused: null,
+  looks,
+  fallback: [
+    { id: 'C_MINA', reason: 'not_approved' },
+    { id: 'C_MINA_CHILD', reason: 'not_approved' },
+  ],
+  ...extra,
+});
+const fail = (status: number, error: string) => ({ ok: false, status, json: async () => ({ error }) });
+const only = (out: { requests: ReturnType<typeof requests> }, url: string) => out.requests.filter((r) => r.url === url);
+const withSwitch = (config: Record<string, unknown> | null, on: boolean) => ({ ...(config ?? {}), sheetFromRecord: on });
+
+describe('C-12 on the head: no usable approved look draws exactly as the switch off', () => {
+  const MODES: Record<string, { answer: (url: string) => unknown; fallback: string }> = {
+    none: { answer: (url) => (url === LOOKS ? ok(looksAnswer()) : undefined), fallback: 'not_approved' },
+    refused: {
+      answer: (url) => (url === LOOKS ? ok(looksAnswer({}, { refused: 'NOT_OPTED_IN', fallback: [] })) : undefined),
+      fallback: 'NOT_OPTED_IN',
+    },
+    broken: { answer: (url) => (url === LOOKS ? fail(500, 'down') : undefined), fallback: 'page_read_failed' },
+    unreadable: { answer: (url) => (url === LOOKS ? ok({ looks: {} }) : undefined), fallback: 'page_read_failed' },
+  };
+
+  for (const [configName, config] of Object.entries(CONFIGS)) {
+    for (const [drawName, draw] of Object.entries(DRAWS)) {
+      // A loaded config only: `{ sheetFromRecord: false }` alone is not the base's not-loaded (null) scenario.
+      if (config) it(`${configName}/${drawName}: the switch false reads nothing and equals the base`, async () => {
+        const { out } = await runScenario({ ...config, sheetFromRecord: false }, draw);
+        const got = { requests: sha(out.requests), pending: sha(out.pending), prompts: sha(out.prompts) };
+        expect(got).toEqual(golden[`${configName}/${drawName}`]);
+        expect(only(out, LOOKS)).toHaveLength(0);
+      });
+      for (const [modeName, mode] of Object.entries(MODES)) {
+        it(`${configName}/${drawName} (${modeName}): the request and prompts equal the switch off; the draw records why`, async () => {
+          const off = (await runScenario(config, draw)).out;
+          vi.clearAllMocks();
+          answer(mode.answer);
+          const on = (await runScenario(withSwitch(config, true), draw)).out;
+          expect(only(on, SUBMIT)).toEqual(only(off, SUBMIT));
+          expect(on.prompts).toEqual(off.prompts);
+          // The step's read when it opens, and a character draw's read at the press.
+          expect(only(on, LOOKS)).toHaveLength(draw.kind === 'character' ? 2 : 1);
+          expect(on.requests.filter((r) => r.url !== LOOKS)).toEqual(off.requests);
+          const [, , pending] = on.pending[0];
+          const [, , before] = off.pending[0];
+          if (draw.kind === 'item') {
+            expect(pending).toEqual(before);
+          } else {
+            expect(pending).toEqual({
+              ...before,
+              fromRecord: { schema: 'rc4.sheet_from_record.v1', source: null, fallback: mode.fallback },
+            });
+          }
+        });
+      }
+    }
+  }
+});
+
+// --- C-12 on the head: an approved look is the whole description of the character ---------------------------------------
+
+const LOOK_TEXT = 'age seventeen; hair silver, cropped short; eyes grey; build tall; wearing a long red coat.';
+const CHILD_TEXT = 'age eight; hair silver, in two braids; wearing a green dress.';
+const source = (recordKey: string, faceHiddenBy: string[] = []) => ({
+  id: 'x', recordKey, stateKey: 'st_age', version: 3, digest: 'd'.repeat(64), faceHiddenBy,
+});
+const approvedAnswer = (looks: Record<string, string> = { C_MINA: LOOK_TEXT, C_MINA_CHILD: CHILD_TEXT }) =>
+  looksAnswer(
+    Object.fromEntries(Object.entries(looks).map(([id, text]) => [id, { text, source: source(`rec_${id}`) }])),
+    { fallback: [] }
+  );
+// Words of the card lines, the PD's edit and the glossary that the record's draw must never send.
+const CARD_WORDS = ['seventeen.', 'black hair', 'ponytail', 'brown eyes', 'navy', 'Cheerful', 'old books', 'My own prompt',
+  'red hair', 'Mina at eight', 'bob', 'raincoat'];
+
+describe('C-12 on the head: a character with an approved look is drawn from it alone', () => {
+  for (const [configName, config] of Object.entries(CONFIGS)) {
+    for (const [drawName, draw] of Object.entries(DRAWS)) {
+      it(`${configName}/${drawName}: the request holds the record's look and no card text; the draw records the version`, async () => {
+        const off = (await runScenario(config, draw)).out;
+        vi.clearAllMocks();
+        answer((url) => (url === LOOKS ? ok(approvedAnswer()) : undefined));
+        const on = (await runScenario(withSwitch(config, true), draw)).out;
+        const [sent] = only(on, SUBMIT);
+        const [before] = only(off, SUBMIT);
+        const [, , pending] = on.pending[0];
+        if (draw.kind === 'item') {
+          expect(sent).toEqual(before);
+          expect(on.prompts).toEqual(off.prompts);
+          expect(pending).toEqual(off.pending[0][2]);
+          return;
+        }
+        const own = draw.id === 'C_MINA' ? LOOK_TEXT : CHILD_TEXT;
+        // The identity sheet's own template with the look as its whole description (`getCharacterSheetFromRecordPrompt`).
+        expect(sent.body.prompt).toContain(`Keep hair, eye color, facial features, outfit, and proportions identical across every panel. ${own} Romance Fantasy.`);
+        for (const word of CARD_WORDS) expect(sent.body.prompt).not.toContain(word);
+        // The template, the genre, the style and the identity anchor are kept; a #1071 edit never is.
+        expect(sent.body.prompt).toContain('come only from the character description below');
+        expect(sent.body.prompt).toContain('Style: webtoon style');
+        expect(sent.body.prompt.match(/Style: webtoon style/g)).toHaveLength(1);
+        expect('editBase' in sent.body).toBe(false);
+        expect(sent.body.identityAnchorImages).toEqual(before.body.identityAnchorImages);
+        expect(sent.body.prompt.includes('This is the same person as')).toBe(before.body.prompt.includes('This is the same person as'));
+        const { prompt: _p, editBase: _e, ...rest } = sent.body;
+        const { prompt: _bp, editBase: _be, ...restBefore } = before.body;
+        expect(rest).toEqual(restBefore);
+        // The prompt box shows what is sent (CP1.2): the page's copy of the looks, read when the step opened.
+        expect(on.prompts.sent).toBe(sent.body.prompt);
+        expect(on.prompts.edit).toBeNull();
+        expect(pending).toEqual({
+          ...off.pending[0][2],
+          fromRecord: {
+            schema: 'rc4.sheet_from_record.v1',
+            source: { recordKey: `rec_${draw.id}`, stateKey: 'st_age', version: 3, digest: 'd'.repeat(64), faceHiddenBy: [] },
+            fallback: null,
+          },
+        });
+      });
+    }
+  }
+
+  it('the draw sends the look approved at the press, not the one the page read when it opened', async () => {
+    let answers = 0;
+    answer((url) => {
+      if (url !== LOOKS) return undefined;
+      answers += 1;
+      return ok(approvedAnswer({ C_MINA: answers === 1 ? LOOK_TEXT : 'hair gold; wearing a white suit.' }));
+    });
+    const { out } = await runScenario(withSwitch(CONFIGS.plain, true), DRAWS.card);
+    expect(out.prompts.sent).toContain(LOOK_TEXT); // the box, from the first read
+    const [sent] = only(out, SUBMIT);
+    expect(sent.body.prompt).toContain('hair gold; wearing a white suit.');
+    expect(sent.body.prompt).not.toContain(LOOK_TEXT);
+  });
+
+  it('a look the server no longer answers at the press draws as today and says why', async () => {
+    const off = (await runScenario(CONFIGS.plain, DRAWS.card)).out;
+    vi.clearAllMocks();
+    let answers = 0;
+    answer((url) => {
+      if (url !== LOOKS) return undefined;
+      answers += 1;
+      return answers === 1 ? ok(approvedAnswer()) : ok(looksAnswer());
+    });
+    const { out } = await runScenario(withSwitch(CONFIGS.plain, true), DRAWS.card);
+    expect(only(out, SUBMIT).map((r) => r.body)).toEqual(only(off, SUBMIT).map((r) => r.body));
+    expect(out.pending[0][2].fromRecord).toEqual({ schema: 'rc4.sheet_from_record.v1', source: null, fallback: 'not_approved' });
+  });
+
+  it('a hidden face is the server\'s to leave out: the page sends the words it is given, and records why', async () => {
+    answer((url) =>
+      url === LOOKS
+        ? ok(looksAnswer({ C_MINA: { text: 'hair silver; wearing a long red coat.', source: source('rec_m', ['rule']) } }))
+        : undefined
+    );
+    const { out } = await runScenario(withSwitch(CONFIGS.assets, true), DRAWS.card);
+    const [sent] = only(out, SUBMIT);
+    expect(sent.body.prompt).toContain('panel. hair silver; wearing a long red coat. Romance Fantasy.');
+    expect(out.pending[0][2].fromRecord.source.faceHiddenBy).toEqual(['rule']);
+  });
+
+  it('without a run there is nothing to read: the draw goes as today and says why', async () => {
+    rc3Config.value = withSwitch(CONFIGS.plain, true);
+    m.getProps.mockResolvedValue(DRAWS.card.props);
+    const noRun = { ...run, id: '' } as unknown as Rc3Run;
+    const hook = renderHook(() => useRc3Sheets('proj1', noRun));
+    await waitFor(() => expect(hook.result.current.rows.some((r) => r.id === 'C_MINA')).toBe(true));
+    await act(() => hook.result.current.draw(hook.result.current.rows.find((r) => r.id === 'C_MINA')!));
+    expect(only({ requests: requests() }, LOOKS)).toHaveLength(0);
+    expect(m.markPropSheetDrawPending.mock.calls[0][2].fromRecord).toEqual({
+      schema: 'rc4.sheet_from_record.v1', source: null, fallback: 'page_no_run',
+    });
+  });
+
+  it('the switch off never reads the looks, even with an answer waiting', async () => {
+    answer((url) => (url === LOOKS ? ok(approvedAnswer()) : undefined));
+    const { out } = await runScenario(CONFIGS.assets, DRAWS.card);
+    expect(only(out, LOOKS)).toHaveLength(0);
+    expect(only(out, SUBMIT)[0].body.prompt).toContain('ponytail');
+  });
 });

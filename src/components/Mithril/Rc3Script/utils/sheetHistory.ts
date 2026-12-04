@@ -4,6 +4,7 @@ import type {
   PropDocument,
   Rc3SheetDraw,
   Rc3SheetDrawPending,
+  Rc3SheetFromRecord,
 } from '../../services/firestore/types';
 
 /**
@@ -276,13 +277,16 @@ export function drawFromPending(
   pending: Rc3SheetDrawPending | null | undefined,
   jobId: string,
   fallback: { description: string | null; references: string[] }
-): { description: string | null; references: string[] } {
+): { description: string | null; references: string[]; fromRecord?: Rc3SheetFromRecord } {
   if (pending && typeof pending === 'object' && pending.jobId === jobId) {
+    const fromRecord = pending.fromRecord;
     return {
       description: typeof pending.description === 'string' ? pending.description : fallback.description,
       references: Array.isArray(pending.references)
         ? pending.references.filter((u): u is string => typeof u === 'string' && u.trim() !== '')
         : [...fallback.references],
+      // C-12 (S3-202): carried only when this job's pending record has it (a draw made with sheets from records on).
+      ...(fromRecord && typeof fromRecord === 'object' && !Array.isArray(fromRecord) && { fromRecord }),
     };
   }
   return { description: fallback.description, references: [...fallback.references] };

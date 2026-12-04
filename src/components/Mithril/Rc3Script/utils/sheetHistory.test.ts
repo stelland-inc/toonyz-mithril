@@ -405,6 +405,19 @@ describe('drawFromPending (S3)', () => {
     ).toEqual({ description: 'at submit', references: ['https://cdn/s.png'] });
   });
 
+  it('C-12: carries what the draw was drawn from only for this job, and only when the record has it', () => {
+    const fromRecord = { schema: 'rc4.sheet_from_record.v1', source: null, fallback: 'page_read_failed' };
+    expect(drawFromPending({ jobId: 'j1', description: 'd', references: [], fromRecord }, 'j1', fallback)).toEqual({
+      description: 'd', references: [], fromRecord,
+    });
+    expect(drawFromPending({ jobId: 'j1', description: 'd', references: [] }, 'j1', fallback)).not.toHaveProperty('fromRecord');
+    expect(drawFromPending({ jobId: 'x', description: 'd', references: [], fromRecord }, 'j1', fallback)).toEqual(fallback);
+    for (const odd of [null, 'text', ['a']]) {
+      const pending = { jobId: 'j1', description: 'd', references: [], fromRecord: odd } as unknown as Parameters<typeof drawFromPending>[0];
+      expect(drawFromPending(pending, 'j1', fallback)).not.toHaveProperty('fromRecord');
+    }
+  });
+
   it("falls back to the row's values when the pending record is for another job or absent", () => {
     expect(drawFromPending({ jobId: 'other', description: 'x', references: [] }, 'j1', fallback)).toEqual(fallback);
     expect(drawFromPending(null, 'j1', fallback)).toEqual(fallback);

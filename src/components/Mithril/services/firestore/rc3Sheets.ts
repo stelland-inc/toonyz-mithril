@@ -103,6 +103,8 @@ export async function markPropSheetDrawPending(
     jobId: pending.jobId,
     description: pending.description,
     references: [...pending.references],
+    // C-12 (S3-202): only a draw made with sheets from records on carries it, so a draw with it off writes as before.
+    ...(pending.fromRecord && { fromRecord: pending.fromRecord }),
   };
   await updateDoc(propRef(projectId, propId), { sheetDrawPending: value });
 }
@@ -149,6 +151,8 @@ export async function applyPropSheetDraw(
       drawnAt,
       references: started.references,
       description: started.description,
+      // C-12 (S3-202): what the drawing was drawn from, kept from its pending record; absent for a draw with it off.
+      ...(started.fromRecord && { fromRecord: started.fromRecord }),
     };
     const sheetHistory = appendOutgoing('prop', data, imageRef);
 

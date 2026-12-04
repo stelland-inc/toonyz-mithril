@@ -1,5 +1,9 @@
 import { sheetLookText, statesHiddenFace, type LeftOutPart } from '@/lib/rc3/sheetLook';
-import { getCharacterDesignSheetPrompt, getObjectDesignSheetPrompt } from '../../PropDesigner/types';
+import {
+  getCharacterDesignSheetPrompt,
+  getCharacterSheetFromRecordPrompt,
+  getObjectDesignSheetPrompt,
+} from '../../PropDesigner/types';
 import type { IdConverterEntity, Rc3Run } from '../../services/firestore/types';
 import type { Rc3SheetRow } from './sheets';
 
@@ -30,6 +34,35 @@ export function rc3PropSheetPrompt(row: Rc3SheetRow, anchor: boolean, ctx: Rc3Pr
     prop, genre, style, anchor || row.referenceImageRefs.length > 0, Boolean(ctx.identityAssets)
   );
   return style ? `${base} Style: ${style}` : base;
+}
+
+/**
+ * C-12 (S3-202, M2): the prompt of a character sheet drawn from its approved Step 3 record version (sheets from records
+ * on, and the server answered a look for the row's script ID). The look text is the whole description
+ * (`getCharacterSheetFromRecordPrompt`): the card line, the PD's edited prompt and the glossary are not used. The
+ * anchor sentence, the printed-text choice, the genre and the style are what `rc3PropSheetPrompt` adds for the same row.
+ */
+export function rc3RecordSheetPrompt(
+  row: Rc3SheetRow,
+  anchor: boolean,
+  ctx: Rc3PropSheetPromptContext,
+  lookText: string
+): string {
+  const { style, genre } = ctx;
+  const base = getCharacterSheetFromRecordPrompt(
+    row.label, lookText, genre, anchor || row.referenceImageRefs.length > 0, Boolean(ctx.identityAssets)
+  );
+  return style ? `${base} Style: ${style}` : base;
+}
+
+/**
+ * C-12 (S3-202): the row a draw from the approved record builds its drawing from: the row without the PD's edited
+ * prompt (so the default, the record's prompt, is sent) and without its current picture's record (so the drawing is a
+ * fresh draw: a #1071 edit would carry the card line's words before and after the change). Everything else, the
+ * references among it, is the row's.
+ */
+export function rc3RecordRow(row: Rc3SheetRow): Rc3SheetRow {
+  return { ...row, prompt: null, promptSourceKo: null, promptBasis: null, currentDraw: null };
 }
 
 /** What the guard's suggestions read besides the row (S3-004b). */
