@@ -190,17 +190,17 @@ async def test_the_candidate_template_is_used_only_with_the_switch_on_and_the_fi
     result = await _run(env, [story_reply(), script_reply()])
     assert result["run_status"] == "ready"
     calls = env.runs.doc["calls"]
-    assert [c["promptVersion"] for c in calls] == ["v8", "v1"]
+    assert [c["promptVersion"] for c in calls] == ["v9", "v2"]
     assert RC3_PURPOSE_RULES not in env.provider.calls[1]["system_instruction"]
-    assert env.provider.calls[0]["meta"]["prompt_version"] == "v8"  # 01 runs as deployed
-    assert env.runs.doc["candidate"] == {"name": "no_purpose_rules", "version": "v1"}
+    assert env.provider.calls[0]["meta"]["prompt_version"] == "v9"  # 01 runs as deployed
+    assert env.runs.doc["candidate"] == {"name": "no_purpose_rules", "version": "v2"}
 
 
 @pytest.mark.asyncio
 async def test_the_field_is_ignored_with_the_switch_off(env, monkeypatch):  # noqa: F811
     _with_project(env, monkeypatch, {"rc3Candidate": "no_purpose_rules"}, switch=False)
     await _run(env, [story_reply(), script_reply()])
-    assert [c["promptVersion"] for c in env.runs.doc["calls"]] == ["v8", "v8"]
+    assert [c["promptVersion"] for c in env.runs.doc["calls"]] == ["v9", "v9"]
     assert "candidate" not in env.runs.doc
 
 
@@ -208,7 +208,7 @@ async def test_the_field_is_ignored_with_the_switch_off(env, monkeypatch):  # no
 async def test_a_project_without_the_field_runs_as_deployed(env, monkeypatch):  # noqa: F811
     _with_project(env, monkeypatch, {"seriesId": None})
     await _run(env, [story_reply(), script_reply()])
-    assert [c["promptVersion"] for c in env.runs.doc["calls"]] == ["v8", "v8"]
+    assert [c["promptVersion"] for c in env.runs.doc["calls"]] == ["v9", "v9"]
     assert "candidate" not in env.runs.doc
 
 
@@ -312,4 +312,4 @@ async def test_the_project_is_read_once_for_the_candidate_and_the_series_canon(e
     monkeypatch.setattr(handler.settings, "rc3_series_canon_enabled", True)
     await _run(env, [story_reply(), script_reply()])
     assert len(reads) == 1
-    assert env.runs.doc["candidate"] == {"name": "no_purpose_rules", "version": "v1"}
+    assert env.runs.doc["candidate"] == {"name": "no_purpose_rules", "version": "v2"}

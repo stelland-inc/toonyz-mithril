@@ -150,6 +150,14 @@ PRE_P3_ENTRIES_CHANGED_LATER: dict[str, dict[str, str]] = {
     # Merge of sandbox stage 6 (#1057): 01 took sandbox's PD wording.
     "rc3_story_understanding": {"hash": "085d18e21911", "version": "v4"},
     "rc3_story_understanding_canon": {"hash": "1dd14dc3f441", "version": "v1"},
+    # PD prompt edit 2026-12-04: 00_common, 03, 05, 06 reworded.
+    "rc3_direction": {"hash": "e842a8952e9b", "version": "v2"},
+    "rc3_direction_budget": {"hash": "0557cc584e93", "version": "v1"},
+    "rc3_direction_one_framing": {"hash": "7c2fd38c2f00", "version": "v1"},
+    "rc3_direction_one_framing_budget": {"hash": "4b6f8a208634", "version": "v1"},
+    "rc3_storyboard": {"hash": "9dc4557c6e36", "version": "v2"},
+    "rc3_video_request": {"hash": "6feecf335be6", "version": "v2"},
+    "rc3_video_request_neighbours": {"hash": "973179a7de2e", "version": "v1"},
 }
 
 

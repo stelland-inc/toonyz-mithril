@@ -54,18 +54,19 @@ def test_ids_versions_and_registration():
     ids = {x.id: x for x in ALL_PROMPT_TEMPLATES}
     assert ids["rc3_story_understanding"] is t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT
     assert ids["rc3_adaptation_script"] is t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT
-    # v8: sandbox's PD wording (merge #1057); v4 was the #1016 place-ID block.
-    assert t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT.version == "v8"
-    # v7: sandbox's PD wording (v6) then the audit RC3-02 purpose block (rc4 v3), merge #1057.
-    assert t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT.version == "v8"
+    # v9: PD prompt edit 2026-12-04 (00_common); v8 sandbox's PD wording (merge #1057).
+    assert t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT.version == "v9"
+    # v9: PD prompt edit 2026-12-04 (00_common + 02); v8 PD 02 edit.
+    assert t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT.version == "v9"
     assert ids["rc3_direction"] is t.ACTIVE_RC3_DIRECTION_PROMPT
-    assert t.ACTIVE_RC3_DIRECTION_PROMPT.version == "v2"
+    assert t.ACTIVE_RC3_DIRECTION_PROMPT.version == "v3"
     assert ids["rc3_storyboard"] is t.ACTIVE_RC3_STORYBOARD_PROMPT
-    assert t.ACTIVE_RC3_STORYBOARD_PROMPT.version == "v2"
+    assert t.ACTIVE_RC3_STORYBOARD_PROMPT.version == "v3"
     assert ids["rc3_video_request"] is t.ACTIVE_RC3_VIDEO_REQUEST_PROMPT
-    assert t.ACTIVE_RC3_VIDEO_REQUEST_PROMPT.version == "v2"
+    assert t.ACTIVE_RC3_VIDEO_REQUEST_PROMPT.version == "v3"
     assert ids["rc3_semantic_review"] is t.ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT
-    assert t.ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT.version == "v1"
+    # v2: PD prompt edit 2026-12-04 (00_common + 07).
+    assert t.ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT.version == "v2"
 
 
 def test_hash_changes_when_a_txt_byte_changes(monkeypatch):
