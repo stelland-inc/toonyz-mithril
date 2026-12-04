@@ -62,8 +62,34 @@ OUT: dict[str, dict[str, str]] = {}
 ANSWERS = [{"id": f"q{i}", "answer": "yes", "seen": "seen"} for i in range(1, 80)]
 
 
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def _pixels(value):
+    """A PNG by its decoded pixels (mode, size, pixel bytes), not its encoded bytes.
+
+    The keyframe is re-encoded before it is sent, and two zlib/Pillow builds (the Python 3.12 venv, the gate's 3.11
+    image) compress the same pixels to different bytes (batch gate 7, 2026-12-05). PNG is lossless, so the pixels are
+    what was sent; any change of the picture still changes the hash. Other bytes are left to ``_norm``.
+    """
+    if isinstance(value, (bytes, bytearray)) and bytes(value[:8]) == PNG_SIGNATURE:
+        import io
+
+        from PIL import Image
+
+        with Image.open(io.BytesIO(bytes(value))) as image:
+            image.load()
+            return "png:" + hashlib.sha256(
+                f"{image.mode}|{image.size[0]}x{image.size[1]}|".encode() + image.tobytes()).hexdigest()
+    if isinstance(value, dict):
+        return {k: _pixels(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_pixels(v) for v in value]
+    return value
+
+
 def _hash(value) -> str:
-    return hashlib.sha256(json.dumps(_norm(value), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(_norm(_pixels(value)), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
 def _check(key: str, part: str, value) -> None:
