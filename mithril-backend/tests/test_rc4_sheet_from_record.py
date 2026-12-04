@@ -206,6 +206,16 @@ def test_a_state_that_modifies_a_state_the_version_does_not_have_or_itself_draws
     assert S.look_of(built, "C_JUN")[0] is not None
 
 
+def test_an_age_id_layers_no_other_state_even_one_keyed_none():
+    """An age state modifies nothing: no second layer, even when the record has a state whose key reads "None"."""
+    built = _jun_package()
+    entry = built["entries"]["rk_jun"]
+    entry["states"]["None"] = {"kind": "outfit", "appliesTo": "ids", "modifies": "st_adult"}
+    entry["facts"]["states.None.skin"] = {"en": "painted blue"}  # a field the age state does not state
+    assert S.look_of(built, "C_JUN")[0] == {"text": "hair short, swept back; eyes brown; build tall, lean; "
+                                                     "wearing grey coat."}
+
+
 def test_an_age_state_and_a_state_with_no_modifies_layer_nothing_more():
     built = _jun_package()
     built["entries"]["rk_jun"]["states"]["st_blind"] = "not a map"  # read as modifying nothing

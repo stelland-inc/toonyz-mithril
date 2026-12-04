@@ -457,6 +457,6 @@ describe('C-12 review C12-R-M2: fromRecord stays with its own picture', () => {
     expect(out.ok).toBe(true);
     if (!out.ok) return;
     expect(out.patch.sheetDraw.fromRecord).toBeNull();
-    expect(out.patch.sheetHistory.find((e) => e.imageRef === 'https://cdn/b.png')?.fromRecord).toEqual(FROM);
+    expect((out.patch.sheetHistory as Rc3SheetDraw[]).find((e) => e.imageRef === 'https://cdn/b.png')?.fromRecord).toEqual(FROM);
   });
 });

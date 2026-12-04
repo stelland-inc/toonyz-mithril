@@ -497,6 +497,24 @@ describe('C-12 on the head: a character with an approved look is drawn from it a
     expect(hook.result.current.defaultPrompt(mina())).toContain('ponytail');
   });
 
+  it('the step offers the record look of a row only with the switch on (C12-R-M3: the card reads it)', async () => {
+    answer((url) => (url === LOOKS ? ok(approvedAnswer()) : undefined));
+    for (const on of [false, true]) {
+      rc3Config.value = withSwitch(CONFIGS.plain, on);
+      m.getProps.mockResolvedValue(DRAWS.card.props);
+      const hook = renderHook(() => useRc3Sheets('proj1', run));
+      await waitFor(() => expect(hook.result.current.rows.some((r) => r.id === 'C_MINA')).toBe(true));
+      expect('recordLook' in hook.result.current).toBe(on);
+      if (on) {
+        const mina = () => hook.result.current.rows.find((r) => r.id === 'C_MINA')!;
+        await waitFor(() => expect(hook.result.current.recordLook!(mina())?.text).toBe(LOOK_TEXT));
+        const item = { ...mina(), kind: 'item' as const };
+        expect(hook.result.current.recordLook!(item)).toBeNull();
+      }
+      hook.unmount();
+    }
+  });
+
   it('the switch off never reads the looks, even with an answer waiting', async () => {
     answer((url) => (url === LOOKS ? ok(approvedAnswer()) : undefined));
     const { out } = await runScenario(CONFIGS.assets, DRAWS.card);
