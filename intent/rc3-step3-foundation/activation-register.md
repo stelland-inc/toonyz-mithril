@@ -60,7 +60,7 @@ approved, and an override is recorded with its reason; roles and relationships a
 
 | Status | E-04a (S3-206) | E-04b (S3-110) |
 |---|---|---|
-| Implementation complete | On `integration/rc4-redesign` (MERGE 39, `78e6be495`) | On its branch, not yet on `integration/rc4-redesign` |
+| Implementation complete | On `integration/rc4-redesign` (MERGE 39, `78e6be495`) | On `integration/rc4-redesign` (`07cb912d1`, follow-up `82b177b30`; batch gate 2) |
 | Free validation complete | Yes (off-baseline, on-tests, mutants, D3 gate on `32c3a8aa6`) | Step-end checks only (CD-64); the merge-batch D3 gate is the coordinator's |
 | Independently reviewed | Yes, READY WITH CONDITIONS | Yes, READY WITH CONDITIONS (2026-12-04); fix pass MC-1..MC-3 `6b1c6d7ba`; spot-check READY TO MERGE (S-L1, S-L4, S-I1 fixed in the next commit; S-L2, S-L3 recorded) |
 | Awaiting user decision | Question B (the language of model text) | Role source decided (CD-66). Supporting characters stop as main ones do: decided by CD-68 (E04B-Q3) |
