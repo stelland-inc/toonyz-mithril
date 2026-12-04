@@ -212,9 +212,9 @@ def _fact_fields(value: Any, single: tuple[str, ...], several: tuple[str, ...], 
 def _gender_errors(holder: Any, at: str, out: list[str]) -> None:
     """C4: every text a gender fact holds (its own, an override's, each of ``others``) is one of ``GENDERS`` exactly. A
     fact that is broken otherwise is reported as such already (``_fact_fields``)."""
-    fact = holder.get(GENDER) if isinstance(holder, dict) else None
-    if fact is None or facts.errors(fact):
+    if not isinstance(holder, dict) or facts.errors(holder.get(GENDER)):  # absent is no fact: nothing to check
         return
+    fact = holder[GENDER]
     texts = [fact["text"], *([fact["override"]["text"]] if fact["override"] else []),
              *(other["value"]["text"] for other in fact["others"])]
     if any(text is not None and text not in GENDERS for text in texts):

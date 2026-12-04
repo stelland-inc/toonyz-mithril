@@ -3188,7 +3188,7 @@ def test_case_24_a_machine_at_its_limit_stands_in_nobodys_way():
 RULED = {1: {"rc3_step3_facts": "f0ff47ab6c974e5f", "rc3_step3_records": "78b9f6183c1d894e", "rc3_step3_resolver": "5aae097408d0c855",
              "rc3_step3_versions": "04e300432410b1d6"},
          # C4: the optional gender fact (``rc3_step3_records.IDENTITY``, ``GENDERS``, ``_gender_errors``)
-         2: {"rc3_step3_facts": "f0ff47ab6c974e5f", "rc3_step3_records": "0ae840511d31becc",
+         2: {"rc3_step3_facts": "f0ff47ab6c974e5f", "rc3_step3_records": "7c26c93898d6a4a9",
              "rc3_step3_resolver": "5aae097408d0c855", "rc3_step3_versions": "04e300432410b1d6"}}
 
 

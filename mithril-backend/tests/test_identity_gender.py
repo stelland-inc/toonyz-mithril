@@ -163,6 +163,15 @@ def test_an_override_or_a_kept_other_outside_the_set_is_refused_too():
 def test_a_gender_that_is_no_fact_is_reported_once_as_a_broken_fact():
     assert records.record_errors(person(gender="female")) == ["NOT_AN_OBJECT:$.shared.gender"]
     assert records.record_errors(person(gender=facts.unknown())) == []
+    assert records.record_errors(person(gender=None)) == ["NOT_AN_OBJECT:$.shared.gender"]
+    # A holder that is no object is reported once, and the gender check does not fail on it.
+    record = person()
+    record["shared"] = "female"
+    assert records.record_errors(record) == ["NOT_AN_OBJECT:$.shared"]
+    record = person()
+    record["states"].append({"stateKey": "st_a", "kind": "age", "label": both("어른"), "ageCategory": None,
+                             "modifies": None, "appearance": ["female"], "appliesTo": "ids", "sheet": None})
+    assert records.record_errors(record) == ["NOT_AN_OBJECT:$.states[0].appearance"]
 
 
 def test_the_store_refuses_a_change_to_a_gender_outside_the_set_and_takes_one_inside():
@@ -187,6 +196,13 @@ def test_an_approved_gender_is_the_first_word_of_the_look_line_next_to_the_age()
     assert look["parts"]["gender"] == "female"
     look["parts"]["apparentAge"] = "early 20s"
     assert L.body(look).startswith("female; age early 20s; hair black")
+
+
+def test_the_approved_look_record_s_defaults_are_empty_not_blank():
+    """The ``approvedLook`` record of a draw that names nothing (the module-level defaults the diff-scoped mutation run
+    reaches through C4's change of ``FIELDS``)."""
+    assert L.record() == {"schema": L.SCHEMA, "imageKey": None, "jobId": None, "refused": None, "language": "en",
+                          "looks": [], "fallback": [], "sent": []}
 
 
 def test_the_line_with_a_gender_is_found_as_sent():
