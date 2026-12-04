@@ -350,6 +350,9 @@ async def test_with_no_package_built_the_stored_one_is_never_read(monkeypatch, c
     assert (await job.run())["status"] == "completed"
     assert job.stored_reads == []
     assert _record(job)[R.DIRECTION_PACKAGE_FIELD] == unknown("NO_PACKAGE")
+    # Nothing is added to the 05 request on any of these paths (round-3 survivor: the looks value at a refusal).
+    off = base.recorded()["cases"]["storyboard_records_off" if case == "closed" else "storyboard_records_on"]
+    assert base.hashes(job.sent) == off
 
 
 @pytest.mark.asyncio
