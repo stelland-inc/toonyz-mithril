@@ -873,15 +873,18 @@ MUST_COMPARE = {
 }
 NEED_NOT = {
     ("services/firestore.py", "create_id_converter_glossary_job"): "a job submit (SR-3's pattern), on no "
-                                                                   "series-checked route",
+                                                                   "series-checked route; a job-time series reader "
+                                                                   "(P0C-SW-2, widened by P0C-R-L4)",
     ("services/firestore.py", "set_episode_order_guarded.fn"): "the episode order's own rule (D-3c-6), on no "
                                                                "series-checked route: compares the series its route "
                                                                "read inside the transaction and refuses another (409)",
     ("services/firestore.py", "_earlier_projects_in"): "membership of other projects in the compared series",
     ("api/rc3_access.py", "_require_stored_series_access"): "the route's series check itself, which records it",
     ("services/rc3_series_assets.py", "view"): "the series of the identity index, which entity_index compared",
-    ("workers/handlers/rc3_voices.py", "lookup"): "the clip job's reader, never on a series-checked route",
-    ("workers/handlers/rc3_voices.py", "resolve"): "the clip job's reader, never on a series-checked route",
+    ("workers/handlers/rc3_voices.py", "lookup"): "the clip job's reader, never on a series-checked route; a "
+                                                  "job-time series reader (P0C-SW-2, widened by P0C-R-L4)",
+    ("workers/handlers/rc3_voices.py", "resolve"): "the clip job's reader, never on a series-checked route; a "
+                                                   "job-time series reader (P0C-SW-2, widened by P0C-R-L4)",
 }
 
 
