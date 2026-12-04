@@ -100,13 +100,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderCard() {
+function renderCard(savePrompt?: UseRc3Sheets['savePrompt']) {
   const sheets: { current: UseRc3Sheets | null } = { current: null };
   function Card() {
     const hook = useRc3Sheets('proj1', run);
     sheets.current = hook;
     const row = hook.rows.find((r) => r.id === 'C_MINA');
-    return row ? <SheetEditArea row={row} actions={hook} identityList={null} /> : null;
+    const actions = savePrompt ? { ...hook, savePrompt } : hook;
+    return row ? <SheetEditArea row={row} actions={actions} identityList={null} /> : null;
   }
   render(
     <LanguageProvider>
@@ -146,6 +147,32 @@ describe('C-12: the prompt box of a card drawn from its approved record', () => 
       expect(sent.prompt).toBe(added ? `${box.value} ${added}` : box.value);
     });
   }
+
+  it('review C12-R-L4: leaving the read-only box of a record row saves nothing, whatever was typed into it', async () => {
+    localStorage.setItem('language_override', 'en');
+    rc3Config.value = rc3ConfigOn;
+    const savePrompt = vi.fn(async () => true);
+    renderCard(savePrompt);
+    const box = await openBox('en');
+    await waitFor(() => expect(screen.queryByTestId('sheet-from-record-C_MINA')).not.toBeNull());
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: 'typed over' } });
+    fireEvent.blur(box);
+    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    expect(savePrompt).not.toHaveBeenCalled();
+  });
+
+  it('the same blur on a card with no approved look saves what was typed, as before', async () => {
+    localStorage.setItem('language_override', 'en');
+    rc3Config.value = { identityAssets: true, sheetEditRedraw: true };
+    const savePrompt = vi.fn(async () => true);
+    renderCard(savePrompt);
+    const box = await openBox('en');
+    fireEvent.change(box, { target: { value: 'typed over' } });
+    fireEvent.blur(box);
+    await waitFor(() => expect(savePrompt).toHaveBeenCalledTimes(1));
+    expect((savePrompt.mock.calls[0] as unknown[])[1]).toBe('typed over');
+  });
 
   it('the notes are plain words in Korean and in English', () => {
     for (const lang of ['ko', 'en'] as const) {
