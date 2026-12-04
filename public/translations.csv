@@ -5806,3 +5806,4 @@ rc3_step3_mark_unapproved_reason,시작할 때 남긴 이유,,Reason given at th
 rc3_step3_mark_changed_title,연출 이후 인물이 바뀌었습니다,,Characters changed since Direction,,,,,,
 rc3_step3_mark_changed_hint,이 스토리보드는 연출 때와 다른 승인된 인물 정보로 만들었습니다. 맞추려면 연출을 다시 만드세요.,,This storyboard used approved character details that differ from the ones its direction was planned with. Make the direction again to match them.,,,,,,
 rc3_step3_mark_changed_names,바뀐 인물: {names},,Changed: {names},,,,,,
+rc3_step3_mark_unchecked,연출과 인물 정보를 비교하지 못했습니다,,Could not check the characters against Direction,,,,,,

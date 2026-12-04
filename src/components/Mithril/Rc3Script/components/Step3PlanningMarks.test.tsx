@@ -72,12 +72,46 @@ describe('E-04c Step3StoryboardMark', () => {
     expect(screen.queryByTestId('step3-storyboard-mark-names')).toBeNull();
   });
 
+  it('says quietly that the characters could not be checked when the comparison failed', () => {
+    for (const reason of ['NOT_BUILT', 'READ_FAILED', 'UNREADABLE', 'MISSING', 'OTHER_PACKAGE']) {
+      show(<Step3StoryboardMark step3Planning={{ refused: null, directionPackage: { status: 'unknown', reason } }} nameOf={nameOf} />);
+      expect(screen.getByTestId('step3-storyboard-unchecked').textContent).toBe(t('rc3_step3_mark_unchecked'));
+      expect(screen.queryByTestId('step3-storyboard-mark')).toBeNull();
+      expect(document.body.textContent).not.toContain(reason);
+      cleanup();
+    }
+    show(<Step3StoryboardMark step3Planning={{ refused: 'read_failed', directionPackage: { status: 'unknown', reason: 'NO_PACKAGE' } }} nameOf={nameOf} />);
+    expect(screen.getByTestId('step3-storyboard-unchecked')).toBeTruthy();
+  });
+
+  it('says nothing for a direction planned before the switch, an expected unknown, or a closed gate', () => {
+    for (const planning of [
+      { directionPackage: { status: 'unknown', reason: 'NOT_PLANNED' } },
+      { directionPackage: { status: 'unknown', reason: 'TOO_LARGE' } },
+      { directionPackage: { status: 'unknown', reason: 'INPUTS_CHANGED' } },
+      { refused: 'OFF', directionPackage: { status: 'unknown', reason: 'NO_PACKAGE' } },
+    ]) {
+      const { container } = show(<Step3StoryboardMark step3Planning={planning} nameOf={nameOf} />);
+      expect(container.textContent).toBe('');
+      cleanup();
+    }
+  });
+
   it('shows nothing for a current or unknown comparison, or while the switch is off', () => {
     for (const status of ['current', 'unknown']) {
       const { container } = show(<Step3StoryboardMark step3Planning={{ directionPackage: { status, ids: ['C_HAYUN'] } }} nameOf={nameOf} />);
       expect(container.textContent).toBe('');
       cleanup();
     }
+    for (const value of [null, {}, { step3Planning: false }]) {
+      config.value = value;
+      const { container } = show(
+        <Step3StoryboardMark step3Planning={{ refused: null, directionPackage: { status: 'unknown', reason: 'READ_FAILED' } }} nameOf={nameOf} />
+      );
+      expect(container.textContent).toBe('');
+      cleanup();
+    }
+    config.value = { step3Planning: true };
     for (const value of [null, {}, { step3Planning: false }]) {
       config.value = value;
       const { container } = show(<Step3StoryboardMark step3Planning={CHANGED} nameOf={nameOf} />);

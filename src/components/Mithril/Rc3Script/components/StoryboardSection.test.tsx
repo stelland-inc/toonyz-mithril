@@ -1118,6 +1118,14 @@ describe('StoryboardSection, E-04c later-screen marks', () => {
     expect(screen.queryByTestId('step3-storyboard-mark')).toBeNull();
   });
 
+  it('says quietly that the characters could not be checked when the comparison failed', () => {
+    mockConfig.value = { step3Planning: true };
+    show([storyboard({ step3Planning: { refused: null, directionPackage: { status: 'unknown', reason: 'READ_FAILED' } } } as Partial<Rc3Storyboard>)]);
+    renderWith(direction);
+    expect(screen.getByTestId('step3-storyboard-unchecked').textContent).toBe(t('rc3_step3_mark_unchecked'));
+    expect(screen.queryByTestId('step3-storyboard-mark')).toBeNull();
+  });
+
   it('marks nothing with the switch off, or for a current or unknown comparison', () => {
     show([storyboard({ step3Planning: changed } as Partial<Rc3Storyboard>)]);
     renderWith({ ...direction, step3Gate: overridden } as Rc3Direction);

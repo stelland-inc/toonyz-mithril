@@ -33,18 +33,39 @@ describe('E-04c step3 mark helpers', () => {
     expect(parseStep3DirectionMark({ status: 'STOP', override: { reason: REASON } })).toEqual({ ids: [], reason: REASON });
   });
 
-  it('reads only a changed comparison from the storyboard record', () => {
+  it('reads a changed comparison from the storyboard record', () => {
     expect(
       parseStep3PackageMark({ refused: null, directionPackage: { status: 'changed', changed: ['chr_1'], ids: ['C_HAYUN', 'x y', 'C_HAYUN'] } })
-    ).toEqual({ ids: ['C_HAYUN'] });
-    expect(parseStep3PackageMark({ directionPackage: { status: 'changed' } })).toEqual({ ids: [] });
+    ).toEqual({ kind: 'changed', ids: ['C_HAYUN'] });
+    expect(parseStep3PackageMark({ directionPackage: { status: 'changed' } })).toEqual({ kind: 'changed', ids: [] });
+  });
+
+  it('reads a fault as "could not check" (E04C-R-L1)', () => {
+    for (const reason of ['NOT_BUILT', 'READ_FAILED', 'UNREADABLE', 'MISSING', 'OTHER_PACKAGE']) {
+      expect(parseStep3PackageMark({ refused: null, directionPackage: { status: 'unknown', reason, ids: [] } })).toEqual({ kind: 'unchecked' });
+    }
+    for (const refused of ['read_failed', 'source_unavailable', 'PERSON_UNKNOWN', 'SCRIPT', 'PARAGRAPHS']) {
+      expect(parseStep3PackageMark({ refused, directionPackage: { status: 'unknown', reason: 'NO_PACKAGE' } })).toEqual({ kind: 'unchecked' });
+    }
+  });
+
+  it('shows nothing for a current comparison, an expected unknown, or anything that is not a record', () => {
     for (const value of [
       null,
       {},
       { directionPackage: null },
-      { directionPackage: { status: 'current', ids: ['C_HAYUN'] } },
-      { directionPackage: { status: 'unknown', reason: 'MISSING', ids: [] } },
       { directionPackage: 'changed' },
+      { directionPackage: { status: 'current', ids: ['C_HAYUN'] } },
+      { directionPackage: { status: 'unknown', reason: 'NOT_PLANNED' } },
+      { directionPackage: { status: 'unknown', reason: 'TOO_LARGE' } },
+      { directionPackage: { status: 'unknown', reason: 'INPUTS_CHANGED' } },
+      { directionPackage: { status: 'unknown' } },
+      { directionPackage: { status: 'unknown', reason: 7 } },
+      { directionPackage: { status: 'weird', reason: 'READ_FAILED' } },
+      { refused: 'OFF', directionPackage: { status: 'unknown', reason: 'NO_PACKAGE' } },
+      { refused: 'NOT_OPTED_IN', directionPackage: { status: 'unknown', reason: 'NO_PACKAGE' } },
+      { refused: 'PERSON_REFUSED', directionPackage: { status: 'unknown', reason: 'NO_PACKAGE' } },
+      { refused: null, directionPackage: { status: 'unknown', reason: 'NO_PACKAGE' } },
     ]) {
       expect(parseStep3PackageMark(value)).toBeNull();
     }
@@ -64,6 +85,7 @@ describe('E-04c step3 mark helpers', () => {
       'rc3_step3_mark_changed_title',
       'rc3_step3_mark_changed_hint',
       'rc3_step3_mark_changed_names',
+      'rc3_step3_mark_unchecked',
     ] as const;
     for (const key of keys) {
       const ko = translate(key, 'ko');

@@ -43,14 +43,23 @@ export function Step3DirectionMark({ step3Gate, nameOf }: { step3Gate: unknown; 
 
 /**
  * E-04c (E04B-D1 b, AC-R4): a storyboard made from approved character details that differ from the ones its direction
- * was planned with (`step3Planning.directionPackage.status` is `changed`). Shown only while the switch is on; a
- * storyboard whose comparison is `current` or `unknown` shows nothing.
+ * was planned with (`step3Planning.directionPackage.status` is `changed`); for a comparison that failed (a fault, not
+ * an expected state: `parseStep3PackageMark`), one quiet "could not check" line (E04C-R-L1). Shown only while the switch
+ * is on; `current` and the expected `unknown` states show nothing.
  */
 export function Step3StoryboardMark({ step3Planning, nameOf }: { step3Planning: unknown; nameOf: (id: string) => string }) {
   const { t } = useLanguage();
   const on = useRc3Config()?.step3Planning === true;
   const mark = on ? parseStep3PackageMark(step3Planning) : null;
   if (!mark) return null;
+  if (mark.kind === "unchecked") {
+    // E04C-R-L1: a fault while comparing (not an expected state): one quiet line, no alarm.
+    return (
+      <p role="status" data-testid="step3-storyboard-unchecked" className="text-sm text-ink-muted">
+        {t("rc3_step3_mark_unchecked")}
+      </p>
+    );
+  }
   const names = step3NamesOfIds(mark.ids, nameOf);
   return (
     <section

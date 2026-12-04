@@ -5790,6 +5790,7 @@ export const TRANSLATIONS = {
   rc3_step3_mark_changed_title: { ko: "연출 이후 인물이 바뀌었습니다", en: "Characters changed since Direction" },
   rc3_step3_mark_changed_hint: { ko: "이 스토리보드는 연출 때와 다른 승인된 인물 정보로 만들었습니다. 맞추려면 연출을 다시 만드세요.", en: "This storyboard used approved character details that differ from the ones its direction was planned with. Make the direction again to match them." },
   rc3_step3_mark_changed_names: { ko: "바뀐 인물: {names}", en: "Changed: {names}" },
+  rc3_step3_mark_unchecked: { ko: "연출과 인물 정보를 비교하지 못했습니다", en: "Could not check the characters against Direction" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
