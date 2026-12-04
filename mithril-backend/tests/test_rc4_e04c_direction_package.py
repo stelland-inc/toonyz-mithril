@@ -42,7 +42,7 @@ from tests.test_rc4_e04_planning import ON, package
 APP = Path(__file__).resolve().parents[1] / "app"
 SCRIPT = {"scenes": [w.E4_S1, w.E4_S2]}
 RUN = {"script": SCRIPT, "views": {"scriptDigest": "sd"}, "source": w.source()}
-DIRECTION_DOC = {"scriptDigest": "sd"}
+DIRECTION_DOC = {"scriptDigest": "sd"}  # a direction made with the planning switch off (no step3Planning)
 R = rc4_render_pins
 
 
@@ -77,8 +77,16 @@ def with_roles(built: dict, role: str) -> dict:
     return out
 
 
-def compare(stored, built, run=RUN, direction_doc=DIRECTION_DOC):
-    return R.compare_direction_package(stored, built, run, direction_doc)
+def planned_doc(stored, **over) -> dict:
+    """The direction document of a direction that planned from ``stored`` (E-04a's record: nothing refused, the
+    package's digest), made on script ``sd``."""
+    digest = stored.get("digest") if isinstance(stored, dict) and isinstance(stored.get("digest"), str) else "d0"
+    return {"scriptDigest": "sd", "step3Planning": {"refused": None, "packageDigest": digest}, **over}
+
+
+def compare(stored, built, run=RUN, direction_doc=None):
+    return R.compare_direction_package(stored, built, run, planned_doc(stored) if direction_doc is None
+                                       else direction_doc)
 
 
 def unknown(reason):
@@ -133,7 +141,7 @@ def test_other_inputs_compare_versions_only(what):
     """A beat edit, a text read again, another split, or E04B-S-I2 (the direction planned on a script other than the
     one it was made on): ``changed_records`` would compare different scripts or texts, so only versions are compared."""
     built = package()
-    run, direction_doc = copy.deepcopy(RUN), dict(DIRECTION_DOC)
+    run, made_on = copy.deepcopy(RUN), {}
     inputs = {"scriptDigest": "sd", "sourceKey": w.SOURCE_KEY, "paragraphSplit": rc3_script.PARAGRAPH_SPLIT_LINE}
     if what == "script":
         run["views"]["scriptDigest"] = "sd2"
@@ -142,16 +150,19 @@ def test_other_inputs_compare_versions_only(what):
     elif what == "split":
         run["source"] = {k: v for k, v in run["source"].items() if k != "paragraphSplit"}
     elif what == "direction_made_on":
-        direction_doc["scriptDigest"] = "sd0"
+        made_on = {"scriptDigest": "sd0"}
     stored = stored_doc(with_roles(built, "extra"), inputs=None if what == "no_inputs" else inputs)
     if what == "no_inputs":
         del stored["inputs"]
-    assert compare(stored, built, run, direction_doc) == unknown("INPUTS_CHANGED")
+    assert compare(stored, built, run, planned_doc(stored, **made_on)) == unknown("INPUTS_CHANGED")
     older = stored_doc(package("none"), inputs=inputs)
-    got = compare(older, built, run, direction_doc)
+    got = compare(older, built, run, planned_doc(older, **made_on))
     assert got["status"] == "changed" and got["changed"] == sorted(built["pins"]["records"])
     # Unchanged inputs and a direction with no script digest of its own (legacy): the whole package is compared.
-    assert compare(stored_doc(with_roles(built, "extra")), built, RUN, {})["status"] == "current"
+    legacy = stored_doc(with_roles(built, "extra"))
+    doc = planned_doc(legacy)
+    del doc["scriptDigest"]
+    assert compare(legacy, built, RUN, doc)["status"] == "current"
 
 
 @pytest.mark.parametrize("case", ["missing", "source_unavailable", "failed", "schema", "not_a_map", "no_digest",
@@ -229,14 +240,15 @@ async def test_the_read_is_of_the_directions_own_document_and_a_failed_read_is_u
         return stored_doc(built)
 
     monkeypatch.setattr(rc3_direction_step3, "get_package", get_package)
-    assert (await R.direction_package("p", "r", "d", built, RUN, DIRECTION_DOC))["status"] == "current"
+    doc = planned_doc(stored_doc(built))
+    assert (await R.direction_package("p", "r", "d", built, RUN, doc))["status"] == "current"
     assert asked == [("p", "r", "d")]
 
     async def boom(*_a):
         raise RuntimeError("read failed")
 
     monkeypatch.setattr(rc3_direction_step3, "get_package", boom)
-    assert await R.direction_package("p", "r", "d", built, RUN, DIRECTION_DOC) == unknown("READ_FAILED")
+    assert await R.direction_package("p", "r", "d", built, RUN, doc) == unknown("READ_FAILED")
 
 
 @pytest.mark.asyncio
@@ -265,16 +277,26 @@ async def test_get_package_reads_the_package_path(monkeypatch):
 # --- the storyboard job, end to end from E-03's stored package --------------------------------------------------------
 
 
-async def _direction_stored(env, monkeypatch, world):  # noqa: F811
-    """The document E-03's own direction job stores for the four E-04 scenes, in ``world``."""
-    _, job = await base.direction_requests(env, monkeypatch, "v4_records_on", world=world)
+async def _direction_stored(env, monkeypatch, world, *, on=ON):  # noqa: F811
+    """``(the document E-03's own direction job stores for the four E-04 scenes in world, the direction's own
+    step3Planning record)``: made with the planning switch on unless ``on=()`` (then the record is None)."""
+    _, job = await base.direction_requests(env, monkeypatch, "v4_records_on", world=world, on=on)
     [(_, _, _, doc)] = job.puts
-    return doc
+    planning = copy.deepcopy(env.runs.doc.get("step3Planning"))
+    env.runs.doc.pop("step3Planning", None)  # the next direction of the same test starts without it
+    return doc, planning
 
 
-def _storyboard(monkeypatch, stored, **kw):
+# A direction that planned from a package whose stored copy the test gives (or not).
+PLANNED = {"refused": None, "packageDigest": "d0"}
+
+
+def _storyboard(monkeypatch, stored, planning=None, **kw):
+    """The storyboard job against a direction whose own ``step3Planning`` record is ``planning`` (None: none)."""
     job = base.StoryboardJob(monkeypatch, {"records": True, "scenes": base.ALL_SCENES}, on=ON, **kw)
     job.stored = stored
+    if planning is not None:
+        job.runs.direction["step3Planning"] = copy.deepcopy(planning)
     return job
 
 
@@ -285,9 +307,10 @@ def _record(job):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("direction_world", "status"), [("main", "current"), ("none", "changed")])
 async def test_the_storyboard_compares_with_the_package_e03_stored(env, monkeypatch, direction_world, status):  # noqa: F811
-    stored = await _direction_stored(env, monkeypatch, direction_world)
+    stored, planning = await _direction_stored(env, monkeypatch, direction_world)
     assert stored["status"] == "STORED" and stored["inputs"]["scriptDigest"] == "sd"
-    job = _storyboard(monkeypatch, stored)
+    assert planning["refused"] is None and planning["packageDigest"] == stored["digest"]  # 03 planned from it
+    job = _storyboard(monkeypatch, stored, planning)
     assert (await job.run())["status"] == "completed"
     assert job.stored_reads == [(w.PROJECT_ID, "run-1", "dir-1")]
     got = _record(job)[R.DIRECTION_PACKAGE_FIELD]
@@ -301,10 +324,11 @@ async def test_the_storyboard_compares_with_the_package_e03_stored(env, monkeypa
 @pytest.mark.asyncio
 async def test_the_05_request_is_the_same_whatever_the_comparison_says(env, monkeypatch):  # noqa: F811
     sent = {}
-    for name, stored in (("current", await _direction_stored(env, monkeypatch, "main")),
-                         ("changed", await _direction_stored(env, monkeypatch, "none")), ("missing", None),
-                         ("garbage", {"schema": "x"})):
-        job = _storyboard(monkeypatch, stored)
+    for name, (stored, planning) in (("current", await _direction_stored(env, monkeypatch, "main")),
+                                     ("changed", await _direction_stored(env, monkeypatch, "none")),
+                                     ("missing", (None, PLANNED)), ("garbage", ({"schema": "x"}, PLANNED)),
+                                     ("not_planned", ({"schema": "x"}, None))):
+        job = _storyboard(monkeypatch, stored, planning)
         assert (await job.run())["status"] == "completed"
         sent[name] = base.hashes(job.sent)
         assert _record(job)[R.DIRECTION_PACKAGE_FIELD]["status"] == {
@@ -312,12 +336,12 @@ async def test_the_05_request_is_the_same_whatever_the_comparison_says(env, monk
         # The rest of the planning record is E-04a's, unchanged.
         assert set(_record(job)) == {"schema", "language", "refused", "packageDigest", "storyboard",
                                      R.DIRECTION_PACKAGE_FIELD}
-    assert sent["current"] == sent["changed"] == sent["missing"] == sent["garbage"]
+    assert sent["current"] == sent["changed"] == sent["missing"] == sent["garbage"] == sent["not_planned"]
 
 
 @pytest.mark.asyncio
 async def test_a_failed_read_of_the_stored_package_never_fails_the_storyboard(monkeypatch):
-    job = _storyboard(monkeypatch, None)
+    job = _storyboard(monkeypatch, None, PLANNED)
 
     async def boom(*_a):
         raise RuntimeError("read failed")
@@ -363,7 +387,7 @@ async def test_a_later_refusal_still_records_the_comparison(monkeypatch, case):
         async def unreadable(project_id):
             raise RuntimeError("identity read failed")
         kw["identity"] = unreadable
-    job = _storyboard(monkeypatch, None, **kw)
+    job = _storyboard(monkeypatch, None, PLANNED, **kw)
     if case == "build_failed":
         def broken(*_a, **_k):
             raise KeyError("x")
@@ -517,9 +541,10 @@ def test_more_counts_what_was_left_out_of_both_lists():
     assert len(got["changed"]) == len(got["ids"]) == 100 and got["more"] == 50 + 20
 
 
-def test_a_direction_document_that_is_not_a_map_is_not_a_script_it_was_made_on():
+def test_a_direction_document_that_is_not_a_map_did_not_plan():
     built = package()
-    assert compare(stored_doc(with_roles(built, "extra")), built, RUN, None)["status"] == "current"
+    assert R.compare_direction_package(stored_doc(built), built, RUN, None) == unknown("NOT_PLANNED")
+    assert R.compare_direction_package(stored_doc(built), built, RUN, ["x"]) == unknown("NOT_PLANNED")
 
 
 def test_what_cannot_be_compared_or_read_is_logged_with_its_cause(monkeypatch, caplog):
@@ -539,7 +564,7 @@ def test_what_cannot_be_compared_or_read_is_logged_with_its_cause(monkeypatch, c
 
     monkeypatch.setattr(rc3_direction_step3, "get_package", boom)
     with caplog.at_level(logging.WARNING, logger=R.logger.name):
-        asyncio.run(R.direction_package("p", "r", "dir-9", built, RUN, DIRECTION_DOC))
+        asyncio.run(R.direction_package("p", "r", "dir-9", built, RUN, planned_doc(stored_doc(built))))
     [record] = [r for r in caplog.records if "dir-9" in r.getMessage()]
     assert record.getMessage() == "[RC4-PINS] the stored Step 3 package of direction dir-9 could not be read"
     assert record.exc_info and str(record.exc_info[1]) == "read failed"
@@ -556,11 +581,75 @@ async def test_a_changed_direction_is_logged_and_a_current_one_is_not(env, monke
                                                                      direction_world, logged):
     import logging
 
-    stored = await _direction_stored(env, monkeypatch, direction_world)
-    job = _storyboard(monkeypatch, stored)
+    stored, planning = await _direction_stored(env, monkeypatch, direction_world)
+    job = _storyboard(monkeypatch, stored, planning)
     with caplog.at_level(logging.WARNING, logger=storyboard_handler.logger.name):
         assert (await job.run())["status"] == "completed"
     changed = _record(job)[R.DIRECTION_PACKAGE_FIELD]["changed"]
     lines = [r.getMessage() for r in caplog.records if "changed since direction" in r.getMessage()]
     assert lines == ([f"[RC3-STORYBOARD] sb-1: {len(changed)} Step 3 record(s) changed since direction dir-1 was "
                       "planned; recorded, not refused"] if logged else [])
+
+
+
+# --- fix pass E04C-R-M1: only a direction that planned from the stored package is compared ---------------------------
+
+
+@pytest.mark.asyncio
+async def test_r4a_a_direction_made_with_the_planning_switch_off_is_not_planned(env, monkeypatch):  # noqa: F811
+    """The reviewer's probe R4a as a test: E-03 stores its package whatever the planning switch says, but a direction
+    made while the switch was off sent 03 nothing of it (the off-baseline request) and has no step3Planning record.
+    The storyboard, made after the switch is turned on, must not call it current: unknown, NOT_PLANNED, and the
+    stored package is not read."""
+    sent, job = await base.direction_requests(env, monkeypatch, "v4_records_on")  # planning off, records on
+    assert sent == base.recorded()["cases"]["v4_records_on"]
+    [(_, _, _, stored)] = job.puts
+    assert stored["status"] == "STORED" and "step3Planning" not in env.runs.doc
+    sb = _storyboard(monkeypatch, stored, planning=None)
+    assert (await sb.run())["status"] == "completed"
+    assert _record(sb)[R.DIRECTION_PACKAGE_FIELD] == unknown("NOT_PLANNED") and sb.stored_reads == []
+
+
+@pytest.mark.asyncio
+async def test_a_direction_whose_planning_reads_were_refused_is_not_planned(env, monkeypatch):  # noqa: F811
+    """With the switch on, a direction whose planning reads failed (BUILD_FAILED) still has its package stored and
+    its digest recorded, but sent 03 nothing of it: unknown, NOT_PLANNED, nothing read."""
+    from app.core import rc3_step3_planning as P
+
+    def broken(*_a, **_k):
+        raise KeyError("x")
+
+    with pytest.MonkeyPatch.context() as only_here:  # the direction's planning reads fail; the storyboard's do not
+        only_here.setattr(P, "direction_block", broken)
+        stored, planning = await _direction_stored(env, monkeypatch, "main")
+    assert planning["refused"] == "BUILD_FAILED" and planning["packageDigest"] == stored["digest"]
+    sb = _storyboard(monkeypatch, stored, planning)
+    assert (await sb.run())["status"] == "completed"
+    assert _record(sb)[R.DIRECTION_PACKAGE_FIELD] == unknown("NOT_PLANNED") and sb.stored_reads == []
+
+
+@pytest.mark.parametrize("planning", [None, {}, {"refused": "NO_PACKAGE", "packageDigest": None},
+                                      {"refused": "BUILD_FAILED", "packageDigest": "D"},
+                                      {"refused": None, "packageDigest": None}, {"refused": None, "packageDigest": ""},
+                                      {"refused": None, "packageDigest": 7}, "planned"])
+def test_only_a_record_that_refused_nothing_and_names_a_digest_is_planning(planning):
+    built = package()
+    stored = stored_doc(built)
+    doc = {"scriptDigest": "sd", **({} if planning is None else {"step3Planning": planning})}
+    assert compare(stored, built, RUN, doc) == unknown("NOT_PLANNED")
+    assert compare(stored, built, RUN, planned_doc(stored))["status"] == "current"
+
+
+def test_a_stored_package_other_than_the_one_the_direction_planned_from_is_not_compared():
+    """An earlier attempt's package left behind (a retried direction whose second write failed), or any stored package
+    whose digest is not the one 03 recorded: unknown, OTHER_PACKAGE, never current or changed."""
+    built, older = package(), package("none")
+    for stored in (stored_doc(built), stored_doc(older), stored_doc(older, status="TOO_LARGE")):
+        doc = {"scriptDigest": "sd", "step3Planning": {"refused": None, "packageDigest": "another"}}
+        assert compare(stored, built, RUN, doc) == unknown("OTHER_PACKAGE")
+
+
+def test_a_direction_that_planned_but_has_nothing_stored_is_missing():
+    built = package()
+    assert compare(None, built, RUN, planned_doc(None)) == unknown("MISSING")
+    assert compare(None, built, RUN, DIRECTION_DOC) == unknown("NOT_PLANNED")

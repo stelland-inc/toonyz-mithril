@@ -24,8 +24,11 @@ pinned) and one crop cache document per pinned crop. Part of the activation chec
 **The storyboard against its direction (E-04c, E04B-D1 option b, AC-R4).** The storyboard (05) builds its package here
 (``package_for``) when it plans; ``direction_package`` then reads the package its direction stored (E-03,
 ``rc3_direction_step3``) and says whether the two were built from the same approved records: ``current``, ``changed``
-(the record keys, and the script IDs that stand for them), or ``unknown`` with why. ``current`` is said only on proof:
-the same digest, or ``changed_records`` finding nothing between the stored package (whole, its digest checked) and the
+(the record keys, and the script IDs that stand for them), or ``unknown`` with why. Only a direction that planned from
+the package compares at all (E04C-R-M1): its own ``step3Planning`` record must say nothing was refused and name the
+digest of the package it planned from; otherwise (made while the planning switch was off, or its planning reads were
+refused) it is ``unknown`` / ``NOT_PLANNED`` and nothing is read. The stored package must then be that very package
+(else ``OTHER_PACKAGE``). ``current`` is said only on proof: the same digest, or ``changed_records`` finding nothing between the stored package (whole, its digest checked) and the
 one built now from the same script, text and split. A package too large to store whole, or one built from other inputs
 (a beat edit, a text read again, or the direction worker planning on a script other than the one the direction was
 made on: E04B-S-I2), is compared by its pinned versions only: a version that differs is ``changed``, none is
@@ -104,7 +107,9 @@ DIRECTION_PACKAGE_FIELD = "directionPackage"
 CURRENT, CHANGED, UNKNOWN = "current", "changed", "unknown"
 # Why it is ``unknown``.
 NO_PACKAGE = "NO_PACKAGE"  # no package was built now: nothing was compared, the stored one was not read
-MISSING = "MISSING"  # the direction stored no package (E-03 closed then, the person refused, or its write failed)
+NOT_PLANNED = "NOT_PLANNED"  # the direction did not plan from a package (switch off then, or refused): not read
+MISSING = "MISSING"  # the direction planned from a package, but none is stored (its write failed)
+OTHER_PACKAGE = "OTHER_PACKAGE"  # the stored package is not the one the direction says it planned from
 NOT_BUILT = "NOT_BUILT"  # the direction stored why it built none (its source was unavailable, or the build failed)
 UNREADABLE = "UNREADABLE"  # the stored document is not as E-03 writes it
 TOO_LARGE = "TOO_LARGE"  # stored without its body, and every pinned version is the same: what else changed is not known
@@ -142,6 +147,17 @@ def _ids_of(packages: list[dict[str, Any]], keys: list[str]) -> list[str]:
             if isinstance(item, dict) and item.get("recordKey") in wanted]
 
 
+def _planned_digest(direction_doc: Any) -> str | None:
+    """E04C-R-M1: the digest of the package the direction planned from, by its own ``step3Planning`` record (E-04a:
+    written only while the planning switch is on), or None when it planned from none: no record (made with the switch
+    off), a refusal (``refused`` set: nothing was sent), or no digest."""
+    planning = direction_doc.get("step3Planning") if isinstance(direction_doc, dict) else None
+    if not isinstance(planning, dict) or planning.get("refused") is not None:
+        return None
+    digest = planning.get("packageDigest")
+    return digest if isinstance(digest, str) and digest else None
+
+
 def _same_inputs(stored: dict[str, Any], run: dict[str, Any], direction_doc: Any) -> bool:
     """Whether the stored package was built from the script, text and split the storyboard's package is built from now,
     and on the script the direction was made on (E04B-S-I2: the direction worker reads the run again)."""
@@ -149,7 +165,7 @@ def _same_inputs(stored: dict[str, Any], run: dict[str, Any], direction_doc: Any
     if not isinstance(inputs, dict):
         return False
     script_digest = (run.get("views") or {}).get("scriptDigest")
-    made_on = direction_doc.get("scriptDigest") if isinstance(direction_doc, dict) else None
+    made_on = direction_doc.get("scriptDigest")  # a map: only a direction that planned is compared (_planned_digest)
     return (inputs.get("scriptDigest") == script_digest
             and (made_on is None or made_on == inputs.get("scriptDigest"))
             and inputs.get("sourceKey") == (run.get("source") or {}).get("s3Key")
@@ -161,6 +177,9 @@ def compare_direction_package(stored: Any, built: dict[str, Any], run: dict[str,
     """The storyboard's ``directionPackage`` for the document its direction stored (``stored``, None when there is none)
     and the package built now. Pure; never raises (anything it cannot read is ``unknown``)."""
     try:
+        planned = _planned_digest(direction_doc)
+        if planned is None:
+            return _direction_record(UNKNOWN, reason=NOT_PLANNED)
         if stored is None:
             return _direction_record(UNKNOWN, reason=MISSING)
         if not isinstance(stored, dict) or stored.get("schema") not in _SCHEMAS:
@@ -170,6 +189,8 @@ def compare_direction_package(stored: Any, built: dict[str, Any], run: dict[str,
         versions = _versions(stored.get("versions"))
         if not isinstance(stored.get("digest"), str) or versions is None:
             return _direction_record(UNKNOWN, reason=UNREADABLE)
+        if stored["digest"] != planned:
+            return _direction_record(UNKNOWN, reason=OTHER_PACKAGE)
         if stored["digest"] == built["digest"]:
             return _direction_record(CURRENT)
         same_inputs = _same_inputs(stored, run, direction_doc)
@@ -195,7 +216,10 @@ def compare_direction_package(stored: Any, built: dict[str, Any], run: dict[str,
 async def direction_package(project_id: str, run_id: str, direction_id: str, built: dict[str, Any],
                             run: dict[str, Any], direction_doc: Any) -> dict[str, Any]:
     """E-04c: whether the direction the storyboard draws from was planned from the records of ``built`` (the package
-    the storyboard built now). Reads the direction's stored package once. Never raises."""
+    the storyboard built now). Reads the direction's stored package once, and only when the direction planned from a
+    package (E04C-R-M1). Never raises."""
+    if _planned_digest(direction_doc) is None:
+        return _direction_record(UNKNOWN, reason=NOT_PLANNED)
     try:
         stored = await rc3_direction_step3.get_package(project_id, run_id, direction_id)
     except Exception:  # noqa: BLE001 - not known: never current, never a failed storyboard
