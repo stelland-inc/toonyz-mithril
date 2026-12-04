@@ -304,7 +304,7 @@ async def test_calls_recorded_with_s3_keys_for_01_and_02(env):
     ]
     assert all(c["status"] == "ok" for c in calls)
     # Merge #1057: story v8 (sandbox wording), script v7 (sandbox wording + RC3-02 purpose block).
-    assert [c["promptVersion"] for c in calls] == ["v8", "v7"]
+    assert [c["promptVersion"] for c in calls] == ["v8", "v8"]  # 02 bumped to v8 in f9f1f3f6e
     assert calls[0]["usage"] == {
         "inputTokens": 10,
         "outputTokens": 20,
@@ -677,16 +677,7 @@ def _script_with_written_line():
 
 
 @pytest.mark.asyncio
-async def test_scene_text_gate_off_writes_nothing(env, monkeypatch):
-    monkeypatch.setattr(handler.settings, "rc3_scene_text_enabled", False)
-    await _run(env, [story_reply(), _script_with_written_line()])
-
-    assert "sceneText" not in env.runs.doc
-
-
-@pytest.mark.asyncio
 async def test_scene_text_gate_on_writes_auto_entries(env, monkeypatch):
-    monkeypatch.setattr(handler.settings, "rc3_scene_text_enabled", True)
     await _run(env, [story_reply(), _script_with_written_line()])
 
     entries = env.runs.doc["sceneText"]
@@ -696,7 +687,6 @@ async def test_scene_text_gate_on_writes_auto_entries(env, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_scene_text_gate_on_without_lines_writes_empty_list(env, monkeypatch):
-    monkeypatch.setattr(handler.settings, "rc3_scene_text_enabled", True)
     await _run(env, [story_reply(), script_reply()])
 
     assert env.runs.doc["sceneText"] == []

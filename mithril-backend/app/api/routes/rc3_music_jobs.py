@@ -1,7 +1,6 @@
 """RC3 music job API endpoints (#1044).
 
-Additive test lane behind the RC3 kill-switch and, on top of it, the ``rc3_music_enabled`` gate:
-with it off a submit is refused. The result is the track doc
+Behind the RC3 kill-switch. The result is the track doc
 `.../videoPlans/{planId}/musicTracks/{jobId}`, which the frontend reads through Firestore.
 """
 
@@ -10,8 +9,8 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_access
 from app.api.rc3_spend import enforce_spend
-from app.config import get_settings
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -53,14 +52,12 @@ async def submit_rc3_music_job(
     user: AuthenticatedUser,
 ) -> JobSubmitResponse:
     """Submit one RC3 music track for a plan's timeline."""
-    if not get_settings().rc3_music_enabled:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="invalid_request: RC3 music is not enabled"
-        )
     logger.info(
         f"[RC3-MUSIC-API] Received job for project: {request.project_id}, "
         f"plan: {request.plan_id}, length: {request.length_sec}, user: {user.uid}"
     )
+
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
 
     await enforce_spend(user.uid, "rc3_music")
 

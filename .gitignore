@@ -99,3 +99,10 @@ outputs
 *_probe/
 pattern_sequence_ab/
 /results.json
+
+# RC3 eval (#1073): run output, and cases without client consent
+mithril-backend/.rc3_eval/
+eval/data/rc3-private/
+
+# RC3 corrections (#1072): collected corrections, labels and reports
+mithril-backend/.rc3_corrections/

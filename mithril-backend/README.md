@@ -2,6 +2,31 @@
 
 Async job orchestrator for video generation pipeline.
 
+## Running the tests
+
+The dev extras (`pip install -e ".[dev]"`) include pytest-asyncio and pytest-xdist.
+
+- **The whole suite** (the full regression at the end of a phase, once per seed 0, 1 and 12345) is two runs. Together they run every test:
+  - everything but the slow tests, on four workers:
+
+    ```
+    PYTHONHASHSEED=0 python -m pytest tests -n 4 --dist loadfile -p no:cacheprovider -m "not slow"
+    ```
+
+  - the slow tests (`@pytest.mark.slow`: real timeouts, real concurrency), on their own in one process. CPU from other workers breaks what they measure, so they never share a run with the workers (decision X-B2):
+
+    ```
+    PYTHONHASHSEED=0 python -m pytest tests -p no:cacheprovider -m slow
+    ```
+
+  - Always set `PYTHONHASHSEED` with `-n`: every worker must collect the same test IDs.
+  - `--dist loadfile` runs each file whole and in order on one worker.
+  - Use at most four workers, and only one heavy run per machine at a time (testing policy, section D).
+  - Without `-n 4` the suite runs in one process. That gives the same results, about 2.6× slower.
+- **Tests of the modules you changed, and undo/mutation runs:** one process, without `-n`. Starting workers costs more than it saves on a few files.
+- **Emulator tests** (`FIRESTORE_EMULATOR_HOST`) **and tests that depend on timing:** one process.
+- **Changes to `tests/conftest.py`:** pytest loads it for CI's prompt-guard job too, which installs only `pytest pydantic jsonschema`. Check that job with those packages alone.
+
 ## Text LLM providers (per-stage, config-only)
 
 Five text stages resolve their LLM provider and model from settings — no UI, no

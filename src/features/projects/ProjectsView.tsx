@@ -125,6 +125,8 @@ export type ProjectsViewModel = {
   onClearSelection: () => void;
   onDeleteSelected: () => void;
   bulkDeleting: boolean;
+  /** Project deletion is unavailable for now (D-4): the bulk Delete is shown disabled, with the reason. */
+  deleteUnavailable?: boolean;
 
   onNewProject: () => void;
   itemProps: (project: ProjectMetadata) => ProjectItemProps;
@@ -415,10 +417,17 @@ function SearchView({ model: m }: { model: ProjectsViewModel }) {
                       {t('mithril_projects_clear_selection')}
                     </Button>
                   )}
-                  <Button variant="danger" size="sm" onClick={m.onDeleteSelected} disabled={m.selectedCount === 0 || m.bulkDeleting}>
-                    <Trash2 />
-                    {m.bulkDeleting ? t('mithril_projects_deleting') : t('mithril_projects_delete_selected')}
-                  </Button>
+                  {m.deleteUnavailable ? (
+                    <Button variant="danger" size="sm" disabled title={t('mithril_projects_delete_unavailable')}>
+                      <Trash2 />
+                      {t('mithril_projects_delete_unavailable_short')}
+                    </Button>
+                  ) : (
+                    <Button variant="danger" size="sm" onClick={m.onDeleteSelected} disabled={m.selectedCount === 0 || m.bulkDeleting}>
+                      <Trash2 />
+                      {m.bulkDeleting ? t('mithril_projects_deleting') : t('mithril_projects_delete_selected')}
+                    </Button>
+                  )}
                   <Button variant="secondary" size="sm" onClick={m.onToggleSelectMode}>
                     {t('mithril_projects_select_done')}
                   </Button>

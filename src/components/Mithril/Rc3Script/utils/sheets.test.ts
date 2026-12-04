@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { BackgroundDocument, IdConverterEntity, PropDocument, Rc3SheetDraw } from '../../services/firestore/types';
-import { buildRc3SheetRows, glossaryGaps, scriptRefs } from './sheets';
+import fs from 'fs';
+import path from 'path';
+import { buildRc3SheetRows, glossaryFactsOf, glossaryGaps, keywordsToShow, KEYWORDS_SHOWN, scriptRefs } from './sheets';
 
 const script = {
   scenes: [
@@ -566,5 +568,132 @@ describe('glossaryGaps (#1013)', () => {
       backgrounds: [],
     });
     expect(rows.every((r) => r.inGlossary)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Step 3 M1-8 (S3-103 part a): the glossary facts a card shows, and the keywords it shows.
+
+const STORED = path.join(process.cwd(), 'mithril-backend/tests/fixtures/rc3_source_checks');
+const storedRun = (file: string) => JSON.parse(fs.readFileSync(path.join(STORED, file), 'utf8'));
+
+describe('M1-8 glossaryFactsOf', () => {
+  const glossary = [
+    {
+      name: 'Mina', type: 'CHARACTER', role: 'main',
+      variants: [
+        { id: 'C_MINA_PRESENT', description: '', tags: ['umbrella'], ageCategory: 'young_adult' },
+        { id: 'C_MINA_CHILD', description: '', tags: [], ageCategory: 'pre_teen' },
+      ],
+    },
+    { name: 'Jun', type: 'CHARACTER', role: 'boss', variants: [{ id: 'C_JUN', description: '', tags: [], ageCategory: 'ancient' }] },
+    { name: 'Ghost', type: 'CHARACTER', variants: [{ id: 'C_GHOST', description: '', tags: [] }] },
+    { name: 'Phone', type: 'ITEM', role: 'extra', variants: [{ id: 'I_PHONE', description: '', tags: ['black'], ageCategory: 'elderly' }] },
+    { name: 'Cafe', type: 'LOCATION', variants: [{ id: 'L_CAFE', description: '', tags: [] }] },
+    // A second record listing an ID: the first record wins, as for the card's name.
+    { name: 'Other Mina', type: 'CHARACTER', role: 'extra', variants: [{ id: 'C_MINA_CHILD', description: '', tags: ['x'], ageCategory: 'elderly' }] },
+  ] as unknown as IdConverterEntity[];
+
+  it('gives role and age only for a character card of a CHARACTER record', () => {
+    expect(glossaryFactsOf(glossary, 'character', 'C_MINA_PRESENT')).toEqual({ role: 'main', ageCategory: 'young_adult', tags: ['umbrella'], name: 'Mina' });
+    expect(glossaryFactsOf(glossary, 'item', 'I_PHONE')).toEqual({ role: null, ageCategory: null, tags: ['black'], name: 'Phone' });
+    // An item card of a CHARACTER record (an actor the glossary types as a person): no role, no age.
+    expect(glossaryFactsOf(glossary, 'item', 'C_MINA_PRESENT')).toEqual({ role: null, ageCategory: null, tags: ['umbrella'], name: 'Mina' });
+  });
+
+  it('drops values that are not one of the known ones, and is null when nothing is left', () => {
+    expect(glossaryFactsOf(glossary, 'character', 'C_JUN')).toBeNull();
+    expect(glossaryFactsOf(glossary, 'character', 'C_GHOST')).toBeNull();
+    expect(glossaryFactsOf(glossary, 'background', 'L_CAFE')).toBeNull();
+  });
+
+  it('takes the first record that lists the ID, the one whose name the card shows', () => {
+    expect(glossaryFactsOf(glossary, 'character', 'C_MINA_CHILD')).toEqual({ role: 'main', ageCategory: 'pre_teen', tags: [], name: 'Mina' });
+  });
+
+  it('is null with no glossary, an empty one, or an ID it does not list', () => {
+    expect(glossaryFactsOf(null, 'character', 'C_MINA_PRESENT')).toBeNull();
+    expect(glossaryFactsOf([], 'character', 'C_MINA_PRESENT')).toBeNull();
+    expect(glossaryFactsOf(glossary, 'character', 'C_NOBODY')).toBeNull();
+  });
+
+  it('on the three stored glossaries: the expected role and age per card, from the record whose name the card shows', () => {
+    const expected: Record<string, Record<string, [string | null, string | null] | null>> = {
+      'sabangsin_paid_check.json': {
+        C_NARIN_CHILD: ['main', 'pre_teen'], C_NARIN_PRESENT: ['main', 'young_adult'], C_EUNHO_CHILD: ['main', 'pre_teen'],
+        C_EUNHO_PRESENT: ['main', 'young_adult'], C_BOYS_BROTHER_CHILD: ['extra', 'pre_teen'],
+        L_NARIN_STUDIO_APARTMENT: null, L_DREAM_OUTDOORS: null, I_NARIN_CELLPHONE: null,
+      },
+      'sabangsin_runtime_444b36b9.json': {
+        C_NARIN_PRETEEN: ['main', 'pre_teen'], C_NARIN_PRESENT: ['main', 'young_adult'], C_BAEK_EUNHO_PRETEEN: ['main', 'pre_teen'],
+        C_BAEK_EUNHO_PRESENT: ['main', 'young_adult'], I_NARIN_CELLPHONE: null,
+      },
+      'rain_station_trailer_paid_check.json': {
+        C_SEOYOON_PRESENT: ['main', null], C_MINJAE_PRESENT: ['main', 'teenager'],
+        C_MINJAE_FATHER_PRESENT: ['supporting', 'young_adult'], I_PAPER_NOTE: null,
+      },
+    };
+    for (const [file, cards] of Object.entries(expected)) {
+      const run = storedRun(file);
+      const rows = buildRc3SheetRows({
+        script: run.script, storyPack: run.storyPack, glossary: run.glossary, props: [], backgrounds: [], allStoryCharacters: true,
+      });
+      for (const [id, want] of Object.entries(cards)) {
+        const row = rows.find((r) => r.id === id);
+        expect(row, `${file} ${id}`).toBeTruthy();
+        const facts = glossaryFactsOf(run.glossary, row!.kind, id);
+        expect(facts ? [facts.role, facts.ageCategory] : null, `${file} ${id}`).toEqual(want);
+        if (facts) expect(facts.name, `${file} ${id}`).toBe(row!.label);
+        // No stored glossary has keywords.
+        expect(facts?.tags ?? [], `${file} ${id}`).toEqual([]);
+      }
+    }
+  });
+});
+
+describe('M1-8 keywordsToShow (OQ-4, K-3)', () => {
+  it('trims, drops empty values, and keeps the order', () => {
+    expect(keywordsToShow(['  umbrella ', '', '   ', 'student'], [])).toEqual({ shown: ['umbrella', 'student'], more: 0 });
+  });
+
+  it('keeps 20 characters and leaves 21 out, never cut short; Korean counts one per syllable', () => {
+    const twenty = 'a'.repeat(20);
+    expect(keywordsToShow([twenty, 'b'.repeat(21)], [])).toEqual({ shown: [twenty], more: 0 });
+    const hangul20 = '가'.repeat(20);
+    expect(keywordsToShow([hangul20, '나'.repeat(21)], [])).toEqual({ shown: [hangul20], more: 0 });
+    expect(keywordsToShow(['  ' + twenty + '  '], []).shown).toEqual([twenty]);
+  });
+
+  it('drops ID-like values', () => {
+    expect(keywordsToShow(['C_NARIN', 'I_PHONE_2', 'L_CAFE', 'NARIN', 'c_narin', 'umbrella'], [])).toEqual({
+      shown: ['NARIN', 'c_narin', 'umbrella'],
+      more: 0,
+    });
+  });
+
+  it('drops the name and the version word, ignoring spaces, in either language', () => {
+    const exclude = ['나린', '나린 (어린 시절)', '어린 시절', 'child'];
+    expect(keywordsToShow(['나 린', '나린', '어린시절', '어린 시절', 'child', ' c hild', '우산'], exclude)).toEqual({ shown: ['우산'], more: 0 });
+  });
+
+  it('drops repeats after trimming', () => {
+    expect(keywordsToShow(['umbrella', ' umbrella', 'umbrella '], [])).toEqual({ shown: ['umbrella'], more: 0 });
+  });
+
+  it('shows 6 and counts the rest; dropped values are not counted', () => {
+    const seven = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7'];
+    expect(KEYWORDS_SHOWN).toBe(6);
+    expect(keywordsToShow(seven, [])).toEqual({ shown: seven.slice(0, 6), more: 1 });
+    expect(keywordsToShow([...seven, 'C_X', 'x'.repeat(21), '', 'a1'], [])).toEqual({ shown: seven.slice(0, 6), more: 1 });
+    expect(keywordsToShow(['a1', 'a2'], [])).toEqual({ shown: ['a1', 'a2'], more: 0 });
+  });
+
+  it('applies the steps in order: a long ID-like value is left out as long, a repeat of a dropped value stays dropped', () => {
+    expect(keywordsToShow(['C_' + 'X'.repeat(30), 'C_X', 'C_X'], [])).toEqual({ shown: [], more: 0 });
+    expect(keywordsToShow(['Mina', ' Mina '], ['Mina'])).toEqual({ shown: [], more: 0 });
+  });
+
+  it('ignores values that are not text', () => {
+    expect(keywordsToShow([1, null, { a: 1 }, 'ok'] as unknown[], [])).toEqual({ shown: ['ok'], more: 0 });
   });
 });

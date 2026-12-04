@@ -5,6 +5,7 @@ import { BookA, Languages, RefreshCw, Trash2 } from "lucide-react";
 import { Button, IconButton, Input, NativeSelect, cn } from "@/ui";
 import { Disclosure, FormActions, StatusPill, UnsavedNote, type StatusTone } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { step3LanguageName } from "../utils/step3Names";
 import { interpolate } from "@/lib/i18n";
 import { callVoiceBible, VoiceBibleError, type LexiconTerm, type VoiceBibleAction } from "@/lib/rc3/rc3VoiceBible";
 import { subscribeToRc3Lexicon, type Rc3Lexicon } from "../../services/firestore/rc3VoiceBible";
@@ -161,7 +162,8 @@ export function PronunciationPanel({
                     >
                       {LANGUAGES.map((lang) => (
                         <option key={lang} value={lang}>
-                          {lang}
+                          {/* Step 3 raw-ID follow-up (I4): the language by name; the value is unchanged. */}
+                          {step3LanguageName(t, lang)}
                         </option>
                       ))}
                     </NativeSelect>

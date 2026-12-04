@@ -71,10 +71,22 @@ vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }));
 const listProjects = vi.fn();
 const deleteProject = vi.fn();
 const copyProject = vi.fn();
+const finalizeProjectCopy = vi.fn();
+const markProjectCopyFailed = vi.fn();
+const { ProjectCopyIncompleteError } = vi.hoisted(() => ({
+  ProjectCopyIncompleteError: class ProjectCopyIncompleteError extends Error {
+    constructor(readonly copyProjectId: string) {
+      super(`incomplete ${copyProjectId}`);
+    }
+  },
+}));
 vi.mock('../services/firestore', () => ({
   listProjects: (...a: unknown[]) => listProjects(...a),
   deleteProject: (...a: unknown[]) => deleteProject(...a),
   copyProject: (...a: unknown[]) => copyProject(...a),
+  finalizeProjectCopy: (...a: unknown[]) => finalizeProjectCopy(...a),
+  markProjectCopyFailed: (...a: unknown[]) => markProjectCopyFailed(...a),
+  ProjectCopyIncompleteError,
 }));
 
 const clearAllProjectFiles = vi.fn();
@@ -208,7 +220,13 @@ beforeEach(() => {
   deleteProject.mockResolvedValue(undefined);
   clearAllProjectFiles.mockResolvedValue(undefined);
   copyAllProjectFiles.mockResolvedValue(undefined);
-  copyProject.mockImplementation(async (_src: string, name: string) => project({ id: 'p9', name, projectType: 'text-to-video' }));
+  copyProject.mockImplementation(async (_src: string, name: string) =>
+    project({ id: 'p9', name, projectType: 'text-to-video', copyStatus: 'copying' }),
+  );
+  finalizeProjectCopy.mockImplementation(async (id: string) =>
+    project({ id, name: 'Copied', projectType: 'text-to-video', copyStatus: 'ready' }),
+  );
+  markProjectCopyFailed.mockResolvedValue(undefined);
 });
 afterEach(() => {
   cleanup();
@@ -376,44 +394,54 @@ describe('ProjectListPage — navigation', () => {
   });
 });
 
-describe('ProjectListPage — delete', () => {
-  it('asks first, clears files, then deletes the project', async () => {
+// Project deletion is unavailable for now (owner decision D-4, src/lib/projectDeletion.ts): the Sandbox rules refuse
+// a client delete of a project document, so nothing may be removed first.
+describe('ProjectListPage — delete is unavailable', () => {
+  it('shows Delete as paused in the menu, opens no dialog and removes nothing', async () => {
     renderPage();
     await ui.loaded();
-    await ui.action('Novel One', 'delete');
+    await ui.openMenu('Novel One');
+    const paused = await screen.findByRole('menuitem', { name: t('mithril_projects_delete_unavailable_short') });
+    expect(paused.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.queryByRole('menuitem', { name: t('mithril_projects_action_delete') })).toBeNull();
+    fireEvent.click(paused);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(clearAllProjectFiles).not.toHaveBeenCalled();
     expect(deleteProject).not.toHaveBeenCalled();
-    await ui.confirmDelete();
-    await waitFor(() => expect(deleteProject).toHaveBeenCalledWith('p1', { id: 'u1', role: 'user' }));
-    expect(clearAllProjectFiles).toHaveBeenCalledWith('p1');
-    expect(clearAllProjectFiles.mock.invocationCallOrder[0]).toBeLessThan(deleteProject.mock.invocationCallOrder[0]);
-    await waitFor(() => expect(ui.shown('Novel One')).toBe(false));
-    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'success' }));
-  });
-
-  it('still deletes the project when clearing files fails', async () => {
-    clearAllProjectFiles.mockRejectedValueOnce(new Error('s3'));
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    renderPage();
-    await ui.loaded();
-    await ui.action('Novel One', 'delete');
-    await ui.confirmDelete();
-    await waitFor(() => expect(deleteProject).toHaveBeenCalledWith('p1', { id: 'u1', role: 'user' }));
-  });
-
-  it('keeps the project and reports when the delete fails', async () => {
-    deleteProject.mockRejectedValueOnce(new Error('denied'));
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    renderPage();
-    await ui.loaded();
-    await ui.action('Novel One', 'delete');
-    await ui.confirmDelete();
-    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' })));
     expect(ui.shown('Novel One')).toBe(true);
+  });
+
+  it('shows Delete as paused in the grid view too', async () => {
+    renderPage();
+    await ui.loaded();
+    ui.view('grid');
+    await waitFor(() => expect(ui.isView('grid')).toBe(true));
+    await ui.openMenu('Novel One');
+    const paused = await screen.findByRole('menuitem', { name: t('mithril_projects_delete_unavailable_short') });
+    expect(paused.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.queryByRole('menuitem', { name: t('mithril_projects_action_delete') })).toBeNull();
+  });
+
+  it('shows the bulk Delete as paused and disabled, with the reason', async () => {
+    renderPage();
+    await ui.loaded();
+    ui.selectMode();
+    ui.check('Novel One');
+    const bulk = await within(ui.library()).findByRole('button', { name: t('mithril_projects_delete_unavailable_short') });
+    expect((bulk as HTMLButtonElement).disabled).toBe(true);
+    expect(bulk.getAttribute('title')).toBe(t('mithril_projects_delete_unavailable'));
+    expect(within(ui.library()).queryByRole('button', { name: t('mithril_projects_delete_selected') })).toBeNull();
+    fireEvent.click(bulk);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(clearAllProjectFiles).not.toHaveBeenCalled();
+    expect(deleteProject).not.toHaveBeenCalled();
   });
 });
 
 describe('ProjectListPage — copy', () => {
-  it('copies the document, then the files, and puts the copy first', async () => {
+  const source = () => FIXTURES[0];
+
+  it('copies the documents, then the files, then finishes the copy, and lists it first', async () => {
     renderPage();
     await ui.loaded();
     await ui.action('Novel One', 'copy');
@@ -421,44 +449,89 @@ describe('ProjectListPage — copy', () => {
     await screen.findAllByText('Copied');
     expect(copyProject).toHaveBeenCalledWith('p1', 'Copied', { id: 'u1', role: 'user' });
     expect(copyAllProjectFiles).toHaveBeenCalledWith('p1', 'p9');
+    expect(finalizeProjectCopy).toHaveBeenCalledWith('p9', source(), { id: 'u1', role: 'user' });
+    expect(copyProject.mock.invocationCallOrder[0]).toBeLessThan(copyAllProjectFiles.mock.invocationCallOrder[0]);
+    expect(copyAllProjectFiles.mock.invocationCallOrder[0]).toBeLessThan(finalizeProjectCopy.mock.invocationCallOrder[0]);
+    expect(markProjectCopyFailed).not.toHaveBeenCalled();
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'success' }));
   });
 
-  it('rolls the copy back when the files cannot be copied', async () => {
-    copyAllProjectFiles.mockRejectedValueOnce(new Error('s3'));
+  it('keeps a copy whose files failed: marks it failed, hides it, deletes nothing and says so', async () => {
+    const s3Error = new Error('s3');
+    copyAllProjectFiles.mockRejectedValueOnce(s3Error);
     vi.spyOn(console, 'error').mockImplementation(() => {});
     renderPage();
     await ui.loaded();
     await ui.action('Novel One', 'copy');
     fireEvent.click(screen.getByRole('button', { name: 'confirm-copy' }));
-    await waitFor(() => expect(deleteProject).toHaveBeenCalledWith('p9', { id: 'u1', role: 'user' }));
-    expect(clearAllProjectFiles).toHaveBeenCalledWith('p9');
-    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' }));
+    await waitFor(() => expect(markProjectCopyFailed).toHaveBeenCalledWith('p9', s3Error));
+    expect(finalizeProjectCopy).not.toHaveBeenCalled();
+    expect(deleteProject).not.toHaveBeenCalled();
+    expect(clearAllProjectFiles).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ variant: 'destructive', description: t('mithril_projects_toast_copy_incomplete_body') }),
+      ),
+    );
     expect(ui.shown('Copied')).toBe(false);
   });
-});
 
-describe('ProjectListPage — bulk delete', () => {
-  it('deletes the selected projects one by one and keeps failures selected', async () => {
-    deleteProject.mockImplementation(async (id: string) => {
-      if (id === 'p3') throw new Error('denied');
-    });
+  it('keeps a copy that could not be finished the same way', async () => {
+    const finishError = new Error('finish');
+    finalizeProjectCopy.mockRejectedValueOnce(finishError);
     vi.spyOn(console, 'error').mockImplementation(() => {});
     renderPage();
     await ui.loaded();
-    ui.selectMode();
-    ui.check('Novel One');
-    ui.check('Webtoon Three');
-    await ui.bulkDelete();
-    await act(async () => {
-      await ui.confirmDelete();
-    });
-    await waitFor(() => expect(deleteProject).toHaveBeenCalledTimes(2));
-    expect(deleteProject.mock.calls.map((c) => c[0])).toEqual(['p1', 'p3']);
-    await waitFor(() => expect(ui.shown('Novel One')).toBe(false));
-    expect(ui.shown('Webtoon Three')).toBe(true);
-    expect(ui.checkbox('Webtoon Three').checked).toBe(true);
-    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' }));
+    await ui.action('Novel One', 'copy');
+    fireEvent.click(screen.getByRole('button', { name: 'confirm-copy' }));
+    await waitFor(() => expect(markProjectCopyFailed).toHaveBeenCalledWith('p9', finishError));
+    expect(deleteProject).not.toHaveBeenCalled();
+    expect(clearAllProjectFiles).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ description: t('mithril_projects_toast_copy_incomplete_body') })),
+    );
+    expect(ui.shown('Copied')).toBe(false);
+  });
+
+  it('still reports the kept copy when marking it failed fails too', async () => {
+    copyAllProjectFiles.mockRejectedValueOnce(new Error('s3'));
+    markProjectCopyFailed.mockRejectedValueOnce(new Error('offline'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderPage();
+    await ui.loaded();
+    await ui.action('Novel One', 'copy');
+    fireEvent.click(screen.getByRole('button', { name: 'confirm-copy' }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ description: t('mithril_projects_toast_copy_incomplete_body') })),
+    );
+    expect(deleteProject).not.toHaveBeenCalled();
+  });
+
+  it('reports an incomplete copy when the document copy failed after the copy was created', async () => {
+    copyProject.mockRejectedValueOnce(new ProjectCopyIncompleteError('p9'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderPage();
+    await ui.loaded();
+    await ui.action('Novel One', 'copy');
+    fireEvent.click(screen.getByRole('button', { name: 'confirm-copy' }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ description: t('mithril_projects_toast_copy_incomplete_body') })),
+    );
+    expect(copyAllProjectFiles).not.toHaveBeenCalled();
+    expect(deleteProject).not.toHaveBeenCalled();
+  });
+
+  it('says the copy failed (nothing kept) when no copy was created', async () => {
+    copyProject.mockRejectedValueOnce(new Error('Project not found'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderPage();
+    await ui.loaded();
+    await ui.action('Novel One', 'copy');
+    fireEvent.click(screen.getByRole('button', { name: 'confirm-copy' }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ description: t('mithril_projects_toast_copy_failed_body') })),
+    );
+    expect(markProjectCopyFailed).not.toHaveBeenCalled();
   });
 });
 

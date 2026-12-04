@@ -18,6 +18,7 @@ Every call's request and reply goes to S3 under
 """
 
 import asyncio
+import json
 import logging
 import shutil
 import tempfile
@@ -41,7 +42,10 @@ from app.prompts.rc3 import contracts
 from app.prompts.rc3_shot_budget import BUDGET_REQUEST_DURATIONS_SEC, over_target
 from app.prompts.rc3_templates import video_request_template
 from app.providers.llm import get_llm_provider
+from app.core import rc3_request_record as rc3_request_record_core
 from app.services import rc3_places as rc3_places_service
+from app.services import rc3_request_record, rc3_video_keyframes
+from app.services.s3 import download_image
 from app.services.firestore import (
     get_job_queue_service,
     get_rc3_run_service,
@@ -68,10 +72,8 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 
-def _scene_texts(cfg: Any, run: dict[str, Any], direction_doc: dict[str, Any]) -> dict[str, dict[str, str]] | None:
-    """#1037 D9: each shot's on-screen texts now; ``None`` (no comparison) with the gate off."""
-    if not cfg.rc3_scene_text_enabled:
-        return None
+def _scene_texts(run: dict[str, Any], direction_doc: dict[str, Any]) -> dict[str, dict[str, str]]:
+    """#1037 D9: each shot's on-screen texts now."""
     return rc3_scene_text.texts_by_shot(
         direction_doc.get("direction") or {}, run.get("sceneText"), run.get("script"), run.get("sourceItemRefs")
     )
@@ -240,7 +242,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
         planner = settings.rc3_duration_planner_enabled
         durations = (
             rc3_duration.DURATIONS if planner
-            else BUDGET_REQUEST_DURATIONS_SEC if settings.rc3_shot_budget_enabled else None
+            else BUDGET_REQUEST_DURATIONS_SEC
         )
         brief = rc3_video.brief_overlay(
             run.get("brief"), plan_doc.get("budgetUsd") or 0, durations
@@ -268,7 +270,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
         measured: dict[str, dict[str, Any]] = {}
         # E2E 2026-11-18 (L-3): a silent draft voices no line, so it measures none and pays no TTS for it.
         silent = plan_doc.get("audioMode") == "silent_draft"
-        measuring = settings.rc3_speech_timing_enabled and settings.rc3_dialogue_lipsync_enabled and not silent
+        measuring = settings.rc3_speech_timing_enabled and not silent
         if measuring and not voice_errors:
             # Batch 10: synthesize and measure each line first, then fit its shot to it.
             async def book_tts(characters: int) -> None:
@@ -304,8 +306,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
         dialogue_measured: dict[str, rc3_lipsync.Measure] = {}
         dialogue_minimum: dict[str, int] = {}
         if (
-            settings.rc3_dialogue_lipsync_enabled
-            and not silent
+            not silent
             and not measuring
             and not planner
             and not rc3_lipsync.rc4_audio()
@@ -346,7 +347,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
         if planner:
             # Audit P1.5: speech first, then one solve for every shot within tolerance of the target.
             # E2E 2026-11-18 (L-1): a voiced plan sizes each dialogue shot so its clip can lip-sync the line.
-            lipsync_stretch = settings.lipsync_stretch_max if settings.rc3_dialogue_lipsync_enabled and not silent else None
+            lipsync_stretch = settings.lipsync_stretch_max if not silent else None
             duration = rc3_duration.solve(
                 rc3_duration.needs(
                     direction, script, measured, rc3_video.shot_shares(script, direction), stretch_max=lipsync_stretch
@@ -407,7 +408,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
         # Warn-only (batch 2): the plan runs more than 15 % over the target.
         plan_warnings = (
             ["OVER_TARGET"]
-            if settings.rc3_shot_budget_enabled and not planner
+            if not planner
             and over_target(total_sec, brief.get("target_duration_sec"))
             else []
         ) + speech_warnings
@@ -420,8 +421,8 @@ async def process_rc3_video_request(job_id: str) -> dict:
                 "waived": waived,
                 "totalSec": total_sec,
                 "targetSec": brief.get("target_duration_sec"),
-                # #1027 S6: what 06 read for each shot; a later beat or shot edit shows as a note.
-                "shotContexts": rc3_video.shot_contexts(script, direction, plan, brief),
+                # #1027 S6: what 06 read for each shot; a later beat or shot edit shows as a note. Only with #1027 on.
+                **({"shotContexts": rc3_video.shot_contexts(script, direction, plan, brief)} if settings.rc3_per_shot_currency_enabled else {}),
                 # Shots lengthened to reach the target, with their snapped length before (D3).
                 "lengthsFilled": lengths_filled,
                 # Frame assets added to a shot's clip references, and those over the limit.
@@ -463,6 +464,37 @@ async def process_rc3_video_request(job_id: str) -> dict:
             await rc3_places_service.room_sets_for(runs, project_id, direction_doc)
             if settings.rc3_room_rules_enabled else {}
         )
+        # C-08 (D9, the 06 part): each shot's approved keyframe, as a reference the 06 model sees (Gemini only; attached
+        # media needs it). Off, or with nothing to attach, the payload and the call are exactly as before.
+        keyframes: dict[str, Any] = {"input": None, "media": [], "sent": []}
+        if settings.rc4_video_request_keyframes_enabled:
+            if provider_id == "gemini":
+                keyframes = await rc3_video_keyframes.gather(
+                    plan, frames, storyboard_doc, sources, download=download_image)
+                keyframe_record = keyframes["record"]
+            else:
+                keyframe_record = {"version": rc3_video.KEYFRAME_INPUT_VERSION, "sent": [],
+                                   "notSent": "provider", "provider": provider_id}
+            await update_plan({"keyframeInput": keyframe_record})
+        template = video_request_template(neighbours, bool(room_sets))
+        payload = rc3_video.video_payload(
+            run, direction_doc, storyboard_doc["storyboard"], brief, plan, neighbours, room_sets,
+            **({"keyframes": keyframes["input"]} if keyframes["input"] else {}),
+        )
+        if keyframes["input"] and settings.rc4_request_record_enabled:
+            # C-04 (K-5): the 06 request with its keyframes, recorded just before it is sent (fail-open).
+            request_record = await rc3_request_record.record(
+                kind=rc3_request_record_core.VIDEO_REQUEST, job_id=job_id, model=model,
+                instruction=template.render() + rc3_request_record_core.TEXT_SEPARATOR
+                + json.dumps(payload, ensure_ascii=False),
+                references=[rc3_request_record_core.reference(
+                    k["bytes"], role="keyframe", asset_id=f"FRAME:{k['shotId']}", label=k["shotId"],
+                    address=k["imageUrl"], source_version=k["imageKey"]) for k in keyframes["sent"]],
+                ids={"projectId": project_id, "runId": run_id, "directionId": direction_id,
+                     "storyboardId": storyboard_id, "planId": job_id},
+                switch_state=rc3_request_record_core.switches(settings),
+            )
+            await update_plan({"requestRecord": request_record})
 
         try:
             reply = await call_stage(
@@ -471,13 +503,12 @@ async def process_rc3_video_request(job_id: str) -> dict:
                 provider_id=provider_id,
                 model=model,
                 api_key=api_key,
-                template=video_request_template(neighbours, bool(room_sets)),
+                template=template,
                 stage="rc3_video_request",
                 schema_name="generation",
                 file_name="06_video_request.json",
-                payload=rc3_video.video_payload(
-                    run, direction_doc, storyboard_doc["storyboard"], brief, plan, neighbours, room_sets
-                ),
+                payload=payload,
+                **({"media": keyframes["media"]} if keyframes["input"] else {}),
             )
         except RunStoppedError as stop:
             await job_queue_service.fail_job(job_id, "provider_error", str(stop), retryable=False)
@@ -521,10 +552,11 @@ async def process_rc3_video_request(job_id: str) -> dict:
         # #1027 S15: a current clip of an earlier plan with identical inputs is copied, not re-rendered.
         carried: list[str] = []
         try:
-            carried = await carry_clips(
+            # Only with #1027 on (merge of integration/rc4-redesign, owner decision 2026-11-24).
+            carried = [] if not settings.rc3_per_shot_currency_enabled else await carry_clips(
                 runs, project_id, run_id, direction_id, storyboard_id, job_id,
                 {**plan_doc, "plan": plan, "generation": reply["payload"]}, run, direction_doc, frames, sources,
-                scene_texts=_scene_texts(settings, run, direction_doc),
+                scene_texts=_scene_texts(run, direction_doc),
             )
         except Exception:
             logger.warning(f"[RC3-VIDEO] {job_id} carry-over failed", exc_info=True)

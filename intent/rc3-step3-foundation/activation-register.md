@@ -15,7 +15,10 @@ Update a row whenever its status changes. A status is never inferred from a pass
 | **Known implementation defect** | Something the code gets wrong or cannot see, found by free validation or a review. Fixed by more implementation, not by a decision. |
 | **Awaiting user decision** | What the right behaviour is has not been decided, or the part changes Step 1, Step 2 or a live request. Only the owner can unblock it. |
 | **Awaiting paid validation** | The part changes a request to a model, or needs a model's reply. **Paid runs are not authorized at this stage**; each needs the owner's explicit approval. |
+| **Independently reviewed** | Reviewed by reviewers who did not write the code (in this project: AI reviewer agents, not human reviewers), with the verdict recorded. A review is neither validation nor approval. (Added 2026-11-24.) |
+| **Eligible for activation review** | Implemented, free validation complete (CI included) and independently reviewed with no open Critical or High finding. What is left are activation conditions for an activation review with the owner to settle: open Medium findings, owner decisions that condition switching on (not the part's design), sequencing, infrastructure checks, deployment. It authorizes nothing. (Added 2026-11-24.) |
 | **Eligible for activation** | All of the above clear. Switching on is still a separate act on the owner's instruction, never because tests pass. |
+| **Approved for activation** | The owner's explicit, recorded instruction to switch a named part on in a named environment. **None has been given for production.** On 2026-11-25 the owner authorized the three Step 3 switches **for sandbox only** (section "Owner decision of 2026-11-25: the three Step 3 switches in sandbox"). (Added 2026-11-24; updated 2026-11-25, when it said "None has been given".) |
 | **Production release** | Not part of this plan. A separate future decision. |
 
 A part can be in several columns at once; the columns are never merged into one phrase.
@@ -24,11 +27,13 @@ A part can be in several columns at once; the columns are never merged into one 
 
 | Switch | Default | In a quality profile? | What it turns on | Read by |
 |---|---|---|---|---|
-| `rc3_step3_foundation_enabled` | off | No (checked by `tests/test_rc3_step3_switches.py`) | S3-004 a (the "No look stated" badge), the S3-005 "versions of one person" block (only when identity assets are also on), S3-007 | Backend `config.py` and `changed_sheets`; the page through `/rc3-approvals/config` as `step3Foundation` |
-| `rc3_step3_sheet_prompt_guard_enabled` | off | No | S3-004 b, and only together with the foundation switch | The page through the same config as `step3SheetPromptGuard` |
+| `rc3_step3_foundation_enabled` | off | No (checked by `tests/test_rc3_step3_switches.py`) | S3-004 a (the "No look stated" badge), the S3-005 "versions of one person" block (only when identity assets are also on), S3-007's shadow log (alone it refuses nothing for a picture; S3-007's refusals need the switch below as well) | Backend `config.py` and `changed_sheets`; the page through `/rc3-approvals/config` as `step3Foundation` |
+| `rc3_step3_sheet_pin_enforcement_enabled` (S3-007 SW-1, owner decision O-10; added by `43539ac8`) | off | No (checked by `tests/test_rc3_step3_switches.py`) | S3-007 image pinning, and only together with the foundation switch: a direction made then is marked `sheetPinImage: true`, and a marked direction whose pinned picture is no longer on its sheet reads as changed (refused) | Backend `config.py`, `changed_sheets` and direction creation (`sheet_pin_enforced()`); the page through the same config as `step3SheetPin` (the server sends the two switches ANDed) |
+| `rc3_step3_sheet_prompt_guard_enabled` | off | No | S3-004 b, and only together with the foundation switch | The page through the same config as `step3SheetPromptGuard`; the page reads that key only (a hook test and a real-page test since `14a081be`; section "Open verification gaps") |
 
-One switch carries S3-004 a, the S3-005 versions block and S3-007, so none of them can be switched on alone. Whether
-S3-007 should have its own switch is decision S3-007-D4, which is **still pending** (below).
+One switch carries S3-004 a and the S3-005 versions block, so neither can be switched on alone. S3-007 has its own
+switch since `43539ac8` (owner decision O-10 of 2026-11-23, which settles S3-007-D4): its refusals need both switches,
+and the foundation switch alone gives S3-007's shadow log only (section "S3-007: what it compares").
 
 **Most of S3-005 is behind neither M0 switch.** The identity panel's variant-link form and its wording, the loop and
 "no sheet" checks, the conflict box, the list lifecycle (fix passes 6 and 7) and the server's save transaction, guard
@@ -36,12 +41,19 @@ document and 409/422 refusals all run whenever identity assets are on (`rc3_iden
 profiles `rc3.v2` and later turn on, `rc3_profiles.py`), with both M0 switches off. Only the "versions of one person"
 block above the form needs the foundation switch as well.
 
+**S3-006 is behind no switch** (`a0e47cf0`, Step 1; section "S3-006: Step 1 protagonist check and glossary save
+order"). It runs in every RC3 project wherever a backend built from this branch runs, with every switch off
+(switches-off item 13); Pipeline A is unchanged.
+
 ## Local commit, push and deploy (risk statement; corrected after the eighth re-review, updated after the ninth; release gate: the owner's Option A of 2026-11-23)
 
 Both M0 switches off does **not** make every M0 change invisible. The S3-005 identity panel (its form, conflict box,
 stale note, per-card busy marks, the handling of a save's own record) and the server's identity save (one transaction,
 the guard document `rc3IdentityLinks/guard`, the 409 and 422 refusals, the changed stored-data outcomes) are live in any
 project where identity assets are on, which includes every project on quality profile `rc3.v2` or later.
+**Updated 2026-11-25:** the same holds for the identity save's contention fix (`dde51aeb`): behind no Step 3 switch, live
+wherever a build that holds it runs with identity assets on (item 15 of the list of changes visible with the Step 3
+switches off).
 - A **local commit** changes no running system.
 - A **push** of `integration/rc4-redesign` (a shared branch) and any **deploy** built from it make those identity
   changes live wherever such a build runs with identity assets on. That is a separate decision from the local commit.
@@ -83,6 +95,9 @@ project where identity assets are on, which includes every project on quality pr
     at commit and the save run again after it; rollback after a failed commit; conflicts raised during reads; the
     installed SDK's own retry loop. Until then real Firestore concurrency is unverified; the in-memory store and the
     SDK source reading do not establish it (section "Open verification gaps").
+    **Updated 2026-11-25:** the emulator check ran with the owner's approval and passes since `dde51aeb` (11 passed,
+    0 skipped; section "Pushes and O-14 on the emulator"). It is emulator evidence: real Firestore concurrency stays
+    unverified, and no part's eligibility or activation status changed.
   - Already met: the page-wiring tests are committed (`c20f7a8f`, 14 of 14); RR12-1 (a test that asserts the ordinary
     conflict text, recommended before a push) is closed by tests 13a–13d, committed locally as `9797597c` (section
     "F9-1b targeted fix", "RR12-1 closed"). The local branch is integrated with `origin`: on 2026-11-23 the remote
@@ -117,7 +132,96 @@ project where identity assets are on, which includes every project on quality pr
   S3-004 a (look detection), developed on `feat/rc4-s3-004a-look-detection` (from `d49773fa`): CP2.4 (`77dfb984`)
   and CP2.1–CP2.3 with the owner's decision R9-1 (`30dae1f6`), committed locally on the owner's instruction, were
   merged into `integration/rc4-redesign` by `45f09a61` with the integration test (section "S3-004 a: look detection").
-  Its push is an owner decision under the release gate above.
+  It was then pushed: the local remote-tracking ref `origin/integration/rc4-redesign` moved from `f219eb98` to
+  `55cc67cf` (the merge and this register's record of it) by a push at 2026-11-24 09:06 +0700, and to `59bcae62` by
+  a push at 09:18 +0700 (local reflog). `59bcae62` is a test-only commit after it (`test(rc3): increase prompt guard
+  test timeout`, `src/lib/rc3/sheetLook.test.ts` only). Both pushes were on the owner's instructions of 2026-11-24
+  (09:06 and 09:16 +0700). CI run 45309961579 on `55cc67cf` failed (Lint and Test: the prompt guard test in
+  `sheetLook.test.ts` timed out on Node 22); CI run 45311379659 on `59bcae62` succeeded (both jobs). Recorded by the
+  pre-push audit of 2026-11-24.
+  S3-007 (sheet image pinning: SW-1 and CP3.1–CP3.4 under the owner's decisions O-7 to O-10), developed on
+  `feat/rc4-s3-007-sheet-image-pinning` (from `d49773fa`): committed locally on the owner's instruction of 2026-11-23
+  (`a71d4261`), rebased without conflicts onto `2c643516`, `55cc67cf` and `59bcae62` (the patch byte-identical each
+  time), and fast-forwarded into `integration/rc4-redesign` on the owner's instruction of 2026-11-24 as `43539ac8`
+  (`--ff-only`, no merge commit). This register update is a separate commit after it. Neither is pushed:
+  `origin/integration/rc4-redesign` was at `59bcae62` (the local remote-tracking ref, not fetched again). With both
+  switches off it changes what the config reply and the environment record carry (switches-off item 11); its push is
+  an owner decision under the release gate above (section "S3-007: what it compares").
+  The S3-004 b checkpoint was recorded here by `43b11e45` (register only). Its code, `c0f63388`, was merged into this
+  branch on the owner's instruction of 2026-11-24 as `8db3249c` (`--no-ff`, so `c0f63388` keeps its hash; rehearsed in
+  a temporary worktree and fast-forwarded only after its checks passed; see the S3-004 b row); with it the branch is two
+  commits ahead of `origin` (`04566c69`), three with that record (`74249377`), none pushed. P1,
+  `43ccf320` (`perf(rc3): chunk look detection regexes for Node 22`; `sheetLook.ts` and its test only), was committed
+  on the owner's instruction of 2026-11-24: Node 22's V8 compiles a regexp source over about 20 KB to unoptimized
+  code, so each look category is now compiled as several regexps under 16,000 characters, cut between whole entries.
+  The patterns, `patternSources` and every answer are unchanged (0 differences over 678,521 inputs on Node 22 and
+  24); the prompt guard test went from about 6.4 s to about 0.9 s on Node 22. After a read-only pre-push audit, the
+  owner decided on 2026-11-24 to correct this register first and then push `43539ac8` to this correction together.
+  That correction is `4ad8081f` (`docs(rc3): correct activation register before pushing integration`). The push
+  followed on 2026-11-24 at 10:56 +0700 (local reflog): `59bcae62..4ad8081f`, a normal fast-forward with no force,
+  publishing six commits (`43539ac8`, `ac342520`, `bc855534`, `43b11e45`, `43ccf320`, `4ad8081f`). The remote
+  `origin/integration/rc4-redesign` and the local branch both reached `4ad8081f` (checked with `git ls-remote`). CI
+  run 45322901521 on `4ad8081f` succeeded in both jobs: Lint and Test (all 295 frontend test files passed: 7,164
+  tests, 6 expected fail; the previously slow prompt guard test in `sheetLook.test.ts` took about 1.4 s) and Prompt
+  guards (backend) (134 tests passed). Still unverified: ruff (not installed locally, run by no CI workflow) and the
+  full backend pytest suite (not run; not a CI step). Neither is described as passed. Where this register calls those
+  commits "not pushed", that was true when written.
+  **After `4ad8081f` (recorded by the M0 activation register review, 2026-11-24).** `04566c69` (this register's
+  record of that push and its CI run) was pushed at 2026-11-24 11:57 +0700 (local reflog, "update by push"; `git
+  ls-remote` showed `origin/integration/rc4-redesign` at `04566c69` when this was written). CI run 45329895968 on
+  `04566c69` succeeded in both jobs (Lint and Test; Prompt guards (backend)). The decision to push `04566c69` is not
+  recorded here and was not found in the session records checked: **unverified**. The push of `f219eb98` (above, "for
+  the owner to confirm") was made on the owner's instruction of 2026-11-24 ("push integration/rc4-redesign to
+  origin"), after checking that `origin` was still at `f4bfd371`; CI run 45299444685 on `f219eb98` succeeded, as did
+  run 45211709588 on the push record `f4bfd371`. Since `04566c69` five commits are local only, each committed on the
+  owner's instruction of 2026-11-24: S3-004 b's `c0f63388` and its merge `8db3249c`, the register record `74249377`,
+  the S3-004 b fix pass `3d27a779` and the M0 close-out tests `14a081be`. When this was written the branch was 5
+  commits ahead of `origin` and 0 behind; this register update, once committed, is one more. **CI has not run on any
+  of them.** Their push is an owner decision under the release gate above. Integration previews on Vercel are
+  blocked for commits by this Git author, who has no access to the Vercel projects (a read-only investigation of
+  2026-11-24, `docs/audit/deployment/VERCEL_DEPLOYMENT_BLOCKED_INVESTIGATION_2026-11-24.md`, git-ignored, in the
+  S3-004 a worktree); that is an access matter, not a CI result.
+  **After `8c887f99`.** The M0 readiness register update `8c887f99` and S3-007's R-M1 and R-M3 `9d73e884` were committed on
+  the owner's instructions of 2026-11-24; neither is pushed. The branch is 7 commits ahead of `origin` (`04566c69`) and
+  0 behind; this register update, once committed, is one more. CI has not run on any of the seven.
+  **The push of 2026-11-24 at 18:22 +0700 (recorded after it, on the owner's instruction).** On the owner's explicit
+  push authorization of 2026-11-24, after checking that `git ls-remote` still showed `origin` at
+  `04566c6914878436c9a8004aca3ee8e3f9d6a4cd` and that the local branch was at
+  `c9ae5dde93701d711457b002538b889b0b1d2789` with a clean working tree, `integration/rc4-redesign` was pushed as a
+  normal fast-forward (`04566c69..c9ae5dde`, no force), publishing nine commits: `c0f63388`, `8db3249c`, `74249377`,
+  `3d27a779`, `14a081be`, `8c887f99`, `9d73e884`, `29f8a089` and `c9ae5dde`. Afterwards `git ls-remote` showed
+  `origin` at `c9ae5dde`, and the local branch was even with it (0 ahead, 0 behind). CI run 45383577012 on `c9ae5dde`
+  succeeded in both jobs: Lint and Test (Node 22: lint and both translation checks passed; 299 frontend test files,
+  7,451 tests passed, 6 expected fail) and Prompt guards (backend) (Python 3.11: 134 passed). CI does not run ruff or
+  the full backend pytest suite; neither is described as passed, and the four known backend baseline failures stay as
+  recorded (section "Open verification gaps"). Vercel's checks on `c9ae5dde` for `toonyz-mithril` and
+  `mithril-sandbox` both reported "Deployment was blocked": the Git-author access restriction above, separate from CI
+  and not a CI result; nothing was deployed. Where this register calls any of these nine commits "not pushed" or says
+  CI has not run on them, that was true when written. This record, once committed, is one local commit ahead of
+  `origin`.
+  **S3-006 (2026-11-24).** On the owner's approval of 2026-11-24 ("strictly limited to RC3 projects"), S3-006 (C-42
+  and R-13, Step 1) was developed on `feat/rc4-s3-006-step1-fixes` from `682d8bb2` (then even with `origin`),
+  committed on the owner's instruction as `a0e47cf0` (`fix(rc3): S3-006 protagonist check and glossary save order for
+  RC3 projects`) and fast-forwarded into this branch on the owner's instruction (`--ff-only`, no merge commit). This
+  register update is a separate commit after it. Neither is pushed, and CI has not run on either. S3-006 is behind no
+  switch: a push and a deployment of this backend make it live in every RC3 project (switches-off item 13); its push
+  is an owner decision under the release gate above. After its independent review of 2026-11-24, the review fix pass
+  `50f8cb55` and this register's update of it were committed on the owner's instruction; none of the four S3-006 commits
+  is pushed.
+  **The push of 2026-11-24 at 19:39 +0700 (recorded after it, on the owner's instruction).** On the owner's explicit
+  push instruction of 2026-11-24, after checking that `git ls-remote` still showed `origin` at
+  `682d8bb204d15c2b96769917941cea22b934d97b` and that the local branch was at
+  `57153277f44b6fb3cd56d2cc73389145860825da` with a clean working tree, `integration/rc4-redesign` was pushed as a
+  normal fast-forward (`682d8bb2..57153277`, no force), publishing the four S3-006 commits `a0e47cf0`, `7c9d64e4`,
+  `50f8cb55` and `57153277`. Afterwards `git ls-remote` showed `origin` at `57153277`, and the local branch was even
+  with it (0 ahead, 0 behind). CI run 45395683927 on `57153277` succeeded in both jobs: Lint and Test (Node 22: lint
+  and both translation checks passed; 299 frontend test files, 7,451 tests passed, 6 expected fail) and Prompt guards
+  (backend) (Python 3.11: 134 passed). CI runs neither ruff, the full backend pytest suite nor S3-006's own tests
+  (`test_id_converter_s3_006.py`); none of them is described as passed by CI. Vercel's checks on `57153277` for
+  `toonyz-mithril` and `mithril-sandbox` both reported "Deployment was blocked" (the Git-author access restriction
+  above, not a CI result); nothing was deployed, so S3-006 is not live anywhere. Where this register calls these four
+  commits "not pushed" or says CI has not run on them, that was true when written. This record, once committed, is
+  one local commit ahead of `origin`.
   Nothing is deployed or switched on.
 
 ## M0 register
@@ -125,8 +229,9 @@ project where identity assets are on, which includes every project on quality pr
 Status as of 2026-11-24, after M0, its first review and fix pass, nine independent re-reviews (AI reviewer agents, not
 human reviewers: the first four FAIL; the fifth to ninth PASS WITH CONDITIONS for a local commit with both switches
 off) and fix passes 2 to 9. Code on `integration/rc4-redesign`, committed on the owner's instruction and pushed: M0 up
-to `bf3e0193`, then CP1.1 to CP1.4 with their register updates up to `aab6890c` (both on 2026-11-23). **Nothing is
-deployed or switched on anywhere, and no part is eligible for activation.** Paid validation (PV-1 and every
+to `bf3e0193`, then CP1.1 to CP1.4 with their register updates up to `aab6890c` (both on 2026-11-23). **No
+switch is on anywhere, and no part is eligible for activation.** (Corrected 2026-11-25: this said "nothing is deployed
+or switched on anywhere". Since 2026-11-24 the sandbox frontend holds part of M0: section "M0 close-out pass".) Paid validation (PV-1 and every
 other paid run) remains deferred and unauthorized. The seventh re-review (of fix pass 7) found N1–N8; fix pass 8 fixed
 N1, N2 and N6, which the eighth re-review confirmed. The eighth re-review found F8-1, F8-2, F8-3 and a missing
 crop-action test; fix pass 9 addressed those four. The ninth (final) re-review (of fix pass 9) confirmed F8-1 (for
@@ -161,18 +266,338 @@ S3-004 a (look detection) was developed on its own branch, `feat/rc4-s3-004a-loo
   `useRc3Sheets.integrationScan.test.ts`, after a disposable no-commit rehearsal of the same merge (2026-11-24)
   merged without conflicts and passed the checks listed in section "S3-004 a: look detection".
 
+S3-007 (sheet image pinning) was developed on its own branch, `feat/rc4-s3-007-sheet-image-pinning`, from
+`d49773fa`, under the owner's decisions O-7 to O-10 of 2026-11-23:
+- **SW-1 and CP3.1–CP3.4** are one commit, rebased three times without conflicts and fast-forwarded into
+  `integration/rc4-redesign` as `43539ac8` on 2026-11-24; pushed with `4ad8081f` on 2026-11-24 (CI run 45322901521
+  succeeded).
+- **Independently reviewed on 2026-11-24** (two AI reviewer agents, not human reviewers, on the pushed `04566c69`):
+  READY FOR ACTIVATION REVIEW, no Critical or High finding; its three Mediums (R-M1 to R-M3) are conditions of
+  activation. R-M1 and R-M3 are since fixed in `9d73e884` (the owner's decisions of 2026-11-24; reviewed again with no
+  blocking finding; pushed with `c9ae5dde` on 2026-11-24, CI run 45383577012 succeeded); R-M2 stays open. Its free checks are in section "S3-007: what it compares".
+
+S3-004 b (the prompt guard): `c0f63388`, merged as `8db3249c`; the integrated independent review of 2026-11-24 found
+it NOT READY (B1, B2, OD-1); the fix pass `3d27a779` and the switch-isolation tests `14a081be` followed on the owner's
+instructions. They stayed local, without CI, until all were pushed with `c9ae5dde` on 2026-11-24; CI run 45383577012 succeeded on it. Section "M0 activation readiness" below keeps the
+five statuses apart for every part. **No part is approved for activation.** (2026-11-25: authorized for sandbox only,
+production unchanged: section "Owner decision of 2026-11-25: the three Step 3 switches in sandbox".)
+
+S3-006 (Step 1: the protagonist check and the glossary's save order) was approved by the owner on 2026-11-24 for RC3
+projects only, and developed on `feat/rc4-s3-006-step1-fixes` from `682d8bb2`: one commit, `a0e47cf0`,
+fast-forwarded into `integration/rc4-redesign` on 2026-11-24; independently reviewed on 2026-11-24 (APPROVE WITH
+NON-BLOCKING FINDINGS) and followed by the review fix pass `50f8cb55`; pushed with `57153277` on 2026-11-24 at 19:39 +0700 (CI run 45395683927 succeeded); not deployed; behind no switch (section "S3-006: Step 1
+protagonist check and glossary save order").
+
 The columns keep apart: implemented; free validation (what actually ran, and what did not); independently reviewed
 (which pass, with what result); known defects and activation blockers; owner decisions; paid validation; eligibility.
 
 | Part | Implemented | Free validation (ran / not run) | Independently reviewed | Known defects and activation blockers | Awaiting user decision | Awaiting paid validation | Eligible for activation | Production release |
 |---|---|---|---|---|---|---|---|---|
-| S3-001 Step 3 switches and this register | Yes | Ran: frontend config checks. Backend switch tests (`test_rc3_step3_switches.py`, incl. the guard-switch AND): 13 of 13 under pytest on 2026-11-23 (the seven M0 files only; section "How the free checks were run") | Yes, fourth and fifth re-reviews: both default off, in no profile, set by no env/CI/deploy file, no other path turns them on | Test gap (below, "Open verification gaps"): no frontend test fails if the page reads the guard from the foundation switch | — | — | Nothing to activate | Not released; not in this plan |
-| S3-008 Regression test over the recorded runs | Yes | Ran (frontend, every pass): `step3Regression.test.ts` checks **202 sheet-request texts** byte-identical with the switches off: 84 character, 84 character with identity assets on, 24 background, 10 item (126 distinct texts). The golden file's 334 entries are those 202, plus 122 Prop Designer entries (21 of them `isIdentity` booleans, not prompts), 8 row lists and 2 anchor entries. The 50 backend goldens come from builders M0 did not change (a tripwire, not evidence about M0); last run under pytest on 2026-11-23 (`test_rc3_step3_regression.py`, 3 of 3; the goldens not rewritten, `RC3_STEP3_WRITE_GOLDEN` unset). The generator script was a throwaway and is gone | Yes. Fourth re-review: rebuilt all 210 sheet-prompt and row entries from the pre-M0 code, 210 of 210 matched, and the 8 prompts recorded from production character for character. Fifth re-review: a transcription of the pre-M0 `defaultPrompt` passes all three S3-008 tests | Covers request TEXT only, identity-assets-on prompts included. Not covered: the sheets hook's config wiring (a hook that hard-codes identity assets off, or reads the guard from the foundation switch, still passes every test), the Draw request body (references, variant anchor), S3-007, the config response, the environment record, the identity panel | — | — | Nothing to activate (a test) | — |
-| S3-007 Pinned image in the "sheets changed" check | Yes, backend and page, behind the foundation switch | Ran: the frontend cases. Backend cases (`test_rc3_step3_switches.py`, the sheets-changed check) passed under pytest on 2026-11-23 | Partly: the fourth re-review confirmed the check short-circuits with the switch off | Cannot see a background redrawn in place by the older BgSheet screen (below) | **Yes: S3-007-D1, D2, D3, D4, all pending** (below) | — | **No** | Not released; not in this plan |
-| S3-004 a "No look stated" mark | Yes, behind the foundation switch. **CP2.1–CP2.3 (owner decision O-5 and the approved corrections, with R9-1): committed on `feat/rc4-s3-004a-look-detection` as `30dae1f6` (on top of CP2.4, `77dfb984`) and merged into this branch by `45f09a61`** (section "S3-004 a: look detection") | Before CP2.1: 187 answers from meaning, all right; held-out 31 of 45; a reviewer's own probes 70 of 97. **`30dae1f6`:** named cases 409 of 409; held-out 36 of 45 (baseline 31); CP0 held-out 25 of 27 (baseline 21; strictly new 24 of 26, baseline 20); CP2.1 held-out 27 of 32 (**accepted by the owner**); typical 59 of 60; adversarial dataset 131 of 131 asserted items; page = backend on 428 patterns, 717 snapshot texts and 46,533 generated cases; the guard's output unchanged against `77dfb984` on 116 cases, 90,090 combinations and 346,332 shaped inputs; 556 of 556 mutants killed by a correctness test | M0: fourth and fifth re-reviews (nothing ranks or pre-selects a base). **CP2.1–CP2.3: AI reviewer agents R1–R11 (2026-11-23/24); the last, R11, found no blocker** | Bounded word lists (O-5), not a morphological analyser. Accepted misses: 흉터투성이, 금발에다. Left out by the owner in R9-1: 했었다; after a vowel 라, 라서, 라는. Known: endings no one proposed (흑발입니다, 날씬해요, 대머리여서), 안대 read as a verb with the new forms (손 안대면), homographs and non-assertive uses (구두나 서면으로, 금발이면 좋겠다), unlisted beauty words (예쁜, 아름다운, 미모) and 눈동자색 (section "Known limits"). It decides which clauses the guard protects when the guard is on; the guard's output is unchanged. The ordering test gap is **closed by CP2.4** | O-5: **decided 2026-11-23 (accepted)**; CP2.1 held-out 27 of 32: **accepted 2026-11-23**; the fix pass and corrections 2 to 5, the inline middle dot and R9-1: **decided and applied** (2026-11-23/24). Open: R11's options (more endings, a 안대 guard, 눈동자색) | — (no model call) | **No**: shares its switch with S3-005 and S3-007 (SW-1 not done; S3-007 decisions pending) | Not released; not in this plan |
-| S3-004 b Personality and scene clauses left out of the character sheet prompt | Yes, behind its own switch | Ran: 116 guard outputs (113 written before the run; 3 changed after the first fix pass 4 run, each marked); whole-prompt checks; "only deletes" and "no silent loss" checks; generated combinations (they take their words from the guard's own lists, so they prove invariants, not that the rules are right) | Yes, fourth and fifth re-reviews: **activation blockers found, not fixed** (fix passes 5 and 6 were told not to touch the guard) | **Activation blockers:** High: removing a setting clause loses its scope (평소에는 흑발, 꿈속의 모습, 은발에 날개 → 평소에는 흑발, 은발에 날개; In a dream, she has white wings → she has white wings: the dream look becomes permanent); High: an English personality adjective before a visual noun is removed (a lazy, drooping left eye → drooping left eye; an honest, open face → open face; curious, wide eyes → wide eyes). Medium: dangling fragments (외모와 달리, 소심한 성격 → 외모와 달리). Low: a quotation that follows a word with no space is edited; CRLF becomes LF; a kept clause can lose its full stop. The hidden-face clause IS removed and the tests require it: "deferred to PV-1" means whether that is right is undecided, not that it is off | — | **PV-1** (deferred, not authorized), which also decides the hidden-face policy | **No: stays OFF** | Not released; not in this plan |
-| S3-005 Versions of one person; variant links (the identity panel and its save run whenever identity assets are on, with both M0 switches off; only the "versions of one person" block needs the foundation switch too) | Yes. Fix pass 5: the save is checked and written in one transaction; a form version check; the form kept apart from what is saved. Fix pass 6: the identity list is kept through re-reads and the form never syncs while no list is read. Fix pass 7: the stored record from the save's reply is shown at once; the stale note with "Read again"; actions finish through the current loader and a lifetime check; no form carried into another project. Fix pass 8: edits made during the card's own save are kept field by field (N1); one busy mark per card, held by the request that set it (N2, N6). Fix pass 9: a settled save's mark is retired in the first render after it settles (F8-1; see F9-1 for the case this gets wrong); the mark is recorded only for a save the hook accepted (F8-2). F9-1 targeted fix: a save refused with 409 keeps its mark until a record newer than its base has been judged with it. F9-1b targeted fix (with the owner's option A): a per-card `held` mark, set when the sync keeps the PD's form against a record newer than its basis (the conflict box shows); while it is set the form never follows a newer record on its own, also when that record has the same values as the form (the box then says so, with the latest `{saved}` summary); cleared by Keep my changes (only the basis moves), Use the saved settings, another project's list, the card's own qualifying stored save, or the panel unmounting. CP1.1–CP1.4 (Character Linking feature completion; pushed 2026-11-23 up to `aab6890c`): Draw reads the current config (CP1.1); one builder for the card and Draw, the card showing the identity reference and the sentence Draw adds (CP1.2); the card and Draw use the same identity list, and a linked reference that is not used, or an upload the four-image limit leaves out, is said on the card (CP1.3); an edit in progress in the prompt box survives the identity list arriving (CP1.4); sections "CP1.1" and "CP1.2–CP1.4". S3-005 final quality pass (`7edd4f25`, committed 2026-11-24, pushed with `f219eb98`; see "Local commit, push and deploy"): Draw waits for an identity read or action still running and goes by the list it confirms, never by one that could not be read again; the card's linking copy, notices and reference tiles reworked (section "S3-005 final quality pass") | Frontend ran (panel, hook, page, proxy tests; the real hook + real panel tests of fix passes 6 to 9 pass now; the tests that show each fix fail on the previous files, but not every new test does (corrected after the eighth re-review: each section's control gives the counts); fix pass 8: 28 new tests; fix pass 9: 32 new tests (17 save-mark, 9 crop-action, 6 test-helper); the F9-1 targeted fix: 17 more, `IdentityPanel.conflict409.test.tsx`; the F9-1b targeted fix with option A: 23 more, `IdentityPanel.sticky.test.tsx` (16 fail on `ec15cc76`, 4 on the panel before option A); see their sections); the Step 3 page-wiring tests: 14 in `Rc3SheetsStep.identity.test.tsx`, the real Step 3 composition (the sheets step under the real project loader, without the studio shell) with the real hook and panels (section "Step 3 page wiring"; independently reviewed, corrected, committed locally in `c20f7a8f`). Backend: until 2026-11-23 the identity tests ran only outside pytest: (1) on host Python with stand-ins (the real save method's source loaded verbatim, the in-memory transactional Firestore of the test suite, a stand-in for pytest's decorators): 8 of 8, and the three race tests fail when the guard write is removed; (2) in the fifth and sixth re-reviews, with the real FastAPI, pydantic and google-cloud-firestore 2.34.1 modules of an existing virtualenv of another checkout (it has no pytest), network denied by `sandbox-exec`: 11 of 11, and 18 of 18 incl. the SDK's own retry loop, data still in the in-memory store; (3) in the seventh re-review, the same way (the test file's in-memory transaction decorator, so not the SDK's retry loop): 24 of 24 (8 link-transaction tests, 3 identity and record-route tests, 13 switch cases), and a guard mutant and a version mutant each fail 3 tests. Fix passes 8 and 9 and the F9-1 and F9-1b targeted passes changed no backend file. On 2026-11-23 `test_rc3_identity.py` (22) and `test_rc3_identity_links.py` (8) passed under pytest, still on the in-memory store (the seven M0 files only; section "How the free checks were run"). **The full backend pytest suite did not run. Real Firestore (or an emulator) did not run** (under the owner's Option A neither is a push prerequisite; the emulator check is required before a deployment against a real Firestore with identity assets on; section "Local commit, push and deploy"). CP1.1–CP1.4: T1–T4; the CP1.2 builder, R-3 and L-1 tests; the CP1.3 card and hook tests; 7 page-level tests with the real sheets hook under the real page (CP1.4); the last focused run 370 of 370, the 202 S3-008 texts byte-identical, the full frontend suite 292 files / 5,242 tests (section "CP1.2–CP1.4"). Final quality pass: focused 417 of 417, the S3-008 goldens 120 of 120, the full frontend suite 292 files / 5,270 tests, 17 of 17 mutants caught on the final code, an offline browser check of the rendered page (section "S3-005 final quality pass") | Fix pass 4: FAIL. Fix pass 5: fifth re-review PASS WITH CONDITIONS (concurrency "plausible but not fully verified"). Fix pass 6: sixth re-review PASS WITH CONDITIONS (the draft reset fixed; found a stored save shown as unsaved after a failed read, and an action using its captured loader). Fix pass 7: seventh re-review PASS WITH CONDITIONS (both fixes hold on their main paths; found N1–N8). Fix pass 8: eighth re-review PASS WITH CONDITIONS (N1, N2, N6 confirmed fixed; found F8-1, F8-2, F8-3, the crop-action test gap and register errors). Fix pass 9: ninth (final) re-review PASS WITH CONDITIONS for a local commit (F8-1 for network/500/422 and a 409 whose read afterwards succeeds with a newer record, F8-2 and the crop coverage confirmed; F8-3 improved, not fully closed; found F9-1 and register errors). F9-1 targeted fix: re-review PASS WITH CONDITIONS (fixed for the first newer record; F9-1b confirmed on `f1df6ef1`, not made worse; two Low test gaps; register corrections). F9-1b targeted fix: re-review PASS WITH CONDITIONS before option A (sticky across successive records; found EQ-1, decided by the owner as option A, the T1 test gap and register corrections). Option A: re-review PASS WITH CONDITIONS on 2026-11-23 (four AI reviewer agents, not human reviewers: the equality rule correct, EQ-2 prevented, regressions preserved, every count reproduced; found the test gaps RR12-1 to RR12-3, F-1, F-2 and register corrections). CP1.1: two AI reviewer agents, APPROVE WITH FOLLOW-UP. CP1.2: two AI reviewer agents, APPROVE WITH FOLLOW-UP; the L-1 fix, a targeted review, APPROVE WITH FOLLOW-UP. CP1.3: one AI reviewer agent, REJECT (one blocker), fixed, targeted re-review APPROVE. CP1.4: **not independently reviewed**. The S3-005 final quality pass: **not independently reviewed** | Fixed in fix pass 7, confirmed by the seventh re-review on their main paths: a stored save shown as unsaved when the read after it failed (and the predictable 409 after it); an action finishing through the loader it captured (an earlier project's re-read, a list filled while off); a form carried into another project's list; an earlier list's running/failed marks shown on the next. Fixed in fix pass 8, confirmed by the eighth re-review: N1 (an edit made during the card's own save silently dropped, incl. a change back to the earlier value), N2 (one busy value for all cards), N6 (an earlier save's completion clearing a later save's sent form). Fixed in fix pass 9 and confirmed by the ninth re-review: F8-1 (a failed save's mark held a clean form against a later record: a false conflict, whose Keep could re-save old values over the newer record) for network, 500 and 422 failures and a 409 whose read afterwards succeeds; F8-2 (a press the hook refused replaced the sent save's mark); the crop-action test gap closed. Improved, not fully closed: F8-3 (a flaky test helper; two waits after an in-place project switch keep the old race). **F9-1, introduced by fix pass 9 and found by the ninth re-review** (rated Low by the reviewers; Medium under the owner's rule that a silent loss of an edit is at least Medium): after a 409 whose read afterwards fails or is overtaken by a later read, a change made back during the save was silently replaced by the next newer record; **fixed for the first newer record in the F9-1 targeted pass (17 tests), independently reviewed (PASS WITH CONDITIONS), committed locally**; the 409 message stays on screen while the conflict is unresolved. **F9-1b on the same path** (Medium under the owner's rule; verified on `f1df6ef1` and `ec15cc76`): a second newer record arriving before the PD chooses silently replaced the change while the 409 message still said it was kept; live with both switches off; **fixed in the F9-1b targeted pass (an open conflict stays until the PD chooses, also when a later record has the same values: the owner's option A of 2026-11-23; 23 tests), re-reviewed before option A and with it (both PASS WITH CONDITIONS), committed locally**; no longer a push blocker by itself (a push still needs everything listed in "Local commit, push and deploy"). Test gaps from the option-A re-review (open, not fixed): RR12-1 (Low to Medium, the reviewers split; recommended before a push, not a local-commit blocker): no test asserted the ordinary conflict text, so a panel that always showed the same-values text passed every panel test (**closed by tests 13a–13d in the sticky file, committed locally on top of `7cebef00`**); RR12-2 (Low): the `{saved}` summary in the same-values text is not asserted; RR12-3 (Low; T2 of the F9-1b re-review): no test pins that the card's own qualifying stored save clears an open conflict (two mutants survive). F-1 (Low, pre-existing, separate from option A; open): after a 409, if the first newer record already has the form's values, no box opens; the form follows it and later records normally, while the 409 message still says the changes are kept (N4). Low (F9-1b re-review R2, confirmed by the option-A re-review as D3-1): Use the saved settings during the card's own save in flight can leave a conflict over the accepted record (rare; since F9-1b it stays until the PD chooses). Low, pre-existing (D3-2, the N8c / L2 family): the card's own older save reply briefly puts the list back over a newer record, and a Keep pressed in that window is lost. Low test backlog from the F9-1 re-review: two mutants of the fix survive the repo tests (`newerJudged` never set; the `'stale'` exclusion dropped from the own-save check); Informational: no hook-level test of the `onRefused` contract. Open: N3, N4, N5, N7 (Low), N8a, N8b, N8d (Informational), N8c (Low, reachable: L2) and the other eighth and ninth re-review items, each in their sections. Open, Low (earlier reviews): "Nothing is linked until you save" can show while another card is linked to this one; a refused new choice does not say the old link is still saved; the 409 message outlives the decision and points "below" to a box shown above it (see N4); after an unknown-base refusal the page still offers that base (its card list is not re-read); a generic failure shows raw English text (pre-existing); a held base cannot be re-selected once changed away; a failed first read hides the panel with no message (pre-existing); `listState` stays 'loading' while identity assets are off (no panel then); "Keep my changes" re-sends the whole form, so fields changed elsewhere go back to the form's values (the conflict box shows what is saved now); one error line for all cards: starting an action on one card clears another card's error message (pre-existing; found in fix pass 8, not fixed). Open, uncertain or by design: if a first-save guard collision's rollback also fails, the save could end in a 500 (not verified); retry exhaustion or a conflict during a read is a bare 500, not a "busy" code; `base_version` is optional (a client that omits it skips the stale-form check); a sheet's existence is read outside the transaction; Firestore security rules are not in this repo; the ops copy script `mithril-backend/sandbox/seed_copy.py` and an old API instance during a deploy write records outside the transaction. CP1.3 and its re-review left Low follow-ups (section "CP1.2–CP1.4", "Follow-ups"): four resolved by the S3-005 final quality pass (`7edd4f25`), one still deferred | The stale-config Draw issue (below): **decided** (owner, 2026-11-23: option A, refs) and **fixed by `140d3438`** (CP1.1; pushed 2026-11-23): a saved link now reaches the next Draw also when the config arrives late. Done since in CP1.2–CP1.4 (pushed 2026-11-23): the prompt box shows what a linked draw adds; a link that cannot be used, and a fourth reference left out, are said on the card (section "CP1.2–CP1.4: Character Linking feature completion"). Whether to require `base_version`. (Decided 2026-11-23: an open conflict stays until the PD chooses, also when a later record has the same values, option A; not extended to F-1, which stays open and separate) | — | **No** | Not released; not in this plan |
-| S3-006 "One protagonist" check; glossary saved after its ID repair | **Not started** | — | — | — | **Yes: changes Step 1 behaviour.** Starting M0 does not authorize it | None documented | No | Not released; not in this plan |
+| S3-001 Step 3 switches and this register | Yes: three switches, all off by default and in no quality profile (`rc3_step3_foundation_enabled`; `rc3_step3_sheet_pin_enforcement_enabled`, SW-1 in `43539ac8`; `rc3_step3_sheet_prompt_guard_enabled`), and this register | Ran: frontend config checks. Backend switch tests (`test_rc3_step3_switches.py`, incl. the guard-switch AND): 13 of 13 under pytest on 2026-11-23 (the seven M0 files only; section "How the free checks were run"). The guard's key on the page: a hook test and a real-page test (G11) since `14a081be` (2026-11-24): with the foundation switch on and the guard key off or missing, nothing of the guard is offered; a hook that reads the guard from `step3Foundation` fails exactly these two tests over the Step 3 and `lib/rc3` test folders (5,013 other tests pass). The switch tests ran again within the backend Step 3 set on 2026-11-24 (3,154 passed, 6 xfailed) | Yes, fourth and fifth re-reviews: both default off, in no profile, set by no env/CI/deploy file, no other path turns them on. SW-1's switch: checked by the S3-007 independent review (2026-11-24: foundation AND enforcement on the server, in the config reply and on the page). `14a081be` (tests only): not independently reviewed | **Closed by `14a081be`** (pushed with `c9ae5dde` on 2026-11-24; CI run 45383577012 succeeded): the gap where no frontend test failed if the page read the guard from the foundation switch. A narrower variant survives and is equivalent: the hook's internal guard reference alone reading the foundation switch, which nothing reads unless the guard key is on, and the server sends that key as foundation AND guard (`rc3_approvals.py:328`) | — | — | Nothing to activate | Not released; not in this plan |
+| S3-008 Regression test over the recorded runs | Yes | Ran (frontend, every pass): `step3Regression.test.ts` checks **202 sheet-request texts** byte-identical with the switches off: 84 character, 84 character with identity assets on, 24 background, 10 item (126 distinct texts). The golden file's 334 entries are those 202, plus 122 Prop Designer entries (21 of them `isIdentity` booleans, not prompts), 8 row lists and 2 anchor entries. The 50 backend goldens come from builders M0 did not change (a tripwire, not evidence about M0); last run under pytest on 2026-11-23 (`test_rc3_step3_regression.py`, 3 of 3; the goldens not rewritten, `RC3_STEP3_WRITE_GOLDEN` unset). The generator script was a throwaway and is gone. On 2026-11-24 (the S3-004 b fix pass and the M0 close-out): `step3Regression.test.ts` 187 of 187 (the file also carries the guard-on checks added with S3-004 b); `golden_frontend.json`, `golden_backend.json` and `recorded_2026-11-20.json` byte-identical to HEAD (SHA-256) | Yes. Fourth re-review: rebuilt all 210 sheet-prompt and row entries from the pre-M0 code, 210 of 210 matched, and the 8 prompts recorded from production character for character. Fifth re-review: a transcription of the pre-M0 `defaultPrompt` passes all three S3-008 tests | Covers request TEXT only, identity-assets-on prompts included. Not covered by S3-008 itself: the sheets hook's config wiring (a hook that hard-codes identity assets off, or reads the guard from the foundation switch, still passes S3-008; other tests catch both, since CP1.1 and CP1.4 and since `14a081be`), the Draw request body (references, variant anchor), S3-007, the config response, the environment record, the identity panel | — | — | Nothing to activate (a test) | — |
+| S3-007 Pinned image in the "sheets changed" check | Yes: **`43539ac8`** (SW-1, CP3.1–CP3.4; fast-forwarded into this branch on 2026-11-24; pushed with `4ad8081f` on 2026-11-24 at 10:56 +0700), backend and page. The picture counts only with its own switch and the foundation switch both on, and only for a direction marked `sheetPinImage: true` (made while both were on): forward only, O-8. Addresses compared per O-7, backgrounds per O-9. The foundation switch alone gives a shadow log only (section "S3-007: what it compares"). **R-M1 and R-M3, `9d73e884`** (`fix(rc3): validate direction sheets and explain unavailable directions`, committed on the owner's instruction of 2026-11-24; pushed with `c9ae5dde` on 2026-11-24): every direction approval runs `changed_sheets`, whatever the switches; changed sheets refuse it with 409 `sheets_changed` and their asset ids, sheets (or the direction) that cannot be read with 503 `sheets_unreadable`, both after the direction's own checks, and no approval is written; a direction with no stored snapshot is approved as before, with no read. The page says both refusals in KO and EN with the story's names, never ids; a failed config read is tried again at most twice (after 2 s and 8 s), with no other trigger. The Storyboard, Video and Final Cut direction pickers say which approved directions they leave out and why (the script changed, or which sheets changed), which direction is shown instead of a dropped pick, and, with none left, replace "Approve a direction first"; re-making a direction is said to be a new paid call. Final Cut's direction options now carry the Direction step's numbers (owner decision of 2026-11-24). Options, selection and generation are unchanged | Ran (2026-11-23/24): S3-007's 7 backend files 776 of 776 under pytest and its 3 page files 402 of 402 (also on the merged tree in the main checkout); the full frontend suite on `43539ac8` (295 files, 7,158 passed with 6 expected fails; against `55cc67cf` the only differences are in S3-007's three test files); TypeScript, ESLint and both translation checks clean; goldens and prompt guards 137; 19 of 19 mutants killed (before the commit). The full backend suite in one process has no failure beyond this virtualenv's pre-existing event-loop failures (compared by test id with `55cc67cf`; not a pass). CI on the pushes: run 45322901521 on `4ad8081f` and run 45329895968 on `04566c69` succeeded (both jobs). The independent review re-ran S3-007's 3 page files (402) and its backend files one file per process on `04566c69`; a per-file backend sweep of `04566c69` against `2b390aba` found no new failure (a comparison, not a full-suite pass). **Not run:** ruff, a browser, real Firestore or an emulator. **R-M1 and R-M3 (`9d73e884`; 2026-11-24, sandboxed, no network):** full frontend suite 299 files, 7,451 passed + 6 expected fail (run before a whitespace-only change to three test files); focused frontend tests 1,334 passed; the approval proxy 13; S3-008 187, the golden files byte-identical; the backend approval-related files, one process per file, 1,042 passed + 1 skipped by design; a per-file sweep of the 236 RC3 and prompt-guard backend files: 232 pass, and in each of the other 4 one test fails identically on an untouched copy of `8c887f99` (baseline failures, not regressions: `test_rc3_gate::test_every_rc3_route_is_gated`, `test_rc3_neighbour_redraw::test_ffmpeg_reads_the_clips_last_frame_for_real` (no ffmpeg in the sandbox), `test_rc3_shot_budget::test_rc3_clips_ask_for_the_plan_length_exactly` and `test_rc3_voice_language::test_v3_and_v2_lines_carry_their_options_into_request_and_cache`), so the full backend suite has not passed as a whole; TypeScript, ESLint on the changed files, both translation checks, the snapshot check and `next lint` (0 errors) pass; 14 targeted mutants of the review fixes caught. **Not run on `9d73e884` when it was committed:** ruff, CI (not pushed then), real Firestore or an emulator, a browser. Since then: CI run 45383577012 on `c9ae5dde`, which carries it, succeeded on 2026-11-24 (Lint and Test: 299 files, 7,451 passed + 6 expected fail; Prompt guards (backend): 134 passed); the offline browser check is recorded in this row; ruff, real Firestore and an emulator still not run | **Yes, 2026-11-24:** two AI reviewer agents (not human reviewers), each in a fresh context (the backend; the page and page-to-server parity), on the pushed `04566c69`; every finding reproduced by the review's author. Verdict **READY FOR ACTIVATION REVIEW**: no Critical or High; Mediums R-M1 to R-M3; Lows R-L1 to R-L5; Info R-I1 to R-I3. Mutants: backend 30 of 32 killed (M31 equivalent; M11 differs only on R-L2 inputs), page 20 of 27 (6 survivors are R-L5, 1 equivalent); parity fuzz: 0 differences on realistic data. The verdict authorizes nothing. Report: `docs/audit/s3-007/S3_007_INDEPENDENT_REVIEW_2026-11-24.md` (git-ignored, in the S3-004 a worktree). (Before SW-1 and CP3.1–CP3.4, the fourth M0 re-review confirmed the earlier check short-circuits with the switch off). **R-M1 and R-M3 (`9d73e884`), reviewed 2026-11-24 by AI reviewer agents (not human reviewers):** the backend and proxy review found no blocking finding (five Lows, fixed); the page review found one High (Final Cut's position numbers contradicted the notice), fixed by the owner's decision to use the Direction step's numbers, and Lows, fixed; a focused re-review of the fixes found no blocking finding. Open, non-blocking: N1 (a test-only reset does not cancel a read in flight), N2 (the page's own fallback list of changed sheets is untested), N3 (no test asserts the logged traceback). The reviews were returned in the session; their working files were kept in a temporary scratch folder only | Accepted limit (O-9; CP0 S7-F3): a picture redrawn at the same address with the same stamp stays invisible (BgSheet angles, also a BgSheet save that only adds `?t=`). **Activation conditions (the independent review's Mediums):** **R-M1, fixed by `9d73e884`** (the owner's decision of 2026-11-24): it was that the page cached one failed config read for the page load and treated it as enforcement off, and that server-side approval ran no sheet check (S7-F5), so a changed direction could be approved and every later step then refused it; the server now checks on every approval and fails closed, and a failed config read is tried again twice. Remaining limit: a sheet changed between the approval's check and its commit is caught by every later step, not by the approval. **R-M2, open:** page builds older than `43539ac8` treat the foundation switch alone as enforcement, so the foundation switch must not be turned on while such a build is deployed or open in a browser tab. **R-M3, fixed by `9d73e884`** (the owner's decision of 2026-11-24): a refused direction dropped out of the Storyboard, Video and Final Cut pickers with no explanation (S7-F6); the pickers now explain it in KO and EN, rendered by page tests only. A browser check of a refused direction and of the picker notices: done offline on 2026-11-24 (headless Chromium; the real Storyboard, Video, Final Cut and Direction steps, the real pickers, notices and approval call, with stubbed data; KO and EN at 1280 and 375 px): 36 runs, every check passed; no model or Firestore requests were made, and all test responses were stubbed locally (`docs/audit/m0-remaining-blockers/M0_REMAINING_BLOCKERS_2026-11-24.md`, git-ignored); not in the real studio or a deployed build, which stays open. Also open: R-L1 to R-L3 (trailing spaces, BOM-only addresses, `?…?t=`; a read-only count of real addresses needs approval; reproduced at `29f8a089` with the pure functions, and with enforcement on, since `9d73e884`, they would also refuse an approval: owner decision); deployment. CI passed on the push of `43539ac8` (corrected 2026-11-24: no longer a blocker for that commit) and on the push of `c9ae5dde`, which carries `9d73e884` (run 45383577012, 2026-11-24: no longer a blocker for R-M1 and R-M3) | **No longer: O-7 to O-10 decided 2026-11-23** (S3-007-D1 to D4 settled; section "S3-007: what it compares"). Switching either switch on is a separate owner decision. R-M1 and R-M3: decided by the owner on 2026-11-24 and implemented in `9d73e884`. R-M2 is an activation-sequencing condition for the owner at activation (section "Deferred decisions") | — (no model request changes; a refused direction is recovered by a paid Direction re-run) | **No.** Eligible for activation **review** since the independent review of 2026-11-24; R-M1 and R-M3 fixed (`9d73e884`; CI passed on the push of `c9ae5dde`); R-M2 and deployment unsettled; not approved | Not released; not in this plan |
+| S3-004 a "No look stated" mark | Yes, behind the foundation switch. **CP2.1–CP2.3 (owner decision O-5 and the approved corrections, with R9-1): committed on `feat/rc4-s3-004a-look-detection` as `30dae1f6` (on top of CP2.4, `77dfb984`) and merged into this branch by `45f09a61`** (section "S3-004 a: look detection") | Before CP2.1: 187 answers from meaning, all right; held-out 31 of 45; a reviewer's own probes 70 of 97. **`30dae1f6`:** named cases 409 of 409; held-out 36 of 45 (baseline 31); CP0 held-out 25 of 27 (baseline 21; strictly new 24 of 26, baseline 20); CP2.1 held-out 27 of 32 (**accepted by the owner**); typical 59 of 60; adversarial dataset 131 of 131 asserted items; page = backend on 428 patterns, 717 snapshot texts and 46,533 generated cases; the guard's output unchanged against `77dfb984` on 116 cases, 90,090 combinations and 346,332 shaped inputs; 556 of 556 mutants killed by a correctness test | M0: fourth and fifth re-reviews (nothing ranks or pre-selects a base). **CP2.1–CP2.3: AI reviewer agents R1–R11 (2026-11-23/24); the last, R11, found no blocker** | Bounded word lists (O-5), not a morphological analyser. Accepted misses: 흉터투성이, 금발에다. Left out by the owner in R9-1: 했었다; after a vowel 라, 라서, 라는. Known: endings no one proposed (흑발입니다, 날씬해요, 대머리여서), 안대 read as a verb with the new forms (손 안대면), homographs and non-assertive uses (구두나 서면으로, 금발이면 좋겠다), unlisted beauty words (예쁜, 아름다운, 미모) and 눈동자색 (section "Known limits"). It decides which clauses the guard protects when the guard is on (the guard's output was unchanged against `77dfb984` when `30dae1f6` was merged). Since the S3-004 b fix pass (`3d27a779`, B2) the guard also asks `lookOf` whether an English adjective run ends in a look phrase, so a change to the look lists can change the guard's suggestions: the guard fixture is checked again with each list change. The fix pass changed neither the lists nor the classifier. No browser check of the mark is recorded here (it is asserted on the real page in tests, e.g. G11 in `14a081be`). The ordering test gap is **closed by CP2.4** | O-5: **decided 2026-11-23 (accepted)**; CP2.1 held-out 27 of 32: **accepted 2026-11-23**; the fix pass and corrections 2 to 5, the inline middle dot and R9-1: **decided and applied** (2026-11-23/24). Open: R11's options (more endings, a 안대 guard, 눈동자색) | — (no model call) | **No.** (Corrected 2026-11-24: SW-1 is done, `43539ac8`, and O-7 to O-10 are decided.) The foundation switch alone now turns on this mark, S3-005's "versions of one person" block (with identity assets on) and S3-007's shadow log, with no refusal. S3-004 a has no open Critical or High finding and needs no paid evidence: **eligible for activation review only as part of a review of the foundation switch as a whole**, which must also settle S3-005's versions block (CP1.4 and the final quality pass not independently reviewed), S3-007's shadow log, R-M2 (no build older than `43539ac8` deployed or open) and deployment. Not approved | Not released; not in this plan |
+| S3-004 b Personality and scene clauses: suggested for the PD to leave out of the character description (O-11) | Yes, behind its own switch, which stays **off**. CP4.1–CP4.3 committed as `c0f63388` (`feat(rc3): add producer-approved prompt guard suggestions`, parent `43539ac8`, branch `feat/rc4-s3-004b-prompt-guard`) and merged into this branch on the owner's instruction of 2026-11-24 as `8db3249c` (`--no-ff`; pushed with `c9ae5dde` on 2026-11-24): the guard only suggests; the request is byte-identical until the PD accepts (an accepted removal is saved as the PD's own description); Keep is stored as `rc3LookSuggestionKept`; a hidden-face rule is suggested only once the face-hidden constraint is saved, and the identity panel suggests that box when the story says the face is hidden (O-12). **Fix pass `3d27a779`** (`fix(rc3): S3-004b B1, B2 and OD-1 in the prompt guard suggestions`; committed on the owner's instruction of 2026-11-24 after the integrated review; pushed with `c9ae5dde` on 2026-11-24): **B1**, Accept waits (bounded at 8 rounds, no sleeps) for every description save still running, then writes nothing over a newer, unsaved or failed edit, after a project switch or after the page left the step; a failed save of the description box hides the suggestion until the PD's own text is saved; the description box is locked while Accept runs; Draw and restore wait for a running Accept. **B2**, an English personality word that opens a comma run ending in a look phrase stays; `lookOf` decides first, the guard's existing body nouns only as a fallback; no new vocabulary. **OD-1** (the owner's decision of 2026-11-24, option b), a scene setting after a kept clause on the same line is never suggested. The hidden-face rule that touches a face look is covered by tests. **Switch isolation, `14a081be`** (`test(rc3): cover S3-004b guard switch isolation`, tests only, 2026-11-24, pushed with `c9ae5dde`): the foundation switch alone never turns the guard on, in the hook and on the real page | Ran (free, sandboxed): the 24 CP0 section 7 cases (19 failed on `43539ac8`; all pass) and one section 3D case (corrected 2026-11-24 from "25"); guard fixture 157 cases (5 changed for O-12, 41 added, written before running); invariants over 4,000 held-out descriptions × 2; the 334 golden entries (202 sheet-request texts) unchanged, with the draw request under the guard checked by the hook and real-page tests (corrected 2026-11-24: the golden test itself does not exercise the guard); hook, page and real-page tests; full frontend suite 296 files / 7,292 + 6 expected fail; 29 targeted mutants, 28 caught; offline browser check KO/EN, desktop and 375 px. On the merge `8db3249c` (with P1 `43ccf320`, which also changes `sheetLook.ts`; checked in a temporary worktree before this branch was fast-forwarded to it): tsc 0, ESLint 0 on the 17 changed TS files, both translation checks, `next lint` 0 errors (252 earlier warnings, none in a changed file), full frontend suite 296 files / 7,298 + 6 expected fail, the 24 CP0 section 7 cases and the section 3D case, the backend look and switch tests 2,987 + 6 expected fail, the 29 mutants again (28 caught, the same survivor). Not run: real Firestore, paid image validation, CI on the merge (not pushed then; CI passed later on the push of `c9ae5dde`, run 45383577012). **Fix pass and close-out (2026-11-24, sandboxed, no network):** guard fixture 183 cases (157 before; 5 expectations changed for OD-1 and A1, each with its reason); full frontend suite 296 files, 7,404 passed + 6 expected fail (with `14a081be`); backend Step 3, identity and prompt guards 3,154 passed + 6 xfailed; snapshot up to date; tsc, ESLint, both translation checks and `next lint` with 0 errors; 33 targeted mutants for B1, B2, OD-1 and the hidden face, each caught by a behavioural test; the wrong-switch hook caught by the two new tests only; an offline browser check (headless Chromium, the real Step 3 page with stubbed data, every request but the page's own blocked: none attempted) in KO and EN at 1280 and 375 px: each card shows what the guard computes, the Draw request is identical before Accept, after Keep and with the guard off, the box is locked during Accept, and a failed typed save keeps the text and withdraws the suggestion. **CI:** not run on `c0f63388`, `8db3249c`, `74249377`, `3d27a779` and `14a081be` while they were local; run 45383577012 on `c9ae5dde`, which carries all five, succeeded after the push of 2026-11-24 (Lint and Test: 299 files, 7,451 passed + 6 expected fail; Prompt guards (backend): 134 passed). **Not run:** ruff; the full backend suite; real Firestore or an emulator; PV-1. Reports: `docs/audit/s3-004b/` (git-ignored, main checkout) | **Yes, 2026-11-24 (AI reviewer agents, not human reviewers).** The integrated review of `74249377`: **NOT READY — BLOCKING FINDINGS** (B1 Major: Accept could overwrite an edit still saving; B2 High class: H2 only partly fixed; OD-1: an owner decision; the touching-rule mutant shown reachable). The fix pass: review D found three ways Accept could lose text (D1 to D3), fixed; review E confirmed them fixed and found E-2, E-3, E-5 and two test gaps, all fixed; the final focused check found no blocker or major issue. `14a081be` (tests only): not independently reviewed | **`c0f63388`** (merged as `8db3249c`) fixed H1 for settings before what they govern, H2 for a single adjective before a look phrase, M1 for the listed leaning words, M2 (O-12), L1 for double quotes, and L2 to L4 (corrected 2026-11-24 from "both Highs", after the integrated review). **`3d27a779`** fixed the integrated review's B1 and B2 and applied OD-1. The touching rule is reachable (계란형 + line break + a confirmed hidden-face rule) and tested since `3d27a779`; the earlier note that it cannot trigger was wrong. CI, an activation blocker here until 2026-11-24, passed on the push of `c9ae5dde` (run 45383577012). **Open, activation blockers:** `rc3LookSuggestionKept`'s compatibility with the Firestore security rules is unverified (the rules are not in this repository; Keep is written from the page with a merge `setDoc` on the same prop document as the description, so a refusal is unlikely but unchecked); deployment. **Open, non-blocking** (the fix report's section 12): English nouns no list knows (expression, grin, posture) and the other B2 limits; dangling fragments (M1 class) and single or curly quotes (L1 class); the preview strikes the first occurrence of a repeated phrase; `statesHiddenFace` over-matches; Keep pressed before the face-hidden box is saved suppresses the later hidden-face suggestion; literal NBSP and ideographic spaces in four regexes; the "334 goldens with the guard on" test is vacuous; a write that never settles keeps the box locked (E-7); the 8-round bail-out says nothing (P4); N1 (a revert typed while a save fails hides the suggestion until the box is left again); A3 (face-hidden unticked during an Accept wait); an error line that stays after a successful retry (pre-existing; seen in the browser check) | O-11, O-12 and O-13 decided (CP0 section 9) and reconfirmed by the owner on 2026-11-24 ("Ya, tetap"); **OD-1 decided 2026-11-24: option b**. Two choices of the fix pass were flagged in its report and approved with it for commit, not as separate decisions: B2's fallback to the guard's body nouns, and OD-1 protecting a setting after any kept clause (not only after one `lookOf` reads as a look). No behaviour decision open | **PV-1** not authorized: the effect of an accepted removal on the picture is unverified (suggest mode needs no PV-1 to ship as information only; automatic removal stays off) | **No: stays OFF.** Not yet eligible for activation review: the Firestore rules check comes first (CI, also listed here until 2026-11-24, passed on the push of `c9ae5dde`, run 45383577012). Not approved | Not released; not in this plan |
+| S3-005 Versions of one person; variant links (the identity panel and its save run whenever identity assets are on, with both M0 switches off; only the "versions of one person" block needs the foundation switch too) | Yes. Fix pass 5: the save is checked and written in one transaction; a form version check; the form kept apart from what is saved. Fix pass 6: the identity list is kept through re-reads and the form never syncs while no list is read. Fix pass 7: the stored record from the save's reply is shown at once; the stale note with "Read again"; actions finish through the current loader and a lifetime check; no form carried into another project. Fix pass 8: edits made during the card's own save are kept field by field (N1); one busy mark per card, held by the request that set it (N2, N6). Fix pass 9: a settled save's mark is retired in the first render after it settles (F8-1; see F9-1 for the case this gets wrong); the mark is recorded only for a save the hook accepted (F8-2). F9-1 targeted fix: a save refused with 409 keeps its mark until a record newer than its base has been judged with it. F9-1b targeted fix (with the owner's option A): a per-card `held` mark, set when the sync keeps the PD's form against a record newer than its basis (the conflict box shows); while it is set the form never follows a newer record on its own, also when that record has the same values as the form (the box then says so, with the latest `{saved}` summary); cleared by Keep my changes (only the basis moves), Use the saved settings, another project's list, the card's own qualifying stored save, or the panel unmounting. CP1.1–CP1.4 (Character Linking feature completion; pushed 2026-11-23 up to `aab6890c`): Draw reads the current config (CP1.1); one builder for the card and Draw, the card showing the identity reference and the sentence Draw adds (CP1.2); the card and Draw use the same identity list, and a linked reference that is not used, or an upload the four-image limit leaves out, is said on the card (CP1.3); an edit in progress in the prompt box survives the identity list arriving (CP1.4); sections "CP1.1" and "CP1.2–CP1.4". S3-005 final quality pass (`7edd4f25`, committed 2026-11-24, pushed with `f219eb98`; see "Local commit, push and deploy"): Draw waits for an identity read or action still running and goes by the list it confirms, never by one that could not be read again; the card's linking copy, notices and reference tiles reworked (section "S3-005 final quality pass") | Frontend ran (panel, hook, page, proxy tests; the real hook + real panel tests of fix passes 6 to 9 pass now; the tests that show each fix fail on the previous files, but not every new test does (corrected after the eighth re-review: each section's control gives the counts); fix pass 8: 28 new tests; fix pass 9: 32 new tests (17 save-mark, 9 crop-action, 6 test-helper); the F9-1 targeted fix: 17 more, `IdentityPanel.conflict409.test.tsx`; the F9-1b targeted fix with option A: 23 more, `IdentityPanel.sticky.test.tsx` (16 fail on `ec15cc76`, 4 on the panel before option A); see their sections); the Step 3 page-wiring tests: 14 in `Rc3SheetsStep.identity.test.tsx`, the real Step 3 composition (the sheets step under the real project loader, without the studio shell) with the real hook and panels (section "Step 3 page wiring"; independently reviewed, corrected, committed locally in `c20f7a8f`). Backend: until 2026-11-23 the identity tests ran only outside pytest: (1) on host Python with stand-ins (the real save method's source loaded verbatim, the in-memory transactional Firestore of the test suite, a stand-in for pytest's decorators): 8 of 8, and the three race tests fail when the guard write is removed; (2) in the fifth and sixth re-reviews, with the real FastAPI, pydantic and google-cloud-firestore 2.34.1 modules of an existing virtualenv of another checkout (it has no pytest), network denied by `sandbox-exec`: 11 of 11, and 18 of 18 incl. the SDK's own retry loop, data still in the in-memory store; (3) in the seventh re-review, the same way (the test file's in-memory transaction decorator, so not the SDK's retry loop): 24 of 24 (8 link-transaction tests, 3 identity and record-route tests, 13 switch cases), and a guard mutant and a version mutant each fail 3 tests. Fix passes 8 and 9 and the F9-1 and F9-1b targeted passes changed no backend file. On 2026-11-23 `test_rc3_identity.py` (22) and `test_rc3_identity_links.py` (8) passed under pytest, still on the in-memory store (the seven M0 files only; section "How the free checks were run"). **The full backend pytest suite did not run. Real Firestore (or an emulator) did not run** (under the owner's Option A neither is a push prerequisite; the emulator check is required before a deployment against a real Firestore with identity assets on; section "Local commit, push and deploy"). CP1.1–CP1.4: T1–T4; the CP1.2 builder, R-3 and L-1 tests; the CP1.3 card and hook tests; 7 page-level tests with the real sheets hook under the real page (CP1.4); the last focused run 370 of 370, the 202 S3-008 texts byte-identical, the full frontend suite 292 files / 5,242 tests (section "CP1.2–CP1.4"). Final quality pass: focused 417 of 417, the S3-008 goldens 120 of 120, the full frontend suite 292 files / 5,270 tests, 17 of 17 mutants caught on the final code, an offline browser check of the rendered page (section "S3-005 final quality pass"); CI run 45299444685 on its push (`f219eb98`) succeeded | Fix pass 4: FAIL. Fix pass 5: fifth re-review PASS WITH CONDITIONS (concurrency "plausible but not fully verified"). Fix pass 6: sixth re-review PASS WITH CONDITIONS (the draft reset fixed; found a stored save shown as unsaved after a failed read, and an action using its captured loader). Fix pass 7: seventh re-review PASS WITH CONDITIONS (both fixes hold on their main paths; found N1–N8). Fix pass 8: eighth re-review PASS WITH CONDITIONS (N1, N2, N6 confirmed fixed; found F8-1, F8-2, F8-3, the crop-action test gap and register errors). Fix pass 9: ninth (final) re-review PASS WITH CONDITIONS for a local commit (F8-1 for network/500/422 and a 409 whose read afterwards succeeds with a newer record, F8-2 and the crop coverage confirmed; F8-3 improved, not fully closed; found F9-1 and register errors). F9-1 targeted fix: re-review PASS WITH CONDITIONS (fixed for the first newer record; F9-1b confirmed on `f1df6ef1`, not made worse; two Low test gaps; register corrections). F9-1b targeted fix: re-review PASS WITH CONDITIONS before option A (sticky across successive records; found EQ-1, decided by the owner as option A, the T1 test gap and register corrections). Option A: re-review PASS WITH CONDITIONS on 2026-11-23 (four AI reviewer agents, not human reviewers: the equality rule correct, EQ-2 prevented, regressions preserved, every count reproduced; found the test gaps RR12-1 to RR12-3, F-1, F-2 and register corrections). CP1.1: two AI reviewer agents, APPROVE WITH FOLLOW-UP. CP1.2: two AI reviewer agents, APPROVE WITH FOLLOW-UP; the L-1 fix, a targeted review, APPROVE WITH FOLLOW-UP. CP1.3: one AI reviewer agent, REJECT (one blocker), fixed, targeted re-review APPROVE. CP1.4: **not independently reviewed**. The S3-005 final quality pass: **not independently reviewed** | Fixed in fix pass 7, confirmed by the seventh re-review on their main paths: a stored save shown as unsaved when the read after it failed (and the predictable 409 after it); an action finishing through the loader it captured (an earlier project's re-read, a list filled while off); a form carried into another project's list; an earlier list's running/failed marks shown on the next. Fixed in fix pass 8, confirmed by the eighth re-review: N1 (an edit made during the card's own save silently dropped, incl. a change back to the earlier value), N2 (one busy value for all cards), N6 (an earlier save's completion clearing a later save's sent form). Fixed in fix pass 9 and confirmed by the ninth re-review: F8-1 (a failed save's mark held a clean form against a later record: a false conflict, whose Keep could re-save old values over the newer record) for network, 500 and 422 failures and a 409 whose read afterwards succeeds; F8-2 (a press the hook refused replaced the sent save's mark); the crop-action test gap closed. Improved, not fully closed: F8-3 (a flaky test helper; two waits after an in-place project switch keep the old race). **F9-1, introduced by fix pass 9 and found by the ninth re-review** (rated Low by the reviewers; Medium under the owner's rule that a silent loss of an edit is at least Medium): after a 409 whose read afterwards fails or is overtaken by a later read, a change made back during the save was silently replaced by the next newer record; **fixed for the first newer record in the F9-1 targeted pass (17 tests), independently reviewed (PASS WITH CONDITIONS), committed locally**; the 409 message stays on screen while the conflict is unresolved. **F9-1b on the same path** (Medium under the owner's rule; verified on `f1df6ef1` and `ec15cc76`): a second newer record arriving before the PD chooses silently replaced the change while the 409 message still said it was kept; live with both switches off; **fixed in the F9-1b targeted pass (an open conflict stays until the PD chooses, also when a later record has the same values: the owner's option A of 2026-11-23; 23 tests), re-reviewed before option A and with it (both PASS WITH CONDITIONS), committed locally**; no longer a push blocker by itself (a push still needs everything listed in "Local commit, push and deploy"). Test gaps from the option-A re-review (open, not fixed): RR12-1 (Low to Medium, the reviewers split; recommended before a push, not a local-commit blocker): no test asserted the ordinary conflict text, so a panel that always showed the same-values text passed every panel test (**closed by tests 13a–13d in the sticky file, committed locally on top of `7cebef00`**); RR12-2 (Low): the `{saved}` summary in the same-values text is not asserted; RR12-3 (Low; T2 of the F9-1b re-review): no test pins that the card's own qualifying stored save clears an open conflict (two mutants survive). F-1 (Low, pre-existing, separate from option A; open): after a 409, if the first newer record already has the form's values, no box opens; the form follows it and later records normally, while the 409 message still says the changes are kept (N4). Low (F9-1b re-review R2, confirmed by the option-A re-review as D3-1): Use the saved settings during the card's own save in flight can leave a conflict over the accepted record (rare; since F9-1b it stays until the PD chooses). Low, pre-existing (D3-2, the N8c / L2 family): the card's own older save reply briefly puts the list back over a newer record, and a Keep pressed in that window is lost. Low test backlog from the F9-1 re-review: two mutants of the fix survive the repo tests (`newerJudged` never set; the `'stale'` exclusion dropped from the own-save check); Informational: no hook-level test of the `onRefused` contract. Open: N3, N4, N5, N7 (Low), N8a, N8b, N8d (Informational), N8c (Low, reachable: L2) and the other eighth and ninth re-review items, each in their sections. Open, Low (earlier reviews): "Nothing is linked until you save" can show while another card is linked to this one; a refused new choice does not say the old link is still saved; the 409 message outlives the decision and points "below" to a box shown above it (see N4); after an unknown-base refusal the page still offers that base (its card list is not re-read); a generic failure shows raw English text (pre-existing); a held base cannot be re-selected once changed away; a failed first read hides the panel with no message (pre-existing); `listState` stays 'loading' while identity assets are off (no panel then); "Keep my changes" re-sends the whole form, so fields changed elsewhere go back to the form's values (the conflict box shows what is saved now); one error line for all cards: starting an action on one card clears another card's error message (pre-existing; found in fix pass 8, not fixed). Open, uncertain or by design: if a first-save guard collision's rollback also fails, the save could end in a 500 (not verified); retry exhaustion or a conflict during a read is a bare 500, not a "busy" code; (**updated 2026-11-25:** since `dde51aeb` the save runs again after each of these three, and a save that never gets through is 503 `record_busy`; checked on the in-memory store and, for retry exhaustion, on the emulator; not on a real Firestore); `base_version` is optional (a client that omits it skips the stale-form check); a sheet's existence is read outside the transaction; Firestore security rules are not in this repo; the ops copy script `mithril-backend/sandbox/seed_copy.py` and an old API instance during a deploy write records outside the transaction. CP1.3 and its re-review left Low follow-ups (section "CP1.2–CP1.4", "Follow-ups"): four resolved by the S3-005 final quality pass (`7edd4f25`), one still deferred | The stale-config Draw issue (below): **decided** (owner, 2026-11-23: option A, refs) and **fixed by `140d3438`** (CP1.1; pushed 2026-11-23): a saved link now reaches the next Draw also when the config arrives late. Done since in CP1.2–CP1.4 (pushed 2026-11-23): the prompt box shows what a linked draw adds; a link that cannot be used, and a fourth reference left out, are said on the card (section "CP1.2–CP1.4: Character Linking feature completion"). Whether to require `base_version`. (Decided 2026-11-23: an open conflict stays until the PD chooses, also when a later record has the same values, option A; not extended to F-1, which stays open and separate) | — | **No.** Not eligible for activation review: CP1.4 and the final quality pass are not independently reviewed; the Firestore emulator check (O-14, not approved) is required before any deployment against a real Firestore with identity assets on; (**updated 2026-11-25:** O-14 approved, run and passed on the emulator since `dde51aeb`, section "Pushes and O-14 on the emulator"; this alone makes nothing eligible; a real Firestore is not verified); the Firestore security rules are not in this repository. Most of it runs whenever identity assets are on (section "Switches"). Not approved | Not released; not in this plan |
+| S3-006 "One protagonist" check; glossary saved after its ID repair | Yes: **`a0e47cf0`** and the review fix pass `50f8cb55` (both on this branch since 2026-11-24; pushed with `57153277` on 2026-11-24 at 19:39 +0700 (CI run 45395683927 succeeded); not deployed), backend only, **RC3 projects only and behind no switch**: it runs in every RC3 project wherever a backend with it runs (switches-off item 13). Pipeline A, and a project whose type cannot be read, run as before | Ran (2026-11-24): `test_id_converter_s3_006.py` 29 of 29; the Step 1 test files and both prompt guards, each in its own process, also in the main checkout after the fast-forward; every backend test file in its own process (460 files, offline) with the same results as an untouched copy of `682d8bb2` apart from the new file; 16 of 16 mutants killed; after the fix pass `50f8cb55`: 35 of 35, 17 of 17 mutants. CI run 45395683927 on `57153277` succeeded (lint, the frontend suite and the prompt guards; it does not run these tests). **Not run:** ruff, the full backend suite in one process, a glossary job against a real Firestore | **Yes**, 2026-11-24: APPROVE WITH NON-BLOCKING FINDINGS (two AI reviewer agents); the fix pass not re-reviewed | By the owner's instruction Pipeline A keeps both defects; glossaries stored before are not rewritten. Open review findings F2 and F3 (Low, owner decisions). Pushed; **not deployed** (Vercel blocked the deployments for this Git author) | **No longer:** approved 2026-11-24 for RC3 projects only; the 1 to 3 rule for `role: "main"` accepted when the owner had it committed (2026-11-24) | None (no model request changes) | No switch to turn on: it goes live with a push and a deployment, both owner decisions | Not released; not in this plan |
+
+## M0 activation readiness (2026-11-24; the M0 activation register review)
+
+The five statuses are kept apart (definitions in "The statuses, kept apart"); a "Yes" in one column says nothing about
+the next. **No part is approved for activation: the owner has given no instruction to switch anything on, and this
+review changed no switch.** (That was the state of this review, 2026-11-24. On 2026-11-25 the owner authorized the three switches for
+sandbox only; the table's column says so.)
+
+| Part | Implementation complete | Independently reviewed | Free validation complete | Eligible for activation review | Approved for activation | What the next step needs |
+|---|---|---|---|---|---|---|
+| S3-001 switches and this register | Yes: three switches, off by default, in no quality profile | Yes (fourth and fifth M0 re-reviews; SW-1's switch in the S3-007 review). `14a081be` (tests): reviewed 2026-11-25 (AI reviewer agent), APPROVE; S3-001 APPROVE at `076d6164` | Yes; the page's guard key pinned since `14a081be` (CI passed on it: run 45383577012 on `c9ae5dde`) | Not applicable: the switches are how activation happens | Not applicable | — |
+| S3-008 regression test | Yes | Yes; again 2026-11-25 at `076d6164`: APPROVE WITH NON-BLOCKING FINDINGS (this record was wrong, not the test) | Yes: 187 of 187 on 2026-11-24. **Corrected 2026-11-25:** the frontend golden and the recorded inputs are unchanged, but `golden_backend.json` is not byte-identical to before M0: the sandbox merge `0721261f` (the PD's prompt edits, owner decision of 2026-11-24) moved 4 of its 50 entries (`system.01`, `system.01.canon`, `system.02`, `system.02.canon`). M0 itself changes no request | Not applicable (a test) | Not applicable | — |
+| S3-004 a "No look stated" mark | Yes (merged `45f09a61`, pushed) | Yes: R1 to R11; R11 found no blocker; again 2026-11-25 at `076d6164`: APPROVE WITH NON-BLOCKING FINDINGS (a wording note) | Yes (CI passed on every push since `59bcae62`); ruff not run; no browser check recorded | **Yes, only within a review of the foundation switch as a whole** | **Sandbox only** (owner, 2026-11-25; not activated yet). Production: No | The owner's activation review of the foundation switch: S3-005's versions block, S3-007's shadow log, R-M2, deployment |
+| S3-004 b prompt guard | Yes (`c0f63388`, `8db3249c`, `3d27a779`, `14a081be`; pushed with `c9ae5dde` on 2026-11-24) | Yes: the integrated review NOT READY; the fix pass reviewed again, the final focused check found no blocker; `14a081be` not reviewed. 2026-11-25 at `076d6164`: S3-004 b APPROVE WITH NON-BLOCKING FINDINGS, `14a081be` APPROVE | Free checks yes, with an offline browser check; CI passed (run 45383577012 on `c9ae5dde`); the Firestore rules unverified; PV-1 not authorized (not needed to suggest; needed for any automatic removal) | **Not yet** | **Sandbox only** (owner, 2026-11-25; not activated yet). Production: No | The Firestore rules check for `rc3LookSuggestionKept` (the push and its CI are done); then an activation review |
+| S3-005 Character Linking | Yes (pushed up to `f219eb98`); **the close-out fixes of 2026-11-25 (R-1, R-2, R-3, R-4, R-6): committed locally as `e2d2f23f`; not pushed, CI not run** (**updated 2026-11-25:** pushed with `f4902347`, CI run 45490034893 succeeded; the identity save's contention fix `dde51aeb` pushed, CI run 45512309416 succeeded) | **Yes, since 2026-11-25:** CP1.4 and the final quality pass (two AI reviewer agents: APPROVE WITH NON-BLOCKING FINDINGS, two Mediums), then the fixes: the first two versions were rejected, a third still had findings, the last is FIX CORRECT WITH NON-BLOCKING FINDINGS and APPROVE WITH NON-BLOCKING FINDINGS: no Critical, High or Medium | Local: yes (section "M0 close-out pass"), with an offline browser check. **CI: not run on the close-out fixes** (`e2d2f23f`, not pushed). No emulator or real Firestore (**updated 2026-11-25:** CI passed on `f4902347` and on `dde51aeb`; O-14: emulator PASS since `dde51aeb`, 11 passed, 0 skipped; no real Firestore) | No | **Sandbox only**, for the "versions of one person" block under the foundation switch (owner, 2026-11-25; not activated yet); the rest of S3-005 has no Step 3 switch. Production: No | A push and CI on the close-out fixes (`e2d2f23f`); O-14 (the emulator; the release gate asked for it before a deployment against a real Firestore with identity assets on: see "M0 close-out pass" for what is already deployed) (**updated 2026-11-25:** both done, O-14 on the emulator only); the security rules; a check in the real studio |
+| S3-007 sheet image pinning | Yes (`43539ac8`, pushed with `4ad8081f`; R-M1 and R-M3 in `9d73e884`, pushed with `c9ae5dde` on 2026-11-24) | **Yes: READY FOR ACTIVATION REVIEW** (2026-11-24); R-M1 and R-M3 reviewed again, no blocking finding. 2026-11-25 at `076d6164` (after the sandbox merge): APPROVE WITH NON-BLOCKING FINDINGS, one Medium (F1, the page ignored linked sheets), fixed the same day (committed locally as `e2d2f23f`; not pushed, CI not run) (**updated 2026-11-25:** pushed with `f4902347`, CI run 45490034893 succeeded) | `43539ac8`: yes (CI passed). `9d73e884`: free checks yes, CI passed (run 45383577012 on `c9ae5dde`); offline browser check done; not validated in the real studio or a deployed build; no emulator | **Yes** | **Sandbox only** (owner, 2026-11-25; not activated yet). Production: No | R-M2 sequencing; a check in the real studio once a build is deployed (the offline browser check is done); deployment |
+| S3-006 (Step 1) | Yes (`a0e47cf0` and the review fix pass `50f8cb55`, on this branch since 2026-11-24; pushed with `57153277` on 2026-11-24 at 19:39 +0700 (CI run 45395683927 succeeded)); RC3 projects only, behind no switch | **Yes** (2026-11-24): APPROVE WITH NON-BLOCKING FINDINGS; the fix pass not re-reviewed. 2026-11-25: the fix pass `50f8cb55` and the whole part re-reviewed at `076d6164`: APPROVE WITH NON-BLOCKING FINDINGS (Low and Info only) | Free checks yes (35 tests; every backend test file in its own process equal to an untouched copy of `682d8bb2`; 17 of 17 mutants; since 2026-11-25 (`e2d2f23f`) 48 tests, none building a Firestore client); CI run 45395683927 succeeded (it does not run these tests); ruff not run | Not applicable: no switch; it goes live with a deployment | Not applicable | The owner's decisions on F2 and F3; deployment (blocked on Vercel for this Git author) |
+| M0 as a whole | Yes since `a0e47cf0` (2026-11-24): every part implemented; the close-out fixes of 2026-11-25: committed locally as `e2d2f23f`; not pushed, CI not run (**updated 2026-11-25:** pushed with `f4902347`, CI run 45490034893 succeeded; then `dde51aeb`, CI run 45512309416 succeeded) | Yes, every part, since 2026-11-25 (AI reviewer agents, not human reviewers; no open Critical or High; no open Medium in the code of M0) | Local only for the close-out fixes; CI waits for a push (**updated 2026-11-25:** CI passed on `f4902347` and `dde51aeb`; O-14: emulator PASS) | No | **Sandbox only**, the three Step 3 switches (owner, 2026-11-25; not activated yet). Production: No | Everything above; section "M0 close-out pass" lists what is left |
+
+**M0 integration state when this was written:** `integration/rc4-redesign` at `14a081be`, 5 commits ahead of
+`origin` (`04566c69`) and 0 behind; CI last ran on `04566c69` (run 45329895968, success). A per-file backend sweep of
+`04566c69` (each test file in its own process) found no new failure against `2b390aba`; it is not a full-suite run,
+and it does not cover the five local commits. Nothing from this branch is recorded as deployed (section "Local commit,
+push and deploy").
+
+**Updated after `9d73e884` (2026-11-24):** the branch is at `9d73e884`, 7 commits ahead of `origin` (`04566c69`) and 0 behind:
+`c0f63388`, `8db3249c`, `74249377`, `3d27a779`, `14a081be`, `8c887f99` and `9d73e884`; CI has run on none of them, and this
+register update, once committed, is one more. A per-file sweep of the 236 RC3 and prompt-guard backend files on `9d73e884`:
+232 pass; in each of the other 4 one test fails identically on an untouched copy of `8c887f99` (baseline failures, not
+regressions; the S3-007 row names them). The full backend suite has not passed as a whole.
+
+**Updated after the push of 2026-11-24 (18:22 +0700):** `integration/rc4-redesign` and `origin` are both at
+`c9ae5dde` (0 ahead, 0 behind): the nine commits `c0f63388` to `c9ae5dde` were pushed as a fast-forward from
+`04566c69` on the owner's authorization, and CI run 45383577012 on `c9ae5dde` succeeded in both jobs (Lint and Test:
+299 files, 7,451 passed + 6 expected fail; Prompt guards (backend): 134 passed). That settles CI for those commits and
+nothing else: R-M2, O-14, the Firestore security rules for `rc3LookSuggestionKept`, R-L1 to R-L3, PV-1's
+authorization, a check in the real studio or a deployed build, and the four backend baseline failures all stay open,
+and no part's eligibility or activation status changed. Nothing is deployed (Vercel blocked both projects'
+deployments for this Git author: an access matter, not a CI result) and no switch is on. This register update, once
+committed, is one local commit ahead of `origin`.
+
+**Updated after `a0e47cf0` (2026-11-24):** S3-006 is implemented, so every M0 part is. `integration/rc4-redesign` is
+at `a0e47cf0`, 1 commit ahead of `origin` (`682d8bb2`) and 0 behind; this register update, once committed, is one
+more. CI has not run on either. No part's eligibility or activation status changed, and no switch is on.
+
+**Updated after the S3-006 review (2026-11-24):** reviewed on `7c9d64e4` (APPROVE WITH NON-BLOCKING FINDINGS); the
+review fix pass `50f8cb55` and this register update follow it, so the branch is 4 commits ahead of `origin` (`682d8bb2`)
+and 0 behind once this is committed. None is pushed and CI has run on none.
+
+**Updated after the push of 2026-11-24 (19:39 +0700):** `integration/rc4-redesign` and `origin` are both at
+`57153277` (0 ahead, 0 behind): the four S3-006 commits `a0e47cf0` to `57153277` were pushed as a fast-forward from
+`682d8bb2` on the owner's instruction, and CI run 45395683927 on `57153277` succeeded in both jobs (Lint and Test: 299
+files, 7,451 passed + 6 expected fail; Prompt guards (backend): 134 passed). CI does not run S3-006's tests, ruff or
+the full backend suite. F2 and F3 stay open; no part's eligibility or activation status changed. Nothing is deployed
+(Vercel blocked both projects' deployments for this Git author) and no switch is on, so S3-006 is not live anywhere.
+This register update, once committed, is one local commit ahead of `origin`.
+
+**Updated after the pushes of 2026-11-25 (04:20 and 06:43 +0700):** `integration/rc4-redesign` and `origin` are both at
+`dde51aeb` (0 ahead, 0 behind); CI succeeded on both pushes, and O-14 passes on the emulator (section "Pushes and O-14
+on the emulator"). No part's eligibility or activation status changed, these pushes deployed nothing, and no switch is
+on as far as this repository shows. This register update, once committed, is one local commit ahead of `origin`.
+
+## Owner decision of 2026-11-25: the three Step 3 switches in sandbox
+
+**Decided by the owner on 2026-11-25:** when M0 is merged and deployed to the **sandbox** environment, all three Step 3
+switches must be on there:
+
+| Switch | Sandbox | Production |
+|---|---|---|
+| `RC3_STEP3_FOUNDATION_ENABLED` | `true` | off, unchanged |
+| `RC3_STEP3_SHEET_PIN_ENFORCEMENT_ENABLED` | `true` | off, unchanged |
+| `RC3_STEP3_SHEET_PROMPT_GUARD_ENABLED` | `true` | off, unchanged |
+
+- **Scope:** the sandbox environment only. The code defaults stay `False` and no quality profile sets them. Production is
+  neither approved nor activated.
+- **Status:** authorized, **not activated**. Nothing was merged, deployed or switched on with this record. Activation
+  counts as done only when the deployment and the effective runtime values are verified.
+- **How it happens.** A merge alone turns nothing on: each environment's own settings do. The sandbox stack's `api` and
+  `worker` both read `mithril-backend/sandbox/.env` on its VM, so the engineer who deploys sets the three values there and
+  recreates both services. `GET /api/rc3-config` shows the API's effective values; the worker's are checked apart. Steps:
+  `docs/audit/m0-remaining-blockers/SANDBOX_DEPLOYMENT_HANDOFF_2026-11-25.md` (git-ignored).
+- **It waives nothing.** Still outstanding: O-14 (release gate, the owner's Option A of 2026-11-23: required before a
+  deployment that runs this backend against a real Firestore with identity assets on), the Firestore rules inspection,
+  and R-M2 (no build older than `43539ac8` deployed or open when the foundation switch is on: the build deployed on sandbox
+  today, `4ef61b2a`, is older, so frontend and backend are deployed before the switches, and old tabs and any other stack
+  that uses the sandbox Firestore are closed or updated). No check that fails is bypassed to switch a flag on. No paid run.
+- **Updated 2026-11-25:** of those, O-14 passes on the emulator since `dde51aeb` (section "Pushes and O-14 on the
+  emulator"). The Firestore rules inspection of both projects and R-M2 stay outstanding, and the switches stay
+  authorized for sandbox only and **not activated**; production is not approved.
+- **The other statuses are unchanged:** S3-004 b's eligibility stays "Not yet" (the rules for `rc3LookSuggestionKept`),
+  S3-005's stays "No", R-L1 to R-L3 stay open (with both S3-007 switches on they can refuse a direction in sandbox).
+
+## M0 close-out pass (2026-11-25; on top of `076d6164`; committed locally as `e2d2f23f`; not pushed, CI not run)
+
+**Updated 2026-11-25:** this section is the state before the push. `e2d2f23f` and its record `f4902347` were pushed later
+the same day with CI passing (section "Pushes and O-14 on the emulator").
+
+On the owner's instruction (autonomous M0 completion: investigate, fix, review, verify; no commit, push, deployment,
+switch, paid call or download). Reviewers are AI reviewer agents, not human reviewers.
+
+**Git state, verified.** `integration/rc4-redesign` and `origin` at `076d6164`, 0 ahead, 0 behind, tree clean at the
+start. `076d6164` is the merge of sandbox (`4ef61b2a`) into this branch (parents `50bd4190` and `4ef61b2a`); pushed on
+2026-11-24 at 20:43 +0700, CI run 45406327108 succeeded (325 files, 7,841 passed + 6 expected fail; Prompt guards 136).
+Not in `sandbox` yet: `origin/sandbox` is `4ef61b2a`, 23 commits behind this branch. Nothing of M0 is in `main`.
+
+**What is deployed (corrected).** Vercel deployed `4ef61b2a` on both projects (status "success", 2026-11-24). That
+frontend holds this branch up to `59bcae62`: S3-005 up to its final quality pass, S3-004 a, and the switches' code. It
+does not hold S3-007, S3-004 b, S3-006, R-M1 or R-M3. Whether the sandbox BACKEND was redeployed, and whether identity
+assets are on there, cannot be seen from here. So the statements "nothing is deployed" were wrong for the sandbox
+frontend since 2026-11-24, and the release gate's order (the O-14 check before a deployment against a real Firestore
+with identity assets on) may already have been passed over there. No switch is on as far as this repository shows.
+R-M2: that deployed build is older than `43539ac8`, so the foundation switch must not be on while it is deployed or open.
+
+**Fixed (all in `e2d2f23f`).**
+
+| Id | What was wrong | Where |
+|---|---|---|
+| R-1 (Medium) | The linked-character card showed the raw ID of a base the page does not name (the server names such a row by its ID) | `SheetEditArea.tsx` |
+| R-2 (Medium) | The prompt box lost typed text (newer typing while a save ran, saves ending out of order, a failed save, a drawing landing, an emptied box), and Draw could be paid from other words than the box showed | `useRc3Sheets.ts`, `SheetEditArea.tsx`, `sheets.ts` |
+| R-3 (Low) | Draw gave up when a newer page read overtook its own re-read | `useRc3Identity.ts` |
+| R-4 (Low) | An ungrammatical English line | `translations.csv` |
+| R-6 (found here) | A landing drawing stored the SENT prompt over the producer's edit: the same-person sentence became part of it and was sent twice by the next drawing; an edit saved while a drawing ran was lost (places too) | `rc3Sheets.ts`, `rc3Identity.ts` |
+| F1 (S3-007, Medium), F6 | The page ignored sheets linked from another ID, so it offered a direction the server refuses; a null angle broke the check | `rc3Runs.ts` |
+| R3-3 (S3-004 b, Low) | A write, reload or error of one project could land on another project's rows (not reachable through the page today) | `useRc3Sheets.ts` |
+| Tests | S3-006 (RV-1 to RV-4; it built a Firestore client in each handler test, 70 s, now 1.5 s), S3-007 (the picker's reason under enforcement, "at most twice", the merge's frame rule), hermetic page tests, a CP1.4 test on the wrong card | — |
+
+**How it was reviewed.** S3-005 (CP1.4 and the final pass), S3-006, S3-007, S3-004 a and b, S3-001, S3-008 and
+`14a081be` were each reviewed at `076d6164`. The R-2 fix took four versions: the first was not correct (text still lost,
+a regression); the second was rejected by one of two reviewers (Draw could send older text; a lint error); the third by
+both (a test that made the run exit 1; one of them also found two write-order Mediums); on the last, both found no
+Critical, High or Medium. After that verdict only tests changed (the sheets hook's tests, the emulator tests); every one
+of those changes was reviewed, the last by two fresh reviewers (final freeze below): APPROVE. The product code is
+byte-identical to what both approved. One of them ran every sequence of up to four steps of saves, empties, rebuilds, acknowledgements
+and refusals against a fake document: row and document never disagree and the newest text is never lost; at `076d6164`
+the newest was lost in 414 of 1,036 runs. 53 mutants of the final code: 52 killed, 1 equivalent.
+
+**Validated (2026-11-25).**
+
+| Kind | Result |
+|---|---|
+| Local, no network | TypeScript, lint and both translation checks exit 0; frontend 325 files, 7,935 passed + 6 expected fail, exit 0 (also run again in the checkout itself); `next build` exit 0; backend one process per file: 490 files, 483 pass (14,505 tests); CI's two prompt guards 136 passed |
+| Old code against the new tests | 16 of the first 66 tests fail on `076d6164`, 12 on the first version of the fix |
+| Offline browser | The real Step 3 page with stubbed data and the server's own row names, KO and EN, 1024 and 375 px: readable names; failed save, refused Draw, retry, exact request, slow save while typing, one-press Rebuild. Nothing sent. **Not** the studio shell, a deployed build or a real Firestore |
+| CI | **Not run on these changes** (`e2d2f23f`, not pushed). Last CI success: 45406327108 on `076d6164` (**updated 2026-11-25:** run 45490034893 on `f4902347`, which carries `e2d2f23f`, succeeded in both jobs) |
+| Real studio, emulator, real Firestore, paid | Not run (**updated 2026-11-25:** the emulator was run later the same day, section "Pushes and O-14 on the emulator"; the others still not run) |
+
+**The backend files that do not pass, one process each.** None is from M0 or from this pass:
+
+| File | Since | Cause |
+|---|---|---|
+| `test_rc3_gate` | known | This venv's FastAPI 0.165 keeps routers nested |
+| `test_rc3_neighbour_redraw` | known | No `ffmpeg` here |
+| `test_rc3_shot_budget` | known | The venv's event-loop fixture (passes alone) |
+| `test_rc3_voice_language` | known | The sandbox forbids its fixed `/tmp` path |
+| `test_worker_validation_failure` | at least `59bcae62` | Its stub of `botocore` lacks a name `s3.py` imports; a collection error, not recorded here until now |
+| `test_irregular_bubble_matte` | at least `59bcae62` | A script (`argparse`, no test functions), so pytest collects nothing and exits 5; not recorded here until now |
+| `test_rc4_p4f_closure` | the sandbox merge (`4ef61b2a` fails, `50bd4190` passes) | **A merge regression in an RC4 P4 guard**, missed by the merge check of 2026-11-24, which ran 273 files and not this one; owner decision below |
+
+Ruff: not installed here; not run (an install needs approval). No CI workflow runs it.
+
+**Second pass of 2026-11-25 (verification; on the owner's instruction).** Git state unchanged (`076d6164`; `origin/sandbox`
+`4ef61b2a`, an ancestor, no open PR to it). The O-14 tests are 11: the interleaving of a conflict during reads is now
+forced (a second save begins between the first one's reads, or right after them; guard missing and present; whether
+Firestore then conflicts is not forced, and is printed); on the in-memory store they fail when the save reads outside its
+transaction or does not run again after a failed create. Two facts for the run: the
+emulator needs JDK 21 or newer, and `emulators:exec` sets a local host from this repository's `0.0.0.0`, so the tests do
+run (a run that skips proves nothing). The effective identity-assets and Step 3 values of a deployed backend can be read
+in the studio's own `GET /api/rc3-config` reply. Handoff for the sandbox deployment:
+`docs/audit/m0-remaining-blockers/SANDBOX_DEPLOYMENT_HANDOFF_2026-11-25.md`; evidence kept in
+`docs/audit/m0-closeout-evidence-2026-11-25/` (both git-ignored).
+
+**R-L1 to R-L3**, probed on both sides (pure functions, page and backend agree; nothing changed): R-L1 a stored trailing
+space then `?t=` refuses once, and a paid re-run clears it; R-L3 `?v=1?t=5` refuses on every re-save, also after a re-run;
+R-L2 a BOM-only first angle refuses from the start, and no re-run clears it (the sheet must be fixed). All only for a
+marked direction with both switches on. Owner decisions, open.
+
+**Final freeze of 2026-11-25 (the last unreviewed changes).** Two fresh AI reviewer agents reviewed exactly what had
+changed after the last verdict, both test-only: (1) in `test_rc3_identity_emulator.py`, two docstrings and also code (a
+plan counter, longer waits, cancelling the second save, prints); (2) one block in `useRc3Sheets.test.ts`. The emulator
+review found one Medium, a false sentence ("more plans than saves means the SDK retried": the save's own second run also
+plans again), so a retry could have been recorded as proven when it never ran; fixed in code (that test seeds the guard,
+so no save of it runs a second time) and in wording, with a safety assertion on the emulator host; re-reviewed: APPROVE. The
+pin review: APPROVE WITH NON-BLOCKING FINDINGS; its one Low (a replaced Rebuild could clear the producer's newer unsaved
+text unnoticed by any test; the code is right) closed with the two assertions it proposed; re-reviewed: APPROVE. No product
+code changed. Checks in the checkout afterwards: TypeScript, `npm run lint` (identical copy), both translation checks and
+the frontend suite exit 0 (325 files, 7,935 passed + 6 expected fail); the affected backend files pass; the emulator tests
+skip with no host and with a non-local one (11 skipped).
+
+**Four states, kept apart (2026-11-25).**
+
+| State | |
+|---|---|
+| A. M0 engineering work complete | **Yes, locally**: every part implemented and independently reviewed, no open Critical, High or Medium in M0's code (committed locally as `e2d2f23f`; not pushed, CI not run) (**updated 2026-11-25:** pushed, CI passed; O-14 then found a defect in the identity save, rated Medium by the session that ran it, fixed by `dde51aeb`, pushed, CI passed) |
+| B. M0 ready for final activation review | **No**: CI has not run on the close-out; O-14, the Firestore rules, a sandbox deployment with the real-studio checks and the owner's open decisions are missing (**updated 2026-11-25:** still **No**: CI has run and O-14 passes on the emulator; the Firestore rules, real Firestore concurrency, R-M2, a sandbox deployment with the real-studio checks and the owner's open decisions are still missing) |
+| C. M0 approved for activation | **Sandbox only**: the owner authorized the three Step 3 switches there on 2026-11-25. **Production: No** |
+| D. M0 activated | **No**: no switch is on as far as this repository shows. In sandbox it stays unconfirmed until the deployment and the effective runtime values are verified |
+
+**Left, and why.** Owner: push and CI of this pass; F2, F3; R-L1 to R-L3; the raw ID in the sent sentence; the RC4
+guard line; PV-1; activation. External: O-14 (a JDK and the emulator: approval), the deployed Firestore rules of both
+Firebase projects, a sandbox deployment with the backend redeployed (Rafi), and then the real-studio checks. Accepted as
+Low: failed text is lost on leaving Step 3; a place write that never ends holds its row; a save that succeeds while a
+restore is written; records of unedited drawings can read "Edited" after a restore.
+
+**Updated 2026-11-25:** of these, the push and CI of this pass are done, and O-14 was approved, run and passes on the
+emulator; the rest stays open (section "Pushes and O-14 on the emulator").
+
+## Pushes and O-14 on the emulator (2026-11-25)
+
+Reviewers are AI reviewer agents, not human reviewers. Push times are the local reflog's.
+
+**Pushes to `origin/integration/rc4-redesign`**, each a fast-forward of this one branch on the owner's authorization (no
+force, no tags, no PR; the remote head was checked just before and after):
+
+| | First push (2026-11-25 04:20 +0700) | Second push (2026-11-25 06:43 +0700) |
+|---|---|---|
+| Range | `076d6164..f4902347` | `f4902347..dde51aeb` |
+| Commits | `e2d2f23f` (`e2d2f23ffad41893d69961d10fdb59dc5d266864`): M0 implementation and tests, 24 files; `f4902347` (`f4902347f67c6b0138284bac0a22752c48317258`): the M0 activation register | `dde51aeb` (`dde51aeb835a99c268ac12741e6158d4d8cc2dfc`): `fix(rc3): back off identity saves after Firestore contention`, 14 files |
+| CI run | 45490034893 on `f4902347`: success | 45512309416 on `dde51aeb`: success |
+| Lint and Test | SUCCESS (325 files, 7,935 passed + 6 expected fail) | SUCCESS (325 files, 7,938 passed + 6 expected fail) |
+| Prompt guards (backend) | SUCCESS (136 passed) | SUCCESS (136 passed) |
+
+CI does not run the identity backend tests, the full backend suite, ruff or O-14. Vercel blocked both projects' Preview
+deployments of both pushes (this Git author has no access; not a CI result).
+
+**O-14 (the identity save's transaction). Firestore Emulator: PASS. Real Firestore: NOT VERIFIED.** Approved by the owner
+and run on 2026-11-25, on this machine only: Firestore emulator v1.22.0 on `127.0.0.1`, JDK 21, a `demo-` project with
+anonymous credentials, google-cloud-firestore 2.34.1; no shared or real Firestore. `tests/test_rc3_identity_emulator.py`
+(11 tests) is unchanged since `e2d2f23f`.
+
+| Run | Result |
+|---|---|
+| First run, on `f4902347` (before the fix) | **9 passed, 2 failed, 0 skipped.** Three or more saves of one project at the same instant collided on the links guard; the SDK's five immediate attempts collided again in step, and its `ValueError` escaped as a 500 (25 of 30 trials with 3 to 8 saves). The stored data was correct in all 72 trials of that measurement |
+| Since the fix | **11 passed, 0 skipped**, in all 17 runs; four of them on the exact committed code (`dde51aeb`), including three immediately before the commit |
+| Identity backend tests (`test_rc3_identity_links.py`, `test_rc3_identity.py`) | 47 passed (in-memory store) |
+| Stress trials, 3 and 8 simultaneous saves | 0 failed saves in 160 trials, stored data correct in every one, slowest save 18.7 s; run before the last two small edits (how an error after a failed rollback is read; a docstring) |
+| Full backend, one process per file, on the committed code | 490 files, 484 pass; the six that do not fail the same way on `f4902347` (the close-out table's files without `test_rc3_voice_language`, which passed in this run) |
+
+**The fix (`dde51aeb`).** An attempt after a collision waits a random time before it reads again (limit 2 s, doubled up to
+8 s); at most 8 attempts, none starting after 20 s; none waits before the first. The save goes on after the SDK gives up
+and decides on the error that ended the transaction, also when the rollback after it fails. A save that never gets through
+is `RECORD_BUSY` (503 `record_busy`), worded by the page in KO and EN; the PD's form is kept. It is behind no Step 3
+switch: it runs wherever `rc3_identity_assets_enabled` is on, with the Step 3 switches on or off (item 15 of "Changes
+visible with the Step 3 switches OFF").
+Reviews: one reviewer, twice, then a fresh one on the exact diff that was committed, which ran the real SDK against a fake
+gRPC server: APPROVE WITH NON-BLOCKING FINDINGS, no Critical, High or Medium. Left as Low: a save whose commit landed but
+whose reply was lost, followed by nothing but collisions, can run again (with a base version, as the page sends, it is
+refused as changed; at the limit its "not saved" answer is wrong); the error walk could misread an error if the save were
+called inside another handler (no caller does); four wrong variants pass the tests; the busy wording at the edges; the 20 s
+limits when an attempt starts, not the whole request.
+
+**What this does not establish.** The emulator is not the Firestore service: a real Firestore's lock waits, what its
+rollback of an aborted transaction answers and what it returns for a resent commit are unknown. In the one emulator run that
+was traced, every conflict was raised at commit; none raised by a read was seen. Bursts of 12 or more saves at the same
+instant were only modelled, with differing results.
+
+**Operational note: the local Step 4 stack (2026-11-25; read-only check at 06:58 +0700, updated after its rebuild at
+07:17).** A Docker stack on the owner's Mac (Colima, compose project `mithril-sandbox`), run by another session from the
+worktree of `feat/rc4-step4-direction-reading`. **It is not the shared sandbox deployment**, which runs elsewhere, has not
+been looked into (no server access) and is not described here. This stack uses the Firebase project
+`toonyz-mithril-sandbox`; the shared backend's database was not confirmed from here.
+
+| | First container | Second container | Running since 07:17 |
+|---|---|---|---|
+| Built, started (+0700) | 04:22, 04:23 | 06:42, 06:43 (rebuilt by that session) | 07:17, 07:17 (rebuilt on the owner's authorization) |
+| Code | `8e03c31a` | `be9ebd5c` (its `firestore.py` was byte-identical to that commit's, which is `8e03c31a`'s) | `facb52db` (a local merge of `dde51aeb` onto `be9ebd5c`, without conflict, not pushed); six backend files checked in both services, byte-identical |
+| Against O-14 | Started **before** O-14 was first run (that run ended at 04:53: 9 of 11) | Started after O-14 passed, but **on the code that failed it**: `save_identity_record` as in `f4902347`, without `dde51aeb` | Holds `dde51aeb`, the save code O-14 passes with on the emulator |
+| M0 | Up to `076d6164` (so `43539ac8` too); neither `e2d2f23f` nor `dde51aeb` | The same | All of it up to `dde51aeb` |
+| Effective settings, API and worker | Identity assets **on**; the three Step 3 switches **off**; Firestore `toonyz-mithril-sandbox` | The same | The same (no setting was edited) |
+
+- **Not covered by O-14.** The emulator result says nothing about this stack's use of the sandbox Firestore, also now that
+  it runs the same save code. **Real Firestore concurrency remains NOT VERIFIED.** The release gate asks for the emulator
+  check before such a backend runs against a real Firestore with identity assets on; here the stack ran first.
+- **Identity writes: UNKNOWN** for 04:23 to 06:43: the first container's logs went with it, and Docker kept no events. The
+  second container's logs (06:43 to 07:17, saved before it was replaced, git-ignored) and the running one's (07:17 to the
+  check at 07:19) hold no identity request, no contention error and no traceback. The web server on port 3009 that the
+  session runs beside it (since 04:23) named no `rc3-identity` route in its trace up to 06:50, while it named other RC3
+  routes; that covers that server only, as any other client could call the stack. The sandbox Firestore was not read.
+- **No evidence of corruption or data loss** was found in what was looked at (the logs and the trace above, no data), and
+  none is claimed. What is known of the code: without `dde51aeb`, three or more saves at the same instant could fail with
+  a server error on the emulator; the stored data stayed correct there.
+- **The rebuild (07:17).** Only the API and the worker were recreated; no Step 3 switch, setting, remote sandbox or
+  production was touched, and no test write or paid call was made. At its start the stack ran its usual stale-job cleanup
+  (0 jobs cleaned). Before it, on the merge: 491 of 497 backend files pass, the same 6 fail on `be9ebd5c`; frontend 8,141
+  passed + 6 expected fail. Afterwards: `/health` 200, the worker listening, the queue empty. The pages were not checked in
+  a signed-in browser. The earlier images are kept for rollback under the tag `before-m0-dde51aeb`.
+
+**Still open (2026-11-25); O-14's pass makes no part eligible for activation:**
+
+| Item | Status |
+|---|---|
+| Firestore security rules of `toonyz-mithril` and `toonyz-mithril-sandbox` | **NOT INSPECTED** |
+| Real Firestore concurrency | **NOT VERIFIED** |
+| R-M2 | **OPEN** |
+| R-L1, R-L2 and R-L3 | **OPEN** |
+| Shared sandbox server access | **UNAVAILABLE** from the current machine |
+| Sandbox deployment | **NOT DONE** |
+| The three Step 3 switches in sandbox | **APPROVED BY OWNER, NOT ACTIVATED** |
+| Production activation | **NOT APPROVED** |
 
 ## Fix pass 5: what changed (S3-005 only)
 
@@ -1005,7 +1430,7 @@ which has not been re-reviewed. T6 (test coverage of the real Step 3 composition
 studio-shell integration is not tested and is not claimed, and the limits listed above stand. Feature eligibility
 unchanged: nothing is eligible. RR12-2, RR12-3, F-1, N4, N5, D3-1, D3-2 and the rest of the backlog are unchanged.
 
-## The guard's rules (S3-004 b, fix pass 4; unchanged since, off)
+## The guard's rules (S3-004 b; fix pass 4, then CP4.1 and suggest only (CP4.2) in `c0f63388`, merged as `8db3249c`; off)
 
 A removal needs a whole clause that is confidently independent; when in doubt the text stays. A removable clause stays
 when the last word before it leans on it (a Korean connective ending; a syllable whose final consonant is ㄴ or ㄹ, found
@@ -1017,9 +1442,30 @@ stays (line break > sentence stop > semicolon > comma); the last kept clause tak
 list separators or a second full stop; a kept text that would newly end in "!", "?" or "…" leaves the description
 unchanged. The notice beside Draw lists exactly the clauses left out, says the rules can be wrong, and is not shown
 for an edited prompt (sent as typed). The fourth re-review found the dependency shapes these rules miss (see the S3-004 b
-row).
+row); CP4.1 and the S3-004 b fix pass fix the listed ones (the row lists what is still open).
 
-## Changes visible with the Step 3 switches OFF (complete list, after fix pass 9; items 6 to 9 added with CP1.1 to CP1.4, item 10 with the S3-005 final quality pass)
+Since `8db3249c` (the merge of `c0f63388`), this branch's code has the fix pass 4 rules above with the changes below.
+
+S3-004b CP4.1 (`c0f63388`): a scene setting governs every clause after it (never suggested while anything kept follows
+it; nothing after a kept setting is suggested); `a`/`an` are not connectors and a personality word before an English
+look noun phrase past a comma stays (`guard.bodyNounsEn`, `guard.visualModifierSetsEn` → `faceWordsEn`); leaning words
+(`guard.leaningWordsKo`, `guard.leaningStartsEn`) keep what follows; a double quote opens a quotation after a word too;
+CRLF stays whole; a kept clause keeps its own sentence stop; a hidden-face rule is suggested only with the constraint
+saved (O-12). CP4.2: the result is a suggestion, never applied to a request by the guard. The notice beside Draw
+described above is replaced by that suggestion (`LookSuggestion`), shown on the card.
+
+S3-004b fix pass (`3d27a779`, 2026-11-24). **B2:** an English personality clause that opens a run of clauses joined
+by commas only (a final "and" or "or" allowed, as in an Oxford comma) keeps itself when the run ends in a look phrase:
+a phrase of at least two words that `lookOf` reads as a look or, only where `lookOf` reads nothing, that the guard's
+existing `bodyNounsEn` / `visualModifierSetsEn` lists catch. One-word items may continue a run; a Korean clause never
+opens one. No vocabulary was added (`honest, open expression` still suggests leaving out `honest`). **OD-1** (the
+owner's decision of 2026-11-24, option b): a clause found by the scene-setting phrases is never suggested when a kept
+clause comes before it on the same line; a line break (`\n`, `\r\n` or a lone `\r`) ends the line; this holds also for
+a hidden-face rule that carries a setting (review finding A1). Leading settings (H1) are unchanged. The CP0 positive
+control is now `검은 머리, 소심한 성격, 꿈속의 모습.` → `검은 머리, 꿈속의 모습.`; `She has white wings, in a dream` and
+`은발에 날개, 꿈속의 모습` stay whole. **B1** is in the sheets hook, not in these rules (the S3-004 b row).
+
+## Changes visible with the Step 3 switches OFF (complete list, after fix pass 9; items 6 to 9 added with CP1.1 to CP1.4, item 10 with the S3-005 final quality pass, item 11 with S3-007, item 12 with S3-007 R-M1 and R-M3, item 13 with S3-006, item 14 with the M0 close-out pass, item 15 with the identity save's contention fix)
 
 **Request path.** Items 1 to 5: no code path changes how a request to a model is built (item 6, CP1.1, does, in the
 cases it describes; so do items 8, 9 and 10, CP1.3, CP1.4 and the S3-005 final quality pass, in the narrower cases they describe; item 7, CP1.2, does
@@ -1154,13 +1600,124 @@ assets on, which the quality profiles `rc3.v2` and later turn on.
    characters as the page does (an ID only where two cards share a name). Copy: 7 new and 18 reworded strings, KO
    and EN. No upload is removed; the four-image limit, the order (identity reference first) and the base choice are
    unchanged.
+11. **One more key in two server records (S3-007, `43539ac8`; pushed with `4ad8081f`).** `GET /rc3-approvals/config` also
+   returns `step3SheetPin: false` (the foundation and enforcement switches ANDed). The environment record (item 4)
+   now also carries `rc3_step3_sheet_pin_enforcement_enabled: false`, so a stage's `envConfig` digest differs from one
+   written before `43539ac8`, and a job compared with such a stage records `sameAsStage: false` with this key in its
+   `diff`; nothing reads them (item 4). Nothing else: no direction is marked, no picture is compared, nothing is
+   logged, and every case of the shared fixture `rc3_sheet_pin_cases.json` gives its `expected` answer (its 46
+   earlier cases unchanged, the 4 former `pendingDecisions` cases with the same answer as before).
+12. **Direction approval, the picker notices, Final Cut's numbers and the config read (S3-007 R-M1, R-M3, `9d73e884`; pushed
+   with `c9ae5dde` on 2026-11-24; this item said "not pushed" until 2026-11-25).** With every switch off too:
+   - the server refuses the approval of a direction whose sheets changed (409 `sheets_changed`) or cannot be read
+     (503 `sheets_unreadable`), by the rule every later step already applies. The page hid Approve for a changed sheet
+     before, so this shows for a stale tab, a failed sheet listener, an older build or a direct API call; a direction
+     with no stored snapshot is approved as before;
+   - Storyboard, Video and Final Cut show an inline notice when an approved direction is left out of their direction
+     picker (its script or its sheets changed); with none left it replaces "Approve a direction first";
+   - Final Cut's direction options are labelled with the Direction step's numbers instead of their position;
+   - a failed or refused read of the page config (`/api/rc3-config`) is tried again at most twice per page load (after
+     2 s and 8 s); before, one failure was kept for the page load.
+
+   No request to a model changes: the 202 S3-008 texts and the golden files are byte-identical.
+13. **Step 1's glossary job (S3-006, `a0e47cf0` and the review fix pass `50f8cb55`; pushed with `57153277`, not deployed).** Behind no switch. In an RC3 project (`projectType`
+   `text-to-video-rc3` or `webnovel-trailer-rc3`):
+   - the glossary is stored after the C_/I_/L_ prefix repair (R-13). An ID the model returned without its prefix is
+     now stored repaired, as the chained batch, the job's `glossary_result` and its QA report already had it.
+     Glossaries stored before are not rewritten. A later Step 1 run on such a project stores the repaired ID. Step 1
+     started from the page first clears the stored glossary (`glossary: []`), so that run records no diff; only a job
+     that saves over a stored glossary (a retry after a successful save, for example) records a repaired place ID in
+     `glossaryDiff` (#771) as a rename. No location alias is added either way: the location registry's key ignores
+     `L_` (`CAFE` and `L_CAFE` are one key), which is also why the place keeps its location number, except for an ID
+     whose prefix the repair doubles (known limits);
+   - the QA report's `single_protagonist` item reads `role: "main"` on a CHARACTER and passes with 1 to 3 (C-42); it
+     failed on every glossary before, and the report's `overall_pass` follows it. The report is observability only
+     (no reroll rule is on), so no job outcome changes with it.
+
+14. **The M0 close-out fixes of 2026-11-25 (committed locally as `e2d2f23f`; not pushed, CI not run; behind no switch).** (**Updated 2026-11-25:** pushed with `f4902347`, CI run 45490034893 succeeded.) In every project that opens
+    the Step 3 sheets page (RC3 only):
+    - **The prompt box** never loses the producer's text: a save that ends late, a failed save, the identity list, a
+      drawing landing, closing Edit. An edit is one write (prompt, Korean, basis); only the newest is written. It is also
+      kept on a card with no description (marked `-`).
+    - **Draw** of a row refuses while the drawing instructions in its box could not be saved (new KO and EN line), and
+      waits for edits left after the press. Until now it drew from the older instructions (a paid call).
+    - **A landing drawing** keeps a prompt the producer edited (characters, items and places). Before, it stored what was
+      SENT: for a linked character that includes the same-person sentence, which the next drawing then sent twice and
+      which stayed after the link changed. Edited prompts stored that way before are read without the sentence; their
+      documents are not rewritten. **This changes a request only there:** a redraw of an edited, linked card sends the
+      sentence once instead of twice. Every S3-008 golden is unchanged by it.
+    - **The linked-character card** shows no raw ID for a base the page does not name. What is sent is unchanged.
+    - **Draw** joins a newer identity read that overtakes its own (R-3), instead of going without the reference.
+    - **The sheet check on the page** counts sheets linked from another ID (`rc3Aliases`), as the server always did
+      (S3-007 F1); a null background angle no longer breaks it.
+    - What ends after the page moved to another project never lands on that project's rows.
+
+   In every project, Pipeline A included, the glossary job reads the project document once per attempt for its type;
+   a failed read (which logs a warning) or a `projectType` that is not a string runs the job as before. Pipeline A's
+   stored glossary and QA report are unchanged. Step 1's own model request does not change. The later RC3 steps that
+   read the stored glossary (script, voice bible, voices, direction, clips, derived inputs) now read the repaired
+   IDs, the same IDs the converted text already used: R-13's intended effect. In the admin QA rollup, RC3 and
+   Pipeline A glossary jobs share one `single_protagonist` row although they run different rules (review finding F2;
+   known limits).
+
+15. **The identity save's contention fix (`dde51aeb`; pushed 2026-11-25, CI run 45512309416 succeeded; behind no Step 3
+    switch).** Wherever `rc3_identity_assets_enabled` is on, with the Step 3 switches on or off:
+    - a save that meets no other is unchanged: the same requests, no added wait;
+    - a save that collides with others of its project waits a random time before it runs again, at most 8 attempts, none
+      starting after 20 s (before: at once, at most 5); a Draw of that card pressed meanwhile waits for it, as before,
+      for longer;
+    - a save that never gets through is answered 503 `record_busy` (before: a server error); the page says in KO or EN
+      that it was not saved, keeps the PD's form and reads the list again.
+
+    With identity assets off it changes nothing. Not deployed by its push.
 
 S3-004 a CP2.1–CP2.3 (`30dae1f6`, merged by `45f09a61`) adds no item: the "No look stated" mark is shown only
 with the foundation switch on, and the prompt guard is behind its own switch; its output is unchanged against
 `77dfb984` (116 cases, 90,090 combinations, 346,332 shaped inputs).
 
+S3-004 b's fix pass (`3d27a779`) and the tests `14a081be` add no item, by reading their diffs (not measured
+separately): with the guard switch off the hook returns none of the guard's functions (pinned since `14a081be`), the
+card shows no suggestion, the description box is never locked, and a failed description save shows the same error as
+before. Internally, Draw and restore also wait for running Accepts (there are none with the guard off), and a failed
+description save marks the row, which only the guard reads. For `c0f63388` this register recorded no item when it was
+merged; that was not re-checked in this review.
+
 ## Corrections to earlier statements
 
+- (2026-11-24, after the S3-006 review) `7c9d64e4` said that a re-run of Step 1 records a repaired place ID as a
+  rename and, with a series, adds a location alias, so the place keeps its location number; `a0e47cf0`'s commit
+  message says the same. No alias is added (the location registry's key ignores `L_`, so `CAFE` and `L_CAFE` are one
+  key, and that is why the number is kept), and Step 1 started from the page first clears the stored glossary, so the
+  rename is recorded only when a job saves over a stored glossary. "No request to a model changes" did not say that
+  the later RC3 steps read the repaired IDs. Corrected in place (switches-off item 13, the S3-006 section); the
+  commit message stays as written. S3-006 was recorded as not independently reviewed; it was reviewed on 2026-11-24.
+- (2026-11-24, after `9d73e884`) S3-007's R-M1 and R-M3 were recorded as open activation conditions awaiting the owner's
+  decisions, and S7-F5 and S7-F6 as not built: both were decided by the owner on 2026-11-24 and implemented in `9d73e884`.
+  Updated in place (the M0 status paragraph, the S3-007 row and readiness row, its section, the gap and decision
+  tables); R-M2 stays open. "Five local commits" now reads seven where it describes the present.
+- (2026-11-24, the M0 activation register review) Corrected in place: S3-007 was recorded as not independently
+  reviewed and not pushed (the M0 status paragraph, its row, its section heading and lifecycle table, its free checks,
+  switches-off item 11 and the gap table); it was pushed with `4ad8081f` (CI succeeded) and reviewed on 2026-11-24
+  (READY FOR ACTIVATION REVIEW). S3-004 a's eligibility cited SW-1 as not done and S3-007's decisions as pending; both
+  are done. S3-004 b was recorded as not independently reviewed, with "both Highs" fixed, "25" CP0 cases, the 334
+  goldens checked with the guard on, and the touching rule unable to trigger; each is corrected after the integrated
+  review of 2026-11-24. The push of `f219eb98`, left for the owner to confirm, was on the owner's instruction (CI run
+  45299444685 succeeded); the push of `04566c69` and its CI run are now recorded, its push decision as unverified.
+  The S3-001 frontend gap is closed by `14a081be`. Statements that were true when written are kept.
+
+- (2026-11-24, after the S3-004 b merge) The statements that `c0f63388` is not merged into this branch (the
+  pre-push audit's correction below) were true until `8db3249c`; each is updated where it stands.
+- (2026-11-24, pre-push audit of `integration/rc4-redesign`) Three corrections, each made where the statement stood.
+  `43b11e45` described S3-004 b's `c0f63388`, which is not merged, as if it were this branch's guard (the S3-004 b row,
+  the guard's rules, the known limits, the gap table, the hidden-face row); this branch still carries the fix pass 4
+  guard and its defects. `bc855534` left the push decisions and CI runs of `55cc67cf` and `59bcae62` for the owner to
+  confirm: both pushes were on the owner's instructions; CI failed on `55cc67cf` (a test timeout) and succeeded on
+  `59bcae62`. P1 (`43ccf320`) was not recorded; it is now (section "Local commit, push and deploy").
+- (2026-11-24, while recording S3-007) `55cc67cf` recorded S3-004 a's push as an owner decision still to come, and its
+  ruff check as one CI "must run". The local reflog shows `55cc67cf` pushed at 2026-11-24 09:06 +0700 and `59bcae62`
+  at 09:18 +0700, and no CI workflow runs ruff. Corrected in place: the push section, the S3-004 a lifecycle row, its
+  free checks, its ruff gap row, the Push / deploy gap row and the deferred-decisions row. The push decisions and CI
+  runs are for the owner to confirm.
 - (2026-11-24, S3-004 a × S3-005 integration audit) The S3-005 final quality pass was recorded as "committed locally,
   not pushed" in `f219eb98`; the local reflog shows `f219eb98` pushed at 2026-11-24 07:43 +0700. Corrected in place;
   the push decision and its CI run are for the owner to confirm. Six statements were corrected (the push section, the
@@ -1172,7 +1729,8 @@ with the foundation switch on, and the prompt guard is behind its own switch; it
   choice (fixed in fix pass 5).
 - Fix pass 4's list of switch-off changes missed the lost edits, the blocked saves on a stored loop, the extra read
   and the bundle/config fetch.
-- "(decision S3-007-D4)" read as decided; D4 is pending.
+- "(decision S3-007-D4)" read as decided; D4 is pending. (Right when written; D4 was decided since, as O-10 on
+  2026-11-23.)
 - The offline browser harness is git-ignored in the worktree (`.claude/m0-harness/`), not outside git.
 - The fix pass 4 report said ESLint ran on 26 changed TS/TSX files; it ran on 23 (26 was every modified file).
 - Fix pass 5 (corrected after the fifth re-review): the S3-008 row said the goldens do not cover identity assets on;
@@ -1242,35 +1800,103 @@ with the foundation switch on, and the prompt guard is behind its own switch; it
   conditions (I-2); the new text's `{saved}` summary was not mentioned (I-4); nothing said that later records follow
   the normal sync after the card's own stored save closes the box (F-2).
 
-## S3-007: what it compares, and what waits for the owner
+## S3-007: what it compares (owner decisions O-7 to O-10; `43539ac8`, pushed with `4ad8081f`; independently reviewed 2026-11-24; R-M1 and R-M3 in `9d73e884`)
 
-**What it compares.** Only a direction that has a saved `sheetPin` is checked (directions made since #1000; an older
-one reads current). Such a direction's `assetSources` carry the `imageRef` that `build_assets` wrote, so with the
-switch on, the image of every pinned sheet is compared, for every such direction at once, with no count beforehand.
-A refused direction is recovered by re-running Direction, which is a paid model call.
+The work happened in its own worktree, apart from the S3-005 and S3-004 a work. CP0 is the M0 feature-completion
+plan in the git-ignored `docs/audit/m0-feature-completion/` (section 9 records O-7 to O-10).
 
-**Two kinds of wrong answer, kept apart:**
-- a **false refusal**: work is refused although the picture did not change (risk: D1, D3);
-- a **missed stale direction**: the picture changed and nothing notices (D2b; and the BgSheet in-place redraw).
+**Lifecycle, kept apart.**
 
-**Decisions waiting for the owner.** Each has diagnostic cases in
-`mithril-backend/tests/fixtures/rc3_sheet_pin_cases.json` (`pendingDecisions`): with the switch off they have an
-answer; with it on, the tests only check that the result is one of the named readings and print the one the code
-gives today. None is an acceptance criterion.
+| Stage | S3-007 (SW-1, CP3.1–CP3.4) |
+|---|---|
+| Implemented | Yes |
+| Free validation | Yes (below) |
+| Independently reviewed | **Yes, 2026-11-24:** READY FOR ACTIVATION REVIEW (two AI reviewer agents, not human reviewers; no Critical or High; the Mediums R-M1 to R-M3 are activation conditions; see its row in the M0 register). R-M1 and R-M3, fixed in `9d73e884`, reviewed again the same day: no blocking finding |
+| Committed | Yes, locally, on the owner's instruction of 2026-11-23: `a71d4261` (`feat(rc3): add Step 3 sheet image pinning enforcement`), parent `d49773fa`, 21 files. Rebased without conflicts onto `2c643516` (`a68c5474`), `55cc67cf` (`303e0092`) and `59bcae62` (`43539ac8`); the patch byte-identical each time |
+| Merged into `integration/rc4-redesign` | Yes: fast-forward to `43539ac8` (`--ff-only`, no merge commit), on the owner's instruction of 2026-11-24 |
+| Pushed / deployed / activated | Yes: pushed on 2026-11-24 at 10:56 +0700 (`59bcae62..4ad8081f`; CI run 45322901521 succeeded; section "Local commit, push and deploy") / No / No (no switch changed). R-M1 and R-M3 (`9d73e884`): committed locally, then pushed with `c9ae5dde` on 2026-11-24 at 18:22 +0700 (CI run 45383577012 succeeded) / not deployed / not activated |
 
-| Decision | Question | Readings | Code today | Wrong answer at stake |
+**Owner decisions, 2026-11-23.** CP0 numbers S3-007's decisions differently from this register; both are given.
+
+| This register | CP0 | Decision | Answer now |
+|---|---|---|---|
+| S3-007-D1: the same address with a `?t=` query added | D1 | **O-7:** addresses are compared with surrounding white space trimmed and only query parameters named exactly `t` dropped; every other parameter, value, letter case and order is kept. For the comparison only: a stored `imageRef` is never rewritten | current |
+| S3-007-D3: a background address that differs only by surrounding spaces | — | O-7 (the trim; the trimmed set is the union of Python's and JavaScript's white space, written out in `rc3_direction.IMAGE_ADDRESS_SPACE` and `rc3Runs.ts`) | current |
+| S3-007-D2a: a background's empty Front View filled after its `medium` angle was drawn; D2b: `medium` redrawn without a new stamp behind a filled Front View | D3 | **O-9:** a pinned picture is current while its snapshot address, cleaned as in O-7, is still among the sheet's pictures, cleaned the same way: a prop's one address; any angle of a background. The same-address, same-stamp redraw limit is accepted | both current |
+| — | D2: directions that already exist | **O-8:** forward only. Only a direction made while both switches are on is marked `sheetPinImage: true`; an unmarked direction is never refused for its picture, and the server logs the difference instead (shadow) | — |
+| S3-007-D4: its own switch | D4 | **O-10:** a separate switch, `rc3_step3_sheet_pin_enforcement_enabled`, off by default and in no profile, counting only together with the foundation switch (section "Switches") | — |
+
+The four former `pendingDecisions` cases of `mithril-backend/tests/fixtures/rc3_sheet_pin_cases.json` are ordinary
+cases now, each naming its decision.
+
+**What it compares.** As before, only a direction with a saved `sheetPin` is checked (directions made since #1000;
+an older one reads current), and a changed description or stamp, or a sheet gone, reads as changed under every
+switch. The picture is compared only for a direction marked `sheetPinImage: true`, with both switches on: the
+snapshot `imageRef` in its `assetSources` (written by `build_assets`, which S3-007 does not change) is looked up
+among the sheet's current pictures (O-7, O-9). One server function, `changed_sheets`, answers for the nine refusing
+paths: direction edit, storyboard create, storyboard edit, the storyboard's background binding, frame create, frame
+restore, video request create, video request edit and clip create (409 `sheets_changed`). The page asks the same
+question through `rc3DirectionSheetChanges`; both sides read the same fixtures. A refused direction is recovered by
+re-running Direction, a paid model call; forward only means no direction made before enforcement is refused for its
+picture.
+
+| Foundation | Enforcement | A direction made now | A marked direction whose picture left its sheet | An unmarked one |
 |---|---|---|---|---|
-| S3-007-D1 | The same address with a `?t=` query added: a change? The older Prop Designer screen adds one after adopting a series sheet (same picture); the full BgSheet saves add one after new content at the same address (new picture) | compare as written: changed; ignore `?t=`: current | compare as written | a false refusal (Prop Designer) or a missed change (BgSheet), depending on the reading |
-| S3-007-D2a | A background drawn on its `medium` angle; the empty Front View is filled later: a change? (Direction would now send the Front View) | first angle with an image: changed; `medium`: current | first angle | depends on the reading |
-| S3-007-D2b | A background whose `medium` angle is redrawn without a new stamp behind a filled Front View: a change? | first angle: current; `medium`: changed | first angle | a missed stale direction under today's reading |
-| S3-007-D3 | A background address that differs only by surrounding spaces (prop addresses are compared trimmed) | as stored: changed; trimmed: current | as stored | a false refusal under today's reading |
-| S3-007-D4 | Should S3-007 have its own switch, apart from the information-only marks? | — | one shared switch | — |
+| off | off or on | not marked | not compared, nothing logged | not compared, nothing logged |
+| on | off | not marked | not refused; one shadow log line ("enforcement off") | not refused; one shadow log line ("enforcement off") |
+| on | on | marked | **refused** (409; the page names the sheet and offers no Approve) | not refused; one shadow log line ("direction not marked") |
 
-**Known implementation limitation (not a decision).** The older BgSheet screen redraws a background angle at a fixed
-address (`backgrounds/{bgId}/{angle}.webp`, `src/components/Mithril/services/s3/types.ts:189`) and keeps the angle's
-earlier draw stamp (`src/components/Mithril/services/firestore/bgSheet.ts:291`). Address, stamp and description stay
-the same while the picture changes, so the check cannot see it, switch on or off. A pre-existing gap the S3-007 design
-does not close.
+The shadow line is `[RC3-SHEET-PIN] shadow: …` at INFO, with the project, the direction and the asset ids only, no
+address; it is written only when a picture left its sheet, never for a description or stamp change.
+
+**Changed against the M0 code with the foundation switch on.** Under M0 the foundation switch alone compared the
+picture for every pinned direction (a prop's address trimmed; a background's first angle with a picture, as stored)
+and refused on a difference. Since `43539ac8` the foundation switch alone refuses nothing for a picture; it logs.
+
+**Two kinds of wrong answer, as they stand:**
+- a **false refusal** (work refused although the picture did not change): a re-save that only adds or changes `?t=`,
+  or adds spaces, no longer causes one (O-7); a filled Front View no longer does (O-9). Another query parameter
+  changing (`?v=1` to `?v=2`) still reads as changed, by design;
+- a **missed stale direction** (the picture changed and nothing notices): a picture redrawn at the same address with
+  the same stamp. Accepted with O-9 (CP0 S7-F3). The older BgSheet screen redraws a background angle at a fixed
+  address (`backgrounds/{bgId}/{angle}.webp`, `src/components/Mithril/services/s3/types.ts:189`) and keeps the
+  angle's earlier stamp (`src/components/Mithril/services/firestore/bgSheet.ts:291`); its full saves add `?t=` after
+  new content at the same address, which O-7 now reads as the same picture. Also `props/{propId}/designsheet.webp`,
+  and `backgrounds/{bgId}/medium.webp` saved by the Prop Designer. And by O-8, an unmarked direction is never refused
+  for its picture (logged only).
+
+**Open, not built:**
+- S7-F6 (Informational, copy; the independent review's Medium R-M3, an activation condition): with enforcement on, refused directions drop out of the downstream pickers with no
+  explanation; **built in `9d73e884`** (R-M3), no longer open;
+- S7-F5 (Informational; part of the independent review's Medium R-M1, an activation condition): server-side direction approval runs no sheet check; only the page blocks it; **fixed in `9d73e884`** (R-M1), no longer open;
+- the shadow line can repeat when Firestore runs a transaction again (several refusing paths check inside one);
+- outside S3-007, unchanged: the older screens' saves without merge (CP0 S7-F2, owner decision O-15).
+
+**Free checks (2026-11-23/24).**
+- **Mutants:** 19 of 19 killed before the commit (12 backend, 7 page), on the same patch.
+- **On the commit:**
+  - backend: S3-007's 7 files (`test_rc3_direction_core.py`, `test_rc3_step3_switches.py`, the direction,
+    storyboard, video, frame-restore and R0 route tests) 776 of 776; goldens and prompt guards 137; the identity
+    route and links 30. Run again on the merged tree in the main checkout after the fast-forward;
+  - page: S3-007's 3 files (`rc3Runs.test.ts`, `useRc3SheetDocs.test.ts`, `DirectionSection.test.tsx`) 402 of 402,
+    also on the merged tree;
+  - with S3-005 and S3-004 a (on `303e0092`, `55cc67cf` plus this patch): S3-005's 17 Character Linking and Step 3
+    golden files 537; S3-004 a's look, CP2.4 and integration-test files 3,117 with 6 expected fails; its 5 backend
+    look files 2,975 with 6 xfailed; a scratch test of S3-007 with CP1.2's identity reference (29) passed;
+  - the full frontend suite on `43539ac8`: 295 files, 7,158 passed with 6 expected fails. Compared test by test with
+    an untouched copy of `55cc67cf` (7,007 with 6 expected fails), the only differences are in S3-007's three test
+    files;
+  - TypeScript 0 errors; `next lint` 0 errors, no warning in an S3-007 file; both translation checks pass.
+- **The full backend suite, one process:** 2,458 failed and 11,470 passed, against 2,410 and 11,237 on the
+  untouched `55cc67cf`. Nearly every failure, on both, is "There is no current event loop" (pytest-asyncio 0.26 with
+  the `event_loop` fixture of `tests/conftest.py`). The difference is 50 new S3-007 tests, which pass with their files
+  run alone, less 2 failing tests of `55cc67cf` that S3-007 renamed; no test that exists on `55cc67cf` newly fails.
+  This is a comparison, not a pass.
+- **Parity:** two fixtures read by both pytest and vitest. `rc3_sheet_pin_cases.json` has 66 cases: the 46 earlier
+  ones unchanged, the 4 former pending ones, 16 new; each runs unmarked and marked. `rc3_image_address_cases.json`
+  holds the trim set, 38 hand cases and 200 generated ones (seed 1007).
+- **CI:** run 45322901521 on `4ad8081f` and run 45329895968 on `04566c69` succeeded (both jobs).
+- **Not run:** ruff (not installed locally, and no CI workflow runs it), a browser, real Firestore or an emulator.
 
 ## CP1.1: the stale-config Draw fix (S3-005; `140d3438`, pushed 2026-11-23)
 
@@ -1510,7 +2136,7 @@ and `S3_004A_S3_005_INTEGRATION_AUDIT_2026-11-24.md`.
 | Independently reviewed | No separate review; mutants shown | Yes: AI reviewer agents R1–R11 (not human reviewers), 2026-11-23/24. The last, R11 (false positives and negatives of R9-1), found no blocker |
 | Committed | Yes, locally: `77dfb984` (`test(mithril): cover sameEntity glossary ordering`), parent `d49773fa` | Yes, locally, on the owner's instruction of 2026-11-24: `30dae1f6` (`feat(rc3): complete bounded look detection`), parent `77dfb984`, 9 files |
 | Merged into `integration/rc4-redesign` | Yes: `45f09a61`, after a clean no-commit rehearsal (2026-11-24) | Yes: the same merge |
-| Pushed / deployed / activated | No / No / No | No / No / No (no switch changed) |
+| Pushed / deployed / activated | Yes, with the merge (`55cc67cf`, pushed 2026-11-24 09:06 +0700 on the owner's instruction; CI run 45309961579 failed on a test timeout, fixed by `59bcae62`, whose CI run 45311379659 succeeded) / No / No | The same / No / No (no switch changed) |
 
 **CP2.4.** Two test files:
 - `useRc3Sheets.sameEntityOrder.test.ts`: the real hook, with drawn and undrawn rows and face-only, build-only,
@@ -1576,7 +2202,8 @@ commit; the commit holds exactly those files, and the merged-tree runs reproduce
 - **Backend:** 3,080 passed with 6 xfailed across 8 files; the snapshot `--check` is up to date.
 - **Mutants:** 556 of 556 killed by a correctness test (541 by a behaviour case; 15 pinned by a closed list, each
   explained).
-- **Not run:** ruff (not installed locally). CI must run it.
+- **Not run:** ruff (not installed locally, and no CI workflow runs it; `mithril-backend/pyproject.toml` configures
+  it).
 
 **Integration rehearsal (2026-11-24; before the merge `45f09a61`).**
 - **The rehearsal:** in a disposable clone, `f219eb98` with `30dae1f6` merged `--no-commit --no-ff`.
@@ -1592,6 +2219,91 @@ commit; the commit holds exactly those files, and the merged-tree runs reproduce
   and `useRc3Identity.ts`, and no committed test checks that the anchor ignores the description. The merge adds an
   integration test for both, `useRc3Sheets.integrationScan.test.ts` (gap row in "Open verification gaps").
 - **Record:** `S3_004A_S3_005_INTEGRATION_AUDIT_2026-11-24.md`.
+
+## S3-006: Step 1 protagonist check and glossary save order (owner approval of 2026-11-24; `a0e47cf0`, review fix pass `50f8cb55`; pushed with `57153277`)
+
+| Step | State |
+|---|---|
+| Approved | 2026-11-24, by the owner: "strictly limited to RC3 projects"; Pipeline A unchanged; regression tests for both issues; legacy compatibility checked; no push, deployment or switch; a report before the commit |
+| Implemented | `a0e47cf0` on `feat/rc4-s3-006-step1-fixes` (from `682d8bb2`), committed on the owner's instruction after the report |
+| Integrated | Fast-forwarded into `integration/rc4-redesign` on the owner's instruction (`--ff-only`, no merge commit) |
+| Pushed / deployed | Pushed with `57153277` on 2026-11-24 at 19:39 +0700, on the owner's instruction (CI run 45395683927 succeeded; it does not run S3-006's tests) / not deployed (Vercel blocked the deployments for this Git author). Behind no switch, so a deployment is what makes it live |
+| Independently reviewed | Yes, 2026-11-24, on `7c9d64e4`: **APPROVE WITH NON-BLOCKING FINDINGS** (two AI reviewer agents, not human reviewers); no Critical, High or Medium finding (below) |
+| Review fix pass | `50f8cb55`, on the owner's instruction of 2026-11-24: F1 and F4 fixed, this register's wording corrected; not re-reviewed |
+
+**What it changes.** Both findings come from the Step 3 audit of 2026-11-22 (C-42, R-13). Files:
+`mithril-backend/app/core/id_converter_qa.py` and `mithril-backend/app/workers/handlers/id_converter_generation.py`.
+- **C-42.** The "exactly one protagonist" QA check read `isProtagonist`, which no glossary carries (the glossary schema
+  has `role`), so it failed on every glossary. For an RC3 project, `evaluate_protagonist_role_qa` counts CHARACTER
+  entities with `role: "main"` and passes with 1 to 3. The glossary prompt defines `main` as the protagonist and
+  co-protagonists and limits it to "1–3 characters maximum" (all three glossary prompts); a test fails if the prompt's
+  limit and the check's `MAIN_ROLE_LIMIT` drift apart. "Exactly one" was the alternative put to the owner; the owner
+  had the change committed with 1 to 3. The item keeps its key (`single_protagonist`) and its metric keys, so the
+  report keeps its shape; nothing in the frontend reads the item, and no reroll rule uses it.
+- **R-13.** The glossary was saved before `repair_tag_prefixes`, although the comment there said the stored glossary
+  saw the repaired IDs, so a stored glossary could keep an ID that the chained batch, the job's result and the QA
+  report no longer used. An RC3 project now saves after the repair; the save still comes before the batch is chained,
+  and a failed save still fails the job before it. The misleading comment is corrected.
+
+**Which projects.** `_is_rc3_project` reads the project's `projectType` through the RC3 run service, as RC3-01's
+`_tagging_mode` does, and compares it with `RC3_PROJECT_TYPES` (`text-to-video-rc3`, `webnovel-trailer-rc3`).
+Pipeline A's types, a project with no type, no project document, a failed read and (since the review fix pass
+`50f8cb55`) a `projectType` that is not a string all run the old order and the old check. Every glossary job therefore
+reads the project document once per attempt.
+
+**Legacy.** Glossaries stored before are not rewritten; nothing migrates. Job documents and their QA reports keep what
+they recorded. A later Step 1 run on an older RC3 project stores repaired IDs. A place keeps its location number
+because the location registry's key ignores `L_` (`CAFE` and `L_CAFE` are one key, so no alias is added), except for
+an ID whose prefix the repair doubles (known limits). The #771 diff records a rename only when a job saves over a
+stored glossary: Step 1 started from the page first clears it (tested: the diff on its own). Pipeline A
+keeps both defects, as instructed: the same glossary run both ways differs only in the stored glossary and the
+protagonist item (tested).
+
+**Free checks (2026-11-24).**
+- `tests/test_id_converter_s3_006.py`: 29 of 29: the role check (0 to 5 mains, characters only, `isProtagonist`
+  ignored, the report's shape, the prompt's limit), the job for both RC3 types, five non-RC3 project types, no type
+  and no project, a failed read and a failed service, the RC3 and Pipeline A runs compared, a failed save and a
+  failed repair, and the two legacy cases. The registry tests' wiring
+  (`test_id_converter_character_registry.py`) now fakes the project read, so no test reaches a real Firestore.
+- Every backend test file in its own process (460 files), offline: identical to an untouched `git archive` copy of
+  `682d8bb2`, apart from the new file and one probe test file (5 tests) that failed only in the copy (it reads the repository's
+  `eval/` folder, which the copy did not include). The remaining failures are the known baseline ones
+  (`test_rc3_gate`, `test_rc3_neighbour_redraw`, `test_rc3_shot_budget`; `test_worker_validation_failure.py` does
+  not import in this virtualenv), the same on the copy.
+- 16 of 16 mutants killed, among them: an RC3 save before the repair, every project saved after it, the flag not
+  passed or passed for every project, a failed read counted as RC3, exactly one main, no upper limit, any entity type
+  counted, the item key renamed, the limit changed.
+- After the fast-forward, in the main checkout: S3-006 29, QA 16, registries 5 and 6, place tags 16, span tagging 8,
+  glossary versioning 14, prompt guards 130 and 4.
+- **Not run:** ruff (not installed locally, run by no CI workflow), CI (not pushed), the full backend suite in one
+  process, a glossary job against a real Firestore, a browser (nothing on a page changes).
+
+**Independent review (2026-11-24).** Two AI reviewer agents (not human reviewers), each given the code and the
+approved scope, not the author's report: one on C-42, R-13 and stored data, one on RC3 isolation, Pipeline A and side
+effects. Verdict: **APPROVE WITH NON-BLOCKING FINDINGS**. Their own checks: 13 of 13 and 16 of 17 mutants killed (the
+survivor, an `endswith("-rc3")` test, behaves the same with today's two RC3 types); 320 Pipeline A or untyped
+scenarios (project shapes, switch combinations, failure modes) identical to an untouched copy of `682d8bb2` in every
+recorded effect; 128 RC3 scenarios differing only in the stored IDs, the protagonist item and `overall_pass`. The
+author checked F1, F2, F4 and the wording finding against the code before the fix pass.
+
+| Finding | Severity | State |
+|---|---|---|
+| F1: a `projectType` that is not a string (a list or a map) raised in `_is_rc3_project`; the job failed as a retryable error and repeated its model call on each retry, in any project, Pipeline A included | Low | **Fixed** in `50f8cb55`: only a string is compared; a test covers a list, a map, a set, a number and bytes |
+| F2: the admin QA rollup (`qa_rollup.py`) groups by job type and item, so RC3's role rule and Pipeline A's `isProtagonist` rule share one `single_protagonist` row, with the first label it reads | Low | Open: owner decision (accept it, or a separate item key for RC3, which changes the report's shape) |
+| F3: `repair_tag_prefixes` is case-sensitive, so `l_cafe` becomes `L_l_cafe`; before S3-006 only the batch had such an ID, now an RC3 glossary stores it too, and a re-run would number that place anew | Low (existing) | Open: outside S3-006's scope; owner decision on a follow-up |
+| F4: the Pipeline A and RC3 comparison test failed with `ID_CONVERTER_PLACE_TAGS_ENABLED=true` (set in the local sandbox `.env`) | Low (test) | **Fixed** in `50f8cb55`: the test runs with that setting off and on |
+| F5: a failed project read runs an RC3 project the old way, with only a log warning; nothing on the job says which way it ran | Low (by design) | Open, optional: within the approved "runs as before" |
+| Wording: `a0e47cf0`'s message and this register said a re-run adds a location alias and records the rename; "no request to a model changes" did not mention the later RC3 steps | Informational | Register corrected in place (section "Corrections to earlier statements"); the commit message stays as written |
+| The series registries run before the repair (an older order; both registries off by default); CI runs only the prompt guards, so these tests do not run in CI; duplicate main entries count separately; a `text-to-video` project in the RC3 Script lane is not RC3 here | Informational | Recorded |
+
+**After the review fix pass `50f8cb55`.** `test_id_converter_s3_006.py` 35 of 35, also with
+`ID_CONVERTER_PLACE_TAGS_ENABLED=true`, and with that, the two registries, span tagging and source facts all set on;
+17 of 17 mutants killed (the 16 above and the F1 string check removed). Every backend test file in its own process:
+460 files, the same results as the first S3-006 sweep apart from the new file's 35 tests
+(and the same as the untouched copy of `682d8bb2` apart from that file and the probe test the copy could not run).
+
+**Open.** The owner's decisions on F2 and F3; deployment. (Pushed on 2026-11-24 with `57153277`; CI run 45395683927
+succeeded.)
 
 ## Known issues outside M0 (owner decisions, not changed by M0)
 
@@ -1638,6 +2350,10 @@ decision.
   - The page reads the classifier in two places only: the mark (`Rc3SheetsStep.tsx`) and the guard
     (`sheetPrompt.ts`). The sheets hook imports one type from it; the identity anchor (`rc3Identity.ts`,
     `nextDrawing.ts`) and the identity hook do not read it.
+- **S3-004 b fix pass (`3d27a779`):** the guard also calls `lookOf` to decide whether an English adjective run ends in
+  a look phrase (B2), so the classifier's answers shape the guard's suggestions there too. The guard's output changed
+  in that pass (OD-1 and B2; the guard fixture records each change with its reason); the classifier, its lists and the
+  parity snapshot did not.
 
 ## How the free checks were run
 
@@ -1729,6 +2445,37 @@ decision.
   scratch Vite plugin; 335 of 335 identity tests; full suite 2 of 2 runs passed (288 files, 5,133 tests); TypeScript,
   ESLint and the translation check clean; the held mutants in "F9-1b targeted fix" re-run before the commit. Not run:
   the backend pytest suite, a real Firestore or an emulator, the real page wiring, a browser.
+- S3-007 (2026-11-23/24; results in section "S3-007: what it compares"): the backend with the same virtualenv
+  (`~/.venvs/mithril-backend-test`; pytest 8.4.2, pytest-asyncio 0.26.0), `python -m pytest -q -p no:cacheprovider`
+  from `mithril-backend/`, **not** inside `sandbox-exec`; the frontend with `vitest run --no-cache` from the S3-007
+  worktree (whose `node_modules` is a symlink to the main checkout's; its `node_modules/.vite` was checked unchanged
+  after each run), `tsc --noEmit`, `next lint`, `npm run i18n:check` and `npm run i18n:generate -- --check`. The
+  baselines were `git archive` copies of `d49773fa` and `55cc67cf` in a scratch folder; full-suite results were
+  compared by test id (backend) and by test name (frontend). After the fast-forward, the S3-007 checks ran again in
+  the main checkout, whose `git status` stayed clean.
+- S3-004 b fix pass and M0 close-out (2026-11-24): the frontend with `vitest run` through a scratch config outside the
+  repo (its cache outside the repo), `tsc --noEmit`, ESLint on the changed files, `next lint`, `npm run i18n:check` and
+  `npm run i18n:generate -- --check`; the backend with `python -m pytest -q -p no:cacheprovider` and
+  `PYTHONDONTWRITEBYTECODE=1` on the Step 3 look, terms, switches and regression files, the identity and identity-link
+  files and the two prompt guards, plus the snapshot generator's `--check`; every command inside `sandbox-exec`, the
+  network denied and writes limited to a scratch folder. Mutants were scratch copies swapped in through a Vite alias.
+  The offline browser check bundled the real Step 3 page from this checkout with every Firestore, backend and provider
+  module stubbed, and drove it in headless Chromium (a Playwright build already on the machine), every request other
+  than the page's own blocked and logged (none attempted). Not run: ruff, the full backend suite, real Firestore or an
+  emulator, CI.
+- S3-007 R-M1 and R-M3 (`9d73e884`, 2026-11-24): the same sandboxed commands; every backend test file in its own process
+  (several files in one process fail on the virtualenv's event-loop fixture). The four backend files with a failing
+  test were run again on an untouched `git archive` copy of `8c887f99` in a scratch folder: the same test fails in each.
+  Mutants: scratch copies of the backend and Vite-aliased copies of the page files. Not run: ruff, the full backend
+  suite in one process, real Firestore or an emulator, CI, a browser.
+- S3-006 (`a0e47cf0`, 2026-11-24): the backend virtualenv (`~/.venvs/mithril-backend-test`), `python -m pytest -q -p
+  no:cacheprovider` with `PYTHONDONTWRITEBYTECODE=1`, inside `sandbox-exec` with IP network denied, with Google's
+  default credentials pointed at an empty folder and no service-account setting, from the S3-006 worktree, then from
+  the main checkout after the fast-forward. Every backend test file in its own process on the change and on an
+  untouched `git archive` copy of `682d8bb2` in a scratch folder, compared file by file. Mutants: scratch copies of the
+  two backend files. Not run: ruff, CI, the full backend suite in one process, real Firestore. The review fix pass ran
+  the same way; the reviewer agents used the same offline runners and their own scratch copies (probes, mutants, a
+  differential probe against `682d8bb2`), and changed nothing in the repository.
 
 ## Known limits
 
@@ -1744,7 +2491,11 @@ decision.
   SDK source only, not against a real Firestore, and the full backend pytest suite has not run since fix pass 3 (the
   seven M0 test files passed under pytest on 2026-11-23, on the same in-memory store; under the owner's Option A the
   full suite is optional, and the real Firestore check is required before a deployment, not before a push).
-- S3-004 b has the activation blockers listed in its row; they are not fixed.
+- S3-004 b suggests only (O-11); its switch stays off. `c0f63388` (merged as `8db3249c`) and the fix pass
+  `3d27a779` fix the defects its row lists, after the integrated review of 2026-11-24; all three were pushed with `c9ae5dde` on 2026-11-24 (CI run 45383577012 succeeded). Its
+  suggestions come from bounded word lists and clause rules: English nouns no list knows (expression, grin, posture)
+  and Korean heads after an English personality word are not read as looks, and when in doubt the text stays. Known
+  limitations in its row.
 - **S3-004 a under O-5 (`30dae1f6`)** is a bounded vocabulary, not a morphological analyser:
   - unlisted words and constructions may stay undetected;
   - accepted held-out misses: 투성이 compounds and the particle 에다;
@@ -1753,19 +2504,33 @@ decision.
   - found by review R11, recorded as owner options: endings no one proposed (흑발입니다, 날씬해요, 대머리여서,
     금발인데도, 잘생겼잖아); 안대 read as a verb with the new forms (손 안대면); homographs (구두나 서면으로, 모자인데
     "mother and son"); non-assertive uses (금발이면 좋겠다, 날씬할까?); 눈동자색 is not a look term.
+- **S3-007 (`43539ac8`)** compares addresses, not pictures: a picture redrawn at the same address with the same stamp
+  is invisible (accepted with O-9), and by O-8 a direction made before enforcement is never refused for its picture.
+  Its comparison is checked on fixtures and in-memory services only, not against real Firestore data. Since `9d73e884`
+  the approval checks the sheets too; a sheet changed between that check and the approval's commit is caught by every
+  later step, not by the approval.
+- **S3-006 (`a0e47cf0`)** changes RC3 projects only: Pipeline A keeps C-42 (its check still fails on every glossary)
+  and R-13 (its stored glossary can still keep an unrepaired ID). The RC3 check trusts the model's `role`; it does not
+  judge whether the right characters are `main`. Stored glossaries are fixed only when Step 1 runs again. Review
+  findings left open: the admin QA rollup shows RC3's and Pipeline A's protagonist rules in one row (F2), and the
+  prefix repair doubles a lowercase or hyphenated prefix (`l_cafe` to `L_l_cafe`), which an RC3 glossary now stores
+  and which a re-run numbers as a new place (F3, older than S3-006).
 
 ## Open verification gaps (not decisions; each prevents activation)
 
 | Gap | What is missing | State |
 |---|---|---|
-| Backend pytest | The full backend suite (462 test files); the seven M0 files (incl. the identity transaction and route tests and the switch tests) have run | Partly run: the seven M0 backend test files under pytest on 2026-11-23, 1,531 of 1,531, in an isolated no-network environment (section "How the free checks were run"; the saved outputs do not record the full command line or environment). The full backend suite has not run since fix pass 3 and is not described as passed. **Not a push prerequisite under the owner's Option A (2026-11-23): optional additional confidence.** If it is run, compare it with the merge base `2b390aba`: earlier full runs on this branch line in the backend test image (around 2026-11-18; recorded outside this register, not re-checked here) each had the same 8 environment failures (`test_audit_adaptation_places::test_is_inside_repo`, five in `test_probe_character_source_facts`, `test_propose_series_groups::test_refuses_path_inside_repo`, `test_rc3_gate::test_every_rc3_route_is_gated`). Open (optional) |
-| Real Firestore or emulator | The guard's conflict detection (also when the guard does not exist yet), the failed-create error at commit, rollback after a failed commit, conflicts raised during reads | Not run; needs approval. The in-memory store and SDK source reading are not this. **Under the owner's Option A: not required before a push; required before a deployment that runs this backend against a real Firestore with identity assets on** (an emulator, or a dedicated project no one else uses; the sandbox Firestore is shared). Real Firestore concurrency stays unverified until then |
-| Guard switch on the page | `useRc3Sheets.ts` reads the guard from `config.step3SheetPromptGuard`; the server sends `step3Foundation AND rc3_step3_sheet_prompt_guard_enabled` as that key (`rc3_approvals.py:327-328`). A page that read `step3Foundation` instead would turn the guard on with the foundation switch alone, and every frontend test (5,000) still passes; only the backend AND and its test (`test_rc3_step3_switches.py`, 13 of 13 under pytest on 2026-11-23) protect it | Open (no frontend test pins it) |
+| Backend pytest | The full backend suite (462 test files); the seven M0 files (incl. the identity transaction and route tests and the switch tests) have run | Partly run: the seven M0 backend test files under pytest on 2026-11-23, 1,531 of 1,531, in an isolated no-network environment (section "How the free checks were run"; the saved outputs do not record the full command line or environment). The full backend suite has not run since fix pass 3 and is not described as passed. **Not a push prerequisite under the owner's Option A (2026-11-23): optional additional confidence.** If it is run, compare it with the merge base `2b390aba`: earlier full runs on this branch line in the backend test image (around 2026-11-18; recorded outside this register, not re-checked here) each had the same 8 environment failures (`test_audit_adaptation_places::test_is_inside_repo`, five in `test_probe_character_source_facts`, `test_propose_series_groups::test_refuses_path_inside_repo`, `test_rc3_gate::test_every_rc3_route_is_gated`). A per-file sweep of `04566c69` (2026-11-24; each test file in its own process, against `2b390aba`; `docs/audit/backend/BACKEND_PER_FILE_BASELINE_2026-11-24.md`, git-ignored, in the S3-004 a worktree) found 0 new failures and 5 pre-existing failures identical on both; all 10,601 tests present on both had the same outcome. It is not a full-suite run, and the five local commits after `04566c69` are not in it. On `9d73e884` (2026-11-24), a per-file sweep of the 236 RC3 and prompt-guard files: 232 pass, and in each of the other 4 one test fails identically on `8c887f99` (`test_rc3_gate::test_every_rc3_route_is_gated`, `test_rc3_neighbour_redraw::test_ffmpeg_reads_the_clips_last_frame_for_real` (no ffmpeg in the sandbox), `test_rc3_shot_budget::test_rc3_clips_ask_for_the_plan_length_exactly` and `test_rc3_voice_language::test_v3_and_v2_lines_carry_their_options_into_request_and_cache`): baseline failures, not regressions, and not fixed here. Their causes (2026-11-24, each run on copies of `04566c69` and HEAD): `test_rc3_gate`, this venv's FastAPI 0.165 keeps each included router as one route with no `path` (`requirements.txt` does not pin FastAPI), so the test finds no RC3 route; `test_rc3_neighbour_redraw`, no ffmpeg on this machine; `test_rc3_shot_budget`, the venv's event-loop fixture (the test passes alone); `test_rc3_voice_language`, the sandbox's `/tmp` restriction (it passes when its fixed `/tmp/x.mp3` may be written). Identical at `04566c69` and HEAD; not regressions; no test changed. Open (optional) **2026-11-25:** run, offline. One process per file: 490 files, 483 pass (14,505 tests), 7 do not (section "M0 close-out pass"; none from M0). The whole suite in one process (on `076d6164` plus the close-out tests as they stood then): 2,872 failed, 11,859 passed, 35 skipped, 7 xfailed; 2,869 of the failures are this venv's "no current event loop" error, and every file that fails there for another reason also fails alone. |
+| Real Firestore or emulator | The guard's conflict detection (also when the guard does not exist yet), the failed-create error at commit, rollback after a failed commit, conflicts raised during reads | Not run; needs approval (O-14 in the CP0 register; not approved as of 2026-11-24). The in-memory store and SDK source reading are not this. **Under the owner's Option A: not required before a push; required before a deployment that runs this backend against a real Firestore with identity assets on** (an emulator, or a dedicated project no one else uses; the sandbox Firestore is shared). Real Firestore concurrency stays unverified until then. 2026-11-24: this machine has no Java runtime and no emulator jar; `firebase-tools` 15.28.1 is in `node_modules`. The check needs both installed (approval, O-14); still open **2026-11-25:** the integration tests are written (`tests/test_rc3_identity_emulator.py`, 11, skipped unless a local emulator is set; their bodies pass on the in-memory store, which says nothing about Firestore). Not run: no Java runtime here, and O-14 is not approved. Plan: `docs/audit/m0-remaining-blockers/O14_AND_RULES_TEST_PLAN_2026-11-25.md` (git-ignored). **Updated 2026-11-25:** O-14 approved by the owner and run on a local emulator: 9 of 11 on `f4902347`, then, since `dde51aeb`, **emulator PASS: 11 passed, 0 skipped, 17 runs** (section "Pushes and O-14 on the emulator"). **Real Firestore: not verified**; this gap stays open for it. |
+| Guard switch on the page | `useRc3Sheets.ts` reads the guard from `config.step3SheetPromptGuard`; the server sends `step3Foundation AND rc3_step3_sheet_prompt_guard_enabled` as that key (`rc3_approvals.py:327-328`). A page that read `step3Foundation` instead would turn the guard on with the foundation switch alone, and every frontend test then (about 5,000) still passed; only the backend AND and its test (`test_rc3_step3_switches.py`, 13 of 13 under pytest on 2026-11-23) protect it | **Closed by `14a081be`** (tests only; committed 2026-11-24, pushed with `c9ae5dde`, CI run 45383577012 succeeded; not independently reviewed): a hook test and a real-page test fail if the page reads the guard from the foundation switch, and only they (5,013 other Step 3 and `lib/rc3` tests pass with that fault) |
 | Hook config wiring | A hook that hard-codes identity assets off still passed every test; the goldens call the prompt builder, not the hook | **Closed for Draw by CP1.1** (`140d3438`, pushed 2026-11-23): T1, T2 and T4 assert that a draw with identity assets on sends the identity read, the anchor and the identity wording, and T3 that the genre the box shows is sent. CP1.4 (`0a43e487`) adds page-level tests with the real hook under the real page: removing the config ref's write, or `run` from `draw`'s dependencies, fails them. The guard's switch key stays a separate gap (row above) |
 | S3-004 a ordering | A ranking inside the sheets hook's `sameEntity` memo (by sheet, face or build) passes every test | **Closed by CP2.4** (`77dfb984`, merged by `45f09a61`): real-hook order tests with drawn rows plus a source scan of the memo. Rerun on 2026-11-24 against the merged hook (`f219eb98` with `30dae1f6` merged, no commit): all six mutants fail CP2.4's two files and the whole Rc3Script folder (1,641 tests); the M0 test in `useRc3Sheets.test.ts` that already caught the regex face sort at `d49773fa` still does. |
 | Identity-anchor scan after CP1.2 | CP2.4's scan pins that `rc3Identity.ts` never reads the look lists; since CP1.2 the anchor is chosen through `nextDrawing.ts` and `useRc3Identity.ts`, which no scan covers (neither reads the lists today) | **Closed by the integration test merged with S3-004 a** (`45f09a61`; found by the integration audit, 2026-11-24, whose reviewer rated the gap Major). `useRc3Sheets.integrationScan.test.ts` (21 tests) walks every import of the three anchor files and fails if one reaches the look module, its list or the guard helpers, and checks by behaviour that `rc3NextDrawing` gives the same anchor whatever the description. It catches 11 of 12 anchor mutants, five of which (and two hand-written look checks) pass every committed test; the twelfth, the hook dropping the identity list when the guard leaves text out, is caught by S3-005's `useRc3Sheets.test.ts`. Not covered: a look check written into the sheets hook itself (its draw path around `rc3NextDrawing`); a hook-level test is a follow-up |
-| ruff on the S3-004 a Python files | Not installed locally; syntax checks only | Open: CI must run it |
-| S3-004 b guard | The High findings in its row | Open defects |
+| ruff on the S3-004 a Python files | Not installed locally; syntax checks only. No CI workflow (`.github/workflows/`) runs ruff; `mithril-backend/pyproject.toml` configures it | Open: needs a local install or a CI step |
+| S3-007 review | SW-1 and CP3.1–CP3.4 (`43539ac8`) had no independent review; only the author's free checks and 19 mutants | **Closed 2026-11-24:** READY FOR ACTIVATION REVIEW (no Critical or High). Its Mediums R-M1 to R-M3 stay open as activation conditions (its row in the M0 register) |
+| S3-007 in a browser | A refused direction's message (the sheet named, no Approve) and the downstream pickers with enforcement on (S7-F6: refused directions drop out with no explanation) | **Done offline, 2026-11-24** (see the S3-007 row): 36 runs, every check passed; no model or Firestore requests were made, and all test responses were stubbed locally. Not covered: the real studio shell, a deployed build, real Firestore data; those stay open. (Until then: not run in a browser; the explanation built since `9d73e884`, R-M3, was rendered in KO and EN by page tests (Storyboard, Video, Final Cut), and R-M1's page behaviour was covered by hook and page tests, not in a browser.) |
+| ruff and CI on the S3-007 Python files | ruff is not installed locally and no CI workflow (`.github/workflows/`) runs it; CI's own checks ran on the push of `4ad8081f`, which contains `43539ac8` (run 45322901521 succeeded) | CI: passed (also run 45329895968 on `04566c69`). Open: ruff needs a local install or a CI step |
+| S3-004 b guard | The High findings in its row; then the integrated review's B1, B2 and OD-1 | Fixed by `c0f63388` (merged as `8db3249c`) and the fix pass `3d27a779`; independently reviewed (the integrated review NOT READY, then the fix pass reviewed; final focused check: no blocker). The touching rule is reachable and tested (the "equivalent mutant" note was wrong). CI on the five commits that were local, open here until 2026-11-24, passed on the push of `c9ae5dde` (run 45383577012). **Open:** the Firestore rules for `rc3LookSuggestionKept`; no paid image validation (PV-1 not authorized) |
 | Deployed SDK version | The repo pins only `firebase-admin>=6.5.0`; 2.34.1 was read, not the deployed version | Unknown |
 | The real Step 3 page with the real identity hook | `Rc3Steps.test.tsx` mocks the identity hook (with an out-of-date stand-in: no `listState`, `listProject`, `lastSaved`, `reload`), so the step's wiring (the panel unmounted while identity assets are off, `refreshKey`, the remount on a project change, cards sharing one hook, the drawn-only `others` list) is tested only with the hook and panels rendered directly (T6) | **Closed by tests committed locally in `c20f7a8f`**, 14 of 14 (independently reviewed on 2026-11-23 by AI reviewer agents, PASS WITH CONDITIONS; corrected after the review, not re-reviewed; section "Step 3 page wiring"). A Step 3 composition test, not a studio-shell test. Not covered there: the studio shell, the viewport remount, the route-change path, sheet rows arriving after mount, the sheets hook's identity read before a Draw, a late refusal, a late answer over an edited draft, a real server or the proxy, real Firestore, a browser |
 | Browser timing | Every identity test runs under React Testing Library's `act`, which flushes effects at once; the one-commit flashes (N3) and other effect-window orderings are not checked in a browser | Open |
@@ -1773,25 +2538,52 @@ decision.
 | Crop cut and crop decision exclusion | Before fix pass 9 no behavioural test; a mutant leaving their buttons enabled survived every identity test | Closed in fix pass 9 (`IdentityPanel.crops.test.tsx`, 9 tests; the button mutant fails 8 of 9, the hook-refusal mutant 5 of 9); confirmed by the ninth re-review; the first Cut button is not covered (T5) |
 | F9-1b and option A test pins | RR12-1: no test asserted the ordinary conflict text (a panel always showing the same-values text passed every panel test); RR12-2: the `{saved}` summary in the same-values text is not asserted; RR12-3 (T2): no test pins that the card's own qualifying stored save clears an open conflict (two mutants survive); `held` on the non-409 paths is tested (12a–12c) | RR12-1 **closed** by tests 13a–13d (the always-same mutant fails 4; committed locally, not independently reviewed). RR12-2 and RR12-3 open, Low backlog (option-A re-review) |
 | F9-1 test pins | Two mutants of the F9-1 fix survive the repo tests (never setting `newerJudged`; dropping the `'stale'` exclusion from the own-save check); no hook-level test of the `onRefused` contract | Low / Informational backlog (F9-1 re-review) |
-| Push / deploy | What a push or deploy makes live with both switches off (section "Local commit, push and deploy") | Owner decision. F9-1: fixed for the first newer record (independently reviewed, committed locally). F9-1b (Medium, live with both switches off in `ec15cc76`): fixed with option A, independently reviewed, committed locally on top of `ec15cc76`; no longer a push blocker by itself. **Release gate, the owner's Option A of 2026-11-23 (section "Local commit, push and deploy"; a local commit lifts none of it). Required for a normal push:** the CI checks passing (local mirror passed on 2026-11-23; CI runs on the push: run 45156797615 succeeded on `bf3e0193`; run 45209547153 succeeded on `aab6890c`, which carries CP1.1 to CP1.4 and their register updates); the owner's explicit push decision. **Not required before a push:** the full backend pytest suite (optional) and the real Firestore or emulator check. **Required before a deployment against a real Firestore with identity assets on:** the emulator check of the identity transaction. Already met: the page-wiring tests committed (`c20f7a8f`); RR12-1 closed by tests 13a–13d (`9797597c`); the branch integrated with `origin` (`96835d5d` fetched and merged as `0619fc97` on 2026-11-23, every M0 SHA unchanged; 7 ahead and 0 behind the fetched reference at the last verification); the owner's push of 2026-11-23 (`96835d5d..bf3e0193`, fast-forward). CP1.1 to CP1.4 and their register updates were pushed on the owner's instruction of 2026-11-23 (`bf3e0193..aab6890c`, fast-forward). The S3-005 final quality pass (`7edd4f25`) and its register update `f219eb98` were pushed on 2026-11-24 (local reflog; the push decision and its CI run are for the owner to confirm). Nothing is deployed |
+| Push / deploy | What a push or deploy makes live with both switches off (section "Local commit, push and deploy") | Owner decision. F9-1: fixed for the first newer record (independently reviewed, committed locally). F9-1b (Medium, live with both switches off in `ec15cc76`): fixed with option A, independently reviewed, committed locally on top of `ec15cc76`; no longer a push blocker by itself. **Release gate, the owner's Option A of 2026-11-23 (section "Local commit, push and deploy"; a local commit lifts none of it). Required for a normal push:** the CI checks passing (local mirror passed on 2026-11-23; CI runs on the push: run 45156797615 succeeded on `bf3e0193`; run 45209547153 succeeded on `aab6890c`, which carries CP1.1 to CP1.4 and their register updates); the owner's explicit push decision. **Not required before a push:** the full backend pytest suite (optional) and the real Firestore or emulator check. **Required before a deployment against a real Firestore with identity assets on:** the emulator check of the identity transaction. Already met: the page-wiring tests committed (`c20f7a8f`); RR12-1 closed by tests 13a–13d (`9797597c`); the branch integrated with `origin` (`96835d5d` fetched and merged as `0619fc97` on 2026-11-23, every M0 SHA unchanged; 7 ahead and 0 behind the fetched reference at the last verification); the owner's push of 2026-11-23 (`96835d5d..bf3e0193`, fast-forward). CP1.1 to CP1.4 and their register updates were pushed on the owner's instruction of 2026-11-23 (`bf3e0193..aab6890c`, fast-forward). The S3-005 final quality pass (`7edd4f25`) and its register update `f219eb98` were pushed on 2026-11-24 (local reflog; the push decision and its CI run are for the owner to confirm). Confirmed later by the M0 activation register review (2026-11-24): pushed on the owner's instruction; CI run 45299444685 succeeded. S3-004 a's merge (`45f09a61`) with its register record `55cc67cf` was pushed on 2026-11-24 at 09:06 +0700, and the test-only `59bcae62` at 09:18 (on the owner's instructions; CI failed on `55cc67cf`, run 45309961579, a test timeout, and succeeded on `59bcae62`, run 45311379659). S3-007 (`43539ac8`), its register updates (`ac342520`, `bc855534`), the S3-004 b register record (`43b11e45`) and P1 (`43ccf320`) were committed locally; after a read-only pre-push audit the owner decided on 2026-11-24 to correct this register and then push them with the correction (`4ad8081f`); pushed at 10:56 +0700 (`59bcae62..4ad8081f`), CI run 45322901521 succeeded in both jobs (ruff and the full backend suite still unverified). `04566c69` was pushed at 11:57 +0700 (CI run 45329895968 succeeded; the push decision unverified). The five commits after it (`c0f63388` to `14a081be`), then `8c887f99`, `9d73e884`, `29f8a089` and `c9ae5dde`, nine in all, were pushed on the owner's explicit authorization of 2026-11-24 at 18:22 +0700 (`04566c69..c9ae5dde`, fast-forward, no force; `origin` checked to be still at `04566c69` just before); CI run 45383577012 succeeded in both jobs. Nothing is deployed: Vercel blocked the deployments of `toonyz-mithril` and `mithril-sandbox` on `c9ae5dde` (this Git author has no access to the Vercel projects; not a CI result). A deployment stays open: it is the owner's decision, and one against a real Firestore with identity assets on still needs the emulator check |
+| CI on the local commits | `c0f63388`, `8db3249c`, `74249377`, `3d27a779` and `14a081be` (S3-004 b, its register record, its fix pass, the switch-isolation tests), then `8c887f99` (this register's readiness update) and `9d73e884` (S3-007 R-M1 and R-M3): seven commits, then the register updates `29f8a089` and `c9ae5dde`: nine commits, local and without CI until 2026-11-24 | **Closed 2026-11-24:** all nine pushed on the owner's authorization (`04566c69..c9ae5dde`, fast-forward, 18:22 +0700); CI run 45383577012 on `c9ae5dde` succeeded in both jobs (Lint and Test, Node 22: lint and both translation checks passed, 299 test files, 7,451 passed + 6 expected fail; Prompt guards (backend), Python 3.11: 134 passed). CI does not cover ruff, the full backend suite, real Firestore or a deployed build; those stay open where this register lists them |
+| Firestore security rules for `rc3LookSuggestionKept` | Keep (S3-004 b) writes `rc3LookSuggestionKept` from the page with a merge `setDoc` on the prop document, the same path as the description save; the rules are not in this repository | Open: needs the rules source or someone who can read them; unverified until then. 2026-11-24: no rules file in this repository, its history or any sibling repository on this machine; the deployed rules are needed (Firebase project access) and the emulator (O-14) **Corrected 2026-11-25:** the page never signs in to Firebase, so rules cannot tell one project's editor from another person, on this path or any other client write of this page; what must be verified is whether the deployed rules limit WHICH FIELDS may be written on a props document, and that clients are denied on `rc3Identity`, `rc3IdentityLinks` and `rc3IdentityCrops` (no client code uses them). Needed from the responsible engineer: the deployed rules of `toonyz-mithril` and `toonyz-mithril-sandbox`. |
+| S3-006 review, CI and ruff | Review: **closed 2026-11-24** (APPROVE WITH NON-BLOCKING FINDINGS; the fix pass `50f8cb55` not re-reviewed). CI run 45395683927 on `57153277` succeeded (2026-11-24), but CI runs lint, the frontend suite and the prompt guards, not S3-006's tests. ruff is not installed locally and no CI workflow runs it | CI: passed for what it runs. Open: ruff; S3-006's tests run only locally |
+| S3-004 b in a browser | The suggestion, Accept, Keep and failure paths of the fix pass on a rendered page | **Done offline, 2026-11-24** (headless Chromium, the real Step 3 page with stubbed data, KO and EN, 1280 and 375 px, nothing sent): every check passed. Not covered: the studio shell, a real Firestore, a deployed build |
 
 ## Deferred decisions and open questions, kept apart
 
 | Item | Kind | Owner of the next step |
 |---|---|---|
 | Stale-config Draw (`draw` memoized without the config) | Pre-existing defect whose fix changes a live request | **Decided 2026-11-23** (O-1, option A: refs); fixed by `140d3438` (CP1.1; pushed 2026-11-23). Separate, open: R-4 (a failed config request cached for the page; Draw before the config is known), an owner decision on option C or a loading note |
-| S3-007-D1, D2, D3, D4 | Behaviour decisions | Owner decision |
-| Hidden-face phrases in the sheet prompt (S3-004 b) | Policy, decided with PV-1 | Deferred to PV-1; PV-1 not authorized |
+| S3-007-D1, D2, D3, D4 | Behaviour decisions | **Decided 2026-11-23:** O-7 (D1, D3), O-9 (D2a, D2b; the in-place redraw limit accepted), O-10 (D4), with O-8 (forward only, shadow log); implemented in `43539ac8` (section "S3-007: what it compares") |
+| Merge S3-007 (`43539ac8`) into `integration/rc4-redesign`; its push | Integration decision | Merged by fast-forward on the owner's instruction of 2026-11-24 (no merge commit); pushed on the owner's decision of 2026-11-24 (after a read-only pre-push audit) with the register correction `4ad8081f`, at 10:56 +0700; CI run 45322901521 succeeded |
+| Switching S3-007 on (the foundation and the enforcement switches) | Activation decision | Owner decision; S3-007 is eligible for activation **review** since its independent review (2026-11-24), not eligible for activation: R-M1 to R-M3 and deployment unsettled; not approved **2026-11-25:** authorized for sandbox only (section "Owner decision of 2026-11-25: the three Step 3 switches in sandbox"); production not approved |
+| Hidden-face phrases in the sheet prompt (S3-004 b) | Policy | **Decided: O-12** (option 3 with option 4's confirmation): suggested only once the PD saves the face-hidden constraint; implemented in `c0f63388`, merged as `8db3249c`. PV-1 still not authorized, so the picture is not judged |
 | PV-1 and every other paid run | Paid validation | Not authorized; each needs the owner's explicit approval |
 | Live backend lists (`_IDENTITY`, `_TRANSIENT_PATTERNS`) | Change Step 1 and live image requests | Owner decision |
 | O-5: S3-004 a bounded word list and its limits | Behaviour decision | **Decided 2026-11-23: accepted** (section "S3-004 a: look detection") |
 | CP2.1 held-out 27 of 32 (below its baseline 28) | Acceptance decision | **Decided 2026-11-23: accepted as a documented limitation**; no O-5 amendment (투성이, 에다 not added) |
 | The CP2.1 fix pass (B-1 to B-5), corrections 2 to 5, the inline middle dot, R9-1 (common endings: Option A′ without 했었다) | Behaviour decisions | **Decided and applied** (2026-11-23/24); committed in `30dae1f6` |
 | R11 options for S3-004 a: more endings (polite and "because" forms), a 안대 verb guard, 눈동자색 as a term, the R4 label of 곱슬했었다 | Behaviour decisions | Owner decision; none blocks a merge |
-| Merge S3-004 a (`30dae1f6`) into `integration/rc4-redesign`; its push | Integration decision | Merged by `45f09a61` (rehearsed without conflicts on 2026-11-24); the push is an owner decision |
+| Merge S3-004 a (`30dae1f6`) into `integration/rc4-redesign`; its push | Integration decision | Merged by `45f09a61` (rehearsed without conflicts on 2026-11-24); pushed with `55cc67cf` on 2026-11-24 at 09:06 +0700 on the owner's instruction (CI run 45309961579 failed on a test timeout; `59bcae62`'s run 45311379659 succeeded) |
 | Person and character-state data model (M2–M3) | Data-model questions | Later milestones; not authorized |
-| S3-006 | Changes Step 1 | Owner decision |
+| S3-006 | Changes Step 1 | **Decided 2026-11-24:** approved for RC3 projects only (Pipeline A unchanged); the 1 to 3 rule for `role: "main"` accepted when the owner had it committed; implemented in `a0e47cf0` (section "S3-006: Step 1 protagonist check and glossary save order") |
+| Push of S3-006 (`a0e47cf0`, `7c9d64e4`, the review fix pass `50f8cb55` and its register update) | Integration decision (release gate, Option A); S3-006 has no switch, so the push and a deployment make it live in RC3 projects | **Decided 2026-11-24:** pushed on the owner's instruction (`682d8bb2..57153277`, fast-forward, 19:39 +0700); CI run 45395683927 succeeded. A deployment is a separate decision; nothing is deployed |
+| S3-006 review F2: one admin QA rollup row for two protagonist rules | Observability decision | Owner: accept, or a separate item key for RC3 (changes the report's shape); open |
+| S3-006 review F3: the prefix repair doubles a lowercase or hyphenated prefix | Behaviour decision outside S3-006 (Step 1; Pipeline A shares the repair) | Owner: a follow-up or not; open |
 | Whether `PUT /rc3-identity/record` must require `base_version` (today optional; without it the stale-form check is skipped) | API contract | Owner decision |
 | Whether a later saved record with the same values as the PD's form closes an open conflict box (F9-1b re-review, EQ-1) | Behaviour decision | **Decided by the owner on 2026-11-23: option A** — the box stays until the PD chooses; implemented in the F9-1b targeted fix (independently reviewed, committed locally) |
 | Whether option A also covers a 409 whose first newer record already has the form's values (F-1, option-A re-review) | Behaviour question (Low, pre-existing) | Not extended, on the owner's instruction of 2026-11-23: F-1 stays open and separate from option A; the 409 message left on screen there is N4 |
-| Real Firestore / emulator check of the identity transaction | Verification that needs a real or emulated database | Owner approval needed (see "Open verification gaps"). Under Option A it gates a deployment against a real Firestore with identity assets on, not a push |
+| Real Firestore / emulator check of the identity transaction | Verification that needs a real or emulated database | Owner approval needed (see "Open verification gaps"; CP0's O-14, not approved as of 2026-11-24). Under Option A it gates a deployment against a real Firestore with identity assets on, not a push **Updated 2026-11-25:** approved by the owner and run: emulator PASS since `dde51aeb` (section "Pushes and O-14 on the emulator"). Real Firestore: not verified |
+| OD-1: a scene setting after the look it governs (S3-004 b) | Behaviour decision | **Decided 2026-11-24: option b** (never suggested after a kept clause on the same line); implemented in `3d27a779` |
+| R-M1 (S3-007): should direction approval run the sheet check on the server (S7-F5), and how should the page treat a config it has not read (as unknown rather than off, or retry a failed fetch)? | Behaviour decision | **Decided 2026-11-24:** every approval runs the check whatever the switches; changed sheets 409, unreadable 503, nothing written; directions without a snapshot unchanged; KO and EN refusals with readable names; a failed config read tried again at most twice, no tab-focus retry. Implemented in `9d73e884` |
+| R-M2 (S3-007): the foundation switch on only when no build older than `43539ac8` is deployed or open | Activation sequencing | Owner, at activation; open |
+| R-M3 / S7-F6 (S3-007): build the picker explanation (KO and EN), then the browser check | Scope decision | **Decided 2026-11-24:** both reasons, whatever the switches, inline `role="status"`, the direction shown instead of a dropped pick named, KO and EN; Final Cut's direction options labelled by the Direction step's numbers (decided the same day, after the review); read-only access to a dropped direction's finished work deferred to M1. Implemented in `9d73e884`. The browser check is still open |
+| R-L1 to R-L3 (S3-007): trailing spaces, BOM-only addresses, `?…?t=`; a read-only count of real addresses | Behaviour decision; real-data access | Owner; open (the count needs approval) |
+| The Firestore security rules for `rc3LookSuggestionKept` (and for the identity records) | Verification outside this repository | Owner: who provides the rules or checks them; open |
+| Push of the local commits (`c0f63388` to `9d73e884`, seven, and this register update) | Integration decision (release gate, Option A) | **Decided 2026-11-24:** the owner authorized the push; the nine commits `c0f63388` to `c9ae5dde` (the seven, `29f8a089` and the register update `c9ae5dde`) were pushed at 18:22 +0700 (`04566c69..c9ae5dde`, fast-forward), and CI run 45383577012 succeeded. A deployment is a separate decision, not taken; nothing is deployed |
+| Read-only access to the finished work of a dropped direction (follow-up of R-M3) | Scope decision | Deferred to M1 by the owner (2026-11-24); not started |
+| The four backend tests that fail on untouched HEAD too (`test_rc3_gate::test_every_rc3_route_is_gated`, `test_rc3_neighbour_redraw::test_ffmpeg_reads_the_clips_last_frame_for_real` (no ffmpeg in the sandbox), `test_rc3_shot_budget::test_rc3_clips_ask_for_the_plan_length_exactly` and `test_rc3_voice_language::test_v3_and_v2_lines_carry_their_options_into_request_and_cache`) | Pre-existing failures, not regressions | Not fixed in this work (owner instruction of 2026-11-24: no silent fixes of unrelated baseline failures); owner decision |
+| M0 close-out 2026-11-25: Draw refuses while the drawing instructions could not be saved (new KO and EN line) | Behaviour of a paid call | Made in the close-out because the page already promises that the next drawing follows these instructions exactly; the owner may overrule |
+| M0 close-out 2026-11-25: an edited prompt survives a landing drawing (characters, items, places) | Stored data | Made in the close-out (R-2, R-6); the owner may overrule |
+| The same-person sentence SENT to the image model names a base outside the page by its raw ID | Changes a request (S3-008 goldens) | Owner; open. The card's own lines no longer show it; the box that shows the sentence exactly as it is sent does |
+| RC4 P4-F closure guard: `rc3_lipsync.py::_prepare_rc4` unclassified since sandbox's split of `prepare` (fails on sandbox `4ef61b2a` and here since the merge; passes on `50bd4190`) | A guard of RC4 P4, outside M0 | Owner; one line in `tests/test_rc4_p4f_closure.py` (CONSUMER, like `prepare`), verified in a scratch copy: 194 of 194. Not applied |
+| Sandbox #1039 in this branch: an `I_` actor the glossary calls a CHARACTER is drawn as an item, and its drawn character sheet drops off the card (no recorded run has one) | Behaviour (S3-004 review R3-2) | Owner: accept (recorded as kept in the merge note), or a golden and a rule |
+| S3-006 RV-5: two glossary entries that repair to one ID are stored as duplicates with no report item | Observability (changes the report) | Owner; open, Low |
+| S3-007 F2, F3, F5 (the remedy line after a newer direction; English server texts with IDs on job submits; frame currency when #1027's documents exist) | Copy and scope (Low) | Owner; open, none blocks |
+| Push of the close-out fixes (`e2d2f23f`) and this record | Integration decision | Owner; committed locally on the owner's instruction; the push is open. CI has not run on them **Decided 2026-11-25:** pushed on the owner's authorization (`076d6164..f4902347`, fast-forward); CI run 45490034893 succeeded. The contention fix followed (`f4902347..dde51aeb`; CI run 45512309416 succeeded). A deployment is a separate decision, not taken |
+| Activation of any M0 part (switching the foundation, enforcement or guard switch on anywhere) | Activation decision | Owner; **decided 2026-11-25 for sandbox only: all three switches on when M0 is deployed there** (section "Owner decision of 2026-11-25: the three Step 3 switches in sandbox"); **production: none approved** |

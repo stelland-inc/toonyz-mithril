@@ -19,7 +19,10 @@ export interface Rc3SheetDocs {
   props: PropDocument[];
   backgrounds: BackgroundDocument[];
   loaded: boolean;
-  /** Step 3 M0 (S3-007): present (true) only when the server's Step 3 switch is on. */
+  /**
+   * Step 3 M0 (S3-007): present (true) only while sheet image pinning is enforced (`step3SheetPin`, with the
+   * foundation switch: O-10). The checks then compare the pinned image of a marked direction.
+   */
   pinImage?: true;
 }
 
@@ -28,9 +31,12 @@ const EMPTY: Rc3SheetDocs = { props: [], backgrounds: [], loaded: false };
 export function useRc3SheetDocs(projectId: string | null, enabled = true): Rc3SheetDocs {
   const [props, setProps] = useState<PropDocument[] | null>(null);
   const [backgrounds, setBackgrounds] = useState<BackgroundDocument[] | null>(null);
-  // S3-007: the checks that read these docs compare the pinned image too when the switch is on. Off, the
-  // returned object is exactly what it was before M0.
-  const pinImage = Boolean(useRc3Config()?.step3Foundation);
+  // S3-007 SW-1 (O-10): the checks that read these docs compare a marked direction's pinned image only while
+  // enforcement is on. The server already sends `step3SheetPin` ANDed with the foundation switch; the page ANDs
+  // them again so an older or partial config can never enforce alone. Off, the returned object is exactly what it
+  // was before M0.
+  const config = useRc3Config();
+  const pinImage = Boolean(config?.step3Foundation && config?.step3SheetPin);
 
   const live = enabled && projectId !== null;
 

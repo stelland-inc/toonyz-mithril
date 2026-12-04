@@ -10,6 +10,9 @@ from app.api.routes import rc3_script_jobs as route
 from app.models.job import JobStatus, JobType, Rc3ScriptJobSubmitRequest
 from app.services.firestore import Rc3RunService
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 USER = SimpleNamespace(uid="u1")
 
 
@@ -546,7 +549,8 @@ async def test_no_recheck_with_the_switch_off_or_on_a_run_without_checks(p2_env,
     del p2_env.run["sourceChecks"]
     p2_env.run["views"] = core.render_views(p2_env.run["script"], PACK)
     await route.edit_rc3_script(_edit_request(p2_env, text="또 바꿈"), USER)
-    assert p2_env.kwargs == [{}, {}]
+    # The check errors are always passed (the workflow contract); no source checks are.
+    assert len(p2_env.kwargs) == 2 and not any("source_checks" in kwargs for kwargs in p2_env.kwargs)
 
 
 @pytest.mark.asyncio
@@ -557,3 +561,15 @@ async def test_a_failing_recheck_never_refuses_the_edit(p2_env, monkeypatch):
     monkeypatch.setattr(rc3_source_checks, "check", boom)
     response = await route.edit_rc3_script(_edit_request(p2_env), USER)
     assert response.edits_appended == 1 and "source_checks" not in p2_env.kwargs[0]
+
+
+@pytest.mark.asyncio
+async def test_models_names_the_default_and_each_choice(monkeypatch):
+    settings = SimpleNamespace(story_adaptation_llm_provider="gemini", story_adaptation_llm_model="gemini-x")
+    monkeypatch.setattr(route, "get_settings", lambda: settings)
+
+    models = await route.get_rc3_script_models(USER)
+
+    assert models["default"] == {"provider": "gemini", "model": "gemini-x"}
+    assert models["choices"]["gemini"] == "gemini-x"
+    assert models["choices"]["anthropic"].startswith("claude-")

@@ -1,6 +1,7 @@
 """FastAPI dependencies for authentication and services."""
 
 import base64
+import hmac
 import json
 import logging
 from typing import Annotated
@@ -122,7 +123,8 @@ async def get_current_user(
                 detail="Internal service auth not configured",
             )
 
-        if x_internal_secret != settings.internal_service_secret:
+        # Constant time (review SP-1 I1): the secret that every proxied call carries.
+        if not hmac.compare_digest(x_internal_secret.encode("utf-8"), settings.internal_service_secret.encode("utf-8")):
             logger.warning("Invalid internal service secret")
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -204,7 +206,8 @@ def require_internal_secret(
         configured INTERNAL_SERVICE_SECRET.
     """
     s = get_settings()
-    if not s.internal_service_secret or x_internal_secret != s.internal_service_secret:
+    if (not s.internal_service_secret or not x_internal_secret
+            or not hmac.compare_digest(x_internal_secret.encode("utf-8"), s.internal_service_secret.encode("utf-8"))):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unauthorized")
 
 

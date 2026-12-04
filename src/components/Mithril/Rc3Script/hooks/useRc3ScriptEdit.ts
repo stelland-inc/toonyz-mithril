@@ -12,6 +12,8 @@ export interface Rc3ScriptEditInput {
   text?: string;
   speaker?: string;
   reason?: string;
+  /** #1072: one of `RC3_CORRECTION_CATEGORIES`; sent as is. */
+  category?: string;
 }
 
 export type Rc3ScriptEditResult =

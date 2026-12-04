@@ -808,6 +808,21 @@ def test_frame_image_current_without_sources_ignores_references():
     assert core.frame_image_current(case["frame"], case["storyboard"]) is True
 
 
+def test_a_frame_drawn_before_the_merge_is_not_compared_on_what_it_sent():
+    """Merge of integration/rc4-redesign with sandbox: a frame with no ``inputReferences`` (drawn before the merge)
+    recorded in ``references`` what it sent, e.g. an identity crop in place of the sheet. That is never the plain
+    sheet pairs, so it is not compared: the approved frame stays current and approved."""
+    case = _SHOT_CASES["frameReferences"][0]  # references match the live sheets
+    sent = [{**r, "imageRef": r["imageRef"] + "#identity-crop"} for r in case["frame"]["inputReferences"]]
+    frame = {k: v for k, v in case["frame"].items() if k != "inputReferences"}
+    frame.update(references=sent, imageKey="k", approval={"imageKey": "k"})
+    assert core.input_references(frame) is None
+    assert core.frame_image_current(frame, case["storyboard"], case["sources"]) is True
+    assert core.storyboard_approved(case["storyboard"], [frame], case["sources"]) is True
+    # The same record as ``inputReferences`` (drawn after the merge) is compared and is stale.
+    assert core.frame_image_current({**frame, "inputReferences": sent}, case["storyboard"], case["sources"]) is False
+
+
 def test_storyboard_approved_is_false_when_one_frame_used_a_redrawn_sheet():
     case = _SHOT_CASES["frameReferences"][1]
     frame = {**case["frame"], "imageKey": "k", "approval": {"imageKey": "k"}}

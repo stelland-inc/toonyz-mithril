@@ -1,0 +1,58 @@
+[
+  {
+    "variants": [
+      {
+        "gender": "female",
+        "ageCategory": "young_adult",
+        "id": "C_DABI_PRESENT",
+        "description": "28세, 동안 외모, 뽀얀 피부, 적당한 길이의 단발머리, H라인 스커트와 구두",
+        "genderEvidence": "그녀는"
+      }
+    ],
+    "role": "main",
+    "type": "CHARACTER",
+    "name": "다비"
+  },
+  {
+    "variants": [
+      {
+        "gender": "male",
+        "ageCategory": "young_adult",
+        "id": "C_SEUNGJUN_PRESENT",
+        "description": "허우대 멀쩡하고 매너 있는 남성, 젠틀한 외모",
+        "genderEvidence": "그는"
+      }
+    ],
+    "role": "supporting",
+    "type": "CHARACTER",
+    "name": "승준"
+  },
+  {
+    "variants": [
+      {
+        "gender": "male",
+        "ageCategory": "young_adult",
+        "id": "C_IJUN_PRESENT",
+        "description": "모자와 후드티를 뒤집어쓴 모습, 짙은 쌍꺼풀의 눈",
+        "genderEvidence": "그는"
+      }
+    ],
+    "role": "supporting",
+    "type": "CHARACTER",
+    "name": "이준"
+  },
+  {
+    "variants": [
+      {
+        "gender": "male",
+        "ageCategory": "young_adult",
+        "id": "C_HASUNG_PRESENT",
+        "description": "묵직함이 없는 남성, 다비와 승준을 소개해 준 친구",
+        "genderEvidence": "그는"
+      }
+    ],
+    "role": "extra",
+    "type": "CHARACTER",
+    "name": "하성"
+  }
+]

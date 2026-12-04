@@ -8,6 +8,8 @@ import {
   setDoc,
   updateDoc,
   deleteDoc,
+  deleteField,
+  serverTimestamp,
   Timestamp,
   query,
   orderBy,
@@ -25,6 +27,7 @@ import {
 import { getSeries } from './characterMasters';
 import { fromRc3ProjectType, toRc3ProjectType } from '../../config/projectTypes';
 import { isRc3Enabled } from '@/lib/rc3/rc3Enabled';
+import { assertProjectDeletionAvailable } from '@/lib/projectDeletion';
 
 // User context for access control
 export interface UserContext {
@@ -171,13 +174,26 @@ function hasProjectAccess(project: ProjectMetadata, user: UserContext): boolean 
 }
 
 /**
+ * A copy that is still being made, or that failed, or any archived project (D-4): not a valid project. It is
+ * never listed and never opened; its documents are kept for checking, because project deletion is unavailable.
+ * A project without `copyStatus` (every original and every copy made before this) is valid.
+ */
+export function isUnfinishedOrArchivedProject(project: Pick<ProjectMetadata, 'archivedAt' | 'copyStatus'>): boolean {
+  if (project.archivedAt) return true;
+  return project.copyStatus === 'copying' || project.copyStatus === 'failed';
+}
+
+/**
  * Get a single project by ID
  * @param projectId - The project ID
  * @param user - Optional user context for access control. If provided, checks access.
+ * @param options.includeUnfinished - Also return a copy still being made, a failed copy or an archived project.
+ *   Only the copy flow itself needs this; everything else gets `null` for them.
  */
 export async function getProject(
   projectId: string,
-  user?: UserContext
+  user?: UserContext,
+  options: { includeUnfinished?: boolean } = {}
 ): Promise<ProjectMetadata | null> {
   const docRef = doc(db, PROJECTS_COLLECTION, projectId);
   const docSnap = await getDoc(docRef);
@@ -199,6 +215,10 @@ export async function getProject(
   // Check access if user context provided
   if (user && !hasProjectAccess(project, user)) {
     return null; // Return null if user doesn't have access
+  }
+
+  if (!options.includeUnfinished && isUnfinishedOrArchivedProject(project)) {
+    return null;
   }
 
   return project;
@@ -230,7 +250,7 @@ export async function listProjects(user: UserContext): Promise<ProjectMetadata[]
 
   const snapshot = await getDocs(q);
 
-  return snapshot.docs.map((docSnap) => {
+  return (snapshot.docs.map((docSnap) => {
     const data = docSnap.data();
     return {
       id: docSnap.id,
@@ -240,7 +260,7 @@ export async function listProjects(user: UserContext): Promise<ProjectMetadata[]
       // Default ownerId for legacy projects
       ownerId: data.ownerId || '',
     };
-  }) as ProjectMetadata[];
+  }) as ProjectMetadata[]).filter((project) => !isUnfinishedOrArchivedProject(project));
 }
 
 /**
@@ -271,7 +291,7 @@ export async function listProjectsBySeries(
         ownerId: data.ownerId || '',
       } as ProjectMetadata;
     })
-    .filter((project) => hasProjectAccess(project, user));
+    .filter((project) => hasProjectAccess(project, user) && !isUnfinishedOrArchivedProject(project));
 }
 
 /**
@@ -449,8 +469,67 @@ async function copyCollectionWithNested(
 }
 
 /**
+ * A copy could not be finished. Its project document and whatever was copied are kept, marked
+ * `copyStatus: 'failed'` and `archivedAt`, so it is hidden and never opened; nothing was rolled back (D-4).
+ */
+export class ProjectCopyIncompleteError extends Error {
+  constructor(readonly copyProjectId: string, cause?: unknown) {
+    super(`The copy ${copyProjectId} could not be finished; it is kept hidden for checking`);
+    this.name = 'ProjectCopyIncompleteError';
+    if (cause !== undefined) (this as { cause?: unknown }).cause = cause;
+  }
+}
+
+function copyErrorReason(error: unknown): string {
+  const text = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  return text.slice(0, 300);
+}
+
+/**
+ * Mark a copy that could not be finished (D-4): `copyStatus: 'failed'`, `archivedAt` (server time) and a short
+ * `copyError`. It also removes `seriesId`, in case `finalizeProjectCopy` had already set it (its write went through
+ * but the read-back failed): a hidden copy must never count as an episode in the backend's series reads. No document
+ * is deleted. Allowed by the Sandbox rules: an update that changes neither `ownerId` nor `rc3EndState`.
+ */
+export async function markProjectCopyFailed(copyProjectId: string, error: unknown): Promise<void> {
+  await updateDoc(doc(db, PROJECTS_COLLECTION, copyProjectId), {
+    copyStatus: 'failed',
+    archivedAt: serverTimestamp(),
+    copyError: copyErrorReason(error),
+    seriesId: deleteField(),
+    updatedAt: Timestamp.now(),
+  });
+}
+
+/**
+ * Finish a copy once its files are copied too: `copyStatus: 'ready'`, and only now the source's series, so an
+ * unfinished copy never counts as an episode of that series (the backend reads projects by `seriesId`). Returns
+ * the copy, now a valid project.
+ */
+export async function finalizeProjectCopy(
+  copyProjectId: string,
+  source: Pick<ProjectMetadata, 'seriesId'>,
+  user?: UserContext
+): Promise<ProjectMetadata> {
+  await updateDoc(doc(db, PROJECTS_COLLECTION, copyProjectId), {
+    copyStatus: 'ready',
+    ...(source.seriesId ? { seriesId: source.seriesId } : {}),
+    updatedAt: Timestamp.now(),
+  });
+  const copied = await getProject(copyProjectId, user);
+  if (!copied) {
+    throw new Error('Failed to fetch the finished copy');
+  }
+  return copied;
+}
+
+/**
  * Duplicate a project and all Firestore input/generated data.
  * S3 media copy is handled separately by the S3 service.
+ *
+ * The copy starts as `copyStatus: 'copying'` without a series: it is hidden and cannot be opened until the caller
+ * has copied the files and called `finalizeProjectCopy`. If this function fails after creating the copy, the copy
+ * is marked failed (never deleted: project deletion is unavailable, D-4) and `ProjectCopyIncompleteError` is thrown.
  */
 export async function copyProject(
   sourceProjectId: string,
@@ -469,12 +548,13 @@ export async function copyProject(
   }
 
   const now = Timestamp.now();
+  // No `seriesId` yet: `finalizeProjectCopy` sets it once the copy is complete.
   const destinationProjectData = {
     name: trimmedName,
     projectType: sourceProject.projectType,
     ownerId: sourceProject.ownerId,
-    ...(sourceProject.seriesId !== undefined ? { seriesId: sourceProject.seriesId } : {}),
     copiedFromProjectId: sourceProjectId,
+    copyStatus: 'copying' as const,
     createdAt: now,
     updatedAt: now,
     currentStage: sourceProject.currentStage || 1,
@@ -791,15 +871,17 @@ export async function copyProject(
       updatedAt: Timestamp.now(),
     });
 
-    const copiedProject = await getProject(destinationProjectId, user);
+    const copiedProject = await getProject(destinationProjectId, user, { includeUnfinished: true });
     if (!copiedProject) {
       throw new Error('Failed to fetch copied project');
     }
 
     return copiedProject;
   } catch (error) {
-    await deleteProject(destinationProjectId).catch(() => {});
-    throw error;
+    // Keep what was copied, hidden and marked; never delete it (D-4). If marking fails too, the copy stays
+    // `copying`, which is hidden as well.
+    await markProjectCopyFailed(destinationProjectId, error).catch(() => {});
+    throw new ProjectCopyIncompleteError(destinationProjectId, error);
   }
 }
 
@@ -840,6 +922,10 @@ async function deleteCollection(
  * @throws Error if user doesn't have access
  */
 export async function deleteProject(projectId: string, user?: UserContext): Promise<void> {
+  // D-4: nothing below may run while project deletion is unavailable (it would delete the child documents and
+  // then be refused on the project document). See src/lib/projectDeletion.ts.
+  assertProjectDeletionAvailable();
+
   // Check access if user context provided
   if (user) {
     const project = await getProject(projectId);

@@ -24,12 +24,13 @@ NO_LEASE_GRACE_SEC = 900
 # A job that has not moved for this long is history, not a lost worker: the reaper leaves it alone.
 MAX_AGE_SEC = 24 * 3600
 ACTIVE = ("pending", "submitted", "polling", "preparing", "generating", "uploading")
-RC3_TYPES = ("rc3_script", "rc3_direction", "rc3_storyboard", "rc3_frame", "rc3_video_request", "rc3_clip", "rc3_cut")
+RC3_TYPES = ("rc3_script", "rc3_direction", "rc3_storyboard", "rc3_frame", "rc3_video_request", "rc3_clip", "rc3_cut",
+             "rc3_semantic_review")
 
 REQUEUE, RETRY, FAIL = "requeue", "retry", "fail"
 # A job whose stage doc it already finished, but whose worker stopped before recording it.
 CLOSED = "closed"
-FINISHED = ("done", "ready", "completed", "review")
+FINISHED = ("done", "ready", "completed", "review", "superseded")
 
 
 def _at(value: Any) -> datetime | None:
@@ -122,6 +123,7 @@ async def enqueue(job_type: str, job_id: str) -> None:
         "rc3_video_request": tasks.process_rc3_video_request_job,
         "rc3_clip": tasks.process_rc3_clip_job,
         "rc3_cut": tasks.process_rc3_cut_job,
+        "rc3_semantic_review": tasks.process_rc3_semantic_review_job,
     }[job_type]
     await task.kiq(job_id)
 
@@ -142,6 +144,7 @@ async def _stage_status(runs: Any, job: dict[str, Any]) -> str | None:
         else await runs.get_video_plan(p, r, d, s, job["id"]) if kind == "rc3_video_request"
         else await runs.get_clip(p, r, d, s, plan, shot) if kind == "rc3_clip"
         else await runs.get_cut(p, r, d, s, plan, job["id"]) if kind == "rc3_cut"
+        else await runs.get_semantic_review(p, r, job["id"]) if kind == "rc3_semantic_review"
         else None
     )
     if doc and kind in ("rc3_frame", "rc3_clip") and doc.get("jobId") not in (None, job["id"]):
@@ -149,15 +152,16 @@ async def _stage_status(runs: Any, job: dict[str, Any]) -> str | None:
     return (doc or {}).get("status")
 
 
-async def fail_stage_doc(job: dict[str, Any], message: str) -> None:
+async def fail_stage_doc(job: dict[str, Any], message: str, code: str = "lost_worker") -> None:
     """The stage document the page watches, failed with the job (so it stops loading). A doc that
-    already finished, failed, or belongs to a later job is left as it is."""
+    already finished, failed, or belongs to a later job is left as it is. ``code`` names why (Phase 0 P0-4e: a job
+    refused at the worker passes ``invalid_request``)."""
     from app.services.firestore import get_rc3_run_service
 
     runs = get_rc3_run_service()
     p, r = job.get("project_id"), job.get("rc3_run_id") or job.get("id")
     d, s, plan, shot = job.get("rc3_direction_id"), job.get("rc3_storyboard_id"), job.get("rc3_plan_id"), job.get("rc3_shot_id")
-    error = {"code": "lost_worker", "message": message}
+    error = {"code": code, "message": message}
     try:
         if await _stage_status(runs, job) not in IN_PROGRESS:
             return
@@ -176,5 +180,7 @@ async def fail_stage_doc(job: dict[str, Any], message: str) -> None:
             await runs.upsert_clip(p, r, d, s, plan, shot, {"status": "failed", "error": error})
         elif kind == "rc3_cut":
             await runs.update_cut(p, r, d, s, plan, job["id"], {"status": "failed", "error": error})
+        elif kind == "rc3_semantic_review":
+            await runs.update_semantic_review(p, r, job["id"], {"status": "failed", "error": {"stage": None, **error}})
     except Exception:
         logger.warning("[REAPER] could not fail the stage doc of %s", job.get("id"), exc_info=True)

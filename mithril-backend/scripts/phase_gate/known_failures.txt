@@ -1,0 +1,10 @@
+# The known-failure list of the backend suite on integration/rc4-redesign (X-D D3; owner decision D3-a, 2026-11-28).
+#
+# Only a person changes this file, and an addition needs the owner's decision. A newly failing test is never added
+# merely to obtain a green result. The comparator (failing_ids.py) only reads it, and reports a known failure that
+# passes again for the owner's decision.
+#
+# One pytest node ID per line, relative to mithril-backend.
+tests/test_rc4_p4f_closure.py::test_every_state_reading_function_is_classified_and_nothing_else
+tests/test_rc3_neighbour_redraw.py::test_ffmpeg_reads_the_clips_last_frame_for_real
+tests/test_rc3_gate.py::test_every_rc3_route_is_gated

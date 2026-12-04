@@ -39,6 +39,7 @@ import { useRc3VoiceProfiles } from '../hooks/useRc3VoiceProfiles';
 import type { TranslationKey } from '@/lib/i18n';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
+import { directionUnavailableNotice } from './directionUnavailable';
 import { useRc3Step } from './useRc3Step';
 import { LedgerPanel } from '../components/LedgerPanel';
 
@@ -48,9 +49,6 @@ const CUT_NOTE_KEYS: Record<Rc3CutNote, TranslationKey> = {
   // Owner decision R3: the draw's line was spoken with an older voice than the Voice Bible has now.
   old_voice: 'rc3_cut_note_old_voice',
 };
-
-/** #1044 R1: no music controls, requests or preview unless this build has the flag on. */
-const musicFlagOn = () => process.env.NEXT_PUBLIC_RC3_MUSIC_ENABLED === 'true';
 
 /** Hand a finished cut to the browser, like A's timeline export (the same download route). */
 function downloadCut(cut: Rc3Cut) {
@@ -360,9 +358,9 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, seriesI
     onCutUpdate: handleCutUpdate,
   });
 
-  const musicFlag = musicFlagOn();
+  // #1044: always offered since intent/1080-rc3-switches-are-too-many-to-set (no NEXT_PUBLIC_RC3_MUSIC_ENABLED).
   const music = plan.music;
-  const musicEnabled = musicFlag && !!music?.enabled;
+  const musicEnabled = !!music?.enabled;
   const planRef = useRef(plan);
   planRef.current = plan;
   // Tracks this tab asked for: when one lands it is picked (D8). A track that lands for an
@@ -402,9 +400,8 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, seriesI
     storyboardId: storyboard.id,
     planId: plan.id,
     onTrackUpdate: handleTrackUpdate,
-    enabled: musicFlag,
   });
-  const musicRunning = musicFlag && musicJobRunning;
+  const musicRunning = musicJobRunning;
   useEffect(() => {
     if (pendingTracks.length > 0) clearPendingTracks();
   }, [pendingTracks, clearPendingTracks]);
@@ -588,18 +585,16 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, seriesI
         </div>
       ) : (
         <>
-          {musicFlag && (
-            <Rc3MusicPanel
-              enabled={musicEnabled}
-              tracks={musicTracks}
-              pickedTrackId={music?.trackId ?? null}
-              running={musicJobRunning}
-              timelineSec={timelineSec}
-              onToggle={handleMusicToggle}
-              onNewTrack={() => void startTrack()}
-              onUse={(trackId) => void planMusic({ trackId })}
-            />
-          )}
+          <Rc3MusicPanel
+            enabled={musicEnabled}
+            tracks={musicTracks}
+            pickedTrackId={music?.trackId ?? null}
+            running={musicJobRunning}
+            timelineSec={timelineSec}
+            onToggle={handleMusicToggle}
+            onNewTrack={() => void startTrack()}
+            onUse={(trackId) => void planMusic({ trackId })}
+          />
           <ExportDialog
             open={dialogOpen}
             isExporting={submitting}
@@ -652,6 +647,10 @@ export default function Rc3FinalCutStep() {
   const { t } = useLanguage();
   const step = useRc3Step();
   const up = useRc3Upstream(step.projectId, step.enabled, 3, step.rc3Selection, step.sourceState);
+  // S3-007 R-M3: the direction picker's options, also used to name the direction shown instead of one left out. Labelled
+  // by the Direction step's numbers, as the Storyboard and Video steps label them (owner decision of 2026-11-24), so
+  // the notice and the picker never give one number to two directions.
+  const directionOptions = up.directions.map((d, i) => ({ id: d.id, label: `#${up.directionSeq?.[d.id] ?? i + 1}` }));
   const [plans, setPlans] = useState<Rc3VideoPlan[]>([]);
   const speakerVoices = useRc3SpeakerVoices(step.enabled ? step.projectId : null, up.run);
 
@@ -691,7 +690,8 @@ export default function Rc3FinalCutStep() {
         <Rc3UpstreamPicker
           labelKey="rc3_step_pick_direction"
           missingKey="rc3_step_approve_direction_first"
-          options={up.directions.map((d, i) => ({ id: d.id, label: `#${i + 1}` }))}
+          options={directionOptions}
+          notice={directionUnavailableNotice(up, directionOptions, t)}
           selectedId={up.direction?.id ?? null}
           onChange={(id) => step.setRc3Selection({ directionId: id, storyboardId: null })}
           approveStageId={step.stageIdOf('rc3-direction')}

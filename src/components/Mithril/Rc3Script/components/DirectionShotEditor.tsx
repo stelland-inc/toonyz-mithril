@@ -16,6 +16,8 @@ import type {
 } from "../../services/firestore/types";
 import type { Rc3DirectionEditFields, useRc3DirectionEdit } from "../hooks/useRc3DirectionEdit";
 import { autoLinkedAssetIds, sheetImageUrl } from "../utils/direction";
+import { shotRuleLabel } from "../utils/directionReading";
+import { shotLabel } from "../utils/shotLabels";
 
 /**
  * Shot editor for a ready, current RC3 direction (#996). One shot at a time: the seven text
@@ -61,18 +63,33 @@ export const ERROR_KEYS: Record<string, TranslationKey> = {
   edit_failed: "rc3_direction_edit_error_edit_failed",
 };
 
-/** The codes of a failed save, shown under the shot they belong to (null = whole direction). */
+/**
+ * The codes of a failed save, shown under the shot they belong to (null = whole direction). A refused check
+ * (`check_failed`) says first that nothing was saved, then each problem the edit would add in plain words; Step 4's
+ * shot rules (one framing, text policy) say what to change (fix B1). A code with no sentence stays as it is, in mono.
+ */
 export function DirectionEditErrors({ edit, shotId }: { edit: Rc3DirectionEditApi; shotId: string | null }) {
   const { t } = useLanguage();
   if (edit.errorShotId !== shotId || edit.errorCodes.length === 0) return null;
+  const checkCodes = edit.errorCode === "check_failed" && !edit.errorCodes.includes("check_failed");
   return (
-    <ul className="flex flex-wrap gap-2" role="alert">
-      {edit.errorCodes.map((code) => (
-        <li key={code} className="rounded-full border border-status-failed/30 bg-status-failed/10 px-2.5 py-1 text-xs text-status-failed">
-          {ERROR_KEYS[code] ? t(ERROR_KEYS[code]) : <span className="font-mono">{code}</span>}
-        </li>
-      ))}
-    </ul>
+    <div className="space-y-1.5" role="alert">
+      {checkCodes && <p className="text-xs font-medium text-status-failed">{t("rc3_direction_edit_error_check_failed")}</p>}
+      <ul className="flex flex-wrap gap-2">
+        {edit.errorCodes.map((code) => {
+          const plain = ERROR_KEYS[code] ? t(ERROR_KEYS[code]) : shotRuleLabel(t, code, "edit");
+          return (
+            <li
+              key={code}
+              title={plain && !ERROR_KEYS[code] ? code : undefined}
+              className="rounded-full border border-status-failed/30 bg-status-failed/10 px-2.5 py-1 text-xs text-status-failed"
+            >
+              {plain ?? <span className="font-mono">{code}</span>}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
@@ -183,7 +200,7 @@ export function DirectionShotEditor({ shot, direction, edit, onClose, actorName,
                   label={
                     <span className="inline-flex items-center gap-2">
                       <span className="font-semibold text-brand-strong">{name}</span>
-                      <span className="font-label text-[10px] text-ink-subtle">{entry.beat_id}</span>
+                      <span className="font-label text-xs text-ink-muted">{entry.beat_id}</span>
                     </span>
                   }
                 >
@@ -244,7 +261,7 @@ export function DirectionShotEditor({ shot, direction, edit, onClose, actorName,
                     </span>
                     <span className="flex min-w-0 flex-col gap-0.5 px-3 py-2">
                       <span className="truncate text-xs font-medium text-ink">{readableName ? readableName(name) : name}</span>
-                      <span className="text-[11px] text-ink-subtle">{KIND_KEYS[asset.kind] ? t(KIND_KEYS[asset.kind]) : asset.kind}</span>
+                      <span className="text-xs text-ink-muted">{KIND_KEYS[asset.kind] ? t(KIND_KEYS[asset.kind]) : asset.kind}</span>
                     </span>
                   </label>
                 </li>
@@ -316,10 +333,12 @@ export function DirectionOriginal({ direction, shotId }: { direction: Rc3Directi
   if (lines.length === 0) return null;
 
   return (
-    <details className="text-xs text-ink-muted">
-      <summary className="cursor-pointer">{t("rc3_direction_edit_original")}</summary>
+    <details className="text-sm leading-relaxed text-ink-muted">
+      <summary className="inline-flex min-h-7 cursor-pointer items-center rounded outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong/60">{t("rc3_direction_edit_original")}</summary>
       {lines.map((line) => (
-        <p key={line}>{line}</p>
+        <p key={line} className="mt-1.5">
+          {line}
+        </p>
       ))}
     </details>
   );
@@ -327,7 +346,7 @@ export function DirectionOriginal({ direction, shotId }: { direction: Rc3Directi
 
 function logLine(t: (key: TranslationKey) => string, edit: Rc3DirectionEdit): string {
   const name = edit.by?.name ?? "";
-  const shot = edit.shotId ?? "";
+  const shot = edit.shotId ? shotLabel(t, edit.shotId) : "";
   if (edit.kind === "reset_all") return interpolate(t("rc3_direction_edit_log_reset_all"), { name });
   if (edit.kind === "reset_shot") return interpolate(t("rc3_direction_edit_log_reset_shot"), { name, shot });
   if (edit.field === "acting") {
@@ -352,7 +371,7 @@ export function DirectionEditLog({ edits }: { edits: Rc3DirectionEdit[] }) {
             <li key={`${edit.newDigest}-${index}`}>
               {logLine(t, edit)}
               {edit.reason ? (
-                <span className="text-ink-subtle"> · {interpolate(t("rc3_direction_edit_log_reason"), { reason: edit.reason })}</span>
+                <span className="text-ink-muted"> · {interpolate(t("rc3_direction_edit_log_reason"), { reason: edit.reason })}</span>
               ) : null}
             </li>
           ))}

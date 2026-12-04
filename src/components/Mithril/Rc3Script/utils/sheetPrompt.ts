@@ -1,4 +1,4 @@
-import { sheetLookText, type LeftOutPart } from '@/lib/rc3/sheetLook';
+import { sheetLookText, statesHiddenFace, type LeftOutPart } from '@/lib/rc3/sheetLook';
 import { getCharacterDesignSheetPrompt, getObjectDesignSheetPrompt } from '../../PropDesigner/types';
 import type { IdConverterEntity, Rc3Run } from '../../services/firestore/types';
 import type { Rc3SheetRow } from './sheets';
@@ -11,26 +11,17 @@ export interface Rc3PropSheetPromptContext {
   genre: string;
   /** Audit P1.3 (VIS-04): identity assets on, so the sheet carries no printed text. */
   identityAssets: boolean;
-  /**
-   * Step 3 M0 (S3-004 b): a character's description leaves out its personality-only and scene-only parts
-   * (`sheetLookText`). The server's `step3SheetPromptGuard`; off until a paid check (PV-1) passes.
-   */
-  leaveOutNonLook?: boolean;
-  /**
-   * The text the story gave this character (`rc3CharacterSourceText`). The guard reads only that text: a
-   * description the PD typed or edited is the PD's own, and is sent as written.
-   */
-  sourceDescription?: string | null;
 }
 
 /**
  * The default prompt of a character or item sheet (#1001 D8, D2; audit P1.3), as the sheets step's `defaultPrompt`
- * built it inline before Step 3 M0. Without `leaveOutNonLook` it is byte-identical to that (S3-008 golden).
+ * built it inline before Step 3 M0: byte-identical to that (S3-008 golden). S3-004b CP4.2 (O-11): the prompt guard
+ * never changes it; the row's description is sent exactly as it stands, and a part leaves it only when the PD accepts
+ * the guard's suggestion (which saves the description without it, as the PD's own edit).
  */
 export function rc3PropSheetPrompt(row: Rc3SheetRow, anchor: boolean, ctx: Rc3PropSheetPromptContext): string {
   const { style, genre } = ctx;
-  const description = guardApplies(row, ctx) ? sheetLookText(row.description).text : row.description;
-  const prop = { name: row.label, description };
+  const prop = { name: row.label, description: row.description };
   // The object template already has its own `Style:` slot (#1001 D8).
   if (row.kind === 'item') return getObjectDesignSheetPrompt(prop, genre, style);
   // Uploaded references travel as identity anchors, so the box shows the anchor sentence (D2).
@@ -41,22 +32,50 @@ export function rc3PropSheetPrompt(row: Rc3SheetRow, anchor: boolean, ctx: Rc3Pr
   return style ? `${base} Style: ${style}` : base;
 }
 
-/** The guard reads only a character's own story text (never a description the PD typed), and only when it is on. */
-function guardApplies(row: Rc3SheetRow, ctx: Pick<Rc3PropSheetPromptContext, 'leaveOutNonLook' | 'sourceDescription'>) {
-  const fromStory = Boolean(ctx.sourceDescription) && row.description === ctx.sourceDescription;
-  return Boolean(ctx.leaveOutNonLook) && row.kind === 'character' && fromStory;
+/** What the guard's suggestions read besides the row (S3-004b). */
+export interface Rc3LookSuggestionContext {
+  /** The server's `step3SheetPromptGuard` (off by default). */
+  guardOn: boolean;
+  /**
+   * The text the story gave this character (`rc3CharacterSourceText`). The guard reads only that text: a description
+   * the PD typed or edited is the PD's own, and is never filtered.
+   */
+  sourceDescription: string | null;
+  /** The character's face-hidden constraint is saved (O-12): only then is a hidden-face rule suggested. */
+  faceHidden?: boolean;
 }
 
 /**
- * Step 3 M0 (S3-004 b): the clauses the guard leaves out of this row's sheet prompt, exactly as written; [] when the
- * guard is off, the row is not a character, or its description is not the story's own text. The sheets step shows
- * them under the prompt box, so a removal is never silent.
+ * S3-004b CP4.2 (O-11): what the guard suggests leaving out of a character's story description, and the description
+ * without it (what Accept saves). Null when there is nothing to suggest: the guard is off, the row is not a character
+ * or has no sheet entry, the description is not the story's own text, the prompt was edited by hand (it is sent as
+ * typed), or the PD chose Keep for exactly this description.
  */
-export function rc3PropSheetLeftOut(
-  row: Rc3SheetRow,
-  ctx: Pick<Rc3PropSheetPromptContext, 'leaveOutNonLook' | 'sourceDescription'>
-): LeftOutPart[] {
-  return guardApplies(row, ctx) ? sheetLookText(row.description).leftOut : [];
+export interface Rc3LookSuggestion {
+  /** The clauses suggested, whole and as written, in order. */
+  parts: LeftOutPart[];
+  /** The description without them: exactly what Accept saves. */
+  text: string;
+  /** The description they were found in: Accept saves nothing if it changed since. */
+  from: string;
+}
+
+export function rc3LookSuggestion(row: Rc3SheetRow, ctx: Rc3LookSuggestionContext): Rc3LookSuggestion | null {
+  if (!ctx.guardOn || row.kind !== 'character' || !row.docId) return null;
+  if (!ctx.sourceDescription || row.description !== ctx.sourceDescription) return null;
+  if (row.promptBasis && row.prompt) return null;
+  if (row.lookSuggestionKept === row.description) return null;
+  const { text, leftOut } = sheetLookText(row.description, { faceHidden: Boolean(ctx.faceHidden) });
+  return leftOut.length > 0 ? { parts: leftOut, text, from: row.description } : null;
+}
+
+/**
+ * S3-004b CP4.3 (O-12): whether the story says this character's face is hidden, so the page suggests confirming the
+ * face-hidden constraint. Read from the story's own text (never the PD's edit): it is a story fact. False with the
+ * guard off and for anything but a character.
+ */
+export function rc3FaceHiddenInStory(row: Rc3SheetRow, ctx: Pick<Rc3LookSuggestionContext, 'guardOn' | 'sourceDescription'>): boolean {
+  return ctx.guardOn && row.kind === 'character' && statesHiddenFace(ctx.sourceDescription);
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');

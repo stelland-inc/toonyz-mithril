@@ -1,0 +1,9 @@
+# Test files that the Python 3.11 step runs alone, each in a fresh container of its own under the same cap
+# (2 CPUs, 2 GB; coordinator decision CD-1, 2026-11-29: keep the TH-2 cap, fit by smaller parts).
+#
+# A file belongs here only when its own memory, measured in a fresh 3.11 container under the cap, leaves too little
+# room for the memory the other files of a part accumulate. Only a person changes this file, and each line names its
+# measurement. A file that cannot fit in 2 GB even alone is never listed here: the gate stops and the owner decides.
+#
+# One test file per line, relative to mithril-backend; text after "#" is the reason.
+tests/test_story_splitter_metadata.py  # 2026-11-29, c4f2d27a, py 3.11.18: peak RSS 1,903 MiB alone, cgroup peak 1,994,190,848 of 2,147,483,648 bytes (test_gives_up_when_even_the_scalars_do_not_fit builds 200,000 parts of 4,000 characters); in a shared part the cap killed it (gate 20261128T145128-9d0a57, part 3 of 4)

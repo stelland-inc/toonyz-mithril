@@ -71,7 +71,7 @@ def test_rc3_v1_keeps_out_what_has_no_runtime_evidence_or_breaks_combinations():
     v1 = PROFILES[RC3_V1]
     assert v1["rc3_keyframe_consistency_enabled"] is False  # composition lock, VIS-15
     assert v1["rc3_visual_qa_redraw_kinds"] == ""  # not calibrated, VIS-19
-    for unproven in ("rc3_dialogue_lipsync_enabled", "rc3_clip_lanes", "rc3_voice_bible_enabled",
+    for unproven in ("rc3_clip_lanes", "rc3_voice_bible_enabled",
                      "rc3_voice_performance_enabled", "rc3_nuance_path_enabled", "rc3_carry_forward_enabled"):
         assert unproven not in v1
 

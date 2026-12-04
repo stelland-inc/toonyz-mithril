@@ -32,6 +32,11 @@ function formatDrawnAt(value: number): string {
 
 interface SheetHistoryProps {
   row: Rc3SheetRow;
+  /**
+   * Step 3 raw-ID follow-up (D1): the name the page shows for this card, for the images' alt text ("{name}의 이전 버전").
+   * Absent: the row's label, as before.
+   */
+  name?: string;
   /** S7: the row is drawing or a restore is saving, so no restore can start. */
   disabled: boolean;
   /** A restore of this row is saving. */
@@ -46,9 +51,10 @@ interface SheetHistoryProps {
  * last (S9). **Use this sheet** makes one current again with no image call; the hook writes the
  * swap and patches the row. Renders nothing for a sheet drawn once (R1).
  */
-export function SheetHistory({ row, disabled, saving, errorCode, onRestore }: SheetHistoryProps) {
+export function SheetHistory({ row, name, disabled, saving, errorCode, onRestore }: SheetHistoryProps) {
   const { t } = useLanguage();
   const entries = row.history ?? [];
+  const imageAlt = name ? interpolate(t('rc3_sheets_history_image_alt'), { name }) : row.label;
   // The error stays visible after a refusal reloads the rows, even if the list emptied.
   if (entries.length === 0 && !errorCode) return null;
 
@@ -90,7 +96,7 @@ export function SheetHistory({ row, disabled, saving, errorCode, onRestore }: Sh
                   </p>
                 )}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={entry.imageRef} alt={row.label} loading="lazy" className="order-first aspect-[16/9] w-full rounded-lg bg-black/50 object-contain" />
+                <img src={entry.imageRef} alt={imageAlt} loading="lazy" className="order-first aspect-[16/9] w-full rounded-lg bg-black/50 object-contain" />
               </li>
             ))}
           </ul>

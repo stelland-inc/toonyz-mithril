@@ -11,17 +11,25 @@ Every call's request and reply goes to S3 under `rc3/{projectId}/{runId}/directi
 the direction doc holds the payloads and the S3 keys only (1 MiB doc limit).
 """
 
+import asyncio
 import contextlib
+import json
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
+from app.api.deps import CurrentUser
+from app.api.video_key_access import has_project_access
 from app.config import get_settings
 from app.core import (
     rc3_background_binding,
     rc3_derived,
     rc3_direction,
+    rc3_direction_editor,
+    rc3_direction_reading,
+    rc3_direction_source,
     rc3_env_config,
     rc3_env_trace,
     rc3_scene_graph,
@@ -29,6 +37,8 @@ from app.core import (
     rc3_script,
     rc3_staging,
     rc3_state_review,
+    rc3_step3_access,
+    rc3_step3_package,
     story_abilities,
     story_entities,
     story_identity,
@@ -38,13 +48,15 @@ from app.core import (
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
+from app.prompts.rc3_direction_editor import extend_editor_schema
+from app.prompts.rc3_direction_reading import add_takes, extend_direction_schema, reading_schema_errors
 from app.prompts.rc3_shot_budget import budget_report
 from app.prompts.rc3_shot_rules import multi_framing_shots
 from app.prompts.rc3_staging import staging_bundle
-from app.prompts.rc3_templates import direction_template
+from app.prompts.rc3_templates import direction_editor_template, direction_template
 from app.providers.llm import get_llm_provider
 from app.runtime.errors import STATE_UNAVAILABLE
-from app.services import rc3_derived_inputs
+from app.services import rc3_derived_inputs, rc3_direction_step3, rc3_step3_store
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.services.s3 import download_text_object
 from app.workers.handlers.rc3_calls import (
@@ -104,6 +116,126 @@ async def _source_paragraphs(run: dict[str, Any]) -> list[dict[str, str]]:
         logger.warning(f"[RC3-DIRECTION] source text unavailable at {key}; staging without it", exc_info=True)
         return []
     return rc3_script.split_paragraphs(text, rc3_script.paragraph_split_mode(run))
+
+
+async def _direction_source(run: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """E-02 (D9): the cited source paragraphs for 03 and the record of what was sent; fail-open (nothing sent).
+
+    The run's stored text, split by the run's own rule; ``None`` paragraphs (``unavailable``) when it has no stored
+    text or the text cannot be read. Never fails the job.
+    """
+    source = run.get("source") or {}
+    paragraphs: list[dict[str, str]] | None = None
+    key = source.get("s3Key")
+    if key:
+        try:
+            text = await download_text_object(key)
+        except Exception:  # noqa: BLE001 - the source only adds to the request; 03 runs without it
+            logger.warning(f"[RC3-DIRECTION] source text unavailable at {key}; directing without cited paragraphs",
+                           exc_info=True)
+        else:
+            paragraphs = rc3_script.split_paragraphs(text, rc3_script.paragraph_split_mode(run))
+    return rc3_direction_source.build(run["script"], paragraphs, source.get("paragraphCount"))
+
+
+# E-03 (S3-107, M6, contract K-3): the Step 3 package at direction time, stored beside the direction
+# (``rc3_direction_step3``: ``directions/{jobId}/step3/package``, as the scene state snapshots are), so a later record
+# change can mark the direction "not current" through ``rc3_step3_package.records_changed_since``. Its ``status``:
+STEP3_STORED = "STORED"  # the package, whole, as its canonical JSON (``packageJson``), with its digest and versions
+STEP3_TOO_LARGE = "TOO_LARGE"  # built, but over ``STEP3_MOST_BYTES``: its digest and versions only
+STEP3_SOURCE_UNAVAILABLE = "SOURCE_UNAVAILABLE"  # the run has no stored source text, or it cannot be read: no package
+STEP3_FAILED = "FAILED"  # the store refused or something raised: ``code`` names it; no package
+# Under Firestore's 1 MiB document, with room for the rest of the document.
+STEP3_MOST_BYTES = 900_000
+_STEP3_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,39}")
+
+
+def _step3_store() -> Any:
+    """The Step 3 store on the server's Firestore client (A-19's package reads through it; nothing here calls it)."""
+    from app.services.firestore import get_db
+
+    return rc3_step3_store.Rc3Step3Store(get_db())
+
+
+def _step3_open(project_id: str) -> bool:
+    """The shared rule the package's entry point applies again (``rc3_step3_access``), on the server's settings as they
+    are now: asked first, so a project whose records may not be read costs no read at all (not even its source text)."""
+    from app import config
+
+    current = config.get_settings()
+    return rc3_step3_access.enabled(current) and rc3_step3_access.opted_in(project_id, current)
+
+
+async def _step3_record(project_id: str, run: dict[str, Any]) -> dict[str, Any] | None:
+    """The package document of this direction, or None when the package's own gate refuses (nothing is stored then)."""
+    source = run.get("source") or {}
+    key = source.get("s3Key")
+    if not key:
+        return {"status": STEP3_SOURCE_UNAVAILABLE}
+    try:
+        text = await download_text_object(key)
+    except Exception:  # noqa: BLE001 - a status, never a failed direction
+        logger.warning(f"[RC3-DIRECTION] source text unavailable at {key}; no Step 3 package", exc_info=True)
+        return {"status": STEP3_SOURCE_UNAVAILABLE}
+    split = rc3_script.paragraph_split_mode(run)
+    try:
+        # A-19 RR1-I1, RR1-I2: the entry point only (it checks the switch and the opt-in again, then reads), and no
+        # settings of our own: it reads the server's.
+        package = await rc3_step3_package.build_for_episode(
+            _step3_store(), f"projects/{project_id}", script=run["script"],
+            paragraphs=rc3_script.split_paragraphs(text, split),
+        )
+    except rc3_step3_package.PackageError as exc:
+        if exc.code in (rc3_step3_package.OFF, rc3_step3_package.NOT_OPTED_IN):
+            return None
+        return {"status": STEP3_FAILED, "code": exc.code}
+    except Exception as exc:  # noqa: BLE001 - a status, never a failed direction
+        logger.warning(f"[RC3-DIRECTION] the Step 3 package of {project_id} was not built", exc_info=True)
+        code = getattr(exc, "code", None)
+        return {"status": STEP3_FAILED,
+                "code": code if isinstance(code, str) and _STEP3_CODE.fullmatch(code) else type(exc).__name__}
+    body = json.dumps(package, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    record = {
+        "digest": package["digest"],
+        "versions": {k: pin["version"] for k, pin in package["pins"]["records"].items()},
+        # What it was built from, for ``records_changed_since`` (the same script and paragraphs).
+        "inputs": {"scriptDigest": (run.get("views") or {}).get("scriptDigest"), "sourceKey": key, "paragraphSplit": split},
+    }
+    if len(body.encode("utf-8")) > STEP3_MOST_BYTES:
+        return {"status": STEP3_TOO_LARGE, **record}
+    return {"status": STEP3_STORED, **record, "packageJson": body}
+
+
+async def _step3_package(job: Any, run_id: str, run: dict[str, Any]) -> None:
+    """E-03: build and store the Step 3 package of this direction. Never raises and never changes the direction.
+
+    With the switch off, or the project not opted in (the frozen evidence project never is), nothing is read or written.
+    Then the person (A-19 C2): the job's user, set by the server from the verified session when the job was submitted,
+    must still be allowed the project (``require_project_access``'s rule: its owner, or an admin by ``mithrilUsers``);
+    a refusal, or a check that cannot be read, stores nothing. A refusal of the package's own gate stores nothing either;
+    anything else is stored as a status.
+    """
+    project_id = job.project_id
+    try:
+        if not _step3_open(project_id):
+            return
+        if not await has_project_access(project_id, CurrentUser(uid=job.user_id or "")):
+            logger.warning(f"[RC3-DIRECTION] {job.id}: the job's user may not use project {project_id}; no Step 3 package")
+            return
+    except Exception:  # noqa: BLE001 - the person is not known to be allowed: nothing is read or stored
+        logger.warning(f"[RC3-DIRECTION] {job.id}: the person check failed; no Step 3 package", exc_info=True)
+        return
+    try:
+        record = await _step3_record(project_id, run)
+    except Exception as exc:  # noqa: BLE001 - E03-R-L1: a malformed run (a ``source`` that is not a map) is a status
+        logger.warning(f"[RC3-DIRECTION] {job.id}: the run could not be read for the Step 3 package", exc_info=True)
+        record = {"status": STEP3_FAILED, "code": type(exc).__name__}
+    if record is None:
+        return
+    try:
+        await rc3_direction_step3.put_package(project_id, run_id, job.id, {"schema": rc3_step3_package.SCHEMA, **record})
+    except Exception:  # noqa: BLE001 - like the scene state snapshots, it never fails the direction
+        logger.warning(f"[RC3-DIRECTION] the Step 3 package of {job.id} was not stored", exc_info=True)
 
 
 async def _ledger_conflicts(
@@ -294,6 +426,99 @@ async def _staging_enforcement(job_id: str, runs: Any) -> tuple[dict[str, Any], 
         logger.error(f"[RC3-DIRECTION] {job_id}: the continuity enforcement record cannot be read in full; every rule "
                      f"stays at S2")
     return snapshot, stages
+
+
+async def _editor_pass(
+    recorder: CallRecorder,
+    *,
+    run: dict[str, Any],
+    reply: dict[str, Any],
+    split: "rc3_direction_reading.SplitReply | None",
+    checked: Callable[[dict[str, Any]], tuple[dict[str, Any], list[dict[str, Any]], list[str]]],
+    package_schema: dict[str, Any],
+    provider_id: str,
+    model: str,
+    api_key: str,
+) -> "tuple[dict[str, Any], rc3_direction_reading.SplitReply | None, dict[str, Any]]":
+    """Step 4 editor pass (STEP4_FINAL_QUALITY_REPORT.md): ``(reply, split, fields)`` after a second call over the draft.
+
+    Never fails the job and never loses the draft: a failed call, an invalid or blocked reply, an edit that breaks a
+    check the draft passed, or any error here returns the draft. ``fields`` records what happened (``editorPass``).
+    """
+    script, brief = run["script"], run.get("brief")
+    reading = split.reading if split is not None and not reading_schema_errors(split.reading) else None
+    record: dict[str, Any] = {"version": rc3_direction_editor.EDITOR_VERSION, "outcome": rc3_direction_editor.FAILED,
+                              "reason": None, "review": [], "facts": [], "factsAfter": []}
+    try:
+        draft_direction, _, draft_errors = checked(reply["payload"])
+        facts = rc3_direction_editor.code_facts(
+            draft_direction, script, brief, reading, split.notes if split is not None else []
+        )
+        record.update({"facts": facts, "factsAfter": facts})
+
+        async def keep_status(fields: dict[str, Any]) -> None:
+            # A failed editor call must not mark the direction failed: only its record of the call is written.
+            kept = {key: value for key, value in fields.items() if key not in ("status", "error")}
+            if kept:
+                await recorder.update(kept)
+
+        editor_recorder = CallRecorder(recorder.s3_prefix, keep_status, job=recorder.job)
+        editor_recorder.calls = recorder.calls  # one list: the direction's calls, in order
+        edited_reply = await asyncio.wait_for(
+            call_stage(
+                editor_recorder,
+                provider=get_llm_provider(provider_id),
+                provider_id=provider_id,
+                model=model,
+                api_key=api_key,
+                template=direction_editor_template(split is not None),
+                stage="rc3_direction_editor",
+                schema_name="direction",
+                file_name="03_direction_editor.json",
+                payload=rc3_direction_editor.editor_payload(
+                    rc3_direction.direction_payload(run), reply["payload"], facts, reading
+                ),
+                schema=extend_editor_schema(add_takes(package_schema) if split is not None else package_schema),
+                validator=rc3_direction_editor.package_schema_errors,
+            ),
+            timeout=rc3_direction_editor.TIMEOUT_SEC,
+        )
+        package, review = rc3_direction_editor.split_review(edited_reply)
+        edited_split, renamed = rc3_direction_reading.canonical_split(rc3_direction_reading.split_reply(package), script)
+        review = [{**item, "shot_id": renamed.get(item.get("shot_id"), item.get("shot_id"))} for item in review]
+        payload = edited_split.reply.get("payload")
+        edited_direction, edited_errors = (None, None)
+        edited_facts: list[dict[str, Any]] = []
+        if payload is not None:
+            edited_direction, _, edited_errors = checked(payload)
+            edited_facts = rc3_direction_editor.code_facts(edited_direction, script, brief, reading, edited_split.notes)
+        outcome, reason = rc3_direction_editor.choose(
+            edited_direction, draft_errors=draft_errors, edited_errors=edited_errors, draft_facts=facts,
+            edited_facts=edited_facts,
+            # Only a direction made with the reading has takes.
+            draft_unmeasured=rc3_direction_editor.shots_without_take(draft_direction, split.notes) if split is not None else 0,
+            edited_unmeasured=(
+                rc3_direction_editor.shots_without_take(edited_direction, edited_split.notes) if split is not None else 0
+            ),
+        )
+        record.update({"outcome": outcome, "reason": reason})
+        if outcome != rc3_direction_editor.EDITED:
+            return reply, split, {"editorPass": record}
+        record.update({"review": review, "factsAfter": edited_facts})
+        edited = edited_split.reply
+        return edited, (
+            rc3_direction_reading.SplitReply(edited, split.reading, edited_split.notes) if split is not None else None
+        ), {"editorPass": record}
+    except RunStoppedError as stop:
+        logger.warning(f"[RC3-DIRECTION] the editor pass failed; the draft is kept: {stop}")
+        record["reason"] = "call_failed"
+    except TimeoutError:
+        logger.warning("[RC3-DIRECTION] the editor pass took too long; the draft is kept")
+        record["reason"] = "timed_out"
+    except Exception:  # noqa: BLE001 - the draft is paid and good; the editor never costs it
+        logger.warning("[RC3-DIRECTION] the editor pass failed; the draft is kept", exc_info=True)
+        record["reason"] = "error"
+    return reply, split, {"editorPass": record}
 
 
 async def _opening_inputs(job_id: str, project_id: str, runs: Any) -> dict[str, Any]:
@@ -659,14 +884,46 @@ async def process_rc3_direction(job_id: str) -> dict:
             except _OpeningUnavailableError as unavailable:
                 return await fail(STATE_UNAVAILABLE, OPENING_MESSAGES[unavailable.status], stage=OPENING_STAGE)
 
+        # E-02 (D9, the 03 part): with the switch on, the paragraphs the scenes cite go to 03, and the doc records what
+        # was sent and the request's size with and without them. Off: no read, no field, the request is unchanged.
+        source_block: dict[str, Any] | None = None
+        source_fields: dict[str, Any] = {}
+        payload = rc3_direction.direction_payload(run)
+        if settings.rc4_direction_source_paragraphs_enabled:
+            source_block, source_record = await _direction_source(run)
+            if source_block is not None:
+                without = len(json.dumps(payload, ensure_ascii=False))
+                payload = rc3_direction.direction_payload(run, source_block)
+                source_record["requestChars"] = {"without": without,
+                                                 "with": len(json.dumps(payload, ensure_ascii=False))}
+            source_fields = {rc3_direction_source.RECORD_KEY: source_record}
         await update_direction({
             "model": {"provider": provider_id, "model": model},
             # R0.1 (D11): the configuration this job ran with, against the one the doc was created with.
             "runConfig": rc3_env_config.run_record(direction_doc.get("envConfig")),
+            **source_fields,
         })
+        # E-03 (S3-107): the Step 3 package, stored beside the direction; off, nothing is read or written.
+        await _step3_package(job, run_id, run)
         from app.runtime import progress
 
         await progress.mark(job, "directing", update_direction)
+        # Step 4 direction reading: only a direction marked when it was created (forward only) is directed with the
+        # reading. Its reply schema is the package's, extended; the validator checks only the package part, so a broken
+        # reading never discards the paid shots (it is handled below, as advice).
+        reading_on = rc3_direction_reading.is_marked(direction_doc)
+        shot_rules = rc3_direction_editor.shot_rules(direction_doc)
+        package_schema = (
+            rc3_script.gemini_schema("direction") if provider_id == "gemini" else rc3_script.full_schema("direction")
+        )
+        reading_call: dict[str, Any] = (
+            {
+                "schema": extend_direction_schema(package_schema),
+                "validator": rc3_direction_reading.package_schema_errors,
+            }
+            if reading_on
+            else {}
+        )
         try:
             reply = await call_stage(
                 recorder,
@@ -674,35 +931,71 @@ async def process_rc3_direction(job_id: str) -> dict:
                 provider_id=provider_id,
                 model=model,
                 api_key=api_key,
-                template=direction_template(
-                    settings.rc3_one_framing_enabled, settings.rc3_shot_budget_enabled
-                ),
+                template=direction_template(True, True, reading_on, source=source_block is not None),
                 stage="rc3_direction",
                 schema_name="direction",
                 file_name="03_direction.json",
-                payload=rc3_direction.direction_payload(run),
+                payload=payload,
+                **reading_call,
             )
         except RunStoppedError as stop:
             await job_queue_service.fail_job(job_id, "provider_error", str(stop), retryable=False)
             return {"job_id": job_id, "status": "failed", "error": str(stop)}
 
+        split = rc3_direction_reading.split_reply(reply) if reading_on else None
+        if shot_rules:
+            # A Step 4 direction names its shots as the page reads them; the model's own forms vary from run to run.
+            named, _ = rc3_direction_reading.canonical_split(
+                split if split is not None else rc3_direction_reading.SplitReply(reply), run["script"]
+            )
+            reply = named.reply
+            split = named if split is not None else None
+
+        def reading_fields(linked: dict[str, Any] | None) -> dict[str, Any]:
+            """The reading and its advice for a marked direction; nothing for any other."""
+            if split is None:
+                return {}
+            try:
+                reading, advice = rc3_direction_reading.build_reading(
+                    split, linked, run["script"], run.get("storyPack")
+                )
+            except Exception:  # noqa: BLE001 - the reading explains; it never costs the paid direction
+                logger.warning(f"[RC3-DIRECTION] {job_id}: the reading could not be checked; stored without it",
+                               exc_info=True)
+                return {"reading": None, "directionAdvice": [{"code": "READING_INVALID", "ref": None}]}
+            return {"reading": reading, "directionAdvice": advice}
+
         issues = reply["issues"]
         if reply["payload"] is None:
-            await update_direction({"status": reply["status"], "issues": issues})
+            await update_direction({"status": reply["status"], "issues": issues, **reading_fields(None)})
             await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
             return {"job_id": job_id, "status": "completed", "direction_status": reply["status"]}
 
         assets = direction_doc.get("assets") or []
-        direction = rc3_direction.link_asset_ids(
-            reply["payload"], run["script"], assets, run.get("sourceItemRefs")
-        )
-        acting_repairs: list[dict[str, Any]] = []
-        if settings.rc3_workflow_contract_enabled:
-            # Audit P0.3 (UX-06): an acting note for a listener was a dead end (ACTING_SCOPE).
+
+        def checked(payload: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]], list[str]]:
+            """A package payload linked, its acting scope repaired (workflow contract), and its check errors."""
             from app.core import rc3_workflow
 
-            direction, acting_repairs = rc3_workflow.repair_acting_scope(direction, run["script"])
-        check_errors = rc3_direction.run_check_direction(direction, run["script"], assets)
+            linked = rc3_direction.link_asset_ids(payload, run["script"], assets, run.get("sourceItemRefs"))
+            # Audit P0.3 (UX-06): an acting note for a listener was a dead end (ACTING_SCOPE).
+            linked, repairs = rc3_workflow.repair_acting_scope(linked, run["script"])
+            # A direction without a Step 4 mark is checked exactly as before (no new arguments at all).
+            errors = rc3_direction.run_check_direction(
+                linked, run["script"], assets, **({"shot_rules": True, "brief": run.get("brief")} if shot_rules else {})
+            )
+            return linked, repairs, errors
+
+        # Step 4 editor pass: only a direction marked for it. A second call edits the draft; the draft is kept when the
+        # call fails or the edit breaks a check the draft passed.
+        editor_fields: dict[str, Any] = {}
+        if rc3_direction_editor.is_marked(direction_doc):
+            reply, split, editor_fields = await _editor_pass(
+                recorder, run=run, reply=reply, split=split, checked=checked, package_schema=package_schema,
+                provider_id=provider_id, model=model, api_key=api_key,
+            )
+            issues = reply["issues"]
+        direction, acting_repairs, check_errors = checked(reply["payload"])
         # Batch 3: the scene graph (staging pass) is written before the direction shows as done.
         staging_fields: dict[str, Any] = {}
         scene_docs: dict[str, dict[str, Any]] = {}  # RC4 E1c: per-scene snapshots, stored after the direction
@@ -843,25 +1136,16 @@ async def process_rc3_direction(job_id: str) -> dict:
                 # R0.3 (D8): each shot's background binding, recorded whether or not the check is on.
                 "bindingDetails": rc3_background_binding.direction_check(direction, run["script"], assets)[1],
                 "directionDigest": rc3_direction.direction_digest(direction),
-                # Warn-only (batch 1): shots whose text still describes a cut or a 2nd framing.
-                **(
-                    {"framingWarnings": multi_framing_shots(direction)}
-                    if settings.rc3_one_framing_enabled
-                    else {}
-                ),
+                # Warn-only (batch 1): shots whose text still describes a cut or a 2nd framing. A direction made with the
+                # reading lists them in its advice instead.
+                **({"framingWarnings": multi_framing_shots(direction)} if not reading_on else {}),
+                **reading_fields(direction),
+                **editor_fields,
                 **staging_fields,
                 # Warn-only (batch 2): the shot count against target / 5 shots, within 15 %.
-                **(
-                    {
-                        "shotBudget": budget_report(
-                            direction, (run.get("brief") or {}).get("target_duration_sec")
-                        )
-                    }
-                    if settings.rc3_shot_budget_enabled
-                    else {}
-                ),
-                # #1027 S1: the beat text each shot read; a later beat edit shows as a note.
-                "shotBeats": rc3_direction.shot_beats(direction, run["script"]),
+                "shotBudget": budget_report(direction, (run.get("brief") or {}).get("target_duration_sec")),
+                # #1027 S1: the beat text each shot read; a later beat edit shows as a note. Only with #1027 on.
+                **({"shotBeats": rc3_direction.shot_beats(direction, run["script"])} if settings.rc3_per_shot_currency_enabled else {}),
             }
         )
         if scene_docs:

@@ -210,6 +210,7 @@ def keyframe_checklist(
     face_hidden: set[str] | None = None,
     place_record: dict[str, Any] | None = None,
     structured: bool = False,
+    no_expression: set[str] | None = None,
 ) -> list[dict[str, Any]] | None:
     """Questions for a shot's keyframe from the state at the start of the shot, or None.
 
@@ -237,6 +238,8 @@ def keyframe_checklist(
     ``structured`` (audit P2.3, VIS-19): the head count, the hair and the costume questions also ask
     for a structured answer (``report``) that ``judge`` compares in code, and the crowd question
     names who should be there, so its correction can say who to add or that someone must go.
+    ``no_expression`` (C-01, PC-12, ``RC4_HIDDEN_FACE_RULES_ENABLED``): characters whose face the source never shows
+    are not asked about an expression. None or empty leaves the checklist byte-identical.
     """
     from app.prompts.rc3_performance_lexicon import describe
 
@@ -255,7 +258,8 @@ def keyframe_checklist(
         return sg._v2("keyframe_checklist", direction_doc, shot_id, conditions=conditions, lasting=lasting,
                       abilities=abilities, sheet_look=sheet_look, keyframe_fixes=keyframe_fixes, sheet_ids=sheet_ids,
                       background=background, cards=cards, place_card=place_card, face_hidden=face_hidden,
-                      place_record=place_record, structured=structured)
+                      place_record=place_record, structured=structured,
+                      **({"no_expression": no_expression} if no_expression else {}))
     scene = _scene(graph)
     shot = (scene.get("shots") or [])[index]
     states, _ = sg.walk(graph)
@@ -359,7 +363,7 @@ def keyframe_checklist(
         what = _clean(name(opening_id))
         items.append(_item("opening", SOFT, f"Is {what} {value}?", "yes", f"redraw with {what} {value}"))
     for p in shot.get("performances") or []:
-        if p.get("entity_id") not in frame_ids:
+        if p.get("entity_id") not in frame_ids or (no_expression and p.get("entity_id") in no_expression):
             continue
         nuance = p.get("start_nuance") or p.get("nuance")
         if not nuance:
@@ -418,6 +422,7 @@ def clip_checklist(
     lasting: bool = False,
     abilities: bool = False,
     sheet_look: bool = False,
+    no_expression: set[str] | None = None,
 ) -> list[dict[str, Any]] | None:
     """Questions for a shot's clip from the change across the shot, or None.
 
@@ -426,6 +431,8 @@ def clip_checklist(
 
     ``speaker`` (audio design §6, by eye): the entity whose line the clip speaks. Their mouth
     should move and nobody else's; with no speaker, no mouth should move.
+
+    ``no_expression`` (C-01, PC-12): as in ``keyframe_checklist``, no expression question for these characters.
     """
     from app.prompts.rc3_performance_lexicon import describe
 
@@ -437,7 +444,8 @@ def clip_checklist(
         # RC4 SA-P4 P4-F.b (QFB-1): the change to the shot's own end comes from the v2 reader (explicitly registered;
         # fails closed until then), never from v1's next-shot state. Unstamped graphs never reach this branch.
         return sg._v2("clip_checklist", direction_doc, shot_id, speaker, timing=timing, conditions=conditions,
-                      lasting=lasting, abilities=abilities, sheet_look=sheet_look)
+                      lasting=lasting, abilities=abilities, sheet_look=sheet_look,
+                      **({"no_expression": no_expression} if no_expression else {}))
     scene = _scene(graph)
     shot = (scene.get("shots") or [])[index]
     states, _ = sg.walk(graph)
@@ -514,7 +522,7 @@ def clip_checklist(
                       f"regenerate; {what} is {value} at the end of the shot")
             )
     for p in shot.get("performances") or []:
-        if p.get("entity_id") not in cast:
+        if p.get("entity_id") not in cast or (no_expression and p.get("entity_id") in no_expression):
             continue
         nuance = p.get("end_nuance") or p.get("nuance")
         if not nuance:
@@ -771,15 +779,25 @@ def image_mime(data: bytes) -> str:
 
 # --- Calibration (design §11.3): PD labels against the model, per check kind ---------------
 
+# D-03 (master plan M10, S3-408 prep; contract K-7): what a calibration measured. κ is a property of one vision model
+# answering one prompt version; a record made for another model or prompt says nothing about the current check.
+# Stored check field -> calibration CSV column.
+CALIBRATION_STAMP_COLUMNS = {"check_model": "model", "prompt_id": "promptId", "prompt_version": "promptVersion"}
+CALIBRATION_STAMP_FIELDS = tuple(CALIBRATION_STAMP_COLUMNS.values())
+
 
 def calibration_rows(media: str, shot_id: str, check: dict[str, Any] | None) -> list[dict[str, str]]:
     """One row per answered question of a stored check, with an empty ``pd`` column.
 
     ``model`` is pass or fail (the model's answer against the plan); the PD writes pass or fail
     in ``pd`` for what the image or clip really shows. Unsure and unanswered items are left out.
+
+    D-03 (S3-408 prep): each row also says which model and prompt version answered it (``check_model``,
+    ``prompt_id``, ``prompt_version``, from the stored check), so a calibration is stamped with what it calibrated.
     """
     if not check or not check.get("items"):
         return []
+    stamp = {column: str(check.get(field) or "") for column, field in CALIBRATION_STAMP_COLUMNS.items()}
     answers = {a.get("id"): a for a in check.get("answers") or [] if isinstance(a, dict)}
     rows = []
     for it in check["items"]:
@@ -798,6 +816,7 @@ def calibration_rows(media: str, shot_id: str, check: dict[str, Any] | None) -> 
                 "seen": answer.get("seen") or "",
                 "model": "pass" if answer["answer"] == it.get("expect") else "fail",
                 "pd": "",
+                **stamp,
             }
         )
     return rows
@@ -837,6 +856,52 @@ def score_rows(rows: list[dict[str, str]]) -> dict[str, dict[str, Any]]:
     return out
 
 
+def calibration_stamp(rows: list[dict[str, str]]) -> tuple[dict[str, str] | None, str | None]:
+    """D-03: the one model and prompt version every PD-labelled row was answered with, as ``(stamp, None)``; or
+    ``(None, reason)`` when there is no labelled row, the rows mix versions, or a row does not say."""
+    labelled = [r for r in rows if (r.get("pd") or "").strip().lower() in ("pass", "fail")]
+    if not labelled:
+        return None, "no PD-labelled rows"
+    seen = {tuple((r.get(column) or "").strip() for column in CALIBRATION_STAMP_COLUMNS) for r in labelled}
+    if len(seen) != 1:
+        return None, f"the labelled rows were answered by {len(seen)} model / prompt versions: {sorted(seen)}"
+    stamp = dict(zip(CALIBRATION_STAMP_FIELDS, seen.pop(), strict=True))
+    missing = [field for field in CALIBRATION_STAMP_FIELDS if not stamp[field]]
+    if missing:
+        return None, f"the labelled rows do not say which {', '.join(missing)} answered them (export them again)"
+    return stamp, None
+
+
+def calibration_mismatch(calibration: dict[str, Any] | None, expected: dict[str, Any]) -> str | None:
+    """D-03: why ``calibration`` may not decide for checks made as ``expected`` (model, prompt id and version), or
+    None when it may. Fails closed: no record, no kinds, no stamp or any difference is a reason."""
+    if not calibration:
+        return "no calibration record"
+    if not calibration.get("kinds"):
+        return "the calibration record is empty"
+    stamp = calibration.get("stamp")
+    if not isinstance(stamp, dict):
+        return "the calibration record does not say which model and prompt version it calibrated"
+    for field in CALIBRATION_STAMP_FIELDS:
+        if not expected.get(field):
+            return f"the current check has no {field}"
+        if stamp.get(field) != expected.get(field):
+            return f"calibrated for {field} {stamp.get(field)!r}; the check now uses {expected.get(field)!r}"
+    return None
+
+
+def kind_ready(score: dict[str, Any] | None) -> bool:
+    """A kind the record marks ready and whose numbers bear it out (at least ``CALIBRATION_MIN_ITEMS`` labels and
+    κ ≥ ``KAPPA_READY``), so a hand-edited ``ready`` alone never lets a kind act."""
+    score = score or {}
+    n, kappa = score.get("n"), score.get("kappa")
+    return (
+        score.get("ready") is True
+        and isinstance(n, int) and not isinstance(n, bool) and n >= CALIBRATION_MIN_ITEMS
+        and isinstance(kappa, (int, float)) and not isinstance(kappa, bool) and kappa >= KAPPA_READY
+    )
+
+
 # --- Batch 15 (intent rc3-failed-checks-need-a-person-to-act): act on calibrated kinds ------
 
 
@@ -845,11 +910,18 @@ def redraw_kinds(raw: str | None) -> set[str]:
     return {k.strip() for k in (raw or "").split(",") if k.strip()}
 
 
-def acting_kinds(configured: set[str], calibration: dict[str, Any] | None) -> set[str]:
+def acting_kinds(
+    configured: set[str], calibration: dict[str, Any] | None, *, expected: dict[str, Any]
+) -> set[str]:
     """Audit P2.3: the configured redraw kinds that the stored calibration marks ready (κ ≥ 0.6 on
-    at least 50 PD-labelled items). No calibration, no acting kind."""
-    scores = (calibration or {}).get("kinds") or {}
-    return {k for k in configured if (scores.get(k) or {}).get("ready") is True}
+    at least 50 PD-labelled items). No calibration, no acting kind.
+
+    D-03: only a calibration stamped with the model and prompt version the check uses now (``expected``) counts; an
+    empty, unstamped or mismatched record lets no kind act (``calibration_mismatch`` says why)."""
+    if calibration_mismatch(calibration, expected) is not None:
+        return set()
+    scores = calibration.get("kinds") or {}  # type: ignore[union-attr]
+    return {k for k in configured if kind_ready(scores.get(k))}
 
 
 def blocking_findings(check: dict[str, Any] | None, kinds: set[str]) -> list[dict[str, Any]]:

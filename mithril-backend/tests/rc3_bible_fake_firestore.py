@@ -44,11 +44,15 @@ class FakeDocRef:
 
 
 class FakeQuery:
-    def __init__(self, db: FakeFirestore, parent: str, flt: Any = None):
-        self.db, self.parent, self.flt = db, parent.strip("/"), flt
+    def __init__(self, db: FakeFirestore, parent: str, flt: Any = None, count: int | None = None):
+        self.db, self.parent, self.flt, self.count = db, parent.strip("/"), flt, count
 
     def where(self, filter: Any) -> FakeQuery:  # noqa: A002 (Firestore's keyword)
-        return FakeQuery(self.db, self.parent, filter)
+        return FakeQuery(self.db, self.parent, filter, self.count)
+
+    def limit(self, count: int) -> FakeQuery:
+        """Firestore's ``limit``: at most ``count`` documents, in the fake's (path) order."""
+        return FakeQuery(self.db, self.parent, self.flt, count)
 
     def _matches(self, data: dict[str, Any]) -> bool:
         if self.flt is None:
@@ -63,9 +67,13 @@ class FakeQuery:
             transaction.read_collections[self.parent] = frozenset(members)
             for path in members:
                 transaction.read_docs[path] = self.db.versions.get(path, 0)
+        given = 0
         for path in sorted(members):
             data = self.db.docs[path]
+            if self.count is not None and given >= self.count:
+                return
             if self._matches(data):
+                given += 1
                 yield FakeSnapshot(path, data)
 
 

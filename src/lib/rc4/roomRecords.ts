@@ -1,0 +1,238 @@
+"use client";
+
+/**
+ * S3-302: the client of the room page's API (`app/api/routes/rc4_room_records.py`), through the
+ * `/api/rc4-room-records` proxy.
+ *
+ * The page sends intents, never operations: accept one wall, answer one count question with the units kept, approve or
+ * discard the pending version with a reason, or bring an existing Bible room in as suggestions. Every write carries the
+ * number of decisions the page read (`decisions`): the server refuses a write made on an older reading (409 `STALE`)
+ * and works the operations out itself. Every write has its own `requestId` (idempotency).
+ */
+
+import { newRequestId } from "@/lib/rc3/rc3Bible";
+
+export { newRequestId };
+
+export type RoomWallId = "N" | "E" | "S" | "W";
+export const ROOM_WALLS: readonly RoomWallId[] = ["N", "E", "S", "W"];
+export type RoomOrigin = "source" | "design" | "suggested" | "unknown";
+/** A word value: its English and Korean text (either may be missing). */
+export type RoomText = { en?: string; ko?: string };
+
+/** One value as the page reads it: the decided `value`, what is `stated` (a suggestion included), and its origin. */
+export interface RoomValue<T = unknown> {
+  value: T | null;
+  stated: T | null;
+  origin: RoomOrigin;
+  differsFromStory: boolean;
+}
+
+export interface RoomObject {
+  objectId: string;
+  kindKey: string;
+  category: string;
+  inQuestion: boolean;
+  decided: boolean;
+  name: RoomValue<RoomText>;
+  colour: RoomValue<RoomText>;
+  look: RoomValue<RoomText>;
+  wall: RoomValue<string>;
+  order: RoomValue<string>;
+  slot: RoomValue<string>;
+  mount: RoomValue<string>;
+  // Structural objects only.
+  kind?: RoomValue<string>;
+  glazing?: RoomValue<string>;
+  hinge?: RoomValue<string>;
+  opens?: RoomValue<string>;
+  opening?: RoomValue<string>;
+  covering?: RoomValue<string>;
+  leadsTo?: RoomValue<string>;
+}
+
+export interface RoomWall {
+  wallId: RoomWallId;
+  label: RoomValue<RoomText>;
+  finish: RoomValue<RoomText>;
+  objects: RoomObject[];
+  /** What "accept this wall" would apply; empty when nothing on the wall is a suggestion. Never sent back. */
+  accept: unknown[];
+}
+
+export interface RoomCountConstraint {
+  constraintId: string;
+  type: "count";
+  stated: RoomValue<RoomText>;
+  kindKey: string;
+  equals: number;
+  listed: number;
+}
+
+export interface RoomRelationConstraint {
+  constraintId: string;
+  type: "relation";
+  stated?: RoomValue<RoomText>;
+  a: string;
+  is: string;
+  b: string;
+}
+
+export type RoomConstraint = RoomCountConstraint | RoomRelationConstraint;
+
+export interface RoomQuestion {
+  questionId: string;
+  kindKey: string;
+  objects: string[];
+  note?: string;
+}
+
+export interface RoomBlock {
+  code: string;
+  objectId?: string;
+  constraintId?: string;
+  questionId?: string;
+  kindKey?: string;
+  equals?: number;
+  listed?: number;
+}
+
+export type RoomPageState = "ready" | "none" | "broken" | "gate_closed";
+
+/** One room record as the page shows it (schema `rc4.room_page.v1`). */
+export interface RoomPage {
+  schema?: string;
+  state: RoomPageState;
+  roomKey: string;
+  approved: number | null;
+  pending: number | null;
+  /** The number of decisions read; sent back with every write. */
+  decisions: number;
+  shown?: number | null;
+  name: RoomValue<RoomText> | null;
+  roomType?: string;
+  setting?: string;
+  walls: RoomWall[];
+  unplaced: RoomObject[];
+  constraints: RoomConstraint[];
+  questions: RoomQuestion[];
+  counts?: Record<string, number>;
+  blocking: RoomBlock[];
+  approvable: boolean;
+  /** CD-29: whether approving and discarding are offered on this server yet (absent: not offered). */
+  available?: { approve: boolean; discard: boolean };
+}
+
+export interface RoomRecordSummary {
+  roomKey: string;
+  state: RoomPageState;
+  name: RoomValue<RoomText> | null;
+  approved: number | null;
+  pending: number | null;
+}
+
+export interface ExistingRoom {
+  envId: string;
+  roomId: string;
+  name: unknown;
+  currentVersion: number | null;
+}
+
+export interface RoomRecordList {
+  records: RoomRecordSummary[];
+  rooms: ExistingRoom[];
+}
+
+export interface RoomImportResult {
+  roomKey: string;
+  [key: string]: unknown;
+}
+
+/** A refused or failed call. `network` is true when no answer came back (the request may or may not have landed). */
+export class RoomRecordsError extends Error {
+  readonly status: number;
+  readonly code: string | null;
+  readonly network: boolean;
+
+  constructor(message: string, status: number, code: string | null, network = false) {
+    super(message);
+    this.name = "RoomRecordsError";
+    this.status = status;
+    this.code = code;
+    this.network = network;
+  }
+}
+
+/** The server's answer that room records are off: the page is hidden entirely. */
+export function isRoomRecordsOff(error: unknown): boolean {
+  return error instanceof RoomRecordsError && error.status === 404 && error.code === "room_records_off";
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/rc4-room-records${path}`, init);
+  } catch (error) {
+    throw new RoomRecordsError(error instanceof Error ? error.message : "Network error", 0, null, true);
+  }
+  const data = (await response.json().catch(() => ({}))) as T & { error?: string; code?: string };
+  if (!response.ok) {
+    throw new RoomRecordsError(
+      data?.error || "Request failed",
+      response.status,
+      typeof data?.code === "string" ? data.code : null
+    );
+  }
+  return data;
+}
+
+const postJson = (body: unknown): RequestInit => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+/** What every write about one record carries. */
+export interface RoomWriteBase {
+  projectId: string;
+  roomKey: string;
+  decisions: number;
+}
+
+export function fetchRoomRecords(projectId: string): Promise<RoomRecordList> {
+  return call<RoomRecordList>(`?${new URLSearchParams({ project_id: projectId })}`);
+}
+
+export function fetchRoomRecord(projectId: string, roomKey: string): Promise<RoomPage> {
+  return call<RoomPage>(`/record?${new URLSearchParams({ project_id: projectId, room_key: roomKey })}`);
+}
+
+/** Bring an existing Bible room in as suggestions (a new record; the existing room is only read). */
+export function postImportRoom(body: { projectId: string; envId: string; roomId: string }): Promise<RoomImportResult> {
+  const { projectId, envId, roomId } = body;
+  return call<RoomImportResult>("/import", postJson({ projectId, envId, roomId, requestId: newRequestId() }));
+}
+
+/** Decide every suggestion on one wall (the units of an open count question left out). */
+export function postAcceptWall(body: RoomWriteBase & { wall: RoomWallId }): Promise<unknown> {
+  const { projectId, roomKey, decisions, wall } = body;
+  return call("/accept-wall", postJson({ projectId, roomKey, requestId: newRequestId(), decisions, wall }));
+}
+
+/** Answer a count question: the units kept; every other unit it asks about is rejected. */
+export function postAnswerCount(body: RoomWriteBase & { questionId: string; keep: string[] }): Promise<unknown> {
+  const { projectId, roomKey, decisions, questionId, keep } = body;
+  return call(
+    "/answer-count",
+    postJson({ projectId, roomKey, requestId: newRequestId(), decisions, questionId, keep: [...keep] })
+  );
+}
+
+/** Approve or discard the pending version, with the owner's reason. */
+export function postRoomDecision(
+  action: "approve" | "discard",
+  body: RoomWriteBase & { version: number; reason: string }
+): Promise<unknown> {
+  const { projectId, roomKey, decisions, version, reason } = body;
+  return call(`/${action}`, postJson({ projectId, roomKey, requestId: newRequestId(), decisions, version, reason }));
+}

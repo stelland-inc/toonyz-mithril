@@ -1,10 +1,14 @@
 import type {
+  AgeCategory,
   BackgroundDocument,
   IdConverterEntity,
+  IdConverterEntityRole,
   PropDocument,
   Rc3Run,
   Rc3SheetDraw,
 } from '../../services/firestore/types';
+import { withoutVariantSentence } from '@/lib/rc3/rc3Identity';
+import { AGE_ORDER } from '@/lib/rc3/voiceStages';
 import { isRc3ItemRef } from '@/lib/rc3/refs';
 import { currentDrawOf, historyList } from './sheetHistory';
 
@@ -45,6 +49,11 @@ export interface Rc3SheetRow {
    * absent = the stored prompt is just the last default that was sent.
    */
   promptBasis: string | null;
+  /**
+   * S3-004b CP4.2: the description the PD chose Keep for, on the prompt guard's suggestion (characters only). While the
+   * description is exactly this, nothing is suggested again. Absent when the PD never chose Keep.
+   */
+  lookSuggestionKept?: string | null;
   /** Uploaded reference images (characters and items only; backgrounds always `[]`). */
   referenceImageRefs: string[];
   /** Epoch ms of the last RC3 draw (D7), or null. */
@@ -108,13 +117,26 @@ function pickDescription(
   return { description: own, glossaryDescription: fallback && fallback !== own ? fallback : null };
 }
 
+/**
+ * What an edited prompt is stored as written against (#1000 D4): the description. S3-005 review R-2: '' there reads as
+ * not edited, so an edit on a row with no description is marked with a dash, or it would be lost once saved.
+ */
+export function promptBasisOf(description: string | null | undefined): string {
+  return text(description) ? (description as string) : '-';
+}
+
 function mediumAngle(background: BackgroundDocument) {
   return (background.angles ?? []).find((a) => a?.angle === 'medium');
 }
 
 function propSheetFields(prop: PropDocument | undefined) {
+  // S3-004b CP4.2: only when the PD chose Keep, so a row is otherwise exactly as before.
+  const kept = text(prop?.rc3LookSuggestionKept);
   return {
-    prompt: text(prop?.designSheetPrompt) || null,
+    ...(kept ? { lookSuggestionKept: kept } : {}),
+    // S3-005 review R-6: an edit of a linked character stored before that fix can end with the same-person sentence the
+    // draw adds itself; it is neither shown as the PD's words nor sent again (the stored document is not rewritten).
+    prompt: (text(prop?.designSheetPromptBasis) ? withoutVariantSentence(text(prop?.designSheetPrompt)) : text(prop?.designSheetPrompt)) || null,
     promptSourceKo: text(prop?.designSheetPromptSourceKo) || null,
     // '' is how a prop doc clears the basis (updateProp drops undefined), so it reads as unedited.
     promptBasis: text(prop?.designSheetPromptBasis) || null,
@@ -404,6 +426,84 @@ export function buildRc3SheetRows(args: {
     if (!row.docId && orphans[row.kind].length > 0) row.orphans = orphans[row.kind];
   }
   return rows;
+}
+
+/**
+ * Step 3 M1-8 (S3-103 part a): what the story glossary says about a card beyond its name and description. Shown on the
+ * card for information; never part of `Rc3SheetRow`, never sent anywhere.
+ */
+export interface Rc3GlossaryFacts {
+  /** The person's role (main, supporting, extra); only for a character card of a CHARACTER record. */
+  role: IdConverterEntityRole | null;
+  /** The version's age group; only for a character card of a CHARACTER record. */
+  ageCategory: AgeCategory | null;
+  /** The version's keywords exactly as the glossary lists them; `keywordsToShow` decides which are shown. */
+  tags: string[];
+  /** The glossary record's own name. */
+  name: string;
+}
+
+const ROLES: readonly string[] = ['main', 'supporting', 'extra'];
+/** The Voice Bible's own list of age groups, so a mark shown here always has a word (`stageKey`). */
+const AGE_CATEGORIES: readonly string[] = AGE_ORDER;
+
+/**
+ * M1-8: the glossary facts of one card. The entry is found by the rule the card's name already uses (`glossaryIndex`):
+ * the first record whose version list holds the ID, so the role always belongs to the record whose name the card
+ * shows. A role or age that is missing or not one of the known values is null, never shown raw. Null when there is no
+ * glossary, the ID is not in it, or there is nothing to show.
+ */
+export function glossaryFactsOf(
+  glossary: IdConverterEntity[] | null | undefined,
+  kind: Rc3SheetKind,
+  id: string
+): Rc3GlossaryFacts | null {
+  for (const entity of glossary ?? []) {
+    for (const variant of entity?.variants ?? []) {
+      if (!text(variant?.id) || text(variant?.id) !== id) continue;
+      const person = kind === 'character' && text(entity.type).toUpperCase() === 'CHARACTER';
+      const role = text(entity.role);
+      const age = text(variant.ageCategory);
+      const facts: Rc3GlossaryFacts = {
+        role: person && ROLES.includes(role) ? (role as IdConverterEntityRole) : null,
+        ageCategory: person && AGE_CATEGORIES.includes(age) ? (age as AgeCategory) : null,
+        tags: Array.isArray(variant.tags) ? variant.tags.filter((tag): tag is string => typeof tag === 'string') : [],
+        name: text(entity.name),
+      };
+      return facts.role || facts.ageCategory || facts.tags.length > 0 ? facts : null;
+    }
+  }
+  return null;
+}
+
+/** M1-8 (OQ-4): at most this many keywords are shown; the rest are counted. */
+export const KEYWORDS_SHOWN = 6;
+/** M1-8 (OQ-4): a longer keyword is left out, never cut short. Counted in Unicode code points. */
+export const KEYWORD_MAX_CHARS = 20;
+/** Capitals and digits joined by `_` (C_NARIN): an ID, never shown. */
+const ID_LIKE = /^[A-Z0-9]+(?:_[A-Z0-9]+)+$/;
+const withoutSpaces = (value: string) => value.replace(/\s+/g, '');
+
+/**
+ * M1-8 (OQ-4, plan revision 7 section 4.2): the keywords a card shows, in this order of steps: trim; drop empty values;
+ * drop values longer than 20 characters (left out, not cut); drop ID-like values; drop values that match a name or
+ * version word in `exclude`, ignoring spaces; drop repeats. The first 6 are shown; `more` counts the rest (values dropped
+ * by the steps are not counted).
+ */
+export function keywordsToShow(tags: readonly unknown[], exclude: readonly string[]): { shown: string[]; more: number } {
+  const excluded = new Set(exclude.map(withoutSpaces).filter((value) => value !== ''));
+  const kept: string[] = [];
+  for (const tag of tags) {
+    if (typeof tag !== 'string') continue;
+    const value = tag.trim();
+    if (value === '') continue;
+    if (Array.from(value).length > KEYWORD_MAX_CHARS) continue;
+    if (ID_LIKE.test(value)) continue;
+    if (excluded.has(withoutSpaces(value))) continue;
+    if (kept.includes(value)) continue;
+    kept.push(value);
+  }
+  return { shown: kept.slice(0, KEYWORDS_SHOWN), more: Math.max(0, kept.length - KEYWORDS_SHOWN) };
 }
 
 /**

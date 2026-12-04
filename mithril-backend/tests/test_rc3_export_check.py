@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
+from app.api import rc3_access
 from app.api.routes import rc3_cut_jobs as cut_route
 from app.core import rc3_export_check as ec
 from app.core.video_cut import CutClip
@@ -18,6 +19,9 @@ from app.models.job import JobType, Rc3CutAcceptRequest
 from app.prompts.rc3 import contracts
 from app.workers.handlers import rc3_cut_generation as handler
 from tests.test_rc3_cut_handler import env, item, make_job  # noqa: F401  (fixture)
+
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
 
 
 def _script(*dialogue_beats):
@@ -201,6 +205,11 @@ def accept(monkeypatch):
         return job
 
     monkeypatch.setattr(cut_route, "get_job_queue_service", lambda: SimpleNamespace(get_job=get_job))
+
+    async def get_project(project_id):
+        return {"ownerId": "u1"}  # the decider check is always on (the workflow contract)
+
+    monkeypatch.setattr(rc3_access, "get_rc3_run_service", lambda: SimpleNamespace(get_project=get_project))
     state = SimpleNamespace(runs=None)
 
     def use(cut):

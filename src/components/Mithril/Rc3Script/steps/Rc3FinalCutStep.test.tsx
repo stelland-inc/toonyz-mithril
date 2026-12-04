@@ -570,22 +570,8 @@ describe('Rc3FinalCutStep music (#1044)', () => {
     ...extra,
   });
   const withMusic = (music?: Record<string, unknown>) => {
-    vi.stubEnv('NEXT_PUBLIC_RC3_MUSIC_ENABLED', 'true');
     state.plans = [{ ...plan('newest'), music }];
   };
-
-  it('flag off: no panel, no music subscription, no music in the export (R1)', async () => {
-    state.plans = [{ ...plan('newest'), music: { enabled: true, trackId: 't1', mutedShotIds: [] } }];
-    state.musicTracks = [track('t1')];
-    wrap();
-    expect(screen.queryByTestId('music-panel')).toBeNull();
-    expect(state.musicOrchEnabled).toBe(false);
-    expect(state.editorProps.musicEnabled).toBe(false);
-    fireEvent.click(screen.getByText(t('rc3_cut_export')));
-    fireEvent.click(screen.getByText('confirm-export'));
-    await waitFor(() => expect(state.submitJob).toHaveBeenCalledTimes(1));
-    expect((state.submitJob.mock.calls[0][0] as { music?: unknown }).music).toBeUndefined();
-  });
 
   it('switching on with no finished track saves enabled and starts one track for the timeline length (R2)', async () => {
     withMusic();
@@ -677,4 +663,38 @@ describe('Rc3FinalCutStep music (#1044)', () => {
     await waitFor(() => expect(state.submitJob).toHaveBeenCalledTimes(1));
     expect((state.submitJob.mock.calls[0][0] as { music?: unknown }).music).toBeUndefined();
   });
+});
+
+describe('Rc3FinalCutStep: the direction picker says why an approved direction is not offered (S3-007 R-M3)', () => {
+  // eslint-disable-next-line mithril/no-raw-hangul -- story names the test reads back, not UI copy
+  const MINA = '미나';
+  const storyRun = { ...run, storyPack: { entities: [{ entity_id: 'C_MINA', display_name: MINA }] } } as unknown as Rc3Run;
+  const redrawn = { id: 'dir00003' } as Rc3Direction;
+  afterEach(() => localStorage.clear());
+
+  for (const lang of ['ko', 'en'] as const) {
+    it(`names the left-out direction and the one shown instead, by the Direction step's numbers (${lang})`, () => {
+      if (lang === 'en') localStorage.setItem('language_override', 'en');
+      const tr = (key: Parameters<typeof translate>[0]) => translate(key, lang);
+      state.upstream = {
+        ...state.upstream,
+        runs: [storyRun],
+        run: storyRun,
+        directionSeq: { [direction.id]: 2, dir00003: 3 },
+        unavailableDirections: [{ direction: redrawn, scriptChanged: false, changedSheets: ['CHAR:C_MINA'] }],
+        droppedDirectionId: 'dir00003',
+      };
+      wrap();
+      const lines = [...screen.getByRole('status').querySelectorAll('p')].map((p) => p.textContent);
+      expect(lines).toEqual([
+        interpolate(tr('rc3_direction_unavailable_sheets'), { label: '#3', sheets: MINA }),
+        // The shown direction by the Direction step's number, as its option is labelled (owner decision 2026-11-24).
+        interpolate(tr('rc3_direction_unavailable_shown'), { from: '#3', to: '#2' }),
+        tr('rc3_direction_unavailable_remedy'),
+      ]);
+      expect(screen.getByRole('status').textContent).not.toMatch(/CHAR:|C_MINA|dir0000/);
+      // The direction picker shows the same number for the direction it offers.
+      expect(screen.getByText(tr('rc3_step_pick_direction')).closest('label')?.textContent).toContain('#2');
+    });
+  }
 });

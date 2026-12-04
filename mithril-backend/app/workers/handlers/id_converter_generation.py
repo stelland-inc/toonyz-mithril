@@ -2,6 +2,7 @@
 
 import asyncio
 import copy
+import hashlib
 import json
 import logging
 import time
@@ -163,6 +164,20 @@ def _chapter_sources(job: JobDocument) -> list[dict] | None:
     return getattr(job, "chapter_sources", None) or None
 
 
+def _original_record(*, source_text: str | None = None, chapter_sources: list[dict] | None = None,
+                     chapter_texts: list[str] | None = None) -> dict:
+    """Step 3 M1 H-1: ``JobDocument.rc3_original`` for what this batch read: the SHA-256 of its one file, or of each of its
+    chapters in ``chapter_sources`` order. A script run is bound only when the original read again then is exactly this,
+    so the record comes from this worker's own read and never from a page."""
+    def digest(text: str) -> str:
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+    if chapter_sources is not None:
+        return {"kind": "chapters", "chapters": [{"id": c.get("id"), "digest": digest(text)}
+                                                 for c, text in zip(chapter_sources, chapter_texts or [])]}
+    return {"kind": "file", "digest": digest(source_text or "")}
+
+
 async def _load_chapter_texts(job: JobDocument) -> list[str]:
     """Chapter texts of a Single Chapter job, in `chapter_sources` order (#1035)."""
     _require_pictures_bucket()
@@ -285,11 +300,22 @@ async def process_glossary_analysis(
         # #970: the places glossary rides on the source-facts template, so it needs both gates.
         use_place_tags = use_source_facts and settings.id_converter_place_tags_enabled
 
+        # SR-6: a stored file URI is never attached (the submit route drops it; this covers jobs stored before that and
+        # any other writer). The glossary reads only the project's own story text loaded above.
+        if job.file_uri is not None:
+            logger.warning(
+                "[ID-CONV-GLOSSARY] %s - stored file_uri ignored: a conversion reads only the project's own story files",
+                job_id,
+            )
+            if not source_text:
+                # Without the URI such a job has no story at all; never spend a model call on an empty text.
+                raise VideoJobError.invalid_request("This conversion has no story text of the project's own to read")
+
         # Call Gemini for glossary analysis
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} - Calling Gemini API for entity extraction...")
         entities, _usage = await _analyze_glossary_with_gemini(
             source_text,
-            job.file_uri,
+            None,
             api_key,
             source_facts=use_source_facts,
             place_tags=use_place_tags,
@@ -373,22 +399,33 @@ async def process_glossary_analysis(
                 )
                 place_report = {"error": type(exc).__name__}
 
-        # Save to project's idConverter document
-        logger.debug(f"[ID-CONV-GLOSSARY] {job_id} - Updating idConverter document in project")
-        await id_converter_service.update_glossary(
-            project_id=job.project_id,
-            glossary=entities,
-            current_step="analysis",
-            glossary_job_id=job_id,
-            series_id=getattr(job, "series_id", None),
-        )
-        logger.info(f"[ID-CONV-GLOSSARY] {job_id} - ✓ idConverter document updated")
+        # S3-006 (R-13): an RC3 project saves the glossary after the prefix repair below, so the stored
+        # glossary holds the same IDs as the chained batch, the job's result and the QA report. Every other
+        # project (Pipeline A, or a project whose type cannot be read) keeps the old order: save, then repair.
+        rc3_project = await _is_rc3_project(job.project_id)
+
+        async def _save_glossary() -> None:
+            # Save to project's idConverter document
+            logger.debug(f"[ID-CONV-GLOSSARY] {job_id} - Updating idConverter document in project")
+            await id_converter_service.update_glossary(
+                project_id=job.project_id,
+                glossary=entities,
+                current_step="analysis",
+                glossary_job_id=job_id,
+                series_id=getattr(job, "series_id", None),
+            )
+            logger.info(f"[ID-CONV-GLOSSARY] {job_id} - ✓ idConverter document updated")
+
+        if not rc3_project:
+            await _save_glossary()
 
         # Safe deterministic repair (#658): prepend the correct C_/I_/L_ prefix
         # to variant ids whose entity type is known but whose tag lacks a
-        # recognized prefix. Runs BEFORE chaining/store so the batch conversion,
-        # the stored glossary, and the QA report all see the fixed tags. Mutates
-        # `entities` in place; non-blocking — failures never gate the job.
+        # recognized prefix. Runs before chaining and the QA report, so the batch
+        # conversion and the report see the fixed tags; the stored glossary sees
+        # them only for an RC3 project (S3-006: every other project was saved
+        # above, before this repair). Mutates `entities` in place; non-blocking —
+        # failures never gate the job.
         repaired_records: list[dict] = []
         try:
             repaired_records = repair_tag_prefixes(entities)
@@ -400,6 +437,9 @@ async def process_glossary_analysis(
         except Exception:
             logger.warning(f"[ID-CONV-GLOSSARY] {job_id} - tag-prefix repair failed", exc_info=True)
             repaired_records = []
+
+        if rc3_project:
+            await _save_glossary()
 
         # Chain: automatically chunk the source text, create a batch conversion
         # job, and enqueue it so the frontend no longer needs to trigger batch
@@ -417,6 +457,7 @@ async def process_glossary_analysis(
                 job_id, entities, source_text=source_text,
                 repaired=repaired_records,
                 location_owner_qa=settings.id_converter_place_tags_enabled,
+                protagonist_from_role=rc3_project,  # S3-006 (C-42): RC3 projects only
             )
             qa_items = qa_report.get("items", [])
             failed_items = [item["item"] for item in qa_items if item.get("status") == "fail"]
@@ -613,6 +654,24 @@ async def _is_first_conversion(id_converter_service, project_id: str) -> bool:
                        exc_info=True)
         return False
     return not (data or {}).get("glossary")
+
+
+async def _is_rc3_project(project_id: str) -> bool:
+    """S3-006: True for an RC3 project (`projectType` in `RC3_PROJECT_TYPES`, as RC3-01's `_tagging_mode` reads it).
+
+    A project that cannot be read, or whose `projectType` is not a string, counts as not RC3, so its glossary job runs
+    exactly as before (a list or a map in `in` would raise, and the job would fail and retry its model call).
+    """
+    try:
+        from app.services.firestore import get_rc3_run_service
+
+        project = await get_rc3_run_service().get_project(project_id) or {}
+    except Exception:
+        logger.warning("[ID-CONV-GLOSSARY] could not read the project type of %s; running as before", project_id,
+                       exc_info=True)
+        return False
+    project_type = project.get("projectType")
+    return isinstance(project_type, str) and project_type in RC3_PROJECT_TYPES
 
 
 def _clean_gender_evidence(value) -> str:
@@ -947,12 +1006,16 @@ async def process_batch_conversion(
         # `chunks_data` (jobs created before #895, manual fallback submits).
         chapter_sources = _chapter_sources(job)  # #1035
         use_s3 = bool(job.source_key or chapter_sources)
+        original_record = None  # Step 3 M1 H-1: what this batch read; kept below for a span-tagged job only
         if chapter_sources:
-            chunks_data = create_chapter_chunks(await _load_chapter_texts(job))
+            chapter_texts = await _load_chapter_texts(job)
+            chunks_data = create_chapter_chunks(chapter_texts)
+            original_record = _original_record(chapter_sources=chapter_sources, chapter_texts=chapter_texts)
         elif use_s3:
             _require_pictures_bucket()
             source_text = await download_text_object(job.source_key, bucket=settings.pictures_bucket)
             chunks_data = create_chunks(source_text)
+            original_record = _original_record(source_text=source_text)
         else:
             chunks_data = job.chunks_data or []
         total_chunks = len(chunks_data)
@@ -971,6 +1034,10 @@ async def process_batch_conversion(
         span_mode = tagging_mode == SPAN_MODE
         if span_mode:
             parallel = False  # each chunk's variant hint comes from the chunk before it
+        if span_mode and original_record is not None:
+            # Step 3 M1 H-1: the original as this attempt read it, on the job's own document (written by the server
+            # alone once Firestore rules R1 are deployed). Every other job writes nothing new.
+            await job_queue_service.update_job(job_id, rc3_original=original_record)
         # #898: parallel tagging completes out of order, so resume tracks a set of
         # indexes. Jobs without one (sequential / pre-#898) are a prefix of length
         # completed_chunks. The sequential loop resumes from the contiguous prefix,

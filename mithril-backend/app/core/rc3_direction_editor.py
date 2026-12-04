@@ -1,0 +1,164 @@
+"""Step 4 editor pass: pure logic (STEP4_FINAL_QUALITY_REPORT.md).
+
+For a direction with the forward-only mark ``directionEditor``. After the 03
+draft, a second call edits it. This module measures the draft (``code_facts``), builds the call's input, takes the
+editor's ``review`` off the reply and decides whether the edited direction is kept.
+
+The draft is always good enough to keep: a failed call, a blocked or invalid reply, or an edit that breaks a check the
+draft passed or leaves more measured facts than the draft had, keeps the draft (``choose``). No provider, Firestore, S3
+or settings.
+"""
+
+from __future__ import annotations
+
+import copy
+from typing import Any
+
+from app.core import rc3_direction_reading as reading_rules
+from app.core import rc3_duration
+from app.prompts.rc3 import contracts
+from app.prompts.rc3_direction_editor import EDITOR_VERSION
+from app.prompts.rc3_shot_budget import budget_report
+
+# The forward-only mark a direction gets when it is created with the switch on; its value is the editor version.
+MARK = "directionEditor"
+
+# The longest the editor call may take before the draft is kept. The slowest of the 18 measured calls took under four
+# minutes; one request of the same day never answered, and a stuck editor must not hold a finished draft.
+TIMEOUT_SEC = 420
+
+EDITED, KEPT_DRAFT, FAILED = "edited", "kept_draft", "failed"
+
+
+def is_marked(doc: dict[str, Any] | None) -> bool:
+    """True for a direction created with the editor pass on (forward only)."""
+    value = (doc or {}).get(MARK)
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+
+
+def mark() -> dict[str, int]:
+    return {MARK: EDITOR_VERSION}
+
+
+def shot_rules(doc: dict[str, Any] | None) -> bool:
+    """True when the brief's text policy and the shot budget are check errors of this direction: it was made with the
+    reading or the editor pass on."""
+    return is_marked(doc) or reading_rules.is_marked(doc)
+
+
+# --------------------------------------------------------------------------- what code can measure
+
+
+def _key_beats(reading: dict[str, Any] | None) -> list[str]:
+    """The beats the reading says must land."""
+    if not isinstance(reading, dict):
+        return []
+    return [m.get("beat_id") for m in reading.get("must_land") or [] if isinstance(m, dict) and m.get("beat_id")]
+
+
+def code_facts(
+    direction: dict[str, Any],
+    script: dict[str, Any],
+    brief: dict[str, Any] | None,
+    reading: dict[str, Any] | None = None,
+    notes: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """What code can measure about a draft, in words the editor can act on (``{shot_id, code, detail}``). ``notes`` are
+    the shots' takes, when the direction has them.
+
+    ``LINES_TOO_LONG``, ``REACTION_UNSEEN``, ``ON_SCREEN_TEXT``, ``TEXT_CUT_OFF``, ``KEY_CROWDED``, ``SHOT_BUDGET``. The regex cut detector is
+    not one of them: on plans it was not tuned on it named no real cut (STEP4_FINAL_QUALITY_REPORT.md)."""
+    facts: list[dict[str, Any]] = []
+    for shot_id, (count, seconds) in reading_rules.lines_too_long(direction, script).items():
+        facts.append({
+            "shot_id": shot_id, "code": "LINES_TOO_LONG",
+            "detail": f"대사 {count}개를 말하고 반응하는 데 {seconds}초가 필요하다. 클립은 최대 {rc3_duration.TESTED_MAX}초다. "
+                      "대사 beat를 다른 샷으로 나눈다.",
+        })
+    for shot_id, beat_id, actor in reading_rules.reactions_unseen(notes or [], direction, script):
+        facts.append({
+            "shot_id": shot_id, "code": "REACTION_UNSEEN",
+            "detail": f"{beat_id}는 {actor}의 반응인데 이 샷의 카메라에는 그 얼굴이 보이지 않는다. 얼굴이 보이는 자리로 카메라를 옮기거나 샷을 나눈다.",
+        })
+    for shot_id in reading_rules.text_policy_breaks(direction, brief, script):
+        facts.append({"shot_id": shot_id, "code": "ON_SCREEN_TEXT", "detail": "이 이야기는 화면 글자를 허용하지 않는다."})
+    for advice in reading_rules.cut_off_advice(direction):
+        facts.append({"shot_id": advice["ref"], "code": "TEXT_CUT_OFF",
+                      "detail": "문장이 중간에 끊겼다: " + ", ".join(advice["detail"])})
+    for beat in dict.fromkeys(_key_beats(reading)):
+        shot = next((s for s in direction.get("shots") or [] if beat in (s.get("primary_beat_ids") or [])), None)
+        if shot and len(shot["primary_beat_ids"]) >= reading_rules.CROWDED_BEATS:
+            facts.append({
+                "shot_id": shot["shot_id"], "code": "KEY_CROWDED",
+                "detail": f"반드시 꽂혀야 하는 {beat}가 beat {len(shot['primary_beat_ids'])}개짜리 샷에 묶여 있다.",
+            })
+    budget = budget_report(direction, (brief or {}).get("target_duration_sec"))
+    if budget and (budget.get("over") or budget.get("under")):
+        facts.append({
+            "shot_id": None, "code": "SHOT_BUDGET",
+            "detail": f"샷 {budget['shots']}개. 목표 {budget['targetSec']}초에는 {budget['low']}~{budget['high']}개.",
+        })
+    return facts
+
+
+# --------------------------------------------------------------------------- the call
+
+
+def editor_payload(
+    base_payload: dict[str, Any],
+    draft: dict[str, Any],
+    facts: list[dict[str, Any]],
+    reading: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """The editor's input: the same inputs as 03, the draft, the reading behind it when there is one, and the facts."""
+    return {
+        **base_payload,
+        **({"reading": reading} if reading else {}),
+        "draft_direction": draft,
+        "code_found": facts,
+    }
+
+
+def split_review(reply: Any) -> tuple[Any, list[dict[str, Any]]]:
+    """``(package reply, review)``; the input is not changed."""
+    if not isinstance(reply, dict):
+        return reply, []
+    package = {key: value for key, value in reply.items() if key != "review"}
+    review = reply.get("review")
+    return package, copy.deepcopy(review) if isinstance(review, list) else []
+
+
+def package_schema_errors(reply: Any) -> list[str]:
+    """The ``call_stage`` validator for an editor reply: the package schema on what is left without ``review`` and the
+    shots' takes."""
+    return contracts.schema_errors("direction", reading_rules.split_reply(split_review(reply)[0]).reply)
+
+
+def shots_without_take(direction: dict[str, Any] | None, notes: list[dict[str, Any]] | None) -> int:
+    """How many shots declare no take. Whose faces such a shot sees cannot be measured (``REACTION_UNSEEN``)."""
+    declared = {note.get("shot_id") for note in notes or [] if "take" in note}
+    return sum(shot.get("shot_id") not in declared for shot in (direction or {}).get("shots") or [])
+
+
+def choose(
+    edited: dict[str, Any] | None,
+    *,
+    draft_errors: list[str],
+    edited_errors: list[str] | None,
+    draft_facts: list[dict[str, Any]],
+    edited_facts: list[dict[str, Any]],
+    draft_unmeasured: int = 0,
+    edited_unmeasured: int = 0,
+) -> tuple[str, str | None]:
+    """``(outcome, reason)``. The edit is kept only when it passes every check the draft passed, leaves no more measured
+    facts than the draft had, and is no less measurable: an edit that drops takes would otherwise hide its unseen
+    reactions and count as better. ``*_unmeasured`` are the ``shots_without_take`` of a direction made with the reading."""
+    if edited is None:
+        return KEPT_DRAFT, "blocked"
+    if any(error not in draft_errors for error in edited_errors or []):
+        return KEPT_DRAFT, "new_check_errors"
+    if len(edited_facts) > len(draft_facts):
+        return KEPT_DRAFT, "more_facts"
+    if edited_unmeasured > draft_unmeasured:
+        return KEPT_DRAFT, "takes_lost"
+    return EDITED, None

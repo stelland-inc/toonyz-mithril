@@ -180,9 +180,79 @@ describe('applyPropSheetDraw (S4, R6, R8)', () => {
   });
 
   it('keeps the doc prompt fields on the record', async () => {
-    store.set(PROP_PATH, propDoc({ designSheetPromptSourceKo: 'ko', designSheetPromptBasis: 'basis' }));
+    // The words drawn are the doc's edit, as a draw of an edited row sends them.
+    store.set(PROP_PATH, propDoc({ designSheetPrompt: 'prompt j1', designSheetPromptSourceKo: 'ko', designSheetPromptBasis: 'basis' }));
     await applyPropSheetDraw('proj', 'p1', job('j1', 'https://cdn/new1.png', t1), fallback);
     expect(prop().sheetDraw).toMatchObject({ promptSourceKo: 'ko', promptBasis: 'basis' });
+  });
+
+  // S3-005 review R-6: the job's prompt is what was sent; for a linked character it ends with the same-person sentence.
+  describe('R-6: a prompt the PD edited stays as they wrote it', () => {
+    const SENTENCE =
+      "This is the same person as Mina, age 8. Keep the identity anchor's hair colour, eye colour and face shape; change only what the age changes.";
+    const edited = (extra: Partial<PropDocument> = {}) =>
+      propDoc({ designSheetPrompt: 'My own words.', designSheetPromptSourceKo: '내 말', designSheetPromptBasis: 'hero desc', ...extra });
+
+    it('the sentence a linked draw added does not become part of the edit, its history or what the page shows', async () => {
+      store.set(PROP_PATH, edited());
+      const res = await applyPropSheetDraw('proj', 'p1', job('j1', 'https://cdn/new1.png', t1, { prompt: `My own words. ${SENTENCE}` }), fallback);
+      expect(prop()).toMatchObject({ designSheetPrompt: 'My own words.', designSheetPromptSourceKo: '내 말', designSheetPromptBasis: 'hero desc' });
+      expect(prop().sheetDraw).toMatchObject({ prompt: 'My own words.', promptSourceKo: '내 말', promptBasis: 'hero desc' });
+      expect(res).toMatchObject({ imageRef: 'https://cdn/new1.png', prompt: 'My own words.', promptSourceKo: '내 말' });
+    });
+
+    it('an edit saved while the drawing ran is kept; the drawing is recorded with the words it was drawn from', async () => {
+      store.set(PROP_PATH, edited({ designSheetPrompt: 'Newer words.', designSheetPromptSourceKo: '새 말' }));
+      const res = await applyPropSheetDraw('proj', 'p1', job('j1', 'https://cdn/new1.png', t1, { prompt: `My own words. ${SENTENCE}` }), fallback);
+      expect(prop().designSheetPrompt).toBe('Newer words.');
+      // The record's Korean is never the newer edit's: a restore shows what it sends.
+      expect(prop().sheetDraw).toMatchObject({ prompt: 'My own words.', promptSourceKo: null, promptBasis: 'hero desc' });
+      expect(prop().designSheetPromptSourceKo).toBe('새 말');
+      expect(res).toMatchObject({ prompt: 'Newer words.', promptSourceKo: '새 말' });
+    });
+
+    it('drawn, then restored: the edit comes back without the sentence', async () => {
+      store.set(PROP_PATH, edited({ designSheetImageRef: '' }));
+      await applyPropSheetDraw('proj', 'p1', job('j1', 'https://cdn/new1.png', t1, { prompt: `My own words. ${SENTENCE}` }), fallback);
+      await applyPropSheetDraw('proj', 'p1', job('j2', 'https://cdn/new2.png', t2, { prompt: `My own words. ${SENTENCE}` }), fallback);
+      const res = await restorePropSheet('proj', 'p1', { entryImageRef: 'https://cdn/new1.png', baseImageRef: 'https://cdn/new2.png', stamp: Date.parse(t2) + 1 });
+      expect(prop().designSheetPrompt).toBe('My own words.');
+      expect(res.prompt).toBe('My own words.');
+    });
+
+    it('a record made before R-6 that holds the sentence is restored to the page without it', async () => {
+      store.set(PROP_PATH, edited({
+        designSheetImageRef: 'https://cdn/now.png',
+        sheetHistory: [{ imageRef: 'https://cdn/then.png', prompt: `Then. ${SENTENCE}`, promptSourceKo: null, promptBasis: 'hero desc', drawnAt: 5, references: [], description: null }],
+      } as Partial<PropDocument>));
+      const res = await restorePropSheet('proj', 'p1', { entryImageRef: 'https://cdn/then.png', baseImageRef: 'https://cdn/now.png', stamp: 9 });
+      expect(res.prompt).toBe('Then.');
+    });
+
+    it('an unedited prompt is recorded exactly as sent, as before', async () => {
+      store.set(PROP_PATH, propDoc());
+      const sent = `Built from the description. ${SENTENCE}`;
+      const res = await applyPropSheetDraw('proj', 'p1', job('j1', 'https://cdn/new1.png', t1, { prompt: sent }), fallback);
+      expect(prop().designSheetPrompt).toBe(sent);
+      expect(prop().sheetDraw).toMatchObject({ prompt: sent });
+      expect(res!.prompt).toBe(sent);
+    });
+
+    it('words that only mention the sentence are left whole', async () => {
+      const own = 'A boy. This is the same person as Mina, but younger. Red coat.';
+      store.set(PROP_PATH, edited({ designSheetPrompt: own, designSheetPromptSourceKo: '' }));
+      await applyPropSheetDraw('proj', 'p1', job('j1', 'https://cdn/new1.png', t1, { prompt: own }), fallback);
+      expect(prop().sheetDraw).toMatchObject({ prompt: own });
+      expect(prop().designSheetPrompt).toBe(own);
+    });
+
+    it('only the sentence a draw adds at the end is taken off; other words, and the PD\'s own, stay', async () => {
+      const own = `She is calm. ${SENTENCE} And she wears a red coat.`;
+      store.set(PROP_PATH, edited({ designSheetPrompt: own, designSheetPromptSourceKo: '' }));
+      await applyPropSheetDraw('proj', 'p1', job('j1', 'https://cdn/new1.png', t1, { prompt: `${own} ${SENTENCE}` }), fallback);
+      expect(prop().designSheetPrompt).toBe(own);
+      expect(prop().sheetDraw).toMatchObject({ prompt: own });
+    });
   });
 });
 
@@ -313,6 +383,21 @@ describe('applyBackgroundSheetDraw / restoreBackgroundSheet', () => {
     store.set(BG_PATH, bgDoc());
     await applyBackgroundSheetDraw('proj', 'b1', { imageRef: 'https://cdn/m1.webp', prompt: 'p0', description: null, drawnAt: 1 });
     expect(bg().angles[1].promptSourceKo).toBe('ko0');
+  });
+
+  it('R-6 (keepEdit): an edit saved while it drew stays, with its Korean; the record says what was drawn', async () => {
+    store.set(BG_PATH, bgDoc());
+    const res = await applyBackgroundSheetDraw('proj', 'b1', { imageRef: 'https://cdn/m1.webp', prompt: 'p1', description: 'd', drawnAt: 1, keepEdit: true });
+    expect(bg().angles[1]).toMatchObject({ imageRef: 'https://cdn/m1.webp', prompt: 'p0', promptSourceKo: 'ko0', promptBasis: 'basis' });
+    expect(bg().sheetDraw).toMatchObject({ prompt: 'p1', promptSourceKo: null });
+    expect(res).toMatchObject({ prompt: 'p0', promptSourceKo: 'ko0' });
+  });
+
+  it('R-6 (keepEdit): an angle the PD never edited takes the drawn prompt, as before', async () => {
+    const doc = bgDoc();
+    store.set(BG_PATH, { ...doc, angles: [wide, { angle: 'medium', imageRef: 'https://cdn/m0.webp', prompt: 'p0' }] });
+    await applyBackgroundSheetDraw('proj', 'b1', { imageRef: 'https://cdn/m1.webp', prompt: 'p1', description: 'd', drawnAt: 1, keepEdit: true });
+    expect(bg().angles[1]).toMatchObject({ prompt: 'p1' });
   });
 
   it('creates the doc when missing, with no history', async () => {

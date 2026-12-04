@@ -11,6 +11,9 @@ The checks are about where writes go, not about secrets being strong:
     * AWS credentials resolve to the `mithril-sandbox` IAM user (one STS call), so
       prod keys can't be used even if every name above looks right.
     * Sentry is not tagged production.
+
+Passing them is also what makes a process the Sandbox (app/core/app_environment.py), which turns Step 4's direction
+reading and AI editor pass on.
 """
 
 from __future__ import annotations
@@ -100,6 +103,7 @@ def iam_problem(sts_client_factory: Callable[[], object] | None = None) -> str |
 
 
 def enforce(env: Mapping[str, str] | None = None) -> None:
+    this_process = env is None
     env = os.environ if env is None else env
     problems = config_problems(env)
     if not problems:
@@ -110,4 +114,9 @@ def enforce(env: Mapping[str, str] | None = None) -> None:
         raise SystemExit(
             "sandbox guard: refusing to start\n  - " + "\n  - ".join(problems)
         )
+    if this_process:
+        # Every check above passed, so app may be imported. The settings are read after this.
+        from app.core.app_environment import confirm_sandbox
+
+        confirm_sandbox((env.get("FIREBASE_PROJECT_ID") or "").strip())
     logger.info("sandbox guard passed (project=%s)", env.get("FIREBASE_PROJECT_ID"))

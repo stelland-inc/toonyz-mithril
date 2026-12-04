@@ -1,0 +1,64 @@
+[
+  {
+    "name": "나린",
+    "type": "CHARACTER",
+    "variants": [
+      {
+        "description": "8세, 꿈속의 어린 모습, 엉망진창 레이스 원피스",
+        "id": "C_NARIN_CHILD",
+        "gender": "unknown",
+        "ageCategory": "pre_teen",
+        "genderEvidence": ""
+      },
+      {
+        "description": "현재의 나린, 여대생, 성실한 학생",
+        "id": "C_NARIN_PRESENT",
+        "gender": "female",
+        "ageCategory": "young_adult",
+        "genderEvidence": "그녀가"
+      }
+    ],
+    "role": "main"
+  },
+  {
+    "name": "미스터리한 남자",
+    "type": "CHARACTER",
+    "variants": [
+      {
+        "description": "대여섯 살의 어린 남자아이, 얼굴이 보이지 않음",
+        "id": "C_MYSTERIOUS_BOY_CHILD",
+        "gender": "unknown",
+        "ageCategory": "young_child",
+        "genderEvidence": ""
+      },
+      {
+        "description": "은발에 가까운 회색 머리, 검은 눈동자, 큰 키와 넓은 어깨의 미남",
+        "id": "C_MYSTERIOUS_MAN_PRESENT",
+        "gender": "unknown",
+        "ageCategory": "young_adult",
+        "genderEvidence": ""
+      }
+    ],
+    "role": "supporting"
+  },
+  {
+    "name": "나린의 핸드폰",
+    "type": "ITEM",
+    "variants": [
+      {
+        "description": "나린의 핸드폰, 알람이 울리고 112 신고에 사용됨",
+        "id": "I_NARIN_CELLPHONE"
+      }
+    ]
+  },
+  {
+    "name": "나린의 원룸",
+    "type": "LOCATION",
+    "variants": [
+      {
+        "description": "나린의 좁은 5평짜리 원룸",
+        "id": "L_NARIN_ONEROOM"
+      }
+    ]
+  }
+]

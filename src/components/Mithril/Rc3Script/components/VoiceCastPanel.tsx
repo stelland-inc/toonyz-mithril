@@ -85,7 +85,8 @@ export function VoiceCastPanel({
                   disabled={!approver || saving === entry.identity}
                   onChange={(e) => void pick(entry, e.target.value)}
                 >
-                  {!known && <option value={entry.voiceId}>{entry.voiceId}</option>}
+                  {/* Step 3 raw-ID follow-up (I2): a voice not in the list by a word, never its ID; its value is unchanged. */}
+                  {!known && <option value={entry.voiceId}>{t("rc3_voice_unlisted")}</option>}
                   {voices.map((v) => (
                     <option key={v.id} value={v.id}>
                       {v.name}

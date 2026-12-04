@@ -13,6 +13,10 @@ and Step 2 data and from Step 3's sheets:
 Each one's SHA-256 is compared with ``golden_backend.json``. The goldens were written by this test from the code
 as it was before M0 (``RC3_STEP3_WRITE_GOLDEN=1``). A mismatch means a change reached a request with the switch
 off: fix the change, never the golden. Regenerate only for a deliberate, recorded change of a request.
+
+One such change so far: the merge of sandbox's PD prompt edits (commit 0721261f, owner decision of 2026-11-24) moved
+``system.01``, ``system.01.canon``, ``system.02`` and ``system.02.canon``; the other 46 entries are as before M0. So
+calls 01 and 02 are no longer byte-identical to before M0; M0 itself still changes no request.
 """
 
 from __future__ import annotations

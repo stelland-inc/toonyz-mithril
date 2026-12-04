@@ -9,6 +9,7 @@ then import the specific handler module under test directly. The stubs must be
 established BEFORE the module is first imported.
 """
 
+import importlib
 import sys
 import types
 import uuid
@@ -31,22 +32,38 @@ def _make_module(name: str) -> types.ModuleType:
     return mod
 
 
+# Modules this file made itself. Only these may be given attributes: a real, installed SDK module is shared by every
+# later test in the process, so it is never replaced and never changed (X-B1, 2026-11-27).
+_CREATED: set[str] = set()
+
+
 def _register(name: str) -> types.ModuleType:
-    """Create and register a stub module (and all parent packages) in sys.modules."""
+    """Make ``name`` importable: the installed module if there is one, otherwise a stub (and stub parents)."""
     parts = name.split(".")
     path = ""
     mod = None
     for part in parts:
         full = f"{path}.{part}" if path else part
-        if full not in sys.modules:
+        mod = sys.modules.get(full)
+        if mod is None:
+            try:
+                mod = importlib.import_module(full)
+            except ImportError:
+                mod = None
+        if mod is None:
             mod = _make_module(full)
             sys.modules[full] = mod
-            if path and path in sys.modules:
+            _CREATED.add(full)
+            if path in _CREATED:
                 setattr(sys.modules[path], part, mod)
-        else:
-            mod = sys.modules[full]
         path = full
     return mod
+
+
+def _stub_attr(name: str, attr: str, value: object) -> None:
+    """Give a stub module made by ``_register`` the attribute the handlers need; a real module keeps its own."""
+    if name in _CREATED:
+        setattr(sys.modules[name], attr, value)
 
 
 def _stub_all_heavy_deps() -> None:
@@ -77,52 +94,47 @@ def _stub_all_heavy_deps() -> None:
         _register(name)
 
     # botocore.exceptions needs ClientError
-    botocore_exc = sys.modules["botocore.exceptions"]
-    botocore_exc.ClientError = type("ClientError", (Exception,), {})
+    _stub_attr("botocore.exceptions", "ClientError", type("ClientError", (Exception,), {}))
 
     # redis.asyncio needs a Redis class
-    redis_asyncio = sys.modules["redis.asyncio"]
-    redis_asyncio.Redis = MagicMock
-    redis_asyncio.from_url = MagicMock(return_value=MagicMock())
+    _stub_attr("redis.asyncio", "Redis", MagicMock)
+    _stub_attr("redis.asyncio", "from_url", MagicMock(return_value=MagicMock()))
 
     # taskiq_redis needs broker classes
-    tq_redis = sys.modules["taskiq_redis"]
-    tq_redis.RedisAsyncResultBackend = MagicMock
-    tq_redis.ListQueueBroker = MagicMock
+    _stub_attr("taskiq_redis", "RedisAsyncResultBackend", MagicMock)
+    _stub_attr("taskiq_redis", "ListQueueBroker", MagicMock)
 
     # google.cloud.firestore needs Client, AsyncClient, DELETE_FIELD, SERVER_TIMESTAMP
-    firestore_mod = sys.modules["google.cloud.firestore"]
-    firestore_mod.Client = MagicMock
-    firestore_mod.AsyncClient = MagicMock
-    firestore_mod.DELETE_FIELD = object()
-    firestore_mod.SERVER_TIMESTAMP = object()
+    _stub_attr("google.cloud.firestore", "Client", MagicMock)
+    _stub_attr("google.cloud.firestore", "AsyncClient", MagicMock)
+    _stub_attr("google.cloud.firestore", "DELETE_FIELD", object())
+    _stub_attr("google.cloud.firestore", "SERVER_TIMESTAMP", object())
 
     # google.cloud.firestore_v1 needs DocumentReference, SERVER_TIMESTAMP
-    fv1 = sys.modules["google.cloud.firestore_v1"]
-    fv1.DocumentReference = type("DocumentReference", (), {})
-    fv1.SERVER_TIMESTAMP = object()
-    fv1.DELETE_FIELD = object()
+    _stub_attr("google.cloud.firestore_v1", "DocumentReference", type("DocumentReference", (), {}))
+    _stub_attr("google.cloud.firestore_v1", "SERVER_TIMESTAMP", object())
+    _stub_attr("google.cloud.firestore_v1", "DELETE_FIELD", object())
 
     # google.oauth2.service_account needs Credentials
-    sa = sys.modules["google.oauth2.service_account"]
-    sa.Credentials = type("Credentials", (), {"from_service_account_info": classmethod(lambda cls, *a, **kw: cls())})
+    _stub_attr(
+        "google.oauth2.service_account",
+        "Credentials",
+        type("Credentials", (), {"from_service_account_info": classmethod(lambda cls, *a, **kw: cls())}),
+    )
 
     # firebase_admin
-    fa = sys.modules["firebase_admin"]
-    fa.initialize_app = MagicMock()
-    fa.get_app = MagicMock(side_effect=ValueError("no app"))
-    sys.modules["firebase_admin.credentials"].Certificate = type("Certificate", (), {})
-    sys.modules["firebase_admin.firestore"].client = MagicMock()
+    _stub_attr("firebase_admin", "initialize_app", MagicMock())
+    _stub_attr("firebase_admin", "get_app", MagicMock(side_effect=ValueError("no app")))
+    _stub_attr("firebase_admin.credentials", "Certificate", type("Certificate", (), {}))
+    _stub_attr("firebase_admin.firestore", "client", MagicMock())
 
     # google.genai
-    genai = sys.modules["google.genai"]
-    genai.Client = MagicMock
+    _stub_attr("google.genai", "Client", MagicMock)
 
     # google.genai.types
-    genai_types = sys.modules["google.genai.types"]
-    genai_types.Part = MagicMock
-    genai_types.Content = MagicMock
-    genai_types.GenerateContentConfig = MagicMock
+    _stub_attr("google.genai.types", "Part", MagicMock)
+    _stub_attr("google.genai.types", "Content", MagicMock)
+    _stub_attr("google.genai.types", "GenerateContentConfig", MagicMock)
 
 
 # Call once at module load so it applies before any handler import

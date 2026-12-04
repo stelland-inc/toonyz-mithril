@@ -189,6 +189,17 @@ async def test_the_record_route_refuses_a_loop_and_writes_nothing(monkeypatch):
         route.Rc3IdentityRecordRequest(project_id="p", entity_id="C_D", inherits_from="C_A", base_version=0), user)
     assert reply["record"]["inheritsFrom"] == "C_A" and reply["record"]["version"] == 1
     assert links(db) == {"C_A": "C_B", "C_B": "C_C", "C_D": "C_A"}
+    # O-14: a save whose every attempt collided with other saves is 503, and nothing is written.
+    from google.api_core.exceptions import Aborted
+
+    before, first = dict(db.docs), db.attempts
+    db.commit_errors = {n: Aborted("lock timeout") for n in range(first, first + 50)}
+    with pytest.raises(HTTPException) as busy:
+        await route.put_rc3_identity_record(
+            route.Rc3IdentityRecordRequest(project_id="p", entity_id="C_D", inherits_from="C_B", base_version=1), user)
+    assert busy.value.status_code == 503
+    assert busy.value.detail == {"code": "record_busy", "message": "RECORD_BUSY"}
+    assert db.docs == before
 
 
 def test_a_child_and_adult_must_share_hair_and_eye_colour():

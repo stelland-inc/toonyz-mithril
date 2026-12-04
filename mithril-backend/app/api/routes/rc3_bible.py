@@ -457,6 +457,9 @@ async def post_view_draw(body: ViewDrawRequest, user: AuthenticatedUser) -> dict
     """Draw one uncovered wall (paid; the owner confirms the estimate)."""
     _require_views()
     models = _view_models()
+    # Phase 0 P0-4f (SR-21): the scope's owner is checked before the spend limit (``_paid`` checks it again).
+    _check_ids(body.root, body.env_id, body.room_id)
+    await _require_scope_owner(_db(), body.root, user)
     # #1057 stage 7 follow-up: a paid image draw is refused when the balance cannot cover it (#1053 gate).
     await enforce_spend(user.uid, "rc3_image_draw")
     return await _paid(body, user, "draw_view", {"wall": body.wall, "note": body.note or "", "model": models["image"]},

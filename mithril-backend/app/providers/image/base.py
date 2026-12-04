@@ -46,6 +46,9 @@ class ImageGenerateRequest(BaseModel):
     # so their reference images are pose/proportion scaffolds, not subjects to reproduce.
     subject_is_character: bool = False
     stage: str = "image_generation"  # Used for structured AI call logging
+    # The version the AI call log records when ``prompt`` is a registered template of its own; None keeps
+    # the image wrapper's. (Gemini only)
+    prompt_version: str | None = None
 
 
 class ImageProvider(ABC):

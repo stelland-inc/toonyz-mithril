@@ -1,0 +1,1023 @@
+{
+  "_comment": "S3-007 owner decision O-7 (2026-11-23): how the sheet check normalizes an image address before comparing it. Shared by pytest (test_rc3_direction_core.py, normalize_image_address) and vitest (rc3Runs.test.ts, normalizeImageAddress); both must give every answer here. `space` is the exact set of characters both sides trim (Python's str.isspace set and JavaScript's String.prototype.trim set together). `cases` carry hand-written answers. `generated` is a parity snapshot: its inputs come from `seed`, `count` and `pieces` (pytest regenerates them and checks they are the same), and its answers are what the backend computes; the page must give the same.",
+  "space": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff",
+  "cases": [
+    {
+      "name": "no query",
+      "input": "https://cdn/a.png",
+      "expected": "https://cdn/a.png"
+    },
+    {
+      "name": "?t=1 is dropped",
+      "input": "https://cdn/a.png?t=1",
+      "expected": "https://cdn/a.png"
+    },
+    {
+      "name": "?t=1&v=2 keeps v",
+      "input": "https://cdn/a.png?t=1&v=2",
+      "expected": "https://cdn/a.png?v=2"
+    },
+    {
+      "name": "?v=2&t=1 keeps v",
+      "input": "https://cdn/a.png?v=2&t=1",
+      "expected": "https://cdn/a.png?v=2"
+    },
+    {
+      "name": "?T=1 is kept: the name must be exactly t",
+      "input": "https://cdn/a.png?T=1",
+      "expected": "https://cdn/a.png?T=1"
+    },
+    {
+      "name": "?tt=1 is kept: the name must be exactly t",
+      "input": "https://cdn/a.png?tt=1",
+      "expected": "https://cdn/a.png?tt=1"
+    },
+    {
+      "name": "a bare ?t is dropped",
+      "input": "https://cdn/a.png?t",
+      "expected": "https://cdn/a.png"
+    },
+    {
+      "name": "?t= with an empty value is dropped",
+      "input": "https://cdn/a.png?t=",
+      "expected": "https://cdn/a.png"
+    },
+    {
+      "name": "?t==1 is dropped: the name ends at the first =",
+      "input": "https://cdn/a.png?t==1",
+      "expected": "https://cdn/a.png"
+    },
+    {
+      "name": "?t=1?t=2 (a screen adding ?t= twice) is dropped",
+      "input": "https://cdn/a.png?t=1?t=2",
+      "expected": "https://cdn/a.png"
+    },
+    {
+      "name": "?t=1&t=2: every t is dropped",
+      "input": "https://cdn/a.png?t=1&t=2",
+      "expected": "https://cdn/a.png"
+    },
+    {
+      "name": "?t&v=1 keeps v",
+      "input": "https://cdn/a.png?t&v=1",
+      "expected": "https://cdn/a.png?v=1"
+    },
+    {
+      "name": "?a=1&t=2&b=3 keeps the others in order",
+      "input": "https://cdn/a.png?a=1&t=2&b=3",
+      "expected": "https://cdn/a.png?a=1&b=3"
+    },
+    {
+      "name": "?B=2&a=1: case and order are kept",
+      "input": "https://cdn/a.png?B=2&a=1",
+      "expected": "https://cdn/a.png?B=2&a=1"
+    },
+    {
+      "name": "?v=2&T=1&t=3&tt=4 drops only t",
+      "input": "https://cdn/a.png?v=2&T=1&t=3&tt=4",
+      "expected": "https://cdn/a.png?v=2&T=1&tt=4"
+    },
+    {
+      "name": "?v=1 is kept",
+      "input": "https://cdn/a.png?v=1",
+      "expected": "https://cdn/a.png?v=1"
+    },
+    {
+      "name": "?x=t: t as a value is kept",
+      "input": "https://cdn/a.png?x=t&y=1",
+      "expected": "https://cdn/a.png?x=t&y=1"
+    },
+    {
+      "name": "?=t: an empty name is kept",
+      "input": "https://cdn/a.png?=t",
+      "expected": "https://cdn/a.png?=t"
+    },
+    {
+      "name": "?%74=1: an encoded name is not decoded",
+      "input": "https://cdn/a.png?%74=1",
+      "expected": "https://cdn/a.png?%74=1"
+    },
+    {
+      "name": "?t=1#frag keeps the fragment",
+      "input": "https://cdn/a.png?t=1#frag",
+      "expected": "https://cdn/a.png#frag"
+    },
+    {
+      "name": "#frag?t=1: a ? inside the fragment is not a query",
+      "input": "https://cdn/a.png#frag?t=1",
+      "expected": "https://cdn/a.png#frag?t=1"
+    },
+    {
+      "name": "a trailing ? with nothing after it is kept",
+      "input": "https://cdn/a.png?",
+      "expected": "https://cdn/a.png?"
+    },
+    {
+      "name": "?&t=1: an empty segment is kept",
+      "input": "https://cdn/a.png?&t=1",
+      "expected": "https://cdn/a.png?"
+    },
+    {
+      "name": "?v=1&t=2&: a trailing empty segment is kept",
+      "input": "https://cdn/a.png?v=1&t=2&",
+      "expected": "https://cdn/a.png?v=1&"
+    },
+    {
+      "name": "spaces and a newline around are trimmed",
+      "input": " https://cdn/a.png\n",
+      "expected": "https://cdn/a.png"
+    },
+    {
+      "name": "an ideographic space and a no-break space are trimmed",
+      "input": "\u3000https://cdn/a.png\u00a0",
+      "expected": "https://cdn/a.png"
+    },
+    {
+      "name": "a byte order mark is trimmed (JavaScript trims it, Python's strip() does not)",
+      "input": "\ufeffhttps://cdn/a.png",
+      "expected": "https://cdn/a.png"
+    },
+    {
+      "name": "NEL and a file separator are trimmed (Python trims them, JavaScript's trim() does not)",
+      "input": "\u0085https://cdn/a.png\u001c",
+      "expected": "https://cdn/a.png"
+    },
+    {
+      "name": "trimmed first, then t dropped",
+      "input": "  https://cdn/a.png?t=5  ",
+      "expected": "https://cdn/a.png"
+    },
+    {
+      "name": "a space inside the address is kept",
+      "input": "https://cdn/a b.png",
+      "expected": "https://cdn/a b.png"
+    },
+    {
+      "name": "a space before the query is kept: only the two ends are trimmed",
+      "input": "https://cdn/a.png ?t=5",
+      "expected": "https://cdn/a.png "
+    },
+    {
+      "name": "upper case outside the query is kept",
+      "input": "HTTPS://CDN/A.PNG?t=1",
+      "expected": "HTTPS://CDN/A.PNG"
+    },
+    {
+      "name": "a Korean file name is kept",
+      "input": "https://cdn/\ub098\ub9b0.png?t=1",
+      "expected": "https://cdn/\ub098\ub9b0.png"
+    },
+    {
+      "name": "empty reads empty",
+      "input": "",
+      "expected": ""
+    },
+    {
+      "name": "spaces only read empty",
+      "input": "   ",
+      "expected": ""
+    },
+    {
+      "name": "null reads empty",
+      "input": null,
+      "expected": ""
+    },
+    {
+      "name": "a number reads empty",
+      "input": 42,
+      "expected": ""
+    },
+    {
+      "name": "true reads empty",
+      "input": true,
+      "expected": ""
+    }
+  ],
+  "generated": {
+    "seed": 1007,
+    "count": 200,
+    "pieces": [
+      "https://cdn/a.png",
+      "t",
+      "T",
+      "tt",
+      "v",
+      "=",
+      "&",
+      "?",
+      "#",
+      "1",
+      " ",
+      "\u00a0",
+      "\ufeff",
+      "\u3000",
+      "\u0085",
+      "\u001c",
+      "\n",
+      "%74",
+      "\ub098"
+    ],
+    "cases": [
+      [
+        "",
+        ""
+      ],
+      [
+        "=1=?\nt&%74t",
+        "=1=?\nt&%74t"
+      ],
+      [
+        "\ub0981tt\u3000&?",
+        "\ub0981tt\u3000&?"
+      ],
+      [
+        "tt",
+        "tt"
+      ],
+      [
+        "t#\u300011?https://cdn/a.png \ub098 ",
+        "t#\u300011?https://cdn/a.png \ub098"
+      ],
+      [
+        "?",
+        "?"
+      ],
+      [
+        "",
+        ""
+      ],
+      [
+        "",
+        ""
+      ],
+      [
+        "\u0085tt\u0085\ufeff1\u3000#t\ufeff",
+        "tt\u0085\ufeff1\u3000#t"
+      ],
+      [
+        "\u3000=&https://cdn/a.png",
+        "=&https://cdn/a.png"
+      ],
+      [
+        "\u001c\u0085=\u001c&tt?T",
+        "=\u001c&tt?T"
+      ],
+      [
+        " \u00a0https://cdn/a.png=\n",
+        "https://cdn/a.png="
+      ],
+      [
+        "#\ufeff",
+        "#"
+      ],
+      [
+        "%741tt",
+        "%741tt"
+      ],
+      [
+        "#t?= ?\u00a0t%74tt",
+        "#t?= ?\u00a0t%74tt"
+      ],
+      [
+        "\u0085\ufeff \u0085&\ub098T",
+        "&\ub098T"
+      ],
+      [
+        "\ub098&https://cdn/a.png%74",
+        "\ub098&https://cdn/a.png%74"
+      ],
+      [
+        "#\u0085# \n\u001c=",
+        "#\u0085# \n\u001c="
+      ],
+      [
+        "1https://cdn/a.png",
+        "1https://cdn/a.png"
+      ],
+      [
+        "1tt\u0085",
+        "1tt"
+      ],
+      [
+        "\u001c#t\ufeff\ufeff1\u3000",
+        "#t\ufeff\ufeff1"
+      ],
+      [
+        "=v",
+        "=v"
+      ],
+      [
+        "T\u001cvtt%74tt",
+        "T\u001cvtt%74tt"
+      ],
+      [
+        "",
+        ""
+      ],
+      [
+        "\ub098\ub098%74\n\u001c\n&\ub098\u001c1",
+        "\ub098\ub098%74\n\u001c\n&\ub098\u001c1"
+      ],
+      [
+        "\u001cv#? t",
+        "v#? t"
+      ],
+      [
+        "T#",
+        "T#"
+      ],
+      [
+        "https://cdn/a.png?tt\ub098& &1",
+        "https://cdn/a.png?tt\ub098& &1"
+      ],
+      [
+        "thttps://cdn/a.png&\ub098t\u00a0v",
+        "thttps://cdn/a.png&\ub098t\u00a0v"
+      ],
+      [
+        "t1\u3000\n T&",
+        "t1\u3000\n T&"
+      ],
+      [
+        "1",
+        "1"
+      ],
+      [
+        "=",
+        "="
+      ],
+      [
+        " t1\u0085=1 ",
+        "t1\u0085=1"
+      ],
+      [
+        "",
+        ""
+      ],
+      [
+        "#\ufeff\nhttps://cdn/a.png",
+        "#\ufeff\nhttps://cdn/a.png"
+      ],
+      [
+        "tt\ufeff",
+        "tt"
+      ],
+      [
+        "https://cdn/a.pngT&\u001c\ntt https://cdn/a.png\u00a0T",
+        "https://cdn/a.pngT&\u001c\ntt https://cdn/a.png\u00a0T"
+      ],
+      [
+        "\n&\u00a0t\ub098\u001c\ufeff\u00a0?",
+        "&\u00a0t\ub098\u001c\ufeff\u00a0?"
+      ],
+      [
+        " https://cdn/a.png\u3000#=#",
+        "https://cdn/a.png\u3000#=#"
+      ],
+      [
+        "",
+        ""
+      ],
+      [
+        "\ufeff\u001c?",
+        "?"
+      ],
+      [
+        "\u0085\u001c1",
+        "1"
+      ],
+      [
+        "https://cdn/a.png\ub098",
+        "https://cdn/a.png\ub098"
+      ],
+      [
+        "1\ufeff\u001c\u001ct#\u0085=tt\u3000",
+        "1\ufeff\u001c\u001ct#\u0085=tt"
+      ],
+      [
+        "",
+        ""
+      ],
+      [
+        " ",
+        ""
+      ],
+      [
+        "%74\u00a0",
+        "%74"
+      ],
+      [
+        "#\u3000https://cdn/a.pngT%74?",
+        "#\u3000https://cdn/a.pngT%74?"
+      ],
+      [
+        " t\u0085&",
+        "t\u0085&"
+      ],
+      [
+        "ttT\u001c#\u0085\u001c\u0085",
+        "ttT\u001c#"
+      ],
+      [
+        "\u00a0?",
+        "?"
+      ],
+      [
+        "\ufefft=\u00a0 \u001c\ufeff\n#",
+        "t=\u00a0 \u001c\ufeff\n#"
+      ],
+      [
+        "\ub098\ub098vhttps://cdn/a.pnghttps://cdn/a.png",
+        "\ub098\ub098vhttps://cdn/a.pnghttps://cdn/a.png"
+      ],
+      [
+        "1?\u0085\u00a0T\ufeff=",
+        "1?\u0085\u00a0T\ufeff="
+      ],
+      [
+        "\u00a0\n\u00a0%74",
+        "%74"
+      ],
+      [
+        "\u3000=\n?\n",
+        "=\n?"
+      ],
+      [
+        "%74v &\u0085 ",
+        "%74v &"
+      ],
+      [
+        "?\u3000 \u3000\ufeff\ub098\ufeff",
+        "?\u3000 \u3000\ufeff\ub098"
+      ],
+      [
+        "T=\u00a0\u0085\ufefftt\u00a0\n=&",
+        "T=\u00a0\u0085\ufefftt\u00a0\n=&"
+      ],
+      [
+        "\ub098\u3000t#\n\u001c\u3000",
+        "\ub098\u3000t#"
+      ],
+      [
+        "\ufeffvv\ub098?v1tt&",
+        "vv\ub098?v1tt&"
+      ],
+      [
+        "%74",
+        "%74"
+      ],
+      [
+        "?&https://cdn/a.pngtt\u001c%74",
+        "?&https://cdn/a.pngtt\u001c%74"
+      ],
+      [
+        "\u0085vvtt1\ufeffT\u001ctt",
+        "vvtt1\ufeffT\u001ctt"
+      ],
+      [
+        "\ufeff\u00a0\u3000%74\n=\u00a0",
+        "%74\n="
+      ],
+      [
+        "&1#\ub098#=# v#",
+        "&1#\ub098#=# v#"
+      ],
+      [
+        "tt1\u00a0 %74\u0085&tt\ufeff ",
+        "tt1\u00a0 %74\u0085&tt"
+      ],
+      [
+        "#%74",
+        "#%74"
+      ],
+      [
+        "",
+        ""
+      ],
+      [
+        "=TT",
+        "=TT"
+      ],
+      [
+        "#",
+        "#"
+      ],
+      [
+        "%74v\u3000\n\u00a0",
+        "%74v"
+      ],
+      [
+        "\u3000vt\n",
+        "vt"
+      ],
+      [
+        "T\ub098%74\n#\u001c\u0085&\u3000T",
+        "T\ub098%74\n#\u001c\u0085&\u3000T"
+      ],
+      [
+        "&1 ttv",
+        "&1 ttv"
+      ],
+      [
+        "",
+        ""
+      ],
+      [
+        "T\n1\ufeff\n\u001chttps://cdn/a.png?",
+        "T\n1\ufeff\n\u001chttps://cdn/a.png?"
+      ],
+      [
+        "\u00a0=#\u0085t#\u0085\ub098",
+        "=#\u0085t#\u0085\ub098"
+      ],
+      [
+        "= \u3000\u3000\n\ub098",
+        "= \u3000\u3000\n\ub098"
+      ],
+      [
+        "t\u00a0\u0085\u3000https://cdn/a.png\u001c",
+        "t\u00a0\u0085\u3000https://cdn/a.png"
+      ],
+      [
+        "tttt%74\u008511=#https://cdn/a.png",
+        "tttt%74\u008511=#https://cdn/a.png"
+      ],
+      [
+        "vTv",
+        "vTv"
+      ],
+      [
+        "\ub098Ttt1%74v#t",
+        "\ub098Ttt1%74v#t"
+      ],
+      [
+        "",
+        ""
+      ],
+      [
+        "%741",
+        "%741"
+      ],
+      [
+        "t\ntt\u3000v&tt&",
+        "t\ntt\u3000v&tt&"
+      ],
+      [
+        "https://cdn/a.pngT=v#",
+        "https://cdn/a.pngT=v#"
+      ],
+      [
+        "t\ufeff&1\n%74\u001c1%74\u001c",
+        "t\ufeff&1\n%74\u001c1%74"
+      ],
+      [
+        "1\ufeff\u0085\u3000%74",
+        "1\ufeff\u0085\u3000%74"
+      ],
+      [
+        " T#",
+        "T#"
+      ],
+      [
+        "#",
+        "#"
+      ],
+      [
+        "t\u0085?\n\u001c",
+        "t\u0085?"
+      ],
+      [
+        "t\ufeff%74t#",
+        "t\ufeff%74t#"
+      ],
+      [
+        "T??=\u3000T",
+        "T??=\u3000T"
+      ],
+      [
+        "\u00a0\u3000\ufeff1\ufeff?\n",
+        "1\ufeff?"
+      ],
+      [
+        "https://cdn/a.png\ufeffttv\u3000tT#",
+        "https://cdn/a.png\ufeffttv\u3000tT#"
+      ],
+      [
+        "\n T%74\u0085\u3000=",
+        "T%74\u0085\u3000="
+      ],
+      [
+        "\u3000 t\u001c\u0085https://cdn/a.png",
+        "t\u001c\u0085https://cdn/a.png"
+      ],
+      [
+        "\u001c%74https://cdn/a.png",
+        "%74https://cdn/a.png"
+      ],
+      [
+        "%74tt1\ufeff",
+        "%74tt1"
+      ],
+      [
+        "v\ub098?%74 \u00a0\u001c#\u001c\u00a0",
+        "v\ub098?%74 \u00a0\u001c#"
+      ],
+      [
+        "tt\nT%741\u00a0#",
+        "tt\nT%741\u00a0#"
+      ],
+      [
+        "v%741\u00851%74\u0085\n",
+        "v%741\u00851%74"
+      ],
+      [
+        "\u0085=https://cdn/a.pnghttps://cdn/a.png\u00a0&1\u3000https://cdn/a.png",
+        "=https://cdn/a.pnghttps://cdn/a.png\u00a0&1\u3000https://cdn/a.png"
+      ],
+      [
+        "t1\u3000\n1\n \u001c\u0085\u001c",
+        "t1\u3000\n1"
+      ],
+      [
+        "\ub098==%74&",
+        "\ub098==%74&"
+      ],
+      [
+        "\u3000T%74",
+        "T%74"
+      ],
+      [
+        " \n\ufeff%74\u00a0\u0085\ufeff",
+        "%74"
+      ],
+      [
+        "Thttps://cdn/a.png%74%74? \u0085tttt",
+        "Thttps://cdn/a.png%74%74? \u0085tttt"
+      ],
+      [
+        "\ufeff?\u0085\u0085vv",
+        "?\u0085\u0085vv"
+      ],
+      [
+        "\n\ub098\u001c\u0085\u0085\u00a0\ufeff",
+        "\ub098"
+      ],
+      [
+        " ",
+        ""
+      ],
+      [
+        "\ufeff&",
+        "&"
+      ],
+      [
+        "",
+        ""
+      ],
+      [
+        " =\u3000?=Tt",
+        "=\u3000?=Tt"
+      ],
+      [
+        "#",
+        "#"
+      ],
+      [
+        "\u001c\u001c https://cdn/a.pngtt%74https://cdn/a.pngttv",
+        "https://cdn/a.pngtt%74https://cdn/a.pngttv"
+      ],
+      [
+        "\u001c%74&",
+        "%74&"
+      ],
+      [
+        "\u001c=\ufefft",
+        "=\ufefft"
+      ],
+      [
+        "\u00a0",
+        ""
+      ],
+      [
+        "%74#=1?tt\ub098v",
+        "%74#=1?tt\ub098v"
+      ],
+      [
+        "&\u00a0https://cdn/a.pngT &T",
+        "&\u00a0https://cdn/a.pngT &T"
+      ],
+      [
+        "?\ufeffv\ufeff\u3000",
+        "?\ufeffv"
+      ],
+      [
+        "T #",
+        "T #"
+      ],
+      [
+        " \nthttps://cdn/a.pngthttps://cdn/a.png%74\u0085",
+        "thttps://cdn/a.pngthttps://cdn/a.png%74"
+      ],
+      [
+        "&1\u001ctthttps://cdn/a.png",
+        "&1\u001ctthttps://cdn/a.png"
+      ],
+      [
+        "%74",
+        "%74"
+      ],
+      [
+        "T",
+        "T"
+      ],
+      [
+        "\n\ufeff ",
+        ""
+      ],
+      [
+        "= v=\n ",
+        "= v="
+      ],
+      [
+        "T1\u3000\ub098 ",
+        "T1\u3000\ub098"
+      ],
+      [
+        "\u0085tttt\ub098t1\u00a0https://cdn/a.png1",
+        "tttt\ub098t1\u00a0https://cdn/a.png1"
+      ],
+      [
+        "thttps://cdn/a.png",
+        "thttps://cdn/a.png"
+      ],
+      [
+        "\u001chttps://cdn/a.pngTt\u0085",
+        "https://cdn/a.pngTt"
+      ],
+      [
+        "%74\ub098T?tt=",
+        "%74\ub098T?tt="
+      ],
+      [
+        "#\u001c\u0085%74 ",
+        "#\u001c\u0085%74"
+      ],
+      [
+        "1#\ufeff%74?%74%74t",
+        "1#\ufeff%74?%74%74t"
+      ],
+      [
+        "1\u00a0\nT\u00a0\n\n1https://cdn/a.png=",
+        "1\u00a0\nT\u00a0\n\n1https://cdn/a.png="
+      ],
+      [
+        "=%74T1",
+        "=%74T1"
+      ],
+      [
+        "=\u0085T ",
+        "=\u0085T"
+      ],
+      [
+        "t1\u3000tt",
+        "t1\u3000tt"
+      ],
+      [
+        "\nv\ub098\u001c&#\u00a0t",
+        "v\ub098\u001c&#\u00a0t"
+      ],
+      [
+        "\u001cv\u0085https://cdn/a.pnghttps://cdn/a.png\u001c\u00a0%74",
+        "v\u0085https://cdn/a.pnghttps://cdn/a.png\u001c\u00a0%74"
+      ],
+      [
+        "tt\u00a0??tttt\ub098",
+        "tt\u00a0??tttt\ub098"
+      ],
+      [
+        "1\u3000%74tt%74 \u001c%74\u3000",
+        "1\u3000%74tt%74 \u001c%74"
+      ],
+      [
+        "=\u3000https://cdn/a.pngThttps://cdn/a.png?t#\u00a0",
+        "=\u3000https://cdn/a.pngThttps://cdn/a.png#"
+      ],
+      [
+        "\ufeff\u0085T=\u001c&tttt",
+        "T=\u001c&tttt"
+      ],
+      [
+        "==\u00a0\ub098tt",
+        "==\u00a0\ub098tt"
+      ],
+      [
+        "ttt T",
+        "ttt T"
+      ],
+      [
+        "\ufeff\ub098tt\u0085\u00a0\u00a0&",
+        "\ub098tt\u0085\u00a0\u00a0&"
+      ],
+      [
+        "1%74==&",
+        "1%74==&"
+      ],
+      [
+        "\u001c1%74t\n?",
+        "1%74t\n?"
+      ],
+      [
+        "\u3000&tt\ufeff\n\ub098\ub098\u00a0#?",
+        "&tt\ufeff\n\ub098\ub098\u00a0#?"
+      ],
+      [
+        "\n\nt\ufeff #\u00a0",
+        "t\ufeff #"
+      ],
+      [
+        "#\u00a0vtttt\nvtt\ufeff\u3000",
+        "#\u00a0vtttt\nvtt"
+      ],
+      [
+        "\ub098%74&",
+        "\ub098%74&"
+      ],
+      [
+        "v\ufeff",
+        "v"
+      ],
+      [
+        "\ub098 \u001c",
+        "\ub098"
+      ],
+      [
+        "\ub098%74##Ttt\u3000",
+        "\ub098%74##Ttt"
+      ],
+      [
+        "\ub098\u0085%74=tt\u00a0\ufeff%74\u3000T",
+        "\ub098\u0085%74=tt\u00a0\ufeff%74\u3000T"
+      ],
+      [
+        " &\n#v",
+        "&\n#v"
+      ],
+      [
+        "vtt",
+        "vtt"
+      ],
+      [
+        "1=%74v?tttt",
+        "1=%74v?tttt"
+      ],
+      [
+        "https://cdn/a.png#T%74",
+        "https://cdn/a.png#T%74"
+      ],
+      [
+        "thttps://cdn/a.pnghttps://cdn/a.png?? ?\u00a0#\u00a0",
+        "thttps://cdn/a.pnghttps://cdn/a.png?? ?\u00a0#"
+      ],
+      [
+        "%74\u00a0https://cdn/a.png\ufeff",
+        "%74\u00a0https://cdn/a.png"
+      ],
+      [
+        " \n\n\n1 \n&",
+        "1 \n&"
+      ],
+      [
+        "tv\u001c",
+        "tv"
+      ],
+      [
+        "\ub098v?\u001c\ub098https://cdn/a.png%74\ufeff\u00a0",
+        "\ub098v?\u001c\ub098https://cdn/a.png%74"
+      ],
+      [
+        "",
+        ""
+      ],
+      [
+        "T=",
+        "T="
+      ],
+      [
+        "",
+        ""
+      ],
+      [
+        "&v\u00a0tt%74",
+        "&v\u00a0tt%74"
+      ],
+      [
+        "\u3000\u3000\u0085https://cdn/a.png \u3000",
+        "https://cdn/a.png"
+      ],
+      [
+        "\u001chttps://cdn/a.png\u00a0vt& ",
+        "https://cdn/a.png\u00a0vt&"
+      ],
+      [
+        "\n\u0085 ?",
+        "?"
+      ],
+      [
+        "&t1TT\u3000%74",
+        "&t1TT\u3000%74"
+      ],
+      [
+        "t https://cdn/a.png&=https://cdn/a.pngt1&",
+        "t https://cdn/a.png&=https://cdn/a.pngt1&"
+      ],
+      [
+        "tt\n\u0085&\ufeff#",
+        "tt\n\u0085&\ufeff#"
+      ],
+      [
+        "vtt&=https://cdn/a.png\n\u3000",
+        "vtt&=https://cdn/a.png"
+      ],
+      [
+        "T1==",
+        "T1=="
+      ],
+      [
+        "\n1",
+        "1"
+      ],
+      [
+        "%74?\u0085",
+        "%74?"
+      ],
+      [
+        "  \u0085\u0085https://cdn/a.png\n",
+        "https://cdn/a.png"
+      ],
+      [
+        "\ub098=##https://cdn/a.png%74=\u00a0\n",
+        "\ub098=##https://cdn/a.png%74="
+      ],
+      [
+        "T\u00a0\ufeff\n\ufeffhttps://cdn/a.png",
+        "T\u00a0\ufeff\n\ufeffhttps://cdn/a.png"
+      ],
+      [
+        "T\u0085T?Tt\u001c#T",
+        "T\u0085T?Tt\u001c#T"
+      ],
+      [
+        "%74 \u0085\ufeff?t\u00a0",
+        "%74 \u0085\ufeff"
+      ],
+      [
+        "%74=\ub098?",
+        "%74=\ub098?"
+      ],
+      [
+        "T\u001c%74\u00a0vtTT",
+        "T\u001c%74\u00a0vtTT"
+      ],
+      [
+        "\u001c\u0085=&\u001c\ufeff",
+        "=&"
+      ],
+      [
+        "v\u00a0T",
+        "v\u00a0T"
+      ],
+      [
+        "https://cdn/a.pngt#\nt\u00a0\u00a0%74",
+        "https://cdn/a.pngt#\nt\u00a0\u00a0%74"
+      ],
+      [
+        "1",
+        "1"
+      ],
+      [
+        "\ub098\ufeff\n\u3000\ufeff?&\u001c?",
+        "\ub098\ufeff\n\u3000\ufeff?&\u001c?"
+      ],
+      [
+        "\u00a0 \n&v\u001c#\u0085",
+        "&v\u001c#"
+      ],
+      [
+        "\ufeffT\ufeff",
+        "T"
+      ],
+      [
+        "%74vt\u3000\ub098\u00a0\u3000#v",
+        "%74vt\u3000\ub098\u00a0\u3000#v"
+      ],
+      [
+        "\u0085\u3000# \u3000\n##",
+        "# \u3000\n##"
+      ],
+      [
+        "%74\ufeffttt  %74",
+        "%74\ufeffttt  %74"
+      ]
+    ]
+  }
+}

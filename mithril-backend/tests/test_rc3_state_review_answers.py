@@ -408,7 +408,7 @@ def app_env(monkeypatch):
     service = fs.Rc3RunService.__new__(fs.Rc3RunService)
     service.db = db
     monkeypatch.setattr(route, "get_rc3_run_service", lambda: service)
-    for name in ("rc3_constrained_staging_v4_enabled", "rc3_workflow_contract_enabled"):
+    for name in ("rc3_constrained_staging_v4_enabled",):
         monkeypatch.setattr(route.get_settings(), name, True)
 
     async def get_project(project_id):

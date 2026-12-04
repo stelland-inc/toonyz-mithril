@@ -59,7 +59,17 @@ function runFfmpegMux(
 }
 
 /**
+ * The key a muxed copy is written to (videos bucket). P0-4b: both audio routes check this exact key before any read.
+ */
+export function muxedVideoKey(projectId: string, sceneIndex: number, clipIndex: number): string {
+  return `projects/${projectId}/audio/muxed_s${sceneIndex}_c${clipIndex}.mp4`;
+}
+
+/**
  * Mux a video file and an audio file from S3, upload the result back to S3.
+ *
+ * P0-4b: it reads the two keys it is given without checking them. Each caller (`/api/audio/mux`,
+ * `/api/audio/export-with-audio`) checks them, and the output key, with `mayReadVideo` first (`s3Readers.test.ts`).
  *
  * @param videoS3FileName   - S3 key of the source video (MP4)
  * @param audioS3FileName   - S3 key of the audio file (MP3)
@@ -89,7 +99,7 @@ export async function muxVideoAudio(
     await runFfmpegMux(videoPath, audioPath, outputPath);
 
     const outputBuffer = fs.readFileSync(outputPath);
-    const muxedS3FileName = `projects/${projectId}/audio/muxed_s${sceneIndex}_c${clipIndex}.mp4`;
+    const muxedS3FileName = muxedVideoKey(projectId, sceneIndex, clipIndex);
 
     await s3Client.send(
       new PutObjectCommand({

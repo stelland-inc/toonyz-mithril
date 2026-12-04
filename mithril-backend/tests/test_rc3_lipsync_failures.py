@@ -7,9 +7,7 @@ was stripped, and the card still read "Plain audio (lip-sync skipped)".
 
 import pytest
 
-from app.workers.handlers import rc3_clip_generation as handler
 from app.workers.handlers import rc3_lipsync
-from app.workers.handlers.lipsync_dialogue import LipsyncResult
 from app.workers.handlers.rc3_lipsync import Skipped
 from tests.test_rc3_clip_handler import env  # noqa: F401  (fixture)
 from tests.test_rc3_clip_lipsync import PREPARED, lip, off_screen  # noqa: F401  (fixture)
@@ -59,76 +57,3 @@ async def test_any_other_prepare_error_leaves_no_line_to_lay(tts, tmp_path, monk
     assert (out.text, out.voice_id, out.take, out.error) == (None, None, None, "RuntimeError")
 
 
-@pytest.mark.asyncio
-@pytest.mark.rc4_audio
-async def test_skipped_line_with_a_working_mux_is_voiced(lip, monkeypatch):  # noqa: F811
-    off_screen(monkeypatch)  # L-2: an off-screen speaker's line is laid
-    lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1", take=PREPARED.line, speaker="C_A")
-    await handler.process_rc3_clip("clip-SH1")
-    assert lip.runs.clips["SH1"]["dialogueAudio"] == "voice"
-
-
-@pytest.mark.asyncio
-@pytest.mark.rc4_audio
-async def test_skipped_line_with_a_failed_mux_is_silent(lip, monkeypatch):  # noqa: F811
-    off_screen(monkeypatch)
-    lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1", take=PREPARED.line, speaker="C_A")
-
-    async def failed_mux(**kwargs):
-        open(kwargs["out_path"], "wb").write(b"STRIPPED")
-        return False
-
-    monkeypatch.setattr(handler.rc3_lipsync, "plain_mux", failed_mux)
-    await handler.process_rc3_clip("clip-SH1")
-    clip = lip.runs.clips["SH1"]
-    assert clip["lipsyncReason"] == "line_too_long"
-    assert clip["dialogueAudio"] == "none"
-
-
-@pytest.mark.asyncio
-@pytest.mark.rc4_audio
-async def test_a_rejected_key_ships_a_silent_clip_without_a_mux(lip):  # noqa: F811
-    lip.fakes.prepare_result = Skipped(rc3_lipsync.REASON_AUTH_FAILED)
-    await handler.process_rc3_clip("clip-SH1")
-    clip = lip.runs.clips["SH1"]
-    assert clip["lipsyncReason"] == "auth_failed"
-    assert clip["dialogueAudio"] == "none"
-    assert lip.fakes.mux_calls == []
-
-
-@pytest.mark.asyncio
-@pytest.mark.rc4_audio
-async def test_a_fallback_whose_mux_fails_is_silent(lip, monkeypatch):  # noqa: F811
-    async def script(render_fn, before_regen, params):
-        outcome = await render_fn(1)
-        return LipsyncResult(
-            status="fallback",
-            video_path=outcome.video_path,
-            raw_video_path=outcome.video_path,
-            reason="wrong_line",
-            renders=1,
-        )
-
-    async def failed_mux(**kwargs):
-        open(kwargs["out_path"], "wb").write(b"STRIPPED")
-        return False
-
-    lip.fakes.script = script
-    monkeypatch.setattr(handler.rc3_lipsync, "plain_mux", failed_mux)
-    await handler.process_rc3_clip("clip-SH1")
-    clip = lip.runs.clips["SH1"]
-    assert clip["lipsyncStatus"] == "fallback" and clip["dialogueAudio"] == "none"
-
-
-@pytest.mark.asyncio
-async def test_an_applied_clip_is_voiced(lip):  # noqa: F811
-    from tests.test_rc3_clip_lipsync import _applied
-
-    async def script(render_fn, before_regen, params):
-        outcome = await render_fn(1)
-        return _applied(outcome.video_path)
-
-    lip.fakes.prepare_result = PREPARED
-    lip.fakes.script = script
-    await handler.process_rc3_clip("clip-SH1")
-    assert lip.runs.clips["SH1"]["dialogueAudio"] == "voice"

@@ -11,7 +11,9 @@ Offline and $0: no provider is called.
 
 import pytest
 
+from app.core import rc3_native_audio as native_core
 from app.core import rc3_places
+from app.prompts.rc3_shot_rules import ONE_CONTINUOUS_SHOT
 from app.workers.handlers import rc3_clip_generation as handler
 from tests.test_rc3_clip_handler import FakeSeedance, env  # noqa: F401  (fixture)
 from tests.test_rc3_room_rules_w1 import NARIN
@@ -19,6 +21,9 @@ from tests.test_rc3_room_rules_w2 import EUNHO_OUT, NARIN_IN, spec, unknown
 
 SOLVED_W = {"status": "solved", "shotState": {"walls": {"faced": "W"}}}
 PLATE = "https://cdn/l1-bed-wall.png"
+# Every clip ends with the one-framing line and native audio's sound line (both always on since
+# intent/1080-rc3-switches-are-too-many-to-set).
+CLIP_TAIL = f"\n{ONE_CONTINUOUS_SHOT}; {native_core.SOUND_SUFFIX_NO_LINE}"
 BASE_PROMPT = (
     "Image 1 is the opening frame.\n"
     "Image 2: Elisa (character sheet).\n"
@@ -135,7 +140,7 @@ async def test_a_clip_gets_the_keyframe_s_plate_and_placed_set(env, monkeypatch)
     request, _ = FakeSeedance.instances[0].submits[0]
     assert request.reference_image_urls == ["https://cdn/p1.png", PLATE]  # not the wide https://cdn/l1.png
     assert request.prompt == (
-        f"{BASE_PROMPT}\n\n{rc3_places.placed_set_block(NARIN, 'W')}\n{rc3_places.CLIP_SET_RULE}"
+        f"{BASE_PROMPT}\n\n{rc3_places.placed_set_block(NARIN, 'W')}\n{rc3_places.CLIP_SET_RULE}{CLIP_TAIL}"
     )
     clip = env.runs.clips["SH1"]
     assert clip["status"] == "done" and clip["sentPrompt"] == request.prompt
@@ -154,7 +159,7 @@ async def test_the_set_follows_the_staging(env, monkeypatch):  # noqa: F811
     await handler.process_rc3_clip("clip-SH1")
     request, _ = FakeSeedance.instances[0].submits[0]
     assert request.prompt.endswith(
-        f"Prompt SH1.\n\nSTAGING:\n- Elisa by the bed.\n\n{rc3_places.set_block(NARIN)}\n{rc3_places.CLIP_SET_RULE}"
+        f"Prompt SH1.\n\nSTAGING:\n- Elisa by the bed.\n\n{rc3_places.set_block(NARIN)}\n{rc3_places.CLIP_SET_RULE}{CLIP_TAIL}"
     )
     assert env.runs.clips["SH1"]["roomSet"] == {"set": "plain", "backgrounds": {"BG:L1": "bed-wall"}}
 
@@ -166,7 +171,7 @@ async def test_a_record_that_cannot_be_read_sends_the_plate_and_no_set(env, monk
     await handler.process_rc3_clip("clip-SH1")
     request, _ = FakeSeedance.instances[0].submits[0]
     assert request.reference_image_urls == ["https://cdn/p1.png", PLATE]
-    assert request.prompt == BASE_PROMPT
+    assert request.prompt == BASE_PROMPT + CLIP_TAIL
     assert env.runs.clips["SH1"]["status"] == "done"
     assert env.runs.clips["SH1"]["roomSet"] == {"set": None, "backgrounds": {"BG:L1": "bed-wall"}}
 
@@ -183,7 +188,7 @@ async def test_a_background_the_keyframe_did_not_draw_lends_nothing(env, monkeyp
     await handler.process_rc3_clip("clip-SH1")
     request, _ = FakeSeedance.instances[0].submits[0]
     assert request.reference_image_urls == ["https://cdn/p1.png", "https://cdn/l1.png"]
-    assert request.prompt == BASE_PROMPT
+    assert request.prompt == BASE_PROMPT + CLIP_TAIL
     assert "roomSet" not in env.runs.clips["SH1"] and env.record_reads == []
 
 
@@ -195,5 +200,5 @@ async def test_with_the_room_rules_off_the_clip_is_unchanged(env, monkeypatch): 
     await handler.process_rc3_clip("clip-SH1")
     request, _ = FakeSeedance.instances[0].submits[0]
     assert request.reference_image_urls == ["https://cdn/p1.png", "https://cdn/l1.png"]
-    assert request.prompt == BASE_PROMPT
+    assert request.prompt == BASE_PROMPT + CLIP_TAIL
     assert "roomSet" not in env.runs.clips["SH1"] and env.record_reads == []

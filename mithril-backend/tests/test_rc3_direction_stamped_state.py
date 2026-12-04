@@ -13,7 +13,6 @@ import logging
 
 import pytest
 
-from app.config import get_settings
 from app.core import (
     rc3_ledger,
     rc3_review,
@@ -36,6 +35,9 @@ from tests.test_rc3_direction_route import _refusal, edit_env  # noqa: F401 - ed
 from tests.test_rc3_state_v2_episode_carry import _doc, _ref
 from tests.test_rc3_state_v2_readers_b2 import _passthrough
 from tests.test_rc4_p4f_closure import FACT, PROFILES
+
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
 
 FIELDS = ("shotStates", "worldChecks", "identityStates", "abilityUses", "abilityChecks", "soundPlan")
 LEDGER = ("ledgerConflicts", "ledgerConflictsShadow")
@@ -80,7 +82,7 @@ def _arrange(env, monkeypatch, doc, *, check_errors=()):  # noqa: F811
                         ("rc3_sound_bed_enabled", True), ("rc3_carry_forward_enabled", True),
                         ("rc3_story_timeline_enabled", True), ("rc3_entity_registry_mode", "shadow"),
                         ("rc3_continuity_fixes_enabled", False), ("rc3_scene_state_enabled", False),
-                        ("rc3_constrained_staging_enabled", False), ("rc3_workflow_contract_enabled", False)):
+                        ("rc3_constrained_staging_enabled", False)):
         monkeypatch.setattr(handler.settings, name, value)
 
     async def stage_scenes(**kwargs):
@@ -376,10 +378,8 @@ async def test_a_direction_in_review_is_never_approved_or_continued(env, monkeyp
     assert rc3_review.refusal(rc3_review.KIND_DIRECTION, {**doc, "checkErrors": []}) is None
 
 
-@pytest.mark.parametrize("contract", [False, True], ids=["contract-off", "contract-on"])
 @pytest.mark.asyncio
-async def test_a_direction_in_review_is_never_edited(edit_env, monkeypatch, contract):  # noqa: F811
-    monkeypatch.setattr(get_settings(), "rc3_workflow_contract_enabled", contract)
+async def test_a_direction_in_review_is_never_edited(edit_env, monkeypatch):  # noqa: F811
     edit_env.doc.update({"status": "review", "checkErrors": [f"{STATE_UNAVAILABLE}:shotStates"]})
     exc = await _refusal(edit_env)
     assert exc.status_code == 409 and exc.detail["code"] == "direction_not_editable"

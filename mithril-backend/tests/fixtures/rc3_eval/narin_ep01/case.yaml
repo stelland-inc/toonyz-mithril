@@ -1,0 +1,82 @@
+case_id: narin_ep01
+genre: romance-fantasy
+media_type: webnovel
+draft: true
+labeled_by: null
+checked_by: null
+consent:
+  client_agreed: true
+  by: null
+  date: '2026-11-30'
+provider: gemini
+paragraph_split: blank
+exported_from:
+  project: 8ZWrQSohL98cZkw0Esuh
+  run: 979ef9d9-af64-4877-9aa7-d135a717288f
+brief:
+  purpose: trailer
+  target_duration_sec: 60
+  allow_voiceover: false
+contract:
+  required_moments:
+  - id: M1
+    source_refs:
+    - P0004
+    description: 나린이 꿈속에서 어린 시절의 자신과 얼굴 없는 소년이 결혼을 약속하는 것을 지켜본다. 특히 소년이 '자격'을 갖추면 데리러 오겠다고 말하는 새로운 장면이
+      이어진다.
+  - id: M2
+    source_refs:
+    - P0006
+    description: 나린이 등교를 위해 원룸 현관문을 열자, 꿈에서 들었던 말을 그대로 하는 잘생긴 남자가 나타나 청혼한다.
+  - id: M3
+    source_refs:
+    - P0007
+    description: 나린은 남자의 말이 아침에 꾼 꿈과 똑같다는 것을 깨닫고 혼란스러워하지만, 결국 그를 위험한 사람으로 판단하고 문을 닫은 뒤 경찰에 신고한다.
+  locked_lines:
+  - text: 내가 자격을 갖추면, 널 제일 먼저 데리러 갈게.
+    speaker_id: C_MYSTERIOUS_BOY_CHILD
+    speaker: 미스터리한 남자아이
+    source_ref: P0004
+  - text: 약속대로 돌아왔어. 널 내 신부로 맞으려고.
+    speaker_id: C_MYSTERIOUS_MAN_PRESENT
+    speaker: 미스터리한 남자
+    source_ref: P0006
+  - text: 보고 싶었어. ‘자격’을 만드느라 생각보다 시간이 좀 걸렸지만... 그래도 이렇게 찾아왔으니까!
+    speaker_id: C_MYSTERIOUS_MAN_PRESENT
+    speaker: 미스터리한 남자
+    source_ref: P0006
+  dialogue_policy: null
+answer_key:
+  questions:
+  - id: Q1
+    q: 나린은 어떤 꿈을 반복해서 꾸나요?
+    a: 어린 시절, 얼굴이 보이지 않는 미스터리한 소년과 결혼을 약속하는 꿈을 반복해서 꾼다.
+    source_refs:
+    - P0004
+  - id: Q2
+    q: 오늘 꾼 꿈에서 평소와 달랐던 점은 무엇인가요?
+    a: 꿈이 평소보다 길게 이어졌고, 꿈속의 소년이 스무 살이 되면 '자격'을 갖추어 데리러 오겠다고 약속했다.
+    source_refs:
+    - P0004
+  - id: Q3
+    q: 나린이 집을 나서다 마주친 남자는 누구이며, 나린에게 무엇을 원했나요?
+    a: 매우 잘생긴 미스터리한 남자로, 어릴 적 약속대로 나린과 결혼하기 위해 찾아왔다고 말한다.
+    source_refs:
+    - P0006
+  - id: Q4
+    q: 나린은 그 남자의 말을 듣고 왜 익숙함을 느꼈나요?
+    a: 남자가 말한 '약속'과 '자격'이라는 단어가 바로 그날 아침에 꾼 꿈의 내용과 일치했기 때문이다.
+    source_refs:
+    - P0006
+    - P0007
+  - id: Q5
+    q: 낯선 남자의 갑작스러운 청혼에 나린은 최종적으로 어떻게 반응했나요?
+    a: 그를 미친 사람이라고 생각하고, 문을 닫아 잠근 뒤 경찰에 신고했다.
+    source_refs:
+    - P0007
+  ending_ref: P0007
+  must_not:
+  - 나린은 어린 시절에 만났던 소년을 기억하고 있다.
+  - 나린은 미스터리한 남자의 등장에 설레거나 긍정적으로 반응한다.
+  - 어린 시절의 결혼 약속은 꿈이 아니라 실제로 있었던 일이다.
+  characters: []

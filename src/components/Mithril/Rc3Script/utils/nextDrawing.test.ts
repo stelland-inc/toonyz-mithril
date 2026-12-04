@@ -170,3 +170,105 @@ describe('M0 CP1.3: the identity link status, and the uploads a drawing does not
     expect(unlinked.notSent).toEqual([]);
   });
 });
+
+describe('#1071: the next drawing edits the current picture, and carries the style', () => {
+  const BASE = 'https://cdn/current.webp';
+  const STYLE = 'western cartoon';
+  const OLD = 'a black coat';
+  const NEW = 'a white hanbok';
+  const drawn = (extra: Record<string, unknown> = {}) => ({
+    imageRef: BASE, prompt: PLAIN, promptSourceKo: null, promptBasis: null, drawnAt: 1, references: [], description: OLD,
+    ...extra,
+  });
+  const row = (extra: Record<string, unknown> = {}) =>
+    child({ description: NEW, referenceImageRefs: [], currentDraw: drawn(), ...extra } as unknown as Partial<Rc3SheetRow>);
+  const on = (extra: Partial<Rc3NextDrawingContext> = {}): Rc3NextDrawingContext => ({
+    ...ctx(null), editRedraw: true, style: STYLE, ...extra,
+  });
+  const typed = (prompt: string, before: string | null, extra: Record<string, unknown> = {}) =>
+    row({ prompt, promptBasis: 'basis', currentDraw: drawn({ prompt: before }), ...extra });
+
+  it('a changed description: an edit of the current picture, from the old text to the new', () => {
+    expect(rc3NextDrawing(row(), on()).edit).toEqual({ baseUrl: BASE, before: OLD, after: NEW });
+    expect(rc3NextDrawing(row({ kind: 'item' }), on()).edit).toEqual({ baseUrl: BASE, before: OLD, after: NEW });
+  });
+
+  it('changed instructions: an edit from the drawn prompt to the one sent now, whatever the description', () => {
+    expect(rc3NextDrawing(typed('NEW PROMPT.', 'OLD PROMPT.'), on()).edit).toEqual({
+      baseUrl: BASE, before: 'OLD PROMPT.', after: `NEW PROMPT. Style: ${STYLE}`,
+    });
+    expect(rc3NextDrawing(typed('NEW PROMPT.', 'OLD PROMPT.'), on({ style: '' })).edit).toEqual({
+      baseUrl: BASE, before: 'OLD PROMPT.', after: 'NEW PROMPT.',
+    });
+  });
+
+  it('changed instructions after a styled draw: both sides carry the added sentences, so only the typed text differs', () => {
+    const edit = rc3NextDrawing(typed('NEW PROMPT.', `OLD PROMPT. Style: ${STYLE}`), on()).edit;
+    expect(edit).toEqual({ baseUrl: BASE, before: `OLD PROMPT. Style: ${STYLE}`, after: `NEW PROMPT. Style: ${STYLE}` });
+    // A variant: the same-person sentence is on both sides too.
+    const sentence = variantAnchor('C_MINA_CHILD', valid, { C_MINA: 'Mina' })!.sentence;
+    const linked = rc3NextDrawing(
+      typed('NEW PROMPT.', `OLD PROMPT. ${sentence} Style: ${STYLE}`),
+      on({ identityList: valid })
+    ).edit;
+    expect(linked?.after).toBe(`NEW PROMPT. ${sentence} Style: ${STYLE}`);
+    expect(linked?.before).toBe(`OLD PROMPT. ${sentence} Style: ${STYLE}`);
+  });
+
+  it('nothing changed: a fresh draw', () => {
+    expect(rc3NextDrawing(row({ description: ` ${OLD} ` }), on()).edit).toBeNull();
+    // The stored prompt holds what the draw added to the instructions: the style, or a style-retry correction.
+    const same = 'MY PROMPT.';
+    for (const stored of [same, `${same} Style: ${STYLE}`, `${same} Style: ${STYLE}\n\nSTYLE CORRECTION: drifted.`]) {
+      expect(rc3NextDrawing(typed(same, stored), on()).edit).toBeNull();
+    }
+  });
+
+  it('nothing changed on a linked character: the same-person sentence is not a change', () => {
+    const sentence = variantAnchor('C_MINA_CHILD', valid, { C_MINA: 'Mina' })!.sentence;
+    const linkedOn = on({ identityList: valid });
+    for (const stored of [`MY PROMPT. ${sentence}`, `MY PROMPT. ${sentence} Style: ${STYLE}`]) {
+      expect(rc3NextDrawing(typed('MY PROMPT.', stored), linkedOn).edit).toBeNull();
+    }
+  });
+
+  it('no current picture, nothing known to compare with, or a background: a fresh draw', () => {
+    expect(rc3NextDrawing(row({ currentDraw: null }), on()).edit).toBeNull();
+    expect(rc3NextDrawing(row({ currentDraw: drawn({ description: null }) }), on()).edit).toBeNull();
+    expect(rc3NextDrawing(typed('NEW PROMPT.', null), on()).edit).toBeNull();
+    expect(rc3NextDrawing(row({ description: '' }), on()).edit).toBeNull();
+    const background = rc3NextDrawing(row({ kind: 'background' }), on());
+    expect(background.edit).toBeNull();
+    expect(background.styleSentence).toBeNull();
+  });
+
+  it('the style is added after the prompt when the box does not name it, after the same-person sentence', () => {
+    const plain = rc3NextDrawing(row(), on());
+    expect(plain.styleSentence).toBe(`Style: ${STYLE}`);
+    expect(plain.promptText).toBe(PLAIN);
+    expect(plain.prompt).toBe(`${PLAIN} Style: ${STYLE}`);
+
+    const anchored = rc3NextDrawing(row(), on({ identityList: valid }));
+    expect(anchored.prompt).toBe(`${WITH_CLAUSE} ${anchored.anchor!.sentence} Style: ${STYLE}`);
+
+    const own = rc3NextDrawing(typed('MY PROMPT.', 'OLD.'), on());
+    expect(own.prompt).toBe(`MY PROMPT. Style: ${STYLE}`);
+  });
+
+  it('no style, or a box that already names it: nothing added', () => {
+    for (const next of [
+      rc3NextDrawing(row(), on({ style: '  ' })),
+      rc3NextDrawing(typed(`MY PROMPT in ${STYLE}.`, 'OLD.'), on()),
+    ]) {
+      expect(next.styleSentence).toBeNull();
+      expect(next.prompt).toBe(next.promptText);
+    }
+  });
+
+  it('switch off: no edit and no style, as before', () => {
+    for (const editRedraw of [false, undefined]) {
+      const next = rc3NextDrawing(row(), on({ editRedraw }));
+      expect(next).toMatchObject({ edit: null, styleSentence: null, prompt: PLAIN, promptText: PLAIN });
+    }
+  });
+});

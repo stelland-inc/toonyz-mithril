@@ -71,9 +71,9 @@ def music_request(**extra):
     return Rc3MusicJobSubmitRequest(**base)
 
 
-def test_settings_default_music_off_with_the_api_price():
+def test_music_has_no_switch_and_the_api_price():
     s = Settings(_env_file=None)
-    assert s.rc3_music_enabled is False
+    assert "rc3_music_enabled" not in Settings.model_fields
     assert s.elevenlabs_music_cost_per_min == 0.15
 
 

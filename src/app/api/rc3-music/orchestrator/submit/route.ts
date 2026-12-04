@@ -21,10 +21,6 @@ interface Rc3MusicSubmitRequest {
 
 export async function POST(request: NextRequest) {
   try {
-    // #1044 R1: with the flag off there is no music endpoint at all.
-    if (process.env.NEXT_PUBLIC_RC3_MUSIC_ENABLED !== "true") {
-      return NextResponse.json({ error: "Not found" }, { status: 404 });
-    }
     const gate = await requireRc3Session();
     if ("response" in gate) return gate.response;
     const { session } = gate;

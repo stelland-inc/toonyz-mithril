@@ -10,7 +10,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # RC4 SA-P4 P4-C-7b (owner decision B2; spec F7): the switches the verified v4 staging path needs. Without the workflow
 # contract, approval would not read the STATE_REVIEW codes; without the v2 readers, no stamped graph could be read.
 V4_STAGING_PREREQUISITES = (
-    "rc3_workflow_contract_enabled",
     "rc3_scene_graph_enabled",
     "rc3_constrained_staging_enabled",
     "rc3_state_v2_readers_enabled",
@@ -24,6 +23,18 @@ def _refuse_v4_staging_without_its_prerequisites(settings: "Settings") -> None:
     missing = [name for name in V4_STAGING_PREREQUISITES if not getattr(settings, name)]
     if missing:
         raise ValueError(f"rc3_constrained_staging_v4_enabled needs {', '.join(missing)} on")
+
+
+def _refuse_candidates_outside_sandbox(settings: "Settings") -> None:
+    """#1077 S3/P1: refuse the settings (at startup, in every process that builds them) when RC3 candidates are on and the
+    process isn't the Sandbox. Production cannot have the switch on at all."""
+    if not settings.rc3_candidates_enabled:
+        return
+    from app.core.app_environment import evidence_against_sandbox, is_sandbox
+
+    if not is_sandbox(settings):
+        against = "; ".join(evidence_against_sandbox(settings)) or "the sandbox guard did not confirm this process"
+        raise ValueError(f"rc3_candidates_enabled is on, but this process is not the Sandbox ({against})")
 
 
 class Settings(BaseSettings):
@@ -49,7 +60,18 @@ class Settings(BaseSettings):
         apply_profile(self)
         # RC4 SA-P4 P4-C-7b (owner decision B2): checked after the profile, so the profile's switches count.
         _refuse_v4_staging_without_its_prerequisites(self)
+        _refuse_candidates_outside_sandbox(self)
         return self
+
+    # What this environment calls itself (app/core/app_environment.py). The compose files set it: "development" locally
+    # and on the sandbox stack, "production" in docker-compose.prod.yml. A label: no feature turns on by it, and only
+    # "production" is read, as evidence that this is not the Sandbox. An unknown value is refused at startup.
+    app_environment: Literal["", "development", "production"] = ""
+
+    @field_validator("app_environment", mode="before")
+    @classmethod
+    def _plain_app_environment(cls, v):
+        return v.strip().lower() if isinstance(v, str) else v
 
     # Redis
     redis_url: str = "redis://localhost:6379"
@@ -157,6 +179,10 @@ class Settings(BaseSettings):
     # paragraphs and the glossary (app/core/rc3_source_checks.py) and store the findings as `sourceChecks` on the run.
     # Warn-only: never added to checkErrors, so approval and Direction are unaffected. No model call. Default OFF.
     rc3_source_checks_enabled: bool = False
+    # #1059: the semantic review (prompt 07, its own job when a script run becomes ready; always on since
+    # intent/1080-rc3-switches-are-too-many-to-set) has its own provider and model, apart from the script writer's. gemini or anthropic only; any other fails the review.
+    rc3_semantic_review_llm_provider: str = "gemini"
+    rc3_semantic_review_llm_model: str = "gemini-3.8-flash"
     # Per-job in-flight chunk calls. The cross-job/cross-worker cap is the
     # "gemini_text" entry in app/core/rate_limiter.py.
     id_converter_chunk_concurrency: int = 5
@@ -292,10 +318,14 @@ class Settings(BaseSettings):
     # Default OFF, no behavior change until flipped.
     clip_splitting_enabled: bool = False
 
-    # RC3 test lane kill-switch (#991): every /rc3-*-jobs route returns 404 unless ON.
-    # ON in sandbox only; prod stays OFF so a sandbox -> prod promotion exposes nothing.
-    # Default OFF, no behavior change until flipped.
+    # RC3 kill-switch (#991): every /rc3-*-jobs route returns 404 unless ON. ON in the sandbox and in production.
+    # The only switch RC3 needs: a feature that runs well in the sandbox loses its own switch before the merge that
+    # takes it to production (intent/1080-rc3-switches-are-too-many-to-set). Default OFF.
     rc3_enabled: bool = False
+
+    # #1077: lets an eval project run a candidate 02 text (project field `rc3Candidate`, app/prompts/rc3_candidates.py).
+    # Refused at startup unless the Sandbox guard confirmed the process. In no quality profile. Default OFF.
+    rc3_candidates_enabled: bool = False
 
     # RC3 quality profile (audit P0.6, intent rc3-fixes-ship-as-loose-gates): one named set of
     # switches (app/core/rc3_profiles.py). The profile sets each of its switches unless the
@@ -317,13 +347,6 @@ class Settings(BaseSettings):
     # never does. Changes business logic (a cut is no longer final by default), so default OFF; ON in
     # the rc3.v1 profile.
     rc3_export_contract_enabled: bool = False
-
-    # Workflow contract (audit P0.3, intent rc3-approvals-skip-their-own-checks): script and
-    # direction approvals are applied by the server, refused while check errors remain unless every
-    # one may be overridden and the PD gives a reason; the stage that consumes an approval re-checks
-    # it; an edit is refused only when it adds an error; a disallowed voice-over and an out-of-scope
-    # acting note are repaired before the checks. Default OFF (stricter approval); ON in rc3.v1.
-    rc3_workflow_contract_enabled: bool = False
 
     # Durable job runtime (audit P0.2, intent rc3-a-lost-worker-loses-the-job): RC3 jobs hold a
     # refreshed lease; the reaper (every rc3_reaper_interval_seconds) re-enqueues expired leases and due
@@ -351,14 +374,27 @@ class Settings(BaseSettings):
     rc3_identity_assets_enabled: bool = False
     # Step 3 M0 (S3-001; intent/rc3-step3-foundation/activation-register.md): the Step 3 foundation switch. With it
     # on, the sheets step marks a character card whose description states no look (S3-004 a), suggests that the
-    # glossary's versions of one person may be one person (S3-005, only with identity assets on), and a direction's
-    # sheet check also compares the image address the direction pinned (S3-007). It changes no request sent to a
-    # model. Default OFF; in no quality profile.
+    # glossary's versions of one person may be one person (S3-005, only with identity assets on), and the server logs
+    # (shadow, S3-007) when a direction's pinned image is no longer on its sheet, refusing nothing for it. It changes
+    # no request sent to a model. Default OFF; in no quality profile.
     rc3_step3_foundation_enabled: bool = False
-    # Step 3 M0 (S3-004 b): the character sheet prompt leaves out the description's personality and scene-moment
-    # clauses. It changes the sheet image request, so it stays off until a paid check (PV-1) is authorized and
-    # passes. Read only together with ``rc3_step3_foundation_enabled``. Default OFF; in no quality profile.
+    # Step 3 M0 (S3-007 SW-1, owner decision O-10): sheet image pinning enforcement. Counts only together with
+    # ``rc3_step3_foundation_enabled``. With both on, a new direction is marked ``sheetPinImage`` (O-8, forward only)
+    # and a marked direction whose pinned image is no longer on its sheet is refused (``sheets_changed``) on every
+    # route that checks the sheets. Directions made before (unmarked) are never refused for their image. Default OFF;
+    # in no quality profile.
+    rc3_step3_sheet_pin_enforcement_enabled: bool = False
+    # Step 3 M0 (S3-004 b): the sheets step suggests the personality and scene-moment clauses of a character's story
+    # description for the producer to leave out (owner decision O-11): the sheet image request changes only when the
+    # producer accepts, as their own edit of the description. Read only together with ``rc3_step3_foundation_enabled``.
+    # Default OFF; in no quality profile.
     rc3_step3_sheet_prompt_guard_enabled: bool = False
+    # Step 3 M1 (U3; docs/audit/m1-identity-foundation/M1_U3_BINDING_WRITER_PLAN_2026-11-26.md): the binding writer.
+    # With it on, the script worker binds each new run to the original text it was tagged from, once, before any model
+    # call, and keeps the result in the run's ``textBinding/v1`` sub-document (never the run document). Fail-open, within
+    # 20 seconds. It changes no request sent to a model. Default OFF; in no quality profile and no environment default
+    # (owner decision 3, 2026-11-26).
+    rc3_source_binding_enabled: bool = False
     # Audit P1.4 (RC-04, VIS-02/15/16): place sets. A camera-independent place record (elements by
     # wall, no positions), plates picked by the wall the camera faces, the SET block and rule in
     # place of KEEP_THE_PLACE and position-bearing cards, a previous-shot note that does not copy the
@@ -445,7 +481,7 @@ class Settings(BaseSettings):
     # WORKER_STARTUP, before it fetches a task, and refuses to start if the registry is not exactly those
     # readers (app/workers/worker_startup.py). Off: nothing is registered or imported, and a stamped graph
     # still fails closed. Nothing in production stamps a graph yet. Worker processes only: the API never
-    # runs it. In no quality profile.
+    # runs it. In no quality profile. Step 4's blocking plan does not need it (``rc3_blocking._engine``).
     rc3_state_v2_readers_enabled: bool = False
     # RC4 E1 P1b (D5 (c); owner decisions P1b-Q1 to Q5): the production door fix. Each scene staged on the v1 path
     # (gate off, or constrained without v4) is stamped ``{"doorModel": "v2"}`` before it is checked, and for a graph
@@ -501,21 +537,10 @@ class Settings(BaseSettings):
     # Default OFF: the PD reruns the stage, as decided in #982.
     rc3_review_override_enabled: bool = False
 
-    # RC3 one framing per shot (batch 1, intent rc3-shots-cut-inside-a-clip): direction (03) gets
-    # Mithril's one-framing block, the clip prompt asks for one continuous shot, and shots that
-    # still describe a cut are listed on the direction (warn-only). Default OFF.
-    rc3_one_framing_enabled: bool = False
-
     # RC3 neighbour states for prompt 06 (batch 2, intent rc3-clips-ignore-the-shot-before): the
     # video request gets each job's previous and next shot states and a block telling it to start
     # where the previous shot ended. Default OFF: 06 gets one context with null neighbours, as now.
     rc3_neighbour_context_enabled: bool = False
-
-    # RC3 shot budget (batch 2, intent rc3-shot-count-ignores-target-duration): 03 is asked for
-    # about target / 5 shots (within 15 %), the direction records its count against that budget,
-    # clips may be any whole 4-10 s, and the plan warns OVER_TARGET above target + 15 %. Default
-    # OFF: no budget, the 5/8/10 grid, no warning.
-    rc3_shot_budget_enabled: bool = False
 
     # RC3 first-frame mode (batch 2, intent rc3-clip-opening-frame-is-only-a-hint): the approved
     # storyboard frame is sent as Seedance's first frame (no sheets; that mode cannot carry them)
@@ -774,9 +799,7 @@ class Settings(BaseSettings):
         Path(__file__).parent / "assets" / "fonts" / "NotoSansKR-Variable.ttf"
     )
 
-    # RC3 music bed (#1044 D1/D5): the PD opts in on the final cut step. Default OFF: no
-    # `rc3_music` job is accepted and a cut request carrying music is cut without it.
-    rc3_music_enabled: bool = False
+    # RC3 music bed (#1044 D1/D5): the PD opts in on the final cut step.
     # ElevenLabs Music API price per minute (read 2026-11-20), booked per generated track.
     elevenlabs_music_cost_per_min: float = 0.15
 
@@ -809,16 +832,22 @@ class Settings(BaseSettings):
 
     # Lip-synced dialogue (#1009). Seedance renders the line into the prompt + reference audio
     # so the mouth moves to our words; the shipped audio is eleven_v3 warped onto that clip's
-    # word timing. Two deploy-wide switches, both default OFF: WebnovelTrailer
-    # (video_generation.py) and RC3 (rc3_clip_generation.py, its own switch for the #979 A/B).
+    # word timing. This switch is WebnovelTrailer's (video_generation.py), default OFF. RC3 (rc3_clip_generation.py)
+    # always lip-syncs, with #1041's native audio on top, since intent/1080-rc3-switches-are-too-many-to-set.
     # Thresholds are starting values, tuned on the sandbox validation set (plan step 12).
     dialogue_lipsync_enabled: bool = False
-    rc3_dialogue_lipsync_enabled: bool = False
-    # #1041: Seedance makes the clip's dialogue and effects itself; ships when STT hears exactly
-    # the script's lines. Acts only with rc3_dialogue_lipsync_enabled also on.
-    rc3_native_audio_enabled: bool = False
-    # #1037: find written lines in the RC3 script, carry them to shots (default OFF).
-    rc3_scene_text_enabled: bool = False
+    # Merge of integration/rc4-redesign into sandbox (owner decision 2026-11-24): sandbox's #1027 per-shot currency,
+    # off by default so integration/rc4-redesign's rules hold. On: new directions, storyboards and plans pin per-shot
+    # text (``shotBeats``, ``shotDirections``, ``shotContexts``), new frames and clips record ``inputReferences`` and
+    # ``spokenLine``, frames and clips read sheet images live, and current frames and clips of earlier storyboards and
+    # plans are copied instead of drawn again. Off: none of that is written or done. A document already written with
+    # #1027 pins is still read the #1027 way (forward only).
+    rc3_per_shot_currency_enabled: bool = False
+    # Merge of integration/rc4-redesign into sandbox (owner decision 2026-11-24): sandbox's #1030 dialogue path (v2
+    # reads sped up to at most 1.15x, several speakers muxed, the plan step measures every line), off by default so
+    # integration/rc4-redesign's path holds everywhere (owner decision R1: the line's own eleven_v3 take, never a v2
+    # read). On, the #1030 path runs unless an RC4 audio switch is on (``rc3_lipsync.rc4_audio``).
+    rc3_dialogue_1030_enabled: bool = False
     lipsync_max_regenerations: int = 2      # 3 Seedance renders at most
     lipsync_stretch_min: float = 0.70
     lipsync_stretch_max: float = 1.35
@@ -1117,6 +1146,29 @@ class Settings(BaseSettings):
     # project + VM). Default OFF so nothing it gates can reach prod by accident.
     character_consistency_enabled: bool = False
 
+    # Step 3 Stream G wave 1 (M1-9, S3-201): the character page on the Step 3 records, and its routes
+    # (``app/api/routes/rc3_step3_records.py``). Counts only together with ``rc3_step3_foundation_enabled``. With both on,
+    # the sheets step shows one card per person with each look fact by its origin, and the PD can type a value or accept
+    # a suggestion (a change of the record, in the PD's name). It changes no image, clip or video request and calls no
+    # model. Default OFF; in no quality profile.
+    rc3_step3_records_enabled: bool = False
+    # Question C (opt-in per existing project, D6): the projects whose Step 3 records the routes read and change, comma
+    # separated. Server configuration only; the frozen evidence project is refused whatever is listed. Default: none.
+    rc3_step3_records_projects_csv: str = ""
+    # K-2 / the D6 approver rule (b): who may change a Step 3 record from the page, comma separated user IDs. Server
+    # configuration only, never a browser-writable document; before design A it holds only the owner's user ID. Store
+    # Phase 5 (A-08) owns the approver allowlist for approving; this one gates the page's changes until it lands.
+    # Default: nobody.
+    rc3_step3_records_writers_csv: str = ""
+
+    @property
+    def rc3_step3_records_projects(self) -> frozenset[str]:
+        return frozenset(x.strip() for x in self.rc3_step3_records_projects_csv.split(",") if x.strip())
+
+    @property
+    def rc3_step3_records_writers(self) -> frozenset[str]:
+        return frozenset(x.strip() for x in self.rc3_step3_records_writers_csv.split(",") if x.strip())
+
     @property
     def heldout_project_ids(self) -> frozenset[str]:
         return frozenset(x.strip() for x in self.heldout_project_ids_csv.split(",") if x.strip())
@@ -1130,6 +1182,89 @@ class Settings(BaseSettings):
         if self.cloudfront_domain:
             return f"https://{self.cloudfront_domain}"
         return ""
+
+    # --- Stream C · render hand-off (master plan 2026-11-27 §2, §3). Append-only; every switch off by default, and
+    # off sends byte-identical requests (request snapshots in tests/test_rc4_render_*). ---------------------------
+    # C-01 (S3-208 part, PC-12): a character whose face the source never shows (the identity record's face_hidden
+    # constraint) gets no facial expression in the PERFORMANCE block of keyframes and clips, and neither visual check
+    # asks about one.
+    rc4_hidden_face_rules_enabled: bool = False
+    # C-02: the reference-roles legend (#967, image_reference_roles v5) for RC3 keyframes only, through the request's
+    # own opt-in (reference_roles_always). Fixes neighbour redraws, whose neighbour frames were sent under the "draw
+    # every named reference exactly" header. Bible views, zone views and Pipeline A frames never read it; the global
+    # IMAGE_REFERENCE_ROLES_ENABLED is unchanged.
+    rc4_rc3_reference_roles_enabled: bool = False
+    # C-03 (S3-409, owner decision D3): a clip is sent the references its keyframe was actually drawn with, read from
+    # the frame document's `references`: the shot's own assets first and never trimmed (their face crops never dropped
+    # to make room), then the keyframe's other assets, each with the keyframe's picture. A new switch: the declined
+    # rc3_frame_refs_in_clip_enabled (R-5) stays off and is not read; its storyboard-text source is never used.
+    rc4_clip_keyframe_refs_enabled: bool = False
+    # C-04 (contract K-5, Feature 2 step 4): one rc3.request_record.v1 per distinct keyframe or clip request sent to the
+    # image or video model (job, kind, model, digest of the sent text, references with role and version, package
+    # version, switches, a server-assigned clientId), in projects/{id}/rc3RequestRecords. Written just before the call,
+    # fail-open: a record that cannot be written never stops or changes the request.
+    rc4_request_record_enabled: bool = False
+    # C-08 (D9, the 06 part): the video-instruction step (06) is shown each shot's approved keyframe (the frame doc's
+    # approved image, scaled down) as a reference, with a payload input naming them. Gemini runs only; with another
+    # provider 06 runs unchanged. Not first-frame mode: clips are still rendered from their references. The blocks
+    # half of D9 waits for SC-2.
+    rc4_video_request_keyframes_enabled: bool = False
+    # C-05 (S3-309, S3-305; decision CD-36, option A): with rc3_place_sets_enabled and rc3_room_rules_enabled also on, a
+    # keyframe's SET block comes from the approved room of its background (contract K-4), wall by wall: the objects of
+    # the wall the camera faces, of each side wall and (by name) behind the camera, with their looks, thirds, mounts and
+    # count constraints; and its clip is sent the same block (W-3). The room is found through one resolver seam
+    # (app/services/rc3_approved_rooms.room_key_for), which asks Stream B's K-4b only for a project on
+    # rc4_room_records_projects (never the frozen one). K-4b answers None today (no record states the Bible's walls,
+    # K4B-Q1), so the requests stay byte-identical. A room not approved, or whose walls do not follow the Background
+    # Bible's, keeps today's text.
+    rc4_approved_room_text_enabled: bool = False
+    # C-07 (S3-407A, M7): each keyframe and clip records which views, crops and sheets it was sent and which Step 3
+    # record versions it was drawn from (renderPins, from the Step 3 package, K-3 / A-19, read only through its entry
+    # point and only for a project its gate lets in: rc3_step3_records_enabled with the foundation
+    # switch, the opt-in list, never the frozen project). A clip checks its keyframe's pins against the sheets, views,
+    # crops and records as they are now and records what changed since (renderPins.keyframe): reported, never
+    # redrawn. No request changes; off, nothing is read or written.
+    rc4_render_pins_enabled: bool = False
+
+    # --- Stream F1 · CEO Feature 1, adaptation fidelity (master plan 2026-11-27 §2, §3). Append-only; every switch off
+    # by default, and off leaves the stored data byte-identical (snapshot in tests/test_rc3_adaptation_rules.py). ------
+    # F1-02 (1b, the deterministic layer): with rc3_source_checks_enabled also on, the source checks add the coverage per
+    # target length and knowledge-timeline findings of app/core/rc3_adaptation_rules.py and an `adaptation` record to
+    # the run's `sourceChecks`. Warn-only (D12): never in checkErrors, never blocks approval or Direction, no model or
+    # provider call, no prompt change. The Step 2 page has no wording for the new codes yet and lists none of them.
+    rc4_adaptation_rules_enabled: bool = False
+    # --- Stream B · environments (master plan 2026-11-27 §2, §3). Append-only; every switch off by default, and off
+    # sends byte-identical requests (tests/test_rc3_bible_room_switch.py and the switch matrix). ---------------------
+    # B-01 / B-02 (S3-301, S3-304): approved place profiles. With it on, the room-record store
+    # (``app/services/rc3_bible_room_store.py``) creates, changes, approves and reads the new room records
+    # (``rc4.room_record.v1``, ``{projects/p}/roomRecords``) and plans imports of existing rooms as a dry run. It changes
+    # no request sent to a model and writes no existing Background Bible document. Default OFF; in no quality profile.
+    rc4_room_records_enabled: bool = False
+    # B-03 (S3-302): the projects whose room page reads and writes room records (Question C, the owner's opt-in), as
+    # comma-separated project IDs. Empty (the default): none. The frozen evidence project is refused whatever it says.
+    rc4_room_records_projects: str = ""
+
+    # --- Stream A (M1 Store phases 3-5: A-06, A-07, A-08). Append-only block. ------------------------------------------
+    # The approver allowlist (D6, approver rule (b)): the user IDs whose ``owner:<uid>`` requests may approve, discard and
+    # confirm Step 3 canon, and the only people the store writes for at all (machine-write review (a), condition 3).
+    # Comma-separated. Server configuration, never a browser-writable document. Empty (the default): nobody, so nothing
+    # is approved. Before design A it holds only the owner's user ID. Read only through ``app.core.rc3_step3_approvers``.
+    rc3_step3_approver_uids: str = ""
+    # AR-b: the server secret of the non-secret session reference (a keyed hash of the session ID) that every approval,
+    # discard and confirmation records, and its key ID, stored with each reference so a rotation keeps correlation.
+    # Empty (the default): no reference can be made.
+    rc3_step3_session_ref_key: str = ""
+    rc3_step3_session_ref_key_id: str = "k1"
+
+    # --- Stream E · planning and scenes (master plan 2026-11-27 §2, §3). Append-only; every switch off by default, and
+    # off sends byte-identical Direction requests (snapshot in tests/test_rc4_direction_source_off.py). ---------------
+    # E-02 (roadmap SC-1, decision D9, the 03 part): Direction (03) is also sent the source paragraphs its scenes cite
+    # (scene and beat source_refs), once each, in story order, each with its ID, within a size budget
+    # (app/core/rc3_direction_source.py), plus a system block saying the script stays the reference. The direction doc
+    # records what was sent (`sourceParagraphs`). A scene that cites nothing gets nothing; with no known citation, or a
+    # source that cannot be read or no longer matches the run, the request is the one sent with the switch off. The
+    # editor pass and the video-instruction step (06) are not changed.
+    rc4_direction_source_paragraphs_enabled: bool = False
 
 
 @lru_cache

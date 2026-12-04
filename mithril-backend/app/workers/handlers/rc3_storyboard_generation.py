@@ -39,10 +39,8 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 
-def _scene_texts(cfg: Any, run: dict[str, Any], direction_doc: dict[str, Any]) -> dict[str, dict[str, str]] | None:
-    """#1037 D9: each shot's on-screen texts now; ``None`` (no comparison) with the gate off."""
-    if not cfg.rc3_scene_text_enabled:
-        return None
+def _scene_texts(run: dict[str, Any], direction_doc: dict[str, Any]) -> dict[str, dict[str, str]]:
+    """#1037 D9: each shot's on-screen texts now."""
     return rc3_scene_text.texts_by_shot(
         direction_doc.get("direction") or {}, run.get("sceneText"), run.get("script"), run.get("sourceItemRefs")
     )
@@ -250,8 +248,12 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                 "checkErrors": check_errors,
                 "checkDetails": check_details,
                 "storyboardDigest": rc3_storyboard.storyboard_digest(storyboard),
-                # #1027 S4: the direction text each frame read; a later shot edit shows as a note.
-                "shotDirections": rc3_storyboard.shot_directions(direction_doc["direction"]),
+                # #1027 S4: the direction text each frame read; a later shot edit shows as a note. Only with #1027 on.
+                **(
+                    {"shotDirections": rc3_storyboard.shot_directions(direction_doc["direction"])}
+                    if settings.rc3_per_shot_currency_enabled
+                    else {}
+                ),
             }
         )
 
@@ -262,7 +264,7 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             # #1027 S14: an approved frame whose inputs are byte-identical is copied, not redrawn. Not with
             # sequential keyframes (RC4 batch 3): a later shot is queued only when the one before it is drawn,
             # so a carried shot would leave its successors waiting.
-            if not settings.rc3_sequential_keyframes_enabled:
+            if settings.rc3_per_shot_currency_enabled and not settings.rc3_sequential_keyframes_enabled:
                 try:
                     carried = await carry_frames(
                         runs,
@@ -276,7 +278,7 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                             "storyboardDigest": rc3_storyboard.storyboard_digest(storyboard),
                         },
                         await live_asset_sources(runs, project_id, direction_doc),
-                        scene_texts=_scene_texts(settings, run, direction_doc),
+                        scene_texts=_scene_texts(run, direction_doc),
                     )
                 except Exception:
                     logger.warning(f"[RC3-STORYBOARD] {job_id} carry-over failed", exc_info=True)

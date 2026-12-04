@@ -12,6 +12,9 @@ from app.services import credits as credits_module
 from app.services.voice_design import Design, Preview
 from app.workers.handlers import rc3_lipsync, rc3_voices
 
+# Phase 0 P0-4f: these tests reach past the story-world and Voice Bible routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_world_access_allowed")
+
 AT = "2026-11-14T00:00:00+00:00"
 USER = SimpleNamespace(uid="u1", name="PD Kim", email=None)
 

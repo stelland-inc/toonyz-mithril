@@ -10,11 +10,14 @@ def new_frame(shot, **kw):
 
 
 def old_frame(shot, **kw):
-    return {
+    doc = {
         "shotId": shot, "status": "done", "prompt": f"p-{shot}", "references": REF, "stylePrompt": "ink",
         "aspectRatio": "16:9", "imageKey": f"{shot}.png", "approval": {"imageKey": f"{shot}.png"},
         "costUsd": 0.04, "jobId": "j", "order": 9, **kw,
     }
+    # Merge of integration/rc4-redesign: a #1027 frame records what carry compares in ``inputReferences``.
+    doc.setdefault("inputReferences", doc["references"])
+    return doc
 
 
 def cand(sid, order, frames):
@@ -68,11 +71,14 @@ def new_shot(shot, **kw):
 
 
 def old_clip(shot, **kw):
-    return {
+    doc = {
         "shotId": shot, "status": "done", "videoKey": "v.mp4", "providerPrompt": "pp", "durationSec": 6,
         "references": REF, "spokenLine": None, "aspectRatio": "16:9", "frameImageKey": "k",
         "jobId": "j", "costUsd": 1.0, "order": 5, "jobKey": "OLD", **kw,
     }
+    # Merge of integration/rc4-redesign: a #1027 clip records what carry compares in ``inputReferences``.
+    doc.setdefault("inputReferences", doc["references"])
+    return doc
 
 
 def test_identical_clip_carries_and_takes_the_new_job_key():

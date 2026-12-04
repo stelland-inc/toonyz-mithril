@@ -249,7 +249,7 @@ def env(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_done_writes_clip_fields_cost_and_exact_silent_submit(env):
+async def test_done_writes_clip_fields_cost_and_exact_submit(env):
     result = await handler.process_rc3_clip("clip-SH1")
 
     assert result["status"] == "completed"
@@ -259,7 +259,8 @@ async def test_done_writes_clip_fields_cost_and_exact_silent_submit(env):
     assert clip["startImage"] == {"imageKey": "k-SH1", "imageUrl": "https://cdn/SH1.png"}
     assert [r["assetId"] for r in clip["references"]] == ["CHAR:P1", "BG:L1"]
     assert clip["frameImageKey"] == "k-SH1" and clip["storyboardDigest"] == "sd"
-    assert clip["generateAudio"] is False and clip["seedanceTaskId"] == "task-1"
+    # Native audio is always on (intent/1080-rc3-switches-are-too-many-to-set): Seedance makes the clip's sound.
+    assert clip["generateAudio"] is True and clip["seedanceTaskId"] == "task-1"
     assert clip["videoKey"] == f"{PREFIX}/SH1/clip-SH1.mp4"
     assert clip["videoUrl"] == "https://cdn/" + clip["videoKey"]
     assert clip["totalTokens"] == 1_000_000 and clip["costUsd"] > 0
@@ -267,7 +268,7 @@ async def test_done_writes_clip_fields_cost_and_exact_silent_submit(env):
 
     request, key = FakeSeedance.instances[0].submits[0]
     assert key == "ark"
-    assert request.generate_audio is False
+    assert request.generate_audio is True
     assert request.reference_audio_url is None and request.send_reference_audio is False
     assert request.model_override is None
     assert request.image_url == "https://cdn/SH1.png"
@@ -276,12 +277,14 @@ async def test_done_writes_clip_fields_cost_and_exact_silent_submit(env):
         "Image 1 is the opening frame.\n"
         "Image 2: Elisa (character sheet).\n"
         "Image 3: Alley (background).\n\n"
-        "Prompt SH1."
+        "Prompt SH1.\n"
+        "One continuous shot from a single camera: no cuts, no scene changes.; Sound: natural sound effects and ambience of "
+        "the scene; no music; no speech."
     )
     assert clip["sentPrompt"] == request.prompt and clip["imageBinding"] is True
     assert [(r["n"], r["role"]) for r in clip["imageRoster"]] == [(1, "start"), (2, "sheet"), (3, "sheet")]
     assert clip["unboundTags"] == []
-    assert env.json[f"{PREFIX}/SH1/clip-SH1.json"]["submit"]["generate_audio"] is False
+    assert env.json[f"{PREFIX}/SH1/clip-SH1.json"]["submit"]["generate_audio"] is True
     assert env.queue.statuses[-1] == JobStatus.COMPLETED
 
 
@@ -415,7 +418,7 @@ async def test_redo_after_a_prompt_edit_sends_and_records_the_edited_prompt(env)
     await handler.process_rc3_clip("clip-SH1")
 
     request, _ = FakeSeedance.instances[0].submits[0]
-    assert request.prompt.endswith("\n\nEdited prompt.")
+    assert "\n\nEdited prompt.\n" in request.prompt
     assert env.runs.clips["SH1"]["providerPrompt"] == "Edited prompt."
     assert env.runs.clips["SH1"]["sentPrompt"] == request.prompt
     assert env.runs.clips["SH1"]["status"] == "done"
@@ -529,7 +532,7 @@ async def test_failure_still_starts_the_next_shot_when_chained(env):
 
     assert result["status"] == "failed"
     clip = env.runs.clips["SH1"]
-    assert clip["status"] == "failed" and clip["error"]["message"] == "moderation"
+    assert clip["status"] == "failed" and clip["error"]["message"] == "Native audio produced no clip (moderation)"
     assert [r.shot_id for r in env.queue.created] == ["SH2"]
     assert env.queue.created[0].chain is True
     assert env.enqueued == ["clip-SH2"]
@@ -580,7 +583,7 @@ async def test_poll_timeout_fails_the_clip(env):
     result = await handler.process_rc3_clip("clip-SH1")
 
     assert result["status"] == "failed"
-    assert env.runs.clips["SH1"]["error"]["message"] == "Polling timed out"
+    assert env.runs.clips["SH1"]["error"]["message"].endswith("(Polling timed out)")
     assert env.runs.clips["SH1"].get("videoKey") is None
 
 
@@ -719,7 +722,7 @@ async def test_tags_in_the_prompt_are_rewritten_and_provider_prompt_is_kept(env)
     await handler.process_rc3_clip("clip-SH1")
 
     request, _ = FakeSeedance.instances[0].submits[0]
-    assert request.prompt.endswith("(Image 2) walks past in (Image 3).")
+    assert "(Image 2) walks past in (Image 3).\n" in request.prompt
     clip = env.runs.clips["SH1"]
     assert clip["providerPrompt"] == text
     assert clip["unboundTags"] == ["ITEM:I_GONE"]
@@ -769,6 +772,7 @@ async def test_clip_check_is_not_flagged_for_an_english_prompt_with_roster_names
 
 
 @pytest.mark.asyncio
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
 async def test_clip_uses_a_redrawn_sheet_without_a_new_direction(env):
     env.runs.direction = {
         "scriptDigest": "d0",
@@ -802,14 +806,15 @@ async def test_clip_uses_a_redrawn_sheet_without_a_new_direction(env):
 
 
 @pytest.mark.asyncio
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
 async def test_clip_records_a_null_spoken_line_when_the_shot_is_silent(env):
     await handler.process_rc3_clip("clip-SH1")
     assert env.runs.clips["SH1"]["spokenLine"] is None
 
 
 @pytest.mark.asyncio
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
 async def test_clip_records_the_shots_spoken_line(env, monkeypatch):
-    monkeypatch.setattr(handler.settings, "rc3_dialogue_lipsync_enabled", False)
     env.runs.run = {
         "views": {"scriptDigest": "d0"},
         "script": {
@@ -895,7 +900,6 @@ async def test_another_shots_prompt_edited_mid_render_does_not_matter(env):
 @pytest.mark.asyncio
 async def test_the_clips_own_line_edited_mid_render_fails_it(env, monkeypatch):
     _per_shot(env)
-    monkeypatch.setattr(handler.settings, "rc3_dialogue_lipsync_enabled", False)
     script = {"scenes": [{"beats": [
         {"beat_id": "B1", "kind": "dialogue", "actor_refs": ["C_A"], "text": "Hello."}
     ]}]}
@@ -922,32 +926,14 @@ SCENE_SCRIPT = {"scenes": [{"scene_id": "S1", "beats": [{"beat_id": "B1", "actor
 SCENE_ENTRIES = [{"id": "ST1", "beatId": "B1", "itemId": "I_NOTE", "text": "가자", "source": "auto"}]
 
 
-def _with_scene_text(env, monkeypatch, enabled=True):
+def _with_scene_text(env, monkeypatch):
     env.runs.run.update({"script": SCENE_SCRIPT, "sceneText": SCENE_ENTRIES})
     env.runs.direction["direction"] = {"shots": [{"shot_id": "SH1", "primary_beat_ids": ["B1"]}]}
-    monkeypatch.setattr(handler.settings, "rc3_scene_text_enabled", enabled)
 
     async def fake_cards(project_id, texts):
         return [{"itemId": i, "text": t, "imageRef": "https://cdn/card.png"} for i, t in texts.items()]
 
     monkeypatch.setattr(handler, "upload_scene_cards", fake_cards)
-
-
-@pytest.mark.asyncio
-async def test_gate_off_clip_request_is_byte_identical_even_for_a_text_shot(env, monkeypatch):
-    _with_scene_text(env, monkeypatch, enabled=False)
-
-    await handler.process_rc3_clip("clip-SH1")
-
-    request, _ = FakeSeedance.instances[0].submits[0]
-    assert request.reference_image_urls == ["https://cdn/p1.png", "https://cdn/l1.png"]
-    assert request.prompt == (
-        "Image 1 is the opening frame.\n"
-        "Image 2: Elisa (character sheet).\n"
-        "Image 3: Alley (background).\n\n"
-        "Prompt SH1."
-    )
-    assert not {"sceneText", "sceneTextRefs", "sceneTextNoRoom"} & set(env.runs.clips["SH1"])
 
 
 @pytest.mark.asyncio
@@ -963,7 +949,9 @@ async def test_gate_on_text_shot_sends_card_after_the_sheets_with_the_roster_lin
         "Image 2: Elisa (character sheet).\n"
         "Image 3: Alley (background).\n"
         "Image 4: the words written on the item. Show exactly '가자' on it; add no other writing.\n\n"
-        "Prompt SH1."
+        "Prompt SH1.\n"
+        "One continuous shot from a single camera: no cuts, no scene changes.; Sound: natural sound effects and ambience of "
+        "the scene; no music; no speech."
     )
     clip = env.runs.clips["SH1"]
     assert clip["sceneText"] == {"I_NOTE": "가자"} and clip["sceneTextNoRoom"] is False
@@ -1050,12 +1038,3 @@ async def test_no_text_shot_makes_no_check_call_and_stores_no_check(env, monkeyp
     assert calls == [] and "sceneTextCheck" not in env.runs.clips["SH1"]
 
 
-@pytest.mark.asyncio
-async def test_gate_off_makes_no_check_call_even_for_a_text_shot(env, monkeypatch):
-    _with_scene_text(env, monkeypatch, enabled=False)
-    calls = []
-    monkeypatch.setattr(handler.rc3_scene_text_check, "check_clip", _fake_check(env, calls, {}))
-
-    await handler.process_rc3_clip("clip-SH1")
-
-    assert calls == [] and "sceneTextCheck" not in env.runs.clips["SH1"]

@@ -31,7 +31,7 @@ import {
 import { buildBgImagePrompt } from '../../Studio/hooks/useGuidedPropBgDesign';
 import { variantAnchor, type Rc3IdentityList } from '@/lib/rc3/rc3Identity';
 import type { IdConverterEntity } from '../../services/firestore/types';
-import { rc3CharacterSourceText, rc3PropSheetPrompt } from './sheetPrompt';
+import { rc3CharacterSourceText, rc3LookSuggestion, rc3PropSheetPrompt } from './sheetPrompt';
 import { buildRc3SheetRows, type Rc3SheetRow } from './sheets';
 
 const FIX = path.join(process.cwd(), 'mithril-backend/tests/fixtures');
@@ -180,35 +180,49 @@ describe('S3-008: Step 3 requests with the Step 3 switch off', () => {
   });
 });
 
-describe('S3-004 b: the sheet prompt guard, switched on locally only (never sent)', () => {
+describe('S3-004b CP4.2 (owner decision O-11): the prompt guard on only suggests; the request changes only on Accept', () => {
   const on = built(true);
-  const base = { style: recorded.style, genre: recorded.genre, identityAssets: false, leaveOutNonLook: true };
+  const base = { style: recorded.style, genre: recorded.genre, identityAssets: false };
   const card = (id: string) => cardRow(recorded.cards.find((c: { id: string }) => c.id === id));
-  // The cards of 2026-11-20 carry the glossary's own text, so the guard reads them.
-  const prompt = (row: Rc3SheetRow) => stepPrompt(row, false, { ...base, sourceDescription: row.description });
+  // The cards of 2026-11-20 carry the glossary's own text, so the guard reads them. A suggestion needs a sheet entry.
+  const suggestionOf = (row: Rc3SheetRow, faceHidden = false) =>
+    rc3LookSuggestion({ ...row, docId: 'doc' }, { guardOn: true, sourceDescription: row.description, faceHidden });
 
-  it('leaves the personality out of the recorded adult Narin prompt', () => {
-    const narin = prompt(card('C_NARIN_PRESENT'));
-    expect(narin).not.toContain('성실하고 무사안일주의 성격');
-    expect(narin).not.toContain('성격');
-    expect(narin).toContain('20대 초반, 평범한 대학생. Modern. Style: 2D 한국 웹툰풍');
+  it('builds every one of the 334 golden requests byte-identical with the guard on', () => {
+    const changed = Object.keys(golden).filter((name) => sha(on[name]).sha256 !== golden[name].sha256);
+    expect(changed).toEqual([]);
   });
 
-  it('leaves whole scene clauses out of the recorded child prompts, and never rewrites inside a clause', () => {
-    const boy = prompt(card('C_EUNHO_CHILD'));
-    expect(boy).not.toContain('꿈속의 모습');
-    expect(boy).not.toContain('얼굴이 보이지 않음');
-    expect(boy).toContain('어린 남자아이. Modern.');
-    // "꿈속의 어린 나린" names her: the clause stays whole (fix pass 2: no clause is shortened).
-    const girl = prompt(card('C_NARIN_CHILD'));
-    expect(girl).toContain('8살, 꿈속의 어린 나린, 엉망진창 원피스. Modern.');
+  it('suggests the personality of the recorded adult Narin, and her prompt keeps it until the PD accepts', () => {
+    const narin = card('C_NARIN_PRESENT');
+    expect(suggestionOf(narin)).toEqual({
+      parts: [{ part: '성실하고 무사안일주의 성격', reason: 'personality', kept: null }],
+      text: '20대 초반, 평범한 대학생',
+      from: narin.description,
+    });
+    expect(stepPrompt(narin, false, base)).toContain('성실하고 무사안일주의 성격');
+    // Accepted: the description is the PD's own edit now, and only it changes in the prompt.
+    const accepted = { ...narin, description: suggestionOf(narin)!.text };
+    expect(stepPrompt(accepted, false, base)).toContain('20대 초반, 평범한 대학생. Modern. Style: 2D 한국 웹툰풍');
+    expect(rc3LookSuggestion({ ...accepted, docId: 'doc' }, { guardOn: true, sourceDescription: narin.description })).toBeNull();
   });
 
-  // Fix pass 2: the whole prompt, not only the guard's output. Each case of the guard's expected answers
-  // (rc3_step3_guard_expected.json, written from its rules) goes into a real character sheet prompt, guard on and off.
+  it('suggests nothing for the recorded child Eunho, his hidden face confirmed or not, and never shortens a clause', () => {
+    const boy = card('C_EUNHO_CHILD');
+    expect(boy.description).toBe('어린 남자아이, 꿈속의 모습, 얼굴이 보이지 않음');
+    expect(suggestionOf(boy)).toBeNull();
+    // OD-1 (owner, 2026-11-24): the dream setting after "어린 남자아이" may govern it, so it stays, and H1 keeps the
+    // rule after the kept setting. Before OD-1 the confirmed case suggested both (leaving "어린 남자아이").
+    expect(suggestionOf(boy, true)).toBeNull();
+    // "꿈속의 어린 나린" names her: the clause stays whole, and the setting in it keeps what follows (H1).
+    expect(suggestionOf(card('C_NARIN_CHILD'), true)).toBeNull();
+  });
+
+  // Fix pass 2, kept for CP4.2: the whole prompt, not only the guard's output. Each case of the guard's expected
+  // answers (rc3_step3_guard_expected.json) goes into a real character sheet prompt, guard on, before and after Accept.
   const guardCases = (
     JSON.parse(fs.readFileSync(path.join(FIX, 'rc3_step3_guard_expected.json'), 'utf8')) as {
-      cases: Array<{ input: string; output: string; why: string }>;
+      cases: Array<{ input: string; output: string; why: string; faceHidden?: boolean }>;
     }
     // A card's description is always trimmed (sheets.ts `text`), so only trimmed inputs can reach a prompt.
   ).cases.filter((c) => c.input.trim() !== '' && c.input === c.input.trim());
@@ -216,34 +230,40 @@ describe('S3-004 b: the sheet prompt guard, switched on locally only (never sent
 
   it.each(guardCases.map((c) => [c.input, c] as const))('whole prompt for %j', (_input, c) => {
     const row = withDescription(c.input);
+    const suggestion = suggestionOf(row, Boolean(c.faceHidden));
+    expect(suggestion?.text ?? c.input, c.why).toBe(c.output);
     for (const identityAssets of [false, true]) {
-      const off = stepPrompt(row, false, { ...base, identityAssets, leaveOutNonLook: false, sourceDescription: c.input });
-      const onPrompt = stepPrompt(row, false, { ...base, identityAssets, sourceDescription: c.input });
-      // The guard changes the description and nothing else in the prompt.
+      const off = stepPrompt(row, false, { ...base, identityAssets });
+      // Before Accept the request is byte-identical, whatever the guard suggests.
+      expect(stepPrompt(row, false, { ...base, identityAssets, leaveOutNonLook: true, sourceDescription: c.input }), c.why).toBe(off);
       expect(off.split(c.input).length - 1, c.why).toBe(1);
-      expect(onPrompt, c.why).toBe(off.replace(c.input, c.output));
+      // After Accept, the saved description changes and nothing else in the prompt (the template's own full stop
+      // after a description that does not end in one aside: "검은 머리." is not followed by a second one).
+      const after = stepPrompt({ ...row, description: c.output }, false, { ...base, identityAssets });
+      const around = (prompt: string, description: string) => prompt.replace(description, '\u0000').replace('\u0000.', '\u0000');
+      expect(after.split(c.output).length - 1, c.why).toBeGreaterThanOrEqual(1);
+      expect(around(after, c.output), c.why).toBe(around(off, c.input));
       // It introduces no doubled full stop or empty sentence.
       for (const mark of ['. .', '..', ', .', ',,', ',.', ';.', ',\n', ' .', ', ,']) {
-        expect(onPrompt.split(mark).length, `${c.why} (${mark})`).toBeLessThanOrEqual(off.split(mark).length);
+        expect(after.split(mark).length, `${c.why} (${mark})`).toBeLessThanOrEqual(off.split(mark).length);
       }
     }
   });
 
-  it('changes nothing for a description that is all look, nor for items, places and Prop Designer', () => {
-    const changed = Object.keys(golden).filter((name) => sha(on[name]).sha256 !== golden[name].sha256);
-    // Only character sheet prompts may change, and only for descriptions with a non-look part.
-    expect(changed.every((name) => name.startsWith('sheetPrompt.') && name.includes('.character.'))).toBe(true);
-    expect(changed.some((name) => name.includes('C_EUNHO_PRESENT') || name.includes('C_BAEK_EUNHO_PRESENT'))).toBe(false);
-    expect(changed.length).toBeGreaterThan(0);
-  });
-
-  it('never filters a description the PD typed or edited: it is sent as written', () => {
-    const typed = { ...card('C_NARIN_PRESENT'), description: '20대 초반, 성실하고 무사안일주의 성격' };
-    const edited = stepPrompt(typed, false, { ...base, sourceDescription: card('C_NARIN_PRESENT').description });
-    expect(edited).toContain('20대 초반, 성실하고 무사안일주의 성격');
-    // A name the glossary does not have: no story text at all, so nothing is filtered.
-    expect(stepPrompt(typed, false, { ...base, sourceDescription: '' })).toContain('성실하고 무사안일주의 성격');
-    expect(stepPrompt(typed, false, { ...base, sourceDescription: null })).toContain('성실하고 무사안일주의 성격');
+  it('never suggests for a description the PD typed or edited, an edited prompt, items or places', () => {
+    // A text the guard would suggest on were it the story's own (20대 남자 leans on nothing): the check is the source.
+    const typed = { ...card('C_NARIN_PRESENT'), description: '20대 남자, 성실하고 무사안일주의 성격' };
+    expect(rc3LookSuggestion({ ...typed, docId: 'doc' }, { guardOn: true, sourceDescription: typed.description })).not.toBeNull();
+    expect(rc3LookSuggestion({ ...typed, docId: 'doc' }, { guardOn: true, sourceDescription: card('C_NARIN_PRESENT').description })).toBeNull();
+    // A name the glossary does not have: no story text at all, so nothing is suggested.
+    expect(rc3LookSuggestion({ ...typed, docId: 'doc' }, { guardOn: true, sourceDescription: '' })).toBeNull();
+    expect(rc3LookSuggestion({ ...typed, docId: 'doc' }, { guardOn: true, sourceDescription: null })).toBeNull();
+    const narin = card('C_NARIN_PRESENT');
+    expect(suggestionOf({ ...narin, promptBasis: narin.description, prompt: 'typed prompt' })).toBeNull();
+    expect(rc3LookSuggestion({ ...narin, docId: 'doc' }, { guardOn: false, sourceDescription: narin.description })).toBeNull();
+    for (const kind of ['item', 'background'] as const) {
+      expect(suggestionOf({ ...narin, kind }), kind).toBeNull();
+    }
   });
 
   it('finds the story text exactly where the sheet cards found their description', () => {

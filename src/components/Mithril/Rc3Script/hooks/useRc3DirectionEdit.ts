@@ -32,11 +32,14 @@ const NETWORK_ERROR = 'network_error';
 export function useRc3DirectionEdit({ projectId, runId, directionId, baseDigest }: UseRc3DirectionEditOptions) {
   const [pending, setPending] = useState(false);
   const [errorCodes, setErrorCodes] = useState<string[]>([]);
+  // The refusal's own code (`check_failed`, `direction_not_editable`, ...); `errorCodes` holds its check codes.
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [errorShotId, setErrorShotId] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
 
   const clearError = useCallback(() => {
     setErrorCodes([]);
+    setErrorCode(null);
     setErrorShotId(null);
     setConflict(false);
   }, []);
@@ -51,6 +54,7 @@ export function useRc3DirectionEdit({ projectId, runId, directionId, baseDigest 
 
       const fail = (code: string, errors: string[], isConflict = false): Rc3DirectionEditResult => {
         setErrorCodes(errors.length > 0 ? errors : [code]);
+        setErrorCode(code);
         setErrorShotId(shotId);
         setConflict(isConflict);
         return { success: false, code, errors };
@@ -94,5 +98,5 @@ export function useRc3DirectionEdit({ projectId, runId, directionId, baseDigest 
   /** Keep one shot as it is and clear its "script beat changed" note (#1027 R5). One `keep` record. */
   const keep = useCallback((shotId: string) => send(shotId, { reset: 'keep' }), [send]);
 
-  return { save, reset, keep, pending, errorCodes, errorShotId, conflict, clearError };
+  return { save, reset, keep, pending, errorCodes, errorCode, errorShotId, conflict, clearError };
 }

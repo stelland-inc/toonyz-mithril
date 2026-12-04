@@ -163,7 +163,10 @@ async def _process(env, replies):
 
 
 @pytest.mark.asyncio
-async def test_ready_writes_plan_checks_brief_overlay_and_generation(env):
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
+async def test_ready_writes_plan_checks_brief_overlay_and_generation(env, dialogue):
+    """Lip-sync is always on: the #1030 path measures the plan's lines (``dialogue`` fakes ElevenLabs)."""
     result = await _process(env, [generation_reply()])
 
     assert result["plan_status"] == "ready"
@@ -253,7 +256,6 @@ async def test_without_the_gate_06_gets_no_neighbour_states_or_block(env, monkey
 
 @pytest.mark.asyncio
 async def test_shot_budget_gate_allows_four_to_ten_seconds_and_warns_over_target(env, monkeypatch):
-    monkeypatch.setattr(handler.settings, "rc3_shot_budget_enabled", True)
     env.runs.run["brief"] = {**env.runs.run["brief"], "target_duration_sec": 4}
 
     await _process(env, [generation_reply()])
@@ -263,18 +265,6 @@ async def test_shot_budget_gate_allows_four_to_ten_seconds_and_warns_over_target
     assert doc["planChecks"] == []
     # The one shot is still longer than 4 s * 1.15.
     assert doc["totalSec"] > 4.6 and doc["planWarnings"] == ["OVER_TARGET"]
-
-
-@pytest.mark.asyncio
-async def test_without_the_shot_budget_gate_the_grid_and_no_warning(env, monkeypatch):
-    monkeypatch.setattr(handler.settings, "rc3_shot_budget_enabled", False)
-    env.runs.run["brief"] = {**env.runs.run["brief"], "target_duration_sec": 4}
-
-    await _process(env, [generation_reply()])
-
-    doc = env.runs.doc
-    assert doc["brief"]["provider_profile"]["request_durations_sec"] == [5, 8, 10]
-    assert doc["planWarnings"] == []
 
 
 @pytest.mark.asyncio
@@ -437,8 +427,6 @@ def dialogue(env, monkeypatch):
 
     async def book(job, characters):
         state.booked.append((job.id, characters))
-
-    monkeypatch.setattr(handler.settings, "rc3_dialogue_lipsync_enabled", True)
     monkeypatch.setattr(handler.settings, "elevenlabs_api_key", "eleven")
     monkeypatch.setattr(rc3_lipsync, "measure", measure)
     monkeypatch.setattr(rc3_lipsync, "speaker_gender", gender)
@@ -448,6 +436,7 @@ def dialogue(env, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_dialogue_shot_that_fits_keeps_its_length_and_records_the_fit(env, dialogue):
     result = await _process(env, [generation_reply()])
 
@@ -460,6 +449,7 @@ async def test_dialogue_shot_that_fits_keeps_its_length_and_records_the_fit(env,
 
 
 @pytest.mark.asyncio
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_long_line_lengthens_the_shot_before_06(env, dialogue):
     dialogue.v3_sec = 6.0  # over 8 s's 5.56 s, within 10 s's 7.04 s
     await _process(env, [generation_reply()])
@@ -472,6 +462,7 @@ async def test_long_line_lengthens_the_shot_before_06(env, dialogue):
 
 
 @pytest.mark.asyncio
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_too_long_fails_before_06_with_each_shot(env, dialogue):
     dialogue.v3_sec = 8.0
     result = await _process(env, [generation_reply()])
@@ -489,6 +480,7 @@ async def test_too_long_fails_before_06_with_each_shot(env, dialogue):
 
 
 @pytest.mark.asyncio
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_missing_elevenlabs_key_fails_before_measuring(env, dialogue, monkeypatch):
     monkeypatch.setattr(handler.settings, "elevenlabs_api_key", "")
     result = await _process(env, [generation_reply()])
@@ -499,6 +491,7 @@ async def test_missing_elevenlabs_key_fails_before_measuring(env, dialogue, monk
 
 
 @pytest.mark.asyncio
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_fresh_tts_is_booked_on_the_plan_job_and_a_cache_hit_books_nothing(env, dialogue):
     await _process(env, [generation_reply()])
     assert dialogue.booked == [("plan-1", 12)]
@@ -508,15 +501,6 @@ async def test_fresh_tts_is_booked_on_the_plan_job_and_a_cache_hit_books_nothing
     env.runs.doc["status"] = "running"
     await _process(env, [generation_reply()])
     assert dialogue.booked == []
-
-
-@pytest.mark.asyncio
-async def test_flag_off_measures_nothing(env, dialogue, monkeypatch):
-    monkeypatch.setattr(handler.settings, "rc3_dialogue_lipsync_enabled", False)
-    await _process(env, [generation_reply()])
-
-    assert dialogue.measured == []
-    assert env.runs.doc["dialogueFit"] is None
 
 
 @pytest.mark.asyncio
@@ -550,6 +534,8 @@ def _earlier_plan_with_clip(env, **clip_changes):
         **rc3_video.clip_request(job, frame, {}, prompt),
         **clip_changes,
     }
+    # Merge of integration/rc4-redesign: a #1027 clip records what carry compares in ``inputReferences``.
+    clip.setdefault("inputReferences", clip.get("references"))
     env.runs.earlier_plans.append((old, [clip]))
 
 
@@ -562,6 +548,7 @@ async def _second_run(env, **clip_changes):
 
 
 @pytest.mark.asyncio
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
 async def test_identical_current_clip_is_carried_when_the_plan_turns_ready(env):
     result = await _second_run(env)
 
@@ -600,7 +587,9 @@ async def test_a_clip_whose_speaker_now_has_another_voice_is_not_carried(env, mo
 
 
 @pytest.mark.asyncio
-async def test_an_older_clip_is_carried_until_the_pd_picks_a_voice(env, monkeypatch):
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
+async def test_an_older_clip_is_carried_until_the_pd_picks_a_voice(env, dialogue, monkeypatch):
     from app.core import rc3_voices
 
     _live_voices(monkeypatch)
