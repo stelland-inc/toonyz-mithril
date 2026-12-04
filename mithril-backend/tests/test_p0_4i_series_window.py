@@ -862,11 +862,15 @@ MUST_COMPARE = {
     },
     "api/routes/rc3_world.py": {"abilities", "relationships"},
     "workers/handlers/rc3_voices.py": {"seed_all", "master_profile"},
+    # P0C-SW-1 (registered at the Phase 0 close-out, fixed after it): the blocking route checks the project's series and
+    # its Bible room read compares the link it reads.
+    "services/rc3_blocking.py": {"bible_rooms"},
     # The rest of the checked routes' path: no read of a project's link of their own, or one classified below.
     "api/rc3_access.py": set(),
     "api/routes/rc3_voice_bible.py": set(),
     "api/routes/rc3_series_assets.py": set(),
     "api/routes/rc3_approvals.py": set(),
+    "api/routes/rc3_blocking.py": set(),
     "services/rc3_series_assets.py": set(),
     "services/rc3_derived_inputs.py": set(),
     "workers/handlers/rc3_lipsync.py": set(),
@@ -1041,7 +1045,7 @@ def test_each_comparison_takes_the_value_just_read_for_its_project_before_any_us
 ELSEWHERE = {
     ("api/routes/rc3_bible.py", "get_project_rooms"): "one read, on no series-checked route; lists only bindings made "
                                                       "for this project (projectId filter), behind the Bible switch "
-                                                      "(noted under P0C-SW-1)",
+                                                      "(noted with P0C-SW-1)",
     ("api/routes/rc3_world.py", "_view"): "the seriesId of the episode-order view, which episode_order compared",
     ("api/routes/rc3_world.py", "set_order"): "the seriesId of the episode-order view, which episode_order compared",
     ("api/routes/rc3_world.py", "_entity_view"): "the seriesId of the identity index, which entity_index compared",
@@ -1050,8 +1054,6 @@ ELSEWHERE = {
     ("core/rc3_bible_drafts.py", "scope_of"): "a draft row's own seriesId, in memory; reads no project",
     ("core/rc3_step3_scope.py", "root_of"): "Store A's scope (Q13 D): its callers refuse a series (series gate closed)",
     ("services/rc3_bible_room_store.py", "scope_check"): "refuses any series (SERIES_GATE_CLOSED, until design A)",
-    ("services/rc3_blocking.py", "bible_rooms"): "on the blocking route, which records no series check: P0C-SW-1 "
-                                                 "(registered at the Phase 0 close-out)",
     ("services/rc3_camera_shadow.py", "shadow_for_frame"): "a frame job: no route check is recorded in a job "
                                                            "(P0C-SW-2, registered at the Phase 0 close-out)",
     ("workers/handlers/rc3_direction_generation.py", "_bible_room_read"): "a direction job: no route check is "
