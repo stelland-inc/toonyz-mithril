@@ -199,8 +199,10 @@ def test_a_reply_without_performances_is_held_to_in_frame_only():
     reply = _reply({"shot_id": "SH0", "in_frame": [{"entity_id": x} for x in (A, B, C)]},
                    {"shot_id": "SH1", "in_frame": [{"entity_id": A}]})
     assert pr.check(TRIO, _with_wide(_dir("SH1", "B2")), reply, _result(EVERYONE, EVERYONE))["findings"] == [
-        {"shot": "SH1", "entity": B, "reason": "acts", "missing": ["in_frame"], "actors": [], "eventCount": 0},
-        {"shot": "SH1", "entity": C, "reason": "witness", "missing": ["in_frame"], "actors": [A, B], "eventCount": 0}]
+        {"shot": "SH1", "entity": B, "reason": "acts", "missing": ["in_frame"], "actors": [], "eventCount": 0,
+         "beats": "action"},
+        {"shot": "SH1", "entity": C, "reason": "witness", "missing": ["in_frame"], "actors": [A, B], "eventCount": 0,
+         "beats": None}]
     assert pr.check(TRIO, [_dir("SH1", "B2")], _reply({"shot_id": "SH1"}), _result(EVERYONE))["skipped"] == "no_frame"
 
 
@@ -246,7 +248,7 @@ def test_findings_are_ordered_by_shot_then_actors_then_witnesses_in_cast_order()
         ("SH1", A, "acts"), ("SH1", C, "acts"), ("SH1", B, "witness")]
 
 
-ACT_TEXT = ("C_A acts in an action or reaction beat of this shot, but the reply leaves C_A out of performances of SH1. Put "
+ACT_TEXT = ("C_A acts in an action beat of this shot, but the reply leaves C_A out of performances of SH1. Put "
             "C_A back in in_frame of SH1 with their own performance of that action in SH1, not a reaction to someone "
             "else; seen from behind, at the side or in part when the face is not in faces_seen. Change nothing else.")
 WITNESS_TEXT = ("C_C is present and witnesses what C_A and C_B do in this shot, but the reply leaves C_C out of in_frame "
@@ -447,6 +449,154 @@ def test_sc2c_r_l5_an_actor_put_back_reacting_to_someone_else_s_event_is_refused
     assert put_back(None) == [] and put_back("SH1#1") == []  # their own action, or no reaction at all
 
 
+# --- CD-69 (SC2C-R-M5): a reaction-beat actor is asked for, and held to, a reaction ------------------------------------
+
+SLAM = _scene(_beat("B1", "action", A), _beat("B2", "reaction", B), _beat("B3", "action", B), _beat("B9", "dialogue", C))
+
+
+def test_cd_69_an_actor_s_beats_in_the_shot_are_recorded_on_the_finding():
+    reply = _reply(_shot("SH1", [], []), _shot("SH2", [], []), _shot("SH3", [], []))
+    shots = [_dir("SH1", "B1"), _dir("SH2", "B2"), _dir("SH3", "B2", "B3")]
+    found = pr.check(SLAM, shots, reply, _result(EVERYONE, EVERYONE, EVERYONE))["findings"]
+    assert [(f["shot"], f["entity"], f["beats"]) for f in found] == [
+        ("SH1", A, "action"), ("SH2", B, "reaction"), ("SH3", B, "both")]
+
+
+def test_cd_69_the_message_asks_a_reaction_beat_actor_for_a_reaction():
+    finding = {"shot": "SH1", "entity": B, "reason": "acts", "missing": ["performance"], "actors": [],
+               "eventCount": 1, "beats": "reaction"}
+    text = pr._message(finding)
+    assert text.startswith("C_B reacts in a reaction beat of this shot,")
+    assert "with a performance that reacts to what happens in SH1: its reacts_to names an event of SH1" in text
+    assert "not a reaction to someone else" not in text
+    assert "(reacts_to empty: the shot has no event)" in pr._message({**finding, "eventCount": 0})
+    both = pr._message({**finding, "beats": "both"})
+    assert "acts in an action beat and reacts in a reaction beat" in both and "action or reaction in SH1" in both
+
+
+def _slammed(reacts, strict=True, beats="reaction"):
+    """B flinches at A's slam: the first reply dropped B; the repair puts B back with ``reacts``."""
+    first = _reply({**_shot("SH1", [A]), "camera": {}, "events": [{"verb": "slam", "actor": A}]})
+    asked = [{"shot": "SH1", "entity": B, "reason": "acts", "missing": ["in_frame", "performance"], "actors": [],
+              "eventCount": 1, "beats": beats}]
+    out = copy.deepcopy(first)
+    out["scene"]["shots"][0]["in_frame"].append({"entity_id": B})
+    out["scene"]["shots"][0]["performances"].append({"entity_id": B, "reacts_to": reacts})
+    return [r.removesuffix(" " + pr.LOST_MARK) for r in pr.scope_reasons(first, out, asked, {"SH1"}, strict)]
+
+
+@pytest.mark.parametrize("strict", [True, False])
+def test_cd_69_a_reaction_beat_actor_put_back_reacting_to_the_shot_s_event_is_kept(strict):
+    """The reviewer's probe M5: refused by SC2C-R-L5 before CD-69."""
+    assert _slammed("SH1#0", strict) == []
+
+
+@pytest.mark.parametrize("reacts", [None, "SH1#1", "SH1#01"])
+def test_cd_69_a_reaction_beat_actor_put_back_without_a_reaction_to_the_shot_s_event_is_refused(reacts):
+    assert _slammed(reacts) == ["SH1: C_B was put back without a reaction to an event of SH1"]
+
+
+@pytest.mark.parametrize("reacts", ["SH1#0", None])
+def test_cd_69_an_actor_of_both_kinds_of_beat_may_act_or_react(reacts):
+    assert _slammed(reacts, beats="both") == []
+
+
+def test_cd_69_an_action_only_actor_is_still_refused_when_put_back_as_a_reaction():
+    assert _slammed("SH1#0", beats="action") == ["SH1: C_B was put back reacting to someone else's event, not acting"]
+
+
+# --- SC2C-R-L6: only a canonical ASCII index names an event -----------------------------------------------------------
+
+
+@pytest.mark.parametrize("text, index", [("0", 0), ("1", 1), ("12", 12), ("01", None), ("١", None), ("²", None),
+                                         ("", None), ("-1", None), ("+1", None), ("1 ", None), ("9999999", None)])
+def test_sc2c_r_l6_an_index_is_read_only_in_its_canonical_ascii_form(text, index):
+    assert pr._index(text) == index
+
+
+def test_sc2c_r_l6_a_padded_re_index_is_refused():
+    assert "SH1: the repair changed C_B's reacts_to" in _scope(_inserted("SH1#01"), strict=False,
+                                                               event_key=v2._event_key)
+
+
+@pytest.mark.parametrize("strict", [True, False])
+def test_sc2c_r_l6_a_first_reaction_with_a_digit_int_cannot_read_raises_nothing(strict):
+    first = copy.deepcopy(FIRST)
+    first["scene"]["shots"][1]["performances"][1]["reacts_to"] = "SH1#²"
+    same = copy.deepcopy(first)
+    assert pr.scope_reasons(first, same, [], {"SH1"}, strict) == []
+    witness = copy.deepcopy(same)
+    witness["scene"]["shots"][1]["in_frame"].append({"entity_id": C})
+    witness["scene"]["shots"][1]["performances"].append({"entity_id": C, "reacts_to": "SH1#¹"})
+    assert pr.scope_reasons(first, witness, SENT, {"SH1"}, strict) == [
+        f"SH1: C_C was put back without a reaction to an event of SH1 {pr.LOST_MARK}"]
+
+
+# --- SC2C-R-L7: a reaction to an event the repair dropped may become empty ---------------------------------------------
+
+
+def _dropped(reacts, keep_event=False):
+    out = _fixed()
+    if not keep_event:
+        out["scene"]["shots"][1]["events"] = []
+        out["scene"]["shots"][1]["performances"][2]["reacts_to"] = None  # the witness, with no event left
+    out["scene"]["shots"][1]["performances"][1]["reacts_to"] = reacts
+    return _scope(out, strict=False, event_key=v2._event_key)
+
+
+@pytest.mark.parametrize("reacts", [None, ""])
+def test_sc2c_r_l7_a_reaction_to_a_dropped_event_may_become_empty(reacts):
+    assert _dropped(reacts) == []
+
+
+def test_sc2c_r_l7_a_reaction_emptied_while_its_event_remains_is_refused():
+    assert _dropped(None, keep_event=True) == ["SH1: the repair changed C_B's reacts_to"]
+
+
+def test_sc2c_r_l7_a_reaction_to_a_dropped_event_cannot_move_to_another_name():
+    assert _dropped("SH1#0") == ["SH1: the repair changed C_B's reacts_to"]
+
+
+# --- SC2C-R-L8: the three test gaps of the MC-1 spot-check's mutants --------------------------------------------------
+
+
+def test_sc2c_r_l8_mc02_a_reaction_moved_to_the_same_event_in_another_shot_is_refused():
+    """M4.9: the same ``hit`` in SH1 and SH2; ``SH1#0`` -> ``SH2#0`` keeps the event's key but not its shot."""
+    hit = {"verb": "hit", "actor": A, "target": B}
+    first = _reply({**_shot("SH1", [A, B]), "events": [dict(hit)],
+                    "performances": [{"entity_id": A}, {"entity_id": B, "reacts_to": "SH1#0"}]},
+                   {**_shot("SH2", [A]), "events": [dict(hit)]})
+    moved = copy.deepcopy(first)
+    moved["scene"]["shots"][0]["performances"][1]["reacts_to"] = "SH2#0"
+    assert pr.scope_reasons(first, moved, [], {"SH1"}, False, event_key=v2._event_key) == [
+        f"SH1: the repair changed C_B's reacts_to {pr.LOST_MARK}"]
+
+
+def test_sc2c_r_l8_mc12_an_action_actor_naming_someone_else_s_event_by_its_new_index_is_refused():
+    """Floor mode with an event inserted before the other person's: L5 reads the repaired shot's events."""
+    first = _reply({**_shot("SH1", [B]), "camera": {}, "events": [{"verb": "hit", "actor": B}]})
+    asked = [{"shot": "SH1", "entity": A, "reason": "acts", "missing": ["in_frame", "performance"], "actors": [],
+              "eventCount": 1, "beats": "action"}]
+    out = copy.deepcopy(first)
+    out["scene"]["shots"][0]["events"].insert(0, {"verb": "set_condition", "actor": A})
+    out["scene"]["shots"][0]["in_frame"].append({"entity_id": A})
+    out["scene"]["shots"][0]["performances"].append({"entity_id": A, "reacts_to": "SH1#1"})
+    assert pr.scope_reasons(first, out, asked, {"SH1"}, False) == [
+        f"SH1: C_A was put back reacting to someone else's event, not acting {pr.LOST_MARK}"]
+
+
+def test_sc2c_r_l8_mc13_a_re_index_in_a_shot_whose_id_holds_a_hash_is_kept():
+    first = _reply({**_shot("S#1", [A, B]), "events": [{"verb": "push", "actor": A, "target": B}],
+                    "performances": [{"entity_id": A}, {"entity_id": B, "reacts_to": "S#1#0"}]})
+    kept = copy.deepcopy(first)
+    kept["scene"]["shots"][0]["events"].insert(0, {"verb": "set_condition", "actor": A})
+    kept["scene"]["shots"][0]["performances"][1]["reacts_to"] = "S#1#1"
+    assert pr.scope_reasons(first, kept, [], {"S#1"}, False, event_key=v2._event_key) == []
+    kept["scene"]["shots"][0]["performances"][1]["reacts_to"] = "S#1#0"
+    assert pr.scope_reasons(first, kept, [], {"S#1"}, False, event_key=v2._event_key) == [
+        f"S#1: the repair changed C_B's reacts_to {pr.LOST_MARK}"]
+
+
 def test_sc2c_r_h1_reasons_are_bounded_and_marked():
     repaired = copy.deepcopy(FIRST)
     for shot in repaired["scene"]["shots"]:
@@ -470,7 +620,7 @@ def test_record_statuses():
                                                                                                      pr.MAX_STORED)
     assert set(pr.record(one, none, 1, True)) == {"version", "status", "skipped", "sent", "foundTotal", "found",
                                                   "openTotal", "open"}
-    assert pr.record(one, none, 1, True)["version"] == 2
+    assert pr.record(one, none, 1, True)["version"] == 3
 
 
 # --- the stored QA-S1 replies of P1 and V3, through the real v4 staging pass ----------------------------------------------

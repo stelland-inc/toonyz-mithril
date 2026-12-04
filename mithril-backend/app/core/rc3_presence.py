@@ -48,7 +48,8 @@ import re
 from typing import Any, Callable
 
 CODE = "PRESENCE_DROPPED"
-VERSION = 2  # 2: CD-67 wording, the witness bound (SC2C-R-M1), the repair scope (SC2C-R-H1)
+VERSION = 3  # 2: CD-67 wording, the witness bound (SC2C-R-M1), the repair scope (SC2C-R-H1); 3: an actor's beats
+# (``beats``: a reaction-beat actor is asked for, and held to, a reaction; CD-69, SC2C-R-M5)
 
 # Bounds. A real scene has a handful of characters and fewer than twenty shots; the check runs on no larger scene.
 MAX_CAST = 12
@@ -70,6 +71,13 @@ LOST_MARK = "(presence check, SC-2c)"
 
 ACTS, WITNESS = "acts", "witness"
 _VISIBLE = frozenset({"action", "reaction"})
+# CD-69 (SC2C-R-M5): what an actor does in the shot, from the kinds of their visible beats there: ``action`` (action
+# beats only), ``reaction`` (reaction beats only) or ``both``. A reaction-beat actor's natural performance reacts to
+# someone else's event, so they are asked for, and held to, a reaction (as a witness is); only an action-only actor is
+# asked for their own action and refused when put back as a reaction (SC2C-R-L5).
+ACTION, REACTION, BOTH = "action", "reaction", "both"
+# SC2C-R-L6: an event index as every consumer writes it (``f"{shot}#{k}"``): ASCII, canonical, no sign or padding.
+_INDEX = re.compile(r"0|[1-9][0-9]{0,5}")
 _ORDER = {ACTS: 0, WITNESS: 1}
 
 
@@ -81,6 +89,13 @@ def _ok_id(value: Any) -> bool:
 
 def _ok_shot(value: Any) -> bool:
     return isinstance(value, str) and bool(_SHOT_ID.fullmatch(value))
+
+
+def _index(text: str) -> int | None:
+    """SC2C-R-L6: the event index ``text`` writes, or None: only the canonical ASCII form counts (``1``, never ``01``,
+    ``١`` or ``²``), so a reaction is read exactly as the blocking plan and the scene graph read it, and no digit
+    ``str.isdigit`` accepts can make ``int`` raise."""
+    return int(text) if _INDEX.fullmatch(text) else None
 
 
 def _events(shot: dict[str, Any]) -> list[dict[str, Any]]:
@@ -173,13 +188,13 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
         if shot_id not in index or not _ok_shot(shot_id):
             continue  # a shot staging left out is the engine's and the plan's to report; a malformed id is never used
         i = index[shot_id]
-        actors: dict[str, None] = {}
+        actors: dict[str, set[str]] = {}
         for beat_id in shot.get("primary_beat_ids") or []:
             beat = beats.get(beat_id) or {}
             if beat.get("kind") in _VISIBLE:
                 for ref in beat.get("actor_refs") or []:
                     if ref in members:
-                        actors.setdefault(ref, None)
+                        actors.setdefault(ref, set()).add(beat["kind"])
         wanted: dict[str, str] = {cid: ACTS for cid in actors}
         if len(actors) >= 2:
             for cid in cast:
@@ -193,8 +208,11 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
             if not missing or (reason == WITNESS and witnesses >= MAX_WITNESSES):
                 continue
             witnesses += reason == WITNESS
+            kinds = actors.get(cid, set())
+            does = None if reason == WITNESS else BOTH if len(kinds) > 1 else next(iter(kinds))
             findings.append({"shot": shot_id, "entity": cid, "reason": reason, "missing": missing,
-                             "actors": list(actors) if reason == WITNESS else [], "eventCount": events})
+                             "actors": list(actors) if reason == WITNESS else [], "eventCount": events,
+                             "beats": does})
     position = {cid: n for n, cid in enumerate(cast)}
     order = {s.get("shot_id"): n for n, s in enumerate(direction)}
     findings.sort(key=lambda f: (order[f["shot"]], _ORDER[f["reason"]], position[f["entity"]]))
@@ -202,20 +220,31 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
 
 
 def _message(finding: dict[str, Any]) -> str:
-    """The repair instruction for one finding: IDs and fixed words only (coordinator decision CD-67), at most
-    ``MAX_MESSAGE`` characters. A dropped actor is put back with their own performance of their action in that shot; a
-    dropped witness with a performance that reacts to what happens in that shot, its ``reacts_to`` naming an event of
-    that shot (when the shot has none, a performance that watches, ``reacts_to`` left empty). The face may be unseen."""
+    """The repair instruction for one finding: IDs and fixed words only (coordinator decisions CD-67, CD-69), at most
+    ``MAX_MESSAGE`` characters. A dropped action-beat actor is put back with their own performance of their action in
+    that shot; a dropped reaction-beat actor, like a dropped witness, with a performance that reacts to what happens in
+    that shot, its ``reacts_to`` naming an event of that shot (when the shot has none, a performance that reacts with
+    ``reacts_to`` left empty); an actor of both kinds of beat with their own performance of their action or reaction.
+    The face may be unseen."""
     who, shot_id, reason = finding["entity"], finding["shot"], finding["reason"]
     lacks = " and ".join({"in_frame": "in_frame", "performance": "performances"}[m] for m in finding["missing"])
-    if reason == ACTS:
-        why = "acts in an action or reaction beat of this shot"
+    does = finding.get("beats") or ACTION
+    reaction = (f"with a performance that reacts to what happens in {shot_id}: its reacts_to names an event of "
+                f"{shot_id} ({shot_id}#<index of that event>)" if finding.get("eventCount") else None)
+    if reason == ACTS and does == ACTION:
+        why = "acts in an action beat of this shot"
         wanted = f"with their own performance of that action in {shot_id}, not a reaction to someone else"
+    elif reason == ACTS and does == REACTION:
+        why = "reacts in a reaction beat of this shot"
+        wanted = reaction or f"with their own performance of that reaction in {shot_id} (reacts_to empty: the shot " \
+                             "has no event)"
+    elif reason == ACTS:
+        why = "acts in an action beat and reacts in a reaction beat of this shot"
+        wanted = f"with their own performance of that action or reaction in {shot_id}"
     else:
         why = f"is present and witnesses what {' and '.join(finding['actors'][:2])} do in this shot"
-        wanted = (f"with a performance that reacts to what happens in {shot_id}: its reacts_to names an event of "
-                  f"{shot_id} ({shot_id}#<index of that event>)" if finding.get("eventCount") else
-                  f"with a performance that watches what happens in {shot_id} (reacts_to empty: the shot has no event)")
+        wanted = reaction or (f"with a performance that watches what happens in {shot_id} (reacts_to empty: the "
+                              "shot has no event)")
     text = (f"{who} {why}, but the reply leaves {who} out of {lacks} of {shot_id}. Put {who} back in in_frame of "
             f"{shot_id} {wanted}; seen from behind, at the side or in part when the face is not in faces_seen. "
             "Change nothing else.")
@@ -232,8 +261,8 @@ def _reacts(shot_id: str, key: Any, events: list[dict[str, Any]], who: str) -> b
     """``key`` names an event of this shot (``<shot>#<index>``) that someone else does."""
     if not isinstance(key, str) or not key.startswith(f"{shot_id}#"):
         return False
-    index = key[len(shot_id) + 1:]
-    return index.isdigit() and int(index) < len(events) and events[int(index)].get("actor") != who
+    index = _index(key[len(shot_id) + 1:])
+    return index is not None and index < len(events) and events[index].get("actor") != who
 
 
 def _whole(event: dict[str, Any]) -> dict[str, Any]:
@@ -244,9 +273,9 @@ def _named_event(key: Any, shots: dict[Any, dict[str, Any]]) -> dict[str, Any] |
     """The event a ``reacts_to`` (``<shot>#<index>``) names among ``shots`` (``{shot_id: staged shot}``), else None."""
     if not isinstance(key, str) or "#" not in key:
         return None
-    shot_id, _, index = key.rpartition("#")
-    events = _events(shots.get(shot_id) or {})
-    return events[int(index)] if index.isdigit() and int(index) < len(events) else None
+    shot_id, _, text = key.rpartition("#")
+    events, index = _events(shots.get(shot_id) or {}), _index(text)
+    return events[index] if index is not None and index < len(events) else None
 
 
 def _same_reaction(before: Any, after: Any, a: dict[Any, dict[str, Any]], b: dict[Any, dict[str, Any]],
@@ -266,6 +295,17 @@ def _same_reaction(before: Any, after: Any, a: dict[Any, dict[str, Any]], b: dic
     return now is not None and key(now) == key(was)
 
 
+def _event_gone(before: Any, a: dict[Any, dict[str, Any]], b: dict[Any, dict[str, Any]],
+                key: Callable[[dict[str, Any]], Any]) -> bool:
+    """SC2C-R-L7: whether the event a first-reply ``reacts_to`` names no longer exists anywhere in its repaired shot
+    (no event there has its identity): a repair the engine asked to drop that event can only empty the reaction."""
+    was = _named_event(before, a)
+    if was is None:
+        return False
+    shot = b.get(before.rpartition("#")[0]) or {}
+    return all(key(event) != key(was) for event in _events(shot))
+
+
 def scope_reasons(first: Any, repaired: Any, sent: list[dict[str, Any]], named: set[Any], strict: bool,
                   event_key: Callable[[dict[str, Any]], Any] | None = None) -> list[str]:
     """SC2C-R-H1: the refusal reasons of a repair made with the presence check on (empty: within scope), each ending
@@ -276,9 +316,11 @@ def scope_reasons(first: Any, repaired: Any, sent: list[dict[str, Any]], named: 
     Always (any repair while the check is on): nobody the first reply had in a shot's ``in_frame`` or performances is
     taken out, no ``reacts_to`` of the first reply comes to name another event (compared by the event, so a re-index
     after an inserted event keeps it: ``_same_reaction``, SC2C-R-M4), and no shot no violation names changes its
-    camera. A person put back for a sent witness finding reacts to an event of that shot that someone else does
-    (``<shot>#<index>``), or, in a shot with no event, has no ``reacts_to``; a person put back for a sent actor finding
-    never reacts to an event someone else does (SC2C-R-L5).
+    camera. A kept reaction may become empty only when the event it named is gone from its repaired shot (SC2C-R-L7: a
+    repair that drops an event cannot keep a reaction to it). A person put back for a sent witness finding, or for a sent
+    actor finding whose beats in the shot are reactions only (CD-69), reacts to an event of that shot that someone else
+    does (``<shot>#<index>``), or, in a shot with no event, has no ``reacts_to``; a person put back for an action-only
+    actor finding never reacts to an event someone else does (SC2C-R-L5).
 
     ``strict`` (the repair was sent presence violations only): the repaired reply equals the first reply except for
     ``in_frame`` entries and performances **added** for the people the sent findings name, in their shots; every other
@@ -309,7 +351,8 @@ def scope_reasons(first: Any, repaired: Any, sent: list[dict[str, Any]], named: 
             if who not in pb:
                 reasons.append(f"{shot_id}: the repair took {who}'s performance out")
             elif p.get("reacts_to") and not _same_reaction(p.get("reacts_to"), pb[who].get("reacts_to"), a, b,
-                                                               event_key or _whole):
+                                                               event_key or _whole) and \
+                    not (not pb[who].get("reacts_to") and _event_gone(p.get("reacts_to"), a, b, event_key or _whole)):
                 reasons.append(f"{shot_id}: the repair changed {who}'s reacts_to")
         if shot_id not in named and sa.get("camera") != sb.get("camera"):
             reasons.append(f"{shot_id}: the repair changed the camera of a shot no violation names")
@@ -319,15 +362,18 @@ def scope_reasons(first: Any, repaired: Any, sent: list[dict[str, Any]], named: 
                 if strict:
                     reasons.append(f"{shot_id}: the repair added {who}, whom no violation names")
                 continue
-            if finding["reason"] == WITNESS and who in pb:
-                events, key = _events(sa), pb[who].get("reacts_to")
-                if events and not _reacts(shot_id, key, _events(sb), who):
+            # CD-69 (SC2C-R-M5): a reaction-beat actor is held to a reaction, as a witness is.
+            reacting = finding["reason"] == WITNESS or finding.get("beats") == REACTION
+            if reacting and who in pb:
+                # SC2C-R-L7: the repaired shot's events (a mixed repair may drop the one event; strict keeps them).
+                events, key = _events(sb), pb[who].get("reacts_to")
+                if events and not _reacts(shot_id, key, events, who):
                     reasons.append(f"{shot_id}: {who} was put back without a reaction to an event of {shot_id}")
                 elif not events and key:
                     reasons.append(f"{shot_id}: {who} was put back reacting to an event {shot_id} does not have")
-            elif finding["reason"] == ACTS and who in pb:
-                # SC2C-R-L5 (CD-67): an actor is put back with their own performance of their action, never as a
-                # reaction to an event someone else does.
+            elif finding["reason"] == ACTS and finding.get("beats", ACTION) == ACTION and who in pb:
+                # SC2C-R-L5 (CD-67): an action-only actor is put back with their own performance of their action,
+                # never as a reaction to an event someone else does. An actor of both kinds of beat may do either.
                 event = _named_event(pb[who].get("reacts_to"), b)
                 if event is not None and event.get("actor") != who:
                     reasons.append(f"{shot_id}: {who} was put back reacting to someone else's event, not acting")
