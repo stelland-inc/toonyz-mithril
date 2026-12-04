@@ -59,14 +59,16 @@ def episode(name):
                     design(f"states.{age}.build", "마른 체형", "slim"),
                     design(f"states.{age}.outfit", "교복", "school uniform")]
             gender = {"op": "design", "where": "shared.gender", "text": FEMALE}
-            if name in ("female", "veiled", "blind", "blind_open"):
+            if name in ("gender_only", "gender_face"):  # review GEN-R-M2: a gender alone, or with face facts only
+                look = [gender, *([design("shared.eyes", "검은 눈", "dark brown")] if name == "gender_face" else [])]
+            elif name in ("female", "veiled", "blind", "blind_open"):
                 look.append(gender)
             elif name == "suggested":
                 look.append({"op": "suggest", "where": "shared.gender", "text": FEMALE})
             elif name == "state_only":
                 look.append({"op": "design", "where": f"states.{age}.gender", "text": MALE})
             e.change("C_HAYUN", *look)
-            if name == "veiled":
+            if name in ("veiled", "gender_face"):
                 e.change("C_HAYUN", {**add_rule("vis_face", scope="always"), "text": both("얼굴이 보이지 않는다")})
             if name in ("blind", "blind_open"):
                 own = ({"op": "design", "where": "states.st_blind.gender", "text": MALE} if name == "blind" else
@@ -243,6 +245,25 @@ def test_layers_a_state_s_own_gender_wins_and_one_that_does_not_count_leaves_it_
     assert c06_line(package("state_only"), "C_HAYUN") == f"C_HAYUN: male; {HAYUN}"
 
 
+def test_a_look_of_nothing_but_a_gender_keeps_today_s_line():
+    """Review GEN-R-M2: a gender alone is no look (``EMPTY``), so the keyframe keeps today's card line, as at the base;
+    a hidden face's words do not count as more (a gender and eyes, the face hidden by a rule or by the source)."""
+    assert L.look_of(package("gender_only"), "C_HAYUN", "SC1") == (None, {"id": "C_HAYUN", "reason": L.EMPTY})
+    assert L.look_of(package("gender_face"), "C_HAYUN", "SC1") == (None, {"id": "C_HAYUN", "reason": L.EMPTY})
+    looks, sources, fallback = L.looks_of(package("gender_only"), ["C_HAYUN"], "SC1")
+    assert (looks, sources, fallback) == ({}, [], [{"id": "C_HAYUN", "reason": L.EMPTY}])
+    # A gender with anything that is said is a look; a face fact counts while the face is shown.
+    built = package("gender_face")
+    built["scenes"]["SC1"]["cast"] = [{**m, "visibility": []} for m in built["scenes"]["SC1"]["cast"]]
+    look, _ = L.look_of(built, "C_HAYUN", "SC1")
+    assert L.line("C_HAYUN", look) == "C_HAYUN: female; eyes dark brown."
+    assert L.look_of(built, "C_HAYUN", "SC1", face_hidden=True) == (None, {"id": "C_HAYUN", "reason": L.EMPTY})
+    assert L.gender_only({"gender": "female"}, False) and L.gender_only({"gender": "female", "eyes": "x", "face": "y"}, True)
+    assert not L.gender_only({"gender": "female", "eyes": "x"}, False)
+    assert not L.gender_only({"gender": "female", "skin": "pale"}, True)
+    assert not L.gender_only({"eyes": "x"}, True) and not L.gender_only({}, False)  # no gender: as at the base
+
+
 # --- C-12: the sheet look ---------------------------------------------------------------------------------------------
 
 
@@ -255,6 +276,15 @@ def test_the_sheet_look_states_an_approved_gender_first():
 @pytest.mark.parametrize("name", ["pending", "suggested"])
 def test_the_sheet_look_never_states_a_gender_that_is_not_approved(name):
     assert S.look_of(package(name), "C_HAYUN")[0] == {"text": HAYUN}
+
+
+def test_a_sheet_look_of_nothing_but_a_gender_keeps_today_s_sheet():
+    """Review GEN-R-M2: C-12 answers no look (``EMPTY``) for a gender alone, so the sheet is drawn as today; also when a
+    rule hides the face and the rest is face words."""
+    assert S.look_of(package("gender_only"), "C_HAYUN") == (None, {"id": "C_HAYUN", "reason": S.EMPTY})
+    assert S.look_of(package("gender_face"), "C_HAYUN") == (None, {"id": "C_HAYUN", "reason": S.EMPTY})
+    found, fallback = S.looks_of(package("gender_only"))
+    assert "C_HAYUN" not in found and {"id": "C_HAYUN", "reason": S.EMPTY} in fallback
 
 
 def test_the_sheet_look_without_a_gender_is_the_text_it_was():

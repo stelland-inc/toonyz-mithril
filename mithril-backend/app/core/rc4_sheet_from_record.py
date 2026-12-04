@@ -46,7 +46,7 @@ NOT_APPROVED = looks.NOT_APPROVED  # the record or the ID's state is not approve
 NOT_A_PERSON = looks.NOT_A_PERSON  # a record of a kind with no states (a group, a prop, the narrator)
 NO_LANGUAGE = looks.NO_LANGUAGE  # a fact of the look has no form in LOOK_LANGUAGE
 NO_BASE_STATE = "no_base_state"  # the ID's state modifies a state the approved version does not have (CD-71)
-EMPTY = looks.EMPTY  # the approved look states nothing (or, for a hidden face, nothing but the face)
+EMPTY = looks.EMPTY  # the approved look states nothing (or, for a hidden face, nothing but the face; or only a gender)
 
 # Why no look was made at all (besides the reader's own refusals: OFF, NOT_OPTED_IN, source_unavailable, read_failed).
 IDENTITY_UNREADABLE = looks.IDENTITY_UNREADABLE  # the face-hidden constraints could not be read
@@ -104,7 +104,7 @@ def look_of(package: dict[str, Any], script_id: str,
     by = [name for name, hides in ((BY_SOURCE, face_hidden), (BY_RULE, hidden_in_every_scene(entry)),
                                    (BY_UNDECIDED, rule_undecided(package, entry))) if hides]
     said = looks.body({"parts": parts, "faceHidden": bool(by)}, costume=True)
-    if not said:
+    if not said or looks.gender_only(parts, bool(by)):  # C4 review GEN-R-M2: a gender alone keeps today's sheet
         return None, {"id": script_id, "reason": EMPTY}
     source = {"id": script_id, "recordKey": key, "stateKey": state, "version": entry.get("version"),
               "digest": entry.get("digest"), "faceHiddenBy": by}

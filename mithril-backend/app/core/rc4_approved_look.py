@@ -54,7 +54,7 @@ NOT_IN_SCENE = "not_in_scene"  # the record is not in the scene's cast
 NO_BASE_STATE = "no_base_state"  # the ID's state modifies a state the approved version does not have (CD-71)
 STATES_AMBIGUOUS = "states_ambiguous"  # two states apply by paragraphs in the scene: the owner's question
 NO_LANGUAGE = "no_language"  # a fact of the look has no form in LOOK_LANGUAGE
-EMPTY = "empty"  # the approved look states nothing
+EMPTY = "empty"  # the approved look states nothing, or nothing but a gender (C4 review GEN-R-M2: ``gender_only``)
 
 # Why nothing was looked up (besides the package's own refusals: OFF, NOT_OPTED_IN, SCRIPT, PARAGRAPHS, and C-07's
 # source_unavailable and read_failed).
@@ -130,6 +130,15 @@ def parts_of(composed: dict[str, Any]) -> tuple[dict[str, str] | None, str | Non
     return parts, None
 
 
+def gender_only(parts: dict[str, Any], face_hidden: bool) -> bool:
+    """C4 review GEN-R-M2: whether a look holds a gender and, once a hidden face's words are left out, nothing else. Such
+    a look is no look (``EMPTY``): today's card line, which says more, is kept, as at the base (coordinator decision C9's
+    reading: an empty line loses identity). A look without a gender is never this, so it is drawn as at the base."""
+    if records.GENDER not in parts:
+        return False
+    return not [f for f in parts if f != records.GENDER and not (face_hidden and f in FACE)]
+
+
 def _member(scene: dict[str, Any], key: str) -> dict[str, Any] | None:
     return next((m for m in scene.get("cast") or [] if isinstance(m, dict) and m.get("recordKey") == key), None)
 
@@ -177,6 +186,8 @@ def look_of(package: dict[str, Any], script_id: str, scene_id: str | None,
     if parts is None:
         return None, {"id": script_id, "reason": why}
     hidden = bool(face_hidden or member.get("visibility"))
+    if gender_only(parts, hidden):
+        return None, {"id": script_id, "reason": EMPTY}
     source = {"id": script_id, "recordKey": key, "stateKey": age, "states": layers,
               "version": entry.get("version"), "digest": entry.get("digest"), "faceHidden": hidden}
     return {"parts": parts, "faceHidden": hidden}, source
