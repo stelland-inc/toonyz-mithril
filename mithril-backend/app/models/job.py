@@ -2074,6 +2074,18 @@ class Rc3DirectionJobSubmitRequest(BaseModel):
     project_id: str
     run_id: str  # RC3 run whose script the PD approved
     auto: Rc3AutoStart | None = None  # set when the page starts this right after the approval
+    # E-04b (S3-110): ``{reason, ids}``, a manual start past the readiness gate's stop with a written reason. Read only
+    # while ``rc3_step3_planning_enabled`` is on (``app.core.rc3_step3_gate.override_errors`` checks it then); with the
+    # switch off it is ignored, as any unknown field is today.
+    step3_override: Any = None
+
+
+class Rc3DirectionJobSubmitResponse(JobSubmitResponse):
+    """E-04b (S3-110): a direction submit's answer. ``step3_gate`` is set only when the readiness gate ran (its switch
+    on) and lists records that are not approved yet (a warning, or a stop overridden); the route leaves out a field
+    that is None, so every other answer is exactly today's ``JobSubmitResponse``."""
+
+    step3_gate: dict[str, Any] | None = None
 
 
 class Rc3DirectionJobStatusResponse(BaseModel):

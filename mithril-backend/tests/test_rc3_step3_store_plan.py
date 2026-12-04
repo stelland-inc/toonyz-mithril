@@ -1145,8 +1145,10 @@ def test_the_planner_only_reads_the_pure_modules_and_nothing_reads_it():
     # through it itself (tests/test_rc3_direction_step3_package.py).
     # C-07 (S3-407A): the render pins build the store only to hand it to the K-3 package's entry point
     # (``build_for_episode``); they never call it themselves (A19-D7, held by test_rc4_render_c07_pins.py).
+    # E-04b (S3-110): the readiness gate before Direction, the same way (tests/test_rc3_step3_gate_package.py).
     assert store_users <= {"services/rc3_step3_store.py", "api/routes/rc3_step3_records.py",
-                           "workers/handlers/rc3_direction_generation.py", "services/rc4_render_pins.py"}
+                           "workers/handlers/rc3_direction_generation.py", "services/rc4_render_pins.py",
+                           "services/rc3_step3_gate.py"}
 
 
 # --- owner decision 7: the values ----------------------------------------------------------------
