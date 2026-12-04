@@ -1,11 +1,12 @@
 """Identity gender (coordinator decision C4; C-12's C12-A10 / C12-D1 / C12-R-I2): an optional gender fact of a Step 3
-character record, stated in C-06's LOOK line and C-12's sheet look, and only there.
+character record, stated in C-06's LOOK line and C-12's sheet look, and (GD-2) E-04's storyboard look, and only there.
 
 - The fact: ``shared.gender`` or ``states.<key>.gender``, a fact like every other (design, story fact, suggestion,
   override), approved the same way; every text it holds is one of ``records.GENDERS`` exactly.
 - Stated: an approved one, first, next to the age (``"female; age …"``), in C-06's line and C-12's sheet text; never a
   suggestion, never a pending change; a hidden face keeps it; layered as every field (a state's own wins, a state whose
-  fact does not count leaves it unstated); never in E-04's planning blocks; no D-04 question.
+  fact does not count leaves it unstated); in E-04's storyboard look in the same words (coordinator decision CD-76 b,
+  GD-2: ``tests/test_e04_gender.py``), never in its Direction or staging blocks; no D-04 question.
 - No gender fact: the base's output exactly (``tests/test_identity_gender_off_baseline.py``).
 
 The packages are real (A-19): built through the entry point from the Step 3 store of the A-19 tests (QA-S1 episode 1),
@@ -308,19 +309,24 @@ def test_the_sheet_look_layers_the_gender_as_c06_does():
 # --- only there ---------------------------------------------------------------------------------------------------
 
 
-def test_planning_never_says_the_gender():
+def test_planning_says_the_gender_only_in_the_storyboard_look():
+    """GD-2 (CD-76 b): the storyboard look states it in C-06's words; Direction and staging never do."""
     built = package("female")
     base = package("pending")
     story = script("P0001")
-    assert P.storyboard_block(built, story) == P.storyboard_block(base, story)
-    assert P.look_of(built, "C_HAYUN", "SC1", False) == P.look_of(base, "C_HAYUN", "SC1", False)
-    assert "female" not in str(P.storyboard_block(built, story)[0])
+    look, why, _ = P.look_of(built, "C_HAYUN", "SC1", False)
+    assert why is None and look["look"] == "female; " + P.look_of(base, "C_HAYUN", "SC1", False)[0]["look"]
+    assert look["look"] == L.body(L.look_of(built, "C_HAYUN", "SC1")[0])
+    assert "female" in str(P.storyboard_block(built, story)[0])
     assert P.outfits_block(built, story) == P.outfits_block(base, story)
+    assert P.direction_block(built, story) == P.direction_block(base, story)
 
 
-def test_planning_leaves_the_gender_out_of_a_by_id_state_s_look_too():
-    look, why, _ = P.look_of(package("blind"), "C_HAYUN_BLIND", "SC1", False)
-    assert why is None and "male" not in look["look"]
+def test_planning_layers_the_gender_of_a_by_id_state_s_look_as_c06_does():
+    built = package("blind")
+    look, why, _ = P.look_of(built, "C_HAYUN_BLIND", "SC1", False)
+    assert why is None and look["look"].startswith("male; ")
+    assert look["look"] == L.body(L.look_of(built, "C_HAYUN_BLIND", "SC1")[0])
 
 
 def test_d04_asks_no_gender_question():
