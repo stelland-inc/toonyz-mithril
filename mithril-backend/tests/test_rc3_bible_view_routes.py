@@ -275,3 +275,21 @@ def test_an_unknown_view_or_action_is_refused(api):
     assert resp.status_code == 404 and _code(resp) == "NO_VIEW"
     resp = api.decide("delete_view", "view_missing", "req-delete-1")
     assert resp.status_code == 422 and _code(resp) == "action_not_allowed"
+
+
+@pytest.mark.parametrize("where, code", [
+    ({"root": "users/u1"}, "invalid_root"),
+    ({"root": "series/../s1"}, "invalid_root"),
+    ({"envId": "env/../x"}, "invalid_id"),
+    ({"roomId": "room 1"}, "invalid_id"),
+])
+def test_a_malformed_place_is_refused_on_every_view_write_before_any_read(api, where, code):
+    """Phase 0 close-out (route mutants RM053, RM056): the paid view actions and the decision check the root and the
+    IDs first; a malformed one is a 422 before the owner is looked up, anything is recorded or a provider is called."""
+    commits = api.r.db.commits
+    good = api.where
+    api.where = lambda: {**good(), **where}
+    for resp in (api.draw("E", "req-draw-bad"), api.check("view_x", "req-check-bad"),
+                 api.decide("approve_view", "view_x", "req-approve-bad")):
+        assert resp.status_code == 422 and _code(resp) == code, resp.json()
+    assert api.draws == api.checks == [] and api.r.db.commits == commits

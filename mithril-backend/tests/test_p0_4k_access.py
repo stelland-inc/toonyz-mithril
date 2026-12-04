@@ -466,6 +466,23 @@ def test_a_payload_at_the_bound_is_taken(gpu_app):
     assert reply.status_code == 200
 
 
+@pytest.mark.parametrize("size, taken", [(65_536, True), (65_537, False)])
+def test_the_payload_bound_is_64_kib_of_json(gpu_app, size, taken):
+    """Phase 0 close-out (P4k-R-L7): the bound's value is pinned here by literals, not read from the constant, so a
+    wider bound (the reviewer's mutant R09: 64 MiB) fails."""
+    payload = {"blob": "x" * (size - len(json.dumps({"blob": ""})))}
+    assert len(json.dumps(payload).encode("utf-8")) == size
+
+    reply = _evaluate(gpu_app, evaluator="noop", payload=payload)
+
+    if taken:
+        assert reply.status_code == 200
+    else:
+        assert reply.status_code == 422
+        assert reply.json() == _invalid("The payload is too large or malformed")
+        assert "create_gpu_eval_job" not in [c[0] for c in gpu_app.state.calls]
+
+
 def test_a_payload_with_a_non_finite_number_is_refused(gpu_app):
     gpu_app.caller["user"] = {"uid": "a1"}
     raw = ('{"project_id": "solo", "source_job_id": "render", "evaluator": "noop", '
@@ -716,3 +733,382 @@ def test_status_and_cancel_answer_a_missing_job_or_another_type_as_before(gpu_ap
     assert reply.status_code == code
     assert "mark_cancellation_requested" not in [c[0] for c in gpu_app.state.calls]
 
+
+
+# ------------------------------------------------------------------------------------------------ close-out P0C-R-M1
+# Phase 0 close-out fix pass (independent review P0C-R-M1): the survivors of the function-scoped mutation campaigns over
+# the functions P0-4j and P0-4k changed (`mutation/jk-*`, scope base 8f634fdb9). Each test names the survivors it kills.
+
+
+def test_the_spend_check_names_no_refusal_when_it_lets_a_job_through():
+    """Kills credit_limit L120 / L130 (``None`` -> ``''``): an allowed decision, an admin's or a fitting balance, carries
+    no refusal code."""
+    assert credit_limit.check({"granted_usd": 0.0}, True, 5.0).code is None
+    assert credit_limit.check({"granted_usd": 5.0, "total_used_usd": 0.0}, False, 0.1).code is None
+
+
+@pytest.mark.parametrize("short_by, allowed", [(4e-7, True), (6e-7, False)])
+def test_the_spend_check_forgives_float_noise_to_six_decimals_only(short_by, allowed):
+    """Kills credit_limit L128 (``round(margin, 6)`` -> ``7``): a shortfall below half a millionth of a dollar is float
+    noise and fits; one above it is refused."""
+    decision = credit_limit.check({"granted_usd": 1.0, "total_used_usd": 0.0}, False, 1.0 + short_by)
+    assert decision.allowed is allowed
+
+
+def test_the_credit_service_says_why_it_refuses_a_cost_or_a_grant():
+    """Kills services/credits L282 and L394 (the refusal texts)."""
+    service = CreditsService.__new__(CreditsService)
+    service.db = MagicMock()
+
+    with pytest.raises(ValueError, match=r"^a booked cost must be a finite, non-negative number$"):
+        anyio.run(lambda: service.record_credit(user_id="u1", project_id="solo", job_id="j", job_type="t",
+                                                provider_id="gemini", cost_usd=-1.0, update_job_doc=False))
+    with pytest.raises(ValueError, match=r"^a grant must be a finite, non-zero number$"):
+        anyio.run(lambda: service.grant("u2", 0, "", "a1"))
+
+
+def test_the_record_route_takes_explicit_zero_counts():
+    """Kills credits L33 / L34 / L36 (``ge=0`` -> ``ge=1``): a call that reports zero tokens of a kind is valid."""
+    body = credits_routes.RecordCreditRequest(job_type="bg_analyze", input_tokens=0, output_tokens=0, thinking_tokens=0)
+    assert (body.input_tokens, body.output_tokens, body.thinking_tokens) == (0, 0, 0)
+
+
+def test_the_record_route_books_a_direct_call_as_gemini_with_no_job_doc_when_no_provider_is_named(record_app):
+    """Kills credits L38 (default ``'gemini'``), L341 (``'direct-'``) and L345 (``update_job_doc=False``)."""
+    reply = _record(record_app)
+
+    assert reply.status_code == 200
+    [(_, booked)] = record_app.state.calls
+    assert booked["provider_id"] == "gemini"
+    assert booked["job_id"].startswith("direct-") and len(booked["job_id"]) == len("direct-") + 36
+    assert booked["update_job_doc"] is False
+
+
+def test_the_routers_keep_their_tags():
+    """Kills credits L16 and gpu_eval_jobs L59 (the routers' OpenAPI tags)."""
+    assert credits_routes.router.tags == ["credits"]
+    assert gpu_eval_jobs.router.tags == ["gpu-eval-jobs"]
+
+
+@pytest.fixture
+def usage_app(store, monkeypatch):
+    """The usage routes with a service that records what each was asked and answers rows with 7-decimal costs."""
+    asked = []
+    rows = [{"total_usd": 0.1234564, "cost_usd": 0.1234564, "provider_id": "gemini", "job_type": "t"}] * 2
+
+    def method(name, answer):
+        async def call(*args, **kwargs):
+            asked.append((name, args, kwargs))
+            return answer
+        return call
+
+    service = SimpleNamespace(
+        get_provider_breakdown=method("providers", rows), get_stage_breakdown=method("stages", rows),
+        get_project_breakdown=method("projects", rows), get_usage_breakdown=method("usage", rows),
+        get_all_summary=method("summary", {"ok": 1}), get_dashboard=method("dashboard", {"ok": 1}),
+        get_user_summary=method("me", {"ok": 1}), get_project_usage=method("project", rows),
+    )
+    monkeypatch.setattr(credits_routes, "get_credits_service", lambda: service)
+    app = _client(credits_routes.router, store)
+    app.caller["user"] = {"uid": "a1"}
+    app.asked = asked
+    return app
+
+
+ADMIN_USAGE = [
+    ("/credits/usage/providers", "providers", {"user_id", "project_id", "start_date", "end_date"}),
+    ("/credits/usage/stages", "stages", {"user_id", "project_id", "start_date", "end_date"}),
+    ("/credits/usage/projects", "projects", {"user_id", "project_id", "start_date", "end_date"}),
+    ("/credits/usage/summary", "summary", {"user_id", "project_id", "start_date", "end_date"}),
+    ("/credits/usage/dashboard", "dashboard", {"user_id", "project_id", "start_date", "end_date"}),
+    ("/credits/usage", "usage", {"user_id", "provider_id", "job_type", "start_date", "end_date"}),
+]
+
+
+@pytest.mark.parametrize("path, name, filters", ADMIN_USAGE, ids=[p for p, _, _ in ADMIN_USAGE])
+def test_an_admin_usage_route_with_no_filter_asks_the_service_for_everything(usage_app, path, name, filters):
+    """Kills the ``None`` -> ``''`` defaults of the six cross-user usage routes (credits L212-L300): with no query
+    parameter every filter reaches the service as ``None``, never as an empty value."""
+    reply = usage_app.client.get(path)
+
+    assert reply.status_code == 200
+    [(asked, _, kwargs)] = [a for a in usage_app.asked if a[0] == name]
+    assert {k: kwargs[k] for k in filters} == dict.fromkeys(filters)
+    if name == "usage":
+        assert kwargs["limit"] == 100
+
+
+@pytest.mark.parametrize("limit, code", [(500, 200), (501, 422)])
+def test_the_usage_route_lists_at_most_500_rows(usage_app, limit, code):
+    """Kills credits L301 (``limit`` default 100 and bound 500)."""
+    assert usage_app.client.get(f"/credits/usage?limit={limit}").status_code == code
+
+
+@pytest.mark.parametrize("path, key", [("/credits/usage/providers", "providers"), ("/credits/usage/stages", "stages"),
+                                       ("/credits/usage/projects", "projects")])
+def test_an_admin_breakdown_answers_its_rows_and_a_total_to_six_decimals(usage_app, path, key):
+    """Kills credits L237-L238, L257-L258, L274-L275 (the answer's keys, the summed field and the rounding)."""
+    reply = usage_app.client.get(path)
+
+    assert set(reply.json()) == {key, "total_usd"}
+    assert len(reply.json()[key]) == 2
+    assert reply.json()["total_usd"] == 0.246913
+
+
+def test_the_admin_usage_list_answers_its_rows_count_and_total_to_six_decimals(usage_app):
+    """Kills credits L313-L317."""
+    body = usage_app.client.get("/credits/usage").json()
+
+    assert set(body) == {"total_used_usd", "transaction_count", "transactions"}
+    assert (body["total_used_usd"], body["transaction_count"], len(body["transactions"])) == (0.246913, 2, 2)
+
+
+ME_ROUTES = [("/credits/me", "me", {"start_date", "end_date"}),
+             ("/credits/project/solo", "project", {"start_date", "end_date"}),
+             ("/credits/project/solo/stages", "stages", {"start_date", "end_date"}),
+             ("/credits/me/stages", "stages", {"project_id", "start_date", "end_date"}),
+             ("/credits/me/providers", "providers", {"project_id", "start_date", "end_date"}),
+             ("/credits/me/projects", "projects", {"project_id", "start_date", "end_date"}),
+             ("/credits/me/dashboard", "dashboard", {"project_id", "start_date", "end_date"})]
+
+
+@pytest.mark.parametrize("path, name, filters", ME_ROUTES, ids=[p for p, _, _ in ME_ROUTES])
+def test_a_callers_own_usage_route_with_no_filter_asks_for_everything(usage_app, path, name, filters):
+    """Kills the ``None`` -> ``''`` defaults of the caller's own usage routes (credits L77-L198; their defaults are
+    module-level code, so in the diff scope): with no query parameter every filter reaches the service as ``None``."""
+    reply = usage_app.client.get(path)
+
+    assert reply.status_code == 200
+    [(_, _, kwargs)] = [a for a in usage_app.asked if a[0] == name]
+    assert {k: kwargs[k] for k in filters if k in kwargs} == {k: None for k in filters if k in kwargs}
+    assert filters & set(kwargs)
+
+
+class _Ledger:
+    """A Firestore double for ``record_credit`` and ``grant``: every write recorded with its path and options."""
+
+    def __init__(self, user_doc=None, transaction_fails=False):
+        self.writes, self.user_doc, self.transaction_fails = [], user_doc, transaction_fails
+
+    def collection(self, name):
+        return _Ref(self, (name,))
+
+    def transaction(self):
+        if self.transaction_fails:
+            raise RuntimeError("no transaction")
+        return SimpleNamespace(set=lambda ref, data, merge=False: self.writes.append(("txn", ref.path, data, merge)))
+
+    def batch(self):
+        async def commit():
+            return None
+        return SimpleNamespace(set=lambda ref, data, merge=False: self.writes.append(("batch", ref.path, data, merge)),
+                               commit=commit)
+
+
+class _Ref:
+    def __init__(self, ledger, path):
+        self.ledger, self.path = ledger, path
+
+    def document(self, name):
+        return _Ref(self.ledger, (*self.path, name))
+
+    def collection(self, name):
+        return _Ref(self.ledger, (*self.path, name))
+
+    async def get(self, transaction=None):
+        doc = self.ledger.user_doc
+        return SimpleNamespace(exists=doc is not None, to_dict=lambda: dict(doc or {}))
+
+    async def update(self, data):
+        self.ledger.writes.append(("update", self.path, data, False))
+
+
+@pytest.fixture
+def ledger(monkeypatch):
+    import app.services.credits as credits
+
+    monkeypatch.setattr(credits.firestore, "async_transactional", lambda fn: fn)
+    monkeypatch.setattr(credits.uuid, "uuid4", lambda: "id-1")
+
+    def make(**kwargs):
+        service = CreditsService.__new__(CreditsService)
+        service.db = _Ledger(**kwargs)
+        return service
+    return make
+
+
+def _book(service, **overrides):
+    args = dict(user_id="u1", project_id="solo", job_id="j1", job_type="rc3_frame", provider_id="gemini",
+                cost_usd=0.25, update_job_doc=True)
+    anyio.run(lambda: service.record_credit(**{**args, **overrides}))
+    return service.db.writes
+
+
+def _inc(value):
+    from google.cloud import firestore
+
+    return firestore.Increment(value)
+
+
+def _row_and_totals(writes, how):
+    by_path = {w[1]: w for w in writes if w[0] == how}
+    return (by_path[("credit_transactions", "id-1")], by_path[("user_credits", "u1")],
+            by_path[("user_credits", "u1", "projects", "solo")])
+
+
+@pytest.mark.parametrize("how", ["txn", "batch"])
+def test_a_booking_writes_its_row_the_users_total_and_the_projects_counter(ledger, how, caplog):
+    """Kills services/credits L287-L312, L301, L340-L342 and L361-L362 (the ledger row's fields, the user and project
+    totals, their merge flag, the project path, the fallback warning): the writes the balance is computed from."""
+    service = ledger(user_doc={"granted_usd": 1.0, "total_used_usd": 0.5}, transaction_fails=how == "batch")
+    with caplog.at_level("WARNING", logger="app.services.credits"):
+        writes = _book(service)
+
+    row, user, project = _row_and_totals(writes, how)
+    expected_row = {"id": "id-1", "user_id": "u1", "project_id": "solo", "job_id": "j1", "job_type": "rc3_frame",
+                    "provider_id": "gemini", "cost_usd": 0.25}
+    assert {k: row[2][k] for k in expected_row} == expected_row and "created_at" in row[2]
+    assert row[3] is False
+    assert user[2] == {"user_id": "u1", "total_used_usd": _inc(0.25), "transaction_count": _inc(1),
+                       "last_updated": row[2]["created_at"]}
+    assert project[2] == {"project_id": "solo", "used_usd": _inc(0.25), "transaction_count": _inc(1),
+                          "last_updated": row[2]["created_at"]}
+    assert user[3] is True and project[3] is True
+    if how == "txn":
+        assert row[2]["used_after_usd"] == 0.75 and row[2]["balance_after_usd"] == 0.25
+    else:
+        assert [r.getMessage() for r in caplog.records] == [
+            "[CREDITS] balance transaction failed, falling back to batch (user=u1 job=j1): no transaction"]
+
+
+def test_a_booking_counts_in_the_global_stats_by_provider_and_stage(ledger):
+    """Kills services/credits L347-L353 and L363 (the global stats' fields, keys and merge flag)."""
+    writes = _book(ledger(user_doc={}))
+
+    [stats] = [w for w in writes if w[1] == ("credit_stats", "global_stats")]
+    assert stats[2] == {
+        "total_used_usd": _inc(0.25), "transaction_count": _inc(1),
+        "providers.gemini.total_usd": _inc(0.25), "providers.gemini.call_count": _inc(1),
+        "stages.rc3_frame.total_usd": _inc(0.25), "stages.rc3_frame.call_count": _inc(1),
+        "last_updated": stats[2]["last_updated"],
+    }
+    assert stats[0] == "batch" and stats[3] is True
+
+
+@pytest.mark.parametrize("update_job_doc", [True, False])
+def test_a_booking_adds_its_cost_to_the_job_only_when_asked(ledger, update_job_doc, caplog):
+    """Kills services/credits L367-L373 (the job doc's cost, and the debug line naming the booking)."""
+    with caplog.at_level("DEBUG", logger="app.services.credits"):
+        writes = _book(ledger(user_doc={}), update_job_doc=update_job_doc)
+
+    updates = [w for w in writes if w[0] == "update"]
+    assert updates == ([("update", ("job_queue", "j1"), {"cost_usd": _inc(0.25)}, False)] if update_job_doc else [])
+    assert "Recorded credit: user=u1 job=j1 type=rc3_frame provider=gemini cost=$0.2500" in [
+        r.getMessage() for r in caplog.records]
+
+
+def test_a_grant_writes_its_row(ledger):
+    """Kills services/credits L400-L405 (the grant row's fields)."""
+    service = ledger(user_doc={"first_grant_at": "x"})
+    row = anyio.run(lambda: service.grant("u2", 5.0, "note", "a1"))
+
+    assert {k: row[k] for k in ("id", "user_id", "amount_usd", "note", "granted_by")} == {
+        "id": "id-1", "user_id": "u2", "amount_usd": 5.0, "note": "note", "granted_by": "a1"}
+    assert "created_at" in row
+    assert ("txn", ("credit_grants", "id-1"), row, False) in service.db.writes
+
+
+def test_the_intent_evaluation_says_why_a_payload_is_refused(gpu_app):
+    """Kills gpu_eval_jobs L127 (the message of a payload JSON cannot carry)."""
+    gpu_app.caller["user"] = {"uid": "a1"}
+    raw = '{"project_id": "solo", "source_job_id": "render", "evaluator": "noop", "payload": {"score": NaN}}'
+    reply = gpu_app.client.post("/gpu-eval-jobs/submit", content=raw, headers={"content-type": "application/json"})
+
+    assert reply.json() == _invalid("The payload is too large or malformed")
+
+
+@pytest.mark.parametrize("payload", [{"shots": {"not": "a list"}}, {"shots": [{}] * 201}],
+                         ids=["shots-not-list", "too-many-shots"])
+def test_the_identity_evaluation_says_why_a_payload_is_refused(gpu_app, payload):
+    """Kills gpu_eval_jobs L141 and L143 (the messages of a malformed or oversized identity payload)."""
+    reply = _evaluate(gpu_app, evaluator="identity", payload=payload)
+
+    assert reply.json() == _invalid("The payload is too large or malformed")
+
+
+def test_a_noop_evaluation_keeps_its_payload_as_given(gpu_app):
+    """Kills gpu_eval_jobs L138 (``elif evaluator == 'identity'`` -> ``True``): only the identity evaluation gets its
+    frame addresses rebuilt; a noop payload is stored as sent."""
+    reply = _evaluate(gpu_app, evaluator="noop", payload={"score": 1})
+
+    assert reply.status_code == 200
+    assert gpu_app.state.created.payload == {"score": 1}
+
+
+def test_a_duplicate_evaluation_is_answered_with_the_existing_job(gpu_app, monkeypatch):
+    """Kills gpu_eval_jobs L183-L190 (the 409's message, evaluator and hint)."""
+    from app.services.firestore import DuplicateGpuEvalJob
+
+    async def duplicate(request, user_id):
+        raise DuplicateGpuEvalJob("render", "intent", [("old", "completed")])
+
+    monkeypatch.setattr(gpu_eval_jobs.get_job_queue_service(), "create_gpu_eval_job", duplicate)
+    reply = _evaluate(gpu_app)
+
+    assert reply.status_code == 409
+    detail = reply.json()["detail"]
+    assert detail["message"] == str(DuplicateGpuEvalJob("render", "intent", [("old", "completed")]))
+    assert (detail["source_job_id"], detail["evaluator"]) == ("render", "intent")
+    assert detail["existing_jobs"] == [{"job_id": "old", "status": "completed"}]
+    assert detail["hint"] == "set replace_existing to re-evaluate; the prior verdict is archived"
+
+
+def test_the_worker_says_it_discarded_a_verdict_reviewed_meanwhile(worker, monkeypatch, caplog):
+    """Kills gpu_eval_generation L373 (the log line of a verdict discarded because a review landed)."""
+    queue = worker.use(_Queue(_eval_job()))
+
+    async def evaluator(payload):
+        queue.reviews[("render", "noop")] = {"decision": "agree"}
+        return {"verdict": "not_applicable", "reason": "test", "model": None, "details": {}}
+
+    monkeypatch.setitem(gpu_eval_generation.EVALUATORS, "noop", evaluator)
+    with caplog.at_level("INFO", logger=gpu_eval_generation.logger.name):
+        anyio.run(gpu_eval_generation.process_gpu_eval, "e1")
+
+    assert "[GPU-EVAL] job e1: source job render was reviewed meanwhile; verdict discarded" in [
+        r.getMessage() for r in caplog.records]
+
+
+def test_the_worker_writes_the_whole_verdict_to_the_source_job_and_to_its_own(worker, monkeypatch):
+    """Kills gpu_eval_generation L362-L368 (the verdict's fields) and L350 (an empty payload is ``{}``)."""
+    job = _eval_job()
+    job.gpu_eval_payload = None
+    queue = worker.use(_Queue(job))
+
+    async def evaluator(payload):
+        worker.ran.append(payload)
+        return {"verdict": "not_applicable", "reason": "test", "model": "m-1", "details": {"k": 1}}
+
+    monkeypatch.setitem(gpu_eval_generation.EVALUATORS, "noop", evaluator)
+    result = anyio.run(gpu_eval_generation.process_gpu_eval, "e1")
+
+    verdict = queue.verdicts[("render", "noop")]
+    assert {k: verdict[k] for k in ("gate", "sampled", "verdict", "reason", "model", "details", "source",
+                                    "gpu_eval_job_id")} == {
+        "gate": "noop", "sampled": True, "verdict": "not_applicable", "reason": "test", "model": "m-1",
+        "details": {"k": 1},
+        "source": "gpu_eval", "gpu_eval_job_id": "e1"}
+    assert "evaluated_at" in verdict
+    assert worker.ran == [{}]
+    assert result == {"evaluator": "noop", "source_job_id": "render", "verdict": verdict}
+
+
+def test_the_worker_writes_no_source_verdict_for_a_job_without_a_source(worker):
+    """Kills gpu_eval_generation L376 (``if source_job_id`` -> ``True``)."""
+    job = _eval_job()
+    job.gpu_eval_source_job_id = None
+    queue = worker.use(_Queue(job))
+    anyio.run(gpu_eval_generation.process_gpu_eval, "e1")
+
+    assert queue.verdicts == {}
+    assert queue.updates[-1][1]["verdict"]["gate"] == "noop"
