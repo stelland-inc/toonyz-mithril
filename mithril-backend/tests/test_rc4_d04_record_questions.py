@@ -691,3 +691,70 @@ def test_the_builder_is_pure_and_reads_only_through_c06_s_reader():
     check = (app / "workers" / "handlers" / "rc3_visual_qa_check.py").read_text()
     assert "rc4_approved_look.looks_for_shot(" in check
     assert "build_for_episode" not in check and "package_for" not in check and "get_db" not in check
+
+
+# --- mutation pass on d4307cd3b (d04_visual_qa L445, L547; d04_state_v2 L3686, L3763, L3864) ---------------------------
+
+
+def test_a_clip_asks_no_structured_report_unless_told():
+    from app.core import rc3_state_v2 as v2
+    from tests.rc4_e1_support import HOST
+
+    assert all("report" not in i for i in _record(vq.clip_checklist(_doc(), "SH1", record_looks={"P1": LOOK})))
+    twin, _plain_doc, stamped = _twin_docs()
+    shot = twin["scene"]["shots"][0]["shot_id"]
+    items = _record(v2.clip_checklist_v2(stamped, shot, record_looks={HOST: LOOK}))
+    assert items and all("report" not in i for i in items)
+
+
+def _with_appearance(states_of, where):
+    """``states_of`` (a walk) with the first character's look changed by an event in the states at ``where``."""
+    def walk(graph, *args, **kwargs):
+        states, rest = states_of(graph, *args, **kwargs)
+        states = [copy.deepcopy(state) for state in states]  # one copy each: a walk's states share dicts
+        for i in where(len(states)):
+            for c in states[i]["characters"].values():
+                c["appearance"] = "cut short"
+        return states, rest
+    return walk
+
+
+def test_v1_a_clip_whose_start_already_shows_a_changed_look_is_not_asked(monkeypatch):
+    doc = _doc()
+    assert _record(vq.clip_checklist(doc, "SH2", record_looks={"P1": LOOK}))
+    monkeypatch.setattr(sg, "walk", _with_appearance(sg.walk, lambda n: [1]))  # SH2's start only, not its end
+    assert _record(vq.clip_checklist(doc, "SH2", record_looks={"P1": LOOK})) == []
+
+
+@pytest.mark.parametrize("side", ["start", "end"])
+def test_v2_a_changed_look_at_either_end_of_the_shot_is_not_asked(monkeypatch, side):
+    from app.core import rc3_state_v2 as v2
+    from tests.rc4_e1_support import HOST
+
+    twin, _plain_doc, stamped = _twin_docs()
+    shot = twin["scene"]["shots"][0]["shot_id"]
+    assert _record(v2.keyframe_checklist_v2(stamped, shot, record_looks={HOST: LOOK}))
+    assert _record(v2.clip_checklist_v2(stamped, shot, record_looks={HOST: LOOK}))
+    if side == "start":
+        monkeypatch.setattr(v2, "walk_v2", _with_appearance(v2.walk_v2, range))
+        assert _record(v2.keyframe_checklist_v2(stamped, shot, record_looks={HOST: LOOK})) == []
+    else:
+        # Only the end of the shot (``_shot_end_state``, then projected) shows the changed look; the start does not.
+        real_end, real_project, ended = v2._shot_end_state, v2.project_v1, []
+
+        def shot_end(graph, index):
+            ended.append(True)
+            return real_end(graph, index)
+
+        def project(state, geo):
+            out = real_project(state, geo)
+            if ended:
+                ended.clear()
+                out = copy.deepcopy(out)
+                for c in out["characters"].values():
+                    c["appearance"] = "cut short"
+            return out
+        monkeypatch.setattr(v2, "_shot_end_state", shot_end)
+        monkeypatch.setattr(v2, "project_v1", project)
+        assert _record(v2.keyframe_checklist_v2(stamped, shot, record_looks={HOST: LOOK}))  # the start is unchanged
+    assert _record(v2.clip_checklist_v2(stamped, shot, record_looks={HOST: LOOK})) == []
