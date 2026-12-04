@@ -838,3 +838,50 @@ def test_a_state_that_spans_two_scenes_sends_no_outfit_in_either():
     assert part["notes"] == [{"scene": s_, "id": "C_HAYUN", "reason": P.CHANGES_IN_SCENE} for s_ in ("S2", "S3")]
     block, _ = P.storyboard_block(built, script)
     assert [p["look"] for s_ in block["scenes"] for p in s_["people"]] == ["hair black", "hair black"]
+
+
+# --- CD-71 (review CD71-R-L1): the planning read draws a by-ID state over the age state it modifies -------------------
+
+
+def _blind():
+    from tests.test_rc4_sheet_from_record import package as sheet_package
+
+    return sheet_package("blind")
+
+
+def test_cd71_a_by_id_condition_is_planned_with_its_age_state_s_look_as_keyframes_and_sheets_are():
+    from app.core import rc4_approved_look as L
+
+    built = _blind()
+    words, why, notes = P.look_of(built, "C_HAYUN_BLIND", "SC1", False)
+    assert why is None and notes == []
+    c06, _ = L.look_of(built, "C_HAYUN_BLIND", "SC1")
+    assert words == {"look": L.body(c06, costume=True)}  # Direction, storyboard, keyframe and sheet: the same words
+    assert "build slim" in words["look"] and "clouded eyes" in words["look"]
+    outfit, why, _ = P.outfit_of(built, "C_HAYUN_BLIND", "SC1")
+    assert why is None and outfit == {"outfit": "a hospital gown"}
+
+
+@pytest.mark.parametrize("modifies", ["st_missing", "st_blind"])
+def test_cd71_a_state_that_modifies_a_missing_state_or_itself_is_left_out_with_its_reason(modifies):
+    built = _blind()
+    key = built["lookup"]["C_HAYUN_BLIND"]["recordKey"]
+    built["entries"][key]["states"]["st_blind"]["modifies"] = modifies
+    assert P.look_of(built, "C_HAYUN_BLIND", "SC1", False)[:2] == (None, P.NO_BASE_STATE)
+    assert P.outfit_of(built, "C_HAYUN_BLIND", "SC1")[:2] == (None, P.NO_BASE_STATE)
+    assert P.look_of(built, "C_HAYUN", "SC1", False)[1] is None
+    assert P.NO_BASE_STATE == "NO_BASE_STATE"
+
+
+def test_cd71_a_cited_moment_of_the_base_is_a_change_during_the_scene_for_the_by_id_state_too():
+    built = _blind()
+    key = built["lookup"]["C_HAYUN_BLIND"]["recordKey"]
+    entry = built["entries"][key]
+    base = entry["states"]["st_blind"]["modifies"]
+    entry["states"]["st_sleep"] = {"kind": "outfit", "appliesTo": "moments", "modifies": base, "label": {"en": "sleep"},
+                                   "ageCategory": None, "sheet": None}
+    member = next(m for m in built["scenes"]["SC1"]["cast"] if m["recordKey"] == key)
+    member["states"] = [*(member.get("states") or []), "st_sleep"]
+    assert P.changes_in_scene(built, "C_HAYUN_BLIND", "SC1") == ["st_sleep"]
+    assert P.outfit_of(built, "C_HAYUN_BLIND", "SC1")[:2] == (None, P.CHANGES_IN_SCENE)
+    assert P.changes_in_scene(built, "C_HAYUN", "SC1") == ["st_sleep"]  # the age ID, as before
