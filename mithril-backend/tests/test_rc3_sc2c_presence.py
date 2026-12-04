@@ -299,9 +299,10 @@ def _fixed(reacts="SH1#0"):
     return out
 
 
-def _scope(repaired, strict=True, sent=SENT, named=frozenset({"SH1"}), event_key=None):
+def _scope(repaired, strict=True, sent=SENT, named=frozenset({"SH1"}), event_key=None, engine=frozenset()):
     return [r.removesuffix(" " + pr.LOST_MARK)
-            for r in pr.scope_reasons(FIRST, repaired, sent, set(named), strict, event_key=event_key)]
+            for r in pr.scope_reasons(FIRST, repaired, sent, set(named), strict, event_key=event_key,
+                                      engine_named=set(engine))]
 
 
 def test_sc2c_r_h1_a_repair_that_only_adds_the_named_witness_reacting_to_the_shot_s_event_is_in_scope():
@@ -381,12 +382,13 @@ def _inserted(reacts):
 
 @pytest.mark.parametrize("key", [None, v2._event_key])
 def test_sc2c_r_m4_a_reaction_re_indexed_after_an_inserted_event_is_kept(key):
-    assert _scope(_inserted("SH1#1"), strict=False, event_key=key) == []
+    assert _scope(_inserted("SH1#1"), strict=False, event_key=key, engine={"SH1"}) == []
 
 
 @pytest.mark.parametrize("key", [None, v2._event_key])
 def test_sc2c_r_m4_a_stale_index_that_now_names_the_inserted_event_is_refused(key):
-    assert "SH1: the repair changed C_B's reacts_to" in _scope(_inserted("SH1#0"), strict=False, event_key=key)
+    assert "SH1: the repair changed C_B's reacts_to" in _scope(_inserted("SH1#0"), strict=False, event_key=key,
+                                                               engine={"SH1"})
 
 
 @pytest.mark.parametrize("reacts", ["SH1#2", "SH2#0", None, "", "SH1#x"])
@@ -400,8 +402,8 @@ def test_sc2c_r_m4_the_staging_path_judges_an_event_by_the_repair_verifier_s_ide
     staging path, which passes ``rc3_state_v2._event_key``; without it, the whole event is compared."""
     touched = _inserted("SH1#1")
     touched["scene"]["shots"][1]["events"][1]["salience"] = "high"
-    assert _scope(touched, strict=False, event_key=v2._event_key) == []
-    assert "SH1: the repair changed C_B's reacts_to" in _scope(touched, strict=False)
+    assert _scope(touched, strict=False, event_key=v2._event_key, engine={"SH1"}) == []
+    assert "SH1: the repair changed C_B's reacts_to" in _scope(touched, strict=False, engine={"SH1"})
     source = inspect.getsource(rc3_staging.stage_scenes)
     assert source.count("rc3_presence.scope_reasons(") == 1 and "event_key=v2._event_key" in source
 
@@ -414,9 +416,9 @@ def test_sc2c_r_m4_a_reaction_to_an_earlier_shot_s_event_follows_that_event():
     kept["scene"]["shots"][1]["performances"][1]["reacts_to"] = "SH1#1"
     kept["scene"]["shots"][1]["performances"][2]["reacts_to"] = "SH1#1"
     kept["scene"]["shots"][2]["performances"] = [{"entity_id": A, "reacts_to": "SH1#1"}]
-    assert pr.scope_reasons(first, kept, SENT, {"SH1"}, False) == []
+    assert pr.scope_reasons(first, kept, SENT, {"SH1"}, False, engine_named={"SH1"}) == []
     kept["scene"]["shots"][2]["performances"] = [{"entity_id": A, "reacts_to": "SH1#0"}]
-    assert pr.scope_reasons(first, kept, SENT, {"SH1"}, False) == [
+    assert pr.scope_reasons(first, kept, SENT, {"SH1"}, False, engine_named={"SH1"}) == [
         f"SH2: the repair changed C_A's reacts_to {pr.LOST_MARK}"]
 
 
@@ -467,9 +469,8 @@ def test_cd_69_the_message_asks_a_reaction_beat_actor_for_a_reaction():
                "eventCount": 1, "beats": "reaction"}
     text = pr._message(finding)
     assert text.startswith("C_B reacts in a reaction beat of this shot,")
-    assert "with a performance that reacts to what happens in SH1: its reacts_to names an event of SH1" in text
-    assert "not a reaction to someone else" not in text
-    assert "(reacts_to empty: the shot has no event)" in pr._message({**finding, "eventCount": 0})
+    assert "its reacts_to names the event they react to, in SH1 or the shot before" in text
+    assert "not a reaction to someone else" not in text and "reacts_to empty when nobody else does anything there" in text
     both = pr._message({**finding, "beats": "both"})
     assert "acts in an action beat and reacts in a reaction beat" in both and "action or reaction in SH1" in both
 
@@ -493,7 +494,7 @@ def test_cd_69_a_reaction_beat_actor_put_back_reacting_to_the_shot_s_event_is_ke
 
 @pytest.mark.parametrize("reacts", [None, "SH1#1", "SH1#01"])
 def test_cd_69_a_reaction_beat_actor_put_back_without_a_reaction_to_the_shot_s_event_is_refused(reacts):
-    assert _slammed(reacts) == ["SH1: C_B was put back without a reaction to an event of SH1"]
+    assert _slammed(reacts) == ["SH1: C_B was put back without a reaction to an event of SH1 or the shot before"]
 
 
 @pytest.mark.parametrize("reacts", ["SH1#0", None])
@@ -509,7 +510,8 @@ def test_cd_69_an_action_only_actor_is_still_refused_when_put_back_as_a_reaction
 
 
 @pytest.mark.parametrize("text, index", [("0", 0), ("1", 1), ("12", 12), ("01", None), ("١", None), ("²", None),
-                                         ("", None), ("-1", None), ("+1", None), ("1 ", None), ("9999999", None)])
+                                         ("", None), ("-1", None), ("+1", None), ("1 ", None), ("9999999", None),
+                                         ("1١", None), ("١1", None), ("１", None)])
 def test_sc2c_r_l6_an_index_is_read_only_in_its_canonical_ascii_form(text, index):
     assert pr._index(text) == index
 
@@ -535,13 +537,13 @@ def test_sc2c_r_l6_a_first_reaction_with_a_digit_int_cannot_read_raises_nothing(
 # --- SC2C-R-L7: a reaction to an event the repair dropped may become empty ---------------------------------------------
 
 
-def _dropped(reacts, keep_event=False):
+def _dropped(reacts, keep_event=False, engine=frozenset({"SH1"})):
     out = _fixed()
     if not keep_event:
         out["scene"]["shots"][1]["events"] = []
         out["scene"]["shots"][1]["performances"][2]["reacts_to"] = None  # the witness, with no event left
     out["scene"]["shots"][1]["performances"][1]["reacts_to"] = reacts
-    return _scope(out, strict=False, event_key=v2._event_key)
+    return _scope(out, strict=False, event_key=v2._event_key, engine=engine)
 
 
 @pytest.mark.parametrize("reacts", [None, ""])
@@ -555,6 +557,69 @@ def test_sc2c_r_l7_a_reaction_emptied_while_its_event_remains_is_refused():
 
 def test_sc2c_r_l7_a_reaction_to_a_dropped_event_cannot_move_to_another_name():
     assert _dropped("SH1#0") == ["SH1: the repair changed C_B's reacts_to"]
+
+
+def test_sc2c_r_m6_a_presence_violation_never_licenses_dropping_an_event():
+    """The spot-check's probe L7.1: a mixed repair (one engine violation elsewhere) deletes the events of a shot only a
+    presence violation names. ``verify_repair`` lets it through (the presence violation names the shot); the scope
+    does not: the emptied reaction is a changed one, and the witness is judged on the first reply's events."""
+    assert _dropped(None, engine=frozenset({"SH2"})) == [
+        "SH1: the repair changed C_B's reacts_to", "SH1: C_C was put back without a reaction to an event of SH1"]
+
+
+def _reaction_shots(first_events, later_events, reacts):
+    """B (reaction beats only) is dropped from SH2 and put back reacting with ``reacts``."""
+    first = _reply({**_shot("SH1", [A]), "events": first_events},
+                   {**_shot("SH2", [A]), "camera": {}, "events": later_events})
+    asked = [{"shot": "SH2", "entity": B, "reason": "acts", "missing": ["in_frame", "performance"], "actors": [],
+              "eventCount": len(later_events), "beats": "reaction"}]
+    out = copy.deepcopy(first)
+    out["scene"]["shots"][1]["in_frame"].append({"entity_id": B})
+    out["scene"]["shots"][1]["performances"].append({"entity_id": B, "reacts_to": reacts})
+    return [r.removesuffix(" " + pr.LOST_MARK) for r in pr.scope_reasons(first, out, asked, {"SH2"}, True)]
+
+
+@pytest.mark.parametrize("reacts", ["SH1#0", "SH2#0"])
+def test_sc2c_r_m7_a_reaction_beat_actor_reacts_to_an_event_of_this_shot_or_the_one_before(reacts):
+    """P2.rev: the event B reacts to happened in the shot before (the window the blocking plan and the graph read)."""
+    assert _reaction_shots([{"verb": "slam", "actor": A}], [{"verb": "turn", "actor": A}], reacts) == []
+
+
+def test_sc2c_r_m7_an_event_two_shots_back_is_out_of_reach():
+    first = _reply({**_shot("SH0", [A]), "events": [{"verb": "slam", "actor": A}]}, _shot("SH1", [A]),
+                   {**_shot("SH2", [A]), "camera": {}, "events": [{"verb": "turn", "actor": A}]})
+    asked = [{"shot": "SH2", "entity": B, "reason": "acts", "missing": ["in_frame", "performance"], "actors": [],
+              "eventCount": 1, "beats": "reaction"}]
+    out = copy.deepcopy(first)
+    out["scene"]["shots"][2]["in_frame"].append({"entity_id": B})
+    out["scene"]["shots"][2]["performances"].append({"entity_id": B, "reacts_to": "SH0#0"})
+    assert pr.scope_reasons(first, out, asked, {"SH2"}, True) == [
+        f"SH2: C_B was put back without a reaction to an event of SH2 or the shot before {pr.LOST_MARK}"]
+
+
+@pytest.mark.parametrize("reacts", [None, "SH2#0", "SH9#0"])
+def test_sc2c_r_m7_with_nobody_else_s_event_within_reach_the_action_rule_holds(reacts):
+    """P2.solo: the only event within reach is B's own; B is put back acting (no reaction, or their own event), as
+    on ``14213f86a``; reacting to someone else's event is still refused."""
+    assert _reaction_shots([], [{"verb": "flinch", "actor": B}], reacts) == []
+    assert _reaction_shots([{"verb": "wave", "actor": B}], [], None) == []
+
+
+def test_sc2c_r_m7_with_nobody_else_s_event_within_reach_reacting_to_someone_else_is_refused():
+    first = _reply({**_shot("SH0", [A]), "events": [{"verb": "slam", "actor": A}]}, _shot("SH1", [A]),
+                   {**_shot("SH2", [A]), "camera": {}, "events": [{"verb": "flinch", "actor": B}]})
+    asked = [{"shot": "SH2", "entity": B, "reason": "acts", "missing": ["in_frame", "performance"], "actors": [],
+              "eventCount": 1, "beats": "reaction"}]
+    out = copy.deepcopy(first)
+    out["scene"]["shots"][2]["in_frame"].append({"entity_id": B})
+    out["scene"]["shots"][2]["performances"].append({"entity_id": B, "reacts_to": "SH0#0"})
+    assert pr.scope_reasons(first, out, asked, {"SH2"}, True) == [
+        f"SH2: C_B was put back reacting to someone else's event, not acting {pr.LOST_MARK}"]
+
+
+def test_sc2c_r_m6_the_staging_path_names_the_engine_s_shots():
+    source = inspect.getsource(rc3_staging.stage_scenes)
+    assert 'engine_named={v.get("shot_id") for v in brief' in source
 
 
 # --- SC2C-R-L8: the three test gaps of the MC-1 spot-check's mutants --------------------------------------------------

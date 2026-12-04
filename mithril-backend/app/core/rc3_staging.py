@@ -262,8 +262,10 @@ async def stage_scenes(
     never gets a second repair call; a scene whose first reply has neither gets none. The repair is verified as any
     repair, its ``violations_sent`` naming those shots, and also refused (``REPAIR_UNSUPPORTED_CHANGE``) when it leaves
     its scope (``rc3_presence.scope_reasons``, SC2C-R-H1): a repair sent presence violations only may only add the named
-    people to their shots (a witness reacting to an event of that shot); any repair made with the check on keeps every
-    person, performance and ``reacts_to`` of the first reply and the camera of every shot no violation names. The engine
+    people to their shots (a witness reacting to an event of that shot, a reaction-beat actor to someone else's event
+    of that shot or the one before, CD-69); any repair made with the check on keeps every person and performance of the
+    first reply, every reaction on the event it names (emptied only where an engine violation's shot lost that event)
+    and the camera of every shot no violation names. The engine
     writes no performance and no ``in_frame`` entry. ``stateValidation.repairs.presence`` records what was found and what stays open; it is
     advice (no review item and no check code). With ``presence`` False nothing here changes.
 
@@ -518,7 +520,9 @@ async def stage_scenes(
                             taken = rc3_presence.scope_reasons(reply, repaired, asked,
                                                                {v.get("shot_id") for v in sent if v.get("shot_id")},
                                                                strict=bool(asked) and not brief,
-                                                               event_key=v2._event_key)  # SC2C-R-M4
+                                                               event_key=v2._event_key,  # SC2C-R-M4
+                                                               engine_named={v.get("shot_id") for v in brief
+                                                                             if v.get("shot_id")})  # SC2C-R-M6
                             if taken:
                                 verdict = rc3_presence.refused(verdict, taken, sg._scene(reply).get("scene_id"))
                             else:
