@@ -249,7 +249,7 @@ async def test_payload_is_exactly_the_five_inputs(env):
     payload = json.loads(env.provider.calls[0]["prompt"])
     assert set(payload) == {"brief", "script", "story_view", "StoryPack", "preset_candidates"}
     assert payload["preset_candidates"] == [] and payload["story_view"] == "story text"
-    assert env.provider.calls[0]["meta"] == {"stage": "rc3_direction", "prompt_version": "v2"}
+    assert env.provider.calls[0]["meta"] == {"stage": "rc3_direction", "prompt_version": "v3"}
 
 
 @pytest.mark.asyncio

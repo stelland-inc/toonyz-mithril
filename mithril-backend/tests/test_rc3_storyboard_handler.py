@@ -295,7 +295,7 @@ async def test_payload_is_exactly_the_five_inputs_with_brief_unchanged(env):
     assert payload["brief"] == {"style": "ink"}
     assert payload["provider_profile"]["verified"] is True
     assert payload["provider_profile"]["reference_limit"] == 10
-    assert call["meta"] == {"stage": "rc3_storyboard", "prompt_version": "v2"}
+    assert call["meta"] == {"stage": "rc3_storyboard", "prompt_version": "v3"}
 
 
 @pytest.mark.asyncio

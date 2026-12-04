@@ -57,7 +57,7 @@ async def test_direction_uses_the_one_framing_prompt_and_records_warnings_with_t
     await _process(env, [direction_reply()])
     call = env.provider.calls[0]
     assert RC3_ONE_FRAMING_RULES in call["system_instruction"]
-    assert call["meta"]["prompt_version"] == "v1"
+    assert call["meta"]["prompt_version"] == "v2"
     assert isinstance(env.runs.doc["framingWarnings"], list)
 
 

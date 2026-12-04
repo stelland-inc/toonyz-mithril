@@ -102,7 +102,7 @@ def test_the_room_block_follows_the_language_block_and_has_its_own_templates():
     ids = {x.id: x for x in ALL_PROMPT_TEMPLATES}
     for template in (t.ACTIVE_RC3_STORYBOARD_ROOM_PROMPT, t.ACTIVE_RC3_VIDEO_REQUEST_ROOM_PROMPT,
                      t.ACTIVE_RC3_VIDEO_REQUEST_NEIGHBOURS_ROOM_PROMPT):
-        assert ids[template.id] is template and template.version == "v1"
+        assert ids[template.id] is template and template.version == "v2"
     hashes = {x.content_hash for x in (t.ACTIVE_RC3_STORYBOARD_PROMPT, t.ACTIVE_RC3_STORYBOARD_ROOM_PROMPT,
                                        t.ACTIVE_RC3_VIDEO_REQUEST_PROMPT, t.ACTIVE_RC3_VIDEO_REQUEST_ROOM_PROMPT,
                                        t.ACTIVE_RC3_VIDEO_REQUEST_NEIGHBOURS_ROOM_PROMPT)}
