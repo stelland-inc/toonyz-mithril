@@ -27,9 +27,12 @@ approved, and its state an approved state applied by ID): the same rule as C-06'
   fact does not count leaves it unstated there; the less specific layer is not used in its place.
 - **Storyboard** (``storyboard_block``): for each scene, each approved ID with its approved look at the scene's start,
   in the words of C-06's look line (``rc4_approved_look.body``); no face words when the source hides the face of any
-  of the person's IDs or a visibility rule of the scene hides it; no outfit words when the scene changes the outfit; no
-  gender word (coordinator decision C4 states it only behind C-06's and C-12's switches, so a look here is the words
-  C-06's line has without it).
+  of the person's IDs or a visibility rule of the scene hides it; no outfit words when the scene changes the outfit. An
+  approved gender (C4, coordinator decision CD-76 b, GD-2) is stated as C-06 states it: its one English word first,
+  next to the age (``body``), layered as every field; a hidden face keeps it. A look of nothing but a gender, once a
+  hidden face's words and, where the scene changes the outfit, the costume words are left out, is no look
+  (``NO_FACTS``), by C-06's rule (``rc4_approved_look.gender_only``): the storyboard plans that person as today. Only
+  the storyboard states a look: Direction is sent behaviour and staging the outfit, never a gender.
 
 **One language (Question B, not yet decided by the owner; CD-47).** Only a fact's English form is sent, through C-06's
 ``rc4_approved_look.model_text``, the one place the language is chosen. A fact with no English form is left out.
@@ -271,7 +274,8 @@ def look_of(package: dict[str, Any], script_id: str, scene_id: str,
     """``(the look's words, None, notes)`` or ``(None, why, notes)``: an approved ID's look at the scene's start (CD-66),
     in C-06's line words (``rc4_approved_look.body``), every fact in English or no look at all (C-06's rule). No face
     words when ``hidden`` (a source constraint on any ID of the person) or a visibility rule of the scene applies. When
-    the scene changes the person's outfit, the outfit and accessories are left out (as C-06 does for a sourced change)."""
+    the scene changes the person's outfit, the outfit and accessories are left out (as C-06 does for a sourced change).
+    An approved gender comes first, as in C-06's line (GD-2); a look of nothing but a gender is ``NO_FACTS``."""
     layers, why = _entry_layers(package, script_id)
     if layers is None:
         return None, why, []
@@ -279,8 +283,6 @@ def look_of(package: dict[str, Any], script_id: str, scene_id: str,
     composed = looks.compose(package["entries"][key], layers)
     changes = bool(changes_in_scene(package, script_id, scene_id))
     notes: list[dict[str, Any]] = [{"reason": CHANGES_IN_SCENE}] if changes else []
-    # C4: the gender fact is stated only behind C-06's and C-12's switches (their LOOK line and sheet), not in planning.
-    composed.pop(records.GENDER, None)
     if "accessories" in composed and len(composed["accessories"]) > MOST_ITEMS:
         del composed["accessories"]
         notes.insert(0, {"reason": OVER_LIMIT, "field": "accessories"})
@@ -291,6 +293,10 @@ def look_of(package: dict[str, Any], script_id: str, scene_id: str,
             return None, NO_LANGUAGE, notes
         parts[field] = ", ".join(texts)
     look = {"parts": parts, "faceHidden": bool(hidden or _member(package, key, scene_id).get("visibility"))}
+    # GD-2: C-06's rule for a look of nothing but a gender, on what is said here (no costume words when ``changes``).
+    said = {f: v for f, v in parts.items() if not (changes and f in looks.COSTUME)}
+    if looks.gender_only(said, look["faceHidden"]):
+        return None, NO_FACTS, notes
     words = looks.body(look, costume=not changes)
     if not words:
         return None, NO_FACTS, notes
