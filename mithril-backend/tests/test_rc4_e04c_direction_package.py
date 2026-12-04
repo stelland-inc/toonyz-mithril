@@ -498,3 +498,49 @@ async def test_the_config_says_the_planning_switch_only_while_it_is_on(monkeypat
         assert config["step3Planning"] is True
     else:
         assert "step3Planning" not in config
+
+
+# --- added after the diff-scoped campaign on ee48fd63b (survivors in rc4_render_pins) ---------------------------------
+
+
+def test_the_record_field_and_the_cap_are_the_ones_the_page_and_the_packet_name():
+    """The page reads ``step3Planning.directionPackage``; the cap is 100 (00-scope AD4)."""
+    assert R.DIRECTION_PACKAGE_FIELD == "directionPackage" and R.MOST_CHANGED == 100
+
+
+def test_more_counts_what_was_left_out_of_both_lists():
+    got = R._direction_record("changed", changed=[f"rec_{i:03d}" for i in range(150)],
+                              ids=[f"C_{i:03d}" for i in range(120)])
+    assert len(got["changed"]) == len(got["ids"]) == 100 and got["more"] == 50 + 20
+
+
+def test_a_direction_document_that_is_not_a_map_is_not_a_script_it_was_made_on():
+    built = package()
+    assert compare(stored_doc(with_roles(built, "extra")), built, RUN, None)["status"] == "current"
+
+
+def test_what_cannot_be_compared_or_read_is_logged_with_its_cause(monkeypatch, caplog):
+    import asyncio
+    import logging
+
+    built = package()
+    with caplog.at_level(logging.WARNING, logger=R.logger.name):
+        compare(stored_doc(built, digest="other", packageJson="{"), built)
+    [record] = [r for r in caplog.records if "stored Step 3 package could not be compared" in r.getMessage()]
+    assert "the direction's stored Step 3 package" in record.getMessage() and record.exc_info is not None
+    caplog.clear()
+
+    async def boom(*_a):
+        raise RuntimeError("read failed")
+
+    monkeypatch.setattr(rc3_direction_step3, "get_package", boom)
+    with caplog.at_level(logging.WARNING, logger=R.logger.name):
+        asyncio.run(R.direction_package("p", "r", "dir-9", built, RUN, DIRECTION_DOC))
+    [record] = [r for r in caplog.records if "dir-9" in r.getMessage()]
+    assert record.getMessage() == "[RC4-PINS] the stored Step 3 package of direction dir-9 could not be read"
+    assert record.exc_info is not None
+
+
+def test_the_direction_field_is_the_one_the_page_reads():
+    """The page reads ``direction.step3Gate`` (``Step3DirectionMark``); survivor of the gate-core campaign."""
+    assert G.DIRECTION_FIELD == "step3Gate"
