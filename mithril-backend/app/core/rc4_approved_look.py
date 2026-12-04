@@ -159,11 +159,17 @@ def look_of(package: dict[str, Any], script_id: str, scene_id: str | None,
     base = own.get("modifies") if isinstance(own, dict) else None
     if base is not None and (base == age or base not in states):
         return None, {"id": script_id, "reason": NO_BASE_STATE}
-    extra = [s for s in member.get("states") or [] if s != age and (states.get(s) or {}).get("appliesTo") ==
-             records.BY_MOMENTS and states[s].get("modifies") == age]
-    if len(extra) > 1:
+    def cited(over: str | None) -> list[str]:
+        """The states the scene applies by paragraphs (by moments) that modify ``over``."""
+        return [s for s in member.get("states") or [] if s not in (age, base) and (states.get(s) or {}).get(
+            "appliesTo") == records.BY_MOMENTS and states[s].get("modifies") == over]
+
+    # CD-71 (review CD71-R-M1): a by-ID state is drawn over its base as the base would be drawn in this scene, so a
+    # by-paragraph state of the base (pyjamas on waking) is layered too, before the ID's own state, whose facts win.
+    extra, over_base = cited(age), cited(base) if base is not None else []
+    if len(extra) > 1 or len(over_base) > 1:
         return None, {"id": script_id, "reason": STATES_AMBIGUOUS}
-    layers = [*([base] if base is not None else []), age, *extra]
+    layers = [*([base] if base is not None else []), *over_base, age, *extra]
     parts, why = parts_of(compose(entry, ["shared", *(f"states.{s}" for s in layers)]))
     if parts is None:
         return None, {"id": script_id, "reason": why}

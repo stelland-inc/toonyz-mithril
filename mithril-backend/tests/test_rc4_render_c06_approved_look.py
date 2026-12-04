@@ -802,3 +802,39 @@ def test_cd_71_a_state_that_modifies_a_missing_state_or_itself_keeps_today_s_lin
     assert L.look_of(built, "C_HAYUN_BLIND", "SC1") == (None, {"id": "C_HAYUN_BLIND", "reason": L.NO_BASE_STATE})
     assert L.look_of(built, "C_HAYUN", "SC1")[0] is not None
     assert L.NO_BASE_STATE == "no_base_state"
+
+
+def _jun_scene(cast_states):
+    def en(t):
+        return {"en": t}
+    states = {"st_adult": {"kind": "age", "appliesTo": "ids", "modifies": None},
+              "st_blind": {"kind": "condition", "appliesTo": "ids", "modifies": "st_adult"},
+              "st_sleep": {"kind": "outfit", "appliesTo": "moments", "modifies": "st_adult"},
+              "st_robe": {"kind": "outfit", "appliesTo": "moments", "modifies": "st_adult"}}
+    facts = {"shared.eyes": en("brown"), "states.st_adult.build": en("tall"), "states.st_adult.outfit": en("grey coat"),
+             "states.st_blind.marks[0]": en("clouded eyes"), "states.st_sleep.outfit": en("pyjamas"),
+             "states.st_robe.outfit": en("a robe")}
+    entry = {"recordKey": "rk", "kind": "person", "version": 2, "digest": "d", "facts": facts, "omitted": [],
+             "states": states, "visibility": {}}
+    return {"lookup": {"C_JUN": {"recordKey": "rk", "stateKey": "st_adult", "approved": True},
+                       "C_JUN_BLIND": {"recordKey": "rk", "stateKey": "st_blind", "approved": True}},
+            "entries": {"rk": entry},
+            "scenes": {"S1": {"cast": [{"recordKey": "rk", "states": cast_states, "visibility": []}]}}}
+
+
+def test_cd71_r_m1_a_by_id_state_wears_what_its_base_wears_in_a_scene_that_cites_a_moment_of_the_base():
+    """The reviewer's probe: the adult wakes in pyjamas; the blind ID of the same person does too, with the condition's
+    own facts on top (before the fix the blind ID was given the adult's daytime coat)."""
+    built = _jun_scene(["st_sleep"])
+    adult, _ = L.look_of(built, "C_JUN", "S1")
+    blind, source = L.look_of(built, "C_JUN_BLIND", "S1")
+    assert adult["parts"]["outfit"] == "pyjamas" and blind["parts"]["outfit"] == "pyjamas"
+    assert blind["parts"]["marks"] == "clouded eyes" and blind["parts"]["build"] == "tall"
+    assert source["states"] == ["st_adult", "st_sleep", "st_blind"]
+    # With no moment cited, the base's own outfit.
+    assert L.look_of(_jun_scene([]), "C_JUN_BLIND", "S1")[0]["parts"]["outfit"] == "grey coat"
+
+
+def test_cd71_r_m1_two_cited_moments_of_the_base_are_the_owner_s_question():
+    assert L.look_of(_jun_scene(["st_sleep", "st_robe"]), "C_JUN_BLIND", "S1") == (
+        None, {"id": "C_JUN_BLIND", "reason": L.STATES_AMBIGUOUS})
