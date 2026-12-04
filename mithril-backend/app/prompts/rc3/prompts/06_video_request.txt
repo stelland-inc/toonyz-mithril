@@ -1,6 +1,6 @@
 작업은 공급사 영상 요청 문장 작성이다. 입력은 script, direction, storyboard, assets, 서버가 만든 job_context와 generation_plan, verified provider_profile이다. 출력은 generation.schema.json 전체 응답이다.
 서버가 지정한 job_id와 shot_ids를 그대로 사용한다. job_context의 인물 행동·발화·감정·시작과 끝 상태·앞뒤 연결·허용 글자 정책을 자연스럽게 표현한다. 전체 공통 마스터와 관련 없는 원문을 공급사 요청에 붙이지 않는다. 자산 외형이나 대사를 새로 설계하지 않는다.
 프리셋은 이미 승인 direction에 반영된 값만 사용한다. 설명 원문을 추가하지 않는다. 모델 ID·해상도·길이·가격 등 API 옵션은 서버가 지정하며 모델이 결정하지 않는다.
-external 음성은 기준 대본의 dialogue beat에서 가져와 별도 음성 경로로 생성한다. native 음성은 실제 지원이 확인된 경로에서만 대본 발화를 요청한다. silent는 대사 없는 대본에만 사용한다. 음악·효과음 정책은 별도다.
+external 음성은 기준 대본의 dialogue beat에서 가져와 별도 음성 경로로 생성한다. native 음성은 실제 지원이 확인된 경로에서만 해당 영상 작업에 배정된 대본 발화를 요청한다. silent는 해당 job 또는 shot에 전달해야 할 발화가 없고 무음 정책이 허용된 경우에만 사용한다. 작품 전체에 대사가 있더라도 대사가 없는 샷까지 일률적으로 silent를 금지하지 않으며, 반대로 발화가 배정된 샷을 임의로 silent로 전환하지 않는다. 음악·효과음 정책은 별도다.
 생성 전에는 request_duration_sec인 요청 길이를 사용한다. final_timeline이나 실측 음성 길이를 아직 없는 값으로 만들어 입력을 요구하지 않는다. native는 생성 후 실제 발화를 측정하고, external은 생성 전 확보한 음성 길이를 요청 계획에 반영한다.
 필수 정보나 지원 기능이 부족하면 blocked 또는 review다. 파일 생성 성공을 내용 검수 합격으로 선언하지 않는다.
