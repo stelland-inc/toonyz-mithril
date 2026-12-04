@@ -421,9 +421,16 @@ async def test_a_series_refusal_logs_the_job_and_user_only(worker, caplog):
     worker.install(_task("process_rc3_direction_job"))
     with caplog.at_level(logging.WARNING, logger="app.workers.rc3_job_access"):
         await worker.run("process_rc3_direction_job")
-    text = " ".join(r.getMessage() for r in caplog.records if r.name == "app.workers.rc3_job_access")
-    assert "j1" in text and "'u1'" in text
-    assert "s-theirs" not in text and "foreign-series" not in text
+    messages = [r.getMessage() for r in caplog.records if r.name == "app.workers.rc3_job_access"]
+    assert messages == ["[RC3-ACCESS] Job j1 refused before any read: user 'u1' may not use the series its project "
+                        "names"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("project_id, allowed", [("foreign-series", False), ("own-series", True), ("solo", True)])
+async def test_may_run_answers_exactly_true_or_false_for_the_series(worker, project_id, allowed):
+    worker.queue.jobs["j1"] = job_of("u1", project_id)
+    assert await asyncio.create_task(rc3_job_access.may_run("j1")) is allowed
 
 
 # ========================================================================================================== the readers
@@ -810,9 +817,12 @@ async def test_the_glossary_job_uses_a_series_its_user_may_use(env, monkeypatch,
 @pytest.mark.asyncio
 @pytest.mark.parametrize("series_id", ["s-theirs", "s-ownerless", "s-gone", "a/b"])
 @pytest.mark.parametrize("user_id", ["u1", "u9", None])
-async def test_the_glossary_job_never_uses_a_series_its_user_may_not_use(env, monkeypatch, series_id, user_id):
+async def test_the_glossary_job_never_uses_a_series_its_user_may_not_use(env, monkeypatch, series_id, user_id, caplog):
     g = Glossary(monkeypatch, env, series_id=series_id, user_id=user_id)
-    got = await g.run()
+    with caplog.at_level(logging.WARNING, logger="app.workers.handlers.id_converter_generation"):
+        got = await g.run()
+    assert ("[ID-CONV-GLOSSARY] job1 - the job's series was not used (SeriesForbidden): its user may not use it, or "
+            "that could not be read") in [r.getMessage() for r in caplog.records]
     assert got.result["status"] == "completed"  # as with no series
     g.resolve.assert_not_called()
     g.place.assert_not_called()
@@ -854,6 +864,23 @@ async def test_may_use_series_is_no_without_a_user(env):
     assert await access.may_use_series("s-own", None) is False
     assert await access.may_use_series("s-own", "") is False
     assert env.store.series_reads() == ["s-own"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("series_id, user_id, allowed", [
+    ("s-own", "u1", True), ("s-theirs", "a1", True),  # the owner; an admin by mithrilUsers
+    ("s-theirs", "u1", False), ("s-ownerless", "u1", False), ("s-gone", "u1", False), ("a/b", "u1", False),
+    (7, "u1", False), ("s-theirs", "u9", False),
+])
+async def test_may_use_series_answers_exactly_yes_or_no_as_the_series_check(env, series_id, user_id, allowed):
+    assert await access.may_use_series(series_id, user_id) is allowed
+
+
+@pytest.mark.asyncio
+async def test_may_use_series_raises_a_failed_read(env):
+    env.store.fail.add("series")
+    with pytest.raises(RuntimeError):
+        await access.may_use_series("s-own", "u1")
 
 
 # ======================================================================================================== chained jobs
