@@ -50,7 +50,7 @@ import { CharacterVoice } from '../components/CharacterVoice';
 import { useRc3VoiceProfiles } from '../hooks/useRc3VoiceProfiles';
 import { isRc3VoiceBibleEnabled } from '@/lib/rc3/rc3VoiceBible';
 import { profileForRow, sharedWith } from '@/lib/rc3/voiceStages';
-import { drawnFromOlderText, SheetHistory } from '../components/SheetHistory';
+import { drawnFromOlderText, drawnFromRecordVersion, SheetHistory } from '../components/SheetHistory';
 import { rc3RedrawImpact } from '../utils/redrawImpact';
 import { rc3VoiceImpact } from '../utils/voiceImpact';
 import { drawActionKey, glossaryFactsOf, keywordsToShow, type Rc3GlossaryFacts, type Rc3SheetRow } from '../utils/sheets';
@@ -572,6 +572,14 @@ export default function Rc3SheetsStep() {
                               <ImageIcon className="h-10 w-10 text-ink-subtle" strokeWidth={1} />
                             )}
                           </div>
+                          {!generating && drawnFromRecordVersion(row.currentDraw) !== null && (
+                            // C-12 review C12-R-M4: drawn from the approved record, so no card line to compare with.
+                            <p className="mt-2 text-xs text-ink-muted" data-testid={`sheet-current-record-${row.id}`}>
+                              {interpolate(t('rc3_sheets_history_from_record'), {
+                                version: String(drawnFromRecordVersion(row.currentDraw)),
+                              })}
+                            </p>
+                          )}
                           {!generating && drawnFromOlderText(row.currentDraw, row.description) && (
                             <p className="mt-2 text-xs text-status-draft" data-testid={`sheet-current-older-${row.id}`}>
                               {t('rc3_sheets_history_current_older_text')}

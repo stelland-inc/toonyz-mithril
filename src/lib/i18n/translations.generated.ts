@@ -3599,6 +3599,7 @@ export const TRANSLATIONS = {
   rc3_sheets_history_before_kept: { ko: "버전을 남기기 전에 그린 그림입니다.", en: "Drawn before versions were kept." },
   rc3_sheets_history_older_text: { ko: "이전 설명으로 그린 버전입니다.", en: "Drawn from an older description." },
   rc3_sheets_history_current_older_text: { ko: "지금 설정화는 이전 설명으로 그린 것입니다. 연출은 지금 설명을 사용합니다.", en: "This sheet was drawn from an older description. Direction uses the current one." },
+  rc3_sheets_history_from_record: { ko: "승인된 캐릭터 기록(버전 {version})으로 그린 설정화입니다.", en: "Drawn from the approved character record (version {version})." },
   rc3_sheets_restore_error_sheet_changed: { ko: "시트가 이미 바뀌었습니다. 다시 불러왔으니 확인한 뒤 다시 시도하세요.", en: "The sheet has already changed. It was reloaded; check it and try again." },
   rc3_sheets_restore_error_entry_not_found: { ko: "이 시트를 찾을 수 없습니다. 다시 불러왔으니 확인하세요.", en: "That sheet was not found. It was reloaded; check the list." },
   rc3_sheets_restore_error_generic: { ko: "시트를 바꾸지 못했습니다.", en: "Could not switch the sheet." },
