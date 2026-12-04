@@ -131,7 +131,8 @@ def _render_video_request_neighbours_room() -> str:
 
 ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT = PromptTemplate(
     id="rc3_story_understanding",
-    version="v8",
+    # v9: PD prompt edit 2026-12-04 (00_common + stage .txt).
+    version="v9",
     model=MODEL_NAME,
     _render=_render_story_understanding,
     _hash_extra=(
@@ -143,8 +144,9 @@ ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT = PromptTemplate(
 )
 ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT = PromptTemplate(
     id="rc3_adaptation_script",
+    # v9: PD prompt edit 2026-12-04 (00_common + stage .txt).
     # v8: 02 .txt edited (PD prompt edit); v7 (rc4 <- sandbox merge, #1057): sandbox's 02 .txt (v6) word for word, then rc4's purpose block (rc4 v3).
-    version="v8",
+    version="v9",
     model=MODEL_NAME,
     _render=_render_adaptation_script,
     _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION), RC3_PURPOSE_RULES),
@@ -153,22 +155,25 @@ ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT = PromptTemplate(
 # master characters this episode uses; the payload then carries `series_canon`.
 ACTIVE_RC3_STORY_UNDERSTANDING_CANON_PROMPT = PromptTemplate(
     id="rc3_story_understanding_canon",
-    version="v2",  # v2 (rc4 <- sandbox merge, #1057): sandbox's 01 .txt (v8) under the canon rule
+    # v3: PD prompt edit 2026-12-04 (00_common + stage .txt).
+    version="v3",  # v2 (rc4 <- sandbox merge, #1057): sandbox's 01 .txt (v8) under the canon rule
     model=MODEL_NAME,
     _render=_render_story_understanding_canon,
     _hash_extra=(COMMON_TEXT, STORY_UNDERSTANDING_TEXT, language_lines(STORY), RC3_PLACE_ID_RULES, CANON_RULE),
 )
 ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT = PromptTemplate(
     id="rc3_adaptation_script_canon",
+    # v5: PD prompt edit 2026-12-04 (00_common + stage .txt).
     # v4: as rc3_adaptation_script v8, then the canon rule. v3 (rc4 <- sandbox merge, #1057): as v7.
-    version="v4",
+    version="v5",
     model=MODEL_NAME,
     _render=_render_adaptation_script_canon,
     _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION), RC3_PURPOSE_RULES, CANON_RULE),
 )
 ACTIVE_RC3_DIRECTION_PROMPT = PromptTemplate(
     id="rc3_direction",
-    version="v2",
+    # v3: PD prompt edit 2026-12-04 (00_common + stage .txt).
+    version="v3",
     model=MODEL_NAME,
     _render=_render_direction,
     _hash_extra=(COMMON_TEXT, DIRECTION_TEXT, language_lines(DIRECTION)),
@@ -176,7 +181,8 @@ ACTIVE_RC3_DIRECTION_PROMPT = PromptTemplate(
 # Chosen instead of ACTIVE_RC3_DIRECTION_PROMPT when RC3_ONE_FRAMING_ENABLED is on (batch 1).
 ACTIVE_RC3_DIRECTION_ONE_FRAMING_PROMPT = PromptTemplate(
     id="rc3_direction_one_framing",
-    version="v1",
+    # v2: PD prompt edit 2026-12-04 (00_common + stage .txt).
+    version="v2",
     model=MODEL_NAME,
     _render=_render_direction_one_framing,
     _hash_extra=(COMMON_TEXT, DIRECTION_TEXT, language_lines(DIRECTION), RC3_ONE_FRAMING_RULES),
@@ -184,14 +190,16 @@ ACTIVE_RC3_DIRECTION_ONE_FRAMING_PROMPT = PromptTemplate(
 # Chosen when RC3_SHOT_BUDGET_ENABLED is on (batch 2), alone or with the one-framing gate.
 ACTIVE_RC3_DIRECTION_BUDGET_PROMPT = PromptTemplate(
     id="rc3_direction_budget",
-    version="v1",
+    # v2: PD prompt edit 2026-12-04 (00_common + stage .txt).
+    version="v2",
     model=MODEL_NAME,
     _render=_render_direction_budget,
     _hash_extra=(COMMON_TEXT, DIRECTION_TEXT, language_lines(DIRECTION), RC3_SHOT_BUDGET_RULES),
 )
 ACTIVE_RC3_DIRECTION_ONE_FRAMING_BUDGET_PROMPT = PromptTemplate(
     id="rc3_direction_one_framing_budget",
-    version="v1",
+    # v2: PD prompt edit 2026-12-04 (00_common + stage .txt).
+    version="v2",
     model=MODEL_NAME,
     _render=_render_direction_one_framing_budget,
     _hash_extra=(
@@ -217,14 +225,16 @@ def direction_template(one_framing: bool, shot_budget: bool) -> PromptTemplate:
 
 ACTIVE_RC3_STORYBOARD_PROMPT = PromptTemplate(
     id="rc3_storyboard",
-    version="v2",
+    # v3: PD prompt edit 2026-12-04 (00_common + stage .txt).
+    version="v3",
     model=MODEL_NAME,
     _render=_render_storyboard,
     _hash_extra=(COMMON_TEXT, STORYBOARD_TEXT, language_lines(STORYBOARD)),
 )
 ACTIVE_RC3_VIDEO_REQUEST_PROMPT = PromptTemplate(
     id="rc3_video_request",
-    version="v2",
+    # v3: PD prompt edit 2026-12-04 (00_common + stage .txt).
+    version="v3",
     model=MODEL_NAME,
     _render=_render_video_request,
     _hash_extra=(COMMON_TEXT, VIDEO_REQUEST_TEXT, language_lines(VIDEO_REQUEST)),
@@ -233,7 +243,8 @@ ACTIVE_RC3_VIDEO_REQUEST_PROMPT = PromptTemplate(
 # (batch 2); the payload then carries `neighbour_states`.
 ACTIVE_RC3_VIDEO_REQUEST_NEIGHBOURS_PROMPT = PromptTemplate(
     id="rc3_video_request_neighbours",
-    version="v1",
+    # v2: PD prompt edit 2026-12-04 (00_common + stage .txt).
+    version="v2",
     model=MODEL_NAME,
     _render=_render_video_request_neighbours,
     _hash_extra=(COMMON_TEXT, VIDEO_REQUEST_TEXT, language_lines(VIDEO_REQUEST), RC3_NEIGHBOUR_RULES),
@@ -243,21 +254,24 @@ ACTIVE_RC3_VIDEO_REQUEST_NEIGHBOURS_PROMPT = PromptTemplate(
 # and never place them.
 ACTIVE_RC3_STORYBOARD_ROOM_PROMPT = PromptTemplate(
     id="rc3_storyboard_room",
-    version="v1",
+    # v2: PD prompt edit 2026-12-04 (00_common + stage .txt).
+    version="v2",
     model=MODEL_NAME,
     _render=_render_storyboard_room,
     _hash_extra=(COMMON_TEXT, STORYBOARD_TEXT, language_lines(STORYBOARD), RC3_ROOM_RULES),
 )
 ACTIVE_RC3_VIDEO_REQUEST_ROOM_PROMPT = PromptTemplate(
     id="rc3_video_request_room",
-    version="v1",
+    # v2: PD prompt edit 2026-12-04 (00_common + stage .txt).
+    version="v2",
     model=MODEL_NAME,
     _render=_render_video_request_room,
     _hash_extra=(COMMON_TEXT, VIDEO_REQUEST_TEXT, language_lines(VIDEO_REQUEST), RC3_ROOM_RULES),
 )
 ACTIVE_RC3_VIDEO_REQUEST_NEIGHBOURS_ROOM_PROMPT = PromptTemplate(
     id="rc3_video_request_neighbours_room",
-    version="v1",
+    # v2: PD prompt edit 2026-12-04 (00_common + stage .txt).
+    version="v2",
     model=MODEL_NAME,
     _render=_render_video_request_neighbours_room,
     _hash_extra=(COMMON_TEXT, VIDEO_REQUEST_TEXT, language_lines(VIDEO_REQUEST), RC3_NEIGHBOUR_RULES, RC3_ROOM_RULES),

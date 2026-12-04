@@ -116,28 +116,28 @@
     "version": "v1"
   },
   "rc3_adaptation_script": {
-    "hash": "9c94045dda8d",
-    "version": "v8"
+    "hash": "d9d3202df7fe",
+    "version": "v9"
   },
   "rc3_adaptation_script_canon": {
-    "hash": "b00aa99f7a75",
-    "version": "v4"
+    "hash": "fcfd14a8278b",
+    "version": "v5"
   },
   "rc3_direction": {
-    "hash": "e842a8952e9b",
-    "version": "v2"
+    "hash": "cfbf3e297649",
+    "version": "v3"
   },
   "rc3_direction_budget": {
-    "hash": "0557cc584e93",
-    "version": "v1"
+    "hash": "36e66d2ba3fd",
+    "version": "v2"
   },
   "rc3_direction_one_framing": {
-    "hash": "7c2fd38c2f00",
-    "version": "v1"
+    "hash": "72fde4f2f382",
+    "version": "v2"
   },
   "rc3_direction_one_framing_budget": {
-    "hash": "4b6f8a208634",
-    "version": "v1"
+    "hash": "86e4aa59e7a9",
+    "version": "v2"
   },
   "rc3_identity_crop": {
     "hash": "da005aecf5ba",
@@ -404,36 +404,36 @@
     "version": "v4.2"
   },
   "rc3_story_understanding": {
-    "hash": "8dd3b710e8b6",
-    "version": "v8"
+    "hash": "3874d602a891",
+    "version": "v9"
   },
   "rc3_story_understanding_canon": {
-    "hash": "efd8b76d4c96",
-    "version": "v2"
+    "hash": "08ca46da3141",
+    "version": "v3"
   },
   "rc3_storyboard": {
-    "hash": "9dc4557c6e36",
-    "version": "v2"
+    "hash": "8d6e6844c6e3",
+    "version": "v3"
   },
   "rc3_storyboard_room": {
-    "hash": "7a1fa3c918a5",
-    "version": "v1"
-  },
-  "rc3_video_request": {
-    "hash": "6feecf335be6",
+    "hash": "7b31d1607980",
     "version": "v2"
   },
+  "rc3_video_request": {
+    "hash": "2d8b3059dcf2",
+    "version": "v3"
+  },
   "rc3_video_request_neighbours": {
-    "hash": "973179a7de2e",
-    "version": "v1"
+    "hash": "6aebd35f9832",
+    "version": "v2"
   },
   "rc3_video_request_neighbours_room": {
-    "hash": "807bf632945c",
-    "version": "v1"
+    "hash": "4d21ad2f5c9a",
+    "version": "v2"
   },
   "rc3_video_request_room": {
-    "hash": "d7368bf2cbb0",
-    "version": "v1"
+    "hash": "7a8b49336382",
+    "version": "v2"
   },
   "rc3_visual_qa": {
     "hash": "6444c95e0707",
