@@ -751,6 +751,8 @@ async def _stage(
     E-04 (S3-206): with ``rc3_step3_planning_enabled`` and the v4 path, ``outfits`` (each scene's approved outfits from
     the Step 3 package) on the payloads of the scenes it names, and the v4 template with the APPROVED OUTFITS block for
     exactly those payloads (``rc3_step3_planning.staging``); every other payload and its template are as without it.
+    SC-2c: and ``presence``, the engine's presence check, whose findings ride in each scene's one repair call
+    (``rc3_staging.stage_scenes``, ``rc3_presence``).
     """
     # Batches 4-5: the same call also writes performances, event salience and transitions;
     # audio V2: and how each speaker says the line.
@@ -836,6 +838,9 @@ async def _stage(
         **({"faces": faces} if blocking and faces else {}),
         # E-04 (S3-206): the scenes' approved outfits, on the v4 path only. Off or empty: no new argument.
         **({"outfits": outfits} if v4 and outfits else {}),
+        # SC-2c: with the blocking rules on the v4 path, each first reply's presence check (rc3_presence) rides in the
+        # scene's one repair call. Off: no new argument at all.
+        **({"presence": True} if blocking else {}),
     )
     out = {"sceneGraphs": graphs, "sceneGraphDigest": rc3_direction.direction_digest(direction)}
     # RC4 SA-P4 P4-C-6 (QPC6-1 to QPC6-3): a derived field whose verified scene state cannot be read

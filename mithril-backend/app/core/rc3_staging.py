@@ -21,10 +21,12 @@ episode's verified exit (``V4Staging.opening``: the verified episode opening rec
 from __future__ import annotations
 
 import copy
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.core import rc3_presence
 from app.core import rc3_scene_graph as sg
 from app.core import story_state
 
@@ -235,6 +237,26 @@ def staging_payload(
     return payload
 
 
+_UNNAMED_CHANGE = re.compile(r"(.+) changed but neither it nor its entities were named")
+
+
+def _engine_shots(reply: Any, repaired: Any, brief: list[dict[str, Any]], room: Any, scene: dict[str, Any],
+                  brief_findings: Any, payload: dict[str, Any], v2: Any, entity_names: Any) -> set[Any]:
+    """SC-2c (SC2C-R-M6, R-M8, R-L11): the shots whose events the engine's own violations let a repair change: the shots
+    they name, and every shot whose event change the repair verifier accepts on those violations alone (an entity
+    they name, even with no shot). Asked of ``verify_repair`` itself with the engine's violations only (pure), so the
+    presence scope never keeps a second copy of the verifier's rule; a presence violation never adds a shot here."""
+    named = {v.get("shot_id") for v in brief if v.get("shot_id")}
+    if not brief:
+        return named
+    alone = v2.verify_repair(reply, repaired, brief, room, scene.get("beats"), findings=brief_findings,
+                             paragraphs=payload.get("source"),
+                             inherited=v2.initial_state_prop_ids(payload["initial_state"]),
+                             entity_names=entity_names)
+    refused = {m.group(1) for r in alone.get("reasons") or [] if (m := _UNNAMED_CHANGE.fullmatch(r))}
+    shots = {s.get("shot_id") for s in sg._scene(repaired).get("shots") or [] if isinstance(s, dict)}
+    return named | {sid for sid in shots if sid not in refused}
+
 async def stage_scenes(
     *,
     script: dict[str, Any],
@@ -255,6 +277,7 @@ async def stage_scenes(
     door_model_v2: bool = False,
     faces: dict[str, list[str]] | None = None,
     outfits: dict[str, list[dict[str, Any]]] | None = None,
+    presence: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """``{scene_id: {graph, violations, repaired, error, model}}`` for every scene with shots.
 
@@ -265,6 +288,20 @@ async def stage_scenes(
     ``outfits`` (E-04, S3-206; ``rc3_step3_planning_enabled``, off by default): ``{scene_id: [approved outfits]}`` from
     the Step 3 package, sent as ``approved_outfits`` on that scene's v4 payloads, first attempt and repair alike. Ignored
     off the v4 path, as ``faces``; a scene it does not name gets nothing.
+
+    ``presence`` (SC-2c; ``rc3_blocking_prompt_enabled``, off by default; ignored off the v4 path): each first reply is
+    checked by ``rc3_presence.check`` (the cast from the scene's beats; the actors of the shot's action and reaction
+    beats, and the witnesses of a shot where two or more people act). Its findings (``PRESENCE_DROPPED``, at
+    most ``rc3_presence.MAX_SENT``) go into the scene's one repair call, after the engine's own violations, so a scene
+    never gets a second repair call; a scene whose first reply has neither gets none. The repair is verified as any
+    repair, its ``violations_sent`` naming those shots, and also refused (``REPAIR_UNSUPPORTED_CHANGE``) when it leaves
+    its scope (``rc3_presence.scope_reasons``, SC2C-R-H1): a repair sent presence violations only may only add the named
+    people to their shots (a witness reacting to an event of that shot, a reaction-beat actor to someone else's event
+    of that shot or the one before, CD-69); any repair made with the check on keeps every person and performance of the
+    first reply, every reaction on the event it names (emptied only where an engine violation's shot lost that event)
+    and the camera of every shot no violation names. The engine
+    writes no performance and no ``in_frame`` entry. ``stateValidation.repairs.presence`` records what was found and what stays open; it is
+    advice (no review item and no check code). With ``presence`` False nothing here changes.
 
     ``opening_state`` (W0) is the first scene's ``previous_state``: the previous episode's end
     state with its approved facts, as RC3 01 receives it. ``None`` keeps the empty start.
@@ -488,23 +525,47 @@ async def stage_scenes(
             if [(v.get("code"), v.get("shot_id"), v.get("message")) for v in brief] != \
                     [(f.get("rule"), f.get("shot"), f.get("message")) for f in brief_findings]:
                 brief_findings = None
-            if brief:
+            # SC-2c (presence, off by default): the presence findings ride in the same one repair call, after the
+            # engine's own; they never authorize a starting-state change (``findings`` stays the engine's).
+            first_presence = rc3_presence.check(scene, shots, reply, result) if presence else None
+            sent = [*brief, *rc3_presence.violations(first_presence)] if first_presence is not None else brief
+            final_presence = first_presence
+            if sent:
                 entry["repaired"] = True
                 repair["attempted"] = True
                 try:
-                    repaired = await call_pass({**payload, "previous_reply": reply, "violations": brief}, scene_id, 2)
+                    repaired = await call_pass({**payload, "previous_reply": reply, "violations": sent}, scene_id, 2)
                 except Exception as exc:  # noqa: BLE001 - the first reply's evaluation stands
                     entry["repairError"] = f"{type(exc).__name__}: {exc}"
                     repair["accepted"] = False
                 else:
-                    verdict = v2.verify_repair(reply, repaired, brief, room, scene.get("beats"),
+                    verdict = v2.verify_repair(reply, repaired, sent, room, scene.get("beats"),
                                                findings=brief_findings, paragraphs=payload.get("source"),
                                                inherited=v2.initial_state_prop_ids(payload["initial_state"]),
                                                entity_names=v4.entity_names)
                     if verdict["ok"]:
+                        evaluated = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": repaired}, previous,
+                                                enforcement=v4.enforcement, facts=scene_facts, previous_camera=camera)
+                        if first_presence is not None:
+                            # SC2C-R-H1: a repair made with the check on stays within its scope (strict when it was
+                            # sent presence violations only); the repaired reply is judged on its own walk, with the
+                            # first reply's framing for the witness bound.
+                            after = rc3_presence.check(scene, shots, repaired, evaluated, frames=reply)
+                            asked = first_presence["findings"][:rc3_presence.MAX_SENT] if len(sent) > len(brief) else []
+                            taken = rc3_presence.scope_reasons(reply, repaired, asked,
+                                                               {v.get("shot_id") for v in sent if v.get("shot_id")},
+                                                               strict=bool(asked) and not brief,
+                                                               event_key=v2._event_key,  # SC2C-R-M4
+                                                               engine_named=_engine_shots(
+                                                                   reply, repaired, brief, room, scene, brief_findings,
+                                                                   payload, v2, v4.entity_names))  # SC2C-R-M6, R-M8, R-L11
+                            if taken:
+                                verdict = rc3_presence.refused(verdict, taken, sg._scene(reply).get("scene_id"))
+                            else:
+                                final_presence = after
+                    if verdict["ok"]:
                         kept = repaired
-                        result = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": repaired}, previous,
-                                             enforcement=v4.enforcement, facts=scene_facts, previous_camera=camera)
+                        result = evaluated
                         repair["accepted"] = True
                         if verdict["tolerated"]:
                             repair["tolerated"] = copy.deepcopy(verdict["tolerated"])  # U-2 option D, C-3
@@ -523,6 +584,9 @@ async def stage_scenes(
                                            "code": f["rule"], "shot_id": f.get("shot"), "message": f.get("message")}
                                           for f in rejected)]
             record["stateValidation"]["repairs"] = {"model": repair}
+            if first_presence is not None:
+                record["stateValidation"]["repairs"]["presence"] = rc3_presence.record(
+                    first_presence, final_presence, len(sent) - len(brief), repair["accepted"])
             if v4.ledger_facts:
                 # RC4 SA-P4 N2-2a: exactly the facts this scene's evaluations were given (N2-2b stores them), and the
                 # facts its verified walk ended, never applied again in this chain (D9).

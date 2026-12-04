@@ -477,6 +477,11 @@ class Settings(BaseSettings):
     # every environment, development included, and in no quality profile: it has not been run on the real model, and
     # turning it on anywhere needs the owner's paid staging check first. Off, every staging request is byte-identical
     # (tests/test_rc3_sc2_staging_off_baseline.py); off the v4 path it does nothing.
+    # SC-2c (app/core/rc3_presence.py): on, it also runs the staging presence check, whose findings ride in each
+    # scene's one repair call (at most one extra call for a scene nothing else sent to repair). AC-SC2C-1: MUST NOT be
+    # turned on anywhere until the SC-2c paid check on QA-S1 (docs packet sc2c-2026-12-03, 06-paid-check-plan) has run
+    # on the owner's own yes and is not refuted; AC-SC2C-2 to AC-SC2C-5 are in
+    # intent/rc3-step3-foundation/activation-register.md (section "SC-2c").
     rc3_blocking_prompt_enabled: bool = False
     # RC4 SA-P4 P4-C-1: each Taskiq worker process registers the 17 RC4 v2 scene-state readers at
     # WORKER_STARTUP, before it fetches a task, and refuses to start if the registry is not exactly those

@@ -2627,3 +2627,38 @@ decision.
 | S3-007 F2, F3, F5 (the remedy line after a newer direction; English server texts with IDs on job submits; frame currency when #1027's documents exist) | Copy and scope (Low) | Owner; open, none blocks |
 | Push of the close-out fixes (`e2d2f23f`) and this record | Integration decision | Owner; committed locally on the owner's instruction; the push is open. CI has not run on them **Decided 2026-11-25:** pushed on the owner's authorization (`076d6164..f4902347`, fast-forward); CI run 45490034893 succeeded. The contention fix followed (`f4902347..dde51aeb`; CI run 45512309416 succeeded). A deployment is a separate decision, not taken |
 | Activation of any M0 part (switching the foundation, enforcement or guard switch on anywhere) | Activation decision | Owner; **decided 2026-11-25 for sandbox only: all three switches on when M0 is deployed there** (section "Owner decision of 2026-11-25: the three Step 3 switches in sandbox"); **production: none approved** |
+
+## SC-2c: the presence guarantee (`rc3_blocking_prompt_enabled`)
+
+SC-2 (E12, merged `26116c0d1`) and SC-2b (v4.2-b2, merged `141f0312a`) put the BLOCKING rules and each shot's
+`faces_seen` on the v4 staging request, behind `rc3_blocking_prompt_enabled`, **off in every environment and in no
+profile**. The paid checks on QA-S1 (P1, V3) showed the model still cuts a three-person shot down to its `faces_seen`
+under both wordings. SC-2c (`work/sc2c-presence-guarantee`, from `141f0312a`) adds an engine check behind the same switch:
+`app/core/rc3_presence.py` finds a character who acts in a shot (an action or reaction beat of it) or, where two or
+more people act, is there and witnesses it, and who is left out of `in_frame` or performances; the findings
+(`PRESENCE_DROPPED`) ride in the scene's one existing repair call, the repair is verified as any repair and refused
+when it leaves its scope (review SC2C-R-H1: a repair sent presence violations only may only add the named people, a witness reacting to an event of that shot, coordinator decision CD-67; any repair keeps every person and performance of the first reply, every reaction keeps the event it names (SC2C-R-M4) or, when a mixed repair dropped that event, becomes empty (SC2C-R-L7), and the camera of every shot no violation names is kept; an action-only actor put back never reacts to someone else's event (SC2C-R-L5), and a reaction-beat actor is asked for, and held to, a reaction like a witness (CD-69, SC2C-R-M5)); the engine writes no performance. What stays open is recorded in
+`stateValidation.repairs.presence` (advice: no review item, no check code). Off, every staging request and stored record
+is unchanged (`tests/test_rc3_sc2_staging_off_baseline.py`, `tests/test_rc3_sc2c_presence.py`).
+
+This section is placed at the end of the register, not as a row of the "Switches" table, so it does not collide with
+E-04a's row there; the coordinator may move it when both are merged.
+
+| Status | SC-2c |
+|---|---|
+| Implementation complete | On the branch, not on `integration/rc4-redesign` |
+| Free validation complete | Step-end checks only (CD-64): targeted tests at seed 0, manual mutants under the lock, the off-baseline, `scripts.prompts check`; the offline replay on the 17 stored QA-S1 replies. No D3 gate (the coordinator gates the merge batch) |
+| Independently reviewed | Yes: 06 NOT READY (SC2C-R-H1) → fix pass `e77475389` → spot-check READY WITH CONDITIONS (MC-1: SC2C-R-M4, with L4, L5; MC-2: the E-04a merge) → MC-1 `14213f86a` → spot-check 11 READY WITH CONDITIONS (MC-3: SC2C-R-M5, L6, L8) → MC-3 `efacec28f` (coordinator decision CD-69, with L7) → spot-check 12 READY WITH CONDITIONS (MC-4: SC2C-R-M6, M7) → MC-4 in the next commit; spot-check of it pending |
+| Awaiting user decision | AC-SC2C-3, AC-SC2C-4 |
+| Awaiting paid validation | None of its own: AC-SC2C-1 ran 2026-12-04 (V4, 5 calls, $0.2977 of the $0.90 cap): PASS, "not refuted" on one scene, n = 3 |
+
+Activation conditions, each to be met before `rc3_blocking_prompt_enabled` is turned on anywhere (SC-2's own condition,
+the owner's paid staging check, stays):
+
+| ID | Condition |
+|---|---|
+| AC-SC2C-1 | **The SC-2c paid check on QA-S1** (packet `docs/audit/sc2c-2026-12-03/06-paid-check-plan.md`, git-ignored) has run on the owner's own yes for that run and is not refuted. The switch is never turned on before it. That check covers `rc3_step3_planning_enabled` off only; the two switches on together (the `_blocking_step3` templates) need their own check (review SC2C-R-L3) |
+| AC-SC2C-2 | SC-2c independently reviewed, its conditions met, and merged through a gated batch |
+| AC-SC2C-3 | The owner decides whether an open presence check (`repairs.presence.status: review`) blocks approval; today it is advice only |
+| AC-SC2C-4 | The owner accepts the cost: at most one extra staging repair call for a scene nothing else sent to repair (measured on QA-S1: 3 of 17 stored replies, ≈ $0.06 to $0.15 each at P1/V3 prices) |
+| AC-SC2C-5 | (Also SC2C-R-L9: the event identity includes `target`, `to` and conditions, so a reaction to an event the engine corrects can only be emptied; look at it with the rest of this row.) The witness rule's stand-in for "high-salience" (two or more people act in the shot, from the script's action and reaction beats) is looked at on a real episode that P6 clears, or the owner accepts it as is; a threat spoken in dialogue alone is not covered. It includes false positives on a crowded scene (review SC2C-R-M1): since the fix pass a witness is required only when the first reply framed them in a neighbouring shot, and at most two per shot. Since the spot-check (SC2C-R-M3): a person trimmed from several shots in a row is flagged only at the first of them, so one repair restores one shot; look at it with the rest of this row |

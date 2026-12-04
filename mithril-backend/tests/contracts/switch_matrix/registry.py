@@ -155,7 +155,9 @@ SWITCHES: tuple[S, ...] = (
     S("rc4_direction_source_paragraphs_enabled", "E", "E-02 (D9): Direction (03) is sent the source paragraphs its "
       "scenes cite, within a size budget"),
     # SC-2 / E-01 (owner decision E12; off everywhere, development included): off sends byte-identical staging
-    # requests, tests/test_rc3_sc2_staging_off_baseline.py.
+    # requests, tests/test_rc3_sc2_staging_off_baseline.py. SC-2c: on, it also runs the staging presence check
+    # (rc3_presence; one repair call per scene at most). AC-SC2C-1: never turned on anywhere until the SC-2c paid check
+    # on QA-S1 has run on the owner's yes and is not refuted; see the activation register, section "SC-2c".
     S("rc3_blocking_prompt_enabled", "E", "SC-2 / E-01 (E12): the BLOCKING rules on the v4 staging prompt and each "
       "shot's wanted faces (faces_seen) in its payload; v4's schema and calls",
       # It acts only on the verified v4 staging path; its config prerequisites come with it.
