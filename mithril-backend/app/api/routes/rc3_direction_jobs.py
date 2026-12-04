@@ -190,6 +190,20 @@ async def _abandon(request: Rc3DirectionJobSubmitRequest, job_id: str, message: 
 
 async def _step3_after_create(request: Rc3DirectionJobSubmitRequest, user: AuthenticatedUser, job: Any,
                               step3: dict[str, Any]) -> dict[str, Any] | None:
+    """``_step3_judge_created``, with any failure on the way (a read, the record's write) marking the created direction
+    failed before it is passed on, so a direction the gate could not finish judging is never left ``running`` and
+    unqueued (spot-check E04B-S-L4, the E04B-D5 class). A refusal has marked it already."""
+    try:
+        return await _step3_judge_created(request, user, job, step3)
+    except HTTPException:
+        raise
+    except Exception:
+        await _abandon(request, job.id, "The approval check could not be completed")
+        raise
+
+
+async def _step3_judge_created(request: Rc3DirectionJobSubmitRequest, user: AuthenticatedUser, job: Any,
+                               step3: dict[str, Any]) -> dict[str, Any] | None:
     """E-04b (E04B-R-M1): after ``create_rc3_direction_job``, before anything is queued. The verdict must be on the
     script the created direction holds (its ``scriptDigest``, written from the job creation's own read of the run);
     otherwise the direction is marked failed and the start refused (``step3_script_changed``, 409). A ``covered``
@@ -204,8 +218,11 @@ async def _step3_after_create(request: Rc3DirectionJobSubmitRequest, user: Authe
     verdict, override = step3["verdict"], step3["override"]
     if step3["covered"]:
         run = await runs.get_run(request.project_id, request.run_id)
-        verdict = await gate_service.verdict_for(request.project_id, run) if _script_approved(run) else (
-            gate.failed(gate.FAILED_READ))
+        if not _script_approved(run):
+            # The script is no longer the approved one the start was made for (spot-check E04B-S-I1): say so.
+            await _abandon(request, job.id, _STEP3_MESSAGES[STEP3_SCRIPT_CHANGED])
+            raise _step3_refusal(STEP3_SCRIPT_CHANGED, status.HTTP_409_CONFLICT)
+        verdict = await gate_service.verdict_for(request.project_id, run)
         if verdict is not None and verdict["status"] == gate.STOP:
             await _abandon(request, job.id, _STEP3_MESSAGES[STEP3_NOT_READY])
             raise _step3_refusal(STEP3_NOT_READY, status.HTTP_409_CONFLICT, gate.page_view(verdict),
@@ -217,17 +234,13 @@ async def _step3_after_create(request: Rc3DirectionJobSubmitRequest, user: Authe
     if not verdict.get("scriptDigest") or made != verdict["scriptDigest"]:
         await _abandon(request, job.id, _STEP3_MESSAGES[STEP3_SCRIPT_CHANGED])
         raise _step3_refusal(STEP3_SCRIPT_CHANGED, status.HTTP_409_CONFLICT)
-    try:
-        # What the gate said, and the override with who, when, its reason and the listed IDs, beside the direction,
-        # before the job is queued: a start past a stop is never made without its record.
-        await rc3_direction_step3.put_gate(
-            request.project_id, request.run_id, job.id,
-            gate.record(verdict, by=user.uid, at=datetime.now(UTC), auto=request.auto is not None,
-                        reason=override.get("reason"), ids=override.get("ids")),
-        )
-    except Exception:
-        await _abandon(request, job.id, "The approval check could not be recorded")
-        raise
+    # What the gate said, and the override with who, when, its reason and the listed IDs, beside the direction, before
+    # the job is queued: a start past a stop is never made without its record (a failed write: _step3_after_create).
+    await rc3_direction_step3.put_gate(
+        request.project_id, request.run_id, job.id,
+        gate.record(verdict, by=user.uid, at=datetime.now(UTC), auto=request.auto is not None,
+                    reason=override.get("reason"), ids=override.get("ids")),
+    )
     return verdict
 
 

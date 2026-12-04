@@ -62,7 +62,7 @@ approved, and an override is recorded with its reason; roles and relationships a
 |---|---|---|
 | Implementation complete | On `integration/rc4-redesign` (MERGE 39, `78e6be495`) | On its branch, not yet on `integration/rc4-redesign` |
 | Free validation complete | Yes (off-baseline, on-tests, mutants, D3 gate on `32c3a8aa6`) | Step-end checks only (CD-64); the merge-batch D3 gate is the coordinator's |
-| Independently reviewed | Yes, READY WITH CONDITIONS | Yes, READY WITH CONDITIONS (2026-12-04); fix pass MC-1..MC-3 done, spot-check pending |
+| Independently reviewed | Yes, READY WITH CONDITIONS | Yes, READY WITH CONDITIONS (2026-12-04); fix pass MC-1..MC-3 `6b1c6d7ba`; spot-check READY TO MERGE (S-L1, S-L4, S-I1 fixed in the next commit; S-L2, S-L3 recorded) |
 | Awaiting user decision | Question B (the language of model text) | Role source decided (CD-66). Supporting characters stop as main ones do: decided by CD-68 (E04B-Q3) |
 | Awaiting paid validation | PV-12 | None of its own (the gate sends nothing to a model); it is switched on with PV-12's reads |
 
@@ -70,7 +70,7 @@ Activation conditions, each to be met before `rc3_step3_planning_enabled` is tur
 
 | ID | Condition |
 |---|---|
-| AC-E04-1 | **E-04b exists**: the graded gate (S3-110) built, reviewed and gated, switched on together with the reads. The switch is never turned on before it. E-04b is built on `work/e04b-readiness-gate`; not reviewed, not merged |
+| AC-E04-1 | **E-04b exists**: the graded gate (S3-110) built, reviewed and gated, switched on together with the reads. The switch is never turned on before it. E-04b is built on `work/e04b-readiness-gate`, reviewed (spot-check READY TO MERGE), merged through the next gated batch |
 | AC-E04B-1 | The approver allowlist (`rc3_step3_approver_uids`) names the owner where the switch is turned on; with it empty nobody can start Direction past a stop with a reason (the gate still stops) |
 | AC-E04B-2 | Whoever turns the switch on reads that the gate builds one Step 3 package per Direction submit on the API (one read-only store transaction, the history of each linked record replayed; not bounded in time, as the K-2 cast route's) |
 | AC-E04B-3 | The owner confirms who may start Direction past a stop (E04B-R-L1). Kept as built by coordinator decision: the submit's access (the project's owner or an admin) plus the approver allowlist; the reviewer recommended the project's owner on the allowlist, as approve |

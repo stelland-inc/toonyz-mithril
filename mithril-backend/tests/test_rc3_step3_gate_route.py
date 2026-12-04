@@ -540,3 +540,39 @@ def test_no_answer_calls_the_characters_it_stops_on_main_characters():
     """E04B-R-L7: the stop covers supporting characters, unknown roles and IDs with no record too."""
     for code, message in route._STEP3_MESSAGES.items():
         assert "main" not in message.lower(), code
+
+
+UNAPPROVED_RUN = {**APPROVED_RUN, "approval": {"scriptDigest": "sd0"}}
+
+
+@pytest.mark.asyncio
+async def test_a_covered_start_whose_script_is_no_longer_approved_when_judged_is_refused_as_changed(monkeypatch):
+    """Spot-check E04B-S-L1 (probe SP5, mutant R08) and E04B-S-I1: the gate saw a covering direction; the job creation
+    made a direction all the same; by the re-judge the run's script is no longer the approved one. The start is refused
+    as a changed script, the direction and its job are marked failed, nothing is recorded or queued."""
+    covering = {"status": "running", "scriptDigest": "sd1"}
+    world = World(monkeypatch, verdict=READY, runs=[APPROVED_RUN, APPROVED_RUN, UNAPPROVED_RUN],
+                  directions=[[covering], []])
+    exc = await refused(request(auto=True))
+    assert exc.status_code == 409 and exc.detail["code"] == "step3_script_changed"
+    assert world.queued == [] and world.puts == [] and world.verdicts == []
+    assert world.updates[0][1]["status"] == "failed" and world.failed_jobs == [("job-1", "step3_gate", False)]
+
+
+@pytest.mark.asyncio
+async def test_a_read_that_fails_after_the_direction_is_made_marks_it_failed_and_queues_nothing(monkeypatch):
+    """Spot-check E04B-S-L4: any failure between the job creation and the record (here the created direction's read)
+    marks the direction and its job failed, so it is never left running and unqueued."""
+    world = World(monkeypatch, verdict=READY)
+
+    async def broken(self, project_id, run_id, direction_id):
+        raise RuntimeError("firestore down")
+
+    runs = route.get_rc3_run_service()
+    monkeypatch.setattr(type(runs), "get_direction", broken)
+    with pytest.raises(RuntimeError):
+        await route.submit_rc3_direction_job(request(), USER)
+    assert world.queued == [] and world.puts == []
+    assert world.updates[0][1] == {"status": "failed", "error": {
+        "stage": "step3_gate", "message": "The approval check could not be completed"}}
+    assert world.failed_jobs == [("job-1", "step3_gate", False)]
