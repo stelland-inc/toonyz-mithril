@@ -360,7 +360,7 @@ async def test_identity_records_that_cannot_be_read_answer_no_look(monkeypatch, 
         out = await svc.sheet_looks(Runs(broken=True), "p1", "run-1")
     assert out == S.answer(refused=S.IDENTITY_UNREADABLE)
     assert "[RC4-SHEET] the identity records of run run-1 could not be read" in caplog.text
-    assert [r.exc_info is not None for r in caplog.records if r.name == svc.__name__] == [True]
+    assert [bool(r.exc_info) for r in caplog.records if r.name == svc.__name__] == [True]
 
 
 @pytest.mark.asyncio
@@ -375,7 +375,7 @@ async def test_looks_that_cannot_be_made_answer_no_look(monkeypatch, caplog):
         out = await svc.sheet_looks(Runs(), "p1", "run-1")
     assert out == S.answer(refused=S.BUILD_FAILED)
     assert "[RC4-SHEET] the sheet looks of run run-1 could not be made" in caplog.text
-    assert [r.exc_info is not None for r in caplog.records if r.name == svc.__name__] == [True]
+    assert [bool(r.exc_info) for r in caplog.records if r.name == svc.__name__] == [True]
     assert "하윤" not in caplog.text and "black" not in caplog.text
 
 
