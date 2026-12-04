@@ -9,6 +9,7 @@ import {
   NO_RUN,
   READ_FAILED,
   sheetLookFor,
+  type Rc3SheetLook,
   type Rc3SheetLooks,
 } from '@/lib/rc3/sheetFromRecord';
 import { nanoid } from 'nanoid';
@@ -175,6 +176,12 @@ export interface UseRc3Sheets {
    * the prompt box shows it from the list the page holds.
    */
   nextDrawing: (row: Rc3SheetRow, identityList: Rc3IdentityList | null) => Rc3NextDrawing;
+  /**
+   * C-12 (S3-202, review C12-R-M3): the approved look a character row's next draw is built from (sheets from records on,
+   * as the page last read the looks), or null: the row is drawn as before. The prompt box shows the record's prompt
+   * then, and says that the PD's own edit is not used.
+   */
+  recordLook?: (row: Rc3SheetRow) => Rc3SheetLook | null;
   /** Save the description verbatim (D2: no translation; direction reads it as is). */
   saveDescription: (row: Rc3SheetRow, text: string) => Promise<void>;
   /**
@@ -923,6 +930,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     const fromRecordOn = Boolean(configRef.current?.sheetFromRecord) && row.kind === 'character';
     const drawLooks = fromRecordOn ? await readLooksAtPress(pid) : null;
     const looks = drawLooks !== null && typeof drawLooks === 'object' ? drawLooks : null;
+    const drawnLook = recordLookOf(row, looks);
     // A reply no anchor can be read from counts as no list (CP1.2 review L-1, in `rc3NextDrawing`).
     const { prompt, references: refs, identity, anchor, notSent, edit } = nextDrawing(row, identityList, looks);
     const notice = !resolved ? null : identityNotice(row, resolved, identity, anchor, notSent);
@@ -960,7 +968,9 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       try {
         await markPropSheetDrawPending(pid, docId, {
           jobId: data.jobId,
-          description: row.description,
+          // C-12 review C12-R-L3: a sheet drawn from the record started from the record's words, not the card line (a
+          // later #1071 edit compares with what the picture was drawn from).
+          description: drawnLook ? drawnLook.text : row.description,
           references: refs,
           ...(fromRecordOn && { fromRecord: fromRecordOf(drawLooks ?? READ_FAILED, row.id) }),
         });
@@ -1306,6 +1316,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     rows, loading, creating, error, states, styleText: stylePrompt(), refresh, createEntries, draw, defaultPrompt,
     nextDrawing, saveDescription, descriptionUnchanged, savePrompt, rebuildPrompt, unsavedPrompt, promptUnchanged, addReferences, removeReference, removeAndDraw, restore, restoring,
     restoreError, linkOrphan, ...(step3 ? { sameEntity } : {}),
+    // C-12 (review C12-R-M3): only with sheets from records on, so the step's API is as before with it off.
+    ...(sheetFromRecord ? { recordLook: (row: Rc3SheetRow) => recordLookOf(row, pageLooksRef.current) } : {}),
     ...(guardOn ? { lookSuggestion, acceptLookSuggestion, keepLookSuggestion, lookSuggestionAccepting, faceHiddenInStory } : {}),
     ...(identityOn ? { identityNotices } : {}),
   };

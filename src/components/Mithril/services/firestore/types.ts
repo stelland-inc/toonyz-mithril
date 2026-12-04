@@ -1224,8 +1224,12 @@ export interface Rc3SheetDraw {
   references: string[];
   /** Description the draw started from; null only if unknown. */
   description: string | null;
-  /** C-12 (S3-202): present only when the draw was made with sheets from records on (see `Rc3SheetFromRecord`). */
-  fromRecord?: Rc3SheetFromRecord;
+  /**
+   * C-12 (S3-202): present only when the draw was made with sheets from records on (see `Rc3SheetFromRecord`). `null`
+   * only in a patch that replaces a picture which had one with a picture that has none (review C12-R-M2): the writer
+   * removes the stored key then; a document never holds `null`.
+   */
+  fromRecord?: Rc3SheetFromRecord | null;
 }
 
 /**

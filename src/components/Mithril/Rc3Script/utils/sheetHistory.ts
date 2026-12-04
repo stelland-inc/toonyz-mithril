@@ -49,7 +49,25 @@ export function normalizeDraw(raw: unknown): Rc3SheetDraw | null {
       ? entry.references.filter((u): u is string => typeof u === 'string' && u.trim() !== '')
       : [],
     description: typeof entry.description === 'string' ? entry.description : null,
+    // C-12 review C12-R-M2: what a picture drawn with sheets from records on was drawn from stays with that picture, in
+    // the current record and in its history entry, so a restore brings back its own. Absent for every other picture.
+    ...(isFromRecord(entry.fromRecord) && { fromRecord: entry.fromRecord }),
   };
+}
+
+/**
+ * C-12 review C12-R-M2: the record of a picture that replaces the stored `sheetDraw`. A merge write keeps every key the
+ * new record does not name, so when the stored record has a `fromRecord` and the new picture has none, the patch names
+ * it as `null` (the writer removes the key). A document that never had one gets the record unchanged.
+ */
+export function replacingDraw(draw: Rc3SheetDraw, stored: unknown): Rc3SheetDraw {
+  const had = typeof stored === 'object' && stored !== null && 'fromRecord' in stored;
+  return had && !isFromRecord(draw.fromRecord) ? { ...draw, fromRecord: null } : draw;
+}
+
+/** A stored `fromRecord` (C-12): a plain map; anything else is read as none. */
+export function isFromRecord(value: unknown): value is Rc3SheetFromRecord {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 export function mediumAngleOf(background: Pick<BackgroundDocument, 'angles'>): BackgroundAngleImage | undefined {
@@ -246,7 +264,8 @@ export function restorePatch<K extends Rc3SheetDocKind>(
       sheetDrawnAt: stamp,
       pushedToAssets: true,
       identitySheetSource: 'local',
-      sheetDraw: entry,
+      // C-12 review C12-R-M2: the restored picture's own `fromRecord`, never the outgoing picture's.
+      sheetDraw: replacingDraw(entry, (doc as PropDocument).sheetDraw),
       sheetHistory,
     };
     return { ok: true, patch, stamp } as Rc3RestorePatchResult<K>;
@@ -286,7 +305,7 @@ export function drawFromPending(
         ? pending.references.filter((u): u is string => typeof u === 'string' && u.trim() !== '')
         : [...fallback.references],
       // C-12 (S3-202): carried only when this job's pending record has it (a draw made with sheets from records on).
-      ...(fromRecord && typeof fromRecord === 'object' && !Array.isArray(fromRecord) && { fromRecord }),
+      ...(isFromRecord(fromRecord) && { fromRecord }),
     };
   }
   return { description: fallback.description, references: [...fallback.references] };

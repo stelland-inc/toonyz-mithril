@@ -389,8 +389,10 @@ describe('C-12 on the head: a character with an approved look is drawn from it a
         // The prompt box shows what is sent (CP1.2): the page's copy of the looks, read when the step opened.
         expect(on.prompts.sent).toBe(sent.body.prompt);
         expect(on.prompts.edit).toBeNull();
+        // C12-R-L3: the drawn description is the record's words, not the card line.
         expect(pending).toEqual({
           ...off.pending[0][2],
+          description: own,
           fromRecord: {
             schema: 'rc4.sheet_from_record.v1',
             source: { recordKey: `rec_${draw.id}`, stateKey: 'st_age', version: 3, digest: 'd'.repeat(64), faceHiddenBy: [] },
