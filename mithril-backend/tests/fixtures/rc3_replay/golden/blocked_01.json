@@ -28,7 +28,7 @@
         {
           "stage": "rc3_story_understanding",
           "s3Key": "rc3/proj-1/job-1/01_story_understanding.json",
-          "promptVersion": "v8",
+          "promptVersion": "v9",
           "usage": {
             "inputTokens": 10,
             "outputTokens": 20,

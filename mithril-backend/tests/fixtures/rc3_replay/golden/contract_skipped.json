@@ -29,7 +29,7 @@
         {
           "stage": "rc3_story_understanding",
           "s3Key": "rc3/proj-1/job-1/01_story_understanding.json",
-          "promptVersion": "v8",
+          "promptVersion": "v9",
           "usage": {
             "inputTokens": 10,
             "outputTokens": 20,
@@ -169,7 +169,7 @@
         {
           "stage": "rc3_story_understanding",
           "s3Key": "rc3/proj-1/job-1/01_story_understanding.json",
-          "promptVersion": "v8",
+          "promptVersion": "v9",
           "usage": {
             "inputTokens": 10,
             "outputTokens": 20,
@@ -182,7 +182,7 @@
         {
           "stage": "rc3_adaptation_script",
           "s3Key": "rc3/proj-1/job-1/02_adaptation_script.json",
-          "promptVersion": "v8",
+          "promptVersion": "v9",
           "usage": {
             "inputTokens": 10,
             "outputTokens": 20,
