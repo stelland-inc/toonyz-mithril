@@ -54,6 +54,7 @@ from app.core.voice_assignment import (
     glossary_genders,
     glossary_identities,
     pick_voice,
+    voice_for_speaker,
 )
 from app.prompts.rc3_performance_lexicon import tts_tag
 from app.services import alignment
@@ -194,10 +195,12 @@ class Measure:
 
 
 def rc4_audio() -> bool:
-    """True when any RC4 audio switch is on: the clip takes the RC4 path (R1, V0-V6), not #1030's."""
+    """True when the clip takes the RC4 path (R1, V0-V6), not #1030's: always, unless the #1030 switch is on (owner
+    decision 2026-11-24, merge of integration/rc4-redesign); with it on, still when any RC4 audio switch is on."""
     settings = get_settings()
     return bool(
-        settings.rc3_audio_fixes_enabled
+        not settings.rc3_dialogue_1030_enabled
+        or settings.rc3_audio_fixes_enabled
         or settings.rc3_dialogue_director_enabled
         or settings.rc3_voice_delivery_enabled
     )
@@ -651,7 +654,12 @@ async def listed_voice(project_id: str, speaker: str) -> str | None:
     if not ref or ref == UNKNOWN_SPEAKER:
         return None
     genders, descriptions, picks = await read_voice_context(project_id)
-    return rc3_voices.resolve_voice(ref, picks, gender=genders.get(ref), description=descriptions.get(ref))
+    # Owner decision 2026-11-24 (merge of integration/rc4-redesign): the PD's #1033 pick when it is a listed voice,
+    # else integration/rc4-redesign's voice pool, as before the merge.
+    pick = (picks or {}).get(ref)
+    if pick and any(v["id"] == pick for v in rc3_voices.character_voices()):
+        return pick
+    return voice_for_speaker(ref, gender=genders.get(ref))
 
 
 async def voiced_lines(project_id: str, found: dict[str, Any]) -> list[VoicedLine]:

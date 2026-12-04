@@ -67,8 +67,6 @@ async def test_lines_are_measured_with_the_clips_voice_and_tag_and_skips_are_lef
 
 def _gates(monkeypatch, on=True):
     monkeypatch.setattr(handler.settings, "rc3_speech_timing_enabled", on)
-    monkeypatch.setattr(handler.settings, "rc3_dialogue_lipsync_enabled", True)
-    monkeypatch.setattr(handler.settings, "rc3_shot_budget_enabled", False)
 
 
 @pytest.mark.asyncio
@@ -83,16 +81,18 @@ async def test_the_plan_fits_shots_to_their_lines_and_warns_when_one_fits_nothin
     monkeypatch.setattr(handler.rc3_lipsync, "measure_lines", measure)
     await _process(env, [generation_reply()])
     doc = env.runs.doc
-    assert doc["plan"]["jobs"][0]["request_duration_sec"] == 10
+    # The shot budget is always on: any whole 4-10 s, so the next whole second that fits, not the 5/8/10 grid.
+    assert doc["plan"]["jobs"][0]["request_duration_sec"] == 9
     assert doc["speechTiming"] == {"SH1": {"lineSec": line_sec, "lengthenedFrom": 8}}
-    assert doc["speechTooLong"] == [] and doc["planWarnings"] == []
+    # The shot budget's own OVER_TARGET may be there too; only the speech warning is this test's.
+    assert doc["speechTooLong"] == [] and "SPEECH_DOES_NOT_FIT" not in doc["planWarnings"]
 
     async def too_long(**kwargs):
         return {"SH1": {"lineSec": 30.0, "speaker": "P1", "voiceId": "v", "text": "t"}}
 
     monkeypatch.setattr(handler.rc3_lipsync, "measure_lines", too_long)
     await _process(env, [generation_reply()])
-    assert env.runs.doc["planWarnings"] == ["SPEECH_DOES_NOT_FIT"] and env.runs.doc["speechTooLong"] == ["SH1"]
+    assert "SPEECH_DOES_NOT_FIT" in env.runs.doc["planWarnings"] and env.runs.doc["speechTooLong"] == ["SH1"]
 
 
 @pytest.mark.asyncio

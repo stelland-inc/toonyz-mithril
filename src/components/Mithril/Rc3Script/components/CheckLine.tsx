@@ -63,13 +63,13 @@ export function CheckLine({
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="inline-flex items-center gap-1 rounded-md text-[11px] text-ink-subtle transition-colors duration-200 hover:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/70"
+        className="inline-flex min-h-6 items-center gap-1 rounded-md text-xs text-ink-muted transition-colors duration-200 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/70"
       >
         <ChevronRight aria-hidden className={cn("size-3 transition-transform duration-200 ease-out-expo", open && "rotate-90")} />
         {t("rc3_state_review_details")}
       </button>
       <Collapse open={open} unmountOnExit>
-        <div className="mt-0.5 space-y-0.5 border-l border-line pl-3 text-[11px] text-ink-subtle" data-testid="check-line-details">
+        <div className="mt-0.5 space-y-0.5 border-l border-line pl-3 text-xs text-ink-muted" data-testid="check-line-details">
           <div className="font-label">
             {code}
             {ids ? ` ${ids}` : ""}

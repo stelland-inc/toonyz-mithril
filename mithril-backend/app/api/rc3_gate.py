@@ -6,6 +6,7 @@ from app.api.deps import require_rc3_enabled
 from app.api.routes import (
     rc3_approvals,
     rc3_bible,
+    rc3_blocking,
     rc3_clip_jobs,
     rc3_cut_jobs,
     rc3_direction_jobs,
@@ -17,11 +18,14 @@ from app.api.routes import (
     rc3_places,
     rc3_review,
     rc3_script_jobs,
+    rc3_semantic_review_jobs,
     rc3_series_assets,
+    rc3_step3_records,
     rc3_storyboard_jobs,
     rc3_video_request_jobs,
     rc3_voice_bible,
     rc3_world,
+    rc4_room_records,
 )
 
 RC3_ROUTERS = (
@@ -40,9 +44,13 @@ RC3_ROUTERS = (
     rc3_fidelity.router,
     rc3_identity.router,
     rc3_places.router,
+    rc3_blocking.router,
     rc3_series_assets.router,
     rc3_bible.router,
     rc3_music_jobs.router,
+    rc4_room_records.router,
+    rc3_step3_records.router,
+    rc3_semantic_review_jobs.router,
 )
 
 

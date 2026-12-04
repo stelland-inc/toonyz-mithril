@@ -15,6 +15,9 @@ from app.workers.handlers import rc3_direction_generation as direction_handler
 from app.workers.handlers import rc3_script_generation as script_handler
 from tests.test_rc3_staging import staging_reply
 
+# Phase 0 P0-4f: these tests reach past the story-world and Voice Bible routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_world_access_allowed")
+
 USER = SimpleNamespace(uid="u1", name="PD Kim", email=None)
 
 

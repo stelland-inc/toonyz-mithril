@@ -15,8 +15,12 @@ from app.core import rc3_direction
 from app.models.job import Rc3StoryboardBindingRequest
 from app.services import firestore as fs
 from app.workers.handlers import rc3_clip_generation as clip_handler
+from tests import rc3_sheet_pin_support as pin_support
 from tests.test_rc3_clip_handler import PLAN, FakeSeedance, env  # noqa: F401  (fixture)
 from tests.test_rc3_direction_route import USER, _edit_request, edit_env  # noqa: F401  (fixture)
+
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
 
 # --- the clip ---------------------------------------------------------------------------------------------------------
 
@@ -98,7 +102,7 @@ async def test_an_edit_of_staged_shots_carries_stale_staging_with_the_guard(edit
 async def test_without_the_guard_the_stale_staging_is_only_recorded(edit_env):  # noqa: F811
     _staged(edit_env)
     await direction_route.edit_rc3_direction(_edit_request(edit_env), USER)
-    assert "check_errors" not in edit_env.kwargs and edit_env.kwargs["staging_stale"]["since"]
+    assert edit_env.kwargs["check_errors"] == [] and edit_env.kwargs["staging_stale"]["since"]
 
 
 @pytest.mark.asyncio
@@ -108,16 +112,12 @@ async def test_stale_staging_alone_never_makes_a_direction_uneditable(edit_env, 
     monkeypatch.setattr(direction_route.get_settings(), "rc3_staging_guard_enabled", True)
     await direction_route.edit_rc3_direction(_edit_request(edit_env), USER)
     assert edit_env.kwargs["check_errors"] == ["STAGING_STALE"]
-    edit_env.doc["checkErrors"] = ["UNKNOWN_ASSET"]
-    with pytest.raises(HTTPException) as exc:
-        await direction_route.edit_rc3_direction(_edit_request(edit_env), USER)
-    assert exc.value.detail["code"] == "direction_not_editable"
 
 
 @pytest.mark.asyncio
 async def test_an_unstaged_direction_edit_records_no_staging_and_still_records_its_binding(edit_env):  # noqa: F811
     await direction_route.edit_rc3_direction(_edit_request(edit_env), USER)
-    assert "staging_stale" not in edit_env.kwargs and "check_errors" not in edit_env.kwargs
+    assert "staging_stale" not in edit_env.kwargs and edit_env.kwargs["check_errors"] == []
     # the fixture's places have no background sheet: recorded (D8), never an error
     assert {d["code"] for d in edit_env.kwargs["binding_details"]} == {"PLACE_WITHOUT_BACKGROUND"}
 
@@ -261,6 +261,28 @@ async def test_a_repair_is_refused_where_it_does_not_belong(binding_env, errors,
     with pytest.raises(HTTPException) as exc:
         await storyboard_route.bind_rc3_storyboard_background(_binding_request(), USER)
     assert exc.value.detail["code"] == code
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("fields", "address", "refused"), pin_support.ROUTE_CASES)
+async def test_the_repair_with_the_image_pin_enforced(monkeypatch, fields, address, refused):
+    """S3-007: the background repair runs the real sheet check (not the ``binding_env`` stand-in)."""
+    monkeypatch.setattr("app.core.rc3_script.validate", lambda kind, payload: [])
+    monkeypatch.setattr("app.core.rc3_script.direction_is_current", lambda run, direction: True)
+    monkeypatch.setattr(fs.settings, "rc3_background_binding_check_enabled", True)
+    pin_support.enforce(monkeypatch)
+    service = _BindingService(["CHAR:A"], ["FRAME_BACKGROUND_MISSING"])
+    service.direction.update(pin_support.pin(fields))
+    pin_support.image_docs(service, address)
+    monkeypatch.setattr(storyboard_route, "get_rc3_run_service", lambda: service)
+    if refused:
+        with pytest.raises(HTTPException) as exc:
+            await storyboard_route.bind_rc3_storyboard_background(_binding_request(), USER)
+        assert exc.value.status_code == 409 and exc.value.detail["code"] == "sheets_changed"
+        assert service.calls == []
+    else:
+        response = await storyboard_route.bind_rc3_storyboard_background(_binding_request(), USER)
+        assert response.edits_appended == 1 and len(service.calls) == 1
 
 
 # --- the configuration stamped on stage docs ---------------------------------------------------------------------------

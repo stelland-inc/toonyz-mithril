@@ -1,0 +1,115 @@
+[
+  {
+    "name": "신무",
+    "role": "main",
+    "variants": [
+      {
+        "genderEvidence": "그는",
+        "ageCategory": "young_adult",
+        "id": "C_SHINMU_PRESENT",
+        "gender": "male",
+        "description": "스물여섯, 덥수룩한 수염, 녹슨 청강검을 지닌 무사"
+      }
+    ],
+    "type": "CHARACTER"
+  },
+  {
+    "name": "서문연하",
+    "role": "supporting",
+    "variants": [
+      {
+        "genderEvidence": "그녀의",
+        "ageCategory": "young_adult",
+        "id": "C_SEO_YEONHA_PRESENT",
+        "gender": "female",
+        "description": "젊은 나이, 수척한 얼굴, 서문세가를 이끄는 가주의 딸"
+      }
+    ],
+    "type": "CHARACTER"
+  },
+  {
+    "name": "하문도",
+    "role": "supporting",
+    "variants": [
+      {
+        "genderEvidence": "그는",
+        "ageCategory": "young_adult",
+        "id": "C_HA_MUNDO_PRESENT",
+        "gender": "male",
+        "description": "서문연하의 넷째 사형, 마음 약하고 선한 인상의 무사"
+      }
+    ],
+    "type": "CHARACTER"
+  },
+  {
+    "name": "송중현",
+    "role": "supporting",
+    "variants": [
+      {
+        "genderEvidence": "그가",
+        "ageCategory": "middle_aged",
+        "id": "C_SONG_JUNGHYEON_PRESENT",
+        "gender": "male",
+        "description": "중후한 인상의 중년인, 전 녹림채 부채주이자 서문세가 가신"
+      }
+    ],
+    "type": "CHARACTER"
+  },
+  {
+    "name": "강칠",
+    "role": "supporting",
+    "variants": [
+      {
+        "genderEvidence": "그는",
+        "ageCategory": "teenager",
+        "id": "C_GANG_CHIL_PRESENT",
+        "gender": "male",
+        "description": "삐쭉빼쭉한 더벅머리의 꼬마 거지"
+      }
+    ],
+    "type": "CHARACTER"
+  },
+  {
+    "name": "서문교",
+    "role": "extra",
+    "variants": [
+      {
+        "genderEvidence": "그가",
+        "description": "전 서문세가주, 종남파 속가제자이자 서안제일고수",
+        "id": "C_SEO_MUNGYO_PRESENT",
+        "gender": "male"
+      }
+    ],
+    "type": "CHARACTER"
+  },
+  {
+    "name": "신무의 청강검",
+    "type": "ITEM",
+    "variants": [
+      {
+        "description": "빛바래고 녹슨 청강검",
+        "id": "I_SHINMU_SWORD"
+      }
+    ]
+  },
+  {
+    "name": "수세전",
+    "type": "LOCATION",
+    "variants": [
+      {
+        "description": "서문세가 내에 위치한 집무 공간",
+        "id": "L_SUSEJEON"
+      }
+    ]
+  },
+  {
+    "name": "송죽헌",
+    "type": "LOCATION",
+    "variants": [
+      {
+        "description": "서안에서 가장 크고 맛있는 서문세가 소유의 음식점",
+        "id": "L_SONGJUKHEON"
+      }
+    ]
+  }
+]

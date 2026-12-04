@@ -3,9 +3,9 @@
 The page used to write ``approval`` straight into Firestore, with Approve enabled while check errors
 remained; the backend re-checked the script one stage later and never re-checked the direction.
 Approving now goes through these routes: the rule in ``app.core.rc3_workflow`` is applied to the
-document as it is now, inside a transaction. With ``RC3_WORKFLOW_CONTRACT_ENABLED`` check errors
-block, unless every one may be overridden and the PD gives a reason; without it the rule is the one
-the page applied (ready, current digest).
+document as it is now, inside a transaction. Check errors block, unless every one may be overridden
+and the PD gives a reason. A direction's approval also checks its sheets, by the rule
+every later step applies (S3-007 R-M1): a changed sheet refuses it, and so do sheets that cannot be read.
 """
 
 import logging
@@ -18,7 +18,7 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import require_project_decider, require_project_owner
+from app.api.rc3_access import require_project_decider, require_project_owner, require_series_of_project_access
 from app.config import get_settings
 from app.core import rc3_continuity_calibration as cal
 from app.core import rc3_derived, rc3_ledger, rc3_script, rc3_state_review, rc3_workflow
@@ -72,7 +72,13 @@ def _json(approval: dict[str, Any]) -> dict[str, Any]:
 
 
 def _refused(refused: ApprovalRefusedError) -> HTTPException:
-    code = status.HTTP_404_NOT_FOUND if refused.code == "not_found" else status.HTTP_409_CONFLICT
+    if refused.code == "not_found":
+        code = status.HTTP_404_NOT_FOUND
+    elif refused.code == rc3_workflow.SHEETS_UNREADABLE:
+        # S3-007 R-M1: the sheets could not be read; nothing was approved, and trying again may succeed.
+        code = status.HTTP_503_SERVICE_UNAVAILABLE
+    else:
+        code = status.HTTP_409_CONFLICT
     return HTTPException(status_code=code, detail=refused.detail())
 
 
@@ -103,13 +109,12 @@ async def approve_rc3_script(request: Rc3ScriptApprovalRequest, user: Authentica
         source, why = await firestore_service._script_source_match(request.project_id, run)
         if source == sv.OUTDATED:
             raise _refused(_outdated_script(why))
-    strict = get_settings().rc3_workflow_contract_enabled
     approver = {"id": user.uid, "name": request.approver_name}
     try:
         approval = await service.write_approval(
             service.run_ref(request.project_id, request.run_id),
             lambda run: rc3_workflow.approve_script(
-                run, request.script_digest, approver, strict=strict, reason=request.reason
+                run, request.script_digest, approver, strict=True, reason=request.reason
             ),
         )
     except ApprovalRefusedError as refused:
@@ -118,29 +123,48 @@ async def approve_rc3_script(request: Rc3ScriptApprovalRequest, user: Authentica
     return {"approval": _json(approval)}
 
 
+async def _changed_sheets_for_approval(
+    service: Any, project_id: str, direction: dict[str, Any] | None
+) -> list[str] | None:
+    """S3-007 R-M1 (owner decision of 2026-11-24): the sheets that changed since ``direction`` read them, by the rule
+    every later step applies (``changed_sheets``: no stored snapshot is current and costs no reads; the pinned image
+    counts only for a marked direction with both switches on). Checked on every approval, whatever the switches.
+
+    ``None`` when the sheets could not be read: the approval then fails closed (503 ``sheets_unreadable``), after the
+    direction's own checks, so a direction that would be refused anyway says why. A direction that is gone is left to
+    the approval itself (404)."""
+    if direction is None:
+        return []
+    try:
+        return await firestore_service.changed_sheets(service, project_id, direction)
+    except Exception:  # noqa: BLE001 - any failure to read the sheets refuses the approval
+        logger.warning(f"[RC3-APPROVAL] sheets of a direction in project {project_id} could not be read", exc_info=True)
+        return None
+
+
 @router.post("/direction")
 async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: AuthenticatedUser) -> dict:
     """Approve a direction."""
     await require_project_decider(request.project_id, user)
     service = get_rc3_run_service()
-    strict = get_settings().rc3_workflow_contract_enabled
     approver = {"id": user.uid, "name": request.approver_name}
     run = await service.get_run(request.project_id, request.run_id)
     if run is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
                             detail={"code": "not_found", "message": "The run is gone", "errors": []})
-    if not strict:
-        # RC4 SA-P4 P4-D-2 (owner decision K-7): a v4 direction is decided by its owner or an admin and approved strictly
-        # (approve_direction, inside the transaction), whatever the workflow-contract setting is now.
+    try:
         current = await service.get_direction(request.project_id, request.run_id, request.direction_id)
-        if rc3_workflow.is_v4(current):
-            await require_project_decider(request.project_id, user, always=True)
+    except Exception as error:  # noqa: BLE001 - S3-007 R-M1: the sheet check needs the direction; fail closed
+        logger.warning(f"[RC3-APPROVAL] direction {request.direction_id} could not be read", exc_info=True)
+        raise _refused(rc3_workflow.sheets_unreadable_refusal()) from error
+    changed = await _changed_sheets_for_approval(service, request.project_id, current)
     try:
         approval = await service.write_approval(
             service.direction_ref(request.project_id, request.run_id, request.direction_id),
             lambda doc: rc3_workflow.approve_direction(
-                doc, request.direction_digest, approver, strict=strict,
+                doc, request.direction_digest, approver, strict=True,
                 script_current=rc3_script.direction_is_current(run, doc), reason=request.reason,
+                changed_sheets=changed or [], sheets_unreadable=changed is None,
             ),
         )
     except ApprovalRefusedError as refused:
@@ -236,6 +260,9 @@ async def answer_rc3_state_review(request: Rc3StateReviewAnswerRequest, user: Au
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
                             detail={"code": "not_found", "message": "State review is not enabled here", "errors": []})
     await require_project_owner(request.project_id, user)
+    # Phase 0 P0-4g (P4g-R-SW-1): the answer reads the project's series records and writes its guard; owning the project
+    # is not owning the series it points at.
+    await require_series_of_project_access(request.project_id, user)
     service = get_rc3_run_service()
     at = datetime.now(UTC).isoformat()
     ids = {"projectId": request.project_id, "runId": request.run_id, "directionId": request.direction_id}
@@ -317,7 +344,8 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
     return {
         "qualityProfile": settings.rc3_quality_profile,
         "reviewOverride": settings.rc3_review_override_enabled,
-        "workflowContract": settings.rc3_workflow_contract_enabled,
+        # Always on since intent/1080-rc3-switches-are-too-many-to-set; still sent so an older page reads the same value.
+        "workflowContract": True,
         "exportContract": settings.rc3_export_contract_enabled,
         "providerReadiness": settings.rc3_provider_readiness_enabled,
         "fidelityContract": settings.rc3_fidelity_contract_enabled,
@@ -326,15 +354,29 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         # Step 3 M0 (S3-001): the foundation switch, and S3-004 b only together with it.
         "step3Foundation": settings.rc3_step3_foundation_enabled,
         "step3SheetPromptGuard": settings.rc3_step3_foundation_enabled and settings.rc3_step3_sheet_prompt_guard_enabled,
+        # S3-007 SW-1 (O-10): sheet image pinning is enforced only with the foundation switch on too.
+        "step3SheetPin": settings.rc3_step3_foundation_enabled and settings.rc3_step3_sheet_pin_enforcement_enabled,
+        # Stream G wave 1 (M1-9, S3-201): the character page on the Step 3 records, only with the foundation switch on too.
+        "step3Records": settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled,
+        # Merge of integration/rc4-redesign (owner decision 2026-11-24): sandbox's #1027 per-shot currency, off.
+        "perShotCurrency": settings.rc3_per_shot_currency_enabled,
         "placeSets": settings.rc3_place_sets_enabled,
+        # S3-302 (B-03): the room page in place of the three room panels.
+        "roomRecords": settings.rc4_room_records_enabled,
         "durationPlanner": settings.rc3_duration_planner_enabled,
         "voiceIdentity": settings.rc3_voice_bible_enabled and settings.rc3_voice_identity_enabled,
         # VS-8: one Voice Bible profile per life stage.
         "voiceStages": settings.rc3_voice_bible_enabled and settings.rc3_voice_stages_enabled,
         "progress": settings.rc3_progress_enabled,
         "seriesAssets": settings.rc3_series_assets_enabled,
+        # #1071: a sheet redraw after a text change edits the current picture.
+        "sheetEditRedraw": True,
         "voiceDelivery": settings.rc3_voice_delivery_enabled,
         "stateReview": _state_review_config(settings),
+        # #1059: the advisory meaning review beside the script approval.
+        "semanticReview": True,
+        # #1072: the script editor offers correction-category chips.
+        "correctionSignals": True,
         # R-1: the storyboard offers "redraw from here, in order" only where frames are drawn in order.
         "sequentialKeyframes": settings.rc3_sequential_keyframes_enabled,
         # R-2: a redraw is sent its neighbours, so the page holds a redraw while a neighbour is being drawn.
@@ -350,9 +392,8 @@ def clip_cost(settings: Any) -> dict[str, Any]:
     ``usdPerSec`` is the per-second rate the budget reserves for a Seedance render. A shot with a lip-synced line
     takes up to ``dialogueRenders`` renders (the first, the regenerations, and the closed-mouth render when that
     fallback is on). Voice is ``ttsUsdPerChar`` per character of a new take and ``sttUsdPerHour`` for the checks."""
-    lipsync = bool(settings.rc3_dialogue_lipsync_enabled)
-    renders = 1 + (settings.lipsync_max_regenerations if lipsync else 0)
-    if lipsync and settings.rc3_closed_mouth_fallback_enabled:
+    renders = 1 + settings.lipsync_max_regenerations
+    if settings.rc3_closed_mouth_fallback_enabled:
         renders += 1
     return {
         "usdPerSec": settings.rc3_clip_reserve_usd_per_sec,

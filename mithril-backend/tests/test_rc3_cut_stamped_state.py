@@ -18,6 +18,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
+from app.api import rc3_access
 from app.api.routes import rc3_cut_jobs as cut_route
 from app.core import rc3_export_check as ec
 from app.core import rc3_scene_graph as sg
@@ -31,6 +32,9 @@ from tests import test_rc3_cut_handler as cut_tests
 from tests.rc4_e1_support import HOST
 from tests.test_rc3_state_v2_episode_carry import _doc, _ref
 from tests.test_rc3_state_v2_readers_b2 import _passthrough
+
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
 
 APPROVED = "The verified scene state of this episode could not be read, so the sound was not mixed: "
 MARK = "_stateUnavailable"
@@ -277,6 +281,10 @@ class _AcceptRuns:
         self.final.append(url)
 
 
+async def _owned_by_u1(project_id):
+    return {"ownerId": "u1"}  # the decider check is always on (the workflow contract)
+
+
 @pytest.mark.asyncio
 async def test_the_pd_can_accept_the_blocked_cut_with_a_reason(monkeypatch, registry):
     env = _cut_env(monkeypatch, _stamped("missing reader", monkeypatch, registry), *MODES["bed"], contract=True)
@@ -290,6 +298,7 @@ async def test_the_pd_can_accept_the_blocked_cut_with_a_reason(monkeypatch, regi
 
     monkeypatch.setattr(cut_route, "get_job_queue_service", lambda: SimpleNamespace(get_job=get_job))
     monkeypatch.setattr(cut_route, "get_rc3_run_service", lambda: runs)
+    monkeypatch.setattr(rc3_access, "get_rc3_run_service", lambda: SimpleNamespace(get_project=_owned_by_u1))
     out = await cut_route.accept_rc3_cut("cut-1", Rc3CutAcceptRequest(reason="Sound-free review cut for the client"),
                                          SimpleNamespace(uid="u1"))
     assert out["accepted"] and out["override"]["codes"] == ["state_unavailable"]
@@ -309,6 +318,7 @@ async def test_without_the_contract_accept_still_refuses_the_cut(monkeypatch, re
 
     monkeypatch.setattr(cut_route, "get_job_queue_service", lambda: SimpleNamespace(get_job=get_job))
     monkeypatch.setattr(cut_route, "get_rc3_run_service", lambda: runs)
+    monkeypatch.setattr(rc3_access, "get_rc3_run_service", lambda: SimpleNamespace(get_project=_owned_by_u1))
     with pytest.raises(HTTPException) as refused:
         await cut_route.accept_rc3_cut("cut-1", Rc3CutAcceptRequest(reason="Sound-free review cut for the client"),
                                        SimpleNamespace(uid="u1"))

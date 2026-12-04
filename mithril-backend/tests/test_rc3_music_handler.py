@@ -14,6 +14,9 @@ from app.providers.llm.base import Usage
 from app.services.firestore import Rc3StoryboardRefused
 from app.workers.handlers import rc3_music_generation as handler
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 USER = SimpleNamespace(uid="u1")
 BRIEF = {"prompt": "Soft piano rising to strings, sparse.", "mood": ["calm", "tense"]}
 
@@ -107,7 +110,6 @@ def env(monkeypatch):
         e.bookings.append((provider_id, cost_usd))
 
     settings = SimpleNamespace(
-        rc3_music_enabled=True,
         gemini_api_key="g",
         elevenlabs_api_key="e",
         elevenlabs_music_cost_per_min=0.15,
@@ -187,7 +189,6 @@ async def test_an_unusable_brief_fails_without_composing(env):
 @pytest.mark.parametrize(
     "tweak",
     [
-        lambda e: setattr(e.settings, "rc3_music_enabled", False),
         lambda e: setattr(e.settings, "gemini_api_key", ""),
         lambda e: setattr(e.settings, "elevenlabs_api_key", ""),
         lambda e: setattr(e.runs, "run", {"script": {"scenes": []}}),
@@ -273,10 +274,9 @@ def task(monkeypatch):
 
 
 @pytest.fixture
-def gate(monkeypatch):
-    settings = SimpleNamespace(rc3_music_enabled=True)
-    monkeypatch.setattr(route, "get_settings", lambda: settings)
-    return settings
+def gate():
+    """Music has no switch of its own since intent/1080-rc3-switches-are-too-many-to-set: only RC3's kill-switch."""
+    return None
 
 
 def test_the_router_is_behind_the_rc3_kill_switch():
@@ -293,19 +293,6 @@ async def test_submit_creates_and_queues(monkeypatch, task, gate):
 
     assert response.job_id == "job-1" and queue.created[0][1] == "u1"
     assert task.queued == ["job-1"]
-
-
-@pytest.mark.asyncio
-async def test_gate_off_refuses_and_creates_nothing(monkeypatch, task, gate):
-    gate.rc3_music_enabled = False
-    queue = _RouteQueue()
-    monkeypatch.setattr(route, "get_job_queue_service", lambda: queue)
-
-    with pytest.raises(HTTPException) as exc:
-        await route.submit_rc3_music_job(request(), USER)
-
-    assert exc.value.status_code == 400 and "invalid_request" in exc.value.detail
-    assert queue.created == [] and task.queued == []
 
 
 @pytest.mark.asyncio

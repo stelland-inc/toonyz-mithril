@@ -28,6 +28,7 @@ from app.core.llm_stage_selection import resolve_stage_llm
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
+from app.prompts.rc3_candidates import CANDIDATES, candidate_template
 from app.prompts.rc3_templates import (
     ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT,
     ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT,
@@ -114,18 +115,27 @@ async def _world_states_as_of(project_id: str, anchors: dict[str, Any]) -> dict[
     return read.value
 
 
-async def _series_canon(job: Any, glossary: Any) -> list[dict[str, Any]]:
-    """Audit P3.2: ``rc3_canon.rows`` for this episode, or [] without a series, masters or on error."""
+async def _series_canon(job: Any, glossary: Any, project: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Audit P3.2: ``rc3_canon.rows`` for this episode, or [] without a series, masters or on error. ``project`` is the
+    project doc when the caller has already read it (#1077: the candidate lookup), so it is not read twice."""
     from app.core import rc3_canon
     from app.workers.handlers.rc3_voices import load_masters
 
     try:
-        series_id = ((await get_rc3_run_service().get_project(job.project_id)) or {}).get("seriesId")
+        if project is None:
+            project = (await get_rc3_run_service().get_project(job.project_id)) or {}
+        series_id = project.get("seriesId")
         masters = await load_masters(series_id)
         return rc3_canon.rows(masters, rc3_script.glossary_entries(glossary)) if masters else []
     except Exception:
         logger.warning(f"[RC3-SCRIPT] {job.id} series canon skipped", exc_info=True)
         return []
+
+
+def _project_candidate(project: dict[str, Any]) -> str:
+    """#1077 P4: the project's ``rc3Candidate`` ('' when it has none)."""
+    value = project.get("rc3Candidate")
+    return value.strip() if isinstance(value, str) else ""
 
 
 async def _source_checks(
@@ -135,6 +145,7 @@ async def _source_checks(
     glossary: Any,
     brief: Any,
     script_digest: str | None = None,
+    contract: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Audit RC3-06 / RC3-13: ``{"sourceChecks": …}``, the StoryPack and the script checked against the source.
 
@@ -142,17 +153,35 @@ async def _source_checks(
     ``rc3_source_checks_enabled`` is off, or when the check itself fails. Stamped with the script's digest and the
     glossary's, so the page hides it once an edit changes the script and the edit route can recheck with the same
     glossary. Runs in a thread: the check is pure Python and takes up to about a second on a long episode.
+
+    F1-02: with ``rc4_adaptation_rules_enabled`` also on, the check adds the adaptation rules, given the fidelity
+    contract that applies to the run (``contract``). Off, the check is called exactly as before.
     """
     if not get_settings().rc3_source_checks_enabled:
         return {}
     try:
         from app.core import rc3_source_checks
 
-        result = await asyncio.to_thread(rc3_source_checks.check, story_pack, script, paragraphs, glossary, brief)
+        rules = (
+            {"adaptation_rules": True, "contract": contract} if get_settings().rc4_adaptation_rules_enabled else {}
+        )
+        result = await asyncio.to_thread(
+            rc3_source_checks.check, story_pack, script, paragraphs, glossary, brief, **rules
+        )
         return {"sourceChecks": rc3_source_checks.stamp(result, script_digest, glossary)}
     except Exception:
         logger.warning("[RC3-SCRIPT] source checks failed; the run goes on without them", exc_info=True)
         return {}
+
+
+async def _start_semantic_review(job: Any, script_digest: str) -> None:
+    """#1059 D6: queue the advisory meaning review of a ready script. Nothing here can change the script job."""
+    try:
+        from app.workers.handlers.rc3_semantic_review_generation import start_automatic
+
+        await start_automatic(job, script_digest)
+    except Exception:
+        logger.warning(f"[RC3-SCRIPT] {job.id} semantic review not started", exc_info=True)
 
 
 async def _remap_places(job: Any, glossary: Any, story_pack: dict[str, Any], recorder: Any) -> dict[str, Any]:
@@ -296,9 +325,28 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
         )
     glossary = id_converter_doc.get("glossary") or []
     # Audit P3.2: the series canon of the recurring characters this episode uses (fail-open to none).
-    canon = await _series_canon(job, glossary) if settings.rc3_series_canon_enabled else []
+    project: dict[str, Any] | None = None
+    if settings.rc3_candidates_enabled:
+        # #1077 S5: Sandbox only (the setting is refused elsewhere). Read once, here, and reused by the series canon. An
+        # unreadable project fails the job: an eval project that asked for a candidate must not silently run the
+        # deployed text.
+        try:
+            project = (await get_rc3_run_service().get_project(job.project_id)) or {}
+        except Exception as exc:
+            return await fail("candidate_unavailable", f"The project's candidate could not be read: {type(exc).__name__}: {exc}")
+    canon = await _series_canon(job, glossary, project) if settings.rc3_series_canon_enabled else []
     story_template = ACTIVE_RC3_STORY_UNDERSTANDING_CANON_PROMPT if canon else ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT
     script_template = ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT if canon else ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT
+    candidate_fields: dict[str, Any] = {}
+    if project is not None:
+        # An eval project names a candidate 02 text; only 02's template changes, and an unknown name fails the job
+        # before any model call.
+        candidate_name = _project_candidate(project)
+        if candidate_name:
+            if candidate_name not in CANDIDATES:
+                return await fail("unknown_candidate", f"No candidate named {candidate_name!r} is registered.")
+            script_template = candidate_template(candidate_name, bool(canon))
+            candidate_fields = {"candidate": {"name": candidate_name, "version": CANDIDATES[candidate_name].version}}
     canon_input = {"series_canon": canon} if canon else {}
     brief = job.rc3_brief or {}
     brief_fields: dict[str, Any] = {}
@@ -318,6 +366,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
         {
             "model": {"provider": provider_id, "model": model},
             **brief_fields,
+            **candidate_fields,
             "source.s3Key": job.rc3_text_s3_key,
             "source.paragraphCount": len(paragraphs),
             # The rule the source was cut with; the edit route re-splits with the same one.
@@ -329,6 +378,14 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             "sourceItemRefs": item_refs,
         }
     )
+    if settings.rc3_source_binding_enabled:
+        # Step 3 M1 U3: bind the run to its original text, once, before any model call. Never fails the run.
+        try:
+            from app.services import rc3_source_binding
+
+            await rc3_source_binding.bind_run(job, text=text, split=split_mode, id_converter_doc=id_converter_doc)
+        except Exception:
+            logger.warning(f"[RC3-SCRIPT] Job {job_id}: the text binding was skipped", exc_info=True)
     previous_state, previous_from = await _previous_state(job.project_id)
     if previous_from:
         await recorder.update({"previousStateFrom": previous_from})
@@ -409,7 +466,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             {
                 "status": "blocked",
                 "scriptIssues": script_issues,
-                **await _source_checks(story_pack, None, paragraphs, glossary, brief),
+                **await _source_checks(story_pack, None, paragraphs, glossary, brief, contract=fidelity_contract),
             }
         )
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
@@ -418,7 +475,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
     await progress.mark(job, "checking", recorder.update)
     script, repairs = rc3_script.repair_unnamed_speakers(script_reply["payload"])
     voiceover_repairs: list[dict[str, Any]] = []
-    if get_settings().rc3_workflow_contract_enabled and not rc3_script.voiceover_allowed(brief):
+    if not rc3_script.voiceover_allowed(brief):
         # Audit P0.3 (STY-06): a voice-over the project does not allow would be a dead end.
         from app.core import rc3_workflow
 
@@ -449,12 +506,8 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
 
         load = rc3_duration.speech_load(script, brief.get("target_duration_sec"))
         speech_fields = {"speechLoad": load} if load else {}
-    # #1037 D2/D4: gated; off writes no field at all.
-    scene_text = (
-        {"sceneText": rc3_scene_text.find(script, item_refs)}
-        if settings.rc3_scene_text_enabled
-        else {}
-    )
+    # #1037 D2/D4.
+    scene_text = {"sceneText": rc3_scene_text.find(script, item_refs)}
     await recorder.update(
         {
             **speech_fields,
@@ -469,10 +522,13 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             **fidelity_fields,
             **({"voiceoverRepairs": voiceover_repairs} if voiceover_repairs else {}),
             **({"lockedLineRepairs": locked_repairs} if locked_repairs else {}),
-            **await _source_checks(story_pack, script, paragraphs, glossary, brief, views["scriptDigest"]),
+            **await _source_checks(
+                story_pack, script, paragraphs, glossary, brief, views["scriptDigest"], contract=fidelity_contract
+            ),
         }
     )
     await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
+    await _start_semantic_review(job, views["scriptDigest"])
     return {
         "job_id": job_id,
         "status": "completed",

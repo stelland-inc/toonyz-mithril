@@ -29,6 +29,7 @@ import type {
   Rc3FrameHistoryEntry,
   Rc3LipsyncStatus,
   Rc3Run,
+  Rc3SemanticReview,
   Rc3Shot,
   Rc3Storyboard,
   Rc3StoryboardFrame,
@@ -138,13 +139,17 @@ export async function markRc3ScriptApproved(
   });
 }
 
-/** Audit P0.3: why the server refused an approval (`code`), and how each error can be repaired. */
+/**
+ * Audit P0.3: why the server refused an approval (`code`), and how each error can be repaired. S3-007 R-M1: `sheets`,
+ * for a `sheets_changed` refusal, the asset ids of the sheets that changed (shown by name, never as ids).
+ */
 export class Rc3ApprovalError extends Error {
   constructor(
     message: string,
     readonly code: string | undefined,
     readonly errors: string[],
-    readonly repairs: Record<string, string[]>
+    readonly repairs: Record<string, string[]>,
+    readonly sheets: string[] = []
   ) {
     super(message);
     this.name = 'Rc3ApprovalError';
@@ -159,7 +164,54 @@ async function postApproval(url: string, body: Record<string, unknown>): Promise
   });
   if (response.ok) return;
   const data = await response.json().catch(() => ({}));
-  throw new Rc3ApprovalError(data.error || 'Failed to approve', data.code, data.errors ?? [], data.repairs ?? {});
+  throw new Rc3ApprovalError(
+    data.error || 'Failed to approve',
+    data.code,
+    data.errors ?? [],
+    data.repairs ?? {},
+    Array.isArray(data.sheets) ? data.sheets.filter((s: unknown): s is string => typeof s === 'string') : []
+  );
+}
+
+// --- Meaning reviews (#1059): projects/{projectId}/rc3Runs/{runId}/semanticReviews/{id} ---
+
+/** Fill the fields a document may not have yet. */
+export function toRc3SemanticReview(id: string, data: Partial<Rc3SemanticReview>): Rc3SemanticReview {
+  return {
+    status: 'running',
+    scriptDigest: '',
+    trigger: 'auto',
+    requestedBy: '',
+    provider: null,
+    model: null,
+    promptVersion: null,
+    replyStatus: null,
+    findings: [],
+    unverifiedItems: [],
+    issues: [],
+    error: null,
+    refusalCode: null,
+    createdAt: null,
+    finishedAt: null,
+    ...data,
+    id,
+  };
+}
+
+/** Every review of a run, in no order. `onError`: the page may not read them (it must not say "never reviewed"). */
+export function subscribeToRc3SemanticReviews(
+  projectId: string,
+  runId: string,
+  callback: (reviews: Rc3SemanticReview[]) => void,
+  onError: (error: Error) => void
+): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'projects', projectId, 'rc3Runs', runId, 'semanticReviews'),
+    (snapshot) => {
+      callback(snapshot.docs.map((d) => toRc3SemanticReview(d.id, d.data() as Partial<Rc3SemanticReview>)));
+    },
+    onError
+  );
 }
 
 // --- Direction (#981): projects/{projectId}/rc3Runs/{runId}/directions/{directionId} ---
@@ -242,29 +294,31 @@ export function isRc3DirectionCurrent(direction: Rc3Direction, run: Rc3Run): boo
   return pinned === runDigest;
 }
 
+function sheetStamp(value: unknown): number | null {
+  return typeof value === 'number' ? value : null;
+}
+
 /**
  * Asset ids whose sheet changed since `direction` read it (#1000 D9). Empty = current.
  * Mirrors the backend `direction_sheets_current` and is held to the same fixture
  * (`mithril-backend/tests/fixtures/rc3_sheet_pin_cases.json`).
  *
  * No `sheetPin` (a direction made before #1000) is current. A pinned sheet changed when its
- * doc is gone or its trimmed description differs (#1027 S10). A redraw alone does not count: the
- * draw stamp stays in the pin for the record, and frames and clips read the sheet's current image
- * (`rc3LiveAssetSources`) and go stale through their own recorded references. Prompt and
- * reference edits are not pinned, so they never show up here.
+ * doc is gone, its trimmed description differs, or its draw stamp differs (`null` vs a number
+ * counts). Prompt and reference edits are not pinned, so they never show up here.
  *
  * After the pinned changes come the sheets that appeared for something the direction listed in
  * `missing` (#1024), characters, items, then locations. An empty pin (`{}`) is checked for
  * those; only an absent pin is skipped.
  *
- * `pinImage` (Step 3 M0, S3-007; the server's Step 3 switch, off): a pinned sheet also changed when
- * its doc now gives another image than the direction's snapshot took (`assetSources[id].imageRef`),
- * read the way `build_assets` reads it (a prop's trimmed; a background's first angle with an image, as
- * stored). Every direction since #981 stores `imageRef`, so with the switch on every pinned direction
- * is compared; only a source whose `imageRef` is not a string is skipped. A background the older
- * BgSheet screen redraws in place (same address, same stamp) is not caught. Undecided, so the switch
- * stays off: `?t=` on the same address (S3-007-D1), first angle or `medium` for backgrounds
- * (S3-007-D2), trimming background addresses (S3-007-D3). Off: as before M0.
+ * `pinImage` (Step 3 M0, S3-007): sheet image pinning is enforced (`step3SheetPin` with the foundation
+ * switch, O-10). Even then the image counts only for a direction marked `sheetPinImage` when it was made
+ * (O-8, forward only). For such a direction a pinned sheet also changed when the image its snapshot took
+ * (`assetSources[id].imageRef`) is no longer on the sheet: the snapshot's address, normalized
+ * (`normalizeImageAddress`, O-7), is none of the sheet's normalized addresses now (O-9: a prop's one image;
+ * any angle of a background). A source whose `imageRef` is not a string is not compared. Known limit
+ * (accepted with O-9): a picture redrawn at the same address with the same stamp is invisible. Off, or for
+ * an unmarked direction: as before M0.
  */
 export function rc3DirectionSheetChanges(
   direction: Rc3DirectionSheetsLike,
@@ -277,11 +331,13 @@ export function rc3DirectionSheetChanges(
   const propsById = new Map(props.map((p) => [p.id, p]));
   const backgroundsById = new Map(backgrounds.map((b) => [b.id, b]));
 
+  const compareImage = Boolean(options?.pinImage) && direction.sheetPinImage === true;
   const changed: string[] = [];
   for (const [assetId, pinned] of Object.entries(pin)) {
     const source = direction.assetSources?.[assetId];
     let description: string;
-    let image: string;
+    let drawnAt: number | null;
+    let images: Set<string>;
     if (source?.sheetType === 'prop') {
       const prop = propsById.get(source.docId);
       if (!prop) {
@@ -289,7 +345,8 @@ export function rc3DirectionSheetChanges(
         continue;
       }
       description = typeof prop.description === 'string' ? prop.description : '';
-      image = trimmed(prop.designSheetImageRef);
+      drawnAt = sheetStamp(prop.sheetDrawnAt);
+      images = new Set([normalizeImageAddress(prop.designSheetImageRef)]);
     } else if (source?.sheetType === 'background') {
       const background = backgroundsById.get(source.docId);
       if (!background) {
@@ -297,14 +354,21 @@ export function rc3DirectionSheetChanges(
         continue;
       }
       description = typeof background.description === 'string' ? background.description : '';
-      image = firstAngleImage(background);
+      // An entry that is not an angle is skipped, as the backend does.
+      const medium = (background.angles ?? []).find((a) => a?.angle === 'medium');
+      drawnAt = sheetStamp(medium?.sheetDrawnAt);
+      images = backgroundImages(background);
     } else {
       changed.push(assetId);
       continue;
     }
-    if (description.trim() !== (pinned.description ?? '').trim()) {
+    if (description.trim() !== (pinned.description ?? '').trim() || drawnAt !== sheetStamp(pinned.drawnAt)) {
       changed.push(assetId);
-    } else if (options?.pinImage && typeof source.imageRef === 'string' && image !== source.imageRef) {
+    } else if (
+      compareImage &&
+      typeof source.imageRef === 'string' &&
+      !images.has(normalizeImageAddress(source.imageRef))
+    ) {
       changed.push(assetId);
     }
   }
@@ -316,14 +380,14 @@ export function rc3DirectionSheetChanges(
 
 /** What the sheet checks read from a direction. `missing` is absent on old directions. */
 export type Rc3DirectionSheetsLike = Pick<Rc3Direction, 'assetSources' | 'sheetPin'> &
-  Partial<Pick<Rc3Direction, 'missing'>>;
+  Partial<Pick<Rc3Direction, 'missing' | 'sheetPinImage'>>;
 export type Rc3SheetPropLike = Pick<
   PropDocument,
-  'id' | 'description' | 'sheetDrawnAt' | 'category' | 'name' | 'designSheetImageRef'
+  'id' | 'description' | 'sheetDrawnAt' | 'category' | 'name' | 'designSheetImageRef' | 'rc3Aliases'
 >;
 export type Rc3SheetBackgroundLike = Pick<
   BackgroundDocument,
-  'id' | 'description' | 'angles' | 'matchedLocationId'
+  'id' | 'description' | 'angles' | 'matchedLocationId' | 'rc3Aliases'
 >;
 
 // `str.strip()` on the backend `_text`: anything that is not a string reads as empty.
@@ -331,18 +395,77 @@ function trimmed(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-// The backend `_first_angle_image`: the first angle with an image, as stored (not trimmed); else ''.
-function firstAngleImage(background: Rc3SheetBackgroundLike): string {
-  const angle = (background.angles ?? []).find((a) => trimmed(a?.imageRef) !== '');
-  return angle ? angle.imageRef : '';
+/**
+ * The characters an image address is trimmed of before it is compared (S3-007, O-7): JavaScript's
+ * `String.prototype.trim` set and Python's `str.isspace` set together, so the page and the backend
+ * (`rc3_direction.IMAGE_ADDRESS_SPACE`) trim exactly the same characters. Held to the shared fixture
+ * (`mithril-backend/tests/fixtures/rc3_image_address_cases.json`, `space`).
+ */
+export const IMAGE_ADDRESS_SPACE =
+  '\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x85\xa0\u1680' +
+  '\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a' +
+  '\u2028\u2029\u202f\u205f\u3000\ufeff';
+
+function trimAddress(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && IMAGE_ADDRESS_SPACE.includes(value[start])) start += 1;
+  while (end > start && IMAGE_ADDRESS_SPACE.includes(value[end - 1])) end -= 1;
+  return value.slice(start, end);
+}
+
+/**
+ * S3-007 (O-7): an image address as the sheet check compares it; never stored. Mirrors the backend
+ * `normalize_image_address` and is held to the same fixture.
+ *
+ * Trimmed of `IMAGE_ADDRESS_SPACE`, then every query parameter whose name is exactly `t` (the older
+ * screens' cache-busting `?t=<time>`) is dropped. Everything else is kept as it is: the other parameters,
+ * their values, case and order, and a `#` fragment. A parameter's name is what comes before its first `=`
+ * (a bare `t` is a name too), parameters are split on `&` only, and the query is what follows the first
+ * `?` before the first `#`. Anything that is not a string reads as `''`.
+ */
+export function normalizeImageAddress(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const text = trimAddress(value);
+  const cut = text.indexOf('#');
+  const head = cut < 0 ? text : text.slice(0, cut);
+  const fragment = cut < 0 ? '' : text.slice(cut);
+  const mark = head.indexOf('?');
+  if (mark < 0) return text;
+  const kept = head
+    .slice(mark + 1)
+    .split('&')
+    .filter((part) => {
+      const eq = part.indexOf('=');
+      return (eq < 0 ? part : part.slice(0, eq)) !== 't';
+    });
+  return head.slice(0, mark) + (kept.length > 0 ? '?' + kept.join('&') : '') + fragment;
+}
+
+// S3-007 (O-9): the backend `_sheet_images` for a background: one normalized address per angle with an
+// image, or {''} when no angle has one. Entries that are not objects are skipped.
+function backgroundImages(background: Rc3SheetBackgroundLike): Set<string> {
+  const images = new Set<string>();
+  for (const angle of background.angles ?? []) {
+    if (angle === null || typeof angle !== 'object' || Array.isArray(angle)) continue;
+    const address = normalizeImageAddress((angle as { imageRef?: unknown }).imageRef);
+    if (address !== '') images.add(address);
+  }
+  return images.size > 0 ? images : new Set(['']);
 }
 
 /**
  * Whether the backend `build_assets` would make an asset for `ref` (`sheet_exists`, #1024). The
  * same tests, held to the same fixture: a character prop with a name and sheet image, an object
  * prop named like the item with a sheet image, a background linked by `matchedLocationId` with an
- * image on any angle. `name` is never used to link a background.
+ * image on any angle. `name` is never used to link a background. A sheet also counts for every earlier
+ * ID it was linked to (`rc3Aliases`, as the backend `_keys`): without them the page went on offering a
+ * direction that the server, reading the linked sheet, refuses (S3-007 review F1).
  */
+function sheetKeys(own: unknown, aliases: unknown): string[] {
+  return [own, ...(Array.isArray(aliases) ? aliases : [])].map(trimmed).filter((key) => key !== '');
+}
+
 function sheetExists(
   kind: 'character' | 'item' | 'background',
   ref: string,
@@ -354,15 +477,17 @@ function sheetExists(
   if (kind === 'background') {
     return backgrounds.some(
       (b) =>
-        trimmed(b.matchedLocationId) === wanted &&
+        sheetKeys(b.matchedLocationId, b.rc3Aliases).includes(wanted) &&
         (b.angles ?? []).some((a) => trimmed(a?.imageRef) !== '')
     );
   }
-  if (kind === 'character' && isRc3ItemRef(wanted)) return false;
   const category = kind === 'character' ? 'character' : 'object';
   return props.some(
     (p) =>
-      p.category === category && trimmed(p.name) === wanted && trimmed(p.designSheetImageRef) !== ''
+      p.category === category &&
+      !(kind === 'character' && isRc3ItemRef(p.name)) &&
+      sheetKeys(p.name, p.rc3Aliases).includes(wanted) &&
+      trimmed(p.designSheetImageRef) !== ''
   );
 }
 
@@ -687,10 +812,12 @@ export function rc3FramePrompt(frame: Pick<Rc3StoryboardFrame, 'start_state' | '
 /**
  * The references a frame or clip is compared on for #1027 currency (mirror of `rc3_video.input_references`). Merge of
  * integration/rc4-redesign with sandbox: `references` records what was sent, which the RC4 parts change; the handlers
- * also record `inputReferences`, as #1027 builds them from the live sheets. Absent: `references`; `null`: not compared.
+ * also record `inputReferences`, as #1027 builds them from the live sheets. Absent or `null`: not compared. A doc
+ * drawn before the merge has none: an integration/rc4-redesign frame's `references` hold what it sent (identity
+ * crops, state sheets, rooms), never the plain sheet pairs, so comparing them would mark every approved one stale.
  */
 function inputReferences(doc: { references?: unknown; inputReferences?: unknown }): unknown {
-  return 'inputReferences' in doc ? doc.inputReferences : doc.references;
+  return 'inputReferences' in doc ? doc.inputReferences : null;
 }
 
 export function isRc3FrameImageCurrent(

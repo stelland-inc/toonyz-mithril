@@ -46,9 +46,13 @@ from app.prompts.rc3_shot_rules import KEEP_THE_PLACE, NO_LETTERING
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
 from app.providers.image.gemini import IMAGE_MODEL_USED
+from app.providers.image.gemini import sent_text as gemini_sent_text
+from app.providers.image.gemini import text_templates as gemini_text_templates
 from app.runtime import progress
 from app.runtime.errors import STATE_UNAVAILABLE
-from app.services import rc3_camera_shadow, rc3_identity_assets, rc3_neighbours
+from app.core import rc3_request_record as rc3_request_record_core
+from app.services import rc3_approved_rooms, rc3_camera_shadow, rc3_identity_assets, rc3_neighbours, rc3_request_record
+from app.services import rc4_render_pins
 from app.services import rc3_places as rc3_places_service
 from app.services import rc3_sheet_cards as rc3_sheet_cards_service
 from app.services.firestore import (
@@ -171,6 +175,12 @@ async def process_rc3_frame(job_id: str) -> dict:
         if identity_on:
             # Audit P1.3 (VIS-14): a source constraint (a face never shown) outranks the sheet.
             face_hidden = rc3_identity.face_hidden_ids(await _identity_records(runs, project_id))
+        # C-01 (S3-208 part, PC-12): with its switch on, a face the source hides gets no expression in PERFORMANCE and
+        # no expression question; the same face_hidden constraint, read here when the identity parts are off.
+        no_expression: set[str] = set()
+        if settings.rc4_hidden_face_rules_enabled:
+            no_expression = face_hidden if identity_on else rc3_identity.face_hidden_ids(
+                await _identity_records(runs, project_id))
         shot_spec: dict[str, Any] | None = None
         spec_check: dict[str, Any] | None = None
         if settings.rc3_shot_spec_enabled:
@@ -213,13 +223,11 @@ async def process_rc3_frame(job_id: str) -> dict:
         if settings.rc3_background_binding_check_enabled and binding.get("code") in rc3_background_binding.ERRORS:
             return await fail("invalid_request", f"{rc3_background_binding.FRAME_PREFIX}_{binding['code']}: "
                                                  f"{rc3_background_binding.BINDING_MESSAGE}")
-        # #1037 D7: gated; with the gate off none of this runs and the request is unchanged.
-        scene_text: dict[str, str] | None = None
+        # #1037 D7.
         text_cards: list[dict[str, Any]] | None = None
-        if settings.rc3_scene_text_enabled:
-            scene_text = await shot_scene_text(runs, project_id, run_id, direction_doc, shot_id)
-            if scene_text:
-                text_cards = await upload_scene_cards(project_id, scene_text)
+        scene_text = await shot_scene_text(runs, project_id, run_id, direction_doc, shot_id)
+        if scene_text:
+            text_cards = await upload_scene_cards(project_id, scene_text)
         request_parts = (
             rc3_storyboard.frame_request(frame, sources, text_cards)
             if text_cards
@@ -330,8 +338,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "stylePrompt": style_prompt,
                 "aspectRatio": aspect_ratio,
                 "references": references,
-                # Merge 2026-11-24: what #1027 currency compares (``rc3_video.input_references``).
-                "inputReferences": inputs_request["references"],
+                # Merge 2026-11-24: what #1027 currency compares (``rc3_video.input_references``). Only with #1027 on.
+                **({"inputReferences": inputs_request["references"]} if settings.rc3_per_shot_currency_enabled else {}),
                 **scene_text_fields,
                 "jobId": job_id,
                 "error": None,
@@ -452,7 +460,8 @@ async def process_rc3_frame(job_id: str) -> dict:
         if staging and settings.rc3_performance_enabled:
             # Batch 4: how each character in frame performs, from the lexicon.
             performance = rc3_scene_graph.performance_for_shot(
-                direction_doc, shot_id, {}, first_frame=settings.rc3_keyframe_fixes_enabled
+                direction_doc, shot_id, {}, first_frame=settings.rc3_keyframe_fixes_enabled,
+                **({"face_hidden": no_expression} if no_expression else {}),
             )
             if performance:
                 staging = f"{staging}\n\n{performance}"
@@ -481,6 +490,14 @@ async def process_rc3_frame(job_id: str) -> dict:
             # set grouped by wall (or, outside, the door alone); otherwise the plain block stays.
             placed, room_set_how = rc3_places.room_set(place_record, camera_shadow, shot_spec)
             set_text = placed or set_text
+        approved_room: dict[str, Any] | None = None
+        if place_on and settings.rc3_room_rules_enabled and settings.rc4_approved_room_text_enabled:
+            # C-05 (S3-309, S3-305): an approved room (K-4, through the CD-36 seam) is the SET block, wall by wall; any
+            # room not approved, or not on the Bible's walls, keeps the block above.
+            approved_text, approved_room = await rc3_approved_rooms.keyframe_room_text(
+                project_id, place_records, direction_doc.get("assetSources") or {}, list(frame.get("asset_ids") or []),
+                camera_shadow, shot_spec)
+            set_text = approved_text or set_text
         if set_text:
             # Audit P1.4 (VIS-15): what the place is made of, with no positions; FRAMING places it.
             head = "\n\n".join(x for x in (head, set_text) if x)
@@ -533,7 +550,8 @@ async def process_rc3_frame(job_id: str) -> dict:
             reference_images=images,
             reference_labels=labels,
             reference_roles=roles,
-            reference_roles_always=consistency,
+            # C-02: the role legend for RC3 keyframes only (``RC4_RC3_REFERENCE_ROLES_ENABLED``).
+            reference_roles_always=consistency or settings.rc4_rc3_reference_roles_enabled,
             aspect_ratio=aspect_ratio,
             allow_fallback=False,
             anchor_images=[style_image] if style_image else [],
@@ -542,6 +560,26 @@ async def process_rc3_frame(job_id: str) -> dict:
         if validation_error:
             return await fail("invalid_request", validation_error)
 
+        request_record: dict[str, Any] | None = None
+        if settings.rc4_request_record_enabled:
+            # C-04: what this keyframe request sends, recorded just before it is sent (fail-open).
+            request_record = await rc3_request_record.record(
+                kind=rc3_request_record_core.KEYFRAME, job_id=job_id,
+                model=image_request.model or getattr(gemini_image_provider, "model_name", None) or "",
+                # Review M-1: every text part Gemini receives, not only the prompt; the prompt is digested apart.
+                instruction=gemini_sent_text(image_request), prompt=image_request.prompt,
+                templates=gemini_text_templates(image_request),
+                references=rc3_request_record.keyframe_references(image_request, references, asset_ids),
+                ids={"projectId": project_id, "runId": run_id, "directionId": direction_id,
+                     "storyboardId": storyboard_id, "shotId": shot_id},
+                switch_state=rc3_request_record_core.switches(settings),
+            )
+        render_pins: dict[str, Any] | None = None
+        if settings.rc4_render_pins_enabled:
+            # C-07 (S3-407A): the views, crops and sheets this keyframe is sent and the record versions it is drawn
+            # from, pinned before the call (fail-open: a refusal or a fault pins nothing and changes nothing).
+            render_pins = await rc4_render_pins.keyframe_pins(
+                runs, project_id, run_id, direction_doc, shot_id, references, sources, job_id=job_id)
         await progress.mark(job, "drawing", write_frame)
         started = time.monotonic()
         try:
@@ -601,11 +639,18 @@ async def process_rc3_frame(job_id: str) -> dict:
                 # blocks included, and the model that drew it.
                 "sentPrompt": sent_prompt,
                 "imageModel": IMAGE_MODEL_USED.get() or getattr(gemini_image_provider, "model_name", None),
+                # C-04: the request record of this draw (its ID and whether it was stored), only with its switch on.
+                **({"requestRecord": request_record} if request_record is not None else {}),
                 # the previous draw's checks moved to history; this draw has none until checked
                 **({"visualQa": None} if settings.rc3_evidence_fixes_enabled else {}),
                 "stagingBlock": staging,
                 # W-1/W-2: how the SET block was placed (the wall, solver or doorway rule, inside or outside).
                 **({"roomSet": room_set_how} if room_set_how else {}),
+                # C-05: the approved room the SET was built from, or why a read was refused (the seam's None: nothing),
+                # every key written and tied to this draw's picture (review C05-R-M1).
+                **({"approvedRoom": rc3_approved_rooms.frame_record(approved_room, image_key)} if approved_room else {}),
+                # C-07: this draw's pins, every key written and tied to its picture (a clip checks only those).
+                **({"renderPins": rc4_render_pins.for_draw(render_pins, image_key)} if render_pins is not None else {}),
                 "qaCorrection": None,
                 "redrawnFor": corrections or None,
                 "previousShot": previous_shot,
@@ -623,7 +668,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "envTrace": _env_trace(
                     staging_record=rc3_scene_graph.staging_record(staging_status, staging), camera_shadow=camera_shadow,
                     direction_doc=direction_doc, references=references, trail=trail, place_choice=place_choice,
-                    place_records=place_records, set_text=set_text, room_set_how=room_set_how, binding=binding,
+                    place_records=place_records, set_text=set_text, room_set_how=room_set_how, approved_room=approved_room,
+                    binding=binding,
                     kept_entries=kept_entries, budget_omitted=budget_omitted, neighbours_sent=neighbours_sent,
                     previous_shot=previous_shot, provider_max=provider_max, anchors=anchors, integrity=integrity,
                 ),
@@ -635,6 +681,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 job, ids, direction_doc, image_bytes, references, images, write_frame,
                 cards=cards, place_card=place_card, face_hidden=face_hidden,
                 place_record=next(iter(place_records.values()), None),
+                **({"no_expression": no_expression} if no_expression else {}),
             )
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
         return {"job_id": job_id, "status": "completed", "image_key": image_key}
@@ -686,6 +733,7 @@ def _env_trace(*, staging_record: dict[str, Any], camera_shadow: dict[str, Any] 
                direction_doc: dict[str, Any], references: list[dict[str, Any]], trail: Any,
                place_choice: dict[str, Any], place_records: dict[str, dict[str, Any]], set_text: str | None,
                room_set_how: dict[str, Any] | None, binding: dict[str, Any], kept_entries: list[dict[str, Any]],
+               approved_room: dict[str, Any] | None,
                budget_omitted: list[dict[str, Any]], neighbours_sent: dict[str, Any] | None,
                previous_shot: dict[str, Any] | None, provider_max: int, anchors: int, integrity: bool) -> dict[str, Any]:
     """R0.1/R0.2/R0.4: the keyframe's ``envTrace``; a failure to build it is recorded, never raised."""
@@ -703,6 +751,13 @@ def _env_trace(*, staging_record: dict[str, Any], camera_shadow: dict[str, Any] 
         if set_text:
             set_kind = ("outside" if (room_set_how or {}).get("outside") else "placed") if room_set_how else "plain"
         set_asset = next(iter(place_records), None)
+        set_record = ({"recordAssetId": set_asset, "recordVersion": (place_records.get(set_asset) or {}).get("version")}
+                      if set_asset else None)
+        if set_text and (approved_room or {}).get("roomKey"):
+            # C-05: the SET came from the approved room.
+            set_kind = "approved"
+            set_record = {"recordAssetId": approved_room["assetId"], "roomKey": approved_room["roomKey"],
+                          "roomVersion": approved_room["version"]}
         sent = list(kept_entries)
         record = (neighbours_sent or {}).get("record") or {}
         for kind, side in ((rc3_reference_budget.NEIGHBOUR_BEFORE, "before"), (rc3_reference_budget.NEIGHBOUR_AFTER, "after")):
@@ -719,8 +774,7 @@ def _env_trace(*, staging_record: dict[str, Any], camera_shadow: dict[str, Any] 
             camera_shadow=camera_shadow,
             backgrounds=backgrounds,
             set_kind=set_kind,
-            set_record={"recordAssetId": set_asset, "recordVersion": (place_records.get(set_asset) or {}).get("version")}
-            if set_asset else None,
+            set_record=set_record,
             binding=binding,
             references=rc3_reference_budget.record(
                 IMAGE_MODEL_USED.get() or getattr(gemini_image_provider, "model_name", None), provider_max, anchors,
@@ -752,6 +806,7 @@ async def _check_frame(
     place_card: dict[str, Any] | None = None,
     face_hidden: set[str] | None = None,
     place_record: dict[str, Any] | None = None,
+    no_expression: set[str] | None = None,
 ) -> bool:
     """Batch 6 (warn-only): check the drawn keyframe against the plan; fail-open. True when the check
     queued an automatic redraw of this frame."""
@@ -783,6 +838,7 @@ async def _check_frame(
             face_hidden=face_hidden,
             place_record=place_record,
             structured=settings.rc3_qa_calibration_enabled,
+            **({"no_expression": no_expression} if no_expression else {}),
         )
         if not items:
             await write_frame({"visualQa": None})

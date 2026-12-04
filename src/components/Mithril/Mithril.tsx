@@ -62,6 +62,7 @@ import { getPipelineStages, getStageConfig, getStageDescriptionKey, isTextToVide
 import { BalanceChip } from "./shared/BalanceChip";
 import SidebarAssetSection from "./SidebarAssetSection";
 import StageRail from "./StageRail";
+import { rc3NextBlock } from "./storySetup/stageCompletion";
 import { NextBlockedNote, PanelCard, PrevNextButtons } from "./StudioChrome";
 import LegacyFantasyGenrePrompt from "./shared/LegacyFantasyGenrePrompt";
 
@@ -218,6 +219,7 @@ function MithrilContent() {
     storySetupBlock,
     isStageLocked,
     isStageComplete,
+    rc3ScriptDone,
   } = useMithril();
   const isDesktop = useIsDesktop();
   const { setSidebarNode } = useStageSidebar();
@@ -379,7 +381,13 @@ function MithrilContent() {
   // One gate for Story setup (MithrilContext.storySetupBlock): the rail and Next read the same value.
   const storySetupBlockText = storySetupBlock ? t(STORY_SETUP_BLOCK_KEYS[storySetupBlock]) : null;
   const onStorySetup = currentStageConfig?.component === "IdConverter";
-  const nextBlockedReason = onStorySetup && storySetupBlockText ? storySetupBlockText : nextStageBlockedReason;
+  const nextBlockedReason = rc3NextBlock({
+    setupText: onStorySetup ? storySetupBlockText : null,
+    onRc3ScriptStep: currentStageConfig?.component === "Rc3ScriptStep",
+    scriptDone: rc3ScriptDone,
+    needsApprovalText: t("rc3_script_next_needs_approval"),
+    stageReason: nextStageBlockedReason,
+  });
   const selectStage = (stageId: number) => {
     if (!isStageLocked(stageId)) setCurrentStage(stageId);
   };

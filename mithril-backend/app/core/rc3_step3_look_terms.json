@@ -204,7 +204,7 @@
     ]
   },
   "guard": {
-    "_comment": "Part b only (sheetLook.ts, off): the two whole-clause removal rules. A personality clause: Korean, every word an adjectival form of a personality stem (a bare stem never counts: it may be a name) or a degree word, ending with a head word (성격, 성품, 성향, 기질) or starting with one (성격은 …); English, every word lowercase and a word that describes only personality, or a connector (words that can also describe a look, such as mature, innocent, bold, gentle, little, are not listed). A scene clause: only a dream or scene setting and a hidden-face rule, plus filler words. Fix pass 4: a removable clause stays whenever it may depend on the text around it. The last word before it, or its own last word when more text follows, leans on what follows when it ends in a Korean connective ending (connectiveEndingsKo), in a syllable whose final consonant is ㄴ or ㄹ (the shape of every Korean modifier ending, so 여린, 센, 하얀, 큰 are all caught, and so are names such as 나린: the rules cannot tell them apart and keep the text), or in a case particle (caseParticlesKo; 이 and 가 are left out because so many nouns end in them: 아이, 작가), or is an English word that cannot end a phrase (dependentEndEn). A word that ends in a noun from the look lists named in lookNounCategories (흑발, 눈, 얼굴, 가면, 바지) leans on nothing. The clause also stays when the next one starts with a conjunction or a relative word (conjunctionsKo, conjunctionsEn). These are closed grammatical classes, not content words; anything they miss is kept. Nothing else is ever removed.",
+    "_comment": "Part b only (sheetLook.ts, off): the two whole-clause removal rules. A personality clause: Korean, every word an adjectival form of a personality stem (a bare stem never counts: it may be a name) or a degree word, ending with a head word (성격, 성품, 성향, 기질) or starting with one (성격은 …); English, every word lowercase and a word that describes only personality, or a connector (words that can also describe a look, such as mature, innocent, bold, gentle, little, are not listed). A scene clause: only a dream or scene setting and a hidden-face rule, plus filler words. Fix pass 4: a removable clause stays whenever it may depend on the text around it. The last word before it, or its own last word when more text follows, leans on what follows when it ends in a Korean connective ending (connectiveEndingsKo), in a syllable whose final consonant is ㄴ or ㄹ (the shape of every Korean modifier ending, so 여린, 센, 하얀, 큰 are all caught, and so are names such as 나린: the rules cannot tell them apart and keep the text), or in a case particle (caseParticlesKo; 이 and 가 are left out because so many nouns end in them: 아이, 작가), or is an English word that cannot end a phrase (dependentEndEn). A word that ends in a noun from the look lists named in lookNounCategories (흑발, 눈, 얼굴, 가면, 바지) leans on nothing. The clause also stays when the next one starts with a conjunction or a relative word (conjunctionsKo, conjunctionsEn). These are closed grammatical classes, not content words; anything they miss is kept. Nothing else is ever removed. S3-004b CP4.1 (owner decisions O-11, O-12): the guard only suggests; the producer accepts or keeps each suggestion, and the request is unchanged until they accept. A scene setting (a dream, a flashback, one scene) is never suggested while anything kept follows it: it may govern every later clause, so removing it would make that look permanent. A hidden-face rule is suggested only once the character's face-hidden constraint is confirmed. An English personality clause stays when the clause after it, past a comma only, is a look noun phrase: its first word is in a set named by visualModifierSetsEn (faceWordsEn: round, square, freckled …), or a word of bodyNounsEn (eyes, jaw, face …) comes before any word of dependentEndEn (\"curious, wide eyes\"; not \"shy, with a scar\"). a and an are not connectors, so \"a lazy\" is not a personality clause. A Korean word ending in leaningWordsKo (외모와 달리, 키에 비해) and an English clause starting with a word of leaningStartsEn (unlike his looks, despite …) lean on what follows like a connective. These lists are read by the guard only, never by the look check (part a).",
     "personalityHeads": [
       "성격",
       "성품",
@@ -417,8 +417,6 @@
       "quite",
       "rather",
       "somewhat",
-      "a",
-      "an",
       "bit",
       "slightly",
       "extremely",
@@ -621,6 +619,72 @@
       "identity",
       "outfit",
       "face"
+    ],
+    "bodyNounsEn": [
+      "eye",
+      "eyes",
+      "eyebrow",
+      "eyebrows",
+      "brow",
+      "brows",
+      "lash",
+      "lashes",
+      "face",
+      "features",
+      "jaw",
+      "jawline",
+      "chin",
+      "cheek",
+      "cheeks",
+      "cheekbones",
+      "forehead",
+      "nose",
+      "mouth",
+      "lip",
+      "lips",
+      "teeth",
+      "smile",
+      "gaze",
+      "ear",
+      "ears",
+      "hair",
+      "skin",
+      "complexion",
+      "neck",
+      "shoulders",
+      "hands",
+      "fingers",
+      "frame",
+      "build",
+      "figure",
+      "physique"
+    ],
+    "visualModifierSetsEn": [
+      "faceWordsEn"
+    ],
+    "leaningWordsKo": [
+      "달리",
+      "비해",
+      "반해",
+      "반대로",
+      "대조적으로",
+      "불구하고",
+      "상관없이",
+      "관계없이"
+    ],
+    "leaningStartsEn": [
+      "unlike",
+      "despite",
+      "although",
+      "though",
+      "while",
+      "whereas",
+      "because",
+      "since",
+      "if",
+      "when",
+      "besides",
+      "except"
     ]
   }
 }

@@ -1,3 +1,5 @@
+import type { Rc3SavedBrief } from '../../services/firestore/types';
+
 /**
  * RC3 brief (#980 spec 5.1): the package's `data/brief.example.json` fields, with the four
  * the PD edits on the page. Everything else is sent as in the example (unverified provider
@@ -177,4 +179,46 @@ export function rc3CallUrl(s3Key: string, cdnHost = process.env.NEXT_PUBLIC_VIDE
   const host = cdnHost.replace(/^https?:\/\//, '').replace(/\/+$/, '');
   if (!host || !s3Key) return null;
   return `/api/mithril/s3/proxy?url=${encodeURIComponent(`https://${host}/${s3Key}`)}`;
+}
+
+/** The part of the brief [적용] saves for the project (stage 40): everything the producer edits on the page. */
+export function savedBriefOf(form: Rc3BriefForm): Rc3SavedBrief {
+  return {
+    targetDurationSec: form.targetDurationSec,
+    style: form.style,
+    productionConditions: form.productionConditions,
+    allowVoiceover: Boolean(form.allowVoiceover),
+  };
+}
+
+/** True when the two differ in any field [적용] saves; surrounding whitespace in text does not count. */
+export function savedBriefDiffers(a: Rc3SavedBrief, b: Rc3SavedBrief): boolean {
+  return (
+    a.targetDurationSec !== b.targetDurationSec ||
+    a.style.trim() !== b.style.trim() ||
+    a.productionConditions.trim() !== b.productionConditions.trim() ||
+    a.allowVoiceover !== b.allowVoiceover
+  );
+}
+
+/**
+ * The applied settings read back from the project, field by field: a missing or malformed field leaves the form's own
+ * value. Null when nothing was ever applied.
+ */
+export function readSavedBrief(value: unknown): Partial<Rc3SavedBrief> | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Record<string, unknown>;
+  const saved: Partial<Rc3SavedBrief> = {};
+  if (typeof raw.targetDurationSec === 'number' && Number.isFinite(raw.targetDurationSec) && raw.targetDurationSec >= 1) {
+    saved.targetDurationSec = Math.round(raw.targetDurationSec);
+  }
+  if (typeof raw.style === 'string') saved.style = raw.style;
+  if (typeof raw.productionConditions === 'string') saved.productionConditions = raw.productionConditions;
+  if (typeof raw.allowVoiceover === 'boolean') saved.allowVoiceover = raw.allowVoiceover;
+  return Object.keys(saved).length > 0 ? saved : null;
+}
+
+/** The form with the project's applied settings on top. */
+export function applySavedBrief(form: Rc3BriefForm, saved: Partial<Rc3SavedBrief> | null): Rc3BriefForm {
+  return saved ? { ...form, ...saved } : form;
 }

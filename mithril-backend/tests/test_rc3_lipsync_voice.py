@@ -3,9 +3,13 @@
 import pytest
 
 from app.core import rc3_voices
+from app.core.voice_assignment import DEFAULT_VOICE_POOL
 from app.workers.handlers import rc3_lipsync
 
 FEMALE = {v["id"] for v in rc3_voices.character_voices("female")}
+# Owner decision 2026-11-24 (merge of integration/rc4-redesign): on the RC4 path, with no PD pick, the starting voice
+# comes from integration/rc4-redesign's pool, as before the merge.
+FEMALE_POOL = {v["id"] for v in DEFAULT_VOICE_POOL if v["gender"] == "female"}
 GLOSSARY = {
     "glossary": [
         {"name": "엘리사", "type": "CHARACTER", "variants": [{"id": "C_ELISA_PRESENT", "gender": "female"}]}
@@ -85,12 +89,13 @@ async def test_prepare_picks_a_female_voice_for_a_female_speaker(monkeypatch):
         project_id="p1", plan_doc={}, plan_job=plan_job, direction_doc=direction, script=script,
         duration_sec=5, tmpdir=".", media=None,
     )
-    assert seen["voice_id"] in FEMALE
+    assert seen["voice_id"] in FEMALE_POOL
     # Owner decision R1: a failed take carries no voice or text, so nothing can read the line with another model.
     assert out.reason == rc3_lipsync.REASON_PREPARE_FAILED and out.voice_id is None and out.text is None
 
 
 @pytest.mark.asyncio
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_prepare_1030_picks_a_female_voice_and_keeps_it_on_failure(monkeypatch):
     """The #1030 default path (no RC4 audio switch): the voice comes from the #1033 list."""
     use(monkeypatch, FakeService(GLOSSARY))
@@ -177,6 +182,7 @@ async def test_the_health_check_runs_once_per_utc_day_and_only_with_a_key(monkey
 
     monkeypatch.setattr(rc3_voices, "check_rc3_voices", fake_check)
     monkeypatch.setattr(rc3_lipsync, "_voice_check_day", None)
+    monkeypatch.setattr(rc3_lipsync, "_voice_check_tasks", set())
     settings = rc3_lipsync.get_settings()
     day1, day2 = datetime(2026, 11, 18, 23, 0, tzinfo=UTC), datetime(2026, 11, 19, 0, 1, tzinfo=UTC)
 

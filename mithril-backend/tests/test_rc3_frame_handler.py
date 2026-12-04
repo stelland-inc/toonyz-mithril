@@ -448,6 +448,7 @@ async def test_ledger_outage_does_not_change_the_frame_result(env):
 
 
 @pytest.mark.asyncio
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
 async def test_draw_uses_a_redrawn_sheet_without_a_new_direction(env):
     props = [
         {"id": "d1", "name": "P1", "category": "character", "description": "hero",
@@ -526,6 +527,7 @@ async def test_the_frames_own_text_edited_mid_draw_fails_and_keeps_the_old_image
 
 
 @pytest.mark.asyncio
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
 async def test_a_sheet_the_frame_used_redrawn_mid_draw_fails_the_draw(env):
     _per_shot(env)
     props = [
@@ -581,28 +583,14 @@ SCENE_SCRIPT = {"scenes": [{"scene_id": "S1", "beats": [{"beat_id": "B1", "actor
 SCENE_ENTRIES = [{"id": "ST1", "beatId": "B1", "itemId": "I_NOTE", "text": "가자", "source": "auto"}]
 
 
-def _with_scene_text(env, monkeypatch, enabled=True):
+def _with_scene_text(env, monkeypatch):
     env.runs.run.update({"script": SCENE_SCRIPT, "sceneText": SCENE_ENTRIES})
     env.runs.direction["direction"] = {"shots": [{"shot_id": "SH1", "primary_beat_ids": ["B1"]}]}
-    monkeypatch.setattr(handler.settings, "rc3_scene_text_enabled", enabled)
 
     async def fake_cards(project_id, texts):
         return [{"itemId": i, "text": t, "imageRef": "https://cdn/card.png"} for i, t in texts.items()]
 
     monkeypatch.setattr(handler, "upload_scene_cards", fake_cards)
-
-
-@pytest.mark.asyncio
-async def test_gate_off_frame_request_and_doc_are_unchanged_even_for_a_text_shot(env, monkeypatch):
-    _with_scene_text(env, monkeypatch, enabled=False)
-
-    await handler.process_rc3_frame("frame-1")
-
-    request, _ = env.provider.requests[0]
-    assert request.prompt == "Start.\n\nDraw it."
-    assert request.reference_labels == ["P1", "Alley"]
-    assert env.downloads == ["https://cdn/p1.png", "https://cdn/a.png"]
-    assert not {"sceneText", "sceneTextRefs", "sceneTextNoRoom"} & set(env.runs.frame)
 
 
 @pytest.mark.asyncio

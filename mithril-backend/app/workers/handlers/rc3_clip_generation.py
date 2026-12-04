@@ -80,7 +80,9 @@ from app.providers.seedance import SEEDANCE_MODEL, SeedanceProvider
 from app.core import credit_limit
 from app.runtime import progress
 from app.runtime.errors import STATE_UNAVAILABLE
-from app.services import provider_readiness, rc3_identity_assets
+from app.core import rc3_request_record as rc3_request_record_core
+from app.services import provider_readiness, rc3_approved_rooms, rc3_identity_assets, rc3_request_record
+from app.services import rc4_render_pins
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
     get_seedance_token_cost,
@@ -617,6 +619,15 @@ async def _keyframe_room(
     return out, text, {**(how or {"set": None}), "backgrounds": {a: drawn[a]["view"] for a in shared}}, record
 
 
+async def _identity_records(runs: Any, project_id: str) -> dict[str, dict[str, Any]]:
+    """Audit P1.3: the project's identity records; {} when they cannot be read (fail-open)."""
+    try:
+        return await runs.list_identity_records(project_id)
+    except Exception:
+        logger.warning(f"[RC3-CLIP] could not read the identity records of {project_id}", exc_info=True)
+        return {}
+
+
 async def _check_clip(
     job: Any,
     project_id: str,
@@ -626,8 +637,9 @@ async def _check_clip(
     request: dict[str, Any],
     video: bytes,
     speaker: str | None = None,
+    no_expression: set[str] | None = None,
 ) -> dict[str, Any] | None:
-    """Batch 6 (warn-only): ask the vision model about the shipped clip; fail-open (None)."""
+    """Batch 6 (warn-only): ask the vision model about the shipped clip; fail-open (None). ``no_expression``: C-01."""
     try:
         items = rc3_visual_qa.clip_checklist(
             direction_doc, shot_id, speaker,
@@ -641,6 +653,7 @@ async def _check_clip(
             sheet_look=settings.rc3_sheet_look_enabled,
             # W7: whether an ability used in the shot shows with its look.
             abilities=settings.rc3_abilities_enabled,
+            **({"no_expression": no_expression} if no_expression else {}),
         )
         if not items:
             return None
@@ -767,7 +780,7 @@ async def _generate_in(
             plan_doc["plan"], clips, shot_id, settings.rc3_clip_reserve_usd_per_sec,
             renders=(
                 rc3_video.lipsync_renders(plan_doc, settings.lipsync_max_regenerations + 1)
-                if throughput and settings.rc3_dialogue_lipsync_enabled else None
+                if throughput else None
             ),
             include_own=throughput,
         )
@@ -786,6 +799,18 @@ async def _generate_in(
     sources, lasting_states = await state_sources(
         runs, project_id, direction_doc, shot_id, settings.rc3_state_refs_enabled, base=sources
     )
+    # C-03 (S3-409, D3): with its switch on, the clip's references are the keyframe's actual ones (its frame doc's
+    # ``references``), after the shot's own (the direction shot's ``asset_ids``), each with the keyframe's picture.
+    # ``clip_job`` carries them to the W-3 room step and the request; the plan job itself is unchanged.
+    clip_job = plan_job
+    keyframe_refs: dict[str, Any] | None = None
+    if settings.rc4_clip_keyframe_refs_enabled:
+        own = rc3_video.own_reference_ids(direction_doc.get("direction"), shot_id)
+        chosen = rc3_video.keyframe_references(
+            frame, own if own is not None else list(plan_job.get("reference_ids") or []), sources)
+        sources = rc3_video.with_keyframe_images(sources, chosen["images"])
+        keyframe_refs = {**chosen["record"], "ownSource": "direction" if own is not None else "plan"}
+        clip_job = {**plan_job, "reference_ids": chosen["ids"]}
     room_set_text: str | None = None
     clip_room: dict[str, Any] | None = None
     clip_record: dict[str, Any] | None = None
@@ -796,8 +821,18 @@ async def _generate_in(
         # W-3 (2026-11-19): the clip continues its keyframe, so it is sent the room as the keyframe was drawn: the same
         # background picture and the same SET block. Read before anything is paid; a failed read sends no SET.
         sources, room_set_text, clip_room, clip_record = await _keyframe_room(
-            runs, project_id, frame, sources, plan_job.get("reference_ids") or []
+            runs, project_id, frame, sources, clip_job.get("reference_ids") or []
         )
+        if clip_room and settings.rc3_place_sets_enabled and settings.rc4_approved_room_text_enabled:
+            # C-05 (S3-305): a keyframe drawn in an approved room lends that room's block, rebuilt as the keyframe had
+            # it; a room refused or changed since keeps the block above, and says why. Other keyframes ask nothing.
+            approved_text, approved = await rc3_approved_rooms.clip_room_text(
+                project_id, frame, direction_doc.get("assetSources") or {}, list(clip_room.get("backgrounds") or {}),
+                clip_record)
+            if approved_text:
+                room_set_text, clip_room = approved_text, {**approved, "backgrounds": clip_room.get("backgrounds")}
+            elif approved:
+                clip_room = {**clip_room, "approvedRoom": approved}
         trail.step(rc3_env_trace.KEYFRAME, sources)
     # R0.2 / R0.3: the shot's staging and its background binding, recorded always; each stops the clip (before anything
     # is paid) only with its guard on.
@@ -812,7 +847,9 @@ async def _generate_in(
     if settings.rc3_background_binding_check_enabled and binding.get("code") in rc3_background_binding.ERRORS:
         raise ClipStopped(f"{rc3_background_binding.SHOT_PREFIX}_{binding['code']}",
                           rc3_background_binding.BINDING_MESSAGE, chain=False)
-    request = rc3_video.clip_request(plan_job, frame, sources, reply_job["provider_prompt"])
+    request = rc3_video.clip_request(clip_job, frame, sources, reply_job["provider_prompt"])
+    if keyframe_refs is not None:
+        request["keyframeRefs"] = keyframe_refs
     # RC4 SA-P4 P4-C-3 (owner decisions QPC3-5, QPC3-6): the shot's stamped reads come before the identity crops,
     # the line's TTS and Seedance, so a scene state that cannot be read stops the clip before anything is paid. They
     # are pure reads; their results go into the prompt below exactly as when they were read after the line was voiced.
@@ -824,22 +861,27 @@ async def _generate_in(
         if settings.rc3_scene_graph_enabled
         else None
     )
+    # C-01 (S3-208 part, PC-12): with its switch on, the identity records are read here, before PERFORMANCE, so a face
+    # the source hides gets no expression in the clip text or its check; the identity crops below reuse the same read.
+    records: dict[str, dict[str, Any]] | None = None
+    no_expression: set[str] = set()
+    if settings.rc4_hidden_face_rules_enabled:
+        records = await _identity_records(runs, project_id)
+        no_expression = rc3_identity.face_hidden_ids(records)
     performance = (
-        rc3_scene_graph.performance_for_shot(direction_doc, shot_id, {})
+        rc3_scene_graph.performance_for_shot(
+            direction_doc, shot_id, {}, **({"face_hidden": no_expression} if no_expression else {}))
         if staging and settings.rc3_performance_enabled
         else None
     )
-    if settings.rc3_dialogue_lipsync_enabled and settings.rc3_mouth_rules_enabled:
+    if settings.rc3_mouth_rules_enabled:
         # The speaker is known only once the line is prepared (``_speaker_name``); the names it reads, read now.
         rc3_scene_graph.names_for_shot(direction_doc, shot_id)
     if settings.rc3_identity_assets_enabled:
         # Audit P1.3 (VIS-04/12/14): one head-to-toe crop per character in place of the whole sheet; a
         # hidden face or an outfit with no drawn image of its own is handled as in the keyframe.
-        try:
-            records = await runs.list_identity_records(project_id)
-        except Exception:
-            logger.warning(f"[RC3-CLIP] could not read the identity records of {project_id}", exc_info=True)
-            records = {}
+        if records is None:
+            records = await _identity_records(runs, project_id)
         face_hidden = rc3_identity.face_hidden_ids(records)
         visible = (rc3_shot_spec.build(direction_doc, shot_id, face_hidden) or {}).get("visibleCast") or []
         for reference in request["references"]:
@@ -855,12 +897,10 @@ async def _generate_in(
     ability_uses, ability_profiles = await ability_parts(
         runs, project_id, direction_doc, shot_id, settings.rc3_abilities_enabled
     )
-    scene_text: dict[str, str] | None = None
     text_cards: list[dict[str, Any]] | None = None
-    if settings.rc3_scene_text_enabled:  # #1037 D7: gated
-        scene_text = await shot_scene_text(runs, project_id, run_id, direction_doc, shot_id)
-        if scene_text:
-            text_cards = await upload_scene_cards(project_id, scene_text)
+    scene_text = await shot_scene_text(runs, project_id, run_id, direction_doc, shot_id)  # #1037 D7
+    if scene_text:
+        text_cards = await upload_scene_cards(project_id, scene_text)
     aspect = plan_doc.get("aspectRatio") or rc3_video.DEFAULT_ASPECT
     api_key = settings.ark_api_key
     if not api_key:
@@ -891,25 +931,14 @@ async def _generate_in(
     spoken_script = run_doc.get("script") or {}
     # #1027 S12: what this render says, to tell a later beat or speaker edit.
     line_recorded = rc3_dialogue.spoken_line(plan_job, direction_doc.get("direction") or {}, spoken_script)
-    # #1041: with native audio on, Seedance owns the whole soundtrack; no ElevenLabs line is
-    # measured, warped or muxed, so the lip-sync gate does not apply. A silent draft stays silent.
-    native = bool(settings.rc3_native_audio_enabled) and not silent_draft
-    if settings.rc3_dialogue_lipsync_enabled and not silent_draft and not native:
-        lipsync = await rc3_lipsync.prepare(
-            project_id=project_id,
-            plan_doc=plan_doc,
-            plan_job=plan_job,
-            direction_doc=direction_doc,
-            script=run_doc.get("script") or {},
-            duration_sec=request["durationSec"],
-            tmpdir=tmpdir,
-            media=media,
-            on_tts=book_tts,
-            on_stt=book_stt,
-        )
+    # #1041: Seedance owns the whole soundtrack (native audio, always on since
+    # intent/1080-rc3-switches-are-too-many-to-set); no ElevenLabs line is prepared, measured, warped or muxed for a clip,
+    # so ``lipsync`` stays None and the checks on it below apply to no clip. A silent draft stays silent.
+    native = not silent_draft
     if isinstance(lipsync, rc3_lipsync.Skipped):
-        # #1030 D9: a dialogue clip without its voice is never rendered.
-        if lipsync.reason == rc3_lipsync.REASON_NO_KEY:
+        # #1030 D9: a dialogue clip without its voice is never rendered. On the RC4 path (the default, owner decision
+        # 2026-11-24) a missing key renders the clip without a voice, as on integration/rc4-redesign.
+        if lipsync.reason == rc3_lipsync.REASON_NO_KEY and not rc3_lipsync.rc4_audio():
             raise ClipStopped(ELEVENLABS_KEY_MISSING, "ElevenLabs key missing", chain=False)
         # D6: the dialogue cannot fit this clip even sped up; nothing is paid on Seedance.
         if lipsync.speedup is None:
@@ -1014,6 +1043,16 @@ async def _generate_in(
         room = max(0, rc3_video.REFERENCE_LIMIT - len(request["references"]) - len(card_refs))
         effects = story_abilities.effect_references(ability_uses, ability_profiles)
         request["references"].extend({k: e[k] for k in ("assetId", "name", "imageRef")} for e in effects[:room])
+    if keyframe_refs is not None:
+        # S3-409's measure (review M-3): only when there is something to compare. In first-frame mode the keyframe is
+        # the only image, and a keyframe with no recorded references has nothing to compare: both are "not measured"
+        # (mismatches None), never 0 mismatches.
+        measured = not first_frame and keyframe_refs["source"] == "keyframe"
+        keyframe_refs["measured"] = measured
+        keyframe_refs["mismatches"] = rc3_video.reference_mismatches(
+            frame, request["references"], allowed_extra=keyframe_refs["own"]) if measured else None
+        keyframe_refs["ownNotDrawn"] = rc3_video.own_not_drawn(
+            frame, request["references"], keyframe_refs["own"]) if measured else []
     # The spoken line goes only into what is sent (D4/R4); providerPrompt and the text check
     # (R19) stay on the prompt without it.
     if native:
@@ -1049,9 +1088,8 @@ async def _generate_in(
     ability_text = story_abilities.block(ability_uses, ability_profiles)
     if ability_text:
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{ability_text}"
-    if settings.rc3_one_framing_enabled:
-        # Batch 1: Seedance turns a described second framing into a hard cut inside the clip.
-        sent_prompt = f"{sent_prompt.rstrip()}\n{ONE_CONTINUOUS_SHOT}"
+    # Batch 1: Seedance turns a described second framing into a hard cut inside the clip.
+    sent_prompt = f"{sent_prompt.rstrip()}\n{ONE_CONTINUOUS_SHOT}"
     if settings.rc3_no_lettering_enabled:
         # V-04: lettering drawn in a keyframe carries into the clip.
         sent_prompt = f"{sent_prompt.rstrip()}\n{NO_LETTERING}"
@@ -1112,6 +1150,12 @@ async def _generate_in(
     no_ref_submit = submit.model_copy(
         update={"reference_audio_urls": [], "send_reference_audio": False}
     )
+    render_pins: dict[str, Any] | None = None
+    if settings.rc4_render_pins_enabled:
+        # C-07 (S3-407A): the views, crops and sheets this clip is sent and the record versions it is made from, and
+        # what changed since its keyframe was drawn (reported, never redrawn; fail-open). The submit is unchanged.
+        render_pins = await rc4_render_pins.clip_pins(
+            runs, project_id, run_id, direction_doc, shot_id, frame, request["references"], sources, job_id=job.id)
     prefix = f"rc3/{project_id}/{run_id}/video/{plan_id}/clips/{shot_id}/{job.id}"
     submit_json = submit.model_dump(mode="json")
     if not submit.reference_audio_urls:
@@ -1138,12 +1182,18 @@ async def _generate_in(
             "aspectRatio": aspect,
             "frameImageKey": frame.get("imageKey"),
             "storyboardDigest": storyboard_doc.get("storyboardDigest"),
-            # #1027 S12: what this render said, to tell a later beat or speaker edit.
-            "spokenLine": line_recorded,
-            # Merge 2026-11-24: what #1027 currency compares (``rc3_video.input_references``), before the RC4 parts.
-            "inputReferences": rc3_video.clip_request(
-                plan_job, frame, live_sources, reply_job["provider_prompt"]
-            )["references"],
+            # #1027 S12: what this render said, to tell a later beat or speaker edit; and, merge 2026-11-24, what #1027
+            # currency compares (``rc3_video.input_references``), before the RC4 parts. Only with #1027 on.
+            **(
+                {
+                    "spokenLine": line_recorded,
+                    "inputReferences": rc3_video.clip_request(
+                        plan_job, frame, live_sources, reply_job["provider_prompt"]
+                    )["references"],
+                }
+                if settings.rc3_per_shot_currency_enabled
+                else {}
+            ),
             "submitKey": f"{prefix}.json",
             "error": None,
             **request,
@@ -1151,6 +1201,8 @@ async def _generate_in(
             "stagingBlock": staging,
             # W-3: which background picture the keyframe lent the clip, and which SET it was sent.
             **({"roomSet": clip_room} if clip_room else {}),
+            # C-07: this clip's pins and its keyframe's checked, every key written.
+            **({"renderPins": render_pins} if render_pins is not None else {}),
             # R0.1/R0.2/R0.4 (D8, D11): the configuration this clip ran with, and what it actually used.
             "runConfig": rc3_env_config.run_record(plan_doc.get("envConfig")),
             "envTrace": _clip_trace(
@@ -1212,6 +1264,17 @@ async def _generate_in(
             return {"job_id": job.id, "status": "completed", "video_key": hit["videoKey"], "reused": True}
 
     provider = SeedanceProvider()
+    if settings.rc4_request_record_enabled:
+        # C-04: every Seedance submit this clip makes (the render, a re-render without audio, the native render without
+        # voice references) is recorded just before it is sent (fail-open); the submit itself is unchanged.
+        provider = rc3_request_record.RecordingVideoProvider(
+            provider,
+            lambda: {"references": request["references"], "card_refs": card_refs, "job_id": job.id,
+                     "ids": {"projectId": project_id, "runId": run_id, "directionId": direction_id,
+                             "storyboardId": storyboard_id, "planId": plan_id, "shotId": shot_id},
+                     "switches": rc3_request_record_core.switches(settings)},
+            model=SEEDANCE_MODEL,
+        )
     started = time.monotonic()
     renders: list[dict[str, Any]] = []
     # Audio V4: renders made with every mouth closed (a refused-audio render, or the fallback's).
@@ -1654,6 +1717,7 @@ async def _generate_in(
             "visualQa": await _check_clip(
                 job, project_id, run_id, shot_id, direction_doc, request, video,
                 prepared.speaker if prepared else None,
+                **({"no_expression": no_expression} if no_expression else {}),
             )
         }
 
@@ -1693,6 +1757,9 @@ async def _generate_in(
             "status": "done",
             "videoKey": video_key,
             "videoUrl": video_url,
+            # C-04: the request records of this clip's submits (ID and whether each was stored), only with its switch.
+            **({"requestRecords": list(provider.records)}
+               if isinstance(provider, rc3_request_record.RecordingVideoProvider) else {}),
             # #1017 R3: a new draw clears the page's pick; the latest draw is used again.
             "chosenVideoKey": None,
             "drawnAt": datetime.now(UTC).isoformat(),

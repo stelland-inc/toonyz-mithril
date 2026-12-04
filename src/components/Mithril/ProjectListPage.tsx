@@ -12,8 +12,17 @@ import {
   TvMinimalPlay,
   Wand2,
 } from 'lucide-react';
-import { listProjects, deleteProject, copyProject, ProjectMetadata } from './services/firestore';
+import {
+  listProjects,
+  deleteProject,
+  copyProject,
+  finalizeProjectCopy,
+  markProjectCopyFailed,
+  ProjectCopyIncompleteError,
+  ProjectMetadata,
+} from './services/firestore';
 import { clearAllProjectFiles, copyAllProjectFiles } from './services/s3';
+import { PROJECT_DELETION_AVAILABLE } from '@/lib/projectDeletion';
 import RenameProjectModal from './RenameProjectModal';
 import CopyProjectModal from './CopyProjectModal';
 import { useProject } from '@/contexts/ProjectContext';
@@ -342,11 +351,25 @@ export default function ProjectListPage() {
     router.push(`/mithril/export?projectId=${project.id}`);
   }
 
+  /** Project deletion is unavailable for now (D-4, src/lib/projectDeletion.ts): say so and do nothing. */
+  function notifyDeletionUnavailable() {
+    toast({ title: t('mithril_projects_delete_unavailable_title'), description: t('mithril_projects_delete_unavailable') });
+  }
+
   function handleDeleteClick(project: ProjectMetadata) {
+    if (!PROJECT_DELETION_AVAILABLE) {
+      notifyDeletionUnavailable();
+      return;
+    }
     setDeleteTarget({ kind: 'single', project });
   }
 
   async function confirmDeleteSingle(projectId: string) {
+    // Guarded here too, before any file or document is touched, whatever path reached this handler.
+    if (!PROJECT_DELETION_AVAILABLE) {
+      notifyDeletionUnavailable();
+      return;
+    }
     if (!user) return;
     try {
       setDeletingId(projectId);
@@ -383,11 +406,19 @@ export default function ProjectListPage() {
   }
 
   function handleBulkDeleteClick() {
+    if (!PROJECT_DELETION_AVAILABLE) {
+      notifyDeletionUnavailable();
+      return;
+    }
     if (selectedIds.size === 0) return;
     setDeleteTarget({ kind: 'bulk', count: selectedIds.size });
   }
 
   async function confirmBulkDelete() {
+    if (!PROJECT_DELETION_AVAILABLE) {
+      notifyDeletionUnavailable();
+      return;
+    }
     if (!user || selectedIds.size === 0) return;
     setIsBulkDeleting(true);
     const idsToDelete = Array.from(selectedIds);
@@ -424,6 +455,10 @@ export default function ProjectListPage() {
     if (!deleteTarget) return;
     const target = deleteTarget;
     setDeleteTarget(null);
+    if (!PROJECT_DELETION_AVAILABLE) {
+      notifyDeletionUnavailable();
+      return;
+    }
     if (target.kind === 'single') {
       await confirmDeleteSingle(target.project.id);
     } else {
@@ -447,34 +482,45 @@ export default function ProjectListPage() {
     setIsCopyModalOpen(true);
   }
 
+  /**
+   * Copy: the documents (`copyProject`, which leaves the copy unfinished and hidden), then the files, then
+   * `finalizeProjectCopy`, which makes it a valid project. If anything fails after the copy exists, it is marked
+   * failed and kept hidden for checking; nothing is deleted (project deletion is unavailable, D-4).
+   */
   async function handleProjectCopied(newName: string) {
     if (!user || !projectToCopy) return;
-    const sourceProjectId = projectToCopy.id;
+    const source = projectToCopy;
+    const sessionUser = { id: user.id, role: user.role };
     try {
-      setCopyingId(sourceProjectId);
-      const copiedProject = await copyProject(sourceProjectId, newName, { id: user.id, role: user.role });
+      setCopyingId(source.id);
+      const copiedProject = await copyProject(source.id, newName, sessionUser);
+      let finishedCopy: ProjectMetadata;
       try {
-        await copyAllProjectFiles(sourceProjectId, copiedProject.id);
-      } catch (s3Error) {
-        console.error('Failed to copy S3 files:', s3Error);
-        await clearAllProjectFiles(copiedProject.id).catch(() => {});
-        await deleteProject(copiedProject.id, { id: user.id, role: user.role }).catch(() => {});
-        throw new Error('Failed to copy project files. Copy was rolled back.');
+        await copyAllProjectFiles(source.id, copiedProject.id);
+        finishedCopy = await finalizeProjectCopy(copiedProject.id, source, sessionUser);
+      } catch (finishError) {
+        console.error('Failed to finish the project copy:', finishError);
+        await markProjectCopyFailed(copiedProject.id, finishError).catch(() => {});
+        throw new ProjectCopyIncompleteError(copiedProject.id, finishError);
       }
-      setProjects((prev) => [copiedProject, ...prev]);
+      setProjects((prev) => [finishedCopy, ...prev]);
       setIsCopyModalOpen(false);
       setProjectToCopy(null);
       toast({
         variant: 'success',
         title: t('mithril_projects_toast_copied_title'),
-        description: interpolate(t('mithril_projects_toast_copied_body'), { name: copiedProject.name }),
+        description: interpolate(t('mithril_projects_toast_copied_body'), { name: finishedCopy.name }),
       });
     } catch (error) {
       console.error('Failed to copy project:', error);
       toast({
         variant: 'destructive',
         title: t('mithril_projects_toast_copy_failed_title'),
-        description: error instanceof Error ? error.message : t('mithril_projects_toast_copy_failed_body'),
+        // Only claim what is true: an incomplete copy is kept (hidden), never "rolled back".
+        description:
+          error instanceof ProjectCopyIncompleteError
+            ? t('mithril_projects_toast_copy_incomplete_body')
+            : t('mithril_projects_toast_copy_failed_body'),
       });
     } finally {
       setCopyingId(null);
@@ -507,6 +553,7 @@ export default function ProjectListPage() {
     onSettings: () => handleRenameClick(project),
     onCopy: () => handleCopyClick(project),
     onDelete: () => handleDeleteClick(project),
+    deleteUnavailable: !PROJECT_DELETION_AVAILABLE,
   });
 
   return (
@@ -547,6 +594,7 @@ export default function ProjectListPage() {
         onClearSelection: () => setSelectedIds(new Set()),
         onDeleteSelected: handleBulkDeleteClick,
         bulkDeleting: isBulkDeleting,
+        deleteUnavailable: !PROJECT_DELETION_AVAILABLE,
         onNewProject: handleNewProject,
         itemProps,
       }}

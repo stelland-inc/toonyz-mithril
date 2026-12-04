@@ -201,6 +201,7 @@ async def _prepare_with(tts, tmp, script, direction=DIRECTION, media=None):
 
 
 @pytest.mark.asyncio
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_two_speakers_prepare_mux_only_and_book_each_line_once(tts, tmp_path):
     out = await _prepare_with(tts, str(tmp_path), MUX_SCRIPT, MUX_DIRECTION)
 
@@ -213,6 +214,7 @@ async def test_two_speakers_prepare_mux_only_and_book_each_line_once(tts, tmp_pa
 
 
 @pytest.mark.asyncio
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_mux_shot_full_cache_hit_books_nothing(tts, tmp_path):
     tts["cache_v2"] = True
     out = await _prepare_with(tts, str(tmp_path), MUX_SCRIPT, MUX_DIRECTION)
@@ -222,6 +224,7 @@ async def test_mux_shot_full_cache_hit_books_nothing(tts, tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_unknown_speaker_takes_the_narrator(tts, tmp_path):
     out = await _prepare_with(tts, str(tmp_path), UNKNOWN_SCRIPT)
 
@@ -231,6 +234,7 @@ async def test_unknown_speaker_takes_the_narrator(tts, tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_mux_too_long_even_sped_up_is_a_stop(tts, tmp_path):
     out = await _prepare_with(tts, str(tmp_path), MUX_SCRIPT, MUX_DIRECTION, FakeMedia(line_sec=3.0))
 
@@ -256,6 +260,7 @@ async def test_lipsync_v3_too_long_keeps_a_speedup_for_the_mux(tts, tmp_path, mo
 
 
 @pytest.mark.asyncio
+@pytest.mark.dialogue_1030  # merge of integration/rc4-redesign: sandbox #1030, off by default
 async def test_no_key_skips(tts, tmp_path, monkeypatch):
     monkeypatch.setattr(rc3_lipsync.get_settings(), "elevenlabs_api_key", "", raising=False)
     out = await _prepare_with(tts, str(tmp_path), MUX_SCRIPT, MUX_DIRECTION)

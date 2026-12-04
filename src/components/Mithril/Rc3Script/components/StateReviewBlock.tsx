@@ -80,13 +80,13 @@ function TechnicalDetails({ item }: { item: Rc3StateReviewItem }) {
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="inline-flex items-center gap-1 rounded-md text-small text-ink-subtle transition-colors duration-200 hover:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/70"
+        className="inline-flex items-center gap-1 rounded-md text-small text-ink-muted transition-colors duration-200 hover:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/70"
       >
         <ChevronRight aria-hidden className={cn("size-3 transition-transform duration-200 ease-out-expo", open && "rotate-90")} />
         {t("rc3_state_review_details")}
       </button>
       <Collapse open={open}>
-        <div className="mt-1.5 space-y-0.5 border-l border-line pl-3 text-small text-ink-subtle">
+        <div className="mt-1.5 space-y-0.5 border-l border-line pl-3 text-small text-ink-muted">
           <div className="font-label">{item.rules.join(", ")}</div>
           {item.message ? <div>{item.message}</div> : null}
         </div>

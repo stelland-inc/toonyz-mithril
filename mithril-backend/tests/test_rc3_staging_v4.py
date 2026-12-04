@@ -123,7 +123,25 @@ RC3_01_TEMPLATES = {"id_converter_span_tagging"}
 # Merge of sandbox stages 2-5 (#1057): #1037's on-screen text read, added after P3.
 # Stage 6: #1044's music brief.
 SANDBOX_MERGE_TEMPLATES = {"rc3_scene_text_read", "rc3_music_brief"}
-LATER_TEMPLATES = W1_ROOM_TEMPLATES | RC3_01_TEMPLATES | SANDBOX_MERGE_TEMPLATES
+# Step 4 (2026-11-25, STEP4_FINAL_QUALITY_REPORT.md): the reading of 03 and the editor pass over it, off by default.
+STEP4_TEMPLATES = {"rc3_direction_reading", "rc3_direction_editor", "rc3_direction_editor_takes"}
+# E-02 (D9, 2026-11-30): each 03 template with the cited-source block, chosen only with its switch on (off by default).
+E02_TEMPLATES = {"rc3_direction_source", "rc3_direction_one_framing_source", "rc3_direction_budget_source",
+                 "rc3_direction_one_framing_budget_source", "rc3_direction_reading_source"}
+# #1059: the meaning review of a script (07).
+SEMANTIC_REVIEW_TEMPLATES = {"rc3_semantic_review"}
+# #1071: the instruction for a sheet redraw that edits the current picture.
+SHEET_EDIT_TEMPLATES = {"rc3_sheet_edit"}
+# #1072: the label of a PD correction and the rule drafted from accepted corrections; #1073: the eval's case draft,
+# answer and grade. Both arrived with the 2026-12-02 sandbox merge (7142579e) without a line here.
+CORRECTION_TEMPLATES = {"rc3_correction_label", "rc3_rule_draft"}
+EVAL_TEMPLATES = {"rc3_eval_case_draft", "rc3_eval_answer", "rc3_eval_grade"}
+# #1077 P3: the candidate 02 texts, sent only on the Sandbox for a project that names one.
+CANDIDATE_TEMPLATES = {"rc3_adaptation_script_cand_no_purpose_rules", "rc3_adaptation_script_canon_cand_no_purpose_rules"}
+LATER_TEMPLATES = (
+    W1_ROOM_TEMPLATES | RC3_01_TEMPLATES | SANDBOX_MERGE_TEMPLATES | STEP4_TEMPLATES | E02_TEMPLATES
+    | SEMANTIC_REVIEW_TEMPLATES | SHEET_EDIT_TEMPLATES | CORRECTION_TEMPLATES | EVAL_TEMPLATES | CANDIDATE_TEMPLATES
+)
 # Entries changed on purpose after P3, as they were before the change, so the digest below still proves that nothing
 # else moved. Audit RC3-02 (2026-11-20): the 02 prompts gained the purpose block.
 PRE_P3_ENTRIES_CHANGED_LATER: dict[str, dict[str, str]] = {

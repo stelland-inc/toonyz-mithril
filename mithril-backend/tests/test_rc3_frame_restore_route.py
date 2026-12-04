@@ -11,6 +11,10 @@ from app.core import rc3_storyboard as core
 from app.models.job import Rc3FrameRestoreRequest
 from app.services import firestore as fs
 from app.services.firestore import Rc3RunService, Rc3StoryboardRefused
+from tests import rc3_sheet_pin_support as pin_support
+
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
 
 USER = SimpleNamespace(uid="u1")
 STORY_FRAME = {"shot_id": "SH1", "start_state": "Start.", "visual_instruction": "Draw it."}
@@ -205,3 +209,48 @@ async def test_route_maps_each_code(monkeypatch, error, status, code):
     with pytest.raises(HTTPException) as exc:
         await route.restore_rc3_frame(request(), USER)
     assert exc.value.status_code == status and exc.value.detail["code"] == code
+
+
+# --- S3-007: the pinned image (owner decisions O-7..O-10) ----------------------------------
+
+
+def make_checked_service(monkeypatch, direction_fields, address):
+    """``make_service`` with the real ``_refuse_frame_change``, so the restore runs the sheet check."""
+    frame = frame_doc()
+    storyboard = {"status": "ready", "checkErrors": [], "storyboard": {"frames": [STORY_FRAME]}}
+    direction = {"direction": {"shots": [{"shot_id": "SH1"}]}, **pin_support.pin(direction_fields)}
+    txn = _Txn()
+    service = Rc3RunService.__new__(Rc3RunService)
+    service.db = SimpleNamespace(transaction=lambda: txn)
+    service._storyboard_ref = lambda *a: _Ref("storyboard", storyboard)
+    service._frame_ref = lambda *a: _Ref("frame", frame)
+
+    async def get_run(*ids):
+        return {"views": {"scriptDigest": "s0"}}
+
+    async def get_direction(*ids):
+        return direction
+
+    async def get_storyboard(*ids):
+        return storyboard
+
+    service.get_run, service.get_direction, service.get_storyboard = get_run, get_direction, get_storyboard
+    pin_support.image_docs(service, address)
+    monkeypatch.setattr("app.core.rc3_script.direction_is_current", lambda run, direction: True)
+    monkeypatch.setattr(fs.firestore, "async_transactional", lambda fn: (lambda t: fn(t)))
+    return service, txn
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("fields", "address", "refused"), pin_support.ROUTE_CASES)
+async def test_restore_with_the_image_pin_enforced(monkeypatch, fields, address, refused):
+    pin_support.enforce(monkeypatch)
+    service, txn = make_checked_service(monkeypatch, fields, address)
+    if refused:
+        with pytest.raises(Rc3StoryboardRefused) as exc:
+            await restore(service)
+        assert exc.value.reason == "sheets_changed" and txn.updates == []
+    else:
+        assert await restore(service) == "old"
+        (name, _fields), = txn.updates
+        assert name == "frame"

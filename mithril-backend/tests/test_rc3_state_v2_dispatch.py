@@ -79,8 +79,10 @@ def test_no_production_module_imports_the_v2_engine_in_p1():
     # SA-P4 P4-C-7b (owner-approved amendment, decision B11): one more, inside the direction job's v4 branch, for
     # ``check_error_codes``. SA-P4 P4-D-0 (owner-approved amendment, decision D-12): one more, inside
     # ``rc3_state_review._engine``, the pure review module's only engine access. SA-P4 P4-D-1: the direction job's own
-    # import is gone; it reaches the engine only through ``rc3_state_review``. Exactly these three, each inside its
-    # function, so no module import (the broker's included) ever loads the engine.
+    # import is gone; it reaches the engine only through ``rc3_state_review``. Owner decision of 2026-11-25 (Step 4's
+    # blocking plan is on in every environment, with nothing to configure): one more, inside ``rc3_blocking._engine``, for
+    # a stamped graph only. Exactly these four, each inside its function, so no module import (the broker's included) ever
+    # loads the engine.
     import os
     import subprocess
     import sys
@@ -99,12 +101,17 @@ def test_no_production_module_imports_the_v2_engine_in_p1():
             if any(n.endswith("rc3_state_v2") for n in names):
                 users.append((str(path.relative_to(APP)), node, tree))
     assert sorted(path for path, _node, _tree in users) == [
-        "core/rc3_staging.py", "core/rc3_state_review.py", "workers/worker_startup.py"], users
+        "core/rc3_blocking.py", "core/rc3_staging.py", "core/rc3_state_review.py", "workers/worker_startup.py"], users
     sites = {path: (node, tree) for path, node, tree in users}
-    node, tree = sites["core/rc3_state_review.py"]
-    access = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_engine")
-    assert node in access.body  # directly in _engine
-    assert node not in tree.body and not any(node in list(ast.walk(top)) for top in tree.body if top is not access)
+    for module in ("core/rc3_state_review.py", "core/rc3_blocking.py"):
+        node, tree = sites[module]
+        access = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_engine")
+        assert node in access.body  # directly in _engine
+        assert node not in tree.body and not any(node in list(ast.walk(top)) for top in tree.body if top is not access)
+    # The blocking plan's import is after the stamp check: an unstamped graph never loads the engine.
+    guard = access.body[1]
+    assert isinstance(guard, ast.If) and ast.unparse(guard.test) == "not sg._stamped(graph)"
+    assert isinstance(guard.body[-1], ast.Return) and access.body.index(node) == 2
     node, tree = sites["workers/worker_startup.py"]
     hook = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "register_state_v2_readers")
     assert node in list(ast.walk(hook))  # inside the startup handler
@@ -115,7 +122,7 @@ def test_no_production_module_imports_the_v2_engine_in_p1():
     assert ast.unparse(branch.test) == "v4 is not None"  # the opt-in v4 branch, nowhere else
     assert node not in tree.body and not any(node in list(ast.walk(top)) for top in tree.body if top is not stage)
     code =("import sys, app.workers.broker, app.workers.tasks, app.core.rc3_staging, app.core.rc3_state_review, "
-            "app.workers.handlers.rc3_direction_generation; "
+            "app.core.rc3_blocking, app.api.routes.rc3_blocking, app.workers.handlers.rc3_direction_generation; "
             "assert 'app.core.rc3_state_v2' not in sys.modules, 'importing the broker loaded the engine'; "
             "print('isolated')")
     done = subprocess.run([sys.executable, "-c", code], cwd=APP.parent, capture_output=True, text=True, check=False,

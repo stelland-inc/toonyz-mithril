@@ -1,0 +1,9 @@
+{
+ "base": "c4f2d27a+rc3-switches-are-too-many-to-set",
+ "requests": {
+  "06 n0 r0": "bd8c28ec99839c52cab134bd1689ace97c92d66360f7a233f9352778aa19a628",
+  "06 n0 r1": "59a95fd54291a22815dfc3bfb3351c291a731c84da60cf018e8ec766ea96fe08",
+  "06 n1 r0": "c65a533a659d1fc5baeed286b41373f4eb42d523dea69cea307e3eaa09164a14",
+  "06 n1 r1": "d0f16e16842c372e32bf1d6d0857ca24d0fbc854fda5834f1fd7f0353882fd61"
+ }
+}

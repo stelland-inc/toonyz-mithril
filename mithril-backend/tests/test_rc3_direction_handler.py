@@ -9,6 +9,7 @@ import pytest
 from app.core import rc3_direction as core
 from app.models.job import JobStatus
 from app.prompts.rc3 import contracts
+from app.prompts.rc3_templates import ACTIVE_RC3_DIRECTION_ONE_FRAMING_BUDGET_PROMPT
 from app.providers.llm.base import Usage
 from app.workers.handlers import rc3_calls
 from app.workers.handlers import rc3_direction_generation as handler
@@ -169,6 +170,7 @@ async def test_check_error_refusal_names_the_beat(env):
 
 
 @pytest.mark.asyncio
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
 async def test_ready_links_checks_and_digests(env):
     result = await _process(env, [direction_reply()])
 
@@ -249,7 +251,10 @@ async def test_payload_is_exactly_the_five_inputs(env):
     payload = json.loads(env.provider.calls[0]["prompt"])
     assert set(payload) == {"brief", "script", "story_view", "StoryPack", "preset_candidates"}
     assert payload["preset_candidates"] == [] and payload["story_view"] == "story text"
-    assert env.provider.calls[0]["meta"] == {"stage": "rc3_direction", "prompt_version": "v3"}
+    # One framing and the shot budget are always on: an unmarked direction gets their template.
+    assert env.provider.calls[0]["meta"] == {
+        "stage": "rc3_direction", "prompt_version": ACTIVE_RC3_DIRECTION_ONE_FRAMING_BUDGET_PROMPT.version,
+    }
 
 
 @pytest.mark.asyncio

@@ -10,6 +10,7 @@ import { interpolate, type TranslationKey } from '@/lib/i18n';
 import { isFaceHidden, leadsTo, type Rc3CropKind, type Rc3IdentityRecord } from '@/lib/rc3/rc3Identity';
 import type { UseRc3Identity } from '../hooks/useRc3Identity';
 import { spellId } from '../utils/entityLabels';
+import { step3ColourDetail } from '../utils/step3Names';
 
 const CROP_KEYS: Record<Rc3CropKind, TranslationKey> = {
   face: 'rc3_identity_crop_face',
@@ -125,6 +126,8 @@ export function IdentityPanel({
   identity,
   sameEntity,
   nameOf: pageName,
+  spellName = spellId,
+  faceHiddenInStory = false,
 }: {
   entityId: string;
   drawn: boolean;
@@ -139,6 +142,17 @@ export function IdentityPanel({
    * Absent: each character is named by its label and ID, as before.
    */
   nameOf?: (entityId: string) => string | undefined;
+  /**
+   * Step 3 raw-ID follow-up (E2): how a base outside the page with no sheet name is spelled out (with `nameOf`). Absent:
+   * `spellId`, as before.
+   */
+  spellName?: (entityId: string) => string;
+  /**
+   * S3-004b CP4.3 (owner decision O-12): the story says this character's face is hidden. The panel suggests ticking the
+   * face-hidden box; it never ticks or saves it itself: the PD ticks it (or presses the suggestion, which only ticks the
+   * box in the form) and saves, as with any change here. Absent or false (the guard off): nothing is suggested.
+   */
+  faceHiddenInStory?: boolean;
 }) {
   const { t } = useLanguage();
   const row = identity.list?.rows.find((r) => r.entityId === entityId) ?? null;
@@ -259,7 +273,9 @@ export function IdentityPanel({
       // A base that is not a card on this page (renamed, or outside this run's cast): the name its sheet has, else its
       // ID spelled out as words; never the raw ID.
       const listed = identity.list?.rows.find((r) => r.entityId === id)?.name?.trim();
-      return listed && listed !== id ? listed : spellId(id);
+      // Step 3 raw-ID follow-up (E2, review L2): a sheet name that is only the ID spelled out is spelled the page's way,
+      // as the card's identity box does, so the two always agree.
+      return listed && listed !== id && listed !== spellId(id) ? listed : spellName(id);
     }
     const label = others.find((o) => o.id === id)?.label ?? identity.list?.rows.find((r) => r.entityId === id)?.name;
     return label && label !== id ? `${label} · ${id}` : id;
@@ -458,6 +474,32 @@ export function IdentityPanel({
             <span className="block text-[12px] leading-snug text-ink-subtle">{t('rc3_identity_face_hidden_hint')}</span>
           </span>
         </label>
+        {faceHiddenInStory && !isFaceHidden(draft) && !isFaceHidden(saved) && (
+          // S3-004b CP4.3 (O-12): a suggestion only. Pressing it ticks the box in the form; nothing is saved until the PD
+          // saves, so the constraint is never set without the PD.
+          <div
+            role="note"
+            className="ml-7 space-y-2 rounded-xl border border-line bg-white/[0.03] px-3 py-2.5"
+            data-testid={`identity-face-hidden-suggest-${entityId}`}
+          >
+            <p className="text-[12px] leading-relaxed text-ink-muted">{t('rc3_identity_face_hidden_suggest')}</p>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              data-testid={`identity-face-hidden-suggest-tick-${entityId}`}
+              onClick={() =>
+                setDraft({
+                  ...draft,
+                  constraints: [...draft.constraints.filter((c) => c.kind !== 'face_hidden'), { kind: 'face_hidden' }],
+                })
+              }
+            >
+              {t('rc3_identity_face_hidden_suggest_tick')}
+            </Button>
+          </div>
+        )}
 
         <div className={cn('grid gap-3', draft.inheritsFrom && 'sm:grid-cols-2')}>
           <label className="flex min-w-0 flex-col gap-1.5">
@@ -622,7 +664,8 @@ export function IdentityPanel({
       {findings.map((f) => (
         <p key={f.code} className="text-xs text-status-draft" data-testid={`identity-finding-${entityId}`}>
           {interpolate(t(f.code === 'VARIANT_HAIR_COLOUR' ? 'rc3_identity_variant_hair' : 'rc3_identity_variant_eyes'), {
-            detail: f.detail,
+            // Step 3 raw-ID follow-up (E3): the backend's colour words in the page's language; anything else as sent.
+            detail: step3ColourDetail(t, f.detail),
           })}
         </p>
       ))}
@@ -634,7 +677,9 @@ export function IdentityPanel({
               ? t('rc3_identity_error_unknown_base')
               : refusal === 'changed'
                 ? t('rc3_identity_error_changed')
-                : identity.error.message}
+                : refusal === 'busy'
+                  ? t('rc3_identity_error_busy')
+                  : identity.error.message}
         </p>
       )}
     </section>

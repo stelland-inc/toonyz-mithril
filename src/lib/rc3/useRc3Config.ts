@@ -26,16 +26,42 @@ export interface Rc3ServerConfig {
   /** Audit P1.3: identity assets: crops, text-free sheets, variants, constraints (rc3.v2). */
   identityAssets?: boolean;
   /**
-   * Step 3 M0 (S3-001): the foundation switch. "No look stated" marks (S3-004 a), the same-person suggestion
-   * (S3-005, with identityAssets) and the pinned image in the sheets-changed check (S3-007). In no profile.
+   * Step 3 M0 (S3-001): the foundation switch. "No look stated" marks (S3-004 a) and the same-person suggestion
+   * (S3-005, with identityAssets). Information only: it refuses nothing by itself. In no profile.
    */
   step3Foundation?: boolean;
-  /** Step 3 M0 (S3-004 b): the sheet prompt leaves out personality and scene moments. Off until PV-1 passes. */
+  /**
+   * Step 3 M0 (S3-004 b): the sheets step suggests personality and scene parts of a character's story description for
+   * the producer to leave out; nothing leaves a request unless they accept (O-11). Off by default, in no profile.
+   */
   step3SheetPromptGuard?: boolean;
+  /**
+   * Step 3 M0 (S3-007 SW-1, owner decision O-10): sheet image pinning is enforced. The server sends the foundation
+   * and the enforcement switches ANDed. With it on, a direction marked `sheetPinImage` whose pinned image is no longer
+   * on its sheet reads as changed. In no profile.
+   */
+  step3SheetPin?: boolean;
+  /**
+   * Stream G wave 1 (S3-201, M1-9): the character page on the Step 3 records (one card per person, each value with its
+   * origin). The server sends its switch ANDed with the foundation switch. In no profile.
+   */
+  step3Records?: boolean;
+  /**
+   * Sandbox's #1027 per-shot currency (merge of integration/rc4-redesign, owner decision 2026-11-24; off by default).
+   * Off: no frame or clip is copied from an earlier storyboard or plan, so the page does not say they carry over.
+   */
+  perShotCurrency?: boolean;
   /** Audit P2.5: the sheets step offers sheets other episodes of the series drew. */
   seriesAssets?: boolean;
+  /** #1071: a character or item redraw after a text change edits the current picture. */
+  sheetEditRedraw?: boolean;
   /** Audit P1.4: place sets: record, plates by wall, people checks (rc3.v2). */
   placeSets?: boolean;
+  /**
+   * S3-302: the room page (`rc4_room_records_enabled`). On, a background row of the sheets step shows the room page in
+   * place of the room review, views and place-set panels. In no profile.
+   */
+  roomRecords?: boolean;
   /** Audit P1.5: the speech-first duration planner; speed stays 1x (rc3.v2). */
   durationPlanner?: boolean;
   /** Audit P1.6: voice identity enforced (Voice Bible approval or acknowledgement) (rc3.v2). */
@@ -46,6 +72,10 @@ export interface Rc3ServerConfig {
   voiceStages?: boolean;
   /** RC4 E4a: the owner's review answers (the v4 path), whether accepting is available, and the rules never accepted. */
   stateReview?: { enabled: boolean; accept: boolean; notAcceptable: string[] };
+  /** #1059: the advisory meaning review beside the script approval. */
+  semanticReview?: boolean;
+  /** #1072: the script editor offers correction-category chips (the server keeps and checks the choice). */
+  correctionSignals?: boolean;
   /** R-1: frames are drawn in order within a scene, so "redraw from here, in order" is offered. */
   sequentialKeyframes?: boolean;
   /** R-2: a redraw is sent its scene neighbours, so it waits while a neighbour is being drawn. */
@@ -55,19 +85,44 @@ export interface Rc3ServerConfig {
 }
 
 let cached: Promise<Rc3ServerConfig | null> | null = null;
+/**
+ * S3-007 R-M1 (owner decision of 2026-11-24): a failed read is tried again, at most this many times per page load and
+ * after these waits; then the page keeps "the server cannot say" (null) until it is loaded again. No other trigger.
+ */
+export const RC3_CONFIG_RETRY_DELAYS_MS: readonly number[] = [2_000, 8_000];
+let failures = 0;
+/** When the last failed read may be tried again (ms since the epoch); null when none failed or no retry is left. */
+let retryAt: number | null = null;
 
 export function loadRc3Config(): Promise<Rc3ServerConfig | null> {
-  if (!cached) {
+  // A failed read is kept until its wait is over, whoever asks, so a reader that mounts meanwhile does not spend a retry.
+  if (!cached || (retryAt !== null && Date.now() >= retryAt)) {
+    retryAt = null;
     cached = fetch("/api/rc3-config")
       .then((response) => (response.ok ? (response.json() as Promise<Rc3ServerConfig>) : null))
-      .catch(() => null);
+      .catch(() => null)
+      .then((value) => {
+        if (value === null) {
+          failures += 1;
+          const wait = RC3_CONFIG_RETRY_DELAYS_MS[failures - 1];
+          retryAt = wait === undefined ? null : Date.now() + wait;
+        }
+        return value;
+      });
   }
   return cached;
 }
 
-/** Test seam: forget the cached config. */
+/** How long until the last failed read may be tried again, or null when no retry is left (or nothing failed). */
+export function rc3ConfigRetryDelay(): number | null {
+  return retryAt === null ? null : Math.max(0, retryAt - Date.now());
+}
+
+/** Test seam: forget the cached config, the failures counted and the wait. */
 export function resetRc3ConfigForTests(): void {
   cached = null;
+  failures = 0;
+  retryAt = null;
 }
 
 /** The server's switches, or null while loading or when the server cannot say. */
@@ -75,11 +130,20 @@ export function useRc3Config(): Rc3ServerConfig | null {
   const [config, setConfig] = useState<Rc3ServerConfig | null>(null);
   useEffect(() => {
     let live = true;
-    loadRc3Config().then((value) => {
-      if (live) setConfig(value);
-    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = () => {
+      loadRc3Config().then((value) => {
+        if (!live) return;
+        setConfig(value);
+        // S3-007 R-M1: a failed read is tried again a bounded number of times (shared by every reader).
+        const delay = value === null ? rc3ConfigRetryDelay() : null;
+        if (delay !== null) timer = setTimeout(read, delay);
+      });
+    };
+    read();
     return () => {
       live = false;
+      if (timer !== undefined) clearTimeout(timer);
     };
   }, []);
   return config;

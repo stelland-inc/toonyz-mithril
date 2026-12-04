@@ -1,0 +1,197 @@
+{
+ "writes": [
+  {
+   "model": {
+    "provider": "gemini",
+    "model": "gemini-test-pro"
+   },
+   "source.s3Key": "rc3/proj-1/job-1/source.txt",
+   "source.paragraphCount": 2,
+   "source.paragraphSplit": "blank",
+   "source.glossaryDigest": "4dc5c88bf07296173ecf57cb5112d5d323f8e8281272a7a5ba3be04edb33a37e",
+   "sourceItemRefs": {}
+  },
+  {
+   "calls": [
+    {
+     "stage": "rc3_story_understanding",
+     "s3Key": "rc3/proj-1/job-1/01_story_understanding.json",
+     "usage": {
+      "inputTokens": 10,
+      "outputTokens": 20,
+      "thinkingTokens": 0,
+      "totalTokens": 30
+     },
+     "status": "ok"
+    },
+    {
+     "stage": "rc3_adaptation_script",
+     "s3Key": "rc3/proj-1/job-1/02_adaptation_script.json",
+     "usage": {
+      "inputTokens": 10,
+      "outputTokens": 20,
+      "thinkingTokens": 0,
+      "totalTokens": 30
+     },
+     "status": "ok"
+    }
+   ]
+  },
+  {
+   "storyPack": {
+    "entities": [
+     {
+      "entity_id": "P1",
+      "source_refs": [
+       "P0001"
+      ],
+      "facts": "f",
+      "display_name": "나린"
+     }
+    ],
+    "locations": [
+     {
+      "location_id": "L1",
+      "source_refs": [
+       "P0001"
+      ],
+      "facts": "f"
+     }
+    ],
+    "events": [
+     {
+      "event_id": "E1",
+      "source_refs": [
+       "P0001"
+      ],
+      "cause": "c",
+      "result": "r",
+      "knowledge_state": "k"
+     },
+     {
+      "event_id": "E2",
+      "source_refs": [
+       "P0001"
+      ],
+      "cause": "c",
+      "result": "r",
+      "knowledge_state": "k"
+     },
+     {
+      "event_id": "E3",
+      "source_refs": [
+       "P0001"
+      ],
+      "cause": "c",
+      "result": "r",
+      "knowledge_state": "k"
+     }
+    ],
+    "unknowns": []
+   },
+   "storyIssues": []
+  },
+  {
+   "calls": [
+    {
+     "stage": "rc3_story_understanding",
+     "s3Key": "rc3/proj-1/job-1/01_story_understanding.json",
+     "usage": {
+      "inputTokens": 10,
+      "outputTokens": 20,
+      "thinkingTokens": 0,
+      "totalTokens": 30
+     },
+     "status": "ok"
+    },
+    {
+     "stage": "rc3_adaptation_script",
+     "s3Key": "rc3/proj-1/job-1/02_adaptation_script.json",
+     "usage": {
+      "inputTokens": 10,
+      "outputTokens": 20,
+      "thinkingTokens": 0,
+      "totalTokens": 30
+     },
+     "status": "ok"
+    }
+   ]
+  },
+  {
+   "status": "ready",
+   "script": {
+    "scenes": [
+     {
+      "scene_id": "SC1",
+      "location_ref": "L1",
+      "time_context": "밤",
+      "purpose": "위협에서 안도로",
+      "estimated_duration_sec": 8,
+      "beats": [
+       {
+        "beat_id": "B1",
+        "kind": "action",
+        "actor_refs": [
+         "P1"
+        ],
+        "text": "인물이 위험을 발견한다.",
+        "delivery": "visual",
+        "source_refs": [
+         "P0001"
+        ],
+        "event_refs": [
+         "E1"
+        ]
+       },
+       {
+        "beat_id": "B2",
+        "kind": "dialogue",
+        "actor_refs": [
+         "P1"
+        ],
+        "text": "도와줘!",
+        "delivery": "spoken",
+        "source_refs": [
+         "P0001"
+        ],
+        "event_refs": [
+         "E2"
+        ]
+       },
+       {
+        "beat_id": "B3",
+        "kind": "reaction",
+        "actor_refs": [
+         "P1"
+        ],
+        "text": "도움을 받은 인물이 안도한다.",
+        "delivery": "visual",
+        "source_refs": [
+         "P0001"
+        ],
+        "event_refs": [
+         "E3"
+        ]
+       }
+      ]
+     }
+    ],
+    "adaptation_changes": []
+   },
+   "scriptIssues": [],
+   "checkErrors": [],
+   "checkErrorRefs": {},
+   "views": {
+    "story": "인물이 위험을 발견한다. 나린: “도와줘!” 도움을 받은 인물이 안도한다.",
+    "screenplay": "SC1 | L1 | 밤\nB1 action 나린: 인물이 위험을 발견한다.\nB2 dialogue 나린: 도와줘!\nB3 reaction 나린: 도움을 받은 인물이 안도한다.",
+    "scriptDigest": "49d420fec755080e479167399d56c39ac286587fe63e7a7ff9946e7fa1e0c9fc"
+   },
+   "unnamedSpeakerRepairs": []
+  }
+ ],
+ "statuses": [
+  "generating",
+  "completed"
+ ],
+ "failures": []
+}

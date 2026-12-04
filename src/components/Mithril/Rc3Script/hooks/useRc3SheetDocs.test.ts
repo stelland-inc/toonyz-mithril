@@ -100,28 +100,38 @@ describe('useRc3SheetDocs', () => {
   });
 });
 
-describe('useRc3SheetDocs: the Step 3 switch (S3-007)', () => {
-  it('returns exactly what it did before M0 while the switch is off or not known yet', () => {
-    const { result, rerender } = renderHook(() => useRc3SheetDocs('p1'));
+describe('useRc3SheetDocs: sheet image pinning enforcement (S3-007 SW-1)', () => {
+  it('returns exactly what it did before M0 while the config is not known yet', () => {
+    const { result } = renderHook(() => useRc3SheetDocs('p1'));
     act(() => {
       emitProps([prop('a')]);
       emitBackgrounds([bg('b')]);
     });
-    expect('pinImage' in result.current).toBe(false);
-    rc3Config.value = { step3Foundation: false };
-    rerender();
     expect('pinImage' in result.current).toBe(false);
   });
 
-  it('tells the checks to compare the pinned image once the switch is on', () => {
+  // O-10: the enforcement key, ANDed with the foundation switch; the foundation switch alone refuses nothing.
+  it.each([
+    [{ step3Foundation: false }, false],
+    [{ step3Foundation: true }, false],
+    [{ step3Foundation: false, step3SheetPin: false }, false],
+    [{ step3Foundation: true, step3SheetPin: false }, false],
+    [{ step3Foundation: false, step3SheetPin: true }, false],
+    [{ step3SheetPin: true }, false],
+    [{ step3Foundation: true, step3SheetPin: true }, true],
+  ])('config %j: compares the pinned image: %s', (config, on) => {
     const { result, rerender } = renderHook(() => useRc3SheetDocs('p1'));
     act(() => {
       emitProps([prop('a')]);
       emitBackgrounds([bg('b')]);
     });
-    rc3Config.value = { step3Foundation: true };
+    rc3Config.value = config;
     rerender();
-    expect(result.current.pinImage).toBe(true);
+    if (on) {
+      expect(result.current.pinImage).toBe(true);
+    } else {
+      expect('pinImage' in result.current).toBe(false);
+    }
     expect(result.current.props.map((p) => p.id)).toEqual(['a']);
   });
 });

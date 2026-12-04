@@ -1,5 +1,5 @@
 {
-  "_comment": "Step 3 M0 (S3-004 b), fix pass 2: what the sheet prompt guard must return for each description, written from the rules before the new guard was run against them (2026-11-22). Rules: a visual fact is never removed; only a whole clause that is confidently non-visual goes (a personality clause ending in 성격/성품/성향/기질 or an all-lowercase English personality clause; a clause that is only a dream or scene setting, a hidden-face rule and filler); unknown, mixed or ambiguous clauses stay whole; nothing inside a clause is rewritten; text, spaces, separators, quotes, brackets and ellipses stay as written; a clause before one that starts with a conjunction stays; the last remaining clause is never removed; when nothing goes the description comes back byte for byte. `leftOut` lists exactly the clauses removed, as written. Only the guard's own sheetLook.test.ts reads this file. Cases marked 'fix pass 3' were added from the second re-review, again written before the guard was changed and run. Cases marked 'fix pass 4' were added from the third re-review, written before the guard was changed and run.",
+  "_comment": "Step 3 M0 (S3-004 b), fix pass 2: what the sheet prompt guard must return for each description, written from the rules before the new guard was run against them (2026-11-22). Rules: a visual fact is never removed; only a whole clause that is confidently non-visual goes (a personality clause ending in 성격/성품/성향/기질 or an all-lowercase English personality clause; a clause that is only a dream or scene setting, a hidden-face rule and filler); unknown, mixed or ambiguous clauses stay whole; nothing inside a clause is rewritten; text, spaces, separators, quotes, brackets and ellipses stay as written; a clause before one that starts with a conjunction stays; the last remaining clause is never removed; when nothing goes the description comes back byte for byte. `leftOut` lists exactly the clauses removed, as written. Only the guard's own sheetLook.test.ts reads this file. Cases marked 'fix pass 3' were added from the second re-review, again written before the guard was changed and run. Cases marked 'fix pass 4' were added from the third re-review, written before the guard was changed and run. S3-004b CP4.1 to CP4.3 (2026-11-24): the guard only suggests (O-11); the five hidden-face cases above now stay unchanged unless the constraint is confirmed (O-12; \"faceHidden\": true marks a case run with it confirmed); the CP0 section 7 cases are added with their expected outputs as written there; every new expectation was written before the new rules were run. S3-004b fix pass (2026-11-24): OD-1 (owner, option b) changed four expectations above (each says why), the revised positive control is the owner's; B2, OD-1 and the hidden-face touching cases are added, written before running.",
   "cases": [
     {
       "input": "오른쪽 뺨, 이마, 목에 흉터",
@@ -131,12 +131,9 @@
     },
     {
       "input": "어린 남자아이, 꿈속의 모습, 얼굴이 보이지 않음",
-      "output": "어린 남자아이",
-      "leftOut": [
-        "꿈속의 모습",
-        "얼굴이 보이지 않음"
-      ],
-      "why": "recorded child Eunho: a dream setting and a hidden-face rule go whole"
+      "output": "어린 남자아이, 꿈속의 모습, 얼굴이 보이지 않음",
+      "leftOut": [],
+      "why": "S3-004b CP4.3 (owner decision O-12), written before running: a hidden-face rule is never suggested unless the character's face-hidden constraint is confirmed; the dream setting then governs the kept rule after it (H1), so it stays too (was: both removed)"
     },
     {
       "input": "8살, 꿈속의 어린 나린, 엉망진창 원피스",
@@ -158,19 +155,15 @@
     },
     {
       "input": "남자아이의 형, 꿈속에서 언급됨",
-      "output": "남자아이의 형",
-      "leftOut": [
-        "꿈속에서 언급됨"
-      ],
-      "why": "a dream setting and filler only"
+      "output": "남자아이의 형, 꿈속에서 언급됨",
+      "leftOut": [],
+      "why": "S3-004b fix pass, owner decision OD-1 (2026-11-24, option b), written before running: a scene setting after a kept clause on the same line may govern it, so it is never suggested (was: the setting removed)"
     },
     {
       "input": "어린 백은호, 꿈속의 남자아이, 얼굴이 보이지 않음",
-      "output": "어린 백은호, 꿈속의 남자아이",
-      "leftOut": [
-        "얼굴이 보이지 않음"
-      ],
-      "why": "the hidden-face rule goes whole; the clause naming the boy stays"
+      "output": "어린 백은호, 꿈속의 남자아이, 얼굴이 보이지 않음",
+      "leftOut": [],
+      "why": "S3-004b CP4.3 (owner decision O-12), written before running: a hidden-face rule is never suggested unless the character's face-hidden constraint is confirmed (was: the rule removed)"
     },
     {
       "input": "8살 어린 나린, 꿈속 모습, 원피스 차림, 볼우물 깊게 패인 얼굴",
@@ -192,19 +185,15 @@
     },
     {
       "input": "tall, face hidden in this scene, black hair",
-      "output": "tall, black hair",
-      "leftOut": [
-        "face hidden in this scene"
-      ],
-      "why": "a whole hidden-face rule"
+      "output": "tall, face hidden in this scene, black hair",
+      "leftOut": [],
+      "why": "S3-004b CP4.3 (owner decision O-12), written before running: a hidden-face rule is never suggested unless the character's face-hidden constraint is confirmed (was: the rule removed)"
     },
     {
       "input": "20대, 이 장면에서 얼굴이 보이지 않음",
-      "output": "20대",
-      "leftOut": [
-        "이 장면에서 얼굴이 보이지 않음"
-      ],
-      "why": "a whole hidden-face rule in a scene"
+      "output": "20대, 이 장면에서 얼굴이 보이지 않음",
+      "leftOut": [],
+      "why": "S3-004b CP4.3 (owner decision O-12), written before running: a hidden-face rule is never suggested unless the character's face-hidden constraint is confirmed (was: the rule removed)"
     },
     {
       "input": "소심한 성격",
@@ -338,11 +327,9 @@
     },
     {
       "input": "검은 머리, 얼굴이 보이지 않음.",
-      "output": "검은 머리.",
-      "leftOut": [
-        "얼굴이 보이지 않음"
-      ],
-      "why": "fix pass 3: no ',.'"
+      "output": "검은 머리, 얼굴이 보이지 않음.",
+      "leftOut": [],
+      "why": "S3-004b CP4.3 (owner decision O-12), written before running: a hidden-face rule is never suggested unless the character's face-hidden constraint is confirmed (was: the rule removed)"
     },
     {
       "input": "검은 머리; 소심한 성격.",
@@ -354,12 +341,11 @@
     },
     {
       "input": "검은 머리, 소심한 성격, 꿈속의 모습.",
-      "output": "검은 머리.",
+      "output": "검은 머리, 꿈속의 모습.",
       "leftOut": [
-        "소심한 성격",
-        "꿈속의 모습"
+        "소심한 성격"
       ],
-      "why": "fix pass 3: two removals, one ending"
+      "why": "S3-004b fix pass, owner decision OD-1 (2026-11-24, option b), written before running: a scene setting after a kept clause on the same line may govern it, so it is never suggested; the revised positive control the owner set: only the personality clause goes (was: 검은 머리.)"
     },
     {
       "input": "검은 머리, 소심한 성격\n",
@@ -788,6 +774,463 @@
         "차분한 성격"
       ],
       "why": "fix pass 4: 어머니 ends in no connective, modifier or particle: the clause goes and the full stop stays"
+    },
+    {
+      "input": "어린 남자아이, 꿈속의 모습, 얼굴이 보이지 않음",
+      "output": "어린 남자아이, 꿈속의 모습, 얼굴이 보이지 않음",
+      "leftOut": [],
+      "why": "S3-004b fix pass, owner decision OD-1 (2026-11-24, option b), written before running: a scene setting after a kept clause on the same line may govern it, so it is never suggested; H1 then keeps the hidden-face rule the kept setting governs (was: both removed with the constraint confirmed)",
+      "faceHidden": true
+    },
+    {
+      "input": "어린 백은호, 꿈속의 남자아이, 얼굴이 보이지 않음",
+      "output": "어린 백은호, 꿈속의 남자아이, 얼굴이 보이지 않음",
+      "leftOut": [],
+      "why": "S3-004b CP4.3 (O-12), written before running: with the constraint confirmed: the setting in the clause naming the boy is kept and governs the rule after it (H1)",
+      "faceHidden": true
+    },
+    {
+      "input": "tall, face hidden in this scene, black hair",
+      "output": "tall, face hidden in this scene, black hair",
+      "leftOut": [],
+      "why": "S3-004b CP4.3 (O-12), written before running: with the constraint confirmed: the rule holds a setting (in this scene) and something kept follows it (H1)",
+      "faceHidden": true
+    },
+    {
+      "input": "20대, 이 장면에서 얼굴이 보이지 않음",
+      "output": "20대, 이 장면에서 얼굴이 보이지 않음",
+      "leftOut": [],
+      "why": "S3-004b fix pass, OD-1 as the independent review read it (written before running): the hidden-face rule holds a scene setting (\"이 장면에서\") after a kept clause on its line, so it may govern that clause and is never suggested, even with the constraint confirmed (was: 20대)",
+      "faceHidden": true
+    },
+    {
+      "input": "검은 머리, 얼굴이 보이지 않음.",
+      "output": "검은 머리.",
+      "leftOut": [
+        "얼굴이 보이지 않음"
+      ],
+      "why": "S3-004b CP4.3 (O-12), written before running: with the constraint confirmed: the rule goes; no \",.\"",
+      "faceHidden": true
+    },
+    {
+      "input": "흑발, 얼굴이 보이지 않음, 큰 키",
+      "output": "흑발, 큰 키",
+      "leftOut": [
+        "얼굴이 보이지 않음"
+      ],
+      "why": "S3-004b CP4.3 (O-12), written before running: with the constraint confirmed: a hidden-face rule is a fact, not a setting, so what follows it does not keep it",
+      "faceHidden": true
+    },
+    {
+      "input": "흑발, 얼굴이 보이지 않음, 큰 키",
+      "output": "흑발, 얼굴이 보이지 않음, 큰 키",
+      "leftOut": [],
+      "why": "S3-004b CP4.3 (O-12): not confirmed, so never suggested"
+    },
+    {
+      "input": "평소에는 흑발, 꿈속의 모습, 은발에 날개",
+      "output": "평소에는 흑발, 꿈속의 모습, 은발에 날개",
+      "leftOut": [],
+      "why": "S3-004b CP0 section 7 acceptance case (owner brief), expected output copied from it (H1): the setting governs what follows; unchanged, no suggestion"
+    },
+    {
+      "input": "In a dream, she has white wings",
+      "output": "In a dream, she has white wings",
+      "leftOut": [],
+      "why": "S3-004b CP0 section 7 acceptance case (owner brief), expected output copied from it (H1): the setting governs what follows; unchanged, no suggestion"
+    },
+    {
+      "input": "꿈속의 모습, 은발에 날개",
+      "output": "꿈속의 모습, 은발에 날개",
+      "leftOut": [],
+      "why": "S3-004b CP0 section 7 acceptance case (owner brief), expected output copied from it (H1): the setting governs what follows; unchanged, no suggestion"
+    },
+    {
+      "input": "흑발. 꿈속의 모습. 은발에 날개.",
+      "output": "흑발. 꿈속의 모습. 은발에 날개.",
+      "leftOut": [],
+      "why": "S3-004b CP0 section 7 acceptance case (owner brief), expected output copied from it (H1): the setting governs what follows; unchanged, no suggestion"
+    },
+    {
+      "input": "회상 속, 교복 차림",
+      "output": "회상 속, 교복 차림",
+      "leftOut": [],
+      "why": "S3-004b CP0 section 7 acceptance case (owner brief), expected output copied from it (H1): the setting governs what follows; unchanged, no suggestion"
+    },
+    {
+      "input": "In this scene, wearing a hospital gown",
+      "output": "In this scene, wearing a hospital gown",
+      "leftOut": [],
+      "why": "S3-004b CP0 section 7 acceptance case (owner brief), expected output copied from it (H1): the setting governs what follows; unchanged, no suggestion"
+    },
+    {
+      "input": "In the dream, his face is hidden, black hair",
+      "output": "In the dream, his face is hidden, black hair",
+      "leftOut": [],
+      "why": "S3-004b CP0 section 7 acceptance case (owner brief), expected output copied from it (H1): the setting governs what follows; unchanged, no suggestion"
+    },
+    {
+      "input": "a lazy, drooping left eye",
+      "output": "a lazy, drooping left eye",
+      "leftOut": [],
+      "why": "S3-004b CP0 section 7 acceptance case (owner brief), expected output copied from it (H2): an adjective run describing a look noun; unchanged"
+    },
+    {
+      "input": "an honest, open face",
+      "output": "an honest, open face",
+      "leftOut": [],
+      "why": "S3-004b CP0 section 7 acceptance case (owner brief), expected output copied from it (H2): an adjective run describing a look noun; unchanged"
+    },
+    {
+      "input": "curious, wide eyes",
+      "output": "curious, wide eyes",
+      "leftOut": [],
+      "why": "S3-004b CP0 section 7 acceptance case (owner brief), expected output copied from it (H2): an adjective run describing a look noun; unchanged"
+    },
+    {
+      "input": "tall, a lazy, drooping left eye",
+      "output": "tall, a lazy, drooping left eye",
+      "leftOut": [],
+      "why": "S3-004b CP0 section 7 acceptance case (owner brief), expected output copied from it (H2): an adjective run describing a look noun; unchanged"
+    },
+    {
+      "input": "a shy, freckled girl with red hair",
+      "output": "a shy, freckled girl with red hair",
+      "leftOut": [],
+      "why": "S3-004b CP0 section 7 acceptance case (owner brief), expected output copied from it (H2): an adjective run describing a look noun; unchanged"
+    },
+    {
+      "input": "a stubborn, square jaw",
+      "output": "a stubborn, square jaw",
+      "leftOut": [],
+      "why": "S3-004b CP0 section 7 acceptance case (owner brief), expected output copied from it (H2): an adjective run describing a look noun; unchanged"
+    },
+    {
+      "input": "black hair, shy",
+      "output": "black hair",
+      "leftOut": [
+        "shy"
+      ],
+      "why": "S3-004b CP0 section 7 acceptance case (owner brief), expected output copied from it (H2 positive control)"
+    },
+    {
+      "input": "외모와 달리, 소심한 성격",
+      "output": "외모와 달리, 소심한 성격",
+      "leftOut": [],
+      "why": "S3-004b CP0 section 7 acceptance case (owner brief), expected output copied from it (M1): 달리 leans on what follows; no dangling fragment"
+    },
+    {
+      "input": "금발, 외모와 달리, 소심한 성격",
+      "output": "금발, 외모와 달리, 소심한 성격",
+      "leftOut": [],
+      "why": "S3-004b CP0 section 7 acceptance case (owner brief), expected output copied from it (M1): 달리 leans on what follows; no dangling fragment"
+    },
+    {
+      "input": "별명은\"바보, 착한 성격, 곰\"",
+      "output": "별명은\"바보, 착한 성격, 곰\"",
+      "leftOut": [],
+      "why": "S3-004b CP0 section 7 acceptance case (owner brief), expected output copied from it (L1): one quotation, never split"
+    },
+    {
+      "input": "검은 머리, 소심한 성격\r\n큰 눈",
+      "output": "검은 머리\r\n큰 눈",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "S3-004b CP0 section 7 acceptance case (owner brief), expected output copied from it (L2): the CRLF stays"
+    },
+    {
+      "input": "검은 머리. 소심한 성격\n큰 눈",
+      "output": "검은 머리.\n큰 눈",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "S3-004b CP0 section 7 acceptance case (owner brief), expected output copied from it (L3): the full stop stays"
+    },
+    {
+      "input": "검은 머리. 소심한 성격",
+      "output": "검은 머리.",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "S3-004b CP0 section 7 acceptance case (owner brief), expected output copied from it (L3): the full stop stays"
+    },
+    {
+      "input": "소심한 성격, 왼쪽 뺨에 긴 상처",
+      "output": "왼쪽 뺨에 긴 상처",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "S3-004b CP0 section 7 acceptance case (owner brief), expected output copied from it (must keep): the scar stays"
+    },
+    {
+      "input": "unlike his looks, shy",
+      "output": "unlike his looks, shy",
+      "leftOut": [],
+      "why": "S3-004b CP4.1, written from the rules before running (M1): a clause starting with \"unlike\" leans on the next"
+    },
+    {
+      "input": "키에 비해, 소심한 성격",
+      "output": "키에 비해, 소심한 성격",
+      "leftOut": [],
+      "why": "S3-004b CP4.1, written from the rules before running (M1): 비해 leans on what follows"
+    },
+    {
+      "input": "마음 여린, 꿈속 모습, 소심한 성격",
+      "output": "마음 여린, 꿈속 모습, 소심한 성격",
+      "leftOut": [],
+      "why": "S3-004b CP4.1, written from the rules before running (H1): the kept setting governs the personality clause after it"
+    },
+    {
+      "input": "검은 머리, 꿈속의 모습, 소심한 성격",
+      "output": "검은 머리, 꿈속의 모습, 소심한 성격",
+      "leftOut": [],
+      "why": "S3-004b fix pass, owner decision OD-1 (2026-11-24, option b), written before running: a scene setting after a kept clause on the same line may govern it, so it is never suggested; H1 then keeps what follows the kept setting (was: both removed)"
+    },
+    {
+      "input": "shy, with a hood",
+      "output": "with a hood",
+      "leftOut": [
+        "shy"
+      ],
+      "why": "S3-004b CP4.1, written from the rules before running (H2): \"with\" starts a phrase of its own, not a look noun phrase"
+    },
+    {
+      "input": "shy, square glasses",
+      "output": "shy, square glasses",
+      "leftOut": [],
+      "why": "S3-004b CP4.1, written from the rules before running (H2): \"square\" (faceWordsEn) starts a look noun phrase"
+    },
+    {
+      "input": "shy. wide eyes",
+      "output": "shy. wide eyes",
+      "leftOut": [],
+      "why": "S3-004b CP4.1, written from the rules before running: a full stop after an English letter is not a boundary: one clause, kept"
+    },
+    {
+      "input": "shy\nwide eyes",
+      "output": "wide eyes",
+      "leftOut": [
+        "shy"
+      ],
+      "why": "S3-004b CP4.1, written from the rules before running (H2): only a comma joins an adjective run; a line break ends it"
+    },
+    {
+      "input": "검은 머리,\r\n소심한 성격",
+      "output": "검은 머리",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "S3-004b CP4.1, written from the rules before running (L2): a trailing list separator and CRLF go with the clause"
+    },
+    {
+      "input": "검은 머리. 소심한 성격,\n큰 눈",
+      "output": "검은 머리.\n큰 눈",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "S3-004b CP4.1, written from the rules before running (L3): the stop stays, no \".,\""
+    },
+    {
+      "input": "별명은“바보, 착한 성격, 곰”, 큰 키",
+      "output": "별명은“바보, 착한 성격, 곰”, 큰 키",
+      "leftOut": [],
+      "why": "S3-004b CP4.1, written from the rules before running (L1): a curly double quote opens after a word too"
+    },
+    {
+      "input": "a curious, quiet boy",
+      "output": "a curious, quiet boy",
+      "leftOut": [],
+      "why": "S3-004b CP4.1, written from the rules before running (H2): \"a\" is not a connector, so \"a curious\" is the start of a noun phrase, not a personality clause"
+    },
+    {
+      "input": "black hair, a shy",
+      "output": "black hair, a shy",
+      "leftOut": [],
+      "why": "S3-004b CP4.1, written from the rules before running (H2): \"a shy\" is not a whole personality clause once \"a\" is not a connector"
+    },
+    {
+      "input": "curious, bright, wide eyes",
+      "output": "curious, bright, wide eyes",
+      "leftOut": [],
+      "why": "S3-004b fix pass B2 (owner brief), written before running: a comma-joined adjective run ending in a look phrase stays whole"
+    },
+    {
+      "input": "shy, timid, downcast eyes",
+      "output": "shy, timid, downcast eyes",
+      "leftOut": [],
+      "why": "S3-004b fix pass B2 (owner brief), written before running: a comma-joined adjective run ending in a look phrase stays whole"
+    },
+    {
+      "input": "timid, slender body",
+      "output": "timid, slender body",
+      "leftOut": [],
+      "why": "S3-004b fix pass B2 (owner brief), written before running: a comma-joined adjective run ending in a look phrase stays whole"
+    },
+    {
+      "input": "lazy, droopy, half-closed eye",
+      "output": "lazy, droopy, half-closed eye",
+      "leftOut": [],
+      "why": "S3-004b fix pass B2 (owner brief), written before running: a comma-joined adjective run ending in a look phrase stays whole"
+    },
+    {
+      "input": "stubborn, proud, square jaw",
+      "output": "stubborn, proud, square jaw",
+      "leftOut": [],
+      "why": "S3-004b fix pass B2 (owner brief), written before running: a comma-joined adjective run ending in a look phrase stays whole"
+    },
+    {
+      "input": "honest, open expression",
+      "output": "open expression",
+      "leftOut": [
+        "honest"
+      ],
+      "why": "S3-004b fix pass B2 (owner brief), written before running: a known limitation (owner: no new vocabulary): neither lookOf nor the guard reads \"open expression\" as a look"
+    },
+    {
+      "input": "shy, tall",
+      "output": "tall",
+      "leftOut": [
+        "shy"
+      ],
+      "why": "S3-004b fix pass B2 (owner brief), written before running: a run needs a head after its adjectives; \"tall\" alone is a separate item"
+    },
+    {
+      "input": "shy, black hair, with a scar",
+      "output": "shy, black hair, with a scar",
+      "leftOut": [],
+      "why": "S3-004b fix pass B2 (owner brief), written before running: \"black hair\" is a look phrase by the shared classifier; the run keeps \"shy\" (conservative)"
+    },
+    {
+      "input": "black hair, shy\nwide eyes",
+      "output": "black hair\nwide eyes",
+      "leftOut": [
+        "shy"
+      ],
+      "why": "S3-004b fix pass B2 (owner brief), written before running: only a comma joins a run; a line break ends it"
+    },
+    {
+      "input": "black hair, shy; wide eyes",
+      "output": "black hair; wide eyes",
+      "leftOut": [
+        "shy"
+      ],
+      "why": "S3-004b fix pass B2 (owner brief), written before running: only a comma joins a run; a semicolon ends it"
+    },
+    {
+      "input": "She has white wings, in a dream",
+      "output": "She has white wings, in a dream",
+      "leftOut": [],
+      "why": "S3-004b fix pass OD-1 (owner decision option b), written before running: the trailing setting may govern the look before it"
+    },
+    {
+      "input": "Black hair, in a flashback",
+      "output": "Black hair, in a flashback",
+      "leftOut": [],
+      "why": "S3-004b fix pass OD-1 (owner decision option b), written before running"
+    },
+    {
+      "input": "Black hair, shy, in a dream",
+      "output": "Black hair, in a dream",
+      "leftOut": [
+        "shy"
+      ],
+      "why": "S3-004b fix pass OD-1 (owner decision option b), written before running: only the personality clause goes; the setting stays"
+    },
+    {
+      "input": "은발에 날개, 꿈속의 모습",
+      "output": "은발에 날개, 꿈속의 모습",
+      "leftOut": [],
+      "why": "S3-004b fix pass OD-1 (owner decision option b), written before running"
+    },
+    {
+      "input": "검은 머리\n꿈속의 모습",
+      "output": "검은 머리",
+      "leftOut": [
+        "꿈속의 모습"
+      ],
+      "why": "S3-004b fix pass OD-1 (owner decision option b), written before running (negative control): a setting on its own line after the look is not bounded to that line, and nothing follows it"
+    },
+    {
+      "input": "검은 머리\n소심한 성격, 꿈속의 모습",
+      "output": "검은 머리",
+      "leftOut": [
+        "소심한 성격",
+        "꿈속의 모습"
+      ],
+      "why": "S3-004b fix pass OD-1 (owner decision option b), written before running (negative control): on its line, nothing kept comes before the setting"
+    },
+    {
+      "input": "계란형\n얼굴이 보이지 않음",
+      "output": "계란형\n얼굴이 보이지 않음",
+      "leftOut": [],
+      "why": "S3-004b fix pass, hidden-face touching regression (the surviving mutant), written before running: 계란형 + 얼굴 reads as a face look across the line break, so the rule touches a look and is never suggested",
+      "faceHidden": true
+    },
+    {
+      "input": "흑발, 계란형\n얼굴이 보이지 않음",
+      "output": "흑발, 계란형\n얼굴이 보이지 않음",
+      "leftOut": [],
+      "why": "S3-004b fix pass, hidden-face touching regression (the surviving mutant), written before running",
+      "faceHidden": true
+    },
+    {
+      "input": "curious, bright, and wide eyes",
+      "output": "curious, bright, and wide eyes",
+      "leftOut": [],
+      "why": "S3-004b fix pass, after the independent review, written before running (B2): an Oxford comma; \"and wide eyes\" ends the run"
+    },
+    {
+      "input": "shy, timid, and downcast eyes",
+      "output": "shy, timid, and downcast eyes",
+      "leftOut": [],
+      "why": "S3-004b fix pass, after the independent review, written before running (B2): an Oxford comma"
+    },
+    {
+      "input": "shy, afraid of hands",
+      "output": "afraid of hands",
+      "leftOut": [
+        "shy"
+      ],
+      "why": "S3-004b fix pass, after the independent review, written before running (B2): a function word inside the next clause makes it a phrase of its own, not a look head"
+    },
+    {
+      "input": "shy, quiet person, wide eyes",
+      "output": "quiet person, wide eyes",
+      "leftOut": [
+        "shy"
+      ],
+      "why": "S3-004b fix pass, after the independent review, written before running (B2): a run continues over one-word clauses only"
+    },
+    {
+      "input": "소심한 성격, wide eyes",
+      "output": "wide eyes",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "S3-004b fix pass, after the independent review, written before running (B2): a Korean personality clause never opens an English adjective run"
+    },
+    {
+      "input": "검은 머리\r꿈속의 모습",
+      "output": "검은 머리",
+      "leftOut": [
+        "꿈속의 모습"
+      ],
+      "why": "S3-004b fix pass, after the independent review, written before running (OD-1): a lone carriage return ends the line too"
+    },
+    {
+      "input": "은발에 날개, 꿈속에서 얼굴이 보이지 않음",
+      "output": "은발에 날개, 꿈속에서 얼굴이 보이지 않음",
+      "leftOut": [],
+      "why": "S3-004b fix pass, after the independent review, written before running (OD-1): a hidden-face rule holding a dream setting after a kept clause on its line",
+      "faceHidden": true
+    },
+    {
+      "input": "white wings, face hidden in a dream",
+      "output": "white wings, face hidden in a dream",
+      "leftOut": [],
+      "why": "S3-004b fix pass, after the independent review, written before running (OD-1): the same in English",
+      "faceHidden": true
     }
   ]
 }

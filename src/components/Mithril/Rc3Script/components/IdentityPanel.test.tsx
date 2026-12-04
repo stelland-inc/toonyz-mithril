@@ -59,8 +59,9 @@ describe('IdentityPanel (audit P1.3)', () => {
     expect(screen.getAllByRole('img').map((img) => img.getAttribute('src'))).toEqual(['https://cdn/face.png', 'https://cdn/body.png']);
     expect(screen.getByTestId('identity-status-C_NARIN_CHILD').textContent).toBe(t('rc3_identity_status_auto'));
     expect(screen.getByText(t('rc3_identity_printed_text'))).toBeTruthy();
+    // Step 3 raw-ID follow-up (E3, owner decision Q5): the backend's colour values in the page's words.
     expect(screen.getByTestId('identity-finding-C_NARIN_CHILD').textContent).toBe(
-      interpolate(t('rc3_identity_variant_hair'), { detail: 'black → brown' })
+      interpolate(t('rc3_identity_variant_hair'), { detail: `${t('rc3_identity_colour_black')} → ${t('rc3_identity_colour_brown')}` })
     );
     fireEvent.click(screen.getByText(t('rc3_identity_approve')));
     expect(id.decide).toHaveBeenCalledWith('C_NARIN_CHILD', 'approved');
@@ -100,6 +101,72 @@ describe('IdentityPanel (audit P1.3)', () => {
   it('renders nothing until the list is loaded', () => {
     renderPanel(identity(null));
     expect(screen.queryByTestId('identity-C_NARIN_CHILD')).toBeNull();
+  });
+});
+
+describe('IdentityPanel: the story says the face is hidden (S3-004b CP4.3, owner decision O-12)', () => {
+  const renderWith = (id: UseRc3Identity, faceHiddenInStory?: boolean) =>
+    render(
+      <LanguageProvider>
+        <IdentityPanel entityId="C_NARIN_CHILD" drawn others={others} identity={id} faceHiddenInStory={faceHiddenInStory} />
+      </LanguageProvider>
+    );
+  const box = () => screen.getByTestId('identity-face-hidden-C_NARIN_CHILD') as HTMLInputElement;
+
+  it('suggests the box, and pressing it only ticks the box in the form: nothing is saved until the PD saves', () => {
+    const id = identity(LIST);
+    renderWith(id, true);
+    const note = screen.getByTestId('identity-face-hidden-suggest-C_NARIN_CHILD');
+    expect(note.textContent).toContain(t('rc3_identity_face_hidden_suggest'));
+    expect(box().checked).toBe(false);
+    fireEvent.click(screen.getByTestId('identity-face-hidden-suggest-tick-C_NARIN_CHILD'));
+    expect(box().checked).toBe(true);
+    expect(id.saveRecord).not.toHaveBeenCalled();
+    // Ticked: the suggestion has done its job and goes; the form is unsaved until the PD saves.
+    expect(screen.queryByTestId('identity-face-hidden-suggest-C_NARIN_CHILD')).toBeNull();
+    fireEvent.click(screen.getByText(t('rc3_identity_save')));
+    // Exactly the record a tick by hand saves (the existing constraint the crops and the keyframes read).
+    expect(id.saveRecord).toHaveBeenCalledWith(
+      'C_NARIN_CHILD',
+      { inheritsFrom: null, ageNote: '', constraints: [{ kind: 'face_hidden' }] },
+      0,
+      expect.any(Function),
+      expect.any(Function)
+    );
+  });
+
+  it('a tick by hand saves the same record, and the manual box works as before with no suggestion', () => {
+    const id = identity(LIST);
+    renderWith(id);
+    expect(screen.queryByTestId('identity-face-hidden-suggest-C_NARIN_CHILD')).toBeNull();
+    fireEvent.click(box());
+    fireEvent.click(screen.getByText(t('rc3_identity_save')));
+    expect(id.saveRecord).toHaveBeenCalledWith(
+      'C_NARIN_CHILD',
+      { inheritsFrom: null, ageNote: '', constraints: [{ kind: 'face_hidden' }] },
+      0,
+      expect.any(Function),
+      expect.any(Function)
+    );
+  });
+
+  it('says nothing once the face is saved as hidden, or while the PD has the box ticked', () => {
+    const saved: Rc3IdentityList = {
+      ...LIST,
+      records: { C_NARIN_CHILD: { inheritsFrom: null, ageNote: '', constraints: [{ kind: 'face_hidden' }] } },
+    };
+    renderWith(identity(saved), true);
+    expect(box().checked).toBe(true);
+    expect(screen.queryByTestId('identity-face-hidden-suggest-C_NARIN_CHILD')).toBeNull();
+    // The PD unticks a saved box: the saved record still says hidden, so the panel does not argue.
+    fireEvent.click(box());
+    expect(screen.queryByTestId('identity-face-hidden-suggest-C_NARIN_CHILD')).toBeNull();
+  });
+
+  it('the wording, in Korean and English, asks for a save and never says it is already set', () => {
+    for (const lang of ['ko', 'en'] as const) {
+      expect(translate('rc3_identity_face_hidden_suggest', lang)).toMatch(lang === 'en' ? /Nothing changes until you save/ : /저장하기 전에는 아무것도 바뀌지 않습니다/);
+    }
   });
 });
 
@@ -379,6 +446,7 @@ describe('IdentityPanel: loops and an unavailable base (Step 3 M0, S3-005, fix p
       ['loop', 'rc3_identity_error_loop'],
       ['unknown_base', 'rc3_identity_error_unknown_base'],
       ['changed', 'rc3_identity_error_changed'],
+      ['busy', 'rc3_identity_error_busy'],
     ] as const) {
       render(panel('C_P', { ...identity(list()), error: { entityId: 'C_P', message: 'INHERITS_FROM_LOOP', refusal } }));
       expect(screen.getByTestId('identity-error-C_P').textContent).toBe(t(key));

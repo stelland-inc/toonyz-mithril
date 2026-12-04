@@ -85,7 +85,9 @@ export function lipsyncBadge(clip: Rc3Clip | undefined): LipsyncBadge | null {
     clip?.lipsyncSpeedup,
     clip?.audioSource,
     clip?.nativeReason,
-    clip?.dialogueAudio
+    clip?.dialogueAudio,
+    // #1030: only a clip voiced on that path (a list of voices, or the RC3 voice list) reads as "voiced".
+    Array.isArray(clip?.lipsyncVoice) || Boolean(clip?.voiceList)
   );
 }
 

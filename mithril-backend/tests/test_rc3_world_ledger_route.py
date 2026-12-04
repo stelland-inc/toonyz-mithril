@@ -24,6 +24,9 @@ from app.core import story_state as ss
 from app.services import firestore as fs
 from tests import rc4_ledger_firestore as fake
 
+# Phase 0 P0-4f: these tests reach past the story-world and Voice Bible routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_world_access_allowed")
+
 OWNER = "u-owner"
 KIM = deps.CurrentUser(uid=OWNER, name="PD Kim", email="kim@example.com")
 STRANGER = deps.CurrentUser(uid="u-other", name="Other", email="other@example.com")

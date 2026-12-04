@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_access
 from app.api.rc3_spend import clip_ctx, enforce_spend
 from app.config import get_settings
 from app.models.job import (
@@ -58,6 +59,8 @@ async def submit_rc3_clip_job(
         f"[RC3-CLIP-API] Received job for project: {request.project_id}, "
         f"plan: {request.plan_id}, shot: {request.shot_id}, user: {user.uid}"
     )
+
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
 
     if get_settings().rc3_provider_readiness_enabled and not request.lane:
         await _require_ready_providers(request, user.uid)

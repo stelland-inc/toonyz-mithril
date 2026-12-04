@@ -199,6 +199,7 @@ async def _process(env, replies):
 
 
 @pytest.mark.asyncio
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
 async def test_ready_clean_stores_digest_and_queues_one_frame_per_shot(env):
     result = await _process(env, [frames_reply()])
 
@@ -409,6 +410,8 @@ def _earlier_storyboard(runs, **frame_changes):
         "status": "done",
         "prompt": request["prompt"],
         "references": request["references"],
+        # Merge of integration/rc4-redesign: a #1027 frame records what carry compares in ``inputReferences``.
+        "inputReferences": request["references"],
         "stylePrompt": "",
         "aspectRatio": rc3_storyboard.DEFAULT_ASPECT,
         "imageKey": "old.png",
@@ -422,6 +425,7 @@ def _earlier_storyboard(runs, **frame_changes):
 
 
 @pytest.mark.asyncio
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
 async def test_identical_approved_frame_is_carried_with_no_job(env):
     _earlier_storyboard(env.runs)
     result = await _process(env, [frames_reply()])

@@ -26,17 +26,29 @@ settings = get_settings()
 
 
 CALIBRATION_TTL_SEC = 300.0
-_calibration: dict[str, Any] = {"at": 0.0, "doc": None}
+# ``at`` is None until the first read (D-03: a process younger than the TTL on the monotonic clock read nothing before).
+_calibration: dict[str, Any] = {"at": None, "doc": None, "reason": None}
+
+
+def calibration_expected() -> dict[str, Any]:
+    """D-03: what a calibration must have measured to decide for the checks this process makes now. With the
+    calibration switch on, ``run_check`` asks the structured prompt of ``rc3_visual_qa_model``."""
+    template = ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT
+    return {"model": settings.rc3_visual_qa_model, "promptId": template.id, "promptVersion": template.version}
 
 
 async def acting_kinds() -> set[str]:
     """The check kinds allowed to act: the configured redraw kinds and, with the audit P2.3 switch,
-    only those the stored calibration marks ready. An unreadable calibration acts on nothing."""
+    only those the stored calibration marks ready. An unreadable calibration acts on nothing.
+
+    D-03: with the switch on, a calibration that is empty, unstamped, or stamped for another model or prompt version
+    lets no kind act; the reason is logged (once per read) and kept in ``_calibration["reason"]``."""
     configured = rc3_visual_qa.redraw_kinds(settings.rc3_visual_qa_redraw_kinds)
     if not settings.rc3_qa_calibration_enabled or not configured:
         return configured
+    expected = calibration_expected()
     now = time.monotonic()
-    if now - _calibration["at"] > CALIBRATION_TTL_SEC:
+    if _calibration["at"] is None or now - _calibration["at"] > CALIBRATION_TTL_SEC:
         try:
             from app.services.firestore import get_rc3_run_service
 
@@ -45,7 +57,10 @@ async def acting_kinds() -> set[str]:
             logger.warning("[RC3-QA] could not read the calibration; no kind acts", exc_info=True)
             _calibration["doc"] = None
         _calibration["at"] = now
-    return rc3_visual_qa.acting_kinds(configured, _calibration["doc"])
+        _calibration["reason"] = rc3_visual_qa.calibration_mismatch(_calibration["doc"], expected)
+        if _calibration["reason"]:
+            logger.warning("[RC3-QA] calibration not used, no kind acts: %s", _calibration["reason"])
+    return rc3_visual_qa.acting_kinds(configured, _calibration["doc"], expected=expected)
 
 
 def _entity(asset_id: str) -> str:

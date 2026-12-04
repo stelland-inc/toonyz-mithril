@@ -14,6 +14,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Any
 
 from google.cloud import firestore
@@ -21,7 +22,7 @@ from google.cloud.firestore_v1 import DocumentReference
 from google.oauth2 import service_account
 
 from app.config import get_settings
-from app.core import rc3_auto_start, story_entities, story_position
+from app.core import rc3_auto_start, rc3_semantic_review, story_entities, story_position
 from app.core.character_registry import apply_registry
 from app.core.clip_provenance import GENERATION_PROVENANCE_KEYS
 from app.core.judge_rollup import rollup_judge_verdicts
@@ -67,6 +68,7 @@ from app.models.job import (
     VideoAssembleJobSubmitRequest,
     VideoRestyleJobSubmitRequest,
     VideoSplitterJobSubmitRequest,
+    rc3_original_problem,
 )
 from app.prompts.storyboard import STORYBOARD_PROMPT_ENGINE_VERSION
 from app.services.datasets.direction_type import genre_lookup_keys
@@ -332,6 +334,18 @@ class Rc3ReviewRefused(Exception):
         super().__init__(message)
 
 
+class Rc3SemanticReviewRefused(Exception):
+    """Raised when a meaning review cannot start (#1059 D8).
+
+    ``reason`` is one of ``rc3_semantic_review.start_refusal``'s codes: ``run_not_found`` (route: 404),
+    ``run_not_ready``, ``script_changed`` or ``review_running`` (409).
+    """
+
+    def __init__(self, reason: str, message: str):
+        self.reason = reason
+        super().__init__(message)
+
+
 class Rc3StoryboardRefused(Exception):
     """Raised when an RC3 storyboard or frame job cannot start (#982).
 
@@ -517,9 +531,36 @@ async def changed_sheets(runs: Any, project_id: str, direction: dict) -> list[st
 
     props = await runs.list_character_props(project_id) + await runs.list_object_props(project_id)
     backgrounds = await runs.list_backgrounds(project_id)
-    # Step 3 M0 (S3-007): with the Step 3 switch on, the pinned image counts too.
-    return rc3_direction.direction_sheets_current(
-        direction, props, backgrounds, pin_image=get_settings().rc3_step3_foundation_enabled
+    # Step 3 M0 (S3-007): with both switches on, the pinned image counts for a marked direction too.
+    enforced = sheet_pin_enforced()
+    changed = rc3_direction.direction_sheets_current(direction, props, backgrounds, pin_image=enforced)
+    if get_settings().rc3_step3_foundation_enabled and not rc3_direction.sheet_pin_image_enforced(
+        direction, enforced
+    ):
+        _log_sheet_pin_shadow(project_id, direction, rc3_direction.direction_image_changes(
+            direction, props, backgrounds
+        ), enforced)
+    return changed
+
+
+def sheet_pin_enforced() -> bool:
+    """S3-007 SW-1 (O-10): sheet image pinning is enforced only with the foundation switch on too."""
+    current = get_settings()
+    return bool(current.rc3_step3_foundation_enabled and current.rc3_step3_sheet_pin_enforcement_enabled)
+
+
+def _log_sheet_pin_shadow(project_id: str, direction: dict, assets: list[str], enforced: bool) -> None:
+    """S3-007 shadow mode (O-8): a pinned image no longer on its sheet, for a direction the image does not count for
+    (enforcement off, or the direction is not marked). Logged only; nothing is refused for it. Ids only, no address."""
+    if not assets:
+        return
+    logger.info(
+        "[RC3-SHEET-PIN] shadow: project %s direction %s: pinned image no longer on the sheet for %s "
+        "(%s; not refused)",
+        project_id,
+        direction.get("jobId") or "?",
+        ", ".join(assets),
+        "direction not marked" if enforced else "enforcement off",
     )
 
 
@@ -530,7 +571,8 @@ async def live_asset_sources(runs: Any, project_id: str, direction: dict) -> dic
     ``runs`` is the run service; its character, object and background lists are read once.
     """
     pin = direction.get("sheetPin")
-    if not isinstance(pin, dict) or not pin:
+    # Merge of integration/rc4-redesign (owner decision 2026-11-24): with #1027 off, the snapshot, as before #1027.
+    if not isinstance(pin, dict) or not pin or not get_settings().rc3_per_shot_currency_enabled:
         return direction.get("assetSources") or {}
     from app.core import rc3_direction
 
@@ -835,6 +877,13 @@ class JobQueueService:
         job_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc)
 
+        # #1071: a redraw after a text change edits the current picture.
+        edit_fields = {
+            name: value
+            for name in ("edit_base_url", "edit_before", "edit_after", "style_text")
+            if (value := getattr(request, name))
+        }
+
         job = JobDocument(
             id=job_id,
             type=JobType.PROP_DESIGN_SHEET,
@@ -863,6 +912,7 @@ class JobQueueService:
             style_rules=request.style_rules,
             max_style_retries=request.max_style_retries,
             correlation_id=current_correlation_id(),
+            **edit_fields,
         )
 
         # Store in Firestore
@@ -2374,6 +2424,56 @@ class JobQueueService:
         await self.db.collection(self.DLQ_COLLECTION).document(dlq_id).set(dlq_doc)
         logger.warning(f"Job {job_id} moved to DLQ as {dlq_id}")
 
+    async def _rc3_provenance(self, request: Rc3ScriptJobSubmitRequest) -> dict[str, Any] | None:
+        """Step 3 M1 H-1: the run's source as the server fixes it (``JobDocument.rc3_provenance``), or None, in which case
+        the run is never bound.
+
+        The page only names a conversion (the applied story's ``batchJobId``, a field clients can write until blocker B).
+        That counts only when the job is a completed ID-converter batch of this very project that carries a well-formed
+        record of the original it read (``rc3_original``, which the conversion worker writes; ``rc3_original_problem``). The record is copied from that job's own document and the text's digest is computed
+        here from the submitted text: nothing comes from the page beyond the name, nor from ``idConverter/data`` or the
+        run document. Any doubt gives None, never a refusal: the submit goes ahead as it did before H-1.
+        """
+        conversion_id = request.conversion_job_id
+        if not isinstance(conversion_id, str) or not conversion_id:
+            return None
+        if len(conversion_id) > 128 or "/" in conversion_id:
+            logger.warning(f"[RC3-SCRIPT] project {request.project_id}: the named conversion is not a job ID; "
+                           "the run will not be bound")
+            return None
+        try:
+            conversion = await self.get_job(conversion_id)
+        except Exception:
+            logger.warning(f"[RC3-SCRIPT] project {request.project_id}: conversion {conversion_id} could not be read; "
+                           "the run will not be bound", exc_info=True)
+            return None
+        original = getattr(conversion, "rc3_original", None)
+        if conversion is None:
+            why = "no such job"
+        elif conversion.id != conversion_id:
+            why = "the job document is another job's"
+        elif conversion.project_id != request.project_id:
+            why = "another project's job"
+        elif conversion.type != JobType.ID_CONVERTER_BATCH:
+            why = "not a conversion"
+        elif conversion.status != JobStatus.COMPLETED:
+            why = f"not finished ({conversion.status})"
+        else:
+            # Review of H-1, M-2: the record is copied onto the run's job document, so it must be exactly what the
+            # conversion worker writes (U3's own check). Anything else could not be stored or serialised there and would
+            # fail the submit; it is not used instead.
+            problem = rc3_original_problem(original)
+            why = f"its record has {problem}" if problem else None
+        if why:
+            logger.warning(f"[RC3-SCRIPT] project {request.project_id}: conversion {conversion_id}: {why}; "
+                           "the run will not be bound")
+            return None
+        return {
+            "conversionJobId": conversion_id,
+            "original": copy.deepcopy(original),
+            "textDigest": hashlib.sha256(request.text.encode("utf-8")).hexdigest(),
+        }
+
     async def create_rc3_script_job(
         self,
         request: Rc3ScriptJobSubmitRequest,
@@ -2409,6 +2509,9 @@ class JobQueueService:
                 "The new story is still being prepared. Write the script again when it's ready.",
             )
 
+        # Step 3 M1 H-1: what U3 may bind this run against, fixed now (None: never bound).
+        provenance = await self._rc3_provenance(request)
+
         job_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc)
 
@@ -2434,6 +2537,7 @@ class JobQueueService:
             part_index=request.part_index,
             rc3_text_s3_key=text_s3_key,
             rc3_brief=request.brief,
+            rc3_provenance=provenance,
             llm_provider=request.llm_provider,
             max_retries=1,
             correlation_id=current_correlation_id(),
@@ -2496,13 +2600,11 @@ class JobQueueService:
             raise Rc3DirectionRefused(
                 "script_not_approved", "The run's script is not approved (or changed since)"
             )
-        from app.core import rc3_direction, rc3_script
+        from app.core import rc3_direction, rc3_direction_editor, rc3_direction_reading, rc3_script
 
         from app.core import rc3_workflow
 
-        if run.get("checkErrors") and not (
-            get_settings().rc3_workflow_contract_enabled and rc3_workflow.approval_is_clean(run)
-        ):
+        if run.get("checkErrors") and not rc3_workflow.approval_is_clean(run):
             raise Rc3DirectionRefused(
                 "script_checks_failed",
                 "The run's script fails its checks: " + rc3_script.check_error_message(run),
@@ -2622,6 +2724,14 @@ class JobQueueService:
                 "assets": built["assets"],
                 "assetSources": built["assetSources"],
                 "sheetPin": built["sheetPin"],
+                # S3-007 (O-8, forward only): only a direction made with both switches on is marked, so only it is
+                # ever refused for its pinned image. With either switch off the doc is exactly as before.
+                **({rc3_direction.SHEET_PIN_IMAGE_MARK: True} if sheet_pin_enforced() else {}),
+                # Step 4 direction reading (forward only): every new direction is marked with the reading version;
+                # only a marked direction is directed with the reading and gets the shot rules.
+                rc3_direction_reading.MARK: rc3_direction_reading.READING_VERSION,
+                # Step 4 editor pass (forward only): only a marked direction is edited by a second call.
+                **rc3_direction_editor.mark(),
                 "unused": built["unused"],
                 "unlinked": built["unlinked"],
                 "missing": missing,
@@ -2800,15 +2910,13 @@ class JobQueueService:
             )
         from app.core import rc3_workflow
 
-        # RC4 SA-P4 P4-D-2 (owner decision K-7): a v4 direction is checked whatever the setting is now.
-        if get_settings().rc3_workflow_contract_enabled or rc3_workflow.is_v4(direction):
-            # Audit P0.3 (UX-04): the direction was never re-checked; an approval with errors
-            # stands only when each error was overridden with a reason.
-            if not rc3_workflow.approval_is_clean(direction):
-                raise Rc3StoryboardRefused(
-                    "direction_checks_failed",
-                    "The direction fails its checks: " + ", ".join(direction.get("checkErrors") or []),
-                )
+        # Audit P0.3 (UX-04): the direction was never re-checked; an approval with errors
+        # stands only when each error was overridden with a reason.
+        if not rc3_workflow.approval_is_clean(direction):
+            raise Rc3StoryboardRefused(
+                "direction_checks_failed",
+                "The direction fails its checks: " + ", ".join(direction.get("checkErrors") or []),
+            )
         _refuse_stale_direction(run, direction)
         await _refuse_stale_sheets(runs, request.project_id, direction)
         # #1027 S3 (block): a shot written from beat text that has since changed waits for the PD
@@ -3340,6 +3448,49 @@ class JobQueueService:
             },
         )
         logger.info(f"Created RC3 music job {job.id} for plan {request.plan_id}")
+        return job
+
+    async def create_rc3_semantic_review_job(
+        self,
+        project_id: str,
+        run_id: str,
+        script_digest: str,
+        user_id: str,
+        trigger: str,
+    ) -> JobDocument:
+        """Create a meaning review job and its ``running`` document in one transaction (#1059 D4, D5, D8).
+
+        The job id is the document id. The run and its reviews are read in the same transaction, so two starts at
+        once cannot both run. The run is never written.
+        """
+        runs = get_rc3_run_service()
+        job = self._rc3_job(
+            JobType.RC3_SEMANTIC_REVIEW,
+            SimpleNamespace(project_id=project_id, run_id=run_id, direction_id=None),
+            user_id,
+            rc3_script_digest=script_digest,
+            rc3_review_trigger=trigger,
+        )
+        run_ref = runs._doc_ref(project_id, run_id)
+        reviews = runs._semantic_reviews(project_id, run_id)
+        job_ref = self._job_ref(job.id)
+        review_ref = runs._semantic_review_ref(project_id, run_id, job.id)
+        fields = rc3_semantic_review.new_document(script_digest, trigger, user_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> None:
+            snapshot = await run_ref.get(transaction=transaction)
+            run = (snapshot.to_dict() or {}) if snapshot.exists else None
+            docs = [doc.to_dict() or {} async for doc in reviews.stream(transaction=transaction)]
+            code = rc3_semantic_review.start_refusal(run, script_digest, docs, datetime.now(timezone.utc))
+            if code:
+                raise Rc3SemanticReviewRefused(code, rc3_semantic_review.MESSAGES[code])
+            transaction.set(job_ref, job.model_dump(mode="json"))
+            transaction.set(review_ref, {**fields, "createdAt": firestore.SERVER_TIMESTAMP})
+
+        await _txn(transaction)
+        logger.info(f"Created RC3 semantic review job {job.id} ({trigger}) for run {run_id}")
         return job
 
     async def create_story_adaptation_job(
@@ -6288,6 +6439,45 @@ class _LedgerNoChange(Exception):  # noqa: N818 - a control signal, not an error
         self.result = result
 
 
+# O-14 (2026-11-25): saves of one project's identity records that overlap collide on the project's links guard. A commit
+# that collides waits for the others' locks while it holds its own (about 2 s on the emulator; not known for a real
+# Firestore), so saves retried at once collide again in step until the SDK gives up. A save that collided therefore
+# waits a random time, from none to a limit that grows past that lock wait, before it reads again. No wait before the
+# first attempt: a save that meets no other is as fast as before.
+IDENTITY_SAVE_ATTEMPTS = 8  # in all, across transactions
+IDENTITY_SAVE_WAIT_S = 2.0  # the limit of the first wait; doubled for each further one, up to
+IDENTITY_SAVE_MAX_WAIT_S = 8.0
+# No attempt STARTS after this; one that started may still wait on a lock (the emulator's longest: about 30 s). The page's
+# proxy ends the request at 60 s.
+IDENTITY_SAVE_DEADLINE_S = 20.0
+
+
+class IdentitySaveBusyError(Exception):
+    """One identity record save used up its attempts or its time on collisions with other saves. Nothing was written."""
+
+
+def _transaction_error(exc: BaseException) -> BaseException:
+    """The error that ended a transaction. The SDK rolls back before it raises, so when that rollback fails too, its error
+    is raised with the one before it as its context: the earliest one says what happened to the transaction. The gRPC
+    error each of the SDK's errors is made from is not one of them."""
+    import grpc
+
+    ended: BaseException = exc
+    at: BaseException | None = exc
+    while at is not None:
+        if not isinstance(at, grpc.RpcError):
+            ended = at
+        at = at.__context__
+    return ended
+
+
+def _finished(fields: dict) -> dict:
+    """#1059: a review's fields, with the server time when they finish it."""
+    if fields.get("status") not in rc3_semantic_review.TERMINAL:
+        return fields
+    return {**fields, "finishedAt": firestore.SERVER_TIMESTAMP}
+
+
 class Rc3RunService:
     """RC3 test-lane run docs: ``projects/{projectId}/rc3Runs/{runId}`` (#980).
 
@@ -6337,6 +6527,7 @@ class Rc3RunService:
         check_error_refs: dict | None = None,
         source_checks: dict | None = None,
         fidelity: dict | None = None,
+        category: str | None = None,
     ) -> int:
         """Write one accepted PD edit atomically (#995 D3, D4, D8).
 
@@ -6378,6 +6569,8 @@ class Rc3RunService:
                 {
                     **record,
                     "reason": reason,
+                    # #1072: only when the PD chose one (and the route let it through).
+                    **({"category": category} if category is not None else {}),
                     "baseDigest": base_digest,
                     "newDigest": new_digest,
                     "by": {"id": editor["id"], "name": editor["name"]},
@@ -6554,6 +6747,36 @@ class Rc3RunService:
         await self._auto_start_ref(project_id, run_id, key).update(
             {"jobId": job_id, "status": status}
         )
+
+    # --- meaning reviews (#1059): rc3Runs/{r}/semanticReviews/{jobId} ----------------------
+
+    def _semantic_reviews(self, project_id: str, run_id: str) -> Any:
+        return self._doc_ref(project_id, run_id).collection("semanticReviews")
+
+    def _semantic_review_ref(self, project_id: str, run_id: str, review_id: str) -> DocumentReference:
+        return self._semantic_reviews(project_id, run_id).document(review_id)
+
+    async def create_semantic_review(self, project_id: str, run_id: str, review_id: str, fields: dict) -> None:
+        """A review document without a job (``not_run``, D7)."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self._semantic_review_ref(project_id, run_id, review_id).set(
+            {**_finished(fields), "createdAt": SERVER_TIMESTAMP}
+        )
+
+    async def update_semantic_review(self, project_id: str, run_id: str, review_id: str, fields: dict) -> None:
+        """Merge ``fields`` onto the review; a finishing status also writes ``finishedAt``."""
+        await self._semantic_review_ref(project_id, run_id, review_id).update(_finished(fields))
+
+    async def get_semantic_review(self, project_id: str, run_id: str, review_id: str) -> dict | None:
+        snapshot = await self._semantic_review_ref(project_id, run_id, review_id).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def list_semantic_reviews(self, project_id: str, run_id: str) -> list[dict]:
+        return [
+            {**(doc.to_dict() or {}), "id": doc.id}
+            async for doc in self._semantic_reviews(project_id, run_id).stream()
+        ]
 
     async def list_storyboards(
         self, project_id: str, run_id: str, direction_id: str
@@ -7606,18 +7829,30 @@ class Rc3RunService:
         record and the guard together. Two saves that overlap both read and write the guard, so Firestore commits one
         and retries the other, which then reads the first one's link and is checked again: the check and the write
         can no longer be split by another save. The very first save of a project creates the guard; if another save
-        created it first, the create fails and the save runs once more against the guard that now exists. Returns the
-        stored record and no errors, or None and the errors (nothing written)."""
-        from google.api_core.exceptions import AlreadyExists
+        created it first, the create fails and the save runs again against the guard that now exists. An attempt after a
+        collision waits a random time (``IDENTITY_SAVE_WAIT_S``), holding no lock, before it reads again; a save that
+        runs out of attempts or time is refused (``RECORD_BUSY``). Returns the stored record and no errors, or None and
+        the errors (nothing written)."""
+        from google.api_core.exceptions import Aborted, AlreadyExists
         from google.cloud.firestore_v1 import SERVER_TIMESTAMP
 
         from app.core import rc3_identity
 
         records_ref = self._identity_records(project_id)
         guard_ref = self._identity_links_guard(project_id)
+        clock = asyncio.get_running_loop().time
+        started, attempts = clock(), 0
 
         @firestore.async_transactional
         async def _txn(transaction: firestore.AsyncTransaction) -> tuple[dict | None, list[str]]:
+            nonlocal attempts
+            left = IDENTITY_SAVE_DEADLINE_S - (clock() - started)
+            if attempts:
+                if attempts >= IDENTITY_SAVE_ATTEMPTS or left <= 0:
+                    raise IdentitySaveBusyError
+                longest = min(IDENTITY_SAVE_MAX_WAIT_S, IDENTITY_SAVE_WAIT_S * 2 ** (attempts - 1))
+                await asyncio.sleep(random.uniform(0, min(longest, left)))
+            attempts += 1
             guard = await guard_ref.get(transaction=transaction)
             records = {snap.id: snap.to_dict() or {} for snap in await records_ref.get(transaction=transaction)}
             stored, errors = rc3_identity.plan_save(raw, entity_id, known, records, editor, base_version)
@@ -7632,11 +7867,21 @@ class Rc3RunService:
                 transaction.create(guard_ref, marker)
             return stored, []
 
-        try:
-            return await _txn(self.db.transaction())
-        except AlreadyExists:
-            # Another save created the guard between this one's read and its commit: nothing was written; run again.
-            return await _txn(self.db.transaction())
+        for _ in range(IDENTITY_SAVE_ATTEMPTS):
+            try:
+                return await _txn(self.db.transaction())
+            except Exception as exc:
+                ended = _transaction_error(exc)
+                if isinstance(ended, IdentitySaveBusyError):
+                    break
+                # Run again only where nothing was written: another save created the guard between this one's read and
+                # its commit, a read met a conflict (which the SDK does not retry), or every commit of the SDK's did.
+                if not (isinstance(ended, (AlreadyExists, Aborted)) or _is_retry_exhaustion(ended)):
+                    raise
+        logger.warning(
+            f"[RC3-IDENTITY] {project_id} {entity_id} not saved: {attempts} attempts in {clock() - started:.1f}s collided"
+        )
+        return None, [rc3_identity.RECORD_BUSY]
 
     def _place_records(self, project_id: str):
         return self.db.collection("projects").document(project_id).collection("rc3Places")

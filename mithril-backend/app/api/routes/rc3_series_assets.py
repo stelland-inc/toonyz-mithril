@@ -13,7 +13,11 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import require_project_decider
+from app.api.rc3_access import (
+    require_project_and_series_access,
+    require_project_decider,
+    require_series_of_project_access,
+)
 from app.config import get_settings
 from app.services import rc3_series_assets
 
@@ -41,6 +45,7 @@ def _enabled() -> None:
 @router.get("")
 async def get_series_assets(project_id: str, user: AuthenticatedUser) -> dict[str, Any]:
     _enabled()
+    await require_project_and_series_access(project_id, user)  # Phase 0 P0-4g (SR-22, SR-26)
     found = await rc3_series_assets.view(project_id)
     if not found:
         return {"seriesId": None, "offers": [], "join": None}
@@ -51,6 +56,7 @@ async def get_series_assets(project_id: str, user: AuthenticatedUser) -> dict[st
 async def use_series_sheet(request: Rc3SeriesSheetUseRequest, user: AuthenticatedUser) -> dict[str, Any]:
     _enabled()
     await require_project_decider(request.project_id, user)
+    await require_series_of_project_access(request.project_id, user)  # Phase 0 P0-4g (SR-26): the offers' series
     used = await rc3_series_assets.use(
         request.project_id, request.entity_id, request.from_project_id, request.doc_id, user.uid
     )

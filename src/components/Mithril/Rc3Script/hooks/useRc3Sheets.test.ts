@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sheetLookText } from '@/lib/rc3/sheetLook';
 
 import type { JobQueueDocument } from '../../services/firestore/jobQueue';
 import type { BackgroundDocument, PropDocument, Rc3Run } from '../../services/firestore/types';
@@ -61,8 +62,11 @@ vi.mock('../../services/firestore/propDesigner', () => ({
   getProps: m.getProps,
   saveProp: m.saveProp,
   updatePropDesignSheetImage: m.updatePropDesignSheetImage,
-  updateProp: m.updateProp,
-  updatePropDesignSheetPrompt: m.updatePropDesignSheetPrompt,
+  // The prompt, its Korean and its basis are one write (R-2); shown to the tests as the prompt write.
+  updateProp: (pid: string, id: string, patch: Record<string, unknown>) =>
+    'designSheetPrompt' in patch
+      ? m.updatePropDesignSheetPrompt(pid, id, patch.designSheetPrompt, patch.designSheetPromptSourceKo, patch.designSheetPromptBasis)
+      : m.updateProp(pid, id, patch),
 }));
 vi.mock('../../hooks/useTranslateOnSave', () => ({ useTranslateOnSave: () => ({ save: m.translate }) }));
 vi.mock('../../services/firestore/bgSheet', () => ({
@@ -107,6 +111,7 @@ import { variantAnchor, type Rc3IdentityList } from '@/lib/rc3/rc3Identity';
 import { resetRc3ConfigForTests } from '@/lib/rc3/useRc3Config';
 import type { Rc3SheetWriteResult } from '../../services/firestore/rc3Sheets';
 import { rc3GenreLabel, submittedPrompt } from '../utils/sheetJobs';
+import { promptBasisOf } from '../utils/sheets';
 import { useRc3Sheets } from './useRc3Sheets';
 
 /** What a writer in `rc3Sheets.ts` returns for a landed image with no earlier entries. */
@@ -325,6 +330,7 @@ describe('useRc3Sheets', () => {
       description: 'Small corner cafe.',
       drawnAt: expect.any(Number),
       bgName: 'L_CAFE',
+      keepEdit: true,
     });
   });
 
@@ -395,8 +401,8 @@ describe('useRc3Sheets editing (#1000)', () => {
     const hook = await mount();
     await act(() => hook.result.current.savePrompt(rowOf(hook, 'character'), '빨간 옷 소녀'));
     expect(m.translate).toHaveBeenCalledWith('빨간 옷 소녀', 'image', 'proj1');
-    expect(m.updatePropDesignSheetPrompt).toHaveBeenCalledWith('proj1', 'p1', 'A girl in red.', '빨간 옷 소녀');
-    expect(m.updateProp).toHaveBeenCalledWith('proj1', 'p1', { designSheetPromptBasis: 'Red hair.' });
+    expect(m.updatePropDesignSheetPrompt.mock.calls).toEqual([['proj1', 'p1', 'A girl in red.', '빨간 옷 소녀', 'Red hair.']]);
+    expect(m.updateProp).not.toHaveBeenCalled();
     const row = rowOf(hook, 'character');
     expect([row.prompt, row.promptSourceKo, row.promptBasis]).toEqual(['A girl in red.', '빨간 옷 소녀', 'Red hair.']);
   });
@@ -542,6 +548,542 @@ describe('useRc3Sheets drawing (#1000)', () => {
     const row = rowOf(hook, 'character');
     await act(() => hook.result.current.draw(row));
     expect(bodyOf().prompt).toBe(hook.result.current.defaultPrompt(row));
+  });
+
+  describe('S3-005 review R-2: prompt saves of one row', () => {
+    const held = () => {
+      let resolve!: (value: unknown) => void;
+      const promise = new Promise((r) => {
+        resolve = r;
+      });
+      return { promise, resolve };
+    };
+
+    it('only the newest is written, whatever order their translations end in', async () => {
+      m.getProps.mockResolvedValue([prop()]);
+      const hook = await mount();
+      const first = held();
+      m.translate.mockImplementationOnce(() => first.promise);
+      const row = rowOf(hook, 'character');
+      const results: Array<Promise<boolean>> = [];
+      act(() => {
+        results.push(hook.result.current.savePrompt(row, 'one'), hook.result.current.savePrompt(row, 'two'), hook.result.current.savePrompt(row, 'three'));
+      });
+      expect(hook.result.current.unsavedPrompt!(row)).toEqual({ text: 'three', failed: false, refused: false });
+      await act(async () => first.resolve({ finalValue: 'one', sourceKo: null }));
+      expect(await Promise.all(results)).toEqual([false, false, true]);
+      expect(m.updatePropDesignSheetPrompt.mock.calls.map((c) => c[2])).toEqual(['three']);
+      expect(rowOf(hook, 'character').prompt).toBe('three');
+      expect(hook.result.current.unsavedPrompt!(row)).toBeNull();
+    });
+
+    it('an edit on a row with no description is kept, sent by Draw, and not called older than its description', async () => {
+      m.getProps.mockResolvedValue([prop()]);
+      fetchMock.mockResolvedValue(ok({}));
+      const hook = await mount();
+      expect(rowOf(hook, 'character').description).toBe('');
+      await act(async () => expect(await hook.result.current.savePrompt(rowOf(hook, 'character'), 'my words')).toBe(true));
+      expect(m.updatePropDesignSheetPrompt.mock.calls).toEqual([['proj1', 'p1', 'my words', '', '-']]);
+      expect(rowOf(hook, 'character')).toMatchObject({ prompt: 'my words', promptBasis: '-' });
+      expect(promptBasisOf(rowOf(hook, 'character').description)).toBe(rowOf(hook, 'character').promptBasis);
+      await act(() => hook.result.current.draw(rowOf(hook, 'character')));
+      expect(bodyOf().prompt).toBe('my words');
+    });
+
+    it('a translation that never ends blocks neither a later save nor Rebuild', async () => {
+      m.getProps.mockResolvedValue([prop({ description: 'Red hair.' })]);
+      const hook = await mount();
+      const row = rowOf(hook, 'character');
+      m.translate.mockImplementationOnce(() => new Promise(() => {}));
+      act(() => void hook.result.current.savePrompt(row, '끝나지 않는 번역'));
+      await act(async () => expect(await hook.result.current.savePrompt(row, 'a later edit')).toBe(true));
+      expect(rowOf(hook, 'character')).toMatchObject({ prompt: 'a later edit', promptBasis: 'Red hair.' });
+      await act(() => hook.result.current.rebuildPrompt(row));
+      expect(rowOf(hook, 'character').promptBasis).toBeNull();
+    });
+
+    it('what the document holds is put on the row, in the order it was asked for, whatever becomes of a newer one', async () => {
+      m.getProps.mockResolvedValue([prop({ description: 'Red hair.' })]);
+      const hook = await mount();
+      const row = rowOf(hook, 'character');
+      // 'one' is on its way to the document; a newer text fails: the row says 'one', the box keeps the newer text.
+      const first = held();
+      m.updatePropDesignSheetPrompt.mockImplementationOnce(() => first.promise);
+      await act(async () => {
+        void hook.result.current.savePrompt(row, 'one');
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      m.translate.mockRejectedValueOnce(new Error('translator down'));
+      await act(async () => expect(await hook.result.current.savePrompt(row, '둘')).toBe(false));
+      await act(async () => first.resolve(undefined));
+      expect(rowOf(hook, 'character')).toMatchObject({ prompt: 'one', promptBasis: 'Red hair.' });
+      expect(hook.result.current.unsavedPrompt!(row)).toEqual({ text: '둘', failed: true, refused: true });
+      expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: 'translator down' });
+
+      // 'three' is acknowledged only after a Rebuild that was asked for later: the row stays rebuilt.
+      const second = held();
+      m.updatePropDesignSheetPrompt.mockImplementationOnce(() => second.promise);
+      await act(async () => {
+        void hook.result.current.savePrompt(row, 'three');
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      await act(() => hook.result.current.rebuildPrompt(row));
+      await act(async () => second.resolve(undefined));
+      expect(rowOf(hook, 'character').promptBasis).toBeNull();
+
+      // 'four' reaches the document, a Rebuild asked for meanwhile is refused: the row says 'four'.
+      const third = held();
+      m.updatePropDesignSheetPrompt.mockImplementationOnce(() => third.promise);
+      await act(async () => {
+        void hook.result.current.savePrompt(row, 'four');
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      m.updateProp.mockRejectedValueOnce(new Error('write refused'));
+      await act(() => hook.result.current.rebuildPrompt(row));
+      await act(async () => third.resolve(undefined));
+      expect(rowOf(hook, 'character')).toMatchObject({ prompt: 'four', promptBasis: 'Red hair.' });
+    });
+
+    it('an emptied box behind a save on its way: the document and the row both end with the built instructions', async () => {
+      m.getProps.mockResolvedValue([prop({ description: 'Red hair.' })]);
+      const hook = await mount();
+      const row = rowOf(hook, 'character');
+      const doc: string[] = [];
+      const first = held();
+      m.updatePropDesignSheetPrompt.mockImplementationOnce((_p: string, _d: string, text: string, _k: string, basis: string) => {
+        doc.push(`${text}|${basis}`);
+        return first.promise;
+      });
+      m.updateProp.mockImplementationOnce(async (_p: string, _d: string, patch: Record<string, unknown>) => void doc.push(`|${patch.designSheetPromptBasis}`));
+      await act(async () => {
+        void hook.result.current.savePrompt(row, 'A');
+        await new Promise((r) => setTimeout(r, 0));
+        void hook.result.current.savePrompt(row, '');
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      await act(async () => first.resolve(undefined));
+      expect(doc).toEqual(['A|Red hair.', '|']);
+      expect(rowOf(hook, 'character').promptBasis).toBeNull();
+      expect(hook.result.current.unsavedPrompt!(row)).toBeNull();
+    });
+
+    it('a place: prompt writes go one at a time (a conflicted transaction can land late), and only the newest is written', async () => {
+      m.getBackgrounds.mockResolvedValue([bg({ description: 'A cafe.' })]);
+      const hook = await mount();
+      const row = rowOf(hook, 'background');
+      const first = held();
+      m.updateBackgroundAnglePrompts.mockImplementationOnce(() => first.promise);
+      await act(async () => {
+        void hook.result.current.savePrompt(row, 'one');
+        await new Promise((r) => setTimeout(r, 0));
+        void hook.result.current.savePrompt(row, 'two');
+        await new Promise((r) => setTimeout(r, 0));
+        void hook.result.current.savePrompt(row, 'three');
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      const written = () => m.updateBackgroundAnglePrompts.mock.calls.map((c) => c[2][0].prompt);
+      expect(written()).toEqual(['one']);
+      await act(async () => {
+        first.resolve(undefined);
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      expect(written()).toEqual(['one', 'three']);
+      expect(rowOf(hook, 'background').prompt).toBe('three');
+      // Rebuild waits for its turn too.
+      const last = held();
+      m.updateBackgroundAnglePrompts.mockImplementationOnce(() => last.promise);
+      let rebuilt!: Promise<void>;
+      await act(async () => {
+        void hook.result.current.savePrompt(row, 'four');
+        await new Promise((r) => setTimeout(r, 0));
+        rebuilt = hook.result.current.rebuildPrompt(row);
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      expect(written()).toEqual(['one', 'three', 'four']);
+      await act(async () => {
+        last.resolve(undefined);
+        await rebuilt;
+      });
+      expect(m.updateBackgroundAnglePrompts.mock.calls.at(-1)![2][0]).toMatchObject({ promptBasis: null });
+      expect(rowOf(hook, 'background').promptBasis).toBeNull();
+    });
+
+    it('a place: a refused write does not block the next; one never written is never shown as stored', async () => {
+      m.getBackgrounds.mockResolvedValue([bg({ description: 'A cafe.' })]);
+      const hook = await mount();
+      const row = rowOf(hook, 'background');
+      const first = held();
+      m.updateBackgroundAnglePrompts.mockImplementationOnce(() => first.promise).mockRejectedValueOnce(new Error('write refused'));
+      await act(async () => {
+        void hook.result.current.savePrompt(row, 'one');
+        await new Promise((r) => setTimeout(r, 0));
+        void hook.result.current.savePrompt(row, 'two');
+        await new Promise((r) => setTimeout(r, 0));
+        void hook.result.current.savePrompt(row, 'three');
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      await act(async () => {
+        first.resolve(undefined);
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      // 'two' was replaced before its turn and 'three' was refused: the document and the row say 'one'.
+      expect(rowOf(hook, 'background').prompt).toBe('one');
+      expect(hook.result.current.unsavedPrompt!(row)).toEqual({ text: 'three', failed: true, refused: true });
+      await act(async () => expect(await hook.result.current.savePrompt(row, 'four')).toBe(true));
+      expect(rowOf(hook, 'background').prompt).toBe('four');
+
+      // A Rebuild replaced before its turn, its replacement refused: the row keeps what the document holds.
+      const last = held();
+      m.updateBackgroundAnglePrompts.mockImplementationOnce(() => last.promise).mockRejectedValueOnce(new Error('write refused'));
+      await act(async () => {
+        void hook.result.current.savePrompt(row, 'five');
+        await new Promise((r) => setTimeout(r, 0));
+        void hook.result.current.rebuildPrompt(row);
+        await new Promise((r) => setTimeout(r, 0));
+        void hook.result.current.savePrompt(row, 'six');
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      await act(async () => {
+        last.resolve(undefined);
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      expect(rowOf(hook, 'background')).toMatchObject({ prompt: 'five', promptBasis: 'A cafe.' });
+      // The PD's newer words and the reason stay: the replaced Rebuild ends without clearing them.
+      expect(hook.result.current.unsavedPrompt!(row)).toEqual({ text: 'six', failed: true, refused: true });
+      expect(hook.result.current.states['background:L_CAFE']).toEqual({ status: 'failed', error: 'write refused' });
+    });
+
+    it('"Create entries" of one project that ends after the page moved on never shows its rows there', async () => {
+      m.getProps.mockImplementation(async (pid: string) => [prop({ id: `${pid}-doc`, description: `text of ${pid}` })]);
+      const hook = renderHook(({ project }: { project: string }) => useRc3Sheets(project, run), { initialProps: { project: 'proj1' } });
+      const mina = () => hook.result.current.rows.find((r) => r.id === 'C_MINA')!;
+      await waitFor(() => expect(mina()?.description).toBe('text of proj1'));
+      const creating = held();
+      m.saveBackground.mockImplementationOnce(() => creating.promise);
+      let done!: Promise<void>;
+      act(() => {
+        done = hook.result.current.createEntries();
+      });
+      hook.rerender({ project: 'proj2' });
+      await waitFor(() => expect(mina()?.description).toBe('text of proj2'));
+      await act(async () => {
+        creating.resolve('b1');
+        await done;
+      });
+      expect(mina().description).toBe('text of proj2');
+    });
+
+    it('Draw does not wait for a save a newer one replaced, however long its translation takes', async () => {
+      m.getProps.mockResolvedValue([prop({ description: 'Red hair.' })]);
+      fetchMock.mockResolvedValue(ok({}));
+      const hook = await mount();
+      const row = rowOf(hook, 'character');
+      m.translate.mockImplementationOnce(() => new Promise(() => {}));
+      act(() => void hook.result.current.savePrompt(row, '끝나지 않는 번역'));
+      await act(async () => expect(await hook.result.current.savePrompt(row, 'the newest')).toBe(true));
+      await act(() => hook.result.current.draw(rowOf(hook, 'character')));
+      expect(bodyOf().prompt).toBe('the newest');
+    });
+
+    it('an emptied box whose rebuild fails is not stored; a failed Rebuild keeps nothing unsaved; another kind of error stays', async () => {
+      m.getProps.mockResolvedValue([prop({ description: 'Red hair.', designSheetPrompt: 'stored', designSheetPromptBasis: 'Red hair.' })]);
+      const hook = await mount();
+      const row = rowOf(hook, 'character');
+      m.updateProp.mockRejectedValueOnce(new Error('write refused'));
+      await act(async () => expect(await hook.result.current.savePrompt(row, '  ')).toBe(false));
+      expect(hook.result.current.unsavedPrompt!(row)).toEqual({ text: '  ', failed: true, refused: true });
+      m.updateProp.mockRejectedValueOnce(new Error('write refused'));
+      await act(() => hook.result.current.rebuildPrompt(row));
+      expect(hook.result.current.unsavedPrompt!(row)).toBeNull();
+      expect(rowOf(hook, 'character').promptBasis).toBe('Red hair.');
+      expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: 'write refused' });
+      m.updateProp.mockRejectedValueOnce(new Error('description refused'));
+      await act(() => hook.result.current.saveDescription(row, 'Blue hair.'));
+      await act(async () => void (await hook.result.current.savePrompt(rowOf(hook, 'character'), 'stored now')));
+      expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: 'description refused' });
+    });
+
+    it('Draw waits for an edit left after it was pressed, and refuses when that one could not be saved', async () => {
+      m.getProps.mockResolvedValue([prop({ description: 'Red hair.' })]);
+      fetchMock.mockResolvedValue(ok({}));
+      const hook = await mount();
+      const row = rowOf(hook, 'character');
+      const a = held();
+      const b = held();
+      m.translate.mockImplementationOnce(() => a.promise).mockImplementationOnce(() => b.promise);
+      let drawing!: Promise<void>;
+      act(() => {
+        void hook.result.current.savePrompt(row, 'a');
+        drawing = hook.result.current.draw(row);
+      });
+      act(() => void hook.result.current.savePrompt(row, 'b'));
+      await act(async () => a.resolve({ finalValue: 'a', sourceKo: null }));
+      expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('/submit'))).toHaveLength(0);
+      m.updatePropDesignSheetPrompt.mockRejectedValueOnce(new Error('write refused'));
+      await act(async () => {
+        b.resolve({ finalValue: 'b', sourceKo: null });
+        await drawing;
+      });
+      expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('/submit'))).toHaveLength(0);
+      expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: 'write refused' });
+    });
+
+    it('Draw sends the edit left after it was pressed once that one is stored, never the one before it', async () => {
+      m.getProps.mockResolvedValue([prop({ description: 'Red hair.' })]);
+      fetchMock.mockResolvedValue(ok({}));
+      const hook = await mount();
+      const row = rowOf(hook, 'character');
+      const a = held();
+      const b = held();
+      m.translate.mockImplementationOnce(() => a.promise).mockImplementationOnce(() => b.promise);
+      let drawing!: Promise<void>;
+      act(() => {
+        void hook.result.current.savePrompt(row, 'a');
+        drawing = hook.result.current.draw(row);
+      });
+      await act(async () => {}); // the Draw is waiting for 'a' now
+      act(() => void hook.result.current.savePrompt(row, 'b'));
+      await act(async () => a.resolve({ finalValue: 'a', sourceKo: null }));
+      await act(async () => {
+        b.resolve({ finalValue: 'b', sourceKo: null });
+        await drawing;
+      });
+      expect(bodyOf().prompt).toBe('b');
+    });
+
+    it('"Remove and draw" strips the newest words, also ones still being saved; words that could not be saved are left alone', async () => {
+      m.getProps.mockResolvedValue([prop({ description: 'Red hair.', designSheetPrompt: 'older words', designSheetPromptBasis: 'Red hair.' })]);
+      fetchMock.mockResolvedValue(ok({}));
+      const hook = await mount();
+      const row = rowOf(hook, 'character');
+      const a = held();
+      m.translate.mockImplementationOnce(() => a.promise);
+      let done!: Promise<void>;
+      act(() => {
+        void hook.result.current.savePrompt(row, 'newest words');
+        done = hook.result.current.removeAndDraw(row);
+      });
+      await act(async () => {
+        a.resolve({ finalValue: 'newest words', sourceKo: null });
+        await done;
+      });
+      expect(bodyOf().prompt).toBe('newest words');
+
+      // A place, whose edited prompt may not mention a person: the sentence leaves the words being saved.
+      m.getBackgrounds.mockResolvedValue([bg({ description: 'A cafe.' })]);
+      await act(() => hook.result.current.refresh());
+      fetchMock.mockClear();
+      fetchMock.mockResolvedValue(ok({ imageBase64: 'AAA' }));
+      const b = held();
+      m.translate.mockImplementationOnce(() => b.promise);
+      await act(async () => {
+        void hook.result.current.savePrompt(rowOf(hook, 'background'), 'A bright cafe. A woman stands by the door.');
+        done = hook.result.current.removeAndDraw(rowOf(hook, 'background'));
+      });
+      await act(async () => {
+        b.resolve({ finalValue: 'A bright cafe. A woman stands by the door.', sourceKo: null });
+        await done;
+      });
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body as string).prompt).toBe('A bright cafe.');
+
+      fetchMock.mockClear();
+      fetchMock.mockResolvedValue(ok({}));
+      m.updatePropDesignSheetPrompt.mockRejectedValueOnce(new Error('write refused'));
+      await act(async () => void (await hook.result.current.savePrompt(rowOf(hook, 'character'), 'not stored')));
+      const asked = m.translate.mock.calls.length;
+      await act(() => hook.result.current.removeAndDraw(rowOf(hook, 'character')));
+      expect(m.translate.mock.calls.length).toBe(asked);
+      expect(hook.result.current.unsavedPrompt!(rowOf(hook, 'character'))).toEqual({ text: 'not stored', failed: true, refused: true });
+      expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('/submit'))).toHaveLength(0);
+    });
+
+    it('what the PD types while a restore is written is not dropped by it', async () => {
+      m.getProps.mockResolvedValue([
+        prop({ description: 'Red hair.', designSheetImageRef: 'https://cdn/new.webp', designSheetPrompt: 'new prompt', sheetDrawnAt: 2000, sheetHistory: [
+          { imageRef: 'https://cdn/old.webp', prompt: 'old prompt', promptSourceKo: null, promptBasis: null, drawnAt: 1000, references: [], description: null },
+        ] }),
+      ]);
+      const hook = await mount();
+      const restoring = held();
+      m.restorePropSheet.mockImplementationOnce(() => restoring.promise);
+      let done!: Promise<void>;
+      await act(async () => {
+        done = hook.result.current.restore(rowOf(hook, 'character'), rowOf(hook, 'character').history[0]);
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      m.updatePropDesignSheetPrompt.mockRejectedValueOnce(new Error('write refused'));
+      await act(async () => void (await hook.result.current.savePrompt(rowOf(hook, 'character'), 'typed meanwhile')));
+      await act(async () => {
+        restoring.resolve(written('https://cdn/old.webp', 'old prompt', 9_000_000_000_000));
+        await done;
+      });
+      expect(hook.result.current.unsavedPrompt!(rowOf(hook, 'character'))).toEqual({ text: 'typed meanwhile', failed: true, refused: true });
+    });
+
+    it('a background drawing that lands keeps an edit saved while it drew, on the row and in what it asks the write to keep', async () => {
+      m.getBackgrounds.mockResolvedValue([bg({ description: 'A cafe.' })]);
+      const hook = await mount();
+      const image = held();
+      fetchMock.mockImplementationOnce(() => image.promise);
+      let drawing!: Promise<void>;
+      await act(async () => {
+        drawing = hook.result.current.draw(rowOf(hook, 'background'));
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      await act(async () => void (await hook.result.current.savePrompt(rowOf(hook, 'background'), 'my newer words')));
+      await act(async () => {
+        image.resolve(ok({ imageBase64: 'AAA' }));
+        await drawing;
+      });
+      expect(m.applyBackgroundSheetDraw.mock.calls.at(-1)![2]).toMatchObject({ keepEdit: true });
+      expect(rowOf(hook, 'background').prompt).toBe('my newer words');
+    });
+
+    it('a reload of one project that ends after the page moved on never shows its rows there', async () => {
+      m.getProps.mockImplementation(async (pid: string) => [prop({ id: `${pid}-doc`, description: `text of ${pid}` })]);
+      const hook = renderHook(({ project }: { project: string }) => useRc3Sheets(project, run), { initialProps: { project: 'proj1' } });
+      const mina = () => hook.result.current.rows.find((r) => r.id === 'C_MINA')!;
+      await waitFor(() => expect(mina()?.description).toBe('text of proj1'));
+      const late = held();
+      m.getProps.mockImplementationOnce(async () => (await late.promise) as never);
+      let reload!: Promise<void>;
+      act(() => {
+        reload = hook.result.current.refresh();
+      });
+      hook.rerender({ project: 'proj2' });
+      await waitFor(() => expect(mina()?.description).toBe('text of proj2'));
+      await act(async () => {
+        late.resolve([prop({ id: 'proj1-doc', description: 'late text of proj1' })]);
+        await reload;
+      });
+      expect(mina().description).toBe('text of proj2');
+    });
+
+    it('moving to a project with no approved script while another loads: nothing loads any more, and no row of it shows', async () => {
+      const late = held();
+      m.getProps.mockImplementationOnce(async () => (await late.promise) as never);
+      const hook = renderHook(({ project, r }: { project: string; r: Rc3Run | null }) => useRc3Sheets(project, r), {
+        initialProps: { project: 'proj1', r: run as Rc3Run | null },
+      });
+      expect(hook.result.current.loading).toBe(true);
+      hook.rerender({ project: 'proj2', r: null });
+      await act(async () => late.resolve([prop()]));
+      expect(hook.result.current.loading).toBe(false);
+      expect(hook.result.current.rows).toEqual([]);
+    });
+
+    it('a background with no description keeps its edit too', async () => {
+      m.getBackgrounds.mockResolvedValue([bg()]);
+      const hook = await mount();
+      const row = { ...rowOf(hook, 'background'), description: '' };
+      await act(async () => expect(await hook.result.current.savePrompt(row, 'my place')).toBe(true));
+      expect(m.updateBackgroundAnglePrompts.mock.calls.at(-1)![2]).toEqual([expect.objectContaining({ prompt: 'my place', promptBasis: '-' })]);
+    });
+
+    it('a prompt error of one project never shows on another project\'s card', async () => {
+      m.getProps.mockResolvedValue([prop()]);
+      const hook = renderHook(({ project }: { project: string }) => useRc3Sheets(project, run), { initialProps: { project: 'proj1' } });
+      await waitFor(() => expect(hook.result.current.rows.length).toBeGreaterThan(0));
+      const write = held();
+      m.translate.mockImplementationOnce(() => write.promise.then(() => Promise.reject(new Error('write refused'))));
+      let saving!: Promise<boolean>;
+      act(() => {
+        saving = hook.result.current.savePrompt(hook.result.current.rows.find((r) => r.kind === 'character')!, 'x');
+      });
+      hook.rerender({ project: 'proj2' });
+      await act(async () => {
+        write.resolve(undefined);
+        await saving;
+      });
+      expect(hook.result.current.states['character:C_MINA']).toBeUndefined();
+    });
+
+    it('an edit stored with the same-person sentence before R-6 is read without it (however often), other prompts as they are', async () => {
+      const S = " This is the same person as Mina, age 8. Keep the identity anchor's hair colour, eye colour and face shape; change only what the age changes.";
+      m.getProps.mockResolvedValue([prop({ designSheetPrompt: `My words.${S}${S}`, designSheetPromptBasis: 'x' })]);
+      const hook = await mount();
+      expect(rowOf(hook, 'character').prompt).toBe('My words.');
+      m.getProps.mockResolvedValue([prop({ designSheetPrompt: `Built text.${S}` })]);
+      await act(() => hook.result.current.refresh());
+      expect(rowOf(hook, 'character').prompt).toBe(`Built text.${S}`);
+    });
+
+    it('a drawing that lands keeps an edit saved on the row meanwhile, whatever the write answers with', async () => {
+      m.getProps.mockResolvedValue([prop({ designSheetPrompt: 'first edit', designSheetPromptBasis: 'x' })]);
+      const hook = await mount();
+      await act(() => hook.result.current.savePrompt(rowOf(hook, 'character'), 'newer edit') as Promise<unknown> as Promise<void>);
+      await act(async () => emitJobs([jobDoc({ prompt: 'first edit' })]));
+      await waitFor(() => expect(rowOf(hook, 'character').imageRef).toBe('https://cdn/prop.webp'));
+      expect(rowOf(hook, 'character').prompt).toBe('newer edit');
+    });
+
+    it('text that could not be saved gives way to a restored earlier drawing and its own prompt, and to Rebuild', async () => {
+      m.getProps.mockResolvedValue([
+        prop({ designSheetImageRef: 'https://cdn/new.webp', designSheetPrompt: 'new prompt', sheetDrawnAt: 2000, sheetHistory: [
+          { imageRef: 'https://cdn/old.webp', prompt: 'old prompt', promptSourceKo: null, promptBasis: null, drawnAt: 1000, references: [], description: null },
+        ] }),
+      ]);
+      const hook = await mount();
+      const fails = async () => {
+        m.updatePropDesignSheetPrompt.mockRejectedValueOnce(new Error('write refused'));
+        await act(async () => expect(await hook.result.current.savePrompt(rowOf(hook, 'character'), 'not stored')).toBe(false));
+        expect(hook.result.current.unsavedPrompt!(rowOf(hook, 'character'))).toEqual({ text: 'not stored', failed: true, refused: true });
+      };
+      await fails();
+      m.restorePropSheet.mockResolvedValueOnce(written('https://cdn/old.webp', 'old prompt', 9_000_000_000_000));
+      await act(() => hook.result.current.restore(rowOf(hook, 'character'), rowOf(hook, 'character').history[0]));
+      expect(hook.result.current.unsavedPrompt!(rowOf(hook, 'character'))).toBeNull();
+      await fails();
+      await act(() => hook.result.current.rebuildPrompt(rowOf(hook, 'character')));
+      expect(hook.result.current.unsavedPrompt!(rowOf(hook, 'character'))).toBeNull();
+    });
+
+    it('text of one project is never another project\'s (row IDs repeat across a series\' episodes)', async () => {
+      m.getProps.mockResolvedValue([prop()]);
+      const hook = renderHook(({ project }: { project: string }) => useRc3Sheets(project, run), { initialProps: { project: 'proj1' } });
+      await waitFor(() => expect(hook.result.current.rows.length).toBeGreaterThan(0));
+      m.updatePropDesignSheetPrompt.mockRejectedValueOnce(new Error('write refused'));
+      const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
+      await act(async () => void (await hook.result.current.savePrompt(row, 'not stored')));
+      expect(hook.result.current.unsavedPrompt!(row)).not.toBeNull();
+      hook.rerender({ project: 'proj2' });
+      expect(hook.result.current.unsavedPrompt!(row)).toBeNull();
+    });
+
+    // S3-004b review R3-3: row IDs repeat across a series' episodes.
+    it('a write that ends after the page moved to another project never lands on that project\'s rows', async () => {
+      m.getProps.mockImplementation(async (pid: string) => [prop({ id: `${pid}-doc`, description: `text of ${pid}` })]);
+      const hook = renderHook(({ project }: { project: string }) => useRc3Sheets(project, run), { initialProps: { project: 'proj1' } });
+      const mina = () => hook.result.current.rows.find((r) => r.id === 'C_MINA')!;
+      await waitFor(() => expect(mina()?.description).toBe('text of proj1'));
+      const write = held();
+      m.updateProp.mockImplementationOnce(() => write.promise);
+      let saving!: Promise<void>;
+      act(() => {
+        saving = hook.result.current.saveDescription(mina(), 'proj1, rewritten');
+      });
+      hook.rerender({ project: 'proj2' });
+      await waitFor(() => expect(mina()?.description).toBe('text of proj2'));
+      await act(async () => {
+        write.resolve(undefined);
+        await saving;
+      });
+      expect(m.updateProp).toHaveBeenCalledWith('proj1', 'proj1-doc', { description: 'proj1, rewritten' });
+      expect(mina().description).toBe('text of proj2');
+    });
+
+    it('Draw sends nothing while the row\'s text could not be saved; also the person-sentence removal', async () => {
+      m.getProps.mockResolvedValue([prop()]);
+      fetchMock.mockResolvedValue(ok({}));
+      const hook = await mount();
+      m.updatePropDesignSheetPrompt.mockRejectedValue(new Error('write refused'));
+      await act(async () => void (await hook.result.current.savePrompt(rowOf(hook, 'character'), 'not stored')));
+      await act(() => hook.result.current.draw(rowOf(hook, 'character')));
+      expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: 'write refused' });
+      await act(() => hook.result.current.removeAndDraw(rowOf(hook, 'character')));
+      expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('/submit'))).toHaveLength(0);
+      m.updatePropDesignSheetPrompt.mockReset().mockResolvedValue(undefined);
+    });
   });
 
   it('stores the submitted prompt of the finished job, not a rebuilt one', async () => {
@@ -737,7 +1279,7 @@ describe('useRc3Sheets drawing (#1000)', () => {
     fetchMock.mockResolvedValue(ok({ imageBase64: 'AAA' }));
     const hook = await mount();
     const stale = rowOf(hook, 'character');
-    let saving: Promise<void> = Promise.resolve();
+    let saving: Promise<boolean> = Promise.resolve(false);
     let drawing: Promise<void> = Promise.resolve();
     await act(async () => {
       saving = hook.result.current.savePrompt(stale, 'Fresh prompt');
@@ -1054,23 +1596,42 @@ describe('Step 3 M0 (S3-004 b, S3-005)', () => {
     glossary: [{ name: 'Mina', type: 'CHARACTER', variants: [{ id: 'C_MINA', description, tags: [] }] }],
   });
 
-  it('leaves personality out of the draw request once the guard is on, even if the config arrived late', async () => {
+  it('S3-004b CP4.2 (O-11): the guard on never changes the draw request; only an accepted suggestion does', async () => {
     m.getProps.mockResolvedValue([prop({ description: personality })]);
     m.getIdConverter.mockResolvedValue(glossary(personality));
     fetchMock.mockResolvedValue(ok({}));
     const hook = renderHook(() => useRc3Sheets('proj1', run));
     await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
     const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
-    // Off (config not loaded yet): the request is the one made before M0.
-    expect(hook.result.current.defaultPrompt(row)).toContain('성실하고 무사안일주의 성격');
-    // The config arrives after `draw` was made; the next render reads it.
+    const off = hook.result.current.defaultPrompt(row);
+    expect(off).toContain('성실하고 무사안일주의 성격');
+    // The config arrives after `draw` was made; the next render reads it. The request is byte-identical.
     rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: true };
     hook.rerender();
-    expect(hook.result.current.defaultPrompt(row)).not.toContain('성격');
+    expect(hook.result.current.defaultPrompt(row)).toBe(off);
     await act(() => hook.result.current.draw(row));
-    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
-    expect(body.prompt).not.toContain('성격');
-    expect(body.prompt).toContain('20대 초반, 평범한 대학생. ');
+    const before = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(before.prompt).toContain('20대 초반, 평범한 대학생, 성실하고 무사안일주의 성격. ');
+    // The PD accepts: the description is saved without the part, as their own edit, and the next draw sends that.
+    const suggestion = hook.result.current.lookSuggestion!(row)!;
+    await act(() => hook.result.current.acceptLookSuggestion!(row, suggestion));
+    expect(m.updateProp).toHaveBeenCalledWith('proj1', 'p1', { description: '20대 초반, 평범한 대학생' });
+    const accepted = hook.result.current.rows.find((r) => r.kind === 'character')!;
+    expect(accepted.description).toBe('20대 초반, 평범한 대학생');
+    expect(accepted.glossaryDescription).toBe(personality);
+    expect(hook.result.current.lookSuggestion!(accepted)).toBeNull();
+    const expected = before.prompt.replace('20대 초반, 평범한 대학생, 성실하고 무사안일주의 성격', '20대 초반, 평범한 대학생');
+    expect(hook.result.current.defaultPrompt(accepted)).toBe(expected);
+    hook.unmount();
+    // The page opened again reads the saved description: the draw sends it, and nothing more is suggested.
+    m.getProps.mockResolvedValue([prop({ description: '20대 초반, 평범한 대학생' })]);
+    fetchMock.mockClear();
+    const reopened = renderHook(() => useRc3Sheets('proj1', run));
+    await waitFor(() => expect(reopened.result.current.rows).toHaveLength(2));
+    const saved = reopened.result.current.rows.find((r) => r.kind === 'character')!;
+    expect(reopened.result.current.lookSuggestion!(saved)).toBeNull();
+    await act(() => reopened.result.current.draw(saved));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string).prompt).toBe(expected);
   });
 
   it('sends a description the PD typed as written, guard on or off', async () => {
@@ -1134,22 +1695,470 @@ describe('Step 3 M0 (S3-004 b, S3-005)', () => {
     }
   });
 
-  it('lists what the prompt guard leaves out, only while it is on and only for the story\'s own text', async () => {
-    const personalityLine = '20대 초반, 평범한 대학생, 성실하고 무사안일주의 성격';
-    m.getProps.mockResolvedValue([prop({ description: personalityLine })]);
-    m.getIdConverter.mockResolvedValue({
-      glossary: [{ name: 'Mina', type: 'CHARACTER', variants: [{ id: 'C_MINA', description: personalityLine, tags: [] }] }],
-    });
+  it('S3-004b CP4.2: suggests only while the guard is on, and only for the story\'s own text', async () => {
+    m.getProps.mockResolvedValue([prop({ description: personality })]);
+    m.getIdConverter.mockResolvedValue(glossary(personality));
     const hook = renderHook(() => useRc3Sheets('proj1', run));
     await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
-    expect('promptLeftOut' in hook.result.current).toBe(false);
+    for (const name of ['lookSuggestion', 'acceptLookSuggestion', 'keepLookSuggestion', 'faceHiddenInStory', 'promptLeftOut']) {
+      expect(name in hook.result.current, name).toBe(false);
+    }
     rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: true };
     hook.rerender();
     const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
-    expect(hook.result.current.promptLeftOut!(row)).toEqual([{ part: '성실하고 무사안일주의 성격', reason: 'personality', kept: null }]);
-    expect(hook.result.current.promptLeftOut!({ ...row, description: '20대, 소심한 성격 (typed)' })).toEqual([]);
-    // Fix pass 4: an edited prompt is sent as typed, so nothing is said to be left out of it.
-    expect(hook.result.current.promptLeftOut!({ ...row, promptBasis: row.description, prompt: 'typed prompt' })).toEqual([]);
+    expect(hook.result.current.lookSuggestion!(row)).toEqual({
+      parts: [{ part: '성실하고 무사안일주의 성격', reason: 'personality', kept: null }],
+      text: '20대 초반, 평범한 대학생',
+      from: personality,
+    });
+    // A description the PD typed, or a prompt edited by hand, is the PD's own: never filtered.
+    // (A text the guard would suggest on, were it the story's: the check is the source, not the words.)
+    expect(sheetLookText('20대 남자, 소심한 성격').leftOut).toHaveLength(1);
+    expect(hook.result.current.lookSuggestion!({ ...row, description: '20대 남자, 소심한 성격' })).toBeNull();
+    expect(hook.result.current.lookSuggestion!({ ...row, promptBasis: row.description, prompt: 'typed prompt' })).toBeNull();
+    // Items and places get nothing.
+    for (const other of hook.result.current.rows.filter((r) => r.kind !== 'character')) {
+      expect(hook.result.current.lookSuggestion!(other), other.kind).toBeNull();
+    }
+  });
+
+  // S3-001 gap (S3 status audit, 2026-11-24): the guard reads its own switch key. The server sends
+  // `step3SheetPromptGuard` as the foundation switch AND the guard switch; a hook that read `step3Foundation` instead
+  // would offer the guard's suggestions with the foundation switch alone.
+  it('S3-004b switch: the foundation switch alone never turns the guard on; only step3SheetPromptGuard does', async () => {
+    m.getProps.mockResolvedValue([prop({ description: personality })]);
+    m.getIdConverter.mockResolvedValue(glossary(personality));
+    const GUARD = ['lookSuggestion', 'acceptLookSuggestion', 'keepLookSuggestion', 'lookSuggestionAccepting', 'faceHiddenInStory'];
+    rc3Config.value = { step3Foundation: true };
+    const hook = renderHook(() => useRc3Sheets('proj1', run));
+    const guardFields = () => GUARD.filter((name) => name in hook.result.current);
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
+    const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
+    const prompt = hook.result.current.defaultPrompt(row);
+    // The foundation switch is read (its same-person field is there); the guard is not: nothing of it at all.
+    expect('sameEntity' in hook.result.current).toBe(true);
+    expect(guardFields()).toEqual([]);
+    // The same with the guard's key sent as off.
+    rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: false };
+    hook.rerender();
+    expect('sameEntity' in hook.result.current).toBe(true);
+    expect(guardFields()).toEqual([]);
+    // Control: the guard's own key turns it on, for the same row and text ...
+    rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: true };
+    hook.rerender();
+    expect(guardFields()).toEqual(GUARD);
+    expect(hook.result.current.lookSuggestion!(row)?.parts.map((p) => p.part)).toEqual(['성실하고 무사안일주의 성격']);
+    // ... and off again with the foundation switch still on: gone. The request text never changed.
+    rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: false };
+    hook.rerender();
+    expect(guardFields()).toEqual([]);
+    expect(hook.result.current.defaultPrompt(row)).toBe(prompt);
+  });
+
+  it('S3-004b CP4.2: Keep stores the choice with the exact text, touches nothing else, and survives a reload', async () => {
+    m.getProps.mockResolvedValue([prop({ description: personality })]);
+    m.getIdConverter.mockResolvedValue(glossary(personality));
+    rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: true };
+    const hook = renderHook(() => useRc3Sheets('proj1', run));
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
+    const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
+    const prompt = hook.result.current.defaultPrompt(row);
+    await act(() => hook.result.current.keepLookSuggestion!(row));
+    expect(m.updateProp).toHaveBeenCalledTimes(1);
+    expect(m.updateProp).toHaveBeenCalledWith('proj1', 'p1', { rc3LookSuggestionKept: personality });
+    const kept = hook.result.current.rows.find((r) => r.kind === 'character')!;
+    expect(kept.description).toBe(personality);
+    expect(hook.result.current.lookSuggestion!(kept)).toBeNull();
+    expect(hook.result.current.defaultPrompt(kept)).toBe(prompt);
+    // Read back from the stored doc: still kept. A different story text is suggested again.
+    m.getProps.mockResolvedValue([prop({ description: personality, rc3LookSuggestionKept: personality } as Partial<PropDocument>)]);
+    await act(() => hook.result.current.refresh());
+    expect(hook.result.current.lookSuggestion!(hook.result.current.rows.find((r) => r.kind === 'character')!)).toBeNull();
+    const changed = `${personality}, 꿈속의 모습`;
+    m.getProps.mockResolvedValue([prop({ description: changed, rc3LookSuggestionKept: personality } as Partial<PropDocument>)]);
+    m.getIdConverter.mockResolvedValue(glossary(changed));
+    await act(() => hook.result.current.refresh());
+    // (OD-1, 2026-11-24: the dream setting after the kept clauses stays, so only the personality clause is suggested.)
+    expect(hook.result.current.lookSuggestion!(hook.result.current.rows.find((r) => r.kind === 'character')!)?.parts.map((p) => p.part)).toEqual([
+      '성실하고 무사안일주의 성격',
+    ]);
+  });
+
+  it('S3-004b CP4.2: Accept saves nothing when the description changed since the suggestion was made', async () => {
+    m.getProps.mockResolvedValue([prop({ description: personality })]);
+    m.getIdConverter.mockResolvedValue(glossary(personality));
+    rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: true };
+    const hook = renderHook(() => useRc3Sheets('proj1', run));
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
+    const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
+    const suggestion = hook.result.current.lookSuggestion!(row)!;
+    await act(() => hook.result.current.saveDescription(row, '20대, 검은 머리'));
+    m.updateProp.mockClear();
+    await act(() => hook.result.current.acceptLookSuggestion!(row, suggestion));
+    expect(m.updateProp).not.toHaveBeenCalled();
+    expect(hook.result.current.rows.find((r) => r.kind === 'character')!.description).toBe('20대, 검은 머리');
+  });
+
+  // S3-004b fix pass B1: Accept and the PD's own description edits, in the order they land.
+  describe('B1: Accept waits for description edits still saving', () => {
+    /** A description write held until the test releases (or fails) it; later writes resolve at once. */
+    function holdNextWrite() {
+      let release!: () => void;
+      let fail!: (err: Error) => void;
+      m.updateProp.mockImplementationOnce(() => new Promise<void>((resolve, reject) => ((release = resolve), (fail = reject))));
+      return { release: () => release(), fail: (err: Error) => fail(err) };
+    }
+    const descriptions = () =>
+      m.updateProp.mock.calls.map((c) => (c[2] as { description?: string }).description).filter((d) => d !== undefined);
+    async function mountGuarded() {
+      m.getProps.mockResolvedValue([prop({ description: personality })]);
+      m.getIdConverter.mockResolvedValue(glossary(personality));
+      rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: true };
+      const hook = renderHook(() => useRc3Sheets('proj1', run));
+      await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
+      const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
+      const suggestion = hook.result.current.lookSuggestion!(row)!;
+      m.updateProp.mockClear();
+      return { hook, row, suggestion };
+    }
+    const settleAll = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+
+    it('A: a typed edit still saving: Accept does not finish before it lands, then writes nothing over it', async () => {
+      const { hook, row, suggestion } = await mountGuarded();
+      const typed = '20대 초반, 검은 머리, 무사안일주의 성격';
+      const held = holdNextWrite();
+      let accepted = false;
+      act(() => {
+        void hook.result.current.saveDescription(row, typed);
+        void hook.result.current.acceptLookSuggestion!(row, suggestion).then(() => (accepted = true));
+      });
+      await settleAll();
+      expect(accepted).toBe(false);
+      expect(descriptions()).toEqual([typed]);
+      held.release();
+      await waitFor(() => expect(accepted).toBe(true));
+      // The PD's edit is the last (and only) description written; the older suggestion is not applied.
+      expect(descriptions()).toEqual([typed]);
+      const now = hook.result.current.rows.find((r) => r.kind === 'character')!;
+      expect(now.description).toBe(typed);
+      // It is the PD's own text now: nothing is suggested for it.
+      expect(hook.result.current.lookSuggestion!(now)).toBeNull();
+    });
+
+    it("A': the same text still saving: Accept waits for it, then applies to that saved revision, in that order", async () => {
+      const { hook, row, suggestion } = await mountGuarded();
+      const held = holdNextWrite();
+      let accepted = false;
+      act(() => {
+        void hook.result.current.saveDescription(row, personality);
+        void hook.result.current.acceptLookSuggestion!(row, suggestion).then(() => (accepted = true));
+      });
+      await settleAll();
+      expect(accepted).toBe(false);
+      expect(descriptions()).toEqual([personality]);
+      held.release();
+      await waitFor(() => expect(accepted).toBe(true));
+      expect(descriptions()).toEqual([personality, suggestion.text]);
+      expect(hook.result.current.rows.find((r) => r.kind === 'character')!.description).toBe(suggestion.text);
+    });
+
+    it('B: two edits still saving: the newer one survives, and Accept writes nothing', async () => {
+      const { hook, row, suggestion } = await mountGuarded();
+      const first = holdNextWrite();
+      const second = holdNextWrite();
+      let accepted = false;
+      act(() => {
+        void hook.result.current.saveDescription(row, '20대, 검은 머리');
+        void hook.result.current.saveDescription(row, '20대, 검은 머리, 큰 눈');
+        void hook.result.current.acceptLookSuggestion!(row, suggestion).then(() => (accepted = true));
+      });
+      await settleAll();
+      first.release();
+      await settleAll();
+      expect(accepted).toBe(false);
+      second.release();
+      await waitFor(() => expect(accepted).toBe(true));
+      expect(descriptions()).toEqual(['20대, 검은 머리', '20대, 검은 머리, 큰 눈']);
+      expect(hook.result.current.rows.find((r) => r.kind === 'character')!.description).toBe('20대, 검은 머리, 큰 눈');
+    });
+
+    it('C: the edit fails to save: Accept applies nothing; nothing is offered until the PD saves their text again', async () => {
+      const { hook, row, suggestion } = await mountGuarded();
+      const held = holdNextWrite();
+      let accepted = false;
+      act(() => {
+        void hook.result.current.saveDescription(row, '20대, 검은 머리');
+        void hook.result.current.acceptLookSuggestion!(row, suggestion).then(() => (accepted = true));
+      });
+      await settleAll();
+      held.fail(new Error('offline'));
+      await waitFor(() => expect(accepted).toBe(true));
+      // Only the failed write was attempted; the stale suggestion was not written; the error stays on the card.
+      expect(descriptions()).toEqual(['20대, 검은 머리']);
+      expect(hook.result.current.states['character:C_MINA']).toMatchObject({ status: 'failed', error: 'offline' });
+      const now = hook.result.current.rows.find((r) => r.kind === 'character')!;
+      expect(now.description).toBe(personality);
+      // The PD's text is only in the box: no suggestion is offered, and a further Accept writes nothing.
+      expect(hook.result.current.lookSuggestion!(now)).toBeNull();
+      await act(() => hook.result.current.acceptLookSuggestion!(now, suggestion));
+      expect(descriptions()).toEqual(['20대, 검은 머리']);
+      // The retry: their edit saved again, this time it lands; it is their own text, so nothing is suggested.
+      await act(() => hook.result.current.saveDescription(now, '20대, 검은 머리'));
+      expect(descriptions()).toEqual(['20대, 검은 머리', '20대, 검은 머리']);
+      expect(hook.result.current.rows.find((r) => r.kind === 'character')!.description).toBe('20대, 검은 머리');
+    });
+
+    it('C2: a save that failed before Accept was pressed blocks it too; going back to the story text offers it again', async () => {
+      const { hook, row, suggestion } = await mountGuarded();
+      m.updateProp.mockImplementationOnce(() => Promise.reject(new Error('offline')));
+      await act(() => hook.result.current.saveDescription(row, '20대, 검은 머리'));
+      await act(() => hook.result.current.acceptLookSuggestion!(row, suggestion));
+      expect(descriptions()).toEqual(['20대, 검은 머리']);
+      // The PD saves the story text back (it lands): the suggestion is offered again, and Accept applies it.
+      await act(() => hook.result.current.saveDescription(row, personality));
+      const now = hook.result.current.rows.find((r) => r.kind === 'character')!;
+      expect(hook.result.current.lookSuggestion!(now)).toEqual(suggestion);
+      await act(() => hook.result.current.acceptLookSuggestion!(now, suggestion));
+      expect(descriptions()).toEqual(['20대, 검은 머리', personality, suggestion.text]);
+    });
+
+    it('B2: an edit started while Accept already waits is waited for too, and it survives', async () => {
+      const { hook, row, suggestion } = await mountGuarded();
+      const first = holdNextWrite();
+      const second = holdNextWrite();
+      let accepted = false;
+      act(() => {
+        void hook.result.current.saveDescription(row, personality);
+        void hook.result.current.acceptLookSuggestion!(row, suggestion).then(() => (accepted = true));
+      });
+      await settleAll();
+      act(() => void hook.result.current.saveDescription(row, '20대, 검은 머리'));
+      first.release();
+      await settleAll();
+      expect(accepted).toBe(false);
+      second.release();
+      await waitFor(() => expect(accepted).toBe(true));
+      expect(descriptions()).toEqual([personality, '20대, 검은 머리']);
+      expect(hook.result.current.rows.find((r) => r.kind === 'character')!.description).toBe('20대, 검은 머리');
+    });
+
+    it('E: while Accept runs the row is marked accepting (the page locks its description box)', async () => {
+      const { hook, row, suggestion } = await mountGuarded();
+      const held = holdNextWrite();
+      expect(hook.result.current.lookSuggestionAccepting!(row)).toBe(false);
+      act(() => {
+        void hook.result.current.saveDescription(row, personality);
+        void hook.result.current.acceptLookSuggestion!(row, suggestion);
+      });
+      await settleAll();
+      expect(hook.result.current.lookSuggestionAccepting!(row)).toBe(true);
+      held.release();
+      await waitFor(() => expect(hook.result.current.lookSuggestionAccepting!(row)).toBe(false));
+    });
+
+    it('F: Draw pressed while Accept waits sends the accepted text, the text the card ends with', async () => {
+      const { hook, row, suggestion } = await mountGuarded();
+      fetchMock.mockResolvedValue(ok({}));
+      const held = holdNextWrite();
+      act(() => {
+        void hook.result.current.saveDescription(row, personality);
+        void hook.result.current.acceptLookSuggestion!(row, suggestion);
+        void hook.result.current.draw(row);
+      });
+      await settleAll();
+      expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('/submit'))).toEqual([]);
+      held.release();
+      await waitFor(() => expect(fetchMock.mock.calls.some((c) => String(c[0]).includes('/submit'))).toBe(true));
+      const body = JSON.parse(fetchMock.mock.calls.find((c) => String(c[0]).includes('/submit'))![1].body as string);
+      expect(body.prompt).toContain(`${suggestion.text}. `);
+      expect(body.prompt).not.toContain('성실하고 무사안일주의 성격');
+      expect(hook.result.current.rows.find((r) => r.kind === 'character')!.description).toBe(suggestion.text);
+    });
+
+    it('G: an Accept still waiting when the page moves to another project writes nothing there', async () => {
+      m.getProps.mockImplementation(async (pid: string) => [prop({ id: pid === 'proj1' ? 'p1' : 'p2-doc', description: personality })]);
+      m.getIdConverter.mockResolvedValue(glossary(personality));
+      rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: true };
+      const hook = renderHook(({ pid }) => useRc3Sheets(pid, run), { initialProps: { pid: 'proj1' } });
+      await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
+      const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
+      const suggestion = hook.result.current.lookSuggestion!(row)!;
+      m.updateProp.mockClear();
+      const held = holdNextWrite();
+      let accepted = false;
+      act(() => {
+        void hook.result.current.saveDescription(row, personality);
+        void hook.result.current.acceptLookSuggestion!(row, suggestion).then(() => (accepted = true));
+      });
+      await settleAll();
+      hook.rerender({ pid: 'proj2' });
+      await waitFor(() => expect(hook.result.current.rows.find((r) => r.kind === 'character')?.docId).toBe('p2-doc'));
+      held.release();
+      await waitFor(() => expect(accepted).toBe(true));
+      expect(m.updateProp.mock.calls.map((c) => [c[0], c[1]])).toEqual([['proj1', 'p1']]);
+    });
+
+    it('H: an Accept still waiting when the step unmounts writes nothing afterwards (review E-5)', async () => {
+      const { hook, row, suggestion } = await mountGuarded();
+      const held = holdNextWrite();
+      let accepted = false;
+      act(() => {
+        void hook.result.current.saveDescription(row, personality);
+        void hook.result.current.acceptLookSuggestion!(row, suggestion).then(() => (accepted = true));
+      });
+      await settleAll();
+      hook.unmount();
+      held.release();
+      await waitFor(() => expect(accepted).toBe(true));
+      // Only the PD's save: the suggestion was not written by a page that is gone (another mount may hold a newer edit).
+      expect(descriptions()).toEqual([personality]);
+    });
+
+    it("I: Accept's own write fails: its error shows, the suggestion stays offered, and pressing again retries (E-3)", async () => {
+      const { hook, row, suggestion } = await mountGuarded();
+      m.updateProp.mockImplementationOnce(() => Promise.reject(new Error('offline')));
+      await act(() => hook.result.current.acceptLookSuggestion!(row, suggestion));
+      expect(descriptions()).toEqual([suggestion.text]);
+      expect(hook.result.current.states['character:C_MINA']).toMatchObject({ status: 'failed', error: 'offline' });
+      const now = hook.result.current.rows.find((r) => r.kind === 'character')!;
+      expect(now.description).toBe(personality);
+      expect(hook.result.current.lookSuggestion!(now)).toEqual(suggestion);
+      await act(() => hook.result.current.acceptLookSuggestion!(now, suggestion));
+      expect(descriptions()).toEqual([suggestion.text, suggestion.text]);
+      expect(hook.result.current.rows.find((r) => r.kind === 'character')!.description).toBe(suggestion.text);
+    });
+
+    it('J: the box left holding the saved text again (a failed edit undone by hand) offers the suggestion again (E-2)', async () => {
+      const { hook, row, suggestion } = await mountGuarded();
+      m.updateProp.mockImplementationOnce(() => Promise.reject(new Error('offline')));
+      await act(() => hook.result.current.saveDescription(row, '20대, 검은 머리'));
+      expect(hook.result.current.lookSuggestion!(hook.result.current.rows.find((r) => r.kind === 'character')!)).toBeNull();
+      act(() => hook.result.current.descriptionUnchanged!(row));
+      expect(hook.result.current.lookSuggestion!(hook.result.current.rows.find((r) => r.kind === 'character')!)).toEqual(suggestion);
+      expect(descriptions()).toEqual(['20대, 검은 머리']);
+    });
+
+    it('K: a restore pressed while Accept runs waits for it', async () => {
+      m.getProps.mockResolvedValue([
+        prop({
+          description: personality,
+          designSheetImageRef: 'https://cdn/new.webp',
+          designSheetPrompt: 'new prompt',
+          sheetDrawnAt: 2000,
+          sheetHistory: [{ imageRef: 'https://cdn/old.webp', prompt: 'old', promptSourceKo: null, promptBasis: null, drawnAt: 1000, references: [], description: 'Red hair.' }],
+        } as Partial<PropDocument>),
+      ]);
+      m.getIdConverter.mockResolvedValue(glossary(personality));
+      rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: true };
+      m.restorePropSheet.mockResolvedValueOnce(written('https://cdn/old.webp', 'old', 9_000_000_000_000));
+      const hook = renderHook(() => useRc3Sheets('proj1', run));
+      await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
+      const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
+      const suggestion = hook.result.current.lookSuggestion!(row)!;
+      m.updateProp.mockClear();
+      // An earlier save is held, so Accept is still waiting (its own write not started) when Restore is pressed; Accept's
+      // own write is then held too. Restore must wait for the whole Accept, not only for the saves pending at its press.
+      const earlier = holdNextWrite();
+      const acceptsOwn = holdNextWrite();
+      act(() => {
+        void hook.result.current.saveDescription(row, personality);
+        void hook.result.current.acceptLookSuggestion!(row, suggestion);
+      });
+      await settleAll();
+      act(() => {
+        void hook.result.current.restore(row, row.history[0]);
+      });
+      await settleAll();
+      earlier.release();
+      await waitFor(() => expect(descriptions()).toEqual([personality, suggestion.text]));
+      await settleAll();
+      expect(m.restorePropSheet).not.toHaveBeenCalled();
+      acceptsOwn.release();
+      await waitFor(() => expect(m.restorePropSheet).toHaveBeenCalledTimes(1));
+    });
+
+    it('L: saves of the row that keep arriving past the 8-round bound: Accept gives up and writes nothing', async () => {
+      const { hook, row, suggestion } = await mountGuarded();
+      // Each save of the story text, after a wait, starts the next one before it lands itself, ten times in a row: the
+      // row is never quiet for Accept, which looks again each time one lands.
+      let chained = 0;
+      m.updateProp.mockImplementation(async (_p: string, _d: string, patch: { description?: string }) => {
+        if (patch.description === personality && chained < 10) {
+          await new Promise((r) => setTimeout(r, 0));
+          chained += 1;
+          void hook.result.current.saveDescription(row, personality);
+        }
+      });
+      let accepted = false;
+      act(() => {
+        void hook.result.current.saveDescription(row, personality);
+        void hook.result.current.acceptLookSuggestion!(row, suggestion).then(() => (accepted = true));
+      });
+      await waitFor(() => expect(accepted).toBe(true));
+      await waitFor(() => expect(chained).toBe(10));
+      await settleAll();
+      expect(descriptions().filter((d) => d === suggestion.text)).toEqual([]);
+      m.updateProp.mockReset().mockResolvedValue(undefined);
+    });
+
+    it('D: a draw still waits for a description edit saving, and sends it', async () => {
+      const { hook, row } = await mountGuarded();
+      fetchMock.mockResolvedValue(ok({}));
+      const typed = '20대 초반, 검은 머리';
+      const held = holdNextWrite();
+      act(() => {
+        void hook.result.current.saveDescription(row, typed);
+        void hook.result.current.draw(row);
+      });
+      await settleAll();
+      expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('/submit'))).toEqual([]);
+      held.release();
+      await waitFor(() => expect(fetchMock.mock.calls.some((c) => String(c[0]).includes('/submit'))).toBe(true));
+      const body = JSON.parse(fetchMock.mock.calls.find((c) => String(c[0]).includes('/submit'))![1].body as string);
+      expect(body.prompt).toContain(`${typed}. `);
+    });
+  });
+
+  it('S3-004b fix pass: 계란형 + line break + a hidden-face rule: nothing suggested, confirmed or not', async () => {
+    const story = '계란형\n얼굴이 보이지 않음';
+    m.getProps.mockResolvedValue([prop({ description: story })]);
+    m.getIdConverter.mockResolvedValue(glossary(story));
+    rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: true };
+    const hook = renderHook(() => useRc3Sheets('proj1', run));
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
+    const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
+    expect(row.description).toBe(story);
+    expect(hook.result.current.faceHiddenInStory!(row)).toBe(true);
+    // "계란형 얼굴" is a face look across the line break: the rule touches it, so it is never suggested.
+    expect(hook.result.current.lookSuggestion!(row, { faceHidden: true })).toBeNull();
+    expect(hook.result.current.lookSuggestion!(row, { faceHidden: false })).toBeNull();
+    expect(hook.result.current.defaultPrompt(row)).toContain(story);
+  });
+
+  it('S3-004b CP4.3 (O-12): a hidden face in the story is detected, and its rule is suggested only once confirmed', async () => {
+    const hidden = '어린 남자아이, 검은 머리, 얼굴이 보이지 않음';
+    m.getProps.mockResolvedValue([prop({ description: hidden })]);
+    m.getIdConverter.mockResolvedValue(glossary(hidden));
+    rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: true };
+    const hook = renderHook(() => useRc3Sheets('proj1', run));
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
+    const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
+    expect(hook.result.current.faceHiddenInStory!(row)).toBe(true);
+    // Not confirmed: nothing to suggest (the rule is the only removable clause), and the request keeps it.
+    expect(hook.result.current.lookSuggestion!(row)).toBeNull();
+    expect(hook.result.current.lookSuggestion!(row, { faceHidden: false })).toBeNull();
+    expect(hook.result.current.lookSuggestion!(row, { faceHidden: true })).toEqual({
+      parts: [{ part: '얼굴이 보이지 않음', reason: 'hiddenFace', kept: null }],
+      text: '어린 남자아이, 검은 머리',
+      from: hidden,
+    });
+    expect(hook.result.current.defaultPrompt(row)).toContain(hidden);
+    // A story without it: false. The story text decides, not the PD's edit.
+    expect(hook.result.current.faceHiddenInStory!({ ...row, description: '어린 남자아이' })).toBe(true);
+    m.getIdConverter.mockResolvedValue(glossary('어린 남자아이, 검은 머리'));
+    m.getProps.mockResolvedValue([prop({ description: '어린 남자아이, 검은 머리' })]);
+    await act(() => hook.result.current.refresh());
+    expect(hook.result.current.faceHiddenInStory!(hook.result.current.rows.find((r) => r.kind === 'character')!)).toBe(false);
   });
 });
 
@@ -1457,7 +2466,7 @@ describe('M0 CP1.2: the next drawing the card shows is what Draw sends', () => {
     await drawAndCompare(hook, next, 'C_MINA_CHILD');
   });
 
-  it('with the prompt guard on, the card and the draw leave out the same parts', async () => {
+  it('with the prompt guard on, the card and the draw send the same whole text (S3-004b CP4.2: nothing leaves before Accept)', async () => {
     const personality = '어린 여자아이, 검은 머리, 소심한 성격';
     rc3Config.value = { identityAssets: true, step3Foundation: true, step3SheetPromptGuard: true };
     m.getProps.mockResolvedValue([prop({ id: 'p1', name: 'C_MINA' }), prop({ id: 'p2', name: 'C_MINA_CHILD', description: personality })]);
@@ -1468,8 +2477,7 @@ describe('M0 CP1.2: the next drawing the card shows is what Draw sends', () => {
     });
     const { hook, next } = mountRecordingNext(twoAges, () => withFace);
     await waitFor(() => expect(hook.result.current.rows).toHaveLength(3));
-    expect(next.C_MINA_CHILD.prompt).not.toContain('성격');
-    expect(next.C_MINA_CHILD.prompt).toContain('어린 여자아이, 검은 머리');
+    expect(next.C_MINA_CHILD.prompt).toContain('어린 여자아이, 검은 머리, 소심한 성격');
     expect(next.C_MINA_CHILD.anchor).not.toBeNull();
     await drawAndCompare(hook, next, 'C_MINA_CHILD');
   });
@@ -1968,5 +2976,50 @@ describe('M0 CP1.3: Draw uses the card’s identity list; a reference not used i
       expect(lookup).not.toHaveBeenCalled();
       expect(submitBody().prompt).not.toContain('This is the same person as');
     });
+  });
+});
+
+describe('#1071: a redraw after a text change edits the current picture', () => {
+  const BASE = 'https://cdn/current.webp';
+  const OLD = 'a black coat';
+  const NEW = 'a white hanbok';
+  const changed = () =>
+    prop({
+      designSheetImageRef: BASE,
+      description: NEW,
+      sheetDraw: {
+        imageRef: BASE, prompt: 'old prompt', promptSourceKo: null, promptBasis: null, drawnAt: 1, references: [],
+        description: OLD,
+      },
+    } as Partial<PropDocument>);
+
+  async function drawn(config: Record<string, unknown> | null, options?: { fresh?: boolean }) {
+    rc3Config.value = config;
+    m.getProps.mockResolvedValue([changed()]);
+    fetchMock.mockResolvedValue(ok({ jobId: 'j9' }));
+    const { result } = await mount();
+    const row = result.current.rows.find((r) => r.kind === 'character')!;
+    const next = result.current.nextDrawing(row, null);
+    await act(() => result.current.draw(row, undefined, options));
+    return { body: JSON.parse(fetchMock.mock.calls[0][1].body as string), next };
+  }
+
+  it('sends the picture, the text before and after, and the style', async () => {
+    const { body, next } = await drawn({ sheetEditRedraw: true });
+    expect(body.editBase).toEqual({ url: BASE, before: OLD, after: NEW });
+    expect(body.styleText).toBe('webtoon style');
+    expect(body.prompt).toBe(next.prompt);
+    expect(m.markPropSheetDrawPending).toHaveBeenCalledWith('proj1', 'p1', { jobId: 'j9', description: NEW, references: [] });
+  });
+
+  it('Draw new: the same draw without the picture', async () => {
+    const { body } = await drawn({ sheetEditRedraw: true }, { fresh: true });
+    expect(body).not.toHaveProperty('editBase');
+    expect(body.styleText).toBe('webtoon style');
+  });
+
+  it('switch off: the request is as it was', async () => {
+    const { body } = await drawn(null);
+    expect(Object.keys(body).sort()).toEqual(['apiKey', 'aspectRatio', 'category', 'projectId', 'prompt', 'propId', 'propName']);
   });
 });

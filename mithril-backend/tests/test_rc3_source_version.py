@@ -12,6 +12,9 @@ from app.models.job import Rc3ScriptJobSubmitRequest
 from app.services import firestore as fs
 from app.services.firestore import JobQueueService, Rc3ScriptRefused
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 PART = "나린은 문을 열었다."
 DIGEST = sv.part_digests([PART])[0]
 EARLY, LATE = datetime(2026, 11, 1, tzinfo=UTC), datetime(2026, 11, 20, tzinfo=UTC)

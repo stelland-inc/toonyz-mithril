@@ -12,9 +12,11 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_access
 from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
-from app.core import rc3_fidelity, rc3_script, rc3_workflow
+from app.core import rc3_corrections, rc3_fidelity, rc3_script, rc3_workflow
+from app.core.llm_stage_selection import resolve_stage_llm
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -33,6 +35,7 @@ from app.services.firestore import (
     get_rc3_run_service,
 )
 from app.services.s3 import download_text_object
+from app.workers.handlers.rc3_calls import SUPPORTED_PROVIDERS
 from app.workers.tasks import process_rc3_script_job
 
 logger = logging.getLogger(__name__)
@@ -81,6 +84,8 @@ async def submit_rc3_script_job(
         f"user: {user.uid}, text length: {len(request.text)} chars"
     )
 
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
+
     await enforce_spend(user.uid, "rc3_script")
 
     try:
@@ -106,11 +111,17 @@ _EDIT_STATUS = {
     "beat_not_found": status.HTTP_404_NOT_FOUND,
     "script_changed": status.HTTP_409_CONFLICT,
     "run_not_editable": status.HTTP_409_CONFLICT,
+    "bad_category": status.HTTP_400_BAD_REQUEST,
 }
 
 
 async def _recheck_sources(
-    project_id: str, run: dict, new_script: dict, paragraphs: list[dict[str, str]], script_digest: str
+    project_id: str,
+    run: dict,
+    new_script: dict,
+    paragraphs: list[dict[str, str]],
+    script_digest: str,
+    contract: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Audit P2: the run's ``sourceChecks`` made again for the edited script, or None to leave them as they are.
 
@@ -118,6 +129,9 @@ async def _recheck_sources(
     project's glossary may have changed since the run, and checks made with another glossary would not describe this
     run. Otherwise the old result stays, stamped with the old script, and the page shows it as out of date.
     Warn-only and fail-open: a failure here never refuses the edit.
+
+    F1-02: with ``rc4_adaptation_rules_enabled`` also on, the recheck adds the adaptation rules, as the run does, given
+    the fidelity contract the edit was checked against (``contract``). Off, the check is called exactly as before.
     """
     previous = run.get("sourceChecks") or {}
     if not get_settings().rc3_source_checks_enabled or not previous.get("glossaryDigest"):
@@ -129,8 +143,11 @@ async def _recheck_sources(
         if rc3_source_checks.glossary_digest(glossary) != previous["glossaryDigest"]:
             logger.info(f"[RC3-SCRIPT-API] Run {run.get('id') or ''}: glossary changed; source checks left as stale")
             return None
+        rules = (
+            {"adaptation_rules": True, "contract": contract} if get_settings().rc4_adaptation_rules_enabled else {}
+        )
         result = await asyncio.to_thread(
-            rc3_source_checks.check, run.get("storyPack"), new_script, paragraphs, glossary, run.get("brief")
+            rc3_source_checks.check, run.get("storyPack"), new_script, paragraphs, glossary, run.get("brief"), **rules
         )
         return rc3_source_checks.stamp(result, script_digest, glossary)
     except Exception:
@@ -156,6 +173,11 @@ async def edit_rc3_script(
     Synchronous and checked: the change is applied to a copy, run through the schema and
     ``check_script``, and written only if both pass. No job, credits or model call.
     """
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
+    # #1072: an unknown ID is refused. A reset has none.
+    category = request.category if not request.reset else None
+    if category is not None and not rc3_corrections.is_category(category):
+        raise _edit_error("bad_category", "Unknown correction category")
     service = get_rc3_run_service()
     run = await service.get_run(request.project_id, request.run_id)
     if run is None:
@@ -203,6 +225,7 @@ async def edit_rc3_script(
     errors = rc3_script.run_check_script(new_script, paragraphs, story_pack, run.get("brief"))
     fidelity_refs: dict = {}
     fidelity_record: dict | None = None
+    contract: dict | None = None
     if get_settings().rc3_fidelity_contract_enabled:
         # Audit P1.1: the same contract check as the run, so an edit cannot hide a fidelity error. Audit F2: chosen by
         # the run's rule (``select_contract``), so a contract made for another story is not checked against.
@@ -214,22 +237,18 @@ async def edit_rc3_script(
             new_script, paragraphs, contract, skipped, rc3_script.entity_names(story_pack)
         )
         errors = sorted(set(errors) | set(codes))
-    remaining: list[str] | None = None
-    refs: dict | None = None
-    if get_settings().rc3_workflow_contract_enabled:
-        # Audit P0.3 (STY-06, UX-05): refuse only what the edit adds; keep what it did not fix.
-        added = rc3_workflow.edit_check(run.get("checkErrors") or [], errors)
-        if added:
-            raise _edit_error("check_failed", "The edit adds check errors", added)
-        remaining = errors
-        located = rc3_script.run_check_error_refs(new_script, story_pack, paragraphs, run.get("brief"))
-        refs = {code: located[code] for code in errors if code in located}
-        refs.update(fidelity_refs)
-    elif errors:
-        raise _edit_error("check_failed", "The edit fails the script checks", errors)
+    # Audit P0.3 (STY-06, UX-05): refuse only what the edit adds; keep what it did not fix.
+    added = rc3_workflow.edit_check(run.get("checkErrors") or [], errors)
+    if added:
+        raise _edit_error("check_failed", "The edit adds check errors", added)
+    located = rc3_script.run_check_error_refs(new_script, story_pack, paragraphs, run.get("brief"))
+    refs = {code: located[code] for code in errors if code in located}
+    refs.update(fidelity_refs)
 
     views = rc3_script.render_views(new_script, story_pack)
-    source_checks = await _recheck_sources(request.project_id, run, new_script, paragraphs, views["scriptDigest"])
+    source_checks = await _recheck_sources(
+        request.project_id, run, new_script, paragraphs, views["scriptDigest"], contract=contract
+    )
     try:
         appended = await service.apply_script_edit(
             request.project_id,
@@ -240,7 +259,9 @@ async def edit_rc3_script(
             records,
             request.editor.model_dump(),
             request.reason,
-            **({"check_errors": remaining, "check_error_refs": refs} if remaining is not None else {}),
+            **({"category": category} if category is not None else {}),
+            check_errors=errors,
+            check_error_refs=refs,
             **({"source_checks": source_checks} if source_checks is not None else {}),
             **({"fidelity": fidelity_record} if fidelity_record is not None else {}),
         )
@@ -253,6 +274,34 @@ async def edit_rc3_script(
     return Rc3ScriptEditResponse(
         script_digest=views["scriptDigest"], views=views, edits_appended=appended
     )
+
+
+@router.get("/models")
+async def get_rc3_script_models(user: AuthenticatedUser) -> dict:
+    """The models a script job would use, so the stage 40 model picker can name them.
+
+    `default` is what a job with no `llm_provider` runs on (the deploy's story-adaptation provider and model);
+    `choices` is the model each selectable provider resolves to. Same resolution as the worker
+    (`rc3_script_generation._run_script`).
+    """
+    settings = get_settings()
+
+    def resolve(override: str | None) -> tuple[str, str]:
+        return resolve_stage_llm(
+            "story_adaptation",
+            settings.story_adaptation_llm_provider,
+            settings.story_adaptation_llm_model,
+            override,
+        )
+
+    default_provider, default_model = resolve(None)
+    choices: dict[str, str] = {}
+    for provider_id in SUPPORTED_PROVIDERS:
+        try:
+            choices[provider_id] = resolve(provider_id)[1]
+        except ValueError:
+            continue
+    return {"default": {"provider": default_provider, "model": default_model}, "choices": choices}
 
 
 @router.get("/{job_id}/status", response_model=Rc3ScriptJobStatusResponse)

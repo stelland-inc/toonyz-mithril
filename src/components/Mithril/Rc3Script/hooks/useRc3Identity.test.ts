@@ -51,12 +51,13 @@ describe('useRc3Identity: saving a record (Step 3 M0, S3-005, fix pass 5)', () =
     expect(hook.result.current.error).toBeNull();
   });
 
-  it("names the server's refusals (a loop, a base with no sheet, a form older than the record) and reads again", async () => {
+  it("names the server's refusals (a loop, a base with no sheet, a form older than the record, busy) and reads again", async () => {
     const hook = await mounted();
     for (const [error, refusal] of [
       [refused('INHERITS_FROM_LOOP', 'invalid_record'), 'loop'],
       [refused('INHERITS_FROM_UNKNOWN', 'invalid_record'), 'unknown_base'],
       [refused('RECORD_CHANGED', 'record_changed'), 'changed'],
+      [refused('RECORD_BUSY', 'record_busy'), 'busy'],
     ] as const) {
       api.saveRc3IdentityRecord.mockRejectedValueOnce(error);
       const reads = api.fetchRc3Identity.mock.calls.length;
@@ -394,6 +395,38 @@ describe('useRc3Identity: forDraw (S3-005 final pass)', () => {
     expect(hook.result.current.list).toEqual(second);
     expect(hook.result.current.listState).toBe('ready');
   });
+
+  // S3-005 review R-3: the page reads again (a sheet landed) while a Draw re-reads a list whose last read failed. The
+  // Draw's own answer is the older one and is dropped, so it joins the newer read instead of going without the reference.
+  for (const outcome of ['answers', 'fails'] as const) {
+    it(`R-3: the page's newer read overtakes the Draw's own re-read and ${outcome}: the Draw joins it`, async () => {
+      const hook = await ready();
+      api.fetchRc3Identity.mockRejectedValueOnce(new Error('down'));
+      await act(async () => hook.result.current.reload());
+      expect(hook.result.current.listState).toBe('stale');
+
+      const own = deferred<Rc3IdentityList>();
+      const newer = deferred<Rc3IdentityList>();
+      api.fetchRc3Identity.mockReturnValueOnce(own.promise).mockReturnValueOnce(newer.promise);
+      let pending!: Promise<unknown>;
+      let settled = false;
+      act(() => {
+        pending = hook.result.current.forDraw('proj1').finally(() => {
+          settled = true;
+        });
+      });
+      await act(async () => {});
+      hook.rerender({ project: 'proj1', key: 'k2' });
+      await act(async () => own.resolve(first));
+      expect(settled).toBe(false);
+      const reads = api.fetchRc3Identity.mock.calls.length;
+      await act(async () => (outcome === 'answers' ? newer.resolve(second) : newer.reject(new Error('down'))));
+      expect(await pending).toEqual(
+        outcome === 'answers' ? { status: 'current', list: second, shown: false } : { status: 'unchecked', previous: first }
+      );
+      expect(api.fetchRc3Identity.mock.calls.length).toBe(reads);
+    });
+  }
 
   it('a failed first read: read once more; failing again, no list at all', async () => {
     api.fetchRc3Identity.mockRejectedValueOnce(new Error('offline'));

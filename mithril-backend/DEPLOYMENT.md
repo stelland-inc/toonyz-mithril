@@ -72,6 +72,44 @@ nano .env
 - `SORA_API_KEY` - Your Sora API key (if using)
 - `GEMINI_API_KEY` - Your Gemini API key
 
+Leave `APP_ENVIRONMENT` out of this file: `docker-compose.prod.yml` sets it to `production`. It is a label; no feature
+turns on by it (`app/core/app_environment.py`). Never start production without the two `-f` files:
+`docker compose up` alone loads the local development overrides.
+
+### What is on without configuring it
+
+Step 4's verified blocking plan (`GET /api/v1/rc3-blocking`, and the StageBoard that draws it) is on in every
+environment: Sandbox, Staging and Production (owner decision of 2026-11-25). There is no variable, dashboard toggle or
+quality-profile entry for it. A `RC3_BLOCKING_ENABLED` left in an old `.env` is ignored.
+
+- It needs only RC3 itself (`RC3_ENABLED=true` here and `NEXT_PUBLIC_RC3_ENABLED=true` in the web app), as every RC3 page
+  and route does. Where RC3 is off there is no Step 4, so there is no plan either.
+- It does not need `RC3_STATE_V2_READERS_ENABLED`: the plan reads a v4 (stamped) scene with that scene's own engine. That
+  variable still decides everything else it decided before.
+- It is read only: no provider call, and nothing is stored. Only the project's owner or an admin may read it. A direction
+  that was never staged has no plan, and the page shows no scene blocking for it.
+- Deploy the backend before the web app, or together. An older backend has no such route; until it is replaced the page
+  says the positions could not be read and offers to try again, and draws none.
+
+### What RC3 runs once `RC3_ENABLED` is on
+
+RC3 needs no other variable for what has been validated in the Sandbox (intent/1080-rc3-switches-are-too-many-to-set). These
+used to be separate switches and are now always on, in the Sandbox and in Production alike: lip-synced dialogue with
+Seedance's native audio, on-screen scene text, the music bed, the script's meaning review (07), sheet edit redraws, PD
+correction chips, Step 4's direction reading and editor pass, one framing per shot, the shot budget, and the workflow
+contract (server-side approvals). Lines for them left in an old `.env` are ignored.
+
+- **Paid calls on every run:** the meaning review on every script, and the editor pass on every direction (about $0.11
+  booked on `gemini-3.8-flash`; seen $0.05 to $0.19).
+- **Forward only:** a direction made before this change keeps its own marks; only a marked direction gets the reading and
+  the editor pass.
+- **Spending:** the account spend limit (`CREDIT_LIMIT_ENABLED`) is off unless the environment turns it on. While it is off
+  nothing in the app limits what an account spends.
+- **A new RC3 feature** gets its own switch, off by default. Once it runs well in the Sandbox, the switch is removed before
+  the merge that takes it to Production, instead of being added to Production's `.env`.
+
+The staging prompt rules of commit `3153c3bf` are not in the code.
+
 ### 4. Start mithril backend
 
 ```bash

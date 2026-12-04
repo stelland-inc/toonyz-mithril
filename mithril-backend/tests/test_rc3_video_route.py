@@ -11,8 +11,12 @@ from app.api.routes import rc3_video_request_jobs as route
 from app.models.job import JobStatus, JobType, Rc3VideoRequestJobSubmitRequest
 from app.prompts.rc3 import contracts
 from app.services import firestore as fs
+from tests import rc3_sheet_pin_support as pin_support
 from tests.rc3_lock_fakes import LockFakes
 from app.services.firestore import JobQueueService, Rc3StoryboardRefused
+
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
 
 USER = SimpleNamespace(uid="u1")
 REQUEST = Rc3VideoRequestJobSubmitRequest(
@@ -1115,6 +1119,56 @@ async def test_edit_with_a_changed_sheet_is_409_sheets_changed(edit_env):
     exc = await _refusal()
     assert exc.status_code == 409 and exc.detail["code"] == "sheets_changed"
     assert edit_env.calls == []
+
+
+# --- S3-007: the pinned image (owner decisions O-7..O-10) ----------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("fields", "address", "refused"), pin_support.ROUTE_CASES)
+async def test_video_request_create_with_the_image_pin_enforced(monkeypatch, fields, address, refused):
+    pin_support.enforce(monkeypatch)
+    runs = pin_support.image_docs(_FakeRuns(), address)
+    runs.direction.update(pin_support.pin(fields))
+    service, ref = _service(monkeypatch, runs)
+    if refused:
+        with pytest.raises(Rc3StoryboardRefused) as exc:
+            await service.create_rc3_video_request_job(REQUEST, "u1")
+        assert exc.value.reason == "sheets_changed" and ref.docs == [] and runs.created == []
+    else:
+        await service.create_rc3_video_request_job(REQUEST, "u1")
+        assert len(ref.docs) == 1 and len(runs.created) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("fields", "address", "refused"), pin_support.ROUTE_CASES)
+async def test_clip_create_with_the_image_pin_enforced(monkeypatch, fields, address, refused):
+    pin_support.enforce(monkeypatch)
+    runs = pin_support.image_docs(_ClipRuns(), address)
+    runs.direction.update(pin_support.pin(fields))
+    service, ref = _service(monkeypatch, runs)
+    if refused:
+        with pytest.raises(Rc3StoryboardRefused) as exc:
+            await service.create_rc3_clip_job(CLIP_REQUEST, "u1")
+        assert exc.value.reason == "sheets_changed" and ref.docs == [] and runs.upserts == []
+    else:
+        await service.create_rc3_clip_job(CLIP_REQUEST, "u1")
+        assert len(ref.docs) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("fields", "address", "refused"), pin_support.ROUTE_CASES)
+async def test_video_edit_route_with_the_image_pin_enforced(monkeypatch, edit_env, fields, address, refused):
+    pin_support.enforce(monkeypatch)
+    edit_env.direction.update(pin_support.pin(fields))
+    pin_support.image_docs(edit_env, address)
+    if refused:
+        exc = await _refusal()
+        assert exc.status_code == 409 and exc.detail["code"] == "sheets_changed"
+        assert edit_env.calls == []
+    else:
+        await route.edit_rc3_video_prompt(_edit_request(), USER)
+        assert len(edit_env.calls) == 1
 
 
 # --- sourceKo reading copies (#1010 D6) ---

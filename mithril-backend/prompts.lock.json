@@ -119,9 +119,21 @@
     "hash": "d9d3202df7fe",
     "version": "v9"
   },
+  "rc3_adaptation_script_cand_no_purpose_rules": {
+    "hash": "5fec3f5bf1c9",
+    "version": "v1"
+  },
   "rc3_adaptation_script_canon": {
     "hash": "fcfd14a8278b",
     "version": "v5"
+  },
+  "rc3_adaptation_script_canon_cand_no_purpose_rules": {
+    "hash": "e2ed4f40615b",
+    "version": "v1"
+  },
+  "rc3_correction_label": {
+    "hash": "778bfca3d3a3",
+    "version": "v1"
   },
   "rc3_direction": {
     "hash": "cfbf3e297649",
@@ -131,6 +143,18 @@
     "hash": "36e66d2ba3fd",
     "version": "v2"
   },
+  "rc3_direction_budget_source": {
+    "hash": "9ec630828552",
+    "version": "v1.source-v2"
+  },
+  "rc3_direction_editor": {
+    "hash": "a5d1025bdd45",
+    "version": "v1"
+  },
+  "rc3_direction_editor_takes": {
+    "hash": "ac2d460a0937",
+    "version": "v1"
+  },
   "rc3_direction_one_framing": {
     "hash": "72fde4f2f382",
     "version": "v2"
@@ -138,6 +162,38 @@
   "rc3_direction_one_framing_budget": {
     "hash": "86e4aa59e7a9",
     "version": "v2"
+  },
+  "rc3_direction_one_framing_budget_source": {
+    "hash": "d351ed784571",
+    "version": "v1.source-v2"
+  },
+  "rc3_direction_one_framing_source": {
+    "hash": "07abc2abc2af",
+    "version": "v1.source-v2"
+  },
+  "rc3_direction_reading": {
+    "hash": "601eeb59326b",
+    "version": "v3"
+  },
+  "rc3_direction_reading_source": {
+    "hash": "905c814cd4f0",
+    "version": "v3.source-v2"
+  },
+  "rc3_direction_source": {
+    "hash": "3ca99693fb3d",
+    "version": "v2.source-v2"
+  },
+  "rc3_eval_answer": {
+    "hash": "6e63aa5fa45e",
+    "version": "v1"
+  },
+  "rc3_eval_case_draft": {
+    "hash": "0d209e859289",
+    "version": "v2"
+  },
+  "rc3_eval_grade": {
+    "hash": "fe77f79b8b47",
+    "version": "v1"
   },
   "rc3_identity_crop": {
     "hash": "da005aecf5ba",
@@ -155,12 +211,24 @@
     "hash": "9125d8824b1d",
     "version": "v1"
   },
+  "rc3_rule_draft": {
+    "hash": "aa39cb89816e",
+    "version": "v1"
+  },
   "rc3_scene_text_read": {
     "hash": "737a57e98d55",
     "version": "v1"
   },
+  "rc3_semantic_review": {
+    "hash": "617cab21f1df",
+    "version": "v1"
+  },
   "rc3_sheet_card": {
     "hash": "8e88548e7bb1",
+    "version": "v1"
+  },
+  "rc3_sheet_edit": {
+    "hash": "2a12d390bc9c",
     "version": "v1"
   },
   "rc3_staging": {

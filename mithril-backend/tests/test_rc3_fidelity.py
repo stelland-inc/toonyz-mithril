@@ -15,6 +15,9 @@ from app.core import rc3_workflow
 from app.workers.handlers import rc3_script_generation as handler
 from tests.test_rc3_script_handler import SOURCE, _run, env, script_reply, story_reply  # noqa: F401
 
+# Phase 0 P0-4e: these tests reach past the RC3 job routes' project check (tested on its own).
+pytestmark = pytest.mark.usefixtures("rc3_project_access_allowed")
+
 PARAGRAPHS = [
     {"id": "P0001", "text": "그날 밤, 소녀가 말했다. “내일 다시 올게.” 소년은 고개를 끄덕였다."},
     {"id": "P0002", "text": "“약속이야.” “응, 약속.”"},
@@ -151,9 +154,20 @@ async def test_without_the_gate_the_run_is_unchanged(env):  # noqa: F811
 
 # --- the routes --------------------------------------------------------------------------------
 
+def _allow_access(monkeypatch, route):
+    """Phase 0 P0-5: the routes check the project (owner or admin) first; here the check is a recorder that allows,
+    and the caller asserts what it was asked. The check itself is tested in ``test_sr3_p0_5_access.py``."""
+    asked = []
+
+    async def check(project_id, user):
+        asked.append((project_id, user.uid))
+
+    monkeypatch.setattr(route, "require_project_access", check)
+    return asked
+
+
 @pytest.mark.asyncio
 async def test_the_route_stores_a_cleaned_contract(monkeypatch):
-    from app.api import rc3_access
     from app.api.routes import rc3_fidelity as route
 
     stored = []
@@ -171,7 +185,7 @@ async def test_the_route_stores_a_cleaned_contract(monkeypatch):
     service = SimpleNamespace(set_fidelity_contract=set_fidelity_contract, get_run=get_run)
     monkeypatch.setattr(route, "get_rc3_run_service", lambda: service)
     monkeypatch.setattr(route, "download_text_object", download)
-    monkeypatch.setattr(rc3_access.get_settings(), "rc3_workflow_contract_enabled", False)
+    asked = _allow_access(monkeypatch, route)
     request = route.Rc3FidelityContractRequest(
         project_id="p", part_index=0, run_id="r",
         locked_lines=[{"text": "내일 다시 올게.", "sourceRef": "P0001"}, {"text": "x", "sourceRef": "P0099"}],
@@ -181,6 +195,7 @@ async def test_the_route_stores_a_cleaned_contract(monkeypatch):
     _, _, contract, editor = stored[0]
     assert [line["sourceRef"] for line in contract["lockedLines"]] == ["P0001", None]
     assert contract["dialoguePolicy"] == "verbatim_default" and editor["id"] == "u1"
+    assert asked == [("p", "u1")]  # always checked, the workflow setting off (P0-5)
 
 
 # --- follow-up: put the locked line back (sandbox QA 2026-11-15) -----------------------------------
@@ -378,7 +393,6 @@ def _edit_env(monkeypatch, contract):
     monkeypatch.setattr(route, "get_rc3_run_service", lambda: runs)
     monkeypatch.setattr(route, "download_text_object", download)
     monkeypatch.setattr(route.get_settings(), "rc3_fidelity_contract_enabled", True)
-    monkeypatch.setattr(route.get_settings(), "rc3_workflow_contract_enabled", False)
     from app.models.job import Rc3ScriptEditRequest
 
     request = Rc3ScriptEditRequest(project_id="p", run_id="r", editor={"id": "u1", "name": "PD"},
@@ -438,7 +452,6 @@ def _route_service(run_source, stored=None, saved=None):
 
 @pytest.mark.asyncio
 async def test_a_saved_contract_is_stamped_with_the_story_of_its_run(monkeypatch):
-    from app.api import rc3_access
     from app.api.routes import rc3_fidelity as route
 
     text = "\n".join(p["text"] for p in PARAGRAPHS)
@@ -450,10 +463,11 @@ async def test_a_saved_contract_is_stamped_with_the_story_of_its_run(monkeypatch
     monkeypatch.setattr(route, "get_rc3_run_service",
                         lambda: _route_service({"s3Key": "k", "sourceRevision": "rev-2"}, saved=saved))
     monkeypatch.setattr(route, "download_text_object", download)
-    monkeypatch.setattr(rc3_access.get_settings(), "rc3_workflow_contract_enabled", False)
+    asked = _allow_access(monkeypatch, route)
     request = route.Rc3FidelityContractRequest(project_id="p", run_id="r",
                                                locked_lines=[{"text": "내일 다시 올게.", "sourceRef": "P0001"}])
     await route.put_rc3_fidelity(request, SimpleNamespace(uid="u1"))
+    assert asked == [("p", "u1")]
     assert saved[0]["sourceRevision"] == "rev-2" and saved[0]["textDigest"] == fid.text_digest(text)
     # The content digest the runs record is unchanged by the stamp.
     assert saved[0]["digest"] == fid.clean_contract({"lockedLines": [{"text": "내일 다시 올게.", "sourceRef": "P0001"}]},
@@ -475,7 +489,9 @@ async def test_the_page_is_told_when_the_stored_contract_is_for_an_earlier_story
     monkeypatch.setattr(route, "get_rc3_run_service",
                         lambda: _route_service({"s3Key": "k", "sourceRevision": "rev-2"}, stored=earlier))
     monkeypatch.setattr(route, "download_text_object", download)
+    asked = _allow_access(monkeypatch, route)
     out = await route.get_rc3_fidelity("p", SimpleNamespace(uid="u1"), run_id="r")
+    assert asked == [("p", "u1")]
     assert out["skipped"] == fid.STORY_CHANGED and out["restorable"] == [] and out["contract"] == earlier
     current = {**earlier, "sourceRevision": "rev-2"}
     monkeypatch.setattr(route, "get_rc3_run_service",

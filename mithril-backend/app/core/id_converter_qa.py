@@ -109,6 +109,35 @@ def evaluate_protagonist_qa(glossary: list[dict]) -> QARubricItem:
     )
 
 
+# The glossary prompt's own limit for `role: "main"`: "Limit to 1–3 characters maximum" (app/prompts/id_converter.py).
+MAIN_ROLE_LIMIT = 3
+
+
+def evaluate_protagonist_role_qa(glossary: list[dict]) -> QARubricItem:
+    """S3-006 (C-42), RC3 projects only. No glossary carries `isProtagonist`, so the check above fails on every
+    glossary. The glossary's own protagonist data is `role: "main"` on a CHARACTER: the prompt defines it as the
+    protagonist and co-protagonists and allows 1 to 3. Pass with 1 to 3, fail with none or more than 3.
+
+    Same item and metric keys as `evaluate_protagonist_qa`, so the report keeps its shape.
+    """
+    protagonists = [
+        entity.get("name")
+        for entity in glossary
+        if entity.get("type") == "CHARACTER" and entity.get("role") == "main"
+    ]
+    count = len(protagonists)
+    status: QAStatus = "pass" if 1 <= count <= MAIN_ROLE_LIMIT else "fail"
+    detail = f"{count} CHARACTER entity(ies) with role=main (expected 1 to {MAIN_ROLE_LIMIT})"
+
+    return QARubricItem(
+        item="single_protagonist",
+        label=f"1 to {MAIN_ROLE_LIMIT} CHARACTER entities with role=main (protagonist and co-protagonists)",
+        status=status,
+        metrics={"protagonist_count": count, "protagonist_names": protagonists},
+        detail=detail,
+    )
+
+
 # ============================================================================
 # 3. No tag token inside dialogue
 # ============================================================================
@@ -252,16 +281,20 @@ def build_id_converter_qa_report(
     source_text: str = "",
     repaired: list[dict] | None = None,
     location_owner_qa: bool = False,
+    protagonist_from_role: bool = False,
 ) -> dict:
     """Run all QA evaluators over a completed glossary result and assemble the report.
 
     `repaired` carries any records produced by `repair_tag_prefixes` so the
     report surfaces which tags were auto-fixed pre-generation. Returns a plain
     dict (JSON/Firestore-serializable) via `dataclasses.asdict`.
+
+    `protagonist_from_role` (S3-006, RC3 projects only) reads the protagonist from `role: "main"`;
+    off, the report is unchanged.
     """
     items = [
         evaluate_tag_prefix_qa(glossary),
-        evaluate_protagonist_qa(glossary),
+        evaluate_protagonist_role_qa(glossary) if protagonist_from_role else evaluate_protagonist_qa(glossary),
         evaluate_dialogue_tag_leak_qa(source_text),
     ]
     if location_owner_qa:  # gated so the report is unchanged with the #970 gate OFF

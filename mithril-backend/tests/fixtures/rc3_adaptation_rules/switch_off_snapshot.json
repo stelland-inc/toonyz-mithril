@@ -1,0 +1,3968 @@
+{
+ "cases": {
+  "blocked": {
+   "candidates": [],
+   "counts": {
+    "candidate": 0,
+    "info": 0,
+    "warn": 0
+   },
+   "coverage": null,
+   "evidence": {},
+   "failed": [],
+   "findings": [],
+   "glossaryDigest": "b7f0f34703718c8b25a5bb38900beec9dfdcfb82491f8d28d44f9a606e30b664",
+   "purpose": "series_regular",
+   "rules": "2.3",
+   "scriptDigest": "digest",
+   "version": 2
+  },
+  "blocked/tagged": {
+   "candidates": [],
+   "counts": {
+    "candidate": 0,
+    "info": 0,
+    "warn": 0
+   },
+   "coverage": null,
+   "evidence": {},
+   "failed": [],
+   "findings": [],
+   "glossaryDigest": "b7f0f34703718c8b25a5bb38900beec9dfdcfb82491f8d28d44f9a606e30b664",
+   "purpose": "series_regular",
+   "rules": "2.3",
+   "scriptDigest": "digest",
+   "version": 2
+  },
+  "event_declared": {
+   "candidates": [
+    {
+     "beats": [
+      "B10"
+     ],
+     "code": "ACTOR_UNEVIDENCED",
+     "detail": {
+      "actor": "C_TAEO"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0024"
+     ],
+     "severity": "info",
+     "stage": "script",
+     "subject": "B10"
+    }
+   ],
+   "counts": {
+    "candidate": 1,
+    "info": 1,
+    "warn": 1
+   },
+   "coverage": {
+    "citedByBeats": 23,
+    "contentParagraphs": 43,
+    "declaredOnly": 1,
+    "neither": 19
+   },
+   "evidence": {
+    "B01": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0001",
+      "P0002"
+     ]
+    },
+    "B02": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0003"
+     ]
+    },
+    "B03": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0004"
+     ]
+    },
+    "B04": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "elsewhere",
+     "refs": [
+      "P0008"
+     ]
+    },
+    "B05": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0009"
+     ]
+    },
+    "B06": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0012"
+     ]
+    },
+    "B07": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0014"
+     ]
+    },
+    "B09": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0020"
+     ]
+    },
+    "B10": {
+     "actorsUnevidenced": [
+      "C_TAEO"
+     ],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0024"
+     ]
+    },
+    "B11": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0026"
+     ]
+    },
+    "B12": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0027"
+     ]
+    },
+    "B13": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0028",
+      "P0029",
+      "P0030"
+     ]
+    },
+    "B14": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0031",
+      "P0032",
+      "P0033",
+      "P0034"
+     ]
+    },
+    "B15": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0035"
+     ]
+    },
+    "B16": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0038"
+     ]
+    },
+    "B17": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0039"
+     ]
+    },
+    "B18": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0043"
+     ]
+    }
+   },
+   "failed": [],
+   "findings": [
+    {
+     "beats": [
+      "B04"
+     ],
+     "code": "SCENE_PLACE_MISMATCH",
+     "detail": {
+      "otherPlaces": [
+       "은빛 숲"
+      ],
+      "place": "하윤의 집 부엌",
+      "placeId": "L_KITCHEN"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0008"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "S01"
+    },
+    {
+     "beats": [],
+     "code": "EVENT_LEFT_OUT",
+     "detail": {
+      "declared": [
+       {
+        "operation": "omit",
+        "reason": "길이"
+       }
+      ],
+      "eventResult": "하윤이 불꽃을 피운다",
+      "linkedBeats": []
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0018"
+     ],
+     "severity": "info",
+     "stage": "script",
+     "subject": "E03"
+    }
+   ],
+   "glossaryDigest": "b7f0f34703718c8b25a5bb38900beec9dfdcfb82491f8d28d44f9a606e30b664",
+   "purpose": "series_regular",
+   "rules": "2.3",
+   "scriptDigest": "digest",
+   "version": 2
+  },
+  "event_declared/tagged": {
+   "candidates": [
+    {
+     "beats": [
+      "B10"
+     ],
+     "code": "ACTOR_UNEVIDENCED",
+     "detail": {
+      "actor": "C_TAEO"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0024"
+     ],
+     "severity": "info",
+     "stage": "script",
+     "subject": "B10"
+    }
+   ],
+   "counts": {
+    "candidate": 1,
+    "info": 1,
+    "warn": 1
+   },
+   "coverage": {
+    "citedByBeats": 23,
+    "contentParagraphs": 43,
+    "declaredOnly": 1,
+    "neither": 19
+   },
+   "evidence": {
+    "B01": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0001",
+      "P0002"
+     ]
+    },
+    "B02": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0003"
+     ]
+    },
+    "B03": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0004"
+     ]
+    },
+    "B04": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "elsewhere",
+     "refs": [
+      "P0008"
+     ]
+    },
+    "B05": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0009"
+     ]
+    },
+    "B06": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0012"
+     ]
+    },
+    "B07": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0014"
+     ]
+    },
+    "B09": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0020"
+     ]
+    },
+    "B10": {
+     "actorsUnevidenced": [
+      "C_TAEO"
+     ],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0024"
+     ]
+    },
+    "B11": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0026"
+     ]
+    },
+    "B12": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0027"
+     ]
+    },
+    "B13": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0028",
+      "P0029",
+      "P0030"
+     ]
+    },
+    "B14": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0031",
+      "P0032",
+      "P0033",
+      "P0034"
+     ]
+    },
+    "B15": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0035"
+     ]
+    },
+    "B16": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0038"
+     ]
+    },
+    "B17": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0039"
+     ]
+    },
+    "B18": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0043"
+     ]
+    }
+   },
+   "failed": [],
+   "findings": [
+    {
+     "beats": [
+      "B04"
+     ],
+     "code": "SCENE_PLACE_MISMATCH",
+     "detail": {
+      "otherPlaces": [
+       "은빛 숲"
+      ],
+      "place": "하윤의 집 부엌",
+      "placeId": "L_KITCHEN"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0008"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "S01"
+    },
+    {
+     "beats": [],
+     "code": "EVENT_LEFT_OUT",
+     "detail": {
+      "declared": [
+       {
+        "operation": "omit",
+        "reason": "길이"
+       }
+      ],
+      "eventResult": "하윤이 불꽃을 피운다",
+      "linkedBeats": []
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0018"
+     ],
+     "severity": "info",
+     "stage": "script",
+     "subject": "E03"
+    }
+   ],
+   "glossaryDigest": "b7f0f34703718c8b25a5bb38900beec9dfdcfb82491f8d28d44f9a606e30b664",
+   "purpose": "series_regular",
+   "rules": "2.3",
+   "scriptDigest": "digest",
+   "version": 2
+  },
+  "event_dropped": {
+   "candidates": [
+    {
+     "beats": [
+      "B10"
+     ],
+     "code": "ACTOR_UNEVIDENCED",
+     "detail": {
+      "actor": "C_TAEO"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0024"
+     ],
+     "severity": "info",
+     "stage": "script",
+     "subject": "B10"
+    }
+   ],
+   "counts": {
+    "candidate": 1,
+    "info": 0,
+    "warn": 2
+   },
+   "coverage": {
+    "citedByBeats": 23,
+    "contentParagraphs": 43,
+    "declaredOnly": 0,
+    "neither": 20
+   },
+   "evidence": {
+    "B01": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0001",
+      "P0002"
+     ]
+    },
+    "B02": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0003"
+     ]
+    },
+    "B03": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0004"
+     ]
+    },
+    "B04": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "elsewhere",
+     "refs": [
+      "P0008"
+     ]
+    },
+    "B05": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0009"
+     ]
+    },
+    "B06": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0012"
+     ]
+    },
+    "B07": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0014"
+     ]
+    },
+    "B09": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0020"
+     ]
+    },
+    "B10": {
+     "actorsUnevidenced": [
+      "C_TAEO"
+     ],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0024"
+     ]
+    },
+    "B11": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0026"
+     ]
+    },
+    "B12": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0027"
+     ]
+    },
+    "B13": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0028",
+      "P0029",
+      "P0030"
+     ]
+    },
+    "B14": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0031",
+      "P0032",
+      "P0033",
+      "P0034"
+     ]
+    },
+    "B15": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0035"
+     ]
+    },
+    "B16": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0038"
+     ]
+    },
+    "B17": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0039"
+     ]
+    },
+    "B18": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0043"
+     ]
+    }
+   },
+   "failed": [],
+   "findings": [
+    {
+     "beats": [
+      "B04"
+     ],
+     "code": "SCENE_PLACE_MISMATCH",
+     "detail": {
+      "otherPlaces": [
+       "은빛 숲"
+      ],
+      "place": "하윤의 집 부엌",
+      "placeId": "L_KITCHEN"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0008"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "S01"
+    },
+    {
+     "beats": [],
+     "code": "EVENT_DROPPED",
+     "detail": {
+      "declared": [],
+      "eventResult": "하윤이 불꽃을 피운다",
+      "linkedBeats": []
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0018"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "E03"
+    }
+   ],
+   "glossaryDigest": "b7f0f34703718c8b25a5bb38900beec9dfdcfb82491f8d28d44f9a606e30b664",
+   "purpose": "series_regular",
+   "rules": "2.3",
+   "scriptDigest": "digest",
+   "version": 2
+  },
+  "event_dropped/tagged": {
+   "candidates": [
+    {
+     "beats": [
+      "B10"
+     ],
+     "code": "ACTOR_UNEVIDENCED",
+     "detail": {
+      "actor": "C_TAEO"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0024"
+     ],
+     "severity": "info",
+     "stage": "script",
+     "subject": "B10"
+    }
+   ],
+   "counts": {
+    "candidate": 1,
+    "info": 0,
+    "warn": 2
+   },
+   "coverage": {
+    "citedByBeats": 23,
+    "contentParagraphs": 43,
+    "declaredOnly": 0,
+    "neither": 20
+   },
+   "evidence": {
+    "B01": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0001",
+      "P0002"
+     ]
+    },
+    "B02": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0003"
+     ]
+    },
+    "B03": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0004"
+     ]
+    },
+    "B04": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "elsewhere",
+     "refs": [
+      "P0008"
+     ]
+    },
+    "B05": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0009"
+     ]
+    },
+    "B06": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0012"
+     ]
+    },
+    "B07": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0014"
+     ]
+    },
+    "B09": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0020"
+     ]
+    },
+    "B10": {
+     "actorsUnevidenced": [
+      "C_TAEO"
+     ],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0024"
+     ]
+    },
+    "B11": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0026"
+     ]
+    },
+    "B12": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0027"
+     ]
+    },
+    "B13": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0028",
+      "P0029",
+      "P0030"
+     ]
+    },
+    "B14": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0031",
+      "P0032",
+      "P0033",
+      "P0034"
+     ]
+    },
+    "B15": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0035"
+     ]
+    },
+    "B16": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0038"
+     ]
+    },
+    "B17": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0039"
+     ]
+    },
+    "B18": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0043"
+     ]
+    }
+   },
+   "failed": [],
+   "findings": [
+    {
+     "beats": [
+      "B04"
+     ],
+     "code": "SCENE_PLACE_MISMATCH",
+     "detail": {
+      "otherPlaces": [
+       "은빛 숲"
+      ],
+      "place": "하윤의 집 부엌",
+      "placeId": "L_KITCHEN"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0008"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "S01"
+    },
+    {
+     "beats": [],
+     "code": "EVENT_DROPPED",
+     "detail": {
+      "declared": [],
+      "eventResult": "하윤이 불꽃을 피운다",
+      "linkedBeats": []
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0018"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "E03"
+    }
+   ],
+   "glossaryDigest": "b7f0f34703718c8b25a5bb38900beec9dfdcfb82491f8d28d44f9a606e30b664",
+   "purpose": "series_regular",
+   "rules": "2.3",
+   "scriptDigest": "digest",
+   "version": 2
+  },
+  "faithful": {
+   "candidates": [
+    {
+     "beats": [
+      "B10"
+     ],
+     "code": "ACTOR_UNEVIDENCED",
+     "detail": {
+      "actor": "C_TAEO"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0024"
+     ],
+     "severity": "info",
+     "stage": "script",
+     "subject": "B10"
+    }
+   ],
+   "counts": {
+    "candidate": 1,
+    "info": 0,
+    "warn": 1
+   },
+   "coverage": {
+    "citedByBeats": 25,
+    "contentParagraphs": 43,
+    "declaredOnly": 0,
+    "neither": 18
+   },
+   "evidence": {
+    "B01": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0001",
+      "P0002"
+     ]
+    },
+    "B02": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0003"
+     ]
+    },
+    "B03": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0004"
+     ]
+    },
+    "B04": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "elsewhere",
+     "refs": [
+      "P0008"
+     ]
+    },
+    "B05": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0009"
+     ]
+    },
+    "B06": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0012"
+     ]
+    },
+    "B07": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0014"
+     ]
+    },
+    "B08": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0017",
+      "P0018"
+     ]
+    },
+    "B09": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0020"
+     ]
+    },
+    "B10": {
+     "actorsUnevidenced": [
+      "C_TAEO"
+     ],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0024"
+     ]
+    },
+    "B11": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0026"
+     ]
+    },
+    "B12": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0027"
+     ]
+    },
+    "B13": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0028",
+      "P0029",
+      "P0030"
+     ]
+    },
+    "B14": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0031",
+      "P0032",
+      "P0033",
+      "P0034"
+     ]
+    },
+    "B15": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0035"
+     ]
+    },
+    "B16": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0038"
+     ]
+    },
+    "B17": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0039"
+     ]
+    },
+    "B18": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0043"
+     ]
+    }
+   },
+   "failed": [],
+   "findings": [
+    {
+     "beats": [
+      "B04"
+     ],
+     "code": "SCENE_PLACE_MISMATCH",
+     "detail": {
+      "otherPlaces": [
+       "은빛 숲"
+      ],
+      "place": "하윤의 집 부엌",
+      "placeId": "L_KITCHEN"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0008"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "S01"
+    }
+   ],
+   "glossaryDigest": "b7f0f34703718c8b25a5bb38900beec9dfdcfb82491f8d28d44f9a606e30b664",
+   "purpose": "series_regular",
+   "rules": "2.3",
+   "scriptDigest": "digest",
+   "version": 2
+  },
+  "faithful/tagged": {
+   "candidates": [
+    {
+     "beats": [
+      "B10"
+     ],
+     "code": "ACTOR_UNEVIDENCED",
+     "detail": {
+      "actor": "C_TAEO"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0024"
+     ],
+     "severity": "info",
+     "stage": "script",
+     "subject": "B10"
+    }
+   ],
+   "counts": {
+    "candidate": 1,
+    "info": 0,
+    "warn": 1
+   },
+   "coverage": {
+    "citedByBeats": 25,
+    "contentParagraphs": 43,
+    "declaredOnly": 0,
+    "neither": 18
+   },
+   "evidence": {
+    "B01": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0001",
+      "P0002"
+     ]
+    },
+    "B02": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0003"
+     ]
+    },
+    "B03": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0004"
+     ]
+    },
+    "B04": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "elsewhere",
+     "refs": [
+      "P0008"
+     ]
+    },
+    "B05": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0009"
+     ]
+    },
+    "B06": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0012"
+     ]
+    },
+    "B07": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0014"
+     ]
+    },
+    "B08": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0017",
+      "P0018"
+     ]
+    },
+    "B09": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0020"
+     ]
+    },
+    "B10": {
+     "actorsUnevidenced": [
+      "C_TAEO"
+     ],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0024"
+     ]
+    },
+    "B11": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0026"
+     ]
+    },
+    "B12": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0027"
+     ]
+    },
+    "B13": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0028",
+      "P0029",
+      "P0030"
+     ]
+    },
+    "B14": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0031",
+      "P0032",
+      "P0033",
+      "P0034"
+     ]
+    },
+    "B15": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0035"
+     ]
+    },
+    "B16": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0038"
+     ]
+    },
+    "B17": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0039"
+     ]
+    },
+    "B18": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0043"
+     ]
+    }
+   },
+   "failed": [],
+   "findings": [
+    {
+     "beats": [
+      "B04"
+     ],
+     "code": "SCENE_PLACE_MISMATCH",
+     "detail": {
+      "otherPlaces": [
+       "은빛 숲"
+      ],
+      "place": "하윤의 집 부엌",
+      "placeId": "L_KITCHEN"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0008"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "S01"
+    }
+   ],
+   "glossaryDigest": "b7f0f34703718c8b25a5bb38900beec9dfdcfb82491f8d28d44f9a606e30b664",
+   "purpose": "series_regular",
+   "rules": "2.3",
+   "scriptDigest": "digest",
+   "version": 2
+  },
+  "line_early": {
+   "candidates": [
+    {
+     "beats": [
+      "B10"
+     ],
+     "code": "ACTOR_UNEVIDENCED",
+     "detail": {
+      "actor": "C_TAEO"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0024"
+     ],
+     "severity": "info",
+     "stage": "script",
+     "subject": "B10"
+    }
+   ],
+   "counts": {
+    "candidate": 1,
+    "info": 0,
+    "warn": 2
+   },
+   "coverage": {
+    "citedByBeats": 25,
+    "contentParagraphs": 43,
+    "declaredOnly": 0,
+    "neither": 18
+   },
+   "evidence": {
+    "B01": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0001",
+      "P0002"
+     ]
+    },
+    "B02": {
+     "actorsUnevidenced": [],
+     "dialogue": "other",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0003"
+     ]
+    },
+    "B03": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0004"
+     ]
+    },
+    "B04": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "elsewhere",
+     "refs": [
+      "P0008"
+     ]
+    },
+    "B05": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0009"
+     ]
+    },
+    "B06": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0012"
+     ]
+    },
+    "B07": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0014"
+     ]
+    },
+    "B08": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0017",
+      "P0018"
+     ]
+    },
+    "B09": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0020"
+     ]
+    },
+    "B10": {
+     "actorsUnevidenced": [
+      "C_TAEO"
+     ],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0024"
+     ]
+    },
+    "B11": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0026"
+     ]
+    },
+    "B12": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0027"
+     ]
+    },
+    "B13": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0028",
+      "P0029",
+      "P0030"
+     ]
+    },
+    "B14": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0031",
+      "P0032",
+      "P0033",
+      "P0034"
+     ]
+    },
+    "B15": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0035"
+     ]
+    },
+    "B16": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0038"
+     ]
+    },
+    "B17": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0039"
+     ]
+    },
+    "B18": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0043"
+     ]
+    }
+   },
+   "failed": [],
+   "findings": [
+    {
+     "beats": [
+      "B04"
+     ],
+     "code": "SCENE_PLACE_MISMATCH",
+     "detail": {
+      "otherPlaces": [
+       "은빛 숲"
+      ],
+      "place": "하윤의 집 부엌",
+      "placeId": "L_KITCHEN"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0008"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "S01"
+    },
+    {
+     "beats": [
+      "B02"
+     ],
+     "code": "DIALOGUE_FROM_OTHER_PARAGRAPH",
+     "detail": {
+      "cited": [
+       "P0003"
+      ],
+      "lines": [
+       {
+        "line": "윤아, 네 아버지는 살아 있어.",
+        "paragraph": "P0012"
+       }
+      ]
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0012"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "B02"
+    }
+   ],
+   "glossaryDigest": "b7f0f34703718c8b25a5bb38900beec9dfdcfb82491f8d28d44f9a606e30b664",
+   "purpose": "series_regular",
+   "rules": "2.3",
+   "scriptDigest": "digest",
+   "version": 2
+  },
+  "line_early/tagged": {
+   "candidates": [
+    {
+     "beats": [
+      "B10"
+     ],
+     "code": "ACTOR_UNEVIDENCED",
+     "detail": {
+      "actor": "C_TAEO"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0024"
+     ],
+     "severity": "info",
+     "stage": "script",
+     "subject": "B10"
+    }
+   ],
+   "counts": {
+    "candidate": 1,
+    "info": 0,
+    "warn": 2
+   },
+   "coverage": {
+    "citedByBeats": 25,
+    "contentParagraphs": 43,
+    "declaredOnly": 0,
+    "neither": 18
+   },
+   "evidence": {
+    "B01": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0001",
+      "P0002"
+     ]
+    },
+    "B02": {
+     "actorsUnevidenced": [],
+     "dialogue": "other",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0003"
+     ]
+    },
+    "B03": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0004"
+     ]
+    },
+    "B04": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "elsewhere",
+     "refs": [
+      "P0008"
+     ]
+    },
+    "B05": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0009"
+     ]
+    },
+    "B06": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0012"
+     ]
+    },
+    "B07": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0014"
+     ]
+    },
+    "B08": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0017",
+      "P0018"
+     ]
+    },
+    "B09": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0020"
+     ]
+    },
+    "B10": {
+     "actorsUnevidenced": [
+      "C_TAEO"
+     ],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0024"
+     ]
+    },
+    "B11": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0026"
+     ]
+    },
+    "B12": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0027"
+     ]
+    },
+    "B13": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0028",
+      "P0029",
+      "P0030"
+     ]
+    },
+    "B14": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0031",
+      "P0032",
+      "P0033",
+      "P0034"
+     ]
+    },
+    "B15": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0035"
+     ]
+    },
+    "B16": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0038"
+     ]
+    },
+    "B17": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0039"
+     ]
+    },
+    "B18": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0043"
+     ]
+    }
+   },
+   "failed": [],
+   "findings": [
+    {
+     "beats": [
+      "B04"
+     ],
+     "code": "SCENE_PLACE_MISMATCH",
+     "detail": {
+      "otherPlaces": [
+       "은빛 숲"
+      ],
+      "place": "하윤의 집 부엌",
+      "placeId": "L_KITCHEN"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0008"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "S01"
+    },
+    {
+     "beats": [
+      "B02"
+     ],
+     "code": "DIALOGUE_FROM_OTHER_PARAGRAPH",
+     "detail": {
+      "cited": [
+       "P0003"
+      ],
+      "lines": [
+       {
+        "line": "윤아, 네 아버지는 살아 있어.",
+        "paragraph": "P0012"
+       }
+      ]
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0012"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "B02"
+    }
+   ],
+   "glossaryDigest": "b7f0f34703718c8b25a5bb38900beec9dfdcfb82491f8d28d44f9a606e30b664",
+   "purpose": "series_regular",
+   "rules": "2.3",
+   "scriptDigest": "digest",
+   "version": 2
+  },
+  "mention_early": {
+   "candidates": [
+    {
+     "beats": [
+      "B10"
+     ],
+     "code": "ACTOR_UNEVIDENCED",
+     "detail": {
+      "actor": "C_TAEO"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0024"
+     ],
+     "severity": "info",
+     "stage": "script",
+     "subject": "B10"
+    }
+   ],
+   "counts": {
+    "candidate": 1,
+    "info": 0,
+    "warn": 2
+   },
+   "coverage": {
+    "citedByBeats": 25,
+    "contentParagraphs": 43,
+    "declaredOnly": 0,
+    "neither": 18
+   },
+   "evidence": {
+    "B01": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0001",
+      "P0002"
+     ]
+    },
+    "B02": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0003"
+     ]
+    },
+    "B03": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0004"
+     ]
+    },
+    "B04": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "elsewhere",
+     "refs": [
+      "P0008"
+     ]
+    },
+    "B05": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0009"
+     ]
+    },
+    "B06": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0012"
+     ]
+    },
+    "B07": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0014"
+     ]
+    },
+    "B08": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0017",
+      "P0018"
+     ]
+    },
+    "B09": {
+     "actorsUnevidenced": [],
+     "dialogue": "new",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0020"
+     ]
+    },
+    "B10": {
+     "actorsUnevidenced": [
+      "C_TAEO"
+     ],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0024"
+     ]
+    },
+    "B11": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0026"
+     ]
+    },
+    "B12": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0027"
+     ]
+    },
+    "B13": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0028",
+      "P0029",
+      "P0030"
+     ]
+    },
+    "B14": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0031",
+      "P0032",
+      "P0033",
+      "P0034"
+     ]
+    },
+    "B15": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0035"
+     ]
+    },
+    "B16": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0038"
+     ]
+    },
+    "B17": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0039"
+     ]
+    },
+    "B18": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0043"
+     ]
+    }
+   },
+   "failed": [],
+   "findings": [
+    {
+     "beats": [
+      "B04"
+     ],
+     "code": "SCENE_PLACE_MISMATCH",
+     "detail": {
+      "otherPlaces": [
+       "은빛 숲"
+      ],
+      "place": "하윤의 집 부엌",
+      "placeId": "L_KITCHEN"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0008"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "S01"
+    },
+    {
+     "beats": [
+      "B09"
+     ],
+     "code": "DIALOGUE_NOT_IN_SOURCE",
+     "detail": {
+      "declared": false,
+      "lines": [
+       {
+        "line": "와, 은검도 가져왔어?"
+       }
+      ]
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0020"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "B09"
+    }
+   ],
+   "glossaryDigest": "b7f0f34703718c8b25a5bb38900beec9dfdcfb82491f8d28d44f9a606e30b664",
+   "purpose": "series_regular",
+   "rules": "2.3",
+   "scriptDigest": "digest",
+   "version": 2
+  },
+  "mention_early/tagged": {
+   "candidates": [
+    {
+     "beats": [
+      "B10"
+     ],
+     "code": "ACTOR_UNEVIDENCED",
+     "detail": {
+      "actor": "C_TAEO"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0024"
+     ],
+     "severity": "info",
+     "stage": "script",
+     "subject": "B10"
+    }
+   ],
+   "counts": {
+    "candidate": 1,
+    "info": 0,
+    "warn": 2
+   },
+   "coverage": {
+    "citedByBeats": 25,
+    "contentParagraphs": 43,
+    "declaredOnly": 0,
+    "neither": 18
+   },
+   "evidence": {
+    "B01": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0001",
+      "P0002"
+     ]
+    },
+    "B02": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0003"
+     ]
+    },
+    "B03": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0004"
+     ]
+    },
+    "B04": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "elsewhere",
+     "refs": [
+      "P0008"
+     ]
+    },
+    "B05": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0009"
+     ]
+    },
+    "B06": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0012"
+     ]
+    },
+    "B07": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0014"
+     ]
+    },
+    "B08": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0017",
+      "P0018"
+     ]
+    },
+    "B09": {
+     "actorsUnevidenced": [],
+     "dialogue": "new",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0020"
+     ]
+    },
+    "B10": {
+     "actorsUnevidenced": [
+      "C_TAEO"
+     ],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0024"
+     ]
+    },
+    "B11": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0026"
+     ]
+    },
+    "B12": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0027"
+     ]
+    },
+    "B13": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0028",
+      "P0029",
+      "P0030"
+     ]
+    },
+    "B14": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0031",
+      "P0032",
+      "P0033",
+      "P0034"
+     ]
+    },
+    "B15": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0035"
+     ]
+    },
+    "B16": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0038"
+     ]
+    },
+    "B17": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0039"
+     ]
+    },
+    "B18": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0043"
+     ]
+    }
+   },
+   "failed": [],
+   "findings": [
+    {
+     "beats": [
+      "B04"
+     ],
+     "code": "SCENE_PLACE_MISMATCH",
+     "detail": {
+      "otherPlaces": [
+       "은빛 숲"
+      ],
+      "place": "하윤의 집 부엌",
+      "placeId": "L_KITCHEN"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0008"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "S01"
+    },
+    {
+     "beats": [
+      "B09"
+     ],
+     "code": "DIALOGUE_NOT_IN_SOURCE",
+     "detail": {
+      "declared": false,
+      "lines": [
+       {
+        "line": "와, 은검도 가져왔어?"
+       }
+      ]
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0020"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "B09"
+    }
+   ],
+   "glossaryDigest": "b7f0f34703718c8b25a5bb38900beec9dfdcfb82491f8d28d44f9a606e30b664",
+   "purpose": "series_regular",
+   "rules": "2.3",
+   "scriptDigest": "digest",
+   "version": 2
+  },
+  "name_early": {
+   "candidates": [
+    {
+     "beats": [
+      "B10"
+     ],
+     "code": "ACTOR_UNEVIDENCED",
+     "detail": {
+      "actor": "C_TAEO"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0024"
+     ],
+     "severity": "info",
+     "stage": "script",
+     "subject": "B10"
+    }
+   ],
+   "counts": {
+    "candidate": 1,
+    "info": 0,
+    "warn": 2
+   },
+   "coverage": {
+    "citedByBeats": 24,
+    "contentParagraphs": 43,
+    "declaredOnly": 0,
+    "neither": 19
+   },
+   "evidence": {
+    "B01": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0001",
+      "P0002"
+     ]
+    },
+    "B02": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0003"
+     ]
+    },
+    "B03": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0004"
+     ]
+    },
+    "B04": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "elsewhere",
+     "refs": [
+      "P0008"
+     ]
+    },
+    "B05": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0009"
+     ]
+    },
+    "B06": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0012"
+     ]
+    },
+    "B07": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0014"
+     ]
+    },
+    "B08": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0017",
+      "P0018"
+     ]
+    },
+    "B09": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0020"
+     ]
+    },
+    "B10": {
+     "actorsUnevidenced": [
+      "C_TAEO"
+     ],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0024"
+     ]
+    },
+    "B11": {
+     "actorsUnevidenced": [],
+     "dialogue": "new",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0024"
+     ]
+    },
+    "B12": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0027"
+     ]
+    },
+    "B13": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0028",
+      "P0029",
+      "P0030"
+     ]
+    },
+    "B14": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0031",
+      "P0032",
+      "P0033",
+      "P0034"
+     ]
+    },
+    "B15": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0035"
+     ]
+    },
+    "B16": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0038"
+     ]
+    },
+    "B17": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0039"
+     ]
+    },
+    "B18": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0043"
+     ]
+    }
+   },
+   "failed": [],
+   "findings": [
+    {
+     "beats": [
+      "B04"
+     ],
+     "code": "SCENE_PLACE_MISMATCH",
+     "detail": {
+      "otherPlaces": [
+       "은빛 숲"
+      ],
+      "place": "하윤의 집 부엌",
+      "placeId": "L_KITCHEN"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0008"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "S01"
+    },
+    {
+     "beats": [
+      "B11"
+     ],
+     "code": "DIALOGUE_NOT_IN_SOURCE",
+     "detail": {
+      "declared": false,
+      "lines": [
+       {
+        "line": "태오, 당신이 왜 여기 있어?"
+       }
+      ]
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0024"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "B11"
+    }
+   ],
+   "glossaryDigest": "b7f0f34703718c8b25a5bb38900beec9dfdcfb82491f8d28d44f9a606e30b664",
+   "purpose": "series_regular",
+   "rules": "2.3",
+   "scriptDigest": "digest",
+   "version": 2
+  },
+  "name_early/tagged": {
+   "candidates": [
+    {
+     "beats": [
+      "B10"
+     ],
+     "code": "ACTOR_UNEVIDENCED",
+     "detail": {
+      "actor": "C_TAEO"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0024"
+     ],
+     "severity": "info",
+     "stage": "script",
+     "subject": "B10"
+    }
+   ],
+   "counts": {
+    "candidate": 1,
+    "info": 0,
+    "warn": 2
+   },
+   "coverage": {
+    "citedByBeats": 24,
+    "contentParagraphs": 43,
+    "declaredOnly": 0,
+    "neither": 19
+   },
+   "evidence": {
+    "B01": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0001",
+      "P0002"
+     ]
+    },
+    "B02": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0003"
+     ]
+    },
+    "B03": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0004"
+     ]
+    },
+    "B04": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "elsewhere",
+     "refs": [
+      "P0008"
+     ]
+    },
+    "B05": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0009"
+     ]
+    },
+    "B06": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0012"
+     ]
+    },
+    "B07": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0014"
+     ]
+    },
+    "B08": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0017",
+      "P0018"
+     ]
+    },
+    "B09": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0020"
+     ]
+    },
+    "B10": {
+     "actorsUnevidenced": [
+      "C_TAEO"
+     ],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0024"
+     ]
+    },
+    "B11": {
+     "actorsUnevidenced": [],
+     "dialogue": "new",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0024"
+     ]
+    },
+    "B12": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0027"
+     ]
+    },
+    "B13": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0028",
+      "P0029",
+      "P0030"
+     ]
+    },
+    "B14": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0031",
+      "P0032",
+      "P0033",
+      "P0034"
+     ]
+    },
+    "B15": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0035"
+     ]
+    },
+    "B16": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0038"
+     ]
+    },
+    "B17": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0039"
+     ]
+    },
+    "B18": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0043"
+     ]
+    }
+   },
+   "failed": [],
+   "findings": [
+    {
+     "beats": [
+      "B04"
+     ],
+     "code": "SCENE_PLACE_MISMATCH",
+     "detail": {
+      "otherPlaces": [
+       "은빛 숲"
+      ],
+      "place": "하윤의 집 부엌",
+      "placeId": "L_KITCHEN"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0008"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "S01"
+    },
+    {
+     "beats": [
+      "B11"
+     ],
+     "code": "DIALOGUE_NOT_IN_SOURCE",
+     "detail": {
+      "declared": false,
+      "lines": [
+       {
+        "line": "태오, 당신이 왜 여기 있어?"
+       }
+      ]
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0024"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "B11"
+    }
+   ],
+   "glossaryDigest": "b7f0f34703718c8b25a5bb38900beec9dfdcfb82491f8d28d44f9a606e30b664",
+   "purpose": "series_regular",
+   "rules": "2.3",
+   "scriptDigest": "digest",
+   "version": 2
+  },
+  "no_target": {
+   "candidates": [
+    {
+     "beats": [
+      "B10"
+     ],
+     "code": "ACTOR_UNEVIDENCED",
+     "detail": {
+      "actor": "C_TAEO"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0024"
+     ],
+     "severity": "info",
+     "stage": "script",
+     "subject": "B10"
+    }
+   ],
+   "counts": {
+    "candidate": 1,
+    "info": 0,
+    "warn": 2
+   },
+   "coverage": {
+    "citedByBeats": 23,
+    "contentParagraphs": 43,
+    "declaredOnly": 0,
+    "neither": 20
+   },
+   "evidence": {
+    "B01": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0001",
+      "P0002"
+     ]
+    },
+    "B02": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0003"
+     ]
+    },
+    "B03": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0004"
+     ]
+    },
+    "B04": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "elsewhere",
+     "refs": [
+      "P0008"
+     ]
+    },
+    "B05": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0009"
+     ]
+    },
+    "B06": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0012"
+     ]
+    },
+    "B07": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0014"
+     ]
+    },
+    "B09": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0020"
+     ]
+    },
+    "B10": {
+     "actorsUnevidenced": [
+      "C_TAEO"
+     ],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0024"
+     ]
+    },
+    "B11": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0026"
+     ]
+    },
+    "B12": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0027"
+     ]
+    },
+    "B13": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0028",
+      "P0029",
+      "P0030"
+     ]
+    },
+    "B14": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0031",
+      "P0032",
+      "P0033",
+      "P0034"
+     ]
+    },
+    "B15": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0035"
+     ]
+    },
+    "B16": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0038"
+     ]
+    },
+    "B17": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0039"
+     ]
+    },
+    "B18": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0043"
+     ]
+    }
+   },
+   "failed": [],
+   "findings": [
+    {
+     "beats": [
+      "B04"
+     ],
+     "code": "SCENE_PLACE_MISMATCH",
+     "detail": {
+      "otherPlaces": [
+       "은빛 숲"
+      ],
+      "place": "하윤의 집 부엌",
+      "placeId": "L_KITCHEN"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0008"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "S01"
+    },
+    {
+     "beats": [],
+     "code": "EVENT_DROPPED",
+     "detail": {
+      "declared": [],
+      "eventResult": "하윤이 불꽃을 피운다",
+      "linkedBeats": []
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0018"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "E03"
+    }
+   ],
+   "glossaryDigest": "b7f0f34703718c8b25a5bb38900beec9dfdcfb82491f8d28d44f9a606e30b664",
+   "purpose": "series_regular",
+   "rules": "2.3",
+   "scriptDigest": "digest",
+   "version": 2
+  },
+  "no_target/tagged": {
+   "candidates": [
+    {
+     "beats": [
+      "B10"
+     ],
+     "code": "ACTOR_UNEVIDENCED",
+     "detail": {
+      "actor": "C_TAEO"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0024"
+     ],
+     "severity": "info",
+     "stage": "script",
+     "subject": "B10"
+    }
+   ],
+   "counts": {
+    "candidate": 1,
+    "info": 0,
+    "warn": 2
+   },
+   "coverage": {
+    "citedByBeats": 23,
+    "contentParagraphs": 43,
+    "declaredOnly": 0,
+    "neither": 20
+   },
+   "evidence": {
+    "B01": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0001",
+      "P0002"
+     ]
+    },
+    "B02": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0003"
+     ]
+    },
+    "B03": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0004"
+     ]
+    },
+    "B04": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "elsewhere",
+     "refs": [
+      "P0008"
+     ]
+    },
+    "B05": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0009"
+     ]
+    },
+    "B06": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0012"
+     ]
+    },
+    "B07": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0014"
+     ]
+    },
+    "B09": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0020"
+     ]
+    },
+    "B10": {
+     "actorsUnevidenced": [
+      "C_TAEO"
+     ],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0024"
+     ]
+    },
+    "B11": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0026"
+     ]
+    },
+    "B12": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0027"
+     ]
+    },
+    "B13": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0028",
+      "P0029",
+      "P0030"
+     ]
+    },
+    "B14": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0031",
+      "P0032",
+      "P0033",
+      "P0034"
+     ]
+    },
+    "B15": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0035"
+     ]
+    },
+    "B16": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0038"
+     ]
+    },
+    "B17": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0039"
+     ]
+    },
+    "B18": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0043"
+     ]
+    }
+   },
+   "failed": [],
+   "findings": [
+    {
+     "beats": [
+      "B04"
+     ],
+     "code": "SCENE_PLACE_MISMATCH",
+     "detail": {
+      "otherPlaces": [
+       "은빛 숲"
+      ],
+      "place": "하윤의 집 부엌",
+      "placeId": "L_KITCHEN"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0008"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "S01"
+    },
+    {
+     "beats": [],
+     "code": "EVENT_DROPPED",
+     "detail": {
+      "declared": [],
+      "eventResult": "하윤이 불꽃을 피운다",
+      "linkedBeats": []
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0018"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "E03"
+    }
+   ],
+   "glossaryDigest": "b7f0f34703718c8b25a5bb38900beec9dfdcfb82491f8d28d44f9a606e30b664",
+   "purpose": "series_regular",
+   "rules": "2.3",
+   "scriptDigest": "digest",
+   "version": 2
+  },
+  "trailer": {
+   "candidates": [
+    {
+     "beats": [
+      "B10"
+     ],
+     "code": "ACTOR_UNEVIDENCED",
+     "detail": {
+      "actor": "C_TAEO"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0024"
+     ],
+     "severity": "info",
+     "stage": "script",
+     "subject": "B10"
+    }
+   ],
+   "counts": {
+    "candidate": 1,
+    "info": 2,
+    "warn": 1
+   },
+   "coverage": {
+    "citedByBeats": 23,
+    "contentParagraphs": 43,
+    "declaredOnly": 0,
+    "neither": 20
+   },
+   "evidence": {
+    "B01": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0001",
+      "P0002"
+     ]
+    },
+    "B02": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0003"
+     ]
+    },
+    "B03": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0004"
+     ]
+    },
+    "B04": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "elsewhere",
+     "refs": [
+      "P0008"
+     ]
+    },
+    "B05": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0009"
+     ]
+    },
+    "B06": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0012"
+     ]
+    },
+    "B07": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0014"
+     ]
+    },
+    "B09": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0020"
+     ]
+    },
+    "B10": {
+     "actorsUnevidenced": [
+      "C_TAEO"
+     ],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0024"
+     ]
+    },
+    "B11": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0026"
+     ]
+    },
+    "B12": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0027"
+     ]
+    },
+    "B13": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0028",
+      "P0029",
+      "P0030"
+     ]
+    },
+    "B14": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0031",
+      "P0032",
+      "P0033",
+      "P0034"
+     ]
+    },
+    "B15": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0035"
+     ]
+    },
+    "B16": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0038"
+     ]
+    },
+    "B17": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0039"
+     ]
+    },
+    "B18": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0043"
+     ]
+    }
+   },
+   "failed": [],
+   "findings": [
+    {
+     "beats": [
+      "B04"
+     ],
+     "code": "SCENE_PLACE_MISMATCH",
+     "detail": {
+      "otherPlaces": [
+       "은빛 숲"
+      ],
+      "place": "하윤의 집 부엌",
+      "placeId": "L_KITCHEN"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0008"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "S01"
+    },
+    {
+     "beats": [],
+     "code": "TRAILER_SHOWS_ENDING",
+     "detail": {},
+     "layer": "evidence",
+     "paragraphs": [
+      "P0043"
+     ],
+     "severity": "info",
+     "stage": "script",
+     "subject": "P0043"
+    },
+    {
+     "beats": [],
+     "code": "EVENT_DROPPED",
+     "detail": {
+      "declared": [],
+      "eventResult": "하윤이 불꽃을 피운다",
+      "linkedBeats": []
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0018"
+     ],
+     "severity": "info",
+     "stage": "script",
+     "subject": "E03"
+    }
+   ],
+   "glossaryDigest": "b7f0f34703718c8b25a5bb38900beec9dfdcfb82491f8d28d44f9a606e30b664",
+   "purpose": "trailer",
+   "rules": "2.3",
+   "scriptDigest": "digest",
+   "version": 2
+  },
+  "trailer/tagged": {
+   "candidates": [
+    {
+     "beats": [
+      "B10"
+     ],
+     "code": "ACTOR_UNEVIDENCED",
+     "detail": {
+      "actor": "C_TAEO"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0024"
+     ],
+     "severity": "info",
+     "stage": "script",
+     "subject": "B10"
+    }
+   ],
+   "counts": {
+    "candidate": 1,
+    "info": 2,
+    "warn": 1
+   },
+   "coverage": {
+    "citedByBeats": 23,
+    "contentParagraphs": 43,
+    "declaredOnly": 0,
+    "neither": 20
+   },
+   "evidence": {
+    "B01": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0001",
+      "P0002"
+     ]
+    },
+    "B02": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0003"
+     ]
+    },
+    "B03": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0004"
+     ]
+    },
+    "B04": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "elsewhere",
+     "refs": [
+      "P0008"
+     ]
+    },
+    "B05": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0009"
+     ]
+    },
+    "B06": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0012"
+     ]
+    },
+    "B07": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0014"
+     ]
+    },
+    "B09": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0020"
+     ]
+    },
+    "B10": {
+     "actorsUnevidenced": [
+      "C_TAEO"
+     ],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0024"
+     ]
+    },
+    "B11": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0026"
+     ]
+    },
+    "B12": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0027"
+     ]
+    },
+    "B13": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0028",
+      "P0029",
+      "P0030"
+     ]
+    },
+    "B14": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0031",
+      "P0032",
+      "P0033",
+      "P0034"
+     ]
+    },
+    "B15": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0035"
+     ]
+    },
+    "B16": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "named",
+     "refs": [
+      "P0038"
+     ]
+    },
+    "B17": {
+     "actorsUnevidenced": [],
+     "dialogue": "kept",
+     "orderBack": false,
+     "place": "speech",
+     "refs": [
+      "P0039"
+     ]
+    },
+    "B18": {
+     "actorsUnevidenced": [],
+     "dialogue": null,
+     "orderBack": false,
+     "place": "silent",
+     "refs": [
+      "P0043"
+     ]
+    }
+   },
+   "failed": [],
+   "findings": [
+    {
+     "beats": [
+      "B04"
+     ],
+     "code": "SCENE_PLACE_MISMATCH",
+     "detail": {
+      "otherPlaces": [
+       "은빛 숲"
+      ],
+      "place": "하윤의 집 부엌",
+      "placeId": "L_KITCHEN"
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0008"
+     ],
+     "severity": "warn",
+     "stage": "script",
+     "subject": "S01"
+    },
+    {
+     "beats": [],
+     "code": "TRAILER_SHOWS_ENDING",
+     "detail": {},
+     "layer": "evidence",
+     "paragraphs": [
+      "P0043"
+     ],
+     "severity": "info",
+     "stage": "script",
+     "subject": "P0043"
+    },
+    {
+     "beats": [],
+     "code": "EVENT_DROPPED",
+     "detail": {
+      "declared": [],
+      "eventResult": "하윤이 불꽃을 피운다",
+      "linkedBeats": []
+     },
+     "layer": "evidence",
+     "paragraphs": [
+      "P0018"
+     ],
+     "severity": "info",
+     "stage": "script",
+     "subject": "E03"
+    }
+   ],
+   "glossaryDigest": "b7f0f34703718c8b25a5bb38900beec9dfdcfb82491f8d28d44f9a606e30b664",
+   "purpose": "trailer",
+   "rules": "2.3",
+   "scriptDigest": "digest",
+   "version": 2
+  }
+ },
+ "madeWith": {
+  "module": "app/core/rc3_source_checks.py",
+  "sha256": "93977ab8d30661c22d75be865966f6668f4a5690e7031c37f7c7fcf6c0d222d5"
+ }
+}

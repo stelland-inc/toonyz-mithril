@@ -5,6 +5,14 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.video_job_access import (
+    MAX_RESTYLE_JOBS,
+    VideoJobRefused,
+    check_project,
+    check_restyle_job,
+    check_source,
+    restyle_ids_ok,
+)
 from app.models.job import (
     JobError,
     JobStatus,
@@ -27,7 +35,30 @@ async def submit_assemble_job(
     """Submit a video assemble job (concat restyled segments + audio mux)."""
     from app.workers.tasks import process_video_assemble_job
 
+    if not request.restyle_job_ids or len(request.restyle_job_ids) > MAX_RESTYLE_JOBS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"restyle_job_ids must name 1 to {MAX_RESTYLE_JOBS} jobs",
+        )
+
     job_queue_service = get_job_queue_service()
+
+    # SR-13 (Phase 0, P0-4d): the project, every restyle job it names (a video_restyle job on the same project, read
+    # server-side) and the audio it fetches (a key of the project on the videos CDN), checked before the job exists.
+    try:
+        if not restyle_ids_ok(request.restyle_job_ids):
+            raise VideoJobRefused()
+        await check_project(user, request.project_id)
+        for restyle_job_id in dict.fromkeys(request.restyle_job_ids):
+            check_restyle_job(await job_queue_service.get_job(restyle_job_id), request.project_id)
+        if request.audio_url:
+            await check_source(user, request.project_id, request.audio_url)
+    except VideoJobRefused:
+        logger.warning(f"[VIDEO-ASSEMBLE-API] refused (no access to the project, a job or a file) user={user.uid}")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "forbidden", "message": "Only the project's owner or an admin can assemble these files"},
+        ) from None
 
     job = await job_queue_service.create_video_assemble_job(request, user.uid)
 

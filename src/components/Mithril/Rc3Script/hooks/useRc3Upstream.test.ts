@@ -346,3 +346,124 @@ describe('useRc3Upstream scripts from an earlier story', () => {
   });
 });
 
+
+describe('useRc3Upstream: why an approved direction is left out (S3-007 R-M3)', () => {
+  const pinned = (id: string, createdAt: number, scriptDigest = 'd2') =>
+    toRc3Direction(id, 'r1', {
+      ...approvedDirection(id, scriptDigest, createdAt),
+      assetSources: { 'CHAR:A': { sheetType: 'prop', docId: 'p1', name: 'A', imageRef: 'x' } },
+      sheetPin: { 'CHAR:A': { description: 'tall', drawnAt: null } },
+    });
+  const unapproved = (id: string) =>
+    toRc3Direction(id, 'r1', { status: 'ready', scriptDigest: 'd2', directionDigest: `dd-${id}`, createdAt: ts(9) });
+  const docs = (description: string, loaded = true) => ({ props: [{ id: 'p1', description }], backgrounds: [], loaded });
+  const reasons = (list: Array<{ direction: Rc3Direction; scriptChanged: boolean; changedSheets: string[] }> = []) =>
+    list.map((u) => [u.direction.id, u.scriptChanged, u.changedSheets]);
+
+  it('lists each approved direction the pickers leave out with its reason; the options and the choice are as before', () => {
+    directions = [pinned('redrawn', 5), approvedDirection('stale', 'd1', 4), approvedDirection('fresh', 'd2', 1), unapproved('draft')];
+    sheetDocs = docs('short');
+
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 2, selection));
+
+    expect(result.current.directions.map((d) => d.id)).toEqual(['fresh']);
+    expect(result.current.direction?.id).toBe('fresh');
+    expect(reasons(result.current.unavailableDirections)).toEqual([
+      ['redrawn', false, ['CHAR:A']],
+      ['stale', true, []],
+    ]);
+    expect(result.current.droppedDirectionId).toBeNull();
+  });
+
+  it('says nothing about sheets while the docs load, when the pickers still offer the direction', () => {
+    directions = [pinned('redrawn', 5), approvedDirection('stale', 'd1', 4)];
+    sheetDocs = docs('short', false);
+
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 2, selection));
+
+    expect(result.current.directions.map((d) => d.id)).toEqual(['redrawn']);
+    expect(reasons(result.current.unavailableDirections)).toEqual([['stale', true, []]]);
+  });
+
+  it('names the picked direction when it is left out, and the step shows another one', () => {
+    directions = [pinned('redrawn', 5), approvedDirection('fresh', 'd2', 1)];
+    sheetDocs = docs('short');
+
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 2, { ...selection, directionId: 'redrawn' }));
+
+    expect(result.current.direction?.id).toBe('fresh');
+    expect(result.current.droppedDirectionId).toBe('redrawn');
+  });
+
+  it('names no dropped pick when the pick is still offered, or was never approved', () => {
+    directions = [pinned('redrawn', 5), approvedDirection('fresh', 'd2', 1), unapproved('draft')];
+    sheetDocs = docs('short');
+    for (const directionId of ['fresh', 'draft', 'gone']) {
+      const { result, unmount } = renderHook(() => useRc3Upstream('p1', true, 2, { ...selection, directionId }));
+      expect(result.current.droppedDirectionId).toBeNull();
+      unmount();
+    }
+  });
+
+  // Review F4: with enforcement on, a direction whose picture was replaced (no new stamp) is left out AND explained.
+  it('enforcement on: a replaced picture drops a marked direction from the pickers, and its reason is listed', () => {
+    const pinned = (id: string, createdAt: number, imageRef: string) => ({
+      ...approvedDirection(id, 'd2', createdAt),
+      sheetPinImage: true,
+      sheetPin: { 'CHAR:C_MINA': { description: 'tall', drawnAt: 5 } },
+      assetSources: { 'CHAR:C_MINA': { sheetType: 'prop', docId: 'p1', name: 'C_MINA', imageRef } },
+    }) as unknown as Rc3Direction;
+    directions = [pinned('old', 1, 'https://cdn/before.png'), pinned('new', 2, 'https://cdn/now.png')];
+    const props = [{ id: 'p1', category: 'character', name: 'C_MINA', description: 'tall', sheetDrawnAt: 5, designSheetImageRef: 'https://cdn/now.png?t=9' }];
+    const at = (pinImage: boolean) => {
+      sheetDocs = { props, backgrounds: [], loaded: true, pinImage } as typeof sheetDocs;
+      const { result, unmount } = renderHook(() => useRc3Upstream('p1', true, 2, { ...selection, directionId: 'old' }));
+      const seen = {
+        offered: result.current.directions.map((d) => d.id).sort(),
+        left: result.current.unavailableDirections!.map((u) => [u.direction.id, u.scriptChanged, u.changedSheets]),
+        dropped: result.current.droppedDirectionId,
+      };
+      unmount();
+      return seen;
+    };
+    expect(at(true)).toEqual({ offered: ['new'], left: [['old', false, ['CHAR:C_MINA']]], dropped: 'old' });
+    expect(at(false)).toEqual({ offered: ['new', 'old'], left: [], dropped: null });
+  });
+
+  it('a sheet linked from another ID (rc3Aliases) to a missing character: left out and explained, as the server refuses it (F1)', () => {
+    directions = [{ ...approvedDirection('d1', 'd2', 1), sheetPin: {}, assetSources: {}, missing: { characters: ['C_NEW'], locations: [], items: [] } } as unknown as Rc3Direction];
+    sheetDocs = { props: [{ id: 'p9', category: 'character', name: 'C_OLD', rc3Aliases: ['C_NEW'], designSheetImageRef: 'https://cdn/x.png' }], backgrounds: [], loaded: true };
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 2, selection));
+    expect(result.current.directions).toEqual([]);
+    expect(result.current.unavailableDirections!.map((u) => [u.direction.id, u.changedSheets])).toEqual([['d1', ['CHAR:C_NEW']]]);
+  });
+
+  it('keeps both reasons of a direction made on an earlier script whose sheet also changed', () => {
+    directions = [pinned('both', 5, 'd1')];
+    sheetDocs = docs('short');
+
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 2, selection));
+
+    expect(result.current.directions).toEqual([]);
+    expect(reasons(result.current.unavailableDirections)).toEqual([['both', true, ['CHAR:A']]]);
+  });
+
+  it('never lists a direction that was not approved, stale or not', () => {
+    directions = [toRc3Direction('old-draft', 'r1', { status: 'ready', scriptDigest: 'd1', directionDigest: 'dd-x', createdAt: ts(3) })];
+    sheetDocs = docs('short');
+
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 2, selection));
+
+    expect(result.current.unavailableDirections).toEqual([]);
+  });
+
+  it('lists nothing when every approved direction is offered', () => {
+    directions = [pinned('same', 5), unapproved('draft')];
+    sheetDocs = docs('tall');
+
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 2, selection));
+
+    expect(result.current.directions.map((d) => d.id)).toEqual(['same']);
+    expect(result.current.unavailableDirections).toEqual([]);
+  });
+});

@@ -1,0 +1,1069 @@
+{
+ "codes": [
+  "ACTOR_NOT_STAGED",
+  "ACTOR_OFF_SCREEN",
+  "AXIS_CROSSED",
+  "BEHIND_CLOSED_DOOR",
+  "CAMERA_TARGET_ABSENT",
+  "CAMERA_TARGET_NOT_IN_FRAME",
+  "CONTACT_FROM_AFAR",
+  "CONTINUOUS_SETUP_CHANGED",
+  "CONTINUOUS_SIDE_JUMP",
+  "DOOR_CLOSED",
+  "ENTERS_AWAY_FROM_DOOR",
+  "EXITS_AWAY_FROM_DOOR",
+  "FACE_HIDDEN",
+  "FACE_NOT_STAGED",
+  "FACING_LEFT_BEHIND",
+  "FACING_UNKNOWN",
+  "GAZE_TARGET_ABSENT",
+  "IN_FRAME_ABSENT",
+  "IN_FRAME_UNKNOWN",
+  "ITEM_NOT_STAGED",
+  "MOVES_WHILE_SEATED",
+  "POSITION_UNKNOWN",
+  "REACTION_MISSING",
+  "REACTION_OFF_SCREEN",
+  "SCENE_NOT_STAGED",
+  "SCENE_START_CHANGED",
+  "SEAT_UNKNOWN",
+  "SHOT_NOT_STAGED",
+  "SINGLE_SIDE_FLIPPED"
+ ],
+ "groups": [
+  "acting",
+  "camera",
+  "movement",
+  "position",
+  "screen"
+ ],
+ "plan": {
+  "counts": {
+   "acting": 1,
+   "camera": 1,
+   "movement": 1,
+   "screen": 1
+  },
+  "current": true,
+  "findings": [
+   {
+    "code": "MOVES_WHILE_SEATED",
+    "detail": {
+     "posture": "sitting",
+     "verb": "move"
+    },
+    "entity": "C_ARIN",
+    "group": "movement",
+    "sceneId": "S01_VISIT",
+    "shotId": "S01_SH07"
+   },
+   {
+    "code": "FACE_HIDDEN",
+    "entity": "C_ARIN",
+    "group": "acting",
+    "sceneId": "S01_VISIT",
+    "shotId": "S01_SH04"
+   },
+   {
+    "code": "AXIS_CROSSED",
+    "detail": {
+     "other": "C_BORA",
+     "since": "S01_SH04"
+    },
+    "entity": "C_ARIN",
+    "group": "screen",
+    "sceneId": "S01_VISIT",
+    "shotId": "S01_SH06"
+   },
+   {
+    "code": "BEHIND_CLOSED_DOOR",
+    "detail": {
+     "opening": "o_gate",
+     "other": "C_ARIN"
+    },
+    "entity": "C_BORA",
+    "group": "camera",
+    "sceneId": "S02_YARD",
+    "shotId": "S02_SH01"
+   }
+  ],
+  "scenes": [
+   {
+    "layout": {
+     "gaps": [],
+     "layoutVersion": 2,
+     "objects": [
+      {
+       "id": "obj_door",
+       "label": "front door",
+       "order": 1,
+       "wall": "W"
+      },
+      {
+       "id": "obj_sofa",
+       "label": "sofa",
+       "order": 1,
+       "wall": "E"
+      },
+      {
+       "id": "obj_window",
+       "label": "window",
+       "order": 1,
+       "wall": "N"
+      },
+      {
+       "id": "obj_table",
+       "label": "table",
+       "order": 1,
+       "wall": "S"
+      }
+     ],
+     "openings": [
+      {
+       "between": [
+        "z_entrance",
+        "ext_z_entrance"
+       ],
+       "id": "obj_door",
+       "label": "front door",
+       "state": "closed"
+      }
+     ],
+     "place": "L_LIVING_ROOM",
+     "roomId": "room_t",
+     "source": "room",
+     "zones": [
+      {
+       "anchors": [
+        "obj_door"
+       ],
+       "boundary": true,
+       "id": "z_entrance",
+       "label": "by the front door",
+       "outside": false,
+       "wall": "W"
+      },
+      {
+       "anchors": [
+        "obj_sofa"
+       ],
+       "boundary": false,
+       "id": "z_sofa",
+       "label": "sofa area",
+       "outside": false,
+       "wall": "E"
+      },
+      {
+       "anchors": [
+        "obj_window"
+       ],
+       "boundary": false,
+       "id": "z_window",
+       "label": "by the window",
+       "outside": false,
+       "wall": "N"
+      },
+      {
+       "anchors": [
+        "obj_table"
+       ],
+       "boundary": false,
+       "id": "z_table",
+       "label": "table area",
+       "outside": false,
+       "wall": "S"
+      },
+      {
+       "anchors": [],
+       "boundary": false,
+       "id": "z_center",
+       "label": "middle of the room",
+       "outside": false,
+       "wall": null
+      },
+      {
+       "anchors": [],
+       "boundary": false,
+       "id": "ext_z_entrance",
+       "label": "outside the front door (not modelled)",
+       "outside": true
+      }
+     ]
+    },
+    "names": {
+     "C_ARIN": "Arin",
+     "C_BORA": "Bora",
+     "I_CUP": "a tea cup"
+    },
+    "sceneId": "S01_VISIT",
+    "shots": [
+     {
+      "actors": [
+       {
+        "arriving": false,
+        "behind": null,
+        "depth": "mid",
+        "doing": {
+         "kind": "sitting_on",
+         "with": "obj_sofa"
+        },
+        "facing": "obj_window",
+        "holding": [
+         {
+          "carry": "hand",
+          "id": "I_CUP",
+          "label": "a tea cup"
+         }
+        ],
+        "id": "C_BORA",
+        "inFrame": true,
+        "movement": "stationary",
+        "posture": "sitting",
+        "present": true,
+        "screen": "center",
+        "view": "unknown",
+        "zone": "z_sofa"
+       }
+      ],
+      "camera": {
+       "angle": "eye",
+       "move": "static",
+       "size": "MS",
+       "toward": "z_center"
+      },
+      "changes": [
+       {
+        "actor": "C_BORA",
+        "applied": true,
+        "atCut": false,
+        "beats": [
+         "S01_VISIT_B01"
+        ],
+        "from": null,
+        "kind": "posture",
+        "salience": "low",
+        "target": null,
+        "to": null,
+        "verb": "stand",
+        "waiting": false
+       },
+       {
+        "actor": "C_BORA",
+        "applied": true,
+        "atCut": false,
+        "beats": [
+         "S01_VISIT_B01"
+        ],
+        "from": "z_sofa",
+        "kind": "move",
+        "salience": "low",
+        "target": null,
+        "to": "z_entrance",
+        "verb": "move",
+        "waiting": false
+       },
+       {
+        "actor": "C_BORA",
+        "applied": true,
+        "atCut": false,
+        "beats": [
+         "S01_VISIT_B01"
+        ],
+        "from": null,
+        "kind": "door",
+        "salience": "low",
+        "target": "obj_door",
+        "to": null,
+        "verb": "open",
+        "waiting": false
+       },
+       {
+        "actor": "C_ARIN",
+        "applied": true,
+        "atCut": false,
+        "beats": [
+         "S01_VISIT_B01"
+        ],
+        "from": null,
+        "kind": "enter",
+        "salience": "low",
+        "target": null,
+        "to": "z_entrance",
+        "verb": "enter",
+        "waiting": false
+       },
+       {
+        "actor": "C_ARIN",
+        "applied": true,
+        "atCut": false,
+        "beats": [
+         "S01_VISIT_B01"
+        ],
+        "from": null,
+        "kind": "turn",
+        "salience": "low",
+        "target": "C_BORA",
+        "to": null,
+        "verb": "turn",
+        "waiting": false
+       },
+       {
+        "actor": "C_BORA",
+        "applied": true,
+        "atCut": false,
+        "beats": [
+         "S01_VISIT_B01"
+        ],
+        "from": null,
+        "kind": "turn",
+        "salience": "low",
+        "target": "C_ARIN",
+        "to": null,
+        "verb": "turn",
+        "waiting": false
+       }
+      ],
+      "doors": {
+       "obj_door": "closed"
+      },
+      "end": [
+       {
+        "facing": "C_BORA",
+        "holding": [],
+        "id": "C_ARIN",
+        "posture": "standing",
+        "present": true,
+        "zone": "z_entrance"
+       },
+       {
+        "facing": "C_ARIN",
+        "holding": [
+         {
+          "carry": "hand",
+          "id": "I_CUP",
+          "label": "a tea cup"
+         }
+        ],
+        "id": "C_BORA",
+        "posture": "standing",
+        "present": true,
+        "zone": "z_entrance"
+       }
+      ],
+      "relations": [],
+      "shotId": "S01_SH01",
+      "transition": "establishing"
+     },
+     {
+      "actors": [
+       {
+        "arriving": false,
+        "behind": null,
+        "depth": "mid",
+        "doing": null,
+        "facing": "C_BORA",
+        "holding": [],
+        "id": "C_ARIN",
+        "inFrame": true,
+        "movement": "stationary",
+        "posture": "standing",
+        "present": true,
+        "screen": "left",
+        "view": "side",
+        "zone": "z_entrance"
+       },
+       {
+        "arriving": false,
+        "behind": null,
+        "depth": "mid",
+        "doing": null,
+        "facing": "C_ARIN",
+        "holding": [
+         {
+          "carry": "hand",
+          "id": "I_CUP",
+          "label": "a tea cup"
+         }
+        ],
+        "id": "C_BORA",
+        "inFrame": true,
+        "movement": "stationary",
+        "posture": "standing",
+        "present": true,
+        "screen": "right",
+        "view": "unknown",
+        "zone": "z_entrance"
+       }
+      ],
+      "camera": {
+       "angle": "eye",
+       "move": "static",
+       "size": "MS",
+       "toward": "C_BORA"
+      },
+      "changes": [
+       {
+        "actor": "C_BORA",
+        "applied": true,
+        "atCut": false,
+        "beats": [
+         "S01_VISIT_B01"
+        ],
+        "from": null,
+        "kind": "item",
+        "salience": "low",
+        "target": "I_CUP",
+        "to": "C_ARIN",
+        "verb": "hand_over",
+        "waiting": false
+       }
+      ],
+      "doors": {
+       "obj_door": "open"
+      },
+      "end": [
+       {
+        "facing": "C_BORA",
+        "holding": [
+         {
+          "carry": "hand",
+          "id": "I_CUP",
+          "label": "a tea cup"
+         }
+        ],
+        "id": "C_ARIN",
+        "posture": "standing",
+        "present": true,
+        "zone": "z_entrance"
+       },
+       {
+        "facing": "C_ARIN",
+        "holding": [],
+        "id": "C_BORA",
+        "posture": "standing",
+        "present": true,
+        "zone": "z_entrance"
+       }
+      ],
+      "relations": [
+       {
+        "a": "C_ARIN",
+        "b": "C_BORA",
+        "distance": "same_area",
+        "facing": "each_other"
+       }
+      ],
+      "shotId": "S01_SH02",
+      "transition": "cut_in"
+     },
+     {
+      "actors": [
+       {
+        "arriving": false,
+        "behind": null,
+        "depth": "mid",
+        "doing": null,
+        "facing": "C_BORA",
+        "holding": [
+         {
+          "carry": "hand",
+          "id": "I_CUP",
+          "label": "a tea cup"
+         }
+        ],
+        "id": "C_ARIN",
+        "inFrame": true,
+        "movement": "stationary",
+        "posture": "standing",
+        "present": true,
+        "screen": "left",
+        "view": "unknown",
+        "zone": "z_entrance"
+       },
+       {
+        "arriving": false,
+        "behind": null,
+        "depth": null,
+        "doing": null,
+        "facing": "C_ARIN",
+        "holding": [],
+        "id": "C_BORA",
+        "inFrame": false,
+        "movement": "stationary",
+        "posture": "standing",
+        "present": true,
+        "screen": null,
+        "view": null,
+        "zone": "z_entrance"
+       }
+      ],
+      "camera": {
+       "angle": "eye",
+       "move": "track",
+       "size": "MLS",
+       "toward": "C_ARIN"
+      },
+      "changes": [
+       {
+        "actor": "C_ARIN",
+        "applied": true,
+        "atCut": false,
+        "beats": [
+         "S01_VISIT_B01"
+        ],
+        "from": "z_entrance",
+        "kind": "move",
+        "salience": "low",
+        "target": null,
+        "to": "z_window",
+        "verb": "move",
+        "waiting": false
+       },
+       {
+        "actor": "C_ARIN",
+        "applied": true,
+        "atCut": false,
+        "beats": [
+         "S01_VISIT_B01"
+        ],
+        "from": null,
+        "kind": "posture",
+        "salience": "low",
+        "target": "obj_window",
+        "to": null,
+        "verb": "sit",
+        "waiting": false
+       }
+      ],
+      "doors": {
+       "obj_door": "open"
+      },
+      "end": [
+       {
+        "facing": "C_BORA",
+        "holding": [
+         {
+          "carry": "hand",
+          "id": "I_CUP",
+          "label": "a tea cup"
+         }
+        ],
+        "id": "C_ARIN",
+        "posture": "sitting",
+        "present": true,
+        "zone": "z_window"
+       }
+      ],
+      "relations": [
+       {
+        "a": "C_ARIN",
+        "b": "C_BORA",
+        "distance": "same_area",
+        "facing": "each_other"
+       }
+      ],
+      "shotId": "S01_SH03",
+      "transition": "cut_in"
+     },
+     {
+      "actors": [
+       {
+        "arriving": false,
+        "behind": null,
+        "depth": "fore",
+        "doing": {
+         "kind": "sitting_on",
+         "with": "obj_window"
+        },
+        "facing": "C_BORA",
+        "holding": [
+         {
+          "carry": "hand",
+          "id": "I_CUP",
+          "label": "a tea cup"
+         }
+        ],
+        "id": "C_ARIN",
+        "inFrame": true,
+        "movement": "stationary",
+        "posture": "sitting",
+        "present": true,
+        "screen": "left",
+        "view": "back",
+        "zone": "z_window"
+       },
+       {
+        "arriving": false,
+        "behind": null,
+        "depth": "mid",
+        "doing": null,
+        "facing": "C_ARIN",
+        "holding": [],
+        "id": "C_BORA",
+        "inFrame": true,
+        "movement": "stationary",
+        "posture": "standing",
+        "present": true,
+        "screen": "right",
+        "view": "unknown",
+        "zone": "z_entrance"
+       }
+      ],
+      "camera": {
+       "angle": "eye",
+       "move": "static",
+       "size": "MS",
+       "toward": "C_BORA"
+      },
+      "changes": [
+       {
+        "actor": "C_BORA",
+        "applied": true,
+        "atCut": false,
+        "beats": [
+         "S01_VISIT_B01"
+        ],
+        "from": null,
+        "kind": "contact",
+        "salience": "high",
+        "target": "obj_door",
+        "to": null,
+        "verb": "push",
+        "waiting": false
+       }
+      ],
+      "doors": {
+       "obj_door": "open"
+      },
+      "end": [],
+      "relations": [
+       {
+        "a": "C_ARIN",
+        "b": "C_BORA",
+        "distance": "same_room",
+        "facing": "each_other"
+       }
+      ],
+      "shotId": "S01_SH04",
+      "transition": "cut_in"
+     },
+     {
+      "actors": [
+       {
+        "arriving": false,
+        "behind": null,
+        "depth": null,
+        "doing": {
+         "kind": "sitting_on",
+         "with": "obj_window"
+        },
+        "facing": "C_BORA",
+        "holding": [
+         {
+          "carry": "hand",
+          "id": "I_CUP",
+          "label": "a tea cup"
+         }
+        ],
+        "id": "C_ARIN",
+        "inFrame": false,
+        "movement": "stationary",
+        "posture": "sitting",
+        "present": true,
+        "screen": null,
+        "view": null,
+        "zone": "z_window"
+       },
+       {
+        "arriving": false,
+        "behind": null,
+        "depth": "mid",
+        "doing": null,
+        "facing": "C_ARIN",
+        "holding": [],
+        "id": "C_BORA",
+        "inFrame": true,
+        "movement": "stationary",
+        "posture": "standing",
+        "present": true,
+        "screen": "right",
+        "view": "unknown",
+        "zone": "z_entrance"
+       }
+      ],
+      "camera": {
+       "angle": "eye",
+       "move": "static",
+       "size": "MS",
+       "toward": "C_BORA"
+      },
+      "changes": [],
+      "doors": {
+       "obj_door": "open"
+      },
+      "end": [],
+      "relations": [
+       {
+        "a": "C_ARIN",
+        "b": "C_BORA",
+        "distance": "same_room",
+        "facing": "each_other"
+       }
+      ],
+      "shotId": "S01_SH05",
+      "transition": "cut_in"
+     },
+     {
+      "actors": [
+       {
+        "arriving": false,
+        "behind": null,
+        "depth": "mid",
+        "doing": {
+         "kind": "sitting_on",
+         "with": "obj_window"
+        },
+        "facing": "C_BORA",
+        "holding": [
+         {
+          "carry": "hand",
+          "id": "I_CUP",
+          "label": "a tea cup"
+         }
+        ],
+        "id": "C_ARIN",
+        "inFrame": true,
+        "movement": "stationary",
+        "posture": "sitting",
+        "present": true,
+        "screen": "right",
+        "view": "unknown",
+        "zone": "z_window"
+       },
+       {
+        "arriving": false,
+        "behind": null,
+        "depth": "mid",
+        "doing": null,
+        "facing": "C_ARIN",
+        "holding": [],
+        "id": "C_BORA",
+        "inFrame": true,
+        "movement": "stationary",
+        "posture": "standing",
+        "present": true,
+        "screen": "left",
+        "view": "unknown",
+        "zone": "z_entrance"
+       }
+      ],
+      "camera": {
+       "angle": "eye",
+       "move": "static",
+       "size": "MS",
+       "toward": "z_center"
+      },
+      "changes": [],
+      "doors": {
+       "obj_door": "open"
+      },
+      "end": [],
+      "relations": [
+       {
+        "a": "C_ARIN",
+        "b": "C_BORA",
+        "distance": "same_room",
+        "facing": "each_other"
+       }
+      ],
+      "shotId": "S01_SH06",
+      "transition": "cut_out"
+     },
+     {
+      "actors": [
+       {
+        "arriving": false,
+        "behind": null,
+        "depth": "mid",
+        "doing": {
+         "kind": "sitting_on",
+         "with": "obj_window"
+        },
+        "facing": "C_BORA",
+        "holding": [
+         {
+          "carry": "hand",
+          "id": "I_CUP",
+          "label": "a tea cup"
+         }
+        ],
+        "id": "C_ARIN",
+        "inFrame": true,
+        "movement": "stationary",
+        "posture": "sitting",
+        "present": true,
+        "screen": "center",
+        "view": "unknown",
+        "zone": "z_window"
+       },
+       {
+        "arriving": false,
+        "behind": null,
+        "depth": null,
+        "doing": null,
+        "facing": "C_ARIN",
+        "holding": [],
+        "id": "C_BORA",
+        "inFrame": false,
+        "movement": "stationary",
+        "posture": "standing",
+        "present": true,
+        "screen": null,
+        "view": null,
+        "zone": "z_entrance"
+       }
+      ],
+      "camera": {
+       "angle": "eye",
+       "move": "static",
+       "size": "MCU",
+       "toward": "C_ARIN"
+      },
+      "changes": [
+       {
+        "actor": "C_ARIN",
+        "applied": true,
+        "atCut": false,
+        "beats": [
+         "S01_VISIT_B01"
+        ],
+        "from": "z_window",
+        "kind": "move",
+        "salience": "low",
+        "target": null,
+        "to": "z_table",
+        "verb": "move",
+        "waiting": false
+       },
+       {
+        "actor": "C_ARIN",
+        "applied": false,
+        "atCut": false,
+        "beats": [],
+        "from": "z_table",
+        "kind": "exit",
+        "salience": "low",
+        "target": null,
+        "to": null,
+        "verb": "exit",
+        "waiting": true
+       }
+      ],
+      "doors": {
+       "obj_door": "open"
+      },
+      "end": [
+       {
+        "facing": "C_BORA",
+        "holding": [
+         {
+          "carry": "hand",
+          "id": "I_CUP",
+          "label": "a tea cup"
+         }
+        ],
+        "id": "C_ARIN",
+        "posture": "sitting",
+        "present": true,
+        "zone": "z_table"
+       }
+      ],
+      "relations": [
+       {
+        "a": "C_ARIN",
+        "b": "C_BORA",
+        "distance": "same_room",
+        "facing": "each_other"
+       }
+      ],
+      "shotId": "S01_SH07",
+      "transition": "cut_in"
+     }
+    ],
+    "start": {
+     "actors": [
+      {
+       "facing": null,
+       "holding": [],
+       "id": "C_ARIN",
+       "posture": "standing",
+       "present": false,
+       "zone": null
+      },
+      {
+       "facing": "obj_window",
+       "holding": [
+        {
+         "carry": "hand",
+         "id": "I_CUP",
+         "label": "a tea cup"
+        }
+       ],
+       "id": "C_BORA",
+       "posture": "sitting",
+       "present": true,
+       "zone": "z_sofa"
+      }
+     ],
+     "changes": [],
+     "from": null,
+     "mode": "all"
+    },
+    "status": "ok"
+   },
+   {
+    "layout": {
+     "gaps": [
+      "NO_ROOM"
+     ],
+     "layoutVersion": null,
+     "objects": [],
+     "openings": [
+      {
+       "between": [
+        "z_path",
+        "z_lawn"
+       ],
+       "id": "o_gate",
+       "label": "a garden gate",
+       "state": "closed"
+      }
+     ],
+     "place": "L_YARD",
+     "roomId": null,
+     "source": "staging",
+     "zones": [
+      {
+       "anchors": [],
+       "boundary": false,
+       "id": "z_path",
+       "label": "the path outside the gate",
+       "outside": false
+      },
+      {
+       "anchors": [],
+       "boundary": false,
+       "id": "z_lawn",
+       "label": "the lawn",
+       "outside": false
+      }
+     ]
+    },
+    "names": {
+     "C_ARIN": "Arin",
+     "C_BORA": "Bora"
+    },
+    "sceneId": "S02_YARD",
+    "shots": [
+     {
+      "actors": [
+       {
+        "arriving": false,
+        "behind": null,
+        "depth": "fore",
+        "doing": null,
+        "facing": "o_gate",
+        "holding": [],
+        "id": "C_ARIN",
+        "inFrame": true,
+        "movement": "stationary",
+        "posture": "standing",
+        "present": true,
+        "screen": "left",
+        "view": "back",
+        "zone": "z_path"
+       },
+       {
+        "arriving": false,
+        "behind": "o_gate",
+        "depth": "mid",
+        "doing": null,
+        "facing": "o_gate",
+        "holding": [],
+        "id": "C_BORA",
+        "inFrame": true,
+        "movement": "stationary",
+        "posture": "standing",
+        "present": true,
+        "screen": "right",
+        "view": "unknown",
+        "zone": "z_lawn"
+       }
+      ],
+      "camera": {
+       "angle": "eye",
+       "move": "static",
+       "size": "WS",
+       "toward": "o_gate"
+      },
+      "changes": [],
+      "doors": {
+       "o_gate": "closed"
+      },
+      "end": [],
+      "relations": [
+       {
+        "a": "C_ARIN",
+        "b": "C_BORA",
+        "distance": "behind_closed",
+        "facing": "each_other"
+       }
+      ],
+      "shotId": "S02_SH01",
+      "transition": "scene_change"
+     }
+    ],
+    "start": {
+     "actors": [
+      {
+       "facing": "o_gate",
+       "holding": [],
+       "id": "C_ARIN",
+       "posture": "standing",
+       "present": true,
+       "zone": "z_path"
+      },
+      {
+       "facing": "o_gate",
+       "holding": [],
+       "id": "C_BORA",
+       "posture": "standing",
+       "present": true,
+       "zone": "z_lawn"
+      }
+     ],
+     "changes": [
+      {
+       "attribute": "posture",
+       "entity": "C_ARIN",
+       "from": "sitting",
+       "to": "standing"
+      },
+      {
+       "attribute": "holding",
+       "entity": "C_ARIN",
+       "from": [
+        "I_CUP"
+       ],
+       "to": []
+      }
+     ],
+     "from": "S01_VISIT",
+     "mode": "all"
+    },
+    "status": "ok"
+   }
+  ],
+  "version": 1
+ }
+}

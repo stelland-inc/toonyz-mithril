@@ -36,6 +36,16 @@ export interface ProjectMetadata {
   seriesId?: string;
   /** Set by `copyProject` (#978). Missing = an original project. */
   copiedFromProjectId?: string;
+  /**
+   * A copy's progress (D-4). `'copying'` while it is made, `'ready'` once it is complete, `'failed'` when it
+   * could not be finished. Missing = an original project, or a copy made before this field. Only a missing or
+   * `'ready'` value is a valid project; the others are hidden and never opened (`isUnfinishedOrArchivedProject`).
+   */
+  copyStatus?: 'copying' | 'ready' | 'failed';
+  /** Set (server time) when the project is archived: today only a failed copy. Archived projects are hidden. */
+  archivedAt?: Timestamp;
+  /** Why a copy failed, for checking (short). */
+  copyError?: string;
   createdAt: Timestamp;
   updatedAt: Timestamp;
   currentStage: number;
@@ -102,6 +112,14 @@ export type UploadType = 'novel' | 'chapter';
 // StorySplitter (episodeCount -> numParts) and StoryAdaptation as their
 // defaults instead of duplicating local-only state. Stored in its own document
 // (`projects/{id}/settings/pipeline`), see services/firestore/pipelineSettings.
+/** Stage 40's applied brief settings (`PipelineSettings.rc3Brief`). */
+export interface Rc3SavedBrief {
+  targetDurationSec: number;
+  style: string;
+  productionConditions: string;
+  allowVoiceover: boolean;
+}
+
 export interface PipelineSettings {
   targetDuration?: string;
   genreHint?: string;
@@ -118,6 +136,13 @@ export interface PipelineSettings {
    * as `ProjectMetadata.styleId`, where ImageGen and VideoGen already read it.
    */
   totalCutCount?: number;
+
+  /**
+   * Stage 40 (RC3 script) settings the producer applied with [적용]: length, art style, notes and narration. Once
+   * saved they start the script page's brief instead of Story setup's length/requests and the part's last run.
+   * Booleans and strings only (never `undefined`): the merge-write has no ignoreUndefinedProperties.
+   */
+  rc3Brief?: Rc3SavedBrief;
 
   /**
    * #861 — per-project LLM provider override for the Story Adaptation and
@@ -201,6 +226,7 @@ export interface StorySplitsDocument {
   parts: PartWithAnalysisDocument[];
   generatedAt: Timestamp;
   jobId?: string;  // Active/last story splitter job ID
+  cancelledJobIds?: string[];  // Jobs the page cancelled; their late results are ignored (#1062)
   resultKey?: string;  // S3 key holding the full split result
   partsMetadata?: PartMetadataDocument[];
 }
@@ -1303,6 +1329,11 @@ export interface PropDocument {
    * the description. Absent = default prompt.
    */
   designSheetPromptBasis?: string;
+  /**
+   * Step 3 M0 (S3-004b CP4.2): the description the PD chose Keep for on the prompt guard's suggestion; nothing is
+   * suggested again while the description is exactly this. Absent = never chosen.
+   */
+  rc3LookSuggestionKept?: string;
   /** Epoch ms of the last RC3 draw of this sheet (#1000). */
   sheetDrawnAt?: number;
   designSheetImageRef: string; // S3 URL
@@ -1430,6 +1461,8 @@ export interface UpdatePropInput {
   contextPrompts?: PropContextDocument[];
   /** See `PropDocument.designSheetPromptBasis` (#1000). Write `''` to clear: `updateProp` merges and drops `undefined`. */
   designSheetPromptBasis?: string;
+  /** See `PropDocument.rc3LookSuggestionKept` (S3-004b CP4.2). */
+  rc3LookSuggestionKept?: string;
   /** Epoch ms of the last RC3 draw (#1000). */
   sheetDrawnAt?: number;
   designSheetPrompt?: string;
@@ -2603,6 +2636,8 @@ export interface SaveIdConverterInput {
   previousSourceRevision?: string | null;
   /** Carried over from the replaced doc so the glossary version counter keeps rising (#771). */
   glossaryVersion?: number;
+  /** #1035 D12: the replaced doc's Single Chapter files, written with the doc so they are never dropped (#1063). */
+  chapters?: ChapterFile[];
   /** Audit N6: the prepared text of a story loaded from a project file (S3), as the worker records it (#895). */
   convertedTextUrl?: string | null;
   convertedTextKey?: string | null;
@@ -3067,6 +3102,8 @@ export interface Rc3ScriptEdit {
   before: string | null;
   after: string | null;
   reason?: string | null;
+  /** #1072: the PD's correction category, when they chose one (see `RC3_CORRECTION_CATEGORIES`). */
+  category?: string | null;
   baseDigest: string;
   newDigest: string;
   by: { id: string; name: string };
@@ -3429,10 +3466,83 @@ export interface Rc3JobProgress {
   etaAt: string | null;
 }
 
+/** Step 4 direction reading: the one move a shot's camera makes (an enum the model picks). */
+export type Rc3TakePath =
+  | 'static'
+  | 'push_in'
+  | 'pull_out'
+  | 'pan'
+  | 'tilt'
+  | 'track'
+  | 'follow_handheld'
+  | 'arc'
+  | 'crane'
+  | 'pov_move'
+  | 'rack_focus';
+
+/** Step 4 direction reading: a moment that must land (as written; read-only). */
+export interface Rc3MustLand {
+  beat_id: string;
+  effect: string;
+  withhold: string;
+  one_take: string;
+}
+
+/** Step 4 direction reading: what changes in one script scene. */
+export interface Rc3ReadingScene {
+  scene_id: string;
+  turn: string;
+  contrast: string;
+  /** 1 (calm) to 5 (extreme tension). */
+  tension: number;
+}
+
+/** Step 4 direction reading: one shot's take: the camera's path, why, and whose faces it sees. */
+export interface Rc3ReadingShot {
+  shot_id: string;
+  take: { path: Rc3TakePath; reason: string; faces_seen: string[] };
+}
+
+/**
+ * Step 4 direction reading (`reading`, version 3): written before the shots. Not part of the approved direction or its
+ * digest. All but `shots` are absent when the model's reading was invalid.
+ */
+export interface Rc3DirectionReading {
+  version: number;
+  viewer_question?: string;
+  last_image?: string;
+  must_land?: Rc3MustLand[];
+  scenes?: Rc3ReadingScene[];
+  shots: Rc3ReadingShot[];
+}
+
+/** Step 4 editor pass: what the second call did to the draft (`review` only when its edit was kept). */
+export interface Rc3EditorPass {
+  version: number;
+  outcome: 'edited' | 'kept_draft' | 'failed';
+  reason: string | null;
+  review: Array<{ shot_id: string; problem: string; fix: string }>;
+}
+
+/** Step 4 direction reading: what code checked in the reading and the shots (never blocks approval). */
+export interface Rc3DirectionAdvice {
+  code: string;
+  ref: string | null;
+  detail?: unknown;
+}
+
 export interface Rc3Direction {
   id: string;
   /** Audit P2.2: the running direction job's phase and ETA. */
   progress?: Rc3JobProgress | null;
+  /** Step 4 direction reading: set (to the reading version) when the direction was made with the reading on. */
+  directionReading?: number;
+  /** Step 4 direction reading: the AI's reading; null when nothing valid came back. */
+  reading?: Rc3DirectionReading | null;
+  /** Step 4 direction reading: checked observations about the reading and the shots. */
+  directionAdvice?: Rc3DirectionAdvice[];
+  /** Step 4 editor pass: set when the direction was made with the editor on. */
+  editorPass?: Rc3EditorPass | null;
   /** Batch 1 (warn-only): shots whose text still describes a cut or a second framing. */
   framingWarnings?: string[];
   /** Batch 2 (warn-only): the shot count against the target's budget (target / 5 shots, ±15 %). */
@@ -3535,6 +3645,12 @@ export interface Rc3Direction {
    * note; an edit, reset or keep of that shot refreshes its entry.
    */
   shotBeats?: Record<string, string> | null;
+  /**
+   * Step 3 M0 (S3-007, owner decision O-8, forward only): written `true` when the direction was made with sheet image
+   * pinning enforced (both switches on). Only a marked direction is ever stale because of its pinned image. Absent on
+   * every direction made before, or while either switch was off.
+   */
+  sheetPinImage?: boolean;
   approval: Rc3DirectionApproval | null;
   /** The linked 03 output before the first PD edit, frozen (#996 D6). Null until edited. */
   modelDirection?: { shots: Rc3Shot[] } | null;
@@ -4411,6 +4527,46 @@ export interface Rc3BeatEvidence {
   dialogue: 'kept' | 'narration' | 'changed' | 'new' | 'other' | 'unquoted' | null;
   orderBack: boolean;
   actorsUnevidenced: string[];
+}
+
+export type Rc3SemanticReviewStatus = 'running' | 'done' | 'failed' | 'not_run' | 'superseded';
+export type Rc3ReviewSeverity = 'critical' | 'major' | 'minor';
+export type Rc3ReviewRepairStage = 'story' | 'script' | 'direction' | 'assets' | 'storyboard' | 'generation' | 'edit';
+
+/** One finding as the model wrote it. `location` is free text. */
+export interface Rc3SemanticFinding {
+  artifact_id: string;
+  location: string;
+  observation: string;
+  severity: Rc3ReviewSeverity;
+  repair_stage: Rc3ReviewRepairStage;
+  suggested_fix: string;
+}
+
+/**
+ * #1059: one meaning review of a run's script: `rc3Runs/{runId}/semanticReviews/{jobId}`. Written by the backend only.
+ * Advisory: never part of `checkErrors`, never blocks approval.
+ */
+export interface Rc3SemanticReview {
+  id: string;
+  status: Rc3SemanticReviewStatus;
+  /** The script it reviewed; another digest on the run means it is out of date. */
+  scriptDigest: string;
+  trigger: 'auto' | 'manual';
+  requestedBy: string;
+  provider: string | null;
+  model: string | null;
+  promptVersion: string | null;
+  /** The reply's own status, never the run's. `blocked`: it reviewed nothing. */
+  replyStatus: 'ready' | 'review' | 'blocked' | null;
+  findings: Rc3SemanticFinding[];
+  unverifiedItems: string[];
+  issues: Rc3Issue[];
+  error: { stage: string | null; code?: string; message: string } | null;
+  /** `not_run`: why no review was started (`balance_too_low`, `no_credits`). */
+  refusalCode: string | null;
+  createdAt: Timestamp | null;
+  finishedAt: Timestamp | null;
 }
 
 /**

@@ -4,6 +4,8 @@ import {
   type Rc3SheetDocsLike,
 } from '../../services/firestore/rc3Runs';
 import type { Rc3Direction, Rc3Run, Rc3Storyboard } from '../../services/firestore/types';
+import { spellId } from './entityLabels';
+import { isV4Direction, onlyShotRuleErrors } from './directionReading';
 
 /**
  * Beat id -> beat text, read from the run's script. `script` is the package payload the page
@@ -38,6 +40,21 @@ export function sheetChangeLabel(
   if (named) return named;
   const colon = assetId.indexOf(':');
   return colon === -1 ? assetId : assetId.slice(colon + 1);
+}
+
+/**
+ * S3-007 R-M1, R-M3: the changed sheets as the PD reads them, by the story's names (`storyLabels`): the character,
+ * item or place each sheet is for, spelled out from its id when the story has no name for it; never an asset id
+ * (`CHAR:C_MINA`) or an entity id (`C_MINA`). Each name once, in the order given; joined with ", ".
+ */
+export function sheetDisplayNames(assetIds: readonly string[], labels: Record<string, string>): string {
+  const names: string[] = [];
+  for (const assetId of assetIds) {
+    const ref = assetId.replace(/^(CHAR|ITEM|BG):/, '');
+    const name = labels[ref] ?? spellId(ref);
+    if (name && !names.includes(name)) names.push(name);
+  }
+  return names.join(', ');
 }
 
 /** Beat ids whose `kind` is `dialogue`: the lines a shot speaks (#1009). */
@@ -109,7 +126,10 @@ export function isRc3ShotEdited(direction: Rc3Direction, shotId: string): boolea
 /**
  * Whether the PD may edit this direction (#996 D1, D10). Mirrors the backend route: ready,
  * clean, current against the script, and no storyboard run in progress on it. With `sheetDocs`
- * (#1000), also current against the sheets it pinned.
+ * (#1000), also current against the sheets it pinned. Step 4 direction reading: the shot-rule
+ * codes of a marked direction do not count as unclean, because the server accepts an edit that
+ * adds no error and an edit is how a multi-framing or text-policy shot is fixed. Step 4 fix B3: a
+ * v4 direction (`stateValidationSummary`) is never editable, as the server refuses every edit of it.
  */
 export function isRc3DirectionEditable(
   direction: Rc3Direction,
@@ -121,7 +141,8 @@ export function isRc3DirectionEditable(
     direction.status === 'ready' &&
     direction.direction !== null &&
     Boolean(direction.directionDigest) &&
-    direction.checkErrors.length === 0 &&
+    !isV4Direction(direction) &&
+    onlyShotRuleErrors(direction.checkErrors) &&
     isRc3DirectionCurrent(direction, run) &&
     isRc3DirectionSheetsCurrent(direction, sheetDocs) &&
     !storyboards.some((storyboard) => storyboard.status === 'running')

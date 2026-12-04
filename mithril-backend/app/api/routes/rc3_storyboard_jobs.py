@@ -10,6 +10,7 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_access
 from app.api.rc3_spend import enforce_spend, storyboard_ctx
 from app.core import rc3_auto_start, rc3_storyboard
 from app.models.job import (
@@ -68,6 +69,8 @@ async def submit_rc3_storyboard_job(
         f"[RC3-STORYBOARD-API] Received job for project: {request.project_id}, "
         f"run: {request.run_id}, direction: {request.direction_id}, user: {user.uid}"
     )
+
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
 
     await enforce_spend(user.uid, "rc3_storyboard", storyboard_ctx(request))
 
@@ -131,6 +134,7 @@ async def edit_rc3_storyboard(
     Synchronous and checked: the change is applied to a copy, run through the schema and
     ``check_frames``, and written only if both pass. No job, credits, model call or S3 read.
     """
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
     from app.core import rc3_direction, rc3_script
 
     service = get_rc3_run_service()
@@ -257,6 +261,7 @@ async def bind_rc3_storyboard_background(
     has no background on purpose. The storyboard may have background binding errors, and nothing else; the frame
     must not be approved. The frame checks run again and are written with the change. No job, credits or model call.
     """
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
     from datetime import UTC, datetime
 
     from app.config import get_settings

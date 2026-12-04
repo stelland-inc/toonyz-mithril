@@ -677,16 +677,7 @@ def _script_with_written_line():
 
 
 @pytest.mark.asyncio
-async def test_scene_text_gate_off_writes_nothing(env, monkeypatch):
-    monkeypatch.setattr(handler.settings, "rc3_scene_text_enabled", False)
-    await _run(env, [story_reply(), _script_with_written_line()])
-
-    assert "sceneText" not in env.runs.doc
-
-
-@pytest.mark.asyncio
 async def test_scene_text_gate_on_writes_auto_entries(env, monkeypatch):
-    monkeypatch.setattr(handler.settings, "rc3_scene_text_enabled", True)
     await _run(env, [story_reply(), _script_with_written_line()])
 
     entries = env.runs.doc["sceneText"]
@@ -696,7 +687,6 @@ async def test_scene_text_gate_on_writes_auto_entries(env, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_scene_text_gate_on_without_lines_writes_empty_list(env, monkeypatch):
-    monkeypatch.setattr(handler.settings, "rc3_scene_text_enabled", True)
     await _run(env, [story_reply(), script_reply()])
 
     assert env.runs.doc["sceneText"] == []
