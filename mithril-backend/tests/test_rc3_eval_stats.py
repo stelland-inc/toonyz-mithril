@@ -1137,13 +1137,45 @@ def test_grading_agreement_exact_and_correct_vs_not() -> None:
 
 def test_fitted_objective_counts_test_pairs_only() -> None:
     pairs_, verdicts, runs = _agreement_set(30)
-    ids = [p["id"] for p in pairs_]
     fit = study.Fit(seed=7, fit_share=0.5)
-    assert agr.fit_ids(ids, fit) == agr.fit_ids(list(reversed(ids)), fit) and len(agr.fit_ids(ids, fit)) == 15
+    assert agr.fit_ids(pairs_, fit) == agr.fit_ids(list(reversed(pairs_)), fit) and len(agr.fit_ids(pairs_, fit)) == 15
     loaded = _loaded(objective_fitted=True, fit={"seed": 7, "fit_share": 0.5})
     doc = agr.build(loaded, pairs_, verdicts, _grades(), runs, 30)
     assert doc["decisive"] == 15 and doc["left_out"]["fitting_part"] == 15
     assert doc["objective"]["status"] == "not enough pairs"  # the test part must reach min_decisive on its own
+
+
+def test_fit_split_of_a_batch_does_not_move_when_a_later_batch_is_drawn() -> None:
+    fit = study.Fit(seed=7, fit_share=0.5)
+    batch1 = [{"id": f"b1-{i:02d}", "batch": 1} for i in range(20)]
+    batch2 = [{"id": f"b2-{i:02d}", "batch": 2} for i in range(20)]
+    before = agr.fit_ids(batch1, fit)
+    after = agr.fit_ids(batch1 + batch2, fit)
+    assert after & {p["id"] for p in batch1} == before and len(after) == 20
+
+
+def test_fitting_pairs_do_not_use_up_the_cap_of_the_test_part() -> None:
+    pairs_, verdicts, runs = _agreement_set(10)
+    pairs_ = [{**p, "case_id": "c0"} for p in pairs_]  # one case, cap 5: half of it goes to fitting
+    loaded = _loaded(objective_fitted=True, fit={"seed": 7, "fit_share": 0.5})
+    doc = agr.build(loaded, pairs_, verdicts, _grades(), runs, 30)
+    assert doc["left_out"]["fitting_part"] == 5
+    assert doc["decisive"] == 5 and doc["left_out"]["over_cap"] == 0  # all five test pairs, none lost to the cap
+
+
+def test_a_metric_that_mostly_ties_cannot_beat_the_objective_on_the_few_it_decides() -> None:
+    # The objective agrees on 24 of 30. must_not ties (0 against 0) on 28 and agrees on the other 2: 100% with ties
+    # left out, but (2 + 14) / 30 = 53% with ties as half, so it isn't the best metric and doesn't block the objective.
+    pairs_, verdicts, runs = _agreement_set(30, objective_wrong=6)
+    for i in range(2):
+        runs[f"b{i + 10}"] = {**runs[f"b{i + 10}"], "must_not": 1.0}
+    doc = agr.build(_loaded(), pairs_, verdicts, _grades(), runs, 30)
+    must_not = doc["scorers"]["must_not"]
+    assert (must_not["agree"], must_not["n"], must_not["ties"]) == (2, 2, 28) and must_not["rate"] == 1.0
+    assert must_not["rate_all"] == pytest.approx(16 / 30)
+    assert doc["scorers"]["objective"]["rate_all"] == pytest.approx(0.8)
+    assert doc["checks"]["beats_best_metric"] is True and doc["status"] == "passed"
+    assert "Ties as half" in agr.render(doc)
 
 
 def test_none_by_band_counts_no_real_difference() -> None:

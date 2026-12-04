@@ -35,11 +35,21 @@ def run_values(scores: dict[str, Any]) -> MetricValues:
     return {k: stats.metric_value(k, v) for k, v in report.metrics(scores).items()}
 
 
-def fit_ids(pair_ids: list[str], fit: study.Fit) -> set[str]:
-    """The pairs the objective may be fitted on (T2): a seeded share of the pair IDs, the rest is the test part."""
-    ids = sorted(pair_ids)
-    random.Random(fit.seed).shuffle(ids)
-    return set(ids[: round(len(ids) * fit.fit_share)])
+def fit_ids(pairs: list[dict[str, Any]], fit: study.Fit) -> set[str]:
+    """The pairs the objective may be fitted on (T2): a seeded share of each batch, the rest is the test part.
+
+    Drawn per batch, so a pair's side is fixed once its batch is drawn: a later batch never moves an earlier pair
+    between the fitting and the test part.
+    """
+    by_batch: dict[Any, list[str]] = defaultdict(list)
+    for p in pairs:
+        by_batch[p.get("batch")].append(p["id"])
+    out: set[str] = set()
+    for batch, ids in by_batch.items():
+        ids = sorted(ids)
+        random.Random(f"{fit.seed}:{batch}").shuffle(ids)
+        out.update(ids[: round(len(ids) * fit.fit_share)])
+    return out
 
 
 def decisive(
@@ -99,14 +109,21 @@ def _outcome(key: str, record: dict[str, Any]) -> str:
 
 
 def tally(records: list[dict[str, Any]], key: str) -> dict[str, Any]:
-    """Agreement of one scorer: counts, rate over the pairs it can judge (ties and missing left out), p-value."""
+    """Agreement of one scorer: counts, rate over the pairs it can judge (ties and missing left out), p-value.
+
+    ``rate_all`` is over every decisive pair, a tie or a missing value counting as half (a scorer that can't choose
+    is a coin flip). Every scorer has the same denominator, so it is the rate A3 compares: a metric silent on most
+    pairs can't win on the few it decides.
+    """
     c = {o: 0 for o in ("agree", "disagree", "tie", "none")}
     for r in records:
         c[_outcome(key, r)] += 1
     n = c["agree"] + c["disagree"]
+    total = len(records)
     return {
         "agree": c["agree"], "n": n, "ties": c["tie"], "no_value": c["none"],
         "rate": c["agree"] / n if n else None, "p": binomial_p(c["agree"], n) if n else None,
+        "rate_all": (c["agree"] + 0.5 * (c["tie"] + c["none"])) / total if total else None,
     }
 
 
@@ -158,25 +175,29 @@ def build(
     drawn grading sample. With ``objective_fitted`` only the test part counts (T2).
     """
     protocol = loaded.protocol
-    records, counts = decisive(pairs, verdicts, runs, loaded.objective, protocol.pairs.cap_per_case)
     fitted_out = 0
     if protocol.objective_fitted and protocol.fit:
-        fit = fit_ids([p["id"] for p in pairs], protocol.fit)
-        fitted_out = sum(r["pair_id"] in fit for r in records)
-        records = [r for r in records if r["pair_id"] not in fit]
+        # The fitting part goes before the cap, so its pairs don't use up a case's place in the test part.
+        fit = fit_ids(pairs, protocol.fit)
+        judged = {v["pair_id"]: v for v in verdicts}
+        fitted_out = sum(p["id"] in fit and (judged.get(p["id"]) or {}).get("choice") in ("a", "b") for p in pairs)
+        pairs = [p for p in pairs if p["id"] not in fit]
+    records, counts = decisive(pairs, verdicts, runs, loaded.objective, protocol.pairs.cap_per_case)
     cases = len({r["case_id"] for r in records})
 
     scorers = {key: tally(records, key) for key in (OBJECTIVE, *METRIC_KEYS)}
+    # A3 compares every scorer over the same decisive pairs, a tie counting as half (``tally``'s ``rate_all``).
     best_key, best = max(
-        ((k, scorers[k]) for k in METRIC_KEYS if scorers[k]["rate"] is not None),
-        key=lambda kv: kv[1]["rate"], default=(None, None),
+        ((k, scorers[k]) for k in METRIC_KEYS if scorers[k]["rate_all"] is not None),
+        key=lambda kv: kv[1]["rate_all"], default=(None, None),
     )
     obj = scorers[OBJECTIVE]
     enough = len(records) >= protocol.pairs.min_decisive and cases >= protocol.pairs.min_cases
     threshold = protocol.thresholds.agreement
     checks = {
         "agreement": obj["rate"] is not None and obj["rate"] >= threshold,
-        "beats_best_metric": obj["rate"] is not None and (best is None or obj["rate"] >= best["rate"]),
+        "beats_best_metric": obj["rate_all"] is not None
+        and (best is None or obj["rate_all"] >= best["rate_all"]),
     }
     if not enough:
         objective_status = "not enough pairs"
@@ -240,14 +261,18 @@ def render(doc: dict[str, Any]) -> str:
         f"- Left out: {doc['left_out']['none']} no real difference, {doc['left_out']['over_cap']} over the cap per "
         f"case, {doc['left_out']['unjudged']} not judged yet"
         + (f", {doc['left_out']['fitting_part']} in the fitting part" if doc["left_out"]["fitting_part"] else ""),
-        f"- Threshold: agreement at least {th['agreement']:.0%}, and at least the best single metric"
-        f" ({doc['best_metric'] or 'none'})", "",
+        f"- Threshold: agreement at least {th['agreement']:.0%}, and, with ties as half, at least the best single"
+        f" metric ({doc['best_metric'] or 'none'})", "",
         "## Objective and each metric", "",
     ]
-    rows = [[k, rate_text(t), "–" if t["p"] is None else f"{t['p']:.3f}", str(t["ties"]), str(t["no_value"])]
+    rows = [[k, rate_text(t), "–" if t["p"] is None else f"{t['p']:.3f}",
+             "–" if t["rate_all"] is None else f"{t['rate_all']:.0%}", str(t["ties"]), str(t["no_value"])]
             for k, t in doc["scorers"].items()]
-    out += report._table(["Scorer", "Agreement", "p (one-sided)", "Ties", "No value"], rows)
-    out += ["", "Ties and pairs with no value for the scorer are left out of its rate.", ""]
+    out += report._table(["Scorer", "Agreement", "p (one-sided)", "Ties as half", "Ties", "No value"], rows)
+    out += ["",
+            "Agreement and p leave out ties and pairs with no value for the scorer; the threshold reads the objective's "
+            "Agreement. \"Ties as half\" counts every decisive pair, a tie or no value as half: the comparison with "
+            "the best single metric reads it, so every scorer is measured on the same pairs.", ""]
     for title, key in (("kind", "by_kind"), ("gap band", "by_band"), ("genre", "by_genre"), ("case", "by_case"),
                        ("reason tag", "by_tag")):
         out += [f"## Objective by {title}", ""]
