@@ -39,6 +39,8 @@ from tests.test_rc3_step3_rules_a09 import _load, _server
 
 SESSION = "0f8e9a52-3c1d-4b7e-9a6f-2d5c8e1b4a70"  # a uuid4, as the tools make them
 OTHER_SESSION = "7d2b6c14-91ae-4f30-8c55-e0a3b9f61d28"
+# The session rule's floor is 32 characters (a uuid4 has 36): 32 is allowed, 31 refused (review R4-R-I1).
+FLOOR_SESSION, BELOW_FLOOR_SESSION = "s" * 32, "s" * 31
 JOBS = {
     "job_queue/j1": dict(id="j1", project_id="p1", user_id="u1", type="image", status="pending", s3_file_name="a.mp4"),
     "job_queue/j2": dict(id="j2", project_id="p2", user_id="u2", type="rc3_script", status="completed",
@@ -67,7 +69,8 @@ def _query(*filters: dict, group: bool = False, order: str | None = None, collec
 
 
 P1 = _filter("project_id", "EQUAL", "p1")
-# Every read the app makes, as (what, method, path under the documents root, body): each must be allowed.
+# Every read the app makes, as (what, method, path under the documents root, body): each must be allowed. One more row
+# pins the session floor from below.
 APP_READS = [
     ("get a job", "GET", "job_queue/j1", None),
     ("get a job's human review", "GET", "job_queue/j1/human_review/g1", None),
@@ -86,6 +89,8 @@ APP_READS = [
      _query(_filter("session_id", "EQUAL", SESSION), _filter("type", "EQUAL", "panel"))),
     ("another tool session's jobs (none yet)", "POST", ":runQuery",
      _query(_filter("session_id", "EQUAL", OTHER_SESSION), _filter("type", "EQUAL", "style_converter"))),
+    # not a read the app makes: the floor's lowest allowed length, so the boundary is pinned both ways
+    ("a session ID of exactly 32 characters", "POST", ":runQuery", _query(_filter("session_id", "EQUAL", FLOOR_SESSION))),
     ("the job of one output file", "POST", ":runQuery", _query(_filter("s3_file_name", "EQUAL", "a.mp4"))),
     ("the jobs of a chunk of output files", "POST", ":runQuery",
      _query(_filter("s3_file_name", "IN", ["a.mp4", "b.mp4", "c.mp4"]))),
@@ -106,6 +111,7 @@ FOREIGN_READS = [
     ("every project's jobs by a range", "POST", ":runQuery", _query(_filter("project_id", "GREATER_THAN", ""))),
     ("every project's jobs but one", "POST", ":runQuery", _query(_filter("project_id", "NOT_EQUAL", "p1"))),
     ("a short session ID", "POST", ":runQuery", _query(_filter("session_id", "EQUAL", "abc"))),
+    ("a session ID of 31 characters", "POST", ":runQuery", _query(_filter("session_id", "EQUAL", BELOW_FLOOR_SESSION))),
     ("every session's jobs by a range", "POST", ":runQuery", _query(_filter("session_id", "GREATER_THAN", ""))),
     ("every file's job by a range", "POST", ":runQuery", _query(_filter("s3_file_name", "GREATER_THAN", ""))),
     ("every file's job but none", "POST", ":runQuery", _query(_filter("s3_file_name", "NOT_EQUAL", ""))),
@@ -115,6 +121,13 @@ FOREIGN_READS = [
      _query(_filter("verdict", "IN", ["fail", "pass"]), group=True, collection="eval_scores")),
     ("every job's scores of one gate", "POST", ":runQuery",
      _query(_filter("gate", "IN", ["g1"]), group=True, collection="eval_scores")),
+    # a disjunct on another field must not widen the group rule (review R4-R-L3)
+    ("every job's sampled scores", "POST", ":runQuery",
+     _query(_filter("sampled", "EQUAL", True), group=True, collection="eval_scores")),
+    ("every job's passing scores, by equality", "POST", ":runQuery",
+     _query(_filter("verdict", "EQUAL", "pass"), group=True, collection="eval_scores")),
+    ("every job's passing or not-applicable scores", "POST", ":runQuery",
+     _query(_filter("verdict", "IN", ["pass", "not_applicable"]), group=True, collection="eval_scores")),
     ("a score outside the job queue", "GET", "projects/p1/rc3Runs/run-1/eval_scores/stray", None),
     ("the scores outside the job queue", "POST", "projects/p1/rc3Runs/run-1:runQuery", _query(collection="eval_scores")),
 ]
@@ -326,3 +339,4 @@ def test_the_series_cases_cover_join_switch_and_create_both_ways():
     for word in ("join", "switch", "create"):
         assert {allowed for what, *_r, allowed in attempts if what.startswith(word)} == {True, False}, word
     assert uuid.UUID(SESSION).version == 4 and uuid.UUID(OTHER_SESSION).version == 4
+    assert (len(FLOOR_SESSION), len(BELOW_FLOOR_SESSION)) == (32, 31)
