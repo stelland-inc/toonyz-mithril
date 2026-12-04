@@ -149,7 +149,8 @@ def job_reads(rules: str) -> tuple[list[str], list[str]]:
 # --- who may put a project in a series (P4i-O-3) --------------------------------------------------------------------
 
 SERIES = {"series/s1": dict(ownerId="u1", name="one"), "series/s2": dict(ownerId="u1", name="two"),
-          "series/s3": dict(ownerId="u2", name="another owner's"), "series/legacy": dict(name="no owner")}
+          "series/s3": dict(ownerId="u2", name="another owner's"), "series/legacy": dict(name="no owner"),
+          "series/7": dict(ownerId="u1", name="an own series whose ID is digits")}
 PROJECTS = {"projects/free": dict(ownerId="u1", title="t"),
             "projects/free-in-s1": dict(ownerId="u1", title="t", seriesId="s1"),
             "projects/placed-in-s3": dict(ownerId="u1", title="t", seriesId="s3"),  # an admin's earlier placement
@@ -196,7 +197,10 @@ def _series_attempts(docs: str, name: str) -> list[tuple[str, str, str, dict | N
         ("an owner-less project joins a series", "PATCH", f"{docs}/projects/ownerless{mask}seriesId",
          _doc(seriesId="s1"), False),
         ("join an empty series ID", "PATCH", f"{free}{mask}seriesId", _doc(seriesId=""), False),
+        # a number (not the string "7") naming an own series' ID: refused, the backend reads series IDs as strings
         ("join a numeric series ID", "PATCH", f"{free}{mask}seriesId", _doc(seriesId=7), False),
+        ("create with a numeric series ID", "POST", f"{docs}/projects?documentId=new-8", _doc(ownerId="u1", seriesId=7),
+         False),
         ("join a map as series ID", "PATCH", f"{free}{mask}seriesId", _doc(seriesId={"id": "s1"}), False),
         ("create in another owner's series", "POST", f"{docs}/projects?documentId=new-4",
          _doc(ownerId="u1", seriesId="s3"), False),
@@ -222,7 +226,7 @@ def series_mismatches(rules: str) -> list[str]:
             for path, fields in {**SERIES, **PROJECTS}.items():
                 assert _server("PATCH", f"{docs}/{path}", _doc(**fields)) == 200, path
             assert _server("PATCH", f"{docs}/{PIN}", _doc(schema="a09-test/1")) == 200
-            for n in range(1, 8):
+            for n in range(1, 9):
                 _server("DELETE", f"{docs}/projects/new-{n}")
             status = _call(method, url, body, token=tokens[who])
             assert status in (200, 400, 403), f"{who} {what}: unexpected {status}"
