@@ -674,7 +674,7 @@ def test_two_checks_of_one_project_that_disagree_are_refused():
     with pytest.raises(series_link.SeriesLinkChanged) as raised:
         asyncio.run(disagree())
     assert raised.value.project_id == "p"
-    assert str(raised.value) == "the series link of project p is not the one its route checked"
+    assert str(raised.value) == "the series link of project p is not the one its series check recorded"
 
 
 def test_the_same_check_twice_is_one_record():

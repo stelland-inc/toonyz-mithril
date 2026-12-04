@@ -27,7 +27,8 @@ class SeriesLinkChanged(Exception):  # noqa: N818 - named for what happened, lik
     with the series' shared 403), before any series record is read or written."""
 
     def __init__(self, project_id: str):
-        super().__init__(f"the series link of project {project_id} is not the one its route checked")
+        # P0C-SW-2 (P0CSW2-R-L2): a route or a job checks it; this text reaches a job's record and error message too.
+        super().__init__(f"the series link of project {project_id} is not the one its series check recorded")
         self.project_id = project_id
 
 

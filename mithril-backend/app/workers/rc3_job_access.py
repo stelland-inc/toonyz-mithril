@@ -36,6 +36,7 @@ from app.api.deps import CurrentUser
 from app.api.rc3_access import require_series_of_project_access
 from app.api.video_key_access import has_project_access
 from app.core.errors import ErrorCode
+from app.models.job import ErrorCode as JobErrorCode
 from app.models.job import JobStatus
 from app.services import firestore
 
@@ -43,7 +44,7 @@ logger = logging.getLogger(__name__)
 
 REFUSED = "This job names a project its user may not use"
 # Phase 0 P0C-SW-2: the project is in a series the job's user may not use (plain words for the page; a code of its own).
-SERIES_REFUSED_CODE = "series_forbidden"
+SERIES_REFUSED_CODE = JobErrorCode.SERIES_FORBIDDEN.value  # a str, as every other stored code
 SERIES_REFUSED = "This project is in a series you don't have access to, so this job was stopped"
 # The text of the refusal ``may_run`` just made in this task, for what the task returns (``refused``).
 _REFUSAL: ContextVar[str] = ContextVar("rc3_job_refusal", default=REFUSED)
