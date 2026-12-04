@@ -1089,3 +1089,47 @@ describe('per-shot notes (#1027)', () => {
     expect(screen.queryByTestId('storyboard-carry-line')).toBeNull();
   });
 });
+
+describe('StoryboardSection, E-04c later-screen marks', () => {
+  const changed = { refused: null, directionPackage: { status: 'changed', changed: ['chr_1'], ids: ['C_MIRA'], reason: null, more: 0 } };
+  const overridden = { status: 'STOP', auto: false, override: { at: {}, reason: 'Mira is only seen from behind', ids: ['C_MIRA'] } };
+  const renderWith = (dir: Rc3Direction) =>
+    render(
+      <LanguageProvider>
+        <StoryboardSection projectId="p1" run={run} direction={dir} approver={{ id: 'u1', name: 'PD Kim' }} />
+      </LanguageProvider>
+    );
+
+  it('marks a storyboard whose characters changed since its direction, and the direction started past the check', () => {
+    mockConfig.value = { step3Planning: true };
+    show([storyboard({ step3Planning: changed } as Partial<Rc3Storyboard>)]);
+    renderWith({ ...direction, step3Gate: overridden } as Rc3Direction);
+    expect(screen.getByTestId('step3-storyboard-mark')).toBeTruthy();
+    expect(screen.getByTestId('step3-storyboard-mark-names').textContent).toContain('Mira');
+    expect(screen.getByTestId('step3-direction-mark-reason').textContent).toBe('Mira is only seen from behind');
+    expect(screen.queryByText(/C_MIRA|chr_1/)).toBeNull();
+  });
+
+  it('marks the direction even before any storyboard exists', () => {
+    mockConfig.value = { step3Planning: true };
+    show([]);
+    renderWith({ ...direction, step3Gate: overridden } as Rc3Direction);
+    expect(screen.getByTestId('step3-direction-mark')).toBeTruthy();
+    expect(screen.queryByTestId('step3-storyboard-mark')).toBeNull();
+  });
+
+  it('marks nothing with the switch off, or for a current or unknown comparison', () => {
+    show([storyboard({ step3Planning: changed } as Partial<Rc3Storyboard>)]);
+    renderWith({ ...direction, step3Gate: overridden } as Rc3Direction);
+    expect(screen.queryByTestId('step3-storyboard-mark')).toBeNull();
+    expect(screen.queryByTestId('step3-direction-mark')).toBeNull();
+    cleanup();
+    mockConfig.value = { step3Planning: true };
+    for (const status of ['current', 'unknown']) {
+      show([storyboard({ step3Planning: { directionPackage: { status, ids: ['C_MIRA'] } } } as Partial<Rc3Storyboard>)]);
+      renderWith(direction);
+      expect(screen.queryByTestId('step3-storyboard-mark')).toBeNull();
+      cleanup();
+    }
+  });
+});
