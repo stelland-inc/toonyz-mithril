@@ -159,6 +159,7 @@ def test_a_tts_preview_is_estimated_by_its_characters_at_the_booked_price():
     assert credit_limit.estimate_usd("audio_tts_preview", {"dialogue_chars": 120}) == pytest.approx(get_tts_cost(120))
     assert credit_limit.estimate_usd("audio_tts_preview", {"dialogue_chars": 0}) == 0.0
     assert credit_limit.estimate_usd("audio_tts_preview") == 0.0
+    assert credit_limit.estimate_usd("audio_tts_preview", {"dialogue_chars": -5}) == 0.0  # never a negative estimate
     assert credit_limit.estimate_usd("audio_tts_preview", {"dialogue_chars": 1}) == pytest.approx(get_tts_cost(1))
 
 
@@ -483,7 +484,10 @@ async def test_a_label_outside_the_set_is_booked_as_other_at_the_same_cost(booke
     assert reply == {"recorded": True, "cost_usd": round(TEXT_USD, 6)}
     warned = [r.getMessage() for r in caplog.records if "closed set" in r.getMessage()]
     labels = credits_route.DIRECT_CREDIT_LABELS
-    assert len(warned) == (job_type not in labels["job_type"]) + (provider_id not in labels["provider_id"])
+    expected = [f"[CREDITS] direct record: {field} {label!r} is not in the closed set; booked as 'other'"
+                for field, label in (("job_type", job_type), ("provider_id", provider_id))
+                if label not in labels[field]]
+    assert warned == expected
 
 
 @pytest.mark.asyncio
