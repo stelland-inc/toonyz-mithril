@@ -868,7 +868,7 @@ ME_ROUTES = [("/credits/me", "me", {"start_date", "end_date"}),
              ("/credits/project/solo/stages", "stages", {"start_date", "end_date"}),
              ("/credits/me/stages", "stages", {"project_id", "start_date", "end_date"}),
              ("/credits/me/providers", "providers", {"project_id", "start_date", "end_date"}),
-             ("/credits/me/projects", "projects", {"start_date", "end_date"}),
+             ("/credits/me/projects", "projects", {"project_id", "start_date", "end_date"}),
              ("/credits/me/dashboard", "dashboard", {"project_id", "start_date", "end_date"})]
 
 
@@ -1037,8 +1037,8 @@ def test_the_identity_evaluation_says_why_a_payload_is_refused(gpu_app, payload)
 
 
 def test_a_noop_evaluation_keeps_its_payload_as_given(gpu_app):
-    """Kills gpu_eval_jobs L138 (``elif evaluator == 'identity'`` -> ``True``): only the identity evaluation gets its frame
-    addresses rebuilt; a noop payload is stored as sent."""
+    """Kills gpu_eval_jobs L138 (``elif evaluator == 'identity'`` -> ``True``): only the identity evaluation gets its
+    frame addresses rebuilt; a noop payload is stored as sent."""
     reply = _evaluate(gpu_app, evaluator="noop", payload={"score": 1})
 
     assert reply.status_code == 200
@@ -1079,17 +1079,24 @@ def test_the_worker_says_it_discarded_a_verdict_reviewed_meanwhile(worker, monke
         r.getMessage() for r in caplog.records]
 
 
-def test_the_worker_writes_the_whole_verdict_to_the_source_job_and_to_its_own(worker):
+def test_the_worker_writes_the_whole_verdict_to_the_source_job_and_to_its_own(worker, monkeypatch):
     """Kills gpu_eval_generation L362-L368 (the verdict's fields) and L350 (an empty payload is ``{}``)."""
     job = _eval_job()
     job.gpu_eval_payload = None
     queue = worker.use(_Queue(job))
+
+    async def evaluator(payload):
+        worker.ran.append(payload)
+        return {"verdict": "not_applicable", "reason": "test", "model": "m-1", "details": {"k": 1}}
+
+    monkeypatch.setitem(gpu_eval_generation.EVALUATORS, "noop", evaluator)
     result = anyio.run(gpu_eval_generation.process_gpu_eval, "e1")
 
     verdict = queue.verdicts[("render", "noop")]
     assert {k: verdict[k] for k in ("gate", "sampled", "verdict", "reason", "model", "details", "source",
                                     "gpu_eval_job_id")} == {
-        "gate": "noop", "sampled": True, "verdict": "not_applicable", "reason": "test", "model": None, "details": {},
+        "gate": "noop", "sampled": True, "verdict": "not_applicable", "reason": "test", "model": "m-1",
+        "details": {"k": 1},
         "source": "gpu_eval", "gpu_eval_job_id": "e1"}
     assert "evaluated_at" in verdict
     assert worker.ran == [{}]
