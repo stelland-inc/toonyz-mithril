@@ -41,7 +41,7 @@ script's ID form and the package's scene names it. The system blocks say the tex
 followed.
 
 **The record** (``record``) names, for each step, which IDs were sent in which scene and why every other ID of a scene
-was left out (``NOT_APPROVED``, ``NO_RECORD``, ``NOT_A_PERSON``, ``NO_FACTS``, ``NO_LANGUAGE``, ``TOO_LONG``,
+was left out (``NOT_APPROVED``, ``NO_RECORD``, ``NOT_A_PERSON``, ``NO_BASE_STATE``, ``NO_FACTS``, ``NO_LANGUAGE``, ``TOO_LONG``,
 ``OVER_LIMIT``, ``BAD_ID``) and what an ID was sent without (``notes``: accessories left out, ``CHANGES_IN_SCENE``),
 with the package's digest. It holds IDs and codes, never a text.
 
@@ -78,6 +78,7 @@ MOST_BLOCK_CHARS = 12_000
 NO_RECORD = "NO_RECORD"
 NOT_APPROVED = "NOT_APPROVED"
 NOT_A_PERSON = "NOT_A_PERSON"
+NO_BASE_STATE = "NO_BASE_STATE"  # CD-71: the ID's state modifies a state the approved version does not have, or itself
 NO_FACTS = "NO_FACTS"
 NO_LANGUAGE = "NO_LANGUAGE"
 TOO_LONG = "TOO_LONG"
@@ -184,25 +185,39 @@ def _member(package: dict[str, Any], key: str, scene_id: str) -> dict[str, Any]:
 
 def _entry_layers(package: dict[str, Any], script_id: str) -> tuple[list[str] | None, str | None]:
     """CD-66: the layers of one approved ID's look **at the scene's start**: the record's shared traits, then the ID's own
-    (age) state. ``(None, NOT_A_PERSON)`` when the ID stands for no state of the record."""
+    state. CD-71 (review CD71-R-L1): an ID whose state modifies another (an outfit, transformation or condition applied
+    by ID) is drawn over the age state it names, as keyframes, clips and sheets are. ``(None, NOT_A_PERSON)`` when the ID
+    stands for no state of the record; ``(None, NO_BASE_STATE)`` when its state modifies a missing state or itself."""
     item = (package.get("lookup") or {})[script_id]
     entry = (package.get("entries") or {})[item["recordKey"]]
-    age = item.get("stateKey")
-    if age not in (entry.get("states") or {}):
+    age, states = item.get("stateKey"), entry.get("states") or {}
+    if age not in states:
         return None, NOT_A_PERSON
-    return ["shared", f"states.{age}"], None
+    base = _base_of(states, age)
+    if base is not None and (base == age or base not in states):
+        return None, NO_BASE_STATE
+    return ["shared", *([f"states.{base}"] if base is not None else []), f"states.{age}"], None
+
+
+def _base_of(states: dict[str, Any], state: Any) -> Any:
+    """The state ``state`` modifies (CD-71), or None (an age state, or a state that is not a map)."""
+    own = states.get(state)
+    return own.get("modifies") if isinstance(own, dict) else None
 
 
 def changes_in_scene(package: dict[str, Any], script_id: str, scene_id: str) -> list[str]:
     """CD-66: the states that apply to this ID by a paragraph the scene itself cites (an outfit, transformation or
-    condition that modifies its age state): a change **during** the scene, never its entry. The package does not say at
-    which paragraph, so a change is not sent; the record names it (``CHANGES_IN_SCENE``)."""
+    condition that modifies its state, or, CD-71, the base state its by-ID state is drawn over): a change **during** the
+    scene, never its entry. The package does not say at which paragraph, so a change is not sent; the record names it
+    (``CHANGES_IN_SCENE``)."""
     item = (package.get("lookup") or {})[script_id]
     entry = (package.get("entries") or {})[item["recordKey"]]
     age, states = item.get("stateKey"), entry.get("states") or {}
+    base = _base_of(states, age)
+    over = {age, *([base] if base is not None else [])}
     return [s for s in _member(package, item["recordKey"], scene_id).get("states") or []
-            if s != age and (states.get(s) or {}).get("appliesTo") == records.BY_MOMENTS
-            and states[s].get("modifies") == age]
+            if s not in over and (states.get(s) or {}).get("appliesTo") == records.BY_MOMENTS
+            and states[s].get("modifies") in over]
 
 
 def _accessories(composed: dict[str, Any]) -> tuple[str | None, str | None]:
