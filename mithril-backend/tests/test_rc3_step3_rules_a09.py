@@ -18,7 +18,8 @@ leave or switch a series (``seriesId``; absent and null both mean none), and a p
 Projects without records keep every membership change they had.
 
 **Sources.**
-- The proposed rules: ``tests/candidate_rules.py`` (revision 3, not deployed, kept outside the repository).
+- The proposed rules: ``tests/candidate_rules.py`` (revision 4 by default, revision 3 on request; neither deployed,
+  both kept outside the repository).
 - The deployed rules: ``tests/deployed_rules.py``. Only the refusals are checked on them. The guard is not deployed, so
   it is checked on the proposed rules only.
 
@@ -252,7 +253,10 @@ def membership_mismatches(rules: str) -> list[str]:
             for project in (ORPHAN, "new-1", "new-2"):
                 _server("DELETE", f"{docs}/projects/{project}")
             _server("DELETE", f"{docs}/projects/{FREE}/rc3Step3/scope")
-            assert _server("PATCH", f"{docs}/series/s1", _doc(ownerId="u1", name="a series")) == 200
+            # Both series the cases name exist and belong to the projects' owner, so only the guard decides (rules r4
+            # also refuses a series that does not exist or has another owner: tests/test_sandbox_rules_r4.py).
+            for series in ("s1", "s2"):
+                assert _server("PATCH", f"{docs}/series/{series}", _doc(ownerId="u1", name="a series")) == 200
             status = _call(method, url, body, token=tokens[who])
             assert status in (200, 403), f"{who} {what}: unexpected {status}"
             if (status == 200) != allowed:
