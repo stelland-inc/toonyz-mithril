@@ -429,7 +429,12 @@ async def ask_stage(
     latency_ms = int((time.monotonic() - started) * 1000)
 
     if error is None:
-        schema_errors = validator(reply) if validator else rc3_script.validate(schema_name, reply)
+        try:
+            schema_errors = validator(reply) if validator else rc3_script.validate(schema_name, reply)
+        except Exception as exc:
+            # Still a billed call: report it as the call's error so call_stage books and records it.
+            logger.exception(f"[RC3] {stage} schema check raised")
+            schema_errors = [f"{type(exc).__name__}: {exc}"]
         if schema_errors:
             error = "Reply does not match the schema: " + ", ".join(schema_errors[:10])
     return StageCall(request=request, reply=reply, usage=usage, latency_ms=latency_ms, error=error)

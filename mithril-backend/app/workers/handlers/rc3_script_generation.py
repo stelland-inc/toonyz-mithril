@@ -367,7 +367,14 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
             return {"job_id": job_id, "status": "completed", "run_status": "blocked"}
         if understood.remap_fields:
-            await recorder.update(understood.remap_fields)
+            try:
+                await recorder.update(understood.remap_fields)
+            except Exception:
+                # Fail-open as before the split: keep the pre-remap story pack.
+                logger.warning(f"[RC3-SCRIPT] {job_id} place ID remap skipped", exc_info=True)
+                understood = replace(
+                    understood, story_pack=understood.fields["storyPack"], remap_fields={}
+                )
 
         current = await job_queue_service.get_job(job_id)
         if current and current.cancellation_requested:

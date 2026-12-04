@@ -9,9 +9,13 @@ from pathlib import Path
 
 import pytest
 
-from app.core import rc3_script, rc3_script_step as step
+from app.core import rc3_script
+from app.core import rc3_script_step as step
 from app.core.rc3_switches import ScriptSwitches
-from app.prompts.rc3_templates import ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT, ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT
+from app.prompts.rc3_templates import (
+    ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT,
+    ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT,
+)
 
 FIXTURE = json.loads(
     (Path(__file__).resolve().parent / "fixtures" / "rc3_replay" / "narin_ep01" / "fixture.json").read_text(
@@ -177,3 +181,35 @@ def test_a_whole_run_reads_no_settings(monkeypatch):
     ask = FakeAsk()
     understood = run(step.understand(i, prepared, ask))
     assert run(step.adapt(i, prepared, understood, ask)).fields["status"] == "ready"
+
+
+@pytest.mark.asyncio
+async def test_ask_stage_reports_a_raising_validator_as_the_call_error():
+    """A validator that raises must not escape ask_stage: call_stage still has to book the billed call."""
+    from types import SimpleNamespace
+
+    from app.workers.handlers.rc3_calls import ask_stage
+
+    usage = SimpleNamespace(input_tokens=1, output_tokens=2, thinking_tokens=0, total_tokens=3)
+
+    class Provider:
+        async def generate_structured(self, *a, **k):
+            return {"x": 1}, usage
+
+    def boom(_reply):
+        raise RuntimeError("bad validator")
+
+    result = await ask_stage(
+        provider=Provider(),
+        provider_id="gemini",
+        model="m",
+        api_key="k",
+        template=SimpleNamespace(render=lambda: "sys", version="v1"),
+        stage="s",
+        schema_name="story",
+        payload={},
+        schema={"type": "object"},
+        validator=boom,
+    )
+    assert result.usage is not None
+    assert result.error and "bad validator" in result.error
