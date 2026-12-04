@@ -257,12 +257,16 @@ describe('one card per person', () => {
 
   it('lists what is the same at every age once, on the person', () => {
     const record = page(person('chr_a', { ko: 'a' }, [], { shared: { eyes: design('갈색 눈'), skin: suggestion('흰 피부'), marks: [design('점')] } }));
+    // C4: the gender row comes first and is always there, so it can be chosen before anything is stated.
     expect(sharedRows(record).map((r) => [r.where, r.kind])).toEqual([
+      ['shared.gender', 'notStated'],
       ['shared.eyes', 'design'],
       ['shared.skin', 'suggestion'],
       ['shared.marks[0]', 'design'],
     ]);
-    expect(sharedRows({ ...record, content: { ...record.content!, shared: undefined } })).toEqual([]);
+    expect(sharedRows({ ...record, content: { ...record.content!, shared: undefined } }).map((r) => [r.where, r.kind])).toEqual([
+      ['shared.gender', 'notStated'],
+    ]);
   });
 });
 

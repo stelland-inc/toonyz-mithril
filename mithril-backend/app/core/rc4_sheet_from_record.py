@@ -13,7 +13,9 @@ state ``modifies`` (proposal 5.4: such a state "defines only what differs"; coor
 C12-R-M1), then the ID's own state, field by field, each fact as the package counts it (an override where there is
 one, else a story fact or a design; a suggestion, what is not known or a disagreement is never a fact of a package).
 No state applied by paragraphs is added: those are scene moments (an outfit or a condition in some scenes), and a
-sheet is the state the ID stands for in every scene. ``parts_of`` puts it in the one language (Question B, proposed:
+sheet is the state the ID stands for in every scene. An approved gender (coordinator decision C4, C12-A10) is one of
+these facts, layered the same way and said first, next to the age; a look without one is the text it was. ``parts_of``
+puts it in the one language (Question B, proposed:
 English only, ``LOOK_LANGUAGE`` / ``model_text``), and ``body`` says it in the card line's words, so a sheet, its
 keyframes and its clips (C-06) say the same words for one character in one state. Behaviour (``personality``,
 ``speech``) is no appearance field, so it is never in it.
@@ -44,7 +46,7 @@ NOT_APPROVED = looks.NOT_APPROVED  # the record or the ID's state is not approve
 NOT_A_PERSON = looks.NOT_A_PERSON  # a record of a kind with no states (a group, a prop, the narrator)
 NO_LANGUAGE = looks.NO_LANGUAGE  # a fact of the look has no form in LOOK_LANGUAGE
 NO_BASE_STATE = "no_base_state"  # the ID's state modifies a state the approved version does not have (CD-71)
-EMPTY = looks.EMPTY  # the approved look states nothing (or, for a hidden face, nothing but the face)
+EMPTY = looks.EMPTY  # the approved look states nothing (or, for a hidden face, nothing but the face; or only a gender)
 
 # Why no look was made at all (besides the reader's own refusals: OFF, NOT_OPTED_IN, source_unavailable, read_failed).
 IDENTITY_UNREADABLE = looks.IDENTITY_UNREADABLE  # the face-hidden constraints could not be read
@@ -102,7 +104,7 @@ def look_of(package: dict[str, Any], script_id: str,
     by = [name for name, hides in ((BY_SOURCE, face_hidden), (BY_RULE, hidden_in_every_scene(entry)),
                                    (BY_UNDECIDED, rule_undecided(package, entry))) if hides]
     said = looks.body({"parts": parts, "faceHidden": bool(by)}, costume=True)
-    if not said:
+    if not said or looks.gender_only(parts, bool(by)):  # C4 review GEN-R-M2: a gender alone keeps today's sheet
         return None, {"id": script_id, "reason": EMPTY}
     source = {"id": script_id, "recordKey": key, "stateKey": state, "version": entry.get("version"),
               "digest": entry.get("digest"), "faceHiddenBy": by}

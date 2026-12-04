@@ -5,7 +5,7 @@ import { Loader2, UserRound } from 'lucide-react';
 
 import { Button } from '@/features/studio/StudioButton';
 import { StatusPill, type StatusTone } from '@/features/studio/Workspace';
-import { cn } from '@/ui';
+import { NativeSelect, cn } from '@/ui';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate, type TranslationKey } from '@/lib/i18n';
 import { stageKey } from '@/lib/rc3/voiceStages';
@@ -13,6 +13,7 @@ import { REASONS, type Step3Failure, type UseRc3Step3Records } from '../hooks/us
 import {
   acceptAllOps,
   approvalNames,
+  genderChoice,
   numberedNames,
   personName,
   personViews,
@@ -20,6 +21,8 @@ import {
   rowOps,
   textIn,
   typedText,
+  GENDER_CHOICES,
+  GENDER_FIELD,
   LOOK_LISTS,
   type FactRow,
   type LookList,
@@ -28,7 +31,7 @@ import {
   type RowKind,
   type VersionView,
 } from '../utils/step3Records';
-import type { Step3Op, Step3PageRecord } from '../utils/step3RecordsApi';
+import type { Step3Op, Step3PageRecord, Step3Text } from '../utils/step3RecordsApi';
 import { Step3Questions } from './Step3Questions';
 
 /**
@@ -59,7 +62,20 @@ export const FIELD_KEYS: Record<FactRow['field'], TranslationKey> = {
   skin: 'rc3_s3rec_field_skin',
   marks: 'rc3_s3rec_field_marks',
   accessories: 'rc3_s3rec_field_accessories',
+  gender: 'rc3_s3rec_field_gender',
 };
+
+/** C4: a gender choice in the page's words, by its English word (the stored text's). */
+export const GENDER_KEYS: Record<string, TranslationKey> = {
+  female: 'rc3_s3rec_gender_female',
+  male: 'rc3_s3rec_gender_male',
+};
+
+/** What a row shows of a text: a gender in the page's words, anything else as written. */
+export function shownText(row: Pick<FactRow, 'field'>, text: Step3Text | null | undefined, language: string, t: (key: TranslationKey) => string): string {
+  const choice = row.field === GENDER_FIELD ? genderChoice(text) : null;
+  return choice?.en ? t(GENDER_KEYS[choice.en]) : textIn(text, language);
+}
 
 export const READINESS: Record<Readiness, { key: TranslationKey; tone: StatusTone }> = {
   needsInformation: { key: 'rc3_s3rec_ready_needs', tone: 'blocked' },
@@ -146,6 +162,68 @@ function RowEditor({
   );
 }
 
+/** C4: a gender is chosen from the list, never typed, so the record keeps one of the texts the server allows. */
+function GenderEditor({
+  label,
+  initial,
+  needsReason,
+  disabled,
+  onSave,
+  onCancel,
+}: {
+  label: string;
+  initial: Step3Text | null;
+  needsReason: boolean;
+  disabled: boolean;
+  onSave: (text: Step3Text, reason: string) => void;
+  onCancel: () => void;
+}) {
+  const { t } = useLanguage();
+  const [value, setValue] = useState(genderChoice(initial)?.en ?? '');
+  const [reason, setReason] = useState('');
+  const chosen = GENDER_CHOICES.find((choice) => choice.en === value) ?? null;
+  const ready = chosen !== null && (!needsReason || reason.trim().length > 0);
+  return (
+    <form
+      className="mt-2 flex flex-wrap items-end gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (ready && chosen) onSave(chosen, reason);
+      }}
+    >
+      <label className="flex min-w-[12rem] flex-1 flex-col gap-1 text-xs text-ink-muted">
+        {interpolate(t('rc3_s3rec_value_label'), { field: label })}
+        <NativeSelect size="sm" value={value} onChange={(event) => setValue(event.target.value)}>
+          <option value="" disabled>
+            {t('rc3_s3rec_gender_choose')}
+          </option>
+          {GENDER_CHOICES.map((choice) => (
+            <option key={choice.en} value={choice.en}>
+              {t(GENDER_KEYS[choice.en ?? ''])}
+            </option>
+          ))}
+        </NativeSelect>
+      </label>
+      {needsReason && (
+        <label className="flex min-w-[12rem] flex-1 flex-col gap-1 text-xs text-ink-muted">
+          {t('rc3_s3rec_reason_label')}
+          <input
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            className="h-9 rounded-xl border border-line-strong bg-canvas/60 px-3 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/60"
+          />
+        </label>
+      )}
+      <Button size="sm" type="submit" disabled={disabled || !ready}>
+        {t('rc3_s3rec_save')}
+      </Button>
+      <Button size="sm" type="button" variant="ghost" onClick={onCancel}>
+        {t('rc3_s3rec_cancel')}
+      </Button>
+    </form>
+  );
+}
+
 function FactRowView({
   row,
   changeable,
@@ -163,7 +241,7 @@ function FactRowView({
 }) {
   const { t, language } = useLanguage();
   const label = t(FIELD_KEYS[row.field]);
-  const shown = textIn(row.value, language);
+  const shown = shownText(row, row.value, language, t);
   const open = editing?.where === row.where ? editing : null;
   const actions = changeable ? rowActions(row) : [];
   const button = (key: TranslationKey, run: () => void, variant: 'default' | 'outline' | 'ghost' = 'outline') => (
@@ -183,7 +261,7 @@ function FactRowView({
             <ul className="space-y-1">
               {row.choices.map((choice, n) => (
                 <li key={n} className="flex flex-wrap items-center gap-2">
-                  <span className="break-words text-ink">{textIn(choice, language)}</span>
+                  <span className="break-words text-ink">{shownText(row, choice, language, t)}</span>
                   {actions.includes('choose') &&
                     button('rc3_s3rec_choose', () => onOps([rowOps.choose(row, choice)]))}
                 </li>
@@ -197,7 +275,7 @@ function FactRowView({
           )}
           {row.kind === 'differs' && (
             <p className="break-words text-xs text-ink-muted">
-              {interpolate(t('rc3_s3rec_story_value'), { value: textIn(row.story, language) })}
+              {interpolate(t('rc3_s3rec_story_value'), { value: shownText(row, row.story, language, t) })}
               {row.reason ? ` · ${interpolate(t('rc3_s3rec_reason'), { reason: row.reason })}` : ''}
             </p>
           )}
@@ -217,7 +295,26 @@ function FactRowView({
           {!open && actions.includes('differ') && button('rc3_s3rec_differ', () => setEditing({ where: row.where, mode: 'differ' }), 'ghost')}
         </div>
       </div>
-      {open && (
+      {open && row.field === GENDER_FIELD && (
+        <GenderEditor
+          label={label}
+          initial={open.mode === 'edit' || open.mode === 'change' ? row.value : null}
+          needsReason={open.mode === 'differ'}
+          disabled={disabled}
+          onCancel={() => setEditing(null)}
+          onSave={(text, reason) => {
+            const op =
+              open.mode === 'edit'
+                ? rowOps.edit(row, text)
+                : open.mode === 'differ'
+                  ? rowOps.differ(row, text, reason.trim())
+                  : rowOps.decide(row, text);
+            setEditing(null);
+            onOps([op]);
+          }}
+        />
+      )}
+      {open && row.field !== GENDER_FIELD && (
         <RowEditor
           label={label}
           initial={open.mode === 'edit' || open.mode === 'change' ? shown : ''}

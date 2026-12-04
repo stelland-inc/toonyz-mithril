@@ -25,7 +25,9 @@ constraint, or any visibility rule the package applies in the scene), nothing of
 or ``marks`` (a mark may be on the face; the record does not say where).
 
 **The line** (``line``) has the card line's form (``rc3_sheet_cards.look_line``): ``"Name: hair …; eyes …; …."``, so
-a keyframe and its clip say the same words for one character. ``costume`` False leaves the outfit and accessories out,
+a keyframe and its clip say the same words for one character. An approved gender (coordinator decision C4, an optional
+fact of the record, ``records.GENDERS``) comes first, as its one English word, next to the age: ``"Name: female; age
+…; hair …."``; it is layered as every field is, and a hidden face keeps it. A look without one is the line it was. ``costume`` False leaves the outfit and accessories out,
 exactly where the card line leaves them out (the scene changes the outfit).
 
 Pure: no I/O, no clock, no settings. The reads are ``app.services.rc4_approved_look``.
@@ -52,7 +54,7 @@ NOT_IN_SCENE = "not_in_scene"  # the record is not in the scene's cast
 NO_BASE_STATE = "no_base_state"  # the ID's state modifies a state the approved version does not have (CD-71)
 STATES_AMBIGUOUS = "states_ambiguous"  # two states apply by paragraphs in the scene: the owner's question
 NO_LANGUAGE = "no_language"  # a fact of the look has no form in LOOK_LANGUAGE
-EMPTY = "empty"  # the approved look states nothing
+EMPTY = "empty"  # the approved look states nothing, or nothing but a gender (C4 review GEN-R-M2: ``gender_only``)
 
 # Why nothing was looked up (besides the package's own refusals: OFF, NOT_OPTED_IN, SCRIPT, PARAGRAPHS, and C-07's
 # source_unavailable and read_failed).
@@ -61,7 +63,8 @@ BUILD_FAILED = "build_failed"  # the looks could not be made from what was read
 
 RECORD_KEYS = ("schema", "imageKey", "jobId", "refused", "language", "looks", "fallback", "sent")
 
-FIELDS = records.APPEARANCE  # apparentAge, hairColour, hairStyle, eyes, build, outfit, face, skin
+# apparentAge, hairColour, hairStyle, eyes, build, outfit, face, skin; then C4's gender (``records.IDENTITY``)
+FIELDS = (*records.APPEARANCE, *records.IDENTITY)
 LISTS = records.APPEARANCE_LISTS  # marks, accessories
 FACE = ("eyes", "face", "marks")
 COSTUME = ("outfit", "accessories")
@@ -127,6 +130,15 @@ def parts_of(composed: dict[str, Any]) -> tuple[dict[str, str] | None, str | Non
     return parts, None
 
 
+def gender_only(parts: dict[str, Any], face_hidden: bool) -> bool:
+    """C4 review GEN-R-M2: whether a look holds a gender and, once a hidden face's words are left out, nothing else. Such
+    a look is no look (``EMPTY``): today's card line, which says more, is kept, as at the base (coordinator decision C9's
+    reading: an empty line loses identity). A look without a gender is never this, so it is drawn as at the base."""
+    if records.GENDER not in parts:
+        return False
+    return not [f for f in parts if f != records.GENDER and not (face_hidden and f in FACE)]
+
+
 def _member(scene: dict[str, Any], key: str) -> dict[str, Any] | None:
     return next((m for m in scene.get("cast") or [] if isinstance(m, dict) and m.get("recordKey") == key), None)
 
@@ -174,6 +186,8 @@ def look_of(package: dict[str, Any], script_id: str, scene_id: str | None,
     if parts is None:
         return None, {"id": script_id, "reason": why}
     hidden = bool(face_hidden or member.get("visibility"))
+    if gender_only(parts, hidden):
+        return None, {"id": script_id, "reason": EMPTY}
     source = {"id": script_id, "recordKey": key, "stateKey": age, "states": layers,
               "version": entry.get("version"), "digest": entry.get("digest"), "faceHidden": hidden}
     return {"parts": parts, "faceHidden": hidden}, source
@@ -207,7 +221,9 @@ def body(look: dict[str, Any], costume: bool = True) -> str:
         for field in COSTUME:
             parts.pop(field, None)
     hair = ", ".join(parts[f] for f in ("hairColour", "hairStyle") if parts.get(f))
-    out = [f"age {parts['apparentAge']}"] if parts.get("apparentAge") else []
+    # C4: the gender word first, next to the age ("female; age early 20s"); never a face word, so a hidden face keeps it.
+    out = [parts[records.GENDER]] if parts.get(records.GENDER) else []
+    out += [f"age {parts['apparentAge']}"] if parts.get("apparentAge") else []
     out += [f"hair {hair}"] if hair else []
     out += [f"{label} {parts[f]}" for f, label in (("eyes", "eyes"), ("face", "face"), ("skin", "skin"),
                                                    ("build", "build"), ("marks", "marks")) if parts.get(f)]

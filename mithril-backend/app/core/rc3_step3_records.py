@@ -23,7 +23,9 @@ Not decided here: where a record is stored (Q13: the shape is the same under a s
 place has a record before M4 (an open decision of the M1 plan: there is no place kind, and one can be added).
 
 How the shape changes: a stored document keeps the ``schema`` it was written with, for good. A milestone that adds a
-field adds a schema and its own set of fields; it never changes the set of this one.
+field adds a schema and its own set of fields; it never changes the set of this one. One exception, decided with C4
+(2026-12-05): ``gender``, an optional fact where every fact may be absent (``IDENTITY``). A document without it is the
+document it was, with the digest it had; only a document that holds one needs this code to be read.
 
 Left out on purpose; each is added by the item that needs it: a corrected role (Q7); a reveal, a promoted member and
 how prominent a group is (M11, and open choices of Q6 and Q12); a voice pointer (M12); a prop's owner, words, states and
@@ -65,6 +67,14 @@ APPLIES_TO = (BY_IDS, BY_MOMENTS)
 # Section 5.5. Any of them may be shared across a person's ages; which ones are by default is Q4 (M3).
 APPEARANCE = ("apparentAge", "hairColour", "hairStyle", "eyes", "build", "outfit", "face", "skin")
 APPEARANCE_LISTS = ("marks", "accessories")
+# Coordinator decision C4 (2026-12-05): who a person is drawn as, so a look made from a record keeps the gender word a
+# card line carried (C-12's C12-A10 / C12-D1). An optional fact like the others, shared or a state's own, approved the
+# same way; its every text is one of ``GENDERS`` exactly, both languages, so a model is always sent one clear English
+# word (``rc4_approved_look.body``). Kept out of ``APPEARANCE``: that set is section 5.5's, which the Store's bench and
+# the page's readiness count.
+GENDER = "gender"
+GENDERS = ({"ko": "여성", "en": "female"}, {"ko": "남성", "en": "male"})
+IDENTITY = (GENDER,)
 BEHAVIOUR = ("personality", "speech")
 GROUP_LOOK = ("who", "dress")
 PROP_LOOK = ("kind", "colour", "material", "sizeClass")
@@ -199,6 +209,18 @@ def _fact_fields(value: Any, single: tuple[str, ...], several: tuple[str, ...], 
             out.append(f"{'EPISODE_ONLY' if key in EPISODE_FIELDS else 'FIELDS'}:{at}.{key}")
 
 
+def _gender_errors(holder: Any, at: str, out: list[str]) -> None:
+    """C4: every text a gender fact holds (its own, an override's, each of ``others``) is one of ``GENDERS`` exactly. A
+    fact that is broken otherwise is reported as such already (``_fact_fields``)."""
+    if not isinstance(holder, dict) or facts.errors(holder.get(GENDER)):  # absent is no fact: nothing to check
+        return
+    fact = holder[GENDER]
+    texts = [fact["text"], *([fact["override"]["text"]] if fact["override"] else []),
+             *(other["value"]["text"] for other in fact["others"])]
+    if any(text is not None and text not in GENDERS for text in texts):
+        out.append(f"GENDER:{at}.{GENDER}")
+
+
 def _unique(keys: list[Any], at: str, out: list[str]) -> None:
     """Each key once. Keys that are no keys are reported where they stand."""
     known = [k for k in keys if _is_key(k)]
@@ -253,7 +275,8 @@ def _state_errors(states: list[Any], at: str, out: list[str]) -> None:
                 out.append(f"AGE_CATEGORY:{here}.ageCategory")
             if not _is_key(state["modifies"]) or state["modifies"] not in ages:
                 out.append(f"MODIFIES:{here}.modifies")
-        _fact_fields(state["appearance"], APPEARANCE, APPEARANCE_LISTS, f"{here}.appearance", out)
+        _fact_fields(state["appearance"], (*APPEARANCE, *IDENTITY), APPEARANCE_LISTS, f"{here}.appearance", out)
+        _gender_errors(state["appearance"], f"{here}.appearance", out)
         _sheet_errors(state["sheet"], f"{here}.sheet", out)
 
 
@@ -297,7 +320,8 @@ def record_errors(record: Any) -> list[str]:
         if role is not None and _closed(role, frozenset({"value", "origin"}), "$.role", out) and (
                 role["value"] not in ROLES or role["origin"] != ROLE_ORIGIN):
             out.append("ROLE:$.role")
-        _fact_fields(record["shared"], APPEARANCE, APPEARANCE_LISTS, "$.shared", out)
+        _fact_fields(record["shared"], (*APPEARANCE, *IDENTITY), APPEARANCE_LISTS, "$.shared", out)
+        _gender_errors(record["shared"], "$.shared", out)
         states = _listed(record["states"], "$.states", out)
         _state_errors(states, "$.states", out)
         keys = [s.get("stateKey") for s in states if isinstance(s, dict)]
