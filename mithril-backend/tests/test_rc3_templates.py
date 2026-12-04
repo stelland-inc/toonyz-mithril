@@ -56,8 +56,8 @@ def test_ids_versions_and_registration():
     assert ids["rc3_adaptation_script"] is t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT
     # v9: PD prompt edit 2026-12-04 (00_common); v8 sandbox's PD wording (merge #1057).
     assert t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT.version == "v9"
-    # v9: PD prompt edit 2026-12-04 (00_common + 02); v8 PD 02 edit.
-    assert t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT.version == "v9"
+    # v10: PD 02 edit 2026-12-04 (world-building); v9 00_common + 02; v8 PD 02 edit.
+    assert t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT.version == "v10"
     assert ids["rc3_direction"] is t.ACTIVE_RC3_DIRECTION_PROMPT
     assert t.ACTIVE_RC3_DIRECTION_PROMPT.version == "v3"
     assert ids["rc3_storyboard"] is t.ACTIVE_RC3_STORYBOARD_PROMPT
