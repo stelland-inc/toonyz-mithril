@@ -838,6 +838,9 @@ async def _check_frame(
             None,
         ) if settings.rc3_keyframe_fixes_enabled else None
         background_label = f"background: {background[0].get('name') or background[0].get('assetId')}" if background else None
+        # D-04 (S3-316): with its switch on, questions from each character's approved Step 3 record (warn-only).
+        record_looks, record_read = await rc3_visual_qa_check.record_looks(
+            get_rc3_run_service, project_id, run_id, direction_doc, shot_id, job_id=job.id)
         items = rc3_visual_qa.keyframe_checklist(
             direction_doc, shot_id, conditions=settings.rc3_continuity_fixes_enabled,
             lasting=settings.rc3_world_checks_enabled,
@@ -856,6 +859,7 @@ async def _check_frame(
             place_record=place_record,
             structured=settings.rc3_qa_calibration_enabled,
             **({"no_expression": no_expression} if no_expression else {}),
+            **({"record_looks": record_looks} if record_looks else {}),
         )
         if not items:
             await write_frame({"visualQa": None})
@@ -872,6 +876,7 @@ async def _check_frame(
             sheets=sheets,
             s3_prefix=f"rc3/{project_id}/{run_id}/qa",
             file_name=f"keyframe_{shot_id}_{job.id}.json",
+            **rc3_visual_qa_check.record_fields(record_read, items),
         )
         await write_frame({"visualQa": result})
         return await _auto_redraw(job, ids, result, write_frame)

@@ -1312,6 +1312,21 @@ class Settings(BaseSettings):
     # direction (directions/{d}/step3/gate); extras, groups and narrators only warn. Off: the route is today's.
     rc3_step3_planning_enabled: bool = False
 
+    # --- Stream D · quality checks and measurement (master plan 2026-11-27 §2, §3). Append-only; every switch off by
+    # default, in no quality profile, and off leaves every check byte-identical. ---------------------------------------
+    # D-04 (S3-316, M10; CD-72: built warn-only, switch off): with rc3_visual_qa_enabled, rc3_scene_graph_enabled and
+    # rc3_sheet_look_enabled on, the keyframe and clip checks also ask, per shot, about the approved Step 3 record of each
+    # character in the frame: its hair, its outfit (where LOOK prints the costume), its marks (not for a hidden face), and
+    # that a face the record hides is hidden; no face or expression question for a hidden face. Only approved values
+    # (C-06's look, read through C-07's gated package reader: the Step 3 records switch with the foundation switch, the
+    # opt-in list, never the frozen project), English only (Question B, proposed). Warn-only: every such question is
+    # soft, so it never redraws, escalates or blocks; a kind acts only after D-07's calibration gate. The questions share
+    # the check's one vision call with the card questions, so where a card kind can act (rc3_visual_qa_redraw_kinds set)
+    # they can change a card answer and so an automatic redraw (quality-register AQ-7). The check records what it asked
+    # from (``visualQa.recordQuestions``). Not in rc3_env_config.EXTRA_KEYS: it changes no generation request directly.
+    # Off, nothing is read and every check is byte-identical (tests/test_rc4_d04_record_questions_off_baseline.py).
+    rc4_record_check_questions_enabled: bool = False
+
 
 @lru_cache
 def get_settings() -> Settings:

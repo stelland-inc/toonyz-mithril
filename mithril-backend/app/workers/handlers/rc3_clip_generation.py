@@ -641,6 +641,9 @@ async def _check_clip(
 ) -> dict[str, Any] | None:
     """Batch 6 (warn-only): ask the vision model about the shipped clip; fail-open (None). ``no_expression``: C-01."""
     try:
+        # D-04 (S3-316): with its switch on, questions from each character's approved Step 3 record (warn-only).
+        record_looks, record_read = await rc3_visual_qa_check.record_looks(
+            get_rc3_run_service, project_id, run_id, direction_doc, shot_id, job_id=job.id)
         items = rc3_visual_qa.clip_checklist(
             direction_doc, shot_id, speaker,
             # Audio V7: the vocal layer is timed by the same event questions as Foley.
@@ -654,6 +657,7 @@ async def _check_clip(
             # W7: whether an ability used in the shot shows with its look.
             abilities=settings.rc3_abilities_enabled,
             **({"no_expression": no_expression} if no_expression else {}),
+            **({"record_looks": record_looks, "structured": settings.rc3_qa_calibration_enabled} if record_looks else {}),
         )
         if not items:
             return None
@@ -668,6 +672,7 @@ async def _check_clip(
             sheets=rc3_visual_qa_check.sheet_references(wanted, images, names),
             s3_prefix=f"rc3/{project_id}/{run_id}/qa",
             file_name=f"clip_{shot_id}_{job.id}.json",
+            **rc3_visual_qa_check.record_fields(record_read, items),
         )
     except Exception:
         logger.warning(f"[RC3-CLIP] {job.id} visual check failed", exc_info=True)

@@ -182,6 +182,12 @@ SWITCHES: tuple[S, ...] = (
     S("rc3_step3_records_enabled", "G", "G wave 1: the character page on the Step 3 records (K-2 routes); E-03: the "
       "Step 3 package stored beside each new direction (no request)",
       needs=("rc3_step3_foundation_enabled",)),
+    # Stream D, quality checks (M10; CD-72): warn-only check questions; off leaves every check byte-identical
+    # (tests/test_rc4_d04_record_questions_off_baseline.py).
+    S("rc4_record_check_questions_enabled", "D", "D-04 (S3-316): the keyframe and clip checks also ask, soft, about "
+      "each character's approved Step 3 record (hair, outfit, marks, a hidden face); English only (Question B)",
+      # It acts only where the check runs and the LOOK system it checks against is on.
+      needs=("rc3_visual_qa_enabled", "rc3_scene_graph_enabled", "rc3_sheet_look_enabled")),
 )
 
 
@@ -282,6 +288,11 @@ NOT_REACHED: frozenset[str] = frozenset({
     # through the Step 3 package's gate, which the local set keeps closed. Its off requests are
     # tests/test_rc4_e04_planning_off_baseline.py; on, tests/test_rc4_e04_planning.py.
     "rc3_step3_planning_enabled",
+    # D-04: reached by every keyframe and clip check, but it reads only through the Step 3 package's gate (C-06's reader,
+    # C-07's package_for), which the matrix's local set keeps closed, so no check question and no request changes. Its on
+    # questions are tests/test_rc4_d04_record_questions.py; off, gate closed, wired and broken,
+    # tests/test_rc4_d04_record_questions_off_baseline.py. It leaves this list when a project is opted in.
+    "rc4_record_check_questions_enabled",
     "rc4_hidden_face_rules_enabled",
     "rc4_room_records_enabled",
 })
