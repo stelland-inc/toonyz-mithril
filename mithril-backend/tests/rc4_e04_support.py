@@ -68,13 +68,35 @@ _WORLDS: dict[str, Any] = {}
 def world(name: str = "main") -> Any:
     """The QA-S1 Step 3 episode with E-04's records (the module's text), built once per name, in its own thread.
 
-    ``main``: as described above. ``none``: the episode as resolved, nothing approved."""
+    ``main``: as described above. ``none``: the episode as resolved, nothing approved. GD-2 (coordinator decision
+    CD-76 b), each with an approved gender (C4): ``female``: ``main`` with 하윤's gender on the person (``shared``) and
+    미라's on her age state; ``gender_only``: 하윤 and 미라 approved with a gender and behaviour facts only, no look
+    fact; ``gender_costume``: 하윤 approved with a gender, her uniform and ``main``'s raincoat state only."""
     if name not in _WORLDS:
         from tests.test_rc3_step3_package import Episode
 
         def make() -> Any:
             e = Episode()
             if name == "none":
+                return e
+            if name in ("gender_only", "gender_costume"):
+                age, mira = e.age("C_HAYUN"), e.age("C_MIRA")
+                hayun = [design("shared.gender", "여성", "female"),
+                         design("behaviour.personality[+]", "조용하고 고집이 세다", "quiet and stubborn")]
+                if name == "gender_costume":
+                    hayun += [design(f"states.{age}.outfit", "교복", "a navy school uniform"),
+                              {"op": "addState", "stateKey": "st_rain", "kind": "outfit", "label": both("비옷"),
+                               "ageCategory": None, "modifies": age, "appearance": {}, "appliesTo": "moments",
+                               "sheet": None},
+                              design("states.st_rain.outfit", "노란 비옷", "a yellow raincoat")]
+                e.change("C_HAYUN", *hayun)
+                e.approve("C_HAYUN")
+                if name == "gender_costume":
+                    e.put_link("C_HAYUN", stateMoments={"st_rain": [moment(2)]})
+                    return e
+                e.change("C_MIRA", design(f"states.{mira}.gender", "여성", "female"),
+                         design("behaviour.personality[+]", "다정하고 수다스럽다", "warm and talkative"))
+                e.approve("C_MIRA")
                 return e
             age = e.age("C_HAYUN")
             e.change("C_HAYUN",
@@ -85,12 +107,14 @@ def world(name: str = "main") -> Any:
                      suggest("behaviour.personality[+]", "수줍음", SUGGESTED_EN),
                      {"op": "addState", "stateKey": "st_rain", "kind": "outfit", "label": both("비옷"),
                       "ageCategory": None, "modifies": age, "appearance": {}, "appliesTo": "moments", "sheet": None},
-                     design("states.st_rain.outfit", "노란 비옷", "a yellow raincoat"))
+                     design("states.st_rain.outfit", "노란 비옷", "a yellow raincoat"),
+                     *([design("shared.gender", "여성", "female")] if name == "female" else []))
             e.approve("C_HAYUN")
             e.put_link("C_HAYUN", stateMoments={"st_rain": [moment(2)]})
             mira = e.age("C_MIRA")
             e.change("C_MIRA", design("behaviour.personality[+]", "다정하고 수다스럽다", "warm and talkative"),
-                     design(f"states.{mira}.outfit", "초록 앞치마", "a green apron"))
+                     design(f"states.{mira}.outfit", "초록 앞치마", "a green apron"),
+                     *([design(f"states.{mira}.gender", "여성", "female")] if name == "female" else []))
             e.approve("C_MIRA")
             e.change("C_MIRA", design("behaviour.speech[+]", "보류", PENDING_EN))  # pending: never approved
             e.change("C_DOGYEOM", design("behaviour.personality[+]", "미승인", UNAPPROVED_EN))  # never approved
