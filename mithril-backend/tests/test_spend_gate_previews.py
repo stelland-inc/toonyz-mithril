@@ -17,6 +17,7 @@ from __future__ import annotations
 import inspect
 import logging
 import re
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -86,6 +87,15 @@ def world(monkeypatch):
         return state.committed
 
     monkeypatch.setattr(rc3_spend, "committed_usd", committed_usd)
+    # SG-R-L2: what each route asks the spend check, recorded, then asked of the real check.
+    real_gate, state.asked = rc3_spend.enforce_spend, []
+
+    async def asked(user_id, job_type, ctx=None):
+        state.asked.append((user_id, job_type, ctx))
+        return await real_gate(user_id, job_type, ctx)
+
+    for module in (audio_tts, series_video_guide):
+        monkeypatch.setattr(module, "enforce_spend", asked)
 
     async def synthesize_dialogue(spoken, voice_id, key):
         state.calls.append(("synthesize_dialogue", spoken, key))
@@ -188,6 +198,9 @@ async def test_the_tts_preview_goes_on_when_the_balance_covers_it(world, granted
     booked = world.calls[-1][1]
     assert booked["job_type"] == "audio_tts_preview"
     assert booked["cost_usd"] == pytest.approx(PREVIEW_USD)  # the estimate is the booked cost
+    # SG-R-L2: the gate asks the preview's own label (not another one at the same price) for the spoken characters.
+    assert world.asked == [("u1", "audio_tts_preview", {"dialogue_chars": len(SPOKEN)})]
+    assert world.asked[0][1] == credit_limit.TTS_PREVIEW_JOB_TYPE == booked["job_type"]
 
 
 @pytest.mark.asyncio
@@ -214,6 +227,7 @@ async def test_the_tts_preview_is_refused_over_the_limit_before_it_pays_uploads_
     assert detail["code"] == code
     assert detail["estimateUsd"] == pytest.approx(PREVIEW_USD)
     assert detail["balanceUsd"] == (None if balance is None else pytest.approx(balance))
+    assert world.asked == [("u1", "audio_tts_preview", {"dialogue_chars": len(SPOKEN)})]  # SG-R-L2
     assert not set(PAID_TTS) & set(_names(world))  # no provider call, no upload, no spend record
 
 
@@ -291,6 +305,9 @@ async def test_the_guide_regeneration_goes_on_when_the_balance_covers_it(world, 
     assert _names(world) == ["get_project", "series_owner", "is_admin", "get_user_summary", "committed_usd",
                              *PAID_GUIDE]
     assert world.calls[-2][1]["job_type"] == series_video_guide.GUIDE_JOB_TYPE
+    # SG-R-L2: the gate asks the guide's own label, the one the handler books under.
+    assert world.asked == [("u1", "series_video_guide", None)]
+    assert world.asked[0][1] == world.calls[-2][1]["job_type"]
 
 
 @pytest.mark.asyncio
@@ -313,6 +330,20 @@ async def test_the_guide_regeneration_is_refused_over_the_limit_before_it_reads_
     assert caught.value.detail["code"] == code
     assert caught.value.detail["estimateUsd"] == pytest.approx(GUIDE_USD)
     assert not set(PAID_GUIDE) & set(_names(world))  # nothing read for the guide, no provider call, no record, no save
+
+
+@pytest.mark.asyncio
+async def test_the_guide_gate_follows_the_guides_own_estimate(world, monkeypatch):
+    """SG-R-L2: re-pricing ``series_video_guide`` moves the guide's gate (a gate asking another $0.10 label would
+    not)."""
+    monkeypatch.setitem(credit_limit.JOB_ESTIMATE_USD, "series_video_guide", 0.37)
+    world.account = {"granted_usd": 0.2}
+    with pytest.raises(HTTPException) as caught:
+        await _guide()
+    assert caught.value.status_code == 402
+    assert caught.value.detail["estimateUsd"] == pytest.approx(0.37)
+    assert world.asked == [("u1", "series_video_guide", None)]
+    assert not set(PAID_GUIDE) & set(_names(world))
 
 
 @pytest.mark.asyncio
@@ -345,7 +376,12 @@ async def test_the_guide_regeneration_with_the_switch_off_reads_no_balance_and_g
 
 REPO = Path(__file__).resolve().parents[2]  # tests/ -> mithril-backend/ -> the checkout
 HELPER = REPO / "src" / "lib" / "ai" / "recordCredit.ts"
-_CALL = re.compile(r"\brecord(Text|Image)Credit\(\{")
+# SG-R-L1: every script suffix the app could hold; the helper's two exports; an import of the helper by name.
+_SUFFIXES = {".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
+_HELPER_NAMES = ("recordTextCredit", "recordImageCredit")
+_IMPORT = re.compile(r"""\bimport\s*(?:type\s+)?\{([^}]*)\}\s*from\s*["']([^"']*)["']\s*;?""")
+_HELPER_MODULE = re.compile(r"(?:^|/)recordCredit(?:\.[cm]?[jt]sx?)?$")
+_MENTION = re.compile(r"recordCredit|recordTextCredit|recordImageCredit")
 
 
 def _resolve(expr: str, source: str, where: str) -> set[str]:
@@ -364,33 +400,98 @@ def _resolve(expr: str, source: str, where: str) -> set[str]:
     raise AssertionError(f"{where}: cannot read the label {expr!r}; add a reader or a literal")
 
 
+def _object_at(source: str, start: int, where: str) -> str:
+    """The text inside the braces of the object literal that opens at ``source[start] == "{"``."""
+    assert source[start] == "{", f"{where}: not an object literal"
+    depth, end = 1, start + 1
+    while depth:
+        assert end < len(source), f"{where}: unbalanced braces"
+        depth += {"{": 1, "}": -1}.get(source[end], 0)
+        end += 1
+    return source[start + 1:end - 1]
+
+
+def _argument(source: str, after_paren: int, where: str) -> str:
+    """The object a call passes: written in the call (any space or newline before the brace), or a variable of this
+    file bound once to an object literal. Anything else fails: the scanner must never skip a call it cannot read."""
+    rest = source[after_paren:]
+    gap = len(rest) - len(rest.lstrip())
+    if rest[gap:gap + 1] == "{":
+        return _object_at(source, after_paren + gap, where)
+    name = re.match(r"([A-Za-z_$][\w$]*)\s*\)", rest[gap:])
+    assert name, f"{where}: cannot read the call's argument {rest[gap:gap + 40]!r}"
+    bound = [m.end() - 1 for m in re.finditer(rf"\b(?:const|let|var)\s+{re.escape(name.group(1))}\s*(?::[^=]+)?=\s*\{{",
+                                               source)]
+    assert len(bound) == 1, f"{where}: cannot follow the variable {name.group(1)!r} to one object literal"
+    return _object_at(source, bound[0], where)
+
+
+def _field(body: str, field: str, source: str, where: str) -> set[str] | None:
+    """The labels of ``field`` in a call's object; ``None`` when the object does not name it."""
+    assert "..." not in body, f"{where}: the object spreads another object; the scanner cannot read it"
+    named = re.findall(rf"\b{field}\b", body)
+    if not named:
+        return None
+    values = re.findall(rf"\b{field}\s*:\s*([^,\n}}]+)", body)
+    assert len(named) == 1 and len(values) == 1, f"{where}: no single readable {field}"
+    return _resolve(values[0], source, where)
+
+
 def _call_site_labels() -> dict[str, set[str]]:
-    """Every job type and provider the app's callers of ``POST /credits/record`` send, read from their source."""
+    """Every job type and provider the app's callers of ``POST /credits/record`` send, read from their source.
+
+    SG-R-L1: a file that names the helper or its exports must import them in a form read here (named, optionally
+    aliased); every use of an imported name must be a direct call whose object is readable; every importer must hold
+    at least one such call. Anything else fails, so a new kind of call site cannot pass unread."""
     helper = HELPER.read_text(encoding="utf-8")
     defaults = set(re.findall(r"""provider_id: params\.providerId \?\? ["']([^"']*)["']""", helper))
     assert len(re.findall(r"provider_id: params\.providerId", helper)) == 2 and len(defaults) == 1, defaults
     labels: dict[str, set[str]] = {"job_type": set(), "provider_id": set()}
-    sites = 0
+    sites, importers, mentioning = 0, 0, 0
     for path in sorted((REPO / "src").rglob("*")):
-        if path.suffix not in {".ts", ".tsx", ".js", ".jsx"} or path == HELPER:
+        if path.suffix not in _SUFFIXES or path == HELPER or not path.is_file():
             continue
         if ".test." in path.name or "/src/test/" in path.as_posix():
             continue
         source = path.read_text(encoding="utf-8")
-        for match in _CALL.finditer(source):
-            depth, end = 1, match.end()
-            while depth:
-                depth += {"{": 1, "}": -1}.get(source[end], 0)
-                end += 1
-            body = source[match.end():end - 1]
-            where = f"{path.relative_to(REPO)}:{source[:match.start()].count(chr(10)) + 1}"
-            job = re.findall(r"\bjobType:\s*([^,\n}]+)", body)
-            assert len(job) == 1, f"{where}: no single jobType"
-            labels["job_type"] |= _resolve(job[0], source, where)
-            provider = re.findall(r"\bproviderId:\s*([^,\n}]+)", body)
-            labels["provider_id"] |= _resolve(provider[0], source, where) if provider else defaults
-            sites += 1
-    assert sites >= 16, f"only {sites} call sites found (16 on the base); is the scan reading src/?"
+        if not _MENTION.search(source):
+            continue
+        mentioning += 1
+        rel = path.relative_to(REPO)
+        local: list[str] = []
+        rest = source
+        for imp in _IMPORT.finditer(source):
+            if not _HELPER_MODULE.search(imp.group(2)):
+                continue
+            for spec in filter(None, (part.strip() for part in imp.group(1).split(","))):
+                parts = re.fullmatch(r"(\w+)(?:\s+as\s+(\w+))?", spec)
+                assert parts and parts.group(1) in _HELPER_NAMES, f"{rel}: cannot read the import {spec!r}"
+                local.append(parts.group(2) or parts.group(1))
+            rest = rest.replace(imp.group(0), " " * len(imp.group(0)))
+        assert not re.search(r"""["'][^"']*recordCredit[^"']*["']""", rest), (
+            f"{rel}: an import of the helper that the scanner cannot read (require, namespace, dynamic or re-export)")
+        assert local, f"{rel}: names the helper without an import the scanner can read"
+        for name in _HELPER_NAMES:
+            assert name in local or not re.search(rf"\b{name}\b", rest), f"{rel}: {name} used without its import"
+        importers += 1
+        calls = 0
+        for name in local:
+            uses = [m.start() for m in re.finditer(rf"(?<![\w$.]){re.escape(name)}\b", rest)]
+            direct = list(re.finditer(rf"(?<![\w$.]){re.escape(name)}\s*\(", rest))
+            assert len(uses) == len(direct), f"{rel}: {name} is used other than in a direct call"
+            for call in direct:
+                where = f"{rel}:{source[:call.start()].count(chr(10)) + 1}"
+                body = _argument(source, call.end(), where)
+                job = _field(body, "jobType", source, where)
+                assert job is not None, f"{where}: no jobType"
+                labels["job_type"] |= job
+                labels["provider_id"] |= _field(body, "providerId", source, where) or defaults
+                calls += 1
+        assert calls, f"{rel}: imports the helper but holds no call the scanner can read"
+        sites += calls
+    # The import count: every file that names the helper was read, and each held at least one call.
+    assert importers == mentioning, (importers, mentioning)
+    assert importers >= 16 and sites >= 16, f"{importers} importers, {sites} call sites (16 and 16 on the base)"
     return labels
 
 
@@ -398,7 +499,7 @@ def test_the_helper_is_the_only_caller_of_the_direct_credit_route():
     callers = []
     for root in ("src", "trigger", "scripts", "mithril-backend/app", "mithril-backend/scripts"):
         for path in (REPO / root).rglob("*"):
-            if path.suffix in {".ts", ".tsx", ".js", ".jsx", ".py"} and ".test." not in path.name:
+            if path.suffix in _SUFFIXES | {".py"} and ".test." not in path.name and path.is_file():
                 if "credits/record" in path.read_text(encoding="utf-8", errors="ignore"):
                     callers.append(path.relative_to(REPO).as_posix())
     assert callers == ["src/lib/ai/recordCredit.ts"]
@@ -407,6 +508,79 @@ def test_the_helper_is_the_only_caller_of_the_direct_credit_route():
 def test_every_call_sites_label_is_in_the_closed_set_and_the_set_holds_nothing_else():
     labels = _call_site_labels()
     assert labels == {field: set(values) for field, values in credits_route.DIRECT_CREDIT_LABELS.items()}
+
+
+_IMPORT_LINE = 'import { recordTextCredit } from "@/lib/ai/recordCredit";\n'
+# SG-R-L1: call-site shapes the first scanner missed (the reviewer's V7 to V11) and import shapes it must not skip.
+# Each holds a label no caller sends today, so a scanner that reads it reports a difference, and one that cannot read
+# it fails; either way the equality test fails. (name, suffix, source)
+_SHAPES = [
+    ("aliased import", ".ts", 'import { recordTextCredit as rtc } from "@/lib/ai/recordCredit";\n'
+                              'export async function f() { await rtc({ model: "m", jobType: "alias_label" }); }\n'),
+    ("object built first", ".ts", _IMPORT_LINE + 'export async function f() { const a = { model: "m", jobType: '
+                                                 '"obj_label" }; await recordTextCredit(a); }\n'),
+    ("space before the brace", ".ts", _IMPORT_LINE + 'export async function f() { await recordTextCredit( { model: "m",'
+                                                     ' jobType: "space_label" }); }\n'),
+    ("brace on the next line", ".ts", _IMPORT_LINE + 'export async function f() { await recordTextCredit(\n  {\n'
+                                                     '    model: "m",\n    jobType: "nl_label",\n  },\n); }\n'),
+    *[(f"{suffix} file", suffix, _IMPORT_LINE + "export async function f() { await recordTextCredit({ jobType: "
+       f'"{suffix[1:]}_label" }}); }}\n') for suffix in (".mjs", ".mts", ".cjs", ".cts")],
+    ("new provider through a variable", ".ts",
+     'import { recordImageCredit } from "@/lib/ai/recordCredit";\nexport async function f() { const p = { jobType: '
+     '"background", providerId: "new_provider" };\n  await recordImageCredit(p); }\n'),
+    ("namespace import", ".ts", 'import * as credit from "@/lib/ai/recordCredit";\nexport async function f() { '
+                                'await credit.recordTextCredit({ jobType: "bg_analyze" }); }\n'),
+    ("require", ".cjs", 'const { recordTextCredit } = require("@/lib/ai/recordCredit");\n'
+                        'recordTextCredit({ jobType: "bg_analyze" });\n'),
+    ("dynamic import", ".ts", 'export async function f() { const m = await import("@/lib/ai/recordCredit"); '
+                              'await m.recordTextCredit({ jobType: "bg_analyze" }); }\n'),
+    ("passed as a callback", ".ts", _IMPORT_LINE + 'export const book = recordTextCredit;\n'),
+    ("imported, never called", ".ts", _IMPORT_LINE + "export const x = 1;\n"),
+    ("argument not an object", ".ts",
+     _IMPORT_LINE + 'export async function f(a) { await recordTextCredit(make(a)); }\n'),
+    ("spread object", ".ts", _IMPORT_LINE + 'export async function f(a) { await recordTextCredit({ ...a, jobType: '
+                                            '"bg_analyze" }); }\n'),
+    ("shorthand job type", ".ts", _IMPORT_LINE + 'export async function f(jobType) { await recordTextCredit({ jobType '
+                                                 '}); }\n'),
+]
+
+
+def _copy_call_sites(tree: Path) -> None:
+    for path in (REPO / "src").rglob("*"):
+        if path.is_file() and path.suffix in _SUFFIXES and _MENTION.search(path.read_text(encoding="utf-8")):
+            target = tree / path.relative_to(REPO)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(path.read_bytes())
+
+
+def _point_scanner_at(tree: Path, monkeypatch) -> None:
+    helper = tree / HELPER.relative_to(REPO)
+    monkeypatch.setattr(sys.modules[__name__], "REPO", tree)
+    monkeypatch.setattr(sys.modules[__name__], "HELPER", helper)
+
+
+def test_the_scanner_reads_the_unchanged_call_sites_of_a_copy(tmp_path, monkeypatch):
+    _copy_call_sites(tmp_path)
+    _point_scanner_at(tmp_path, monkeypatch)
+    assert _call_site_labels() == {field: set(v) for field, v in credits_route.DIRECT_CREDIT_LABELS.items()}
+
+
+@pytest.mark.parametrize("name, suffix, source", _SHAPES, ids=[shape[0] for shape in _SHAPES])
+def test_a_new_call_site_of_any_shape_fails_the_equality_test(tmp_path, monkeypatch, name, suffix, source):
+    """SG-R-L1: added to an unchanged copy of the call sites, every shape either shows its new label (the equality
+    test then fails) or makes the scanner fail; none passes unread."""
+    _copy_call_sites(tmp_path)
+    probe = tmp_path / "src" / "app" / "api" / "probe" / f"route{suffix}"
+    probe.parent.mkdir(parents=True)
+    probe.write_text(source, encoding="utf-8")
+    _point_scanner_at(tmp_path, monkeypatch)
+    expected = {field: set(v) for field, v in credits_route.DIRECT_CREDIT_LABELS.items()}
+    try:
+        labels = _call_site_labels()
+    except AssertionError as refused:
+        assert "probe/route" in str(refused), refused  # the scanner refused this very file, not something else
+        return
+    assert labels != expected, f"{name}: read as nothing new"
 
 
 def test_the_closed_set_is_one_read_only_constant_of_route_safe_labels():
