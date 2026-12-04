@@ -181,6 +181,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # --- orchestration (P4-C) -----------------------------------------------------------------------------------------
     C + "rc3_staging.py::stage_scenes": (ORCHESTRATION, None, "staging chain: check and end_state on staging replies; "
                                                              "the v4 path evaluates, repairs, stamps (P4-C-7a)"),
+    C + "rc3_staging.py::_engine_shots": (ORCHESTRATION, None, "SC2C-R-M8: the shots whose event change the repair "
+                                                               "verifier accepts on the engine's violations alone"),
     C + "rc3_staging.py::_ended_by_walk": (ORCHESTRATION, None, "D9: the fact parts the verified walk ended, from the "
                                                                 "engine result's reader.entry (N2-2a)"),
     # SC-2c: a staged reply's events, counted for a witness's repair instruction and read for the repair's scope (the

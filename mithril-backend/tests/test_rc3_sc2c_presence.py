@@ -564,6 +564,7 @@ def test_sc2c_r_m6_a_presence_violation_never_licenses_dropping_an_event():
     presence violation names. ``verify_repair`` lets it through (the presence violation names the shot); the scope
     does not: the emptied reaction is a changed one, and the witness is judged on the first reply's events."""
     assert _dropped(None, engine=frozenset({"SH2"})) == [
+        "SH1: the repair changed the events of a shot no engine violation names",
         "SH1: the repair changed C_B's reacts_to", "SH1: C_C was put back without a reaction to an event of SH1"]
 
 
@@ -619,7 +620,73 @@ def test_sc2c_r_m7_with_nobody_else_s_event_within_reach_reacting_to_someone_els
 
 def test_sc2c_r_m6_the_staging_path_names_the_engine_s_shots():
     source = inspect.getsource(rc3_staging.stage_scenes)
-    assert 'engine_named={v.get("shot_id") for v in brief' in source
+    assert "engine_named=_engine_shots(" in source
+
+
+# --- SC2C-R-M8, R-L11: only the engine's violations license an event change -------------------------------------------
+
+
+def _presence_only(change):
+    """A mixed repair (an engine violation elsewhere, SH9) that puts the witness C back in SH1 and changes SH1's events
+    with ``change``; only the presence violation names SH1."""
+    out = _fixed()
+    change(out["scene"]["shots"][1])
+    return _scope(out, strict=False, event_key=v2._event_key, engine={"SH9"})
+
+
+EVENTS_CHANGED = "SH1: the repair changed the events of a shot no engine violation names"
+
+
+def test_sc2c_r_m8_h1_an_event_deleted_in_a_presence_only_shot_is_refused():
+    def drop(shot):
+        shot["events"] = []
+    assert EVENTS_CHANGED in _presence_only(drop)
+
+
+def test_sc2c_r_m8_h2_an_event_inserted_in_a_presence_only_shot_is_refused_whatever_the_index():
+    for reacts in ("SH1#0", "SH1#1"):
+        def insert(shot, reacts=reacts):
+            shot["events"].insert(0, {"verb": "turn", "actor": C})
+            shot["performances"][2]["reacts_to"] = reacts
+        assert EVENTS_CHANGED in _presence_only(insert)
+
+
+def test_sc2c_r_m8_h1c_the_events_unchanged_the_presence_only_repair_is_in_scope():
+    assert _presence_only(lambda shot: None) == []
+
+
+def test_sc2c_r_l11_x06_a_reaction_in_another_shot_to_an_engine_shot_s_dropped_event_may_be_emptied():
+    """The exemption follows the event's shot (SH1, which the engine names), not the reaction's (SH2)."""
+    first = copy.deepcopy(FIRST)
+    first["scene"]["shots"][2]["performances"] = [{"entity_id": A, "reacts_to": "SH1#0"}]
+    out = copy.deepcopy(first)
+    out["scene"]["shots"][1]["events"] = []
+    out["scene"]["shots"][1]["performances"][1]["reacts_to"] = None
+    out["scene"]["shots"][2]["performances"] = [{"entity_id": A, "reacts_to": None}]
+    assert pr.scope_reasons(first, out, [], {"SH1"}, False, event_key=v2._event_key, engine_named={"SH1"}) == []
+
+
+def test_sc2c_r_l11_x09_the_first_shot_s_window_never_wraps_to_the_last_shot():
+    """A reaction-only actor in the first shot with someone else's event only in the last shot: nothing in reach, so the
+    action rule holds (no reaction is fine; reacting to the last shot's event is not)."""
+    first = _reply({**_shot("SH1", [A]), "camera": {}, "events": []}, _shot("SH2", [A]),
+                   {**_shot("SH3", [A]), "events": [{"verb": "slam", "actor": A}]})
+    asked = [{"shot": "SH1", "entity": B, "reason": "acts", "missing": ["in_frame", "performance"], "actors": [],
+              "eventCount": 0, "beats": "reaction"}]
+
+    def put_back(reacts):
+        out = copy.deepcopy(first)
+        out["scene"]["shots"][0]["in_frame"].append({"entity_id": B})
+        out["scene"]["shots"][0]["performances"].append({"entity_id": B, "reacts_to": reacts})
+        return pr.scope_reasons(first, out, asked, {"SH1"}, True)
+
+    assert put_back(None) == []
+    assert put_back("SH3#0") == [f"SH1: C_B was put back reacting to someone else's event, not acting {pr.LOST_MARK}"]
+
+
+def test_sc2c_r_l11_an_engine_system_event_is_nobody_s_action_for_a_reaction_beat_actor():
+    """H5b: only a ``set_condition`` by ``system`` within reach; B is not asked to react to it."""
+    assert _reaction_shots([{"verb": "set_condition", "actor": "system"}], [], None) == []
 
 
 # --- SC2C-R-L8: the three test gaps of the MC-1 spot-check's mutants --------------------------------------------------
@@ -646,7 +713,7 @@ def test_sc2c_r_l8_mc12_an_action_actor_naming_someone_else_s_event_by_its_new_i
     out["scene"]["shots"][0]["events"].insert(0, {"verb": "set_condition", "actor": A})
     out["scene"]["shots"][0]["in_frame"].append({"entity_id": A})
     out["scene"]["shots"][0]["performances"].append({"entity_id": A, "reacts_to": "SH1#1"})
-    assert pr.scope_reasons(first, out, asked, {"SH1"}, False) == [
+    assert pr.scope_reasons(first, out, asked, {"SH1"}, False, engine_named={"SH1"}) == [
         f"SH1: C_A was put back reacting to someone else's event, not acting {pr.LOST_MARK}"]
 
 
@@ -656,9 +723,9 @@ def test_sc2c_r_l8_mc13_a_re_index_in_a_shot_whose_id_holds_a_hash_is_kept():
     kept = copy.deepcopy(first)
     kept["scene"]["shots"][0]["events"].insert(0, {"verb": "set_condition", "actor": A})
     kept["scene"]["shots"][0]["performances"][1]["reacts_to"] = "S#1#1"
-    assert pr.scope_reasons(first, kept, [], {"S#1"}, False, event_key=v2._event_key) == []
+    assert pr.scope_reasons(first, kept, [], {"S#1"}, False, event_key=v2._event_key, engine_named={"S#1"}) == []
     kept["scene"]["shots"][0]["performances"][1]["reacts_to"] = "S#1#0"
-    assert pr.scope_reasons(first, kept, [], {"S#1"}, False, event_key=v2._event_key) == [
+    assert pr.scope_reasons(first, kept, [], {"S#1"}, False, event_key=v2._event_key, engine_named={"S#1"}) == [
         f"S#1: the repair changed C_B's reacts_to {pr.LOST_MARK}"]
 
 
@@ -877,23 +944,28 @@ async def test_sc2c_r_h1_a_presence_only_repair_may_not_add_an_event_even_in_a_n
 
 @pytest.mark.asyncio
 async def test_with_the_engine_s_violations_too_the_presence_violations_name_their_shots_for_the_verifier():
-    """Control rep 2 also has an engine violation (no shot): the repair is not strict, and a witness put back may turn
-    to what happens (a sourced event) in the shot the presence violation names; an unnamed shot still may not change."""
+    """Control rep 2 also has an engine violation (no shot): the repair is not strict. The witness put back in the shot
+    the presence violation names is accepted; an event added there is not (SC2C-R-M8: only the engine's violations
+    license an event change, although the presence violation lets the verifier accept it); an unnamed shot still may not
+    change."""
     cell = "QS-E1S04A:control:2"
     repaired = _restore(_reply_of(cell), _reply_of("QS-E1S04A:control:1"), [("S01_SH03", DOGYEOM)])
-    sh3 = next(x for x in repaired["scene"]["shots"] if x["shot_id"] == "S01_SH03")
-    sh3["events"].append({**copy.deepcopy(sh3["events"][0]), "verb": "turn", "actor": DOGYEOM, "target": TAEO,
-                          "salience": "mid"})
     record, made = await _stage(cell, presence=True, repairs={2: repaired})
     assert [v["code"] for v in made[1][1]["violations"]] == ["PHYSICAL_WITHOUT_EVIDENCE", pr.CODE]
     assert record["stateValidation"]["repairs"]["model"]["accepted"] is True
+    added = copy.deepcopy(repaired)
+    sh3 = next(x for x in added["scene"]["shots"] if x["shot_id"] == "S01_SH03")
+    sh3["events"].append({**copy.deepcopy(sh3["events"][0]), "verb": "turn", "actor": DOGYEOM, "target": TAEO,
+                          "salience": "mid"})
+    record, _made = await _stage(cell, presence=True, repairs={2: added})
+    assert record["stateValidation"]["repairs"]["model"]["rejectedFor"] == [
+        f"S01_SH03: the repair changed the events of a shot no engine violation names {pr.LOST_MARK}"]
     unnamed = copy.deepcopy(repaired)
     sh1 = next(x for x in unnamed["scene"]["shots"] if x["shot_id"] == "S01_SH01")
     sh1["events"].append({**copy.deepcopy(sh3["events"][-1]), "actor": HAYUN, "target": TAEO})
     record, _made = await _stage(cell, presence=True, repairs={2: unnamed})
     assert record["stateValidation"]["repairs"]["model"]["rejectedFor"] == [
         "S01_SH01 changed but neither it nor its entities were named"]
-
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("probe,reasons", [

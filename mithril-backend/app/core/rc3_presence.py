@@ -259,12 +259,17 @@ def violations(checked: dict[str, Any] | None) -> list[dict[str, Any]]:
             for f in ((checked or {}).get("findings") or [])[:MAX_SENT]]
 
 
-def _reacts(shot_id: str, key: Any, events: list[dict[str, Any]], who: str) -> bool:
-    """``key`` names an event of this shot (``<shot>#<index>``) that someone else does."""
+SYSTEM = "system"  # the engine's own events (``set_condition``): nobody's action to react to (SC2C-R-L11)
+
+
+def _reacts(shot_id: str, key: Any, events: list[dict[str, Any]], who: str, people_only: bool = False) -> bool:
+    """``key`` names an event of this shot (``<shot>#<index>``) that someone else does (``people_only``: a person, not
+    the engine's ``system``)."""
     if not isinstance(key, str) or not key.startswith(f"{shot_id}#"):
         return False
     index = _index(key[len(shot_id) + 1:])
-    return index is not None and index < len(events) and events[index].get("actor") != who
+    return index is not None and index < len(events) and events[index].get("actor") != who and not (
+        people_only and events[index].get("actor") == SYSTEM)
 
 
 def _whole(event: dict[str, Any]) -> dict[str, Any]:
@@ -328,7 +333,9 @@ def scope_reasons(first: Any, repaired: Any, sent: list[dict[str, Any]], named: 
     an event someone else does in that shot or the shot before, the window the blocking plan and the scene graph read
     (SC2C-R-M7); with none there, they are held to the action rule. A person put back for an action-only actor finding
     never reacts to an event someone else does (SC2C-R-L5). Events are read from the repaired shot only where an engine
-    violation names it, else from the first reply.
+    violation names it, else from the first reply; in a mixed repair a shot no engine violation names may not change its
+    events at all (SC2C-R-M8). The engine's own ``system`` events are nobody's action for a reaction-beat actor
+    (SC2C-R-L11).
 
     ``strict`` (the repair was sent presence violations only): the repaired reply equals the first reply except for
     ``in_frame`` entries and performances **added** for the people the sent findings name, in their shots; every other
@@ -358,6 +365,11 @@ def scope_reasons(first: Any, repaired: Any, sent: list[dict[str, Any]], named: 
         if sb is None:
             reasons.append(f"{shot_id}: the repair left the shot out")
             continue
+        if not strict and shot_id not in engine and \
+                [(event_key or _whole)(e) for e in _events(sa)] != [(event_key or _whole)(e) for e in _events(sb)]:
+            # SC2C-R-M8: only the engine's violations license an event change; a presence violation naming the shot
+            # lets ``verify_repair`` accept one, so it is refused here (and the first reply's events stay the index).
+            reasons.append(f"{shot_id}: the repair changed the events of a shot no engine violation names")
         fa = [x.get("entity_id") for x in _dicts(sa.get("in_frame"))]
         fb = [x.get("entity_id") for x in _dicts(sb.get("in_frame"))]
         pa = {p.get("entity_id"): p for p in _dicts(sa.get("performances"))}
@@ -395,8 +407,8 @@ def scope_reasons(first: Any, repaired: Any, sent: list[dict[str, Any]], named: 
                 # CD-69, SC2C-R-M7: someone else's event in this shot or the one before, when there is one.
                 at = order.index(shot_id) if shot_id in order else -1
                 window = [x for x in (shot_id, order[at - 1] if at > 0 else None) if x is not None]
-                if any(e.get("actor") != who for x in window for e in seen(x)):
-                    if not any(_reacts(x, key, seen(x), who) for x in window):
+                if any(e.get("actor") not in (who, SYSTEM) for x in window for e in seen(x)):
+                    if not any(_reacts(x, key, seen(x), who, people_only=True) for x in window):
                         reasons.append(f"{shot_id}: {who} was put back without a reaction to an event of {shot_id} "
                                        "or the shot before")
                     continue

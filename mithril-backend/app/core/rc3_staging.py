@@ -21,6 +21,7 @@ episode's verified exit (``V4Staging.opening``: the verified episode opening rec
 from __future__ import annotations
 
 import copy
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -227,6 +228,26 @@ def staging_payload(
         payload["initial_state"] = constrained.get("initial_state")
     return payload
 
+
+_UNNAMED_CHANGE = re.compile(r"(.+) changed but neither it nor its entities were named")
+
+
+def _engine_shots(reply: Any, repaired: Any, brief: list[dict[str, Any]], room: Any, scene: dict[str, Any],
+                  brief_findings: Any, payload: dict[str, Any], v2: Any, entity_names: Any) -> set[Any]:
+    """SC-2c (SC2C-R-M6, R-M8, R-L11): the shots whose events the engine's own violations let a repair change: the shots
+    they name, and every shot whose event change the repair verifier accepts on those violations alone (an entity
+    they name, even with no shot). Asked of ``verify_repair`` itself with the engine's violations only (pure), so the
+    presence scope never keeps a second copy of the verifier's rule; a presence violation never adds a shot here."""
+    named = {v.get("shot_id") for v in brief if v.get("shot_id")}
+    if not brief:
+        return named
+    alone = v2.verify_repair(reply, repaired, brief, room, scene.get("beats"), findings=brief_findings,
+                             paragraphs=payload.get("source"),
+                             inherited=v2.initial_state_prop_ids(payload["initial_state"]),
+                             entity_names=entity_names)
+    refused = {m.group(1) for r in alone.get("reasons") or [] if (m := _UNNAMED_CHANGE.fullmatch(r))}
+    shots = {s.get("shot_id") for s in sg._scene(repaired).get("shots") or [] if isinstance(s, dict)}
+    return named | {sid for sid in shots if sid not in refused}
 
 async def stage_scenes(
     *,
@@ -521,8 +542,9 @@ async def stage_scenes(
                                                                {v.get("shot_id") for v in sent if v.get("shot_id")},
                                                                strict=bool(asked) and not brief,
                                                                event_key=v2._event_key,  # SC2C-R-M4
-                                                               engine_named={v.get("shot_id") for v in brief
-                                                                             if v.get("shot_id")})  # SC2C-R-M6
+                                                               engine_named=_engine_shots(
+                                                                   reply, repaired, brief, room, scene, brief_findings,
+                                                                   payload, v2, v4.entity_names))  # SC2C-R-M6, R-M8, R-L11
                             if taken:
                                 verdict = rc3_presence.refused(verdict, taken, sg._scene(reply).get("scene_id"))
                             else:
