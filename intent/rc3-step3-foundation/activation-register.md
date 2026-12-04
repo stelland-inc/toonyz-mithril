@@ -2696,7 +2696,7 @@ ask, soft, about each character's approved Step 3 look (C-06's, read only throug
 approved hair, the outfit where LOOK prints the costume, the marks (never for a hidden face), and that a face the record
 hides is hidden; such a face gets no face or expression question. Off, every check is byte-identical
 (`tests/test_rc4_d04_record_questions_off_baseline.py`, recorded on the base first). Stream D's register,
-`intent/rc3-step3-foundation/quality-register.md`, holds the row and its conditions AQ-1 to AQ-6.
+`intent/rc3-step3-foundation/quality-register.md`, holds the row and its conditions AQ-1 to AQ-7.
 
 | Status | D-04 |
 |---|---|
@@ -2711,4 +2711,5 @@ validation on its own run card (AQ-1); **D-07 calibration** of each record kind,
 κ ≥ 0.6 under the D-03 stamp, before any record kind may do more than warn (AQ-2); the Step 3 records switch and its
 own conditions (the A-09 rules deployed, G-5, SA-4, the project opted in; AQ-3); Question B confirmed, since the
 questions carry English record text to a model (AQ-4); approver-rule condition 4 (AQ-5); the per-check cost checked
-once (AQ-6).
+once (AQ-6); where any card kind can act, the record questions kept off there or PV-5 measuring how often the
+card answers stay the same with and without them, and calibrations keeping checks with `recordQuestions` apart (AQ-7).

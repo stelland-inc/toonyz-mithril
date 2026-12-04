@@ -1320,9 +1320,11 @@ class Settings(BaseSettings):
     # that a face the record hides is hidden; no face or expression question for a hidden face. Only approved values
     # (C-06's look, read through C-07's gated package reader: the Step 3 records switch with the foundation switch, the
     # opt-in list, never the frozen project), English only (Question B, proposed). Warn-only: every such question is
-    # soft, so it never redraws, escalates or blocks; a kind acts only after D-07's calibration gate. The check records
-    # what it asked from (``visualQa.recordQuestions``). Not in rc3_env_config.EXTRA_KEYS: it changes no generation
-    # request. Off, nothing is read and every check is byte-identical (tests/test_rc4_d04_record_questions_off_baseline.py).
+    # soft, so it never redraws, escalates or blocks; a kind acts only after D-07's calibration gate. The questions share
+    # the check's one vision call with the card questions, so where a card kind can act (rc3_visual_qa_redraw_kinds set)
+    # they can change a card answer and so an automatic redraw (quality-register AQ-7). The check records what it asked
+    # from (``visualQa.recordQuestions``). Not in rc3_env_config.EXTRA_KEYS: it changes no generation request directly.
+    # Off, nothing is read and every check is byte-identical (tests/test_rc4_d04_record_questions_off_baseline.py).
     rc4_record_check_questions_enabled: bool = False
 
 
