@@ -527,7 +527,8 @@ def test_what_cannot_be_compared_or_read_is_logged_with_its_cause(monkeypatch, c
     with caplog.at_level(logging.WARNING, logger=R.logger.name):
         compare(stored_doc(built, digest="other", packageJson="{"), built)
     [record] = [r for r in caplog.records if "stored Step 3 package could not be compared" in r.getMessage()]
-    assert "the direction's stored Step 3 package" in record.getMessage() and record.exc_info is not None
+    assert "the direction's stored Step 3 package" in record.getMessage()
+    assert record.exc_info and isinstance(record.exc_info[1], json.JSONDecodeError)  # the cause, not a bare flag
     caplog.clear()
 
     async def boom(*_a):
@@ -538,9 +539,25 @@ def test_what_cannot_be_compared_or_read_is_logged_with_its_cause(monkeypatch, c
         asyncio.run(R.direction_package("p", "r", "dir-9", built, RUN, DIRECTION_DOC))
     [record] = [r for r in caplog.records if "dir-9" in r.getMessage()]
     assert record.getMessage() == "[RC4-PINS] the stored Step 3 package of direction dir-9 could not be read"
-    assert record.exc_info is not None
+    assert record.exc_info and str(record.exc_info[1]) == "read failed"
 
 
 def test_the_direction_field_is_the_one_the_page_reads():
     """The page reads ``direction.step3Gate`` (``Step3DirectionMark``); survivor of the gate-core campaign."""
     assert G.DIRECTION_FIELD == "step3Gate"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("direction_world", "logged"), [("main", False), ("none", True)])
+async def test_a_changed_direction_is_logged_and_a_current_one_is_not(env, monkeypatch, caplog,  # noqa: F811
+                                                                     direction_world, logged):
+    import logging
+
+    stored = await _direction_stored(env, monkeypatch, direction_world)
+    job = _storyboard(monkeypatch, stored)
+    with caplog.at_level(logging.WARNING, logger=storyboard_handler.logger.name):
+        assert (await job.run())["status"] == "completed"
+    changed = _record(job)[R.DIRECTION_PACKAGE_FIELD]["changed"]
+    lines = [r.getMessage() for r in caplog.records if "changed since direction" in r.getMessage()]
+    assert lines == ([f"[RC3-STORYBOARD] sb-1: {len(changed)} Step 3 record(s) changed since direction dir-1 was "
+                      "planned; recorded, not refused"] if logged else [])
