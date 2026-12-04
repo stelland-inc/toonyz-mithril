@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -63,6 +64,36 @@ async def acting_kinds() -> set[str]:
     return rc3_visual_qa.acting_kinds(configured, _calibration["doc"], expected=expected)
 
 
+async def record_looks(
+    runs: Callable[[], Any], project_id: str, run_id: str, direction_doc: Any, shot_id: str, *, job_id: str
+) -> tuple[dict[str, dict[str, Any]], dict[str, Any] | None]:
+    """D-04 (S3-316): ``(looks by entity ID, the read's record)`` for the record questions of one check, or ``({}, None)``
+    with the switch off or without the sheet look (nothing is read; ``runs``, the run service's getter, is not even
+    called). The looks are C-06's, read by C-06's reader (``rc4_approved_look.looks_for_shot``: C-07's gated package
+    reader, then the identity records), which never raises and says why it found none. Fail open: a fault here too
+    leaves the check as it is with the switch off, logged once with its traceback."""
+    if not (settings.rc4_record_check_questions_enabled and settings.rc3_sheet_look_enabled):
+        return {}, None
+    from app.core import rc4_approved_look as looks_core
+    from app.services import rc4_approved_look
+
+    try:
+        return await rc4_approved_look.looks_for_shot(runs(), project_id, run_id, direction_doc, shot_id, job_id=job_id)
+    except Exception:  # noqa: BLE001 - no record questions, the check goes on
+        logger.warning(f"[RC3-QA] the approved looks of shot {shot_id} could not be read", exc_info=True)
+        return {}, looks_core.record(job_id=job_id, refused=looks_core.BUILD_FAILED)
+
+
+def record_fields(found: dict[str, Any] | None, items: list[dict[str, Any]] | None) -> dict[str, Any]:
+    """D-04: ``run_check``'s ``record_questions`` argument for a read (``record_looks``'s record), or {} when nothing was
+    read (the switch off): the check then stores exactly what it stores today."""
+    if found is None:
+        return {}
+    from app.core import rc4_record_check_questions
+
+    return {"record_questions": rc4_record_check_questions.record(found, items)}
+
+
 def _entity(asset_id: str) -> str:
     return asset_id.split(":", 1)[1] if ":" in asset_id else asset_id
 
@@ -98,11 +129,15 @@ async def run_check(
     sheets: list[tuple[str, bytes]],
     s3_prefix: str,
     file_name: str,
+    record_questions: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Ask the vision model the questions about ``target`` and judge the answers.
 
     Returns the ``visualQa`` field: the verdict, the questions and answers (for calibration),
     the model, the recorded call and its cost, or ``error`` with ``level`` None.
+
+    ``record_questions`` (D-04): the record of the check's questions from approved Step 3 records, kept as
+    ``recordQuestions`` whatever the outcome; None (the switch off) stores exactly what is stored today.
     """
     model = settings.rc3_visual_qa_model
     structured = settings.rc3_qa_calibration_enabled
@@ -116,6 +151,7 @@ async def run_check(
         "items": items,
         "level": None,
         "error": None,
+        **({"recordQuestions": record_questions} if record_questions is not None else {}),
     }
     size = len(target[0]) + sum(len(image) for _, image in sheets)
     if size > rc3_visual_qa.MAX_INLINE_BYTES:

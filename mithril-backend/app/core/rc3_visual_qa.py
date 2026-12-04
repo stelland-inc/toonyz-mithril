@@ -211,6 +211,7 @@ def keyframe_checklist(
     place_record: dict[str, Any] | None = None,
     structured: bool = False,
     no_expression: set[str] | None = None,
+    record_looks: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]] | None:
     """Questions for a shot's keyframe from the state at the start of the shot, or None.
 
@@ -240,6 +241,11 @@ def keyframe_checklist(
     names who should be there, so its correction can say who to add or that someone must go.
     ``no_expression`` (C-01, PC-12, ``RC4_HIDDEN_FACE_RULES_ENABLED``): characters whose face the source never shows
     are not asked about an expression. None or empty leaves the checklist byte-identical.
+    ``record_looks`` (D-04, S3-316, ``RC4_RECORD_CHECK_QUESTIONS_ENABLED``): entity id → the approved Step 3 look
+    (C-06's ``look_of``). Each character in frame with one, whose look no sourced event changed, is also asked the
+    record's soft questions (``rc4_record_check_questions.items``: hair, the outfit where LOOK prints the costume,
+    marks, a hidden face), and a face the record hides gets no expression question. None or empty leaves the checklist
+    byte-identical.
     """
     from app.prompts.rc3_performance_lexicon import describe
 
@@ -259,7 +265,13 @@ def keyframe_checklist(
                       abilities=abilities, sheet_look=sheet_look, keyframe_fixes=keyframe_fixes, sheet_ids=sheet_ids,
                       background=background, cards=cards, place_card=place_card, face_hidden=face_hidden,
                       place_record=place_record, structured=structured,
-                      **({"no_expression": no_expression} if no_expression else {}))
+                      **({"no_expression": no_expression} if no_expression else {}),
+                      **({"record_looks": record_looks} if record_looks else {}))
+    if record_looks:
+        from app.core import rc4_record_check_questions as record_questions
+
+        # D-04: a face the approved record hides gets no face question, its expression included (as C-01).
+        no_expression = set(no_expression or ()) | record_questions.hidden_ids(record_looks)
     scene = _scene(graph)
     shot = (scene.get("shots") or [])[index]
     states, _ = sg.walk(graph)
@@ -346,6 +358,12 @@ def keyframe_checklist(
                 _item("condition", SOFT, f"Does {who} visibly show this condition: {condition}?", "yes",
                       f"redraw; {who} should visibly show: {condition}")
             )
+        if record_looks and entity_id in record_looks and not c.get("appearance"):
+            # D-04: the approved record's questions, soft (warn-only); the costume exactly where LOOK prints it.
+            items.extend(record_questions.items(
+                entity_id, who, record_looks[entity_id], clip=False, structured=structured,
+                costume=not sg.changes_outfit_from_source(graph, entity_id),
+                face_asked=entity_id in (face_hidden or set())))
     for entity_id, c in state["characters"].items():
         if c["present"] and entity_id not in frame_ids:
             who = name(entity_id)
@@ -423,6 +441,8 @@ def clip_checklist(
     abilities: bool = False,
     sheet_look: bool = False,
     no_expression: set[str] | None = None,
+    record_looks: dict[str, dict[str, Any]] | None = None,
+    structured: bool = False,
 ) -> list[dict[str, Any]] | None:
     """Questions for a shot's clip from the change across the shot, or None.
 
@@ -433,6 +453,11 @@ def clip_checklist(
     should move and nobody else's; with no speaker, no mouth should move.
 
     ``no_expression`` (C-01, PC-12): as in ``keyframe_checklist``, no expression question for these characters.
+
+    ``record_looks`` (D-04, S3-316): as in ``keyframe_checklist``, for each character of the cast still there at the end
+    of the clip, asked throughout the clip; the outfit only where the clip's LOOK prints the costume and the shot does
+    not change it. ``structured`` asks those questions' structured answers (the check's calibration switch); it changes
+    nothing else, and nothing at all without ``record_looks``.
     """
     from app.prompts.rc3_performance_lexicon import describe
 
@@ -445,7 +470,12 @@ def clip_checklist(
         # fails closed until then), never from v1's next-shot state. Unstamped graphs never reach this branch.
         return sg._v2("clip_checklist", direction_doc, shot_id, speaker, timing=timing, conditions=conditions,
                       lasting=lasting, abilities=abilities, sheet_look=sheet_look,
-                      **({"no_expression": no_expression} if no_expression else {}))
+                      **({"no_expression": no_expression} if no_expression else {}),
+                      **({"record_looks": record_looks, "structured": structured} if record_looks else {}))
+    if record_looks:
+        from app.core import rc4_record_check_questions as record_questions
+
+        no_expression = set(no_expression or ()) | record_questions.hidden_ids(record_looks)  # D-04, as the keyframe
     scene = _scene(graph)
     shot = (scene.get("shots") or [])[index]
     states, _ = sg.walk(graph)
@@ -514,6 +544,11 @@ def clip_checklist(
                 _item("posture", SOFT, f"At the end of the clip, is {who} {after['posture']}?", "yes",
                       f"regenerate; {who} ends the shot {after['posture']}")
             )
+        if record_looks and entity_id in record_looks and not (before.get("appearance") or after.get("appearance")):
+            # D-04: the approved record's questions, soft, throughout the clip.
+            items.extend(record_questions.items(
+                entity_id, who, record_looks[entity_id], clip=True, structured=structured, face_asked=False,
+                costume=not sg.changes_outfit_from_source(graph, entity_id) and after["outfit"] == before["outfit"]))
     for opening_id, value in end["openings"].items():
         if start["openings"].get(opening_id) != value:
             what = _clean(name(opening_id))

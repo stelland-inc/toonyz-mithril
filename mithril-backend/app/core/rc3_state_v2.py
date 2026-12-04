@@ -3575,6 +3575,7 @@ def keyframe_checklist_v2(
     place_record: dict[str, Any] | None = None,
     structured: bool = False,
     no_expression: set[str] | None = None,
+    record_looks: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """``rc3_visual_qa.keyframe_checklist`` for a stamped graph (SA-P4 P4-F.b; QFB-1), served as the
     ``keyframe_checklist`` reader only after an explicit ``register_readers()`` call (F.b-2). v1's signature, flags,
@@ -3586,7 +3587,9 @@ def keyframe_checklist_v2(
       with no description, is not asked about;
     - conditions (QFB-5): the typed parts as STAGING prints them (``_condition_text``);
     - the sheet's costume (QFB-8): asked only when LOOK prints it (Q-B2-3b and QF-6), never from staging's claim.
-    A character with no name is still named by its ID in a question, as v1 and STAGING do."""
+    A character with no name is still named by its ID in a question, as v1 and STAGING do.
+    ``record_looks`` (D-04, S3-316) as in v1; the record's outfit, like the sheet's costume, exactly when LOOK prints it
+    (``look_for_shot_v2``'s rule)."""
     import app.core.rc3_visual_qa as vq
     from app.core.rc3_places import place_question_list
     from app.prompts.rc3_performance_lexicon import describe
@@ -3595,6 +3598,11 @@ def keyframe_checklist_v2(
     identity_severity = vq.HARD if strict else vq.SOFT
     described = sg.sheet_descriptions(direction_doc) if sheet_look and sheet_ids else {}
     graph, index, shot, reader = _qa_shot(direction_doc, shot_id, "keyframe_checklist")
+    if record_looks:
+        from app.core import rc4_record_check_questions as record_questions
+
+        # D-04: a face the approved record hides gets no face question, its expression included (as C-01).
+        no_expression = set(no_expression or ()) | record_questions.hidden_ids(record_looks)
     scene, geo = sg._scene(graph), reader["geo"]
     openings = sg._openings(scene)
     state = walk_v2(graph)[0][index]
@@ -3675,6 +3683,14 @@ def keyframe_checklist_v2(
             condition = vq._clean(condition)
             items.append(vq._item("condition", vq.SOFT, f"Does {who} visibly show this condition: {condition}?", "yes",
                                   f"redraw; {who} should visibly show: {condition}"))
+        if record_looks and entity_id in record_looks and not c.get("appearance"):
+            # D-04: the approved record's soft questions; the outfit exactly where LOOK prints the costume (Q-B2-3b, QF-6).
+            if changed is None:
+                changed = _outfits_changed_in_scene(graph, reader)
+            items.extend(record_questions.items(
+                entity_id, who, record_looks[entity_id], clip=False, structured=structured,
+                costume=entity_id not in changed and not _first_frame_outfit_changed(c),
+                face_asked=entity_id in (face_hidden or set())))
     for entity_id, c in state["characters"].items():
         if c["present"] and entity_id not in frame_ids:
             who = name(entity_id)
@@ -3743,6 +3759,8 @@ def clip_checklist_v2(
     abilities: bool = False,
     sheet_look: bool = False,
     no_expression: set[str] | None = None,
+    record_looks: dict[str, dict[str, Any]] | None = None,
+    structured: bool = False,
 ) -> list[dict[str, Any]]:
     """``rc3_visual_qa.clip_checklist`` for a stamped graph (SA-P4 P4-F.b; QFB-1), served as the ``clip_checklist``
     reader only after an explicit ``register_readers()`` call (F.b-2). v1's signature, flags, building blocks and
@@ -3759,11 +3777,18 @@ def clip_checklist_v2(
     - doors (QFB-3): named by ``_door_name``; a change of holder asks "is {name} holding {door} open?";
     - timing (QFB-7): only the Foley events the walk applied in the shot (never the cut-time head, never a rejected or
       unanswered one), in STAGING's ID-safe wording; an event whose sentence would need an ID is not asked; the event
-      key keeps the staged index (``{shot}#{index}``), as the sound and vocal plans key it."""
+      key keeps the staged index (``{shot}#{index}``), as the sound and vocal plans key it.
+    ``record_looks`` and ``structured`` (D-04, S3-316) as in v1; the record's outfit where the clip's LOOK prints the
+    costume (``look_for_shot_v2``'s first-frame rule) and the shot does not change it."""
     import app.core.rc3_visual_qa as vq
     from app.prompts.rc3_performance_lexicon import describe
 
     graph, index, shot, reader = _qa_shot(direction_doc, shot_id, "clip_checklist")
+    changed: set[str] | None = None
+    if record_looks:
+        from app.core import rc4_record_check_questions as record_questions
+
+        no_expression = set(no_expression or ()) | record_questions.hidden_ids(record_looks)  # D-04, as the keyframe
     scene, geo = sg._scene(graph), reader["geo"]
     openings = sg._openings(scene)
     start = walk_v2(graph)[0][index]
@@ -3836,6 +3861,14 @@ def clip_checklist_v2(
         if after["posture"] != before["posture"]:  # D6: the posture, never the movement
             items.append(vq._item("posture", vq.SOFT, f"At the end of the clip, is {who} {after['posture']}?", "yes",
                                   f"regenerate; {who} ends the shot {after['posture']}"))
+        if record_looks and entity_id in record_looks and not (before.get("appearance") or after.get("appearance")):
+            # D-04: the approved record's soft questions, throughout the clip.
+            if changed is None:
+                changed = _outfits_changed_in_scene(graph, reader)
+            items.extend(record_questions.items(
+                entity_id, who, record_looks[entity_id], clip=True, structured=structured, face_asked=False,
+                costume=(entity_id not in changed and not _first_frame_outfit_changed(before)
+                         and after["outfit"] == before["outfit"])))
     for opening_id, value in end["openings"].items():  # QFB-3
         door = _door_name(opening_id, openings, geo)
         if not door:

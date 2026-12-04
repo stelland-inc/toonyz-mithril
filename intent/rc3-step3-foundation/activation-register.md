@@ -2685,3 +2685,30 @@ the owner's paid staging check, stays):
 | AC-SC2C-3 | The owner decides whether an open presence check (`repairs.presence.status: review`) blocks approval; today it is advice only |
 | AC-SC2C-4 | The owner accepts the cost: at most one extra staging repair call for a scene nothing else sent to repair (measured on QA-S1: 3 of 17 stored replies, ≈ $0.06 to $0.15 each at P1/V3 prices) |
 | AC-SC2C-5 | (Also SC2C-R-L9: the event identity includes `target`, `to` and conditions, so a reaction to an event the engine corrects can only be emptied; look at it with the rest of this row.) The witness rule's stand-in for "high-salience" (two or more people act in the shot, from the script's action and reaction beats) is looked at on a real episode that P6 clears, or the owner accepts it as is; a threat spoken in dialogue alone is not covered. It includes false positives on a crowded scene (review SC2C-R-M1): since the fix pass a witness is required only when the first reply framed them in a neighbouring shot, and at most two per shot. Since the spot-check (SC2C-R-M3): a person trimmed from several shots in a row is flagged only at the first of them, so one repair restores one shot; look at it with the rest of this row |
+
+## D-04: check questions from approved records (`rc4_record_check_questions_enabled`)
+
+D-04 (S3-316, M10; branch `work/d04-record-check-questions`, from `6222fadb8`) is built warn-only behind
+`rc4_record_check_questions_enabled`, **off in every environment and in no profile**, on coordinator decision CD-72
+(2026-12-04, under the owner's full-autonomy mandate: M10's build checkpoint taken for S3-316 only; PV-5 and switching
+on stay with the owner). With the visual check, the scene graph and the sheet look on, the keyframe and clip checks also
+ask, soft, about each character's approved Step 3 look (C-06's, read only through C-07's gated package reader): the
+approved hair, the outfit where LOOK prints the costume, the marks (never for a hidden face), and that a face the record
+hides is hidden; such a face gets no face or expression question. Off, every check is byte-identical
+(`tests/test_rc4_d04_record_questions_off_baseline.py`, recorded on the base first). Stream D's register,
+`intent/rc3-step3-foundation/quality-register.md`, holds the row and its conditions AQ-1 to AQ-6.
+
+| Status | D-04 |
+|---|---|
+| Implementation complete | On the branch, not on `integration/rc4-redesign` |
+| Free validation complete | Step-end checks only (policy v1): targeted tests at seed 0, the off-baseline, the switch matrix, diff-scoped mutation under the lock. No D3 gate (the coordinator gates the merge batch) |
+| Independently reviewed | Not yet |
+| Awaiting user decision | Question B (AQ-4) |
+| Awaiting paid validation | PV-5 (AQ-1) |
+
+Activation conditions, each to be met before `rc4_record_check_questions_enabled` is turned on anywhere: **PV-5** paid
+validation on its own run card (AQ-1); **D-07 calibration** of each record kind, at least 50 PD labels per kind and
+κ ≥ 0.6 under the D-03 stamp, before any record kind may do more than warn (AQ-2); the Step 3 records switch and its
+own conditions (the A-09 rules deployed, G-5, SA-4, the project opted in; AQ-3); Question B confirmed, since the
+questions carry English record text to a model (AQ-4); approver-rule condition 4 (AQ-5); the per-check cost checked
+once (AQ-6).
