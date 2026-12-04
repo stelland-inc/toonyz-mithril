@@ -102,6 +102,13 @@ must pass unchanged throughout; it pins behaviour the goldens don't.
    Done when: goldens are written for all nine on today's handler and the test passes; changing one field name in
    the handler fails it, naming the field.
 
+   As built (2026-12-04): goldens are written with `RC3_UPDATE_GOLDENS=1` (an environment variable, not a pytest
+   flag). Eleven scenarios, all derived in code from the one narin fixture: the nine above plus `switches_on` and
+   `previous_state`. The narin sandbox run had most script switches off, so without those two a broken speech load,
+   source check, adaptation rule, span tagging, source binding or previous state passed every test. Goldens also hold
+   the 01 and 02 payloads, and `test_fixture_reproduces_the_recorded_requests` checks that the `ready` replay sends
+   exactly what the sandbox run sent.
+
 ### Week 7: the refactor
 
 5. **Split `call_stage`** (F5, S5). In `rc3_calls.py`:

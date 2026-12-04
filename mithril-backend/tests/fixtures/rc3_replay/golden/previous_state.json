@@ -1,0 +1,940 @@
+{
+  "result": {
+    "job_id": "job-1",
+    "status": "completed",
+    "run_status": "ready",
+    "check_errors": []
+  },
+  "run_writes": [
+    {
+      "model": {
+        "provider": "gemini",
+        "model": "gemini-2.5-pro"
+      },
+      "source.s3Key": "rc3/proj-1/job-1/source.txt",
+      "source.paragraphCount": 8,
+      "source.paragraphSplit": "blank",
+      "source.glossaryDigest": "ef3f8ea1ce66b5a882c0e7e47349651859b5351c3807703cac9fa95b585706f3",
+      "sourceItemRefs": {
+        "P0004": [
+          "I_NARIN_CELLPHONE"
+        ],
+        "P0007": [
+          "I_NARIN_CELLPHONE"
+        ]
+      }
+    },
+    {
+      "previousStateFrom": "proj-0"
+    },
+    {
+      "calls": [
+        {
+          "stage": "rc3_story_understanding",
+          "s3Key": "rc3/proj-1/job-1/01_story_understanding.json",
+          "promptVersion": "v8",
+          "usage": {
+            "inputTokens": 10,
+            "outputTokens": 20,
+            "thinkingTokens": 0,
+            "totalTokens": 30
+          },
+          "latencyMs": 0,
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "storyPack": {
+        "entities": [
+          {
+            "display_name": "어린 나린",
+            "entity_id": "C_NARIN_CHILD",
+            "facts": "8세 시절의 나린으로, 엉망진창이 된 레이스 원피스를 입고 어린 소년과 마주 보며 웃고 스스럼없이 결혼을 약속함.",
+            "source_refs": [
+              "P0004"
+            ]
+          },
+          {
+            "display_name": "나린",
+            "entity_id": "C_NARIN_PRESENT",
+            "facts": "대학생이자 무사안일주의와 '되면 한다'를 좌우명으로 삼는 인물로, 1년 동안 결석·지각이 없는 성실한 태도를 유지함. 아버지가 원인불명의 사고로 사망한 과거가 있으며, 어린 시절의 약속이 나오는 자각몽을 반복해서 관찰자 시점으로 꾸어옴. 문 앞에서 마주친 남자가 꿈속 대사를 반복하며 청혼하자 그를 위험한 이상자로 판단해 문을 잠그고 112에 신고함.",
+            "source_refs": [
+              "P0004",
+              "P0006",
+              "P0007"
+            ]
+          },
+          {
+            "display_name": "어린 미스터리 소년",
+            "entity_id": "C_MYSTERIOUS_BOY_CHILD",
+            "facts": "대여섯 살로 추정되는 남자아이로 나린을 세상에서 제일 좋아한다고 말하며 커서 결혼하자고 새끼손가락을 걺. 나린이 스무 살이 되면 자격을 갖추어 가장 먼저 데리러 오겠다는 약속을 남기고 사라짐. 꿈속에서 역광 효과로 인해 얼굴이 전혀 보이지 않음.",
+            "source_refs": [
+              "P0004"
+            ]
+          },
+          {
+            "display_name": "미스터리한 남자",
+            "entity_id": "C_MYSTERIOUS_MAN_PRESENT",
+            "facts": "은발에 가까운 회색 머리칼과 흑주 같은 칠흑의 눈동자, 훤칠한 키와 넓은 어깨를 지닌 미남. 나린의 5평 원룸 문 앞을 찾아와 약속대로 신부로 맞으러 왔다고 청혼하며 나린을 끌어안음. '자격'을 만드느라 시간이 걸렸다는 발언을 함.",
+            "source_refs": [
+              "P0006",
+              "P0007"
+            ]
+          },
+          {
+            "display_name": "나린의 핸드폰",
+            "entity_id": "I_NARIN_CELLPHONE",
+            "facts": "맹렬한 알람으로 꿈에서 깬 나린이 손에 쥐었던 휴대전화이자, 문 앞 괴한의 청혼 소동 후 112 신고에 사용한 도구.",
+            "source_refs": [
+              "P0004",
+              "P0007"
+            ]
+          }
+        ],
+        "events": [
+          {
+            "cause": "사방신인 청룡, 백호, 주작, 현무의 힘이 비등해 우위를 다투는 싸움이 잦아져 천지만물이 피폐해짐.",
+            "event_id": "EV0001",
+            "knowledge_state": "설화이자 전제 설정으로 독자에게 전달되는 정보이며, 현재 시점의 나린은 이 전설과 자신의 직접적 연관성을 인지하지 못함.",
+            "result": "상제가 100년에 한 번씩 '사방신의 수호자'를 탄생시켜, 그 수호자를 차지하는 가문이 우두머리가 되도록 정함.",
+            "source_refs": [
+              "P0002"
+            ]
+          },
+          {
+            "cause": "어린 시절의 소년이 나린에게 제일 좋다고 고백하며 결혼을 약속하고 새끼손가락을 걺.",
+            "event_id": "EV0002",
+            "knowledge_state": "현재의 나린은 이 장면을 자각몽 속 관객 입장에서 관찰함. 이전 꿈에서는 결혼 약속까지만 반복되었으나, 이번에는 '스무 살'과 '자격'을 언급하며 데리러 가겠다는 후속 내용이 처음으로 나타남. 어린 시절 실제 이런 일이 있었는지는 나린의 기억에 없음.",
+            "result": "소년이 스무 살이 되면 찾아오겠다고, 자격을 갖추면 가장 먼저 데리러 가겠다고 약속한 뒤 신기루처럼 사라짐.",
+            "source_refs": [
+              "P0004"
+            ]
+          },
+          {
+            "cause": "꿈속에서 사라지는 소년을 잡으려다 알람 소리에 잠에서 깸.",
+            "event_id": "EV0003",
+            "knowledge_state": "나린은 꿈속 장면이 그저 이상한 꿈일 뿐이며 자신의 일상(지각 방지)이 더 중요하다고 인식함.",
+            "result": "나린이 5평 원룸 침대에서 허공에 손을 뻗은 채 깨어나 1교시 수업에 늦지 않기 위해 서둘러 등교 준비를 마침.",
+            "source_refs": [
+              "P0004"
+            ]
+          },
+          {
+            "cause": "나린이 등교를 위해 원룸 현관문을 열고 나섰다가 문 앞에 서 있던 키 큰 미남의 가슴팍에 부딪힘.",
+            "event_id": "EV0004",
+            "knowledge_state": "남자는 나린과의 과거 약속을 기억하고 자격을 갖춰 찾아왔음을 확신함. 반면 나린은 초면인 절세미남의 돌발적 행동과 청혼에 큰 충격과 혼란을 느낌.",
+            "result": "남자가 '약속대로 돌아왔어. 널 내 신부로 맞으려고', '보고 싶었어. ‘자격’을 만드느라 생각보다 시간이 좀 걸렸지만... 그래도 이렇게 찾아왔으니까!'라며 나린을 끌어안고 청혼함.",
+            "source_refs": [
+              "P0006"
+            ]
+          },
+          {
+            "cause": "남자의 청혼 대사가 아침 꿈에서 들었던 '자격'이라는 말과 겹치며 꿈속 소년이 아닐까 하는 가설이 떠올랐으나, 나린의 기억에는 그런 미남과 만난 기억이 전혀 없음.",
+            "event_id": "EV0005",
+            "knowledge_state": "나린은 예지몽 가능성을 의심하면서도 기억 부재를 근거로 면식 관계를 부정하고 남자를 주거침입성 이상자로 취급함. 문밖 남자의 정체와 진짜 사정은 여전히 미상임.",
+            "result": "나린은 남자를 정상적인 사람이 아니라고 단정하고 신속히 집 안으로 들어와 문을 닫고 걸쇠를 건 뒤, 학교 지각 위기에 처하자 휴대전화로 112에 신고함.",
+            "source_refs": [
+              "P0006",
+              "P0007"
+            ]
+          }
+        ],
+        "locations": [
+          {
+            "facts": "푸른 하늘과 눈부신 5월의 햇살이 쏟아지는 꿈속 야외 공간으로, 어린 나린과 소년이 결혼을 약속하고 대화를 나누는 배경.",
+            "location_id": "L_NEW_DREAM_OUTDOORS",
+            "source_refs": [
+              "P0004"
+            ]
+          },
+          {
+            "facts": "나린이 거주하는 5평 크기의 좁은 원룸 내부 및 현관문 앞 복도 공간. 현관문을 열자마자 서 있던 정체불명의 남자와 부딪치고, 나린이 황급히 문을 닫고 걸쇠를 건 뒤 112에 신고하는 사건이 발생함.",
+            "location_id": "L_NARIN_ONEROOM",
+            "source_refs": [
+              "P0004",
+              "P0006",
+              "P0007"
+            ]
+          }
+        ],
+        "unknowns": [
+          "꿈속에 등장한 어린 소년이자 문 앞을 찾아온 회색 머리 남자의 본명과 실제 정체, 그리고 사방신 가문과의 연관성",
+          "남자가 언급한 '자격'의 구체적 의미와 획득 과정",
+          "나린이 어린 시절의 약속이나 남자를 기억하지 못하는 원인과 나린 아버지의 불명 사고사 사이의 연관성",
+          "나린이 '사방신의 수호자' 본인인지 여부"
+        ]
+      },
+      "storyIssues": []
+    },
+    {
+      "calls": [
+        {
+          "stage": "rc3_story_understanding",
+          "s3Key": "rc3/proj-1/job-1/01_story_understanding.json",
+          "promptVersion": "v8",
+          "usage": {
+            "inputTokens": 10,
+            "outputTokens": 20,
+            "thinkingTokens": 0,
+            "totalTokens": 30
+          },
+          "latencyMs": 0,
+          "status": "ok"
+        },
+        {
+          "stage": "rc3_adaptation_script",
+          "s3Key": "rc3/proj-1/job-1/02_adaptation_script.json",
+          "promptVersion": "v8",
+          "usage": {
+            "inputTokens": 10,
+            "outputTokens": 20,
+            "thinkingTokens": 0,
+            "totalTokens": 30
+          },
+          "latencyMs": 0,
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "sceneText": [],
+      "status": "ready",
+      "script": {
+        "adaptation_changes": [
+          {
+            "operation": "omit",
+            "reason": "사방신 신화에 대한 배경 서술은 트레일러의 긴장감과 나린 중심의 현장감 넘치는 사건 전개를 위해 본 영상에서 제외함.",
+            "source_refs": [
+              "P0002"
+            ]
+          },
+          {
+            "operation": "compress",
+            "reason": "나린의 꿈속 관찰 내적 독백과 무사안일주의 성격 묘사를 시각적 표정과 반응 행동으로 압축함.",
+            "source_refs": [
+              "P0004"
+            ]
+          },
+          {
+            "operation": "merge",
+            "reason": "문 앞 남자의 청혼 발화 두 대목을 포옹 행동과 연계하여 긴밀하게 전달되도록 묶음.",
+            "source_refs": [
+              "P0006"
+            ]
+          },
+          {
+            "operation": "visualize",
+            "reason": "나린이 남자를 이상자로 단정하고 예지몽을 의심하는 복잡한 내면 추론을 민첩하게 문을 닫아걸고 112를 누르는 신속한 행동으로 시각화함.",
+            "source_refs": [
+              "P0007"
+            ]
+          }
+        ],
+        "scenes": [
+          {
+            "beats": [
+              {
+                "actor_refs": [
+                  "C_NARIN_CHILD",
+                  "C_MYSTERIOUS_BOY_CHILD"
+                ],
+                "beat_id": "B001",
+                "delivery": "visual",
+                "event_refs": [
+                  "EV0002"
+                ],
+                "kind": "action",
+                "source_refs": [
+                  "P0004"
+                ],
+                "text": "엉망이 된 원피스를 입은 어린 나린과 얼굴이 눈부신 역광에 가려진 소년이 마주 보고 환하게 웃으며 새끼손가락을 건다."
+              },
+              {
+                "actor_refs": [
+                  "C_MYSTERIOUS_BOY_CHILD"
+                ],
+                "beat_id": "B002",
+                "delivery": "spoken",
+                "event_refs": [
+                  "EV0002"
+                ],
+                "kind": "dialogue",
+                "source_refs": [
+                  "P0004"
+                ],
+                "text": "그럼 이담에 커서 나랑 결혼하는 거다? 알았지? 약속해! 꼭이다? 꼭!"
+              },
+              {
+                "actor_refs": [
+                  "C_NARIN_PRESENT"
+                ],
+                "beat_id": "B003",
+                "delivery": "visual",
+                "event_refs": [
+                  "EV0002"
+                ],
+                "kind": "reaction",
+                "source_refs": [
+                  "P0004"
+                ],
+                "text": "관찰자 시점으로 아이들을 지켜보던 나린이 평소와 달리 이어지는 새로운 전개에 두 눈을 크게 치켜뜨며 놀란다."
+              },
+              {
+                "actor_refs": [
+                  "C_MYSTERIOUS_BOY_CHILD"
+                ],
+                "beat_id": "B004",
+                "delivery": "spoken",
+                "event_refs": [
+                  "EV0002"
+                ],
+                "kind": "dialogue",
+                "source_refs": [
+                  "P0004"
+                ],
+                "text": "네가 스무 살이 되면 찾아갈게. 내가 자격을 갖추면, 널 제일 먼저 데리러 갈게."
+              },
+              {
+                "actor_refs": [
+                  "C_NARIN_PRESENT",
+                  "C_MYSTERIOUS_BOY_CHILD"
+                ],
+                "beat_id": "B005",
+                "delivery": "visual",
+                "event_refs": [
+                  "EV0002",
+                  "EV0003"
+                ],
+                "kind": "action",
+                "source_refs": [
+                  "P0004"
+                ],
+                "text": "말을 마친 소년이 신기루처럼 아스라이 흩어지자, 나린이 잡으려는 듯 다급하게 허공으로 손을 뻗는다."
+              }
+            ],
+            "estimated_duration_sec": 18,
+            "location_ref": "L_NEW_DREAM_OUTDOORS",
+            "purpose": "어린 시절의 나린과 소년이 결혼을 약속하고, 관찰자 시점의 현재 나린이 처음 보는 후속 대사를 듣는다.",
+            "scene_id": "SCENE_01",
+            "time_context": "푸른 하늘과 눈부신 햇살이 쏟아지는 5월의 꿈속"
+          },
+          {
+            "beats": [
+              {
+                "actor_refs": [
+                  "C_NARIN_PRESENT",
+                  "I_NARIN_CELLPHONE"
+                ],
+                "beat_id": "B006",
+                "delivery": "visual",
+                "event_refs": [
+                  "EV0003"
+                ],
+                "kind": "action",
+                "source_refs": [
+                  "P0004"
+                ],
+                "text": "침대에서 허공에 손을 뻗은 채 눈을 뜬 나린이 맹렬하게 울리는 휴대전화 알람을 끄고 침대에서 튕기듯 일어난다."
+              },
+              {
+                "actor_refs": [
+                  "C_NARIN_PRESENT"
+                ],
+                "beat_id": "B007",
+                "delivery": "visual",
+                "event_refs": [
+                  "EV0003"
+                ],
+                "kind": "action",
+                "source_refs": [
+                  "P0004",
+                  "P0006"
+                ],
+                "text": "나린이 1교시 수업 지각을 피하기 위해 빛의 속도로 등교 채비를 마치고 신발을 꿴다."
+              }
+            ],
+            "estimated_duration_sec": 7,
+            "location_ref": "L_NARIN_ONEROOM",
+            "purpose": "맹렬한 알람에 잠에서 깬 나린이 꿈을 뒤로하고 지각하지 않기 위해 황급히 준비를 마친다.",
+            "scene_id": "SCENE_02",
+            "time_context": "아침 등교 준비 시간"
+          },
+          {
+            "beats": [
+              {
+                "actor_refs": [
+                  "C_NARIN_PRESENT",
+                  "C_MYSTERIOUS_MAN_PRESENT"
+                ],
+                "beat_id": "B008",
+                "delivery": "visual",
+                "event_refs": [
+                  "EV0004"
+                ],
+                "kind": "action",
+                "source_refs": [
+                  "P0006"
+                ],
+                "text": "나린이 현관문을 벌컥 열고 발을 내딛다 문 앞에 서 있던 키 큰 미남의 단단한 가슴팍에 쿵 부딪힌다."
+              },
+              {
+                "actor_refs": [
+                  "C_NARIN_PRESENT",
+                  "C_MYSTERIOUS_MAN_PRESENT"
+                ],
+                "beat_id": "B009",
+                "delivery": "visual",
+                "event_refs": [
+                  "EV0004"
+                ],
+                "kind": "reaction",
+                "source_refs": [
+                  "P0006"
+                ],
+                "text": "회색 머리칼과 흑주 같은 눈동자를 지닌 남자의 압도적인 미모를 올려다보며 나린이 넋을 잃고 숨을 삼킨다."
+              },
+              {
+                "actor_refs": [
+                  "C_MYSTERIOUS_MAN_PRESENT"
+                ],
+                "beat_id": "B010",
+                "delivery": "spoken",
+                "event_refs": [
+                  "EV0004"
+                ],
+                "kind": "dialogue",
+                "source_refs": [
+                  "P0006"
+                ],
+                "text": "약속대로 돌아왔어. 널 내 신부로 맞으려고."
+              },
+              {
+                "actor_refs": [
+                  "C_NARIN_PRESENT"
+                ],
+                "beat_id": "B011",
+                "delivery": "spoken",
+                "event_refs": [
+                  "EV0004"
+                ],
+                "kind": "dialogue",
+                "source_refs": [
+                  "P0006"
+                ],
+                "text": "응? 자, 잠깐만...! 지금, 뭐라고...?"
+              },
+              {
+                "actor_refs": [
+                  "C_MYSTERIOUS_MAN_PRESENT",
+                  "C_NARIN_PRESENT"
+                ],
+                "beat_id": "B012",
+                "delivery": "visual",
+                "event_refs": [
+                  "EV0004"
+                ],
+                "kind": "action",
+                "source_refs": [
+                  "P0006"
+                ],
+                "text": "남자가 나린을 덥석 끌어안으며 다정하게 속삭인다."
+              },
+              {
+                "actor_refs": [
+                  "C_MYSTERIOUS_MAN_PRESENT"
+                ],
+                "beat_id": "B013",
+                "delivery": "spoken",
+                "event_refs": [
+                  "EV0004"
+                ],
+                "kind": "dialogue",
+                "source_refs": [
+                  "P0006"
+                ],
+                "text": "보고 싶었어. ‘자격’을 만드느라 생각보다 시간이 좀 걸렸지만... 그래도 이렇게 찾아왔으니까! 그러니까 우리 이제 결혼하자."
+              },
+              {
+                "actor_refs": [
+                  "C_NARIN_PRESENT",
+                  "C_MYSTERIOUS_MAN_PRESENT"
+                ],
+                "beat_id": "B014",
+                "delivery": "visual",
+                "event_refs": [
+                  "EV0005"
+                ],
+                "kind": "action",
+                "source_refs": [
+                  "P0006",
+                  "P0007"
+                ],
+                "text": "꿈에서 들었던 '자격'이라는 단어에 굳어 있던 나린이 정신을 차리고 남자를 힘껏 밀쳐낸다."
+              },
+              {
+                "actor_refs": [
+                  "C_NARIN_PRESENT"
+                ],
+                "beat_id": "B015",
+                "delivery": "visual",
+                "event_refs": [
+                  "EV0005"
+                ],
+                "kind": "action",
+                "source_refs": [
+                  "P0007"
+                ],
+                "text": "나린이 번개처럼 집 안으로 물러서며 현관문을 쾅 닫고 걸쇠까지 야무지게 걸어 잠근다."
+              },
+              {
+                "actor_refs": [
+                  "C_NARIN_PRESENT"
+                ],
+                "beat_id": "B016",
+                "delivery": "spoken",
+                "event_refs": [
+                  "EV0005"
+                ],
+                "kind": "dialogue",
+                "source_refs": [
+                  "P0007"
+                ],
+                "text": "아이씨. 나 학교 가야되는데 이게 왠 봉변이야?!"
+              },
+              {
+                "actor_refs": [
+                  "C_NARIN_PRESENT",
+                  "I_NARIN_CELLPHONE"
+                ],
+                "beat_id": "B017",
+                "delivery": "visual",
+                "event_refs": [
+                  "EV0005"
+                ],
+                "kind": "action",
+                "source_refs": [
+                  "P0007"
+                ],
+                "text": "나린이 두근거리는 가슴을 진정시키며 휴대전화를 들어 침착하게 112를 누른다."
+              }
+            ],
+            "estimated_duration_sec": 35,
+            "location_ref": "L_NARIN_ONEROOM",
+            "purpose": "문 앞을 가로막은 정체불명의 미남이 꿈속 대사를 읊으며 청혼하자, 위협을 느낀 나린이 문을 걸어 잠그고 경찰에 신고한다.",
+            "scene_id": "SCENE_03",
+            "time_context": "아침 등교 직전 현관 앞"
+          }
+        ]
+      },
+      "scriptIssues": [],
+      "checkErrors": [],
+      "checkErrorRefs": {},
+      "views": {
+        "story": "엉망이 된 원피스를 입은 어린 나린과 얼굴이 눈부신 역광에 가려진 소년이 마주 보고 환하게 웃으며 새끼손가락을 건다. 어린 미스터리 소년: “그럼 이담에 커서 나랑 결혼하는 거다? 알았지? 약속해! 꼭이다? 꼭!” 관찰자 시점으로 아이들을 지켜보던 나린이 평소와 달리 이어지는 새로운 전개에 두 눈을 크게 치켜뜨며 놀란다. 어린 미스터리 소년: “네가 스무 살이 되면 찾아갈게. 내가 자격을 갖추면, 널 제일 먼저 데리러 갈게.” 말을 마친 소년이 신기루처럼 아스라이 흩어지자, 나린이 잡으려는 듯 다급하게 허공으로 손을 뻗는다.\n\n침대에서 허공에 손을 뻗은 채 눈을 뜬 나린이 맹렬하게 울리는 휴대전화 알람을 끄고 침대에서 튕기듯 일어난다. 나린이 1교시 수업 지각을 피하기 위해 빛의 속도로 등교 채비를 마치고 신발을 꿴다.\n\n나린이 현관문을 벌컥 열고 발을 내딛다 문 앞에 서 있던 키 큰 미남의 단단한 가슴팍에 쿵 부딪힌다. 회색 머리칼과 흑주 같은 눈동자를 지닌 남자의 압도적인 미모를 올려다보며 나린이 넋을 잃고 숨을 삼킨다. 미스터리한 남자: “약속대로 돌아왔어. 널 내 신부로 맞으려고.” 나린: “응? 자, 잠깐만...! 지금, 뭐라고...?” 남자가 나린을 덥석 끌어안으며 다정하게 속삭인다. 미스터리한 남자: “보고 싶었어. ‘자격’을 만드느라 생각보다 시간이 좀 걸렸지만... 그래도 이렇게 찾아왔으니까! 그러니까 우리 이제 결혼하자.” 꿈에서 들었던 '자격'이라는 단어에 굳어 있던 나린이 정신을 차리고 남자를 힘껏 밀쳐낸다. 나린이 번개처럼 집 안으로 물러서며 현관문을 쾅 닫고 걸쇠까지 야무지게 걸어 잠근다. 나린: “아이씨. 나 학교 가야되는데 이게 왠 봉변이야?!” 나린이 두근거리는 가슴을 진정시키며 휴대전화를 들어 침착하게 112를 누른다.",
+        "screenplay": "SCENE_01 | L_NEW_DREAM_OUTDOORS | 푸른 하늘과 눈부신 햇살이 쏟아지는 5월의 꿈속\nB001 action 어린 나린,어린 미스터리 소년: 엉망이 된 원피스를 입은 어린 나린과 얼굴이 눈부신 역광에 가려진 소년이 마주 보고 환하게 웃으며 새끼손가락을 건다.\nB002 dialogue 어린 미스터리 소년: 그럼 이담에 커서 나랑 결혼하는 거다? 알았지? 약속해! 꼭이다? 꼭!\nB003 reaction 나린: 관찰자 시점으로 아이들을 지켜보던 나린이 평소와 달리 이어지는 새로운 전개에 두 눈을 크게 치켜뜨며 놀란다.\nB004 dialogue 어린 미스터리 소년: 네가 스무 살이 되면 찾아갈게. 내가 자격을 갖추면, 널 제일 먼저 데리러 갈게.\nB005 action 나린,어린 미스터리 소년: 말을 마친 소년이 신기루처럼 아스라이 흩어지자, 나린이 잡으려는 듯 다급하게 허공으로 손을 뻗는다.\n\nSCENE_02 | L_NARIN_ONEROOM | 아침 등교 준비 시간\nB006 action 나린,나린의 핸드폰: 침대에서 허공에 손을 뻗은 채 눈을 뜬 나린이 맹렬하게 울리는 휴대전화 알람을 끄고 침대에서 튕기듯 일어난다.\nB007 action 나린: 나린이 1교시 수업 지각을 피하기 위해 빛의 속도로 등교 채비를 마치고 신발을 꿴다.\n\nSCENE_03 | L_NARIN_ONEROOM | 아침 등교 직전 현관 앞\nB008 action 나린,미스터리한 남자: 나린이 현관문을 벌컥 열고 발을 내딛다 문 앞에 서 있던 키 큰 미남의 단단한 가슴팍에 쿵 부딪힌다.\nB009 reaction 나린,미스터리한 남자: 회색 머리칼과 흑주 같은 눈동자를 지닌 남자의 압도적인 미모를 올려다보며 나린이 넋을 잃고 숨을 삼킨다.\nB010 dialogue 미스터리한 남자: 약속대로 돌아왔어. 널 내 신부로 맞으려고.\nB011 dialogue 나린: 응? 자, 잠깐만...! 지금, 뭐라고...?\nB012 action 미스터리한 남자,나린: 남자가 나린을 덥석 끌어안으며 다정하게 속삭인다.\nB013 dialogue 미스터리한 남자: 보고 싶었어. ‘자격’을 만드느라 생각보다 시간이 좀 걸렸지만... 그래도 이렇게 찾아왔으니까! 그러니까 우리 이제 결혼하자.\nB014 action 나린,미스터리한 남자: 꿈에서 들었던 '자격'이라는 단어에 굳어 있던 나린이 정신을 차리고 남자를 힘껏 밀쳐낸다.\nB015 action 나린: 나린이 번개처럼 집 안으로 물러서며 현관문을 쾅 닫고 걸쇠까지 야무지게 걸어 잠근다.\nB016 dialogue 나린: 아이씨. 나 학교 가야되는데 이게 왠 봉변이야?!\nB017 action 나린,나린의 핸드폰: 나린이 두근거리는 가슴을 진정시키며 휴대전화를 들어 침착하게 112를 누른다.",
+        "scriptDigest": "590ce4555991037ea559cf65b8e6d531c85540a9eb6edbafbac78f021ff2b80d"
+      },
+      "unnamedSpeakerRepairs": []
+    }
+  ],
+  "job_events": [
+    {
+      "job_status": "generating"
+    },
+    {
+      "job_status": "completed"
+    }
+  ],
+  "credit_rows": [
+    {
+      "job_type": "rc3_script",
+      "provider_id": "gemini_text",
+      "cost_usd": 0.0002125
+    },
+    {
+      "job_type": "rc3_script",
+      "provider_id": "gemini_text",
+      "cost_usd": 0.0002125
+    }
+  ],
+  "uploads": [
+    "rc3/proj-1/job-1/01_story_understanding.json",
+    "rc3/proj-1/job-1/02_adaptation_script.json"
+  ],
+  "semantic_review_started": [
+    "590ce4555991037ea559cf65b8e6d531c85540a9eb6edbafbac78f021ff2b80d"
+  ],
+  "provider_calls": 2,
+  "requests": [
+    {
+      "brief": {
+        "allow_upscale": false,
+        "allow_voiceover": false,
+        "allowed_test_preset_ids": [],
+        "audio_mode": "external",
+        "dialogue_language": "ko",
+        "execution_route": "single_shot_first_frame",
+        "fps": 24,
+        "limits": {
+          "budget": null,
+          "max_retries": 1
+        },
+        "package_version": "RC3",
+        "preset_mode": "off",
+        "provider_profile": {
+          "audio_modes": [],
+          "evidence_ref": null,
+          "model_id": null,
+          "reference_limit": null,
+          "request_durations_sec": [],
+          "resolutions": [],
+          "verified": false
+        },
+        "purpose": "trailer",
+        "resolution": "720p",
+        "style": "2D 한국 웹툰풍",
+        "target_duration_sec": 60,
+        "text_policy": {
+          "overlays": [],
+          "scene_text": []
+        }
+      },
+      "source_bundle": {
+        "paragraphs": [
+          {
+            "id": "P0001",
+            "text": "사방신의 수호자 1화\n1. 데리러왔어"
+          },
+          {
+            "id": "P0002",
+            "text": "“태초에 4방을 수호하는 방위신이 있어 태평성대를 이루도록 도와주었으니... \n동방에 청룡, 서방에 백호, 남방에 주작, 그리고 북방에 현무가 자리했다. \n허나 그들의 힘이 비등하여 우위를 다투는 싸움이 빈번하자 천지만물이 피폐해지기 시작했다. 급기야 이를 보다 못한 상제가 백년에 한 번씩 ‘사방신의 수호자’를 탄생시키기에 이르고, 그 수호자를 차지하는 가문이 사방신의 우두머리가 될 것이라는 말을 남기는데...“"
+          },
+          {
+            "id": "P0003",
+            "text": "*"
+          },
+          {
+            "id": "P0004",
+            "text": "“정말? 정말 내가 제일 좋아? 형보다도?”\n“응. 오빠보다 네가 더 좋아”\n푸르른 하늘에서 쏟아져 내린 햇살이 보석처럼 부서지며 빛나던 싱그러운 5월의 어느 날. 형 보다도 제가 더 좋다는 8살 꼬맹이의 한마디에, 세상을 다 가진 듯 행복한 얼굴을 해보이는 C_MYSTERIOUS_BOY_CHILD의 미소가 참으로 눈부시다. 머리 위로 쏟아지는 햇살보다 더 환할 정도로. 그래서인지 C_NARIN_CHILD 또한 볼우물을 깊게 패며 마주 웃는다. 어디서 뭘 하고 놀았는지... 원래라면 잔뜩 달린 레이스가 하늘하늘거렸을 원피스가 지금은 엉망진창 너덜너덜인데도 전혀 아랑곳하지 않는다. 뭐가 저리 재밌고 뭐가 저리 좋을까. 까마귀가 딱 형님하자고 할 몰골을 해 가지곤, 서로의 꼬질꼬질한 얼굴을 바라보며 소리 내어 웃는 아이들이다. 이윽고 맑고 청아한 그들의 웃음소리가 온 하늘은 채운다. 보기만 해도 따뜻해지고 기분 좋아지는 장면이 아닐 수 없다. \n“나도! 나도 세상에서 네가 제일 좋아.”\n곧 C_MYSTERIOUS_BOY_CHILD가 답례하듯 이렇게 말한다. 아이들의 순수한 애정이 투명하리만치 빛난다. 너무도 투명해서 그 안에 담긴 진심이 다 비춰 보이는 맑은 마음. \n“그럼 이담에 커서 나랑 결혼하는 거다? 알았지? 약속해! 꼭이다? 꼭!”\n기다렸다는 듯 신신당부의 멘트를 하는 C_MYSTERIOUS_BOY_CHILD. 동시에, 불쑥 내밀어진 C_MYSTERIOUS_BOY_CHILD의 저 작은 새끼손가락이 참으로 앙증맞다. 그러자 C_NARIN_CHILD도 고개를 힘차게 끄덕이며 역시나 작은 C_NARIN_CHILD의 새끼손가락을 건다. \n세상에! 저렇게 쉽게 ‘결혼’이라는 인생 대소사를 덜컥 약속해버리다니! 아직 아무것도 모르니 저러지, 조금만 더 커봐라. 온갖 세상 풍파에 시달리며 약속이며 계약이며 하는 것들이 얼마나 무서운지 뼈저리게 깨우치게 될 테니까... 라는 생각을 하자마자 C_NARIN_PRESENT는 곧 깨달았다. \n‘아! 또 그 꿈이구나!‘\nC_NARIN_PRESENT는 대번에 이게 꿈속이라는 것을 알아챘다. 이런 걸 ’자각몽‘이라고 부르다고 했다. 사실 이런 거창한 이름을 갖다 붙이지 않더라도, 잊을 만하면 나타나고 또 잊힐 만하면 일깨워 주니 어떻게 모를 수가 있겠는가. 심지어 꿈의 내용도, 등장인물도 하나같이 이렇게 매번 똑같은데. \n그랬다. 사실 C_NARIN_PRESENT는 매번 똑같은 꿈을 자주 꾸었던 것이다. 지금처럼, 꿈속의 C_NARIN_PRESENT는 마치 제3자나 관객이 되어 저 아이들의 모습을 지켜보곤 했었다. 당연히 언제나 같은 내용이었는데, 대여섯 살쯤으로 보이는 C_MYSTERIOUS_BOY_CHILD와 C_NARIN_CHILD의 자신이 소꿉장난같이 결혼을 약속하는 내용이었다. 그런데 문제는... C_MYSTERIOUS_BOY_CHILD의 얼굴이 보이지 않는다는 것이다. 심지어 아무리 떠올려보아도 C_NARIN_PRESENT의 어린 시절에는 저런 일이 없었을뿐더러 백번 양보하여 그런 일이 있었다손 치더라도 그게 누군지, 저런 일이 있었는지조차 기억이 나질 않는다는 것이다. 물론 언젠가 한번은 부아가 치밀었던 C_NARIN_PRESENT가 기어코 C_MYSTERIOUS_BOY_CHILD의 얼굴을 보리라 애쓴 적도 있었다. 그것 역시 꿈속에서긴 했지만. 그런데 무슨 조화 속인지 C_MYSTERIOUS_BOY_CHILD의 얼굴을 살피려고만 하면 C_MYSTERIOUS_BOY_CHILD의 뒤에서 역광이 비추는 듯한 효과가 났었다. 더이상은 눈이 부셔서 살피지도 못할 정도로 말이다. \n‘아니, 지가 무슨 예수님이야 부처님이야? 저 정도면 얼굴에 금테라도 두른 거 아냐?!’ \n얼마나 답답했는지 C_NARIN_PRESENT는 얼토당토않은 생각까지 하면서 짜증을 냈다. 하지만 그런다고 바뀌는 것은 아무것도 없었다. 오히려 자세히 보려고 할수록 더 멀어지는 느낌까지 났으니. 결국 C_NARIN_PRESENT는 깔끔하게 포기하기로 했다. 원인불명의 사고로 아버지가 돌아가신 이후론 ‘무사안일주의’의 가치를 가장 높게 두는 C_NARIN_PRESENT가 아닌가. 그러니 안 되는 것을 되게 하려 무리하게 애쓰다간 평온하지 못한 일상을 맞이할 수도 있음이다. 뭐든 해보려 노력하지만, 노력해서 안 되면 그땐 깔끔하게 포기하는 것. 어쩌면 이것이 C_NARIN_PRESENT가 생각하는 ‘가늘고 길게 사는 법’일지도 몰랐다. ‘하면 된다’가 아니라 ‘되면 한다’가 C_NARIN_PRESENT의 좌우명일 정도니 말해 무엇할까. 아무튼 그런 생각을 가지고 있는 C_NARIN_PRESENT이니, 이후부턴 그냥 영화 한 편 보자 하고 마음 편히 관람했던 것이다. 지금처럼 추임새와 훈수까지 찰지게 넣으면서 말이다. 비록 남자주인공의 얼굴을 보지 못하는 아쉬움과 미완성의 시리즈물을 본 듯한 찝찝함은 남겠지만, 어차피 눈부셔서 잘 보이지도 않을 거, 용쓰지 말자 했더랬다. \n그런데... 어라? 오늘은 여태까지와는 조금 달랐다. 평소라면 이쯤에서 끝났어야 하는데 후속작이 연이어 상영되기 시작한 것이다. \n‘뭐야? 왜 오늘은 다른 내용을 더 보여주지?’\n이미 자신의 일이되 자신이 일이 아니라고 생각한 C_NARIN_PRESENT는 그 모습을 의아해하며 지켜보았다. 고사리 같은 새끼손가락을 걸고 마악 결혼 약속을 끝낸 저 아이들의 모습을 말이다. \n“네가 스무 살이 되면 찾아갈게. 그때까지만 기다려 줘.”\n얼굴이 보이지 않는 C_MYSTERIOUS_BOY_CHILD는 C_NARIN_CHILD를 꼬옥 안고선 이렇게 말했다.\n“내가 자격을 갖추면, 널 제일 먼저 데리러 갈게.”\n처음 보는 장면이었다. C_NARIN_PRESENT는 눈을 크게 치켜떴다. 이제야 좀 볼만해지기 시작한다고 생각했다. 그러나 C_NARIN_PRESENT의 그런 흥미는 안중에도 없다는 듯 제 할 말만을 마친 C_MYSTERIOUS_BOY_CHILD는 신기루처럼 점점 사라지기 시작했다. \n“어?... 어어?!... 야! 가지마. 지금 그 말이 무슨 뜻이야?! 어이, 야! 꼬맹이!”\n아스라이 멀어지는 그 모습에 C_NARIN_PRESENT가 안타깝게 소리치며 손을 뻗쳤지만 당연하게도 C_MYSTERIOUS_BOY_CHILD를 잡을 순 없었다. C_NARIN_PRESENT의 손에 잡히는 것은 알람이 맹렬하게 울리고 있는 I_NARIN_CELLPHONE뿐. 그제야 눈에 들어오는 익숙한 천장과 익숙한 벽지 무늬까지. 장엄한 아침이었다. 좁디좁은 5평짜리 L_NARIN_ONEROOM이었고. 그 가운데에서, 뭔가 잡으려는 듯 허공에 뻗어진 C_NARIN_PRESENT의 손만이 애처롭다. 아무도 없는 집안이었음에도 급 창피해진 C_NARIN_PRESENT는 그렇게 침대에서 튕기듯 일어났다. 그제야 오늘 1교시가 있는 날이었다는 걸 떠올린 C_NARIN_PRESENT가 얼른 빛의 속도로 준비를 서두르기 시작한 것이다. 오늘의 그 이상한 꿈보다는 지금의 여상한 현실이 더 중요했으니까. 이래 봬도 C_NARIN_PRESENT는 ‘내 사전에 지각은 없다!’라는 신념 하나로 일 년이 지나도록 여태 지각, 결석 한번 없는 성실한 학생이었다."
+          },
+          {
+            "id": "P0005",
+            "text": "*"
+          },
+          {
+            "id": "P0006",
+            "text": "모든 등교 준비를 마친 C_NARIN_PRESENT는 경쾌하게 신발을 신었다. 그리고는 오늘도 무사히, 아무 일 없이 안온한 하루가 되기를 기도하며 마악 현관문을 연 그때. 그렇게 밖으로 한 발자국을 내딛은 C_NARIN_PRESENT는 단단한 무언가에 쿵하고 얼굴을 부딪히고야 말았다. 아마도 C_NARIN_PRESENT의 집 문 앞에 누군가가 서 있던 모양이다. C_NARIN_PRESENT의 눈앞에 웬 C_MYSTERIOUS_MAN_PRESENT의 가슴팍이 보였기 때문이다. \n“아니, 왜 남의 집 문 앞에 서 있-”\n그 순간, 헉 하고 C_NARIN_PRESENT가 급한 숨을 들이켰다. \n‘아... 혹시 내가 지금 문을 열다가 어딘가에 부딪혀서 이미 죽은 건가? 그래서 오늘 그런 꿈까지 꿨던 거 아닐까? ’이왕 갈 사람인데 불쌍하니 서비스로 후속편이나 더 보여주자‘ 하고.’\n누군가에게 얼굴을 부딪히고 고개를 든 그 짧은 순간에, 이미 오만가지 생각을 다 끝낸 C_NARIN_PRESENT였다. 그도 그럴 것이, 한소리 쏴 주려 뾰족한 말머리를 꺼내면서 얼굴을 올려다 본 순간... C_NARIN_PRESENT도 모르게 말을 멈출 만큼 C_MYSTERIOUS_MAN_PRESENT의 외모가 장난이 아니었던 것이다. 말 그대로 엄청난 미남이었다. 은발에 가까운 아름다운 회색 머리를 바람에 휘날리면서도, 한 치의 흐트러짐도 없이 가지런하게 뻗은 눈썹과 제법 길게 내려앉은 속눈썹까지. 큰 키와 넓은 어깨는 또 어떻고. 요새 말하는 ‘문짝남’의 요소는 다 갖춘, 그야말로 전형적인 로코물 남주 재질이었달까. 그런 C_MYSTERIOUS_MAN_PRESENT가, 어안이 벙벙해져 있는 C_NARIN_PRESENT를 보고선 씨익 웃기까지 하니. 이미 요단강 건너 마중 나온 저승사자라도 믿겠다 싶었다. 저런 사자(使者)가 “같이 가자” 하면 졸졸 따라가겠다 싶은 생각까지 들었으니 말다했지. 게다가 신비한 회색 머리칼 아래에 자리 잡은 흑주 같은 새까만 눈동자는 신기한 느낌까지 자아냈다. 그렇게 까말진데도 차다는 느낌보다는 따뜻한 밤하늘 같다는 생각이 들었기 때문이다. 그만큼 보면 볼수록 신기했다. 그래서 더 넋을 놓고 지켜보았던가? 그때였다. 멍하니 넋을 놓은 채 C_MYSTERIOUS_MAN_PRESENT의 얼굴을 바라보던 C_NARIN_PRESENT를 향해 C_MYSTERIOUS_MAN_PRESENT의 보기 좋은 붉은 입술이 열린 것이. \n“약속대로 돌아왔어. 널 내 신부로 맞으려고.”\n‘...하며 환하게 웃는 저 모습이 얼마나 아름다운가!’\n잘생긴 놈이 저리 웃으니 더 예쁘다고 생각하며 잠시 정신줄을 놓았던 C_NARIN_PRESENT는 순간적으로 C_NARIN_PRESENT가 들은 말을 제대로 이해하지 못했다. 아니, 이해할 수 없었다는 말이 더 맞을 것이다. \n“응? 자, 잠깐만...! 지금, 뭐라고...?” \n뜬금없는 타이밍에, 그것도 초면의 C_MYSTERIOUS_MAN_PRESENT에게서 결혼을 하자는 청혼을 받게 될 줄은 정말 예상도 못 한 일이었다. C_NARIN_PRESENT가 잘못 들은 것인가 싶어 C_NARIN_PRESENT는 한번 더 확인했다. 그러나 대답 대신 크게 고개를 끄덕이는 C_MYSTERIOUS_MAN_PRESENT의 모습에, 오히려 혼란스러워진 것은 C_NARIN_PRESENT였다. 미친 사람인가? 아니면 질 나쁜 장난인가? C_NARIN_PRESENT는 정신없는 와중에도 C_MYSTERIOUS_MAN_PRESENT의 진의를 찾으려 애썼다. 그러나 C_NARIN_PRESENT가 미처 뭔가를 더 묻기도 전, C_MYSTERIOUS_MAN_PRESENT는 그런 C_NARIN_PRESENT를 덥썩 끌어안았다. \n“보고 싶었어. ‘자격’을 만드느라 생각보다 시간이 좀 걸렸지만... 그래도 이렇게 찾아왔으니까!”\n그리고선 C_MYSTERIOUS_MAN_PRESENT는, 더 진한 미소를 입에 걸며 다정한 목소리로 속삭였다. \n“그러니까 우리 이제 결혼하자.”\n예상치도 못한 말에 C_NARIN_PRESENT는 그 자리에서 하얗게 굳어버렸다. 대체 이게 무슨 일이냔 말이다. \n그렇게 얼마나 있었을까. 가까스로 정신을 챙긴 C_NARIN_PRESENT는 재빨리 저를 끌어안은 C_MYSTERIOUS_MAN_PRESENT를 밀어냈다. \n‘...미친놈이다! 미친놈이거나 변태거나 또라이거나, 아무튼 뭐가 됐든 정상은 아니다. 어떻게 처음 본 여자한테 저런 이상한 청혼을-’"
+          },
+          {
+            "id": "P0007",
+            "text": "그때였다. 분명 처음 본 자신에게, 처음으로 이상한 말을 건네는 이상한 남자인데, 분명한 것은 자신은 이걸 들은 적이 있다, 라는 생각을 했다는 것이다. 그러고 보니 모든 것이 처음인 것도 같고 처음이 아닌 것도 같은 이상한 느낌이 들었다. 그제야 C_NARIN_PRESENT는 참 공교롭다는 생각이 들었다. 이 익숙한 느낌이 어디서 온건지를 생각해냈기 때문이다. \n그렇다. 자신이 오랫동안 꿔왔던, 그러나 오늘 처음으로 꾼 그 꿈에서 들었던 것이다. 설마 예지몽이었던가. 말도 안 되지만 너무나 황당한 상황이다보니 그런 가설까지 끌어온다. 거기까지 생각이 미치자, C_NARIN_PRESENT는 혼란한 가운데 정신을 정리해보려 안간힘을 쓰기 시작했다. \n‘그러니까, 만약이지만... 정말로 만에 하나지만, 그 꿈이 다 사실이었다고 한다면... C_MYSTERIOUS_MAN_PRESENT는 어린 시절 자신과 결혼을 약속했던 C_MYSTERIOUS_BOY_CHILD이고 자신은 C_MYSTERIOUS_BOY_CHILD를 어린 시절부터 알고 있었다는 소리인데... ’\n그런데 아무리 기억의 저편을 뒤져봐도, 이런 얼굴은 전혀 기억에 없다. 아무리 어릴 때였다 해도, 단지 길에서 한 번 스쳤다 해도, 쉽게 잊기는 어려운 미모일진데 이렇게까지 아무것도 떠오르지 않는다면 이건 메모리의 문제가 아닐지도 모른다. 그렇게 생각하자 이 모든 것이 다 이해가 갔다. 그래. 자신은 C_MYSTERIOUS_MAN_PRESENT를 만난 적이 없다! \n그에 C_NARIN_PRESENT는 일말의 여지도 없이 곧바로 뒤를 돌아 문을 쾅하고 닫아버렸다. 어찌나 민첩하고 빠른지 C_MYSTERIOUS_MAN_PRESENT가 채 인지하기도 전에 모든 행동을 마쳤을 정도다. 그것도 모자라, 평소에는 쓰지도 않는 걸쇠까지 야무지게 걸어버렸다. 어찌나 놀랐는지, 두근거리는 심장을 부여잡고 잠시 문에 기대어 숨을 고르기까지. \n“아이씨. 나 학교 가야되는데 이게 왠 봉변이야?!” \n그 순간 불현듯 떠오르는 당장의 문제 하나. C_NARIN_PRESENT는 처음으로 지각이라는 위험에 빠진 것이다. 그도 그럴 것이, L_NARIN_ONEROOM 문밖에 서 있는 저 잘생긴 또라이는 쉽게 안 비켜줄 기세였고, C_NARIN_PRESENT는 C_MYSTERIOUS_MAN_PRESENT를 뚫고 다시 나갈 자신이 없었다. 결국 C_NARIN_PRESENT는, 고민 끝에 조용히 I_NARIN_CELLPHONE을 들어 112를 눌렀다. 웬 미친놈이 남의 집 문 앞을 막고 있다는 신고와 함께."
+          },
+          {
+            "id": "P0008",
+            "text": "(계속)"
+          }
+        ],
+        "glossary": [
+          {
+            "id": "C_NARIN_CHILD",
+            "type": "CHARACTER",
+            "name": "나린",
+            "description": "8세, 꿈속의 어린 모습, 엉망진창 레이스 원피스"
+          },
+          {
+            "id": "C_NARIN_PRESENT",
+            "type": "CHARACTER",
+            "name": "나린",
+            "description": "현재의 나린, 여대생, 성실한 학생",
+            "gender": "female"
+          },
+          {
+            "id": "C_MYSTERIOUS_BOY_CHILD",
+            "type": "CHARACTER",
+            "name": "미스터리한 남자",
+            "description": "대여섯 살의 어린 남자아이, 얼굴이 보이지 않음"
+          },
+          {
+            "id": "C_MYSTERIOUS_MAN_PRESENT",
+            "type": "CHARACTER",
+            "name": "미스터리한 남자",
+            "description": "은발에 가까운 회색 머리, 검은 눈동자, 큰 키와 넓은 어깨의 미남"
+          },
+          {
+            "id": "I_NARIN_CELLPHONE",
+            "type": "ITEM",
+            "name": "나린의 핸드폰",
+            "description": "나린의 핸드폰, 알람이 울리고 112 신고에 사용됨"
+          },
+          {
+            "id": "L_NARIN_ONEROOM",
+            "type": "LOCATION",
+            "name": "나린의 원룸",
+            "description": "나린의 좁은 5평짜리 원룸"
+          }
+        ]
+      },
+      "previous_state": {
+        "summary": "the end of episode 1",
+        "open_threads": [
+          "the promise"
+        ],
+        "approvedFacts": [
+          {
+            "entryId": "E1",
+            "projectId": "proj-0",
+            "entityId": "C_NARIN_CHILD",
+            "name": "x",
+            "attribute": "appearance",
+            "value": "short hair",
+            "scope": "episode"
+          }
+        ],
+        "worldState": [
+          {
+            "entityId": "C_NARIN_CHILD",
+            "name": "x",
+            "facts": [
+              {
+                "entryId": "E1",
+                "projectId": "proj-0",
+                "attribute": "appearance",
+                "key": "hair",
+                "value": "short hair",
+                "detail": "",
+                "permanence": "lasting",
+                "validFrom": null,
+                "scope": "episode"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "brief": {
+        "allow_upscale": false,
+        "allow_voiceover": false,
+        "allowed_test_preset_ids": [],
+        "audio_mode": "external",
+        "dialogue_language": "ko",
+        "execution_route": "single_shot_first_frame",
+        "fps": 24,
+        "limits": {
+          "budget": null,
+          "max_retries": 1
+        },
+        "package_version": "RC3",
+        "preset_mode": "off",
+        "provider_profile": {
+          "audio_modes": [],
+          "evidence_ref": null,
+          "model_id": null,
+          "reference_limit": null,
+          "request_durations_sec": [],
+          "resolutions": [],
+          "verified": false
+        },
+        "purpose": "trailer",
+        "resolution": "720p",
+        "style": "2D 한국 웹툰풍",
+        "target_duration_sec": 60,
+        "text_policy": {
+          "overlays": [],
+          "scene_text": []
+        }
+      },
+      "StoryPack": {
+        "entities": [
+          {
+            "display_name": "어린 나린",
+            "entity_id": "C_NARIN_CHILD",
+            "facts": "8세 시절의 나린으로, 엉망진창이 된 레이스 원피스를 입고 어린 소년과 마주 보며 웃고 스스럼없이 결혼을 약속함.",
+            "source_refs": [
+              "P0004"
+            ]
+          },
+          {
+            "display_name": "나린",
+            "entity_id": "C_NARIN_PRESENT",
+            "facts": "대학생이자 무사안일주의와 '되면 한다'를 좌우명으로 삼는 인물로, 1년 동안 결석·지각이 없는 성실한 태도를 유지함. 아버지가 원인불명의 사고로 사망한 과거가 있으며, 어린 시절의 약속이 나오는 자각몽을 반복해서 관찰자 시점으로 꾸어옴. 문 앞에서 마주친 남자가 꿈속 대사를 반복하며 청혼하자 그를 위험한 이상자로 판단해 문을 잠그고 112에 신고함.",
+            "source_refs": [
+              "P0004",
+              "P0006",
+              "P0007"
+            ]
+          },
+          {
+            "display_name": "어린 미스터리 소년",
+            "entity_id": "C_MYSTERIOUS_BOY_CHILD",
+            "facts": "대여섯 살로 추정되는 남자아이로 나린을 세상에서 제일 좋아한다고 말하며 커서 결혼하자고 새끼손가락을 걺. 나린이 스무 살이 되면 자격을 갖추어 가장 먼저 데리러 오겠다는 약속을 남기고 사라짐. 꿈속에서 역광 효과로 인해 얼굴이 전혀 보이지 않음.",
+            "source_refs": [
+              "P0004"
+            ]
+          },
+          {
+            "display_name": "미스터리한 남자",
+            "entity_id": "C_MYSTERIOUS_MAN_PRESENT",
+            "facts": "은발에 가까운 회색 머리칼과 흑주 같은 칠흑의 눈동자, 훤칠한 키와 넓은 어깨를 지닌 미남. 나린의 5평 원룸 문 앞을 찾아와 약속대로 신부로 맞으러 왔다고 청혼하며 나린을 끌어안음. '자격'을 만드느라 시간이 걸렸다는 발언을 함.",
+            "source_refs": [
+              "P0006",
+              "P0007"
+            ]
+          },
+          {
+            "display_name": "나린의 핸드폰",
+            "entity_id": "I_NARIN_CELLPHONE",
+            "facts": "맹렬한 알람으로 꿈에서 깬 나린이 손에 쥐었던 휴대전화이자, 문 앞 괴한의 청혼 소동 후 112 신고에 사용한 도구.",
+            "source_refs": [
+              "P0004",
+              "P0007"
+            ]
+          }
+        ],
+        "events": [
+          {
+            "cause": "사방신인 청룡, 백호, 주작, 현무의 힘이 비등해 우위를 다투는 싸움이 잦아져 천지만물이 피폐해짐.",
+            "event_id": "EV0001",
+            "knowledge_state": "설화이자 전제 설정으로 독자에게 전달되는 정보이며, 현재 시점의 나린은 이 전설과 자신의 직접적 연관성을 인지하지 못함.",
+            "result": "상제가 100년에 한 번씩 '사방신의 수호자'를 탄생시켜, 그 수호자를 차지하는 가문이 우두머리가 되도록 정함.",
+            "source_refs": [
+              "P0002"
+            ]
+          },
+          {
+            "cause": "어린 시절의 소년이 나린에게 제일 좋다고 고백하며 결혼을 약속하고 새끼손가락을 걺.",
+            "event_id": "EV0002",
+            "knowledge_state": "현재의 나린은 이 장면을 자각몽 속 관객 입장에서 관찰함. 이전 꿈에서는 결혼 약속까지만 반복되었으나, 이번에는 '스무 살'과 '자격'을 언급하며 데리러 가겠다는 후속 내용이 처음으로 나타남. 어린 시절 실제 이런 일이 있었는지는 나린의 기억에 없음.",
+            "result": "소년이 스무 살이 되면 찾아오겠다고, 자격을 갖추면 가장 먼저 데리러 가겠다고 약속한 뒤 신기루처럼 사라짐.",
+            "source_refs": [
+              "P0004"
+            ]
+          },
+          {
+            "cause": "꿈속에서 사라지는 소년을 잡으려다 알람 소리에 잠에서 깸.",
+            "event_id": "EV0003",
+            "knowledge_state": "나린은 꿈속 장면이 그저 이상한 꿈일 뿐이며 자신의 일상(지각 방지)이 더 중요하다고 인식함.",
+            "result": "나린이 5평 원룸 침대에서 허공에 손을 뻗은 채 깨어나 1교시 수업에 늦지 않기 위해 서둘러 등교 준비를 마침.",
+            "source_refs": [
+              "P0004"
+            ]
+          },
+          {
+            "cause": "나린이 등교를 위해 원룸 현관문을 열고 나섰다가 문 앞에 서 있던 키 큰 미남의 가슴팍에 부딪힘.",
+            "event_id": "EV0004",
+            "knowledge_state": "남자는 나린과의 과거 약속을 기억하고 자격을 갖춰 찾아왔음을 확신함. 반면 나린은 초면인 절세미남의 돌발적 행동과 청혼에 큰 충격과 혼란을 느낌.",
+            "result": "남자가 '약속대로 돌아왔어. 널 내 신부로 맞으려고', '보고 싶었어. ‘자격’을 만드느라 생각보다 시간이 좀 걸렸지만... 그래도 이렇게 찾아왔으니까!'라며 나린을 끌어안고 청혼함.",
+            "source_refs": [
+              "P0006"
+            ]
+          },
+          {
+            "cause": "남자의 청혼 대사가 아침 꿈에서 들었던 '자격'이라는 말과 겹치며 꿈속 소년이 아닐까 하는 가설이 떠올랐으나, 나린의 기억에는 그런 미남과 만난 기억이 전혀 없음.",
+            "event_id": "EV0005",
+            "knowledge_state": "나린은 예지몽 가능성을 의심하면서도 기억 부재를 근거로 면식 관계를 부정하고 남자를 주거침입성 이상자로 취급함. 문밖 남자의 정체와 진짜 사정은 여전히 미상임.",
+            "result": "나린은 남자를 정상적인 사람이 아니라고 단정하고 신속히 집 안으로 들어와 문을 닫고 걸쇠를 건 뒤, 학교 지각 위기에 처하자 휴대전화로 112에 신고함.",
+            "source_refs": [
+              "P0006",
+              "P0007"
+            ]
+          }
+        ],
+        "locations": [
+          {
+            "facts": "푸른 하늘과 눈부신 5월의 햇살이 쏟아지는 꿈속 야외 공간으로, 어린 나린과 소년이 결혼을 약속하고 대화를 나누는 배경.",
+            "location_id": "L_NEW_DREAM_OUTDOORS",
+            "source_refs": [
+              "P0004"
+            ]
+          },
+          {
+            "facts": "나린이 거주하는 5평 크기의 좁은 원룸 내부 및 현관문 앞 복도 공간. 현관문을 열자마자 서 있던 정체불명의 남자와 부딪치고, 나린이 황급히 문을 닫고 걸쇠를 건 뒤 112에 신고하는 사건이 발생함.",
+            "location_id": "L_NARIN_ONEROOM",
+            "source_refs": [
+              "P0004",
+              "P0006",
+              "P0007"
+            ]
+          }
+        ],
+        "unknowns": [
+          "꿈속에 등장한 어린 소년이자 문 앞을 찾아온 회색 머리 남자의 본명과 실제 정체, 그리고 사방신 가문과의 연관성",
+          "남자가 언급한 '자격'의 구체적 의미와 획득 과정",
+          "나린이 어린 시절의 약속이나 남자를 기억하지 못하는 원인과 나린 아버지의 불명 사고사 사이의 연관성",
+          "나린이 '사방신의 수호자' 본인인지 여부"
+        ]
+      },
+      "editorial_contract": {
+        "source_ids": [
+          "P0001",
+          "P0002",
+          "P0003",
+          "P0004",
+          "P0005",
+          "P0006",
+          "P0007",
+          "P0008"
+        ],
+        "entity_ids": [
+          "C_NARIN_CHILD",
+          "C_NARIN_PRESENT",
+          "C_MYSTERIOUS_BOY_CHILD",
+          "C_MYSTERIOUS_MAN_PRESENT",
+          "I_NARIN_CELLPHONE"
+        ],
+        "location_ids": [
+          "L_NEW_DREAM_OUTDOORS",
+          "L_NARIN_ONEROOM"
+        ],
+        "event_ids": [
+          "EV0001",
+          "EV0002",
+          "EV0003",
+          "EV0004",
+          "EV0005"
+        ],
+        "required_events": [],
+        "locked_dialogue": [],
+        "allowed_disclosures": [],
+        "reorder_policy": null,
+        "design_policy": null
+      },
+      "source": [
+        {
+          "id": "P0001",
+          "text": "사방신의 수호자 1화\n1. 데리러왔어"
+        },
+        {
+          "id": "P0002",
+          "text": "“태초에 4방을 수호하는 방위신이 있어 태평성대를 이루도록 도와주었으니... \n동방에 청룡, 서방에 백호, 남방에 주작, 그리고 북방에 현무가 자리했다. \n허나 그들의 힘이 비등하여 우위를 다투는 싸움이 빈번하자 천지만물이 피폐해지기 시작했다. 급기야 이를 보다 못한 상제가 백년에 한 번씩 ‘사방신의 수호자’를 탄생시키기에 이르고, 그 수호자를 차지하는 가문이 사방신의 우두머리가 될 것이라는 말을 남기는데...“"
+        },
+        {
+          "id": "P0003",
+          "text": "*"
+        },
+        {
+          "id": "P0004",
+          "text": "“정말? 정말 내가 제일 좋아? 형보다도?”\n“응. 오빠보다 네가 더 좋아”\n푸르른 하늘에서 쏟아져 내린 햇살이 보석처럼 부서지며 빛나던 싱그러운 5월의 어느 날. 형 보다도 제가 더 좋다는 8살 꼬맹이의 한마디에, 세상을 다 가진 듯 행복한 얼굴을 해보이는 C_MYSTERIOUS_BOY_CHILD의 미소가 참으로 눈부시다. 머리 위로 쏟아지는 햇살보다 더 환할 정도로. 그래서인지 C_NARIN_CHILD 또한 볼우물을 깊게 패며 마주 웃는다. 어디서 뭘 하고 놀았는지... 원래라면 잔뜩 달린 레이스가 하늘하늘거렸을 원피스가 지금은 엉망진창 너덜너덜인데도 전혀 아랑곳하지 않는다. 뭐가 저리 재밌고 뭐가 저리 좋을까. 까마귀가 딱 형님하자고 할 몰골을 해 가지곤, 서로의 꼬질꼬질한 얼굴을 바라보며 소리 내어 웃는 아이들이다. 이윽고 맑고 청아한 그들의 웃음소리가 온 하늘은 채운다. 보기만 해도 따뜻해지고 기분 좋아지는 장면이 아닐 수 없다. \n“나도! 나도 세상에서 네가 제일 좋아.”\n곧 C_MYSTERIOUS_BOY_CHILD가 답례하듯 이렇게 말한다. 아이들의 순수한 애정이 투명하리만치 빛난다. 너무도 투명해서 그 안에 담긴 진심이 다 비춰 보이는 맑은 마음. \n“그럼 이담에 커서 나랑 결혼하는 거다? 알았지? 약속해! 꼭이다? 꼭!”\n기다렸다는 듯 신신당부의 멘트를 하는 C_MYSTERIOUS_BOY_CHILD. 동시에, 불쑥 내밀어진 C_MYSTERIOUS_BOY_CHILD의 저 작은 새끼손가락이 참으로 앙증맞다. 그러자 C_NARIN_CHILD도 고개를 힘차게 끄덕이며 역시나 작은 C_NARIN_CHILD의 새끼손가락을 건다. \n세상에! 저렇게 쉽게 ‘결혼’이라는 인생 대소사를 덜컥 약속해버리다니! 아직 아무것도 모르니 저러지, 조금만 더 커봐라. 온갖 세상 풍파에 시달리며 약속이며 계약이며 하는 것들이 얼마나 무서운지 뼈저리게 깨우치게 될 테니까... 라는 생각을 하자마자 C_NARIN_PRESENT는 곧 깨달았다. \n‘아! 또 그 꿈이구나!‘\nC_NARIN_PRESENT는 대번에 이게 꿈속이라는 것을 알아챘다. 이런 걸 ’자각몽‘이라고 부르다고 했다. 사실 이런 거창한 이름을 갖다 붙이지 않더라도, 잊을 만하면 나타나고 또 잊힐 만하면 일깨워 주니 어떻게 모를 수가 있겠는가. 심지어 꿈의 내용도, 등장인물도 하나같이 이렇게 매번 똑같은데. \n그랬다. 사실 C_NARIN_PRESENT는 매번 똑같은 꿈을 자주 꾸었던 것이다. 지금처럼, 꿈속의 C_NARIN_PRESENT는 마치 제3자나 관객이 되어 저 아이들의 모습을 지켜보곤 했었다. 당연히 언제나 같은 내용이었는데, 대여섯 살쯤으로 보이는 C_MYSTERIOUS_BOY_CHILD와 C_NARIN_CHILD의 자신이 소꿉장난같이 결혼을 약속하는 내용이었다. 그런데 문제는... C_MYSTERIOUS_BOY_CHILD의 얼굴이 보이지 않는다는 것이다. 심지어 아무리 떠올려보아도 C_NARIN_PRESENT의 어린 시절에는 저런 일이 없었을뿐더러 백번 양보하여 그런 일이 있었다손 치더라도 그게 누군지, 저런 일이 있었는지조차 기억이 나질 않는다는 것이다. 물론 언젠가 한번은 부아가 치밀었던 C_NARIN_PRESENT가 기어코 C_MYSTERIOUS_BOY_CHILD의 얼굴을 보리라 애쓴 적도 있었다. 그것 역시 꿈속에서긴 했지만. 그런데 무슨 조화 속인지 C_MYSTERIOUS_BOY_CHILD의 얼굴을 살피려고만 하면 C_MYSTERIOUS_BOY_CHILD의 뒤에서 역광이 비추는 듯한 효과가 났었다. 더이상은 눈이 부셔서 살피지도 못할 정도로 말이다. \n‘아니, 지가 무슨 예수님이야 부처님이야? 저 정도면 얼굴에 금테라도 두른 거 아냐?!’ \n얼마나 답답했는지 C_NARIN_PRESENT는 얼토당토않은 생각까지 하면서 짜증을 냈다. 하지만 그런다고 바뀌는 것은 아무것도 없었다. 오히려 자세히 보려고 할수록 더 멀어지는 느낌까지 났으니. 결국 C_NARIN_PRESENT는 깔끔하게 포기하기로 했다. 원인불명의 사고로 아버지가 돌아가신 이후론 ‘무사안일주의’의 가치를 가장 높게 두는 C_NARIN_PRESENT가 아닌가. 그러니 안 되는 것을 되게 하려 무리하게 애쓰다간 평온하지 못한 일상을 맞이할 수도 있음이다. 뭐든 해보려 노력하지만, 노력해서 안 되면 그땐 깔끔하게 포기하는 것. 어쩌면 이것이 C_NARIN_PRESENT가 생각하는 ‘가늘고 길게 사는 법’일지도 몰랐다. ‘하면 된다’가 아니라 ‘되면 한다’가 C_NARIN_PRESENT의 좌우명일 정도니 말해 무엇할까. 아무튼 그런 생각을 가지고 있는 C_NARIN_PRESENT이니, 이후부턴 그냥 영화 한 편 보자 하고 마음 편히 관람했던 것이다. 지금처럼 추임새와 훈수까지 찰지게 넣으면서 말이다. 비록 남자주인공의 얼굴을 보지 못하는 아쉬움과 미완성의 시리즈물을 본 듯한 찝찝함은 남겠지만, 어차피 눈부셔서 잘 보이지도 않을 거, 용쓰지 말자 했더랬다. \n그런데... 어라? 오늘은 여태까지와는 조금 달랐다. 평소라면 이쯤에서 끝났어야 하는데 후속작이 연이어 상영되기 시작한 것이다. \n‘뭐야? 왜 오늘은 다른 내용을 더 보여주지?’\n이미 자신의 일이되 자신이 일이 아니라고 생각한 C_NARIN_PRESENT는 그 모습을 의아해하며 지켜보았다. 고사리 같은 새끼손가락을 걸고 마악 결혼 약속을 끝낸 저 아이들의 모습을 말이다. \n“네가 스무 살이 되면 찾아갈게. 그때까지만 기다려 줘.”\n얼굴이 보이지 않는 C_MYSTERIOUS_BOY_CHILD는 C_NARIN_CHILD를 꼬옥 안고선 이렇게 말했다.\n“내가 자격을 갖추면, 널 제일 먼저 데리러 갈게.”\n처음 보는 장면이었다. C_NARIN_PRESENT는 눈을 크게 치켜떴다. 이제야 좀 볼만해지기 시작한다고 생각했다. 그러나 C_NARIN_PRESENT의 그런 흥미는 안중에도 없다는 듯 제 할 말만을 마친 C_MYSTERIOUS_BOY_CHILD는 신기루처럼 점점 사라지기 시작했다. \n“어?... 어어?!... 야! 가지마. 지금 그 말이 무슨 뜻이야?! 어이, 야! 꼬맹이!”\n아스라이 멀어지는 그 모습에 C_NARIN_PRESENT가 안타깝게 소리치며 손을 뻗쳤지만 당연하게도 C_MYSTERIOUS_BOY_CHILD를 잡을 순 없었다. C_NARIN_PRESENT의 손에 잡히는 것은 알람이 맹렬하게 울리고 있는 I_NARIN_CELLPHONE뿐. 그제야 눈에 들어오는 익숙한 천장과 익숙한 벽지 무늬까지. 장엄한 아침이었다. 좁디좁은 5평짜리 L_NARIN_ONEROOM이었고. 그 가운데에서, 뭔가 잡으려는 듯 허공에 뻗어진 C_NARIN_PRESENT의 손만이 애처롭다. 아무도 없는 집안이었음에도 급 창피해진 C_NARIN_PRESENT는 그렇게 침대에서 튕기듯 일어났다. 그제야 오늘 1교시가 있는 날이었다는 걸 떠올린 C_NARIN_PRESENT가 얼른 빛의 속도로 준비를 서두르기 시작한 것이다. 오늘의 그 이상한 꿈보다는 지금의 여상한 현실이 더 중요했으니까. 이래 봬도 C_NARIN_PRESENT는 ‘내 사전에 지각은 없다!’라는 신념 하나로 일 년이 지나도록 여태 지각, 결석 한번 없는 성실한 학생이었다."
+        },
+        {
+          "id": "P0005",
+          "text": "*"
+        },
+        {
+          "id": "P0006",
+          "text": "모든 등교 준비를 마친 C_NARIN_PRESENT는 경쾌하게 신발을 신었다. 그리고는 오늘도 무사히, 아무 일 없이 안온한 하루가 되기를 기도하며 마악 현관문을 연 그때. 그렇게 밖으로 한 발자국을 내딛은 C_NARIN_PRESENT는 단단한 무언가에 쿵하고 얼굴을 부딪히고야 말았다. 아마도 C_NARIN_PRESENT의 집 문 앞에 누군가가 서 있던 모양이다. C_NARIN_PRESENT의 눈앞에 웬 C_MYSTERIOUS_MAN_PRESENT의 가슴팍이 보였기 때문이다. \n“아니, 왜 남의 집 문 앞에 서 있-”\n그 순간, 헉 하고 C_NARIN_PRESENT가 급한 숨을 들이켰다. \n‘아... 혹시 내가 지금 문을 열다가 어딘가에 부딪혀서 이미 죽은 건가? 그래서 오늘 그런 꿈까지 꿨던 거 아닐까? ’이왕 갈 사람인데 불쌍하니 서비스로 후속편이나 더 보여주자‘ 하고.’\n누군가에게 얼굴을 부딪히고 고개를 든 그 짧은 순간에, 이미 오만가지 생각을 다 끝낸 C_NARIN_PRESENT였다. 그도 그럴 것이, 한소리 쏴 주려 뾰족한 말머리를 꺼내면서 얼굴을 올려다 본 순간... C_NARIN_PRESENT도 모르게 말을 멈출 만큼 C_MYSTERIOUS_MAN_PRESENT의 외모가 장난이 아니었던 것이다. 말 그대로 엄청난 미남이었다. 은발에 가까운 아름다운 회색 머리를 바람에 휘날리면서도, 한 치의 흐트러짐도 없이 가지런하게 뻗은 눈썹과 제법 길게 내려앉은 속눈썹까지. 큰 키와 넓은 어깨는 또 어떻고. 요새 말하는 ‘문짝남’의 요소는 다 갖춘, 그야말로 전형적인 로코물 남주 재질이었달까. 그런 C_MYSTERIOUS_MAN_PRESENT가, 어안이 벙벙해져 있는 C_NARIN_PRESENT를 보고선 씨익 웃기까지 하니. 이미 요단강 건너 마중 나온 저승사자라도 믿겠다 싶었다. 저런 사자(使者)가 “같이 가자” 하면 졸졸 따라가겠다 싶은 생각까지 들었으니 말다했지. 게다가 신비한 회색 머리칼 아래에 자리 잡은 흑주 같은 새까만 눈동자는 신기한 느낌까지 자아냈다. 그렇게 까말진데도 차다는 느낌보다는 따뜻한 밤하늘 같다는 생각이 들었기 때문이다. 그만큼 보면 볼수록 신기했다. 그래서 더 넋을 놓고 지켜보았던가? 그때였다. 멍하니 넋을 놓은 채 C_MYSTERIOUS_MAN_PRESENT의 얼굴을 바라보던 C_NARIN_PRESENT를 향해 C_MYSTERIOUS_MAN_PRESENT의 보기 좋은 붉은 입술이 열린 것이. \n“약속대로 돌아왔어. 널 내 신부로 맞으려고.”\n‘...하며 환하게 웃는 저 모습이 얼마나 아름다운가!’\n잘생긴 놈이 저리 웃으니 더 예쁘다고 생각하며 잠시 정신줄을 놓았던 C_NARIN_PRESENT는 순간적으로 C_NARIN_PRESENT가 들은 말을 제대로 이해하지 못했다. 아니, 이해할 수 없었다는 말이 더 맞을 것이다. \n“응? 자, 잠깐만...! 지금, 뭐라고...?” \n뜬금없는 타이밍에, 그것도 초면의 C_MYSTERIOUS_MAN_PRESENT에게서 결혼을 하자는 청혼을 받게 될 줄은 정말 예상도 못 한 일이었다. C_NARIN_PRESENT가 잘못 들은 것인가 싶어 C_NARIN_PRESENT는 한번 더 확인했다. 그러나 대답 대신 크게 고개를 끄덕이는 C_MYSTERIOUS_MAN_PRESENT의 모습에, 오히려 혼란스러워진 것은 C_NARIN_PRESENT였다. 미친 사람인가? 아니면 질 나쁜 장난인가? C_NARIN_PRESENT는 정신없는 와중에도 C_MYSTERIOUS_MAN_PRESENT의 진의를 찾으려 애썼다. 그러나 C_NARIN_PRESENT가 미처 뭔가를 더 묻기도 전, C_MYSTERIOUS_MAN_PRESENT는 그런 C_NARIN_PRESENT를 덥썩 끌어안았다. \n“보고 싶었어. ‘자격’을 만드느라 생각보다 시간이 좀 걸렸지만... 그래도 이렇게 찾아왔으니까!”\n그리고선 C_MYSTERIOUS_MAN_PRESENT는, 더 진한 미소를 입에 걸며 다정한 목소리로 속삭였다. \n“그러니까 우리 이제 결혼하자.”\n예상치도 못한 말에 C_NARIN_PRESENT는 그 자리에서 하얗게 굳어버렸다. 대체 이게 무슨 일이냔 말이다. \n그렇게 얼마나 있었을까. 가까스로 정신을 챙긴 C_NARIN_PRESENT는 재빨리 저를 끌어안은 C_MYSTERIOUS_MAN_PRESENT를 밀어냈다. \n‘...미친놈이다! 미친놈이거나 변태거나 또라이거나, 아무튼 뭐가 됐든 정상은 아니다. 어떻게 처음 본 여자한테 저런 이상한 청혼을-’"
+        },
+        {
+          "id": "P0007",
+          "text": "그때였다. 분명 처음 본 자신에게, 처음으로 이상한 말을 건네는 이상한 남자인데, 분명한 것은 자신은 이걸 들은 적이 있다, 라는 생각을 했다는 것이다. 그러고 보니 모든 것이 처음인 것도 같고 처음이 아닌 것도 같은 이상한 느낌이 들었다. 그제야 C_NARIN_PRESENT는 참 공교롭다는 생각이 들었다. 이 익숙한 느낌이 어디서 온건지를 생각해냈기 때문이다. \n그렇다. 자신이 오랫동안 꿔왔던, 그러나 오늘 처음으로 꾼 그 꿈에서 들었던 것이다. 설마 예지몽이었던가. 말도 안 되지만 너무나 황당한 상황이다보니 그런 가설까지 끌어온다. 거기까지 생각이 미치자, C_NARIN_PRESENT는 혼란한 가운데 정신을 정리해보려 안간힘을 쓰기 시작했다. \n‘그러니까, 만약이지만... 정말로 만에 하나지만, 그 꿈이 다 사실이었다고 한다면... C_MYSTERIOUS_MAN_PRESENT는 어린 시절 자신과 결혼을 약속했던 C_MYSTERIOUS_BOY_CHILD이고 자신은 C_MYSTERIOUS_BOY_CHILD를 어린 시절부터 알고 있었다는 소리인데... ’\n그런데 아무리 기억의 저편을 뒤져봐도, 이런 얼굴은 전혀 기억에 없다. 아무리 어릴 때였다 해도, 단지 길에서 한 번 스쳤다 해도, 쉽게 잊기는 어려운 미모일진데 이렇게까지 아무것도 떠오르지 않는다면 이건 메모리의 문제가 아닐지도 모른다. 그렇게 생각하자 이 모든 것이 다 이해가 갔다. 그래. 자신은 C_MYSTERIOUS_MAN_PRESENT를 만난 적이 없다! \n그에 C_NARIN_PRESENT는 일말의 여지도 없이 곧바로 뒤를 돌아 문을 쾅하고 닫아버렸다. 어찌나 민첩하고 빠른지 C_MYSTERIOUS_MAN_PRESENT가 채 인지하기도 전에 모든 행동을 마쳤을 정도다. 그것도 모자라, 평소에는 쓰지도 않는 걸쇠까지 야무지게 걸어버렸다. 어찌나 놀랐는지, 두근거리는 심장을 부여잡고 잠시 문에 기대어 숨을 고르기까지. \n“아이씨. 나 학교 가야되는데 이게 왠 봉변이야?!” \n그 순간 불현듯 떠오르는 당장의 문제 하나. C_NARIN_PRESENT는 처음으로 지각이라는 위험에 빠진 것이다. 그도 그럴 것이, L_NARIN_ONEROOM 문밖에 서 있는 저 잘생긴 또라이는 쉽게 안 비켜줄 기세였고, C_NARIN_PRESENT는 C_MYSTERIOUS_MAN_PRESENT를 뚫고 다시 나갈 자신이 없었다. 결국 C_NARIN_PRESENT는, 고민 끝에 조용히 I_NARIN_CELLPHONE을 들어 112를 눌렀다. 웬 미친놈이 남의 집 문 앞을 막고 있다는 신고와 함께."
+        },
+        {
+          "id": "P0008",
+          "text": "(계속)"
+        }
+      ],
+      "timing_feedback": null
+    }
+  ]
+}

@@ -194,13 +194,17 @@ def validate(stage: str, reply: Any) -> list[str]:
     return contracts.schema_errors(stage, reply)
 
 
-def voiceover_allowed(brief: Any = None) -> bool:
+def voiceover_allowed(brief: Any = None, voiceover_enabled: bool | None = None) -> bool:
     """Audio V6: voice-over (narration) is optional per run: the feature must be on and this run's
-    brief must ask for it (``allow_voiceover``)."""
-    from app.config import get_settings
+    brief must ask for it (``allow_voiceover``).
 
+    ``voiceover_enabled`` is the feature switch passed in (#1078 S4); ``None`` reads the settings, as before."""
     asked = isinstance(brief, dict) and bool(brief.get("allow_voiceover"))
-    return bool(get_settings().rc3_voiceover_enabled) and asked
+    if voiceover_enabled is None:
+        from app.config import get_settings
+
+        voiceover_enabled = get_settings().rc3_voiceover_enabled
+    return bool(voiceover_enabled) and asked
 
 
 def run_check_script(
@@ -208,6 +212,7 @@ def run_check_script(
     paragraphs: list[dict[str, str]],
     story_pack: dict[str, Any],
     brief: Any = None,
+    voiceover_enabled: bool | None = None,
 ) -> list[str]:
     """``check_script`` against paragraph ids and story pack ids (R6)."""
     contract = build_editorial_contract(paragraphs, story_pack)
@@ -219,7 +224,7 @@ def run_check_script(
         contract["event_ids"],
         required_events=(),
         locks=(),
-        allow_voiceover=voiceover_allowed(brief),
+        allow_voiceover=voiceover_allowed(brief, voiceover_enabled),
     )
 
 
@@ -287,6 +292,7 @@ def run_check_error_refs(
     story_pack: Any,
     paragraphs: list[dict[str, str]] | None = None,
     brief: Any = None,
+    voiceover_enabled: bool | None = None,
 ) -> dict[str, list[str]]:
     """``locate_check_errors`` with the same ids and voiceover setting as ``run_check_script``.
 
@@ -300,7 +306,7 @@ def run_check_error_refs(
         entity_ids=contract["entity_ids"],
         location_ids=contract["location_ids"],
         event_ids=contract["event_ids"],
-        allow_voiceover=voiceover_allowed(brief),
+        allow_voiceover=voiceover_allowed(brief, voiceover_enabled),
     )
 
 
