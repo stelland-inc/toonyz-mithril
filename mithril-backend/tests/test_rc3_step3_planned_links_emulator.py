@@ -16,7 +16,7 @@ from app.core import rc3_step3_resolver as resolver
 from app.services import rc3_step3_store as S
 from tests.fixtures.rc3_step3_links import qa_s1_runs as qa
 from tests.test_rc3_step3_planned_links import IMPORTER, PLACES_1, plan_body
-from tests.test_rc3_step3_store_emulator import LOCAL, episode_now, link_body, make_client, no_wait
+from tests.test_rc3_step3_store_emulator import LOCAL, episode_now, link_body, make_client
 from tests.test_rc3_step3_store_plan import PROJECT
 
 pytestmark = [pytest.mark.skipif(not LOCAL, reason="no local Firestore emulator (FIRESTORE_EMULATOR_HOST)"),
@@ -32,7 +32,7 @@ async def test_a6_plans_at_once_that_would_give_one_id_to_several_records_leave_
     one). They meet at the guard: exactly one adds it; a plan for another person is planned again and refused
     (``ID_CONFLICT``); a plan for the same person and state finds it held and adds nothing. No ID is held twice."""
     client = make_client()
-    store = S.Rc3Step3Store(client, sleep=no_wait)
+    store = S.Rc3Step3Store(client)  # writers at once: the store's own random waits part them
     made = await store.submit_links(link_body("resolve", 1, qa.RUN_1), root=PROJECT, by=resolver.RESOLVER)
     assert made.outcome == S.WRITTEN
     episode = await episode_now(client)
@@ -61,7 +61,7 @@ async def test_simultaneous_resolves_that_make_places_make_one_link_per_place(re
     """Resolves of one run with places at once (other request IDs): each place gets one key and one link, the same key
     any of them would have made; no ID is held twice."""
     client = make_client()
-    store = S.Rc3Step3Store(client, sleep=no_wait)
+    store = S.Rc3Step3Store(client)  # writers at once: the store's own random waits part them
     results = await asyncio.gather(*(store.submit_links(link_body("resolve", n, PLACES_1), root=PROJECT,
                                                         by=resolver.RESOLVER) for n in range(1, resolves + 1)))
     assert all(r.outcome == S.WRITTEN for r in results), [(r.outcome, r.code) for r in results]
