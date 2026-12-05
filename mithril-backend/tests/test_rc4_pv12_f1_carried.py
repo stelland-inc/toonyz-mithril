@@ -610,3 +610,42 @@ def test_at_the_scene_level_nobody_is_given_a_carried_thing_even_one_held_all_sc
     assert people[TAEO] == TAEO_UNARMED and people[DOGYEOM] == DOGYEOM_PLAIN
     assert L.follow_staging(looks(), *sg.scene_states(doc(graph))[S02])[DOGYEOM]["parts"][L.HELD] == \
         "carries a silver sword"  # what giving would have done
+
+
+# --- review of PV12-F1 (F1R-1, F1R-3, F1R-4) -----------------------------------------------------------------------------
+
+from app.core import rc4_approved_look as _L  # noqa: E402
+
+
+def _state(holding, props):
+    return {"characters": {who: {"holding": list(held)} for who, held in holding.items()}, "props": {p: {} for p in props}}
+
+
+def test_f1r1_two_swords_of_one_kind_each_stay_with_the_person_who_holds_it():
+    looks = {"A": {"parts": {"outfit": "black cloak; carries a silver sword"}},
+             "B": {"parts": {"outfit": "brown tunic; carries a wooden sword"}}}
+    props = ("I_SILVER_SWORD", "I_WOODEN_SWORD")
+    out = _L.follow_staging(looks, _state({"A": ["I_SILVER_SWORD"], "B": ["I_WOODEN_SWORD"]}, props))
+    assert out["A"]["parts"]["outfit"] == "black cloak; carries a silver sword"
+    assert out["B"]["parts"]["outfit"] == "brown tunic; carries a wooden sword"
+
+
+def test_f1r1_a_clause_that_cannot_be_told_apart_is_kept_as_written():
+    looks = {"A": {"parts": {"outfit": "black cloak; carries a sword"}}}
+    out = _L.follow_staging(looks, _state({"A": []}, ("I_SILVER_SWORD", "I_WOODEN_SWORD")))
+    assert out["A"]["parts"]["outfit"] == "black cloak; carries a sword"
+
+
+def test_f1r3_a_prop_word_inside_a_hyphenated_word_names_nothing():
+    assert not _L.names("carries a sword-belt and scabbard", "I_SILVER_SWORD")
+    assert _L.names("carries a silver sword", "I_SILVER_SWORD")
+    looks = {"A": {"parts": {"outfit": "cloak; carries a sword-belt"}}, "B": {"parts": {"outfit": "tunic"}}}
+    out = _L.follow_staging(looks, _state({"A": [], "B": ["I_SILVER_SWORD"]}, ("I_SILVER_SWORD",)))
+    assert out["A"]["parts"]["outfit"] == "cloak; carries a sword-belt" and _L.HELD not in out["B"]["parts"]
+
+
+def test_f1r4_a_clause_given_to_someone_else_loses_its_joining_and():
+    looks = {"A": {"parts": {"outfit": "cloak, and holds a lantern"}}, "B": {"parts": {"outfit": "tunic"}}}
+    out = _L.follow_staging(looks, _state({"A": [], "B": ["I_OLD_LANTERN"]}, ("I_OLD_LANTERN",)))
+    assert out["A"]["parts"]["outfit"] == "cloak"
+    assert out["B"]["parts"][_L.HELD] == "holds a lantern"

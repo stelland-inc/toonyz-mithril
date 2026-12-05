@@ -357,7 +357,33 @@ def names(clause: Any, prop_id: Any) -> bool:
     head = prop_id.rsplit("_", 1)[-1].lower()
     if len(head) < 3 or not head.isalpha():
         return False
-    return re.search(rf"\b{re.escape(head)}(?:s|es)?\b", clause, re.IGNORECASE) is not None
+    # Review F1R-3: a whole word, not part of a hyphenated one ("sword-belt" does not name a sword).
+    return re.search(rf"(?<![-\w]){re.escape(head)}(?:s|es)?(?![-\w])", clause, re.IGNORECASE) is not None
+
+
+def _id_words(prop_id: str) -> list[str]:
+    """The words of a prop's script ID that can be told apart in a clause: every part of three or more letters after
+    the leading kind (``I_WOODEN_SWORD``: "wooden", "sword")."""
+    return [w.lower() for w in prop_id.split("_")[1:] if len(w) >= 3 and w.isalpha()]
+
+
+def _resolve(clause: str, named: list[str]) -> list[str]:
+    """Review F1R-1: the props a carrying clause names, told apart when it names several of one kind (``I_SILVER_SWORD``
+    and ``I_WOODEN_SWORD`` both name "carries a silver sword" by its last word). Kept: the props all of whose ID words
+    are in the clause. When that leaves none, the clause cannot be told apart, and ``[]`` is returned, so it is kept as
+    written (today's behaviour) rather than taken from someone who may hold it."""
+    if len(named) < 2:
+        return named
+    text = clause.lower()
+    return [p for p in named
+            if all(re.search(rf"(?<![-\w]){re.escape(w)}(?:s|es)?(?![-\w])", text) for w in _id_words(p))]
+
+
+def _without_and(clause: str) -> str:
+    """Review F1R-4: a clause given to someone else as their own ``HELD`` part, without the "and" that joined it to the
+    previous piece of its first owner's text ("and holds a lantern": "holds a lantern")."""
+    words = clause.split(maxsplit=1)
+    return words[1] if len(words) == 2 and words[0].lower() == "and" else clause
 
 
 def follow_staging(looks: dict[str, dict[str, Any]], *states: dict[str, Any],
@@ -388,14 +414,14 @@ def follow_staging(looks: dict[str, dict[str, Any]], *states: dict[str, Any],
         dropped: list[tuple[str, str]] = []
         for field in CARRIED:
             for clause in carried(parts.get(field)):
-                named = [p for p in tracked if names(clause, p)]
+                named = _resolve(clause, [p for p in tracked if names(clause, p)])
                 if not named or all(holds(script_id, p) for p in named):
                     continue
                 dropped.append((field, clause))
                 holder = next((other for other in sorted(out) if other != script_id and known(other)
                                and holds(other, named[0])), None) if len(named) == 1 else None
                 if give and holder is not None:
-                    given.setdefault(holder, []).append((named[0], clause))
+                    given.setdefault(holder, []).append((named[0], _without_and(clause)))
         if dropped:
             out[script_id] = {**out[script_id], "parts": _dropped(parts, dropped)}
     for holder, items in given.items():
