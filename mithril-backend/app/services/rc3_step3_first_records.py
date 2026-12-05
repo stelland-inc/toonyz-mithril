@@ -26,9 +26,11 @@ owner, the writers list and the Store's approver allowlist. What runs here:
    (FRR-4); one not done is counted in ``notWritten`` and the route answers ``partial`` (FRR-2). The reasons the Store
    records name the person who started it (FRR-3).
 
-``notWritten``, each count with its own reason (CD-81): ``records``, fills not done this time, and ``links``, planned
-link IDs the ``plan`` request did not write this time (a later start does both); ``questions``, phase 2's questions
-about older sheets' IDs, which no page asks yet; ``otherKind``, older sheets' IDs the glossary before names as another
+``notWritten``, each count with its own reason (CD-81, review PLR-2, PLR-3): ``records``, fills not done this time, and
+``links``, planned link IDs the ``plan`` request did not write this time (busy, in doubt or cut: a later start does both);
+``linksRefused``, planned link IDs the Store refused for their record, which it refuses again on every start;
+``questions``, phase 2's questions about older sheets' IDs, which no page asks yet; ``places``, the resolve's place
+questions, which no page answers yet (M1V-D2a); ``otherKind``, older sheets' IDs the glossary before names as another
 kind of thing, never carried over; ``unmatched`` (FRR-6), records an earlier start made that this start's plan no longer
 matches, so their sheets and notes are not added.
 
@@ -379,21 +381,17 @@ async def start(store: store_module.Rc3Step3Store, root: str, project_id: str, s
     if clock() - started > RESOLVE_BY_S:
         raise StartRefused(BUSY, "no time is left for the resolve")
     result = await store.submit_links(body, root=root, by=IMPORTER)
-    left_out = {"records": 0, "links": sum(len(link["ids"]) for link in links), "questions": phase2_questions(plan),
-                "otherKind": other, "unmatched": 0}
+    left_out = {"records": 0, "links": sum(len(link["ids"]) for link in links), "linksRefused": 0,
+                "questions": phase2_questions(plan), "places": 0, "otherKind": other, "unmatched": 0}
     summary = {"made": 0, "attached": 0, "linked": 0, "questions": 0, "filled": 0, "notWritten": left_out}
     if result.outcome not in (store_module.WRITTEN, store_module.REPEAT):
         return result, summary
     answer = result.answer or {}
     summary["made"], summary["attached"] = answer.get("new", 0), answer.get("attached", 0)
     summary["questions"] = answer.get("questions", 0)
+    left_out["places"] = (answer.get("places") or {}).get("questions", 0)  # PLR-3: no page answers them yet
     if planned is not None:
-        done = await within(store.submit_links(planned, root=root, by=IMPORTER), START_BUDGET_S - (clock() - started))
-        if done is not None and done.outcome in (store_module.WRITTEN, store_module.REPEAT):
-            summary["linked"], left_out["links"] = (done.answer or {}).get("added", 0), 0
-        else:
-            logger.warning("[STEP3-START] %s: links to older sheets not written: %s %s", root,
-                           "cut" if done is None else done.outcome, None if done is None else done.code)
+        await plan_links(store, root, planned, summary, lambda: START_BUDGET_S - (clock() - started))
     now = await within(store.read_for_import(root), START_BUDGET_S - (clock() - started))
     if now is None:  # no time left to read: every fill the plan has is the next start's
         left_out["records"] = sum(item["change"] is not None for item in carried)
@@ -411,6 +409,38 @@ async def start(store: store_module.Rc3Step3Store, root: str, project_id: str, s
                            done.outcome, done.code)
             left_out["records"] += 1
     return result, summary
+
+
+def _wrote(done: store_module.StoreResult | None) -> bool:
+    return done is not None and done.outcome in (store_module.WRITTEN, store_module.REPEAT)
+
+
+async def plan_links(store: store_module.Rc3Step3Store, root: str, planned: dict[str, Any], summary: dict[str, Any],
+                     left: Callable[[], float]) -> None:
+    """FR-D1: the ``plan`` request, its IDs counted in ``summary``. PLR-2: a busy, in-doubt or cut request is the next
+    start's (``links``: "try again"). One the Store refuses is refused again on every start of the same project, so it is
+    sent again once per record (each its own request ID, made from the reading as the whole one's): a record the Store
+    refuses blocks no other, and its IDs are counted apart (``linksRefused``, no "try again")."""
+    left_out = summary["notWritten"]
+    done = await within(store.submit_links(planned, root=root, by=IMPORTER), left())
+    if _wrote(done):
+        summary["linked"], left_out["links"] = done.answer.get("added", 0), 0
+        return
+    logger.warning("[STEP3-START] %s: links to older sheets not written: %s %s", root,
+                   "cut" if done is None else done.outcome, None if done is None else done.code)
+    if done is None or done.outcome != store_module.REFUSED:
+        return
+    left_out["links"] = 0
+    for n, link in enumerate(planned["links"], start=1):
+        one = {**planned, "requestId": f"{planned['requestId']}_{n:03d}", "links": [link]}
+        alone = await within(store.submit_links(one, root=root, by=IMPORTER), left())
+        if _wrote(alone):
+            summary["linked"] += alone.answer.get("added", 0)
+        elif alone is None or alone.outcome != store_module.REFUSED:
+            left_out["links"] += len(link["ids"])
+        else:
+            logger.warning("[STEP3-START] %s/%s: links to older sheets refused: %s", root, link["recordKey"], alone.code)
+            left_out["linksRefused"] += len(link["ids"])
 
 
 async def within(call: Awaitable[_T], left: float) -> _T | None:

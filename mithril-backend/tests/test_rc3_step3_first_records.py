@@ -47,7 +47,7 @@ from tests.test_rc3_step3_store import run
 from tests.test_rc3_step3_store_plan import OWNER_ID
 
 ROOT = f"projects/{PROJECT_ID}"
-CLEAN = {"records": 0, "links": 0, "questions": 0, "otherKind": 0, "unmatched": 0}
+CLEAN = {"records": 0, "links": 0, "linksRefused": 0, "questions": 0, "places": 0, "otherKind": 0, "unmatched": 0}
 STEP3 = ("rc3Characters", "rc3Items", "rc3Links", "rc3LinkGuard", "rc3LinkHistory", "rc3LinkRequests", "rc3Step3")
 HAYUN_CARD = {"id": "card_hayun", "category": "character", "name": "C_HAYUN", "rc3Aliases": ["C_HAYUN_OLD"],
               "designSheetImageRef": "s3://sheets/hayun.png"}
@@ -1258,7 +1258,9 @@ def test_frd1_a_plan_request_the_store_did_not_carry_out_is_counted_and_the_next
 
     monkeypatch.setattr(store, "submit_links", no_plan)
     result = start()
-    assert result["outcome"] == "partial" and result["answer"]["notWritten"] == {**CLEAN, "links": 1}
+    # PLR-2: busy is the next start's ("try again"); a refusal is refused again on every start, so it is said apart
+    left = "links" if answer.outcome == S.BUSY else "linksRefused"
+    assert result["outcome"] == "partial" and result["answer"]["notWritten"] == {**CLEAN, left: 1}
     assert result["answer"]["filled"] == 3  # the fills go on
     assert f"links to older sheets not written: {answer.outcome} {answer.code}" in caplog.text
     monkeypatch.setattr(store, "submit_links", real)
@@ -1394,3 +1396,106 @@ def test_frr7_after_a_resolve_that_took_the_budget_nothing_more_is_read_or_sent(
     assert f"{ROOT}: links to older sheets not written: cut None" in caplog.text
     assert summary["notWritten"] == {**CLEAN, "records": 3, "links": 1}
     assert len(record_keys(db.docs)) == 4
+
+
+# --- review PLR-2, PLR-3 ------------------------------------------------------------------------------------------------
+
+NECKLACE_OLD = {**NECKLACE_CARD, "rc3Aliases": ["I_NECKLACE_OLD"]}
+
+
+def _plans(monkeypatch, store, most=None):
+    """Every plan request and what the Store answered; with ``most``, the Store's limit of writes for plans only (the
+    resolve's commit is far larger)."""
+    real, seen, limit = store.submit_links, [], S.LINK_MOST_WRITES
+
+    async def spy(body, *, root, by, session_ref=None):
+        monkeypatch.setattr(S, "LINK_MOST_WRITES", most if most is not None and body["kind"] == S.PLAN else limit)
+        done = await real(body, root=root, by=by, session_ref=session_ref)
+        if body["kind"] == S.PLAN:
+            seen.append((body["requestId"], [link["recordKey"] for link in body["links"]], done.outcome, done.code))
+        return done
+
+    monkeypatch.setattr(store, "submit_links", spy)
+    return seen
+
+
+def test_plr2_a_plan_past_one_commit_is_sent_again_per_record_and_written(on, monkeypatch):
+    """The reviewer's TOO_MANY probe: the plan of two records takes more writes than the Store holds in one commit. It is
+    refused whole, then each record's links are sent alone (an ID of its own, from the reading) and written."""
+    db = on
+    qa_project(monkeypatch, cards=[HAYUN_CARD, NECKLACE_OLD])
+    store = route.get_store()
+    seen = _plans(monkeypatch, store, most=5)  # two links, two history entries, the guard, the request: 6
+    result = start()
+    whole = seen[0][0]
+    assert [(s[2], s[3]) for s in seen] == [(S.REFUSED, "TOO_MANY"), (S.WRITTEN, None), (S.WRITTEN, None)]
+    assert [s[0] for s in seen[1:]] == [f"{whole}_001", f"{whole}_002"] and [len(s[1]) for s in seen] == [2, 1, 1]
+    assert result["outcome"] == "written" and result["answer"]["notWritten"] == CLEAN and result["answer"]["linked"] == 2
+    names, ids = by_name(db.docs), links_of(db.docs).ids
+    assert (ids["C_HAYUN_OLD"], ids["I_NECKLACE_OLD"]) == (names["하윤"], names["목걸이"])
+
+
+def test_plr2_a_plan_refused_on_every_start_is_said_apart_and_never_try_again(on, monkeypatch, caplog):
+    db = on
+    qa_project(monkeypatch, cards=[HAYUN_CARD, NECKLACE_OLD])
+    store = route.get_store()
+    seen = _plans(monkeypatch, store, most=3)  # not even one record's links fit
+    result = start()
+    assert [(s[2], s[3]) for s in seen] == [(S.REFUSED, "TOO_MANY")] * 3
+    assert result["outcome"] == "partial" and result["answer"]["notWritten"] == {**CLEAN, "linksRefused": 2}
+    assert f"{ROOT}/{by_name(db.docs)['하윤']}: links to older sheets refused: TOO_MANY" in caplog.text
+    again = start()  # the same refusal: still said apart, never as something a retry does
+    assert again["answer"]["notWritten"] == {**CLEAN, "linksRefused": 2}
+
+
+def test_plr2_one_record_the_store_refuses_blocks_no_other(on, monkeypatch):
+    db = on
+    qa_project(monkeypatch, cards=[HAYUN_CARD, NECKLACE_OLD])
+    store = route.get_store()
+    real = store.submit_links
+
+    async def refuse_hayun(body, *, root, by, session_ref=None):
+        if body["kind"] == S.PLAN and any(e["id"] == "C_HAYUN_OLD" for link in body["links"] for e in link["ids"]):
+            return S.StoreResult(S.REFUSED, code="ID_CONFLICT")
+        return await real(body, root=root, by=by, session_ref=session_ref)
+
+    monkeypatch.setattr(store, "submit_links", refuse_hayun)
+    result = start()
+    assert result["answer"]["notWritten"] == {**CLEAN, "linksRefused": 1} and result["answer"]["linked"] == 1
+    ids = links_of(db.docs).ids
+    assert "C_HAYUN_OLD" not in ids and ids["I_NECKLACE_OLD"] == by_name(db.docs)["목걸이"]
+
+
+@pytest.mark.parametrize("busy", [S.StoreResult(S.BUSY, code="IN_DOUBT", detail={"written": "unknown"}), None])
+def test_plr2_a_record_busy_or_cut_when_sent_alone_is_the_next_starts(on, monkeypatch, busy):
+    qa_project(monkeypatch, cards=[HAYUN_CARD, NECKLACE_OLD])
+    store = route.get_store()
+    real = store.submit_links
+
+    async def whole_refused_then(body, *, root, by, session_ref=None):
+        if body["kind"] != S.PLAN:
+            return await real(body, root=root, by=by, session_ref=session_ref)
+        if len(body["links"]) == 2:
+            return S.StoreResult(S.REFUSED, code="TOO_MANY")
+        if busy is None:
+            await asyncio.sleep(1)  # cut by the budget
+        return busy
+
+    monkeypatch.setattr(store, "submit_links", whole_refused_then)
+    if busy is None:
+        monkeypatch.setattr(first, "START_BUDGET_S", 0.5)
+    _, summary = run(first.start(store, ROOT, PROJECT_ID, "owner:u1"))
+    assert (summary["notWritten"]["links"], summary["notWritten"]["linksRefused"], summary["linked"]) == (2, 0, 0)
+
+
+def test_plr3_the_resolves_place_questions_are_counted_and_said(on, monkeypatch):
+    """A place new to a later glossary has no answer here (M1V-D2a): the start says how many, apart, without "try again"."""
+    db = on
+    plain = {**HAYUN_CARD, "rc3Aliases": []}
+    places = [*copy.deepcopy(qa.RUN_1), {"name": "하윤의 집 부엌", "type": "LOCATION", "variants": [{"id": "L_KITCHEN"}]}]
+    sources = qa_project(monkeypatch, glossary=places, cards=[plain, NECKLACE_CARD])
+    assert start()["answer"]["notWritten"] == CLEAN  # the first glossary's place is new: it gets its key
+    sources.glossary = [*places, {"name": "시장", "type": "LOCATION", "variants": [{"id": "L_MARKET"}]}]
+    again = start()
+    assert again["outcome"] == "partial" and again["answer"]["notWritten"] == {**CLEAN, "places": 1}
+    assert "L_MARKET" not in links_of(db.docs).ids and "L_KITCHEN" in links_of(db.docs).ids
