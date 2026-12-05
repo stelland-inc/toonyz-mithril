@@ -107,7 +107,7 @@ describe('useRc3Step3Cast', () => {
 
 describe('castRefreshKey', () => {
   const list = (records: Step3RecordList['records']): Step3RecordList => ({
-    records, more: false, questions: [], available: { read: true, change: true, approve: true, answer: true },
+    records, more: false, questions: [], available: { read: true, change: true, approve: true, answer: true, start: false },
   });
   const page = (key: string, states: string[]) => ({
     recordKey: key, readable: true, changeable: true, content: person(key, { ko: key }, states.map((s) => ageState(s, 'teenager'))),

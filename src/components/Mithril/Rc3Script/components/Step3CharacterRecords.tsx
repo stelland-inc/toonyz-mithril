@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useState, type ReactNode } from 'react';
-import { Loader2, UserRound } from 'lucide-react';
+import { Loader2, Sparkles, UserRound } from 'lucide-react';
 
 import { Button } from '@/features/studio/StudioButton';
 import { StatusPill, type StatusTone } from '@/features/studio/Workspace';
@@ -9,7 +9,7 @@ import { NativeSelect, cn } from '@/ui';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate, type TranslationKey } from '@/lib/i18n';
 import { stageKey } from '@/lib/rc3/voiceStages';
-import { REASONS, type Step3Failure, type UseRc3Step3Records } from '../hooks/useRc3Step3Records';
+import { REASONS, START, type Step3Failure, type UseRc3Step3Records } from '../hooks/useRc3Step3Records';
 import {
   acceptAllOps,
   approvalNames,
@@ -91,6 +91,7 @@ export const FAILURE_KEYS: Record<Step3Failure, TranslationKey> = {
   notTaken: 'rc3_s3rec_fail_not_taken',
   busy: 'rc3_s3rec_fail_busy',
   unreadable: 'rc3_s3rec_read_failed',
+  seriesNotYet: 'rc3_s3rec_fail_series',
   failed: 'rc3_s3rec_fail_failed',
 };
 
@@ -586,6 +587,76 @@ function PersonCard({
 }
 
 /**
+ * First records (M1V-D1, CD-79): with no record yet and changes allowed, one action makes the project's first records from
+ * what it already has (the characters the script names, the sheets already drawn). Nothing is approved by it. After it,
+ * the list is read again, so the cards and the questions show through the components above.
+ */
+/** FRR-2: what of the last start was not written, in one plain line (counts only), or nothing. */
+function PartialLine({ records }: { records: UseRc3Step3Records }) {
+  const { t } = useLanguage();
+  const started = records.started;
+  if (!started || started.outcome !== 'partial' || records.busy === START) return null;
+  const left = started.answer.notWritten;
+  const line =
+    left.records > 0
+      ? interpolate(t('rc3_s3rec_start_partial_records'), { count: left.records })
+      : interpolate(t('rc3_s3rec_start_partial_links'), { count: left.linkIds + left.questions });
+  return (
+    <p data-testid="step3-start-partial" className="text-sm text-status-draft">
+      {line}
+    </p>
+  );
+}
+
+/** FRR-1/FRR-5: with records there, the start can be run again (it completes what a start left undone). */
+function StartAgain({ records }: { records: UseRc3Step3Records }) {
+  const { t } = useLanguage();
+  const running = records.busy === START;
+  const failure = records.failure?.target === START ? records.failure.why : null;
+  return (
+    <div data-testid="step3-start-again" className="flex flex-wrap items-center justify-end gap-2 px-1">
+      <PartialLine records={records} />
+      {failure && (
+        <p role="alert" className="text-sm text-status-failed">
+          {t(FAILURE_KEYS[failure])}
+        </p>
+      )}
+      <Button size="sm" variant="ghost" disabled={records.busy !== null} onClick={() => void records.start()}>
+        {running ? <Loader2 aria-hidden className="size-4 animate-spin" /> : <Sparkles aria-hidden className="size-4" />}
+        {running ? t('rc3_s3rec_starting') : t('rc3_s3rec_start_again')}
+      </Button>
+    </div>
+  );
+}
+
+function StartRecords({ records }: { records: UseRc3Step3Records }) {
+  const { t } = useLanguage();
+  const running = records.busy === START;
+  const failure = records.failure?.target === START ? records.failure.why : null;
+  const nothing =
+    records.started !== null && records.started.outcome === 'nothing_new' && !running && (records.list?.questions.length ?? 0) === 0;
+  return (
+    <div
+      data-testid="step3-start"
+      className="space-y-3 rounded-3xl border border-dashed border-line-strong px-6 py-6 text-center"
+    >
+      <p className="mx-auto max-w-2xl text-sm text-ink-muted">{t('rc3_s3rec_start_intro')}</p>
+      <Button size="sm" disabled={records.busy !== null} onClick={() => void records.start()}>
+        {running ? <Loader2 aria-hidden className="size-4 animate-spin" /> : <Sparkles aria-hidden className="size-4" />}
+        {running ? t('rc3_s3rec_starting') : t('rc3_s3rec_start')}
+      </Button>
+      {nothing && !failure && <p className="text-sm text-ink-muted">{t('rc3_s3rec_start_nothing')}</p>}
+      <PartialLine records={records} />
+      {failure && (
+        <p role="alert" className="text-sm text-status-failed">
+          {t(FAILURE_KEYS[failure])}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
  * `cast` (S3-207, G-03): the cast side by side (`Step3CastSideBySide`), drawn above the person cards when there is a
  * person; the page passes it, so this page draws exactly as before without it.
  */
@@ -596,7 +667,11 @@ export function Step3CharacterRecords({ records, cast }: { records: UseRc3Step3R
   const unreadable = list ? list.records.filter((r) => !r.readable).length : 0;
   const failureFor = (target: string) => (records.failure?.target === target ? records.failure.why : null);
   const questionFailure =
-    records.failure && list && !list.records.some((r) => r.recordKey === records.failure?.target) ? records.failure.why : null;
+    records.failure && records.failure.target !== START && list && !list.records.some((r) => r.recordKey === records.failure?.target)
+      ? records.failure.why
+      : null;
+  const startable = list !== null && list.records.length === 0 && list.available.start;
+  const startAgain = list !== null && list.records.length > 0 && list.available.start;
 
   return (
     <section aria-labelledby="step3-records-title" data-testid="step3-records" className="space-y-4">
@@ -627,9 +702,11 @@ export function Step3CharacterRecords({ records, cast }: { records: UseRc3Step3R
             records={list.records}
             busy={records.busy}
             disabled={false}
-            onAnswer={(id, reply) => void records.answer(id, reply)}
+            onAnswer={(id, reply, ids) => void records.answer(id, reply, ids)}
           />
-          {people.length === 0 && (
+          {startable && <StartRecords records={records} />}
+          {startAgain && <StartAgain records={records} />}
+          {people.length === 0 && !startable && (
             <p className="rounded-3xl border border-dashed border-line-strong px-6 py-6 text-center text-sm text-ink-muted">
               {t('rc3_s3rec_empty')}
             </p>

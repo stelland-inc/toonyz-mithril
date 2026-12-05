@@ -1135,8 +1135,11 @@ def test_the_planner_only_reads_the_pure_modules_and_nothing_reads_it():
     users = {place for place, text in sources.items() if "rc3_step3_store_plan" in text}
     # Phases 3 and 4 (A-06, A-07) add two readers: the store's link plan and its scope rules, which take the planner's
     # addresses and its record planning. Only the store reads either.
+    # First records (M1V-D1, CD-79; coordinator decision CD-83 of 2026-12-05): the start's preflight plans every request
+    # through the planner's pure functions (``wrap``, ``record_path``, ``link_errors``) before anything is written; it
+    # writes only through the store.
     assert users <= {"core/rc3_step3_store_plan.py", "services/rc3_step3_store.py", "core/rc3_step3_scope.py",
-                     "core/rc3_step3_link_plan.py"}
+                     "core/rc3_step3_link_plan.py", "services/rc3_step3_first_records.py"}
     for module in ("rc3_step3_scope", "rc3_step3_link_plan"):
         readers = {place for place, text in sources.items() if module in text}
         assert readers <= {f"core/{module}.py", "services/rc3_step3_store.py"}, module
@@ -1147,9 +1150,10 @@ def test_the_planner_only_reads_the_pure_modules_and_nothing_reads_it():
     # C-07 (S3-407A): the render pins build the store only to hand it to the K-3 package's entry point
     # (``build_for_episode``); they never call it themselves (A19-D7, held by test_rc4_render_c07_pins.py).
     # E-04b (S3-110): the readiness gate before Direction, the same way (tests/test_rc3_step3_gate_package.py).
+    # First records (CD-79, CD-83): the start reads and writes through the store the K-2 route hands it.
     assert store_users <= {"services/rc3_step3_store.py", "api/routes/rc3_step3_records.py",
                            "workers/handlers/rc3_direction_generation.py", "services/rc4_render_pins.py",
-                           "services/rc3_step3_gate.py"}
+                           "services/rc3_step3_gate.py", "services/rc3_step3_first_records.py"}
 
 
 # --- owner decision 7: the values ----------------------------------------------------------------
