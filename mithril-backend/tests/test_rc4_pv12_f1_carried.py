@@ -510,3 +510,83 @@ def test_the_handler_sends_the_looks_without_staging_when_the_graphs_cannot_be_r
     (handler,) = guarded[0].handlers
     assigned = [n for n in handler.body if isinstance(n, ast.Assign)]
     assert [ast.unparse(n) for n in assigned] == ["staged = {}"]
+
+
+# --- review of round 1's survivors (02-mutants.md): the edges the first tests did not pin -------------------------------
+
+
+@pytest.mark.parametrize(("text", "clauses", "left"), [
+    ("black cloak, carrying a lantern, boots", ["carrying a lantern"], "black cloak, boots"),
+    ("carries a sword; black cloak; boots", ["carries a sword"], "black cloak; boots"),
+    ("black cloak;carries a sword ;  boots", ["carries a sword"], "black cloak ;  boots"),
+    ("black cloak; carries a sword, holds a map", ["carries a sword", "holds a map"], "black cloak"),
+    ("black cloak; carries a sword, holds a map", ["holds a map"], "black cloak; carries a sword"),
+    ("carries a sword", ["carries a sword"], ""),
+    ("black cloak; carries a sword", [], "black cloak; carries a sword"),
+    ("black cloak; carries a sword", ["black cloak"], "black cloak; carries a sword"),  # only carrying clauses go
+])
+def test_without_leaves_out_exactly_the_clauses_with_their_separator(text, clauses, left):
+    assert L.without(text, clauses) == left
+
+
+def test_a_field_left_with_nothing_is_removed_so_a_gender_alone_is_no_look():
+    people = copy.deepcopy(PEOPLE)
+    people[TAEO] = ("chr_taeo", "st_taeo", {"gender": "male", "outfit": "carries a silver sword"}, [], [])
+    found = looks(package(people))
+    staged = L.follow_staging(found, start(s02(), "S02_SH08"))
+    assert "outfit" not in staged[TAEO]["parts"] and said(staged[TAEO]) == "male"
+    block, part = P.storyboard_block(package(people), SCRIPT, (), sg.scene_states(doc(s02())))
+    assert TAEO not in [i for s in block["scenes"] for p in s["people"] for i in p["ids"]]
+    assert {"scene": S02, "id": TAEO, "reason": P.NO_FACTS} in part["leftOut"]
+
+
+def test_an_id_the_state_does_not_know_keeps_its_carried_words():
+    found = looks()
+    stranger = {"C_STRANGER": found[TAEO]}
+    assert L.follow_staging(stranger, start(s02(), "S02_SH08")) == stranger
+
+
+def test_two_clauses_for_one_prop_give_the_holder_one_and_two_props_are_joined():
+    people = copy.deepcopy(PEOPLE)
+    people[HAYUN][2]["outfit"] = "school uniform; holding a sword"  # she claims it too, and never holds it
+    staged = L.follow_staging(looks(package(people)), start(s02(), "S02_SH08"))
+    assert staged[DOGYEOM]["parts"][L.HELD] == "holding a sword"  # the first by ID (하윤's), once
+    graph = s02()
+    graph["scene"]["entry"]["props"].append(prop("I_LANTERN", "a lantern", TAEO))
+    graph["scene"]["entry"]["characters"][2]["holding"].append("I_LANTERN")
+    graph["scene"]["shots"][3]["events"] += [ev("put_down", TAEO, target="I_LANTERN"),
+                                             ev("pick_up", DOGYEOM, target="I_LANTERN", carry="hand")]
+    people = copy.deepcopy(PEOPLE)
+    people[TAEO][2]["outfit"] = "black cloak; carries a silver sword; holds a lantern"
+    staged = L.follow_staging(looks(package(people)), start(graph, "S02_SH08"))
+    assert staged[DOGYEOM]["parts"][L.HELD] == "carries a silver sword; holds a lantern"
+    assert said(staged[DOGYEOM]) == "male; age 18; build tall; wearing hiking jacket; carries a silver sword; holds a lantern"
+
+
+def test_sent_ids_counts_a_line_left_whole_with_a_carried_clause_in_the_middle_and_one_left_partly():
+    people = copy.deepcopy(PEOPLE)
+    people[TAEO][2]["outfit"] = "black cloak, carrying a lantern, boots; carries a silver sword"
+    found = looks(package(people))
+    head = "male; age about 30; hair black; a long scar on the left cheek; wearing black cloak"
+    assert L.sent_ids(f"LOOK:\nTaeo: {head}, carrying a lantern, boots; carries a silver sword.", found) == [TAEO]
+    assert L.sent_ids(f"LOOK:\nTaeo: {head}, carrying a lantern, boots.", found) == [TAEO]  # only the sword left out
+    assert L.sent_ids(f"LOOK:\nTaeo: {head}, boots; carries a silver sword.", found) == [TAEO]  # only the lantern
+    assert L.sent_ids(f"LOOK:\nTaeo: {head}, boots.", found) == [TAEO]
+
+
+def test_sent_ids_counts_only_carrying_clauses_after_the_words():
+    found = looks()
+    assert L.sent_ids(f"LOOK:\nDogyeom: {DOGYEOM_PLAIN}; wearing a coat.", found) == []
+    assert L.sent_ids(f"LOOK:\nDogyeom: {DOGYEOM_PLAIN}; carries a sword; wearing a coat.", found) == []
+    assert L.sent_ids(f"LOOK:\nDogyeom: {DOGYEOM_PLAIN}; carries a sword; holds a map.", found) == [DOGYEOM]
+    assert L.sent_ids(f"LOOK:\nDogyeom: {DOGYEOM_PLAIN}; carries a sword\nnext.", found) == []  # one line only
+    assert L.sent_ids(f": {DOGYEOM_PLAIN}; carries a sword.", found) == [DOGYEOM]  # at the block's very start
+
+
+def test_sent_ids_tries_at_most_four_carrying_clauses_of_a_look():
+    people = copy.deepcopy(PEOPLE)
+    people[DOGYEOM][2]["outfit"] = "jacket; holds a; holds b; holds c; holds d; holds e"
+    found = looks(package(people))
+    base = "male; age 18; build tall; wearing jacket"
+    assert L.sent_ids(f"LOOK:\nX: {base}; holds e.", found) == [DOGYEOM]  # the first four left out
+    assert L.sent_ids(f"LOOK:\nX: {base}; holds a; holds b; holds c; holds d.", found) == []  # the fifth is never tried
