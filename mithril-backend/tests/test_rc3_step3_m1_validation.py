@@ -84,23 +84,51 @@ Z = [{"name": e["name"], "type": e["type"], **({"role": e["role"]} if "role" in 
       "variants": [{"id": v["id"]} for v in e["variants"]]} for e in qa.RUN_1 if e["type"] == "CHARACTER"] + [
     {"name": "목걸이", "type": "ITEM", "variants": [{"id": "I_LOCKET"}]},
     {"name": KITCHEN, "type": "LOCATION", "variants": [{"id": "L_KITCHEN"}]}]
-RUNS = {"X": X, "Y": Y, "Z": Z}
-PLACE_IDS = {"X": ["L_KITCHEN"], "Y": ["L_HAYUN_KITCHEN"], "Z": ["L_KITCHEN"]}
+# M1VR-2: two runs with people of several life stages (as the recorded A and B have 나린 and 은호 at two ages), each stage
+# renamed in the second run, and a person each run names that the other does not (a question one way, absent the other).
+W1 = [{"name": "하윤", "type": "CHARACTER", "role": "main",
+       "variants": [{"id": "C_HAYUN_CHILD", "ageCategory": "young_child"}, {"id": "C_HAYUN", "ageCategory": "teenager"}]},
+      {"name": "미라", "type": "CHARACTER", "role": "supporting",
+       "variants": [{"id": "C_MIRA_YOUNG", "ageCategory": "young_adult"}, {"id": "C_MIRA", "ageCategory": "middle_aged"}]},
+      {"name": "도겸", "type": "CHARACTER", "role": "supporting", "variants": [{"id": "C_DOGYEOM", "ageCategory": "teenager"}]},
+      {"name": "목걸이", "type": "ITEM", "variants": [{"id": "I_NECKLACE"}]},
+      {"name": KITCHEN, "type": "LOCATION", "variants": [{"id": "L_KITCHEN"}]}]
+W2 = [{"name": "하윤", "type": "CHARACTER", "role": "main",
+       "variants": [{"id": "C_YUN_CHILD", "ageCategory": "young_child"}, {"id": "C_YUN", "ageCategory": "teenager"}]},
+      {"name": "미라", "type": "CHARACTER", "role": "supporting",
+       "variants": [{"id": "C_MIRA_20S", "ageCategory": "young_adult"}, {"id": "C_MIRA", "ageCategory": "middle_aged"}]},
+      {"name": "목걸이", "type": "ITEM", "variants": [{"id": "I_NECKLACE"}]},
+      {"name": "태오", "type": "CHARACTER", "role": "supporting", "variants": [{"id": "C_TAEO", "ageCategory": "young_adult"}]},
+      {"name": KITCHEN, "type": "LOCATION", "variants": [{"id": "L_HAYUN_KITCHEN"}]}]
+RUNS = {"X": X, "Y": Y, "Z": Z, "W1": W1, "W2": W2}
+PLACE_IDS = {"X": ["L_KITCHEN"], "Y": ["L_HAYUN_KITCHEN"], "Z": ["L_KITCHEN"], "W1": ["L_KITCHEN"],
+             "W2": ["L_HAYUN_KITCHEN"]}
 
-TEEN, MIDDLE = "teenager", "middle_aged"
+TEEN, MIDDLE, CHILD, YOUNG_ADULT = "teenager", "middle_aged", "young_child", "young_adult"
 # (first run, second run) -> what the second run does, written by hand before the harness ran (the plan's table, on
 # QA-S1). ``attached``: ID -> (the record's name, the age of the state it reaches; None for a prop).
 ORDERS = {
     "X then Y": ("X", "Y", {"held": ["C_MIRA"], "attached": {"C_YUN": ("하윤", TEEN), "I_PENDANT": ("목걸이", None)},
-                            "questions": {"태오": {"C_TAEO": resolver.NO_MATCH}}}),
+                            "questions": {"태오": {"C_TAEO": resolver.NO_MATCH}}, "absent": ["도겸"]}),
     "Y then X": ("Y", "X", {"held": ["C_MIRA"], "attached": {"C_HAYUN": ("하윤", TEEN), "I_NECKLACE": ("목걸이", None)},
-                            "questions": {"도겸": {"C_DOGYEOM": resolver.NO_MATCH}}}),
+                            "questions": {"도겸": {"C_DOGYEOM": resolver.NO_MATCH}}, "absent": ["태오"]}),
     "X then Z": ("X", "Z", {"held": ["C_DOGYEOM", "C_HAYUN", "C_MIRA"], "attached": {"I_LOCKET": ("목걸이", None)},
-                            "questions": {}}),
+                            "questions": {}, "absent": []}),
     "Z then X": ("Z", "X", {"held": ["C_DOGYEOM", "C_HAYUN", "C_MIRA"], "attached": {"I_NECKLACE": ("목걸이", None)},
-                            "questions": {}}),  # the first run knew no age, so an age contradicts nothing
+                            "questions": {}, "absent": []}),  # the first run knew no age, so an age contradicts nothing
     "Y then Z": ("Y", "Z", {"held": ["C_MIRA"], "attached": {"I_LOCKET": ("목걸이", None)},
-                            "questions": {"하윤": {"C_HAYUN": "AGE_UNKNOWN"}, "도겸": {"C_DOGYEOM": resolver.NO_MATCH}}}),
+                            "questions": {"하윤": {"C_HAYUN": "AGE_UNKNOWN"}, "도겸": {"C_DOGYEOM": resolver.NO_MATCH}},
+                            "absent": ["태오"]}),
+    # M1VR-2 (written before these two were run; sealed in their own commit): every stage renamed, each new ID attached
+    # to the state of its own age, a name new to the second run asked, and a record it does not name absent.
+    "W1 then W2": ("W1", "W2", {"held": ["C_MIRA", "I_NECKLACE"],
+                                "attached": {"C_YUN_CHILD": ("하윤", CHILD), "C_YUN": ("하윤", TEEN),
+                                             "C_MIRA_20S": ("미라", YOUNG_ADULT)},
+                                "questions": {"태오": {"C_TAEO": resolver.NO_MATCH}}, "absent": ["도겸"]}),
+    "W2 then W1": ("W2", "W1", {"held": ["C_MIRA", "I_NECKLACE"],
+                                "attached": {"C_HAYUN_CHILD": ("하윤", CHILD), "C_HAYUN": ("하윤", TEEN),
+                                             "C_MIRA_YOUNG": ("미라", YOUNG_ADULT)},
+                                "questions": {"도겸": {"C_DOGYEOM": resolver.NO_MATCH}}, "absent": ["태오"]}),
 }
 
 # --- what an existing app project already holds (A7) ----------------------------------------------------------------
@@ -480,6 +508,15 @@ def test_a1_a_second_run_on_the_first_leaves_one_set_of_records_and_orphans_no_s
             assert sheet_of(current[key], state_key) == card, (key, state_key)
     for found in [*report["held"], *report["attached"]]:
         assert sheet_of(current[found["recordKey"]], found["stateKey"]), found
+        # M1VR-2: the ID reaches the card drawn for the very state (or prop) its link names, in the first run
+        entry = next(e for e in episode.links[found["recordKey"]]["ids"] if e["id"] == found["id"])
+        assert entry["stateKey"] == found["stateKey"], found
+        assert sheet_of(current[found["recordKey"]], found["stateKey"]) == sheets[found["recordKey"]][found["stateKey"]]
+    # M1VR-2: one record per person whatever its stages, and the records the second run does not name are absent
+    names = {k: current[k]["names"]["display"]["ko"] for k in current}
+    assert sorted(names[a["recordKey"]] for a in report["absent"]) == expected["absent"]
+    by_id = {i: episode.ids[i] for i in (*expected["held"], *expected["attached"])}
+    assert len({by_id[i] for i, (name, _) in expected["attached"].items() if name == "하윤"}) <= 1
     # a question is not answered by the resolve: its IDs are in no link
     for question in report["questions"]:
         for item in question["ids"]:
