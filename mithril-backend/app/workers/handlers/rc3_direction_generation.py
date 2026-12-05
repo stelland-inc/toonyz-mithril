@@ -39,6 +39,7 @@ from app.core import (
     rc3_state_review,
     rc3_step3_access,
     rc3_step3_package,
+    rc3_step3_people,
     rc3_step3_planning,
     story_abilities,
     story_entities,
@@ -268,12 +269,12 @@ def _step3_planning(package: dict[str, Any] | None,
 
 
 def _step3_same_person(package: dict[str, Any] | None) -> dict[str, str]:
-    """PV12-F2: ``rc3_step3_package.same_person`` of the package E-03 built, or ``{}`` (none built, or a map that cannot
+    """PV12-F2: ``rc3_step3_people.same_person`` of the package E-03 built, or ``{}`` (none built, or a map that cannot
     be made: staging then checks evidence as today). Never raises."""
     if package is None:
         return {}
     try:
-        return rc3_step3_package.same_person(package)
+        return rc3_step3_people.same_person(package)
     except Exception:  # noqa: BLE001 - it only widens an evidence check; Direction runs as today
         logger.warning("[RC3-DIRECTION] the Step 3 same-person map could not be made; staging as today", exc_info=True)
         return {}
@@ -770,7 +771,7 @@ async def _stage(
     exactly those payloads (``rc3_step3_planning.staging``); every other payload and its template are as without it.
     SC-2c: and ``presence``, the engine's presence check, whose findings ride in each scene's one repair call
     (``rc3_staging.stage_scenes``, ``rc3_presence``).
-    PV12-F2: with ``rc3_step3_planning_enabled`` and the v4 path, ``people`` (``rc3_step3_package.same_person`` of the
+    PV12-F2: with ``rc3_step3_planning_enabled`` and the v4 path, ``people`` (``rc3_step3_people.same_person`` of the
     package E-03 built) on ``V4Staging``: a person's condition under one state ID is evidence under another. Off or
     empty: ``V4Staging.people`` is None and nothing changes.
     """

@@ -1,6 +1,6 @@
 """PV12-F2 on the v4 staging chain and in the direction job.
 
-``V4Staging.people`` (``rc3_step3_package.same_person``): each evaluation of a scene (first reply and verified repair) is
+``V4Staging.people`` (``rc3_step3_people.same_person``): each evaluation of a scene (first reply and verified repair) is
 given the map, so a person's injury recorded under one state ID in S02 is evidence for the same injury staged under the
 person's other ID in S03: no ``PHYSICAL_WITHOUT_EVIDENCE``, so no repair call. Each evaluated record carries the map as
 ``statePeople``. Without it (the default) the repair call is made with the violation, exactly as today.
@@ -202,7 +202,7 @@ async def test_a_map_that_cannot_be_made_stages_as_today(env, monkeypatch, stage
     def boom(package):
         raise RuntimeError("no map")
 
-    monkeypatch.setattr(handler.rc3_step3_package, "same_person", boom)
+    monkeypatch.setattr(handler.rc3_step3_people, "same_person", boom)
     await base.direction_requests(env, monkeypatch, "v4_records_on", on=("rc3_step3_planning_enabled",))
     [v4] = staged
     assert v4.people is None

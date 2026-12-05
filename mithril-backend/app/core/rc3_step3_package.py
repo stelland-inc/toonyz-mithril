@@ -254,28 +254,6 @@ def kind_of(package: dict[str, Any], key: Any) -> str | None:
     return value if value in records.KINDS else None
 
 
-def same_person(package: dict[str, Any]) -> dict[str, str]:
-    """PV12-F2: ``{script_id: recordKey}`` for every script ID the episode link attaches to an **approved** record of a
-    kind with states (a person, a creature, a placeholder: each of its IDs stands for one of its states, so one
-    individual) that at least one other script ID is attached to as well. The ID's own state need not be approved
-    (identity is the record's; a state's approval is about its look). A record that is not approved, a group, a
-    narrator or a prop gives nothing; so does a malformed package. Read from ``lookup`` and the approved ``entries``
-    only: never a name, a role or a kind from ``kinds``. Pure; the package is not changed."""
-    if not isinstance(package, dict) or not isinstance(package.get("lookup"), dict) \
-            or not isinstance(package.get("entries"), dict):
-        return {}
-    by_record: dict[str, list[str]] = {}
-    for script_id, row in package["lookup"].items():
-        if not (isinstance(script_id, str) and script_id and isinstance(row, dict)
-                and isinstance(row.get("recordKey"), str)):
-            continue
-        key = row["recordKey"]
-        entry = package["entries"].get(key)
-        if isinstance(entry, dict) and entry.get("kind") in records.WITH_STATES:
-            by_record.setdefault(key, []).append(script_id)
-    return {script_id: key for key, ids in sorted(by_record.items()) if len(ids) > 1 for script_id in sorted(ids)}
-
-
 def _identities(history: dict[str, Any], marks: dict[int, str | None]) -> list[str] | None:
     """The identity marks of every approval that made a part of the approved version (a part approved earlier is carried
     in it with the version that approved it), sorted, once each. None when one of those approvals carries none."""

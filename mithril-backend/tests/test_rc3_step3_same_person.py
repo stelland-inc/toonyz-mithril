@@ -1,4 +1,4 @@
-"""PV12-F2: ``rc3_step3_package.same_person``, the script IDs the episode link attaches to one approved person record.
+"""PV12-F2: ``rc3_step3_people.same_person``, the script IDs the episode link attaches to one approved person record.
 
 Read from a built package's ``lookup`` and approved ``entries`` only: an approved record of a kind with states, with two
 or more IDs. Never by name; a record that is not approved, a group, a narrator or a prop gives nothing. Offline and $0;
@@ -10,7 +10,7 @@ import copy
 
 import pytest
 
-from app.core import rc3_step3_package as K
+from app.core import rc3_step3_people as K
 from app.services import rc3_step3_store as S
 from tests.fixtures.rc3_step3_links import qa_s1_runs as qa
 from tests.test_rc3_step3_package import Episode, scene
@@ -112,3 +112,18 @@ def test_a_package_built_from_the_store_with_a_same_person_answer():
     assert K.same_person(package) == {"C_DOGYEOM": dogyeom, "C_TAEO": dogyeom}
     # Before the answer, every record holds one ID: nobody is listed.
     assert K.same_person(Episode().package()) == {}
+
+
+def test_the_reader_is_pure_and_never_reaches_the_store_or_the_packages_builder():
+    """It reads a package the direction job already built (E-03); the package's own pins (who builds one, who makes a
+    store) are unchanged because this module names neither."""
+    import ast
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parents[1] / "app" / "core" / "rc3_step3_people.py").read_text(encoding="utf-8")
+    imported = {a.name for n in ast.walk(ast.parse(source)) if isinstance(n, (ast.Import, ast.ImportFrom))
+                for a in n.names} | {n.module for n in ast.walk(ast.parse(source)) if isinstance(n, ast.ImportFrom)}
+    assert imported == {"annotations", "__future__", "Any", "typing", "rc3_step3_records", "app.core"}
+    for word in ("rc3_step3_package", "rc3_step3_store", "read_for_package", "build_for_episode", "get_settings", "config",
+                 "display"):
+        assert word not in source, word

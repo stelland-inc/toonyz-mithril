@@ -2,7 +2,7 @@
 condition (S5 C4/C5).
 
 The episode link can attach two script IDs to one Step 3 person record (QA-S1: 미라 is ``C_MIRA_SIGHTED`` and, after S02,
-``C_MIRA_BLIND``). ``evaluate_scene(people=...)`` takes ``{script_id: recordKey}`` (``rc3_step3_package.same_person``):
+``C_MIRA_BLIND``). ``evaluate_scene(people=...)`` takes ``{script_id: recordKey}`` (``rc3_step3_people.same_person``):
 a physical or permanent part the **inherited** state holds under another ID of the same record counts as evidence for
 the same text staged under this ID. Nothing about how a condition is recorded changes, and without the map (or with
 unlinked IDs) every result is exactly today's.
