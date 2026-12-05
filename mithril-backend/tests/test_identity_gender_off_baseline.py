@@ -51,7 +51,9 @@ from tests.test_rc4_render_off_baseline import _norm
 
 GOLDEN = Path(__file__).parent / "fixtures" / "identity_gender_off_baseline.json"
 WRITE = os.environ.get("IDENTITY_GENDER_BASELINE_WRITE")
-BASE = "3a4a9b931"
+# PV12-F3 (2026-12-06): re-recorded on the slice base 44f79e546 with only the marks wording changed ("a scar", never
+# "marks a scar"); HEAD writes the same bytes, so nothing else moved. The base alone still writes the earlier file.
+BASE = "3a4a9b931+pv12-f3"
 OUT: dict[str, dict[str, str]] = {}
 
 C06_EPISODES = ("approved", "ko_only", "rain", "rain_twice", "veiled", "none")
