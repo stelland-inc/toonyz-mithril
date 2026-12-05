@@ -241,3 +241,14 @@ def test_the_reader_is_pure_and_never_reaches_the_store_or_the_packages_builder(
     for word in ("rc3_step3_package", "rc3_step3_store", "read_for_package", "build_for_episode", "get_settings", "config",
                  "display"):
         assert word not in source, word
+
+
+def test_two_ids_whose_ages_cannot_be_shown_are_never_grouped_together():
+    """Both IDs' states modify no approved age state: neither has an age, so they are not one person (not a shared
+    'unknown' age)."""
+    package = pv12()
+    states = package["entries"][MIRA]["states"]
+    states["st_a"], states["st_b"] = state("condition", "st_missing"), state("outfit", "st_missing")
+    package["lookup"]["C_MIRA_A"] = row(MIRA, "st_a", True)
+    package["lookup"]["C_MIRA_B"] = row(MIRA, "st_b", True)
+    assert K.same_person(package) == {}
