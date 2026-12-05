@@ -206,3 +206,7 @@ async def test_a_map_that_cannot_be_made_stages_as_today(env, monkeypatch, stage
     await base.direction_requests(env, monkeypatch, "v4_records_on", on=("rc3_step3_planning_enabled",))
     [v4] = staged
     assert v4.people is None
+
+
+def test_v4_staging_has_no_map_by_default():
+    assert rc3_staging.V4Staging().people is None
