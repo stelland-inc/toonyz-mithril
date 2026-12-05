@@ -261,15 +261,17 @@ def same_person(package: dict[str, Any]) -> dict[str, str]:
     (identity is the record's; a state's approval is about its look). A record that is not approved, a group, a
     narrator or a prop gives nothing; so does a malformed package. Read from ``lookup`` and the approved ``entries``
     only: never a name, a role or a kind from ``kinds``. Pure; the package is not changed."""
-    lookup = package.get("lookup") if isinstance(package, dict) else None
-    entries = package.get("entries") if isinstance(package, dict) else None
-    if not isinstance(lookup, dict) or not isinstance(entries, dict):
+    if not isinstance(package, dict) or not isinstance(package.get("lookup"), dict) \
+            or not isinstance(package.get("entries"), dict):
         return {}
     by_record: dict[str, list[str]] = {}
-    for script_id, row in lookup.items():
-        key = row.get("recordKey") if isinstance(row, dict) else None
-        entry = entries.get(key) if isinstance(key, str) else None
-        if isinstance(script_id, str) and script_id and isinstance(entry, dict) and entry.get("kind") in records.WITH_STATES:
+    for script_id, row in package["lookup"].items():
+        if not (isinstance(script_id, str) and script_id and isinstance(row, dict)
+                and isinstance(row.get("recordKey"), str)):
+            continue
+        key = row["recordKey"]
+        entry = package["entries"].get(key)
+        if isinstance(entry, dict) and entry.get("kind") in records.WITH_STATES:
             by_record.setdefault(key, []).append(script_id)
     return {script_id: key for key, ids in sorted(by_record.items()) if len(ids) > 1 for script_id in sorted(ids)}
 

@@ -81,7 +81,10 @@ def test_names_never_link_ids():
 
 
 @pytest.mark.parametrize("package", [None, [], {}, {"lookup": None, "entries": {}}, {"lookup": {}, "entries": None},
-                                     {"lookup": {"C_A": "x"}, "entries": {}}, {"lookup": {"": row(MIRA, "s", True),
+                                     {"lookup": {"C_A": "x"}, "entries": {}},
+                                     {"lookup": {"C_A": row(["chr"], "s", True), "C_B": row(["chr"], "t", True)},
+                                      "entries": {MIRA: entry(MIRA)}},
+                                     {"lookup": {"": row(MIRA, "s", True),
                                                                                          "C_B": row(MIRA, "t", True)},
                                                                                   "entries": {MIRA: entry(MIRA)}}])
 def test_a_malformed_package_gives_nothing(package):
