@@ -501,10 +501,10 @@ async def start_records(body: Step3StartRequest, user: AuthenticatedUser) -> dic
             raise _refused("not_importable", "These records cannot be made from this project's data") from err
         raise _refused(code.lower(), "Records cannot be made for this project here") from err
     done = answered(result)
-    # FRR-2: "partial" whenever anything of it was not written (a fill not done yet, or what no Store request writes)
+    # FRR-2: "partial" whenever anything of it was not written (``notWritten``: each count with its own reason, CD-81)
     if any(count > 0 for count in summary["notWritten"].values()):
         outcome = "partial"
-    elif any(summary[part] > 0 for part in ("made", "attached", "filled")):
+    elif any(summary[part] > 0 for part in ("made", "attached", "linked", "filled")):
         outcome = "written"
     else:
         outcome = "nothing_new"

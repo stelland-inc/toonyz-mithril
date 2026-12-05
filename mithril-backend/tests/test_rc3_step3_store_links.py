@@ -67,7 +67,6 @@ def twice():
     return client, store
 
 
-@pytest.mark.xfail(strict=True, reason="CD-81 planned links: expected values sealed before the code")
 def test_a1_the_second_run_on_the_first_then_the_owners_answer():
     client, store = a_store()
     first = resolve(store, 1, qa.RUN_1)

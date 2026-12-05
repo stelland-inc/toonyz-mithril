@@ -46,7 +46,6 @@ async def episode_of(client):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("starts", [2, 6])
-@pytest.mark.xfail(strict=True, reason="CD-81 planned links: expected values sealed before the code")
 async def test_simultaneous_starts_make_one_set_of_records(monkeypatch, starts):
     given(monkeypatch, Sources(qa.RUN_1, cards=[HAYUN_CARD, NECKLACE_CARD], identity=MIRA_AGE))
     client = make_client()
@@ -79,7 +78,6 @@ async def test_simultaneous_starts_make_one_set_of_records(monkeypatch, starts):
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(strict=True, reason="CD-81 planned links: expected values sealed before the code")
 async def test_a_start_and_another_writers_resolve_at_once_keep_one_record_per_id(monkeypatch):
     """A6 under a start and a resolve of the same run by another writer at the same moment: whichever lands first, every
     ID stands for one record, and nobody is made twice."""

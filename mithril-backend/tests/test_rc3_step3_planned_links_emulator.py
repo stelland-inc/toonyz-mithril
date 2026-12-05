@@ -20,8 +20,7 @@ from tests.test_rc3_step3_store_emulator import LOCAL, episode_now, link_body, m
 from tests.test_rc3_step3_store_plan import PROJECT
 
 pytestmark = [pytest.mark.skipif(not LOCAL, reason="no local Firestore emulator (FIRESTORE_EMULATOR_HOST)"),
-              pytest.mark.slow,
-              pytest.mark.xfail(strict=True, reason="CD-81 planned links: expected values sealed before the code")]
+              pytest.mark.slow]
 
 C_OLD = [{"name": "", "type": "CHARACTER", "role": None, "from": "script", "ids": [{"id": "C_OLD", "ageCategory": None}]}]
 

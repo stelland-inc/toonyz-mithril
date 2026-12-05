@@ -553,7 +553,6 @@ def test_a1_a_second_run_on_the_first_leaves_one_set_of_records_and_orphans_no_s
             assert item["id"] not in episode.ids, item
 
 
-@pytest.mark.xfail(strict=True, reason="CD-81 planned links: expected values sealed before the code")
 @pytest.mark.parametrize("backend", BACKENDS)
 def test_a1_places_get_no_record_from_m1_d2(server, backend):
     """D-2 (approved with conditions): place records stay in the Background Bible / M4 store; M1 writes none. Every run
@@ -586,9 +585,6 @@ def test_a1_places_get_no_record_from_m1_d2(server, backend):
         {p: d for p, d in before.items() if any(b in p for b in bible)})
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="M1V-D2: D-2 conditions 2 and 3 (place key and per-episode link, due in Store "
-                                       "Phase 3, A-06) are not built: the resolver still lists places as skipped "
-                                       "(rc3_step3_resolver.py:28, 471-472), so no place ID is in any link")
 @pytest.mark.parametrize("backend", BACKENDS)
 def test_a1_places_have_a_stable_key_and_a_per_episode_link_d2(server, backend):
     """D-2: M1 gives places stable keys, identity matching and per-episode links (the record itself stays in M4). After a

@@ -28,7 +28,6 @@ from tests.test_rc3_step3_store_links import resolve as store_resolve
 
 KITCHEN, SCHOOL, MARKET = "하윤의 집 부엌", "학교", "시장"
 IMPORTER = "script:import"
-PENDING = pytest.mark.xfail(strict=True, reason="CD-81 planned links: expected values sealed before the code")
 
 
 def place(name, *ids):
@@ -63,7 +62,6 @@ def hayun_known():
 # === the place key ===================================================================================================
 
 
-@PENDING
 def test_a_place_key_is_made_as_a_record_key_is_from_the_project_the_kind_and_the_first_id():
     key = resolver.place_key("p1", "L_KITCHEN", ())
     assert key == "plc_" + hashlib.sha1("place\x1fp1\x1fL_KITCHEN\x1f0".encode()).hexdigest()[:12]
@@ -80,7 +78,6 @@ def test_a_place_key_is_made_as_a_record_key_is_from_the_project_the_kind_and_th
 # === matching (the resolver) =========================================================================================
 
 
-@PENDING
 def test_a_first_run_makes_each_named_place_new_and_still_lists_it_skipped_for_m1_5():
     report = resolved(PLACES_1)
     assert [e["name"] for e in report["places"]["new"]] == [KITCHEN, SCHOOL]
@@ -92,7 +89,6 @@ def test_a_first_run_makes_each_named_place_new_and_still_lists_it_skipped_for_m
     assert len(report["new"]) == 4 and report["questions"] == []  # people and props as before
 
 
-@PENDING
 def test_a_second_run_holds_a_place_by_its_id_attaches_one_by_its_name_and_asks_about_a_new_one():
     places = [place_link(K1, ("L_KITCHEN", KITCHEN)), place_link(K2, ("L_SCHOOL", SCHOOL))]
     report = resolved(PLACES_2[4:], places)
@@ -103,14 +99,12 @@ def test_a_second_run_holds_a_place_by_its_id_attaches_one_by_its_name_and_asks_
         {"id": "L_MARKET", "ageCategory": None, "why": resolver.NO_MATCH, "candidates": []}]}]
 
 
-@PENDING
 def test_a_name_is_compared_as_the_resolver_compares_names():
     places = [place_link(K1, ("L_KITCHEN", KITCHEN))]
     report = resolved([place(" 하윤의 집　부엌 ", "L_K2")], places)  # spaces of every kind count for nothing
     assert [a["placeKey"] for a in report["places"]["attached"]] == [K1]
 
 
-@PENDING
 def test_a_place_the_run_names_otherwise_under_the_same_id_is_asked():
     report = resolved([place("거실", "L_KITCHEN")], [place_link(K1, ("L_KITCHEN", KITCHEN))])
     assert report["places"]["held"] == []
@@ -119,13 +113,11 @@ def test_a_place_the_run_names_otherwise_under_the_same_id_is_asked():
                                 "candidates": [{"placeKey": K1, "why": resolver.BY_ID}]}]
 
 
-@PENDING
 def test_a_place_with_no_name_is_held_by_its_id():
     report = resolved([place("", "L_KITCHEN")], [place_link(K1, ("L_KITCHEN", KITCHEN))])
     assert report["places"]["held"] == [{"id": "L_KITCHEN", "placeKey": K1, "name": "", "from": "glossary"}]
 
 
-@PENDING
 def test_an_id_the_run_lists_twice_is_asked_wherever_it_stands():
     report = resolved([place(KITCHEN, "L_KITCHEN"), place(SCHOOL, "L_KITCHEN")], [place_link(K1, ("L_KITCHEN", KITCHEN))])
     assert asked(report) == {KITCHEN: {"L_KITCHEN": resolver.ID_TWICE}, SCHOOL: {"L_KITCHEN": resolver.ID_TWICE}}
@@ -135,7 +127,6 @@ def test_an_id_the_run_lists_twice_is_asked_wherever_it_stands():
     assert [i["why"] for q in report["questions"] for i in q["ids"]] == [resolver.ID_TWICE]
 
 
-@PENDING
 def test_a6_one_id_never_stands_for_a_person_and_a_place():
     # a person's ID named as a place: the place is asked, the person keeps it
     report = resolved([place("방", "C_HAYUN")], known=[hayun_known()])
@@ -150,7 +141,6 @@ def test_a6_one_id_never_stands_for_a_person_and_a_place():
         ("L_KITCHEN", resolver.OTHER_TYPE, [])]
 
 
-@PENDING
 def test_a_name_that_two_entries_or_two_places_share_is_asked():
     report = resolved([place(KITCHEN, "L_A"), place(KITCHEN, "L_B")])  # alone: still not new
     assert report["places"]["new"] == []
@@ -165,21 +155,18 @@ def test_a_name_that_two_entries_or_two_places_share_is_asked():
     assert [i["why"] for q in report["places"]["questions"] for i in q["ids"]] == [resolver.SEVERAL_ENTRIES] * 2
 
 
-@PENDING
 def test_a_place_another_entry_holds_by_its_id_is_not_attached_by_a_name():
     report = resolved([place("", "L_A"), place(KITCHEN, "L_C")], [place_link(K1, ("L_A", KITCHEN))])
     assert [h["id"] for h in report["places"]["held"]] == ["L_A"]
     assert asked(report) == {KITCHEN: {"L_C": resolver.STATE_TAKEN}}
 
 
-@PENDING
 def test_an_entry_holds_one_id_and_attaches_its_other_to_the_same_place():
     report = resolved([place(KITCHEN, "L_KITCHEN", "L_KITCHEN_2")], [place_link(K1, ("L_KITCHEN", KITCHEN))])
     assert [(h["id"], h["placeKey"]) for h in report["places"]["held"]] == [("L_KITCHEN", K1)]
     assert [(a["id"], a["placeKey"]) for a in report["places"]["attached"]] == [("L_KITCHEN_2", K1)]
 
 
-@PENDING
 def test_an_id_with_no_name_beside_a_held_one_is_asked_with_its_entrys_place():
     report = resolved([place("", "L_KITCHEN", "L_Q")], [place_link(K1, ("L_KITCHEN", KITCHEN))])
     [question] = report["places"]["questions"]
@@ -187,7 +174,6 @@ def test_an_id_with_no_name_beside_a_held_one_is_asked_with_its_entrys_place():
                                 "candidates": [{"placeKey": K1, "why": resolver.BY_ENTRY}]}]
 
 
-@PENDING
 def test_a_place_with_no_name_or_only_from_the_script_is_never_simply_new():
     report = resolved([place("", "L_A")])
     assert report["places"]["new"] == [] and asked(report) == {"": {"L_A": resolver.NAME_UNKNOWN}}
@@ -202,7 +188,6 @@ def test_a_place_with_no_name_or_only_from_the_script_is_never_simply_new():
     assert asked(alone) == {"역": {"L_Z": resolver.NO_MATCH}}  # the script's is asked: another entry could be it
 
 
-@PENDING
 def test_a_place_link_is_made_from_a_new_entry_and_grows_by_what_is_attached():
     entry = resolver.entries([place(KITCHEN, "L_A", "L_B")])[0]
     link = resolver.place_from_entry(entry, project_id="p1", taken=(), by=IMPORTER)
@@ -259,12 +244,10 @@ def _with(path, value):
     ({**GOOD, "ids": [GOOD["ids"][0], {**GOOD["ids"][0], "by": "owner:u1"}]}, ["TWICE:$.ids.L_A"]),
     ({**GOOD, "ids": ["L_A"]}, ["NOT_AN_OBJECT:$.ids[0]"]),
 ])
-@PENDING
 def test_a_place_link_is_closed_at_every_level(link, expected):
     assert records.place_link_errors(copy.deepcopy(link)) == expected
 
 
-@PENDING
 def test_a_new_place_link_says_nothing_yet():
     assert records.new_place_link(K1) == {"schema": records.PLACE_LINK_SCHEMA, "placeKey": K1, "ids": []}
     for bad in ("chr_000000000001", "plc_", 7):
@@ -275,7 +258,6 @@ def test_a_new_place_link_says_nothing_yet():
 # === the resolve writes place links (the link planner) ===============================================================
 
 
-@PENDING
 def test_a_resolve_writes_a_place_link_for_each_new_place_and_the_guard_holds_its_ids():
     ep = Ep()
     planned = ep.commit(ep.resolve(PLACES_1))
@@ -297,7 +279,6 @@ def test_a_resolve_writes_a_place_link_for_each_new_place_and_the_guard_holds_it
     assert [k["record"]["recordKey"] for k in L.known_of(episode_, ep.current)] == sorted(ep.current)
 
 
-@PENDING
 def test_the_second_run_attaches_the_place_under_another_id_and_asks_about_a_new_one():
     ep = Ep()
     ep.commit(ep.resolve(PLACES_1))
@@ -317,7 +298,6 @@ def _episode_with(ep, path, data):
     return L.episode_of(ROOT, links, docs.get(L.guard_path(ROOT)))
 
 
-@PENDING
 def test_the_episode_refuses_a_place_link_that_is_not_one():
     ep = Ep()
     ep.commit(ep.resolve(PLACES_1))
@@ -344,7 +324,6 @@ def test_the_episode_refuses_a_place_link_that_is_not_one():
     assert caught.value.code == L.ID_CONFLICT
 
 
-@PENDING
 def test_a6_a_link_write_that_would_give_a_places_id_to_a_record_or_a_records_to_a_place_is_refused():
     ep = Ep()
     ep.commit(ep.resolve(PLACES_1))
@@ -362,7 +341,6 @@ def test_a6_a_link_write_that_would_give_a_places_id_to_a_record_or_a_records_to
     assert caught.value.code == L.ID_CONFLICT
 
 
-@PENDING
 def test_a_place_link_that_is_not_one_or_beyond_the_limits_is_never_written():
     ep = Ep()
     ep.commit(ep.resolve(PLACES_1))
@@ -416,7 +394,6 @@ def older_links(ep):
             {"recordKey": key_of(ep, "목걸이"), "ids": [{"id": "I_OLD", "stateKey": None, "from": "script"}]}]
 
 
-@PENDING
 def test_planned_ids_are_added_to_their_links_by_the_servers_writer_and_a_repeat_adds_nothing():
     ep = first()
     hayun, necklace = key_of(ep, "하윤"), key_of(ep, "목걸이")
@@ -434,7 +411,6 @@ def test_planned_ids_are_added_to_their_links_by_the_servers_writer_and_a_repeat
     assert again.links == [] and again.answer == {"planned": 2, "added": 0, "held": 2, "links": 0}
 
 
-@PENDING
 def test_a_planned_id_already_held_as_planned_is_counted_and_the_rest_is_added():
     ep = first()
     links = older_links(ep)
@@ -451,7 +427,6 @@ def _refused(ep, links, run_=OLDER):
     return caught.value.code
 
 
-@PENDING
 def test_a_planned_id_the_run_does_not_name_or_names_twice_is_refused():
     ep = first()
     links = older_links(ep)
@@ -468,14 +443,12 @@ def test_a_planned_id_the_run_does_not_name_or_names_twice_is_refused():
 
 @pytest.mark.parametrize(("kind", "from_"), [("ITEM", "glossary"), ("LOCATION", "glossary"), ("CHARACTER", "script"),
                                               ("", "glossary")])
-@PENDING
 def test_a_planned_id_the_run_types_otherwise_is_refused(kind, from_):
     ep = first()
     run_ = [{**OLDER[0], "type": kind, "from": from_}, OLDER[1]]
     assert _refused(ep, older_links(ep), run_) == "PLAN_TYPE"
 
 
-@PENDING
 def test_a_planned_link_of_a_record_this_episode_does_not_use_is_refused():
     ep = first()
     links = older_links(ep)
@@ -483,7 +456,6 @@ def test_a_planned_link_of_a_record_this_episode_does_not_use_is_refused():
     assert _refused(ep, links) == "RECORD_UNKNOWN"
 
 
-@PENDING
 def test_a_planned_link_that_does_not_fit_its_record_is_refused():
     ep = first()
     links = older_links(ep)
@@ -494,7 +466,6 @@ def test_a_planned_link_that_does_not_fit_its_record_is_refused():
     assert _refused(ep, links) == L.LINK
 
 
-@PENDING
 def test_a6_a_planned_id_another_record_a_place_or_another_state_holds_is_refused():
     ep = first()
     mira = [{"recordKey": key_of(ep, "하윤"), "ids": [{"id": "C_MIRA", "stateKey": hayun_state(ep), "from": "glossary"}]}]
@@ -517,7 +488,6 @@ def test_a6_a_planned_id_another_record_a_place_or_another_state_holds_is_refuse
     assert _refused(ep, moved, run_) == L.ID_CONFLICT
 
 
-@PENDING
 def test_a_plan_says_who_and_why_and_comes_from_a_plan():
     ep = first()
     with pytest.raises(P.PlanError) as caught:
@@ -551,7 +521,6 @@ def store_older(client):
             {"recordKey": names["목걸이"], "ids": [{"id": "I_OLD", "stateKey": None, "from": "script"}]}], names, state
 
 
-@PENDING
 def test_a_plan_request_is_written_once_in_one_commit_and_repeated():
     client, store = a_store()
     store_resolve(store, 1, qa.RUN_1)
@@ -572,7 +541,6 @@ def test_a_plan_request_is_written_once_in_one_commit_and_repeated():
 
 
 @pytest.mark.parametrize("by", ["script:resolver", "owner:u1", "model:proposal", "read:sheet.png", ""])
-@PENDING
 def test_only_the_servers_planning_writer_plans_links_and_nothing_is_read_for_another(by):
     client, store = a_store()
     store_resolve(store, 1, qa.RUN_1)
@@ -616,14 +584,12 @@ def test_a_plan_request_of_any_other_shape_is_refused_before_anything_is_read(bo
     assert (result.outcome, result.code, result.attempts) == (S.REFUSED, "REQUEST", 0) and client.gets == []
 
 
-@PENDING
 def test_the_plan_requests_shape_is_checked_by_the_stores_intake():
     good = plan_body(1, [GOOD_LINK])
     assert S.link_request_of(good) == good and S.link_request_of(good) is not good
     assert S.LINK_KINDS == ("resolve", "answer", "plan") and S.PLAN == "plan"
 
 
-@PENDING
 def test_a_plan_for_a_series_or_a_project_that_is_not_there_is_refused_and_nothing_is_written():
     client, store = a_store()
     store_resolve(store, 1, qa.RUN_1)
@@ -638,7 +604,6 @@ def test_a_plan_for_a_series_or_a_project_that_is_not_there_is_refused_and_nothi
     assert client.docs == before
 
 
-@PENDING
 def test_a6_two_plans_that_would_give_one_id_to_two_records_leave_one():
     client, store = a_store()
     store_resolve(store, 1, qa.RUN_1)
@@ -651,7 +616,6 @@ def test_a6_two_plans_that_would_give_one_id_to_two_records_leave_one():
     assert episode(client).ids["C_OLD"] == names["하윤"]
 
 
-@PENDING
 def test_a_plan_beyond_one_commit_is_refused_plainly_and_nothing_is_written(monkeypatch):
     client, store = a_store()
     store_resolve(store, 1, qa.RUN_1)
@@ -664,7 +628,6 @@ def test_a_plan_beyond_one_commit_is_refused_plainly_and_nothing_is_written(monk
     assert run(store.submit_links(plan_body(2, links), root="projects/p1", by=IMPORTER)).outcome == S.WRITTEN
 
 
-@PENDING
 def test_a_refused_plan_in_the_planner_is_answered_with_its_code_and_nothing_is_written():
     client, store = a_store()
     store_resolve(store, 1, qa.RUN_1)
@@ -680,7 +643,6 @@ def test_a_refused_plan_in_the_planner_is_answered_with_its_code_and_nothing_is_
 # === places through the Store ========================================================================================
 
 
-@PENDING
 def test_a_resolve_through_the_store_writes_place_links_that_only_the_link_readers_see():
     client, store = a_store()
     result = store_resolve(store, 1, PLACES_1)

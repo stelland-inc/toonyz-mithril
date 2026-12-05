@@ -62,8 +62,10 @@ from app.core import rc3_step3_records as records
 from app.core import rc3_step3_versions as versions
 
 # Raised when a rule of M1-1 to M1-4 changes: a store that meets a higher one only reads. 2: coordinator decision C4 adds
-# the optional gender fact to a record (``rc3_step3_records.IDENTITY``), which code of rules 1 does not know.
-RULES = 2
+# the optional gender fact to a record (``rc3_step3_records.IDENTITY``), which code of rules 1 does not know. 3: planned
+# links (CD-81, D-2) add places' links to an episode (``rc3_step3_records.place_link_errors``, matched by the resolver),
+# which code of rules 2 does not know: it reads an episode that holds one as not the store's, and never writes there.
+RULES = 3
 KB, MB = 1024, 1024 * 1024
 FIRESTORE_DOCUMENT = MB  # what Firestore itself refuses
 FIRESTORE_FIELDS = 20_000  # 40,000 index entries, two for each field counted the worst way, while ``doc`` is indexed

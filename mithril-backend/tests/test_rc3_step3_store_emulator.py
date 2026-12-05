@@ -2229,7 +2229,6 @@ async def resolved_twice(client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(strict=True, reason="CD-81 planned links: expected values sealed before the code")
 async def test_a1_the_second_run_on_the_first_through_the_store():
     """M1 criterion A1 on QA-S1 (hand-written runs): one set of records, the new IDs attached in the links, and a question
     only where name and age do not match (태오). The owner's answer is logged; the next run asks nothing more."""

@@ -25,7 +25,13 @@ differ.
 
 Cases the proposal does not cover are asked rather than matched: the same ID under another name, age category or type
 (plan decision D-3), and a name that only says what someone is ("엄마"), which the series registry does not join either.
-Places are not resolved here and are listed as ``skipped``: whether they are in M1 is open (plan decision D-2).
+
+**Places** (owner decision D-2, CD-81) get no record here: they are still listed in ``skipped`` (M1-5 reads it, D-2
+condition 4). They get a stable key (``place_key``) and a per-episode link instead, and ``places`` (the episode's place
+links) are matched by the same rules where they apply: the same ID, then the same name, otherwise a question. A place
+has no age, no state and, in this slice, no answer of the owner. The report's ``places`` says, for the run's places,
+what is ``held``, ``attached``, ``new`` and asked (``questions``). One ID never stands for a person or a prop and a
+place: an ID one of them holds is asked when the run types it as the other (``SAME_ID_OTHER_TYPE``).
 """
 
 from __future__ import annotations
@@ -45,7 +51,7 @@ from app.core.rc3_step3_records import RecordError
 from app.core.voice_bible import AGE_ORDER, AGE_WORDS
 
 RESOLVER = "script:resolver"
-CHARACTER, ITEM = "CHARACTER", "ITEM"
+CHARACTER, ITEM, PLACE = "CHARACTER", "ITEM", "LOCATION"
 # The record kinds an entry of a type can be. A group and a narrator are never made from a glossary.
 KINDS_OF: dict[str, tuple[str, ...]] = {CHARACTER: records.WITH_STATES, ITEM: (records.PROP,)}
 NEW_KIND = {CHARACTER: records.PERSON, ITEM: records.PROP}
@@ -100,6 +106,13 @@ def record_key(kind: str, project_id: str, first_id: str, taken: Iterable[str]) 
     if kind not in _PREFIX:
         raise RecordError("KIND", f"unknown kind {kind!r}")
     return _hashed(taken, _PREFIX[kind], 12, kind, project_id, first_id)
+
+
+def place_key(project_id: str, first_id: str, taken: Iterable[str]) -> str:
+    """D-2: the key of a new place, made as a record's is (``record_key``): once, from the project, the kind and the ID it
+    was first known by, and different from every key in ``taken``. A place has no record: the key names its link, and
+    whatever later joins rooms to places (a room record's ``placeIds``)."""
+    return _hashed(taken, records.PLACE_PREFIX[:-1], 12, "place", project_id, first_id)
 
 
 def state_key(record_key_: str, first_id: str, taken: Iterable[str]) -> str:
@@ -264,17 +277,20 @@ def _state_age(record: dict[str, Any], key: str | None) -> str | None:
 
 
 def resolve(run: list[dict[str, Any]], known: list[Known], *, offered: Iterable[dict[str, Any]] = (),
-            answers: Iterable[dict[str, Any]] = ()) -> dict[str, Any]:
+            answers: Iterable[dict[str, Any]] = (), places: Iterable[dict[str, Any]] = ()) -> dict[str, Any]:
     """One run's entries (``entries``) against the records this episode uses. See the module's text.
 
     ``offered``: ``[{record, ids}]``, records of the series this episode does not use yet, with the IDs other episodes
-    know them by. ``answers``: the episode's answer log, oldest first. The result holds only new objects."""
-    return _Run(run, known, list(offered), _Log(answers)).result()
+    know them by. ``answers``: the episode's answer log, oldest first. ``places``: the episode's place links
+    (``records.place_link_errors``). The result holds only new objects."""
+    return _Run(run, known, list(offered), _Log(answers), list(places)).result()
 
 
 class _Run:
-    def __init__(self, run: list[dict[str, Any]], known: list[Known], offered: list[dict[str, Any]], log: _Log):
-        self.run, self.known, self.offered, self.log = run, known, offered, log
+    def __init__(self, run: list[dict[str, Any]], known: list[Known], offered: list[dict[str, Any]], log: _Log,
+                 places: list[dict[str, Any]]):
+        self.run, self.known, self.offered, self.log, self.places = run, known, offered, log, places
+        self.place_of = {entry["id"]: link["placeKey"] for link in places for entry in link["ids"]}
         self.record = {k["record"]["recordKey"]: k["record"] for k in known}
         self.holders: dict[str, list[tuple[str, str | None]]] = defaultdict(list)
         for k in known:
@@ -311,6 +327,8 @@ class _Run:
         elif self.times[script_id] > 1 and not (
                 holders and self.log.settled(script_id, *holders[0], entry, variant["ageCategory"])):
             doubt = ID_TWICE
+        elif script_id in self.place_of:
+            doubt = OTHER_TYPE  # a place holds it (D-2): one ID is never a place and a person or a prop
         elif holders:
             doubt = self._contradiction(entry, variant, *holders[0])
         else:
@@ -497,7 +515,75 @@ class _Run:
                 out["questions"].append({**{k: entry[k] for k in ("name", "type", "role", "from")}, "ids": asked})
         self._absent(out)
         self._notes(out)
+        out["places"] = self._places()
         return out
+
+    # Places (D-2): the same ID, then the same name, otherwise a question.
+    def _places(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"held": [], "attached": [], "new": [], "questions": []}
+        names = {link["placeKey"]: {name_key(i["name"]) for i in link["ids"]} - {""} for link in self.places}
+        mine = [(e, entry) for e, entry in enumerate(self.run) if entry["type"] == PLACE]
+        found: dict[tuple[int, int], str] = {}
+        why: dict[tuple[int, int], str] = {}
+        for e, entry in mine:  # the same ID
+            name = name_key(entry["name"])
+            for v, variant in enumerate(entry["ids"]):
+                script_id, key = variant["id"], self.place_of.get(variant["id"])
+                if script_id in self.holders:
+                    why[e, v] = OTHER_TYPE  # a person or a prop holds it (D-3)
+                elif self.times[script_id] > 1:
+                    why[e, v] = ID_TWICE
+                elif key is not None and name and name not in names[key]:
+                    why[e, v] = OTHER_NAME
+                elif key is not None:
+                    found[e, v] = key
+        held = dict(found)
+        for e, entry in mine:  # the same name
+            name = name_key(entry["name"])
+            named = sorted(k for k, said in names.items() if name in said)
+            for v, _ in enumerate(entry["ids"]):
+                if (e, v) in found or (e, v) in why:
+                    continue
+                if entry["from"] != "glossary" or not named:
+                    why[e, v] = NO_MATCH
+                elif self.entries_named[PLACE, name] > 1:
+                    why[e, v] = SEVERAL_ENTRIES
+                elif len(named) > 1:
+                    why[e, v] = SEVERAL_RECORDS
+                elif any(k == named[0] and at[0] != e for at, k in held.items()):
+                    why[e, v] = STATE_TAKEN  # another entry of the run holds this place by its ID
+                else:
+                    found[e, v] = named[0]
+        alone = not self.places
+        for e, entry in mine:
+            asked = []
+            for v, variant in enumerate(entry["ids"]):
+                if (e, v) in found:
+                    out["held" if (e, v) in held else "attached"].append(
+                        {"id": variant["id"], "placeKey": found[e, v], "name": entry["name"], "from": entry["from"]})
+                else:
+                    asked.append({**variant, "why": why[e, v], "candidates": self._place_candidates(e, variant, names, found)})
+            if len(asked) == len(entry["ids"]) and alone and all(a["why"] == NO_MATCH for a in asked):
+                doubt = self._other_entry(entry)
+                if doubt is None:
+                    out["new"].append(copy.deepcopy(entry))
+                    continue
+                asked = [{**a, "why": doubt} for a in asked]
+            if asked:
+                out["questions"].append({**{k: entry[k] for k in ("name", "type", "role", "from")}, "ids": asked})
+        return out
+
+    def _place_candidates(self, e: int, variant: dict[str, Any], names: dict[str, set[str]],
+                          found: dict[tuple[int, int], str]) -> list[dict[str, Any]]:
+        """The places offered with a place question: the one that holds the ID, those of its name, its entry's."""
+        name = name_key(self.run[e]["name"])
+        out: dict[str, dict[str, Any]] = {}
+        keys = [(self.place_of.get(variant["id"]), BY_ID), *((k, BY_NAME) for k in sorted(names) if name in names[k]),
+                *((k, BY_ENTRY) for at, k in sorted(found.items()) if at[0] == e)]
+        for key, why in keys:
+            if key is not None and key not in out:
+                out[key] = {"placeKey": key, "why": why}
+        return list(out.values())
 
     def _other_entry(self, entry: dict[str, Any]) -> str | None:
         """Why a first entry is not simply new: it has no name, or another entry of this very run could be the same."""
@@ -537,6 +623,26 @@ class _Run:
             if len(found) > 1:
                 out["notes"].append({"code": GROUPED_TOGETHER, "recordKey": key,
                                      "names": [self.run[e]["name"] for e in found]})
+
+
+def attach_place(link: dict[str, Any], attached: Iterable[dict[str, Any]], *, by: str = RESOLVER) -> dict[str, Any]:
+    """A place link with the IDs a plan attaches to its place added, each with the name the run gave it. An ID it holds
+    already is left as it is."""
+    out = copy.deepcopy(link)
+    held = {entry["id"] for entry in out["ids"]}
+    for item in attached:
+        if item["placeKey"] == out["placeKey"] and item["id"] not in held:
+            held.add(item["id"])
+            out["ids"].append({"id": item["id"], "name": item["name"], "from": item["from"], "by": by})
+    return out
+
+
+def place_from_entry(entry: dict[str, Any], *, project_id: str, taken: Iterable[str], by: str = RESOLVER) -> dict[str, Any]:
+    """The link of a new place (D-2): its key, made from its first ID, and each of its IDs with the name the run gave it.
+    No record and no fact: the place's record is the Background Bible's."""
+    link = records.new_place_link(place_key(project_id, entry["ids"][0]["id"], taken))
+    link["ids"] = [{"id": v["id"], "name": entry["name"], "from": entry["from"], "by": by} for v in entry["ids"]]
+    return link
 
 
 def attach(link: dict[str, Any], attached: Iterable[dict[str, Any]], *, by: str = RESOLVER) -> dict[str, Any]:
