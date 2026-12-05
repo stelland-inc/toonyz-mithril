@@ -968,8 +968,11 @@ def test_a6_simultaneous_resolves_of_one_run_make_one_record_per_id(server, back
     results, keys, episode = play(backend, server, scenario)
     assert all(r.outcome == S.WRITTEN for r in results), results
     assert sorted(r.answer["new"] for r in results) == [0] * (resolves - 1) + [4], [r.answer for r in results]
-    assert len(keys) == 4 and sorted(set(episode.ids.values())) == keys
-    assert set(episode.ids) == {"C_HAYUN", "C_MIRA", "C_DOGYEOM", "I_NECKLACE"}
+    assert len(keys) == 4 and sorted(set(episode.links)) == keys
+    # CD-81 (D-2): the run's place gets one key and one link, whichever resolve made it, and no record
+    assert sorted(r.answer["places"]["new"] for r in results) == [0] * (resolves - 1) + [1], [r.answer for r in results]
+    assert sorted(set(episode.ids.values())) == sorted([*keys, *episode.places]) and len(episode.places) == 1
+    assert set(episode.ids) == {"C_HAYUN", "C_MIRA", "C_DOGYEOM", "I_NECKLACE", "L_KITCHEN"}
     assert records.id_conflicts(list(episode.links.values())) == []
 
 
