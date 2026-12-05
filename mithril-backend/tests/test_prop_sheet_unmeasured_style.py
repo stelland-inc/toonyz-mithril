@@ -28,7 +28,7 @@ def pipeline(monkeypatch):
     monkeypatch.setattr(handler, "_stage_upload", AsyncMock(return_value={"image_url": "https://cdn/s.png",
                                                                           "s3_file_name": "props/s.png"}))
     monkeypatch.setattr(handler, "_stage_complete", AsyncMock())
-    monkeypatch.setattr(handler, "_head_crop", AsyncMock(return_value=(None, "disabled")), raising=False)
+    monkeypatch.setattr(handler, "_stage_head_crop", AsyncMock(return_value=(None, "disabled")))
     handle_error = AsyncMock(return_value={"status": "error"})
     monkeypatch.setattr(handler, "_handle_error", handle_error)
     return handle_error
