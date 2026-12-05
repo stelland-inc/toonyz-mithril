@@ -1122,7 +1122,9 @@ def test_the_planner_only_reads_the_pure_modules_and_nothing_reads_it():
     assert imported == {
         "__future__.annotations", "copy", "hashlib", "json", "re", "unicodedata", "collections.abc.Callable",
         "collections.abc.Iterable", "dataclasses.dataclass", "datetime.datetime", "typing.Any", "app.core.rc3_step3_facts",
-        "app.core.rc3_step3_records", "app.core.rc3_step3_versions"}
+        "app.core.rc3_step3_records", "app.core.rc3_step3_versions",
+        # batch gate 14: the rules number, in the one module the room-record store reads it from too (B-PIN)
+        "app.core.rc3_step3_rules"}
     called = {n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "") for n in ast.walk(tree)
               if isinstance(n, ast.Call)}
     assert not called & {"open", "now", "utcnow", "today", "time", "getenv", "print", "input", "exec", "eval", "urlopen"}

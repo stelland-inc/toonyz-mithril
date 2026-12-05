@@ -336,3 +336,23 @@ async def test_an_import_reads_only_and_its_write_carries_the_pin():
                           requested_by=OWNER, args={"ops": plan["ops"], "reason": "brought in"})
     assert made["written"][-1] == PIN
     assert db.docs[PIN] == scope.pin_doc(ROOT, "p1", by=IMPORTER, at=AT)
+
+
+def test_the_pins_rules_are_store_as_own_number_read_from_one_place():
+    """Batch gate 14: the room store's pin records Store A's rules, read from ``rc3_step3_rules`` (which the room store may
+    read: it is not Store A's planner or scope), never a copied number; that module imports nothing."""
+    import ast
+    import pathlib
+
+    from app.core import rc3_step3_rules as store_rules
+
+    assert store.PIN_RULES is store_rules.STORE_RULES is planner.RULES
+    assert store.pin_doc(ROOT, "p1", by=IMPORTER, at=AT)["meta"] == scope.pin_doc(ROOT, "p1", by=IMPORTER, at=AT)["meta"]
+    source = pathlib.Path(store_rules.__file__).read_text(encoding="utf-8")
+    assert not [n for n in ast.walk(ast.parse(source)) if isinstance(n, (ast.Import, ast.ImportFrom))
+                and getattr(n, "module", None) != "__future__"]
+    imported = {n.module for n in ast.walk(ast.parse(pathlib.Path(store.__file__).read_text(encoding="utf-8")))
+                if isinstance(n, ast.ImportFrom)} | {a.name for n in ast.walk(ast.parse(pathlib.Path(store.__file__)
+                                                                               .read_text(encoding="utf-8")))
+                                                    if isinstance(n, ast.Import) for a in n.names}
+    assert not imported & {"app.core.rc3_step3_store_plan", "app.core.rc3_step3_scope"}  # still mirrored, not imported

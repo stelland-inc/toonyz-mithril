@@ -45,6 +45,7 @@ from google.cloud import firestore
 from app.core import rc3_bible_room_import as room_import
 from app.core import rc3_bible_room_records as rooms
 from app.core import rc3_step3_approvers as guard
+from app.core import rc3_step3_rules as store_rules
 
 COLLECTION = "roomRecords"
 # The frozen evidence project: never read for an import, whatever the opt-in list says. The same set as the M1-5 importer's
@@ -102,7 +103,9 @@ def require_root(root: Any) -> str:
 # read its scope and planning modules (the reader boundary its planner tests hold). ``test_rc3_bible_room_store_pin``
 # holds every value and every verdict here equal to Store A's, case by case; a change on either side fails it.
 PIN_SCHEMA = "rc3Step3Scope/1"
-PIN_RULES = 2  # the rules version Store A's pin records in its ``meta`` (Store A's ``RULES``; 2 since C4's gender fact)
+# The rules version Store A's pin records in its ``meta``: Store A's own number, read from the one module that holds it
+# (batch gate 14: a copied number fell behind when CD-81 raised it to 3). Recorded, never compared by either scope.
+PIN_RULES = store_rules.STORE_RULES
 _PIN_FIELDS = frozenset({"schema", "projectId", "root", "by", "at"})
 _SCOPE_ID = re.compile(r"(?!__[^/]*__(?:/|\Z))[A-Za-z0-9_-]{1,128}")  # a document ID, as Store A takes one
 

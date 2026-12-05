@@ -59,17 +59,13 @@ from typing import Any
 
 from app.core import rc3_step3_facts as facts
 from app.core import rc3_step3_records as records
+from app.core import rc3_step3_rules as store_rules
 from app.core import rc3_step3_versions as versions
 
-# Raised when a rule of M1-1 to M1-4 changes: a store that meets a higher one only reads. 2: coordinator decision C4 adds
-# the optional gender fact to a record (``rc3_step3_records.IDENTITY``), which code of rules 1 does not know. 3: planned
-# links (CD-81, D-2) add places' links to an episode (``rc3_step3_records.place_link_errors``, matched by the resolver),
-# which code of rules 2 does not know. Its reach (review PLR-1): every document code of rules 3 writes is stamped 3, so
-# code of rules 2 refuses EVERY episode such code touched, a place-free one too (any link stamped 3: no questions, no
-# resolve, no answer, no plan), and every write to a record holding a document stamped 3; it still reads records. Fail
-# closed, nothing lost: a rollback leaves those projects read-only until the code is rolled forward. Every backend on one
-# Firestore must run rules 3 or later (the register's switch facts).
-RULES = 3
+# Raised when a rule of M1-1 to M1-4 changes: a store that meets a higher one only reads. The number, its history and its
+# reach (review PLR-1: code of rules 2 refuses every episode code of rules 3 touched) are ``rc3_step3_rules``'s, the one
+# place the room-record store reads it from too (B-PIN, batch gate 14).
+RULES = store_rules.STORE_RULES
 KB, MB = 1024, 1024 * 1024
 FIRESTORE_DOCUMENT = MB  # what Firestore itself refuses
 FIRESTORE_FIELDS = 20_000  # 40,000 index entries, two for each field counted the worst way, while ``doc`` is indexed
