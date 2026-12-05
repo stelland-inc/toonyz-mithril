@@ -84,8 +84,8 @@ class Episode:
     places: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
-def _claims(links: dict[str, dict[str, Any]], places: dict[str, dict[str, Any]] | None = None) -> dict[str, str]:
-    return {entry["id"]: key for key, link in (*links.items(), *(places or {}).items()) for entry in link["ids"]}
+def _claims(links: dict[str, dict[str, Any]], places: dict[str, dict[str, Any]]) -> dict[str, str]:
+    return {entry["id"]: key for key, link in (*links.items(), *places.items()) for entry in link["ids"]}
 
 
 def _conflicts(links: dict[str, dict[str, Any]], places: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:

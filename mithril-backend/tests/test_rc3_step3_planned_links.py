@@ -159,6 +159,9 @@ def test_a_place_another_entry_holds_by_its_id_is_not_attached_by_a_name():
     report = resolved([place("", "L_A"), place(KITCHEN, "L_C")], [place_link(K1, ("L_A", KITCHEN))])
     assert [h["id"] for h in report["places"]["held"]] == ["L_A"]
     assert asked(report) == {KITCHEN: {"L_C": resolver.STATE_TAKEN}}
+    # the entry is told by its own place in the run, not by where the ID stands in it
+    report = resolved([place("", "L_X", "L_A"), place(KITCHEN, "L_C")], [place_link(K1, ("L_A", KITCHEN))])
+    assert asked(report)[KITCHEN] == {"L_C": resolver.STATE_TAKEN}
 
 
 def test_an_entry_holds_one_id_and_attaches_its_other_to_the_same_place():
@@ -172,6 +175,10 @@ def test_an_id_with_no_name_beside_a_held_one_is_asked_with_its_entrys_place():
     [question] = report["places"]["questions"]
     assert question["ids"] == [{"id": "L_Q", "ageCategory": None, "why": resolver.NO_MATCH,
                                 "candidates": [{"placeKey": K1, "why": resolver.BY_ENTRY}]}]
+    places = [place_link(K1, ("L_KITCHEN", KITCHEN)), place_link(K2, ("L_SCHOOL", SCHOOL))]
+    report = resolved([place(SCHOOL, "L_SCHOOL"), place("", "L_KITCHEN", "L_Q")], places)  # the entry's own place only
+    [question] = report["places"]["questions"]
+    assert question["ids"][0]["candidates"] == [{"placeKey": K1, "why": resolver.BY_ENTRY}]
 
 
 def test_a_place_with_no_name_or_only_from_the_script_is_never_simply_new():
@@ -205,6 +212,8 @@ def test_a_place_link_is_made_from_a_new_entry_and_grows_by_what_is_attached():
     ], by="script:resolver")
     assert link == before
     assert grown["ids"] == [*before["ids"], {"id": "L_C", "name": KITCHEN, "from": "script", "by": "script:resolver"}]
+    twice = [{"id": "L_E", "placeKey": link["placeKey"], "name": KITCHEN, "from": "glossary"}] * 2
+    assert [e["id"] for e in resolver.attach_place(link, twice)["ids"]] == ["L_A", "L_B", "L_E"]  # an ID once
 
 
 GOOD = {"schema": "rc3.step3.placeLink.v1", "placeKey": K1,
@@ -251,8 +260,15 @@ def test_a_place_link_is_closed_at_every_level(link, expected):
 def test_a_new_place_link_says_nothing_yet():
     assert records.new_place_link(K1) == {"schema": records.PLACE_LINK_SCHEMA, "placeKey": K1, "ids": []}
     for bad in ("chr_000000000001", "plc_", 7):
-        with pytest.raises(records.RecordError):
+        with pytest.raises(records.RecordError) as refused:
             records.new_place_link(bad)
+        assert refused.value.code == "SHAPE"
+
+
+def test_a_place_id_the_script_gives_or_the_owner_links_is_one():
+    link = copy.deepcopy(GOOD)
+    link["ids"][0].update({"from": "script", "by": "owner:u1"})
+    assert records.place_link_errors(link) == [] and records.PLACE_FROM == ("glossary", "script")
 
 
 # === the resolve writes place links (the link planner) ===============================================================
@@ -493,7 +509,28 @@ def test_a_plan_says_who_and_why_and_comes_from_a_plan():
     with pytest.raises(P.PlanError) as caught:
         L.plan_planned(ROOT, ep.episode(), ep.current, run=OLDER, links=older_links(ep), by="", at=AT, reason="x")
     assert caught.value.code == "WRITER"
+    ep.commit(plan(ep, older_links(ep)))
+    for by, at, reason in (("", AT, "x"), (IMPORTER, "yesterday", "x"), (IMPORTER, AT, " ")):  # even with nothing to add
+        with pytest.raises(P.PlanError) as caught:
+            L.plan_planned(ROOT, ep.episode(), ep.current, run=OLDER, links=older_links(ep), by=by, at=at, reason=reason)
+        assert caught.value.code == "WRITER"
     assert L.SOURCES == ("resolve", "answer", "plan")
+
+
+def test_a_records_planned_link_given_twice_is_refused():
+    ep = first()
+    links = older_links(ep)
+    split = [links[0], {**links[1], "recordKey": links[0]["recordKey"]}]
+    assert _refused(ep, split) == "PLAN_RECORD_TWICE"
+
+
+def test_a_place_link_as_it_stands_is_not_written_again():
+    ep = Ep()
+    ep.commit(ep.resolve(PLACES_1))
+    episode_ = ep.episode()
+    same = list(copy.deepcopy(episode_.places).values())
+    assert L.plan_links(ROOT, episode_, [], ep.current, by="script:resolver", at=AT, reason="x", source="resolve",
+                        places=same) == []
 
 
 # === the ``plan`` request through the Store ==========================================================================

@@ -557,6 +557,26 @@ def test_what_the_plan_request_carries_is_the_plans_link_ids_beyond_the_run_and_
                     {"name": "", "type": "ITEM", "role": None, "from": "script", "ids": [{"id": "OLD_ITEM", "ageCategory": None}]}]
     assert other == 1  # THING: a person's ID in the plan, a thing in the glossary before
     assert first.phase2_questions(plan) == 2
+    # an entry of the glossary before that names two planned IDs is in the run once (else the Store refuses it twice)
+    two = {**plan, "links": [{"recordKey": "chr_1", "ids": [
+        {"id": "PAST", "stateKey": "st_1", "from": "glossary", "by": first.IMPORTER},
+        {"id": "PAST_2", "stateKey": "st_2", "from": "glossary", "by": first.IMPORTER}]}]}
+    both = [{**previous[0], "variants": [{"id": "PAST", "ageCategory": "teenager"}, {"id": "PAST_2", "ageCategory": "adult"}]}]
+    links, run_, other = first.planned_links(two, {**inputs, "previous": both}, [])
+    assert [len(link["ids"]) for link in links] == [2] and len(run_) == 1 and other == 0
+
+
+def test_a_cards_ids_are_typed_by_its_category_whatever_else_it_holds():
+    cards = [None, "card", {"category": "background", "name": "A"},
+             {"category": "character", "name": None, "rc3Aliases": "B"},
+             {"category": "object", "name": " C ", "rc3Aliases": ["", 7, "D", " "]},
+             {"category": "character", "name": "D"}]
+    assert first._card_types(cards) == {"C": {"ITEM"}, "D": {"ITEM", "CHARACTER"}}
+    assert first._card_types(None) == {} and first._card_types({"name": "A"}) == {}
+
+
+def test_the_reasons_the_store_records_are_pinned():
+    assert first.PLAN_REASON == "Linked to the IDs of older sheets this project already had. Nothing is approved."
 
 
 def test_two_readings_are_the_same_only_when_every_digest_and_every_key_is():
@@ -1031,7 +1051,16 @@ def test_frr1_a_stop_between_the_resolve_and_the_fills_is_completed_by_the_next_
 def test_a_start_with_everything_written_says_written(on, monkeypatch):
     plain = {**HAYUN_CARD, "rc3Aliases": []}
     qa_project(monkeypatch, cards=[plain, NECKLACE_CARD])
+    store = route.get_store()
+    real, kinds = store.submit_links, []
+
+    async def spy(body, *, root, by, session_ref=None):
+        kinds.append(body["kind"] if isinstance(body, dict) else None)
+        return await real(body, root=root, by=by, session_ref=session_ref)
+
+    monkeypatch.setattr(store, "submit_links", spy)
     result = start()
+    assert kinds == ["resolve"]  # nothing planned beyond the run: no plan request at all
     assert result["outcome"] == "written" and result["answer"]["notWritten"] == CLEAN
 
 
@@ -1333,7 +1362,7 @@ def test_frr7_a_reading_that_hangs_is_cut_and_nothing_is_written(on, monkeypatch
     assert refused.value.code == first.BUSY and db.docs == before and ended == []
 
 
-def test_frr7_after_a_resolve_that_took_the_budget_nothing_more_is_read_or_sent(on, monkeypatch):
+def test_frr7_after_a_resolve_that_took_the_budget_nothing_more_is_read_or_sent(on, monkeypatch, caplog):
     db = on
     qa_project(monkeypatch)
     clock = Clock()
@@ -1362,5 +1391,6 @@ def test_frr7_after_a_resolve_that_took_the_budget_nothing_more_is_read_or_sent(
     monkeypatch.setattr(store, "read_for_import", counted)
     result, summary = run(first.start(store, ROOT, PROJECT_ID, "owner:u1", clock=clock))
     assert result.outcome == S.WRITTEN and kinds == ["resolve"]
+    assert f"{ROOT}: links to older sheets not written: cut None" in caplog.text
     assert summary["notWritten"] == {**CLEAN, "records": 3, "links": 1}
     assert len(record_keys(db.docs)) == 4

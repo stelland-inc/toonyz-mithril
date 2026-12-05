@@ -606,7 +606,7 @@ const PARTIAL_LINES = [
 function PartialLine({ records }: { records: UseRc3Step3Records }) {
   const { t } = useLanguage();
   const started = records.started;
-  if (!started || started.outcome !== 'partial' || records.busy === START) return null;
+  if (!started || records.busy === START) return null;
   const left = started.answer.notWritten;
   const lines = PARTIAL_LINES.filter(([part]) => left[part] > 0);
   if (lines.length === 0) return null;
