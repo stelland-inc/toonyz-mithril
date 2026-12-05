@@ -590,3 +590,23 @@ def test_sent_ids_tries_at_most_four_carrying_clauses_of_a_look():
     base = "male; age 18; build tall; wearing jacket"
     assert L.sent_ids(f"LOOK:\nX: {base}; holds e.", found) == [DOGYEOM]  # the first four left out
     assert L.sent_ids(f"LOOK:\nX: {base}; holds a; holds b; holds c; holds d.", found) == []  # the fifth is never tried
+
+
+# --- review of round 2's survivors (02-mutants.md) ------------------------------------------------------------------------
+
+
+def test_the_planning_note_word_is_fixed():
+    """The record stores it: a contract word, as the other reasons."""
+    assert P.CARRIED_MOVES == "CARRIED_MOVES"
+
+
+def test_at_the_scene_level_nobody_is_given_a_carried_thing_even_one_held_all_scene():
+    graph = s02(sh04=[ev("move", DOGYEOM, to="clearing")])
+    graph["scene"]["entry"]["props"][1]["holder"] = DOGYEOM  # 도겸 holds the sword from the start to the end
+    graph["scene"]["entry"]["characters"][1]["holding"] = [SWORD]
+    graph["scene"]["entry"]["characters"][2]["holding"] = []
+    block, part = P.storyboard_block(package(), SCRIPT, (), sg.scene_states(doc(graph)))
+    people = {p["ids"][0]: p["look"] for s in block["scenes"] if s["scene_id"] == S02 for p in s["people"]}
+    assert people[TAEO] == TAEO_UNARMED and people[DOGYEOM] == DOGYEOM_PLAIN
+    assert L.follow_staging(looks(), *sg.scene_states(doc(graph))[S02])[DOGYEOM]["parts"][L.HELD] == \
+        "carries a silver sword"  # what giving would have done
