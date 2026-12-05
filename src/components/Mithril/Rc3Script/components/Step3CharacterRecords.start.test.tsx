@@ -247,4 +247,14 @@ describe('a start that left something undone (FRR-1, FRR-2)', () => {
     await screen.findAllByTestId('step3-person');
     expect(screen.queryByTestId('step3-start-again')).toBeNull();
   });
+
+  it('a refusal of the start run again is said beside it', async () => {
+    store.add(person('chr_hayun', { ko: '하윤' }, [ageState('st_teen', 'teenager')]));
+    store.startRefusal = { status: 409, code: 'series_gate_closed' };
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: t('rc3_s3rec_start_again') }));
+    const again = screen.getByTestId('step3-start-again');
+    expect(await within(again).findByRole('alert')).toHaveProperty('textContent', t('rc3_s3rec_fail_series'));
+    expect(screen.queryAllByRole('alert')).toHaveLength(1);
+  });
 });
