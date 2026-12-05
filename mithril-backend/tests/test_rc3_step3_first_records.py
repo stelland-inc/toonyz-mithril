@@ -1091,3 +1091,32 @@ def test_an_owner_check_that_fails_otherwise_is_not_hidden(on, monkeypatch):
         run(route.start_allowed(PROJECT_ID, OWNER_USER, True))
     assert run(route.start_allowed(PROJECT_ID, OWNER_USER, False)) is False
     assert run(route.start_allowed(PROJECT_ID, type("U", (), {"uid": ""})(), True)) is False
+
+
+# --- added after the FRR mutation campaign ------------------------------------------------------------------------
+
+
+def test_a_writer_and_approver_who_is_not_the_owner_is_not_offered_the_start(on, monkeypatch):
+    """FRR-5: an admin on both lists reads the project but does not own it: the owner check says no, quietly."""
+    qa_project(monkeypatch)
+    monkeypatch.setattr(route, "_store", S.Rc3Step3Store(route._client, approvers=(OWNER_ID, ADMIN.uid)))
+    assert run(route.start_allowed(PROJECT_ID, ADMIN, True)) is False
+    assert run(route.list_records(PROJECT_ID, ADMIN))["available"]["start"] is False
+    assert run(route.start_allowed(PROJECT_ID, OWNER_USER, True)) is True
+
+
+def test_a_fill_plan_m1_5_refuses_is_logged(on, monkeypatch, caplog):
+    monkeypatch.setattr(imp, "plan", lambda *a, **k: (_ for _ in ()).throw(imp.ImportRefused("PLAN", "x")))
+    now = {"logs": {"k1": _log()}, "taken": ["k1"], "known": []}
+    assert first.fills_for(PROJECT_ID, {"glossary": [], "previous": None, "cards": [], "identity": {}}, now, "owner:u1") == []
+    assert f"[STEP3-START] projects/{PROJECT_ID}: no fill planned: PLAN" in caplog.text
+
+
+def test_reading_on_its_own_counts_from_its_first_reading(on, monkeypatch):
+    qa_project(monkeypatch)
+    clock = Clock()
+    clock.at = 1000.0  # settled_plan given no start: it begins when it is called
+    plan, _ = run(first.settled_plan(route.get_store(), ROOT, PROJECT_ID, clock=clock))
+    assert plan["requests"]
+    with pytest.raises(first.StartRefused):  # given the start's own moment, it counts from there, not from now
+        run(first.settled_plan(route.get_store(), ROOT, PROJECT_ID, clock=Clock(), started=-(first.READ_BY_S + 1)))
