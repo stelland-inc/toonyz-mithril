@@ -591,20 +591,31 @@ function PersonCard({
  * what it already has (the characters the script names, the sheets already drawn). Nothing is approved by it. After it,
  * the list is read again, so the cards and the questions show through the components above.
  */
-/** FRR-2: what of the last start was not written, in one plain line (counts only), or nothing. */
+/**
+ * FRR-2, FRR-8 (CD-81): what of the last start was not written, one plain line for each reason (counts only), or nothing.
+ * The first two the next start does ("try again"); the others it cannot.
+ */
+const PARTIAL_LINES = [
+  ['records', 'rc3_s3rec_start_partial_records'],
+  ['links', 'rc3_s3rec_start_partial_links'],
+  ['questions', 'rc3_s3rec_start_partial_questions'],
+  ['otherKind', 'rc3_s3rec_start_partial_other_kind'],
+  ['unmatched', 'rc3_s3rec_start_partial_unmatched'],
+] as const;
+
 function PartialLine({ records }: { records: UseRc3Step3Records }) {
   const { t } = useLanguage();
   const started = records.started;
   if (!started || started.outcome !== 'partial' || records.busy === START) return null;
   const left = started.answer.notWritten;
-  const line =
-    left.records > 0
-      ? interpolate(t('rc3_s3rec_start_partial_records'), { count: left.records })
-      : interpolate(t('rc3_s3rec_start_partial_links'), { count: left.linkIds + left.questions });
+  const lines = PARTIAL_LINES.filter(([part]) => left[part] > 0);
+  if (lines.length === 0) return null;
   return (
-    <p data-testid="step3-start-partial" className="text-sm text-status-draft">
-      {line}
-    </p>
+    <div data-testid="step3-start-partial" className="space-y-1 text-sm text-status-draft">
+      {lines.map(([part, key]) => (
+        <p key={part}>{interpolate(t(key), { count: left[part] })}</p>
+      ))}
+    </div>
   );
 }
 

@@ -207,15 +207,22 @@ export function approveStep3Record(
 
 /** What the first records' start did (`POST /rc3-step3-records/start`), in counts only. */
 export interface Step3StartResult {
-  /** `partial` (FRR-2): something of it was not written (`notWritten`); a fill is done by the next start. */
+  /** `partial` (FRR-2): something of it was not written (`notWritten`); a fill or a link is done by the next start. */
   outcome: 'written' | 'partial' | 'nothing_new';
   answer: {
     made: number;
     attached: number;
+    /** IDs of older sheets linked to records (FR-D1, CD-81). */
+    linked: number;
     questions: number;
     filled: number;
-    /** Counts only: records still without their sheets or notes, links to older sheets and questions about them. */
-    notWritten: { records: number; linkIds: number; questions: number };
+    /**
+     * Counts only, each with its own reason (CD-81). The next start does `records` (sheets or notes not added yet) and
+     * `links` (links to older sheets not carried over yet); it cannot do `questions` (about older sheets, not asked
+     * here yet), `otherKind` (older sheets the earlier script names as something else) or `unmatched` (records made from
+     * an earlier script, FRR-6).
+     */
+    notWritten: { records: number; links: number; questions: number; otherKind: number; unmatched: number };
   };
 }
 
