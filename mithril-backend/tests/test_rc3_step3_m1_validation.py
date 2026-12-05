@@ -17,9 +17,10 @@ run and glossary readers and the admin lookup. Nothing reaches a provider: ``get
 refuses every lookup and connection outside this machine.
 
 **Material.** QA-S1 only (P6). The recorded glossaries of M1-4's A1 are blocked material (coordinator C37/C38/C41), so
-the five orders of the plan (section 6, "What M1-4 does with the recorded runs") are replayed here on three hand-written
-QA-S1 runs of the same shape: X (``qa_s1_runs.RUN_1``), Y (``RUN_2``, other IDs for the same people) and Z (X with no
-age, as the 2026-11-20 rows recorded none). The recorded runs stay proven at the resolver
+the orders of the plan (section 6, "What M1-4 does with the recorded runs") are replayed here on hand-written QA-S1 runs
+that exercise the same mechanisms, not the same shape (the register lists where each order differs): X
+(``qa_s1_runs.RUN_1``), Y (``RUN_2``, other IDs for the same people), Z (X with no age, as the 2026-11-20 rows recorded
+none), and W1 / W2 (people at two life stages, every stage renamed in W2). The recorded runs stay proven at the resolver
 (``test_rc3_step3_resolver.py``). S3-008 (A8) calls the existing ``built_requests`` of ``test_rc3_step3_regression.py``.
 
     FIRESTORE_EMULATOR_HOST=127.0.0.1:<port> python -m pytest -q -rs tests/test_rc3_step3_m1_validation.py
@@ -105,8 +106,10 @@ PLACE_IDS = {"X": ["L_KITCHEN"], "Y": ["L_HAYUN_KITCHEN"], "Z": ["L_KITCHEN"], "
              "W2": ["L_HAYUN_KITCHEN"]}
 
 TEEN, MIDDLE, CHILD, YOUNG_ADULT = "teenager", "middle_aged", "young_child", "young_adult"
-# (first run, second run) -> what the second run does, written by hand before the harness ran (the plan's table, on
-# QA-S1). ``attached``: ID -> (the record's name, the age of the state it reaches; None for a prop).
+# (first run, second run) -> what the second run does, written by hand (the plan's mechanisms, on QA-S1). ``attached``:
+# ID -> (the record's name, the age of the state it reaches; None for a prop). ``absent``: the names of the records the
+# second run does not name. The five X/Y/Z orders' held, attached and questions came with the harness (cd9d9cf57); the W
+# orders and every ``absent`` were sealed in c10cdd3da before they were first run.
 ORDERS = {
     "X then Y": ("X", "Y", {"held": ["C_MIRA"], "attached": {"C_YUN": ("하윤", TEEN), "I_PENDANT": ("목걸이", None)},
                             "questions": {"태오": {"C_TAEO": resolver.NO_MATCH}}, "absent": ["도겸"]}),
@@ -301,6 +304,31 @@ class EmulatorWorld:
         await self.client.document(path).set(data)
 
 
+class Counted:
+    """The world's Firestore client as the server holds it (``route._client``, and so the Store's): every call that could
+    read or write (a document or collection reference, a transaction, a listing) is counted, on both backends, before it
+    is passed on (M1VR-5)."""
+
+    def __init__(self, client):
+        self._client, self.calls = client, []
+
+    def document(self, path):
+        self.calls.append(("document", path))
+        return self._client.document(path)
+
+    def collection(self, path):
+        self.calls.append(("collection", path))
+        return self._client.collection(path)
+
+    def transaction(self, **options):
+        self.calls.append(("transaction", options))
+        return self._client.transaction(**options)
+
+    def __getattr__(self, name):
+        self.calls.append(("other", name))
+        return getattr(self._client, name)
+
+
 class Services:
     """The readers the routes use beside the Store (project, run, glossary) and the admin lookup, reading the same world.
     ``asked`` records every call, so a refusal can be shown to read nothing."""
@@ -358,7 +386,8 @@ class World:
         monkeypatch.setattr(firestore_service, "get_rc3_run_service", lambda: self.services)
         monkeypatch.setattr(firestore_service, "get_id_converter_service", lambda: self.services)
         monkeypatch.setattr(credits, "get_credits_service", lambda: self.services)
-        monkeypatch.setattr(route, "_client", self.backend.client)
+        self.counted = Counted(self.backend.client)
+        monkeypatch.setattr(route, "_client", self.counted)
         monkeypatch.setattr(route, "_store", None)  # built by the server's own get_store, on this world's client
         app = FastAPI()
         include_rc3_routers(app)
@@ -455,10 +484,11 @@ def sheet_of(content, state_key):
 @pytest.mark.parametrize("backend", BACKENDS)
 @pytest.mark.parametrize("order", list(ORDERS))
 def test_a1_a_second_run_on_the_first_leaves_one_set_of_records_and_orphans_no_sheet(server, backend, order):
-    """A1, in each of the plan's five orders, through the store: the second run's report is the one written by hand
-    (held, attached by name and age, questions only where name or age does not match); its resolve attaches the new IDs
-    in the links and makes no record; no record document changes; every ID keeps its record and state, and every ID the
-    run holds or attaches reaches a drawn sheet."""
+    """A1, in seven orders (the plan's mechanisms on QA-S1, two of them with people at several life stages), through the
+    store: the second run's report is the one written by hand (held, attached by name and age, questions only where name
+    or age does not match, absent); its resolve attaches the new IDs in the links and makes no record; no record document
+    changes; every ID keeps its record and state, and every ID the run holds or attaches reaches the card drawn for the
+    very state its link names."""
     first_name, second_name, expected = ORDERS[order]
 
     async def scenario(world):
@@ -552,7 +582,7 @@ def test_a1_places_get_no_record_from_m1_d2(server, backend):
 
 @pytest.mark.xfail(strict=True, raises=AssertionError, reason="M1V-D2: D-2 conditions 2 and 3 (place key and per-episode link, due in Store "
                                        "Phase 3, A-06) are not built: the resolver still lists places as skipped "
-                                       "(rc3_step3_resolver.py:28, 470-472), so no place ID is in any link")
+                                       "(rc3_step3_resolver.py:28, 471-472), so no place ID is in any link")
 @pytest.mark.parametrize("backend", BACKENDS)
 def test_a1_places_have_a_stable_key_and_a_per_episode_link_d2(server, backend):
     """D-2: M1 gives places stable keys, identity matching and per-episode links (the record itself stays in M4). After a
@@ -647,9 +677,8 @@ def test_a2_over_http_no_writer_is_taken_from_the_request(server, backend):
 # === A3 ==============================================================================================================
 
 
-def _story_op(quote, paragraph="P0002"):
-    return {"op": "state", "where": "shared.eyes", "text": {"ko": "짙은 갈색"}, "quote": quote, "paragraph": paragraph,
-            "episode": "e1"}
+def _story_op(quote, paragraph="P0002", where="shared.eyes", text="짙은 갈색"):
+    return {"op": "state", "where": where, "text": {"ko": text}, "quote": quote, "paragraph": paragraph, "episode": "e1"}
 
 
 @pytest.mark.parametrize("backend", BACKENDS)
@@ -677,8 +706,10 @@ def test_a3_the_store_carries_no_text_so_no_story_fact_is_stored_d1(server, back
 def test_a3_with_the_text_a_fact_without_a_findable_quote_is_stored_as_a_suggestion(server, backend):
     """A3 through the store, with the episode's text given to M1-3 at the one seam where the original-text binding will
     give it (``rc3_step3_store.planner_inputs``; QA-S1 episode 1). A quote the text does not hold is stored as a
-    suggestion that keeps its unverified claim; a quote found in its paragraph is a story fact with its evidence. Both
-    read back as such through ``read_record``."""
+    suggestion that keeps its unverified claim; a quote found in its paragraph, and saying what the fact says, is a story
+    fact with its evidence. Both read back as such through ``read_record``. (A found quote proves the words are in the
+    text, not that they support the fact: plan section 7. The control here uses one that does: P0002 says 하윤's eyes are
+    짙은 갈색.)"""
     real = S.planner_inputs
 
     def with_text(**given):
@@ -691,10 +722,11 @@ def test_a3_with_the_text_a_fact_without_a_findable_quote_is_stored_as_a_suggest
         key = (await world.episode()).ids["C_HAYUN"]
         decisions = (await world.history(key))["head"]["decisions"]
         missing = await world.submit({"requestId": "story_missing", "kind": "change", "recordKey": key, "reason": "read",
-                                      "decisions": decisions, "ops": [_story_op("푸른 눈")]}, by=MODEL)
+                                      "decisions": decisions,
+                                      "ops": [_story_op("푸른 머리", where="shared.hairColour", text="푸른")]}, by=MODEL)
         found = await world.submit({"requestId": "story_found", "kind": "change", "recordKey": key, "reason": "read",
                                     "decisions": decisions + 1,
-                                    "ops": [{**_story_op("짙은 갈색 눈"), "where": "shared.hairColour"}]}, by=MODEL)
+                                    "ops": [_story_op("짙은 갈색 눈")]}, by=MODEL)
         read = await world.store.read_record(ROOT, key, replay=True)
         return missing, found, read
 
@@ -703,9 +735,10 @@ def test_a3_with_the_text_a_fact_without_a_findable_quote_is_stored_as_a_suggest
     assert (read.stored_errors, read.seal_errors, read.history_errors) == ([], [], [])
     content = versions.current(read.history)
     eyes, hair = content["shared"]["eyes"], content["shared"]["hairColour"]
-    assert (eyes["origin"], eyes["evidence"], eyes["by"]) == ("suggested", None, MODEL)
-    assert eyes["unverified"] == {"code": "QUOTE_NOT_FOUND", "episode": "e1", "paragraph": "P0002", "quote": "푸른 눈"}
-    assert (hair["origin"], hair["unverified"], hair["evidence"]["paragraph"]) == ("source", None, "P0002")
+    assert (hair["origin"], hair["evidence"], hair["by"]) == ("suggested", None, MODEL)
+    assert hair["unverified"] == {"code": "QUOTE_NOT_FOUND", "episode": "e1", "paragraph": "P0002", "quote": "푸른 머리"}
+    assert (eyes["origin"], eyes["unverified"], eyes["evidence"]["paragraph"], eyes["evidence"]["quote"]) == (
+        "source", None, "P0002", "짙은 갈색 눈")
 
 
 # === A4 ==============================================================================================================
@@ -722,6 +755,7 @@ def test_a4_a_shared_record_with_a_where_it_applies_list_is_refused_at_the_store
     record, on a state, inside its look) is refused by the shape check before anything is written."""
     [entry] = [e for e in resolver.entries(X) if e["name"] == "하윤"]
     record, _ = resolver.record_from_entry(entry, project_id=PROJECT_ID, taken=())
+    control = copy.deepcopy(record)  # the same create without the list: written
     if where == "record":
         record["stateMoments"] = [{"paragraph": "P0002", "fingerprint": "0" * 64}]
     elif where == "state":
@@ -733,18 +767,25 @@ def test_a4_a_shared_record_with_a_where_it_applies_list_is_refused_at_the_store
         before = await world.dump()
         result = await world.submit({"requestId": f"create_{where}", "kind": "create", "recordKey": record["recordKey"],
                                      "reason": "imported", "content": record}, by="script:import")
-        return before, result, await world.dump()
+        after = await world.dump()
+        written = await world.submit({"requestId": f"create_{where}_control", "kind": "create",
+                                      "recordKey": control["recordKey"], "reason": "imported", "content": control},
+                                     by="script:import")
+        return before, result, after, written
 
-    before, result, after = play(backend, server, scenario)
+    before, result, after, written = play(backend, server, scenario)
     assert (result.outcome, result.code, result.attempts) == (S.REFUSED, "CONTENT", 0)  # M1-3: the record's shape
     assert records.record_errors(record) == SHAPE_ERRORS[where]  # what the shape check names
     assert canonical(after) == canonical(before)
+    assert (records.record_errors(control), written.outcome) == ([], S.WRITTEN)  # the control: the list is the difference
 
 
 @pytest.mark.parametrize("backend", BACKENDS)
 def test_a4_over_http_an_operation_with_a_where_it_applies_list_is_refused(server, backend):
-    """A4 at the route: the page's change cannot put a paragraph list on a shared record, in an operation's fields or as
-    the place it writes; nothing is written."""
+    """A4 at the route: the page's change cannot put a paragraph list on a shared record. A field the operation does not
+    have is refused by M1-3's operation shape (``operation``), a place outside the grammar by its path check (``where``),
+    and a place the grammar allows but the record's shape does not have (``shared.appliesIn``,
+    ``states.<key>.paragraphs``) by the shape check itself (``content``). Nothing is written."""
 
     async def scenario(world):
         await world.resolve(1, "X")
@@ -752,15 +793,18 @@ def test_a4_over_http_an_operation_with_a_where_it_applies_list_is_refused(serve
         record = next(r for r in listed["records"] if r["content"]["names"]["display"]["ko"] == "하윤")
         before = await world.dump()
         answers = []
+        state_key = record["content"]["states"][0]["stateKey"]
         for n, op in enumerate(({"op": "design", "where": "shared.build", "text": {"ko": "큰 키"}, "appliesIn": ["P0001"]},
-                                {"op": "design", "where": "stateMoments", "text": {"ko": "P0001"}},
-                                {"op": "design", "where": "shared.build.paragraphs", "text": {"ko": "P0001"}})):
+                                {"op": "design", "where": "shared.appliesIn", "text": {"ko": "P0001, P0002"}},
+                                {"op": "design", "where": f"states.{state_key}.paragraphs", "text": {"ko": "P0001"}},
+                                {"op": "design", "where": "stateMoments", "text": {"ko": "P0001"}})):
             answers.append(await world.post("/change", {"record_key": record["recordKey"], "request_id": f"page_a4_{n}",
                                                         "decisions": record["decisions"], "reason": "typed", "ops": [op]}))
         return before, answers, await world.dump()
 
     before, answers, after = play(backend, server, scenario)
-    assert [a.status_code for a in answers] == [409, 409, 409], [a.json() for a in answers]
+    assert [(a.status_code, a.json()["detail"]["code"]) for a in answers] == [
+        (409, "operation"), (409, "content"), (409, "content"), (409, "where")], [a.json() for a in answers]
     assert canonical(after) == canonical(before)
 
 
@@ -1043,7 +1087,7 @@ def test_a8_with_a_switch_off_every_route_answers_as_before_and_nothing_is_read_
         server.setattr(get_settings(), switch, False)
         before = await world.dump()
         asked_before = len(world.services.asked)
-        gets_before = len(getattr(world.backend.client, "gets", []))
+        calls_before = len(world.counted.calls)
         calls = [await world.get(), await world.get("/record", record_key="chr_x"), await world.get("/cast", run_id="run_1"),
                  await world.post("/change", {"record_key": "chr_x", "request_id": "off_change", "decisions": 1,
                                               "reason": "r", "ops": [{"op": "design", "where": "shared.build",
@@ -1052,8 +1096,7 @@ def test_a8_with_a_switch_off_every_route_answers_as_before_and_nothing_is_read_
                                                "version": 1, "named": ["record"]}),
                  await world.post("/answer", {"request_id": "off_answer", "question_ids": ["C_TAEO"],
                                               "reply": {"answer": "new"}})]
-        read_nothing = (len(world.services.asked) == asked_before,
-                        len(getattr(world.backend.client, "gets", [])) == gets_before)
+        read_nothing = (world.services.asked[asked_before:], world.counted.calls[calls_before:])
         try:
             await package.build_for_episode(world.store, ROOT, script=SCRIPT, paragraphs=[])
             built = None
@@ -1069,7 +1112,7 @@ def test_a8_with_a_switch_off_every_route_answers_as_before_and_nothing_is_read_
         assert answer.json() == ({"detail": "Not Found"} if expected is None else
                                  {"detail": {"code": expected, "message": "Step 3 records are off for this deployment"}})
     assert built == (package.OFF if switch != "rc3_enabled" else None)
-    assert read_nothing == (True, True)
+    assert read_nothing == ([], [])  # no project, run or glossary read; no reference, listing or transaction made
     if switch != "rc3_enabled":
         assert config.status_code == 200 and config.json()["step3Records"] is False
     assert canonical(after) == canonical(before)
