@@ -145,7 +145,7 @@ async def process_prop_design_sheet_generation(
             await _queue_style_retry(job, corrective_prompt, style_score, api_key)
             logger.info(
                 f"[PROP-GEN] {job_id} - Style retry queued "
-                f"(attempt {job.style_attempt + 1}/{job.max_style_retries}, score={style_score.score:.2f})"
+                f"(attempt {job.style_attempt + 1}/{job.max_style_retries}, score={_score_text(style_score)})"
             )
             return {
                 "job_id": job_id,
@@ -190,7 +190,7 @@ async def process_prop_design_sheet_generation(
         logger.info(f"[PROP-GEN] {job_id} ========== JOB COMPLETED SUCCESSFULLY ==========")
         logger.info(f"[PROP-GEN] {job_id} - Image URL: {result['image_url']}")
         logger.info(f"[PROP-GEN] {job_id} - S3 File: {result['s3_file_name']}")
-        logger.info(f"[PROP-GEN] {job_id} - Style score: {style_score.score:.2f} (pass={style_score.pass_})")
+        logger.info(f"[PROP-GEN] {job_id} - Style score: {_score_text(style_score)} (pass={style_score.pass_})")
         return {
             "job_id": job_id,
             "status": "completed",
@@ -211,6 +211,13 @@ async def process_prop_design_sheet_generation(
         logger.exception(f"[PROP-GEN] {job_id} - Unexpected error: {type(e).__name__}: {str(e)}")
         video_error = classify_exception(e)
         return await _handle_error(job, video_error, state_machine, custom_api_key)
+
+
+def _score_text(style_score: StyleScore) -> str:
+    """A style score for a log line. ``None`` means the picture was not measured (audit P2.3, VIS-07: a project with no
+    style profile), which passes but is not a number; formatting it with ``:.2f`` raised after the job had completed
+    (PV-1 finding PV1-D1, 2026-12-06)."""
+    return "not measured" if style_score.score is None else f"{style_score.score:.2f}"
 
 
 def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
@@ -626,7 +633,7 @@ async def _record_style_attempt(
     }
     updated_attempts = list(job.style_attempts or []) + [attempt_entry]
     await job_queue_service.update_job(job.id, style_attempts=updated_attempts)
-    logger.info(f"[PROP-GEN] {job.id} - Recorded style attempt {job.style_attempt} (score={style_score.score:.2f})")
+    logger.info(f"[PROP-GEN] {job.id} - Recorded style attempt {job.style_attempt} (score={_score_text(style_score)})")
 
 
 async def _queue_style_retry(
