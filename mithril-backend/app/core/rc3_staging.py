@@ -65,7 +65,7 @@ class V4Staging:
     scene's record then carries those facts as ``stateFacts``. Off by default: nothing changes, and ``facts`` keeps its
     meaning. It never combines with ``facts`` (one source of facts).
 
-    PV12-F2: ``people``: ``{script_id: recordKey}``, the script IDs the episode link attaches to one approved Step 3
+    PV12-F2: ``people``: ``{script_id: person key}``, the script IDs the episode link attaches to one approved Step 3 (same age)
     person record (``rc3_step3_people.same_person``, made by the direction job from the package it already built, with
     ``rc3_step3_planning_enabled``). Each evaluation (first reply and verified repair) gets it, so a physical or
     permanent part inherited under one of a person's IDs is evidence for the same part staged under another, and each
