@@ -46,6 +46,7 @@ async def episode_of(client):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("starts", [2, 6])
+@pytest.mark.xfail(strict=True, reason="CD-81 planned links: expected values sealed before the code")
 async def test_simultaneous_starts_make_one_set_of_records(monkeypatch, starts):
     given(monkeypatch, Sources(qa.RUN_1, cards=[HAYUN_CARD, NECKLACE_CARD], identity=MIRA_AGE))
     client = make_client()
@@ -56,10 +57,11 @@ async def test_simultaneous_starts_make_one_set_of_records(monkeypatch, starts):
     keys = await keys_of(client)
     assert len(keys) == 4, keys
     episode = await episode_of(client)
-    assert sorted(episode.ids) == ["C_DOGYEOM", "C_HAYUN", "C_MIRA", "I_NECKLACE"]
+    # with the older ID of 하윤's card, which the ``plan`` request writes (FR-D1, CD-81)
+    assert sorted(episode.ids) == ["C_DOGYEOM", "C_HAYUN", "C_HAYUN_OLD", "C_MIRA", "I_NECKLACE"]
     assert set(episode.ids.values()) == set(keys)
     requests = await client.collection(f"{PROJECT}/{S.LINK_REQUESTS}").get()
-    assert len(requests) == 1  # the resolve was written once, whoever wrote it
+    assert len(requests) == 2  # the resolve and the plan request (FR-D1) were each written once, whoever wrote them
     filled = 0
     for key in keys:
         read = await store.read_record(PROJECT, key, replay=True)
@@ -73,10 +75,11 @@ async def test_simultaneous_starts_make_one_set_of_records(monkeypatch, starts):
     again, summary = await first.start(store, PROJECT, PROJECT_ID, STARTER)
     assert again.outcome == S.WRITTEN and summary["made"] == summary["filled"] == 0
     assert {k: (await store.read_record(PROJECT, k)).history for k in keys} == before
-    assert len(await client.collection(f"{PROJECT}/{S.LINK_REQUESTS}").get()) == 1
+    assert len(await client.collection(f"{PROJECT}/{S.LINK_REQUESTS}").get()) == 2
 
 
 @pytest.mark.asyncio
+@pytest.mark.xfail(strict=True, reason="CD-81 planned links: expected values sealed before the code")
 async def test_a_start_and_another_writers_resolve_at_once_keep_one_record_per_id(monkeypatch):
     """A6 under a start and a resolve of the same run by another writer at the same moment: whichever lands first, every
     ID stands for one record, and nobody is made twice."""
@@ -90,7 +93,7 @@ async def test_a_start_and_another_writers_resolve_at_once_keep_one_record_per_i
     keys = await keys_of(client)
     assert len(keys) == 4, keys
     episode = await episode_of(client)
-    assert len(episode.ids) == 4 and set(episode.ids.values()) == set(keys)
+    assert len(episode.ids) == 5 and set(episode.ids.values()) == set(keys)  # with C_HAYUN_OLD (FR-D1)
     for key in keys:
         read = await store.read_record(PROJECT, key, replay=True)
         assert read.history_errors == [] and versions.current(read.history)["recordKey"] == key

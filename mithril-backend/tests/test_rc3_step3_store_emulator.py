@@ -2229,6 +2229,7 @@ async def resolved_twice(client):
 
 
 @pytest.mark.asyncio
+@pytest.mark.xfail(strict=True, reason="CD-81 planned links: expected values sealed before the code")
 async def test_a1_the_second_run_on_the_first_through_the_store():
     """M1 criterion A1 on QA-S1 (hand-written runs): one set of records, the new IDs attached in the links, and a question
     only where name and age do not match (태오). The owner's answer is logged; the next run asks nothing more."""
@@ -2238,11 +2239,11 @@ async def test_a1_the_second_run_on_the_first_through_the_store():
     client = make_client()
     store, first, second = await resolved_twice(client)
     assert (first.outcome, first.answer) == ("written", {"kind": "resolve", "held": 0, "attached": 0, "new": 4,
-                                                         "questions": 0, "links": 4})
+                                                         "questions": 0, "links": 4, "places": {"held": 0, "attached": 0, "new": 0, "questions": 0}})
     keys = await record_keys(client)
     assert len(keys) == 4
     assert (second.outcome, second.answer) == ("written", {"kind": "resolve", "held": 1, "attached": 2, "new": 0,
-                                                           "questions": 1, "links": 2})
+                                                           "questions": 1, "links": 2, "places": {"held": 0, "attached": 0, "new": 0, "questions": 0}})
     assert await record_keys(client) == keys  # one set of records
     episode = await episode_now(client)
     assert {"C_HAYUN", "C_YUN", "I_NECKLACE", "I_PENDANT", "C_MIRA", "C_DOGYEOM"} == set(episode.ids)

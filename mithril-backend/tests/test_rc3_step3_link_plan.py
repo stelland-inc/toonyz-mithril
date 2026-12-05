@@ -82,10 +82,12 @@ def key_of(ep, name):
 # --- an empty episode -----------------------------------------------------------------------------------------------
 
 
+@pytest.mark.xfail(strict=True, reason="CD-81 planned links: expected values sealed before the code")
 def test_the_first_run_makes_one_record_and_one_link_for_each_entry():
     ep = Ep()
     planned = ep.commit(ep.resolve(qa.RUN_1))
-    assert planned.answer == {"held": 0, "attached": 0, "new": 4, "questions": 0, "links": 4}
+    assert planned.answer == {"held": 0, "attached": 0, "new": 4, "questions": 0, "links": 4,
+                              "places": {"held": 0, "attached": 0, "new": 0, "questions": 0}}
     assert [(r["request"]["kind"], r["by"]) for r in planned.records] == [("create", "script:resolver")] * 4
     assert sorted(r["names"]["display"]["ko"] for r in ep.current.values()) == ["도겸", "목걸이", "미라", "하윤"]
     episode = ep.episode()
@@ -109,12 +111,14 @@ def test_every_link_fits_its_record_and_no_id_is_held_twice():
 # --- A1: the second run on the first ---------------------------------------------------------------------------------
 
 
+@pytest.mark.xfail(strict=True, reason="CD-81 planned links: expected values sealed before the code")
 def test_a1_the_second_run_leaves_one_set_of_records_attaches_its_new_ids_and_asks_only_about_taeo():
     ep = first()
     keys = set(ep.current)
     planned = ep.commit(ep.resolve(qa.RUN_2))
     assert set(ep.current) == keys  # one set of records: nothing made
-    assert planned.answer == {"held": 1, "attached": 2, "new": 0, "questions": 1, "links": 2}
+    assert planned.answer == {"held": 1, "attached": 2, "new": 0, "questions": 1, "links": 2,
+                              "places": {"held": 0, "attached": 0, "new": 0, "questions": 0}}
     assert [q["name"] for q in planned.report["questions"]] == ["태오"]
     assert {e["id"] for e in ep.link(key_of(ep, "하윤"))["ids"]} == {"C_HAYUN", "C_YUN"}
     assert {e["id"] for e in ep.link(key_of(ep, "목걸이"))["ids"]} == {"I_NECKLACE", "I_PENDANT"}

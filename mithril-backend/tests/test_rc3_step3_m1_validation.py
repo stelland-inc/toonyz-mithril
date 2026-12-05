@@ -553,11 +553,13 @@ def test_a1_a_second_run_on_the_first_leaves_one_set_of_records_and_orphans_no_s
             assert item["id"] not in episode.ids, item
 
 
+@pytest.mark.xfail(strict=True, reason="CD-81 planned links: expected values sealed before the code")
 @pytest.mark.parametrize("backend", BACKENDS)
 def test_a1_places_get_no_record_from_m1_d2(server, backend):
     """D-2 (approved with conditions): place records stay in the Background Bible / M4 store; M1 writes none. Every run
-    names a place, and after all three runs no record, link or document of M1 holds a place ID, and every Background
-    Bible document is as it was."""
+    names a place, and after all three runs no record of M1 (its head, versions, decisions or requests), no answer and
+    no request record holds a place ID or name: they are only in the place's per-episode link, the episode's guard and
+    the link history (D-2 conditions 1 and 2, CD-81), and every Background Bible document is as it was."""
 
     async def scenario(world):
         before = await world.dump()
@@ -568,10 +570,14 @@ def test_a1_places_get_no_record_from_m1_d2(server, backend):
     before, after = play(backend, server, scenario)
     new = {p: d for p, d in after.items() if p not in before}
     assert new and all(M1_PATHS.fullmatch(p) for p in new), sorted(p for p in new if not M1_PATHS.fullmatch(p))
-    text = json.dumps(typed(new), ensure_ascii=False)
+    place_docs = re.compile(rf"{ROOT}/(?:rc3Links/{records.PLACE_PREFIX}[0-9a-f]{{12}}|rc3LinkGuard/ids|rc3LinkHistory/[0-9]{{6}})")
+    elsewhere = json.dumps(typed({p: d for p, d in new.items() if not place_docs.fullmatch(p)}), ensure_ascii=False)
     for place_id in ("L_KITCHEN", "L_HAYUN_KITCHEN"):
-        assert place_id not in text
-    assert KITCHEN not in text
+        assert place_id not in elsewhere
+    assert KITCHEN not in elsewhere
+    links = [d["doc"] for p, d in new.items() if re.fullmatch(rf"{ROOT}/rc3Links/{records.PLACE_PREFIX}[0-9a-f]{{12}}", p)]
+    assert len(links) == 1 and records.place_link_errors(links[0]) == []  # one place, its link only: no record
+    assert {e["id"] for e in links[0]["ids"]} == {"L_KITCHEN", "L_HAYUN_KITCHEN"}
     made = [d["doc"]["content"] for p, d in new.items() if re.fullmatch(rf"{ROOT}/(rc3Characters|rc3Items)/[^/]+/versions/[0-9]+", p)]
     assert made and {c["kind"] for c in made} == {records.PERSON, records.PROP}
     bible = ("/rc3Places/", "/environments/", "/backgroundBindings/", "/bibleRuns/", "/roomRecords/", "/locationRegistry/",
