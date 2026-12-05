@@ -92,6 +92,8 @@ export interface Step3Available {
   change: boolean;
   approve: boolean;
   answer: boolean;
+  /** FRR-5: whether this person may make the first records here (owner, writer, approver; not a series project). */
+  start: boolean;
 }
 
 export interface Step3RecordList {
@@ -205,8 +207,16 @@ export function approveStep3Record(
 
 /** What the first records' start did (`POST /rc3-step3-records/start`), in counts only. */
 export interface Step3StartResult {
-  outcome: 'written' | 'nothing_new';
-  answer: { made: number; attached: number; questions: number; filled: number };
+  /** `partial` (FRR-2): something of it was not written (`notWritten`); a fill is done by the next start. */
+  outcome: 'written' | 'partial' | 'nothing_new';
+  answer: {
+    made: number;
+    attached: number;
+    questions: number;
+    filled: number;
+    /** Counts only: records still without their sheets or notes, links to older sheets and questions about them. */
+    notWritten: { records: number; linkIds: number; questions: number };
+  };
 }
 
 /** First records (M1V-D1, CD-79): the project's first records, made by the server from what the project already has. */

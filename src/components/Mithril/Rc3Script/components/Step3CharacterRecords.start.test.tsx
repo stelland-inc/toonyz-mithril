@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { LanguageProvider } from '@/contexts/LanguageContext';
-import { translate, type TranslationKey } from '@/lib/i18n';
+import { interpolate, translate, type TranslationKey } from '@/lib/i18n';
 import { useRc3Step3Records } from '../hooks/useRc3Step3Records';
 import { FakeStep3Store, ageState, person } from '../utils/step3RecordsFake.testkit';
 import type { Step3Question } from '../utils/step3RecordsApi';
@@ -76,15 +76,8 @@ describe('the empty page offers one action', () => {
     expect(starts()).toEqual([]); // nothing is made before the person asks
   });
 
-  it('where records cannot be changed, no action is offered and the page reads as before', async () => {
-    const real = store.fetch;
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const response = await real(input, init);
-      if (init?.method && init.method !== 'GET') return response;
-      const data = await response.json();
-      data.available.change = false;
-      return new Response(JSON.stringify(data), { status: 200 });
-    }));
+  it('where the server says this person may not start (FRR-5), no action is offered and the page reads as before', async () => {
+    store.startAllowed = false;
     show();
     expect(await screen.findByText(t('rc3_s3rec_empty'))).toBeTruthy();
     expect(screen.queryByTestId('step3-start')).toBeNull();
@@ -207,5 +200,51 @@ describe('answering a question of several IDs after the start (FR-F1)', () => {
     });
     expect([response.status, (await response.json()).code]).toEqual([409, 'question_gone']);
     expect(store.answers).toEqual([]);
+  });
+});
+
+describe('a start that left something undone (FRR-1, FRR-2)', () => {
+  it.each(['en', 'ko'] as Lang[])('says so in one line with a count, and offers to try again (%s)', async (lang) => {
+    toStart();
+    store.startLeaves = { records: 2, linkIds: 1, questions: 0 };
+    show(lang);
+    fireEvent.click(await screen.findByRole('button', { name: t('rc3_s3rec_start', lang) }));
+    await screen.findAllByTestId('step3-person');
+    const again = await screen.findByTestId('step3-start-again');
+    expect(within(again).getByTestId('step3-start-partial').textContent).toBe(
+      interpolate(t('rc3_s3rec_start_partial_records', lang), { count: 2 })
+    );
+    fireEvent.click(within(again).getByRole('button', { name: t('rc3_s3rec_start_again', lang) }));
+    await waitFor(() => expect(starts()).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByTestId('step3-start-partial')).toBeNull());
+  });
+
+  it('what no request writes is said apart, without "try again"', async () => {
+    toStart();
+    store.startLeaves = { records: 0, linkIds: 1, questions: 2 };
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: t('rc3_s3rec_start') }));
+    const line = await screen.findByTestId('step3-start-partial');
+    expect(line.textContent).toBe(interpolate(t('rc3_s3rec_start_partial_links'), { count: 3 }));
+    expect(line.textContent).not.toContain('C_');
+  });
+
+  it('a complete start says nothing more', async () => {
+    toStart();
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: t('rc3_s3rec_start') }));
+    await screen.findAllByTestId('step3-person');
+    expect(screen.queryByTestId('step3-start-partial')).toBeNull();
+  });
+
+  it('with records there, the start is offered again only to who may start', async () => {
+    store.add(person('chr_hayun', { ko: '하윤' }, [ageState('st_teen', 'teenager')]));
+    show();
+    expect(await screen.findByRole('button', { name: t('rc3_s3rec_start_again') })).toBeTruthy();
+    cleanup();
+    store.startAllowed = false;
+    show();
+    await screen.findAllByTestId('step3-person');
+    expect(screen.queryByTestId('step3-start-again')).toBeNull();
   });
 });

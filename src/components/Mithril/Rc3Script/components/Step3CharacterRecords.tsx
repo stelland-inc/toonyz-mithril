@@ -591,11 +591,50 @@ function PersonCard({
  * what it already has (the characters the script names, the sheets already drawn). Nothing is approved by it. After it,
  * the list is read again, so the cards and the questions show through the components above.
  */
+/** FRR-2: what of the last start was not written, in one plain line (counts only), or nothing. */
+function PartialLine({ records }: { records: UseRc3Step3Records }) {
+  const { t } = useLanguage();
+  const started = records.started;
+  if (!started || started.outcome !== 'partial' || records.busy === START) return null;
+  const left = started.answer.notWritten;
+  const line =
+    left.records > 0
+      ? interpolate(t('rc3_s3rec_start_partial_records'), { count: left.records })
+      : interpolate(t('rc3_s3rec_start_partial_links'), { count: left.linkIds + left.questions });
+  return (
+    <p data-testid="step3-start-partial" className="text-sm text-status-draft">
+      {line}
+    </p>
+  );
+}
+
+/** FRR-1/FRR-5: with records there, the start can be run again (it completes what a start left undone). */
+function StartAgain({ records }: { records: UseRc3Step3Records }) {
+  const { t } = useLanguage();
+  const running = records.busy === START;
+  const failure = records.failure?.target === START ? records.failure.why : null;
+  return (
+    <div data-testid="step3-start-again" className="flex flex-wrap items-center justify-end gap-2 px-1">
+      <PartialLine records={records} />
+      {failure && (
+        <p role="alert" className="text-sm text-status-failed">
+          {t(FAILURE_KEYS[failure])}
+        </p>
+      )}
+      <Button size="sm" variant="ghost" disabled={records.busy !== null} onClick={() => void records.start()}>
+        {running ? <Loader2 aria-hidden className="size-4 animate-spin" /> : <Sparkles aria-hidden className="size-4" />}
+        {running ? t('rc3_s3rec_starting') : t('rc3_s3rec_start_again')}
+      </Button>
+    </div>
+  );
+}
+
 function StartRecords({ records }: { records: UseRc3Step3Records }) {
   const { t } = useLanguage();
   const running = records.busy === START;
   const failure = records.failure?.target === START ? records.failure.why : null;
-  const nothing = records.started !== null && !running && (records.list?.questions.length ?? 0) === 0;
+  const nothing =
+    records.started !== null && records.started.outcome === 'nothing_new' && !running && (records.list?.questions.length ?? 0) === 0;
   return (
     <div
       data-testid="step3-start"
@@ -607,6 +646,7 @@ function StartRecords({ records }: { records: UseRc3Step3Records }) {
         {running ? t('rc3_s3rec_starting') : t('rc3_s3rec_start')}
       </Button>
       {nothing && !failure && <p className="text-sm text-ink-muted">{t('rc3_s3rec_start_nothing')}</p>}
+      <PartialLine records={records} />
       {failure && (
         <p role="alert" className="text-sm text-status-failed">
           {t(FAILURE_KEYS[failure])}
@@ -630,7 +670,8 @@ export function Step3CharacterRecords({ records, cast }: { records: UseRc3Step3R
     records.failure && records.failure.target !== START && list && !list.records.some((r) => r.recordKey === records.failure?.target)
       ? records.failure.why
       : null;
-  const startable = list !== null && list.records.length === 0 && list.available.change;
+  const startable = list !== null && list.records.length === 0 && list.available.start;
+  const startAgain = list !== null && list.records.length > 0 && list.available.start;
 
   return (
     <section aria-labelledby="step3-records-title" data-testid="step3-records" className="space-y-4">
@@ -664,6 +705,7 @@ export function Step3CharacterRecords({ records, cast }: { records: UseRc3Step3R
             onAnswer={(id, reply, ids) => void records.answer(id, reply, ids)}
           />
           {startable && <StartRecords records={records} />}
+          {startAgain && <StartAgain records={records} />}
           {people.length === 0 && !startable && (
             <p className="rounded-3xl border border-dashed border-line-strong px-6 py-6 text-center text-sm text-ink-muted">
               {t('rc3_s3rec_empty')}

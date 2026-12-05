@@ -128,6 +128,9 @@ export class FakeStep3Store {
   /** First records (CD-79): what `POST /start` makes, and the questions it leaves; a refusal when set. */
   toStart: { records: Step3Record[]; questions: Step3Question[] } = { records: [], questions: [] };
   startRefusal: { status: number; code: string } | null = null;
+  /** FRR-5: what the list says of the start (`available.start`); FRR-2: what the next start leaves not written. */
+  startAllowed = true;
+  startLeaves: { records: number; linkIds: number; questions: number } = { records: 0, linkIds: 0, questions: 0 };
   private done = new Map<string, unknown>();
 
   constructor(readonly owner = 'u1') {}
@@ -168,7 +171,7 @@ export class FakeStep3Store {
       records: [...this.records.keys()].sort().map((k) => this.pageRecord(k)),
       more: false,
       questions: clone(this.questions),
-      available: { read: true, change: true, approve: this.phase5, answer: this.phase3 },
+      available: { read: true, change: true, approve: this.phase5, answer: this.phase3, start: this.startAllowed },
     };
   }
 
@@ -323,9 +326,12 @@ export class FakeStep3Store {
     const made = this.toStart.records.filter((r) => !this.records.has(r.recordKey));
     made.forEach((r) => this.add(r));
     if (made.length > 0) this.questions = clone(this.toStart.questions);
+    const notWritten = { ...this.startLeaves };
+    this.startLeaves = { records: 0, linkIds: 0, questions: 0 };
+    const partial = Object.values(notWritten).some((n) => n > 0);
     return {
-      outcome: made.length > 0 ? 'written' : 'nothing_new',
-      answer: { made: made.length, attached: 0, questions: this.questions.length, filled: 0 },
+      outcome: partial ? 'partial' : made.length > 0 ? 'written' : 'nothing_new',
+      answer: { made: made.length, attached: 0, questions: this.questions.length, filled: 0, notWritten },
     };
   }
 
