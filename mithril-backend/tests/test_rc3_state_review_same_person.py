@@ -1,0 +1,108 @@
+"""PV12-F2 in the review replay: a direction staged with the same-person map stores it on each evaluated record
+(``statePeople``); ``replay`` (the K-1 self-check and every owner answer) evaluates each scene with it, read in full by
+``people_of`` or refused (409 ``people_invalid``). A direction whose records carry none replays exactly as before.
+Offline and $0."""
+
+from __future__ import annotations
+
+import copy
+
+import pytest
+
+from app.core import rc3_state_review as rs
+from tests.test_rc3_staging_v4_same_person import PEOPLE, S02, S03, stage
+
+NEW = pytest.mark.xfail(strict=True, reason="PV12-F2 not built yet: no statePeople, no people_of")
+
+SCRIPT = {"scenes": [S02, S03]}
+
+
+def check(records):
+    return rs.self_check(records, rs.state_chain(SCRIPT, records), rs.script_beats(SCRIPT))
+
+
+@pytest.mark.asyncio
+async def test_a_direction_staged_without_the_map_replays_as_before():
+    out, _ = await stage()
+    assert not any("statePeople" in record for record in out.values())
+    assert check(out) == []
+
+
+@NEW
+@pytest.mark.asyncio
+async def test_records_without_the_map_read_as_none():
+    out, _ = await stage()
+    assert rs.people_of(out) is None
+
+
+@NEW
+@pytest.mark.asyncio
+async def test_a_direction_staged_with_the_map_replays_with_it():
+    out, _ = await stage(people=dict(PEOPLE))
+    assert rs.people_of(out) == PEOPLE
+    assert check(out) == []
+    replayed = rs.replay(out, rs.state_chain(SCRIPT, out), rs.script_beats(SCRIPT))["records"]
+    assert replayed == out and replayed["S03"]["violations"] == []
+
+
+@NEW
+@pytest.mark.asyncio
+async def test_removing_the_map_is_seen_as_a_mismatch_never_silently_accepted():
+    out, _ = await stage(people=dict(PEOPLE))
+    for record in out.values():
+        record.pop("statePeople")
+    assert check(out) == ["S03"]  # replayed without it, the finding comes back
+
+
+def _refused(records):
+    with pytest.raises(rs.StateReviewRefusedError) as caught:
+        rs.people_of(records)
+    assert caught.value.code == rs.PEOPLE_INVALID and caught.value.status == 409
+    assert check(records) and check(records)[0].startswith("people_invalid: ")
+
+
+@NEW
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", [{}, [], "x", {"C_A": "chr_a"}, {"C_A": "chr_a", "C_B": "chr_b"}, {"C_A": 1, "C_B": 1},
+                                 {"": "chr_a", "C_B": "chr_a"}, {"C_A": "", "C_B": ""}],
+                         ids=["empty", "list", "text", "one_id", "two_records", "not_text", "empty_id", "empty_key"])
+async def test_a_malformed_map_is_refused(bad):
+    out, _ = await stage(people=dict(PEOPLE))
+    out["S03"]["statePeople"] = bad
+    _refused(out)
+
+
+@NEW
+@pytest.mark.asyncio
+async def test_a_map_on_some_staged_scenes_only_is_refused():
+    out, _ = await stage(people=dict(PEOPLE))
+    del out["S02"]["statePeople"]
+    _refused(out)
+
+
+@NEW
+@pytest.mark.asyncio
+async def test_two_scenes_with_different_maps_are_refused():
+    out, _ = await stage(people=dict(PEOPLE))
+    out["S03"]["statePeople"] = {**PEOPLE, "C_THIRD": "chr_host"}
+    _refused(out)
+
+
+@NEW
+@pytest.mark.asyncio
+async def test_a_scene_with_no_staging_result_never_carries_the_map():
+    out, _ = await stage(people=dict(PEOPLE))
+    out["S04"] = {"graph": None, "error": "boom", "statePeople": dict(PEOPLE)}
+    with pytest.raises(rs.StateReviewRefusedError) as caught:
+        rs.people_of(out)
+    assert caught.value.code == rs.PEOPLE_INVALID
+
+
+@NEW
+@pytest.mark.asyncio
+async def test_people_of_never_changes_the_records():
+    out, _ = await stage(people=dict(PEOPLE))
+    kept = copy.deepcopy(out)
+    found = rs.people_of(out)
+    found["C_X"] = "chr_x"
+    assert out == kept
