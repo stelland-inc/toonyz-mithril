@@ -55,6 +55,13 @@ def hidden_ids(record_looks: dict[str, dict[str, Any]] | None) -> set[str]:
     return {i for i, look in (record_looks or {}).items() if (look or {}).get("faceHidden")}
 
 
+def follow(record_looks: dict[str, dict[str, Any]], *states: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """PV12-F1: the looks to ask about where the shot's walked ``states`` are (a keyframe: its start; a clip: its start
+    and end), as C-06's LOOK line says them there: a carried thing someone else holds, or nobody does, is not asked for
+    (``rc4_approved_look.follow_staging``; for a clip, only what is held throughout)."""
+    return looks.follow_staging(record_looks, *states)
+
+
 def _text(value: Any) -> str:
     return str(value or "").strip().rstrip(".")
 

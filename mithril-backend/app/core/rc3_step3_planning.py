@@ -32,7 +32,11 @@ approved, and its state an approved state applied by ID): the same rule as C-06'
   next to the age (``body``), layered as every field; a hidden face keeps it. A look of nothing but a gender, once a
   hidden face's words and, where the scene changes the outfit, the costume words are left out, is no look
   (``NO_FACTS``), by C-06's rule (``rc4_approved_look.gender_only``): the storyboard plans that person as today. Only
-  the storyboard states a look: Direction is sent behaviour and staging the outfit, never a gender.
+  the storyboard states a look: Direction is sent behaviour and staging the outfit, never a gender. **A carried thing
+  follows staging (PV12-F1)**: given the scene's walked staging states (``staged``, ``rc3_scene_graph.scene_states``), a
+  clause of the look that says the person carries a prop staging tracks stays only when the person holds it from the
+  scene's start to its end (``rc4_approved_look.follow_staging`` over every state of the scene, nobody given it); a
+  look it changes is noted (``CARRIED_MOVES``). Without staging, as before.
 
 **One language (Question B, not yet decided by the owner; CD-47).** Only a fact's English form is sent, through C-06's
 ``rc4_approved_look.model_text``, the one place the language is chosen. A fact with no English form is left out.
@@ -90,6 +94,9 @@ TOO_LONG = "TOO_LONG"
 OVER_LIMIT = "OVER_LIMIT"
 # Sent, with a note (``notes``): the scene changes the ID's outfit by a state of its own paragraphs (CD-66).
 CHANGES_IN_SCENE = "CHANGES_IN_SCENE"
+# Sent, with a note: staging moves, during the scene, something the look says the ID carries; its words were left out
+# (PV12-F1).
+CARRIED_MOVES = "CARRIED_MOVES"
 BAD_ID = "BAD_ID"
 
 BEHAVIOUR = records.BEHAVIOUR  # personality, speech
@@ -269,13 +276,15 @@ def outfit_of(package: dict[str, Any], script_id: str,
     return out, None, notes
 
 
-def look_of(package: dict[str, Any], script_id: str, scene_id: str,
-            hidden: bool) -> tuple[str | None, str | None, list[dict[str, Any]]]:
+def look_of(package: dict[str, Any], script_id: str, scene_id: str, hidden: bool,
+            states: Any = ()) -> tuple[str | None, str | None, list[dict[str, Any]]]:
     """``(the look's words, None, notes)`` or ``(None, why, notes)``: an approved ID's look at the scene's start (CD-66),
     in C-06's line words (``rc4_approved_look.body``), every fact in English or no look at all (C-06's rule). No face
     words when ``hidden`` (a source constraint on any ID of the person) or a visibility rule of the scene applies. When
     the scene changes the person's outfit, the outfit and accessories are left out (as C-06 does for a sourced change).
-    An approved gender comes first, as in C-06's line (GD-2); a look of nothing but a gender is ``NO_FACTS``."""
+    An approved gender comes first, as in C-06's line (GD-2); a look of nothing but a gender is ``NO_FACTS``. With the
+    scene's walked staging ``states`` (PV12-F1), a carried thing the person does not hold throughout is left out, noted
+    ``CARRIED_MOVES``."""
     layers, why = _entry_layers(package, script_id)
     if layers is None:
         return None, why, []
@@ -293,6 +302,11 @@ def look_of(package: dict[str, Any], script_id: str, scene_id: str,
             return None, NO_LANGUAGE, notes
         parts[field] = ", ".join(texts)
     look = {"parts": parts, "faceHidden": bool(hidden or _member(package, key, scene_id).get("visibility"))}
+    if states and not changes:  # with ``changes`` no costume word, so no carried one, is said
+        staged = looks.follow_staging({script_id: look}, *states, give=False)[script_id]
+        if staged is not look:
+            look, parts = staged, staged["parts"]
+            notes.append({"reason": CARRIED_MOVES})
     # GD-2: C-06's rule for a look of nothing but a gender, on what is said here (no costume words when ``changes``).
     said = {f: v for f, v in parts.items() if not (changes and f in looks.COSTUME)}
     if looks.gender_only(said, look["faceHidden"]):
@@ -377,14 +391,17 @@ def outfits_block(package: dict[str, Any], script: Any) -> tuple[dict[str, list[
     return {s["scene_id"]: s["people"] for s in scenes}, part
 
 
-def storyboard_block(package: dict[str, Any], script: Any,
-                     face_hidden: Any = ()) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+def storyboard_block(package: dict[str, Any], script: Any, face_hidden: Any = (),
+                     staged: Any = None) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     """``(the 05 field's value or None, its part of the record)``: each scene's approved IDs and their look at the
-    scene's start, one entry per ID (MC-3); no face words for a person any of whose IDs in the scene is hidden."""
+    scene's start, one entry per ID (MC-3); no face words for a person any of whose IDs in the scene is hidden.
+    ``staged`` (PV12-F1): scene ID -> that scene's walked staging states; a carried thing staging moves during the
+    scene is left out of the person's look there."""
     hidden = set(face_hidden or ())
+    walked = staged if isinstance(staged, dict) else {}
 
     def person(entry: dict[str, Any], ids: list[str], scene_id: str, member_ids: list[str]):
-        return look_of(package, ids[0], scene_id, any(i in hidden for i in member_ids))
+        return look_of(package, ids[0], scene_id, any(i in hidden for i in member_ids), walked.get(scene_id) or ())
 
     scenes, part = _each_scene(package, script, person, per_id=True)
     return ({"scenes": scenes} if scenes else None), part

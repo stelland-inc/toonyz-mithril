@@ -111,7 +111,6 @@ def package(name, *refs):
 # --- the look of one sheet ----------------------------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="PV12-F3: marks said as a phrase; expected value written before the fix")
 def test_an_approved_version_gives_its_look_fields_in_english_in_the_card_line_s_words():
     built = package("approved")
     look, source = S.look_of(built, "C_HAYUN")
@@ -122,7 +121,6 @@ def test_an_approved_version_gives_its_look_fields_in_english_in_the_card_line_s
                       "version": entry["version"], "digest": entry["digest"], "faceHiddenBy": []}
 
 
-@pytest.mark.xfail(strict=True, reason="PV12-F3: marks said as a phrase; expected value written before the fix")
 def test_nothing_but_approved_look_fields_behaviour_suggestions_pending_and_scene_moments_never_reach_it():
     built = package("noise", "P0002")  # the scene cites the paragraph the raincoat applies in
     look, source = S.look_of(built, "C_HAYUN")
@@ -149,7 +147,6 @@ def test_a_sheet_says_the_same_words_as_its_keyframes_and_clips_in_a_scene_with_
 # --- CD-71 (review C12-R-M1): a state applied by ID that modifies an age state is drawn on top of that age state ------
 
 
-@pytest.mark.xfail(strict=True, reason="PV12-F3: marks said as a phrase; expected value written before the fix")
 def test_a_condition_applied_by_id_is_drawn_on_top_of_the_age_state_it_modifies():
     """Real store: 하윤's blind ID keeps her age state's look and adds (or replaces) only what the condition states: her
     marks gain the clouded eyes and her outfit is the condition's."""
@@ -184,7 +181,6 @@ def _jun_package():
             "entries": {"rk_jun": entry}, "undecidedRules": {}}
 
 
-@pytest.mark.xfail(strict=True, reason="PV12-F3: marks said as a phrase; expected value written before the fix")
 def test_p1_condition_by_ids_the_blind_id_shows_the_same_person():
     built = _jun_package()
     assert S.look_of(built, "C_JUN")[0] == {"text": "hair short, swept back; eyes brown; build tall, lean; "
@@ -193,7 +189,6 @@ def test_p1_condition_by_ids_the_blind_id_shows_the_same_person():
                                                            "clouded eyes; wearing grey coat."}
 
 
-@pytest.mark.xfail(strict=True, reason="PV12-F3: marks said as a phrase; expected value written before the fix")
 def test_the_by_id_state_wins_over_the_age_state_field_by_field_and_the_age_state_over_shared():
     built = _jun_package()
     facts = built["entries"]["rk_jun"]["facts"]
@@ -221,7 +216,6 @@ def test_an_age_id_layers_no_other_state_even_one_keyed_none():
                                                      "wearing grey coat."}
 
 
-@pytest.mark.xfail(strict=True, reason="PV12-F3: marks said as a phrase; expected value written before the fix")
 def test_an_age_state_and_a_state_with_no_modifies_layer_nothing_more():
     built = _jun_package()
     built["entries"]["rk_jun"]["states"]["st_blind"] = "not a map"  # read as modifying nothing
@@ -238,9 +232,7 @@ def test_a_face_rule_for_every_scene_leaves_out_every_face_word_as_c06_does_in_e
     assert c06["faceHidden"] is True and f"{L.body(c06)}." == look["text"]
 
 
-@pytest.mark.parametrize("scope,hidden", [("always", True), ("until_reveal", True),
-                                          pytest.param("moments", False, marks=pytest.mark.xfail(strict=True, reason="PV12-F3")),
-                                          pytest.param("later", False, marks=pytest.mark.xfail(strict=True, reason="PV12-F3"))])
+@pytest.mark.parametrize("scope,hidden", [("always", True), ("until_reveal", True), ("moments", False), ("later", False)])
 def test_only_a_rule_for_every_scene_hides_the_face_until_reveal_included(scope, hidden):
     """The package lists a rule of scope ``always`` or ``until_reveal`` in every scene's cast (M11 decides reveals)."""
     built = package("veiled")
@@ -253,7 +245,6 @@ def test_only_a_rule_for_every_scene_hides_the_face_until_reveal_included(scope,
     assert S.EVERY_SCENE == ("always", "until_reveal")
 
 
-@pytest.mark.xfail(strict=True, reason="PV12-F3: marks said as a phrase; expected value written before the fix")
 def test_a_face_rule_tied_to_paragraphs_hides_the_face_only_in_those_scenes_so_the_sheet_keeps_it():
     built = package("veiled_moments", "P0002")
     look, source = S.look_of(built, "C_HAYUN")
@@ -267,7 +258,6 @@ def test_the_source_s_face_hidden_constraint_leaves_out_every_face_word():
     assert look == {"text": HAYUN_NO_FACE} and source["faceHiddenBy"] == ["source"]
 
 
-@pytest.mark.xfail(strict=True, reason="PV12-F3: marks said as a phrase; expected value written before the fix")
 def test_an_undecided_visibility_rule_leaves_out_every_face_word():
     built = package("approved")
     key = built["lookup"]["C_HAYUN"]["recordKey"]
@@ -279,7 +269,6 @@ def test_an_undecided_visibility_rule_leaves_out_every_face_word():
     assert S.look_of(other, "C_HAYUN")[0] == {"text": HAYUN}
 
 
-@pytest.mark.xfail(strict=True, reason="PV12-F3: marks said as a phrase; expected value written before the fix")
 def test_a_package_without_the_undecided_map_reads_a_rule_that_does_not_count_as_undecided():
     built = package("approved")
     key = built["lookup"]["C_HAYUN"]["recordKey"]
@@ -335,7 +324,6 @@ def test_a_record_with_no_states_or_a_state_it_does_not_have_is_not_a_person():
         assert S.look_of(odd, "C_HAYUN") == (None, {"id": "C_HAYUN", "reason": S.NO_RECORD})
 
 
-@pytest.mark.xfail(strict=True, reason="PV12-F3: marks said as a phrase; expected value written before the fix")
 def test_every_id_of_the_links_is_answered_once_sorted_with_a_look_or_its_reason():
     built = package("approved")
     found, fallback = S.looks_of(built, {"C_MIRA"})
@@ -418,7 +406,6 @@ def open_gate(monkeypatch, name="approved", *, records_on=True, projects="p1", f
     return seen
 
 
-@pytest.mark.xfail(strict=True, reason="PV12-F3: marks said as a phrase; expected value written before the fix")
 @pytest.mark.asyncio
 async def test_the_reads_answer_each_approved_look_through_c07_s_gated_reader(monkeypatch):
     seen = open_gate(monkeypatch)

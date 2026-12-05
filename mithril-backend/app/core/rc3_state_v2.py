@@ -2365,6 +2365,10 @@ def look_for_shot_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_f
     from app.core import rc3_sheet_cards
 
     graph, shot, state, reader = _first_frame_for(direction_doc, shot_id, "look_for_shot")
+    if approved:
+        from app.core import rc4_approved_look
+
+        approved = rc4_approved_look.follow_staging(approved, state)  # PV12-F1: carried things as staged here
     described = sg.sheet_descriptions(direction_doc)
     shown = sg.first_frame_cast(state, shot) if first_frame else shot.get("in_frame") or []
     changed: set[str] | None = None
@@ -3606,6 +3610,8 @@ def keyframe_checklist_v2(
     scene, geo = sg._scene(graph), reader["geo"]
     openings = sg._openings(scene)
     state = walk_v2(graph)[0][index]
+    if record_looks:
+        record_looks = record_questions.follow(record_looks, state)  # PV12-F1: what the LOOK line says here
     who_names = {c: v["name"] for c, v in state["characters"].items() if v.get("name")}
     name = lambda entity_id: who_names.get(entity_id) or str(entity_id)  # noqa: E731
     in_frame = [i for i in shot.get("in_frame") or [] if i.get("entity_id") in state["characters"]]
@@ -3793,6 +3799,8 @@ def clip_checklist_v2(
     openings = sg._openings(scene)
     start = walk_v2(graph)[0][index]
     end = project_v1(_shot_end_state(graph, index), geo)
+    if record_looks:
+        record_looks = record_questions.follow(record_looks, start, end)  # PV12-F1: held throughout the clip
     who_names = {c: v["name"] for c, v in end["characters"].items() if v.get("name")}
     name = lambda entity_id: who_names.get(entity_id) or str(entity_id)  # noqa: E731
     applied = _applied_events(graph, reader, shot)

@@ -30,6 +30,19 @@ fact of the record, ``records.GENDERS``) comes first, as its one English word, n
 …; hair …."``; it is layered as every field is, and a hidden face keeps it. A look without one is the line it was. ``costume`` False leaves the outfit and accessories out,
 exactly where the card line leaves them out (the scene changes the outfit).
 
+**Marks are a phrase (PV12-F3).** The marks are said as they are written ("a long scar on the left cheek"), with no field
+name before them; every composed look (05's, the LOOK lines, C-12's sheet text) is ``body``'s.
+
+**A carried thing follows staging (PV12-F1).** A record keeps a carried thing as its own ``accessories`` item that
+begins with a carrying word (``CARRY_WORDS``: "carries a silver sword"); an older record may say it inside the outfit
+("black cloak; carries a silver sword"), which stays valid and is read the same way (``carried``: a piece of the text
+that starts, at its beginning or after a ``;`` or ``,``, with a carrying word). ``body`` says a carried accessory as its
+own clause after the other accessories; carried words go with the costume. ``follow_staging`` makes a look follow the
+walked staging states it is given: a carrying clause that names a prop staging tracks (``names``: the last word of the
+prop's ID) stays only while the person holds that prop in every given state; otherwise it is left out, and when it
+names one prop that one other person with a look holds in every given state, that person is given it (``HELD``). No
+model is called. The design is ``docs/audit/pv12-f1-2026-12-06/01-design.md``.
+
 Pure: no I/O, no clock, no settings. The reads are ``app.services.rc4_approved_look``.
 """
 
@@ -68,6 +81,16 @@ FIELDS = (*records.APPEARANCE, *records.IDENTITY)
 LISTS = records.APPEARANCE_LISTS  # marks, accessories
 FACE = ("eyes", "face", "marks")
 COSTUME = ("outfit", "accessories")
+# PV12-F1: a carried clause given by ``follow_staging`` to the person who holds it now; never a record's field. Said
+# with the costume, left out with it.
+HELD = "held"
+# PV12-F1: the words that start a clause saying something is carried (English, the model's language). The page's list,
+# with its Korean words, is ``rc4_carry_words.json``; a test pins the two.
+CARRY_WORDS = ("carries", "carrying", "holds", "holding", "wields", "wielding", "grips", "gripping", "clutches",
+               "clutching")
+CARRIED = ("outfit", "accessories")  # where a record may say that something is carried
+_PIECES = re.compile(r"(\s*[;,]\s*)")
+_MOST_FORMS = 4  # ``sent_ids`` tries every subset of at most this many carrying clauses of one look
 
 
 def model_text(text: Any) -> str | None:
@@ -218,7 +241,7 @@ def body(look: dict[str, Any], costume: bool = True) -> str:
         for field in FACE:
             parts.pop(field, None)
     if not costume:
-        for field in COSTUME:
+        for field in (*COSTUME, HELD):
             parts.pop(field, None)
     hair = ", ".join(parts[f] for f in ("hairColour", "hairStyle") if parts.get(f))
     # C4: the gender word first, next to the age ("female; age early 20s"); never a face word, so a hidden face keeps it.
@@ -226,9 +249,15 @@ def body(look: dict[str, Any], costume: bool = True) -> str:
     out += [f"age {parts['apparentAge']}"] if parts.get("apparentAge") else []
     out += [f"hair {hair}"] if hair else []
     out += [f"{label} {parts[f]}" for f, label in (("eyes", "eyes"), ("face", "face"), ("skin", "skin"),
-                                                   ("build", "build"), ("marks", "marks")) if parts.get(f)]
+                                                   ("build", "build")) if parts.get(f)]
+    out += [parts["marks"]] if parts.get("marks") else []  # PV12-F3: a phrase, never "marks …"
     out += [f"wearing {parts['outfit']}"] if parts.get("outfit") else []
-    out += [f"accessories {parts['accessories']}"] if parts.get("accessories") else []
+    # PV12-F1: a carried accessory is its own clause, after the others ("accessories a ring; carries a silver sword").
+    held = carried(parts.get("accessories"))
+    rest = without(parts["accessories"], held) if held else parts.get("accessories")
+    out += [f"accessories {rest}"] if rest else []
+    out += held
+    out += [parts[HELD]] if parts.get(HELD) else []
     return "; ".join(out)
 
 
@@ -238,12 +267,147 @@ def line(name: str, look: dict[str, Any], costume: bool = True) -> str:
     return f"{name}: {said}." if said else ""
 
 
+def _staged_forms(look: dict[str, Any]) -> list[dict[str, Any]]:
+    """PV12-F1: the look, then the look with each subset of its first ``_MOST_FORMS`` carrying clauses left out."""
+    parts = look.get("parts") or {}
+    clauses = [(field, c) for field in CARRIED for c in carried(parts.get(field))][:_MOST_FORMS]
+    forms = []
+    for n in range(1 << len(clauses)):
+        dropped = [clauses[i] for i in range(len(clauses)) if n >> i & 1]
+        forms.append({**look, "parts": _dropped(parts, dropped)})
+    return forms
+
+
+def _said_in(block: str, words: str) -> bool:
+    """``words`` end a line's look in ``block``, or are followed only by carrying clauses (PV12-F1's ``HELD``)."""
+    if f": {words}." in block:
+        return True
+    start = f": {words}; "
+    at = block.find(start)
+    while at >= 0:
+        rest = block[at + len(start):].split("\n", 1)[0]
+        if rest.endswith(".") and all(_is_carried(piece) for piece in rest[:-1].split("; ")):
+            return True
+        at = block.find(start, at + 1)
+    return False
+
+
 def sent_ids(block: str | None, looks: dict[str, dict[str, Any]]) -> list[str]:
-    """The IDs whose approved words are in ``block`` (with or without the costume), sorted."""
+    """The IDs whose approved words are in ``block`` (with or without the costume, and, PV12-F1, as staging left them:
+    a carried clause left out or one given), sorted."""
     if not block:
         return []
     return sorted(i for i, look in looks.items()
-                  if any(b and f": {b}." in block for b in (body(look, True), body(look, False))))
+                  if any(b and _said_in(block, b) for form in _staged_forms(look) for b in (body(form, True),
+                                                                                           body(form, False))))
+
+
+# --- PV12-F1: a carried thing follows staging --------------------------------------------------------------------------
+
+
+def _is_carried(piece: str) -> bool:
+    words = piece.split()
+    if words and words[0].lower() == "and":
+        words = words[1:]
+    return bool(words) and words[0].lower() in CARRY_WORDS
+
+
+def carried(text: Any) -> list[str]:
+    """The carrying clauses of an English outfit or accessories text, in order, as written: each piece that starts (at
+    the text's beginning, or after a ``;`` or ``,``) with a carrying word, optionally after "and", up to the next ``;``
+    or ``,``. ``"black cloak; carries a silver sword"`` gives ``["carries a silver sword"]``."""
+    if not isinstance(text, str) or not text:
+        return []
+    return [piece.strip() for piece in _PIECES.split(text)[::2] if _is_carried(piece)]
+
+
+def without(text: str, clauses: Any) -> str:
+    """``text`` with the carrying clauses ``clauses`` (as ``carried`` gives them) left out, each with the separator
+    before it (after it, for the first piece); everything else byte for byte. "" when nothing is left."""
+    split = _PIECES.split(text)
+    pieces, separators = split[::2], split[1::2]
+    gone = set(clauses)
+    kept = [(separators[i - 1] if i else "", piece) for i, piece in enumerate(pieces)
+            if not (piece.strip() in gone and _is_carried(piece))]
+    if not kept:
+        return ""
+    return kept[0][1] + "".join(separator + piece for separator, piece in kept[1:])
+
+
+def _dropped(parts: dict[str, Any], dropped: list[tuple[str, str]]) -> dict[str, Any]:
+    """``parts`` with the ``(field, clause)`` carrying clauses left out; a field left with nothing is removed."""
+    out = dict(parts)
+    for field in CARRIED:
+        gone = [c for f, c in dropped if f == field]
+        if gone:
+            text = without(out[field], gone)
+            if text:
+                out[field] = text
+            else:
+                del out[field]
+    return out
+
+
+def names(clause: Any, prop_id: Any) -> bool:
+    """Whether a carrying clause names a prop: it holds the last word of the prop's ID (``I_SILVER_SWORD``: "sword"),
+    as a whole word, in any case, also with a plural ``s`` or ``es``. A last word of fewer than three letters, or not
+    only letters, names nothing."""
+    if not isinstance(clause, str) or not isinstance(prop_id, str):
+        return False
+    head = prop_id.rsplit("_", 1)[-1].lower()
+    if len(head) < 3 or not head.isalpha():
+        return False
+    return re.search(rf"\b{re.escape(head)}(?:s|es)?\b", clause, re.IGNORECASE) is not None
+
+
+def follow_staging(looks: dict[str, dict[str, Any]], *states: dict[str, Any],
+                   give: bool = True) -> dict[str, dict[str, Any]]:
+    """PV12-F1: the looks (by script ID, as ``looks_of`` gives them) as staging has them in ``states`` (walked states in
+    the v1 shape: ``characters[id].holding``, ``props``). For each person every state knows, a carrying clause of the
+    outfit or accessories that names a prop a state tracks stays only when the person holds every prop it names in
+    every state; otherwise it is left out. With ``give``, a clause left out that names exactly one prop goes to the
+    first other person (by ID) with a look who holds that prop in every state and whose look does not name it yet, as
+    that look's ``HELD`` part. A look that nothing changes is returned as given; the given looks are never changed."""
+    out = dict(looks or {})
+    if not out or not states:
+        return out
+    tracked = sorted({p for state in states for p in (state.get("props") or {})})
+
+    def known(script_id: str) -> bool:
+        return all(script_id in (state.get("characters") or {}) for state in states)
+
+    def holds(script_id: str, prop_id: str) -> bool:
+        return all(prop_id in ((state.get("characters") or {}).get(script_id) or {}).get("holding") or []
+                   for state in states)
+
+    given: dict[str, list[tuple[str, str]]] = {}
+    for script_id in sorted(out):
+        if not known(script_id):
+            continue
+        parts = out[script_id].get("parts") or {}
+        dropped: list[tuple[str, str]] = []
+        for field in CARRIED:
+            for clause in carried(parts.get(field)):
+                named = [p for p in tracked if names(clause, p)]
+                if not named or all(holds(script_id, p) for p in named):
+                    continue
+                dropped.append((field, clause))
+                holder = next((other for other in sorted(out) if other != script_id and known(other)
+                               and holds(other, named[0])), None) if len(named) == 1 else None
+                if give and holder is not None:
+                    given.setdefault(holder, []).append((named[0], clause))
+        if dropped:
+            out[script_id] = {**out[script_id], "parts": _dropped(parts, dropped)}
+    for holder, items in given.items():
+        parts = out[holder].get("parts") or {}
+        own = [c for field in (*CARRIED, HELD) for c in carried(parts.get(field))]
+        add: list[tuple[str, str]] = []
+        for prop_id, clause in items:
+            if not any(names(c, prop_id) for c in own) and all(p != prop_id for p, _ in add):
+                add.append((prop_id, clause))
+        if add:
+            out[holder] = {**out[holder], "parts": {**parts, HELD: "; ".join(c for _, c in add)}}
+    return out
 
 
 def record(*, image_key: str | None = None, job_id: str | None = None, refused: str | None = None,

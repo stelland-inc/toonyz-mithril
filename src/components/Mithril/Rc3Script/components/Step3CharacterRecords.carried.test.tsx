@@ -16,7 +16,7 @@ import { Step3CharacterRecords } from './Step3CharacterRecords';
  */
 
 type Lang = 'ko' | 'en';
-const NOTE = 'rc3_s3rec_outfit_carries' as TranslationKey;
+const NOTE: TranslationKey = 'rc3_s3rec_outfit_carries';
 const t = (key: TranslationKey, lang: Lang = 'en') => translate(key, lang);
 const note = (lang: Lang) => interpolate(t(NOTE, lang), { field: t('rc3_s3rec_field_accessories', lang) });
 
@@ -62,7 +62,7 @@ const cardOf = async (name: string) => (await screen.findByRole('heading', { nam
 const outfitRow = (card: HTMLElement) => card.querySelector('[data-testid="step3-version"] [data-field="outfit"]') as HTMLElement;
 
 describe('an outfit that names something carried', () => {
-  it.fails.each(['en', 'ko'] as Lang[])('gets a quiet note in plain words, and nothing is blocked (%s)', async (lang) => {
+  it.each(['en', 'ko'] as Lang[])('gets a quiet note in plain words, and nothing is blocked (%s)', async (lang) => {
     show(lang);
     const row = outfitRow(await cardOf(lang === 'ko' ? '태오' : 'Taeo'));
     const shown = within(row).getByTestId('step3-carried-note');

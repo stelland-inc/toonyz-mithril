@@ -1,0 +1,5 @@
+{
+  "_comment": "PV12-F1 (2026-12-06): the words that start a clause saying a person carries something. 'en' is the composer's list (app/core/rc4_approved_look.CARRY_WORDS, pinned to this file by tests/test_rc4_pv12_f1_carried.py): an English piece of an outfit or accessories text that starts with one of them, at the text's beginning or after a ';' or ',', optionally after 'and', is a carrying clause. 'ko' is read only by the character page (src/components/Mithril/Rc3Script/utils/step3Carried.ts) to note, without blocking anything, an outfit that names something carried: a Korean word counts only where no Hangul syllable sits right before it and a space, ',', '.', ';' or the end follows it.",
+  "en": ["carries", "carrying", "holds", "holding", "wields", "wielding", "grips", "gripping", "clutches", "clutching"],
+  "ko": ["들고", "쥐고", "지니고", "휴대하고"]
+}

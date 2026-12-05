@@ -17,7 +17,15 @@ from typing import Any
 from app.api.deps import CurrentUser
 from app.api.video_key_access import has_project_access
 from app.config import get_settings
-from app.core import rc3_env_config, rc3_identity, rc3_scene_text, rc3_step3_access, rc3_step3_planning, rc3_storyboard
+from app.core import (
+    rc3_env_config,
+    rc3_identity,
+    rc3_scene_graph,
+    rc3_scene_text,
+    rc3_step3_access,
+    rc3_step3_planning,
+    rc3_storyboard,
+)
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3FrameJobSubmitRequest
 from app.observability import bind_job_context
@@ -106,8 +114,16 @@ async def _step3_looks(job: Any, runs: Any, project_id: str, run_id: str, run: d
         logger.warning(f"[RC3-STORYBOARD] {job.id}: the identity records could not be read; no Step 3 looks",
                        exc_info=True)
         return None, _planning_record(built, direction, refused=STEP3_IDENTITY_UNREADABLE)
+    # PV12-F1: each scene's walked staging, so a carried thing staging moves is left out of the scene's look. A scene
+    # that cannot be walked is read as without staging, and so is every scene when the graphs cannot be read at all.
     try:
-        block, part = rc3_step3_planning.storyboard_block(built, run["script"], hidden)
+        staged = rc3_scene_graph.scene_states(direction_doc)
+    except Exception:  # noqa: BLE001 - the looks are sent as without staging
+        logger.warning(f"[RC3-STORYBOARD] {job.id}: the scene graphs could not be read; looks without staging",
+                       exc_info=True)
+        staged = {}
+    try:
+        block, part = rc3_step3_planning.storyboard_block(built, run["script"], hidden, staged)
     except Exception:  # noqa: BLE001 - the looks only add to the request; 05 runs as today
         logger.warning(f"[RC3-STORYBOARD] {job.id}: the Step 3 looks could not be made", exc_info=True)
         return None, _planning_record(built, direction, refused=STEP3_BUILD_FAILED)

@@ -190,7 +190,6 @@ def test_the_store_refuses_a_change_to_a_gender_outside_the_set_and_takes_one_in
 # --- C-06: the LOOK line ----------------------------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="PV12-F3: marks said as a phrase; expected value written before the fix")
 def test_an_approved_gender_is_the_first_word_of_the_look_line_next_to_the_age():
     built = package("female")
     assert c06_line(built, "C_HAYUN") == f"C_HAYUN: female; {HAYUN}"
@@ -215,7 +214,6 @@ def test_the_line_with_a_gender_is_found_as_sent():
     assert L.sent_ids("LOOK\n" + c06_line(built, "C_HAYUN"), looks) == ["C_HAYUN"]
 
 
-@pytest.mark.xfail(strict=True, reason="PV12-F3: marks said as a phrase; expected value written before the fix")
 @pytest.mark.parametrize("name", ["pending", "suggested"])
 def test_a_gender_that_is_not_approved_is_not_said(name):
     built = package(name)
@@ -238,7 +236,6 @@ def test_a_hidden_face_keeps_the_gender_by_the_source_and_by_a_rule():
     assert L.line("C_HAYUN", look) == f"C_HAYUN: female; {HAYUN_NO_FACE}"
 
 
-@pytest.mark.xfail(strict=True, reason="PV12-F3: marks said as a phrase; expected value written before the fix")
 def test_layers_a_state_s_own_gender_wins_and_one_that_does_not_count_leaves_it_unstated():
     built = package("blind")
     assert c06_line(built, "C_HAYUN") == f"C_HAYUN: female; {HAYUN}"
@@ -271,14 +268,12 @@ def test_a_look_of_nothing_but_a_gender_keeps_today_s_line():
 # --- C-12: the sheet look ---------------------------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="PV12-F3: marks said as a phrase; expected value written before the fix")
 def test_the_sheet_look_states_an_approved_gender_first():
     look, source = S.look_of(package("female"), "C_HAYUN")
     assert look == {"text": f"female; {HAYUN}"}
     assert source["faceHiddenBy"] == []
 
 
-@pytest.mark.xfail(strict=True, reason="PV12-F3: marks said as a phrase; expected value written before the fix")
 @pytest.mark.parametrize("name", ["pending", "suggested"])
 def test_the_sheet_look_never_states_a_gender_that_is_not_approved(name):
     assert S.look_of(package(name), "C_HAYUN")[0] == {"text": HAYUN}
@@ -303,7 +298,6 @@ def test_the_sheet_look_keeps_the_gender_for_a_hidden_face():
     assert look == {"text": f"female; {HAYUN_NO_FACE}"} and source["faceHiddenBy"] == [S.BY_RULE]
 
 
-@pytest.mark.xfail(strict=True, reason="PV12-F3: marks said as a phrase; expected value written before the fix")
 def test_the_sheet_look_layers_the_gender_as_c06_does():
     built = package("blind")
     assert S.look_of(built, "C_HAYUN_BLIND")[0]["text"].startswith("male; hair black")

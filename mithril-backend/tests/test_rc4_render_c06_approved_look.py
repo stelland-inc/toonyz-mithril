@@ -143,7 +143,6 @@ def test_an_approved_fact_that_is_only_whitespace_in_english_keeps_today_s_line(
     assert L.look_of(built, "C_HAYUN", "SC1") == (None, {"id": "C_HAYUN", "reason": L.NO_LANGUAGE})
 
 
-@pytest.mark.xfail(strict=True, reason="PV12-F3: marks said as a phrase; expected value written before the fix")
 def test_an_approved_person_is_composed_shared_then_its_state_in_english():
     built = package("approved")
     look, source = L.look_of(built, "C_HAYUN", "SC1")
@@ -532,7 +531,6 @@ async def test_off_the_keyframe_has_today_s_lines_and_nothing_is_read(monkeypatc
     assert off.record is None and off.seen == {"built": [], "texts": []} and off.runs.identity_reads == 0
 
 
-@pytest.mark.xfail(strict=True, reason="PV12-F3: marks said as a phrase; expected value written before the fix")
 @pytest.mark.asyncio
 async def test_an_approved_character_gets_its_record_s_line_and_the_other_keeps_today_s(monkeypatch):
     off = await keyframe(monkeypatch, on=False)
@@ -549,7 +547,6 @@ async def test_an_approved_character_gets_its_record_s_line_and_the_other_keeps_
     assert on.seen["built"] == [["paragraphs", "script"]] and on.runs.identity_reads == 1  # no settings argument
 
 
-@pytest.mark.xfail(strict=True, reason="PV12-F3: marks said as a phrase; expected value written before the fix")
 @pytest.mark.asyncio
 async def test_the_clip_carries_the_keyframe_s_approved_lines_and_no_other(monkeypatch):
     kf = await keyframe(monkeypatch)
@@ -586,7 +583,6 @@ async def test_a_hidden_face_gets_no_face_words_in_keyframe_or_clip(monkeypatch)
     assert veiled.record["looks"][0]["faceHidden"] is True
 
 
-@pytest.mark.xfail(strict=True, reason="PV12-F3: marks said as a phrase; expected value written before the fix")
 @pytest.mark.asyncio
 async def test_the_scene_s_outfit_state_reaches_keyframe_and_clip(monkeypatch):
     rain = APPROVED_HAYUN.replace("school uniform", "a yellow raincoat")
@@ -596,7 +592,6 @@ async def test_the_scene_s_outfit_state_reaches_keyframe_and_clip(monkeypatch):
     assert kf.record["looks"][0]["states"][1:] == ["st_rain"]
 
 
-@pytest.mark.xfail(strict=True, reason="PV12-F3: marks said as a phrase; expected value written before the fix")
 @pytest.mark.asyncio
 async def test_with_cards_the_approved_line_leads_and_the_other_keeps_its_card_line(monkeypatch):
     on = await keyframe(monkeypatch, extra=(("rc3_keyframe_consistency_enabled", True),))

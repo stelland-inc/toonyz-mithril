@@ -5730,6 +5730,7 @@ export const TRANSLATIONS = {
   rc3_s3rec_value_label: { ko: "{field}", en: "{field}" },
   rc3_s3rec_reason_label: { ko: "원작과 다르게 정하는 이유", en: "Why it differs from the story" },
   rc3_s3rec_quote: { ko: "원작: “{quote}”", en: "Story: “{quote}”" },
+  rc3_s3rec_outfit_carries: { ko: "옷차림에 들고 있는 물건이 들어 있습니다. 장면 중에 다른 사람에게 넘어갈 수 있으니 {field}에 따로 한 항목으로 적는 것이 좋습니다.", en: "This outfit includes something carried. It can change hands during a scene, so it is better written as its own item under {field}." },
   rc3_s3rec_story_value: { ko: "원작에서는: {value}", en: "The story says: {value}" },
   rc3_s3rec_reason: { ko: "이유: {reason}", en: "Reason: {reason}" },
   rc3_s3rec_accept_all: { ko: "이 모습의 제안 모두 받아들이기", en: "Accept all suggestions for this version" },

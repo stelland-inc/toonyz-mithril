@@ -29,7 +29,6 @@ from app.core import rc4_sheet_from_record as S
 from tests import rc4_e1_support as e1
 
 APP = Path(__file__).resolve().parents[1] / "app"
-XFAIL = pytest.mark.xfail(strict=True, reason="PV12-F1/F3: expected values committed before the fix")
 
 HAYUN, DOGYEOM, TAEO, MIRA = "C_HAYUN_PRESENT", "C_DOKYEOM_PRESENT", "C_TAEO_PRESENT", "C_MIRA_SIGHTED"
 SWORD, NECKLACE = "I_SILVER_SWORD", "I_SILVER_NECKLACE"
@@ -175,7 +174,6 @@ def stamped(graph):
 # --- F3: marks read as a phrase ----------------------------------------------------------------------------------------
 
 
-@XFAIL
 def test_f3_marks_are_said_without_their_field_name():
     look = {"parts": {"build": "lean", "marks": "a long scar on the left cheek, a burn on the hand"}, "faceHidden": False}
     assert L.body(look) == "build lean; a long scar on the left cheek, a burn on the hand"
@@ -187,7 +185,6 @@ def test_f3_a_hidden_face_still_says_no_marks():
     assert L.body(look) == "build lean"
 
 
-@XFAIL
 def test_f3_every_composer_says_the_marks_as_a_phrase():
     pkg = package()
     assert said(looks(pkg)[TAEO]) == TAEO_ARMED  # C-06's LOOK line words
@@ -201,7 +198,6 @@ def test_f3_every_composer_says_the_marks_as_a_phrase():
 # --- the carrying words and clauses --------------------------------------------------------------------------------------
 
 
-@XFAIL
 def test_the_carrying_words_are_one_list_shared_with_the_page():
     shared = json.loads((APP / "core" / "rc4_carry_words.json").read_text(encoding="utf-8"))
     assert list(L.CARRY_WORDS) == shared["en"]
@@ -210,7 +206,6 @@ def test_the_carrying_words_are_one_list_shared_with_the_page():
                              "clutches", "clutching")
 
 
-@XFAIL
 @pytest.mark.parametrize(("text", "clauses"), [
     ("black cloak; carries a silver sword", ["carries a silver sword"]),
     ("black cloak, carrying a lantern, boots", ["carrying a lantern"]),
@@ -226,7 +221,6 @@ def test_a_carrying_clause_starts_a_piece_of_the_text_with_a_carrying_word(text,
     assert L.carried(text) == clauses
 
 
-@XFAIL
 @pytest.mark.parametrize(("clause", "prop_id", "names"), [
     ("carries a silver sword", SWORD, True),
     ("carries two Swords", SWORD, True),
@@ -241,7 +235,6 @@ def test_a_clause_names_a_prop_by_the_last_word_of_its_id(clause, prop_id, names
     assert L.names(clause, prop_id) is names
 
 
-@XFAIL
 def test_an_accessory_that_is_carried_is_said_as_its_own_clause():
     look = {"parts": {"outfit": "black cloak", "accessories": "a silver ring, carries a silver sword"}, "faceHidden": False}
     assert L.body(look) == "wearing black cloak; accessories a silver ring; carries a silver sword"
@@ -258,7 +251,6 @@ def test_a_look_without_a_carrying_clause_is_said_as_today():
 # --- the per-shot rule (PV-12's S02) -------------------------------------------------------------------------------------
 
 
-@XFAIL
 def test_pv12_s02_sh08_the_sword_is_dokyeom_s_and_no_longer_taeo_s():
     graph, found = s02(), looks()
     staged = L.follow_staging(found, start(graph, "S02_SH08"))
@@ -268,7 +260,6 @@ def test_pv12_s02_sh08_the_sword_is_dokyeom_s_and_no_longer_taeo_s():
     assert said(found[TAEO]) == TAEO_ARMED  # the looks given are not changed
 
 
-@XFAIL
 @pytest.mark.parametrize("shot_id", ["S02_SH01", "S02_SH02", "S02_SH03", "S02_SH04"])
 def test_pv12_s02_before_the_hand_over_taeo_keeps_the_sword(shot_id):
     """SH04's first frame is before the put-down: the keyframe draws 태오 still holding it."""
@@ -276,14 +267,12 @@ def test_pv12_s02_before_the_hand_over_taeo_keeps_the_sword(shot_id):
     assert said(staged[TAEO]) == TAEO_ARMED and said(staged[DOGYEOM]) == DOGYEOM_PLAIN
 
 
-@XFAIL
 def test_a_put_down_nobody_picks_up_leaves_it_out_of_every_look():
     graph = s02(sh04=[ev("put_down", TAEO, target=SWORD, to="clearing")])
     staged = L.follow_staging(looks(), start(graph, "S02_SH08"))
     assert said(staged[TAEO]) == TAEO_UNARMED and said(staged[DOGYEOM]) == DOGYEOM_PLAIN
 
 
-@XFAIL
 def test_a_thing_staging_does_not_track_is_never_changed():
     people = copy.deepcopy(PEOPLE)
     people[TAEO][2]["outfit"] = "black cloak; carries a lantern"
@@ -292,7 +281,6 @@ def test_a_thing_staging_does_not_track_is_never_changed():
     assert staged[TAEO] == found[TAEO] and staged[DOGYEOM] == found[DOGYEOM]
 
 
-@XFAIL
 def test_a_clause_that_names_two_props_is_left_out_when_one_moved_and_given_to_nobody():
     people = copy.deepcopy(PEOPLE)
     people[TAEO][2]["outfit"] = "black cloak; carries a silver sword and a necklace"
@@ -300,7 +288,6 @@ def test_a_clause_that_names_two_props_is_left_out_when_one_moved_and_given_to_n
     assert said(staged[TAEO]) == TAEO_UNARMED and said(staged[HAYUN]) == said(looks()[HAYUN])
 
 
-@XFAIL
 def test_a_holder_whose_look_already_names_it_is_not_given_it_twice():
     people = copy.deepcopy(PEOPLE)
     people[DOGYEOM][4].append("holding a sword")
@@ -310,7 +297,6 @@ def test_a_holder_whose_look_already_names_it_is_not_given_it_twice():
     assert said(staged[DOGYEOM]) == "male; age 18; build tall; wearing hiking jacket; holding a sword"
 
 
-@XFAIL
 def test_a_carried_accessory_follows_staging_as_the_outfit_s_clause_does():
     people = copy.deepcopy(PEOPLE)
     people[TAEO][2]["outfit"] = "black cloak"
@@ -324,7 +310,6 @@ def test_a_carried_accessory_follows_staging_as_the_outfit_s_clause_does():
     assert said(staged[DOGYEOM]) == DOGYEOM_ARMED
 
 
-@XFAIL
 def test_every_given_state_must_hold_it_for_the_clause_to_stay():
     graph = s02()
     found = looks()
@@ -333,7 +318,6 @@ def test_every_given_state_must_hold_it_for_the_clause_to_stay():
     assert said(both[DOGYEOM]) == DOGYEOM_PLAIN  # 도겸 holds it at the end only: not throughout
 
 
-@XFAIL
 def test_no_state_or_no_look_changes_nothing():
     found = looks()
     assert L.follow_staging(found) == found
@@ -346,28 +330,24 @@ def test_no_state_or_no_look_changes_nothing():
 # --- C-06: the keyframe and clip LOOK lines (v1 and v2) ----------------------------------------------------------------
 
 
-@XFAIL
 def test_the_keyframe_look_of_s02_sh08_gives_taeo_no_sword():
     block = sg.look_for_shot(doc(s02()), "S02_SH08", approved=looks())
     assert f"Taeo: {TAEO_UNARMED}." in block.splitlines() and "sword" not in block
     assert L.sent_ids(block, looks()) == [HAYUN, TAEO]
 
 
-@XFAIL
 def test_the_keyframe_look_of_s02_sh02_keeps_the_sword():
     block = sg.look_for_shot(doc(s02()), "S02_SH02", approved=looks())
     assert block.splitlines()[1:] == [f"Taeo: {TAEO_ARMED}."]
     assert L.sent_ids(block, looks()) == [TAEO]
 
 
-@XFAIL
 def test_the_new_holder_in_frame_is_given_the_sword_and_counted_as_sent():
     block = sg.look_for_shot(doc(s02(sh08_frame=(DOGYEOM, TAEO))), "S02_SH08", approved=looks(), only_approved=True)
     assert block.splitlines()[1:] == [f"Dogyeom: {DOGYEOM_ARMED}.", f"Taeo: {TAEO_UNARMED}."]
     assert L.sent_ids(block, looks()) == [DOGYEOM, TAEO]
 
 
-@XFAIL
 def test_v2_gives_the_staged_lines_as_v1(registered):
     for graph in (s02(), s02(sh08_frame=(DOGYEOM, TAEO)), s02(sh04=[ev("put_down", TAEO, target=SWORD, to="clearing")])):
         v1doc, v2doc = doc(graph), doc(stamped(graph))
@@ -387,7 +367,6 @@ def test_without_approved_looks_the_look_block_is_today_s():
         assert sg.look_for_shot(doc(s02()), x["shot_id"]) == sg.look_for_shot(doc(s02()), x["shot_id"], approved={})
 
 
-@XFAIL
 def test_sent_ids_counts_a_line_with_its_carried_words_left_out_or_one_added():
     found = looks()
     assert L.sent_ids(f"LOOK:\nTaeo: {TAEO_UNARMED}.", found) == [TAEO]
@@ -400,7 +379,6 @@ def test_sent_ids_counts_a_line_with_its_carried_words_left_out_or_one_added():
 # --- 05: the scene's look leaves out what staging moves ------------------------------------------------------------------
 
 
-@XFAIL
 def test_the_storyboard_s_s02_look_leaves_the_moving_sword_out_and_notes_it():
     staged = sg.scene_states(doc(s02()))
     block, part = P.storyboard_block(package(), SCRIPT, (), staged)
@@ -412,7 +390,6 @@ def test_the_storyboard_s_s02_look_leaves_the_moving_sword_out_and_notes_it():
         {"scene": S02, "id": TAEO, "reason": P.CARRIED_MOVES}]
 
 
-@XFAIL
 def test_the_storyboard_keeps_a_carried_thing_its_holder_keeps_all_scene():
     graph = s02(sh04=[ev("move", DOGYEOM, to="clearing")])  # nobody touches the sword
     block, part = P.storyboard_block(package(), SCRIPT, (), sg.scene_states(doc(graph)))
@@ -420,7 +397,6 @@ def test_the_storyboard_keeps_a_carried_thing_its_holder_keeps_all_scene():
     assert taeo["look"] == TAEO_ARMED and part["notes"] == []
 
 
-@XFAIL
 def test_without_staging_the_storyboard_block_is_as_before_for_the_same_package():
     pkg = package()
     assert P.storyboard_block(pkg, SCRIPT) == P.storyboard_block(pkg, SCRIPT, (), None)
@@ -428,7 +404,6 @@ def test_without_staging_the_storyboard_block_is_as_before_for_the_same_package(
     assert P.storyboard_block(pkg, SCRIPT) == P.storyboard_block(pkg, SCRIPT, (), {S01: []})
 
 
-@XFAIL
 def test_scene_states_reads_only_current_graphs_that_can_be_walked(registered, monkeypatch):
     graph = s02()
     states = sg.scene_states(doc(graph))
@@ -443,7 +418,6 @@ def test_scene_states_reads_only_current_graphs_that_can_be_walked(registered, m
     assert sg.scene_states(doc(stamped(graph))) == {}
 
 
-@XFAIL
 def test_the_storyboard_handler_passes_the_scene_states_to_the_block():
     path = APP / "workers" / "handlers" / "rc3_storyboard_generation.py"
     fn = next(n for n in ast.parse(path.read_text(encoding="utf-8")).body
@@ -463,7 +437,6 @@ def _outfit_questions(items, who):
     return [i for i in items or [] if i.get("kind") == Q.OUTFIT and i.get("about") == who]
 
 
-@XFAIL
 def test_the_keyframe_outfit_question_of_s02_sh08_asks_for_no_sword():
     items = vq.keyframe_checklist(doc(s02()), "S02_SH08", sheet_look=True, record_looks=looks())
     (question,) = _outfit_questions(items, TAEO)
@@ -473,7 +446,6 @@ def test_the_keyframe_outfit_question_of_s02_sh08_asks_for_no_sword():
     assert question["question"] == "Is Taeo wearing this: black cloak; carries a silver sword?"
 
 
-@XFAIL
 def test_the_clip_outfit_question_asks_for_the_sword_only_where_it_is_held_throughout():
     items = vq.clip_checklist(doc(s02()), "S02_SH04", None, sheet_look=True, record_looks=looks())
     (question,) = _outfit_questions(items, TAEO)
@@ -483,7 +455,6 @@ def test_the_clip_outfit_question_asks_for_the_sword_only_where_it_is_held_throu
     assert question["question"] == "Does Taeo wear this throughout the clip: black cloak; carries a silver sword?"
 
 
-@XFAIL
 def test_v2_checklists_ask_as_v1(registered):
     graph = s02()
     v1doc, v2doc = doc(graph), doc(stamped(graph))
@@ -497,3 +468,45 @@ def test_v2_checklists_ask_as_v1(registered):
     a = vq.keyframe_checklist(v2doc, "S02_SH08", sheet_look=True, record_looks=looks())
     assert _outfit_questions(a, TAEO)[0]["question"] == "Is Taeo wearing this: black cloak?"
 
+
+
+def test_a_given_clause_goes_with_the_costume():
+    staged = L.follow_staging(looks(), start(s02(), "S02_SH08"))
+    assert staged[DOGYEOM]["parts"][L.HELD] == "carries a silver sword"
+    assert said(staged[DOGYEOM], costume=False) == "male; age 18; build tall"
+    assert L.line("Dogyeom", staged[DOGYEOM], costume=False) == "Dogyeom: male; age 18; build tall."
+
+
+def test_without_give_nobody_is_given_it():
+    staged = L.follow_staging(looks(), start(s02(), "S02_SH08"), give=False)
+    assert said(staged[TAEO]) == TAEO_UNARMED and said(staged[DOGYEOM]) == DOGYEOM_PLAIN
+
+
+def test_a_scene_that_changes_the_outfit_says_no_costume_and_notes_no_carried_move(monkeypatch):
+    monkeypatch.setattr(P, "changes_in_scene", lambda package, script_id, scene_id: ["st_other"]
+                        if script_id == TAEO else [])
+    block, part = P.storyboard_block(package(), SCRIPT, (), sg.scene_states(doc(s02())))
+    taeo = next(p for s in block["scenes"] for p in s["people"] if p["ids"] == [TAEO])
+    assert taeo["look"] == "male; age about 30; hair black; a long scar on the left cheek"
+    assert [n["reason"] for n in part["notes"] if n["id"] == TAEO] == [P.CHANGES_IN_SCENE]
+
+
+def test_without_carrying_words_the_staged_scene_changes_nothing():
+    people = copy.deepcopy(PEOPLE)
+    people[TAEO][2]["outfit"] = "black cloak"
+    pkg = package(people)
+    assert P.storyboard_block(pkg, SCRIPT, (), sg.scene_states(doc(s02()))) == P.storyboard_block(pkg, SCRIPT)
+    assert L.follow_staging(looks(pkg), start(s02(), "S02_SH08")) == looks(pkg)
+
+
+def test_the_handler_sends_the_looks_without_staging_when_the_graphs_cannot_be_read():
+    path = APP / "workers" / "handlers" / "rc3_storyboard_generation.py"
+    fn = next(n for n in ast.parse(path.read_text(encoding="utf-8")).body
+              if isinstance(n, ast.AsyncFunctionDef) and n.name == "_step3_looks")
+    guarded = [t for t in ast.walk(fn) if isinstance(t, ast.Try)
+               and any(isinstance(c, ast.Call) and getattr(c.func, "attr", None) == "scene_states"
+                       for s in t.body for c in ast.walk(s))]
+    assert len(guarded) == 1
+    (handler,) = guarded[0].handlers
+    assigned = [n for n in handler.body if isinstance(n, ast.Assign)]
+    assert [ast.unparse(n) for n in assigned] == ["staged = {}"]

@@ -9,7 +9,7 @@ import { carriesSomething, englishCarried } from './step3Carried';
  */
 
 describe('an outfit that says something is carried', () => {
-  it.fails.each([
+  it.each([
     ['black cloak; carries a silver sword', ['carries a silver sword']],
     ['black cloak, carrying a lantern, boots', ['carrying a lantern']],
     ['black cloak; and holds a map', ['and holds a map']],
@@ -23,7 +23,7 @@ describe('an outfit that says something is carried', () => {
     expect(englishCarried(text)).toEqual([]);
   });
 
-  it.fails('reads either language', () => {
+  it('reads either language', () => {
     expect(carriesSomething({ en: 'black cloak; carries a silver sword' })).toBe(true);
     expect(carriesSomething({ ko: '검은 망토, 은검을 들고 있다' })).toBe(true);
     expect(carriesSomething({ ko: '검은 망토에 은검을 쥐고' })).toBe(true);

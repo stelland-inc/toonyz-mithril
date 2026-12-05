@@ -32,6 +32,7 @@ import {
   type VersionView,
 } from '../utils/step3Records';
 import type { Step3Op, Step3PageRecord, Step3Text } from '../utils/step3RecordsApi';
+import { carriesSomething } from '../utils/step3Carried';
 import { Step3Questions } from './Step3Questions';
 
 /**
@@ -270,6 +271,12 @@ function FactRowView({
             </ul>
           ) : (
             <p className={cn('break-words', shown ? 'text-ink' : 'text-ink-subtle')}>{shown || t('rc3_s3rec_no_value')}</p>
+          )}
+          {row.field === 'outfit' && row.kind !== 'conflict' && carriesSomething(row.value) && (
+            // PV12-F1: a quiet note, never a block: a carried thing can change hands, so it is better its own accessory.
+            <p data-testid="step3-carried-note" className="break-words text-xs text-ink-muted">
+              {interpolate(t('rc3_s3rec_outfit_carries'), { field: t(FIELD_KEYS.accessories) })}
+            </p>
           )}
           {row.quote && (
             <p className="break-words text-xs text-ink-muted">{interpolate(t('rc3_s3rec_quote'), { quote: row.quote })}</p>

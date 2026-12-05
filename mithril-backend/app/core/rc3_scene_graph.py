@@ -800,6 +800,24 @@ def graph_is_current(direction_doc: dict[str, Any] | None) -> bool:
     return bool(doc.get("sceneGraphs")) and doc.get("sceneGraphDigest") == doc.get("directionDigest")
 
 
+def scene_states(direction_doc: dict[str, Any] | None) -> dict[str, list[dict[str, Any]]]:
+    """PV12-F1: each scene's walked staging states (``walk``: each shot's start, then the scene's end), by the scene
+    graph's key, for the current graphs only (``graph_is_current``). A graph with an error, or one that cannot be walked
+    (a stamped graph without its v2 reader included), is left out, never raised: its scene is read as without staging."""
+    if not graph_is_current(direction_doc):
+        return {}
+    out: dict[str, list[dict[str, Any]]] = {}
+    for scene_id, entry in ((direction_doc or {}).get("sceneGraphs") or {}).items():
+        graph = (entry or {}).get("graph")
+        if not graph or (entry or {}).get("error"):
+            continue
+        try:
+            out[scene_id] = walk(graph)[0]
+        except Exception:  # noqa: BLE001 - a scene that cannot be walked has no staging to follow
+            continue
+    return out
+
+
 # R0.2 of the room audit (owner 2026-11-19): why a shot's STAGING would not be sent. Every staging reader returns None for
 # a stale or missing graph, and the frame stored ``stagingBlock: None`` with no reason.
 STAGING_OFF, STAGING_CURRENT, STAGING_SENT, STAGING_DROPPED = "off", "current", "sent", "dropped"
@@ -1261,6 +1279,10 @@ def look_for_shot(
         return None
     states, _ = walk(graph)
     state = states[index]
+    if approved:
+        from app.core import rc4_approved_look
+
+        approved = rc4_approved_look.follow_staging(approved, state)  # PV12-F1: carried things as staged here
     described = sheet_descriptions(direction_doc)
     shown = first_frame_cast(state, shots[index]) if first_frame else shots[index].get("in_frame") or []
     lines = []

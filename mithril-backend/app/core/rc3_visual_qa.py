@@ -276,6 +276,8 @@ def keyframe_checklist(
     shot = (scene.get("shots") or [])[index]
     states, _ = sg.walk(graph)
     state = states[index]
+    if record_looks:
+        record_looks = record_questions.follow(record_looks, state)  # PV12-F1: what the LOOK line says here
     names = _names(scene, state)
     name = lambda entity_id: names.get(entity_id) or str(entity_id)  # noqa: E731
     in_frame = [i for i in shot.get("in_frame") or [] if i.get("entity_id") in state["characters"]]
@@ -480,6 +482,8 @@ def clip_checklist(
     shot = (scene.get("shots") or [])[index]
     states, _ = sg.walk(graph)
     start, end = states[index], states[index + 1]
+    if record_looks:
+        record_looks = record_questions.follow(record_looks, start, end)  # PV12-F1: held throughout the clip
     names = _names(scene, end)
     name = lambda entity_id: names.get(entity_id) or str(entity_id)  # noqa: E731
     arriving = [e.get("actor") for e in shot.get("events") or [] if e.get("verb") in ("enter", "appear")]
