@@ -39,7 +39,7 @@ GOLDEN = pathlib.Path(__file__).parent / "fixtures" / "rc4_c08_video_request_off
 WRITE = os.environ.get("RC4_C08_BASELINE_WRITE")
 # Re-recorded on 2026-12-02 for intent/1080-rc3-switches-are-too-many-to-set: the shot budget is always on, so 06 gets the
 # budget's request durations.
-C08_BASE = "c4f2d27a+rc3-switches-are-too-many-to-set"
+C08_BASE = "c4f2d27a+rc3-switches-are-too-many-to-set+pd-prompts-a20735f0f"  # 2026-12-05 sandbox sync: PD prompt text only
 SCENARIOS = [(n, r) for n in (False, True) for r in (False, True)]
 OUT: dict[str, str] = {}
 

@@ -20,8 +20,8 @@ Date: 2026-12-01
 handler). Behaviour is unchanged unless `RC3_CANDIDATES_ENABLED` is on, which only the sandbox allows. Everything
 else is in `mithril-backend/scripts/`.
 
-Coding is about 6–8 days, in weeks 1, 3, 4–5 and 9. The first real trials wait for corrections (D9) and the package
-authors' answer (D2a).
+Coding is about 6–8 days, in weeks 1, 3, 4–5 and 9. The first real trials wait for corrections (D9); the package
+authors agreed to the blocks on 2026-12-03 (D2a).
 
 ## Files that change
 

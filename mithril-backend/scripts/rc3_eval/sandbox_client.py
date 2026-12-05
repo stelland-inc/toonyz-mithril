@@ -59,13 +59,19 @@ class InputMismatchError(RuntimeError):
         self.differs = differs
 
 
-def input_mismatch(case: Case, run: dict[str, Any]) -> list[str]:
-    """What differs between the run's inputs and the case's (N7): ``paragraph_split`` and/or ``glossary``.
+def input_mismatch(case: Case, run: dict[str, Any], candidate: str | None = None) -> list[str]:
+    """What differs between the run's inputs and the case's (N7): ``paragraph_split``, ``glossary`` and/or
+    ``candidate`` (#1077 P5).
 
     The backend picks the split from its own setting, not from the request, so a case can only check it afterwards.
+    ``candidate`` is the candidate 02 text asked for (None: the deployed one). A run records the candidate it used, so a
+    run on a deployment with the switch off, or one made before the field was set or cleared, shows up here.
     """
     source = run.get("source") or {}
     differs = []
+    ran = (run.get("candidate") or {}).get("name")
+    if ran != candidate:
+        differs.append(f"candidate (run {ran!r}, asked {candidate!r})")
     if source.get("paragraphSplit") != case.paragraph_split:
         differs.append(f"paragraph_split (run {source.get('paragraphSplit')!r}, case {case.paragraph_split!r})")
     if source.get("glossaryDigest") != case.glossary_digest:
@@ -176,6 +182,25 @@ class SandboxClient:
         self.state[case.case_id] = {"project_id": ref.id}
         _save_state(self.state)
         return ref.id
+
+    async def set_candidate(self, project_id: str, name: str | None) -> None:
+        """Set (or, with ``None``, clear) the project's ``rc3Candidate`` (#1077 P5, S5).
+
+        Only projects this runner created (the ones in its state file, named ``eval-*``) are touched: a PD's project
+        never gets the field. The backend reads it only on the Sandbox with the switch on.
+        """
+        if project_id not in {entry.get("project_id") for entry in self.state.values()}:
+            raise RuntimeError(f"project {project_id} was not created by the eval runner; refusing to set a candidate")
+        from google.api_core.exceptions import NotFound
+        from google.cloud.firestore_v1 import DELETE_FIELD
+
+        try:
+            await self.db.collection("projects").document(project_id).update(
+                {"rc3Candidate": DELETE_FIELD if name is None else name}
+            )
+        except NotFound:
+            if name is not None:  # clearing a project that is gone is nothing to clear; ensure_project makes a new one
+                raise
 
     async def write_glossary(self, project_id: str, case: Case) -> bool:
         """Put the case's glossary where the handler reads it. Only ``glossary`` is written, merged (N3).

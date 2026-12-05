@@ -44,7 +44,8 @@ from tests import test_rc4_e04_planning_off_baseline as base
 
 FIXTURE = Path(__file__).parent / "fixtures" / "rc4_e04c_off_baseline.json"
 WRITE = os.environ.get("E04C_WRITE_OFF_BASELINE") == "1"
-BASE = "8017223a6"  # re-recorded at the integration merge (C-12 added a setting and a config key since a600340b4)
+BASE = "8017223a6+pd-prompts-a20735f0f"  # re-recorded at the integration merge (C-12 added a setting and a config key since a600340b4),
+# and at the 2026-12-05 sandbox sync (the PD's 2026-12-04 prompt text and versions; sandbox's rc3_candidates_enabled, off, in runConfig)
 
 
 def _sha(value: Any) -> str:

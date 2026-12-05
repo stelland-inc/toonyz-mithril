@@ -29,6 +29,7 @@ from app.core.series_link import match_checked_series
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
+from app.prompts.rc3_candidates import CANDIDATES, candidate_template
 from app.prompts.rc3_templates import (
     ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT,
     ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT,
@@ -115,13 +116,16 @@ async def _world_states_as_of(project_id: str, anchors: dict[str, Any]) -> dict[
     return read.value
 
 
-async def _series_canon(job: Any, glossary: Any) -> list[dict[str, Any]]:
-    """Audit P3.2: ``rc3_canon.rows`` for this episode, or [] without a series, masters or on error."""
+async def _series_canon(job: Any, glossary: Any, project: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Audit P3.2: ``rc3_canon.rows`` for this episode, or [] without a series, masters or on error. ``project`` is the
+    project doc when the caller has already read it (#1077: the candidate lookup), so it is not read twice."""
     from app.core import rc3_canon
     from app.workers.handlers.rc3_voices import load_masters
 
     try:
-        series_id = ((await get_rc3_run_service().get_project(job.project_id)) or {}).get("seriesId")
+        if project is None:
+            project = (await get_rc3_run_service().get_project(job.project_id)) or {}
+        series_id = project.get("seriesId")
         # Phase 0 P0C-SW-2: the series the job's check recorded (``rc3_job_access.may_run``); a link changed since is
         # refused before any master is read, and the script goes without canon, as with the switch off (logged).
         match_checked_series(job.project_id, series_id)
@@ -130,6 +134,12 @@ async def _series_canon(job: Any, glossary: Any) -> list[dict[str, Any]]:
     except Exception:
         logger.warning(f"[RC3-SCRIPT] {job.id} series canon skipped", exc_info=True)
         return []
+
+
+def _project_candidate(project: dict[str, Any]) -> str:
+    """#1077 P4: the project's ``rc3Candidate`` ('' when it has none)."""
+    value = project.get("rc3Candidate")
+    return value.strip() if isinstance(value, str) else ""
 
 
 async def _source_checks(
@@ -319,9 +329,28 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
         )
     glossary = id_converter_doc.get("glossary") or []
     # Audit P3.2: the series canon of the recurring characters this episode uses (fail-open to none).
-    canon = await _series_canon(job, glossary) if settings.rc3_series_canon_enabled else []
+    project: dict[str, Any] | None = None
+    if settings.rc3_candidates_enabled:
+        # #1077 S5: Sandbox only (the setting is refused elsewhere). Read once, here, and reused by the series canon. An
+        # unreadable project fails the job: an eval project that asked for a candidate must not silently run the
+        # deployed text.
+        try:
+            project = (await get_rc3_run_service().get_project(job.project_id)) or {}
+        except Exception as exc:
+            return await fail("candidate_unavailable", f"The project's candidate could not be read: {type(exc).__name__}: {exc}")
+    canon = await _series_canon(job, glossary, project) if settings.rc3_series_canon_enabled else []
     story_template = ACTIVE_RC3_STORY_UNDERSTANDING_CANON_PROMPT if canon else ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT
     script_template = ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT if canon else ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT
+    candidate_fields: dict[str, Any] = {}
+    if project is not None:
+        # An eval project names a candidate 02 text; only 02's template changes, and an unknown name fails the job
+        # before any model call.
+        candidate_name = _project_candidate(project)
+        if candidate_name:
+            if candidate_name not in CANDIDATES:
+                return await fail("unknown_candidate", f"No candidate named {candidate_name!r} is registered.")
+            script_template = candidate_template(candidate_name, bool(canon))
+            candidate_fields = {"candidate": {"name": candidate_name, "version": CANDIDATES[candidate_name].version}}
     canon_input = {"series_canon": canon} if canon else {}
     brief = job.rc3_brief or {}
     brief_fields: dict[str, Any] = {}
@@ -341,6 +370,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
         {
             "model": {"provider": provider_id, "model": model},
             **brief_fields,
+            **candidate_fields,
             "source.s3Key": job.rc3_text_s3_key,
             "source.paragraphCount": len(paragraphs),
             # The rule the source was cut with; the edit route re-splits with the same one.

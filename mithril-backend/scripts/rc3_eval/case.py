@@ -135,12 +135,15 @@ class Case(_Model):
         return {**base, **self.brief}
 
 
-def load_case(directory: Path | str) -> Case:
-    """Read ``source.txt`` and ``case.yaml``; refuse unknown refs and a case with no questions."""
+def load_case(directory: Path | str, file_name: str = "case.yaml") -> Case:
+    """Read ``source.txt`` and ``case.yaml``; refuse unknown refs and a case with no questions.
+
+    ``file_name`` reads another file of the folder in place of ``case.yaml``, such as a second-opinion draft (#1076 W2).
+    """
     directory = Path(directory)
-    label = str(directory)
+    label = str(directory) if file_name == "case.yaml" else str(directory / file_name)
     try:
-        raw = yaml.safe_load((directory / "case.yaml").read_text(encoding="utf-8")) or {}
+        raw = yaml.safe_load((directory / file_name).read_text(encoding="utf-8")) or {}
         text = (directory / "source.txt").read_text(encoding="utf-8")
         glossary = json.loads((directory / "glossary.json").read_text(encoding="utf-8"))
     except FileNotFoundError as err:
@@ -228,6 +231,16 @@ def case_digest(directory: Path | str) -> str:
         h.update((directory / name).read_bytes())
         h.update(b"\0")
     return h.hexdigest()
+
+
+def find_case_dir(case_id: str, roots: tuple[Path, ...] | list[Path] = CASE_ROOTS) -> Path:
+    """The folder of ``case_id`` in the public or private root."""
+    found = [Path(r) / case_id for r in roots if (Path(r) / case_id).is_dir()]
+    if not found:
+        raise ValueError(f"case {case_id!r} not found under {', '.join(str(r) for r in roots)}")
+    if len(found) > 1:
+        raise ValueError(f"case {case_id!r} is in two roots: {', '.join(map(str, found))}")
+    return found[0]
 
 
 def load_cases(

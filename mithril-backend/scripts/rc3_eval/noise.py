@@ -25,7 +25,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from scripts.rc3_eval import report, stats
+from scripts.rc3_eval import objective as objective_mod
+from scripts.rc3_eval import report, stats, study
 from scripts.rc3_eval.case import REPO_ROOT
 
 NOISE_PATH = REPO_ROOT / "eval" / "data" / "rc3" / "study" / "noise.json"
@@ -135,7 +136,10 @@ def _spread(sds: list[float]) -> dict[str, float] | None:
 
 
 def metric_row(
-    key: str, per_case: dict[str, list[float | None]], judgings: list[list[float | None]] | None
+    key: str,
+    per_case: dict[str, list[float | None]],
+    judgings: list[list[float | None]] | None,
+    direction: str | None = None,
 ) -> dict[str, Any]:
     """One metric's noise: pooled SD, per-case SD spread, judge share and the detectable change per ``r``."""
     var = stats.pooled_variance(per_case.values())
@@ -147,7 +151,7 @@ def metric_row(
         str(r): stats.detectable_change(stats.standard_error(var, r, r, n)) for r in REPEAT_STEPS
     } if var is not None and n else None
     return {
-        "direction": stats.DIRECTION[key],
+        "direction": direction or stats.DIRECTION[key],
         "cases": n,
         "pooled_variance": var,
         "pooled_sd": math.sqrt(var) if var is not None else None,
@@ -164,6 +168,33 @@ def build_table(
         key: metric_row(key, {c: v[key] for c, v in values.items()}, judged.get(key))
         for key, _, _ in report.METRICS
     }
+
+
+def objective_row(
+    values: dict[str, dict[str, list[float | None]]], objective: study.Objective
+) -> dict[str, Any]:
+    """The objective's noise (#1075 M5), from its value per run. ``values[case][metric]`` lists align by run.
+
+    Judge share is left unknown: the objective mixes judged and computed metrics, and the re-judges cover K1 only.
+    """
+    per_case: dict[str, list[float | None]] = {}
+    for case, metrics in values.items():
+        runs = max((len(xs) for xs in metrics.values()), default=0)
+        per_case[case] = [
+            objective_mod.value(objective, {k: xs[i] for k, xs in metrics.items() if i < len(xs)})
+            for i in range(runs)
+        ]
+    row = metric_row("objective", per_case, None, direction="higher")
+    row["judge_share"] = None
+    row["version"] = objective.version
+    row["digest"] = study.objective_digest(objective)  # the version alone can't tell a proposal from agreed weights
+    return row
+
+
+def recommended_repeats(row: dict[str, Any], target: float) -> int | None:
+    """The smallest runs per case (same on both sides) whose detectable change is at or under ``target`` (S7)."""
+    var, n = row.get("pooled_variance"), row.get("cases")
+    return stats.repeats_for(var, n, target) if var is not None and n else None
 
 
 def write_refusal(values: dict[str, dict[str, list[float | None]]], drafts_in_use: bool) -> str | None:
@@ -188,8 +219,10 @@ def render(
     left_out: list[tuple[str, list[str]]],
     cases: dict[str, int],
     runs_left_out: list[str] | None = None,
+    recommendation: str | None = None,
 ) -> str:
     titles = {key: title for key, title, _ in report.METRICS}
+    titles["objective"] = f"Objective v{table['objective']['version']}" if "objective" in table else "Objective"
     head = ["Metric", "Cases", "Pooled SD", "Case SD min/med/max", "Judge share",
             *(f"Detectable r={r}" for r in REPEAT_STEPS)]
     rows = []
@@ -209,6 +242,8 @@ def render(
             "Judge share is for questions and must-not only; `–` means no re-judge, or no spread to share; 0% is by "
             "construction.",
             COUNT_NOTE]
+    if recommendation:
+        out += ["", recommendation]
     out += [f"Left out ({name}): inputs differ in {', '.join(differs)}." for name, differs in left_out]
     out += [f"Left out: {who}." for who in runs_left_out or []]
     return "\n".join(out)
@@ -227,7 +262,8 @@ def document(
         "results_files": [name for name, _, _ in kept],
         "runs_left_out": list(runs_left_out or []),
         "judged_metrics": list(JUDGED),
-        "metrics": table,
+        "metrics": {k: v for k, v in table.items() if k != "objective"},
+        **({"objective": table["objective"]} if "objective" in table else {}),
     }
 
 
@@ -236,6 +272,8 @@ def main() -> None:
     parser.add_argument("run_dirs", nargs="+", help="run directories under .rc3_eval/runs/")
     parser.add_argument("--include-drafts", action="store_true", help="count draft cases (prints only)")
     parser.add_argument("--write", action="store_true", help=f"write {NOISE_PATH.relative_to(REPO_ROOT)}")
+    parser.add_argument("--objective", default="v1", help="objective file to add as a row (default v1); the protocol's wins")
+    parser.add_argument("--target", type=float, help="detectable-change target for the recommendation when there is no protocol yet")
     args = parser.parse_args()
 
     loaded = [(Path(d).name, *load_run_dir(Path(d))) for d in args.run_dirs]
@@ -246,7 +284,30 @@ def main() -> None:
         raise SystemExit(f"no scored runs to measure (draft cases need --include-drafts){why}")
     cases = {c: max(len(xs) for xs in v.values()) for c, v in values.items()}
     table = build_table(values, judged)
-    print(render(table, left_out, cases, runs_left_out))
+
+    target = args.target
+    if study.PROTOCOL_PATH.exists():
+        protocol = study.load_protocol()
+        objective, target = protocol.objective, protocol.protocol.thresholds.detectable_change_target
+    else:
+        objective, _ = study.load_objective(args.objective)
+        _say("no protocol yet: using the objective given by --objective (a proposal until the protocol session)")
+    table["objective"] = objective_row(values, objective)
+    recommendation = None
+    if target is None:
+        recommendation = "Default repeats: no detectable-change target (no protocol, no --target)."
+    else:
+        row = table["objective"]
+        r = recommended_repeats(row, target)
+        recommendation = (
+            f"Default repeats: no number of runs reaches ±{target} on the objective (no spread, or no cases)."
+            if r is None else
+            # The exact value, because the table rounds to 3 places (0.0501 shows as 0.050 and isn't under 0.05).
+            f"Default repeats: {r} per case reaches a detectable change of "
+            f"±{stats.detectable_change(stats.standard_error(row['pooled_variance'], r, r, row['cases'])):.4f} "
+            f"(target ±{target}) on objective v{objective.version} with {row['cases']} case(s)."
+        )
+    print(render(table, left_out, cases, runs_left_out, recommendation))
 
     if args.write:
         refusal = write_refusal(values, args.include_drafts)

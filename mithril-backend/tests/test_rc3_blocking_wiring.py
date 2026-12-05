@@ -68,7 +68,8 @@ B2_LINES = {
 B2_TEXT_SHA256 = "6d91455bb5301156aa01354dd572584e0b2f368312f943c1f8280569cec42dcc"
 FLAGS = list(itertools.product([False, True], repeat=8))
 # prompts.lock.json on the base 86179f24a (review SC2-R-L3: compared entry by entry, so a later template elsewhere does
-# not fail this test).
+# not fail this test). 2026-12-05 sandbox sync: the 23 entries the PD's 2026-12-04 prompt edit moved take sandbox's lock
+# values, and the file is in the order ``python -m scripts.prompts lock`` writes (sorted), as the merged lock now is.
 BASE_LOCK = Path(__file__).parent / "fixtures" / "rc3_sc2_base_prompts_lock_86179f24a.json"
 
 

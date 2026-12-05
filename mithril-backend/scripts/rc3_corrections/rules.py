@@ -54,8 +54,12 @@ def check_rule(rule: Any, at: str) -> list[str]:
 
 
 def _check_trial_fields(rule: dict[str, Any], at: str) -> list[str]:
-    """#1077 T3: the optional ``trials`` and ``trial_thresholds`` fields."""
+    """#1077 T3: the optional ``trials`` and ``trial_thresholds`` fields (and V3's ``withdrawn_reason``)."""
     problems = []
+    if "withdrawn_reason" in rule and not (
+        isinstance(rule["withdrawn_reason"], str) and TRIAL_ID.fullmatch(rule["withdrawn_reason"])
+    ):
+        problems.append(f"{at}: withdrawn_reason must be the ID of the trial that dropped the rule, such as E004")
     if "trials" in rule:
         trials = rule["trials"]
         if not (isinstance(trials, list) and all(isinstance(t, str) and TRIAL_ID.fullmatch(t) for t in trials)):

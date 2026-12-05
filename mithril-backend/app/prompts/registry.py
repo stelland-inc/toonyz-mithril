@@ -71,6 +71,7 @@ from app.prompts.series_video_guide import ACTIVE_SERIES_VIDEO_GUIDE_PROMPT
 from app.prompts.rc3_scene_text import ACTIVE_RC3_SCENE_TEXT_READ_PROMPT
 from app.prompts.rc3_music import ACTIVE_RC3_MUSIC_BRIEF_PROMPT
 from app.prompts.hard_scene import ACTIVE_HARD_SCENE_TAGGING_PROMPT
+from app.prompts.rc3_candidates import CANDIDATE_PROMPTS, REVIEW_CANDIDATE_PROMPTS
 from app.prompts.rc3_templates import (
     ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT,
     ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT,
@@ -199,6 +200,10 @@ ALL_PROMPT_TEMPLATES: list[PromptTemplate] = [
     ACTIVE_RC3_STAGING_PERFORMANCE_VOICE_PROMPT,
     ACTIVE_RC3_STAGING_PERFORMANCE_TRANSITIONS_VOICE_PROMPT,
     *WORLD_STAGING_PROMPTS.values(),
+    # #1077 P3: candidate 02 texts, sent only on the Sandbox for a project that names one.
+    *CANDIDATE_PROMPTS.values(),
+    # #1077 C3: candidate 07 texts, sent only by the offline 07 trials (scripts/rc3_eval/trial.py).
+    *REVIEW_CANDIDATE_PROMPTS.values(),
     *EXPRESSION_STAGING_PROMPTS.values(),
     *CONSTRAINED_STAGING_PROMPTS.values(),
     *CONSTRAINED_V4_STAGING_PROMPTS.values(),

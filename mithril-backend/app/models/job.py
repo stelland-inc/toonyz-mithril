@@ -143,6 +143,11 @@ class ErrorCode(str, Enum):
     SOURCE_TEXT_UNAVAILABLE = "source_text_unavailable"
     # RC3 semantic review: the review could not be queued.
     QUEUE_FAILED = "queue_failed"
+    # RC3 script, #1077 (Sandbox only, behind rc3_candidates_enabled): the project's candidate could not be read, or it
+    # names no registered candidate. Added at the 2026-12-05 sandbox sync so P0C-SW-2's rule (every stored code is a
+    # member) holds for sandbox's new codes.
+    CANDIDATE_UNAVAILABLE = "candidate_unavailable"
+    UNKNOWN_CANDIDATE = "unknown_candidate"
     # The worker-side codes of ``app.core.errors.ErrorCode`` that handlers store as ``error.code.value``.
     NOT_FOUND = "not_found"
     STYLE_DRIFT = "style_drift"

@@ -43,7 +43,7 @@ from tests.test_rc4_render_off_baseline import _norm
 
 GOLDEN = Path(__file__).parent / "fixtures" / "e04_gender_off_baseline.json"
 WRITE = os.environ.get("E04_GENDER_BASELINE_WRITE")
-BASE = "d7ff5c6e6"
+BASE = "d7ff5c6e6+pd-prompts-a20735f0f"  # re-recorded at the 2026-12-05 sandbox sync: only the PD's 2026-12-04 prompt text and versions moved
 OUT: dict[str, dict[str, str]] = {}
 ON = ("rc3_step3_planning_enabled",)
 SCRIPT = {"scenes": [w.E4_S1, w.E4_S2]}

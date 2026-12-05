@@ -1,0 +1,101 @@
+case_id: shinmu_ep01
+genre: martial-arts
+media_type: webnovel
+draft: true
+labeled_by: rafi
+checked_by: rafi
+consent:
+  client_agreed: true
+  by: null
+  date: '2026-12-03'
+provider: gemini
+paragraph_split: blank
+exported_from:
+  project: o81wfVJDaVbYVFXRwu2F
+  run: ac4e50f1-9eb9-45d1-a2cc-27e045f4672c
+brief:
+  purpose: trailer
+  target_duration_sec: 60
+  allow_voiceover: false
+contract:
+  required_moments:
+  - id: M1
+    source_refs:
+    - P0028
+    - P0030
+    - P0045
+    - P0055
+    - P0058
+    description: 서문연하가 사형 하문도와 부족한 인력 및 신입 무사 명부를 검토하며 신무를 장정각에 배치하기로 결정한다.
+  - id: M2
+    source_refs:
+    - P0076
+    - P0081
+    - P0082
+    - P0083
+    - P0090
+    - P0093
+    description: 송중현이 송죽헌에 흑단 무리가 버티고 있다는 소식을 전하자 서문연하가 직접 현장으로 가겠다고 나선다.
+  - id: M3
+    source_refs:
+    - P0095
+    - P0099
+    - P0100
+    - P0101
+    - P0102
+    description: 언덕에서 낮잠을 자다 깬 신무가 배가 고파 밥을 얻어먹으러 송죽헌으로 향한다.
+  locked_lines:
+  - text: 입술 꽉 아물어라.
+    speaker_id: C_SHINMU_PRESENT
+    speaker: 신무
+    source_ref: P0167
+  - text: 안 그럼 이빨 다 빠진다. 다시는 밥도 못 빌어먹게 될 텐데, 괜찮아?
+    speaker_id: C_SHINMU_PRESENT
+    speaker: 신무
+    source_ref: P0171
+  - text: 조심 따위를 하니까 밥도 못 빌어 처먹는 거야. 내가 밥 좀 빌어먹어 봐서 아는데 말이야, 죽을 때 죽더라도 공짜 밥은 절대 양보하는 거 아니다.
+    speaker_id: C_SHINMU_PRESENT
+    speaker: 신무
+    source_ref: P0163
+  dialogue_policy: null
+answer_key:
+  questions:
+  - id: Q1
+    q: 서문연하는 무공 수준이 하급이고 지원 동기가 '밥값'인 신무를 왜 채용하여 장정각에 배치했는가?
+    a: 가주 서문교가 죽은 후 세가의 위세가 떨어져 인원이 턱없이 부족한 상황이었고, 신무의 군문 이력(오장)과 관의 신원 확인을 믿고 쓸 수밖에 없었기 때문이다.
+    source_refs:
+    - P0030
+    - P0031
+    - P0049
+    - P0051
+    - P0053
+    - P0055
+    - P0056
+  - id: Q2
+    q: 송죽헌이 이전과 달리 일반 손님과 걸인들이 찾지 못하게 된 이유는 무엇인가?
+    a: 화진방의 사주를 받은 흑단 무리들이 소면 하나만 시켜놓고 하루 종일 자리를 차지해 영업을 방해하고 있기 때문이다.
+    source_refs:
+    - P0117
+    - P0120
+    - P0121
+    - P0124
+    - P0151
+  - id: Q3
+    q: 신무가 송죽헌에 들어가 흑단 무리들과 싸움을 벌이게 된 발단은 무엇인가?
+    a: 공짜 밥을 얻어먹으러 송죽헌에 들어가려다 입구를 막아서며 욕설을 퍼붓는 흑단원에게 물러서지 않고 도발했기 때문이다.
+    source_refs:
+    - P0148
+    - P0158
+    - P0164
+    - P0165
+    - P0166
+    - P0167
+    - P0171
+    - P0173
+  ending_ref: P0174
+  must_not:
+  - 신무가 개방의 방도이거나 개방을 잘 알고 있는 것으로 묘사해서는 안 된다.
+  - 서문연하가 신무의 정체를 눈치채고 특별 대우하여 뽑은 것으로 묘사해서는 안 된다.
+  - 흑단원들이 송죽헌에서 폭력을 행사하거나 기물을 파손하며 난동을 부리는 것으로 묘사해서는 안 된다 (이들은 소면 하나만 시켜놓고 자리만 차지하는 방식으로 방해하고 있다).
+  - 신무가 개방의 무인이거나 개방을 잘 알고 행동하는 것으로 그려서는 안 된다 (신무는 개방이 무엇인지도 모른다).
+  characters: []

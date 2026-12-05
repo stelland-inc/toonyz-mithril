@@ -44,7 +44,7 @@ from tests.test_rc3_sc2_staging_off_baseline import (
 
 FIXTURE = Path(__file__).parent / "fixtures" / "rc4_e04_planning_off_baseline.json"
 WRITE = os.environ.get("E04_WRITE_OFF_BASELINE") == "1"
-BASE = "93c174340"
+BASE = "93c174340+pd-prompts-a20735f0f"  # re-recorded at the 2026-12-05 sandbox sync: only the PD's 2026-12-04 prompt text and versions moved
 
 ALL_SCENES = ("S02_MEETING", "S03_WARNING", "E4_S1", "E4_S2")
 # Every shot of the E-04 scenes gets a take; the SC-2 pair keeps SC-2's takes.

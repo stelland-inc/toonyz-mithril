@@ -35,6 +35,18 @@ def _refuse_v4_staging_without_its_prerequisites(settings: "Settings") -> None:
         raise ValueError(f"rc3_constrained_staging_v4_enabled needs {', '.join(missing)} on")
 
 
+def _refuse_candidates_outside_sandbox(settings: "Settings") -> None:
+    """#1077 S3/P1: refuse the settings (at startup, in every process that builds them) when RC3 candidates are on and the
+    process isn't the Sandbox. Production cannot have the switch on at all."""
+    if not settings.rc3_candidates_enabled:
+        return
+    from app.core.app_environment import evidence_against_sandbox, is_sandbox
+
+    if not is_sandbox(settings):
+        against = "; ".join(evidence_against_sandbox(settings)) or "the sandbox guard did not confirm this process"
+        raise ValueError(f"rc3_candidates_enabled is on, but this process is not the Sandbox ({against})")
+
+
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
 
@@ -59,6 +71,7 @@ class Settings(BaseSettings):
         # RC4 SA-P4 P4-C-7b (owner decision B2): checked after the profile, so the profile's switches count.
         _refuse_v4_staging_without_its_prerequisites(self)
         _warn_blocking_rules_without_v4(self)
+        _refuse_candidates_outside_sandbox(self)
         return self
 
     # What this environment calls itself (app/core/app_environment.py). The compose files set it: "development" locally
@@ -320,6 +333,10 @@ class Settings(BaseSettings):
     # The only switch RC3 needs: a feature that runs well in the sandbox loses its own switch before the merge that
     # takes it to production (intent/1080-rc3-switches-are-too-many-to-set). Default OFF.
     rc3_enabled: bool = False
+
+    # #1077: lets an eval project run a candidate 02 text (project field `rc3Candidate`, app/prompts/rc3_candidates.py).
+    # Refused at startup unless the Sandbox guard confirmed the process. In no quality profile. Default OFF.
+    rc3_candidates_enabled: bool = False
 
     # RC3 quality profile (audit P0.6, intent rc3-fixes-ship-as-loose-gates): one named set of
     # switches (app/core/rc3_profiles.py). The profile sets each of its switches unless the

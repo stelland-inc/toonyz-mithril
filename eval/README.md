@@ -398,6 +398,38 @@ The script refuses to replace an existing `case.yaml`, which may hold a PD's cor
 anyway. With `--labels`, only chapter 1's scenes are used. Locked lines store the speaker's variant ID (`speaker_id`),
 which scoring matches; `speaker` is a readable name for the PD.
 
+### Two drafts and the review page (#1076)
+
+Draft each new case twice, with the script model and a second Gemini model, then merge the drafts and review the result
+on a page:
+
+```bash
+cd mithril-backend
+python -m scripts.rc3_eval.draft_case --from-run <projectId>/<runId> --case-id <id> --genre <genre> --out-name draft-a.yaml
+python -m scripts.rc3_eval.draft_case --from-run <projectId>/<runId> --case-id <id> --genre <genre> --out-name draft-b.yaml \
+  --model <second model>
+python -m scripts.rc3_eval.compare_drafts <id>        # case.yaml (draft) + compare.json
+python -m scripts.rc3_eval.review page <id>           # .rc3_eval/review/<id>.html
+python -m scripts.rc3_eval.review apply review-<id>-<reviewer>.json
+```
+
+- `compare_drafts` writes the union of both drafts' items to `case.yaml` and marks each item `agreed`, `only_a` or
+  `only_b` in `compare.json`. The marks only order the review: agreed items are reviewed too. It won't replace an
+  existing `case.yaml` without `--force`.
+- The page shows the source with paragraph numbers and names, and each item with links to its paragraphs,
+  disagreements first. Keep, edit or drop every item, enter your reviewer label and press "Download review". Choices
+  stay in the browser until then. The page counts time only while its tab is visible. Share pages and review files
+  only through the team's Drive folder.
+- `apply` refuses a review of a case that changed after its page was made, and any edit the loader refuses (an unknown
+  paragraph, a locked line that isn't word for word). Otherwise it approves the case (`draft: false`, `labeled_by`,
+  `checked_by`), deletes `compare.json` and both drafts, and logs the review time and counts in `review_log.jsonl`.
+- After every 5 approvals, `review spot [--seed N]` draws 1 in 5 approved cases for a PD to check; record the result
+  with `review spot-result <id> ok|sent-back --by <PD> [--reason ...]`. A case sent back is a draft again.
+- Two reviewers first review the same 6 cases independently: `review agreement <files>...` must report at least 80%
+  of items with the same decision. Below that, fix the guideline and review 6 new cases by both.
+- Checklists on the page come from `eval/data/rc3/GUIDELINE.md`: `- [ ]` lines under `## Moments`, `## Locked lines`,
+  `## Questions`, `## Must not` or `## Ending`.
+
 Run the eval (real RC3 script jobs on the sandbox backend, a few minutes per run):
 
 ```bash
@@ -421,3 +453,34 @@ score and the judges' reasons, and `beats/` with the lines the judge read. The r
 - `--set-baseline` rewrites the baseline from this run. It refuses when any run was not scored, and with `--case`,
   since the baseline must cover every case.
 - The scores describe RC3 given a correct ID conversion. They say nothing about the ID converter.
+
+## Trying an accepted correction rule (#1077)
+
+One file per trial in `eval/experiments/E<NNN>.yaml`: counts, scores and IDs only, no text. Kept whatever the outcome.
+
+```bash
+cd mithril-backend
+python -m scripts.rc3_eval.trial start --rule R001 --kind check --change <check name>   # kind: check | review_item | rule_02
+python -m scripts.rc3_eval.trial run E004 [--yes]     # check and review_item only
+python -m scripts.rc3_eval.trial verdict E004         # keep | drop | too_few
+python -m scripts.rc3_eval.trial check [--fix]        # run before each PR that changes a trial file or ships a line
+```
+
+- `run` reads `.rc3_corrections/corrections.jsonl` and `labels.jsonl` (run `scripts.rc3_corrections.collect` and `label`
+  first), then each stored run (read only) and its source from the sandbox. A **check** (`app/core/rc3_candidate_checks.py`)
+  is run on each run's `modelScript`. A **07 item** (`REVIEW_CANDIDATES` in `app/prompts/rc3_candidates.py`, registered and
+  locked: adding one needs a relock) is tried by one 07 call per run, so it prints the number of calls and asks before making them (`--yes` skips the question).
+- **catch:** of the beats corrected in the rule's category, how many fired. **false alarm:** of beats nobody corrected, in
+  runs of other projects than the rule's corrections and in the latest scored train run of each approved case, how many
+  fired. Runs without a `modelScript` or source, and runs whose 07 call failed, are skipped and counted under
+  `inputs.skipped`. 07 sees the line added to `REVIEW_ITEMS` under the shipped block's heading, which asks it to start
+  `observation` with the item's rule ID in brackets, so a kept line ships as tried; a catch is a finding that names the ID
+  and cites the beat.
+- `run` refuses a trial that is already decided (start a new one) and clears an earlier `verdict`, so run `verdict`
+  again after it.
+- `verdict` is `too_few` below the minimums, else `keep` when catch is at least 70% and false alarms at most 5% (a rule
+  may set its own in `trial_thresholds`, before its first trial), else `drop`.
+- The quality owner signs off by editing `decision` and `decided_by` in a PR. A `decision` that differs from `verdict`
+  needs `override_reason`. `check` refuses an unsigned decision, an unexplained override and thresholds changed after the
+  trial started; `check --fix` sets the rule of a signed `drop` to `withdrawn` with the trial ID as `withdrawn_reason`.
+- `rule_02` trials run on the sandbox switch and arrive in weeks 4-5 and 9.

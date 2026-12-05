@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+import json
 import math
+import shutil
+import subprocess
+from collections import Counter
+from pathlib import Path
 
 import pytest
+import yaml
 
-from scripts.rc3_eval import stats
+from scripts.rc3_eval import noise as noise_mod
+from scripts.rc3_eval import objective as obj
+from scripts.rc3_eval import pairs, stats, study
 
 
 def test_case_variance_is_sample_variance() -> None:
@@ -137,10 +145,9 @@ def test_rejudge_refuses_changed_judge_prompts() -> None:
 def _copy_case(tmp_path, name: str = "narin_ep01"):
     import shutil
 
-    from scripts.rc3_eval.case import CASE_ROOTS
-
+    fixture = Path(__file__).parent / "fixtures" / "rc3_eval" / name  # fixed copy, not the case under review
     root = tmp_path / "cases"
-    shutil.copytree(CASE_ROOTS[0] / name, root / name)
+    shutil.copytree(fixture, root / name)
     return root, root / name
 
 
@@ -402,3 +409,600 @@ def test_report_one_run_note_only_in_the_fallback() -> None:
     assert report.NOISE_NOTE in _render_with(_noise(judge_model="k"), repeats=1)
     text = _render_with(_noise(), repeats=1)
     assert report.NOISE_NOTE not in text and "read against the noise table" in text
+
+
+# -- week 4: protocol, objective, objective noise, pair draw (#1075 steps 6-9) ------------------------------------
+
+REAL_OBJECTIVE = Path(__file__).resolve().parents[2] / "eval" / "data" / "rc3" / "objective"
+PROTOCOL = {
+    "version": 1, "agreed_on": "2026-12-14", "agreed_with": ["pd1"], "objective": "v1",
+    "pairs": {"total": 40, "min_decisive": 30, "min_cases": 8, "cap_per_case": 5,
+              "bands": {"small": 0.34, "medium": 0.33, "large": 0.33}, "cross_version_share": 0.25, "seed": 20261214},
+    "thresholds": {"agreement": 0.75, "grading_exact": 0.70, "detectable_change_target": 0.05},
+    "grading_sample": 30,
+}
+
+
+def _objective(**over) -> study.Objective:
+    base = yaml.safe_load((REAL_OBJECTIVE / "v1.yaml").read_text(encoding="utf-8"))
+    return study.Objective.model_validate({**base, **over})
+
+
+def test_objective_v1_loads() -> None:
+    o, _ = study.load_objective("v1", REAL_OBJECTIVE)
+    assert o.version == 1 and o.status == "proposal" and o.guardrails == ["questions", "ending"]
+
+
+@pytest.mark.parametrize("weights", [
+    {"questions": 0.5, "moments": 0.6},  # sums to 1.1
+    {"questions": 1.2, "moments": -0.2},  # negative
+    {"questions": 0.5, "length": 0.5},  # length takes a penalty, not a weight
+])
+def test_objective_refuses_bad_weights(weights) -> None:
+    with pytest.raises(ValueError):
+        _objective(weights=weights)
+
+
+def test_objective_refuses_unknown_guardrail_and_weighted_with_guardrails() -> None:
+    with pytest.raises(ValueError):
+        _objective(guardrails=["nope"])
+    with pytest.raises(ValueError):
+        _objective(form="weighted")  # v1 has guardrails
+
+
+def test_protocol_refuses_inconsistent_fit_and_bands() -> None:
+    study.Protocol.model_validate(PROTOCOL)
+    with pytest.raises(ValueError):
+        study.Protocol.model_validate({**PROTOCOL, "objective_fitted": True})
+    bad = {**PROTOCOL["pairs"], "bands": {"small": 0.5, "medium": 0.5, "large": 0.5}}
+    with pytest.raises(ValueError):
+        study.Protocol.model_validate({**PROTOCOL, "pairs": bad})
+
+
+def test_protocol_committed_follows_git(tmp_path, monkeypatch) -> None:
+    repo = tmp_path
+    (repo / "study").mkdir()
+    (repo / "objective").mkdir()
+    shutil.copy(REAL_OBJECTIVE / "v1.yaml", repo / "objective" / "v1.yaml")
+    (repo / "study" / "protocol.yaml").write_text(yaml.safe_dump(PROTOCOL), encoding="utf-8")
+
+    def git(*a):
+        subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True,
+                       capture_output=True)
+
+    git("init", "-q")
+    monkeypatch.setattr(study, "REPO_ROOT", repo)
+    loaded = study.load_protocol(repo / "study" / "protocol.yaml", repo / "objective")
+    assert study.protocol_committed(loaded)[0] is False  # never committed
+    git("add", "."), git("commit", "-qm", "protocol")
+    assert study.protocol_committed(loaded) == (True, "")
+    digest = loaded.digest
+    (repo / "study" / "protocol.yaml").write_text(yaml.safe_dump({**PROTOCOL, "grading_sample": 31}), encoding="utf-8")
+    ok, why = study.protocol_committed(loaded)
+    assert not ok and "uncommitted" in why
+    assert study.load_protocol(repo / "study" / "protocol.yaml", repo / "objective").digest != digest
+
+
+def test_objective_value_and_rescaled_weights() -> None:
+    o = _objective()
+    full = {"questions": 1.0, "moments": 0.5, "locked_lines": 0.5, "ending": 1.0, "must_not": 0.0, "length": 0.0}
+    assert obj.value(o, full) == pytest.approx(0.4 + 0.1 + 0.1 + 0.2)
+    # locked lines has nothing to check: its 0.2 is dropped and the other 0.8 rescaled (O3)
+    missing = {**full, "locked_lines": None}
+    assert obj.value(o, missing) == pytest.approx((0.4 + 0.1 + 0.2) / 0.8)
+    assert obj.value(o, {k: None for k in full}) is None
+
+
+def test_objective_penalties() -> None:
+    o = _objective()
+    base = {"questions": 1.0, "moments": 1.0, "locked_lines": 1.0, "ending": 1.0}
+    assert obj.value(o, {**base, "must_not": 2.0}) == pytest.approx(1.0 - 0.10)
+    assert obj.value(o, {**base, "length": 0.25}) == pytest.approx(1.0)  # inside the band
+    assert obj.value(o, {**base, "length": 0.45}) == pytest.approx(1.0 - 0.5 * 0.2)
+
+
+def _mv(q: float, ending: float = 1.0, moments: float = 0.5) -> dict:
+    return {"questions": q, "moments": moments, "locked_lines": 0.5, "ending": ending, "must_not": 0.0, "length": 0.0}
+
+
+def _noise_for(o: study.Objective, objective_var: float = 0.01, q_var: float = 0.01, end_var: float = 0.01) -> dict:
+    return {"metrics": {"questions": {"pooled_variance": q_var}, "ending": {"pooled_variance": end_var}},
+            "objective": {"version": o.version, "digest": study.objective_digest(o), "pooled_variance": objective_var}}
+
+
+def _set(f, n_cases: int = 4, repeats: int = 5) -> dict:
+    return {f"c{i}": [f(i, r) for r in range(repeats)] for i in range(n_cases)}
+
+
+def test_objective_verdict_better_worse_within_noise() -> None:
+    o = _objective()
+    noise = _noise_for(o)
+    base = _set(lambda i, r: _mv(0.5))
+    # SE = sqrt(0.01 * (1/5 + 1/5) / 4) = 0.0316; the 1.96 SE limit is about 0.062
+    assert obj.verdict(o, noise, base, _set(lambda i, r: _mv(0.55, moments=0.5)))["verdict"] == "within noise"
+    up = obj.verdict(o, noise, base, _set(lambda i, r: _mv(0.9)))
+    assert up["verdict"] == "better" and up["blocked_by"] == []
+    down = obj.verdict(o, noise, _set(lambda i, r: _mv(0.9)), base)
+    assert down["verdict"] == "worse"
+
+
+def test_guardrail_crossing_overrides_a_better_value() -> None:
+    o = _objective()
+    noise = _noise_for(o)
+    old = _set(lambda i, r: _mv(0.5, ending=1.0, moments=0.0))
+    new = _set(lambda i, r: _mv(0.5, ending=0.7, moments=1.0))  # moments carry the value up, ending falls
+    result = obj.verdict(o, noise, old, new)
+    assert result["value"]["verdict"] == "better"
+    assert result["verdict"] == "worse" and result["blocked_by"] == ["ending"]
+
+
+def test_weighted_form_has_no_guardrails_and_unmeasured_guardrail_is_not_crossed() -> None:
+    o = _objective(form="weighted", guardrails=[])
+    old, new = _set(lambda i, r: _mv(0.5, ending=1.0, moments=0.0)), _set(lambda i, r: _mv(0.5, ending=0.7, moments=1.0))
+    assert obj.verdict(o, _noise_for(o), old, new)["verdict"] == "better"
+    g = _objective()
+    noise = _noise_for(g)
+    noise["metrics"]["ending"]["pooled_variance"] = None
+    result = obj.verdict(g, noise, old, new)
+    assert result["blocked_by"] == [] and result["guardrails"][1]["measured"] is False
+
+
+def test_objective_verdict_refuses_noise_from_another_objective_version() -> None:
+    o = _objective()
+    noise = _noise_for(o)
+    noise["objective"]["version"] = 2
+    with pytest.raises(ValueError):
+        obj.verdict(o, noise, _set(lambda i, r: _mv(0.5)), _set(lambda i, r: _mv(0.5)))
+
+
+def test_objective_verdict_refuses_noise_from_the_same_version_with_other_weights() -> None:
+    proposal = _objective()
+    agreed = _objective(weights={"questions": 0.5, "moments": 0.2, "locked_lines": 0.1, "ending": 0.2})
+    assert study.objective_digest(proposal) != study.objective_digest(agreed)
+    with pytest.raises(ValueError):
+        obj.verdict(agreed, _noise_for(proposal), _set(lambda i, r: _mv(0.5)), _set(lambda i, r: _mv(0.5)))
+
+
+def test_repeats_for_target() -> None:
+    # detectable(r) = 2.8 * sqrt(var * 2 / (r * n)); r >= 2 * var * (2.8 / target)^2 / n
+    assert stats.repeats_for(0.01, 4, 0.10) == 4  # 3.92 -> 4
+    assert stats.repeats_for(0.01, 4, 0.05) == 16  # 15.68 -> 16
+    assert stats.repeats_for(0.0, 4, 0.05) == 1
+    assert stats.repeats_for(1.0, 1, 0.01, max_runs=10) is None
+
+
+def test_noise_objective_row_and_recommendation() -> None:
+    o = _objective()
+    values = {
+        "c1": {"questions": [0.4, 0.6, 0.5], "moments": [0.5] * 3, "locked_lines": [None] * 3,
+               "ending": [1.0] * 3, "must_not": [0.0] * 3, "length": [0.0] * 3, "errors": [0.0] * 3},
+        "c2": {"questions": [0.5, 0.5, 0.5], "moments": [0.5] * 3, "locked_lines": [None] * 3,
+               "ending": [1.0] * 3, "must_not": [0.0] * 3, "length": [0.0] * 3, "errors": [0.0] * 3},
+    }
+    row = noise_mod.objective_row(values, o)
+    assert row["digest"] == study.objective_digest(o)
+    assert row["version"] == 1 and row["cases"] == 2 and row["judge_share"] is None
+    assert row["direction"] == "higher"
+    # only questions moves, at weight 0.4 / 0.8 after rescaling: variance of case c1 = 0.01 * 0.25 = 0.0025
+    assert row["pooled_variance"] == pytest.approx(0.0025 / 2)
+    r = noise_mod.recommended_repeats(row, 0.05)
+    assert r is not None
+    assert noise_mod.recommended_repeats(row, 0.025) >= r  # a tighter target never needs fewer runs
+
+
+# -- pair draw -------------------------------------------------------------------------------------------------------
+
+
+def _pool(cases: int = 10, runs: int = 5) -> list[pairs.StudyRun]:
+    return [
+        pairs.StudyRun(f"case{c}", "g" if c % 2 else "h", f"proj{c}", f"c{c}r{r}", 0.3 + 0.07 * r + 0.01 * c)
+        for c in range(cases) for r in range(runs)
+    ]
+
+
+def _cfg(**over) -> study.Pairs:
+    return study.Pairs.model_validate({**PROTOCOL["pairs"], **over})
+
+
+def _draw(pool=None, batch: int = 1, size: int = 20, existing=None, cross=None, cfg=None):
+    pool = pool or _pool()
+    return pairs.draw_pairs(pairs.candidates(pool, 0.1), cross or [], size=size, pairs_config=cfg or _cfg(),
+                            batch=batch, existing=existing or [])
+
+
+def test_band_of_and_counts() -> None:
+    assert [pairs.band_of(x) for x in (0.0, 0.99, 1.0, 2.0, 2.01)] == ["small", "small", "medium", "medium", "large"]
+    counts = pairs.band_counts(15, {"small": 0.34, "medium": 0.33, "large": 0.33})
+    assert sum(counts.values()) == 15 and max(counts.values()) - min(counts.values()) <= 1
+    assert sum(pairs.band_counts(7, {"small": 0.5, "medium": 0.3, "large": 0.2}).values()) == 7
+
+
+def test_same_seed_same_pairs_other_seed_other_pairs() -> None:
+    a, _ = _draw()
+    b, _ = _draw()
+    assert a == b
+    c, _ = _draw(cfg=_cfg(seed=1))
+    assert c != a
+
+
+def test_draw_respects_cap_cases_bands_and_sides() -> None:
+    drawn, notes = _draw(cfg=_cfg(cross_version_share=0.0))
+    assert len(drawn) == 20 and notes == []
+    per_case = Counter(p["case_id"] for p in drawn)
+    assert max(per_case.values()) <= 5 and len(per_case) >= 8
+    bands = Counter(p["band"] for p in drawn)
+    assert all(abs(bands[b] - 20 * share) <= 1 for b, share in (("small", 0.34), ("medium", 0.33), ("large", 0.33)))
+    assert len({frozenset(r["run_id"] for r in p["runs"]) for p in drawn}) == 20  # no pair twice
+    assert {p["left"] for p in drawn} <= {r["run_id"] for p in drawn for r in p["runs"]}
+    assert all(p["left"] == p["runs"][0]["run_id"] for p in drawn)
+
+
+def test_second_batch_counts_the_first_towards_the_cap_and_never_repeats_a_pair() -> None:
+    cfg = _cfg(cross_version_share=0.0)
+    first, _ = _draw(cfg=cfg)
+    flat = [{**p, "runs": [r["run_id"] for r in p["runs"]]} for p in first]
+    second, _ = _draw(batch=2, existing=flat, cfg=cfg)
+    both = [*first, *second]
+    assert max(Counter(p["case_id"] for p in both).values()) <= 5
+    assert len({frozenset(r["run_id"] for r in p["runs"]) for p in both}) == len(both)
+    assert {p["id"] for p in first}.isdisjoint(p["id"] for p in second)
+
+
+def test_draw_says_what_fell_short_and_cross_version() -> None:
+    drawn, notes = _draw(pool=_pool(cases=2), cfg=_cfg(cross_version_share=0.0))  # 2 cases x cap 5 = 10 pairs
+    assert len(drawn) <= 10 and any("no single pair left" in n for n in notes)
+    _, notes = _draw(cfg=_cfg(cross_version_share=0.25))
+    assert any("single-version pairs only" in n for n in notes)
+    pool = _pool()
+    variant = [pairs.StudyRun(r.case_id, r.genre, r.project_id, "v" + r.run_id, r.value - 0.2) for r in pool]
+    drawn, _ = _draw(pool=pool, cross=pairs.candidates(pool, 0.1, variant))
+    assert Counter(p["kind"] for p in drawn)["cross_version"] == 5
+
+
+def test_cross_version_share_is_made_up_in_a_later_batch() -> None:
+    pool = _pool()
+    variant = [pairs.StudyRun(r.case_id, r.genre, r.project_id, "v" + r.run_id, r.value - 0.2) for r in pool]
+    cross = pairs.candidates(pool, 0.1, variant)
+    first, _ = _draw(pool=pool)  # the switch isn't on sandbox yet: no cross-version runs
+    assert not any(p["kind"] == "cross_version" for p in first)
+    flat = [{**p, "runs": [r["run_id"] for r in p["runs"]]} for p in first]
+    second, _ = _draw(pool=pool, batch=2, existing=flat, cross=cross)
+    assert Counter(p["kind"] for p in second)["cross_version"] == 10  # a quarter of all 40
+    both_had = _draw(pool=pool, cross=cross)[0]
+    flat = [{**p, "runs": [r["run_id"] for r in p["runs"]]} for p in both_had]
+    again, _ = _draw(pool=pool, batch=2, existing=flat, cross=cross)
+    assert Counter(p["kind"] for p in again)["cross_version"] == 5
+
+
+def test_variant_run_of_an_edited_case_is_left_out() -> None:
+    o = _objective()
+    scores = {"questions": {"score": 0.5, "must_not_violations": []}, "moments": {"score": 0.5},
+              "locked_lines": {"score": 0.5}, "ending": {"score": 1.0}, "length": {"ratio": 1.0},
+              "errors": {"total": 0}}
+
+    def kept(digest: str, run_id: str) -> list:
+        run = {"status": "scored", "draft": False, "case_id": "c", "genre": "g", "project_id": "p",
+               "run_id": run_id, "case_digest": digest, "script_digest": "s" + run_id, "scores": scores}
+        return [("x", {"runs": [run]}, None)]
+
+    digests: dict[str, str] = {}
+    assert len(pairs.study_runs(kept("d1", "a"), o, digests)) == 1
+    assert pairs.study_runs(kept("d2", "v"), o, digests) == []
+
+
+def test_script_html_shows_names_and_nothing_else() -> None:
+    from scripts.rc3_eval import render
+
+    run = {
+        "storyPack": {"entities": [{"entity_id": "C_NARIN", "display_name": "Narin"}]},
+        "script": {"scenes": [{"purpose": "SECRET", "beats": [
+            {"kind": "dialogue", "actor_refs": ["C_NARIN"], "text": "Hi <b>", "source_refs": ["P1"]},
+            {"kind": "action", "text": "C_NARIN runs."},
+        ]}]},
+        "runId": "run_zzz",
+    }
+    out = render.script_html(run)
+    assert "Narin" in out and "Hi &lt;b&gt;" in out and "Narin runs." in out
+    assert "C_NARIN" not in out and "SECRET" not in out and "P1" not in out and "run_zzz" not in out
+
+
+def test_script_html_dialogue_without_speaker_and_empty_run() -> None:
+    from scripts.rc3_eval import render
+
+    run = {"storyPack": {"entities": []},
+           "script": {"scenes": [{"beats": [{"kind": "dialogue", "actor_refs": [], "text": "Who?"}]}]}}
+    out = render.script_html(run)
+    assert '<span class="speaker">unknown speaker</span> Who?' in out
+    assert render.script_html({}) == ""
+
+
+def test_comparison_page_holds_texts_and_nothing_that_identifies_a_run() -> None:
+    entries = [{"id": "b1-01", "source": "<p>src</p>", "a": "<p>one</p>", "b": "<p>two </script></p>"}]
+    page = pairs.page_html(1, entries, ("event_missing", "other"), "tok123")
+    assert "b1-01" in page and "event_missing" in page and "<p>one<\\/p>" in page
+    assert "</script>" not in page.split("</style>")[1].rsplit("</script>", 1)[0]  # a script's own text can't close the page's script tag
+    low = page.lower()
+    for word in ("run_", "score", "version", "band", "2026", "prompt"):
+        assert word not in low
+
+
+def test_page_token_follows_the_draw_and_the_page_uses_it() -> None:
+    drawn = [{"id": "b1-01", "runs": [{"run_id": "r1"}, {"run_id": "r2"}]}]
+    token = pairs.page_token("proto", 1, drawn)
+    assert token == pairs.page_token("proto", 1, drawn)
+    assert token != pairs.page_token("proto2", 1, drawn)  # a new protocol
+    redrawn = [{"id": "b1-01", "runs": [{"run_id": "r3"}, {"run_id": "r2"}]}]
+    assert token != pairs.page_token("proto", 1, redrawn)  # same pair ID, other scripts
+    assert "r1" not in token
+    page = pairs.page_html(1, [], ("other",), token)
+    assert f'"page": "{token}"' in page and "DATA.page" in page.split("const KEY", 1)[1].split("\n", 1)[0]
+    assert "page: DATA.page" in page
+
+
+def test_draw_records_digests_and_skips_runs_without_a_script_digest() -> None:
+    drawn, _ = _draw(pool=[
+        pairs.StudyRun("c", "g", "p", f"r{i}", 0.1 * i, "cd", f"sd{i}") for i in range(4)
+    ], size=2, cfg=_cfg(cross_version_share=0.0, min_cases=1, min_decisive=1))
+    assert drawn and all(p["case_digest"] == "cd" for p in drawn)
+    assert all(r["script_digest"] == "sd" + r["run_id"][1:] for p in drawn for r in p["runs"])
+    run = {"status": "scored", "draft": False, "case_id": "c", "genre": "g", "project_id": "p", "run_id": "r",
+           "case_digest": "d", "scores": {}}
+    assert pairs.study_runs([("x", {"runs": [run]}, None)], _objective()) == []
+
+
+def test_script_problems_names_missing_and_changed_scripts() -> None:
+    wanted = {"r1": {"script_digest": "a"}, "r2": {"script_digest": "b"}, "r3": {"script_digest": "c"},
+              "r4": {}}
+    fetched = {"r1": {"views": {"scriptDigest": "a"}}, "r2": {"views": {"scriptDigest": "x"}}, "r3": None,
+               "r4": {"views": {"scriptDigest": "d"}}}
+    problems = pairs.script_problems(wanted, fetched)
+    assert len(problems) == 3 and not any(p.startswith("r1") for p in problems)
+    assert any("r3" in p and "read back" in p for p in problems)
+
+
+def _pairs_file(digest: str = "d1", run_prefix: str = "r") -> dict:
+    ps = [{"id": f"b1-0{i}", "batch": 1, "runs": [{"run_id": f"{run_prefix}a{i}"}, {"run_id": f"{run_prefix}b{i}"}]}
+          for i in (1, 2)]
+    return {"protocol_digest": digest, "pairs": ps}
+
+
+def _verdicts(pairs_file: dict | None = None, **over) -> dict:
+    """A file in the format the page downloads (``page_html``'s script): batch, page token, verdicts."""
+    pf = pairs_file or _pairs_file()
+    return {"batch": 1, "page": pairs.page_token(pf["protocol_digest"], 1, pf["pairs"]), "verdicts": [
+        {"pair_id": "b1-01", "choice": "b", "tags": ["other", "other"], "note": "n"},
+        {"pair_id": "b1-02", "choice": "none", "tags": [], "note": ""},
+    ], **over}
+
+
+def test_check_verdicts_maps_choice_to_run_and_returns_notes_apart() -> None:
+    new, already, notes = pairs.check_verdicts(_verdicts(), _pairs_file(), ("other",), {})
+    assert [(v["pair_id"], v["chosen_run"], v["tags"]) for v in new] == [("b1-01", "rb1", ["other"]), ("b1-02", None, [])]
+    assert already == 0 and notes == {"b1-01": "n"} and all("note" not in v for v in new)
+
+
+def test_check_verdicts_accepts_the_token_the_page_writes() -> None:
+    pf = _pairs_file()
+    page = pairs.page_html(1, [], ("other",), pairs.page_token(pf["protocol_digest"], 1, pf["pairs"]))
+    token = json.loads(page.split("const DATA = ", 1)[1].split(";\n", 1)[0].replace("<\\/", "</"))["page"]
+    assert pairs.check_verdicts(_verdicts(page=token), pf, ("other",), {})[0]
+
+
+@pytest.mark.parametrize("change, why", [
+    ({"page": "x"}, "not from the page"),
+    ({"verdicts": [{"pair_id": "b9-01", "choice": "a"}]}, "unknown pair"),
+    ({"verdicts": [{"pair_id": "b1-01", "choice": "a"}] * 2}, "twice"),
+    ({"verdicts": [{"pair_id": "b1-01", "choice": "c"}]}, "choice"),
+    ({"verdicts": [{"pair_id": "b1-01", "choice": "a", "tags": ["nope"]}]}, "tag"),
+    ({"verdicts": []}, "no verdicts"),
+    ({"batch": 2}, "no pairs drawn"),
+])
+def test_check_verdicts_refuses(change, why) -> None:
+    with pytest.raises(ValueError, match=why):
+        pairs.check_verdicts(_verdicts(**change), _pairs_file(), ("other",), {})
+
+
+def test_check_verdicts_refuses_a_file_from_an_earlier_draw_or_protocol() -> None:
+    old_draw = _verdicts(_pairs_file(run_prefix="old"))  # same pair IDs, other runs
+    with pytest.raises(ValueError, match="not from the page"):
+        pairs.check_verdicts(old_draw, _pairs_file(), ("other",), {})
+    with pytest.raises(ValueError, match="not from the page"):
+        pairs.check_verdicts(_verdicts(_pairs_file("d0")), _pairs_file(), ("other",), {})
+
+
+def test_check_verdicts_skips_unchanged_and_refuses_changed_earlier_verdicts() -> None:
+    judged = {"b1-01": {"choice": "b", "tags": ["other"]}}
+    new, already, _ = pairs.check_verdicts(_verdicts(), _pairs_file(), ("other",), judged)
+    assert [v["pair_id"] for v in new] == ["b1-02"] and already == 1
+    with pytest.raises(ValueError, match="changed since.*b1-01"):
+        pairs.check_verdicts(_verdicts(), _pairs_file(), ("other",), {"b1-01": {"choice": "a", "tags": ["other"]}})
+
+
+def _import_setup(tmp_path, monkeypatch, committed=(True, ""), digest="d1"):
+    import argparse
+    from types import SimpleNamespace
+
+    holder = {"digest": digest}
+    monkeypatch.setattr(pairs.study, "load_protocol", lambda: SimpleNamespace(
+        digest=holder["digest"], protocol=SimpleNamespace(agreed_with=["pd-1", "pd-2"])))
+    monkeypatch.setattr(pairs.study, "protocol_committed", lambda loaded: committed)
+    monkeypatch.setattr(pairs, "VERDICTS_PATH", tmp_path / "verdicts.json")
+    monkeypatch.setattr(pairs, "NOTES_DIR", tmp_path / "notes")
+    monkeypatch.setattr(pairs, "load_pairs", lambda: _pairs_file(holder["digest"]))
+    f = tmp_path / "v.json"
+
+    def write(**over):
+        f.write_text(json.dumps(_verdicts(_pairs_file(holder["digest"]), **over)), encoding="utf-8")
+
+    write(verdicts=[{"pair_id": "b1-01", "choice": "b", "tags": ["other"], "note": "first"}])
+    return argparse.Namespace(file=str(f), pd="pd-1"), write, holder
+
+
+def test_import_sittings_merge_and_notes_stay_out_of_the_committed_file(tmp_path, monkeypatch) -> None:
+    args, write, _ = _import_setup(tmp_path, monkeypatch)
+    pairs.cmd_import(args)  # sitting 1: one pair
+    write(verdicts=[  # sitting 2: the page downloads everything chosen so far
+        {"pair_id": "b1-01", "choice": "b", "tags": ["other"], "note": "first"},
+        {"pair_id": "b1-02", "choice": "a", "tags": [], "note": "second"},
+    ])
+    pairs.cmd_import(args)
+    saved = json.loads((tmp_path / "verdicts.json").read_text())["verdicts"]
+    assert [(v["pair_id"], v["pd"], v["protocol_digest"]) for v in saved] == [("b1-01", "pd-1", "d1"), ("b1-02", "pd-1", "d1")]
+    assert all("note" not in v for v in saved)
+    assert json.loads((tmp_path / "notes" / "batch-1-pd-1.json").read_text()) == {"b1-01": "first", "b1-02": "second"}
+    pairs.cmd_import(args)  # the same file again: nothing new, nothing duplicated
+    assert len(json.loads((tmp_path / "verdicts.json").read_text())["verdicts"]) == 2
+
+
+def test_import_refuses_labels_and_a_second_pd(tmp_path, monkeypatch) -> None:
+    args, _, _ = _import_setup(tmp_path, monkeypatch)
+    args.pd = "../oops"
+    with pytest.raises(SystemExit, match="agreed_with"):
+        pairs.cmd_import(args)
+    args.pd = "pd-1"
+    pairs.cmd_import(args)
+    args.pd = "pd-2"
+    with pytest.raises(SystemExit, match="second PD"):
+        pairs.cmd_import(args)
+
+
+def test_import_under_a_new_protocol_keeps_old_verdicts_and_never_reuses_them(tmp_path, monkeypatch) -> None:
+    args, write, holder = _import_setup(tmp_path, monkeypatch)
+    pairs.cmd_import(args)
+    holder["digest"] = "d2"  # F1: new protocol, new draw (same pair IDs)
+    write(verdicts=[{"pair_id": "b1-01", "choice": "a", "tags": [], "note": ""}])
+    pairs.cmd_import(args)  # not "changed since": the old verdict belongs to the old protocol
+    saved = json.loads((tmp_path / "verdicts.json").read_text())["verdicts"]
+    assert [(v["choice"], v["protocol_digest"]) for v in saved] == [("b", "d1"), ("a", "d2")]
+
+
+def test_import_refuses_an_uncommitted_protocol(tmp_path, monkeypatch) -> None:
+    args, _, _ = _import_setup(tmp_path, monkeypatch, committed=(False, "has uncommitted changes: protocol.yaml"))
+    with pytest.raises(SystemExit, match="uncommitted"):
+        pairs.cmd_import(args)
+    assert not (tmp_path / "verdicts.json").exists()
+
+
+def _questions() -> list[dict]:
+    return [
+        {"case_id": f"c{c}", "run_id": f"r{c}{r}", "question_id": f"Q{q}", "grade": g}
+        for c in range(4) for r in range(2) for q, g in enumerate(["correct"] * 4 + ["partial"] * 2 + ["wrong"], 1)
+    ]
+
+
+def test_sample_spreads_over_grades_and_cases_and_follows_the_seed() -> None:
+    s = pairs.sample_questions(_questions(), 12, seed=3)
+    assert len(s) == 12 and len({i["id"] for i in s}) == 12
+    assert Counter(i["grade"] for i in s) == {"correct": 4, "partial": 4, "wrong": 4}
+    assert set(Counter(i["case_id"] for i in s).values()) == {3}
+    assert s == pairs.sample_questions(_questions(), 12, seed=3)
+    assert s != pairs.sample_questions(_questions(), 12, seed=4)
+
+
+def test_sample_skips_an_empty_grade_and_stops_when_short() -> None:
+    only = [i for i in _questions() if i["grade"] != "wrong"][:5]
+    s = pairs.sample_questions(only, 9, seed=1)
+    assert len(s) == 5 and "wrong" not in {i["grade"] for i in s}
+
+
+def _grading_sample(digest: str = "d1", runs: tuple[str, str] = ("r00", "r10")) -> dict:
+    items = [
+        {"id": "g-01", "case_id": "c0", "run_id": runs[0], "question_id": "Q1", "grade": "wrong"},
+        {"id": "g-02", "case_id": "c1", "run_id": runs[1], "question_id": "Q2", "grade": "correct"},
+    ]
+    return {"protocol_digest": digest, "seed": 1, "token": pairs.grading_token(digest, 1, items), "items": items}
+
+
+def test_grading_page_has_no_judge_grade_or_ids_and_check_joins_the_judge_grade() -> None:
+    sample = _grading_sample()
+    page = pairs.grading_page_html([{"id": i["id"], "beats": "<p>b</p>", "question": "q", "key": "k"}
+                                    for i in sample["items"]], sample["token"])
+    low = page.lower()
+    assert "r00" not in low and "wrong" in low  # the PD's own button is named wrong, nothing is tied to a run
+    data = json.loads(page.split("const DATA = ", 1)[1].split(";\n", 1)[0].replace("<\\/", "</"))
+    assert data["token"] == sample["token"] and all("grade" not in i for i in data["items"])
+    assert '<html lang="ko">' in page
+    token = sample["token"]
+    out, already = pairs.check_grading({"token": token, "grades": [{"id": "g-01", "grade": "partial"}]}, sample, {})
+    assert already == 0 and out == [{"id": "g-01", "case_id": "c0", "run_id": "r00", "question_id": "Q1",
+                                     "pd_grade": "partial", "judge_grade": "wrong"}]
+    for bad, why in [({"token": "x", "grades": []}, "not from the grading page"),
+                     ({"token": token, "grades": [{"id": "g-09", "grade": "wrong"}]}, "unknown"),
+                     ({"token": token, "grades": [{"id": "g-01", "grade": "wrong"}] * 2}, "twice"),
+                     ({"token": token, "grades": [{"id": "g-01", "grade": "fine"}]}, "grade must"),
+                     ({"token": token, "grades": []}, "no grades")]:
+        with pytest.raises(ValueError, match=why):
+            pairs.check_grading(bad, sample, {})
+
+
+def test_grading_token_differs_for_a_redrawn_sample_with_the_same_ids() -> None:
+    first, redrawn, new_protocol = _grading_sample(), _grading_sample(runs=("r01", "r11")), _grading_sample("d2")
+    assert len({first["token"], redrawn["token"], new_protocol["token"]}) == 3
+    with pytest.raises(ValueError, match="not from the grading page"):
+        pairs.check_grading({"token": first["token"], "grades": [{"id": "g-01", "grade": "wrong"}]}, redrawn, {})
+
+
+def test_check_grading_skips_unchanged_and_refuses_changed_grades() -> None:
+    sample = _grading_sample()
+    file = {"token": sample["token"], "grades": [{"id": "g-01", "grade": "wrong"}, {"id": "g-02", "grade": "correct"}]}
+    new, already = pairs.check_grading(file, sample, {"g-01": {"pd_grade": "wrong"}})
+    assert [g["id"] for g in new] == ["g-02"] and already == 1
+    with pytest.raises(ValueError, match="changed since.*g-01"):
+        pairs.check_grading(file, sample, {"g-01": {"pd_grade": "partial"}})
+
+
+def _grading_import_setup(tmp_path, monkeypatch):
+    import argparse
+    from types import SimpleNamespace
+
+    holder = {"digest": "d1"}
+    monkeypatch.setattr(pairs.study, "load_protocol", lambda: SimpleNamespace(
+        digest=holder["digest"], protocol=SimpleNamespace(agreed_with=["pd-1", "pd-2"])))
+    monkeypatch.setattr(pairs.study, "protocol_committed", lambda loaded: (True, ""))
+    monkeypatch.setattr(pairs, "GRADING_SAMPLE_PATH", tmp_path / "grading_sample.json")
+    monkeypatch.setattr(pairs, "GRADING_PATH", tmp_path / "grading.json")
+    (tmp_path / "grading_sample.json").write_text(json.dumps(
+        {"samples": [_grading_sample("d1"), _grading_sample("d2", runs=("r01", "r11"))]}), encoding="utf-8")
+    f = tmp_path / "g.json"
+
+    def write(*grades):
+        token = _grading_sample(holder["digest"], runs=("r00", "r10") if holder["digest"] == "d1" else ("r01", "r11"))
+        f.write_text(json.dumps({"token": token["token"], "grades": [{"id": i, "grade": g} for i, g in grades]}),
+                     encoding="utf-8")
+
+    return argparse.Namespace(file=str(f), pd="pd-1"), write, holder
+
+
+def test_grading_import_sittings_pd_label_and_a_new_protocol(tmp_path, monkeypatch) -> None:
+    args, write, holder = _grading_import_setup(tmp_path, monkeypatch)
+    write(("g-01", "wrong"))
+    pairs.cmd_grading_import(args)
+    write(("g-01", "wrong"), ("g-02", "partial"))  # sitting 2 repeats sitting 1
+    pairs.cmd_grading_import(args)
+    saved = json.loads((tmp_path / "grading.json").read_text())["grades"]
+    assert [(g["id"], g["pd"], g["protocol_digest"]) for g in saved] == [("g-01", "pd-1", "d1"), ("g-02", "pd-1", "d1")]
+    args.pd = "pd-2"
+    with pytest.raises(SystemExit, match="second PD"):
+        pairs.cmd_grading_import(args)
+    args.pd = "../x"
+    with pytest.raises(SystemExit, match="agreed_with"):
+        pairs.cmd_grading_import(args)
+    args.pd, holder["digest"] = "pd-1", "d2"  # F1: new protocol, its own sample, same item IDs
+    write(("g-01", "correct"))
+    pairs.cmd_grading_import(args)  # not "changed since": the d1 grade belongs to the old protocol
+    saved = json.loads((tmp_path / "grading.json").read_text())["grades"]
+    assert [(g["id"], g["pd_grade"], g["protocol_digest"]) for g in saved][-1] == ("g-01", "correct", "d2")
+    assert saved[0]["protocol_digest"] == "d1"  # the old grades keep their protocol
+
+
+def test_gradable_carries_the_script_digest_and_skips_runs_without_one(tmp_path) -> None:
+    def run(run_id, script_digest):
+        return {"status": "scored", "draft": False, "case_id": "c", "genre": "g", "project_id": "p", "repeat": 1,
+                "run_id": run_id, "case_digest": "cd", "script_digest": script_digest,
+                "scores": {"questions": {"questions": [{"id": "Q1", "grade": "correct"}]}}}
+    d = tmp_path / "run"
+    d.mkdir()
+    (d / "results.json").write_text(json.dumps({"inputs": {}, "runs": [run("a", "sa"), run("b", None)]}))
+    items = pairs._gradable([str(d)])
+    assert [(i["run_id"], i["script_digest"]) for i in items] == [("a", "sa")]
+    assert pairs.script_problems({"a": items[0]}, {"a": {"views": {"scriptDigest": "sa"}}}) == []

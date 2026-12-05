@@ -122,7 +122,9 @@ New here:
   (`--model`), into `draft-a.yaml` and `draft-b.yaml`. `compare_drafts.py` merges them into `case.yaml` (still a
   draft), and writes each item's mark (`agreed`, `only_a`, `only_b`) to a side file, `compare.json`, so the case
   format doesn't change:
-  - moments and locked lines agree when they cite the same refs (and, for lines, the same text and speaker);
+  - moments agree when the refs they share are at least half of the smaller moment's refs (amended 2026-12-03:
+    on the first `line`-length texts, 97–174 paragraphs, the same moment never cited exactly the same refs);
+  - locked lines agree when they cite the same ref, with the same text and speaker;
   - questions agree when their refs overlap;
   - the ending agrees when `ending_ref` is the same.
 

@@ -379,7 +379,9 @@ def test_the_job_error_code_is_the_runtimes_one_definition():
                                             "timeout", "internal_error", "cancelled", "state_unavailable",
                                             "series_forbidden", "step3_gate", "lost_worker", "glossary_unavailable",
                                             "source_text_unavailable", "queue_failed", "not_found", "style_drift",
-                                            "validation_error", "content_policy"}
+                                            "validation_error", "content_policy",
+                                            # #1077 (2026-12-05 sandbox sync): the script worker's candidate codes.
+                                            "candidate_unavailable", "unknown_candidate"}
 
 
 def _status_client(monkeypatch, code: str):

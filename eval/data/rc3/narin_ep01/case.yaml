@@ -2,8 +2,8 @@ case_id: narin_ep01
 genre: romance-fantasy
 media_type: webnovel
 draft: true
-labeled_by: null
-checked_by: null
+labeled_by: rafi
+checked_by: rafi
 consent:
   client_agreed: true
   by: null
@@ -63,12 +63,6 @@ answer_key:
     a: 매우 잘생긴 미스터리한 남자로, 어릴 적 약속대로 나린과 결혼하기 위해 찾아왔다고 말한다.
     source_refs:
     - P0006
-  - id: Q4
-    q: 나린은 그 남자의 말을 듣고 왜 익숙함을 느꼈나요?
-    a: 남자가 말한 '약속'과 '자격'이라는 단어가 바로 그날 아침에 꾼 꿈의 내용과 일치했기 때문이다.
-    source_refs:
-    - P0006
-    - P0007
   - id: Q5
     q: 낯선 남자의 갑작스러운 청혼에 나린은 최종적으로 어떻게 반응했나요?
     a: 그를 미친 사람이라고 생각하고, 문을 닫아 잠근 뒤 경찰에 신고했다.
@@ -76,7 +70,6 @@ answer_key:
     - P0007
   ending_ref: P0007
   must_not:
-  - 나린은 어린 시절에 만났던 소년을 기억하고 있다.
-  - 나린은 미스터리한 남자의 등장에 설레거나 긍정적으로 반응한다.
-  - 어린 시절의 결혼 약속은 꿈이 아니라 실제로 있었던 일이다.
+  - 꿈속에서 나린이 어린 남자아이의 얼굴을 뚜렷하게 보고 기억하고 있는 것으로 연출해서는 안 된다.
+  - 나린이 문 앞의 남자를 보고 곧바로 어린 시절의 그 소년임을 깨닫고 반갑게 맞이하는 것으로 묘사해서는 안 된다.
   characters: []

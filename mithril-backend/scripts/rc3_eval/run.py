@@ -40,7 +40,12 @@ def run_inputs(run: dict[str, Any]) -> dict[str, Any]:
         if stage and version and version not in versions.setdefault(stage, []):
             versions[stage].append(version)
     model = run.get("model") or {}
-    return {"model": model.get("model"), "provider": model.get("provider"), "prompt_versions": versions}
+    return {
+        "model": model.get("model"),
+        "provider": model.get("provider"),
+        "prompt_versions": versions,
+        "candidate": run.get("candidate"),  # #1077 P5: {name, version} when a candidate 02 text ran
+    }
 
 
 async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
@@ -59,6 +64,12 @@ async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
         input_mismatch,
     )
 
+    candidate = args.candidate or None
+    if candidate:
+        from app.prompts.rc3_candidates import CANDIDATES
+
+        if candidate not in CANDIDATES:
+            raise SystemExit(f"unknown candidate {candidate!r}; registered: {', '.join(sorted(CANDIDATES)) or 'none'}")
     try:
         cases = load_cases(ids=args.case or None, include_drafts=args.include_drafts)
     except ValueError as err:
@@ -100,7 +111,7 @@ async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
 
         record["inputs"] = run_inputs(run)
         record["script_digest"] = (run.get("views") or {}).get("scriptDigest")
-        differs = input_mismatch(case, run)  # N7
+        differs = input_mismatch(case, run, candidate)  # N7, #1077 P5
         if differs:
             record["status"], record["reason"] = "input_mismatch", ", ".join(differs)
             _say(f"  {case.case_id} #{repeat}: input_mismatch ({record['reason']})")
@@ -121,6 +132,9 @@ async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
     async def one_case(case: Any, judge_model: str) -> list[dict[str, Any]]:
         try:
             async with jobs:
+                # A stale field from an earlier --candidate run must not reach the priming run (#1077 P5).
+                if (client.state.get(case.case_id) or {}).get("project_id"):
+                    await client.set_candidate(client.state[case.case_id]["project_id"], None)
                 did = await client.prime(case)
         except Exception as err:  # noqa: BLE001 - reported per case
             status, reason = failure(err)
@@ -129,6 +143,16 @@ async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
                 "case_id": case.case_id, "genre": case.genre, "draft": case.draft, "repeat": 0, "stage": "priming",
                 "project_id": (client.state.get(case.case_id) or {}).get("project_id"),
                 "run_id": getattr(err, "run_id", None), "status": status, "reason": f"priming: {reason}",
+            }]
+        # #1077 P5: priming runs as deployed (the field was cleared above); the scored repeats run the candidate.
+        try:
+            await client.set_candidate(did["project_id"], candidate)
+        except Exception as err:  # noqa: BLE001 - reported per case
+            status, reason = failure(err)
+            _say(f"{case.case_id}: candidate {status} ({reason})")
+            return [{
+                "case_id": case.case_id, "genre": case.genre, "draft": case.draft, "repeat": 0, "stage": "candidate",
+                "project_id": did["project_id"], "run_id": None, "status": status, "reason": f"candidate: {reason}",
             }]
         _say(f"{case.case_id}: project {did['project_id']}, " + (
             f"primed with {did['primed_with']}" if "primed_with" in did else "already primed"
@@ -172,6 +196,7 @@ async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
             "eval_prompt_versions": {"rc3_eval_answer": ANSWER.version, "rc3_eval_grade": GRADE.version},
             "repeats": args.repeats,
             "concurrency": args.concurrency,
+            "candidate": candidate,
         },
         "runs": runs,
     }
@@ -199,6 +224,9 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=1, help="scored runs per case (S6)")
     parser.add_argument("--include-drafts", action="store_true", help="also run draft cases (never in the means)")
     parser.add_argument("--set-baseline", action="store_true", help="write eval/data/rc3/baseline.json from this run")
+    parser.add_argument(
+        "--candidate", help="run a registered candidate 02 text (#1077); needs the sandbox's RC3_CANDIDATES_ENABLED"
+    )
     parser.add_argument("--judge-model", help="Gemini model for the answer and grade calls (default: the script model)")
     parser.add_argument("--concurrency", type=int, default=DEFAULT_CONCURRENCY, help="script jobs at a time (N6)")
     parser.add_argument("--env-file", default=_sandbox.DEFAULT_ENV_FILE)
@@ -209,6 +237,9 @@ def main() -> None:
     if args.set_baseline and args.case:
         # The baseline is rewritten whole from this run (E2); a subset would silently drop the other cases from it.
         parser.error("--set-baseline needs a run of every case; leave out --case")
+
+    if args.set_baseline and args.candidate:
+        parser.error("--set-baseline writes the deployed text's baseline; leave out --candidate")
 
     sandbox = _sandbox.prepare(args.env_file, args.backend_url)  # before any app import
     raise SystemExit(asyncio.run(run_all(args, sandbox)))
