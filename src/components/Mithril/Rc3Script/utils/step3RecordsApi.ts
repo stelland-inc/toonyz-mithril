@@ -217,12 +217,21 @@ export interface Step3StartResult {
     questions: number;
     filled: number;
     /**
-     * Counts only, each with its own reason (CD-81). The next start does `records` (sheets or notes not added yet) and
-     * `links` (links to older sheets not carried over yet); it cannot do `questions` (about older sheets, not asked
-     * here yet), `otherKind` (older sheets the earlier script names as something else) or `unmatched` (records made from
-     * an earlier script, FRR-6).
+     * Counts only, each with its own reason (CD-81, review PLR-2, PLR-3). The next start does `records` (sheets or notes
+     * not added yet) and `links` (links to older sheets not carried over yet); it cannot do `linksRefused` (links the
+     * records do not allow), `questions` (about older sheets, not asked here yet), `places` (places that need a
+     * decision this page cannot take yet), `otherKind` (older sheets the earlier script names as something else) or
+     * `unmatched` (records made from an earlier script, FRR-6). The page reads a missing count as none (PLR-5).
      */
-    notWritten: { records: number; links: number; questions: number; otherKind: number; unmatched: number };
+    notWritten: {
+      records: number;
+      links: number;
+      linksRefused: number;
+      questions: number;
+      places: number;
+      otherKind: number;
+      unmatched: number;
+    };
   };
 }
 

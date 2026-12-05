@@ -5777,7 +5777,9 @@ rc3_s3rec_start_nothing,대본에서 아직 인물을 찾지 못했습니다.,,N
 rc3_s3rec_fail_series,시리즈에 속한 프로젝트의 인물 기록은 아직 만들 수 없습니다. 만들어진 것은 없습니다.,,Character records for a project in a series cannot be made yet. Nothing was made.
 rc3_s3rec_start_partial_records,일부 시트나 메모를 아직 넣지 못했습니다(기록 {count}개). 다시 시도해 주세요.,,Some sheets or notes could not be added yet ({count} records). Try again.
 rc3_s3rec_start_partial_links,이전 시트와의 연결 {count}개를 아직 옮겨 오지 못했습니다. 다시 시도해 주세요.,,{count} links to older sheets could not be carried over yet. Try again.
+rc3_s3rec_start_partial_links_refused,"이전 시트와의 연결 {count}개는 기록과 맞지 않아 옮기지 않았습니다.",,"{count} links to older sheets were not carried over: the records do not allow them."
 rc3_s3rec_start_partial_questions,이전 시트에 대한 질문 {count}개는 아직 여기서 답할 수 없습니다.,,{count} questions about older sheets cannot be answered here yet.
+rc3_s3rec_start_partial_places,"장소 {count}곳은 정해야 할 것이 있지만, 이 화면에서는 아직 정할 수 없습니다.",,{count} places need a decision that this page cannot take yet.
 rc3_s3rec_start_partial_other_kind,"이전 시트와의 연결 {count}개는 옮기지 않았습니다. 이전 대본이 그것을 다른 것으로 적고 있습니다.",,"{count} links to older sheets were not carried over: the earlier script names them as something else."
 rc3_s3rec_start_partial_unmatched,"기록 {count}개는 이전 대본으로 만들어져, 시트와 메모를 넣지 않았습니다.",,"{count} records were made from an earlier script, so their sheets and notes were not added."
 rc3_s3rec_start_again,대본으로 기록 업데이트하기,,Update the records from the script

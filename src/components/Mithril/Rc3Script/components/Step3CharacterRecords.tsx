@@ -592,28 +592,42 @@ function PersonCard({
  * the list is read again, so the cards and the questions show through the components above.
  */
 /**
- * FRR-2, FRR-8 (CD-81): what of the last start was not written, one plain line for each reason (counts only), or nothing.
- * The first two the next start does ("try again"); the others it cannot.
+ * FRR-2, FRR-8 (CD-81), review PLR-2, PLR-3: what of the last start was not written, one plain line for each reason
+ * (counts only), or nothing. The first two the next start does ("try again"); the others it cannot.
  */
 const PARTIAL_LINES = [
   ['records', 'rc3_s3rec_start_partial_records'],
   ['links', 'rc3_s3rec_start_partial_links'],
+  ['linksRefused', 'rc3_s3rec_start_partial_links_refused'],
   ['questions', 'rc3_s3rec_start_partial_questions'],
+  ['places', 'rc3_s3rec_start_partial_places'],
   ['otherKind', 'rc3_s3rec_start_partial_other_kind'],
   ['unmatched', 'rc3_s3rec_start_partial_unmatched'],
 ] as const;
+
+type PartialPart = (typeof PARTIAL_LINES)[number][0];
+
+/**
+ * PLR-5: a count as a whole number, whatever the server sent: a missing or unreadable count is none, never NaN; a server
+ * of before CD-81 sent `linkIds` where `links` is now.
+ */
+function countOf(left: unknown, part: PartialPart): number {
+  const said = (left ?? {}) as Record<string, unknown>;
+  const value = part === 'links' && said.links === undefined ? said.linkIds : said[part];
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+}
 
 function PartialLine({ records }: { records: UseRc3Step3Records }) {
   const { t } = useLanguage();
   const started = records.started;
   if (!started || records.busy === START) return null;
-  const left = started.answer.notWritten;
-  const lines = PARTIAL_LINES.filter(([part]) => left[part] > 0);
+  const left = started.answer?.notWritten;
+  const lines = PARTIAL_LINES.map(([part, key]) => [part, key, countOf(left, part)] as const).filter(([, , n]) => n > 0);
   if (lines.length === 0) return null;
   return (
     <div data-testid="step3-start-partial" className="space-y-1 text-sm text-status-draft">
-      {lines.map(([part, key]) => (
-        <p key={part}>{interpolate(t(key), { count: left[part] })}</p>
+      {lines.map(([part, key, count]) => (
+        <p key={part}>{interpolate(t(key), { count })}</p>
       ))}
     </div>
   );

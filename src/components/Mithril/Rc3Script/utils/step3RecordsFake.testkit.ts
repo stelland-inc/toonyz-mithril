@@ -36,7 +36,9 @@ import type {
 const NOTHING_LEFT: Step3StartResult['answer']['notWritten'] = {
   records: 0,
   links: 0,
+  linksRefused: 0,
   questions: 0,
+  places: 0,
   otherKind: 0,
   unmatched: 0,
 };
@@ -335,12 +337,14 @@ export class FakeStep3Store {
     const made = this.toStart.records.filter((r) => !this.records.has(r.recordKey));
     made.forEach((r) => this.add(r));
     if (made.length > 0) this.questions = clone(this.toStart.questions);
-    const notWritten = { ...this.startLeaves };
+    // PLR-5: a test may leave the counts out (a server of another version); the page reads that as none
+    const notWritten = this.startLeaves === undefined ? undefined : { ...this.startLeaves };
     this.startLeaves = { ...NOTHING_LEFT };
-    const partial = Object.values(notWritten).some((n) => n > 0);
+    const partial = Object.values(notWritten ?? {}).some((n) => (n as number) > 0);
+    const counts = notWritten ? { notWritten } : {};
     return {
       outcome: partial ? 'partial' : made.length > 0 ? 'written' : 'nothing_new',
-      answer: { made: made.length, attached: 0, linked: 0, questions: this.questions.length, filled: 0, notWritten },
+      answer: { made: made.length, attached: 0, linked: 0, questions: this.questions.length, filled: 0, ...counts },
     };
   }
 

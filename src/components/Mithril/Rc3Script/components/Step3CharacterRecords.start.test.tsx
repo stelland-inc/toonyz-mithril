@@ -203,10 +203,12 @@ describe('answering a question of several IDs after the start (FR-F1)', () => {
   });
 });
 
+const NONE_LEFT = { records: 0, links: 0, linksRefused: 0, questions: 0, places: 0, otherKind: 0, unmatched: 0 };
+
 describe('a start that left something undone (FRR-1, FRR-2)', () => {
   it.each(['en', 'ko'] as Lang[])('says so in one line with a count, and offers to try again (%s)', async (lang) => {
     toStart();
-    store.startLeaves = { records: 2, links: 0, questions: 0, otherKind: 0, unmatched: 0 };
+    store.startLeaves = { ...NONE_LEFT, records: 2 };
     show(lang);
     fireEvent.click(await screen.findByRole('button', { name: t('rc3_s3rec_start', lang) }));
     await screen.findAllByTestId('step3-person');
@@ -221,34 +223,68 @@ describe('a start that left something undone (FRR-1, FRR-2)', () => {
 
   it.each(['en', 'ko'] as Lang[])('each reason is its own line with its own count (FRR-8, CD-81) (%s)', async (lang) => {
     toStart();
-    store.startLeaves = { records: 1, links: 2, questions: 3, otherKind: 4, unmatched: 5 };
+    store.startLeaves = { records: 1, links: 2, linksRefused: 3, questions: 4, places: 5, otherKind: 6, unmatched: 7 };
     show(lang);
     fireEvent.click(await screen.findByRole('button', { name: t('rc3_s3rec_start', lang) }));
     const block = await screen.findByTestId('step3-start-partial');
     expect([...block.querySelectorAll('p')].map((p) => p.textContent)).toEqual([
       interpolate(t('rc3_s3rec_start_partial_records', lang), { count: 1 }),
       interpolate(t('rc3_s3rec_start_partial_links', lang), { count: 2 }),
-      interpolate(t('rc3_s3rec_start_partial_questions', lang), { count: 3 }),
-      interpolate(t('rc3_s3rec_start_partial_other_kind', lang), { count: 4 }),
-      interpolate(t('rc3_s3rec_start_partial_unmatched', lang), { count: 5 }),
+      interpolate(t('rc3_s3rec_start_partial_links_refused', lang), { count: 3 }),
+      interpolate(t('rc3_s3rec_start_partial_questions', lang), { count: 4 }),
+      interpolate(t('rc3_s3rec_start_partial_places', lang), { count: 5 }),
+      interpolate(t('rc3_s3rec_start_partial_other_kind', lang), { count: 6 }),
+      interpolate(t('rc3_s3rec_start_partial_unmatched', lang), { count: 7 }),
     ]);
     expect(block.textContent).not.toContain('C_');
   });
 
   it('what the next start cannot do is said apart, without "try again"', async () => {
     toStart();
-    store.startLeaves = { records: 0, links: 0, questions: 2, otherKind: 0, unmatched: 1 };
+    store.startLeaves = { ...NONE_LEFT, linksRefused: 3, questions: 2, places: 4, unmatched: 1 };
     show();
     fireEvent.click(await screen.findByRole('button', { name: t('rc3_s3rec_start') }));
     const block = await screen.findByTestId('step3-start-partial');
     expect([...block.querySelectorAll('p')].map((p) => p.textContent)).toEqual([
+      interpolate(t('rc3_s3rec_start_partial_links_refused'), { count: 3 }),
       interpolate(t('rc3_s3rec_start_partial_questions'), { count: 2 }),
+      interpolate(t('rc3_s3rec_start_partial_places'), { count: 4 }),
       interpolate(t('rc3_s3rec_start_partial_unmatched'), { count: 1 }),
     ]);
+    for (const lang of ['en', 'ko'] as Lang[]) {
+      for (const key of ['rc3_s3rec_start_partial_links_refused', 'rc3_s3rec_start_partial_places'] as const) {
+        expect(t(key, lang)).not.toMatch(/Try again|다시 시도/);
+      }
+    }
     expect(t('rc3_s3rec_start_partial_questions')).not.toContain('Try again');
     expect(t('rc3_s3rec_start_partial_unmatched')).not.toContain('Try again');
     expect(t('rc3_s3rec_start_partial_other_kind')).not.toContain('Try again');
     expect(t('rc3_s3rec_start_partial_links')).toContain('Try again');
+  });
+
+  it.each([
+    ['a count missing', { records: 0, questions: 1 }, [['rc3_s3rec_start_partial_questions', 1]]],
+    ['the count before CD-81 (linkIds)', { records: 0, linkIds: 2, questions: 0 }, [['rc3_s3rec_start_partial_links', 2]]],
+    ['a count that is no number', { records: 'x', links: null, places: 2.7 }, [['rc3_s3rec_start_partial_places', 2]]],
+  ] as const)('reads %s as none, never NaN (PLR-5)', async (_, left, expected) => {
+    toStart();
+    store.startLeaves = left as unknown as typeof store.startLeaves;
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: t('rc3_s3rec_start') }));
+    const block = await screen.findByTestId('step3-start-partial');
+    expect([...block.querySelectorAll('p')].map((p) => p.textContent)).toEqual(
+      expected.map(([key, count]) => interpolate(t(key), { count }))
+    );
+    expect(block.textContent).not.toContain('NaN');
+  });
+
+  it('a start answer with no counts at all says nothing more (PLR-5)', async () => {
+    toStart();
+    store.startLeaves = undefined as unknown as typeof store.startLeaves;
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: t('rc3_s3rec_start') }));
+    await screen.findAllByTestId('step3-person');
+    expect(screen.queryByTestId('step3-start-partial')).toBeNull();
   });
 
   it('the action with records there says plainly what it does (FRR-8)', () => {
@@ -260,7 +296,7 @@ describe('a start that left something undone (FRR-1, FRR-2)', () => {
 
   it('the line is not shown while the start runs again', async () => {
     toStart();
-    store.startLeaves = { records: 2, links: 0, questions: 0, otherKind: 0, unmatched: 0 };
+    store.startLeaves = { ...NONE_LEFT, records: 2 };
     show();
     fireEvent.click(await screen.findByRole('button', { name: t('rc3_s3rec_start') }));
     const again = await screen.findByTestId('step3-start-again');
