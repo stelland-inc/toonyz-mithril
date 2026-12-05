@@ -372,7 +372,7 @@ PEOPLE_INVALID = "people_invalid"
 
 
 def _checked_people(people: Any) -> None:
-    """PV12-F2: a map exactly as ``rc3_step3_package.same_person`` gives it: a non-empty ``{script_id: recordKey}`` of
+    """PV12-F2: a map exactly as the Step 3 package reader ``same_person`` gives it: a non-empty ``{script_id: recordKey}`` of
     non-empty strings, each record key held by two or more IDs."""
     if not isinstance(people, dict) or not people:
         raise ValueError("it is not a non-empty map of script IDs")

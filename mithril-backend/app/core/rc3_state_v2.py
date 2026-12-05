@@ -1298,7 +1298,7 @@ def compose_entry(inherited: dict[str, Any] | None, staged: dict[str, Any], ctx:
     omitted inherited contained item or container is recorded and kept off-screen (C-i); a contradicted containment
     is an integrity departure (C-ii).
 
-    PV12-F2: ``people`` (``{script_id: recordKey}``, ``rc3_step3_package.same_person``) only widens where the evidence
+    PV12-F2: ``people`` (``{script_id: recordKey}``, the Step 3 package reader ``same_person``) only widens where the evidence
     check finds a staged physical or permanent part (``_same_person_parts``); None or empty changes nothing."""
     release = ctx.release
     base = _base_release(release)
@@ -1875,7 +1875,7 @@ def evaluate_scene(scene: dict[str, Any], inherited: dict[str, Any] | None, *, a
     """One scene: ``scene`` is ``{sceneId, graph, room (derive_room), beats, release, decisionContinuous}``. Never
     raises: an engine failure is ``review`` with ``ENGINE_ERROR`` and the inherited state passed on (P-04).
 
-    PV12-F2: ``people`` (``{script_id: recordKey}``, from the Step 3 package, ``rc3_step3_package.same_person``): a
+    PV12-F2: ``people`` (``{script_id: recordKey}``, the Step 3 package reader ``same_person``): a
     physical or permanent part inherited under another ID of the same person record is evidence for the same part
     staged under this ID (``_same_person_parts``). None (the default) or empty: every result is exactly as before."""
     scene_id = scene.get("sceneId")

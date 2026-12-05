@@ -66,7 +66,7 @@ class V4Staging:
     meaning. It never combines with ``facts`` (one source of facts).
 
     PV12-F2: ``people``: ``{script_id: recordKey}``, the script IDs the episode link attaches to one approved Step 3
-    person record (``rc3_step3_package.same_person``, made by the direction job from the package it already built, with
+    person record (the Step 3 package reader ``same_person``, made by the direction job from the package it already built, with
     ``rc3_step3_planning_enabled``). Each evaluation (first reply and verified repair) gets it, so a physical or
     permanent part inherited under one of a person's IDs is evidence for the same part staged under another, and each
     evaluated scene's record carries it as ``statePeople`` for the review replay. None or empty (the default): no
