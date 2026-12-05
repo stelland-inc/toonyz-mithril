@@ -10,6 +10,9 @@ const READS = new Set(["", "record", "cast"]);
 
 /** The backend's body for each write, in its own field names. Unknown fields of the page are never passed on. */
 const WRITES: Record<string, (b: Body) => Body> = {
+  // First records (M1V-D1, CD-79): the project's first records, made by the server from what the project has. Only the
+  // project is passed on: what is read and who writes are the server's.
+  start: (b) => ({ project_id: b.projectId }),
   change: (b) => ({
     project_id: b.projectId,
     record_key: b.recordKey,

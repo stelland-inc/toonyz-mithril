@@ -16,7 +16,10 @@
  *   whatever else waits goes on as the next pending version. A version is approved with its record's own part, or after
  *   it (`RECORD_FIRST`; found by the browser check against the real planner);
  * - an answer settles the question of one ID: `same` attaches it (a new version where none was named), `new` makes a
- *   person, `not_same` takes that person off the question and the question stays.
+ *   person, `not_same` takes that person off the question and the question stays. As the Store does, the question is
+ *   found by all of its IDs (`questionIds`), and the reply names the one ID it is about (FR-F1, first records);
+ * - first records (`start`, CD-79): the records and questions a test gives (`toStart`) are made, once; a second start
+ *   makes nothing new.
  */
 
 import type {
@@ -122,6 +125,9 @@ export class FakeStep3Store {
   /** S3-207: what `GET /cast` answers, as the route builds it from the run's script (a refusal when set). */
   castScenes: Step3CastScene[] = [];
   castRefusal: { status: number; code: string } | null = null;
+  /** First records (CD-79): what `POST /start` makes, and the questions it leaves; a refusal when set. */
+  toStart: { records: Step3Record[]; questions: Step3Question[] } = { records: [], questions: [] };
+  startRefusal: { status: number; code: string } | null = null;
   private done = new Map<string, unknown>();
 
   constructor(readonly owner = 'u1') {}
@@ -191,6 +197,7 @@ export class FakeStep3Store {
       if (action === 'change') out = this.change(body);
       else if (action === 'approve') out = this.approve(body);
       else if (action === 'answer') out = this.answer(body);
+      else if (action === 'start') out = this.start();
       else throw new Refusal(404, 'unknown');
       if (body?.requestId) this.done.set(body.requestId, out);
       return reply(200, out);
@@ -311,11 +318,29 @@ export class FakeStep3Store {
     return { outcome: 'written', answer: { version, decisions: held.decisions } };
   }
 
-  private answer(body: { questionIds: string[]; reply: { answer: string; recordKey?: string; states?: Record<string, string | null>; name?: Step3Text } }) {
+  private start() {
+    if (this.startRefusal) throw new Refusal(this.startRefusal.status, this.startRefusal.code);
+    const made = this.toStart.records.filter((r) => !this.records.has(r.recordKey));
+    made.forEach((r) => this.add(r));
+    if (made.length > 0) this.questions = clone(this.toStart.questions);
+    return {
+      outcome: made.length > 0 ? 'written' : 'nothing_new',
+      answer: { made: made.length, attached: 0, questions: this.questions.length, filled: 0 },
+    };
+  }
+
+  private answer(body: {
+    questionIds: string[];
+    reply: { answer: string; recordKey?: string; states?: Record<string, string | null>; ids?: string[]; name?: Step3Text };
+  }) {
     if (!this.phase3) throw new Refusal(409, 'not_available_yet');
-    const [id] = body.questionIds;
-    const question = this.questions.find((q) => q.ids.some((i) => i.id === id));
-    if (!question || body.questionIds.length !== 1) throw new Refusal(409, 'ids');
+    // The Store's rule: a question is found by exactly its IDs, and the reply names the ones it is about.
+    const same = (a: string[], b: string[]) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+    const question = this.questions.find((q) => same(q.ids.map((i) => i.id), body.questionIds ?? []));
+    if (!question) throw new Refusal(409, 'question_gone');
+    const about = body.reply.answer === 'same' ? Object.keys(body.reply.states ?? {}) : body.reply.ids ?? body.questionIds;
+    if (about.length !== 1 || !question.ids.some((i) => i.id === about[0])) throw new Refusal(409, 'ids');
+    const [id] = about;
     const asked = question.ids.find((i) => i.id === id)!;
     const { reply } = body;
     const drop = () => {

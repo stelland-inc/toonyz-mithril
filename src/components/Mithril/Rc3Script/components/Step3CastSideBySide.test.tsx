@@ -280,7 +280,7 @@ describe('its states', () => {
     store = new FakeStep3Store('u1');
     vi.stubGlobal('fetch', vi.fn(store.fetch));
     show();
-    await screen.findByText(t('rc3_s3rec_empty'));
+    await screen.findByTestId('step3-start'); // first records (CD-79): no record yet, so the page offers to make them
     expect(screen.queryByTestId('step3-cast')).toBeNull();
   });
 
