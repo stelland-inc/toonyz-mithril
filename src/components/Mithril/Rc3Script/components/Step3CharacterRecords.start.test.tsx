@@ -258,6 +258,26 @@ describe('a start that left something undone (FRR-1, FRR-2)', () => {
     ]);
   });
 
+  it('the line is not shown while the start runs again', async () => {
+    toStart();
+    store.startLeaves = { records: 2, links: 0, questions: 0, otherKind: 0, unmatched: 0 };
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: t('rc3_s3rec_start') }));
+    const again = await screen.findByTestId('step3-start-again');
+    expect(within(again).getByTestId('step3-start-partial')).toBeTruthy();
+    let release: () => void = () => {};
+    const real = store.fetch;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/start')) await new Promise<void>((resolve) => (release = resolve));
+      return real(input, init);
+    }));
+    fireEvent.click(within(again).getByRole('button', { name: t('rc3_s3rec_start_again') }));
+    await screen.findByRole('button', { name: t('rc3_s3rec_starting') });
+    expect(screen.queryByTestId('step3-start-partial')).toBeNull();
+    release();
+    await screen.findByRole('button', { name: t('rc3_s3rec_start_again') });
+  });
+
   it('a complete start says nothing more', async () => {
     toStart();
     show();
