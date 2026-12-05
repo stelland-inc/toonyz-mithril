@@ -12,6 +12,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import copy
+import hashlib
 import inspect
 import json
 import re
@@ -641,3 +642,227 @@ def test_nothing_here_builds_a_request_for_a_model_or_a_picture():
     called = {n.func.attr for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
     assert not called & writes, called & writes  # A7: the project's data is only read; the Store writes Step 3
     assert json.loads(first.raw({"a": "하윤"}).decode("utf-8")) == {"a": "하윤"}
+
+
+# --- added after the targeted mutation campaign (02-mutants.md): each closes a gap a survivor showed ---------------
+
+
+def test_a_later_start_attaches_new_ids_of_known_people_and_counts_the_questions(on, monkeypatch):
+    """Step 1 ran again: 하윤 and the necklace come under new IDs (attached), 태오 is asked. Nothing is made, the start
+    still wrote (links)."""
+    db = on
+    sources = qa_project(monkeypatch)
+    start()
+    sources.glossary = copy.deepcopy(qa.RUN_2)
+    again = start()
+    assert again["outcome"] == "written"
+    # 하윤's card now holds an ID of the glossary before (C_HAYUN): an older card, so M1-5's phase 2 asks about its
+    # other ID too, a question /answer cannot answer and a link no Store request writes (FR-D1)
+    assert again["answer"] == {"made": 0, "attached": 2, "questions": 1, "filled": 0,
+                               "notWritten": {"linkIds": 2, "questions": 1, "records": 0}}
+    assert links_of(db.docs).ids["C_YUN"] == by_name(db.docs)["하윤"]
+
+
+def test_one_person_with_an_age_note_is_made_and_filled_and_the_start_says_written(on, monkeypatch):
+    given(monkeypatch, Sources([qa.RUN_1[1]], identity=MIRA_AGE))
+    result = start()
+    assert result["outcome"] == "written" and (result["answer"]["made"], result["answer"]["filled"]) == (1, 1)
+
+
+def test_the_fill_says_why_in_the_records_log(on, monkeypatch):
+    db = on
+    qa_project(monkeypatch)
+    start()
+    read, _ = current(db.docs, by_name(db.docs)["미라"])
+    reasons = [d["reason"] for d in read.history["decisions"]]
+    assert reasons == [imp.CREATE_REASON,
+                       "Linked to the sheets and age notes this project already had. Nothing is approved."]
+
+
+def test_who_started_is_logged_and_a_refusal_too(on, monkeypatch, caplog):
+    qa_project(monkeypatch)
+    caplog.set_level("INFO")
+    start()
+    assert f"[STEP3-START] {ROOT} started by owner:{OWNER_ID}" in caplog.text
+    caplog.clear()
+
+    async def unreadable(root):
+        raise P.PlanError("HISTORY", "a linked record's history cannot be read")
+
+    monkeypatch.setattr(route.get_store(), "read_for_import", unreadable)
+    status_of(route.start_records(route.Step3StartRequest(project_id=PROJECT_ID), OWNER_USER))
+    assert "the Store refused reading the episode: HISTORY" in caplog.text
+
+
+def test_a_refused_plan_is_logged_with_nothing_written(on, monkeypatch, caplog):
+    qa_project(monkeypatch)
+    monkeypatch.setattr(imp, "plan", lambda *a, **k: (_ for _ in ()).throw(imp.ImportRefused("KNOWN", "series link")))
+    status_of(route.start_records(route.Step3StartRequest(project_id=PROJECT_ID), OWNER_USER))
+    assert "nothing written: not_importable: import KNOWN" in caplog.text
+
+
+@pytest.mark.parametrize("where", ["start", "list"])
+def test_a_value_error_that_names_no_refusal_is_not_hidden(on, monkeypatch, where):
+    qa_project(monkeypatch)
+
+    async def broken(*args):
+        raise ValueError("no code: a bug, not a refusal")
+
+    monkeypatch.setattr(route.get_store(), "read_for_import" if where == "start" else "questions", broken)
+    with pytest.raises(ValueError, match="no code"):
+        start() if where == "start" else run(route.list_records(PROJECT_ID, OWNER_USER))
+
+
+def test_a_question_listing_the_store_refuses_is_logged(on, monkeypatch, caplog):
+    db = on
+    qa_project(monkeypatch)
+    caplog.set_level("INFO")
+    db.docs[SC.project_root(PROJECT_ID)] = {"seriesId": "series1"}
+    run(route.list_records(PROJECT_ID, OWNER_USER))
+    assert f"[STEP3-RECORDS] {ROOT}: no questions listed: SERIES_GATE_CLOSED" in caplog.text
+
+
+def _pin_elsewhere(db):
+    db.docs[SC.pin_path(PROJECT_ID)] = SC.pin_doc("series/other", PROJECT_ID, by=first.IMPORTER, at=S.server_time())
+
+
+@pytest.mark.parametrize(("arrange", "code"), [
+    (lambda db: db.docs.pop(SC.project_root(PROJECT_ID)), "no_project"),
+    (lambda db: db.docs.__setitem__(SC.project_root(PROJECT_ID), {"seriesId": "not an id!"}), "series_id"),
+    (lambda db: db.docs.__setitem__(SC.pin_path(PROJECT_ID), {"doc": {}, "meta": {}}), "pin_stored"),
+    (_pin_elsewhere, "scope_moved"),
+])
+def test_each_scope_refusal_of_the_store_is_worded_by_its_own_code(on, monkeypatch, arrange, code):
+    db = on
+    qa_project(monkeypatch)
+    arrange(db)
+    before = copy.deepcopy(db.docs)
+    assert status_of(route.start_records(route.Step3StartRequest(project_id=PROJECT_ID), OWNER_USER)) == (409, code)
+    assert db.docs == before
+
+
+def test_a_resolve_the_store_did_not_carry_out_reads_and_fills_nothing(on, monkeypatch):
+    qa_project(monkeypatch)
+    store = route.get_store()
+
+    async def refusing(body, *, root, by, session_ref=None):
+        return S.StoreResult(S.REFUSED, code="ID_CONFLICT")
+
+    async def no_read(*a, **k):
+        pytest.fail("a record was read after a resolve that did not land")
+
+    monkeypatch.setattr(store, "submit_links", refusing)
+    monkeypatch.setattr(store, "read_record", no_read)
+    result, summary = run(first.start(store, ROOT, PROJECT_ID))
+    assert result.outcome == S.REFUSED
+    assert summary == {"made": 0, "attached": 0, "questions": 0, "filled": 0,
+                       "notWritten": {"linkIds": 1, "questions": 0, "records": 0}}
+
+
+def test_a_refused_change_is_logged(on, monkeypatch, caplog):
+    qa_project(monkeypatch)
+    store = route.get_store()
+
+    async def refusing(raw, *, root, by, session_ref=None):
+        return S.StoreResult(S.REFUSED, code="STALE")
+
+    monkeypatch.setattr(store, "submit", refusing)
+    start()
+    assert "sheets and suggestions not added: refused STALE" in caplog.text
+
+
+@pytest.mark.parametrize(("read", "expected"), [
+    (S.RecordRead(False, None, False, [], [], None), False),
+    (S.RecordRead(True, None, False, ["broken"], [], None), False),
+    (S.RecordRead(True, {"head": {"decisions": 1}}, False, ["broken"], [], None), False),
+    (S.RecordRead(True, {"head": {"decisions": 1}}, False, [], ["seal"], None), False),
+    (S.RecordRead(True, {"head": {"decisions": 2}}, False, [], [], None), True),  # moved on: the Store decides
+])
+def test_as_planned_by_what_was_read(read, expected):
+    assert first.as_planned(read, {"content": {}}) is expected
+
+
+def test_as_planned_compares_a_record_of_one_decision_with_the_plan(on, monkeypatch):
+    db = on
+    sources = qa_project(monkeypatch)
+    plan, inputs = plan_now(sources, db.docs)
+    carried = {c["recordKey"]: c for c in first.carried_out(plan, inputs["taken"])}
+    body = {"requestId": "probe_resolve", "kind": "resolve", "reason": "probe", "run": resolver.entries(qa.RUN_1)}
+    run(route.get_store().submit_links(body, root=ROOT, by=first.IMPORTER))
+    for key, item in carried.items():
+        read = run(route.get_store().read_record(ROOT, key))
+        assert first.as_planned(read, item) is True
+        assert first.as_planned(read, {**item, "content": {**item["content"], "names": {"display": {"ko": "x"},
+                                                                                       "aliases": []}}}) is False
+
+
+def test_the_requests_carried_out_are_numbered_as_the_resolve_numbers_its_own(on, monkeypatch):
+    db = on
+    sources = qa_project(monkeypatch)
+    plan, inputs = plan_now(sources, db.docs)
+    taken = inputs["taken"]
+    carried = first.carried_out(plan, taken)
+    resolve_id = first.request_id(plan, taken, "resolve")
+    assert [c["create"]["requestId"] for c in carried] == [f"{resolve_id}_{n:03d}" for n in range(1, len(carried) + 1)]
+    for c in carried:
+        if c["change"] is not None:
+            assert c["change"]["requestId"] == first.request_id(plan, taken, "change", c["recordKey"])
+    store, seen = route.get_store(), []
+    real = store.submit_links
+
+    async def spy(body, *, root, by, session_ref=None):
+        seen.append(body["requestId"])
+        return await real(body, root=root, by=by, session_ref=session_ref)
+
+    monkeypatch.setattr(store, "submit_links", spy)
+    start()
+    assert seen == [resolve_id]
+
+
+def test_a_request_id_stays_the_same_from_one_version_to_the_next():
+    """A start retried after a deploy must be the same request to the Store: the ID's derivation is pinned."""
+    seen = '{"parts":["change","chr_1"],"read":{"cards":null,"glossary":"하"},"taken":["chr_1"]}'
+    expected = "imp_" + hashlib.sha256(seen.encode("utf-8")).hexdigest()[:32]
+    assert first.request_id({"read": {"glossary": "하", "cards": None}}, ["chr_1"], "change", "chr_1") == expected
+
+
+def test_a_request_is_sent_as_utf8_so_its_size_is_the_texts_own():
+    assert "하윤".encode("utf-8") in first.raw({"a": "하윤"}) and b"\\u" not in first.raw({"a": "하윤"})
+
+
+def test_the_preflight_checks_the_resolves_own_request_and_every_planned_link():
+    plan = {"links": [], "requests": []}
+    good = {"requestId": "imp_" + "0" * 32, "kind": "resolve", "reason": "why", "run": []}
+    first.preflight(plan, [], ROOT, good)
+    with pytest.raises(first.StartRefused, match="preflight REQUEST"):
+        first.preflight(plan, [], ROOT, {**good, "reason": " "})
+    wide = {"recordKey": "chr_1", "ids": [{"id": f"C_{n}", "stateKey": None, "from": "glossary", "by": first.IMPORTER}
+                                          for n in range(201)]}
+    with pytest.raises(first.StartRefused, match="preflight LINK_LIMITS") as refused:
+        first.preflight({**plan, "links": [wide]}, [], ROOT, good)
+    assert refused.value.code == first.NOT_IMPORTABLE
+
+
+def test_a_refusal_of_the_start_says_its_code_and_why():
+    err = first.StartRefused("busy", "kept moving")
+    assert (str(err), err.code, err.detail) == ("busy: kept moving", "busy", "kept moving")
+    assert first.StartRefused("busy").detail == ""
+
+
+def test_the_inputs_are_read_at_most_three_times():
+    assert first.READINGS == 3
+
+
+def test_the_sources_read_are_the_glossary_the_one_before_and_the_cards_in_document_order(monkeypatch):
+    given(monkeypatch, Sources(qa.RUN_2, previous=qa.RUN_1, cards=[NECKLACE_CARD, HAYUN_CARD], identity=MIRA_AGE))
+    read = run(first.read_sources(PROJECT_ID))
+    assert read["glossary"] == qa.RUN_2 and read["previous"] == qa.RUN_1 and read["identity"] == MIRA_AGE
+    assert [c["id"] for c in read["cards"]] == ["card_hayun", "card_necklace"]
+
+
+def test_no_background_is_given_to_the_plan(on, monkeypatch):
+    db = on
+    sources = qa_project(monkeypatch)
+    plan, _ = plan_now(sources, db.docs)
+    assert plan["read"]["backgrounds"] == imp.digest(None)
+    assert not [u for u in plan["unread"] if u["source"] == "background"] and plan["skipped"] == []

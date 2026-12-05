@@ -479,5 +479,5 @@ async def start_records(body: Step3StartRequest, user: AuthenticatedUser) -> dic
             raise _refused("not_importable", "These records cannot be made from this project's data") from err
         raise _refused(code.lower(), "Records cannot be made for this project here") from err
     done = answered(result)
-    made = summary["made"] + summary["attached"] + summary["filled"]
-    return {"outcome": "written" if made else "nothing_new", "answer": summary, "stored": done["outcome"]}
+    wrote = any(summary[part] > 0 for part in ("made", "attached", "filled"))
+    return {"outcome": "written" if wrote else "nothing_new", "answer": summary, "stored": done["outcome"]}
