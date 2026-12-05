@@ -140,6 +140,12 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     "app/workers/tasks.py::process_rc3_cut_job": (CONSUMER, None, "task wrapper"),
     "app/workers/tasks.py::process_rc3_direction_job": (CONSUMER, None, "task wrapper (direction: orchestration)"),
     "app/workers/tasks.py::process_rc3_frame_job": (CONSUMER, None, "task wrapper"),
+    W + "rc3_storyboard_generation.py::_step3_looks": (CONSUMER, None, "PV12-F1: scene_states (walk, dispatched) so 05's "
+                                                         "looks leave out a carried thing staging moves; a scene that "
+                                                         "cannot be walked, a stamped one with no reader included, is "
+                                                         "read as without staging"),
+    W + "rc3_storyboard_generation.py::process_rc3_storyboard": (CONSUMER, None, "storyboard worker: _step3_looks"),
+    "app/workers/tasks.py::process_rc3_storyboard_job": (CONSUMER, None, "task wrapper"),
     "app/workers/tasks.py::process_rc3_video_request_job": (CONSUMER, None, "task wrapper"),
     # --- structural: graph presence, transitions, timelines, lookups; no state ---------------------------------------
     C + "qa_oracle.py::check_direction": (STRUCTURAL, None, "offline QA oracle: every scene has a graph"),
