@@ -177,6 +177,8 @@ def preflight(plan: dict[str, Any], carried: list[dict[str, Any]], root: str, bo
     record's ``create`` planned on an empty record, as the resolve plans it; its ``change`` received as bytes and planned
     on what that create leaves; every planned link held to the Store's limits. Any refusal refuses the whole start."""
     at = store_module.server_time()
+    carried_ids = {v["id"] for entry in body.get("run") or [] for v in entry["ids"]}
+    links = {link["recordKey"]: link for link in plan["links"]}
     try:
         store_module.link_request_of(body)
         for item in carried:
@@ -184,7 +186,10 @@ def preflight(plan: dict[str, Any], carried: list[dict[str, Any]], root: str, bo
             if item["change"] is None:
                 continue
             change = store_module.intake(raw(item["change"]))
-            store_module.plan_request(change, root=root, by=IMPORTER, at=at,
+            # the link the resolve writes beside the record: the plan's, with only the IDs the glossary's run carries
+            link = copy.deepcopy(links[item["recordKey"]])
+            link["ids"] = [e for e in link["ids"] if e["id"] in carried_ids]
+            store_module.plan_request(change, root=root, by=IMPORTER, at=at, links=[planner.wrap(link)],
                                       stored=stored_after(made["writes"], root, item["recordKey"]), repeat=None)
         for link in plan["links"]:
             if errors := planner.link_errors(link):
