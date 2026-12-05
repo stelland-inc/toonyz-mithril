@@ -1,9 +1,9 @@
 """Step 3 M1: the number of the Store's rules, in one place for every writer of Store A's documents.
 
 Raised when a rule of M1-1 to M1-4 changes (``rc3_step3_facts``, ``rc3_step3_records``, ``rc3_step3_resolver``,
-``rc3_step3_versions``): a store that meets a higher one only reads (``rc3_step3_store_plan.unwrap``). Every document of
+``rc3_step3_versions``): a store that meets a higher one only reads (the Store planner's ``unwrap``). Every document of
 Store A records it in its ``meta``, the project's scope pin too, whoever writes the pin: Store A
-(``rc3_step3_scope.pin_doc``) or the room-record store (``rc3_bible_room_store.pin_doc``, B-PIN, which may not read Store A's
+(its scope module's ``pin_doc``) or the room-record store (``rc3_bible_room_store.pin_doc``, B-PIN, which may not read Store A's
 planner or scope modules and so reads the number here). Imports nothing.
 
 - 2: coordinator decision C4 adds the optional gender fact to a record (``rc3_step3_records.IDENTITY``), which code of
