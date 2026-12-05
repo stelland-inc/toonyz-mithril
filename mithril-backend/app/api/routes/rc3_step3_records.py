@@ -200,11 +200,30 @@ async def record_keys(root: str) -> tuple[list[str], bool]:
     return sorted(keys), more
 
 
-def available() -> dict[str, bool]:
+def available(start: bool = False) -> dict[str, bool]:
     """What the routes carry out. Approve and answer need a usable session reference key on the server (SA-D7): without
-    one every decision is refused, so the page does not offer them (a key that is set but too short included, review L1)."""
+    one every decision is refused, so the page does not offer them (a key that is set but too short included, review L1).
+    ``start`` (FRR-5): whether this person may start the first records here (``start_allowed``); only the list says so."""
     decides = references_can_be_made()
-    return {"read": True, "change": True, "approve": decides, "answer": decides}
+    return {"read": True, "change": True, "approve": decides, "answer": decides, "start": start}
+
+
+async def start_allowed(project_id: str, user: AuthenticatedUser, scope_open: bool) -> bool:
+    """FRR-5: whether the start would let this person through: the project's scope is open to the Store (no series),
+    and the person is its owner, on the writers list and on the Store's approver allowlist. Asked after the list's own
+    access check, so it reveals nothing of the opt-in list to anyone who may not read the project."""
+    uid = getattr(user, "uid", None)
+    if not scope_open or not isinstance(uid, str) or not uid or uid not in get_settings().rc3_step3_records_writers:
+        return False
+    if get_store().refuses(f"owner:{uid}"):
+        return False
+    try:
+        await require_project_owner(project_id, user)
+    except HTTPException as err:
+        if err.status_code != status.HTTP_403_FORBIDDEN:
+            raise
+        return False
+    return True
 
 
 async def read_for_page(root: str, key: str) -> store_module.RecordRead:
@@ -228,14 +247,17 @@ async def list_records(project_id: str, user: AuthenticatedUser) -> dict:
         made = page_record(key, await read_for_page(root, key))
         if made is not None:
             shown.append(made)
-    return {"records": shown, "more": more, "questions": await open_questions(root, project_id), "available": available()}
+    questions, scope_open = await open_questions(root, project_id)
+    return {"records": shown, "more": more, "questions": questions,
+            "available": available(start=await start_allowed(project_id, user, scope_open))}
 
 
-async def open_questions(root: str, project_id: str) -> list[dict[str, Any]]:
+async def open_questions(root: str, project_id: str) -> tuple[list[dict[str, Any]], bool]:
     """The resolver's open questions (first records, CD-79): the glossary's run as the server makes it
     (``project_run``, the very run ``/answer`` resolves again) read against the episode's links and answer log (Store
     Phase 3), each in M1-4's own shape, which the page and ``/answer`` take. Read only. A read the Store refuses for the
-    project's scope, or an episode it cannot read, lists no question (logged): the records listing answers as before."""
+    project's scope, or an episode it cannot read, lists no question (logged): the records listing answers as before.
+    The second value says whether the Store read the episode at all (FRR-5: no start is offered where it cannot)."""
     try:
         report = await get_store().questions(root, await project_run(project_id))
     except ValueError as err:
@@ -243,8 +265,8 @@ async def open_questions(root: str, project_id: str) -> list[dict[str, Any]]:
         if not isinstance(code, str):
             raise
         logger.info("[STEP3-RECORDS] %s: no questions listed: %s", root, code)
-        return []
-    return report["questions"]
+        return [], False
+    return report["questions"], True
 
 
 @router.get("/record")
@@ -463,7 +485,7 @@ async def start_records(body: Step3StartRequest, user: AuthenticatedUser) -> dic
         raise _refused("not_approver", "Only the people the server lists can make records", status.HTTP_403_FORBIDDEN)
     logger.info("[STEP3-START] %s started by %s", root, person)
     try:
-        result, summary = await first_records.start(store, root, body.project_id)
+        result, summary = await first_records.start(store, root, body.project_id, person)
     except first_records.StartRefused as err:
         logger.warning("[STEP3-START] %s: nothing written: %s", root, err)
         if err.code == first_records.BUSY:
@@ -479,5 +501,11 @@ async def start_records(body: Step3StartRequest, user: AuthenticatedUser) -> dic
             raise _refused("not_importable", "These records cannot be made from this project's data") from err
         raise _refused(code.lower(), "Records cannot be made for this project here") from err
     done = answered(result)
-    wrote = any(summary[part] > 0 for part in ("made", "attached", "filled"))
-    return {"outcome": "written" if wrote else "nothing_new", "answer": summary, "stored": done["outcome"]}
+    # FRR-2: "partial" whenever anything of it was not written (a fill not done yet, or what no Store request writes)
+    if any(count > 0 for count in summary["notWritten"].values()):
+        outcome = "partial"
+    elif any(summary[part] > 0 for part in ("made", "attached", "filled")):
+        outcome = "written"
+    else:
+        outcome = "nothing_new"
+    return {"outcome": outcome, "answer": summary, "stored": done["outcome"]}

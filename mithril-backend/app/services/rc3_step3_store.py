@@ -1361,14 +1361,20 @@ class Rc3Step3Store:
         """What M1-5's import plan reads of Step 3 (first records, CD-79), read only, at one moment, in one read-only
         transaction (the one ``submit_links`` and ``questions`` read with): ``known``, every linked record as it stands now
         with its link, as the resolver takes them; ``answers``, the answer log; ``taken``, every record key under the root,
-        sorted. Refused as a read is for its scope (a series root, a project that is not there or whose records moved),
-        and when a linked record cannot be read (``HISTORY``: never repaired); nothing is written."""
+        sorted; ``logs`` (FRR-1), for each linked record, its number of decisions and its first decision's kind, writer,
+        time and reason (what tells a record the importer created and nobody changed since). Refused as a read is for its
+        scope (a series root, a project that is not there or whose records moved), and when a linked record cannot be
+        read (``HISTORY``: never repaired); nothing is written."""
         scope.require_open(root)
         read = await bounded(lambda: self._read_episode(root, None), CALL_S)
         scope.scope_of(root, *read.scope)
-        current, _, _ = current_records(read)
+        current, _, heads = current_records(read)
+        logs = {}
+        for key, stored in read.records.items():
+            first = planner.history_of(stored)["decisions"][0]
+            logs[key] = {"decisions": heads[key], "first": {name: first.get(name) for name in ("kind", "by", "at", "reason")}}
         return {"known": linkplan.known_of(read.episode, current), "answers": copy.deepcopy(read.answers),
-                "taken": sorted(read.taken)}
+                "taken": sorted(read.taken), "logs": logs}
 
     async def questions(self, root: str, run: list[dict[str, Any]]) -> dict[str, Any]:
         """What a run says against the episode, read only (for the page): the resolver's report, its questions among it.

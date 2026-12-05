@@ -138,7 +138,8 @@ def test_the_start_makes_the_glossarys_records_with_their_links(on, monkeypatch)
     db = on
     qa_project(monkeypatch)
     result = start()
-    assert result["outcome"] == "written" and result["stored"] == "written"
+    # FRR-2: "partial", since the older ID 하윤's card links is not written (FR-D1)
+    assert result["outcome"] == "partial" and result["stored"] == "written"
     assert result["answer"] == {"made": 4, "attached": 0, "questions": 0, "filled": 3,
                                 "notWritten": {"linkIds": 1, "questions": 0, "records": 0}}
     names = by_name(db.docs)
@@ -214,7 +215,8 @@ def test_a_second_start_plans_nothing_new_and_writes_nothing(on, monkeypatch):
     assert plan["requests"] == []
     before = copy.deepcopy(db.docs)
     again = start()
-    assert again["outcome"] == "nothing_new" and again["answer"]["made"] == again["answer"]["filled"] == 0
+    assert again["answer"]["made"] == again["answer"]["filled"] == again["answer"]["notWritten"]["records"] == 0
+    assert again["outcome"] == "partial"  # only the older ID of 하윤's card, which no Store request writes (FR-D1)
     assert db.docs == before
 
 
@@ -445,23 +447,26 @@ def test_a_planner_refusal_of_the_episode_read_is_not_importable(on, monkeypatch
 
 
 def test_a_record_that_is_not_as_the_plan_expects_gets_no_sheets_or_suggestions(on, monkeypatch):
+    """A record the importer created whose content is not the plan's (less its sheets) is not this plan's: no fill."""
     db = on
     qa_project(monkeypatch)
     store = route.get_store()
-    real = store.read_record
+    real = store.read_for_import
+    calls = []
 
-    async def other(root, key, *, replay=False):
-        read = await real(root, key, replay=replay)
-        history = copy.deepcopy(read.history)
-        history["versions"][0]["content"]["names"]["display"] = {"ko": "다른 이름"}
-        return S.RecordRead(read.exists, history, read.newer_rules, read.stored_errors, read.seal_errors,
-                            read.history_errors)
+    async def other(root):
+        read = await real(root)
+        calls.append(root)
+        if len(calls) > 2:  # the reading after the resolve
+            for known in read["known"]:
+                known["record"]["names"]["display"] = {"ko": "다른 이름"}
+        return read
 
-    monkeypatch.setattr(store, "read_record", other)
+    monkeypatch.setattr(store, "read_for_import", other)
     result = start()
-    assert result["answer"]["filled"] == 0 and result["answer"]["notWritten"]["records"] == 3
+    assert result["answer"]["filled"] == 0 and result["answer"]["notWritten"]["records"] == 0
     for key in record_keys(db.docs):
-        assert run(real(ROOT, key)).history["head"]["decisions"] == 1
+        assert current(db.docs, key)[0].history["head"]["decisions"] == 1
 
 
 def test_a_change_the_store_refuses_is_counted_and_the_rest_goes_on(on, monkeypatch):
@@ -620,7 +625,12 @@ def test_the_store_read_for_the_import_is_the_episode_at_one_moment(on, monkeypa
     start()
     store = route.get_store()
     read = run(store.read_for_import(ROOT))
-    assert set(read) == {"known", "answers", "taken"}
+    assert set(read) == {"known", "answers", "taken", "logs"}
+    assert sorted(read["logs"]) == record_keys(db.docs)
+    mira = read["logs"][by_name(db.docs)["미라"]]
+    assert mira["decisions"] == 2 and mira["first"]["kind"] == versions.CREATE and mira["first"]["by"] == first.IMPORTER
+    assert mira["first"]["reason"].startswith(first.RESOLVE_REASON) and mira["first"]["at"]
+    assert read["logs"][by_name(db.docs)["도겸"]]["decisions"] == 1  # nothing to fill
     assert sorted(k["record"]["recordKey"] for k in read["known"]) == record_keys(db.docs) == read["taken"]
     assert read["answers"] == []
     with pytest.raises(P.PlanError) as refused:
@@ -655,7 +665,7 @@ def test_a_later_start_attaches_new_ids_of_known_people_and_counts_the_questions
     start()
     sources.glossary = copy.deepcopy(qa.RUN_2)
     again = start()
-    assert again["outcome"] == "written"
+    assert again["outcome"] == "partial"
     # 하윤's card now holds an ID of the glossary before (C_HAYUN): an older card, so M1-5's phase 2 asks about its
     # other ID too, a question /answer cannot answer and a link no Store request writes (FR-D1)
     assert again["answer"] == {"made": 0, "attached": 2, "questions": 1, "filled": 0,
@@ -675,8 +685,10 @@ def test_the_fill_says_why_in_the_records_log(on, monkeypatch):
     start()
     read, _ = current(db.docs, by_name(db.docs)["미라"])
     reasons = [d["reason"] for d in read.history["decisions"]]
-    assert reasons == [imp.CREATE_REASON,
-                       "Linked to the sheets and age notes this project already had. Nothing is approved."]
+    # FRR-3: who started it is in the reason the Store records (never a session)
+    assert reasons == [f"{imp.CREATE_REASON} Started by owner:{OWNER_ID}.",
+                       f"Linked to the sheets and age notes this project already had. Nothing is approved. Started by "
+                       f"owner:{OWNER_ID}."]
 
 
 def test_who_started_is_logged_and_a_refusal_too(on, monkeypatch, caplog):
@@ -753,7 +765,7 @@ def test_a_resolve_the_store_did_not_carry_out_reads_and_fills_nothing(on, monke
 
     monkeypatch.setattr(store, "submit_links", refusing)
     monkeypatch.setattr(store, "read_record", no_read)
-    result, summary = run(first.start(store, ROOT, PROJECT_ID))
+    result, summary = run(first.start(store, ROOT, PROJECT_ID, f"owner:{OWNER_ID}"))
     assert result.outcome == S.REFUSED
     assert summary == {"made": 0, "attached": 0, "questions": 0, "filled": 0,
                        "notWritten": {"linkIds": 1, "questions": 0, "records": 0}}
@@ -771,29 +783,55 @@ def test_a_refused_change_is_logged(on, monkeypatch, caplog):
     assert "sheets and suggestions not added: refused STALE" in caplog.text
 
 
-@pytest.mark.parametrize(("read", "expected"), [
-    (S.RecordRead(False, None, False, [], [], None), False),
-    (S.RecordRead(True, None, False, ["broken"], [], None), False),
-    (S.RecordRead(True, {"head": {"decisions": 1}}, False, ["broken"], [], None), False),
-    (S.RecordRead(True, {"head": {"decisions": 1}}, False, [], ["seal"], None), False),
-    (S.RecordRead(True, {"head": {"decisions": 2}}, False, [], [], None), True),  # moved on: the Store decides
-])
-def test_as_planned_by_what_was_read(read, expected):
-    assert first.as_planned(read, {"content": {}}) is expected
+def _log(decisions=1, kind="create", by="script:import", reason=None, at="2026-12-05T00:00:00.000000+00:00"):
+    said = f"{first.RESOLVE_REASON} Started by owner:u1." if reason is None else reason
+    return {"decisions": decisions, "first": {"kind": kind, "by": by, "at": at, "reason": said}}
 
 
-def test_as_planned_compares_a_record_of_one_decision_with_the_plan(on, monkeypatch):
+def test_untouched_records_are_the_importers_creates_with_nothing_since():
+    logs = {"k_ok": _log(), "k_plain": _log(reason=first.RESOLVE_REASON), "k_two": _log(decisions=2),
+            "k_owner": _log(by="owner:u1"), "k_resolver": _log(by="script:resolver"), "k_other": _log(reason="answered"),
+            "k_change": _log(kind="propose"), "k_none": {"decisions": 1, "first": {**_log()["first"], "reason": None}}}
+    assert first.untouched(logs) == ["k_ok", "k_plain"]
+
+
+def test_a_fills_id_is_the_records_own_and_pinned():
+    log = _log()
+    seen = '{"created":"2026-12-05T00:00:00.000000+00:00","fill":"chr_1","version":1}'
+    assert first.fill_id("chr_1", log) == "imp_" + hashlib.sha256(seen.encode("utf-8")).hexdigest()[:32]
+    assert first.fill_id("chr_2", log) != first.fill_id("chr_1", log)
+    assert first.fill_id("chr_1", _log(at="2026-12-06T00:00:00.000000+00:00")) != first.fill_id("chr_1", log)
+
+
+def test_fills_are_made_only_for_untouched_records_whose_content_is_the_plans(on, monkeypatch):
     db = on
     sources = qa_project(monkeypatch)
     plan, inputs = plan_now(sources, db.docs)
-    carried = {c["recordKey"]: c for c in first.carried_out(plan, inputs["taken"])}
-    body = {"requestId": "probe_resolve", "kind": "resolve", "reason": "probe", "run": resolver.entries(qa.RUN_1)}
+    body = {"requestId": "probe_resolve", "kind": "resolve", "reason": first.RESOLVE_REASON, "run": resolver.entries(qa.RUN_1)}
     run(route.get_store().submit_links(body, root=ROOT, by=first.IMPORTER))
-    for key, item in carried.items():
-        read = run(route.get_store().read_record(ROOT, key))
-        assert first.as_planned(read, item) is True
-        assert first.as_planned(read, {**item, "content": {**item["content"], "names": {"display": {"ko": "x"},
-                                                                                       "aliases": []}}}) is False
+    now = run(route.get_store().read_for_import(ROOT))
+    fills = first.fills_for(PROJECT_ID, inputs, now, "owner:u1")
+    expected = {c["recordKey"]: c["change"]["ops"] for c in first.carried_out(plan, inputs["taken"]) if c["change"]}
+    assert {f["recordKey"]: f["ops"] for f in fills} == expected and len(fills) == 3
+    for fill in fills:
+        assert fill["requestId"] == first.fill_id(fill["recordKey"], now["logs"][fill["recordKey"]])
+        assert (fill["kind"], fill["decisions"], fill["reason"]) == ("change", 1, f"{first.FILL_REASON} Started by owner:u1.")
+    assert first.fills_for(PROJECT_ID, inputs, {**now, "logs": {}}, "owner:u1") == []  # nothing untouched
+    monkeypatch.setattr(imp, "plan", lambda *a, **k: (_ for _ in ()).throw(imp.ImportRefused("PLAN", "x")))
+    assert first.fills_for(PROJECT_ID, inputs, now, "owner:u1") == []  # a refused plan: no fill
+
+
+def test_fills_keep_the_untouched_keys_free_and_the_others_taken(monkeypatch):
+    seen = {}
+
+    def spy(project_id, **given):
+        seen.update(given)
+        raise imp.ImportRefused("PLAN", "stop here")
+
+    monkeypatch.setattr(imp, "plan", spy)
+    now = {"logs": {"k1": _log(), "k2": _log(decisions=2)}, "taken": ["k1", "k2", "k3"], "known": []}
+    first.fills_for(PROJECT_ID, {"glossary": [], "previous": None, "cards": [], "identity": {}}, now, "owner:u1")
+    assert seen["taken"] == ["k2", "k3"] and seen["known"] == () and seen["answers"] == () and seen["backgrounds"] is None
 
 
 def test_the_requests_carried_out_are_numbered_as_the_resolve_numbers_its_own(on, monkeypatch):
@@ -869,9 +907,7 @@ def test_no_background_is_given_to_the_plan(on, monkeypatch):
 
 
 # --- FRR-1 (review, High): a start that failed part-way is completed by the next start ------------------------------
-# Sealed before the fix (strict xfail on the slice's 3e8e124b9); the fix commit removes the marks.
-
-SEALED = pytest.mark.xfail(strict=True, reason="FRR-1: sealed before the fix")
+# Sealed before the fix in f50b21b79 (strict xfail on the slice's 3e8e124b9); the fix commit removed the marks.
 
 
 class Stopped(BaseException):
@@ -904,7 +940,6 @@ def _retried_completes(db, plan):
     assert db.docs == before
 
 
-@SEALED
 def test_frr1_a_fill_answered_busy_is_completed_by_the_next_start(on, monkeypatch):
     db = on
     sources = qa_project(monkeypatch)
@@ -922,7 +957,6 @@ def test_frr1_a_fill_answered_busy_is_completed_by_the_next_start(on, monkeypatc
     _retried_completes(db, plan)
 
 
-@SEALED
 def test_frr1_a_resolve_that_landed_but_answered_busy_is_completed_by_the_next_start(on, monkeypatch):
     db = on
     sources = qa_project(monkeypatch)
@@ -941,7 +975,6 @@ def test_frr1_a_resolve_that_landed_but_answered_busy_is_completed_by_the_next_s
     _retried_completes(db, plan)
 
 
-@SEALED
 def test_frr1_a_stop_between_the_resolve_and_the_fills_is_completed_by_the_next_start(on, monkeypatch):
     db = on
     sources = qa_project(monkeypatch)
@@ -958,3 +991,103 @@ def test_frr1_a_stop_between_the_resolve_and_the_fills_is_completed_by_the_next_
     assert len(record_keys(db.docs)) == 4
     monkeypatch.setattr(store, "submit", real)
     _retried_completes(db, plan)
+
+
+# --- FRR-2, FRR-4, FRR-5 ------------------------------------------------------------------------------------------
+
+
+def test_a_start_with_everything_written_says_written(on, monkeypatch):
+    plain = {**HAYUN_CARD, "rc3Aliases": []}
+    qa_project(monkeypatch, cards=[plain, NECKLACE_CARD])
+    result = start()
+    assert result["outcome"] == "written" and result["answer"]["notWritten"] == {"linkIds": 0, "questions": 0, "records": 0}
+
+
+class Clock:
+    """A clock the test moves: ``at`` seconds, plus ``step`` each time it is read."""
+
+    def __init__(self, step=0.0):
+        self.at, self.step = 0.0, step
+
+    def __call__(self):
+        self.at += self.step
+        return self.at
+
+
+def test_reading_that_takes_too_long_is_busy_and_writes_nothing(on, monkeypatch):
+    db = on
+    qa_project(monkeypatch)
+    before = copy.deepcopy(db.docs)
+    clock = Clock(step=first.READ_BY_S / 2 + 0.1)
+    with pytest.raises(first.StartRefused) as refused:
+        run(first.start(route.get_store(), ROOT, PROJECT_ID, "owner:u1", clock=clock))
+    assert refused.value.code == first.BUSY and db.docs == before
+
+
+def test_fills_past_the_budget_are_left_for_the_next_start(on, monkeypatch):
+    db = on
+    sources = qa_project(monkeypatch)
+    plan, _ = plan_now(sources, db.docs)
+    clock = Clock()
+    store = route.get_store()
+    real = store.submit_links
+
+    async def slow_resolve(body, *, root, by, session_ref=None):
+        clock.at += first.START_BUDGET_S  # the resolve took the whole budget
+        return await real(body, root=root, by=by, session_ref=session_ref)
+
+    monkeypatch.setattr(store, "submit_links", slow_resolve)
+    result, summary = run(first.start(store, ROOT, PROJECT_ID, "owner:u1", clock=clock))
+    assert result.outcome == S.WRITTEN and summary["filled"] == 0 and summary["notWritten"]["records"] == 3
+    monkeypatch.setattr(store, "submit_links", real)
+    _retried_completes(db, plan)
+
+
+def test_a_fill_that_runs_past_the_budget_is_cut_and_counted(on, monkeypatch, caplog):
+    qa_project(monkeypatch)
+    monkeypatch.setattr(first, "START_BUDGET_S", 0.05)
+    store = route.get_store()
+
+    async def slow(raw, *, root, by, session_ref=None):
+        await asyncio.sleep(1)
+        return S.StoreResult(S.WRITTEN, answer={})
+
+    monkeypatch.setattr(store, "submit", slow)
+    _, summary = run(first.start(store, ROOT, PROJECT_ID, "owner:u1"))
+    assert summary["filled"] == 0 and summary["notWritten"]["records"] == 3
+    assert "the fill ran out of time; the next start does it" in caplog.text
+
+
+def test_the_budget_stays_under_the_proxys_sixty_seconds():
+    from app.services import rc3_step3_store as store_module
+
+    assert first.READ_BY_S + store_module.TOTAL_S <= first.START_BUDGET_S < 60
+
+
+@pytest.mark.parametrize(("who", "arrange", "expected"), [
+    ("owner", None, True),
+    ("admin", None, False),  # reads the project, may not start
+    ("owner", lambda db, mp: mp.setattr(get_settings(), "rc3_step3_records_writers_csv", ADMIN.uid), False),
+    ("owner", lambda db, mp: mp.setattr(route, "_store", S.Rc3Step3Store(route._client, approvers=("someone",))), False),
+    ("owner", lambda db, mp: db.docs.__setitem__(SC.project_root(PROJECT_ID), {"seriesId": "series1"}), False),
+])
+def test_the_start_is_offered_only_to_who_may_start_it(on, monkeypatch, who, arrange, expected):
+    db = on
+    qa_project(monkeypatch)
+    if arrange:
+        arrange(db, monkeypatch)
+    user = {"owner": OWNER_USER, "admin": ADMIN}[who]
+    assert run(route.list_records(PROJECT_ID, user))["available"]["start"] is expected
+
+
+def test_an_owner_check_that_fails_otherwise_is_not_hidden(on, monkeypatch):
+    qa_project(monkeypatch)
+
+    async def broken(project_id, user):
+        raise HTTPException(status_code=500, detail="down")
+
+    monkeypatch.setattr(route, "require_project_owner", broken)
+    with pytest.raises(HTTPException):
+        run(route.start_allowed(PROJECT_ID, OWNER_USER, True))
+    assert run(route.start_allowed(PROJECT_ID, OWNER_USER, False)) is False
+    assert run(route.start_allowed(PROJECT_ID, type("U", (), {"uid": ""})(), True)) is False

@@ -13,8 +13,14 @@ owner, the writers list and the Store's approver allowlist. What runs here:
    every planned link is held to the Store's limits, before anything is written. A partial import is never started.
 4. **Write** through the Store, in the name of ``script:import`` (M1-5's ``IMPORTER``; M1-3 lets only a ``script:`` writer
    create a record that holds a role): first one ``resolve`` of the glossary's run, which creates each new record with
-   its link in one transaction (the same ``record_from_entry`` M1-5 uses, so the same keys and contents less the sheets);
-   then, for each record the plan made, one ``change`` that adds the plan's sheet pointers and its age suggestions.
+   its link in one transaction (the same ``record_from_entry`` M1-5 uses, so the same keys and contents less the sheets).
+5. **Fill** (FRR-1, after the review): Step 3 is read again, and every record still exactly as the importer created it
+   (one decision: a ``create`` of ``script:import`` with the import's reason) gets one ``change`` that adds its sheet
+   pointers and age suggestions, as M1-5 plans them for a new record (``fills_for``). This runs on every start, so a
+   fill that failed, a resolve that landed but answered busy, or a stop before the fills is completed by the next start;
+   each fill's request ID is the record's own (``fill_id``), so it is done once. No fill begins past ``START_BUDGET_S``
+   (FRR-4); one not done is counted in ``notWritten`` and the route answers ``partial`` (FRR-2). The reasons the Store
+   records name the person who started it (FRR-3).
 
 Why not the plan's ``create`` requests and then a resolve: the resolver knows records only through links, a ``create``
 writes none, so the resolve would make every person a second time under the next key. The Store has no request that
@@ -28,10 +34,13 @@ glossary, the cards and the identity records are only read. Nothing calls a mode
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import hashlib
 import json
 import logging
+import time
+from collections.abc import Callable
 from typing import Any
 
 from app.core import rc3_step3_import as imp
@@ -44,6 +53,11 @@ logger = logging.getLogger(__name__)
 
 IMPORTER = imp.IMPORTER
 READINGS = 3  # C4: the inputs are read at most this many times before the start is answered busy
+# FRR-4: the proxy answers the page after 60 s (``maxDuration``). The readings give up past READ_BY_S (busy, nothing
+# written); the Store bounds the resolve itself (``TOTAL_S`` 40 s); no fill begins past START_BUDGET_S and none runs
+# beyond it. A fill not done is counted in ``notWritten`` and done by the next start (FRR-1).
+READ_BY_S = 12.0
+START_BUDGET_S = 55.0
 RESOLVE_REASON = imp.CREATE_REASON
 FILL_REASON = "Linked to the sheets and age notes this project already had. Nothing is approved."
 EMPTY = {"head": None, "versions": [], "decisions": []}
@@ -98,10 +112,16 @@ def same_reading(a: tuple[dict[str, Any], dict[str, Any]], b: tuple[dict[str, An
     return a[0]["read"] == b[0]["read"] and list(a[1]["taken"]) == list(b[1]["taken"])
 
 
-async def settled_plan(store: store_module.Rc3Step3Store, root: str, project_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    """A plan whose inputs did not move between two readings (C4); ``busy`` when they kept moving."""
+async def settled_plan(store: store_module.Rc3Step3Store, root: str, project_id: str, *,
+                       clock: Callable[[], float] = time.monotonic,
+                       started: float | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A plan whose inputs did not move between two readings (C4); ``busy`` when they kept moving, or when reading took
+    longer than ``READ_BY_S`` from ``started`` (FRR-4)."""
+    began = clock() if started is None else started
     last: tuple[dict[str, Any], dict[str, Any]] | None = None
     for _ in range(READINGS):
+        if clock() - began > READ_BY_S:
+            raise StartRefused(BUSY, "reading the project took too long")
         inputs = await read_inputs(store, root, project_id)
         now = (plan_of(project_id, inputs), inputs)
         if last is not None and same_reading(last, now):
@@ -206,32 +226,72 @@ def not_written(plan: dict[str, Any], run: list[dict[str, Any]]) -> dict[str, in
     return {"linkIds": len(planned - carried), "questions": sum(q["source"] != "glossary" for q in plan["questions"])}
 
 
-def as_planned(read: store_module.RecordRead, item: dict[str, Any]) -> bool:
-    """Whether a record is still as the resolve made it for this plan: one decision, and the plan's content less its
-    sheets. A record that has moved on is not checked here: the Store answers a repeat of this change, or refuses it."""
-    if not read.exists or read.history is None or read.stored_errors or read.seal_errors:
-        return False
-    if read.history["head"]["decisions"] != 1:
-        return True
+def stamped(reason: str, starter: str) -> str:
+    """FRR-3: a reason the Store records, with the person who started the import (``owner:<uid>``, never a session)."""
+    return f"{reason} Started by {starter}."
+
+
+def untouched(logs: dict[str, dict[str, Any]]) -> list[str]:
+    """FRR-1: the records still exactly as the importer's resolve created them: one decision, a ``create`` of
+    ``script:import`` with the import's reason, and nothing since (no fill, no change of the owner's), sorted."""
+    return sorted(key for key, log in logs.items() if log["decisions"] == 1 and log["first"]["kind"] == versions.CREATE
+                  and log["first"]["by"] == IMPORTER and isinstance(log["first"]["reason"], str)
+                  and log["first"]["reason"].startswith(RESOLVE_REASON))
+
+
+def fill_id(key: str, log: dict[str, Any]) -> str:
+    """FRR-1: a fill's request ID, made from the record (its key and its creation: version 1, and when), never from a
+    reading. The same fill sent again is a repeat to the Store, never a second fill."""
+    seen = json.dumps({"fill": key, "version": 1, "created": log["first"]["at"]}, sort_keys=True, separators=(",", ":"))
+    return f"imp_{hashlib.sha256(seen.encode('utf-8')).hexdigest()[:32]}"
+
+
+def fills_for(project_id: str, inputs: dict[str, Any], now: dict[str, Any], starter: str) -> list[dict[str, Any]]:
+    """FRR-1: the fill (sheets and age suggestions) of each record the importer created and nobody changed since, as
+    M1-5 makes it for a new record: M1-5's plan of the project's data with no Step 3 record (``known`` empty, no answer)
+    and the untouched records' keys free again, so it makes them again under the same keys. A record gets the plan's fill
+    only when the plan's content less its sheets is exactly the record as it stands; otherwise it gets none (it is not
+    this plan's). ``inputs``: the project's data as read; ``now``: Step 3 as it stands (``read_for_import``)."""
+    keys = untouched(now["logs"])
+    if not keys:
+        return []
     try:
-        return versions.current(read.history) == bare(item["content"])
-    except versions.VersionError:  # a history that cannot be replayed is not this plan's record: never repaired
-        return False
+        phantom = imp.plan(project_id, glossary=inputs["glossary"], previous=inputs["previous"], cards=inputs["cards"],
+                           backgrounds=None, identity=inputs["identity"], known=(), answers=(),
+                           taken=[key for key in now["taken"] if key not in keys])
+    except imp.ImportRefused as err:
+        logger.warning("[STEP3-START] projects/%s: no fill planned: %s", project_id, err.code)
+        return []
+    stands = {k["record"]["recordKey"]: k["record"] for k in now["known"]}
+    out = []
+    for item in carried_out(phantom, list(now["taken"])):
+        key = item["recordKey"]
+        if key not in keys or item["change"] is None or bare(item["content"]) != stands.get(key):
+            continue
+        out.append({"requestId": fill_id(key, now["logs"][key]), "kind": planner.CHANGE, "recordKey": key,
+                    "reason": stamped(FILL_REASON, starter), "decisions": 1, "ops": item["change"]["ops"]})
+    return out
 
 
 # --- the start -------------------------------------------------------------------------------------------------------
 
 
-async def start(store: store_module.Rc3Step3Store, root: str, project_id: str) -> tuple[store_module.StoreResult, dict[str, Any]]:
+async def start(store: store_module.Rc3Step3Store, root: str, project_id: str, starter: str, *,
+                clock: Callable[[], float] = time.monotonic) -> tuple[store_module.StoreResult, dict[str, Any]]:
     """The start, carried out: the Store's result of the resolve (the route words one that is not ``written`` or
     ``repeat``) and what was done, in counts only. Refused with ``StartRefused`` before anything is written; a refusal of
-    the Store's scope (``PlanError``) is passed on."""
-    plan, inputs = await settled_plan(store, root, project_id)
+    the Store's scope (``PlanError``) is passed on. ``starter``: who started it (``owner:<uid>``), in the reasons only.
+
+    FRR-1: after the resolve, Step 3 is read again and every record still as the importer created it gets its fill, on
+    this start or on any later one: a fill that failed, a resolve that landed but answered busy, or a stop before the
+    fills is completed by the next start. Each fill's ID is the record's own, so it is done once."""
+    started = clock()
+    plan, inputs = await settled_plan(store, root, project_id, clock=clock, started=started)
     taken = list(inputs["taken"])
     carried = carried_out(plan, taken)
     run = resolver.entries(copy.deepcopy(inputs["glossary"]))
-    body = {"requestId": request_id(plan, taken, "resolve"), "kind": store_module.RESOLVE, "reason": RESOLVE_REASON,
-            "run": run}
+    body = {"requestId": request_id(plan, taken, "resolve"), "kind": store_module.RESOLVE,
+            "reason": stamped(RESOLVE_REASON, starter), "run": run}
     preflight(plan, carried, root, body)
     result = await store.submit_links(body, root=root, by=IMPORTER)
     summary = {"made": 0, "attached": 0, "questions": 0, "filled": 0, "notWritten": {**not_written(plan, run), "records": 0}}
@@ -240,17 +300,22 @@ async def start(store: store_module.Rc3Step3Store, root: str, project_id: str) -
     answer = result.answer or {}
     summary["made"], summary["attached"] = answer.get("new", 0), answer.get("attached", 0)
     summary["questions"] = answer.get("questions", 0)
-    for item in carried:
-        if item["change"] is None:
-            continue
-        if not as_planned(await store.read_record(root, item["recordKey"]), item):
+    fills = fills_for(project_id, inputs, await store.read_for_import(root), starter)
+    for fill in fills:
+        left = START_BUDGET_S - (clock() - started)
+        if left <= 0:
             summary["notWritten"]["records"] += 1
             continue
-        done = await store.submit(raw(item["change"]), root=root, by=IMPORTER)
+        try:
+            done = await asyncio.wait_for(store.submit(raw(fill), root=root, by=IMPORTER), left)
+        except asyncio.TimeoutError:
+            logger.warning("[STEP3-START] %s/%s: the fill ran out of time; the next start does it", root, fill["recordKey"])
+            summary["notWritten"]["records"] += 1
+            continue
         if done.outcome in (store_module.WRITTEN, store_module.REPEAT):
             summary["filled"] += 1
         else:
-            logger.warning("[STEP3-START] %s/%s: sheets and suggestions not added: %s %s", root, item["recordKey"],
+            logger.warning("[STEP3-START] %s/%s: sheets and suggestions not added: %s %s", root, fill["recordKey"],
                            done.outcome, done.code)
             summary["notWritten"]["records"] += 1
     return result, summary

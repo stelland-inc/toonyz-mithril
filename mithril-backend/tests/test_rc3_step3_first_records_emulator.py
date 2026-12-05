@@ -28,6 +28,7 @@ from tests.test_rc3_step3_store_plan import OWNER_ID, PROJECT
 pytestmark = [pytest.mark.skipif(not LOCAL, reason="no local Firestore emulator (FIRESTORE_EMULATOR_HOST)"),
               pytest.mark.slow]
 PROJECT_ID = P.episode_of(PROJECT)
+STARTER = f"owner:{OWNER_ID}"
 
 
 async def keys_of(client):
@@ -49,7 +50,7 @@ async def test_simultaneous_starts_make_one_set_of_records(monkeypatch, starts):
     given(monkeypatch, Sources(qa.RUN_1, cards=[HAYUN_CARD, NECKLACE_CARD], identity=MIRA_AGE))
     client = make_client()
     store = S.Rc3Step3Store(client, approvers=(OWNER_ID,))
-    results = await asyncio.gather(*(first.start(store, PROJECT, PROJECT_ID) for _ in range(starts)))
+    results = await asyncio.gather(*(first.start(store, PROJECT, PROJECT_ID, STARTER) for _ in range(starts)))
     outcomes = sorted(result.outcome for result, _ in results)
     assert all(o in (S.WRITTEN, S.REPEAT) for o in outcomes), [(r.outcome, r.code, r.detail) for r, _ in results]
     keys = await keys_of(client)
@@ -69,7 +70,7 @@ async def test_simultaneous_starts_make_one_set_of_records(monkeypatch, starts):
     assert filled == 3  # 하윤's sheet, the necklace's sheet, 미라's age: each added once
     assert sum(s["made"] for _, s in results) >= 4  # each start answers what its resolve's record says
     before = {k: (await store.read_record(PROJECT, k)).history for k in keys}
-    again, summary = await first.start(store, PROJECT, PROJECT_ID)
+    again, summary = await first.start(store, PROJECT, PROJECT_ID, STARTER)
     assert again.outcome == S.WRITTEN and summary["made"] == summary["filled"] == 0
     assert {k: (await store.read_record(PROJECT, k)).history for k in keys} == before
     assert len(await client.collection(f"{PROJECT}/{S.LINK_REQUESTS}").get()) == 1
@@ -83,7 +84,7 @@ async def test_a_start_and_another_writers_resolve_at_once_keep_one_record_per_i
     client = make_client()
     store = S.Rc3Step3Store(client, approvers=(OWNER_ID,))
     other = {"requestId": "other_resolve_1", "kind": "resolve", "reason": "another writer", "run": qa.run(qa.RUN_1)}
-    (started, _), resolved = await asyncio.gather(first.start(store, PROJECT, PROJECT_ID),
+    (started, _), resolved = await asyncio.gather(first.start(store, PROJECT, PROJECT_ID, STARTER),
                                                   store.submit_links(other, root=PROJECT, by="script:resolver"))
     assert started.outcome in (S.WRITTEN, S.REPEAT) and resolved.outcome == S.WRITTEN
     keys = await keys_of(client)
@@ -93,3 +94,32 @@ async def test_a_start_and_another_writers_resolve_at_once_keep_one_record_per_i
     for key in keys:
         read = await store.read_record(PROJECT, key, replay=True)
         assert read.history_errors == [] and versions.current(read.history)["recordKey"] == key
+
+
+@pytest.mark.asyncio
+async def test_a_start_that_failed_part_way_is_completed_by_the_next_and_a_third_changes_nothing(monkeypatch):
+    """FRR-1 on a real Firestore: the resolve lands, every fill answers busy; the next start fills each record once (its
+    own request ID), and a third start writes nothing."""
+    given(monkeypatch, Sources(qa.RUN_1, cards=[HAYUN_CARD, NECKLACE_CARD], identity=MIRA_AGE))
+    client = make_client()
+    store = S.Rc3Step3Store(client, approvers=(OWNER_ID,))
+    real = store.submit
+
+    async def busy(raw, *, root, by, session_ref=None):
+        return S.StoreResult(S.BUSY, code="IN_DOUBT", detail={"written": "unknown"})
+
+    monkeypatch.setattr(store, "submit", busy)
+    result, summary = await first.start(store, PROJECT, PROJECT_ID, STARTER)
+    assert result.outcome == S.WRITTEN and summary["filled"] == 0 and summary["notWritten"]["records"] == 3
+    keys = await keys_of(client)
+    assert [(await store.read_record(PROJECT, k)).history["head"]["decisions"] for k in keys] == [1, 1, 1, 1]
+    monkeypatch.setattr(store, "submit", real)
+    again = await asyncio.gather(first.start(store, PROJECT, PROJECT_ID, STARTER),
+                                 first.start(store, PROJECT, PROJECT_ID, STARTER))
+    assert sum(s["filled"] for _, s in again) >= 3 and all(s["notWritten"]["records"] == 0 for _, s in again)
+    decisions = {k: (await store.read_record(PROJECT, k, replay=True)).history for k in keys}
+    assert sorted(h["head"]["decisions"] for h in decisions.values()) == [1, 2, 2, 2]  # each filled once
+    assert all(h is not None and h["head"]["approvedVersion"] is None for h in decisions.values())
+    third, summary = await first.start(store, PROJECT, PROJECT_ID, STARTER)
+    assert summary["made"] == summary["filled"] == 0
+    assert {k: (await store.read_record(PROJECT, k)).history for k in keys} == decisions

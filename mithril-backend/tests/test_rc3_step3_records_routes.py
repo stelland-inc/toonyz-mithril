@@ -296,7 +296,8 @@ def test_the_list_is_each_record_as_it_stands_with_what_is_approved_and_what_wai
     db.change(suggest("states.st_adult.hairColour", "검은 머리"), design("states.st_adult.build", "마른 체형"))
     listed = run(route.list_records(PROJECT_ID, OWNER_USER))
     assert listed["more"] is False and listed["questions"] == []
-    assert listed["available"] == {"read": True, "change": True, "approve": False, "answer": False}
+    assert listed["available"] == {"read": True, "change": True, "approve": False, "answer": False,
+                                   "start": True}  # FRR-5: the owner, a writer and an approver
     (record,) = listed["records"]
     history = db.history()
     assert record == {"recordKey": KEY, "readable": True, "changeable": True, "content": versions.current(history),
@@ -552,13 +553,13 @@ def test_a_caller_without_the_internal_secret_decides_nothing(decides, given):
 def test_with_no_key_configured_nothing_is_approved_and_the_page_is_not_offered_it(decides, monkeypatch):
     db = decides
     db.create()
-    assert route.available() == {"read": True, "change": True, "approve": True, "answer": True}
+    assert route.available() == {"read": True, "change": True, "approve": True, "answer": True, "start": False}
     # review L1: a key that is set but too short makes no reference either, so the page is not offered decisions
     monkeypatch.setattr(get_settings(), "rc3_step3_session_ref_key", "k" * 31)
-    assert route.available() == {"read": True, "change": True, "approve": False, "answer": False}
+    assert route.available() == {"read": True, "change": True, "approve": False, "answer": False, "start": False}
     assert status_of(route.approve_record(waiting_approval(db), OWNER_USER, proxied())) == (409, "session_ref")
     monkeypatch.setattr(get_settings(), "rc3_step3_session_ref_key", "")
-    assert route.available() == {"read": True, "change": True, "approve": False, "answer": False}
+    assert route.available() == {"read": True, "change": True, "approve": False, "answer": False, "start": False}
     before = copy.deepcopy(db.docs)
     assert status_of(route.approve_record(waiting_approval(db), OWNER_USER, proxied())) == (409, "session_ref")
     assert db.docs == before
