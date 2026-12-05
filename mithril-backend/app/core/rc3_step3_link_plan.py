@@ -395,7 +395,7 @@ def plan_planned(episode_root: str, episode: Episode, current: dict[str, dict[st
             entry = listed[script_id][0]
             if current[key]["kind"] not in resolver.KINDS_OF.get(entry["type"], ()) or entry["from"] != item["from"]:
                 raise planner.PlanError("PLAN_TYPE", "the run names a planned ID as another kind of thing", id=script_id)
-            holder = episode.ids.get(script_id)
+            holder = episode.ids.get(script_id)  # A6 here names the ID; plan_links checks it again, as a whole (PLR-8)
             if holder == key and stands.get(script_id) == item["stateKey"]:
                 held += 1
             elif holder is not None:

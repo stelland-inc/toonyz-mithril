@@ -389,6 +389,30 @@ def test_an_answer_reads_the_places_too_and_asks_nothing_about_them():
     assert caught.value.code == "QUESTION_GONE"  # place questions have no answer path in this slice (design §5)
 
 
+def test_plr1_code_of_rules_2_refuses_a_place_free_episode_that_rules_3_wrote_and_still_reads_its_records(monkeypatch):
+    """Review PLR-1: Store rules 3 shuts code of rules 2 out of every episode rules-3 code touched, whether it holds a
+    place or not (every link and guard is stamped 3). Fail closed: nothing is written, and records are still read."""
+    client, store = a_store()
+    assert store_resolve(store, 1, qa.RUN_1).outcome == S.WRITTEN  # people only: no place link
+    assert not episode(client).places and {d["meta"]["rules"] for d in client.docs.values()
+                                            if isinstance(d, dict) and "meta" in d} == {3}
+    before = copy.deepcopy(client.docs)
+    monkeypatch.setattr(P, "RULES", 2)  # a rollback, or a second backend at rules 2 on the same Firestore
+    with pytest.raises(P.PlanError) as refused:
+        run(store.questions("projects/p1", qa.run(qa.RUN_2)))
+    assert refused.value.code == L.EPISODE_STORED
+    again = store_resolve(store, 2, qa.RUN_2)
+    assert (again.outcome, again.code) == (S.REFUSED, L.EPISODE_STORED)
+    key = next(iter(episode_links_keys(before)))
+    read = run(store.read_record("projects/p1", key))
+    assert read.history is not None and read.newer_rules  # read, never written over
+    assert client.docs == before
+
+
+def episode_links_keys(docs):
+    return sorted(p.rsplit("/", 1)[1] for p in docs if p.startswith("projects/p1/rc3Links/"))
+
+
 # === the ``plan`` request, planned (FR-D1) ===========================================================================
 
 OLDER = [{"name": "하윤", "type": "CHARACTER", "role": None, "from": "glossary",
