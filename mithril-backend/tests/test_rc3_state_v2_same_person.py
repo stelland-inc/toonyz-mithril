@@ -26,8 +26,6 @@ PEOPLE = {A: RECORD, B: RECORD}
 BANDAGES = "white bandages over both eyes"
 HURT = {"text": BANDAGES, "kind": "physical"}
 
-NEW = pytest.mark.xfail(strict=True, reason="PV12-F2 not built yet: evaluate_scene takes no people map")
-
 
 def scene2(detail=BANDAGES):
     """Scene 2: A is hurt (``injure``, cited from the scene's beats)."""
@@ -82,7 +80,6 @@ def test_the_injury_is_recorded_under_the_id_it_happened_to():
 # --- with the map: one person ------------------------------------------------------------------------------------------
 
 
-@NEW
 @pytest.mark.parametrize("release", ["positions", "none"])
 def test_a_condition_gained_under_one_state_id_is_evidence_for_the_same_person_under_another(release):
     result = run3(release=release, people=PEOPLE)
@@ -91,13 +88,11 @@ def test_a_condition_gained_under_one_state_id_is_evidence_for_the_same_person_u
     assert [p["text"] for p in parts(result, B)] == [BANDAGES]
 
 
-@NEW
 def test_with_the_map_the_pv12_shaped_scene_needs_no_repair():
     result = run3(people=PEOPLE)
     assert result["status"] == "accepted" and result["violations"] == [] and result["reviewItems"] == []
 
 
-@NEW
 def test_the_map_changes_no_recording():
     """Only the evidence check reads the map: A's recorded part and its provenance, and B's staged part, are as staged."""
     without, with_map = run3(), run3(people=PEOPLE)
@@ -107,7 +102,6 @@ def test_the_map_changes_no_recording():
     assert with_map["reader"]["entry"]["characters"][A] == without["reader"]["entry"]["characters"][A]
 
 
-@NEW
 def test_either_way_round():
     """B hurt in scene 2, the injury staged on A in scene 3."""
     hurt_b = graph("S02_MEETING", [char(B, "z_door"), char(VISITOR, "z_door")],
@@ -119,7 +113,6 @@ def test_either_way_round():
     assert "PHYSICAL_WITHOUT_EVIDENCE" not in rules(run3(staged, inherited, people=PEOPLE))
 
 
-@NEW
 def test_a_permanent_part_inherited_under_the_other_id_is_evidence_too():
     scar = {"text": "a scar on the cheek", "kind": "permanent"}
     inherited = exit2(facts={A: [{"id": "f1", "text": scar["text"], "kind": "permanent"}]})
@@ -131,7 +124,6 @@ def test_a_permanent_part_inherited_under_the_other_id_is_evidence_too():
 # --- with the map: what still needs evidence ---------------------------------------------------------------------------
 
 
-@NEW
 def test_a_temporary_part_under_the_other_id_is_no_evidence():
     inherited = exit2()
     inherited["characters"][A]["conditions"] = [{"text": BANDAGES, "kind": "temporary", "until": "time_skip"}]
@@ -139,7 +131,6 @@ def test_a_temporary_part_under_the_other_id_is_no_evidence():
     assert [(f["rule"], f.get("entity")) for f in result["findings"]] == [("PHYSICAL_WITHOUT_EVIDENCE", B)]
 
 
-@NEW
 def test_another_ids_staged_part_in_the_same_scene_is_no_evidence():
     """Only the verified inherited state vouches: staging never vouches for itself (A staged with it, not inherited)."""
     inherited = exit2()
@@ -149,7 +140,6 @@ def test_another_ids_staged_part_in_the_same_scene_is_no_evidence():
     assert ("PHYSICAL_WITHOUT_EVIDENCE", B) in {(f["rule"], f.get("entity")) for f in result["findings"]}
 
 
-@NEW
 def test_the_text_rule_holds_a_different_description_still_needs_evidence():
     """PV-12's S02 recorded the detail-less "injured" and S03 staged the bandages: not the same part, one ID or two."""
     inherited = exit2(detail=None)
@@ -167,7 +157,6 @@ def _same(a, b):
     return a == b
 
 
-@NEW
 @pytest.mark.parametrize("people", [None, {}, {A: RECORD, B: OTHER}, {A: RECORD}, {B: RECORD}, {A: RECORD, VISITOR: RECORD}],
                          ids=["none", "empty", "different_records", "only_a", "only_b", "a_with_someone_else"])
 def test_unlinked_ids_fire_exactly_as_today(people):
@@ -176,7 +165,6 @@ def test_unlinked_ids_fire_exactly_as_today(people):
     assert rules(today) == ["PHYSICAL_WITHOUT_EVIDENCE"]
 
 
-@NEW
 def test_with_the_map_a_scene_with_no_second_id_is_exactly_today():
     """The REF pair: no ID shares a record with another, so the map changes nothing anywhere in the result."""
     first = v2.evaluate_scene(s.scene_input(s.ref_s02(), "S02_MEETING"), None)
@@ -187,7 +175,6 @@ def test_with_the_map_a_scene_with_no_second_id_is_exactly_today():
     assert _same(second, again)
 
 
-@NEW
 def test_the_map_is_never_changed():
     people = dict(PEOPLE)
     run3(people=people)

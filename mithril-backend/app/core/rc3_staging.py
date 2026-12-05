@@ -63,7 +63,14 @@ class V4Staging:
     scene's own world state (``scene_world`` for an anchored flashback or an alternate, else ``world_state``: the W3
     state, earlier episodes only), less the facts a verified heal already ended in the scene's chain. Each evaluated
     scene's record then carries those facts as ``stateFacts``. Off by default: nothing changes, and ``facts`` keeps its
-    meaning. It never combines with ``facts`` (one source of facts)."""
+    meaning. It never combines with ``facts`` (one source of facts).
+
+    PV12-F2: ``people``: ``{script_id: recordKey}``, the script IDs the episode link attaches to one approved Step 3
+    person record (``rc3_step3_package.same_person``, made by the direction job from the package it already built, with
+    ``rc3_step3_planning_enabled``). Each evaluation (first reply and verified repair) gets it, so a physical or
+    permanent part inherited under one of a person's IDs is evidence for the same part staged under another, and each
+    evaluated scene's record carries it as ``statePeople`` for the review replay. None or empty (the default): no
+    evaluation gets it and no record carries it; nothing changes."""
 
     rooms: dict[str, dict[str, Any]] = field(default_factory=dict)
     unavailable: frozenset[str] = frozenset()
@@ -74,6 +81,7 @@ class V4Staging:
     # Audit RC3-01 (rc3_span_tagging_enabled): ``{variant id: glossary name forms}``, so a verified repair may cite a
     # paragraph that names an entity instead of writing its ID. None: the ID alone counts, as before.
     entity_names: dict[str, Any] | None = None
+    people: dict[str, str] | None = None
 
 
 def _unended(facts: dict[str, list[dict[str, Any]]], ended: frozenset[tuple[Any, Any]]) -> dict[str, list[dict[str, Any]]]:
@@ -510,8 +518,10 @@ async def stage_scenes(
                 scene_input["episodeOpening"] = copy.deepcopy(v4.opening)
             if scene.get("location_ref") in v4.unavailable:
                 scene_input["roomUnavailable"] = True  # P-05: the scene is ROOM_UNAVAILABLE, never guessed roomless
+            # PV12-F2: the same-person map only when there is one; otherwise no new keyword at all.
+            people = {"people": copy.deepcopy(v4.people)} if v4.people else {}
             result = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": reply}, previous,
-                                 enforcement=v4.enforcement, facts=scene_facts, previous_camera=camera)
+                                 enforcement=v4.enforcement, facts=scene_facts, previous_camera=camera, **people)
             kept, rejected = reply, []
             repair: dict[str, Any] = {"attempted": False, "accepted": None, "rejectedFor": None}
             brief = [v for v in result["violations"]
@@ -545,7 +555,8 @@ async def stage_scenes(
                                                entity_names=v4.entity_names)
                     if verdict["ok"]:
                         evaluated = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": repaired}, previous,
-                                                enforcement=v4.enforcement, facts=scene_facts, previous_camera=camera)
+                                                enforcement=v4.enforcement, facts=scene_facts, previous_camera=camera,
+                                                **people)
                         if first_presence is not None:
                             # SC2C-R-H1: a repair made with the check on stays within its scope (strict when it was
                             # sent presence violations only); the repaired reply is judged on its own walk, with the
@@ -592,6 +603,9 @@ async def stage_scenes(
                 # facts its verified walk ended, never applied again in this chain (D9).
                 record["stateFacts"] = copy.deepcopy(scene_facts)
                 ended = ended | _ended_by_walk(result)
+            if v4.people:
+                # PV12-F2: the map this scene's evaluations were given, for the review replay (rc3_state_review).
+                record["statePeople"] = copy.deepcopy(v4.people)
             graphs[scene_id] = record
             previous = copy.deepcopy(result["effectiveExit"])
             kept_shots = sg._scene(kept).get("shots") or []

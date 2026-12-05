@@ -16,8 +16,6 @@ from tests.fixtures.rc3_step3_links import qa_s1_runs as qa
 from tests.test_rc3_step3_package import Episode, scene
 from tests.test_rc3_step3_store_links import answer, episode, resolve
 
-NEW = pytest.mark.xfail(strict=True, reason="PV12-F2 not built yet: no rc3_step3_package.same_person")
-
 MIRA = "chr_4854a3ca7c65"
 
 
@@ -42,19 +40,16 @@ def pv12():
         "entries": {k: entry(k) for k in ("chr_0e3dd8d56c55", MIRA, "chr_4b1788fc444b", "chr_ea6356e2009b")}}
 
 
-@NEW
 def test_pv12_mira_s_two_ids_are_one_person_and_no_one_else_is_listed():
     assert K.same_person(pv12()) == {"C_MIRA_BLIND": MIRA, "C_MIRA_SIGHTED": MIRA}
 
 
-@NEW
 def test_the_ids_own_state_need_not_be_approved_but_the_record_must():
     package = pv12()
     del package["entries"][MIRA]  # 미라's record not approved (UNREADABLE, LINK, NOT_APPROVED, ...): fail closed
     assert K.same_person(package) == {}
 
 
-@NEW
 @pytest.mark.parametrize("kind", ["group", "narrator", "prop"])
 def test_several_ids_of_a_record_without_states_are_never_one_person(kind):
     package = pv12()
@@ -62,7 +57,6 @@ def test_several_ids_of_a_record_without_states_are_never_one_person(kind):
     assert K.same_person(package) == {}
 
 
-@NEW
 @pytest.mark.parametrize("kind", ["person", "creature", "placeholder"])
 def test_every_kind_with_states_counts(kind):
     package = pv12()
@@ -70,7 +64,6 @@ def test_every_kind_with_states_counts(kind):
     assert K.same_person(package) == {"C_MIRA_BLIND": MIRA, "C_MIRA_SIGHTED": MIRA}
 
 
-@NEW
 def test_two_records_are_two_people_and_one_id_is_no_group():
     package = pv12()
     package["lookup"]["C_MIRA_BLIND"] = row("chr_other", "st_x", False)
@@ -78,7 +71,6 @@ def test_two_records_are_two_people_and_one_id_is_no_group():
     assert K.same_person(package) == {}
 
 
-@NEW
 def test_names_never_link_ids():
     """Two IDs that read as one name, on two records, stay apart; the map reads no display name."""
     package = pv12()
@@ -88,7 +80,6 @@ def test_names_never_link_ids():
     assert K.same_person(package) == {}
 
 
-@NEW
 @pytest.mark.parametrize("package", [None, [], {}, {"lookup": None, "entries": {}}, {"lookup": {}, "entries": None},
                                      {"lookup": {"C_A": "x"}, "entries": {}}, {"lookup": {"": row(MIRA, "s", True),
                                                                                          "C_B": row(MIRA, "t", True)},
@@ -97,7 +88,6 @@ def test_a_malformed_package_gives_nothing(package):
     assert K.same_person(package) == {}
 
 
-@NEW
 def test_the_package_is_never_changed():
     package = pv12()
     kept = copy.deepcopy(package)
@@ -105,7 +95,6 @@ def test_the_package_is_never_changed():
     assert package == kept
 
 
-@NEW
 def test_a_package_built_from_the_store_with_a_same_person_answer():
     """C_TAEO answered "same" as 도겸's record: two IDs of one approved person (the record approved, 태오's state not)."""
     e = Episode()

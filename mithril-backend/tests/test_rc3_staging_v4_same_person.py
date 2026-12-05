@@ -25,8 +25,6 @@ from tests import test_rc4_e04_planning_off_baseline as base
 from tests.rc4_e1_support import VISITOR, char, ev, graph, shot
 from tests.test_rc3_direction_handler import env  # noqa: F401 - env is a fixture
 
-NEW = pytest.mark.xfail(strict=True, reason="PV12-F2 not built yet: V4Staging has no people map")
-
 ROOMS = s.load("bible_rooms.json")
 PLACE = "L_HOST_STUDIO_APARTMENT"
 A, B = "C_HOST_SIGHTED", "C_HOST_BLIND"
@@ -103,7 +101,6 @@ async def test_without_the_map_s03_is_repaired_for_the_injury_under_the_other_id
     assert all("people" not in kw for _, kw in seen)
 
 
-@NEW
 @pytest.mark.asyncio
 @pytest.mark.parametrize("people", [None, {}])
 async def test_an_empty_map_is_no_map(seen, people):
@@ -113,7 +110,6 @@ async def test_an_empty_map_is_no_map(seen, people):
     assert all("people" not in kw for _, kw in seen)
 
 
-@NEW
 @pytest.mark.asyncio
 async def test_ids_of_two_records_are_repaired_as_today(seen):
     out, calls = await stage(people={A: "chr_host", B: "chr_other"})
@@ -124,7 +120,6 @@ async def test_ids_of_two_records_are_repaired_as_today(seen):
 # --- on: one person ---------------------------------------------------------------------------------------------------
 
 
-@NEW
 @pytest.mark.asyncio
 async def test_with_the_map_no_repair_call_is_made_and_the_scene_is_accepted(seen):
     out, calls = await stage(people=dict(PEOPLE))
@@ -135,7 +130,6 @@ async def test_with_the_map_no_repair_call_is_made_and_the_scene_is_accepted(see
     assert all("people" in kw for _, kw in seen)
 
 
-@NEW
 @pytest.mark.asyncio
 async def test_every_evaluated_record_carries_the_map_and_the_review_replay_reproduces_it():
     out, _ = await stage(people=dict(PEOPLE))
@@ -175,7 +169,6 @@ def _second_id(monkeypatch):
     monkeypatch.setattr(handler, "_step3_package", two_ids)
 
 
-@NEW
 @pytest.mark.asyncio
 async def test_the_job_passes_the_map_with_the_planning_switch_on(env, monkeypatch, staged):  # noqa: F811
     _second_id(monkeypatch)
@@ -195,7 +188,6 @@ async def test_the_job_passes_nothing_with_the_planning_switch_off_though_the_re
     assert getattr(v4, "people", None) is None
 
 
-@NEW
 @pytest.mark.asyncio
 async def test_the_job_passes_nothing_when_no_two_ids_share_a_record(env, monkeypatch, staged):  # noqa: F811
     _, job = await base.direction_requests(env, monkeypatch, "v4_records_on", on=("rc3_step3_planning_enabled",))
@@ -203,7 +195,6 @@ async def test_the_job_passes_nothing_when_no_two_ids_share_a_record(env, monkey
     assert v4.people is None
 
 
-@NEW
 @pytest.mark.asyncio
 async def test_a_map_that_cannot_be_made_stages_as_today(env, monkeypatch, staged):  # noqa: F811
     _second_id(monkeypatch)
