@@ -346,7 +346,8 @@ def test_a_write_outside_a_record_is_seen():
 
 def test_a_stored_document_holds_m1_3s_document_as_it_is():
     doc = {"a": [1, True, None, "나린"], "b": {}}
-    assert store.wrap(doc, work=3) == {"doc": doc, "meta": {"rules": 2, "work": 3}} and store.RULES == 2  # C4's gender fact
+    # 2: C4's gender fact; 3: places' links (CD-81, D-2)
+    assert store.wrap(doc, work=3) == {"doc": doc, "meta": {"rules": 3, "work": 3}} and store.RULES == 3
     assert store.unwrap(store.wrap(doc)) == doc
     assert store.unwrap({"doc": doc, "meta": {"rules": 1}}) == doc  # written by older rules: still written over
     with_time = {"doc": doc, "meta": {"rules": 1, "storedAt": datetime(2026, 11, 25, tzinfo=timezone.utc)}}
@@ -1121,7 +1122,9 @@ def test_the_planner_only_reads_the_pure_modules_and_nothing_reads_it():
     assert imported == {
         "__future__.annotations", "copy", "hashlib", "json", "re", "unicodedata", "collections.abc.Callable",
         "collections.abc.Iterable", "dataclasses.dataclass", "datetime.datetime", "typing.Any", "app.core.rc3_step3_facts",
-        "app.core.rc3_step3_records", "app.core.rc3_step3_versions"}
+        "app.core.rc3_step3_records", "app.core.rc3_step3_versions",
+        # batch gate 14: the rules number, in the one module the room-record store reads it from too (B-PIN)
+        "app.core.rc3_step3_rules"}
     called = {n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "") for n in ast.walk(tree)
               if isinstance(n, ast.Call)}
     assert not called & {"open", "now", "utcnow", "today", "time", "getenv", "print", "input", "exec", "eval", "urlopen"}
@@ -3193,7 +3196,10 @@ RULED = {1: {"rc3_step3_facts": "f0ff47ab6c974e5f", "rc3_step3_records": "78b9f6
              "rc3_step3_versions": "04e300432410b1d6"},
          # C4: the optional gender fact (``rc3_step3_records.IDENTITY``, ``GENDERS``, ``_gender_errors``)
          2: {"rc3_step3_facts": "f0ff47ab6c974e5f", "rc3_step3_records": "7c26c93898d6a4a9",
-             "rc3_step3_resolver": "5aae097408d0c855", "rc3_step3_versions": "04e300432410b1d6"}}
+             "rc3_step3_resolver": "5aae097408d0c855", "rc3_step3_versions": "04e300432410b1d6"},
+         # CD-81 (D-2): places' links (``rc3_step3_records.place_link_errors``) and the resolver's place keys and matching
+         3: {"rc3_step3_facts": "f0ff47ab6c974e5f", "rc3_step3_records": "770337c05e21faad",
+             "rc3_step3_resolver": "a7108ee1d1282991", "rc3_step3_versions": "04e300432410b1d6"}}
 
 
 def test_case_25_the_modules_below_are_the_accepted_ones_and_rules_says_which():

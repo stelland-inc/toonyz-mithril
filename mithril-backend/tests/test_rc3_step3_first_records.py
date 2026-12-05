@@ -47,6 +47,7 @@ from tests.test_rc3_step3_store import run
 from tests.test_rc3_step3_store_plan import OWNER_ID
 
 ROOT = f"projects/{PROJECT_ID}"
+CLEAN = {"records": 0, "links": 0, "linksRefused": 0, "questions": 0, "places": 0, "otherKind": 0, "unmatched": 0}
 STEP3 = ("rc3Characters", "rc3Items", "rc3Links", "rc3LinkGuard", "rc3LinkHistory", "rc3LinkRequests", "rc3Step3")
 HAYUN_CARD = {"id": "card_hayun", "category": "character", "name": "C_HAYUN", "rc3Aliases": ["C_HAYUN_OLD"],
               "designSheetImageRef": "s3://sheets/hayun.png"}
@@ -138,15 +139,15 @@ def test_the_start_makes_the_glossarys_records_with_their_links(on, monkeypatch)
     db = on
     qa_project(monkeypatch)
     result = start()
-    # FRR-2: "partial", since the older ID 하윤's card links is not written (FR-D1)
-    assert result["outcome"] == "partial" and result["stored"] == "written"
-    assert result["answer"] == {"made": 4, "attached": 0, "questions": 0, "filled": 3,
-                                "notWritten": {"linkIds": 1, "questions": 0, "records": 0}}
+    # FR-D1 (CD-81): the older ID 하윤's card links is written by the ``plan`` request, so nothing is left
+    assert result["outcome"] == "written" and result["stored"] == "written"
+    assert result["answer"] == {"made": 4, "attached": 0, "linked": 1, "questions": 0, "filled": 3,
+                                "notWritten": CLEAN}
     names = by_name(db.docs)
     assert sorted(names) == ["도겸", "목걸이", "미라", "하윤"]
     episode = links_of(db.docs)
     assert episode.ids == {"C_HAYUN": names["하윤"], "C_MIRA": names["미라"], "C_DOGYEOM": names["도겸"],
-                           "I_NECKLACE": names["목걸이"]}
+                           "I_NECKLACE": names["목걸이"], "C_HAYUN_OLD": names["하윤"]}
     assert all(e["by"] == first.IMPORTER for link in episode.links.values() for e in link["ids"])
     assert SC.pin_path(PROJECT_ID) in db.docs
 
@@ -216,7 +217,7 @@ def test_a_second_start_plans_nothing_new_and_writes_nothing(on, monkeypatch):
     before = copy.deepcopy(db.docs)
     again = start()
     assert again["answer"]["made"] == again["answer"]["filled"] == again["answer"]["notWritten"]["records"] == 0
-    assert again["outcome"] == "partial"  # only the older ID of 하윤's card, which no Store request writes (FR-D1)
+    assert again["outcome"] == "nothing_new" and again["answer"]["notWritten"] == CLEAN  # FR-D1: the older ID is written
     assert db.docs == before
 
 
@@ -234,7 +235,7 @@ def test_the_same_start_sent_twice_at_once_makes_one_set_of_records(on, monkeypa
     for key in record_keys(db.docs):
         read, _ = current(db.docs, key)
         assert read.history["head"]["decisions"] in (1, 2)  # created, then at most one change of sheets and suggestions
-    assert len(links_of(db.docs).ids) == 4
+    assert len(links_of(db.docs).ids) == 5  # with the older ID of 하윤's card, written once (FR-D1)
 
 
 def test_a_glossary_with_nothing_to_make_writes_nothing(on, monkeypatch):
@@ -317,7 +318,8 @@ def test_who_writes_is_the_importer_set_by_the_server_and_the_root_the_checked_p
     monkeypatch.setattr(store, "submit", submit_spy)
     start()
     assert seen and {(root, by, ref) for _, root, by, ref in seen} == {(ROOT, "script:import", None)}
-    assert [kind for kind, *_ in seen] == ["links", "submit", "submit", "submit"]  # the resolve first, then the changes
+    # the resolve first, then the plan request (FR-D1, CD-81: 하윤's card's older ID), then the changes
+    assert [kind for kind, *_ in seen] == ["links", "links", "submit", "submit", "submit"]
 
 
 def test_the_start_needs_no_session_reference_because_it_decides_nothing(on, monkeypatch):
@@ -447,7 +449,8 @@ def test_a_planner_refusal_of_the_episode_read_is_not_importable(on, monkeypatch
 
 
 def test_a_record_that_is_not_as_the_plan_expects_gets_no_sheets_or_suggestions(on, monkeypatch):
-    """A record the importer created whose content is not the plan's (less its sheets) is not this plan's: no fill."""
+    """A record the importer created whose content is not the plan's (less its sheets) is not this plan's: no fill. FRR-6:
+    each one that had something to add is counted (``unmatched``), never left unsaid."""
     db = on
     qa_project(monkeypatch)
     store = route.get_store()
@@ -465,6 +468,7 @@ def test_a_record_that_is_not_as_the_plan_expects_gets_no_sheets_or_suggestions(
     monkeypatch.setattr(store, "read_for_import", other)
     result = start()
     assert result["answer"]["filled"] == 0 and result["answer"]["notWritten"]["records"] == 0
+    assert result["answer"]["notWritten"]["unmatched"] == 3 and result["outcome"] == "partial"
     for key in record_keys(db.docs):
         assert current(db.docs, key)[0].history["head"]["decisions"] == 1
 
@@ -522,11 +526,57 @@ def test_bare_takes_every_sheet_away_and_sheet_ops_give_every_one_back():
     assert first.sheet_ops(first.bare(person)) == [] and "sheet" not in first.bare({"kind": "person", "states": []})
 
 
-def test_what_no_store_request_writes_is_counted():
-    plan = {"links": [{"ids": [{"id": "A"}, {"id": "OLD"}]}, {"ids": [{"id": "B"}]}],
+def test_what_the_plan_request_carries_is_the_plans_link_ids_beyond_the_run_and_what_step3_holds():
+    """FR-D1: the ``plan`` request's links are the plan's IDs the glossary's run does not carry and Step 3 does not hold
+    yet, each with its record and state; its run names each one: the glossary before for an ID it lists, else the ID
+    unnamed, typed by its card. An ID the glossary before names as another kind is left out and counted."""
+    plan = {"requests": [{"kind": "create", "recordKey": "chr_1", "content": {"kind": "person"}},
+                         {"kind": "change", "recordKey": "chr_1"}],
+            "links": [{"recordKey": "chr_1", "ids": [
+                {"id": "A", "stateKey": "st_1", "from": "glossary", "by": first.IMPORTER},
+                {"id": "PAST", "stateKey": "st_1", "from": "glossary", "by": first.IMPORTER},
+                {"id": "ALIAS", "stateKey": "st_1", "from": "script", "by": first.IMPORTER},
+                {"id": "THING", "stateKey": "st_1", "from": "glossary", "by": first.IMPORTER}]},
+                      {"recordKey": "itm_9", "ids": [{"id": "HELD", "stateKey": None, "from": "glossary", "by": "x"},
+                                                     {"id": "OLD_ITEM", "stateKey": None, "from": "script", "by": "x"}]}],
             "questions": [{"source": "glossary"}, {"source": "card"}, {"source": "card"}]}
-    run_entries = [{"ids": [{"id": "A"}]}, {"ids": [{"id": "B"}, {"id": "C"}]}]
-    assert first.not_written(plan, run_entries) == {"linkIds": 1, "questions": 2}
+    known = [{"record": {"recordKey": "itm_9", "kind": "prop"}, "link": {"recordKey": "itm_9", "ids": [
+        {"id": "HELD", "stateKey": None, "from": "glossary", "by": "script:resolver"}]}}]
+    previous = [{"name": "하윤", "type": "CHARACTER", "variants": [{"id": "PAST", "ageCategory": "teenager"}]},
+                {"name": "물건", "type": "ITEM", "variants": [{"id": "THING"}]}]
+    cards = [{"id": "c1", "category": "character", "name": "A", "rc3Aliases": [" ALIAS "]},
+             {"id": "c2", "category": "object", "name": "OLD_ITEM"}]
+    inputs = {"previous": previous, "cards": cards, "known": known}
+    links, run_, other = first.planned_links(plan, inputs, [{"ids": [{"id": "A"}]}])
+    assert links == [{"recordKey": "chr_1", "ids": [{"id": "PAST", "stateKey": "st_1", "from": "glossary"},
+                                                    {"id": "ALIAS", "stateKey": "st_1", "from": "script"}]},
+                     {"recordKey": "itm_9", "ids": [{"id": "OLD_ITEM", "stateKey": None, "from": "script"}]}]
+    assert run_ == [{"name": "하윤", "type": "CHARACTER", "role": None, "from": "glossary",
+                     "ids": [{"id": "PAST", "ageCategory": "teenager"}]},
+                    {"name": "", "type": "CHARACTER", "role": None, "from": "script", "ids": [{"id": "ALIAS", "ageCategory": None}]},
+                    {"name": "", "type": "ITEM", "role": None, "from": "script", "ids": [{"id": "OLD_ITEM", "ageCategory": None}]}]
+    assert other == 1  # THING: a person's ID in the plan, a thing in the glossary before
+    assert first.phase2_questions(plan) == 2
+    # an entry of the glossary before that names two planned IDs is in the run once (else the Store refuses it twice)
+    two = {**plan, "links": [{"recordKey": "chr_1", "ids": [
+        {"id": "PAST", "stateKey": "st_1", "from": "glossary", "by": first.IMPORTER},
+        {"id": "PAST_2", "stateKey": "st_2", "from": "glossary", "by": first.IMPORTER}]}]}
+    both = [{**previous[0], "variants": [{"id": "PAST", "ageCategory": "teenager"}, {"id": "PAST_2", "ageCategory": "adult"}]}]
+    links, run_, other = first.planned_links(two, {**inputs, "previous": both}, [])
+    assert [len(link["ids"]) for link in links] == [2] and len(run_) == 1 and other == 0
+
+
+def test_a_cards_ids_are_typed_by_its_category_whatever_else_it_holds():
+    cards = [None, "card", {"category": "background", "name": "A"},
+             {"category": "character", "name": None, "rc3Aliases": "B"},
+             {"category": "object", "name": " C ", "rc3Aliases": ["", 7, "D", " "]},
+             {"category": "character", "name": "D"}]
+    assert first._card_types(cards) == {"C": {"ITEM"}, "D": {"ITEM", "CHARACTER"}}
+    assert first._card_types(None) == {} and first._card_types({"name": "A"}) == {}
+
+
+def test_the_reasons_the_store_records_are_pinned():
+    assert first.PLAN_REASON == "Linked to the IDs of older sheets this project already had. Nothing is approved."
 
 
 def test_two_readings_are_the_same_only_when_every_digest_and_every_key_is():
@@ -665,11 +715,12 @@ def test_a_later_start_attaches_new_ids_of_known_people_and_counts_the_questions
     start()
     sources.glossary = copy.deepcopy(qa.RUN_2)
     again = start()
-    assert again["outcome"] == "partial"
-    # 하윤's card now holds an ID of the glossary before (C_HAYUN): an older card, so M1-5's phase 2 asks about its
-    # other ID too, a question /answer cannot answer and a link no Store request writes (FR-D1)
-    assert again["answer"] == {"made": 0, "attached": 2, "questions": 1, "filled": 0,
-                               "notWritten": {"linkIds": 2, "questions": 1, "records": 0}}
+    # 하윤's card now holds an ID of the glossary before (C_HAYUN): an older card, so M1-5's phase 2 reads its other ID
+    # too. Before CD-81 that ID was a question /answer cannot answer and a link no Store request wrote (FR-D1); now the
+    # first start's ``plan`` request linked it, so phase 2 holds it and nothing is left. (The count before CD-81 also
+    # named IDs Step 3 already held: a defect, 03-build-report.)
+    assert again["outcome"] == "written"
+    assert again["answer"] == {"made": 0, "attached": 2, "linked": 0, "questions": 1, "filled": 0, "notWritten": CLEAN}
     assert links_of(db.docs).ids["C_YUN"] == by_name(db.docs)["하윤"]
 
 
@@ -767,8 +818,8 @@ def test_a_resolve_the_store_did_not_carry_out_reads_and_fills_nothing(on, monke
     monkeypatch.setattr(store, "read_record", no_read)
     result, summary = run(first.start(store, ROOT, PROJECT_ID, f"owner:{OWNER_ID}"))
     assert result.outcome == S.REFUSED
-    assert summary == {"made": 0, "attached": 0, "questions": 0, "filled": 0,
-                       "notWritten": {"linkIds": 1, "questions": 0, "records": 0}}
+    assert summary == {"made": 0, "attached": 0, "linked": 0, "questions": 0, "filled": 0,
+                       "notWritten": {**CLEAN, "links": 1}}
 
 
 def test_a_refused_change_is_logged(on, monkeypatch, caplog):
@@ -810,15 +861,16 @@ def test_fills_are_made_only_for_untouched_records_whose_content_is_the_plans(on
     body = {"requestId": "probe_resolve", "kind": "resolve", "reason": first.RESOLVE_REASON, "run": resolver.entries(qa.RUN_1)}
     run(route.get_store().submit_links(body, root=ROOT, by=first.IMPORTER))
     now = run(route.get_store().read_for_import(ROOT))
-    fills = first.fills_for(PROJECT_ID, inputs, now, "owner:u1")
+    fills, unmatched = first.fills_for(PROJECT_ID, inputs, now, "owner:u1")
+    assert unmatched == 0
     expected = {c["recordKey"]: c["change"]["ops"] for c in first.carried_out(plan, inputs["taken"]) if c["change"]}
     assert {f["recordKey"]: f["ops"] for f in fills} == expected and len(fills) == 3
     for fill in fills:
         assert fill["requestId"] == first.fill_id(fill["recordKey"], now["logs"][fill["recordKey"]])
         assert (fill["kind"], fill["decisions"], fill["reason"]) == ("change", 1, f"{first.FILL_REASON} Started by owner:u1.")
-    assert first.fills_for(PROJECT_ID, inputs, {**now, "logs": {}}, "owner:u1") == []  # nothing untouched
+    assert first.fills_for(PROJECT_ID, inputs, {**now, "logs": {}}, "owner:u1") == ([], 0)  # nothing untouched
     monkeypatch.setattr(imp, "plan", lambda *a, **k: (_ for _ in ()).throw(imp.ImportRefused("PLAN", "x")))
-    assert first.fills_for(PROJECT_ID, inputs, now, "owner:u1") == []  # a refused plan: no fill
+    assert first.fills_for(PROJECT_ID, inputs, now, "owner:u1") == ([], 0)  # a refused plan: no fill, nothing known
 
 
 def test_fills_keep_the_untouched_keys_free_and_the_others_taken(monkeypatch):
@@ -854,7 +906,7 @@ def test_the_requests_carried_out_are_numbered_as_the_resolve_numbers_its_own(on
 
     monkeypatch.setattr(store, "submit_links", spy)
     start()
-    assert seen == [resolve_id]
+    assert seen == [resolve_id, first.request_id(plan, taken, "plan")]  # the resolve, then the plan request (FR-D1)
 
 
 def test_a_request_id_stays_the_same_from_one_version_to_the_next():
@@ -999,8 +1051,17 @@ def test_frr1_a_stop_between_the_resolve_and_the_fills_is_completed_by_the_next_
 def test_a_start_with_everything_written_says_written(on, monkeypatch):
     plain = {**HAYUN_CARD, "rc3Aliases": []}
     qa_project(monkeypatch, cards=[plain, NECKLACE_CARD])
+    store = route.get_store()
+    real, kinds = store.submit_links, []
+
+    async def spy(body, *, root, by, session_ref=None):
+        kinds.append(body["kind"] if isinstance(body, dict) else None)
+        return await real(body, root=root, by=by, session_ref=session_ref)
+
+    monkeypatch.setattr(store, "submit_links", spy)
     result = start()
-    assert result["outcome"] == "written" and result["answer"]["notWritten"] == {"linkIds": 0, "questions": 0, "records": 0}
+    assert kinds == ["resolve"]  # nothing planned beyond the run: no plan request at all
+    assert result["outcome"] == "written" and result["answer"]["notWritten"] == CLEAN
 
 
 class Clock:
@@ -1045,7 +1106,7 @@ def test_fills_past_the_budget_are_left_for_the_next_start(on, monkeypatch):
 
 def test_a_fill_that_runs_past_the_budget_is_cut_and_counted(on, monkeypatch, caplog):
     qa_project(monkeypatch)
-    monkeypatch.setattr(first, "START_BUDGET_S", 0.05)
+    monkeypatch.setattr(first, "START_BUDGET_S", 0.5)  # time for the readings and the plan request, not for a fill
     store = route.get_store()
 
     async def slow(raw, *, root, by, session_ref=None):
@@ -1059,9 +1120,13 @@ def test_a_fill_that_runs_past_the_budget_is_cut_and_counted(on, monkeypatch, ca
 
 
 def test_the_budget_stays_under_the_proxys_sixty_seconds():
+    """FRR-7: the readings are cut at ``READ_BY_S``; the resolve begins only before ``RESOLVE_BY_S`` and the Store ends it
+    within ``TOTAL_S``; everything after it (the plan request, the reading for the fills, each fill) is cut at
+    ``START_BUDGET_S``. So the start answers before the proxy's 60 s, but for the time a cut call takes to stop."""
     from app.services import rc3_step3_store as store_module
 
-    assert first.READ_BY_S + store_module.TOTAL_S <= first.START_BUDGET_S < 60
+    assert first.READ_BY_S <= first.RESOLVE_BY_S and first.RESOLVE_BY_S + store_module.TOTAL_S <= first.START_BUDGET_S < 60
+    assert (first.READ_BY_S, first.RESOLVE_BY_S, first.START_BUDGET_S) == (12.0, 15.0, 55.0)
 
 
 @pytest.mark.parametrize(("who", "arrange", "expected"), [
@@ -1108,7 +1173,8 @@ def test_a_writer_and_approver_who_is_not_the_owner_is_not_offered_the_start(on,
 def test_a_fill_plan_m1_5_refuses_is_logged(on, monkeypatch, caplog):
     monkeypatch.setattr(imp, "plan", lambda *a, **k: (_ for _ in ()).throw(imp.ImportRefused("PLAN", "x")))
     now = {"logs": {"k1": _log()}, "taken": ["k1"], "known": []}
-    assert first.fills_for(PROJECT_ID, {"glossary": [], "previous": None, "cards": [], "identity": {}}, now, "owner:u1") == []
+    assert first.fills_for(PROJECT_ID, {"glossary": [], "previous": None, "cards": [], "identity": {}}, now,
+                           "owner:u1") == ([], 0)
     assert f"[STEP3-START] projects/{PROJECT_ID}: no fill planned: PLAN" in caplog.text
 
 
@@ -1120,3 +1186,321 @@ def test_reading_on_its_own_counts_from_its_first_reading(on, monkeypatch):
     assert plan["requests"]
     with pytest.raises(first.StartRefused):  # given the start's own moment, it counts from there, not from now
         run(first.settled_plan(route.get_store(), ROOT, PROJECT_ID, clock=Clock(), started=-(first.READ_BY_S + 1)))
+
+
+# --- CD-81, planned links: FR-D1, FRR-6, FRR-7 (sealed before the code) -----------------------------------------------
+
+OLDER_CARD = {"id": "card_hayun_past", "category": "character", "name": "C_HAYUN_PAST",
+              "designSheetImageRef": "s3://sheets/hayun_past.png"}
+PAST_GLOSSARY = [{"name": "하윤", "type": "CHARACTER", "variants": [{"id": "C_HAYUN_PAST", "ageCategory": "teenager"}]}]
+
+
+def test_frd1_the_older_id_a_card_links_is_written_by_the_plan_request_in_the_importers_name(on, monkeypatch):
+    db = on
+    sources = qa_project(monkeypatch)
+    plan, inputs = plan_now(sources, db.docs)
+    start()
+    hayun = by_name(db.docs)["하윤"]
+    link = links_of(db.docs).links[hayun]
+    state = link["ids"][0]["stateKey"]
+    assert link["ids"][-1] == {"id": "C_HAYUN_OLD", "stateKey": state, "from": "script", "by": first.IMPORTER}
+    stored = P.read_doc(db.docs[S.link_request_path(ROOT, first.request_id(plan, inputs["taken"], "plan"))])
+    assert (stored["kind"], stored["by"], stored["answer"]) == ("plan", first.IMPORTER, {
+        "kind": "plan", "planned": 1, "added": 1, "held": 0, "links": 1})
+    history = [P.read_doc(d) for p, d in sorted(db.docs.items()) if p.startswith(f"{ROOT}/rc3LinkHistory/")]
+    assert history[-1]["source"] == "plan" and history[-1]["reason"] == f"{first.PLAN_REASON} Started by owner:{OWNER_ID}."
+
+
+def test_frd1_a_phase_2_attachment_is_written(on, monkeypatch):
+    """An older drawn card whose ID the glossary before names 하윤 at the same age: M1-5's phase 2 attaches it to 하윤's
+    state, and the ``plan`` request writes it (from the glossary)."""
+    db = on
+    qa_project(monkeypatch, previous=PAST_GLOSSARY, cards=[{**HAYUN_CARD, "rc3Aliases": []}, NECKLACE_CARD, OLDER_CARD])
+    result = start()
+    assert result["outcome"] == "written" and result["answer"]["notWritten"] == CLEAN
+    hayun = by_name(db.docs)["하윤"]
+    episode = links_of(db.docs)
+    assert episode.ids["C_HAYUN_PAST"] == hayun
+    assert episode.links[hayun]["ids"][-1]["from"] == "glossary"
+
+
+def test_frd1_a_phase_2_question_is_counted_with_its_own_reason_and_nothing_else_is_left(on, monkeypatch):
+    db = on
+    stranger = {**OLDER_CARD, "id": "card_stranger", "name": "C_STRANGER"}
+    qa_project(monkeypatch, cards=[{**HAYUN_CARD, "rc3Aliases": []}, NECKLACE_CARD, stranger])
+    result = start()
+    assert result["outcome"] == "partial" and result["answer"]["notWritten"] == {**CLEAN, "questions": 1}
+    assert "C_STRANGER" not in links_of(db.docs).ids
+
+
+def test_frd1_an_older_id_the_glossary_before_names_as_another_kind_is_left_out_and_counted(on, monkeypatch):
+    db = on
+    previous = [{"name": "오래된 물건", "type": "ITEM", "variants": [{"id": "C_HAYUN_OLD"}]}]
+    qa_project(monkeypatch, previous=previous)
+    result = start()
+    assert result["outcome"] == "partial" and result["answer"]["notWritten"] == {**CLEAN, "otherKind": 1}
+    assert "C_HAYUN_OLD" not in links_of(db.docs).ids
+
+
+@pytest.mark.parametrize("answer", [S.StoreResult(S.BUSY, code="IN_DOUBT", detail={"written": "unknown"}),
+                                    S.StoreResult(S.REFUSED, code="ID_CONFLICT")])
+def test_frd1_a_plan_request_the_store_did_not_carry_out_is_counted_and_the_next_start_writes_it(on, monkeypatch, caplog,
+                                                                                                 answer):
+    db = on
+    qa_project(monkeypatch)
+    store = route.get_store()
+    real = store.submit_links
+
+    plans = []
+
+    async def no_plan(body, *, root, by, session_ref=None):
+        if body["kind"] == S.PLAN:
+            plans.append(body["requestId"])
+            return answer
+        return await real(body, root=root, by=by, session_ref=session_ref)
+
+    monkeypatch.setattr(store, "submit_links", no_plan)
+    result = start()
+    # PLR-2: only a refusal is sent again, once per record (one record here); busy is left to the next start
+    assert len(plans) == (1 if answer.outcome == S.BUSY else 2)
+    # PLR-2: busy is the next start's ("try again"); a refusal is refused again on every start, so it is said apart
+    left = "links" if answer.outcome == S.BUSY else "linksRefused"
+    assert result["outcome"] == "partial" and result["answer"]["notWritten"] == {**CLEAN, left: 1}
+    assert result["answer"]["filled"] == 3  # the fills go on
+    assert f"links to older sheets not written: {answer.outcome} {answer.code}" in caplog.text
+    monkeypatch.setattr(store, "submit_links", real)
+    again = start()
+    assert again["outcome"] == "written" and again["answer"]["notWritten"] == CLEAN and again["answer"]["linked"] == 1
+    assert links_of(db.docs).ids["C_HAYUN_OLD"] == by_name(db.docs)["하윤"]
+
+
+def test_frd1_the_plan_request_is_checked_before_anything_is_written(on, monkeypatch):
+    db = on
+    qa_project(monkeypatch)
+    before = copy.deepcopy(db.docs)
+    real = first.planned_links
+    monkeypatch.setattr(first, "planned_links", lambda *a: (([{"recordKey": "chr_1", "ids": []}],) + real(*a)[1:]))
+    assert status_of(route.start_records(route.Step3StartRequest(project_id=PROJECT_ID), OWNER_USER)) == (
+        409, "not_importable")
+    assert db.docs == before
+    good = {"requestId": "imp_" + "0" * 32, "kind": "resolve", "reason": "why", "run": []}
+    with pytest.raises(first.StartRefused, match="preflight REQUEST"):
+        first.preflight({"links": [], "requests": []}, [], ROOT, good, {**good, "kind": "plan", "links": []})
+    first.preflight({"links": [], "requests": []}, [], ROOT, good, None)
+
+
+def test_frd1_the_plan_requests_id_is_made_from_the_reading_and_a_start_sent_again_repeats_it(on, monkeypatch):
+    db = on
+    qa_project(monkeypatch)
+    store = route.get_store()
+    real, seen = store.submit_links, []
+
+    async def spy(body, *, root, by, session_ref=None):
+        done = await real(body, root=root, by=by, session_ref=session_ref)
+        seen.append((body["kind"], done.outcome))
+        return done
+
+    monkeypatch.setattr(store, "submit_links", spy)
+
+    async def both():
+        call = route.Step3StartRequest(project_id=PROJECT_ID)
+        return await asyncio.gather(route.start_records(call, OWNER_USER), route.start_records(call, OWNER_USER))
+
+    run(both())
+    plans = [outcome for kind, outcome in seen if kind == S.PLAN]
+    assert sorted(plans) in (["repeat", "written"], ["written", "written"]), seen
+    assert len([p for p in db.docs if p.startswith(f"{ROOT}/{S.LINK_REQUESTS}/")]) == 2  # one resolve, one plan
+
+
+def test_frr6_a_record_renamed_before_its_fill_is_counted_unmatched(on, monkeypatch):
+    """FRR-6 (the reviewer's probe): a start's fills answer busy; Step 1 renames 하윤 before the retry. The retry does not
+    fill 하윤 (the record is not this plan's any more) and says so; the others are filled."""
+    db = on
+    sources = qa_project(monkeypatch)
+    store = route.get_store()
+    real = store.submit
+
+    async def busy(raw, *, root, by, session_ref=None):
+        return S.StoreResult(S.BUSY, code="IN_DOUBT", detail={"written": "unknown"})
+
+    monkeypatch.setattr(store, "submit", busy)
+    assert start()["answer"]["notWritten"]["records"] == 3
+    monkeypatch.setattr(store, "submit", real)
+    sources.glossary[0]["name"] = "하윤이"
+    again = start()
+    assert again["answer"]["filled"] == 2 and again["answer"]["notWritten"]["unmatched"] == 1
+    assert again["answer"]["notWritten"]["records"] == 0 and again["outcome"] == "partial"
+    assert current(db.docs, by_name(db.docs)["하윤"])[0].history["head"]["decisions"] == 1
+
+
+def test_frr7_the_resolve_is_not_begun_without_the_time_it_may_take(on, monkeypatch):
+    db = on
+    qa_project(monkeypatch)
+    before = copy.deepcopy(db.docs)
+    clock = Clock()
+    real = first.preflight
+
+    def slow_preflight(*a, **k):
+        clock.at += first.RESOLVE_BY_S + 0.1  # the readings and the plan took this long
+        return real(*a, **k)
+
+    monkeypatch.setattr(first, "preflight", slow_preflight)
+    with pytest.raises(first.StartRefused) as refused:
+        run(first.start(route.get_store(), ROOT, PROJECT_ID, "owner:u1", clock=clock))
+    assert refused.value.code == first.BUSY and db.docs == before
+
+
+def test_frr7_a_reading_that_hangs_is_cut_and_nothing_is_written(on, monkeypatch):
+    """FRR-7: a reading is cut at ``READ_BY_S``, not only checked before it begins: the reading that hangs never ends."""
+    db = on
+    sources = qa_project(monkeypatch)
+    monkeypatch.setattr(first, "READ_BY_S", 0.05)
+    real, ended = sources.get_data, []
+
+    async def hangs(project_id):
+        await asyncio.sleep(1)
+        ended.append(project_id)
+        return await real(project_id)
+
+    monkeypatch.setattr(sources, "get_data", hangs)
+    before = copy.deepcopy(db.docs)
+    with pytest.raises(first.StartRefused) as refused:
+        run(first.start(route.get_store(), ROOT, PROJECT_ID, "owner:u1"))
+    assert refused.value.code == first.BUSY and db.docs == before and ended == []
+
+
+def test_frr7_after_a_resolve_that_took_the_budget_nothing_more_is_read_or_sent(on, monkeypatch, caplog):
+    db = on
+    qa_project(monkeypatch)
+    clock = Clock()
+    store = route.get_store()
+    real = store.submit_links
+    kinds = []
+
+    async def slow_resolve(body, *, root, by, session_ref=None):
+        kinds.append(body["kind"])
+        clock.at += first.START_BUDGET_S
+        return await real(body, root=root, by=by, session_ref=session_ref)
+
+    async def no_read(root):
+        pytest.fail("Step 3 was read past the budget")
+
+    monkeypatch.setattr(store, "submit_links", slow_resolve)
+    real_read = store.read_for_import
+    calls = []
+
+    async def counted(root):
+        calls.append(root)
+        if len(calls) > 2:  # the readings of the plan are the first two
+            return await no_read(root)
+        return await real_read(root)
+
+    monkeypatch.setattr(store, "read_for_import", counted)
+    result, summary = run(first.start(store, ROOT, PROJECT_ID, "owner:u1", clock=clock))
+    assert result.outcome == S.WRITTEN and kinds == ["resolve"]
+    assert f"{ROOT}: links to older sheets not written: cut None" in caplog.text
+    assert summary["notWritten"] == {**CLEAN, "records": 3, "links": 1}
+    assert len(record_keys(db.docs)) == 4
+
+
+# --- review PLR-2, PLR-3 ------------------------------------------------------------------------------------------------
+
+NECKLACE_OLD = {**NECKLACE_CARD, "rc3Aliases": ["I_NECKLACE_OLD"]}
+
+
+def _plans(monkeypatch, store, most=None):
+    """Every plan request and what the Store answered; with ``most``, the Store's limit of writes for plans only (the
+    resolve's commit is far larger)."""
+    real, seen, limit = store.submit_links, [], S.LINK_MOST_WRITES
+
+    async def spy(body, *, root, by, session_ref=None):
+        monkeypatch.setattr(S, "LINK_MOST_WRITES", most if most is not None and body["kind"] == S.PLAN else limit)
+        done = await real(body, root=root, by=by, session_ref=session_ref)
+        if body["kind"] == S.PLAN:
+            seen.append((body["requestId"], [link["recordKey"] for link in body["links"]], done.outcome, done.code))
+        return done
+
+    monkeypatch.setattr(store, "submit_links", spy)
+    return seen
+
+
+def test_plr2_a_plan_past_one_commit_is_sent_again_per_record_and_written(on, monkeypatch):
+    """The reviewer's TOO_MANY probe: the plan of two records takes more writes than the Store holds in one commit. It is
+    refused whole, then each record's links are sent alone (an ID of its own, from the reading) and written."""
+    db = on
+    qa_project(monkeypatch, cards=[HAYUN_CARD, NECKLACE_OLD])
+    store = route.get_store()
+    seen = _plans(monkeypatch, store, most=5)  # two links, two history entries, the guard, the request: 6
+    result = start()
+    whole = seen[0][0]
+    assert [(s[2], s[3]) for s in seen] == [(S.REFUSED, "TOO_MANY"), (S.WRITTEN, None), (S.WRITTEN, None)]
+    assert [s[0] for s in seen[1:]] == [f"{whole}_001", f"{whole}_002"] and [len(s[1]) for s in seen] == [2, 1, 1]
+    assert result["outcome"] == "written" and result["answer"]["notWritten"] == CLEAN and result["answer"]["linked"] == 2
+    names, ids = by_name(db.docs), links_of(db.docs).ids
+    assert (ids["C_HAYUN_OLD"], ids["I_NECKLACE_OLD"]) == (names["하윤"], names["목걸이"])
+
+
+def test_plr2_a_plan_refused_on_every_start_is_said_apart_and_never_try_again(on, monkeypatch, caplog):
+    db = on
+    qa_project(monkeypatch, cards=[HAYUN_CARD, NECKLACE_OLD])
+    store = route.get_store()
+    seen = _plans(monkeypatch, store, most=3)  # not even one record's links fit
+    result = start()
+    assert [(s[2], s[3]) for s in seen] == [(S.REFUSED, "TOO_MANY")] * 3
+    assert result["outcome"] == "partial" and result["answer"]["notWritten"] == {**CLEAN, "linksRefused": 2}
+    assert f"{ROOT}/{by_name(db.docs)['하윤']}: links to older sheets refused: TOO_MANY" in caplog.text
+    again = start()  # the same refusal: still said apart, never as something a retry does
+    assert again["answer"]["notWritten"] == {**CLEAN, "linksRefused": 2}
+
+
+def test_plr2_one_record_the_store_refuses_blocks_no_other(on, monkeypatch):
+    db = on
+    qa_project(monkeypatch, cards=[HAYUN_CARD, NECKLACE_OLD])
+    store = route.get_store()
+    real = store.submit_links
+
+    async def refuse_hayun(body, *, root, by, session_ref=None):
+        if body["kind"] == S.PLAN and any(e["id"] == "C_HAYUN_OLD" for link in body["links"] for e in link["ids"]):
+            return S.StoreResult(S.REFUSED, code="ID_CONFLICT")
+        return await real(body, root=root, by=by, session_ref=session_ref)
+
+    monkeypatch.setattr(store, "submit_links", refuse_hayun)
+    result = start()
+    assert result["answer"]["notWritten"] == {**CLEAN, "linksRefused": 1} and result["answer"]["linked"] == 1
+    ids = links_of(db.docs).ids
+    assert "C_HAYUN_OLD" not in ids and ids["I_NECKLACE_OLD"] == by_name(db.docs)["목걸이"]
+
+
+@pytest.mark.parametrize("busy", [S.StoreResult(S.BUSY, code="IN_DOUBT", detail={"written": "unknown"}), None])
+def test_plr2_a_record_busy_or_cut_when_sent_alone_is_the_next_starts(on, monkeypatch, busy):
+    qa_project(monkeypatch, cards=[HAYUN_CARD, NECKLACE_OLD])
+    store = route.get_store()
+    real = store.submit_links
+
+    async def whole_refused_then(body, *, root, by, session_ref=None):
+        if body["kind"] != S.PLAN:
+            return await real(body, root=root, by=by, session_ref=session_ref)
+        if len(body["links"]) == 2:
+            return S.StoreResult(S.REFUSED, code="TOO_MANY")
+        if busy is None:
+            await asyncio.sleep(1)  # cut by the budget
+        return busy
+
+    monkeypatch.setattr(store, "submit_links", whole_refused_then)
+    if busy is None:
+        monkeypatch.setattr(first, "START_BUDGET_S", 0.5)
+    _, summary = run(first.start(store, ROOT, PROJECT_ID, "owner:u1"))
+    assert (summary["notWritten"]["links"], summary["notWritten"]["linksRefused"], summary["linked"]) == (2, 0, 0)
+
+
+def test_plr3_the_resolves_place_questions_are_counted_and_said(on, monkeypatch):
+    """A place new to a later glossary has no answer here (M1V-D2a): the start says how many, apart, without "try again"."""
+    db = on
+    plain = {**HAYUN_CARD, "rc3Aliases": []}
+    places = [*copy.deepcopy(qa.RUN_1), {"name": "하윤의 집 부엌", "type": "LOCATION", "variants": [{"id": "L_KITCHEN"}]}]
+    sources = qa_project(monkeypatch, glossary=places, cards=[plain, NECKLACE_CARD])
+    assert start()["answer"]["notWritten"] == CLEAN  # the first glossary's place is new: it gets its key
+    sources.glossary = [*places, {"name": "시장", "type": "LOCATION", "variants": [{"id": "L_MARKET"}]}]
+    again = start()
+    assert again["outcome"] == "partial" and again["answer"]["notWritten"] == {**CLEAN, "places": 1}
+    assert "L_MARKET" not in links_of(db.docs).ids and "L_KITCHEN" in links_of(db.docs).ids

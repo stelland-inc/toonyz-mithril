@@ -28,9 +28,20 @@ import type {
   Step3PageRecord,
   Step3Question,
   Step3Record,
+  Step3StartResult,
   Step3State,
   Step3Text,
 } from './step3RecordsApi';
+
+const NOTHING_LEFT: Step3StartResult['answer']['notWritten'] = {
+  records: 0,
+  links: 0,
+  linksRefused: 0,
+  questions: 0,
+  places: 0,
+  otherKind: 0,
+  unmatched: 0,
+};
 
 export interface FakeApproval {
   recordKey: string;
@@ -130,7 +141,7 @@ export class FakeStep3Store {
   startRefusal: { status: number; code: string } | null = null;
   /** FRR-5: what the list says of the start (`available.start`); FRR-2: what the next start leaves not written. */
   startAllowed = true;
-  startLeaves: { records: number; linkIds: number; questions: number } = { records: 0, linkIds: 0, questions: 0 };
+  startLeaves: Step3StartResult['answer']['notWritten'] = { ...NOTHING_LEFT };
   private done = new Map<string, unknown>();
 
   constructor(readonly owner = 'u1') {}
@@ -326,12 +337,14 @@ export class FakeStep3Store {
     const made = this.toStart.records.filter((r) => !this.records.has(r.recordKey));
     made.forEach((r) => this.add(r));
     if (made.length > 0) this.questions = clone(this.toStart.questions);
-    const notWritten = { ...this.startLeaves };
-    this.startLeaves = { records: 0, linkIds: 0, questions: 0 };
-    const partial = Object.values(notWritten).some((n) => n > 0);
+    // PLR-5: a test may leave the counts out (a server of another version); the page reads that as none
+    const notWritten = this.startLeaves === undefined ? undefined : { ...this.startLeaves };
+    this.startLeaves = { ...NOTHING_LEFT };
+    const partial = Object.values(notWritten ?? {}).some((n) => (n as number) > 0);
+    const counts = notWritten ? { notWritten } : {};
     return {
       outcome: partial ? 'partial' : made.length > 0 ? 'written' : 'nothing_new',
-      answer: { made: made.length, attached: 0, questions: this.questions.length, filled: 0, notWritten },
+      answer: { made: made.length, attached: 0, linked: 0, questions: this.questions.length, filled: 0, ...counts },
     };
   }
 
