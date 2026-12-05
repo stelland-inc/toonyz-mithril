@@ -148,3 +148,27 @@ async def test_people_of_never_changes_the_records():
     found = rs.people_of(out)
     found["C_X"] = "chr_x"
     assert out == kept
+
+
+@pytest.mark.parametrize("stored", [None, PEOPLE])
+def test_the_m27_evaluation_script_evaluates_the_first_reply_with_the_stored_map(monkeypatch, stored):
+    """F2R-3: ``rc3_e1d_evaluation._m27_first_brief`` re-evaluates a first reply "exactly as stage_scenes evaluated it",
+    so it passes the record's ``statePeople`` as staging and replay do, and no keyword without one."""
+    from types import SimpleNamespace
+
+    from app.core import rc3_state_v2 as v2
+    from scripts import rc3_e1d_evaluation as ev
+
+    seen = []
+
+    def fake(scene, inherited, **kw):
+        seen.append(kw)
+        return {"violations": [], "findings": []}
+
+    monkeypatch.setattr(v2, "evaluate_scene", fake)
+    record = {"stateFacts": None, **({"statePeople": dict(stored)} if stored else {})}
+    run = SimpleNamespace(release=lambda sid: "positions", records={"S03": record}, geo={"S03": None},
+                          scenes={"S03": {"beats": []}}, inherited=lambda sid: None, reader=lambda sid: {})
+    assert ev._m27_first_brief(run, "S03", {"scene": {}}) == ([], [])
+    [kw] = seen
+    assert kw.get("people") == stored if stored else "people" not in kw
