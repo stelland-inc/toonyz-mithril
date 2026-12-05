@@ -210,3 +210,43 @@ async def test_a_map_that_cannot_be_made_stages_as_today(env, monkeypatch, stage
 
 def test_v4_staging_has_no_map_by_default():
     assert rc3_staging.V4Staging().people is None
+
+
+# --- F2R-7: a verified repair is evaluated with the map too ------------------------------------------------------------
+
+
+def reply_s03_unmapped():
+    """S03 as ``reply_s03``, plus one unrelated integrity finding a repair can fix: a move to a zone the room lacks."""
+    bad = reply_s03()
+    bad["scene"]["shots"][0]["events"].append(ev("move", VISITOR, to="z_nowhere", refs=["P0020"]))
+    return bad
+
+
+async def stage_with_repair(**v4):
+    pairs = [(S02, reply_s02()), (S03, reply_s03_unmapped())]
+    direction = {"shots": [{**x, "scene_id": sc["scene_id"]} for sc, g in pairs for x in sg._scene(g)["shots"]]}
+    calls = Calls({"S02": [reply_s02()], "S03": [reply_s03_unmapped(), reply_s03()]})
+    out = await rc3_staging.stage_scenes(
+        script={"scenes": [S02, S03]}, direction=direction, assets=[], paragraphs=[], call_pass=calls, with_time=True,
+        v4=rc3_staging.V4Staging(rooms=ROOMS, **v4))
+    return out, calls
+
+
+@pytest.mark.asyncio
+async def test_with_the_map_a_repair_for_another_reason_is_evaluated_with_it_and_replays():
+    out, calls = await stage_with_repair(people=dict(PEOPLE))
+    assert [m[:2] for m in calls.made] == [("S02", 1), ("S03", 1), ("S03", 2)]
+    assert {v["code"] for v in calls.made[2][2]} == {"ZONE_UNMAPPED"}  # the repair was for the unmapped move only
+    s03 = out["S03"]
+    assert s03["stateValidation"]["repairs"]["model"] == {"attempted": True, "accepted": True, "rejectedFor": None}
+    assert not [v for v in s03["violations"] if v["code"] == "PHYSICAL_WITHOUT_EVIDENCE"]
+    assert s03["stateValidation"]["status"] == "accepted"
+    assert [p["text"] for p in s03["stateValidation"]["effectiveExit"]["characters"][B]["conditions"]] == [BANDAGES]
+    chain = rs.state_chain({"scenes": [S02, S03]}, out)
+    assert rs.self_check(out, chain, rs.script_beats({"scenes": [S02, S03]})) == []
+
+
+@pytest.mark.asyncio
+async def test_without_the_map_the_same_repair_leaves_the_injury_without_evidence():
+    out, calls = await stage_with_repair()
+    assert {v["code"] for v in calls.made[2][2]} == {"PHYSICAL_WITHOUT_EVIDENCE", "ZONE_UNMAPPED"}
