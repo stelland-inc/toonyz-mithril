@@ -12,12 +12,15 @@ suggestion, approves a version, and answers the questions the resolver raises. W
 - ``POST /rc3-step3-records/answer``: the owner's answer to a question the resolver raised, carried out by
   ``Rc3Step3Store.submit_links`` (Store Phase 3, A-06) against the run the server makes from the project's own glossary
   (``rc3_step3_resolver.entries``), never a run from the page;
+- ``POST /rc3-step3-records/start`` (first records, M1V-D1, CD-79): the project's first records, made from what it
+  already has by M1-5's plan and written by the Store (``rc3_step3_first_records``: one ``resolve`` of the glossary's
+  run in ``script:import``'s name, then the plan's sheets and age suggestions). Not a decision: no session reference;
 - ``GET  /rc3-step3-records/cast`` (S3-207, G-03): which records share which scenes of the script of one run, for the cast
   side by side. Read through the K-3 package's entry point (``rc3_step3_package.build_for_episode``), the one gated
   reader of the episode's links, with the run's script as the server stores it and no paragraphs; only each scene's
   record keys and the states its IDs stand for are answered. Read only: the page compares the looks itself.
 
-Both are decisions: each records the reference of the session it was made in (AR-b), which reaches this module only
+Approve and answer are decisions: each records the reference of the session it was made in (AR-b), which reaches this module only
 through SP-1 (``app.api.rc3_session_ref``, CD-34): the proxy's internal header, read only beside the internal secret and
 turned at once into its reference. Without one (no key configured, a caller that is not the proxy) the decision is
 refused with ``session_ref`` before the Store is called, and the Store refuses it too (``SESSION_REF``). Until SP-1 they
@@ -58,6 +61,7 @@ from app.core import rc3_step3_access as access
 from app.core import rc3_step3_package
 from app.core import rc3_step3_resolver as resolver
 from app.core import rc3_step3_versions as versions
+from app.services import rc3_step3_first_records as first_records
 from app.services import rc3_step3_store as store_module
 
 logger = logging.getLogger(__name__)
@@ -224,9 +228,23 @@ async def list_records(project_id: str, user: AuthenticatedUser) -> dict:
         made = page_record(key, await read_for_page(root, key))
         if made is not None:
             shown.append(made)
-    # Questions are the resolver's, kept with the episode's links and answer log (Store Phase 3). Until then none is
-    # stored, so none is listed.
-    return {"records": shown, "more": more, "questions": [], "available": available()}
+    return {"records": shown, "more": more, "questions": await open_questions(root, project_id), "available": available()}
+
+
+async def open_questions(root: str, project_id: str) -> list[dict[str, Any]]:
+    """The resolver's open questions (first records, CD-79): the glossary's run as the server makes it
+    (``project_run``, the very run ``/answer`` resolves again) read against the episode's links and answer log (Store
+    Phase 3), each in M1-4's own shape, which the page and ``/answer`` take. Read only. A read the Store refuses for the
+    project's scope, or an episode it cannot read, lists no question (logged): the records listing answers as before."""
+    try:
+        report = await get_store().questions(root, await project_run(project_id))
+    except ValueError as err:
+        code = getattr(err, "code", None)
+        if not isinstance(code, str):
+            raise
+        logger.info("[STEP3-RECORDS] %s: no questions listed: %s", root, code)
+        return []
+    return report["questions"]
 
 
 @router.get("/record")
@@ -418,3 +436,48 @@ async def answer_question(body: Step3AnswerRequest, user: AuthenticatedUser, ses
                "run": await project_run(body.project_id), "questionIds": list(body.question_ids),
                "reply": store_reply(body.reply)}
     return answered(await get_store().submit_links(request, root=root, by=by, session_ref=decided_in))
+
+
+# --- the first records (finding M1V-D1, CD-79) -------------------------------------------------------------------------
+
+
+class Step3StartRequest(BaseModel):
+    project_id: str
+
+
+# The Store's scope refusals the page words, as the route's codes (anything else of the Store's planner is not importable).
+_SCOPE_CODES = frozenset({"SERIES_GATE_CLOSED", "NO_PROJECT", "SERIES_ID", "SCOPE_MOVED", "PIN_STORED"})
+
+
+@router.post("/start")
+async def start_records(body: Step3StartRequest, user: AuthenticatedUser) -> dict:
+    """The project's first records, made from what it already has (``rc3_step3_first_records``). Access as for a change
+    (switch, opt-in, owner, writers list), and the Store's approver allowlist, which a change of the person's own must
+    meet too. No session reference: nothing is decided (every fact is a suggestion; the Store asks a reference only of
+    approve, discard, confirm and an answer). What is written is written by ``script:import`` (M1-5); the person who
+    started it is logged."""
+    root = await _allowed(body.project_id, user, write=True)
+    person = writer(user)
+    store = get_store()
+    if store.refuses(person):
+        raise _refused("not_approver", "Only the people the server lists can make records", status.HTTP_403_FORBIDDEN)
+    logger.info("[STEP3-START] %s started by %s", root, person)
+    try:
+        result, summary = await first_records.start(store, root, body.project_id)
+    except first_records.StartRefused as err:
+        logger.warning("[STEP3-START] %s: nothing written: %s", root, err)
+        if err.code == first_records.BUSY:
+            raise _refused("busy", "The project changed while it was read; try again",
+                           status.HTTP_503_SERVICE_UNAVAILABLE) from err
+        raise _refused(err.code, "These records cannot be made from this project's data") from err
+    except ValueError as err:
+        code = getattr(err, "code", None)
+        if not isinstance(code, str):
+            raise
+        if code not in _SCOPE_CODES:
+            logger.error("[STEP3-START] %s: the Store refused reading the episode: %s", root, code)
+            raise _refused("not_importable", "These records cannot be made from this project's data") from err
+        raise _refused(code.lower(), "Records cannot be made for this project here") from err
+    done = answered(result)
+    made = summary["made"] + summary["attached"] + summary["filled"]
+    return {"outcome": "written" if made else "nothing_new", "answer": summary, "stored": done["outcome"]}

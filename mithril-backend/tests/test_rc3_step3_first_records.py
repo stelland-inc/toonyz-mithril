@@ -1,0 +1,643 @@
+"""First records (finding M1V-D1, coordinator decision CD-79): ``POST /rc3-step3-records/start`` and the questions of
+``GET /rc3-step3-records`` (``app/api/routes/rc3_step3_records.py``, ``app/services/rc3_step3_first_records.py``).
+
+Run on the real M1 Store (``Rc3Step3Store``) over the Store tests' in-memory Firestore client, through the route's own
+access checks. The project's own data (glossary, cards, identity records) comes from a fake of the Firestore services that
+has read methods only, so a write to it cannot happen unnoticed (A7). The cast is QA-S1's hand-written one (P6).
+Simultaneous starts against a real Firestore are in ``test_rc3_step3_first_records_emulator.py``.
+"""
+
+from __future__ import annotations
+
+import ast
+import asyncio
+import copy
+import inspect
+import json
+import re
+
+import pytest
+from fastapi import HTTPException
+
+from app.api.routes import rc3_step3_records as route
+from app.config import get_settings
+from app.core import rc3_step3_facts as facts
+from app.core import rc3_step3_import as imp
+from app.core import rc3_step3_link_plan as L
+from app.core import rc3_step3_resolver as resolver
+from app.core import rc3_step3_scope as SC
+from app.core import rc3_step3_store_plan as P
+from app.core import rc3_step3_versions as versions
+from app.services import rc3_step3_first_records as first
+from app.services import rc3_step3_store as S
+from tests.fixtures.rc3_step3_links import qa_s1_runs as qa
+from tests.test_rc3_step3_records_routes import (  # noqa: F401 - ``on`` and ``decides`` are fixtures used by name
+    ADMIN,
+    OWNER_USER,
+    PROJECT_ID,
+    STRANGER,
+    answer_body,
+    decides,
+    on,
+    proxied,
+    status_of,
+)
+from tests.test_rc3_step3_store import run
+from tests.test_rc3_step3_store_plan import OWNER_ID
+
+ROOT = f"projects/{PROJECT_ID}"
+STEP3 = ("rc3Characters", "rc3Items", "rc3Links", "rc3LinkGuard", "rc3LinkHistory", "rc3LinkRequests", "rc3Step3")
+HAYUN_CARD = {"id": "card_hayun", "category": "character", "name": "C_HAYUN", "rc3Aliases": ["C_HAYUN_OLD"],
+              "designSheetImageRef": "s3://sheets/hayun.png"}
+NECKLACE_CARD = {"id": "card_necklace", "category": "object", "name": "I_NECKLACE",
+                 "designSheetImageRef": "s3://sheets/necklace.png"}
+MIRA_AGE = {"C_MIRA": {"ageNote": "40대 중반"}}
+
+
+class Sources:
+    """The project's own data as the Firestore services read it: the glossary (``IdConverterService.get_data``), the cards
+    and the identity records (``Rc3RunService``). Read methods only: any other use fails. ``reads`` says what was read."""
+
+    def __init__(self, glossary=None, previous=None, cards=(), identity=None):
+        self.glossary, self.previous = copy.deepcopy(glossary), copy.deepcopy(previous)
+        self.cards, self.identity = copy.deepcopy(list(cards)), copy.deepcopy(identity or {})
+        self.reads: list[str] = []
+
+    def snapshot(self):
+        return copy.deepcopy((self.glossary, self.previous, self.cards, self.identity))
+
+    async def get_data(self, project_id):
+        self.reads.append("glossary")
+        if self.glossary is None and self.previous is None:
+            return None
+        return {"glossary": copy.deepcopy(self.glossary), "glossaryPrevious": copy.deepcopy(self.previous)}
+
+    async def list_character_props(self, project_id):
+        self.reads.append("cards")
+        return [copy.deepcopy(c) for c in self.cards if c.get("category") == "character"]
+
+    async def list_object_props(self, project_id):
+        self.reads.append("cards")
+        return [copy.deepcopy(c) for c in self.cards if c.get("category") == "object"]
+
+    async def list_identity_records(self, project_id):
+        self.reads.append("identity")
+        return copy.deepcopy(self.identity)
+
+
+def given(monkeypatch, sources):
+    from app.services import firestore
+
+    monkeypatch.setattr(firestore, "get_id_converter_service", lambda: sources)
+    monkeypatch.setattr(firestore, "get_rc3_run_service", lambda: sources)
+    return sources
+
+
+def qa_project(monkeypatch, glossary=qa.RUN_1, **more):
+    """QA-S1's first run as the glossary, 하윤's drawn card (which also links an older ID), the necklace's card, and an age
+    note for 미라."""
+    return given(monkeypatch, Sources(glossary, cards=more.pop("cards", [HAYUN_CARD, NECKLACE_CARD]),
+                                      identity=more.pop("identity", MIRA_AGE), **more))
+
+
+def start(user=OWNER_USER, project=PROJECT_ID):
+    return run(route.start_records(route.Step3StartRequest(project_id=project), user))
+
+
+def record_keys(docs):
+    return sorted(p.rsplit("/", 1)[1] for p in docs if p.count("/") == 3 and p.split("/")[2] in ("rc3Characters", "rc3Items"))
+
+
+def current(docs, key):
+    store = route.get_store()
+    read = run(store.read_record(ROOT, key, replay=True))
+    assert (read.stored_errors, read.seal_errors, read.history_errors) == ([], [], []), key
+    return read, versions.current(read.history)
+
+
+def by_name(docs):
+    return {current(docs, key)[1]["names"]["display"]["ko"]: key for key in record_keys(docs)}
+
+
+def links_of(docs):
+    found = [(p.rsplit("/", 1)[1], d) for p, d in docs.items() if p.startswith(f"{ROOT}/rc3Links/")]
+    return L.episode_of(ROOT, found, docs.get(L.guard_path(ROOT)))
+
+
+def plan_now(sources, docs):
+    """M1-5's plan of the project as it stands, read as the start reads it."""
+    inputs = run(first.read_inputs(route.get_store(), ROOT, PROJECT_ID))
+    return first.plan_of(PROJECT_ID, inputs), inputs
+
+
+# --- the start ---------------------------------------------------------------------------------------------------------
+
+
+def test_the_start_makes_the_glossarys_records_with_their_links(on, monkeypatch):
+    db = on
+    qa_project(monkeypatch)
+    result = start()
+    assert result["outcome"] == "written" and result["stored"] == "written"
+    assert result["answer"] == {"made": 4, "attached": 0, "questions": 0, "filled": 3,
+                                "notWritten": {"linkIds": 1, "questions": 0, "records": 0}}
+    names = by_name(db.docs)
+    assert sorted(names) == ["도겸", "목걸이", "미라", "하윤"]
+    episode = links_of(db.docs)
+    assert episode.ids == {"C_HAYUN": names["하윤"], "C_MIRA": names["미라"], "C_DOGYEOM": names["도겸"],
+                           "I_NECKLACE": names["목걸이"]}
+    assert all(e["by"] == first.IMPORTER for link in episode.links.values() for e in link["ids"])
+    assert SC.pin_path(PROJECT_ID) in db.docs
+
+
+def test_a_started_record_is_what_the_import_plan_says(on, monkeypatch):
+    """The end state of every record the plan made is M1-5's: its create content (sheets included), with its age
+    suggestion; only the way there differs (the sheet comes by a ``sheet`` operation after the resolve's create)."""
+    db = on
+    sources = qa_project(monkeypatch)
+    plan, _ = plan_now(sources, db.docs)
+    start()
+    assert sorted(r["recordKey"] for r in plan["requests"] if r["kind"] == "create") == record_keys(db.docs)
+    suggested = {r["recordKey"]: r["ops"] for r in plan["requests"] if r["kind"] == "change"}
+    for key in record_keys(db.docs):
+        _, content = current(db.docs, key)
+        expected = copy.deepcopy(next(r["content"] for r in plan["requests"] if r["kind"] == "create" and r["recordKey"] == key))
+        for op in suggested.get(key, []):
+            state = op["where"].split(".")[1]
+            fact = next(s for s in content["states"] if s["stateKey"] == state)["appearance"]["apparentAge"]
+            assert (fact["origin"], fact["by"], fact["text"]) == (facts.SUGGESTED, first.IMPORTER, op["text"])
+            next(s for s in expected["states"] if s["stateKey"] == state)["appearance"]["apparentAge"] = fact
+        assert content == expected, key
+    names = by_name(db.docs)
+    assert current(db.docs, names["하윤"])[1]["states"][0]["sheet"] == {"cardId": "card_hayun"}
+    assert current(db.docs, names["목걸이"])[1]["sheet"] == {"cardId": "card_necklace"}
+
+
+def test_every_imported_fact_stays_a_suggestion_and_nothing_is_approved(on, monkeypatch):
+    db = on
+    qa_project(monkeypatch)
+    start()
+    for key in record_keys(db.docs):
+        read, content = current(db.docs, key)
+        head = read.history["head"]
+        assert head["approvedVersion"] is None and head["pendingVersion"] == 1 and versions.waiting(read.history)
+        for where, fact in versions.facts_of(content).items():
+            assert fact["origin"] in (facts.SUGGESTED, facts.UNKNOWN), where
+            if fact["origin"] == facts.SUGGESTED:
+                assert fact["by"] == first.IMPORTER
+        kinds = {d["kind"] for d in read.history["decisions"]}
+        assert kinds <= {versions.CREATE, versions.PROPOSE, versions.EDIT}, kinds  # never approve or discard
+        assert all(d["by"] == first.IMPORTER for d in read.history["decisions"])
+
+
+def test_nothing_outside_step3_is_written_and_the_projects_data_is_only_read(on, monkeypatch):
+    """A7: the glossary, the cards and the identity records are read, never written; every document that was there
+    before is as it was; what is new is Step 3's own."""
+    db = on
+    sources = qa_project(monkeypatch)
+    db.docs[f"{ROOT}/idConverter/data"] = {"glossary": copy.deepcopy(qa.RUN_1)}
+    db.docs[f"{ROOT}/propDesigner/settings/props/card_hayun"] = copy.deepcopy(HAYUN_CARD)
+    db.docs[f"{ROOT}/rc3Identity/C_MIRA"] = copy.deepcopy(MIRA_AGE["C_MIRA"])
+    before, data_before = copy.deepcopy(db.docs), sources.snapshot()
+    start()
+    assert sources.snapshot() == data_before
+    assert {path: db.docs[path] for path in before} == before
+    new = set(db.docs) - set(before)
+    assert new and all(p.split("/")[2] in STEP3 for p in new), sorted(p for p in new if p.split("/")[2] not in STEP3)
+
+
+def test_a_second_start_plans_nothing_new_and_writes_nothing(on, monkeypatch):
+    db = on
+    sources = qa_project(monkeypatch)
+    start()
+    plan, _ = plan_now(sources, db.docs)
+    assert plan["requests"] == []
+    before = copy.deepcopy(db.docs)
+    again = start()
+    assert again["outcome"] == "nothing_new" and again["answer"]["made"] == again["answer"]["filled"] == 0
+    assert db.docs == before
+
+
+def test_the_same_start_sent_twice_at_once_makes_one_set_of_records(on, monkeypatch):
+    db = on
+    qa_project(monkeypatch)
+
+    async def both():
+        call = route.Step3StartRequest(project_id=PROJECT_ID)
+        return await asyncio.gather(route.start_records(call, OWNER_USER), route.start_records(call, OWNER_USER))
+
+    results = run(both())
+    assert len(record_keys(db.docs)) == 4
+    assert sorted(r["stored"] for r in results) in (["repeat", "written"], ["written", "written"])
+    for key in record_keys(db.docs):
+        read, _ = current(db.docs, key)
+        assert read.history["head"]["decisions"] in (1, 2)  # created, then at most one change of sheets and suggestions
+    assert len(links_of(db.docs).ids) == 4
+
+
+def test_a_glossary_with_nothing_to_make_writes_nothing(on, monkeypatch):
+    db = on
+    given(monkeypatch, Sources(None))
+    before = copy.deepcopy(db.docs)
+    result = start()
+    assert result["outcome"] == "nothing_new" and db.docs == before
+
+
+# --- access ----------------------------------------------------------------------------------------------------------
+
+
+def _untouched(db, sources, monkeypatch):
+    """Nothing of the project's data or of Step 3 may be read, and nothing written."""
+    before = copy.deepcopy(db.docs)
+    monkeypatch.setattr(first, "read_inputs", lambda *a: pytest.fail("the project was read"))
+    return lambda: db.docs == before and sources.reads == []
+
+
+@pytest.mark.parametrize("which", ["rc3_step3_foundation_enabled", "rc3_step3_records_enabled"])
+def test_the_start_is_not_found_while_a_switch_is_off(on, monkeypatch, which):
+    sources = qa_project(monkeypatch)
+    unchanged = _untouched(on, sources, monkeypatch)
+    monkeypatch.setattr(get_settings(), which, False)
+    assert status_of(route.start_records(route.Step3StartRequest(project_id=PROJECT_ID), OWNER_USER)) == (
+        404, "step3_records_disabled")
+    assert unchanged()
+
+
+@pytest.mark.parametrize(("who", "project", "expected"), [
+    ("owner", "elsewhere", (403, "forbidden")),  # not on the opt-in list
+    ("owner", "IvPqLgt2BOLTYtxQHMAu", (403, "forbidden")),  # the frozen evidence project, even when listed
+    ("stranger", PROJECT_ID, (403, "forbidden")),
+    ("admin", PROJECT_ID, (403, "forbidden")),  # an admin is not the owner
+])
+def test_the_start_is_refused_before_anything_is_read(on, monkeypatch, who, project, expected):
+    sources = qa_project(monkeypatch)
+    monkeypatch.setattr(get_settings(), "rc3_step3_records_projects_csv", f"{PROJECT_ID}, IvPqLgt2BOLTYtxQHMAu")
+    unchanged = _untouched(on, sources, monkeypatch)
+    user = {"owner": OWNER_USER, "stranger": STRANGER, "admin": ADMIN}[who]
+    assert status_of(route.start_records(route.Step3StartRequest(project_id=project), user)) == expected
+    assert unchanged()
+
+
+def test_the_owner_not_on_the_writers_list_starts_nothing(on, monkeypatch):
+    sources = qa_project(monkeypatch)
+    unchanged = _untouched(on, sources, monkeypatch)
+    monkeypatch.setattr(get_settings(), "rc3_step3_records_writers_csv", ADMIN.uid)
+    assert status_of(route.start_records(route.Step3StartRequest(project_id=PROJECT_ID), OWNER_USER)) == (
+        403, "not_a_writer")
+    assert unchanged()
+
+
+def test_a_writer_the_stores_approver_list_does_not_name_starts_nothing(on, monkeypatch):
+    """The same bar as a change of the person's own: the Store refuses a person not on its approver allowlist."""
+    sources = qa_project(monkeypatch)
+    monkeypatch.setattr(route, "_store", S.Rc3Step3Store(route._client, approvers=("someone_else",)))
+    unchanged = _untouched(on, sources, monkeypatch)
+    assert status_of(route.start_records(route.Step3StartRequest(project_id=PROJECT_ID), OWNER_USER)) == (
+        403, "not_approver")
+    assert unchanged()
+
+
+def test_who_writes_is_the_importer_set_by_the_server_and_the_root_the_checked_project(on, monkeypatch):
+    qa_project(monkeypatch)
+    store = route.get_store()
+    seen = []
+    real_links, real_submit = store.submit_links, store.submit
+
+    async def links_spy(body, *, root, by, session_ref=None):
+        seen.append(("links", root, by, session_ref))
+        return await real_links(body, root=root, by=by, session_ref=session_ref)
+
+    async def submit_spy(raw, *, root, by, session_ref=None):
+        seen.append(("submit", root, by, session_ref))
+        return await real_submit(raw, root=root, by=by, session_ref=session_ref)
+
+    monkeypatch.setattr(store, "submit_links", links_spy)
+    monkeypatch.setattr(store, "submit", submit_spy)
+    start()
+    assert seen and {(root, by, ref) for _, root, by, ref in seen} == {(ROOT, "script:import", None)}
+    assert [kind for kind, *_ in seen] == ["links", "submit", "submit", "submit"]  # the resolve first, then the changes
+
+
+def test_the_start_needs_no_session_reference_because_it_decides_nothing(on, monkeypatch):
+    """The Store asks a session reference only of approve, discard, confirm and an answer. The start's route takes none,
+    and it writes with none."""
+    assert "session_ref" not in inspect.signature(route.start_records).parameters
+    qa_project(monkeypatch)
+    assert start()["stored"] == "written"
+
+
+def test_a_project_in_a_series_is_refused_plainly_and_nothing_is_written(on, monkeypatch):
+    db = on
+    sources = qa_project(monkeypatch)
+    db.docs[SC.project_root(PROJECT_ID)] = {"seriesId": "series1"}
+    before = copy.deepcopy(db.docs)
+    assert status_of(route.start_records(route.Step3StartRequest(project_id=PROJECT_ID), OWNER_USER)) == (
+        409, "series_gate_closed")
+    assert db.docs == before and sources.reads == []  # the Store's scope is asked before the project's own data
+    assert SC.SERIES_GATE_OPEN is False
+
+
+# --- preflight, staleness, refusals ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("make", ["long_name", "long_age_note"])
+def test_a_plan_the_store_would_refuse_in_any_part_writes_nothing_at_all(on, monkeypatch, make):
+    """C1: a name past the Store's limit refuses the resolve's create; an age note past the fact limit refuses only a
+    follow-up change. Either way the whole start is refused before the first write: no record, no link, no pin."""
+    db = on
+    glossary = copy.deepcopy(qa.RUN_1)
+    identity = copy.deepcopy(MIRA_AGE)
+    if make == "long_name":
+        glossary[2]["name"] = "도" * 201
+    else:
+        identity["C_MIRA"]["ageNote"] = "중" * 1001
+    qa_project(monkeypatch, glossary=glossary, identity=identity)
+    before = copy.deepcopy(db.docs)
+    assert status_of(route.start_records(route.Step3StartRequest(project_id=PROJECT_ID), OWNER_USER)) == (
+        409, "not_importable")
+    assert db.docs == before
+
+
+def test_inputs_that_keep_moving_are_answered_busy_and_nothing_is_written(on, monkeypatch):
+    db = on
+    sources = qa_project(monkeypatch)
+    names = iter(f"하윤{n}" for n in range(10))
+    real = sources.get_data
+
+    async def moving(project_id):
+        sources.glossary[0]["name"] = next(names)
+        return await real(project_id)
+
+    monkeypatch.setattr(sources, "get_data", moving)
+    before = copy.deepcopy(db.docs)
+    assert status_of(route.start_records(route.Step3StartRequest(project_id=PROJECT_ID), OWNER_USER)) == (503, "busy")
+    assert db.docs == before and sources.reads.count("glossary") == first.READINGS
+
+
+def test_inputs_that_moved_once_are_read_again_and_the_start_goes_on(on, monkeypatch):
+    sources = qa_project(monkeypatch)
+    real, calls = sources.get_data, []
+
+    async def once(project_id):
+        calls.append(project_id)
+        if len(calls) == 1:
+            sources.glossary[0]["name"] = "하윤"  # the first reading is of the glossary before a save landed
+            out = await real(project_id)
+            out["glossary"][0]["name"] = "하 윤"
+            return out
+        return await real(project_id)
+
+    monkeypatch.setattr(sources, "get_data", once)
+    assert start()["answer"]["made"] == 4 and len(calls) == 3
+
+
+def test_a_refused_import_plan_is_not_importable_and_nothing_is_written(on, monkeypatch):
+    db = on
+    qa_project(monkeypatch)
+
+    def refused(*a, **k):
+        raise imp.ImportRefused("KNOWN", "a link names a series record")
+
+    monkeypatch.setattr(imp, "plan", refused)
+    before = copy.deepcopy(db.docs)
+    assert status_of(route.start_records(route.Step3StartRequest(project_id=PROJECT_ID), OWNER_USER)) == (
+        409, "not_importable")
+    assert db.docs == before
+
+
+@pytest.mark.parametrize(("result", "expected"), [
+    (S.StoreResult(S.REFUSED, code="ID_CONFLICT"), (409, "id_conflict")),
+    (S.StoreResult(S.REFUSED, code="STORE_WRITES", defect=True), (500, "defect")),
+    (S.StoreResult(S.BUSY, code="COLLIDED"), (503, "busy")),
+])
+def test_a_resolve_the_store_did_not_carry_out_is_worded_and_nothing_follows(on, monkeypatch, result, expected):
+    qa_project(monkeypatch)
+    store = route.get_store()
+
+    async def refusing(body, *, root, by, session_ref=None):
+        return result
+
+    monkeypatch.setattr(store, "submit_links", refusing)
+    monkeypatch.setattr(store, "submit", lambda *a, **k: pytest.fail("a change after a resolve that did not land"))
+    assert status_of(route.start_records(route.Step3StartRequest(project_id=PROJECT_ID), OWNER_USER)) == expected
+
+
+def test_an_unknown_error_of_the_store_is_not_hidden(on, monkeypatch):
+    qa_project(monkeypatch)
+
+    async def broken(root):
+        raise RuntimeError("not a refusal")
+
+    monkeypatch.setattr(route.get_store(), "read_for_import", broken)
+    with pytest.raises(RuntimeError):
+        start()
+
+
+def test_a_planner_refusal_of_the_episode_read_is_not_importable(on, monkeypatch):
+    qa_project(monkeypatch)
+
+    async def unreadable(root):
+        raise P.PlanError("HISTORY", "a linked record's history cannot be read")
+
+    monkeypatch.setattr(route.get_store(), "read_for_import", unreadable)
+    assert status_of(route.start_records(route.Step3StartRequest(project_id=PROJECT_ID), OWNER_USER)) == (
+        409, "not_importable")
+
+
+def test_a_record_that_is_not_as_the_plan_expects_gets_no_sheets_or_suggestions(on, monkeypatch):
+    db = on
+    qa_project(monkeypatch)
+    store = route.get_store()
+    real = store.read_record
+
+    async def other(root, key, *, replay=False):
+        read = await real(root, key, replay=replay)
+        history = copy.deepcopy(read.history)
+        history["versions"][0]["content"]["names"]["display"] = {"ko": "다른 이름"}
+        return S.RecordRead(read.exists, history, read.newer_rules, read.stored_errors, read.seal_errors,
+                            read.history_errors)
+
+    monkeypatch.setattr(store, "read_record", other)
+    result = start()
+    assert result["answer"]["filled"] == 0 and result["answer"]["notWritten"]["records"] == 3
+    for key in record_keys(db.docs):
+        assert run(real(ROOT, key)).history["head"]["decisions"] == 1
+
+
+def test_a_change_the_store_refuses_is_counted_and_the_rest_goes_on(on, monkeypatch):
+    qa_project(monkeypatch)
+    store = route.get_store()
+
+    async def refusing(raw, *, root, by, session_ref=None):
+        return S.StoreResult(S.REFUSED, code="STALE")
+
+    monkeypatch.setattr(store, "submit", refusing)
+    result = start()
+    assert result["answer"]["made"] == 4 and result["answer"]["filled"] == 0
+    assert result["answer"]["notWritten"]["records"] == 3
+
+
+# --- why the resolve makes the records ------------------------------------------------------------------------------
+
+
+def test_creates_then_a_resolve_would_make_every_person_twice(on, monkeypatch):
+    """The probe behind the design (01-design §1): the plan's creates sent first leave records with no link, and the
+    resolve, which knows records only by their links, makes each one again under the next key. So the start does not."""
+    db = on
+    sources = qa_project(monkeypatch)
+    plan, _ = plan_now(sources, db.docs)
+    store = route.get_store()
+    for n, request in enumerate(r for r in plan["requests"] if r["kind"] == "create"):
+        body = {**request, "requestId": f"probe_{n:04d}"}
+        assert run(store.submit(first.raw(body), root=ROOT, by=first.IMPORTER)).outcome == S.WRITTEN
+    body = {"requestId": "probe_resolve", "kind": "resolve", "reason": "probe", "run": resolver.entries(qa.RUN_1)}
+    assert run(store.submit_links(body, root=ROOT, by=first.IMPORTER)).answer["new"] == 4
+    assert len(record_keys(db.docs)) == 8  # every one twice
+
+
+# --- the pieces --------------------------------------------------------------------------------------------------------
+
+
+def test_request_ids_are_made_from_what_was_read_and_what_they_are():
+    plan = {"read": {"glossary": "a" * 64}}
+    one = first.request_id(plan, ["k1"], "resolve")
+    assert re.fullmatch(r"imp_[0-9a-f]{32}", one) and one == first.request_id(copy.deepcopy(plan), ["k1"], "resolve")
+    assert len({one, first.request_id(plan, ["k2"], "resolve"), first.request_id(plan, ["k1"], "change", "chr_1"),
+                first.request_id({"read": {"glossary": "b" * 64}}, ["k1"], "resolve")}) == 4
+    assert re.fullmatch(P._REQUEST_ID.pattern if hasattr(P._REQUEST_ID, "pattern") else P._REQUEST_ID, f"{one}_001")
+
+
+def test_bare_takes_every_sheet_away_and_sheet_ops_give_every_one_back():
+    content = {"kind": "prop", "sheet": {"cardId": "c1"}}
+    assert first.bare(content) == {"kind": "prop", "sheet": None} and content["sheet"] == {"cardId": "c1"}
+    assert first.sheet_ops(content) == [{"op": "sheet", "cardId": "c1"}]
+    person = {"kind": "person", "states": [{"stateKey": "s1", "sheet": {"cardId": "c2"}}, {"stateKey": "s2", "sheet": None}]}
+    assert first.bare(person)["states"] == [{"stateKey": "s1", "sheet": None}, {"stateKey": "s2", "sheet": None}]
+    assert first.sheet_ops(person) == [{"op": "sheet", "cardId": "c2", "stateKey": "s1"}]
+    assert first.sheet_ops(first.bare(person)) == [] and "sheet" not in first.bare({"kind": "person", "states": []})
+
+
+def test_what_no_store_request_writes_is_counted():
+    plan = {"links": [{"ids": [{"id": "A"}, {"id": "OLD"}]}, {"ids": [{"id": "B"}]}],
+            "questions": [{"source": "glossary"}, {"source": "card"}, {"source": "card"}]}
+    run_entries = [{"ids": [{"id": "A"}]}, {"ids": [{"id": "B"}, {"id": "C"}]}]
+    assert first.not_written(plan, run_entries) == {"linkIds": 1, "questions": 2}
+
+
+def test_two_readings_are_the_same_only_when_every_digest_and_every_key_is():
+    a = ({"read": {"glossary": "x"}}, {"taken": ["k1"]})
+    assert first.same_reading(a, copy.deepcopy(a))
+    assert not first.same_reading(a, ({"read": {"glossary": "y"}}, {"taken": ["k1"]}))
+    assert not first.same_reading(a, ({"read": {"glossary": "x"}}, {"taken": ["k1", "k2"]}))
+
+
+def test_the_start_request_takes_a_project_and_nothing_else():
+    body = route.Step3StartRequest(project_id=PROJECT_ID, by="owner:someone", glossary=[])
+    assert body.model_dump() == {"project_id": PROJECT_ID}
+
+
+# --- the questions of the list --------------------------------------------------------------------------------------
+
+
+def test_before_the_start_a_glossary_of_new_people_asks_nothing(on, monkeypatch):
+    qa_project(monkeypatch)
+    listed = run(route.list_records(PROJECT_ID, OWNER_USER))
+    assert listed["records"] == [] and listed["questions"] == [] and listed["available"]["change"] is True
+
+
+def test_the_list_gives_the_resolvers_open_questions_in_the_shape_answer_takes(decides, monkeypatch):
+    db = decides
+    sources = qa_project(monkeypatch)
+    start()
+    sources.glossary = copy.deepcopy(qa.RUN_2)  # Step 1 ran again: 태오 is named for the first time
+    listed = run(route.list_records(PROJECT_ID, OWNER_USER))
+    stored = run(route.get_store().questions(ROOT, resolver.entries(qa.RUN_2)))["questions"]
+    assert listed["questions"] == stored and [q["name"] for q in stored] == ["태오"]
+    for question in listed["questions"]:
+        assert set(question) == {"name", "type", "role", "from", "ids"}
+        for asked in question["ids"]:
+            assert set(asked) == {"id", "ageCategory", "why", "candidates"}
+            assert all(set(c) == {"recordKey", "stateKey", "why"} for c in asked["candidates"])
+    ids = [i["id"] for i in listed["questions"][0]["ids"]]
+    answered = run(route.answer_question(answer_body(question_ids=ids, reply={"answer": "new"}), OWNER_USER, proxied()))
+    assert answered["outcome"] == "written"
+    assert run(route.list_records(PROJECT_ID, OWNER_USER))["questions"] == []
+    assert len(record_keys(db.docs)) == 5
+
+
+def test_a_question_of_several_ids_is_answered_for_one_id_with_all_its_ids_named(decides, monkeypatch):
+    """FR-F1: the Store finds a question by exactly its IDs, and the reply says which of them it is about."""
+    db = decides
+    sources = qa_project(monkeypatch)
+    start()
+    sources.glossary = copy.deepcopy(qa.RUN_1) + [
+        {"name": "태오", "type": "CHARACTER", "role": "supporting",
+         "variants": [{"id": "C_TAEO_KID", "ageCategory": "young_child"}, {"id": "C_TAEO", "ageCategory": "young_adult"}]}]
+    [question] = run(route.list_records(PROJECT_ID, OWNER_USER))["questions"]
+    ids = sorted(i["id"] for i in question["ids"])
+    assert ids == ["C_TAEO", "C_TAEO_KID"]
+    one = answer_body(question_ids=["C_TAEO"], reply={"answer": "new", "ids": ["C_TAEO"]})
+    assert status_of(route.answer_question(one, OWNER_USER, proxied()))[0] == 409  # one ID of two: no such question
+    whole = answer_body(question_ids=ids, reply={"answer": "new", "ids": ["C_TAEO"]})
+    assert run(route.answer_question(whole, OWNER_USER, proxied()))["outcome"] == "written"
+    [left] = run(route.list_records(PROJECT_ID, OWNER_USER))["questions"]
+    assert [i["id"] for i in left["ids"]] == ["C_TAEO_KID"]
+    assert len(record_keys(db.docs)) == 5
+
+
+def test_a_project_in_a_series_lists_no_question_and_reads_as_before(on, monkeypatch):
+    db = on
+    qa_project(monkeypatch)
+    db.docs[SC.project_root(PROJECT_ID)] = {"seriesId": "series1"}
+    listed = run(route.list_records(PROJECT_ID, OWNER_USER))
+    assert listed["records"] == [] and listed["questions"] == []
+
+
+def test_an_error_while_listing_questions_that_names_no_refusal_is_not_hidden(on, monkeypatch):
+    qa_project(monkeypatch)
+
+    async def broken(root, run_entries):
+        raise RuntimeError("not a refusal")
+
+    monkeypatch.setattr(route.get_store(), "questions", broken)
+    with pytest.raises(RuntimeError):
+        run(route.list_records(PROJECT_ID, OWNER_USER))
+
+
+def test_the_questions_are_read_only(on, monkeypatch):
+    db = on
+    sources = qa_project(monkeypatch)
+    start()
+    sources.glossary = copy.deepcopy(qa.RUN_2)
+    before = copy.deepcopy(db.docs)
+    run(route.list_records(PROJECT_ID, OWNER_USER))
+    assert db.docs == before
+
+
+def test_the_store_read_for_the_import_is_the_episode_at_one_moment(on, monkeypatch):
+    db = on
+    qa_project(monkeypatch)
+    start()
+    store = route.get_store()
+    read = run(store.read_for_import(ROOT))
+    assert set(read) == {"known", "answers", "taken"}
+    assert sorted(k["record"]["recordKey"] for k in read["known"]) == record_keys(db.docs) == read["taken"]
+    assert read["answers"] == []
+    with pytest.raises(P.PlanError) as refused:
+        run(store.read_for_import("series/s1"))
+    assert refused.value.code == SC.SERIES_GATE_CLOSED
+
+
+def test_the_store_refuses_a_person_off_its_list_and_never_a_machine():
+    store = S.Rc3Step3Store(object(), approvers=(OWNER_ID,))
+    assert store.refuses("owner:someone") and not store.refuses(f"owner:{OWNER_ID}")
+    assert not store.refuses(first.IMPORTER) and not store.refuses(resolver.RESOLVER)
+
+
+def test_nothing_here_builds_a_request_for_a_model_or_a_picture():
+    source = inspect.getsource(first)
+    for word in ("call_stage", "generate", "gemini", "imagen", "openai", "elevenlabs", "fal_", "get_db", "asyncclient"):
+        assert word not in source.lower()
+    writes = {"set", "update", "delete", "create", "batch", "save_identity_record", "update_glossary", "create_sheet_copy"}
+    called = {n.func.attr for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
+    assert not called & writes, called & writes  # A7: the project's data is only read; the Store writes Step 3
+    assert json.loads(first.raw({"a": "하윤"}).decode("utf-8")) == {"a": "하윤"}
