@@ -1519,14 +1519,14 @@ def _same_person_parts(cid: str, inherited: dict[str, Any] | None,
 
 
 def _check_new_conditions(cid: str, c: dict[str, Any], before: dict[str, Any] | None, ctx: _Ctx,
-                          facts: dict[str, list[dict[str, Any]]], linked: list[dict[str, Any]] | None = None) -> None:
+                          facts: dict[str, list[dict[str, Any]]], linked: list[dict[str, Any]] | tuple[()] = ()) -> None:
     """S5 C4/C5: a staged physical part needs evidence (an event, the canon or an approved ledger fact); a staged
     permanent part needs the canon or an approved ledger fact. Without it the part is not applied and goes to review
     (accepting a permanent one needs an owner-origin ledger fact, OD-1 condition 3).
 
     PV12-F2: ``linked`` (``_same_person_parts``) are the same person's inherited physical and permanent parts under
     another state ID; a staged part with the same text is inherited, as under its own ID. Nothing is recorded here."""
-    inherited_keys = {_part_key(p) for p in [*((before or {}).get("conditions") or []), *(linked or [])]}
+    inherited_keys = {_part_key(p) for p in [*((before or {}).get("conditions") or []), *linked]}
     fact_keys = {_part_key(f) for f in facts.get(cid, [])}
     for part in c["conditions"]:
         kind, key = part.get("kind"), _part_key(part)
