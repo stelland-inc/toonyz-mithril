@@ -1251,13 +1251,18 @@ def test_frd1_a_plan_request_the_store_did_not_carry_out_is_counted_and_the_next
     store = route.get_store()
     real = store.submit_links
 
+    plans = []
+
     async def no_plan(body, *, root, by, session_ref=None):
         if body["kind"] == S.PLAN:
+            plans.append(body["requestId"])
             return answer
         return await real(body, root=root, by=by, session_ref=session_ref)
 
     monkeypatch.setattr(store, "submit_links", no_plan)
     result = start()
+    # PLR-2: only a refusal is sent again, once per record (one record here); busy is left to the next start
+    assert len(plans) == (1 if answer.outcome == S.BUSY else 2)
     # PLR-2: busy is the next start's ("try again"); a refusal is refused again on every start, so it is said apart
     left = "links" if answer.outcome == S.BUSY else "linksRefused"
     assert result["outcome"] == "partial" and result["answer"]["notWritten"] == {**CLEAN, left: 1}
