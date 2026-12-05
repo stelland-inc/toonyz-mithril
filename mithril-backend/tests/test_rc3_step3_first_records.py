@@ -866,3 +866,95 @@ def test_no_background_is_given_to_the_plan(on, monkeypatch):
     plan, _ = plan_now(sources, db.docs)
     assert plan["read"]["backgrounds"] == imp.digest(None)
     assert not [u for u in plan["unread"] if u["source"] == "background"] and plan["skipped"] == []
+
+
+# --- FRR-1 (review, High): a start that failed part-way is completed by the next start ------------------------------
+# Sealed before the fix (strict xfail on the slice's 3e8e124b9); the fix commit removes the marks.
+
+SEALED = pytest.mark.xfail(strict=True, reason="FRR-1: sealed before the fix")
+
+
+class Stopped(BaseException):
+    """The process stopping between the resolve and the fills (a restart, a platform kill): nothing after it runs."""
+
+
+def assert_as_the_plan_says(db, plan):
+    """Every record the plan made is M1-5's: its create content (sheets included), with its age suggestions."""
+    assert sorted(r["recordKey"] for r in plan["requests"] if r["kind"] == "create") == record_keys(db.docs)
+    suggested = {r["recordKey"]: r["ops"] for r in plan["requests"] if r["kind"] == "change"}
+    for key in record_keys(db.docs):
+        _, content = current(db.docs, key)
+        expected = copy.deepcopy(next(r["content"] for r in plan["requests"] if r["kind"] == "create" and r["recordKey"] == key))
+        for op in suggested.get(key, []):
+            state = op["where"].split(".")[1]
+            fact = next(s for s in content["states"] if s["stateKey"] == state)["appearance"]["apparentAge"]
+            assert (fact["origin"], fact["by"], fact["text"]) == (facts.SUGGESTED, first.IMPORTER, op["text"])
+            next(s for s in expected["states"] if s["stateKey"] == state)["appearance"]["apparentAge"] = fact
+        assert content == expected, key
+
+
+def _retried_completes(db, plan):
+    """The retry restores every sheet and age suggestion; a third start changes nothing."""
+    again = start()
+    assert again["answer"]["filled"] == 3 and again["answer"]["notWritten"]["records"] == 0
+    assert_as_the_plan_says(db, plan)
+    before = copy.deepcopy(db.docs)
+    third = start()
+    assert third["answer"]["made"] == third["answer"]["filled"] == 0 and third["answer"]["notWritten"]["records"] == 0
+    assert db.docs == before
+
+
+@SEALED
+def test_frr1_a_fill_answered_busy_is_completed_by_the_next_start(on, monkeypatch):
+    db = on
+    sources = qa_project(monkeypatch)
+    plan, _ = plan_now(sources, db.docs)
+    store = route.get_store()
+    real = store.submit
+
+    async def busy(raw, *, root, by, session_ref=None):
+        return S.StoreResult(S.BUSY, code="IN_DOUBT", detail={"written": "unknown"})
+
+    monkeypatch.setattr(store, "submit", busy)
+    first_try = start()
+    assert first_try["outcome"] == "partial" and first_try["answer"]["notWritten"]["records"] == 3
+    monkeypatch.setattr(store, "submit", real)
+    _retried_completes(db, plan)
+
+
+@SEALED
+def test_frr1_a_resolve_that_landed_but_answered_busy_is_completed_by_the_next_start(on, monkeypatch):
+    db = on
+    sources = qa_project(monkeypatch)
+    plan, _ = plan_now(sources, db.docs)
+    store = route.get_store()
+    real = store.submit_links
+
+    async def landed_then_busy(body, *, root, by, session_ref=None):
+        await real(body, root=root, by=by, session_ref=session_ref)
+        return S.StoreResult(S.BUSY, code="IN_DOUBT", detail={"written": "unknown"})
+
+    monkeypatch.setattr(store, "submit_links", landed_then_busy)
+    assert status_of(route.start_records(route.Step3StartRequest(project_id=PROJECT_ID), OWNER_USER)) == (503, "busy")
+    assert len(record_keys(db.docs)) == 4  # the resolve landed: records without their sheets and notes
+    monkeypatch.setattr(store, "submit_links", real)
+    _retried_completes(db, plan)
+
+
+@SEALED
+def test_frr1_a_stop_between_the_resolve_and_the_fills_is_completed_by_the_next_start(on, monkeypatch):
+    db = on
+    sources = qa_project(monkeypatch)
+    plan, _ = plan_now(sources, db.docs)
+    store = route.get_store()
+    real = store.submit
+
+    async def stop(raw, *, root, by, session_ref=None):
+        raise Stopped()
+
+    monkeypatch.setattr(store, "submit", stop)
+    with pytest.raises(Stopped):
+        start()
+    assert len(record_keys(db.docs)) == 4
+    monkeypatch.setattr(store, "submit", real)
+    _retried_completes(db, plan)
