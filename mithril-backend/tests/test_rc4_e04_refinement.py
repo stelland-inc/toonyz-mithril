@@ -4,7 +4,7 @@ With ``rc3_step3_planning_enabled`` on the v4 path, and Step 3 planning that sen
 behaviour facts or outfits, or PV12-F2's same-person map), the job stages with ``V4Staging.refine``. A staging payload
 that then carries ``inherited_conditions`` is sent:
 - its template with the CONDITIONS THAT CONTINUE block appended last (``<template>_conditions``, version
-  ``<version>.step3c-v1``, after E-04's APPROVED OUTFITS block when the payload carries approved outfits);
+  ``<version>.step3c-v2``, after E-04's APPROVED OUTFITS block when the payload carries approved outfits);
 - the v4 schema with ``refines`` and ``source_refs`` on each entry condition part, and its validator.
 Every other payload, and every payload with the switch off or nothing approved, is sent exactly as before.
 
@@ -94,7 +94,7 @@ def test_every_v4_and_e04_staging_template_has_its_conditions_variant_registered
     for t in bases:
         variant = prompts.staging_conditions(t)
         assert variant.render() == t.render() + "\n\n" + prompts.RC3_STEP3_CONDITIONS_TEXT
-        assert variant.id == t.id + "_conditions" and variant.version == f"{t.version}.step3c-v1"
+        assert variant.id == t.id + "_conditions" and variant.version == f"{t.version}.step3c-v2"
         assert variant.content_hash != t.content_hash and registered[variant.id] is variant
     assert len(prompts.STAGING_CONDITIONS_PROMPTS) == len(bases)
 
@@ -196,9 +196,9 @@ async def test_on_the_additions_are_the_only_difference_from_the_same_job_withou
             assert user == json.loads(y["user"])
             assert x["system"] == y["system"] + "\n\n" + prompts.RC3_STEP3_CONDITIONS_TEXT
             assert x["schema"] == prompts.with_condition_refinements(y["schema"])
-            # The call records the template's version (the step3c-v1 suffix); every other option is the same.
+            # The call records the template's version (the step3c-v2 suffix); every other option is the same.
             want = copy.deepcopy(y["options"])
-            want["meta"]["prompt_version"] += ".step3c-v1"
+            want["meta"]["prompt_version"] += ".step3c-v2"
             assert x["options"] == want and x["model"] == y["model"]
         else:
             assert x == y
@@ -246,3 +246,191 @@ async def test_the_v1_path_is_never_refined(monkeypatch, staged):
     sent = await _run(monkeypatch, case=case, on=ON)
     assert staged == [None]
     assert not any(FIELD in x["user"] for x in sent)
+
+
+# --- CD-95 F2bR-3: the reply check of a refined payload ------------------------------------------------------------------
+
+
+def _complete(value, schema):
+    """A copy of ``value`` made to fit ``schema`` with the least change: a missing required field gets its smallest value,
+    a field the schema does not allow is dropped; every value already there is kept (hand-written fixtures only)."""
+    if "anyOf" in schema:
+        if value is None and any(s.get("type") == "null" for s in schema["anyOf"]):
+            return None
+        branch = next((s for s in schema["anyOf"] if s.get("type") != "null"), schema["anyOf"][0])
+        return _complete(value, branch)
+    if "enum" in schema:
+        return value if value in schema["enum"] else schema["enum"][0]
+    kind = schema.get("type")
+    if kind == "object":
+        value = value if isinstance(value, dict) else {}
+        props = schema.get("properties") or {}
+        out = {k: _complete(v, props[k]) for k, v in value.items() if k in props}
+        for k in schema.get("required") or []:
+            if k not in out:
+                out[k] = _complete(None, props[k])
+        return out
+    if kind == "array":
+        out = [_complete(v, schema.get("items") or {}) for v in value] if isinstance(value, list) else []
+        return out + [_complete(None, schema.get("items") or {}) for _ in range(schema.get("minItems", 0) - len(out))]
+    if kind == "string":
+        return value if isinstance(value, str) else ""
+    if kind in ("integer", "number"):
+        return value if isinstance(value, int | float) and not isinstance(value, bool) else 0
+    if kind == "boolean":
+        return value if isinstance(value, bool) else False
+    return value
+
+
+def _with_zone(g):
+    """The reference replies leave the geography's zones empty; the schema wants one (the room's door zone)."""
+    if not g["scene"]["geography"]["zones"]:
+        g["scene"]["geography"]["zones"] = [{"zone_id": "z_door", "description": "by the front door"}]
+    return g
+
+
+def _contract_s03(with_fields=True):
+    """HAND-WRITTEN S03 (the SC-2 reference reply): the host keeps the inherited "injured" and refines it, cited from
+    P0074 (beat S03_B01 names the host; the StoryPack records the host in P0074)."""
+    g = s.ref_s03()
+    host = next(c for c in g["scene"]["entry"]["characters"] if c["entity_id"] == HOST)
+    host["conditions"] = [{"text": "injured", "kind": "physical", "until": None, "refines": None, "source_refs": []},
+                          {"text": "a bandaged forehead", "kind": "physical", "until": None, "refines": "injured",
+                           "source_refs": ["P0074"]}]
+    if not with_fields:
+        for p in host["conditions"]:
+            p.pop("refines")
+            p.pop("source_refs")
+    return _with_zone(g)
+
+
+def _drowsy_s02():
+    """S02 with the injury, and one temporary condition part with no refinement fields (the base schema's shape)."""
+    g = _injured_s02()
+    host = next(c for c in g["scene"]["entry"]["characters"] if c["entity_id"] == HOST)
+    host["conditions"] = [{"text": "drowsy", "kind": "temporary", "until": "action"}]
+    return _with_zone(g)
+
+
+async def _checked_run(monkeypatch, s03, on=ON):
+    """The job with each staging reply checked by the validator the job passes (the off-baseline harness skips it),
+    each reply fitted to the schema of its own request. ``(the staging records, the validator of each call)``."""
+    from types import SimpleNamespace
+
+    from app.workers.handlers import rc3_calls
+    from app.workers.handlers import rc3_direction_generation as handler
+
+    replies = {"S02_MEETING": _drowsy_s02, "S03_WARNING": s03}
+    job = base.DirectionJob(_env(monkeypatch), monkeypatch, {"records": True}, on=on)
+    job.env.runs.run["storyPack"] = {**job.env.runs.run.get("storyPack", {}),
+                                     "entities": [{"entity_id": HOST, "source_refs": ["P0061", "P0074"]}]}
+    checks: dict[str, object] = {}
+
+    async def call_stage(recorder, **kwargs):
+        if kwargs["stage"] == "rc3_direction":
+            provider = base._Provider(job.sent, "03", None, 1, job.direction_reply)
+            return await rc3_calls.call_stage(base._Quiet(), **{**kwargs, "provider": provider,
+                                                                "validator": base._any_reply})
+        scene_id, attempt = kwargs["file_name"][len("03s_staging_"):-len(".json")].rsplit("_a", 1)
+        checks[f"{scene_id}#{attempt}"] = kwargs["validator"]
+        make = replies.get(scene_id)
+        if make is None:
+            reply = base.GRAPHS[scene_id]() if scene_id in base.GRAPHS else None
+        else:
+            reply = make()
+        reply = None if reply is None else _complete(reply, kwargs["schema"])
+        if scene_id == "S03_WARNING" and s03 is _no_fields:
+            for c in reply["scene"]["entry"]["characters"]:
+                for p in c.get("conditions") or []:
+                    p.pop("refines", None)
+                    p.pop("source_refs", None)
+        provider = base._Provider(job.sent, "staging", scene_id, int(attempt), reply)
+        return await rc3_calls.call_stage(base._Quiet(), **{**kwargs, "provider": provider})
+
+    monkeypatch.setattr(handler, "call_stage", call_stage)
+    staged = {}
+    real = rc3_staging.stage_scenes
+
+    async def spy(**kw):
+        out = await real(**kw)
+        staged.update(out)
+        return out
+
+    monkeypatch.setattr(rc3_staging, "stage_scenes", spy)
+    result = await job.run()
+    assert result["status"] == "completed", result
+    return staged, checks
+
+
+def _no_fields():
+    return _contract_s03(with_fields=False)
+
+
+@pytest.mark.asyncio
+async def test_on_a_contract_reply_passes_the_refined_check_and_its_refinement_is_evidence(monkeypatch):
+    """The reply passes the refined schema (the fixture pair's position departures are repaired, as without this
+    slice); the refinement is accepted and shown, never PHYSICAL_WITHOUT_EVIDENCE."""
+    staged, checks = await _checked_run(monkeypatch, _contract_s03)
+    assert checks["S03_WARNING#1"] is checks["S03_WARNING#2"]  # the repair is checked the same way
+    s03 = staged["S03_WARNING"]
+    assert s03["error"] is None, s03["error"]
+    codes = [v["code"] for v in s03["violations"]]
+    assert "PHYSICAL_WITHOUT_EVIDENCE" not in codes and "CONDITION_REFINED" in codes
+    assert s03["stateRefinements"] == {"mentions": {HOST: ["P0074"]}}
+    assert staged["S02_MEETING"]["error"] is None  # S02 (no field) keeps the base check: its plain part passes
+
+
+@pytest.mark.asyncio
+async def test_on_a_reply_without_the_two_fields_fails_the_refined_schema(monkeypatch):
+    staged, checks = await _checked_run(monkeypatch, _no_fields)
+    s03 = staged["S03_WARNING"]
+    assert s03["graph"] is None and "Reply does not match the schema" in s03["error"]
+    assert "SCHEMA:$.scene.entry.characters[" in s03["error"]
+
+
+@pytest.mark.asyncio
+async def test_on_only_a_refined_payload_gets_the_refined_validator(monkeypatch):
+    """The validator each call was given, judged on two parts: one with the refinement fields, one without."""
+    staged, checks = await _checked_run(monkeypatch, _contract_s03)
+    at = "SCHEMA:$.scene.entry.characters[0].conditions[0]"
+    claimed = {"status": "ready", "issues": [], "scene": {"entry": {"characters": [{"conditions": [
+        {"text": "x", "kind": "physical", "until": None, "refines": "y", "source_refs": ["P1"]}]}]}}}
+    plain = {"status": "ready", "issues": [], "scene": {"entry": {"characters": [{"conditions": [
+        {"text": "x", "kind": "physical", "until": None}]}]}}}
+    assert at not in checks["S03_WARNING#1"](claimed) and at in checks["S03_WARNING#1"](plain)
+    assert at in checks["S02_MEETING#1"](claimed) and at not in checks["S02_MEETING#1"](plain)
+
+
+# --- CD-95 F2bR-5: each Step 3 source alone turns refine on ------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("side", ["people", "outfits", "same_person"])
+async def test_each_planning_source_alone_turns_refine_on(monkeypatch, staged, side):
+    from app.workers.handlers import rc3_direction_generation as handler
+
+    real_planning, real_same = handler._step3_planning, handler._step3_same_person
+
+    def planning(package, run):
+        people, outfits, record = real_planning(package, run)
+        return (people if side == "people" else None), (outfits if side == "outfits" else {}), record
+
+    def same_person(package):
+        return {"C_A": "chr_a#age:adult", "C_B": "chr_a#age:adult"} if side == "same_person" else {}
+
+    monkeypatch.setattr(handler, "_step3_planning", planning)
+    monkeypatch.setattr(handler, "_step3_same_person", same_person)
+    await _run(monkeypatch, on=ON)
+    assert [v4.refine for v4 in staged] == [True]
+    assert real_same is not None
+
+
+@pytest.mark.asyncio
+async def test_no_planning_source_leaves_refine_off(monkeypatch, staged):
+    from app.workers.handlers import rc3_direction_generation as handler
+
+    real_planning = handler._step3_planning
+    monkeypatch.setattr(handler, "_step3_planning", lambda package, run: (None, {}, real_planning(package, run)[2]))
+    monkeypatch.setattr(handler, "_step3_same_person", lambda package: {})
+    await _run(monkeypatch, on=ON)
+    assert [v4.refine for v4 in staged] == [False]
