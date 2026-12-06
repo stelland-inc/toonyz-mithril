@@ -221,5 +221,8 @@ def test_the_staging_prompt_rules_are_only_the_v4_blocking_variants():
     # E-04 (S3-206): each also has its Step 3 variant (``*_blocking_step3``: the same rules with the APPROVED OUTFITS
     # block after them), picked only on that same path, and only for a payload carrying approved outfits.
     blocking = sorted(f"{base}_blocking" for base in prompts.CONSTRAINED_V4_STAGING_PROMPTS.values() for base in [base.id])
-    assert ids == sorted([*blocking, *(f"{b}_step3" for b in blocking)])
+    # PV12-F2b (CD-92, CD-96): and each of those its conditions variant (``*_conditions``: the same template with the
+    # CONDITIONS THAT CONTINUE block), picked only on that same path with Step 3 planning on and inherited conditions.
+    step3 = [f"{b}_step3" for b in blocking]
+    assert ids == sorted([*blocking, *step3, *(f"{t}_conditions" for t in (*blocking, *step3))])
     assert len(blocking) == 20
