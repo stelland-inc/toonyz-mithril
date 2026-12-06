@@ -166,7 +166,7 @@ def test_the_m27_evaluation_script_evaluates_the_first_reply_with_the_stored_map
         return {"violations": [], "findings": []}
 
     monkeypatch.setattr(v2, "evaluate_scene", fake)
-    record = {"stateFacts": None, **({"statePeople": dict(stored)} if stored else {})}
+    record = {"graph": {"scene": {}}, "stateFacts": None, **({"statePeople": dict(stored)} if stored else {})}
     run = SimpleNamespace(release=lambda sid: "positions", records={"S03": record}, geo={"S03": None},
                           scenes={"S03": {"beats": []}}, inherited=lambda sid: None, reader=lambda sid: {})
     assert ev._m27_first_brief(run, "S03", {"scene": {}}) == ([], [])

@@ -1168,19 +1168,24 @@ def _m27_listed(initial_state: Any) -> set[str] | None:
 def _m27_first_brief(run: Run, sid: str, previous: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """The first reply evaluated again exactly as ``stage_scenes`` evaluated it: (the brief it gives, its findings)."""
     v2 = _engine()
+    from app.core import rc3_state_review as rs
     from app.core.rc3_staging import V4_NOT_REPAIRED
 
     release = run.release(sid)
     record = run.records.get(sid) or {}
+    # CD-95 F2bR-8: the stored same-person map and refinement marks are read as replay reads them: a malformed one is
+    # refused (409 people_invalid / refinements_invalid), never evaluated as if it were absent.
+    people = rs.people_of(run.records)
+    refinements = rs.refinements_of(run.records).get(sid)
     result = v2.evaluate_scene({"sceneId": sid, "graph": previous, "room": run.geo.get(sid),
                                 "beats": (run.scenes.get(sid) or {}).get("beats"), "release": release,
                                 "decisionContinuous": release in ("none", "episode_none")},
                                run.inherited(sid), facts=record.get("stateFacts"),
                                previous_camera=run.reader(sid).get("previousCamera"),
                                # PV12-F2 (review F2R-3): the stored same-person map, as staging and replay pass it.
-                               **({"people": record["statePeople"]} if record.get("statePeople") else {}),
-                               # PV12-F2b: and the stored refinement mark, likewise.
-                               **({"refinements": True} if record.get("stateRefinements") is True else {}))
+                               **({} if people is None else {"people": people}),
+                               # PV12-F2b: and the stored refinement mentions, likewise.
+                               **({} if refinements is None else {"refinements": refinements}))
     brief = [v for v in result["violations"]
              if v.get("level") == "error" and v.get("code") in v2.INTEGRITY and v.get("code") not in V4_NOT_REPAIRED]
     findings = [f for f in result["findings"]
