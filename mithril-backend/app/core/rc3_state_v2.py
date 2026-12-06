@@ -1286,7 +1286,7 @@ def _part_key(part: dict[str, Any]) -> str:
 
 def compose_entry(inherited: dict[str, Any] | None, staged: dict[str, Any], ctx: _Ctx,
                   facts: dict[str, list[dict[str, Any]]] | None, first_shot: dict[str, Any] | None,
-                  decision_continuous: bool) -> dict[str, Any]:
+                  decision_continuous: bool, people: dict[str, str] | None = None) -> dict[str, Any]:
     """The effective entry (§4 of the proposal): the inherited effective exit, the release level and authorized
     changes. A staged departure on an integrity attribute is not applied; it is held for review with both values
     (D3), unless the owner accepted it (OD-1).
@@ -1296,7 +1296,10 @@ def compose_entry(inherited: dict[str, Any] | None, staged: dict[str, Any], ctx:
     ``episode_positions``), temporary conditions and verified containment are compared as the base release compares
     them; outfit, interaction, held / worn / pocketed items, new props and doors are staging's, never compared. An
     omitted inherited contained item or container is recorded and kept off-screen (C-i); a contradicted containment
-    is an integrity departure (C-ii)."""
+    is an integrity departure (C-ii).
+
+    PV12-F2: ``people`` (``{script_id: person key}``, ``rc3_step3_people.same_person``) only widens where the evidence
+    check finds a staged physical or permanent part (``_same_person_parts``); None or empty changes nothing."""
     release = ctx.release
     base = _base_release(release)
     carried = _EPISODE_CARRIED.get(release)
@@ -1318,7 +1321,8 @@ def compose_entry(inherited: dict[str, Any] | None, staged: dict[str, Any], ctx:
         for fact in facts.get(cid, []):
             if fact.get("kind") in ("physical", "permanent") and _part_key(fact) not in {_part_key(p) for p in c["conditions"]}:
                 c["conditions"].append({"text": fact.get("text"), "kind": fact["kind"], "source": {"fact": fact.get("id")}})
-        _check_new_conditions(cid, c, (inherited or {}).get("characters", {}).get(cid), ctx, facts)
+        _check_new_conditions(cid, c, (inherited or {}).get("characters", {}).get(cid), ctx, facts,
+                              _same_person_parts(cid, inherited, people))
     if not inherited or release == "all":
         return _finish_entry(effective)
     for cid, before in inherited["characters"].items():
@@ -1501,12 +1505,28 @@ def _compose_conditions(cid: str, before: dict[str, Any], now: dict[str, Any], e
     now["conditions"] = [{k: v for k, v in p.items() if k != "_rejected"} for p in kept]
 
 
+def _same_person_parts(cid: str, inherited: dict[str, Any] | None,
+                       people: dict[str, str] | None) -> list[dict[str, Any]]:
+    """PV12-F2: the physical and permanent parts the inherited (verified) state holds under the other script IDs that
+    the episode link attaches to the same Step 3 person record, at the same age, as ``cid`` (``people``: ``{script_id: person key}``). Never
+    by name; never another ID's staged part. ``[]`` with no map, an ID the map does not hold, or no inherited state."""
+    record = (people or {}).get(cid)
+    if record is None or not inherited:
+        return []
+    return [part for other, c in (inherited.get("characters") or {}).items()
+            if other != cid and people.get(other) == record
+            for part in c.get("conditions") or [] if part.get("kind") in ("physical", "permanent")]
+
+
 def _check_new_conditions(cid: str, c: dict[str, Any], before: dict[str, Any] | None, ctx: _Ctx,
-                          facts: dict[str, list[dict[str, Any]]]) -> None:
+                          facts: dict[str, list[dict[str, Any]]], linked: list[dict[str, Any]] | tuple[()] = ()) -> None:
     """S5 C4/C5: a staged physical part needs evidence (an event, the canon or an approved ledger fact); a staged
     permanent part needs the canon or an approved ledger fact. Without it the part is not applied and goes to review
-    (accepting a permanent one needs an owner-origin ledger fact, OD-1 condition 3)."""
-    inherited_keys = {_part_key(p) for p in (before or {}).get("conditions") or []}
+    (accepting a permanent one needs an owner-origin ledger fact, OD-1 condition 3).
+
+    PV12-F2: ``linked`` (``_same_person_parts``) are the same person's inherited physical and permanent parts under
+    another state ID; a staged part with the same text is inherited, as under its own ID. Nothing is recorded here."""
+    inherited_keys = {_part_key(p) for p in [*((before or {}).get("conditions") or []), *linked]}
     fact_keys = {_part_key(f) for f in facts.get(cid, [])}
     for part in c["conditions"]:
         kind, key = part.get("kind"), _part_key(part)
@@ -1851,12 +1871,16 @@ def map_references(graph: dict[str, Any], geo: dict[str, Any], scene_id: Any) ->
 
 def evaluate_scene(scene: dict[str, Any], inherited: dict[str, Any] | None, *, answers: dict[str, dict[str, Any]] | None = None,
                    facts: dict[str, list[dict[str, Any]]] | None = None, previous_camera: dict[str, Any] | None = None,
-                   legacy: bool = False) -> dict[str, Any]:
+                   legacy: bool = False, people: dict[str, str] | None = None) -> dict[str, Any]:
     """One scene: ``scene`` is ``{sceneId, graph, room (derive_room), beats, release, decisionContinuous}``. Never
-    raises: an engine failure is ``review`` with ``ENGINE_ERROR`` and the inherited state passed on (P-04)."""
+    raises: an engine failure is ``review`` with ``ENGINE_ERROR`` and the inherited state passed on (P-04).
+
+    PV12-F2: ``people`` (``{script_id: person key}``, ``rc3_step3_people.same_person``): a
+    physical or permanent part inherited under another ID of the same person record is evidence for the same part
+    staged under this ID (``_same_person_parts``). None (the default) or empty: every result is exactly as before."""
     scene_id = scene.get("sceneId")
     try:
-        return _evaluate(scene, inherited, answers or {}, facts, previous_camera, legacy)
+        return _evaluate(scene, inherited, answers or {}, facts, previous_camera, legacy, people)
     except Exception as exc:  # noqa: BLE001 - never silently accepted, never fatal (REQ-ENG-7)
         finding = _finding("ENGINE_ERROR", scene_id, None, None, message=f"{type(exc).__name__}: {exc}"[:300])
         item_id = _item_id(scene_id, ["engine"])
@@ -1915,7 +1939,7 @@ def _passthrough_reader(scene: dict[str, Any], inherited: dict[str, Any] | None,
 
 def _evaluate(scene: dict[str, Any], inherited: dict[str, Any] | None, answers: dict[str, dict[str, Any]],
               facts: dict[str, list[dict[str, Any]]] | None, previous_camera: dict[str, Any] | None,
-              legacy: bool) -> dict[str, Any]:
+              legacy: bool, people: dict[str, str] | None = None) -> dict[str, Any]:
     graph = scene["graph"]
     scene_id = scene.get("sceneId") or sg._scene(graph).get("scene_id")
     room = scene.get("room") or derive_room(None)
@@ -1955,7 +1979,7 @@ def _evaluate(scene: dict[str, Any], inherited: dict[str, Any] | None, answers: 
         ctx.findings.append(p)
     shots = sg._scene(graph).get("shots") or []
     effective = compose_entry(inherited, staged, ctx, facts, shots[0] if shots else None,
-                              bool(scene.get("decisionContinuous", True)))
+                              bool(scene.get("decisionContinuous", True)), people)
     entry = copy.deepcopy(effective)  # the walk's input, for the stamp's reader context
     states, exit_state = walk(graph, effective, ctx)
     # Every integrity finding belongs to a review item: none can pass unanswered (D3).

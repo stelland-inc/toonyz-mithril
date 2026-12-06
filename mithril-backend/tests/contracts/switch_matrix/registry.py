@@ -176,7 +176,9 @@ SWITCHES: tuple[S, ...] = (
     # same switch runs the graded gate on the Direction submit route (tests/test_rc3_step3_gate_route.py).
     S("rc3_step3_planning_enabled", "E", "E-04 (S3-206): Direction is sent each scene's approved people's behaviour "
       "facts, v4 staging each person's outfit from their state, the storyboard each person's approved look; English "
-      "only, from the Step 3 package; never a role or a relationship (Q7)"),
+      "only, from the Step 3 package; never a role or a relationship (Q7). PV12-F2: v4 staging's evidence check treats "
+      "the script IDs the package links to one approved person as one person for an inherited physical or permanent "
+      "condition (no request text, a repair call may no longer be needed)"),
     # Stream G wave 1 (S3-201, M1-9): the character page on the Step 3 records and its K-2 routes; it changes no request
     # sent to a model or for a picture. E-03 (S3-107) uses the same switch, with the project opt-in, to store the Step 3
     # package beside each new direction: store reads and writes only, the 03 request is unchanged

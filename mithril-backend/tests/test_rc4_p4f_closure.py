@@ -224,6 +224,9 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_state_review.py::_checked_chain": (ORCHESTRATION, None, "the stored chain checked against the records"),
     C + "rc3_state_review.py::facts_of": (ORCHESTRATION, None, "each staged scene's stored stateFacts, read in full or "
                                                                "refused; a staged scene is one with a graph (N2-2b)"),
+    C + "rc3_state_review.py::people_of": (ORCHESTRATION, None, "the staged scenes' stored statePeople map, read in "
+                                                                "full or refused; one map for every staged scene "
+                                                                "(PV12-F2)"),
     C + "rc3_state_review.py::ledger_operation": (ORCHESTRATION, None, "whether an answer takes the guarded ledger "
                                                                        "path, from the stored item (N2-3)"),
     "app/api/routes/rc3_approvals.py::_ledger_path": (ORCHESTRATION, None, "the answer route's pre-read choosing the "

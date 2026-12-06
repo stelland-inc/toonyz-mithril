@@ -224,6 +224,8 @@ def verify(doc: dict[str, Any], run: dict[str, Any] | None, answers: list[dict[s
         # N2-2b (N2B-1): its scenes' stored engine facts, which the replay gives each scene; facts that cannot be read
         # in full are unverified as facts_invalid.
         rs.facts_of(doc.get("sceneGraphs") or {})
+        # PV12-F2: likewise its stored same-person map (people_invalid).
+        rs.people_of(doc.get("sceneGraphs") or {})
     except rs.StateReviewRefusedError as exc:
         return exc.code
     records = doc.get("sceneGraphs") or {}

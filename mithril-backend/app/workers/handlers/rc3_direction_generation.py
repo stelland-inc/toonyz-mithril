@@ -39,6 +39,7 @@ from app.core import (
     rc3_state_review,
     rc3_step3_access,
     rc3_step3_package,
+    rc3_step3_people,
     rc3_step3_planning,
     story_abilities,
     story_entities,
@@ -265,6 +266,18 @@ def _step3_planning(package: dict[str, Any] | None,
         return None, {}, rc3_step3_planning.record(package, refused=STEP3_PLANNING_BUILD_FAILED)
     return people, outfits, rc3_step3_planning.record(
         package, parts={"direction": direction_part, "staging": staging_part})
+
+
+def _step3_same_person(package: dict[str, Any] | None) -> dict[str, str]:
+    """PV12-F2: ``rc3_step3_people.same_person`` of the package E-03 built, or ``{}`` (none built, or a map that cannot
+    be made: staging then checks evidence as today). Never raises."""
+    if package is None:
+        return {}
+    try:
+        return rc3_step3_people.same_person(package)
+    except Exception:  # noqa: BLE001 - it only widens an evidence check; Direction runs as today
+        logger.warning("[RC3-DIRECTION] the Step 3 same-person map could not be made; staging as today", exc_info=True)
+        return {}
 
 
 async def _ledger_conflicts(
@@ -737,6 +750,7 @@ async def _stage(
     entity_names: dict[str, Any] | None = None,
     faces: dict[str, list[str]] | None = None,
     outfits: dict[str, list[dict[str, Any]]] | None = None,
+    people: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Batch 3 staging pass: ``{sceneGraphs, sceneGraphDigest}`` for the direction doc.
 
@@ -757,6 +771,9 @@ async def _stage(
     exactly those payloads (``rc3_step3_planning.staging``); every other payload and its template are as without it.
     SC-2c: and ``presence``, the engine's presence check, whose findings ride in each scene's one repair call
     (``rc3_staging.stage_scenes``, ``rc3_presence``).
+    PV12-F2: with ``rc3_step3_planning_enabled`` and the v4 path, ``people`` (``rc3_step3_people.same_person`` of the
+    package E-03 built) on ``V4Staging``: a person's condition under one state ID is evidence under another. Off or
+    empty: ``V4Staging.people`` is None and nothing changes.
     """
     # Batches 4-5: the same call also writes performances, event salience and transitions;
     # audio V2: and how each speaker says the line.
@@ -834,7 +851,7 @@ async def _stage(
                                         enforcement=dict(enforcement or {}), opening=opening,
                                         ledger_facts=settings.rc3_carry_forward_enabled
                                         and settings.rc3_world_state_enabled,
-                                        entity_names=entity_names)} if v4
+                                        entity_names=entity_names, people=people or None)} if v4
            else {"constrained_for": _constrained_for(rooms or {})} if constrained else {}),
         # RC4 E1 P1b (D5 (c)): the production door fix stamps v1-path scenes. With the flag off the call is exactly
         # what it was (no new argument at all); the v4 path stamps its own graphs and ignores it.
@@ -963,8 +980,12 @@ async def process_rc3_direction(job_id: str) -> dict:
         # direction records what was sent. Off: nothing is read, written or sent; with nothing to send, 03 is unchanged.
         step3_people: dict[str, Any] | None = None
         step3_outfits: dict[str, list[dict[str, Any]]] = {}
+        step3_same_person: dict[str, str] = {}
         if settings.rc3_step3_planning_enabled:
             step3_people, step3_outfits, step3_record = _step3_planning(built, run)
+            # PV12-F2: the script IDs the package links to one approved person, for v4 staging's evidence check. From the
+            # package E-03 built (no new read); none built, or a map that cannot be made, is an empty map.
+            step3_same_person = _step3_same_person(built)
             if step3_people is not None:
                 payload = {**payload, rc3_step3_planning.DIRECTION_FIELD: step3_people}
             await update_direction({"step3Planning": step3_record})
@@ -1133,6 +1154,8 @@ async def process_rc3_direction(job_id: str) -> dict:
                 # E-04 (S3-206): each scene's approved outfits, read only with the planning switch on the v4 path;
                 # off, or nothing approved, no new argument is passed.
                 **({"outfits": step3_outfits} if v4 and step3_outfits else {}),
+                # PV12-F2: the same-person map, on the v4 path only; off, or no two IDs of one person, no new argument.
+                **({"people": step3_same_person} if v4 and step3_same_person else {}),
             )
             unavailable = staging_fields.pop(_STATE_UNAVAILABLE_MARK, [])
             if v4:
