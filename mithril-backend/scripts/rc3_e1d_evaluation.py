@@ -1178,7 +1178,9 @@ def _m27_first_brief(run: Run, sid: str, previous: dict[str, Any]) -> tuple[list
                                run.inherited(sid), facts=record.get("stateFacts"),
                                previous_camera=run.reader(sid).get("previousCamera"),
                                # PV12-F2 (review F2R-3): the stored same-person map, as staging and replay pass it.
-                               **({"people": record["statePeople"]} if record.get("statePeople") else {}))
+                               **({"people": record["statePeople"]} if record.get("statePeople") else {}),
+                               # PV12-F2b: and the stored refinement mark, likewise.
+                               **({"refinements": True} if record.get("stateRefinements") is True else {}))
     brief = [v for v in result["violations"]
              if v.get("level") == "error" and v.get("code") in v2.INTEGRITY and v.get("code") not in V4_NOT_REPAIRED]
     findings = [f for f in result["findings"]

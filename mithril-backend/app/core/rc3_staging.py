@@ -70,7 +70,14 @@ class V4Staging:
     ``rc3_step3_planning_enabled``). Each evaluation (first reply and verified repair) gets it, so a physical or
     permanent part inherited under one of a person's IDs is evidence for the same part staged under another, and each
     evaluated scene's record carries it as ``statePeople`` for the review replay. None or empty (the default): no
-    evaluation gets it and no record carries it; nothing changes."""
+    evaluation gets it and no record carries it; nothing changes.
+
+    PV12-F2b: ``refine`` (set by the direction job only with ``rc3_step3_planning_enabled`` and Step 3 planning that
+    sends something): a scene whose cast holds an inherited physical or permanent condition
+    (``rc3_state_v2.inherited_conditions_v2`` of the verified state it inherits, with ``people``) is sent those
+    conditions as ``inherited_conditions`` (last), both its evaluations get ``refinements=True`` (a sourced
+    re-description of such a condition is evidence) and its record carries ``stateRefinements: true`` for the review
+    replay. A scene with nothing to show, and every scene with ``refine`` False (the default), is exactly as before."""
 
     rooms: dict[str, dict[str, Any]] = field(default_factory=dict)
     unavailable: frozenset[str] = frozenset()
@@ -82,6 +89,7 @@ class V4Staging:
     # paragraph that names an entity instead of writing its ID. None: the ID alone counts, as before.
     entity_names: dict[str, Any] | None = None
     people: dict[str, str] | None = None
+    refine: bool = False
 
 
 def _unended(facts: dict[str, list[dict[str, Any]]], ended: frozenset[tuple[Any, Any]]) -> dict[str, list[dict[str, Any]]]:
@@ -124,6 +132,9 @@ def _ended_by_walk(result: dict[str, Any]) -> frozenset[tuple[Any, Any]]:
 
 # E-04 (S3-206): the staging payload field of the scene's approved outfits (``rc3_step3_planning.STAGING_FIELD``).
 STEP3_OUTFITS_FIELD = "approved_outfits"
+# PV12-F2b: the payload field of the scene's people's inherited conditions, and the record mark of a scene sent it.
+INHERITED_CONDITIONS_FIELD = "inherited_conditions"
+REFINEMENTS_KEY = "stateRefinements"
 
 _SHOT_FIELDS = (
     "shot_id", "primary_beat_ids", "composition", "camera_movement", "focus",
@@ -474,6 +485,12 @@ async def stage_scenes(
             faces=faces if v4 is not None else None,
             outfits=(outfits or {}).get(scene_id) if v4 is not None else None,
         )
+        # PV12-F2b: with refine, this scene's people's inherited conditions, exact text, from the verified state it
+        # inherits; only a scene with something to show is sent the field, evaluated with refinements and marked.
+        shown = (v2.inherited_conditions_v2(previous, _scene_cast(scene, shots), v4.people)
+                 if v4 is not None and v4.refine else [])
+        if shown:
+            payload[INHERITED_CONDITIONS_FIELD] = shown
         entry: dict[str, Any] = {
             "graph": None, "violations": [], "repaired": False, "error": None, "model": model,
         }
@@ -520,6 +537,8 @@ async def stage_scenes(
                 scene_input["roomUnavailable"] = True  # P-05: the scene is ROOM_UNAVAILABLE, never guessed roomless
             # PV12-F2: the same-person map only when there is one; otherwise no new keyword at all.
             people = {"people": copy.deepcopy(v4.people)} if v4.people else {}
+            # PV12-F2b: the refinement rule only for a scene sent inherited_conditions; otherwise no new keyword.
+            people.update({"refinements": True} if shown else {})
             result = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": reply}, previous,
                                  enforcement=v4.enforcement, facts=scene_facts, previous_camera=camera, **people)
             kept, rejected = reply, []
@@ -606,6 +625,9 @@ async def stage_scenes(
             if v4.people:
                 # PV12-F2: the map this scene's evaluations were given, for the review replay (rc3_state_review).
                 record["statePeople"] = copy.deepcopy(v4.people)
+            if shown:
+                # PV12-F2b: this scene was evaluated with refinements, for the review replay (rc3_state_review).
+                record[REFINEMENTS_KEY] = True
             graphs[scene_id] = record
             previous = copy.deepcopy(result["effectiveExit"])
             kept_shots = sg._scene(kept).get("shots") or []

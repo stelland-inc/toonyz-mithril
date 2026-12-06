@@ -29,7 +29,6 @@ from tests.test_rc3_direction_handler import FakeQueue, FakeRuns
 ON = ("rc3_step3_planning_enabled",)
 HOST = s.HOST
 FIELD = "inherited_conditions"
-NEW = pytest.mark.xfail(strict=True, reason="PV12-F2b: the expected behaviour, before the code exists")
 
 
 def _injured_s02():
@@ -88,7 +87,6 @@ def _v4_template(sent_x):
 # --- the prompts --------------------------------------------------------------------------------------------------------
 
 
-@NEW
 def test_every_v4_and_e04_staging_template_has_its_conditions_variant_registered():
     bases = (*CONSTRAINED_V4_STAGING_PROMPTS.values(), *BLOCKING_STAGING_PROMPTS.values(),
              *prompts.STAGING_PLANNING_PROMPTS.values())
@@ -107,7 +105,6 @@ def test_the_e04_staging_templates_are_unchanged():
         assert prompts.staging(t).version == f"{t.version}.step3-v1"
 
 
-@NEW
 def test_the_block_names_the_fields_and_says_its_texts_are_data():
     block = prompts.RC3_STEP3_CONDITIONS_TEXT
     assert block.startswith("CONDITIONS THAT CONTINUE\n")
@@ -118,7 +115,6 @@ def test_the_block_names_the_fields_and_says_its_texts_are_data():
         assert word not in block
 
 
-@NEW
 @pytest.mark.parametrize("blocking", [False, True])
 def test_the_refinement_schema_adds_exactly_two_fields_to_an_entry_condition_part(blocking):
     _, schema, _ = staging_bundle(True, True, True, constrained_v4=True, blocking=blocking)
@@ -136,7 +132,6 @@ def test_the_refinement_schema_adds_exactly_two_fields_to_an_entry_condition_par
     assert got == kept  # nothing else moved
 
 
-@NEW
 def test_the_refinement_validator_reads_the_new_schema():
     from jsonschema import Draft202012Validator
 
@@ -155,7 +150,6 @@ def test_the_refinement_validator_reads_the_new_schema():
 # --- the direction job -------------------------------------------------------------------------------------------------
 
 
-@NEW
 @pytest.mark.asyncio
 async def test_on_the_scene_with_an_inherited_condition_gets_the_field_the_block_and_the_schema(monkeypatch):
     sent = await _run(monkeypatch, on=ON)
@@ -163,7 +157,8 @@ async def test_on_the_scene_with_an_inherited_condition_gets_the_field_the_block
     assert s03, "S03 was staged"
     for x in s03:  # the first request and its repair alike
         user = json.loads(x["user"])
-        assert list(user)[-1] == FIELD
+        # The last field of the first request; a repair adds previous_reply and violations after it, as always.
+        assert [k for k in user if k not in ("previous_reply", "violations")][-1] == FIELD
         assert user[FIELD] == [{"ids": [HOST], "conditions": [{"text": "injured", "kind": "physical", "until": None}]}]
         assert x["system"] == prompts.staging_conditions(_v4_template(x)).render()
         assert "refines" in json.dumps(x["schema"]) and "source_refs" in json.dumps(x["schema"])
@@ -173,7 +168,6 @@ async def test_on_the_scene_with_an_inherited_condition_gets_the_field_the_block
             assert prompts.RC3_STEP3_CONDITIONS_TEXT not in x["system"]
 
 
-@NEW
 @pytest.mark.asyncio
 async def test_on_the_additions_are_the_only_difference_from_the_same_job_without_refine(monkeypatch):
     on = await _run(monkeypatch, on=ON)
@@ -196,7 +190,10 @@ async def test_on_the_additions_are_the_only_difference_from_the_same_job_withou
             assert user == json.loads(y["user"])
             assert x["system"] == y["system"] + "\n\n" + prompts.RC3_STEP3_CONDITIONS_TEXT
             assert x["schema"] == prompts.with_condition_refinements(y["schema"])
-            assert x["options"] == y["options"] and x["model"] == y["model"]
+            # The call records the template's version (the step3c-v1 suffix); every other option is the same.
+            want = copy.deepcopy(y["options"])
+            want["meta"]["prompt_version"] += ".step3c-v1"
+            assert x["options"] == want and x["model"] == y["model"]
         else:
             assert x == y
 
@@ -229,7 +226,6 @@ def staged(monkeypatch):
     return got
 
 
-@NEW
 @pytest.mark.asyncio
 async def test_the_job_refines_only_with_the_planning_switch_and_something_approved(monkeypatch, staged):
     await _run(monkeypatch, on=ON)

@@ -751,6 +751,7 @@ async def _stage(
     faces: dict[str, list[str]] | None = None,
     outfits: dict[str, list[dict[str, Any]]] | None = None,
     people: dict[str, str] | None = None,
+    refine: bool = False,
 ) -> dict[str, Any]:
     """Batch 3 staging pass: ``{sceneGraphs, sceneGraphDigest}`` for the direction doc.
 
@@ -774,6 +775,10 @@ async def _stage(
     PV12-F2: with ``rc3_step3_planning_enabled`` and the v4 path, ``people`` (``rc3_step3_people.same_person`` of the
     package E-03 built) on ``V4Staging``: a person's condition under one state ID is evidence under another. Off or
     empty: ``V4Staging.people`` is None and nothing changes.
+    PV12-F2b: with ``rc3_step3_planning_enabled``, the v4 path and Step 3 planning that sends something, ``refine`` on
+    ``V4Staging``: a payload that then carries ``inherited_conditions`` is sent its template with the CONDITIONS THAT
+    CONTINUE block (``planning_prompts.staging_conditions``) and the v4 schema with ``refines`` and ``source_refs``
+    (``planning_prompts.with_condition_refinements``) and its validator; every other payload exactly as without it.
     """
     # Batches 4-5: the same call also writes performances, event salience and transitions;
     # audio V2: and how each speaker says the line.
@@ -798,25 +803,32 @@ async def _stage(
         relations is not None,
         **gate,
     )
+    # PV12-F2b: the schema and validator of a payload that carries inherited_conditions (v4 with refine only).
+    refined_schema = planning_prompts.with_condition_refinements(schema) if v4 and refine else None
+    refined_validator = planning_prompts.schema_validator(refined_schema) if refined_schema is not None else None
     shared = CallRecorder(recorder.s3_prefix, _calls_only(recorder.update), job=recorder.job)
     shared.calls = recorder.calls  # one calls list for 03 and the staging calls
     paragraphs = await _source_paragraphs(run)
 
     async def call_pass(payload: dict[str, Any], scene_id: str, attempt: int) -> dict[str, Any]:
+        # E-04: the APPROVED OUTFITS block only for a payload that carries approved outfits (v4 only).
+        chosen = planning_prompts.staging(template) if rc3_staging.STEP3_OUTFITS_FIELD in payload else template
+        # PV12-F2b: the CONDITIONS THAT CONTINUE block, schema and validator only for a payload that carries
+        # inherited_conditions (v4 with refine only).
+        refined = refined_schema is not None and rc3_staging.INHERITED_CONDITIONS_FIELD in payload
         return await call_stage(
             shared,
             provider=get_llm_provider(provider_id),
             provider_id=provider_id,
             model=model,
             api_key=api_key,
-            # E-04: the APPROVED OUTFITS block only for a payload that carries approved outfits (v4 only).
-            template=(planning_prompts.staging(template) if rc3_staging.STEP3_OUTFITS_FIELD in payload else template),
+            template=planning_prompts.staging_conditions(chosen) if refined else chosen,
             stage="rc3_staging",
             schema_name="staging",
             file_name=f"03s_staging_{scene_id}_a{attempt}.json",
             payload=payload,
-            schema=schema,
-            validator=validator,
+            schema=refined_schema if refined else schema,
+            validator=refined_validator if refined else validator,
         )
 
     graphs = await rc3_staging.stage_scenes(
@@ -851,7 +863,8 @@ async def _stage(
                                         enforcement=dict(enforcement or {}), opening=opening,
                                         ledger_facts=settings.rc3_carry_forward_enabled
                                         and settings.rc3_world_state_enabled,
-                                        entity_names=entity_names, people=people or None)} if v4
+                                        entity_names=entity_names, people=people or None,
+                                        **({"refine": True} if refine else {}))} if v4
            else {"constrained_for": _constrained_for(rooms or {})} if constrained else {}),
         # RC4 E1 P1b (D5 (c)): the production door fix stamps v1-path scenes. With the flag off the call is exactly
         # what it was (no new argument at all); the v4 path stamps its own graphs and ignores it.
@@ -981,11 +994,15 @@ async def process_rc3_direction(job_id: str) -> dict:
         step3_people: dict[str, Any] | None = None
         step3_outfits: dict[str, list[dict[str, Any]]] = {}
         step3_same_person: dict[str, str] = {}
+        step3_refine = False
         if settings.rc3_step3_planning_enabled:
             step3_people, step3_outfits, step3_record = _step3_planning(built, run)
             # PV12-F2: the script IDs the package links to one approved person, for v4 staging's evidence check. From the
             # package E-03 built (no new read); none built, or a map that cannot be made, is an empty map.
             step3_same_person = _step3_same_person(built)
+            # PV12-F2b: v4 staging may re-describe an inherited condition, only when the planning sends something (E-04:
+            # with nothing approved, every request is the switch-off request).
+            step3_refine = step3_people is not None or bool(step3_outfits) or bool(step3_same_person)
             if step3_people is not None:
                 payload = {**payload, rc3_step3_planning.DIRECTION_FIELD: step3_people}
             await update_direction({"step3Planning": step3_record})
@@ -1156,6 +1173,9 @@ async def process_rc3_direction(job_id: str) -> dict:
                 **({"outfits": step3_outfits} if v4 and step3_outfits else {}),
                 # PV12-F2: the same-person map, on the v4 path only; off, or no two IDs of one person, no new argument.
                 **({"people": step3_same_person} if v4 and step3_same_person else {}),
+                # PV12-F2b: a sourced re-description of an inherited condition, on the v4 path only; off, or nothing
+                # sent by the planning, no new argument.
+                **({"refine": True} if v4 and step3_refine else {}),
             )
             unavailable = staging_fields.pop(_STATE_UNAVAILABLE_MARK, [])
             if v4:

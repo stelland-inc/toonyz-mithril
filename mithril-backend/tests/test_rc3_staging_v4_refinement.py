@@ -30,7 +30,6 @@ PEOPLE = {A: "chr_host#age:adult", B: "chr_host#age:adult"}
 BANDAGES = "white bandages wrapped around both eyes"
 INJURED = "injured"
 FIELD = "inherited_conditions"
-NEW = pytest.mark.xfail(strict=True, reason="PV12-F2b: the expected behaviour, before the code exists")
 
 
 def part(text, refines=None, refs=()):
@@ -120,7 +119,6 @@ async def test_without_refine_nothing_is_sent_or_stored_and_s03_is_repaired(seen
     assert [v["code"] for v in calls.made[2][2]["violations"]] == ["PHYSICAL_WITHOUT_EVIDENCE"]
 
 
-@NEW
 def test_v4_staging_does_not_refine_by_default():
     assert rc3_staging.V4Staging().refine is False
 
@@ -128,7 +126,6 @@ def test_v4_staging_does_not_refine_by_default():
 # --- on -----------------------------------------------------------------------------------------------------------------
 
 
-@NEW
 @pytest.mark.asyncio
 async def test_with_refine_s03_is_shown_the_persons_inherited_condition_and_needs_no_repair(seen):
     out, calls = await stage(people=dict(PEOPLE), refine=True)
@@ -146,7 +143,6 @@ async def test_with_refine_s03_is_shown_the_persons_inherited_condition_and_need
     assert texts == [INJURED, BANDAGES]
 
 
-@NEW
 @pytest.mark.asyncio
 async def test_with_refine_one_id_is_shown_its_own_condition():
     out, calls = await stage(s03=reply_s03_one, script_s03=S03_ONE, refine=True)
@@ -155,7 +151,6 @@ async def test_with_refine_one_id_is_shown_its_own_condition():
     assert out["S03"]["violations"] == [] and len(calls.made) == 2
 
 
-@NEW
 @pytest.mark.asyncio
 async def test_with_refine_an_invented_condition_is_repaired_and_the_repair_is_shown_the_field_too(seen):
     out, calls = await stage(s03=invented_s03, people=dict(PEOPLE), refine=True)
@@ -167,7 +162,6 @@ async def test_with_refine_an_invented_condition_is_repaired_and_the_repair_is_s
     assert seen == [("S02", "absent"), ("S03", True), ("S03", True)]  # the verified repair is evaluated with it too
 
 
-@NEW
 @pytest.mark.asyncio
 async def test_with_refine_but_no_map_the_other_ids_condition_is_not_shown_and_s03_is_as_today(seen):
     """B's own state holds nothing and nothing links it to A: nothing to show, so S03 is exactly what it is without
@@ -178,7 +172,6 @@ async def test_with_refine_but_no_map_the_other_ids_condition_is_not_shown_and_s
     assert all(kw == "absent" for _, kw in seen)
 
 
-@NEW
 @pytest.mark.asyncio
 async def test_a_scene_with_nothing_to_show_is_exactly_as_without_refine():
     out, calls = await stage(people=dict(PEOPLE), refine=True)
@@ -186,7 +179,6 @@ async def test_a_scene_with_nothing_to_show_is_exactly_as_without_refine():
     assert out["S02"] == today["S02"] and payloads(calls, "S02") == payloads(today_calls, "S02")
 
 
-@NEW
 @pytest.mark.asyncio
 async def test_a_chain_staged_with_refinements_replays_clean_and_without_the_key_it_is_a_mismatch():
     out, _ = await stage(people=dict(PEOPLE), refine=True)

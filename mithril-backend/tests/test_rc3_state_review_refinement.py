@@ -13,14 +13,12 @@ from app.core import rc3_state_review as rs
 from tests.test_rc3_staging_v4_refinement import PEOPLE, S02, S03, stage
 
 SCRIPT = {"scenes": [S02, S03]}
-NEW = pytest.mark.xfail(strict=True, reason="PV12-F2b: the expected behaviour, before the code exists")
 
 
 def check(records):
     return rs.self_check(records, rs.state_chain(SCRIPT, records), rs.script_beats(SCRIPT))
 
 
-@NEW
 @pytest.mark.asyncio
 async def test_records_without_the_key_read_as_no_refinements_and_replay_as_before():
     out, _ = await stage(people=dict(PEOPLE))
@@ -28,7 +26,6 @@ async def test_records_without_the_key_read_as_no_refinements_and_replay_as_befo
     assert check(out) == []
 
 
-@NEW
 @pytest.mark.asyncio
 async def test_a_scene_staged_with_refinements_replays_with_them():
     out, _ = await stage(people=dict(PEOPLE), refine=True)
@@ -46,7 +43,6 @@ def _refused(records, scene_id, why):
     assert check(records) and check(records)[0].startswith("refinements_invalid: ")
 
 
-@NEW
 @pytest.mark.asyncio
 @pytest.mark.parametrize("bad", [False, None, 1, "true", [], {}], ids=["false", "none", "one", "text", "list", "dict"])
 async def test_a_mark_that_is_not_true_is_refused(bad):
@@ -55,7 +51,6 @@ async def test_a_mark_that_is_not_true_is_refused(bad):
     _refused(out, "S03", "it is not true")
 
 
-@NEW
 @pytest.mark.asyncio
 async def test_a_scene_with_no_staging_result_never_carries_the_mark():
     out, _ = await stage(people=dict(PEOPLE), refine=True)
@@ -64,7 +59,7 @@ async def test_a_scene_with_no_staging_result_never_carries_the_mark():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("refine", [pytest.param(False, id="off"), pytest.param(True, id="on", marks=NEW)])
+@pytest.mark.parametrize("refine", [pytest.param(False, id="off"), pytest.param(True, id="on")])
 async def test_replay_passes_the_keyword_only_for_a_scene_that_carries_the_mark(monkeypatch, refine):
     from app.core import rc3_continuity_calibration as cal
 
@@ -81,7 +76,6 @@ async def test_replay_passes_the_keyword_only_for_a_scene_that_carries_the_mark(
     assert seen == [("S02", "absent"), ("S03", True if refine else "absent")]
 
 
-@NEW
 @pytest.mark.parametrize("call", [("keep_inherited", "a long enough reason"), ("not_an_answer", ""),
                                   ("accept_staged", "short")])
 def test_an_answer_is_refused_on_an_unreadable_mark_before_the_answer_and_its_reason(call):
@@ -97,7 +91,7 @@ def test_an_answer_is_refused_on_an_unreadable_mark_before_the_answer_and_its_re
     assert (caught.value.code, caught.value.status) == (rs.REFINEMENTS_INVALID, 409)
 
 
-@pytest.mark.parametrize("stored", [pytest.param(None, id="none"), pytest.param(True, id="true", marks=NEW)])
+@pytest.mark.parametrize("stored", [pytest.param(None, id="none"), pytest.param(True, id="true")])
 def test_the_m27_evaluation_script_evaluates_the_first_reply_with_the_stored_mark(monkeypatch, stored):
     """As ``stage_scenes`` evaluated it: ``refinements=True`` for a record that carries the mark, no keyword otherwise."""
     from types import SimpleNamespace

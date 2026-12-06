@@ -640,6 +640,8 @@ class _Ctx:
         self.legacy = legacy
         self.findings: list[dict[str, Any]] = []
         self.items: dict[str, dict[str, Any]] = {}
+        # PV12-F2b: the reply's refinement claims (``_refinement_claims``), or None (refinements off: never read).
+        self.refinements: dict[str, dict[str, dict[str, Any]]] | None = None
 
     def answer(self, item_id: str) -> dict[str, Any] | None:
         return self.answers.get(item_id)
@@ -1525,12 +1527,20 @@ def _check_new_conditions(cid: str, c: dict[str, Any], before: dict[str, Any] | 
     (accepting a permanent one needs an owner-origin ledger fact, OD-1 condition 3).
 
     PV12-F2: ``linked`` (``_same_person_parts``) are the same person's inherited physical and permanent parts under
-    another state ID; a staged part with the same text is inherited, as under its own ID. Nothing is recorded here."""
-    inherited_keys = {_part_key(p) for p in [*((before or {}).get("conditions") or []), *linked]}
+    another state ID; a staged part with the same text is inherited, as under its own ID. Nothing is recorded here.
+
+    PV12-F2b: with refinements on, a physical part that names, in ``refines``, one of those inherited parts and cites
+    this scene's paragraphs (``_refined``) is evidenced; its ``source`` says so."""
+    inherited = [*((before or {}).get("conditions") or []), *linked]
+    inherited_keys = {_part_key(p) for p in inherited}
     fact_keys = {_part_key(f) for f in facts.get(cid, [])}
     for part in c["conditions"]:
         kind, key = part.get("kind"), _part_key(part)
         if kind not in ("physical", "permanent") or key in inherited_keys or key in fact_keys or part.get("source"):
+            continue
+        refined = _refined(cid, part, inherited, ctx)
+        if refined is not None:
+            part["source"] = refined
             continue
         rule = "PHYSICAL_WITHOUT_EVIDENCE" if kind == "physical" else "PERMANENT_WITHOUT_EVIDENCE"
         item_id = _attr_item(ctx, cid, f"condition:{key}", [rule], None, part)
@@ -1544,6 +1554,73 @@ def _check_new_conditions(cid: str, c: dict[str, Any], before: dict[str, Any] | 
         else:
             part["source"] = {"owner": answer.get("answerId"),
                               **({"ledgerEntryId": answer["ledgerEntryId"]} if kind == "permanent" else {})}
+
+
+def _refined(cid: str, part: dict[str, Any], inherited: list[dict[str, Any]], ctx: _Ctx) -> dict[str, Any] | None:
+    """PV12-F2b: the evidence for a staged physical part that re-describes an inherited condition of the same person,
+    or None. Only with refinements on (``ctx.refinements``), and only when **all** hold: the part is ``physical``; its
+    claim's ``refines`` is the text (``_part_key``) of a physical or permanent part in ``inherited`` (the verified
+    inherited parts of ``cid`` and of its same-person IDs, never a staged one); its ``source_refs`` are not empty and
+    each is a paragraph of a beat of this scene whose ``actor_refs`` name ``cid`` (unknown beats: none is). The checker
+    never reads what a paragraph says, as for every sourced event."""
+    claim = (ctx.refinements or {}).get(cid, {}).get(_part_key(part))
+    if claim is None or part.get("kind") != "physical":
+        return None
+    wanted = _part_key({"text": claim["refines"]})
+    anchor = next((p for p in inherited if p.get("kind") in ("physical", "permanent") and _part_key(p) == wanted), None)
+    refs = claim["source_refs"]
+    if anchor is None or not refs:
+        return None
+    naming = [b for b in ctx.beats or [] if cid in (b.get("actor_refs") or [])]
+    if not all(isinstance(r, str) and any(r in (b.get("source_refs") or []) for b in naming) for r in refs):
+        return None
+    return {"refines": anchor["text"], "source_refs": list(refs)}
+
+
+def _refinement_claims(graph: dict[str, Any]) -> dict[str, dict[str, dict[str, Any]]]:
+    """PV12-F2b: ``{entity_id: {part key: {"refines", "source_refs"}}}`` from the reply's own entry: each condition part
+    whose ``refines`` is a non-empty text (the first claim of a text counts). ``source_refs`` that is not a list is no
+    citation. Read only with refinements on; the parsed entry never carries these fields."""
+    out: dict[str, dict[str, dict[str, Any]]] = {}
+    for c in (sg._scene(graph).get("entry") or {}).get("characters") or []:
+        if not isinstance(c, dict):
+            continue
+        for p in c.get("conditions") or []:
+            refines = p.get("refines") if isinstance(p, dict) else None
+            if isinstance(refines, str) and refines.strip():
+                refs = p.get("source_refs")
+                out.setdefault(c.get("entity_id"), {}).setdefault(
+                    _part_key(p), {"refines": refines, "source_refs": list(refs) if isinstance(refs, list) else []})
+    return out
+
+
+def inherited_conditions_v2(inherited: dict[str, Any] | None, ids: Any,
+                            people: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    """PV12-F2b: the staging request's ``inherited_conditions``: for each person among ``ids`` (a scene's cast), every
+    script ID of that person (the ID alone, or its ``people`` group: ``rc3_step3_people.same_person``) and the physical
+    and permanent parts the verified ``inherited`` state holds under any of them (IDs in sorted order, each text once by
+    ``_part_key``), in the reply's entry vocabulary (``_payload_part``). Exactly the anchors ``_refined`` accepts for a
+    staged ID. A person with no such part is left out; ``[]`` without a v2 state."""
+    if not _is_v2_state(inherited):
+        return []
+    people = people or {}
+    held = inherited["characters"]
+    groups: dict[tuple[str, str], list[str]] = {}
+    for cid in sorted({i for i in ids if isinstance(i, str)}):
+        key = ("person", people[cid]) if cid in people else ("id", cid)
+        groups.setdefault(key, sorted(i for i, k in people.items() if k == key[1]) if key[0] == "person" else [cid])
+    out = []
+    for members in sorted(groups.values()):
+        seen: set[str] = set()
+        shown = []
+        for member in members:
+            for p in (held.get(member) or {}).get("conditions") or []:
+                if p.get("kind") in ("physical", "permanent") and _part_key(p) not in seen:
+                    seen.add(_part_key(p))
+                    shown.append(_payload_part(p))
+        if shown:
+            out.append({"ids": members, "conditions": shown})
+    return out
 
 
 DESCRIPTION_KEPT = "DESCRIPTION_KEPT"
@@ -1871,16 +1948,21 @@ def map_references(graph: dict[str, Any], geo: dict[str, Any], scene_id: Any) ->
 
 def evaluate_scene(scene: dict[str, Any], inherited: dict[str, Any] | None, *, answers: dict[str, dict[str, Any]] | None = None,
                    facts: dict[str, list[dict[str, Any]]] | None = None, previous_camera: dict[str, Any] | None = None,
-                   legacy: bool = False, people: dict[str, str] | None = None) -> dict[str, Any]:
+                   legacy: bool = False, people: dict[str, str] | None = None,
+                   refinements: bool = False) -> dict[str, Any]:
     """One scene: ``scene`` is ``{sceneId, graph, room (derive_room), beats, release, decisionContinuous}``. Never
     raises: an engine failure is ``review`` with ``ENGINE_ERROR`` and the inherited state passed on (P-04).
 
     PV12-F2: ``people`` (``{script_id: person key}``, ``rc3_step3_people.same_person``): a
     physical or permanent part inherited under another ID of the same person record is evidence for the same part
-    staged under this ID (``_same_person_parts``). None (the default) or empty: every result is exactly as before."""
+    staged under this ID (``_same_person_parts``). None (the default) or empty: every result is exactly as before.
+
+    PV12-F2b: ``refinements`` (``V4Staging.refine``, only with ``rc3_step3_planning_enabled``): a staged physical part
+    that re-describes an inherited condition of the same person, with this scene's paragraphs, is evidence
+    (``_refined``). False (the default): the reply's ``refines`` and ``source_refs`` are never read."""
     scene_id = scene.get("sceneId")
     try:
-        return _evaluate(scene, inherited, answers or {}, facts, previous_camera, legacy, people)
+        return _evaluate(scene, inherited, answers or {}, facts, previous_camera, legacy, people, refinements)
     except Exception as exc:  # noqa: BLE001 - never silently accepted, never fatal (REQ-ENG-7)
         finding = _finding("ENGINE_ERROR", scene_id, None, None, message=f"{type(exc).__name__}: {exc}"[:300])
         item_id = _item_id(scene_id, ["engine"])
@@ -1939,7 +2021,7 @@ def _passthrough_reader(scene: dict[str, Any], inherited: dict[str, Any] | None,
 
 def _evaluate(scene: dict[str, Any], inherited: dict[str, Any] | None, answers: dict[str, dict[str, Any]],
               facts: dict[str, list[dict[str, Any]]] | None, previous_camera: dict[str, Any] | None,
-              legacy: bool, people: dict[str, str] | None = None) -> dict[str, Any]:
+              legacy: bool, people: dict[str, str] | None = None, refinements: bool = False) -> dict[str, Any]:
     graph = scene["graph"]
     scene_id = scene.get("sceneId") or sg._scene(graph).get("scene_id")
     room = scene.get("room") or derive_room(None)
@@ -1958,6 +2040,8 @@ def _evaluate(scene: dict[str, Any], inherited: dict[str, Any] | None, answers: 
                 "reader": _passthrough_reader(scene, inherited, previous_camera, "ROOM_UNAVAILABLE")}
     geo = _scene_geo(room, graph)
     ctx = _Ctx(scene_id, geo, scene.get("beats"), _release_of(scene, inherited), answers, previous_camera, legacy)
+    if refinements:
+        ctx.refinements = _refinement_claims(graph)  # PV12-F2b
     ctx.findings.extend(copy.deepcopy(room.get("findings") or []))
     for f in map_references(graph, geo, scene_id):
         item_id = _item_id(scene_id, ["reference", f["entity"]])

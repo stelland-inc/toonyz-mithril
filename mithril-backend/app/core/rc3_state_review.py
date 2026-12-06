@@ -413,6 +413,33 @@ def people_of(records: dict[str, Any]) -> dict[str, str] | None:
     return copy.deepcopy(found)
 
 
+# --- the scenes' stored refinement mark (PV12-F2b) --------------------------------------------------------------------
+
+REFINEMENTS_KEY = "stateRefinements"
+REFINEMENTS_INVALID = "refinements_invalid"
+
+
+def refinements_of(records: dict[str, Any]) -> dict[str, bool]:
+    """PV12-F2b: ``{scene_id: whether the scene was evaluated with refinements}`` (``stateRefinements``), read in full
+    before anything uses it, or refused (409 ``refinements_invalid``). Pure; the records are never changed.
+
+    A record without the key is False (every direction staged before PV12-F2b, or with it off: replayed as before). The
+    key is ``true`` only, and only on a record with a staged graph; anything else is never read in part."""
+    out: dict[str, bool] = {}
+    for scene_id, record in records.items():
+        record = record or {}
+        if REFINEMENTS_KEY not in record:
+            out[scene_id] = False
+            continue
+        why = ("a scene with no staging result carries it" if not record.get("graph")
+               else None if record[REFINEMENTS_KEY] is True else "it is not true")
+        if why is not None:
+            raise StateReviewRefusedError(REFINEMENTS_INVALID, f"The stored refinement mark of scene {scene_id} cannot "
+                                                               f"be read ({why}); only a re-run clears it")
+        out[scene_id] = True
+    return out
+
+
 # --- composing the episode opening, for the direction job (P4-C-7c-4) ------------------------------------------------
 #
 # Pure; the engine is reached only through ``_engine`` (P4-D-1), so the job never imports it.
@@ -687,10 +714,14 @@ def replay(records: dict[str, Any], chain: list[dict[str, Any]], beats: dict[str
     ``stateFacts``. Records that carry none replay with no facts, as before (C-1).
 
     PV12-F2: each walked scene is evaluated with the stored same-person map (``people_of``: refused as 409
-    ``people_invalid`` unless read in full). Records that carry none replay exactly as before (no keyword is passed)."""
+    ``people_invalid`` unless read in full). Records that carry none replay exactly as before (no keyword is passed).
+
+    PV12-F2b: a scene whose record carries ``stateRefinements`` is evaluated with ``refinements=True``
+    (``refinements_of``: refused as 409 ``refinements_invalid`` unless read in full); any other, with no keyword."""
     v2 = _engine()
     facts = facts_of(records)
     people = people_of(records)
+    refined = refinements_of(records)
     links = _checked_chain(chain, records)
     opening_scene: Any = None
     opening_state: dict[str, Any] | None = None
@@ -748,7 +779,8 @@ def replay(records: dict[str, Any], chain: list[dict[str, Any]], beats: dict[str
         mine = {item_id: a for item_id, a in applied.items() if a.get("sceneId") == scene_id}
         result = cal.enforce(v2.evaluate_scene, scene, inherited, answers=mine, enforcement=enforcement, owned=owned,
                              previous_camera=camera, facts=None if facts is None else facts[scene_id],
-                             **({} if people is None else {"people": copy.deepcopy(people)}))
+                             **({} if people is None else {"people": copy.deepcopy(people)}),
+                             **({"refinements": True} if refined[scene_id] else {}))
         record = v2.scene_record(body, result, base=stored)
         _carry_rejected_repair(record, stored, scene_id)
         out[scene_id] = record
@@ -1153,6 +1185,8 @@ def answer_item(doc: dict[str, Any], *, scene_id: str, item_id: str, answer: str
 
     PV12-F2: and so is its scenes' stored same-person map (``people_of``; 409 ``people_invalid``), likewise.
 
+    PV12-F2b: and so is its scenes' stored refinement mark (``refinements_of``; 409 ``refinements_invalid``), likewise.
+
     N2-3 (M94; Q6-a to Q6-g, G2): ``ledger`` (``LedgerAnswer``) is how the answer may touch the ledger. Without it
     everything is as before: a permanent accept is 422 ``permanent_not_supported``. With its ``fact`` (the guarded
     ledger path), an accept of an item ``ledger_acceptable`` takes is made through an owner-origin ledger fact: the
@@ -1180,6 +1214,7 @@ def answer_item(doc: dict[str, Any], *, scene_id: str, item_id: str, answer: str
     opening, opening_part = opening_of(doc)  # P4-C-7c-3 (Q-B): likewise
     facts_of(doc.get("sceneGraphs") or {})  # N2-2b (N2B-1): likewise; every replay below reads the same snapshot
     people_of(doc.get("sceneGraphs") or {})  # PV12-F2: likewise (409 people_invalid)
+    refinements_of(doc.get("sceneGraphs") or {})  # PV12-F2b: likewise (409 refinements_invalid)
     if answer not in ANSWERS_NOW and not (answer == ACCEPT and derived is not None):
         raise StateReviewRefusedError("answer_not_supported", "Only keep_inherited and restage are answered yet", 422)
     if not reason or len(reason.strip()) < MIN_REASON:
