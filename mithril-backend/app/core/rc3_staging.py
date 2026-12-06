@@ -478,6 +478,12 @@ async def stage_scenes(
     block_ended: tuple[str, frozenset[tuple[Any, Any]]] | None = None
     # PV12b-F1: per chain (main, each timeline), the place its verified state describes: the last evaluated scene's.
     places: dict[str, Any] = {}
+    # PV12b-F3 (CD-99 M-2): the script's known IDs: the StoryPack's entities and every ID the script's beats and the
+    # direction's shots and assets name. No StoryPack entities: none (nothing is ever released).
+    named = {r for sc in script.get("scenes") or [] for b in sc.get("beats") or [] for r in b.get("actor_refs") or []}
+    named |= {_entity(a) for x in direction.get("shots") or [] for a in x.get("asset_ids") or [] if isinstance(a, str)}
+    named |= {a.get(k) for a in assets for k in ("entity_ref", "state_ref")}
+    script_ids = sorted(i for i in v4.items | named if isinstance(i, str)) if v4 is not None and v4.items else []
     for scene in script.get("scenes") or []:
         scene_id = scene.get("scene_id")
         shots = shots_by_scene.get(scene_id) or []
@@ -514,7 +520,7 @@ async def stage_scenes(
         chain = (info or {}).get("timeline") or "main"
         if v4 is not None and v4.boundary and not opens and chain in places:
             mark = {"from": places[chain], "to": scene.get("location_ref"), "cast": _scene_cast(scene, shots),
-                    "items": sorted(v4.items)}
+                    "items": script_ids}
             state, report = v2.boundary_state(previous, mark, v4.people)
             if v2._canon(state) != v2._canon(previous):
                 inherited, crossed = state, {**mark, **report}

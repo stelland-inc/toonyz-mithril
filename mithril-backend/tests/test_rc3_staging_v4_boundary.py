@@ -256,3 +256,78 @@ def test_story_entities_are_every_entity_id_of_the_story_pack():
                          "x", {"display_name": "no id"}]}
     assert rc3_staging.story_entities(pack) == frozenset({"I_SWORD", "C_A"})
     assert rc3_staging.story_entities(None) == frozenset() == rc3_staging.story_entities({"entities": None})
+
+
+# --- CD-99 M-2: the script's known IDs in the mark --------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_marks_items_add_every_id_the_beats_shots_and_assets_name():
+    s01 = {**S01, "beats": [{**S01["beats"][0], "actor_refs": [A, C, "I_LAMP"]}]}
+    replies = {"S01": [reply_s01()], "S02": [reply_s02()]}
+    direction_extra = {"S02": ["ITEM:I_KEY", "CHAR:" + C]}
+
+    async def staged():
+        direction = {"shots": [{**x, "scene_id": sc["scene_id"],
+                                "asset_ids": direction_extra.get(sc["scene_id"], [])} for sc in (s01, S02)
+                               for x in sg._scene(replies[sc["scene_id"]][0])["shots"]]}
+        return await rc3_staging.stage_scenes(
+            script={"scenes": [s01, S02]}, direction=direction,
+            assets=[{"asset_id": "ITEM:I_MAP", "kind": "item", "entity_ref": "I_MAP", "state_ref": "I_MAP_TORN"}],
+            paragraphs=[], call_pass=Calls(copy.deepcopy(replies)), with_time=True,
+            v4=rc3_staging.V4Staging(rooms=ROOMS, people=dict(PEOPLE), **ON))
+
+    out = await staged()
+    assert out["S02"]["stateBoundary"]["items"] == sorted(
+        {*ITEMS, "I_LAMP", "I_KEY", "I_MAP", "I_MAP_TORN"})
+
+
+@pytest.mark.asyncio
+async def test_without_story_pack_entities_nothing_is_released_whatever_the_script_names():
+    out, calls = await stage(people=dict(PEOPLE), boundary=True, items=frozenset())
+    mark = out["S02"]["stateBoundary"]
+    assert mark["items"] == [] and mark["released"] == []
+    host = next(c for c in first(calls, "S02")["initial_state"]["characters"] if c["entity_id"] == A)
+    assert [x["prop_id"] for x in host["carrying"]] == sorted([CLOTH, RING])  # the cloth is still carried
+
+
+# --- CD-99 L-3: the place is the last evaluated scene's, the release the last staged scene's --------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_continuous_scene_after_a_failed_one_at_a_new_place_leaves_the_old_places_props():
+    """Home, then the forest (the call fails: the state is still home's, Q9), then the forest again in continuous time.
+    The third scene's release is ``none`` (from the failed scene, as today), and its state crosses home -> forest: the
+    home props are left. An intended exception to "a release-none scene is byte for byte today's" (design note)."""
+    s04 = scene("S04", FOREST, "직후", [A, C], "P0030")
+    s04_reply = graph("S04", [char(A, "clearing"), char(C, "clearing")], [shot("S04_SH1", kind="continuous")],
+                      props=[p(RING, A, "worn"), p(SWORD, C, "hand")], zones={"clearing": "a clearing by a stream"})
+    replies = {"S01": [reply_s01()], "S02": [reply_s02()], "S04": [s04_reply]}
+    on_out, on_calls = await stage((S01, S02, s04), copy.deepcopy(replies), fail={"S02"}, people=dict(PEOPLE), **ON)
+    off_out, off_calls = await stage((S01, S02, s04), copy.deepcopy(replies), fail={"S02"}, people=dict(PEOPLE))
+    on_s04, off_s04 = first(on_calls, "S04")["initial_state"], first(off_calls, "S04")["initial_state"]
+    assert on_s04["release"] == off_s04["release"] == "none"
+    assert [o["object_id"] for o in props(on_s04)] == [RING, SWORD]
+    assert {BOWL, CLOTH, TABLE} <= {o["object_id"] for o in props(off_s04)}
+    mark = on_out["S04"]["stateBoundary"]
+    assert (mark["from"], mark["to"], mark["released"]) == (HOME, FOREST, [CLOTH])
+    assert len([v for v in on_out["S04"]["violations"] if v["level"] == "error"]) < \
+        len([v for v in off_out["S04"]["violations"] if v["level"] == "error"])
+
+
+# --- CD-99 L-4: a scene with no place leaves the chain's place unknown (fail closed) ----------------------------------
+
+
+@pytest.mark.asyncio
+async def test_after_a_scene_with_no_place_the_next_place_change_is_not_known_and_nothing_is_left():
+    nowhere = {**S02, "location_ref": None, "time_context": "아침"}
+    s04 = scene("S04", FOREST, "오후", [A, C], "P0030")
+    s04_reply = graph("S04", [char(A, "clearing"), char(C, "clearing")], [shot("S04_SH1", kind="scene_change")],
+                      props=[p(RING, A, "worn"), p(SWORD, C, "hand")], zones={"clearing": "a clearing by a stream"})
+    same = graph("S02", [char(A, "z_door"), char(C, "z_bed")], [shot("S02_SH1", kind="scene_change")],
+                 props=[p(CLOTH, A, "hand"), p(RING, A, "worn"), p(SWORD, C, "hand"), p(TABLE, zone="z_bed"),
+                        p(BOWL, contained_in=TABLE)])
+    replies = {"S01": [reply_s01()], "S02": [same], "S04": [s04_reply, s04_reply]}
+    out, calls = await stage((S01, nowhere, s04), replies, people=dict(PEOPLE), **ON)
+    assert "stateBoundary" not in out["S02"] and "stateBoundary" not in out["S04"]
+    assert {BOWL, CLOTH, TABLE} <= {o["object_id"] for o in props(first(calls, "S04")["initial_state"])}

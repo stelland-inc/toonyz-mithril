@@ -1687,6 +1687,23 @@ KNOWN_HERE = "knownHere"
 _FOLLOWS = ("zone", "posture", "facing", "movement", "interaction")
 
 
+def _incidental(state: dict[str, Any], pid: str, items: set[str]) -> bool:
+    """PV12b-F3 (CD-99 M-2): a prop is clearly acting colour only when its ID is none of the script's known IDs
+    (``items``: the StoryPack's entities and every ID the script's beats and the direction's shots and assets name) and
+    neither its ID, read as words, nor its description names one of them by PV12-F1's own rule
+    (``rc4_approved_look.names``: the ID's last word) or by any word of its ID (``rc4_approved_look._id_words``, as
+    ``_resolve`` reads a clause). Anything else may be a script item under another ID: it is never released."""
+    from app.core import rc4_approved_look as look
+
+    if pid in items:
+        return False
+    text = f"{pid.replace('_', ' ')} {(state['props'].get(pid) or {}).get('description') or ''}"
+    lower = text.lower()
+    return not any(look.names(text, item) or any(re.search(rf"(?<![-\w]){re.escape(w)}(?:s|es)?(?![-\w])", lower)
+                                                 for w in look._id_words(item))
+                   for item in sorted(items))
+
+
 def boundary_state(state: dict[str, Any] | None, boundary: dict[str, Any],
                    people: dict[str, str] | None = None) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     """PV12b-F1 / F2 / F3: ``(state, report)``, the verified ``state`` a scene inherits as it is across the scene
@@ -1719,7 +1736,14 @@ def boundary_state(state: dict[str, Any] | None, boundary: dict[str, Any],
             continue
         old = present[0]
         if cid in characters:
-            characters[cid].update({a: copy.deepcopy(characters[old].get(a)) for a in _FOLLOWS}, present=True)
+            # CD-99 M-1: the cast ID keeps its own entry, takes the old ID's place, and every condition part the old
+            # ID holds that it does not (by ``_part_key``, sources kept), so no part only the old ID held is lost.
+            mine = characters[cid].get("conditions") or []
+            keys = {_part_key(part) for part in mine}
+            gained = [copy.deepcopy(part) for part in characters[old].get("conditions") or []
+                      if _part_key(part) not in keys and not keys.add(_part_key(part))]
+            characters[cid].update({a: copy.deepcopy(characters[old].get(a)) for a in _FOLLOWS}, present=True,
+                                   conditions=[*mine, *gained])
         else:
             characters[cid] = copy.deepcopy(characters[old])
         characters[old]["present"] = False
@@ -1733,7 +1757,8 @@ def boundary_state(state: dict[str, Any] | None, boundary: dict[str, Any],
         return out, report
     items = {i for i in boundary.get("items") or [] if isinstance(i, str)}
     for pid, p in sorted(props.items()):
-        if p.get("holder") and items and pid not in items and not any(_inside(out, i, pid) for i in items):
+        if p.get("holder") and items and all(_incidental(out, x, items) for x in props
+                                              if x == pid or _inside(out, x, pid)):
             p.update(holder=None, carry=None, zone=None)
             report["released"].append(pid)
     loose = [pid for pid in sorted(props) if not (props.get(outermost(out, pid)) or {}).get("holder")]

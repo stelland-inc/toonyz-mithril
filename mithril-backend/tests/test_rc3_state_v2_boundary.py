@@ -341,3 +341,112 @@ def test_without_the_keys_the_exit_has_none():
 def test_the_keys_end_at_a_released_start():
     result = v2.evaluate_scene({**_scene(_reply([_ring()]), "all")}, _known_state())
     assert "knownHere" not in result["effectiveExit"] and "elsewhere" not in result["effectiveExit"]
+
+
+# --- CD-99 M-1: an existing ID of the person keeps every condition the old ID held ------------------------------------
+
+
+def _part(text, kind="physical", **source):
+    return {"text": text, "kind": kind, **({"source": source} if source else {})}
+
+
+def test_an_existing_id_gains_the_old_ids_conditions_with_their_sources_once():
+    own = _part("Injured ", shot="S01_SH9", source_refs=["P0001"])  # the same part by _part_key: its own is kept
+    st = state({A: person(conditions=[INJURED, _part("scar", "permanent"), _part("scar", "permanent")]),
+                B: person(present=False, conditions=[own])}, {})
+    out, _ = cross(st, HOME, HOME, cast=[B], people=PEOPLE)
+    assert out["characters"][B]["conditions"] == [own, _part("scar", "permanent")]
+    assert out["characters"][A]["conditions"] == st["characters"][A]["conditions"]  # the old ID keeps its own
+
+
+def _probe(b_conditions, release="none"):
+    """The review's probe: A present and injured, B known but absent; the scene stages B (same place)."""
+    st = state({A: person(conditions=[INJURED]), B: person(present=False)}, {})
+    crossed, report = cross(st, HOME, HOME, cast=[B], people=PEOPLE)
+    assert report["renamed"] == {A: B}
+    reply = _reply([], chars=[char(B, "z_door", conditions=b_conditions)])
+    return v2.evaluate_scene(_scene(reply, release), crossed, people=PEOPLE)
+
+
+@pytest.mark.parametrize("release", ["none", "positions"])
+def test_the_new_id_dropping_the_old_ids_injury_is_a_departure_and_the_injury_stays(release):
+    result = _probe([], release)
+    assert [(f["rule"], f["entity"], f["attribute"]) for f in result["findings"]] == [
+        ("ENTRY_DEPARTURE", B, "condition")]
+    assert [p["text"] for p in result["effectiveExit"]["characters"][B]["conditions"]] == ["injured"]
+    assert result["effectiveExit"]["characters"][B]["present"] is True
+
+
+def test_the_new_id_keeping_the_injury_is_clean():
+    result = _probe([{"text": "injured", "kind": "physical", "until": None}])
+    assert result["findings"] == []
+    assert result["effectiveExit"]["characters"][B]["conditions"] == [INJURED]
+
+
+def test_back_and_forth_sighted_blind_sighted_never_loses_the_injury():
+    """A (sighted) is injured; S2 stages B (blind) at release positions; S3 stages A again at release none."""
+    s1 = state({A: person(conditions=[INJURED])}, {})
+    s2_in, _ = cross(s1, HOME, HOME, cast=[B], people=PEOPLE)
+    s2 = v2.evaluate_scene(_scene(_reply([], chars=[
+        char(B, "z_door", conditions=[{"text": "injured", "kind": "physical", "until": None},
+                                      {"text": "dazed", "kind": "temporary", "until": "action"}]),
+        char(A, None, present=False, conditions=[{"text": "injured", "kind": "physical", "until": None}])]),
+        "positions"), s2_in, people=PEOPLE)
+    assert s2["findings"] == []
+    s3_in, report = cross(s2["effectiveExit"], HOME, HOME, cast=[A], people=PEOPLE)
+    assert report["renamed"] == {B: A}
+    assert [p["text"] for p in s3_in["characters"][A]["conditions"]] == ["injured", "dazed"]
+    dropped = v2.evaluate_scene(_scene(_reply([], chars=[char(A, "z_door")]), "none"), s3_in, people=PEOPLE)
+    assert ("ENTRY_DEPARTURE", A, "integrity") in [(f["rule"], f["entity"], f["level"]) for f in dropped["findings"]]
+    assert "injured" in [p["text"] for p in dropped["effectiveExit"]["characters"][A]["conditions"]]
+    kept = v2.evaluate_scene(_scene(_reply([], chars=[char(A, "z_door", conditions=[
+        {"text": "injured", "kind": "physical", "until": None},
+        {"text": "dazed", "kind": "temporary", "until": "action"}])]), "none"), s3_in, people=PEOPLE)
+    assert [f for f in kept["findings"] if f["level"] == "integrity"] == []
+    assert [p["text"] for p in kept["effectiveExit"]["characters"][A]["conditions"]] == ["injured", "dazed"]
+
+
+# --- CD-99 M-2: a held prop is released only when it is clearly acting colour -----------------------------------------
+
+SILVER = [*ITEMS, "I_SILVER_SWORD"]
+
+
+@pytest.mark.parametrize("pid, description", [
+    ("silver_sword", "a slender silver blade"),  # the item's last word, in the ID
+    ("blade", "a silver sword"),                 # the item's last word, in the description
+    ("blade", "a silver blade"),                 # another word of the item's ID
+    ("swords", "two blades"),                    # a plural
+    ("I_SILVER_SWORD", ""),                      # the item itself
+], ids=["id_names_it", "description_names_it", "id_word", "plural", "the_item"])
+def test_a_held_prop_that_may_be_a_script_item_travels(pid, description):
+    st = state({A: person()}, {pid: prop(holder=A, carry="hand", zone=None, description=description)})
+    out, report = cross(st, items=SILVER)
+    assert out["props"] == st["props"] and report["released"] == []
+
+
+def test_a_script_item_under_another_id_left_out_is_still_found():
+    st = state({A: person()}, {"silver_sword": prop(holder=A, carry="hand", zone=None, description="a silver sword")})
+    crossed, _ = cross(st, items=SILVER)
+    result = v2.evaluate_scene(_scene(_reply([]), "positions"), crossed)
+    assert sorted((f["rule"], f["entity"]) for f in result["findings"]) == [
+        ("CT25", "silver_sword"), ("ENTRY_DEPARTURE", "silver_sword")]
+
+
+def test_acting_colour_is_still_released_beside_a_script_item():
+    st = state({A: person()}, {"dishcloth": prop(holder=A, carry="hand", zone=None, description="a damp dishcloth"),
+                               "silver_sword": prop(holder=A, carry="hand", zone=None, description="a sword")})
+    out, report = cross(st, items=SILVER)
+    assert report["released"] == ["dishcloth"] and sorted(out["props"]) == ["silver_sword"]
+
+
+def test_an_incidental_container_holding_what_may_be_a_script_item_travels():
+    st = state({A: person()}, {BAG: prop(holder=A, carry="worn", zone=None, description="a cloth bag"),
+                               "blade": prop(contained_in=BAG, zone=None, description="a silver blade")})
+    out, report = cross(st, items=SILVER)
+    assert out["props"] == st["props"] and report["released"] == []
+
+
+def test_a_character_ids_word_also_keeps_a_prop():
+    st = state({A: person()}, {"host_cup": prop(holder=A, carry="hand", zone=None, description="a cup")})
+    out, report = cross(st, items=[*ITEMS, A])
+    assert report["released"] == [] and "host_cup" in out["props"]
