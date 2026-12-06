@@ -450,3 +450,10 @@ def test_a_character_ids_word_also_keeps_a_prop():
     st = state({A: person()}, {"host_cup": prop(holder=A, carry="hand", zone=None, description="a cup")})
     out, report = cross(st, items=[*ITEMS, A])
     assert report["released"] == [] and "host_cup" in out["props"]
+
+
+def test_a_script_item_whose_id_has_no_word_to_match_still_travels():
+    """``I_K9``: its last word is not only letters and it has no other word, so only the ID list keeps it."""
+    st = state({A: person()}, {"I_K9": prop(holder=A, carry="hand", zone=None, description="a robot dog")})
+    out, report = cross(st, items=[*ITEMS, "I_K9"])
+    assert out["props"] == st["props"] and report["released"] == []

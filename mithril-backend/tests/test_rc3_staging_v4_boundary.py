@@ -273,13 +273,14 @@ async def test_the_marks_items_add_every_id_the_beats_shots_and_assets_name():
                                for x in sg._scene(replies[sc["scene_id"]][0])["shots"]]}
         return await rc3_staging.stage_scenes(
             script={"scenes": [s01, S02]}, direction=direction,
-            assets=[{"asset_id": "ITEM:I_MAP", "kind": "item", "entity_ref": "I_MAP", "state_ref": "I_MAP_TORN"}],
+            assets=[{"asset_id": "ITEM:I_MAP", "kind": "item", "entity_ref": "I_MAP", "state_ref": "I_MAP_TORN"},
+                    {"asset_id": "ITEM:I_CUP", "kind": "item", "entity_ref": "I_CUP"}],  # no state_ref: not an ID
             paragraphs=[], call_pass=Calls(copy.deepcopy(replies)), with_time=True,
             v4=rc3_staging.V4Staging(rooms=ROOMS, people=dict(PEOPLE), **ON))
 
     out = await staged()
     assert out["S02"]["stateBoundary"]["items"] == sorted(
-        {*ITEMS, "I_LAMP", "I_KEY", "I_MAP", "I_MAP_TORN"})
+        {*ITEMS, "I_LAMP", "I_KEY", "I_MAP", "I_MAP_TORN", "I_CUP"})
 
 
 @pytest.mark.asyncio
