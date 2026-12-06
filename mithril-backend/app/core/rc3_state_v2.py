@@ -1710,10 +1710,8 @@ def boundary_state(state: dict[str, Any] | None, boundary: dict[str, Any],
     people = people or {}
     cast = [cid for cid in boundary.get("cast") or [] if isinstance(cid, str)]
     for cid in cast:
-        key = people.get(cid)
-        if key is None:
-            continue
-        group = [i for i, k in people.items() if k == key and i != cid]
+        # An ID the map does not hold has no group (the map's keys are texts, never None): nothing moves for it.
+        group = [i for i, k in people.items() if k == people.get(cid) and i != cid]
         if any(i in cast for i in group) or (characters.get(cid) or {}).get("present"):
             continue
         present = [i for i in sorted(group) if (characters.get(i) or {}).get("present")]
@@ -1739,12 +1737,12 @@ def boundary_state(state: dict[str, Any] | None, boundary: dict[str, Any],
             p.update(holder=None, carry=None, zone=None)
             report["released"].append(pid)
     loose = [pid for pid in sorted(props) if not (props.get(outermost(out, pid)) or {}).get("holder")]
-    memory = out.pop(ELSEWHERE, None) or {}
-    leaving = {**(out.pop(KNOWN_HERE, None) or {}), **{pid: props.pop(pid) for pid in loose}}
+    memory = out.pop(ELSEWHERE, {})
+    leaving = {**out.pop(KNOWN_HERE, {}), **{pid: props.pop(pid) for pid in loose}}
     if leaving:
         memory[here] = {**memory.get(here, {}), **leaving}
         report["left"] = sorted(leaving)
-    arriving = {pid: p for pid, p in (memory.pop(there, None) or {}).items() if pid not in props}
+    arriving = {pid: p for pid, p in memory.pop(there, {}).items() if pid not in props}
     if arriving:
         out[KNOWN_HERE] = arriving
         report["known"] = sorted(arriving)

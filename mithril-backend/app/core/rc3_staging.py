@@ -512,7 +512,7 @@ async def stage_scenes(
         # used for its payload and both its evaluations only when it differs from the verified state (then marked).
         inherited, crossed = previous, None
         chain = (info or {}).get("timeline") or "main"
-        if v4 is not None and v4.boundary and previous is not None and not opens and chain in places:
+        if v4 is not None and v4.boundary and not opens and chain in places:
             mark = {"from": places[chain], "to": scene.get("location_ref"), "cast": _scene_cast(scene, shots),
                     "items": sorted(v4.items)}
             state, report = v2.boundary_state(previous, mark, v4.people)

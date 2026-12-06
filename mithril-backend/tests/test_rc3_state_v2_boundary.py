@@ -222,8 +222,14 @@ def test_nothing_moves_when_the_person_is_ambiguous_or_unknown(case):
 
 def test_a_cast_entry_that_is_not_an_id_is_ignored():
     st = state({A: person()}, {})
-    out, report = v2.boundary_state(st, {"from": HOME, "to": HOME, "cast": [None, 3, B], "items": []}, PEOPLE)
+    mark = {"from": HOME, "to": HOME, "cast": [None, 3, {"x": 1}, B], "items": []}
+    out, report = v2.boundary_state(st, mark, PEOPLE)
     assert report["renamed"] == {A: B}
+
+
+def test_an_items_entry_that_is_not_an_id_is_ignored():
+    out, report = cross(kitchen(), items=[*ITEMS, None, 3, {"x": 1}])
+    assert (out, report) == cross(kitchen())
 
 
 @pytest.mark.parametrize("bad", [None, {}, {"characters": {}}, {"characters": {}, "props": {}, "openings": {}}],
