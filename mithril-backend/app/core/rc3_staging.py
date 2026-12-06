@@ -79,7 +79,16 @@ class V4Staging:
     scene that ``mentions`` (``paragraph_mentions`` of the run's StoryPack) says mention each listed ID (a sourced
     re-description of such a condition is evidence), and its record carries ``stateRefinements: {"mentions": ...}``
     for the review replay. A scene with nothing to show, and every scene with ``refine`` False (the default), is
-    exactly as before."""
+    exactly as before.
+
+    PV12b-F1 / F2 / F3: ``boundary`` (set by the direction job exactly with ``refine``) and ``items`` (the run's StoryPack
+    entity IDs, ``story_entities``): each scene with an inherited state (never an episode opening) inherits
+    ``rc3_state_v2.boundary_state(previous, mark, people)``, where ``mark`` is ``{from, to, cast, items}``: the place
+    the chain's verified state describes (the last evaluated scene's ``location_ref``; a failed call moves nothing,
+    Q9), this scene's place, its cast (``_scene_cast``) and ``items``. When that changes the state, the changed state
+    is the one its payload (``initial_state``, ``inherited_conditions``) and both its evaluations use, and its record
+    carries ``stateBoundary`` (the mark and the report) for the review replay. Otherwise, and with ``boundary`` False
+    (the default), the scene is exactly as before."""
 
     rooms: dict[str, dict[str, Any]] = field(default_factory=dict)
     unavailable: frozenset[str] = frozenset()
@@ -93,6 +102,15 @@ class V4Staging:
     people: dict[str, str] | None = None
     refine: bool = False
     mentions: dict[str, list[str]] | None = None
+    boundary: bool = False
+    items: frozenset[str] = frozenset()
+
+
+def story_entities(story_pack: Any) -> frozenset[str]:
+    """PV12b-F3: every entity ID the run's StoryPack records (its ``entities[].entity_id``): the script's own
+    characters and items. A held prop outside it is incidental (acting colour); empty: nothing is incidental."""
+    return frozenset(e["entity_id"] for e in (story_pack or {}).get("entities") or []
+                     if isinstance(e, dict) and isinstance(e.get("entity_id"), str))
 
 
 def paragraph_mentions(story_pack: Any) -> dict[str, list[str]]:
@@ -148,6 +166,8 @@ STEP3_OUTFITS_FIELD = "approved_outfits"
 # PV12-F2b: the payload field of the scene's people's inherited conditions, and the record mark of a scene sent it.
 INHERITED_CONDITIONS_FIELD = "inherited_conditions"
 REFINEMENTS_KEY = "stateRefinements"
+# PV12b-F1 / F2 / F3: the record mark of a scene whose inherited state a crossed boundary changed.
+BOUNDARY_KEY = "stateBoundary"
 
 _SHOT_FIELDS = (
     "shot_id", "primary_beat_ids", "composition", "camera_movement", "focus",
@@ -456,6 +476,8 @@ async def stage_scenes(
     ended: frozenset[tuple[Any, Any]] = frozenset()
     main_ended: frozenset[tuple[Any, Any]] = frozenset()
     block_ended: tuple[str, frozenset[tuple[Any, Any]]] | None = None
+    # PV12b-F1: per chain (main, each timeline), the place its verified state describes: the last evaluated scene's.
+    places: dict[str, Any] = {}
     for scene in script.get("scenes") or []:
         scene_id = scene.get("scene_id")
         shots = shots_by_scene.get(scene_id) or []
@@ -486,11 +508,21 @@ async def stage_scenes(
         # RC4 SA-P4 N2-2a (Q7-g, D9): with ledger facts, the scene's own facts less those its chain already ended.
         scene_facts = (_unended(story_state.engine_facts(scene_state), ended) if v4 is not None and v4.ledger_facts
                        else v4.facts if v4 is not None else None)
+        # PV12b-F1 / F2 / F3: with boundary, the state this scene inherits across the boundary from the chain's place;
+        # used for its payload and both its evaluations only when it differs from the verified state (then marked).
+        inherited, crossed = previous, None
+        chain = (info or {}).get("timeline") or "main"
+        if v4 is not None and v4.boundary and previous is not None and not opens and chain in places:
+            mark = {"from": places[chain], "to": scene.get("location_ref"), "cast": _scene_cast(scene, shots),
+                    "items": sorted(v4.items)}
+            state, report = v2.boundary_state(previous, mark, v4.people)
+            if v2._canon(state) != v2._canon(previous):
+                inherited, crossed = state, {**mark, **report}
         payload = staging_payload(
             scene, shots, assets, paragraphs, previous, with_time=with_time, world_state=scene_state, timeline=info,
             abilities=abilities_for(scene, scene_state) if abilities_for else None,
             extras=extras_for(scene, scene_state) if extras_for else None,
-            constrained=(build_v4(scene, v4.opening if opens else previous, last_scene,
+            constrained=(build_v4(scene, v4.opening if opens else inherited, last_scene,
                                   (info or {}).get("timeline") or "main")
                          if v4 is not None else
                          constrained_for(scene, previous, last_scene, (info or {}).get("timeline") or "main")
@@ -500,7 +532,7 @@ async def stage_scenes(
         )
         # PV12-F2b: with refine, this scene's people's inherited conditions, exact text, from the verified state it
         # inherits; only a scene with something to show is sent the field, evaluated with refinements and marked.
-        shown = (v2.inherited_conditions_v2(previous, _scene_cast(scene, shots), v4.people)
+        shown = (v2.inherited_conditions_v2(inherited, _scene_cast(scene, shots), v4.people)
                  if v4 is not None and v4.refine else [])
         mentions: dict[str, list[str]] = {}
         if shown:
@@ -557,7 +589,7 @@ async def stage_scenes(
             people = {"people": copy.deepcopy(v4.people)} if v4.people else {}
             # PV12-F2b: the refinement rule only for a scene sent inherited_conditions; otherwise no new keyword.
             people.update({"refinements": copy.deepcopy(mentions)} if shown else {})
-            result = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": reply}, previous,
+            result = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": reply}, inherited,
                                  enforcement=v4.enforcement, facts=scene_facts, previous_camera=camera, **people)
             kept, rejected = reply, []
             repair: dict[str, Any] = {"attempted": False, "accepted": None, "rejectedFor": None}
@@ -591,7 +623,7 @@ async def stage_scenes(
                                                inherited=v2.initial_state_prop_ids(payload["initial_state"]),
                                                entity_names=v4.entity_names)
                     if verdict["ok"]:
-                        evaluated = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": repaired}, previous,
+                        evaluated = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": repaired}, inherited,
                                                 enforcement=v4.enforcement, facts=scene_facts, previous_camera=camera,
                                                 **people)
                         if first_presence is not None:
@@ -646,7 +678,11 @@ async def stage_scenes(
             if shown:
                 # PV12-F2b: this scene was evaluated with refinements, for the review replay (rc3_state_review).
                 record[REFINEMENTS_KEY] = {"mentions": copy.deepcopy(mentions)}
+            if crossed is not None:
+                # PV12b: the boundary this scene was staged and evaluated across, for the review replay.
+                record[BOUNDARY_KEY] = crossed
             graphs[scene_id] = record
+            places[chain] = scene.get("location_ref")
             previous = copy.deepcopy(result["effectiveExit"])
             kept_shots = sg._scene(kept).get("shots") or []
             camera = copy.deepcopy(kept_shots[-1].get("camera")) if kept_shots else None

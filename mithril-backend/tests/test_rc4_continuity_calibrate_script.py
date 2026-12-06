@@ -560,9 +560,7 @@ def test_why_a_direction_is_unverified(zone, under_ok, change, reason):
 
 @pytest.mark.parametrize("field, bad, code", [("stateRefinements", "yes", "refinements_invalid"),
                                               ("statePeople", {}, "people_invalid"),
-                                              pytest.param("stateBoundary", "yes", "boundary_invalid",
-                                                           marks=pytest.mark.xfail(strict=True,
-                                                                                   reason="PV12b: not built yet"))])
+                                              ("stateBoundary", "yes", "boundary_invalid")])
 def test_a_malformed_stored_mark_is_unverified_with_its_code_never_a_crash(zone, plain, field, bad, code):
     """PV12-F2b review F2bR-6 (and PV12-F2's line): the pre-check turns replay's refusal into the script's code."""
     doc, stored = copy.deepcopy(plain)

@@ -447,6 +447,50 @@ def refinements_of(records: dict[str, Any]) -> dict[str, dict[str, list[str]] | 
     return out
 
 
+# --- the scenes' stored boundary mark (PV12b-F1 / F2 / F3) -----------------------------------------------------------
+
+BOUNDARY_KEY = "stateBoundary"
+BOUNDARY_INVALID = "boundary_invalid"
+BOUNDARY_INPUTS = ("from", "to", "cast", "items")
+_BOUNDARY_LISTS = ("cast", "items", "left", "released", "known")
+
+
+def _boundary_mark(mark: Any) -> bool:
+    """A mark exactly as ``rc3_staging`` writes it: ``from`` and ``to`` a text or None, ``cast``, ``items``, ``left``,
+    ``released`` and ``known`` lists of texts, ``renamed`` a map of texts."""
+    return (isinstance(mark, dict) and set(mark) == {*BOUNDARY_INPUTS, "left", "released", "renamed", "known"}
+            and all(mark[k] is None or isinstance(mark[k], str) for k in ("from", "to"))
+            and all(isinstance(mark[k], list) and all(isinstance(x, str) for x in mark[k]) for k in _BOUNDARY_LISTS)
+            and isinstance(mark["renamed"], dict)
+            and all(isinstance(k, str) and isinstance(v, str) for k, v in mark["renamed"].items()))
+
+
+def boundaries_of(records: dict[str, Any]) -> dict[str, dict[str, Any] | None]:
+    """PV12b: ``{scene_id: the boundary the scene was staged across ({from, to, cast, items}), or None}``
+    (``stateBoundary``), read in full before anything uses it, or refused (409 ``boundary_invalid``). Pure.
+
+    A record without the key is None (a scene whose inherited state no boundary changed, every direction staged before
+    PV12b, or with it off: replayed as before). The key is only on a record with a staged graph; anything else is never
+    read in part."""
+    out: dict[str, dict[str, Any] | None] = {}
+    for scene_id, record in records.items():
+        record = record or {}
+        if BOUNDARY_KEY not in record:
+            out[scene_id] = None
+            continue
+        mark = record[BOUNDARY_KEY]
+        if not record.get("graph"):
+            why = "a scene with no staging result carries it"
+        elif not _boundary_mark(mark):
+            why = "it is not a boundary mark"
+        else:
+            out[scene_id] = {k: copy.deepcopy(mark[k]) for k in BOUNDARY_INPUTS}
+            continue
+        raise StateReviewRefusedError(BOUNDARY_INVALID, f"The stored boundary mark of scene {scene_id} cannot be "
+                                                        f"read ({why}); only a re-run clears it")
+    return out
+
+
 # --- composing the episode opening, for the direction job (P4-C-7c-4) ------------------------------------------------
 #
 # Pure; the engine is reached only through ``_engine`` (P4-D-1), so the job never imports it.
@@ -724,11 +768,16 @@ def replay(records: dict[str, Any], chain: list[dict[str, Any]], beats: dict[str
     ``people_invalid`` unless read in full). Records that carry none replay exactly as before (no keyword is passed).
 
     PV12-F2b: a scene whose record carries ``stateRefinements`` is evaluated with its stored mentions as ``refinements``
-    (``refinements_of``: refused as 409 ``refinements_invalid`` unless read in full); any other, with no keyword."""
+    (``refinements_of``: refused as 409 ``refinements_invalid`` unless read in full); any other, with no keyword.
+
+    PV12b: a scene whose record carries ``stateBoundary`` inherits ``boundary_state`` of the exit it inherits, with
+    the stored mark and same-person map (``boundaries_of``: refused as 409 ``boundary_invalid`` unless read in full),
+    and its record's mark is rewritten with what that did; any other inherits the exit as before."""
     v2 = _engine()
     facts = facts_of(records)
     people = people_of(records)
     refined = refinements_of(records)
+    crossed = boundaries_of(records)
     links = _checked_chain(chain, records)
     opening_scene: Any = None
     opening_state: dict[str, Any] | None = None
@@ -761,6 +810,9 @@ def replay(records: dict[str, Any], chain: list[dict[str, Any]], beats: dict[str
             inherited = copy.deepcopy(opening_state)  # P4-C-7c-3 (Q9): the main chain carries the opening state
         else:
             inherited = None
+        report = None
+        if crossed[scene_id] is not None:
+            inherited, report = v2.boundary_state(inherited, crossed[scene_id], people)
         camera = _last_camera(records[parent]) if parent is not None else None
         reader = _reader(stored, scene_id)
         release = reader.get("release")
@@ -789,6 +841,8 @@ def replay(records: dict[str, Any], chain: list[dict[str, Any]], beats: dict[str
                              **({} if people is None else {"people": copy.deepcopy(people)}),
                              **({} if refined[scene_id] is None else {"refinements": refined[scene_id]}))
         record = v2.scene_record(body, result, base=stored)
+        if report is not None:
+            record[BOUNDARY_KEY] = {**crossed[scene_id], **report}
         _carry_rejected_repair(record, stored, scene_id)
         out[scene_id] = record
         exits[scene_id] = copy.deepcopy(result["effectiveExit"])
@@ -1194,6 +1248,8 @@ def answer_item(doc: dict[str, Any], *, scene_id: str, item_id: str, answer: str
 
     PV12-F2b: and so is its scenes' stored refinement mark (``refinements_of``; 409 ``refinements_invalid``), likewise.
 
+    PV12b: and so is its scenes' stored boundary mark (``boundaries_of``; 409 ``boundary_invalid``), likewise.
+
     N2-3 (M94; Q6-a to Q6-g, G2): ``ledger`` (``LedgerAnswer``) is how the answer may touch the ledger. Without it
     everything is as before: a permanent accept is 422 ``permanent_not_supported``. With its ``fact`` (the guarded
     ledger path), an accept of an item ``ledger_acceptable`` takes is made through an owner-origin ledger fact: the
@@ -1222,6 +1278,7 @@ def answer_item(doc: dict[str, Any], *, scene_id: str, item_id: str, answer: str
     facts_of(doc.get("sceneGraphs") or {})  # N2-2b (N2B-1): likewise; every replay below reads the same snapshot
     people_of(doc.get("sceneGraphs") or {})  # PV12-F2: likewise (409 people_invalid)
     refinements_of(doc.get("sceneGraphs") or {})  # PV12-F2b: likewise (409 refinements_invalid)
+    boundaries_of(doc.get("sceneGraphs") or {})  # PV12b: likewise (409 boundary_invalid)
     if answer not in ANSWERS_NOW and not (answer == ACCEPT and derived is not None):
         raise StateReviewRefusedError("answer_not_supported", "Only keep_inherited and restage are answered yet", 422)
     if not reason or len(reason.strip()) < MIN_REASON:

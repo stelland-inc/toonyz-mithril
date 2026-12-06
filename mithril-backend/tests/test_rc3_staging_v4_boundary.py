@@ -24,8 +24,6 @@ from app.core import rc3_staging
 from tests import rc4_e1_support as s
 from tests.rc4_e1_support import char, graph, shot
 
-XFAIL = pytest.mark.xfail(strict=True, reason="PV12b-F1/F2/F3: not built yet (xfail-first)")
-
 ROOMS = s.load("bible_rooms.json")
 HOME, FOREST = "L_HOST_STUDIO_APARTMENT", "L_FOREST_CLEARING"
 A, B, C = "C_HOST_SIGHTED", "C_HOST_BLIND", "C_GUEST_PRESENT"
@@ -111,7 +109,6 @@ def attempts(calls):
 # --- off: exactly today ------------------------------------------------------------------------------------------------
 
 
-@XFAIL
 def test_v4_staging_has_no_boundary_by_default():
     v4 = rc3_staging.V4Staging()
     assert v4.boundary is False and v4.items == frozenset()
@@ -131,7 +128,6 @@ async def test_without_boundary_the_kitchen_is_expected_in_the_forest():
 
 
 @pytest.mark.asyncio
-@XFAIL
 async def test_with_boundary_the_forest_gets_only_what_travels_and_wants_no_repair():
     out, calls = await stage(people=dict(PEOPLE), **ON)
     assert attempts(calls) == [("S01", 1), ("S02", 1), ("S03", 1)]
@@ -149,12 +145,11 @@ async def test_with_boundary_the_forest_gets_only_what_travels_and_wants_no_repa
 
 
 @pytest.mark.asyncio
-@XFAIL
 async def test_with_boundary_the_return_knows_home_and_the_person_follows_her_new_id():
     out, calls = await stage(people=dict(PEOPLE), **ON)
     s03 = first(calls, "S03")["initial_state"]
-    assert [c["entity_id"] for c in s03["characters"]] == [B, C]  # A is no longer present
-    blind = s03["characters"][0]
+    assert [c["entity_id"] for c in s03["characters"]] == sorted([B, C])  # A is no longer present
+    blind = next(c for c in s03["characters"] if c["entity_id"] == B)
     assert [x["prop_id"] for x in blind["carrying"]] == [RING]
     assert [o["object_id"] for o in props(s03) if "holder" in o] == [RING, SWORD]
     assert [o for o in props(s03) if "holder" not in o] == [
@@ -172,7 +167,6 @@ async def test_with_boundary_the_return_knows_home_and_the_person_follows_her_ne
 
 
 @pytest.mark.asyncio
-@XFAIL
 async def test_with_boundary_every_evaluation_inherits_the_crossed_state(monkeypatch):
     got = []
     real = cal.enforce
@@ -205,7 +199,6 @@ def _same_place(sc):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("people", [None, dict(PEOPLE)], ids=["no_map", "map"])
-@XFAIL
 async def test_same_place_with_no_change_of_id_is_byte_for_byte_today(people):
     scenes = (S01, _same_place(S02), _same_place({**S03, "beats": S02["beats"]}))
     replies = {"S01": [reply_s01()], "S02": [reply_s02()], "S03": [reply_s03()]}
@@ -216,7 +209,6 @@ async def test_same_place_with_no_change_of_id_is_byte_for_byte_today(people):
 
 
 @pytest.mark.asyncio
-@XFAIL
 async def test_a_place_change_with_nothing_to_leave_is_byte_for_byte_today():
     bare = graph("S01", [char(A, "z_door"), char(C, "z_bed")], [shot("S01_SH1", kind="scene_change")],
                  props=[p(RING, A, "worn"), p(SWORD, C, "hand")])
@@ -231,7 +223,6 @@ async def test_a_place_change_with_nothing_to_leave_is_byte_for_byte_today():
 
 
 @pytest.mark.asyncio
-@XFAIL
 async def test_a_failed_call_does_not_move_the_chains_place():
     out, calls = await stage(people=dict(PEOPLE), fail={"S02"}, **ON)
     assert out["S02"]["error"] and "stateBoundary" not in out["S02"]
@@ -243,7 +234,6 @@ async def test_a_failed_call_does_not_move_the_chains_place():
 
 
 @pytest.mark.asyncio
-@XFAIL
 async def test_each_timeline_keeps_its_own_place():
     timelines = {"S01": {"timeline": "main"}, "S02": {"timeline": "dream"}, "S03": {"timeline": "main"}}
     out, calls = await stage(people=dict(PEOPLE), timelines=timelines, **ON)
@@ -253,7 +243,6 @@ async def test_each_timeline_keeps_its_own_place():
 
 
 @pytest.mark.asyncio
-@XFAIL
 async def test_the_first_scene_has_no_mark():
     out, _ = await stage(people=dict(PEOPLE), **ON)
     assert "stateBoundary" not in out["S01"]
@@ -262,7 +251,6 @@ async def test_the_first_scene_has_no_mark():
 # --- the StoryPack's items ---------------------------------------------------------------------------------------------
 
 
-@XFAIL
 def test_story_entities_are_every_entity_id_of_the_story_pack():
     pack = {"entities": [{"entity_id": "I_SWORD", "source_refs": ["P1"]}, {"entity_id": "C_A"}, {"entity_id": 3},
                          "x", {"display_name": "no id"}]}

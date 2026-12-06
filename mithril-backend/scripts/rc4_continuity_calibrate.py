@@ -228,6 +228,8 @@ def verify(doc: dict[str, Any], run: dict[str, Any] | None, answers: list[dict[s
         rs.people_of(doc.get("sceneGraphs") or {})
         # PV12-F2b: likewise its stored refinement marks (refinements_invalid).
         rs.refinements_of(doc.get("sceneGraphs") or {})
+        # PV12b: likewise its stored boundary marks (boundary_invalid).
+        rs.boundaries_of(doc.get("sceneGraphs") or {})
     except rs.StateReviewRefusedError as exc:
         return exc.code
     records = doc.get("sceneGraphs") or {}

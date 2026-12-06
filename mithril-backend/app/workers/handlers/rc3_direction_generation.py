@@ -779,6 +779,10 @@ async def _stage(
     ``V4Staging``: a payload that then carries ``inherited_conditions`` is sent its template with the CONDITIONS THAT
     CONTINUE block (``planning_prompts.staging_conditions``) and the v4 schema with ``refines`` and ``source_refs``
     (``planning_prompts.with_condition_refinements``) and its validator; every other payload exactly as without it.
+    PV12b-F1 / F2 / F3: and, with ``refine``, ``boundary`` and ``items`` (``rc3_staging.story_entities`` of the run's
+    StoryPack) on ``V4Staging``: a scene inherits the verified state as it is across the boundary (loose props stay at
+    the place left, a person's held items and presence follow their other ID, acting colour is put down at a place
+    change); every scene that changes nothing is staged exactly as without it.
     """
     # Batches 4-5: the same call also writes performances, event salience and transitions;
     # audio V2: and how each speaker says the line.
@@ -865,7 +869,12 @@ async def _stage(
                                         and settings.rc3_world_state_enabled,
                                         entity_names=entity_names, people=people or None,
                                         **({"refine": True, "mentions": rc3_staging.paragraph_mentions(
-                                            run.get("storyPack"))} if refine else {}))} if v4
+                                            run.get("storyPack")),
+                                            # PV12b: and what a scene inherits across a boundary, with the
+                                            # StoryPack's entities as the script's items.
+                                            "boundary": True,
+                                            "items": rc3_staging.story_entities(run.get("storyPack"))}
+                                           if refine else {}))} if v4
            else {"constrained_for": _constrained_for(rooms or {})} if constrained else {}),
         # RC4 E1 P1b (D5 (c)): the production door fix stamps v1-path scenes. With the flag off the call is exactly
         # what it was (no new argument at all); the v4 path stamps its own graphs and ignores it.

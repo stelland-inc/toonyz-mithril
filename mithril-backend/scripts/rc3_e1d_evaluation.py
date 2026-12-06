@@ -1177,10 +1177,15 @@ def _m27_first_brief(run: Run, sid: str, previous: dict[str, Any]) -> tuple[list
     # refused (409 people_invalid / refinements_invalid), never evaluated as if it were absent.
     people = rs.people_of(run.records)
     refinements = rs.refinements_of(run.records).get(sid)
+    # PV12b: and the stored boundary mark: the first reply was evaluated on the inherited exit crossed with it.
+    crossed = rs.boundaries_of(run.records).get(sid)
+    inherited = run.inherited(sid)
+    if crossed is not None:
+        inherited = v2.boundary_state(inherited, crossed, people)[0]
     result = v2.evaluate_scene({"sceneId": sid, "graph": previous, "room": run.geo.get(sid),
                                 "beats": (run.scenes.get(sid) or {}).get("beats"), "release": release,
                                 "decisionContinuous": release in ("none", "episode_none")},
-                               run.inherited(sid), facts=record.get("stateFacts"),
+                               inherited, facts=record.get("stateFacts"),
                                previous_camera=run.reader(sid).get("previousCamera"),
                                # PV12-F2 (review F2R-3): the stored same-person map, as staging and replay pass it.
                                **({} if people is None else {"people": people}),

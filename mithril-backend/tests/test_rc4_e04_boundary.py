@@ -11,8 +11,6 @@ import pytest
 from app.core import rc3_staging
 from tests.test_rc4_e04_refinement import INJURED_CASE, ON, _run, staged  # noqa: F401 - staged is a fixture
 
-XFAIL = pytest.mark.xfail(strict=True, reason="PV12b-F1/F2/F3: not built yet (xfail-first)")
-
 
 @pytest.fixture
 def packs(monkeypatch):
@@ -28,7 +26,6 @@ def packs(monkeypatch):
 
 
 @pytest.mark.asyncio
-@XFAIL
 async def test_the_job_crosses_boundaries_exactly_when_it_refines(monkeypatch, staged, packs):  # noqa: F811
     await _run(monkeypatch, on=ON)
     await _run(monkeypatch)

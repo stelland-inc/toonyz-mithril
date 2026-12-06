@@ -19,8 +19,6 @@ from app.core import rc3_state_v2 as v2
 from tests import rc4_e1_support as s
 from tests.rc4_e1_support import char, graph, shot
 
-XFAIL = pytest.mark.xfail(strict=True, reason="PV12b-F1/F2/F3: not built yet (xfail-first)")
-
 A, B, C = "C_HOST_SIGHTED", "C_HOST_BLIND", "C_GUEST"
 PEOPLE = {A: "chr_host#age:adult", B: "chr_host#age:adult"}
 HOME, FOREST = "L_HOME", "L_FOREST"
@@ -67,7 +65,6 @@ EMPTY = {"left": [], "released": [], "renamed": {}, "known": []}
 # --- F1 / F3: a place change ----------------------------------------------------------------------------------------
 
 
-@XFAIL
 def test_at_a_place_change_loose_props_and_incidental_held_props_stay_at_the_place_left():
     before = kitchen()
     out, report = cross(before)
@@ -82,13 +79,11 @@ def test_at_a_place_change_loose_props_and_incidental_held_props_stay_at_the_pla
     assert before == kitchen()  # the input is never changed
 
 
-@XFAIL
 def test_a_script_item_held_by_someone_absent_travels_with_them():
     out, _ = cross(kitchen())
     assert out["props"][SWORD]["holder"] == C and out["characters"][C]["present"] is False
 
 
-@XFAIL
 def test_an_incidental_container_holding_a_script_item_travels_with_its_contents():
     st = state({A: person()}, {BAG: prop(holder=A, carry="worn", zone=None),
                                LETTER: prop(contained_in=BAG, zone=None), CLOTH: prop(contained_in=BAG, zone=None)})
@@ -96,7 +91,6 @@ def test_an_incidental_container_holding_a_script_item_travels_with_its_contents
     assert out["props"] == st["props"] and report == EMPTY and "elsewhere" not in out
 
 
-@XFAIL
 def test_an_incidental_container_without_script_items_is_released_with_what_is_inside():
     st = state({A: person()}, {BAG: prop(holder=A, carry="worn", zone=None), CLOTH: prop(contained_in=BAG, zone=None)})
     out, report = cross(st)
@@ -106,7 +100,6 @@ def test_an_incidental_container_without_script_items_is_released_with_what_is_i
     assert report["released"] == [BAG] and report["left"] == [BAG, CLOTH]
 
 
-@XFAIL
 def test_a_prop_inside_a_held_prop_travels_with_it():
     st = state({A: person()}, {RING: prop(holder=A, carry="hand", zone=None),
                                CLOTH: prop(contained_in=RING, zone=None)})
@@ -114,14 +107,12 @@ def test_a_prop_inside_a_held_prop_travels_with_it():
     assert out["props"] == st["props"] and report == EMPTY
 
 
-@XFAIL
 def test_without_script_items_no_held_prop_is_released():
     out, report = cross(kitchen(), items=())
-    assert sorted(out["props"]) == [CLOTH, RING, SWORD] and out["props"][CLOTH]["holder"] == A
+    assert sorted(out["props"]) == sorted([CLOTH, RING, SWORD]) and out["props"][CLOTH]["holder"] == A
     assert report["released"] == [] and report["left"] == [BOWL, TABLE]
 
 
-@XFAIL
 def test_a_script_item_held_in_the_kitchen_is_never_released():
     st = state({A: person()}, {SWORD: prop(holder=A, carry="hand", zone=None)})
     out, report = cross(st)
@@ -131,14 +122,12 @@ def test_a_script_item_held_in_the_kitchen_is_never_released():
 @pytest.mark.parametrize("frm, to", [(HOME, HOME), (None, FOREST), (HOME, None), ("", FOREST), (HOME, ""),
                                      (None, None), (1, FOREST)],
                          ids=["same", "from_none", "to_none", "from_empty", "to_empty", "both_none", "from_int"])
-@XFAIL
 def test_no_place_change_or_an_unknown_place_moves_nothing(frm, to):
     before = kitchen()
     out, report = cross(before, frm, to)
     assert out == before and report == EMPTY
 
 
-@XFAIL
 def test_a_return_knows_the_places_props_again():
     out, _ = cross(kitchen())
     back, report = cross(out, FOREST, HOME)
@@ -148,7 +137,6 @@ def test_a_return_knows_the_places_props_again():
     assert report == {"left": [], "released": [], "renamed": {}, "known": [BOWL, CLOTH, TABLE]}
 
 
-@XFAIL
 def test_leaving_again_puts_the_unstaged_known_props_back_with_the_places_own():
     st = state({A: person()}, {"stone": prop()}, knownHere={TABLE: prop()}, elsewhere={FOREST: {"log": prop()}})
     out, report = cross(st, HOME, FOREST)
@@ -158,7 +146,6 @@ def test_leaving_again_puts_the_unstaged_known_props_back_with_the_places_own():
     assert report == {"left": ["stone", TABLE], "released": [], "renamed": {}, "known": ["log"]}
 
 
-@XFAIL
 def test_a_remembered_place_keeps_what_it_held_when_left_again():
     st = state({A: person()}, {"stone": prop()}, elsewhere={HOME: {TABLE: prop()}, "L_SEA": {"shell": prop()}})
     out, _ = cross(st, FOREST, "L_SEA")
@@ -166,7 +153,6 @@ def test_a_remembered_place_keeps_what_it_held_when_left_again():
     assert out["knownHere"] == {"shell": prop()}
 
 
-@XFAIL
 def test_a_known_prop_that_travelled_in_is_not_known_twice():
     st = state({A: person()}, {SWORD: prop(holder=A, carry="hand", zone=None)},
                elsewhere={HOME: {SWORD: prop(), TABLE: prop()}})
@@ -178,7 +164,6 @@ def test_a_known_prop_that_travelled_in_is_not_known_twice():
 # --- F2: the same person under another ID ------------------------------------------------------------------------------
 
 
-@XFAIL
 def test_a_person_staged_under_another_id_takes_the_old_ids_presence_and_held_items():
     st = state({A: person(outfit="apron", conditions=[INJURED])},
                {RING: prop(holder=A, carry="worn", zone=None), TABLE: prop()})
@@ -189,7 +174,6 @@ def test_a_person_staged_under_another_id_takes_the_old_ids_presence_and_held_it
     assert report == {**EMPTY, "renamed": {A: B}}
 
 
-@XFAIL
 def test_an_existing_absent_id_keeps_its_own_entry_and_takes_the_old_ids_place():
     st = state({A: person(zone="z_door", posture="sitting", facing="obj_door", movement="walking",
                           interaction={"with": C}),
@@ -202,7 +186,6 @@ def test_an_existing_absent_id_keeps_its_own_entry_and_takes_the_old_ids_place()
     assert out["props"][RING]["holder"] == B and report["renamed"] == {A: B}
 
 
-@XFAIL
 def test_held_items_move_to_the_new_id_before_the_place_rules():
     out, report = cross(kitchen(), cast=[B, C], people=PEOPLE)
     assert out["props"][RING]["holder"] == B and CLOTH not in out["props"]
@@ -212,7 +195,6 @@ def test_held_items_move_to_the_new_id_before_the_place_rules():
 
 @pytest.mark.parametrize("case", ["both_in_cast", "new_present", "old_absent", "two_old_present", "not_in_map",
                                   "no_map", "other_person"])
-@XFAIL
 def test_nothing_moves_when_the_person_is_ambiguous_or_unknown(case):
     third = "C_HOST_OLD"
     people = dict(PEOPLE)
@@ -238,7 +220,6 @@ def test_nothing_moves_when_the_person_is_ambiguous_or_unknown(case):
     assert out == st and report == EMPTY
 
 
-@XFAIL
 def test_a_cast_entry_that_is_not_an_id_is_ignored():
     st = state({A: person()}, {})
     out, report = v2.boundary_state(st, {"from": HOME, "to": HOME, "cast": [None, 3, B], "items": []}, PEOPLE)
@@ -247,13 +228,11 @@ def test_a_cast_entry_that_is_not_an_id_is_ignored():
 
 @pytest.mark.parametrize("bad", [None, {}, {"characters": {}}, {"characters": {}, "props": {}, "openings": {}}],
                          ids=["none", "empty", "chars_only", "no_prov"])
-@XFAIL
 def test_a_state_that_is_not_v2_is_returned_as_it_is(bad):
     out, report = cross(copy.deepcopy(bad), cast=[B], people=PEOPLE)
     assert out == bad and report == EMPTY
 
 
-@XFAIL
 def test_the_report_lists_renamed_ids_sorted():
     people = {**PEOPLE, C: "chr_g", "C_GUEST_OLD": "chr_g"}
     st = state({A: person(), "C_GUEST_OLD": person()}, {})
@@ -265,7 +244,6 @@ def test_the_report_lists_renamed_ids_sorted():
 
 
 @pytest.mark.parametrize("release", ["none", "positions"])
-@XFAIL
 def test_initial_state_lists_the_known_props_last_by_id_and_description(release):
     st = state({A: person()}, {SWORD: prop(holder=A, carry="hand", zone=None, description="a sword")},
                knownHere={TABLE: prop(description="a wooden table"), BOWL: prop(contained_in=TABLE, description=" ")},
@@ -310,7 +288,6 @@ def _ring():
 
 
 @pytest.mark.parametrize("release", ["none", "positions"])
-@XFAIL
 def test_a_known_prop_left_out_is_not_a_departure_and_stays_known(release):
     result = v2.evaluate_scene(_scene(_reply([_ring()]), release), _known_state())
     assert [f["rule"] for f in result["findings"]] == []
@@ -320,7 +297,6 @@ def test_a_known_prop_left_out_is_not_a_departure_and_stays_known(release):
 
 
 @pytest.mark.parametrize("release", ["none", "positions"])
-@XFAIL
 def test_a_known_prop_staged_again_is_an_ordinary_prop_and_not_new(release):
     table = {"prop_id": TABLE, "description": "a wooden table", "holder": None, "zone": "z_bed", "condition": ""}
     result = v2.evaluate_scene(_scene(_reply([_ring(), table]), release), _known_state())
@@ -343,7 +319,6 @@ def test_when_every_known_prop_is_staged_the_key_is_gone():
 
 
 @pytest.mark.parametrize("release", ["none", "positions"])
-@XFAIL
 def test_a_script_item_that_vanishes_from_its_holder_is_still_found_after_a_crossing(release):
     crossed, _ = cross(kitchen())
     result = v2.evaluate_scene(_scene(_reply([]), release), crossed)

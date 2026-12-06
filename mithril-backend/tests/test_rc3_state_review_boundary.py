@@ -13,8 +13,6 @@ import pytest
 from app.core import rc3_state_review as rs
 from tests.test_rc3_staging_v4_boundary import ITEMS, ON, PEOPLE, S01, S02, S03, stage
 
-XFAIL = pytest.mark.xfail(strict=True, reason="PV12b-F1/F2/F3: not built yet (xfail-first)")
-
 SCRIPT = {"scenes": [S01, S02, S03]}
 INPUTS = ("from", "to", "cast", "items")
 
@@ -24,7 +22,6 @@ def check(records):
 
 
 @pytest.mark.asyncio
-@XFAIL
 async def test_records_without_the_key_read_as_no_boundary_and_replay_as_before():
     out, _ = await stage(people=dict(PEOPLE))
     assert rs.boundaries_of(out) == {"S01": None, "S02": None, "S03": None}
@@ -32,7 +29,6 @@ async def test_records_without_the_key_read_as_no_boundary_and_replay_as_before(
 
 
 @pytest.mark.asyncio
-@XFAIL
 async def test_a_chain_staged_across_boundaries_replays_to_itself():
     out, _ = await stage(people=dict(PEOPLE), **ON)
     marks = rs.boundaries_of(out)
@@ -45,7 +41,6 @@ async def test_a_chain_staged_across_boundaries_replays_to_itself():
 
 
 @pytest.mark.asyncio
-@XFAIL
 async def test_without_its_mark_a_scene_replays_as_today_and_differs():
     out, _ = await stage(people=dict(PEOPLE), **ON)
     del out["S02"]["stateBoundary"]
@@ -53,7 +48,6 @@ async def test_without_its_mark_a_scene_replays_as_today_and_differs():
 
 
 @pytest.mark.asyncio
-@XFAIL
 async def test_the_report_is_rewritten_from_the_replay():
     out, _ = await stage(people=dict(PEOPLE), **ON)
     stale = copy.deepcopy(out)
@@ -63,7 +57,6 @@ async def test_the_report_is_rewritten_from_the_replay():
 
 
 @pytest.mark.asyncio
-@XFAIL
 async def test_replay_uses_the_stored_map_for_the_persons_new_id():
     out, _ = await stage(people=dict(PEOPLE), **ON)
     no_map = copy.deepcopy(out)
@@ -94,7 +87,6 @@ GOOD = {"from": "L_A", "to": "L_B", "cast": ["C_A"], "items": ["I_A"], "left": [
     ids=["true", "none", "text", "list", "empty", "extra_key", "missing_key", "from_int", "to_list", "cast_text",
          "cast_int", "items_none", "items_none_id", "left_text", "released_int", "known_map", "renamed_list",
          "renamed_int_value", "renamed_int_key"])
-@XFAIL
 async def test_a_mark_that_is_not_a_boundary_mark_is_refused(bad):
     out, _ = await stage(people=dict(PEOPLE), **ON)
     out["S03"]["stateBoundary"] = copy.deepcopy(bad)
@@ -103,7 +95,6 @@ async def test_a_mark_that_is_not_a_boundary_mark_is_refused(bad):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("place", [None, "L_A"], ids=["none", "text"])
-@XFAIL
 async def test_a_mark_may_name_no_place(place):
     out, _ = await stage(people=dict(PEOPLE), **ON)
     mark = {**GOOD, "from": place, "to": place}
@@ -112,7 +103,6 @@ async def test_a_mark_may_name_no_place(place):
 
 
 @pytest.mark.asyncio
-@XFAIL
 async def test_a_scene_with_no_staging_result_never_carries_the_mark():
     out, _ = await stage(people=dict(PEOPLE), **ON)
     out["S04"] = {"graph": None, "error": "boom", "stateBoundary": copy.deepcopy(GOOD)}
@@ -121,7 +111,6 @@ async def test_a_scene_with_no_staging_result_never_carries_the_mark():
 
 @pytest.mark.parametrize("call", [("keep_inherited", "a long enough reason"), ("not_an_answer", ""),
                                   ("accept_staged", "short")])
-@XFAIL
 def test_an_answer_is_refused_on_an_unreadable_mark_before_the_answer_and_its_reason(call):
     from tests.test_rc3_state_review_facts import answer, open_items, review
 
@@ -136,7 +125,7 @@ def test_an_answer_is_refused_on_an_unreadable_mark_before_the_answer_and_its_re
 
 
 @pytest.mark.parametrize("stored", [pytest.param(None, id="none"),
-                                    pytest.param({**GOOD, "from": "L_HOME", "to": "L_FOREST"}, id="mark", marks=XFAIL)])
+                                    pytest.param({**GOOD, "from": "L_HOME", "to": "L_FOREST"}, id="mark")])
 def test_the_m27_evaluation_script_evaluates_the_first_reply_on_the_crossed_state(monkeypatch, stored):
     """As ``stage_scenes`` evaluated it: the inherited exit crossed with the stored mark and map, unchanged without."""
     from types import SimpleNamespace
@@ -166,7 +155,6 @@ def test_the_m27_evaluation_script_evaluates_the_first_reply_on_the_crossed_stat
         assert inherited == exit_
 
 
-@XFAIL
 def test_the_m27_evaluation_script_refuses_a_malformed_mark_as_replay_does(monkeypatch):
     from types import SimpleNamespace
 

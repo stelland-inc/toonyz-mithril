@@ -349,6 +349,9 @@ def initial_state_v2(effective_exit: dict[str, Any] | None, release: str, room: 
             # Q10: a loose prop's zone is released with the positions; its ID stays, because the entry composition
             # treats an inherited prop missing from the entry as a departure at every release but "all".
             objects.append({"object_id": pid, **_description(p)})
+    # PV12b-F1: on a return, the props this place is known to hold again (``boundary_state``): listed by ID and
+    # description, last, never demanded by the entry composition. No such key: nothing is added.
+    objects.extend({"object_id": pid, **_description(p)} for pid, p in sorted((state.get(KNOWN_HERE) or {}).items()))
     return {"release": release, "characters": characters, "objects": objects}
 
 
@@ -1332,6 +1335,7 @@ def compose_entry(inherited: dict[str, Any] | None, staged: dict[str, Any], ctx:
                               _same_person_parts(cid, inherited, people))
     if not inherited or release == "all":
         return _finish_entry(effective)
+    _carry_places(inherited, effective)
     for cid, before in inherited["characters"].items():
         now = effective["characters"].get(cid)
         if now is None:
@@ -1365,6 +1369,18 @@ def compose_entry(inherited: dict[str, Any] | None, staged: dict[str, Any], ctx:
             elif now is None:
                 effective["openings"][oid] = copy.deepcopy(before)
     return _finish_entry(effective)
+
+
+def _carry_places(inherited: dict[str, Any], effective: dict[str, Any]) -> None:
+    """PV12b-F1: what a crossed boundary left (``boundary_state``) goes on with the scene: ``elsewhere`` as inherited,
+    and the ``knownHere`` props the entry did not stage (a staged one is an ordinary prop from now on). Neither key is
+    written when it would be empty."""
+    if inherited.get(ELSEWHERE):
+        effective[ELSEWHERE] = copy.deepcopy(inherited[ELSEWHERE])
+    known = {pid: copy.deepcopy(p) for pid, p in (inherited.get(KNOWN_HERE) or {}).items()
+             if pid not in effective["props"]}
+    if known:
+        effective[KNOWN_HERE] = known
 
 
 def _finish_entry(effective: dict[str, Any]) -> dict[str, Any]:
@@ -1662,6 +1678,81 @@ def inherited_conditions_v2(inherited: dict[str, Any] | None, ids: Any,
     return out
 
 
+# PV12b-F1 / F2 / F3: the state keys a crossed boundary may add (only on the Step 3 planning path, only when non-empty):
+# ``elsewhere`` {place ID: {prop ID: prop}}, the props left at each place the chain left; ``knownHere`` {prop ID: prop},
+# the props this place is known to hold again after a return, listed in the request and never demanded.
+ELSEWHERE = "elsewhere"
+KNOWN_HERE = "knownHere"
+# The attributes an existing ID of the same person takes from the ID it follows (F2): where the person is.
+_FOLLOWS = ("zone", "posture", "facing", "movement", "interaction")
+
+
+def boundary_state(state: dict[str, Any] | None, boundary: dict[str, Any],
+                   people: dict[str, str] | None = None) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """PV12b-F1 / F2 / F3: ``(state, report)``, the verified ``state`` a scene inherits as it is across the scene
+    boundary ``{"from": place, "to": place, "cast": [script IDs], "items": [script item IDs]}`` (``rc3_staging``,
+    ``V4Staging.boundary``); ``people`` is PV12-F2's same-person map. Pure: ``state`` is never changed.
+
+    1. Same person (F2): for each cast ID the map holds, when exactly one other ID of its group is present, the cast ID
+       is not, and no other ID of the group is in the cast, the cast ID becomes present (a copy of the other's entry
+       when it has none, else its own entry with the other's ``_FOLLOWS``), the other is no longer present, and what
+       the other held is held by the cast ID. Conditions stay where they are (PV12-F2 / F2b read them by the map).
+    2. Only when ``from`` and ``to`` are non-empty texts that differ (a place change):
+       - (F3) a held prop that is not a script item and holds none is put down off-screen (holder, carry, zone None);
+       - (F1) every prop whose outermost container no one holds is left at ``from`` (``elsewhere[from]``, with the
+         place's unstaged ``knownHere``); on arriving, ``elsewhere[to]`` (less what travelled in) is ``knownHere``.
+    ``report``: ``{"left", "released", "renamed", "known"}`` (sorted). Not a v2 state: returned as it is."""
+    report: dict[str, Any] = {"left": [], "released": [], "renamed": {}, "known": []}
+    if not _is_v2_state(state):
+        return copy.deepcopy(state), report
+    out = copy.deepcopy(state)
+    characters, props = out["characters"], out["props"]
+    people = people or {}
+    cast = [cid for cid in boundary.get("cast") or [] if isinstance(cid, str)]
+    for cid in cast:
+        key = people.get(cid)
+        if key is None:
+            continue
+        group = [i for i, k in people.items() if k == key and i != cid]
+        if any(i in cast for i in group) or (characters.get(cid) or {}).get("present"):
+            continue
+        present = [i for i in sorted(group) if (characters.get(i) or {}).get("present")]
+        if len(present) != 1:
+            continue
+        old = present[0]
+        if cid in characters:
+            characters[cid].update({a: copy.deepcopy(characters[old].get(a)) for a in _FOLLOWS}, present=True)
+        else:
+            characters[cid] = copy.deepcopy(characters[old])
+        characters[old]["present"] = False
+        for p in props.values():
+            if p.get("holder") == old:
+                p["holder"] = cid
+        report["renamed"][old] = cid
+    report["renamed"] = dict(sorted(report["renamed"].items()))
+    here, there = boundary.get("from"), boundary.get("to")
+    if not (isinstance(here, str) and here and isinstance(there, str) and there and here != there):
+        return out, report
+    items = {i for i in boundary.get("items") or [] if isinstance(i, str)}
+    for pid, p in sorted(props.items()):
+        if p.get("holder") and items and pid not in items and not any(_inside(out, i, pid) for i in items):
+            p.update(holder=None, carry=None, zone=None)
+            report["released"].append(pid)
+    loose = [pid for pid in sorted(props) if not (props.get(outermost(out, pid)) or {}).get("holder")]
+    memory = out.pop(ELSEWHERE, None) or {}
+    leaving = {**(out.pop(KNOWN_HERE, None) or {}), **{pid: props.pop(pid) for pid in loose}}
+    if leaving:
+        memory[here] = {**memory.get(here, {}), **leaving}
+        report["left"] = sorted(leaving)
+    arriving = {pid: p for pid, p in (memory.pop(there, None) or {}).items() if pid not in props}
+    if arriving:
+        out[KNOWN_HERE] = arriving
+        report["known"] = sorted(arriving)
+    if memory:
+        out[ELSEWHERE] = memory
+    return out, report
+
+
 DESCRIPTION_KEPT = "DESCRIPTION_KEPT"
 # PV12-F2b (CD-95 F2bR-1 a): the record finding of every accepted refinement; it never blocks and is never repaired.
 CONDITION_REFINED = "CONDITION_REFINED"
@@ -1755,8 +1846,8 @@ def _compose_props(inherited: dict[str, Any], effective: dict[str, Any], ctx: _C
     for pid in new_ids:
         if pid in paired.values():
             continue
-        if release != "none":
-            continue
+        if release != "none" or pid in (inherited.get(KNOWN_HERE) or {}):
+            continue  # PV12b-F1: a prop the place is known to hold is not new here
         # D7 A5: a prop present at a continuous entry that was not in the previous exit.
         item_id = _attr_item(ctx, pid, "prop", ["NEW_PROP_IN_CONTINUOUS_ENTRY"], None, staged_props[pid],
                              {"label": "gained"}, kind="prop")
