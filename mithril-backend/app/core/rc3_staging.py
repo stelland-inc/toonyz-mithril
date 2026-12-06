@@ -479,11 +479,15 @@ async def stage_scenes(
     # PV12b-F1: per chain (main, each timeline), the place its verified state describes: the last evaluated scene's.
     places: dict[str, Any] = {}
     # PV12b-F3 (CD-99 M-2): the script's known IDs: the StoryPack's entities and every ID the script's beats and the
-    # direction's shots and assets name. No StoryPack entities: none (nothing is ever released).
-    named = {r for sc in script.get("scenes") or [] for b in sc.get("beats") or [] for r in b.get("actor_refs") or []}
-    named |= {_entity(a) for x in direction.get("shots") or [] for a in x.get("asset_ids") or [] if isinstance(a, str)}
-    named |= {a.get(k) for a in assets for k in ("entity_ref", "state_ref")}
-    script_ids = sorted(i for i in v4.items | named if isinstance(i, str)) if v4 is not None and v4.items else []
+    # direction's shots and assets name. No StoryPack entities: none (nothing is ever released). Built only on that path
+    # (CD-99 N-1), so every other path reads the script, shots and assets exactly as before; a non-text entry is skipped.
+    script_ids: list[str] = []
+    if v4 is not None and v4.items:
+        named = [*v4.items,
+                 *(r for sc in script.get("scenes") or [] for b in sc.get("beats") or [] for r in b.get("actor_refs") or []),
+                 *(_entity(a) for x in direction.get("shots") or [] for a in x.get("asset_ids") or [] if isinstance(a, str)),
+                 *(a.get(k) for a in assets for k in ("entity_ref", "state_ref"))]
+        script_ids = sorted({i for i in named if isinstance(i, str)})
     for scene in script.get("scenes") or []:
         scene_id = scene.get("scene_id")
         shots = shots_by_scene.get(scene_id) or []

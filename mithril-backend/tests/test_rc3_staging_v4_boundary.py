@@ -284,6 +284,29 @@ async def test_the_marks_items_add_every_id_the_beats_shots_and_assets_name():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("v4", [None, {}, {"boundary": True, "items": frozenset()}, ON])
+async def test_a_non_text_state_ref_in_the_assets_never_breaks_staging(v4):
+    """CD-99 N-1 (spot-check probe): the script-ID set is built only on the boundary path with items, and skips a
+    non-text entry: an asset whose state_ref is a list (malformed data), with a scene that has no shots, neither raises
+    on any path (base did not raise) nor reaches the mark's items."""
+    s01 = S01
+    replies = {"S01": [reply_s01()], "S02": [reply_s02()]}
+    direction = {"shots": [{**x, "scene_id": sc["scene_id"]} for sc in (s01, S02)
+                           for x in sg._scene(replies[sc["scene_id"]][0])["shots"]]}
+    out = await rc3_staging.stage_scenes(
+        script={"scenes": [s01, S02, {"scene_id": "S09", "beats": []}]}, direction=direction,
+        assets=[{"asset_id": "ITEM:I_MAP", "kind": "item", "entity_ref": "I_MAP", "state_ref": ["odd"]}],
+        paragraphs=[], call_pass=Calls(copy.deepcopy(replies)), with_time=True,
+        v4=None if v4 is None else rc3_staging.V4Staging(rooms=ROOMS, people=dict(PEOPLE), **v4))
+    assert set(out) == {"S01", "S02"}
+    mark = out["S02"].get("stateBoundary")
+    if v4 == ON:
+        assert mark["items"] == sorted({*ITEMS, "I_MAP"})
+    else:
+        assert mark is None or mark["items"] == []
+
+
+@pytest.mark.asyncio
 async def test_without_story_pack_entities_nothing_is_released_whatever_the_script_names():
     out, calls = await stage(people=dict(PEOPLE), boundary=True, items=frozenset())
     mark = out["S02"]["stateBoundary"]
