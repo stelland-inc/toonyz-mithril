@@ -273,6 +273,20 @@ def test_only_a_part_gained_by_a_sourced_event_is_an_anchor(source):
     _fires(run3(one_id(), inherited, refinements=M), A)
 
 
+@pytest.mark.parametrize("kind, source", [
+    ("permanent", {"shot": "SH2", "source_refs": ["P0038"]}),
+    ("temporary", {"shot": "SH2", "source_refs": ["P0038"]}),
+    ("physical", {"shot": "SH2", "source_refs": ["P0038"], "refines": "injured"})],
+    ids=["permanent_with_event_source", "temporary_with_event_source", "refined_with_event_source"])
+def test_an_event_source_alone_does_not_make_an_anchor(kind, source):
+    """Only a physical part, never a refined one, even with a shot and paragraphs in its source (belt and braces for
+    F2bR-1 b and d)."""
+    inherited = exit2()
+    inherited["characters"][A]["conditions"] = [{"text": INJURED, "kind": kind, "source": source,
+                                                 **({"until": "action"} if kind == "temporary" else {})}]
+    _fires(run3(one_id(), inherited, release="none", refinements=M), A)
+
+
 def test_a_refined_part_is_never_an_anchor_in_a_later_scene():
     """F2bR-1 b: non-transitive. S03 refines "injured" to the bandages; S04 cannot refine the bandages further."""
     s03 = run3(one_id(), refinements=M)
@@ -404,6 +418,11 @@ def test_the_field_without_the_map_lists_only_the_ids_own_parts():
 @pytest.mark.parametrize("inherited", [None, {}, {"characters": {A: {"conditions": []}}}], ids=["none", "empty", "v1"])
 def test_the_field_is_empty_without_a_verified_state(inherited):
     assert v2.inherited_conditions_v2(inherited, [A, B], PEOPLE) == []
+
+
+def test_the_field_ignores_a_cast_entry_that_is_not_an_id():
+    assert v2.inherited_conditions_v2(exit2(), [None, A, 7], None) == [
+        {"ids": [A], "conditions": [{"text": INJURED, "kind": "physical", "until": None}]}]
 
 
 def test_the_field_is_empty_for_a_cast_with_nothing_to_show():
