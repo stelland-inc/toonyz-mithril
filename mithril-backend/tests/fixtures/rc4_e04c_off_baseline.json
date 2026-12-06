@@ -1,5 +1,5 @@
 {
- "base": "8017223a6+pd-prompts-a20735f0f",
+ "base": "8017223a6+pd-prompts-a20735f0f+adaptation-rules-49532c4a9",
  "cases": {
   "config:closed": {
    "config": "57ab7d5e667690fb39b3a4650cee17afbbe964ef7ba01c52f12598b10d6c6578",
@@ -102,7 +102,7 @@
      "status"
     ]
    ],
-   "writes": "08407011fcfddc27db2e36e6542d64930710c3893da11dc2363f98dba5a11d0f"
+   "writes": "877069773331559a334d3e7ee97ae85d2e0a45e1f2897b96e9b15580d665728d"
   },
   "storyboard:storyboard_records_on": {
    "checks": [],
@@ -137,7 +137,7 @@
      "status"
     ]
    ],
-   "writes": "b4c53eb28925dda4593cc532a51b4529f09967c27241b7b03c7083d4d1939f5f"
+   "writes": "813d508bef9954e47e12c525ef058643f2d79bc7ea9ab47479a566861e4cbcf6"
   },
   "storyboard:storyboard_room_records_on": {
    "checks": [],
@@ -172,7 +172,7 @@
      "status"
     ]
    ],
-   "writes": "c52a49c9341e583890298406c53c90502fa4aae1f18e5deaf644f7dd372367ee"
+   "writes": "a747238971b1049dc68866e26e4b88cec38c286881f680e3bd2fd7968a0ae78f"
   },
   "submit:garbage:auto": {
    "created": 1,
