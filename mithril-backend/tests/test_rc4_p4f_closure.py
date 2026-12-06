@@ -227,6 +227,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_state_review.py::people_of": (ORCHESTRATION, None, "the staged scenes' stored statePeople map, read in "
                                                                 "full or refused; one map for every staged scene "
                                                                 "(PV12-F2)"),
+    C + "rc3_state_review.py::refinements_of": (ORCHESTRATION, None, "each scene's stored stateRefinements mark, read "
+                                                                     "in full or refused (PV12-F2b)"),
     C + "rc3_state_review.py::ledger_operation": (ORCHESTRATION, None, "whether an answer takes the guarded ledger "
                                                                        "path, from the stored item (N2-3)"),
     "app/api/routes/rc3_approvals.py::_ledger_path": (ORCHESTRATION, None, "the answer route's pre-read choosing the "
@@ -292,6 +294,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     "app/prompts/rc3_staging.py::_with_voice": (OTHER, None, "the reply schema's keys"),
     "app/prompts/rc3_staging.py::_with_world": (OTHER, None, "the reply schema's keys"),
     "app/prompts/rc3_staging.py::performance_schema": (OTHER, None, "the reply schema's keys"),
+    "app/prompts/rc3_step3_planning.py::with_condition_refinements": (OTHER, None, "the reply schema's keys "
+                                                                                   "(PV12-F2b)"),
     "app/services/rc3_background_bible.py::BibleStore": (OTHER, None, "a Bible store's entry"),
 }
 OPAQUE = frozenset(k for k, (cls, _how, _why) in CLASSIFICATION.items() if cls == OTHER)
