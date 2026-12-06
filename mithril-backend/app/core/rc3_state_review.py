@@ -433,16 +433,17 @@ def refinements_of(records: dict[str, Any]) -> dict[str, dict[str, list[str]] | 
             out[scene_id] = None
             continue
         mark = record[REFINEMENTS_KEY]
-        mentions = mark.get("mentions") if isinstance(mark, dict) and set(mark) == {"mentions"} else None
-        why = ("a scene with no staging result carries it" if not record.get("graph")
-               else "it is not a map of script IDs to paragraph IDs" if not isinstance(mentions, dict) or not all(
-                   isinstance(k, str) and isinstance(v, list) and all(isinstance(r, str) for r in v)
-                   for k, v in mentions.items())
-               else None)
-        if why is not None:
-            raise StateReviewRefusedError(REFINEMENTS_INVALID, f"The stored refinement mark of scene {scene_id} cannot "
-                                                               f"be read ({why}); only a re-run clears it")
-        out[scene_id] = copy.deepcopy(mentions)
+        if not record.get("graph"):
+            why = "a scene with no staging result carries it"
+        elif not (isinstance(mark, dict) and set(mark) == {"mentions"} and isinstance(mark["mentions"], dict) and all(
+                isinstance(k, str) and isinstance(v, list) and all(isinstance(r, str) for r in v)
+                for k, v in mark["mentions"].items())):
+            why = "it is not a map of script IDs to paragraph IDs"
+        else:
+            out[scene_id] = copy.deepcopy(mark["mentions"])
+            continue
+        raise StateReviewRefusedError(REFINEMENTS_INVALID, f"The stored refinement mark of scene {scene_id} cannot be "
+                                                           f"read ({why}); only a re-run clears it")
     return out
 
 

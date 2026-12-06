@@ -1600,8 +1600,8 @@ def _refined(cid: str, part: dict[str, Any], inherited: list[dict[str, Any]], ct
     used = ctx.refined.get(held)
     if used is not None:
         return copy.deepcopy(used[2]) if used[:2] == (cid, key) else None  # the same part again; another: refused
-    group = ctx.people.get(cid)
-    ids = {cid, *(i for i, k in ctx.people.items() if group is not None and k == group)}
+    group = ctx.people.get(cid)  # None for an ID the map does not hold: the map's values are texts, so only cid stays
+    ids = {i for i, k in ctx.people.items() if k == group} | {cid}
     mentioned = {r for i in ids for r in ctx.mentions.get(i) or []}
     naming = [b for b in ctx.beats or [] if cid in (b.get("actor_refs") or [])]
     if not all(isinstance(r, str) and r in mentioned and any(r in (b.get("source_refs") or []) for b in naming)

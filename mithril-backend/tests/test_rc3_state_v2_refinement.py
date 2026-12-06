@@ -129,7 +129,9 @@ def test_two_ids_the_contract_reply_needs_no_repair():
     result = run3(two_ids(), people=PEOPLE, refinements=M)
     refined_only(result, B)
     [f] = result["findings"]
-    assert f["level"] == "record" and f["attribute"] == "condition"
+    assert f["level"] == "record" and f["attribute"] == "condition" and f["shot"] is None and f["eventIndex"] is None
+    assert result["violations"] == [{"level": "warning", "code": "CONDITION_REFINED", "shot_id": None,
+                                     "message": f["message"]}]
     assert f["evidence"] == {"text": BANDAGES, "refines": INJURED, "source_refs": ["P0074"],
                              "citedBeats": ["S03_B01: x"]}
     assert f["message"] == f"{B} is staged {BANDAGES!r} as how 'injured' looks now (P0074)"
@@ -163,6 +165,7 @@ def test_several_paragraphs_each_from_a_beat_naming_the_id():
     result = run3(two_ids([part(INJURED), bandaged(refs=("P0074", "P0081"))]), beats=beats, people=PEOPLE,
                   refinements=M)
     refined_only(result, B)
+    assert result["findings"][0]["message"].endswith("looks now (P0074, P0081)")
 
 
 def test_the_rule_is_the_same_under_release_none():
@@ -325,6 +328,12 @@ def test_a_paragraph_mentioning_a_same_person_id_counts():
     mentions = {B: [], A: ["P0074"]}
     refined_only(run3(two_ids(), people=PEOPLE, refinements=mentions), B)
     _fires(run3(two_ids(), people={A: KEY, B: KEY + "x", VISITOR: KEY + "x"}, refinements=mentions), B)
+
+
+def test_a_mention_recorded_for_another_person_of_the_map_does_not_count():
+    """Only the staged person's own IDs: another person of the map (another record) mentioned in P0074 does not help."""
+    people = {**PEOPLE, VISITOR: "chr_visitor#age:adult", "C_VISITOR_LATER": "chr_visitor#age:adult"}
+    _fires(run3(two_ids(), people=people, refinements={VISITOR: ["P0074"], "C_VISITOR_LATER": ["P0074"]}), B)
 
 
 @pytest.mark.parametrize("mentions", [{}, {B: ["P0081"]}, {VISITOR: ["P0074"]}], ids=["none", "other_ref", "other_id"])
