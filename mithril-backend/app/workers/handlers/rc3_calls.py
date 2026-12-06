@@ -10,6 +10,7 @@ import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Any
 
 from app.core import credit_limit, rc3_script
@@ -345,8 +346,22 @@ async def clip_inputs_changed(
     return line != used_line
 
 
-async def call_stage(
-    recorder: CallRecorder,
+@dataclass(frozen=True)
+class StageCall:
+    """One model call's outcome, before any booking or recording (#1078 S5).
+
+    ``error`` is set when the provider raised or the reply failed the schema check; ``reply`` may still hold the raw
+    reply then, as the recorded call shows it.
+    """
+
+    request: dict[str, Any]
+    reply: Any
+    usage: dict[str, int] | None
+    latency_ms: int
+    error: str | None
+
+
+async def ask_stage(
     *,
     provider: Any,
     provider_id: str,
@@ -355,20 +370,12 @@ async def call_stage(
     template: Any,
     stage: str,
     schema_name: str,
-    file_name: str,
     payload: dict[str, Any],
     schema: dict[str, Any] | None = None,
     validator: Callable[[Any], list[str]] | None = None,
     media: list[tuple[bytes, str]] | None = None,
-) -> dict[str, Any]:
-    """One structured call. Returns the full-schema-valid reply, else records and raises RunStoppedError.
-
-    Records the call (request, reply, usage, latency) in every outcome. ``schema`` and
-    ``validator`` let a Mithril-owned stage (batch 3 staging) use its own schema; without them the
-    package schema ``schema_name`` is sent and checked, as before. ``media`` (batch 6, Gemini
-    only) attaches images or a clip after the user text, as ``(bytes, mime type)``; the recorded
-    request lists their types and sizes, not the bytes.
-    """
+) -> StageCall:
+    """Render, call the provider, check the schema. Books, records and raises nothing (#1078 S5)."""
     system_text = template.render()
     user_text = json.dumps(payload, ensure_ascii=False)
     extra: dict[str, Any] = {"schema_format": GEMINI_SCHEMA_FORMAT} if provider_id == "gemini" else {}
@@ -421,6 +428,57 @@ async def call_stage(
 
     latency_ms = int((time.monotonic() - started) * 1000)
 
+    if error is None:
+        try:
+            schema_errors = validator(reply) if validator else rc3_script.validate(schema_name, reply)
+        except Exception as exc:
+            # Still a billed call: report it as the call's error so call_stage books and records it.
+            logger.exception(f"[RC3] {stage} schema check raised")
+            schema_errors = [f"{type(exc).__name__}: {exc}"]
+        if schema_errors:
+            error = "Reply does not match the schema: " + ", ".join(schema_errors[:10])
+    return StageCall(request=request, reply=reply, usage=usage, latency_ms=latency_ms, error=error)
+
+
+async def call_stage(
+    recorder: CallRecorder,
+    *,
+    provider: Any,
+    provider_id: str,
+    model: str,
+    api_key: str,
+    template: Any,
+    stage: str,
+    schema_name: str,
+    file_name: str,
+    payload: dict[str, Any],
+    schema: dict[str, Any] | None = None,
+    validator: Callable[[Any], list[str]] | None = None,
+    media: list[tuple[bytes, str]] | None = None,
+) -> dict[str, Any]:
+    """One structured call. Returns the full-schema-valid reply, else records and raises RunStoppedError.
+
+    ``ask_stage`` plus today's side effects: books the cost, records the call (request, reply, usage,
+    latency) in every outcome, and stops the run on an error. ``schema`` and ``validator`` let a
+    Mithril-owned stage (batch 3 staging) use its own schema; without them the package schema
+    ``schema_name`` is sent and checked, as before. ``media`` (batch 6, Gemini only) attaches images
+    or a clip after the user text, as ``(bytes, mime type)``; the recorded request lists their types
+    and sizes, not the bytes.
+    """
+    result = await ask_stage(
+        provider=provider,
+        provider_id=provider_id,
+        model=model,
+        api_key=api_key,
+        template=template,
+        stage=stage,
+        schema_name=schema_name,
+        payload=payload,
+        schema=schema,
+        validator=validator,
+        media=media,
+    )
+    usage = result.usage
     # #1014: the provider billed these tokens whether or not the reply passes the schema.
     if usage is not None and recorder.job is not None:
         await book_rc3_cost(
@@ -431,26 +489,21 @@ async def call_stage(
             ),
         )
 
-    if error is None:
-        schema_errors = validator(reply) if validator else rc3_script.validate(schema_name, reply)
-        if schema_errors:
-            error = "Reply does not match the schema: " + ", ".join(schema_errors[:10])
-
     await recorder.record_call(
         stage=stage,
         file_name=file_name,
         prompt_version=template.version,
-        request=request,
-        reply=reply,
+        request=result.request,
+        reply=result.reply,
         usage=usage,
-        latency_ms=latency_ms,
-        status="failed" if error else "ok",
-        error=error,
+        latency_ms=result.latency_ms,
+        status="failed" if result.error else "ok",
+        error=result.error,
     )
-    if error:
-        await recorder.update({"status": "failed", "error": {"stage": stage, "message": error}})
-        raise RunStoppedError(error)
-    return reply
+    if result.error:
+        await recorder.update({"status": "failed", "error": {"stage": stage, "message": result.error}})
+        raise RunStoppedError(result.error)
+    return result.reply
 
 
 async def state_sources(

@@ -180,6 +180,14 @@ def load_protocol(
     return LoadedProtocol(protocol, objective, h.hexdigest(), (path, objective_path))
 
 
+def current_objective() -> Objective | None:
+    """The objective reports are read with: the protocol's when there is a protocol, else ``v1`` (a proposal until the
+    protocol session), else none."""
+    if PROTOCOL_PATH.exists():
+        return load_protocol().objective
+    return load_objective("v1")[0] if (OBJECTIVE_DIR / "v1.yaml").exists() else None
+
+
 def _git(*args: str) -> str:
     return subprocess.run(
         ["git", "-C", str(REPO_ROOT), *args], capture_output=True, text=True, check=True

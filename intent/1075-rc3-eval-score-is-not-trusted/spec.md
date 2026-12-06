@@ -203,6 +203,8 @@ New here:
 - **T2.** With `objective_fitted: true`, the protocol also holds the fit/test split's seed and share. The split is
   drawn before any verdict, and agreement is computed on the test part only, which must reach `min_decisive` on its
   own.
+  - The split is drawn per batch, so a pair's side is fixed when its batch is drawn and a later batch never moves it.
+  - The cap per case applies to the test part, after the fitting pairs are taken out.
 
 ### 4.4 Pairs and the comparison page (weeks 4–5)
 
@@ -245,6 +247,11 @@ New here:
   Ties in the objective are left out and counted.
 - **A3.** The objective passes when its agreement meets the protocol threshold, and is at least the best single
   metric's.
+  - The threshold reads the objective's agreement with ties left out (A2).
+  - The comparison with the single metrics counts every decisive pair for every scorer, a tie or a missing value
+    as half (a scorer that can't choose is a coin flip). Settled 2026-12-04, before any verdict: with ties left out,
+    a metric that ties on most pairs (must-not and error counts, 0 against 0) could reach 100% on two pairs and block
+    the objective.
 
 ### 4.7 Report (weeks 1 and 6)
 

@@ -454,6 +454,51 @@ score and the judges' reasons, and `beats/` with the lines the judge read. The r
   since the baseline must cover every case.
 - The scores describe RC3 given a correct ID conversion. They say nothing about the ID converter.
 
+### Can the score be trusted? Noise, the PD comparison and the report's verdicts (#1075)
+
+**Noise.** Run each approved case 5 times on unchanged RC3, re-judge the same scripts, then build the table:
+
+```bash
+cd mithril-backend
+python -m scripts.rc3_eval.run --case <id> --repeats 5
+python -m scripts.rc3_eval.rejudge .rc3_eval/runs/<timestamp> [--times 3]   # K1/K2 again, no new RC3 runs
+python -m scripts.rc3_eval.noise .rc3_eval/runs/<timestamp>... [--include-drafts] [--write]
+```
+
+- `noise` keeps only runs whose inputs match the first run dir's (script models, prompt versions, config, judge model,
+  eval prompt versions) and names the rest. Per metric it prints the pooled SD, per-case spread, the judge's share and
+  the smallest detectable change for 1, 3, 5 and 10 repeats, plus an objective row.
+- `--write` needs 5 approved cases with 5 scored repeats each and writes `eval/data/rc3/study/noise.json`.
+
+**PD comparison.** The quality owner and the PD agree `eval/data/rc3/study/protocol.yaml` and
+`eval/data/rc3/objective/v<N>.yaml`, committed on their own before any verdict. Then:
+
+```bash
+python -m scripts.rc3_eval.pairs draw --batch 1 <run dir>... [--cross-version <run dir>...]
+python -m scripts.rc3_eval.pairs page --batch 1               # .rc3_eval/pairs/batch-1.html
+python -m scripts.rc3_eval.pairs import verdicts-batch-1.json --pd <label>
+python -m scripts.rc3_eval.pairs grading <run dir>...         # .rc3_eval/pairs/grading.html
+python -m scripts.rc3_eval.pairs grading-import <file> --pd <label>
+python -m scripts.rc3_eval.pairs agreement <run dir>... [--cross-version <run dir>...]
+```
+
+- Pages and verdict files move only through the team's Drive folder; they hold client text. Committed files
+  (`pairs.json`, `verdicts.json`, `grading.json`, `agreement.json`, `agreement.md`) hold IDs, scores and choices only.
+- The importer refuses verdicts under an uncommitted or changed protocol. A changed protocol means a new version and
+  new pairs; old verdicts stay, marked with their protocol, and are never reused.
+- `agreement` counts decisive pairs (A or B) within the cap per case. The objective passes when it agrees with the PD
+  on at least the protocol's share (ties left out) **and**, with ties counted as half over every decisive pair, at
+  least matches the best single metric. Question grading must also meet its threshold.
+
+**Reading the report.**
+
+- With a committed `noise.json` on the same inputs, each metric against the baseline reads **better**, **worse** or
+  **within noise**. Otherwise the report keeps the 10% rule and says why.
+- The objective's verdict comes first. A guardrail (questions, ending) worse beyond noise makes it **worse** whatever
+  the weighted score says. A baseline from another objective version shows "objective changed" and no verdict.
+- The header says **trusted** only when `agreement.json` passed on this exact objective; otherwise "not yet trusted"
+  with the reason.
+
 ## Trying an accepted correction rule (#1077)
 
 One file per trial in `eval/experiments/E<NNN>.yaml`: counts, scores and IDs only, no text. Kept whatever the outcome.

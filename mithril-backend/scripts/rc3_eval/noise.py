@@ -268,6 +268,8 @@ def document(
 
 
 def main() -> None:
+    # The table holds "−" and "–"; a Windows console (cp1252) can't encode them and print() would crash.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("run_dirs", nargs="+", help="run directories under .rc3_eval/runs/")
     parser.add_argument("--include-drafts", action="store_true", help="count draft cases (prints only)")

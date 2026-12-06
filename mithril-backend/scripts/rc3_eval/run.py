@@ -52,7 +52,7 @@ async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
     # app loads only here, after the guard.
     from app.prompts.rc3_eval_answer import ACTIVE_RC3_EVAL_ANSWER_PROMPT as ANSWER
     from app.prompts.rc3_eval_grade import ACTIVE_RC3_EVAL_GRADE_PROMPT as GRADE
-    from scripts.rc3_eval import report, score
+    from scripts.rc3_eval import report, score, study
     from scripts.rc3_eval.case import CASE_ROOTS, case_digest, load_cases
     from scripts.rc3_eval.noise import NOISE_PATH
     from scripts.rc3_eval.sandbox_client import (
@@ -201,9 +201,12 @@ async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
         "runs": runs,
     }
     results["summary"] = report.summarise(runs)
+    objective = study.current_objective()
+    results["objective"] = report.objective_record(objective)  # #1075 E2: the objective this report was read with
     report.write(
         results, out_dir, report.load_baseline(baseline_path),
         report.load_noise(NOISE_PATH),
+        objective, report.load_agreement(study.STUDY_DIR / "agreement.json"),
     )
     _say(f"report: {out_dir / 'report.md'}")
 

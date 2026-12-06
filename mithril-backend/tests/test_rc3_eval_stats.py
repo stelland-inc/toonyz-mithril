@@ -1006,3 +1006,271 @@ def test_gradable_carries_the_script_digest_and_skips_runs_without_one(tmp_path)
     items = pairs._gradable([str(d)])
     assert [(i["run_id"], i["script_digest"]) for i in items] == [("a", "sa")]
     assert pairs.script_problems({"a": items[0]}, {"a": {"views": {"scriptDigest": "sa"}}}) == []
+
+
+# -- week 6: agreement and the objective in the report (#1075 steps 14, 15) ----------------------------------------
+
+from scripts.rc3_eval import agreement as agr  # noqa: E402
+
+
+def test_binomial_p_is_exact() -> None:
+    assert agr.binomial_p(3, 3) == pytest.approx(1 / 8)
+    assert agr.binomial_p(2, 3) == pytest.approx(4 / 8)
+    assert agr.binomial_p(0, 5) == 1.0
+    assert agr.binomial_p(0, 0) == 1.0
+    assert agr.binomial_p(23, 30) == pytest.approx(0.00261, abs=1e-4)
+
+
+def _loaded(**over) -> study.LoadedProtocol:
+    protocol = study.Protocol.model_validate({**PROTOCOL, **over})
+    return study.LoadedProtocol(protocol, _objective(), "digest", (Path("p"), Path("o")))
+
+
+def _agreement_set(n: int = 30, objective_wrong: int = 0, moments_trap: bool = False):
+    """``n`` pairs over 8 cases, the PD always choosing A. The winner has the better questions; with ``moments_trap``
+    the first ``objective_wrong`` winners have far worse moments, so the objective disagrees and questions doesn't."""
+    pairs_, verdicts, runs = [], [], {}
+    for i in range(n):
+        wrong = i < objective_wrong
+        pairs_.append({
+            "id": f"b1-{i:02d}", "batch": 1, "case_id": f"c{i % 8}", "genre": "g" if i % 2 else "h",
+            "runs": [{"run_id": f"a{i}"}, {"run_id": f"b{i}"}], "left": f"a{i}",
+            "band": ("small", "medium", "large")[i % 3], "kind": "single",
+        })
+        verdicts.append({"pair_id": f"b1-{i:02d}", "choice": "a", "chosen_run": f"a{i}", "tags": ["tone"] if i % 2 else [],
+                         "pd": "pd1", "protocol_digest": "digest"})
+        if moments_trap:
+            runs[f"a{i}"] = _mv(0.51, moments=0.0 if wrong else 0.5)
+            runs[f"b{i}"] = _mv(0.50, moments=0.5)
+        else:
+            runs[f"a{i}"] = _mv(0.5 if wrong else 0.7)
+            runs[f"b{i}"] = _mv(0.7 if wrong else 0.5)
+    return pairs_, verdicts, runs
+
+
+def _grades(n: int = 30, wrong: int = 0) -> list[dict]:
+    return [{"id": f"g-{i}", "pd_grade": "wrong" if i < wrong else "correct", "judge_grade": "correct"} for i in range(n)]
+
+
+def test_decisive_leaves_out_none_unjudged_and_over_cap_in_pair_order() -> None:
+    pairs_, verdicts, runs = _agreement_set(10)
+    pairs_ = [{**p, "case_id": "c0"} for p in pairs_]  # one case: the cap decides
+    verdicts[0] = {**verdicts[0], "choice": "none", "chosen_run": None}
+    records, counts = agr.decisive(pairs_, verdicts[:-1], runs, _objective(), cap_per_case=5)
+    assert [r["pair_id"] for r in records] == ["b1-01", "b1-02", "b1-03", "b1-04", "b1-05"]  # first five in order
+    assert counts == {"none": 1, "over_cap": 3, "unjudged": 1}
+
+
+def test_decisive_names_a_run_with_no_scores() -> None:
+    pairs_, verdicts, runs = _agreement_set(2)
+    del runs["b1"]
+    with pytest.raises(ValueError, match="b1"):
+        agr.decisive(pairs_, verdicts, runs, _objective(), cap_per_case=5)
+
+
+def test_tally_counts_ties_and_missing_values_apart() -> None:
+    o = _objective()
+    pairs_, verdicts, runs = _agreement_set(4)
+    runs["b0"] = dict(runs["a0"])  # a tie on everything
+    runs["a1"] = {**runs["a1"], "locked_lines": None}
+    records, _ = agr.decisive(pairs_, verdicts, runs, o, 5)
+    t = agr.tally(records, "objective")
+    assert (t["agree"], t["n"], t["ties"]) == (3, 3, 1) and t["rate"] == 1.0
+    assert agr.tally(records, "locked_lines")["no_value"] == 1 + 0  # a1 has no value; the others tie at 0.5
+    assert agr.tally(records, "locked_lines")["ties"] == 3
+
+
+def test_agreement_passes_with_the_objective_at_least_as_good_as_every_metric() -> None:
+    pairs_, verdicts, runs = _agreement_set(30, objective_wrong=6)
+    doc = agr.build(_loaded(), pairs_, verdicts, _grades(), runs, 30)
+    assert doc["decisive"] == 30 and doc["cases"] == 8
+    assert doc["scorers"]["objective"]["agree"] == 24 and doc["scorers"]["questions"]["agree"] == 24
+    assert doc["status"] == "passed" and doc["passed"] and doc["checks"] == {"agreement": True, "beats_best_metric": True}
+    assert doc["by_kind"]["single"]["pairs"] == 30 and set(doc["by_band"]) == {"small", "medium", "large"}
+    assert doc["by_tag"]["(no tag)"]["pairs"] == 15 and doc["by_tag"]["tone"]["pairs"] == 15
+    md = agr.render(doc)
+    assert md.startswith("# RC3 eval") and "**Passed.**" in md and "24/30" in md
+
+
+def test_agreement_fails_below_the_threshold() -> None:
+    pairs_, verdicts, runs = _agreement_set(30, objective_wrong=9)  # 21 of 30 = 70%
+    doc = agr.build(_loaded(), pairs_, verdicts, _grades(), runs, 30)
+    assert doc["status"] == "failed" and doc["checks"]["agreement"] is False
+
+
+def test_agreement_fails_when_a_single_metric_does_better() -> None:
+    # questions agrees on all 30; the objective is pulled away by moments on 6 pairs: 24/30 meets 75% but loses to it
+    pairs_, verdicts, runs = _agreement_set(30, objective_wrong=6, moments_trap=True)
+    doc = agr.build(_loaded(), pairs_, verdicts, _grades(), runs, 30)
+    assert doc["scorers"]["questions"]["agree"] == 30 and doc["scorers"]["objective"]["agree"] == 24
+    assert doc["best_metric"] == "questions"
+    assert doc["checks"] == {"agreement": True, "beats_best_metric": False} and doc["status"] == "failed"
+
+
+def test_agreement_is_not_measured_with_too_few_pairs_cases_or_grades() -> None:
+    pairs_, verdicts, runs = _agreement_set(29)
+    assert agr.build(_loaded(), pairs_, verdicts, _grades(), runs, 30)["status"] == "not yet measured"
+    pairs_, verdicts, runs = _agreement_set(30)
+    few = [{**p, "case_id": f"c{i % 6}"} for i, p in enumerate(pairs_)]  # 6 cases at 5 each; the protocol needs 8
+    assert agr.build(_loaded(), few, verdicts, _grades(), runs, 30)["objective"]["status"] == "not enough pairs"
+    doc = agr.build(_loaded(), pairs_, verdicts, _grades(20), runs, 30)
+    assert doc["grading"]["status"] == "not enough grades" and doc["status"] == "not yet measured"
+    assert agr.build(_loaded(), pairs_, verdicts, [], runs, 30)["status"] == "not yet measured"
+
+
+def test_grading_below_threshold_fails_the_whole_agreement() -> None:
+    pairs_, verdicts, runs = _agreement_set(30)
+    doc = agr.build(_loaded(), pairs_, verdicts, _grades(30, wrong=10), runs, 30)  # 20 of 30 exact = 67% < 70%
+    assert doc["grading"]["status"] == "failed" and doc["status"] == "failed"
+    assert doc["grading"]["exact"] == 20 and doc["grading"]["correct_vs_not"] == 20
+
+
+def test_grading_agreement_exact_and_correct_vs_not() -> None:
+    g = agr.grading_agreement([
+        {"pd_grade": "correct", "judge_grade": "correct"},
+        {"pd_grade": "partial", "judge_grade": "wrong"},  # differ, both "not correct"
+        {"pd_grade": "correct", "judge_grade": "partial"},
+    ])
+    assert (g["exact"], g["correct_vs_not"], g["n"]) == (1, 2, 3)
+    assert agr.grading_agreement([])["exact_rate"] is None
+
+
+def test_fitted_objective_counts_test_pairs_only() -> None:
+    pairs_, verdicts, runs = _agreement_set(30)
+    fit = study.Fit(seed=7, fit_share=0.5)
+    assert agr.fit_ids(pairs_, fit) == agr.fit_ids(list(reversed(pairs_)), fit) and len(agr.fit_ids(pairs_, fit)) == 15
+    loaded = _loaded(objective_fitted=True, fit={"seed": 7, "fit_share": 0.5})
+    doc = agr.build(loaded, pairs_, verdicts, _grades(), runs, 30)
+    assert doc["decisive"] == 15 and doc["left_out"]["fitting_part"] == 15
+    assert doc["objective"]["status"] == "not enough pairs"  # the test part must reach min_decisive on its own
+
+
+def test_fit_split_of_a_batch_does_not_move_when_a_later_batch_is_drawn() -> None:
+    fit = study.Fit(seed=7, fit_share=0.5)
+    batch1 = [{"id": f"b1-{i:02d}", "batch": 1} for i in range(20)]
+    batch2 = [{"id": f"b2-{i:02d}", "batch": 2} for i in range(20)]
+    before = agr.fit_ids(batch1, fit)
+    after = agr.fit_ids(batch1 + batch2, fit)
+    assert after & {p["id"] for p in batch1} == before and len(after) == 20
+
+
+def test_fitting_pairs_do_not_use_up_the_cap_of_the_test_part() -> None:
+    pairs_, verdicts, runs = _agreement_set(10)
+    pairs_ = [{**p, "case_id": "c0"} for p in pairs_]  # one case, cap 5: half of it goes to fitting
+    loaded = _loaded(objective_fitted=True, fit={"seed": 7, "fit_share": 0.5})
+    doc = agr.build(loaded, pairs_, verdicts, _grades(), runs, 30)
+    assert doc["left_out"]["fitting_part"] == 5
+    assert doc["decisive"] == 5 and doc["left_out"]["over_cap"] == 0  # all five test pairs, none lost to the cap
+
+
+def test_a_metric_that_mostly_ties_cannot_beat_the_objective_on_the_few_it_decides() -> None:
+    # The objective agrees on 24 of 30. must_not ties (0 against 0) on 28 and agrees on the other 2: 100% with ties
+    # left out, but (2 + 14) / 30 = 53% with ties as half, so it isn't the best metric and doesn't block the objective.
+    pairs_, verdicts, runs = _agreement_set(30, objective_wrong=6)
+    for i in range(2):
+        runs[f"b{i + 10}"] = {**runs[f"b{i + 10}"], "must_not": 1.0}
+    doc = agr.build(_loaded(), pairs_, verdicts, _grades(), runs, 30)
+    must_not = doc["scorers"]["must_not"]
+    assert (must_not["agree"], must_not["n"], must_not["ties"]) == (2, 2, 28) and must_not["rate"] == 1.0
+    assert must_not["rate_all"] == pytest.approx(16 / 30)
+    assert doc["scorers"]["objective"]["rate_all"] == pytest.approx(0.8)
+    assert doc["checks"]["beats_best_metric"] is True and doc["status"] == "passed"
+    assert "Ties as half" in agr.render(doc)
+
+
+def test_none_by_band_counts_no_real_difference() -> None:
+    pairs_, verdicts, _ = _agreement_set(6)
+    verdicts[0] = {**verdicts[0], "choice": "none"}  # pair 0 is "small"
+    assert agr.none_by_band(pairs_, verdicts)["small"] == {"judged": 2, "none": 1}
+
+
+def test_pair_run_values_refuses_a_changed_case_or_script() -> None:
+    pair = {"case_digest": "cd", "runs": [{"run_id": "r1", "script_digest": "s1"}, {"run_id": "r2", "script_digest": "s2"}]}
+    scored = {"questions": {"score": 0.5, "must_not_violations": []}, "moments": {"score": 0.5},
+              "locked_lines": {"score": None}, "ending": {"score": 1.0}, "length": {"ratio": 1.1},
+              "errors": {"total": 0}}
+    run = lambda rid, cd, sd: {"run_id": rid, "status": "scored", "case_digest": cd, "script_digest": sd, "scores": scored}  # noqa: E731
+    ok = pairs.pair_run_values([pair], [("d", {"runs": [run("r1", "cd", "s1"), run("r2", "cd", "s2")]}, None)])
+    assert ok["r1"]["length"] == pytest.approx(0.1) and ok["r1"]["locked_lines"] is None
+    with pytest.raises(ValueError, match="r2"):
+        pairs.pair_run_values([pair], [("d", {"runs": [run("r1", "cd", "s1"), run("r2", "cd", "other")]}, None)])
+
+
+def test_agreement_command_refuses_an_uncommitted_protocol(tmp_path, monkeypatch) -> None:
+    import argparse
+
+    loaded = _loaded()
+    monkeypatch.setattr(study, "load_protocol", lambda *a, **k: loaded)
+    monkeypatch.setattr(study, "protocol_committed", lambda _l: (False, "has uncommitted changes"))
+    with pytest.raises(SystemExit, match="uncommitted"):
+        pairs.cmd_agreement(argparse.Namespace(run_dirs=[], cross_version=[]))
+
+
+# report: trust label and objective verdict
+
+from scripts.rc3_eval import report as rep  # noqa: E402
+
+
+def _doc(status: str, o: study.Objective | None = None, version: int | None = None) -> dict:
+    o = o or _objective()
+    return {"status": status, "objective": {"version": version or o.version, "digest": study.objective_digest(o),
+                                            "status": "passed"},
+            "scorers": {"objective": {"agree": 24, "n": 30}}, "grading": {"status": "passed"}}
+
+
+def test_trust_line_says_trusted_only_when_agreement_passed_on_this_objective() -> None:
+    o = _objective()
+    assert "none" in rep.trust_line(None, None)
+    assert "not yet trusted" in rep.trust_line(None, o) and "not yet measured" in rep.trust_line(None, o)
+    assert "trusted (24 of 30" in rep.trust_line(_doc("passed"), o)
+    assert "not yet trusted (failed" in rep.trust_line(_doc("failed"), o)
+    assert "not yet measured" in rep.trust_line(_doc("not yet measured"), o)
+    other = _objective(weights={"questions": 0.7, "moments": 0.1, "locked_lines": 0.1, "ending": 0.1})
+    line = rep.trust_line(_doc("passed", other), o)
+    assert "not yet trusted" in line and "other content" in line
+
+
+def _objective_inputs(old_q: float, new_q: float, o: study.Objective, runs: int = 5, **over):
+    baseline = {"objective": rep.objective_record(o), "cases": {
+        f"c{i}": {**_side({}, runs), "case_digest": None, "values": [_mv(old_q)] * runs} for i in range(4)}}
+    summary = {"cases": {f"c{i}": {**_side({}, runs), "values": [_mv(new_q)] * runs} for i in range(4)}}
+    return summary, {**baseline, **over}
+
+
+def test_report_puts_the_objective_verdict_and_guardrail_first() -> None:
+    o = _objective()
+    noise = _noise_for(o)
+    summary, baseline = _objective_inputs(0.5, 0.9, o)
+    assert "**better**" in rep.objective_lines(summary, baseline, noise, o, None)[0]
+    summary, baseline = _objective_inputs(0.5, 0.52, o)
+    assert "**within noise**" in rep.objective_lines(summary, baseline, noise, o, None)[0]
+    summary, baseline = _objective_inputs(0.9, 0.5, o)
+    lines = rep.objective_lines(summary, baseline, noise, o, None)
+    assert "**worse**" in lines[0] and "Guardrail crossed: questions" in lines[1]
+
+
+def test_report_objective_changed_missing_and_no_noise() -> None:
+    o = _objective()
+    noise = _noise_for(o)
+    summary, baseline = _objective_inputs(0.5, 0.9, o)
+    other = _objective(weights={"questions": 0.7, "moments": 0.1, "locked_lines": 0.1, "ending": 0.1})
+    changed = rep.objective_lines(summary, {**baseline, "objective": rep.objective_record(other)}, noise, o, None)
+    assert "Objective changed" in changed[0] and "no verdict" in changed[0]
+    assert "written before" in rep.objective_lines(summary, {**baseline, "objective": None}, noise, o, None)[0]
+    assert "because there is no noise table" in rep.objective_lines(summary, baseline, None, o, "there is no noise table")[0]
+    assert rep.objective_lines(summary, baseline, noise, None, None) == []
+    stale = _noise_for(other)  # the table was measured on another objective
+    assert "Objective verdict: none" in rep.objective_lines(summary, baseline, stale, o, None)[0]
+
+
+def test_summary_keeps_per_run_values_and_baseline_records_the_objective() -> None:
+    scored = {"questions": {"score": 0.5, "must_not_violations": []}, "moments": {"score": 0.5},
+              "locked_lines": {"score": None}, "ending": {"score": 1.0}, "length": {"ratio": 1.1},
+              "errors": {"total": 0, "codes": [], "contract": "applied"}}
+    run = {"case_id": "c", "genre": "g", "draft": False, "status": "scored", "scores": scored}
+    summary = rep.summarise([run, run])
+    assert len(summary["cases"]["c"]["values"]) == 2 and summary["cases"]["c"]["values"][0]["length"] == pytest.approx(0.1)
+    o = _objective()
+    results = {"run_id": "r", "inputs": {}, "summary": summary, "objective": rep.objective_record(o)}
+    content = rep.baseline_content(results)
+    assert content["objective"] == rep.objective_record(o) and len(content["cases"]["c"]["values"]) == 2
