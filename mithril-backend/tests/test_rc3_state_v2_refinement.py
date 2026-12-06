@@ -256,6 +256,23 @@ def test_the_first_claim_for_a_text_counts():
     assert not [f for f in findings(result) if f[0] == "PHYSICAL_WITHOUT_EVIDENCE"]
 
 
+def test_a_part_with_no_claim_claims_nothing_so_a_later_claim_of_the_same_text_counts():
+    reply = one_id([part(INJURED), part(BANDAGES), bandaged(refs=("P0077",))])
+    assert findings(run3(reply, refinements=True)) == []
+
+
+def test_an_empty_condition_part_is_skipped_as_the_entry_skips_it():
+    reply = one_id([None, part(INJURED), bandaged(refs=("P0077",))])
+    result = run3(reply, refinements=True)
+    assert findings(result) == [] and [p["text"] for p in parts(result, A)] == [INJURED, BANDAGES]
+
+
+def test_source_refs_that_are_a_tuple_are_no_citation():
+    """Only a list (what a JSON reply gives) is read as citations."""
+    reply = one_id([part(INJURED), {**bandaged(), "source_refs": ("P0077",)}])
+    _fires(run3(reply, refinements=True), A)
+
+
 def test_the_reply_and_the_map_are_never_changed():
     reply, people = two_ids(), dict(PEOPLE)
     before = copy.deepcopy(reply)

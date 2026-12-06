@@ -1563,8 +1563,10 @@ def _refined(cid: str, part: dict[str, Any], inherited: list[dict[str, Any]], ct
     inherited parts of ``cid`` and of its same-person IDs, never a staged one); its ``source_refs`` are not empty and
     each is a paragraph of a beat of this scene whose ``actor_refs`` name ``cid`` (unknown beats: none is). The checker
     never reads what a paragraph says, as for every sourced event."""
-    claim = (ctx.refinements or {}).get(cid, {}).get(_part_key(part))
-    if claim is None or part.get("kind") != "physical":
+    if ctx.refinements is None or part.get("kind") != "physical":
+        return None
+    claim = ctx.refinements.get(cid, {}).get(_part_key(part))
+    if claim is None:
         return None
     wanted = _part_key({"text": claim["refines"]})
     anchor = next((p for p in inherited if p.get("kind") in ("physical", "permanent") and _part_key(p) == wanted), None)
@@ -1579,14 +1581,14 @@ def _refined(cid: str, part: dict[str, Any], inherited: list[dict[str, Any]], ct
 
 def _refinement_claims(graph: dict[str, Any]) -> dict[str, dict[str, dict[str, Any]]]:
     """PV12-F2b: ``{entity_id: {part key: {"refines", "source_refs"}}}`` from the reply's own entry: each condition part
-    whose ``refines`` is a non-empty text (the first claim of a text counts). ``source_refs`` that is not a list is no
-    citation. Read only with refinements on; the parsed entry never carries these fields."""
+    whose ``refines`` is a non-empty text (the first claim of a text counts; a part with no claim claims nothing).
+    ``source_refs`` that is not a list is no citation. An empty part is skipped and anything else that is not an
+    object fails as ``parse_entry`` fails on it. Read only with refinements on; the parsed entry never carries these
+    fields."""
     out: dict[str, dict[str, dict[str, Any]]] = {}
     for c in (sg._scene(graph).get("entry") or {}).get("characters") or []:
-        if not isinstance(c, dict):
-            continue
         for p in c.get("conditions") or []:
-            refines = p.get("refines") if isinstance(p, dict) else None
+            refines = (p or {}).get("refines")
             if isinstance(refines, str) and refines.strip():
                 refs = p.get("source_refs")
                 out.setdefault(c.get("entity_id"), {}).setdefault(
@@ -1605,12 +1607,10 @@ def inherited_conditions_v2(inherited: dict[str, Any] | None, ids: Any,
         return []
     people = people or {}
     held = inherited["characters"]
-    groups: dict[tuple[str, str], list[str]] = {}
-    for cid in sorted({i for i in ids if isinstance(i, str)}):
-        key = ("person", people[cid]) if cid in people else ("id", cid)
-        groups.setdefault(key, sorted(i for i, k in people.items() if k == key[1]) if key[0] == "person" else [cid])
+    groups = {tuple(sorted(i for i, k in people.items() if k == people[cid])) if cid in people else (cid,)
+              for cid in ids if isinstance(cid, str)}
     out = []
-    for members in sorted(groups.values()):
+    for members in sorted(groups):
         seen: set[str] = set()
         shown = []
         for member in members:
@@ -1619,7 +1619,7 @@ def inherited_conditions_v2(inherited: dict[str, Any] | None, ids: Any,
                     seen.add(_part_key(p))
                     shown.append(_payload_part(p))
         if shown:
-            out.append({"ids": members, "conditions": shown})
+            out.append({"ids": list(members), "conditions": shown})
     return out
 
 
@@ -2021,7 +2021,7 @@ def _passthrough_reader(scene: dict[str, Any], inherited: dict[str, Any] | None,
 
 def _evaluate(scene: dict[str, Any], inherited: dict[str, Any] | None, answers: dict[str, dict[str, Any]],
               facts: dict[str, list[dict[str, Any]]] | None, previous_camera: dict[str, Any] | None,
-              legacy: bool, people: dict[str, str] | None = None, refinements: bool = False) -> dict[str, Any]:
+              legacy: bool, people: dict[str, str] | None, refinements: bool) -> dict[str, Any]:
     graph = scene["graph"]
     scene_id = scene.get("sceneId") or sg._scene(graph).get("scene_id")
     room = scene.get("room") or derive_room(None)
