@@ -3,7 +3,8 @@
 
 With it, a scene whose cast holds an inherited physical or permanent condition is sent ``inherited_conditions`` (each
 person's IDs and those conditions with their exact text, PV12-F2's map grouping a person's IDs), both its evaluations
-get ``refinements=True``, and its record carries ``stateRefinements: true``. A scene with nothing to show is built,
+get ``refinements=`` the paragraphs of the scene the StoryPack records for each listed ID (``V4Staging.mentions``), and
+its record carries ``stateRefinements: {"mentions": ...}``. A scene with nothing to show is built,
 evaluated and stored exactly as without it. Without ``refine`` (the default) nothing changes anywhere.
 
 PV-12's shape: A is hurt by a detail-less ``injure`` in S02 (``"injured"``); in S03 the same person is staged as B, with
@@ -45,6 +46,10 @@ def scene(scene_id, time_context, ref, actors):
 S02 = scene("S02", "아침", "P0010", [A])
 S03 = scene("S03", "그날 밤", "P0020", [B])  # a time skip: release "positions", as PV-12's S03_AFTERMATH
 S03_ONE = scene("S03", "그날 밤", "P0020", [A])
+# The StoryPack's record of which paragraphs mention each ID (F2bR-2); P0099 is in no scene here.
+MENTIONS = {A: ["P0010", "P0020", "P0099"], B: ["P0020"], VISITOR: ["P0010"]}
+ON = {"refine": True, "mentions": MENTIONS}
+SHOWN_MENTIONS = {A: ["P0020"], B: ["P0020"]}  # restricted to this scene's beats, for the listed IDs
 
 
 def reply_s02():
@@ -128,60 +133,83 @@ def test_v4_staging_does_not_refine_by_default():
 
 @pytest.mark.asyncio
 async def test_with_refine_s03_is_shown_the_persons_inherited_condition_and_needs_no_repair(seen):
-    out, calls = await stage(people=dict(PEOPLE), refine=True)
+    out, calls = await stage(people=dict(PEOPLE), **ON)
     assert [m[:2] for m in calls.made] == [("S02", 1), ("S03", 1)]
     [s02], [s03] = payloads(calls, "S02"), payloads(calls, "S03")
     assert FIELD not in s02  # S02 opens the chain: nothing inherited, nothing shown
     assert s03[FIELD] == [{"ids": sorted([A, B]), "conditions": [{"text": INJURED, "kind": "physical", "until": None}]}]
     assert list(s03)[-1] == FIELD  # the last field
-    assert seen == [("S02", "absent"), ("S03", True)]
+    assert seen == [("S02", "absent"), ("S03", SHOWN_MENTIONS)]
     record = out["S03"]
-    assert record["violations"] == [] and record["stateValidation"]["status"] == "accepted"
+    assert [(v["level"], v["code"]) for v in record["violations"]] == [("warning", "CONDITION_REFINED")]
+    assert record["stateValidation"]["status"] == "accepted"
     assert record["stateValidation"]["repairs"]["model"]["attempted"] is False
-    assert record["stateRefinements"] is True and "stateRefinements" not in out["S02"]
+    assert record["stateRefinements"] == {"mentions": SHOWN_MENTIONS} and "stateRefinements" not in out["S02"]
     texts = [p["text"] for p in record["stateValidation"]["effectiveExit"]["characters"][B]["conditions"]]
     assert texts == [INJURED, BANDAGES]
 
 
 @pytest.mark.asyncio
 async def test_with_refine_one_id_is_shown_its_own_condition():
-    out, calls = await stage(s03=reply_s03_one, script_s03=S03_ONE, refine=True)
+    out, calls = await stage(s03=reply_s03_one, script_s03=S03_ONE, **ON)
     [s03] = payloads(calls, "S03")
     assert s03[FIELD] == [{"ids": [A], "conditions": [{"text": INJURED, "kind": "physical", "until": None}]}]
-    assert out["S03"]["violations"] == [] and len(calls.made) == 2
+    assert [v["code"] for v in out["S03"]["violations"]] == ["CONDITION_REFINED"] and len(calls.made) == 2
+    assert out["S03"]["stateRefinements"] == {"mentions": {A: ["P0020"]}}
 
 
 @pytest.mark.asyncio
 async def test_with_refine_an_invented_condition_is_repaired_and_the_repair_is_shown_the_field_too(seen):
-    out, calls = await stage(s03=invented_s03, people=dict(PEOPLE), refine=True)
+    out, calls = await stage(s03=invented_s03, people=dict(PEOPLE), **ON)
     assert [m[:2] for m in calls.made] == [("S02", 1), ("S03", 1), ("S03", 2)]
     first, repair = payloads(calls, "S03")
     assert repair[FIELD] == first[FIELD]
     assert repair["violations"] == [{"level": "error", "code": "PHYSICAL_WITHOUT_EVIDENCE", "shot_id": None,
                                      "message": f"{B} is staged 'a broken left arm' (physical) with no evidence"}]
-    assert seen == [("S02", "absent"), ("S03", True), ("S03", True)]  # the verified repair is evaluated with it too
+    assert seen == [("S02", "absent"), ("S03", SHOWN_MENTIONS), ("S03", SHOWN_MENTIONS)]  # the verified repair is evaluated with it too
 
 
 @pytest.mark.asyncio
 async def test_with_refine_but_no_map_the_other_ids_condition_is_not_shown_and_s03_is_as_today(seen):
     """B's own state holds nothing and nothing links it to A: nothing to show, so S03 is exactly what it is without
     ``refine``."""
-    out, calls = await stage(refine=True)
+    out, calls = await stage(**ON)
     today, today_calls = await stage()
     assert out == today and calls.made == today_calls.made
     assert all(kw == "absent" for _, kw in seen)
 
 
 @pytest.mark.asyncio
+async def test_with_refine_but_no_storypack_mention_the_refinement_is_repaired():
+    """F2bR-2: the StoryPack does not record B in S03's paragraph: the refinement is refused (fail closed)."""
+    out, calls = await stage(people=dict(PEOPLE), refine=True, mentions={A: ["P0010"]})
+    assert [m[:2] for m in calls.made] == [("S02", 1), ("S03", 1), ("S03", 2)]
+    assert [v["code"] for v in calls.made[2][2]["violations"]] == ["PHYSICAL_WITHOUT_EVIDENCE"]
+    assert out["S03"]["stateRefinements"] == {"mentions": {A: [], B: []}}
+
+
+def test_paragraph_mentions_reads_the_storypack_entities_only():
+    pack = {"entities": [{"entity_id": A, "source_refs": ["P0001", 7, "P0002"]}, {"entity_id": B},
+                         {"entity_id": 3, "source_refs": ["P0003"]}, "x", {"entity_id": VISITOR, "source_refs": "P1"}],
+            "events": [{"event_id": "E1", "source_refs": ["P0009"]}]}
+    assert rc3_staging.paragraph_mentions(pack) == {A: ["P0001", "P0002"]}
+    assert rc3_staging.paragraph_mentions(None) == {} == rc3_staging.paragraph_mentions({})
+
+
+def test_v4_staging_has_no_mentions_by_default():
+    assert rc3_staging.V4Staging().mentions is None
+
+
+@pytest.mark.asyncio
 async def test_a_scene_with_nothing_to_show_is_exactly_as_without_refine():
-    out, calls = await stage(people=dict(PEOPLE), refine=True)
+    out, calls = await stage(people=dict(PEOPLE), **ON)
     today, today_calls = await stage(people=dict(PEOPLE))
     assert out["S02"] == today["S02"] and payloads(calls, "S02") == payloads(today_calls, "S02")
 
 
 @pytest.mark.asyncio
 async def test_a_chain_staged_with_refinements_replays_clean_and_without_the_key_it_is_a_mismatch():
-    out, _ = await stage(people=dict(PEOPLE), refine=True)
+    out, _ = await stage(people=dict(PEOPLE), **ON)
     script = {"scenes": [S02, S03]}
     assert rs.self_check(out, rs.state_chain(script, out), rs.script_beats(script)) == []
     out["S03"].pop("stateRefinements")

@@ -419,24 +419,30 @@ REFINEMENTS_KEY = "stateRefinements"
 REFINEMENTS_INVALID = "refinements_invalid"
 
 
-def refinements_of(records: dict[str, Any]) -> dict[str, bool]:
-    """PV12-F2b: ``{scene_id: whether the scene was evaluated with refinements}`` (``stateRefinements``), read in full
-    before anything uses it, or refused (409 ``refinements_invalid``). Pure; the records are never changed.
+def refinements_of(records: dict[str, Any]) -> dict[str, dict[str, list[str]] | None]:
+    """PV12-F2b: ``{scene_id: the paragraph mentions the scene was evaluated with, or None}`` (``stateRefinements``),
+    read in full before anything uses it, or refused (409 ``refinements_invalid``). Pure; the records are never changed.
 
-    A record without the key is False (every direction staged before PV12-F2b, or with it off: replayed as before). The
-    key is ``true`` only, and only on a record with a staged graph; anything else is never read in part."""
-    out: dict[str, bool] = {}
+    A record without the key is None (every direction staged before PV12-F2b, or with it off: replayed as before). The
+    key is ``{"mentions": {script_id: [paragraph IDs]}}`` only, and only on a record with a staged graph; anything else
+    is never read in part."""
+    out: dict[str, dict[str, list[str]] | None] = {}
     for scene_id, record in records.items():
         record = record or {}
         if REFINEMENTS_KEY not in record:
-            out[scene_id] = False
+            out[scene_id] = None
             continue
+        mark = record[REFINEMENTS_KEY]
+        mentions = mark.get("mentions") if isinstance(mark, dict) and set(mark) == {"mentions"} else None
         why = ("a scene with no staging result carries it" if not record.get("graph")
-               else None if record[REFINEMENTS_KEY] is True else "it is not true")
+               else "it is not a map of script IDs to paragraph IDs" if not isinstance(mentions, dict) or not all(
+                   isinstance(k, str) and isinstance(v, list) and all(isinstance(r, str) for r in v)
+                   for k, v in mentions.items())
+               else None)
         if why is not None:
             raise StateReviewRefusedError(REFINEMENTS_INVALID, f"The stored refinement mark of scene {scene_id} cannot "
                                                                f"be read ({why}); only a re-run clears it")
-        out[scene_id] = True
+        out[scene_id] = copy.deepcopy(mentions)
     return out
 
 
@@ -716,7 +722,7 @@ def replay(records: dict[str, Any], chain: list[dict[str, Any]], beats: dict[str
     PV12-F2: each walked scene is evaluated with the stored same-person map (``people_of``: refused as 409
     ``people_invalid`` unless read in full). Records that carry none replay exactly as before (no keyword is passed).
 
-    PV12-F2b: a scene whose record carries ``stateRefinements`` is evaluated with ``refinements=True``
+    PV12-F2b: a scene whose record carries ``stateRefinements`` is evaluated with its stored mentions as ``refinements``
     (``refinements_of``: refused as 409 ``refinements_invalid`` unless read in full); any other, with no keyword."""
     v2 = _engine()
     facts = facts_of(records)
@@ -780,7 +786,7 @@ def replay(records: dict[str, Any], chain: list[dict[str, Any]], beats: dict[str
         result = cal.enforce(v2.evaluate_scene, scene, inherited, answers=mine, enforcement=enforcement, owned=owned,
                              previous_camera=camera, facts=None if facts is None else facts[scene_id],
                              **({} if people is None else {"people": copy.deepcopy(people)}),
-                             **({"refinements": True} if refined[scene_id] else {}))
+                             **({} if refined[scene_id] is None else {"refinements": refined[scene_id]}))
         record = v2.scene_record(body, result, base=stored)
         _carry_rejected_repair(record, stored, scene_id)
         out[scene_id] = record

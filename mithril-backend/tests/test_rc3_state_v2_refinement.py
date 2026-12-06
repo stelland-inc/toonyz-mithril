@@ -2,7 +2,7 @@
 
 PV-12: S02's ``injure`` carried no detail, so 미라 holds the physical part ``"injured"``; S03's own first paragraph has her
 with bandages over both eyes, and staging wrote that new look. The evidence check compares texts, so it raised
-``PHYSICAL_WITHOUT_EVIDENCE`` (with one script ID or two). ``evaluate_scene(refinements=True)`` (only with
+``PHYSICAL_WITHOUT_EVIDENCE`` (with one script ID or two). ``evaluate_scene(refinements=<mentions>)`` (only with
 ``rc3_step3_planning_enabled``, through ``V4Staging.refine``) accepts a staged **physical** part that names, in
 ``refines``, a physical or permanent part the **inherited, verified** state holds for the same person (its own ID, or
 another ID of the same approved person through PV12-F2's map), and cites in ``source_refs`` paragraphs of this scene's
@@ -28,9 +28,12 @@ BANDAGES = "white bandages wrapped around both eyes"
 INJURED = "injured"
 
 # Scene 3's beats: P0074 names B and the visitor, P0077 names A, P0080 names the visitor only.
+# The StoryPack's record of which paragraphs mention each ID (F2bR-2): P0076 is in B's beat but does not mention B.
 BEATS3 = [{"beat_id": "S03_B01", "kind": "action", "actor_refs": [B, VISITOR], "text": "x", "source_refs": ["P0074"]},
           {"beat_id": "S03_B02", "kind": "action", "actor_refs": [A], "text": "x", "source_refs": ["P0077"]},
-          {"beat_id": "S03_B03", "kind": "action", "actor_refs": [VISITOR], "text": "x", "source_refs": ["P0080"]}]
+          {"beat_id": "S03_B03", "kind": "action", "actor_refs": [VISITOR], "text": "x", "source_refs": ["P0080"]},
+          {"beat_id": "S03_B04", "kind": "action", "actor_refs": [B], "text": "x", "source_refs": ["P0076"]}]
+M = {B: ["P0074", "P0081"], A: ["P0077"], VISITOR: ["P0074", "P0080"]}
 
 
 def part(text, kind="physical", refines=None, refs=()):
@@ -79,6 +82,13 @@ def findings(result):
     return [(f["rule"], f.get("entity")) for f in result["findings"]]
 
 
+def refined_only(result, cid):
+    """Accepted: the one finding is the record-level CONDITION_REFINED (F2bR-1 a); nothing blocks."""
+    assert findings(result) == [("CONDITION_REFINED", cid)], findings(result)
+    assert result["status"] == "accepted" and result["reviewItems"] == []
+    assert [v["level"] for v in result["violations"]] == ["warning"]
+
+
 def parts(result, cid):
     return result["effectiveExit"]["characters"][cid]["conditions"]
 
@@ -103,7 +113,7 @@ def test_today_the_new_look_has_no_evidence_with_one_id_or_two():
     assert findings(run3(stripped(two_ids()), people=PEOPLE)) == [("PHYSICAL_WITHOUT_EVIDENCE", B)]
 
 
-@pytest.mark.parametrize("kw", [pytest.param({}, id="default"), pytest.param({"refinements": False}, id="false")])
+@pytest.mark.parametrize("kw", [pytest.param({}, id="default"), pytest.param({"refinements": None}, id="none")])
 @pytest.mark.parametrize("build", [one_id, two_ids], ids=["one_id", "two_ids"])
 def test_off_a_refinement_claim_is_not_read_and_every_result_is_todays(kw, build):
     """With refinements off the claim fields are ignored: the whole result equals today's on the stripped reply."""
@@ -116,42 +126,47 @@ def test_off_a_refinement_claim_is_not_read_and_every_result_is_todays(kw, build
 
 
 def test_two_ids_the_contract_reply_needs_no_repair():
-    result = run3(two_ids(), people=PEOPLE, refinements=True)
-    assert result["status"] == "accepted" and result["violations"] == [] and result["reviewItems"] == []
+    result = run3(two_ids(), people=PEOPLE, refinements=M)
+    refined_only(result, B)
+    [f] = result["findings"]
+    assert f["level"] == "record" and f["attribute"] == "condition"
+    assert f["evidence"] == {"text": BANDAGES, "refines": INJURED, "source_refs": ["P0074"],
+                             "citedBeats": ["S03_B01: x"]}
+    assert f["message"] == f"{B} is staged {BANDAGES!r} as how 'injured' looks now (P0074)"
     assert parts(result, B) == [{"text": INJURED, "kind": "physical"},
                                 {"text": BANDAGES, "kind": "physical",
                                  "source": {"refines": INJURED, "source_refs": ["P0074"]}}]
 
 
 def test_one_id_the_contract_reply_needs_no_repair():
-    result = run3(one_id(), refinements=True)
-    assert result["status"] == "accepted" and result["violations"] == []
+    result = run3(one_id(), refinements=M)
+    refined_only(result, A)
     texts = [p["text"] for p in parts(result, A)]
     assert texts == [INJURED, BANDAGES]
     assert parts(result, A)[1]["source"] == {"refines": INJURED, "source_refs": ["P0077"]}
 
 
 def test_the_inherited_part_is_unchanged_and_its_provenance_too():
-    on, today = run3(one_id(), refinements=True), run3(stripped(one_id()))
+    on, today = run3(one_id(), refinements=M), run3(stripped(one_id()))
     assert parts(on, A)[0] == parts(today, A)[0] == exit2()["characters"][A]["conditions"][0]
     assert on["effectiveExit"]["prov"] == today["effectiveExit"]["prov"]
 
 
 def test_the_anchor_is_matched_as_the_check_matches_texts_and_recorded_as_inherited():
-    result = run3(one_id([part(INJURED), bandaged(refines="  Injured ", refs=("P0077",))]), refinements=True)
-    assert findings(result) == []
+    result = run3(one_id([part(INJURED), bandaged(refines="  Injured ", refs=("P0077",))]), refinements=M)
+    refined_only(result, A)
     assert parts(result, A)[1]["source"] == {"refines": INJURED, "source_refs": ["P0077"]}
 
 
 def test_several_paragraphs_each_from_a_beat_naming_the_id():
-    beats = [*BEATS3, {"beat_id": "S03_B04", "kind": "action", "actor_refs": [B], "text": "x", "source_refs": ["P0081"]}]
+    beats = [*BEATS3, {"beat_id": "S03_B05", "kind": "action", "actor_refs": [B], "text": "x", "source_refs": ["P0081"]}]
     result = run3(two_ids([part(INJURED), bandaged(refs=("P0074", "P0081"))]), beats=beats, people=PEOPLE,
-                  refinements=True)
-    assert findings(result) == []
+                  refinements=M)
+    refined_only(result, B)
 
 
 def test_the_rule_is_the_same_under_release_none():
-    result = run3(one_id(), release="none", refinements=True)
+    result = run3(one_id(), release="none", refinements=M)
     assert "PHYSICAL_WITHOUT_EVIDENCE" not in [r for r, _ in findings(result)]
 
 
@@ -164,39 +179,39 @@ def _fires(result, cid, rule="PHYSICAL_WITHOUT_EVIDENCE"):
 
 
 def test_two_ids_without_the_map_the_other_ids_condition_is_no_anchor():
-    _fires(run3(two_ids(), refinements=True), B)
+    _fires(run3(two_ids(), refinements=M), B)
 
 
 @pytest.mark.parametrize("people", [{A: KEY, B: "chr_host#age:child"}, {A: KEY, B: "chr_other#age:adult"}, {B: KEY}],
                          ids=["another_age", "another_record", "only_b"])
 def test_two_ids_not_one_person_at_one_age_is_no_anchor(people):
-    _fires(run3(two_ids(), people=people, refinements=True), B)
+    _fires(run3(two_ids(), people=people, refinements=M), B)
 
 
 @pytest.mark.parametrize("refines", ["burned", "injured badly", "", None, 7], ids=["other", "longer", "empty", "none", "int"])
 def test_a_refines_that_names_no_inherited_part_fires(refines):
-    _fires(run3(one_id([part(INJURED), bandaged(refines=refines, refs=("P0077",))]), refinements=True), A)
+    _fires(run3(one_id([part(INJURED), bandaged(refines=refines, refs=("P0077",))]), refinements=M), A)
 
 
 @pytest.mark.parametrize("refs", [(), ("P0038",), ("P0080",), ("P0077", "P0080"), ("P0099",), (12,)],
                          ids=["none", "another_scene", "beat_not_naming_a", "one_bad_of_two", "unknown", "not_text"])
 def test_a_citation_that_is_not_this_scenes_naming_beat_fires(refs):
-    _fires(run3(one_id([part(INJURED), bandaged(refs=refs)]), refinements=True), A)
+    _fires(run3(one_id([part(INJURED), bandaged(refs=refs)]), refinements=M), A)
 
 
 def test_a_beat_naming_the_other_id_is_not_enough():
     """B staged, citing P0077, whose beat names A (the same person, but not the ID staged)."""
-    _fires(run3(two_ids([part(INJURED), bandaged(refs=("P0077",))]), people=PEOPLE, refinements=True), B)
+    _fires(run3(two_ids([part(INJURED), bandaged(refs=("P0077",))]), people=PEOPLE, refinements=M), B)
 
 
 def test_source_refs_that_are_not_a_list_fire():
     reply = one_id([part(INJURED), {**bandaged(), "source_refs": "P0077"}])
-    _fires(run3(reply, refinements=True), A)
+    _fires(run3(reply, refinements=M), A)
 
 
 def test_unknown_beats_accept_nothing():
     scene = s.scene_input(one_id(), "S03_WARNING", release="positions", with_beats=False)
-    result = v2.evaluate_scene(scene, exit2(), refinements=True)
+    result = v2.evaluate_scene(scene, exit2(), refinements=M)
     _fires(result, A)
 
 
@@ -204,97 +219,175 @@ def test_an_uninjured_person_cannot_be_given_a_condition_by_a_refinement():
     """The invented case: the visitor was never hurt; a cited paragraph naming him and A's text as anchor do not help."""
     reply = one_id()
     reply["scene"]["entry"]["characters"][1]["conditions"] = [part("a broken left arm", refines=INJURED, refs=("P0074",))]
-    result = run3(reply, refinements=True)
+    result = run3(reply, refinements=M)
     assert ("PHYSICAL_WITHOUT_EVIDENCE", VISITOR) in findings(result)
     assert parts(result, VISITOR) == []
 
 
 def test_no_inherited_state_no_anchor():
     _fires(run3(one_id(), inherited={"characters": {}, "props": {}, "openings": {}, "place": {"condition": ""},
-                                     "prov": {}}, refinements=True), A)
+                                     "prov": {}}, refinements=M), A)
 
 
 def test_a_temporary_anchor_is_no_anchor():
     inherited = exit2()
     inherited["characters"][A]["conditions"] = [{"text": INJURED, "kind": "temporary", "until": "action"}]
-    _fires(run3(one_id([bandaged(refs=("P0077",))]), inherited, release="none", refinements=True), A)
+    _fires(run3(one_id([bandaged(refs=("P0077",))]), inherited, release="none", refinements=M), A)
 
 
 def test_a_part_staged_in_the_same_reply_is_no_anchor():
     """A staged "injured" never vouches for the bandages: only the verified inherited state does."""
     inherited = exit2()
     inherited["characters"][A]["conditions"] = []
-    result = run3(one_id(), inherited, refinements=True)
+    result = run3(one_id(), inherited, refinements=M)
     assert findings(result) == [("PHYSICAL_WITHOUT_EVIDENCE", A), ("PHYSICAL_WITHOUT_EVIDENCE", A)]
 
 
 def test_a_permanent_refinement_still_needs_the_canon():
-    result = run3(one_id([part(INJURED), bandaged(kind="permanent", refs=("P0077",))]), refinements=True)
+    result = run3(one_id([part(INJURED), bandaged(kind="permanent", refs=("P0077",))]), refinements=M)
     assert findings(result) == [("PERMANENT_WITHOUT_EVIDENCE", A)]
 
 
-def test_a_permanent_inherited_part_is_an_anchor():
+def test_a_canon_part_is_never_an_anchor():
+    """F2bR-1 d: the reviewer's case. A permanent canon scar (a fact the record states) never anchors a refinement: an
+    unhurt person cannot be given "left arm broken, in a sling" through it."""
     inherited = exit2()
-    inherited["characters"][A]["conditions"] = [{"text": "blind in both eyes", "kind": "permanent",
+    inherited["characters"][A]["conditions"] = [{"text": "a long scar on the left cheek", "kind": "permanent",
                                                  "source": {"fact": "f1"}}]
-    reply = one_id([part("blind in both eyes", kind="permanent"), bandaged(refines="blind in both eyes", refs=("P0077",))])
-    result = run3(reply, inherited, refinements=True)
-    assert findings(result) == []
+    reply = one_id([part("a long scar on the left cheek", kind="permanent"),
+                    bandaged(text="left arm broken, in a sling", refines="a long scar on the left cheek",
+                             refs=("P0077",))])
+    result = run3(reply, inherited, refinements=M)
+    assert findings(result) == [("PHYSICAL_WITHOUT_EVIDENCE", A)]
+    assert [p["text"] for p in parts(result, A)] == ["a long scar on the left cheek"]
+
+
+@pytest.mark.parametrize("source", [{"fact": "f1"}, {"owner": "ans-1"}, None, {"shot": "SH2", "source_refs": []},
+                                    {"shot": "SH2"}, {"source_refs": ["P0038"]}, {"shot": "SH2", "source_refs": "P0038"},
+                                    {"shot": None, "source_refs": ["P0038"]}],
+                         ids=["fact", "owner", "none", "no_refs", "refs_missing", "no_shot", "refs_text", "shot_none"])
+def test_only_a_part_gained_by_a_sourced_event_is_an_anchor(source):
+    inherited = exit2()
+    inherited["characters"][A]["conditions"] = [{"text": INJURED, "kind": "physical",
+                                                 **({} if source is None else {"source": source})}]
+    _fires(run3(one_id(), inherited, refinements=M), A)
+
+
+def test_a_refined_part_is_never_an_anchor_in_a_later_scene():
+    """F2bR-1 b: non-transitive. S03 refines "injured" to the bandages; S04 cannot refine the bandages further."""
+    s03 = run3(one_id(), refinements=M)
+    refined_only(s03, A)
+    later = one_id([part(INJURED), part(BANDAGES), bandaged(text="both eyes removed", refines=BANDAGES,
+                                                             refs=("P0077",))])
+    result = run3(later, s03["effectiveExit"], refinements=M)
+    assert findings(result) == [("PHYSICAL_WITHOUT_EVIDENCE", A)]
+
+
+def test_an_anchor_is_refined_at_most_once_per_scene():
+    """F2bR-1 c: "both hands amputated" refining "injured" passes once, visibly; a second refinement of the same
+    injury in the scene is refused."""
+    reply = one_id([part(INJURED), bandaged(text="both hands amputated at the wrist", refs=("P0077",)),
+                    bandaged(refs=("P0077",))])
+    result = run3(reply, refinements=M)
+    assert findings(result) == [("CONDITION_REFINED", A), ("PHYSICAL_WITHOUT_EVIDENCE", A)]
+    assert result["findings"][0]["evidence"]["text"] == "both hands amputated at the wrist"
+    assert [p["text"] for p in parts(result, A)] == [INJURED, "both hands amputated at the wrist"]
+
+
+def test_an_anchor_is_refined_once_across_a_persons_two_ids():
+    """The same injury, refined under B and again under A (both staged), counts once."""
+    reply = two_ids(a_parts=[part(INJURED), bandaged(text="burned eyelids", refs=("P0077",))])
+    result = run3(reply, people=PEOPLE, refinements=M)
+    assert findings(result) == [("CONDITION_REFINED", B), ("PHYSICAL_WITHOUT_EVIDENCE", A)]
+
+
+def test_a_cited_paragraph_the_story_does_not_record_as_mentioning_the_person_fires():
+    """F2bR-2: P0076 belongs to a beat that names B, but the StoryPack does not record B in it."""
+    _fires(run3(two_ids([part(INJURED), bandaged(refs=("P0076",))]), people=PEOPLE, refinements=M), B)
+
+
+def test_a_paragraph_mentioning_a_same_person_id_counts():
+    """F2bR-2: the paragraph may mention the staged ID or another ID of the same person."""
+    mentions = {B: [], A: ["P0074"]}
+    refined_only(run3(two_ids(), people=PEOPLE, refinements=mentions), B)
+    _fires(run3(two_ids(), people={A: KEY, B: KEY + "x", VISITOR: KEY + "x"}, refinements=mentions), B)
+
+
+@pytest.mark.parametrize("mentions", [{}, {B: ["P0081"]}, {VISITOR: ["P0074"]}], ids=["none", "other_ref", "other_id"])
+def test_no_mention_no_refinement(mentions):
+    _fires(run3(two_ids(), people=PEOPLE, refinements=mentions), B)
 
 
 def test_dropping_the_inherited_part_is_still_a_departure():
     """The refinement is accepted, but the contract keeps the inherited part: dropping it is the integrity departure it
     is today, and the part stays."""
-    result = run3(one_id([bandaged(refs=("P0077",))]), release="none", refinements=True)
-    assert findings(result) == [("ENTRY_DEPARTURE", A)]
+    result = run3(one_id([bandaged(refs=("P0077",))]), release="none", refinements=M)
+    assert findings(result) == [("CONDITION_REFINED", A), ("ENTRY_DEPARTURE", A)]
     assert [p["text"] for p in parts(result, A)] == [INJURED, BANDAGES]
 
 
 def test_the_first_claim_for_a_text_counts():
     reply = one_id([part(INJURED), bandaged(refs=("P0077",)), bandaged(refs=("P0080",))])
-    result = run3(reply, refinements=True)
-    assert not [f for f in findings(result) if f[0] == "PHYSICAL_WITHOUT_EVIDENCE"]
+    result = run3(reply, refinements=M)
+    refined_only(result, A)  # the same part twice is one refinement
 
 
 def test_a_part_with_no_claim_claims_nothing_so_a_later_claim_of_the_same_text_counts():
     reply = one_id([part(INJURED), part(BANDAGES), bandaged(refs=("P0077",))])
-    assert findings(run3(reply, refinements=True)) == []
+    refined_only(run3(reply, refinements=M), A)
 
 
 def test_an_empty_condition_part_is_skipped_as_the_entry_skips_it():
     reply = one_id([None, part(INJURED), bandaged(refs=("P0077",))])
-    result = run3(reply, refinements=True)
-    assert findings(result) == [] and [p["text"] for p in parts(result, A)] == [INJURED, BANDAGES]
+    result = run3(reply, refinements=M)
+    refined_only(result, A)
+    assert [p["text"] for p in parts(result, A)] == [INJURED, BANDAGES]
 
 
 def test_source_refs_that_are_a_tuple_are_no_citation():
     """Only a list (what a JSON reply gives) is read as citations."""
     reply = one_id([part(INJURED), {**bandaged(), "source_refs": ("P0077",)}])
-    _fires(run3(reply, refinements=True), A)
+    _fires(run3(reply, refinements=M), A)
 
 
 def test_the_reply_and_the_map_are_never_changed():
     reply, people = two_ids(), dict(PEOPLE)
     before = copy.deepcopy(reply)
-    run3(reply, people=people, refinements=True)
+    run3(reply, people=people, refinements=M)
     assert reply == before and people == PEOPLE
 
 
 # --- the request field: inherited_conditions_v2 -------------------------------------------------------------------------
 
 
-def test_the_field_lists_each_persons_inherited_physical_and_permanent_parts_once():
+def test_the_field_lists_each_persons_event_made_injuries_once():
     inherited = exit2()
     inherited["characters"][A]["conditions"] = [
-        {"text": INJURED, "kind": "physical", "source": {"shot": "SH2"}},
+        {"text": INJURED, "kind": "physical", "source": {"shot": "SH2", "source_refs": ["P0038"]}},
         {"text": "drowsy", "kind": "temporary", "until": "action"},
-        {"text": "a scar on the cheek", "kind": "permanent", "source": {"fact": "f1"}}]
+        {"text": "a scar on the cheek", "kind": "permanent", "source": {"fact": "f1"}},
+        {"text": "bruised", "kind": "physical", "source": {"refines": INJURED, "source_refs": ["P0074"]}}]
     inherited["characters"][B] = {**copy.deepcopy(inherited["characters"][A]), "present": False,
-                                  "conditions": [{"text": "Injured", "kind": "physical"}]}
+                                  "conditions": [{"text": "Injured", "kind": "physical",
+                                                  "source": {"shot": "SH3", "source_refs": ["P0040"]}},
+                                                 {"text": "cut hand", "kind": "physical"}]}
     got = v2.inherited_conditions_v2(inherited, [B, VISITOR], PEOPLE)
-    # IDs in sorted order (B, A), each part in ID order, each text once (the check's own text key), no temporary part.
-    assert got == [{"ids": [B, A], "conditions": [{"text": "Injured", "kind": "physical", "until": None},
-                                                  {"text": "a scar on the cheek", "kind": "permanent", "until": None}]}]
+    # IDs in sorted order (B, A), each anchor in ID order, each text once (the check's own text key); never a temporary,
+    # canon, refined or unsourced part.
+    assert got == [{"ids": [B, A], "conditions": [{"text": "Injured", "kind": "physical", "until": None}]}]
+
+
+def test_the_field_keeps_two_people_of_the_map_apart():
+    """F2bR-4: two different people in the map, both in the cast, each with their own injury."""
+    c, d = "C_GUEST_A", "C_GUEST_B"
+    inherited = exit2()
+    hurt = lambda text: {"text": text, "kind": "physical", "source": {"shot": "SH2", "source_refs": ["P0038"]}}
+    inherited["characters"][c] = {**copy.deepcopy(inherited["characters"][A]), "conditions": [hurt("a cut lip")]}
+    inherited["characters"][d] = {**copy.deepcopy(inherited["characters"][A]), "conditions": []}
+    people = {A: KEY, B: KEY, c: "chr_guest#age:adult", d: "chr_guest#age:adult"}
+    got = v2.inherited_conditions_v2(inherited, [B, d], people)
+    assert got == [{"ids": [c, d], "conditions": [{"text": "a cut lip", "kind": "physical", "until": None}]},
+                   {"ids": [B, A], "conditions": [{"text": INJURED, "kind": "physical", "until": None}]}]
 
 
 def test_the_field_groups_by_the_map_and_lists_every_id_of_the_person():
@@ -322,4 +415,4 @@ def test_the_field_names_the_anchors_the_check_accepts():
     [shown] = v2.inherited_conditions_v2(exit2(), [B], PEOPLE)
     for c in shown["conditions"]:
         reply = two_ids([part(c["text"]), bandaged(refines=c["text"])])
-        assert findings(run3(reply, people=PEOPLE, refinements=True)) == []
+        refined_only(run3(reply, people=PEOPLE, refinements=M), B)

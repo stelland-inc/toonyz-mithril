@@ -640,8 +640,13 @@ class _Ctx:
         self.legacy = legacy
         self.findings: list[dict[str, Any]] = []
         self.items: dict[str, dict[str, Any]] = {}
-        # PV12-F2b: the reply's refinement claims (``_refinement_claims``), or None (refinements off: never read).
+        # PV12-F2b: the reply's refinement claims (``_refinement_claims``), or None (refinements off: never read); the
+        # paragraphs that mention each script ID (``evaluate_scene(refinements=...)``); the same-person map; and the
+        # anchors refined so far in this scene, by anchor, as (staged ID, part key, the source written).
         self.refinements: dict[str, dict[str, dict[str, Any]]] | None = None
+        self.mentions: dict[str, Any] = {}
+        self.people: dict[str, str] = {}
+        self.refined: dict[str, tuple[Any, str, dict[str, Any]]] = {}
 
     def answer(self, item_id: str) -> dict[str, Any] | None:
         return self.answers.get(item_id)
@@ -1529,8 +1534,9 @@ def _check_new_conditions(cid: str, c: dict[str, Any], before: dict[str, Any] | 
     PV12-F2: ``linked`` (``_same_person_parts``) are the same person's inherited physical and permanent parts under
     another state ID; a staged part with the same text is inherited, as under its own ID. Nothing is recorded here.
 
-    PV12-F2b: with refinements on, a physical part that names, in ``refines``, one of those inherited parts and cites
-    this scene's paragraphs (``_refined``) is evidenced; its ``source`` says so."""
+    PV12-F2b: with refinements on, a physical part that names, in ``refines``, an injury the verified chain gained by a
+    sourced event and cites this scene's paragraphs (``_refined``) is evidenced; its ``source`` says so, and a record
+    finding ``CONDITION_REFINED`` shows it."""
     inherited = [*((before or {}).get("conditions") or []), *linked]
     inherited_keys = {_part_key(p) for p in inherited}
     fact_keys = {_part_key(f) for f in facts.get(cid, [])}
@@ -1556,27 +1562,59 @@ def _check_new_conditions(cid: str, c: dict[str, Any], before: dict[str, Any] | 
                               **({"ledgerEntryId": answer["ledgerEntryId"]} if kind == "permanent" else {})}
 
 
+def _anchor(part: dict[str, Any]) -> bool:
+    """PV12-F2b (CD-95 F2bR-1 b, d): an inherited part a refinement may name: a **physical** part the chain gained by a
+    verified, sourced event (``injure``: its ``source`` names the shot and a non-empty list of paragraphs). Never a
+    canon, fact, owner or initial part, never a permanent or temporary one, and never a part that is itself a
+    refinement (non-transitive)."""
+    source = part.get("source")
+    return (part.get("kind") == "physical" and isinstance(source, dict) and "refines" not in source
+            and source.get("shot") is not None and isinstance(source.get("source_refs"), list)
+            and bool(source.get("source_refs")))
+
+
 def _refined(cid: str, part: dict[str, Any], inherited: list[dict[str, Any]], ctx: _Ctx) -> dict[str, Any] | None:
-    """PV12-F2b: the evidence for a staged physical part that re-describes an inherited condition of the same person,
-    or None. Only with refinements on (``ctx.refinements``), and only when **all** hold: the part is ``physical``; its
-    claim's ``refines`` is the text (``_part_key``) of a physical or permanent part in ``inherited`` (the verified
-    inherited parts of ``cid`` and of its same-person IDs, never a staged one); its ``source_refs`` are not empty and
-    each is a paragraph of a beat of this scene whose ``actor_refs`` name ``cid`` (unknown beats: none is). The checker
-    never reads what a paragraph says, as for every sourced event."""
+    """PV12-F2b: the evidence for a staged physical part that re-describes an inherited injury of the same person, or
+    None. Only with refinements on (``ctx.refinements``), and only when **all** hold:
+    - the part is ``physical``;
+    - its claim's ``refines`` is the text (``_part_key``) of an anchor (``_anchor``) in ``inherited`` (the verified
+      inherited parts of ``cid`` and of its same-person IDs, never a staged one);
+    - that anchor is refined by no other part in this scene (CD-95 F2bR-1 c: at most one refinement per anchor);
+    - its ``source_refs`` are not empty, and each is a paragraph of a beat of this scene whose ``actor_refs`` name
+      ``cid`` **and** a paragraph the story's record says mentions ``cid`` or a same-person ID (``ctx.mentions``,
+      the StoryPack entities' ``source_refs``; F2bR-2). Unknown beats: none is.
+    Accepted, it writes the record finding ``CONDITION_REFINED`` (never blocking). The checker never reads what a
+    paragraph says, as for every sourced event."""
     if ctx.refinements is None or part.get("kind") != "physical":
         return None
-    claim = ctx.refinements.get(cid, {}).get(_part_key(part))
+    key = _part_key(part)
+    claim = ctx.refinements.get(cid, {}).get(key)
     if claim is None:
         return None
     wanted = _part_key({"text": claim["refines"]})
-    anchor = next((p for p in inherited if p.get("kind") in ("physical", "permanent") and _part_key(p) == wanted), None)
+    anchor = next((p for p in inherited if _anchor(p) and _part_key(p) == wanted), None)
     refs = claim["source_refs"]
     if anchor is None or not refs:
         return None
+    held = _canon([anchor["text"], anchor["source"]])
+    used = ctx.refined.get(held)
+    if used is not None:
+        return copy.deepcopy(used[2]) if used[:2] == (cid, key) else None  # the same part again; another: refused
+    group = ctx.people.get(cid)
+    ids = {cid, *(i for i, k in ctx.people.items() if group is not None and k == group)}
+    mentioned = {r for i in ids for r in ctx.mentions.get(i) or []}
     naming = [b for b in ctx.beats or [] if cid in (b.get("actor_refs") or [])]
-    if not all(isinstance(r, str) and any(r in (b.get("source_refs") or []) for b in naming) for r in refs):
+    if not all(isinstance(r, str) and r in mentioned and any(r in (b.get("source_refs") or []) for b in naming)
+               for r in refs):
         return None
-    return {"refines": anchor["text"], "source_refs": list(refs)}
+    source = {"refines": anchor["text"], "source_refs": list(refs)}
+    ctx.refined[held] = (cid, key, source)
+    ctx.findings.append(_finding(
+        CONDITION_REFINED, ctx.scene_id, None, None, entity=cid, attribute="condition", level="record",
+        message=f"{cid} is staged {part['text']!r} as how {anchor['text']!r} looks now ({', '.join(refs)})",
+        evidence={"text": part["text"], "refines": anchor["text"], "source_refs": list(refs),
+                  "citedBeats": ctx.cited_beats(refs)}))
+    return copy.deepcopy(source)
 
 
 def _refinement_claims(graph: dict[str, Any]) -> dict[str, dict[str, dict[str, Any]]]:
@@ -1599,10 +1637,11 @@ def _refinement_claims(graph: dict[str, Any]) -> dict[str, dict[str, dict[str, A
 def inherited_conditions_v2(inherited: dict[str, Any] | None, ids: Any,
                             people: dict[str, str] | None = None) -> list[dict[str, Any]]:
     """PV12-F2b: the staging request's ``inherited_conditions``: for each person among ``ids`` (a scene's cast), every
-    script ID of that person (the ID alone, or its ``people`` group: ``rc3_step3_people.same_person``) and the physical
-    and permanent parts the verified ``inherited`` state holds under any of them (IDs in sorted order, each text once by
-    ``_part_key``), in the reply's entry vocabulary (``_payload_part``). Exactly the anchors ``_refined`` accepts for a
-    staged ID. A person with no such part is left out; ``[]`` without a v2 state."""
+    script ID of that person (the ID alone, or its ``people`` group: ``rc3_step3_people.same_person``) and the injuries
+    the verified ``inherited`` state holds under any of them that a refinement may name (``_anchor``: physical, gained
+    by a sourced event; IDs in sorted order, each text once by ``_part_key``), in the reply's entry vocabulary
+    (``_payload_part``). Exactly the anchors ``_refined`` accepts for a staged ID. A person with none is left out;
+    ``[]`` without a v2 state."""
     if not _is_v2_state(inherited):
         return []
     people = people or {}
@@ -1615,7 +1654,7 @@ def inherited_conditions_v2(inherited: dict[str, Any] | None, ids: Any,
         shown = []
         for member in members:
             for p in (held.get(member) or {}).get("conditions") or []:
-                if p.get("kind") in ("physical", "permanent") and _part_key(p) not in seen:
+                if _anchor(p) and _part_key(p) not in seen:
                     seen.add(_part_key(p))
                     shown.append(_payload_part(p))
         if shown:
@@ -1624,6 +1663,8 @@ def inherited_conditions_v2(inherited: dict[str, Any] | None, ids: Any,
 
 
 DESCRIPTION_KEPT = "DESCRIPTION_KEPT"
+# PV12-F2b (CD-95 F2bR-1 a): the record finding of every accepted refinement; it never blocks and is never repaired.
+CONDITION_REFINED = "CONDITION_REFINED"
 
 
 def _keep_descriptions(inherited_props: dict[str, Any], staged_props: dict[str, Any], ctx: _Ctx) -> None:
@@ -1949,7 +1990,7 @@ def map_references(graph: dict[str, Any], geo: dict[str, Any], scene_id: Any) ->
 def evaluate_scene(scene: dict[str, Any], inherited: dict[str, Any] | None, *, answers: dict[str, dict[str, Any]] | None = None,
                    facts: dict[str, list[dict[str, Any]]] | None = None, previous_camera: dict[str, Any] | None = None,
                    legacy: bool = False, people: dict[str, str] | None = None,
-                   refinements: bool = False) -> dict[str, Any]:
+                   refinements: dict[str, Any] | None = None) -> dict[str, Any]:
     """One scene: ``scene`` is ``{sceneId, graph, room (derive_room), beats, release, decisionContinuous}``. Never
     raises: an engine failure is ``review`` with ``ENGINE_ERROR`` and the inherited state passed on (P-04).
 
@@ -1957,9 +1998,11 @@ def evaluate_scene(scene: dict[str, Any], inherited: dict[str, Any] | None, *, a
     physical or permanent part inherited under another ID of the same person record is evidence for the same part
     staged under this ID (``_same_person_parts``). None (the default) or empty: every result is exactly as before.
 
-    PV12-F2b: ``refinements`` (``V4Staging.refine``, only with ``rc3_step3_planning_enabled``): a staged physical part
-    that re-describes an inherited condition of the same person, with this scene's paragraphs, is evidence
-    (``_refined``). False (the default): the reply's ``refines`` and ``source_refs`` are never read."""
+    PV12-F2b: ``refinements`` (``V4Staging.refine``, only with ``rc3_step3_planning_enabled``): ``{script_id:
+    [paragraph IDs that mention it]}`` (the StoryPack's entities, for this scene). With it, a staged physical part that
+    re-describes an injury the same person gained by a sourced event, citing this scene's paragraphs that mention the
+    person, is evidence (``_refined``) and shows as ``CONDITION_REFINED``. None (the default): the reply's ``refines``
+    and ``source_refs`` are never read."""
     scene_id = scene.get("sceneId")
     try:
         return _evaluate(scene, inherited, answers or {}, facts, previous_camera, legacy, people, refinements)
@@ -2021,7 +2064,7 @@ def _passthrough_reader(scene: dict[str, Any], inherited: dict[str, Any] | None,
 
 def _evaluate(scene: dict[str, Any], inherited: dict[str, Any] | None, answers: dict[str, dict[str, Any]],
               facts: dict[str, list[dict[str, Any]]] | None, previous_camera: dict[str, Any] | None,
-              legacy: bool, people: dict[str, str] | None, refinements: bool) -> dict[str, Any]:
+              legacy: bool, people: dict[str, str] | None, refinements: dict[str, Any] | None) -> dict[str, Any]:
     graph = scene["graph"]
     scene_id = scene.get("sceneId") or sg._scene(graph).get("scene_id")
     room = scene.get("room") or derive_room(None)
@@ -2040,8 +2083,9 @@ def _evaluate(scene: dict[str, Any], inherited: dict[str, Any] | None, answers: 
                 "reader": _passthrough_reader(scene, inherited, previous_camera, "ROOM_UNAVAILABLE")}
     geo = _scene_geo(room, graph)
     ctx = _Ctx(scene_id, geo, scene.get("beats"), _release_of(scene, inherited), answers, previous_camera, legacy)
-    if refinements:
-        ctx.refinements = _refinement_claims(graph)  # PV12-F2b
+    if refinements is not None:
+        # PV12-F2b: the claims, the paragraphs that mention each ID, and the same-person map, for ``_refined``.
+        ctx.refinements, ctx.mentions, ctx.people = _refinement_claims(graph), refinements, dict(people or {})
     ctx.findings.extend(copy.deepcopy(room.get("findings") or []))
     for f in map_references(graph, geo, scene_id):
         item_id = _item_id(scene_id, ["reference", f["entity"]])

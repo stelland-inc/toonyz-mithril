@@ -14,7 +14,7 @@ Direction block sends behaviour only and says nothing of roles or relationships 
 the block (registered in ``app/prompts/registry.py``, so ``prompts.lock.json`` guards them). Pure: no I/O.
 
 PV12-F2b (CD-92): the CONDITIONS THAT CONTINUE block (``STAGING_CONDITIONS_PROMPTS``, ``<template>_conditions``, version
-``<version>.step3c-v1``) and its schema (``with_condition_refinements``), for a v4 staging request that carries
+``<version>.step3c-v2``) and its schema (``with_condition_refinements``), for a v4 staging request that carries
 ``inherited_conditions`` (``V4Staging.refine``): appended last, after the APPROVED OUTFITS block when both apply.
 """
 
@@ -107,19 +107,22 @@ STORYBOARD_PLANNING_PROMPTS: dict[str, PromptTemplate] = {
 # PV12-F2b (CD-92): a condition recorded in one scene and re-described at the start of the next. Appended last (after
 # the APPROVED OUTFITS block when the payload carries it) to a v4 staging payload that carries ``inherited_conditions``
 # (``app/core/rc3_staging.py``, ``V4Staging.refine``); the schema that goes with it is ``with_condition_refinements``.
-CONDITIONS_VERSION = "step3c-v1"
+# v2 (CD-95, review F2bR-1): only injuries an earlier scene's injure event gave are listed; at most one refinement each;
+# the cited paragraphs must mention the person.
+CONDITIONS_VERSION = "step3c-v2"
 
 RC3_STEP3_CONDITIONS_TEXT = "\n".join((
     "CONDITIONS THAT CONTINUE",
-    "- inherited_conditions lists, for people of this scene, the physical and permanent conditions their verified state "
-    "already holds. ids are every script id of one person (one person can have two ids, for example before and after "
-    "an injury); the conditions are that person's, whichever of those ids held them.",
+    "- inherited_conditions lists, for people of this scene, the injuries an earlier scene's injure event gave them, "
+    "as their verified state holds them. ids are every script id of one person (one person can have two ids, for "
+    "example before and after an injury); the conditions are that person's, whichever of those ids held them.",
     "- In entry, give such a person, under every one of those ids you stage, each listed condition with its text, kind "
     "and until exactly as listed, refines null and source_refs []. Never reword, shorten or drop one.",
-    "- When this scene's source describes how one of those conditions looks now (for example bandaged, treated or "
+    "- When this scene's source describes how one of those injuries looks now (for example bandaged, treated or "
     "scarred), keep the listed condition and add one more part: kind physical, until null, text the new look in "
-    "concrete English, refines the listed text exactly, and source_refs the paragraph ids that describe it, each from "
-    "a beat whose actor_refs name the id you stage.",
+    "concrete English, refines the listed text exactly, and source_refs the ids of the paragraphs that describe it, "
+    "each a paragraph that mentions this person, from a beat whose actor_refs name the id you stage. At most one such "
+    "part for each listed condition; it describes that injury only.",
     "- Every other condition part has refines null and source_refs []. A new injury still needs an injure event in its "
     "shot. Never add a physical or permanent condition that no listed condition, character sheet, world_state or "
     "injure event gives.",

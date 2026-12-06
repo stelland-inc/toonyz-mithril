@@ -864,7 +864,8 @@ async def _stage(
                                         ledger_facts=settings.rc3_carry_forward_enabled
                                         and settings.rc3_world_state_enabled,
                                         entity_names=entity_names, people=people or None,
-                                        **({"refine": True} if refine else {}))} if v4
+                                        **({"refine": True, "mentions": rc3_staging.paragraph_mentions(
+                                            run.get("storyPack"))} if refine else {}))} if v4
            else {"constrained_for": _constrained_for(rooms or {})} if constrained else {}),
         # RC4 E1 P1b (D5 (c)): the production door fix stamps v1-path scenes. With the flag off the call is exactly
         # what it was (no new argument at all); the v4 path stamps its own graphs and ignores it.
