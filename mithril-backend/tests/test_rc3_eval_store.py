@@ -837,7 +837,7 @@ def test_run_py_takes_the_lease_after_finding_the_project_and_before_priming_and
 
     from scripts.rc3_eval import run as run_mod
 
-    tree = ast.parse(inspect.getsource(run_mod.run_all).lstrip())
+    tree = ast.parse(inspect.getsource(run_mod.run_cases).lstrip())
     calls = {ast.unparse(c.func): c.lineno for c in ast.walk(tree) if isinstance(c, ast.Call)}
     assert calls["client.ensure_project"] < calls["client.take_lease"] < calls["client.prime"]
     finals = [n for t in ast.walk(tree) if isinstance(t, ast.Try) for b in t.finalbody for n in ast.walk(b)]

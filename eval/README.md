@@ -478,6 +478,37 @@ run with `eval/data/rc3/baseline.json` (scores only) and marks changes over 10%.
   since the baseline must cover every case.
 - The scores describe RC3 given a correct ID conversion. They say nothing about the ID converter.
 
+### Held-out cases (#1076)
+
+A third of the series are held out (`eval/data/rc3/split.yaml`, made with `split.py propose` and checked with
+`split.py check`). Their cases are kept only in the sandbox bucket, under the current `held_out_version`, and never in
+git or on a laptop:
+
+```bash
+cd mithril-backend
+python -m scripts.rc3_eval.heldout put <case_dir>...    # quality owner only: upload, verify, delete the local folder
+python -m scripts.rc3_eval.heldout list                 # case IDs and digests of the current version
+python -m scripts.rc3_eval.heldout budget               # points left
+python -m scripts.rc3_eval.run --held-out --use decision --reason "first held-out baseline"
+python -m scripts.rc3_eval.heldout upload-pending       # held-out results whose upload failed
+```
+
+- `put` takes an approved case whose series is held-out and whose coverage is recorded under the series' `cases` in
+  `split.yaml`. It refuses a case git tracks.
+- Every held-out run is a use, recorded in `eval/data/rc3/held_out_uses.jsonl` before the cases are fetched (so a run
+  that fails still counts). Each version has 10 points: `decision` (a #1072 trial, a baseline) costs 1, `promotion`
+  (an optimizer promotion) 2, and `per_case` (a look at per-case results, with `--show-held-out-cases`) 3. A run that
+  costs more than is left is refused. Commit the uses file.
+- The cases and the run folder live in a temporary directory that is deleted when the run ends, even on error. Results
+  go under the held-out prefix, never to `.rc3_eval/runs/` or the shared store. This machine keeps only a totals
+  report (overall and per-genre means), in `.rc3_eval/held-out-reports/<run ID>.md`, and `results.json` keeps
+  per-case scores without answers or reasons. Held-out runs aren't compared with `baseline.json`, which holds train
+  cases.
+- A `per_case` run with `--show-held-out-cases` prints the per-case report once when it ends; it is stored under the
+  held-out prefix only, and the kept copy still has totals only. Looking at per-case results again is another
+  `per_case` use (#1086 S8).
+- Only `run.py` and `heldout.py` may import `heldout`, and only `heldout.py` names the prefix; a unit test checks both.
+
 ### Can the score be trusted? Noise, the PD comparison and the report's verdicts (#1075)
 
 **Noise.** Run each approved case 5 times on unchanged RC3, re-judge the same scripts, then build the table:

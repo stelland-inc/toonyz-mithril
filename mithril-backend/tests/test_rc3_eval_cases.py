@@ -748,3 +748,315 @@ def test_proposal_keeps_the_existing_split():
 def test_proposal_refuses_cases_without_a_series():
     with pytest.raises(ValueError, match="without a series can't be split: a"):
         sp.propose([_fake("a", series=None)], SPLIT_MATRIX, seed=1)
+
+
+# --- held-out store, budget and report (#1076 H2-H6, S12-S14; #1086 S8, H3) ----------------------------------------
+
+import ast  # noqa: E402
+import asyncio  # noqa: E402
+import json as _json  # noqa: E402
+from argparse import Namespace  # noqa: E402
+
+from scripts.rc3_eval import heldout  # noqa: E402
+from scripts.rc3_eval import run as run_mod  # noqa: E402
+from scripts.rc3_eval import store as store_mod  # noqa: E402
+from tests.test_rc3_eval_store import FakeS3  # noqa: E402
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+HELDOUT_IMPORTERS = {"run.py", "heldout.py"}
+
+
+def _imports_heldout(path: Path) -> bool:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import) and any(a.name.split(".")[-1] == "heldout" for a in node.names):
+            return True
+        if isinstance(node, ast.ImportFrom):
+            if (node.module or "").split(".")[-1] == "heldout" or any(a.name == "heldout" for a in node.names):
+                return True
+        # importlib.import_module("scripts.rc3_eval.heldout") and __import__(...)
+        if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) in (
+                "import_module", "__import__"):
+            if any(isinstance(a, ast.Constant) and str(a.value).split(".")[-1] == "heldout" for a in node.args):
+                return True
+    return False
+
+
+def test_only_run_and_heldout_import_heldout():
+    """H5: held-out cases load only through ``run.py --held-out``."""
+    found = sorted(str(p.relative_to(SCRIPTS)) for p in SCRIPTS.rglob("*.py")
+                   if _imports_heldout(p) and not (p.parent.name == "rc3_eval" and p.name in HELDOUT_IMPORTERS))
+    assert found == []
+    assert _imports_heldout(SCRIPTS / "rc3_eval" / "run.py")  # the scan does see an import
+
+
+def test_only_heldout_names_the_held_out_prefix():
+    """#1086 H3: no other module under scripts/ names the prefix, and the store's prefixes are runs and private only."""
+    named = sorted(str(p.relative_to(SCRIPTS)) for p in SCRIPTS.rglob("*.py")
+                   if "rc3-eval/held-out" in p.read_text(encoding="utf-8") and p != SCRIPTS / "rc3_eval" / "heldout.py")
+    assert named == []
+    tree = ast.parse((SCRIPTS / "rc3_eval" / "store.py").read_text(encoding="utf-8"))
+    prefixes = sorted(node.value for node in ast.walk(tree)
+                      if isinstance(node, ast.Constant) and isinstance(node.value, str)
+                      and node.value.startswith("rc3-eval/"))
+    assert prefixes == ["rc3-eval/private/", "rc3-eval/runs/"]
+
+
+def test_run_costs_match_the_budget():
+    assert run_mod.HELD_OUT_COSTS == heldout.COSTS
+
+
+def test_points_arithmetic_and_refusal_at_the_limit(tmp_path):
+    uses = tmp_path / "uses.jsonl"
+
+    def charge(kind, version=1):
+        return heldout.charge(kind, "why", version, who="kim", path=uses, today="2027-02-05")
+
+    assert charge("per_case")["points"] == 3
+    charge("per_case")
+    charge("promotion")
+    charge("decision", version=2)  # another version's budget
+    assert heldout.points_left(heldout.read_uses(uses), 1) == 2
+    assert heldout.points_left(heldout.read_uses(uses), 2) == 9
+    with pytest.raises(heldout.BudgetError, match="2 point\\(s\\) left and a per_case use costs 3"):
+        charge("per_case")
+    assert len(heldout.read_uses(uses)) == 4  # a refusal records nothing
+    charge("promotion")
+    assert heldout.points_left(heldout.read_uses(uses), 1) == 0
+    with pytest.raises(heldout.BudgetError):
+        charge("decision")
+    entry = heldout.read_uses(uses)[0]
+    assert entry == {"date": "2027-02-05", "version": 1, "kind": "per_case", "points": 3, "reason": "why",
+                     "who": "kim", "run_id": None}
+    with pytest.raises(heldout.HeldOutError, match="needs a reason"):
+        heldout.charge("decision", "  ", 1, path=uses)
+    with pytest.raises(heldout.HeldOutError, match="unknown use"):
+        heldout.charge("peek", "x", 1, path=uses)
+
+
+def _args(**kw):
+    base = {"held_out": True, "use": "decision", "reason": "first held-out baseline", "show_held_out_cases": False,
+            "local": False, "set_baseline": False, "case": None, "include_drafts": False}
+    return Namespace(**{**base, **kw})
+
+
+@pytest.mark.parametrize("kw, match", [
+    ({}, None),
+    ({"use": "per_case", "show_held_out_cases": True}, None),
+    ({"show_held_out_cases": True}, "--use per_case"),
+    ({"reason": " "}, "needs --use and --reason"),
+    ({"use": None}, "needs --use and --reason"),
+    ({"local": True}, "--local: not with --held-out"),
+    ({"set_baseline": True, "case": ["a"]}, "--set-baseline, --case: not with --held-out"),
+    ({"held_out": False}, "--use, --reason: only with --held-out"),
+    ({"held_out": False, "use": None, "reason": None}, None),
+])
+def test_held_out_flags(kw, match):
+    problem = run_mod.held_out_arg_problem(_args(**kw))
+    assert (problem is None) if match is None else (match in problem)
+
+
+@pytest.fixture
+def held_split(tmp_path, monkeypatch):
+    path = tmp_path / "split.yaml"
+    path.write_text(yaml.safe_dump({
+        "held_out_version": 3,
+        "series": {
+            "narin": {"side": "train", "since": "2026-12-01"},
+            "harbor": {"side": "held_out", "since": "2027-02-05",
+                       "cases": {"harbor_ep03": {"genre": "romance-fantasy"}}},
+        },
+    }), encoding="utf-8")
+    monkeypatch.setattr(heldout, "SPLIT_PATH", path)
+    return path
+
+
+def test_put_list_and_load_keep_the_digest_and_delete_the_local_copy(tmp_path, monkeypatch, held_split):
+    s3 = FakeS3().install(monkeypatch)
+    d = _case_copy(tmp_path, "harbor_ep03", draft=False, series="harbor")
+    digest = case_digest(d)
+    out = asyncio.run(heldout.put(d, check_git=False))
+    assert "held-out v3" in out and not d.exists()
+    assert all(k.startswith("rc3-eval/held-out/v3/harbor_ep03/") for k in s3.objects)
+    assert asyncio.run(heldout.list_cases(3)) == [heldout.Entry("harbor_ep03", digest)]
+    cases = asyncio.run(heldout.load(tmp_path / "tmp", 3))
+    assert [c.case_id for c in cases] == ["harbor_ep03"]
+    assert case_digest(cases[0].directory) == digest
+    # A run's results under the same version don't read as a case.
+    s3.objects["rc3-eval/held-out/v3/runs/20270205T101500Z-3fa2-heldout/manifest.json"] = b"{}"
+    assert [e.case_id for e in asyncio.run(heldout.list_cases(3))] == ["harbor_ep03"]
+
+
+@pytest.mark.parametrize("fields, match", [
+    ({"series": "narin"}, "not held-out"),
+    ({"series": "harbor", "draft": True}, "a draft"),
+    ({"series": "harbor", "case_id": "harbor_ep09"}, "not recorded under series 'harbor'"),
+])
+def test_put_refuses_and_uploads_nothing(tmp_path, monkeypatch, held_split, fields, match):
+    s3 = FakeS3().install(monkeypatch)
+    case_id = fields.pop("case_id", "harbor_ep03")
+    d = _case_copy(tmp_path, case_id, **{"draft": False, **fields})
+    with pytest.raises(heldout.HeldOutError, match=match):
+        asyncio.run(heldout.put(d, check_git=False))
+    assert d.exists() and s3.objects == {}
+
+
+def test_put_refuses_another_version_of_the_case(tmp_path, monkeypatch, held_split):
+    FakeS3().install(monkeypatch)
+    d = _case_copy(tmp_path, "harbor_ep03", draft=False, series="harbor")
+    asyncio.run(heldout.put(d, check_git=False))
+    d = _case_copy(tmp_path, "harbor_ep03", draft=False, series="harbor", genre="horror")
+    with pytest.raises(heldout.HeldOutError, match="another version"):
+        asyncio.run(heldout.put(d, check_git=False))
+    assert d.exists()
+
+
+def test_load_refuses_an_interrupted_put(tmp_path, monkeypatch):
+    s3 = FakeS3().install(monkeypatch)
+    s3.objects["rc3-eval/held-out/v1/half_ep01/case.yaml"] = b"x"
+    with pytest.raises(heldout.HeldOutError, match="no manifest for half_ep01"):
+        asyncio.run(heldout.load(tmp_path, 1))
+
+
+def _held_out_run(tmp_path: Path, run_id="20270205T101500Z-3fa2-heldout") -> Path:
+    d = tmp_path / "tmp" / "runs" / run_id
+    d.mkdir(parents=True)
+    (d / "results.json").write_text(_json.dumps({"held_out": {"version": 2}}), encoding="utf-8")
+    (d / "report.md").write_text("totals\n", encoding="utf-8")
+    return d
+
+
+def test_upload_run_goes_under_the_held_out_prefix(tmp_path, monkeypatch):
+    s3 = FakeS3().install(monkeypatch)
+    d = _held_out_run(tmp_path)
+    assert "uploaded" in asyncio.run(heldout.upload_run(d, pending_dir=tmp_path / "pending"))
+    assert sorted(s3.objects) == [f"rc3-eval/held-out/v2/runs/{d.name}/{f}"
+                                  for f in ("manifest.json", "report.md", "results.json")]
+    kept = heldout.keep_report(d, "totals only\n", tmp_path / "reports")
+    assert kept.name == f"{d.name}.md" and kept.read_text() == "totals only\n"
+
+
+def test_failed_upload_is_kept_pending_then_sent(tmp_path, monkeypatch):
+    s3 = FakeS3().install(monkeypatch)
+    pending = tmp_path / "pending"
+    d = _held_out_run(tmp_path)
+    s3.fail_on.add(f"rc3-eval/held-out/v2/runs/{d.name}/report.md")
+    line = asyncio.run(heldout.upload_run(d, pending_dir=pending))
+    assert "not uploaded" in line and not d.exists() and (pending / d.name / "results.json").is_file()
+    s3.fail_on.clear()
+    lines = asyncio.run(heldout.upload_pending(pending))
+    assert lines == [f"{d.name}: pushed 2 files; local copy deleted"]
+    assert not (pending / d.name).exists()
+    assert f"rc3-eval/held-out/v2/runs/{d.name}/manifest.json" in s3.objects
+
+
+def test_held_out_runs_are_refused_by_the_store():
+    with pytest.raises(store_mod.StoreError, match="never stored here"):
+        store_mod.check_run_id("20270205T101500Z-3fa2-heldout")
+
+
+def test_held_out_run_charges_first_and_leaves_no_files_on_error(tmp_path, monkeypatch):
+    uses = tmp_path / "uses.jsonl"
+    seen: dict[str, Path] = {}
+    monkeypatch.setattr(heldout, "current_version", lambda: 4)
+    monkeypatch.setattr(heldout, "USES_PATH", uses)
+
+    async def fake_load(tmpdir, version):
+        seen["tmp"] = Path(tmpdir)
+        (Path(tmpdir) / "cases" / "harbor_ep03").mkdir(parents=True)
+        (Path(tmpdir) / "cases" / "harbor_ep03" / "source.txt").write_text("held-out text")
+        return ["case"]
+
+    async def failing_run(*_args, **_kw):
+        raise RuntimeError("sandbox went away")
+
+    monkeypatch.setattr(heldout, "load", fake_load)
+    monkeypatch.setattr(run_mod, "run_cases", failing_run)
+    args = _args(candidate=None)
+    with pytest.raises(RuntimeError, match="sandbox went away"):
+        asyncio.run(run_mod.run_held_out(args, None))
+    assert not seen["tmp"].exists()
+    [use] = heldout.read_uses(uses)
+    assert use["version"] == 4 and use["kind"] == "decision" and use["run_id"].endswith("-heldout")
+
+
+def _scored(case_id, genre, q=0.8):
+    return {"case_id": case_id, "genre": genre, "draft": False, "repeat": 1, "status": "scored",
+            "run_id": f"job-{case_id}", "case_digest": "d", "scores": {
+                "judge_model": "m",
+                "questions": {"score": q, "questions": [{"id": "Q1", "answer": "secret answer", "grade": "correct",
+                                                         "reason": "secret reason"}],
+                              "must_not_checked": 1,
+                              "must_not_violations": [{"statement": "secret must-not", "evidence": "secret"}],
+                              "must_not_unanswered": []},
+                "moments": {"score": 1.0, "items": {"M1": True}},
+                "locked_lines": {"score": 0.5, "items": [{"text": "secret line", "status": "missing"}]},
+                "ending": {"score": 1.0, "kept": True},
+                "length": {"seconds": 58.0, "target": 60.0, "ratio": 58 / 60, "flagged": False},
+                "errors": {"codes": ["E_X"], "total": 1, "contract": "applied"},
+            }}
+
+
+def _held_results(show=False):
+    runs = [_scored("harbor_ep03", "romance-fantasy"), _scored("cove_ep02", "horror", q=0.4),
+            {"case_id": "reef_ep01", "genre": "horror", "draft": False, "repeat": 1, "status": "timeout",
+             "run_id": "job-reef", "reason": "took too long"}]
+    inputs = {"runner_git_sha": "abc", "runner_git_dirty": False, "backend_sha": "unknown", "backend_url": "http://x",
+              "config": {"qualityProfile": "p"}, "script_models": ["m"], "prompt_versions": {"rc3_story": ["v1"]},
+              "judge_model": "m", "repeats": 1}
+    return {"run_id": "20270205T101500Z-3fa2-heldout", "inputs": inputs, "runs": runs,
+            "summary": rep_mod.summarise(runs),
+            "held_out": {"version": 1, "use": "per_case" if show else "decision", "points": 3 if show else 1,
+                         "points_left": 9, "reason": "first held-out baseline", "show_cases": show}}
+
+
+def test_held_out_report_has_totals_only(tmp_path):
+    results = _held_results()
+    rep_mod.write(results, tmp_path, None)
+    text = (tmp_path / "report.md").read_text(encoding="utf-8")
+    for hidden in ("harbor_ep03", "cove_ep02", "reef_ep01", "job-", "secret", "took too long"):
+        assert hidden not in text
+    assert "## By genre" in text and "## Overall" in text and "timeout 1" in text
+    assert "| 2 | 0.60 |" in text  # overall questions mean over the two scored cases
+    stored = _json.loads((tmp_path / "results.json").read_text(encoding="utf-8"))
+    assert "secret" not in _json.dumps(stored)
+    scores = stored["runs"][0]["scores"]
+    assert scores["questions"] == {"score": 0.8, "grades": ["correct"], "must_not_checked": 1,
+                                   "must_not_violated": 1, "must_not_unanswered": 0}
+    # The stored numbers give the same metrics as the full scores.
+    assert rep_mod.metrics(scores) == rep_mod.metrics(results["runs"][0]["scores"])
+    assert not (tmp_path / "beats").exists()
+
+
+def test_held_out_report_with_cases_paid_for_reads_like_a_train_report(tmp_path):
+    results = _held_results(show=True)
+    rep_mod.write(results, tmp_path, None)
+    text = (tmp_path / "report.md").read_text(encoding="utf-8")
+    assert "harbor_ep03" in text and "## Cases" in text and "## Details" in text and "secret must-not" in text
+    assert "Held-out v1, use: per_case" in text and "held-out runs have no baseline" in text
+    assert "secret reason" in (tmp_path / "results.json").read_text(encoding="utf-8")
+
+
+def test_the_kept_report_has_totals_only_even_when_cases_were_paid_for():
+    """#1086 S8: the copy on this machine never gives a free second look at per-case results."""
+    import inspect
+
+    text = rep_mod.render_held_out(_held_results(show=True))
+    for hidden in ("harbor_ep03", "cove_ep02", "reef_ep01", "job-", "secret", "took too long", "## Cases"):
+        assert hidden not in text
+    assert "printed once" in text and "## Overall" in text
+    source = inspect.getsource(run_mod.run_held_out)
+    assert "heldout.keep_report(out_dir, report.render_held_out(" in source
+
+
+def test_held_out_run_never_reaches_the_shared_store():
+    """#1086 S8: a ``heldout`` run ID, the folder in the temporary directory, ``upload_run`` after the report, and no
+    ``push_or_mark``."""
+    import inspect
+
+    tree = ast.parse(inspect.getsource(run_mod.run_held_out).lstrip())
+    calls = {ast.unparse(c.func): c for c in ast.walk(tree) if isinstance(c, ast.Call)}
+    assert [a.value for a in calls["new_run_id"].args] == ["heldout"]
+    assert "store.push_or_mark" not in calls and "STATE_DIR" not in ast.unparse(tree)
+    assert calls["heldout.charge"].lineno < calls["heldout.load"].lineno
+    assert calls["report.write"].lineno < calls["heldout.keep_report"].lineno < calls["heldout.upload_run"].lineno

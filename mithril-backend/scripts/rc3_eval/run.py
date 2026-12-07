@@ -2,6 +2,7 @@
 
     python -m scripts.rc3_eval.run [--case narin_ep01 ...] [--repeats N] [--include-drafts] [--set-baseline] \
         [--judge-model ...] [--concurrency 3] [--steal-lease]
+    python -m scripts.rc3_eval.run --held-out --use decision|promotion|per_case --reason "..." [--show-held-out-cases]
     python -m scripts.rc3_eval.run --local [--profile NAME | --switches-from RUN] [--candidate NAME] \
         [--no-cache] [--model ...] [--budget-usd X] [--budget-calls N] [--concurrency 8] [--max-concurrency 16]
 
@@ -19,6 +20,15 @@ Needs ``RC3_EVAL_USER_ID`` (a sandbox admin) in ``.env.sandbox``, and the backen
 on the eval's own Gemini key, ``RC3_EVAL_GEMINI_API_KEY`` in ``.env.sandbox``, and refuses to start without it. Its
 switches come from a profile, a sandbox results folder, or by default the latest sandbox run of the same case. Local
 results never become the baseline.
+
+``--held-out --use decision|promotion|per_case --reason "..."`` (#1076 H3, S12-S14) runs the held-out cases only, and
+only on sandbox. It records the use in ``eval/data/rc3/held_out_uses.jsonl`` first and refuses when the version's points
+are spent. The cases are fetched into a temporary directory that is deleted when the run ends, even on error, and the
+run folder is written there too. Its results go under the held-out prefix (#1086 S8), not to the shared store. This
+machine keeps only a totals report (overall and per-genre means) in ``.rc3_eval/held-out-reports/<run ID>.md``.
+``--show-held-out-cases`` (with ``--use per_case``) prints the per-case report, which reads like a train report, once
+at the end; it is stored under the held-out prefix only. Without ``--held-out`` this command never reads the held-out
+cases.
 """
 
 from __future__ import annotations
@@ -27,11 +37,16 @@ import argparse
 import asyncio
 import subprocess
 import sys
+import tempfile
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from scripts import _sandbox
 
+# heldout.COSTS, repeated so that the CLI and its checks import no held-out module before a held-out run; a test keeps
+# the two equal.
+HELD_OUT_COSTS = {"decision": 1, "promotion": 2, "per_case": 3}
 DEFAULT_CONCURRENCY = 3
 LOCAL_CONCURRENCY = 8  # until the eval key's measured limits (#1078 Q6) say otherwise
 
@@ -63,30 +78,15 @@ def run_inputs(run: dict[str, Any]) -> dict[str, Any]:
 
 async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
     # app loads only here, after the guard.
-    from app.prompts.rc3_eval_answer import ACTIVE_RC3_EVAL_ANSWER_PROMPT as ANSWER
-    from app.prompts.rc3_eval_grade import ACTIVE_RC3_EVAL_GRADE_PROMPT as GRADE
-    from scripts.rc3_eval import report, score, store, study
-    from scripts.rc3_eval.case import CASE_ROOTS, case_digest, load_cases
+    from scripts.rc3_eval import report, store, study
+    from scripts.rc3_eval.case import CASE_ROOTS, load_cases
     from scripts.rc3_eval.ids import new_run_id
-    from scripts.rc3_eval.local import env_config_switches
     from scripts.rc3_eval.noise import NOISE_PATH
-    from scripts.rc3_eval.sandbox_client import (
-        STATE_DIR,
-        InputMismatchError,
-        LeasedError,
-        RunFailedError,
-        RunTimeoutError,
-        SandboxClient,
-        input_mismatch,
-        lease_until,
-    )
+    from scripts.rc3_eval.sandbox_client import STATE_DIR
 
-    candidate = args.candidate or None
-    if candidate:
-        from app.prompts.rc3_candidates import CANDIDATES
-
-        if candidate not in CANDIDATES:
-            raise SystemExit(f"unknown candidate {candidate!r}; registered: {', '.join(sorted(CANDIDATES)) or 'none'}")
+    if args.held_out:
+        return await run_held_out(args, sandbox)
+    _check_candidate(args.candidate)
     try:
         cases = load_cases(ids=args.case or None, include_drafts=args.include_drafts)
     except ValueError as err:
@@ -97,10 +97,118 @@ async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
     run_id = new_run_id()  # #1086 S2: unique across machines
     out_dir = STATE_DIR / "runs" / run_id
     baseline_path = CASE_ROOTS[0] / "baseline.json"
+    results = await run_cases(args, sandbox, cases, run_id, out_dir)
+    objective = study.current_objective()
+    results["objective"] = report.objective_record(objective)  # #1075 E2: the objective this report was read with
+    report.write(
+        results, out_dir, report.load_baseline(baseline_path),
+        report.load_noise(NOISE_PATH),
+        objective, report.load_agreement(study.STUDY_DIR / "agreement.json"),
+    )
+    _say(f"report: {out_dir / 'report.md'}")
+    _say(await store.push_or_mark(out_dir))  # #1086 T4, S9: never changes the exit code
+
+    not_scored = results["summary"]["not_scored"]
+    if args.set_baseline:
+        try:
+            report.write_baseline(results, baseline_path)
+        except ValueError as err:
+            _say(f"baseline not written: {err}")
+            return 1
+        _say(f"baseline written: {baseline_path} ({results['summary']['overall']['cases']} case(s))")
+    return 1 if not_scored else 0
+
+
+async def run_held_out(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
+    """#1076 H3, S12-S14; #1086 S8: charge the budget, fetch the held-out cases into a temporary directory, run them
+    there, and keep the results under the held-out prefix only. The directory goes when the run ends, even on error."""
+    from scripts.rc3_eval import heldout, report, study
+    from scripts.rc3_eval.ids import new_run_id
+    from scripts.rc3_eval.noise import NOISE_PATH
+
+    _check_candidate(args.candidate)
+    run_id = new_run_id("heldout")
+    try:
+        version = heldout.current_version()
+        # Charged before anything is fetched: a run that fails after this has still seen the set (S13).
+        use = heldout.charge(args.use, args.reason, version, run_id=run_id)
+    except heldout.HeldOutError as err:
+        raise SystemExit(str(err)) from None
+    left = heldout.points_left(heldout.read_uses(), version)
+    _say(f"held-out v{version}: {use['kind']} use, {use['points']} point(s) charged, {left} left")
+    show = args.show_held_out_cases
+    with tempfile.TemporaryDirectory(prefix="rc3-heldout-") as tmp:
+        try:
+            cases = await heldout.load(Path(tmp), version)
+        except heldout.HeldOutError as err:
+            raise SystemExit(str(err)) from None
+        out_dir = Path(tmp) / "runs" / run_id  # #1086 S8: never under .rc3_eval/runs/
+        results = await run_cases(args, sandbox, cases, run_id, out_dir, hide_cases=not show)
+        results["held_out"] = {
+            "version": version, "use": use["kind"], "points": use["points"], "points_left": left,
+            "reason": use["reason"], "show_cases": show,
+        }
+        objective = study.current_objective()
+        results["objective"] = report.objective_record(objective)
+        agreement = report.load_agreement(study.STUDY_DIR / "agreement.json")
+        # No baseline: baseline.json holds train cases only.
+        report.write(results, out_dir, None, report.load_noise(NOISE_PATH), objective, agreement)
+        # #1086 S8: this machine keeps totals only. Per-case results that were paid for are printed once, here, and
+        # kept under the held-out prefix only. Written before the upload, which moves the folder away when it fails.
+        kept = heldout.keep_report(out_dir, report.render_held_out(results, objective, agreement))
+        if show:
+            print((out_dir / "report.md").read_text(encoding="utf-8"), flush=True)
+        _say(await heldout.upload_run(out_dir, version))
+        _say(f"report (totals only): {kept}")
+    return 1 if results["summary"]["not_scored"] else 0
+
+
+def _check_candidate(candidate: str | None) -> None:
+    if candidate:
+        from app.prompts.rc3_candidates import CANDIDATES
+
+        if candidate not in CANDIDATES:
+            raise SystemExit(f"unknown candidate {candidate!r}; registered: {', '.join(sorted(CANDIDATES)) or 'none'}")
+
+
+async def run_cases(
+    args: argparse.Namespace,
+    sandbox: _sandbox.Sandbox,
+    cases: list[Any],
+    run_id: str,
+    out_dir: Path,
+    *,
+    hide_cases: bool = False,
+) -> dict[str, Any]:
+    """Prime, submit and score ``cases`` on sandbox; the results with their summary, not yet written.
+
+    ``hide_cases`` (a held-out run without ``--show-held-out-cases``, #1076 S14): progress names cases by number and
+    prints no scores, and no beat files are written.
+    """
+    from app.prompts.rc3_eval_answer import ACTIVE_RC3_EVAL_ANSWER_PROMPT as ANSWER
+    from app.prompts.rc3_eval_grade import ACTIVE_RC3_EVAL_GRADE_PROMPT as GRADE
+    from scripts.rc3_eval import report, score, store
+    from scripts.rc3_eval.case import case_digest
+    from scripts.rc3_eval.local import env_config_switches
+    from scripts.rc3_eval.sandbox_client import (
+        InputMismatchError,
+        LeasedError,
+        RunFailedError,
+        RunTimeoutError,
+        SandboxClient,
+        input_mismatch,
+        lease_until,
+    )
+
+    candidate = args.candidate or None
     client = SandboxClient(sandbox)
     runner = store.git_user()  # who holds a lease (#1086 S5)
     jobs = asyncio.Semaphore(args.concurrency)  # N6: this many script jobs at a time, priming runs included
     started = datetime.now(UTC)
+    numbers = {case.case_id: n for n, case in enumerate(cases, start=1)}
+
+    def name(case: Any) -> str:
+        return f"case {numbers[case.case_id]}" if hide_cases else case.case_id
 
     def failure(err: Exception) -> tuple[str, str]:
         if isinstance(err, RunTimeoutError):
@@ -120,11 +228,11 @@ async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
         try:
             async with jobs:
                 record["run_id"] = await client.submit(project_id, case)
-                _say(f"  {case.case_id} #{repeat}: submitted {record['run_id']}")
+                _say(f"  {name(case)} #{repeat}: submitted" + ("" if hide_cases else f" {record['run_id']}"))
                 run = await client.wait(project_id, record["run_id"])
         except Exception as err:  # noqa: BLE001 - one bad run must not stop the others; it is reported, not scored
             record["status"], record["reason"] = failure(err)
-            _say(f"  {case.case_id} #{repeat}: {record['status']} ({record['reason']})")
+            _say(f"  {name(case)} #{repeat}: {record['status']} ({record['reason']})")
             return record
 
         record["inputs"] = run_inputs(run)
@@ -134,19 +242,21 @@ async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
         differs = input_mismatch(case, run, candidate)  # N7, #1077 P5
         if differs:
             record["status"], record["reason"] = "input_mismatch", ", ".join(differs)
-            _say(f"  {case.case_id} #{repeat}: input_mismatch ({record['reason']})")
+            _say(f"  {name(case)} #{repeat}: input_mismatch ({record['reason']})")
             return record
-        beats_file = out_dir / "beats" / f"{case.case_id}-{repeat}.txt"
-        beats_file.parent.mkdir(parents=True, exist_ok=True)
-        beats_file.write_text("\n".join(score.beat_lines(run)) + "\n", encoding="utf-8")
+        if not hide_cases:
+            beats_file = out_dir / "beats" / f"{case.case_id}-{repeat}.txt"
+            beats_file.parent.mkdir(parents=True, exist_ok=True)
+            beats_file.write_text("\n".join(score.beat_lines(run)) + "\n", encoding="utf-8")
         try:
             record["scores"] = await score.score_run(case, run, judge_model)
         except Exception as err:  # noqa: BLE001 - a judge call that fails leaves the run unscored, not zero
             record["status"], record["reason"] = "score_error", f"{type(err).__name__}: {err}"
-            _say(f"  {case.case_id} #{repeat}: score_error ({record['reason']})")
+            _say(f"  {name(case)} #{repeat}: score_error ({record['reason']})")
             return record
         record["status"] = "scored"
-        _say(f"  {case.case_id} #{repeat}: scored (questions {record['scores']['questions']['score']:.2f})")
+        _say(f"  {name(case)} #{repeat}: scored" + (
+            "" if hide_cases else f" (questions {record['scores']['questions']['score']:.2f})"))
         return record
 
     def case_record(case: Any, stage: str, project_id: str | None, status: str, reason: str,
@@ -171,17 +281,17 @@ async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
                     leased = True
                     if held:
                         until = held["until"].astimezone(UTC)
-                        _say(f"{case.case_id}: warning: took the lease from {held.get('by')} ({held.get('run_id')}), "
+                        _say(f"{name(case)}: warning: took the lease from {held.get('by')} ({held.get('run_id')}), "
                              f"held until {until:%Y-%m-%d %H:%M:%S}Z; that run may still be using the project")
                     # A stale field from an earlier --candidate run must not reach the priming run (#1077 P5).
                     await client.set_candidate(project_id, None)
                     did = await client.prime(case, project_id)
             except LeasedError as err:
-                _say(f"{case.case_id}: skipped ({err}); --steal-lease takes it anyway")
+                _say(f"{name(case)}: skipped ({err}); --steal-lease takes it anyway")
                 return [case_record(case, "lease", project_id, "skipped", str(err))]
             except Exception as err:  # noqa: BLE001 - reported per case
                 status, reason = failure(err)
-                _say(f"{case.case_id}: priming {status} ({reason})")
+                _say(f"{name(case)}: priming {status} ({reason})")
                 return [case_record(case, "priming", project_id, status, f"priming: {reason}",
                                     getattr(err, "run_id", None))]
             return await scored_case(case, did, judge_model)
@@ -191,7 +301,7 @@ async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
                 try:
                     await client.release_lease(project_id, run_id)
                 except Exception as err:  # noqa: BLE001 - the lease expires by itself
-                    _say(f"{case.case_id}: lease not released ({type(err).__name__}: {err}); it expires by itself")
+                    _say(f"{name(case)}: lease not released ({type(err).__name__}: {err}); it expires by itself")
 
     async def scored_case(case: Any, did: dict[str, Any], judge_model: str) -> list[dict[str, Any]]:
         # #1077 P5: priming runs as deployed (the field was cleared above); the scored repeats run the candidate.
@@ -199,9 +309,9 @@ async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
             await client.set_candidate(did["project_id"], candidate)
         except Exception as err:  # noqa: BLE001 - reported per case
             status, reason = failure(err)
-            _say(f"{case.case_id}: candidate {status} ({reason})")
+            _say(f"{name(case)}: candidate {status} ({reason})")
             return [case_record(case, "candidate", did["project_id"], status, f"candidate: {reason}")]
-        _say(f"{case.case_id}: project {did['project_id']}, " + (
+        _say(f"{name(case)}: " + ("" if hide_cases else f"project {did['project_id']}, ") + (
             f"primed with {did['primed_with']}" if "primed_with" in did else "already primed"
         ) + (", contract saved" if "contract_saved" in did else ""))
         records = await asyncio.gather(
@@ -215,7 +325,8 @@ async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
         models = await client.script_models()
         config = await client.config()
         judge_model = args.judge_model or (models.get("choices") or {}).get("gemini") or models["default"]["model"]
-        _say(f"{len(cases)} case(s) × {args.repeats}, judge {judge_model}, output {out_dir}")
+        _say(f"{len(cases)} case(s) × {args.repeats}, judge {judge_model}" + (
+            "" if hide_cases else f", output {out_dir}"))
         per_case = await asyncio.gather(*(one_case(case, judge_model) for case in cases))
     finally:
         await client.aclose()
@@ -248,25 +359,7 @@ async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
         "runs": runs,
     }
     results["summary"] = report.summarise(runs)
-    objective = study.current_objective()
-    results["objective"] = report.objective_record(objective)  # #1075 E2: the objective this report was read with
-    report.write(
-        results, out_dir, report.load_baseline(baseline_path),
-        report.load_noise(NOISE_PATH),
-        objective, report.load_agreement(study.STUDY_DIR / "agreement.json"),
-    )
-    _say(f"report: {out_dir / 'report.md'}")
-    _say(await store.push_or_mark(out_dir))  # #1086 T4, S9: never changes the exit code
-
-    not_scored = results["summary"]["not_scored"]
-    if args.set_baseline:
-        try:
-            report.write_baseline(results, baseline_path)
-        except ValueError as err:
-            _say(f"baseline not written: {err}")
-            return 1
-        _say(f"baseline written: {baseline_path} ({results['summary']['overall']['cases']} case(s))")
-    return 1 if not_scored else 0
+    return results
 
 
 async def run_all_local(args: argparse.Namespace) -> int:
@@ -394,6 +487,24 @@ def _local_model(cases: list[Any], setups: dict[str, Any]) -> str:
     return model
 
 
+def held_out_arg_problem(args: argparse.Namespace) -> str | None:
+    """Why the held-out flags don't go together (H3, S13), or ``None``."""
+    if not args.held_out:
+        given = [flag for flag, on in (("--use", args.use), ("--reason", args.reason),
+                                       ("--show-held-out-cases", args.show_held_out_cases)) if on]
+        return f"{', '.join(given)}: only with --held-out" if given else None
+    if not args.use or not (args.reason or "").strip():
+        return "--held-out needs --use and --reason (every held-out use is recorded, S13)"
+    if args.show_held_out_cases and args.use != "per_case":
+        return "--show-held-out-cases is a per-case look: pass --use per_case (3 points)"
+    clashes = [flag for flag, on in (("--local", args.local), ("--set-baseline", args.set_baseline),
+                                     ("--case", args.case), ("--include-drafts", args.include_drafts)) if on]
+    if clashes:
+        return (f"{', '.join(clashes)}: not with --held-out (it runs every held-out case on sandbox, and the baseline "
+                "holds train cases only)")
+    return None
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--case", action="append", help="case ID; repeat for several (default: all)")
@@ -412,6 +523,13 @@ def main() -> None:
         "--concurrency", type=int, help=f"script jobs at a time (N6; default {DEFAULT_CONCURRENCY}); with --local, "
         f"model calls at a time to start with (default {LOCAL_CONCURRENCY})"
     )
+    held_group = parser.add_argument_group("held-out (#1076 S12-S14)")
+    held_group.add_argument("--held-out", action="store_true", help="run the held-out cases only, charging the budget")
+    held_group.add_argument("--use", choices=sorted(HELD_OUT_COSTS), help="what this held-out use is for (S13): "
+                            + ", ".join(f"{k} {v} point(s)" for k, v in HELD_OUT_COSTS.items()))
+    held_group.add_argument("--reason", help="why the held-out set is used; recorded in held_out_uses.jsonl")
+    held_group.add_argument("--show-held-out-cases", action="store_true",
+                            help="per-case rows, reasons and beats in the held-out report (needs --use per_case)")
     local_group = parser.add_argument_group("local mode (#1078)")
     local_group.add_argument("--local", action="store_true", help="run the script step here, not on sandbox")
     switches = local_group.add_mutually_exclusive_group()
@@ -445,6 +563,9 @@ def main() -> None:
 
     if args.set_baseline and args.candidate:
         parser.error("--set-baseline writes the deployed text's baseline; leave out --candidate")
+    problem = held_out_arg_problem(args)
+    if problem:
+        parser.error(problem)
 
     if args.local:
         _sandbox.prepare(args.env_file, args.backend_url, require_user=False, require_backend=False)

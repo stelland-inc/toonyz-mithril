@@ -40,10 +40,16 @@ METRICS: tuple[tuple[str, str, str], ...] = (
 
 
 def metrics(scores: dict[str, Any]) -> dict[str, float | None]:
-    """The numbers of one scored run, one per report column. ``None`` where the case has nothing to check."""
+    """The numbers of one scored run, one per report column. ``None`` where the case has nothing to check.
+
+    Reads full scores and the numbers-only scores a held-out run keeps (``strip_scores``).
+    """
+    questions = scores["questions"]
+    violated = questions["must_not_violated"] if "must_not_violated" in questions \
+        else len(questions["must_not_violations"])
     return {
-        "questions": scores["questions"]["score"],
-        "must_not": float(len(scores["questions"]["must_not_violations"])),
+        "questions": questions["score"],
+        "must_not": float(violated),
         "moments": scores["moments"]["score"],
         "locked_lines": scores["locked_lines"]["score"],
         "ending": scores["ending"]["score"],
@@ -477,6 +483,103 @@ def objective_lines(
     return out
 
 
+# -- held-out runs (#1076 S14, H6) -------------------------------------------------------------------------------
+
+
+def hides_cases(results: dict[str, Any]) -> bool:
+    """A held-out run whose per-case results weren't paid for (``--show-held-out-cases``)."""
+    held = results.get("held_out")
+    return bool(held) and not held.get("show_cases")
+
+
+def strip_scores(scores: dict[str, Any]) -> dict[str, Any]:
+    """The numbers of one run's scores, with no answers, judge reasons, must-not text or locked lines (S14). Pure.
+
+    ``metrics`` and ``summarise`` read the result as they read full scores.
+    """
+    q = scores["questions"]
+    return {
+        "judge_model": scores.get("judge_model"),
+        "questions": {
+            "score": q["score"],
+            "grades": [g["grade"] for g in q.get("questions") or []],
+            "must_not_checked": q.get("must_not_checked"),
+            "must_not_violated": len(q.get("must_not_violations") or []),
+            "must_not_unanswered": len(q.get("must_not_unanswered") or []),
+        },
+        "moments": {"score": scores["moments"]["score"]},
+        "locked_lines": {"score": scores["locked_lines"]["score"]},
+        "ending": dict(scores["ending"]),
+        "length": dict(scores["length"]),
+        "errors": dict(scores["errors"]),
+    }
+
+
+def stored_results(results: dict[str, Any]) -> dict[str, Any]:
+    """What ``results.json`` holds: everything, except that a held-out run without paid per-case results keeps
+    per-case scores (for noise-aware comparison) but no reasons or answers (S14)."""
+    if not hides_cases(results):
+        return results
+    runs = [{**run, "scores": strip_scores(run["scores"])} if run.get("scores") else run for run in results["runs"]]
+    return {**results, "runs": runs}
+
+
+def _not_scored_counts(runs: list[dict[str, Any]]) -> str:
+    counts = Counter(run["status"] for run in runs if run["status"] != "scored")
+    return ", ".join(f"{status} {n}" for status, n in sorted(counts.items()))
+
+
+def render_held_out(results: dict[str, Any], objective: study.Objective | None = None,
+                    agreement: dict[str, Any] | None = None) -> str:
+    """Overall and per-genre means only: no case IDs, rows, judge reasons or run IDs (S14)."""
+    summary, inputs, runs = results["summary"], results["inputs"], results["runs"]
+    held = results["held_out"]
+    titles = [title for _, title, _ in METRICS]
+    keys = [key for key, _, _ in METRICS]
+    overall = summary["overall"]
+    out = [
+        f"# RC3 eval report: {results['run_id']} (held-out v{held['version']})", "", f"> {SCOPE_LIMIT}", "",
+        f"> Held-out use: {held['use']} ({held['points']} point(s), {held['points_left']} left of v{held['version']}'s "
+        f"budget): {held['reason']}", "",
+        f"- Backend: {inputs['backend_url']}, quality profile `{(inputs.get('config') or {}).get('qualityProfile')}`",
+        f"- Script models: {', '.join(f'`{m}`' for m in inputs['script_models']) or 'none recorded'}",
+        f"- Judge model: `{inputs['judge_model']}`",
+        "- Prompt versions: "
+        + (", ".join(f"{s} {'/'.join(v)}" for s, v in inputs["prompt_versions"].items()) or "none recorded"),
+        f"- Repeats: {inputs['repeats']}",
+        f"- {trust_line(agreement, objective)}",
+        "",
+        ("Per-case results were paid for: they were printed once when the run ended and are stored under the "
+         "held-out prefix only; this copy keeps the totals." if held.get("show_cases") else
+         "Per-case results are not shown: a look at them is its own use (`--use per_case --show-held-out-cases`, "
+         "3 points).") + f" {len(summary['cases'])} case(s), {len(runs)} run(s).",
+        "",
+    ]
+    failed = [run for run in runs if run["status"] != "scored"]
+    if failed:
+        out += [f"Not scored (not counted as zero): {len(failed)} run(s), {_not_scored_counts(runs)}.", ""]
+    out += ["## By genre", ""]
+    if summary["genres"]:
+        out += _table(
+            ["Genre", "Cases", *titles],
+            [[genre, str(g["cases"]), *(_number(k, g["means"][k]) for k in keys)]
+             for genre, g in summary["genres"].items()],
+        )
+    else:
+        out.append("No case was scored.")
+    out += ["", "## Overall", ""]
+    if overall["cases"]:
+        out += _table(["Cases", *titles], [[str(overall["cases"]), *(_number(k, overall["means"][k]) for k in keys)]])
+    else:
+        out.append("No case was scored.")
+    out += ["", "## Against a baseline", "",
+            "Not compared: `baseline.json` holds train cases only, and held-out runs have no baseline of their own. "
+            "Compare this run's overall means with another held-out run of the same version."]
+    if objective is not None:
+        out.append("Objective verdict: none, for the same reason.")
+    return "\n".join(out) + "\n"
+
+
 def render(
     results: dict[str, Any],
     baseline: dict[str, Any] | None,
@@ -484,10 +587,16 @@ def render(
     objective: study.Objective | None = None,
     agreement: dict[str, Any] | None = None,
 ) -> str:
+    if hides_cases(results):
+        return render_held_out(results, objective, agreement)
     summary, inputs, runs = results["summary"], results["inputs"], results["runs"]
     titles = [title for _, title, _ in METRICS]
     keys = [key for key, _, _ in METRICS]
     out = [f"# RC3 eval report: {results['run_id']}", "", f"> {SCOPE_LIMIT}", ""]
+    held = results.get("held_out")
+    if held:  # per-case results paid for (S13, S14)
+        out += [f"> Held-out v{held['version']}, use: {held['use']} ({held['points']} point(s), {held['points_left']} "
+                f"left): {held['reason']}", ""]
     if inputs.get("mode") == "local":
         out += local_lines(results)
     else:
@@ -568,7 +677,10 @@ def render(
         out.append("No approved case was scored.")
 
     out += ["", "## Against the baseline", ""]
-    if baseline is None:
+    if held:
+        out.append("Not compared: `baseline.json` holds train cases only, and held-out runs have no baseline of their "
+                   "own.")
+    elif baseline is None:
         out.append("No baseline yet (`eval/data/rc3/baseline.json`). Write one with `--set-baseline`.")
     elif not overall["cases"]:
         out.append("Nothing to compare: no approved case was scored.")
@@ -658,9 +770,10 @@ def write(
     objective: study.Objective | None = None,
     agreement: dict[str, Any] | None = None,
 ) -> None:
-    """``results.json`` (everything, with the judges' reasons) and ``report.md`` (E1)."""
+    """``results.json`` (everything, with the judges' reasons; numbers only for a held-out run, S14) and ``report.md``
+    (E1)."""
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "results.json").write_text(
-        json.dumps(results, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8"
+        json.dumps(stored_results(results), ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8"
     )
     (directory / "report.md").write_text(render(results, baseline, noise, objective, agreement), encoding="utf-8")

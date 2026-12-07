@@ -215,7 +215,8 @@ Steps 5 and 6 land in one commit, because after it `projects.json` is no longer 
 1. **`run.py --held-out`** (from #1076 H3):
    - `out_dir` is `<held-out tmpdir>/runs/<new_run_id("heldout")>/`;
    - after `report.write`, call `heldout.upload_run(out_dir, version)`;
-   - copy `report.md` to `.rc3_eval/held-out-reports/<run_id>.md`;
+   - write the totals-only report (`report.render_held_out`) to `.rc3_eval/held-out-reports/<run_id>.md`, even
+     after `--show-held-out-cases`: a paid per-case report is printed once and kept under the held-out prefix only;
    - make no `push_run` call.
 2. **`heldout.upload_run`** writes under `rc3-eval/held-out/v<N>/runs/<run_id>/`, using `store.manifest` (`heldout`
    imports `store`, never the other way round).
