@@ -17,11 +17,14 @@ shown by the story pack's name, and its gender and life stage come from the stor
 (``rc3_script_characters.voice_entity``), as traits and for the pool's gender half. A premade pool voice, as every draft:
 no provider call and nothing booked. Nothing is approved here.
 
-Fix pass (03-review.md, CD103R-Medium-1): a script speaker who is a known person is never drafted a second voice
-(``_script_resolution``). Who is known: one the episode's Step 3 link names together with other IDs (the owner answered
-"same as", or Step 1 ran again and both IDs stand for one record), or one whose story pack name is a profile's name or a
-glossary person's. Such a speaker joins that one profile (its ID added to the profile's, as a found profile's use is
-noted), or stays missing when there is no single one, as a glossary speaker with no profile did before. Step 3 on but
+Fix passes (03-review.md CD103R-Medium-1, 05-spot-check.md CD103R-FP-High-1 / FP-Medium-1): a script speaker joins an
+existing voice only by the owner's decision in Step 3 (``_script_resolution``): its record holds its ID together with
+other IDs, and one profile serves those IDs (for a person with a voice per stage, the stage of the speaker's record
+state). Its ID is then added to that profile, as a found profile's use is noted. Every other script speaker gets a draft
+of its own: one the owner made a new person, and one with no Step 3 decision (never joined by a name, generic or not,
+and never widening a profile). A draft that may be a known person (its name is a voice's or a glossary person's, or its
+record's people have no single voice) says so (``mayBeSameAs``: names, for the page). Only a speaker whose record is a
+glossary person with no voice at all yet stays missing: the seed makes that voice first, then joins it. Step 3 on but
 unreadable: no script draft at all. A script draft is never matched to a series master (CD103R-Low-4), never shows its
 raw ID as its name (CD103R-Low-7) and is marked ``scriptOnly`` (the page's "may not fit this age" mark, builder R-1).
 """
@@ -105,16 +108,18 @@ async def ensure_profile(
     cast: dict[str, str] | None = None,
     stage: str | None = None,
     script_name: str | None = None,
+    same_as: list[str] | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """(profile, created). Finds the character's profile or creates its draft; ``profiles`` gains
     the new one so a loop over characters sees the voices already taken. The old cast is read
     only when a draft is needed (``cast`` None). ``stage``: the life stage's profile (VS-1).
     ``script_name`` (CD-103): a script-only speaker's draft, shown by this name ("" when the story
-    pack gives none: the page then says "an unnamed person", never the ID), marked ``scriptOnly``."""
+    pack gives none: the page then says "an unnamed person", never the ID), marked ``scriptOnly``;
+    ``same_as``: who it may be (``mayBeSameAs``, for the PD to check before approving)."""
     runs = get_rc3_run_service()
     master = voice_bible.match_master(name, masters)
     key = voice_bible.character_key(name, master, stage)
-    profile = voice_bible.find_profile(profiles, key, speaker, name)
+    profile = _find_profile(profiles, key, speaker, name, entity)
     if profile:
         union = voice_bible.usage_union(profile, speaker, name, project_id)
         if union:
@@ -162,6 +167,8 @@ async def ensure_profile(
         draft["displayName"] = script_name
         draft["names"] = [script_name] if script_name else []
         draft["scriptOnly"] = True
+        if same_as:
+            draft["mayBeSameAs"] = list(same_as)
     created = await runs.create_voice_profile(project_id, draft)
     profiles.append(created)
     # The store returns our own draft when it created it, and the stored doc when another clip won.
@@ -204,7 +211,7 @@ async def lookup(project_id: str, speakers: list[str]) -> dict[str, dict[str, An
         entity = voice_bible.entity_for(glossary, speaker)
         name = str((entity or {}).get("name") or "").strip() or speaker
         key = voice_bible.character_key(name, voice_bible.match_master(name, masters), speaker_stage(entity, speaker))
-        out[speaker] = voice_bible.find_profile(profiles, key, speaker, name)
+        out[speaker] = _find_profile(profiles, key, speaker, name, entity)
     return out
 
 
@@ -281,12 +288,14 @@ async def seed_all(project_id: str, run: dict[str, Any] | None = None) -> dict[s
             ensured += 1
             if is_new:
                 created.append(profile.get("characterKey"))
-    speakers = 0
-    if run is not None:
-        made, _, speakers = await _script_drafts(project_id, run, glossary, profiles, cast, None)
-        created += made
-        ensured += speakers
-    return {"created": created, "existing": ensured - len(created), "characters": len(entities) + speakers}
+    if run is None:
+        return {"created": created, "existing": ensured - len(created), "characters": len(entities)}
+    done = await _script_drafts(project_id, run, glossary, profiles, cast, None)
+    created += done.made
+    # CD-103 second fix pass (FP-Low-3): a script speaker counts as existing only when a voice speaks for it
+    ensured += len(done.made) + len(done.joined) + done.own
+    return {"created": created, "existing": ensured - len(created), "characters": len(entities) + done.seen,
+            "unresolved": done.seen - len(done.made) - len(done.joined) - done.own}
 
 
 _SCOPE_CODES = frozenset({"SERIES_GATE_CLOSED", "NO_PROJECT", "SERIES_ID", "SCOPE_MOVED", "PIN_STORED"})
@@ -300,9 +309,9 @@ def _step3_store() -> Any:
     return rc3_step3_store.Rc3Step3Store(get_db())
 
 
-async def _step3_held(project_id: str, script: Any) -> dict[str, list[str]] | None:
+async def _step3_held(project_id: str, script: Any) -> dict[str, dict[str, list[str]]] | None:
     """CD-103 fix pass: for each script ID the episode's Step 3 links hold, the other IDs its record
-    holds. Read through the package's entry point only (``build_for_episode``, A19-D7: the store
+    holds (``others``) and those of them at the same state of it (``sameState``). Read through the package's entry point only (``build_for_episode``, A19-D7: the store
     is made for it and never read here), with the run's script and no paragraphs. {} when Step 3 is
     off for the project (the shared rule, asked before a store is made) or the Store keeps its
     records out of reach (a series scope); None when they should be there and could not be read."""
@@ -327,49 +336,88 @@ async def _step3_held(project_id: str, script: Any) -> dict[str, list[str]] | No
         logger.warning("[RC3-VOICES] no script voice drafted in %s: Step 3 could not be read", project_id,
                        exc_info=True)
         return None
+    lookup = built["lookup"]
     by_record: dict[str, list[str]] = {}
-    for script_id, entry in built["lookup"].items():
+    for script_id, entry in lookup.items():
         by_record.setdefault(entry["recordKey"], []).append(script_id)
-    return {script_id: [other for other in ids if other != script_id]
+    return {script_id: {"others": [o for o in ids if o != script_id],
+                        "sameState": [o for o in ids if o != script_id and lookup[script_id]["stateKey"] is not None
+                                      and lookup[o]["stateKey"] == lookup[script_id]["stateKey"]]}
             for ids in by_record.values() for script_id in ids}
 
 
-def _base_profiles(profiles: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The profiles a speaker can be found by (a stage profile answers its own key only, VS-1)."""
-    return [p for p in profiles if not voice_bible.is_stage_key(p.get("characterKey"))]
+def _find_profile(profiles: list[dict[str, Any]], key: str, speaker: str | None, name: str | None,
+                  entity: dict[str, Any] | None) -> dict[str, Any] | None:
+    """``voice_bible.find_profile``; and for a speaker no glossary entity lists (CD-103 second fix
+    pass), the one stage profile its ID was joined to (a stage profile answers its own key only,
+    VS-1, so the fallbacks never return it for a glossary speaker)."""
+    found = voice_bible.find_profile(profiles, key, speaker, name)
+    if found is None and entity is None and speaker:
+        staged = [p for p in profiles
+                  if voice_bible.is_stage_key(p.get("characterKey")) and speaker in (p.get("variantIds") or [])]
+        if len(staged) == 1:
+            return staged[0]
+    return found
+
+
+def _shown(profile: dict[str, Any]) -> str:
+    return str(profile.get("displayName") or next(iter(profile.get("names") or []), ""))
+
+
+def _unique(names: list[str]) -> list[str]:
+    return [n for n in dict.fromkeys(names) if n]
 
 
 def _script_resolution(speaker: str, name: str, glossary: Any, profiles: list[dict[str, Any]],
-                       held: dict[str, list[str]]) -> tuple[str, dict[str, Any] | None]:
-    """CD-103 fix pass (CD103R-Medium-1): what a script-only speaker's voice is. ``("own", p)``:
-    a profile already speaks for this ID; ``("join", p)``: the one profile of the person it is
-    (its Step 3 record's other IDs, else its name); ``("missing", None)``: a known person with no
-    single profile; ``("draft", None)``: nobody known, so a draft of its own."""
-    candidates = _base_profiles(profiles)
-    own = [p for p in profiles if p.get("characterKey") == f"{voice_bible.KEY_NAME}{speaker}"
-           or speaker in (p.get("variantIds") or [])]
-    if own:
-        return "own", own[0]
-    others = held.get(speaker) or []
-    if others:
-        serving = [p for p in candidates if set(p.get("variantIds") or []) & set(others)]
-        if len(serving) == 1:
-            return "join", serving[0]
-        # a record of the glossary's people with no single profile; or several profiles for one record
-        if serving or script_characters.glossary_ids(glossary) & set(others):
+                       held: dict[str, dict[str, list[str]]]) -> tuple[str, Any]:
+    """What a script-only speaker's voice is (CD-103 fix passes). ``("own", p)``: a profile already
+    speaks for this ID. ``("join", p)``: the owner said in Step 3 that it is a known person (its
+    record holds other IDs) and one profile serves them: the base profile, else the stage profile of
+    the speaker's record state. ``("missing", None)``: its record's glossary people have no voice
+    yet (the seed makes it, then joins). ``("draft", names)``: a draft of its own, with who it may be
+    (``mayBeSameAs``; [] when nothing suggests anyone). Never a join by name (FP-High-1): the owner's
+    "new" (a record of its own) is a draft, and so is a speaker with no Step 3 decision."""
+    if any(p.get("characterKey") == f"{voice_bible.KEY_NAME}{speaker}" or speaker in (p.get("variantIds") or [])
+           for p in profiles):
+        own = next(p for p in profiles if p.get("characterKey") == f"{voice_bible.KEY_NAME}{speaker}"
+                   or speaker in (p.get("variantIds") or []))
+        return "own", own
+    if speaker in held:
+        others, same = held[speaker]["others"], held[speaker]["sameState"]
+        if not others:
+            return "draft", []  # the owner made it a new person
+        base = [p for p in profiles if not voice_bible.is_stage_key(p.get("characterKey"))
+                and set(p.get("variantIds") or []) & set(others)]
+        if len(base) == 1:
+            return "join", base[0]
+        staged = [p for p in profiles if voice_bible.is_stage_key(p.get("characterKey"))]
+        stage = [p for p in staged if set(p.get("variantIds") or []) & set(same)]
+        if not base and len(stage) == 1:
+            return "join", stage[0]
+        serving = base + [p for p in staged if set(p.get("variantIds") or []) & set(others)]
+        people = [e for e in voice_bible.character_entities(glossary) if set(voice_bible.variant_ids(e)) & set(others)]
+        if not serving and people:
             return "missing", None
-        # a record only the script's IDs stand for (the owner made it, then said another ID is the same person): the
-        # first of them is resolved by its name or drafted, and the next joins it by the record
+        return "draft", _unique([*(_shown(p) for p in serving), *(str(e.get("name") or "") for e in people)])
     needle = voice_bible._norm(name)
     if not needle:
-        return "draft", None
-    named = [p for p in candidates
+        return "draft", []
+    named = [_shown(p) for p in profiles
              if needle in {voice_bible._norm(n) for n in [p.get("displayName"), *(p.get("names") or [])] if n}]
-    if len(named) == 1:
-        return "join", named[0]
-    if named or any(voice_bible._norm(e.get("name")) == needle for e in voice_bible.character_entities(glossary)):
-        return "missing", None
-    return "draft", None
+    people = [str(e.get("name") or "") for e in voice_bible.character_entities(glossary)
+              if voice_bible._norm(e.get("name")) == needle]
+    return "draft", _unique([*named, *people])
+
+
+@dataclass
+class ScriptVoices:
+    """What the script drafts did: the keys drafted, the keys joined, how many already had a voice
+    (``own``), and how many speakers were seen."""
+
+    made: list[str]
+    joined: list[str]
+    own: int
+    seen: int
 
 
 async def _script_drafts(
@@ -379,43 +427,42 @@ async def _script_drafts(
     profiles: list[dict[str, Any]],
     cast: dict[str, str] | None,
     only: list[str] | None,
-) -> tuple[list[str], list[str], int]:
-    """CD-103: (the keys of the drafts made, the keys of the profiles a speaker joined, how many
-    speakers were seen) for the speakers of the run's script that the glossary does not list
-    (``only``: those of them only). Each is resolved first (``_script_resolution``); only one
-    nobody knows is drafted, with the story pack's name, gender and life stage, and no series
-    master (CD103R-Low-4: a script-only person is no known series character)."""
+) -> ScriptVoices:
+    """CD-103: the voices of the speakers of the run's script that the glossary does not list
+    (``only``: those of them only), each resolved first (``_script_resolution``): joined to the
+    known person's voice by the owner's Step 3 decision, or drafted with the story pack's name,
+    gender and life stage, who it may be, and no series master (CD103R-Low-4)."""
     named = script_characters.script_only_speakers(run.get("script"), glossary)
     speakers = [s for s in named if only is None or s in only]
-    made: list[str] = []
-    joined: list[str] = []
+    done = ScriptVoices(made=[], joined=[], own=0, seen=len(speakers))
     if not speakers:
-        return made, joined, 0
+        return done
     held = await _step3_held(project_id, run.get("script"))
     if held is None:
-        return made, joined, len(speakers)
+        return done
     runs = get_rc3_run_service()
     for speaker in speakers:
         entity = script_characters.voice_entity(run.get("storyPack"), speaker)
-        how, profile = _script_resolution(speaker, entity["name"], glossary, profiles, held)
-        if how == "join":
-            assert profile is not None
+        how, found = _script_resolution(speaker, entity["name"], glossary, profiles, held)
+        if how == "own":
+            done.own += 1
+        elif how == "join":
             try:  # as a found profile's use is noted (``ensure_profile``); not noted: the speaker stays missing
                 await runs.note_voice_profile_use(
-                    project_id, profile["docId"], voice_bible.usage_union(profile, speaker, None, project_id))
+                    project_id, found["docId"], voice_bible.usage_union(found, speaker, None, project_id))
             except Exception:
-                logger.warning("[RC3-VOICES] could not add %s to %s", speaker, profile.get("characterKey"),
+                logger.warning("[RC3-VOICES] could not add %s to %s", speaker, found.get("characterKey"),
                                exc_info=True)
                 continue
-            joined.append(profile.get("characterKey"))
+            done.joined.append(found.get("characterKey"))
         elif how == "draft":
             draft, is_new = await ensure_profile(
                 project_id, speaker=speaker, entity=entity, name=speaker, masters=[], profiles=profiles,
-                cast=cast, script_name=entity["name"],
+                cast=cast, script_name=entity["name"], same_as=found,
             )
             if is_new:
-                made.append(draft.get("characterKey"))
-    return made, joined, len(speakers)
+                done.made.append(draft.get("characterKey"))
+    return done
 
 
 async def draft_script_voices(project_id: str, run: dict[str, Any], only: list[str]) -> list[str]:
@@ -431,8 +478,8 @@ async def draft_script_voices(project_id: str, run: dict[str, Any], only: list[s
     series_id = (await runs.get_project(project_id) or {}).get("seriesId")
     match_checked_series(project_id, series_id)  # Phase 0 P0C-SW-2 / P0-4i: the series the caller's check recorded
     profiles = await runs.list_voice_profiles(project_id)
-    made, joined, _ = await _script_drafts(project_id, run, glossary, profiles, None, wanted)
-    return [*made, *joined]
+    done = await _script_drafts(project_id, run, glossary, profiles, None, wanted)
+    return [*done.made, *done.joined]
 
 
 async def master_profile(project_id: str, master_id: str) -> dict[str, Any]:

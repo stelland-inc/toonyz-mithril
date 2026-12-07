@@ -525,9 +525,10 @@ def test_the_package_module_reads_no_client_writes_nothing_and_has_no_clock():
             imported |= {alias.name for alias in node.names}
         elif isinstance(node, ast.ImportFrom):
             imported |= {f"{node.module}.{alias.name}" for alias in node.names}
+    # CD-103 second fix pass (FP-Low-1): ``unicodedata``, to read an actor ID as a link holds it (NFC)
     assert imported == {"__future__.annotations", "asyncio", "copy", "hashlib", "json", "typing.Any", "app.core.rc3_step3_access",
                         "app.core.rc3_step3_facts", "app.core.rc3_step3_records", "app.core.rc3_step3_versions",
-                        "app.config.get_settings"}
+                        "app.config.get_settings", "unicodedata"}
     called = {n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "") for n in ast.walk(tree)
               if isinstance(n, ast.Call)}
     assert not called & {"create", "update", "delete", "batch", "commit", "submit", "submit_links", "transaction",
