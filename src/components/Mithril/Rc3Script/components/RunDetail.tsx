@@ -370,6 +370,7 @@ export function RunDetail({
       reasonCanApprove: reasonOk,
       // A run that cannot be approved any more never says "after the others" (R11).
       everyErrorAllowsReason: !open || everyErrorAllowsReason(run.checkErrors),
+      closed: !open,
       onApproveWithReason: reasonOk
         ? () => {
             setApproveError(null);

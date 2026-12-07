@@ -115,7 +115,7 @@ function Locations({ locations, unplaced = [], onGoToBeat }: { locations: Review
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-muted">
       <span className="text-ink-subtle">{t("rc3_review_found_at")}:</span>
-      {shown.map((where) =>
+      {shown.map((where, i) =>
         onGoToBeat ? (
           <button
             key={`${where.beatId}-${where.line}`}
@@ -128,8 +128,10 @@ function Locations({ locations, unplaced = [], onGoToBeat }: { locations: Review
             {label(where)} <span className="font-mono text-[10px] text-ink-subtle">{where.beatId}</span>
           </button>
         ) : (
-          <span key={`${where.beatId}-${where.line}`} className="rounded-full border border-line px-2 py-0.5" data-testid="rc3-review-location">
+          // #1091: not a link, so plain text, not a chip that looks pressable.
+          <span key={`${where.beatId}-${where.line}`} className="text-ink" data-testid="rc3-review-location">
             {label(where)} <span className="font-mono text-[10px] text-ink-subtle">{where.beatId}</span>
+            {i < shown.length - 1 && <span className="text-ink-subtle">,</span>}
           </span>
         )
       )}
@@ -179,6 +181,11 @@ export interface CheckCardActions {
   /** The toolbar's run action (spec D6). */
   onRunAgain?: () => void;
   runAgainDisabled?: boolean;
+  /**
+   * The run is approved or outdated: nothing on a check card can be acted on, so the card says only what and where
+   * (the outdated card above says what to do). Without it the "why" sentence would ask for an action no button offers.
+   */
+  closed?: boolean;
 }
 
 const ACTION_PRIMARY =
@@ -289,10 +296,12 @@ export function ReviewList({
             return (
               <Card key={`check-${item.code}`} severity={item.severity} testId={`rc3-review-check-${item.code}`}>
                 <h4 className="text-sm font-semibold text-ink">{t(checkTitleKey(item.code))}</h4>
-                <p className="text-xs leading-relaxed text-ink-muted" data-testid="rc3-review-check-why">
-                  {t(decided.whyKey)}
-                  {decided.afterOthers && <> {t("rc3_review_reason_after_others")}</>}
-                </p>
+                {!actions?.closed && (
+                  <p className="text-xs leading-relaxed text-ink-muted" data-testid="rc3-review-check-why">
+                    {t(decided.whyKey)}
+                    {decided.afterOthers && <> {t("rc3_review_reason_after_others")}</>}
+                  </p>
+                )}
                 <Locations locations={item.locations} unplaced={item.unplaced} onGoToBeat={goTo} />
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-mono text-[10px] text-ink-subtle">{interpolate(t("rc3_review_check_code"), { code: item.code })}</span>
