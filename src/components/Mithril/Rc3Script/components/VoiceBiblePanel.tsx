@@ -91,12 +91,15 @@ export function VoiceBiblePanel({
   approver,
   profiles: given,
   hidden,
+  runId = null,
 }: {
   projectId: string;
   seriesId: string | null;
   approver: { id: string; name: string } | null;
   profiles?: Rc3VoiceProfile[];
   hidden?: ReadonlySet<string>;
+  /** CD-103: the run shown; the seed then also drafts the speakers its script adds to the glossary. */
+  runId?: string | null;
 }) {
   const { t } = useLanguage();
   const [own, setOwn] = useState<Rc3VoiceProfile[]>([]);
@@ -135,7 +138,7 @@ export function VoiceBiblePanel({
             data-testid="voice-bible-seed"
             disabled={!approver || busy !== null}
             loading={busy === "seed"}
-            onClick={() => void run("seed", "seed", {})}
+            onClick={() => void run("seed", "seed", runId ? { runId } : {})}
           >
             {busy !== "seed" && <Sparkles aria-hidden />}
             {t("rc3_voice_bible_seed")}

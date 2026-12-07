@@ -7,7 +7,7 @@ import { step3RecordsBackendBody, step3RecordsBackendQuery } from './step3Record
  * script names (and take the answer against the same run). Without a run, both are exactly as before.
  */
 describe('CD-103: the run of the list and of an answer', () => {
-  it.fails('the list passes the page\'s run on as run_id', () => {
+  it('the list passes the page\'s run on as run_id', () => {
     expect(step3RecordsBackendQuery('', new URLSearchParams({ projectId: 'p1', runId: 'run_1', by: 'u2' }))?.toString()).toBe(
       'project_id=p1&run_id=run_1'
     );
@@ -17,7 +17,7 @@ describe('CD-103: the run of the list and of an answer', () => {
     expect(step3RecordsBackendQuery('', new URLSearchParams({ projectId: 'p1' }))?.toString()).toBe('project_id=p1');
   });
 
-  it.fails('an answer carries the page\'s run as run_id, and null without one', () => {
+  it('an answer carries the page\'s run as run_id, and nothing of a run without one', () => {
     const reply = { answer: 'new', ids: ['C_NEW_DREAM_BOY'] };
     const body = { projectId: 'p1', requestId: 'page_1', questionIds: ['C_NEW_DREAM_BOY'], reply, runId: 'run_1' };
     expect(step3RecordsBackendBody('answer', body)).toEqual({
@@ -27,7 +27,8 @@ describe('CD-103: the run of the list and of an answer', () => {
       reply: { answer: 'new', record_key: null, states: null, ids: ['C_NEW_DREAM_BOY'], name: null },
       run_id: 'run_1',
     });
-    expect(step3RecordsBackendBody('answer', { ...body, runId: undefined })).toMatchObject({ run_id: null });
+    expect(step3RecordsBackendBody('answer', { ...body, runId: undefined })).not.toHaveProperty('run_id');
+    expect(step3RecordsBackendBody('answer', { ...body, runId: '' })).not.toHaveProperty('run_id');
   });
 
   it('no other write takes a run', () => {

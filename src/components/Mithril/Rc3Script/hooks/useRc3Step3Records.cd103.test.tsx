@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 describe('CD-103: the API carries the run', () => {
-  it.fails('the list names the run', async () => {
+  it('the list names the run', async () => {
     const fetch = backend();
     await (listStep3Records as (projectId: string, runId?: string | null) => Promise<unknown>)('p1', 'run_1');
     expect(urls(fetch)).toEqual(['/api/rc3-step3-records?projectId=p1&runId=run_1']);
@@ -40,7 +40,7 @@ describe('CD-103: the API carries the run', () => {
     expect(urls(fetch)).toEqual(['/api/rc3-step3-records?projectId=p1']);
   });
 
-  it.fails('an answer names the run', async () => {
+  it('an answer names the run', async () => {
     const fetch = backend();
     const answer = answerStep3Question as (...args: unknown[]) => Promise<unknown>;
     await answer('p1', ['C_X'], { answer: 'new', ids: ['C_X'] }, 'page_request_1', 'run_1');
@@ -51,7 +51,7 @@ describe('CD-103: the API carries the run', () => {
 });
 
 describe('CD-103: the hook lists and answers against the page\'s run', () => {
-  it.fails('with a run: the list and the answer name it, and a new run is listed again', async () => {
+  it('with a run: the list and the answer name it, and a new run is listed again', async () => {
     const fetch = backend();
     const hook = useRc3Step3Records as (projectId: string | null, enabled: boolean, runId?: string | null) => ReturnType<typeof useRc3Step3Records>;
     const { result, rerender } = renderHook(({ run }) => hook('p1', true, run), { initialProps: { run: 'run_1' as string | null } });

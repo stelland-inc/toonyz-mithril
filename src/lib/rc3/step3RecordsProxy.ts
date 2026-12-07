@@ -43,6 +43,9 @@ const WRITES: Record<string, (b: Body) => Body> = {
         ids: reply.ids ?? null,
         name: reply.name ?? null,
       },
+      // CD-103: the page's run, whose script may name people the glossary does not; the server reads it, never a run.
+      // Without one, the body is as before.
+      ...(typeof b.runId === "string" && b.runId ? { run_id: b.runId } : {}),
     };
   },
 };
@@ -53,6 +56,8 @@ export function step3RecordsBackendQuery(action: string, params: URLSearchParams
   const query = new URLSearchParams({ project_id: params.get("projectId") || "" });
   if (action === "record") query.set("record_key", params.get("recordKey") || "");
   if (action === "cast") query.set("run_id", params.get("runId") || "");
+  // CD-103: the list asks about the people the page's run adds to the glossary; without a run, as before.
+  if (action === "" && params.get("runId")) query.set("run_id", params.get("runId") as string);
   return query;
 }
 

@@ -82,7 +82,15 @@ export const REASONS = {
   approve: 'Approved on the character page',
 } as const;
 
-export function useRc3Step3Records(projectId: string | null, enabled: boolean): UseRc3Step3Records {
+/**
+ * CD-103: `runId`, the run the page shows: its script's people the glossary does not list are asked about in the list's
+ * questions, and an answer is taken against the same run. A new run is listed again; without one, as before.
+ */
+export function useRc3Step3Records(
+  projectId: string | null,
+  enabled: boolean,
+  runId: string | null = null
+): UseRc3Step3Records {
   const [list, setList] = useState<Step3RecordList | null>(null);
   const [loading, setLoading] = useState(false);
   const [readFailure, setReadFailure] = useState<Step3Failure | null>(null);
@@ -93,12 +101,15 @@ export function useRc3Step3Records(projectId: string | null, enabled: boolean): 
   const project = enabled ? projectId : null;
   const current = useRef(project);
   current.current = project;
+  const run = enabled ? runId : null;
+  const currentRun = useRef(run);
+  currentRun.current = run;
 
   const reload = useCallback(async () => {
     if (!project) return;
     setLoading(true);
     try {
-      const read = await listStep3Records(project);
+      const read = await listStep3Records(project, currentRun.current);
       if (current.current !== project) return;
       setList(read);
       setReadFailure(null);
@@ -117,6 +128,14 @@ export function useRc3Step3Records(projectId: string | null, enabled: boolean): 
     setStarted(null);
     if (project) void reload();
   }, [project, reload]);
+
+  // CD-103: another run on the page: its questions are read again (the project's state above is kept).
+  const listedRun = useRef(run);
+  useEffect(() => {
+    if (listedRun.current === run) return;
+    listedRun.current = run;
+    if (project) void reload();
+  }, [run, project, reload]);
 
   // One action at a time, also for two calls in the same tick (a state value read in a closure would let both pass).
   const running = useRef(false);
@@ -161,7 +180,9 @@ export function useRc3Step3Records(projectId: string | null, enabled: boolean): 
   );
   const answer = useCallback(
     (questionId: string, reply: Step3Reply, questionIds: string[] = [questionId]) =>
-      counted(act(questionId, () => answerStep3Question(project as string, questionIds, reply))),
+      counted(
+        act(questionId, () => answerStep3Question(project as string, questionIds, reply, undefined, currentRun.current))
+      ),
     [act, counted, project]
   );
   // The start is counted as a decision is (what depends on the links is read again), though it decides nothing.

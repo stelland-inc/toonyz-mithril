@@ -5,10 +5,11 @@ import { step3RecordsBackendBody, step3RecordsBackendQuery } from './step3Record
 /** The Step 3 records proxy's reads (K-2), with S3-207's `cast`: only the backend's own field names are passed on. */
 
 describe('step3RecordsBackendQuery', () => {
-  it('the list and one record, as before', () => {
+  it('the list and one record, as before (CD-103: the list also passes the page\'s run on)', () => {
     expect(step3RecordsBackendQuery('', new URLSearchParams({ projectId: 'p1', recordKey: 'x', runId: 'r' }))?.toString()).toBe(
-      'project_id=p1'
+      'project_id=p1&run_id=r'
     );
+    expect(step3RecordsBackendQuery('', new URLSearchParams({ projectId: 'p1', recordKey: 'x' }))?.toString()).toBe('project_id=p1');
     expect(step3RecordsBackendQuery('record', new URLSearchParams({ projectId: 'p1', recordKey: 'chr_a' }))?.toString()).toBe(
       'project_id=p1&record_key=chr_a'
     );

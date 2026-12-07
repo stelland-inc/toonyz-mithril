@@ -42,7 +42,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('VoiceBiblePanel seed (CD-103)', () => {
-  it.fails('sends the page\'s run with the seed', async () => {
+  it('sends the page\'s run with the seed', async () => {
     show('run_1');
     fireEvent.click(screen.getByTestId('voice-bible-seed'));
     await waitFor(() => expect(mockCall).toHaveBeenCalledWith('seed', { projectId: 'p1', runId: 'run_1' }));
