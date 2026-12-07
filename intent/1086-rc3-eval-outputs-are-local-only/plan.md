@@ -67,8 +67,9 @@ Firestore in tests is `tests/rc4_ledger_firestore.py`, which supports `where ==`
    - If the object is served, stop. Steps 1–2 can still be built, but step 3 waits for the pictures-bucket move or the
      CloudFront rule, and #1076 S12 is told.
 2. **Q8, listing.** Call `list_prefixes("rc3-eval/")` from a Python shell after `_sandbox.prepare()`.
-   - `AccessDenied` means asking for `s3:ListBucket` on the `rc3-eval/` prefix for `mithril-sandbox`. Steps 1–2 don't
-     need it, because their tests use the fake.
+   - `AccessDenied` means asking for `s3:ListBucket` on the `rc3-eval/` prefix for `mithril-sandbox`. Steps 1–2 can
+     be built without it, because their tests use the fake, but nothing can be pushed until it is granted: S3
+     answers a missing key with `AccessDenied` when the caller can't list.
 
 ### 1. Store library (T1, T3, S2, S3)
 
@@ -241,7 +242,7 @@ Record the result in the PR description, and add the "Shared store" section to `
 | Risk | Mitigation |
 |---|---|
 | Client text served through CloudFront | Step 0.1 before any real upload; step 3 waits on it |
-| `ListBucket` missing | Step 0.2 early; only `list`, `--all-local` and R2 need it, and `resolve_run` by ID doesn't |
+| `ListBucket` missing | Step 0.2 early, and before step 3. Push needs it too: without it S3 answers a missing manifest with `AccessDenied`, so a first push can't be told from a refused one. `remote_manifest` turns that into a `StoreError` naming the permission |
 | A run on the new code before migration primes every case again | Steps 5 and 6 together; adoption by name keeps the project, so the cost is at most one priming run per case |
 | A teammate uses another `RC3_EVAL_USER_ID` | `find_project` matches the owner, so they would get new projects. The README names the one eval user, and `ensure_project` logs the owner it searched for when it creates a project |
 | The lease outlives a crashed run | `until` expires; `--steal-lease` for the impatient |

@@ -244,11 +244,20 @@ Settled on 2026-12-07, each on the recommended option:
 | Q6: two runs on one case | S5: a lease with an expiry on the project doc | nothing (N7 already catches a clash); a warning only; one project per run |
 | Q9: `.rc3_eval/notes/` and `optimizer/` | Out of scope; a follow-up issue if wanted | include optimizer runs; include notes too |
 
-Two checks remain before the first upload. Neither changes the design unless it fails:
+Results of the two pre-upload checks:
 
-- **Q7: Does the sandbox CloudFront distribution serve `rc3-eval/…`?** Upload a dummy object and request it through
-  the CDN domain. A 403 or 404 is the expected answer. If the object is served, everything here moves to
-  `PICTURES_BUCKET` when that bucket isn't served through CloudFront, and otherwise the distribution gets a rule that
-  refuses `rc3-eval/*`. Either fix also covers #1076 S12, which already puts held-out cases in this bucket.
-- **Q8: IAM.** The `mithril-sandbox` user needs `s3:ListBucket` on the `rc3-eval/` prefix for T1 and `list`. If it
-  lacks it, the permission is added (decided). An `index.json` or a Firestore run collection were the alternatives.
+- **Q7: CloudFront. Settled (checked and fixed 2026-12-07).** At first a probe under `rc3-eval/` came back 200
+  through the sandbox CDN domain with no credentials, while the direct S3 URL gave 403.
+  - The pictures bucket was no fallback: in the sandbox it is the same bucket as the videos bucket.
+  - The distribution reads the bucket through an origin access control. The bucket policy of
+    `toonyz-mithril-sandbox-media` now has an explicit Deny (`Sid` `DenyCdnRc3Eval`) of `s3:GetObject` on
+    `rc3-eval/*` for the `cloudfront.amazonaws.com` principal, with no `AWS:SourceArn` condition, so it covers every
+    distribution. `/rc3-eval/*` was invalidated.
+  - Re-check:
+    - a new probe and the earlier cached one both give 403 through the CDN;
+    - the direct S3 URL gives 403;
+    - the eval user still reads and deletes the key;
+    - other media in the bucket is still served (200).
+  - This also covers #1076 S12's held-out cases. If the bucket policy is ever rewritten, this statement must be kept.
+- **Q8: IAM. Settled (checked 2026-12-07).** `mithril-sandbox` can list `rc3-eval/`, and a missing key comes back
+  as `NoSuchKey`, so push can tell "not stored yet" from "refused".
