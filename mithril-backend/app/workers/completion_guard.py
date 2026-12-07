@@ -76,18 +76,17 @@ class OutputSavedWriteFailed(VideoJobError):
 
 async def write_with_retry(write: Callable[[], Awaitable[Any]], *, job_id: str, what: str) -> Any:
     """Await ``write()`` up to ``WRITE_ATTEMPTS`` times; the last failure is raised as it is."""
-    for attempt in range(1, WRITE_ATTEMPTS + 1):
+    for attempt in range(1, WRITE_ATTEMPTS):
         try:
             return await write()
         except Exception as exc:
-            if attempt == WRITE_ATTEMPTS:
-                raise
             delay = WRITE_RETRY_DELAYS[attempt - 1]
             logger.warning(
                 "[%s] writing %s failed (try %d/%d, %s: %s); trying again in %.1fs",
                 job_id, what, attempt, WRITE_ATTEMPTS, type(exc).__name__, exc, delay,
             )
             await _sleep(delay)
+    return await write()  # the last try: its failure is the caller's
 
 
 async def complete_job(

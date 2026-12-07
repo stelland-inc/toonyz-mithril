@@ -255,7 +255,7 @@ async def run_bg(mp, w):
     return await m.process_bg_generation("job-1", "worker-1")
 
 
-async def run_prop(mp, w):
+async def run_prop(mp, w, head_crop=(None, "disabled")):
     m = prop_design_sheet_generation
     _common(mp, m, w, _job(prop_id="prop-1", prop_name="C_A", prop_category="character", style_retry_count=0,
                            max_style_retries=2, style_attempt=0))
@@ -265,7 +265,7 @@ async def run_prop(mp, w):
     mp.setattr(m, "_stage_generate", _stage(w, JobStatus.GENERATING, returns=b"png", provider=True))
     mp.setattr(m, "_stage_upload", _stage(w, JobStatus.UPLOADING, returns=dict(IMAGE)))
     mp.setattr(m, "_stage_score", AsyncMock(return_value=StyleScore(0.87, True, "ok", "")))
-    mp.setattr(m, "_stage_head_crop", AsyncMock(return_value=(None, "disabled")))
+    mp.setattr(m, "_stage_head_crop", AsyncMock(return_value=head_crop))
     return await m.process_prop_design_sheet_generation("job-1", "worker-1")
 
 
@@ -322,12 +322,12 @@ BUBBLES = [{"id": "b1", "owner_panel_index": 0, "text": "hi", "kind": "speech", 
            {"id": "b2", "owner_panel_index": 1, "text": "yo", "kind": "speech", "image_ref": "https://cdn/b2.png"}]
 
 
-async def run_bubble_detect(mp, w):
+async def run_bubble_detect(mp, w, bubbles=BUBBLES):
     m = webtoon_bubble_detect_generation
     _common(mp, m, w, _job(page_index=4))
     mp.setattr(m, "_stage_prepare", _stage(w, JobStatus.PREPARING, returns=b"page"))
     mp.setattr(m, "_stage_generate", _stage(w, JobStatus.GENERATING, returns=[{"box_2d": [0, 0, 1, 1]}], provider=True))
-    mp.setattr(m, "_stage_upload", _stage(w, JobStatus.UPLOADING, returns=[dict(b) for b in BUBBLES]))
+    mp.setattr(m, "_stage_upload", _stage(w, JobStatus.UPLOADING, returns=[dict(b) for b in bubbles]))
     return await m.process_webtoon_bubble_detect("job-1", api_key="key", worker_id="worker-1")
 
 
@@ -496,6 +496,9 @@ SITES = {
                  "reframed_image_ref": "projects/p1/webtoon/reframe/page_2/panel_5_job-1.png"}),
 }
 WITH_RECORD = [name for name, site in SITES.items() if site[2]]
+# The record each handler names when its write after the job's completed write never lands.
+RECORD_NAMES = {"image": "image frame f1", "bg": "background bg1 angle front", "prop": "prop prop-1",
+                "video": "clip 2-3", "id_converter_batch": "the ID converter step"}
 
 
 # --- the success path is the base's ----------------------------------------------------------------------------------
@@ -593,7 +596,8 @@ async def test_a_record_write_that_never_lands_keeps_the_job_completed_and_marke
     assert doc["status"] == "completed"
     assert doc["post_completion_error_code"] == RECORD_WRITE_FAILED
     assert "was made and saved" in doc["post_completion_error_message"]
-    assert doc["record_write_failed"]
+    assert doc["record_write_failed"] == RECORD_NAMES[name]
+    assert f"saving {RECORD_NAMES[name]} failed" in doc["post_completion_error_message"]
     assert "error_code" not in doc  # the completed job is not shown as failed
     assert not any(_key(*c) == "update_job_status:failed" for c in world.calls)
     assert world.dlq == [] and world.provider == SITES_PROVIDER_CALLS[name]
@@ -693,3 +697,21 @@ async def test_handle_error_before_completion_is_unchanged(monkeypatch, world, n
     assert world.job_doc["status"] == "pending" and world.job_doc["error_retryable"] is True
     assert "saved_output" not in world.job_doc and "post_completion_error_code" not in world.job_doc
     world.kiq.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_a_bubble_whose_crop_failed_to_upload_is_left_out_of_the_saved_output(monkeypatch, world):
+    world.fail_always("update_webtoon_bubble_detect_job:completed")
+    lost = {"id": "b3", "owner_panel_index": 0, "text": "", "kind": "speech", "image_ref": ""}
+    await run_bubble_detect(monkeypatch, world, bubbles=[*BUBBLES, lost])
+    assert world.job_doc["saved_output"] == {"bubble_crop_urls": ["https://cdn/b1.png", "https://cdn/b2.png"]}
+
+
+@pytest.mark.asyncio
+async def test_a_prop_sheet_s_headless_copy_is_part_of_its_saved_output(monkeypatch, world):
+    world.fail_always("update_job_status:completed")
+    monkeypatch.setattr(prop_design_sheet_generation, "_upload_head_crop",
+                        AsyncMock(return_value="https://cdn/out-headless.png"))
+    result = await run_prop(monkeypatch, world, head_crop=(b"edited", "ok"))
+    assert result["error_code"] == JOB_WRITE_FAILED
+    assert world.job_doc["saved_output"] == {**IMAGE, "headless_image_url": "https://cdn/out-headless.png"}

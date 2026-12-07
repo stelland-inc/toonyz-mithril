@@ -269,3 +269,24 @@ async def test_a_mark_that_cannot_be_written_is_tried_three_times_and_never_rais
     result = await guard.settle_after_terminal(queue, "job-1", VideoJobError.internal("late"), machine)
     assert queue.update_job.await_count == 3 and sleeps == [0.5, 1.5]
     assert result["status"] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_each_failed_try_and_a_late_error_are_logged(monkeypatch, caplog):
+    """The retry and the post-completion error are visible in the worker log, naming the job and what was written."""
+    sleeps: list = []
+    guard = _guard(monkeypatch, sleeps)
+    caplog.set_level("WARNING", logger=guard.__name__)
+    queue = AsyncMock()
+    queue.update_job.side_effect = RuntimeError("down")
+    machine = _uploading()
+    machine.transition_to(JobStatus.COMPLETED)
+    await guard.settle_after_terminal(queue, "job-9", VideoJobError.internal("late"), machine)
+    records = [(r.levelname, r.getMessage()) for r in caplog.records]
+    assert records[0] == ("ERROR", "[job-9] error after the job was completed (kept completed, no retry): "
+                                   "internal_error - late")
+    assert records[1] == ("WARNING", "[job-9] writing the post-completion mark failed (try 1/3, RuntimeError: down); "
+                                     "trying again in 0.5s")
+    assert records[2][1].startswith("[job-9] writing the post-completion mark failed (try 2/3")
+    assert records[3] == ("ERROR", "[job-9] the post-completion mark could not be written either")
+    assert len(records) == 4
