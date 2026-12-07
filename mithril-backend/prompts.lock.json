@@ -243,6 +243,18 @@
     "hash": "d753a9a00ce5",
     "version": "v1"
   },
+  "rc3_opt_conflict": {
+    "hash": "70db0f874e65",
+    "version": "v1"
+  },
+  "rc3_opt_merge": {
+    "hash": "4db5e91f9a8c",
+    "version": "v1"
+  },
+  "rc3_opt_reflect": {
+    "hash": "62f973931f7c",
+    "version": "v1"
+  },
   "rc3_people_check": {
     "hash": "69488666b28c",
     "version": "v2"

@@ -99,6 +99,9 @@ from app.prompts.rc3_place_read import ACTIVE_RC3_PEOPLE_CHECK_PROMPT, ACTIVE_RC
 from app.prompts.rc3_eval_answer import ACTIVE_RC3_EVAL_ANSWER_PROMPT
 from app.prompts.rc3_correction_label import ACTIVE_RC3_CORRECTION_LABEL_PROMPT
 from app.prompts.rc3_rule_draft import ACTIVE_RC3_RULE_DRAFT_PROMPT
+from app.prompts.rc3_opt_conflict import ACTIVE_RC3_OPT_CONFLICT_PROMPT
+from app.prompts.rc3_opt_merge import ACTIVE_RC3_OPT_MERGE_PROMPT
+from app.prompts.rc3_opt_reflect import ACTIVE_RC3_OPT_REFLECT_PROMPT
 from app.prompts.rc3_eval_case_draft import ACTIVE_RC3_EVAL_CASE_DRAFT_PROMPT
 from app.prompts.rc3_eval_grade import ACTIVE_RC3_EVAL_GRADE_PROMPT
 from app.prompts.rc3_sheet_card import ACTIVE_RC3_SHEET_CARD_PROMPT
@@ -229,6 +232,10 @@ ALL_PROMPT_TEMPLATES: list[PromptTemplate] = [
     ACTIVE_RC3_RULE_DRAFT_PROMPT,
     ACTIVE_RC3_EVAL_CASE_DRAFT_PROMPT,
     ACTIVE_RC3_EVAL_GRADE_PROMPT,
+    # #1079 T1: the offline optimizer's reflector, merge and conflict check (scripts/rc3_optimizer).
+    ACTIVE_RC3_OPT_REFLECT_PROMPT,
+    ACTIVE_RC3_OPT_MERGE_PROMPT,
+    ACTIVE_RC3_OPT_CONFLICT_PROMPT,
 ]
 
 _ids = [t.id for t in ALL_PROMPT_TEMPLATES]
