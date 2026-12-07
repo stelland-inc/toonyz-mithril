@@ -313,9 +313,7 @@ async def _step3_held(project_id: str, script: Any) -> dict[str, list[str]] | No
         return {}
     try:
         built = await package.build_for_episode(_step3_store(), f"projects/{project_id}", script=script, paragraphs=[])
-    except package.PackageError as err:
-        if err.code in (package.OFF, package.NOT_OPTED_IN):
-            return {}
+    except package.PackageError as err:  # OFF and NOT_OPTED_IN cannot come after the check above
         logger.warning("[RC3-VOICES] no script voice drafted in %s: the Step 3 package was refused (%s)", project_id,
                        err.code)
         return None
@@ -355,7 +353,13 @@ def _script_resolution(speaker: str, name: str, glossary: Any, profiles: list[di
     others = held.get(speaker) or []
     if others:
         serving = [p for p in candidates if set(p.get("variantIds") or []) & set(others)]
-        return ("join", serving[0]) if len(serving) == 1 else ("missing", None)
+        if len(serving) == 1:
+            return "join", serving[0]
+        # a record of the glossary's people with no single profile; or several profiles for one record
+        if serving or script_characters.glossary_ids(glossary) & set(others):
+            return "missing", None
+        # a record only the script's IDs stand for (the owner made it, then said another ID is the same person): the
+        # first of them is resolved by its name or drafted, and the next joins it by the record
     needle = voice_bible._norm(name)
     if not needle:
         return "draft", None
@@ -394,7 +398,8 @@ async def _script_drafts(
     for speaker in speakers:
         entity = script_characters.voice_entity(run.get("storyPack"), speaker)
         how, profile = _script_resolution(speaker, entity["name"], glossary, profiles, held)
-        if how == "join" and profile is not None:
+        if how == "join":
+            assert profile is not None
             try:  # as a found profile's use is noted (``ensure_profile``); not noted: the speaker stays missing
                 await runs.note_voice_profile_use(
                     project_id, profile["docId"], voice_bible.usage_union(profile, speaker, None, project_id))
@@ -402,7 +407,7 @@ async def _script_drafts(
                 logger.warning("[RC3-VOICES] could not add %s to %s", speaker, profile.get("characterKey"),
                                exc_info=True)
                 continue
-            profile["variantIds"] = [*(profile.get("variantIds") or []), speaker]
+            profile["variantIds"] = [*(profile.get("variantIds") or []), speaker]  # the next speaker finds it joined
             joined.append(profile.get("characterKey"))
         elif how == "draft":
             draft, is_new = await ensure_profile(

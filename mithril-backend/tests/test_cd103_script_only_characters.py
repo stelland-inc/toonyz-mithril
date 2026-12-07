@@ -935,7 +935,7 @@ async def test_privacy_the_seed_log_names_no_user(voices, caplog):
     with caplog.at_level("INFO"):
         await seed(RUN_ID)
     lines = [r.getMessage() for r in caplog.records if "[RC3-VOICES] seeded" in r.getMessage()]
-    assert lines and all(USER.uid not in line for line in lines)
+    assert lines == ["[RC3-VOICES] seeded 4 profiles in p1"] and all(USER.uid not in line for line in lines)
 
 
 def test_low2_accepted_a_resent_answer_about_a_script_person_is_refused_not_repeated(decides, monkeypatch):
@@ -961,3 +961,139 @@ async def test_m1_a_join_that_cannot_be_noted_leaves_the_speaker_missing_and_dra
     assert voices.profiles == before
     [record] = [r for r in caplog.records if "could not add" in r.getMessage()]
     assert record.getMessage() == f"[RC3-VOICES] could not add C_DREAM_BOY to name:{BOY}" and record.exc_info
+
+
+# --- fix pass, mutation remediation (targeted campaigns on 96df230e9) ----------------------------------------------
+
+
+def resolution(speaker="C_X", name="", glossary=(), profiles=(), held=None):
+    return rc3_voices._script_resolution(speaker, name, list(glossary), [copy.deepcopy(p) for p in profiles],
+                                         held or {})
+
+
+def voice(key, variants=(), names=(), display=""):
+    return {"characterKey": key, "docId": voice_bible.doc_id(key), "displayName": display, "names": list(names),
+            "variantIds": list(variants)}
+
+
+def test_m1_how_a_script_speaker_is_resolved():
+    boy = voice(f"name:{BOY}", [BOY], [BOY_NAME], BOY_NAME)
+    mina = voice("name:미나", ["C_MINA"], ["미나"], "미나")
+    stage = voice("name:미나#age:young_child", ["C_MINA_KID"], ["미나"], "미나")
+    assert resolution(BOY, BOY_NAME, profiles=[boy]) == ("own", boy)  # by its own ID
+    assert resolution(BOY, "", profiles=[voice(f"name:{BOY}")])[0] == "own"  # by its key
+    assert resolution("C_K", "", profiles=[mina], held={"C_K": ["C_MINA"]}) == ("join", mina)
+    assert resolution("C_K", "", profiles=[mina, voice("name:x", ["C_MINA"])], held={"C_K": ["C_MINA"]}) == ("missing", None)
+    assert resolution("C_K", "", glossary=MINA, profiles=[], held={"C_K": ["C_MINA"]}) == ("missing", None)
+    assert resolution("C_K", "", profiles=[stage], held={"C_K": ["C_MINA_KID"]}) == ("draft", None)  # a stage answers its key only
+    assert resolution("C_K", "", profiles=[], held={"C_K": ["C_Q"]}) == ("draft", None)  # only script IDs: by its name
+    assert resolution("C_K", BOY_NAME, profiles=[boy], held={"C_K": ["C_Q"]}) == ("join", boy)
+    assert resolution("C_K", "") == ("draft", None)
+    assert resolution("C_K", "미나", profiles=[voice("name:a", display="미나")]) == ("join", voice("name:a", display="미나"))
+    assert resolution("C_K", "미나", profiles=[voice("name:a", names=["미나"])])[0] == "join"
+    assert resolution("C_K", "미나", profiles=[stage]) == ("draft", None)
+    assert resolution("C_K", " 미 나 ", profiles=[mina, voice("name:b", names=["미나"])]) == ("missing", None)
+    assert resolution("C_K", "미나", glossary=MINA) == ("missing", None)
+    assert resolution("C_K", "다른 사람", glossary=MINA, profiles=[mina]) == ("draft", None)
+
+
+def test_m1_two_script_ids_of_one_record_get_one_voice(voices, monkeypatch):
+    """The boy answered new, then ``C_DREAM_BOY`` answered as him: one draft, and the second ID joins it."""
+    step3_on(monkeypatch)
+    from tests import test_rc3_step3_store_links as links
+
+    _, store = links.a_store()
+    whole = resolver.entries([], [{"id": BOY, "type": "CHARACTER", "name": BOY_NAME},
+                                  {"id": "C_DREAM_BOY", "type": "CHARACTER", "name": "그 아이"}])
+    body = {"requestId": "answer_two_1", "kind": "answer", "reason": "the test's", "run": whole, "questionIds": [BOY],
+            "reply": {"answer": "new"}}
+    assert run(store.submit_links(body, root="projects/p1", by=links.OWNER, session_ref=links.REF)).outcome == store_module.WRITTEN
+    [key] = list(run(store.read_for_package("projects/p1")).links)
+    body = {**body, "requestId": "answer_two_2", "questionIds": ["C_DREAM_BOY"],
+            "reply": {"answer": "same", "recordKey": key, "states": {"C_DREAM_BOY": None}}}
+    assert run(store.submit_links(body, root="projects/p1", by=links.OWNER, session_ref=links.REF)).outcome == store_module.WRITTEN
+    monkeypatch.setattr(rc3_voices, "_step3_store", lambda: store)
+    wire(monkeypatch, voices, glossary=[], masters=[])
+    both = script_with(BOY, BOY_NAME)
+    both["script"]["scenes"][0]["beats"].append(
+        {"beat_id": "B4", "kind": "dialogue", "actor_refs": ["C_DREAM_BOY"], "source_refs": ["P0001"], "text": "..."})
+    both["storyPack"]["entities"].append({"entity_id": "C_DREAM_BOY", "display_name": "그 아이", "facts": "",
+                                          "source_refs": ["P0001"]})
+    voices.runs[RUN_ID] = both
+    out = run(seed(RUN_ID))
+    assert out["created"] == [f"name:{BOY}"] and out["existing"] == 1
+    assert voices.by_key(f"name:{BOY}")["variantIds"] == [BOY, "C_DREAM_BOY"] and len(voices.profiles) == 1
+
+
+@pytest.mark.asyncio
+async def test_m1_a_package_that_is_refused_drafts_nothing_and_says_why(voices, monkeypatch, caplog):
+    step3_on(monkeypatch)
+    from tests import test_rc3_step3_store_links as links
+
+    _, store = links.a_store()
+    monkeypatch.setattr(rc3_voices, "_step3_store", lambda: store)
+    bad = copy.deepcopy(RUN_DOC)
+    bad["script"]["scenes"][0]["source_refs"] = ["not a paragraph"]
+    with caplog.at_level("WARNING"):
+        assert await rc3_voices.draft_script_voices("p1", bad, [BOY]) == []
+    assert voices.profiles == {}
+    assert [r.getMessage() for r in caplog.records if "package was refused" in r.getMessage()] == [
+        "[RC3-VOICES] no script voice drafted in p1: the Step 3 package was refused (SCRIPT)"]
+
+
+@pytest.mark.asyncio
+async def test_m1_a_series_scope_has_no_records_so_the_speaker_is_drafted(voices, monkeypatch):
+    step3_on(monkeypatch)
+    from app.core import rc3_step3_scope as scope
+    from tests import test_rc3_step3_store_links as links
+
+    _, store = links.a_store({scope.project_root("p1"): {"seriesId": "series1"}})
+    monkeypatch.setattr(rc3_voices, "_step3_store", lambda: store)
+    assert await rc3_voices.draft_script_voices("p1", RUN_DOC, [BOY]) == [f"name:{BOY}"]
+
+
+@pytest.mark.asyncio
+async def test_m1_a_refusal_that_is_not_a_scope_drafts_nothing(voices, monkeypatch, caplog):
+    step3_on(monkeypatch)
+
+    class Refusing:
+        async def read_for_package(self, root):
+            err = ValueError("HISTORY: a record that does not hold")
+            err.code = "HISTORY"
+            raise err
+
+    monkeypatch.setattr(rc3_voices, "_step3_store", lambda: Refusing())
+    with caplog.at_level("WARNING"):
+        assert await rc3_voices.draft_script_voices("p1", RUN_DOC, [BOY]) == []
+    [record] = [r for r in caplog.records if "refused the read" in r.getMessage()]
+    assert record.getMessage() == "[RC3-VOICES] no script voice drafted in p1: Step 3 refused the read" and record.exc_info
+    assert voices.profiles == {}
+
+
+def test_m1_the_store_for_the_package_is_made_on_the_servers_client(monkeypatch):
+    from app.services import firestore
+
+    client = object()
+    monkeypatch.setattr(firestore, "get_db", lambda: client)
+    made = rc3_voices._step3_store()
+    assert isinstance(made, store_module.Rc3Step3Store) and made._client is client
+
+
+@pytest.mark.asyncio
+async def test_a_run_whose_script_adds_no_speaker_counts_the_glossary_only_and_reads_no_step3(voices, monkeypatch):
+    step3_on(monkeypatch)
+    monkeypatch.setattr(rc3_voices, "_step3_store", lambda: (_ for _ in ()).throw(AssertionError("no Step 3 read")))
+    voices.runs[RUN_ID] = script_with("C_HAYUN", "하윤")
+    assert await seed(RUN_ID) == {"created": ["name:하윤", "name:미라", "name:도겸"], "existing": 0, "characters": 3}
+
+
+@pytest.mark.asyncio
+async def test_a_join_returns_the_joined_profiles_key(voices):
+    await seed(RUN_ID)
+    voices.runs["run_2"] = script_with("C_DREAM_BOY", BOY_NAME)
+    assert await rc3_voices.draft_script_voices("p1", voices.runs["run_2"], ["C_DREAM_BOY"]) == [f"name:{BOY}"]
+
+
+def test_low7_a_speaker_with_no_profile_has_no_name_at_the_gate():
+    [blocked] = identity.gate({"P1": None}, {})
+    assert blocked["name"] is None and blocked["status"] == identity.MISSING
