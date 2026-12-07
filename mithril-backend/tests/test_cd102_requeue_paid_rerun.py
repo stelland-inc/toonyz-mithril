@@ -677,6 +677,8 @@ CASES = [
     ("panel_splitter", "cancel read", "cancel_read:None", 1, "read"),
     ("panel_splitter", "uploading status", "update_job_status:uploading", 1, "skip"),
     ("panel_splitter", "page address", "update_job:None", 1, "skip"),
+    ("panel_splitter", "progress", "update_job_status:uploading", 2, "skip"),
+    ("panel_splitter", "panel progress", "update_job_status:uploading", 3, "skip"),
     ("panel_splitter", "panel upload (left out, as before)", "upload_image:None", 1, "skip"),
     ("panel_splitter", "a panel's encoding (a bug)", "bug:None", 1, "fail", _bug("fit_for_webp")),
     ("bubble_detect", "credit booking", "record_credit:None", 1, "once"),
@@ -688,6 +690,7 @@ CASES = [
     ("bubble_detect", "page size (a bug)", "bug:None", 1, "fail", _bug("_page_dimensions")),
     ("reframe", "credit booking", "record_credit:None", 1, "once"),
     ("reframe", "progress", "update_job:None", 1, "skip"),
+    ("reframe", "later progress", "update_job:None", 2, "skip"),
     ("reframe", "cancel read", "cancel_read:None", 1, "read"),
     ("reframe", "uploading status", "update_job_status:uploading", 1, "skip"),
     ("reframe", "upload", "upload_image:None", 1, "fail"),
@@ -1138,8 +1141,9 @@ async def test_a_bug_after_the_upload_keeps_the_saved_address(monkeypatch, make_
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("name,fields,method", [("bg", {"bg_id": None}, "update_angle_status"),
-                                                ("image", {"frame_id": None}, "update_frame_status"),
+# (bg is not here: its prepare stage rejects a job without bg_id or angle before the paid call, so a bg run with a paid
+# output always has its angle.)
+@pytest.mark.parametrize("name,fields,method", [("image", {"frame_id": None}, "update_frame_status"),
                                                 ("prop", {"prop_id": None}, "update_prop_design_sheet")])
 async def test_a_job_without_a_record_fails_without_writing_one(monkeypatch, make_world, name, fields, method,
                                                                  caplog):
@@ -1188,7 +1192,8 @@ def _log_line(case) -> str | None:
     name, step, key, _nth, outcome = case[:5]
     job = "job1" if name.startswith("id_converter") else "job-1"
     if outcome == "skip" and not key.startswith("upload"):
-        what = {"poll progress": "progress", "last progress": "progress"}.get(step, step)
+        what = {"poll progress": "progress", "last progress": "progress", "panel progress": "progress",
+                "later progress": "progress"}.get(step, step)
         return f"[{job}] the {what} could not be written after the paid output; left out, going on"
     if outcome == "once":
         return f"{job} - Failed to record credit"
@@ -1225,7 +1230,7 @@ async def test_each_step_after_the_paid_output_names_itself_in_the_log(monkeypat
     name, _step, key = case[:3]
     start = await _probe_start(monkeypatch, make_world, case)
     w = make_world()
-    w.plan[key] = (start, -1)
+    w.plan[key] = (start, 3)  # only this step fails (every try), so the line can only be its own
     caplog.set_level(logging.INFO)
     await _run(monkeypatch, w, name)
     assert _log_line(case) in caplog.text
