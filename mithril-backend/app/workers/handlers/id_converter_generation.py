@@ -29,6 +29,7 @@ from app.workers.completion_guard import (
     clear_paid_output,
     complete_job,
     mark_paid_output,
+    requeue_or_fail,
     resumable_failure,
     settle_error,
     upload_with_retry,
@@ -1514,6 +1515,16 @@ async def process_batch_conversion(
                 job_id, tag_report={"mode": REPAIR_MODE, **span_tagging.summarize(repair_reports)}
             )
 
+        if not use_s3 and start_index == total_chunks:
+            # CD-102 fix pass (CDR Medium-3): an inline resume that had no chunk left to convert: the last chunk's
+            # project write may never have landed (its job write did), so the project's chunks are written again
+            # from the job's, which hold every chunk's text. A fresh run never gets here (start_index is 0).
+            await write_with_retry(lambda: id_converter_service.update_chunks(
+                project_id=job.project_id,
+                chunks=chunks_data,
+                batch_job_id=job_id,
+            ), job_id=job_id, what="the project's chunks")
+
         # Mark complete (S-1: COMPLETED in memory only once the write lands; the converted text is saved above)
         output = {"completed_chunks": total_chunks, "saved_on": ID_CONVERTER_DOCUMENT}
         # The step as on success: if the job's write never lands, the step still moves on to the saved text (S1R-M-2).
@@ -1786,17 +1797,24 @@ async def _handle_batch_error(
 
         # Update job for retry - keep completed_chunks so we can resume
         state_machine.transition_to(JobStatus.FAILED)
-        await job_queue_service.update_job(
-            job.id,
-            status=JobStatus.PENDING.value,
-            retry_count=retry_state.retry_count,
-            error_code=error.code.value,
-            error_message=error.message,
-            error_retryable=True,
-        )
 
-        # Queue retry task with delay and API key
-        await retry_failed_id_converter_job.kiq(job.id, delay, custom_api_key)
+        async def requeue() -> None:
+            await job_queue_service.update_job(
+                job.id,
+                status=JobStatus.PENDING.value,
+                retry_count=retry_state.retry_count,
+                error_code=error.code.value,
+                error_message=error.message,
+                error_retryable=True,
+            )
+            # Queue retry task with delay and API key
+            await retry_failed_id_converter_job.kiq(job.id, delay, custom_api_key)
+
+        # CD-102 fix pass (CDR Medium-2): a resume after a chunk save that never landed (R-2) gets the bounded retry
+        # and, if it never lands, fails the job with its saved chunks; any other requeue is one call, as before.
+        failed = await requeue_or_fail(job_queue_service, job, error, state_machine, requeue)
+        if failed is not None:
+            return failed
 
         return {
             "job_id": job.id,

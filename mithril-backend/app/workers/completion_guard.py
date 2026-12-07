@@ -69,6 +69,11 @@ WRITE_RETRY_DELAYS: tuple[float, ...] = (0.5, 1.5)
 _sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep
 
 JOB_STATUS = "the job's completed status"
+# CD-102 fix pass (CDR Low-4): what a failed job keeps of its paid output (its saved_output and the S1_SAVED_OUTPUT
+# line). Addresses, ids and counts are kept whole; a list keeps its first SAVED_LIST_CAP items and its count; an output
+# still over SAVED_CHARS_CAP characters keeps only its scalars and the count of each list, far under Firestore's 1 MiB.
+SAVED_LIST_CAP = 50
+SAVED_CHARS_CAP = 100_000
 SAVED_OUTPUT_MARKER = "S1_SAVED_OUTPUT"
 
 # The words a page shows. No address, no exception text: those are in the *_detail fields and ``saved_output``.
@@ -79,6 +84,22 @@ LATE_MESSAGE = "The result was saved, but a step after it did not finish. The re
 PAID_MESSAGE = "The result was made, but a step after it did not finish. It has not been made again."
 
 Write = Callable[[], Awaitable[Any]]
+
+
+def _capped(output: dict[str, Any]) -> dict[str, Any]:
+    """The output a failed job keeps: long lists cut to ``SAVED_LIST_CAP`` items with their count, and an output still
+    over ``SAVED_CHARS_CAP`` characters reduced to its scalars and the count of each list or map."""
+    capped: dict[str, Any] = {}
+    for key, value in output.items():
+        if isinstance(value, (list, tuple)) and len(value) > SAVED_LIST_CAP:
+            capped[key] = list(value[:SAVED_LIST_CAP])
+            capped[f"{key}_count"] = len(value)
+        else:
+            capped[key] = value
+    if len(json.dumps(capped, ensure_ascii=False, default=str)) <= SAVED_CHARS_CAP:
+        return capped
+    return {key: f"{len(value)} item(s), not kept: too large" if isinstance(value, (list, tuple, dict)) else value
+            for key, value in capped.items()}
 
 
 def _describe(output: dict[str, Any]) -> str:
@@ -295,13 +316,16 @@ async def settle_error(
     state_machine: JobStateMachine,
     *,
     record_failed: Callable[..., Awaitable[Any]] | None = None,
+    record_fields: dict[str, str] | None = None,
 ) -> dict | None:
     """The first step of a handler's ``_handle_error``; never raises.
 
     A terminal job gets a post-completion mark; a job whose COMPLETED write never landed is failed with its saved
     output (``_fail_with_saved_output``); a run with a paid output is failed, not retried (CD-102,
-    ``_fail_with_paid_output``; ``record_failed`` is the record's failed form, called with ``error=``), unless the
-    error is a tagged provider failure; any other error returns ``None`` and ``_handle_error`` goes on as before.
+    ``_fail_with_paid_output``; ``record_failed`` is the record's failed form, called with ``error=`` and, mapped by
+    ``record_fields`` (the output's key -> the record's field), the saved address with ``jobId``), unless the error
+    is a tagged provider failure or a resumable one with retries left; any other error returns ``None`` and
+    ``_handle_error`` goes on as before.
     """
     saved = isinstance(error, OutputSavedWriteFailed)
     if state_machine.is_terminal:
@@ -310,7 +334,29 @@ async def settle_error(
         return await _fail_with_saved_output(job_queue_service, job, error, state_machine)
     paid = _paid.get(state_machine)
     if paid is not None and not getattr(error, "provider_failure", False) and not _may_resume(job, error):
-        return await _fail_with_paid_output(job_queue_service, job, error, state_machine, paid, record_failed)
+        return await _fail_with_paid_output(job_queue_service, job, error, state_machine, paid, record_failed,
+                                            record_fields)
+    return None
+
+
+async def requeue_or_fail(
+    job_queue_service: Any, job: Any, error: VideoJobError, state_machine: JobStateMachine, requeue: Write,
+) -> dict | None:
+    """CD-102 fix pass (CDR Medium-2): ``_handle_error``'s requeue (PENDING write, then the queued retry).
+
+    Without a paid output: one call, its failure raised, as before. With one (a resumable failure, R-2): the bounded
+    retry; if the requeue never lands, the job fails with its saved output (``_fail_with_paid_output``), never raises.
+    ``None`` when the requeue landed.
+    """
+    paid = _paid.get(state_machine)
+    if paid is None:
+        await requeue()
+        return None
+    try:
+        await write_with_retry(requeue, job_id=job.id, what="the requeue")
+    except Exception:
+        logger.exception("[%s] the requeue could not be written; the job fails with its saved output", job.id)
+        return await _fail_with_paid_output(job_queue_service, job, error, state_machine, paid, None, None)
     return None
 
 
@@ -380,10 +426,13 @@ async def _fail_with_paid_output(
     state_machine: JobStateMachine,
     output: dict[str, Any],
     record_failed: Callable[..., Awaitable[Any]] | None,
+    record_fields: dict[str, str] | None,
 ) -> dict:
     """CD-102: an error after the run's paid output: FAILED, not retryable, with it (``fail_after_paid``), a DLQ entry,
-    the record's failed form. A verdict that is never retried (``style_drift``, ...) keeps its own words."""
+    the record's failed form with the saved address (as S-1's). A verdict that is never retried (``style_drift``,
+    ...) keeps its own words."""
     message = PAID_MESSAGE if error.retryable else error.message
+    output = _capped(output)
     result = await fail_after_paid(job_queue_service, job.id, error, output=output, state_machine=state_machine,
                                    message=message)
     code, detail = result["error_code"], _paid_detail(error, output)
@@ -394,7 +443,11 @@ async def _fail_with_paid_output(
         job_id=job.id, what="the DLQ entry",
     )
     if record_failed is not None:
-        await _try_write(lambda: record_failed(error=message), job_id=job.id, what="the record's failed status")
+        address = {field: output[key] for key, field in (record_fields or {}).items() if output.get(key)}
+        if address:
+            address["jobId"] = job.id
+        await _try_write(lambda: record_failed(error=message, **address), job_id=job.id,
+                         what="the record's failed status")
     return {**result, "moved_to_dlq": moved}
 
 
@@ -424,6 +477,7 @@ async def fail_after_paid(
     else:
         code = (error if isinstance(error, VideoJobError) else classify_exception(error)).code.value
         message = message or PAID_MESSAGE
+        output = _capped(output) if output else output
         detail = _paid_detail(error, output)
     if output:
         _log_saved_output(job_id, output)

@@ -666,8 +666,7 @@ CASES = [
     *[("panel_colorizer", *step) for step in IMAGE_STEPS],
     *[("storyboard_editor", *step) for step in IMAGE_STEPS],
     *[("prop", *step) for step in IMAGE_STEPS],
-    ("prop", "style score", "score:None", 1, "fail"),
-    ("video", "submitted status", "update_job_status:submitted", 1, "skip"),
+    ("video", "submitted status", "update_job_status:submitted", 1, "fail"),
     ("video", "cancel read after the submit", "cancel_read:None", 1, "read"),
     ("video", "cancel read in the poll", "cancel_read:None", 2, "read"),
     ("video", "polling status", "update_job_status:polling", 1, "skip"),
@@ -676,7 +675,7 @@ CASES = [
     ("video", "download", "download_video:None", 1, "fail"),
     ("video", "upload", "upload_video:None", 1, "fail"),
     ("video", "filename (a bug)", "bug:None", 1, "fail", _bug("generate_video_filename")),
-    ("video_inpaint", "submitted status", "update_job_status:submitted", 1, "skip"),
+    ("video_inpaint", "submitted status", "update_job_status:submitted", 1, "fail"),
     ("video_inpaint", "cancel read after the submit", "cancel_read:None", 1, "read"),
     ("video_inpaint", "cancel read in the poll", "cancel_read:None", 2, "read"),
     ("video_inpaint", "polling status", "update_job_status:polling", 1, "skip"),
@@ -686,7 +685,7 @@ CASES = [
     ("video_inpaint", "upload", "upload_video:None", 1, "fail"),
     ("panel_splitter", "cancel read", "cancel_read:None", 1, "read"),
     ("panel_splitter", "uploading status", "update_job_status:uploading", 1, "skip"),
-    ("panel_splitter", "page address", "update_job:None", 1, "skip"),
+    ("panel_splitter", "page address", "update_job:None", 1, "fail"),
     ("panel_splitter", "progress", "update_job_status:uploading", 2, "skip"),
     ("panel_splitter", "panel progress", "update_job_status:uploading", 3, "skip"),
     ("panel_splitter", "panel upload (left out, as before)", "upload_image:None", 1, "skip"),
@@ -851,14 +850,18 @@ async def test_an_inpaint_whose_upload_never_lands_keeps_the_provider_output(mon
 
 
 @pytest.mark.asyncio
-async def test_a_prop_whose_scorer_fails_keeps_the_saved_sheet(monkeypatch, make_world):
-    case = ("prop", "style score", "score:None", 1)
+async def test_a_prop_whose_style_attempt_write_fails_keeps_the_saved_sheet(monkeypatch, make_world):
+    """A drifting sheet with retries left: its style-attempt write (after the paid sheet) never lands. The job fails
+    with the sheet in its saved output and on the prop's failed record."""
     w = make_world()
-    w.plan["score:None"] = (await _probe_start(monkeypatch, make_world, case), -1)
-    await drive_prop(monkeypatch, w)
+    w.score = StyleScore(0.2, False, "drift", "too dark")
+    w.plan["update_job:None"] = (3, -1)  # the worker id and the 0.7 progress land; the style attempts never
+    result = await drive_prop(monkeypatch, w)
     saved = w.job_doc["saved_output"]
-    assert saved["provider"] == "gemini" and saved["image_url"].startswith("https://cdn/")
-    assert saved["s3_file_name"] and w.records["update_prop_design_sheet"]["status"] == "failed"
+    assert result["status"] == "failed" and w.provider == 1 and saved["image_url"].startswith("https://cdn/")
+    w.kiq.assert_not_awaited()
+    record = w.records["update_prop_design_sheet"]
+    assert record["status"] == "failed" and record["designSheetImageRef"] == saved["image_url"]
 
 
 @pytest.mark.asyncio
@@ -1223,6 +1226,9 @@ RETRY_LINES = {
     "panel_colorizer/upload": "uploading the colorized panel failed (try 1/3",
     "storyboard_editor/upload": "uploading the storyboard image failed (try 1/3",
     "prop/upload": "uploading the design sheet failed (try 1/3",
+    "video/submitted status": "writing the submitted status failed (try 1/3",
+    "video_inpaint/submitted status": "writing the submitted status failed (try 1/3",
+    "panel_splitter/page address": "writing the page address failed (try 1/3",
     "video/download": "fetching the finished video failed (try 1/3",
     "video/upload": "uploading the video failed (try 1/3",
     "video_inpaint/download": "fetching the finished video failed (try 1/3",
@@ -1425,15 +1431,8 @@ async def test_settle_error_resumes_a_resumable_failure_only_while_retries_remai
 
 
 # --- CD-102 fix pass (review 03-review.md) --------------------------------------------------------------------------
-# Strict xfail on bbe2a7076 (cd102-2026-12-07/logs/04-xfail-first-fix-pass.log); removed by the fixes.
-FP = pytest.mark.xfail(strict=True, raises=(AssertionError, AttributeError, KeyError, TypeError, Down,
-                                            VideoJobError, StopIteration),
-                       reason="CD-102 fix pass: not built on bbe2a7076 (logs/04-xfail-first-fix-pass.log)")
-
-
 # CD102R-Medium-2: the R-2 requeue's own writes get the bounded retry; if they never land, the job fails with its
 # saved chunks and the handler never raises.
-@FP
 @pytest.mark.asyncio
 @pytest.mark.parametrize("variant", ["sequential", "inline"])
 @pytest.mark.parametrize("what", ["pending write", "queue"])
@@ -1459,7 +1458,6 @@ async def test_a_resume_requeue_that_never_lands_fails_with_the_saved_chunks(mon
         assert w.kiq.await_count == 3
 
 
-@FP
 @pytest.mark.asyncio
 async def test_a_resume_requeue_write_that_fails_twice_still_requeues(monkeypatch, make_world):
     key, start = SECOND_CHUNK_SAVE["sequential"]
@@ -1473,7 +1471,6 @@ async def test_a_resume_requeue_write_that_fails_twice_still_requeues(monkeypatc
 
 # CD102R-Medium-3: an inline batch whose last chunk's project write never landed writes the project's chunks again
 # on the resume, so the project record has every chunk's text.
-@FP
 @pytest.mark.asyncio
 async def test_an_inline_resume_writes_the_last_chunk_to_the_project(monkeypatch, make_world):
     first = make_world()
@@ -1488,7 +1485,6 @@ async def test_an_inline_resume_writes_the_last_chunk_to_the_project(monkeypatch
     assert [c.get("translatedText") for c in chunks] == ["T[abc]", "T[def]"]
 
 
-@FP
 @pytest.mark.asyncio
 async def test_an_inline_resume_whose_project_write_never_lands_is_requeued(monkeypatch, make_world):
     first = make_world()
@@ -1508,7 +1504,6 @@ RECORD_ADDRESS = {"bg": ("update_angle_status", "imageRef"), "image": ("update_f
                   "video": ("update_clip_status", "videoRef")}
 
 
-@FP
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", list(RECORD_ADDRESS))
 async def test_a_failed_record_keeps_the_saved_picture(monkeypatch, make_world, name):
@@ -1539,7 +1534,6 @@ async def test_a_failed_record_without_a_saved_picture_names_none(monkeypatch, m
 
 # CD102R-Medium-4 (prop): a style scorer that fails after the sheet is drawn and uploaded is not a reason to lose the
 # sheet: the job completes with the picture, the score recorded as not measured ("scorer_failed").
-@FP
 @pytest.mark.asyncio
 async def test_a_prop_whose_scorer_fails_completes_with_the_sheet_unmeasured(monkeypatch, make_world, caplog):
     w = make_world()
@@ -1609,7 +1603,6 @@ async def _run_lipsync(m, provider, prepared, machine):
                                   request, prepared, 100, machine)
 
 
-@FP
 @pytest.mark.asyncio
 async def test_lipsync_rides_out_store_and_s3_blips_and_records_every_render(monkeypatch, make_world):
     w = make_world()
@@ -1627,7 +1620,6 @@ async def test_lipsync_rides_out_store_and_s3_blips_and_records_every_render(mon
     assert w.tries("upload_video:None") == 4 and w.tries("update_job_status:uploading") == 3
 
 
-@FP
 @pytest.mark.asyncio
 async def test_lipsync_whose_shipped_upload_never_lands_keeps_the_raw_clip(monkeypatch, make_world):
     w = make_world()
@@ -1642,7 +1634,6 @@ async def test_lipsync_whose_shipped_upload_never_lands_keeps_the_raw_clip(monke
 
 
 # CD102R-Low-1: the splitter's page address is data: bounded retry, then the job fails with its saved output.
-@FP
 @pytest.mark.asyncio
 async def test_a_page_address_that_never_lands_fails_the_split(monkeypatch, make_world):
     case = ("panel_splitter", "page address", "update_job:None", 1)
@@ -1655,7 +1646,6 @@ async def test_a_page_address_that_never_lands_fails_the_split(monkeypatch, make
 
 
 # CD102R-Low-2: the SUBMITTED write carries the provider's job id: bounded retry, then the job fails with it.
-@FP
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name,provider_job_id", [("video", "pj1"), ("video_inpaint", "operations/op1")])
 async def test_a_submitted_status_that_never_lands_fails_with_the_provider_job(monkeypatch, make_world, name,
@@ -1670,7 +1660,6 @@ async def test_a_submitted_status_that_never_lands_fails_with_the_provider_job(m
 
 
 # CD102R-Low-3: reframe checks that the cleanup answer is an image before it counts as the paid output.
-@FP
 @pytest.mark.asyncio
 async def test_an_unreadable_reframe_cleanup_is_still_the_providers_failure(monkeypatch, make_world):
     w = make_world()
@@ -1681,7 +1670,6 @@ async def test_an_unreadable_reframe_cleanup_is_still_the_providers_failure(monk
 
 
 # CD102R-Low-4: the saved output stays small: long lists are cut to SAVED_LIST_CAP with their count kept.
-@FP
 @pytest.mark.asyncio
 async def test_a_long_glossary_is_capped_in_the_saved_output_and_the_log(monkeypatch, make_world, caplog):
     entities = [{"name": f"인물{i}", "type": "CHARACTER", "role": "extra",
@@ -1697,7 +1685,6 @@ async def test_a_long_glossary_is_capped_in_the_saved_output_and_the_log(monkeyp
     assert "glossary: 50 item(s); glossary_count: 120" in w.job_doc["error_detail"]
 
 
-@FP
 def test_an_oversized_saved_output_keeps_only_its_counts_and_addresses():
     big = {"image_url": "https://cdn/x.png", "provider": "gemini", "items": ["x" * 5000] * 40}
     capped = guard._capped(big)
@@ -1707,7 +1694,6 @@ def test_an_oversized_saved_output_keeps_only_its_counts_and_addresses():
     assert guard._capped({"a": [1, 2]}) == {"a": [1, 2]}
 
 
-@FP
 @pytest.mark.asyncio
 async def test_bubble_detect_saves_the_converted_bubbles_not_the_raw_answer(monkeypatch, make_world):
     w = make_world()
