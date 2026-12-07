@@ -17,7 +17,17 @@ from app.core.judge_sampling import should_sample
 from app.core.reference_binding import ordered_references, resolve_placeholders
 from app.core.retry import RetryState, get_retry_config
 from app.core.state_machine import JobStateMachine
-from app.workers.completion_guard import complete_job, settle_error, write_record
+from app.workers.completion_guard import (
+    cancel_check,
+    complete_job,
+    fetch_with_retry,
+    mark_paid_output,
+    provider_failure,
+    settle_error,
+    skippable_write,
+    upload_with_retry,
+    write_record,
+)
 from app.models.job import CharacterRefFormat, JobDocument, JobStatus
 from app.models.provider import VideoSubmitRequest
 from app.observability import bind_job_context, maybe_raise_smoke_test
@@ -123,14 +133,14 @@ async def process_video_generation(
         submitted = await _stage_submit(job, provider, api_key, state_machine)
         provider_job_id = submitted["provider_job_id"]
 
-        # === CHECKPOINT 2: Before polling ===
-        await check_cancellation(job_id)
+        # === CHECKPOINT 2: Before polling (CD-102: after the paid submit, a failed read is not a cancellation) ===
+        await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id, cancelled=CancellationRequested)
 
         # === Stage 2: Poll for completion ===
         tokens = await _stage_poll(job_id, provider, provider_job_id, api_key, state_machine)
 
         # === CHECKPOINT 3: Before download/upload ===
-        await check_cancellation(job_id)
+        await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id, cancelled=CancellationRequested)
 
         # === Stage 3: Download and upload ===
         if submitted.get("lipsync"):
@@ -434,6 +444,8 @@ async def _stage_submit(
             result = await provider.submit_job(request, api_key)
         except Exception as retry_error:
             raise classify_exception(retry_error)
+    # CD-102: the provider took the paid render; from here only a provider failure is retried (a retry submits again).
+    mark_paid_output(state_machine, provider=job.provider_id, provider_job_id=result.job_id)
 
     # Track credit usage (Seedance is token-priced — cost recorded at poll completion)
     if job.provider_id != "seedance":
@@ -450,7 +462,7 @@ async def _stage_submit(
 
     # Update state
     state_machine.transition_to(JobStatus.SUBMITTED)
-    await job_queue_service.update_job_status(
+    await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
         job.id,
         JobStatus.SUBMITTED,
         provider_job_id=result.job_id,
@@ -458,7 +470,7 @@ async def _stage_submit(
         # the audio-embed mux. Always False here: it turns True only at completion,
         # when the lip-sync check passed (#1009 R2).
         revoice_applied=False,
-    )
+    ), job_id=job.id, what="the submitted status")
 
     logger.info(f"[{job.id}] Submitted to provider, job_id: {result.job_id}")
     return {
@@ -482,7 +494,8 @@ async def _stage_poll(
     logger.info(f"[{job_id}] Stage 2: Polling for completion")
 
     state_machine.transition_to(JobStatus.POLLING)
-    await job_queue_service.update_job_status(job_id, JobStatus.POLLING)
+    await skippable_write(state_machine, lambda: job_queue_service.update_job_status(job_id, JobStatus.POLLING),
+                          job_id=job_id, what="the polling status")
 
     constraints = provider.get_constraints()
     poll_interval = constraints.polling.interval_ms / 1000  # Convert to seconds
@@ -491,13 +504,13 @@ async def _stage_poll(
     for attempt in range(max_attempts):
         # Check for cancellation periodically
         if attempt > 0 and attempt % 5 == 0:
-            await check_cancellation(job_id)
+            await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id, cancelled=CancellationRequested)
 
-        # Check status
+        # Check status (CD-102: the provider's own failure is retried as before)
         try:
             status_result = await provider.check_status(provider_job_id, api_key)
         except Exception as e:
-            raise classify_exception(e)
+            raise provider_failure(classify_exception(e))
 
         logger.debug(
             f"[{job_id}] Poll {attempt + 1}/{max_attempts}: {status_result.status}"
@@ -505,7 +518,8 @@ async def _stage_poll(
 
         # Update progress
         progress = min(0.1 + (attempt / max_attempts) * 0.6, 0.7)
-        await job_queue_service.update_job(job_id, progress=progress)
+        await skippable_write(state_machine, lambda: job_queue_service.update_job(job_id, progress=progress),
+                              job_id=job_id, what="the progress")
 
         if status_result.status == "completed":
             logger.info(f"[{job_id}] Provider job completed")
@@ -526,17 +540,17 @@ async def _stage_poll(
             return status_result.total_tokens
 
         if status_result.status == "failed":
-            raise VideoJobError.provider_error(
+            raise provider_failure(VideoJobError.provider_error(
                 status_result.error or "Provider job failed"
-            )
+            ))
 
         # Wait before next poll
         await asyncio.sleep(poll_interval)
 
     # Max attempts reached
-    raise VideoJobError.timeout(
+    raise provider_failure(VideoJobError.timeout(
         f"Polling timed out after {max_attempts} attempts"
-    )
+    ))
 
 
 async def _stage_upload(
@@ -552,11 +566,13 @@ async def _stage_upload(
     logger.info(f"[{job.id}] Stage 3: Downloading and uploading")
 
     state_machine.transition_to(JobStatus.UPLOADING)
-    await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING, progress=0.8)
+    await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
+        job.id, JobStatus.UPLOADING, progress=0.8), job_id=job.id, what="the uploading status")
 
-    # Download video from provider
+    # Download video from provider (CD-102: the finished, paid render is fetched again, never made again)
     try:
-        video_bytes = await provider.download_video(provider_job_id, api_key)
+        video_bytes = await fetch_with_retry(lambda: provider.download_video(provider_job_id, api_key),
+                                             job_id=job.id, what="the finished video")
     except Exception as e:
         raise classify_exception(e)
 
@@ -567,9 +583,11 @@ async def _stage_upload(
 
     # Upload to S3
     try:
-        video_url = await upload_video(video_bytes, s3_file_name)
+        video_url = await upload_with_retry(lambda: upload_video(video_bytes, s3_file_name), job_id=job.id,
+                                            what="the video")
     except Exception as e:
         raise VideoJobError.internal(f"S3 upload failed: {e}")
+    mark_paid_output(state_machine, video_url=video_url, s3_file_name=s3_file_name)
 
     logger.info(f"[{job.id}] Uploaded to S3: {s3_file_name}")
 
@@ -803,7 +821,11 @@ async def _handle_error(
 
     # S-1: an error after the job's completed write (keep it completed, mark it), or a completed write that never
     # landed (fail it with its saved output, record as on success): never retried, never raises.
-    settled = await settle_error(job_queue_service, job, error, state_machine)
+    # CD-102: an error after the paid submit (other than the provider's own) fails the job with it (the clip failed),
+    # never retried.
+    clip = partial(video_clip_service.update_clip_status, project_id=job.project_id, scene_index=job.scene_index,
+                   clip_index=job.clip_index, status="failed")
+    settled = await settle_error(job_queue_service, job, error, state_machine, record_failed=clip)
     if settled is not None:
         return settled
 
