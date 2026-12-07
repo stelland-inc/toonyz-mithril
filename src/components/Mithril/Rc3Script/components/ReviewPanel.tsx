@@ -72,10 +72,14 @@ export function useLocationLabel() {
       : interpolate(t("rc3_source_checks_line"), { scene: String(where.scene), line: String(where.line) });
 }
 
-/** The summary line: what needs attention before approval, what is worth a look, and notes; or that nothing is. */
-export function ReviewSummary({ counts }: { counts: ReviewCounts }) {
+/**
+ * The summary line: what needs attention before approval, what is worth a look, and notes; or that nothing is.
+ * #1093 D9: `noScript` (a blocked run) leads with "No script was written" and never says "No issues found".
+ */
+export function ReviewSummary({ counts, noScript = false }: { counts: ReviewCounts; noScript?: boolean }) {
   const { t } = useLanguage();
   const parts: { tone: ReviewSeverity; text: string }[] = [];
+  if (noScript) parts.push({ tone: "blocking", text: t("rc3_review_summary_no_script") });
   const say = (n: number, one: TranslationKey, many: TranslationKey) => (n === 1 ? t(one) : interpolate(t(many), { n: String(n) }));
   if (counts.blocking > 0)
     parts.push({ tone: "blocking", text: say(counts.blocking, "rc3_review_summary_blocking_one", "rc3_review_summary_blocking_many") });

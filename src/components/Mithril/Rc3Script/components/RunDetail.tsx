@@ -17,6 +17,7 @@ import {
   subscribeToRc3Directions,
 } from "../../services/firestore/rc3Runs";
 import { ApproveAnyway } from "./ApproveAnyway";
+import { BlockedRunPanel } from "./BlockedRunPanel";
 import { FidelityContractPanel } from "./FidelityContractPanel";
 import { Rc3Progress } from "./Rc3Progress";
 import { useRc3Config } from "@/lib/rc3/useRc3Config";
@@ -33,6 +34,7 @@ import { SourceChecks, visibleSourceChecks } from "./SourceChecks";
 import { CheckActionButtons, ReviewList, ReviewSummary, checkCardActions, checkTitleKey, useLocationLabel, type CheckCardActions } from "./ReviewPanel";
 import { everyErrorAllowsReason, reasonCanApprove } from "../utils/scriptRepairs";
 import { blockingItems, buildReviewItems, reviewCounts } from "../utils/reviewItems";
+import { blockedReason } from "../utils/blockedRun";
 import { DirectionSection } from "./DirectionSection";
 import { ScriptBeatEditor } from "./ScriptBeatEditor";
 import { SceneTextPanel, sceneTextOptions } from "./SceneTextPanel";
@@ -111,9 +113,12 @@ interface RunDetailProps {
   /** #1070, workspace only: the Next button under the approval, and why it is off. */
   onNext?: () => void;
   nextBlockedReason?: string | null;
-  /** #1091, workspace only: the toolbar's "Write script" action, offered on checks only a new script clears. */
+  /**
+   * #1091: the toolbar's "Write script" action, offered on checks only a new script clears (workspace), and #1093 on a
+   * blocked run's panel (both layouts).
+   */
   onRunAgain?: () => void;
-  /** #1091: off exactly when the toolbar's button is. */
+  /** #1091, #1093: off exactly when the toolbar's button is. */
   runAgainDisabled?: boolean;
 }
 
@@ -246,6 +251,11 @@ export function RunDetail({
     (run.sourceChecks?.findings?.length ?? 0) > 0 ||
     (run.sourceChecks?.failed?.length ?? 0) > 0;
   const gapIds = useMemo(() => new Set(gaps.map((g) => g.id)), [gaps]);
+  // #1093: a blocked run wrote no script; the document area says why and offers a new run.
+  const blocked = blockedReason(run);
+  const blockedPanel = blocked ? (
+    <BlockedRunPanel reason={blocked} onRunAgain={onRunAgain} runAgainDisabled={runAgainDisabled} />
+  ) : null;
 
   const approvedLine =
     approved && run.approval ? (
@@ -427,6 +437,11 @@ export function RunDetail({
               </div>
             )}
           </div>
+          {blockedPanel && (
+            <div className="max-h-[75dvh] min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-5 xl:max-h-none" data-testid="script-blocked-scroll">
+              {blockedPanel}
+            </div>
+          )}
           {run.views && (
             <div
               // One scroll for the document at every width: bounded by the screen below xl too, so a long script never
@@ -540,7 +555,7 @@ export function RunDetail({
         <aside className="flex min-w-0 flex-col gap-4 [grid-area:right] xl:min-h-0 xl:overflow-y-auto" data-testid="script-review-column">
           {hasChecks && (
             <Panel title={t("rc3_ws_checks")} icon={ShieldCheck} className="xl:shrink-0" bodyClassName="space-y-4">
-              <ReviewSummary counts={counts} />
+              <ReviewSummary counts={counts} noScript={Boolean(blocked)} />
               <ReviewList items={reviewItems} onGoToBeat={goToBeat} actions={checkCardsActions} />
               {/* Audit RC3-06 / RC3-13: compared with the story text; warn-only. */}
               <SourceChecks
@@ -584,6 +599,8 @@ export function RunDetail({
               {run.error.stage ? <span className="font-mono text-xs"> ({run.error.stage})</span> : null}: {run.error.message}
             </div>
           )}
+
+          {blockedPanel}
 
           {run.views && (
             <div className="space-y-4">
@@ -642,8 +659,9 @@ export function RunDetail({
                   </p>
                 )}
 
-                <IssueList title={t("rc3_script_story_issues")} issues={run.storyIssues} />
-                <IssueList title={t("rc3_script_script_issues")} issues={run.scriptIssues} />
+                {/* #1093 D8: the stopped step's issues are the reason, shown in the panel. */}
+                {blocked?.step !== "story" && <IssueList title={t("rc3_script_story_issues")} issues={run.storyIssues} />}
+                {blocked?.step !== "script" && <IssueList title={t("rc3_script_script_issues")} issues={run.scriptIssues} />}
 
                 {/* Audit RC3-06 / RC3-13: compared with the story text; warn-only. */}
                 <SourceChecks

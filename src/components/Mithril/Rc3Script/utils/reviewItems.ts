@@ -1,4 +1,5 @@
 import type { Rc3Issue, Rc3Run } from "../../services/firestore/types";
+import { blockedReason } from "./blockedRun";
 import type { Rc3GlossaryGap } from "./sheets";
 import type { OutdatedReason } from "./sourceVersion";
 
@@ -10,7 +11,7 @@ import type { OutdatedReason } from "./sourceVersion";
  *   allows one).
  * - `warning`: worth a look; approval is not affected (lines shown as narration, new names, check errors when the
  *   workflow contract is off).
- * - `info`: notes from the story reading and the script writer.
+ * - `info`: notes from the story reading and the script writer. A blocked run's reason is not a note (#1093).
  * The story-check findings (audit P2, warn-only) keep their own list; only their counts join the summary.
  */
 
@@ -125,7 +126,10 @@ function issueLocation(index: ScriptIndex, issue: Rc3Issue): ReviewLocation | nu
 }
 
 export function buildReviewItems(args: {
-  run: Pick<Rc3Run, "status" | "views" | "script" | "checkErrors" | "checkErrorRefs" | "unnamedSpeakerRepairs" | "storyIssues" | "scriptIssues">;
+  run: Pick<
+    Rc3Run,
+    "status" | "views" | "script" | "storyPack" | "checkErrors" | "checkErrorRefs" | "unnamedSpeakerRepairs" | "storyIssues" | "scriptIssues"
+  >;
   gaps: Rc3GlossaryGap[];
   outdated: boolean;
   outdatedReason?: OutdatedReason;
@@ -161,8 +165,12 @@ export function buildReviewItems(args: {
     }
   }
 
-  for (const issue of run.storyIssues) items.push({ kind: "storyNote", severity: "info", issue, location: issueLocation(index, issue) });
-  for (const issue of run.scriptIssues) items.push({ kind: "scriptNote", severity: "info", issue, location: issueLocation(index, issue) });
+  // #1093 D7: a blocked run's reason shows in the document area's panel, not as notes here.
+  const stopped = blockedReason(run)?.step;
+  if (stopped !== "story")
+    for (const issue of run.storyIssues) items.push({ kind: "storyNote", severity: "info", issue, location: issueLocation(index, issue) });
+  if (stopped !== "script")
+    for (const issue of run.scriptIssues) items.push({ kind: "scriptNote", severity: "info", issue, location: issueLocation(index, issue) });
   return items;
 }
 
