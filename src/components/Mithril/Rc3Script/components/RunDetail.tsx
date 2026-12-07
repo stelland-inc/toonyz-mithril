@@ -30,7 +30,8 @@ import { rc3ApproveLabel, rc3HasCurrentDirection, rc3AutoStartErrorText } from "
 import { GlossaryGaps } from "./GlossaryGaps";
 import { SemanticReview } from "./SemanticReview";
 import { SourceChecks, visibleSourceChecks } from "./SourceChecks";
-import { ReviewList, ReviewSummary, checkTitleKey, useLocationLabel } from "./ReviewPanel";
+import { CheckActionButtons, ReviewList, ReviewSummary, checkCardActions, checkTitleKey, useLocationLabel, type CheckCardActions } from "./ReviewPanel";
+import { everyErrorAllowsReason, reasonCanApprove } from "../utils/scriptRepairs";
 import { blockingItems, buildReviewItems, reviewCounts } from "../utils/reviewItems";
 import { DirectionSection } from "./DirectionSection";
 import { ScriptBeatEditor } from "./ScriptBeatEditor";
@@ -110,6 +111,10 @@ interface RunDetailProps {
   /** #1070, workspace only: the Next button under the approval, and why it is off. */
   onNext?: () => void;
   nextBlockedReason?: string | null;
+  /** #1091, workspace only: the toolbar's "Write script" action, offered on checks only a new script clears. */
+  onRunAgain?: () => void;
+  /** #1091: off exactly when the toolbar's button is. */
+  runAgainDisabled?: boolean;
 }
 
 export function RunDetail({
@@ -127,6 +132,8 @@ export function RunDetail({
   onFocusDone,
   onNext,
   nextBlockedReason = null,
+  onRunAgain,
+  runAgainDisabled = false,
 }: RunDetailProps) {
   const { t } = useLanguage();
   // #1070: the workspace reads and edits on one tab (`review`); the stacked layout keeps `screenplay` and `edit`.
@@ -140,6 +147,8 @@ export function RunDetail({
   const [approveError, setApproveError] = useState<string | null>(null);
   // Audit P0.3: the server asked for a reason to approve over check errors that allow it.
   const [needsReason, setNeedsReason] = useState(false);
+  // #1091 D4: a check card's "Approve with a reason" brings the reason box into view and focuses it.
+  const [reasonFocus, setReasonFocus] = useState(0);
   // Audit P1.1: the fidelity contract, where the server runs it.
   const config = useRc3Config();
   // Approval saved but Direction waits for sheets (#1025 R6): count of what is missing.
@@ -213,7 +222,10 @@ export function RunDetail({
             ? t("rc3_script_outdated_no_approve")
             : error.code === "script_glossary_outdated"
               ? t("rc3_script_outdated_glossary_no_approve")
-              : error.message
+              : // #1091 D11: errors no reason can clear; say so in the producer's language.
+                error.code === "check_errors"
+                ? t("rc3_script_approve_refused_check_errors")
+                : error.message
         );
         setNeedsReason(error.code === "override_reason_required");
       } else {
@@ -276,7 +288,12 @@ export function RunDetail({
       )}
       {approveError && <p className="text-sm text-status-failed">{approveError}</p>}
       {needsReason && !approved && !outdated && (
-        <ApproveAnyway testId="script-approve-anyway" busy={approving} onApprove={(reason) => handleApprove(reason)} />
+        <ApproveAnyway
+          testId="script-approve-anyway"
+          busy={approving}
+          onApprove={(reason) => handleApprove(reason)}
+          focusNonce={reasonFocus}
+        />
       )}
       {waitingCount !== null && (
         // Batch 2 and #1025: the approval is saved and direction waits for the sheets. The
@@ -343,20 +360,34 @@ export function RunDetail({
             setFocus((prev) => ({ beatId, nonce: (prev?.nonce ?? 0) + 1 }));
           }
         : undefined;
-    const reviewItems = buildReviewItems({
-      run,
-      gaps,
-      outdated,
-      outdatedReason,
-      // The server's rule: with the workflow contract on it asks for a fix (or a reason) before approving check errors.
-      workflowContract: config?.workflowContract ?? true,
-    });
+    // The server's rule: with the workflow contract on it asks for a fix (or a reason) before approving check errors.
+    const workflowContract = config?.workflowContract ?? true;
+    const reviewItems = buildReviewItems({ run, gaps, outdated, outdatedReason, workflowContract });
+    // #1091: what the check cards may offer. Nothing new on a run that is approved or outdated (R11).
+    const open = !approved && !outdated;
+    const reasonOk = open && canApprove && reasonCanApprove(run.checkErrors, workflowContract);
+    const checkCardsActions: CheckCardActions = {
+      reasonCanApprove: reasonOk,
+      // A run that cannot be approved any more never says "after the others" (R11).
+      everyErrorAllowsReason: !open || everyErrorAllowsReason(run.checkErrors),
+      onApproveWithReason: reasonOk
+        ? () => {
+            setApproveError(null);
+            setNeedsReason(true);
+            setView("review");
+            setReasonFocus((n) => n + 1);
+          }
+        : undefined,
+      onRunAgain: open ? onRunAgain : undefined,
+      runAgainDisabled,
+    };
     const sourceVisible = visibleSourceChecks(run.sourceChecks, gapIds, run.views?.scriptDigest);
     const counts = reviewCounts(reviewItems, {
       warnings: sourceVisible?.warnings.length ?? 0,
       notes: (sourceVisible?.notes.length ?? 0) + (sourceVisible && (sourceVisible.stale || sourceVisible.failed > 0) ? 1 : 0),
     });
-    const blockingChecks = blockingItems(reviewItems).filter((item) => item.kind === "check");
+    const blockingChecks = blockingItems(reviewItems).flatMap((item) => (item.kind === "check" ? [item] : []));
+    const blockingDecisions = blockingChecks.map((item) => checkCardActions(item, checkCardsActions));
 
     return (
       <>
@@ -444,25 +475,38 @@ export function RunDetail({
                     <div className="space-y-2 rounded-xl border border-status-failed/25 bg-status-failed/[0.06] px-3 py-2.5" data-testid="approval-attention">
                       <p className="text-sm font-semibold text-status-failed">{t("rc3_review_approval_attention")}</p>
                       <ul className="space-y-1 text-xs text-ink">
-                        {blockingChecks.map((item) =>
-                          item.kind === "check" ? (
-                            <li key={item.code} className="flex min-w-0 items-center gap-2">
+                        {blockingChecks.map((item, i) => {
+                          const where = item.locations[0];
+                          const unplaced = item.unplaced[0];
+                          return (
+                            <li key={item.code} className="flex min-w-0 items-center gap-2" data-testid={`approval-attention-${item.code}`}>
                               <span className="min-w-0 flex-1 truncate" title={t(checkTitleKey(item.code))}>
                                 {t(checkTitleKey(item.code))}
                               </span>
-                              {goToBeat && item.locations[0] && (
+                              {/* #1091 D7, D10: a line to open only where editing it clears the check; else where it is. */}
+                              {goToBeat && where && blockingDecisions[i].goToLine ? (
                                 <button
                                   type="button"
-                                  onClick={() => goToBeat(item.locations[0].beatId)}
+                                  onClick={() => goToBeat(where.beatId)}
                                   className="shrink-0 font-medium text-brand-strong underline-offset-4 outline-none hover:underline focus-visible:underline"
                                 >
-                                  {locationLabel(item.locations[0])}
+                                  {locationLabel(where)}
                                 </button>
-                              )}
+                              ) : where ? (
+                                <span className="shrink-0 text-ink-muted">{locationLabel(where)}</span>
+                              ) : unplaced ? (
+                                <span className="shrink-0 text-ink-muted">{unplaced === "?" ? t("rc3_review_unplaced_no_id") : unplaced}</span>
+                              ) : null}
                             </li>
-                          ) : null
-                        )}
+                          );
+                        })}
                       </ul>
+                      {/* #1091 D10: one action row for the list, not one per row. */}
+                      <CheckActionButtons
+                        approveWithReason={blockingDecisions.some((d) => d.approveWithReason)}
+                        runAgain={blockingDecisions.some((d) => d.runAgain)}
+                        actions={checkCardsActions}
+                      />
                     </div>
                   )}
                   {approvalBody}
@@ -496,7 +540,7 @@ export function RunDetail({
           {hasChecks && (
             <Panel title={t("rc3_ws_checks")} icon={ShieldCheck} className="xl:shrink-0" bodyClassName="space-y-4">
               <ReviewSummary counts={counts} />
-              <ReviewList items={reviewItems} onGoToBeat={goToBeat} />
+              <ReviewList items={reviewItems} onGoToBeat={goToBeat} actions={checkCardsActions} />
               {/* Audit RC3-06 / RC3-13: compared with the story text; warn-only. */}
               <SourceChecks
                 checks={run.sourceChecks}

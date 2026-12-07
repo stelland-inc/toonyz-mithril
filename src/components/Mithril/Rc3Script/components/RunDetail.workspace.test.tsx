@@ -156,7 +156,8 @@ describe("RunDetail workspace layout", () => {
     const attention = within(footer()).getByTestId("approval-attention");
     expect(attention.textContent).toContain(t("rc3_review_check_VOICEOVER_DISABLED"));
     expect(attention.textContent).toContain(t("rc3_review_check_SCHEMA"));
-    fireEvent.click(within(attention).getByRole("button"));
+    // #1091: SCHEMA has no line to open; the button is VOICEOVER_DISABLED's line.
+    fireEvent.click(within(attention).getByRole("button", { name: t("rc3_source_checks_line").replace("{scene}", "1").replace("{line}", "2") }));
     expect(screen.getByTestId("beat-editor").dataset.focus).toBe("S01_B02");
     expect(within(footer()).getByText(t("rc3_approve_and_start_direction"))).toBeTruthy();
   });
@@ -238,6 +239,136 @@ describe("RunDetail workspace layout", () => {
     const card = screen.getByTestId("rc3-review-check-SOMETHING_NEW");
     expect(card.textContent).toContain(t("rc3_review_check_other"));
     expect(card.textContent).toContain("SOMETHING_NEW");
+  });
+});
+
+describe("#1091: each Script check card offers the way past it that the server allows", () => {
+  const card = (code: string) => screen.getByTestId(`rc3-review-check-${code}`);
+  const approveWithReason = (root: HTMLElement) => within(root).queryByTestId("rc3-review-approve-with-reason");
+  const runAgain = (root: HTMLElement) => within(root).queryByTestId("rc3-review-run-again") as HTMLButtonElement | null;
+  const approval = {
+    scriptDigest: "d1",
+    approvedBy: { id: "u1", name: "PD Kim" },
+    approvedAt: { toDate: () => new Date("2026-12-07T10:00:00Z") } as never,
+  };
+
+  it("R2: a scene's place: no 'Go to line', the scene as text, and both ways past it on the card and in the footer", () => {
+    renderWorkspace(readyRun({ checkErrors: ["UNKNOWN_LOCATION"], checkErrorRefs: { UNKNOWN_LOCATION: ["S02"] } }), { onRunAgain: vi.fn() });
+    const c = card("UNKNOWN_LOCATION");
+    expect(within(c).queryByTestId("rc3-review-go-to-line")).toBeNull();
+    expect(within(c).getByTestId("rc3-review-location").tagName).toBe("SPAN");
+    expect(within(c).getByTestId("rc3-review-check-why").textContent).toBe(t("rc3_review_check_why_override"));
+    expect(approveWithReason(c)).toBeTruthy();
+    expect(runAgain(c)).toBeTruthy();
+    openReview();
+    const attention = within(footer()).getByTestId("approval-attention");
+    const row = within(attention).getByTestId("approval-attention-UNKNOWN_LOCATION");
+    expect(within(row).queryByRole("button")).toBeNull();
+    expect(row.textContent).toContain(t("rc3_script_edit_scene").replace("{n}", "2"));
+    expect(approveWithReason(attention)).toBeTruthy();
+    expect(runAgain(attention)).toBeTruthy();
+  });
+
+  it("R3: the card's 'Approve with a reason' opens the footer's reason box, focused, without asking the server", async () => {
+    const run = readyRun({ checkErrors: ["UNKNOWN_LOCATION"], checkErrorRefs: { UNKNOWN_LOCATION: ["S02"] } });
+    const onApprove = renderWorkspace(run);
+    expect(screen.queryByTestId("script-approve-anyway")).toBeNull();
+    fireEvent.click(approveWithReason(card("UNKNOWN_LOCATION"))!);
+    const box = within(footer()).getByTestId("script-approve-anyway");
+    expect(document.activeElement).toBe(within(box).getByTestId("script-approve-anyway-reason"));
+    expect(onApprove).not.toHaveBeenCalled();
+    fireEvent.change(within(box).getByTestId("script-approve-anyway-reason"), { target: { value: "The place is set later" } });
+    fireEvent.click(within(box).getByTestId("script-approve-anyway-button"));
+    await vi.waitFor(() => expect(onApprove).toHaveBeenCalledWith(run, "The place is set later"));
+  });
+
+  it("R4: a scene the model left without an id gets a readable label, and the card and footer still have an action", () => {
+    renderWorkspace(readyRun({ checkErrors: ["UNKNOWN_LOCATION"], checkErrorRefs: { UNKNOWN_LOCATION: ["?"] } }), { onRunAgain: vi.fn() });
+    const c = card("UNKNOWN_LOCATION");
+    expect(within(c).getByTestId("rc3-review-unplaced").textContent).toBe(t("rc3_review_unplaced_no_id"));
+    expect(approveWithReason(c)).toBeTruthy();
+    expect(runAgain(c)).toBeTruthy();
+    openReview();
+    const attention = within(footer()).getByTestId("approval-attention");
+    expect(within(attention).getByTestId("approval-attention-UNKNOWN_LOCATION").textContent).toContain(t("rc3_review_unplaced_no_id"));
+    expect(approveWithReason(attention)).toBeTruthy();
+    expect(runAgain(attention)).toBeTruthy();
+  });
+
+  it("R5: beside a code no reason clears, no 'Approve with a reason' anywhere; the place card says why", () => {
+    renderWorkspace(
+      readyRun({ checkErrors: ["UNKNOWN_LOCATION", "DUPLICATE_SCENE"], checkErrorRefs: { UNKNOWN_LOCATION: ["S02"], DUPLICATE_SCENE: ["S01"] } }),
+      { onRunAgain: vi.fn() }
+    );
+    expect(screen.queryByTestId("rc3-review-approve-with-reason")).toBeNull();
+    expect(within(card("UNKNOWN_LOCATION")).getByTestId("rc3-review-check-why").textContent).toContain(t("rc3_review_reason_after_others"));
+    expect(runAgain(card("UNKNOWN_LOCATION"))).toBeTruthy();
+    expect(runAgain(card("DUPLICATE_SCENE"))).toBeTruthy();
+    openReview();
+    expect(screen.queryByTestId("rc3-review-approve-with-reason")).toBeNull();
+    expect(within(footer()).getAllByTestId("rc3-review-run-again")).toHaveLength(1);
+  });
+
+  it("R6: a code only a new script clears says so and offers only that", () => {
+    renderWorkspace(readyRun({ checkErrors: ["DUPLICATE_SCENE"], checkErrorRefs: { DUPLICATE_SCENE: ["S01"] } }), { onRunAgain: vi.fn() });
+    const c = card("DUPLICATE_SCENE");
+    expect(within(c).getByTestId("rc3-review-check-why").textContent).toBe(t("rc3_review_check_why_rerun"));
+    expect(within(c).queryByTestId("rc3-review-go-to-line")).toBeNull();
+    expect(approveWithReason(c)).toBeNull();
+    expect(runAgain(c)).toBeTruthy();
+  });
+
+  it("R7: a code editing fixes is unchanged: 'Go to line', and no new action", () => {
+    renderWorkspace(readyRun({ checkErrors: ["DUPLICATE_ACTOR"], checkErrorRefs: { DUPLICATE_ACTOR: ["S01_B02"] } }), { onRunAgain: vi.fn() });
+    const c = card("DUPLICATE_ACTOR");
+    expect(within(c).getByTestId("rc3-review-check-why").textContent).toBe(t("rc3_review_check_why_blocking"));
+    expect(within(c).getByTestId("rc3-review-go-to-line")).toBeTruthy();
+    expect(approveWithReason(c)).toBeNull();
+    expect(runAgain(c)).toBeNull();
+  });
+
+  it("R8: 'Write the script again' is the toolbar's action, off when it is", () => {
+    const onRunAgain = vi.fn();
+    const run = readyRun({ checkErrors: ["DUPLICATE_SCENE"], checkErrorRefs: { DUPLICATE_SCENE: ["S01"] } });
+    renderWorkspace(run, { onRunAgain, runAgainDisabled: true });
+    expect(runAgain(card("DUPLICATE_SCENE"))!.disabled).toBe(true);
+    expect(runAgain(card("DUPLICATE_SCENE"))!.title).toBe(t("rc3_review_run_again_hint"));
+    cleanup();
+    renderWorkspace(run, { onRunAgain });
+    fireEvent.click(runAgain(card("DUPLICATE_SCENE"))!);
+    expect(onRunAgain).toHaveBeenCalledTimes(1);
+  });
+
+  it("R9: without the workflow contract, a warning that does not say approval is blocked, and no reason box", () => {
+    config.value = { workflowContract: false };
+    renderWorkspace(readyRun({ checkErrors: ["UNKNOWN_LOCATION"], checkErrorRefs: { UNKNOWN_LOCATION: ["S02"] } }), { onRunAgain: vi.fn() });
+    const c = card("UNKNOWN_LOCATION");
+    expect(c.dataset.severity).toBe("warning");
+    expect(within(c).getByTestId("rc3-review-check-why").textContent).toBe(t("rc3_review_check_why_noedit_warning"));
+    expect(runAgain(c)).toBeTruthy();
+    expect(screen.queryByTestId("rc3-review-approve-with-reason")).toBeNull();
+  });
+
+  it.each([
+    ["approved", { approval }, {}],
+    ["outdated", {}, { sourceMatch: "outdated" as const, outdatedReason: "story_changed" as const }],
+  ])("R11: an %s run shows none of the new actions", (_name, runExtra, props) => {
+    renderWorkspace(readyRun({ checkErrors: ["UNKNOWN_LOCATION"], checkErrorRefs: { UNKNOWN_LOCATION: ["S02"] }, ...runExtra }), {
+      onRunAgain: vi.fn(),
+      ...props,
+    });
+    expect(screen.queryByTestId("rc3-review-approve-with-reason")).toBeNull();
+    expect(screen.queryByTestId("rc3-review-run-again")).toBeNull();
+  });
+
+  it("R11: an outdated run with mixed codes does not promise a reason 'after the others'", () => {
+    renderWorkspace(
+      readyRun({ checkErrors: ["UNKNOWN_LOCATION", "DUPLICATE_SCENE"], checkErrorRefs: { UNKNOWN_LOCATION: ["S02"], DUPLICATE_SCENE: ["S01"] } }),
+      { onRunAgain: vi.fn(), sourceMatch: "outdated", outdatedReason: "story_changed" }
+    );
+    expect(within(card("UNKNOWN_LOCATION")).getByTestId("rc3-review-check-why").textContent).not.toContain(
+      t("rc3_review_reason_after_others")
+    );
   });
 });
 

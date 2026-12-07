@@ -90,13 +90,14 @@ describe('RunDetail', () => {
     expect(onApprove.mock.calls[1][1]).toBe('P012 was renumbered by the converter');
   });
 
-  it('shows a plain refusal without offering a reason', async () => {
+  it('shows a plain refusal, in the producer\'s language, without offering a reason (#1091 R10)', async () => {
     const onApprove = vi.fn().mockRejectedValue(
       new Rc3ApprovalError('Fix 1 check error(s) first: DUPLICATE_BEAT', 'check_errors', ['DUPLICATE_BEAT'], {})
     );
     renderDetail(readyRun({ checkErrors: ['DUPLICATE_BEAT'] }), onApprove);
     fireEvent.click(screen.getByText(t('rc3_script_approve')));
-    await waitFor(() => expect(screen.getByText(/Fix 1 check error/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(t('rc3_script_approve_refused_check_errors'))).toBeTruthy());
+    expect(screen.queryByText(/Fix 1 check error/)).toBeNull();
     expect(screen.queryByTestId('script-approve-anyway')).toBeNull();
   });
 
