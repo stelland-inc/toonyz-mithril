@@ -1413,6 +1413,9 @@ async def process_batch_conversion(
             validate_id_converter_batch_chunk_output(
                 {"translatedText": translated_text}, i
             )
+            # CD-102: the chunk's paid text exists (an unusable answer above is still retried) and is not saved yet:
+            # from here a failure, the repair below included, is not retried
+            mark_paid_output(state_machine, provider="gemini", unsaved_chunk=i)
             if tagging_mode == REPAIR_MODE:
                 # Audit RC3-01: the original chunk with only the tags it supports; every other change is undone.
                 repaired = span_tagging.repair(
@@ -1423,9 +1426,6 @@ async def process_batch_conversion(
                 )
                 translated_text = repaired.text
                 repair_reports.append({k: v for k, v in repaired.report(i).items() if k != "spans"})
-            # CD-102: the chunk's paid text exists and is not saved yet: a failure now is not retried
-            mark_paid_output(state_machine, provider="gemini", unsaved_chunk=i)
-
             if use_s3:
                 tagged[i] = translated_text
                 pending_persist = asyncio.create_task(

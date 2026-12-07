@@ -80,6 +80,8 @@ class W(World):
         self.provider_errors: list[BaseException | None] = []  # per provider call: raise this
         self.cancel_at: int | None = None  # the cancellation read (1-based) that finds the job cancelled
         self.s3: dict[str, object] = {}
+        self.content_types: list[str | None] = []  # each S3 upload's content type, in order
+        self.bookings: list[dict] = []  # each credit booking's provider and cost
         self.score = StyleScore(0.87, True, "ok", "")
 
     def hit(self, key: str, name: str, args, kwargs) -> None:
@@ -158,6 +160,7 @@ def _reader(module, w: W):
 def _uploader(w: W, name: str):
     async def upload(data, key, *args, **kwargs):
         w.hit(f"{name}:None", name, [key], {})
+        w.content_types.append(args[0] if args else kwargs.get("content_type"))
         return f"https://cdn/{key}"
 
     return upload
@@ -195,9 +198,9 @@ async def _image_call(w: W, *args, **kwargs) -> bytes:
 # --- one driver per handler: the real stages from the paid call on ----------------------------------------------
 
 
-async def drive_bg(mp, w):
+async def drive_bg(mp, w, **fields):
     m = bg_generation
-    _setup(mp, m, w, _job(bg_id="bg1", bg_angle="front", bg_name="Cafe"))
+    _setup(mp, m, w, _job(**{"bg_id": "bg1", "bg_angle": "front", "bg_name": "Cafe", **fields}))
     mp.setattr(m, "get_bg_angle_service", lambda: FakeRecords(w))
     mp.setattr(m, "build_bg_sheet_qa_report", lambda *a, **k: {"items": [], "overall_pass": True})
     mp.setattr(m, "gemini_image_provider", ImageProvider(w))
@@ -205,12 +208,12 @@ async def drive_bg(mp, w):
     return await m.process_bg_generation("job-1", "worker-1")
 
 
-async def drive_image(mp, w):
+async def drive_image(mp, w, provider=None, **fields):
     m = image_generation
-    _setup(mp, m, w, _job(frame_id="f1"))
+    _setup(mp, m, w, _job(**{"frame_id": "f1", **fields}))
     mp.setattr(m, "get_image_frame_service", lambda: FakeRecords(w))
     mp.setattr(m, "_stage_prepare", _stage((JobStatus.PREPARING,), returns=([], [], [])))
-    mp.setattr(m, "gemini_image_provider", ImageProvider(w))
+    mp.setattr(m, "gemini_image_provider", provider or ImageProvider(w))
     mp.setattr(m, "upload_image", _uploader(w, "upload_image"))
     return await m.process_image_generation("job-1", "worker-1")
 
@@ -399,6 +402,7 @@ def _counter(prefix: str):
 def _booking(w: W):
     async def record_credit(**kwargs):
         w.hit("record_credit:None", "record_credit", [], {"provider_id": kwargs.get("provider_id")})
+        w.bookings.append({"provider_id": kwargs.get("provider_id"), "cost_usd": kwargs.get("cost_usd")})
 
     return record_credit
 
@@ -407,9 +411,10 @@ PLACEMENT = {"offsetX": 0, "offsetY": 10, "scaledWidth": 800, "scaledHeight": 60
              "targetWidth": 800, "targetHeight": 1066}
 
 
-async def drive_reframe(mp, w):
+async def drive_reframe(mp, w, **fields):
     m = webtoon_reframe_generation
-    _setup(mp, m, w, _job(page_index=2, clip_index=5, webtoon_panel_image_ref="https://cdn/panel.png"))
+    _setup(mp, m, w, _job(**{"page_index": 2, "clip_index": 5, "webtoon_panel_image_ref": "https://cdn/panel.png",
+                             **fields}))
     mp.setattr(m, "download_image", AsyncMock(return_value=_png()))
 
     async def gemini(**kwargs):
@@ -446,7 +451,7 @@ async def drive_glossary(mp, w):
     return await h.process_glossary_analysis("job1")
 
 
-def _batch(mp, w, *, inline: bool = False, span: bool = False):
+def _batch(mp, w, *, inline: bool = False, span: bool = False, repair: bool = False):
     from contextlib import asynccontextmanager
 
     h = id_converter_generation
@@ -471,7 +476,8 @@ def _batch(mp, w, *, inline: bool = False, span: bool = False):
     mp.setattr(h, "get_id_converter_service", lambda: FakeRecords(w))
     mp.setattr(h, "record_prompt_call", AsyncMock())
     mp.setattr(h, "validate_id_converter_batch_chunk_output", lambda *a, **k: None)
-    mp.setattr(h, "_tagging_mode", AsyncMock(return_value=h.SPAN_MODE if span else None))
+    mp.setattr(h, "_tagging_mode",
+               AsyncMock(return_value=h.SPAN_MODE if span else h.REPAIR_MODE if repair else None))
     mp.setattr(h, "create_chunks", lambda text: [{"originalIndex": 0, "originalText": "abc\n"},
                                                  {"originalIndex": 1, "originalText": "def\n"}])
 
@@ -525,6 +531,12 @@ DRIVERS = {
     "id_converter_batch_span": drive_batch_span,
 }
 # The record each handler's failed form is written to, with the method's identity fields.
+# The provider each handler names in its saved output.
+PROVIDERS = {"bg": "gemini", "image": "gemini", "panel": "gemini", "panel_colorizer": "flux_klein",
+             "storyboard_editor": "gemini", "prop": "gemini", "video": "veo", "video_inpaint": "vertex_inpaint",
+             "panel_splitter": "gemini", "bubble_detect": "gemini", "reframe": "gemini_flash",
+             "id_converter_glossary": "gemini", "id_converter_batch": "gemini", "id_converter_batch_inline": "gemini",
+             "id_converter_batch_span": "gemini"}
 RECORDS = {"bg": "update_angle_status", "image": "update_frame_status", "prop": "update_prop_design_sheet",
            "video": "update_clip_status"}
 
@@ -575,8 +587,8 @@ def _normal(value):
     return value
 
 
-async def _run(mp, w: W, name: str):
-    return await {**DRIVERS, **EXTRA_DRIVERS}[name](mp, w)
+async def _run(mp, w: W, name: str, **kwargs):
+    return await {**DRIVERS, **EXTRA_DRIVERS}[name](mp, w, **kwargs)
 
 
 @pytest.mark.asyncio
@@ -720,7 +732,7 @@ def _assert_failed_with_saved_output(w: W, result: dict, name: str, caplog) -> d
     assert w.provider == 1
     w.kiq.assert_not_awaited()
     assert doc["status"] == "failed" and doc["error_retryable"] is False
-    assert isinstance(doc.get("saved_output"), dict) and doc["saved_output"]
+    assert isinstance(doc.get("saved_output"), dict) and doc["saved_output"]["provider"] == PROVIDERS[name]
     assert doc["error_detail"].startswith("a step after the paid call failed (")
     assert w.dlq == [doc["error_code"]]
     if name in RECORDS:
@@ -937,7 +949,7 @@ async def test_a_skippable_write_after_the_paid_output_is_retried_then_left_out(
     assert await guard.skippable_write(machine, _failing(5, seen), job_id="j", what="the progress") is None
     assert seen == [1, 1, 1] and sleeps == [0.5, 1.5]
     record = next(r for r in caplog.records if "left out" in r.getMessage())
-    assert record.levelno == logging.WARNING and record.exc_info is not None
+    assert record.levelno == logging.WARNING and record.exc_info[0] is Down
     assert record.getMessage() == "[j] the progress could not be written after the paid output; left out, going on"
     seen.clear()
     sleeps.clear()
@@ -962,7 +974,7 @@ async def test_a_cancellation_read_after_the_paid_output_that_fails_is_not_a_can
     guard.mark_paid_output(machine, provider="p")
     assert await guard.cancel_check(machine, down, job_id="j", cancelled=Cancelled) is None
     record = next(r for r in caplog.records if "cancellation check" in r.getMessage())
-    assert record.levelno == logging.WARNING and record.exc_info is not None
+    assert record.levelno == logging.WARNING and record.exc_info[0] is Down
     assert record.getMessage() == "[j] cancellation check failed after the paid output; not a cancellation, going on"
     with pytest.raises(Cancelled):  # a real cancellation still cancels
         await guard.cancel_check(machine, cancelled, job_id="j", cancelled=Cancelled)
@@ -1046,8 +1058,10 @@ async def test_settle_error_keeps_a_verdicts_own_words(sleeps):
 
 
 @pytest.mark.asyncio
-async def test_settle_error_lets_a_tagged_provider_failure_be_retried_as_before(sleeps):
+async def test_settle_error_lets_a_tagged_provider_failure_be_retried_as_before(sleeps, caplog):
     store, machine = _Store(), _paid_machine()
+    no_record = await guard.settle_error(_Store(), JOB, VideoJobError.internal("x"), _paid_machine())
+    assert no_record["moved_to_dlq"] is True and "record's failed status" not in caplog.text
     error = guard.provider_failure(VideoJobError.provider_error("the render failed"))
     assert error.provider_failure is True
     assert await guard.settle_error(store, JOB, error, machine) is None
@@ -1056,7 +1070,7 @@ async def test_settle_error_lets_a_tagged_provider_failure_be_retried_as_before(
 
 
 @pytest.mark.asyncio
-async def test_settle_error_after_the_paid_output_never_raises_in_an_outage(sleeps):
+async def test_settle_error_after_the_paid_output_never_raises_in_an_outage(sleeps, caplog):
     store, machine, tries = _Store(fail=True), _paid_machine(), []
 
     async def record_failed(**fields):
@@ -1067,6 +1081,8 @@ async def test_settle_error_after_the_paid_output_never_raises_in_an_outage(slee
                                       record_failed=record_failed)
     assert result["failed_status_written"] is False and result["moved_to_dlq"] is False
     assert len(tries) == 3 and len(store.calls) == 6
+    for what in ("the job's failed status", "the DLQ entry", "the record's failed status"):
+        assert f"[j] {what} could not be written" in caplog.text
 
 
 @pytest.mark.asyncio
@@ -1081,3 +1097,221 @@ async def test_settle_error_keeps_the_s1_paths_first(sleeps):
                                          what="the job's completed status", cause=Down("down"))
     failed = await guard.settle_error(store, JOB, saved, _paid_machine())
     assert failed["error_code"] == "output_saved_job_write_failed"
+
+
+# --- mutation remediation: what the saved output, the record and the log lines say ----------------------------------
+
+# The provider and its output size each handler records right after the paid call (an upload that never lands).
+PAID_REFERENCE = {"bg": "gemini", "image": "gemini", "panel": "gemini", "panel_colorizer": "flux_klein",
+                  "storyboard_editor": "gemini", "prop": "gemini", "reframe": "gemini_flash"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", list(PAID_REFERENCE))
+async def test_an_upload_that_never_lands_keeps_the_provider_and_size(monkeypatch, make_world, name):
+    case = (name, "upload", "upload_image:None", 1)
+    w = make_world()
+    w.plan["upload_image:None"] = (await _probe_start(monkeypatch, make_world, case), -1)
+    await _run(monkeypatch, w, name)
+    assert w.job_doc["saved_output"] == {"provider": PAID_REFERENCE[name], "image_bytes": len(_png())}
+
+
+# The S3 address each handler adds to its saved output once the upload landed.
+ADDRESS = {"bg": "image_url", "image": "image_url", "panel": "image_url", "panel_colorizer": "image_url",
+           "storyboard_editor": "image_url", "prop": "image_url", "video": "video_url", "video_inpaint": "video_url"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", list(ADDRESS))
+async def test_a_bug_after_the_upload_keeps_the_saved_address(monkeypatch, make_world, name):
+    w = make_world()
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("a bug after the upload")
+
+    monkeypatch.setattr(MODULES[name], "complete_job", broken)
+    result = await _run(monkeypatch, w, name)
+    saved = w.job_doc["saved_output"]
+    assert result["status"] == "failed" and w.provider == 1
+    w.kiq.assert_not_awaited()
+    assert saved[ADDRESS[name]] == "https://cdn/" + saved["s3_file_name"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name,fields,method", [("bg", {"bg_id": None}, "update_angle_status"),
+                                                ("image", {"frame_id": None}, "update_frame_status"),
+                                                ("prop", {"prop_id": None}, "update_prop_design_sheet")])
+async def test_a_job_without_a_record_fails_without_writing_one(monkeypatch, make_world, name, fields, method,
+                                                                 caplog):
+    case = (name, "upload", "upload_image:None", 1)
+    w = make_world()
+    w.plan["upload_image:None"] = (await _probe_start(monkeypatch, make_world, case), -1)
+    caplog.set_level(logging.INFO)
+    result = await _run(monkeypatch, w, name, **fields)
+    assert result["status"] == "failed" and w.dlq == [w.job_doc["error_code"]]
+    assert not [c for c in w.calls if c[0] == method and c[2].get("status") == "failed"]
+    assert "record's failed status" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_an_empty_image_answer_is_still_the_providers_failure(monkeypatch, make_world):
+    """``validate_image_output`` runs before the marker: an empty answer fails as on the base (validation_error, the
+    DLQ branch, no saved output), never as a paid output."""
+    w = make_world()
+
+    class Empty(ImageProvider):
+        async def generate_image(self, request, api_key):
+            self.w.call_provider("generate_image")
+            return b""
+
+    result = await drive_image(monkeypatch, w, provider=Empty(w))
+    assert result["status"] == "failed" and result["error_code"] == "validation_error"
+    assert "saved_output" not in w.job_doc and w.dlq == ["validation_error"]
+    assert not [c for c in w.calls if c[0] == "upload_image"]
+
+
+@pytest.mark.asyncio
+async def test_the_uploads_keep_their_content_types(monkeypatch, make_world):
+    expected = {"bg": ["image/png"], "image": ["image/png"], "panel": ["image/png"],
+                "panel_colorizer": ["image/png"], "storyboard_editor": ["image/png"], "prop": ["image/png"],
+                "reframe": ["image/png"], "bubble_detect": ["image/png", "image/png"],
+                "panel_splitter": ["image/webp", "image/webp"], "video": [None], "video_inpaint": [None]}
+    for name, types in expected.items():
+        w = make_world()
+        assert (await _run(monkeypatch, w, name))["status"] == "completed"
+        assert w.content_types == types, name
+
+
+# The log line each step leaves: a skippable write's "left out" warning, an upload's or a save's retry warning, a
+# fail-open booking's warning. (Pinned: the what of each bounded retry is the only trace of which step failed.)
+def _log_line(case) -> str | None:
+    name, step, key, _nth, outcome = case[:5]
+    job = "job1" if name.startswith("id_converter") else "job-1"
+    if outcome == "skip" and not key.startswith("upload"):
+        what = {"poll progress": "progress", "last progress": "progress"}.get(step, step)
+        return f"[{job}] the {what} could not be written after the paid output; left out, going on"
+    if outcome == "once":
+        return f"{job} - Failed to record credit"
+    return RETRY_LINES.get(_case_id(case))
+
+
+RETRY_LINES = {
+    "bg/upload": "uploading the background image failed (try 1/3",
+    "image/upload": "uploading the image failed (try 1/3",
+    "panel/upload": "uploading the panel image failed (try 1/3",
+    "panel_colorizer/upload": "uploading the colorized panel failed (try 1/3",
+    "storyboard_editor/upload": "uploading the storyboard image failed (try 1/3",
+    "prop/upload": "uploading the design sheet failed (try 1/3",
+    "video/download": "fetching the finished video failed (try 1/3",
+    "video/upload": "uploading the video failed (try 1/3",
+    "video_inpaint/download": "fetching the finished video failed (try 1/3",
+    "video_inpaint/upload": "uploading the video failed (try 1/3",
+    "panel_splitter/panel upload (left out, as before)": "uploading panel 0 failed (try 1/3",
+    "bubble_detect/crop upload (left out, as before)": "uploading bubble bubble-1 failed (try 1/3",
+    "reframe/upload": "uploading the reframed panel failed (try 1/3",
+    "id_converter_glossary/glossary save": "writing the glossary failed (try 1/3",
+    "id_converter_batch/chunk text upload": "uploading chunk 0 failed (try 1/3",
+    "id_converter_batch/chunk count write": "writing chunk 0's count failed (try 1/3",
+    "id_converter_batch_inline/chunk write": "writing chunk 0 failed (try 1/3",
+    "id_converter_batch_inline/project chunks write": "writing the project's chunks after chunk 0 failed (try 1/3",
+    "id_converter_batch_span/chunk report upload": "uploading chunk 0's report failed (try 1/3",
+    "id_converter_batch_span/chunk text upload": "uploading chunk 0 failed (try 1/3",
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", [c for c in CASES if _log_line(c)], ids=[_case_id(c) for c in CASES if _log_line(c)])
+async def test_each_step_after_the_paid_output_names_itself_in_the_log(monkeypatch, make_world, case, caplog):
+    name, _step, key = case[:3]
+    start = await _probe_start(monkeypatch, make_world, case)
+    w = make_world()
+    w.plan[key] = (start, -1)
+    caplog.set_level(logging.INFO)
+    await _run(monkeypatch, w, name)
+    assert _log_line(case) in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("done,message", [({"done": True, "error": None, "videos": []}, "No videos in Vertex AI response"),
+                                          ({"done": True, "error": None, "videos": [{}]},
+                                           "Missing gcsUri in Vertex AI response")])
+async def test_an_inpaint_the_provider_finished_without_a_video_is_retried_as_before(monkeypatch, make_world, done,
+                                                                                   message):
+    w = make_world()
+    result = await drive_video_inpaint(monkeypatch, w, polls=[{"done": False, "error": None}, done])
+    assert result["status"] == "retry_scheduled" and w.provider == 1
+    assert w.job_doc["error_message"] == message and "saved_output" not in w.job_doc
+    w.kiq.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_a_bubble_detection_that_fails_logs_it_and_is_retried_as_before(monkeypatch, make_world, caplog):
+    w = make_world()
+    _fail_provider(w)
+    caplog.set_level(logging.INFO)
+    result = await drive_bubble_detect(monkeypatch, w)
+    assert result["status"] == "retry_scheduled" and w.bookings == []
+    assert "[BUBBLE-DETECT] job-1 - Gemini detection failed: Down: the provider is unavailable" in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name,label", [("bubble_detect", "[BUBBLE-DETECT] job-1 - Failed to record credit"),
+                                        ("reframe", "[WEBTOON-REFRAME] job-1 - Failed to record credit")])
+async def test_a_failed_booking_is_a_warning_with_its_traceback(monkeypatch, make_world, name, label, caplog):
+    w = make_world()
+    w.plan["record_credit:None"] = (1, -1)
+    caplog.set_level(logging.INFO)
+    assert (await _run(monkeypatch, w, name))["status"] == "completed"
+    record = next(r for r in caplog.records if r.getMessage() == label)
+    assert record.levelno == logging.WARNING and record.exc_info[0] is Down
+
+
+@pytest.mark.asyncio
+async def test_reframe_books_the_cleanup_at_its_own_price(monkeypatch, make_world):
+    from app.services.credits import get_credit_cost
+
+    w = make_world()
+    assert (await drive_reframe(monkeypatch, w, type=SimpleNamespace(value="webtoon_panel")))["status"] == "completed"
+    assert w.bookings == [{"provider_id": "gemini_flash", "cost_usd": get_credit_cost("webtoon_panel", "gemini_flash")}]
+
+
+@pytest.mark.asyncio
+async def test_an_unusable_glossary_is_still_the_providers_failure(monkeypatch, make_world):
+    """The glossary's check runs before the marker: an unusable answer fails as on the base, never as a paid output."""
+    w = make_world()
+
+    async def empty(*args, **kwargs):
+        w.call_provider("analyze_glossary")
+        return [{"name": "", "type": "CHARACTER", "role": "main", "variants": []}], MagicMock()
+
+    async def run(mp, world):
+        from tests.test_id_converter_character_registry import Wiring
+
+        h = id_converter_generation
+        wiring = Wiring(mp, gate=False, series_id=None, resolve=AsyncMock())
+        wiring.job.max_retries, wiring.job.retry_count = 3, 0
+        _setup(mp, h, world, wiring.job)
+        mp.setattr(h, "_analyze_glossary_with_gemini", empty)
+        mp.setattr(h, "get_id_converter_service", lambda: FakeRecords(world))
+        return await h.process_glossary_analysis("job1")
+
+    result = await run(monkeypatch, w)
+    assert result["status"] == "failed" and result["error_code"] == "validation_error"
+    assert "saved_output" not in w.job_doc and w.dlq == ["validation_error"]
+    assert not [c for c in w.calls if c[0] == "update_glossary"]
+
+
+@pytest.mark.asyncio
+async def test_a_batch_whose_repair_fails_after_the_paid_chunk_is_not_retried(monkeypatch, make_world):
+    """Inline repair mode: the repair runs after the chunk's paid answer, so its failure is not retried."""
+    w = make_world()
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("the repair broke")
+
+    monkeypatch.setattr(id_converter_generation.span_tagging, "repair", broken)
+    result = await _batch(monkeypatch, w, inline=True, repair=True)
+    assert result["status"] == "failed" and w.provider == 1
+    w.kiq.assert_not_awaited()
+    assert w.job_doc["saved_output"] == {"provider": "gemini", "unsaved_chunk": 0}
+    assert w.job_doc["error_retryable"] is False and w.dlq == [w.job_doc["error_code"]]

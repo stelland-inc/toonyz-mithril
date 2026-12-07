@@ -283,6 +283,7 @@ async def _stage_upload(
                                             what="the video")
     except Exception as e:
         raise VideoJobError.internal(f"S3 upload failed: {e}")
+    mark_paid_output(state_machine, video_url=video_url, s3_file_name=s3_file_name)
 
     logger.info(f"[{job.id}] Stage 3 complete. S3: {s3_file_name}")
     return {"video_url": video_url, "s3_file_name": s3_file_name}
