@@ -1855,6 +1855,7 @@ async def test_a_glossary_copy_that_cannot_be_saved_leaves_the_whole_glossary_in
     line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("S1_SAVED_OUTPUT job=job1"))
     assert json.loads(line.split(" output=", 1)[1])["glossary"] == LONG_GLOSSARY
     assert "[job1] the glossary's copy could not be saved either; it is in the S1_SAVED_OUTPUT line" in caplog.text
+    assert "[job1] uploading the glossary's copy failed (try 1/3" in caplog.text
 
 
 @pytest.mark.asyncio
@@ -1913,3 +1914,15 @@ async def test_requeue_or_fail_retries_the_pending_write_only(sleeps, caplog):
                                          _failing(0, []), _failing(5, seen))
     assert failed["status"] == "failed" and seen == [1]
     assert "[j] the resume could not be queued; the job fails with its saved output" in caplog.text
+    assert "record's failed status" not in caplog.text  # a batch has no record to fail
+
+
+
+@pytest.mark.asyncio
+async def test_lipsync_resends_the_render_id_while_the_submitted_write_was_left_out(monkeypatch, make_world, sleeps):
+    w = make_world()
+    m, provider, prepared, machine = _lipsync_env(monkeypatch, w, _fallback_script)
+    await guard.skippable_write(machine, _failing(5, []), job_id="job-1", what=m.SUBMITTED)  # left out
+    await _run_lipsync(m, provider, prepared, machine)
+    write = next(c for c in w.calls if c[0] == "update_job_status" and c[1][1] == "uploading")
+    assert write[2]["provider_job_id"] == "t1"
