@@ -47,6 +47,12 @@ def _root_env() -> dict[str, str]:
     return {k: v for k, v in dotenv_values(ROOT_ENV_FILE).items() if v is not None}
 
 
+def eval_user_id() -> str:
+    """``RC3_EVAL_USER_ID`` from the loaded sandbox env, else the repo root's ``.env``: the sandbox admin the eval runs
+    as and owns its projects (#1086 S4). Empty when neither sets it."""
+    return os.environ.get("RC3_EVAL_USER_ID") or _root_env().get("RC3_EVAL_USER_ID") or ""
+
+
 def prepare(
     env_file: str = DEFAULT_ENV_FILE,
     backend_url: str | None = None,
@@ -81,7 +87,7 @@ def prepare(
         )
 
     secret = os.environ.get("INTERNAL_SERVICE_SECRET", "")
-    user_id = os.environ.get("RC3_EVAL_USER_ID") or root.get("RC3_EVAL_USER_ID") or ""
+    user_id = eval_user_id()
     if require_user and not user_id:
         raise SystemExit("RC3_EVAL_USER_ID is not set (the sandbox admin the eval runs as; .env.sandbox)")
 

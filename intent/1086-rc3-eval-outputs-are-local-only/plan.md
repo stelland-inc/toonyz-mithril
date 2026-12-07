@@ -148,15 +148,16 @@ Steps 5 and 6 land in one commit, because after it `projects.json` is no longer 
    - `ensure_project(case)` returns `find_project` if it finds one. Otherwise it queries `name == "eval-<case_id>"`
      with the same owner: one match is adopted (`update({"rc3EvalCase": case_id})`), and more than one raises. With no
      match it creates the project as today, plus `rc3EvalCase`.
-   - `prime` reads `rc3Eval` from the project snapshot and writes `rc3Eval.priming` and `rc3Eval.contract_digest`
-     with `update`, instead of `entry` and `_save_state`. If the fake doesn't support dotted paths, the whole
-     `rc3Eval` map is written.
+   - `prime(case, project_id)` reads `rc3Eval` from the project snapshot and writes `rc3Eval.priming` and
+     `rc3Eval.contract_digest` with `update` by field path, instead of `entry` and `_save_state`. Writing the whole
+     map would drop the step-7 lease, so the tests' fake (a subclass in `test_rc3_eval_store.py`) applies dotted
+     paths as Firestore does. `prime` no longer calls `ensure_project` (done here rather than in step 7).
    - `set_candidate(project_id, name)` reads the doc and refuses unless it has `rc3EvalCase` and the eval owner. A
      missing doc keeps today's `NotFound` behaviour.
    - Remove `STATE_DIR` use for state (the constant stays for run folders), `PROJECTS_FILE`, `_load_state`,
      `_save_state` and `self.state`.
-2. **`run.py` `one_case`:** clear the candidate through `await client.find_project(case.case_id)`. The priming failure
-   record takes its `project_id` from the same lookup.
+2. **`run.py` `one_case`:** `ensure_project`, then clear the candidate on that project, then `prime(case,
+   project_id)`. The priming failure record takes its `project_id` from `ensure_project` (None if that failed).
 3. **`local.setup_from_sandbox`:** this module runs without a backend and has no `SandboxClient`, so it uses a module
    function `find_project(db, user_id, case_id)` that the client method wraps.
    - `local` mode now needs `RC3_EVAL_USER_ID` to look up a project. When it isn't set, `setup_from_sandbox` returns
@@ -189,8 +190,8 @@ Steps 5 and 6 land in one commit, because after it `projects.json` is no longer 
    - `--steal-lease` passes `steal=True` and prints a warning naming the holder.
 3. `report.summarise` already counts `skipped` as not scored, because it counts every status other than `scored`
    (`report.py:114`). Only the report's per-case table needs `skipped` shown with its reason.
-4. `ensure_project` has to run before the lease, and priming moves after it. Split `prime` so that it takes a
-   `project_id` instead of calling `ensure_project` itself.
+4. `ensure_project` has to run before the lease, and priming after it. `prime` already takes a `project_id` (step 5),
+   so the lease goes between the two calls in `one_case`.
 5. Tests: take a lease; refuse a live lease; take over an expired one; steal; release only your own; a commit
    conflict in the fake, retried and then refused.
 

@@ -439,13 +439,16 @@ python -m scripts.rc3_eval.run [--case narin_ep01 ...] [--repeats N] [--include-
 ```
 
 It needs `RC3_EVAL_USER_ID` (the sandbox admin the eval runs as) in `.env.sandbox`, and `MITHRIL_BACKEND_URL` to reach
-the sandbox backend. Each case gets its own sandbox project (`eval-<case_id>`, kept in
-`mithril-backend/.rc3_eval/projects.json`). The first run of a case makes one extra, unscored run so its contract can
-be saved.
+the sandbox backend. Each case gets its own sandbox project (`eval-<case_id>`, marked with `rc3EvalCase` and owned
+by `RC3_EVAL_USER_ID`; its priming state is in the project's `rc3Eval` field, #1086). Every machine must use the same
+`RC3_EVAL_USER_ID`, or it finds no projects and makes new ones. The first run of a case makes one extra, unscored run
+so its contract can be saved. `.rc3_eval/projects.json` is no longer read: move an old one onto the projects once with
+`python -m scripts.rc3_eval.store migrate-projects` (a dry run), then `--yes`.
 
-Output goes to `mithril-backend/.rc3_eval/runs/<UTC timestamp>/` (git-ignored): `report.md`, `results.json` with every
-score and the judges' reasons, and `beats/` with the lines the judge read. The report compares the run with
-`eval/data/rc3/baseline.json` (scores only) and marks changes over 10%.
+Output goes to `mithril-backend/.rc3_eval/runs/<run ID>/` (git-ignored; the ID is the UTC timestamp and 4 hex
+characters, #1086): `report.md`, `results.json` with every score and the judges' reasons, and `beats/` with the lines
+the judge read. The run is then uploaded to the shared store (`rc3-eval/runs/<run ID>/`). The report compares the
+run with `eval/data/rc3/baseline.json` (scores only) and marks changes over 10%.
 
 - Draft cases run only with `--include-drafts`, and are never in the means or the baseline.
 - A run that failed, timed out or was made with another glossary or paragraph split is listed as not scored, never as

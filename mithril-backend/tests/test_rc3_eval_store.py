@@ -498,3 +498,240 @@ def test_resolve_setups_without_a_store_falls_back_as_before(runs_dir, monkeypat
     monkeypatch.setattr(local, "setup_from_sandbox", project)
     got = run(local.resolve_setups([SimpleNamespace(case_id="narin_ep01")], None, None, runs_dir=runs_dir))
     assert got == {"narin_ep01": "from-project"}
+
+
+# --- #1086 S4, P1-P5: projects in Firestore --------------------------------------------------------------------------
+
+EVAL_USER = "eval-admin"
+
+
+class ProjectsFirestore:
+    """``tests/rc4_ledger_firestore.py``'s fake with Firestore's reading of a dotted ``update`` key as a field path
+    (that fake merges top-level keys only; ``DELETE_FIELD`` at a path removes that key), and ``document()`` without an
+    ID making a new one."""
+
+    def __new__(cls):
+        from google.cloud.firestore_v1 import DELETE_FIELD
+
+        from tests.rc4_ledger_firestore import Col, FakeLedgerFirestore, _copy
+
+        class AutoIdCol(Col):
+            def document(self, doc_id=None):
+                self.db.next_id += 1
+                return super().document(doc_id or f"auto{self.db.next_id}")
+
+        class Fake(FakeLedgerFirestore):
+            next_id = 0
+
+            def collection(self, name):
+                return AutoIdCol(self, (name,))
+
+            def _apply(self, ops):
+                current: dict = {}
+                out = []
+                for kind, parts, data in ops:
+                    doc = current[parts] if parts in current else self.docs.get(parts)
+                    if kind == "update" and doc is not None:
+                        doc = _copy(doc)
+                        for key, value in data.items():
+                            *path, last = key.split(".")
+                            node = doc
+                            for part in path:
+                                node = node.setdefault(part, {})
+                            if value is DELETE_FIELD:
+                                node.pop(last, None)
+                            else:
+                                node[last] = value
+                        kind, data = "set", doc
+                    current[parts] = None if kind == "delete" else data
+                    out.append((kind, parts, data))
+                super()._apply(out)
+
+        return Fake()
+
+
+def _client(db, user_id=EVAL_USER):
+    from types import SimpleNamespace
+
+    from scripts.rc3_eval.sandbox_client import SandboxClient
+
+    client = SandboxClient.__new__(SandboxClient)
+    client.db = db
+    client.sandbox = SimpleNamespace(user_id=user_id)
+    return client
+
+
+def _project(db, doc_id, **fields):
+    db.put(f"projects/{doc_id}", {"ownerId": EVAL_USER, "name": "eval-narin_ep01", **fields})
+
+
+def _case(case_id="narin_ep01", text="text one", contract="c1"):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(case_id=case_id, source_text=text, glossary_digest="g1", paragraph_split="line",
+                           paragraphs=[{"id": "p1"}], contract=contract)
+
+
+def test_find_project_by_case_field_and_owner_only():
+    from scripts.rc3_eval.sandbox_client import AmbiguousProjectError, find_project
+
+    db = ProjectsFirestore()
+    _project(db, "mine", rc3EvalCase="narin_ep01")
+    _project(db, "a-pds", rc3EvalCase="narin_ep01", ownerId="someone-else")
+    _project(db, "named-only")  # the name alone is not found: no adoption on a read
+    assert run(find_project(db, EVAL_USER, "narin_ep01")) == "mine"
+    assert run(find_project(db, EVAL_USER, "other_case")) is None
+    _project(db, "second", rc3EvalCase="narin_ep01")
+    with pytest.raises(AmbiguousProjectError, match="mine, second"):
+        run(find_project(db, EVAL_USER, "narin_ep01"))
+
+
+def test_ensure_project_finds_then_adopts_by_name_then_creates():
+    db = ProjectsFirestore()
+    client = _client(db)
+    _project(db, "old", rc3Eval={"contract_digest": "c1"})
+    _project(db, "a-pds", ownerId="someone-else")
+    assert run(client.ensure_project(_case())) == "old"  # adopted
+    assert db.get("projects/old")["rc3EvalCase"] == "narin_ep01"
+    assert db.get("projects/old")["rc3Eval"] == {"contract_digest": "c1"}  # kept
+    assert db.get("projects/a-pds").get("rc3EvalCase") is None
+    assert run(client.ensure_project(_case())) == "old"  # now found
+    created = run(client.ensure_project(_case("new_case")))
+    doc = db.get(f"projects/{created}")
+    assert doc["rc3EvalCase"] == "new_case" and doc["ownerId"] == EVAL_USER and doc["name"] == "eval-new_case"
+    assert doc["projectType"] == "text-to-video-rc3"
+
+
+def test_ensure_project_refuses_two_projects_with_the_name():
+    from scripts.rc3_eval.sandbox_client import AmbiguousProjectError
+
+    db = ProjectsFirestore()
+    _project(db, "one")
+    _project(db, "two")
+    with pytest.raises(AmbiguousProjectError, match="one, two"):
+        run(_client(db).ensure_project(_case()))
+    assert not any("rc3EvalCase" in d for d in db.docs.values())
+
+
+def _priming_client(db, monkeypatch):
+    from scripts.rc3_eval import sandbox_client
+
+    client = _client(db)
+    calls = []
+
+    async def write_glossary(project_id, case):
+        return False
+
+    async def submit(project_id, case):
+        calls.append(("submit", project_id))
+        return f"run-{len(calls)}"
+
+    async def wait(project_id, run_id):
+        return {"source": {"paragraphSplit": "line", "glossaryDigest": "g1"}}
+
+    async def call(method, path, **kwargs):
+        calls.append((method, path))
+        return {"contract": {"digest": kwargs["json"]["locked_lines"]}}
+
+    monkeypatch.setattr(client, "write_glossary", write_glossary)
+    monkeypatch.setattr(client, "submit", submit)
+    monkeypatch.setattr(client, "wait", wait)
+    monkeypatch.setattr(client, "_call", call)
+    # The contract's digest is the case's ``contract`` string, carried through the PUT.
+    monkeypatch.setattr(sandbox_client, "contract_payload", lambda case: {
+        "lockedLines": case.contract, "requiredMoments": [], "dialoguePolicy": "light_edit"})
+    monkeypatch.setattr(sandbox_client.rc3_fidelity, "clean_contract", lambda payload, ids: {
+        "digest": payload["lockedLines"]})
+    return client, calls
+
+
+def test_prime_reads_and_writes_its_state_on_the_project(monkeypatch):
+    from app.core import rc3_fidelity
+
+    db = ProjectsFirestore()
+    _project(db, "p", rc3EvalCase="narin_ep01", rc3Eval={"lease": {"run_id": "keep-me"}})
+    client, calls = _priming_client(db, monkeypatch)
+
+    did = run(client.prime(_case(), "p"))
+    assert did["primed_with"] == "run-1" and did["contract_saved"] == "c1"
+    state = db.get("projects/p")["rc3Eval"]
+    assert state == {
+        "priming": {"text_digest": rc3_fidelity.text_digest("text one"), "glossary_digest": "g1", "run_id": "run-1"},
+        "contract_digest": "c1",
+        "lease": {"run_id": "keep-me"},  # other keys of the map are left alone
+    }
+
+    calls.clear()
+    did = run(client.prime(_case(), "p"))  # same text and contract: nothing to do
+    assert calls == [] and "primed_with" not in did and "contract_saved" not in did
+
+    did = run(client.prime(_case(contract="c2"), "p"))  # new contract only: no priming run
+    assert calls == [("PUT", "/rc3-fidelity")] and db.get("projects/p")["rc3Eval"]["contract_digest"] == "c2"
+
+    calls.clear()
+    did = run(client.prime(_case(text="text two", contract="c2"), "p"))  # new text: primed again, contract again
+    assert [c[0] for c in calls] == ["submit", "PUT"] and did["primed_with"] == "run-1"
+    assert db.get("projects/p")["rc3Eval"]["priming"]["text_digest"] == rc3_fidelity.text_digest("text two")
+
+
+def test_set_candidate_only_on_the_eval_users_marked_projects():
+    from google.api_core.exceptions import NotFound
+
+    db = ProjectsFirestore()
+    _project(db, "eval", rc3EvalCase="narin_ep01")
+    _project(db, "unmarked")
+    _project(db, "a-pds", rc3EvalCase="narin_ep01", ownerId="someone-else")
+    client = _client(db)
+    run(client.set_candidate("eval", "no_purpose_rules"))
+    assert db.get("projects/eval")["rc3Candidate"] == "no_purpose_rules"
+    run(client.set_candidate("eval", None))
+    assert "rc3Candidate" not in db.get("projects/eval")
+    for project_id in ("unmarked", "a-pds"):
+        with pytest.raises(RuntimeError, match="not an eval runner's project"):
+            run(client.set_candidate(project_id, "no_purpose_rules"))
+        assert "rc3Candidate" not in db.get(f"projects/{project_id}")
+    run(client.set_candidate("gone", None))  # nothing to clear
+    with pytest.raises(NotFound):
+        run(client.set_candidate("gone", "no_purpose_rules"))
+
+
+def test_setup_from_sandbox_needs_the_eval_user(monkeypatch, capsys):
+    from scripts.rc3_eval import local
+
+    monkeypatch.setattr("scripts._sandbox.eval_user_id", lambda: "")
+    assert run(local.setup_from_sandbox("narin_ep01")) is None
+    assert "RC3_EVAL_USER_ID is not set" in capsys.readouterr().err
+
+
+def test_migrate_projects_reports_every_status_and_a_dry_run_writes_nothing(tmp_path):
+    db = ProjectsFirestore()
+    priming = {"text_digest": "t", "glossary_digest": "g", "run_id": "r"}
+    _project(db, "to-write")
+    _project(db, "set", rc3EvalCase="case_set")
+    _project(db, "theirs", ownerId="someone-else")
+    _project(db, "dup")
+    _project(db, "taken", rc3EvalCase="case_taken")
+    path = tmp_path / "projects.json"
+    path.write_text(json.dumps({
+        "case_write": {"project_id": "to-write", "priming": priming, "contract_digest": "c"},
+        "case_set": {"project_id": "set"},
+        "case_missing": {"project_id": "gone"},
+        "case_theirs": {"project_id": "theirs"},
+        "case_taken": {"project_id": "dup"},
+    }))
+    before = {k: dict(v) for k, v in db.docs.items()}
+
+    dry = run(store.migrate_projects(db, EVAL_USER, path))
+    assert db.docs == before
+    assert dict((c, s) for c, _, s in dry) == {
+        "case_missing": "missing", "case_set": "already set", "case_taken": "already set (on taken)",
+        "case_theirs": "not ours", "case_write": "would write",
+    }
+
+    done = run(store.migrate_projects(db, EVAL_USER, path, write=True))
+    assert dict((c, s) for c, _, s in done)["case_write"] == "written"
+    doc = db.get("projects/to-write")
+    assert doc["rc3EvalCase"] == "case_write" and doc["rc3Eval"] == {"priming": priming, "contract_digest": "c"}
+    assert "rc3EvalCase" not in db.get("projects/theirs") and "rc3EvalCase" not in db.get("projects/dup")
+    again = run(store.migrate_projects(db, EVAL_USER, path, write=True))
+    assert dict((c, s) for c, _, s in again)["case_write"] == "already set"

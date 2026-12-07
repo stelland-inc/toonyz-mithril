@@ -642,11 +642,19 @@ def setup_from_results(case_id: str, results: dict[str, Any], label: str) -> Cas
 
 
 async def setup_from_sandbox(case_id: str) -> CaseSetup | None:
-    """The latest run's ``envConfig`` in the case's sandbox eval project (read-only), when the runner made one."""
-    from app.services.firestore import get_rc3_run_service
-    from scripts.rc3_eval.sandbox_client import _load_state
+    """The latest run's ``envConfig`` in the case's sandbox eval project (read-only), when the runner made one.
 
-    project_id = (_load_state().get(case_id) or {}).get("project_id")
+    The project is found by its ``rc3EvalCase`` field and the eval user (#1086 P4), so this needs
+    ``RC3_EVAL_USER_ID``; without it there is no project to look in."""
+    from app.services.firestore import get_db, get_rc3_run_service
+    from scripts._sandbox import eval_user_id
+    from scripts.rc3_eval.sandbox_client import find_project
+
+    user_id = eval_user_id()
+    if not user_id:
+        _say(f"{case_id}: RC3_EVAL_USER_ID is not set, so its sandbox project can't be looked up")
+        return None
+    project_id = await find_project(get_db(), user_id, case_id)
     if not project_id:
         return None
     for run in await get_rc3_run_service().list_recent_runs(project_id, limit=10):

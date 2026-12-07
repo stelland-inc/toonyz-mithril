@@ -3,6 +3,7 @@
     python -m scripts.rc3_eval.store push <run ID or dir>... | --pending | --all-local
     python -m scripts.rc3_eval.store pull <run ID>...
     python -m scripts.rc3_eval.store list [--local] [--remote]
+    python -m scripts.rc3_eval.store migrate-projects [--yes]
 
 A run folder is uploaded file by file, and ``manifest.json`` (every file's SHA-256 and size, who pushed it and when) is
 written last: a run without a manifest is incomplete, ``pull`` refuses it and ``list`` shows it as such. Uploads never
@@ -11,6 +12,9 @@ every digest and only then becomes ``.rc3_eval/runs/<run ID>/``. A pulled folder
 
 ``push --pending`` sends every run whose upload failed (the ``NOT_UPLOADED`` marker, S9). ``push --all-local`` is the
 one-time upload of the runs made before the store existed; their IDs keep their names.
+
+``migrate-projects`` is the one-time move of ``.rc3_eval/projects.json`` onto the projects (S4, P5): each project
+listed there gets ``rc3EvalCase`` and its ``rc3Eval`` priming state, after which the file is no longer read.
 
 Held-out runs never come here (S8): their results live under the held-out prefix, which only ``heldout.py`` names.
 
@@ -42,6 +46,7 @@ PRIVATE = "rc3-eval/private/"
 
 STATE_DIR = BACKEND_ROOT / ".rc3_eval"
 RUNS_DIR = STATE_DIR / "runs"
+PROJECTS_FILE = STATE_DIR / "projects.json"  # read by migrate-projects only (#1086 P5)
 
 MANIFEST = "manifest.json"
 REJUDGE = "rejudge.json"
@@ -483,6 +488,53 @@ async def cmd_list(args: argparse.Namespace, runs_dir: Path = RUNS_DIR) -> int:
     return 0
 
 
+# --- projects.json onto the projects (S4, P5) -------------------------------------------------------------------------
+
+
+async def migrate_projects(db: Any, user_id: str, path: Path = PROJECTS_FILE, *,
+                           write: bool = False) -> list[tuple[str, str, str]]:
+    """``(case_id, project_id, status)`` for each entry of ``projects.json``: ``written`` (``would write`` without
+    ``write``), ``already set``, ``missing`` or ``not ours``. Writes ``rc3EvalCase`` and ``rc3Eval`` only on a project
+    that exists, is owned by the eval user and has no ``rc3EvalCase``, and only when no other project is already the
+    case's (that one would make the lookup ambiguous)."""
+    from scripts.rc3_eval.sandbox_client import CASE_FIELD, EVAL_FIELD, find_project
+
+    entries = json.loads(path.read_text(encoding="utf-8"))
+    out = []
+    for case_id, entry in sorted(entries.items()):
+        project_id = (entry or {}).get("project_id") or ""
+        snapshot = await db.collection("projects").document(project_id).get() if project_id else None
+        data = snapshot.to_dict() if snapshot is not None and snapshot.exists else None
+        if data is None:
+            status = "missing"
+        elif data.get("ownerId") != user_id:
+            status = "not ours"
+        elif data.get(CASE_FIELD):
+            status = "already set" + ("" if data[CASE_FIELD] == case_id else f" (as {data[CASE_FIELD]})")
+        elif (other := await find_project(db, user_id, case_id)) is not None:
+            status = f"already set (on {other})"
+        else:
+            state = {k: entry[k] for k in ("priming", "contract_digest") if entry.get(k)}
+            if write:
+                await db.collection("projects").document(project_id).update({CASE_FIELD: case_id, EVAL_FIELD: state})
+            status = "written" if write else "would write"
+        out.append((case_id, project_id, status))
+    return out
+
+
+async def cmd_migrate_projects(args: argparse.Namespace, user_id: str, path: Path = PROJECTS_FILE) -> int:
+    from app.services.firestore import get_db
+
+    if not path.is_file():
+        print(f"{path}: not found; nothing to migrate")
+        return 1
+    for case_id, project_id, status in await migrate_projects(get_db(), user_id, path, write=args.yes):
+        print(f"{case_id}: {project_id or '(no project ID)'} {status}")
+    if not args.yes:
+        print("dry run; pass --yes to write")
+    return 0
+
+
 def _needs_remote(args: argparse.Namespace) -> bool:
     return not (args.command == "list" and args.local and not args.remote)
 
@@ -504,9 +556,15 @@ def main(argv: list[str] | None = None) -> None:
     lst.add_argument("--local", action="store_true", help="only runs on this machine")
     lst.add_argument("--remote", action="store_true", help="only runs in the store")
 
+    migrate = sub.add_parser("migrate-projects", help="move .rc3_eval/projects.json onto the sandbox projects (once)")
+    migrate.add_argument("--yes", action="store_true", help="write; without it, only print what would be written")
+
     args = parser.parse_args(argv)
     if args.command == "push" and sum(map(bool, (args.runs, args.pending, args.all_local))) != 1:
         parser.error("push takes run IDs, --pending or --all-local (one of them)")
+    if args.command == "migrate-projects":
+        sandbox = _sandbox.prepare(args.env_file, require_backend=False)  # needs the eval user; before any app import
+        raise SystemExit(asyncio.run(cmd_migrate_projects(args, sandbox.user_id)))
     if _needs_remote(args):
         _sandbox.prepare(args.env_file, require_user=False, require_backend=False)  # before any app import
         # A missing manifest is the normal answer for a run not pushed yet, but the S3 helpers log every miss as an

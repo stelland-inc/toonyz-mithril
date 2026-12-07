@@ -144,18 +144,19 @@ async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
         return record
 
     async def one_case(case: Any, judge_model: str) -> list[dict[str, Any]]:
+        project_id = None
         try:
             async with jobs:
+                project_id = await client.ensure_project(case)  # #1086 S4: found, adopted or created
                 # A stale field from an earlier --candidate run must not reach the priming run (#1077 P5).
-                if (client.state.get(case.case_id) or {}).get("project_id"):
-                    await client.set_candidate(client.state[case.case_id]["project_id"], None)
-                did = await client.prime(case)
+                await client.set_candidate(project_id, None)
+                did = await client.prime(case, project_id)
         except Exception as err:  # noqa: BLE001 - reported per case
             status, reason = failure(err)
             _say(f"{case.case_id}: priming {status} ({reason})")
             return [{
                 "case_id": case.case_id, "genre": case.genre, "draft": case.draft, "repeat": 0, "stage": "priming",
-                "project_id": (client.state.get(case.case_id) or {}).get("project_id"),
+                "project_id": project_id,
                 "run_id": getattr(err, "run_id", None), "status": status, "reason": f"priming: {reason}",
             }]
         # #1077 P5: priming runs as deployed (the field was cleared above); the scored repeats run the candidate.
