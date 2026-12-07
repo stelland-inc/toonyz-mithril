@@ -134,8 +134,7 @@ async def _dispatch_hard_scene_tagging(job_id: str, completed: int) -> None:
 class _PaidStepFailed(Exception):
     """CD-101: a store step after a paid call of this attempt failed. Never retried: a retry calls Gemini again."""
 
-    def __init__(self, cause: Exception):
-        super().__init__(str(cause))
+    def __init__(self, cause: Exception):  # str() is the cause's: BaseException keeps the constructor's args
         self.cause = cause
 
 

@@ -406,7 +406,8 @@ async def test_da_a_failed_credit_booking_is_logged_and_the_job_completes(monkey
         result, _ = await _run_da(monkeypatch, world)
     assert result == {"job_id": "job-1", "status": "completed", "clips_updated": 3}
     assert world.provider == 2 and world.tries("record_credit") == 2 and world.sleeps == []
-    assert sum("Failed to record credit for job job-1" in r.getMessage() for r in caplog.records) == sum(failing)
+    records = [r for r in caplog.records if "Failed to record credit for job job-1" in r.getMessage()]
+    assert len(records) == sum(failing) and all(r.exc_info and r.exc_info[0] is Down for r in records)
 
 
 @pytest.mark.asyncio
@@ -502,6 +503,23 @@ async def test_da_with_no_clip_answer_a_failed_completed_write_is_not_retried(mo
     await _run_da(monkeypatch, world)
     assert world.provider == 2 and world.sleeps == []
     assert world.job_doc["error_code"] == JOB_WRITE_FAILED
+
+
+@pytest.mark.asyncio
+async def test_da_an_error_after_the_completed_write_landed_keeps_the_job_completed_and_marked(monkeypatch):
+    world = World()
+
+    async def dispatch(job_id, completed):
+        raise RuntimeError("tagging queue down")
+
+    monkeypatch.setattr(da, "_dispatch_hard_scene_tagging", dispatch)
+    result, _ = await _run_da(monkeypatch, world)
+    assert world.provider == 2 and world.sleeps == [] and world.tries("fail_job") == 0
+    assert world.tries("update_job_status:completed") == 1 and world.tries("update_job_status:failed") == 0
+    doc = world.job_doc
+    assert doc["status"] == "completed" and doc["post_completion_error_code"] == "provider_error"
+    assert doc["post_completion_error_detail"] == "tagging queue down"
+    assert result["status"] == "completed" and result["post_completion_error_code"] == "provider_error"
 
 
 @pytest.mark.asyncio
