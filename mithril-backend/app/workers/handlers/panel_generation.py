@@ -3,6 +3,7 @@
 import base64
 import logging
 from datetime import datetime, timezone
+from functools import partial
 
 from app.config import get_settings
 from app.core.errors import (
@@ -13,6 +14,7 @@ from app.core.errors import (
 from app.core.image_models import GEMINI_IMAGE_FLASH_MODEL, GEMINI_IMAGE_PRO_MODEL
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
+from app.workers.completion_guard import complete_job, saved_output_fields, settle_after_terminal
 from app.models.job import JobDocument, JobStatus
 from app.prompts.panel import ACTIVE_PANEL_BACKGROUND_PROMPT, ACTIVE_PANEL_TRANSFORM_PROMPT
 from app.providers.llm.gemini import log_ai_call
@@ -544,16 +546,16 @@ async def _stage_complete(
 
     logger.info(f"[PANEL-GEN] {job.id} - Stage 4: COMPLETING")
 
-    state_machine.transition_to(JobStatus.COMPLETED)
-
+    # S-1: COMPLETED in memory only once the write lands (complete_job).
     logger.debug(f"[PANEL-GEN] {job.id} - Updating job_queue status to COMPLETED")
-    await job_queue_service.update_job_status(
+    await complete_job(job.id, state_machine, partial(
+        job_queue_service.update_job_status,
         job.id,
         JobStatus.COMPLETED,
         image_url=result["image_url"],
         s3_file_name=result["s3_file_name"],
         progress=1.0,
-    )
+    ), output={"image_url": result["image_url"], "s3_file_name": result["s3_file_name"]})
 
     logger.info(f"[PANEL-GEN] {job.id} - Job queue updated")
 
@@ -589,6 +591,11 @@ async def _handle_error(
     job_queue_service = get_job_queue_service()
 
     logger.error(f"[{job.id}] Error: {error.code.value} - {error.message}")
+
+    # S-1: an error after the job's completed write landed: keep it completed, mark it, never retry or fail it.
+    settled = await settle_after_terminal(job_queue_service, job.id, error, state_machine)
+    if settled is not None:
+        return settled
 
     # Create retry state from job
     retry_state = RetryState(
@@ -640,6 +647,7 @@ async def _handle_error(
             error_code=error.code.value,
             error_message=error.message,
             error_retryable=False,
+            **saved_output_fields(error),
         )
 
         # Move to dead letter queue

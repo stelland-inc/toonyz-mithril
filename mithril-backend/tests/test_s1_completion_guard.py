@@ -13,9 +13,6 @@ from app.core.errors import NON_RETRYABLE_ERRORS, RETRYABLE_ERRORS, VideoJobErro
 from app.core.state_machine import InvalidStateTransition, JobStateMachine
 from app.models.job import JobStatus
 
-pytestmark = pytest.mark.xfail(strict=True, raises=(ImportError, AttributeError),
-                               reason="S-1: the guard and its codes do not exist on the base")
-
 
 def _guard(monkeypatch=None, sleeps: list | None = None):
     guard = importlib.import_module("app.workers.completion_guard")

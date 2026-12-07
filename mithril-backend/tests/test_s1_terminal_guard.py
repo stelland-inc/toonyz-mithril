@@ -31,8 +31,8 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from PIL import Image
 
-from app.core.errors import VideoJobError
-from app.core.state_machine import InvalidStateTransition, JobStateMachine
+from app.core.errors import VideoJobError, classify_exception
+from app.core.state_machine import JobStateMachine
 from app.core.style_scorer import StyleScore
 from app.models.job import JobStatus
 from app.workers.handlers import (
@@ -531,8 +531,6 @@ def test_the_saved_output_table_names_real_addresses():
 # --- (a) the job's COMPLETED write fails ----------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, raises=InvalidStateTransition,
-                   reason="S-1: no retry of the COMPLETED write, then completed -> failed raises on the base")
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", list(SITES))
 async def test_a_completed_write_that_fails_twice_lands_on_the_third_try(monkeypatch, world, name):
@@ -553,7 +551,6 @@ async def test_a_completed_write_that_fails_twice_lands_on_the_third_try(monkeyp
 SITES_PROVIDER_CALLS = {name: 1 for name in SITES}  # one provider call (video splitter: one ffmpeg cut) per run
 
 
-@pytest.mark.xfail(strict=True, raises=InvalidStateTransition, reason="S-1: completed -> failed raises on the base")
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", list(SITES))
 async def test_a_completed_write_that_never_lands_fails_the_job_with_its_saved_output(monkeypatch, world, name):
@@ -582,7 +579,6 @@ async def test_a_completed_write_that_never_lands_fails_the_job_with_its_saved_o
 # --- (b) the record write after the job's COMPLETED write fails -------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, raises=InvalidStateTransition, reason="S-1: completed -> failed raises on the base")
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", WITH_RECORD)
 async def test_a_record_write_that_never_lands_keeps_the_job_completed_and_marked(monkeypatch, world, name):
@@ -607,7 +603,6 @@ async def test_a_record_write_that_never_lands_keeps_the_job_completed_and_marke
 # --- (c) any error after the job's COMPLETED write ---------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, raises=InvalidStateTransition, reason="S-1: completed -> failed raises on the base")
 @pytest.mark.asyncio
 async def test_an_error_after_the_prop_sheet_completed_keeps_it_completed(monkeypatch, world):
     """The PV1-D1 trigger: an error in the final log line, after the sheet and its prop record were written."""
@@ -615,7 +610,7 @@ async def test_an_error_after_the_prop_sheet_completed_keeps_it_completed(monkey
     result = await run_prop(monkeypatch, world)
     assert result["status"] == "completed"
     assert world.job_doc["status"] == "completed"
-    assert world.job_doc["post_completion_error_code"] == "internal_error"
+    assert world.job_doc["post_completion_error_code"] == classify_exception(TypeError("format")).code.value
     assert world.records["update_prop_design_sheet"]["status"] == "completed"
     assert world.dlq == [] and world.provider == 1
     world.kiq.assert_not_awaited()
@@ -654,7 +649,6 @@ def _error_world(monkeypatch, world, name):
     return getattr(module, fn_name), job, machine, extra
 
 
-@pytest.mark.xfail(strict=True, raises=InvalidStateTransition, reason="S-1: completed -> failed raises on the base")
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", list(ERROR_HANDLERS))
 @pytest.mark.parametrize("error", [VideoJobError.internal("boom after completion"),
@@ -673,7 +667,6 @@ async def test_handle_error_on_a_completed_job_never_raises_retries_or_fails_it(
     world.kiq.assert_not_awaited()
 
 
-@pytest.mark.xfail(strict=True, raises=InvalidStateTransition, reason="S-1: completed -> failed raises on the base")
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", list(ERROR_HANDLERS))
 async def test_handle_error_on_a_completed_job_returns_even_when_its_mark_cannot_be_written(monkeypatch, world, name):

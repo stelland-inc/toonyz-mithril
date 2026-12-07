@@ -7,6 +7,7 @@ import json
 import logging
 import time
 from datetime import datetime, timezone
+from functools import partial
 
 from app.config import get_settings
 from app.core.errors import (
@@ -23,6 +24,7 @@ from app.core.qa_reroll import select_reroll_targets
 from app.core.rate_limiter import distributed_rate_limit
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
+from app.workers.completion_guard import complete_job, saved_output_fields, settle_after_terminal, write_record
 from app.core.validators import validate_id_converter_glossary_output, validate_id_converter_batch_chunk_output
 from app.models.job import IdConverterBatchJobSubmitRequest, JobDocument, JobStatus
 from app.prompts.id_converter import (
@@ -55,6 +57,9 @@ from app.services.s3 import (
 from app.observability import bind_job_context, current_job_context
 
 logger = logging.getLogger(__name__)
+
+# S-1: where a glossary or batch result is saved before its job's completed write (named in a failed write's message).
+ID_CONVERTER_DOCUMENT = "the project's ID converter document"
 settings = get_settings()
 
 # Targeted-reroll opt-in for Gate 1 QA rules (#664). MEASURE-FIRST: stays empty
@@ -514,9 +519,9 @@ async def process_glossary_analysis(
             logger.warning(f"[ID-CONV-GLOSSARY] {job_id} - QA harness failed to build report", exc_info=True)
             qa_report = None
 
-        # Update job with results
-        state_machine.transition_to(JobStatus.COMPLETED)
-        await job_queue_service.update_job_status(
+        # Update job with results (S-1: COMPLETED in memory only once the write lands; the glossary is saved above)
+        await complete_job(job_id, state_machine, partial(
+            job_queue_service.update_job_status,
             job_id,
             JobStatus.COMPLETED,
             progress=1.0,
@@ -524,7 +529,7 @@ async def process_glossary_analysis(
             qa_report=qa_report,
             character_registry_report=registry_report,
             place_registry_report=place_report,
-        )
+        ), output={"entity_count": len(entities), "saved_on": ID_CONVERTER_DOCUMENT})
 
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} ========== JOB COMPLETED SUCCESSFULLY ==========")
         return {
@@ -891,6 +896,11 @@ async def _handle_glossary_error(
 
     logger.error(f"[{job.id}] Glossary error: {error.code.value} - {error.message}")
 
+    # S-1: an error after the job's completed write landed: keep it completed, mark it, never retry or fail it.
+    settled = await settle_after_terminal(job_queue_service, job.id, error, state_machine)
+    if settled is not None:
+        return settled
+
     # Create retry state from job
     retry_state = RetryState(
         max_retries=job.max_retries,
@@ -940,6 +950,7 @@ async def _handle_glossary_error(
             error_code=error.code.value,
             error_message=error.message,
             error_retryable=False,
+            **saved_output_fields(error),
             validation_stage=getattr(error, "_stage", None),
         )
 
@@ -1476,20 +1487,22 @@ async def process_batch_conversion(
                 job_id, tag_report={"mode": REPAIR_MODE, **span_tagging.summarize(repair_reports)}
             )
 
-        # Mark complete
-        state_machine.transition_to(JobStatus.COMPLETED)
-        await job_queue_service.update_job_status(
+        # Mark complete (S-1: COMPLETED in memory only once the write lands; the converted text is saved above)
+        output = {"completed_chunks": total_chunks, "saved_on": ID_CONVERTER_DOCUMENT}
+        await complete_job(job_id, state_machine, partial(
+            job_queue_service.update_job_status,
             job_id,
             JobStatus.COMPLETED,
             progress=1.0,
             completed_chunks=total_chunks,
-        )
+        ), output=output)
 
         # Update idConverter step to completed
-        await id_converter_service.update_step(
+        await write_record(job_id, partial(
+            id_converter_service.update_step,
             project_id=job.project_id,
             current_step="completed",
-        )
+        ), output=output, what="the ID converter step")
 
         logger.info(f"[ID-CONV-BATCH] {job_id} ========== JOB COMPLETED SUCCESSFULLY ==========")
         return {
@@ -1714,6 +1727,11 @@ async def _handle_batch_error(
 
     logger.error(f"[{job.id}] Batch error at chunk {job.current_chunk_index}: {error.code.value} - {error.message}")
 
+    # S-1: an error after the job's completed write landed: keep it completed, mark it, never retry or fail it.
+    settled = await settle_after_terminal(job_queue_service, job.id, error, state_machine)
+    if settled is not None:
+        return settled
+
     # Create retry state from job
     retry_state = RetryState(
         max_retries=job.max_retries,
@@ -1764,6 +1782,7 @@ async def _handle_batch_error(
             error_code=error.code.value,
             error_message=error.message,
             error_retryable=False,
+            **saved_output_fields(error),
             validation_stage=getattr(error, "_stage", None),
         )
 

@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from datetime import datetime, timezone
+from functools import partial
 
 from app.config import get_settings
 from app.core.errors import (
@@ -14,6 +15,7 @@ from app.core.head_crop_guard import check_silhouette_intact
 from app.core.judge_sampling import should_sample
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
+from app.workers.completion_guard import complete_job, saved_output_fields, settle_after_terminal, write_record
 from app.core.style_scorer import StyleScore, not_measured, score_style_consistency
 from app.models.job import JobDocument, JobStatus
 from app.providers.image import gemini_image_provider
@@ -677,7 +679,9 @@ async def _stage_complete(
 
     logger.info(f"[PROP-GEN] {job.id} - Stage 4: COMPLETING")
 
-    state_machine.transition_to(JobStatus.COMPLETED)
+    # S-1: COMPLETED in memory only once the write below lands (complete_job).
+    output = {"image_url": result["image_url"], "s3_file_name": result["s3_file_name"],
+              **({"headless_image_url": result["headless_image_url"]} if result.get("headless_image_url") else {})}
 
     # Build style fields for job update
     style_updates: dict = {}
@@ -692,7 +696,8 @@ async def _stage_complete(
 
     # Update job queue
     logger.debug(f"[PROP-GEN] {job.id} - Updating job_queue status to COMPLETED")
-    await job_queue_service.update_job_status(
+    await complete_job(job.id, state_machine, partial(
+        job_queue_service.update_job_status,
         job.id,
         JobStatus.COMPLETED,
         image_url=result["image_url"],
@@ -700,13 +705,14 @@ async def _stage_complete(
         progress=1.0,
         **({"headless_image_url": result["headless_image_url"]} if result.get("headless_image_url") else {}),
         **style_updates,
-    )
+    ), output=output)
     logger.info(f"[PROP-GEN] {job.id} - ✓ Job queue updated")
 
     # Update prop design sheet in project Firestore
     if job.prop_id:
         logger.debug(f"[PROP-GEN] {job.id} - Updating prop design sheet in project/{job.project_id}/mithril/propDesignerResult")
-        await prop_design_sheet_service.update_prop_design_sheet(
+        await write_record(job.id, partial(
+            prop_design_sheet_service.update_prop_design_sheet,
             project_id=job.project_id,
             prop_id=job.prop_id,
             status="completed",
@@ -716,7 +722,7 @@ async def _stage_complete(
             jobId=job.id,
             error=None,  # Clear any previous errors
             headlessSheetImageRef=result.get("headless_image_url"),
-        )
+        ), output=output, what=f"prop {job.prop_id}")
         logger.info(f"[PROP-GEN] {job.id} - ✓ Prop design sheet updated")
     else:
         logger.warning(f"[PROP-GEN] {job.id} - No prop_id, skipping prop update")
@@ -763,6 +769,11 @@ async def _handle_error(
     prop_design_sheet_service = get_prop_design_sheet_service()
 
     logger.error(f"[{job.id}] Error: {error.code.value} - {error.message}")
+
+    # S-1: an error after the job's completed write landed: keep it completed, mark it, never retry or fail it.
+    settled = await settle_after_terminal(job_queue_service, job.id, error, state_machine)
+    if settled is not None:
+        return settled
 
     # Create retry state from job
     retry_state = RetryState(
@@ -823,6 +834,7 @@ async def _handle_error(
             error_code=error.code.value,
             error_message=error.message,
             error_retryable=False,
+            **saved_output_fields(error),
         )
 
         # Move to dead letter queue

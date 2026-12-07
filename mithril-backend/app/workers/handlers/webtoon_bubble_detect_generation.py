@@ -10,6 +10,7 @@ import json
 import logging
 import uuid
 from datetime import datetime, timezone
+from functools import partial
 
 from app.config import get_settings
 from app.core.errors import (
@@ -19,6 +20,7 @@ from app.core.errors import (
 )
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
+from app.workers.completion_guard import complete_job, saved_output_fields, settle_after_terminal
 from app.models.job import JobDocument, JobStatus
 from app.prompts.webtoon_bubble_detect import ACTIVE_WEBTOON_BUBBLE_DETECT_PROMPT
 from app.providers.llm.base import Usage
@@ -657,15 +659,15 @@ async def _stage_complete(
     job_queue_service = get_job_queue_service()
 
     logger.info(f"[BUBBLE-DETECT] {job.id} - Stage 4: COMPLETING")
-    state_machine.transition_to(JobStatus.COMPLETED)
-
-    await job_queue_service.update_webtoon_bubble_detect_job(
+    # S-1: COMPLETED in memory only once the write (job + the page's bubble document) lands (complete_job).
+    await complete_job(job.id, state_machine, partial(
+        job_queue_service.update_webtoon_bubble_detect_job,
         job_id=job.id,
         project_id=job.project_id,
         page_index=job.page_index or 0,
         status=JobStatus.COMPLETED,
         bubble_items=bubble_items,
-    )
+    ), output={"bubble_crop_urls": [item["image_ref"] for item in bubble_items if item.get("image_ref")]})
 
 
 async def _handle_cancellation(
@@ -695,6 +697,11 @@ async def _handle_error(
     job_queue_service = get_job_queue_service()
 
     logger.error(f"[{job.id}] Error: {error.code.value} - {error.message}")
+
+    # S-1: an error after the job's completed write landed: keep it completed, mark it, never retry or fail it.
+    settled = await settle_after_terminal(job_queue_service, job.id, error, state_machine)
+    if settled is not None:
+        return settled
 
     retry_state = RetryState(
         max_retries=job.max_retries,
@@ -737,6 +744,7 @@ async def _handle_error(
             error_code=error.code.value,
             error_message=error.message,
             error_retryable=False,
+            **saved_output_fields(error),
         )
 
         await job_queue_service.move_to_dlq(

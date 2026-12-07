@@ -19,6 +19,7 @@ import logging
 import math
 from datetime import datetime, timezone
 from io import BytesIO
+from functools import partial
 
 from app.config import get_settings
 from app.core.errors import (
@@ -28,6 +29,7 @@ from app.core.errors import (
 from app.core.image_models import GEMINI_IMAGE_FLASH_MODEL
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
+from app.workers.completion_guard import complete_job, saved_output_fields, settle_after_terminal
 from app.models.job import JobDocument, JobStatus
 from app.prompts.webtoon_reframe import ACTIVE_WEBTOON_REFRAME_CLEANUP_PROMPT
 from app.providers.llm.gemini import log_ai_call
@@ -563,9 +565,9 @@ async def process_webtoon_reframe_generation(
 
         # ── Stage 4: COMPLETING ───────────────────────────────────────────────
         logger.info(f"[WEBTOON-REFRAME] {job_id} - Stage 4: COMPLETING")
-        state_machine.transition_to(JobStatus.COMPLETED)
-
-        await job_queue_service.update_webtoon_panel_job(
+        # S-1: COMPLETED in memory only once the write (job + the panel's document) lands (complete_job).
+        await complete_job(job_id, state_machine, partial(
+            job_queue_service.update_webtoon_panel_job,
             job_id=job_id,
             project_id=job.project_id,
             page_index=page_index,
@@ -574,7 +576,7 @@ async def process_webtoon_reframe_generation(
             reframed_image_ref=s3_key,
             image_url=image_url,
             placement=placement,
-        )
+        ), output={"image_url": image_url, "reframed_image_ref": s3_key})
 
         logger.info(f"[WEBTOON-REFRAME] {job_id} ========== JOB COMPLETED ==========")
         return {
@@ -626,6 +628,11 @@ async def _handle_error(
 
     logger.error(f"[WEBTOON-REFRAME] [{job.id}] Error: {error.code.value} - {error.message}")
 
+    # S-1: an error after the job's completed write landed: keep it completed, mark it, never retry or fail it.
+    settled = await settle_after_terminal(job_queue_service, job.id, error, state_machine)
+    if settled is not None:
+        return settled
+
     retry_state = RetryState(
         max_retries=job.max_retries,
         retry_count=job.retry_count,
@@ -667,6 +674,7 @@ async def _handle_error(
             error_code=error.code.value,
             error_message=error.message,
             error_retryable=False,
+            **saved_output_fields(error),
         )
 
         await job_queue_service.move_to_dlq(

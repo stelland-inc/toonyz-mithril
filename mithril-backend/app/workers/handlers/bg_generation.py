@@ -2,6 +2,7 @@
 
 import logging
 from datetime import datetime, timezone
+from functools import partial
 
 from app.config import get_settings
 from app.core.bg_sheet_qa import build_bg_sheet_qa_report
@@ -13,6 +14,7 @@ from app.core.errors import (
 )
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
+from app.workers.completion_guard import complete_job, saved_output_fields, settle_after_terminal, write_record
 from app.models.job import JobDocument, JobStatus
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
@@ -315,7 +317,8 @@ async def _stage_complete(
 
     logger.info(f"[BG-GEN] {job.id} - Stage 4: COMPLETING")
 
-    state_machine.transition_to(JobStatus.COMPLETED)
+    # S-1: COMPLETED in memory only once the write below lands (complete_job).
+    output = {"image_url": result["image_url"], "s3_file_name": result["s3_file_name"]}
 
     # Deterministic rule-check QA harness (#662): non-blocking, observability-only.
     # A single bg job only has its own angle's prompt, so the multi-angle checks
@@ -357,20 +360,22 @@ async def _stage_complete(
 
     # Update job queue
     logger.debug(f"[BG-GEN] {job.id} - Updating job_queue status to COMPLETED")
-    await job_queue_service.update_job_status(
+    await complete_job(job.id, state_machine, partial(
+        job_queue_service.update_job_status,
         job.id,
         JobStatus.COMPLETED,
         image_url=result["image_url"],
         s3_file_name=result["s3_file_name"],
         progress=1.0,
         qa_report=qa_report,
-    )
+    ), output=output)
     logger.info(f"[BG-GEN] {job.id} - Job queue updated")
 
     # Update background angle in project Firestore
     if job.bg_id and job.bg_angle:
         logger.debug(f"[BG-GEN] {job.id} - Updating background angle in project/{job.project_id}/bgSheet/backgrounds/{job.bg_id}")
-        await bg_angle_service.update_angle_status(
+        await write_record(job.id, partial(
+            bg_angle_service.update_angle_status,
             project_id=job.project_id,
             bg_id=job.bg_id,
             angle=job.bg_angle,
@@ -378,7 +383,7 @@ async def _stage_complete(
             imageRef=result["image_url"],
             s3FileName=result["s3_file_name"],
             jobId=job.id,
-        )
+        ), output=output, what=f"background {job.bg_id} angle {job.bg_angle}")
         logger.info(f"[BG-GEN] {job.id} - Background angle updated")
     else:
         logger.warning(f"[BG-GEN] {job.id} - No bg_id/bg_angle, skipping angle update")
@@ -414,6 +419,11 @@ async def _handle_error(
     bg_angle_service = get_bg_angle_service()
 
     logger.error(f"[{job.id}] Error: {error.code.value} - {error.message}")
+
+    # S-1: an error after the job's completed write landed: keep it completed, mark it, never retry or fail it.
+    settled = await settle_after_terminal(job_queue_service, job.id, error, state_machine)
+    if settled is not None:
+        return settled
 
     # Create retry state from job
     retry_state = RetryState(
@@ -475,6 +485,7 @@ async def _handle_error(
             error_code=error.code.value,
             error_message=error.message,
             error_retryable=False,
+            **saved_output_fields(error),
         )
 
         # Move to dead letter queue

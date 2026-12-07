@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from datetime import datetime, timezone
+from functools import partial
 
 from app.api.deps import CurrentUser
 from app.api.video_job_access import VideoJobRefused, check_project, check_source, gcs_upload_ok
@@ -10,6 +11,7 @@ from app.config import get_settings
 from app.core.errors import ErrorCode, VideoJobError, classify_exception
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
+from app.workers.completion_guard import complete_job, saved_output_fields, settle_after_terminal
 from app.models.job import JobDocument, JobStatus
 from app.providers import vertex_inpaint
 from app.services.firestore import get_job_queue_service
@@ -274,14 +276,15 @@ async def _stage_complete(
     """Stage 4: Update Firestore and mark complete."""
     job_queue_service = get_job_queue_service()
 
-    state_machine.transition_to(JobStatus.COMPLETED)
-    await job_queue_service.update_job_status(
+    # S-1: COMPLETED in memory only once the write lands (complete_job).
+    await complete_job(job.id, state_machine, partial(
+        job_queue_service.update_job_status,
         job.id,
         JobStatus.COMPLETED,
         video_url=result["video_url"],
         s3_file_name=result["s3_file_name"],
         progress=1.0,
-    )
+    ), output={"video_url": result["video_url"], "s3_file_name": result["s3_file_name"]})
 
 
 async def _handle_cancellation(
@@ -307,6 +310,11 @@ async def _handle_error(
 
     job_queue_service = get_job_queue_service()
     logger.error(f"[{job.id}] Error: {error.code.value} - {error.message}")
+
+    # S-1: an error after the job's completed write landed: keep it completed, mark it, never retry or fail it.
+    settled = await settle_after_terminal(job_queue_service, job.id, error, state_machine)
+    if settled is not None:
+        return settled
 
     retry_state = RetryState(max_retries=job.max_retries, retry_count=job.retry_count)
     retry_state.record_failure(error.code.value, error.message)
@@ -339,6 +347,7 @@ async def _handle_error(
         error_code=error.code.value,
         error_message=error.message,
         error_retryable=False,
+        **saved_output_fields(error),
     )
     await job_queue_service.move_to_dlq(
         job.id,

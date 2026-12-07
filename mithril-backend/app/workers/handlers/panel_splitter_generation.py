@@ -11,6 +11,7 @@ import httpx
 from google import genai
 from google.genai import types
 from PIL import Image
+from functools import partial
 
 from app.config import get_settings
 from app.core.errors import (
@@ -19,6 +20,7 @@ from app.core.errors import (
 )
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
+from app.workers.completion_guard import complete_job, saved_output_fields, settle_after_terminal
 from app.models.job import JobDocument, JobStatus
 from app.prompts.panel_splitter import ACTIVE_PANEL_SPLITTER_DETECT_PROMPT
 from app.providers.llm.gemini import log_ai_call
@@ -247,6 +249,11 @@ async def _handle_error(
 
     logger.error(f"[PANEL-SPLITTER] [{job.id}] Error: {error.code.value} - {error.message}")
 
+    # S-1: an error after the job's completed write landed: keep it completed, mark it, never retry or fail it.
+    settled = await settle_after_terminal(job_queue_service, job.id, error, state_machine)
+    if settled is not None:
+        return settled
+
     retry_state = RetryState(
         max_retries=job.max_retries,
         retry_count=job.retry_count,
@@ -290,6 +297,7 @@ async def _handle_error(
             error_code=error.code.value,
             error_message=error.message,
             error_retryable=False,
+            **saved_output_fields(error),
         )
 
         await job_queue_service.move_to_dlq(
@@ -428,13 +436,13 @@ async def _process_panel_splitter_impl(
         if not panels:
             logger.warning(f"[PANEL-SPLITTER] {job_id} - No panels detected")
             # Still complete successfully with empty panels
-            state_machine.transition_to(JobStatus.COMPLETED)
-            await job_queue_service.update_job_status(
+            await complete_job(job_id, state_machine, partial(  # S-1: COMPLETED in memory once the write lands
+                job_queue_service.update_job_status,
                 job_id,
                 JobStatus.COMPLETED,
                 progress=1.0,
                 detected_panels=[],
-            )
+            ), output={"panel_count": 0, "panel_urls": []})
             return {
                 "job_id": job_id,
                 "status": "completed",
@@ -494,13 +502,13 @@ async def _process_panel_splitter_impl(
         logger.info(f"[PANEL-SPLITTER] {job_id} - Successfully cropped and uploaded {len(detected_panels)} panels")
 
         # 5. COMPLETED
-        state_machine.transition_to(JobStatus.COMPLETED)
-        await job_queue_service.update_job_status(
+        await complete_job(job_id, state_machine, partial(  # S-1: COMPLETED in memory once the write lands
+            job_queue_service.update_job_status,
             job_id,
             JobStatus.COMPLETED,
             progress=1.0,
             detected_panels=detected_panels,
-        )
+        ), output={"panel_count": len(detected_panels), "panel_urls": [p["imageUrl"] for p in detected_panels]})
 
         logger.info(f"[PANEL-SPLITTER] {job_id} ========== JOB COMPLETED SUCCESSFULLY ==========")
         return {
