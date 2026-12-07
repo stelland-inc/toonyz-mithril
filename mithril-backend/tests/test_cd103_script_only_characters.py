@@ -2,7 +2,7 @@
 normal flow, so the planning gate and the voice gate are satisfied by approving them: no override, no Story setup re-run.
 
 Found in a real demo run: the script named a person the glossary did not have (``C_NEW_DREAM_BOY``). The server's runs
-were the glossary's only (``rc3_step3_records.project_run``, ``rc3_voices.seed_all``), so he was never asked about, had
+were the glossary's only (``rc3_step3_records.project_run`` then, ``rc3_voices.seed_all``), so he was never asked about, had
 no record to approve (Direction stopped, 409 ``step3_not_ready``) and no voice profile to approve or acknowledge (the plan
 stopped, ``VOICE_NOT_APPROVED``).
 
@@ -459,3 +459,238 @@ def test_an_answer_with_the_run_in_a_project_whose_scope_is_closed_is_refused_no
     status, code = status_of(answer_new())
     assert status == 409 and code == "series_gate_closed"
     assert db.docs == before
+
+
+# --- mutation remediation round 1 (targeted campaigns on b08aa0697) ------------------------------------------------
+
+
+@pytest.mark.parametrize(("words", "years"), [
+    ("한 살", 1), ("두 살", 2), ("세 살", 3), ("네 살", 4), ("다섯 살", 5), ("여섯 살", 6), ("일곱 살", 7), ("여덟 살", 8),
+    ("아홉 살", 9), ("열 살", 10), ("열한 살", 11), ("스무 살", 20), ("스물두 살", 22), ("서른 살", 30), ("마흔세 살", 43),
+    ("쉰 살", 50), ("예순 살", 60), ("일흔 살", 70), ("여든 살", 80), ("아흔아홉 살", 99), ("여덟살", 8),
+    ("7살", 7), ("12 세", 12), ("a 9-year-old", 9), ("age 64", 64), ("15 yrs old", 15),
+    ("서울에서 살았다", None), ("살짝 웃었다", None), ("19세기", None), ("", None),
+])
+def test_an_age_in_years_is_read_exactly(words, years):
+    assert characters()._years(words) == years
+
+
+@pytest.mark.parametrize(("years", "stage"), [
+    (0, "young_child"), (6, "young_child"), (7, "pre_teen"), (11, "pre_teen"), (12, "teenager"), (17, "teenager"),
+    (18, "young_adult"), (29, "young_adult"), (30, "middle_aged"), (55, "middle_aged"), (56, "elderly"), (99, "elderly"),
+])
+def test_the_stage_of_an_age_is_the_id_converters_range(years, stage):
+    assert characters()._stage(years) == stage
+
+
+def test_what_is_not_an_id_a_glossary_or_a_story_pack_is_read_as_nothing():
+    c = characters()
+    assert [c._id(v) for v in ("C_X", " C_X", "C_X ", "", None, 3)] == ["C_X", None, None, None, None, None]
+    glossary = ["x", {"variants": "C_A"}, {"variants": ["C_B", {"id": " C_C"}, {"id": "C_D"}]}, {"name": "no variants"}]
+    assert c.glossary_ids(glossary) == {"C_D"} and c.glossary_ids({"C_D": 1}) == set()
+    pack = {"entities": ["x", {"entity_id": "C_A", "display_name": "가"}, {"entity_id": "C_A", "display_name": "나"},
+                         {"entity_id": " C_B", "display_name": "다"}, {"display_name": "라"}]}
+    assert c.name_of(pack, "C_A") == "가" and c.name_of(pack, " C_B") == "" and c.name_of({"entities": "x"}, "C_A") == ""
+    script = {"scenes": [{"scene_id": "S1", "beats": "B1"}, {"scene_id": "S2", "beats": [
+        {"beat_id": "B2", "kind": "action", "actor_refs": "C_ZED"},
+        {"beat_id": "B3", "kind": "action", "actor_refs": ["C_ZED"]}]}]}
+    assert c.script_only(script, pack, glossary) == [{"id": "C_ZED", "type": "CHARACTER", "name": ""}]
+    assert c.script_only({"scenes": "S1"}, pack, glossary) == []
+
+
+def test_the_draft_hints_read_the_name_before_the_facts():
+    c = characters()
+    pack = {"entities": [
+        {"entity_id": "C_A", "display_name": "8살 소년", "facts": "40살 여자", "source_refs": []},
+        {"entity_id": "C_B", "display_name": "아기", "facts": "고등학생 남자", "source_refs": []},
+        {"entity_id": "C_C", "display_name": "옆집", "facts": "고등학생 소녀", "source_refs": []},
+        {"entity_id": "C_D", "display_name": "옆집", "facts": "", "source_refs": []}]}
+    assert c.voice_entity(pack, "C_A")["variants"] == [{"id": "C_A", "gender": "male", "ageCategory": "pre_teen"}]
+    assert c.voice_entity(pack, "C_B")["variants"] == [{"id": "C_B", "gender": "male", "ageCategory": "young_child"}]
+    assert c.voice_entity(pack, "C_C")["variants"] == [{"id": "C_C", "gender": "female", "ageCategory": "teenager"}]
+    assert c.voice_entity(pack, "C_D")["variants"] == [{"id": "C_D", "gender": None, "ageCategory": None}]
+
+
+class CountingStore:
+    """The route's Store, counting the episode reads the questions make."""
+
+    def __init__(self, real):
+        self.real, self.reads = real, []
+
+    def __getattr__(self, name):
+        return getattr(self.real, name)
+
+    async def questions(self, root, entries):
+        self.reads.append([e["ids"][0]["id"] for e in entries if e["from"] == "script"])
+        return await self.real.questions(root, entries)
+
+
+def counting(monkeypatch):
+    spy = CountingStore(route.get_store())
+    monkeypatch.setattr(route, "get_store", lambda: spy)
+    return spy
+
+
+def test_the_list_reads_the_episode_once_per_run_it_needs(decides, monkeypatch):
+    plain = {"script": {"scenes": [{"scene_id": "S1", "beats": [
+        {"beat_id": "B1", "kind": "dialogue", "actor_refs": ["C_HAYUN"], "source_refs": []}]}]}, "storyPack": STORY_PACK}
+    project(monkeypatch, runs={RUN_ID: RUN_DOC, "run_plain": plain})
+    start()
+    spy = counting(monkeypatch)
+    listed("run_plain")
+    assert spy.reads == [[]]  # no one new in that script: the glossary's run, read once
+    spy.reads.clear()
+    listed(RUN_ID)
+    assert spy.reads == [[], [BOY]]  # the glossary's alone (are its people made?), then the whole run, reused
+    spy.reads.clear()
+    listed()
+    assert spy.reads == [[]]
+
+
+def test_a_script_id_a_link_holds_is_left_out_and_the_others_are_still_asked(decides, monkeypatch):
+    two = copy.deepcopy(RUN_DOC)
+    two["script"]["scenes"][0]["beats"].append(
+        {"beat_id": "B4", "kind": "dialogue", "actor_refs": ["C_NEW_SHADOW"], "source_refs": ["P0001"], "text": "..."})
+    two["storyPack"]["entities"].append({"entity_id": "C_NEW_SHADOW", "display_name": "그림자", "facts": "검은 형체.",
+                                         "source_refs": ["P0001"]})
+    project(monkeypatch, runs={RUN_ID: two})
+    start()
+    run(answer_new())
+    spy = counting(monkeypatch)
+    questions = listed(RUN_ID)["questions"]
+    assert [q["ids"][0]["id"] for q in questions] == ["C_NEW_SHADOW"]
+    assert spy.reads == [[], [BOY, "C_NEW_SHADOW"], ["C_NEW_SHADOW"]]
+    body = answer_body(question_ids=["C_NEW_SHADOW"], reply={"answer": "new"}, run_id=RUN_ID, request_id="page_request_4")
+    assert run(route.answer_question(body, OWNER_USER, proxied()))["outcome"] == "written"
+    spy.reads.clear()
+    assert listed(RUN_ID)["questions"] == [] and spy.reads == [[], [BOY, "C_NEW_SHADOW"]]
+
+
+def test_only_people_held_back_count_as_not_made_yet_a_new_prop_does_not(decides, monkeypatch):
+    sources = project(monkeypatch)
+    sources.glossary = [e for e in copy.deepcopy(qa.RUN_1) if e["type"] == "CHARACTER"]
+    start()
+    sources.glossary = copy.deepcopy(qa.RUN_1)  # Step 1 ran again: the necklace, a prop no record has yet
+    assert [q["ids"][0]["id"] for q in boy_questions(listed(RUN_ID))] == [BOY]
+
+
+def test_refusals_of_the_run_say_what_is_wrong(decides, monkeypatch):
+    project(monkeypatch)
+    with pytest.raises(HTTPException) as caught:
+        run(route.list_records(PROJECT_ID, OWNER_USER, run_id="a/b"))
+    assert caught.value.detail == {"code": "run_unknown", "message": "There is no such script"}
+    start()
+    from app.core import rc3_step3_scope as SC
+
+    route.get_client().docs[SC.project_root(PROJECT_ID)] = {"seriesId": "series1"}
+    with pytest.raises(HTTPException) as closed:
+        run(answer_new())
+    assert closed.value.detail == {"code": "series_gate_closed", "message": "These records cannot be read here"}
+
+
+def test_an_error_reading_the_run_that_names_no_refusal_is_not_hidden(decides, monkeypatch):
+    project(monkeypatch)
+    start()
+
+    async def broken(root, entries):
+        raise ValueError("not a refusal")
+
+    monkeypatch.setattr(route.get_store(), "questions", broken)
+    with pytest.raises(ValueError, match="not a refusal"):
+        run(answer_new())
+
+
+@pytest.mark.asyncio
+async def test_a_seeded_glossary_draft_keeps_its_glossary_name_and_the_count_covers_his_voice(voices):
+    out = await seed(RUN_ID)
+    assert out["characters"] == 4 and out["existing"] == 0 and len(out["created"]) == 4
+    hayun = voices.by_key("name:하윤")
+    assert hayun["displayName"] == "하윤" and hayun["names"] == ["하윤"]
+    again = await seed(RUN_ID)
+    assert again == {"created": [], "existing": 4, "characters": 4}
+
+
+@pytest.mark.asyncio
+async def test_a_script_speaker_with_no_name_in_the_story_pack_is_shown_by_his_id(voices):
+    voices.runs[RUN_ID]["storyPack"] = {"entities": []}
+    await seed(RUN_ID)
+    boy = voices.by_key(f"name:{BOY}")
+    assert boy["displayName"] == BOY and boy["names"] == [BOY] and boy["traits"] == {}
+
+
+@pytest.mark.asyncio
+async def test_a_seed_run_id_is_a_document_name_and_a_missing_run_says_so(voices):
+    with pytest.raises(ValueError):
+        voice_route.SeedRequest(project_id="p1", run_id="a/b")
+    assert voice_route.SeedRequest(project_id="p1").run_id is None
+    with pytest.raises(HTTPException) as missing:
+        await seed("run_missing")
+    assert missing.value.detail == {"code": "not_found", "message": "No such run"}
+
+
+@pytest.mark.asyncio
+async def test_drafting_at_the_gate_reads_nothing_more_for_a_glossary_speaker(voices, monkeypatch):
+    reads = []
+    real = voices.list_voice_profiles
+
+    async def listing(project_id):
+        reads.append(project_id)
+        return await real(project_id)
+
+    monkeypatch.setattr(voices, "list_voice_profiles", listing)
+    assert await rc3_voices.draft_script_voices("p1", RUN_DOC, ["C_HAYUN"]) == []
+    assert reads == [] and voices.profiles == {}
+    assert await rc3_voices.draft_script_voices("p1", RUN_DOC, [BOY]) == [f"name:{BOY}"]
+    assert reads == ["p1"]
+
+
+@pytest.mark.asyncio
+async def test_drafting_at_the_gate_keeps_to_the_series_the_job_checked(voices, monkeypatch):
+    from app.core import series_link
+
+    voices.series = "S2"
+    series_link.bind_checked_series("p1", "S1")
+    try:
+        with pytest.raises(series_link.SeriesLinkChanged):
+            await rc3_voices.draft_script_voices("p1", RUN_DOC, [BOY])
+    finally:
+        series_link._CHECKED_SERIES.set(None)
+    assert voices.profiles == {}
+
+    async def no_project(project_id):
+        return None
+
+    monkeypatch.setattr(voices, "get_project", no_project)
+    assert await rc3_voices.draft_script_voices("p1", RUN_DOC, [BOY]) == [f"name:{BOY}"]
+
+
+@pytest.mark.asyncio
+async def test_the_plan_gate_drafts_nothing_when_every_speaker_has_a_profile(plan_gate, monkeypatch):
+    wire(monkeypatch, plan_gate.voices, glossary=copy.deepcopy(qa.RUN_1), masters=[])
+
+    async def never(*args, **kwargs):
+        raise AssertionError("no draft is asked for when no voice is missing")
+
+    async def lookup(project_id, speakers):
+        return {s: {"characterKey": "name:P1", "docId": "d1", "version": 1, "status": "approved",
+                    "voice": {"providerVoiceId": "v1"}} for s in speakers}
+
+    monkeypatch.setattr(rc3_voices, "draft_script_voices", never)
+    monkeypatch.setattr(rc3_voices, "lookup", lookup)
+    await _process(plan_gate, [generation_reply()])
+    assert "VOICE_NOT_APPROVED" not in plan_gate.runs.doc["planChecks"]
+
+
+@pytest.mark.asyncio
+async def test_a_drafting_error_at_the_plan_gate_is_logged_with_its_traceback(plan_gate, monkeypatch, caplog):
+    wire(monkeypatch, plan_gate.voices, glossary=copy.deepcopy(qa.RUN_1), masters=[])
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("firestore down")
+
+    monkeypatch.setattr(plan_gate.voices, "create_voice_profile", broken)
+    with caplog.at_level("WARNING", logger=plan_handler.logger.name):
+        await _process(plan_gate, [generation_reply()])
+    [record] = [r for r in caplog.records if "no draft voice" in r.getMessage()]
+    assert record.getMessage() == "[RC3-VIDEO] plan-1: no draft voice for ['P1']"
+    assert record.exc_info and record.exc_info[1].args == ("firestore down",)

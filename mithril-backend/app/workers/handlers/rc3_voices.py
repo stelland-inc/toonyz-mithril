@@ -290,36 +290,34 @@ async def _script_drafts(
     """CD-103: (the keys of the drafts made, how many speakers were seen) for the speakers of the
     run's script that the glossary does not list (``only``: those of them only), each found as
     ``lookup`` finds a speaker, or drafted with the story pack's name, gender and life stage."""
-    script = run.get("script") if isinstance(run, dict) else None
-    story_pack = run.get("storyPack") if isinstance(run, dict) else None
-    speakers = [s for s in script_characters.script_only_speakers(script, glossary) if only is None or s in only]
+    named = script_characters.script_only_speakers(run.get("script"), glossary)
+    speakers = [s for s in named if only is None or s in only]
     made: list[str] = []
     for speaker in speakers:
-        entity = script_characters.voice_entity(story_pack, speaker)
+        entity = script_characters.voice_entity(run.get("storyPack"), speaker)
         profile, is_new = await ensure_profile(
             project_id, speaker=speaker, entity=entity, name=speaker, masters=masters, profiles=profiles,
-            cast=cast, display=entity["name"] or None,
+            cast=cast, display=entity["name"],
         )
         if is_new:
             made.append(profile.get("characterKey"))
     return made, len(speakers)
 
 
-async def draft_script_voices(project_id: str, run: dict[str, Any] | None, only: list[str] | None = None) -> list[str]:
-    """CD-103: a draft profile for every speaker of the run's script that the glossary does not list
-    and that has no profile yet (``only``: of those speakers only). The keys of the drafts made. No
-    paid call. Read nothing more when no such speaker is asked about."""
+async def draft_script_voices(project_id: str, run: dict[str, Any], only: list[str]) -> list[str]:
+    """CD-103: a draft profile for each speaker of ``only`` that the run's script names and the
+    glossary does not list, and that has no profile yet. The keys of the drafts made. No paid call.
+    Read nothing more when no such speaker is asked about."""
     runs = get_rc3_run_service()
     glossary = await _glossary(project_id)
-    wanted = [s for s in script_characters.script_only_speakers((run or {}).get("script"), glossary)
-              if only is None or s in only]
+    wanted = [s for s in script_characters.script_only_speakers(run.get("script"), glossary) if s in only]
     if not wanted:
         return []
     series_id = (await runs.get_project(project_id) or {}).get("seriesId")
     match_checked_series(project_id, series_id)  # Phase 0 P0C-SW-2 / P0-4i: the series the caller's check recorded
     masters = await load_masters(series_id)
     profiles = await runs.list_voice_profiles(project_id)
-    made, _ = await _script_drafts(project_id, run or {}, glossary, masters, profiles, None, wanted)
+    made, _ = await _script_drafts(project_id, run, glossary, masters, profiles, None, wanted)
     return made
 
 

@@ -49,7 +49,7 @@ class ProjectRequest(BaseModel):
 
 class SeedRequest(ProjectRequest):
     # CD-103: the page's run; its script's speakers the glossary does not list get drafts too.
-    run_id: str | None = Field(default=None, min_length=1)
+    run_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,128}$")  # a run's document name
 
 
 class ProfileRequest(ProjectRequest):

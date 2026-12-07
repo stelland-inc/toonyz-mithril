@@ -263,7 +263,7 @@ async def list_records(project_id: str, user: AuthenticatedUser, run_id: str | N
             "available": available(start=await start_allowed(project_id, user, scope_open))}
 
 
-async def open_questions(root: str, project_id: str, run_id: str | None = None) -> tuple[list[dict[str, Any]], bool]:
+async def open_questions(root: str, project_id: str, run_id: str | None) -> tuple[list[dict[str, Any]], bool]:
     """The resolver's open questions (first records, CD-79): the run as the server makes it (``server_run``: the
     glossary's, and with ``run_id`` the people its script adds, CD-103; the very run ``/answer`` resolves again) read
     against the episode's links and answer log (Store Phase 3), each in M1-4's own shape, which the page and ``/answer``
@@ -455,12 +455,6 @@ async def project_glossary(project_id: str) -> Any:
     return ((await get_id_converter_service().get_data(project_id)) or {}).get("glossary")
 
 
-async def project_run(project_id: str) -> list[dict[str, Any]]:
-    """The run the server makes from the project's glossary as it stands (``resolver.entries``). The Store resolves it
-    again before it takes the answer: a question that run no longer asks is refused."""
-    return resolver.entries(await project_glossary(project_id))
-
-
 def checked_run(run_id: str | None) -> None:
     """CD-103: a run ID the page sent is a run's document name (as the cast route takes it), refused before anything is
     read; None is no run."""
@@ -482,7 +476,9 @@ async def server_run(root: str, project_id: str, run_id: str | None) -> list[dic
 async def run_and_report(root: str, project_id: str,
                          run_id: str | None) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
     """CD-103: the run the list's questions and an answer are read against, and the resolver's report of exactly that run
-    where reading it was needed (else None). The glossary's (``project_run``); with ``run_id``, also each person the
+    where reading it was needed (else None). The run the server makes from the project's glossary as it stands
+    (``resolver.entries``; the Store resolves it again before it takes an answer: a question that run no longer asks is
+    refused); with ``run_id``, also each person the
     run's script names that the glossary does not list (``script_only``, from the run's script and story pack) and no
     link of the episode holds yet, each one an entry of its own that the resolver only ever asks about. Read only.
 
