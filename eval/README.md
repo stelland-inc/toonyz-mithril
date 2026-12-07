@@ -499,6 +499,47 @@ python -m scripts.rc3_eval.pairs agreement <run dir>... [--cross-version <run di
 - The header says **trusted** only when `agreement.json` passed on this exact objective; otherwise "not yet trusted"
   with the reason.
 
+## Running the eval locally (#1078)
+
+`run.py --local` runs the script step in the runner's own process, from the worker's code
+(`app/core/rc3_script_step.py`: `prepare`, `understand`, `adapt`), instead of as sandbox jobs. No sandbox project,
+priming, Firestore write or polling; 07 doesn't run.
+
+```bash
+cd mithril-backend
+python -m scripts.rc3_eval.run --local [--case narin_ep01 ...] [--repeats N] \
+  [--profile rc3.v4 | --switches-from .rc3_eval/runs/<sandbox run id>] [--candidate NAME] [--no-cache] \
+  [--model ...] [--budget-usd 5] [--budget-calls 500] [--concurrency 8] [--max-concurrency 16]
+python -m scripts.rc3_eval.local cache count|clear
+```
+
+- **Key.** `RC3_EVAL_GEMINI_API_KEY` in `.env.sandbox`, a key in its own Google Cloud project. Local mode refuses to
+  start without it. Judge calls use it in both modes when it is set, so the eval stops spending the sandbox's quota.
+- **Inputs** come from the case: `source.txt`, `glossary.json`, the full brief, and the contract, stamped for the case's
+  text and applied directly. A later chapter's `context/inputs.json` (#1076) gives 01's `previous_state` and
+  `series_canon`; canon rows pick the canon templates, as the handler does.
+- **Switches.** By default the case's latest sandbox run: sandbox results now record each run's `envConfig` switches
+  (`env_config` in `results.json`), and local mode takes the newest sandbox results that have them, then the case's
+  sandbox project. Or name a profile, or a sandbox results folder. The script model follows the same reference run
+  unless `--model` is given.
+- **01 cache.** 01 replies are kept per machine in `mithril-backend/.rc3_eval/cache/01/` (git-ignored), keyed on the
+  exact 01 request (template ID, version and text, model, brief, source bundle, context), the case digest and the
+  `line_paragraphs`, `span_tagging` and `series_assets` switches. Blocked replies aren't kept. `--no-cache` asks 01
+  again. The report won't compare cached results with fresh ones (the baseline is fresh): confirm a kept change
+  uncached, and on sandbox.
+- **Throughput.** `--concurrency` model calls at a time to start with; halved on each rate-limit error, plus one after
+  20 calls without one, up to `--max-concurrency` (default twice the start). Rate-limit and transient errors are retried
+  up to 5 times with backoff.
+- **Budget.** `--budget-usd` and `--budget-calls` are estimates from token usage. Once one run has finished, a run
+  starts only if the mean per run says it won't cross the budget. Finished runs are reported, and the report says the
+  budget stopped it.
+- **Report.** Marked local, with time and cost per run and in total, retries and rate-limit errors. Until
+  `eval/data/rc3/study/parity.json` records a passed local-against-sandbox check (#1078 L6), it says local scores are
+  provisional. `--set-baseline` is refused in local mode: sandbox stays the reference.
+- **For the optimizer.** `scripts.rc3_eval.local.run_local(cases, templates, switches, repeats, budget, cache)` is the
+  same code path. Templates are passed in (`Templates(script={False: t, True: t_canon})`) and never registered or
+  written.
+
 ## Trying an accepted correction rule (#1077)
 
 One file per trial in `eval/experiments/E<NNN>.yaml`: counts, scores and IDs only, no text. Kept whatever the outcome.

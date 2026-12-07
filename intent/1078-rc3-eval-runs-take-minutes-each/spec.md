@@ -258,3 +258,7 @@ Settled on 2026-12-01: Q1 (S13), Q2 (S1, S2, S7), Q3 (by #1076 S3, Fact 6), Q4 (
     story timeline, continuity fixes, entity registry mode and `rc3_derived.FLAGS`. The coverage test also reads
     `rc4_*` names.
   - Fact 1 rewritten for the handler as it is now (candidate lookup, source binding, the removed gates).
+- **2026-12-07.** Weeks 9–10's code (L1–L5). S10's cache stores the 01 reply under a key over the exact 01 request
+  plus S10's fields, rather than `Understood` under S10's fields alone: the same result, and a brief changed by the
+  voice-over switch can't hit a stale entry. S9's default switches are read from `env_config`, which sandbox results
+  now record per run, with the case's sandbox project as the fallback. See the plan's step 14 note.

@@ -214,6 +214,26 @@ must pass unchanged throughout; it pins behaviour the goldens don't.
 
     Done when: parity passes, or the differing metric is traced to a real difference in inputs and fixed.
 
+    As built (2026-12-07, week 9, steps 10–14): code only. `_sandbox.prepare` reads `RC3_EVAL_GEMINI_API_KEY` from
+    the environment or `.env.sandbox` and puts it in the environment; `score.py` judges on it when set (both modes);
+    `.env.sandbox.example` names it. Creating the Google Cloud project and key, and Q6's limits, are still to do, so
+    `LOCAL_CONCURRENCY` is a placeholder 8. Differences from the text above:
+    - **The cache holds the 01 reply, not `Understood`.** The local `ask` serves 01 from the cache, and `understand`
+      runs as usual on the reply, so the remap and the blocked check are never re-implemented. The key hashes the
+      exact 01 request (template ID, version and rendered text, provider, model, payload) plus the case digest and
+      S10's three switches; the payload covers the brief after the voice-over override, which S10's list missed.
+    - **Switches.** Sandbox results now record each run's `envConfig` switches (`env_config`); `--local` takes them
+      from the newest sandbox results that have them, then from the case's sandbox project (read only), so
+      `--switches-from` names a results folder. `rc3_fidelity_contract_enabled` is read with them, since the handler
+      applies the contract only when it is on.
+    - **The budget** reserves the running mean for each run in flight and lets only one run in until the first
+      finishes; runs are queued repeat-major so a stop leaves cases even. Judge calls go through the same limits and
+      count toward the budget and each run's cost.
+    - `--set-baseline` is refused with `--local`, and `report.py` refuses a baseline comparison when cached and fresh
+      01 replies would meet (the baseline is fresh).
+    - Tests: `tests/test_rc3_eval_local.py` (28), on the real `narin_ep01` case with the replay fixture's replies.
+    Left for week 10: steps 15 and 16, which need the key and sandbox runs.
+
 16. **Target check** (L7, S13). One staged generation with 10 stand-in candidates (for example #1077's
     `no_purpose_rules` plus nine trivial variants of the learned-rules block), cached and uncached, timed and
     costed. Record the numbers in the plan; if over 2 or 4 hours, the measured limits say whether more concurrency

@@ -9,7 +9,9 @@ calls: one answers from the beats alone, the other grades each answer against th
 from __future__ import annotations
 
 import asyncio
+import os
 import re
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from app.config import get_settings
@@ -135,24 +137,45 @@ def score_errors(run: dict[str, Any]) -> dict[str, Any]:
     return {"codes": codes, "total": len(codes), "contract": contract}
 
 
-async def _gemini(model: str, prompt: str, schema: dict[str, Any], stage: str, version: str) -> dict[str, Any]:
-    reply, _usage = await get_llm_provider("gemini").generate_structured(
+EVAL_KEY_ENV = "RC3_EVAL_GEMINI_API_KEY"
+
+# (model, prompt, schema, stage, version) -> reply
+Gemini = Callable[[str, str, dict[str, Any], str, str], Awaitable[dict[str, Any]]]
+
+
+def judge_api_key() -> str:
+    """#1078 L3: the eval's own key when set, so judge calls don't spend the sandbox's quota; else the backend's."""
+    return os.environ.get(EVAL_KEY_ENV) or get_settings().gemini_api_key or ""
+
+
+async def judge_call(
+    model: str, prompt: str, schema: dict[str, Any], stage: str, version: str, api_key: str | None = None
+) -> tuple[dict[str, Any], Any]:
+    """One judge call: ``(reply, usage)``."""
+    return await get_llm_provider("gemini").generate_structured(
         model,
         prompt,
         schema,
-        api_key=get_settings().gemini_api_key,
+        api_key=api_key if api_key is not None else judge_api_key(),
         temperature=0.0,
         meta={"stage": stage, "prompt_version": version},
     )
+
+
+async def _gemini(model: str, prompt: str, schema: dict[str, Any], stage: str, version: str) -> dict[str, Any]:
+    reply, _usage = await judge_call(model, prompt, schema, stage, version)
     return reply
 
 
-async def score_questions(case: Case, run: dict[str, Any], judge_model: str) -> dict[str, Any]:
+async def score_questions(
+    case: Case, run: dict[str, Any], judge_model: str, gemini: Gemini | None = None
+) -> dict[str, Any]:
     """K1 and K2: one answer call from the beats alone, then one grade call per answered question (S5)."""
+    gemini = gemini or _gemini
     key = case.answer_key
     questions = [(q.id, q.q) for q in key.questions]
     must_not = [(f"X{i}", text) for i, text in enumerate(key.must_not, start=1)]
-    reply = await _gemini(
+    reply = await gemini(
         judge_model,
         ANSWER.render(beats=beat_lines(run), questions=questions, must_not=must_not),
         ANSWER_SCHEMA,
@@ -165,7 +188,7 @@ async def score_questions(case: Case, run: dict[str, Any], judge_model: str) -> 
         answer = answers.get(q.id, "")
         if not answer or normalise(answer) == normalise(NOT_IN_SCRIPT):
             return {"id": q.id, "answer": answer or NOT_IN_SCRIPT, "grade": "wrong", "reason": "no answer given"}
-        graded = await _gemini(
+        graded = await gemini(
             judge_model, GRADE.render(question=q.q, key=q.a, answer=answer), GRADE_SCHEMA, "rc3_eval_grade",
             GRADE.version,
         )
@@ -192,12 +215,14 @@ async def score_questions(case: Case, run: dict[str, Any], judge_model: str) -> 
     }
 
 
-async def score_run(case: Case, run: dict[str, Any], judge_model: str) -> dict[str, Any]:
+async def score_run(
+    case: Case, run: dict[str, Any], judge_model: str, gemini: Gemini | None = None
+) -> dict[str, Any]:
     """Every score for one ready run, with the judges' reasons, the judge model and the contract status."""
     script = run.get("script") or {}
     return {
         "judge_model": judge_model,
-        "questions": await score_questions(case, run, judge_model),
+        "questions": await score_questions(case, run, judge_model, gemini),
         "moments": score_moments(case, script),
         "locked_lines": score_locked_lines(case, script),
         "ending": score_ending(case, script),
