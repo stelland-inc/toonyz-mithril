@@ -205,6 +205,19 @@ def reactions_unseen(
     return out
 
 
+def faces_by_shot(notes: list[dict[str, Any]]) -> dict[str, list[str]]:
+    """SC-2 (E12): ``{shot_id: [character ids]}``, the faces each valid take sees; a shot whose take names none, or
+    whose take breaks its schema, is left out. Read only for the blocking prompt rules (``rc3_blocking_prompt_enabled``)."""
+    out: dict[str, list[str]] = {}
+    for note in notes:
+        if shot_note_schema_errors(note):
+            continue
+        faces = (note.get("take") or {}).get("faces_seen") or []
+        if note.get("shot_id") and faces:
+            out[note["shot_id"]] = list(faces)
+    return out
+
+
 def _check_takes(
     notes: list[dict[str, Any]],
     direction: dict[str, Any] | None,

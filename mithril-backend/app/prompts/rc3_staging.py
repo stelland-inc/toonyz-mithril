@@ -626,6 +626,50 @@ def _with_constrained_v4(schema: dict[str, Any]) -> dict[str, Any]:
     return schema
 
 
+# --- SC-2 / E-01 (owner decision E12, 2026-12-03; ported from 3153c3bf): bodies in a room -------------------------------
+# ``rc3_blocking_prompt_enabled``, off everywhere. Rules only, with the reply fields v4 already has: no schema change, so
+# no schema the provider could refuse as too large (see ``_with_expression``). Each rule answers a finding of
+# ``app/core/rc3_blocking.py`` (ACTOR_STAGING_BLOCKING_AUDIT.md). The text is 3153c3bf's, except two lines (SC-2b,
+# v4.2-b2, docs/audit/sc2b-2026-12-03): "In the frame" and "Faces", so faces_seen is the faces a shot must show, never
+# the list of who is in it (paid check P1 on QA-S1: the b1 lines trimmed in_frame to faces_seen and lost witnesses).
+# The Faces line names reacts_to, as b1 did (coordinator decision on SC2B-D1).
+RC3_BLOCKING_TEXT = """BLOCKING
+Stage every character as a body that is somewhere, faces somewhere and can be seen or not.
+- Place and facing: every present character has a zone and a facing. Give facing as an id (a character, an opening, a zone or an object of room_context) whenever one fits. When a body turns to someone or something else, write turn, or the new facing in a reblock at the cut: facing is drawn, so it must not be left pointing away from the person they look at.
+- Walking: nobody walks while sitting or lying. Write stand, then move. When someone sits or lies down, target is what they sit or lie on.
+- Coming in: someone who is not yet in the scene comes in with enter, and to is the zone just inside the opening they come through, or the adjacent space when they only come up to it from outside. Someone already in the adjacent space comes in with cross, never with enter. Where they walk on to is a move of its own.
+- Leaving: they first move to the zone of the opening, then exit.
+- The opening they come or go through is open. When it is not, write open first, and cite the paragraph that tells the entrance or the exit.
+- Touching: hug, push and hand_over need both people in the same zone, or on the two sides of one open opening. Write the move that brings them together first.
+- In the frame: everyone present whom the camera can see, also from behind, at the side or in part, and whoever arrives in this shot; nobody behind a closed door. The character the camera faces (toward) is always in in_frame.
+- Sides: the first shot that shows two people together decides who is on the left and who is on the right. Keep it for the whole scene, also after shots of one of them, and keep a person alone in the frame on their own side or in the center. Sides change only when one of them walks past the other, when the camera moves around them (track or pan), or in a shot that shows the whole place again.
+- Faces: faces_seen names the faces this shot must show; it is not the list of who is in the shot. Each of those characters who is in the scene is in in_frame with their face visible, so never put one of them in the foreground facing what the camera faces (that is a back view). Everyone else present who acts in the shot or witnesses its high-salience event stays in in_frame with a performance, seen from behind, at the side or in part; never take someone out of in_frame or performances to meet faces_seen. A reaction (reacts_to) to a high-salience event is written in that event's shot; when the face cannot be seen there, the next shot also shows that face. Never leave a reaction out because it cannot be seen.
+- Witnesses: a high-salience event is seen by everyone in the same room, not only in the same zone.
+- continuous: size, angle and toward stay as they were, and nobody changes side without moving.
+- Keep initial_state. For someone neither it nor the source places, use the nearest zone. Never invent a distance, a piece of furniture or a way out. When the shots cannot be staged this way, set status "review" with an issue.
+- When the input has violations (a repair), none of these rules asks for a change the violations do not name."""
+
+
+def _blocking_variant(base: PromptTemplate) -> PromptTemplate:
+    """A v4 constrained template with the BLOCKING rules appended. The v4 template is not changed."""
+
+    def render_blocking() -> str:
+        return base.render() + "\n\n" + RC3_BLOCKING_TEXT
+
+    return PromptTemplate(
+        id=f"{base.id}_blocking",
+        # The base's version and the rules' own (review SC2-R-L4): a call record names its arm without the template id.
+        # b2 (SC-2b): the In the frame and Faces lines of v4.2-b1 replaced.
+        version=f"{base.version}-b2",
+        model=MODEL_NAME,
+        _render=render_blocking,
+        _hash_extra=(base.content_hash, RC3_BLOCKING_TEXT),
+    )
+
+
+BLOCKING_STAGING_PROMPTS = {base.id: _blocking_variant(base) for base in CONSTRAINED_V4_STAGING_PROMPTS.values()}
+
+
 def staging_bundle(
     performance: bool,
     transitions: bool,
@@ -637,6 +681,7 @@ def staging_bundle(
     identities: bool = False,
     constrained: bool = False,
     constrained_v4: bool = False,
+    blocking: bool = False,
 ) -> tuple[PromptTemplate, dict[str, Any], Any]:
     """``(template, schema, validator)`` for the staging call with the batch gates that are on.
 
@@ -648,6 +693,7 @@ def staging_bundle(
     the payload's ``abilities`` says how to use them.
     ``constrained_v4`` (SA-P3, opt-in only) gives the v4 constrained template and schema instead of v3's; its payload
     comes from ``rc3_state_v2.constrained_for_v4``. Nothing in the direction job asks for it before SA-P4.
+    ``blocking`` (SC-2, E12) adds the BLOCKING rules, with ``constrained_v4`` only; the schema is v4's, unchanged.
     """
     base = performance_schema() if performance else staging_schema()
     schema = _with_transitions(base, ("dream_enter",) if dream_enter else ()) if transitions else base
@@ -680,6 +726,8 @@ def staging_bundle(
         # SA-P3: the v4 SPACE AND CONTINUITY rules (rule 1 replaced), and the v4 schema. Opt-in only.
         template = CONSTRAINED_V4_STAGING_PROMPTS[template.id]
         schema = _with_constrained_v4(schema)
+        if blocking:
+            template = BLOCKING_STAGING_PROMPTS[template.id]
     elif constrained:
         # RC4 D6: room_context and initial_state in the payload, the SPACE AND CONTINUITY rules, cross and reblock.
         template = CONSTRAINED_STAGING_PROMPTS[template.id]

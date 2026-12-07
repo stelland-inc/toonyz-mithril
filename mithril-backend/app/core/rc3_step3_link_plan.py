@@ -18,12 +18,23 @@ record's when one transaction carries both.
 **A6** (M1 criterion): two records never hold one ID in one episode. Every planned set of links is checked as a whole
 (``rc3_step3_records.id_conflicts``) before anything is written, and each link against its record
 (``rc3_step3_records.link_errors``). Nothing here decides who an ID is: the resolver's ``resolve`` and ``answer`` do.
+
+**Places** (owner decision D-2, CD-81): a place's link is ``projects/{p}/rc3Links/{placeKey}`` (``plc_…``; the A-09 rules
+refuse every client there already), shaped as ``rc3_step3_records.place_link_errors`` says. ``Episode.links`` holds the
+records' links only, as every reader before took it (the package, ``known_of``); ``Episode.places`` holds the places'.
+The guard's ``ids`` holds both, and A6 is checked over both: one ID never stands for a record and a place. A history
+entry's ``recordKey`` is the key of the link it is about, a record's or a place's.
+
+**Planned links** (``plan_planned``, FR-D1): IDs a server-side caller planned, added to the links of records this episode
+uses, each checked against the run that names it (it is there once, as a thing of the record's kind and from where the
+caller says), the record (``link_errors``) and the episode (A6), in one commit (``source: "plan"``). An ID is only ever
+added: one held for the same record and state is no change, one held otherwise is refused.
 """
 
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from app.core import rc3_step3_facts as facts
@@ -32,7 +43,7 @@ from app.core import rc3_step3_resolver as resolver
 from app.core import rc3_step3_store_plan as planner
 
 GUARD_SCHEMA, HISTORY_SCHEMA, ANSWERS_SCHEMA = "rc3LinkGuard/1", "rc3LinkHistory/1", "rc3LinkAnswers/1"
-SOURCES = ("resolve", "answer")
+SOURCES = ("resolve", "answer", "plan")
 
 EPISODE_STORED = "EPISODE_STORED"  # links, guard or logs that are not as the store writes them
 LINK = "LINK"  # a link that does not fit its record
@@ -59,9 +70,10 @@ def answers_path(episode_root: str, number: int) -> str:
 
 @dataclass(frozen=True)
 class Episode:
-    """An episode's links as read: each link (M1-2's document) by record key, and each as it is stored (``stored``); the
-    guard as stored (None: none yet); and what it holds: ``ids`` (ID -> record key), the number of answers and of history
-    entries so far."""
+    """An episode's links as read: each record's link (M1-2's document) by record key, and every link document as it is
+    stored (``stored``, the places' too); the guard as stored (None: none yet); and what it holds: ``ids`` (ID -> the key
+    of the record or the place it stands for), the number of answers and of history entries so far; ``places``: each
+    place's link by its key (D-2)."""
 
     links: dict[str, dict[str, Any]]
     stored: dict[str, dict[str, Any]]
@@ -69,10 +81,21 @@ class Episode:
     ids: dict[str, str]
     answers: int
     history: int
+    places: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
-def _claims(links: dict[str, dict[str, Any]]) -> dict[str, str]:
-    return {entry["id"]: key for key, link in links.items() for entry in link["ids"]}
+def _claims(links: dict[str, dict[str, Any]], places: dict[str, dict[str, Any]]) -> dict[str, str]:
+    return {entry["id"]: key for key, link in (*links.items(), *places.items()) for entry in link["ids"]}
+
+
+def _conflicts(links: dict[str, dict[str, Any]], places: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """A6 over the records' links and the places' together."""
+    return records.id_conflicts([*links.values(), *({"recordKey": key, "ids": link["ids"]} for key, link in places.items())])
+
+
+def is_place(doc_id: Any) -> bool:
+    """Whether a document of ``rc3Links`` is a place's link (its key's prefix; ``episode_of`` holds it to its shape)."""
+    return isinstance(doc_id, str) and doc_id.startswith(records.PLACE_PREFIX)
 
 
 def episode_of(episode_root: str, links_read: list[tuple[str, Any]], guard: Any) -> Episode:
@@ -81,28 +104,34 @@ def episode_of(episode_root: str, links_read: list[tuple[str, Any]], guard: Any)
     guard is not what the links make (a link written around the store)."""
     planner._episode_root(episode_root)
     links: dict[str, dict[str, Any]] = {}
+    places: dict[str, dict[str, Any]] = {}
     for doc_id, data in sorted(links_read, key=lambda item: item[0]):
         try:
             link = planner.unwrap(data)
         except planner.PlanError as err:
             raise planner.PlanError(EPISODE_STORED, "a link is not as the store writes it", key=doc_id) from err
+        if is_place(doc_id):
+            if records.place_link_errors(link) or link["placeKey"] != doc_id:
+                raise planner.PlanError(EPISODE_STORED, "a place's link is not one, or stands under another key", key=doc_id)
+            places[doc_id] = link
+            continue
         if not isinstance(link, dict) or link.get("recordKey") != doc_id or not isinstance(link.get("ids"), list) or any(
                 not isinstance(e, dict) or not isinstance(e.get("id"), str) for e in link["ids"]):
             raise planner.PlanError(EPISODE_STORED, "a link stands under another record's key, or holds no IDs", key=doc_id)
         links[doc_id] = link
     stored = {doc_id: data for doc_id, data in links_read}
-    if conflicts := records.id_conflicts(links.values()):
+    if conflicts := _conflicts(links, places):
         raise planner.PlanError(ID_CONFLICT, "two records hold one ID in this episode", ids=[c["id"] for c in conflicts])
-    claims = _claims(links)
+    claims = _claims(links, places)
     if guard is None:
-        if links:
+        if links or places:
             raise planner.PlanError(EPISODE_STORED, "the episode has links and no guard")
         return Episode({}, {}, None, {}, 0, 0)
     held = guard.get("doc") if isinstance(guard, dict) and set(guard) == {"doc", "meta"} else None
     if not isinstance(held, dict) or set(held) != _GUARD_FIELDS or held["schema"] != GUARD_SCHEMA or not all(
             type(held[n]) is int and held[n] >= 0 for n in ("answers", "history")) or held["ids"] != claims:
         raise planner.PlanError(EPISODE_STORED, "the guard is not what the episode's links make")
-    return Episode(links, stored, guard, claims, held["answers"], held["history"])
+    return Episode(links, stored, guard, claims, held["answers"], held["history"], places)
 
 
 def known_of(episode: Episode, current: dict[str, dict[str, Any]]) -> list[resolver.Known]:
@@ -115,12 +144,14 @@ def known_of(episode: Episode, current: dict[str, dict[str, Any]]) -> list[resol
 
 def plan_links(episode_root: str, episode: Episode, changed: list[dict[str, Any]], current: dict[str, dict[str, Any]], *,
                by: str, at: str, reason: str, source: str, answers: list[dict[str, Any]] | None = None,
-               marks: dict[str, str] | None = None, limits: planner.Limits = planner.LIMITS) -> list[dict[str, Any]]:
+               marks: dict[str, str] | None = None, limits: planner.Limits = planner.LIMITS,
+               places: list[Any] = ()) -> list[dict[str, Any]]:
     """The writes that set ``changed`` (whole links) in the episode: each link that differs from what is stored, one history
     entry for each, the guard, and with ``answers`` one document of the answer log. ``current``: every record a link names,
-    as it stands now (with the records this write creates or changes, as they will be). Nothing is written for a link that
-    is already as given; refused when a link does not fit its record or its limits, or the links as a whole would give one
-    ID to two records."""
+    as it stands now (with the records this write creates or changes, as they will be). ``places``: whole place links
+    (D-2), written the same way. Nothing is written for a link that is already as given; refused when a link does not fit
+    its record (a place's: its shape) or its limits, or the links as a whole would give one ID to two records, or to a
+    record and a place."""
     root = planner._episode_root(episode_root)
     if facts.writer_kind(by) == facts.UNKNOWN_WRITER or not facts.is_time(at) or not facts.filled(reason):
         raise planner.PlanError("WRITER", "a link write records who, when and why")
@@ -139,7 +170,20 @@ def plan_links(episode_root: str, episode: Episode, changed: list[dict[str, Any]
         if after.get(key) != link:
             moved.append((key, after.get(key), link))
             after[key] = copy.deepcopy(link)
-    if conflicts := records.id_conflicts(after.values()):
+    after_places = dict(episode.places)
+    for link in places:
+        key = link.get("placeKey") if isinstance(link, dict) else None
+        broken = records.place_link_errors(link)
+        if not broken:
+            broken = planner.link_errors(link, limits) + [
+                f"ids[{i}].name: {planner.length(e['name'])} of {limits.word}" for i, e in enumerate(link["ids"])
+                if planner.length(e["name"]) > limits.word]
+        if broken:
+            raise planner.PlanError(LINK, "a place's link is not one", key=key, errors=broken)
+        if after_places.get(key) != link:
+            moved.append((key, after_places.get(key), link))
+            after_places[key] = copy.deepcopy(link)
+    if conflicts := _conflicts(after, after_places):
         raise planner.PlanError(ID_CONFLICT, "two records would hold one ID in this episode",
                                 ids=[c["id"] for c in conflicts])
     if answers is not None and (not answers or [c for e in answers for c in resolver.answer_errors(e)]):
@@ -158,7 +202,7 @@ def plan_links(episode_root: str, episode: Episode, changed: list[dict[str, Any]
         writes.append({"op": "create", "path": answers_path(root, answered), "data": planner.wrap(
             {"schema": ANSWERS_SCHEMA, "n": answered, "entries": copy.deepcopy(answers), "by": by, "at": at},
             **(marks or {}))})
-    guard = planner.wrap({"schema": GUARD_SCHEMA, "ids": _claims(after), "answers": answered,
+    guard = planner.wrap({"schema": GUARD_SCHEMA, "ids": _claims(after, after_places), "answers": answered,
                           "history": episode.history + len(moved)})
     writes.append({"op": "create" if episode.guard is None else "set", "path": guard_path(root), "data": guard})
     return writes
@@ -223,11 +267,12 @@ def plan_resolve(episode_root: str, episode: Episode, current: dict[str, dict[st
                  *, run: list[dict[str, Any]], taken: set[str], request_id: str, by: str, at: str,
                  reason: str) -> Planned:
     """A run read against the episode (``rc3_step3_resolver.resolve``): the IDs it attaches are added to their links; each
-    entry that is new gets its record and link (``record_from_entry``); a question writes nothing. ``current``: every
-    linked record as it stands now; ``taken``: every record key ever used under the root."""
+    entry that is new gets its record and link (``record_from_entry``); a question writes nothing. Places (D-2) the same
+    way, with a place's link and no record. ``current``: every linked record as it stands now; ``taken``: every record
+    key ever used under the root."""
     project_id = planner.episode_of(episode_root)
     known = known_of(episode, current)
-    report = resolver.resolve(copy.deepcopy(run), known, answers=answers)
+    report = resolver.resolve(copy.deepcopy(run), known, answers=answers, places=copy.deepcopy(list(episode.places.values())))
     changed = []
     for item in known:
         link = resolver.attach(item["link"], report["attached"], by=by)
@@ -241,10 +286,20 @@ def plan_resolve(episode_root: str, episode: Episode, current: dict[str, dict[st
         made.append({"by": by, "request": {"requestId": _request_id(request_id, n), "kind": planner.CREATE,
                                            "recordKey": record["recordKey"], "reason": reason, "content": record}})
         changed.append(link)
-    writes = plan_links(episode_root, episode, changed, will, by=by, at=at, reason=reason, source="resolve")
+    grown = []
+    for link in episode.places.values():
+        attached = resolver.attach_place(link, report["places"]["attached"], by=by)
+        if attached != link:
+            grown.append(attached)
+    for entry in report["places"]["new"]:
+        link = resolver.place_from_entry(entry, project_id=project_id, taken={*used, *episode.places}, by=by)
+        used.add(link["placeKey"])
+        grown.append(link)
+    writes = plan_links(episode_root, episode, changed, will, by=by, at=at, reason=reason, source="resolve", places=grown)
     answer = {"held": len(report["held"]), "attached": len(report["attached"]), "new": len(report["new"]),
               "questions": len(report["questions"]), "links": sum(w["path"].startswith(links_collection(episode_root))
-                                                                  for w in writes)}
+                                                                  for w in writes),
+              "places": {part: len(report["places"][part]) for part in ("held", "attached", "new", "questions")}}
     return Planned(made, writes, answer, report)
 
 
@@ -268,7 +323,7 @@ def plan_answer(episode_root: str, episode: Episode, current: dict[str, dict[str
     ``heads``: each linked record's number of decisions, for the change that adds states."""
     project_id = planner.episode_of(episode_root)
     known = known_of(episode, current)
-    report = resolver.resolve(copy.deepcopy(run), known, answers=answers)
+    report = resolver.resolve(copy.deepcopy(run), known, answers=answers, places=copy.deepcopy(list(episode.places.values())))
     question = question_of(report, question_ids)
     target = reply.get("recordKey") if isinstance(reply, dict) else None
     try:
@@ -299,3 +354,57 @@ def plan_answer(episode_root: str, episode: Episode, current: dict[str, dict[str
     answer = {"answered": len(out["answers"]), "records": len(out["records"]), "states": len(out["states"]),
               "links": sum(w["path"].startswith(links_collection(episode_root)) for w in writes)}
     return Planned(made, writes, answer, report)
+
+
+# --- planned links (FR-D1) -----------------------------------------------------------------------------------------
+
+
+def plan_planned(episode_root: str, episode: Episode, current: dict[str, dict[str, Any]], *, run: list[dict[str, Any]],
+                 links: list[dict[str, Any]], by: str, at: str, reason: str) -> Planned:
+    """IDs a server-side caller planned (``links``: ``[{recordKey, ids: [{id, stateKey, from}]}]``), added to the links
+    of records this episode uses, by ``by``. ``run``: entries (``rc3_step3_resolver.entries``) that name every planned
+    ID. Refused, with nothing planned: an ID no entry of ``run`` lists (``PLAN_ID_UNKNOWN``); an ID planned twice, or
+    listed by two entries (``PLAN_ID_TWICE``); an entry of another kind than the record, or from elsewhere than the plan
+    says (``PLAN_TYPE``); a record no link of the episode names (``RECORD_UNKNOWN``); an ID the episode holds for another
+    record, another state or a place (A6, ``ID_CONFLICT``); and whatever ``plan_links`` refuses. An ID held for the same
+    record and state is no change (``held``)."""
+    if facts.writer_kind(by) == facts.UNKNOWN_WRITER or not facts.is_time(at) or not facts.filled(reason):
+        raise planner.PlanError("WRITER", "a link write records who, when and why")
+    listed: dict[str, list[dict[str, Any]]] = {}
+    for entry in run:
+        for variant in entry["ids"]:
+            listed.setdefault(variant["id"], []).append(entry)
+    seen: set[str] = set()
+    changed, held, added = [], 0, 0
+    keys = [planned["recordKey"] for planned in links]
+    if len(set(keys)) != len(keys):
+        raise planner.PlanError("PLAN_RECORD_TWICE", "a record's planned link is given twice")
+    for planned in links:
+        key = planned["recordKey"]
+        if key not in episode.links:
+            raise planner.PlanError("RECORD_UNKNOWN", "a planned link names a record this episode does not use", key=key)
+        link = copy.deepcopy(episode.links[key])
+        stands = {entry["id"]: entry["stateKey"] for entry in link["ids"]}
+        for item in planned["ids"]:
+            script_id = item["id"]
+            if script_id in seen or len(listed.get(script_id, [])) > 1:
+                raise planner.PlanError("PLAN_ID_TWICE", "a planned ID is planned or listed twice", id=script_id)
+            seen.add(script_id)
+            if script_id not in listed:
+                raise planner.PlanError("PLAN_ID_UNKNOWN", "a planned ID is not in the run", id=script_id)
+            entry = listed[script_id][0]
+            if current[key]["kind"] not in resolver.KINDS_OF.get(entry["type"], ()) or entry["from"] != item["from"]:
+                raise planner.PlanError("PLAN_TYPE", "the run names a planned ID as another kind of thing", id=script_id)
+            holder = episode.ids.get(script_id)  # A6 here names the ID; plan_links checks it again, as a whole (PLR-8)
+            if holder == key and stands.get(script_id) == item["stateKey"]:
+                held += 1
+            elif holder is not None:
+                raise planner.PlanError(ID_CONFLICT, "a planned ID stands for something else in this episode", id=script_id)
+            else:
+                link["ids"].append({"id": script_id, "stateKey": item["stateKey"], "from": item["from"], "by": by})
+                added += 1
+        if link != episode.links[key]:
+            changed.append(link)
+    writes = plan_links(episode_root, episode, changed, current, by=by, at=at, reason=reason, source="plan")
+    answer = {"planned": len(seen), "added": added, "held": held, "links": len(changed)}
+    return Planned([], writes, answer, {})

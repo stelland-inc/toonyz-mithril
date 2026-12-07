@@ -136,6 +136,16 @@ SWITCHES: tuple[S, ...] = (
     S("rc4_render_pins_enabled", "C",
       "C-07 (S3-407A): keyframes and clips record the views, crops, sheets and record versions they used; a clip "
       "reports what changed since its keyframe (no request changes)"),
+    S("rc4_approved_look_text_enabled", "C",
+      "C-06 (S3-205): the LOOK lines of keyframes and clips from each character's approved Step 3 record version, "
+      "in English only (Question B, proposed); no approved version keeps today's line",
+      # It acts only where the LOOK block is built: the scene graph's staging with the sheet look.
+      needs=("rc3_scene_graph_enabled", "rc3_sheet_look_enabled")),
+    S("rc4_sheet_from_record_enabled", "C",
+      "C-12 (S3-202): the RC3 sheets step draws a character sheet from its approved Step 3 record version (English "
+      "only, Question B, proposed) through a new template function; no approved version draws as today",
+      # The page reads the looks through GET /rc4-sheet-looks, which answers only with the Step 3 records switch on.
+      needs=("rc3_step3_foundation_enabled", "rc3_step3_records_enabled")),
     # Stream F1, adaptation fidelity: stored source-check data only, no provider request.
     S("rc4_adaptation_rules_enabled", "F1", "F1-02: deterministic adaptation findings in sourceChecks",
       needs=("rc3_source_checks_enabled",)),
@@ -151,6 +161,24 @@ SWITCHES: tuple[S, ...] = (
     # Stream E, planning and scenes (off sends byte-identical Direction requests, tests/test_rc4_direction_source_off.py).
     S("rc4_direction_source_paragraphs_enabled", "E", "E-02 (D9): Direction (03) is sent the source paragraphs its "
       "scenes cite, within a size budget"),
+    # SC-2 / E-01 (owner decision E12; off everywhere, development included): off sends byte-identical staging
+    # requests, tests/test_rc3_sc2_staging_off_baseline.py. SC-2c: on, it also runs the staging presence check
+    # (rc3_presence; one repair call per scene at most). AC-SC2C-1: never turned on anywhere until the SC-2c paid check
+    # on QA-S1 has run on the owner's yes and is not refuted; see the activation register, section "SC-2c".
+    S("rc3_blocking_prompt_enabled", "E", "SC-2 / E-01 (E12): the BLOCKING rules on the v4 staging prompt and each "
+      "shot's wanted faces (faces_seen) in its payload; v4's schema and calls",
+      # It acts only on the verified v4 staging path; its config prerequisites come with it.
+      needs=("rc3_constrained_staging_v4_enabled",)),
+    # E-04 (S3-206; CD-61): off sends byte-identical Direction, staging and storyboard requests,
+    # tests/test_rc4_e04_planning_off_baseline.py. It reads only through the Step 3 package's gate (the records switch
+    # with the foundation switch and the opt-in list), which the matrix's local set keeps closed. AC-E04-1: never turned
+    # on anywhere until E-04b (S3-110, the graded gate) exists; see the activation register, section "E-04". E-04b: the
+    # same switch runs the graded gate on the Direction submit route (tests/test_rc3_step3_gate_route.py).
+    S("rc3_step3_planning_enabled", "E", "E-04 (S3-206): Direction is sent each scene's approved people's behaviour "
+      "facts, v4 staging each person's outfit from their state, the storyboard each person's approved look; English "
+      "only, from the Step 3 package; never a role or a relationship (Q7). PV12-F2: v4 staging's evidence check treats "
+      "the script IDs the package links to one approved person as one person for an inherited physical or permanent "
+      "condition (no request text, a repair call may no longer be needed)"),
     # Stream G wave 1 (S3-201, M1-9): the character page on the Step 3 records and its K-2 routes; it changes no request
     # sent to a model or for a picture. E-03 (S3-107) uses the same switch, with the project opt-in, to store the Step 3
     # package beside each new direction: store reads and writes only, the 03 request is unchanged
@@ -158,6 +186,12 @@ SWITCHES: tuple[S, ...] = (
     S("rc3_step3_records_enabled", "G", "G wave 1: the character page on the Step 3 records (K-2 routes); E-03: the "
       "Step 3 package stored beside each new direction (no request)",
       needs=("rc3_step3_foundation_enabled",)),
+    # Stream D, quality checks (M10; CD-72): warn-only check questions; off leaves every check byte-identical
+    # (tests/test_rc4_d04_record_questions_off_baseline.py).
+    S("rc4_record_check_questions_enabled", "D", "D-04 (S3-316): the keyframe and clip checks also ask, soft, about "
+      "each character's approved Step 3 record (hair, outfit, marks, a hidden face); English only (Question B)",
+      # It acts only where the check runs and the LOOK system it checks against is on.
+      needs=("rc3_visual_qa_enabled", "rc3_scene_graph_enabled", "rc3_sheet_look_enabled")),
 )
 
 
@@ -238,9 +272,32 @@ NOT_REACHED: frozenset[str] = frozenset({
     # or off; with the Step 3 records switch off (the matrix's local set) it reads nothing either. Its on behaviour is
     # tests/test_rc4_render_c07_pins.py; off, gate closed, wired and broken, tests/test_rc4_render_c07_pins_off.py.
     "rc4_render_pins_enabled",
+    # C-06: reached where a keyframe or clip builds a LOOK block, but it reads only through the Step 3 package's gate,
+    # which the matrix's local set keeps closed (the Step 3 records switch off), so no request changes. Its on requests
+    # are tests/test_rc4_render_c06_approved_look.py; off, gate closed, wired and broken,
+    # tests/test_rc4_render_c06_look_off.py. It leaves this list when a project is opted in to the Step 3 records.
+    "rc4_approved_look_text_enabled",
+    # C-12: no backend request reads it. It gates the route GET /rc4-sheet-looks (which answers only after the Step 3
+    # gate, kept closed by the matrix's local set) and the page's ``sheetFromRecord``; the sheet request is built on the
+    # page. Its on answers are tests/test_rc4_sheet_from_record.py; its route, tests/test_rc4_sheet_looks_route.py; the
+    # page's draws, off and on, src/components/Mithril/Rc3Script/hooks/useRc3Sheets.c12Off.test.ts.
+    "rc4_sheet_from_record_enabled",
     # E-02: read by the 03 handler, which the matrix does not drive (S3-008 builds 03 from direction_payload alone).
     # Its on and off requests are tests/test_rc4_direction_source.py and tests/test_rc4_direction_source_off.py.
     "rc4_direction_source_paragraphs_enabled",
+    # SC-2 / E-01: read by the 03 handler's staging pass on the v4 path, which the matrix does not drive (as
+    # rc3_constrained_staging_v4_enabled). Its off requests are tests/test_rc3_sc2_staging_off_baseline.py; on, off the
+    # v4 path and the engine's view of the rules, tests/test_rc3_blocking_wiring.py.
+    "rc3_blocking_prompt_enabled",
+    # E-04: read by the 03 handler (03 and its staging pass) and the 05 handler, which the matrix does not drive, and only
+    # through the Step 3 package's gate, which the local set keeps closed. Its off requests are
+    # tests/test_rc4_e04_planning_off_baseline.py; on, tests/test_rc4_e04_planning.py.
+    "rc3_step3_planning_enabled",
+    # D-04: reached by every keyframe and clip check, but it reads only through the Step 3 package's gate (C-06's reader,
+    # C-07's package_for), which the matrix's local set keeps closed, so no check question and no request changes. Its on
+    # questions are tests/test_rc4_d04_record_questions.py; off, gate closed, wired and broken,
+    # tests/test_rc4_d04_record_questions_off_baseline.py. It leaves this list when a project is opted in.
+    "rc4_record_check_questions_enabled",
     "rc4_hidden_face_rules_enabled",
     "rc4_room_records_enabled",
 })

@@ -10,7 +10,7 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import require_project_access
+from app.api.rc3_access import SeriesCheckedRoute, require_project_access, require_series_of_project_access
 from app.api.rc3_spend import enforce_spend, storyboard_ctx
 from app.core import rc3_auto_start, rc3_storyboard
 from app.models.job import (
@@ -36,7 +36,9 @@ from app.workers.tasks import process_rc3_storyboard_job
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/rc3-storyboard-jobs", tags=["rc3-storyboard-jobs"])
+# Phase 0 P0C-SW-2: the job submit checks the project's series too (its job reads that series); a link changed after
+# the check is the series' shared 403 (P0-4i, SR-30).
+router = APIRouter(prefix="/rc3-storyboard-jobs", tags=["rc3-storyboard-jobs"], route_class=SeriesCheckedRoute)
 
 
 async def _get_owned_job(job_id: str, user: AuthenticatedUser):
@@ -71,6 +73,7 @@ async def submit_rc3_storyboard_job(
     )
 
     await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
+    await require_series_of_project_access(request.project_id, user)  # Phase 0 P0C-SW-2: the job reads its series
 
     await enforce_spend(user.uid, "rc3_storyboard", storyboard_ctx(request))
 

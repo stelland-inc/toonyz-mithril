@@ -13,6 +13,9 @@ import type { Step3PageRecord, Step3Question, Step3Reply } from '../utils/step3R
  * Stream G wave 1 (M1-9): the resolver's questions on the page, "Is this the same as …?", instead of an empty card. One
  * question per ID: Yes (the same person; a new version of them where none matches), No (not this one; the question
  * stays), or a new character. Names and life stages only: never an ID or a key.
+ *
+ * FR-F1 (first records): the Store finds a question by all of its IDs, so each answer names them all (`questionIds`)
+ * and says in its reply which one it is about (`states` for Yes, `ids` for No and a new character).
  */
 export function Step3Questions({
   questions,
@@ -25,7 +28,7 @@ export function Step3Questions({
   records: Step3PageRecord[];
   busy: string | null;
   disabled: boolean;
-  onAnswer: (questionId: string, reply: Step3Reply) => void;
+  onAnswer: (questionId: string, reply: Step3Reply, questionIds: string[]) => void;
 }) {
   const { t, language } = useLanguage();
   const offers = questionOffers(questions, records);
@@ -60,6 +63,8 @@ export function Step3Questions({
       <ul className="space-y-3">
         {offers.map((offer) => {
           const who = asked(offer);
+          const all = offer.question.ids.map((i) => i.id);
+          const reply = (r: Step3Reply) => onAnswer(offer.id, r, all);
           const running = busy === offer.id;
           const off = disabled || busy !== null;
           return (
@@ -81,7 +86,7 @@ export function Step3Questions({
                     size="sm"
                     disabled={off}
                     onClick={() =>
-                      onAnswer(offer.id, {
+                      reply({
                         answer: 'same',
                         recordKey: c.record.recordKey,
                         states: { [offer.id]: c.stateKey },
@@ -94,14 +99,14 @@ export function Step3Questions({
                     size="sm"
                     variant="outline"
                     disabled={off}
-                    onClick={() => onAnswer(offer.id, { answer: 'not_same', recordKey: c.record.recordKey })}
+                    onClick={() => reply({ answer: 'not_same', recordKey: c.record.recordKey, ids: [offer.id] })}
                   >
                     {t('rc3_s3rec_q_no')}
                   </Button>
                 </div>
               ))}
               <div className="flex justify-end">
-                <Button size="sm" variant="ghost" disabled={off} onClick={() => onAnswer(offer.id, { answer: 'new' })}>
+                <Button size="sm" variant="ghost" disabled={off} onClick={() => reply({ answer: 'new', ids: [offer.id] })}>
                   {running ? t('rc3_s3rec_saving') : t('rc3_s3rec_q_new')}
                 </Button>
               </div>

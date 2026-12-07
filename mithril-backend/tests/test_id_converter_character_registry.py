@@ -67,6 +67,15 @@ class Wiring:
         # The job's credit record too: its service would build a real Firestore client (S3-006 review RV-4).
         monkeypatch.setattr("app.services.credits.get_credits_service",
                             lambda: MagicMock(record_credit=AsyncMock()))
+        # Phase 0 P0C-SW-2: the job's series is used only while its user may use it. Here every series is owned by the
+        # job's user ("u"); ``test_p0c_sw2_job_series.py`` tests the refusals.
+        self.series_owner = "u"
+
+        async def series_owner(series_id):
+            return self.series_owner
+
+        monkeypatch.setattr("app.api.rc3_access.get_rc3_run_service",
+                            lambda: SimpleNamespace(series_owner=series_owner))
 
     def completed_kwargs(self) -> dict:
         call = next(c for c in self.queue.update_job_status.call_args_list

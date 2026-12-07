@@ -1,5 +1,5 @@
-"""Step 3 S3-107 (A-19, contract K-3): the package, ``rc3.step3.package.v1``. What a later step reads of the approved
-Step 3 records of one episode, built at one moment from one read of the store. Read only, and wired into nothing.
+"""Step 3 S3-107 (A-19, contract K-3): the package, ``rc3.step3.package.v2``. What a later step reads of the approved
+Step 3 records of one episode, built at one moment from one read of the store. Read only.
 
 The Step 3 proposal (revision 3, 2026-11-22), sections 5.11, 5.12, 9.4 and 10.5; the master plan's K-3 row and A-19 row.
 
@@ -19,6 +19,19 @@ The Step 3 proposal (revision 3, 2026-11-22), sections 5.11, 5.12, 9.4 and 10.5;
 - ``pins``: each approved record's version and digest, and the sheet each approved state (or prop) names; ``rooms`` is
   None: approved rooms are pinned once K-4 can be read (K-4b);
 - ``notApproved``: everything left out, each with its reason (below);
+- ``roles`` and ``kinds`` (E-04b, CD-66, the A-19 amendment; schema v2): each linked record's role (``main``,
+  ``supporting``, ``extra``) and kind, **approved or not**, from the record's **current** version (its pending version
+  where there is one), so a role corrected in Step 3 counts at once, without a new approval. Structure only: no text,
+  outside ``entries``. None where it is not known: the record cannot be read, is missing, its history does not hold, or
+  it carries no role (a kind without one, or a role the glossary never gave). For the readiness gate before Direction
+  (S3-110, ``rc3_step3_gate``) and nothing else: the planning reads (``rc3_step3_planning``) never read either map, so
+  no role reaches a model (Q7; pinned by ``tests/test_rc3_step3_gate_package.py``). ``role_of`` and ``kind_of`` read
+  them; a package of schema v1 (stored by E-03 before the amendment) has neither, and reads as role and kind unknown;
+- ``undecidedRules`` (E-04b fix pass MC-2, the same amendment): for each approved record, the keys of the visibility
+  rules of its approved version that the tool raised and nobody decided (still a suggestion, or story statements that
+  still disagree). A dismissed rule is decided and is not listed. Rule keys only, no text; for the gate's visibility
+  row (section 12.5), never read by the planning reads; ``undecided_rules_of`` reads it (a package without it, v1 or
+  v2 before the fix pass, reads as **not known**: the gate then treats every rule in ``omitted`` as undecided);
 - ``digest``: SHA-256 of the rest, in one fixed form. The same read, script and paragraphs give the same package, byte
   for byte.
 
@@ -43,19 +56,31 @@ as stored. How a state's look text is composed in one language from shared trait
 The gate (S3-110) is not here: what is not approved is listed, never let in.
 
 **A later change.** A package is a value: a change to a record never changes one. ``changed_records`` says which records
-of an earlier package a newer one sees differently (the direction is then "not current", E-04's to mark).
+of an earlier package a newer one sees differently (the direction is then "not current", E-04's to mark). A change of
+role or kind alone is not one of them: no planning step reads either (the digest still changes).
 
 **Switch and opt-in.** ``build_for_episode`` and ``records_changed_since`` read only when the K-2 routes would: the one
 shared rule ``rc3_step3_access`` (A-19 review H1). The Step 3 records switch, together with the foundation switch, or they
 refuse ``OFF``; then the project must be on the server's opt-in list and never the frozen evidence project (Question C,
 conditions 3, 7 and 9), or they refuse ``NOT_OPTED_IN``. Both refusals come before anything is read. The switches stay off
-everywhere until the A-09 rules are deployed (G-5, SA-4). Nothing calls them yet: the call site at direction time is E-03,
-which also checks the person (C2).
+everywhere until the A-09 rules are deployed (G-5, SA-4).
+
+**Its callers** (pinned by ``tests/test_rc3_step3_package.py::test_only_the_direction_handler_calls_the_package``), each
+through ``build_for_episode`` only, with no ``settings`` argument, and each checking the person first (C2):
+
+- the direction handler (E-03, ``app/workers/handlers/rc3_direction_generation.py``), once per direction, in the worker;
+- the render pins (C-07, ``app/services/rc4_render_pins.py``);
+- the K-2 cast route (S3-207, ``GET /rc3-step3-records/cast`` in ``app/api/routes/rc3_step3_records.py``), from the API:
+  **one build per cast read** (once per page load of the character page, and again after its records change shape or an
+  approval or answer is taken), with the run's script and no paragraphs, only to say who shares which scene;
+- the readiness gate before Direction (E-04b, S3-110, ``app/services/rc3_step3_gate.py``), from the API: one build per
+  Direction submit while ``rc3_step3_planning_enabled`` is on, after the route's person check
+  (``require_project_access``), with the run's script and no paragraphs (what it decides does not depend on them).
 
 **Off the event loop.** ``build`` runs in the default executor (``asyncio.to_thread``), not in the store's planning
-threads: this module may not import the store (the store's users are pinned to the K-2 routes by a test), and its one
-planned caller (E-03) is the direction worker, not the API's event loop. Like the store's planning, a build is not
-bounded in time (it replays each linked record's history once).
+threads: this module may not import the store (the store's users are pinned to the K-2 routes by a test). Like the
+store's planning, a build is **not bounded in time** (it replays each linked record's history once); for the cast route
+this cost is paid per request, on the API's default thread pool (S3-207 DF-6: no cache yet).
 
 Pure but for those two: no provider, no clock, no Firestore client of its own (the store is given), no write.
 """
@@ -73,7 +98,9 @@ from app.core import rc3_step3_facts as facts
 from app.core import rc3_step3_records as records
 from app.core import rc3_step3_versions as versions
 
-SCHEMA = "rc3.step3.package.v1"
+SCHEMA = "rc3.step3.package.v2"
+# Stored by E-03 before the A-19 amendment (E-04b): no ``roles`` or ``kinds``; read as role and kind unknown.
+SCHEMA_V1 = "rc3.step3.package.v1"
 
 # Why something is not in the package, in the order a record's reasons are asked.
 UNREADABLE, MISSING, SERIES, HISTORY, LINK, NOT_APPROVED, NO_MARK = (
@@ -188,6 +215,45 @@ def _why_not(key: str, read: Any) -> str | None:
     return None
 
 
+def _structure(key: str, read: Any) -> tuple[str | None, str | None]:
+    """``(role, kind)`` of a linked record from its **current** version (E-04b, CD-66), approved or not; None for what
+    is not known: a record that cannot be read or is missing, a history that does not hold, a kind or role of no known
+    value. A role is structure (the glossary's, correctable in Step 3: Q7), never a fact, and carries no text."""
+    history = read.histories.get(key)
+    if key in read.unreadable or history is None or versions.history_errors(history):
+        return None, None
+    content = versions.current(history)
+    kind = content.get("kind") if content.get("kind") in records.KINDS else None
+    role = content.get("role")
+    value = role.get("value") if isinstance(role, dict) else None
+    return (value if value in records.ROLES else None), kind
+
+
+def role_of(package: dict[str, Any], key: Any) -> str | None:
+    """A linked record's role as the package says it (``main``, ``supporting``, ``extra``), or None: not known, also for
+    every record of a package without ``roles`` (schema v1, stored before the A-19 amendment)."""
+    roles = package.get("roles") if isinstance(package, dict) else None
+    value = roles.get(key) if isinstance(roles, dict) and isinstance(key, str) else None
+    return value if value in records.ROLES else None
+
+
+def undecided_rules_of(package: dict[str, Any], key: Any) -> list[str] | None:
+    """The rule keys of an approved record's undecided visibility rules ([] when none), or None when the package does
+    not say (it has no ``undecidedRules``)."""
+    found = package.get("undecidedRules") if isinstance(package, dict) else None
+    if not isinstance(found, dict) or not isinstance(key, str):
+        return None
+    rules = found.get(key, [])
+    return [r for r in rules if isinstance(r, str)] if isinstance(rules, list) else None
+
+
+def kind_of(package: dict[str, Any], key: Any) -> str | None:
+    """A linked record's kind as the package says it, or None (not known; a package of schema v1 has no ``kinds``)."""
+    kinds = package.get("kinds") if isinstance(package, dict) else None
+    value = kinds.get(key) if isinstance(kinds, dict) and isinstance(key, str) else None
+    return value if value in records.KINDS else None
+
+
 def _identities(history: dict[str, Any], marks: dict[int, str | None]) -> list[str] | None:
     """The identity marks of every approval that made a part of the approved version (a part approved earlier is carried
     in it with the version that approved it), sorted, once each. None when one of those approvals carries none."""
@@ -197,7 +263,8 @@ def _identities(history: dict[str, Any], marks: dict[int, str | None]) -> list[s
     return None if None in found else sorted(set(found))
 
 
-def _entry(key: str, history: dict[str, Any], marks: dict[int, str | None]) -> dict[str, Any]:
+def _entry(key: str, history: dict[str, Any], marks: dict[int, str | None],
+           undecided: list[str] | None = None) -> dict[str, Any]:
     """An approved record as the package carries it: only what counts (the module's docstring)."""
     number = history["head"]["approvedVersion"]
     approved = versions.approved(history, number)
@@ -208,6 +275,11 @@ def _entry(key: str, history: dict[str, Any], marks: dict[int, str | None]) -> d
         text = facts.value(fact)
         if text is None:
             omitted.append(where)
+            # E-04b (MC-2): a rule the tool raised that nobody decided (a suggestion, or story statements that still
+            # disagree); a dismissed one (rejected: no longer a suggestion) is decided.
+            if undecided is not None and where.startswith("visibility.") and (
+                    fact.get("origin") == facts.SUGGESTED or facts.open_conflicts(fact)):
+                undecided.append(where.partition(".")[2])
         else:
             counted[where] = text
     rules = {rule["ruleKey"]: {k: rule[k] for k in _RULE_FIELDS} for rule in content.get("visibility") or []
@@ -258,16 +330,23 @@ def build(read: Any, *, episode: str, script: Any, paragraphs: Any) -> dict[str,
     ids_state: dict[str, str | None] = {}  # an approved ID's state (None for a record without states)
     moments: dict[str, dict[str, dict[str, set[int]]]] = {}  # an approved record's applied moments, by field and key
     appears: dict[str, set[int]] = {}  # where an approved record appears without a line naming it
+    roles: dict[str, str | None] = {}  # E-04b: every linked record's role and kind, approved or not (current version)
+    kinds: dict[str, str | None] = {}
+    undecided_rules: dict[str, list[str]] = {}  # E-04b MC-2: an approved record's rules nobody decided
 
     for key in sorted(read.links):
         link = read.links[key]
+        roles[key], kinds[key] = _structure(key, read)
         reason = _why_not(key, read)
         if reason is not None:
             left_out.append(_missing(reason, key=key))
             for item in link.get("ids") or []:
                 lookup[item["id"]] = {"recordKey": key, "stateKey": item.get("stateKey"), "approved": False}
             continue
-        entry = entries[key] = _entry(key, read.histories[key], read.marks.get(key, {}))
+        undecided_here: list[str] = []
+        entry = entries[key] = _entry(key, read.histories[key], read.marks.get(key, {}), undecided_here)
+        if undecided_here:
+            undecided_rules[key] = sorted(undecided_here)
         states, rules = entry["states"], entry["visibility"]
         for item in link["ids"]:
             state_key = item["stateKey"]
@@ -333,7 +412,7 @@ def build(read: Any, *, episode: str, script: Any, paragraphs: Any) -> dict[str,
     unique = {json.dumps(m, sort_keys=True): m for m in left_out}
     package = {"schema": SCHEMA, "episode": episode, "lookup": dict(sorted(lookup.items())), "entries": entries,
                "scenes": out_scenes, "pins": pins,
-               "notApproved": [unique[k] for k in sorted(unique)]}
+               "notApproved": [unique[k] for k in sorted(unique)], "roles": roles, "kinds": kinds, "undecidedRules": undecided_rules}
     package["digest"] = digest(package)
     return copy.deepcopy(package)
 

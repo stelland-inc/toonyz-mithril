@@ -384,3 +384,61 @@ async def test_the_series_check_ignores_the_forwarded_role(world):
     await refused(access.require_series_access("s-theirs", SimpleNamespace(uid="u3", role="admin")))
     await access.require_series_access("s-theirs", SimpleNamespace(uid="a1", role="user"))  # is admin, says user
     assert world.admin_reads == ["u9", "u3", "a1"]
+
+
+# --- character labeling status and cancel: only the job's submitter (Phase 0 close-out; pre-existing checks, untested) --
+
+
+@pytest.fixture
+def labeling_jobs(monkeypatch):
+    from app.models.job import JobType
+
+    now = datetime.now(timezone.utc)
+    job = SimpleNamespace(
+        id="cl-1", user_id="u1", type=JobType.CHARACTER_LABELING, status=JobStatus.GENERATING, progress=5,
+        series_id="s1", episode_label="ep1", extracted_characters=None, proposed_upserts=None, error_code=None,
+        error_message=None, error_retryable=None, created_at=now, updated_at=now, completed_at=None,
+    )
+    state = SimpleNamespace(marked=[])
+
+    async def get_job(job_id):
+        return job if job_id == job.id else None
+
+    async def mark_cancellation_requested(job_id):
+        state.marked.append(job_id)
+        return True
+
+    monkeypatch.setattr(labeling, "get_job_queue_service", lambda: SimpleNamespace(
+        get_job=get_job, mark_cancellation_requested=mark_cancellation_requested))
+    return state
+
+
+@pytest.mark.asyncio
+async def test_only_the_submitter_reads_or_cancels_a_character_labeling_job(labeling_jobs):
+    for call in (labeling.get_character_labeling_job_status, labeling.cancel_character_labeling_job):
+        with pytest.raises(HTTPException) as caught:
+            await call("cl-1", SimpleNamespace(uid="u2", role="admin"))
+        assert caught.value.status_code == 403
+        assert caught.value.detail == "You do not have access to this job"
+    assert labeling_jobs.marked == []
+    assert (await labeling.get_character_labeling_job_status("cl-1", SimpleNamespace(uid="u1", role=None))).job_id == "cl-1"
+    reply = await labeling.cancel_character_labeling_job("cl-1", SimpleNamespace(uid="u1", role=None))
+    assert reply["message"] == "Cancellation requested" and labeling_jobs.marked == ["cl-1"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("user", [OTHER, ADMIN, FORGED, SimpleNamespace(uid="", role=None)])
+async def test_only_the_project_s_owner_answers_its_state_review_items(monkeypatch, user):
+    """``require_project_owner`` (D-9): the owner only, an admin no exception, with its own fixed refusal (Phase 0
+    close-out: tool survivors L110 of ``rc3_access.py``)."""
+    async def get_project(project_id):
+        return {"p-own": {"ownerId": "u1"}, "p-none": {"ownerId": ""}}.get(project_id)
+
+    monkeypatch.setattr(access, "get_rc3_run_service", lambda: SimpleNamespace(get_project=get_project))
+    await access.require_project_owner("p-own", OWNER)
+    for project_id in ("p-own", "p-none", "p-missing"):
+        with pytest.raises(HTTPException) as caught:
+            await access.require_project_owner(project_id, user)
+        assert caught.value.status_code == 403
+        assert caught.value.detail == {"code": "forbidden",
+                                       "message": "Only the project's owner can answer its state-review items"}

@@ -823,6 +823,26 @@ describe('sheets step: earlier sheets (#1020)', () => {
     );
   });
 
+  it('C-12 (C12-R-M4): a current sheet drawn from the approved record says so and never warns of an older description', () => {
+    const fromRecord = {
+      schema: 'rc4.sheet_from_record.v1',
+      source: { recordKey: 'rec_1', stateKey: 'st_age', version: 3, digest: 'd', faceHiddenBy: [] },
+      fallback: null,
+    };
+    sheets.rows = [mina({ currentDraw: { ...draw('https://cdn/cur.webp', 'hair silver; wearing a red coat.'), fromRecord } })];
+    wrap(<Rc3SheetsStep />);
+    expect(screen.getByTestId('sheet-current-record-C_MINA').textContent).toBe(
+      interpolate(t('rc3_sheets_history_from_record'), { version: '3' })
+    );
+    expect(screen.queryByTestId('sheet-current-older-C_MINA')).toBeNull();
+    cleanup();
+    // A card-drawn sheet from an older description warns as before, with no record note.
+    sheets.rows = [mina({ currentDraw: draw('https://cdn/cur.webp', 'older text') })];
+    wrap(<Rc3SheetsStep />);
+    expect(screen.getByTestId('sheet-current-older-C_MINA')).toBeTruthy();
+    expect(screen.queryByTestId('sheet-current-record-C_MINA')).toBeNull();
+  });
+
   it('shows the restore error on its own row only', () => {
     sheets.rows = [mina(), mina({ id: 'C_JUN', label: 'Jun', docId: 'p2' })];
     sheets.restoreError = { rowKey: 'character:C_JUN', code: 'sheet_changed' };

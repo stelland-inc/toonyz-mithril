@@ -57,6 +57,9 @@ export function rc3AutoStartErrorText(
   t: Translate,
   params: { stage: string; step: string }
 ): string {
+  // E-04b (S3-110): the character approval check stopped the automatic start; the Direction step names who.
+  if (error.code === 'step3_not_ready') return t('rc3_step3_gate_auto_stopped');
+  if (error.code === 'step3_script_changed') return t('rc3_step3_gate_script_changed');
   // Audit P0.3 (UX-08): the backend's reason stands in for the bare code when present.
   return (
     spendRefusalTextWith(error, t) ??

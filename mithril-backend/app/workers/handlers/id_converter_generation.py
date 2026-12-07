@@ -230,6 +230,32 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
 # ============================================================================
 
 
+# Phase 0 P0C-SW-2: what the registry reports say when the job's series was not used.
+SERIES_FORBIDDEN = "SeriesForbidden"
+
+
+async def _usable_series(job: JobDocument) -> tuple[str | None, dict | None]:
+    """Phase 0 P0C-SW-2 (SR-26 class, jobs): ``(series, refusal report)``. The job's stored ``series_id`` (the project's
+    link read at submit, behind the registry switches), only when the job's ``user_id`` may use that series now
+    (``may_use_series``: the series' owner, or an admin by ``mithrilUsers``). Otherwise no series, and the report the
+    registries record: ``{"error": "SeriesForbidden"}``, or the failed read's type (a failed read is never access).
+    No series on the job: nothing is read."""
+    series_id = getattr(job, "series_id", None)
+    if not series_id:
+        return None, None
+    from app.api.rc3_access import may_use_series
+
+    try:
+        if await may_use_series(series_id, getattr(job, "user_id", None)):
+            return series_id, None
+        refusal = SERIES_FORBIDDEN
+    except Exception as exc:
+        refusal = type(exc).__name__
+    logger.warning(f"[ID-CONV-GLOSSARY] {job.id} - the job's series was not used ({refusal}): its user may not use it, "
+                   f"or that could not be read")
+    return None, {"error": refusal}
+
+
 async def process_glossary_analysis(
     job_id: str,
     worker_id: str = "worker-1",
@@ -355,7 +381,11 @@ async def process_glossary_analysis(
         # BEFORE the save, so the stored glossary and the chained batch conversion both see the
         # series spelling. Fail open: any error leaves today's IDs untouched.
         registry_report: dict | None = None
-        series_id = getattr(job, "series_id", None)
+        # Phase 0 P0C-SW-2: the series stored on the job at submit is used (registries, location aliases) only while
+        # the job's user may use it; otherwise the job goes on as with no series and the reports say why.
+        series_id, series_refused = await _usable_series(job)
+        if settings.character_registry_enabled and series_refused:
+            registry_report = series_refused
         if settings.character_registry_enabled and series_id:
             try:
                 rewrites, registry_report = await get_character_registry_service().resolve(
@@ -380,6 +410,8 @@ async def process_glossary_analysis(
         # After the character rewrite, before the save, so the stored glossary, the chained batch
         # and #771's location-rename diff in `update_glossary` all see the final IDs. Fail open.
         place_report: dict | None = None
+        if settings.place_registry_enabled and series_refused:
+            place_report = series_refused
         if settings.place_registry_enabled and series_id:
             try:
                 place_rewrites, place_report = await get_place_registry_service().resolve(
@@ -412,7 +444,7 @@ async def process_glossary_analysis(
                 glossary=entities,
                 current_step="analysis",
                 glossary_job_id=job_id,
-                series_id=getattr(job, "series_id", None),
+                series_id=series_id,  # P0C-SW-2: the checked series (None when refused); its location aliases
             )
             logger.info(f"[ID-CONV-GLOSSARY] {job_id} - ✓ idConverter document updated")
 

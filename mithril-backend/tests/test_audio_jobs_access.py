@@ -464,3 +464,57 @@ async def test_the_embed_worker_reads_an_allowed_job_s_video(world, monkeypatch)
     await embed_worker.process_audio_embed_generation("j1", "w1")
     assert state.downloads == [MINE]
 
+
+
+# --- status and cancel: only the job's submitter (Phase 0 close-out; pre-existing checks, untested until now) --------
+
+
+def _stored_job(job_id, user_id, status=JobStatus.GENERATING):
+    now = datetime.now(timezone.utc)
+    return SimpleNamespace(
+        id=job_id, user_id=user_id, project_id="p1", status=status, progress=10, error_code=None, error_message=None,
+        error_retryable=None, created_at=now, updated_at=now, completed_at=None, audio_export_url=None,
+        audio_export_clips=[], audio_export_completed_count=0, audio_embed_scene_index=0, audio_embed_clip_index=0,
+        audio_embed_variant="A", audio_embed_muxed_s3_file_name=None, audio_embed_result_audio_s3_key=None,
+        audio_embed_dialogue_hash=HASH, audio_embed_cache_hit=False,
+    )
+
+
+@pytest.fixture
+def submitted(monkeypatch):
+    state = SimpleNamespace(gets=[], marked=[])
+    jobs = {"j-mine": _stored_job("j-mine", "u1")}
+
+    async def get_job(job_id):
+        state.gets.append(job_id)
+        return jobs.get(job_id)
+
+    async def mark_cancellation_requested(job_id):
+        state.marked.append(job_id)
+        return True
+
+    queue_service = SimpleNamespace(get_job=get_job, mark_cancellation_requested=mark_cancellation_requested)
+    monkeypatch.setattr(export_route, "get_job_queue_service", lambda: queue_service)
+    monkeypatch.setattr(embed_route, "get_job_queue_service", lambda: queue_service)
+    return state
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cancel", [export_route.cancel_audio_export_job, embed_route.cancel_audio_embed_job])
+async def test_only_the_submitter_cancels_an_audio_job(submitted, cancel):
+    detail = await refused(cancel("j-mine", OTHER))
+    assert detail == "You do not have access to this job"
+    assert await refused(cancel("j-mine", ADMIN)) == detail  # these routes have no admin rule: the submitter only
+    assert submitted.marked == []
+    assert await cancel("j-mine", OWNER) == {"message": "Cancellation requested"}
+    assert submitted.marked == ["j-mine"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [export_route.get_audio_export_job_status, embed_route.get_audio_embed_job_status])
+async def test_only_the_submitter_reads_an_audio_job_s_status(submitted, status):
+    detail = await refused(status("j-mine", OTHER))
+    assert detail == "You do not have access to this job"
+    assert await refused(status("j-mine", FORGED)) == detail
+    reply = await status("j-mine", OWNER)
+    assert reply.job_id == "j-mine" and reply.status == JobStatus.GENERATING

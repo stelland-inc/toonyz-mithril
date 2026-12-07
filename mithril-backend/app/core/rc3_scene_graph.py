@@ -800,6 +800,24 @@ def graph_is_current(direction_doc: dict[str, Any] | None) -> bool:
     return bool(doc.get("sceneGraphs")) and doc.get("sceneGraphDigest") == doc.get("directionDigest")
 
 
+def scene_states(direction_doc: dict[str, Any] | None) -> dict[str, list[dict[str, Any]]]:
+    """PV12-F1: each scene's walked staging states (``walk``: each shot's start, then the scene's end), by the scene
+    graph's key, for the current graphs only (``graph_is_current``). A graph with an error, or one that cannot be walked
+    (a stamped graph without its v2 reader included), is left out, never raised: its scene is read as without staging."""
+    if not graph_is_current(direction_doc):
+        return {}
+    out: dict[str, list[dict[str, Any]]] = {}
+    for scene_id, entry in ((direction_doc or {}).get("sceneGraphs") or {}).items():
+        graph = (entry or {}).get("graph")
+        if not graph or (entry or {}).get("error"):
+            continue
+        try:
+            out[scene_id] = walk(graph)[0]
+        except Exception:  # noqa: BLE001 - a scene that cannot be walked has no staging to follow
+            continue
+    return out
+
+
 # R0.2 of the room audit (owner 2026-11-19): why a shot's STAGING would not be sent. Every staging reader returns None for
 # a stale or missing graph, and the frame stored ``stagingBlock: None`` with no reason.
 STAGING_OFF, STAGING_CURRENT, STAGING_SENT, STAGING_DROPPED = "off", "current", "sent", "dropped"
@@ -1229,7 +1247,8 @@ def changes_outfit_from_source(graph: dict[str, Any] | None, entity_id: str) -> 
 
 def look_for_shot(
     direction_doc: dict[str, Any] | None, shot_id: str, first_frame: bool = False,
-    cards: dict[str, dict[str, Any]] | None = None,
+    cards: dict[str, dict[str, Any]] | None = None, approved: dict[str, dict[str, Any]] | None = None,
+    only_approved: bool = False,
 ) -> str | None:
     """The LOOK block for a keyframe: each character in frame and their sheet's identity phrases.
 
@@ -1243,18 +1262,27 @@ def look_for_shot(
     face, build and costume, read from the sheet image; QA Q2 drew Baek Eunho's hanbok coat as a
     bathrobe when nothing named it. The costume is left out when the scene changes the character's
     outfit from a source: before the change they wear something else, after it STAGING prints it.
+
+    ``approved`` (entity id → approved look, C-06 / S3-205, ``RC4_APPROVED_LOOK_TEXT_ENABLED``): a character with one
+    gets its approved record's line (``rc4_approved_look.line``) in place of its card or sheet line, the costume left
+    out exactly where a card's is. ``only_approved`` (the clip) gives only those lines. Without them, as before.
     """
     from app.core import rc3_sheet_cards
 
     graph = _current_graph_with(direction_doc, shot_id)
     if _stamped(graph):
-        return _v2("look_for_shot", direction_doc, shot_id, first_frame=first_frame, cards=cards)
+        extra = {"approved": approved, "only_approved": only_approved} if approved or only_approved else {}
+        return _v2("look_for_shot", direction_doc, shot_id, first_frame=first_frame, cards=cards, **extra)
     shots = _scene(graph).get("shots") or []
     index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
     if graph is None or index is None:
         return None
     states, _ = walk(graph)
     state = states[index]
+    if approved:
+        from app.core import rc4_approved_look
+
+        approved = rc4_approved_look.follow_staging(approved, state)  # PV12-F1: carried things as staged here
     described = sheet_descriptions(direction_doc)
     shown = first_frame_cast(state, shots[index]) if first_frame else shots[index].get("in_frame") or []
     lines = []
@@ -1264,6 +1292,16 @@ def look_for_shot(
         if not c or c.get("appearance"):
             continue
         name = c.get("name") or entity_id
+        look = (approved or {}).get(entity_id)
+        if look is not None:
+            from app.core import rc4_approved_look
+
+            line = rc4_approved_look.line(name, look, costume=not changes_outfit_from_source(graph, entity_id))
+            if line:
+                lines.append(line)
+            continue
+        if only_approved:
+            continue
         card = (cards or {}).get(entity_id)
         if card:
             line = rc3_sheet_cards.look_line(name, card, costume=not changes_outfit_from_source(graph, entity_id))

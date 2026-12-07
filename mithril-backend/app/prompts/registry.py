@@ -103,6 +103,12 @@ from app.prompts.rc3_eval_case_draft import ACTIVE_RC3_EVAL_CASE_DRAFT_PROMPT
 from app.prompts.rc3_eval_grade import ACTIVE_RC3_EVAL_GRADE_PROMPT
 from app.prompts.rc3_sheet_card import ACTIVE_RC3_SHEET_CARD_PROMPT
 from app.prompts.rc3_sheet_edit import ACTIVE_RC3_SHEET_EDIT_PROMPT
+from app.prompts.rc3_step3_planning import (
+    DIRECTION_PLANNING_TEMPLATES,
+    STAGING_CONDITIONS_PROMPTS,
+    STAGING_PLANNING_PROMPTS,
+    STORYBOARD_PLANNING_PROMPTS,
+)
 from app.prompts.rc3_staging import (
     ACTIVE_RC3_STAGING_PERFORMANCE_PROMPT,
     ACTIVE_RC3_STAGING_PERFORMANCE_TRANSITIONS_PROMPT,
@@ -110,6 +116,7 @@ from app.prompts.rc3_staging import (
     ACTIVE_RC3_STAGING_PERFORMANCE_VOICE_PROMPT,
     ACTIVE_RC3_STAGING_PROMPT,
     ACTIVE_RC3_STAGING_TRANSITIONS_PROMPT,
+    BLOCKING_STAGING_PROMPTS,
     CONSTRAINED_STAGING_PROMPTS,
     CONSTRAINED_V4_STAGING_PROMPTS,
     EXPRESSION_STAGING_PROMPTS,
@@ -201,6 +208,15 @@ ALL_PROMPT_TEMPLATES: list[PromptTemplate] = [
     *EXPRESSION_STAGING_PROMPTS.values(),
     *CONSTRAINED_STAGING_PROMPTS.values(),
     *CONSTRAINED_V4_STAGING_PROMPTS.values(),
+    *BLOCKING_STAGING_PROMPTS.values(),  # SC-2 / E-01 (E12): the v4 templates with the BLOCKING rules
+    # E-04 (S3-206): the 03, v4 staging and 05 templates with the Step 3 package's block, chosen only for a request that
+    # carries the package's field (rc3_step3_planning_enabled, off).
+    *DIRECTION_PLANNING_TEMPLATES.values(),
+    *STAGING_PLANNING_PROMPTS.values(),
+    *STORYBOARD_PLANNING_PROMPTS.values(),
+    # PV12-F2b: the v4 staging templates (and their E-04 variants) with the CONDITIONS THAT CONTINUE block, chosen only
+    # for a staging request that carries inherited_conditions (rc3_step3_planning_enabled, off).
+    *STAGING_CONDITIONS_PROMPTS.values(),
     ACTIVE_RC3_VISUAL_QA_PROMPT,
     ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT,
     ACTIVE_RC3_SHEET_CARD_PROMPT,

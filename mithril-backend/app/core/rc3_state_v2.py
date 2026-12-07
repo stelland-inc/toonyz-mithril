@@ -349,6 +349,9 @@ def initial_state_v2(effective_exit: dict[str, Any] | None, release: str, room: 
             # Q10: a loose prop's zone is released with the positions; its ID stays, because the entry composition
             # treats an inherited prop missing from the entry as a departure at every release but "all".
             objects.append({"object_id": pid, **_description(p)})
+    # PV12b-F1: on a return, the props this place is known to hold again (``boundary_state``): listed by ID and
+    # description, last, never demanded by the entry composition. No such key: nothing is added.
+    objects.extend({"object_id": pid, **_description(p)} for pid, p in sorted((state.get(KNOWN_HERE) or {}).items()))
     return {"release": release, "characters": characters, "objects": objects}
 
 
@@ -640,6 +643,13 @@ class _Ctx:
         self.legacy = legacy
         self.findings: list[dict[str, Any]] = []
         self.items: dict[str, dict[str, Any]] = {}
+        # PV12-F2b: the reply's refinement claims (``_refinement_claims``), or None (refinements off: never read); the
+        # paragraphs that mention each script ID (``evaluate_scene(refinements=...)``); the same-person map; and the
+        # anchors refined so far in this scene, by anchor, as (staged ID, part key, the source written).
+        self.refinements: dict[str, dict[str, dict[str, Any]]] | None = None
+        self.mentions: dict[str, Any] = {}
+        self.people: dict[str, str] = {}
+        self.refined: dict[str, tuple[Any, str, dict[str, Any]]] = {}
 
     def answer(self, item_id: str) -> dict[str, Any] | None:
         return self.answers.get(item_id)
@@ -1286,7 +1296,7 @@ def _part_key(part: dict[str, Any]) -> str:
 
 def compose_entry(inherited: dict[str, Any] | None, staged: dict[str, Any], ctx: _Ctx,
                   facts: dict[str, list[dict[str, Any]]] | None, first_shot: dict[str, Any] | None,
-                  decision_continuous: bool) -> dict[str, Any]:
+                  decision_continuous: bool, people: dict[str, str] | None = None) -> dict[str, Any]:
     """The effective entry (§4 of the proposal): the inherited effective exit, the release level and authorized
     changes. A staged departure on an integrity attribute is not applied; it is held for review with both values
     (D3), unless the owner accepted it (OD-1).
@@ -1296,7 +1306,10 @@ def compose_entry(inherited: dict[str, Any] | None, staged: dict[str, Any], ctx:
     ``episode_positions``), temporary conditions and verified containment are compared as the base release compares
     them; outfit, interaction, held / worn / pocketed items, new props and doors are staging's, never compared. An
     omitted inherited contained item or container is recorded and kept off-screen (C-i); a contradicted containment
-    is an integrity departure (C-ii)."""
+    is an integrity departure (C-ii).
+
+    PV12-F2: ``people`` (``{script_id: person key}``, ``rc3_step3_people.same_person``) only widens where the evidence
+    check finds a staged physical or permanent part (``_same_person_parts``); None or empty changes nothing."""
     release = ctx.release
     base = _base_release(release)
     carried = _EPISODE_CARRIED.get(release)
@@ -1318,9 +1331,11 @@ def compose_entry(inherited: dict[str, Any] | None, staged: dict[str, Any], ctx:
         for fact in facts.get(cid, []):
             if fact.get("kind") in ("physical", "permanent") and _part_key(fact) not in {_part_key(p) for p in c["conditions"]}:
                 c["conditions"].append({"text": fact.get("text"), "kind": fact["kind"], "source": {"fact": fact.get("id")}})
-        _check_new_conditions(cid, c, (inherited or {}).get("characters", {}).get(cid), ctx, facts)
+        _check_new_conditions(cid, c, (inherited or {}).get("characters", {}).get(cid), ctx, facts,
+                              _same_person_parts(cid, inherited, people))
     if not inherited or release == "all":
         return _finish_entry(effective)
+    _carry_places(inherited, effective)
     for cid, before in inherited["characters"].items():
         now = effective["characters"].get(cid)
         if now is None:
@@ -1354,6 +1369,18 @@ def compose_entry(inherited: dict[str, Any] | None, staged: dict[str, Any], ctx:
             elif now is None:
                 effective["openings"][oid] = copy.deepcopy(before)
     return _finish_entry(effective)
+
+
+def _carry_places(inherited: dict[str, Any], effective: dict[str, Any]) -> None:
+    """PV12b-F1: what a crossed boundary left (``boundary_state``) goes on with the scene: ``elsewhere`` as inherited,
+    and the ``knownHere`` props the entry did not stage (a staged one is an ordinary prop from now on). Neither key is
+    written when it would be empty."""
+    if inherited.get(ELSEWHERE):
+        effective[ELSEWHERE] = copy.deepcopy(inherited[ELSEWHERE])
+    known = {pid: copy.deepcopy(p) for pid, p in (inherited.get(KNOWN_HERE) or {}).items()
+             if pid not in effective["props"]}
+    if known:
+        effective[KNOWN_HERE] = known
 
 
 def _finish_entry(effective: dict[str, Any]) -> dict[str, Any]:
@@ -1501,16 +1528,41 @@ def _compose_conditions(cid: str, before: dict[str, Any], now: dict[str, Any], e
     now["conditions"] = [{k: v for k, v in p.items() if k != "_rejected"} for p in kept]
 
 
+def _same_person_parts(cid: str, inherited: dict[str, Any] | None,
+                       people: dict[str, str] | None) -> list[dict[str, Any]]:
+    """PV12-F2: the physical and permanent parts the inherited (verified) state holds under the other script IDs that
+    the episode link attaches to the same Step 3 person record, at the same age, as ``cid`` (``people``: ``{script_id: person key}``). Never
+    by name; never another ID's staged part. ``[]`` with no map, an ID the map does not hold, or no inherited state."""
+    record = (people or {}).get(cid)
+    if record is None or not inherited:
+        return []
+    return [part for other, c in (inherited.get("characters") or {}).items()
+            if other != cid and people.get(other) == record
+            for part in c.get("conditions") or [] if part.get("kind") in ("physical", "permanent")]
+
+
 def _check_new_conditions(cid: str, c: dict[str, Any], before: dict[str, Any] | None, ctx: _Ctx,
-                          facts: dict[str, list[dict[str, Any]]]) -> None:
+                          facts: dict[str, list[dict[str, Any]]], linked: list[dict[str, Any]] | tuple[()] = ()) -> None:
     """S5 C4/C5: a staged physical part needs evidence (an event, the canon or an approved ledger fact); a staged
     permanent part needs the canon or an approved ledger fact. Without it the part is not applied and goes to review
-    (accepting a permanent one needs an owner-origin ledger fact, OD-1 condition 3)."""
-    inherited_keys = {_part_key(p) for p in (before or {}).get("conditions") or []}
+    (accepting a permanent one needs an owner-origin ledger fact, OD-1 condition 3).
+
+    PV12-F2: ``linked`` (``_same_person_parts``) are the same person's inherited physical and permanent parts under
+    another state ID; a staged part with the same text is inherited, as under its own ID. Nothing is recorded here.
+
+    PV12-F2b: with refinements on, a physical part that names, in ``refines``, an injury the verified chain gained by a
+    sourced event and cites this scene's paragraphs (``_refined``) is evidenced; its ``source`` says so, and a record
+    finding ``CONDITION_REFINED`` shows it."""
+    inherited = [*((before or {}).get("conditions") or []), *linked]
+    inherited_keys = {_part_key(p) for p in inherited}
     fact_keys = {_part_key(f) for f in facts.get(cid, [])}
     for part in c["conditions"]:
         kind, key = part.get("kind"), _part_key(part)
         if kind not in ("physical", "permanent") or key in inherited_keys or key in fact_keys or part.get("source"):
+            continue
+        refined = _refined(cid, part, inherited, ctx)
+        if refined is not None:
+            part["source"] = refined
             continue
         rule = "PHYSICAL_WITHOUT_EVIDENCE" if kind == "physical" else "PERMANENT_WITHOUT_EVIDENCE"
         item_id = _attr_item(ctx, cid, f"condition:{key}", [rule], None, part)
@@ -1526,7 +1578,207 @@ def _check_new_conditions(cid: str, c: dict[str, Any], before: dict[str, Any] | 
                               **({"ledgerEntryId": answer["ledgerEntryId"]} if kind == "permanent" else {})}
 
 
+def _anchor(part: dict[str, Any]) -> bool:
+    """PV12-F2b (CD-95 F2bR-1 b, d): an inherited part a refinement may name: a **physical** part the chain gained by a
+    verified, sourced event (``injure``: its ``source`` names the shot and a non-empty list of paragraphs). Never a
+    canon, fact, owner or initial part, never a permanent or temporary one, and never a part that is itself a
+    refinement (non-transitive)."""
+    source = part.get("source")
+    return (part.get("kind") == "physical" and isinstance(source, dict) and "refines" not in source
+            and source.get("shot") is not None and isinstance(source.get("source_refs"), list)
+            and bool(source.get("source_refs")))
+
+
+def _refined(cid: str, part: dict[str, Any], inherited: list[dict[str, Any]], ctx: _Ctx) -> dict[str, Any] | None:
+    """PV12-F2b: the evidence for a staged physical part that re-describes an inherited injury of the same person, or
+    None. Only with refinements on (``ctx.refinements``), and only when **all** hold:
+    - the part is ``physical``;
+    - its claim's ``refines`` is the text (``_part_key``) of an anchor (``_anchor``) in ``inherited`` (the verified
+      inherited parts of ``cid`` and of its same-person IDs, never a staged one);
+    - that anchor is refined by no other part in this scene (CD-95 F2bR-1 c: at most one refinement per anchor);
+    - its ``source_refs`` are not empty, and each is a paragraph of a beat of this scene whose ``actor_refs`` name
+      ``cid`` **and** a paragraph the story's record says mentions ``cid`` or a same-person ID (``ctx.mentions``,
+      the StoryPack entities' ``source_refs``; F2bR-2). Unknown beats: none is.
+    Accepted, it writes the record finding ``CONDITION_REFINED`` (never blocking). The checker never reads what a
+    paragraph says, as for every sourced event."""
+    if ctx.refinements is None or part.get("kind") != "physical":
+        return None
+    key = _part_key(part)
+    claim = ctx.refinements.get(cid, {}).get(key)
+    if claim is None:
+        return None
+    wanted = _part_key({"text": claim["refines"]})
+    anchor = next((p for p in inherited if _anchor(p) and _part_key(p) == wanted), None)
+    refs = claim["source_refs"]
+    if anchor is None or not refs:
+        return None
+    held = _canon([anchor["text"], anchor["source"]])
+    used = ctx.refined.get(held)
+    if used is not None:
+        return copy.deepcopy(used[2]) if used[:2] == (cid, key) else None  # the same part again; another: refused
+    group = ctx.people.get(cid)  # None for an ID the map does not hold: the map's values are texts, so only cid stays
+    ids = {i for i, k in ctx.people.items() if k == group} | {cid}
+    mentioned = {r for i in ids for r in ctx.mentions.get(i) or []}
+    naming = [b for b in ctx.beats or [] if cid in (b.get("actor_refs") or [])]
+    if not all(isinstance(r, str) and r in mentioned and any(r in (b.get("source_refs") or []) for b in naming)
+               for r in refs):
+        return None
+    source = {"refines": anchor["text"], "source_refs": list(refs)}
+    ctx.refined[held] = (cid, key, source)
+    ctx.findings.append(_finding(
+        CONDITION_REFINED, ctx.scene_id, None, None, entity=cid, attribute="condition", level="record",
+        message=f"{cid} is staged {part['text']!r} as how {anchor['text']!r} looks now ({', '.join(refs)})",
+        evidence={"text": part["text"], "refines": anchor["text"], "source_refs": list(refs),
+                  "citedBeats": ctx.cited_beats(refs)}))
+    return copy.deepcopy(source)
+
+
+def _refinement_claims(graph: dict[str, Any]) -> dict[str, dict[str, dict[str, Any]]]:
+    """PV12-F2b: ``{entity_id: {part key: {"refines", "source_refs"}}}`` from the reply's own entry: each condition part
+    whose ``refines`` is a non-empty text (the first claim of a text counts; a part with no claim claims nothing).
+    ``source_refs`` that is not a list is no citation. An empty part is skipped and anything else that is not an
+    object fails as ``parse_entry`` fails on it. Read only with refinements on; the parsed entry never carries these
+    fields."""
+    out: dict[str, dict[str, dict[str, Any]]] = {}
+    for c in (sg._scene(graph).get("entry") or {}).get("characters") or []:
+        for p in c.get("conditions") or []:
+            refines = (p or {}).get("refines")
+            if isinstance(refines, str) and refines.strip():
+                refs = p.get("source_refs")
+                out.setdefault(c.get("entity_id"), {}).setdefault(
+                    _part_key(p), {"refines": refines, "source_refs": list(refs) if isinstance(refs, list) else []})
+    return out
+
+
+def inherited_conditions_v2(inherited: dict[str, Any] | None, ids: Any,
+                            people: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    """PV12-F2b: the staging request's ``inherited_conditions``: for each person among ``ids`` (a scene's cast), every
+    script ID of that person (the ID alone, or its ``people`` group: ``rc3_step3_people.same_person``) and the injuries
+    the verified ``inherited`` state holds under any of them that a refinement may name (``_anchor``: physical, gained
+    by a sourced event; IDs in sorted order, each text once by ``_part_key``), in the reply's entry vocabulary
+    (``_payload_part``). Exactly the anchors ``_refined`` accepts for a staged ID. A person with none is left out;
+    ``[]`` without a v2 state."""
+    if not _is_v2_state(inherited):
+        return []
+    people = people or {}
+    held = inherited["characters"]
+    groups = {tuple(sorted(i for i, k in people.items() if k == people[cid])) if cid in people else (cid,)
+              for cid in ids if isinstance(cid, str)}
+    out = []
+    for members in sorted(groups):
+        seen: set[str] = set()
+        shown = []
+        for member in members:
+            for p in (held.get(member) or {}).get("conditions") or []:
+                if _anchor(p) and _part_key(p) not in seen:
+                    seen.add(_part_key(p))
+                    shown.append(_payload_part(p))
+        if shown:
+            out.append({"ids": list(members), "conditions": shown})
+    return out
+
+
+# PV12b-F1 / F2 / F3: the state keys a crossed boundary may add (only on the Step 3 planning path, only when non-empty):
+# ``elsewhere`` {place ID: {prop ID: prop}}, the props left at each place the chain left; ``knownHere`` {prop ID: prop},
+# the props this place is known to hold again after a return, listed in the request and never demanded.
+ELSEWHERE = "elsewhere"
+KNOWN_HERE = "knownHere"
+# The attributes an existing ID of the same person takes from the ID it follows (F2): where the person is.
+_FOLLOWS = ("zone", "posture", "facing", "movement", "interaction")
+
+
+def _incidental(state: dict[str, Any], pid: str, items: set[str]) -> bool:
+    """PV12b-F3 (CD-99 M-2): a prop is clearly acting colour only when its ID is none of the script's known IDs
+    (``items``: the StoryPack's entities and every ID the script's beats and the direction's shots and assets name) and
+    neither its ID, read as words, nor its description names one of them by PV12-F1's own rule
+    (``rc4_approved_look.names``: the ID's last word) or by any word of its ID (``rc4_approved_look._id_words``, as
+    ``_resolve`` reads a clause). Anything else may be a script item under another ID: it is never released."""
+    from app.core import rc4_approved_look as look
+
+    if pid in items:
+        return False
+    text = f"{pid.replace('_', ' ')} {(state['props'].get(pid) or {}).get('description') or ''}"
+    lower = text.lower()
+    return not any(look.names(text, item) or any(re.search(rf"(?<![-\w]){re.escape(w)}(?:s|es)?(?![-\w])", lower)
+                                                 for w in look._id_words(item))
+                   for item in sorted(items))
+
+
+def boundary_state(state: dict[str, Any] | None, boundary: dict[str, Any],
+                   people: dict[str, str] | None = None) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """PV12b-F1 / F2 / F3: ``(state, report)``, the verified ``state`` a scene inherits as it is across the scene
+    boundary ``{"from": place, "to": place, "cast": [script IDs], "items": [script item IDs]}`` (``rc3_staging``,
+    ``V4Staging.boundary``); ``people`` is PV12-F2's same-person map. Pure: ``state`` is never changed.
+
+    1. Same person (F2): for each cast ID the map holds, when exactly one other ID of its group is present, the cast ID
+       is not, and no other ID of the group is in the cast, the cast ID becomes present (a copy of the other's entry
+       when it has none, else its own entry with the other's ``_FOLLOWS``), the other is no longer present, and what
+       the other held is held by the cast ID. Conditions stay where they are (PV12-F2 / F2b read them by the map).
+    2. Only when ``from`` and ``to`` are non-empty texts that differ (a place change):
+       - (F3) a held prop that is not a script item and holds none is put down off-screen (holder, carry, zone None);
+       - (F1) every prop whose outermost container no one holds is left at ``from`` (``elsewhere[from]``, with the
+         place's unstaged ``knownHere``); on arriving, ``elsewhere[to]`` (less what travelled in) is ``knownHere``.
+    ``report``: ``{"left", "released", "renamed", "known"}`` (sorted). Not a v2 state: returned as it is."""
+    report: dict[str, Any] = {"left": [], "released": [], "renamed": {}, "known": []}
+    if not _is_v2_state(state):
+        return copy.deepcopy(state), report
+    out = copy.deepcopy(state)
+    characters, props = out["characters"], out["props"]
+    people = people or {}
+    cast = [cid for cid in boundary.get("cast") or [] if isinstance(cid, str)]
+    for cid in cast:
+        # An ID the map does not hold has no group (the map's keys are texts, never None): nothing moves for it.
+        group = [i for i, k in people.items() if k == people.get(cid) and i != cid]
+        if any(i in cast for i in group) or (characters.get(cid) or {}).get("present"):
+            continue
+        present = [i for i in sorted(group) if (characters.get(i) or {}).get("present")]
+        if len(present) != 1:
+            continue
+        old = present[0]
+        if cid in characters:
+            # CD-99 M-1: the cast ID keeps its own entry, takes the old ID's place, and every condition part the old
+            # ID holds that it does not (by ``_part_key``, sources kept), so no part only the old ID held is lost.
+            mine = characters[cid].get("conditions") or []
+            keys = {_part_key(part) for part in mine}
+            gained = [copy.deepcopy(part) for part in characters[old].get("conditions") or []
+                      if _part_key(part) not in keys and not keys.add(_part_key(part))]
+            characters[cid].update({a: copy.deepcopy(characters[old].get(a)) for a in _FOLLOWS}, present=True,
+                                   conditions=[*mine, *gained])
+        else:
+            characters[cid] = copy.deepcopy(characters[old])
+        characters[old]["present"] = False
+        for p in props.values():
+            if p.get("holder") == old:
+                p["holder"] = cid
+        report["renamed"][old] = cid
+    report["renamed"] = dict(sorted(report["renamed"].items()))
+    here, there = boundary.get("from"), boundary.get("to")
+    if not (isinstance(here, str) and here and isinstance(there, str) and there and here != there):
+        return out, report
+    items = {i for i in boundary.get("items") or [] if isinstance(i, str)}
+    for pid, p in sorted(props.items()):
+        if p.get("holder") and items and all(_incidental(out, x, items) for x in props
+                                              if x == pid or _inside(out, x, pid)):
+            p.update(holder=None, carry=None, zone=None)
+            report["released"].append(pid)
+    loose = [pid for pid in sorted(props) if not (props.get(outermost(out, pid)) or {}).get("holder")]
+    memory = out.pop(ELSEWHERE, {})
+    leaving = {**out.pop(KNOWN_HERE, {}), **{pid: props.pop(pid) for pid in loose}}
+    if leaving:
+        memory[here] = {**memory.get(here, {}), **leaving}
+        report["left"] = sorted(leaving)
+    arriving = {pid: p for pid, p in memory.pop(there, {}).items() if pid not in props}
+    if arriving:
+        out[KNOWN_HERE] = arriving
+        report["known"] = sorted(arriving)
+    if memory:
+        out[ELSEWHERE] = memory
+    return out, report
+
+
 DESCRIPTION_KEPT = "DESCRIPTION_KEPT"
+# PV12-F2b (CD-95 F2bR-1 a): the record finding of every accepted refinement; it never blocks and is never repaired.
+CONDITION_REFINED = "CONDITION_REFINED"
 
 
 def _keep_descriptions(inherited_props: dict[str, Any], staged_props: dict[str, Any], ctx: _Ctx) -> None:
@@ -1617,8 +1869,8 @@ def _compose_props(inherited: dict[str, Any], effective: dict[str, Any], ctx: _C
     for pid in new_ids:
         if pid in paired.values():
             continue
-        if release != "none":
-            continue
+        if release != "none" or pid in (inherited.get(KNOWN_HERE) or {}):
+            continue  # PV12b-F1: a prop the place is known to hold is not new here
         # D7 A5: a prop present at a continuous entry that was not in the previous exit.
         item_id = _attr_item(ctx, pid, "prop", ["NEW_PROP_IN_CONTINUOUS_ENTRY"], None, staged_props[pid],
                              {"label": "gained"}, kind="prop")
@@ -1851,12 +2103,23 @@ def map_references(graph: dict[str, Any], geo: dict[str, Any], scene_id: Any) ->
 
 def evaluate_scene(scene: dict[str, Any], inherited: dict[str, Any] | None, *, answers: dict[str, dict[str, Any]] | None = None,
                    facts: dict[str, list[dict[str, Any]]] | None = None, previous_camera: dict[str, Any] | None = None,
-                   legacy: bool = False) -> dict[str, Any]:
+                   legacy: bool = False, people: dict[str, str] | None = None,
+                   refinements: dict[str, Any] | None = None) -> dict[str, Any]:
     """One scene: ``scene`` is ``{sceneId, graph, room (derive_room), beats, release, decisionContinuous}``. Never
-    raises: an engine failure is ``review`` with ``ENGINE_ERROR`` and the inherited state passed on (P-04)."""
+    raises: an engine failure is ``review`` with ``ENGINE_ERROR`` and the inherited state passed on (P-04).
+
+    PV12-F2: ``people`` (``{script_id: person key}``, ``rc3_step3_people.same_person``): a
+    physical or permanent part inherited under another ID of the same person record is evidence for the same part
+    staged under this ID (``_same_person_parts``). None (the default) or empty: every result is exactly as before.
+
+    PV12-F2b: ``refinements`` (``V4Staging.refine``, only with ``rc3_step3_planning_enabled``): ``{script_id:
+    [paragraph IDs that mention it]}`` (the StoryPack's entities, for this scene). With it, a staged physical part that
+    re-describes an injury the same person gained by a sourced event, citing this scene's paragraphs that mention the
+    person, is evidence (``_refined``) and shows as ``CONDITION_REFINED``. None (the default): the reply's ``refines``
+    and ``source_refs`` are never read."""
     scene_id = scene.get("sceneId")
     try:
-        return _evaluate(scene, inherited, answers or {}, facts, previous_camera, legacy)
+        return _evaluate(scene, inherited, answers or {}, facts, previous_camera, legacy, people, refinements)
     except Exception as exc:  # noqa: BLE001 - never silently accepted, never fatal (REQ-ENG-7)
         finding = _finding("ENGINE_ERROR", scene_id, None, None, message=f"{type(exc).__name__}: {exc}"[:300])
         item_id = _item_id(scene_id, ["engine"])
@@ -1915,7 +2178,7 @@ def _passthrough_reader(scene: dict[str, Any], inherited: dict[str, Any] | None,
 
 def _evaluate(scene: dict[str, Any], inherited: dict[str, Any] | None, answers: dict[str, dict[str, Any]],
               facts: dict[str, list[dict[str, Any]]] | None, previous_camera: dict[str, Any] | None,
-              legacy: bool) -> dict[str, Any]:
+              legacy: bool, people: dict[str, str] | None, refinements: dict[str, Any] | None) -> dict[str, Any]:
     graph = scene["graph"]
     scene_id = scene.get("sceneId") or sg._scene(graph).get("scene_id")
     room = scene.get("room") or derive_room(None)
@@ -1934,6 +2197,9 @@ def _evaluate(scene: dict[str, Any], inherited: dict[str, Any] | None, answers: 
                 "reader": _passthrough_reader(scene, inherited, previous_camera, "ROOM_UNAVAILABLE")}
     geo = _scene_geo(room, graph)
     ctx = _Ctx(scene_id, geo, scene.get("beats"), _release_of(scene, inherited), answers, previous_camera, legacy)
+    if refinements is not None:
+        # PV12-F2b: the claims, the paragraphs that mention each ID, and the same-person map, for ``_refined``.
+        ctx.refinements, ctx.mentions, ctx.people = _refinement_claims(graph), refinements, dict(people or {})
     ctx.findings.extend(copy.deepcopy(room.get("findings") or []))
     for f in map_references(graph, geo, scene_id):
         item_id = _item_id(scene_id, ["reference", f["entity"]])
@@ -1955,7 +2221,7 @@ def _evaluate(scene: dict[str, Any], inherited: dict[str, Any] | None, answers: 
         ctx.findings.append(p)
     shots = sg._scene(graph).get("shots") or []
     effective = compose_entry(inherited, staged, ctx, facts, shots[0] if shots else None,
-                              bool(scene.get("decisionContinuous", True)))
+                              bool(scene.get("decisionContinuous", True)), people)
     entry = copy.deepcopy(effective)  # the walk's input, for the stamp's reader context
     states, exit_state = walk(graph, effective, ctx)
     # Every integrity finding belongs to a review item: none can pass unanswered (D3).
@@ -2351,7 +2617,8 @@ def _first_frame_outfit_changed(character: dict[str, Any]) -> bool:
 
 
 def look_for_shot_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_frame: bool = False,
-                     cards: dict[str, dict[str, Any]] | None = None) -> str | None:
+                     cards: dict[str, dict[str, Any]] | None = None, approved: dict[str, dict[str, Any]] | None = None,
+                     only_approved: bool = False) -> str | None:
     """``rc3_scene_graph.look_for_shot`` for a stamped graph (SA-P4 B2-3): the LOOK block from the shot's **first
     frame** (``walk_v2``). v1's selection and rendering are kept: ``first_frame`` keeps who is present at the start (a
     close-up only its subject), otherwise every listed character the state knows; a character whose look an event
@@ -2359,10 +2626,15 @@ def look_for_shot_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_f
     the sheet's identity phrases. The costume is left out only from the verified walk, never on staging's claim alone:
     when the walk changed that character's outfit in this scene (Q-B2-3b), or when the shot's verified first frame
     already has it changed (``outfitChanged``, carried over a continuous scene boundary; QF-6, SA-P4 P4-F.a-4), which
-    is when STAGING prints the outfit itself."""
+    is when STAGING prints the outfit itself. ``approved`` and ``only_approved`` (C-06) as in v1: an approved look's
+    line in place of the card or sheet line, its costume left out exactly where a card's is."""
     from app.core import rc3_sheet_cards
 
     graph, shot, state, reader = _first_frame_for(direction_doc, shot_id, "look_for_shot")
+    if approved:
+        from app.core import rc4_approved_look
+
+        approved = rc4_approved_look.follow_staging(approved, state)  # PV12-F1: carried things as staged here
     described = sg.sheet_descriptions(direction_doc)
     shown = sg.first_frame_cast(state, shot) if first_frame else shot.get("in_frame") or []
     changed: set[str] | None = None
@@ -2373,12 +2645,20 @@ def look_for_shot_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_f
         if not c or c.get("appearance"):
             continue
         name = c.get("name") or entity_id
+        look = (approved or {}).get(entity_id)
         card = (cards or {}).get(entity_id)
-        if card:
+        if look is None and only_approved:
+            continue
+        if look is not None or card:
             if changed is None:
                 changed = _outfits_changed_in_scene(graph, reader)
             costume = entity_id not in changed and not _first_frame_outfit_changed(c)  # Q-B2-3b, QF-6
-            line = rc3_sheet_cards.look_line(name, card, costume=costume)
+            if look is not None:
+                from app.core import rc4_approved_look
+
+                line = rc4_approved_look.line(name, look, costume=costume)
+            else:
+                line = rc3_sheet_cards.look_line(name, card, costume=costume)
             if line:
                 lines.append(line)
             continue
@@ -3565,6 +3845,7 @@ def keyframe_checklist_v2(
     place_record: dict[str, Any] | None = None,
     structured: bool = False,
     no_expression: set[str] | None = None,
+    record_looks: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """``rc3_visual_qa.keyframe_checklist`` for a stamped graph (SA-P4 P4-F.b; QFB-1), served as the
     ``keyframe_checklist`` reader only after an explicit ``register_readers()`` call (F.b-2). v1's signature, flags,
@@ -3576,7 +3857,9 @@ def keyframe_checklist_v2(
       with no description, is not asked about;
     - conditions (QFB-5): the typed parts as STAGING prints them (``_condition_text``);
     - the sheet's costume (QFB-8): asked only when LOOK prints it (Q-B2-3b and QF-6), never from staging's claim.
-    A character with no name is still named by its ID in a question, as v1 and STAGING do."""
+    A character with no name is still named by its ID in a question, as v1 and STAGING do.
+    ``record_looks`` (D-04, S3-316) as in v1; the record's outfit, like the sheet's costume, exactly when LOOK prints it
+    (``look_for_shot_v2``'s rule)."""
     import app.core.rc3_visual_qa as vq
     from app.core.rc3_places import place_question_list
     from app.prompts.rc3_performance_lexicon import describe
@@ -3585,9 +3868,16 @@ def keyframe_checklist_v2(
     identity_severity = vq.HARD if strict else vq.SOFT
     described = sg.sheet_descriptions(direction_doc) if sheet_look and sheet_ids else {}
     graph, index, shot, reader = _qa_shot(direction_doc, shot_id, "keyframe_checklist")
+    if record_looks:
+        from app.core import rc4_record_check_questions as record_questions
+
+        # D-04: a face the approved record hides gets no face question, its expression included (as C-01).
+        no_expression = set(no_expression or ()) | record_questions.hidden_ids(record_looks)
     scene, geo = sg._scene(graph), reader["geo"]
     openings = sg._openings(scene)
     state = walk_v2(graph)[0][index]
+    if record_looks:
+        record_looks = record_questions.follow(record_looks, state)  # PV12-F1: what the LOOK line says here
     who_names = {c: v["name"] for c, v in state["characters"].items() if v.get("name")}
     name = lambda entity_id: who_names.get(entity_id) or str(entity_id)  # noqa: E731
     in_frame = [i for i in shot.get("in_frame") or [] if i.get("entity_id") in state["characters"]]
@@ -3665,6 +3955,14 @@ def keyframe_checklist_v2(
             condition = vq._clean(condition)
             items.append(vq._item("condition", vq.SOFT, f"Does {who} visibly show this condition: {condition}?", "yes",
                                   f"redraw; {who} should visibly show: {condition}"))
+        if record_looks and entity_id in record_looks and not c.get("appearance"):
+            # D-04: the approved record's soft questions; the outfit exactly where LOOK prints the costume (Q-B2-3b, QF-6).
+            if changed is None:
+                changed = _outfits_changed_in_scene(graph, reader)
+            items.extend(record_questions.items(
+                entity_id, who, record_looks[entity_id], clip=False, structured=structured,
+                costume=entity_id not in changed and not _first_frame_outfit_changed(c),
+                face_asked=entity_id in (face_hidden or set())))
     for entity_id, c in state["characters"].items():
         if c["present"] and entity_id not in frame_ids:
             who = name(entity_id)
@@ -3733,6 +4031,8 @@ def clip_checklist_v2(
     abilities: bool = False,
     sheet_look: bool = False,
     no_expression: set[str] | None = None,
+    record_looks: dict[str, dict[str, Any]] | None = None,
+    structured: bool = False,
 ) -> list[dict[str, Any]]:
     """``rc3_visual_qa.clip_checklist`` for a stamped graph (SA-P4 P4-F.b; QFB-1), served as the ``clip_checklist``
     reader only after an explicit ``register_readers()`` call (F.b-2). v1's signature, flags, building blocks and
@@ -3749,15 +4049,24 @@ def clip_checklist_v2(
     - doors (QFB-3): named by ``_door_name``; a change of holder asks "is {name} holding {door} open?";
     - timing (QFB-7): only the Foley events the walk applied in the shot (never the cut-time head, never a rejected or
       unanswered one), in STAGING's ID-safe wording; an event whose sentence would need an ID is not asked; the event
-      key keeps the staged index (``{shot}#{index}``), as the sound and vocal plans key it."""
+      key keeps the staged index (``{shot}#{index}``), as the sound and vocal plans key it.
+    ``record_looks`` and ``structured`` (D-04, S3-316) as in v1; the record's outfit where the clip's LOOK prints the
+    costume (``look_for_shot_v2``'s first-frame rule) and the shot does not change it."""
     import app.core.rc3_visual_qa as vq
     from app.prompts.rc3_performance_lexicon import describe
 
     graph, index, shot, reader = _qa_shot(direction_doc, shot_id, "clip_checklist")
+    changed: set[str] | None = None
+    if record_looks:
+        from app.core import rc4_record_check_questions as record_questions
+
+        no_expression = set(no_expression or ()) | record_questions.hidden_ids(record_looks)  # D-04, as the keyframe
     scene, geo = sg._scene(graph), reader["geo"]
     openings = sg._openings(scene)
     start = walk_v2(graph)[0][index]
     end = project_v1(_shot_end_state(graph, index), geo)
+    if record_looks:
+        record_looks = record_questions.follow(record_looks, start, end)  # PV12-F1: held throughout the clip
     who_names = {c: v["name"] for c, v in end["characters"].items() if v.get("name")}
     name = lambda entity_id: who_names.get(entity_id) or str(entity_id)  # noqa: E731
     applied = _applied_events(graph, reader, shot)
@@ -3826,6 +4135,14 @@ def clip_checklist_v2(
         if after["posture"] != before["posture"]:  # D6: the posture, never the movement
             items.append(vq._item("posture", vq.SOFT, f"At the end of the clip, is {who} {after['posture']}?", "yes",
                                   f"regenerate; {who} ends the shot {after['posture']}"))
+        if record_looks and entity_id in record_looks and not (before.get("appearance") or after.get("appearance")):
+            # D-04: the approved record's soft questions, throughout the clip.
+            if changed is None:
+                changed = _outfits_changed_in_scene(graph, reader)
+            items.extend(record_questions.items(
+                entity_id, who, record_looks[entity_id], clip=True, structured=structured, face_asked=False,
+                costume=(entity_id not in changed and not _first_frame_outfit_changed(before)
+                         and after["outfit"] == before["outfit"])))
     for opening_id, value in end["openings"].items():  # QFB-3
         door = _door_name(opening_id, openings, geo)
         if not door:

@@ -12,14 +12,16 @@ from fastapi import APIRouter, HTTPException, status
 from fastapi.concurrency import run_in_threadpool
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import require_project_decider
+from app.api.rc3_access import SeriesCheckedRoute, require_project_decider, require_series_of_project_access
 from app.core import rc3_blocking
 from app.services.firestore import get_rc3_run_service
 from app.services.rc3_blocking import bible_rooms
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/rc3-blocking", tags=["rc3-blocking"])
+# Phase 0 P0C-SW-1 (SR-26 class): the plan folds in the Background Bible rooms of the series the project points at, so
+# the route checks that series too, and a link changed after the check gets the series' shared 403 (P0-4i, SR-30).
+router = APIRouter(prefix="/rc3-blocking", tags=["rc3-blocking"], route_class=SeriesCheckedRoute)
 
 
 @router.get("")
@@ -27,6 +29,8 @@ async def get_rc3_blocking(project_id: str, run_id: str, direction_id: str, user
     """The blocking plan and its findings for one direction."""
     # The page's own rule (an admin, or the project's owner): the plan holds the story's blocking.
     await require_project_decider(project_id, user)
+    # Phase 0 P0C-SW-1: owning the project is not owning the series it points at, whose rooms the plan reads.
+    await require_series_of_project_access(project_id, user)
     runs = get_rc3_run_service()
     direction = await runs.get_direction(project_id, run_id, direction_id)
     run = await runs.get_run(project_id, run_id) if direction else None
