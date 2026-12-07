@@ -496,6 +496,10 @@ def _batch(mp, w, *, inline: bool = False, span: bool = False, repair: bool = Fa
         w.hit("upload_json_object:None", "upload_json_object", [key], {})
         w.s3[key] = value
 
+    async def download_json(key, bucket=None):
+        w.hit("download_json_object:None", "download_json_object", [key], {})
+        return w.s3[key]
+
     async def convert(chunk_text, glossary, prev, api_key, template=None):
         w.call_provider("convert_chunk")
         w.sent.append(chunk_text)
@@ -508,6 +512,7 @@ def _batch(mp, w, *, inline: bool = False, span: bool = False, repair: bool = Fa
     mp.setattr(h, "download_text_object", download)
     mp.setattr(h, "upload_text_object", upload)
     mp.setattr(h, "upload_json_object", upload_json)
+    mp.setattr(h, "download_json_object", download_json)
     mp.setattr(h, "_convert_chunk_with_gemini", convert)
     mp.setattr(h, "_call_span_tagger", span_tagger)
     mp.setattr("app.services.credits.get_text_cost_from_usage", lambda *a: 0.0)
@@ -645,7 +650,8 @@ MODULES = {"bg": bg_generation, "image": image_generation, "panel": panel_genera
 # (handler, step, the failing key, which of its calls after the first paid call fails first, the outcome, setup)
 # skip: ridden out (bounded retry, then left out), the job completes. read: a cancellation read, not retried, not a
 # cancellation; the job completes. once: a fail-open step (a credit booking, tried once), the job completes. fail:
-# FAILED, not retryable, saved output, DLQ, record failed; never a second paid call.
+# FAILED, not retryable, saved output, DLQ, record failed; never a second paid call. resume (R-2): a batch chunk's
+# save, requeued as before (the resume pays only for that chunk; tests below show the resume and the last retry).
 IMAGE_STEPS = [("progress", "update_job:None", 1, "skip"), ("cancel read", "cancel_read:None", 1, "read"),
                ("uploading status", "update_job_status:uploading", 1, "skip"),
                ("upload", "upload_image:None", 1, "fail")]
@@ -703,12 +709,12 @@ CASES = [
     ("id_converter_glossary", "cancel read", "cancel_read:None", 1, "read"),
     ("id_converter_glossary", "series check (a bug)", "bug:None", 1, "fail", _bug("_usable_series")),
     ("id_converter_batch", "cancel read while the chunk is saved", "cancel_read:None", 1, "read"),
-    ("id_converter_batch", "chunk text upload", "upload_text_object:None", 1, "fail"),
-    ("id_converter_batch", "chunk count write", "update_job:None", 1, "fail"),
-    ("id_converter_batch_inline", "chunk write", "update_job:None", 1, "fail"),
-    ("id_converter_batch_inline", "project chunks write", "update_chunks:None", 1, "fail"),
-    ("id_converter_batch_span", "chunk report upload", "upload_json_object:None", 1, "fail"),
-    ("id_converter_batch_span", "chunk text upload", "upload_text_object:None", 1, "fail"),
+    ("id_converter_batch", "chunk text upload", "upload_text_object:None", 1, "resume"),
+    ("id_converter_batch", "chunk count write", "update_job:None", 1, "resume"),
+    ("id_converter_batch_inline", "chunk write", "update_job:None", 1, "resume"),
+    ("id_converter_batch_inline", "project chunks write", "update_chunks:None", 1, "resume"),
+    ("id_converter_batch_span", "chunk report upload", "upload_json_object:None", 1, "resume"),
+    ("id_converter_batch_span", "chunk text upload", "upload_text_object:None", 1, "resume"),
 ]
 
 
@@ -760,6 +766,12 @@ async def test_a_step_after_the_paid_output_that_never_lands(monkeypatch, make_w
     w.plan[key] = (start, 1 if outcome == "read" else -1)  # a read fails once: the next read checks again
     caplog.set_level(logging.INFO)
     result = await _run(monkeypatch, w, name)
+    if outcome == "resume":
+        assert result["status"] == "retry_scheduled", result
+        assert w.provider == 1 and w.tries(key) - (start - 1) == 3 and w.sleeps[:2] == [0.5, 1.5]
+        w.kiq.assert_awaited_once()
+        assert w.job_doc["status"] == "pending" and "saved_output" not in w.job_doc and w.dlq == []
+        return
     if outcome == "fail":
         doc = _assert_failed_with_saved_output(w, result, name, caplog)
         assert doc["error_message"] == PAID_MESSAGE
@@ -882,8 +894,8 @@ async def test_a_batch_chunk_that_cannot_be_saved_names_the_chunk(monkeypatch, m
     case = ("id_converter_batch", "chunk text upload", "upload_text_object:None", 1)
     w = make_world()
     w.plan["upload_text_object:None"] = (await _probe_start(monkeypatch, make_world, case), -1)
-    await drive_batch(monkeypatch, w)
-    assert w.job_doc["saved_output"] == {"provider": "gemini", "unsaved_chunk": 0}
+    await _batch(monkeypatch, w, job_fields={"retry_count": 2})  # the last retry: no resume left
+    assert w.job_doc["saved_output"] == {"provider": "gemini", "unsaved_chunk": 0, "saved_chunks": 0}
 
 
 @pytest.mark.asyncio
@@ -1322,7 +1334,7 @@ async def test_a_batch_whose_repair_fails_after_the_paid_chunk_is_not_retried(mo
     result = await _batch(monkeypatch, w, inline=True, repair=True)
     assert result["status"] == "failed" and w.provider == 1
     w.kiq.assert_not_awaited()
-    assert w.job_doc["saved_output"] == {"provider": "gemini", "unsaved_chunk": 0}
+    assert w.job_doc["saved_output"] == {"provider": "gemini", "unsaved_chunk": 0, "saved_chunks": 0}
     assert w.job_doc["error_retryable"] is False and w.dlq == [w.job_doc["error_code"]]
 
 
@@ -1331,12 +1343,9 @@ async def test_a_batch_whose_repair_fails_after_the_paid_chunk_is_not_retried(mo
 # job's max_retries), where failing it would make a restart from the page pay for every chunk. Once the retries are
 # spent the job ends FAILED, not retryable, with the saved chunks in its saved output.
 
-# Strict xfail on 989729844 (cd102-2026-12-07/logs/03-xfail-first-r2.log); removed by the fix.
-R2 = pytest.mark.xfail(strict=True, raises=(AssertionError, AttributeError, KeyError),
-                       reason="CD-102 R-2: not built on 989729844 (logs/03-xfail-first-r2.log)")
-
 # (variant, the failing key of chunk 1's save, the plan's first failing call of that key)
-SECOND_CHUNK_SAVE = {"sequential": ("upload_text_object:None", 2), "inline": ("update_chunks:None", 2),
+# (inline: chunk 1's job write, the fifth update_job after the worker id, chunk 0's two writes and chunk 1's start)
+SECOND_CHUNK_SAVE = {"sequential": ("upload_text_object:None", 2), "inline": ("update_job:None", 5),
                      "span": ("upload_json_object:None", 2)}
 
 
@@ -1344,7 +1353,6 @@ def _variant(variant: str) -> dict:
     return {"inline": variant == "inline", "span": variant == "span"}
 
 
-@R2
 @pytest.mark.asyncio
 @pytest.mark.parametrize("variant", list(SECOND_CHUNK_SAVE))
 async def test_a_batch_chunk_whose_save_never_lands_is_requeued_to_resume(monkeypatch, make_world, variant):
@@ -1359,7 +1367,6 @@ async def test_a_batch_chunk_whose_save_never_lands_is_requeued_to_resume(monkey
     assert w.job_doc["completed_chunks"] == 1 and "saved_output" not in w.job_doc and w.dlq == []
 
 
-@R2
 @pytest.mark.asyncio
 @pytest.mark.parametrize("variant", ["sequential", "span"])
 async def test_the_resume_never_sends_a_saved_chunk_to_the_provider_again(monkeypatch, make_world, variant):
@@ -1381,7 +1388,6 @@ async def test_the_resume_never_sends_a_saved_chunk_to_the_provider_again(monkey
     assert ["upload_text_object", [chunk0], {}] not in resumed.calls
 
 
-@R2
 @pytest.mark.asyncio
 @pytest.mark.parametrize("variant", list(SECOND_CHUNK_SAVE))
 async def test_a_batch_chunk_save_after_the_last_retry_fails_with_the_saved_chunks(monkeypatch, make_world, variant,
@@ -1400,7 +1406,6 @@ async def test_a_batch_chunk_save_after_the_last_retry_fails_with_the_saved_chun
     assert "S1_SAVED_OUTPUT job=job1" in caplog.text
 
 
-@R2
 @pytest.mark.asyncio
 async def test_settle_error_resumes_a_resumable_failure_only_while_retries_remain(sleeps):
     def error():

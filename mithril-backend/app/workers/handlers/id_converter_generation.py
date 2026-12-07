@@ -29,6 +29,7 @@ from app.workers.completion_guard import (
     clear_paid_output,
     complete_job,
     mark_paid_output,
+    resumable_failure,
     settle_error,
     upload_with_retry,
     write_record,
@@ -1203,7 +1204,15 @@ async def process_batch_conversion(
                     )
                 return
             # CD-102: the chunk's paid text is saved with the bounded retry; once it is saved where a resume reads it
-            # back, a retry no longer pays for it (the marker is cleared). A save that never lands fails the job.
+            # back, a retry no longer pays for it (the marker is cleared). R-2: a save that never lands is requeued
+            # (the resume pays for this chunk only) while retries remain, then fails the job with the saved chunks.
+            try:
+                await _save_chunk(index, progress, chunks_snapshot, tagged_text)
+            except Exception as exc:
+                raise resumable_failure(classify_exception(exc)) from exc
+            clear_paid_output(state_machine)
+
+        async def _save_chunk(index: int, progress: float, chunks_snapshot: list | None, tagged_text: str) -> None:
             if use_s3:
                 # Upload BEFORE bumping completed_chunks: resume trusts the counter,
                 # so the object it points at must already exist.
@@ -1218,7 +1227,6 @@ async def process_batch_conversion(
                     completed_chunks=index + 1,
                     current_chunk_index=index,
                 ), job_id=job_id, what=f"chunk {index}'s count")
-                clear_paid_output(state_machine)
                 return
             await write_with_retry(lambda: job_queue_service.update_job(
                 job_id,
@@ -1232,7 +1240,6 @@ async def process_batch_conversion(
                 chunks=chunks_snapshot,
                 batch_job_id=job_id,
             ), job_id=job_id, what=f"the project's chunks after chunk {index}")
-            clear_paid_output(state_machine)
 
         pending_persist: asyncio.Task | None = None
 
@@ -1415,7 +1422,7 @@ async def process_batch_conversion(
             )
             # CD-102: the chunk's paid text exists (an unusable answer above is still retried) and is not saved yet:
             # from here a failure, the repair below included, is not retried
-            mark_paid_output(state_machine, provider="gemini", unsaved_chunk=i)
+            mark_paid_output(state_machine, provider="gemini", unsaved_chunk=i, saved_chunks=i)
             if tagging_mode == REPAIR_MODE:
                 # Audit RC3-01: the original chunk with only the tags it supports; every other change is undone.
                 repaired = span_tagging.repair(
@@ -1616,7 +1623,8 @@ async def _tag_chunks_by_reference(job, chunks_data, tagged, start_index, api_ke
         )
         t_llm = time.monotonic()
         reply, usage = await _call_span_tagger(prompt, api_key)
-        mark_paid_output(state_machine, provider="gemini", unsaved_chunk=i)  # CD-102: cleared once it is saved
+        # CD-102: cleared once it is saved (the chunks before it are saved: the loop runs in order)
+        mark_paid_output(state_machine, provider="gemini", unsaved_chunk=i, saved_chunks=i)
         llm_ms = (time.monotonic() - t_llm) * 1000
         result = span_tagging.apply_references(original, reply, glossary, preceding)
         tagged[i] = result.text
@@ -1638,8 +1646,11 @@ async def _tag_chunks_by_reference(job, chunks_data, tagged, start_index, api_ke
             flush=True,
         )
         report_key = _tag_report_key(job.project_id, job.id, i)
-        await upload_with_retry(lambda: upload_json_object(report_key, report, bucket=settings.pictures_bucket),
-                                job_id=job.id, what=f"chunk {i}'s report")
+        try:  # CD-102 R-2: part of the chunk's save; one that never lands is resumed while retries remain
+            await upload_with_retry(lambda: upload_json_object(report_key, report, bucket=settings.pictures_bucket),
+                                    job_id=job.id, what=f"chunk {i}'s report")
+        except Exception as exc:
+            raise resumable_failure(classify_exception(exc)) from exc
         await persist(i, usage, None, result.text)
     return reports
 

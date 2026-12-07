@@ -36,7 +36,9 @@ The rules, used by every ``JobStateMachine`` handler that has a retry/DLQ ``_han
    provider failure after a paid submit (``provider_failure``), which is retried as before. Before the marker,
    ``_handle_error`` runs exactly as before. ``skippable_write`` (a progress or status write), ``cancel_check`` (a
    cancellation read) and ``upload_with_retry`` (the upload of the paid output) let such a run finish instead of
-   failing: they behave as before until the marker is set.
+   failing: they behave as before until the marker is set. ``resumable_failure`` (CD-102 R-2): a handler that resumes
+   from what it saved (the ID converter batch) tags a save of its paid output that never landed; while the job has
+   retries left it is requeued as before (the resume pays only for the unsaved part again), then it fails as above.
 
 The words a page shows (``error_message``, ``post_completion_error_message``, a record's ``error``) are plain; the
 addresses and the exception are in ``error_detail`` / ``post_completion_error_detail`` and ``saved_output`` (S1R-L-3).
@@ -185,6 +187,22 @@ def provider_failure(error: VideoJobError) -> VideoJobError:
     return error
 
 
+def resumable_failure(error: VideoJobError) -> VideoJobError:
+    """CD-102 R-2: a save of the paid output that never landed, in a handler that resumes from what it saved. While the
+    job has retries left, ``settle_error`` leaves it to the requeue (the resume pays only for the unsaved part again);
+    once they are spent, the job fails with its saved output."""
+    error.resumable = True
+    return error
+
+
+def _may_resume(job: Any, error: VideoJobError) -> bool:
+    if not (getattr(error, "resumable", False) and error.retryable):
+        return False
+    retry_state = RetryState(max_retries=job.max_retries, retry_count=job.retry_count)
+    retry_state.record_failure(error.code.value, error.message)  # as _handle_error counts this failure
+    return retry_state.can_retry()
+
+
 async def skippable_write(state_machine: JobStateMachine, write: Write, *, job_id: str, what: str) -> None:
     """CD-102: a progress or status write (never COMPLETED). Before the paid output: one call, its failure raised as
     before. After it: the bounded retry, and a write that never lands is left out (COMPLETED follows)."""
@@ -291,7 +309,7 @@ async def settle_error(
     if saved and error.code is ErrorCode.OUTPUT_SAVED_JOB_WRITE_FAILED:
         return await _fail_with_saved_output(job_queue_service, job, error, state_machine)
     paid = _paid.get(state_machine)
-    if paid is not None and not getattr(error, "provider_failure", False):
+    if paid is not None and not getattr(error, "provider_failure", False) and not _may_resume(job, error):
         return await _fail_with_paid_output(job_queue_service, job, error, state_machine, paid, record_failed)
     return None
 
