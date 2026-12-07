@@ -115,19 +115,30 @@ class OutputSavedWriteFailed(VideoJobError):
         super().__init__(code, JOB_MESSAGE if job_write else RECORD_MESSAGE)
 
 
-async def write_with_retry(write: Write, *, job_id: str, what: str) -> Any:
-    """Await ``write()`` up to ``WRITE_ATTEMPTS`` times; the last failure is raised as it is."""
+async def _with_retry(call: Write, *, job_id: str, what: str, verb: str) -> Any:
+    """Await ``call()`` up to ``WRITE_ATTEMPTS`` times; the last failure is raised as it is."""
     for attempt in range(1, WRITE_ATTEMPTS):
         try:
-            return await write()
+            return await call()
         except Exception as exc:
             delay = WRITE_RETRY_DELAYS[attempt - 1]
             logger.warning(
-                "[%s] writing %s failed (try %d/%d, %s: %s); trying again in %.1fs",
-                job_id, what, attempt, WRITE_ATTEMPTS, type(exc).__name__, exc, delay,
+                "[%s] %s %s failed (try %d/%d, %s: %s); trying again in %.1fs",
+                job_id, verb, what, attempt, WRITE_ATTEMPTS, type(exc).__name__, exc, delay,
             )
             await _sleep(delay)
-    return await write()  # the last try: its failure is the caller's
+    return await call()  # the last try: its failure is the caller's
+
+
+async def write_with_retry(write: Write, *, job_id: str, what: str) -> Any:
+    """Await ``write()`` up to ``WRITE_ATTEMPTS`` times; the last failure is raised as it is."""
+    return await _with_retry(write, job_id=job_id, what=what, verb="writing")
+
+
+async def fetch_with_retry(fetch: Write, *, job_id: str, what: str) -> Any:
+    """CD-101 fix pass (CDR-Medium-1): download a finished, paid result with the same bounded retry, so a failed
+    download is never answered by running the provider again. The last failure is raised as it is."""
+    return await _with_retry(fetch, job_id=job_id, what=what, verb="fetching")
 
 
 async def _try_write(write: Write, *, job_id: str, what: str) -> bool:

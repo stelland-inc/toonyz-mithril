@@ -700,11 +700,6 @@ SAVED_IMAGE = {"image_url": "https://cdn/out.png", "s3_file_name": "mithril/p1/i
 RESULT_REF = {"pixai": {"media_id": "media-1"}, "krea": {"result_url": "https://krea/out.png"},
               "modelslab": {"result_url": "https://ml/out.png"}}
 
-# The fix pass of review 03-review.md (CDR-High-1, CDR-Medium-1, CDR-Medium-2): strict xfail on f9f8e5daa
-# (cd101-2026-12-07/logs/04-xfail-first-fix-pass.log).
-FIX_PASS = pytest.mark.xfail(strict=True, raises=(AssertionError, AttributeError, Down),
-                             reason="CD-101 fix pass: not built on f9f8e5daa (logs/04-xfail-first-fix-pass.log)")
-
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("which", list(CONVERTERS))
@@ -730,7 +725,7 @@ AFTER_POLL = {"cancel-read", "uploading-write", "s3-upload"}
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", [pytest.param(c, marks=FIX_PASS) if c in AFTER_POLL else c for c in AFTER_SUBMIT])
+@pytest.mark.parametrize("case", list(AFTER_SUBMIT))
 @pytest.mark.parametrize("which", list(CONVERTERS))
 async def test_converter_a_failed_store_step_after_the_submit_is_not_retried(monkeypatch, caplog, which, case):
     world = World()
@@ -825,7 +820,6 @@ async def test_converter_a_provider_failure_is_retried_as_before(monkeypatch, wh
 # CDR-Medium-1: a failed download of the finished image is retried on its own, never by a new (paid) submit.
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 @pytest.mark.parametrize("which", list(CONVERTERS))
 async def test_converter_a_fetch_failing_twice_is_retried_on_its_own(monkeypatch, which):
@@ -837,7 +831,6 @@ async def test_converter_a_fetch_failing_twice_is_retried_on_its_own(monkeypatch
     assert sum(1 for c in world.calls if c[0] == "fetch") == 3
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 @pytest.mark.parametrize("which", list(CONVERTERS))
 async def test_converter_a_fetch_that_never_lands_fails_the_job_with_the_result_reference(monkeypatch, which, caplog):
@@ -910,7 +903,6 @@ async def _run_with_real_poll(monkeypatch, world: World, which: str, answers: li
     return await _run_converter(monkeypatch, world, which)
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 @pytest.mark.parametrize("which", list(CONVERTERS))
 async def test_converter_a_failed_cancellation_read_in_the_real_poll_keeps_polling(monkeypatch, caplog, which):
@@ -940,7 +932,6 @@ async def test_converter_a_cancel_requested_during_the_real_poll_still_cancels(m
 # CDR-Medium-2: after the paid submit, the CANCELLED write and the retry branch's status write never raise out.
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 @pytest.mark.parametrize("which", list(CONVERTERS))
 async def test_converter_a_cancelled_write_failing_twice_lands_on_the_third_try(monkeypatch, which):
@@ -953,7 +944,6 @@ async def test_converter_a_cancelled_write_failing_twice_lands_on_the_third_try(
     assert world.job_doc["status"] == "cancelled" and _submits(world) == 1
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 @pytest.mark.parametrize("which", list(CONVERTERS))
 async def test_converter_a_cancelled_write_that_never_lands_returns_without_raising(monkeypatch, caplog, which):
@@ -968,7 +958,6 @@ async def test_converter_a_cancelled_write_that_never_lands_returns_without_rais
                for r in caplog.records)
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 @pytest.mark.parametrize("which", list(CONVERTERS))
 async def test_converter_a_retry_status_write_failing_twice_still_retries(monkeypatch, which):
@@ -980,7 +969,6 @@ async def test_converter_a_retry_status_write_failing_twice_still_retries(monkey
     assert world.guard_sleeps == [0.5, 1.5]
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 @pytest.mark.parametrize("which", list(CONVERTERS))
 async def test_converter_a_retry_status_write_that_never_lands_after_the_submit_fails_the_job(monkeypatch, which):

@@ -17,6 +17,7 @@ from app.workers.completion_guard import (
     JOB_STATUS,
     OutputSavedWriteFailed,
     fail_after_paid,
+    fetch_with_retry,
     write_with_retry,
 )
 
@@ -112,7 +113,14 @@ async def _poll_task(api_key: str, krea_job_id: str, job_id: str) -> str:
 
     for _ in range(MAX_POLLS):
         await asyncio.sleep(POLL_INTERVAL_S)
-        await _check_cancellation(job_id)
+        try:
+            await _check_cancellation(job_id)
+        except CancellationRequested:
+            raise
+        except Exception:
+            # CD-101 fix pass (CDR-High-1): the task is paid and still running; a failed read is not a cancellation
+            # and not a provider failure (that would submit and pay again). Keep polling; the next read checks again.
+            logger.warning(f"[{job_id}] cancellation check failed while polling; polling on", exc_info=True)
         async with httpx.AsyncClient(timeout=15) as client:
             resp = await client.get(
                 f"{KREA_API_BASE}/jobs/{krea_job_id}",
@@ -198,8 +206,9 @@ async def process_krea_style_converter_generation(
         return {"job_id": job_id, "status": "failed"}
 
     while True:
-        # CD-101: ``paid`` once the provider took the task; ``calling`` while a provider step after it runs (its
-        # failure is the provider's and is retried as before); ``saved`` once the result is in S3.
+        # CD-101: ``paid`` once the provider took the task; ``calling`` while the poll runs (its failure is the
+        # provider's and is retried as before); ``saved``: the provider's finished result once the poll returned (the
+        # download is retried on its own), then the S3 address.
         paid = calling = False
         saved = None
         try:
@@ -220,13 +229,14 @@ async def process_krea_style_converter_generation(
             calling = True
             result_url = await _poll_task(resolved_key, krea_job_id, job_id)
             calling = False
+            saved = {"result_url": result_url}  # the finished, paid result at the provider
 
             # ── UPLOADING ─────────────────────────────────────────────────
             await _check_cancellation(job_id)
             await svc.update_job_status(job_id, JobStatus.UPLOADING, progress=0.8)
-            calling = True
-            result_bytes = await _fetch_result_image(result_url)
-            calling = False
+            result_bytes = await fetch_with_retry(  # CDR-Medium-1: the paid result is downloaded, never re-made
+                lambda: _fetch_result_image(result_url), job_id=job_id, what="the finished image",
+            )
             s3_key = generate_panel_filename(job.project_id, job.panel_id or job_id, job_id)
             cloudfront_url = await upload_image(
                 image_bytes=result_bytes,
@@ -241,7 +251,13 @@ async def process_krea_style_converter_generation(
             return {"job_id": job_id, "status": "completed", "image_url": cloudfront_url}
 
         except CancellationRequested:
-            await svc.update_job_status(job_id, JobStatus.CANCELLED, progress=0.0)
+            try:  # CD-101 fix pass (CDR-Medium-2): bounded retry; never raise out and leave the job running
+                await write_with_retry(
+                    lambda: svc.update_job_status(job_id, JobStatus.CANCELLED, progress=0.0),
+                    job_id=job_id, what="the job's cancelled status",
+                )
+            except Exception:
+                logger.error(f"[{worker_id}] the cancelled status of job {job_id} could not be written", exc_info=True)
             return {"job_id": job_id, "status": "cancelled"}
 
         except Exception as exc:
@@ -257,7 +273,15 @@ async def process_krea_style_converter_generation(
             if can_retry:
                 delay = retry_state.get_next_delay(job_error.code)
                 logger.warning(f"[{worker_id}] Retrying Krea job {job_id} in {delay}s: {exc}")
-                await svc.update_job_status(job_id, JobStatus.GENERATING, progress=0.3)
+                try:  # CD-101 fix pass (CDR-Medium-2): bounded retry; after the paid submit, never raise out
+                    await write_with_retry(
+                        lambda: svc.update_job_status(job_id, JobStatus.GENERATING, progress=0.3),
+                        job_id=job_id, what="the job's retry status",
+                    )
+                except Exception as write_exc:
+                    if not paid:
+                        raise
+                    return await fail_after_paid(svc, job_id, write_exc, output=saved, progress=0.0)
                 import asyncio
                 await asyncio.sleep(delay)
                 continue
