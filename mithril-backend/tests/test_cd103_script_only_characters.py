@@ -763,6 +763,7 @@ def test_m1_a_speaker_the_owner_answered_is_mina_speaks_with_minas_voice_and_get
     voices.runs[RUN_ID] = script_with("C_MINA_CHILD", "어린 소녀", "여덟 살 여자아이")
     out = run(seed(RUN_ID))
     assert out["created"] == [] and list(voices.profiles) == [voice_bible.doc_id("name:미나")]
+    assert (out["existing"], out["characters"], out["unresolved"]) == (2, 2, 0)  # 미나, and the speaker joined to her
     assert "C_MINA_CHILD" in voices.by_key("name:미나")["variantIds"]
     assert (run(rc3_voices.lookup("p1", ["C_MINA_CHILD"])))["C_MINA_CHILD"]["characterKey"] == "name:미나"
 
@@ -1309,3 +1310,42 @@ def test_fp_low3_the_seed_counts_unresolved_script_speakers_apart(voices, monkey
 async def test_fp_low3_a_drafted_script_speaker_is_not_unresolved(voices):
     out = await seed(RUN_ID)
     assert out["unresolved"] == 0 and out["characters"] == 4
+
+
+
+# --- second fix pass, mutation remediation (campaigns on 64bd8a5a3) ------------------------------------------------
+
+
+def test_fp_the_stage_fallback_is_for_script_speakers_only():
+    base = voice("name:미나", [], ["미나"], "미나")
+    kid = voice("name:미나#age:young_child", ["C_MINA_KID"], ["미나"], "미나")
+    entity = STAGED_MINA[0]
+    # a glossary speaker (VS off: the base key) keeps the base profile, as before
+    assert rc3_voices._find_profile([base, kid], "name:미나", "C_MINA_KID", "미나", entity) is base
+    # a script speaker joined to a stage profile is found there
+    assert rc3_voices._find_profile([base, kid | {"variantIds": ["C_FLASH"]}], "name:C_FLASH", "C_FLASH", "C_FLASH",
+                                    None)["characterKey"] == "name:미나#age:young_child"
+    assert rc3_voices._find_profile([kid, voice("name:x#age:teenager", ["C_FLASH"])] + [kid | {"variantIds": ["C_FLASH"]}],
+                                    "name:C_FLASH", "C_FLASH", "C_FLASH", None) is None  # two: none
+
+
+def test_fp_the_flag_names_only_the_records_people_and_never_an_unnamed_voice():
+    kid = voice("name:미나#age:young_child", ["C_MINA_KID"], ["미나"], "미나")
+    suwan = voice("name:수완#age:teenager", ["C_SUWAN_YOUNG"], ["수완"], "수완")
+    held = {"C_K": {"others": ["C_MINA_KID"], "sameState": []}}
+    people = [*STAGED_MINA, {"name": "수완", "type": "CHARACTER", "variants": [{"id": "C_SUWAN_YOUNG"}]}]
+    assert resolution("C_K", "", glossary=people, profiles=[kid, suwan], held=held) == ("draft", ["미나"])
+    unnamed = voice("name:C_OLD", ["C_MINA_B"])  # an unnamed script draft serving the record
+    named_person = [{"name": "미나 본인", "type": "CHARACTER", "variants": [{"id": "C_MINA"}]},
+                    {"type": "CHARACTER", "variants": [{"id": "C_MINA_B"}]}]
+    two = {"C_K": {"others": ["C_MINA", "C_MINA_B"], "sameState": []}}
+    assert resolution("C_K", "", glossary=named_person, profiles=[voice("name:미나", ["C_MINA"], display="미나"), unnamed],
+                      held=two) == ("draft", ["미나", "미나 본인"])
+    assert resolution("C_K", "미나", profiles=[voice("name:a", display="미나")]) == ("draft", ["미나"])  # its shown name
+
+
+def test_fp_low1_a_blank_actor_id_is_no_script_the_package_reads():
+    script = {"scenes": [{"scene_id": "S1", "beats": [{"beat_id": "B1", "kind": "dialogue", "actor_refs": ["  "]}]}]}
+    with pytest.raises(package.PackageError) as refused:
+        package.scenes_of(script)
+    assert refused.value.code == package.SCRIPT and str(refused.value) == "SCRIPT: scene S1: an actor ID is blank"
