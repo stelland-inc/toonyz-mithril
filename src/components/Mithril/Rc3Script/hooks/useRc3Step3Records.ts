@@ -108,15 +108,19 @@ export function useRc3Step3Records(
   const reload = useCallback(async () => {
     if (!project) return;
     setLoading(true);
+    // CD-103 fix pass (CD103R-Low-1): a read made for another run than the page shows now is dropped, as one for
+    // another project is, so a slow read of an earlier run never replaces the questions of the run on the page.
+    const asked = currentRun.current;
+    const stillAsked = () => current.current === project && currentRun.current === asked;
     try {
-      const read = await listStep3Records(project, currentRun.current);
-      if (current.current !== project) return;
+      const read = await listStep3Records(project, asked);
+      if (!stillAsked()) return;
       setList(read);
       setReadFailure(null);
     } catch (error) {
-      if (current.current === project) setReadFailure(failureOf(error));
+      if (stillAsked()) setReadFailure(failureOf(error));
     } finally {
-      if (current.current === project) setLoading(false);
+      if (stillAsked()) setLoading(false);
     }
   }, [project]);
 

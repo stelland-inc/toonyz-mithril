@@ -192,7 +192,13 @@ export function VoiceBibleList({
       {groupVoiceProfiles(profiles).map((group) => {
         if (group.stages.length === 0 && group.unstaged) {
           return shown(group.unstaged) ? (
-            <ProfileRow key={group.unstaged.docId} profile={group.unstaged} locked={locked} run={run} />
+            <ProfileRow
+              key={group.unstaged.docId}
+              profile={group.unstaged}
+              locked={locked}
+              run={run}
+              ageMark={mayNotFitAge(group.unstaged)}
+            />
           ) : null;
         }
         const rows = [...group.stages, ...(group.unstaged ? [group.unstaged] : [])];
@@ -294,7 +300,8 @@ export function ProfileRow({
 }) {
   const { t } = useLanguage();
   const key = profile.characterKey;
-  const shownName = name ?? profile.displayName;
+  // CD-103 fix pass (CD103R-Low-7): a draft with no name is "an unnamed person", never its script ID.
+  const shownName = name ?? (profile.displayName || t("rc3_s3rec_unnamed"));
   const rowName = stageLabel ?? shownName;
   const gender = profile.traits?.genderPresentation;
   const voices = TTS_VOICES.filter((v) => !gender || !v.gender || v.gender === gender);

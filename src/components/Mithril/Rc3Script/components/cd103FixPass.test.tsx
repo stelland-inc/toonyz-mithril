@@ -27,7 +27,7 @@ const LIST = (asked: string) => ({
 });
 
 describe('Low-1: a list read for a run the page no longer shows is dropped', () => {
-  it.fails('the run-less answer arriving last does not replace the run\'s list', async () => {
+  it('the run-less answer arriving last does not replace the run\'s list', async () => {
     const pending: Array<{ url: string; resolve: (r: Response) => void }> = [];
     vi.stubGlobal(
       'fetch',
@@ -76,7 +76,7 @@ const boy = (extra: Partial<Rc3VoiceProfile> = {}): Rc3VoiceProfile =>
   }) as Rc3VoiceProfile;
 
 describe('builder R-1: a young script-only draft on its pool voice is marked', () => {
-  it.fails('a child or pre-teen script draft may not fit its age', () => {
+  it('a child or pre-teen script draft may not fit its age', () => {
     expect(mayNotFitAge(boy())).toBe(true);
     expect(mayNotFitAge(boy({ traits: { vocalAge: 'young child' } }))).toBe(true);
   });
@@ -92,7 +92,7 @@ describe('builder R-1: a young script-only draft on its pool voice is marked', (
 describe('Low-7 and R-1 in the Voice Bible list', () => {
   beforeEach(() => vi.stubGlobal('fetch', vi.fn()));
 
-  it.fails('an unnamed script draft is shown as an unnamed person, with the age mark', () => {
+  it('an unnamed script draft is shown as an unnamed person, with the age mark', () => {
     render(
       <LanguageProvider>
         <VoiceBibleList profiles={[boy()]} locked={false} run={async () => {}} />
@@ -118,7 +118,7 @@ describe('Low-7 at the voice gate', () => {
       </LanguageProvider>
     );
 
-  it.fails('a blocked draft is named by its name, or as an unnamed person, never by its script ID', () => {
+  it('a blocked draft is named by its name, or as an unnamed person, never by its script ID', () => {
     show(gate('꿈속 남자아이'));
     expect(screen.getByText(interpolate(t('rc3_voice_gate_draft'), { speaker: '꿈속 남자아이', version: 1 }))).toBeTruthy();
     cleanup();

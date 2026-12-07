@@ -12,6 +12,8 @@ import type { Rc3VoiceProfile } from '@/components/Mithril/services/firestore/rc
 export const AGE_ORDER = ['young_child', 'pre_teen', 'teenager', 'young_adult', 'middle_aged', 'elderly'] as const;
 /** VS-9: the stages an adult pool voice may not fit. */
 export const YOUNG_STAGES: ReadonlySet<string> = new Set(['young_child', 'pre_teen', 'teenager']);
+/** CD-103 fix pass: the vocal ages (the backend's `AGE_WORDS`) of a script-only draft that a default voice may not fit. */
+export const SCRIPT_YOUNG_AGES: ReadonlySet<string> = new Set(['young child', 'pre-teen']);
 
 const STAGE_KEYS: Record<(typeof AGE_ORDER)[number], TranslationKey> = {
   young_child: 'rc3_voice_stage_young_child',
@@ -114,7 +116,12 @@ export function sharedWith(
 
 /** VS-9: a young stage still on the pool voice it was seeded with. */
 export function mayNotFitAge(profile: Rc3VoiceProfile): boolean {
-  if (!profile.stage || !YOUNG_STAGES.has(profile.stage) || profile.source !== 'pool') return false;
+  // CD-103 fix pass (builder R-1): a draft for a person only the script names, whose story says a child or a pre-teen,
+  // is marked the same way (the backend's traits words for those stages), so the PD knows to pick or design a voice.
+  const young = profile.stage
+    ? YOUNG_STAGES.has(profile.stage)
+    : profile.scriptOnly === true && SCRIPT_YOUNG_AGES.has(profile.traits?.vocalAge ?? '');
+  if (!young || profile.source !== 'pool') return false;
   const seeded = profile.history?.[0]?.voiceId;
   return !seeded || seeded === profile.voice?.providerVoiceId;
 }
