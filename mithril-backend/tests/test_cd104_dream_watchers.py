@@ -676,7 +676,7 @@ async def test_a_failed_watcher_lookup_is_logged_and_never_fails_the_job(env, mo
     assert [r.getMessage() for r in warned] == [
         "[RC3-DIRECTION] dir-1: the watchers of the dream, memory and vision scenes could not be found; directed and "
         "staged without them"]
-    assert warned[0].exc_info is not None
+    assert warned[0].exc_info and warned[0].exc_info[0] is ValueError  # the traceback is logged
 
 
 @pytest.mark.asyncio
