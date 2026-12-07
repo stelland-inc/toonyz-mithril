@@ -174,7 +174,6 @@ def test_a_voice_draft_is_given_the_name_gender_and_age_the_story_pack_says():
 # --- records: the question, the answer, the planning gate ----------------------------------------------------------
 
 
-@XFAIL
 def test_after_the_first_records_the_page_is_asked_about_the_script_only_person(decides, monkeypatch):
     project(monkeypatch)
     start()
@@ -186,7 +185,6 @@ def test_after_the_first_records_the_page_is_asked_about_the_script_only_person(
     assert boy_questions(without) == [] and without["records"] == with_run["records"]
 
 
-@XFAIL
 def test_before_the_first_records_no_script_name_is_asked_and_the_start_makes_the_same_records(decides, monkeypatch):
     db = decides
     project(monkeypatch)
@@ -198,7 +196,6 @@ def test_before_the_first_records_no_script_name_is_asked_and_the_start_makes_th
     assert len(record_keys(db.docs)) == 4
 
 
-@XFAIL
 def test_answering_new_makes_his_record_and_the_planning_gate_passes_once_he_is_approved(decides, monkeypatch):
     db = decides
     project(monkeypatch)
@@ -221,7 +218,6 @@ def test_answering_new_makes_his_record_and_the_planning_gate_passes_once_he_is_
     assert after["status"] == gate.READY and after["required"] == [] and after["failed"] is None
 
 
-@XFAIL
 def test_his_link_is_from_the_script_and_written_by_the_owner(decides, monkeypatch):
     project(monkeypatch)
     start()
@@ -251,7 +247,6 @@ def test_an_answer_about_him_is_refused_to_anyone_but_a_listed_owner_with_a_sess
     assert db.docs == before
 
 
-@XFAIL
 def test_a_run_id_that_is_no_document_name_is_refused_before_anything_is_read(decides, monkeypatch):
     sources = project(monkeypatch)
     start()
@@ -294,7 +289,6 @@ def test_without_a_run_the_store_is_sent_exactly_what_it_was_before(decides, mon
     assert not any(r.startswith("run:") for r in sources.reads)
 
 
-@XFAIL
 def test_a_script_naming_only_glossary_people_asks_what_the_glossary_asks(decides, monkeypatch):
     plain = {"script": {"scenes": [{"scene_id": "S1", "beats": [
         {"beat_id": "B1", "kind": "dialogue", "actor_refs": ["C_HAYUN"], "source_refs": []}]}]}, "storyPack": STORY_PACK}
@@ -457,3 +451,18 @@ def test_the_start_is_unchanged_by_a_run_with_script_only_people(on, monkeypatch
     done = start()
     assert done["answer"]["made"] == 4 and not any(r.startswith("run:") for r in sources.reads)
     assert S.WRITTEN == done["stored"]
+
+
+def test_an_answer_with_the_run_in_a_project_whose_scope_is_closed_is_refused_not_a_server_error(decides, monkeypatch):
+    """Found while building: the page's run is read against the episode before the Store takes the answer; a scope the
+    Store refuses there is the page's refusal, as the list's is (never a 500)."""
+    from app.core import rc3_step3_scope as SC
+
+    db = decides
+    project(monkeypatch)
+    start()
+    db.docs[SC.project_root(PROJECT_ID)] = {"seriesId": "series1"}
+    before = copy.deepcopy(db.docs)
+    status, code = status_of(answer_new())
+    assert status == 409 and code == "series_gate_closed"
+    assert db.docs == before
