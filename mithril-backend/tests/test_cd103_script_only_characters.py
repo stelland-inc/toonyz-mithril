@@ -45,7 +45,7 @@ from tests.test_rc3_step3_records_routes import (  # noqa: F401 - ``on`` and ``d
 from tests.test_rc3_step3_store import run
 from tests.test_rc3_video_request_handler import _process, generation_reply
 from tests.test_rc3_video_request_handler import env as plan_env  # noqa: F401
-from tests.test_rc3_voice_bible import USER, Converter, Store, flags, wire
+from tests.test_rc3_voice_bible import USER, Store, flags, wire
 
 # The new behaviour, failing on 45c5887a4 (tests first); the pins of what stays as it was carry no mark and pass there.
 XFAIL = pytest.mark.xfail(strict=True, reason="CD-103: not built yet on 45c5887a4")
@@ -128,7 +128,6 @@ def approve_everything(key):
 # --- what the script names that the glossary does not (pure) --------------------------------------------------------
 
 
-@XFAIL
 def test_the_script_only_characters_are_the_actor_ids_no_glossary_entry_lists():
     found = characters().script_only(SCRIPT, STORY_PACK, qa.RUN_1)
     assert found == [{"id": BOY, "type": "CHARACTER", "name": BOY_NAME}]
@@ -143,7 +142,6 @@ def test_the_script_only_characters_are_the_actor_ids_no_glossary_entry_lists():
                                                                      "variants": [{"id": BOY}]}]) == []
 
 
-@XFAIL
 def test_the_script_only_speakers_are_the_single_speakers_of_dialogue_beats_no_glossary_lists():
     assert characters().script_only_speakers(SCRIPT, qa.RUN_1) == [BOY]
     two = {"scenes": [{"scene_id": "S1", "beats": [
@@ -161,12 +159,10 @@ def test_the_script_only_speakers_are_the_single_speakers_of_dialogue_beats_no_g
     ("a 17 year old", "teenager"), ("꿈속 남자아이", "pre_teen"), ("아기", "young_child"), ("고등학생", "teenager"),
     ("아이디어가 많은 청년", None), ("아이돌", None), ("나린의 친구", None), ("", None), (None, None),
 ])
-@XFAIL
 def test_an_age_is_read_from_the_story_packs_own_words(text, age):
     assert characters().age_hint(text) == age
 
 
-@XFAIL
 def test_a_voice_draft_is_given_the_name_gender_and_age_the_story_pack_says():
     entity = characters().voice_entity(STORY_PACK, BOY)
     assert entity == {"name": BOY_NAME, "type": "CHARACTER", "role": None,
