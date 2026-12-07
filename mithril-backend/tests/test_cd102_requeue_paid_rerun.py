@@ -412,7 +412,7 @@ PLACEMENT = {"offsetX": 0, "offsetY": 10, "scaledWidth": 800, "scaledHeight": 60
              "targetWidth": 800, "targetHeight": 1066}
 
 
-async def drive_reframe(mp, w, **fields):
+async def drive_reframe(mp, w, cleaned=None, **fields):
     m = webtoon_reframe_generation
     _setup(mp, m, w, _job(**{"page_index": 2, "clip_index": 5, "webtoon_panel_image_ref": "https://cdn/panel.png",
                              **fields}))
@@ -420,7 +420,7 @@ async def drive_reframe(mp, w, **fields):
 
     async def gemini(**kwargs):
         w.call_provider("gemini_cleanup")
-        return _png(), None
+        return (_png() if cleaned is None else cleaned), None
 
     mp.setattr(m, "_call_gemini_generate", gemini)
     mp.setattr(m, "get_credits_service", lambda: SimpleNamespace(record_credit=_booking(w)))
@@ -434,7 +434,7 @@ def _glossary_entities() -> list[dict]:
             {"name": "카페", "type": "LOCATION", "role": "extra", "variants": [{"id": "L_CAFE", "description": "d"}]}]
 
 
-async def drive_glossary(mp, w):
+async def drive_glossary(mp, w, entities=None):
     from tests.test_id_converter_character_registry import Wiring
 
     h = id_converter_generation
@@ -444,7 +444,7 @@ async def drive_glossary(mp, w):
 
     async def analyze(*args, **kwargs):
         w.call_provider("analyze_glossary")
-        return _glossary_entities(), MagicMock()
+        return (_glossary_entities() if entities is None else entities), MagicMock()
 
     mp.setattr(h, "_analyze_glossary_with_gemini", analyze)
     mp.setattr(h, "get_id_converter_service", lambda: FakeRecords(w))
@@ -1422,3 +1422,299 @@ async def test_settle_error_resumes_a_resumable_failure_only_while_retries_remai
     never = guard.resumable_failure(VideoJobError.invalid_request("not retryable"))
     assert (await guard.settle_error(_Store(), SimpleNamespace(id="j", max_retries=3, retry_count=0), never,
                                      _paid_machine()))["status"] == "failed"
+
+
+# --- CD-102 fix pass (review 03-review.md) --------------------------------------------------------------------------
+# Strict xfail on bbe2a7076 (cd102-2026-12-07/logs/04-xfail-first-fix-pass.log); removed by the fixes.
+FP = pytest.mark.xfail(strict=True, raises=(AssertionError, AttributeError, KeyError, TypeError, Down,
+                                            VideoJobError, StopIteration),
+                       reason="CD-102 fix pass: not built on bbe2a7076 (logs/04-xfail-first-fix-pass.log)")
+
+
+# CD102R-Medium-2: the R-2 requeue's own writes get the bounded retry; if they never land, the job fails with its
+# saved chunks and the handler never raises.
+@FP
+@pytest.mark.asyncio
+@pytest.mark.parametrize("variant", ["sequential", "inline"])
+@pytest.mark.parametrize("what", ["pending write", "queue"])
+async def test_a_resume_requeue_that_never_lands_fails_with_the_saved_chunks(monkeypatch, make_world, variant,
+                                                                              what):
+    key, start = SECOND_CHUNK_SAVE[variant]
+    w = make_world()
+    w.plan[key] = (start, -1)
+    if what == "pending write":
+        w.plan["update_job:pending"] = (1, -1)
+    else:
+        w.kiq.side_effect = Down("the queue is unavailable")
+    result = await _batch(monkeypatch, w, **_variant(variant))
+    doc = w.job_doc
+    assert result["status"] == "failed" and w.provider == 2
+    assert doc["status"] == "failed" and doc["error_retryable"] is False
+    assert doc["saved_output"] == {"provider": "gemini", "unsaved_chunk": 1, "saved_chunks": 1}
+    assert w.dlq == [doc["error_code"]]
+    if what == "pending write":
+        assert w.tries("update_job:pending") == 3
+        w.kiq.assert_not_awaited()
+    else:
+        assert w.kiq.await_count == 3
+
+
+@FP
+@pytest.mark.asyncio
+async def test_a_resume_requeue_write_that_fails_twice_still_requeues(monkeypatch, make_world):
+    key, start = SECOND_CHUNK_SAVE["sequential"]
+    w = make_world()
+    w.plan[key] = (start, -1)
+    w.plan["update_job:pending"] = (1, 2)
+    result = await _batch(monkeypatch, w)
+    assert result["status"] == "retry_scheduled" and w.tries("update_job:pending") == 3
+    w.kiq.assert_awaited_once()
+
+
+# CD102R-Medium-3: an inline batch whose last chunk's project write never landed writes the project's chunks again
+# on the resume, so the project record has every chunk's text.
+@FP
+@pytest.mark.asyncio
+async def test_an_inline_resume_writes_the_last_chunk_to_the_project(monkeypatch, make_world):
+    first = make_world()
+    first.plan["update_chunks:None"] = (2, -1)  # chunk 1 (the last): its job write lands, the project's never
+    assert (await _batch(monkeypatch, first, inline=True))["status"] == "retry_scheduled"
+    assert first.job_doc["completed_chunks"] == 2
+    resumed = make_world()
+    result = await _batch(monkeypatch, resumed, inline=True, job_fields={
+        "completed_chunks": 2, "retry_count": 1, "chunks_data": first.job_doc["chunks_data"]})
+    assert result["status"] == "completed" and resumed.provider == 0
+    chunks = resumed.records["update_chunks"]["chunks"]
+    assert [c.get("translatedText") for c in chunks] == ["T[abc]", "T[def]"]
+
+
+@FP
+@pytest.mark.asyncio
+async def test_an_inline_resume_whose_project_write_never_lands_is_requeued(monkeypatch, make_world):
+    first = make_world()
+    first.plan["update_chunks:None"] = (2, -1)
+    await _batch(monkeypatch, first, inline=True)
+    resumed = make_world()
+    resumed.plan["update_chunks:None"] = (1, -1)
+    result = await _batch(monkeypatch, resumed, inline=True, job_fields={
+        "completed_chunks": 2, "retry_count": 1, "chunks_data": first.job_doc["chunks_data"]})
+    assert result["status"] == "retry_scheduled" and resumed.provider == 0
+    assert resumed.tries("update_chunks:None") == 3 and resumed.job_doc.get("status") != "completed"
+
+
+# CD102R-Medium-4: the record's failed form keeps the saved address, as S-1's does.
+RECORD_ADDRESS = {"bg": ("update_angle_status", "imageRef"), "image": ("update_frame_status", "imageRef"),
+                  "prop": ("update_prop_design_sheet", "designSheetImageRef"),
+                  "video": ("update_clip_status", "videoRef")}
+
+
+@FP
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", list(RECORD_ADDRESS))
+async def test_a_failed_record_keeps_the_saved_picture(monkeypatch, make_world, name):
+    w = make_world()
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("a bug after the upload")
+
+    monkeypatch.setattr(MODULES[name], "complete_job", broken)
+    await _run(monkeypatch, w, name)
+    method, field = RECORD_ADDRESS[name]
+    saved = w.job_doc["saved_output"]
+    record = w.records[method]
+    assert record["status"] == "failed" and record["error"] == PAID_MESSAGE
+    assert record[field] == saved[ADDRESS[name]] and record["s3FileName"] == saved["s3_file_name"]
+    assert record["jobId"] == "job-1"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_record_without_a_saved_picture_names_none(monkeypatch, make_world):
+    case = ("bg", "upload", "upload_image:None", 1)
+    w = make_world()
+    w.plan["upload_image:None"] = (await _probe_start(monkeypatch, make_world, case), -1)
+    await drive_bg(monkeypatch, w)
+    failed = [c for c in w.calls if c[0] == "update_angle_status" and c[2].get("status") == "failed"]
+    assert len(failed) == 1 and "imageRef" not in failed[0][2] and "jobId" not in failed[0][2]
+
+
+# CD102R-Medium-4 (prop): a style scorer that fails after the sheet is drawn and uploaded is not a reason to lose the
+# sheet: the job completes with the picture, the score recorded as not measured ("scorer_failed").
+@FP
+@pytest.mark.asyncio
+async def test_a_prop_whose_scorer_fails_completes_with_the_sheet_unmeasured(monkeypatch, make_world, caplog):
+    w = make_world()
+    w.plan["score:None"] = (1, -1)
+    caplog.set_level(logging.INFO)
+    result = await drive_prop(monkeypatch, w)
+    assert result["status"] == "completed" and w.provider == 1
+    w.kiq.assert_not_awaited()
+    assert w.job_doc["style_reason"] == "scorer_failed" and w.job_doc["style_pass"] is True
+    assert w.records["update_prop_design_sheet"]["status"] == "completed"
+    record = next(r for r in caplog.records if "style scorer failed" in r.getMessage())
+    assert record.levelno == logging.WARNING and record.exc_info[0] is Down
+
+
+# CD102R-Medium-1: the lip-sync stage (switch off by default) gets the same treatment as the rest.
+def _lipsync_env(monkeypatch, w: W, script, *, provider=None):
+    from app.workers.handlers import trailer_lipsync
+
+    m = video_generation
+    queue = FakeQueue(w, _job(scene_index=2, clip_index=3, provider_id="seedance"))
+    monkeypatch.setattr(m, "get_job_queue_service", lambda: queue)
+    monkeypatch.setattr(m, "check_cancellation", _reader(m, w))
+
+    class Media:
+        async def run_ffmpeg(self, args, label):
+            with open(args[-1], "wb") as f:
+                f.write(b"SILENT")
+
+    monkeypatch.setattr(m, "FfmpegMedia", Media)
+    monkeypatch.setattr("app.services.credits.get_seedance_token_cost", lambda t: 0.0)
+    monkeypatch.setattr(m, "upload_video", _uploader(w, "upload_video"))
+
+    async def fake_run(params, **kwargs):
+        return await script(kwargs)
+
+    monkeypatch.setattr(m, "run_lipsync", fake_run)
+    monkeypatch.setattr(m, "_stage_poll", AsyncMock(return_value=100))
+
+    class Provider:
+        async def download_video(self, task_id, api_key):
+            w.hit("download_video:None", "download_video", [task_id], {})
+            return b"RAW"
+
+        async def submit_job(self, request, api_key):
+            w.call_provider("submit_job")
+            return SimpleNamespace(job_id="t2")
+
+    prepared = trailer_lipsync.Prepared("도와줘!", "voice-1", "[angry]", None, "A woman shouts.")
+    monkeypatch.setattr(trailer_lipsync, "params_for", lambda *a, **k: None)
+    machine = JobStateMachine("job-1", JobStatus.POLLING)
+    guard.mark_paid_output(machine, provider="seedance", provider_job_id="t1")
+    return m, provider or Provider(), prepared, machine
+
+
+async def _fallback_script(kw):
+    from app.workers.handlers.lipsync_dialogue import LipsyncResult
+
+    regen = await kw["render_fn"](2)
+    await kw["before_regen"](2)
+    raw = regen.video_path
+    return LipsyncResult(status="fallback", video_path=raw, raw_video_path=raw, renders=2, reason="wrong_line")
+
+
+async def _run_lipsync(m, provider, prepared, machine):
+    request = SimpleNamespace()
+    return await m._stage_lipsync(_job(scene_index=2, clip_index=3, provider_id="seedance"), provider, "t1", "k",
+                                  request, prepared, 100, machine)
+
+
+@FP
+@pytest.mark.asyncio
+async def test_lipsync_rides_out_store_and_s3_blips_and_records_every_render(monkeypatch, make_world):
+    w = make_world()
+    m, provider, prepared, machine = _lipsync_env(monkeypatch, w, _fallback_script)
+    w.plan["update_job_status:uploading"] = (1, -1)  # left out
+    w.plan["upload_video:None"] = (1, 2)  # the first upload lands on its third try
+    w.plan["download_video:None"] = (1, 2)  # the first render's download lands on its third try
+    w.plan["cancel_read:None"] = (1, -1)  # the read before the regeneration is not a cancellation
+    result = await _run_lipsync(m, provider, prepared, machine)
+    saved = guard.paid_output(machine)
+    assert result["video_url"] == "https://cdn/" + result["s3_file_name"]
+    assert saved["regenerated_provider_job_ids"] == ["t2"]
+    assert saved["video_url"] == result["video_url"] and saved["s3_file_name"] == result["s3_file_name"]
+    assert saved["raw_s3_file_name"] == result["job_fields"]["seedance_raw_s3_file_name"]
+    assert w.tries("upload_video:None") == 4 and w.tries("update_job_status:uploading") == 3
+
+
+@FP
+@pytest.mark.asyncio
+async def test_lipsync_whose_shipped_upload_never_lands_keeps_the_raw_clip(monkeypatch, make_world):
+    w = make_world()
+    m, provider, prepared, machine = _lipsync_env(monkeypatch, w, _fallback_script)
+    w.plan["upload_video:None"] = (2, -1)  # the raw clip lands, the shipped one never
+    with pytest.raises(VideoJobError):
+        await _run_lipsync(m, provider, prepared, machine)
+    saved = guard.paid_output(machine)
+    assert saved["raw_s3_file_name"] and saved["raw_video_url"] == "https://cdn/" + saved["raw_s3_file_name"]
+    assert saved["regenerated_provider_job_ids"] == ["t2"] and "video_url" not in saved
+    assert w.tries("upload_video:None") == 4
+
+
+# CD102R-Low-1: the splitter's page address is data: bounded retry, then the job fails with its saved output.
+@FP
+@pytest.mark.asyncio
+async def test_a_page_address_that_never_lands_fails_the_split(monkeypatch, make_world):
+    case = ("panel_splitter", "page address", "update_job:None", 1)
+    w = make_world()
+    w.plan["update_job:None"] = (await _probe_start(monkeypatch, make_world, case), -1)
+    result = await drive_panel_splitter(monkeypatch, w)
+    assert result["status"] == "failed" and w.provider == 1 and w.tries("update_job:None") >= 3
+    w.kiq.assert_not_awaited()
+    assert w.job_doc["error_retryable"] is False and w.job_doc["saved_output"]["provider"] == "gemini"
+
+
+# CD102R-Low-2: the SUBMITTED write carries the provider's job id: bounded retry, then the job fails with it.
+@FP
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name,provider_job_id", [("video", "pj1"), ("video_inpaint", "operations/op1")])
+async def test_a_submitted_status_that_never_lands_fails_with_the_provider_job(monkeypatch, make_world, name,
+                                                                                provider_job_id):
+    w = make_world()
+    w.plan["update_job_status:submitted"] = (1, -1)
+    result = await _run(monkeypatch, w, name)
+    assert result["status"] == "failed" and w.provider == 1 and w.tries("update_job_status:submitted") == 3
+    w.kiq.assert_not_awaited()
+    assert w.job_doc["saved_output"]["provider_job_id"] == provider_job_id
+    assert not [c for c in w.calls if c[0] == "check_status" or c[0] == "poll_inpaint_job"]
+
+
+# CD102R-Low-3: reframe checks that the cleanup answer is an image before it counts as the paid output.
+@FP
+@pytest.mark.asyncio
+async def test_an_unreadable_reframe_cleanup_is_still_the_providers_failure(monkeypatch, make_world):
+    w = make_world()
+    result = await drive_reframe(monkeypatch, w, cleaned=b"not an image")
+    assert result["status"] == "retry_scheduled" and w.provider == 1
+    w.kiq.assert_awaited_once()
+    assert "saved_output" not in w.job_doc and w.bookings == []
+
+
+# CD102R-Low-4: the saved output stays small: long lists are cut to SAVED_LIST_CAP with their count kept.
+@FP
+@pytest.mark.asyncio
+async def test_a_long_glossary_is_capped_in_the_saved_output_and_the_log(monkeypatch, make_world, caplog):
+    entities = [{"name": f"인물{i}", "type": "CHARACTER", "role": "extra",
+                 "variants": [{"id": f"C_P{i}", "description": "d"}]} for i in range(120)]
+    case = ("id_converter_glossary", "glossary save", "update_glossary:None", 1)
+    w = make_world()
+    w.plan["update_glossary:None"] = (await _probe_start(monkeypatch, make_world, case), -1)
+    caplog.set_level(logging.INFO)
+    await drive_glossary(monkeypatch, w, entities=entities)
+    saved = w.job_doc["saved_output"]
+    assert len(saved["glossary"]) == guard.SAVED_LIST_CAP == 50 and saved["glossary_count"] == 120
+    assert "C_P49" in caplog.text and "C_P50" not in caplog.text
+    assert "glossary: 50 item(s); glossary_count: 120" in w.job_doc["error_detail"]
+
+
+@FP
+def test_an_oversized_saved_output_keeps_only_its_counts_and_addresses():
+    big = {"image_url": "https://cdn/x.png", "provider": "gemini", "items": ["x" * 5000] * 40}
+    capped = guard._capped(big)
+    assert capped == {"image_url": "https://cdn/x.png", "provider": "gemini", "items": "40 item(s), not kept: too large"}
+    small = {"items": list(range(60)), "n": 1}
+    assert guard._capped(small) == {"items": list(range(50)), "items_count": 60, "n": 1}
+    assert guard._capped({"a": [1, 2]}) == {"a": [1, 2]}
+
+
+@FP
+@pytest.mark.asyncio
+async def test_bubble_detect_saves_the_converted_bubbles_not_the_raw_answer(monkeypatch, make_world):
+    w = make_world()
+    monkeypatch.setattr(webtoon_bubble_detect_generation, "_pad_bbox", _raiser(
+        w, "bug:None", webtoon_bubble_detect_generation._pad_bbox))
+    w.plan["bug:None"] = (1, -1)
+    result = await drive_bubble_detect(monkeypatch, w)
+    saved = w.job_doc["saved_output"]
+    assert result["status"] == "failed" and saved["bubble_count"] == 2
+    assert all(set(b) == {"bbox", "text", "kind"} for b in saved["bubbles"])
