@@ -982,6 +982,10 @@ def test_m1_how_a_script_speaker_is_resolved():
     stage = voice("name:미나#age:young_child", ["C_MINA_KID"], ["미나"], "미나")
     assert resolution(BOY, BOY_NAME, profiles=[boy]) == ("own", boy)  # by its own ID
     assert resolution(BOY, "", profiles=[voice(f"name:{BOY}")])[0] == "own"  # by its key
+    assert resolution(BOY, "", profiles=[voice("name:other", [BOY])])[0] == "own"  # by an ID it already speaks for
+    assert resolution("C_K", "", profiles=[boy, mina], held={"C_K": ["C_MINA"]}) == ("join", mina)  # only hers
+    unnamed = [{"name": "", "type": "CHARACTER", "variants": [{"id": "C_Z"}]}]
+    assert resolution("C_K", "", glossary=unnamed) == ("draft", None)  # no name: nothing to be known by
     assert resolution("C_K", "", profiles=[mina], held={"C_K": ["C_MINA"]}) == ("join", mina)
     assert resolution("C_K", "", profiles=[mina, voice("name:x", ["C_MINA"])], held={"C_K": ["C_MINA"]}) == ("missing", None)
     assert resolution("C_K", "", glossary=MINA, profiles=[], held={"C_K": ["C_MINA"]}) == ("missing", None)
@@ -1082,9 +1086,11 @@ def test_m1_the_store_for_the_package_is_made_on_the_servers_client(monkeypatch)
 @pytest.mark.asyncio
 async def test_a_run_whose_script_adds_no_speaker_counts_the_glossary_only_and_reads_no_step3(voices, monkeypatch):
     step3_on(monkeypatch)
-    monkeypatch.setattr(rc3_voices, "_step3_store", lambda: (_ for _ in ()).throw(AssertionError("no Step 3 read")))
+    made = []  # an error here would be swallowed (no drafts), so the reads are recorded instead
+    monkeypatch.setattr(rc3_voices, "_step3_store", lambda: made.append(1))
     voices.runs[RUN_ID] = script_with("C_HAYUN", "하윤")
     assert await seed(RUN_ID) == {"created": ["name:하윤", "name:미라", "name:도겸"], "existing": 0, "characters": 3}
+    assert made == []
 
 
 @pytest.mark.asyncio
@@ -1097,3 +1103,18 @@ async def test_a_join_returns_the_joined_profiles_key(voices):
 def test_low7_a_speaker_with_no_profile_has_no_name_at_the_gate():
     [blocked] = identity.gate({"P1": None}, {})
     assert blocked["name"] is None and blocked["status"] == identity.MISSING
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", ["SERIES_GATE_CLOSED", "NO_PROJECT", "SERIES_ID", "SCOPE_MOVED", "PIN_STORED"])
+async def test_m1_every_scope_refusal_means_no_records_there(voices, monkeypatch, code):
+    step3_on(monkeypatch)
+
+    class Scoped:
+        async def read_for_package(self, root):
+            err = ValueError(code)
+            err.code = code
+            raise err
+
+    monkeypatch.setattr(rc3_voices, "_step3_store", lambda: Scoped())
+    assert await rc3_voices.draft_script_voices("p1", RUN_DOC, [BOY]) == [f"name:{BOY}"]

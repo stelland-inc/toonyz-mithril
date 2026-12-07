@@ -407,7 +407,6 @@ async def _script_drafts(
                 logger.warning("[RC3-VOICES] could not add %s to %s", speaker, profile.get("characterKey"),
                                exc_info=True)
                 continue
-            profile["variantIds"] = [*(profile.get("variantIds") or []), speaker]  # the next speaker finds it joined
             joined.append(profile.get("characterKey"))
         elif how == "draft":
             draft, is_new = await ensure_profile(
