@@ -26,7 +26,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.core import rc3_presence
+from app.core import rc3_presence, rc3_watchers
 from app.core import rc3_scene_graph as sg
 from app.core import story_state
 
@@ -330,8 +330,15 @@ async def stage_scenes(
     faces: dict[str, list[str]] | None = None,
     outfits: dict[str, list[dict[str, Any]]] | None = None,
     presence: bool = False,
+    watchers: rc3_watchers.Watchers | None = None,
 ) -> dict[str, dict[str, Any]]:
     """``{scene_id: {graph, violations, repaired, error, model}}`` for every scene with shots.
+
+    ``watchers`` (CD-104; the job passes them only with the timelines on, ``rc3_watchers.find``): in a scene with
+    ``timelines`` that has watchers, the payload's ``timeline`` names them and its note says they stay out of the frame
+    unless the script places them (``rc3_watchers.staging_timeline``), ``faces`` leaves out each shot's unplaced watcher
+    on the v4 path (``rc3_watchers.faces_without``), and the presence check never requires an unplaced watcher. A scene
+    with none, or no ``timelines``, is staged exactly as before.
 
     ``faces`` (SC-2, E12; ``rc3_blocking_prompt_enabled``, off by default): ``{shot_id: [character ids]}``, sent as
     ``faces_seen`` on those shots of the v4 path's payloads, first attempt and repair alike. Ignored off the v4 path,
@@ -528,8 +535,11 @@ async def stage_scenes(
             state, report = v2.boundary_state(previous, mark, v4.people)
             if v2._canon(state) != v2._canon(previous):
                 inherited, crossed = state, {**mark, **report}
+        # CD-104: the scene's watchers, only with its timeline known.
+        seeing = watchers if watchers and info is not None and watchers.of(scene_id) else None
         payload = staging_payload(
-            scene, shots, assets, paragraphs, previous, with_time=with_time, world_state=scene_state, timeline=info,
+            scene, shots, assets, paragraphs, previous, with_time=with_time, world_state=scene_state,
+            timeline=rc3_watchers.staging_timeline(info, seeing.of(scene_id)) if seeing else info,
             abilities=abilities_for(scene, scene_state) if abilities_for else None,
             extras=extras_for(scene, scene_state) if extras_for else None,
             constrained=(build_v4(scene, v4.opening if opens else inherited, last_scene,
@@ -537,7 +547,8 @@ async def stage_scenes(
                          if v4 is not None else
                          constrained_for(scene, previous, last_scene, (info or {}).get("timeline") or "main")
                          if constrained_for else None),
-            faces=faces if v4 is not None else None,
+            faces=(rc3_watchers.faces_without(faces, scene_id, shots, rc3_watchers.beats_of({"scenes": [scene]}), seeing)
+                   if v4 is not None else None),
             outfits=(outfits or {}).get(scene_id) if v4 is not None else None,
         )
         # PV12-F2b: with refine, this scene's people's inherited conditions, exact text, from the verified state it
@@ -616,7 +627,7 @@ async def stage_scenes(
                 brief_findings = None
             # SC-2c (presence, off by default): the presence findings ride in the same one repair call, after the
             # engine's own; they never authorize a starting-state change (``findings`` stays the engine's).
-            first_presence = rc3_presence.check(scene, shots, reply, result) if presence else None
+            first_presence = rc3_presence.check(scene, shots, reply, result, watchers=seeing) if presence else None
             sent = [*brief, *rc3_presence.violations(first_presence)] if first_presence is not None else brief
             final_presence = first_presence
             if sent:
@@ -640,7 +651,7 @@ async def stage_scenes(
                             # SC2C-R-H1: a repair made with the check on stays within its scope (strict when it was
                             # sent presence violations only); the repaired reply is judged on its own walk, with the
                             # first reply's framing for the witness bound.
-                            after = rc3_presence.check(scene, shots, repaired, evaluated, frames=reply)
+                            after = rc3_presence.check(scene, shots, repaired, evaluated, frames=reply, watchers=seeing)
                             asked = first_presence["findings"][:rc3_presence.MAX_SENT] if len(sent) > len(brief) else []
                             taken = rc3_presence.scope_reasons(reply, repaired, asked,
                                                                {v.get("shot_id") for v in sent if v.get("shot_id")},

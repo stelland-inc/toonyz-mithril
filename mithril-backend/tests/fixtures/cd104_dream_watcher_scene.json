@@ -12,7 +12,12 @@
     "event_refs": [
      "E0001"
     ],
-    "source_refs": [],
+    "source_refs": [
+     "P0009",
+     "P0010",
+     "P0014",
+     "P0020"
+    ],
     "actor_refs": [
      "C_DREAM_BOY"
     ],
@@ -25,7 +30,9 @@
     "event_refs": [
      "E0001"
     ],
-    "source_refs": [],
+    "source_refs": [
+     "P0013"
+    ],
     "actor_refs": [
      "C_DREAM_BOY"
     ],
@@ -38,7 +45,10 @@
     "event_refs": [
      "E0001"
     ],
-    "source_refs": [],
+    "source_refs": [
+     "P0010",
+     "P0014"
+    ],
     "actor_refs": [
      "C_MINA_CHILD"
     ],
@@ -51,7 +61,11 @@
     "event_refs": [
      "E0001"
     ],
-    "source_refs": [],
+    "source_refs": [
+     "P0015",
+     "P0017",
+     "P0019"
+    ],
     "actor_refs": [
      "C_MINA_PRESENT"
     ],
@@ -64,7 +78,11 @@
     "event_refs": [
      "E0002"
     ],
-    "source_refs": [],
+    "source_refs": [
+     "P0025",
+     "P0028",
+     "P0029"
+    ],
     "actor_refs": [
      "C_DREAM_BOY",
      "C_MINA_CHILD"
@@ -78,7 +96,10 @@
     "event_refs": [
      "E0002"
     ],
-    "source_refs": [],
+    "source_refs": [
+     "P0028",
+     "P0030"
+    ],
     "actor_refs": [
      "C_DREAM_BOY"
     ],
@@ -91,7 +112,9 @@
     "event_refs": [
      "E0002"
     ],
-    "source_refs": [],
+    "source_refs": [
+     "P0033"
+    ],
     "actor_refs": [
      "C_DREAM_BOY"
     ],
@@ -104,7 +127,11 @@
     "event_refs": [
      "E0002"
     ],
-    "source_refs": [],
+    "source_refs": [
+     "P0031",
+     "P0034",
+     "P0036"
+    ],
     "actor_refs": [
      "C_MINA_PRESENT"
     ],
@@ -117,7 +144,9 @@
     "event_refs": [
      "E0002"
     ],
-    "source_refs": [],
+    "source_refs": [
+     "P0034"
+    ],
     "actor_refs": [
      "C_MINA_PRESENT"
     ],

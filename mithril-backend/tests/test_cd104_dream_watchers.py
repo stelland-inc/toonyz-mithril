@@ -217,6 +217,25 @@ def test_where_the_script_places_the_watcher_the_rules_apply_unchanged():
             ("S01_SH04", NOW, "acts", "reaction")]
 
 
+def test_an_unplaced_watcher_s_reaction_does_not_count_as_someone_acting_in_the_shot():
+    """The boy acts and the dreamer only reacts (unplaced): one person acts there, so nobody is a witness of it."""
+    scene = copy.deepcopy(F["scene"])
+    shots = copy.deepcopy(F["shots"])
+    for x in shots:
+        x["primary_beat_ids"] = [b for b in x["primary_beat_ids"] if b != "B004"]
+    shots[0]["primary_beat_ids"] = ["B001", "B004"]
+    reply = copy.deepcopy(F["first_reply"])
+    sh1, sh2 = reply["scene"]["shots"][:2]
+    sh1["in_frame"] = [x for x in sh1["in_frame"] if x["entity_id"] == BOY]
+    sh1["performances"] = [x for x in sh1["performances"] if x["entity_id"] == BOY]
+    sh2["in_frame"].append({"entity_id": CHILD, "depth": "back", "screen": "left"})  # framed next door: the bound holds
+    plain = pr.check(scene, shots, reply, _states(4))["findings"]
+    assert [(f["shot"], f["entity"], f["reason"]) for f in plain if f["shot"] == "S01_SH01"] == [
+        ("S01_SH01", NOW, "acts"), ("S01_SH01", CHILD, "witness")]
+    assert [f for f in pr.check(scene, shots, reply, _states(4), watchers=_found())["findings"]
+            if f["shot"] == "S01_SH01"] == []
+
+
 def test_watchers_of_another_scene_change_nothing():
     other = _w().Watchers({"SCENE_09": (NOW,)})
     assert pr.check(F["scene"], F["shots"], F["first_reply"], _states(4), watchers=other) == \
@@ -258,6 +277,25 @@ def test_a_point_of_view_take_has_no_fact_and_a_placed_reaction_is_still_measure
     pov = _notes(S01_SH02=[], S01_SH03=[CHILD])
     assert _facts(pov, _found()) == []
     assert _facts(_notes(S01_SH02=[], S01_SH03=[CHILD], S01_SH04=[]), _found()) == [("S01_SH04", "REACTION_UNSEEN")]
+
+
+def test_a_face_named_twice_is_one_fact_and_shots_without_a_take_are_not_judged():
+    notes = _notes(S01_SH02=[NOW, NOW])
+    notes = [n for n in notes if n["shot_id"] != "S01_SH03"]
+    assert _w().seen(notes, _direction(), _script(), _found()) == [("S01_SH02", NOW)]
+    assert _w().seen(notes, _direction(), _script(), None) == [] and _w().seen(notes, None, _script(), _found()) == []
+
+
+def test_faces_without_leaves_other_scenes_and_unnamed_shots_alone():
+    found, beats = _found(), _beats()
+    faces = {"S01_SH02": [NOW, CHILD], "S01_SH04": [NOW], "OTHER": [NOW]}
+    assert _w().faces_without(faces, "SCENE_01", F["shots"], beats, found) == {
+        "S01_SH02": [CHILD], "S01_SH04": [NOW], "OTHER": [NOW]}
+    assert faces == {"S01_SH02": [NOW, CHILD], "S01_SH04": [NOW], "OTHER": [NOW]}  # the input is not changed
+    assert _w().faces_without(faces, "SCENE_09", F["shots"], beats, found) is faces
+    assert _w().faces_without(None, "SCENE_01", F["shots"], beats, found) is None
+    assert _w().faces_without(faces, "SCENE_01", F["shots"], beats, None) is faces
+    assert _w().faces_without({}, "SCENE_01", F["shots"], beats, found) == {}
 
 
 def test_the_fact_says_what_to_do_in_words_the_editor_can_act_on():
@@ -377,7 +415,8 @@ async def test_without_faces_the_payload_still_names_the_watchers():
 
 @pytest.mark.asyncio
 async def test_a_repair_is_judged_with_the_same_watchers():
-    """The demo's first reply plus an engine violation: the repair's own presence check spares the watcher too."""
+    """An engine violation asks for a repair (the boy's disappearance cites no paragraph of the scene once B007's are
+    gone); the repair's own presence check is given the same watchers, and the dreamer is asked for in neither."""
     calls = []
     real = pr.check
 
@@ -385,21 +424,24 @@ async def test_a_repair_is_judged_with_the_same_watchers():
         calls.append(kwargs.get("watchers"))
         return real(*args, **kwargs)
 
-    first = copy.deepcopy(F["first_reply"])
-    first["scene"]["shots"][0]["in_frame"].append({"entity_id": "C_NOBODY", "depth": "back", "screen": "left"})
+    scene = copy.deepcopy(F["scene"])
+    next(b for b in scene["beats"] if b["beat_id"] == "B007")["source_refs"] = []
     found = _found()
+    made = []
+
+    async def call_pass(payload, scene_id, attempt):
+        made.append((attempt, copy.deepcopy(payload)))
+        return copy.deepcopy(F["first_reply"])
+
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(rc3_staging.rc3_presence, "check", check)
-        made = []
-
-        async def call_pass(payload, scene_id, attempt):
-            made.append(attempt)
-            return copy.deepcopy(first if attempt == 1 else F["first_reply"])
-
-        await rc3_staging.stage_scenes(
-            script=_script(), direction={"shots": copy.deepcopy(F["shots"])}, assets=[], paragraphs=[], call_pass=call_pass,
-            with_time=True, v4=rc3_staging.V4Staging(rooms={}), timelines=DREAM, presence=True, watchers=found)
-    assert made[0] == 1 and calls and all(c is found for c in calls)
+        records = await rc3_staging.stage_scenes(
+            script=_script(scene), direction={"shots": copy.deepcopy(F["shots"])}, assets=[], paragraphs=[],
+            call_pass=call_pass, with_time=True, v4=rc3_staging.V4Staging(rooms={}), timelines=DREAM, presence=True,
+            watchers=found)
+    assert [a for a, _p in made] == [1, 2] and len(calls) == 2 and all(c is found for c in calls)
+    assert [v["code"] for v in made[1][1]["violations"]] == ["CHANGE_WITHOUT_SOURCE"]
+    assert records["SCENE_01"]["stateValidation"]["repairs"]["presence"]["found"] == []
 
 
 # --- the direction job ---------------------------------------------------------------------------------------------------------
@@ -504,15 +546,3 @@ def test_the_three_templates_that_carry_the_rules_are_bumped():
     assert templates.ACTIVE_RC3_DIRECTION_EDITOR_TAKES_PROMPT.version == "v3"
     assert "바깥에서 관객처럼 지켜보는" in templates.ACTIVE_RC3_DIRECTION_EDITOR_TAKES_PROMPT.render()
 
-
-# --- strict xfail on the base commit (082ace45b): removed by the fix ------------------------------------------------------------
-# The tests that hold on the base (the behaviour CD-104 keeps) stay plain; every other one must fail there.
-_HOLD_ON_BASE = {
-    "test_without_watchers_the_check_still_asks_for_the_dreamer_as_a_witness_of_sh01",
-    "test_without_watchers_the_take_rule_asks_for_the_watcher_s_face",
-    "test_off_the_demo_scene_is_staged_as_it_was",
-    "test_with_the_timelines_off_the_editor_and_the_reading_get_no_watchers",
-}
-for _name, _fn in list(globals().items()):
-    if _name.startswith("test_") and callable(_fn) and _name not in _HOLD_ON_BASE:
-        globals()[_name] = pytest.mark.xfail(strict=True, reason="CD-104: built after this commit")(_fn)

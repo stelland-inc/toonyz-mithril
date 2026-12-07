@@ -186,10 +186,12 @@ def _check_must_land(reading: dict[str, Any], direction: dict[str, Any] | None) 
 
 
 def reactions_unseen(
-    notes: list[dict[str, Any]], direction: dict[str, Any] | None, script: dict[str, Any]
+    notes: list[dict[str, Any]], direction: dict[str, Any] | None, script: dict[str, Any], watchers: Any = None
 ) -> list[tuple[str, str, str]]:
     """``(shot_id, beat_id, actor_ref)`` for a script beat of kind ``reaction`` whose shot's take sees none of its
-    actors' faces. Read from what the take declares, not from prose; a shot without a valid take is not judged."""
+    actors' faces. Read from what the take declares, not from prose; a shot without a valid take is not judged.
+    ``watchers`` (CD-104, ``rc3_watchers.Watchers``): a watcher the shot does not place is not asked for (their reaction
+    is heard from their point of view); None: as before."""
     beats = _beats(script)
     faces = {n.get("shot_id"): set((n.get("take") or {}).get("faces_seen") or []) for n in notes}
     out: list[tuple[str, str, str]] = []
@@ -197,9 +199,10 @@ def reactions_unseen(
         seen = faces.get(shot.get("shot_id"))
         if seen is None:
             continue
+        away = watchers.away(shot.get("scene_id"), beats, shot) if watchers else frozenset()
         for beat_id in shot.get("primary_beat_ids") or []:
             beat = beats.get(beat_id) or {}
-            actors = beat.get("actor_refs") or []
+            actors = [a for a in beat.get("actor_refs") or [] if a not in away]
             if beat.get("kind") == "reaction" and actors and not set(actors) & seen:
                 out.append((str(shot.get("shot_id")), beat_id, actors[0]))
     return out
@@ -223,6 +226,7 @@ def _check_takes(
     direction: dict[str, Any] | None,
     script: dict[str, Any],
     invalid: set[Any] = frozenset(),
+    watchers: Any = None,
 ) -> list[dict[str, Any]]:
     by_shot = {note.get("shot_id"): note for note in notes}
     advice = [
@@ -232,7 +236,7 @@ def _check_takes(
     ]
     advice += [
         _advice("REACTION_UNSEEN", f"{shot_id}/{beat_id}", {"actor": actor})
-        for shot_id, beat_id, actor in reactions_unseen(notes, direction, script)
+        for shot_id, beat_id, actor in reactions_unseen(notes, direction, script, watchers)
     ]
     return advice
 
@@ -283,12 +287,14 @@ def build_reading(
     direction: dict[str, Any] | None,
     script: dict[str, Any],
     story_pack: dict[str, Any] | None = None,
+    watchers: Any = None,
 ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
     """``(reading, advice)`` for the direction document.
 
     ``reading`` keeps the valid parts as the model wrote them: the reading when it passes its schema, and ``shots`` (one
     entry per valid take, in shot order). It is ``None`` when nothing valid is left. ``direction`` is the linked package
-    direction (``None`` for a blocked reply). ``story_pack`` is not read since version 3 (kept for the callers)."""
+    direction (``None`` for a blocked reply). ``story_pack`` is not read since version 3 (kept for the callers).
+    ``watchers`` (CD-104): spared by ``REACTION_UNSEEN`` where a shot does not place them (``reactions_unseen``)."""
     advice: list[dict[str, Any]] = []
     raw = split.reading
     reading_part: dict[str, Any] | None = None
@@ -314,7 +320,7 @@ def build_reading(
         advice += _check_tension(reading_part)
         advice += _check_must_land(reading_part, direction)
     if direction is not None:
-        advice += _check_takes(shots, direction, script, invalid)
+        advice += _check_takes(shots, direction, script, invalid, watchers)
         advice += scene_time_advice(direction, script)
         advice += _shot_advice(direction, script)
         advice += cut_off_advice(direction)
