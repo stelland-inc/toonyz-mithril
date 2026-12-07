@@ -783,7 +783,7 @@ def _imports_heldout(path: Path) -> bool:
 
 
 def test_only_run_and_heldout_import_heldout():
-    """H5: held-out cases load only through ``run.py --held-out``."""
+    """H5: held-out cases load only through ``run.py --held-out`` and ``heldout.py names`` (#1079 G3)."""
     found = sorted(str(p.relative_to(SCRIPTS)) for p in SCRIPTS.rglob("*.py")
                    if _imports_heldout(p) and not (p.parent.name == "rc3_eval" and p.name in HELDOUT_IMPORTERS))
     assert found == []
@@ -1011,6 +1011,41 @@ def test_load_refuses_an_interrupted_put(tmp_path, monkeypatch):
     s3.objects["rc3-eval/held-out/v1/half_ep01/case.yaml"] = b"x"
     with pytest.raises(heldout.HeldOutError, match="no manifest for half_ep01"):
         asyncio.run(heldout.load(tmp_path, 1))
+
+
+def test_names_writes_names_only_records_a_free_use_and_leaves_no_case(tmp_path, monkeypatch, held_split):
+    """#1079 G3: the names file holds the held-out version and its names and IDs; the cases don't outlive the call."""
+    from scripts.rc3_optimizer import guards
+
+    FakeS3().install(monkeypatch)
+    d = _case_copy(tmp_path, "harbor_ep03", draft=False, series="harbor")
+    expected = guards.glossary_names(_json.loads((d / "glossary.json").read_text(encoding="utf-8")))
+    asyncio.run(heldout.put(d, check_git=False))
+    uses, names_path = tmp_path / "uses.jsonl", tmp_path / "state" / "heldout_names.json"
+    heldout.charge("promotion", "O001", 3, who="kim", path=uses)
+    heldout.charge("promotion", "O002", 3, who="kim", path=uses)
+    heldout.charge("promotion", "O003", 3, who="kim", path=uses)
+    heldout.charge("promotion", "O004", 3, who="kim", path=uses)
+    heldout.charge("promotion", "O005", 3, who="kim", path=uses)  # the budget is spent; names still runs
+    seen: list[Path] = []
+    real_load = heldout.load
+
+    async def watched_load(tmpdir, version):
+        seen.append(Path(tmpdir))
+        return await real_load(tmpdir, version)
+
+    monkeypatch.setattr(heldout, "load", watched_load)
+    line = asyncio.run(heldout.write_names(uses_path=uses, names_path=names_path, today="2027-02-06"))
+
+    assert expected and "held-out v3" in line
+    written = _json.loads(names_path.read_text(encoding="utf-8"))
+    assert written == {"version": 3, "names": sorted(expected)}
+    assert guards.load_heldout_names(3, names_path) == expected
+    assert seen and not seen[0].exists()  # the downloaded case is gone
+    last = heldout.read_uses(uses)[-1]
+    assert (last["kind"], last["points"], last["version"], last["date"]) == ("names", 0, 3, "2027-02-06")
+    assert heldout.points_left(heldout.read_uses(uses), 3) == 0
+    assert "names" not in run_mod.HELD_OUT_COSTS  # not a --use choice
 
 
 def _held_out_run(tmp_path: Path, run_id="20270205T101500Z-3fa2-heldout") -> Path:

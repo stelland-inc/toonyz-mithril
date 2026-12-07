@@ -6,6 +6,7 @@
     python -m scripts.rc3_eval.heldout budget
     python -m scripts.rc3_eval.heldout upload-pending
     python -m scripts.rc3_eval.heldout refresh [--yes] [--reason TEXT]
+    python -m scripts.rc3_eval.heldout names
 
 Held-out cases live under ``rc3-eval/held-out/v<N>/<case_id>/`` in the sandbox bucket, ``N`` being ``split.yaml``'s
 ``held_out_version``. Each has the case folder's files and a manifest holding its case digest (the shared store's
@@ -15,10 +16,14 @@ format, ``store.py``).
   coverage is recorded there, downloads it back, compares the case digest, and only then deletes the local folder. It
   refuses a case git tracks: deleting the folder would leave it in the history.
 - ``list`` prints the case IDs and digests of the current version. It reads manifests only, not the cases.
-- ``load(tmpdir)`` downloads the current version into ``tmpdir`` and loads the cases. Only ``run.py --held-out`` calls
-  it, after charging the budget; a unit test fails if any other module under ``scripts/`` imports this one (H5).
+- ``load(tmpdir)`` downloads the current version into ``tmpdir`` and loads the cases. Only ``run.py --held-out`` and
+  ``names`` call it, after recording the use; a unit test fails if any other module under ``scripts/`` imports this one
+  (H5).
 - ``budget`` prints the points left. Every held-out use costs points from ``held_out_uses.jsonl`` (S13): a set-level
   decision 1, an optimizer promotion 2, a look at per-case results 3, out of 10 per version.
+- ``names`` (#1079 G3) writes the current version's glossary names and entity IDs, and nothing else, to
+  ``.rc3_eval/heldout_names.json`` for the optimizer's name guard. The cases are loaded into a temporary directory and
+  removed. It produces no scores, so it is recorded as a use of 0 points (kind ``names``). Run it after each refresh.
 - ``refresh`` (the quality owner only, H7) starts version N+1: every held-out series moves to train (a ``moves`` entry
   in ``split.yaml``), its cases are copied into ``eval/data/rc3/`` (or ``eval/data/rc3-private/`` and the shared store
   without client consent), and N+1 has the full budget. Without ``--yes`` it is a dry run that reads manifests only.
@@ -62,6 +67,9 @@ REPORTS_DIR = store.STATE_DIR / "held-out-reports"
 
 BUDGET = 10  # points per held-out version (S13)
 COSTS = {"decision": 1, "promotion": 2, "per_case": 3}
+# Uses that see the cases but produce no scores (#1079 G3). Recorded, for the record of who looked, at 0 points; not
+# in COSTS, so ``run.py --use`` can't pick them.
+FREE_USES = {"names": 0}
 
 
 class HeldOutError(RuntimeError):
@@ -132,13 +140,14 @@ def charge(kind: str, reason: str, version: int, *, who: str | None = None, run_
 
     Called before the cases are fetched: a run that fails afterwards has still seen the set.
     """
-    if kind not in COSTS:
-        raise HeldOutError(f"unknown use {kind!r}; one of {', '.join(COSTS)}")
+    costs = {**COSTS, **FREE_USES}
+    if kind not in costs:
+        raise HeldOutError(f"unknown use {kind!r}; one of {', '.join(costs)}")
     if not reason.strip():
         raise HeldOutError("a held-out use needs a reason")
     path = Path(path or USES_PATH)
     left = points_left(read_uses(path), version)
-    cost = COSTS[kind]
+    cost = costs[kind]
     if cost > left:
         raise BudgetError(
             f"held-out v{version} has {left} point(s) left and a {kind} use costs {cost}; refresh the held-out set "
@@ -326,6 +335,28 @@ def keep_report(run_dir: Path, totals: str, reports_dir: Path | None = None) -> 
     return target
 
 
+# --- names for the optimizer's guard (#1079 G3) -----------------------------------------------------------------------
+
+
+async def write_names(*, split_path: Path | None = None, uses_path: Path | None = None,
+                      names_path: Path | None = None, today: str | None = None) -> str:
+    """Write the current held-out version's glossary names and entity IDs to the optimizer's names file (#1079 G3).
+
+    The use is recorded first (0 points, kind ``names``), as for a run; the cases are loaded into a temporary directory
+    that is removed before the file is written, so only names leave this function. The line to print."""
+    # guards loads app modules: only after the sandbox is prepared.
+    from scripts.rc3_optimizer import guards
+
+    version = current_version(split_path)
+    charge("names", "names for the optimizer's name guard (#1079 G3)", version, path=uses_path, today=today)
+    names: set[str] = set()
+    with tempfile.TemporaryDirectory(prefix="rc3-heldout-names-") as tmp:
+        for case in await load(Path(tmp), version):
+            names |= guards.glossary_names(case.glossary)
+    target = guards.write_heldout_names(version, names, Path(names_path or guards.HELDOUT_NAMES_PATH))
+    return f"held-out v{version}: {len(names)} name(s) and entity ID(s) written to {target}"
+
+
 # --- refresh (H7, S13) ------------------------------------------------------------------------------------------------
 
 
@@ -498,6 +529,9 @@ async def _cmd(args: argparse.Namespace) -> int:
         for line in await refresh(yes=args.yes, reason=args.reason):
             print(line)
         return 0
+    if args.command == "names":
+        print(await write_names())
+        return 0
     if args.command == "list":
         version = current_version()
         entries = await list_cases(version)
@@ -529,6 +563,8 @@ def main(argv: list[str] | None = None) -> None:
                                        "(quality owner only; a dry run without --yes)")
     p.add_argument("--yes", action="store_true", help="fetch, copy and rewrite split.yaml; without it, only the plan")
     p.add_argument("--reason", help="the moves' reason (default: held-out v<N> refreshed)")
+    sub.add_parser("names", help="write the held-out names and entity IDs for the optimizer's name guard (#1079 G3; "
+                                 "0 points)")
     args = parser.parse_args(argv)
     _sandbox.prepare(args.env_file, require_user=False, require_backend=False)  # before any app import
     # A missing manifest is the normal answer before a first put; the S3 helpers would log it as an error.

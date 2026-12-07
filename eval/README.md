@@ -537,7 +537,13 @@ python -m scripts.rc3_eval.heldout budget               # points left
 python -m scripts.rc3_eval.run --held-out --use decision --reason "first held-out baseline"
 python -m scripts.rc3_eval.heldout upload-pending       # held-out results whose upload failed
 python -m scripts.rc3_eval.heldout refresh [--yes]      # quality owner only: v<N> to train, start v<N+1>
+python -m scripts.rc3_eval.heldout names                # names and entity IDs for the optimizer's name guard
 ```
+
+- `names` (#1079 G3) writes the current version's glossary names and entity IDs, and nothing else, to
+  `.rc3_eval/heldout_names.json`. The cases go through a temporary directory that is deleted. It produces no scores,
+  so it is recorded in the uses file at 0 points (kind `names`) and runs even when the budget is spent. Run it after
+  every `refresh`: the optimizer refuses a names file older than the current version.
 
 - `put` takes an approved case whose series is held-out and whose coverage is recorded under the series' `cases` in
   `split.yaml`. It refuses a case git tracks.
