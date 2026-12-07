@@ -359,16 +359,31 @@ describe("#1091: each Script check card offers the way past it that the server a
     });
     expect(screen.queryByTestId("rc3-review-approve-with-reason")).toBeNull();
     expect(screen.queryByTestId("rc3-review-run-again")).toBeNull();
+    // Sandbox 2026-12-07: the card asked to "approve with a reason, or write again" with no button to do either.
+    expect(within(card("UNKNOWN_LOCATION")).queryByTestId("rc3-review-check-why")).toBeNull();
+    expect(card("UNKNOWN_LOCATION").textContent).toContain(t("rc3_review_check_UNKNOWN_LOCATION"));
+    expect(within(card("UNKNOWN_LOCATION")).getByTestId("rc3-review-location")).toBeTruthy();
   });
 
-  it("R11: an outdated run with mixed codes does not promise a reason 'after the others'", () => {
+  it("R11: an outdated run with mixed codes promises nothing, not even a reason 'after the others'", () => {
     renderWorkspace(
       readyRun({ checkErrors: ["UNKNOWN_LOCATION", "DUPLICATE_SCENE"], checkErrorRefs: { UNKNOWN_LOCATION: ["S02"], DUPLICATE_SCENE: ["S01"] } }),
       { onRunAgain: vi.fn(), sourceMatch: "outdated", outdatedReason: "story_changed" }
     );
-    expect(within(card("UNKNOWN_LOCATION")).getByTestId("rc3-review-check-why").textContent).not.toContain(
-      t("rc3_review_reason_after_others")
-    );
+    expect(screen.queryByText(t("rc3_review_reason_after_others"), { exact: false })).toBeNull();
+    expect(screen.queryByTestId("rc3-review-check-why")).toBeNull();
+  });
+
+  it("a place that is not a link reads as text, not as a chip that looks pressable", () => {
+    renderWorkspace(readyRun({ checkErrors: ["UNKNOWN_LOCATION"], checkErrorRefs: { UNKNOWN_LOCATION: ["S01", "S02"] } }), { onRunAgain: vi.fn() });
+    const places = within(card("UNKNOWN_LOCATION")).getAllByTestId("rc3-review-location");
+    expect(places).toHaveLength(2);
+    for (const place of places) {
+      expect(place.tagName).toBe("SPAN");
+      expect(place.className).not.toMatch(/\bborder\b|rounded-full/);
+    }
+    expect(places[0].textContent).toMatch(/,$/);
+    expect(places[1].textContent).not.toMatch(/,$/);
   });
 });
 
