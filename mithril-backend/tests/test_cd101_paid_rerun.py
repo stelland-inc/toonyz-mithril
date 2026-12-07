@@ -696,6 +696,14 @@ def _submits(world: World) -> int:
 
 
 SAVED_IMAGE = {"image_url": "https://cdn/out.png", "s3_file_name": "mithril/p1/i2v/edited-panels/panel-1_job-1.png"}
+# Fix pass (review 03-review.md): once the poll returned, the provider's finished result is the saved output.
+RESULT_REF = {"pixai": {"media_id": "media-1"}, "krea": {"result_url": "https://krea/out.png"},
+              "modelslab": {"result_url": "https://ml/out.png"}}
+
+# The fix pass of review 03-review.md (CDR-High-1, CDR-Medium-1, CDR-Medium-2): strict xfail on f9f8e5daa
+# (cd101-2026-12-07/logs/04-xfail-first-fix-pass.log).
+FIX_PASS = pytest.mark.xfail(strict=True, raises=(AssertionError, AttributeError, Down),
+                             reason="CD-101 fix pass: not built on f9f8e5daa (logs/04-xfail-first-fix-pass.log)")
 
 
 @pytest.mark.asyncio
@@ -717,10 +725,12 @@ AFTER_SUBMIT = {
     "uploading-write": ("update_job_status:uploading", [True]),
     "s3-upload": ("upload_image", None),
 }
+# Before the poll returned there is no result to keep; after it, the job keeps the provider's result reference.
+AFTER_POLL = {"cancel-read", "uploading-write", "s3-upload"}
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", list(AFTER_SUBMIT))
+@pytest.mark.parametrize("case", [pytest.param(c, marks=FIX_PASS) if c in AFTER_POLL else c for c in AFTER_SUBMIT])
 @pytest.mark.parametrize("which", list(CONVERTERS))
 async def test_converter_a_failed_store_step_after_the_submit_is_not_retried(monkeypatch, caplog, which, case):
     world = World()
@@ -736,7 +746,8 @@ async def test_converter_a_failed_store_step_after_the_submit_is_not_retried(mon
            f"unavailable" in [r.getMessage() for r in caplog.records]
     doc = world.job_doc
     assert doc["status"] == "failed" and doc["error_retryable"] is False and doc["error_message"] == PAID_MESSAGE
-    assert doc["error_code"] == "provider_error" and doc["progress"] == 0.0 and "saved_output" not in doc
+    assert doc["error_code"] == "provider_error" and doc["progress"] == 0.0
+    assert doc.get("saved_output") == (RESULT_REF[which] if case in AFTER_POLL else None)
     assert f"Down: {key}: the store is unavailable" in doc["error_detail"]
     assert result == {"job_id": "job-1", "status": "failed", "error_code": "provider_error",
                       "error_message": PAID_MESSAGE, "failed_status_written": True}
@@ -781,28 +792,207 @@ async def test_modelslab_a_failed_credit_booking_is_logged_and_the_job_completes
     assert record.exc_info and record.exc_info[0] is Down
 
 
-# Pinned as on the base: a provider failure (before or after the submit) is retried.
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("failing", ["submit", "poll", "fetch"])
-@pytest.mark.parametrize("which", list(CONVERTERS))
-async def test_converter_a_provider_failure_is_retried_as_before(monkeypatch, which, failing):
-    world = World()
+def _provider_fails(world: World, failing: str, times: int) -> None:
+    """The provider step ``failing`` raises a retryable 503 its first ``times`` calls (-1: always)."""
     real = world.provider_call
     failed = []
 
     def provider_call(name, args=(), kwargs=None):
-        if name == failing and not failed:
+        if name == failing and (times < 0 or len(failed) < times):
             failed.append(name)
             world.calls.append([name, [], {}, name])
             raise VideoJobError.provider_error("503 overloaded")
         return real(name, args, kwargs)
 
     world.provider_call = provider_call
+
+
+# Pinned as on the base: a provider failure of the submit or the poll is retried. (The fetch of a finished image is
+# no longer retried by a new submit: CDR-Medium-1, the tests below.)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failing", ["submit", "poll"])
+@pytest.mark.parametrize("which", list(CONVERTERS))
+async def test_converter_a_provider_failure_is_retried_as_before(monkeypatch, which, failing):
+    world = World()
+    _provider_fails(world, failing, 1)
     result = await _run_converter(monkeypatch, world, which)
     assert result["status"] == "completed" and len(world.sleeps) == 1 and _submits(world) == 2
     assert world.job_doc["status"] == "completed"
+
+
+# CDR-Medium-1: a failed download of the finished image is retried on its own, never by a new (paid) submit.
+
+
+@FIX_PASS
+@pytest.mark.asyncio
+@pytest.mark.parametrize("which", list(CONVERTERS))
+async def test_converter_a_fetch_failing_twice_is_retried_on_its_own(monkeypatch, which):
+    world = World()
+    _provider_fails(world, "fetch", 2)
+    result = await _run_converter(monkeypatch, world, which)
+    assert result == {"job_id": "job-1", "status": "completed", "image_url": "https://cdn/out.png"}
+    assert _submits(world) == 1 and world.sleeps == [] and world.guard_sleeps == [0.5, 1.5]
+    assert sum(1 for c in world.calls if c[0] == "fetch") == 3
+
+
+@FIX_PASS
+@pytest.mark.asyncio
+@pytest.mark.parametrize("which", list(CONVERTERS))
+async def test_converter_a_fetch_that_never_lands_fails_the_job_with_the_result_reference(monkeypatch, which, caplog):
+    world = World()
+    _provider_fails(world, "fetch", -1)
+    with caplog.at_level(logging.ERROR, logger="app.workers.completion_guard"):
+        result = await _run_converter(monkeypatch, world, which)
+    assert _submits(world) == 1 and world.sleeps == [] and world.guard_sleeps == [0.5, 1.5]
+    assert sum(1 for c in world.calls if c[0] == "fetch") == 3 and world.tries("upload_image") == 0
+    doc = world.job_doc
+    assert doc["status"] == "failed" and doc["error_retryable"] is False and doc["error_message"] == PAID_MESSAGE
+    assert doc["saved_output"] == RESULT_REF[which] and doc["progress"] == 0.0
+    assert "VideoJobError: 503 overloaded" in doc["error_detail"]
+    assert result["status"] == "failed" and result["failed_status_written"] is True
+    assert any(r.getMessage().startswith("S1_SAVED_OUTPUT job=job-1 output=") for r in caplog.records)
+
+
+# CDR-High-1: the REAL poll loop, with its own cancellation read, on a fake HTTP client (no network).
+
+POLL_FUNCTION = {"pixai": "_poll_task", "krea": "_poll_task", "modelslab": "_poll_for_result"}
+POLL_ANSWER = {
+    "pixai": {"status": "completed", "outputs": {"mediaIds": ["media-1"]}},
+    "krea": {"status": "completed", "result": {"urls": ["https://krea/out.png"]}},
+    "modelslab": {"status": "success", "output": ["https://ml/out.png"]},
+}
+BOOKINGS = {"pixai": 1, "krea": 0, "modelslab": 1}  # pixAI books after the submit, ModelsLab after the upload
+
+
+class FakeHttp:
+    """httpx.AsyncClient for the poll: answers ``answers`` in order (the last one repeats); counts every request."""
+
+    def __init__(self, world: World, answers: list[dict]):
+        self.w, self.answers = world, answers
+
+    def __call__(self, *args, **kwargs):
+        return self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def _answer(self, url):
+        n = sum(1 for c in self.w.calls if c[0] == "http")
+        self.w.calls.append(["http", [url], {}, "http"])
+        body = self.answers[min(n, len(self.answers) - 1)]
+        return SimpleNamespace(is_success=True, status_code=200, json=lambda: body, text="")
+
+    async def get(self, url, **kwargs):
+        return await self._answer(url)
+
+    async def post(self, url, **kwargs):
+        return await self._answer(url)
+
+
+async def _run_with_real_poll(monkeypatch, world: World, which: str, answers: list[dict]):
+    import httpx
+
+    module, wire = CONVERTER_MODULES[which], CONVERTERS[which]
+    real_poll = getattr(module, POLL_FUNCTION[which])
+
+    def wire_real(mp, w):
+        res = wire(mp, w)
+        mp.setattr(module, POLL_FUNCTION[which], real_poll)
+        return res
+
+    monkeypatch.setitem(CONVERTERS, which, wire_real)
+    monkeypatch.setattr(httpx, "AsyncClient", FakeHttp(world, answers))
+    return await _run_converter(monkeypatch, world, which)
+
+
+@FIX_PASS
+@pytest.mark.asyncio
+@pytest.mark.parametrize("which", list(CONVERTERS))
+async def test_converter_a_failed_cancellation_read_in_the_real_poll_keeps_polling(monkeypatch, caplog, which):
+    world = World()
+    world.script["get_job"] = [False, False, False, True]  # the job read, PREPARING, GENERATING, then the poll's own
+    processing = {"status": "processing"} if which == "modelslab" else {"status": "pending"}
+    with caplog.at_level(logging.WARNING, logger=CONVERTER_MODULES[which].__name__):
+        result = await _run_with_real_poll(monkeypatch, world, which, [processing, POLL_ANSWER[which]])
+    assert result == {"job_id": "job-1", "status": "completed", "image_url": "https://cdn/out.png"}
+    assert _submits(world) == 1 and world.tries("record_credit") == BOOKINGS[which]
+    assert world.tries("http") == 2  # the round with the failed read still polled ("processing"); the next finished
+    assert world.tries("get_job") == 6  # the job read, PREPARING, GENERATING, the failed read, round 2, UPLOADING
+    (record,) = [r for r in caplog.records if "cancellation check failed while polling" in r.getMessage()]
+    assert record.exc_info and record.exc_info[0] is Down
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("which", list(CONVERTERS))
+async def test_converter_a_cancel_requested_during_the_real_poll_still_cancels(monkeypatch, which):
+    world = World()
+    world.cancel_on_get = 4  # the poll's own read
+    result = await _run_with_real_poll(monkeypatch, world, which, [POLL_ANSWER[which]])
+    assert result == {"job_id": "job-1", "status": "cancelled"}
+    assert _submits(world) == 1 and world.tries("http") == 0 and world.job_doc["status"] == "cancelled"
+
+
+# CDR-Medium-2: after the paid submit, the CANCELLED write and the retry branch's status write never raise out.
+
+
+@FIX_PASS
+@pytest.mark.asyncio
+@pytest.mark.parametrize("which", list(CONVERTERS))
+async def test_converter_a_cancelled_write_failing_twice_lands_on_the_third_try(monkeypatch, which):
+    world = World()
+    world.cancel_on_get = 4  # the UPLOADING check (the poll is stubbed)
+    world.script["update_job_status:cancelled"] = [True, True]
+    result = await _run_converter(monkeypatch, world, which)
+    assert result == {"job_id": "job-1", "status": "cancelled"}
+    assert world.tries("update_job_status:cancelled") == 3 and world.guard_sleeps == [0.5, 1.5]
+    assert world.job_doc["status"] == "cancelled" and _submits(world) == 1
+
+
+@FIX_PASS
+@pytest.mark.asyncio
+@pytest.mark.parametrize("which", list(CONVERTERS))
+async def test_converter_a_cancelled_write_that_never_lands_returns_without_raising(monkeypatch, caplog, which):
+    world = World()
+    world.cancel_on_get = 4
+    world.always.add("update_job_status:cancelled")
+    with caplog.at_level(logging.ERROR, logger=CONVERTER_MODULES[which].__name__):
+        result = await _run_converter(monkeypatch, world, which)
+    assert result == {"job_id": "job-1", "status": "cancelled"}
+    assert world.tries("update_job_status:cancelled") == 3 and _submits(world) == 1
+    assert any(r.getMessage() == "[worker-1] the cancelled status of job job-1 could not be written"
+               for r in caplog.records)
+
+
+@FIX_PASS
+@pytest.mark.asyncio
+@pytest.mark.parametrize("which", list(CONVERTERS))
+async def test_converter_a_retry_status_write_failing_twice_still_retries(monkeypatch, which):
+    world = World()
+    _provider_fails(world, "poll", 1)
+    world.script["update_job_status:generating"] = [False, False, True, True]  # 0.3, 0.5, then the retry's 0.3
+    result = await _run_converter(monkeypatch, world, which)
+    assert result["status"] == "completed" and _submits(world) == 2 and len(world.sleeps) == 1
+    assert world.guard_sleeps == [0.5, 1.5]
+
+
+@FIX_PASS
+@pytest.mark.asyncio
+@pytest.mark.parametrize("which", list(CONVERTERS))
+async def test_converter_a_retry_status_write_that_never_lands_after_the_submit_fails_the_job(monkeypatch, which):
+    world = World()
+    _provider_fails(world, "poll", 1)
+    world.script["update_job_status:generating"] = [False, False, True, True, True]
+    result = await _run_converter(monkeypatch, world, which)
+    assert _submits(world) == 1 and world.sleeps == []
+    doc = world.job_doc
+    assert doc["status"] == "failed" and doc["error_retryable"] is False and doc["error_message"] == PAID_MESSAGE
+    assert "Down: update_job_status:generating: the store is unavailable" in doc["error_detail"]
+    assert result["status"] == "failed" and result["failed_status_written"] is True
 
 
 @pytest.mark.asyncio
