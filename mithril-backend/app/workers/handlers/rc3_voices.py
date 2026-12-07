@@ -9,6 +9,13 @@ VS (owner decisions VS-1..VS-9, 2026-11-19), with ``rc3_voice_stages_enabled``: 
 character resolves to its life stage's profile (``speaker_stage``); seeding makes one draft per
 stage; the batch 8 cast or the master voice seeds only the oldest stage (VS-5), the younger stages
 draw from the pool. Switch off, or a character with one stage: exactly as before.
+
+CD-103 (2026-12-07): a person the run's script adds, whom the glossary does not list, gets a draft too
+(``draft_script_voices``): on the seed with the page's run, and at the plan's voice gate for a speaker with no profile.
+It is keyed as ``lookup`` and ``resolve`` key that speaker (``name:{speaker ID}``), so all three find one profile; it is
+shown by the story pack's name, and its gender and life stage come from the story pack's own words
+(``rc3_script_characters.voice_entity``), as traits and for the pool's gender half. A premade pool voice, as every draft:
+no provider call and nothing booked. Nothing is approved here.
 """
 
 from __future__ import annotations
@@ -19,6 +26,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from app.config import get_settings
+from app.core import rc3_script_characters as script_characters
 from app.core import voice_bible
 from app.core.series_link import match_checked_series
 from app.core.voice_assignment import pick_voice
@@ -87,10 +95,12 @@ async def ensure_profile(
     profiles: list[dict[str, Any]],
     cast: dict[str, str] | None = None,
     stage: str | None = None,
+    display: str | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """(profile, created). Finds the character's profile or creates its draft; ``profiles`` gains
     the new one so a loop over characters sees the voices already taken. The old cast is read
-    only when a draft is needed (``cast`` None). ``stage``: the life stage's profile (VS-1)."""
+    only when a draft is needed (``cast`` None). ``stage``: the life stage's profile (VS-1).
+    ``display`` (CD-103): the name a new draft is shown by, when it is not ``name`` (its key's)."""
     runs = get_rc3_run_service()
     master = voice_bible.match_master(name, masters)
     key = voice_bible.character_key(name, master, stage)
@@ -138,6 +148,9 @@ async def ensure_profile(
         stage=stage,
         variants=variants,
     )
+    if display and display != name:
+        draft["displayName"] = display
+        draft["names"] = [display, *(n for n in draft["names"] if n != display)]
     created = await runs.create_voice_profile(project_id, draft)
     profiles.append(created)
     # The store returns our own draft when it created it, and the stored doc when another clip won.
@@ -210,11 +223,14 @@ async def resolve(project_id: str, speaker: str) -> Choice | None:
         return None
 
 
-async def seed_all(project_id: str) -> dict[str, Any]:
+async def seed_all(project_id: str, run: dict[str, Any] | None = None) -> dict[str, Any]:
     """A draft profile for every glossary character that has none. No paid call.
 
     VS-1: with the switch on, a staged character gets one draft per life stage, and a base draft
     only when one of its glossary variants has no known age (VS-4).
+
+    CD-103: with ``run`` (the page's run), also every speaker its script adds that the glossary
+    does not list (``draft_script_voices``), each counted as a character.
 
     ``{"created": [keys], "existing": n, "characters": n}``.
     """
@@ -254,7 +270,57 @@ async def seed_all(project_id: str) -> dict[str, Any]:
             ensured += 1
             if is_new:
                 created.append(profile.get("characterKey"))
-    return {"created": created, "existing": ensured - len(created), "characters": len(entities)}
+    speakers = 0
+    if run is not None:
+        made, speakers = await _script_drafts(project_id, run, glossary, masters, profiles, cast, None)
+        created += made
+        ensured += speakers
+    return {"created": created, "existing": ensured - len(created), "characters": len(entities) + speakers}
+
+
+async def _script_drafts(
+    project_id: str,
+    run: dict[str, Any],
+    glossary: Any,
+    masters: list[dict[str, Any]],
+    profiles: list[dict[str, Any]],
+    cast: dict[str, str] | None,
+    only: list[str] | None,
+) -> tuple[list[str], int]:
+    """CD-103: (the keys of the drafts made, how many speakers were seen) for the speakers of the
+    run's script that the glossary does not list (``only``: those of them only), each found as
+    ``lookup`` finds a speaker, or drafted with the story pack's name, gender and life stage."""
+    script = run.get("script") if isinstance(run, dict) else None
+    story_pack = run.get("storyPack") if isinstance(run, dict) else None
+    speakers = [s for s in script_characters.script_only_speakers(script, glossary) if only is None or s in only]
+    made: list[str] = []
+    for speaker in speakers:
+        entity = script_characters.voice_entity(story_pack, speaker)
+        profile, is_new = await ensure_profile(
+            project_id, speaker=speaker, entity=entity, name=speaker, masters=masters, profiles=profiles,
+            cast=cast, display=entity["name"] or None,
+        )
+        if is_new:
+            made.append(profile.get("characterKey"))
+    return made, len(speakers)
+
+
+async def draft_script_voices(project_id: str, run: dict[str, Any] | None, only: list[str] | None = None) -> list[str]:
+    """CD-103: a draft profile for every speaker of the run's script that the glossary does not list
+    and that has no profile yet (``only``: of those speakers only). The keys of the drafts made. No
+    paid call. Read nothing more when no such speaker is asked about."""
+    runs = get_rc3_run_service()
+    glossary = await _glossary(project_id)
+    wanted = [s for s in script_characters.script_only_speakers((run or {}).get("script"), glossary)
+              if only is None or s in only]
+    if not wanted:
+        return []
+    series_id = (await runs.get_project(project_id) or {}).get("seriesId")
+    match_checked_series(project_id, series_id)  # Phase 0 P0C-SW-2 / P0-4i: the series the caller's check recorded
+    masters = await load_masters(series_id)
+    profiles = await runs.list_voice_profiles(project_id)
+    made, _ = await _script_drafts(project_id, run or {}, glossary, masters, profiles, None, wanted)
+    return made
 
 
 async def master_profile(project_id: str, master_id: str) -> dict[str, Any]:

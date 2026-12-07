@@ -47,6 +47,11 @@ class ProjectRequest(BaseModel):
     editor_name: str | None = None
 
 
+class SeedRequest(ProjectRequest):
+    # CD-103: the page's run; its script's speakers the glossary does not list get drafts too.
+    run_id: str | None = Field(default=None, min_length=1)
+
+
 class ProfileRequest(ProjectRequest):
     doc_id: str = Field(min_length=1)
 
@@ -142,11 +147,19 @@ async def _change(project_id: str, doc_id: str, change: Any) -> dict[str, Any]:
 
 
 @router.post("/seed")
-async def seed_profiles(request: ProjectRequest, user: AuthenticatedUser) -> dict[str, Any]:
-    """A draft profile for every glossary character without one. No paid call."""
+async def seed_profiles(request: SeedRequest, user: AuthenticatedUser) -> dict[str, Any]:
+    """A draft profile for every glossary character without one. No paid call. CD-103: with the
+    page's ``run_id``, also for every speaker its script adds that the glossary does not list (a
+    run that is not there: 404, nothing drafted)."""
     _require()
     await require_project_and_series_access(request.project_id, user)  # Phase 0 P0-4f (SR-18), P0-4g (SR-26)
-    result = await rc3_voices.seed_all(request.project_id)
+    run_id = getattr(request, "run_id", None)
+    run = None
+    if run_id is not None:
+        run = await get_rc3_run_service().get_run(request.project_id, run_id)
+        if not run:
+            raise _error(status.HTTP_404_NOT_FOUND, "not_found", "No such run")
+    result = await rc3_voices.seed_all(request.project_id, run)
     logger.info(f"[RC3-VOICES] seeded {len(result['created'])} profiles in {request.project_id} for {user.uid}")
     return result
 

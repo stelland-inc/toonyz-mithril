@@ -47,8 +47,6 @@ from tests.test_rc3_video_request_handler import _process, generation_reply
 from tests.test_rc3_video_request_handler import env as plan_env  # noqa: F401
 from tests.test_rc3_voice_bible import USER, Store, flags, wire
 
-# The new behaviour, failing on 45c5887a4 (tests first); the pins of what stays as it was carry no mark and pass there.
-XFAIL = pytest.mark.xfail(strict=True, reason="CD-103: not built yet on 45c5887a4")
 
 BOY = "C_NEW_DREAM_BOY"
 BOY_NAME = "꿈속 남자아이"
@@ -332,7 +330,6 @@ def seed(run_id=None):
     return voice_route.seed_profiles(voice_route.SeedRequest(project_id="p1", run_id=run_id), USER)
 
 
-@XFAIL
 @pytest.mark.asyncio
 async def test_the_seed_with_the_run_drafts_his_voice_with_the_story_packs_hints(voices):
     out = await seed(RUN_ID)
@@ -357,7 +354,6 @@ async def test_the_seed_without_a_run_drafts_the_glossarys_characters_only_as_be
     assert voices.reads == [] and f"name:{BOY}" not in {p["characterKey"] for p in voices.profiles.values()}
 
 
-@XFAIL
 @pytest.mark.asyncio
 async def test_a_run_that_is_not_there_is_refused_and_nothing_is_drafted(voices):
     with pytest.raises(HTTPException) as missing:
@@ -365,7 +361,6 @@ async def test_a_run_that_is_not_there_is_refused_and_nothing_is_drafted(voices)
     assert missing.value.status_code == 404 and voices.profiles == {}
 
 
-@XFAIL
 @pytest.mark.asyncio
 async def test_the_seed_asks_the_projects_access_before_it_reads_the_run(voices, monkeypatch):
     async def refused(project_id, user):
@@ -377,7 +372,6 @@ async def test_the_seed_asks_the_projects_access_before_it_reads_the_run(voices,
     assert caught.value.status_code == 403 and voices.reads == [] and voices.profiles == {}
 
 
-@XFAIL
 @pytest.mark.asyncio
 async def test_the_voice_gate_passes_once_his_draft_is_approved_or_acknowledged(voices):
     await seed(RUN_ID)
@@ -403,7 +397,6 @@ def plan_gate(plan_env, monkeypatch):  # noqa: F811
     return plan_env
 
 
-@XFAIL
 @pytest.mark.asyncio
 async def test_the_plan_gate_drafts_a_script_only_speaker_before_it_judges(plan_gate, monkeypatch):
     wire(monkeypatch, plan_gate.voices, glossary=copy.deepcopy(qa.RUN_1), masters=[])
