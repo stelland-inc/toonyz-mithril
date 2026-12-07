@@ -13,6 +13,12 @@ from app.services.credits import get_credit_cost, get_credits_service
 from app.services.firestore import get_job_queue_service
 from app.services.s3 import generate_panel_filename, upload_image
 from app.observability import bind_job_context
+from app.workers.completion_guard import (
+    JOB_STATUS,
+    OutputSavedWriteFailed,
+    fail_after_paid,
+    write_with_retry,
+)
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -166,6 +172,26 @@ async def _download_image(image_url: str) -> bytes:
     raise VideoJobError(ErrorCode.PROVIDER_ERROR, f"Failed to download image after {max_attempts} attempts")
 
 
+async def _write_completed(svc, job_id: str, saved: dict) -> None:
+    """CD-101: the COMPLETED write with the S-1 bounded retry; if it never lands, ``OutputSavedWriteFailed``."""
+    try:
+        await write_with_retry(
+            lambda: svc.update_job_status(
+                job_id,
+                JobStatus.COMPLETED,
+                progress=1.0,
+                image_url=saved["image_url"],
+                s3_file_name=saved["s3_file_name"],
+                completed_at=datetime.now(timezone.utc).isoformat(),
+            ),
+            job_id=job_id, what=JOB_STATUS,
+        )
+    except Exception as exc:
+        raise OutputSavedWriteFailed(
+            ErrorCode.OUTPUT_SAVED_JOB_WRITE_FAILED, job_id=job_id, output=saved, what=JOB_STATUS, cause=exc,
+        ) from exc
+
+
 async def process_modelslab_style_converter_generation(
     job_id: str,
     image_base64: str,
@@ -196,6 +222,10 @@ async def process_modelslab_style_converter_generation(
         return {"job_id": job_id, "status": "failed"}
 
     while True:
+        # CD-101: ``paid`` once the provider took the task; ``calling`` while a provider step after it runs (its
+        # failure is the provider's and is retried as before); ``saved`` once the result is in S3.
+        paid = calling = False
+        saved = None
         try:
             # ── PREPARING ──────────────────────────────────────────────────
             await _check_cancellation(job_id)
@@ -214,16 +244,21 @@ async def process_modelslab_style_converter_generation(
                 logger.info(f"[{worker_id}] Using {len(reference_images)} character sheet(s) as init_image[1..{len(reference_images)}]")
 
             image_url, fetch_url = await _submit_task(resolved_key, init_images, resolved_prompt)
+            paid = True
 
             await svc.update_job_status(job_id, JobStatus.GENERATING, progress=0.5)
 
             if fetch_url:
+                calling = True
                 image_url = await _poll_for_result(fetch_url, resolved_key, job_id)
+                calling = False
 
             # ── UPLOADING ─────────────────────────────────────────────────
             await _check_cancellation(job_id)
             await svc.update_job_status(job_id, JobStatus.UPLOADING, progress=0.8)
+            calling = True
             result_bytes = await _download_image(image_url)  # type: ignore[arg-type]
+            calling = False
             s3_key = generate_panel_filename(job.project_id, job.panel_id or job_id, job_id)
             cloudfront_url = await upload_image(
                 image_bytes=result_bytes,
@@ -232,25 +267,22 @@ async def process_modelslab_style_converter_generation(
             )
 
             # ── CREDITS ───────────────────────────────────────────────────
-            _cost = get_credit_cost(job.type.value, "modelslab")
-            await get_credits_service().record_credit(
-                user_id=job.user_id,
-                project_id=job.project_id,
-                job_id=job_id,
-                job_type=job.type.value,
-                provider_id="modelslab",
-                cost_usd=_cost,
-            )
+            try:  # CD-101: a ledger error never fails the job or submits again (the rule of every other handler)
+                _cost = get_credit_cost(job.type.value, "modelslab")
+                await get_credits_service().record_credit(
+                    user_id=job.user_id,
+                    project_id=job.project_id,
+                    job_id=job_id,
+                    job_type=job.type.value,
+                    provider_id="modelslab",
+                    cost_usd=_cost,
+                )
+            except Exception:
+                logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
 
             # ── COMPLETED ─────────────────────────────────────────────────
-            await svc.update_job_status(
-                job_id,
-                JobStatus.COMPLETED,
-                progress=1.0,
-                image_url=cloudfront_url,
-                s3_file_name=s3_key,
-                completed_at=datetime.now(timezone.utc).isoformat(),
-            )
+            saved = {"image_url": cloudfront_url, "s3_file_name": s3_key}
+            await _write_completed(svc, job_id, saved)
             logger.info(f"[{worker_id}] ModelsLab style converter job {job_id} completed: {cloudfront_url}")
             return {"job_id": job_id, "status": "completed", "image_url": cloudfront_url}
 
@@ -259,6 +291,12 @@ async def process_modelslab_style_converter_generation(
             return {"job_id": job_id, "status": "cancelled"}
 
         except Exception as exc:
+            if paid and not calling:
+                # CD-101: the provider has taken the paid task; a failed store or S3 step after it is not retried
+                # (a retry submits again and pays again). The job fails with the image address once it was saved.
+                logger.error(f"[{worker_id}] ModelsLab style converter job {job_id} failed after the paid submit: "
+                             f"{exc}")
+                return await fail_after_paid(svc, job_id, exc, output=saved, progress=0.0)
             job_error = classify_exception(exc)
             retry_state.record_failure(job_error.code.value, str(job_error))
             can_retry = retry_state.can_retry()

@@ -1,9 +1,9 @@
 """CD-101 (2026-12-07, review S1R-M-3): a failed write after the paid calls never runs the provider again.
 
 On the base, direction analysis ran its paid Gemini calls, the credit bookings, the clip writes and the COMPLETED write
-inside one ``for attempt in range(3)`` loop whose ``except`` classified every error (``classify_exception`` defaults to a
-retryable ``provider_error``) and started the attempt again: a failed store write after the paid calls called Gemini
-again and rewrote every clip. The three style converters (pixAI, Krea, ModelsLab) had the same shape in their
+inside one ``for attempt in range(3)`` loop whose ``except`` classified every error (``classify_exception`` defaults
+to a retryable ``provider_error``) and started the attempt again: a failed store write after the paid calls called
+Gemini again and rewrote every clip. The three style converters (pixAI, Krea, ModelsLab) had the same shape in their
 ``while True`` retry loops, and Story Adaptation's ``_generate_adaptation`` loop re-ran its paid call when the credit
 booking after it failed.
 
@@ -51,12 +51,6 @@ class Down(Exception):
     """The store (or S3) is unavailable. ``classify_exception`` reads it as a retryable provider_error."""
 
 
-# The behaviour CD-101 adds: strict xfail on the base d15dab601 (cd101-2026-12-07/logs/01-xfail-first.log). On the base
-# these fail by an assertion, a missing helper (AttributeError) or the store error escaping (Down).
-CD101 = pytest.mark.xfail(strict=True, raises=(AssertionError, AttributeError, Down),
-                          reason="CD-101: not built on d15dab601 (logs/01-xfail-first.log)")
-
-
 CLOCK_FIELDS = {"completed_at", "generated_at"}  # wall-clock stamps, left out of the recording
 
 
@@ -68,16 +62,17 @@ def _masked(value):
     return value
 
 
-def _plain(value):
+def _plain(value, short: bool = True):
+    """JSON-able; with ``short`` (the recording), a long text is kept as its hash and length."""
     if isinstance(value, Enum):
         return value.value
     if isinstance(value, dict):
-        return {str(k): _plain(v) for k, v in value.items()}
+        return {str(k): _plain(v, short) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
-        return [_plain(v) for v in value]
+        return [_plain(v, short) for v in value]
     if isinstance(value, bytes):
         return f"<{len(value)} bytes>"
-    if isinstance(value, str) and len(value) > 160:
+    if short and isinstance(value, str) and len(value) > 160:
         return f"<sha256:{hashlib.sha256(value.encode()).hexdigest()[:16]} len={len(value)}>"
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
@@ -137,7 +132,7 @@ class FakeQueue:
         self.job = job
 
     def _apply(self, fields: dict) -> None:
-        self.w.job_doc.update({k: _plain(v) for k, v in fields.items() if v is not None})
+        self.w.job_doc.update({k: _plain(v, short=False) for k, v in fields.items() if v is not None})
 
     async def _write(self, name, args, kwargs, fields):
         self.w.hit(_key(name, args, kwargs), name, args, kwargs)
@@ -339,7 +334,6 @@ async def test_da_success_path_is_the_bases(monkeypatch, n_clips, name):
     _golden(name, world.recording())
 
 
-@CD101
 @pytest.mark.asyncio
 async def test_da_completed_write_failing_twice_lands_on_the_third_try_without_a_new_provider_call(monkeypatch):
     world = World()
@@ -352,7 +346,6 @@ async def test_da_completed_write_failing_twice_lands_on_the_third_try_without_a
     assert world.job_doc["status"] == "completed" and world.dlq == []
 
 
-@CD101
 @pytest.mark.asyncio
 async def test_da_completed_write_always_failing_fails_the_job_with_the_clips_it_saved(monkeypatch, caplog):
     world = World()
@@ -378,7 +371,6 @@ async def test_da_completed_write_always_failing_fails_the_job_with_the_clips_it
                      '"clips_written": ["0-0", "0-1", "1-0"], "part_index": null, "project_id": "p1"}']
 
 
-@CD101
 @pytest.mark.asyncio
 async def test_da_failed_status_and_dlq_writes_are_retried_through_an_outage(monkeypatch):
     world = World()
@@ -391,7 +383,6 @@ async def test_da_failed_status_and_dlq_writes_are_retried_through_an_outage(mon
     assert world.provider == 2 and result["moved_to_dlq"] is True
 
 
-@CD101
 @pytest.mark.asyncio
 async def test_da_nothing_lands_and_the_handler_still_returns_without_a_new_provider_call(monkeypatch):
     world = World()
@@ -401,7 +392,6 @@ async def test_da_nothing_lands_and_the_handler_still_returns_without_a_new_prov
     assert world.provider == 2 and world.sleeps == [] and world.tries("fail_job") == 0
 
 
-@CD101
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failing", [[True], [False, True], [True, True]], ids=["story", "video", "both"])
 async def test_da_a_failed_credit_booking_is_logged_and_the_job_completes(monkeypatch, caplog, failing):
@@ -414,7 +404,6 @@ async def test_da_a_failed_credit_booking_is_logged_and_the_job_completes(monkey
     assert sum("Failed to record credit for job job-1" in r.getMessage() for r in caplog.records) == sum(failing)
 
 
-@CD101
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failing_get,n_clips,providers", [(3, 3, 1), (4, 3, 1), (5, 13, 2)],
                          ids=["after-story", "before-video-batch-1", "before-video-batch-2"])
@@ -434,7 +423,6 @@ async def test_da_a_failed_cancellation_read_after_a_paid_call_is_not_retried(mo
                       "error_message": PAID_MESSAGE, "failed_status_written": True}
 
 
-@CD101
 @pytest.mark.asyncio
 async def test_da_a_failed_cancel_write_after_a_paid_call_is_not_retried(monkeypatch):
     world = World()
@@ -456,7 +444,6 @@ async def test_da_a_requested_cancel_still_cancels(monkeypatch, cancel_on_get, p
     assert world.provider == providers and world.job_doc["status"] == "cancelled"
 
 
-@CD101
 @pytest.mark.asyncio
 async def test_da_an_error_after_the_first_clip_write_is_not_retried_and_names_the_saved_clip(monkeypatch):
     world = World()
@@ -480,7 +467,6 @@ async def test_da_an_error_after_the_first_clip_write_is_not_retried_and_names_t
     assert result["status"] == "failed"
 
 
-@CD101
 @pytest.mark.asyncio
 async def test_da_an_error_before_the_first_clip_write_is_not_retried_either(monkeypatch):
     world = World()
@@ -495,7 +481,6 @@ async def test_da_an_error_before_the_first_clip_write_is_not_retried_either(mon
                                              "clips_updated": 0, "clips_written": []}
 
 
-@CD101
 @pytest.mark.asyncio
 async def test_da_with_no_clip_answer_a_failed_completed_write_is_not_retried(monkeypatch):
     world = World()
@@ -520,7 +505,6 @@ async def test_da_a_failed_clip_write_is_still_caught_per_clip(monkeypatch):
     assert world.provider == 2 and sorted(storyboard.written) == ["0-0", "1-0"]
 
 
-@CD101
 @pytest.mark.asyncio
 async def test_da_completed_in_memory_only_after_the_write_lands(monkeypatch):
     world = World()
@@ -706,7 +690,6 @@ AFTER_SUBMIT = {
 }
 
 
-@CD101
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case", list(AFTER_SUBMIT))
 @pytest.mark.parametrize("which", list(CONVERTERS))
@@ -727,7 +710,6 @@ async def test_converter_a_failed_store_step_after_the_submit_is_not_retried(mon
                       "error_message": PAID_MESSAGE, "failed_status_written": True}
 
 
-@CD101
 @pytest.mark.asyncio
 @pytest.mark.parametrize("which", list(CONVERTERS))
 async def test_converter_completed_write_always_failing_keeps_the_image_address(monkeypatch, which, caplog):
@@ -745,7 +727,6 @@ async def test_converter_completed_write_always_failing_keeps_the_image_address(
     assert any(r.getMessage().startswith("S1_SAVED_OUTPUT job=job-1 output=") for r in caplog.records)
 
 
-@CD101
 @pytest.mark.asyncio
 @pytest.mark.parametrize("which", list(CONVERTERS))
 async def test_converter_completed_write_failing_twice_lands_on_the_third_try(monkeypatch, which):
@@ -757,7 +738,6 @@ async def test_converter_completed_write_failing_twice_lands_on_the_third_try(mo
     assert world.guard_sleeps == [0.5, 1.5] and world.sleeps == []
 
 
-@CD101
 @pytest.mark.asyncio
 async def test_modelslab_a_failed_credit_booking_is_logged_and_the_job_completes(monkeypatch, caplog):
     world = World()
@@ -804,7 +784,6 @@ async def test_converter_a_failed_store_step_before_the_submit_is_retried_as_bef
 # --- story adaptation: the credit booking after the paid call ------------------------------------------------------
 
 
-@CD101
 @pytest.mark.asyncio
 async def test_adaptation_book_text_credit_never_raises_and_books_as_before(monkeypatch, caplog):
     world = World()
@@ -821,7 +800,6 @@ async def test_adaptation_book_text_credit_never_raises_and_books_as_before(monk
     assert any("Failed to record credit for job job-1" in r.getMessage() for r in caplog.records)
 
 
-@CD101
 @pytest.mark.asyncio
 async def test_adaptation_a_failed_booking_of_a_discarded_runaway_attempt_does_not_stop_the_guard(monkeypatch):
     loop = "Okay. The prop note is complete. I'm satisfied. Done. Final. Yes. " * 400
@@ -845,7 +823,6 @@ async def test_adaptation_a_failed_booking_of_a_discarded_runaway_attempt_does_n
     assert world.calls[-1][2]["provider_id"] == "gemini_text"
 
 
-@CD101
 def test_adaptation_every_booking_in_the_main_call_and_the_guard_goes_through_the_fail_open_booker():
     import inspect
 
@@ -877,7 +854,6 @@ def _generating() -> JobStateMachine:
     return machine
 
 
-@CD101
 @pytest.mark.asyncio
 async def test_fail_after_paid_fails_the_job_with_its_saved_output(monkeypatch, caplog):
     sleeps: list = []
@@ -894,7 +870,8 @@ async def test_fail_after_paid_fails_the_job_with_its_saved_output(monkeypatch, 
     job_id, status, fields = store.writes[-1]
     assert (job_id, status) == ("job-1", JobStatus.FAILED)
     assert fields == {"error_code": "provider_error", "error_message": guard.PAID_MESSAGE,
-                      "error_detail": "a step after the paid call failed (Down: store down); saved output: clips: 1 item(s)",
+                      "error_detail": ("a step after the paid call failed (Down: store down); "
+                                       "saved output: clips: 1 item(s)"),
                       "error_retryable": False, "saved_output": {"clips": ["0-0"]}, "progress": 0.0}
     assert result == {"job_id": "job-1", "status": "failed", "error_code": "provider_error",
                       "error_message": guard.PAID_MESSAGE, "failed_status_written": True}
@@ -903,7 +880,6 @@ async def test_fail_after_paid_fails_the_job_with_its_saved_output(monkeypatch, 
     assert any(line.startswith("[job-1] failed after the paid call, not retried: provider_error") for line in lines)
 
 
-@CD101
 @pytest.mark.asyncio
 async def test_fail_after_paid_without_output_or_machine_and_a_store_that_never_lands(monkeypatch, caplog):
     async def fake_sleep(delay):
@@ -921,7 +897,6 @@ async def test_fail_after_paid_without_output_or_machine_and_a_store_that_never_
     assert not any("S1_SAVED_OUTPUT" in r.getMessage() for r in caplog.records)
 
 
-@CD101
 @pytest.mark.asyncio
 async def test_fail_after_paid_with_a_saved_output_error_uses_its_code_message_detail_and_output(monkeypatch):
     async def fake_sleep(delay):
@@ -938,7 +913,6 @@ async def test_fail_after_paid_with_a_saved_output_error_uses_its_code_message_d
     assert result["error_code"] == JOB_WRITE_FAILED and result["error_message"] == JOB_MESSAGE
 
 
-@CD101
 @pytest.mark.asyncio
 async def test_fail_after_paid_leaves_a_terminal_machine_as_it_is(monkeypatch):
     async def fake_sleep(delay):

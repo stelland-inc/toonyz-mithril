@@ -25,6 +25,10 @@ The rules, used by every ``JobStateMachine`` handler that has a retry/DLQ ``_han
      writes the record as on success so the page shows the result; only if that cannot land, the record's failed form
      with the saved address. No retry is queued: a retry runs the whole handler again, provider call included.
    - Any other error: ``None``; ``_handle_error`` goes on as before.
+4. ``fail_after_paid`` (CD-101): for a handler whose own retry loop wraps the paid call, any failure after the paid
+   output exists (other than the provider's own steps) ends the loop here: the saved output is logged
+   (``S1_SAVED_OUTPUT``), the job is FAILED, not retryable, with the saved output, the FAILED write retried; it never
+   raises and never queues a retry. An ``OutputSavedWriteFailed`` keeps its code, message, detail and output.
 
 The words a page shows (``error_message``, ``post_completion_error_message``, a record's ``error``) are plain; the
 addresses and the exception are in ``error_detail`` / ``post_completion_error_detail`` and ``saved_output`` (S1R-L-3).
@@ -40,7 +44,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from app.core.errors import ErrorCode, VideoJobError
+from app.core.errors import ErrorCode, VideoJobError, classify_exception
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
@@ -61,6 +65,7 @@ JOB_MESSAGE = "The result was made and saved, but its status could not be update
 RECORD_MESSAGE = ("The result was made and saved, but this item could not be updated to show it. "
                   "It has not been made again.")
 LATE_MESSAGE = "The result was saved, but a step after it did not finish. The result is kept."
+PAID_MESSAGE = "The result was made, but a step after it did not finish. It has not been made again."
 
 Write = Callable[[], Awaitable[Any]]
 
@@ -257,3 +262,41 @@ async def _fail_with_saved_output(
             )
     return {"job_id": job.id, "status": "failed", "error_code": code, "error_message": error.message,
             "moved_to_dlq": moved, "record_restored": restored}
+
+
+async def fail_after_paid(
+    job_queue_service: Any,
+    job_id: str,
+    error: BaseException,
+    *,
+    output: dict[str, Any] | None = None,
+    state_machine: JobStateMachine | None = None,
+    **fields: Any,
+) -> dict:
+    """CD-101: a failure after the paid call, in a handler whose own loop would run the provider again. Never raises.
+
+    The job is FAILED, not retryable, with ``saved_output`` when there is one; the FAILED write gets the bounded retry.
+    ``fields`` are written with it (a handler's own ``progress=0.0``). No retry is queued and no DLQ entry is written.
+    """
+    if isinstance(error, OutputSavedWriteFailed):
+        code, message, detail, output = error.code.value, error.message, error.detail, error.output
+    else:
+        code = (error if isinstance(error, VideoJobError) else classify_exception(error)).code.value
+        message = PAID_MESSAGE
+        detail = (f"a step after the paid call failed ({type(error).__name__}: {error}); "
+                  f"saved output: {_describe(output or {})}")
+    if output:
+        _log_saved_output(job_id, output)
+    logger.error("[%s] failed after the paid call, not retried: %s - %s", job_id, code, detail)
+    if state_machine is not None and state_machine.can_transition_to(JobStatus.FAILED):
+        state_machine.transition_to(JobStatus.FAILED)
+    saved = {"saved_output": output} if output else {}
+    landed = await _try_write(
+        lambda: job_queue_service.update_job_status(
+            job_id, JobStatus.FAILED, error_code=code, error_message=message, error_detail=detail,
+            error_retryable=False, **saved, **fields,
+        ),
+        job_id=job_id, what="the job's failed status",
+    )
+    return {"job_id": job_id, "status": "failed", "error_code": code, "error_message": message,
+            "failed_status_written": landed}
