@@ -313,9 +313,14 @@ async def _run_da(monkeypatch, world: World, n_clips: int = 3, **job_fields):
     monkeypatch.setattr(da, "get_credits_service", lambda: credits)
     monkeypatch.setattr(da, "get_text_cost_from_usage", lambda model, usage: 0.01)
     monkeypatch.setattr(da, "record_prompt_call", record_prompt_call)
+    monkeypatch.setattr(da, "query_direction_examples", _no_rag)  # skip_rag=True: the example store is never read
     _sleeps(monkeypatch, world)
     result = await da.process_direction_analysis("job-1", "KEY")
     return result, storyboard
+
+
+def _no_rag(*args, **kwargs):
+    raise AssertionError("the example store was queried although the job skips RAG")
 
 
 def _da_clip_writes(world: World) -> int:
@@ -755,7 +760,7 @@ async def test_modelslab_a_failed_credit_booking_is_logged_and_the_job_completes
         result = await _run_converter(monkeypatch, world, "modelslab")
     assert result["status"] == "completed" and _submits(world) == 1 and world.sleeps == []
     (record,) = [r for r in caplog.records if "Failed to record credit for job job-1" in r.getMessage()]
-    assert record.exc_info is not None
+    assert record.exc_info and record.exc_info[0] is Down
 
 
 # Pinned as on the base: a provider failure (before or after the submit) is retried.
@@ -808,7 +813,7 @@ async def test_adaptation_book_text_credit_never_raises_and_books_as_before(monk
     with caplog.at_level(logging.WARNING, logger=adaptation.__name__):
         assert await adaptation._book_text_credit(job, "job-1", "gemini", "m", "usage") is None
     (record,) = [r for r in caplog.records if "Failed to record credit for job job-1" in r.getMessage()]
-    assert record.exc_info is not None
+    assert record.exc_info and record.exc_info[0] is Down
 
 
 @pytest.mark.asyncio
