@@ -570,3 +570,48 @@ python -m scripts.rc3_eval.trial check [--fix]        # run before each PR that 
   needs `override_reason`. `check` refuses an unsigned decision, an unexplained override and thresholds changed after the
   trial started; `check --fix` sets the rule of a signed `drop` to `withdrawn` with the trial ID as `withdrawn_reason`.
 - `rule_02` trials run on the sandbox switch and arrive in weeks 4-5 and 9.
+
+## The 02 optimizer (#1079)
+
+An offline search over new versions of 02's `LEARNED_RULES` block. It proposes, tests and ranks; it never ships
+anything. Spec: `intent/1079-rc3-prompt-changes-are-proposed-by-hand/`.
+
+```bash
+cd mithril-backend
+python -m scripts.rc3_optimizer run --budget-usd 40 --reflector-model <gemini model> [--generations 5] [--seed N] \
+    [--exploratory] [--run-cost-usd X] [--profile NAME | --switches-from RUN_DIR] [--case ID ...]
+python -m scripts.rc3_optimizer report O001 [--out PATH]
+python -m scripts.rc3_optimizer promote O001
+```
+
+- **Before a run:** #1075's objective and `noise.json`, `split.yaml` and a current `.rc3_eval/heldout_names.json`
+  (`heldout.py names`), and a passed parity check (`eval/data/rc3/study/parity.json`). Without parity the run is refused
+  unless `--exploratory`: train only, logged, never promoted. All model calls use `RC3_EVAL_GEMINI_API_KEY`.
+- **What it does:** the seed (the deployed block) runs on all train cases × 3. Each generation draws 10 train cases
+  (seeded, balanced by genre), asks the reflector for 10 edits on parents from the noise-aware front (every third
+  generation one is a merge), drops any that fail the guards (size, names, eval words, contradiction with 02), runs
+  the rest on the batch × 1, and the 2 that gained most over their parent on all train × 3. Every third generation one
+  of those 2 slots goes to a random batch failure, to measure the batch filter.
+- **Stops:** at `--generations`, before a step the budget can't cover (estimated from `--run-cost-usd`, else the newest
+  local results' mean, then the run's own), or when a fixed input (cases, objective, noise, models, templates,
+  switches) changed.
+- **The log:** `eval/experiments/O<NNN>.yaml`, rewritten after every generation, so a stopped or killed run keeps what
+  finished. Every candidate with its parents, edit, block, hypothesis, guard result, batch and full scores (per-case
+  means) and front membership; the budget; the best candidate and the winner (best only if it beats the seed beyond
+  noise). Text that holds a case name is withheld. Reflector prompts and run records (train text) stay in
+  `mithril-backend/.rc3_eval/optimizer/O<NNN>/`. Commit the O-file.
+- **`report`:** the winner's block as a diff against the seed and its lineage, train scores per case with the noise
+  margin, the front by generation, guard rejections by reason, the batch filter's miss rate, cost and time.
+- **`promote`:** prints the five promotion steps with what's done, and writes draft `rules.yaml` entries for each new or
+  reworded line to `.rc3_eval/optimizer/O<NNN>/rules.draft.yaml` (`source: optimizer`, a proposed category, the
+  hypothesis as `reasoning`, failure counts as evidence, `trials: [O<NNN>]`), plus the `rc3_candidates.py` entry to
+  paste. It runs no held-out and registers nothing. The steps, each by a person:
+  1. Register the winner as a #1077 candidate (provisional `O<NNN>-<n>` line IDs are allowed there) and deploy it to
+     sandbox; one held-out run, `run.py --held-out --use promotion --candidate … --reason "O<NNN>"` (2 points). Record
+     the result under `promotion.held_out` in the O-file.
+  2. A blind PD check through #1075's pairs page: at least 75% on at least 20 decisive pairs (`promotion.pd_check`).
+  3. The quality owner and the package authors review each draft rule; accepted ones go into `rules.yaml`. An edited
+     line goes back to step 1.
+  4. Ship through #1077: lines into `LEARNED_RULES`, version bump, relock, new baseline. Set `decision: keep` and
+     `decided_by` in the O-file; `trial check` accepts a shipped line whose rule lists a kept O-file.
+  5. Watch #1077's monthly rates.

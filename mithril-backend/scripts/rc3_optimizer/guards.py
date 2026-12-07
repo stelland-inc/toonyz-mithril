@@ -68,13 +68,17 @@ class GuardResult:
 
 
 def size_problems(lines: list[Line]) -> list[str]:
-    """#1077's block limits (15 lines, 2,000 characters rendered) and a non-empty ID and text on every line."""
+    """#1077's block limits (15 lines, 2,000 characters rendered), a non-empty ID and text on every line, and no ID or
+    text twice (a line added again only spends the block's room)."""
     from app.prompts.rc3_learned_rules import block_problems
 
     problems = list(block_problems(lines))
     ids = [lid for lid, _ in lines]
     if len(set(ids)) != len(ids):
         problems.append("two lines share an ID")
+    texts = [" ".join(text.split()).casefold() for _, text in lines]
+    if len(set(texts)) != len(texts):
+        problems.append("two lines share a text")
     return problems
 
 

@@ -1,5 +1,6 @@
 """#1079: the optimizer's templates, candidates and store, guards, train names, reflection input and calls (week 8),
-and the loop: the front, one generation in stages, the budget and the fixed inputs (week 11, plan steps 8-10).
+the loop: the front, one generation in stages, the budget and the fixed inputs (week 11, plan steps 8-10), and the
+experiment file, the run command's checks, the report and promotion (plan steps 11-13).
 
 Everything here runs on fakes (a fake model and a fake ``run_local``), with no model or sandbox.
 """
@@ -780,3 +781,314 @@ def test_a_batch_candidate_with_no_score_is_never_the_sampled_failure(tmp_path):
     _run_async(loop.generation(1, state))
     entry = _run_async(loop.generation(3, state))
     assert len(entry["batch_runs"]) == 10 and entry["sampled"] is None and entry["full_runs"] == []
+
+
+# --- week 11, L1, L4, S11: the experiment file and the run command (plan step 11) -------------------------------------
+
+from scripts.rc3_optimizer import __main__ as cli  # noqa: E402
+from scripts.rc3_optimizer import experiment, promote  # noqa: E402
+
+
+def _writer(tmp_path, exploratory=False):
+    return experiment.Writer("001", {"generations": 2, "seed": 11}, exploratory, directory=tmp_path / "experiments")
+
+
+def _two_generations(tmp_path, exploratory=False):
+    state = _state(tmp_path)
+    writer = _writer(tmp_path, exploratory)
+    snapshots = []
+
+    def after(s):
+        snapshots.append(experiment.load(writer(s)))
+
+    _run_async(loop.run(state, 2, SEED_LINES, after_generation=after))
+    return state, writer, snapshots
+
+
+def test_a_two_generation_run_writes_a_valid_o_file_after_each_generation(tmp_path):
+    state, writer, snapshots = _two_generations(tmp_path)
+    assert writer.path == tmp_path / "experiments" / "O001.yaml"
+    assert [len(s.generations) for s in snapshots] == [1, 2, 2]
+    assert [s.status for s in snapshots] == ["running", "running", "stopped"]
+    final = experiment.load(writer.path)
+    assert final.stop == "generations" and final.seed == "O001-c0" and len(final.candidates) == 21
+    assert final.budget["runs"] == len(state.runner.calls) and final.budget["runs"] > 0 or final.budget["spent_usd"] > 0
+    by_id = {c["id"]: c for c in final.candidates}
+    full = [c for c in final.candidates if c["full"]]
+    assert all(c["lines"] and c["hypothesis"] and "per_case" in c["full"] for c in full)
+    assert all(isinstance(v, float) for v in full[0]["full"]["per_case"].values())  # means, not raw values
+    assert final.winner and final.winner.beyond_noise and final.winner.vs_seed > final.winner.noise_margin
+    assert by_id[final.winner.id]["full"]["objective"] == pytest.approx(final.winner.objective)
+    assert all("elapsed_s" in g for g in final.generations)
+
+
+def test_a_run_killed_after_the_first_generation_keeps_its_log(tmp_path):
+    class Killed(FakeRunner):
+        async def __call__(self, cases, candidate, repeats, usd):
+            if candidate.generation == 2:
+                raise KeyboardInterrupt
+            return await super().__call__(cases, candidate, repeats, usd)
+
+    state = _state(tmp_path, runner=Killed())
+    writer = _writer(tmp_path)
+    with pytest.raises(KeyboardInterrupt):
+        _run_async(loop.run(state, 5, SEED_LINES, after_generation=writer))
+    kept = experiment.load(writer.path)
+    assert len(kept.generations) == 1 and kept.status == "running"
+    state.stop = "interrupted: KeyboardInterrupt"
+    assert experiment.load(writer(state, status="interrupted")).status == "interrupted"
+
+
+def test_the_o_file_withholds_any_text_that_names_a_case(tmp_path):
+    named = Candidate(
+        id="O001-c3", generation=1, parents=["O001-c0"], edit=Edit("add", text="나린 stays calm."),
+        lines=[("R001", CLEAN), ("O001-1", "나린 stays calm.")], hypothesis="도윤 needs more lines",
+        guard={"ok": False, "reason": "names", "detail": ["O001-1: 나린"]}, status="rejected",
+    )
+    record = experiment.candidate_record(named, {"나린", "도윤"})
+    assert record["lines"] is None and record["hypothesis"] is None
+    assert record["guard"]["detail"] == ["O001-1"] and record["withheld"] == ["lines", "hypothesis"]
+    assert "text" not in record["edit"] and "나린" not in json.dumps(record, ensure_ascii=False)
+
+
+def test_people_s_part_of_the_o_file_survives_a_rewrite(tmp_path):
+    state, writer, _ = _two_generations(tmp_path)
+    exp = experiment.load(writer.path)
+    exp.promotion.candidate = "opt_o001_c5"
+    experiment.save(exp, tmp_path / "experiments")
+    writer(state)
+    assert experiment.load(writer.path).promotion.candidate == "opt_o001_c5"
+
+
+def test_a_run_refuses_to_start_without_parity_unless_exploratory():
+    with pytest.raises(SystemExit, match="--exploratory"):
+        cli.check_start(None, exploratory=False)
+    with pytest.raises(SystemExit, match="not passed"):
+        cli.check_start({"passed": False, "date": "2027-03-01"}, exploratory=False)
+    cli.check_start(None, exploratory=True)
+    cli.check_start({"passed": True}, exploratory=False)
+
+
+def test_held_out_cases_are_left_out_and_held_out_names_are_required(tmp_path, monkeypatch):
+    from scripts.rc3_eval.split import parse_split
+
+    split = parse_split({"held_out_version": 2, "series": {
+        "narin": {"side": "train", "since": "2027-01-01"}, "dabi": {"side": "held_out", "since": "2027-01-01"},
+    }})
+    cases = [SimpleNamespace(case_id="narin_ep01", series="narin"), SimpleNamespace(case_id="dabi_ep01", series="dabi")]
+    assert [c.case_id for c in cli.train_cases(cases, split, say=lambda _m: None)] == ["narin_ep01"]
+    with pytest.raises(SystemExit, match="split.yaml"):
+        cli.heldout_names(None, exploratory=False)
+    assert cli.heldout_names(None, exploratory=True)[0] == set()
+    path = tmp_path / "heldout_names.json"
+    monkeypatch.setattr(guards, "HELDOUT_NAMES_PATH", path)
+    monkeypatch.setattr(guards.load_heldout_names, "__defaults__", (path,))
+    with pytest.raises(SystemExit, match="heldout names"):
+        cli.heldout_names(split, exploratory=True)
+    guards.write_heldout_names(2, ["다비"], path)
+    assert cli.heldout_names(split, exploratory=False) == ({"다비"}, {"version": 2, "count": 1})
+
+
+def test_run_ids_are_never_reused(tmp_path):
+    (tmp_path / "exp").mkdir()
+    (tmp_path / "exp" / "O002.yaml").write_text("{}")
+    (tmp_path / "runs" / "O004").mkdir(parents=True)
+    assert experiment.next_run(tmp_path / "exp", tmp_path / "runs") == "005"
+    assert experiment.next_run(tmp_path / "none", tmp_path / "none") == "001"
+    assert experiment.parse_id("O012") == experiment.parse_id("012") == "012"
+
+
+def test_the_measured_run_cost_comes_from_the_newest_local_results(tmp_path):
+    def write(name, mode, costs):
+        (tmp_path / name).mkdir()
+        runs = [{"cost_usd": c, "calls": 4} for c in costs] + [{"cost_usd": 0, "calls": 0}]
+        (tmp_path / name / "results.json").write_text(json.dumps({"inputs": {"mode": mode}, "runs": runs}))
+
+    assert cli.measured_run_cost(tmp_path / "missing") is None
+    write("20270101T000000Z-local", "local", [0.10, 0.20])
+    write("20270102T000000Z", "sandbox", [9.0])
+    assert cli.measured_run_cost(tmp_path) == pytest.approx(0.15)
+
+
+def test_storypack_names_from_each_evaluation_join_the_name_guard(tmp_path):
+    state = _state(tmp_path)
+    state.names = set()
+    _run_async(loop.start(state, SEED_LINES))
+    assert {"C_DOYUN", "도윤"} <= state.names
+
+
+# --- week 11, L5: the report (plan step 12) --------------------------------------------------------------------------
+
+
+def test_the_report_renders_from_the_o_file(tmp_path):
+    _, writer, _ = _two_generations(tmp_path)
+    exp = experiment.load(writer.path)
+    text = promote.report(exp)
+    assert f"{exp.winner.id}: objective" in text and "beyond noise on train" in text
+    assert "```diff" in text and "  [R001] " + CLEAN in text
+    assert any(line.startswith("+ [O001-") for line in text.splitlines())
+    assert "### Lineage" in text and "- O001-c0 (generation 0, seed)" in text
+    assert "| romance_0 |" in text and "## The front by generation" in text
+    assert "| 0.002 |" in text  # the per-case noise margin, from the noise row the O-file records
+    assert text.count("\n| 1 |") == 1 and text.count("\n| 2 |") == 1
+    assert "## Guard rejections" in text and "## The batch filter" in text
+    assert "Cost: $" in text
+
+
+def test_the_batch_filter_miss_rate_counts_sampled_failures_that_beat_their_parent():
+    def c(cid, parents, objective, sampled=False):
+        return {"id": cid, "parents": parents, "full": {"objective": objective, "sampled": sampled}}
+
+    exp = SimpleNamespace(candidates=[
+        c("a", [], 0.5), c("b", ["a"], 0.6, True), c("d", ["a"], 0.4, True), c("e", ["a"], 0.9),
+    ])
+    assert promote.filter_misses(exp) == (1, 2)
+
+
+def test_the_report_says_when_nothing_beat_the_seed(tmp_path):
+    state = _state(tmp_path, ask=_reflector(texts=["Keep each scene's turn visible."]))
+    state.noise = loop.Noise(pooled_variance=1.0)  # every gain is within noise
+    writer = _writer(tmp_path)
+    _run_async(loop.run(state, 1, SEED_LINES, after_generation=writer))
+    exp = experiment.load(writer.path)
+    assert exp.winner is None and exp.best is not None
+    assert "None: no candidate beat the seed beyond noise. Best:" in promote.report(exp)
+    assert "Nothing to promote" in promote.promote(exp, [], [], [])[0]
+
+
+# --- week 11, L6, S12: promotion (plan step 13) ----------------------------------------------------------------------
+
+
+def test_promote_prints_the_checklist_and_writes_draft_rules_that_rules_py_accepts(tmp_path):
+    from app.prompts import rc3_candidates
+    from scripts.rc3_corrections import rules as rules_mod
+
+    state, writer, _ = _two_generations(tmp_path)
+    exp = experiment.load(writer.path)
+    rules = [{"id": "R001", "status": "accepted", "rule": CLEAN}]
+    text, path = promote.promote(exp, rules, [], [], run_dir=state.store.directory)
+    assert path == state.store.directory / "rules.draft.yaml"
+    for step in ("1. held-out on sandbox", "2. blind PD check", "3. each line reviewed", "4. shipped", "5. watched"):
+        assert f"[ ] {step}" in text
+    assert '--reason "O001"' in text and "Decision: none yet" in text
+
+    import yaml
+
+    drafts = yaml.safe_load(path.read_text(encoding="utf-8"))
+    winner_lines = {c["id"]: c for c in exp.candidates}[exp.winner.id]["lines"]
+    new = [text for lid, text in winner_lines if lid != "R001"]
+    assert [d["rule"] for d in drafts] == new and drafts[0]["id"] == "R002"
+    for i, d in enumerate(drafts):
+        # Unedited, a draft is refused only for its placeholder; once someone signs it, rules.py accepts it.
+        assert rules_mod.check_rule(d, f"draft[{i}]") == [
+            f"draft[{i}]: decided_by is still a placeholder (<quality owner>); name who decided"
+        ]
+        assert rules_mod.check_rule({**d, "decided_by": "quality owner"}, f"draft[{i}]") == []
+        assert d["source"] == "optimizer" and d["trials"] == ["O001"] and d["line_id"].startswith("O001-")
+        assert d["reasoning"].startswith("hypothesis ") and d["evidence"]["report"] == "O001"
+    # The seed's batch failures (_scores): one of each kind per run; ties go to the first kind, answers.
+    first = drafts[0]
+    assert first["category"] == "cause_missing" and first["evidence"]["projects"] > 0
+    assert set(first["evidence"]["failures"]) == {"answers", "missed_moments", "locked_speaker_wrong",
+                                                  "endings_lost", "codes"}
+
+    entry = promote.candidate_entry(exp)
+    parsed = eval("{" + entry + "}", {"Candidate": rc3_candidates.Candidate})  # noqa: S307 - our own text
+    (name, candidate), = parsed.items()
+    assert name == "opt_" + exp.winner.id.lower().replace("-", "_") and candidate.lines == tuple(map(tuple, winner_lines))
+
+
+def test_the_checklist_reads_what_people_recorded(tmp_path):
+    state, writer, _ = _two_generations(tmp_path)
+    exp = experiment.load(writer.path)
+    winner_lines = [tuple(x) for x in {c["id"]: c for c in exp.candidates}[exp.winner.id]["lines"]]
+    uses = [{"date": "2027-04-02", "kind": "promotion", "points": 2, "reason": "O001 winner"},
+            {"kind": "promotion", "reason": "O0012"}]
+    steps = dict((s, (done, detail)) for s, done, detail in promote.checklist(exp, uses, [], []))
+    assert steps["1. held-out on sandbox"] == (False, "run on 2027-04-02 (2 points); result not recorded in "
+                                                      "promotion.held_out")
+    exp.promotion.held_out = {"passed": True, "vs_current": 0.02, "beyond_noise": True, "guardrails_ok": True}
+    exp.promotion.pd_check = {"pairs": 30, "decisive": 24, "agree": 18}
+    rules = [{"id": f"R00{i}", "status": "accepted", "source": "optimizer", "trials": ["O001"], "rule": text}
+             for i, (_, text) in enumerate(winner_lines, start=2)]
+    exp.promotion.watch = {"month": "2027-05"}
+    steps = promote.checklist(exp, uses, rules, winner_lines)
+    assert all(done for _, done, _ in steps), steps
+    exp.promotion.pd_check = {"pairs": 30, "decisive": 19, "agree": 19}
+    assert promote.pd_passed(exp.promotion.pd_check) is False  # too few decisive pairs
+
+
+def test_an_exploratory_run_is_never_promoted(tmp_path):
+    state, writer, _ = _two_generations(tmp_path, exploratory=True)
+    text, path = promote.promote(experiment.load(writer.path), [], [], [], run_dir=state.store.directory)
+    assert "never promoted" in text and path is None
+    assert not (state.store.directory / "rules.draft.yaml").exists()
+
+
+def test_rules_accept_an_optimizer_source_and_o_trials():
+    from scripts.rc3_corrections import rules as rules_mod
+
+    rule = {"id": "R009", "status": "accepted", "category": "other", "rule": "x", "exceptions": "",
+            "evidence": {"projects": 1, "pds": 0, "corrections": 0, "report": "O001"}, "decided_by": "owner",
+            "decided_at": "2027-04-10", "check": "none", "source": "optimizer", "trials": ["O001"]}
+    assert rules_mod.check_rule(rule, "r") == []
+    assert rules_mod.check_rule({**rule, "source": "manual", "trials": ["E004", "O001"]}, "r") == []
+    assert any("source must be" in p for p in rules_mod.check_rule({**rule, "source": "bot"}, "r"))
+    assert any("names its optimizer run" in p for p in rules_mod.check_rule({**rule, "trials": ["E004"]}, "r"))
+    assert any("trial IDs" in p for p in rules_mod.check_rule({**rule, "trials": ["X001"]}, "r"))
+
+
+def test_a_shipped_line_may_be_kept_by_a_signed_optimizer_run(tmp_path):
+    from scripts.rc3_eval import trial as trial_mod
+
+    rules = {"R005": {"status": "accepted", "trials": ["O001"]}}
+    line = [("R005", "Let romance scenes breathe.")]
+    assert trial_mod.shipped_line_problems([], rules, learned=line, review=[], optimizer_kept={"O001"}) == []
+    assert trial_mod.shipped_line_problems([], rules, learned=line, review=[], optimizer_kept=set()) == [
+        "LEARNED_RULES: R005 has no rule_02 trial with a signed keep"
+    ]
+
+    def write(name, **data):
+        (tmp_path / f"{name}.yaml").write_text(json.dumps(data))
+
+    write("O001", decision="keep", decided_by="owner", exploratory=False)
+    write("O002", decision="keep", decided_by="", exploratory=False)
+    write("O003", decision="keep", decided_by="owner", exploratory=True)
+    write("O004", decision=None)
+    problems, kept = trial_mod.optimizer_keeps(tmp_path)
+    assert kept == {"O001"}
+    assert problems == ["O002.yaml: decision keep has no decided_by",
+                        "O003.yaml: an exploratory run is never promoted (S14), so it can't be kept"]
+
+
+def test_a_block_with_the_same_text_twice_is_refused_by_size():
+    lines = [("R001", CLEAN), ("O001-1", "  " + CLEAN.upper() + " ")]
+    assert "two lines share a text" in guards.size_problems(lines)
+    assert guards.size_problems([("R001", CLEAN), ("O001-1", "Let romance scenes breathe.")]) == []
+
+
+def _remove_only(learned_has_removed: bool):
+    from datetime import UTC, datetime
+
+    seed = {"id": "O001-c0", "generation": 0, "parents": [], "status": "full", "edit": None,
+            "lines": [["R001", CLEAN], ["R002", "Let romance scenes breathe."]], "hypothesis": "", "guard": None,
+            "batch": None, "full": {"objective": 0.5}, "on_front": False}
+    winner = {**seed, "id": "O001-c1", "generation": 1, "parents": ["O001-c0"],
+              "edit": {"kind": "remove", "line_id": "R002"}, "lines": [["R001", CLEAN]], "hypothesis": "drop R002",
+              "full": {"objective": 0.6}}
+    now = datetime.now(UTC)
+    exp = experiment.Experiment(
+        id="O001", exploratory=False, status="stopped", started_at=now, updated_at=now, time_s=1.0, settings={},
+        inputs={}, budget={}, generations=[], candidates=[seed, winner], seed="O001-c0",
+        winner=experiment.Winner(id="O001-c1", objective=0.6, vs_seed=0.1, noise_margin=0.01, beyond_noise=True),
+    )
+    learned = [("R001", CLEAN)] + ([("R002", "Let romance scenes breathe.")] if learned_has_removed else [])
+    return {step: (done, detail) for step, done, detail in promote.checklist(exp, [], [], learned)}
+
+
+def test_a_winner_that_only_removes_a_line_has_nothing_to_review_and_ships_once_the_line_is_gone():
+    before = _remove_only(learned_has_removed=True)
+    assert before["3. each line reviewed as a rule"] == (True, "no new or reworded lines: nothing to review")
+    done, detail = before["4. shipped through #1077"]
+    assert not done and "removed line(s) still shipped: R002" in detail
+    assert _remove_only(learned_has_removed=False)["4. shipped through #1077"][0] is True

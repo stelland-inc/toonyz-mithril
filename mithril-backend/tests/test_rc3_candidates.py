@@ -120,11 +120,17 @@ def test_shipped_lines_are_within_the_limit_and_tied_to_accepted_rules(lines):
 
 
 def test_every_candidate_line_is_within_the_limit_and_tied_to_an_accepted_rule():
+    import re
+
     rules = _rules_by_id()
     for candidate in rc3_candidates.CANDIDATES.values():
         lines = candidate.lines or ()
         assert rc3_learned_rules.block_problems(lines) == []
         for rule_id, _ in lines:
+            # #1079 S12: an optimizer winner is registered for its held-out run before its new lines are reviewed as
+            # rules, so its lines may carry the run's provisional IDs (O<run>-<n>). Shipped lines may not (above).
+            if re.fullmatch(r"O\d{3,}-\d+", rule_id):
+                continue
             assert rules.get(rule_id, {}).get("status") == "accepted"
 
 

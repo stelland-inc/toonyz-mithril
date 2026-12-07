@@ -393,6 +393,8 @@ async def evaluate(state: State, candidate: Candidate, cases: list[Any], repeats
     state.ledger.add_runs(results)
     runs = results.get("runs") or []
     save_runs(state.store, candidate.id, stage, runs)
+    # G2: StoryPack names (variants the glossary doesn't spell) guard every later proposal.
+    state.names |= guards.train_names([], runs)
     per_case = per_case_values(runs, state.objective)
     complete = not results.get("not_started")
     scores = {
