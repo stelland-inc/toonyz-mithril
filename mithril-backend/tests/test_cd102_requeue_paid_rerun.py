@@ -69,16 +69,6 @@ GOLDEN = Path(__file__).parent / "golden" / "cd102_success_calls.json"
 RECORD = os.environ.get("CD102_RECORD_GOLDEN") == "1"
 PAID_MESSAGE = "The result was made, but a step after it did not finish. It has not been made again."
 
-# The behaviour CD-102 adds: strict xfail on the base 45c5887a4 (cd102-2026-12-07/logs/01-xfail-first.log).
-CD102 = pytest.mark.xfail(strict=True, raises=(AssertionError, AttributeError, KeyError, TypeError, Down),
-                          reason="CD-102: not built on 45c5887a4 (logs/01-xfail-first.log)")
-BUILT: set[str] = {"guard", "bg", "image", "panel", "panel_colorizer", "storyboard_editor", "prop", "video", "video_inpaint", "panel_splitter", "bubble_detect", "reframe"}  # the parts whose CD-102 fix is in; each fix commit adds its own
-
-
-def _xfail_unless(part: str):
-    return (lambda test: test) if part in BUILT else CD102
-
-
 # --- the fake world: the S-1 store, plus failures that start at a given call, and a counted provider -------------
 
 
@@ -694,8 +684,9 @@ def _case_id(case) -> str:
     return f"{case[0]}/{case[1]}"
 
 
-async def _probe_start(mp, make_world, case) -> int:
-    """Which call of ``key`` (1-based) is the ``nth`` one after the first paid call, on a successful run."""
+async def _probe(mp, make_world, case) -> tuple[int, int]:
+    """On a successful run: which call of ``key`` (1-based) is the ``nth`` one after the first paid call, and how many
+    paid calls the run makes (a batch makes one per chunk)."""
     name, _step, key, nth = case[:4]
     probe = make_world()
     if len(case) > 5:
@@ -703,7 +694,11 @@ async def _probe_start(mp, make_world, case) -> int:
     assert (await _run(mp, probe, name))["status"] == "completed"
     paid = next(i for i, call in enumerate(probe.calls) if call[0] == "provider")
     before = sum(1 for call in probe.calls[:paid] if _key(call[0], call[1], call[2]) == key)
-    return before + nth
+    return before + nth, probe.provider
+
+
+async def _probe_start(mp, make_world, case) -> int:
+    return (await _probe(mp, make_world, case))[0]
 
 
 def _assert_failed_with_saved_output(w: W, result: dict, name: str, caplog) -> dict:
@@ -723,15 +718,14 @@ def _assert_failed_with_saved_output(w: W, result: dict, name: str, caplog) -> d
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", [pytest.param(c, id=_case_id(c), marks=() if c[0] in BUILT else CD102)
-                                  for c in CASES])
+@pytest.mark.parametrize("case", CASES, ids=[_case_id(c) for c in CASES])
 async def test_a_step_after_the_paid_output_that_never_lands(monkeypatch, make_world, case, caplog):
     name, _step, key, _nth, outcome = case[:5]
-    start = await _probe_start(monkeypatch, make_world, case)
+    start, paid_calls = await _probe(monkeypatch, make_world, case)
     w = make_world()
     if len(case) > 5:
         case[5](monkeypatch, MODULES[name], w)
-    w.plan[key] = (start, -1)
+    w.plan[key] = (start, 1 if outcome == "read" else -1)  # a read fails once: the next read checks again
     caplog.set_level(logging.INFO)
     result = await _run(monkeypatch, w, name)
     if outcome == "fail":
@@ -741,12 +735,12 @@ async def test_a_step_after_the_paid_output_that_never_lands(monkeypatch, make_w
             assert w.tries(key) - (start - 1) == 3 and w.sleeps[:2] == [0.5, 1.5]
         return
     assert result["status"] == "completed", result
-    assert w.provider == 1
+    assert w.provider == paid_calls
     w.kiq.assert_not_awaited()
     assert w.job_doc["status"] == "completed" and w.dlq == []
     if outcome == "skip":
         assert w.tries(key) - (start - 1) >= 3 and w.sleeps[:2] == [0.5, 1.5]
-    elif outcome == "read":  # every read after the paid output failed, each once: nothing retried, nothing slept
+    elif outcome == "read":  # the read failed once: not retried, nothing slept
         assert w.tries(key) - (start - 1) >= 1 and w.sleeps == []
     else:  # a fail-open credit booking: tried once, never retried
         assert w.tries(key) - (start - 1) == 1 and w.sleeps == []
@@ -765,21 +759,19 @@ TWICE = [("bg", "upload", "upload_image:None", 1), ("video", "download", "downlo
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", [pytest.param(c, id=_case_id(c), marks=() if c[0] in BUILT else CD102)
-                                  for c in TWICE])
+@pytest.mark.parametrize("case", TWICE, ids=[_case_id(c) for c in TWICE])
 async def test_a_step_after_the_paid_output_that_fails_twice_lands_on_the_third_try(monkeypatch, make_world, case):
     name, _step, key, _nth = case
-    start = await _probe_start(monkeypatch, make_world, case)
+    start, paid_calls = await _probe(monkeypatch, make_world, case)
     w = make_world()
     w.plan[key] = (start, 2)
     result = await _run(monkeypatch, w, name)
     assert result["status"] == "completed", result
-    assert w.provider == 1 and w.sleeps == [0.5, 1.5] and w.dlq == []
+    assert w.provider == paid_calls and w.sleeps == [0.5, 1.5] and w.dlq == []
     w.kiq.assert_not_awaited()
     assert w.tries(key) - (start - 1) >= 3
 
 
-@_xfail_unless("bg")
 @pytest.mark.asyncio
 async def test_the_upload_that_never_lands_keeps_the_provider_reference(monkeypatch, make_world, caplog):
     """The bytes are lost; the saved output (and the log line) names the provider and the size."""
@@ -793,7 +785,6 @@ async def test_the_upload_that_never_lands_keeps_the_provider_reference(monkeypa
     assert "saved output: provider: gemini; image_bytes: %d" % len(_png()) in w.job_doc["error_detail"]
 
 
-@_xfail_unless("video")
 @pytest.mark.asyncio
 async def test_a_video_whose_download_never_lands_keeps_the_provider_job(monkeypatch, make_world):
     case = ("video", "download", "download_video:None", 1)
@@ -805,7 +796,6 @@ async def test_a_video_whose_download_never_lands_keeps_the_provider_job(monkeyp
                                                "status": "failed", "error": PAID_MESSAGE}
 
 
-@_xfail_unless("video_inpaint")
 @pytest.mark.asyncio
 async def test_an_inpaint_whose_upload_never_lands_keeps_the_provider_output(monkeypatch, make_world):
     case = ("video_inpaint", "upload", "upload_video:None", 1)
@@ -816,7 +806,6 @@ async def test_an_inpaint_whose_upload_never_lands_keeps_the_provider_output(mon
                                          "output_gcs_uri": "gs://out/v.mp4"}
 
 
-@_xfail_unless("prop")
 @pytest.mark.asyncio
 async def test_a_prop_whose_scorer_fails_keeps_the_saved_sheet(monkeypatch, make_world):
     case = ("prop", "style score", "score:None", 1)
@@ -828,7 +817,6 @@ async def test_a_prop_whose_scorer_fails_keeps_the_saved_sheet(monkeypatch, make
     assert saved["s3_file_name"] and w.records["update_prop_design_sheet"]["status"] == "failed"
 
 
-@_xfail_unless("prop")
 @pytest.mark.asyncio
 async def test_a_style_drift_after_the_last_retry_keeps_its_code_and_words(monkeypatch, make_world):
     """A non-retryable verdict after the paid output keeps its own code and message (the RC3 sheet page reads
@@ -846,7 +834,6 @@ async def test_a_style_drift_after_the_last_retry_keeps_its_code_and_words(monke
     assert w.records["update_prop_design_sheet"]["error"] == "Style drift after 2 retries: too dark"
 
 
-@_xfail_unless("id_converter_glossary")
 @pytest.mark.asyncio
 async def test_the_glossary_that_cannot_be_saved_is_in_the_saved_output(monkeypatch, make_world, caplog):
     case = ("id_converter_glossary", "glossary save", "update_glossary:None", 1)
@@ -858,7 +845,6 @@ async def test_the_glossary_that_cannot_be_saved_is_in_the_saved_output(monkeypa
     assert "S1_SAVED_OUTPUT job=job1" in caplog.text and "C_YURA" in caplog.text
 
 
-@_xfail_unless("id_converter_batch")
 @pytest.mark.asyncio
 async def test_a_batch_chunk_that_cannot_be_saved_names_the_chunk(monkeypatch, make_world):
     case = ("id_converter_batch", "chunk text upload", "upload_text_object:None", 1)
@@ -868,7 +854,6 @@ async def test_a_batch_chunk_that_cannot_be_saved_names_the_chunk(monkeypatch, m
     assert w.job_doc["saved_output"] == {"provider": "gemini", "unsaved_chunk": 0}
 
 
-@_xfail_unless("bg")
 @pytest.mark.asyncio
 async def test_a_total_outage_after_the_paid_output_never_raises_and_never_retries(monkeypatch, make_world, caplog):
     """Every store write after the paid output fails: the handler still returns, never calls the provider again, and
@@ -911,7 +896,6 @@ def _failing(times: int, seen: list):
     return write
 
 
-@_xfail_unless("guard")
 def test_the_marker_adds_to_the_output_and_is_cleared():
     machine = JobStateMachine("j", JobStatus.GENERATING)
     assert guard.paid_output(machine) is None
@@ -924,7 +908,6 @@ def test_the_marker_adds_to_the_output_and_is_cleared():
     guard.clear_paid_output(machine)  # clearing twice is harmless
 
 
-@_xfail_unless("guard")
 @pytest.mark.asyncio
 async def test_a_skippable_write_before_the_paid_output_is_called_once_and_raises(sleeps):
     seen: list = []
@@ -933,7 +916,6 @@ async def test_a_skippable_write_before_the_paid_output_is_called_once_and_raise
     assert seen == [1] and sleeps == []
 
 
-@_xfail_unless("guard")
 @pytest.mark.asyncio
 async def test_a_skippable_write_after_the_paid_output_is_retried_then_left_out(sleeps, caplog):
     machine = JobStateMachine("j")
@@ -950,7 +932,6 @@ async def test_a_skippable_write_after_the_paid_output_is_retried_then_left_out(
     assert seen == [1, 1] and sleeps == [0.5]
 
 
-@_xfail_unless("guard")
 @pytest.mark.asyncio
 async def test_a_cancellation_read_after_the_paid_output_that_fails_is_not_a_cancellation(caplog):
     class Cancelled(Exception):
@@ -977,7 +958,6 @@ async def test_a_cancellation_read_after_the_paid_output_that_fails_is_not_a_can
     assert seen == [1]
 
 
-@_xfail_unless("guard")
 @pytest.mark.asyncio
 async def test_an_upload_is_tried_three_times_then_its_failure_raised(sleeps, caplog):
     seen: list = []
@@ -1014,7 +994,6 @@ def _paid_machine() -> JobStateMachine:
 JOB = SimpleNamespace(id="j", max_retries=3, retry_count=1)
 
 
-@_xfail_unless("guard")
 @pytest.mark.asyncio
 async def test_settle_error_fails_a_run_with_a_paid_output_and_never_retries(sleeps, caplog):
     store, machine, written = _Store(), _paid_machine(), []
@@ -1039,7 +1018,6 @@ async def test_settle_error_fails_a_run_with_a_paid_output_and_never_retries(sle
     assert 'S1_SAVED_OUTPUT job=j output={"image_bytes": 3, "provider": "gemini"}' in caplog.text
 
 
-@_xfail_unless("guard")
 @pytest.mark.asyncio
 async def test_settle_error_keeps_a_verdicts_own_words(sleeps):
     store, written = _Store(), []
@@ -1054,7 +1032,6 @@ async def test_settle_error_keeps_a_verdicts_own_words(sleeps):
     assert written == [{"error": "Style drift after 2 retries: dark"}]
 
 
-@_xfail_unless("guard")
 @pytest.mark.asyncio
 async def test_settle_error_lets_a_tagged_provider_failure_be_retried_as_before(sleeps):
     store, machine = _Store(), _paid_machine()
@@ -1065,7 +1042,6 @@ async def test_settle_error_lets_a_tagged_provider_failure_be_retried_as_before(
     assert await guard.settle_error(store, JOB, VideoJobError.provider_error("x"), JobStateMachine("k")) is None
 
 
-@_xfail_unless("guard")
 @pytest.mark.asyncio
 async def test_settle_error_after_the_paid_output_never_raises_in_an_outage(sleeps):
     store, machine, tries = _Store(fail=True), _paid_machine(), []
@@ -1080,7 +1056,6 @@ async def test_settle_error_after_the_paid_output_never_raises_in_an_outage(slee
     assert len(tries) == 3 and len(store.calls) == 6
 
 
-@_xfail_unless("guard")
 @pytest.mark.asyncio
 async def test_settle_error_keeps_the_s1_paths_first(sleeps):
     """A completed job is marked, and a COMPLETED write that never landed is settled by S-1, marker or not."""

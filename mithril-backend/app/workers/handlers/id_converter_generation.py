@@ -24,7 +24,16 @@ from app.core.qa_reroll import select_reroll_targets
 from app.core.rate_limiter import distributed_rate_limit
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
-from app.workers.completion_guard import complete_job, settle_error, write_record
+from app.workers.completion_guard import (
+    cancel_check,
+    clear_paid_output,
+    complete_job,
+    mark_paid_output,
+    settle_error,
+    upload_with_retry,
+    write_record,
+    write_with_retry,
+)
 from app.core.validators import validate_id_converter_glossary_output, validate_id_converter_batch_chunk_output
 from app.models.job import IdConverterBatchJobSubmitRequest, JobDocument, JobStatus
 from app.prompts.id_converter import (
@@ -352,7 +361,9 @@ async def process_glossary_analysis(
             place_tags=use_place_tags,
         )
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} - ✓ Extracted {len(entities)} entities")
-        validate_id_converter_glossary_output(entities)
+        validate_id_converter_glossary_output(entities)  # an unusable answer is the provider's: still retried
+        # CD-102: the paid glossary exists (it is the saved output); from here no failure requeues the job.
+        mark_paid_output(state_machine, provider="gemini", glossary=entities)
         if use_source_facts:
             flagged = lint_present_variant(entities)
             if flagged:
@@ -444,13 +455,13 @@ async def process_glossary_analysis(
         async def _save_glossary() -> None:
             # Save to project's idConverter document
             logger.debug(f"[ID-CONV-GLOSSARY] {job_id} - Updating idConverter document in project")
-            await id_converter_service.update_glossary(
+            await write_with_retry(lambda: id_converter_service.update_glossary(  # CD-102: it is the paid result
                 project_id=job.project_id,
                 glossary=entities,
                 current_step="analysis",
                 glossary_job_id=job_id,
                 series_id=series_id,  # P0C-SW-2: the checked series (None when refused); its location aliases
-            )
+            ), job_id=job_id, what="the glossary")
             logger.info(f"[ID-CONV-GLOSSARY] {job_id} - ✓ idConverter document updated")
 
         if not rc3_project:
@@ -482,7 +493,8 @@ async def process_glossary_analysis(
         # job, and enqueue it so the frontend no longer needs to trigger batch
         # conversion. Failures here must NOT fail the glossary job itself — the
         # frontend manual path can still recover.
-        await check_cancellation(job_id)
+        await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id,
+                           cancelled=CancellationRequested)
         await _chain_batch_conversion(job, entities, custom_api_key, source_text)
 
         # Deterministic rule-check QA harness (#658): non-blocking,
@@ -1190,33 +1202,37 @@ async def process_batch_conversion(
                         completed_chunk_indexes=sorted(done_indexes),
                     )
                 return
+            # CD-102: the chunk's paid text is saved with the bounded retry; once it is saved where a resume reads it
+            # back, a retry no longer pays for it (the marker is cleared). A save that never lands fails the job.
             if use_s3:
                 # Upload BEFORE bumping completed_chunks: resume trusts the counter,
                 # so the object it points at must already exist.
-                await upload_text_object(
+                await upload_with_retry(lambda: upload_text_object(
                     get_id_converter_chunk_key(job.project_id, job_id, index),
                     tagged_text,
                     bucket=settings.pictures_bucket,
-                )
-                await job_queue_service.update_job(
+                ), job_id=job_id, what=f"chunk {index}")
+                await write_with_retry(lambda: job_queue_service.update_job(
                     job_id,
                     progress=progress,
                     completed_chunks=index + 1,
                     current_chunk_index=index,
-                )
+                ), job_id=job_id, what=f"chunk {index}'s count")
+                clear_paid_output(state_machine)
                 return
-            await job_queue_service.update_job(
+            await write_with_retry(lambda: job_queue_service.update_job(
                 job_id,
                 progress=progress,
                 completed_chunks=index + 1,
                 current_chunk_index=index,
                 chunks_data=chunks_snapshot,
-            )
-            await id_converter_service.update_chunks(
+            ), job_id=job_id, what=f"chunk {index}")
+            await write_with_retry(lambda: id_converter_service.update_chunks(
                 project_id=job.project_id,
                 chunks=chunks_snapshot,
                 batch_job_id=job_id,
-            )
+            ), job_id=job_id, what=f"the project's chunks after chunk {index}")
+            clear_paid_output(state_machine)
 
         pending_persist: asyncio.Task | None = None
 
@@ -1315,16 +1331,18 @@ async def process_batch_conversion(
         repair_reports: list[dict] = []
         if span_mode:
             span_reports = await _tag_chunks_by_reference(
-                job, chunks_data, tagged, start_index, api_key, _persist_chunk_result
+                job, chunks_data, tagged, start_index, api_key, _persist_chunk_result, state_machine
             )
 
         # Process each chunk sequentially (the LLM calls themselves can't be
         # parallelized — each needs the previous chunk's converted tail as
         # context — but see _persist_chunk_result above for what can overlap).
         for i in range(total_chunks if parallel or span_mode else start_index, total_chunks):
-            # Check for cancellation before each chunk
+            # Check for cancellation before each chunk (CD-102: while the last chunk is being saved, a failed read is
+            # not a cancellation)
             t_cancel = time.monotonic()
-            await check_cancellation(job_id)
+            await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id,
+                               cancelled=CancellationRequested)
             cancel_check_ms = (time.monotonic() - t_cancel) * 1000
 
             # Let the previous chunk's bookkeeping finish before this
@@ -1405,6 +1423,8 @@ async def process_batch_conversion(
                 )
                 translated_text = repaired.text
                 repair_reports.append({k: v for k, v in repaired.report(i).items() if k != "spans"})
+            # CD-102: the chunk's paid text exists and is not saved yet: a failure now is not retried
+            mark_paid_output(state_machine, provider="gemini", unsaved_chunk=i)
 
             if use_s3:
                 tagged[i] = translated_text
@@ -1573,7 +1593,8 @@ async def _call_span_tagger(prompt: str, api_key: str):
     )
 
 
-async def _tag_chunks_by_reference(job, chunks_data, tagged, start_index, api_key, persist) -> list[dict]:
+async def _tag_chunks_by_reference(job, chunks_data, tagged, start_index, api_key, persist,
+                                   state_machine) -> list[dict]:
     """RC3-01 span mode, in order (each chunk's variant hint comes from the chunk before).
 
     Per chunk: one call that lists references; ``span_tagging.apply_references`` checks them against the original
@@ -1595,6 +1616,7 @@ async def _tag_chunks_by_reference(job, chunks_data, tagged, start_index, api_ke
         )
         t_llm = time.monotonic()
         reply, usage = await _call_span_tagger(prompt, api_key)
+        mark_paid_output(state_machine, provider="gemini", unsaved_chunk=i)  # CD-102: cleared once it is saved
         llm_ms = (time.monotonic() - t_llm) * 1000
         result = span_tagging.apply_references(original, reply, glossary, preceding)
         tagged[i] = result.text
@@ -1615,7 +1637,9 @@ async def _tag_chunks_by_reference(job, chunks_data, tagged, start_index, api_ke
             ),
             flush=True,
         )
-        await upload_json_object(_tag_report_key(job.project_id, job.id, i), report, bucket=settings.pictures_bucket)
+        report_key = _tag_report_key(job.project_id, job.id, i)
+        await upload_with_retry(lambda: upload_json_object(report_key, report, bucket=settings.pictures_bucket),
+                                job_id=job.id, what=f"chunk {i}'s report")
         await persist(i, usage, None, result.text)
     return reports
 

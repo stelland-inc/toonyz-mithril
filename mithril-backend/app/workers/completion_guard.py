@@ -381,7 +381,8 @@ async def _fail_with_paid_output(
 
 
 def _paid_detail(error: BaseException, output: dict[str, Any] | None) -> str:
-    return f"a step after the paid call failed ({type(error).__name__}: {error}); saved output: {_describe(output or {})}"
+    return (f"a step after the paid call failed ({type(error).__name__}: {error}); "
+            f"saved output: {_describe(output or {})}")
 
 
 async def fail_after_paid(

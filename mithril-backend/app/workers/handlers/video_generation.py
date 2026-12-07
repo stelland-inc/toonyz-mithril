@@ -134,13 +134,15 @@ async def process_video_generation(
         provider_job_id = submitted["provider_job_id"]
 
         # === CHECKPOINT 2: Before polling (CD-102: after the paid submit, a failed read is not a cancellation) ===
-        await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id, cancelled=CancellationRequested)
+        await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id,
+                           cancelled=CancellationRequested)
 
         # === Stage 2: Poll for completion ===
         tokens = await _stage_poll(job_id, provider, provider_job_id, api_key, state_machine)
 
         # === CHECKPOINT 3: Before download/upload ===
-        await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id, cancelled=CancellationRequested)
+        await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id,
+                           cancelled=CancellationRequested)
 
         # === Stage 3: Download and upload ===
         if submitted.get("lipsync"):
@@ -504,7 +506,8 @@ async def _stage_poll(
     for attempt in range(max_attempts):
         # Check for cancellation periodically
         if attempt > 0 and attempt % 5 == 0:
-            await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id, cancelled=CancellationRequested)
+            await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id,
+                               cancelled=CancellationRequested)
 
         # Check status (CD-102: the provider's own failure is retried as before)
         try:

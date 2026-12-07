@@ -76,12 +76,14 @@ async def process_video_inpaint_generation(
         operation_name = await _stage_submit(job, state_machine)
 
         # CD-102: after the paid submit, a failed read is not a cancellation
-        await cancel_check(state_machine, lambda: _check_cancellation(job_id), job_id=job_id, cancelled=CancellationRequested)
+        await cancel_check(state_machine, lambda: _check_cancellation(job_id), job_id=job_id,
+                           cancelled=CancellationRequested)
 
         # === Stage 2: Poll for completion ===
         output_gcs_uri = await _stage_poll(job_id, operation_name, state_machine)
 
-        await cancel_check(state_machine, lambda: _check_cancellation(job_id), job_id=job_id, cancelled=CancellationRequested)
+        await cancel_check(state_machine, lambda: _check_cancellation(job_id), job_id=job_id,
+                           cancelled=CancellationRequested)
 
         # === Stage 3: Download + upload to S3 ===
         result = await _stage_upload(job, output_gcs_uri, state_machine)
@@ -211,7 +213,8 @@ async def _stage_poll(
 
     for attempt in range(vertex_inpaint.POLL_MAX_ATTEMPTS):
         if attempt > 0 and attempt % 5 == 0:
-            await cancel_check(state_machine, lambda: _check_cancellation(job_id), job_id=job_id, cancelled=CancellationRequested)
+            await cancel_check(state_machine, lambda: _check_cancellation(job_id), job_id=job_id,
+                               cancelled=CancellationRequested)
 
         try:
             poll_result = await vertex_inpaint.poll_inpaint_job(
