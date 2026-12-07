@@ -15,6 +15,8 @@ import copy
 import dataclasses
 import importlib
 import json
+import logging
+import types
 from pathlib import Path
 
 import pytest
@@ -91,6 +93,20 @@ def _found(script=None, timelines=DREAM, thoughts=frozenset()):
     return _w().find(script or _script(), timelines, thoughts)
 
 
+def _reach_out():
+    """CD104R-Medium-1: the demo scene where she reaches out at the end (her action beat B010 in S01_SH04)."""
+    scene, shots = copy.deepcopy(F["scene"]), copy.deepcopy(F["shots"])
+    scene["beats"].append(copy.deepcopy(F["reach_out"]["beat"]))
+    next(x for x in shots if x["shot_id"] == F["reach_out"]["shot_id"])["primary_beat_ids"].append("B010")
+    return scene, shots
+
+
+# The general voice-over line of the craft rules, word for word as on the base 082ace45b (CD104R-Medium-4).
+BASE_VOICEOVER_LINE = ("- audio_intent에는 지금 들리는 소리, 사라지는 소리, 다음 샷으로 넘어가는 소리를 쓴다. 장면 안에서 나는 목소리(안내 "
+                       "방송, 전화)는 소리로 들려준다. 장면 밖 해설은 brief.allow_voiceover가 false이면 목소리로도 글자로도 만들지 않고 "
+                       "그림으로 보여준다.")
+
+
 # --- who watches --------------------------------------------------------------------------------------------------------
 
 
@@ -112,10 +128,50 @@ def test_a_main_or_alternate_scene_or_no_timelines_has_no_watcher(timelines):
     assert dict(found.by_scene) == {} and not found
 
 
-def test_whoever_acts_in_the_scene_is_no_watcher():
-    scene = copy.deepcopy(F["scene"])
-    scene["beats"].append(_beat("B010", "action", NOW))
-    assert dict(_found(_script(scene)).by_scene) == {}
+def test_an_action_beat_places_the_watcher_in_its_own_shot_only():
+    """CD104R-Medium-1: she reaches out at the end. She stays a watcher: away in S01_SH01 to S01_SH03, placed in S01_SH04."""
+    scene, shots = _reach_out()
+    found = _found(_script(scene))
+    assert found.of("SCENE_01") == (NOW,)
+    beats = {b["beat_id"]: b for b in scene["beats"]}
+    assert {x["shot_id"]: found.away("SCENE_01", beats, x) for x in shots} == {
+        "S01_SH01": frozenset({NOW}), "S01_SH02": frozenset({NOW}), "S01_SH03": frozenset({NOW}), "S01_SH04": frozenset()}
+    assert found.placed_in("SCENE_01", beats, shots) == ((NOW, ("S01_SH04",)),)
+
+
+def test_the_reach_out_ending_keeps_her_out_of_the_watching_shots_and_asks_for_her_where_she_acts():
+    scene, shots = _reach_out()
+    reply = copy.deepcopy(F["first_reply"])
+    for i in (1, 3):  # out of SH02 (her reaction B004) and of SH04 (her reach B010)
+        x = reply["scene"]["shots"][i]
+        x["in_frame"] = [c for c in x["in_frame"] if c["entity_id"] != NOW]
+        x["performances"] = [c for c in x["performances"] if c["entity_id"] != NOW]
+    plain = [(f["shot"], f["entity"], f["reason"]) for f in pr.check(scene, shots, reply, _states(4))["findings"]]
+    assert ("S01_SH02", NOW, "acts") in plain and ("S01_SH04", NOW, "acts") in plain
+    spared = pr.check(scene, shots, reply, _states(4), watchers=_found(_script(scene)))["findings"]
+    assert [(f["shot"], f["entity"], f["reason"], f["beats"]) for f in spared] == [("S01_SH04", NOW, "acts", "both")]
+
+
+@pytest.mark.asyncio
+async def test_the_reach_out_ending_is_staged_with_the_watcher_placed_in_sh04_only():
+    scene, shots = _reach_out()
+    made = []
+
+    async def call_pass(payload, scene_id, attempt):
+        made.append((attempt, copy.deepcopy(payload)))
+        if attempt == 1:
+            return copy.deepcopy(F["first_reply"])
+        raise RuntimeError("no repair reply")
+
+    record = (await rc3_staging.stage_scenes(
+        script=_script(scene), direction={"shots": shots}, assets=[], paragraphs=[], call_pass=call_pass, with_time=True,
+        v4=rc3_staging.V4Staging(rooms={}), timelines=DREAM, presence=True, watchers=_found(_script(scene)),
+        faces={n["shot_id"]: list(n["take"]["faces_seen"]) for n in F["takes"]}))["SCENE_01"]
+    first = made[0][1]
+    assert first["scene"]["timeline"]["watchers"] == [{"entity_id": NOW, "placed_in": ["S01_SH04"]}]
+    assert {x["shot_id"]: x.get("faces_seen") for x in first["shots"]} == {
+        "S01_SH01": [CHILD], "S01_SH02": None, "S01_SH03": [CHILD], "S01_SH04": [NOW]}
+    assert record["stateValidation"]["repairs"]["presence"]["found"] == []
 
 
 def test_without_a_younger_self_in_the_scene_nobody_is_a_watcher():
@@ -125,7 +181,7 @@ def test_without_a_younger_self_in_the_scene_nobody_is_a_watcher():
 
 def test_the_younger_self_is_never_the_watcher():
     scene = _scene(_beat("B1", "action", BOY), _beat("B2", "reaction", CHILD), _beat("B3", "action", NOW))
-    assert dict(_found(_script(scene)).by_scene) == {}
+    assert dict(_found(_script(scene)).by_scene) == {"SCENE_01": (NOW,)}  # per shot: acting places, never unmakes
     both = _scene(_beat("B1", "action", BOY), _beat("B2", "reaction", CHILD), _beat("B3", "reaction", NOW))
     assert dict(_found(_script(both)).by_scene) == {"SCENE_01": (NOW,)}
 
@@ -136,6 +192,20 @@ def test_the_younger_self_is_never_the_watcher():
 def test_any_later_form_watches_any_younger_form_of_the_same_person(older, younger):
     scene = _scene(_beat("B1", "action", younger), _beat("B2", "reaction", older))
     assert dict(_found(_script(scene)).by_scene) == {"SCENE_01": (older,)}
+
+
+@pytest.mark.parametrize("older, younger, paired", [
+    ("C_HAN", "C_HAN_CHILD", True),
+    ("C_HAN", "C_HAN_YOUNG", True),  # the #984 convention; a person whose own name ends in YOUNG is a recorded residual
+    ("C_HAN", "C_HANA_CHILD", False),
+    ("C_HANA", "C_HAN_CHILD", False),
+    ("C_HAN_PRESENT", "C_HANA_CHILD", False),
+    ("C_HAN", "C_HAN_CHILD_2", False),  # not the exact suffix form
+])
+def test_a_younger_self_pairs_only_by_the_exact_suffix_on_the_same_base_id(older, younger, paired):
+    """CD104R-Low-7: C_HAN and C_HANA never pair; only <base>_<younger suffix> of the same base does."""
+    scene = _scene(_beat("B1", "action", younger), _beat("B2", "reaction", older))
+    assert dict(_found(_script(scene)).by_scene) == ({"SCENE_01": (older,)} if paired else {})
 
 
 def test_ids_that_are_not_characters_are_ignored_and_order_follows_the_script():
@@ -151,9 +221,25 @@ def test_only_character_ids_with_a_name_count():
 
 
 def test_the_watchers_cannot_be_changed_once_found():
-    found = _found()
+    """CD104R-Low-5: every attribute, and what it holds, is read-only; the caller's own mapping is copied."""
+    given = {"SCENE_01": [NOW]}
+    found = _w().Watchers(given, {"B9"})
+    given["SCENE_01"].append(CHILD)
+    given["SCENE_02"] = (BOY,)
+    assert dict(found.by_scene) == {"SCENE_01": (NOW,)} and found.thoughts == frozenset({"B9"})
+    assert isinstance(found.by_scene, types.MappingProxyType) and isinstance(found.thoughts, frozenset)
+    assert all(isinstance(v, tuple) for v in found.by_scene.values())
     with pytest.raises(dataclasses.FrozenInstanceError):
         found.thoughts = frozenset({"B004"})
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        found.by_scene = {}
+    with pytest.raises(TypeError):
+        found.by_scene["SCENE_01"] = (CHILD,)
+    with pytest.raises(TypeError):
+        del found.by_scene["SCENE_01"]
+    with pytest.raises(AttributeError):
+        found.thoughts.add("B1")
+    assert isinstance(_found().by_scene, types.MappingProxyType)
 
 
 def test_scenes_without_an_id_or_beats_are_skipped():
@@ -184,10 +270,22 @@ def test_the_watcher_is_placed_only_where_they_speak_aloud():
     (_beat("B9", "dialogue", NOW, delivery="spoken"), True),
     (_beat("B9", "dialogue", NOW, delivery="voiceover"), False),
     (_beat("B9", "reaction", NOW), False),
+    (_beat("B9", "action", BOY), False),  # someone else's action never places her
     (_beat("B9", "dialogue", BOY), False),
     (_beat("B9", "dialogue", BOY, NOW), True),
 ])
 def test_what_places_a_watcher(beat, placed):
+    found = _found()
+    shot = {"shot_id": "X", "scene_id": "SCENE_01", "primary_beat_ids": ["B9"]}
+    assert (NOW not in found.away("SCENE_01", {"B9": beat}, shot)) is placed
+
+
+@pytest.mark.parametrize("beat, placed", [
+    (_beat("B9", "action", NOW), True),
+    (_beat("B9", "action", BOY, NOW), True),
+])
+def test_an_own_action_beat_places_the_watcher(beat, placed):
+    """CD104R-Medium-1: her own action places her in its shot, as a line said aloud does."""
     found = _found()
     shot = {"shot_id": "X", "scene_id": "SCENE_01", "primary_beat_ids": ["B9"]}
     assert (NOW not in found.away("SCENE_01", {"B9": beat}, shot)) is placed
@@ -325,9 +423,10 @@ def test_the_fact_says_what_to_do_in_words_the_editor_can_act_on():
     facts = [f for f in editor.code_facts(_direction(), _script(), {}, None, _notes(), watchers=_found())
              if f["code"] == "WATCHER_SEEN"]
     assert facts[0]["detail"] == (
-        f"{NOW}는 꿈·회상·상상을 바깥에서 지켜보는 인물인데 이 샷의 faces_seen에 있다. 이 샷의 대본에서 {NOW}는 소리 내어 말하지 "
-        "않는다. 그 장면의 누군가에게 손을 뻗거나 만지거나 달려가는 샷이 아니면, "
-        f"{NOW}를 faces_seen과 화면에서 빼고 카메라를 {NOW}가 보는 시점에 둔다. 반응은 소리로 전한다.")
+        f"{NOW}는 꿈·기억·상상 속 자기의 어린 시절이나 과거 모습을 바깥에서 지켜보는 인물인데 이 샷의 faces_seen에 있다. "
+        f"이 샷의 대본에서 {NOW}는 직접 움직이지도(kind가 action인 beat) 소리 내어 말하지도 않는다. "
+        f"{NOW}를 faces_seen과 화면에서 빼고 카메라를 {NOW}가 보는 시점에 둔다. "
+        "반응은 소리로 전한다(목소리가 허용되지 않으면 말이 아닌 숨소리나 음악).")
     assert all(set(f) == {"shot_id", "code", "detail"} for f in facts)
 
 
@@ -388,17 +487,36 @@ async def test_with_watchers_the_payload_names_them_and_leaves_out_their_unplace
     _record, made = await _stage(watchers=_found())
     first = made[0][1]
     timeline = first["scene"]["timeline"]
-    assert timeline["timeline"] == "dream" and timeline["asOf"] is None and timeline["watchers"] == [NOW]
-    assert timeline["note"] == rc3_staging._TIMELINE_NOTES["dream"] + " " + _w().WATCHER_NOTE.format(ids=NOW)
+    assert timeline["timeline"] == "dream" and timeline["asOf"] is None
+    assert timeline["watchers"] == [{"entity_id": NOW, "placed_in": ["S01_SH04"]}]
+    assert timeline["note"] == rc3_staging._TIMELINE_NOTES["dream"] + " " + NOTE_PLACED
     assert {x["shot_id"]: x.get("faces_seen") for x in first["shots"]} == {
         "S01_SH01": [CHILD], "S01_SH02": None, "S01_SH03": [CHILD], "S01_SH04": [NOW]}
 
 
-def test_the_staging_note_is_plain_and_names_the_rule():
-    note = _w().WATCHER_NOTE
-    for needle in ("{ids}", "in_frame", "point of view", "speak aloud", "thoughts"):
-        assert needle in note, needle
-    assert _w().WATCHER_NOTE.format(ids="C_A, C_B").startswith("C_A, C_B ")
+# CD104R-Medium-2 / Low-8: the note, word for word: one sentence group per watcher, naming the rules it overrides for
+# them and the shots where the script places them.
+NOTE_PLACED = (
+    f"{NOW} watches this scene from outside it, as a spectator; the camera is at {NOW}'s point of view. For {NOW} this "
+    "note overrides every staging rule that keeps a present character who acts, reacts or witnesses in the frame (In the "
+    f"frame, Faces, Witnesses, and never leaving a reaction out): keep {NOW} out of in_frame and performances in every "
+    f"shot except S01_SH04, in no zone the camera can see; {NOW}'s reactions there are only heard (breath, a sound, "
+    f"music), never shown in that shot or the next. In S01_SH04 the script has {NOW} act or speak aloud there: stage "
+    f"{NOW} there as any other character.")
+NOTE_NEVER = (
+    "C_X watches this scene from outside it, as a spectator; the camera is at C_X's point of view. For C_X this note "
+    "overrides every staging rule that keeps a present character who acts, reacts or witnesses in the frame (In the "
+    "frame, Faces, Witnesses, and never leaving a reaction out): keep C_X out of in_frame and performances in every shot "
+    "of this scene, in no zone the camera can see; C_X's reactions there are only heard (breath, a sound, music), never "
+    "shown in that shot or the next.")
+
+
+def test_the_staging_note_names_the_rules_it_overrides_and_where_the_watcher_is_placed():
+    assert _w().watcher_note(NOW, ("S01_SH04",)) == NOTE_PLACED
+    assert _w().watcher_note("C_X", ()) == NOTE_NEVER
+    two = _w().watcher_note("C_X", ("S1", "S2"))
+    assert "in every shot except S1, S2," in two and two.endswith("In S1, S2 the script has C_X act or speak aloud there: "
+                                                                    "stage C_X there as any other character.")
 
 
 @pytest.mark.asyncio
@@ -406,11 +524,15 @@ async def test_two_watchers_are_named_in_script_order():
     scene = _scene(_beat("B1", "action", "C_SORA_CHILD", CHILD), _beat("B2", "reaction", "C_SORA_PRESENT"),
                    _beat("B3", "reaction", NOW))
     found = _w().find(_script(scene), DREAM)
-    info = _w().staging_timeline({"timeline": "dream", "asOf": None, "note": "N."}, found.of("SCENE_01"))
-    assert info == {"timeline": "dream", "asOf": None, "note": "N. " + _w().WATCHER_NOTE.format(ids="C_SORA_PRESENT, " + NOW),
-                    "watchers": ["C_SORA_PRESENT", NOW]}
-    assert _w().staging_timeline({"timeline": "dream", "note": None}, ("C_X",))["note"] == \
-        _w().WATCHER_NOTE.format(ids="C_X")
+    beats = {b["beat_id"]: b for b in scene["beats"]}
+    shots = [{"shot_id": "X1", "primary_beat_ids": ["B1", "B2"]}, {"shot_id": "X2", "primary_beat_ids": ["B3"]}]
+    placements = found.placed_in("SCENE_01", beats, shots)
+    assert placements == (("C_SORA_PRESENT", ()), (NOW, ()))
+    info = _w().staging_timeline({"timeline": "dream", "asOf": None, "note": "N."}, placements)
+    assert info == {"timeline": "dream", "asOf": None,
+                    "note": "N. " + _w().watcher_note("C_SORA_PRESENT", ()) + " " + _w().watcher_note(NOW, ()),
+                    "watchers": [{"entity_id": "C_SORA_PRESENT", "placed_in": []}, {"entity_id": NOW, "placed_in": []}]}
+    assert _w().staging_timeline({"timeline": "dream", "note": None}, (("C_X", ()),))["note"] == NOTE_NEVER
     same = {"timeline": "dream", "asOf": None, "note": "N."}
     assert _w().staging_timeline(same, ()) is same
 
@@ -443,14 +565,15 @@ async def test_off_the_v4_path_no_faces_are_sent_even_with_watchers():
         script=_script(), direction={"shots": copy.deepcopy(F["shots"])}, assets=[], paragraphs=[], call_pass=call_pass,
         timelines=DREAM, watchers=_found(), faces={n["shot_id"]: list(n["take"]["faces_seen"]) for n in F["takes"]})
     assert made and not any("faces_seen" in x for x in made[0]["shots"])
-    assert made[0]["scene"]["timeline"]["watchers"] == [NOW]
+    assert made[0]["scene"]["timeline"]["watchers"] == [{"entity_id": NOW, "placed_in": ["S01_SH04"]}]
 
 
 @pytest.mark.asyncio
 async def test_without_faces_the_payload_still_names_the_watchers():
     _r, made = await _stage(watchers=_found(), faces=False)
     first = made[0][1]
-    assert first["scene"]["timeline"]["watchers"] == [NOW] and not any("faces_seen" in x for x in first["shots"])
+    assert first["scene"]["timeline"]["watchers"] == [{"entity_id": NOW, "placed_in": ["S01_SH04"]}]
+    assert not any("faces_seen" in x for x in first["shots"])
 
 
 @pytest.mark.asyncio
@@ -519,6 +642,44 @@ async def test_the_job_finds_the_watchers_once_with_the_timelines_on_and_passes_
 
 
 @pytest.mark.asyncio
+async def test_the_watchers_are_found_before_the_paid_direction_call(env, monkeypatch):  # noqa: F811
+    """CD104R-Low-6: found from the script before 03 is paid for."""
+    order = []
+    job = Job(env, monkeypatch, {"S02_MEETING": [s.ref_s02()], "S03_WARNING": [s.ref_s03()]},
+              scenes=("S02_MEETING", "S03_WARNING"), gates=TIMELINE_GATES)
+    faked = handler.call_stage
+
+    async def call_stage(recorder, **kwargs):
+        order.append(kwargs["stage"])
+        return await faked(recorder, **kwargs)
+
+    monkeypatch.setattr(handler, "call_stage", call_stage)
+    monkeypatch.setattr(handler.rc3_watchers, "find",
+                        lambda script, timelines, thoughts=frozenset(): order.append("find") or _w().Watchers({}))
+    assert (await job.run())["status"] == "completed"
+    assert order[:2] == ["find", "rc3_direction"]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_watcher_lookup_is_logged_and_never_fails_the_job(env, monkeypatch, caplog):  # noqa: F811
+    """CD104R-Low-6: an error in the lookup is no watchers, with a warning naming the job only."""
+    def boom(script, timelines, thoughts=frozenset()):
+        raise ValueError("an unexpected script shape")
+
+    job = Job(env, monkeypatch, {"S02_MEETING": [s.ref_s02()], "S03_WARNING": [s.ref_s03()]},
+              scenes=("S02_MEETING", "S03_WARNING"), gates=TIMELINE_GATES)
+    monkeypatch.setattr(handler.rc3_watchers, "find", boom)
+    with caplog.at_level(logging.WARNING, logger=handler.logger.name):
+        assert (await job.run())["status"] == "completed"
+    assert "watchers" not in job.stage_kwargs[0]
+    warned = [r for r in caplog.records if "watchers" in r.getMessage()]
+    assert [r.getMessage() for r in warned] == [
+        "[RC3-DIRECTION] dir-1: the watchers of the dream, memory and vision scenes could not be found; directed and "
+        "staged without them"]
+    assert warned[0].exc_info is not None
+
+
+@pytest.mark.asyncio
 async def test_the_job_gives_the_editor_and_the_reading_the_watchers(env, monkeypatch):  # noqa: F811
     from tests.test_rc3_direction_editor import _edited
     from tests.test_rc3_direction_handler import _process
@@ -570,15 +731,35 @@ async def test_with_the_timelines_off_the_editor_and_the_reading_get_no_watchers
 # --- the prompt rules -------------------------------------------------------------------------------------------------------------
 
 
-def test_the_craft_rules_keep_a_watcher_off_frame_unless_the_script_places_them():
-    for needle in ("바깥에서 관객처럼 지켜보는", "시점", "소리 내어 말하", "손을 뻗", "속마음이나 해설 한 줄은 그 사람을 그릴 이유가 아니다"):
-        assert needle in RC3_DIRECTION_CRAFT_RULES, needle
-    line = next(x for x in RC3_DIRECTION_CRAFT_RULES.splitlines() if "allow_voiceover" in x)
-    assert "생각하는 사람" in line
+WATCHER_RULE = (
+    "- 꿈·기억·상상 속에서 자기의 어린 시절이나 과거 모습을 바깥에서 관객처럼 지켜보기만 하는 사람은 그 장면의 화면에 그리지 않는다. "
+    "카메라가 그 사람의 시점에 서서 그 사람이 보는 것을 보여주고, 그 사람의 생각과 반응은 소리로 전한다(목소리가 허용되지 않으면 말이 "
+    "아닌 숨소리나 음악). 그 사람은 그 샷의 beat가 그 사람의 행동(kind가 action)이거나 그 사람이 그 장면의 누군가에게 소리 내어 하는 "
+    "말일 때만 그 샷에 그린다. 속마음이나 해설 한 줄은 그 사람을 그릴 이유가 아니다. 꿈이나 기억 속에서 직접 움직이는 사람과 그 "
+    "사람의 어린 시절·과거 모습은 장면 속 인물이므로 그대로 그린다.")
+
+
+def test_the_craft_rule_is_for_a_spectator_of_their_own_younger_self_and_placed_per_shot():
+    """CD104R-Medium-3, Medium-1, Low-1: word for word, under 연기, right after the listener's rule."""
+    lines = RC3_DIRECTION_CRAFT_RULES.splitlines()
+    assert WATCHER_RULE in lines
+    assert lines[lines.index(WATCHER_RULE) - 1].startswith("- 듣거나 지켜보는 인물의 반응은")
+    assert "꿈꾸는 사람" not in RC3_DIRECTION_CRAFT_RULES and "떠올리는 사람" not in RC3_DIRECTION_CRAFT_RULES
+
+
+def test_the_general_voice_over_line_is_the_base_s_word_for_word():
+    """CD104R-Medium-4: normal scenes read the line they read before; only the watcher rule was added."""
+    assert [x for x in RC3_DIRECTION_CRAFT_RULES.splitlines() if "allow_voiceover" in x] == [BASE_VOICEOVER_LINE]
+    assert "생각하는 사람" not in RC3_DIRECTION_CRAFT_RULES
 
 
 def test_the_take_rule_spares_the_watcher_s_face_and_the_reading_block_stays_short():
-    assert "지켜보는 인물은 예외" in RC3_TAKE_RULES and RC3_TAKE_RULES in RC3_DIRECTION_READING_RULES
+    assert RC3_TAKE_RULES.endswith(
+        "대본에서 kind가 reaction인 beat의 인물은 그 beat가 있는 샷의 faces_seen에 있어야 한다. 꿈·기억·상상 속 자기의 어린 시절이나 "
+        "과거 모습을 바깥에서 지켜보는 사람은 예외다: 그 샷의 beat가 그 사람의 행동(action)이거나 소리 내어 하는 말이 아니면 "
+        "faces_seen에 넣지 않는다. faces_seen에 없는 인물의 연기는 몸(어깨, 손, 걸음)이나 목소리로만 쓴다. path는 주어진 영어 값 중 "
+        "하나를 그대로 쓴다.")
+    assert RC3_TAKE_RULES in RC3_DIRECTION_READING_RULES
     assert len(RC3_DIRECTION_READING_RULES) < 900
 
 
@@ -586,5 +767,30 @@ def test_the_three_templates_that_carry_the_rules_are_bumped():
     assert templates.ACTIVE_RC3_DIRECTION_READING_PROMPT.version == "v5"
     assert templates.ACTIVE_RC3_DIRECTION_EDITOR_PROMPT.version == "v3"
     assert templates.ACTIVE_RC3_DIRECTION_EDITOR_TAKES_PROMPT.version == "v3"
-    assert "바깥에서 관객처럼 지켜보는" in templates.ACTIVE_RC3_DIRECTION_EDITOR_TAKES_PROMPT.render()
+    assert WATCHER_RULE in templates.ACTIVE_RC3_DIRECTION_EDITOR_TAKES_PROMPT.render()
 
+
+
+# --- strict xfail on 437a1545b (the review fix pass): removed by the fix -------------------------------------------------------
+_NEW_IN_FIX_PASS = {
+    "test_an_action_beat_places_the_watcher_in_its_own_shot_only",
+    "test_the_reach_out_ending_keeps_her_out_of_the_watching_shots_and_asks_for_her_where_she_acts",
+    "test_the_reach_out_ending_is_staged_with_the_watcher_placed_in_sh04_only",
+    "test_the_younger_self_is_never_the_watcher",
+    "test_the_watchers_cannot_be_changed_once_found",
+    "test_an_own_action_beat_places_the_watcher",
+    "test_the_fact_says_what_to_do_in_words_the_editor_can_act_on",
+    "test_with_watchers_the_payload_names_them_and_leaves_out_their_unplaced_faces",
+    "test_the_staging_note_names_the_rules_it_overrides_and_where_the_watcher_is_placed",
+    "test_two_watchers_are_named_in_script_order",
+    "test_off_the_v4_path_no_faces_are_sent_even_with_watchers",
+    "test_without_faces_the_payload_still_names_the_watchers",
+    "test_the_watchers_are_found_before_the_paid_direction_call",
+    "test_a_failed_watcher_lookup_is_logged_and_never_fails_the_job",
+    "test_the_craft_rule_is_for_a_spectator_of_their_own_younger_self_and_placed_per_shot",
+    "test_the_general_voice_over_line_is_the_base_s_word_for_word",
+    "test_the_take_rule_spares_the_watcher_s_face_and_the_reading_block_stays_short",
+    "test_the_three_templates_that_carry_the_rules_are_bumped",
+}
+for _name in sorted(_NEW_IN_FIX_PASS):
+    globals()[_name] = pytest.mark.xfail(strict=True, reason="CD-104 fix pass: built after this commit")(globals()[_name])

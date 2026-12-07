@@ -1,5 +1,5 @@
 {
- "_about": "CD-104: a synthetic dream scene with the structure of a real run's scene 1 (ids renamed, every free text replaced; no story text). first_reply is staging's first reply (the watcher out of SH01); stored_reply the accepted repair that put her into SH01.",
+ "_about": "CD-104: a synthetic dream scene with the structure of a real run's scene 1 (ids renamed, every free text replaced; no story text). first_reply is staging's first reply (the watcher out of SH01); stored_reply the accepted repair that put her into SH01. reach_out (CD104R-Medium-1): the dream ending where the watcher reaches out, an action beat of hers added to S01_SH04 after B009.",
  "scene": {
   "time_context": "dream",
   "scene_id": "SCENE_01",
@@ -1088,5 +1088,23 @@
    "scene_id": "SCENE_01"
   },
   "status": "ready"
+ },
+ "reach_out": {
+  "beat": {
+   "beat_id": "B010",
+   "kind": "action",
+   "text": "TEXT-B010",
+   "event_refs": [
+    "E0002"
+   ],
+   "source_refs": [
+    "P0034"
+   ],
+   "actor_refs": [
+    "C_MINA_PRESENT"
+   ],
+   "delivery": "visual"
+  },
+  "shot_id": "S01_SH04"
  }
 }
