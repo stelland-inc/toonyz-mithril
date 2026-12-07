@@ -1704,3 +1704,116 @@ async def test_bubble_detect_saves_the_converted_bubbles_not_the_raw_answer(monk
     saved = w.job_doc["saved_output"]
     assert result["status"] == "failed" and saved["bubble_count"] == 2
     assert all(set(b) == {"bbox", "text", "kind"} for b in saved["bubbles"])
+
+
+# --- fix-pass mutation remediation --------------------------------------------------------------------------------
+
+
+def test_the_saved_output_cap_is_on_its_json_characters():
+    at_cap = {"text": "x" * (guard.SAVED_CHARS_CAP - len('{"text": ""}'))}
+    assert len(json.dumps(at_cap, ensure_ascii=False)) == guard.SAVED_CHARS_CAP == 100_000
+    assert guard._capped(at_cap) == at_cap  # at the cap: kept
+    over = {"text": at_cap["text"] + "x", "n": [1]}
+    assert guard._capped(over) == {"text": over["text"], "n": "1 item(s), not kept: too large"}
+    korean = {"glossary": ["유라" * 15_000]}  # 30,000 characters; escaped (\\uXXXX) it would be 180,000
+    assert guard._capped(korean) == korean
+
+
+@pytest.mark.asyncio
+async def test_fail_after_paid_caps_the_saved_output_itself(sleeps):
+    store = _Store()
+    await guard.fail_after_paid(store, "j", VideoJobError.internal("x"), output={"items": list(range(60))})
+    assert store.calls[0][2]["saved_output"] == {"items": list(range(50)), "items_count": 60}
+
+
+@pytest.mark.asyncio
+async def test_a_requeue_without_a_paid_output_is_one_call_and_raises_as_before(sleeps):
+    seen: list = []
+    with pytest.raises(Down):
+        await guard.requeue_or_fail(_Store(), JOB, VideoJobError.internal("x"), JobStateMachine("j"),
+                                    _failing(5, seen))
+    assert seen == [1] and sleeps == []
+    assert await guard.requeue_or_fail(_Store(), JOB, VideoJobError.internal("x"), JobStateMachine("j"),
+                                       _failing(0, [])) is None
+
+
+@pytest.mark.asyncio
+async def test_a_requeue_that_never_lands_names_itself_and_writes_no_record(sleeps, caplog):
+    seen: list = []
+    caplog.set_level(logging.INFO)
+    result = await guard.requeue_or_fail(_Store(), JOB, VideoJobError.internal("x"), _paid_machine(),
+                                         _failing(5, seen))
+    assert result["status"] == "failed" and seen == [1, 1, 1]
+    assert "[j] writing the requeue failed (try 1/3" in caplog.text
+    record = next(r for r in caplog.records if "the requeue could not be written" in r.getMessage())
+    assert record.getMessage() == "[j] the requeue could not be written; the job fails with its saved output"
+    assert record.exc_info[0] is Down and "record's failed status" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_each_lipsync_step_names_itself_in_its_retries(monkeypatch, make_world, caplog):
+    async def script(kw):
+        first = kw["first_render"].video_path
+        await kw["archive_render"](2, first)
+        assert await kw["report_sink"]({"r": 1}) == "projects/p1/lipsync-reports/job-1.json"
+        return await _fallback_script(kw)
+
+    w = make_world()
+    m, provider, prepared, machine = _lipsync_env(monkeypatch, w, script)
+
+    async def upload_json(key, value, *a, **k):
+        w.hit("upload_json_object:None", "upload_json_object", [key], {})
+
+    monkeypatch.setattr("app.services.s3.upload_json_object", upload_json)
+    for key in ("update_job_status:uploading", "upload_video:None", "download_video:None", "upload_json_object:None"):
+        w.plan[key] = (1, 1)  # each step's first try fails once
+    caplog.set_level(logging.INFO)
+    await _run_lipsync(m, provider, prepared, machine)
+    for line in ("fetching render 1 failed (try 1/3", "uploading render 2's archive failed (try 1/3",
+                 "uploading the lip-sync report failed (try 1/3", "writing the uploading status failed (try 1/3"):
+        assert line in caplog.text, line
+    w2 = make_world()
+    m, provider, prepared, machine = _lipsync_env(monkeypatch, w2, _fallback_script)
+    w2.plan["upload_video:None"] = (1, 1)
+    await _run_lipsync(m, provider, prepared, machine)
+    w3 = make_world()
+    m, provider, prepared, machine = _lipsync_env(monkeypatch, w3, _fallback_script)
+    w3.plan["upload_video:None"] = (2, 1)
+    caplog.clear()
+    await _run_lipsync(m, provider, prepared, machine)
+    assert "uploading the lip-synced clip failed (try 1/3" in caplog.text
+    caplog.clear()
+    w4 = make_world()
+    m, provider, prepared, machine = _lipsync_env(monkeypatch, w4, _fallback_script)
+    w4.plan["upload_video:None"] = (1, 1)
+    await _run_lipsync(m, provider, prepared, machine)
+    assert "uploading the raw clip failed (try 1/3" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_failed_style_scorer_logs_its_job(monkeypatch, make_world, caplog):
+    w = make_world()
+    w.plan["score:None"] = (1, -1)
+    caplog.set_level(logging.INFO)
+    await drive_prop(monkeypatch, w)
+    assert "[PROP-GEN] job-1 - style scorer failed; the sheet is kept, not measured" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_reframe_cleanup_says_so(monkeypatch, make_world):
+    w = make_world()
+    await drive_reframe(monkeypatch, w, cleaned=b"not an image")
+    assert w.job_doc["error_message"] == "The cleaned panel from Gemini is not a readable image"
+
+
+@pytest.mark.asyncio
+async def test_an_inline_resume_names_its_project_write(monkeypatch, make_world, caplog):
+    first = make_world()
+    first.plan["update_chunks:None"] = (2, -1)
+    await _batch(monkeypatch, first, inline=True)
+    resumed = make_world()
+    resumed.plan["update_chunks:None"] = (1, 1)
+    caplog.set_level(logging.INFO)
+    await _batch(monkeypatch, resumed, inline=True, job_fields={
+        "completed_chunks": 2, "retry_count": 1, "chunks_data": first.job_doc["chunks_data"]})
+    assert "[job1] writing the project's chunks failed (try 1/3" in caplog.text
