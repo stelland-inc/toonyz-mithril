@@ -29,6 +29,14 @@ The rules, used by every ``JobStateMachine`` handler that has a retry/DLQ ``_han
    output exists (other than the provider's own steps) ends the loop here: the saved output is logged
    (``S1_SAVED_OUTPUT``), the job is FAILED, not retryable, with the saved output, the FAILED write retried; it never
    raises and never queues a retry. An ``OutputSavedWriteFailed`` keeps its code, message, detail and output.
+5. The paid-output marker (CD-102): a handler whose ``_handle_error`` requeues (a retry runs the whole handler again,
+   provider call included) calls ``mark_paid_output`` right after the paid provider output exists in the run. From then
+   on ``settle_error`` settles every error itself (``fail_after_paid``: FAILED, not retryable, with the saved output; a
+   DLQ entry; the record's failed form), so no step after the paid call can pay for it again, except a genuine
+   provider failure after a paid submit (``provider_failure``), which is retried as before. Before the marker,
+   ``_handle_error`` runs exactly as before. ``skippable_write`` (a progress or status write), ``cancel_check`` (a
+   cancellation read) and ``upload_with_retry`` (the upload of the paid output) let such a run finish instead of
+   failing: they behave as before until the marker is set.
 
 The words a page shows (``error_message``, ``post_completion_error_message``, a record's ``error``) are plain; the
 addresses and the exception are in ``error_detail`` / ``post_completion_error_detail`` and ``saved_output`` (S1R-L-3).
@@ -43,6 +51,7 @@ import json
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
+from weakref import WeakKeyDictionary
 
 from app.core.errors import ErrorCode, VideoJobError, classify_exception
 from app.core.retry import RetryState
@@ -141,6 +150,70 @@ async def fetch_with_retry(fetch: Write, *, job_id: str, what: str) -> Any:
     return await _with_retry(fetch, job_id=job_id, what=what, verb="fetching")
 
 
+async def upload_with_retry(upload: Write, *, job_id: str, what: str) -> Any:
+    """CD-102: upload the paid output with the same bounded retry; the last failure is raised as it is."""
+    return await _with_retry(upload, job_id=job_id, what=what, verb="uploading")
+
+
+# CD-102: the paid output of a run, per state machine (one per run; gone with it).
+_paid: WeakKeyDictionary[JobStateMachine, dict[str, Any]] = WeakKeyDictionary()
+
+
+def mark_paid_output(state_machine: JobStateMachine, **output: Any) -> None:
+    """CD-102: the paid provider output of this run exists (and passed the handler's own check of the answer).
+
+    ``output`` is what refers to it (a provider id, a size, later the S3 address); a later call adds to it.
+    """
+    _paid.setdefault(state_machine, {}).update(output)
+
+
+def paid_output(state_machine: JobStateMachine) -> dict[str, Any] | None:
+    """The run's paid output, or ``None`` before it exists."""
+    return _paid.get(state_machine)
+
+
+def clear_paid_output(state_machine: JobStateMachine) -> None:
+    """CD-102, for a handler that resumes (the ID converter batch): the paid output is saved where a retry reads it
+    back, so a retry no longer pays for it again."""
+    _paid.pop(state_machine, None)
+
+
+def provider_failure(error: VideoJobError) -> VideoJobError:
+    """CD-102: a genuine provider failure after a paid submit (a failed poll, a render the provider reports failed or
+    timed out). ``settle_error`` lets it be retried as before."""
+    error.provider_failure = True
+    return error
+
+
+async def skippable_write(state_machine: JobStateMachine, write: Write, *, job_id: str, what: str) -> None:
+    """CD-102: a progress or status write (never COMPLETED). Before the paid output: one call, its failure raised as
+    before. After it: the bounded retry, and a write that never lands is left out (COMPLETED follows)."""
+    if state_machine not in _paid:
+        await write()
+        return
+    try:
+        await write_with_retry(write, job_id=job_id, what=what)
+    except Exception:
+        logger.warning("[%s] %s could not be written after the paid output; left out, going on", job_id, what,
+                       exc_info=True)
+
+
+async def cancel_check(
+    state_machine: JobStateMachine, check: Write, *, job_id: str, cancelled: type[BaseException],
+) -> None:
+    """CD-102: a cancellation read. Before the paid output: as before. After it, a failed read is not a cancellation
+    (as CD-101 CDR-High-1); a real cancellation still raises ``cancelled``."""
+    try:
+        await check()
+    except cancelled:
+        raise
+    except Exception:
+        if state_machine not in _paid:
+            raise
+        logger.warning("[%s] cancellation check failed after the paid output; not a cancellation, going on", job_id,
+                       exc_info=True)
+
+
 async def _try_write(write: Write, *, job_id: str, what: str) -> bool:
     """``write_with_retry`` that never raises: ``True`` when the write landed."""
     try:
@@ -202,17 +275,24 @@ async def settle_error(
     job: Any,
     error: VideoJobError,
     state_machine: JobStateMachine,
+    *,
+    record_failed: Callable[..., Awaitable[Any]] | None = None,
 ) -> dict | None:
     """The first step of a handler's ``_handle_error``; never raises.
 
     A terminal job gets a post-completion mark; a job whose COMPLETED write never landed is failed with its saved
-    output (``_fail_with_saved_output``); any other error returns ``None`` and ``_handle_error`` goes on as before.
+    output (``_fail_with_saved_output``); a run with a paid output is failed, not retried (CD-102,
+    ``_fail_with_paid_output``; ``record_failed`` is the record's failed form, called with ``error=``), unless the
+    error is a tagged provider failure; any other error returns ``None`` and ``_handle_error`` goes on as before.
     """
     saved = isinstance(error, OutputSavedWriteFailed)
     if state_machine.is_terminal:
         return await _mark_after_terminal(job_queue_service, job.id, error, state_machine)
     if saved and error.code is ErrorCode.OUTPUT_SAVED_JOB_WRITE_FAILED:
         return await _fail_with_saved_output(job_queue_service, job, error, state_machine)
+    paid = _paid.get(state_machine)
+    if paid is not None and not getattr(error, "provider_failure", False):
+        return await _fail_with_paid_output(job_queue_service, job, error, state_machine, paid, record_failed)
     return None
 
 
@@ -275,6 +355,35 @@ async def _fail_with_saved_output(
             "moved_to_dlq": moved, "record_restored": restored}
 
 
+async def _fail_with_paid_output(
+    job_queue_service: Any,
+    job: Any,
+    error: VideoJobError,
+    state_machine: JobStateMachine,
+    output: dict[str, Any],
+    record_failed: Callable[..., Awaitable[Any]] | None,
+) -> dict:
+    """CD-102: an error after the run's paid output: FAILED, not retryable, with it (``fail_after_paid``), a DLQ entry,
+    the record's failed form. A verdict that is never retried (``style_drift``, ...) keeps its own words."""
+    message = PAID_MESSAGE if error.retryable else error.message
+    result = await fail_after_paid(job_queue_service, job.id, error, output=output, state_machine=state_machine,
+                                   message=message)
+    code, detail = result["error_code"], _paid_detail(error, output)
+    retry_state = RetryState(max_retries=job.max_retries, retry_count=job.retry_count)
+    retry_state.record_failure(code, detail)
+    moved = await _try_write(
+        lambda: job_queue_service.move_to_dlq(job.id, code, detail, retry_state.failure_history),
+        job_id=job.id, what="the DLQ entry",
+    )
+    if record_failed is not None:
+        await _try_write(lambda: record_failed(error=message), job_id=job.id, what="the record's failed status")
+    return {**result, "moved_to_dlq": moved}
+
+
+def _paid_detail(error: BaseException, output: dict[str, Any] | None) -> str:
+    return f"a step after the paid call failed ({type(error).__name__}: {error}); saved output: {_describe(output or {})}"
+
+
 async def fail_after_paid(
     job_queue_service: Any,
     job_id: str,
@@ -282,20 +391,21 @@ async def fail_after_paid(
     *,
     output: dict[str, Any] | None = None,
     state_machine: JobStateMachine | None = None,
+    message: str | None = None,
     **fields: Any,
 ) -> dict:
     """CD-101: a failure after the paid call, in a handler whose own loop would run the provider again. Never raises.
 
     The job is FAILED, not retryable, with ``saved_output`` when there is one; the FAILED write gets the bounded retry.
     ``fields`` are written with it (a handler's own ``progress=0.0``). No retry is queued and no DLQ entry is written.
+    ``message`` replaces the plain ``PAID_MESSAGE`` (CD-102: a verdict's own words).
     """
     if isinstance(error, OutputSavedWriteFailed):
         code, message, detail, output = error.code.value, error.message, error.detail, error.output
     else:
         code = (error if isinstance(error, VideoJobError) else classify_exception(error)).code.value
-        message = PAID_MESSAGE
-        detail = (f"a step after the paid call failed ({type(error).__name__}: {error}); "
-                  f"saved output: {_describe(output or {})}")
+        message = message or PAID_MESSAGE
+        detail = _paid_detail(error, output)
     if output:
         _log_saved_output(job_id, output)
     logger.error("[%s] failed after the paid call, not retried: %s - %s", job_id, code, detail)
