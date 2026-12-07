@@ -1,0 +1,1086 @@
+"""CD-102 (2026-12-07, CD-101 finding F-1): a failed store or S3 step after the paid output never requeues the provider.
+
+On the base, every handler with a ``_handle_error`` requeue (S-1's list) sent any retryable error to
+``retry_failed_*_job``, which runs the whole handler again, the paid provider call included. S-1 guarded only the
+COMPLETED write and the record write after it; a progress or status write, a cancellation read, the S3 upload or any
+other step between the paid call and COMPLETED still paid the provider again (``classify_exception`` reads a store
+error as a retryable ``provider_error``).
+
+Each handler runs here end to end with its real stages from the paid call on: the store (the S-1 harness's ``World``),
+S3, the provider, the credit ledger and every sleep are fakes. No network, no Firestore, no S3, no provider.
+
+- ``test_the_calls_are_the_bases``: the success path, and every failure that must behave exactly as before (a provider
+  failure before the paid output, a provider step after a paid submit, a batch's resume), pinned to a recording made on
+  the base (``tests/golden/cd102_success_calls.json``, ``CD102_RECORD_GOLDEN=1`` on integration ``45c5887a4``).
+- ``test_a_step_after_the_paid_output_that_never_lands``: each store or S3 step after the paid output fails on every
+  try: a progress/status write or a cancellation read is ridden out (the job completes); the upload and any other step
+  fail the job, not retryable, with its saved output, a DLQ entry and the record ``failed``; never a second provider
+  call or a queued retry.
+- The guard's own pieces (``completion_guard``): the marker, the skippable write, the cancellation read, the upload
+  retry, the provider-failure tag, the settle path's outage behaviour.
+
+Video splitter has no paid call (ffprobe, scene detection and ffmpeg cuts run locally) and is unchanged.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from app.core.errors import ErrorCode, VideoJobError
+from app.core.state_machine import JobStateMachine
+from app.core.style_scorer import StyleScore
+from app.models.job import JobStatus
+from app.workers import completion_guard as guard
+from app.workers.handlers import (
+    bg_generation,
+    id_converter_generation,
+    image_generation,
+    panel_colorizer_generation,
+    panel_generation,
+    panel_splitter_generation,
+    prop_design_sheet_generation,
+    storyboard_editor_generation,
+    video_generation,
+    video_inpaint_generation,
+    webtoon_bubble_detect_generation,
+    webtoon_reframe_generation,
+)
+from tests.test_s1_terminal_guard import (
+    Down,
+    FakeQueue,
+    FakeRecords,
+    World,
+    _fake_httpx,
+    _job,
+    _key,
+    _plain,
+    _png,
+)
+
+GOLDEN = Path(__file__).parent / "golden" / "cd102_success_calls.json"
+RECORD = os.environ.get("CD102_RECORD_GOLDEN") == "1"
+PAID_MESSAGE = "The result was made, but a step after it did not finish. It has not been made again."
+
+# The behaviour CD-102 adds: strict xfail on the base 45c5887a4 (cd102-2026-12-07/logs/01-xfail-first.log).
+CD102 = pytest.mark.xfail(strict=True, raises=(AssertionError, AttributeError, KeyError, TypeError, Down),
+                          reason="CD-102: not built on 45c5887a4 (logs/01-xfail-first.log)")
+
+
+# --- the fake world: the S-1 store, plus failures that start at a given call, and a counted provider -------------
+
+
+class W(World):
+    def __init__(self):
+        super().__init__()
+        self.plan: dict[str, tuple[int, int]] = {}  # key -> (first failing call, 1-based; how many: -1 always)
+        self.provider_errors: list[BaseException | None] = []  # per provider call: raise this
+        self.cancel_at: int | None = None  # the cancellation read (1-based) that finds the job cancelled
+        self.s3: dict[str, object] = {}
+        self.score = StyleScore(0.87, True, "ok", "")
+
+    def hit(self, key: str, name: str, args, kwargs) -> None:
+        super().hit(key, name, args, kwargs)
+        if key in self.plan:
+            start, count = self.plan[key]
+            n = self.tries(key)
+            if n >= start and (count < 0 or n < start + count):
+                raise Down(f"{key}: the store is unavailable")
+
+    def call_provider(self, name: str):
+        self.provider += 1
+        self.calls.append(["provider", [name], {}])
+        if self.provider_errors:
+            error = self.provider_errors.pop(0)
+            if error is not None:
+                raise error
+
+
+@pytest.fixture
+def make_world(monkeypatch):
+    """A fresh world per run, with the guard's sleeps and every queued task faked (a world per run: a probe first)."""
+
+    def make() -> W:
+        w = W()
+
+        async def fake_sleep(delay):
+            w.sleeps.append(delay)
+
+        monkeypatch.setattr(guard, "_sleep", fake_sleep)
+        from app.workers import tasks
+
+        for name in dir(tasks):
+            task = getattr(tasks, name)
+            if hasattr(task, "kiq"):
+                monkeypatch.setattr(task, "kiq", w.kiq)
+        monkeypatch.setattr("app.services.credits.get_credits_service", lambda: MagicMock(record_credit=AsyncMock()))
+        return w
+
+    return make
+
+
+def _setup(mp, module, w: W, job) -> FakeQueue:
+    queue = FakeQueue(w, job)
+    mp.setattr(module, "get_job_queue_service", lambda: queue)
+    mp.setattr(module, "bind_job_context", lambda _job: None)
+    for name in ("check_cancellation", "_check_cancellation"):
+        if hasattr(module, name):
+            mp.setattr(module, name, _reader(module, w))
+    if hasattr(module, "_get_api_key"):
+        mp.setattr(module, "_get_api_key", lambda *_a, **_k: "key")
+    return queue
+
+
+def _reader(module, w: W):
+    async def read(job_id):
+        w.hit("cancel_read:None", "cancel_read", [job_id], {})
+        if w.cancel_at is not None and w.tries("cancel_read:None") == w.cancel_at:
+            raise module.CancellationRequested(f"Job {job_id} was cancelled")
+
+    return read
+
+
+def _uploader(w: W, name: str):
+    async def upload(data, key, *args, **kwargs):
+        w.hit(f"{name}:None", name, [key], {})
+        return f"https://cdn/{key}"
+
+    return upload
+
+
+def _stage(walk: tuple[JobStatus, ...], returns=None):
+    """A stubbed stage before the paid call: walks the state machine as the real one does."""
+
+    async def stage(*args, **kwargs):
+        machine = next(a for a in [*args, *kwargs.values()] if isinstance(a, JobStateMachine))
+        for status in walk:
+            machine.transition_to(status)
+        return returns
+
+    return stage
+
+
+class ImageProvider:
+    def __init__(self, w: W):
+        self.w = w
+
+    def validate_request(self, request):
+        return None
+
+    async def generate_image(self, request, api_key):
+        self.w.call_provider("generate_image")
+        return _png()
+
+
+async def _image_call(w: W, *args, **kwargs) -> bytes:
+    w.call_provider("generate")
+    return _png()
+
+
+# --- one driver per handler: the real stages from the paid call on ----------------------------------------------
+
+
+async def drive_bg(mp, w):
+    m = bg_generation
+    _setup(mp, m, w, _job(bg_id="bg1", bg_angle="front", bg_name="Cafe"))
+    mp.setattr(m, "get_bg_angle_service", lambda: FakeRecords(w))
+    mp.setattr(m, "build_bg_sheet_qa_report", lambda *a, **k: {"items": [], "overall_pass": True})
+    mp.setattr(m, "gemini_image_provider", ImageProvider(w))
+    mp.setattr(m, "upload_image", _uploader(w, "upload_image"))
+    return await m.process_bg_generation("job-1", "worker-1")
+
+
+async def drive_image(mp, w):
+    m = image_generation
+    _setup(mp, m, w, _job(frame_id="f1"))
+    mp.setattr(m, "get_image_frame_service", lambda: FakeRecords(w))
+    mp.setattr(m, "_stage_prepare", _stage((JobStatus.PREPARING,), returns=([], [], [])))
+    mp.setattr(m, "gemini_image_provider", ImageProvider(w))
+    mp.setattr(m, "upload_image", _uploader(w, "upload_image"))
+    return await m.process_image_generation("job-1", "worker-1")
+
+
+async def drive_panel(mp, w):
+    m = panel_generation
+    _setup(mp, m, w, _job())
+    mp.setattr(m, "_stage_prepare", _stage((JobStatus.PREPARING,), returns="prompt"))
+    mp.setattr(m, "generate_panel_image_for_provider", lambda **k: _image_call(w))
+    mp.setattr(m, "upload_image", _uploader(w, "upload_image"))
+    return await m.process_panel_generation("job-1", "img64", "worker-1")
+
+
+async def drive_panel_colorizer(mp, w):
+    m = panel_colorizer_generation
+    _setup(mp, m, w, _job())
+    mp.setattr(m, "_stage_prepare", _stage((JobStatus.PREPARING,), returns="prompt"))
+    mp.setattr(m, "generate_colorized_image_for_provider", lambda **k: _image_call(w))
+    mp.setattr(m, "upload_image", _uploader(w, "upload_image"))
+    return await m.process_panel_colorizer_generation("job-1", "img64", [], "worker-1")
+
+
+async def drive_storyboard_editor(mp, w):
+    m = storyboard_editor_generation
+    _setup(mp, m, w, _job(operation="generate"))
+    mp.setattr(m, "_stage_prepare", _stage((JobStatus.PREPARING,), returns=([], None, None)))
+    mp.setattr(m, "genai", SimpleNamespace(Client=lambda api_key: None))
+    mp.setattr(m, "_call_gemini_generate", lambda *a, **k: _image_call(w))
+    mp.setattr(m, "upload_image", _uploader(w, "upload_image"))
+    return await m.process_storyboard_editor_generation("job-1", "worker-1")
+
+
+async def drive_prop(mp, w, **fields):
+    m = prop_design_sheet_generation
+    job = _job(**{"prop_id": "prop-1", "prop_name": "C_A", "prop_category": "character", "style_retry_count": 0,
+                  "max_style_retries": 2, "style_attempt": 0, **fields})
+    _setup(mp, m, w, job)
+    mp.setattr(m, "get_prop_design_sheet_service", lambda: FakeRecords(w))
+    mp.setattr(m.settings, "judge_gate7_enabled", False, raising=False)
+    mp.setattr(m, "_stage_prepare", _stage((JobStatus.PREPARING,), returns=([], [], [], [], None)))
+    mp.setattr(m, "_generate_with_gemini", lambda *a, **k: _image_call(w))
+    mp.setattr(m, "upload_image", _uploader(w, "upload_image"))
+
+    async def score(*args, **kwargs):
+        w.hit("score:None", "score", [], {})
+        return w.score
+
+    mp.setattr(m, "_stage_score", score)
+    mp.setattr(m, "_stage_head_crop", AsyncMock(return_value=(None, "disabled")))
+    return await m.process_prop_design_sheet_generation("job-1", "worker-1")
+
+
+class VideoProvider:
+    id = "veo"
+
+    def __init__(self, w: W, statuses):
+        self.w = w
+        self.statuses = list(statuses)
+
+    def validate_request(self, request):
+        return None
+
+    async def submit_job(self, request, api_key):
+        self.w.call_provider("submit_job")
+        return SimpleNamespace(job_id="pj1")
+
+    def get_constraints(self):
+        return SimpleNamespace(polling=SimpleNamespace(interval_ms=0, max_attempts=8))
+
+    async def check_status(self, provider_job_id, api_key):
+        self.w.hit("check_status:None", "check_status", [provider_job_id], {})
+        status = self.statuses.pop(0) if self.statuses else "running"
+        return SimpleNamespace(status=status, total_tokens=None, error="the render failed")
+
+    async def download_video(self, provider_job_id, api_key):
+        self.w.hit("download_video:None", "download_video", [provider_job_id], {})
+        return b"mp4"
+
+
+# Six polls: a cancellation read at the sixth (attempt 5), then completed.
+POLLS = ["running"] * 5 + ["completed"]
+
+
+async def drive_video(mp, w, statuses=POLLS):
+    m = video_generation
+    _setup(mp, m, w, _job(scene_index=2, clip_index=3, provider_id="veo", duration=5))
+    provider = VideoProvider(w, statuses)
+    mp.setattr(m, "get_video_clip_service", lambda: FakeRecords(w))
+    mp.setattr(m, "get_provider", lambda _pid: provider)
+    mp.setattr(m.settings, "video_technical_qc_enabled", False, raising=False)
+    mp.setattr(m, "_dispatch_intent_eval", AsyncMock())
+    mp.setattr(m, "upload_video", _uploader(w, "upload_video"))
+    return await m.process_video_generation("job-1", "worker-1")
+
+
+async def drive_video_poll_fails(mp, w):
+    return await drive_video(mp, w, statuses=["running", "failed"])
+
+
+async def drive_video_poll_times_out(mp, w):
+    return await drive_video(mp, w, statuses=["running"] * 8)
+
+
+def _inpaint_vertex(w: W, polls):
+    polls = list(polls)
+
+    async def submit(**kwargs):
+        w.call_provider("submit_inpaint_job")
+        return "operations/op1"
+
+    async def poll(**kwargs):
+        w.hit("poll_inpaint_job:None", "poll_inpaint_job", [kwargs["operation_name"]], {})
+        return polls.pop(0) if polls else {"done": False, "error": None}
+
+    async def download(**kwargs):
+        w.hit("download_video_from_gcs:None", "download_video_from_gcs", [kwargs["gcs_uri"]], {})
+        return b"mp4"
+
+    return SimpleNamespace(submit_inpaint_job=submit, poll_inpaint_job=poll, download_video_from_gcs=download,
+                           POLL_MAX_ATTEMPTS=8, POLL_INTERVAL_SECONDS=0)
+
+
+INPAINT_POLLS = [{"done": False, "error": None}] * 5 + [
+    {"done": True, "error": None, "videos": [{"gcsUri": "gs://out/v.mp4"}]}]
+
+
+async def drive_video_inpaint(mp, w, polls=INPAINT_POLLS):
+    m = video_inpaint_generation
+    _setup(mp, m, w, _job(video_gcs_uri="gs://in/p1/video.mp4", mask_gcs_uri="gs://in/p1/mask.png"))
+    for name, value in (("vertex_service_account_json", "{}"), ("vertex_ai_project_id", "vp"),
+                        ("gcs_output_bucket", "out"), ("vertex_ai_location", "us")):
+        mp.setattr(m.settings, name, value, raising=False)
+    mp.setattr(m, "check_project", AsyncMock())
+    mp.setattr(m, "gcs_upload_ok", lambda *a: True)
+    mp.setattr(m, "vertex_inpaint", _inpaint_vertex(w, polls))
+    mp.setattr(m, "upload_video", _uploader(w, "upload_video"))
+    return await m.process_video_inpaint_generation("job-1", "worker-1")
+
+
+async def drive_video_inpaint_poll_fails(mp, w):
+    return await drive_video_inpaint(mp, w, polls=[{"done": False, "error": None}, {"done": True, "error": "bad"}])
+
+
+async def drive_panel_splitter(mp, w):
+    m = panel_splitter_generation
+    _setup(mp, m, w, _job(page_id="page1", page_index=1, reading_direction="rtl"))
+    mp.setattr(m, "httpx", _fake_httpx(_png((200, 300))))
+    mp.setattr(m, "uuid", SimpleNamespace(uuid4=lambda: "panel-uuid"))
+
+    async def detect(*args, **kwargs):
+        w.call_provider("detect_panels")
+        return [{"box_2d": [0, 0, 500, 500], "label": "P1"}, {"box_2d": [500, 500, 1000, 1000], "label": "P2"}], None
+
+    mp.setattr(m, "detect_panels_with_gemini", detect)
+    mp.setattr(m, "upload_image", _uploader(w, "upload_image"))
+    return await m.process_panel_splitter("job-1", "https://cdn/page.png", None, "worker-1")
+
+
+async def drive_bubble_detect(mp, w):
+    m = webtoon_bubble_detect_generation
+    _setup(mp, m, w, _job(page_index=4))
+    mp.setattr(m, "_stage_prepare", _stage((JobStatus.PREPARING,), returns=_png((400, 600))))
+
+    async def detect(image_bytes, api_key):
+        w.call_provider("detect_bubbles")
+        return [{"box_2d": [100, 100, 300, 300], "text": "hi", "kind": "speech"},
+                {"box_2d": [500, 500, 700, 700], "text": "yo", "kind": "thought"}], None
+
+    mp.setattr(m, "_detect_bubbles_gemini", detect)
+    mp.setattr(m, "get_credits_service", lambda: SimpleNamespace(record_credit=_booking(w)))
+    mp.setattr(m, "uuid", SimpleNamespace(uuid4=_counter("bubble")))
+    mp.setattr(m, "upload_image", _uploader(w, "upload_image"))
+    return await m.process_webtoon_bubble_detect("job-1", api_key="key", worker_id="worker-1")
+
+
+def _counter(prefix: str):
+    seen = []
+
+    def next_id():
+        seen.append(1)
+        return f"{prefix}-{len(seen)}"
+
+    return next_id
+
+
+def _booking(w: W):
+    async def record_credit(**kwargs):
+        w.hit("record_credit:None", "record_credit", [], {"provider_id": kwargs.get("provider_id")})
+
+    return record_credit
+
+
+PLACEMENT = {"offsetX": 0, "offsetY": 10, "scaledWidth": 800, "scaledHeight": 600, "origWidth": 64, "origHeight": 48,
+             "targetWidth": 800, "targetHeight": 1066}
+
+
+async def drive_reframe(mp, w):
+    m = webtoon_reframe_generation
+    _setup(mp, m, w, _job(page_index=2, clip_index=5, webtoon_panel_image_ref="https://cdn/panel.png"))
+    mp.setattr(m, "download_image", AsyncMock(return_value=_png()))
+
+    async def gemini(**kwargs):
+        w.call_provider("gemini_cleanup")
+        return _png(), None
+
+    mp.setattr(m, "_call_gemini_generate", gemini)
+    mp.setattr(m, "get_credits_service", lambda: SimpleNamespace(record_credit=_booking(w)))
+    mp.setattr(m, "_contain_panel_in_portrait_frame", lambda *a: (b"framed", dict(PLACEMENT)))
+    mp.setattr(m, "upload_image", _uploader(w, "upload_image"))
+    return await m.process_webtoon_reframe_generation("job-1", "worker-1")
+
+
+def _glossary_entities() -> list[dict]:
+    return [{"name": "유라", "type": "CHARACTER", "role": "main", "variants": [{"id": "C_YURA", "description": "d"}]},
+            {"name": "카페", "type": "LOCATION", "role": "extra", "variants": [{"id": "L_CAFE", "description": "d"}]}]
+
+
+async def drive_glossary(mp, w):
+    from tests.test_id_converter_character_registry import Wiring
+
+    h = id_converter_generation
+    wiring = Wiring(mp, gate=False, series_id=None, resolve=AsyncMock())
+    wiring.job.max_retries, wiring.job.retry_count = 3, 0
+    _setup(mp, h, w, wiring.job)
+
+    async def analyze(*args, **kwargs):
+        w.call_provider("analyze_glossary")
+        return _glossary_entities(), MagicMock()
+
+    mp.setattr(h, "_analyze_glossary_with_gemini", analyze)
+    mp.setattr(h, "get_id_converter_service", lambda: FakeRecords(w))
+    mp.setattr(h, "build_id_converter_qa_report", lambda *a, **k: {"items": [], "overall_pass": True})
+    return await h.process_glossary_analysis("job1")
+
+
+def _batch(mp, w, *, inline: bool = False, span: bool = False):
+    from contextlib import asynccontextmanager
+
+    h = id_converter_generation
+    mp.setattr(h.settings, "id_converter_parallel_chunks_enabled", False, raising=False)
+    mp.setattr(h.settings, "pictures_bucket", "pics", raising=False)
+
+    @asynccontextmanager
+    async def no_limit(provider):
+        yield
+
+    mp.setattr(h, "distributed_rate_limit", no_limit)
+    job = SimpleNamespace(
+        id="job1", project_id="proj", user_id="u", type=SimpleNamespace(value="id_converter_batch"),
+        status=JobStatus.PENDING, source_key=None if inline else "mithril/proj/id-converter/source.txt",
+        chunks_data=[{"originalIndex": 0, "originalText": "abc"}, {"originalIndex": 1, "originalText": "def"}]
+        if inline else None,
+        completed_chunks=0, total_chunks=None, current_chunk_index=0, glossary_result=[],
+        cancellation_requested=False, max_retries=3, retry_count=0, chapter_sources=None,
+        completed_chunk_indexes=None,
+    )
+    _setup(mp, h, w, job)
+    mp.setattr(h, "get_id_converter_service", lambda: FakeRecords(w))
+    mp.setattr(h, "record_prompt_call", AsyncMock())
+    mp.setattr(h, "validate_id_converter_batch_chunk_output", lambda *a, **k: None)
+    mp.setattr(h, "_tagging_mode", AsyncMock(return_value=h.SPAN_MODE if span else None))
+    mp.setattr(h, "create_chunks", lambda text: [{"originalIndex": 0, "originalText": "abc\n"},
+                                                 {"originalIndex": 1, "originalText": "def\n"}])
+
+    async def download(key, bucket=None):
+        w.hit("download_text_object:None", "download_text_object", [key], {})
+        return "abc\ndef\n" if key == job.source_key else w.s3[key]
+
+    async def upload(key, text, bucket=None):
+        w.hit("upload_text_object:None", "upload_text_object", [key], {})
+        w.s3[key] = text
+
+    async def upload_json(key, value, bucket=None):
+        w.hit("upload_json_object:None", "upload_json_object", [key], {})
+        w.s3[key] = value
+
+    async def convert(chunk_text, glossary, prev, api_key, template=None):
+        w.call_provider("convert_chunk")
+        return f"T[{chunk_text[:3]}]", {}
+
+    async def span_tagger(prompt, api_key):
+        w.call_provider("span_tagger")
+        return "", {}
+
+    mp.setattr(h, "download_text_object", download)
+    mp.setattr(h, "upload_text_object", upload)
+    mp.setattr(h, "upload_json_object", upload_json)
+    mp.setattr(h, "_convert_chunk_with_gemini", convert)
+    mp.setattr(h, "_call_span_tagger", span_tagger)
+    mp.setattr("app.services.credits.get_text_cost_from_usage", lambda *a: 0.0)
+    return h.process_batch_conversion("job1")
+
+
+async def drive_batch(mp, w):
+    return await _batch(mp, w)
+
+
+async def drive_batch_inline(mp, w):
+    return await _batch(mp, w, inline=True)
+
+
+async def drive_batch_span(mp, w):
+    return await _batch(mp, w, span=True)
+
+
+DRIVERS = {
+    "bg": drive_bg, "image": drive_image, "panel": drive_panel, "panel_colorizer": drive_panel_colorizer,
+    "storyboard_editor": drive_storyboard_editor, "prop": drive_prop, "video": drive_video,
+    "video_inpaint": drive_video_inpaint, "panel_splitter": drive_panel_splitter,
+    "bubble_detect": drive_bubble_detect, "reframe": drive_reframe, "id_converter_glossary": drive_glossary,
+    "id_converter_batch": drive_batch, "id_converter_batch_inline": drive_batch_inline,
+    "id_converter_batch_span": drive_batch_span,
+}
+# The record each handler's failed form is written to, with the method's identity fields.
+RECORDS = {"bg": "update_angle_status", "image": "update_frame_status", "prop": "update_prop_design_sheet",
+           "video": "update_clip_status"}
+
+
+# --- the recording: the success path and every failure that must stay as before ------------------------------------
+
+
+def _fail_provider(w: W, at: int = 0):
+    w.provider_errors = [None] * at + [Down("the provider is unavailable")]
+
+
+SCENARIOS = {
+    **{f"{name}/success": (name, None) for name in DRIVERS},
+    # A provider failure before the paid output: requeued exactly as before.
+    **{f"{name}/provider_fails": (name, _fail_provider) for name in DRIVERS},
+    # A provider step after a paid submit (a poll that fails, a render reported failed, a poll timeout): as before.
+    "video/poll_raises": ("video", lambda w: w.plan.update({"check_status:None": (3, -1)})),
+    "video/render_failed": ("video_poll_fails", None),
+    "video/poll_times_out": ("video_poll_times_out", None),
+    "video_inpaint/poll_raises": ("video_inpaint", lambda w: w.plan.update({"poll_inpaint_job:None": (2, -1)})),
+    "video_inpaint/render_failed": ("video_inpaint_poll_fails", None),
+    # The batch resumes: the second chunk's provider call fails once the first chunk is saved; a write after every
+    # chunk is saved fails. Both are requeued (a resume that pays for nothing already made), as before.
+    "id_converter_batch/second_chunk_fails": ("id_converter_batch", lambda w: _fail_provider(w, at=1)),
+    "id_converter_batch/final_write_fails": ("id_converter_batch",
+                                             lambda w: w.plan.update({"upload_text_object:None": (3, -1)})),
+    "id_converter_batch_inline/second_chunk_fails": ("id_converter_batch_inline", lambda w: _fail_provider(w, at=1)),
+    "id_converter_batch_span/second_chunk_fails": ("id_converter_batch_span", lambda w: _fail_provider(w, at=1)),
+    # A real cancellation after the paid output still cancels.
+    "bg/cancelled_after_paid": ("bg", lambda w: setattr(w, "cancel_at", 3)),
+}
+EXTRA_DRIVERS = {"video_poll_fails": drive_video_poll_fails, "video_poll_times_out": drive_video_poll_times_out,
+                 "video_inpaint_poll_fails": drive_video_inpaint_poll_fails}
+
+
+CLOCK_FIELDS = {"cancelled_at", "completed_at", "generated_at"}  # wall-clock stamps
+STAMP = re.compile(r"\d{13}")  # a millisecond stamp in a file name (generate_bg_filename)
+
+
+def _normal(value):
+    """The recording without wall-clock stamps or the retry delay's jitter."""
+    if isinstance(value, dict):
+        return {k: ("<delay>" if k == "retry_after" else _normal(v)) for k, v in value.items() if k not in CLOCK_FIELDS}
+    if isinstance(value, list):
+        return [_normal(v) for v in value]
+    if isinstance(value, str):
+        return STAMP.sub("<ms>", value)
+    return value
+
+
+async def _run(mp, w: W, name: str):
+    return await {**DRIVERS, **EXTRA_DRIVERS}[name](mp, w)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scenario", list(SCENARIOS))
+async def test_the_calls_are_the_bases(monkeypatch, make_world, scenario):
+    name, setup = SCENARIOS[scenario]
+    w = make_world()
+    if setup:
+        setup(w)
+    result = await _run(monkeypatch, w, name)
+    assert w.sleeps == []
+    recorded = _normal({"result": _plain(result), "calls": w.calls, "kiq": len(w.kiq.await_args_list)})
+    if RECORD:
+        golden = json.loads(GOLDEN.read_text(encoding="utf-8")) if GOLDEN.exists() else {}
+        golden[scenario] = recorded
+        GOLDEN.write_text(json.dumps(golden, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    assert recorded == json.loads(GOLDEN.read_text(encoding="utf-8"))[scenario]
+
+
+# --- a step after the paid output fails on every try ---------------------------------------------------------------
+
+
+def _raiser(w: W, key: str, real):
+    """``real`` with a counted step in front of it, so a plan can fail it (a bug after the paid output)."""
+
+    def call(*args, **kwargs):
+        w.hit(key, key.split(":")[0], [], {})
+        return real(*args, **kwargs)
+
+    return call
+
+
+def _bug(module_attr: str):
+    """Setup: the module's ``module_attr`` raises (a pure step after the paid output, standing for any bug)."""
+
+    def setup(mp, module, w):
+        mp.setattr(module, module_attr, _raiser(w, "bug:None", getattr(module, module_attr)))
+
+    return setup
+
+
+MODULES = {"bg": bg_generation, "image": image_generation, "panel": panel_generation,
+           "panel_colorizer": panel_colorizer_generation, "storyboard_editor": storyboard_editor_generation,
+           "prop": prop_design_sheet_generation, "video": video_generation, "video_inpaint": video_inpaint_generation,
+           "panel_splitter": panel_splitter_generation, "bubble_detect": webtoon_bubble_detect_generation,
+           "reframe": webtoon_reframe_generation, "id_converter_glossary": id_converter_generation,
+           "id_converter_batch": id_converter_generation, "id_converter_batch_inline": id_converter_generation,
+           "id_converter_batch_span": id_converter_generation}
+
+# (handler, step, the failing key, which of its calls after the first paid call fails first, the outcome, setup)
+# skip: ridden out (bounded retry, then left out), the job completes. once: a fail-open step (a credit booking, tried
+# once), the job completes. fail: FAILED, not retryable, saved output, DLQ, record failed; never a second paid call.
+IMAGE_STEPS = [("progress", "update_job:None", 1, "skip"), ("cancel read", "cancel_read:None", 1, "skip"),
+               ("uploading status", "update_job_status:uploading", 1, "skip"),
+               ("upload", "upload_image:None", 1, "fail")]
+CASES = [
+    *[("bg", *step) for step in IMAGE_STEPS],
+    ("bg", "filename (a bug)", "bug:None", 1, "fail", _bug("generate_bg_filename")),
+    *[("image", *step) for step in IMAGE_STEPS],
+    ("image", "filename (a bug)", "bug:None", 1, "fail", _bug("generate_image_filename")),
+    ("panel", "uploading status", "update_job_status:uploading", 1, "skip"),
+    ("panel", "upload", "upload_image:None", 1, "fail"),
+    ("panel", "filename (a bug)", "bug:None", 1, "fail", _bug("generate_panel_filename")),
+    *[("panel_colorizer", *step) for step in IMAGE_STEPS],
+    *[("storyboard_editor", *step) for step in IMAGE_STEPS],
+    *[("prop", *step) for step in IMAGE_STEPS],
+    ("prop", "style score", "score:None", 1, "fail"),
+    ("video", "submitted status", "update_job_status:submitted", 1, "skip"),
+    ("video", "cancel read after the submit", "cancel_read:None", 1, "skip"),
+    ("video", "cancel read in the poll", "cancel_read:None", 2, "skip"),
+    ("video", "polling status", "update_job_status:polling", 1, "skip"),
+    ("video", "poll progress", "update_job:None", 1, "skip"),
+    ("video", "uploading status", "update_job_status:uploading", 1, "skip"),
+    ("video", "download", "download_video:None", 1, "fail"),
+    ("video", "upload", "upload_video:None", 1, "fail"),
+    ("video", "filename (a bug)", "bug:None", 1, "fail", _bug("generate_video_filename")),
+    ("video_inpaint", "submitted status", "update_job_status:submitted", 1, "skip"),
+    ("video_inpaint", "cancel read after the submit", "cancel_read:None", 1, "skip"),
+    ("video_inpaint", "cancel read in the poll", "cancel_read:None", 2, "skip"),
+    ("video_inpaint", "polling status", "update_job_status:polling", 1, "skip"),
+    ("video_inpaint", "poll progress", "update_job:None", 1, "skip"),
+    ("video_inpaint", "uploading status", "update_job_status:uploading", 1, "skip"),
+    ("video_inpaint", "download", "download_video_from_gcs:None", 1, "fail"),
+    ("video_inpaint", "upload", "upload_video:None", 1, "fail"),
+    ("panel_splitter", "cancel read", "cancel_read:None", 1, "skip"),
+    ("panel_splitter", "uploading status", "update_job_status:uploading", 1, "skip"),
+    ("panel_splitter", "page address", "update_job:None", 1, "skip"),
+    ("panel_splitter", "panel upload (left out, as before)", "upload_image:None", 1, "skip"),
+    ("panel_splitter", "a panel's encoding (a bug)", "bug:None", 1, "fail", _bug("fit_for_webp")),
+    ("bubble_detect", "credit booking", "record_credit:None", 1, "once"),
+    ("bubble_detect", "progress", "update_job:None", 1, "skip"),
+    ("bubble_detect", "cancel read", "cancel_read:None", 1, "skip"),
+    ("bubble_detect", "uploading status", "update_job_status:uploading", 1, "skip"),
+    ("bubble_detect", "crop upload (left out, as before)", "upload_image:None", 1, "skip"),
+    ("bubble_detect", "last progress", "update_job:None", 2, "skip"),
+    ("bubble_detect", "page size (a bug)", "bug:None", 1, "fail", _bug("_page_dimensions")),
+    ("reframe", "credit booking", "record_credit:None", 1, "once"),
+    ("reframe", "progress", "update_job:None", 1, "skip"),
+    ("reframe", "cancel read", "cancel_read:None", 1, "skip"),
+    ("reframe", "uploading status", "update_job_status:uploading", 1, "skip"),
+    ("reframe", "upload", "upload_image:None", 1, "fail"),
+    ("reframe", "upload key (a bug)", "bug:None", 1, "fail", _bug("get_webtoon_reframe_key")),
+    ("id_converter_glossary", "glossary save", "update_glossary:None", 1, "fail"),
+    ("id_converter_glossary", "cancel read", "cancel_read:None", 1, "skip"),
+    ("id_converter_glossary", "series check (a bug)", "bug:None", 1, "fail", _bug("_usable_series")),
+    ("id_converter_batch", "cancel read while the chunk is saved", "cancel_read:None", 1, "skip"),
+    ("id_converter_batch", "chunk text upload", "upload_text_object:None", 1, "fail"),
+    ("id_converter_batch", "chunk count write", "update_job:None", 1, "fail"),
+    ("id_converter_batch_inline", "chunk write", "update_job:None", 1, "fail"),
+    ("id_converter_batch_inline", "project chunks write", "update_chunks:None", 1, "fail"),
+    ("id_converter_batch_span", "chunk report upload", "upload_json_object:None", 1, "fail"),
+    ("id_converter_batch_span", "chunk text upload", "upload_text_object:None", 1, "fail"),
+]
+
+
+def _case_id(case) -> str:
+    return f"{case[0]}/{case[1]}"
+
+
+async def _probe_start(mp, make_world, case) -> int:
+    """Which call of ``key`` (1-based) is the ``nth`` one after the first paid call, on a successful run."""
+    name, _step, key, nth = case[:4]
+    probe = make_world()
+    if len(case) > 5:
+        case[5](mp, MODULES[name], probe)
+    assert (await _run(mp, probe, name))["status"] == "completed"
+    paid = next(i for i, call in enumerate(probe.calls) if call[0] == "provider")
+    before = sum(1 for call in probe.calls[:paid] if _key(call[0], call[1], call[2]) == key)
+    return before + nth
+
+
+def _assert_failed_with_saved_output(w: W, result: dict, name: str, caplog) -> dict:
+    doc = w.job_doc
+    assert result["status"] == "failed", result
+    assert w.provider == 1
+    w.kiq.assert_not_awaited()
+    assert doc["status"] == "failed" and doc["error_retryable"] is False
+    assert isinstance(doc.get("saved_output"), dict) and doc["saved_output"]
+    assert doc["error_detail"].startswith("a step after the paid call failed (")
+    assert w.dlq == [doc["error_code"]]
+    if name in RECORDS:
+        assert w.records[RECORDS[name]]["status"] == "failed"
+        assert w.records[RECORDS[name]]["error"] == doc["error_message"]
+    assert any(r.getMessage().startswith("S1_SAVED_OUTPUT job=job") for r in caplog.records)
+    return doc
+
+
+@CD102
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", CASES, ids=[_case_id(c) for c in CASES])
+async def test_a_step_after_the_paid_output_that_never_lands(monkeypatch, make_world, case, caplog):
+    name, _step, key, _nth, outcome = case[:5]
+    start = await _probe_start(monkeypatch, make_world, case)
+    w = make_world()
+    if len(case) > 5:
+        case[5](monkeypatch, MODULES[name], w)
+    w.plan[key] = (start, -1)
+    caplog.set_level(logging.INFO)
+    result = await _run(monkeypatch, w, name)
+    if outcome == "fail":
+        doc = _assert_failed_with_saved_output(w, result, name, caplog)
+        assert doc["error_message"] == PAID_MESSAGE
+        if key != "bug:None":  # a store or S3 step: the bounded retry, three tries
+            assert w.tries(key) - (start - 1) == 3 and w.sleeps[:2] == [0.5, 1.5]
+        return
+    assert result["status"] == "completed", result
+    assert w.provider == 1
+    w.kiq.assert_not_awaited()
+    assert w.job_doc["status"] == "completed" and w.dlq == []
+    if outcome == "skip":
+        assert w.tries(key) - (start - 1) >= 3 and w.sleeps[:2] == [0.5, 1.5]
+    else:  # a fail-open credit booking: tried once, never retried
+        assert w.tries(key) - (start - 1) == 1
+
+
+TWICE = [("bg", "upload", "upload_image:None", 1), ("video", "download", "download_video:None", 1),
+         ("video", "upload", "upload_video:None", 1),
+         ("video_inpaint", "download", "download_video_from_gcs:None", 1),
+         ("video_inpaint", "upload", "upload_video:None", 1), ("reframe", "upload", "upload_image:None", 1),
+         ("id_converter_glossary", "glossary save", "update_glossary:None", 1),
+         ("id_converter_batch", "chunk text upload", "upload_text_object:None", 1),
+         ("id_converter_batch", "chunk count write", "update_job:None", 1),
+         ("id_converter_batch_inline", "chunk write", "update_job:None", 1),
+         ("id_converter_batch_inline", "project chunks write", "update_chunks:None", 1),
+         ("id_converter_batch_span", "chunk report upload", "upload_json_object:None", 1)]
+
+
+@CD102
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", TWICE, ids=[_case_id(c) for c in TWICE])
+async def test_a_step_after_the_paid_output_that_fails_twice_lands_on_the_third_try(monkeypatch, make_world, case):
+    name, _step, key, _nth = case
+    start = await _probe_start(monkeypatch, make_world, case)
+    w = make_world()
+    w.plan[key] = (start, 2)
+    result = await _run(monkeypatch, w, name)
+    assert result["status"] == "completed", result
+    assert w.provider == 1 and w.sleeps == [0.5, 1.5] and w.dlq == []
+    w.kiq.assert_not_awaited()
+    assert w.tries(key) - (start - 1) >= 3
+
+
+@CD102
+@pytest.mark.asyncio
+async def test_the_upload_that_never_lands_keeps_the_provider_reference(monkeypatch, make_world, caplog):
+    """The bytes are lost; the saved output (and the log line) names the provider and the size."""
+    case = ("bg", "upload", "upload_image:None", 1)
+    w = make_world()
+    w.plan["upload_image:None"] = (await _probe_start(monkeypatch, make_world, case), -1)
+    caplog.set_level(logging.INFO)
+    await drive_bg(monkeypatch, w)
+    assert w.job_doc["saved_output"] == {"provider": "gemini", "image_bytes": len(_png())}
+    assert 'S1_SAVED_OUTPUT job=job-1 output={"image_bytes": %d, "provider": "gemini"}' % len(_png()) in caplog.text
+    assert "saved output: provider: gemini; image_bytes: %d" % len(_png()) in w.job_doc["error_detail"]
+
+
+@CD102
+@pytest.mark.asyncio
+async def test_a_video_whose_download_never_lands_keeps_the_provider_job(monkeypatch, make_world):
+    case = ("video", "download", "download_video:None", 1)
+    w = make_world()
+    w.plan["download_video:None"] = (await _probe_start(monkeypatch, make_world, case), -1)
+    await drive_video(monkeypatch, w)
+    assert w.job_doc["saved_output"] == {"provider": "veo", "provider_job_id": "pj1"}
+    assert w.records["update_clip_status"] == {"project_id": "p1", "scene_index": 2, "clip_index": 3,
+                                               "status": "failed", "error": PAID_MESSAGE}
+
+
+@CD102
+@pytest.mark.asyncio
+async def test_an_inpaint_whose_upload_never_lands_keeps_the_provider_output(monkeypatch, make_world):
+    case = ("video_inpaint", "upload", "upload_video:None", 1)
+    w = make_world()
+    w.plan["upload_video:None"] = (await _probe_start(monkeypatch, make_world, case), -1)
+    await drive_video_inpaint(monkeypatch, w)
+    assert w.job_doc["saved_output"] == {"provider": "vertex_inpaint", "provider_job_id": "operations/op1",
+                                         "output_gcs_uri": "gs://out/v.mp4"}
+
+
+@CD102
+@pytest.mark.asyncio
+async def test_a_prop_whose_scorer_fails_keeps_the_saved_sheet(monkeypatch, make_world):
+    case = ("prop", "style score", "score:None", 1)
+    w = make_world()
+    w.plan["score:None"] = (await _probe_start(monkeypatch, make_world, case), -1)
+    await drive_prop(monkeypatch, w)
+    saved = w.job_doc["saved_output"]
+    assert saved["provider"] == "gemini" and saved["image_url"].startswith("https://cdn/")
+    assert saved["s3_file_name"] and w.records["update_prop_design_sheet"]["status"] == "failed"
+
+
+@CD102
+@pytest.mark.asyncio
+async def test_a_style_drift_after_the_last_retry_keeps_its_code_and_words(monkeypatch, make_world):
+    """A non-retryable verdict after the paid output keeps its own code and message (the RC3 sheet page reads
+    ``style_drift``); it gains the saved output; it was never retried and still is not."""
+    w = make_world()
+    w.score = StyleScore(0.2, False, "drift", "too dark")
+    result = await drive_prop(monkeypatch, w, style_retry_count=2)
+    doc = w.job_doc
+    assert result["status"] == "failed" and w.provider == 1
+    w.kiq.assert_not_awaited()
+    assert doc["error_code"] == "style_drift" and doc["error_message"] == "Style drift after 2 retries: too dark"
+    assert doc["error_retryable"] is False and doc["saved_output"]["image_url"].startswith("https://cdn/")
+    assert w.dlq == ["style_drift"]
+    assert w.records["update_prop_design_sheet"]["status"] == "failed"
+    assert w.records["update_prop_design_sheet"]["error"] == "Style drift after 2 retries: too dark"
+
+
+@CD102
+@pytest.mark.asyncio
+async def test_the_glossary_that_cannot_be_saved_is_in_the_saved_output(monkeypatch, make_world, caplog):
+    case = ("id_converter_glossary", "glossary save", "update_glossary:None", 1)
+    w = make_world()
+    w.plan["update_glossary:None"] = (await _probe_start(monkeypatch, make_world, case), -1)
+    caplog.set_level(logging.INFO)
+    await drive_glossary(monkeypatch, w)
+    assert w.job_doc["saved_output"]["glossary"] == _glossary_entities()
+    assert "S1_SAVED_OUTPUT job=job1" in caplog.text and "C_YURA" in caplog.text
+
+
+@CD102
+@pytest.mark.asyncio
+async def test_a_batch_chunk_that_cannot_be_saved_names_the_chunk(monkeypatch, make_world):
+    case = ("id_converter_batch", "chunk text upload", "upload_text_object:None", 1)
+    w = make_world()
+    w.plan["upload_text_object:None"] = (await _probe_start(monkeypatch, make_world, case), -1)
+    await drive_batch(monkeypatch, w)
+    assert w.job_doc["saved_output"] == {"provider": "gemini", "unsaved_chunk": 0}
+
+
+@CD102
+@pytest.mark.asyncio
+async def test_a_total_outage_after_the_paid_output_never_raises_and_never_retries(monkeypatch, make_world, caplog):
+    """Every store write after the paid output fails: the handler still returns, never calls the provider again, and
+    the saved output is in the log (the job stays as it was in the store: the documented full-outage case)."""
+    w = make_world()
+    for key in ("update_job:None", "update_job_status:uploading", "upload_image:None", "update_job_status:failed",
+                "move_to_dlq", "update_angle_status:failed"):
+        w.plan[key] = (1, -1)
+    w.plan["update_job:None"] = (3, -1)  # the worker id and the 0.2 progress before the paid call land
+    caplog.set_level(logging.INFO)
+    result = await drive_bg(monkeypatch, w)
+    assert result["status"] == "failed" and result["failed_status_written"] is False
+    assert result["moved_to_dlq"] is False and w.provider == 1
+    w.kiq.assert_not_awaited()
+    assert "S1_SAVED_OUTPUT job=job-1" in caplog.text
+
+
+# --- the guard's own pieces ---------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def sleeps(monkeypatch):
+    seen: list[float] = []
+
+    async def fake_sleep(delay):
+        seen.append(delay)
+
+    monkeypatch.setattr(guard, "_sleep", fake_sleep)
+    return seen
+
+
+def _failing(times: int, seen: list):
+    async def write():
+        seen.append(1)
+        if len(seen) <= times:
+            raise Down("down")
+        return "landed"
+
+    return write
+
+
+@CD102
+def test_the_marker_adds_to_the_output_and_is_cleared():
+    machine = JobStateMachine("j", JobStatus.GENERATING)
+    assert guard.paid_output(machine) is None
+    guard.mark_paid_output(machine, provider="gemini")
+    guard.mark_paid_output(machine, image_url="u")
+    assert guard.paid_output(machine) == {"provider": "gemini", "image_url": "u"}
+    assert guard.paid_output(JobStateMachine("j", JobStatus.GENERATING)) is None  # one marker per run
+    guard.clear_paid_output(machine)
+    assert guard.paid_output(machine) is None
+    guard.clear_paid_output(machine)  # clearing twice is harmless
+
+
+@CD102
+@pytest.mark.asyncio
+async def test_a_skippable_write_before_the_paid_output_is_called_once_and_raises(sleeps):
+    seen: list = []
+    with pytest.raises(Down):
+        await guard.skippable_write(JobStateMachine("j"), _failing(5, seen), job_id="j", what="the progress")
+    assert seen == [1] and sleeps == []
+
+
+@CD102
+@pytest.mark.asyncio
+async def test_a_skippable_write_after_the_paid_output_is_retried_then_left_out(sleeps, caplog):
+    machine = JobStateMachine("j")
+    guard.mark_paid_output(machine, provider="p")
+    seen: list = []
+    assert await guard.skippable_write(machine, _failing(5, seen), job_id="j", what="the progress") is None
+    assert seen == [1, 1, 1] and sleeps == [0.5, 1.5]
+    record = next(r for r in caplog.records if "left out" in r.getMessage())
+    assert record.levelno == logging.WARNING and record.exc_info is not None
+    assert record.getMessage() == "[j] the progress could not be written after the paid output; left out, going on"
+    seen.clear()
+    sleeps.clear()
+    assert await guard.skippable_write(machine, _failing(1, seen), job_id="j", what="the progress") is None
+    assert seen == [1, 1] and sleeps == [0.5]
+
+
+@CD102
+@pytest.mark.asyncio
+async def test_a_cancellation_read_after_the_paid_output_that_fails_is_not_a_cancellation(caplog):
+    class Cancelled(Exception):
+        pass
+
+    async def down():
+        raise Down("down")
+
+    async def cancelled():
+        raise Cancelled()
+
+    machine = JobStateMachine("j")
+    with pytest.raises(Down):  # before the paid output: as before
+        await guard.cancel_check(machine, down, job_id="j", cancelled=Cancelled)
+    guard.mark_paid_output(machine, provider="p")
+    assert await guard.cancel_check(machine, down, job_id="j", cancelled=Cancelled) is None
+    record = next(r for r in caplog.records if "cancellation check" in r.getMessage())
+    assert record.levelno == logging.WARNING and record.exc_info is not None
+    assert record.getMessage() == "[j] cancellation check failed after the paid output; not a cancellation, going on"
+    with pytest.raises(Cancelled):  # a real cancellation still cancels
+        await guard.cancel_check(machine, cancelled, job_id="j", cancelled=Cancelled)
+    seen: list = []
+    assert await guard.cancel_check(machine, _failing(0, seen), job_id="j", cancelled=Cancelled) is None
+    assert seen == [1]
+
+
+@CD102
+@pytest.mark.asyncio
+async def test_an_upload_is_tried_three_times_then_its_failure_raised(sleeps, caplog):
+    seen: list = []
+    with pytest.raises(Down):
+        await guard.upload_with_retry(_failing(5, seen), job_id="j", what="the image")
+    assert seen == [1, 1, 1] and sleeps == [0.5, 1.5]
+    assert "[j] uploading the image failed (try 1/3, Down: down); trying again in 0.5s" in caplog.text
+    seen.clear()
+    assert await guard.upload_with_retry(_failing(2, seen), job_id="j", what="the image") == "landed"
+
+
+class _Store:
+    def __init__(self, fail: bool = False):
+        self.calls: list = []
+        self.fail = fail
+
+    async def update_job_status(self, job_id, status, **fields):
+        self.calls.append(("status", status, fields))
+        if self.fail:
+            raise Down("down")
+
+    async def move_to_dlq(self, job_id, code, message, history):
+        self.calls.append(("dlq", code, message, history))
+        if self.fail:
+            raise Down("down")
+
+
+def _paid_machine() -> JobStateMachine:
+    machine = JobStateMachine("j", JobStatus.UPLOADING)
+    guard.mark_paid_output(machine, provider="gemini", image_bytes=3)
+    return machine
+
+
+JOB = SimpleNamespace(id="j", max_retries=3, retry_count=1)
+
+
+@CD102
+@pytest.mark.asyncio
+async def test_settle_error_fails_a_run_with_a_paid_output_and_never_retries(sleeps, caplog):
+    store, machine, written = _Store(), _paid_machine(), []
+
+    async def record_failed(**fields):
+        written.append(fields)
+
+    caplog.set_level(logging.INFO)
+    result = await guard.settle_error(store, JOB, VideoJobError.internal("S3 upload failed: down"), machine,
+                                      record_failed=record_failed)
+    detail = ("a step after the paid call failed (VideoJobError: S3 upload failed: down); "
+              "saved output: provider: gemini; image_bytes: 3")
+    assert result == {"job_id": "j", "status": "failed", "error_code": "internal_error",
+                      "error_message": PAID_MESSAGE, "failed_status_written": True, "moved_to_dlq": True}
+    assert machine.status is JobStatus.FAILED
+    assert store.calls[0] == ("status", JobStatus.FAILED, {
+        "error_code": "internal_error", "error_message": PAID_MESSAGE, "error_detail": detail,
+        "error_retryable": False, "saved_output": {"provider": "gemini", "image_bytes": 3}})
+    assert store.calls[1][:3] == ("dlq", "internal_error", detail)
+    assert store.calls[1][3][-1]["error_code"] == "internal_error" and len(store.calls[1][3]) == 1
+    assert written == [{"error": PAID_MESSAGE}]
+    assert 'S1_SAVED_OUTPUT job=j output={"image_bytes": 3, "provider": "gemini"}' in caplog.text
+
+
+@CD102
+@pytest.mark.asyncio
+async def test_settle_error_keeps_a_verdicts_own_words(sleeps):
+    store, written = _Store(), []
+
+    async def record_failed(**fields):
+        written.append(fields)
+
+    error = VideoJobError(ErrorCode.STYLE_DRIFT, "Style drift after 2 retries: dark")
+    result = await guard.settle_error(store, JOB, error, _paid_machine(), record_failed=record_failed)
+    assert result["error_code"] == "style_drift" and result["error_message"] == "Style drift after 2 retries: dark"
+    assert store.calls[0][2]["error_message"] == "Style drift after 2 retries: dark"
+    assert written == [{"error": "Style drift after 2 retries: dark"}]
+
+
+@CD102
+@pytest.mark.asyncio
+async def test_settle_error_lets_a_tagged_provider_failure_be_retried_as_before(sleeps):
+    store, machine = _Store(), _paid_machine()
+    error = guard.provider_failure(VideoJobError.provider_error("the render failed"))
+    assert error.provider_failure is True
+    assert await guard.settle_error(store, JOB, error, machine) is None
+    assert store.calls == [] and machine.status is JobStatus.UPLOADING
+    assert await guard.settle_error(store, JOB, VideoJobError.provider_error("x"), JobStateMachine("k")) is None
+
+
+@CD102
+@pytest.mark.asyncio
+async def test_settle_error_after_the_paid_output_never_raises_in_an_outage(sleeps):
+    store, machine, tries = _Store(fail=True), _paid_machine(), []
+
+    async def record_failed(**fields):
+        tries.append(fields)
+        raise Down("down")
+
+    result = await guard.settle_error(store, JOB, VideoJobError.internal("boom"), machine,
+                                      record_failed=record_failed)
+    assert result["failed_status_written"] is False and result["moved_to_dlq"] is False
+    assert len(tries) == 3 and len(store.calls) == 6
+
+
+@CD102
+@pytest.mark.asyncio
+async def test_settle_error_keeps_the_s1_paths_first(sleeps):
+    """A completed job is marked, and a COMPLETED write that never landed is settled by S-1, marker or not."""
+    store = MagicMock(update_job=AsyncMock(), update_job_status=AsyncMock(), move_to_dlq=AsyncMock())
+    done = _paid_machine()
+    done.transition_to(JobStatus.COMPLETED)
+    marked = await guard.settle_error(store, JOB, VideoJobError.internal("late"), done)
+    assert marked["status"] == "completed"
+    saved = guard.OutputSavedWriteFailed(ErrorCode.OUTPUT_SAVED_JOB_WRITE_FAILED, job_id="j", output={"a": 1},
+                                         what="the job's completed status", cause=Down("down"))
+    failed = await guard.settle_error(store, JOB, saved, _paid_machine())
+    assert failed["error_code"] == "output_saved_job_write_failed"
