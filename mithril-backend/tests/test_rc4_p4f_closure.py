@@ -160,6 +160,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_clip_generation.py::_start_next": (STRUCTURAL, None, "transition chains"),
     W + "rc3_cut_generation.py::_jl_cuts": (STRUCTURAL, None, "transitions"),
     W + "rc3_direction_generation.py::_timeline_state": (STRUCTURAL, None, "W1 timelines"),
+    W + "rc3_direction_generation.py::_find_watchers": (STRUCTURAL, None, "W1 timelines: the dream watchers (CD-104)"),
     C + "rc3_derived.py::_skip": (STRUCTURAL, None, "W1: the scenes off the main timeline (P4-D-4a)"),
     C + "rc3_derived.py::ledger_args": (STRUCTURAL, None, "W1 skip, W2 by_entity, W3 locations (P4-D-4a)"),
     "app/services/rc3_derived_inputs.py::scene_world": (STRUCTURAL, None, "W1/W6 timelines (P4-D-4a)"),
