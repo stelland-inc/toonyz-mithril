@@ -14,7 +14,15 @@ from app.core.errors import (
 )
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
-from app.workers.completion_guard import complete_job, settle_error, write_record
+from app.workers.completion_guard import (
+    cancel_check,
+    complete_job,
+    mark_paid_output,
+    settle_error,
+    skippable_write,
+    upload_with_retry,
+    write_record,
+)
 from app.models.job import JobDocument, JobStatus
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
@@ -115,8 +123,9 @@ async def process_bg_generation(
         # === Stage 2: Generate image ===
         image_bytes = await _stage_generate(job, reference_images, api_key, state_machine)
 
-        # === CHECKPOINT 3: Before upload ===
-        await check_cancellation(job_id)
+        # === CHECKPOINT 3: Before upload (CD-102: after the paid output, a failed read is not a cancellation) ===
+        await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id,
+                           cancelled=CancellationRequested)
 
         # === Stage 3: Upload to S3 ===
         result = await _stage_upload(job, image_bytes, state_machine)
@@ -255,6 +264,8 @@ async def _stage_generate(
     except Exception as e:
         logger.error(f"[BG-GEN] {job.id} - Gemini API error: {type(e).__name__}: {str(e)}")
         raise classify_exception(e)
+    # CD-102: the paid output exists; from here no failure requeues the job (a retry would pay Gemini again).
+    mark_paid_output(state_machine, provider="gemini", image_bytes=len(image_bytes))
 
     try:
         from app.services.credits import get_credit_cost, get_credits_service
@@ -267,7 +278,8 @@ async def _stage_generate(
     except Exception:
         logger.warning(f"Failed to record credit for job {job.id}", exc_info=True)
 
-    await job_queue_service.update_job(job.id, progress=0.7)
+    await skippable_write(state_machine, lambda: job_queue_service.update_job(job.id, progress=0.7), job_id=job.id,
+                          what="the progress")
     return image_bytes
 
 
@@ -282,7 +294,8 @@ async def _stage_upload(
     logger.info(f"[BG-GEN] {job.id} - Stage 3: UPLOADING to S3")
 
     state_machine.transition_to(JobStatus.UPLOADING)
-    await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING, progress=0.8)
+    await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
+        job.id, JobStatus.UPLOADING, progress=0.8), job_id=job.id, what="the uploading status")
     logger.debug(f"[BG-GEN] {job.id} - Status updated to UPLOADING in Firestore")
 
     # Generate S3 filename for background
@@ -293,12 +306,14 @@ async def _stage_upload(
     # Upload to S3
     logger.info(f"[BG-GEN] {job.id} - Uploading {len(image_bytes)} bytes to S3...")
     try:
-        image_url = await upload_image(image_bytes, s3_file_name, "image/png")
+        image_url = await upload_with_retry(lambda: upload_image(image_bytes, s3_file_name, "image/png"),
+                                            job_id=job.id, what="the background image")
         logger.info(f"[BG-GEN] {job.id} - Uploaded to S3: {s3_file_name}")
         logger.debug(f"[BG-GEN] {job.id} - Image URL: {image_url}")
     except Exception as e:
         logger.error(f"[BG-GEN] {job.id} - S3 upload failed: {e}")
         raise VideoJobError.internal(f"S3 upload failed: {e}")
+    mark_paid_output(state_machine, image_url=image_url, s3_file_name=s3_file_name)
 
     return {
         "image_url": image_url,
@@ -422,8 +437,11 @@ async def _handle_error(
     logger.error(f"[{job.id}] Error: {error.code.value} - {error.message}")
 
     # S-1: an error after the job's completed write (keep it completed, mark it), or a completed write that never
-    # landed (fail it with its saved output, record as on success): never retried, never raises.
-    settled = await settle_error(job_queue_service, job, error, state_machine)
+    # landed (fail it with its saved output, record as on success): never retried, never raises. CD-102: an error
+    # after the paid output fails the job with it (the angle failed), never retried.
+    angle = (partial(bg_angle_service.update_angle_status, project_id=job.project_id, bg_id=job.bg_id,
+                     angle=job.bg_angle, status="failed") if job.bg_id and job.bg_angle else None)
+    settled = await settle_error(job_queue_service, job, error, state_machine, record_failed=angle)
     if settled is not None:
         return settled
 

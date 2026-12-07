@@ -72,7 +72,7 @@ PAID_MESSAGE = "The result was made, but a step after it did not finish. It has 
 # The behaviour CD-102 adds: strict xfail on the base 45c5887a4 (cd102-2026-12-07/logs/01-xfail-first.log).
 CD102 = pytest.mark.xfail(strict=True, raises=(AssertionError, AttributeError, KeyError, TypeError, Down),
                           reason="CD-102: not built on 45c5887a4 (logs/01-xfail-first.log)")
-BUILT: set[str] = {"guard"}  # the parts whose CD-102 fix is in; each fix commit adds its own
+BUILT: set[str] = {"guard", "bg", "image", "panel", "panel_colorizer", "storyboard_editor", "prop"}  # the parts whose CD-102 fix is in; each fix commit adds its own
 
 
 def _xfail_unless(part: str):
@@ -624,9 +624,10 @@ MODULES = {"bg": bg_generation, "image": image_generation, "panel": panel_genera
            "id_converter_batch_span": id_converter_generation}
 
 # (handler, step, the failing key, which of its calls after the first paid call fails first, the outcome, setup)
-# skip: ridden out (bounded retry, then left out), the job completes. once: a fail-open step (a credit booking, tried
-# once), the job completes. fail: FAILED, not retryable, saved output, DLQ, record failed; never a second paid call.
-IMAGE_STEPS = [("progress", "update_job:None", 1, "skip"), ("cancel read", "cancel_read:None", 1, "skip"),
+# skip: ridden out (bounded retry, then left out), the job completes. read: a cancellation read, not retried, not a
+# cancellation; the job completes. once: a fail-open step (a credit booking, tried once), the job completes. fail:
+# FAILED, not retryable, saved output, DLQ, record failed; never a second paid call.
+IMAGE_STEPS = [("progress", "update_job:None", 1, "skip"), ("cancel read", "cancel_read:None", 1, "read"),
                ("uploading status", "update_job_status:uploading", 1, "skip"),
                ("upload", "upload_image:None", 1, "fail")]
 CASES = [
@@ -642,8 +643,8 @@ CASES = [
     *[("prop", *step) for step in IMAGE_STEPS],
     ("prop", "style score", "score:None", 1, "fail"),
     ("video", "submitted status", "update_job_status:submitted", 1, "skip"),
-    ("video", "cancel read after the submit", "cancel_read:None", 1, "skip"),
-    ("video", "cancel read in the poll", "cancel_read:None", 2, "skip"),
+    ("video", "cancel read after the submit", "cancel_read:None", 1, "read"),
+    ("video", "cancel read in the poll", "cancel_read:None", 2, "read"),
     ("video", "polling status", "update_job_status:polling", 1, "skip"),
     ("video", "poll progress", "update_job:None", 1, "skip"),
     ("video", "uploading status", "update_job_status:uploading", 1, "skip"),
@@ -651,35 +652,35 @@ CASES = [
     ("video", "upload", "upload_video:None", 1, "fail"),
     ("video", "filename (a bug)", "bug:None", 1, "fail", _bug("generate_video_filename")),
     ("video_inpaint", "submitted status", "update_job_status:submitted", 1, "skip"),
-    ("video_inpaint", "cancel read after the submit", "cancel_read:None", 1, "skip"),
-    ("video_inpaint", "cancel read in the poll", "cancel_read:None", 2, "skip"),
+    ("video_inpaint", "cancel read after the submit", "cancel_read:None", 1, "read"),
+    ("video_inpaint", "cancel read in the poll", "cancel_read:None", 2, "read"),
     ("video_inpaint", "polling status", "update_job_status:polling", 1, "skip"),
     ("video_inpaint", "poll progress", "update_job:None", 1, "skip"),
     ("video_inpaint", "uploading status", "update_job_status:uploading", 1, "skip"),
     ("video_inpaint", "download", "download_video_from_gcs:None", 1, "fail"),
     ("video_inpaint", "upload", "upload_video:None", 1, "fail"),
-    ("panel_splitter", "cancel read", "cancel_read:None", 1, "skip"),
+    ("panel_splitter", "cancel read", "cancel_read:None", 1, "read"),
     ("panel_splitter", "uploading status", "update_job_status:uploading", 1, "skip"),
     ("panel_splitter", "page address", "update_job:None", 1, "skip"),
     ("panel_splitter", "panel upload (left out, as before)", "upload_image:None", 1, "skip"),
     ("panel_splitter", "a panel's encoding (a bug)", "bug:None", 1, "fail", _bug("fit_for_webp")),
     ("bubble_detect", "credit booking", "record_credit:None", 1, "once"),
     ("bubble_detect", "progress", "update_job:None", 1, "skip"),
-    ("bubble_detect", "cancel read", "cancel_read:None", 1, "skip"),
+    ("bubble_detect", "cancel read", "cancel_read:None", 1, "read"),
     ("bubble_detect", "uploading status", "update_job_status:uploading", 1, "skip"),
     ("bubble_detect", "crop upload (left out, as before)", "upload_image:None", 1, "skip"),
     ("bubble_detect", "last progress", "update_job:None", 2, "skip"),
     ("bubble_detect", "page size (a bug)", "bug:None", 1, "fail", _bug("_page_dimensions")),
     ("reframe", "credit booking", "record_credit:None", 1, "once"),
     ("reframe", "progress", "update_job:None", 1, "skip"),
-    ("reframe", "cancel read", "cancel_read:None", 1, "skip"),
+    ("reframe", "cancel read", "cancel_read:None", 1, "read"),
     ("reframe", "uploading status", "update_job_status:uploading", 1, "skip"),
     ("reframe", "upload", "upload_image:None", 1, "fail"),
     ("reframe", "upload key (a bug)", "bug:None", 1, "fail", _bug("get_webtoon_reframe_key")),
     ("id_converter_glossary", "glossary save", "update_glossary:None", 1, "fail"),
-    ("id_converter_glossary", "cancel read", "cancel_read:None", 1, "skip"),
+    ("id_converter_glossary", "cancel read", "cancel_read:None", 1, "read"),
     ("id_converter_glossary", "series check (a bug)", "bug:None", 1, "fail", _bug("_usable_series")),
-    ("id_converter_batch", "cancel read while the chunk is saved", "cancel_read:None", 1, "skip"),
+    ("id_converter_batch", "cancel read while the chunk is saved", "cancel_read:None", 1, "read"),
     ("id_converter_batch", "chunk text upload", "upload_text_object:None", 1, "fail"),
     ("id_converter_batch", "chunk count write", "update_job:None", 1, "fail"),
     ("id_converter_batch_inline", "chunk write", "update_job:None", 1, "fail"),
@@ -736,7 +737,7 @@ async def test_a_step_after_the_paid_output_that_never_lands(monkeypatch, make_w
     if outcome == "fail":
         doc = _assert_failed_with_saved_output(w, result, name, caplog)
         assert doc["error_message"] == PAID_MESSAGE
-        if key != "bug:None":  # a store or S3 step: the bounded retry, three tries
+        if key not in ("bug:None", "score:None"):  # a store or S3 step: the bounded retry, three tries
             assert w.tries(key) - (start - 1) == 3 and w.sleeps[:2] == [0.5, 1.5]
         return
     assert result["status"] == "completed", result
@@ -745,8 +746,10 @@ async def test_a_step_after_the_paid_output_that_never_lands(monkeypatch, make_w
     assert w.job_doc["status"] == "completed" and w.dlq == []
     if outcome == "skip":
         assert w.tries(key) - (start - 1) >= 3 and w.sleeps[:2] == [0.5, 1.5]
+    elif outcome == "read":  # every read after the paid output failed, each once: nothing retried, nothing slept
+        assert w.tries(key) - (start - 1) >= 1 and w.sleeps == []
     else:  # a fail-open credit booking: tried once, never retried
-        assert w.tries(key) - (start - 1) == 1
+        assert w.tries(key) - (start - 1) == 1 and w.sleeps == []
 
 
 TWICE = [("bg", "upload", "upload_image:None", 1), ("video", "download", "download_video:None", 1),
@@ -872,8 +875,9 @@ async def test_a_total_outage_after_the_paid_output_never_raises_and_never_retri
     the saved output is in the log (the job stays as it was in the store: the documented full-outage case)."""
     w = make_world()
     for key in ("update_job:None", "update_job_status:uploading", "upload_image:None", "update_job_status:failed",
-                "move_to_dlq", "update_angle_status:failed"):
+                "update_angle_status:failed"):
         w.plan[key] = (1, -1)
+    w.fail_always("move_to_dlq")  # the S-1 store's key for the DLQ write
     w.plan["update_job:None"] = (3, -1)  # the worker id and the 0.2 progress before the paid call land
     caplog.set_level(logging.INFO)
     result = await drive_bg(monkeypatch, w)
