@@ -29,7 +29,14 @@ from app.core.errors import (
 from app.core.image_models import GEMINI_IMAGE_FLASH_MODEL
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
-from app.workers.completion_guard import complete_job, settle_error
+from app.workers.completion_guard import (
+    cancel_check,
+    complete_job,
+    mark_paid_output,
+    settle_error,
+    skippable_write,
+    upload_with_retry,
+)
 from app.models.job import JobDocument, JobStatus
 from app.prompts.webtoon_reframe import ACTIVE_WEBTOON_REFRAME_CLEANUP_PROMPT
 from app.providers.llm.gemini import log_ai_call
@@ -501,11 +508,18 @@ async def process_webtoon_reframe_generation(
             raise classify_exception(e)
 
         logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 1 done: cleaned image = {len(cleaned_bytes)} bytes")
-        await get_credits_service().record_credit(
-            user_id=job.user_id, project_id=job.project_id, job_id=job_id,
-            job_type=job.type.value, provider_id="gemini_flash",
-            cost_usd=get_credit_cost(job.type.value, "gemini_flash"),
-        )
+        if _image_dimensions(cleaned_bytes) is None:  # CD-102 fix pass (CDR Low-3): an unreadable answer is retried
+            raise VideoJobError.provider_error("The cleaned panel from Gemini is not a readable image")
+        # CD-102: the paid output exists; from here no failure requeues the job (a retry would pay Gemini again).
+        mark_paid_output(state_machine, provider="gemini_flash", image_bytes=len(cleaned_bytes))
+        try:  # CD-102: fail-open, as every other handler's booking (a failed booking re-ran and re-booked the cleanup)
+            await get_credits_service().record_credit(
+                user_id=job.user_id, project_id=job.project_id, job_id=job_id,
+                job_type=job.type.value, provider_id="gemini_flash",
+                cost_usd=get_credit_cost(job.type.value, "gemini_flash"),
+            )
+        except Exception:
+            logger.warning(f"[WEBTOON-REFRAME] {job_id} - Failed to record credit", exc_info=True)
 
         # Gemini cleanup does not preserve the input aspect ratio, but no separate
         # normalization is needed: _scale_panel_to_width below resizes the cleaned
@@ -513,10 +527,12 @@ async def process_webtoon_reframe_generation(
         # both undoes any cleanup drift and produces an isotropic placement in a
         # single resample.
 
-        await job_queue_service.update_job(job_id, progress=0.5)
+        await skippable_write(state_machine, lambda: job_queue_service.update_job(job_id, progress=0.5),
+                              job_id=job_id, what="the progress")
 
-        # === CHECKPOINT 3 ===
-        await _check_cancellation(job_id)
+        # === CHECKPOINT 3 === (CD-102: after the paid output, a failed read is not a cancellation)
+        await cancel_check(state_machine, lambda: _check_cancellation(job_id), job_id=job_id,
+                           cancelled=CancellationRequested)
 
         # ── Step 2: Contain into a uniform PORTRAIT frame (white fill) ────────
         # Every panel is normalized to the same portrait canvas: the cleaned panel
@@ -545,19 +561,22 @@ async def process_webtoon_reframe_generation(
             f"target=({placement['targetWidth']}x{placement['targetHeight']})"
         )
 
-        await job_queue_service.update_job(job_id, progress=0.75)
+        await skippable_write(state_machine, lambda: job_queue_service.update_job(job_id, progress=0.75),
+                              job_id=job_id, what="the progress")
 
         # ── Stage 3: UPLOADING ────────────────────────────────────────────────
         logger.info(f"[WEBTOON-REFRAME] {job_id} - Stage 3: UPLOADING")
         state_machine.transition_to(JobStatus.UPLOADING)
-        await job_queue_service.update_job_status(job_id, JobStatus.UPLOADING, progress=0.8)
+        await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
+            job_id, JobStatus.UPLOADING, progress=0.8), job_id=job_id, what="the uploading status")
 
         page_index = job.page_index or 0
         panel_index = job.clip_index or 0  # clip_index repurposed for panel_index
         s3_key = get_webtoon_reframe_key(job.project_id, page_index, panel_index, job_id)
 
         try:
-            image_url = await upload_image(reframed_bytes, s3_key, "image/png")
+            image_url = await upload_with_retry(lambda: upload_image(reframed_bytes, s3_key, "image/png"),
+                                                job_id=job_id, what="the reframed panel")
             logger.info(f"[WEBTOON-REFRAME] {job_id} - Uploaded to S3: {s3_key}")
         except Exception as e:
             logger.error(f"[WEBTOON-REFRAME] {job_id} - S3 upload failed: {e}")

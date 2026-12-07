@@ -14,7 +14,13 @@ from app.core.errors import (
 from app.core.image_models import GEMINI_IMAGE_FLASH_MODEL, GEMINI_IMAGE_PRO_MODEL
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
-from app.workers.completion_guard import complete_job, settle_error
+from app.workers.completion_guard import (
+    complete_job,
+    mark_paid_output,
+    settle_error,
+    skippable_write,
+    upload_with_retry,
+)
 from app.models.job import JobDocument, JobStatus
 from app.prompts.panel import ACTIVE_PANEL_BACKGROUND_PROMPT, ACTIVE_PANEL_TRANSFORM_PROMPT
 from app.providers.llm.gemini import log_ai_call
@@ -482,6 +488,8 @@ async def _stage_generate(
     except Exception as e:
         logger.error(f"[PANEL-GEN] {job.id} - API error: {type(e).__name__}: {str(e)}")
         raise classify_exception(e)
+    # CD-102: the paid output exists; from here no failure requeues the job (a retry would pay again).
+    mark_paid_output(state_machine, provider=provider_id, image_bytes=len(image_bytes))
 
     try:
         from app.services.credits import get_credit_cost, get_credits_service
@@ -509,7 +517,8 @@ async def _stage_upload(
     logger.info(f"[PANEL-GEN] {job.id} - Stage 3: UPLOADING to S3")
 
     state_machine.transition_to(JobStatus.UPLOADING)
-    await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING, progress=0.8)
+    await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
+        job.id, JobStatus.UPLOADING, progress=0.8), job_id=job.id, what="the uploading status")
     logger.debug(f"[PANEL-GEN] {job.id} - Status updated to UPLOADING in Firestore")
 
     # Generate S3 filename (uses project_id for consistent path with ImageSplitter)
@@ -523,12 +532,14 @@ async def _stage_upload(
     # Upload to S3
     logger.info(f"[PANEL-GEN] {job.id} - Uploading {len(image_bytes)} bytes to S3...")
     try:
-        image_url = await upload_image(image_bytes, s3_file_name, "image/png")
+        image_url = await upload_with_retry(lambda: upload_image(image_bytes, s3_file_name, "image/png"),
+                                            job_id=job.id, what="the panel image")
         logger.info(f"[PANEL-GEN] {job.id} - Uploaded to S3: {s3_file_name}")
         logger.debug(f"[PANEL-GEN] {job.id} - Image URL: {image_url}")
     except Exception as e:
         logger.error(f"[PANEL-GEN] {job.id} - S3 upload failed: {e}")
         raise VideoJobError.internal(f"S3 upload failed: {e}")
+    mark_paid_output(state_machine, image_url=image_url, s3_file_name=s3_file_name)
 
     return {
         "image_url": image_url,

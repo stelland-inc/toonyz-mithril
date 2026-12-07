@@ -17,7 +17,14 @@ from app.core.errors import (
 )
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
-from app.workers.completion_guard import complete_job, settle_error
+from app.workers.completion_guard import (
+    cancel_check,
+    complete_job,
+    mark_paid_output,
+    settle_error,
+    skippable_write,
+    upload_with_retry,
+)
 from app.models.job import JobDocument, JobStatus
 from app.prompts.storyboard_editor import (
     ACTIVE_STORYBOARD_EDITOR_GENERATE_PROMPT,
@@ -137,8 +144,9 @@ async def process_storyboard_editor_generation(
             job, asset_images, reference_image, original_image, api_key, state_machine
         )
 
-        # === CHECKPOINT 3: Before upload ===
-        await check_cancellation(job_id)
+        # === CHECKPOINT 3: Before upload (CD-102: after the paid output, a failed read is not a cancellation) ===
+        await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id,
+                           cancelled=CancellationRequested)
 
         # === Stage 3: Upload to S3 ===
         result = await _stage_upload(job, image_bytes, state_machine)
@@ -248,6 +256,8 @@ async def _stage_generate(
         image_bytes = await _call_gemini_remix(
             client, job, asset_images, original_image
         )
+    # CD-102: the paid output exists; from here no failure requeues the job (a retry would pay again).
+    mark_paid_output(state_machine, provider="gemini", image_bytes=len(image_bytes))
 
     try:
         from app.services.credits import get_credit_cost, get_credits_service
@@ -260,7 +270,8 @@ async def _stage_generate(
     except Exception:
         logger.warning(f"Failed to record credit for job {job.id}", exc_info=True)
 
-    await job_queue_service.update_job(job.id, progress=0.7)
+    await skippable_write(state_machine, lambda: job_queue_service.update_job(job.id, progress=0.7), job_id=job.id,
+                          what="the progress")
     return image_bytes
 
 
@@ -411,7 +422,8 @@ async def _stage_upload(
     logger.info(f"[STORYBOARD-EDITOR] {job.id} - Stage 3: UPLOADING to S3")
 
     state_machine.transition_to(JobStatus.UPLOADING)
-    await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING, progress=0.8)
+    await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
+        job.id, JobStatus.UPLOADING, progress=0.8), job_id=job.id, what="the uploading status")
 
     # Generate S3 filename
     frame_suffix = "start" if job.frame_type == "start" else "end"
@@ -421,11 +433,13 @@ async def _stage_upload(
     )
 
     try:
-        image_url = await upload_image(image_bytes, s3_file_name, "image/png")
+        image_url = await upload_with_retry(lambda: upload_image(image_bytes, s3_file_name, "image/png"),
+                                            job_id=job.id, what="the storyboard image")
         logger.info(f"[STORYBOARD-EDITOR] {job.id} - Uploaded to S3: {s3_file_name}")
     except Exception as e:
         logger.error(f"[STORYBOARD-EDITOR] {job.id} - S3 upload failed: {e}")
         raise VideoJobError.internal(f"S3 upload failed: {e}")
+    mark_paid_output(state_machine, image_url=image_url, s3_file_name=s3_file_name)
 
     return {
         "image_url": image_url,

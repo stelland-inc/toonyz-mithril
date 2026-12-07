@@ -19,7 +19,14 @@ from app.core.errors import (
 from app.core.image_models import GEMINI_IMAGE_FLASH_MODEL, GEMINI_IMAGE_PRO_MODEL
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
-from app.workers.completion_guard import complete_job, settle_error
+from app.workers.completion_guard import (
+    cancel_check,
+    complete_job,
+    mark_paid_output,
+    settle_error,
+    skippable_write,
+    upload_with_retry,
+)
 from app.models.job import JobDocument, JobStatus
 from app.prompts.panel_colorizer import (
     ACTIVE_PANEL_COLORIZER_CLEANUP_PROMPT,
@@ -424,8 +431,9 @@ async def process_panel_colorizer_generation(
             job, image_base64, prompt, reference_images, api_key, state_machine, inpaint_mask_base64
         )
 
-        # === CHECKPOINT 3: Before upload ===
-        await check_cancellation(job_id)
+        # === CHECKPOINT 3: Before upload (CD-102: after the paid output, a failed read is not a cancellation) ===
+        await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id,
+                           cancelled=CancellationRequested)
 
         # === Stage 3: Upload to S3 ===
         result = await _stage_upload(job, image_bytes, state_machine)
@@ -668,6 +676,8 @@ async def _stage_generate(
     except Exception as e:
         logger.error(f"[PANEL-COLORIZER] {job.id} - {provider_id} API error: {type(e).__name__}: {str(e)}")
         raise classify_exception(e)
+    # CD-102: the paid output exists; from here no failure requeues the job (a retry would pay again).
+    mark_paid_output(state_machine, provider=provider_id, image_bytes=len(image_bytes))
 
     try:
         from app.services.credits import get_credit_cost, get_credits_service
@@ -680,7 +690,8 @@ async def _stage_generate(
     except Exception:
         logger.warning(f"Failed to record credit for job {job.id}", exc_info=True)
 
-    await job_queue_service.update_job(job.id, progress=0.7)
+    await skippable_write(state_machine, lambda: job_queue_service.update_job(job.id, progress=0.7), job_id=job.id,
+                          what="the progress")
     return image_bytes
 
 
@@ -694,7 +705,8 @@ async def _stage_upload(
 
     logger.info(f"[PANEL-COLORIZER] {job.id} - Stage 3: UPLOADING")
     state_machine.transition_to(JobStatus.UPLOADING)
-    await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING, progress=0.8)
+    await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
+        job.id, JobStatus.UPLOADING, progress=0.8), job_id=job.id, what="the uploading status")
 
     s3_file_name = generate_panel_colorizer_filename(
         project_id=job.project_id,
@@ -703,11 +715,13 @@ async def _stage_upload(
     )
 
     try:
-        image_url = await upload_image(image_bytes, s3_file_name, "image/png")
+        image_url = await upload_with_retry(lambda: upload_image(image_bytes, s3_file_name, "image/png"),
+                                            job_id=job.id, what="the colorized panel")
         logger.info(f"[PANEL-COLORIZER] {job.id} - Uploaded to S3: {s3_file_name}")
     except Exception as e:
         logger.error(f"[PANEL-COLORIZER] {job.id} - S3 upload failed: {e}")
         raise VideoJobError.internal(f"S3 upload failed: {e}")
+    mark_paid_output(state_machine, image_url=image_url, s3_file_name=s3_file_name)
 
     return {
         "image_url": image_url,

@@ -15,7 +15,15 @@ from app.core.head_crop_guard import check_silhouette_intact
 from app.core.judge_sampling import should_sample
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
-from app.workers.completion_guard import complete_job, settle_error, write_record
+from app.workers.completion_guard import (
+    cancel_check,
+    complete_job,
+    mark_paid_output,
+    settle_error,
+    skippable_write,
+    upload_with_retry,
+    write_record,
+)
 from app.core.style_scorer import StyleScore, not_measured, score_style_consistency
 from app.models.job import JobDocument, JobStatus
 from app.providers.image import gemini_image_provider
@@ -131,14 +139,21 @@ async def process_prop_design_sheet_generation(
             negative_reference_images, api_key, state_machine, edit_base=edit_base,
         )
 
-        # === CHECKPOINT 3: Before upload ===
-        await check_cancellation(job_id)
+        # === CHECKPOINT 3: Before upload (CD-102: after the paid output, a failed read is not a cancellation) ===
+        await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id,
+                           cancelled=CancellationRequested)
 
         # === Stage 3: Upload to S3 ===
         result = await _stage_upload(job, image_bytes, state_machine)
 
         # === Stage 3.5: Score style consistency ===
-        style_score = await _stage_score(job, image_bytes, api_key)
+        try:
+            style_score = await _stage_score(job, image_bytes, api_key)
+        except Exception:
+            # CD-102 fix pass (CDR Medium-4): the sheet is drawn, paid for and saved; a scorer that fails (another
+            # model call) is not a reason to lose it. The score is "not measured", as for a job without anchors.
+            logger.warning(f"[PROP-GEN] {job_id} - style scorer failed; the sheet is kept, not measured", exc_info=True)
+            style_score = not_measured("scorer_failed", settings.rc3_qa_calibration_enabled)
 
         # === Phase 4: Auto-correction retry ===
         if not style_score.pass_ and job.style_retry_count < job.max_style_retries:
@@ -360,6 +375,8 @@ async def _stage_generate(
             job, anchor_images, identity_anchor_images, reference_images,
             negative_reference_images, api_key, edit_base=edit_base,
         )
+    # CD-102: the paid output exists; from here no failure requeues the job (a retry would pay again).
+    mark_paid_output(state_machine, provider=provider_id, image_bytes=len(image_bytes))
 
     try:
         from app.services.credits import get_credit_cost, get_credits_service
@@ -376,7 +393,8 @@ async def _stage_generate(
     except Exception:
         logger.warning(f"Failed to record credit for job {job.id}", exc_info=True)
 
-    await job_queue_service.update_job(job.id, progress=0.7)
+    await skippable_write(state_machine, lambda: job_queue_service.update_job(job.id, progress=0.7), job_id=job.id,
+                          what="the progress")
     return image_bytes
 
 
@@ -547,7 +565,8 @@ async def _stage_upload(
     logger.info(f"[PROP-GEN] {job.id} - Stage 3: UPLOADING to S3")
 
     state_machine.transition_to(JobStatus.UPLOADING)
-    await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING, progress=0.8)
+    await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
+        job.id, JobStatus.UPLOADING, progress=0.8), job_id=job.id, what="the uploading status")
     logger.debug(f"[PROP-GEN] {job.id} - Status updated to UPLOADING in Firestore")
 
     # Generate S3 filename
@@ -557,12 +576,14 @@ async def _stage_upload(
     # Upload to S3
     logger.info(f"[PROP-GEN] {job.id} - Uploading {len(image_bytes)} bytes to S3...")
     try:
-        image_url = await upload_image(image_bytes, s3_file_name, "image/png")
+        image_url = await upload_with_retry(lambda: upload_image(image_bytes, s3_file_name, "image/png"),
+                                            job_id=job.id, what="the design sheet")
         logger.info(f"[PROP-GEN] {job.id} - ✓ Uploaded to S3: {s3_file_name}")
         logger.debug(f"[PROP-GEN] {job.id} - Image URL: {image_url}")
     except Exception as e:
         logger.error(f"[PROP-GEN] {job.id} - ✗ S3 upload failed: {e}")
         raise VideoJobError.internal(f"S3 upload failed: {e}")
+    mark_paid_output(state_machine, image_url=image_url, s3_file_name=s3_file_name)
 
     return {
         "image_url": image_url,
@@ -774,7 +795,12 @@ async def _handle_error(
 
     # S-1: an error after the job's completed write (keep it completed, mark it), or a completed write that never
     # landed (fail it with its saved output, record as on success): never retried, never raises.
-    settled = await settle_error(job_queue_service, job, error, state_machine)
+    # CD-102: an error after the paid output (a style drift verdict, a failed style-attempt write, ...) fails the job
+    # with it (the prop failed, keeping the saved sheet), never retried.
+    prop = (partial(prop_design_sheet_service.update_prop_design_sheet, project_id=job.project_id,
+                    prop_id=job.prop_id, status="failed") if job.prop_id else None)
+    settled = await settle_error(job_queue_service, job, error, state_machine, record_failed=prop,
+                                 record_fields={"image_url": "designSheetImageRef", "s3_file_name": "s3FileName"})
     if settled is not None:
         return settled
 
