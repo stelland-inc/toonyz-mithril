@@ -160,7 +160,8 @@ async def seed_profiles(request: SeedRequest, user: AuthenticatedUser) -> dict[s
         if not run:
             raise _error(status.HTTP_404_NOT_FOUND, "not_found", "No such run")
     result = await rc3_voices.seed_all(request.project_id, run)
-    logger.info(f"[RC3-VOICES] seeded {len(result['created'])} profiles in {request.project_id} for {user.uid}")
+    # CD-103 fix pass: no user ID in the log (the project and the count say what happened).
+    logger.info(f"[RC3-VOICES] seeded {len(result['created'])} profiles in {request.project_id}")
     return result
 
 

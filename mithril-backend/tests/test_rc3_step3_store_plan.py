@@ -1154,9 +1154,13 @@ def test_the_planner_only_reads_the_pure_modules_and_nothing_reads_it():
     # (``build_for_episode``); they never call it themselves (A19-D7, held by test_rc4_render_c07_pins.py).
     # E-04b (S3-110): the readiness gate before Direction, the same way (tests/test_rc3_step3_gate_package.py).
     # First records (CD-79, CD-83): the start reads and writes through the store the K-2 route hands it.
+    # CD-103 fix pass (CD103R-Medium-1): the Voice Bible's script drafts read the episode's links through
+    # ``read_for_package`` only (read only, after the shared switch and opt-in rule), to never draft a second voice for
+    # someone the owner said is a known person (tests/test_cd103_script_only_characters.py).
     assert store_users <= {"services/rc3_step3_store.py", "api/routes/rc3_step3_records.py",
                            "workers/handlers/rc3_direction_generation.py", "services/rc4_render_pins.py",
-                           "services/rc3_step3_gate.py", "services/rc3_step3_first_records.py"}
+                           "services/rc3_step3_gate.py", "services/rc3_step3_first_records.py",
+                           "workers/handlers/rc3_voices.py"}
 
 
 # --- owner decision 7: the values ----------------------------------------------------------------

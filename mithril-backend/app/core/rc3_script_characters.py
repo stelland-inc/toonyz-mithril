@@ -14,7 +14,8 @@ story pack, for two readers:
 
 Which IDs: those a beat of the script names (``actor_refs``, what the Direction gate reads), not listed by any glossary
 entity, not an item (``I_``: the gate does not check props) or a place (``L_``: places get no record, D-2), and not the
-unknown speaker.
+unknown speaker. An ID is read one way on both paths (fix pass, CD103R-Low-6): trimmed and in NFC, as the resolver
+stores it (``rc3_step3_resolver.entries``).
 """
 
 from __future__ import annotations
@@ -39,14 +40,21 @@ _NATIVE_TENS = {"열": 10, "스물": 20, "스무": 20, "서른": 30, "마흔": 4
                 "아흔": 90}
 _UNITS = "|".join(sorted(_NATIVE_UNITS, key=len, reverse=True))
 _TENS = "|".join(sorted(_NATIVE_TENS, key=len, reverse=True))
-# 여덟 살, 열일곱 살, 스무 살 (a native number before 살); 8살, 8 세 (digits before 살 or 세).
-_NATIVE_YEARS = re.compile(rf"(?<![가-힣])(?:({_TENS})\s?)?({_UNITS})?\s?살(?![았었])")  # not 살았다 (lived)
-_DIGIT_YEARS = re.compile(r"(?<!\d)(\d{1,3})\s?(?:살|세)(?![가-힣])")
+# 여덟 살, 열일곱 살, 스무 살 (a native number before 살); 8살, 8 세, 8살인, 12살의 (digits before 살 or 세, a particle
+# or copula after). Not an age: 살았다 (lived), 세기 / 세대 (a century, a generation), and a difference in age
+# ("열 살 많은 형", "다섯 살 차이").
+_NOT_AN_AGE = r"(?!\s?(?:많|적|어리|어린|위|아래|차이|연상|연하))"
+_NATIVE_YEARS = re.compile(rf"(?<![가-힣])(?:({_TENS})\s?)?({_UNITS})?\s?살(?![았었]){_NOT_AN_AGE}")
+_DIGIT_YEARS = re.compile(rf"(?<!\d)(\d{{1,3}})\s?(?:살(?![았었])|세(?![기대]))(?![\d]){_NOT_AN_AGE}")
 _ENGLISH_YEARS = re.compile(r"(?<!\d)(\d{1,3})[- ]?(?:years?|yrs?)[- ]?old\b|\baged?\s(\d{1,3})\b", re.IGNORECASE)
 # Words of a life stage, when no age is given in years.
 _INFANT = re.compile(r"아기|갓난|영아|유아|\b(?:baby|infant|toddler)\b", re.IGNORECASE)
-_CHILD = re.compile(r"(?<![가-힣])(?:남자|여자|어린)?\s?아이(?![가-힣])|(?<![가-힣])(?:남자|여자|어린)?\s?아이(?=[가는를의도와랑에]|들)"
-                    r"|어린이|꼬마|초등학생|\b(?:child|kid|little (?:boy|girl))\b", re.IGNORECASE)
+# A child word names the person it is said of, not a child someone holds ("아이를 업은": the object particle).
+_CHILD = re.compile(r"(?<![가-힣])(?:남자|여자|어린)?\s?아이(?![가-힣])|(?<![가-힣])(?:남자|여자|어린)?\s?아이(?=[가는의도와랑에]|들)"
+                    r"|어린이|꼬마|초등학생|\b(?:child|kid|boy|girl)\b", re.IGNORECASE)
+# English gender words (fix pass, CD103R-Low-3); the Korean cues are ``rc3_voices.description_gender``'s.
+_EN_MALE = re.compile(r"\b(?:boy|man|male|son|brother|father|king|prince|gentleman)\b", re.IGNORECASE)
+_EN_FEMALE = re.compile(r"\b(?:girl|woman|female|daughter|sister|mother|queen|princess|lady)\b", re.IGNORECASE)
 _TEEN = re.compile(r"십대|청소년|중학생|고등학생|\bteen(?:age|ager)?\b", re.IGNORECASE)
 
 
@@ -55,8 +63,9 @@ def _text(value: Any) -> str:
 
 
 def _id(value: Any) -> str | None:
-    """A script ID as a beat names it: a non-empty string with nothing around it, else None."""
-    return value if isinstance(value, str) and value and value.strip() == value else None
+    """A script ID, read as the resolver stores it: trimmed and in NFC; None for what is no ID."""
+    text = unicodedata.normalize("NFC", value).strip() if isinstance(value, str) else ""
+    return text or None
 
 
 def glossary_ids(glossary: Any) -> set[str]:
@@ -132,6 +141,17 @@ def _stage(years: int) -> str:
     return next((stage for most, stage in _STAGE_BY_YEARS if years <= most), _OLDEST)
 
 
+def gender_hint(text: Any) -> str | None:
+    """``female`` / ``male`` when one side's words (Korean cues or English words) and not the other's are in the text."""
+    body = _text(text)
+    korean = description_gender(body)
+    female = korean == "female" or bool(_EN_FEMALE.search(body))
+    male = korean == "male" or bool(_EN_MALE.search(body))
+    if female == male:
+        return None
+    return "female" if female else "male"
+
+
 def _years(text: str) -> int | None:
     """An age in years the text states, or None."""
     for match in _NATIVE_YEARS.finditer(text):
@@ -163,12 +183,11 @@ def age_hint(text: Any) -> str | None:
 
 def voice_entity(story_pack: Any, speaker: str) -> dict[str, Any]:
     """A glossary-shaped entity for a script-only speaker's draft voice: the story pack's name, and the gender and life
-    stage its name and facts state (the name first; an age in years before a word of a stage). Unknown is None."""
+    stage its name and facts state. The name's own words come first (fix pass, CD103R-Low-3: facts may name someone
+    else's age): ``age_hint`` of the name, then of the facts. Unknown is None."""
     entity = _entities(story_pack).get(speaker, {})
     name, said = name_of(story_pack, speaker), _text(entity.get("facts"))
-    gender = description_gender(name) or description_gender(said)
-    years = _years(name)
-    years = years if years is not None else _years(said)
-    age = _stage(years) if years is not None else (_words(name) or _words(said))
+    gender = gender_hint(name) or gender_hint(said)
+    age = age_hint(name) or age_hint(said)
     return {"name": name, "type": CHARACTER, "role": None,
             "variants": [{"id": speaker, "gender": gender, "ageCategory": age}]}
