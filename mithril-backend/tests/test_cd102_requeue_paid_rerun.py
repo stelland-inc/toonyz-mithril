@@ -82,6 +82,7 @@ class W(World):
         self.s3: dict[str, object] = {}
         self.content_types: list[str | None] = []  # each S3 upload's content type, in order
         self.bookings: list[dict] = []  # each credit booking's provider and cost
+        self.sent: list[str] = []  # each chunk text sent to the batch's provider
         self.score = StyleScore(0.87, True, "ok", "")
 
     def hit(self, key: str, name: str, args, kwargs) -> None:
@@ -451,7 +452,7 @@ async def drive_glossary(mp, w):
     return await h.process_glossary_analysis("job1")
 
 
-def _batch(mp, w, *, inline: bool = False, span: bool = False, repair: bool = False):
+def _batch(mp, w, *, inline: bool = False, span: bool = False, repair: bool = False, job_fields=None):
     from contextlib import asynccontextmanager
 
     h = id_converter_generation
@@ -472,6 +473,8 @@ def _batch(mp, w, *, inline: bool = False, span: bool = False, repair: bool = Fa
         cancellation_requested=False, max_retries=3, retry_count=0, chapter_sources=None,
         completed_chunk_indexes=None,
     )
+    for name, value in (job_fields or {}).items():
+        setattr(job, name, value)
     _setup(mp, h, w, job)
     mp.setattr(h, "get_id_converter_service", lambda: FakeRecords(w))
     mp.setattr(h, "record_prompt_call", AsyncMock())
@@ -495,6 +498,7 @@ def _batch(mp, w, *, inline: bool = False, span: bool = False, repair: bool = Fa
 
     async def convert(chunk_text, glossary, prev, api_key, template=None):
         w.call_provider("convert_chunk")
+        w.sent.append(chunk_text)
         return f"T[{chunk_text[:3]}]", {}
 
     async def span_tagger(prompt, api_key):
@@ -1320,3 +1324,96 @@ async def test_a_batch_whose_repair_fails_after_the_paid_chunk_is_not_retried(mo
     w.kiq.assert_not_awaited()
     assert w.job_doc["saved_output"] == {"provider": "gemini", "unsaved_chunk": 0}
     assert w.job_doc["error_retryable"] is False and w.dlq == [w.job_doc["error_code"]]
+
+
+# --- CD-102 R-2 (coordinator's decision): a batch chunk whose save never lands is resumed, not failed ---------------
+# The batch resumes from the chunks it saved, so the requeue pays only for the unsaved chunk again (bounded by the
+# job's max_retries), where failing it would make a restart from the page pay for every chunk. Once the retries are
+# spent the job ends FAILED, not retryable, with the saved chunks in its saved output.
+
+# Strict xfail on 989729844 (cd102-2026-12-07/logs/03-xfail-first-r2.log); removed by the fix.
+R2 = pytest.mark.xfail(strict=True, raises=(AssertionError, AttributeError, KeyError),
+                       reason="CD-102 R-2: not built on 989729844 (logs/03-xfail-first-r2.log)")
+
+# (variant, the failing key of chunk 1's save, the plan's first failing call of that key)
+SECOND_CHUNK_SAVE = {"sequential": ("upload_text_object:None", 2), "inline": ("update_chunks:None", 2),
+                     "span": ("upload_json_object:None", 2)}
+
+
+def _variant(variant: str) -> dict:
+    return {"inline": variant == "inline", "span": variant == "span"}
+
+
+@R2
+@pytest.mark.asyncio
+@pytest.mark.parametrize("variant", list(SECOND_CHUNK_SAVE))
+async def test_a_batch_chunk_whose_save_never_lands_is_requeued_to_resume(monkeypatch, make_world, variant):
+    key, start = SECOND_CHUNK_SAVE[variant]
+    w = make_world()
+    w.plan[key] = (start, -1)
+    result = await _batch(monkeypatch, w, **_variant(variant))
+    assert result["status"] == "retry_scheduled", result
+    assert w.provider == 2 and w.tries(key) - (start - 1) == 3  # chunk 1's save: the bounded retry, then the requeue
+    w.kiq.assert_awaited_once()
+    assert w.job_doc["status"] == "pending" and w.job_doc["retry_count"] == 1
+    assert w.job_doc["completed_chunks"] == 1 and "saved_output" not in w.job_doc and w.dlq == []
+
+
+@R2
+@pytest.mark.asyncio
+@pytest.mark.parametrize("variant", ["sequential", "span"])
+async def test_the_resume_never_sends_a_saved_chunk_to_the_provider_again(monkeypatch, make_world, variant):
+    key, start = SECOND_CHUNK_SAVE[variant]
+    first = make_world()
+    first.plan[key] = (start, -1)
+    await _batch(monkeypatch, first, **_variant(variant))
+    resumed = make_world()
+    resumed.s3 = dict(first.s3)  # what the first run saved: chunk 0's text (and report)
+    result = await _batch(monkeypatch, resumed, **_variant(variant), job_fields={
+        "completed_chunks": first.job_doc["completed_chunks"], "retry_count": first.job_doc["retry_count"]})
+    assert result["status"] == "completed", result
+    assert resumed.provider == 1  # chunk 1 only
+    if variant == "sequential":
+        assert resumed.sent == ["def\n"]
+    chunk0 = id_converter_generation.get_id_converter_chunk_key("proj", "job1", 0)
+    assert chunk0 in first.s3  # saved by the first run, read back by the resume, never written again
+    assert ["download_text_object", [chunk0], {}] in resumed.calls
+    assert ["upload_text_object", [chunk0], {}] not in resumed.calls
+
+
+@R2
+@pytest.mark.asyncio
+@pytest.mark.parametrize("variant", list(SECOND_CHUNK_SAVE))
+async def test_a_batch_chunk_save_after_the_last_retry_fails_with_the_saved_chunks(monkeypatch, make_world, variant,
+                                                                                   caplog):
+    key, start = SECOND_CHUNK_SAVE[variant]
+    w = make_world()
+    w.plan[key] = (start, -1)
+    caplog.set_level(logging.INFO)
+    result = await _batch(monkeypatch, w, **_variant(variant), job_fields={"retry_count": 2})
+    doc = w.job_doc
+    assert result["status"] == "failed" and w.provider == 2
+    w.kiq.assert_not_awaited()
+    assert doc["status"] == "failed" and doc["error_retryable"] is False
+    assert doc["saved_output"] == {"provider": "gemini", "unsaved_chunk": 1, "saved_chunks": 1}
+    assert w.dlq == [doc["error_code"]] and doc["error_message"] == PAID_MESSAGE
+    assert "S1_SAVED_OUTPUT job=job1" in caplog.text
+
+
+@R2
+@pytest.mark.asyncio
+async def test_settle_error_resumes_a_resumable_failure_only_while_retries_remain(sleeps):
+    def error():
+        return guard.resumable_failure(VideoJobError.provider_error("the chunk save failed"))
+
+    assert error().resumable is True
+    store = _Store()
+    assert await guard.settle_error(store, SimpleNamespace(id="j", max_retries=3, retry_count=1), error(),
+                                    _paid_machine()) is None
+    assert store.calls == []
+    spent = await guard.settle_error(store, SimpleNamespace(id="j", max_retries=3, retry_count=2), error(),
+                                     _paid_machine())
+    assert spent["status"] == "failed" and spent["moved_to_dlq"] is True
+    never = guard.resumable_failure(VideoJobError.invalid_request("not retryable"))
+    assert (await guard.settle_error(_Store(), SimpleNamespace(id="j", max_retries=3, retry_count=0), never,
+                                     _paid_machine()))["status"] == "failed"
