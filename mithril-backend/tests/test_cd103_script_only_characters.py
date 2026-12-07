@@ -15,6 +15,7 @@ provider is called and no network is reached (the conftest guard); no credit is 
 from __future__ import annotations
 
 import copy
+import sys
 
 import pytest
 from fastapi import HTTPException
@@ -702,7 +703,8 @@ async def test_a_drafting_error_at_the_plan_gate_is_logged_with_its_traceback(pl
 # CD103R-Low-5 stays open: the resolver makes a lone named entry "new" (M1-4), and the resolver is one of the Store's
 # ruled modules (test_rc3_step3_store_plan.py::test_case_25: its hash is pinned to RULES). Asking about a lone script
 # person needs a Store rules change, which the brief says to report before making. Kept as strict xfail evidence.
-LOW5_OPEN = pytest.mark.xfail(strict=True, reason="CD103R-Low-5 open: needs a Store rules change (resolver), reported")
+LOW5_OPEN = pytest.mark.xfail(strict=True, raises=(AssertionError, ValueError),
+                              reason="CD103R-Low-5 open: needs a Store rules change (resolver), reported")
 MINA = [{"name": "미나", "type": "CHARACTER", "role": "main",
          "variants": [{"id": "C_MINA", "gender": "female", "ageCategory": "young_adult"}]}]
 
@@ -1118,3 +1120,179 @@ async def test_m1_every_scope_refusal_means_no_records_there(voices, monkeypatch
 
     monkeypatch.setattr(rc3_voices, "_step3_store", lambda: Scoped())
     assert await rc3_voices.draft_script_voices("p1", RUN_DOC, [BOY]) == [f"name:{BOY}"]
+
+
+# --- second fix pass (05-spot-check.md, NOT READY), strict xfail on 7aebf9f5c --------------------------------------
+
+FIX2 = pytest.mark.xfail(strict=True, reason="CD-103 second fix pass: not built yet on 7aebf9f5c")
+SOLDIER = [{"name": "병사", "type": "CHARACTER", "variants": [{"id": "C_SOLDIER", "gender": "male"}]}]
+
+
+def owner_answer(store, n, glossary, script_ids, question_id, reply):
+    from tests import test_rc3_step3_store_links as links
+
+    whole = resolver.entries(copy.deepcopy(glossary), script_ids)
+    body = {"requestId": f"answer_fp_{n}", "kind": "answer", "reason": "the test's", "run": whole,
+            "questionIds": [question_id], "reply": reply}
+    assert run(store.submit_links(body, root="projects/p1", by=links.OWNER, session_ref=links.REF)).outcome == store_module.WRITTEN
+
+
+def held_record(store, script_id):
+    links_now = run(store.read_for_package("projects/p1")).links
+    return next((k, link) for k, link in links_now.items() if any(e["id"] == script_id for e in link["ids"]))
+
+
+@FIX2
+def test_fp_high1_a_person_the_owner_made_new_gets_a_draft_never_minas_approved_voice(voices, monkeypatch):
+    """Probe 1: the owner answered "new" for ``C_OTHER_MINA``, also named 미나. Never 미나's voice."""
+    step3_on(monkeypatch)
+    store = mina_episode(answer_same=False)
+    owner_answer(store, 1, MINA, [{"id": "C_OTHER_MINA", "type": "CHARACTER", "name": "미나"}], "C_OTHER_MINA",
+                 {"answer": "new"})
+    monkeypatch.setattr(rc3_voices, "_step3_store", lambda: store)
+    wire(monkeypatch, voices, glossary=copy.deepcopy(MINA), masters=[])
+    voices.profiles = {voice_bible.doc_id("name:미나"): mina_profile()}
+    voices.runs[RUN_ID] = script_with("C_OTHER_MINA", "미나")
+    out = run(seed(RUN_ID))
+    assert out["created"] == ["name:C_OTHER_MINA"]
+    mina = voices.by_key("name:미나")
+    assert mina["variantIds"] == ["C_MINA"] and mina["status"] == "approved"
+    other = voices.by_key("name:C_OTHER_MINA")
+    assert other["status"] == "draft" and other["displayName"] == "미나" and "mayBeSameAs" not in other  # the owner decided
+    assert run(rc3_voices.lookup("p1", ["C_OTHER_MINA"]))["C_OTHER_MINA"]["characterKey"] == "name:C_OTHER_MINA"
+
+
+@FIX2
+@pytest.mark.asyncio
+async def test_fp_high1_a_second_soldier_with_step3_off_gets_his_own_flagged_draft(voices, monkeypatch):
+    """Probe 2: no Step 3 decision. A name, even a generic one, never joins a voice; the draft says who it may be."""
+    wire(monkeypatch, voices, glossary=copy.deepcopy(SOLDIER), masters=[])
+    soldier = mina_profile(variants=("C_SOLDIER",), key="name:병사", names=("병사",))
+    soldier["displayName"] = "병사"
+    voices.profiles = {soldier["docId"]: soldier}
+    voices.runs[RUN_ID] = script_with("C_SOLDIER_2", "병사")
+    assert await rc3_voices.draft_script_voices("p1", voices.runs[RUN_ID], ["C_SOLDIER_2"]) == ["name:C_SOLDIER_2"]
+    assert voices.by_key("name:병사")["variantIds"] == ["C_SOLDIER"] and voices.by_key("name:병사")["status"] == "approved"
+    second = voices.by_key("name:C_SOLDIER_2")
+    assert second["status"] == "draft" and second["mayBeSameAs"] == ["병사"]
+
+
+@FIX2
+@pytest.mark.asyncio
+async def test_fp_high1_two_script_soldiers_get_two_drafts(voices, monkeypatch):
+    """Probe 3."""
+    wire(monkeypatch, voices, glossary=[], masters=[])
+    two = script_with("C_S1", "병사")
+    two["script"]["scenes"][0]["beats"].append(
+        {"beat_id": "B2", "kind": "dialogue", "actor_refs": ["C_S2"], "source_refs": ["P0001"], "text": "..."})
+    two["storyPack"]["entities"].append({"entity_id": "C_S2", "display_name": "병사", "facts": "", "source_refs": ["P0001"]})
+    assert await rc3_voices.draft_script_voices("p1", two, ["C_S1", "C_S2"]) == ["name:C_S1", "name:C_S2"]
+    assert voices.by_key("name:C_S1")["variantIds"] == ["C_S1"] and voices.by_key("name:C_S2")["variantIds"] == ["C_S2"]
+    assert voices.by_key("name:C_S2")["mayBeSameAs"] == ["병사"]
+
+
+STAGED_MINA = [{"name": "미나", "type": "CHARACTER", "role": "main", "variants": [
+    {"id": "C_MINA_KID", "gender": "female", "ageCategory": "young_child"},
+    {"id": "C_MINA", "gender": "female", "ageCategory": "young_adult"}]}]
+
+
+def staged_mina(voices, monkeypatch, state_of):
+    """미나 with a voice per stage (VS on), and an episode where the owner said ``C_MINA_FLASH`` is 미나: at the state of
+    ``state_of`` (an ID of hers), or at a new state of hers (None)."""
+    from tests import test_rc3_step3_store_links as links
+
+    step3_on(monkeypatch)
+    monkeypatch.setattr(get_settings(), "rc3_voice_stages_enabled", True)
+    _, store = links.a_store()
+    assert links.resolve(store, 1, STAGED_MINA).outcome == store_module.WRITTEN
+    key, link = held_record(store, "C_MINA")
+    state = None if state_of is None else next(e["stateKey"] for e in link["ids"] if e["id"] == state_of)
+    owner_answer(store, 2, STAGED_MINA, [{"id": "C_MINA_FLASH", "type": "CHARACTER", "name": "어린 소녀"}], "C_MINA_FLASH",
+                 {"answer": "same", "recordKey": key, "states": {"C_MINA_FLASH": state}})
+    monkeypatch.setattr(rc3_voices, "_step3_store", lambda: store)
+    wire(monkeypatch, voices, glossary=copy.deepcopy(STAGED_MINA), masters=[])
+    run(seed())  # 미나's stage voices, as the seed makes them with VS on
+    assert sorted(voices.by_key(k)["characterKey"] for k in ("name:미나#age:young_child", "name:미나#age:young_adult"))
+    voices.runs[RUN_ID] = script_with("C_MINA_FLASH", "어린 소녀")
+    return store
+
+
+def seed_without_run():
+    return voice_route.seed_profiles(voice_route.ProjectRequest(project_id="p1"), USER)
+
+
+@FIX2
+def test_fp_medium1_a_staged_person_speaks_with_the_stage_of_the_record_state(voices, monkeypatch):
+    monkeypatch.setattr(sys.modules[__name__], "seed", lambda run_id=None: seed_without_run() if run_id is None else
+                        voice_route.seed_profiles(voice_route.SeedRequest(project_id="p1", run_id=run_id), USER))
+    staged_mina(voices, monkeypatch, "C_MINA_KID")
+    out = run(seed(RUN_ID))
+    assert out["created"] == [] and "C_MINA_FLASH" in voices.by_key("name:미나#age:young_child")["variantIds"]
+    found = run(rc3_voices.lookup("p1", ["C_MINA_FLASH"]))["C_MINA_FLASH"]
+    assert found["characterKey"] == "name:미나#age:young_child"
+
+
+@FIX2
+def test_fp_medium1_a_staged_person_at_a_new_state_gets_a_flagged_draft_never_missing(voices, monkeypatch):
+    monkeypatch.setattr(sys.modules[__name__], "seed", lambda run_id=None: seed_without_run() if run_id is None else
+                        voice_route.seed_profiles(voice_route.SeedRequest(project_id="p1", run_id=run_id), USER))
+    staged_mina(voices, monkeypatch, None)
+    out = run(seed(RUN_ID))
+    assert out["created"] == ["name:C_MINA_FLASH"]
+    assert voices.by_key("name:C_MINA_FLASH")["mayBeSameAs"] == ["미나"]
+
+
+@FIX2
+def test_fp_medium1_two_profiles_of_one_record_give_a_flagged_draft_never_missing():
+    mina = {"characterKey": "name:미나", "displayName": "미나", "names": ["미나"], "variantIds": ["C_MINA"]}
+    other = {"characterKey": "name:미나2", "displayName": "미나 언니", "names": ["미나 언니"], "variantIds": ["C_MINA_B"]}
+    held = {"C_K": {"others": ["C_MINA", "C_MINA_B"], "sameState": []}}
+    assert rc3_voices._script_resolution("C_K", "", [], [mina, other], held) == ("draft", ["미나", "미나 언니"])
+
+
+def test_fp_medium1_a_glossary_person_with_no_voice_yet_waits_for_the_seed_which_joins_him(voices, monkeypatch):
+    step3_on(monkeypatch)
+    store = mina_episode()
+    monkeypatch.setattr(rc3_voices, "_step3_store", lambda: store)
+    wire(monkeypatch, voices, glossary=copy.deepcopy(MINA), masters=[])
+    voices.runs[RUN_ID] = script_with("C_MINA_CHILD", "어린 소녀")
+    assert run(rc3_voices.draft_script_voices("p1", voices.runs[RUN_ID], ["C_MINA_CHILD"])) == []  # the gate: seed first
+    out = run(seed(RUN_ID))  # the seed makes 미나's voice, then the speaker joins it
+    assert out["created"] == ["name:미나"] and "C_MINA_CHILD" in voices.by_key("name:미나")["variantIds"]
+
+
+@FIX2
+def test_fp_low1_the_gate_finds_the_record_of_a_padded_or_nfd_script_id(monkeypatch):
+    import unicodedata
+
+    from tests import test_rc3_step3_store_links as links
+
+    step3_on(monkeypatch)
+    _, store = links.a_store()
+    boy = {"name": "소년", "type": "CHARACTER", "role": "main", "variants": [{"id": "C_소년", "ageCategory": "pre_teen"}]}
+    assert links.resolve(store, 1, [*qa.RUN_1, boy]).outcome == store_module.WRITTEN
+    script = {"scenes": [{"scene_id": "S1", "beats": [
+        {"beat_id": "B1", "kind": "dialogue", "actor_refs": [" C_HAYUN "], "source_refs": []},
+        {"beat_id": "B2", "kind": "dialogue", "actor_refs": [unicodedata.normalize("NFD", "C_소년")], "source_refs": []}]}]}
+    built = run(package.build_for_episode(store, "projects/p1", script=script, paragraphs=[]))
+    assert [m["recordKey"] is not None for m in built["scenes"]["S1"]["cast"]] == [True, True]
+
+
+@FIX2
+def test_fp_low3_the_seed_counts_unresolved_script_speakers_apart(voices, monkeypatch):
+    step3_on(monkeypatch)
+
+    class Broken:
+        async def read_for_package(self, root):
+            raise RuntimeError("firestore down")
+
+    monkeypatch.setattr(rc3_voices, "_step3_store", lambda: Broken())
+    out = run(seed(RUN_ID))
+    assert out == {"created": ["name:하윤", "name:미라", "name:도겸"], "existing": 0, "characters": 4, "unresolved": 1}
+
+
+@FIX2
+@pytest.mark.asyncio
+async def test_fp_low3_a_drafted_script_speaker_is_not_unresolved(voices):
+    out = await seed(RUN_ID)
+    assert out["unresolved"] == 0 and out["characters"] == 4
