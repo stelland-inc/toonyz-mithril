@@ -125,11 +125,11 @@
    {
     "attempt": 1,
     "options": "2d37555c1f856f9d08200f39c33761dd58d82b118cdc76a476cdfd1d993a7b9c",
-    "request": "826279534d24297190311cd41fa160787d39ff159e24dfc37bc03890b925cb0a",
+    "request": "92d603e193f82b2bf06af3996f3481d9f21d9cacbbefc469c92d634b5d4304d0",
     "scene": null,
     "schema": "f1512af1ed186750b093bc1e937d78e3d13dd62055591c8fbe3bbf49fb0f3688",
     "stage": "03",
-    "system": "3789019d26701dc9137092bb14577657bdfc51ad1fb2a31f66bffbdc70cf1113",
+    "system": "01cb505efe6676b410934ce9ff6e83cbc29d592a97b06085e6f2481e05777454",
     "user": "55631735e502635a4ee3ebbb43ba6be37ba4e310307401ef54c0128978443a89"
    },
    {
@@ -177,11 +177,11 @@
    {
     "attempt": 1,
     "options": "2d37555c1f856f9d08200f39c33761dd58d82b118cdc76a476cdfd1d993a7b9c",
-    "request": "826279534d24297190311cd41fa160787d39ff159e24dfc37bc03890b925cb0a",
+    "request": "92d603e193f82b2bf06af3996f3481d9f21d9cacbbefc469c92d634b5d4304d0",
     "scene": null,
     "schema": "f1512af1ed186750b093bc1e937d78e3d13dd62055591c8fbe3bbf49fb0f3688",
     "stage": "03",
-    "system": "3789019d26701dc9137092bb14577657bdfc51ad1fb2a31f66bffbdc70cf1113",
+    "system": "01cb505efe6676b410934ce9ff6e83cbc29d592a97b06085e6f2481e05777454",
     "user": "55631735e502635a4ee3ebbb43ba6be37ba4e310307401ef54c0128978443a89"
    },
    {
@@ -447,13 +447,13 @@
  "rerecorded": {
   "v4_performance_records_on": {
    "on": "082ace45b + CD-104",
-   "reason": "CD-104 (2026-12-08, the watcher rule in the direction craft and take rules) changed the 03 reading template this arm sends (rc3_direction_reading v4 -> v5): only the 03 call's system text and prompt version moved; every staging request of the arm is as recorded; re-recorded once more in the CD-104 review fix pass (the same two arms; only the 03 call's system text moved, the version stays v5)",
+   "reason": "CD-104 (2026-12-08, the watcher rule in the direction craft and take rules) changed the 03 reading template this arm sends (rc3_direction_reading v4 -> v5): only the 03 call's system text and prompt version moved; every staging request of the arm is as recorded; re-recorded once more in the CD-104 review fix pass (the same two arms; only the 03 call's system text moved, the version stays v5); and again after the spot-check wording (FP-Low-2: the craft rule's last clause), the same two arms, only the 03 system text",
    "without": "E-04's switch"
   },
   "v4_reading_blocking_records_on": {
    "cd104": {
     "on": "082ace45b + CD-104",
-    "reason": "CD-104 (2026-12-08, the watcher rule in the direction craft and take rules) changed the 03 reading template this arm sends (rc3_direction_reading v4 -> v5): only the 03 call's system text and prompt version moved; every staging request of the arm is as recorded; re-recorded once more in the CD-104 review fix pass (the same two arms; only the 03 call's system text moved, the version stays v5)"
+    "reason": "CD-104 (2026-12-08, the watcher rule in the direction craft and take rules) changed the 03 reading template this arm sends (rc3_direction_reading v4 -> v5): only the 03 call's system text and prompt version moved; every staging request of the arm is as recorded; re-recorded once more in the CD-104 review fix pass (the same two arms; only the 03 call's system text moved, the version stays v5); and again after the spot-check wording (FP-Low-2: the craft rule's last clause), the same two arms, only the 03 system text"
    },
    "on": "141f0312a",
    "reason": "SC-2b (6041f4110, blocking rules v4.2-b2) changed the v4 blocking staging template this arm sends; MC-1 / E04-R-M4: only this arm re-recorded, on the integration that holds SC-2b and no E-04 code",

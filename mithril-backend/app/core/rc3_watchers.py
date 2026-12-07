@@ -42,7 +42,8 @@ def watcher_note(who: str, placed: tuple[str, ...]) -> str:
             "this note overrides every staging rule that keeps a present character who acts, reacts or witnesses in the "
             "frame (In the frame, Faces, Witnesses, and never leaving a reaction out): keep "
             f"{who} out of in_frame and performances {where}, in no zone the camera can see; {who}'s reactions there are "
-            "only heard (breath, a sound, music), never shown in that shot or the next.")
+            f"only heard (breath, a sound, music), never shown in that shot, nor in the next one unless this note places "
+            f"{who} there.")
     if placed:
         text += f" In {shots} the script has {who} act or speak aloud there: stage {who} there as any other character."
     return text

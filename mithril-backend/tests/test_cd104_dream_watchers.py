@@ -771,14 +771,3 @@ def test_the_three_templates_that_carry_the_rules_are_bumped():
 
 
 
-
-# --- strict xfail on 1db2e597a (spot-check FP-Low-1, FP-Low-2 wording): removed by the fix ---------------------------------
-for _name in sorted({
-    "test_the_staging_note_names_the_rules_it_overrides_and_where_the_watcher_is_placed",
-    "test_with_watchers_the_payload_names_them_and_leaves_out_their_unplaced_faces",
-    "test_two_watchers_are_named_in_script_order",
-    "test_the_craft_rule_is_for_a_spectator_of_their_own_younger_self_and_placed_per_shot",
-    "test_the_three_templates_that_carry_the_rules_are_bumped",
-}):
-    globals()[_name] = pytest.mark.xfail(strict=True, reason="CD-104 spot-check wording: built after this commit")(
-        globals()[_name])
