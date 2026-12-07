@@ -478,6 +478,51 @@ run with `eval/data/rc3/baseline.json` (scores only) and marks changes over 10%.
   since the baseline must cover every case.
 - The scores describe RC3 given a correct ID conversion. They say nothing about the ID converter.
 
+### Shared store (#1086)
+
+Eval outputs aren't tied to one laptop. What goes where:
+
+| What | On this machine | Shared copy |
+|---|---|---|
+| Run folders (`results.json`, `report.md`, `beats/`, `rejudge.json`) | `mithril-backend/.rc3_eval/runs/<run ID>/`, a cache | `rc3-eval/runs/<run ID>/` in the sandbox bucket |
+| Private cases | `eval/data/rc3-private/<case_id>/` | `rc3-eval/private/<case_id>/`, moved only by `push-private` / `pull-private` |
+| A case's sandbox project, priming state and lease | nothing | the project doc in sandbox Firestore (`rc3EvalCase`, `rc3Eval`) |
+| Held-out cases and held-out run results | nothing; a run uses a temporary directory | `rc3-eval/held-out/v<N>/`, through `heldout.py` only |
+| Held-out totals reports, held-out uploads that failed | `.rc3_eval/held-out-reports/`, `.rc3_eval/held-out-pending/` | the held-out prefix (after `heldout.py upload-pending`) |
+| The local 01 cache (`run.py --local`) | `.rc3_eval/cache/01/` | not shared |
+
+```bash
+cd mithril-backend
+python -m scripts.rc3_eval.store push <run ID or dir>... | --pending | --all-local
+python -m scripts.rc3_eval.store pull <run ID>...
+python -m scripts.rc3_eval.store list [--local] [--remote]    # with sizes; "remote incomplete" = a push was cut off
+```
+
+- `run.py` (sandbox and `--local`) pushes its run folder after writing the report. A push uploads every file and
+  writes `manifest.json` (each file's SHA-256, who, when) last; it never overwrites a stored run, except
+  `rejudge.json`, which `rejudge.py` replaces. A pull checks every digest before the folder appears.
+- Every command that reads a run takes a run dir or a run ID: `rejudge.py`, `noise.py`,
+  `pairs.py draw|grading|agreement` (and `--cross-version`), and `--switches-from` on `run.py --local` and
+  `rc3_optimizer run`. An ID that isn't in `.rc3_eval/runs/` is pulled first. Without `--switches-from`, `run.py --local` looks in local runs, then pulls up to
+  5 of the newest stored runs, then reads the case's sandbox project.
+- Offline, or without credentials, a run still finishes: its folder gets a `NOT_UPLOADED` marker and the command says
+  so, with the same exit code. Send such runs later with `store.py push --pending`. `noise.py` and `pairs.py` given
+  local folders need no sandbox env at all.
+- The sandbox IAM user needs `s3:GetObject`, `s3:PutObject` and `s3:ListBucket` on `rc3-eval/`. Without
+  `ListBucket`, S3 answers a missing manifest with `AccessDenied`, and the store says which permission is missing.
+
+**A second machine.** Clone the repo, create the backend venv, and copy `mithril-backend/sandbox/.env` and the root
+`.env.sandbox`, with the same `RC3_EVAL_USER_ID` as everyone else (otherwise the runner finds no projects and makes new
+ones). Then:
+
+```bash
+cd mithril-backend
+python -m scripts.rc3_eval.store list --remote          # every shared run
+python -m scripts.rc3_eval.store pull-private           # the private cases
+python -m scripts.rc3_eval.rejudge <run ID>             # pulls the run first
+python -m scripts.rc3_eval.run --case narin_ep01        # "already primed": no new project, no priming run
+```
+
 ### Held-out cases (#1076)
 
 A third of the series are held out (`eval/data/rc3/split.yaml`, made with `split.py propose` and checked with
