@@ -15,7 +15,7 @@ from app.core.head_crop_guard import check_silhouette_intact
 from app.core.judge_sampling import should_sample
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
-from app.workers.completion_guard import complete_job, saved_output_fields, settle_after_terminal, write_record
+from app.workers.completion_guard import complete_job, settle_error, write_record
 from app.core.style_scorer import StyleScore, not_measured, score_style_consistency
 from app.models.job import JobDocument, JobStatus
 from app.providers.image import gemini_image_provider
@@ -694,6 +694,19 @@ async def _stage_complete(
             "style_attempt": job.style_attempt,
         }
 
+    # The prop as on success, and its failed form carrying the saved sheet: if the job's write never lands, the prop
+    # still shows the result (S1R-M-2).
+    record = record_failed = None
+    if job.prop_id:
+        prop = {"project_id": job.project_id, "prop_id": job.prop_id}
+        saved = {"designSheetImageRef": result["image_url"], "s3FileName": result["s3_file_name"], "jobId": job.id,
+                 "headlessSheetImageRef": result.get("headless_image_url")}
+        record = partial(prop_design_sheet_service.update_prop_design_sheet, **prop, status="completed",
+                         designSheetPrompt=job.prompt, error=None,  # Clear any previous errors
+                         **saved)
+        record_failed = partial(prop_design_sheet_service.update_prop_design_sheet, **prop, status="failed", **saved)
+    what = f"prop {job.prop_id}"
+
     # Update job queue
     logger.debug(f"[PROP-GEN] {job.id} - Updating job_queue status to COMPLETED")
     await complete_job(job.id, state_machine, partial(
@@ -705,24 +718,13 @@ async def _stage_complete(
         progress=1.0,
         **({"headless_image_url": result["headless_image_url"]} if result.get("headless_image_url") else {}),
         **style_updates,
-    ), output=output)
+    ), output=output, record=record, record_failed=record_failed, record_what=what)
     logger.info(f"[PROP-GEN] {job.id} - ✓ Job queue updated")
 
     # Update prop design sheet in project Firestore
     if job.prop_id:
         logger.debug(f"[PROP-GEN] {job.id} - Updating prop design sheet in project/{job.project_id}/mithril/propDesignerResult")
-        await write_record(job.id, partial(
-            prop_design_sheet_service.update_prop_design_sheet,
-            project_id=job.project_id,
-            prop_id=job.prop_id,
-            status="completed",
-            designSheetImageRef=result["image_url"],
-            designSheetPrompt=job.prompt,
-            s3FileName=result["s3_file_name"],
-            jobId=job.id,
-            error=None,  # Clear any previous errors
-            headlessSheetImageRef=result.get("headless_image_url"),
-        ), output=output, what=f"prop {job.prop_id}")
+        await write_record(job.id, record, output=output, what=what)
         logger.info(f"[PROP-GEN] {job.id} - ✓ Prop design sheet updated")
     else:
         logger.warning(f"[PROP-GEN] {job.id} - No prop_id, skipping prop update")
@@ -770,8 +772,9 @@ async def _handle_error(
 
     logger.error(f"[{job.id}] Error: {error.code.value} - {error.message}")
 
-    # S-1: an error after the job's completed write landed: keep it completed, mark it, never retry or fail it.
-    settled = await settle_after_terminal(job_queue_service, job.id, error, state_machine)
+    # S-1: an error after the job's completed write (keep it completed, mark it), or a completed write that never
+    # landed (fail it with its saved output, record as on success): never retried, never raises.
+    settled = await settle_error(job_queue_service, job, error, state_machine)
     if settled is not None:
         return settled
 
@@ -834,7 +837,6 @@ async def _handle_error(
             error_code=error.code.value,
             error_message=error.message,
             error_retryable=False,
-            **saved_output_fields(error),
         )
 
         # Move to dead letter queue

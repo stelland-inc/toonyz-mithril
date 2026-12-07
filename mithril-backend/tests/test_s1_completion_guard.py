@@ -142,17 +142,14 @@ async def test_an_invalid_transition_still_raises_before_any_write(monkeypatch):
     assert write.calls == 0 and machine.status is JobStatus.PENDING
 
 
-# S-1 fix pass (review 04-review.md S1R-M-1, S1R-M-2, S1R-L-3): the tests below were written before the change, strict
-# xfail on e2cf583f3 (logs/07-xfail-first-fix-pass.log).
-FIX_PASS = pytest.mark.xfail(strict=True, raises=(AttributeError, TypeError, AssertionError),
-                             reason="S-1 fix pass: not built on e2cf583f3")
+# S-1 fix pass (review 04-review.md S1R-M-1, S1R-M-2, S1R-L-3, S1R-L-2): written before the change, strict xfail on
+# e2cf583f3 (logs/07-xfail-first-fix-pass.log).
 JOB_MESSAGE = "The result was made and saved, but its status could not be updated. It has not been made again."
 RECORD_MESSAGE = ("The result was made and saved, but this item could not be updated to show it. "
                   "It has not been made again.")
 LATE_MESSAGE = "The result was saved, but a step after it did not finish. The result is kept."
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 async def test_a_completed_write_that_never_lands_raises_the_saved_output_error(monkeypatch):
     sleeps: list = []
@@ -182,7 +179,6 @@ async def test_a_completed_write_that_never_lands_raises_the_saved_output_error(
     )
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 async def test_a_record_write_that_never_lands_raises_the_record_code(monkeypatch):
     guard = _guard(monkeypatch, [])
@@ -221,7 +217,6 @@ def _job_doc(job_id="job-1"):
     return SimpleNamespace(id=job_id, max_retries=3, retry_count=0)
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 async def test_a_running_job_with_another_error_is_left_to_handle_error(monkeypatch):
     guard = _guard(monkeypatch, [])
@@ -230,7 +225,6 @@ async def test_a_running_job_with_another_error_is_left_to_handle_error(monkeypa
     assert queue.mock_calls == []
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 async def test_a_completed_job_gets_a_plain_mark_and_keeps_its_status(monkeypatch):
     guard = _guard(monkeypatch, [])
@@ -245,7 +239,6 @@ async def test_a_completed_job_gets_a_plain_mark_and_keeps_its_status(monkeypatc
     assert machine.status is JobStatus.COMPLETED
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 async def test_a_record_failure_marks_which_record_and_logs_the_saved_output(monkeypatch, caplog):
     guard = _guard(monkeypatch, [])
@@ -267,7 +260,6 @@ async def test_a_record_failure_marks_which_record_and_logs_the_saved_output(mon
             ) in [(r.levelname, r.getMessage()) for r in caplog.records]
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 async def test_a_job_write_failure_on_a_terminal_job_is_not_called_a_record_failure(monkeypatch):
     guard = _guard(monkeypatch, [])
@@ -282,7 +274,6 @@ async def test_a_job_write_failure_on_a_terminal_job_is_not_called_a_record_fail
     assert result["status"] == "cancelled" and queue.move_to_dlq.await_count == 0
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 async def test_a_mark_that_cannot_be_written_is_tried_three_times_and_never_raises(monkeypatch):
     sleeps: list = []
@@ -296,7 +287,6 @@ async def test_a_mark_that_cannot_be_written_is_tried_three_times_and_never_rais
     assert result["status"] == "completed"
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 async def test_each_failed_try_and_a_late_error_are_logged(monkeypatch, caplog):
     """The retry and the post-completion error are visible in the worker log, naming the job and what was written."""
@@ -365,7 +355,6 @@ def _saved_error(guard, store, *, record=True, record_failed=True):
         record_what="image frame f1")
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 async def test_a_saved_output_job_is_failed_dlqed_and_its_record_shows_the_result(monkeypatch, caplog):
     sleeps: list = []
@@ -391,7 +380,6 @@ async def test_a_saved_output_job_is_failed_dlqed_and_its_record_shows_the_resul
         'S1_SAVED_OUTPUT job=job-1 output={"image_url": "https://cdn/out.png", "s3_file_name": "out.png"}')
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 async def test_the_saved_output_is_logged_before_any_write(monkeypatch, caplog):
     guard = _guard(monkeypatch, [])
@@ -409,7 +397,6 @@ async def test_the_saved_output_is_logged_before_any_write(monkeypatch, caplog):
     assert any(m.startswith("S1_SAVED_OUTPUT job=job-1 ") for m in seen[0])
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 async def test_an_outage_past_the_completed_retries_still_records_the_failure(monkeypatch):
     sleeps: list = []
@@ -421,7 +408,6 @@ async def test_an_outage_past_the_completed_retries_still_records_the_failure(mo
     assert result["moved_to_dlq"] is True and result["record_restored"] is True
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 async def test_a_record_that_cannot_show_the_result_is_failed_with_its_address(monkeypatch):
     guard = _guard(monkeypatch, [])
@@ -432,7 +418,6 @@ async def test_a_record_that_cannot_show_the_result_is_failed_with_its_address(m
     assert result["record_restored"] is False
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 async def test_a_job_with_no_record_writes_only_the_job_and_the_dlq(monkeypatch):
     guard = _guard(monkeypatch, [])
@@ -442,7 +427,6 @@ async def test_a_job_with_no_record_writes_only_the_job_and_the_dlq(monkeypatch)
     assert [c[0] for c in store.calls] == ["status:failed", "dlq"] and result["record_restored"] is False
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 async def test_a_record_with_no_failed_form_is_left_when_it_cannot_be_restored(monkeypatch):
     guard = _guard(monkeypatch, [])
@@ -452,7 +436,6 @@ async def test_a_record_with_no_failed_form_is_left_when_it_cannot_be_restored(m
     assert result["record_restored"] is False
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 async def test_a_total_outage_never_raises(monkeypatch, caplog):
     sleeps: list = []
@@ -477,7 +460,7 @@ async def test_a_total_outage_never_raises(monkeypatch, caplog):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("fails", [0, pytest.param(1, marks=FIX_PASS)])
+@pytest.mark.parametrize("fails", [0, 1])
 async def test_the_terminal_metric_is_emitted_only_for_a_write_that_lands(monkeypatch, fails):
     from app.services.firestore import JobQueueService
 

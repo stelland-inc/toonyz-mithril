@@ -24,7 +24,7 @@ from app.core.qa_reroll import select_reroll_targets
 from app.core.rate_limiter import distributed_rate_limit
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
-from app.workers.completion_guard import complete_job, saved_output_fields, settle_after_terminal, write_record
+from app.workers.completion_guard import complete_job, settle_error, write_record
 from app.core.validators import validate_id_converter_glossary_output, validate_id_converter_batch_chunk_output
 from app.models.job import IdConverterBatchJobSubmitRequest, JobDocument, JobStatus
 from app.prompts.id_converter import (
@@ -896,8 +896,9 @@ async def _handle_glossary_error(
 
     logger.error(f"[{job.id}] Glossary error: {error.code.value} - {error.message}")
 
-    # S-1: an error after the job's completed write landed: keep it completed, mark it, never retry or fail it.
-    settled = await settle_after_terminal(job_queue_service, job.id, error, state_machine)
+    # S-1: an error after the job's completed write (keep it completed, mark it), or a completed write that never
+    # landed (fail it with its saved output, record as on success): never retried, never raises.
+    settled = await settle_error(job_queue_service, job, error, state_machine)
     if settled is not None:
         return settled
 
@@ -950,7 +951,6 @@ async def _handle_glossary_error(
             error_code=error.code.value,
             error_message=error.message,
             error_retryable=False,
-            **saved_output_fields(error),
             validation_stage=getattr(error, "_stage", None),
         )
 
@@ -1489,20 +1489,19 @@ async def process_batch_conversion(
 
         # Mark complete (S-1: COMPLETED in memory only once the write lands; the converted text is saved above)
         output = {"completed_chunks": total_chunks, "saved_on": ID_CONVERTER_DOCUMENT}
+        # The step as on success: if the job's write never lands, the step still moves on to the saved text (S1R-M-2).
+        # No failed form: the step never recorded a failure.
+        step = partial(id_converter_service.update_step, project_id=job.project_id, current_step="completed")
         await complete_job(job_id, state_machine, partial(
             job_queue_service.update_job_status,
             job_id,
             JobStatus.COMPLETED,
             progress=1.0,
             completed_chunks=total_chunks,
-        ), output=output)
+        ), output=output, record=step, record_what="the ID converter step")
 
         # Update idConverter step to completed
-        await write_record(job_id, partial(
-            id_converter_service.update_step,
-            project_id=job.project_id,
-            current_step="completed",
-        ), output=output, what="the ID converter step")
+        await write_record(job_id, step, output=output, what="the ID converter step")
 
         logger.info(f"[ID-CONV-BATCH] {job_id} ========== JOB COMPLETED SUCCESSFULLY ==========")
         return {
@@ -1727,8 +1726,9 @@ async def _handle_batch_error(
 
     logger.error(f"[{job.id}] Batch error at chunk {job.current_chunk_index}: {error.code.value} - {error.message}")
 
-    # S-1: an error after the job's completed write landed: keep it completed, mark it, never retry or fail it.
-    settled = await settle_after_terminal(job_queue_service, job.id, error, state_machine)
+    # S-1: an error after the job's completed write (keep it completed, mark it), or a completed write that never
+    # landed (fail it with its saved output, record as on success): never retried, never raises.
+    settled = await settle_error(job_queue_service, job, error, state_machine)
     if settled is not None:
         return settled
 
@@ -1782,7 +1782,6 @@ async def _handle_batch_error(
             error_code=error.code.value,
             error_message=error.message,
             error_retryable=False,
-            **saved_output_fields(error),
             validation_stage=getattr(error, "_stage", None),
         )
 

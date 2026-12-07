@@ -14,7 +14,7 @@ from app.core.errors import (
 )
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
-from app.workers.completion_guard import complete_job, saved_output_fields, settle_after_terminal, write_record
+from app.workers.completion_guard import complete_job, settle_error, write_record
 from app.models.job import JobDocument, JobStatus
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
@@ -358,6 +358,16 @@ async def _stage_complete(
         logger.warning(f"[BG-GEN] {job.id} - QA harness failed to build report", exc_info=True)
         qa_report = None
 
+    # The angle as on success, and its failed form carrying the saved image: if the job's write never lands, the angle
+    # still shows the result (S1R-M-2).
+    record = record_failed = None
+    if job.bg_id and job.bg_angle:
+        angle = {"project_id": job.project_id, "bg_id": job.bg_id, "angle": job.bg_angle}
+        saved = {"imageRef": result["image_url"], "s3FileName": result["s3_file_name"], "jobId": job.id}
+        record = partial(bg_angle_service.update_angle_status, **angle, status="completed", **saved)
+        record_failed = partial(bg_angle_service.update_angle_status, **angle, status="failed", **saved)
+    what = f"background {job.bg_id} angle {job.bg_angle}"
+
     # Update job queue
     logger.debug(f"[BG-GEN] {job.id} - Updating job_queue status to COMPLETED")
     await complete_job(job.id, state_machine, partial(
@@ -368,22 +378,13 @@ async def _stage_complete(
         s3_file_name=result["s3_file_name"],
         progress=1.0,
         qa_report=qa_report,
-    ), output=output)
+    ), output=output, record=record, record_failed=record_failed, record_what=what)
     logger.info(f"[BG-GEN] {job.id} - Job queue updated")
 
     # Update background angle in project Firestore
     if job.bg_id and job.bg_angle:
         logger.debug(f"[BG-GEN] {job.id} - Updating background angle in project/{job.project_id}/bgSheet/backgrounds/{job.bg_id}")
-        await write_record(job.id, partial(
-            bg_angle_service.update_angle_status,
-            project_id=job.project_id,
-            bg_id=job.bg_id,
-            angle=job.bg_angle,
-            status="completed",
-            imageRef=result["image_url"],
-            s3FileName=result["s3_file_name"],
-            jobId=job.id,
-        ), output=output, what=f"background {job.bg_id} angle {job.bg_angle}")
+        await write_record(job.id, record, output=output, what=what)
         logger.info(f"[BG-GEN] {job.id} - Background angle updated")
     else:
         logger.warning(f"[BG-GEN] {job.id} - No bg_id/bg_angle, skipping angle update")
@@ -420,8 +421,9 @@ async def _handle_error(
 
     logger.error(f"[{job.id}] Error: {error.code.value} - {error.message}")
 
-    # S-1: an error after the job's completed write landed: keep it completed, mark it, never retry or fail it.
-    settled = await settle_after_terminal(job_queue_service, job.id, error, state_machine)
+    # S-1: an error after the job's completed write (keep it completed, mark it), or a completed write that never
+    # landed (fail it with its saved output, record as on success): never retried, never raises.
+    settled = await settle_error(job_queue_service, job, error, state_machine)
     if settled is not None:
         return settled
 
@@ -485,7 +487,6 @@ async def _handle_error(
             error_code=error.code.value,
             error_message=error.message,
             error_retryable=False,
-            **saved_output_fields(error),
         )
 
         # Move to dead letter queue

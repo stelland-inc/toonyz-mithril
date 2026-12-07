@@ -69,8 +69,6 @@ class Down(Exception):
     """The store is unavailable."""
 
 
-FIX_PASS = pytest.mark.xfail(strict=True, raises=(AssertionError, KeyError, Down),
-                             reason="S-1 fix pass: not built on e2cf583f3 (logs/07-xfail-first-fix-pass.log)")
 
 
 def _plain(value):
@@ -578,7 +576,6 @@ async def test_a_completed_write_that_fails_twice_lands_on_the_third_try(monkeyp
 SITES_PROVIDER_CALLS = {name: 1 for name in SITES}  # one provider call (video splitter: one ffmpeg cut) per run
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", list(SITES))
 async def test_a_completed_write_that_never_lands_fails_the_job_with_its_saved_output(monkeypatch, world, name, caplog):
@@ -611,7 +608,6 @@ async def test_a_completed_write_that_never_lands_fails_the_job_with_its_saved_o
         assert world.records[method].get("status", "completed") == "completed"
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", [n for n in WITH_RECORD if n != "id_converter_batch"])
 async def test_a_record_that_cannot_show_the_result_is_failed_with_the_saved_address(monkeypatch, world, name):
@@ -629,7 +625,6 @@ async def test_a_record_that_cannot_show_the_result_is_failed_with_the_saved_add
     assert world.job_doc["status"] == "failed" and world.job_doc["saved_output"] == output
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 async def test_a_batch_whose_step_cannot_be_restored_keeps_its_step(monkeypatch, world):
     world.fail_always("update_job_status:completed")
@@ -640,7 +635,6 @@ async def test_a_batch_whose_step_cannot_be_restored_keeps_its_step(monkeypatch,
     assert world.job_doc["status"] == "failed"
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", list(SITES))
 async def test_an_outage_past_the_completed_retries_still_records_the_failure(monkeypatch, world, name):
@@ -651,13 +645,12 @@ async def test_an_outage_past_the_completed_retries_still_records_the_failure(mo
     world.fail["move_to_dlq"] = 2
     result = await driver(monkeypatch, world)
     assert result["status"] == "failed" and result["moved_to_dlq"] is True
-    assert world.tries("update_job_status:failed") == 3 and world.tries("move_to_dlq") == 3
+    assert world.tries("update_job_status:failed") == 3 and sum(1 for c in world.calls if c[0] == "move_to_dlq") == 3
     assert world.job_doc["status"] == "failed" and world.job_doc["saved_output"] == output
     assert world.dlq == [JOB_WRITE_FAILED] and world.provider == SITES_PROVIDER_CALLS[name]
     world.kiq.assert_not_awaited()
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", list(SITES))
 async def test_a_total_outage_never_raises_and_leaves_the_saved_output_in_the_log(monkeypatch, world, name, caplog):
@@ -679,7 +672,6 @@ async def test_a_total_outage_never_raises_and_leaves_the_saved_output_in_the_lo
 # --- (b) the record write after the job's COMPLETED write fails -------------------------------------------------------
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", WITH_RECORD)
 async def test_a_record_write_that_never_lands_keeps_the_job_completed_and_marked(monkeypatch, world, name):
@@ -751,7 +743,6 @@ def _error_world(monkeypatch, world, name):
     return getattr(module, fn_name), job, machine, extra
 
 
-@FIX_PASS
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", list(ERROR_HANDLERS))
 @pytest.mark.parametrize("error", [VideoJobError.internal("boom after completion"),

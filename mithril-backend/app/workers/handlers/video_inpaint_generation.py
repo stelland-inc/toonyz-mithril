@@ -11,7 +11,7 @@ from app.config import get_settings
 from app.core.errors import ErrorCode, VideoJobError, classify_exception
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
-from app.workers.completion_guard import complete_job, saved_output_fields, settle_after_terminal
+from app.workers.completion_guard import complete_job, settle_error
 from app.models.job import JobDocument, JobStatus
 from app.providers import vertex_inpaint
 from app.services.firestore import get_job_queue_service
@@ -311,8 +311,9 @@ async def _handle_error(
     job_queue_service = get_job_queue_service()
     logger.error(f"[{job.id}] Error: {error.code.value} - {error.message}")
 
-    # S-1: an error after the job's completed write landed: keep it completed, mark it, never retry or fail it.
-    settled = await settle_after_terminal(job_queue_service, job.id, error, state_machine)
+    # S-1: an error after the job's completed write (keep it completed, mark it), or a completed write that never
+    # landed (fail it with its saved output, record as on success): never retried, never raises.
+    settled = await settle_error(job_queue_service, job, error, state_machine)
     if settled is not None:
         return settled
 
@@ -347,7 +348,6 @@ async def _handle_error(
         error_code=error.code.value,
         error_message=error.message,
         error_retryable=False,
-        **saved_output_fields(error),
     )
     await job_queue_service.move_to_dlq(
         job.id,

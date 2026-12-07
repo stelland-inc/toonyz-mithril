@@ -20,7 +20,7 @@ from app.core.errors import (
 )
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
-from app.workers.completion_guard import complete_job, saved_output_fields, settle_after_terminal
+from app.workers.completion_guard import complete_job, settle_error
 from app.models.job import JobDocument, JobStatus
 from app.prompts.panel_splitter import ACTIVE_PANEL_SPLITTER_DETECT_PROMPT
 from app.providers.llm.gemini import log_ai_call
@@ -249,8 +249,9 @@ async def _handle_error(
 
     logger.error(f"[PANEL-SPLITTER] [{job.id}] Error: {error.code.value} - {error.message}")
 
-    # S-1: an error after the job's completed write landed: keep it completed, mark it, never retry or fail it.
-    settled = await settle_after_terminal(job_queue_service, job.id, error, state_machine)
+    # S-1: an error after the job's completed write (keep it completed, mark it), or a completed write that never
+    # landed (fail it with its saved output, record as on success): never retried, never raises.
+    settled = await settle_error(job_queue_service, job, error, state_machine)
     if settled is not None:
         return settled
 
@@ -297,7 +298,6 @@ async def _handle_error(
             error_code=error.code.value,
             error_message=error.message,
             error_retryable=False,
-            **saved_output_fields(error),
         )
 
         await job_queue_service.move_to_dlq(

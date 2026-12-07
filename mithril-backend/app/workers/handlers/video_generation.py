@@ -17,7 +17,7 @@ from app.core.judge_sampling import should_sample
 from app.core.reference_binding import ordered_references, resolve_placeholders
 from app.core.retry import RetryState, get_retry_config
 from app.core.state_machine import JobStateMachine
-from app.workers.completion_guard import complete_job, saved_output_fields, settle_after_terminal, write_record
+from app.workers.completion_guard import complete_job, settle_error, write_record
 from app.models.job import CharacterRefFormat, JobDocument, JobStatus
 from app.models.provider import VideoSubmitRequest
 from app.observability import bind_job_context, maybe_raise_smoke_test
@@ -745,6 +745,15 @@ async def _stage_complete(
     # the saved video's address, and is not retried).
     output = {"video_url": result["video_url"], "s3_file_name": result["s3_file_name"]}
 
+    # The clip as on success (error="" clears previous errors), and its failed form carrying the saved video: if the
+    # job's write never lands, the clip still shows the result (S1R-M-2).
+    clip = {"project_id": job.project_id, "scene_index": job.scene_index, "clip_index": job.clip_index}
+    saved = {"videoRef": result["video_url"], "s3FileName": result["s3_file_name"], "jobId": job.id,
+             "providerId": job.provider_id}
+    record = partial(video_clip_service.update_clip_status, **clip, status="completed", **saved, error="")
+    record_failed = partial(video_clip_service.update_clip_status, **clip, status="failed", **saved)
+    what = f"clip {job.scene_index}-{job.clip_index}"
+
     # Update job queue
     await complete_job(job.id, state_machine, partial(
         job_queue_service.update_job_status,
@@ -755,21 +764,10 @@ async def _stage_complete(
         progress=1.0,
         # Lip-sync outcome (#1009); empty, so unchanged, unless the stage ran or was skipped.
         **result.get("job_fields", {}),
-    ), output=output)
+    ), output=output, record=record, record_failed=record_failed, record_what=what)
 
-    # Update video clip in project Firestore (error="" clears previous errors)
-    await write_record(job.id, partial(
-        video_clip_service.update_clip_status,
-        project_id=job.project_id,
-        scene_index=job.scene_index,
-        clip_index=job.clip_index,
-        status="completed",
-        videoRef=result["video_url"],
-        s3FileName=result["s3_file_name"],
-        jobId=job.id,
-        providerId=job.provider_id,
-        error="",
-    ), output=output, what=f"clip {job.scene_index}-{job.clip_index}")
+    # Update video clip in project Firestore
+    await write_record(job.id, record, output=output, what=what)
 
 
 async def _handle_cancellation(
@@ -803,8 +801,9 @@ async def _handle_error(
 
     logger.error(f"[{job.id}] Error: {error.code.value} - {error.message}")
 
-    # S-1: an error after the job's completed write landed: keep it completed, mark it, never retry or fail it.
-    settled = await settle_after_terminal(job_queue_service, job.id, error, state_machine)
+    # S-1: an error after the job's completed write (keep it completed, mark it), or a completed write that never
+    # landed (fail it with its saved output, record as on success): never retried, never raises.
+    settled = await settle_error(job_queue_service, job, error, state_machine)
     if settled is not None:
         return settled
 
@@ -867,7 +866,6 @@ async def _handle_error(
             error_code=error.code.value,
             error_message=error.message,
             error_retryable=False,
-            **saved_output_fields(error),
         )
 
         # Move to dead letter queue

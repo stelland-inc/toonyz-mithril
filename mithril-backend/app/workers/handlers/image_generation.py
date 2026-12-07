@@ -14,7 +14,7 @@ from app.core.image_size_qa import build_image_size_qa_report, repair_image_to_a
 from app.core.qa_reroll import select_reroll_targets
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
-from app.workers.completion_guard import complete_job, saved_output_fields, settle_after_terminal, write_record
+from app.workers.completion_guard import complete_job, settle_error, write_record
 from app.core.validators import validate_image_output
 from app.models.job import JobDocument, JobStatus
 from app.providers.image import gemini_image_provider
@@ -380,6 +380,17 @@ async def _stage_complete(
     # the saved image's address, and is not retried).
     output = {"image_url": result["image_url"], "s3_file_name": result["s3_file_name"]}
 
+    # The frame as on success, and its failed form carrying the saved image: if the job's write never lands, the frame
+    # still shows the result (S1R-M-2).
+    record = record_failed = None
+    if job.frame_id:
+        frame = {"project_id": job.project_id, "frame_id": job.frame_id}
+        saved = {"imageRef": result["image_url"], "s3FileName": result["s3_file_name"], "jobId": job.id}
+        record = partial(image_frame_service.update_frame_status, **frame, status="completed", **saved,
+                         error="")  # Clear any previous errors
+        record_failed = partial(image_frame_service.update_frame_status, **frame, status="failed", **saved)
+    what = f"image frame {job.frame_id}"
+
     # Update job queue
     logger.debug(f"[IMAGE-GEN] {job.id} - Updating job_queue status to COMPLETED")
     await complete_job(job.id, state_machine, partial(
@@ -390,22 +401,13 @@ async def _stage_complete(
         s3_file_name=result["s3_file_name"],
         progress=1.0,
         qa_report=result.get("qa_report"),
-    ), output=output)
+    ), output=output, record=record, record_failed=record_failed, record_what=what)
     logger.info(f"[IMAGE-GEN] {job.id} - ✓ Job queue updated")
 
     # Update image frame in project Firestore
     if job.frame_id:
         logger.debug(f"[IMAGE-GEN] {job.id} - Updating image frame in project/{job.project_id}/imageGen/frames/{job.frame_id}")
-        await write_record(job.id, partial(
-            image_frame_service.update_frame_status,
-            project_id=job.project_id,
-            frame_id=job.frame_id,
-            status="completed",
-            imageRef=result["image_url"],
-            s3FileName=result["s3_file_name"],
-            jobId=job.id,
-            error="",  # Clear any previous errors
-        ), output=output, what=f"image frame {job.frame_id}")
+        await write_record(job.id, record, output=output, what=what)
         logger.info(f"[IMAGE-GEN] {job.id} - ✓ Image frame updated")
     else:
         logger.warning(f"[IMAGE-GEN] {job.id} - No frame_id, skipping frame update")
@@ -442,8 +444,9 @@ async def _handle_error(
 
     logger.error(f"[{job.id}] Error: {error.code.value} - {error.message}")
 
-    # S-1: an error after the job's completed write landed: keep it completed, mark it, never retry or fail it.
-    settled = await settle_after_terminal(job_queue_service, job.id, error, state_machine)
+    # S-1: an error after the job's completed write (keep it completed, mark it), or a completed write that never
+    # landed (fail it with its saved output, record as on success): never retried, never raises.
+    settled = await settle_error(job_queue_service, job, error, state_machine)
     if settled is not None:
         return settled
 
@@ -506,7 +509,6 @@ async def _handle_error(
             error_code=error.code.value,
             error_message=error.message,
             error_retryable=False,
-            **saved_output_fields(error),
             validation_stage=getattr(error, "_stage", None),
         )
 
