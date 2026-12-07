@@ -55,6 +55,11 @@ GOLDEN = Path(__file__).parent / "golden" / "s1_success_writes.json"
 RECORD = os.environ.get("S1_RECORD_GOLDEN") == "1"
 JOB_WRITE_FAILED = "output_saved_job_write_failed"
 RECORD_WRITE_FAILED = "output_saved_record_write_failed"
+# S-1 fix pass (review 04-review.md): plain words for the page (S1R-L-3); the technical detail goes to *_detail.
+JOB_MESSAGE = "The result was made and saved, but its status could not be updated. It has not been made again."
+RECORD_MESSAGE = ("The result was made and saved, but this item could not be updated to show it. "
+                  "It has not been made again.")
+LATE_MESSAGE = "The result was saved, but a step after it did not finish. The result is kept."
 
 
 # --- the fake store ------------------------------------------------------------------------------------------------
@@ -62,6 +67,10 @@ RECORD_WRITE_FAILED = "output_saved_record_write_failed"
 
 class Down(Exception):
     """The store is unavailable."""
+
+
+FIX_PASS = pytest.mark.xfail(strict=True, raises=(AssertionError, KeyError, Down),
+                             reason="S-1 fix pass: not built on e2cf583f3 (logs/07-xfail-first-fix-pass.log)")
 
 
 def _plain(value):
@@ -499,6 +508,21 @@ WITH_RECORD = [name for name, site in SITES.items() if site[2]]
 # The record each handler names when its write after the job's completed write never lands.
 RECORD_NAMES = {"image": "image frame f1", "bg": "background bg1 angle front", "prop": "prop prop-1",
                 "video": "clip 2-3", "id_converter_batch": "the ID converter step"}
+# The record each handler writes as on success when its job's completed write never landed (S1R-M-2): the
+# method, and the fields that carry the saved result (the failed fallback carries the same fields).
+RECORD_RESULT = {
+    "image": ("update_frame_status", {"imageRef": "https://cdn/out.png", "s3FileName": "out.png", "jobId": "job-1"}),
+    "bg": ("update_angle_status", {"imageRef": "https://cdn/out.png", "s3FileName": "out.png", "jobId": "job-1"}),
+    "prop": ("update_prop_design_sheet",
+             {"designSheetImageRef": "https://cdn/out.png", "s3FileName": "out.png", "jobId": "job-1"}),
+    "video": ("update_clip_status",
+              {"videoRef": "https://cdn/out.mp4", "s3FileName": "out.mp4", "jobId": "job-1", "providerId": "veo"}),
+    "id_converter_batch": ("update_step", {"current_step": "completed"}),
+}
+
+
+def _marker(job_id: str, output: dict) -> str:
+    return f"S1_SAVED_OUTPUT job={job_id} output={json.dumps(output, sort_keys=True, ensure_ascii=False, default=str)}"
 
 
 # --- the success path is the base's ----------------------------------------------------------------------------------
@@ -554,10 +578,12 @@ async def test_a_completed_write_that_fails_twice_lands_on_the_third_try(monkeyp
 SITES_PROVIDER_CALLS = {name: 1 for name in SITES}  # one provider call (video splitter: one ffmpeg cut) per run
 
 
+@FIX_PASS
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", list(SITES))
-async def test_a_completed_write_that_never_lands_fails_the_job_with_its_saved_output(monkeypatch, world, name):
+async def test_a_completed_write_that_never_lands_fails_the_job_with_its_saved_output(monkeypatch, world, name, caplog):
     driver, job_key, record_key, output = SITES[name]
+    caplog.set_level("ERROR", logger="app.workers.completion_guard")
     world.fail_always(job_key)
     result = await driver(monkeypatch, world)  # _handle_error returns; nothing raises
 
@@ -567,21 +593,93 @@ async def test_a_completed_write_that_never_lands_fails_the_job_with_its_saved_o
     assert doc["status"] == "failed" and doc["error_code"] == JOB_WRITE_FAILED
     assert doc["error_retryable"] is False
     assert doc["saved_output"] == output
-    assert "was made and saved" in doc["error_message"] and "not made again" in doc["error_message"]
+    assert doc["error_message"] == JOB_MESSAGE  # plain words; the addresses and the exception are in the detail
+    assert "Down" in doc["error_detail"]
     for value in output.values():
         if isinstance(value, str):
-            assert value in doc["error_message"]
+            assert value in doc["error_detail"]
     assert world.dlq == [JOB_WRITE_FAILED]
     world.kiq.assert_not_awaited()  # no retry: the provider is not called again
     assert world.provider == SITES_PROVIDER_CALLS[name]
-    if record_key:  # the record is not written completed; a handler with a failed-record write says so
-        assert world.tries(record_key) == 0
-        assert all(r.get("status") != "completed" for r in world.records.values())
+    assert _marker(result["job_id"], output) in [r.getMessage() for r in caplog.records]
+    assert result["record_restored"] is (record_key is not None)
+    if record_key:  # S1R-M-2: the record shows the saved result, as on success
+        method, fields = RECORD_RESULT[name]
+        assert world.tries(record_key) == 1 and not any(_key(*c).endswith(":failed") and c[0] == method
+                                                         for c in world.calls)
+        assert {k: world.records[method].get(k) for k in fields} == fields
+        assert world.records[method].get("status", "completed") == "completed"
+
+
+@FIX_PASS
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", [n for n in WITH_RECORD if n != "id_converter_batch"])
+async def test_a_record_that_cannot_show_the_result_is_failed_with_the_saved_address(monkeypatch, world, name):
+    driver, job_key, record_key, output = SITES[name]
+    world.fail_always(job_key)
+    world.fail_always(record_key)
+    result = await driver(monkeypatch, world)
+
+    method, fields = RECORD_RESULT[name]
+    assert result["status"] == "failed" and result["record_restored"] is False
+    assert world.tries(record_key) == 3 and world.tries(f"{method}:failed") == 1
+    record = world.records[method]
+    assert record["status"] == "failed" and record["error"] == JOB_MESSAGE
+    assert {k: record.get(k) for k in fields} == fields
+    assert world.job_doc["status"] == "failed" and world.job_doc["saved_output"] == output
+
+
+@FIX_PASS
+@pytest.mark.asyncio
+async def test_a_batch_whose_step_cannot_be_restored_keeps_its_step(monkeypatch, world):
+    world.fail_always("update_job_status:completed")
+    world.fail_always("update_step:completed")
+    result = await run_batch(monkeypatch, world)
+    assert result["record_restored"] is False and world.tries("update_step:completed") == 3
+    assert world.records["update_step"]["current_step"] == "processing"
+    assert world.job_doc["status"] == "failed"
+
+
+@FIX_PASS
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", list(SITES))
+async def test_an_outage_past_the_completed_retries_still_records_the_failure(monkeypatch, world, name):
+    """S1R-M-1: the FAILED write and the DLQ write get the same bounded retry."""
+    driver, job_key, _, output = SITES[name]
+    world.fail_always(job_key)
+    world.fail["update_job_status:failed"] = 2
+    world.fail["move_to_dlq"] = 2
+    result = await driver(monkeypatch, world)
+    assert result["status"] == "failed" and result["moved_to_dlq"] is True
+    assert world.tries("update_job_status:failed") == 3 and world.tries("move_to_dlq") == 3
+    assert world.job_doc["status"] == "failed" and world.job_doc["saved_output"] == output
+    assert world.dlq == [JOB_WRITE_FAILED] and world.provider == SITES_PROVIDER_CALLS[name]
+    world.kiq.assert_not_awaited()
+
+
+@FIX_PASS
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", list(SITES))
+async def test_a_total_outage_never_raises_and_leaves_the_saved_output_in_the_log(monkeypatch, world, name, caplog):
+    driver, job_key, record_key, output = SITES[name]
+    caplog.set_level("ERROR", logger="app.workers.completion_guard")
+    for key in (job_key, "update_job_status:failed", "move_to_dlq"):
+        world.fail_always(key)
+    if record_key:
+        world.fail_always(record_key)
+        world.fail_always(f"{RECORD_RESULT[name][0]}:failed")
+    result = await driver(monkeypatch, world)
+    assert result["status"] == "failed" and result["moved_to_dlq"] is False and result["record_restored"] is False
+    assert world.job_doc.get("status") != "failed" and world.dlq == []
+    assert world.provider == SITES_PROVIDER_CALLS[name]
+    world.kiq.assert_not_awaited()
+    assert _marker(result["job_id"], output) in [r.getMessage() for r in caplog.records]
 
 
 # --- (b) the record write after the job's COMPLETED write fails -------------------------------------------------------
 
 
+@FIX_PASS
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", WITH_RECORD)
 async def test_a_record_write_that_never_lands_keeps_the_job_completed_and_marked(monkeypatch, world, name):
@@ -595,9 +693,9 @@ async def test_a_record_write_that_never_lands_keeps_the_job_completed_and_marke
     doc = world.job_doc
     assert doc["status"] == "completed"
     assert doc["post_completion_error_code"] == RECORD_WRITE_FAILED
-    assert "was made and saved" in doc["post_completion_error_message"]
+    assert doc["post_completion_error_message"] == RECORD_MESSAGE
     assert doc["record_write_failed"] == RECORD_NAMES[name]
-    assert f"saving {RECORD_NAMES[name]} failed" in doc["post_completion_error_message"]
+    assert doc["post_completion_error_detail"].startswith(f"saving {RECORD_NAMES[name]} failed")
     assert "error_code" not in doc  # the completed job is not shown as failed
     assert not any(_key(*c) == "update_job_status:failed" for c in world.calls)
     assert world.dlq == [] and world.provider == SITES_PROVIDER_CALLS[name]
@@ -653,6 +751,7 @@ def _error_world(monkeypatch, world, name):
     return getattr(module, fn_name), job, machine, extra
 
 
+@FIX_PASS
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", list(ERROR_HANDLERS))
 @pytest.mark.parametrize("error", [VideoJobError.internal("boom after completion"),
@@ -666,7 +765,8 @@ async def test_handle_error_on_a_completed_job_never_raises_retries_or_fails_it(
     assert result["status"] == "completed" and result["post_completion_error_code"] == error.code.value
     assert machine.status is JobStatus.COMPLETED
     assert world.job_doc == {"post_completion_error_code": error.code.value,
-                             "post_completion_error_message": error.message}
+                             "post_completion_error_message": LATE_MESSAGE,
+                             "post_completion_error_detail": error.message}
     assert world.records == {} and world.dlq == []
     world.kiq.assert_not_awaited()
 
