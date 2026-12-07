@@ -386,6 +386,19 @@ Scores RC3 scripts across stories. Cases live in `eval/data/rc3/<case_id>/` (`so
 without client consent go in `eval/data/rc3-private/` (git-ignored). The runner is
 `mithril-backend/scripts/rc3_eval/` and works only against the sandbox (`sandbox/.env`, guarded).
 
+Private cases have one shared copy in the sandbox bucket (`rc3-eval/private/<case_id>/`, #1086 S6), moved only on
+request; a run downloads nothing:
+
+```bash
+cd mithril-backend
+python -m scripts.rc3_eval.store push-private <case_id>... [--replace]   # refuses another version unless --replace
+python -m scripts.rc3_eval.store pull-private [<case_id>...]             # default: every case in the store
+python -m scripts.rc3_eval.store status                                  # local only, remote only, same or differs
+```
+
+A pull checks the fetched case's digest against the one pushed, and never overwrites a local case that differs (it is
+reported, and the command exits with 1). Committed cases in `eval/data/rc3/` stay in git and are refused.
+
 Draft a case from a sandbox RC3 run (or `--source` with `--glossary`), then have a PD correct it and set `draft: false`:
 
 ```bash
@@ -423,6 +436,9 @@ python -m scripts.rc3_eval.review apply review-<id>-<reviewer>.json
 - `apply` refuses a review of a case that changed after its page was made, and any edit the loader refuses (an unknown
   paragraph, a locked line that isn't word for word). Otherwise it approves the case (`draft: false`, `labeled_by`,
   `checked_by`), deletes `compare.json` and both drafts, and logs the review time and counts in `review_log.jsonl`.
+- A private case (in `eval/data/rc3-private/`) is pushed once `apply` has approved it: `store.py push-private <id>`.
+  Until then it exists on one laptop only. After a later edit the store holds the old version, so a plain push refuses;
+  check `store.py status` first (so a teammate's edit isn't lost), then `push-private <id> --replace`.
 - After every 5 approvals, `review spot [--seed N]` draws 1 in 5 approved cases for a PD to check; record the result
   with `review spot-result <id> ok|sent-back --by <PD> [--reason ...]`. A case sent back is a draft again.
 - Two reviewers first review the same 6 cases independently: `review agreement <files>...` must report at least 80%
@@ -435,7 +451,7 @@ Run the eval (real RC3 script jobs on the sandbox backend, a few minutes per run
 ```bash
 cd mithril-backend
 python -m scripts.rc3_eval.run [--case narin_ep01 ...] [--repeats N] [--include-drafts] [--set-baseline] \
-  [--judge-model <gemini model>] [--concurrency 3]
+  [--judge-model <gemini model>] [--concurrency 3] [--steal-lease]
 ```
 
 It needs `RC3_EVAL_USER_ID` (the sandbox admin the eval runs as) in `.env.sandbox`, and `MITHRIL_BACKEND_URL` to reach
@@ -445,14 +461,19 @@ by `RC3_EVAL_USER_ID`; its priming state is in the project's `rc3Eval` field, #1
 so its contract can be saved. `.rc3_eval/projects.json` is no longer read: move an old one onto the projects once with
 `python -m scripts.rc3_eval.store migrate-projects` (a dry run), then `--yes`.
 
+Only one run works on a case at a time (#1086 S5). Before priming, a run takes a lease on the case's project
+(`rc3Eval.lease`: who, which run, until when; the run's timeout × (repeats + 1)) and releases it when the case's repeats
+end. A case whose lease another run holds is skipped and listed as not scored, with the holder in the reason. A lease
+left by a crashed run expires by itself, and `--steal-lease` takes a live one anyway, with a warning naming the holder.
+
 Output goes to `mithril-backend/.rc3_eval/runs/<run ID>/` (git-ignored; the ID is the UTC timestamp and 4 hex
 characters, #1086): `report.md`, `results.json` with every score and the judges' reasons, and `beats/` with the lines
 the judge read. The run is then uploaded to the shared store (`rc3-eval/runs/<run ID>/`). The report compares the
 run with `eval/data/rc3/baseline.json` (scores only) and marks changes over 10%.
 
 - Draft cases run only with `--include-drafts`, and are never in the means or the baseline.
-- A run that failed, timed out or was made with another glossary or paragraph split is listed as not scored, never as
-  zero. The command then exits with 1.
+- A run that failed, timed out, was skipped for a lease or was made with another glossary or paragraph split is listed
+  as not scored, never as zero. The command then exits with 1.
 - `--set-baseline` rewrites the baseline from this run. It refuses when any run was not scored, and with `--case`,
   since the baseline must cover every case.
 - The scores describe RC3 given a correct ID conversion. They say nothing about the ID converter.

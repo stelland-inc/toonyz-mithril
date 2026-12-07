@@ -1,7 +1,7 @@
 """Run the RC3 eval: prime, submit, score and report (#1073 N1, N5-N7, S6, E1, E2).
 
     python -m scripts.rc3_eval.run [--case narin_ep01 ...] [--repeats N] [--include-drafts] [--set-baseline] \
-        [--judge-model ...] [--concurrency 3]
+        [--judge-model ...] [--concurrency 3] [--steal-lease]
     python -m scripts.rc3_eval.run --local [--profile NAME | --switches-from RUN] [--candidate NAME] \
         [--no-cache] [--model ...] [--budget-usd X] [--budget-calls N] [--concurrency 8] [--max-concurrency 16]
 
@@ -9,6 +9,9 @@ Each case runs in its own sandbox project as real RC3 script jobs on the sandbox
 ``.rc3_eval/runs/<run ID>/`` (``results.json``, ``report.md`` and the beats each judge call read), and is then uploaded
 to the shared store, ``rc3-eval/runs/<run ID>/`` in the sandbox bucket (#1086 T4). If the upload fails the run still
 counts: a ``NOT_UPLOADED`` marker is left in the folder for ``store.py push --pending``.
+
+A case another run is working on (its lease on the project is live, #1086 S5) is skipped and reported as not scored;
+``--steal-lease`` takes it anyway.
 
 Needs ``RC3_EVAL_USER_ID`` (a sandbox admin) in ``.env.sandbox``, and the backend URL to be the sandbox backend.
 
@@ -70,10 +73,12 @@ async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
     from scripts.rc3_eval.sandbox_client import (
         STATE_DIR,
         InputMismatchError,
+        LeasedError,
         RunFailedError,
         RunTimeoutError,
         SandboxClient,
         input_mismatch,
+        lease_until,
     )
 
     candidate = args.candidate or None
@@ -93,6 +98,7 @@ async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
     out_dir = STATE_DIR / "runs" / run_id
     baseline_path = CASE_ROOTS[0] / "baseline.json"
     client = SandboxClient(sandbox)
+    runner = store.git_user()  # who holds a lease (#1086 S5)
     jobs = asyncio.Semaphore(args.concurrency)  # N6: this many script jobs at a time, priming runs included
     started = datetime.now(UTC)
 
@@ -143,32 +149,58 @@ async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
         _say(f"  {case.case_id} #{repeat}: scored (questions {record['scores']['questions']['score']:.2f})")
         return record
 
+    def case_record(case: Any, stage: str, project_id: str | None, status: str, reason: str,
+                    job_run_id: str | None = None) -> dict[str, Any]:
+        return {
+            "case_id": case.case_id, "genre": case.genre, "draft": case.draft, "repeat": 0, "stage": stage,
+            "project_id": project_id, "run_id": job_run_id, "status": status, "reason": reason,
+        }
+
     async def one_case(case: Any, judge_model: str) -> list[dict[str, Any]]:
         project_id = None
+        leased = False
         try:
-            async with jobs:
-                project_id = await client.ensure_project(case)  # #1086 S4: found, adopted or created
-                # A stale field from an earlier --candidate run must not reach the priming run (#1077 P5).
-                await client.set_candidate(project_id, None)
-                did = await client.prime(case, project_id)
-        except Exception as err:  # noqa: BLE001 - reported per case
-            status, reason = failure(err)
-            _say(f"{case.case_id}: priming {status} ({reason})")
-            return [{
-                "case_id": case.case_id, "genre": case.genre, "draft": case.draft, "repeat": 0, "stage": "priming",
-                "project_id": project_id,
-                "run_id": getattr(err, "run_id", None), "status": status, "reason": f"priming: {reason}",
-            }]
+            try:
+                async with jobs:
+                    project_id = await client.ensure_project(case)  # #1086 S4: found, adopted or created
+                    # #1086 S5: one runner per case, taken right before priming (in the same job slot, so a case
+                    # waiting for a slot doesn't spend its lease's time).
+                    held = await client.take_lease(
+                        project_id, run_id, lease_until(args.repeats), by=runner, steal=args.steal_lease
+                    )
+                    leased = True
+                    if held:
+                        until = held["until"].astimezone(UTC)
+                        _say(f"{case.case_id}: warning: took the lease from {held.get('by')} ({held.get('run_id')}), "
+                             f"held until {until:%Y-%m-%d %H:%M:%S}Z; that run may still be using the project")
+                    # A stale field from an earlier --candidate run must not reach the priming run (#1077 P5).
+                    await client.set_candidate(project_id, None)
+                    did = await client.prime(case, project_id)
+            except LeasedError as err:
+                _say(f"{case.case_id}: skipped ({err}); --steal-lease takes it anyway")
+                return [case_record(case, "lease", project_id, "skipped", str(err))]
+            except Exception as err:  # noqa: BLE001 - reported per case
+                status, reason = failure(err)
+                _say(f"{case.case_id}: priming {status} ({reason})")
+                return [case_record(case, "priming", project_id, status, f"priming: {reason}",
+                                    getattr(err, "run_id", None))]
+            return await scored_case(case, did, judge_model)
+        finally:
+            # Released when the case's repeats end, whatever happened to them; a crashed run's lease expires.
+            if leased:
+                try:
+                    await client.release_lease(project_id, run_id)
+                except Exception as err:  # noqa: BLE001 - the lease expires by itself
+                    _say(f"{case.case_id}: lease not released ({type(err).__name__}: {err}); it expires by itself")
+
+    async def scored_case(case: Any, did: dict[str, Any], judge_model: str) -> list[dict[str, Any]]:
         # #1077 P5: priming runs as deployed (the field was cleared above); the scored repeats run the candidate.
         try:
             await client.set_candidate(did["project_id"], candidate)
         except Exception as err:  # noqa: BLE001 - reported per case
             status, reason = failure(err)
             _say(f"{case.case_id}: candidate {status} ({reason})")
-            return [{
-                "case_id": case.case_id, "genre": case.genre, "draft": case.draft, "repeat": 0, "stage": "candidate",
-                "project_id": did["project_id"], "run_id": None, "status": status, "reason": f"candidate: {reason}",
-            }]
+            return [case_record(case, "candidate", did["project_id"], status, f"candidate: {reason}")]
         _say(f"{case.case_id}: project {did['project_id']}, " + (
             f"primed with {did['primed_with']}" if "primed_with" in did else "already primed"
         ) + (", contract saved" if "contract_saved" in did else ""))
@@ -371,6 +403,10 @@ def main() -> None:
     parser.add_argument(
         "--candidate", help="run a registered candidate 02 text (#1077); needs the sandbox's RC3_CANDIDATES_ENABLED"
     )
+    parser.add_argument(
+        "--steal-lease", action="store_true",
+        help="run a case even while another run holds its lease (#1086 S5); that run's priming may clash with this one",
+    )
     parser.add_argument("--judge-model", help="Gemini model for the answer and grade calls (default: the script model)")
     parser.add_argument(
         "--concurrency", type=int, help=f"script jobs at a time (N6; default {DEFAULT_CONCURRENCY}); with --local, "
@@ -397,6 +433,8 @@ def main() -> None:
     ] + (["no_cache"] if args.no_cache else [])
     if local_only and not args.local:
         parser.error(f"{', '.join('--' + n.replace('_', '-') for n in local_only)}: only with --local")
+    if args.local and args.steal_lease:
+        parser.error("--steal-lease: sandbox runs only; a local run primes no project (#1086 S5)")
     if args.local and args.set_baseline:
         parser.error("--set-baseline is written from sandbox runs only; sandbox stays the reference (#1078)")
     if args.repeats < 1 or args.concurrency < 1:

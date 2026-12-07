@@ -735,3 +735,240 @@ def test_migrate_projects_reports_every_status_and_a_dry_run_writes_nothing(tmp_
     assert "rc3EvalCase" not in db.get("projects/theirs") and "rc3EvalCase" not in db.get("projects/dup")
     again = run(store.migrate_projects(db, EVAL_USER, path, write=True))
     assert dict((c, s) for c, _, s in again)["case_write"] == "already set"
+
+
+# --- #1086 S5, P6: the lease ------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def leases(monkeypatch):
+    """A project with priming state, a client on the fake, and the fake's stand-in for ``async_transactional``."""
+    from tests.rc4_ledger_firestore import async_transactional
+
+    db = ProjectsFirestore()
+    monkeypatch.setattr("google.cloud.firestore.async_transactional", async_transactional(db))
+    _project(db, "p", rc3EvalCase="narin_ep01", rc3Eval={"contract_digest": "c1"})
+    return db, _client(db)
+
+
+def _lease(by, run_id, minutes):
+    return {"by": by, "run_id": run_id, "until": datetime.now(UTC) + timedelta(minutes=minutes)}
+
+
+def test_a_lease_is_taken_beside_the_priming_state(leases):
+    from scripts.rc3_eval.sandbox_client import TIMEOUT_SECONDS, lease_until
+
+    db, client = leases
+    now = datetime(2026, 12, 7, 10, 0, tzinfo=UTC)
+    assert lease_until(2, now) == now + timedelta(seconds=TIMEOUT_SECONDS * 3)  # priming run + 2 repeats
+    until = datetime.now(UTC) + timedelta(hours=1)
+    assert run(client.take_lease("p", "run-a", until, by="rafi")) is None
+    assert db.get("projects/p")["rc3Eval"] == {
+        "contract_digest": "c1", "lease": {"by": "rafi", "run_id": "run-a", "until": until}}
+    assert run(client.take_lease("p", "run-a", until, by="rafi")) is None  # its own lease: taken again
+
+
+def test_a_live_lease_of_another_run_is_refused(leases):
+    from scripts.rc3_eval.sandbox_client import LeasedError
+
+    db, client = leases
+    held = _lease("teammate", "run-b", 30)
+    run(client.take_lease("p", "run-b", held["until"], by="teammate"))
+    with pytest.raises(LeasedError, match=r"leased by teammate \(run-b\) until 20\d\d-\d\d-\d\d \d\d:\d\d:\d\dZ") as err:
+        run(client.take_lease("p", "run-a", _lease("rafi", "run-a", 60)["until"], by="rafi"))
+    assert err.value.by == "teammate" and err.value.run_id == "run-b"
+    assert db.get("projects/p")["rc3Eval"]["lease"] == held
+
+
+def test_an_expired_lease_is_taken_over_and_a_live_one_only_when_stolen(leases):
+    db, client = leases
+    _project(db, "p", rc3EvalCase="narin_ep01", rc3Eval={"lease": _lease("teammate", "run-b", -1)})
+    until = _lease("rafi", "run-a", 60)["until"]
+    assert run(client.take_lease("p", "run-a", until, by="rafi")) is None  # expired: no one to warn about
+    assert db.get("projects/p")["rc3Eval"]["lease"]["run_id"] == "run-a"
+
+    live = _lease("teammate", "run-b", 30)
+    _project(db, "p", rc3EvalCase="narin_ep01", rc3Eval={"lease": live})
+    assert run(client.take_lease("p", "run-a", until, by="rafi", steal=True)) == live  # named in the warning
+    assert db.get("projects/p")["rc3Eval"]["lease"] == {"by": "rafi", "run_id": "run-a", "until": until}
+
+
+def test_a_lease_is_released_only_by_the_run_holding_it(leases):
+    db, client = leases
+    run(client.take_lease("p", "run-a", _lease("rafi", "run-a", 60)["until"], by="rafi"))
+    assert run(client.release_lease("p", "run-b")) is False  # stolen from run-b, say: run-a's stays
+    assert db.get("projects/p")["rc3Eval"]["lease"]["run_id"] == "run-a"
+    assert run(client.release_lease("p", "run-a")) is True
+    assert db.get("projects/p")["rc3Eval"] == {"contract_digest": "c1"}
+    assert run(client.release_lease("p", "run-a")) is False
+    assert run(client.release_lease("gone", "run-a")) is False
+
+
+def test_a_lease_taken_between_the_read_and_the_commit_is_retried_then_refused(leases):
+    from scripts.rc3_eval.sandbox_client import LeasedError
+
+    db, client = leases
+    theirs = _lease("teammate", "run-b", 30)
+    db.once(lambda attempt: db.put("projects/p", {**db.get("projects/p"), "rc3Eval": {"lease": theirs}}))
+    with pytest.raises(LeasedError, match="run-b"):
+        run(client.take_lease("p", "run-a", _lease("rafi", "run-a", 60)["until"], by="rafi"))
+    assert db.attempts == 2  # the first commit was refused, the retry read the other run's lease
+    assert db.get("projects/p")["rc3Eval"]["lease"] == theirs
+
+
+def test_a_skipped_case_is_not_scored_and_the_report_says_why():
+    from scripts.rc3_eval import report
+
+    runs = [{"case_id": "narin_ep01", "genre": "romance", "draft": False, "repeat": 0, "stage": "lease",
+             "project_id": "p", "run_id": None, "status": "skipped",
+             "reason": "leased by teammate (run-b) until 2026-12-07 10:30:00Z"}]
+    summary = report.summarise(runs)
+    assert summary["not_scored"] == 1 and summary["overall"]["cases"] == 0
+    inputs = {"runner_git_sha": "x", "runner_git_dirty": False, "backend_sha": "unknown", "backend_url": "u",
+              "config": {}, "script_models": [], "judge_model": "j", "prompt_versions": {}, "repeats": 1}
+    text = report.render({"run_id": "r1", "inputs": inputs, "summary": summary, "runs": runs}, None)
+    assert "| narin_ep01 | lease | skipped | – | leased by teammate (run-b) until 2026-12-07 10:30:00Z |" in text
+
+
+def test_run_py_takes_the_lease_after_finding_the_project_and_before_priming_and_releases_it_in_finally():
+    """P6: ``ensure_project``, then ``take_lease``, then priming; ``release_lease`` only in a ``finally``."""
+    import ast
+    import inspect
+
+    from scripts.rc3_eval import run as run_mod
+
+    tree = ast.parse(inspect.getsource(run_mod.run_all).lstrip())
+    calls = {ast.unparse(c.func): c.lineno for c in ast.walk(tree) if isinstance(c, ast.Call)}
+    assert calls["client.ensure_project"] < calls["client.take_lease"] < calls["client.prime"]
+    finals = [n for t in ast.walk(tree) if isinstance(t, ast.Try) for b in t.finalbody for n in ast.walk(b)]
+    assert any(isinstance(n, ast.Call) and ast.unparse(n.func) == "client.release_lease" for n in finals)
+    take = next(c for c in ast.walk(tree) if isinstance(c, ast.Call) and ast.unparse(c.func) == "client.take_lease")
+    assert {k.arg: ast.unparse(k.value) for k in take.keywords}["steal"] == "args.steal_lease"
+
+
+# --- #1086 S6, C1: private cases --------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def cases(tmp_path):
+    """A private root and a committed root, each with one case; ``kw`` is what every call gets."""
+    private, public = tmp_path / "rc3-private", tmp_path / "rc3"
+    _write_case(private, "secret_ep01")
+    _write_case(public, "narin_ep01")
+    return private, public, {"private_dir": private, "public_dir": public}
+
+
+def _write_case(root: Path, case_id: str, text: str = "source text\n") -> Path:
+    path = root / case_id
+    path.mkdir(parents=True, exist_ok=True)
+    (path / "case.yaml").write_text(f"case_id: {case_id}\n")
+    (path / "source.txt").write_text(text)
+    (path / "glossary.json").write_text("[]\n")
+    return path
+
+
+def test_the_store_names_the_same_case_roots_as_case_py():
+    from scripts.rc3_eval.case import CASE_ROOTS
+
+    assert (store.PUBLIC_CASES, store.PRIVATE_CASES) == CASE_ROOTS
+
+
+def test_a_private_case_pushed_and_pulled_keeps_its_digest(s3, cases, tmp_path):
+    """The intent's measurement: the case digest on another machine equals this one's."""
+    from scripts.rc3_eval.case import case_digest
+
+    private, public, kw = cases
+    digest = case_digest(private / "secret_ep01")
+    assert "pushed 3 files" in run(store.push_private("secret_ep01", **kw))
+    assert s3.uploads[-1] == "rc3-eval/private/secret_ep01/manifest.json"  # last, as for runs
+    assert json.loads(s3.objects[s3.uploads[-1]])["case_digest"] == digest
+    assert run(store.push_private("secret_ep01", **kw)).startswith("already up to date")
+
+    other = tmp_path / "machine-2"
+    elsewhere = {"private_dir": other, "public_dir": public}
+    assert "pulled into" in run(store.pull_private("secret_ep01", **elsewhere))
+    assert case_digest(other / "secret_ep01") == digest
+    assert run(store.pull_private("secret_ep01", **elsewhere)) == "same as the store; nothing to pull"
+    assert run(store.private_status(private_dir=other)) == [("secret_ep01", "same")]
+
+
+def test_another_version_in_the_store_is_refused_unless_replaced(s3, cases):
+    private, _, kw = cases
+    run(store.push_private("secret_ep01", **kw))
+    stored = dict(s3.objects)
+    _write_case(private, "secret_ep01", text="edited here\n")
+    with pytest.raises(store.StoreError, match=r"another version \(store [0-9a-f]{64}, here [0-9a-f]{64}\)"):
+        run(store.push_private("secret_ep01", **kw))
+    assert s3.objects == stored
+    assert run(store.private_status(private_dir=private)) == [("secret_ep01", "differs")]
+
+    assert "replaced source.txt" in run(store.push_private("secret_ep01", replace=True, **kw))
+    assert s3.objects["rc3-eval/private/secret_ep01/source.txt"] == b"edited here\n"
+    assert run(store.private_status(private_dir=private)) == [("secret_ep01", "same")]
+
+
+def test_a_pull_never_overwrites_a_local_case_that_differs(s3, cases):
+    private, _, kw = cases
+    run(store.push_private("secret_ep01", **kw))
+    _write_case(private, "secret_ep01", text="local edit\n")
+    with pytest.raises(store.StoreError, match="differs from the store.*left alone"):
+        run(store.pull_private("secret_ep01", **kw))
+    assert (private / "secret_ep01" / "source.txt").read_text() == "local edit\n"
+
+
+def test_a_fetched_case_whose_digest_is_not_the_manifests_leaves_nothing(s3, cases, tmp_path):
+    private, public, kw = cases
+    run(store.push_private("secret_ep01", **kw))
+    key = "rc3-eval/private/secret_ep01/manifest.json"
+    found = json.loads(s3.objects[key])
+    s3.objects[key] = json.dumps({**found, "case_digest": "0" * 64}).encode()  # files intact, digest wrong
+    other = tmp_path / "machine-2"
+    with pytest.raises(store.StoreError, match="is not the manifest's"):
+        run(store.pull_private("secret_ep01", private_dir=other, public_dir=public))
+    assert not any(other.iterdir())
+
+
+def test_committed_cases_and_odd_ids_are_refused(s3, cases):
+    private, public, kw = cases
+    with pytest.raises(store.StoreError, match="committed cases stay in git"):
+        run(store.push_private("narin_ep01", **kw))
+    _write_case(private, "narin_ep01")  # even with a private copy beside it
+    with pytest.raises(store.StoreError, match="committed cases stay in git"):
+        run(store.push_private("narin_ep01", **kw))
+    with pytest.raises(store.StoreError, match="committed case has this ID"):
+        run(store.pull_private("narin_ep01", **kw))
+    for bad in ("../etc", "a/b", ""):
+        with pytest.raises(store.StoreError, match="not a case ID"):
+            run(store.push_private(bad, **kw))
+    assert s3.objects == {}
+
+
+def test_status_lists_local_only_remote_only_same_and_differs(s3, cases):
+    private, _, kw = cases
+    for case_id in ("same_one", "differs_one", "remote_one"):
+        _write_case(private, case_id)
+        run(store.push_private(case_id, **kw))
+    _write_case(private, "differs_one", text="changed\n")
+    import shutil
+
+    shutil.rmtree(private / "remote_one")
+    s3.objects["rc3-eval/private/half_pushed/source.txt"] = b"x"
+    assert dict(run(store.private_status(private_dir=private))) == {
+        "differs_one": "differs", "half_pushed": "remote incomplete", "remote_one": "remote only",
+        "same_one": "same", "secret_ep01": "local only",
+    }
+
+
+def test_pull_private_without_ids_fetches_every_case_and_reports_each(s3, cases, tmp_path, monkeypatch, capsys):
+    private, public, kw = cases
+    _write_case(private, "second_ep01")
+    for case_id in ("secret_ep01", "second_ep01"):
+        run(store.push_private(case_id, **kw))
+    other = tmp_path / "machine-2"
+    _write_case(other, "second_ep01", text="theirs\n")
+    monkeypatch.setattr(store, "PRIVATE_CASES", other)
+    monkeypatch.setattr(store, "PUBLIC_CASES", public)
+    assert run(store.cmd_pull_private(Namespace(cases=[]))) == 1  # one case left alone
+    out = capsys.readouterr().out
+    assert "secret_ep01: pulled into" in out and "second_ep01: the local case differs" in out
+    assert (other / "second_ep01" / "source.txt").read_text() == "theirs\n"

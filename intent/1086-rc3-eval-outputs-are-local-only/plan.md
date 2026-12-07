@@ -185,6 +185,7 @@ Steps 5 and 6 land in one commit, because after it `projects.json` is no longer 
    - otherwise it writes `{by, run_id, until}`.
    - `release_lease(project_id, run_id)` deletes the field only if the `run_id` still matches.
 2. In `run.py` `one_case`, take the lease after `ensure_project` and before priming, and release it in a `finally`.
+   The lease is taken inside the same job slot as priming, so a case queued for a slot doesn't use up its lease.
    - `until` = now + `TIMEOUT_SECONDS` × (repeats + 1).
    - `LeasedError` gives one record with `status: "skipped"`, `stage: "lease"` and the reason from S5.
    - `--steal-lease` passes `steal=True` and prints a warning naming the holder.

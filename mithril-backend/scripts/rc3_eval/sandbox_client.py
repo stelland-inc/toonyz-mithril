@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -36,7 +36,8 @@ API = "/api/v1"
 
 # #1086 S4: a case's project carries its case ID, and its priming and contract state, on the doc itself.
 CASE_FIELD = "rc3EvalCase"
-EVAL_FIELD = "rc3Eval"  # {priming: {text_digest, glossary_digest, run_id}, contract_digest}
+EVAL_FIELD = "rc3Eval"  # {priming: {text_digest, glossary_digest, run_id}, contract_digest, lease}
+LEASE_PATH = f"{EVAL_FIELD}.lease"  # #1086 S5: {by, run_id, until}
 
 
 class RunFailedError(RuntimeError):
@@ -60,6 +61,25 @@ class AmbiguousProjectError(RuntimeError):
                          f"{CASE_FIELD} or rename the others")
         self.case_id = case_id
         self.ids = ids
+
+
+class LeasedError(RuntimeError):
+    """Another run holds the case's live lease (#1086 S5). The case is skipped, not failed."""
+
+    def __init__(self, by: str, run_id: str, until: datetime):
+        super().__init__(f"leased by {by} ({run_id}) until {until.astimezone(UTC):%Y-%m-%d %H:%M:%S}Z")
+        self.by = by
+        self.run_id = run_id
+        self.until = until
+
+
+def lease_until(repeats: int, now: datetime | None = None) -> datetime:
+    """When a lease taken now ends (#1086 S5): the run's timeout for the priming run and for each repeat."""
+    return (now or datetime.now(UTC)) + timedelta(seconds=TIMEOUT_SECONDS * (repeats + 1))
+
+
+def _live_lease(lease: Any, now: datetime) -> bool:
+    return isinstance(lease, dict) and isinstance(lease.get("until"), datetime) and lease["until"] > now
 
 
 class InputMismatchError(RuntimeError):
@@ -244,6 +264,51 @@ class SandboxClient:
         except NotFound:
             if name is not None:
                 raise
+
+    # -- lease (#1086 S5, P6) ----------------------------------------------------------------------------------
+
+    async def take_lease(
+        self, project_id: str, run_id: str, until: datetime, *, by: str, steal: bool = False
+    ) -> dict[str, Any] | None:
+        """Take ``rc3Eval.lease = {by, run_id, until}`` on the case's project in a transaction.
+
+        A live lease of another run raises ``LeasedError``, unless ``steal``: then it is taken over and returned, so the
+        caller can name the holder. An expired lease, or this run's own, is simply replaced. Returns None otherwise.
+        """
+        from google.api_core.exceptions import NotFound
+        from google.cloud import firestore
+
+        ref = self.db.collection("projects").document(project_id)
+
+        async def body(transaction: Any) -> dict[str, Any] | None:
+            snapshot = await ref.get(transaction=transaction)
+            if not snapshot.exists:
+                raise NotFound(f"project {project_id} not found")
+            lease = ((snapshot.to_dict() or {}).get(EVAL_FIELD) or {}).get("lease")
+            held = lease if _live_lease(lease, datetime.now(UTC)) and lease.get("run_id") != run_id else None
+            if held and not steal:
+                raise LeasedError(str(held.get("by")), str(held.get("run_id")), held["until"])
+            transaction.update(ref, {LEASE_PATH: {"by": by, "run_id": run_id, "until": until}})
+            return held
+
+        return await firestore.async_transactional(body)(self.db.transaction())
+
+    async def release_lease(self, project_id: str, run_id: str) -> bool:
+        """Remove the lease if this run still holds it (one stolen from it is left alone). Returns whether it did."""
+        from google.cloud import firestore
+        from google.cloud.firestore_v1 import DELETE_FIELD
+
+        ref = self.db.collection("projects").document(project_id)
+
+        async def body(transaction: Any) -> bool:
+            snapshot = await ref.get(transaction=transaction)
+            lease = (((snapshot.to_dict() if snapshot.exists else None) or {}).get(EVAL_FIELD) or {}).get("lease")
+            if not isinstance(lease, dict) or lease.get("run_id") != run_id:
+                return False
+            transaction.update(ref, {LEASE_PATH: DELETE_FIELD})
+            return True
+
+        return await firestore.async_transactional(body)(self.db.transaction())
 
     async def write_glossary(self, project_id: str, case: Case) -> bool:
         """Put the case's glossary where the handler reads it. Only ``glossary`` is written, merged (N3).

@@ -542,7 +542,7 @@ def render(
         out += _table(
             ["Case", "Repeat", "Status", "Run", "Reason"],
             [
-                [r["case_id"], str(r["repeat"] or "priming"), r["status"], r.get("run_id") or "–",
+                [r["case_id"], str(r["repeat"] or r.get("stage") or "priming"), r["status"], r.get("run_id") or "–",
                  str(r.get("reason") or "").replace("|", "/").replace("\n", " ")[:300]]
                 for r in failed
             ],
