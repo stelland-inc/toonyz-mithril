@@ -4849,6 +4849,16 @@ rc3_review_check_why_blocking,"이대로는 승인되지 않습니다. 해당 �
 rc3_review_check_why_warning,"여기서는 승인을 막지 않지만, 해당 줄을 고쳐야 할 수 있습니다.",,"This doesn't stop approval here, but the line may need a fix."
 rc3_review_check_code,검사 코드: {code},,Check code: {code}
 rc3_review_approval_attention,승인 전에 아래 항목을 확인하세요.,,Resolve these before approving:
+rc3_review_check_why_override,대본 작성 AI가 정한 내용이라 줄 편집으로는 바꿀 수 없습니다. 사유를 적고 승인하거나 대본을 다시 쓰세요.,,"The script writer chose this, and editing lines can't change it. Approve with a reason, or write the script again."
+rc3_review_check_why_override_only,줄 편집으로는 바꿀 수 없습니다. 사유를 적고 승인하세요.,,Editing lines can't change this. Approve with a reason.
+rc3_review_check_why_rerun,대본을 다시 써야만 해결됩니다. 이 문제는 사유를 적어도 승인할 수 없습니다.,,Only writing the script again fixes this. A reason can't approve past it.
+rc3_review_check_why_noedit_warning,승인을 막지는 않지만 줄 편집으로는 바꿀 수 없습니다. 중요하다면 대본을 다시 쓰세요.,,"This doesn't stop approval, but editing lines can't change it. Write the script again if it matters."
+rc3_review_reason_after_others,다른 검사 항목을 먼저 해결하면 사유를 적고 승인할 수 있습니다.,,"Once the other checks are fixed, you can approve this with a reason."
+rc3_review_approve_with_reason,사유를 적고 승인,,Approve with a reason
+rc3_review_run_again,대본 다시 쓰기,,Write the script again
+rc3_review_run_again_hint,왼쪽의 현재 설정으로 새 대본을 씁니다.,,Writes a new script with the settings on the left.
+rc3_review_unplaced_no_id,ID가 없는 장면,,a scene with no id
+rc3_script_approve_refused_check_errors,승인할 수 없습니다. 대본을 다시 써야 하는 검사 항목이 있습니다.,,Can't approve: some checks need the script written again.
 rc3_review_check_UNKNOWN_LOCATION,원작 읽기에 없는 장소에서 펼쳐지는 장면이 있습니다,,A scene is set in a place the story reading doesn't have
 rc3_review_check_UNKNOWN_SOURCE,원작에 없는 문단을 근거로 한 줄이 있습니다,,A line cites a paragraph that isn't in the story
 rc3_review_check_UNKNOWN_ACTOR,원작 읽기에 없는 인물이 나오는 줄이 있습니다,,A line names someone the story reading doesn't have

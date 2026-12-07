@@ -630,6 +630,8 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
             onFocusDone={clearFocusBeat}
             onNext={goToNextStage}
             nextBlockedReason={nextBlockedReason}
+            onRunAgain={handleRun}
+            runAgainDisabled={!canRun}
           />
         ) : (
           <div className="min-w-0 [grid-area:center]">{emptyState}</div>
