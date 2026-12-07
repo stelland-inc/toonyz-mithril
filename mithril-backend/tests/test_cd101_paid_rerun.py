@@ -822,10 +822,12 @@ async def test_converter_a_provider_failure_is_retried_as_before(monkeypatch, wh
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("which", list(CONVERTERS))
-async def test_converter_a_fetch_failing_twice_is_retried_on_its_own(monkeypatch, which):
+async def test_converter_a_fetch_failing_twice_is_retried_on_its_own(monkeypatch, caplog, which):
     world = World()
     _provider_fails(world, "fetch", 2)
-    result = await _run_converter(monkeypatch, world, which)
+    with caplog.at_level(logging.WARNING, logger="app.workers.completion_guard"):
+        result = await _run_converter(monkeypatch, world, which)
+    assert any(r.getMessage().startswith("[job-1] fetching the finished image failed (try 1/3") for r in caplog.records)
     assert result == {"job_id": "job-1", "status": "completed", "image_url": "https://cdn/out.png"}
     assert _submits(world) == 1 and world.sleeps == [] and world.guard_sleeps == [0.5, 1.5]
     assert sum(1 for c in world.calls if c[0] == "fetch") == 3
@@ -916,6 +918,7 @@ async def test_converter_a_failed_cancellation_read_in_the_real_poll_keeps_polli
     assert world.tries("http") == 2  # the round with the failed read still polled ("processing"); the next finished
     assert world.tries("get_job") == 6  # the job read, PREPARING, GENERATING, the failed read, round 2, UPLOADING
     (record,) = [r for r in caplog.records if "cancellation check failed while polling" in r.getMessage()]
+    assert record.getMessage() == "[job-1] cancellation check failed while polling; polling on"
     assert record.exc_info and record.exc_info[0] is Down
 
 
@@ -934,11 +937,14 @@ async def test_converter_a_cancel_requested_during_the_real_poll_still_cancels(m
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("which", list(CONVERTERS))
-async def test_converter_a_cancelled_write_failing_twice_lands_on_the_third_try(monkeypatch, which):
+async def test_converter_a_cancelled_write_failing_twice_lands_on_the_third_try(monkeypatch, caplog, which):
     world = World()
     world.cancel_on_get = 4  # the UPLOADING check (the poll is stubbed)
     world.script["update_job_status:cancelled"] = [True, True]
-    result = await _run_converter(monkeypatch, world, which)
+    with caplog.at_level(logging.WARNING, logger="app.workers.completion_guard"):
+        result = await _run_converter(monkeypatch, world, which)
+    assert any(r.getMessage().startswith("[job-1] writing the job's cancelled status failed (try 1/3")
+               for r in caplog.records)
     assert result == {"job_id": "job-1", "status": "cancelled"}
     assert world.tries("update_job_status:cancelled") == 3 and world.guard_sleeps == [0.5, 1.5]
     assert world.job_doc["status"] == "cancelled" and _submits(world) == 1
@@ -954,17 +960,21 @@ async def test_converter_a_cancelled_write_that_never_lands_returns_without_rais
         result = await _run_converter(monkeypatch, world, which)
     assert result == {"job_id": "job-1", "status": "cancelled"}
     assert world.tries("update_job_status:cancelled") == 3 and _submits(world) == 1
-    assert any(r.getMessage() == "[worker-1] the cancelled status of job job-1 could not be written"
-               for r in caplog.records)
+    (record,) = [r for r in caplog.records
+                 if r.getMessage() == "[worker-1] the cancelled status of job job-1 could not be written"]
+    assert record.exc_info and record.exc_info[0] is Down
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("which", list(CONVERTERS))
-async def test_converter_a_retry_status_write_failing_twice_still_retries(monkeypatch, which):
+async def test_converter_a_retry_status_write_failing_twice_still_retries(monkeypatch, caplog, which):
     world = World()
     _provider_fails(world, "poll", 1)
     world.script["update_job_status:generating"] = [False, False, True, True]  # 0.3, 0.5, then the retry's 0.3
-    result = await _run_converter(monkeypatch, world, which)
+    with caplog.at_level(logging.WARNING, logger="app.workers.completion_guard"):
+        result = await _run_converter(monkeypatch, world, which)
+    assert any(r.getMessage().startswith("[job-1] writing the job's retry status failed (try 1/3")
+               for r in caplog.records)
     assert result["status"] == "completed" and _submits(world) == 2 and len(world.sleeps) == 1
     assert world.guard_sleeps == [0.5, 1.5]
 
@@ -981,6 +991,19 @@ async def test_converter_a_retry_status_write_that_never_lands_after_the_submit_
     assert doc["status"] == "failed" and doc["error_retryable"] is False and doc["error_message"] == PAID_MESSAGE
     assert "Down: update_job_status:generating: the store is unavailable" in doc["error_detail"]
     assert result["status"] == "failed" and result["failed_status_written"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("which", list(CONVERTERS))
+async def test_converter_a_retry_status_write_that_never_lands_before_the_submit_raises_as_before(monkeypatch, which):
+    # Nothing is paid yet: the handler behaves as on the base (residual CDR-M2-R in the fix report).
+    world = World()
+    _provider_fails(world, "submit", 1)
+    world.script["update_job_status:generating"] = [False, True, True, True]  # 0.3, then the retry's 0.3
+    with pytest.raises(Down):
+        await _run_converter(monkeypatch, world, which)
+    assert _submits(world) == 1  # the one submit raised: nothing was paid
+    assert world.tries("update_job_status:generating") == 4
 
 
 @pytest.mark.asyncio
