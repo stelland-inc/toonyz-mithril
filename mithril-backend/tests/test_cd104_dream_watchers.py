@@ -501,14 +501,14 @@ NOTE_PLACED = (
     "note overrides every staging rule that keeps a present character who acts, reacts or witnesses in the frame (In the "
     f"frame, Faces, Witnesses, and never leaving a reaction out): keep {NOW} out of in_frame and performances in every "
     f"shot except S01_SH04, in no zone the camera can see; {NOW}'s reactions there are only heard (breath, a sound, "
-    f"music), never shown in that shot or the next. In S01_SH04 the script has {NOW} act or speak aloud there: stage "
-    f"{NOW} there as any other character.")
+    f"music), never shown in that shot, nor in the next one unless this note places {NOW} there. In S01_SH04 the script "
+    f"has {NOW} act or speak aloud there: stage {NOW} there as any other character.")
 NOTE_NEVER = (
     "C_X watches this scene from outside it, as a spectator; the camera is at C_X's point of view. For C_X this note "
     "overrides every staging rule that keeps a present character who acts, reacts or witnesses in the frame (In the "
     "frame, Faces, Witnesses, and never leaving a reaction out): keep C_X out of in_frame and performances in every shot "
     "of this scene, in no zone the camera can see; C_X's reactions there are only heard (breath, a sound, music), never "
-    "shown in that shot or the next.")
+    "shown in that shot, nor in the next one unless this note places C_X there.")
 
 
 def test_the_staging_note_names_the_rules_it_overrides_and_where_the_watcher_is_placed():
@@ -735,8 +735,8 @@ WATCHER_RULE = (
     "- 꿈·기억·상상 속에서 자기의 어린 시절이나 과거 모습을 바깥에서 관객처럼 지켜보기만 하는 사람은 그 장면의 화면에 그리지 않는다. "
     "카메라가 그 사람의 시점에 서서 그 사람이 보는 것을 보여주고, 그 사람의 생각과 반응은 소리로 전한다(목소리가 허용되지 않으면 말이 "
     "아닌 숨소리나 음악). 그 사람은 그 샷의 beat가 그 사람의 행동(kind가 action)이거나 그 사람이 그 장면의 누군가에게 소리 내어 하는 "
-    "말일 때만 그 샷에 그린다. 속마음이나 해설 한 줄은 그 사람을 그릴 이유가 아니다. 꿈이나 기억 속에서 직접 움직이는 사람과 그 "
-    "사람의 어린 시절·과거 모습은 장면 속 인물이므로 그대로 그린다.")
+    "말일 때만 그 샷에 그린다. 속마음이나 해설 한 줄은 그 사람을 그릴 이유가 아니다. 꿈이나 기억 속에서 지켜보는 대신 그 장면에 "
+    "참여해 움직이는 사람과 그 사람의 어린 시절·과거 모습은 장면 속 인물이므로 그대로 그린다.")
 
 
 def test_the_craft_rule_is_for_a_spectator_of_their_own_younger_self_and_placed_per_shot():
@@ -770,3 +770,15 @@ def test_the_three_templates_that_carry_the_rules_are_bumped():
     assert WATCHER_RULE in templates.ACTIVE_RC3_DIRECTION_EDITOR_TAKES_PROMPT.render()
 
 
+
+
+# --- strict xfail on 1db2e597a (spot-check FP-Low-1, FP-Low-2 wording): removed by the fix ---------------------------------
+for _name in sorted({
+    "test_the_staging_note_names_the_rules_it_overrides_and_where_the_watcher_is_placed",
+    "test_with_watchers_the_payload_names_them_and_leaves_out_their_unplaced_faces",
+    "test_two_watchers_are_named_in_script_order",
+    "test_the_craft_rule_is_for_a_spectator_of_their_own_younger_self_and_placed_per_shot",
+    "test_the_three_templates_that_carry_the_rules_are_bumped",
+}):
+    globals()[_name] = pytest.mark.xfail(strict=True, reason="CD-104 spot-check wording: built after this commit")(
+        globals()[_name])
