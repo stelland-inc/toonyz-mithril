@@ -2815,7 +2815,7 @@ export const TRANSLATIONS = {
   rc3_script_runs: { ko: "버전", en: "Versions" },
   rc3_script_no_runs: { ko: "아직 대본이 없습니다. ‘대본 쓰기’를 눌러 첫 버전을 만드세요.", en: "No script yet. Press Write script to make the first version." },
   rc3_script_status_running: { ko: "작성 중", en: "Writing" },
-  rc3_script_status_blocked: { ko: "확인 필요", en: "Needs a look" },
+  rc3_script_status_blocked: { ko: "대본 없음", en: "No script written" },
   rc3_script_status_failed: { ko: "실패", en: "Failed" },
   rc3_script_status_ready: { ko: "완료", en: "Done" },
   rc3_script_model: { ko: "사용한 AI", en: "Made with" },
@@ -5821,6 +5821,15 @@ export const TRANSLATIONS = {
   rc3_step3_mark_changed_hint: { ko: "이 스토리보드는 연출 때와 다른 승인된 인물 정보로 만들었습니다. 맞추려면 연출을 다시 만드세요.", en: "This storyboard used approved character details that differ from the ones its direction was planned with. Make the direction again to match them." },
   rc3_step3_mark_changed_names: { ko: "바뀐 인물: {names}", en: "Changed: {names}" },
   rc3_step3_mark_unchecked: { ko: "연출과 인물 정보를 비교하지 못했습니다", en: "Could not check the characters against Direction" },
+  rc3_blocked_title_story: { ko: "원작 읽기에서 멈춰 대본을 쓰지 않았습니다", en: "Reading the story stopped, so no script was written" },
+  rc3_blocked_title_script: { ko: "대본 작성 AI가 대본을 쓰지 않고 멈췄습니다", en: "The script writer stopped without writing a script" },
+  rc3_blocked_body_story: { ko: "AI가 원작에서 대본에 필요한 내용을 찾지 못했습니다. 아래는 AI가 남긴 이유입니다.", en: "The model couldn't find what a script needs in the story text. Its reasons are below." },
+  rc3_blocked_body_script: { ko: "원작은 읽었지만, AI가 이 내용으로는 대본을 쓸 수 없다고 판단했습니다. 아래는 AI가 남긴 이유입니다.", en: "The story was read, but the model decided it couldn't write a script from it. Its reasons are below." },
+  rc3_blocked_reason: { ko: "이유", en: "Reason" },
+  rc3_blocked_unknowns_title: { ko: "원작 읽기에서 알 수 없었던 것", en: "What the story reading couldn't tell" },
+  rc3_blocked_unknowns_more: { ko: "외 {n}개", en: "+{n} more" },
+  rc3_blocked_help: { ko: "원작에 장소, 인물, 사건이 분명히 나오지 않으면 왼쪽 ‘작성 지침’이나 원작 글에 적어 주세요. AI가 그 내용을 쓸 수 있습니다. 그다음 대본을 다시 쓰세요.", en: "If the story text doesn't clearly name a place, a person or an event, add it to \"Notes for the writer\" on the left or to the story text, so the model has something to use. Then write the script again." },
+  rc3_review_summary_no_script: { ko: "대본이 작성되지 않았습니다", en: "No script was written" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

@@ -101,8 +101,20 @@ describe("buildReviewItems", () => {
     expect(items[1].kind === "scriptNote" && items[1].location).toEqual({ beatId: "S02_B01", scene: 2, line: 1 });
   });
 
-  it("a run without views reports only its notes", () => {
+  it("a run blocked at the story reading lists nothing: its reason is not a note (#1093)", () => {
     const items = build({ status: "blocked", views: null, checkErrors: ["X"], unnamedSpeakerRepairs: [{ beatId: "S01_B01" }], storyIssues: [{ code: "M", path: "", message: "", repair_owner: "" }] });
+    expect(items).toEqual([]);
+  });
+
+  it("a run blocked at the script writer keeps the story reading's notes, not the reason (#1093)", () => {
+    const items = build({
+      status: "blocked",
+      views: null,
+      script: null,
+      storyPack: { locations: [] },
+      storyIssues: [{ code: "NOTE", path: "", message: "", repair_owner: "" }],
+      scriptIssues: [{ code: "MISSING_LOCATION_DATA", path: "StoryPack.locations", message: "", repair_owner: "storypack" }],
+    });
     expect(items.map((i) => i.kind)).toEqual(["storyNote"]);
   });
 

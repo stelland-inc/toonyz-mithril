@@ -303,7 +303,8 @@ describe('RunDetail', () => {
   it('never offers approval for a run that is not ready or has no views', () => {
     renderDetail(toRc3Run('r', { status: 'blocked', storyIssues: [{ code: 'MISSING', path: 'source', message: 'no source', repair_owner: 'input' }] }));
     expect(screen.queryByText(t('rc3_script_approve'))).toBeNull();
-    expect(screen.getByText('MISSING')).toBeTruthy();
+    // #1093: the reason is in the blocked panel, code and path together.
+    expect(screen.getByTestId('rc3-blocked-panel').textContent).toContain('MISSING · source');
   });
 
   it('names the beats behind a check error, and shows a bare code when none are known', () => {
@@ -495,6 +496,44 @@ describe('RunDetail editing (#995)', () => {
       const without = (screen.getByText(t('rc3_script_approve')).closest('button') as HTMLButtonElement).disabled;
       expect(withGaps).toBe(without);
       expect(withGaps).toBe(false);
+    });
+  });
+
+  describe('#1093 R8: the tool page shows a blocked run\'s panel too', () => {
+    const issue = (code: string, message: string) => ({ code, path: 'StoryPack.locations', message, repair_owner: 'storypack' });
+    const renderStacked = (run: Rc3Run, onRunAgain = vi.fn()) => {
+      render(
+        <LanguageProvider>
+          <RunDetail run={run} onApprove={vi.fn()} onRunAgain={onRunAgain} />
+        </LanguageProvider>
+      );
+      return onRunAgain;
+    };
+
+    it('stopped at the script writer: panel and action; the aside keeps the reading\'s notes only', () => {
+      const onRunAgain = renderStacked(
+        toRc3Run('b', {
+          status: 'blocked',
+          storyPack: { locations: [], unknowns: ['the place name'] },
+          storyIssues: [issue('READ_NOTE', 'reading note')],
+          scriptIssues: [issue('MISSING_LOCATION_DATA', 'no places')],
+        })
+      );
+      const panel = screen.getByTestId('rc3-blocked-panel');
+      expect(panel.dataset.step).toBe('script');
+      expect(screen.getAllByText('MISSING_LOCATION_DATA', { exact: false })).toHaveLength(1);
+      expect(screen.getByText(t('rc3_script_story_issues'))).toBeTruthy();
+      expect(screen.queryByText(t('rc3_script_script_issues'))).toBeNull();
+      fireEvent.click(screen.getByTestId('rc3-review-run-again'));
+      expect(onRunAgain).toHaveBeenCalledTimes(1);
+    });
+
+    it('stopped at the story reading: panel and action; the aside does not repeat the reason', () => {
+      renderStacked(toRc3Run('s', { status: 'blocked', storyIssues: [issue('NO_STORY', 'nothing to read')] }));
+      expect(screen.getByTestId('rc3-blocked-panel').dataset.step).toBe('story');
+      expect(screen.getAllByText('NO_STORY', { exact: false })).toHaveLength(1);
+      expect(screen.queryByText(t('rc3_script_story_issues'))).toBeNull();
+      expect(screen.getByTestId('rc3-review-run-again')).toBeTruthy();
     });
   });
 });

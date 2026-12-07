@@ -668,6 +668,9 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
               outdatedReason={selectedRunReason ?? undefined}
               focusBeatId={focusBeat?.runId === selectedRun.id ? focusBeat.beatId : null}
               onFocusDone={clearFocusBeat}
+              // #1093 D6: a blocked run's panel offers the toolbar's run action here too.
+              onRunAgain={handleRun}
+              runAgainDisabled={!canRun}
             />
           ) : (
             emptyState

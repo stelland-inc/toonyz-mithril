@@ -2823,7 +2823,7 @@ rc3_script_cancel,중지,,Stop,,,,,,
 rc3_script_runs,버전,,Versions,,,,,,
 rc3_script_no_runs,아직 대본이 없습니다. ‘대본 쓰기’를 눌러 첫 버전을 만드세요.,,No script yet. Press Write script to make the first version.,,,,,,
 rc3_script_status_running,작성 중,,Writing,,,,,,
-rc3_script_status_blocked,확인 필요,,Needs a look,,,,,,
+rc3_script_status_blocked,대본 없음,,No script written,,,,,,
 rc3_script_status_failed,실패,,Failed
 rc3_script_status_ready,완료,,Done,,,,,,
 rc3_script_model,사용한 AI,,Made with,,,,,,
@@ -5837,3 +5837,12 @@ rc3_step3_mark_changed_title,연출 이후 인물이 바뀌었습니다,,Charact
 rc3_step3_mark_changed_hint,이 스토리보드는 연출 때와 다른 승인된 인물 정보로 만들었습니다. 맞추려면 연출을 다시 만드세요.,,This storyboard used approved character details that differ from the ones its direction was planned with. Make the direction again to match them.,,,,,,
 rc3_step3_mark_changed_names,바뀐 인물: {names},,Changed: {names},,,,,,
 rc3_step3_mark_unchecked,연출과 인물 정보를 비교하지 못했습니다,,Could not check the characters against Direction,,,,,,
+rc3_blocked_title_story,원작 읽기에서 멈춰 대본을 쓰지 않았습니다,,"Reading the story stopped, so no script was written"
+rc3_blocked_title_script,대본 작성 AI가 대본을 쓰지 않고 멈췄습니다,,The script writer stopped without writing a script
+rc3_blocked_body_story,AI가 원작에서 대본에 필요한 내용을 찾지 못했습니다. 아래는 AI가 남긴 이유입니다.,,The model couldn't find what a script needs in the story text. Its reasons are below.
+rc3_blocked_body_script,"원작은 읽었지만, AI가 이 내용으로는 대본을 쓸 수 없다고 판단했습니다. 아래는 AI가 남긴 이유입니다.",,"The story was read, but the model decided it couldn't write a script from it. Its reasons are below."
+rc3_blocked_reason,이유,,Reason
+rc3_blocked_unknowns_title,원작 읽기에서 알 수 없었던 것,,What the story reading couldn't tell
+rc3_blocked_unknowns_more,외 {n}개,,+{n} more
+rc3_blocked_help,"원작에 장소, 인물, 사건이 분명히 나오지 않으면 왼쪽 ‘작성 지침’이나 원작 글에 적어 주세요. AI가 그 내용을 쓸 수 있습니다. 그다음 대본을 다시 쓰세요.",,"If the story text doesn't clearly name a place, a person or an event, add it to ""Notes for the writer"" on the left or to the story text, so the model has something to use. Then write the script again."
+rc3_review_summary_no_script,대본이 작성되지 않았습니다,,No script was written

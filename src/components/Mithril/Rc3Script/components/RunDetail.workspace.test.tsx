@@ -390,3 +390,101 @@ describe("#1091: each Script check card offers the way past it that the server a
 function interpolate2(template: string, n: number) {
   return template.replace("{n}", String(n));
 }
+
+describe("#1093: a blocked run says why no script was written and offers a new one", () => {
+  const issue = (code: string, path: string, message: string) => ({ code, path, message, repair_owner: "storypack" });
+  // eslint-disable-next-line mithril/no-raw-hangul -- test fixture: the model's own message, shown verbatim, not UI text
+  const LOCATION_MESSAGE = "StoryPack에 정의된 장소가 없습니다.";
+  // The sandbox shape: 02 blocked after a story reading with no places.
+  const scriptBlocked = (extra: Partial<Rc3Run> = {}) =>
+    toRc3Run("run-b", {
+      status: "blocked",
+      storyPack: { locations: [], unknowns: ["the specific place name", "  "] },
+      scriptIssues: [issue("MISSING_LOCATION_DATA", "StoryPack.locations", LOCATION_MESSAGE)],
+      ...extra,
+    } as Partial<Rc3Run>);
+  const storyBlocked = () =>
+    toRc3Run("run-s", { status: "blocked", storyIssues: [issue("NO_STORY", "source", "Nothing to read.")] } as Partial<Rc3Run>);
+
+  it("R4, R9: the panel gives the reason, the unknowns, the help and the action; the checks do not repeat it", () => {
+    const onRunAgain = vi.fn();
+    renderWorkspace(
+      scriptBlocked({
+        scriptIssues: [
+          issue("MISSING_LOCATION_DATA", "StoryPack.locations", LOCATION_MESSAGE),
+          issue("CANNOT_ADAPT_SOURCE", "", "Too little happens."),
+        ],
+      }),
+      { onRunAgain }
+    );
+    const panel = screen.getByTestId("rc3-blocked-panel");
+    expect(panel.dataset.step).toBe("script");
+    expect(within(screen.getByTestId("script-blocked-scroll")).getByTestId("rc3-blocked-panel")).toBe(panel);
+    expect(panel.textContent).toContain(t("rc3_blocked_title_script"));
+    const issues = within(panel).getAllByTestId("rc3-blocked-issue");
+    expect(issues).toHaveLength(2);
+    expect(issues[0].textContent).toContain(LOCATION_MESSAGE);
+    expect(issues[0].textContent).toContain("MISSING_LOCATION_DATA · StoryPack.locations");
+    expect(issues[1].textContent).toContain("Too little happens.");
+    expect(issues[1].textContent).toContain("CANNOT_ADAPT_SOURCE");
+    expect(issues[1].textContent).not.toContain(" · ");
+    const unknowns = within(panel).getByTestId("rc3-blocked-unknowns");
+    expect(within(unknowns).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["the specific place name"]);
+    expect(within(panel).getByTestId("rc3-blocked-help").textContent).toBe(t("rc3_blocked_help"));
+    expect(within(panel).getByTestId("rc3-review-run-again")).toBeTruthy();
+
+    expect(screen.getByText(t("rc3_script_status_blocked"))).toBeTruthy();
+    expect(screen.queryByTestId("rc3-review-scriptNote")).toBeNull();
+    expect(screen.getByTestId("rc3-review-summary").textContent).toContain(t("rc3_review_summary_no_script"));
+    expect(screen.queryByTestId("script-approval-footer")).toBeNull();
+  });
+
+  it("R5: a run stopped at the story reading names it, has no unknowns, and never reads 'no issues'", () => {
+    renderWorkspace(storyBlocked(), { onRunAgain: vi.fn() });
+    const panel = screen.getByTestId("rc3-blocked-panel");
+    expect(panel.dataset.step).toBe("story");
+    expect(panel.textContent).toContain(t("rc3_blocked_title_story"));
+    expect(panel.textContent).toContain("Nothing to read.");
+    expect(within(panel).queryByTestId("rc3-blocked-unknowns")).toBeNull();
+    expect(screen.queryByTestId("rc3-review-storyNote")).toBeNull();
+    const summary = screen.getByTestId("rc3-review-summary").textContent;
+    expect(summary).toContain(t("rc3_review_summary_no_script"));
+    expect(summary).not.toContain(t("rc3_review_summary_clear"));
+  });
+
+  it("R6: the story reading's note stays a card; the script writer's reason is only in the panel", () => {
+    renderWorkspace(scriptBlocked({ storyIssues: [issue("READ_NOTE", "", "A note from the reading.")] }));
+    expect(screen.getAllByTestId("rc3-review-storyNote")).toHaveLength(1);
+    expect(screen.queryByTestId("rc3-review-scriptNote")).toBeNull();
+    expect(screen.getByTestId("rc3-blocked-panel").textContent).not.toContain("A note from the reading.");
+  });
+
+  it("R7: 'Write the script again' runs once per press, is off when the toolbar's is, and is absent without the action", () => {
+    const onRunAgain = vi.fn();
+    renderWorkspace(scriptBlocked(), { onRunAgain });
+    fireEvent.click(screen.getByTestId("rc3-review-run-again"));
+    expect(onRunAgain).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    renderWorkspace(scriptBlocked(), { onRunAgain, runAgainDisabled: true });
+    expect((screen.getByTestId("rc3-review-run-again") as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+
+    renderWorkspace(scriptBlocked());
+    expect(screen.getByTestId("rc3-blocked-panel")).toBeTruthy();
+    expect(screen.queryByTestId("rc3-review-run-again")).toBeNull();
+  });
+
+  it("R10: more than five unknowns show five and how many more", () => {
+    renderWorkspace(scriptBlocked({ storyPack: { locations: [], unknowns: ["u1", "u2", "u3", "u4", "u5", "u6", "u7"] } }));
+    const unknowns = screen.getByTestId("rc3-blocked-unknowns");
+    expect(within(unknowns).getAllByRole("listitem")).toHaveLength(5);
+    expect(unknowns.textContent).toContain(interpolate2(t("rc3_blocked_unknowns_more"), 2));
+  });
+
+  it("a ready run has no panel", () => {
+    renderWorkspace(readyRun(), { onRunAgain: vi.fn() });
+    expect(screen.queryByTestId("rc3-blocked-panel")).toBeNull();
+    expect(screen.queryByTestId("script-blocked-scroll")).toBeNull();
+  });
+});
