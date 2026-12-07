@@ -770,27 +770,3 @@ def test_the_three_templates_that_carry_the_rules_are_bumped():
     assert WATCHER_RULE in templates.ACTIVE_RC3_DIRECTION_EDITOR_TAKES_PROMPT.render()
 
 
-
-# --- strict xfail on 437a1545b (the review fix pass): removed by the fix -------------------------------------------------------
-_NEW_IN_FIX_PASS = {
-    "test_an_action_beat_places_the_watcher_in_its_own_shot_only",
-    "test_the_reach_out_ending_keeps_her_out_of_the_watching_shots_and_asks_for_her_where_she_acts",
-    "test_the_reach_out_ending_is_staged_with_the_watcher_placed_in_sh04_only",
-    "test_the_younger_self_is_never_the_watcher",
-    "test_the_watchers_cannot_be_changed_once_found",
-    "test_an_own_action_beat_places_the_watcher",
-    "test_the_fact_says_what_to_do_in_words_the_editor_can_act_on",
-    "test_with_watchers_the_payload_names_them_and_leaves_out_their_unplaced_faces",
-    "test_the_staging_note_names_the_rules_it_overrides_and_where_the_watcher_is_placed",
-    "test_two_watchers_are_named_in_script_order",
-    "test_off_the_v4_path_no_faces_are_sent_even_with_watchers",
-    "test_without_faces_the_payload_still_names_the_watchers",
-    "test_the_watchers_are_found_before_the_paid_direction_call",
-    "test_a_failed_watcher_lookup_is_logged_and_never_fails_the_job",
-    "test_the_craft_rule_is_for_a_spectator_of_their_own_younger_self_and_placed_per_shot",
-    "test_the_general_voice_over_line_is_the_base_s_word_for_word",
-    "test_the_take_rule_spares_the_watcher_s_face_and_the_reading_block_stays_short",
-    "test_the_three_templates_that_carry_the_rules_are_bumped",
-}
-for _name in sorted(_NEW_IN_FIX_PASS):
-    globals()[_name] = pytest.mark.xfail(strict=True, reason="CD-104 fix pass: built after this commit")(globals()[_name])

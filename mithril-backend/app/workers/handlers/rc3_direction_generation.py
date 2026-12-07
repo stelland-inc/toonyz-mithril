@@ -390,6 +390,24 @@ def _timeline_state_on() -> bool:
     return rc3_derived_inputs.timelines_on(rc3_derived.flags_from(settings))
 
 
+def _find_watchers(job_id: str, run: dict[str, Any]) -> "rc3_watchers.Watchers | None":
+    """CD-104: ``rc3_watchers.find`` on the approved script, its timelines (the PD's overrides first) and the thoughts the
+    script step made spoken; None with the timelines off. A lookup that fails is logged and is no watchers: it never fails
+    the job (CD104R-Low-6)."""
+    if not _timeline_state_on():
+        return None
+    try:
+        return rc3_watchers.find(
+            run["script"],
+            story_position.scene_timelines(run["script"], None, run.get("sceneTimelineOverrides")),
+            rc3_watchers.thought_beats(run),
+        )
+    except Exception:  # noqa: BLE001 - the watchers only spare checks; without them the direction is made as before
+        logger.warning(f"[RC3-DIRECTION] {job_id}: the watchers of the dream, memory and vision scenes could not be "
+                       "found; directed and staged without them", exc_info=True)
+        return None
+
+
 async def _timeline_state(
     project_id: str, run: dict[str, Any], world_state: list[dict[str, Any]] | None
 ) -> tuple[dict[str, dict[str, Any]] | None, dict[str, list[dict[str, Any]]] | None]:
@@ -1029,6 +1047,10 @@ async def process_rc3_direction(job_id: str) -> dict:
             await update_direction({"step3Planning": step3_record})
         from app.runtime import progress
 
+        # CD-104: who watches a dream, memory or vision from outside it, found once from the approved script before 03
+        # is paid for, only with the timelines on; off, or none found, nothing new is passed (CD104R-Low-6).
+        watchers = _find_watchers(job_id, run)
+        seeing = {"watchers": watchers} if watchers else {}
         await progress.mark(job, "directing", update_direction)
         # Step 4 direction reading: only a direction marked when it was created (forward only) is directed with the
         # reading. Its reply schema is the package's, extended; the validator checks only the package part, so a broken
@@ -1068,18 +1090,6 @@ async def process_rc3_direction(job_id: str) -> dict:
             return {"job_id": job_id, "status": "failed", "error": str(stop)}
 
         split = rc3_direction_reading.split_reply(reply) if reading_on else None
-        # CD-104: who watches a dream, memory or vision from outside it (rc3_watchers), found once from the approved
-        # script, only with the timelines on (the gate staging's timelines use); off, nothing is computed or passed.
-        watchers = (
-            rc3_watchers.find(
-                run["script"],
-                story_position.scene_timelines(run["script"], None, run.get("sceneTimelineOverrides")),
-                rc3_watchers.thought_beats(run),
-            )
-            if _timeline_state_on()
-            else None
-        )
-        seeing = {"watchers": watchers} if watchers else {}
         if shot_rules:
             # A Step 4 direction names its shots as the page reads them; the model's own forms vary from run to run.
             named, _ = rc3_direction_reading.canonical_split(

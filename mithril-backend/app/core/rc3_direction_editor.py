@@ -87,9 +87,10 @@ def code_facts(
     for shot_id, who in rc3_watchers.seen(notes or [], direction, script, watchers):
         facts.append({
             "shot_id": shot_id, "code": "WATCHER_SEEN",
-            "detail": f"{who}는 꿈·회상·상상을 바깥에서 지켜보는 인물인데 이 샷의 faces_seen에 있다. 이 샷의 대본에서 {who}는 "
-                      "소리 내어 말하지 않는다. 그 장면의 누군가에게 손을 뻗거나 만지거나 달려가는 샷이 아니면, "
-                      f"{who}를 faces_seen과 화면에서 빼고 카메라를 {who}가 보는 시점에 둔다. 반응은 소리로 전한다.",
+            "detail": f"{who}는 꿈·기억·상상 속 자기의 어린 시절이나 과거 모습을 바깥에서 지켜보는 인물인데 이 샷의 faces_seen에 "
+                      f"있다. 이 샷의 대본에서 {who}는 직접 움직이지도(kind가 action인 beat) 소리 내어 말하지도 않는다. "
+                      f"{who}를 faces_seen과 화면에서 빼고 카메라를 {who}가 보는 시점에 둔다. "
+                      "반응은 소리로 전한다(목소리가 허용되지 않으면 말이 아닌 숨소리나 음악).",
         })
     for shot_id in reading_rules.text_policy_breaks(direction, brief, script):
         facts.append({"shot_id": shot_id, "code": "ON_SCREEN_TEXT", "detail": "이 이야기는 화면 글자를 허용하지 않는다."})

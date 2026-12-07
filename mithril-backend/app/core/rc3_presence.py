@@ -159,8 +159,9 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
     ``frames`` can only take a witness out, never add one.
 
     ``watchers`` (CD-104, ``rc3_watchers.Watchers``): a watcher of a dream, memory or vision whom the shot does not place
-    (no line of theirs said aloud there) is never required in it, as an actor or as a witness, and their reaction there
-    does not count as someone acting in it; a shot that places them is checked as before. None: as before."""
+    (no action beat of theirs and no line of theirs said aloud there) is never required in it, as an actor or as a
+    witness, and their reaction there does not count as someone acting in it, so it never makes the others witnesses
+    either (CD104R-Low-3, accepted); a shot that places them is checked as before. None: as before."""
     cast = cast_of(scene)
     direction = _dicts(shots)
     if len(cast) > MAX_CAST or len(direction) > MAX_SHOTS:
