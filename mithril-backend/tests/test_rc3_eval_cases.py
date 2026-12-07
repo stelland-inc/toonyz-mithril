@@ -911,6 +911,101 @@ def test_put_refuses_another_version_of_the_case(tmp_path, monkeypatch, held_spl
     assert d.exists()
 
 
+def _refresh_roots(tmp_path: Path) -> dict[str, Path]:
+    return {"public_dir": tmp_path / "public", "private_dir": tmp_path / "private",
+            "uses_path": tmp_path / "uses.jsonl"}
+
+
+def test_refresh_dry_run_lists_the_moves_and_changes_nothing(tmp_path, monkeypatch, held_split):
+    s3 = FakeS3().install(monkeypatch)
+    asyncio.run(heldout.put(_case_copy(tmp_path, "harbor_ep03", draft=False, series="harbor"), check_git=False))
+    roots = _refresh_roots(tmp_path)
+    heldout.charge("decision", "first held-out baseline", 3, who="kim", path=roots["uses_path"], today="2027-02-05")
+    before_split, before_s3 = held_split.read_bytes(), dict(s3.objects)
+    reads = len(s3.uploads)
+
+    async def no_fetch(*_a, **_k):
+        raise AssertionError("a dry run fetched a held-out case")
+
+    monkeypatch.setattr(heldout, "_fetch_case", no_fetch)
+    lines = asyncio.run(heldout.refresh(**roots))
+
+    assert lines[0] == "held-out v3 -> v4"
+    assert "  move harbor: held_out -> train (harbor_ep03)" in lines
+    assert "  v3 still has 9 of 10 points; they are not carried over" in lines
+    assert lines[-1].startswith("dry run")
+    assert held_split.read_bytes() == before_split and s3.objects == before_s3 and len(s3.uploads) == reads
+    assert not roots["public_dir"].exists() and not roots["private_dir"].exists()
+
+
+def test_refresh_moves_cases_by_consent_and_starts_the_next_version(tmp_path, monkeypatch):
+    s3 = FakeS3().install(monkeypatch)
+    path = tmp_path / "split.yaml"
+    path.write_text(yaml.safe_dump({
+        "held_out_version": 3,
+        "series": {
+            "narin": {"side": "train", "since": "2026-12-01"},
+            "old": {"side": "train", "since": "2027-01-01"},
+            "harbor": {"side": "held_out", "since": "2027-02-05", "cases": {"harbor_ep03": {}, "harbor_ep04": {}}},
+        },
+        "moves": [{"series": "old", "from": "held_out", "to": "train", "reason": "v2", "date": "2027-01-01"}],
+    }), encoding="utf-8")
+    monkeypatch.setattr(heldout, "SPLIT_PATH", path)
+    asyncio.run(heldout.put(_case_copy(tmp_path, "harbor_ep03", draft=False, series="harbor"), check_git=False))
+    asyncio.run(heldout.put(_case_copy(tmp_path, "harbor_ep04", draft=False, series="harbor",
+                                       consent={"client_agreed": False}), check_git=False))
+    digest = {e.case_id: e.case_digest for e in asyncio.run(heldout.list_cases(3))}
+    roots = _refresh_roots(tmp_path)
+
+    lines = asyncio.run(heldout.refresh(yes=True, today=date(2027, 4, 1), **roots))
+
+    public, private = roots["public_dir"] / "harbor_ep03", roots["private_dir"] / "harbor_ep04"
+    assert case_digest(public) == digest["harbor_ep03"] and not (public / "manifest.json").exists()
+    assert case_digest(private) == digest["harbor_ep04"]
+    assert not (roots["public_dir"] / "harbor_ep04").exists() and not (roots["private_dir"] / "harbor_ep03").exists()
+    assert "rc3-eval/private/harbor_ep04/manifest.json" in s3.objects  # a private case isn't left on one laptop
+    assert not any(k.startswith("rc3-eval/private/harbor_ep03/") for k in s3.objects)
+    assert "rc3-eval/held-out/v3/harbor_ep03/manifest.json" in s3.objects  # v3 stays, for its runs
+
+    new = sp.load_split(path)
+    assert new.held_out_version == 4
+    assert new.series["harbor"].side == "train" and not new.series["harbor"].cases
+    assert [(m.series, m.from_, m.to, m.date) for m in new.moves] == [
+        ("old", "held_out", "train", date(2027, 1, 1)), ("harbor", "held_out", "train", date(2027, 4, 1))]
+    assert heldout.points_left(heldout.read_uses(roots["uses_path"]), 4) == heldout.BUDGET
+    assert any("harbor_ep04: private" in line and "not pushed" not in line for line in lines)
+    # The moves pass the split's own rules against the version before.
+    previous = sp.parse_split(yaml.safe_load(yaml.safe_dump({
+        "held_out_version": 3, "series": {"old": {"side": "train", "since": "2027-01-01"},
+                                          "harbor": {"side": "held_out", "since": "2027-02-05"}},
+        "moves": [{"series": "old", "from": "held_out", "to": "train", "reason": "v2", "date": "2027-01-01"}]})))
+    assert sp.check(new, [], {}, previous=previous).problems == []
+
+
+@pytest.mark.parametrize("setup, match", [
+    ("missing", "harbor_ep03: recorded under series 'harbor' but not in held-out v3"),
+    ("exists", "harbor_ep03: .*public/harbor_ep03 already exists"),
+    ("unrecorded", "stray_ep01: in held-out v3 but not recorded"),
+    ("interrupted", "stray_ep01: no manifest in held-out v3"),
+])
+def test_refresh_refuses_and_writes_nothing(tmp_path, monkeypatch, held_split, setup, match):
+    s3 = FakeS3().install(monkeypatch)
+    roots = _refresh_roots(tmp_path)
+    if setup != "missing":
+        asyncio.run(heldout.put(_case_copy(tmp_path, "harbor_ep03", draft=False, series="harbor"), check_git=False))
+    if setup == "exists":
+        (roots["public_dir"] / "harbor_ep03").mkdir(parents=True)
+    if setup in ("unrecorded", "interrupted"):
+        s3.objects["rc3-eval/held-out/v3/stray_ep01/case.yaml"] = b"x"
+        if setup == "unrecorded":
+            s3.objects["rc3-eval/held-out/v3/stray_ep01/manifest.json"] = b'{"case_digest": "d", "files": {}}'
+    before = held_split.read_bytes()
+    with pytest.raises(heldout.HeldOutError, match=match):
+        asyncio.run(heldout.refresh(yes=True, **roots))
+    assert held_split.read_bytes() == before
+    assert not (roots["public_dir"] / "harbor_ep03" / "case.yaml").exists()
+
+
 def test_load_refuses_an_interrupted_put(tmp_path, monkeypatch):
     s3 = FakeS3().install(monkeypatch)
     s3.objects["rc3-eval/held-out/v1/half_ep01/case.yaml"] = b"x"

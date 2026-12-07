@@ -5,6 +5,7 @@
     python -m scripts.rc3_eval.heldout list
     python -m scripts.rc3_eval.heldout budget
     python -m scripts.rc3_eval.heldout upload-pending
+    python -m scripts.rc3_eval.heldout refresh [--yes] [--reason TEXT]
 
 Held-out cases live under ``rc3-eval/held-out/v<N>/<case_id>/`` in the sandbox bucket, ``N`` being ``split.yaml``'s
 ``held_out_version``. Each has the case folder's files and a manifest holding its case digest (the shared store's
@@ -18,6 +19,9 @@ format, ``store.py``).
   it, after charging the budget; a unit test fails if any other module under ``scripts/`` imports this one (H5).
 - ``budget`` prints the points left. Every held-out use costs points from ``held_out_uses.jsonl`` (S13): a set-level
   decision 1, an optimizer promotion 2, a look at per-case results 3, out of 10 per version.
+- ``refresh`` (the quality owner only, H7) starts version N+1: every held-out series moves to train (a ``moves`` entry
+  in ``split.yaml``), its cases are copied into ``eval/data/rc3/`` (or ``eval/data/rc3-private/`` and the shared store
+  without client consent), and N+1 has the full budget. Without ``--yes`` it is a dry run that reads manifests only.
 
 Held-out run results go under ``rc3-eval/held-out/v<N>/runs/<run_id>/`` (#1086 S8), never into ``.rc3_eval/runs/`` or
 ``rc3-eval/runs/``. A run whose upload fails is kept in ``.rc3_eval/held-out-pending/`` until ``upload-pending`` sends
@@ -38,9 +42,11 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
+
+import yaml
 
 from scripts import _sandbox
 from scripts.rc3_eval import store
@@ -320,6 +326,156 @@ def keep_report(run_dir: Path, totals: str, reports_dir: Path | None = None) -> 
     return target
 
 
+# --- refresh (H7, S13) ------------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class RefreshPlan:
+    """What ``refresh`` would do, from ``split.yaml`` and the store's manifests only: no case is fetched for it."""
+
+    version: int
+    series: dict[str, list[str]]  # held-out series -> its case IDs in the store
+    problems: list[str]
+    points_left: int
+
+    @property
+    def new_version(self) -> int:
+        return self.version + 1
+
+
+def plan_refresh(split: Any, entries: list[Entry], *, public_dir: Path, private_dir: Path,
+                 uses: list[dict[str, Any]]) -> RefreshPlan:
+    """Every held-out series of ``split`` moves to train with its cases in the store (H7). Pure but for the case
+    roots' folders, which are only looked at.
+
+    Refused (``problems``): an interrupted put, a store case not recorded in ``split.yaml``, a recorded case missing
+    from the store (it would drop out of the coverage counts), a case ID already in a case root, nothing to move."""
+    version = split.held_out_version
+    problems: list[str] = []
+    recorded = {case_id: name for name, e in split.series.items() if e.side == "held_out" for case_id in e.cases}
+    stored = {e.case_id for e in entries}
+    for e in entries:
+        if e.case_digest is None:
+            problems.append(f"{e.case_id}: no manifest in held-out v{version} (a put was interrupted); put it again")
+        if e.case_id not in recorded:
+            problems.append(f"{e.case_id}: in held-out v{version} but not recorded under a held-out series in "
+                            "split.yaml, so its series can't be moved")
+    for case_id, name in sorted(recorded.items()):
+        if case_id not in stored:
+            problems.append(f"{case_id}: recorded under series {name!r} but not in held-out v{version}; put it, or "
+                            "take it out of split.yaml")
+    for case_id in sorted(stored):
+        for root in (public_dir, private_dir):
+            if (Path(root) / case_id).exists():
+                problems.append(f"{case_id}: {Path(root) / case_id} already exists")
+    series = {name: sorted(e.cases) for name, e in sorted(split.series.items()) if e.side == "held_out"}
+    if not series:
+        problems.append(f"held-out v{version} has no held-out series; nothing to refresh")
+    return RefreshPlan(version, series, problems, points_left(uses, version))
+
+
+def refreshed_split(split: Any, plan: RefreshPlan, today: date, reason: str | None = None) -> Any:
+    """``split`` with every planned series on train, a ``moves`` entry for each, and ``held_out_version`` N+1 (S11).
+    The budget needs no reset: points are counted per version, so N+1 starts with all of them."""
+    from scripts.rc3_eval.split import Move, SeriesEntry, Split
+
+    why = reason or f"held-out v{plan.version} refreshed (#1076 H7)"
+    series = dict(split.series)
+    moves = list(split.moves)
+    for name in plan.series:
+        series[name] = SeriesEntry(side="train", reason=why, since=today)
+        moves.append(Move(series=name, from_="held_out", to="train", reason=why, date=today))
+    return Split(held_out_version=plan.new_version, series=series, moves=moves)
+
+
+def render_refresh(plan: RefreshPlan) -> list[str]:
+    lines = [f"held-out v{plan.version} -> v{plan.new_version}"]
+    for name, case_ids in plan.series.items():
+        lines.append(f"  move {name}: held_out -> train ({', '.join(case_ids) or 'no cases'})")
+    if plan.points_left:
+        lines.append(f"  v{plan.version} still has {plan.points_left} of {BUDGET} points; they are not carried over")
+    lines.append(f"  v{plan.new_version} starts with {BUDGET} points")
+    lines += [f"REFUSED: {p}" for p in plan.problems]
+    return lines
+
+
+def _destination(case: Any, public_dir: Path, private_dir: Path) -> Path:
+    """Consent decides where a case goes, as for any case: the repo only with the client's agreement."""
+    return Path(public_dir if case.consent.client_agreed else private_dir) / case.case_id
+
+
+async def refresh(*, yes: bool = False, reason: str | None = None, split_path: Path | None = None,
+                  public_dir: Path | None = None, private_dir: Path | None = None, uses_path: Path | None = None,
+                  today: date | None = None) -> list[str]:
+    """Start held-out version N+1 (H7, S13). Without ``yes``, a dry run: the plan from ``split.yaml`` and the store's
+    manifests, with nothing fetched (a fetch outside a run would be an unrecorded look at the set) and nothing written.
+
+    With ``yes``: fetch version N's cases (digest-checked), copy each into ``public_dir`` when the client agreed or
+    ``private_dir`` otherwise (and push the private ones to the shared store), then rewrite ``split.yaml``. The store
+    keeps version N, so its runs stay readable. Raises ``HeldOutError`` when refused; then nothing is written."""
+    from scripts.rc3_eval.case import load_case
+
+    split_path = Path(split_path or SPLIT_PATH)
+    public_dir = Path(public_dir or store.PUBLIC_CASES)
+    private_dir = Path(private_dir or store.PRIVATE_CASES)
+    split = load_split(split_path)
+    entries = await list_cases(split.held_out_version)
+    plan = plan_refresh(split, entries, public_dir=public_dir, private_dir=private_dir, uses=read_uses(uses_path))
+    lines = render_refresh(plan)
+    if plan.problems:
+        raise HeldOutError("\n".join(lines))
+    if not yes:
+        return [*lines, "dry run: nothing fetched or written; pass --yes to refresh"]
+
+    # Built before anything is copied, so a split that doesn't validate leaves no folders behind.
+    new_split = refreshed_split(split, plan, today or datetime.now(UTC).date(), reason)
+    owner = {case_id: name for name, case_ids in plan.series.items() for case_id in case_ids}
+    copied: list[Path] = []
+    pushed: list[str] = []
+    with tempfile.TemporaryDirectory(prefix="rc3-heldout-refresh-") as tmp:
+        fetched = []
+        for case_id in sorted(owner):
+            target = Path(tmp) / case_id
+            await _fetch_case(case_prefix(plan.version, case_id), target, case_id)
+            case = load_case(target)
+            if case.case_id != case_id:
+                raise HeldOutError(f"held-out {case_id}: case_id {case.case_id!r} does not match its folder")
+            if case.series != owner[case_id]:
+                raise HeldOutError(f"held-out {case_id}: series {case.series!r}, but split.yaml records it under "
+                                   f"{owner[case_id]!r}")
+            fetched.append((case, target))
+        try:
+            for case, target in fetched:
+                dest = _destination(case, public_dir, private_dir)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copytree(target, dest, ignore=shutil.ignore_patterns(*store.LOCAL_ONLY))
+                copied.append(dest)
+        except BaseException:
+            for dest in copied:  # all or nothing: a second refresh would refuse the folders left behind
+                shutil.rmtree(dest, ignore_errors=True)
+            raise
+
+    split_path.write_text(
+        f"# Train / held-out split by series (#1076 S11). Held-out v{plan.version} was refreshed into train "
+        f"(heldout.py refresh, H7).\n" + yaml.safe_dump(new_split.to_yaml_dict(), sort_keys=False, allow_unicode=True),
+        encoding="utf-8",
+    )
+
+    for dest in copied:
+        if dest.parent == private_dir:
+            try:
+                pushed.append(f"  {dest.name}: private (no client consent); "
+                              f"{await store.push_private(dest.name, private_dir=private_dir, public_dir=public_dir)}")
+            except Exception as err:  # noqa: BLE001 - the case is safe locally; the push can be repeated
+                pushed.append(f"  {dest.name}: private (no client consent); not pushed ({type(err).__name__}: {err}); "
+                              f"send it with store.py push-private {dest.name}")
+        else:
+            pushed.append(f"  {dest.name}: copied to {dest}")
+    return [*lines, *pushed, f"wrote {split_path}; commit it with the new cases in {public_dir}",
+            f"next: split.py propose for new series, then heldout.py put the new held-out cases into "
+            f"v{plan.new_version}"]
+
+
 # --- CLI ------------------------------------------------------------------------------------------------------------
 
 
@@ -338,6 +494,10 @@ async def _cmd(args: argparse.Namespace) -> int:
         if not lines:
             print("nothing pending")
         return 1 if any("not uploaded" in line for line in lines) else 0
+    if args.command == "refresh":
+        for line in await refresh(yes=args.yes, reason=args.reason):
+            print(line)
+        return 0
     if args.command == "list":
         version = current_version()
         entries = await list_cases(version)
@@ -365,6 +525,10 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("list", help="case IDs and digests of the current held-out version")
     sub.add_parser("budget", help="points left for the current held-out version")
     sub.add_parser("upload-pending", help="send held-out run results whose upload failed")
+    p = sub.add_parser("refresh", help="move the current version's cases to train and start the next version "
+                                       "(quality owner only; a dry run without --yes)")
+    p.add_argument("--yes", action="store_true", help="fetch, copy and rewrite split.yaml; without it, only the plan")
+    p.add_argument("--reason", help="the moves' reason (default: held-out v<N> refreshed)")
     args = parser.parse_args(argv)
     _sandbox.prepare(args.env_file, require_user=False, require_backend=False)  # before any app import
     # A missing manifest is the normal answer before a first put; the S3 helpers would log it as an error.

@@ -491,6 +491,7 @@ python -m scripts.rc3_eval.heldout list                 # case IDs and digests o
 python -m scripts.rc3_eval.heldout budget               # points left
 python -m scripts.rc3_eval.run --held-out --use decision --reason "first held-out baseline"
 python -m scripts.rc3_eval.heldout upload-pending       # held-out results whose upload failed
+python -m scripts.rc3_eval.heldout refresh [--yes]      # quality owner only: v<N> to train, start v<N+1>
 ```
 
 - `put` takes an approved case whose series is held-out and whose coverage is recorded under the series' `cases` in
@@ -508,6 +509,15 @@ python -m scripts.rc3_eval.heldout upload-pending       # held-out results whose
   held-out prefix only, and the kept copy still has totals only. Looking at per-case results again is another
   `per_case` use (#1086 S8).
 - Only `run.py` and `heldout.py` may import `heldout`, and only `heldout.py` names the prefix; a unit test checks both.
+- When the budget is spent, `refresh` starts the next version (H7). Without `--yes` it is a dry run: it lists each
+  held-out series' move to train and the new version from `split.yaml` and the store's manifests, and fetches no case.
+  With `--yes` it fetches the current version's cases (digest-checked), copies each into `eval/data/rc3/` when the
+  client agreed (`consent.client_agreed`) or into `eval/data/rc3-private/` and the shared store otherwise, records
+  each series in `split.yaml`'s `moves`, and sets `held_out_version` to N+1, which has the full 10 points. It refuses,
+  writing nothing, when a recorded case isn't in the store (or the other way round), a put was interrupted, or a case
+  ID is already in a case root. The store keeps version N for its runs. Commit `split.yaml` and the new cases, then
+  `split.py propose` for new series and `put` the new held-out cases into N+1. Until those series are proposed,
+  `split.py check` reports the empty held-out side below `min_per_side`; that is expected.
 
 ### Can the score be trusted? Noise, the PD comparison and the report's verdicts (#1075)
 
