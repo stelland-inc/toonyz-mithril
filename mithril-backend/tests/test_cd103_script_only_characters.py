@@ -1,0 +1,463 @@
+"""CD-103 (2026-12-07): a character who first appears in the script gets a Step 3 record and a voice profile through the
+normal flow, so the planning gate and the voice gate are satisfied by approving them: no override, no Story setup re-run.
+
+Found in a real demo run: the script named a person the glossary did not have (``C_NEW_DREAM_BOY``). The server's runs
+were the glossary's only (``rc3_step3_records.project_run``, ``rc3_voices.seed_all``), so he was never asked about, had
+no record to approve (Direction stopped, 409 ``step3_not_ready``) and no voice profile to approve or acknowledge (the plan
+stopped, ``VOICE_NOT_APPROVED``).
+
+Records run on the real M1 Store over the Store tests' in-memory client, through the routes' own access checks; the
+project's own data comes from read-only fakes. QA-S1's hand-written cast (P6) with one made-up script-only person. No
+provider is called and no network is reached (the conftest guard); no credit is booked.
+"""
+
+from __future__ import annotations
+
+import copy
+
+import pytest
+from fastapi import HTTPException
+
+from app.api.routes import rc3_step3_records as route
+from app.api.routes import rc3_voice_bible as voice_route
+from app.config import get_settings
+from app.core import rc3_step3_gate as gate
+from app.core import rc3_step3_package as package
+from app.core import rc3_step3_resolver as resolver
+from app.core import rc3_voice_identity as identity
+from app.core import voice_bible
+from app.core.voice_assignment import DEFAULT_VOICE_POOL
+from app.services import rc3_step3_store as S
+from app.workers.handlers import rc3_video_request_generation as plan_handler
+from app.workers.handlers import rc3_voices
+from tests.fixtures.rc3_step3_links import qa_s1_runs as qa
+from tests.test_rc3_step3_first_records import ROOT, Sources, given, record_keys, start
+from tests.test_rc3_step3_records_routes import (  # noqa: F401 - ``on`` and ``decides`` are fixtures used by name
+    OWNER_USER,
+    PROJECT_ID,
+    STRANGER,
+    answer_body,
+    decides,
+    on,
+    proxied,
+    status_of,
+)
+from tests.test_rc3_step3_store import run
+from tests.test_rc3_video_request_handler import _process, generation_reply
+from tests.test_rc3_video_request_handler import env as plan_env  # noqa: F401
+from tests.test_rc3_voice_bible import USER, Converter, Store, flags, wire
+
+# The new behaviour, failing on 45c5887a4 (tests first); the pins of what stays as it was carry no mark and pass there.
+XFAIL = pytest.mark.xfail(strict=True, reason="CD-103: not built yet on 45c5887a4")
+
+BOY = "C_NEW_DREAM_BOY"
+BOY_NAME = "꿈속 남자아이"
+RUN_ID = "run_cd103"
+SCRIPT = {"scenes": [
+    {"scene_id": "S1", "source_refs": ["P0001"], "beats": [
+        {"beat_id": "B1", "kind": "dialogue", "actor_refs": ["C_HAYUN"], "source_refs": ["P0001"], "text": "누구야?"},
+        {"beat_id": "B2", "kind": "dialogue", "actor_refs": [BOY], "source_refs": ["P0001"], "text": "같이 놀자."},
+        {"beat_id": "B3", "kind": "action", "actor_refs": ["C_HAYUN", "I_NECKLACE", BOY], "source_refs": ["P0001"],
+         "text": "목걸이가 빛난다."},
+    ]},
+]}
+STORY_PACK = {"entities": [
+    {"entity_id": "C_HAYUN", "display_name": "하윤", "facts": "열일곱 살 고등학생.", "source_refs": ["P0001"]},
+    {"entity_id": BOY, "display_name": BOY_NAME, "facts": "하윤의 꿈에 나오는, 얼굴이 보이지 않는 여덟 살 남자아이.",
+     "source_refs": ["P0001"]},
+    {"entity_id": "I_NECKLACE", "display_name": "목걸이", "facts": "오래된 목걸이.", "source_refs": ["P0001"]},
+]}
+RUN_DOC = {"script": SCRIPT, "storyPack": STORY_PACK}
+WAS = {"records": 0, "links": 0, "linksRefused": 0, "questions": 0, "places": 0, "otherKind": 0, "unmatched": 0}
+
+
+def characters():
+    from app.core import rc3_script_characters
+
+    return rc3_script_characters
+
+
+class Project(Sources):
+    """QA-S1's project data (read only), with the runs ``get_run`` reads."""
+
+    def __init__(self, *args, runs=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.runs = copy.deepcopy(runs if runs is not None else {RUN_ID: RUN_DOC})
+
+    async def get_run(self, project_id, run_id):
+        self.reads.append(f"run:{run_id}")
+        return copy.deepcopy(self.runs.get(run_id))
+
+
+def project(monkeypatch, **kwargs):
+    return given(monkeypatch, Project(qa.RUN_1, **kwargs))
+
+
+def boy_questions(listed):
+    return [q for q in listed["questions"] if any(i["id"] == BOY for i in q["ids"])]
+
+
+def listed(run_id=None):
+    if run_id is None:
+        return run(route.list_records(PROJECT_ID, OWNER_USER))
+    return run(route.list_records(PROJECT_ID, OWNER_USER, run_id=run_id))
+
+
+def answer_new(run_id=RUN_ID, user=OWNER_USER, ref="proxied"):
+    body = answer_body(question_ids=[BOY], reply={"answer": "new"}, run_id=run_id)
+    return route.answer_question(body, user, proxied() if ref == "proxied" else ref)
+
+
+def verdict():
+    built = run(package.build_for_episode(route.get_store(), ROOT, script=SCRIPT, paragraphs=[]))
+    return gate.evaluate(built)
+
+
+def required_ids(found):
+    return {i for item in found["required"] for i in item["ids"]}
+
+
+def approve_everything(key):
+    record = run(route.read_record(PROJECT_ID, key, OWNER_USER))["record"]
+    body = route.Step3ApproveRequest(project_id=PROJECT_ID, record_key=key, request_id=f"page_approve_{key}",
+                                     decisions=record["decisions"], version=record["pendingVersion"],
+                                     named=record["waiting"])
+    assert run(route.approve_record(body, OWNER_USER, proxied()))["outcome"] == "written"
+
+
+# --- what the script names that the glossary does not (pure) --------------------------------------------------------
+
+
+@XFAIL
+def test_the_script_only_characters_are_the_actor_ids_no_glossary_entry_lists():
+    found = characters().script_only(SCRIPT, STORY_PACK, qa.RUN_1)
+    assert found == [{"id": BOY, "type": "CHARACTER", "name": BOY_NAME}]
+    odd = {"scenes": [{"scene_id": "S1", "beats": [
+        {"beat_id": "B1", "kind": "dialogue", "actor_refs": ["C_ZED", "L_ROOM", "I_KEY", "?", "", 3, "C_HAYUN"]},
+        {"beat_id": "B2", "kind": "action", "actor_refs": ["C_YUL", "C_ZED"]},
+        "not a beat"]}, "not a scene"]}
+    assert characters().script_only(odd, None, qa.RUN_1) == [
+        {"id": "C_ZED", "type": "CHARACTER", "name": ""}, {"id": "C_YUL", "type": "CHARACTER", "name": ""}]
+    assert characters().script_only(None, STORY_PACK, None) == []
+    assert characters().script_only(SCRIPT, STORY_PACK, [*qa.RUN_1, {"name": BOY_NAME, "type": "CHARACTER",
+                                                                     "variants": [{"id": BOY}]}]) == []
+
+
+@XFAIL
+def test_the_script_only_speakers_are_the_single_speakers_of_dialogue_beats_no_glossary_lists():
+    assert characters().script_only_speakers(SCRIPT, qa.RUN_1) == [BOY]
+    two = {"scenes": [{"scene_id": "S1", "beats": [
+        {"beat_id": "B1", "kind": "dialogue", "actor_refs": ["C_A", "C_B"]},
+        {"beat_id": "B2", "kind": "action", "actor_refs": ["C_C"]},
+        {"beat_id": "B3", "kind": "dialogue", "actor_refs": ["?"]},
+        {"beat_id": "B4", "kind": "dialogue", "actor_refs": ["C_D"]},
+        {"beat_id": "B5", "kind": "dialogue", "actor_refs": ["C_D"]}]}]}
+    assert characters().script_only_speakers(two, None) == ["C_D"]
+
+
+@pytest.mark.parametrize(("text", "age"), [
+    ("여덟 살 남자아이", "pre_teen"), ("8살 소년", "pre_teen"), ("8세", "pre_teen"), ("세 살 아기", "young_child"),
+    ("열일곱 살", "teenager"), ("an 8-year-old boy", "pre_teen"), ("aged 40", "middle_aged"),
+    ("a 17 year old", "teenager"), ("꿈속 남자아이", "pre_teen"), ("아기", "young_child"), ("고등학생", "teenager"),
+    ("아이디어가 많은 청년", None), ("아이돌", None), ("나린의 친구", None), ("", None), (None, None),
+])
+@XFAIL
+def test_an_age_is_read_from_the_story_packs_own_words(text, age):
+    assert characters().age_hint(text) == age
+
+
+@XFAIL
+def test_a_voice_draft_is_given_the_name_gender_and_age_the_story_pack_says():
+    entity = characters().voice_entity(STORY_PACK, BOY)
+    assert entity == {"name": BOY_NAME, "type": "CHARACTER", "role": None,
+                      "variants": [{"id": BOY, "gender": "male", "ageCategory": "pre_teen"}]}
+    assert characters().voice_entity(None, "C_X") == {"name": "", "type": "CHARACTER", "role": None,
+                                                      "variants": [{"id": "C_X", "gender": None, "ageCategory": None}]}
+
+
+# --- records: the question, the answer, the planning gate ----------------------------------------------------------
+
+
+@XFAIL
+def test_after_the_first_records_the_page_is_asked_about_the_script_only_person(decides, monkeypatch):
+    project(monkeypatch)
+    start()
+    with_run = listed(RUN_ID)
+    [question] = boy_questions(with_run)
+    assert question == {"name": BOY_NAME, "type": "CHARACTER", "role": None, "from": "script",
+                        "ids": [{"id": BOY, "ageCategory": None, "why": resolver.NO_MATCH, "candidates": []}]}
+    without = listed()
+    assert boy_questions(without) == [] and without["records"] == with_run["records"]
+
+
+@XFAIL
+def test_before_the_first_records_no_script_name_is_asked_and_the_start_makes_the_same_records(decides, monkeypatch):
+    db = decides
+    project(monkeypatch)
+    assert boy_questions(listed(RUN_ID)) == []
+    assert status_of(answer_new())[0] == 409  # no such question yet: nothing is made before the glossary's records
+    assert record_keys(db.docs) == []
+    done = start()
+    assert done["outcome"] == "written" and done["answer"]["made"] == 4 and done["answer"]["notWritten"] == WAS
+    assert len(record_keys(db.docs)) == 4
+
+
+@XFAIL
+def test_answering_new_makes_his_record_and_the_planning_gate_passes_once_he_is_approved(decides, monkeypatch):
+    db = decides
+    project(monkeypatch)
+    start()
+    before = verdict()
+    assert before["status"] == gate.STOP and BOY in required_ids(before)
+    [boy_item] = [i for i in before["required"] if BOY in i["ids"]]
+    assert boy_item["recordKey"] is None and boy_item["why"] == [gate.NO_RECORD]
+
+    assert run(answer_new())["outcome"] == "written"
+    assert len(record_keys(db.docs)) == 5
+    assert boy_questions(listed(RUN_ID)) == []
+
+    found = verdict()
+    [boy_item] = [i for i in found["required"] if BOY in i["ids"]]
+    assert boy_item["recordKey"] is not None and boy_item["why"] == [package.NOT_APPROVED]
+    for item in found["required"]:
+        approve_everything(item["recordKey"])
+    after = verdict()
+    assert after["status"] == gate.READY and after["required"] == [] and after["failed"] is None
+
+
+@XFAIL
+def test_his_link_is_from_the_script_and_written_by_the_owner(decides, monkeypatch):
+    project(monkeypatch)
+    start()
+    run(answer_new())
+    read = run(route.get_store().read_for_package(ROOT))
+    [(key, link)] = [(k, link) for k, link in read.links.items() if any(e["id"] == BOY for e in link["ids"])]
+    [entry] = link["ids"]
+    assert entry["from"] == "script" and entry["by"] == f"owner:{OWNER_USER.uid}" and entry["stateKey"]
+    record = run(route.read_record(PROJECT_ID, key, OWNER_USER))["record"]
+    assert record["content"]["names"]["display"] == {"ko": BOY_NAME}
+    assert record["approvedVersion"] is None  # nothing is approved by the answer
+
+
+@pytest.mark.parametrize("who", ["stranger", "not_a_writer", "no_session"])
+def test_an_answer_about_him_is_refused_to_anyone_but_a_listed_owner_with_a_session(decides, monkeypatch, who):
+    db = decides
+    project(monkeypatch)
+    start()
+    before = copy.deepcopy(db.docs)
+    if who == "stranger":
+        assert status_of(answer_new(user=STRANGER)) == (403, "forbidden")
+    elif who == "not_a_writer":
+        monkeypatch.setattr(get_settings(), "rc3_step3_records_writers_csv", "someone_else")
+        assert status_of(answer_new()) == (403, "not_a_writer")
+    else:
+        assert status_of(answer_new(ref=None)) == (409, "session_ref")
+    assert db.docs == before
+
+
+@XFAIL
+def test_a_run_id_that_is_no_document_name_is_refused_before_anything_is_read(decides, monkeypatch):
+    sources = project(monkeypatch)
+    start()
+    sources.reads.clear()
+    assert status_of(route.list_records(PROJECT_ID, OWNER_USER, run_id="a/../b")) == (404, "run_unknown")
+    assert not any(r.startswith("run:") for r in sources.reads)
+    with pytest.raises(ValueError):
+        answer_body(question_ids=[BOY], reply={"answer": "new"}, run_id="a/b")
+    # a run that is not there: the glossary's run, as before
+    assert boy_questions(listed("run_missing")) == []
+
+
+def test_without_a_run_the_store_is_sent_exactly_what_it_was_before(decides, monkeypatch):
+    """The existing flows' Store calls, recorded: the list's questions, an answer and the start carry the glossary's run."""
+    sources = project(monkeypatch)
+    real = route.get_store()
+    seen = []
+
+    class Spy:
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+        async def questions(self, root, entries):
+            seen.append(("questions", copy.deepcopy(entries)))
+            return await real.questions(root, entries)
+
+        async def submit_links(self, body, **kwargs):
+            seen.append((body["kind"], copy.deepcopy(body["run"])))
+            return await real.submit_links(body, **kwargs)
+
+    monkeypatch.setattr(route, "get_store", lambda: Spy())
+    glossary_run = resolver.entries(copy.deepcopy(qa.RUN_1))
+    start()
+    listed()
+    sources.glossary = copy.deepcopy(qa.RUN_2)
+    listed()
+    run(route.answer_question(answer_body(question_ids=["C_TAEO"], reply={"answer": "new"}), OWNER_USER, proxied()))
+    assert seen == [("resolve", glossary_run), ("questions", glossary_run), ("questions", qa.run(qa.RUN_2)),
+                    ("answer", qa.run(qa.RUN_2))]
+    assert not any(r.startswith("run:") for r in sources.reads)
+
+
+@XFAIL
+def test_a_script_naming_only_glossary_people_asks_what_the_glossary_asks(decides, monkeypatch):
+    plain = {"script": {"scenes": [{"scene_id": "S1", "beats": [
+        {"beat_id": "B1", "kind": "dialogue", "actor_refs": ["C_HAYUN"], "source_refs": []}]}]}, "storyPack": STORY_PACK}
+    sources = project(monkeypatch, runs={RUN_ID: plain})
+    start()
+    sources.glossary = copy.deepcopy(qa.RUN_2)
+    assert listed(RUN_ID)["questions"] == listed()["questions"] != []
+
+
+# --- voices: the seed, the voice gate --------------------------------------------------------------------------------
+
+
+class VoiceStore(Store):
+    def __init__(self, *args, runs=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.runs = copy.deepcopy(runs if runs is not None else {RUN_ID: RUN_DOC})
+        self.reads = []
+
+    async def get_run(self, project_id, run_id):
+        self.reads.append(run_id)
+        return copy.deepcopy(self.runs.get(run_id))
+
+
+class NoCredits:
+    def __getattr__(self, name):
+        raise AssertionError(f"no credit is booked for a draft voice ({name})")
+
+
+@pytest.fixture
+def voices(monkeypatch, rc3_world_access_allowed):
+    from app.services import credits
+
+    store = VoiceStore(series=None)
+    wire(monkeypatch, store, glossary=copy.deepcopy(qa.RUN_1), masters=[])
+    flags(monkeypatch)
+    monkeypatch.setattr(credits, "get_credits_service", lambda: NoCredits())
+    return store
+
+
+def seed(run_id=None):
+    return voice_route.seed_profiles(voice_route.SeedRequest(project_id="p1", run_id=run_id), USER)
+
+
+@XFAIL
+@pytest.mark.asyncio
+async def test_the_seed_with_the_run_drafts_his_voice_with_the_story_packs_hints(voices):
+    out = await seed(RUN_ID)
+    assert f"name:{BOY}" in out["created"]
+    boy = voices.by_key(f"name:{BOY}")
+    assert boy["status"] == voice_bible.DRAFT and boy["version"] == 1 and boy["variantIds"] == [BOY]
+    assert boy["displayName"] == BOY_NAME and BOY_NAME in boy["names"] and BOY in boy["names"]
+    assert boy["traits"] == {"genderPresentation": "male", "vocalAge": voice_bible.AGE_WORDS["pre_teen"]}
+    male = {v["id"] for v in DEFAULT_VOICE_POOL if v["gender"] == "male"}
+    assert boy["voice"]["providerVoiceId"] in male and boy["voice"]["origin"] == voice_bible.ORIGIN_PREMADE
+    assert boy["source"] == voice_bible.SOURCE_POOL
+    # found again the way the gate and the clips find a speaker
+    assert (await rc3_voices.lookup("p1", [BOY]))[BOY]["docId"] == boy["docId"]
+    assert (await rc3_voices.resolve("p1", BOY)).profile["docId"] == boy["docId"]
+    assert (await seed(RUN_ID))["created"] == []  # once
+
+
+@pytest.mark.asyncio
+async def test_the_seed_without_a_run_drafts_the_glossarys_characters_only_as_before(voices):
+    out = await voice_route.seed_profiles(voice_route.ProjectRequest(project_id="p1"), USER)
+    assert out == {"created": ["name:하윤", "name:미라", "name:도겸"], "existing": 0, "characters": 3}
+    assert voices.reads == [] and f"name:{BOY}" not in {p["characterKey"] for p in voices.profiles.values()}
+
+
+@XFAIL
+@pytest.mark.asyncio
+async def test_a_run_that_is_not_there_is_refused_and_nothing_is_drafted(voices):
+    with pytest.raises(HTTPException) as missing:
+        await seed("run_missing")
+    assert missing.value.status_code == 404 and voices.profiles == {}
+
+
+@XFAIL
+@pytest.mark.asyncio
+async def test_the_seed_asks_the_projects_access_before_it_reads_the_run(voices, monkeypatch):
+    async def refused(project_id, user):
+        raise HTTPException(status_code=403, detail={"code": "forbidden", "message": "no"})
+
+    monkeypatch.setattr(voice_route, "require_project_and_series_access", refused)
+    with pytest.raises(HTTPException) as caught:
+        await seed(RUN_ID)
+    assert caught.value.status_code == 403 and voices.reads == [] and voices.profiles == {}
+
+
+@XFAIL
+@pytest.mark.asyncio
+async def test_the_voice_gate_passes_once_his_draft_is_approved_or_acknowledged(voices):
+    await seed(RUN_ID)
+    found = await rc3_voices.lookup("p1", [BOY])
+    [blocked] = identity.gate(found, {})
+    assert blocked["status"] == identity.DRAFT and blocked["docId"] and blocked["version"] == 1
+    ack = {f"name:{BOY}": {"version": 1}}
+    assert identity.gate(found, ack) == []
+    await voice_route.approve_profile(voice_route.ProfileRequest(project_id="p1", doc_id=blocked["docId"]), USER)
+    assert identity.gate(await rc3_voices.lookup("p1", [BOY]), {}) == []
+
+
+@pytest.fixture
+def plan_gate(plan_env, monkeypatch):  # noqa: F811
+    from app.services import credits
+
+    monkeypatch.setattr(plan_handler.settings, "rc3_voice_bible_enabled", True)
+    monkeypatch.setattr(plan_handler.settings, "rc3_voice_identity_enabled", True)
+    plan_env.runs.run["storyPack"] = {"entities": [
+        {"entity_id": "P1", "display_name": "꼬마", "facts": "여섯 살 남자아이.", "source_refs": ["SRC1"]}]}
+    plan_env.voices = Store(series=None)
+    monkeypatch.setattr(credits, "get_credits_service", lambda: NoCredits())
+    return plan_env
+
+
+@XFAIL
+@pytest.mark.asyncio
+async def test_the_plan_gate_drafts_a_script_only_speaker_before_it_judges(plan_gate, monkeypatch):
+    wire(monkeypatch, plan_gate.voices, glossary=copy.deepcopy(qa.RUN_1), masters=[])
+    await _process(plan_gate, [generation_reply()])
+    doc = plan_gate.runs.doc
+    assert "VOICE_NOT_APPROVED" in doc["planChecks"] and plan_gate.provider.calls == []
+    [blocked] = doc["voiceGate"]["blocked"]
+    drafted = plan_gate.voices.by_key("name:P1")
+    assert blocked == {"speaker": "P1", "status": identity.DRAFT, "characterKey": "name:P1",
+                       "docId": drafted["docId"], "version": 1, "voiceId": drafted["voice"]["providerVoiceId"]}
+    assert drafted["displayName"] == "꼬마" and drafted["traits"]["vocalAge"] == voice_bible.AGE_WORDS["young_child"]
+
+    plan_gate.runs.run["voiceAcknowledged"] = {"name:P1": {"version": 1}}
+    plan_gate.runs.doc = {"status": "running", "budgetUsd": 20, "aspectRatio": "16:9", "frameAspectRatio": "16:9"}
+    await _process(plan_gate, [generation_reply()])
+    assert "VOICE_NOT_APPROVED" not in plan_gate.runs.doc["planChecks"]
+
+
+@pytest.mark.asyncio
+async def test_the_plan_gate_leaves_a_glossary_speaker_without_a_profile_missing_as_before(plan_gate, monkeypatch):
+    glossary = [{"name": "피원", "type": "CHARACTER", "variants": [{"id": "P1", "gender": "female"}]}]
+    wire(monkeypatch, plan_gate.voices, glossary=glossary, masters=[])
+    await _process(plan_gate, [generation_reply()])
+    [blocked] = plan_gate.runs.doc["voiceGate"]["blocked"]
+    assert blocked["status"] == identity.MISSING and blocked["docId"] is None
+    assert plan_gate.voices.profiles == {}
+
+
+@pytest.mark.asyncio
+async def test_a_drafting_error_at_the_plan_gate_leaves_the_gate_as_it_was(plan_gate, monkeypatch):
+    wire(monkeypatch, plan_gate.voices, glossary=copy.deepcopy(qa.RUN_1), masters=[])
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("firestore down")
+
+    monkeypatch.setattr(plan_gate.voices, "create_voice_profile", broken)
+    await _process(plan_gate, [generation_reply()])
+    [blocked] = plan_gate.runs.doc["voiceGate"]["blocked"]
+    assert blocked["status"] == identity.MISSING and "VOICE_NOT_APPROVED" in plan_gate.runs.doc["planChecks"]
+
+
+def test_the_start_is_unchanged_by_a_run_with_script_only_people(on, monkeypatch):
+    """The first records' start reads no run: what it makes is the glossary's, as before (M1-5's rule)."""
+    sources = project(monkeypatch)
+    done = start()
+    assert done["answer"]["made"] == 4 and not any(r.startswith("run:") for r in sources.reads)
+    assert S.WRITTEN == done["stored"]
