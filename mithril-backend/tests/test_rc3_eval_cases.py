@@ -541,3 +541,210 @@ def test_agreement_rate_per_type_and_verdict():
 def test_agreement_refuses_unpaired_reviews(files, match):
     with pytest.raises(ValueError, match=match):
         rv.agreement(files)
+
+
+# --- split (#1076 H1, S11) -----------------------------------------------------------------------------------------
+
+from datetime import date  # noqa: E402
+
+from scripts.rc3_eval import split as sp  # noqa: E402
+
+# Minimums of 1 per side, so a small fake set can meet them.
+SPLIT_MATRIX = {
+    "min_per_side": 1,
+    "dimensions": {
+        "genre": {"required": ["horror", "fantasy"]},
+        "position": {"required": ["first", "later"]},
+        "split": {"required": ["blank", "line"]},
+        "brief": {"values": {"b1": {}}, "required": ["b1"]},
+    },
+}
+HELD_VALUES = {"genre": "fantasy", "position": "later", "length": None, "split": "line", "brief": "b1"}
+
+
+def _split(series: dict, moves=(), version=1) -> sp.Split:
+    return sp.parse_split({"held_out_version": version, "series": series, "moves": list(moves)})
+
+
+def _train(**kw):
+    return {"side": "train", "since": "2026-12-01", **kw}
+
+
+def _held(*case_ids, **values):
+    return {"side": "held_out", "since": "2027-02-05", "cases": {c: {**HELD_VALUES, **values} for c in case_ids}}
+
+
+def _balanced_repo():
+    """Train cases covering every value once; held-out recorded in the split."""
+    return [_fake("t1", series="t", genre="horror", chapter=1, split="blank"),
+            _fake("t2", series="t", genre="fantasy", chapter=2, split="line")]
+
+
+def _good_split(**extra_series):
+    return _split({"t": _train(), "h": {**_held("h1"), **{}},
+                   "h2s": _held("h2", genre="horror", position="first", split="blank"), **extra_series})
+
+
+def test_good_split_passes():
+    res = sp.check(_good_split(), _balanced_repo(), SPLIT_MATRIX)
+    assert res.ok, res.problems
+
+
+def test_split_yaml_round_trip_keeps_from():
+    s = _split({"t": _train(), "h": _held("h1")},
+               moves=[{"series": "old", "from": "held_out", "to": "train", "reason": "budget spent", "date": "2027-03-01"}])
+    data = s.to_yaml_dict()
+    assert data["moves"][0]["from"] == "held_out" and "cases" not in data["series"]["t"]
+    assert sp.parse_split(yaml.safe_load(yaml.safe_dump(data))) == s
+
+
+@pytest.mark.parametrize("raw, match", [
+    ({"held_out_version": 1, "moves": [{"series": "s", "from": "train", "to": "held_out", "reason": "x",
+                                        "date": "2027-01-01"}]}, "never train -> held_out"),
+    ({"held_out_version": 1, "series": {"t": {**_train(), "cases": {"c": {}}}}}, "only a held-out series"),
+    ({"held_out_version": 1, "series": {"t": {"side": "test", "since": "2026-12-01"}}}, "series.t.side"),
+    ({"held_out_version": 0}, "held_out_version"),
+    ({"held_out_version": 1, "extra": 1}, "extra"),
+])
+def test_split_model_refuses(raw, match):
+    with pytest.raises(ValueError, match=match):
+        sp.parse_split(raw)
+
+
+def test_check_refuses_a_case_under_two_series():
+    split = _good_split(other=_held("h1"))
+    assert any("recorded under two series" in p for p in sp.check(split, _balanced_repo(), SPLIT_MATRIX).problems)
+
+
+def test_check_refuses_a_repo_case_whose_series_disagrees():
+    cases = [*_balanced_repo(), _fake("h1", series="t")]  # same id as a held-out case of series h
+    assert any("held-out under 'h'" in p for p in sp.check(_good_split(), cases, SPLIT_MATRIX).problems)
+
+
+def test_check_refuses_an_unrecorded_case_of_a_held_out_series_and_warns_on_one_not_put():
+    cases = [*_balanced_repo(), _fake("h9", series="h"), _fake("h1", series="h")]
+    res = sp.check(_good_split(), cases, SPLIT_MATRIX)
+    assert any(p.startswith("h9:") and "isn't recorded" in p for p in res.problems)
+    assert res.warnings == ["h1: held-out but still in the repo; run heldout.py put"]
+
+
+def test_check_refuses_unassigned_series():
+    res = sp.check(_good_split(), [*_balanced_repo(), _fake("n1", series="new")], SPLIT_MATRIX)
+    assert "n1: series 'new' is not in split.yaml" in res.problems
+
+
+@pytest.mark.parametrize("reason", [sp.REASON_PHASE_1, sp.REASON_RULES])
+def test_check_refuses_a_fixed_series_on_held_out(reason):
+    fixed = sp.Fixed(train={"h": reason})
+    res = sp.check(_good_split(), _balanced_repo(), SPLIT_MATRIX, fixed=fixed)
+    assert res.problems == [f"series 'h' is held-out, but must be train: {reason}"]
+
+
+def test_check_refuses_a_move_undone_in_the_file():
+    move = {"series": "h", "from": "held_out", "to": "train", "reason": "v1 spent", "date": "2027-03-01"}
+    split = _split({"t": _train(), "h": _held("h1"), "h2s": _held("h2", genre="horror", position="first",
+                                                                  split="blank")}, moves=[move])
+    assert any("moved to train on 2027-03-01" in p for p in sp.check(split, _balanced_repo(), SPLIT_MATRIX).problems)
+
+
+def test_check_against_the_previous_split():
+    move = {"series": "x", "from": "held_out", "to": "train", "reason": "v1 spent", "date": "2027-03-01"}
+    previous = _split({"t": _train(), "h": _held("h1"), "x": _train(), "y": _held("y1"), "z": _train()},
+                      moves=[move])
+    now = _split({"t": _train(), "h": _held("h1"), "x": _train(), "y": _train(),
+                  "h2s": _held("h2", genre="horror", position="first", split="blank")},
+                 moves=[{**move, "reason": "rewritten"}])
+    problems = sp.check(now, _balanced_repo(), SPLIT_MATRIX, previous=previous).problems
+    assert "moves: entries already committed were changed or removed; moves only grow" in problems
+    assert "series 'y' moved held-out -> train without a moves entry" in problems
+    assert "series 'z' was train and has been removed" in problems
+    # x's move is committed and still says train, so x itself is fine.
+    assert not any("'x'" in p for p in problems)
+
+    back = _split({"t": _train(), "h": _held("h1"), "x": _held("x1"), "y": _held("y1"), "z": _held("z1"),
+                   "h2s": _held("h2", genre="horror", position="first", split="blank")}, moves=[move])
+    problems = sp.check(back, _balanced_repo(), SPLIT_MATRIX, previous=previous).problems
+    assert any("'x' moved to train" in p for p in problems)  # the committed move undone
+    assert "series 'z' was train and is held-out now; a series never moves to held-out" in problems
+
+
+def test_check_refuses_a_value_below_the_minimum_per_side():
+    split = _split({"t": _train(), "h": _held("h1")})  # held-out has no horror, first or blank case
+    problems = sp.check(split, _balanced_repo(), SPLIT_MATRIX).problems
+    assert "genre horror: below the minimum 1 on held_out 0" in problems
+    assert "split blank: below the minimum 1 on held_out 0" in problems
+
+
+def test_rule_items_found_by_sidecar_or_tag(tmp_path):
+    def make(name, case_extra=None, sidecar=None):
+        d = tmp_path / name
+        d.mkdir()
+        raw = {"case_id": name, "series": f"s_{name}", "answer_key": {"questions": [{"id": "q", "q": "?", "a": "!"}]}}
+        if case_extra:
+            raw["answer_key"].update(case_extra)
+        (d / "case.yaml").write_text(yaml.safe_dump(raw), encoding="utf-8")
+        if sidecar is not None:
+            (d / sp.CORRECTIONS_SIDECAR).write_text(yaml.safe_dump(sidecar), encoding="utf-8")
+        return d
+
+    assert sp.has_rule_items(make("side", sidecar=[{"key": "R3 c1", "rule": "R3"}]))
+    assert not sp.has_rule_items(make("empty_side", sidecar=[]))
+    assert sp.has_rule_items(make("tag", {"must_not": ["[R3 B12] the script softens the threat"]}))
+    assert not sp.has_rule_items(make("plain", {"must_not": ["the script softens [R3] the threat"]}))
+    make("narin_ep01")
+    fixed = sp.fixed_train([tmp_path])
+    assert fixed.train == {"s_side": sp.REASON_RULES, "s_tag": sp.REASON_RULES, "s_narin_ep01": sp.REASON_PHASE_1}
+    assert fixed.unplaced == []
+
+
+def test_rule_case_without_a_series_is_unplaced(tmp_path):
+    d = tmp_path / "abc_12345678"
+    d.mkdir()
+    (d / "case.yaml").write_text(yaml.safe_dump({"case_id": d.name}), encoding="utf-8")
+    (d / sp.CORRECTIONS_SIDECAR).write_text(yaml.safe_dump([{"key": "R1 c"}]), encoding="utf-8")
+    fixed = sp.fixed_train([tmp_path])
+    assert fixed.train == {} and fixed.unplaced[0].startswith("abc_12345678: #1072 rule items")
+
+
+def _fake_set():
+    """12 series of 2 cases; each value appears in at least 4 series, so a third held-out can meet min 1 per side."""
+    cases = []
+    for i in range(12):
+        genre = ("horror", "fantasy")[i % 2]
+        split = ("blank", "line")[(i // 2) % 2]
+        for ep in (1, 2):
+            cases.append(_fake(f"s{i}_ep{ep}", series=f"s{i}", genre=genre, chapter=ep if i % 3 else 1, split=split))
+    return cases
+
+
+def test_proposal_meets_the_minimums_seeded_and_keeps_fixed_series_on_train():
+    cases = _fake_set()
+    fixed = {"s0": sp.REASON_PHASE_1, "s1": sp.REASON_RULES}
+    p = sp.propose(cases, SPLIT_MATRIX, seed=7, fixed=fixed, today=date(2027, 2, 1))
+    assert p.shortfall == 0
+    assert p.target_cases == 8 and p.held_out_cases == 8
+    assert p.split.side("s0") == "train" and p.split.series["s0"].reason == sp.REASON_PHASE_1
+    assert p.split.side("s1") == "train"
+    held = [n for n, e in p.split.series.items() if e.side == "held_out"]
+    assert held and all(p.split.series[n].cases for n in held)
+    # The proposal passes check, and the same seed gives the same proposal.
+    res = sp.check(p.split, cases, SPLIT_MATRIX, fixed=sp.Fixed(train=fixed))
+    assert res.problems == []
+    assert sp.propose(cases, SPLIT_MATRIX, seed=7, fixed=fixed, today=date(2027, 2, 1)).split == p.split
+    assert "proposal, seed 7" in sp.render_proposal(p, cases, SPLIT_MATRIX)
+    assert sp.parse_split(yaml.safe_load(sp.proposal_text(p))) == p.split
+
+
+def test_proposal_keeps_the_existing_split():
+    cases = _fake_set()
+    existing = _split({"s2": _train(reason="placed"), "gone": _held("g1")},
+                      moves=[{"series": "s2", "from": "held_out", "to": "train", "reason": "r", "date": "2027-01-01"}],
+                      version=2)
+    p = sp.propose(cases, SPLIT_MATRIX, seed=1, existing=existing)
+    assert p.split.series["s2"].reason == "placed" and p.split.side("gone") == "held_out"
+    assert p.split.held_out_version == 2 and p.split.moves == existing.moves
+
+
+def test_proposal_refuses_cases_without_a_series():
+    with pytest.raises(ValueError, match="without a series can't be split: a"):
+        sp.propose([_fake("a", series=None)], SPLIT_MATRIX, seed=1)
