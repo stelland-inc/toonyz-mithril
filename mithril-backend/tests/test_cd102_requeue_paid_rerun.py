@@ -672,7 +672,7 @@ CASES = [
     *[("panel_colorizer", *step) for step in IMAGE_STEPS],
     *[("storyboard_editor", *step) for step in IMAGE_STEPS],
     *[("prop", *step) for step in IMAGE_STEPS],
-    ("video", "submitted status", "update_job_status:submitted", 1, "fail"),
+    ("video", "submitted status", "update_job_status:submitted", 1, "skip"),
     ("video", "cancel read after the submit", "cancel_read:None", 1, "read"),
     ("video", "cancel read in the poll", "cancel_read:None", 2, "read"),
     ("video", "polling status", "update_job_status:polling", 1, "skip"),
@@ -681,7 +681,7 @@ CASES = [
     ("video", "download", "download_video:None", 1, "fail"),
     ("video", "upload", "upload_video:None", 1, "fail"),
     ("video", "filename (a bug)", "bug:None", 1, "fail", _bug("generate_video_filename")),
-    ("video_inpaint", "submitted status", "update_job_status:submitted", 1, "fail"),
+    ("video_inpaint", "submitted status", "update_job_status:submitted", 1, "skip"),
     ("video_inpaint", "cancel read after the submit", "cancel_read:None", 1, "read"),
     ("video_inpaint", "cancel read in the poll", "cancel_read:None", 2, "read"),
     ("video_inpaint", "polling status", "update_job_status:polling", 1, "skip"),
@@ -1232,8 +1232,6 @@ RETRY_LINES = {
     "panel_colorizer/upload": "uploading the colorized panel failed (try 1/3",
     "storyboard_editor/upload": "uploading the storyboard image failed (try 1/3",
     "prop/upload": "uploading the design sheet failed (try 1/3",
-    "video/submitted status": "writing the submitted status failed (try 1/3",
-    "video_inpaint/submitted status": "writing the submitted status failed (try 1/3",
     "panel_splitter/page address": "writing the page address failed (try 1/3",
     "video/download": "fetching the finished video failed (try 1/3",
     "video/upload": "uploading the video failed (try 1/3",
@@ -1461,7 +1459,7 @@ async def test_a_resume_requeue_that_never_lands_fails_with_the_saved_chunks(mon
         assert w.tries("update_job:pending") == 3
         w.kiq.assert_not_awaited()
     else:
-        assert w.kiq.await_count == 3
+        assert w.kiq.await_count == 1  # queued once, never twice (spot-check FP-Low-1)
 
 
 @pytest.mark.asyncio
@@ -1651,18 +1649,7 @@ async def test_a_page_address_that_never_lands_fails_the_split(monkeypatch, make
     assert w.job_doc["error_retryable"] is False and w.job_doc["saved_output"]["provider"] == "gemini"
 
 
-# CD102R-Low-2: the SUBMITTED write carries the provider's job id: bounded retry, then the job fails with it.
-@pytest.mark.asyncio
-@pytest.mark.parametrize("name,provider_job_id", [("video", "pj1"), ("video_inpaint", "operations/op1")])
-async def test_a_submitted_status_that_never_lands_fails_with_the_provider_job(monkeypatch, make_world, name,
-                                                                                provider_job_id):
-    w = make_world()
-    w.plan["update_job_status:submitted"] = (1, -1)
-    result = await _run(monkeypatch, w, name)
-    assert result["status"] == "failed" and w.provider == 1 and w.tries("update_job_status:submitted") == 3
-    w.kiq.assert_not_awaited()
-    assert w.job_doc["saved_output"]["provider_job_id"] == provider_job_id
-    assert not [c for c in w.calls if c[0] == "check_status" or c[0] == "poll_inpaint_job"]
+# CD102R-Low-2 was reverted by the spot-check (FP-Medium-2): see test_a_store_blip_after_the_submit_no_longer_fails_the_clip.
 
 
 # CD102R-Low-3: reframe checks that the cleanup answer is an image before it counts as the paid output.
@@ -1686,8 +1673,9 @@ async def test_a_long_glossary_is_capped_in_the_saved_output_and_the_log(monkeyp
     caplog.set_level(logging.INFO)
     await drive_glossary(monkeypatch, w, entities=entities)
     saved = w.job_doc["saved_output"]
-    assert len(saved["glossary"]) == guard.SAVED_LIST_CAP == 50 and saved["glossary_count"] == 120
-    assert "C_P49" in caplog.text and "C_P50" not in caplog.text
+    assert len(saved["glossary"]) == guard.SAVED_LIST_CAP == 50 and saved["glossary_count"] == 120  # the field
+    assert "C_P119" in caplog.text  # the S1_SAVED_OUTPUT line is whole (spot-check FP-Medium-1)
+    assert w.s3[saved["glossary_key"]] == entities  # and so is the S3 copy
     assert "glossary: 50 item(s); glossary_count: 120" in w.job_doc["error_detail"]
 
 
@@ -1735,12 +1723,17 @@ async def test_fail_after_paid_caps_the_saved_output_itself(sleeps):
 @pytest.mark.asyncio
 async def test_a_requeue_without_a_paid_output_is_one_call_and_raises_as_before(sleeps):
     seen: list = []
+    queued: list = []
     with pytest.raises(Down):
         await guard.requeue_or_fail(_Store(), JOB, VideoJobError.internal("x"), JobStateMachine("j"),
-                                    _failing(5, seen))
-    assert seen == [1] and sleeps == []
+                                    _failing(5, seen), _failing(0, queued))
+    assert seen == [1] and queued == [] and sleeps == []
+    with pytest.raises(Down):
+        await guard.requeue_or_fail(_Store(), JOB, VideoJobError.internal("x"), JobStateMachine("j"),
+                                    _failing(0, []), _failing(5, queued))
+    assert queued == [1]
     assert await guard.requeue_or_fail(_Store(), JOB, VideoJobError.internal("x"), JobStateMachine("j"),
-                                       _failing(0, [])) is None
+                                       _failing(0, []), _failing(0, [])) is None
 
 
 @pytest.mark.asyncio
@@ -1748,7 +1741,7 @@ async def test_a_requeue_that_never_lands_names_itself_and_writes_no_record(slee
     seen: list = []
     caplog.set_level(logging.INFO)
     result = await guard.requeue_or_fail(_Store(), JOB, VideoJobError.internal("x"), _paid_machine(),
-                                         _failing(5, seen))
+                                         _failing(5, seen), _failing(0, []))
     assert result["status"] == "failed" and seen == [1, 1, 1]
     assert "[j] writing the requeue failed (try 1/3" in caplog.text
     record = next(r for r in caplog.records if "the requeue could not be written" in r.getMessage())
@@ -1827,10 +1820,6 @@ async def test_an_inline_resume_names_its_project_write(monkeypatch, make_world,
 
 
 # --- CD-102 spot-check of the fix pass (03-review.md "Spot-check of the fix pass") ---------------------------------
-# Strict xfail on d99e0293d (cd102-2026-12-07/logs/05-xfail-first-spot-fix.log); removed by the fixes.
-SPOT = pytest.mark.xfail(strict=True, raises=(AssertionError, AttributeError, KeyError, TypeError, Down),
-                         reason="CD-102 spot-check: not built on d99e0293d (logs/05-xfail-first-spot-fix.log)")
-
 LONG_GLOSSARY = [{"name": f"인물{i}", "type": "CHARACTER", "role": "extra",
                   "variants": [{"id": f"C_P{i}", "description": "d"}]} for i in range(120)]
 GLOSSARY_COPY = "mithril/p1/id-converter/job1/glossary.json"
@@ -1838,7 +1827,6 @@ GLOSSARY_COPY = "mithril/p1/id-converter/job1/glossary.json"
 
 # CD102R-FP-Medium-1: the cap never loses a paid result: the field stays capped, the S1_SAVED_OUTPUT line carries the
 # whole output, and the glossary is also copied whole to S3 (its address in the saved output).
-@SPOT
 @pytest.mark.asyncio
 async def test_a_glossary_that_cannot_be_saved_is_copied_whole_to_s3_and_the_log(monkeypatch, make_world, caplog):
     case = ("id_converter_glossary", "glossary save", "update_glossary:None", 1)
@@ -1853,7 +1841,6 @@ async def test_a_glossary_that_cannot_be_saved_is_copied_whole_to_s3_and_the_log
     assert json.loads(line.split(" output=", 1)[1])["glossary"] == LONG_GLOSSARY
 
 
-@SPOT
 @pytest.mark.asyncio
 async def test_a_glossary_copy_that_cannot_be_saved_leaves_the_whole_glossary_in_the_log(monkeypatch, make_world,
                                                                                           caplog):
@@ -1869,7 +1856,6 @@ async def test_a_glossary_copy_that_cannot_be_saved_leaves_the_whole_glossary_in
     assert "[job1] the glossary's copy could not be saved either; it is in the S1_SAVED_OUTPUT line" in caplog.text
 
 
-@SPOT
 @pytest.mark.asyncio
 async def test_cd101_clips_written_is_complete_in_the_log(sleeps, caplog):
     clips = [f"1-{i}" for i in range(60)]
@@ -1883,7 +1869,6 @@ async def test_cd101_clips_written_is_complete_in_the_log(sleeps, caplog):
 
 # CD102R-FP-Medium-2: a store blip right after the submit leaves the SUBMITTED write out (the clip still completes);
 # the provider's job id then goes with the POLLING (and UPLOADING) write.
-@SPOT
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name,provider_job_id", [("video", "pj1"), ("video_inpaint", "operations/op1")])
 async def test_a_store_blip_after_the_submit_no_longer_fails_the_clip(monkeypatch, make_world, name, provider_job_id):
@@ -1899,7 +1884,6 @@ async def test_a_store_blip_after_the_submit_no_longer_fails_the_clip(monkeypatc
 
 # CD102R-FP-Low-1: only the PENDING write is retried; the resume is queued once, and a queue that fails fails the job
 # with its saved chunks (never two resumes).
-@SPOT
 @pytest.mark.asyncio
 async def test_a_resume_is_queued_once_and_a_failed_queue_fails_with_the_saved_chunks(monkeypatch, make_world):
     key, start = SECOND_CHUNK_SAVE["sequential"]
@@ -1911,7 +1895,6 @@ async def test_a_resume_is_queued_once_and_a_failed_queue_fails_with_the_saved_c
     assert w.job_doc["saved_output"] == {"provider": "gemini", "unsaved_chunk": 1, "saved_chunks": 1}
 
 
-@SPOT
 @pytest.mark.asyncio
 async def test_requeue_or_fail_retries_the_pending_write_only(sleeps, caplog):
     writes: list = []

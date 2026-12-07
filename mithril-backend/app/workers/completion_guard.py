@@ -69,9 +69,10 @@ WRITE_RETRY_DELAYS: tuple[float, ...] = (0.5, 1.5)
 _sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep
 
 JOB_STATUS = "the job's completed status"
-# CD-102 fix pass (CDR Low-4): what a failed job keeps of its paid output (its saved_output and the S1_SAVED_OUTPUT
-# line). Addresses, ids and counts are kept whole; a list keeps its first SAVED_LIST_CAP items and its count; an output
-# still over SAVED_CHARS_CAP characters keeps only its scalars and the count of each list, far under Firestore's 1 MiB.
+# CD-102 fix pass (CDR Low-4): what a failed job's saved_output field keeps of its paid output. Addresses, ids and
+# counts are kept whole; a list keeps its first SAVED_LIST_CAP items and its count; an output still over
+# SAVED_CHARS_CAP characters keeps only its scalars and the count of each list, far under Firestore's 1 MiB. The
+# S1_SAVED_OUTPUT log line always carries the whole output: it is the recovery copy (spot-check FP-Medium-1).
 SAVED_LIST_CAP = 50
 SAVED_CHARS_CAP = 100_000
 SAVED_OUTPUT_MARKER = "S1_SAVED_OUTPUT"
@@ -180,6 +181,8 @@ async def upload_with_retry(upload: Write, *, job_id: str, what: str) -> Any:
 
 # CD-102: the paid output of a run, per state machine (one per run; gone with it).
 _paid: WeakKeyDictionary[JobStateMachine, dict[str, Any]] = WeakKeyDictionary()
+# CD-102 spot-check (FP-Medium-2): the writes skippable_write left out in a run, by their ``what``.
+_left_out: WeakKeyDictionary[JobStateMachine, set[str]] = WeakKeyDictionary()
 
 
 def mark_paid_output(state_machine: JobStateMachine, **output: Any) -> None:
@@ -235,6 +238,16 @@ async def skippable_write(state_machine: JobStateMachine, write: Write, *, job_i
     except Exception:
         logger.warning("[%s] %s could not be written after the paid output; left out, going on", job_id, what,
                        exc_info=True)
+        _left_out.setdefault(state_machine, set()).add(what)
+
+
+def resend_if_left_out(state_machine: JobStateMachine, what: str, *keys: str) -> dict[str, Any]:
+    """CD-102 spot-check (FP-Medium-2): the paid output's ``keys`` (a provider's job id), to be written again with a
+    later status write while the write ``what`` that carried them was left out; ``{}`` otherwise."""
+    if what not in _left_out.get(state_machine, ()):
+        return {}
+    paid = _paid.get(state_machine, {})
+    return {key: paid[key] for key in keys if key in paid}
 
 
 async def cancel_check(
@@ -340,22 +353,29 @@ async def settle_error(
 
 
 async def requeue_or_fail(
-    job_queue_service: Any, job: Any, error: VideoJobError, state_machine: JobStateMachine, requeue: Write,
+    job_queue_service: Any, job: Any, error: VideoJobError, state_machine: JobStateMachine, write: Write,
+    queue: Write,
 ) -> dict | None:
-    """CD-102 fix pass (CDR Medium-2): ``_handle_error``'s requeue (PENDING write, then the queued retry).
+    """CD-102 fix pass (CDR Medium-2): ``_handle_error``'s requeue: ``write`` (PENDING), then ``queue`` (the retry).
 
-    Without a paid output: one call, its failure raised, as before. With one (a resumable failure, R-2): the bounded
-    retry; if the requeue never lands, the job fails with its saved output (``_fail_with_paid_output``), never raises.
-    ``None`` when the requeue landed.
+    Without a paid output: each called once, a failure raised, as before. With one (a resumable failure, R-2): the
+    PENDING write gets the bounded retry, the retry is queued once (spot-check FP-Low-1: never two resumes); if either
+    never lands, the job fails with its saved output (``_fail_with_paid_output``), never raises. ``None`` when queued.
     """
     paid = _paid.get(state_machine)
     if paid is None:
-        await requeue()
+        await write()
+        await queue()
         return None
     try:
-        await write_with_retry(requeue, job_id=job.id, what="the requeue")
+        await write_with_retry(write, job_id=job.id, what="the requeue")
     except Exception:
         logger.exception("[%s] the requeue could not be written; the job fails with its saved output", job.id)
+        return await _fail_with_paid_output(job_queue_service, job, error, state_machine, paid, None, None)
+    try:
+        await queue()
+    except Exception:
+        logger.exception("[%s] the resume could not be queued; the job fails with its saved output", job.id)
         return await _fail_with_paid_output(job_queue_service, job, error, state_machine, paid, None, None)
     return None
 
@@ -432,10 +452,9 @@ async def _fail_with_paid_output(
     the record's failed form with the saved address (as S-1's). A verdict that is never retried (``style_drift``,
     ...) keeps its own words."""
     message = PAID_MESSAGE if error.retryable else error.message
-    output = _capped(output)
     result = await fail_after_paid(job_queue_service, job.id, error, output=output, state_machine=state_machine,
                                    message=message)
-    code, detail = result["error_code"], _paid_detail(error, output)
+    code, detail = result["error_code"], _paid_detail(error, _capped(output))
     retry_state = RetryState(max_retries=job.max_retries, retry_count=job.retry_count)
     retry_state.record_failure(code, detail)
     moved = await _try_write(
@@ -477,14 +496,13 @@ async def fail_after_paid(
     else:
         code = (error if isinstance(error, VideoJobError) else classify_exception(error)).code.value
         message = message or PAID_MESSAGE
-        output = _capped(output) if output else output
-        detail = _paid_detail(error, output)
+        detail = _paid_detail(error, _capped(output or {}))
     if output:
-        _log_saved_output(job_id, output)
+        _log_saved_output(job_id, output)  # whole: the recovery copy (spot-check FP-Medium-1)
     logger.error("[%s] failed after the paid call, not retried: %s - %s", job_id, code, detail)
     if state_machine is not None and state_machine.can_transition_to(JobStatus.FAILED):
         state_machine.transition_to(JobStatus.FAILED)
-    saved = {"saved_output": output} if output else {}
+    saved = {"saved_output": _capped(output)} if output else {}
     landed = await _try_write(
         lambda: job_queue_service.update_job_status(
             job_id, JobStatus.FAILED, error_code=code, error_message=message, error_detail=detail,

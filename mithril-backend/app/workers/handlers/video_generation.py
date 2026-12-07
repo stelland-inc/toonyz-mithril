@@ -23,11 +23,11 @@ from app.workers.completion_guard import (
     fetch_with_retry,
     mark_paid_output,
     provider_failure,
+    resend_if_left_out,
     settle_error,
     skippable_write,
     upload_with_retry,
     write_record,
-    write_with_retry,
 )
 from app.models.job import CharacterRefFormat, JobDocument, JobStatus
 from app.models.provider import VideoSubmitRequest
@@ -40,6 +40,7 @@ from app.workers.handlers import trailer_lipsync
 from app.workers.handlers.lipsync_dialogue import RenderOutcome, run_lipsync
 
 logger = logging.getLogger(__name__)
+SUBMITTED = "the submitted status"  # CD-102: the skippable write that carries the provider's job id
 settings = get_settings()
 
 
@@ -465,9 +466,9 @@ async def _stage_submit(
 
     # Update state
     state_machine.transition_to(JobStatus.SUBMITTED)
-    # CD-102 fix pass (CDR Low-2): this write carries the paid render's id: the bounded retry, and if it never lands the
-    # job fails with the id in its saved output (never left out).
-    await write_with_retry(lambda: job_queue_service.update_job_status(
+    # CD-102: a write that never lands is left out (the render goes on); spot-check FP-Medium-2: the render's id then
+    # goes with the POLLING and UPLOADING writes (resend_if_left_out), and is in the saved output of any failure.
+    await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
         job.id,
         JobStatus.SUBMITTED,
         provider_job_id=result.job_id,
@@ -475,7 +476,7 @@ async def _stage_submit(
         # the audio-embed mux. Always False here: it turns True only at completion,
         # when the lip-sync check passed (#1009 R2).
         revoice_applied=False,
-    ), job_id=job.id, what="the submitted status")
+    ), job_id=job.id, what=SUBMITTED)
 
     logger.info(f"[{job.id}] Submitted to provider, job_id: {result.job_id}")
     return {
@@ -499,8 +500,9 @@ async def _stage_poll(
     logger.info(f"[{job_id}] Stage 2: Polling for completion")
 
     state_machine.transition_to(JobStatus.POLLING)
-    await skippable_write(state_machine, lambda: job_queue_service.update_job_status(job_id, JobStatus.POLLING),
-                          job_id=job_id, what="the polling status")
+    await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
+        job_id, JobStatus.POLLING, **resend_if_left_out(state_machine, SUBMITTED, "provider_job_id")),
+        job_id=job_id, what="the polling status")
 
     constraints = provider.get_constraints()
     poll_interval = constraints.polling.interval_ms / 1000  # Convert to seconds
@@ -573,7 +575,8 @@ async def _stage_upload(
 
     state_machine.transition_to(JobStatus.UPLOADING)
     await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
-        job.id, JobStatus.UPLOADING, progress=0.8), job_id=job.id, what="the uploading status")
+        job.id, JobStatus.UPLOADING, progress=0.8, **resend_if_left_out(state_machine, SUBMITTED, "provider_job_id")),
+        job_id=job.id, what="the uploading status")
 
     # Download video from provider (CD-102: the finished, paid render is fetched again, never made again)
     try:
@@ -714,7 +717,9 @@ async def _stage_lipsync(
 
         state_machine.transition_to(JobStatus.UPLOADING)
         await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
-            job.id, JobStatus.UPLOADING, progress=0.8), job_id=job.id, what="the uploading status")
+            job.id, JobStatus.UPLOADING, progress=0.8,
+            **resend_if_left_out(state_machine, SUBMITTED, "provider_job_id")),
+            job_id=job.id, what="the uploading status")
 
         if not result.raw_video_path:
             raise VideoJobError.provider_error(f"Lip-sync produced no clip ({result.reason})")

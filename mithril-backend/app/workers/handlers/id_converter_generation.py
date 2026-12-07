@@ -454,16 +454,34 @@ async def process_glossary_analysis(
         # project (Pipeline A, or a project whose type cannot be read) keeps the old order: save, then repair.
         rc3_project = await _is_rc3_project(job.project_id)
 
+        async def _copy_glossary_to_s3() -> None:
+            # CD-102 spot-check (FP-Medium-1): the glossary is the paid result and its save never landed: a whole copy
+            # next to the job's other outputs, its address in the saved output. If that fails too, the whole glossary
+            # is still in the S1_SAVED_OUTPUT line.
+            key = get_id_converter_converted_key(job.project_id, job_id).rsplit("/", 1)[0] + "/glossary.json"
+            try:
+                await upload_with_retry(lambda: upload_json_object(key, entities, bucket=settings.pictures_bucket),
+                                        job_id=job_id, what="the glossary's copy")
+            except Exception:
+                logger.exception("[%s] the glossary's copy could not be saved either; it is in the S1_SAVED_OUTPUT line",
+                                 job_id)
+                return
+            mark_paid_output(state_machine, glossary_key=key)
+
         async def _save_glossary() -> None:
             # Save to project's idConverter document
             logger.debug(f"[ID-CONV-GLOSSARY] {job_id} - Updating idConverter document in project")
-            await write_with_retry(lambda: id_converter_service.update_glossary(  # CD-102: it is the paid result
-                project_id=job.project_id,
-                glossary=entities,
-                current_step="analysis",
-                glossary_job_id=job_id,
-                series_id=series_id,  # P0C-SW-2: the checked series (None when refused); its location aliases
-            ), job_id=job_id, what="the glossary")
+            try:
+                await write_with_retry(lambda: id_converter_service.update_glossary(  # CD-102: it is the paid result
+                    project_id=job.project_id,
+                    glossary=entities,
+                    current_step="analysis",
+                    glossary_job_id=job_id,
+                    series_id=series_id,  # P0C-SW-2: the checked series (None when refused); its location aliases
+                ), job_id=job_id, what="the glossary")
+            except Exception:
+                await _copy_glossary_to_s3()
+                raise
             logger.info(f"[ID-CONV-GLOSSARY] {job_id} - ✓ idConverter document updated")
 
         if not rc3_project:
@@ -1798,7 +1816,7 @@ async def _handle_batch_error(
         # Update job for retry - keep completed_chunks so we can resume
         state_machine.transition_to(JobStatus.FAILED)
 
-        async def requeue() -> None:
+        async def write_pending() -> None:
             await job_queue_service.update_job(
                 job.id,
                 status=JobStatus.PENDING.value,
@@ -1807,12 +1825,14 @@ async def _handle_batch_error(
                 error_message=error.message,
                 error_retryable=True,
             )
-            # Queue retry task with delay and API key
+
+        async def queue() -> None:  # Queue retry task with delay and API key
             await retry_failed_id_converter_job.kiq(job.id, delay, custom_api_key)
 
-        # CD-102 fix pass (CDR Medium-2): a resume after a chunk save that never landed (R-2) gets the bounded retry
-        # and, if it never lands, fails the job with its saved chunks; any other requeue is one call, as before.
-        failed = await requeue_or_fail(job_queue_service, job, error, state_machine, requeue)
+        # CD-102 fix pass (CDR Medium-2, spot-check FP-Low-1): a resume after a chunk save that never landed (R-2):
+        # the PENDING write gets the bounded retry, the resume is queued once; if either never lands, the job fails
+        # with its saved chunks. Any other requeue is one call each, as before.
+        failed = await requeue_or_fail(job_queue_service, job, error, state_machine, write_pending, queue)
         if failed is not None:
             return failed
 

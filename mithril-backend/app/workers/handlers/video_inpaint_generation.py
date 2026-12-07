@@ -17,10 +17,10 @@ from app.workers.completion_guard import (
     fetch_with_retry,
     mark_paid_output,
     provider_failure,
+    resend_if_left_out,
     settle_error,
     skippable_write,
     upload_with_retry,
-    write_with_retry,
 )
 from app.models.job import JobDocument, JobStatus
 from app.providers import vertex_inpaint
@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 PROVIDER_ID = "vertex_inpaint"
+SUBMITTED = "the submitted status"  # CD-102: the skippable write that carries the provider's operation
 
 
 class CancellationRequested(Exception):
@@ -190,13 +191,13 @@ async def _stage_submit(
     mark_paid_output(state_machine, provider=PROVIDER_ID, provider_job_id=operation_name)
 
     state_machine.transition_to(JobStatus.SUBMITTED)
-    # CD-102 fix pass (CDR Low-2): this write carries the paid render's operation: the bounded retry, and if it never
-    # lands the job fails with it in its saved output (never left out).
-    await write_with_retry(lambda: job_queue_service.update_job_status(
+    # CD-102: a write that never lands is left out (the render goes on); spot-check FP-Medium-2: the operation then
+    # goes with the POLLING and UPLOADING writes (resend_if_left_out), and is in the saved output of any failure.
+    await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
         job.id,
         JobStatus.SUBMITTED,
         provider_job_id=operation_name,
-    ), job_id=job.id, what="the submitted status")
+    ), job_id=job.id, what=SUBMITTED)
 
     logger.info(f"[{job.id}] Stage 1 complete. Operation: {operation_name}")
     return operation_name
@@ -211,8 +212,9 @@ async def _stage_poll(
     job_queue_service = get_job_queue_service()
 
     state_machine.transition_to(JobStatus.POLLING)
-    await skippable_write(state_machine, lambda: job_queue_service.update_job_status(job_id, JobStatus.POLLING),
-                          job_id=job_id, what="the polling status")
+    await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
+        job_id, JobStatus.POLLING, **resend_if_left_out(state_machine, SUBMITTED, "provider_job_id")),
+        job_id=job_id, what="the polling status")
 
     for attempt in range(vertex_inpaint.POLL_MAX_ATTEMPTS):
         if attempt > 0 and attempt % 5 == 0:
@@ -268,7 +270,8 @@ async def _stage_upload(
 
     state_machine.transition_to(JobStatus.UPLOADING)
     await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
-        job.id, JobStatus.UPLOADING, progress=0.8), job_id=job.id, what="the uploading status")
+        job.id, JobStatus.UPLOADING, progress=0.8, **resend_if_left_out(state_machine, SUBMITTED, "provider_job_id")),
+        job_id=job.id, what="the uploading status")
 
     try:  # CD-102: the finished, paid render is fetched again, never made again
         video_bytes = await fetch_with_retry(lambda: vertex_inpaint.download_video_from_gcs(
