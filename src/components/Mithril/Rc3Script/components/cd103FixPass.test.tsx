@@ -119,8 +119,8 @@ describe('Low-7 at the voice gate', () => {
     );
 
   it('a blocked draft is named by its name, or as an unnamed person, never by its script ID', () => {
-    show(gate('꿈속 남자아이'));
-    expect(screen.getByText(interpolate(t('rc3_voice_gate_draft'), { speaker: '꿈속 남자아이', version: 1 }))).toBeTruthy();
+    show(gate('Dream boy'));
+    expect(screen.getByText(interpolate(t('rc3_voice_gate_draft'), { speaker: 'Dream boy', version: 1 }))).toBeTruthy();
     cleanup();
     show(gate(''));
     expect(screen.getByText(interpolate(t('rc3_voice_gate_draft'), { speaker: t('rc3_s3rec_unnamed'), version: 1 }))).toBeTruthy();
