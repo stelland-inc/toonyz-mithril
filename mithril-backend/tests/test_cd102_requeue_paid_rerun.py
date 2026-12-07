@@ -446,8 +446,14 @@ async def drive_glossary(mp, w, entities=None):
         w.call_provider("analyze_glossary")
         return (_glossary_entities() if entities is None else entities), MagicMock()
 
+    async def upload_json(key, value, bucket=None):
+        w.hit("upload_json_object:None", "upload_json_object", [key], {})
+        w.s3[key] = value
+
     mp.setattr(h, "_analyze_glossary_with_gemini", analyze)
     mp.setattr(h, "get_id_converter_service", lambda: FakeRecords(w))
+    mp.setattr(h, "upload_json_object", upload_json)
+    mp.setattr(h.settings, "pictures_bucket", "pics", raising=False)
     mp.setattr(h, "build_id_converter_qa_report", lambda *a, **k: {"items": [], "overall_pass": True})
     return await h.process_glossary_analysis("job1")
 
@@ -1817,3 +1823,109 @@ async def test_an_inline_resume_names_its_project_write(monkeypatch, make_world,
     await _batch(monkeypatch, resumed, inline=True, job_fields={
         "completed_chunks": 2, "retry_count": 1, "chunks_data": first.job_doc["chunks_data"]})
     assert "[job1] writing the project's chunks failed (try 1/3" in caplog.text
+
+
+
+# --- CD-102 spot-check of the fix pass (03-review.md "Spot-check of the fix pass") ---------------------------------
+# Strict xfail on d99e0293d (cd102-2026-12-07/logs/05-xfail-first-spot-fix.log); removed by the fixes.
+SPOT = pytest.mark.xfail(strict=True, raises=(AssertionError, AttributeError, KeyError, TypeError, Down),
+                         reason="CD-102 spot-check: not built on d99e0293d (logs/05-xfail-first-spot-fix.log)")
+
+LONG_GLOSSARY = [{"name": f"인물{i}", "type": "CHARACTER", "role": "extra",
+                  "variants": [{"id": f"C_P{i}", "description": "d"}]} for i in range(120)]
+GLOSSARY_COPY = "mithril/p1/id-converter/job1/glossary.json"
+
+
+# CD102R-FP-Medium-1: the cap never loses a paid result: the field stays capped, the S1_SAVED_OUTPUT line carries the
+# whole output, and the glossary is also copied whole to S3 (its address in the saved output).
+@SPOT
+@pytest.mark.asyncio
+async def test_a_glossary_that_cannot_be_saved_is_copied_whole_to_s3_and_the_log(monkeypatch, make_world, caplog):
+    case = ("id_converter_glossary", "glossary save", "update_glossary:None", 1)
+    w = make_world()
+    w.plan["update_glossary:None"] = (await _probe_start(monkeypatch, make_world, case), -1)
+    caplog.set_level(logging.INFO)
+    await drive_glossary(monkeypatch, w, entities=LONG_GLOSSARY)
+    saved = w.job_doc["saved_output"]
+    assert saved["glossary_key"] == GLOSSARY_COPY and w.s3[GLOSSARY_COPY] == LONG_GLOSSARY
+    assert len(saved["glossary"]) == 50 and saved["glossary_count"] == 120  # the field stays capped
+    line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("S1_SAVED_OUTPUT job=job1"))
+    assert json.loads(line.split(" output=", 1)[1])["glossary"] == LONG_GLOSSARY
+
+
+@SPOT
+@pytest.mark.asyncio
+async def test_a_glossary_copy_that_cannot_be_saved_leaves_the_whole_glossary_in_the_log(monkeypatch, make_world,
+                                                                                          caplog):
+    case = ("id_converter_glossary", "glossary save", "update_glossary:None", 1)
+    w = make_world()
+    w.plan["update_glossary:None"] = (await _probe_start(monkeypatch, make_world, case), -1)
+    w.plan["upload_json_object:None"] = (1, -1)
+    caplog.set_level(logging.INFO)
+    await drive_glossary(monkeypatch, w, entities=LONG_GLOSSARY)
+    assert "glossary_key" not in w.job_doc["saved_output"] and w.tries("upload_json_object:None") == 3
+    line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("S1_SAVED_OUTPUT job=job1"))
+    assert json.loads(line.split(" output=", 1)[1])["glossary"] == LONG_GLOSSARY
+    assert "[job1] the glossary's copy could not be saved either; it is in the S1_SAVED_OUTPUT line" in caplog.text
+
+
+@SPOT
+@pytest.mark.asyncio
+async def test_cd101_clips_written_is_complete_in_the_log(sleeps, caplog):
+    clips = [f"1-{i}" for i in range(60)]
+    store = _Store()
+    caplog.set_level(logging.INFO)
+    await guard.fail_after_paid(store, "j", VideoJobError.internal("x"), output={"clips_written": clips})
+    line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("S1_SAVED_OUTPUT job=j "))
+    assert json.loads(line.split(" output=", 1)[1]) == {"clips_written": clips}
+    assert store.calls[0][2]["saved_output"] == {"clips_written": clips[:50], "clips_written_count": 60}
+
+
+# CD102R-FP-Medium-2: a store blip right after the submit leaves the SUBMITTED write out (the clip still completes);
+# the provider's job id then goes with the POLLING (and UPLOADING) write.
+@SPOT
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name,provider_job_id", [("video", "pj1"), ("video_inpaint", "operations/op1")])
+async def test_a_store_blip_after_the_submit_no_longer_fails_the_clip(monkeypatch, make_world, name, provider_job_id):
+    w = make_world()
+    w.plan["update_job_status:submitted"] = (1, -1)
+    result = await _run(monkeypatch, w, name)
+    assert result["status"] == "completed" and w.provider == 1 and w.tries("update_job_status:submitted") == 3
+    w.kiq.assert_not_awaited()
+    for status in ("polling", "uploading"):
+        write = next(c for c in w.calls if c[0] == "update_job_status" and c[1][1] == status)
+        assert write[2]["provider_job_id"] == provider_job_id
+
+
+# CD102R-FP-Low-1: only the PENDING write is retried; the resume is queued once, and a queue that fails fails the job
+# with its saved chunks (never two resumes).
+@SPOT
+@pytest.mark.asyncio
+async def test_a_resume_is_queued_once_and_a_failed_queue_fails_with_the_saved_chunks(monkeypatch, make_world):
+    key, start = SECOND_CHUNK_SAVE["sequential"]
+    w = make_world()
+    w.plan[key] = (start, -1)
+    w.kiq.side_effect = Down("the queue is unavailable")
+    result = await _batch(monkeypatch, w)
+    assert result["status"] == "failed" and w.kiq.await_count == 1 and w.tries("update_job:pending") == 1
+    assert w.job_doc["saved_output"] == {"provider": "gemini", "unsaved_chunk": 1, "saved_chunks": 1}
+
+
+@SPOT
+@pytest.mark.asyncio
+async def test_requeue_or_fail_retries_the_pending_write_only(sleeps, caplog):
+    writes: list = []
+    queued: list = []
+
+    async def queue():
+        queued.append(1)
+
+    assert await guard.requeue_or_fail(_Store(), JOB, VideoJobError.internal("x"), _paid_machine(),
+                                       _failing(2, writes), queue) is None
+    assert writes == [1, 1, 1] and queued == [1]
+    seen: list = []
+    caplog.set_level(logging.INFO)
+    failed = await guard.requeue_or_fail(_Store(), JOB, VideoJobError.internal("x"), _paid_machine(),
+                                         _failing(0, []), _failing(5, seen))
+    assert failed["status"] == "failed" and seen == [1]
+    assert "[j] the resume could not be queued; the job fails with its saved output" in caplog.text
