@@ -72,7 +72,7 @@ PAID_MESSAGE = "The result was made, but a step after it did not finish. It has 
 # The behaviour CD-102 adds: strict xfail on the base 45c5887a4 (cd102-2026-12-07/logs/01-xfail-first.log).
 CD102 = pytest.mark.xfail(strict=True, raises=(AssertionError, AttributeError, KeyError, TypeError, Down),
                           reason="CD-102: not built on 45c5887a4 (logs/01-xfail-first.log)")
-BUILT: set[str] = {"guard", "bg", "image", "panel", "panel_colorizer", "storyboard_editor", "prop", "video", "video_inpaint"}  # the parts whose CD-102 fix is in; each fix commit adds its own
+BUILT: set[str] = {"guard", "bg", "image", "panel", "panel_colorizer", "storyboard_editor", "prop", "video", "video_inpaint", "panel_splitter", "bubble_detect", "reframe"}  # the parts whose CD-102 fix is in; each fix commit adds its own
 
 
 def _xfail_unless(part: str):

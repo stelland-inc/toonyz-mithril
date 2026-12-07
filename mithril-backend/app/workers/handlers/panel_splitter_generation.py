@@ -20,7 +20,14 @@ from app.core.errors import (
 )
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
-from app.workers.completion_guard import complete_job, settle_error
+from app.workers.completion_guard import (
+    cancel_check,
+    complete_job,
+    mark_paid_output,
+    settle_error,
+    skippable_write,
+    upload_with_retry,
+)
 from app.models.job import JobDocument, JobStatus
 from app.prompts.panel_splitter import ACTIVE_PANEL_SPLITTER_DETECT_PROMPT
 from app.providers.llm.gemini import log_ai_call
@@ -417,6 +424,9 @@ async def _process_panel_splitter_impl(
             api_key,
         )
         logger.info(f"[PANEL-SPLITTER] {job_id} - Detected {len(panels)} panels")
+        # CD-102: the paid detection exists (its boxes are the saved output: the crops can be redone from them); from
+        # here no failure requeues the job (a retry would pay Gemini again).
+        mark_paid_output(state_machine, provider="gemini", panels=panels)
 
         try:
             from app.providers.llm.base import Usage
@@ -430,8 +440,9 @@ async def _process_panel_splitter_impl(
         except Exception:
             logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
 
-        # Check for cancellation after AI call
-        await check_cancellation(job_id)
+        # Check for cancellation after AI call (CD-102: a failed read is not a cancellation)
+        await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id,
+                           cancelled=CancellationRequested)
 
         if not panels:
             logger.warning(f"[PANEL-SPLITTER] {job_id} - No panels detected")
@@ -452,20 +463,24 @@ async def _process_panel_splitter_impl(
         # 4. UPLOADING: Crop panels and upload to S3
         #    (Source page is already on S3 — uploaded by frontend before submission)
         state_machine.transition_to(JobStatus.UPLOADING)
-        await job_queue_service.update_job_status(job_id, JobStatus.UPLOADING, progress=0.4)
+        await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
+            job_id, JobStatus.UPLOADING, progress=0.4), job_id=job_id, what="the uploading status")
         logger.info(f"[PANEL-SPLITTER] {job_id} - Status updated to UPLOADING")
 
         # Store the page image URL on the job (already on S3, no re-upload needed)
         page_image_url = image_url
-        await job_queue_service.update_job(job_id, image_url=page_image_url)
+        await skippable_write(state_machine, lambda: job_queue_service.update_job(job_id, image_url=page_image_url),
+                              job_id=job_id, what="the page address")
 
-        await job_queue_service.update_job_status(job_id, JobStatus.UPLOADING, progress=0.5)
+        await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
+            job_id, JobStatus.UPLOADING, progress=0.5), job_id=job_id, what="the progress")
 
         detected_panels = []
         for i, panel in enumerate(panels):
             # Check for cancellation periodically
             if i % 3 == 0:
-                await check_cancellation(job_id)
+                await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id,
+                                   cancelled=CancellationRequested)
 
             # Crop from original resolution
             try:
@@ -483,7 +498,8 @@ async def _process_panel_splitter_impl(
             buffer.seek(0)
 
             try:
-                url = await upload_image(buffer.getvalue(), s3_key, "image/webp")
+                url = await upload_with_retry(lambda: upload_image(buffer.getvalue(), s3_key, "image/webp"),
+                                              job_id=job_id, what=f"panel {i}")
             except Exception as e:
                 logger.warning(f"[PANEL-SPLITTER] {job_id} - Failed to upload panel {i}: {e}")
                 continue
@@ -497,7 +513,8 @@ async def _process_panel_splitter_impl(
 
             # Update progress
             progress = 0.5 + (0.4 * (i + 1) / len(panels))
-            await job_queue_service.update_job_status(job_id, JobStatus.UPLOADING, progress=progress)
+            await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
+                job_id, JobStatus.UPLOADING, progress=progress), job_id=job_id, what="the progress")
 
         logger.info(f"[PANEL-SPLITTER] {job_id} - Successfully cropped and uploaded {len(detected_panels)} panels")
 

@@ -20,7 +20,14 @@ from app.core.errors import (
 )
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
-from app.workers.completion_guard import complete_job, settle_error
+from app.workers.completion_guard import (
+    cancel_check,
+    complete_job,
+    mark_paid_output,
+    settle_error,
+    skippable_write,
+    upload_with_retry,
+)
 from app.models.job import JobDocument, JobStatus
 from app.prompts.webtoon_bubble_detect import ACTIVE_WEBTOON_BUBBLE_DETECT_PROMPT
 from app.providers.llm.base import Usage
@@ -462,8 +469,9 @@ async def process_webtoon_bubble_detect(
         # === Stage 2: Detect bubbles via Gemini ===
         raw_bubbles = await _stage_generate(job, image_bytes, effective_api_key, state_machine)
 
-        # === CHECKPOINT 3: Before uploading ===
-        await check_cancellation(job_id)
+        # === CHECKPOINT 3: Before uploading (CD-102: after the paid output, a failed read is not a cancellation) ===
+        await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id,
+                           cancelled=CancellationRequested)
 
         # === Stage 3: Assign panels, crop, upload ===
         bubble_items = await _stage_upload(job, image_bytes, raw_bubbles, state_machine)
@@ -535,14 +543,19 @@ async def _stage_generate(
     try:
         raw_bubbles, _usage = await _detect_bubbles_gemini(image_bytes, api_key)
         logger.info(f"[BUBBLE-DETECT] {job.id} - Gemini detected {len(raw_bubbles)} bubble(s)")
+    except Exception as e:
+        logger.error(f"[BUBBLE-DETECT] {job.id} - Gemini detection failed: {type(e).__name__}: {e}")
+        raise classify_exception(e)
+    # CD-102: the paid detection exists (its bubbles are the saved output); from here no failure requeues the job.
+    mark_paid_output(state_machine, provider="gemini", bubbles=raw_bubbles)
+    try:  # CD-102: fail-open, as every other handler's booking (a failed booking re-ran and re-booked the detection)
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job.id,
             job_type=job.type.value, provider_id="gemini_text",
             cost_usd=get_text_cost_from_usage(_DETECT_MODEL, Usage.from_gemini(_usage)),
         )
-    except Exception as e:
-        logger.error(f"[BUBBLE-DETECT] {job.id} - Gemini detection failed: {type(e).__name__}: {e}")
-        raise classify_exception(e)
+    except Exception:
+        logger.warning(f"[BUBBLE-DETECT] {job.id} - Failed to record credit", exc_info=True)
 
     # Convert normalized 0-1000 box_2d coords -> page pixel {x,y,w,h}, matching the
     # panel bboxes (which are in page pixel space). The page size is read from the
@@ -567,7 +580,8 @@ async def _stage_generate(
         )
         bubbles.append({"bbox": bbox, "text": text, "kind": kind})
 
-    await job_queue_service.update_job(job.id, progress=0.55)
+    await skippable_write(state_machine, lambda: job_queue_service.update_job(job.id, progress=0.55), job_id=job.id,
+                          what="the progress")
     return bubbles
 
 
@@ -589,7 +603,8 @@ async def _stage_upload(
 
     logger.info(f"[BUBBLE-DETECT] {job.id} - Stage 3: UPLOADING crops to S3")
     state_machine.transition_to(JobStatus.UPLOADING)
-    await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING, progress=0.6)
+    await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
+        job.id, JobStatus.UPLOADING, progress=0.6), job_id=job.id, what="the uploading status")
 
     panel_bboxes = job.bubble_panel_bboxes or []
     page_w, page_h = _page_dimensions(image_bytes)
@@ -628,7 +643,8 @@ async def _stage_upload(
         image_ref = ""
         try:
             crop_bytes = _crop_png(image_bytes, padded_bbox, kind)
-            await upload_image(crop_bytes, s3_key, "image/png")
+            await upload_with_retry(lambda: upload_image(crop_bytes, s3_key, "image/png"), job_id=job.id,
+                                    what=f"bubble {bubble_id}")
             image_ref = get_image_url(s3_key)
             logger.debug(f"[BUBBLE-DETECT] {job.id} - Uploaded bubble {bubble_id} to {s3_key}")
         except Exception as e:
@@ -646,7 +662,8 @@ async def _stage_upload(
         })
 
     logger.info(f"[BUBBLE-DETECT] {job.id} - Uploaded {len(bubble_items)} bubble crops")
-    await job_queue_service.update_job(job.id, progress=0.9)
+    await skippable_write(state_machine, lambda: job_queue_service.update_job(job.id, progress=0.9), job_id=job.id,
+                          what="the progress")
     return bubble_items
 
 
