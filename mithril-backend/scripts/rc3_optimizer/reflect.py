@@ -277,20 +277,29 @@ def reflect_input(
 # --- the calls (S3, S6) ----------------------------------------------------------------------------------------------
 
 
-def gemini_ask(model: str) -> Ask:
-    """The real ``ask``: ``model`` on the eval's own Gemini key, with the template's version in ``meta`` (T2)."""
+def gemini_ask(model: str, spend: Callable[[float], None] | None = None) -> Ask:
+    """The real ``ask``: ``model`` on the eval's own Gemini key, with the template's version in ``meta`` (T2).
+
+    ``spend`` gets each call's cost in dollars, so reflection and conflict calls count against the run's budget (L2).
+    """
     api_key = os.environ.get(EVAL_KEY_ENV)
     if not api_key:
         raise SystemExit(f"{EVAL_KEY_ENV} is not set; the optimizer only calls Gemini on the eval's own key")
 
     async def ask(template: Any, prompt: str, schema: dict[str, Any]) -> dict[str, Any]:
         from app.providers.llm import get_llm_provider
+        from scripts.rc3_eval.local import price
 
-        reply, _usage = await get_llm_provider("gemini").generate_structured(
+        reply, usage = await get_llm_provider("gemini").generate_structured(
             model, prompt, schema, api_key=api_key,
             temperature=0.0 if template.id == "rc3_opt_conflict" else TEMPERATURE,
             meta={"stage": template.id, "prompt_version": template.version},
         )
+        if spend is not None and usage is not None:
+            spend(price(model, {
+                "inputTokens": usage.input_tokens, "outputTokens": usage.output_tokens,
+                "thinkingTokens": getattr(usage, "thinking_tokens", 0),
+            }))
         return reply
 
     return ask

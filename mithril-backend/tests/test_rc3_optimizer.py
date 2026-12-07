@@ -1,6 +1,7 @@
-"""#1079 week 8: the optimizer's templates, candidates and store, guards, train names, reflection input and calls.
+"""#1079: the optimizer's templates, candidates and store, guards, train names, reflection input and calls (week 8),
+and the loop: the front, one generation in stages, the budget and the fixed inputs (week 11, plan steps 8-10).
 
-The loop (front, generations, staging, budget) is week 11; everything here runs on fakes, with no model or sandbox.
+Everything here runs on fakes (a fake model and a fake ``run_local``), with no model or sandbox.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from app.prompts.rc3_opt_merge import ACTIVE_RC3_OPT_MERGE_PROMPT as MERGE
 from app.prompts.rc3_opt_reflect import ACTIVE_RC3_OPT_REFLECT_PROMPT as REFLECT
 from app.prompts.registry import ALL_PROMPT_TEMPLATES
 from scripts.rc3_eval.study import Objective
-from scripts.rc3_optimizer import guards, reflect
+from scripts.rc3_optimizer import guards, loop, reflect
 from scripts.rc3_optimizer.candidate import (
     Candidate,
     Edit,
@@ -454,3 +455,328 @@ def test_gemini_ask_needs_the_eval_key(monkeypatch):
     monkeypatch.delenv(reflect.EVAL_KEY_ENV, raising=False)
     with pytest.raises(SystemExit, match=reflect.EVAL_KEY_ENV):
         reflect.gemini_ask("gemini-3.1-pro-preview")
+
+
+# --- week 11, S5: the front and parents ------------------------------------------------------------------------------
+
+TINY_NOISE = loop.Noise(pooled_variance=1e-6)  # margin at 3 v 3 repeats: about 0.0016
+
+
+def _full(cid: str, per_case: dict, generation: int = 1) -> Candidate:
+    return Candidate(id=cid, generation=generation, parents=[], edit=None, lines=[],
+                     full={"per_case": per_case, "complete": True}, status="full")
+
+
+def test_a_case_won_beyond_noise_puts_a_candidate_on_the_front_and_one_within_noise_does_not():
+    noise = loop.Noise(pooled_variance=0.01)  # margin at 3 v 3: 1.96 * sqrt(0.01 * 2/3) = 0.160
+    a = _full("O001-c1", {"k1": [0.8, 0.8, 0.8], "k2": [0.5, 0.5, 0.5]})
+    b = _full("O001-c2", {"k1": [0.5, 0.5, 0.5], "k2": [0.6, 0.6, 0.6]})  # wins k2 by 0.1 < 0.160
+    assert loop.front([a, b], noise) == {"O001-c1": ["k1"]}
+
+
+def test_the_margin_uses_a_case_s_own_noise_when_it_has_one():
+    a = _full("O001-c1", {"k1": [0.8] * 3})
+    b = _full("O001-c2", {"k1": [0.7] * 3})
+    assert loop.front([a, b], loop.Noise(0.01)) == {"O001-c1": []}  # within pooled noise: the best mean
+    assert loop.front([a, b], loop.Noise(0.01, per_case={"k1": 0.001})) == {"O001-c1": ["k1"]}
+
+
+def test_batch_only_and_unfinished_candidates_are_not_on_the_front():
+    a = _full("O001-c1", {"k1": [0.5] * 3})
+    batch_only = Candidate(id="O001-c2", generation=1, parents=[], edit=None, lines=[],
+                           batch={"per_case": {"k1": [0.9]}}, status="batch")
+    unfinished = _full("O001-c3", {"k1": [0.9]})
+    unfinished.full["complete"] = False
+    assert loop.front([a, batch_only, unfinished], TINY_NOISE) == {"O001-c1": []}
+    assert loop.front([], TINY_NOISE) == {}
+
+
+def test_parents_are_weighted_by_cases_won():
+    import random
+
+    picks = loop.pick_parents({"a": ["k1", "k2", "k3"], "b": ["k4"]}, 4000, random.Random(1))
+    assert 2700 < picks.count("a") < 3300
+    assert loop.pick_parents({}, 3, random.Random(1)) == []
+    assert loop.pick_parents({"seed": []}, 2, random.Random(1)) == ["seed", "seed"]
+
+
+def test_a_merge_pair_won_different_cases():
+    import random
+
+    assert loop.merge_pair({"a": ["k1"], "b": ["k1"]}, random.Random(0)) is None
+    assert loop.merge_pair({"a": ["k1"], "seed": []}, random.Random(0)) is None
+    assert loop.merge_pair({"a": ["k1"], "b": ["k2"]}, random.Random(0)) == ("a", "b")
+
+
+def test_the_batch_is_seeded_and_balanced_across_genres():
+    cases = [_case(f"{g}_{i}", g) for g in ("romance", "thriller", "fantasy") for i in range(4)]
+    batch = loop.draw_batch(cases, 6, loop.generation_rng(7, 1))
+    assert sorted(c.genre for c in batch) == ["fantasy"] * 2 + ["romance"] * 2 + ["thriller"] * 2
+    again = loop.draw_batch(cases, 6, loop.generation_rng(7, 1))
+    assert [c.case_id for c in batch] == [c.case_id for c in again]
+    assert len(loop.draw_batch(cases, 20, loop.generation_rng(7, 1))) == 12
+
+
+def test_neutral_case_names_hold_no_case_id():
+    names = loop.neutral_case_names([_case("narin_ep02", "romance"), _case("narin_ep01", "romance")])
+    assert names == {"narin_ep01": "romance case 1", "narin_ep02": "romance case 2"}
+
+
+# --- week 11, S6, S7: one generation ---------------------------------------------------------------------------------
+
+GENRES = ("romance", "thriller", "fantasy")
+SEED_LINES = [("R001", CLEAN)]
+
+
+def _value(case, lines) -> float:
+    """The fake's objective: a line naming the case's genre helps that genre a lot, any line helps a little."""
+    return 0.5 + sum(0.05 for _, text in lines if case.genre in text) + 0.01 * len(lines)
+
+
+def _scored(value: float) -> dict:
+    scores = _scores()
+    scores["questions"]["score"] = value
+    for key in ("moments", "locked_lines", "ending"):
+        scores[key]["score"] = None
+    return scores
+
+
+class FakeRunner:
+    def __init__(self, cost: float = 0.01):
+        self.cost = cost
+        self.calls: list[tuple[str, int, int]] = []  # (candidate, cases, repeats)
+
+    async def __call__(self, cases, candidate, repeats, usd):
+        self.calls.append((candidate.id, len(cases), repeats))
+        runs = [
+            {"case_id": c.case_id, "repeat": r, "status": "scored", "scores": _scored(_value(c, candidate.lines)),
+             "cost_usd": self.cost, "calls": 1, "entity_names": {"C_DOYUN": "도윤"}}
+            for r in range(1, repeats + 1) for c in cases
+        ]
+        return {"runs": runs, "not_started": [], "cost_usd": self.cost * len(runs)}
+
+
+# Of every 10 proposals, one helps romance, one thriller, and the rest a little everywhere: the batch's top two are a
+# romance and a thriller line, which then win their genres beyond noise.
+DEFAULT_TEXTS = ["Let romance scenes breathe.", "Let thriller scenes breathe."] + [
+    f"Keep each scene's turn visible, variant {i}." for i in range(8)
+]
+
+
+def _reflector(texts=None):
+    """Proposes ``add`` lines from ``texts`` (default ``DEFAULT_TEXTS``) in turn."""
+    count = {"reflect": 0, "merge": 0}
+
+    async def ask(template, prompt, schema):
+        if template.id == "rc3_opt_merge":
+            count["merge"] += 1
+            return {"lines": [{"line_id": "R001", "text": CLEAN},
+                              {"line_id": "new", "text": "Pace romance and thriller scenes by their turns."}]}
+        i = count["reflect"]
+        count["reflect"] += 1
+        text = (texts or DEFAULT_TEXTS)[i % len(texts or DEFAULT_TEXTS)]
+        return {"edit": "add", "text": text, "hypothesis": f"hypothesis {i}"}
+
+    ask.count = count
+    return ask
+
+
+def _state(tmp_path, runner=None, ask=None, usd=None, inputs_now=None, fixed=None, **kw):
+    cases = [_case(f"{g}_{i}", g) for g in GENRES for i in range(4)]
+    return loop.State(
+        store=Store("001", root=tmp_path), cases=cases, objective=OBJECTIVE, noise=TINY_NOISE,
+        runner=runner or FakeRunner(), ask=ask or _reflector(), conflict=_never_conflicts,
+        names=guards.train_names(cases), ledger=loop.Ledger(usd=usd), fixed=fixed or {}, inputs_now=inputs_now,
+        seed=11, say=lambda _m: None, **kw,
+    )
+
+
+def test_the_seed_is_evaluated_in_full_and_is_the_first_front(tmp_path):
+    state = _state(tmp_path)
+    seed = _run_async(loop.start(state, SEED_LINES))
+    assert state.runner.calls == [(seed.id, 12, 3)]
+    loaded = state.store.get(seed.id)
+    assert loaded.on_front and loaded.status == "full" and loaded.full["objective"] == pytest.approx(0.51)
+    assert len(loop.load_runs(state.store, seed.id, "full")) == 36
+
+
+def test_a_generation_makes_10_candidates_runs_them_in_stages_and_moves_the_front(tmp_path):
+    state = _state(tmp_path)
+    _run_async(loop.start(state, SEED_LINES))
+    entry = _run_async(loop.generation(1, state))
+    calls = state.runner.calls[1:]
+    assert len(entry["proposals"]) == 10 and entry["merge"] is None and entry["sampled"] is None
+    assert [c for c in calls if c[2] == 1] == [(cid, 10, 1) for cid in entry["batch_runs"]]
+    assert len(entry["batch_runs"]) == 10
+    assert [c for c in calls if c[2] == 3] == [(cid, 12, 3) for cid in entry["full_runs"]]
+    assert len(entry["full_runs"]) == 2
+    by_id = {c.id: c for c in state.store.load()}
+    assert all(by_id[cid].batch["gain"] > 0 and by_id[cid].batch["parent_objective"] == pytest.approx(0.51)
+               for cid in entry["batch_runs"])
+    # The two picked add a romance and a thriller line: each wins its genre beyond noise, so the seed leaves the front.
+    assert sorted(entry["front"]) == sorted(entry["full_runs"])
+    assert not by_id["O001-c0"].on_front
+    assert sorted(len(state.store.get(cid).lines) for cid in entry["full_runs"]) == [2, 2]
+
+
+def test_the_reflector_reads_the_parent_s_failures_on_the_batch_only(tmp_path):
+    state = _state(tmp_path)
+    _run_async(loop.start(state, SEED_LINES))
+    entry = _run_async(loop.generation(1, state))
+    raw = json.loads(state.store.raw_path(entry["proposals"][0], "reflect").read_text(encoding="utf-8"))
+    assert "도윤" not in raw["prompt"] and "인물" in raw["prompt"]  # the parent's failures, neutralised
+
+
+def test_every_third_generation_merges_and_samples_a_batch_failure(tmp_path):
+    state = _state(tmp_path)
+    _run_async(loop.start(state, SEED_LINES))
+    first = _run_async(loop.generation(1, state))
+    assert len(first["front"]) == 2
+    entry = _run_async(loop.generation(3, state))
+    assert entry["merge"] == entry["proposals"][0] and len(entry["proposals"]) == 10
+    assert state.ask.count == {"reflect": 19, "merge": 1}
+    merged = state.store.get(entry["merge"])
+    assert merged.parents == sorted(first["front"]) and merged.edit == Edit("merge")
+    assert entry["sampled"] in entry["batch_runs"] and entry["sampled"] in entry["full_runs"]
+    assert len(entry["full_runs"]) == 2
+    sampled = state.store.get(entry["sampled"])
+    assert sampled.full["sampled"] is True
+    best = max(entry["batch_runs"], key=lambda cid: state.store.get(cid).batch["gain"])
+    assert entry["full_runs"][0] == best and entry["sampled"] != best
+
+
+def test_rejected_and_failed_proposals_are_never_run(tmp_path):
+    ask = _reflector(texts=["Answer every question the story raises.", "Let romance scenes breathe."])
+    state = _state(tmp_path, ask=ask)
+    _run_async(loop.start(state, SEED_LINES))
+    entry = _run_async(loop.generation(1, state))
+    assert len(entry["rejected"]) == 5 and not set(entry["rejected"]) & set(entry["batch_runs"])
+    assert {state.store.get(cid).guard["reason"] for cid in entry["rejected"]} == {"eval_words"}
+    assert {state.store.get(cid).status for cid in entry["rejected"]} == {"rejected"}
+    assert len(entry["batch_runs"]) == 5
+
+
+# --- week 11, S9, S10, L2, L3: budget, fixed inputs, stop ------------------------------------------------------------
+
+
+def test_the_budget_stops_before_a_batch_run_that_would_cross_it(tmp_path):
+    # Seed: 36 runs at $0.01. Each batch: 10 runs, about $0.10. $0.36 + 3 batches = $0.66; a fourth would be $0.76.
+    state = _state(tmp_path, usd=0.71)
+    reason = _run_async(loop.run(state, 5, SEED_LINES))
+    assert reason.startswith("budget: batch of ")
+    assert len(state.runner.calls) == 4 and state.ledger.spent_usd == pytest.approx(0.66)
+    by_status = [c.status for c in state.store.load()]
+    assert by_status.count("batch") == 3 and by_status.count("proposed") == 7
+    assert state.generations[-1]["batch_runs"] and "front" not in state.generations[-1]
+
+
+def test_a_run_that_run_local_stops_is_recorded_unfinished_and_stops_the_loop(tmp_path):
+    class Stopping(FakeRunner):
+        async def __call__(self, cases, candidate, repeats, usd):
+            results = await super().__call__(cases, candidate, repeats, usd)
+            if repeats == 3 and self.calls[1:]:
+                results["not_started"] = [{"case_id": "x", "repeat": 3}]
+            return results
+
+    state = _state(tmp_path, runner=Stopping())
+    reason = _run_async(loop.run(state, 5, SEED_LINES))
+    assert "unstarted" in reason
+    unfinished = [c for c in state.store.load() if c.full and not c.full["complete"]]
+    assert len(unfinished) == 1 and not unfinished[0].on_front
+
+
+def test_a_changed_case_digest_stops_the_run_before_the_next_generation(tmp_path):
+    fixed = {"cases": {"romance_0": "aaa", "romance_1": "bbb"}, "judge": {"model": "m"}}
+    now = json.loads(json.dumps(fixed))
+    state = _state(tmp_path, fixed=fixed, inputs_now=lambda: now)
+    logged = []
+    _run_async(loop.start(state, SEED_LINES))
+    now["cases"]["romance_1"] = "ccc"
+    reason = _run_async(loop.run(state, 5, after_generation=lambda s: logged.append(s.stop)))
+    assert reason == "inputs_changed: cases.romance_1"
+    assert state.generations == [] and len(state.runner.calls) == 1 and logged == [reason]
+
+
+def test_the_run_stops_at_the_generation_cap_and_logs_after_each(tmp_path):
+    state = _state(tmp_path)
+    logged = []
+    assert _run_async(loop.run(state, 2, SEED_LINES, after_generation=lambda s: logged.append(s.stop))) == "generations"
+    assert [g["generation"] for g in state.generations] == [1, 2] and logged == [None, None, "generations"]
+
+
+def test_changed_inputs_name_what_moved():
+    a = {"cases": {"k1": "x", "k2": "y"}, "reflector": {"model": "m1"}, "noise": {"version": 1}}
+    b = {"cases": {"k1": "x", "k3": "z"}, "reflector": {"model": "m2"}, "noise": {"version": 1}}
+    assert loop.changed_inputs(a, b) == ["cases.k2", "cases.k3", "reflector.model"]
+    assert loop.changed_inputs(a, a) == []
+
+
+def test_the_ledger_estimates_from_the_prior_then_from_its_own_mean():
+    ledger = loop.Ledger(usd=1.0)
+    assert not ledger.would_exceed(1000)  # no mean yet: run_local's own budget stops it
+    ledger = loop.Ledger(usd=1.0, run_cost_usd=0.02)
+    assert ledger.would_exceed(51) and not ledger.would_exceed(50)
+    ledger.add_runs({"runs": [{"cost_usd": 0.1, "calls": 3}] * 5})
+    assert ledger.mean_run() == pytest.approx(0.1) and ledger.would_exceed(6) and not ledger.would_exceed(5)
+    ledger.spend(0.5)
+    assert ledger.would_exceed(0) and ledger.remaining() == 0.0
+    assert not loop.Ledger().would_exceed(10**6)
+
+
+def test_noise_is_refused_when_measured_on_another_objective(tmp_path):
+    from scripts.rc3_eval import study
+
+    path = tmp_path / "noise.json"
+    path.write_text(json.dumps({"objective": {"version": 1, "digest": "other", "pooled_variance": 0.01}}))
+    with pytest.raises(SystemExit, match="not for objective v1"):
+        loop.load_noise(OBJECTIVE, path)
+    digest = study.objective_digest(OBJECTIVE)
+    path.write_text(json.dumps({"objective": {"version": 1, "digest": digest, "pooled_variance": 0.01}}))
+    noise = loop.load_noise(OBJECTIVE, path)
+    assert noise.pooled_variance == 0.01 and noise.margin("k", 3, 3) == pytest.approx(1.96 * (0.01 * 2 / 3) ** 0.5)
+
+
+def test_the_local_runner_gives_run_local_the_candidate_s_templates_and_the_dollars_left(monkeypatch):
+    from scripts.rc3_eval import local
+
+    seen = {}
+
+    async def fake_run_local(cases, templates, switches, repeats, budget, cache, **kw):
+        seen.update(templates=templates, switches=switches, repeats=repeats, usd=budget.usd, cache=cache, **kw)
+        return {"runs": []}
+
+    monkeypatch.setattr(local, "run_local", fake_run_local)
+    candidate = Candidate(id="O001-c4", generation=1, parents=[], edit=None, lines=[("R001", CLEAN)])
+    runner = loop.local_runner({"k1": "setup1", "k2": "setup2"}, model="w", judge_model="j")
+    _run_async(runner([_case("k1")], candidate, 3, 1.5))
+    assert seen["switches"] == {"k1": "setup1"} and seen["repeats"] == 3 and seen["usd"] == 1.5
+    assert seen["model"] == "w" and seen["judge_model"] == "j" and seen["cache"] is True
+    assert seen["templates"].script[True].id == "rc3_adaptation_script_canon_opt_o001_c4"
+    assert CLEAN in seen["templates"].script[False].render()
+
+
+def test_a_stop_after_a_full_run_still_updates_the_front(tmp_path):
+    # Seed $0.36, 10 batches $1.00, one full $0.36: $1.72; the second full would cross $1.80.
+    state = _state(tmp_path, usd=1.80)
+    reason = _run_async(loop.run(state, 5, SEED_LINES))
+    assert reason.startswith("budget: full of ")
+    stored = {c.id for c in state.store.load() if c.on_front}
+    assert stored == set(loop.front(state.store.load(), state.noise)) and "O001-c0" not in stored
+
+
+def test_a_batch_candidate_with_no_score_is_never_the_sampled_failure(tmp_path):
+    class Unscored(FakeRunner):
+        """Generation 3's batch runs all fail, so none of its candidates has a gain."""
+
+        async def __call__(self, cases, candidate, repeats, usd):
+            results = await super().__call__(cases, candidate, repeats, usd)
+            if repeats == 1 and candidate.generation == 3:
+                for run in results["runs"]:
+                    run["status"] = "failed"
+            return results
+
+    state = _state(tmp_path, runner=Unscored())
+    _run_async(loop.start(state, SEED_LINES))
+    _run_async(loop.generation(1, state))
+    entry = _run_async(loop.generation(3, state))
+    assert len(entry["batch_runs"]) == 10 and entry["sampled"] is None and entry["full_runs"] == []
