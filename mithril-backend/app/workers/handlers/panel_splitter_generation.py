@@ -27,6 +27,7 @@ from app.workers.completion_guard import (
     settle_error,
     skippable_write,
     upload_with_retry,
+    write_with_retry,
 )
 from app.models.job import JobDocument, JobStatus
 from app.prompts.panel_splitter import ACTIVE_PANEL_SPLITTER_DETECT_PROMPT
@@ -469,8 +470,10 @@ async def _process_panel_splitter_impl(
 
         # Store the page image URL on the job (already on S3, no re-upload needed)
         page_image_url = image_url
-        await skippable_write(state_machine, lambda: job_queue_service.update_job(job_id, image_url=page_image_url),
-                              job_id=job_id, what="the page address")
+        # CD-102 fix pass (CDR Low-1): the page's address is data the page reads, not progress: the bounded retry,
+        # and if it never lands the job fails with its saved output (never left out).
+        await write_with_retry(lambda: job_queue_service.update_job(job_id, image_url=page_image_url),
+                               job_id=job_id, what="the page address")
 
         await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
             job_id, JobStatus.UPLOADING, progress=0.5), job_id=job_id, what="the progress")

@@ -508,6 +508,8 @@ async def process_webtoon_reframe_generation(
             raise classify_exception(e)
 
         logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 1 done: cleaned image = {len(cleaned_bytes)} bytes")
+        if _image_dimensions(cleaned_bytes) is None:  # CD-102 fix pass (CDR Low-3): an unreadable answer is retried
+            raise VideoJobError.provider_error("The cleaned panel from Gemini is not a readable image")
         # CD-102: the paid output exists; from here no failure requeues the job (a retry would pay Gemini again).
         mark_paid_output(state_machine, provider="gemini_flash", image_bytes=len(cleaned_bytes))
         try:  # CD-102: fail-open, as every other handler's booking (a failed booking re-ran and re-booked the cleanup)

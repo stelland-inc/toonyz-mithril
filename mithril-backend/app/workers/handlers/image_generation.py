@@ -464,7 +464,8 @@ async def _handle_error(
     # CD-102: an error after the paid output fails the job with it (the frame failed), never retried.
     frame = (partial(image_frame_service.update_frame_status, project_id=job.project_id, frame_id=job.frame_id,
                      status="failed") if job.frame_id else None)
-    settled = await settle_error(job_queue_service, job, error, state_machine, record_failed=frame)
+    settled = await settle_error(job_queue_service, job, error, state_machine, record_failed=frame,
+                                 record_fields={"image_url": "imageRef", "s3_file_name": "s3FileName"})
     if settled is not None:
         return settled
 

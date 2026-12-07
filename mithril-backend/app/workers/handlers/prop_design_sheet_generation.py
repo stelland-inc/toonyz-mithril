@@ -147,7 +147,13 @@ async def process_prop_design_sheet_generation(
         result = await _stage_upload(job, image_bytes, state_machine)
 
         # === Stage 3.5: Score style consistency ===
-        style_score = await _stage_score(job, image_bytes, api_key)
+        try:
+            style_score = await _stage_score(job, image_bytes, api_key)
+        except Exception:
+            # CD-102 fix pass (CDR Medium-4): the sheet is drawn, paid for and saved; a scorer that fails (another
+            # model call) is not a reason to lose it. The score is "not measured", as for a job without anchors.
+            logger.warning(f"[PROP-GEN] {job_id} - style scorer failed; the sheet is kept, not measured", exc_info=True)
+            style_score = not_measured("scorer_failed", settings.rc3_qa_calibration_enabled)
 
         # === Phase 4: Auto-correction retry ===
         if not style_score.pass_ and job.style_retry_count < job.max_style_retries:
@@ -789,11 +795,12 @@ async def _handle_error(
 
     # S-1: an error after the job's completed write (keep it completed, mark it), or a completed write that never
     # landed (fail it with its saved output, record as on success): never retried, never raises.
-    # CD-102: an error after the paid output (a failed scorer, a style drift verdict, ...) fails the job with it (the
-    # prop failed), never retried.
+    # CD-102: an error after the paid output (a style drift verdict, a failed style-attempt write, ...) fails the job
+    # with it (the prop failed, keeping the saved sheet), never retried.
     prop = (partial(prop_design_sheet_service.update_prop_design_sheet, project_id=job.project_id,
                     prop_id=job.prop_id, status="failed") if job.prop_id else None)
-    settled = await settle_error(job_queue_service, job, error, state_machine, record_failed=prop)
+    settled = await settle_error(job_queue_service, job, error, state_machine, record_failed=prop,
+                                 record_fields={"image_url": "designSheetImageRef", "s3_file_name": "s3FileName"})
     if settled is not None:
         return settled
 

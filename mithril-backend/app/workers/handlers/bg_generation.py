@@ -441,7 +441,8 @@ async def _handle_error(
     # after the paid output fails the job with it (the angle failed), never retried.
     angle = (partial(bg_angle_service.update_angle_status, project_id=job.project_id, bg_id=job.bg_id,
                      angle=job.bg_angle, status="failed") if job.bg_id and job.bg_angle else None)
-    settled = await settle_error(job_queue_service, job, error, state_machine, record_failed=angle)
+    settled = await settle_error(job_queue_service, job, error, state_machine, record_failed=angle,
+                                 record_fields={"image_url": "imageRef", "s3_file_name": "s3FileName"})
     if settled is not None:
         return settled
 

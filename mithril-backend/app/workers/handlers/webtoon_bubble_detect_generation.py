@@ -547,7 +547,8 @@ async def _stage_generate(
         logger.error(f"[BUBBLE-DETECT] {job.id} - Gemini detection failed: {type(e).__name__}: {e}")
         raise classify_exception(e)
     # CD-102: the paid detection exists (its bubbles are the saved output); from here no failure requeues the job.
-    mark_paid_output(state_machine, provider="gemini", bubbles=raw_bubbles)
+    # (CDR Low-4: the count first; the converted bubbles below, never the raw answer, go into the saved output)
+    mark_paid_output(state_machine, provider="gemini", bubble_count=len(raw_bubbles))
     try:  # CD-102: fail-open, as every other handler's booking (a failed booking re-ran and re-booked the detection)
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job.id,
@@ -579,6 +580,7 @@ async def _stage_generate(
             f"kind={kind}, text={text[:40]!r}"
         )
         bubbles.append({"bbox": bbox, "text": text, "kind": kind})
+    mark_paid_output(state_machine, bubbles=bubbles)
 
     await skippable_write(state_machine, lambda: job_queue_service.update_job(job.id, progress=0.55), job_id=job.id,
                           what="the progress")

@@ -20,6 +20,7 @@ from app.workers.completion_guard import (
     settle_error,
     skippable_write,
     upload_with_retry,
+    write_with_retry,
 )
 from app.models.job import JobDocument, JobStatus
 from app.providers import vertex_inpaint
@@ -189,7 +190,9 @@ async def _stage_submit(
     mark_paid_output(state_machine, provider=PROVIDER_ID, provider_job_id=operation_name)
 
     state_machine.transition_to(JobStatus.SUBMITTED)
-    await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
+    # CD-102 fix pass (CDR Low-2): this write carries the paid render's operation: the bounded retry, and if it never
+    # lands the job fails with it in its saved output (never left out).
+    await write_with_retry(lambda: job_queue_service.update_job_status(
         job.id,
         JobStatus.SUBMITTED,
         provider_job_id=operation_name,

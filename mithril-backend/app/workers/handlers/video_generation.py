@@ -27,6 +27,7 @@ from app.workers.completion_guard import (
     skippable_write,
     upload_with_retry,
     write_record,
+    write_with_retry,
 )
 from app.models.job import CharacterRefFormat, JobDocument, JobStatus
 from app.models.provider import VideoSubmitRequest
@@ -464,7 +465,9 @@ async def _stage_submit(
 
     # Update state
     state_machine.transition_to(JobStatus.SUBMITTED)
-    await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
+    # CD-102 fix pass (CDR Low-2): this write carries the paid render's id: the bounded retry, and if it never lands the
+    # job fails with the id in its saved output (never left out).
+    await write_with_retry(lambda: job_queue_service.update_job_status(
         job.id,
         JobStatus.SUBMITTED,
         provider_job_id=result.job_id,
@@ -641,10 +644,13 @@ async def _stage_lipsync(
     def cost_of(tokens: int | None) -> float | None:
         return get_seedance_token_cost(tokens) if tokens is not None else None
 
+    regenerated: list[str] = []  # CD-102 fix pass (CDR Medium-1): every paid regeneration, in the saved output
+
     with tempfile.TemporaryDirectory() as tmpdir:
 
         async def download(task_id: str, attempt: int) -> str:
-            data = await provider.download_video(task_id, api_key)
+            data = await fetch_with_retry(lambda: provider.download_video(task_id, api_key), job_id=job.id,
+                                          what=f"render {attempt}")
             path = os.path.join(tmpdir, f"raw_a{attempt}.mp4")
             with open(path, "wb") as f:
                 f.write(data)
@@ -661,6 +667,8 @@ async def _stage_lipsync(
                 resubmitted = await provider.submit_job(request, api_key)
             except Exception as e:  # refused at submit: nothing was charged
                 return RenderOutcome(None, 0.0, moderation=_is_moderation(str(e)), error=str(e)[:300])
+            regenerated.append(resubmitted.job_id)
+            mark_paid_output(state_machine, regenerated_provider_job_ids=list(regenerated))
             try:
                 tokens = await _stage_poll(
                     job.id, provider, resubmitted.job_id, api_key, state_machine
@@ -674,7 +682,8 @@ async def _stage_lipsync(
                 return RenderOutcome(None, None, moderation=_is_moderation(str(e)), error=str(e)[:300])
 
         async def before_regen(attempt: int) -> str | None:
-            await check_cancellation(job.id)
+            await cancel_check(state_machine, lambda: check_cancellation(job.id), job_id=job.id,
+                               cancelled=CancellationRequested)
             return None
 
         async def archive_render(attempt: int, path: str) -> str:
@@ -682,12 +691,13 @@ async def _stage_lipsync(
                 job.provider_id, f"{task_of.get(path, provider_job_id)}-a{attempt}-raw"
             )
             with open(path, "rb") as f:
-                await upload_video(f.read(), name)
+                data = f.read()
+            await upload_with_retry(lambda: upload_video(data, name), job_id=job.id, what=f"render {attempt}'s archive")
             return name
 
         async def report_sink(report: dict) -> str | None:
             key = f"projects/{job.project_id}/lipsync-reports/{job.id}.json"
-            await upload_json_object(key, report)
+            await upload_with_retry(lambda: upload_json_object(key, report), job_id=job.id, what="the lip-sync report")
             return key
 
         result = await run_lipsync(
@@ -703,7 +713,8 @@ async def _stage_lipsync(
         )
 
         state_machine.transition_to(JobStatus.UPLOADING)
-        await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING, progress=0.8)
+        await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
+            job.id, JobStatus.UPLOADING, progress=0.8), job_id=job.id, what="the uploading status")
 
         if not result.raw_video_path:
             raise VideoJobError.provider_error(f"Lip-sync produced no clip ({result.reason})")
@@ -713,9 +724,11 @@ async def _stage_lipsync(
         with open(result.raw_video_path, "rb") as f:
             raw_bytes = f.read()
         try:
-            await upload_video(raw_bytes, raw_name)
+            raw_url = await upload_with_retry(lambda: upload_video(raw_bytes, raw_name), job_id=job.id,
+                                              what="the raw clip")
         except Exception as e:
             raise VideoJobError.internal(f"S3 upload failed: {e}")
+        mark_paid_output(state_machine, raw_video_url=raw_url, raw_s3_file_name=raw_name)
 
         if result.applied:
             ship_path = result.video_path
@@ -731,9 +744,11 @@ async def _stage_lipsync(
         with open(ship_path, "rb") as f:
             ship_bytes = f.read()
         try:
-            video_url = await upload_video(ship_bytes, ship_name)
+            video_url = await upload_with_retry(lambda: upload_video(ship_bytes, ship_name), job_id=job.id,
+                                                what="the lip-synced clip")
         except Exception as e:
             raise VideoJobError.internal(f"S3 upload failed: {e}")
+        mark_paid_output(state_machine, video_url=video_url, s3_file_name=ship_name)
 
     logger.info(
         f"[{job.id}] Lip-sync {result.status} ({result.reason}) after {result.renders} render(s)"
@@ -828,7 +843,8 @@ async def _handle_error(
     # never retried.
     clip = partial(video_clip_service.update_clip_status, project_id=job.project_id, scene_index=job.scene_index,
                    clip_index=job.clip_index, status="failed")
-    settled = await settle_error(job_queue_service, job, error, state_machine, record_failed=clip)
+    settled = await settle_error(job_queue_service, job, error, state_machine, record_failed=clip,
+                                 record_fields={"video_url": "videoRef", "s3_file_name": "s3FileName"})
     if settled is not None:
         return settled
 
