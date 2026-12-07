@@ -28,6 +28,7 @@ import json
 import logging
 import os
 import re
+import socket
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -96,6 +97,18 @@ class W(World):
             error = self.provider_errors.pop(0)
             if error is not None:
                 raise error
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """Every store, S3 and provider here is a fake; a socket that tries to connect (a mutant reaching a real client)
+    fails the test instead of opening a connection."""
+
+    def refuse(self, *args, **kwargs):
+        raise OSError("CD-102 tests: no network")
+
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(socket.socket, "connect_ex", refuse)
 
 
 @pytest.fixture
