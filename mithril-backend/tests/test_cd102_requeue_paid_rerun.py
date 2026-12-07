@@ -1649,7 +1649,8 @@ async def test_a_page_address_that_never_lands_fails_the_split(monkeypatch, make
     assert w.job_doc["error_retryable"] is False and w.job_doc["saved_output"]["provider"] == "gemini"
 
 
-# CD102R-Low-2 was reverted by the spot-check (FP-Medium-2): see test_a_store_blip_after_the_submit_no_longer_fails_the_clip.
+# CD102R-Low-2 was reverted by the spot-check (FP-Medium-2):
+# see test_a_store_blip_after_the_submit_no_longer_fails_the_clip.
 
 
 # CD102R-Low-3: reframe checks that the cleanup answer is an image before it counts as the paid output.

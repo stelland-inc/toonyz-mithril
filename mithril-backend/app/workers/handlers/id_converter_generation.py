@@ -463,8 +463,9 @@ async def process_glossary_analysis(
                 await upload_with_retry(lambda: upload_json_object(key, entities, bucket=settings.pictures_bucket),
                                         job_id=job_id, what="the glossary's copy")
             except Exception:
-                logger.exception("[%s] the glossary's copy could not be saved either; it is in the S1_SAVED_OUTPUT line",
-                                 job_id)
+                logger.exception(
+                    "[%s] the glossary's copy could not be saved either; it is in the S1_SAVED_OUTPUT line", job_id,
+                )
                 return
             mark_paid_output(state_machine, glossary_key=key)
 
