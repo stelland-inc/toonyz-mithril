@@ -400,6 +400,12 @@ export function ProfileRow({
           {t("rc3_voice_stage_fit")}
         </p>
       )}
+      {(profile.mayBeSameAs?.length ?? 0) > 0 && (
+        // CD-103 second fix pass: a draft for a person only the script names, who may be someone the story already has.
+        <p className="text-[12px] leading-snug text-status-draft" data-testid={`voice-same-as-${key}`}>
+          {interpolate(t("rc3_voice_same_as"), { names: (profile.mayBeSameAs ?? []).join(", ") })}
+        </p>
+      )}
       {unknownIds && unknownIds.length > 0 && (
         // VS-4: which variants still speak with this voice; ids are technical, so they fold.
         <Disclosure variant="inline" title={t("rc3_state_review_details")} bodyClassName="p-3">

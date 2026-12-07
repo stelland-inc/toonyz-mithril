@@ -81,8 +81,7 @@ describe('builder R-1: a young script-only draft on its pool voice is marked', (
     expect(mayNotFitAge(boy({ traits: { vocalAge: 'young child' } }))).toBe(true);
   });
 
-  it('not a teenager, an adult, a picked voice, or a glossary profile', () => {
-    expect(mayNotFitAge(boy({ traits: { vocalAge: 'teenage' } }))).toBe(false);
+  it('not an adult, a picked voice, or a glossary profile (teenagers are marked: second fix pass, FP-Low-2)', () => {
     expect(mayNotFitAge(boy({ traits: {} }))).toBe(false);
     expect(mayNotFitAge(boy({ voice: { providerVoiceId: 'other' } }))).toBe(false);
     expect(mayNotFitAge(boy({ scriptOnly: false } as Partial<Rc3VoiceProfile>))).toBe(false);

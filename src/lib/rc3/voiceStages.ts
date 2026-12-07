@@ -12,8 +12,11 @@ import type { Rc3VoiceProfile } from '@/components/Mithril/services/firestore/rc
 export const AGE_ORDER = ['young_child', 'pre_teen', 'teenager', 'young_adult', 'middle_aged', 'elderly'] as const;
 /** VS-9: the stages an adult pool voice may not fit. */
 export const YOUNG_STAGES: ReadonlySet<string> = new Set(['young_child', 'pre_teen', 'teenager']);
-/** CD-103 fix pass: the vocal ages (the backend's `AGE_WORDS`) of a script-only draft that a default voice may not fit. */
-export const SCRIPT_YOUNG_AGES: ReadonlySet<string> = new Set(['young child', 'pre-teen']);
+/**
+ * CD-103 fix passes: the vocal ages (the backend's `AGE_WORDS`) of a script-only draft that a default voice may not fit:
+ * the same stages as `YOUNG_STAGES` (VS-9), teenagers included.
+ */
+export const SCRIPT_YOUNG_AGES: ReadonlySet<string> = new Set(['young child', 'pre-teen', 'teenage']);
 
 const STAGE_KEYS: Record<(typeof AGE_ORDER)[number], TranslationKey> = {
   young_child: 'rc3_voice_stage_young_child',

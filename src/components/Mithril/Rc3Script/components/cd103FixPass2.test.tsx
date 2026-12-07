@@ -33,13 +33,13 @@ const draft = (extra: Record<string, unknown> = {}): Rc3VoiceProfile =>
   }) as Rc3VoiceProfile;
 
 describe('FP-Low-2: a teenage script draft on its pool voice is marked, as a teenager stage is (VS-9)', () => {
-  it.fails('teenage', () => {
+  it('teenage', () => {
     expect(mayNotFitAge(draft({ traits: { vocalAge: 'teenage' } }))).toBe(true);
   });
 });
 
 describe('FP-High-1: a script draft that may be a known person says so', () => {
-  it.fails('the flag names who it may be, in plain words', () => {
+  it('the flag names who it may be, in plain words', () => {
     render(
       <LanguageProvider>
         <VoiceBibleList profiles={[draft({ mayBeSameAs: ['Soldier'] })]} locked={false} run={async () => {}} />

@@ -61,6 +61,8 @@ export interface Rc3VoiceProfile {
   baseKey?: string | null;
   /** CD-103: a draft for a person only the script names (no glossary entry). */
   scriptOnly?: boolean;
+  /** CD-103: the known people such a draft may be (the PD checks before approving); absent when nothing suggests one. */
+  mayBeSameAs?: string[];
 }
 
 const bibleCollection = (projectId: string, seriesId: string | null) =>

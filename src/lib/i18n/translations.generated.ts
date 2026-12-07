@@ -4705,6 +4705,7 @@ export const TRANSLATIONS = {
   rc3_voice_stage_unknown: { ko: "나이 미상", en: "Age unknown" },
   rc3_voice_stage_note: { ko: "나이대마다 목소리가 따로 있고, 각각 따로 승인합니다.", en: "Each age has its own voice, approved on its own." },
   rc3_voice_stage_fit: { ko: "기본 목소리라 이 나이와 맞지 않을 수 있어요. 다른 목소리를 고르거나 새로 만들어 주세요.", en: "This is a default voice and may not fit this age. Pick another voice or design one." },
+  rc3_voice_same_as: { ko: "‘{names}’와(과) 같은 인물일 수 있어요. 승인하기 전에 확인해 주세요.", en: "This may be the same person as {names}. Check before approving." },
   rc3_voice_settings_moved: { ko: "캐릭터 목소리는 '캐릭터' 단계에서 정합니다.", en: "Character voices are set in the Character step." },
   rc3_voice_card_title: { ko: "목소리", en: "Voice" },
   rc3_voice_card_shared: { ko: "같은 목소리를 쓰는 카드: {names}", en: "Same voice as: {names}" },
