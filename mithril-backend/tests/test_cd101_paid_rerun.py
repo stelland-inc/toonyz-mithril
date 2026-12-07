@@ -407,12 +407,15 @@ async def test_da_a_failed_credit_booking_is_logged_and_the_job_completes(monkey
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failing_get,n_clips,providers", [(3, 3, 1), (4, 3, 1), (5, 13, 2)],
                          ids=["after-story", "before-video-batch-1", "before-video-batch-2"])
-async def test_da_a_failed_cancellation_read_after_a_paid_call_is_not_retried(monkeypatch, failing_get, n_clips,
+async def test_da_a_failed_cancellation_read_after_a_paid_call_is_not_retried(monkeypatch, caplog, failing_get, n_clips,
                                                                               providers):
     # get_job calls: the job read, the attempt's first check, after the Story Master call, before each batch.
     world = World()
     world.script["get_job"] = [False] * (failing_get - 1) + [True]
-    result, storyboard = await _run_da(monkeypatch, world, n_clips)
+    with caplog.at_level(logging.WARNING, logger=da.__name__):
+        result, storyboard = await _run_da(monkeypatch, world, n_clips)
+    assert "[DIRECTION-ANALYSIS] Attempt 1/3 failed after Gemini: get_job: the store is unavailable" in [
+        r.getMessage() for r in caplog.records]
     assert world.provider == providers and world.sleeps == []
     assert storyboard.written == {} and world.tries("fail_job") == 0
     doc = world.job_doc
@@ -641,12 +644,15 @@ def _wire_modelslab(monkeypatch, world: World):
     monkeypatch.setattr(modelslab, "_poll_for_result", _provider_step(world, "poll", "https://ml/out.png"))
     monkeypatch.setattr(modelslab, "_download_image", _provider_step(world, "fetch", b"png-bytes"))
     monkeypatch.setattr(modelslab, "upload_image", _store_step(world, "upload_image", "https://cdn/out.png"))
-    monkeypatch.setattr(modelslab, "get_credit_cost", lambda job_type, provider: 0.03)
+    monkeypatch.setattr(modelslab, "get_credit_cost",
+                        lambda job_type, provider: {("modelslab_style_converter", "modelslab"): 0.03}[job_type, provider])
     monkeypatch.setattr(modelslab, "get_credits_service", lambda: FakeCredits(world))
     return modelslab, modelslab.process_modelslab_style_converter_generation, "modelslab_style_converter"
 
 
 CONVERTERS = {"pixai": _wire_pixai, "krea": _wire_krea, "modelslab": _wire_modelslab}
+CONVERTER_MODULES = {"pixai": pixai, "krea": krea, "modelslab": modelslab}
+CONVERTER_LABELS = {"pixai": "Style converter", "krea": "Krea style converter", "modelslab": "ModelsLab style converter"}
 
 
 def _panel_filename(project_id, panel_id, job_id):
@@ -693,15 +699,18 @@ AFTER_SUBMIT = {
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case", list(AFTER_SUBMIT))
 @pytest.mark.parametrize("which", list(CONVERTERS))
-async def test_converter_a_failed_store_step_after_the_submit_is_not_retried(monkeypatch, which, case):
+async def test_converter_a_failed_store_step_after_the_submit_is_not_retried(monkeypatch, caplog, which, case):
     world = World()
     key, plan = AFTER_SUBMIT[case]
     if plan is None:
         world.always.add(key)
     else:
         world.script[key] = plan
-    result = await _run_converter(monkeypatch, world, which)
+    with caplog.at_level(logging.ERROR, logger=CONVERTER_MODULES[which].__name__):
+        result = await _run_converter(monkeypatch, world, which)
     assert _submits(world) == 1 and world.sleeps == []
+    assert f"[worker-1] {CONVERTER_LABELS[which]} job job-1 failed after the paid submit: {key}: the store is " \
+           f"unavailable" in [r.getMessage() for r in caplog.records]
     doc = world.job_doc
     assert doc["status"] == "failed" and doc["error_retryable"] is False and doc["error_message"] == PAID_MESSAGE
     assert doc["error_code"] == "provider_error" and doc["progress"] == 0.0 and "saved_output" not in doc
@@ -745,7 +754,8 @@ async def test_modelslab_a_failed_credit_booking_is_logged_and_the_job_completes
     with caplog.at_level(logging.WARNING, logger=modelslab.__name__):
         result = await _run_converter(monkeypatch, world, "modelslab")
     assert result["status"] == "completed" and _submits(world) == 1 and world.sleeps == []
-    assert any("Failed to record credit for job job-1" in r.getMessage() for r in caplog.records)
+    (record,) = [r for r in caplog.records if "Failed to record credit for job job-1" in r.getMessage()]
+    assert record.exc_info is not None
 
 
 # Pinned as on the base: a provider failure (before or after the submit) is retried.
@@ -797,7 +807,8 @@ async def test_adaptation_book_text_credit_never_raises_and_books_as_before(monk
     world.always.add("record_credit")
     with caplog.at_level(logging.WARNING, logger=adaptation.__name__):
         assert await adaptation._book_text_credit(job, "job-1", "gemini", "m", "usage") is None
-    assert any("Failed to record credit for job job-1" in r.getMessage() for r in caplog.records)
+    (record,) = [r for r in caplog.records if "Failed to record credit for job job-1" in r.getMessage()]
+    assert record.exc_info is not None
 
 
 @pytest.mark.asyncio
@@ -863,7 +874,7 @@ async def test_fail_after_paid_fails_the_job_with_its_saved_output(monkeypatch, 
 
     monkeypatch.setattr(guard, "_sleep", fake_sleep)
     store, machine = _Store(fails=2), _generating()
-    with caplog.at_level(logging.ERROR, logger="app.workers.completion_guard"):
+    with caplog.at_level(logging.WARNING, logger="app.workers.completion_guard"):
         result = await guard.fail_after_paid(store, "job-1", Down("store down"), output={"clips": ["0-0"]},
                                              state_machine=machine, progress=0.0)
     assert machine.status is JobStatus.FAILED and sleeps == [0.5, 1.5] and len(store.writes) == 3
@@ -878,6 +889,7 @@ async def test_fail_after_paid_fails_the_job_with_its_saved_output(monkeypatch, 
     lines = [r.getMessage() for r in caplog.records]
     assert 'S1_SAVED_OUTPUT job=job-1 output={"clips": ["0-0"]}' in lines
     assert any(line.startswith("[job-1] failed after the paid call, not retried: provider_error") for line in lines)
+    assert any(line.startswith("[job-1] writing the job's failed status failed (try 1/3") for line in lines)
 
 
 @pytest.mark.asyncio
