@@ -657,10 +657,29 @@ async def setup_from_sandbox(case_id: str) -> CaseSetup | None:
     return None
 
 
+MAX_REMOTE_PULLS = 5  # #1086 R2: per resolve_setups call, across its cases
+
+
+async def _remote_run_ids(runs_dir: Path) -> list[str]:
+    """Sandbox run IDs in the shared store and not on disk, newest first; ``[]`` when the store can't be listed."""
+    from scripts.rc3_eval import store
+
+    try:
+        ids = await store.remote_run_ids()
+    except Exception as err:  # noqa: BLE001 - offline or no listing permission: fall back as before #1086
+        _say(f"shared store not listed ({type(err).__name__}: {err}); using local runs and the sandbox project")
+        return []
+    have = {p.name for p in store.local_runs(runs_dir)}
+    return [run_id for run_id in reversed(ids) if run_id not in have and not run_id.endswith("-local")]
+
+
 async def resolve_setups(cases: list[Any], profile: str | None, switches_from: Path | None,
                          runs_dir: Path = STATE_DIR / "runs") -> dict[str, CaseSetup]:
     """S9: a profile; else a given sandbox results folder; else the latest sandbox results that recorded the case's
-    switches, then the case's sandbox project. Refuses a case whose switches it can't find."""
+    switches (local folders first, then up to ``MAX_REMOTE_PULLS`` runs pulled from the shared store, #1086 R2), then
+    the case's sandbox project. Refuses a case whose switches it can't find."""
+    from scripts.rc3_eval import store
+
     if profile:
         setup = setup_from_profile(profile)
         return {case.case_id: setup for case in cases}
@@ -675,13 +694,30 @@ async def resolve_setups(cases: list[Any], profile: str | None, switches_from: P
                 raise SystemExit(f"{switches_from}: no run of {case.case_id} recorded its switches")
             out[case.case_id] = setup
         return out
-    folders = sorted((p for p in runs_dir.iterdir() if p.is_dir()), reverse=True) if runs_dir.is_dir() else []
+    folders = sorted(store.local_runs(runs_dir), reverse=True)
+    remote: list[str] | None = None  # listed once, when a case first needs it
+    pulls = 0
+
+    def from_folder(case_id: str, folder: Path) -> CaseSetup | None:
+        results = _sandbox_results(folder)
+        return setup_from_results(case_id, results, folder.name) if results else None
+
     for case in cases:
-        setup = None
-        for folder in folders:
-            results = _sandbox_results(folder)
-            if results and (setup := setup_from_results(case.case_id, results, folder.name)):
-                break
+        setup = next((s for folder in folders if (s := from_folder(case.case_id, folder))), None)
+        if setup is None and pulls < MAX_REMOTE_PULLS:
+            if remote is None:
+                remote = await _remote_run_ids(runs_dir)
+            while setup is None and remote and pulls < MAX_REMOTE_PULLS:
+                run_id = remote.pop(0)
+                pulls += 1
+                try:
+                    folder = await store.pull_run(run_id, runs_dir)
+                except Exception as err:  # noqa: BLE001 - one bad remote run doesn't stop the search
+                    _say(f"{run_id}: not pulled ({type(err).__name__}: {err})")
+                    continue
+                _say(f"{run_id}: pulled from the shared store")
+                folders = sorted([*folders, folder], reverse=True)
+                setup = from_folder(case.case_id, folder)
         setup = setup or await setup_from_sandbox(case.case_id)
         if setup is None:
             raise SystemExit(

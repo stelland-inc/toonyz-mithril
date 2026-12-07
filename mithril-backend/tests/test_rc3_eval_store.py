@@ -191,6 +191,57 @@ def test_push_pending_sends_marked_runs_and_clears_the_marker(s3, runs_dir, caps
     assert capsys.readouterr().out.strip() == f"{RUN}: pushed 3 files"
 
 
+def test_a_failed_upload_after_a_run_is_marked_not_raised_and_push_pending_sends_it_later(s3, runs_dir, capsys):
+    """T4, S9: what ``run.py`` and ``rejudge.py`` do once their files are written."""
+    path = make_run(runs_dir)
+    s3.fail_on.add(store.RUNS + RUN + "/results.json")
+    line = run(store.push_or_mark(path))  # does not raise, so the caller's exit code stands
+    assert line.startswith("not uploaded: upload of rc3-eval/runs/") and line.endswith(f"store.py push {RUN}")
+    assert (path / store.NOT_UPLOADED).exists()
+    assert store.RUNS + RUN + "/manifest.json" not in s3.objects
+
+    s3.fail_on.clear()
+    assert run(store.cmd_push(Namespace(runs=[], pending=True, all_local=False), runs_dir)) == 0
+    assert not (path / store.NOT_UPLOADED).exists()
+    assert store.RUNS + RUN + "/manifest.json" in s3.objects
+    assert run(store.push_or_mark(path)) == f"uploaded {RUN}: already up to date"
+
+
+def test_run_py_names_runs_with_new_run_id_and_pushes_after_each_report():
+    """T4 in both modes: a unique ID, and ``push_or_mark`` right after ``report.write`` and before any return."""
+    import ast
+    import inspect
+
+    from scripts.rc3_eval import run as run_mod
+
+    assert "strftime" not in inspect.getsource(run_mod)
+    for fn, suffix in ((run_mod.run_all, None), (run_mod.run_all_local, "local")):
+        tree = ast.parse(inspect.getsource(fn).lstrip())
+        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
+        named = [c for c in calls if ast.unparse(c.func) == "new_run_id"]
+        assert len(named) == 1 and [a.value for a in named[0].args] == ([suffix] if suffix else [])
+        write = next(c.lineno for c in calls if ast.unparse(c.func) == "report.write")
+        push = [c.lineno for c in calls if ast.unparse(c.func) == "store.push_or_mark"]
+        returns = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Return) and n.lineno > write]
+        assert len(push) == 1 and write < push[0] < min(returns)
+
+
+def test_rejudge_resolves_its_run_and_pushes_after_writing_rejudge_json():
+    """R1: ``rejudge_all`` takes a run ID through ``resolve_run``, and pushes once ``rejudge.json`` is written."""
+    import ast
+    import inspect
+
+    from scripts.rc3_eval import rejudge
+
+    tree = ast.parse(inspect.getsource(rejudge.rejudge_all).lstrip())
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
+    assert [ast.unparse(c.args[0]) for c in calls if ast.unparse(c.func) == "store.resolve_run"] == ["args.run_dir"]
+    write = next(c.lineno for c in calls if ast.unparse(c.func) == "path.write_text")
+    push = [c.lineno for c in calls if ast.unparse(c.func) == "store.push_or_mark"]
+    returns = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Return) and n.lineno > write]
+    assert len(push) == 1 and write < push[0] < min(returns)
+
+
 def test_push_all_local_skips_runs_already_stored_and_exit_code_counts_refusals(s3, runs_dir, capsys):
     stored = make_run(runs_dir, "20261201T012909Z")
     run(store.push_run(stored))
@@ -344,3 +395,106 @@ def test_list_pages_follows_every_page_with_and_without_a_delimiter():
     client = Client([{"Contents": [{"Key": "k1", "Size": 1}]}, {"Contents": [{"Key": "k2"}]}])
     assert _list_pages(client, "bucket", "p/", "") == ([], [("k1", 1), ("k2", 0)])
     assert "Delimiter" not in client.paginator.kwargs
+
+
+# --- readers take run IDs (R1, R2) --------------------------------------------------------------------------------
+
+
+def test_resolve_runs_cli_prepares_the_sandbox_only_to_pull(s3, runs_dir, tmp_path, monkeypatch):
+    from scripts import _sandbox
+
+    prepared = []
+    monkeypatch.setattr(_sandbox, "prepare", lambda *a, **k: prepared.append(k))
+    here = make_run(runs_dir)
+    elsewhere = make_run(tmp_path / "elsewhere", "20261201T012909Z")
+    assert store.resolve_runs_cli([str(elsewhere), RUN], runs_dir=runs_dir) == [str(elsewhere), str(here)]
+    assert prepared == []
+
+    remote = make_run(tmp_path / "other-machine", "20261205T000000Z-abcd")
+    run(store.push_run(remote))
+    got = store.resolve_runs_cli([RUN, "20261205T000000Z-abcd"], runs_dir=runs_dir)
+    assert got == [str(here), str(runs_dir / "20261205T000000Z-abcd")]
+    assert prepared == [{"require_user": False, "require_backend": False}]
+
+    with pytest.raises(SystemExit, match="20261209T000000Z-ffff: no manifest"):
+        store.resolve_runs_cli(["20261209T000000Z-ffff"], runs_dir=runs_dir)
+
+
+def _switches_run(parent: Path, run_id: str, case_id: str) -> Path:
+    from app.core.rc3_switches import SETTING_OF
+
+    values = {**{name: False for name in SETTING_OF.values()}, "rc3_fidelity_contract_enabled": True}
+    path = parent / run_id
+    path.mkdir(parents=True)
+    (path / "results.json").write_text(json.dumps({"inputs": {}, "runs": [
+        {"case_id": case_id, "run_id": f"sb-{run_id}", "env_config": {"switches": values}, "inputs": {"model": "g"}},
+    ]}))
+    return path
+
+
+def _remote_runs(s3, tmp_path, ids_and_cases):
+    for run_id, case_id in ids_and_cases:
+        run(store.push_run(_switches_run(tmp_path / "pushed", run_id, case_id)))
+
+
+def test_resolve_setups_pulls_remote_runs_newest_first_until_one_has_the_case(s3, runs_dir, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from scripts.rc3_eval import local
+
+    _remote_runs(s3, tmp_path, [
+        ("20261201T000000Z", "narin_ep01"),  # older: never reached
+        ("20261202T000000Z-aaaa", "narin_ep01"),  # the newest that has the case
+        ("20261203T000000Z-bbbb", "other_case"),
+        ("20261204T000000Z-cccc-local", "narin_ep01"),  # local runs never give switches: not pulled
+        ("20261205T000000Z-dddd", "other_case"),
+    ])
+    _switches_run(runs_dir, "20261205T000000Z-dddd", "other_case")  # already here: not pulled again
+    s3.objects[store.RUNS + "20261206T000000Z-eeee/results.json"] = b"{}"  # incomplete: counted, skipped
+
+    async def no_project(case_id):
+        raise AssertionError("the store had the case")
+
+    monkeypatch.setattr(local, "setup_from_sandbox", no_project)
+    got = run(local.resolve_setups([SimpleNamespace(case_id="narin_ep01")], None, None, runs_dir=runs_dir))
+    assert got["narin_ep01"].source == "20261202T000000Z-aaaa:sb-20261202T000000Z-aaaa"
+    assert sorted(p.name for p in store.local_runs(runs_dir)) == [
+        "20261202T000000Z-aaaa", "20261203T000000Z-bbbb", "20261205T000000Z-dddd",
+    ]
+
+
+def test_resolve_setups_stops_after_five_pulls_and_falls_back_to_the_project(s3, runs_dir, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from scripts.rc3_eval import local
+
+    _remote_runs(s3, tmp_path, [("20261201T000000Z", "narin_ep01")] +
+                 [(f"2026120{d}T000000Z-000{d}", "other_case") for d in range(2, 8)])
+    asked = []
+
+    async def project(case_id):
+        asked.append(case_id)
+
+    monkeypatch.setattr(local, "setup_from_sandbox", project)
+    with pytest.raises(SystemExit, match="no sandbox run of narin_ep01"):
+        run(local.resolve_setups([SimpleNamespace(case_id="narin_ep01")], None, None, runs_dir=runs_dir))
+    assert len(store.local_runs(runs_dir)) == local.MAX_REMOTE_PULLS
+    assert "20261201T000000Z" not in {p.name for p in store.local_runs(runs_dir)}
+    assert asked == ["narin_ep01"]
+
+
+def test_resolve_setups_without_a_store_falls_back_as_before(runs_dir, monkeypatch):
+    from types import SimpleNamespace
+
+    from scripts.rc3_eval import local
+
+    async def unlisted():
+        raise ConnectionError("offline")
+
+    async def project(case_id):
+        return "from-project"
+
+    monkeypatch.setattr(store, "remote_run_ids", unlisted)
+    monkeypatch.setattr(local, "setup_from_sandbox", project)
+    got = run(local.resolve_setups([SimpleNamespace(case_id="narin_ep01")], None, None, runs_dir=runs_dir))
+    assert got == {"narin_ep01": "from-project"}

@@ -247,6 +247,24 @@ def mark_not_uploaded(run_dir: Path, err: BaseException) -> str:
     return f"not uploaded: {reason}; push later with store.py push {Path(run_dir).name}"
 
 
+async def push_or_mark(run_dir: Path) -> str:
+    """Push a run that just finished; on any failure write the marker instead of raising (S9, T4).
+
+    Returns the line to print. A run that finished locally stays a finished run: callers keep their exit code.
+    """
+    # As in the CLI: the S3 helpers log the expected manifest miss of a first push as an error, and any real failure is
+    # in the returned line anyway.
+    s3_log = logging.getLogger("app.services.s3")
+    level = s3_log.level
+    s3_log.setLevel(logging.CRITICAL)
+    try:
+        return f"uploaded {Path(run_dir).name}: {await push_run(run_dir)}"
+    except Exception as err:  # noqa: BLE001 - offline, no credentials, a refusal: all are reported and marked
+        return mark_not_uploaded(run_dir, err)
+    finally:
+        s3_log.setLevel(level)
+
+
 async def pull_dir(prefix: str, target: Path, *, name: str) -> dict[str, Any]:
     """Fetch everything the manifest under ``prefix`` lists into ``target``, all or nothing; the manifest (T3)."""
     from app.services import s3
@@ -305,6 +323,34 @@ async def resolve_run(arg: str | Path, runs_dir: Path = RUNS_DIR) -> Path:
 def resolve_run_sync(arg: str | Path, runs_dir: Path = RUNS_DIR) -> Path:
     """``resolve_run`` for code with no event loop of its own."""
     return asyncio.run(resolve_run(arg, runs_dir))
+
+
+def resolve_runs_cli(args: list[str], env_file: str | None = None, runs_dir: Path = RUNS_DIR) -> list[str]:
+    """A reader's run arguments as folder paths, for a CLI to call first thing (R1).
+
+    Folders and cached IDs cost nothing. Only when some ID has to be pulled is the sandbox prepared (the guard runs
+    before any ``app`` import), so a reader that works on local folders still needs no sandbox env. Any ID that can't
+    be resolved ends the program with one line per ID.
+    """
+    def local(arg: str) -> Path | None:
+        if Path(arg).is_dir():
+            return Path(arg)
+        return Path(runs_dir) / arg if (Path(runs_dir) / arg).is_dir() else None
+
+    found = {arg: local(arg) for arg in args}
+    missing = [arg for arg, path in found.items() if path is None]
+    if missing:
+        _sandbox.prepare(env_file or _sandbox.DEFAULT_ENV_FILE, require_user=False, require_backend=False)
+        errors = []
+        for arg in missing:
+            try:
+                found[arg] = asyncio.run(pull_run(arg, runs_dir))
+                _say(f"{arg}: pulled from the shared store")
+            except Exception as err:  # noqa: BLE001 - one line per ID
+                errors.append(str(err) if isinstance(err, StoreError) else f"{arg}: {type(err).__name__}: {err}")
+        if errors:
+            raise SystemExit("\n".join(errors))
+    return [str(found[arg]) for arg in args]
 
 
 def local_runs(runs_dir: Path = RUNS_DIR) -> list[Path]:

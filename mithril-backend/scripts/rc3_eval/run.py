@@ -2,11 +2,13 @@
 
     python -m scripts.rc3_eval.run [--case narin_ep01 ...] [--repeats N] [--include-drafts] [--set-baseline] \
         [--judge-model ...] [--concurrency 3]
-    python -m scripts.rc3_eval.run --local [--profile NAME | --switches-from RUN_DIR] [--candidate NAME] \
+    python -m scripts.rc3_eval.run --local [--profile NAME | --switches-from RUN] [--candidate NAME] \
         [--no-cache] [--model ...] [--budget-usd X] [--budget-calls N] [--concurrency 8] [--max-concurrency 16]
 
 Each case runs in its own sandbox project as real RC3 script jobs on the sandbox backend. Output goes to
-``.rc3_eval/runs/<UTC timestamp>/`` (``results.json``, ``report.md`` and the beats each judge call read).
+``.rc3_eval/runs/<run ID>/`` (``results.json``, ``report.md`` and the beats each judge call read), and is then uploaded
+to the shared store, ``rc3-eval/runs/<run ID>/`` in the sandbox bucket (#1086 T4). If the upload fails the run still
+counts: a ``NOT_UPLOADED`` marker is left in the folder for ``store.py push --pending``.
 
 Needs ``RC3_EVAL_USER_ID`` (a sandbox admin) in ``.env.sandbox``, and the backend URL to be the sandbox backend.
 
@@ -23,7 +25,6 @@ import asyncio
 import subprocess
 import sys
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 from scripts import _sandbox
@@ -61,8 +62,9 @@ async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
     # app loads only here, after the guard.
     from app.prompts.rc3_eval_answer import ACTIVE_RC3_EVAL_ANSWER_PROMPT as ANSWER
     from app.prompts.rc3_eval_grade import ACTIVE_RC3_EVAL_GRADE_PROMPT as GRADE
-    from scripts.rc3_eval import report, score, study
+    from scripts.rc3_eval import report, score, store, study
     from scripts.rc3_eval.case import CASE_ROOTS, case_digest, load_cases
+    from scripts.rc3_eval.ids import new_run_id
     from scripts.rc3_eval.local import env_config_switches
     from scripts.rc3_eval.noise import NOISE_PATH
     from scripts.rc3_eval.sandbox_client import (
@@ -87,7 +89,7 @@ async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
     if not cases:
         raise SystemExit("no cases to run (draft cases need --include-drafts)")
 
-    run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    run_id = new_run_id()  # #1086 S2: unique across machines
     out_dir = STATE_DIR / "runs" / run_id
     baseline_path = CASE_ROOTS[0] / "baseline.json"
     client = SandboxClient(sandbox)
@@ -221,6 +223,7 @@ async def run_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
         objective, report.load_agreement(study.STUDY_DIR / "agreement.json"),
     )
     _say(f"report: {out_dir / 'report.md'}")
+    _say(await store.push_or_mark(out_dir))  # #1086 T4, S9: never changes the exit code
 
     not_scored = results["summary"]["not_scored"]
     if args.set_baseline:
@@ -240,8 +243,9 @@ async def run_all_local(args: argparse.Namespace) -> int:
 
     from app.prompts.rc3_eval_answer import ACTIVE_RC3_EVAL_ANSWER_PROMPT as ANSWER
     from app.prompts.rc3_eval_grade import ACTIVE_RC3_EVAL_GRADE_PROMPT as GRADE
-    from scripts.rc3_eval import local, report, study
+    from scripts.rc3_eval import local, report, store, study
     from scripts.rc3_eval.case import CASE_ROOTS, load_cases
+    from scripts.rc3_eval.ids import new_run_id
     from scripts.rc3_eval.limits import AdaptiveLimiter, Budget, Limits
     from scripts.rc3_eval.noise import NOISE_PATH
     from scripts.rc3_eval.sandbox_client import STATE_DIR
@@ -262,13 +266,15 @@ async def run_all_local(args: argparse.Namespace) -> int:
             raise SystemExit(
                 f"unknown candidate {args.candidate!r}; registered: {', '.join(sorted(CANDIDATES)) or 'none'}"
             )
-    setups = await local.resolve_setups(
-        cases, args.profile, Path(args.switches_from) if args.switches_from else None
-    )
+    try:
+        switches_from = await store.resolve_run(args.switches_from) if args.switches_from else None  # #1086 R1
+    except store.StoreError as err:
+        raise SystemExit(f"--switches-from: {err}") from None
+    setups = await local.resolve_setups(cases, args.profile, switches_from)
     model = args.model or _local_model(cases, setups)
     judge_model = args.judge_model or model
 
-    run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + "-local"
+    run_id = new_run_id("local")  # #1086 S2
     out_dir = STATE_DIR / "runs" / run_id
     limits = Limits(AdaptiveLimiter(args.concurrency, ceiling=args.max_concurrency or args.concurrency * 2))
     budget = Budget(usd=args.budget_usd, calls=args.budget_calls)
@@ -329,6 +335,7 @@ async def run_all_local(args: argparse.Namespace) -> int:
         objective, report.load_agreement(study.STUDY_DIR / "agreement.json"),
     )
     _say(f"report: {out_dir / 'report.md'} (${done['cost_usd']:.2f}, {done['time_s'] / 60:.1f} min)")
+    _say(await store.push_or_mark(out_dir))  # #1086 T4, S9
     return 1 if results["summary"]["not_scored"] or done["not_started"] else 0
 
 
@@ -372,7 +379,7 @@ def main() -> None:
     local_group.add_argument("--local", action="store_true", help="run the script step here, not on sandbox")
     switches = local_group.add_mutually_exclusive_group()
     switches.add_argument("--profile", help="switches from this quality profile")
-    switches.add_argument("--switches-from", help="switches from this sandbox results folder (.rc3_eval/runs/<id>)")
+    switches.add_argument("--switches-from", help="switches from this sandbox run (a run dir or run ID)")
     local_group.add_argument("--no-cache", action="store_true", help="don't reuse cached 01 replies")
     local_group.add_argument("--model", help="script model (default: the reference sandbox run's)")
     local_group.add_argument("--budget-usd", type=float, help="start no run that would cross this estimated cost")

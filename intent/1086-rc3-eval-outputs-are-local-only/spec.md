@@ -173,7 +173,8 @@ New here:
   argument with `resolve_run`. `rejudge.py` pushes `rejudge.json` and rewrites the manifest after it writes.
 - **R2.** `local.resolve_setups` without arguments: when no local folder has a run of the case, it lists remote runs
   newest first and pulls them until one records the case's switches, at most 5 pulls. It then falls back to
-  `setup_from_sandbox` as today.
+  `setup_from_sandbox` as today. The 5 pulls are shared by all the cases of one call, not given to each case, and
+  every run pulled is searched for the cases after it.
 - **R3.** `measured_run_cost` (#1079) stays local-only. A machine with no local runs passes `--run-cost-usd` or runs one,
   as today.
 

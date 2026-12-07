@@ -1,7 +1,7 @@
 """The optimizer's commands (#1079 L1, L5, L6).
 
     python -m scripts.rc3_optimizer run --budget-usd 40 --reflector-model <model> [--generations 5] [--seed N]
-        [--exploratory] [--run-cost-usd X] [--profile NAME | --switches-from RUN_DIR] [--model M] [--judge-model M]
+        [--exploratory] [--run-cost-usd X] [--profile NAME | --switches-from RUN] [--model M] [--judge-model M]
         [--case ID ...]
     python -m scripts.rc3_optimizer report O001 [--out PATH]
     python -m scripts.rc3_optimizer promote O001
@@ -116,7 +116,13 @@ async def run_command(args: argparse.Namespace) -> int:
     if not cases:
         raise SystemExit("no train cases to run")
     held_names, held_record = heldout_names(split, args.exploratory)
-    setups = await local.resolve_setups(cases, args.profile, Path(args.switches_from) if args.switches_from else None)
+    from scripts.rc3_eval import store as eval_store
+
+    try:
+        switches_from = await eval_store.resolve_run(args.switches_from) if args.switches_from else None  # #1086 R1
+    except eval_store.StoreError as err:
+        raise SystemExit(f"--switches-from: {err}") from None
+    setups = await local.resolve_setups(cases, args.profile, switches_from)
     model = args.model or _local_model(cases, setups)
     judge_model = args.judge_model or model
 
@@ -207,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
                      help="mean cost of one local run until this run has its own (default: the newest local results)")
     switches = run.add_mutually_exclusive_group()
     switches.add_argument("--profile", help="switches from this quality profile")
-    switches.add_argument("--switches-from", help="switches from this sandbox results folder")
+    switches.add_argument("--switches-from", help="switches from this sandbox run (a run dir or run ID)")
     run.add_argument("--model", help="script model (default: the reference sandbox run's)")
     run.add_argument("--judge-model", help="judge model (default: the script model)")
     run.add_argument("--case", action="append", help="train case ID; repeat for several (default: all train)")
