@@ -653,9 +653,12 @@ async def test_drafting_at_the_gate_keeps_to_the_series_the_job_checked(voices, 
     try:
         with pytest.raises(series_link.SeriesLinkChanged):
             await rc3_voices.draft_script_voices("p1", RUN_DOC, [BOY])
+        assert voices.profiles == {}
+        voices.series = "S1"  # the series the job checked: drafted
+        assert await rc3_voices.draft_script_voices("p1", RUN_DOC, [BOY]) == [f"name:{BOY}"]
     finally:
         series_link._CHECKED_SERIES.set(None)
-    assert voices.profiles == {}
+    voices.profiles.clear()
 
     async def no_project(project_id):
         return None
@@ -668,8 +671,11 @@ async def test_drafting_at_the_gate_keeps_to_the_series_the_job_checked(voices, 
 async def test_the_plan_gate_drafts_nothing_when_every_speaker_has_a_profile(plan_gate, monkeypatch):
     wire(monkeypatch, plan_gate.voices, glossary=copy.deepcopy(qa.RUN_1), masters=[])
 
-    async def never(*args, **kwargs):
-        raise AssertionError("no draft is asked for when no voice is missing")
+    asked = []
+
+    async def never(*args, **kwargs):  # an error here would be logged and swallowed by the gate: record the call instead
+        asked.append(args)
+        return []
 
     async def lookup(project_id, speakers):
         return {s: {"characterKey": "name:P1", "docId": "d1", "version": 1, "status": "approved",
@@ -678,7 +684,7 @@ async def test_the_plan_gate_drafts_nothing_when_every_speaker_has_a_profile(pla
     monkeypatch.setattr(rc3_voices, "draft_script_voices", never)
     monkeypatch.setattr(rc3_voices, "lookup", lookup)
     await _process(plan_gate, [generation_reply()])
-    assert "VOICE_NOT_APPROVED" not in plan_gate.runs.doc["planChecks"]
+    assert "VOICE_NOT_APPROVED" not in plan_gate.runs.doc["planChecks"] and asked == []
 
 
 @pytest.mark.asyncio
