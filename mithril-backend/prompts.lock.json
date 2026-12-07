@@ -156,11 +156,11 @@
     "version": "v2.step3-v1"
   },
   "rc3_direction_editor": {
-    "hash": "8c5f67ef5264",
+    "hash": "e8929a8db54d",
     "version": "v3"
   },
   "rc3_direction_editor_takes": {
-    "hash": "2924724085cf",
+    "hash": "175506d08db4",
     "version": "v3"
   },
   "rc3_direction_one_framing": {
@@ -196,19 +196,19 @@
     "version": "v2.step3-v1"
   },
   "rc3_direction_reading": {
-    "hash": "0c361a57273e",
+    "hash": "2791f6b8c6de",
     "version": "v5"
   },
   "rc3_direction_reading_source": {
-    "hash": "c757efcb1b33",
+    "hash": "ab1fc8f96813",
     "version": "v5.source-v2"
   },
   "rc3_direction_reading_source_step3": {
-    "hash": "5ccf9b273073",
+    "hash": "6707046d99b5",
     "version": "v5.source-v2.step3-v1"
   },
   "rc3_direction_reading_step3": {
-    "hash": "30886a2f3a49",
+    "hash": "49562b500389",
     "version": "v5.step3-v1"
   },
   "rc3_direction_source": {

@@ -2,10 +2,10 @@
   "_comment": "E-02 off: SHA-256 of every 03 provider call, written on the base commit before the switch existed. Written by tests/test_rc4_direction_source_off.py --write; never edit by hand.",
   "requests": {
     "package.oneFraming+budget.call00": "7832764a847c7c14d3105dc9d13272ab457a19613c881ca0393b3492d6cae0b5",
-    "package.reading.call00": "f838cf6132cdb4b12f929583d9a77f847ec48f27938c41421ddf7b12fb6a3194",
+    "package.reading.call00": "a9ddd39938fb9690fefeed7494849ef7fb27922d12c404629ec6a82a26d43fca",
     "qa_s1.oneFraming+budget.call00": "ab150056c1d9556ef46d66994398166752341e4976841c9eb7d280e04e05a32f",
-    "qa_s1.reading.call00": "55cf52a7aed663b8efca4aa14f921af3e8e8ebdffc980ab261f1f8412565cd57",
+    "qa_s1.reading.call00": "df1fa86e5aa6df991075514e4283413eca0fbdd21ebc53cd201f9f5625702231",
     "qa_s1_long.oneFraming+budget.call00": "ab150056c1d9556ef46d66994398166752341e4976841c9eb7d280e04e05a32f",
-    "qa_s1_long.reading.call00": "55cf52a7aed663b8efca4aa14f921af3e8e8ebdffc980ab261f1f8412565cd57"
+    "qa_s1_long.reading.call00": "df1fa86e5aa6df991075514e4283413eca0fbdd21ebc53cd201f9f5625702231"
   }
 }

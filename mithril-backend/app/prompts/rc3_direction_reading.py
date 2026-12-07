@@ -41,7 +41,7 @@ TAKE_PATHS = (
 )
 TENSION_MIN, TENSION_MAX = 1, 5
 
-RC3_TAKE_RULES = """- 샷마다 다른 글보다 먼저 `take`를 쓴다: 카메라가 끊기지 않고 움직이는 길 하나(path), 그 이유(reason), 이 샷에서 얼굴이 보이는 인물의 actor_ref(faces_seen). 대본에서 kind가 reaction인 beat의 인물은 그 beat가 있는 샷의 faces_seen에 있어야 한다. 꿈·회상·상상을 바깥에서 지켜보는 인물은 예외다: 그 장면의 누군가에게 소리 내어 말하거나 손을 뻗거나 만지거나 달려가는 샷이 아니면 faces_seen에 넣지 않는다. faces_seen에 없는 인물의 연기는 몸(어깨, 손, 걸음)이나 목소리로만 쓴다. path는 주어진 영어 값 중 하나를 그대로 쓴다."""
+RC3_TAKE_RULES = """- 샷마다 다른 글보다 먼저 `take`를 쓴다: 카메라가 끊기지 않고 움직이는 길 하나(path), 그 이유(reason), 이 샷에서 얼굴이 보이는 인물의 actor_ref(faces_seen). 대본에서 kind가 reaction인 beat의 인물은 그 beat가 있는 샷의 faces_seen에 있어야 한다. 꿈·기억·상상 속 자기의 어린 시절이나 과거 모습을 바깥에서 지켜보는 사람은 예외다: 그 샷의 beat가 그 사람의 행동(action)이거나 소리 내어 하는 말이 아니면 faces_seen에 넣지 않는다. faces_seen에 없는 인물의 연기는 몸(어깨, 손, 걸음)이나 목소리로만 쓴다. path는 주어진 영어 값 중 하나를 그대로 쓴다."""
 
 RC3_DIRECTION_READING_RULES = (
     """## 연출 해석: 샷보다 먼저, 짧게
