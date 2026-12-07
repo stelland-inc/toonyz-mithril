@@ -293,22 +293,32 @@ _SCOPE_CODES = frozenset({"SERIES_GATE_CLOSED", "NO_PROJECT", "SERIES_ID", "SCOP
 
 
 def _step3_store() -> Any:
-    """The Step 3 store on the server's Firestore client (as the K-2 routes make theirs); read only here."""
+    """The Step 3 store on the server's Firestore client, made only for the package's entry point."""
     from app.services import rc3_step3_store
     from app.services.firestore import get_db
 
     return rc3_step3_store.Rc3Step3Store(get_db())
 
 
-async def _step3_held(project_id: str) -> dict[str, list[str]] | None:
+async def _step3_held(project_id: str, script: Any) -> dict[str, list[str]] | None:
     """CD-103 fix pass: for each script ID the episode's Step 3 links hold, the other IDs its record
-    holds. {} when Step 3 is off for the project (the shared rule) or the Store keeps its records
-    out of reach (a series scope); None when they should be there and could not be read."""
+    holds. Read through the package's entry point only (``build_for_episode``, A19-D7: the store
+    is made for it and never read here), with the run's script and no paragraphs. {} when Step 3 is
+    off for the project (the shared rule, asked before a store is made) or the Store keeps its
+    records out of reach (a series scope); None when they should be there and could not be read."""
+    from app.core import rc3_step3_package as package
+
     settings = get_settings()
     if not step3_access.enabled(settings) or not step3_access.opted_in(project_id, settings):
         return {}
     try:
-        read = await _step3_store().read_for_package(f"projects/{project_id}")
+        built = await package.build_for_episode(_step3_store(), f"projects/{project_id}", script=script, paragraphs=[])
+    except package.PackageError as err:
+        if err.code in (package.OFF, package.NOT_OPTED_IN):
+            return {}
+        logger.warning("[RC3-VOICES] no script voice drafted in %s: the Step 3 package was refused (%s)", project_id,
+                       err.code)
+        return None
     except ValueError as err:
         if getattr(err, "code", None) in _SCOPE_CODES:
             return {}
@@ -319,12 +329,11 @@ async def _step3_held(project_id: str) -> dict[str, list[str]] | None:
         logger.warning("[RC3-VOICES] no script voice drafted in %s: Step 3 could not be read", project_id,
                        exc_info=True)
         return None
-    held: dict[str, list[str]] = {}
-    for link in read.links.values():
-        ids = [entry.get("id") for entry in link.get("ids") or [] if isinstance(entry, dict)]
-        for script_id in ids:
-            held[script_id] = [other for other in ids if other != script_id]
-    return held
+    by_record: dict[str, list[str]] = {}
+    for script_id, entry in built["lookup"].items():
+        by_record.setdefault(entry["recordKey"], []).append(script_id)
+    return {script_id: [other for other in ids if other != script_id]
+            for ids in by_record.values() for script_id in ids}
 
 
 def _base_profiles(profiles: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -378,7 +387,7 @@ async def _script_drafts(
     joined: list[str] = []
     if not speakers:
         return made, joined, 0
-    held = await _step3_held(project_id)
+    held = await _step3_held(project_id, run.get("script"))
     if held is None:
         return made, joined, len(speakers)
     runs = get_rc3_run_service()

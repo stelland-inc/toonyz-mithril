@@ -667,9 +667,13 @@ def test_only_the_direction_handler_calls_the_package():
     # Direction: ``services/rc3_step3_gate.py`` through build_for_episode only, no settings argument, after the submit
     # route's person check; and the gate's pure module ``core/rc3_step3_gate.py``, which reads a built package's
     # ``roles`` / ``kinds`` through ``role_of`` / ``kind_of`` and calls no builder (tests/test_rc3_step3_gate_package.py).
+    # CD-103 fix pass (CD103R-Medium-1): the Voice Bible's script drafts, through build_for_episode only, no settings
+    # argument, after the shared switch and opt-in rule, with the run's script and no paragraphs, to read which script IDs
+    # one record holds (its ``lookup``) and never draft a second voice for a known person.
     # Any other caller is a change this pin makes a reviewer see.
     assert users == {"workers/handlers/rc3_direction_generation.py", "services/rc4_render_pins.py",
-                     "api/routes/rc3_step3_records.py", "services/rc3_step3_gate.py", "core/rc3_step3_gate.py"}
+                     "api/routes/rc3_step3_records.py", "services/rc3_step3_gate.py", "core/rc3_step3_gate.py",
+                     "workers/handlers/rc3_voices.py"}
 
 
 # --- AC-7: a later change ----------------------------------------------------------------------------------------------
