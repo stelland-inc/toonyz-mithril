@@ -12,6 +12,7 @@ Offline and $0: every model call is a fake."""
 from __future__ import annotations
 
 import copy
+import dataclasses
 import importlib
 import json
 from pathlib import Path
@@ -31,6 +32,7 @@ from app.prompts.rc3_direction_reading import (
     RC3_TAKE_RULES,
     READING_VERSION,
 )
+from app.workers.handlers import rc3_calls
 from app.workers.handlers import rc3_direction_generation as handler
 from tests import rc4_e1_support as s
 from tests.test_rc3_direction_handler import env  # noqa: F401 - env is a fixture
@@ -51,6 +53,15 @@ def _w():
 def readers(monkeypatch):
     monkeypatch.setattr(sg, "_V2_READERS", {})  # restored after each test: other tests need none registered
     v2.register_readers()
+
+
+@pytest.fixture(autouse=True)
+def no_ledger(monkeypatch):
+    """The job's cost bookings are kept here: no Firestore or cloud credential is reached for."""
+    async def book(job, provider, cost):
+        return None
+
+    monkeypatch.setattr(rc3_calls, "book_rc3_cost", book)
 
 
 def _script(scene=None):
@@ -131,6 +142,18 @@ def test_ids_that_are_not_characters_are_ignored_and_order_follows_the_script():
     scene = _scene(_beat("B1", "action", CHILD, "I_PHONE", None, 3), _beat("B2", "reaction", "C_", "C_SORA_PRESENT"),
                    _beat("B3", "action", "C_SORA_CHILD"), _beat("B4", "dialogue", NOW))
     assert _found(_script(scene)).of("SCENE_01") == ("C_SORA_PRESENT", NOW)
+
+
+def test_only_character_ids_with_a_name_count():
+    """An ID without ``C_`` (an item, a malformed ref) is never a watcher, even one that reads as a later form."""
+    scene = _scene(_beat("B1", "action", CHILD), _beat("B2", "reaction", "MINA_PRESENT", "C_", "I_MINA_ADULT"))
+    assert dict(_found(_script(scene)).by_scene) == {}
+
+
+def test_the_watchers_cannot_be_changed_once_found():
+    found = _found()
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        found.thoughts = frozenset({"B004"})
 
 
 def test_scenes_without_an_id_or_beats_are_skipped():
@@ -301,8 +324,10 @@ def test_faces_without_leaves_other_scenes_and_unnamed_shots_alone():
 def test_the_fact_says_what_to_do_in_words_the_editor_can_act_on():
     facts = [f for f in editor.code_facts(_direction(), _script(), {}, None, _notes(), watchers=_found())
              if f["code"] == "WATCHER_SEEN"]
-    detail = facts[0]["detail"]
-    assert NOW in detail and "faces_seen" in detail and "시점" in detail and "지켜보는" in detail
+    assert facts[0]["detail"] == (
+        f"{NOW}는 꿈·회상·상상을 바깥에서 지켜보는 인물인데 이 샷의 faces_seen에 있다. 이 샷의 대본에서 {NOW}는 소리 내어 말하지 "
+        "않는다. 그 장면의 누군가에게 손을 뻗거나 만지거나 달려가는 샷이 아니면, "
+        f"{NOW}를 faces_seen과 화면에서 빼고 카메라를 {NOW}가 보는 시점에 둔다. 반응은 소리로 전한다.")
     assert all(set(f) == {"shot_id", "code", "detail"} for f in facts)
 
 
@@ -407,6 +432,21 @@ async def test_a_scene_with_no_watchers_gets_exactly_the_payload_it_got_before()
 
 
 @pytest.mark.asyncio
+async def test_off_the_v4_path_no_faces_are_sent_even_with_watchers():
+    made = []
+
+    async def call_pass(payload, scene_id, attempt):
+        made.append(copy.deepcopy(payload))
+        raise RuntimeError("stop after the first request")
+
+    await rc3_staging.stage_scenes(
+        script=_script(), direction={"shots": copy.deepcopy(F["shots"])}, assets=[], paragraphs=[], call_pass=call_pass,
+        timelines=DREAM, watchers=_found(), faces={n["shot_id"]: list(n["take"]["faces_seen"]) for n in F["takes"]})
+    assert made and not any("faces_seen" in x for x in made[0]["shots"])
+    assert made[0]["scene"]["timeline"]["watchers"] == [NOW]
+
+
+@pytest.mark.asyncio
 async def test_without_faces_the_payload_still_names_the_watchers():
     _r, made = await _stage(watchers=_found(), faces=False)
     first = made[0][1]
@@ -465,13 +505,14 @@ async def test_the_job_finds_the_watchers_once_with_the_timelines_on_and_passes_
     job = Job(env, monkeypatch, {"S02_MEETING": [s.ref_s02()], "S03_WARNING": [s.ref_s03()]},
               scenes=("S02_MEETING", "S03_WARNING"), gates=gates)
     env.runs.run["voiceoverRepairs"] = [{"beatId": "B7", "from": "voiceover", "to": "spoken"}]
+    env.runs.run["sceneTimelineOverrides"] = {"S03_WARNING": "dream"}  # the PD's own timeline is the one used
     monkeypatch.setattr(handler.rc3_watchers, "find", find)
     assert (await job.run())["status"] == "completed"
     if gates:
         assert len(seen.calls) == 1
         script, timelines, thoughts = seen.calls[0]
         assert script == env.runs.run["script"] and thoughts == frozenset({"B7"})
-        assert set(timelines) == {"S02_MEETING", "S03_WARNING"}
+        assert {k: v["timeline"] for k, v in timelines.items()} == {"S02_MEETING": "main", "S03_WARNING": "dream"}
         assert job.stage_kwargs[0]["watchers"] is sentinel
     else:
         assert seen.calls == [] and "watchers" not in job.stage_kwargs[0]
@@ -483,7 +524,7 @@ async def test_the_job_gives_the_editor_and_the_reading_the_watchers(env, monkey
     from tests.test_rc3_direction_handler import _process
     from tests.test_rc3_direction_reading import _fixture_extended
 
-    sentinel = _w().Watchers({"S": ("C_X",)})
+    sentinel = _w().Watchers({"SC1": ("P2",)})  # P2's face is in the take of SH1, where P2 says nothing
     for name in TIMELINE_GATES:
         monkeypatch.setattr(handler.settings, name, True)
     monkeypatch.setattr(handler.rc3_watchers, "find", lambda script, timelines, thoughts=frozenset(): sentinel)
@@ -503,6 +544,7 @@ async def test_the_job_gives_the_editor_and_the_reading_the_watchers(env, monkey
     env.runs.doc.update({"directionEditor": editor.EDITOR_VERSION, "directionReading": READING_VERSION})
     await _process(env, [_fixture_extended(), _edited(takes=True)])
     assert facts_kwargs == [sentinel, sentinel] and reading_kwargs and all(r is sentinel for r in reading_kwargs)
+    assert ("S01_SH01", "WATCHER_SEEN") in [(f["shot_id"], f["code"]) for f in env.runs.doc["editorPass"]["facts"]]
 
 
 @pytest.mark.asyncio
@@ -521,8 +563,8 @@ async def test_with_the_timelines_off_the_editor_and_the_reading_get_no_watchers
                         lambda *a, **k: reading_kwargs.append(k) or real_reading(*a, **k))
     env.runs.doc.update({"directionEditor": editor.EDITOR_VERSION, "directionReading": READING_VERSION})
     await _process(env, [_fixture_extended(), _edited(takes=True)])
-    assert facts_kwargs and all(k.get("watchers") is None for k in facts_kwargs)
-    assert reading_kwargs and all(k.get("watchers") is None for k in reading_kwargs)
+    assert facts_kwargs and all("watchers" not in k for k in facts_kwargs)  # off: no new argument at all
+    assert reading_kwargs and all("watchers" not in k for k in reading_kwargs)
 
 
 # --- the prompt rules -------------------------------------------------------------------------------------------------------------

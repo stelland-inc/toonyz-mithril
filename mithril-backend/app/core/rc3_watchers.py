@@ -57,21 +57,15 @@ class Watchers:
 
 
 def _placed(who: str, beats: Mapping[Any, Any], shot: Mapping[str, Any], thoughts: frozenset[str]) -> bool:
-    for beat_id in shot.get("primary_beat_ids") or []:
-        beat = beats.get(beat_id)
-        if (isinstance(beat, dict) and beat.get("kind") == "dialogue" and who in (beat.get("actor_refs") or [])
-                and beat.get("delivery") != VOICEOVER and beat_id not in thoughts):
-            return True
-    return False
+    return any(isinstance(beat, dict) and beat.get("kind") == "dialogue" and who in (beat.get("actor_refs") or [])
+               and beat.get("delivery") != VOICEOVER and beat_id not in thoughts
+               for beat_id in shot.get("primary_beat_ids") or [] for beat in [beats.get(beat_id)])
 
 
 def _cast(scene: Mapping[str, Any]) -> list[str]:
-    out: dict[str, None] = {}
-    for beat in scene.get("beats") or []:
-        for ref in beat.get("actor_refs") or []:
-            if isinstance(ref, str) and ref.startswith("C_") and story_position._name_and_age(ref)[0]:
-                out.setdefault(ref, None)
-    return list(out)
+    """The scene's characters (``C_`` IDs with a #984 name part), in script order, once each."""
+    return list(dict.fromkeys(ref for beat in scene.get("beats") or [] for ref in beat.get("actor_refs") or []
+                              if isinstance(ref, str) and ref.startswith("C_") and story_position._name_and_age(ref)[0]))
 
 
 def _scene_watchers(scene: Mapping[str, Any]) -> tuple[str, ...]:
