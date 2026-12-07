@@ -156,12 +156,12 @@
     "version": "v2.step3-v1"
   },
   "rc3_direction_editor": {
-    "hash": "b2da21751dce",
-    "version": "v2"
+    "hash": "8c5f67ef5264",
+    "version": "v3"
   },
   "rc3_direction_editor_takes": {
-    "hash": "408d595f9b06",
-    "version": "v2"
+    "hash": "2924724085cf",
+    "version": "v3"
   },
   "rc3_direction_one_framing": {
     "hash": "72fde4f2f382",
@@ -196,20 +196,20 @@
     "version": "v2.step3-v1"
   },
   "rc3_direction_reading": {
-    "hash": "dcc99bec0010",
-    "version": "v4"
+    "hash": "0c361a57273e",
+    "version": "v5"
   },
   "rc3_direction_reading_source": {
-    "hash": "8de0bd5270bd",
-    "version": "v4.source-v2"
+    "hash": "c757efcb1b33",
+    "version": "v5.source-v2"
   },
   "rc3_direction_reading_source_step3": {
-    "hash": "e411fa3bc7b8",
-    "version": "v4.source-v2.step3-v1"
+    "hash": "5ccf9b273073",
+    "version": "v5.source-v2.step3-v1"
   },
   "rc3_direction_reading_step3": {
-    "hash": "57711f62aeb7",
-    "version": "v4.step3-v1"
+    "hash": "30886a2f3a49",
+    "version": "v5.step3-v1"
   },
   "rc3_direction_source": {
     "hash": "c096618bb755",

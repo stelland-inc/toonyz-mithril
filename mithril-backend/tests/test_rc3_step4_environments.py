@@ -435,8 +435,8 @@ async def test_the_worker_reads_then_edits(monkeypatch, env, booked, environment
     assert first["system_instruction"] == direction_template(True, True, True).render()
     assert second["system_instruction"] == direction_editor_template(True).render()
     assert (first["meta"], second["meta"]) == (
-        {"stage": "rc3_direction", "prompt_version": "v4"},
-        {"stage": "rc3_direction_editor", "prompt_version": "v2"},
+        {"stage": "rc3_direction", "prompt_version": "v5"},
+        {"stage": "rc3_direction_editor", "prompt_version": "v3"},
     )
     assert list(first["schema"]["properties"])[0] == "reading" and list(second["schema"]["properties"])[0] == "review"
     sent = json.loads(second["prompt"])
