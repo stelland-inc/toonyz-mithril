@@ -429,11 +429,12 @@ async def test_a_job_with_no_record_writes_only_the_job_and_the_dlq(monkeypatch)
 
 @pytest.mark.asyncio
 async def test_a_record_with_no_failed_form_is_left_when_it_cannot_be_restored(monkeypatch):
-    guard = _guard(monkeypatch, [])
+    sleeps: list = []
+    guard = _guard(monkeypatch, sleeps)
     store = Store({"record:completed": -1})
     result = await guard.settle_error(store, _job_doc(), _saved_error(guard, store, record_failed=False), _uploading())
     assert store.tries("record:completed") == 3 and store.tries("record:failed") == 0
-    assert result["record_restored"] is False
+    assert result["record_restored"] is False and sleeps == [0.5, 1.5]  # nothing else is tried
 
 
 @pytest.mark.asyncio
@@ -473,3 +474,27 @@ async def test_the_terminal_metric_is_emitted_only_for_a_write_that_lands(monkey
             await service.update_job_status("job-1", JobStatus.COMPLETED)
     await service.update_job_status("job-1", JobStatus.COMPLETED)
     assert emitted == [JobStatus.COMPLETED]
+
+
+@pytest.mark.asyncio
+async def test_the_saved_output_line_keeps_non_ascii_text_readable(monkeypatch, caplog):
+    guard = _guard(monkeypatch, [])
+    caplog.set_level("ERROR", logger=guard.__name__)
+    from app.core.errors import ErrorCode
+
+    error = guard.OutputSavedWriteFailed(ErrorCode.OUTPUT_SAVED_JOB_WRITE_FAILED, job_id="job-1",
+                                         output={"saved_on": "프로젝트 문서"}, what="w", cause=RuntimeError("down"))
+    await guard.settle_error(Store(), _job_doc(), error, _uploading())
+    assert caplog.records[0].getMessage() == 'S1_SAVED_OUTPUT job=job-1 output={"saved_on": "프로젝트 문서"}'
+
+
+@pytest.mark.asyncio
+async def test_a_status_that_is_not_terminal_emits_no_terminal_metric(monkeypatch):
+    from app.services.firestore import JobQueueService
+
+    service = JobQueueService.__new__(JobQueueService)
+    service.update_job = AsyncMock()
+    emitted = []
+    monkeypatch.setattr(service, "_emit_terminal_health_metrics", lambda status, code: emitted.append(status))
+    await service.update_job_status("job-1", JobStatus.GENERATING, progress=0.3)
+    assert emitted == [] and service.update_job.await_count == 1

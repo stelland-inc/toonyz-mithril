@@ -241,9 +241,9 @@ IMAGE = {"image_url": "https://cdn/out.png", "s3_file_name": "out.png"}
 VIDEO = {"video_url": "https://cdn/out.mp4", "s3_file_name": "out.mp4"}
 
 
-async def run_image(mp, w):
+async def run_image(mp, w, frame_id="f1"):
     m = image_generation
-    _common(mp, m, w, _job(frame_id="f1"))
+    _common(mp, m, w, _job(frame_id=frame_id))
     mp.setattr(m, "get_image_frame_service", lambda: FakeRecords(w))
     mp.setattr(m, "_stage_prepare", _stage(w, JobStatus.PREPARING, returns=([], [], [])))
     mp.setattr(m, "_stage_generate", _stage(w, JobStatus.GENERATING, returns=b"png", provider=True))
@@ -251,9 +251,9 @@ async def run_image(mp, w):
     return await m.process_image_generation("job-1", "worker-1")
 
 
-async def run_bg(mp, w):
+async def run_bg(mp, w, bg_id="bg1"):
     m = bg_generation
-    _common(mp, m, w, _job(bg_id="bg1", bg_angle="front", bg_name="Cafe"))
+    _common(mp, m, w, _job(bg_id=bg_id, bg_angle="front", bg_name="Cafe"))
     mp.setattr(m, "get_bg_angle_service", lambda: FakeRecords(w))
     mp.setattr(m, "build_bg_sheet_qa_report", lambda *a, **k: {"items": [], "overall_pass": True})
     mp.setattr(m, "_stage_prepare", _stage(w, JobStatus.PREPARING, returns=[]))
@@ -262,9 +262,9 @@ async def run_bg(mp, w):
     return await m.process_bg_generation("job-1", "worker-1")
 
 
-async def run_prop(mp, w, head_crop=(None, "disabled")):
+async def run_prop(mp, w, head_crop=(None, "disabled"), prop_id="prop-1"):
     m = prop_design_sheet_generation
-    _common(mp, m, w, _job(prop_id="prop-1", prop_name="C_A", prop_category="character", style_retry_count=0,
+    _common(mp, m, w, _job(prop_id=prop_id, prop_name="C_A", prop_category="character", style_retry_count=0,
                            max_style_retries=2, style_attempt=0))
     mp.setattr(m, "get_prop_design_sheet_service", lambda: FakeRecords(w))
     mp.setattr(m.settings, "judge_gate7_enabled", False, raising=False)
@@ -626,13 +626,16 @@ async def test_a_record_that_cannot_show_the_result_is_failed_with_the_saved_add
 
 
 @pytest.mark.asyncio
-async def test_a_batch_whose_step_cannot_be_restored_keeps_its_step(monkeypatch, world):
+async def test_a_batch_whose_step_cannot_be_restored_keeps_its_step(monkeypatch, world, caplog):
+    caplog.set_level("ERROR", logger="app.workers.completion_guard")
     world.fail_always("update_job_status:completed")
     world.fail_always("update_step:completed")
     result = await run_batch(monkeypatch, world)
     assert result["record_restored"] is False and world.tries("update_step:completed") == 3
+    assert world.sleeps == [0.5, 1.5, 0.5, 1.5]  # the job's write, then the step's; the step has no failed form
     assert world.records["update_step"]["current_step"] == "processing"
     assert world.job_doc["status"] == "failed"
+    assert "[job1] the ID converter step could not be written" in [r.getMessage() for r in caplog.records]
 
 
 @pytest.mark.asyncio
@@ -806,3 +809,18 @@ async def test_a_prop_sheet_s_headless_copy_is_part_of_its_saved_output(monkeypa
     result = await run_prop(monkeypatch, world, head_crop=(b"edited", "ok"))
     assert result["error_code"] == JOB_WRITE_FAILED
     assert world.job_doc["saved_output"] == {**IMAGE, "headless_image_url": "https://cdn/out-headless.png"}
+    assert world.records["update_prop_design_sheet"]["headlessSheetImageRef"] == "https://cdn/out-headless.png"
+    assert world.records["update_prop_design_sheet"]["status"] == "completed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("driver,record_id,method", [(run_image, "frame_id", "update_frame_status"),
+                                                     (run_bg, "bg_id", "update_angle_status"),
+                                                     (run_prop, "prop_id", "update_prop_design_sheet")])
+async def test_a_job_with_no_record_restores_nothing_when_its_completed_write_never_lands(
+        monkeypatch, world, driver, record_id, method):
+    world.fail_always("update_job_status:completed")
+    result = await driver(monkeypatch, world, **{record_id: None})
+    assert result["status"] == "failed" and result["record_restored"] is False
+    assert world.sleeps == [0.5, 1.5]  # only the job's write was retried
+    assert not any(c[0] == method and c[2].get("status") != "generating" for c in world.calls)
