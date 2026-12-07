@@ -179,4 +179,25 @@ describe('useRc3DirectionOrchestrator', () => {
     expect(await result.current.submitJob()).toEqual({ success: false, error: 'not approved' });
     expect(await result.current.cancelJob('j1')).toEqual({ success: false, error: 'nope' });
   });
+
+  it('E-04b: submitJob sends a start-anyway reason only when given, and passes the check answer back', async () => {
+    const step3 = { status: 'STOP', required: [{ ids: ['C_MIRA'], role: 'supporting' }], optional: [], failed: false };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, json: async () => ({ error: 'stop', code: 'step3_not_ready', step3 }) })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ jobId: 'j2', status: 'pending', createdAt: 'now', step3Gate: { status: 'WARN' } }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+    const { result } = renderHook(() => useRc3DirectionOrchestrator({ projectId: 'p1', runId: 'run1' }));
+
+    expect(await result.current.submitJob()).toEqual({ success: false, error: 'stop', code: 'step3_not_ready', step3 });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ projectId: 'p1', runId: 'run1' });
+    const started = await act(() => result.current.submitJob({ reason: 'a long enough reason', ids: ['C_MIRA'] }));
+    expect(started).toMatchObject({ success: true, jobId: 'j2', step3: { status: 'WARN' } });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+      projectId: 'p1', runId: 'run1', step3Override: { reason: 'a long enough reason', ids: ['C_MIRA'] },
+    });
+  });
 });

@@ -1139,6 +1139,49 @@ def test_a_forked_worker_process_starts_with_a_pool_of_its_own():
 # --- what an outage leaves in the logs --------------------------------------------------------------------------------------
 
 
+class LoopClock:
+    """The running event loop's clock, moved by the test alone (testing policy C, X-B2; GATE-FLAKE-1).
+
+    ``asyncio.timeout``, a binding's deadline, reads the loop's clock: while this holds it, a deadline fires only when the
+    test moves the clock, never because a slow or loaded machine let the real time run out first. The reads still run in
+    U3's real pool threads against the fake S3. Nothing here may wait on the loop's own timers (``asyncio.sleep`` with a
+    delay) until the clock is given back."""
+
+    def __init__(self) -> None:
+        self.loop = asyncio.get_running_loop()
+        self.now = self.loop.time()
+
+    def __enter__(self) -> LoopClock:
+        self.loop.time = lambda: self.now  # an attribute of this loop only: ``_run_once`` and ``call_at`` read it
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        del self.loop.time  # the loop's own clock again
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+async def begun(task: asyncio.Task, lanes: list[Any], first: int, s3: Any, reads: int) -> None:
+    """Until the binding in ``task`` has ended, or every read it can begin has begun: each of its ``reads`` either holds a
+    slot whose work item a pool thread has reached (it is in the fake S3, stalled) or waits for one of its binding's own
+    slots. Only then may its deadline fire: what the binding holds no longer depends on how fast the machine was."""
+    limit = time.monotonic() + 60  # a hang guard only; the outcome never depends on it
+    while not task.done():
+        mine = lanes[first:]
+        if mine:
+            lane = mine[0]
+            with sb._LOCK:
+                handed = sum(each.busy for each in lanes)  # every work item of every binding not yet over
+            with s3.lock:
+                running = s3.in_flight
+            if lane.busy + lane.waiting == reads and running == handed:
+                return
+        assert time.monotonic() < limit, "the binding never settled"
+        time.sleep(0.001)  # the threads' turn; the loop's own timers stay still
+        await asyncio.sleep(0)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("outage", ["stalled_then_failing", "every_read_failing"])
 async def test_an_s3_outage_logs_one_warning_for_each_binding_and_no_error(monkeypatch, caplog, outage):
@@ -1151,7 +1194,17 @@ async def test_an_s3_outage_logs_one_warning_for_each_binding_and_no_error(monke
     else:
         for key in w.s3.objects:
             w.s3.fails[key] = ConnectTimeoutError(endpoint_url="https://s3.ap-northeast-2.amazonaws.com")
-    outcomes = [await bind(w, job, timeout=0.4, reserve=0.2) for job in w.jobs]
+    # GATE-FLAKE-1: the deadline (0.4 - 0.2 s) fires on the loop clock, moved only once every read of the binding has
+    # begun, so a loaded machine can no longer let a binding time out before it took its slots (one more binding then
+    # found a free slot: 7 TIMED_OUT instead of 6).
+    lanes, reads, outcomes = watch_lanes(monkeypatch), len(w.s3.objects), []
+    with LoopClock() as clock:
+        for job in w.jobs:
+            first = len(lanes)
+            task = asyncio.ensure_future(bind(w, job, timeout=0.4, reserve=0.2))
+            await begun(task, lanes, first, w.s3, reads)
+            clock.advance(0.4)  # past this binding's deadline
+            outcomes.append(await task)
     if outage == "stalled_then_failing":
         assert outcomes == [sb.TIMED_OUT] * 6 + [sb.SKIPPED] * 2
         for key in w.s3.objects:

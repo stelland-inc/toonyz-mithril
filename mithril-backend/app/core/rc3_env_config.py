@@ -35,7 +35,7 @@ DEFAULT, PROFILE, ENV = "default", "profile", "env"
 EXTRA_KEYS = ("image_reference_roles_enabled", "place_registry_enabled",
               "rc4_hidden_face_rules_enabled", "rc4_rc3_reference_roles_enabled", "rc4_clip_keyframe_refs_enabled",
               "rc4_request_record_enabled", "rc4_video_request_keyframes_enabled", "rc4_approved_room_text_enabled",
-              "rc4_render_pins_enabled",
+              "rc4_render_pins_enabled", "rc4_approved_look_text_enabled", "rc4_sheet_from_record_enabled",
               # #1078: the script step's source-check rules; ScriptSwitches.from_env_config needs it in the record.
               "rc4_adaptation_rules_enabled")
 # Whole name parts only: ``rc3_keyframe_fixes_enabled`` is a switch, ``*_api_key`` is a credential.

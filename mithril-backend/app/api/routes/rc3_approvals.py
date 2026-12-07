@@ -18,7 +18,12 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import require_project_decider, require_project_owner, require_series_of_project_access
+from app.api.rc3_access import (
+    SeriesCheckedRoute,
+    require_project_decider,
+    require_project_owner,
+    require_series_of_project_access,
+)
 from app.config import get_settings
 from app.core import rc3_continuity_calibration as cal
 from app.core import rc3_derived, rc3_ledger, rc3_script, rc3_state_review, rc3_workflow
@@ -30,7 +35,8 @@ from app.services.firestore import get_rc3_run_service
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/rc3-approvals", tags=["rc3-approvals"])
+# Phase 0 P0-4i (SR-30): a changed series link is the series check's 403 (the state-review answer, P4g-R-SW-1).
+router = APIRouter(prefix="/rc3-approvals", tags=["rc3-approvals"], route_class=SeriesCheckedRoute)
 
 
 class Rc3ScriptApprovalRequest(BaseModel):
@@ -358,11 +364,19 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         "step3SheetPin": settings.rc3_step3_foundation_enabled and settings.rc3_step3_sheet_pin_enforcement_enabled,
         # Stream G wave 1 (M1-9, S3-201): the character page on the Step 3 records, only with the foundation switch on too.
         "step3Records": settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled,
+        # E-04c (E04B-D3): the Step 3 planning switch, so the page marks a direction started past the character
+        # check and a storyboard whose characters changed since its direction. Sent only while on: off, the answer is
+        # as before.
+        **({"step3Planning": True} if settings.rc3_step3_planning_enabled else {}),
         # Merge of integration/rc4-redesign (owner decision 2026-11-24): sandbox's #1027 per-shot currency, off.
         "perShotCurrency": settings.rc3_per_shot_currency_enabled,
         "placeSets": settings.rc3_place_sets_enabled,
         # S3-302 (B-03): the room page in place of the three room panels.
         "roomRecords": settings.rc4_room_records_enabled,
+        # C-12 (S3-202): character sheets drawn from approved Step 3 records, only with the records switch and the
+        # foundation switch on too (the route it reads asks the opt-in list and the person as well).
+        "sheetFromRecord": (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled
+                            and settings.rc4_sheet_from_record_enabled),
         "durationPlanner": settings.rc3_duration_planner_enabled,
         "voiceIdentity": settings.rc3_voice_bible_enabled and settings.rc3_voice_identity_enabled,
         # VS-8: one Voice Bible profile per life stage.

@@ -544,9 +544,14 @@ PIN = "projects/p1/rc3Step3/scope"
 @pytest.mark.asyncio
 async def test_two_first_writes_of_one_project_at_once_leave_one_pin_and_both_records():
     """Phase 4 (A-07): the pin is created in the transaction of the project's first write. Two first writes at once, of two
-    records: one creates the pin, the other collides on it, is planned again on the pin it then reads, and is written."""
+    records: one creates the pin, the other collides on it, is planned again on the pin it then reads, and is written.
+
+    With the store's own waits (batch gate 14): the emulator locks what a transaction reads, so two first writes that read
+    the pin at once deadlock until its lock timeout (about 2 s) ends both. Without a wait both start again at the same
+    moment and meet again, attempt after attempt, until the attempts are used up (``busy``, in doubt). The random wait
+    before each further attempt (``wait_before``) is what parts them, in production and here."""
     client = make_client()
-    store = S.Rc3Step3Store(client, sleep=no_wait)
+    store = S.Rc3Step3Store(client)
     other = person()
     other["recordKey"] = "chr_2"
     asks = [Db().ask("create", content=person()), Db().ask("create", content=other, key="chr_2")]
@@ -2238,11 +2243,11 @@ async def test_a1_the_second_run_on_the_first_through_the_store():
     client = make_client()
     store, first, second = await resolved_twice(client)
     assert (first.outcome, first.answer) == ("written", {"kind": "resolve", "held": 0, "attached": 0, "new": 4,
-                                                         "questions": 0, "links": 4})
+                                                         "questions": 0, "links": 4, "places": {"held": 0, "attached": 0, "new": 0, "questions": 0}})
     keys = await record_keys(client)
     assert len(keys) == 4
     assert (second.outcome, second.answer) == ("written", {"kind": "resolve", "held": 1, "attached": 2, "new": 0,
-                                                           "questions": 1, "links": 2})
+                                                           "questions": 1, "links": 2, "places": {"held": 0, "attached": 0, "new": 0, "questions": 0}})
     assert await record_keys(client) == keys  # one set of records
     episode = await episode_now(client)
     assert {"C_HAYUN", "C_YUN", "I_NECKLACE", "I_PENDANT", "C_MIRA", "C_DOGYEOM"} == set(episode.ids)
@@ -2280,7 +2285,8 @@ async def test_a6_answers_at_once_that_would_give_one_id_to_two_records_leave_on
     from tests.fixtures.rc3_step3_links import qa_s1_runs as qa
 
     client = make_client()
-    store, _, _ = await resolved_twice(client)
+    await resolved_twice(client)
+    store = S.Rc3Step3Store(client)  # several writers at once: the store's own random waits part them (batch gate 14)
     episode = await episode_now(client)
     people = sorted({k for i, k in episode.ids.items() if i.startswith("C_")})
     replies = [{"answer": "new"}] + [{"answer": "same", "recordKey": key, "states": {"C_TAEO": None}} for key in people]

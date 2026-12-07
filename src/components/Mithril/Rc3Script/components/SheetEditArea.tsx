@@ -19,6 +19,7 @@ type SheetActions = Pick<
   UseRc3Sheets,
   | 'defaultPrompt'
   | 'nextDrawing'
+  | 'recordLook'
   | 'saveDescription'
   | 'descriptionUnchanged'
   | 'savePrompt'
@@ -99,7 +100,10 @@ export function SheetEditArea({
   const fileRef = useRef<HTMLInputElement>(null);
   const disabled = !row.docId;
 
-  const edited = Boolean(row.promptBasis && row.prompt);
+  // C-12 (S3-202, review C12-R-M3): with sheets from records on, a character with an approved look is drawn from it.
+  // The box then shows the record's prompt, the one the draw sends, cannot be edited, and says why.
+  const fromRecord = Boolean(actions.recordLook?.(row));
+  const edited = !fromRecord && Boolean(row.promptBasis && row.prompt);
   const older = edited && row.promptBasis !== promptBasisOf(row.description);
   // M0 CP1.2: what the next draw of a character or item sends, from the same builder the draw uses.
   const next = row.kind === 'background' ? null : actions.nextDrawing(row, identityList);
@@ -381,16 +385,22 @@ export function SheetEditArea({
                 rows={4}
                 aria-label={t('rc3_sheets_prompt')}
                 className="px-3.5 py-2.5 text-small leading-relaxed"
-                value={promptDraft?.text ?? unsavedPrompt?.text ?? shownPrompt}
+                value={fromRecord ? shownPrompt : (promptDraft?.text ?? unsavedPrompt?.text ?? shownPrompt)}
                 disabled={disabled}
+                readOnly={fromRecord}
                 onChange={(e) => {
                   const typed = e.target.value;
                   if (!promptDraft && !unsavedPrompt) promptOrigin.current = { text: shownPrompt, edited };
                   setPromptDraft((d) => ({ text: typed, from: d?.from ?? unsavedPrompt?.text ?? shownPrompt }));
                 }}
-                onBlur={leavePromptBox}
+                onBlur={fromRecord ? undefined : leavePromptBox}
               />
             </Field>
+            {fromRecord && (
+              <p className="text-xs text-ink-muted" data-testid={`sheet-from-record-${row.id}`}>
+                {t('rc3_sheets_prompt_from_record')}
+              </p>
+            )}
             {(anchor || styleSentence) && (
               // M0 CP1.2, #1071: the sentences the next draw adds after the instructions above, exactly and in the order sent.
               <div
@@ -427,7 +437,7 @@ export function SheetEditArea({
             {older && (
               <p className="text-xs text-status-draft">{t('rc3_sheets_prompt_older')}</p>
             )}
-            {(edited || unsavedPrompt?.refused) && (
+            {!fromRecord && (edited || unsavedPrompt?.refused) && (
               <Button
                 variant="secondary"
                 size="sm"

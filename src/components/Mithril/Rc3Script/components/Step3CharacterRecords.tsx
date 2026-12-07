@@ -1,18 +1,19 @@
 'use client';
 
-import { useId, useState } from 'react';
-import { Loader2, UserRound } from 'lucide-react';
+import { useId, useState, type ReactNode } from 'react';
+import { Loader2, Sparkles, UserRound } from 'lucide-react';
 
 import { Button } from '@/features/studio/StudioButton';
 import { StatusPill, type StatusTone } from '@/features/studio/Workspace';
-import { cn } from '@/ui';
+import { NativeSelect, cn } from '@/ui';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate, type TranslationKey } from '@/lib/i18n';
 import { stageKey } from '@/lib/rc3/voiceStages';
-import { REASONS, type Step3Failure, type UseRc3Step3Records } from '../hooks/useRc3Step3Records';
+import { REASONS, START, type Step3Failure, type UseRc3Step3Records } from '../hooks/useRc3Step3Records';
 import {
   acceptAllOps,
   approvalNames,
+  genderChoice,
   numberedNames,
   personName,
   personViews,
@@ -20,6 +21,8 @@ import {
   rowOps,
   textIn,
   typedText,
+  GENDER_CHOICES,
+  GENDER_FIELD,
   LOOK_LISTS,
   type FactRow,
   type LookList,
@@ -28,7 +31,8 @@ import {
   type RowKind,
   type VersionView,
 } from '../utils/step3Records';
-import type { Step3Op, Step3PageRecord } from '../utils/step3RecordsApi';
+import type { Step3Op, Step3PageRecord, Step3Text } from '../utils/step3RecordsApi';
+import { carriesSomething } from '../utils/step3Carried';
 import { Step3Questions } from './Step3Questions';
 
 /**
@@ -59,9 +63,22 @@ export const FIELD_KEYS: Record<FactRow['field'], TranslationKey> = {
   skin: 'rc3_s3rec_field_skin',
   marks: 'rc3_s3rec_field_marks',
   accessories: 'rc3_s3rec_field_accessories',
+  gender: 'rc3_s3rec_field_gender',
 };
 
-const READINESS: Record<Readiness, { key: TranslationKey; tone: StatusTone }> = {
+/** C4: a gender choice in the page's words, by its English word (the stored text's). */
+export const GENDER_KEYS: Record<string, TranslationKey> = {
+  female: 'rc3_s3rec_gender_female',
+  male: 'rc3_s3rec_gender_male',
+};
+
+/** What a row shows of a text: a gender in the page's words, anything else as written. */
+export function shownText(row: Pick<FactRow, 'field'>, text: Step3Text | null | undefined, language: string, t: (key: TranslationKey) => string): string {
+  const choice = row.field === GENDER_FIELD ? genderChoice(text) : null;
+  return choice?.en ? t(GENDER_KEYS[choice.en]) : textIn(text, language);
+}
+
+export const READINESS: Record<Readiness, { key: TranslationKey; tone: StatusTone }> = {
   needsInformation: { key: 'rc3_s3rec_ready_needs', tone: 'blocked' },
   toReview: { key: 'rc3_s3rec_ready_review', tone: 'running' },
   ready: { key: 'rc3_s3rec_ready_ready', tone: 'ready' },
@@ -75,10 +92,11 @@ export const FAILURE_KEYS: Record<Step3Failure, TranslationKey> = {
   notTaken: 'rc3_s3rec_fail_not_taken',
   busy: 'rc3_s3rec_fail_busy',
   unreadable: 'rc3_s3rec_read_failed',
+  seriesNotYet: 'rc3_s3rec_fail_series',
   failed: 'rc3_s3rec_fail_failed',
 };
 
-const ORIGIN_TONE: Record<RowKind, string> = {
+export const ORIGIN_TONE: Record<RowKind, string> = {
   stated: 'border-status-completed/30 text-status-completed',
   design: 'border-brand-strong/30 text-brand-strong',
   suggestion: 'border-status-draft/40 text-status-draft',
@@ -146,6 +164,68 @@ function RowEditor({
   );
 }
 
+/** C4: a gender is chosen from the list, never typed, so the record keeps one of the texts the server allows. */
+function GenderEditor({
+  label,
+  initial,
+  needsReason,
+  disabled,
+  onSave,
+  onCancel,
+}: {
+  label: string;
+  initial: Step3Text | null;
+  needsReason: boolean;
+  disabled: boolean;
+  onSave: (text: Step3Text, reason: string) => void;
+  onCancel: () => void;
+}) {
+  const { t } = useLanguage();
+  const [value, setValue] = useState(genderChoice(initial)?.en ?? '');
+  const [reason, setReason] = useState('');
+  const chosen = GENDER_CHOICES.find((choice) => choice.en === value) ?? null;
+  const ready = chosen !== null && (!needsReason || reason.trim().length > 0);
+  return (
+    <form
+      className="mt-2 flex flex-wrap items-end gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (ready && chosen) onSave(chosen, reason);
+      }}
+    >
+      <label className="flex min-w-[12rem] flex-1 flex-col gap-1 text-xs text-ink-muted">
+        {interpolate(t('rc3_s3rec_value_label'), { field: label })}
+        <NativeSelect size="sm" value={value} onChange={(event) => setValue(event.target.value)}>
+          <option value="" disabled>
+            {t('rc3_s3rec_gender_choose')}
+          </option>
+          {GENDER_CHOICES.map((choice) => (
+            <option key={choice.en} value={choice.en}>
+              {t(GENDER_KEYS[choice.en ?? ''])}
+            </option>
+          ))}
+        </NativeSelect>
+      </label>
+      {needsReason && (
+        <label className="flex min-w-[12rem] flex-1 flex-col gap-1 text-xs text-ink-muted">
+          {t('rc3_s3rec_reason_label')}
+          <input
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            className="h-9 rounded-xl border border-line-strong bg-canvas/60 px-3 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/60"
+          />
+        </label>
+      )}
+      <Button size="sm" type="submit" disabled={disabled || !ready}>
+        {t('rc3_s3rec_save')}
+      </Button>
+      <Button size="sm" type="button" variant="ghost" onClick={onCancel}>
+        {t('rc3_s3rec_cancel')}
+      </Button>
+    </form>
+  );
+}
+
 function FactRowView({
   row,
   changeable,
@@ -163,7 +243,7 @@ function FactRowView({
 }) {
   const { t, language } = useLanguage();
   const label = t(FIELD_KEYS[row.field]);
-  const shown = textIn(row.value, language);
+  const shown = shownText(row, row.value, language, t);
   const open = editing?.where === row.where ? editing : null;
   const actions = changeable ? rowActions(row) : [];
   const button = (key: TranslationKey, run: () => void, variant: 'default' | 'outline' | 'ghost' = 'outline') => (
@@ -183,7 +263,7 @@ function FactRowView({
             <ul className="space-y-1">
               {row.choices.map((choice, n) => (
                 <li key={n} className="flex flex-wrap items-center gap-2">
-                  <span className="break-words text-ink">{textIn(choice, language)}</span>
+                  <span className="break-words text-ink">{shownText(row, choice, language, t)}</span>
                   {actions.includes('choose') &&
                     button('rc3_s3rec_choose', () => onOps([rowOps.choose(row, choice)]))}
                 </li>
@@ -192,12 +272,18 @@ function FactRowView({
           ) : (
             <p className={cn('break-words', shown ? 'text-ink' : 'text-ink-subtle')}>{shown || t('rc3_s3rec_no_value')}</p>
           )}
+          {row.field === 'outfit' && row.kind !== 'conflict' && carriesSomething(row.value) && (
+            // PV12-F1: a quiet note, never a block: a carried thing can change hands, so it is better its own accessory.
+            <p data-testid="step3-carried-note" className="break-words text-xs text-ink-muted">
+              {interpolate(t('rc3_s3rec_outfit_carries'), { field: t(FIELD_KEYS.accessories) })}
+            </p>
+          )}
           {row.quote && (
             <p className="break-words text-xs text-ink-muted">{interpolate(t('rc3_s3rec_quote'), { quote: row.quote })}</p>
           )}
           {row.kind === 'differs' && (
             <p className="break-words text-xs text-ink-muted">
-              {interpolate(t('rc3_s3rec_story_value'), { value: textIn(row.story, language) })}
+              {interpolate(t('rc3_s3rec_story_value'), { value: shownText(row, row.story, language, t) })}
               {row.reason ? ` · ${interpolate(t('rc3_s3rec_reason'), { reason: row.reason })}` : ''}
             </p>
           )}
@@ -217,7 +303,26 @@ function FactRowView({
           {!open && actions.includes('differ') && button('rc3_s3rec_differ', () => setEditing({ where: row.where, mode: 'differ' }), 'ghost')}
         </div>
       </div>
-      {open && (
+      {open && row.field === GENDER_FIELD && (
+        <GenderEditor
+          label={label}
+          initial={open.mode === 'edit' || open.mode === 'change' ? row.value : null}
+          needsReason={open.mode === 'differ'}
+          disabled={disabled}
+          onCancel={() => setEditing(null)}
+          onSave={(text, reason) => {
+            const op =
+              open.mode === 'edit'
+                ? rowOps.edit(row, text)
+                : open.mode === 'differ'
+                  ? rowOps.differ(row, text, reason.trim())
+                  : rowOps.decide(row, text);
+            setEditing(null);
+            onOps([op]);
+          }}
+        />
+      )}
+      {open && row.field !== GENDER_FIELD && (
         <RowEditor
           label={label}
           initial={open.mode === 'edit' || open.mode === 'change' ? shown : ''}
@@ -284,12 +389,12 @@ function ListAdder({
   );
 }
 
-function versionName(view: VersionView, language: string, t: (key: TranslationKey) => string): string {
+export function versionName(view: VersionView, language: string, t: (key: TranslationKey) => string): string {
   const { state } = view;
   return state.ageCategory ? t(stageKey(state.ageCategory)) : textIn(state.label, language) || t('rc3_s3rec_version_unnamed');
 }
 
-function approvalText(view: VersionView, record: Step3PageRecord, t: (key: TranslationKey) => string): string {
+export function approvalText(view: VersionView, record: Step3PageRecord, t: (key: TranslationKey) => string): string {
   if (view.approval === 'approved') return interpolate(t('rc3_s3rec_approved'), { version: record.approvedVersion ?? '' });
   if (view.approval === 'changedSinceApproval') return t('rc3_s3rec_changed');
   return t('rc3_s3rec_not_approved');
@@ -488,14 +593,117 @@ function PersonCard({
   );
 }
 
-export function Step3CharacterRecords({ records }: { records: UseRc3Step3Records }) {
+/**
+ * First records (M1V-D1, CD-79): with no record yet and changes allowed, one action makes the project's first records from
+ * what it already has (the characters the script names, the sheets already drawn). Nothing is approved by it. After it,
+ * the list is read again, so the cards and the questions show through the components above.
+ */
+/**
+ * FRR-2, FRR-8 (CD-81), review PLR-2, PLR-3: what of the last start was not written, one plain line for each reason
+ * (counts only), or nothing. The first two the next start does ("try again"); the others it cannot.
+ */
+const PARTIAL_LINES = [
+  ['records', 'rc3_s3rec_start_partial_records'],
+  ['links', 'rc3_s3rec_start_partial_links'],
+  ['linksRefused', 'rc3_s3rec_start_partial_links_refused'],
+  ['questions', 'rc3_s3rec_start_partial_questions'],
+  ['places', 'rc3_s3rec_start_partial_places'],
+  ['otherKind', 'rc3_s3rec_start_partial_other_kind'],
+  ['unmatched', 'rc3_s3rec_start_partial_unmatched'],
+] as const;
+
+type PartialPart = (typeof PARTIAL_LINES)[number][0];
+
+/**
+ * PLR-5: a count as a whole number, whatever the server sent: a missing or unreadable count is none, never NaN; a server
+ * of before CD-81 sent `linkIds` where `links` is now.
+ */
+function countOf(left: unknown, part: PartialPart): number {
+  const said = (left ?? {}) as Record<string, unknown>;
+  const value = part === 'links' && said.links === undefined ? said.linkIds : said[part];
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+}
+
+function PartialLine({ records }: { records: UseRc3Step3Records }) {
+  const { t } = useLanguage();
+  const started = records.started;
+  if (!started || records.busy === START) return null;
+  const left = started.answer?.notWritten;
+  const lines = PARTIAL_LINES.map(([part, key]) => [part, key, countOf(left, part)] as const).filter(([, , n]) => n > 0);
+  if (lines.length === 0) return null;
+  return (
+    <div data-testid="step3-start-partial" className="space-y-1 text-sm text-status-draft">
+      {lines.map(([part, key, count]) => (
+        <p key={part}>{interpolate(t(key), { count })}</p>
+      ))}
+    </div>
+  );
+}
+
+/** FRR-1/FRR-5: with records there, the start can be run again (it completes what a start left undone). */
+function StartAgain({ records }: { records: UseRc3Step3Records }) {
+  const { t } = useLanguage();
+  const running = records.busy === START;
+  const failure = records.failure?.target === START ? records.failure.why : null;
+  return (
+    <div data-testid="step3-start-again" className="flex flex-wrap items-center justify-end gap-2 px-1">
+      <PartialLine records={records} />
+      {failure && (
+        <p role="alert" className="text-sm text-status-failed">
+          {t(FAILURE_KEYS[failure])}
+        </p>
+      )}
+      <Button size="sm" variant="ghost" disabled={records.busy !== null} onClick={() => void records.start()}>
+        {running ? <Loader2 aria-hidden className="size-4 animate-spin" /> : <Sparkles aria-hidden className="size-4" />}
+        {running ? t('rc3_s3rec_starting') : t('rc3_s3rec_start_again')}
+      </Button>
+    </div>
+  );
+}
+
+function StartRecords({ records }: { records: UseRc3Step3Records }) {
+  const { t } = useLanguage();
+  const running = records.busy === START;
+  const failure = records.failure?.target === START ? records.failure.why : null;
+  const nothing =
+    records.started !== null && records.started.outcome === 'nothing_new' && !running && (records.list?.questions.length ?? 0) === 0;
+  return (
+    <div
+      data-testid="step3-start"
+      className="space-y-3 rounded-3xl border border-dashed border-line-strong px-6 py-6 text-center"
+    >
+      <p className="mx-auto max-w-2xl text-sm text-ink-muted">{t('rc3_s3rec_start_intro')}</p>
+      <Button size="sm" disabled={records.busy !== null} onClick={() => void records.start()}>
+        {running ? <Loader2 aria-hidden className="size-4 animate-spin" /> : <Sparkles aria-hidden className="size-4" />}
+        {running ? t('rc3_s3rec_starting') : t('rc3_s3rec_start')}
+      </Button>
+      {nothing && !failure && <p className="text-sm text-ink-muted">{t('rc3_s3rec_start_nothing')}</p>}
+      <PartialLine records={records} />
+      {failure && (
+        <p role="alert" className="text-sm text-status-failed">
+          {t(FAILURE_KEYS[failure])}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * `cast` (S3-207, G-03): the cast side by side (`Step3CastSideBySide`), drawn above the person cards when there is a
+ * person; the page passes it, so this page draws exactly as before without it.
+ */
+export function Step3CharacterRecords({ records, cast }: { records: UseRc3Step3Records; cast?: ReactNode }) {
   const { t } = useLanguage();
   const { list } = records;
   const people = list ? personViews(list.records) : [];
   const unreadable = list ? list.records.filter((r) => !r.readable).length : 0;
   const failureFor = (target: string) => (records.failure?.target === target ? records.failure.why : null);
   const questionFailure =
-    records.failure && list && !list.records.some((r) => r.recordKey === records.failure?.target) ? records.failure.why : null;
+    records.failure && records.failure.target !== START && list && !list.records.some((r) => r.recordKey === records.failure?.target)
+      ? records.failure.why
+      : null;
+  const startable = list !== null && list.records.length === 0 && list.available.start;
+  const startAgain = list !== null && list.records.length > 0 && list.available.start;
 
   return (
     <section aria-labelledby="step3-records-title" data-testid="step3-records" className="space-y-4">
@@ -526,9 +734,11 @@ export function Step3CharacterRecords({ records }: { records: UseRc3Step3Records
             records={list.records}
             busy={records.busy}
             disabled={false}
-            onAnswer={(id, reply) => void records.answer(id, reply)}
+            onAnswer={(id, reply, ids) => void records.answer(id, reply, ids)}
           />
-          {people.length === 0 && (
+          {startable && <StartRecords records={records} />}
+          {startAgain && <StartAgain records={records} />}
+          {people.length === 0 && !startable && (
             <p className="rounded-3xl border border-dashed border-line-strong px-6 py-6 text-center text-sm text-ink-muted">
               {t('rc3_s3rec_empty')}
             </p>
@@ -537,6 +747,7 @@ export function Step3CharacterRecords({ records }: { records: UseRc3Step3Records
             <p className="px-1 text-xs text-ink-muted">{interpolate(t('rc3_s3rec_unreadable'), { count: unreadable })}</p>
           )}
           {list.more && <p className="px-1 text-xs text-ink-muted">{t('rc3_s3rec_more')}</p>}
+          {people.length > 0 && cast}
           <div className="space-y-4">
             {people.map((person) => (
               <PersonCard

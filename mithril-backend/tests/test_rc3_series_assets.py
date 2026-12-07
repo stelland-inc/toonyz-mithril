@@ -5,7 +5,8 @@ from types import SimpleNamespace
 import pytest
 
 from app.core import rc3_place_remap as remap
-from app.core import rc3_profiles, rc3_series_assets, story_relations
+from app.core import rc3_profiles, rc3_script_step, rc3_series_assets, story_relations
+from app.core.rc3_switches import ScriptSwitches
 from app.services import firestore
 from app.services import rc3_series_assets as series_service
 from app.workers.handlers import rc3_script_generation as script_handler
@@ -76,6 +77,28 @@ class Recorder:
         self.updates.append(fields)
 
 
+async def remap_places(job, glossary, story, recorder):
+    """The place remap as the script handler runs it after #1078 (sandbox sync 2026-12-06): the handler's reads
+    (``_place_inputs``; None when a read fails), then the step's ``understand`` with series assets on and 01 replying
+    ``story``, then the handler's second write (``remap_fields``, only when the remap changed something). Returns the
+    story pack 02 gets, as the handler's ``_remap_places`` did before the split."""
+    place = await script_handler._place_inputs(job, glossary)
+    inputs = rc3_script_step.ScriptInputs(
+        text="", s3_key=None, brief={}, glossary=glossary, fidelity_contract=None, fidelity_skipped=None, canon=[],
+        previous_state=None, place=place, story_template=None, script_template=None, provider_id="gemini",
+        model="m", switches=ScriptSwitches(series_assets=True),
+    )
+
+    async def ask(template, stage, schema_name, file_name, payload):
+        return {"status": "ok", "payload": story, "issues": []}
+
+    understood = await rc3_script_step.understand(inputs, rc3_script_step.prepare(inputs), ask)
+    assert understood.fields["storyPack"] is story  # the first write is 01's pack, before the remap
+    if understood.remap_fields:
+        await recorder.update(understood.remap_fields)
+    return understood.story_pack
+
+
 SAME_TEXT = {"textDigest": "part-text", "paragraphSplit": "line"}  # reruns of one part text (audit F3)
 
 
@@ -97,7 +120,7 @@ async def test_the_script_handler_remaps_after_01_and_records_it(monkeypatch):
     job = SimpleNamespace(id="job-1", project_id="p1", rc3_run_id=None)  # a script job has no rc3_run_id
     recorder = Recorder()
     story = pack(("L_NEW_DREAM_FIELD", ["P4", "P5"]), ("L_NEW_PATH", ["P2"]))
-    out = await script_handler._remap_places(job, [], story, recorder)
+    out = await remap_places(job, [], story, recorder)
     assert [loc["location_id"] for loc in out["locations"]] == ["L_NEW_DREAMSCAPE", "L_NEW_PATH"]
     assert recorder.updates[0]["placeIdRepairs"][0]["to"] == "L_NEW_DREAMSCAPE"
     assert recorder.updates[0]["placeIdQueue"] == [] and recorder.updates[0]["storyPack"] == out
@@ -107,7 +130,10 @@ async def test_the_script_handler_remaps_after_01_and_records_it(monkeypatch):
             raise RuntimeError("firestore down")
 
     monkeypatch.setattr(script_handler, "get_rc3_run_service", lambda: Broken())
-    assert await script_handler._remap_places(job, [], story, Recorder()) is story
+    assert await script_handler._place_inputs(job, []) is None  # a failed read skips the remap (fail-open)
+    broken = Recorder()
+    assert await remap_places(job, [], story, broken) is story
+    assert broken.updates == []
 
 
 # --- Audit F3: paragraph numbers only mean the same paragraphs on the same text -------------------------
@@ -168,7 +194,7 @@ async def test_the_handler_compares_paragraphs_only_with_runs_of_its_own_text(mo
     job = SimpleNamespace(id="job-1", project_id="p1", rc3_run_id=None)
     story = pack(("L_NEW_CAFE", ["P0001", "P0002"]))
     recorder = Recorder()
-    assert await script_handler._remap_places(job, [], story, recorder) is story
+    assert await remap_places(job, [], story, recorder) is story
     assert recorder.updates == []
 
 

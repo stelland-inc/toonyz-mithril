@@ -184,7 +184,9 @@ async def test_owner_or_admin_goes_on(world, route, project_id, user):
     with pytest.raises(Proceeded):
         await _call(route, project_id, user)
 
-    assert world.project_reads == [project_id]
+    # Phase 0 P0C-SW-2: a job submit then checks the project's series too (one more read of the project; no series
+    # here, so no series check), tested in ``test_p0c_sw2_job_series.py``.
+    assert world.project_reads == [project_id] * (2 if route[0].endswith("-submit") else 1)
     assert len(world.proceeded) == 1
 
 

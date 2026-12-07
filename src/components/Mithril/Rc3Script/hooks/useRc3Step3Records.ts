@@ -8,10 +8,12 @@ import {
   approveStep3Record,
   changeStep3Record,
   listStep3Records,
+  startStep3Records,
   type Step3Op,
   type Step3PageRecord,
   type Step3RecordList,
   type Step3Reply,
+  type Step3StartResult,
 } from '../utils/step3RecordsApi';
 
 /**
@@ -29,12 +31,15 @@ export type Step3Failure =
   | 'notTaken'
   | 'busy'
   | 'unreadable'
+  | 'seriesNotYet'
   | 'failed';
 
 export function failureOf(error: unknown): Step3Failure {
   if (!(error instanceof Step3RecordsError)) return 'failed';
   if (error.code === 'not_available_yet') return 'notAvailableYet';
   if (error.code === 'stale') return 'changedSince';
+  // First records (CD-79): a project in a series has no records yet (the Store's series gate is closed).
+  if (error.code === 'series_gate_closed') return 'seriesNotYet';
   // The route's writers list, or the Store's approver allowlist (Store A, phase 5): either way the person is not listed.
   if (error.code === 'not_a_writer' || error.code === 'not_approver') return 'notAWriter';
   if (error.status === 403 || error.status === 401) return 'notAllowed';
@@ -52,11 +57,25 @@ export interface UseRc3Step3Records {
   failure: { target: string; why: Step3Failure } | null;
   /** The record (or question ID) an action is running for. */
   busy: string | null;
+  /** How many approvals and answers were taken on this page (S3-207: the cast is read again after each). */
+  decided: number;
+  /** What the last start of the first records did on this page (null before any). */
+  started: Step3StartResult | null;
   reload: () => Promise<void>;
   change: (record: Step3PageRecord, ops: Step3Op[], reason: string) => Promise<boolean>;
   approve: (record: Step3PageRecord, named: string[]) => Promise<boolean>;
-  answer: (questionId: string, reply: Step3Reply) => Promise<boolean>;
+  /**
+   * Answer one ID of a question. `questionIds`: all the IDs of its question (the Store finds a question by them); the
+   * reply names the one ID it is about. Without it, the ID alone.
+   */
+  answer: (questionId: string, reply: Step3Reply, questionIds?: string[]) => Promise<boolean>;
+  /** First records (M1V-D1, CD-79): make the project's first records from what it already has. */
+  start: () => Promise<boolean>;
 }
+
+/** The target of the first records' start, in `busy` and `failure` (never a record key: those start with a letter and
+ * hold no colon). */
+export const START = 'start:first-records';
 
 export const REASONS = {
   change: 'Decided on the character page',
@@ -69,6 +88,8 @@ export function useRc3Step3Records(projectId: string | null, enabled: boolean): 
   const [readFailure, setReadFailure] = useState<Step3Failure | null>(null);
   const [failure, setFailure] = useState<UseRc3Step3Records['failure']>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [decided, setDecided] = useState(0);
+  const [started, setStarted] = useState<Step3StartResult | null>(null);
   const project = enabled ? projectId : null;
   const current = useRef(project);
   current.current = project;
@@ -92,6 +113,8 @@ export function useRc3Step3Records(projectId: string | null, enabled: boolean): 
     setList(null);
     setFailure(null);
     setReadFailure(null);
+    setDecided(0);
+    setStarted(null);
     if (project) void reload();
   }, [project, reload]);
 
@@ -125,16 +148,33 @@ export function useRc3Step3Records(projectId: string | null, enabled: boolean): 
       act(record.recordKey, () => changeStep3Record(project as string, record, ops, reason)),
     [act, project]
   );
+  // A decision that was taken (an approval or an answer) is counted, so what depends on the links is read again.
+  const counted = useCallback(async (done: Promise<boolean>) => {
+    const ok = await done;
+    if (ok) setDecided((n) => n + 1);
+    return ok;
+  }, []);
   const approve = useCallback(
     (record: Step3PageRecord, named: string[]) =>
-      act(record.recordKey, () => approveStep3Record(project as string, record, named, REASONS.approve)),
-    [act, project]
+      counted(act(record.recordKey, () => approveStep3Record(project as string, record, named, REASONS.approve))),
+    [act, counted, project]
   );
   const answer = useCallback(
-    (questionId: string, reply: Step3Reply) =>
-      act(questionId, () => answerStep3Question(project as string, [questionId], reply)),
-    [act, project]
+    (questionId: string, reply: Step3Reply, questionIds: string[] = [questionId]) =>
+      counted(act(questionId, () => answerStep3Question(project as string, questionIds, reply))),
+    [act, counted, project]
+  );
+  // The start is counted as a decision is (what depends on the links is read again), though it decides nothing.
+  const start = useCallback(
+    () =>
+      counted(
+        act(START, async () => {
+          const done = await startStep3Records(project as string);
+          if (current.current === project) setStarted(done);
+        })
+      ),
+    [act, counted, project]
   );
 
-  return { list, loading, readFailure, failure, busy, reload, change, approve, answer };
+  return { list, loading, readFailure, failure, busy, decided, started, reload, change, approve, answer, start };
 }

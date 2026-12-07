@@ -30,6 +30,7 @@ A part can be in several columns at once; the columns are never merged into one 
 | `rc3_step3_foundation_enabled` | off | No (checked by `tests/test_rc3_step3_switches.py`) | S3-004 a (the "No look stated" badge), the S3-005 "versions of one person" block (only when identity assets are also on), S3-007's shadow log (alone it refuses nothing for a picture; S3-007's refusals need the switch below as well) | Backend `config.py` and `changed_sheets`; the page through `/rc3-approvals/config` as `step3Foundation` |
 | `rc3_step3_sheet_pin_enforcement_enabled` (S3-007 SW-1, owner decision O-10; added by `43539ac8`) | off | No (checked by `tests/test_rc3_step3_switches.py`) | S3-007 image pinning, and only together with the foundation switch: a direction made then is marked `sheetPinImage: true`, and a marked direction whose pinned picture is no longer on its sheet reads as changed (refused) | Backend `config.py`, `changed_sheets` and direction creation (`sheet_pin_enforced()`); the page through the same config as `step3SheetPin` (the server sends the two switches ANDed) |
 | `rc3_step3_sheet_prompt_guard_enabled` | off | No | S3-004 b, and only together with the foundation switch | The page through the same config as `step3SheetPromptGuard`; the page reads that key only (a hook test and a real-page test since `14a081be`; section "Open verification gaps") |
+| `rc3_step3_planning_enabled` (E-04a, S3-206; CD-61) | off, in every environment | No (checked by `tests/test_rc4_e04_planning.py`) | Direction (03) is sent each scene's approved people's behaviour facts; v4 staging each approved ID's outfit at the scene's start; the storyboard (05) each approved ID's look; English only; only through the Step 3 package's gate (records switch with the foundation switch, opt-in list). **Must not be turned on anywhere until E-04b (S3-110, the graded gate) exists** (AC-E04-1; section "E-04: Step 3 planning reads and the graded gate"). E-04b: the graded gate on the Direction submit route. E-04c: the storyboard's comparison with its direction's stored package (`directionPackage`), the gate's copy on the direction (`step3Gate`) and the page's two marks | Backend `config.py`; the direction (03, staging) and storyboard (05) handlers, the Direction submit route; the page through `/rc3-approvals/config` as `step3Planning` (sent only while on, E-04c) |
 
 One switch carries S3-004 a and the S3-005 versions block, so neither can be switched on alone. S3-007 has its own
 switch since `43539ac8` (owner decision O-10 of 2026-11-23, which settles S3-007-D4): its refusals need both switches,
@@ -44,6 +45,62 @@ block above the form needs the foundation switch as well.
 **S3-006 is behind no switch** (`a0e47cf0`, Step 1; section "S3-006: Step 1 protagonist check and glossary save
 order"). It runs in every RC3 project wherever a backend built from this branch runs, with every switch off
 (switches-off item 13); Pipeline A is unchanged.
+
+## E-04: Step 3 planning reads (S3-206) and the graded gate (S3-110)
+
+E-04a (`work/e04-scene-planning-reads-package`, reviewed READY WITH CONDITIONS 2026-12-03) built the reads behind
+`rc3_step3_planning_enabled`, off. E-04b (`work/e04b-readiness-gate`) built the graded gate behind the same switch: the
+Direction submit route (which the automatic start also uses) builds one package (A-19, amended by CD-66 with a `roles`
+and `kinds` map, schema v2) and stops when a main or supporting character, or one whose role is not known, is not
+approved; extras, groups and narrators only warn; story props and rooms are listed as not checked. A start with a
+written reason, by a person the approver rule lists, goes on and is stored beside the direction
+(`directions/{d}/step3/gate`: who, when, the reason, the script IDs). Coordinator decision CD-61 (2026-12-03) adopts
+Q3 and Q7 as the proposal states them: with the switch on, a graded gate warns or stops when main characters are not
+approved, and an override is recorded with its reason; roles and relationships are never sent to Direction.
+
+E-04c (`work/e04c-package-current`, 2026-12-04; closes E04B-D1 option (b) and E04B-D3) adds, behind the same switch:
+the storyboard (05) compares the package it builds with the one its direction stored (E-03) and records
+`step3Planning.directionPackage` (only for a direction whose own `step3Planning` record shows it planned from that very
+package, fix pass E04C-R-M1, else `unknown` / `NOT_PLANNED`; `current` only on proof; `changed` with the record keys
+and their script IDs; `unknown` with a reason when the stored package is missing, not built, unreadable, not the one
+planned from, too large to compare beyond its versions, or built from other inputs; never a refusal, never a change to
+the 05 request); the submit route copies what
+the gate said onto the direction (`step3Gate`: status, automatic or not, the override's time, reason and script IDs;
+no user ID), before the job is queued, a failed copy failing the start as a failed gate record does; the page config
+says the switch is on (`step3Planning`, sent only while on), and the page marks a direction started past a stop
+("Planned with characters not approved", with the reason as plain text) on the Direction and storyboard steps, and a
+storyboard whose `directionPackage` is `changed` ("Characters changed since Direction"), and, by coordinator decision
+on E04C-R-L1, one quiet line for a comparison that failed ("Could not check the characters against Direction"). Off: byte-identical to the
+base `a600340b4` (`tests/test_rc4_e04c_off_baseline.py`). `firestore.py` unchanged.
+
+| Status | E-04a (S3-206) | E-04b (S3-110) | E-04c (E04B-D1 b, E04B-D3) |
+|---|---|---|---|
+| Implementation complete | On `integration/rc4-redesign` (MERGE 39, `78e6be495`) | On `integration/rc4-redesign` (`07cb912d1`, follow-up `82b177b30`; batch gate 2) | No: on `work/e04c-package-current` (local, not merged) |
+| Free validation complete | Yes (off-baseline, on-tests, mutants, D3 gate on `32c3a8aa6`) | Step-end checks only (CD-64); the merge-batch D3 gate is the coordinator's | Step-end checks only (off-baseline recorded on the base, targeted tests, diff-scoped mutants, tsc, eslint, translations); the merge-batch D3 gate is the coordinator's |
+| Independently reviewed | Yes, READY WITH CONDITIONS | Yes, READY WITH CONDITIONS (2026-12-04); fix pass MC-1..MC-3 `6b1c6d7ba`; spot-check READY TO MERGE (S-L1, S-L4, S-I1 fixed in the next commit; S-L2, S-L3 recorded) | Yes, READY WITH CONDITIONS (2026-12-04, head `89562d2e6`); fix pass for E04C-R-M1, R-L1, R-L2, R-L3 on the same branch; spot-check pending |
+| Awaiting user decision | Question B (the language of model text) | Role source decided (CD-66). Supporting characters stop as main ones do: decided by CD-68 (E04B-Q3) | The six mark lines' copy (with E04B-Q5-copy) |
+| Awaiting paid validation | PV-12 | None of its own (the gate sends nothing to a model); it is switched on with PV-12's reads | None of its own (nothing reaches a model) |
+
+Activation conditions, each to be met before `rc3_step3_planning_enabled` is turned on anywhere:
+
+| ID | Condition |
+|---|---|
+| AC-E04-1 | **E-04b exists**: the graded gate (S3-110) built, reviewed and gated, switched on together with the reads. The switch is never turned on before it. E-04b is built on `work/e04b-readiness-gate`, reviewed (spot-check READY TO MERGE), merged through the next gated batch |
+| AC-E04B-1 | The approver allowlist (`rc3_step3_approver_uids`) names the owner where the switch is turned on; with it empty nobody can start Direction past a stop with a reason (the gate still stops) |
+| AC-E04B-2 | Whoever turns the switch on reads that the gate builds one Step 3 package per Direction submit on the API (one read-only store transaction, the history of each linked record replayed; not bounded in time, as the K-2 cast route's) |
+| AC-E04B-3 | The owner confirms who may start Direction past a stop (E04B-R-L1). Kept as built by coordinator decision: the submit's access (the project's owner or an admin) plus the approver allowlist; the reviewer recommended the project's owner on the allowlist, as approve |
+| AC-E04B-4 | The A-09 rules tests (static and emulator) name `directions/{d}/step3/gate` as client-denied, and the live rules pass them (E04B-R-L5) |
+| AC-E04B-5 | E04B-R-L6 closed (the stop/warn split rests on a role nobody approves; details in the review's confidential file) by one of the review's options, or explicitly accepted by the owner |
+| AC-E04B-6 | E04B-D3 (later screens mark a start past a stop, the stored reason rendered as plain text) and E04B-D1 / AC-R4 built and reviewed. **Built by E-04c** (`work/e04c-package-current`, 2026-12-04): the direction copy `step3Gate` and the two page marks; reviewed READY WITH CONDITIONS, fix pass done; **pending until the fix pass is spot-checked**. E04B-S-L3 (an abandoned automatic start keeps its per-version lock) was to be decided with this item: not changed by E-04c, carried as E04C-Q2 |
+| AC-E04C-1 | (E04C-R-L3) The marks rest on read-only documents: the A-09 rules tests (static and emulator) name `projects/{p}/rc3Runs/{r}/directions/{d}` and `…/directions/{d}/storyboards/{s}` as client read-only (no client write of `step3Gate` or `step3Planning`), and the target environment's live rules pass them. The Sandbox rules R1 `7fdbe01e` and candidate r3 allow only `get, list` there (read by the reviewer); no test pins it; production not seen |
+| AC-E04C-2 | (E04C-R-L3) **Owner question, open, not accepted:** the override reason, kept by E-04b only in the client-denied gate document, is copied onto the direction document (`step3Gate.override.reason`) so the page can show it, and is readable by every client that can read the project's directions |
+| AC-E04B-7 | E04B-R-L8 (a record in a scene only by a paragraph is never asked about by the gate): listed as not checked (`PARAGRAPH_ONLY_MEMBERS`) in the fix pass; building the gate with paragraphs instead is the owner's later choice |
+| AC-E04-2 | The owner decides Question B (`rc4_approved_look.LOOK_LANGUAGE` / `model_text` are the one place) |
+| AC-E04-3 | The Step 3 records switch's own conditions (A-09 rules live, G-5, SA-4, the project's opt-in) |
+| AC-E04-4 | Approver rule condition 4: an approval marked `unverified` is re-confirmed before production use |
+| AC-E04-5 | PV-12 paid validation, on QA-S1 only, measuring entry-outfit adherence per person and scene (a reply post-check follows if adherence is below the owner's bar) |
+| AC-E04-6 | Request sizes measured on a real QA-S1 episode with the switch on |
+| AC-R4 | The "not current" mark (or the storyboard reusing the direction's stored package) decided, so 03 and 05 cannot silently plan from different approved versions. **Decided as option (b) and built by E-04c** (`work/e04c-package-current`, 2026-12-04): the storyboard records `step3Planning.directionPackage`; the page marks a `changed` one and shows one quiet "could not check" line for a failed comparison; reviewed READY WITH CONDITIONS (E04C-R-M1 fixed in the fix pass); **pending until the fix pass is spot-checked**. **Known limit (every reason that shows nothing):** `NOT_PLANNED` (the direction was made before the planning switch was on, or its planning reads were refused: it did not plan from the package, so there is nothing to compare), `NO_PACKAGE` with a closed gate (`OFF`, `NOT_OPTED_IN`, `PERSON_REFUSED`), `TOO_LARGE` and `INPUTS_CHANGED` with every pinned version the same (a too-large package's link or membership change, a beat edit, a text read again, or E04B-S-I2's script drift: recorded in the storyboard's data, not shown), and `current`. Shown as "could not check": `NOT_BUILT`, `READ_FAILED`, `UNREADABLE`, `MISSING`, `OTHER_PACKAGE`, and `NO_PACKAGE` for any other refusal. The owner has not accepted the silent ones (E04C-R-L1) |
 
 ## Local commit, push and deploy (risk statement; corrected after the eighth re-review, updated after the ninth; release gate: the owner's Option A of 2026-11-23)
 
@@ -2587,3 +2644,72 @@ decision.
 | S3-007 F2, F3, F5 (the remedy line after a newer direction; English server texts with IDs on job submits; frame currency when #1027's documents exist) | Copy and scope (Low) | Owner; open, none blocks |
 | Push of the close-out fixes (`e2d2f23f`) and this record | Integration decision | Owner; committed locally on the owner's instruction; the push is open. CI has not run on them **Decided 2026-11-25:** pushed on the owner's authorization (`076d6164..f4902347`, fast-forward); CI run 45490034893 succeeded. The contention fix followed (`f4902347..dde51aeb`; CI run 45512309416 succeeded). A deployment is a separate decision, not taken |
 | Activation of any M0 part (switching the foundation, enforcement or guard switch on anywhere) | Activation decision | Owner; **decided 2026-11-25 for sandbox only: all three switches on when M0 is deployed there** (section "Owner decision of 2026-11-25: the three Step 3 switches in sandbox"); **production: none approved** |
+| E04B-D1 (E04B-Q6, E04-R-L3; AC-R4): the storyboard plans from its own package, not the direction's | Activation condition | **Option (b) built by E-04c** (`work/e04c-package-current`, 2026-12-04): the storyboard records `step3Planning.directionPackage` and the page marks a `changed` one; option (a) (the storyboard reusing the stored package as a prompt input) not taken. Closed once E-04c's fix pass is spot-checked |
+| E04B-D3: later screens mark a direction started past a stop | Activation condition (AC-E04B-6) | **Built by E-04c**: the direction copy `step3Gate` and the page marks, the reason as plain text. Closed once E-04c's fix pass is spot-checked |
+| E04C-Q1: the seven `rc3_step3_mark_*` lines (KO and EN; the seventh, "could not check", from the fix pass) | Copy | Owner's copy review, with E04B-Q5-copy; open |
+| E04C-R-L1: may an `unknown` comparison that is an expected state show nothing (the AC-R4 known limit) | Owner decision | Owner; open. The fault reasons show a quiet line since the fix pass (coordinator decision) |
+| E04C-R-L3: the override reason readable on the direction document (AC-E04C-2) | Owner decision | Owner; open, not accepted |
+| E04C-Q2 (E04B-S-L3): an abandoned automatic start keeps its per-version lock, so a later automatic start for that version is quiet | Behaviour decision | Owner or coordinator; not changed by E-04c (freeing the lock changes #1023's one-start-per-version design); open |
+
+## SC-2c: the presence guarantee (`rc3_blocking_prompt_enabled`)
+
+SC-2 (E12, merged `26116c0d1`) and SC-2b (v4.2-b2, merged `141f0312a`) put the BLOCKING rules and each shot's
+`faces_seen` on the v4 staging request, behind `rc3_blocking_prompt_enabled`, **off in every environment and in no
+profile**. The paid checks on QA-S1 (P1, V3) showed the model still cuts a three-person shot down to its `faces_seen`
+under both wordings. SC-2c (`work/sc2c-presence-guarantee`, from `141f0312a`) adds an engine check behind the same switch:
+`app/core/rc3_presence.py` finds a character who acts in a shot (an action or reaction beat of it) or, where two or
+more people act, is there and witnesses it, and who is left out of `in_frame` or performances; the findings
+(`PRESENCE_DROPPED`) ride in the scene's one existing repair call, the repair is verified as any repair and refused
+when it leaves its scope (review SC2C-R-H1: a repair sent presence violations only may only add the named people, a witness reacting to an event of that shot, coordinator decision CD-67; any repair keeps every person and performance of the first reply, every reaction keeps the event it names (SC2C-R-M4) or, when a mixed repair dropped that event, becomes empty (SC2C-R-L7), and the camera of every shot no violation names is kept; an action-only actor put back never reacts to someone else's event (SC2C-R-L5), and a reaction-beat actor is asked for, and held to, a reaction like a witness (CD-69, SC2C-R-M5)); the engine writes no performance. What stays open is recorded in
+`stateValidation.repairs.presence` (advice: no review item, no check code). Off, every staging request and stored record
+is unchanged (`tests/test_rc3_sc2_staging_off_baseline.py`, `tests/test_rc3_sc2c_presence.py`).
+
+This section is placed at the end of the register, not as a row of the "Switches" table, so it does not collide with
+E-04a's row there; the coordinator may move it when both are merged.
+
+| Status | SC-2c |
+|---|---|
+| Implementation complete | On the branch, not on `integration/rc4-redesign` |
+| Free validation complete | Step-end checks only (CD-64): targeted tests at seed 0, manual mutants under the lock, the off-baseline, `scripts.prompts check`; the offline replay on the 17 stored QA-S1 replies. No D3 gate (the coordinator gates the merge batch) |
+| Independently reviewed | Yes: 06 NOT READY (SC2C-R-H1) → fix pass `e77475389` → spot-check READY WITH CONDITIONS (MC-1: SC2C-R-M4, with L4, L5; MC-2: the E-04a merge) → MC-1 `14213f86a` → spot-check 11 READY WITH CONDITIONS (MC-3: SC2C-R-M5, L6, L8) → MC-3 `efacec28f` (coordinator decision CD-69, with L7) → spot-check 12 READY WITH CONDITIONS (MC-4: SC2C-R-M6, M7) → MC-4 in the next commit; spot-check of it pending |
+| Awaiting user decision | AC-SC2C-3, AC-SC2C-4 |
+| Awaiting paid validation | None of its own: AC-SC2C-1 ran 2026-12-04 (V4, 5 calls, $0.2977 of the $0.90 cap): PASS, "not refuted" on one scene, n = 3 |
+
+Activation conditions, each to be met before `rc3_blocking_prompt_enabled` is turned on anywhere (SC-2's own condition,
+the owner's paid staging check, stays):
+
+| ID | Condition |
+|---|---|
+| AC-SC2C-1 | **The SC-2c paid check on QA-S1** (packet `docs/audit/sc2c-2026-12-03/06-paid-check-plan.md`, git-ignored) has run on the owner's own yes for that run and is not refuted. The switch is never turned on before it. That check covers `rc3_step3_planning_enabled` off only; the two switches on together (the `_blocking_step3` templates) need their own check (review SC2C-R-L3) |
+| AC-SC2C-2 | SC-2c independently reviewed, its conditions met, and merged through a gated batch |
+| AC-SC2C-3 | The owner decides whether an open presence check (`repairs.presence.status: review`) blocks approval; today it is advice only |
+| AC-SC2C-4 | The owner accepts the cost: at most one extra staging repair call for a scene nothing else sent to repair (measured on QA-S1: 3 of 17 stored replies, ≈ $0.06 to $0.15 each at P1/V3 prices) |
+| AC-SC2C-5 | (Also SC2C-R-L9: the event identity includes `target`, `to` and conditions, so a reaction to an event the engine corrects can only be emptied; look at it with the rest of this row.) The witness rule's stand-in for "high-salience" (two or more people act in the shot, from the script's action and reaction beats) is looked at on a real episode that P6 clears, or the owner accepts it as is; a threat spoken in dialogue alone is not covered. It includes false positives on a crowded scene (review SC2C-R-M1): since the fix pass a witness is required only when the first reply framed them in a neighbouring shot, and at most two per shot. Since the spot-check (SC2C-R-M3): a person trimmed from several shots in a row is flagged only at the first of them, so one repair restores one shot; look at it with the rest of this row |
+
+## D-04: check questions from approved records (`rc4_record_check_questions_enabled`)
+
+D-04 (S3-316, M10; branch `work/d04-record-check-questions`, from `6222fadb8`) is built warn-only behind
+`rc4_record_check_questions_enabled`, **off in every environment and in no profile**, on coordinator decision CD-72
+(2026-12-04, under the owner's full-autonomy mandate: M10's build checkpoint taken for S3-316 only; PV-5 and switching
+on stay with the owner). With the visual check, the scene graph and the sheet look on, the keyframe and clip checks also
+ask, soft, about each character's approved Step 3 look (C-06's, read only through C-07's gated package reader): the
+approved hair, the outfit where LOOK prints the costume, the marks (never for a hidden face), and that a face the record
+hides is hidden; such a face gets no face or expression question. Off, every check is byte-identical
+(`tests/test_rc4_d04_record_questions_off_baseline.py`, recorded on the base first). Stream D's register,
+`intent/rc3-step3-foundation/quality-register.md`, holds the row and its conditions AQ-1 to AQ-7.
+
+| Status | D-04 |
+|---|---|
+| Implementation complete | On the branch, not on `integration/rc4-redesign` |
+| Free validation complete | Step-end checks only (policy v1): targeted tests at seed 0, the off-baseline, the switch matrix, diff-scoped mutation under the lock. No D3 gate (the coordinator gates the merge batch) |
+| Independently reviewed | Not yet |
+| Awaiting user decision | Question B (AQ-4) |
+| Awaiting paid validation | PV-5 (AQ-1) |
+
+Activation conditions, each to be met before `rc4_record_check_questions_enabled` is turned on anywhere: **PV-5** paid
+validation on its own run card (AQ-1); **D-07 calibration** of each record kind, at least 50 PD labels per kind and
+κ ≥ 0.6 under the D-03 stamp, before any record kind may do more than warn (AQ-2); the Step 3 records switch and its
+own conditions (the A-09 rules deployed, G-5, SA-4, the project opted in; AQ-3); Question B confirmed, since the
+questions carry English record text to a model (AQ-4); approver-rule condition 4 (AQ-5); the per-check cost checked
+once (AQ-6); where any card kind can act, the record questions kept off there or PV-5 measuring how often the
+card answers stay the same with and without them, and calibrations keeping checks with `recordQuestions` apart (AQ-7).

@@ -374,8 +374,14 @@ def test_the_job_error_code_is_the_runtimes_one_definition():
     assert ErrorCode.STATE_UNAVAILABLE.value == runtime_errors.STATE_UNAVAILABLE
     assert ErrorCode("state_unavailable") is ErrorCode.STATE_UNAVAILABLE
     assert JobError(code="state_unavailable", message="m").code is ErrorCode.STATE_UNAVAILABLE
+    # P0C-SW-2 (P0CSW2-R-M1): every code the app stores on a job is a member (``test_p0c_sw2_job_error_codes.py``).
     assert {c.value for c in ErrorCode} == {"rate_limit", "quota_exceeded", "invalid_request", "provider_error",
-                                            "timeout", "internal_error", "cancelled", "state_unavailable"}
+                                            "timeout", "internal_error", "cancelled", "state_unavailable",
+                                            "series_forbidden", "step3_gate", "lost_worker", "glossary_unavailable",
+                                            "source_text_unavailable", "queue_failed", "not_found", "style_drift",
+                                            "validation_error", "content_policy",
+                                            # #1077 (2026-12-05 sandbox sync): the script worker's candidate codes.
+                                            "candidate_unavailable", "unknown_candidate"}
 
 
 def _status_client(monkeypatch, code: str):

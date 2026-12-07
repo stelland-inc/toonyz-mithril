@@ -1,0 +1,582 @@
+{
+  "character_labeling": {
+    "hash": "e9b38c9c7375",
+    "version": "v2"
+  },
+  "direction_analysis_story": {
+    "hash": "8fa8fa5cdc32",
+    "version": "v4"
+  },
+  "direction_analysis_video": {
+    "hash": "1378eb816899",
+    "version": "v7"
+  },
+  "episode_batch_summary": {
+    "hash": "c980a4abc1b4",
+    "version": "v1"
+  },
+  "episode_split": {
+    "hash": "35e44b50dba9",
+    "version": "v1"
+  },
+  "gate10_webnovel_trailer_judge_frames_intro": {
+    "hash": "1ca72039c1b7",
+    "version": "v1"
+  },
+  "gate10_webnovel_trailer_judge_instruction": {
+    "hash": "54e10d905573",
+    "version": "v1"
+  },
+  "gate2_episode_curiosity_judge": {
+    "hash": "28c56529ede4",
+    "version": "v1"
+  },
+  "gate3_character_labeling_role_judge": {
+    "hash": "c9b63b1df818",
+    "version": "v1"
+  },
+  "gate4_story_adaptation_break_judge": {
+    "hash": "8f20c28a8d03",
+    "version": "v1"
+  },
+  "hard_scene_tagging": {
+    "hash": "3686116c76bd",
+    "version": "v1"
+  },
+  "i2v_action_script": {
+    "hash": "1036e8732f7c",
+    "version": "v1"
+  },
+  "i2v_video_prompt": {
+    "hash": "0995cfe0c784",
+    "version": "v1"
+  },
+  "id_converter_chunk": {
+    "hash": "1baa6ddfda6a",
+    "version": "v2"
+  },
+  "id_converter_chunk_tag_only": {
+    "hash": "1a8d8d53fc59",
+    "version": "v1"
+  },
+  "id_converter_chunk_tag_only_places": {
+    "hash": "d1bb07f9a074",
+    "version": "v1"
+  },
+  "id_converter_glossary": {
+    "hash": "446d7969a241",
+    "version": "v2"
+  },
+  "id_converter_glossary_source_facts": {
+    "hash": "135cac1e77e7",
+    "version": "v3"
+  },
+  "id_converter_glossary_source_facts_places": {
+    "hash": "1fba0ea64162",
+    "version": "v2"
+  },
+  "id_converter_span_tagging": {
+    "hash": "146707414b92",
+    "version": "v1"
+  },
+  "image_generation": {
+    "hash": "805e691df303",
+    "version": "v1"
+  },
+  "image_reference_roles": {
+    "hash": "3662ee10b9c0",
+    "version": "v5"
+  },
+  "panel_background": {
+    "hash": "9a5083dd7603",
+    "version": "v1"
+  },
+  "panel_colorizer": {
+    "hash": "2aab13793b0d",
+    "version": "v1"
+  },
+  "panel_colorizer_cleanup": {
+    "hash": "0027e79f5815",
+    "version": "v1"
+  },
+  "panel_colorizer_palette_text": {
+    "hash": "7dd8bcdcc156",
+    "version": "v1"
+  },
+  "panel_splitter_detect": {
+    "hash": "73a4f2eda81b",
+    "version": "v1"
+  },
+  "panel_transform": {
+    "hash": "43bf3a129fa4",
+    "version": "v1"
+  },
+  "prop_head_crop": {
+    "hash": "6b5c12d1e1b0",
+    "version": "v1"
+  },
+  "rc3_adaptation_script": {
+    "hash": "160c34c99424",
+    "version": "v10"
+  },
+  "rc3_adaptation_script_canon": {
+    "hash": "f512ce75db54",
+    "version": "v6"
+  },
+  "rc3_correction_label": {
+    "hash": "778bfca3d3a3",
+    "version": "v1"
+  },
+  "rc3_direction": {
+    "hash": "cfbf3e297649",
+    "version": "v3"
+  },
+  "rc3_direction_budget": {
+    "hash": "36e66d2ba3fd",
+    "version": "v2"
+  },
+  "rc3_direction_budget_source": {
+    "hash": "4ab77a04a91b",
+    "version": "v2.source-v2"
+  },
+  "rc3_direction_editor": {
+    "hash": "b2da21751dce",
+    "version": "v2"
+  },
+  "rc3_direction_editor_takes": {
+    "hash": "408d595f9b06",
+    "version": "v2"
+  },
+  "rc3_direction_one_framing": {
+    "hash": "72fde4f2f382",
+    "version": "v2"
+  },
+  "rc3_direction_one_framing_budget": {
+    "hash": "86e4aa59e7a9",
+    "version": "v2"
+  },
+  "rc3_direction_one_framing_budget_source": {
+    "hash": "5bc4b5ffebc5",
+    "version": "v2.source-v2"
+  },
+  "rc3_direction_one_framing_source": {
+    "hash": "f31f92b1bd22",
+    "version": "v2.source-v2"
+  },
+  "rc3_direction_reading": {
+    "hash": "dcc99bec0010",
+    "version": "v4"
+  },
+  "rc3_direction_reading_source": {
+    "hash": "8de0bd5270bd",
+    "version": "v4.source-v2"
+  },
+  "rc3_direction_source": {
+    "hash": "c096618bb755",
+    "version": "v3.source-v2"
+  },
+  "rc3_eval_answer": {
+    "hash": "6e63aa5fa45e",
+    "version": "v1"
+  },
+  "rc3_eval_case_draft": {
+    "hash": "0d209e859289",
+    "version": "v2"
+  },
+  "rc3_eval_grade": {
+    "hash": "fe77f79b8b47",
+    "version": "v1"
+  },
+  "rc3_identity_crop": {
+    "hash": "da005aecf5ba",
+    "version": "v1"
+  },
+  "rc3_music_brief": {
+    "hash": "d753a9a00ce5",
+    "version": "v1"
+  },
+  "rc3_people_check": {
+    "hash": "69488666b28c",
+    "version": "v2"
+  },
+  "rc3_place_record": {
+    "hash": "9125d8824b1d",
+    "version": "v1"
+  },
+  "rc3_rule_draft": {
+    "hash": "aa39cb89816e",
+    "version": "v1"
+  },
+  "rc3_scene_text_read": {
+    "hash": "737a57e98d55",
+    "version": "v1"
+  },
+  "rc3_semantic_review": {
+    "hash": "8b4b6d263a9d",
+    "version": "v2"
+  },
+  "rc3_sheet_card": {
+    "hash": "8e88548e7bb1",
+    "version": "v1"
+  },
+  "rc3_sheet_edit": {
+    "hash": "2a12d390bc9c",
+    "version": "v1"
+  },
+  "rc3_staging": {
+    "hash": "f0e2e97ae10b",
+    "version": "v1"
+  },
+  "rc3_staging_constrained": {
+    "hash": "73d277198b0c",
+    "version": "v3"
+  },
+  "rc3_staging_constrained_v4": {
+    "hash": "0ced16962653",
+    "version": "v4.2"
+  },
+  "rc3_staging_performance": {
+    "hash": "e3c6dd48feba",
+    "version": "v1"
+  },
+  "rc3_staging_performance_constrained": {
+    "hash": "7b20dd11f30b",
+    "version": "v3"
+  },
+  "rc3_staging_performance_constrained_v4": {
+    "hash": "01566a57c9c8",
+    "version": "v4.2"
+  },
+  "rc3_staging_performance_expression": {
+    "hash": "d3fa4b3f022f",
+    "version": "v1"
+  },
+  "rc3_staging_performance_expression_constrained": {
+    "hash": "4ff353d0108c",
+    "version": "v3"
+  },
+  "rc3_staging_performance_expression_constrained_v4": {
+    "hash": "a2c8946beadb",
+    "version": "v4.2"
+  },
+  "rc3_staging_performance_transitions": {
+    "hash": "b703038da756",
+    "version": "v1"
+  },
+  "rc3_staging_performance_transitions_constrained": {
+    "hash": "1c0f2f5a4631",
+    "version": "v3"
+  },
+  "rc3_staging_performance_transitions_constrained_v4": {
+    "hash": "f189d96e781e",
+    "version": "v4.2"
+  },
+  "rc3_staging_performance_transitions_expression": {
+    "hash": "4f9359902215",
+    "version": "v1"
+  },
+  "rc3_staging_performance_transitions_expression_constrained": {
+    "hash": "a3d372d159c4",
+    "version": "v3"
+  },
+  "rc3_staging_performance_transitions_expression_constrained_v4": {
+    "hash": "d647d13df70e",
+    "version": "v4.2"
+  },
+  "rc3_staging_performance_transitions_voice": {
+    "hash": "54cce6ce5a35",
+    "version": "v1"
+  },
+  "rc3_staging_performance_transitions_voice_constrained": {
+    "hash": "073e8e7f2b34",
+    "version": "v3"
+  },
+  "rc3_staging_performance_transitions_voice_constrained_v4": {
+    "hash": "9536e1a6a3f4",
+    "version": "v4.2"
+  },
+  "rc3_staging_performance_transitions_voice_expression": {
+    "hash": "cc3013c9ac93",
+    "version": "v1"
+  },
+  "rc3_staging_performance_transitions_voice_expression_constrained": {
+    "hash": "e3158716c0cf",
+    "version": "v3"
+  },
+  "rc3_staging_performance_transitions_voice_expression_constrained_v4": {
+    "hash": "f8dad131be63",
+    "version": "v4.2"
+  },
+  "rc3_staging_performance_transitions_voice_world": {
+    "hash": "55734a31d119",
+    "version": "v1"
+  },
+  "rc3_staging_performance_transitions_voice_world_constrained": {
+    "hash": "73f86adf348d",
+    "version": "v3"
+  },
+  "rc3_staging_performance_transitions_voice_world_constrained_v4": {
+    "hash": "5287c4a2a1c7",
+    "version": "v4.2"
+  },
+  "rc3_staging_performance_transitions_voice_world_expression": {
+    "hash": "96342de16392",
+    "version": "v1"
+  },
+  "rc3_staging_performance_transitions_voice_world_expression_constrained": {
+    "hash": "a9103d169f17",
+    "version": "v3"
+  },
+  "rc3_staging_performance_transitions_voice_world_expression_constrained_v4": {
+    "hash": "1e2fe18893da",
+    "version": "v4.2"
+  },
+  "rc3_staging_performance_transitions_world": {
+    "hash": "e31de653fc8e",
+    "version": "v1"
+  },
+  "rc3_staging_performance_transitions_world_constrained": {
+    "hash": "e1680ec5b131",
+    "version": "v3"
+  },
+  "rc3_staging_performance_transitions_world_constrained_v4": {
+    "hash": "9ff903501b53",
+    "version": "v4.2"
+  },
+  "rc3_staging_performance_transitions_world_expression": {
+    "hash": "967c87a90616",
+    "version": "v1"
+  },
+  "rc3_staging_performance_transitions_world_expression_constrained": {
+    "hash": "24817cbcc1f6",
+    "version": "v3"
+  },
+  "rc3_staging_performance_transitions_world_expression_constrained_v4": {
+    "hash": "2009933b2661",
+    "version": "v4.2"
+  },
+  "rc3_staging_performance_voice": {
+    "hash": "728aadae998b",
+    "version": "v1"
+  },
+  "rc3_staging_performance_voice_constrained": {
+    "hash": "2eee5528a2ac",
+    "version": "v3"
+  },
+  "rc3_staging_performance_voice_constrained_v4": {
+    "hash": "4a3883e5b334",
+    "version": "v4.2"
+  },
+  "rc3_staging_performance_voice_expression": {
+    "hash": "d792232e2879",
+    "version": "v1"
+  },
+  "rc3_staging_performance_voice_expression_constrained": {
+    "hash": "649d0a57879c",
+    "version": "v3"
+  },
+  "rc3_staging_performance_voice_expression_constrained_v4": {
+    "hash": "ff21b78164b5",
+    "version": "v4.2"
+  },
+  "rc3_staging_performance_voice_world": {
+    "hash": "da05d899e01d",
+    "version": "v1"
+  },
+  "rc3_staging_performance_voice_world_constrained": {
+    "hash": "be8418ebec2b",
+    "version": "v3"
+  },
+  "rc3_staging_performance_voice_world_constrained_v4": {
+    "hash": "adff1706d09e",
+    "version": "v4.2"
+  },
+  "rc3_staging_performance_voice_world_expression": {
+    "hash": "2220dec75736",
+    "version": "v1"
+  },
+  "rc3_staging_performance_voice_world_expression_constrained": {
+    "hash": "70d84c7d5aee",
+    "version": "v3"
+  },
+  "rc3_staging_performance_voice_world_expression_constrained_v4": {
+    "hash": "b19400f4adf7",
+    "version": "v4.2"
+  },
+  "rc3_staging_performance_world": {
+    "hash": "a5e7780e437f",
+    "version": "v1"
+  },
+  "rc3_staging_performance_world_constrained": {
+    "hash": "f3971dc385d3",
+    "version": "v3"
+  },
+  "rc3_staging_performance_world_constrained_v4": {
+    "hash": "2363a2a35ac5",
+    "version": "v4.2"
+  },
+  "rc3_staging_performance_world_expression": {
+    "hash": "0d1a5dbdbc82",
+    "version": "v1"
+  },
+  "rc3_staging_performance_world_expression_constrained": {
+    "hash": "e5542b2b9d02",
+    "version": "v3"
+  },
+  "rc3_staging_performance_world_expression_constrained_v4": {
+    "hash": "9f77c39093bd",
+    "version": "v4.2"
+  },
+  "rc3_staging_transitions": {
+    "hash": "db0ef2fc07af",
+    "version": "v1"
+  },
+  "rc3_staging_transitions_constrained": {
+    "hash": "ff64a8e2c1c9",
+    "version": "v3"
+  },
+  "rc3_staging_transitions_constrained_v4": {
+    "hash": "dc1fe29b8dc9",
+    "version": "v4.2"
+  },
+  "rc3_staging_transitions_world": {
+    "hash": "984bfe36f3d3",
+    "version": "v1"
+  },
+  "rc3_staging_transitions_world_constrained": {
+    "hash": "b39a99f0c4dd",
+    "version": "v3"
+  },
+  "rc3_staging_transitions_world_constrained_v4": {
+    "hash": "76caf5df8276",
+    "version": "v4.2"
+  },
+  "rc3_staging_world": {
+    "hash": "78f55b0a7890",
+    "version": "v1"
+  },
+  "rc3_staging_world_constrained": {
+    "hash": "58591fca7287",
+    "version": "v3"
+  },
+  "rc3_staging_world_constrained_v4": {
+    "hash": "38897c110dcd",
+    "version": "v4.2"
+  },
+  "rc3_story_understanding": {
+    "hash": "3874d602a891",
+    "version": "v9"
+  },
+  "rc3_story_understanding_canon": {
+    "hash": "08ca46da3141",
+    "version": "v3"
+  },
+  "rc3_storyboard": {
+    "hash": "8d6e6844c6e3",
+    "version": "v3"
+  },
+  "rc3_storyboard_room": {
+    "hash": "7b31d1607980",
+    "version": "v2"
+  },
+  "rc3_video_request": {
+    "hash": "2d8b3059dcf2",
+    "version": "v3"
+  },
+  "rc3_video_request_neighbours": {
+    "hash": "6aebd35f9832",
+    "version": "v2"
+  },
+  "rc3_video_request_neighbours_room": {
+    "hash": "4d21ad2f5c9a",
+    "version": "v2"
+  },
+  "rc3_video_request_room": {
+    "hash": "7a8b49336382",
+    "version": "v2"
+  },
+  "rc3_visual_qa": {
+    "hash": "6444c95e0707",
+    "version": "v1"
+  },
+  "rc3_visual_qa_structured": {
+    "hash": "266a51f78f91",
+    "version": "v1"
+  },
+  "series_video_guide": {
+    "hash": "1ab180192cae",
+    "version": "v1"
+  },
+  "story_adaptation": {
+    "hash": "a69e3eb87d02",
+    "version": "v23"
+  },
+  "story_adaptation_action_script": {
+    "hash": "8e1fba763b16",
+    "version": "v3"
+  },
+  "story_adaptation_direction": {
+    "hash": "3b944761ef43",
+    "version": "v2"
+  },
+  "story_adaptation_direction_shot_plan": {
+    "hash": "dff7e804a7b4",
+    "version": "v2"
+  },
+  "story_adaptation_emotion_progression": {
+    "hash": "72a096f882e2",
+    "version": "v1"
+  },
+  "story_adaptation_global_context": {
+    "hash": "2e57c26f2ee3",
+    "version": "v2"
+  },
+  "story_adaptation_reasoning": {
+    "hash": "0ff7249d30e6",
+    "version": "v2"
+  },
+  "story_splitter_candidates": {
+    "hash": "1f805de5f83b",
+    "version": "v1"
+  },
+  "story_splitter_pass2": {
+    "hash": "cda32c0ee055",
+    "version": "v1"
+  },
+  "storyboard_derive": {
+    "hash": "097551520061",
+    "version": "v4"
+  },
+  "storyboard_editor_generate": {
+    "hash": "44f135d9362b",
+    "version": "v1"
+  },
+  "storyboard_editor_remix": {
+    "hash": "fe975863a782",
+    "version": "v1"
+  },
+  "storyboard_free_form": {
+    "hash": "65cae5b7cc85",
+    "version": "v12"
+  },
+  "storyboard_free_form_location_bound": {
+    "hash": "2c0bf97e773d",
+    "version": "v1"
+  },
+  "storyboard_slot": {
+    "hash": "92783e032b94",
+    "version": "v6"
+  },
+  "storyboard_trailer": {
+    "hash": "40eb8a35327c",
+    "version": "v7"
+  },
+  "webtoon_bubble_detect": {
+    "hash": "df26eb2b8402",
+    "version": "v1"
+  },
+  "webtoon_reframe_cleanup": {
+    "hash": "6e5d921e650a",
+    "version": "v1"
+  }
+}

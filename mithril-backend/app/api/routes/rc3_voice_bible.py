@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import require_project_and_series_access
+from app.api.rc3_access import SeriesCheckedRoute, require_project_and_series_access
 from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
 from app.core import pronunciation, voice_bible
@@ -26,7 +26,8 @@ from app.workers.handlers import rc3_lipsync, rc3_voices
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/rc3-voice-bible", tags=["rc3-voice-bible"])
+# Phase 0 P0-4i (SR-30): a changed series link is the series check's 403.
+router = APIRouter(prefix="/rc3-voice-bible", tags=["rc3-voice-bible"], route_class=SeriesCheckedRoute)
 
 DESIGN_JOB_TYPE = "rc3_voice_design"
 

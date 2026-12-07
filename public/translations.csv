@@ -3263,6 +3263,7 @@ rc3_sheets_prompt,그림 지시문,,Drawing instructions,,,,,,
 rc3_sheets_prompt_edited,직접 고친 지시문,,Edited instructions,,,,,,
 rc3_sheets_prompt_hint,다음에 그릴 때 이 지시문을 그대로 사용합니다. 한국어로 써도 영어로 바꿔 저장합니다.,,The next drawing follows these instructions exactly. Korean is saved in English.,,,,,,
 rc3_sheets_prompt_older,이 지시문은 설명을 바꾸기 전에 쓴 것입니다.,,These instructions were written before the description changed.,,,,,,
+rc3_sheets_prompt_from_record,"이 설정화는 승인된 캐릭터 기록으로 그립니다. 위 글이 그대로 보내지며, 기록이 승인되어 있는 동안에는 직접 고친 프롬프트는 쓰이지 않습니다.",,"This sheet is drawn from the approved character record. The text above is exactly what is sent; while the record is approved, your own edits to the prompt are not used.",,,,,,
 rc3_sheets_prompt_rebuild,설명으로 다시 만들기,,Rebuild from the description,,,,,,
 rc3_sheets_prompt_unsaved,"그림 지시문이 아직 저장되지 않아 ‘{action}’를 눌러도 그리지 않습니다. 그림 지시문 칸을 눌렀다가 밖을 누르면 다시 저장하고, ‘설명으로 다시 만들기’를 누르면 고친 지시문을 버립니다.",,"The drawing instructions are not saved yet, so {action} will not start. Click into their box and out again to save them, or press “Rebuild from the description” to drop them.",,,,,,
 rc3_sheets_references,참고 이미지,,Reference images
@@ -3606,6 +3607,7 @@ rc3_sheets_history_use,이 버전 사용,,Use this version,,,,,,
 rc3_sheets_history_before_kept,버전을 남기기 전에 그린 그림입니다.,,Drawn before versions were kept.,,,,,,
 rc3_sheets_history_older_text,이전 설명으로 그린 버전입니다.,,Drawn from an older description.,,,,,,
 rc3_sheets_history_current_older_text,지금 설정화는 이전 설명으로 그린 것입니다. 연출은 지금 설명을 사용합니다.,,This sheet was drawn from an older description. Direction uses the current one.,,,,,,
+rc3_sheets_history_from_record,승인된 캐릭터 기록(버전 {version})으로 그린 설정화입니다.,,Drawn from the approved character record (version {version}).,,,,,,
 rc3_sheets_restore_error_sheet_changed,시트가 이미 바뀌었습니다. 다시 불러왔으니 확인한 뒤 다시 시도하세요.,,The sheet has already changed. It was reloaded; check it and try again.
 rc3_sheets_restore_error_entry_not_found,이 시트를 찾을 수 없습니다. 다시 불러왔으니 확인하세요.,,That sheet was not found. It was reloaded; check the list.
 rc3_sheets_restore_error_generic,시트를 바꾸지 못했습니다.,,Could not switch the sheet.
@@ -5719,6 +5721,10 @@ rc3_s3rec_field_face,얼굴,,Face
 rc3_s3rec_field_skin,피부,,Skin
 rc3_s3rec_field_marks,흉터·점 같은 표시,,Marks such as scars
 rc3_s3rec_field_accessories,장신구,,Accessories
+rc3_s3rec_field_gender,성별,,Gender
+rc3_s3rec_gender_female,여성,,Female
+rc3_s3rec_gender_male,남성,,Male
+rc3_s3rec_gender_choose,골라 주세요,,Choose one
 rc3_s3rec_ready_needs,정보 필요,,Needs information
 rc3_s3rec_ready_review,검토할 제안 있음,,Proposal to review
 rc3_s3rec_ready_ready,그릴 준비 됨,,Ready to draw
@@ -5740,6 +5746,7 @@ rc3_s3rec_saving,저장하는 중…,,Saving…
 rc3_s3rec_value_label,{field},,{field}
 rc3_s3rec_reason_label,원작과 다르게 정하는 이유,,Why it differs from the story
 rc3_s3rec_quote,원작: “{quote}”,,Story: “{quote}”
+rc3_s3rec_outfit_carries,옷차림에 들고 있는 물건이 들어 있습니다. 장면 중에 다른 사람에게 넘어갈 수 있으니 {field}에 따로 한 항목으로 적는 것이 좋습니다.,,"This outfit includes something carried. It can change hands during a scene, so it is better written as its own item under {field}."
 rc3_s3rec_story_value,원작에서는: {value},,The story says: {value}
 rc3_s3rec_reason,이유: {reason},,Reason: {reason}
 rc3_s3rec_accept_all,이 모습의 제안 모두 받아들이기,,Accept all suggestions for this version
@@ -5764,7 +5771,59 @@ rc3_s3rec_candidate,{name} · {version},,{name} · {version}
 rc3_s3rec_candidate_new_version,{name} (새 모습으로),,{name} (as a new version)
 rc3_s3rec_approve_with_person,"이 인물을 처음 승인하는 것이라, 이름과 모든 나이에 같은 점도 함께 승인됩니다.",,"This is the first approval of this person, so the name and what is the same at every age are approved with it."
 rc3_s3rec_fail_not_a_writer,아직 기록을 바꿀 수 있는 사람으로 등록되지 않았습니다. 저장된 것은 없습니다.,,You are not yet listed as someone who can change records. Nothing was saved.
+rc3_s3rec_start_intro,"아직 인물 기록이 없습니다. 대본에 나온 인물과 이미 그린 시트로 기록을 만들 수 있습니다. 승인되는 것은 없으며, 모든 내용은 여기서 직접 확인합니다.",,This project has no character records yet. They can be made from the characters the script already names and the sheets already drawn. Nothing is approved: you check everything here.
+rc3_s3rec_start,대본에서 인물 기록 만들기,,Make character records from the script
+rc3_s3rec_starting,기록을 만드는 중…,,Making the records…
+rc3_s3rec_start_nothing,대본에서 아직 인물을 찾지 못했습니다.,,No characters were found in the script yet.
+rc3_s3rec_fail_series,시리즈에 속한 프로젝트의 인물 기록은 아직 만들 수 없습니다. 만들어진 것은 없습니다.,,Character records for a project in a series cannot be made yet. Nothing was made.
+rc3_s3rec_start_partial_records,일부 시트나 메모를 아직 넣지 못했습니다(기록 {count}개). 다시 시도해 주세요.,,Some sheets or notes could not be added yet ({count} records). Try again.
+rc3_s3rec_start_partial_links,이전 시트와의 연결 {count}개를 아직 옮겨 오지 못했습니다. 다시 시도해 주세요.,,{count} links to older sheets could not be carried over yet. Try again.
+rc3_s3rec_start_partial_links_refused,"이전 시트와의 연결 {count}개는 기록과 맞지 않아 옮기지 않았습니다.",,"{count} links to older sheets were not carried over: the records do not allow them."
+rc3_s3rec_start_partial_questions,이전 시트에 대한 질문 {count}개는 아직 여기서 답할 수 없습니다.,,{count} questions about older sheets cannot be answered here yet.
+rc3_s3rec_start_partial_places,"장소 {count}곳은 정해야 할 것이 있지만, 이 화면에서는 아직 정할 수 없습니다.",,{count} places need a decision that this page cannot take yet.
+rc3_s3rec_start_partial_other_kind,"이전 시트와의 연결 {count}개는 옮기지 않았습니다. 이전 대본이 그것을 다른 것으로 적고 있습니다.",,"{count} links to older sheets were not carried over: the earlier script names them as something else."
+rc3_s3rec_start_partial_unmatched,"기록 {count}개는 이전 대본으로 만들어져, 시트와 메모를 넣지 않았습니다.",,"{count} records were made from an earlier script, so their sheets and notes were not added."
+rc3_s3rec_start_again,대본으로 기록 업데이트하기,,Update the records from the script
+rc3_s3cast_title,출연진 한눈에 보기,,The whole cast side by side
+rc3_s3cast_intro,인물마다 겉모습의 핵심만 나란히 보여 줍니다. 같은 장면에 나오는 두 인물이 너무 비슷해 보이면 두 카드 모두에 알려 드립니다. 이 알림은 아무것도 저장하거나 승인하지 않습니다.,,"Each person's key look facts, next to each other. When two people who appear in the same scene look too much alike, both cards say so. These notes save and approve nothing."
+rc3_s3cast_age_group,나이대,,Age group
+rc3_s3cast_not_decided,아직 정하지 않음,,Not decided yet
+rc3_s3cast_no_marks,아직 없음,,None yet
+rc3_s3cast_versions,보고 있는 모습,,Version shown
+rc3_s3cast_alike_title,비슷해 보이는 인물,,Looks alike
+rc3_s3cast_alike,{scenes}에서 {name}와(과) 비슷해 보입니다. 같은 점: {facts}.,,Looks like {name} in {scenes}. The same: {facts}.
+rc3_s3cast_alike_outfit_same,옷차림도 같습니다.,,The outfit is the same too.
+rc3_s3cast_alike_outfit_open,둘을 구별할 옷차림이 아직 정해지지 않았습니다.,,No outfit is decided yet to tell them apart.
+rc3_s3cast_alike_marks_none,흉터·점 같은 표시도 없습니다.,,Neither has a mark such as a scar.
+rc3_s3cast_alike_marks_same,흉터·점 같은 표시도 같습니다.,,"Their marks, such as scars, are the same too."
+rc3_s3cast_alike_fix,"구별되도록 한 사람의 머리 색, 머리 모양, 체형이나 옷차림을 바꾸거나 흉터·점 같은 표시를 정해 주세요.",,"To tell them apart, change one person's hair colour, hairstyle, build or outfit, or give one of them a mark."
+rc3_s3cast_scene,{number}번 장면,,Scene {number}
+rc3_s3cast_scene_named,{number}번 장면({place}),,Scene {number} ({place})
+rc3_s3cast_more_scenes,외 {count}개 장면,,and {count} more scenes
+rc3_s3cast_checking,같은 장면에 나오는 인물을 확인하는 중…,,Checking who appears in the same scenes…
+rc3_s3cast_failed,어떤 인물이 같은 장면에 나오는지 읽지 못해 비슷해 보이는 인물을 알려 드릴 수 없습니다.,,"Which people share a scene could not be read, so look-alike notes cannot be shown."
+rc3_s3cast_no_run,대본이 있어야 어떤 인물이 같은 장면에 나오는지 알 수 있습니다.,,"Look-alike notes need a script, to know who shares a scene."
+rc3_s3cast_none_alike,지금까지 정한 겉모습으로는 비슷해 보이는 인물 알림이 없습니다.,,No look-alike notes for the looks decided so far.
+rc3_s3cast_alike_count,비슷해 보이는 인물 알림: {count}개,,Look-alike notes: {count}
 rc3_script_review_tab,대본확인 및 수정,,Review and edit,,,,,,
 rc3_script_row_label,장면 {s} · {n},,Scene {s} · {n},,,,,,
 rc3_script_story_go_review,대본확인 및 수정에서 대본을 승인하세요,,Approve the script in Review and edit,,,,,,
 rc3_script_next_needs_approval,대본 승인 후 다음 단계로 이동할 수 있습니다.,,Approve the script to go to the next step.,,,,,,
+rc3_step3_gate_title,아직 승인되지 않은 인물이 있어 연출을 시작하지 않았습니다,,Direction did not start: some characters are not approved yet,,,,,,
+rc3_step3_gate_failed_title,인물 기록을 확인하지 못해 연출을 시작하지 않았습니다,,Direction did not start: the character records could not be checked,,,,,,
+rc3_step3_gate_hint,"캐릭터 단계에서 먼저 승인하거나, 이유를 적고 그대로 시작하세요.",,"Approve them in the Characters step first, or write a reason and start anyway.",,,,,,
+rc3_step3_gate_failed_hint,"잠시 후 다시 시도하거나, 이유를 적고 그대로 시작하세요.",,"Try again in a moment, or write a reason and start anyway.",,,,,,
+rc3_step3_gate_reason_placeholder,승인 없이 시작하는 이유 (10자 이상),,Why start without approval? (10+ characters),,,,,,
+rc3_step3_gate_start_anyway,이유와 함께 시작,,Start with this reason,,,,,,
+rc3_step3_gate_warning,연출을 시작했습니다. 아직 승인되지 않은 인물: {names}. 이 인물이 나오는 장면은 승인된 모습 없이 계획될 수 있습니다.,,Direction started. Not approved yet: {names}. Scenes with them may be planned without an approved look.,,,,,,
+rc3_step3_gate_auto_stopped,자동으로 연출을 시작하지 않았습니다. 아직 승인되지 않은 인물이 있습니다. 연출 단계에서 누구인지 확인하세요.,,Direction did not start automatically: some characters are not approved yet. Open the Direction step to see who.,,,,,,
+rc3_step3_gate_override_forbidden,캐릭터 승인 권한이 있는 사람만 승인 없이 연출을 시작할 수 있습니다.,,Only a person allowed to approve characters can start Direction without approval.,,,,,,
+rc3_step3_gate_reason_invalid,"이유를 10자 이상 1,000자 이하로 적어 주세요.",,"Write a reason of 10 to 1,000 characters.",,,,,,
+rc3_step3_gate_script_changed,대본이 시작하는 중에 바뀌어 연출을 시작하지 않았습니다. 다시 시작하세요.,,Direction did not start: the script changed while it was starting. Start it again.,,,,,,
+rc3_step3_mark_unapproved_title,승인되지 않은 인물이 있는 채로 만든 연출입니다,,Planned with characters not approved,,,,,,
+rc3_step3_mark_unapproved_names,승인 없이 시작한 인물: {names},,Started without approval for: {names},,,,,,
+rc3_step3_mark_unapproved_reason,시작할 때 남긴 이유,,Reason given at the start,,,,,,
+rc3_step3_mark_changed_title,연출 이후 인물이 바뀌었습니다,,Characters changed since Direction,,,,,,
+rc3_step3_mark_changed_hint,이 스토리보드는 연출 때와 다른 승인된 인물 정보로 만들었습니다. 맞추려면 연출을 다시 만드세요.,,This storyboard used approved character details that differ from the ones its direction was planned with. Make the direction again to match them.,,,,,,
+rc3_step3_mark_changed_names,바뀐 인물: {names},,Changed: {names},,,,,,
+rc3_step3_mark_unchecked,연출과 인물 정보를 비교하지 못했습니다,,Could not check the characters against Direction,,,,,,

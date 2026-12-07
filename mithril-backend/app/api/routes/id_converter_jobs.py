@@ -7,7 +7,8 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, status
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import require_project_access
+from app.api.rc3_access import require_project_access, require_series_of_project_access
+from app.config import get_settings
 from app.models.job import (
     JobDocument,
     JobError,
@@ -90,6 +91,11 @@ async def submit_glossary_analysis_job(
     await require_project_access(request.project_id, user)
     _require_own_sources(request.project_id, request.source_key, request.chapter_sources)
     request = _without_file_uri(request, user.uid)
+    settings = get_settings()
+    if settings.character_registry_enabled or settings.place_registry_enabled:
+        # Phase 0 P0C-SW-2: with a registry on, the job stores the project's series and writes its registries, so the
+        # submit checks that series (owning the project is not owning it); the worker checks it again for the job's user.
+        await require_series_of_project_access(request.project_id, user)
 
     job_queue_service = get_job_queue_service()
 

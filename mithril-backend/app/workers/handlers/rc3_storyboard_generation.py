@@ -14,14 +14,26 @@ Every call's request and reply goes to S3 under
 import logging
 from typing import Any
 
+from app.api.deps import CurrentUser
+from app.api.video_key_access import has_project_access
 from app.config import get_settings
-from app.core import rc3_env_config, rc3_scene_text, rc3_storyboard
+from app.core import (
+    rc3_env_config,
+    rc3_identity,
+    rc3_scene_graph,
+    rc3_scene_text,
+    rc3_step3_access,
+    rc3_step3_planning,
+    rc3_storyboard,
+)
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3FrameJobSubmitRequest
 from app.observability import bind_job_context
+from app.prompts import rc3_step3_planning as planning_prompts
 from app.prompts.rc3_templates import storyboard_template
 from app.providers.llm import get_llm_provider
 from app.services import rc3_places as rc3_places_service
+from app.services import rc4_render_pins
 from app.services.firestore import get_job_queue_service, get_rc3_run_service, live_asset_sources
 from app.workers.handlers.rc3_calls import (
     SUPPORTED_PROVIDERS,
@@ -44,6 +56,78 @@ def _scene_texts(run: dict[str, Any], direction_doc: dict[str, Any]) -> dict[str
     return rc3_scene_text.texts_by_shot(
         direction_doc.get("direction") or {}, run.get("sceneText"), run.get("script"), run.get("sourceItemRefs")
     )
+
+
+# E-04 (S3-206): why a storyboard was sent nothing from the Step 3 package (``step3Planning.refused``), besides the
+# package's own refusals (``OFF``, ``NOT_OPTED_IN``, ``SCRIPT``, ``PARAGRAPHS``) and the render reader's
+# (``source_unavailable``, ``read_failed``).
+STEP3_PERSON_REFUSED = "PERSON_REFUSED"  # the job's user may not use the project: nothing of it is read
+STEP3_PERSON_UNKNOWN = "PERSON_UNKNOWN"  # the person check could not be read: nothing of it is read
+STEP3_IDENTITY_UNREADABLE = "IDENTITY_UNREADABLE"  # the face-hidden constraints could not be read: no look is sent
+STEP3_BUILD_FAILED = "BUILD_FAILED"  # the looks could not be made from the package
+
+
+def _planning_record(package: dict[str, Any] | None, direction: dict[str, Any], **kw: Any) -> dict[str, Any]:
+    """E-04c: the storyboard's ``step3Planning`` record, with whether its direction was planned from the same records
+    (``directionPackage``, E04B-D1 b)."""
+    return {**rc3_step3_planning.record(package, **kw), rc4_render_pins.DIRECTION_PACKAGE_FIELD: direction}
+
+
+async def _step3_looks(job: Any, runs: Any, project_id: str, run_id: str, run: dict[str, Any], direction_id: str,
+                       direction_doc: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """E-04 (S3-206): ``(the 05 field's value or None, the storyboard's step3Planning record)``. Never raises.
+
+    In this order, each refusal reading nothing further: the shared Step 3 gate (``rc3_step3_access``: the records
+    switch with the foundation switch, the opt-in list, never the frozen evidence project); the person (A-19 C2: the
+    job's user, set by the server from the verified session, must still be allowed the project, by
+    ``require_project_access``'s rule); then the package, through the render's one gated reader
+    (``rc4_render_pins.package_for``: the gate again, the run and its text, then the package's entry point with no
+    settings, A19-D7); then (E-04c) the package the direction stored, compared with it
+    (``rc4_render_pins.direction_package``: one read, never a refusal); then the face-hidden constraints of the identity
+    records (the same source C-01 and C-06 read). Every record says whether the direction is current
+    (``directionPackage``); with no package built it is ``unknown`` and the direction's is not read.
+    """
+    nothing = rc4_render_pins.no_direction_package()
+    current = get_settings()
+    if not rc3_step3_access.enabled(current):
+        return None, _planning_record(None, nothing, refused="OFF")
+    if not rc3_step3_access.opted_in(project_id, current):
+        return None, _planning_record(None, nothing, refused="NOT_OPTED_IN")
+    try:
+        allowed = await has_project_access(project_id, CurrentUser(uid=job.user_id or ""))
+    except Exception:  # noqa: BLE001 - the person is not known to be allowed: nothing is read
+        logger.warning(f"[RC3-STORYBOARD] {job.id}: the person check failed; no Step 3 looks", exc_info=True)
+        return None, _planning_record(None, nothing, refused=STEP3_PERSON_UNKNOWN)
+    if not allowed:
+        logger.warning(f"[RC3-STORYBOARD] {job.id}: the job's user may not use project {project_id}; no Step 3 looks")
+        return None, _planning_record(None, nothing, refused=STEP3_PERSON_REFUSED)
+    built, refused = await rc4_render_pins.package_for(runs, project_id, run_id)
+    if built is None:
+        return None, _planning_record(None, nothing, refused=refused)
+    direction = await rc4_render_pins.direction_package(project_id, run_id, direction_id, built, run, direction_doc)
+    if direction["status"] == rc4_render_pins.CHANGED:
+        logger.warning(f"[RC3-STORYBOARD] {job.id}: {len(direction['changed'])} Step 3 record(s) changed since "
+                       f"direction {direction_id} was planned; recorded, not refused")
+    try:
+        hidden = rc3_identity.face_hidden_ids(await runs.list_identity_records(project_id))
+    except Exception:  # noqa: BLE001 - who hides a face is not known: no look is sent
+        logger.warning(f"[RC3-STORYBOARD] {job.id}: the identity records could not be read; no Step 3 looks",
+                       exc_info=True)
+        return None, _planning_record(built, direction, refused=STEP3_IDENTITY_UNREADABLE)
+    # PV12-F1: each scene's walked staging, so a carried thing staging moves is left out of the scene's look. A scene
+    # that cannot be walked is read as without staging, and so is every scene when the graphs cannot be read at all.
+    try:
+        staged = rc3_scene_graph.scene_states(direction_doc)
+    except Exception:  # noqa: BLE001 - the looks are sent as without staging
+        logger.warning(f"[RC3-STORYBOARD] {job.id}: the scene graphs could not be read; looks without staging",
+                       exc_info=True)
+        staged = {}
+    try:
+        block, part = rc3_step3_planning.storyboard_block(built, run["script"], hidden, staged)
+    except Exception:  # noqa: BLE001 - the looks only add to the request; 05 runs as today
+        logger.warning(f"[RC3-STORYBOARD] {job.id}: the Step 3 looks could not be made", exc_info=True)
+        return None, _planning_record(built, direction, refused=STEP3_BUILD_FAILED)
+    return block, _planning_record(built, direction, parts={"storyboard": part})
 
 
 async def enqueue_frame(job_id: str) -> None:
@@ -200,6 +284,18 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             if settings.rc3_room_rules_enabled else {}
         )
 
+        payload = rc3_storyboard.storyboard_payload(run, direction_doc, profile, room_sets)
+        template = storyboard_template(bool(room_sets))
+        # E-04 (S3-206): with rc3_step3_planning_enabled, 05 is sent each scene's approved people's looks from the
+        # Step 3 package, with its block, and the storyboard records what was sent; E-04c: and whether its direction
+        # was planned from the same approved records (directionPackage, never a refusal). Off: nothing is read or
+        # written; with nothing to send, the request is unchanged.
+        if settings.rc3_step3_planning_enabled:
+            looks, step3_record = await _step3_looks(job, runs, project_id, run_id, run, direction_id, direction_doc)
+            if looks is not None:
+                payload = {**payload, rc3_step3_planning.STORYBOARD_FIELD: looks}
+                template = planning_prompts.storyboard(template)
+            await update_storyboard({"step3Planning": step3_record})
         try:
             reply = await call_stage(
                 recorder,
@@ -207,11 +303,11 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                 provider_id=provider_id,
                 model=model,
                 api_key=api_key,
-                template=storyboard_template(bool(room_sets)),
+                template=template,
                 stage="rc3_storyboard",
                 schema_name="storyboard",
                 file_name="05_storyboard.json",
-                payload=rc3_storyboard.storyboard_payload(run, direction_doc, profile, room_sets),
+                payload=payload,
             )
         except RunStoppedError as stop:
             await job_queue_service.fail_job(job_id, "provider_error", str(stop), retryable=False)
