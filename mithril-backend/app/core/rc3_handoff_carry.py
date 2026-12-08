@@ -103,8 +103,9 @@ def side_words(zone: Any, other: Any, beyond: dict[str, Any]) -> str:
 
 
 def gloss_ajar(lines: list[str], indices: set[int] | frozenset[int]) -> list[str]:
-    """F-3: ``lines`` with the first "ajar" among the lines at ``indices`` (door lines and the shot's events, never a
-    place description) glossed as ``AJAR_GLOSS``; the rest unchanged. A copy."""
+    """F-3: ``lines`` with the first "ajar" among the lines at ``indices`` (STAGING passes its door lines: never a
+    place description; an event sentence never says a door's position) glossed as ``AJAR_GLOSS``; the rest unchanged.
+    A copy."""
     out = list(lines)
     for index in sorted(indices):
         if _AJAR.search(out[index]):

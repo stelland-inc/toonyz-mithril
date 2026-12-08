@@ -226,7 +226,7 @@ def test_no_through_line_where_both_sides_show_or_the_door_is_shut(registered, s
     assert not any(x.startswith("Through ") for x in lines(keyframe(shot_id)))
 
 
-def test_ajar_is_glossed_in_the_clip_s_events_when_no_door_line_says_it():
+def test_gloss_ajar_glosses_the_first_given_line_that_says_it():
     from app.core import rc3_handoff_carry as carry
 
     assert carry.gloss_ajar(["Door is open at the start.", "In this shot: Mina closes the door to ajar."], {1}) == [
@@ -792,3 +792,79 @@ def test_a_malformed_camera_target_is_no_one(registered):
     shot = next(s for s in _scene3(doc)["scene"]["shots"] if s["shot_id"] == "S03_SH08")
     shot["camera"]["toward"] = ["C_JUN"]
     assert carry.facts_for_shot(doc, "S03_SH08")["camera"] is None
+
+
+def test_a_split_shot_through_a_nameless_door_asks_no_side(registered):
+    from app.core import rc3_handoff_carry as carry
+
+    doc = _direction()
+    graph = _scene3(doc)
+    graph["scene"]["geography"]["openings"][0]["description"] = ""
+    graph["stamp"]["reader"]["geo"]["openings"]["door_front"]["name"] = ""
+    facts = carry.facts_for_shot(doc, "S03_SH04")
+    assert facts["sides"] == [] and facts["beyond"] == ["zone_hallway"]
+
+
+def test_a_nameless_person_is_asked_about_by_id(registered):
+    from app.core import rc3_handoff_carry as carry
+
+    doc = _direction()
+    _scene3(doc)["stamp"]["reader"]["entry"]["characters"]["C_JUN"]["name"] = ""
+    sides = carry.facts_for_shot(doc, "S03_SH04")["sides"]
+    assert [s["name"] for s in sides] == ["Mina", "C_JUN"] and sides[1]["clause"] == IN_HALL
+
+
+def test_the_reader_names_itself_when_it_fails_closed(registered):
+    from app.core import rc3_state_v2 as v2
+
+    with pytest.raises(sg.StampedGraphError, match="^handoff facts: no current scene graph holds shot 'NOPE'"):
+        v2.handoff_facts_v2(_direction(), "NOPE")
+    doc = _direction()
+    next(s for s in _scene3(doc)["scene"]["shots"] if s["shot_id"] == "S03_SH04")["in_frame"] = ["Mina"]
+    with pytest.raises(sg.StampedGraphError, match="^handoff facts: the in_frame of shot 'S03_SH04' is malformed"):
+        v2.handoff_facts_v2(doc, "S03_SH04")
+    doc = _direction()
+    next(s for s in _scene3(doc)["scene"]["shots"] if s["shot_id"] == "S03_SH01")["events"] = "push"
+    with pytest.raises(sg.StampedGraphError, match="^handoff facts: the events of shot 'S03_SH01' are malformed"):
+        v2.handoff_facts_v2(doc, "S03_SH04")
+
+
+def test_a_shot_without_events_is_read(registered):
+    from app.core import rc3_handoff_carry as carry
+
+    doc = _direction()
+    shots = _scene3(doc)["scene"]["shots"]
+    next(s for s in shots if s["shot_id"] == "S03_SH01")["events"] = None
+    del next(s for s in shots if s["shot_id"] == "S03_SH02")["events"]
+    assert carry.facts_for_shot(doc, "S03_SH04")["sides"]
+
+
+def test_a_shot_with_nobody_in_frame_shows_the_scene_s_first_zone(registered):
+    from app.core import rc3_handoff_carry as carry
+
+    doc = _direction()
+    next(s for s in _scene3(doc)["scene"]["shots"] if s["shot_id"] == "S03_SH07")["in_frame"] = []
+    facts = carry.facts_for_shot(doc, "S03_SH07")
+    assert facts["shown"] == ["zone_entry"] and facts["set"] is None
+    assert facts["farSide"] == [{"door": DOOR, "zone": HALL}]  # seen through the gap of the ajar door
+
+
+def test_with_two_doors_the_outside_set_names_the_shown_zone_s_door(registered):
+    from app.core import rc3_handoff_carry as carry
+
+    doc = _with_second_door(_direction())
+    assert carry.facts_for_shot(doc, "S03_SH07")["set"] == {"camera": False, "door": DOOR}
+    assert carry.facts_for_shot(doc, "S03_SH06")["set"] == {"camera": True, "door": DOOR}
+
+
+@pytest.mark.parametrize("shot_id,lead", [("S03_SH06", "- In front of the camera: "), ("S03_SH07", "- Its door: ")])
+def test_the_outside_set_picks_the_staging_door_s_element(registered, shot_id, lead):
+    from app.core import rc3_handoff_carry as carry
+    from app.core import rc3_places, rc3_shot_spec
+
+    doc = _direction()
+    record = {"elements": [{"element": "bathroom door", "identity": "white painted door", "wall": "left"},
+                           *FIX["placeRecord"]["elements"]]}
+    block, _how = rc3_places.room_set(record, SHADOWS["no_room"], rc3_shot_spec.build(doc, shot_id, set()),
+                                      beyond=carry.facts_for_shot(doc, shot_id)["set"])
+    assert f"{lead}{OUTSIDE_DOOR}." in block and "bathroom" not in block

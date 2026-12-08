@@ -3100,7 +3100,7 @@ def _condition_text(character: dict[str, Any], sheet_look: bool) -> str:
 
 def _carry_side(zone: Any, zones: dict[str, Any], openings: dict[str, Any], door_name: Any,
                 beyond: dict[str, Any], others: set[Any] | frozenset[Any] = frozenset()) -> dict[str, Any] | None:
-    """CD-105 F-2 (STAGING's lines, F-8's questions): ``{clause, opening, other}`` for someone standing in ``zone``, or
+    """CD-105 F-2 (STAGING's lines, F-8's questions): ``{clause, other}`` for someone standing in ``zone``, or
     None when the scene has no opening between two described zones (nothing to say) or ``zone`` is not described.
     ``clause`` is "in {zone}, on {side} of {the door}" (``rc3_handoff_carry.side_words``), or only "in {zone}" for a
     zone that is no side of such an opening; ``other`` is the other side's zone id. The door is the opening whose other
@@ -3113,14 +3113,13 @@ def _carry_side(zone: Any, zones: dict[str, Any], openings: dict[str, Any], door
     head = _at(text)
     touching = [(o, a, b) for o, a, b in relevant if zone in (a, b)]
     if not touching:
-        return {"clause": head, "opening": None, "other": None}
+        return {"clause": head, "other": None}
     opening_id, a, b = next(((o, a, b) for o, a, b in touching if _carry.other_side(a, b, zone) in others),
                             touching[0])
     other, door = _carry.other_side(a, b, zone), door_name(opening_id)
     if not door:
-        return {"clause": head, "opening": None, "other": None}
-    return {"clause": f"{head}, on {_carry.side_words(zone, other, beyond)} of {_the(door)}", "opening": opening_id,
-            "other": other}
+        return {"clause": head, "other": None}
+    return {"clause": f"{head}, on {_carry.side_words(zone, other, beyond)} of {_the(door)}", "other": other}
 
 
 def _carry_through(positions: dict[str, Any], zones: dict[str, Any], openings: dict[str, Any], door_name: Any,
@@ -3151,15 +3150,15 @@ def _carry_through(positions: dict[str, Any], zones: dict[str, Any], openings: d
 
 def _carry_camera(state: dict[str, Any], shot: dict[str, Any], zones: dict[str, Any], openings: dict[str, Any],
                   door_name: Any, beyond: dict[str, Any]) -> dict[str, Any] | None:
-    """CD-105 F-4a (STAGING's through lines, FRAMING): ``{zone, toward, opening, line}`` for the side of a door the
+    """CD-105 F-4a (STAGING's through lines, FRAMING): ``{zone, opening, line}`` for the side of a door the
     camera stands on, or None. From the shot's raw ``in_frame`` (present characters), **before** the close-up rule
     (``first_frame_cast``) drops the foreground partner of an over-the-shoulder close-up: every foreground character
     stands in one zone, that zone is a side of an opening between two described zones, and the shot looks across it
     (someone in frame stands on the other side, or the camera looks at the door or at someone on the other side).
     ``line``: "Camera: {in zone}, on {side} of {the door}, looking toward {the other zone}."."""
     characters = state["characters"]
-    raw = [i for i in shot.get("in_frame") or []
-           if isinstance(i, dict) and i.get("entity_id") in characters and characters[i["entity_id"]]["present"]]
+    raw = [i for i in shot.get("in_frame") or []  # a list of dicts: every reader checks it first (Q-B2-3d)
+           if i.get("entity_id") in characters and characters[i["entity_id"]]["present"]]
     fore = {characters[i["entity_id"]]["zone"] for i in raw if i.get("depth") == "fore"}
     if len(fore) != 1:
         return None
@@ -3173,12 +3172,14 @@ def _carry_camera(state: dict[str, Any], shot: dict[str, Any], zones: dict[str, 
         other = _carry.other_side(a, b, zone)
         across = other in seen or toward == opening_id or bool(subject and subject["present"]
                                                                and subject["zone"] == other)
-        door = door_name(opening_id) if across else None
+        if not across:
+            continue
+        door = door_name(opening_id)
         if door:
             side = _carry.side_words(zone, other, beyond)
             line = (f"Camera: {_at(_carry.described(zones, zone))}, on {side} of {_the(door)}, looking toward "
                     f"{_the(_carry.described(zones, other))}.")
-            return {"zone": zone, "toward": other, "opening": opening_id, "line": line}
+            return {"zone": zone, "opening": opening_id, "line": line}
     return None
 
 
@@ -3235,9 +3236,9 @@ def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str
     CD-105 (``handoff``, ``rc3_handoff_carry_enabled``; F-2, F-3, F-5b): in a roomless place a zone staging describes as
     outside, on one side of a door, is the far side too (``rc3_handoff_carry.beyond_zones``), so the rules above run
     for it; each in-frame person in a described zone is printed with their zone and side of the door
-    (``side_of_door``: "in the corridor …, on the outside of the front door …"); after the door lines, what lies
-    through an open or ajar door (``through_lines``, from the camera's side when the foreground gives it); and the
-    first "ajar" of a door line or the shot's events is glossed (``gloss_ajar``). Off: not one character changes."""
+    (``_carry_side``: "in the corridor …, on the outside of the front door …"); after the door lines, what lies
+    through an open or ajar door (``_carry_through``, from the camera's side when the foreground gives it); and the
+    first "ajar" of a door line is glossed (``gloss_ajar``). Off: not one character changes."""
     scene = sg._scene(graph)
     shots = scene.get("shots") or []
     index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
@@ -3293,7 +3294,7 @@ def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str
     if place_condition:
         lines.append(f"The place is {place_condition.rstrip('.')}.")
     doors = {**((geo or {}).get("openings") or {}), **openings}  # every opening the scene or its room knows
-    glossed: set[int] = set()  # CD-105 F-3: the lines whose "ajar" may be glossed (doors, the shot's events)
+    glossed: set[int] = set()  # CD-105 F-3: the door lines, whose first "ajar" is glossed
     for opening_id, value in state["openings"].items():
         door = _door_name(opening_id, openings, geo)
         if not door:
@@ -3319,7 +3320,7 @@ def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str
         side = _side_of(zone_of(entity_id), zones, outside, across)
         if handoff:
             # CD-105 F-2: their zone and their side of the door, for a zone staging describes (else as before).
-            others = {zone_of(i.get("entity_id")) for i in in_frame if i.get("entity_id") != entity_id}
+            others = {zone_of(i.get("entity_id")) for i in in_frame}  # their own zone is never across a door
             found = _carry_side(zone_of(entity_id), zones, openings, door_of, beyond, others)
             side = found["clause"] if found else side
         if side:
@@ -3388,7 +3389,6 @@ def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str
         sentences = [sentence + "." for _index, _event, sentence in _applied_sentences(applied, say, state, outside)
                      if sentence]
         if sentences:
-            glossed.add(len(lines))
             lines.append("In this shot: " + " ".join(sentences))
     if in_frame:
         lines.append("Nobody else is in the frame.")
@@ -3447,7 +3447,7 @@ def handoff_facts_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_f
         for item in in_frame:
             zone = state["characters"][item.get("entity_id")]["zone"]
             found = _carry_side(zone, zones, openings, door_of, beyond, set(groups) - {zone})
-            if found and found["other"]:
+            if found["other"]:  # the two sides of a door between described zones: never None; None for a nameless door
                 sides.append({"name": state["characters"][item.get("entity_id")].get("name") or item.get("entity_id"),
                               "clause": found["clause"], "other": _the(_carry.described(zones, found["other"]))})
     return {"roomless": roomless, "beyond": sorted(beyond), "shown": sorted(z for z in shown if isinstance(z, str)),
