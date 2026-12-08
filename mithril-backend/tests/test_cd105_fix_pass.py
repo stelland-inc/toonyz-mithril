@@ -74,7 +74,7 @@ NOT_BEYOND = [  # (description, unsure: the far-side warning is still raised)
     ("Living room of Mina's flat, city lights outside the window", False),
     ("창밖으로 야경이 보이는 거실", False),
     ("방 안, 불빛밖에 없는 어두운 구석", False),
-    ("inner hallway, not outside", False),
+    pytest.param("inner hallway, not outside", True, marks=pytest.mark.xfail(strict=True, reason="T-2: hallway hints")),
     ("the desk by the outside wall", False),
     ("the outsider's corner", False),
     ("the hall outside the bathroom", True),
@@ -497,8 +497,7 @@ def test_s1_a_corridor_of_the_flat_is_a_hint_at_most_and_an_inside_phrase_wins(t
     "exterior apartment building corridor just outside the front door",
     "hotel corridor outside room 1208",
     "문 밖에 있는 복도", "현관 밖에 선 자리", "현관문 바깥 복도", "아파트 복도",
-    "the road in front of the house", "the sidewalk by the shop", "the pavement outside", "the stairwell",
-    "a dim stairway", "창 밖 골목길 대신 현관 밖",  # mutation remediation (carry on 5bad7673a)
+    "the road in front of the house", "the sidewalk by the shop", "the pavement outside", "창 밖 골목길 대신 현관 밖",  # mutation remediation (carry on 5bad7673a)
 ])
 def test_s1_the_place_noun_counts_as_the_zone_s_own_head(text):
     from app.core import rc3_handoff_carry as carry
@@ -576,3 +575,84 @@ def test_l3110_only_a_lower_case_next_word_lowers_the_first():
 
     assert v2._carry_mid("Building 3rd-floor corridor") == "Building 3rd-floor corridor"
     assert v2._carry_mid("Building corridor") == "building corridor"
+
+
+# --- T fixes (re-spot-check of the S fixes, ``03-review.md``; ``review/probe_rule_v3.py``) -----------------------------
+
+
+T1_INTERIOR = [  # (description, unsure): an interior space, never beyond the place (T-1)
+    ("집 밖이 보이는 거실", False),  # a Korean view clause: 밖 inside it never counts
+    ("현관 밖이 내다보이는 작은 방", False),
+    ("아파트 밖 풍경이 보이는 창가", False),
+    ("문 밖에서 소리가 들리는 현관 안쪽", False),  # a sound clause
+    ("living room whose window looks onto the street", False),
+    ("a room above the street", True),  # "above" ends the head phrase; "street" stays a hint
+    ("the loft stairwell", True),  # an interior stair: a hint only
+    ("the stairwell", True),
+    ("a dim stairway", True),
+    ("corner beyond the door, by the bed", True),  # a bare "beyond the door": a hint only
+    ("office corridor inside the agency's suite", False),  # "suite" is an inside noun
+    ("the inner courtyard of the house", True),  # an inner courtyard: a hint only
+    ("a study below the street", True),
+]
+
+
+@pytest.mark.xfail(strict=True, reason="T-1 not fixed yet")
+@pytest.mark.parametrize("text,unsure", T1_INTERIOR)
+def test_t1_interior_spaces_are_never_beyond_the_place(text, unsure):
+    from app.core import rc3_handoff_carry as carry
+
+    zones = _zones(a=text, b="entryway inside the flat")
+    assert carry.places_outside(text) is False
+    assert carry.beyond_zones(zones, DOORS, roomless=True) == {}
+    assert carry.hints_outside(text) is unsure
+    zones = _zones(a=text, b="small kitchen")
+    assert ("a" in carry.unsure_zones(zones, DOORS, roomless=True)) is unsure
+
+
+@pytest.mark.parametrize("text", [
+    "Corridor beyond the front door", "the garden beyond the back door", "the corridor beyond the apartment door",
+    "현관 밖 엘리베이터 앞", "문 밖 복도, 창이 보이는 쪽",
+])
+def test_t1_a_kind_of_door_or_a_door_bakk_outside_a_view_clause_still_places_it_beyond(text):
+    from app.core import rc3_handoff_carry as carry
+
+    assert set(carry.beyond_zones(_zones(a="entryway inside the flat", b=text), DOORS, roomless=True)) == {"b"}
+
+
+T2_OUTSIDE = [  # (description, beyond): "inside the building / complex / block" is not inside the place (T-2)
+    ("Apartment corridor outside Narin's front door, inside the apartment building", True),
+    ("the landing outside her unit, inside the apartment complex", True),
+    ("corridor outside the front door, inside the apartment block", True),
+    ("Corridor outside, inside the house's shared building", False),
+    ("the hallway of the apartment building", False),
+    ("the hallway by the door", False),
+    ("a hall near the flat", False),
+]
+
+
+@pytest.mark.xfail(strict=True, reason="T-2 not fixed yet")
+@pytest.mark.parametrize("text,beyond", T2_OUTSIDE)
+def test_t2_inside_the_building_is_not_inside_the_place_and_a_hallway_hints(text, beyond):
+    from app.core import rc3_handoff_carry as carry
+
+    zones = _zones(a="entryway inside the flat", b=text)
+    assert ("b" in carry.beyond_zones(zones, DOORS, roomless=True)) is beyond
+    assert ("b" in carry.unsure_zones(zones, DOORS, roomless=True)) is (not beyond)
+
+
+@pytest.mark.parametrize("text", [
+    "the area just beyond the door, inside the flat", "corridor nook inside the apartment", "inside the flat's hallway",
+    "the landing, inside the studio", "복도, 집 안",
+])
+def test_t2_an_inside_phrase_about_the_place_still_wins(text):
+    from app.core import rc3_handoff_carry as carry
+
+    assert not carry.places_outside(text) and not carry.hints_outside(text)
+
+
+def test_t3_an_unnamed_opening_is_not_a_second_named_door():
+    """Passes on d420c8d46: it kills the ``several`` mutant at ``rc3_handoff_carry.py:219`` ("" -> "XX")."""
+    from app.core import rc3_handoff_carry as carry
+
+    assert carry.short_door({"o1": "heavy door to the street", "o2": None}) == {"o1": "the door"}
