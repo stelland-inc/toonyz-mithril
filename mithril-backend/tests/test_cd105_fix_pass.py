@@ -654,3 +654,20 @@ def test_t3_an_unnamed_opening_is_not_a_second_named_door():
     from app.core import rc3_handoff_carry as carry
 
     assert carry.short_door({"o1": "heavy door to the street", "o2": None}) == {"o1": "the door"}
+
+
+@pytest.mark.parametrize("text,beyond", [
+    pytest.param("home office beyond the front door of the study", False,
+                 marks=pytest.mark.xfail(strict=True, reason="T-1: the door of an inner room")),
+    pytest.param("the corridor outside the door of the guest bedroom", False,
+                 marks=pytest.mark.xfail(strict=True, reason="T-1: the door of an inner room")),
+    ("corridor outside the front door of the flat", True),
+    ("the landing outside the door of Narin's apartment", True),
+])
+def test_t1_the_door_of_an_inner_room_named_after_it_is_only_a_hint(text, beyond):
+    """``review/probe_rule_v3.py``: "home office beyond the front door of the study"."""
+    from app.core import rc3_handoff_carry as carry
+
+    zones = _zones(a="entryway inside the flat", b=text)
+    assert ("b" in carry.beyond_zones(zones, DOORS, roomless=True)) is beyond
+    assert ("b" in carry.unsure_zones(zones, DOORS, roomless=True)) is (not beyond)
