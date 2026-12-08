@@ -1358,3 +1358,133 @@ def test_the_keyframe_s_partner_read_needs_the_first_frame_rule(registered):
     doc = scene_doc()
     assert carry.facts_for_shot(doc, "S03_SH02", partners=True)["partners"]
     assert carry.facts_for_shot(doc, "S03_SH02", first_frame=False, partners=True)["partners"] == []
+
+
+# --- N fixes (the fix pass's spot-check, 03-review.md) -------------------------------------------------------------------
+
+NFIX = pytest.mark.xfail(strict=True, reason="CD-106 N fixes not built yet")
+
+
+@NFIX
+def test_n1_a_facts_versus_direction_difference_is_noted_in_issues_without_changing_the_status():
+    from app.prompts import rc3_shot_facts
+
+    for block in (rc3_shot_facts.RC3_STORYBOARD_FACTS_RULES, rc3_shot_facts.RC3_VIDEO_FACTS_RULES):
+        assert "이 차이는 issues에 짧게 적되 status는 바꾸지 않는다." in block
+        assert "status=review를 내지 않는다" not in block
+
+
+@NFIX
+def test_n2_the_door_block_forbids_only_a_door_the_room_set_does_not_list():
+    from app.prompts import rc3_shot_facts
+
+    assert "shot_facts의 문 말고 다른 문을 새로 만들지 않는다(room_sets의 다른 요소는 그대로 둔다)." in rc3_shot_facts._DOOR
+    assert "문을 하나 더 그리거나 쓰지 않는다" not in rc3_shot_facts._DOOR
+
+
+@pytest.mark.parametrize("element,full,short", [
+    ("front door", "Light-brown wooden front door of Narin's studio apartment", "front door"),
+    pytest.param("front door", "glass sliding door to the balcony", "door", marks=NFIX),  # another opening
+    ("door", "glass sliding door to the balcony", "door"),
+    ("Front Door", "pale wooden front door of the flat", "Front Door"),
+])
+def test_n2_the_room_set_s_door_name_is_borrowed_only_for_the_same_opening(element, full, short):
+    from app.core import rc3_handoff_carry as carry
+
+    facts = {"shot_id": "X", "start_frame": {"in_frame": [], "partly_in_frame": [], "not_in_frame": [], "lying": [],
+                                             "doors": [{"door": full, "position": "open", "held_by": None}],
+                                             "camera": None},
+             "during_shot_after_start_frame": []}
+    out = carry._short_doors(copy.deepcopy(facts), element)
+    assert out["start_frame"]["doors"][0]["door"] == short
+
+
+@pytest.mark.parametrize("name,door", [
+    ("front door", True), ("doors", True), ("현관", True), ("문", True),
+    pytest.param("outdoor bench", False, marks=NFIX), pytest.param("indoor plant", False, marks=NFIX),
+    ("window", False),
+])
+def test_n2_the_door_word_is_a_whole_word(name, door):
+    from app.core import rc3_handoff_carry as carry
+
+    assert carry._door_like(name) is door
+
+
+@NFIX
+def test_n2_an_outdoor_element_is_never_the_shot_s_door(registered):
+    from app.core import rc3_handoff_carry as carry
+
+    doc = scene_doc()
+    doc["direction"]["shots"] = [{**s, "asset_ids": ["BG:L1"] if s["shot_id"] == "S03_SH06" else []}
+                                 for s in doc["direction"]["shots"]]
+    room_sets = {"L1": {"name": "flat", "fixed_elements": ["outdoor bench", "front door"]}}
+    (sh06,) = carry.shot_facts(doc, ["S03_SH06"], room_sets=room_sets)
+    assert sh06["start_frame"]["doors"][0]["door"] == "front door"
+
+
+@NFIX
+def test_n3_a_background_partner_is_named_in_the_do_not_count_sentence():
+    from app.core import rc3_handoff_carry as carry
+
+    items = [{"id": "q1", "kind": "crowd", "severity": "hard", "question": "Count. Are there exactly 1 person?",
+              "expect": "yes", "correction": "c", "count": 1}]
+    back = carry.checklist(items, {"partners": [{"name": "Jun", "depth": "back"}]})
+    assert back[0]["question"] == "Count. Do not count Jun, small and blurred in the background. Are there exactly 1 person?"
+    both = carry.checklist(items, {"partners": [{"name": "Ann"}, {"name": "Jun", "depth": "back"},
+                                                {"name": "Bo", "depth": "back"}]})
+    assert both[0]["question"] == (
+        "Count. Do not count a blurred shoulder at the frame edge or Jun, small and blurred in the background or Bo, "
+        "small and blurred in the background. Are there exactly 1 person?")
+
+
+@pytest.mark.parametrize("description,linked", [
+    ("a phone", True), (PHONE, True), ("modern smartphone with screen lit up displaying an alarm", True),
+    ("two old phones", True), ("a phone, ringing", True), ("Mina's phone", True),
+    pytest.param("a pink phone case", False, marks=NFIX), pytest.param("a phone charger cable", False, marks=NFIX),
+    pytest.param("a phone screen", False, marks=NFIX), pytest.param("a smartphone stand", False, marks=NFIX),
+])
+def test_n4_a_key_word_used_as_a_modifier_does_not_link(description, linked):
+    from app.core import rc3_handoff_carry as carry
+
+    assert carry.item_links(_spec(description=description), SOURCES) == ({"prop_phone": ITEM} if linked else {})
+
+
+@NFIX
+@pytest.mark.asyncio
+async def test_n5_a_failed_partner_read_is_logged_and_recorded_on_the_keyframe(monkeypatch, registered, caplog):
+    import logging
+
+    from app.core import rc3_state_v2 as v2
+    from app.workers.handlers import rc3_frame_generation as handler
+
+    def broken(*_a, **_k):
+        raise RuntimeError("partner read failed")
+
+    monkeypatch.setattr(v2, "_carry_partner_entries", broken)
+    state, _asked = keyframe_env(monkeypatch, "S03_SH02")
+    for name in DEMO_ON:
+        monkeypatch.setattr(handler.settings, name, True)
+    monkeypatch.setattr(handler.settings, SWITCH, True)
+    with caplog.at_level(logging.WARNING):
+        result = await handler.process_rc3_frame("frame-1")
+    assert result["status"] == "completed", state.queue.failures
+    assert state.runs.frame["partnersError"] == "RuntimeError: partner read failed"
+    assert any("partner" in r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING)
+    assert "At the frame edge" not in state.runs.frame["sentPrompt"]
+    monkeypatch.setattr(v2, "_carry_partner_entries", lambda *a, **k: [])
+    state, _asked = keyframe_env(monkeypatch, "S03_SH02")
+    await handler.process_rc3_frame("frame-1")
+    assert "partnersError" not in state.runs.frame
+
+
+def test_n6_a_scene_without_zones_lists_no_loose_prop_without_a_place(registered):
+    """STAGING's continuity rule: a prop with no zone is never "in the place"; the facts follow it."""
+    from app.core import rc3_handoff_carry as carry
+
+    doc = _add_prop(scene_doc(), "SCENE_02", "prop_cup", description="paper cup")  # loose, no zone
+    graph = doc["sceneGraphs"]["SCENE_02"]["graph"]
+    graph["scene"]["geography"]["zones"] = []
+    _shot(doc, "S02_SH01")["in_frame"] = []
+    (sh01,) = carry.shot_facts(doc, ["S02_SH01"])
+    assert sh01["start_frame"]["lying"] == []
+    assert "paper cup" not in (sg.staging_for_shot(doc, "S02_SH01", {}, continuity=True) or "")
