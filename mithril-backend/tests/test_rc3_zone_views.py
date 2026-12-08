@@ -133,3 +133,13 @@ def test_a_shot_across_the_door_keeps_the_room_and_says_who_is_where():
     # both in the hallway: the hallway view, and the place as before
     assert zv.pick_for_places(zv.views_of(background()), [Z_HALL, Z_HALL])["view"] == "view:hallway"
     assert zv.pick_for_places(zv.views_of(background()), [])["view"] == "medium"
+
+
+def test_cd105_the_carry_keeps_this_v1_scene_s_split_place_and_adds_no_side():
+    """CD-105 (rc3_handoff_carry_enabled): an unstamped (v1) graph has no door positions or room geometry, so the
+    hand-off carry adds nothing to its STAGING; the split place is the zone-view rule's, as before (F-1 passes it to
+    the clip the same way)."""
+    graph = split_direction()["sceneGraphs"]["SC1"]["graph"]
+    for split in (False, True):
+        assert sg.compile_staging(graph, "SH1", {}, split_place=split, handoff=True) == \
+            sg.compile_staging(graph, "SH1", {}, split_place=split)

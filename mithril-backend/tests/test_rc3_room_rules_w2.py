@@ -164,3 +164,23 @@ async def test_a_plain_keyframe_records_no_room_set(env, monkeypatch, no_people_
     assert "roomSet" not in env.runs.frame
     assert "SET (this place's fixed elements; keep how each looks, wherever the camera is)" in \
         env.provider.requests[-1][0].prompt
+
+
+# --- CD-105 F-5b (rc3_handoff_carry_enabled): the outside SET of a roomless shot never overrides these rules --------------
+
+
+@pytest.mark.parametrize("camera", [True, False])
+def test_cd105_the_solver_and_the_doorway_rule_win_over_a_roomless_outside_set(camera):
+    beyond = {"camera": camera, "door": "the front door"}
+    shot = spec("Narin", {**EUNHO_OUT, "depth": "fore"}, {**NARIN_IN, "depth": "mid"})
+    for shadow in ({"status": "solved", "shotState": {"walls": {"faced": "W"}}}, unknown("target_unrecognised")):
+        assert rc3_places.room_set(NARIN, shadow, shot, beyond=beyond) == rc3_places.room_set(NARIN, shadow, shot)
+
+
+@pytest.mark.parametrize("shadow", [{"status": "no_room"}, None, unknown("walls_disagree")])
+def test_cd105_where_the_plain_block_stayed_a_roomless_shot_beyond_the_place_gets_the_door(shadow):
+    shot = spec("Baek Eunho", {**EUNHO_OUT, "depth": "mid"})
+    block, how = rc3_places.room_set(NARIN, shadow, shot, beyond={"camera": True, "door": "the front door"})
+    assert how == {"faced": None, "source": "roomless:camera", "outside": True}
+    assert block.startswith("SET (the camera is outside this place, facing its door; keep how it looks):")
+    assert rc3_places.room_set(NARIN, shadow, shot, beyond=None) == (None, None)

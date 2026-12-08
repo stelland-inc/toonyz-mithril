@@ -228,3 +228,31 @@ def test_an_arrival_sentence(verb, to, expected):
     if to in outside:  # without the outside places the far side has no name, as before
         assert v2._event_sentence_v2(event, say, {}, {}) == f"{VISITOR} {'comes in' if verb == 'enter' else 'appears'}"
     assert v2._event_sentence_v2({**event, "actor": "C_NOBODY"}, say, {}, {}, outside) is None  # never an ID
+
+
+# --- CD-105 (rc3_handoff_carry_enabled): with a room, its own geometry still decides ------------------------------------
+
+
+@pytest.mark.parametrize("shot_id,frames", [
+    ("SH009", _front(HOST, VISITOR)), ("SH009", _front(VISITOR, HOST)), ("SH008", [{"entity_id": VISITOR}]),
+    ("SH008", [{"entity_id": HOST}]), ("SH004", None), ("SH005", None), ("SH006", None), ("SH007", None),
+])
+def test_cd105_the_carry_leaves_a_room_s_far_side_as_it_is(shot_id, frames):
+    """The far side here is the room's ``ext_`` space, which staging does not describe: no door between two described
+    zones, so the hand-off carry adds nothing; the room's outside rules print as before."""
+    graph = _bare({shot_id: frames} if frames else None)
+    on = v2.compile_staging_v2(graph, shot_id, {}, first_frame=True, handoff=True)
+    assert on and on == _staging(graph, shot_id)
+
+
+def test_cd105_with_a_room_a_described_hallway_is_never_beyond_the_place():
+    """REF S02 with the hallway described as a zone, and a room: the F-5b rule is for roomless places only, so the
+    visitor is "on that side of" the door, never "the outside of" it."""
+    from app.core import rc3_handoff_carry as carry
+
+    described = _ref_s02()[1]
+    scene = described["scene"]
+    zones, openings = sg._zones(scene), sg._openings(scene)
+    assert carry.beyond_zones(zones, openings, roomless=False) == {}
+    text = v2.compile_staging_v2(described, "SH009", {}, first_frame=True, handoff=True)
+    assert "on the outside of" not in text and "on the inside of" not in text
