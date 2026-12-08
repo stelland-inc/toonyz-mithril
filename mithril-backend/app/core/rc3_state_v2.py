@@ -3412,6 +3412,11 @@ def handoff_facts_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_f
       an open or ajar door of a shown zone;
     - ``sides`` (F-8): for a split shot (the cast in the two sides of one door), ``[{name, clause, other}]`` per person,
       in frame order."""
+    graph, _index = _stamped_graph_for(direction_doc, shot_id, "handoff facts")
+    for walked in sg._scene(graph).get("shots") or []:  # as the shot spec: every shot the first frame is walked from
+        events = walked.get("events")
+        if events is not None and (not isinstance(events, list) or not all(isinstance(e, dict) for e in events)):
+            raise StampedGraphError(f"handoff facts: the events of shot {walked.get('shot_id')!r} are malformed")
     graph, shot, state, reader = _first_frame_for(direction_doc, shot_id, "handoff facts")
     scene, geo = sg._scene(graph), reader.get("geo")
     zones, openings = sg._zones(scene), sg._openings(scene)

@@ -730,3 +730,13 @@ async def test_with_the_scene_graph_off_the_carry_sends_the_clip_as_before(monke
         assert (await handler.process_rc3_clip("clip-SH1"))["status"] == "completed"
         sent[on] = [s.model_dump() for inst in ct.FakeSeedance.instances for s, _ in inst.submits]
     assert sent[True] == sent[False]
+
+
+@pytest.mark.parametrize("shot_id", ["S03_SH01", "S03_SH08"])
+def test_malformed_events_fail_closed_before_anything_is_read(registered, shot_id):
+    from app.core import rc3_handoff_carry as carry
+
+    doc = _direction()
+    next(s for s in _scene3(doc)["scene"]["shots"] if s["shot_id"] == "S03_SH04")["events"] = ["push"]
+    with pytest.raises(sg.StampedGraphError, match="events of shot 'S03_SH04' are malformed"):
+        carry.facts_for_shot(doc, shot_id)
