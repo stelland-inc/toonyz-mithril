@@ -1548,7 +1548,6 @@ def _unnamed_door(doc: dict) -> dict:
     return doc
 
 
-@pytest.mark.xfail(strict=True, reason="merge M-1: a partner by a door with no name gets a broken side clause")
 def test_merge_m1_a_partner_by_a_door_with_no_name_stands_in_their_zone_alone(registered):
     """Merge M-1 (found by the merge's statev2 mutation run): a door with no name is never worded, so a partner beside it
     stands "in {zone}" alone in the facts and the partners read, as in STAGING; never "…, on the inside of the "."""

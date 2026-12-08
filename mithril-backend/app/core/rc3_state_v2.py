@@ -3290,7 +3290,9 @@ def _carry_partner_entries(state: dict[str, Any], shot: dict[str, Any], zones: d
         return []
     near = characters[(shot.get("camera") or {}).get("toward")]["zone"]
     frame_zones = {characters[i.get("entity_id")]["zone"] for i in (*in_frame, *edge)}
-    door_ref = lambda opening_id: _carry_the(_door_name(opening_id, openings, geo) or "") or None  # noqa: E731
+    # merge M-1: a door with no name is never worded (``_carry_the("")`` is "the "): the zone alone.
+    door_ref = lambda opening_id: (_carry_the(_door_name(opening_id, openings, geo))  # noqa: E731
+                                   if _door_name(opening_id, openings, geo) else None)
     out = []
     for item in edge:
         entity_id = item["entity_id"]
