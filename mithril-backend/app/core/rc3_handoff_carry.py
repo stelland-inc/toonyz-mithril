@@ -46,22 +46,26 @@ _AJAR = re.compile(r"\bajar\b")
 # The keyframe check's interior question (``keyframe_checklist``, the place record's elements).
 _INTERIOR_QUESTION = "This place has these fixed elements:"
 
-# F-5b (review R-1, spot-check S-1): words that mention the outside without placing the zone outside the place: a
-# window or what it looks at (a view clause, to the end of its clause), a wall, a negation, "밖에" not tied to a door
-# ("only"), "창밖" / "창문 밖" (outside the window). Removed before the rule reads.
+# F-5b (review R-1, spot-check S-1, T-1): words that mention the outside without placing the zone outside the place: a
+# window or what it looks at (a view clause, to the end of its clause), a wall, a negation, a Korean view or sound clause
+# (from its clause's start to 보이는 / 들리는 / 보인다 / 들린다: "집 밖이 보이는", "문 밖에서 소리가 들리는"), "밖에" not
+# tied to a door ("only"), "창밖" / "창문 밖" (outside the window). Removed before the rule reads.
 _NOT_A_PLACE = re.compile(
     r"\b(?:not|never|no longer)\s+(?:\w+\s+)?(?:outside|exterior|beyond)\b"
     r"|\b(?:outside|beyond)\s+(?:of\s+)?(?:the\s+|a\s+|an\s+|its\s+|her\s+|his\s+|their\s+|[\w-]+'s\s+)?"
     r"(?:[\w-]+\s+){0,2}?(?:windows?|walls?|view|glass|curtains?)\b"
     r"|\b(?:outside|exterior)\s+(?:walls?|world|light|noise|air|view|windows?)\b"
-    r"|\b(?:facing|overlook(?:s|ing)?|looking\s+(?:out\s+)?(?:on|onto|over|at|toward|towards)|(?:with\s+)?(?:an?\s+)?"
+    r"|\b(?:facing|overlook(?:s|ing)?|look(?:s|ing)?\s+(?:out\s+)?(?:on|onto|over|at|toward|towards)|(?:with\s+)?(?:an?\s+)?"
     r"views?\s+(?:of|over|onto)|windows?\s+(?:over|onto|facing|on|to|looking))\b[^,.;]*"
-    r"|창문?\s*밖|(?<![문관집트])\s밖에|^밖에|(?<=[^\s문관집트])밖에|[^\s,.;]*\s*(?:내다)?보이는",
+    r"|[^,.;]*(?:보이는|들리는|보인다|들린다)|창문?\s*밖|(?<![문관집트])\s밖에|^밖에|(?<=[^\s문관집트])밖에",
     re.IGNORECASE)
-# An explicit inside phrase: the zone is inside the place, whatever else its words say (spot-check S-1).
+# An explicit inside phrase: the zone is inside the place, whatever else its words say (spot-check S-1); never inside
+# the building, complex or block the place is in ("inside the apartment building", "inside the house's shared
+# building": T-2).
 _INSIDE = re.compile(
-    r"\binside\s+(?:of\s+)?(?:the\s+|a\s+|an\s+|her\s+|his\s+|their\s+|[\w-]+'s\s+)?(?:[\w-]+\s+){0,1}?"
-    r"(?:flat|apartment|house|home|unit|studio|dwelling|room)\b|집\s*안|실내|방\s*안",
+    r"\binside\s+(?:of\s+)?(?:(?:the\s+)?[\w-]+'s\s+|the\s+|a\s+|an\s+|her\s+|his\s+|their\s+)?(?:[\w-]+\s+){0,1}?"
+    r"(?:flat|apartment|house|home|unit|studio|dwelling|room|suite)\b"
+    r"(?!(?:'s)?\s+(?:[\w-]+\s+)?(?:building|complex|block|tower|estate)\b)|집\s*안|실내|방\s*안",
     re.IGNORECASE)
 # A space outside the place's own door, the dwelling or the building.
 _DWELLING = (r"(?:front\s+door|main\s+door|entrance(?:\s+door)?|entry\s+door|apartment(?:\s+door)?|flat(?:\s+door)?"
@@ -69,29 +73,32 @@ _DWELLING = (r"(?:front\s+door|main\s+door|entrance(?:\s+door)?|entry\s+door|apa
 _INNER_ROOM = frozenset({"bathroom", "bedroom", "kitchen", "closet", "toilet", "study", "nursery", "laundry", "utility",
                          "storage", "wardrobe", "cupboard", "inner", "shower", "pantry", "attic", "loft", "cellar",
                          "basement", "sliding", "room", "suite"})  # "living room", "guest room", "master suite": by their noun
+# Groups: the preposition, the words before the door or dwelling, the door or dwelling (T-1: a bare "beyond the door"
+# is only a hint).
 _ANCHORED = re.compile(
-    r"\b(?:outside|beyond)\s+(?:of\s+)?(?:the\s+|a\s+|an\s+|her\s+|his\s+|their\s+|[\w-]+'s\s+)?"
-    rf"((?:[\w-]+\s+){{0,2}}?){_DWELLING}\b",
+    r"\b(outside|beyond)\s+(?:of\s+)?(?:the\s+|a\s+|an\s+|her\s+|his\s+|their\s+|[\w-]+'s\s+)?"
+    rf"((?:[\w-]+\s+){{0,2}}?)({_DWELLING})\b",
     re.IGNORECASE)
 # "현관 밖", "문 바깥", "집 밖에": outside that door or the dwelling (never 창문 밖, never an inner room's 방문 밖).
 _KO_OUTSIDE = re.compile(r"(?:현관문?|대문|(?<![창방])문|집|아파트)\s*(?:밖|바깥)")
 # The zone's own head noun (the last word of its first phrase) when it is a space outside the dwelling: a street, an
-# alley; a corridor, hall, landing or lobby of the building ("apartment corridor", "hotel corridor"); 아파트 / 건물 /
-# 공용 복도. Anywhere else in the text these nouns describe a view or a neighbour, never the zone (spot-check S-1).
-_STREET = frozenset({"street", "alley", "road", "sidewalk", "pavement", "courtyard", "stairwell", "stairway"})
+# alley, a courtyard (never an inner one: T-1); a corridor, hall, landing, stairwell or lobby of the building
+# ("apartment corridor", "hotel corridor"; a stairwell alone may be the flat's own: T-1); 아파트 / 건물 / 공용 복도.
+# Anywhere else in the text these nouns describe a view or a neighbour, never the zone (spot-check S-1).
+_STREET = frozenset({"street", "alley", "road", "sidewalk", "pavement", "courtyard"})
 _SHARED = re.compile(
     r"\b(?:apartment|building|block|common|shared|public|outer|exterior|hotel|motel|office|school)\s+"
-    r"(?:[\w-]+\s+){0,2}?(?:corridor|landing|stairwell|walkway|passage|lobby|stairs)$"
+    r"(?:[\w-]+\s+){0,2}?(?:corridor|landing|stairwell|stairway|walkway|passage|lobby|stairs)$"
     r"|\b(?:building|common|shared|public|outer|exterior|hotel|motel|school)\s+(?:[\w-]+\s+){0,2}?(?:hallway|hall)$"
     r"|(?:아파트|건물|공용)\s*복도$",
     re.IGNORECASE)
 _PHRASE_END = re.compile(
     r"[,;.:]|\s(?:with|by|facing|overlooking|of|in|on|at|near|beside|next|behind|beyond|outside|inside|where|that|"
-    r"which|under|over|from|to|for|and|just|right|directly|leading|between|across|along)\b",
+    r"which|under|over|onto|above|below|from|to|for|and|just|right|directly|leading|between|across|along)\b",
     re.IGNORECASE)
-# Words that hint at a space outside the door without placing it there: the far-side warning only (review R-1).
-_HINT = re.compile(r"\b(?:outside|exterior|beyond|corridor|landing|balcony|stairs|stairwell|lobby|elevator|porch|yard|"
-                   r"rooftop|parking|walkway|street|alley|courtyard)\b|밖|바깥|복도|엘리베이터|문\s*앞|계단",
+# Words that hint at a space outside the door without placing it there: the far-side warning only (review R-1, T-2).
+_HINT = re.compile(r"\b(?:outside|exterior|beyond|corridor|hallway|hall|landing|balcony|stairs|stairwell|stairway|lobby|"
+                   r"elevator|porch|yard|rooftop|parking|walkway|street|alley|courtyard)\b|밖|바깥|복도|엘리베이터|문\s*앞|계단",
                    re.IGNORECASE)
 
 
@@ -107,30 +114,33 @@ def _head_phrase(text: str) -> str:
 
 
 def places_outside(text: Any) -> bool:
-    """F-5b (review R-1, spot-check S-1): the words place the space outside the place's own door, the dwelling or the
+    """F-5b (review R-1, spot-check S-1, T-1, T-2): the words place the space outside the place's own door, the dwelling or the
     building: "outside / beyond {the front door, the flat, the apartment, the building, the door …}" (never an inner
-    room's door), "현관 밖", "문 바깥", "집 밖에", or a zone whose own head noun is a street, an alley, a courtyard, a
-    stairwell, or the building's corridor, hall, landing or lobby ("apartment corridor", "hotel corridor", "아파트 복도").
-    An explicit inside phrase ("inside the flat", "집 안", "실내") always wins. A view clause ("facing the street",
-    "overlooking the alley", "a view of the courtyard", "…이 보이는"), a window, a wall, a negation, a "밖에" not tied to a
-    door and "창밖" never count."""
+    room's door), "현관 밖", "문 바깥", "집 밖에", or a zone whose own head noun is a street, an alley, a courtyard, or the
+    building's corridor, hall, landing, stairwell or lobby ("apartment corridor", "hotel corridor", "아파트 복도").
+    An explicit inside phrase ("inside the flat", "집 안", "실내"; never "inside the apartment building") always wins. A
+    view or sound clause ("facing the street", "looks onto the street", "a view of the courtyard", "…이 보이는",
+    "…이 들리는"), a window, a wall, a negation, a "밖에" not tied to a door and "창밖" never count; nor does a bare
+    "beyond the door", an inner courtyard or a stairwell with no building word (only hints, T-1)."""
     raw = str(text or "")
     if _INSIDE.search(raw):
         return False
-    if _KO_OUTSIDE.search(raw):
-        return True
     text = _cleaned(raw)
+    if _KO_OUTSIDE.search(text):
+        return True
     head = _head_phrase(text)
     words = head.lower().split()
-    if (words and words[-1] in _STREET) or _SHARED.search(head):
+    if (words and words[-1] in _STREET and not set(words[:-1]) & _INNER_ROOM) or _SHARED.search(head):
         return True
-    return any(not ({w.lower() for w in m.group(1).split()} & _INNER_ROOM) for m in _ANCHORED.finditer(text))
+    return any(not ({w.lower() for w in m.group(2).split()} & _INNER_ROOM)
+               and not (m.group(1).lower() == "beyond" and not m.group(2) and m.group(3).lower() == "door")
+               for m in _ANCHORED.finditer(text))
 
 
 def hints_outside(text: Any) -> bool:
-    """Review R-1: the words hint at a space outside (outside, exterior, beyond, a corridor, a landing, a balcony, stairs,
-    a lobby, an elevator, a porch, a yard, a rooftop, parking, a walkway, a street, an alley, a courtyard, 밖, 바깥, 복도,
-    엘리베이터, 문 앞, 계단) without placing it there: the far-side warning is raised, nothing else changes. An explicit
+    """Review R-1, T-2: the words hint at a space outside (outside, exterior, beyond, a corridor, a hallway or hall, a
+    landing, a balcony, stairs, a stairwell or stairway, a lobby, an elevator, a porch, a yard, a rooftop, parking, a
+    walkway, a street, an alley, a courtyard, 밖, 바깥, 복도, 엘리베이터, 문 앞, 계단) without placing it there: the far-side warning is raised, nothing else changes. An explicit
     inside phrase gives no hint."""
     raw = str(text or "")
     return not _INSIDE.search(raw) and bool(_HINT.search(_cleaned(raw)))

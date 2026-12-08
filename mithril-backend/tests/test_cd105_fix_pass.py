@@ -74,7 +74,7 @@ NOT_BEYOND = [  # (description, unsure: the far-side warning is still raised)
     ("Living room of Mina's flat, city lights outside the window", False),
     ("창밖으로 야경이 보이는 거실", False),
     ("방 안, 불빛밖에 없는 어두운 구석", False),
-    pytest.param("inner hallway, not outside", True, marks=pytest.mark.xfail(strict=True, reason="T-2: hallway hints")),
+    ("inner hallway, not outside", True),  # T-2: a hallway hints
     ("the desk by the outside wall", False),
     ("the outsider's corner", False),
     ("the hall outside the bathroom", True),
@@ -597,7 +597,6 @@ T1_INTERIOR = [  # (description, unsure): an interior space, never beyond the pl
 ]
 
 
-@pytest.mark.xfail(strict=True, reason="T-1 not fixed yet")
 @pytest.mark.parametrize("text,unsure", T1_INTERIOR)
 def test_t1_interior_spaces_are_never_beyond_the_place(text, unsure):
     from app.core import rc3_handoff_carry as carry
@@ -631,7 +630,6 @@ T2_OUTSIDE = [  # (description, beyond): "inside the building / complex / block"
 ]
 
 
-@pytest.mark.xfail(strict=True, reason="T-2 not fixed yet")
 @pytest.mark.parametrize("text,beyond", T2_OUTSIDE)
 def test_t2_inside_the_building_is_not_inside_the_place_and_a_hallway_hints(text, beyond):
     from app.core import rc3_handoff_carry as carry
