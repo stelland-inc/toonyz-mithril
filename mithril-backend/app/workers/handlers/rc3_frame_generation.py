@@ -285,6 +285,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 names=shot_names,
                 face_hidden=face_hidden,
                 outfit_changed={c["entityId"] for c in visible if (c.get("outfit") or {}).get("source") == "event"},
+                hidden_needs_crops=cd109,
             )
             hidden_names = [c["name"] for c in visible if c.get("entityId") in face_hidden]
             if cd109:

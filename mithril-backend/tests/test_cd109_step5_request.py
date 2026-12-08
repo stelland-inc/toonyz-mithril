@@ -5,8 +5,10 @@ with Mina's phone; names and free text are not the client's):
 - A: a close-up's partner at the frame edge keeps hair and outfit (sheet kept as optional, no face crop, a LOOK line
   of hair and outfit only, a hidden face stays a source constraint); the partner's sheet is recorded in
   ``specCheck.partners``, never ``added`` (review B1); a face-hidden person, in frame or at the edge, is sent its
-  neck-down torso crop or no image at all, never the body crop, the whole sheet or the face crop (review B2); a
-  redraw never keeps an earlier ``partnersError`` (review M2);
+  neck-down torso crop or no image at all, never the body crop, the whole sheet or the face crop (review B2; in frame
+  with no usable crops at all, since spot-check note 1: before it, ``choose``'s ``no_crops`` sent the whole sheet);
+  with the identity crops off (``rc3_identity_crops_enabled``) an in-frame hidden face's sheet is still sent whole, as
+  before CD-109 (only the edge partner's is left out); a redraw never keeps an earlier ``partnersError`` (review M2);
 - B: with no Bible room, the place record's walls are placed for the camera by the shot's words (or given absolutely);
 - C: a shot whose camera or zone is beyond the place demotes (or leaves out) the interior picture and gets the outside
   rule instead of SET_RULE;
@@ -123,6 +125,53 @@ def test_a_a_hidden_face_is_never_sent_a_body_crop_or_a_whole_sheet():
     assert rc3_identity.choose(doc, face_hidden=True) == {"use": [], "reason": rc3_identity.FACE_HIDDEN}
     assert not hasattr(rc3_identity, "hair_outfit_reference")
 
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("strict", [False, True])
+async def test_a_note1_a_hidden_face_with_no_usable_crops_is_sent_no_whole_sheet(monkeypatch, strict):
+    """Spot-check note 1: ``choose`` answers ``no_crops`` (send the whole sheet) for a character whose crops are
+    missing or rejected, hidden face or not. With ``hidden_needs_crops`` (the switch on) a face-hidden character is then
+    sent no image; one whose face shows still gets its whole sheet; off, both go whole, as before."""
+    from app.services import rc3_identity_assets as assets
+
+    async def no_crops(*_a, **_k):
+        return None
+
+    monkeypatch.setattr(assets, "crops_for", no_crops)
+    refs = [{"assetId": "CHAR:C_JUN", "role": "sheet", "imageRef": "jun", "name": "Jun"},
+            {"assetId": "CHAR:C_MINA", "role": "sheet", "imageRef": "mina", "name": "Mina"},
+            {"assetId": "BG:L1", "role": "background", "imageRef": "a"}]
+    out, chosen = await assets.identity_references(None, None, "p", copy.deepcopy(refs), names={}, face_hidden={"C_JUN"},
+                                                   outfit_changed=set(), hidden_needs_crops=strict)
+    if strict:
+        assert [r["imageRef"] for r in out] == ["mina", "a"]
+        assert chosen["C_JUN"] == {"crops": [], "reason": assets.HIDDEN_NO_CROPS}
+    else:
+        assert out == refs
+        assert chosen["C_JUN"] == {"crops": None, "reason": "no_crops", "legacyReference": True}
+    assert chosen["C_MINA"] == {"crops": None, "reason": "no_crops", "legacyReference": True}
+    assert assets.HIDDEN_NO_CROPS == "face_hidden_no_crops"
+
+
+@pytest.mark.asyncio
+async def test_a_note1_the_keyframe_sends_no_sheet_of_an_in_frame_hidden_face_without_crops(monkeypatch, registered):
+    from app.services import rc3_identity_assets as assets
+
+    async def records(project_id):
+        return {"C_JUN": {"constraints": [{"kind": "face_hidden"}]}}
+
+    async def no_crops(*_a, **_k):
+        return None
+
+    def prepare(state, _handler):
+        state.runs.list_identity_records = records
+        monkeypatch.setattr(assets, "crops_for", no_crops)
+
+    frame, _request, _asked = await _on(monkeypatch, "S03_SH02", "identity", prepare=prepare)
+    assert "CHAR:C_JUN" not in [r.get("assetId") for r in frame["references"]]
+    assert frame["identityRefs"]["C_JUN"] == {"crops": [], "reason": assets.HIDDEN_NO_CROPS}
+    assert "Jun's face is never shown" in frame["sentPrompt"].split("SET (")[0]
 
 def test_a_a_face_hidden_edge_partner_keeps_its_torso_crop_alone():
     sheet = {"assetId": "CHAR:C_MINA", "role": "sheet", "imageRef": "s", "name": "Mina"}
