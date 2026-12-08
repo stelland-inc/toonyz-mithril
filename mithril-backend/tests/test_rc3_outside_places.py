@@ -246,13 +246,24 @@ def test_cd105_the_carry_leaves_a_room_s_far_side_as_it_is(shot_id, frames):
 
 
 def test_cd105_with_a_room_a_described_hallway_is_never_beyond_the_place():
-    """REF S02 with the hallway described as a zone, and a room: the F-5b rule is for roomless places only, so the
-    visitor is "on that side of" the door, never "the outside of" it."""
+    """REF S02 with a room, the hallway described as a zone and a staging door between it and the entryway (review R-7:
+    the first version of this test had no staging door, so no side clause ran and its asserts held vacuously). The
+    F-5b rule is for roomless places only: each person is "across the front door" from the other side, never "on the
+    outside of" it."""
     from app.core import rc3_handoff_carry as carry
 
-    described = _ref_s02()[1]
-    scene = described["scene"]
-    zones, openings = sg._zones(scene), sg._openings(scene)
+    described = copy.deepcopy(_ref_s02()[1])
+    geography = described["scene"]["geography"]
+    geography["zones"] = [{"zone_id": "z_bed", "description": "the bed"},
+                          {"zone_id": "z_door", "description": "the entryway"},
+                          {"zone_id": "ext_z_door", "description": "the hallway outside the flat"}]
+    geography["openings"] = [{"opening_id": "d_front", "between": ["z_door", "ext_z_door"],
+                              "description": "the front door"}]
+    zones, openings = sg._zones(described["scene"]), sg._openings(described["scene"])
     assert carry.beyond_zones(zones, openings, roomless=False) == {}
     text = v2.compile_staging_v2(described, "SH009", {}, first_frame=True, handoff=True)
+    assert _line(text, HOST).startswith(f"In frame: {HOST}, in the entryway, across the front door from the hallway "
+                                        "outside the flat,")
+    assert _line(text, VISITOR).startswith(f"In frame: {VISITOR}, in the hallway outside the flat, across the front door "
+                                           "from the entryway,")
     assert "on the outside of" not in text and "on the inside of" not in text

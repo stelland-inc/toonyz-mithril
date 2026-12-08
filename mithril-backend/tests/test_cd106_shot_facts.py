@@ -17,6 +17,9 @@ import pytest
 from app.core import rc3_scene_graph as sg
 from tests.test_cd105_handoff_carry import (
     AJAR,
+    ENTRY_MID,
+    HALL_MID,
+    Q_ENTRY,
     CAMERA_IN,
     DOOR,
     ENTRY,
@@ -39,14 +42,15 @@ SHOULDER = "only a blurred shoulder at the frame edge, no face"  # R-6: a foregr
 SMALL_THROUGH = "only small and blurred in the background, seen through the open doorway, no face"  # a background one
 EDGE_LINE = f"At the frame edge: Mina at screen left, in the foreground, {IN_ENTRY}: only a blurred shoulder, no face."
 BACK_LINE = f"In the background: Jun at screen right, {IN_HALL}: only small and blurred, seen through the open doorway, no face."
-# R-9: in a shot with one door, the facts name it once in full (``looks_like``) and then by its short name.
-F_ENTRY = f"in the {ENTRY}, on the inside of the door"
-F_HALL = "in the Building corridor outside Mina's front door, on the outside of the door"
-F_CAMERA_IN = f"Camera: {F_ENTRY}, looking toward the Building corridor outside Mina's front door."
-F_CAMERA_OUT = f"Camera: {F_HALL}, looking toward the {ENTRY}."
-OPEN = {"door": "door", "looks_like": DOOR, "position": "open", "held_by": None}
-CLOSED = {"door": "door", "looks_like": DOOR, "position": "closed", "held_by": None}
-AJAR_HELD = {"door": "door", "looks_like": DOOR, "position": AJAR, "held_by": "Jun"}
+# R-9: in a shot with one door, the facts name it once in full (``looks_like``) and then by its short name, STAGING's own
+# (CD-105 R-6, merged: "the front door"), with CD-105's mid-sentence wording of the zones.
+F_ENTRY = IN_ENTRY
+F_HALL = IN_HALL
+F_CAMERA_IN = f"Camera: {F_ENTRY}, looking toward the {HALL_MID}."
+F_CAMERA_OUT = f"Camera: {F_HALL}, looking toward the {ENTRY_MID}."
+OPEN = {"door": "front door", "looks_like": DOOR, "position": "open", "held_by": None}
+CLOSED = {"door": "front door", "looks_like": DOOR, "position": "closed", "held_by": None}
+AJAR_HELD = {"door": "front door", "looks_like": DOOR, "position": AJAR, "held_by": "Jun"}
 PHONE = "phone with its screen lit"
 
 
@@ -60,7 +64,7 @@ def registered(monkeypatch):
 
 def _person(ref, name, screen, depth, where, holding=()):
     return {"ref": ref, "name": name, "screen": screen, "depth": depth, "where": where, "posture": "standing",
-            "facing": "the door", "holding": list(holding)}
+            "facing": "the front door", "holding": list(holding)}
 
 
 def _shot(doc: dict, shot_id: str) -> dict:
@@ -109,7 +113,8 @@ FACTS = {
             "doors": [OPEN],
             "camera": F_CAMERA_OUT,
         },
-        "during_shot_after_start_frame": ["Mina closes the door.", "Jun holds the door open.", f"Mina picks up {PHONE}."],
+        "during_shot_after_start_frame": ["Mina closes the front door.", "Jun holds the front door open.",
+                                          f"Mina picks up {PHONE}."],
         "doors_at_end_of_shot": [AJAR_HELD],
     },
     "S03_SH07": {
@@ -122,7 +127,7 @@ FACTS = {
             "doors": [AJAR_HELD],
             "camera": None,
         },
-        "during_shot_after_start_frame": ["Jun lets go of the door.", "Jun closes the door."],
+        "during_shot_after_start_frame": ["Jun lets go of the front door.", "Jun closes the front door."],
         "doors_at_end_of_shot": [CLOSED],
     },
     "S03_SH08": {
@@ -534,7 +539,7 @@ def test_framing_names_the_partner_at_the_frame_edge(registered):
     spec = rc3_shot_spec.build(doc, "S03_SH02", set())
     base = FIX["stored"]["S03_SH02"]["framing"]
     partners = carry.facts_for_shot(doc, "S03_SH02", partners=True)["partners"]  # R-11: the keyframe's cheap read
-    assert partners == [{"entityId": "C_MINA", "name": "Mina", "side": "left", "depth": "fore", "where": IN_ENTRY,
+    assert partners == [{"entityId": "C_MINA", "name": "Mina", "side": "left", "depth": "fore", "where": Q_ENTRY,
                          "through": True}]
     line = rc3_shot_spec.framing_line(spec, named=True, partners=partners)
     assert line == base.replace(" Nobody else.", " At the frame edge, only a blurred shoulder: Mina (left, foreground). "
@@ -687,8 +692,8 @@ def test_without_shot_facts_the_reader_gives_exactly_cd105_s_keys(registered):
 
     doc = scene_doc()
     base = carry.facts_for_shot(doc, "S03_SH02")
-    assert set(base) == {"roomless", "beyond", "shown", "camera", "set", "farSide", "sides"}
-    partner = [{"entityId": "C_MINA", "name": "Mina", "side": "left", "depth": "fore", "where": IN_ENTRY,
+    assert set(base) == {"roomless", "beyond", "shown", "camera", "set", "farSide", "farShownOnly", "sides"}
+    partner = [{"entityId": "C_MINA", "name": "Mina", "side": "left", "depth": "fore", "where": Q_ENTRY,
                 "through": True}]
     assert carry.facts_for_shot(doc, "S03_SH02", partners=True) == {**base, "partners": partner}  # R-11
     full = carry_facts(doc, "S03_SH02")
@@ -1158,8 +1163,8 @@ def test_r9_the_door_s_short_name_is_the_place_set_s_own_and_its_end_is_left_out
                                              "held_by": None}]
     assert sh06["during_shot_after_start_frame"][0] == "Mina closes the front door."
     two = {"L1": {"name": "flat", "fixed_elements": ["front door", "back door"]}}
-    (sh06,) = carry.shot_facts(doc, ["S03_SH06"], room_sets=two)  # which one? the plain door word
-    assert sh06["start_frame"]["doors"][0]["door"] == "door"
+    (sh06,) = carry.shot_facts(doc, ["S03_SH06"], room_sets=two)  # which one? STAGING's own short name
+    assert sh06["start_frame"]["doors"][0]["door"] == "front door"
     (sh04,) = carry.shot_facts(doc, ["S03_SH04"])
     assert "doors_at_end_of_shot" not in sh04
 
@@ -1268,8 +1273,8 @@ def test_a_shot_without_an_end_and_two_partners_of_one_kind():
                                              "camera": "Camera: by the Red front door."},
              "during_shot_after_start_frame": ["Ann opens Red front door wider."]}
     out = carry._short_doors(copy.deepcopy(facts), None)
-    assert out["start_frame"]["camera"] == "Camera: by the door." and "doors_at_end_of_shot" not in out
-    assert out["during_shot_after_start_frame"] == ["Ann opens the door wider."]
+    assert out["start_frame"]["camera"] == "Camera: by the front door." and "doors_at_end_of_shot" not in out
+    assert out["during_shot_after_start_frame"] == ["Ann opens the front door wider."]
     items = [{"id": "q1", "kind": "crowd", "severity": "hard", "question": "Count. Are there exactly 1 person?",
               "expect": "yes", "correction": "c", "count": 1}]
     two = carry.checklist(items, {"partners": [{"name": "Ann"}, {"name": "Bo"}]})
@@ -1381,8 +1386,8 @@ def test_n2_the_door_block_forbids_only_a_door_the_room_set_does_not_list():
 
 @pytest.mark.parametrize("element,full,short", [
     ("front door", "Light-brown wooden front door of Narin's studio apartment", "front door"),
-    ("front door", "glass sliding door to the balcony", "door"),  # another opening
-    ("door", "glass sliding door to the balcony", "door"),
+    ("front door", "glass sliding door to the balcony", "sliding door"),  # another opening: STAGING's short name
+    ("door", "glass sliding door to the balcony", "sliding door"),
     ("Front Door", "pale wooden front door of the flat", "Front Door"),
 ])
 def test_n2_the_room_set_s_door_name_is_borrowed_only_for_the_same_opening(element, full, short):

@@ -676,9 +676,10 @@ async def process_rc3_frame(job_id: str) -> dict:
 
         # CD-105 F-5a: a roomless shot that shows, or looks through a door into, the far side, which has no picture of
         # its own (no zone view was sent for it): a warning on the frame.
-        far_side = (carry["farSide"] if carry and carry["farSide"] and not any(
+        # Review R-5: only a zone view picked for a shot that shows nothing but the far side is a picture of it.
+        far_side = (carry["farSide"] if carry and carry["farSide"] and not (carry["farShownOnly"] and any(
             trail.picture(r.get("assetId")).get("source") == rc3_env_trace.ZONE_VIEW
-            for r in references if r.get("role") == "background") else None)
+            for r in references if r.get("role") == "background")) else None)
         previous = await runs.get_frame(*ids) or {}
         history = list(previous.get("history") or [])
         if previous.get("imageKey") and previous["imageKey"] != image_key:

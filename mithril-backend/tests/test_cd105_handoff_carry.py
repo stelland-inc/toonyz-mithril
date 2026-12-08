@@ -26,14 +26,23 @@ from tests.test_cd105_handoff_off_baseline import (
 DOOR = "Pale wooden front door of Mina's flat with a steel lever handle"
 ENTRY = "Tiled entryway inside Mina's flat, just inside the front door"
 HALL = "Building corridor outside Mina's front door"
-IN_ENTRY = f"in the {ENTRY}, on the inside of the {DOOR}"
-IN_HALL = f"in the {HALL}, on the outside of the {DOOR}"
-WINS = "Where the text above disagrees with STAGING about who stands where or whether a door is open, STAGING wins."
+# Mid-sentence, a capital first word is lowered and, in STAGING, the door is "the front door" after its door line
+# (review R-6); a question or FRAMING names the door in full.
+DOOR_MID = "pale wooden front door of Mina's flat with a steel lever handle"
+ENTRY_MID = "tiled entryway inside Mina's flat, just inside the front door"
+HALL_MID = "building corridor outside Mina's front door"
+IN_ENTRY = f"in the {ENTRY_MID}, on the inside of the front door"
+IN_HALL = f"in the {HALL_MID}, on the outside of the front door"
+Q_ENTRY = f"in the {ENTRY_MID}, on the inside of the {DOOR_MID}"
+Q_HALL = f"in the {HALL_MID}, on the outside of the {DOOR_MID}"
+WINS = ("Where any other text in this request disagrees with STAGING about who stands where or whether a door is open, "
+        "STAGING wins.")
 AJAR = "ajar (open only a narrow gap; the door still covers most of the doorway)"
-CAMERA_IN = f"Camera: in the {ENTRY}, on the inside of the {DOOR}, looking toward the {HALL}."
-CAMERA_OUT = f"Camera: in the {HALL}, on the outside of the {DOOR}, looking toward the {ENTRY}."
-THROUGH_TO_HALL = f"Through the open doorway of the {DOOR}: {HALL}."
-THROUGH_TO_ENTRY = f"Through the open doorway of the {DOOR}: {ENTRY}."
+CAMERA_IN = f"Camera: in the {ENTRY_MID}, on the inside of the {DOOR_MID}, looking toward the {HALL_MID}."
+CAMERA_CLOSED = f"Camera: in the {ENTRY_MID}, on the inside of the {DOOR_MID}, looking toward the closed {DOOR_MID}."
+CAMERA_OUT = f"Camera: in the {HALL_MID}, on the outside of the {DOOR_MID}, looking toward the {ENTRY_MID}."
+THROUGH_TO_HALL = f"Through the open doorway of the front door: {HALL}."
+THROUGH_TO_ENTRY = f"Through the open doorway of the front door: {ENTRY}."
 
 
 @pytest.fixture
@@ -95,7 +104,7 @@ DOORS = {"d": {"opening_id": "d", "between": ["a", "b"], "description": "the fro
     ("Apartment corridor outside the front door", True),
     ("exterior building corridor just outside the front door", True),
     ("EXTERIOR walkway", True),
-    ("the corridor outside", True),
+    ("the corridor outside", False),  # review R-1: "outside" with no door or dwelling is only a hint (warning)
     ("문 밖 복도", True),
     ("the outsider's corner", False),
     ("an exteriorised hall", False),
@@ -117,8 +126,10 @@ def test_nothing_is_beyond_with_a_room_with_two_outside_sides_or_off_an_opening(
 
     zones = _zones(a="entryway inside the flat", b="corridor outside the door", c="yard outside")
     assert carry.beyond_zones(zones, DOORS, roomless=False) == {}  # a room: its own geometry decides
-    both = _zones(a="landing outside the bathroom", b="corridor outside the door")
+    both = _zones(a="apartment corridor", b="corridor outside the door")
     assert carry.beyond_zones(both, DOORS, roomless=True) == {}  # two outside sides: ambiguous, nothing
+    inner = _zones(a="landing outside the bathroom", b="corridor outside the door")
+    assert set(carry.beyond_zones(inner, DOORS, roomless=True)) == {"b"}  # an inner room's landing is not outside
     assert set(carry.beyond_zones(zones, DOORS, roomless=True)) == {"b"}  # c is outside but no side of an opening
     undescribed = {"a": {"zone_id": "a", "description": "entryway"}}
     assert carry.beyond_zones(undescribed, {"d": {"between": ["a", "b_outside"]}}, roomless=True) == {}
@@ -141,7 +152,7 @@ def test_sh04_each_person_is_on_their_own_side_of_the_door(registered):
 @pytest.mark.parametrize("shot_id", ["S03_SH06", "S03_SH07"])
 def test_jun_is_in_the_corridor_outside_the_door(registered, shot_id):
     jun = next(x for x in lines(keyframe(shot_id)) if x.startswith("In frame: Jun"))
-    assert IN_HALL in jun and "Tiled entryway" not in jun
+    assert IN_HALL in jun and "entryway" not in jun
 
 
 def test_sh02_the_close_up_keeps_jun_s_side(registered):
@@ -157,16 +168,16 @@ def test_a_zone_that_is_no_side_of_the_door_is_still_named(registered):
                         "window, lying, facing ceiling.")
     second = lines(keyframe("S02_SH02"))
     assert ("In frame: Mina at screen right, in the middle ground, in the small tiled entrance with a shoe shelf by the "
-            "front door, on the inside of the pale wooden front door with a steel lever handle, sitting, facing pale "
+            "front door, on the inside of the front door, sitting, facing pale "
             "wooden front door with a steel lever handle, wearing grey hoodie, jeans, canvas shoes and a backpack, "
             "holding phone with its screen lit (ringing).") in second
 
 
 def test_a_door_between_two_inside_zones_says_that_side(registered):
-    doc = _describe(_direction(), "zone_hallway", "Building corridor by Mina's front door")
+    doc = _describe(_direction(), "zone_hallway", "Narrow kitchen of Mina's flat")
     block = lines(keyframe("S03_SH04", doc))
-    jun = f"in the Building corridor by Mina's front door, on that side of the {DOOR}"
-    mina = f"in the {ENTRY}, on that side of the {DOOR}"
+    jun = f"in the narrow kitchen of Mina's flat, across the front door from the {ENTRY_MID}"
+    mina = f"in the {ENTRY_MID}, across the front door from the narrow kitchen of Mina's flat"
     assert f"In frame: Jun at screen right, in the middle ground, {jun}, standing, facing {DOOR}." in block
     assert any(x.startswith(f"In frame: Mina at screen left, in the middle ground, {mina}, standing") for x in block)
 
@@ -217,7 +228,7 @@ def test_sh06_from_the_corridor_the_entryway_lies_through_the_door(registered):
 def test_sh07_ajar_is_glossed_once_and_the_gap_shows_the_entryway(registered):
     block = keyframe("S03_SH07")
     assert f"{DOOR} is {AJAR} at the start, held by Jun." in lines(block)
-    assert f"Through the narrow gap of the {DOOR}: {ENTRY}." in lines(block)
+    assert f"Through the narrow gap of the front door: {ENTRY}." in lines(block)
     assert block.count("narrow gap") == 2 and block.count("ajar") == 1  # the gloss and the through line; one "ajar"
 
 
@@ -273,7 +284,7 @@ def test_a_foreground_on_both_sides_or_a_shot_that_does_not_look_across_has_no_c
     doc = _direction()
     shot = next(s for s in _scene3(doc)["scene"]["shots"] if s["shot_id"] == "S03_SH08")
     shot["camera"]["toward"] = "door_front"  # Mina in the foreground, the camera on the door: it looks across
-    assert carry.facts_for_shot(doc, "S03_SH08")["camera"]["line"] == CAMERA_IN
+    assert carry.facts_for_shot(doc, "S03_SH08")["camera"]["line"] == CAMERA_CLOSED  # SH08's door is shut (R-4)
 
 
 # --- F-5a: the far side has no picture --------------------------------------------------------------------------------
@@ -327,7 +338,7 @@ ZONE_SET = ("SET (this shot is outside this place, beyond its door; keep how the
 @pytest.mark.parametrize("shot_id,expected", [
     ("S03_SH06", (CAMERA_SET, {"faced": None, "source": "roomless:camera", "outside": True})),
     ("S03_SH07", (ZONE_SET, {"faced": None, "source": "roomless:zone", "outside": True})),
-    ("S03_SH02", (None, None)), ("S03_SH04", (None, None)), ("S03_SH05", (None, None)), ("S03_SH08", (None, None)),
+    ("S03_SH04", (None, None)),  # S03_SH02: the doorway SET (review R-2), test_cd105_fix_pass ("S03_SH05", (None, None)), ("S03_SH08", (None, None)),
 ])
 def test_a_shot_beyond_the_place_gets_the_outside_set(registered, shot_id, expected):
     from app.core import rc3_handoff_carry as carry
@@ -398,9 +409,9 @@ def test_a_split_shot_asks_each_person_s_side(registered):
     items = _questions("S03_SH04")
     side = [i for i in items if i["kind"] == "side"]
     assert [(i["question"], i["severity"], i["expect"]) for i in side] == [
-        (f"Is Mina {IN_ENTRY}, not in the {HALL}?", "soft", "yes"),
-        (f"Is Jun {IN_HALL}, not in the {ENTRY}?", "soft", "yes")]
-    assert side[1]["correction"] == f"redraw with Jun {IN_HALL}, not in the {ENTRY}"
+        (f"Is Mina {Q_ENTRY}, not in the {HALL_MID}?", "soft", "yes"),
+        (f"Is Jun {Q_HALL}, not in the {ENTRY_MID}?", "soft", "yes")]
+    assert side[1]["correction"] == f"redraw with Jun {Q_HALL}, not in the {ENTRY_MID}"
     kinds = [i["kind"] for i in items]
     assert kinds.index("side") < kinds.index("place") and kinds[-1] == "text"
     assert [i["id"] for i in items] == [f"q{n + 1}" for n in range(len(items))]
@@ -413,7 +424,7 @@ def test_a_shot_beyond_the_place_is_not_checked_against_the_interior(registered,
     assert items[-1]["kind"] == "text"
 
 
-@pytest.mark.parametrize("shot_id", ["S03_SH02", "S03_SH08", "S02_SH02"])
+@pytest.mark.parametrize("shot_id", ["S03_SH08", "S02_SH02"])  # S03_SH02 now asks Jun's side (test_cd105_fix_pass)
 def test_other_shots_keep_their_checklist(registered, shot_id):
     from app.core import rc3_visual_qa
 
@@ -469,7 +480,7 @@ async def test_the_keyframe_of_sh06_is_framed_from_the_corridor(monkeypatch, reg
     assert sent.split("\n\n", 1)[0].endswith(f"Nobody else. {CAMERA_OUT}")
     assert CAMERA_SET in sent and THROUGH_TO_ENTRY in sent and IN_HALL in sent
     assert [q["question"] for q in asked[0] if q["kind"] == "side"] == [
-        f"Is Mina {IN_ENTRY}, not in the {HALL}?", f"Is Jun {IN_HALL}, not in the {ENTRY}?"]
+        f"Is Mina {Q_ENTRY}, not in the {HALL_MID}?", f"Is Jun {Q_HALL}, not in the {ENTRY_MID}?"]
 
 
 @pytest.mark.asyncio
@@ -581,14 +592,14 @@ def test_the_new_test_scene_holds_no_name_from_the_source():
 def test_the_rule_s_inputs_are_read_strictly():
     from app.core import rc3_handoff_carry as carry
 
-    zones = _zones(a="entryway.", b="corridor outside the door.")
+    zones = _zones(a="entryway.", b="corridor outside the door.")  # the final period dropped (review R-10)
     assert carry.described(zones, "a") == "entryway" and carry.described(zones, ["a"]) is None
     assert carry.described(zones, "zz") is None and carry.described({"a": {"description": " . "}}, "a") is None
     odd = {"three": {"between": ["a", "b", "c"]}, "self": {"between": ["a", "a"]}, "text": "d", "none": {},
            "d": {"between": ["a", "b"]}}
     assert carry.relevant_openings(zones, odd) == [("d", "a", "b")]
     assert carry.other_side("a", "b", "a") == "b" and carry.other_side("a", "b", "b") == "a"
-    assert carry.beyond_zones(zones, odd, roomless=True)["b"]["description"] == "corridor outside the door."
+    assert carry.beyond_zones(zones, odd, roomless=True)["b"]["description"] == "corridor outside the door"
 
 
 def test_ajar_is_glossed_once_in_a_line_that_says_it_twice():
@@ -633,7 +644,7 @@ def test_with_two_doors_the_side_is_told_of_the_door_toward_the_other_person(reg
     assert any(x.startswith(f"In frame: Mina at screen left, in the middle ground, {IN_ENTRY}, standing") for x in block)
     alone = lines(keyframe("S03_SH08", _with_second_door(_direction())))
     mina = next(x for x in alone if x.startswith("In frame: Mina"))
-    assert f"in the {ENTRY}, on that side of the Sliding kitchen door" in mina  # nobody across: the first door
+    assert f"in the {ENTRY_MID}, across the kitchen door from the narrow kitchen behind the entryway" in mina
 
 
 def test_a_door_nothing_names_gives_the_zone_alone_and_no_through_line(registered):
@@ -643,7 +654,7 @@ def test_a_door_nothing_names_gives_the_zone_alone_and_no_through_line(registere
     graph["stamp"]["reader"]["geo"]["openings"]["door_front"]["name"] = ""
     block = lines(keyframe("S03_SH05", doc))
     assert not any(x.startswith("Through ") for x in block)
-    assert block[2].startswith(f"In frame: Mina at screen left, in the foreground, in the {ENTRY}, standing")
+    assert block[2].startswith(f"In frame: Mina at screen left, in the foreground, in the {ENTRY_MID}, standing")
     from app.core import rc3_handoff_carry as carry
 
     facts = carry.facts_for_shot(doc, "S03_SH05")
@@ -656,7 +667,7 @@ def test_the_camera_looks_across_at_someone_standing_on_the_other_side(registere
     doc = _direction()
     shot = next(s for s in _scene3(doc)["scene"]["shots"] if s["shot_id"] == "S03_SH08")
     shot["camera"]["toward"] = "C_JUN"  # Mina alone in the foreground; the camera is on Jun, beyond the door
-    assert carry.facts_for_shot(doc, "S03_SH08")["camera"]["line"] == CAMERA_IN
+    assert carry.facts_for_shot(doc, "S03_SH08")["camera"]["line"] == CAMERA_CLOSED  # SH08's door is shut (R-4)
     shot["camera"]["toward"] = "C_MINA"
     assert carry.facts_for_shot(doc, "S03_SH08")["camera"] is None
 
@@ -711,7 +722,7 @@ async def test_without_keyframe_fixes_the_close_up_s_partner_is_asked_about_too(
     monkeypatch.setattr(handler.settings, "rc3_keyframe_fixes_enabled", False)
     assert (await handler.process_rc3_frame("frame-1"))["status"] == "completed"
     assert [q["question"] for q in asked[0] if q["kind"] == "side"] == [
-        f"Is Mina {IN_ENTRY}, not in the {HALL}?", f"Is Jun {IN_HALL}, not in the {ENTRY}?"]
+        f"Is Mina {Q_ENTRY}, not in the {HALL_MID}?", f"Is Jun {Q_HALL}, not in the {ENTRY_MID}?"]
 
 
 @pytest.mark.asyncio
@@ -805,13 +816,13 @@ def test_a_split_shot_through_a_nameless_door_asks_no_side(registered):
     assert facts["sides"] == [] and facts["beyond"] == ["zone_hallway"]
 
 
-def test_a_nameless_person_is_asked_about_by_id(registered):
+def test_a_nameless_person_is_not_asked_about(registered):
     from app.core import rc3_handoff_carry as carry
 
     doc = _direction()
     _scene3(doc)["stamp"]["reader"]["entry"]["characters"]["C_JUN"]["name"] = ""
     sides = carry.facts_for_shot(doc, "S03_SH04")["sides"]
-    assert [s["name"] for s in sides] == ["Mina", "C_JUN"] and sides[1]["clause"] == IN_HALL
+    assert [s["name"] for s in sides] == ["Mina"]  # review R-7: never an ID in a question
 
 
 def test_the_reader_names_itself_when_it_fails_closed(registered):
