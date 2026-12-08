@@ -164,7 +164,6 @@ _KO_NOT_OPEN = re.compile(r"^열리지$")  # + "않" next: closed
 _KO_MODIFIER = re.compile(r"(?:린|힌|긴|진)$")  # 열린, 닫힌, 잠긴, 열려진: a state that modifies the next noun
 _KO_AJAR_DEGREE = ("살짝", "조금", "약간", "반쯤", "빼꼼", "빼꼼히", "빠끔", "빠끔히", "비좁게", "좁게", "가늘게", "틈만")
 _KO_FULL_DEGREE = ("활짝", "완전히", "크게", "한껏")
-_KO_CLAUSE_END = re.compile(r"(?:고|며|서|면|다|지만|는데|니|[,.!?])$")
 # Fix pass H3: the eojeols that may stand between a state word and its door ("굳게 닫힌 회색 현관 철문"): the
 # entrance word, a material, a colour or an adjective; any other noun ("열린 창문 옆 현관문") ends the lookback.
 _KO_COLOURS = frozenset({"회색", "회색빛", "잿빛", "흰", "하얀", "흰색", "검은", "검정", "까만", "검정색", "갈색", "밤색",
