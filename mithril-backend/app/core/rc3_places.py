@@ -355,8 +355,7 @@ def clip_room_set(record: dict[str, Any] | None, frame: dict[str, Any] | None,
     stored = frame.get("roomSet")
     if not isinstance(stored, dict) or not stored:
         return plain, {"set": "plain"}
-    block, how = room_set(record, frame.get("cameraShadow"), frame.get("shotSpec"),
-                          **({"beyond": beyond} if beyond else {}))
+    block, how = room_set(record, frame.get("cameraShadow"), frame.get("shotSpec"), beyond=beyond)
     if block and how == stored:
         return block, {**how, "set": "placed"}
     return plain, {"set": "plain", "reason": "keyframe_set_changed"}

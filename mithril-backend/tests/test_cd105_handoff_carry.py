@@ -868,3 +868,54 @@ def test_the_outside_set_picks_the_staging_door_s_element(registered, shot_id, l
     block, _how = rc3_places.room_set(record, SHADOWS["no_room"], rc3_shot_spec.build(doc, shot_id, set()),
                                       beyond=carry.facts_for_shot(doc, shot_id)["set"])
     assert f"{lead}{OUTSIDE_DOOR}." in block and "bathroom" not in block
+
+
+def test_the_dispatcher_s_defaults_are_all_off(registered):
+    """Mutation remediation (scenegraph on ac4d9e11e): the signature line CD-105 extended keeps every default off."""
+    from app.core import rc3_state_v2 as v2
+
+    doc = _direction()
+    graph = _scene3(doc)
+    off = dict(continuity=False, sheet_look=False, first_frame=False, split_place=False)
+    for shot_id in ("S03_SH02", "S03_SH04", "S03_SH07"):
+        expected = v2.compile_staging_v2(graph, shot_id, {}, **off, handoff=False)
+        assert sg.compile_staging(graph, shot_id, {}) == expected
+        assert sg.staging_for_shot(doc, shot_id, {}) == expected
+
+
+def test_framing_s_defaults_are_unnamed_and_no_camera(registered):
+    """Mutation remediation (shotspec on ac4d9e11e): the signature line CD-105 extended keeps ``named`` off."""
+    from app.core import rc3_shot_spec
+
+    spec = rc3_shot_spec.build(_direction(), "S03_SH07", set())
+    spec = {**spec, "framing": {**spec["framing"], "toward": "zone_hallway"}}
+    assert rc3_shot_spec.framing_line(spec) == rc3_shot_spec.framing_line(spec, named=False, camera=None)
+    assert "on zone_hallway." in rc3_shot_spec.framing_line(spec)
+    assert f"on the {HALL}." in rc3_shot_spec.framing_line(spec, named=True)
+
+
+def test_the_door_element_is_matched_on_its_name_and_its_look_together():
+    """Mutation remediation (places on ac4d9e11e): the words of the element's name and of its look both count."""
+    from app.core import rc3_places
+
+    by_name = {"elements": [{"element": "back door", "identity": "wooden", "wall": "left"},
+                            {"element": "front door", "identity": "wooden", "wall": "right"}]}
+    assert "- Its door: front door (wooden)." in rc3_places.beyond_set_block(by_name, "the front door", camera=False)
+    by_look = {"elements": [{"element": "door", "identity": "back", "wall": "left"},
+                            {"element": "door", "identity": "front", "wall": "right"}]}
+    assert "- Its door: door (front)." in rc3_places.beyond_set_block(by_look, "the front door", camera=False)
+    assert rc3_places.beyond_set_block(None, "the front door", camera=True) == (
+        "SET (the camera is outside this place, facing its door; keep how it looks):\n"
+        "- Of the room itself, only what the open doorway shows may appear; draw no other part of it.")
+
+
+def test_the_warning_code_is_the_one_the_page_maps():
+    """The page's RoomWarningsLine maps this exact code to its plain words (rc3_room_warning_far_side)."""
+    from pathlib import Path
+
+    from app.core import rc3_env_trace
+
+    assert rc3_env_trace.FAR_SIDE_HAS_NO_PICTURE == "FAR_SIDE_HAS_NO_PICTURE"
+    page = Path(__file__).parents[2] / "src/components/Mithril/Rc3Script/components/RoomWarningsLine.tsx"
+    if page.exists():  # the archive copies of the mutation tool hold the backend only
+        assert 'FAR_SIDE_HAS_NO_PICTURE: "rc3_room_warning_far_side"' in page.read_text()
