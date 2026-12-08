@@ -908,7 +908,8 @@ def test_the_k2_request_shapes_and_their_limits():
         "answer": {"enum": ["same", "new", "not_same"]}, "record_key": {"pattern": rk, "default": None},
         "states": {"default": None}, "ids": {"maxItems": 100, "default": None}, "name": {"default": None}}
     assert _constraints(route.Step3AnswerRequest) == {
-        "project_id": {}, "request_id": {"pattern": rid}, "question_ids": {"minItems": 1, "maxItems": 100}, "reply": {}}
+        "project_id": {}, "request_id": {"pattern": rid}, "question_ids": {"minItems": 1, "maxItems": 100}, "reply": {},
+        "run_id": {"pattern": route._RUN_ID, "default": None}}  # CD-103: the page's run
 
 
 # --- after the rebuild on Store A (eb096c1b, CD-27) ------------------------------------------------------------------

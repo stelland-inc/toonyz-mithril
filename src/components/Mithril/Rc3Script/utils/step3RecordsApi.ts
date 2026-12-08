@@ -162,8 +162,13 @@ export function newRequestId(random: () => string = () => crypto.randomUUID()): 
   return `page_${random().replace(/[^A-Za-z0-9_-]/g, '')}`.slice(0, 128);
 }
 
-export function listStep3Records(projectId: string): Promise<Step3RecordList> {
-  return call<Step3RecordList>(`?projectId=${encodeURIComponent(projectId)}`);
+/**
+ * The project's records and open questions. CD-103: with the page's run, the questions also ask about the people its
+ * script names that the glossary does not (once the glossary's own records are made).
+ */
+export function listStep3Records(projectId: string, runId: string | null = null): Promise<Step3RecordList> {
+  const run = runId ? `&runId=${encodeURIComponent(runId)}` : '';
+  return call<Step3RecordList>(`?projectId=${encodeURIComponent(projectId)}${run}`);
 }
 
 /** S3-207: which records share which scenes of the run's script. Read only. */
@@ -249,7 +254,12 @@ export function answerStep3Question(
   projectId: string,
   questionIds: string[],
   reply: Step3Reply,
-  requestId: string = newRequestId()
+  requestId: string = newRequestId(),
+  /** CD-103: the run the question was listed with (its script's people are asked about against it). */
+  runId: string | null = null
 ) {
-  return call<{ outcome: string }>('/answer', post({ projectId, requestId, questionIds, reply }));
+  return call<{ outcome: string }>(
+    '/answer',
+    post({ projectId, requestId, questionIds, reply, ...(runId ? { runId } : {}) })
+  );
 }

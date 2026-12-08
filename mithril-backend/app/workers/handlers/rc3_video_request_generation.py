@@ -260,7 +260,18 @@ async def process_rc3_video_request(job_id: str) -> dict:
             from app.workers.handlers import rc3_voices
 
             ack = run.get("voiceAcknowledged") or {}
-            found = await rc3_voices.lookup(project_id, rc3_voice_identity.speakers(direction, script))
+            speakers = rc3_voice_identity.speakers(direction, script)
+            found = await rc3_voices.lookup(project_id, speakers)
+            missing = [speaker for speaker, profile in found.items() if profile is None]
+            if missing:
+                # CD-103: a speaker the script added (no glossary entry) and with no profile gets a draft
+                # first, so the gate lists a voice the PD can approve or acknowledge. A glossary speaker
+                # stays missing, as before. No paid call; a failure leaves the gate as it read.
+                try:
+                    if await rc3_voices.draft_script_voices(project_id, run, missing):
+                        found = await rc3_voices.lookup(project_id, speakers)
+                except Exception:
+                    logger.warning(f"[RC3-VIDEO] {job_id}: no draft voice for {missing}", exc_info=True)
             blocked = rc3_voice_identity.gate(found, ack)
             voice_fields = {"voiceGate": {"speakers": list(found), "blocked": blocked}, "voiceAcknowledged": ack}
             if blocked:

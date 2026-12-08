@@ -11,7 +11,8 @@ suggestion, approves a version, and answers the questions the resolver raises. W
 - ``POST /rc3-step3-records/approve``: approve a version, carried out by ``Rc3Step3Store.submit`` (Store Phase 5, A-08);
 - ``POST /rc3-step3-records/answer``: the owner's answer to a question the resolver raised, carried out by
   ``Rc3Step3Store.submit_links`` (Store Phase 3, A-06) against the run the server makes from the project's own glossary
-  (``rc3_step3_resolver.entries``), never a run from the page;
+  (``rc3_step3_resolver.entries``), never a run from the page. CD-103: with the page's ``run_id``, that run also names
+  the people the run's script adds (``server_run``);
 - ``POST /rc3-step3-records/start`` (first records, M1V-D1, CD-79): the project's first records, made from what it
   already has by M1-5's plan and written by the Store (``rc3_step3_first_records``: one ``resolve`` of the glossary's
   run in ``script:import``'s name, then the plan's sheets and age suggestions). Not a decision: no session reference;
@@ -41,6 +42,14 @@ the project the session was just checked against (``_allowed``: switch, opt-in, 
 and writers list for a change), before the Store is called.
 Records live under ``projects/{id}`` (a project's own records; series records wait for the Q13 gate). Nothing here builds
 or changes any image, clip or video request, and nothing here calls a model.
+
+**CD-103 (2026-12-07): people the script adds.** The script writer may name a person the glossary does not have. With the
+page's run (``run_id`` on the list and on an answer, checked as a document name before it is read), the server's run is
+the glossary's entries and each such person (``rc3_script_characters.script_only``: the resolver's script IDs, audit
+C-03), so the owner is **asked** about them ("a new character?") and the existing answer makes the record. Only once the
+glossary's own people have their records (the first records): before that a script person answered "new" would keep the
+start from making them (the resolver makes a whole entry only where nothing of its kind exists yet). Without ``run_id``,
+or for a run that is not there, the glossary's run as before; the start never reads a run.
 """
 
 from __future__ import annotations
@@ -57,6 +66,7 @@ from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import require_project_access, require_project_owner
 from app.api.rc3_session_ref import SessionReference, references_can_be_made
 from app.config import get_settings
+from app.core import rc3_script_characters as script_characters
 from app.core import rc3_step3_access as access
 from app.core import rc3_step3_package
 from app.core import rc3_step3_resolver as resolver
@@ -239,27 +249,31 @@ async def read_for_page(root: str, key: str) -> store_module.RecordRead:
 
 
 @router.get("")
-async def list_records(project_id: str, user: AuthenticatedUser) -> dict:
+async def list_records(project_id: str, user: AuthenticatedUser, run_id: str | None = None) -> dict:
     root = await _allowed(project_id, user, write=False)
+    checked_run(run_id)
     keys, more = await record_keys(root)
     shown = []
     for key in keys:
         made = page_record(key, await read_for_page(root, key))
         if made is not None:
             shown.append(made)
-    questions, scope_open = await open_questions(root, project_id)
+    questions, scope_open = await open_questions(root, project_id, run_id)
     return {"records": shown, "more": more, "questions": questions,
             "available": available(start=await start_allowed(project_id, user, scope_open))}
 
 
-async def open_questions(root: str, project_id: str) -> tuple[list[dict[str, Any]], bool]:
-    """The resolver's open questions (first records, CD-79): the glossary's run as the server makes it
-    (``project_run``, the very run ``/answer`` resolves again) read against the episode's links and answer log (Store
-    Phase 3), each in M1-4's own shape, which the page and ``/answer`` take. Read only. A read the Store refuses for the
-    project's scope, or an episode it cannot read, lists no question (logged): the records listing answers as before.
-    The second value says whether the Store read the episode at all (FRR-5: no start is offered where it cannot)."""
+async def open_questions(root: str, project_id: str, run_id: str | None) -> tuple[list[dict[str, Any]], bool]:
+    """The resolver's open questions (first records, CD-79): the run as the server makes it (``server_run``: the
+    glossary's, and with ``run_id`` the people its script adds, CD-103; the very run ``/answer`` resolves again) read
+    against the episode's links and answer log (Store Phase 3), each in M1-4's own shape, which the page and ``/answer``
+    take. Read only. A read the Store refuses for the project's scope, or an episode it cannot read, lists no question
+    (logged): the records listing answers as before. The second value says whether the Store read the episode at all
+    (FRR-5: no start is offered where it cannot)."""
     try:
-        report = await get_store().questions(root, await project_run(project_id))
+        entries, report = await run_and_report(root, project_id, run_id)
+        if report is None:
+            report = await get_store().questions(root, entries)
     except ValueError as err:
         code = getattr(err, "code", None)
         if not isinstance(code, str):
@@ -406,6 +420,8 @@ class Step3AnswerRequest(BaseModel):
     request_id: str = Field(pattern=_REQUEST_ID)
     question_ids: list[str] = Field(min_length=1, max_length=100)
     reply: Step3AnswerReply
+    # CD-103: the page's run, whose script may name people the glossary does not (``server_run``). None: the glossary's.
+    run_id: str | None = Field(default=None, pattern=_RUN_ID)
 
 
 def _decided_in(session_ref: str | None) -> str:
@@ -432,13 +448,65 @@ def store_reply(reply: Step3AnswerReply) -> dict[str, Any]:
     return {key: value for key, value in given.items() if value is not None}
 
 
-async def project_run(project_id: str) -> list[dict[str, Any]]:
-    """The run the server makes from the project's glossary as it stands (``resolver.entries``). The Store resolves it
-    again before it takes the answer: a question that run no longer asks is refused."""
+async def project_glossary(project_id: str) -> Any:
+    """The project's glossary as it stands (``idConverter/data``)."""
     from app.services.firestore import get_id_converter_service
 
-    glossary = ((await get_id_converter_service().get_data(project_id)) or {}).get("glossary")
-    return resolver.entries(glossary)
+    return ((await get_id_converter_service().get_data(project_id)) or {}).get("glossary")
+
+
+def checked_run(run_id: str | None) -> None:
+    """CD-103: a run ID the page sent is a run's document name (as the cast route takes it), refused before anything is
+    read; None is no run."""
+    if run_id is not None and not re.fullmatch(_RUN_ID, run_id):
+        raise _refused("run_unknown", "There is no such script", status.HTTP_404_NOT_FOUND)
+
+
+def has_new_people(report: dict[str, Any]) -> bool:
+    """Whether the glossary's run still has a person the episode has no record of (the resolver's ``new``: nothing of
+    their kind exists yet, so the first records were not made)."""
+    return any(entry["type"] == resolver.CHARACTER for entry in report["new"])
+
+
+async def server_run(root: str, project_id: str, run_id: str | None) -> list[dict[str, Any]]:
+    """CD-103: the run the list's questions and an answer are read against (``run_and_report``)."""
+    return (await run_and_report(root, project_id, run_id))[0]
+
+
+async def run_and_report(root: str, project_id: str,
+                         run_id: str | None) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    """CD-103: the run the list's questions and an answer are read against, and the resolver's report of exactly that run
+    where reading it was needed (else None). The run the server makes from the project's glossary as it stands
+    (``resolver.entries``; the Store resolves it again before it takes an answer: a question that run no longer asks is
+    refused); with ``run_id``, also each person the
+    run's script names that the glossary does not list (``script_only``, from the run's script and story pack) and no
+    link of the episode holds yet, each one an entry of its own that the resolver only ever asks about. Read only.
+
+    - Not while the glossary's own people have no records yet (``has_new_people``, read on the glossary's run alone): their
+      first records come first. A script person answered "new" before would keep the start from making them.
+    - An ID a link holds already has its record: it is left out, so its name never stands beside the glossary's (a script
+      written before Step 1 ran again names its people by their older IDs; the glossary's new ID of the same name is then
+      attached by name as before, never asked as "named twice").
+    - A run that is not there, or whose script names no one new: the glossary's run."""
+    glossary = await project_glossary(project_id)
+    entries = resolver.entries(glossary)
+    if run_id is None:
+        return entries, None
+    stored = await read_run(project_id, run_id)
+    stored = stored if isinstance(stored, dict) else {}
+    added = script_characters.script_only(stored.get("script"), stored.get("storyPack"), glossary)
+    if not added:
+        return entries, None
+    alone = await get_store().questions(root, entries)
+    if has_new_people(alone):
+        return entries, alone
+    whole = resolver.entries(glossary, added)
+    report = await get_store().questions(root, whole)
+    held = {item["id"] for item in report["held"] if item["from"] == "script"}
+    if not held:
+        return whole, report
+    added = [item for item in added if item["id"] not in held]
+    return (resolver.entries(glossary, added), None) if added else (entries, alone)
 
 
 @router.post("/approve")
@@ -454,8 +522,15 @@ async def answer_question(body: Step3AnswerRequest, user: AuthenticatedUser, ses
     root = await _allowed(body.project_id, user, write=True)
     by = writer(user)
     decided_in = _decided_in(session_ref)
+    try:
+        entries = await server_run(root, body.project_id, body.run_id)
+    except ValueError as err:  # CD-103: the episode read for the page's run, refused for the project's scope
+        code = getattr(err, "code", None)
+        if not isinstance(code, str):
+            raise
+        raise _refused(code.lower(), "These records cannot be read here") from err
     request = {"requestId": body.request_id, "kind": "answer", "reason": ANSWER_REASON,
-               "run": await project_run(body.project_id), "questionIds": list(body.question_ids),
+               "run": entries, "questionIds": list(body.question_ids),
                "reply": store_reply(body.reply)}
     return answered(await get_store().submit_links(request, root=root, by=by, session_ref=decided_in))
 
