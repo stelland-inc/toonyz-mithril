@@ -396,6 +396,7 @@ def video_payload(
     neighbours: bool = False,
     room_sets: dict[str, Any] | None = None,
     keyframes: dict[str, Any] | None = None,
+    shot_facts: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Prompt 06 user payload: the seven inputs (R4).
 
@@ -409,6 +410,10 @@ def video_payload(
     C-08 (D9, the 06 part; ``RC4_VIDEO_REQUEST_KEYFRAMES_ENABLED``): with ``keyframes`` (``keyframe_input``) another input,
     ``approved_keyframes``: which attached image is which shot's approved keyframe, and how 06 is to read it. None or
     empty leaves the payload byte-identical.
+
+    CD-106 (``rc3_handoff_carry_enabled``): with ``shot_facts`` (``rc3_handoff_carry.shot_facts`` for the plan's shots)
+    another input, last, which the facts block of the 06 system text reads. None or empty leaves the payload
+    byte-identical.
     """
     shot_ids = [sid for job in plan["jobs"] for sid in job["shot_ids"]]
     direction = direction_doc["direction"]
@@ -427,6 +432,8 @@ def video_payload(
         payload["room_sets"] = room_sets
     if keyframes:
         payload["approved_keyframes"] = keyframes
+    if shot_facts:
+        payload["shot_facts"] = shot_facts
     return payload
 
 

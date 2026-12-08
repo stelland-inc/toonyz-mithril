@@ -19,6 +19,7 @@ from app.api.video_key_access import has_project_access
 from app.config import get_settings
 from app.core import (
     rc3_env_config,
+    rc3_handoff_carry,
     rc3_identity,
     rc3_scene_graph,
     rc3_scene_text,
@@ -29,6 +30,7 @@ from app.core import (
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3FrameJobSubmitRequest
 from app.observability import bind_job_context
+from app.prompts import rc3_shot_facts as facts_prompts
 from app.prompts import rc3_step3_planning as planning_prompts
 from app.prompts.rc3_templates import storyboard_template
 from app.providers.llm import get_llm_provider
@@ -296,6 +298,17 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                 payload = {**payload, rc3_step3_planning.STORYBOARD_FIELD: looks}
                 template = planning_prompts.storyboard(template)
             await update_storyboard({"step3Planning": step3_record})
+        # CD-106 F-6 (rc3_handoff_carry_enabled, with the scene graph): each shot's facts from the walked scene graph
+        # (who is where at the first frame, the doors, what is held, what happens after it), with their block, last. A
+        # pure stamped read before anything is paid; it fails closed with the stamped readers off. Off, or with no
+        # current stamped graph, nothing is read and the request is unchanged.
+        if settings.rc3_handoff_carry_enabled and settings.rc3_scene_graph_enabled:
+            facts = rc3_handoff_carry.shot_facts(
+                direction_doc, [s.get("shot_id") for s in direction_doc["direction"].get("shots") or []],
+                first_frame=settings.rc3_keyframe_fixes_enabled)
+            if facts:
+                payload = {**payload, "shot_facts": facts}
+                template = facts_prompts.storyboard(template)
         try:
             reply = await call_stage(
                 recorder,

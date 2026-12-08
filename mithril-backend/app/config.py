@@ -1275,6 +1275,12 @@ class Settings(BaseSettings):
     # check asks each person's side in a split shot and does not check a shot beyond the place against the interior.
     # Stamped (v2) scene graphs only. Code-built text: no model template moves. In no quality profile. Off, no new
     # argument reaches any reader and every request is byte-identical (tests/test_cd105_handoff_off_baseline.py).
+    # CD-106 (the same switch; audit F-6, the 06 half, F-7, F-4b): the storyboard (05) and the video instructions (06)
+    # get each shot's facts from the walked scene graph (`shot_facts`, with the `*_facts` template variants: eight
+    # lock entries); a held prop that is a Step 3 item with a drawn sheet brings that sheet to the keyframe (a code-side
+    # map, no staging prompt change); a keyframe close-up keeps its over-the-shoulder partner as a blurred shoulder at
+    # the frame edge (STAGING, FRAMING, the check's head count). Off: byte-identical
+    # (tests/test_cd106_shot_facts_off_baseline.py).
     rc3_handoff_carry_enabled: bool = False
 
     # --- Stream F1 · CEO Feature 1, adaptation fidelity (master plan 2026-11-27 §2, §3). Append-only; every switch off

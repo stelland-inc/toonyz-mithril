@@ -39,11 +39,14 @@ def _entity(asset_id: Any) -> str:
     return text.split(":", 1)[1] if ":" in text else text
 
 
-def classify(references: list[dict[str, Any]], spec: dict[str, Any] | None) -> list[dict[str, Any]]:
+def classify(references: list[dict[str, Any]], spec: dict[str, Any] | None,
+             linked: set[str] | frozenset[str] | None = None) -> list[dict[str, Any]]:
     """Each sheet reference with ``kind`` and ``tier`` (the reference itself is kept under ``ref``). Without a shot
-    spec, every character and item counts as in frame (nothing can be told apart, so nothing is called optional)."""
+    spec, every character and item counts as in frame (nothing can be told apart, so nothing is called optional).
+    ``linked`` (CD-106 F-7): item entities a held prop of the spec links to (``rc3_handoff_carry.item_links``), counted
+    as items in frame."""
     visible = None if spec is None else {c.get("entityId") for c in spec.get("visibleCast") or []}
-    props = None if spec is None else {p.get("entityId") for p in spec.get("props") or []}
+    props = None if spec is None else {p.get("entityId") for p in spec.get("props") or []} | set(linked or ())
     out: list[dict[str, Any]] = []
     background_seen = False
     for slot, ref in enumerate(references):

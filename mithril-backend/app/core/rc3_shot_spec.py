@@ -153,11 +153,20 @@ def _toward_words(spec: dict[str, Any], toward: Any) -> str | None:
     return None
 
 
-def framing_line(spec: dict[str, Any] | None, named: bool = False, camera: str | None = None) -> str | None:
+def _placed(c: dict[str, Any]) -> str:
+    """A cast member as FRAMING names them: "Jun (right, middle ground)", or the name alone with no side or depth."""
+    where = ", ".join(x for x in (_SIDE.get(c.get("side") or ""), _DEPTH.get(c.get("depth") or "")) if x)
+    return f"{c['name']}" + (f" ({where})" if c.get("side") or c.get("depth") else "")
+
+
+def framing_line(spec: dict[str, Any] | None, named: bool = False, camera: str | None = None,
+                 partners: list[dict[str, Any]] | None = None) -> str | None:
     """The FRAMING line that leads the keyframe prompt (code-written, wins over a background's view). ``named`` (W-1,
     ``rc3_room_rules_enabled``): what the camera looks at in words (``_toward_words``); without it, as before.
     ``camera`` (CD-105 F-4a, ``rc3_handoff_carry_enabled``): the sentence saying which side of a door the camera stands
-    on (``rc3_handoff_carry.camera_side``), added at the end; None or empty, as before."""
+    on (``rc3_handoff_carry.camera_side``), added at the end; None or empty, as before. ``partners`` (CD-106 F-4b, the
+    same switch): a close-up's partners (``{name, side, depth}``), named after the cast as "At the frame edge, only a
+    blurred shoulder or silhouette: …"; None or empty, as before."""
     if not spec:
         return None
     f = spec.get("framing") or {}
@@ -170,12 +179,10 @@ def framing_line(spec: dict[str, Any] | None, named: bool = False, camera: str |
     toward = _toward_words(spec, f.get("toward")) if named else f.get("toward")
     on = f" on {toward}" if toward else ""
     cast = spec.get("visibleCast") or []
-    who = "; ".join(
-        f"{c['name']}" + (f" ({', '.join(x for x in (_SIDE.get(c.get('side') or ''), _DEPTH.get(c.get('depth') or '')) if x)})"
-                          if c.get("side") or c.get("depth") else "")
-        for c in cast
-    )
-    seen = f" In frame: {who}. Nobody else." if who else " No character in frame."
+    who = "; ".join(_placed(c) for c in cast)
+    edge = "; ".join(_placed(p) for p in partners or [])
+    edge = f" At the frame edge, only a blurred shoulder or silhouette: {edge}." if edge else ""
+    seen = f" In frame: {who}.{edge} Nobody else." if who else " No character in frame."
     where = f" {camera}" if camera else ""
     return f"FRAMING (this shot's camera; it wins over how the background picture is framed): {head}{on}.{seen}{where}"
 
@@ -184,12 +191,17 @@ def _entity(asset_id: str) -> str:
     return asset_id.split(":", 1)[-1]
 
 
-def validate(spec: dict[str, Any] | None, asset_ids: list[str], asset_sources: dict[str, Any]) -> dict[str, Any]:
+def validate(spec: dict[str, Any] | None, asset_ids: list[str], asset_sources: dict[str, Any],
+             items: dict[str, str] | None = None) -> dict[str, Any]:
     """Reconcile the storyboard's references with the spec.
 
     Returns ``{assetIds, missing, added, dropped}``: ``missing`` are visible characters with no drawn
     sheet (the draw is blocked); ``added`` sheets of visible characters the storyboard did not name
     (listeners); ``dropped`` characters and items that are not on screen.
+
+    ``items`` (CD-106 F-7, ``rc3_handoff_carry_enabled``; ``rc3_handoff_carry.item_links``): ``{prop id: item asset
+    id}``; a prop a visible person holds (``props`` with ``heldBy``) brings its item's drawn sheet, added after the
+    others (``added``). None, as before.
     """
     if not spec:
         return {"assetIds": list(asset_ids), "missing": [], "added": [], "dropped": []}
@@ -220,4 +232,9 @@ def validate(spec: dict[str, Any] | None, asset_ids: list[str], asset_sources: d
                 added.append(asset_id)
         else:
             missing.append(entity)
+    for prop in spec.get("props") or []:
+        asset_id = (items or {}).get(prop.get("entityId"))
+        if asset_id and prop.get("heldBy") and drawn(asset_id) and asset_id not in kept:
+            kept.append(asset_id)  # CD-106 F-7: a held Step 3 item's sheet
+            added.append(asset_id)
     return {"assetIds": kept, "missing": missing, "added": added, "dropped": dropped}

@@ -184,11 +184,17 @@ async def process_rc3_frame(job_id: str) -> dict:
                 await _identity_records(runs, project_id))
         shot_spec: dict[str, Any] | None = None
         spec_check: dict[str, Any] | None = None
+        # CD-106 F-7: a held Step 3 item's sheet (rc3_handoff_carry_enabled, with the scene graph); off, none.
+        linked: set[str] = set()
         if settings.rc3_shot_spec_enabled:
             # Audit P1.2: one spec from staging decides who is in frame; the storyboard's references
             # are reconciled with it before anything is paid for.
             shot_spec = rc3_shot_spec.build(direction_doc, shot_id, face_hidden)
-            spec_check = rc3_shot_spec.validate(shot_spec, list(frame.get("asset_ids") or []), sources)
+            links = (rc3_handoff_carry.item_links(shot_spec, sources)
+                     if settings.rc3_handoff_carry_enabled and settings.rc3_scene_graph_enabled else {})
+            linked = {asset_id.split(":", 1)[1] for asset_id in links.values()}
+            spec_check = rc3_shot_spec.validate(shot_spec, list(frame.get("asset_ids") or []), sources,
+                                                **({"items": links} if links else {}))
             if spec_check["missing"]:
                 names = {c["entityId"]: c["name"] for c in (shot_spec or {}).get("visibleCast") or []}
                 who = ", ".join(names.get(e, e) for e in spec_check["missing"])
@@ -268,7 +274,8 @@ async def process_rc3_frame(job_id: str) -> dict:
         provider_max = _provider_max()
         anchors = 1 if style_image else 0
         budget = rc3_reference_budget.budget_for(provider_max, anchors)
-        budget_plan = rc3_reference_budget.fit(rc3_reference_budget.classify(references, shot_spec), budget)
+        budget_plan = rc3_reference_budget.fit(rc3_reference_budget.classify(
+            references, shot_spec, **({"linked": linked} if linked else {})), budget)
         budget_omitted: list[dict[str, Any]] = []
         if integrity:
             if budget_plan["exceeded"]:
@@ -277,7 +284,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                                   f"{len(budget_plan['keep'])} reference images ({needed}) and the model takes {budget}")
             references = [e["ref"] for e in budget_plan["keep"]]
             budget_omitted = budget_plan["omitted"]
-        kept_entries = budget_plan["keep"] if integrity else rc3_reference_budget.classify(references, shot_spec)
+        kept_entries = budget_plan["keep"] if integrity else rc3_reference_budget.classify(
+            references, shot_spec, **({"linked": linked} if linked else {}))
         card_refs = request_parts.get("sceneTextRefs") or []
         if card_refs and len(references) + anchors + len(card_refs) > provider_max:
             # Merge 2026-11-24: RC4's parts (abilities, crops, style anchor) can fill the room
@@ -451,7 +459,8 @@ async def process_rc3_frame(job_id: str) -> dict:
         # and the scene graph on; a stamped scene only). A pure read before anything is paid; it fails closed with the
         # stamped readers off, as STAGING does.
         handoff = settings.rc3_handoff_carry_enabled and settings.rc3_scene_graph_enabled
-        carry = (rc3_handoff_carry.facts_for_shot(direction_doc, shot_id, first_frame=settings.rc3_keyframe_fixes_enabled)
+        carry = (rc3_handoff_carry.facts_for_shot(direction_doc, shot_id, first_frame=settings.rc3_keyframe_fixes_enabled,
+                                                  shot_facts=True)  # CD-106 F-4b: a close-up's partners too
                  if handoff else None)
         # Batch 3: the shot's STAGING block goes to the image model only; `prompt` stays the
         # storyboard text, so frame currency (D4) is unchanged.
@@ -459,7 +468,9 @@ async def process_rc3_frame(job_id: str) -> dict:
             rc3_scene_graph.staging_for_shot(
             direction_doc, shot_id, {}, continuity=settings.rc3_continuity_fixes_enabled,
             sheet_look=settings.rc3_sheet_look_enabled, first_frame=settings.rc3_keyframe_fixes_enabled,
-            split_place=settings.rc3_zone_views_enabled, **({"handoff": True} if handoff else {}),
+            split_place=settings.rc3_zone_views_enabled,
+            # CD-105 F-2/F-3/F-5b, and CD-106 F-4b: a close-up's partner stays at the frame edge.
+            **({"handoff": True, "partners": True} if handoff else {}),
         )
             if settings.rc3_scene_graph_enabled
             else None
@@ -559,7 +570,9 @@ async def process_rc3_frame(job_id: str) -> dict:
         framing = rc3_shot_spec.framing_line(
             shot_spec, named=settings.rc3_room_rules_enabled,
             # CD-105 F-4a: which side of the door the camera stands on, when the foreground says.
-            **({"camera": carry["camera"]["line"]} if carry and carry["camera"] else {}))
+            **({"camera": carry["camera"]["line"]} if carry and carry["camera"] else {}),
+            # CD-106 F-4b: a close-up's partner at the frame edge.
+            **({"partners": carry["partners"]} if carry and carry["partners"] else {}))
         if framing:
             # Audit P1.2 (VIS-15/18): the shot's own camera leads; the background is the set, not the frame.
             sent_prompt = f"{framing}\n\n{sent_prompt}"

@@ -35,7 +35,6 @@ from tests.test_cd106_shot_facts_off_baseline import (
     video_job,
 )
 
-BUILT = pytest.mark.xfail(strict=True, reason="CD-106 is not built yet")
 SWITCH = "rc3_handoff_carry_enabled"
 EDGE = "only a blurred shoulder or silhouette, no face"
 EDGE_LINE = f"At the frame edge: Mina at screen left, in the foreground, {IN_ENTRY}: {EDGE}."
@@ -133,7 +132,6 @@ FACTS = {
 }
 
 
-@BUILT
 @pytest.mark.parametrize("shot_id", sorted(FACTS))
 def test_each_shot_s_facts_say_who_is_where_the_doors_what_is_held_and_what_happens_after_the_start(
         registered, shot_id):
@@ -142,7 +140,6 @@ def test_each_shot_s_facts_say_who_is_where_the_doors_what_is_held_and_what_happ
     assert carry.shot_facts(scene_doc(), [shot_id]) == [FACTS[shot_id]]
 
 
-@BUILT
 def test_the_facts_follow_the_direction_s_order_and_skip_a_shot_no_stamped_graph_holds(registered):
     from app.core import rc3_handoff_carry as carry
 
@@ -155,7 +152,6 @@ def test_the_facts_follow_the_direction_s_order_and_skip_a_shot_no_stamped_graph
     assert carry.shot_facts(None, shots) == []
 
 
-@BUILT
 def test_the_facts_never_print_an_id_in_a_sentence(registered):
     import re
 
@@ -170,7 +166,6 @@ def test_the_facts_never_print_an_id_in_a_sentence(registered):
         assert not any(re.search(r"\b[A-Za-z]+_[A-Za-z0-9_]+\b", s) for s in sentences), facts["shot_id"]
 
 
-@BUILT
 def test_the_facts_fail_closed_with_the_readers_off(monkeypatch):
     from app.core import rc3_handoff_carry as carry
 
@@ -179,7 +174,6 @@ def test_the_facts_fail_closed_with_the_readers_off(monkeypatch):
         carry.shot_facts(scene_doc(), ["S03_SH04"])
 
 
-@BUILT
 def test_the_cast_follows_the_keyframe_s_first_frame_rule(registered):
     from app.core import rc3_handoff_carry as carry
 
@@ -196,7 +190,6 @@ STORYBOARD_TEMPLATES = {(): "rc3_storyboard_facts", ("room",): "rc3_storyboard_r
                         ("step3",): "rc3_storyboard_step3_facts", ("room", "step3"): "rc3_storyboard_room_step3_facts"}
 
 
-@BUILT
 @pytest.mark.asyncio
 @pytest.mark.parametrize("parts", sorted(STORYBOARD_TEMPLATES))
 async def test_05_gets_the_shot_facts_and_its_facts_template_with_the_switch_on(monkeypatch, registered, parts):
@@ -237,7 +230,6 @@ async def test_05_with_the_switch_on_but_no_current_graph_is_sent_as_before(monk
     assert graph_off.sent[0]["template"]["id"] == "rc3_storyboard" and "shot_facts" not in graph_off.sent[0]["payload"]
 
 
-@BUILT
 def test_the_payload_builders_add_the_facts_only_when_given(registered):
     from app.core import rc3_storyboard, rc3_video
     from tests import test_rc3_video_request_handler as vt
@@ -266,7 +258,6 @@ VIDEO_TEMPLATES = {(False, False): "rc3_video_request_facts", (True, False): "rc
                    (True, True): "rc3_video_request_neighbours_room_facts"}
 
 
-@BUILT
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case", sorted(VIDEO_TEMPLATES))
 async def test_06_gets_the_plan_s_shot_facts_and_its_facts_template_with_the_switch_on(monkeypatch, registered, case):
@@ -304,7 +295,6 @@ async def test_06_with_the_switch_on_and_no_facts_is_sent_as_before(monkeypatch,
 # --- the templates and the lock ------------------------------------------------------------------------------------------
 
 
-@BUILT
 def test_eight_facts_variants_each_with_its_own_id_version_and_lock_entry():
     import json
     from pathlib import Path
@@ -342,7 +332,6 @@ def test_eight_facts_variants_each_with_its_own_id_version_and_lock_entry():
     assert rc3_shot_facts.video_request(ACTIVE_RC3_VIDEO_REQUEST_PROMPT).id == "rc3_video_request_facts"
 
 
-@BUILT
 def test_the_blocks_name_every_part_of_the_facts_and_the_rule():
     from app.prompts import rc3_shot_facts
 
@@ -363,7 +352,6 @@ def _spec(holder="C_MINA", description=PHONE, prop_id="prop_phone", carry="hand"
     return {"visibleCast": [{"entityId": holder}], "props": held, "knownCharacters": known, "knownProps": [prop_id]}
 
 
-@BUILT
 @pytest.mark.parametrize("description,prop_id,holder,linked", [
     (PHONE, "prop_phone", "C_MINA", True),
     ("modern smartphone with screen lit up displaying an alarm", "prop_phone", "C_MINA", True),  # the demo's words
@@ -384,7 +372,6 @@ def test_a_held_prop_is_linked_to_the_item_whose_words_it_carries(description, p
     assert links == ({prop_id: ITEM} if linked else {})
 
 
-@BUILT
 def test_a_link_needs_a_drawn_sheet_one_item_per_prop_one_prop_per_item_and_a_key_word():
     from app.core import rc3_handoff_carry as carry
 
@@ -403,7 +390,6 @@ def test_a_link_needs_a_drawn_sheet_one_item_per_prop_one_prop_per_item_and_a_ke
     assert carry.item_links(None, SOURCES) == {}
 
 
-@BUILT
 def test_validate_adds_a_linked_item_s_sheet_after_the_storyboard_s_references():
     from app.core import rc3_shot_spec
 
@@ -421,7 +407,6 @@ def test_validate_adds_a_linked_item_s_sheet_after_the_storyboard_s_references()
     assert elsewhere["added"] == []
 
 
-@BUILT
 def test_the_budget_counts_a_linked_item_as_an_item_in_frame():
     from app.core import rc3_reference_budget as budget
 
@@ -433,7 +418,7 @@ def test_the_budget_counts_a_linked_item_as_an_item_in_frame():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("shot_id,sent", [pytest.param("S03_SH08", True, marks=BUILT), ("S03_SH06", False),
+@pytest.mark.parametrize("shot_id,sent", [("S03_SH08", True), ("S03_SH06", False),
                                           ("S03_SH07", False)])
 async def test_the_keyframe_of_a_shot_where_mina_holds_her_phone_gets_its_sheet(monkeypatch, registered, shot_id, sent):
     from app.workers.handlers import rc3_frame_generation as handler
@@ -458,7 +443,6 @@ def _keyframe(doc: dict, shot_id: str, **kw) -> str:
                                handoff=True, **kw)
 
 
-@BUILT
 def test_a_close_up_keeps_its_over_the_shoulder_partner_at_the_frame_edge(registered):
     doc = scene_doc()
     before = _keyframe(doc, "S03_SH02").split("\n")
@@ -471,7 +455,6 @@ def test_a_close_up_keeps_its_over_the_shoulder_partner_at_the_frame_edge(regist
     assert "Not in frame: Jun" not in sh05
 
 
-@BUILT
 @pytest.mark.parametrize("shot_id", ["S03_SH01", "S03_SH03", "S03_SH04", "S03_SH06", "S03_SH07", "S03_SH08",
                                      "S02_SH01", "S02_SH02"])
 def test_a_shot_that_is_no_close_up_on_someone_with_a_partner_is_unchanged(registered, shot_id):
@@ -480,7 +463,6 @@ def test_a_shot_that_is_no_close_up_on_someone_with_a_partner_is_unchanged(regis
     assert sg.staging_for_shot(doc, shot_id, {}, partners=True) == sg.staging_for_shot(doc, shot_id, {})
 
 
-@BUILT
 def test_no_partner_across_a_door_that_is_not_open_or_moves_in_the_shot_or_without_a_zone(registered):
     doc = scene_doc()
     _shot(doc, "S03_SH02")["events"] = [{"verb": "close", "actor": "C_MINA", "target": "door_front", "to": "ajar",
@@ -488,7 +470,6 @@ def test_no_partner_across_a_door_that_is_not_open_or_moves_in_the_shot_or_witho
     assert "At the frame edge" not in _keyframe(doc, "S03_SH02", partners=True)
 
 
-@BUILT
 @pytest.mark.parametrize("with_room", [False, True])
 def test_qa_q2_sh011_the_close_up_through_the_door_crack_stays_one_person(registered, with_room):
     """The stored QA Q2 staging (``rc4_e1/stored_stagings.json``, ``stored_a``), stamped with and without the Bible
@@ -510,7 +491,6 @@ def test_qa_q2_sh011_the_close_up_through_the_door_crack_stays_one_person(regist
     assert facts["shotFacts"]["start_frame"]["at_frame_edge"] == []
 
 
-@BUILT
 def test_framing_names_the_partner_at_the_frame_edge(registered):
     from app.core import rc3_handoff_carry as carry
     from app.core import rc3_shot_spec
@@ -527,7 +507,6 @@ def test_framing_names_the_partner_at_the_frame_edge(registered):
     assert rc3_shot_spec.framing_line(spec, named=True, camera=CAMERA_IN, partners=partners) == f"{line} {CAMERA_IN}"
 
 
-@BUILT
 @pytest.mark.parametrize("structured", [False, True])
 def test_the_check_counts_the_partner_and_asks_for_a_shoulder_not_for_nobody(registered, structured):
     from app.core import rc3_handoff_carry as carry
@@ -556,7 +535,6 @@ def test_the_check_counts_the_partner_and_asks_for_a_shoulder_not_for_nobody(reg
     assert carry.checklist(items, carry.facts_for_shot(doc, "S03_SH02"))[0]["count"] == 1
 
 
-@BUILT
 @pytest.mark.asyncio
 async def test_the_keyframe_of_a_close_up_draws_and_checks_its_partner_with_the_switch_on(monkeypatch, registered):
     from app.workers.handlers import rc3_frame_generation as handler
@@ -584,3 +562,4 @@ async def test_with_the_switch_off_the_05_request_has_no_facts(monkeypatch, regi
     state = storyboard_job(monkeypatch, ())
     await handler.process_rc3_storyboard("sb-1")
     assert "shot_facts" not in state.sent[0]["payload"] and state.sent[0]["template"]["id"] == "rc3_storyboard"
+
