@@ -140,19 +140,19 @@ def beyond_zones(zones: dict[str, Any], openings: dict[str, Any], roomless: bool
     return out
 
 
-def unsure_zones(zones: dict[str, Any], openings: dict[str, Any], roomless: bool) -> dict[str, dict[str, Any]]:
+def unsure_zones(zones: dict[str, Any], openings: dict[str, Any], roomless: bool) -> set[str]:
     """Review R-1: the zones of a roomless place that may be beyond it but are not placed there (``hints_outside``, not
     ``places_outside``), on one side of an opening whose other side hints at nothing: today's behaviour is kept for
-    them, and the far-side warning (F-5a) is raised when a shot shows or looks into one. ``beyond_zones``' shape."""
+    them, and the far-side warning (F-5a) is raised when a shot shows or looks into one."""
     if not roomless:
-        return {}
-    out: dict[str, dict[str, Any]] = {}
+        return set()
+    out: set[str] = set()
     for _opening_id, a, b in relevant_openings(zones, openings):
         for zone, other in ((a, b), (b, a)):
             text, across = described(zones, zone), described(zones, other)
             if (hints_outside(text) and not places_outside(text)
                     and not hints_outside(across) and not places_outside(across)):
-                out.setdefault(zone, {"zone_id": zone, "description": text, "outside": True})
+                out.add(zone)
     return out
 
 

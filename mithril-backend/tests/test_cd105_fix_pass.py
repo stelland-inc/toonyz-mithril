@@ -91,7 +91,7 @@ def test_r1_a_zone_placed_outside_the_door_or_the_dwelling_is_beyond(text):
 
     zones = _zones(a="the entryway inside the flat", b=text)
     assert set(carry.beyond_zones(zones, DOORS, roomless=True)) == {"b"}
-    assert carry.unsure_zones(zones, DOORS, roomless=True) == {}
+    assert carry.unsure_zones(zones, DOORS, roomless=True) == set()
 
 
 @pytest.mark.parametrize("text,unsure", NOT_BEYOND)
@@ -107,9 +107,9 @@ def test_r1_two_outside_sides_or_a_room_give_nothing():
     from app.core import rc3_handoff_carry as carry
 
     both = _zones(a="apartment corridor", b="corridor outside the front door")
-    assert carry.beyond_zones(both, DOORS, roomless=True) == {} and carry.unsure_zones(both, DOORS, True) == {}
+    assert carry.beyond_zones(both, DOORS, roomless=True) == {} and carry.unsure_zones(both, DOORS, True) == set()
     one = _zones(a="the entryway", b="apartment corridor")
-    assert carry.beyond_zones(one, DOORS, roomless=False) == {} and carry.unsure_zones(one, DOORS, False) == {}
+    assert carry.beyond_zones(one, DOORS, roomless=False) == {} and carry.unsure_zones(one, DOORS, False) == set()
 
 
 def test_r1_the_reviewer_s_living_room_keeps_its_interior(registered):
@@ -377,3 +377,25 @@ def test_gap_no_camera_side_is_invented_without_a_foreground(registered, shot_id
     from app.core import rc3_handoff_carry as carry
 
     assert carry.facts_for_shot(_direction(), shot_id)["camera"] is None
+
+
+@pytest.mark.parametrize("phrase", ["bathroom door", "bedroom door", "kitchen door", "closet door", "toilet door",
+                                    "study door", "nursery door", "laundry door", "utility room door", "storage door",
+                                    "wardrobe door", "cupboard door", "living room door", "dining room door",
+                                    "guest room door", "inner door", "shower door", "dressing room door"])
+def test_r1_outside_an_inner_room_s_door_is_only_a_hint(phrase):
+    """Mutation remediation (carry on 312ed85f4): every inner-room word keeps "outside the {room} door" off the rule."""
+    from app.core import rc3_handoff_carry as carry
+
+    zones = _zones(a=f"the hall outside the {phrase}", b="small kitchen")
+    assert carry.beyond_zones(zones, DOORS, roomless=True) == {}
+    assert carry.unsure_zones(zones, DOORS, roomless=True) == {"a"}
+    assert carry.places_outside("the hall outside the front door") is True
+
+
+def test_r1_a_place_with_a_room_has_no_unsure_zone():
+    from app.core import rc3_handoff_carry as carry
+
+    zones = _zones(a="the entryway", b="corridor by the door")
+    assert carry.unsure_zones(zones, DOORS, roomless=True) == {"b"}
+    assert carry.unsure_zones(zones, DOORS, roomless=False) == set()

@@ -3470,7 +3470,7 @@ def handoff_facts_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_f
     zones, openings = sg._zones(scene), sg._openings(scene)
     roomless = _roomless(geo)
     beyond = _carry.beyond_zones(zones, openings, roomless)
-    far_zones = {**_carry.unsure_zones(zones, openings, roomless), **beyond}
+    far_zones = _carry.unsure_zones(zones, openings, roomless) | set(beyond)
     door_of = lambda opening_id: _door_name(opening_id, openings, geo)  # noqa: E731
     in_frame, shown_zones, zone_id = sg._on_screen(state, shot, zones, first_frame)
     shown = set(shown_zones) or ({zone_id} if zone_id else set())
@@ -3506,7 +3506,7 @@ def handoff_facts_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_f
                               "other": _carry_the(_carry.described(zones, found["other"]))})
     return {"roomless": roomless, "beyond": sorted(beyond), "shown": sorted(z for z in shown if isinstance(z, str)),
             "camera": camera, "set": outside_set, "farSide": far_side,
-            "farShownOnly": bool(shown) and shown <= set(far_zones), "sides": sides}
+            "farShownOnly": bool(shown) and shown <= far_zones, "sides": sides}
 
 
 # --- the episode boundary (SA-P4 P4-F.c-1; owner decisions QFC-1 to QFC-16) -------------------------------------------
