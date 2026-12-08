@@ -783,7 +783,7 @@ async def test_the_keyframe_counts_the_linked_item_as_an_item_in_its_reference_r
 
 @pytest.mark.parametrize("description,key,carried", [
     ("two boxes", "box", True), ("a box", "box", True), ("boxes", "boxe", True), ("an inbox", "box", False), ("a toolbox", "box", True),
-    (None, "xx", False), ("", "xx", False), ("a phone", "phone", True), ("a lit screen", "phone", False),
+    (None, "xx", False), ("", "xx", False), (None, "x", False), ("a phone", "phone", True), ("a lit screen", "phone", False),
 ])
 def test_a_description_carries_a_key_word_as_a_word_its_plural_or_a_long_compound_s_tail(description, key, carried):
     from app.core import rc3_handoff_carry as carry
