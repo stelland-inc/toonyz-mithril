@@ -62,6 +62,14 @@ _WORDS = re.compile(r"[a-z0-9]+")
 # Fix pass R-3: the only compounds that carry a key word, each a whole word (the whole-word rule alone would miss the
 # demo's "smartphone"; an open-ended tail rule linked "microphone", "whiskey", "newsletter", "flowering").
 COMPOUNDS: dict[str, tuple[str, ...]] = {"phone": ("smartphone", "cellphone", "handphone")}
+# N-4: the words that may follow a key word that names the thing itself ("a phone with its screen lit", "a phone in her
+# hand"); any other word after it makes the key word a modifier ("a phone case", "a phone charger"): no link.
+_AFTER_A_NOUN = frozenset({
+    "with", "in", "on", "of", "from", "that", "which", "and", "or", "at", "to", "for", "by", "near", "under", "over",
+    "beside", "against", "while", "as", "is", "was", "the", "a", "an", "its", "his", "her", "their"})
+_TOKENS = re.compile(r"[a-z0-9']+|[,.;:()!?]")
+# N-2: a door word as a whole word ("outdoor" and "indoor" are none), as the door test reads it.
+_DOOR_WORD = re.compile(r"\bdoors?\b|문(?![가-힣])|현관", re.IGNORECASE)
 
 
 def says_outside(text: Any) -> bool:
@@ -185,9 +193,8 @@ def shot_facts(direction_doc: dict[str, Any] | None, shot_ids: list[Any], keyfra
 
 
 def _door_like(name: Any) -> bool:
-    from app.core.rc3_bible_drafts import is_door
-
-    return is_door("structural", name)
+    """N-2: the name holds a door word as a whole word ("front door", "현관"; never "outdoor bench")."""
+    return _DOOR_WORD.search(str(name or "")) is not None
 
 
 def _set_door(direction_doc: dict[str, Any] | None, shot_id: Any, room_sets: dict[str, Any] | None) -> str | None:
@@ -212,6 +219,11 @@ def _short_doors(facts: dict[str, Any], set_name: str | None) -> dict[str, Any]:
     end = facts.get("doors_at_end_of_shot")
     names = {d["door"] for d in [*start["doors"], *(end or [])]}
     full = next(iter(names)) if len(names) == 1 else None
+    # N-2: the room set's name only for the same opening: its words other than the door word are all in staging's name
+    # ("front door" for "… wooden front door of …", never for "glass sliding door to the balcony").
+    if set_name and full:
+        own = {w for w in _WORDS.findall(_DOOR_WORD.sub(" ", set_name.lower()))}
+        set_name = set_name if own <= set(_WORDS.findall(full.lower())) else None
     # A one-word name ("door", the Bible's) is already short: nothing to shorten.
     short = (set_name or ("door" if _door_like(full) else None)) if full and " " in full.strip() else None
     if short:
@@ -243,9 +255,16 @@ def _id_words(entity: Any) -> list[str]:
 
 def _carries(description: Any, key: str) -> bool:
     """F-7, fix pass R-3: ``key`` is a whole word of the description, or its plural, or one of its known compounds
-    (``COMPOUNDS``) or theirs; never part of a longer word ("microphone", "whiskey", "newsletter")."""
+    (``COMPOUNDS``) or theirs; never part of a longer word ("microphone", "whiskey", "newsletter"). N-4: and it names
+    the thing itself: what follows it is nothing, a punctuation mark or a word of ``_AFTER_A_NOUN``, never another noun
+    ("a phone case", "a phone charger cable": no link; in doubt, no link)."""
     forms = {f for word in (key, *COMPOUNDS.get(key, ())) for f in (word, f"{word}s", f"{word}es")}
-    return any(word in forms for word in _WORDS.findall(str(description or "").lower()))
+    tokens = _TOKENS.findall(str(description or "").lower())
+    for n, token in enumerate(tokens):
+        after = tokens[n + 1] if n + 1 < len(tokens) else None
+        if token in forms and (after is None or not after[0].isalnum() or after in _AFTER_A_NOUN):
+            return True
+    return False
 
 
 def _family(character: Any) -> list[str]:
@@ -300,7 +319,8 @@ def _with_partners(items: list[dict[str, Any]], partners: list[dict[str, Any]]) 
     absent = {f"Is {p['name']} visible?": p for p in partners}
     kinds = []
     for p in partners:
-        kind = "a small blurred figure in the background" if p.get("depth") == "back" else \
+        # N-3: a background partner by name, so a genuine stray figure in the background is still counted
+        kind = f"{p['name']}, small and blurred in the background" if p.get("depth") == "back" else \
             "a blurred shoulder at the frame edge"
         if kind not in kinds:
             kinds.append(kind)

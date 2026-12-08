@@ -3304,8 +3304,8 @@ def _carry_shot_facts(graph: dict[str, Any], index: int, shot: dict[str, Any], s
     view = set(shown_zones) or ({zone_id} if zone_id else set())
     lying = []
     for prop_id, p in state["props"].items():
-        if p.get("holder") or p.get("contained_in") or p.get("zone") not in view:
-            continue
+        if p.get("holder") or p.get("contained_in") or not p.get("zone") or p["zone"] not in view:
+            continue  # N-6: STAGING's rule; a prop with no zone is never "in the place"
         text = _item_text(p, prop_id, True, True)
         if text:
             lying.append({"item": text, "where": _carry_where(p["zone"], zones, {}, door_of, beyond, outside, set())})
@@ -3644,8 +3644,9 @@ def handoff_facts_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_f
         try:
             out["partners"] = (_carry_partner_entries(state, shot, zones, openings, geo, beyond, outside, in_frame)
                                if first_frame else [])
-        except Exception:  # noqa: BLE001 - R-11: a partner read never fails the keyframe; it draws without one
+        except Exception as exc:  # noqa: BLE001 - R-11: a partner read never fails the keyframe; it draws without one
             out["partners"] = []
+            out["partnersError"] = f"{type(exc).__name__}: {exc}"[:300]  # N-5: the keyframe logs and records it
     return out
 
 

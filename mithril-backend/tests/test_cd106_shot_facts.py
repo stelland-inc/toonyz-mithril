@@ -344,7 +344,7 @@ def test_eight_facts_variants_each_with_its_own_id_version_and_lock_entry():
         for base in group:
             variant = table[base.id]
             assert variant.id == f"{base.id}_facts"
-            assert variant.version == f"{base.version}.facts-v2"
+            assert variant.version == f"{base.version}.facts-v3"
             assert variant.render() == base.render() + "\n\n" + block
             assert variant.id in registered_ids
             assert lock[variant.id] == {"hash": variant.content_hash, "version": variant.version}
@@ -718,8 +718,8 @@ def test_the_partner_s_check_question_by_depth_without_a_side_and_a_count_it_can
     counted = [{**items[0], "question": "Count. Are there exactly 1 person?", "count": 1, "names": ["Cy"]}]
     out = carry.checklist(counted, {"partners": [{"name": "Ann"}, {"name": "Bo", "depth": "back"}]})
     assert (out[0]["question"], out[0]["count"], out[0]["names"]) == (
-        "Count. Do not count a blurred shoulder at the frame edge or a small blurred figure in the background. Are "
-        "there exactly 1 person?", 1, ["Cy"])
+        "Count. Do not count a blurred shoulder at the frame edge or Bo, small and blurred in the background. Are "
+        "there exactly 1 person?", 1, ["Cy"])  # N-3: a background partner by name
 
 
 def test_a_person_s_facts_with_no_described_zone_a_room_s_outside_space_and_a_walk(registered):
@@ -941,7 +941,7 @@ def test_each_facts_variant_has_its_own_id_and_version_and_the_base_text_first()
                                (rc3_shot_facts.VIDEO_FACTS_PROMPTS, ACTIVE_RC3_VIDEO_REQUEST_ROOM_PROMPT,
                                 rc3_shot_facts.RC3_VIDEO_FACTS_RULES)):
         variant = table[base.id]
-        assert (variant.id, variant.version, variant.model) == (f"{base.id}_facts", f"{base.version}.facts-v2",
+        assert (variant.id, variant.version, variant.model) == (f"{base.id}_facts", f"{base.version}.facts-v3",
                                                                 base.model)
         assert variant.render() == base.render() + "\n\n" + block
 
@@ -1121,7 +1121,7 @@ def test_r4_r5_the_blocks_scope_only_to_state_changes_and_put_shot_facts_first()
 
     assert "neighbour_states" in rc3_shot_facts.RC3_VIDEO_FACTS_RULES  # 05 is never sent neighbour_states
     for block in (rc3_shot_facts.RC3_STORYBOARD_FACTS_RULES, rc3_shot_facts.RC3_VIDEO_FACTS_RULES):
-        assert "status=review를 내지 않는다" in block and "direction" in block and "room_sets" in block
+        assert "status는 바꾸지 않는다" in block and "direction" in block and "room_sets" in block  # N-1
         assert "looks_like" in block and "새 문" in block
         assert "doors_at_end_of_shot이 없으면" in block
     video = rc3_shot_facts.RC3_VIDEO_FACTS_RULES
@@ -1362,10 +1362,8 @@ def test_the_keyframe_s_partner_read_needs_the_first_frame_rule(registered):
 
 # --- N fixes (the fix pass's spot-check, 03-review.md) -------------------------------------------------------------------
 
-NFIX = pytest.mark.xfail(strict=True, reason="CD-106 N fixes not built yet")
 
 
-@NFIX
 def test_n1_a_facts_versus_direction_difference_is_noted_in_issues_without_changing_the_status():
     from app.prompts import rc3_shot_facts
 
@@ -1374,7 +1372,6 @@ def test_n1_a_facts_versus_direction_difference_is_noted_in_issues_without_chang
         assert "status=review를 내지 않는다" not in block
 
 
-@NFIX
 def test_n2_the_door_block_forbids_only_a_door_the_room_set_does_not_list():
     from app.prompts import rc3_shot_facts
 
@@ -1384,7 +1381,7 @@ def test_n2_the_door_block_forbids_only_a_door_the_room_set_does_not_list():
 
 @pytest.mark.parametrize("element,full,short", [
     ("front door", "Light-brown wooden front door of Narin's studio apartment", "front door"),
-    pytest.param("front door", "glass sliding door to the balcony", "door", marks=NFIX),  # another opening
+    ("front door", "glass sliding door to the balcony", "door"),  # another opening
     ("door", "glass sliding door to the balcony", "door"),
     ("Front Door", "pale wooden front door of the flat", "Front Door"),
 ])
@@ -1401,7 +1398,7 @@ def test_n2_the_room_set_s_door_name_is_borrowed_only_for_the_same_opening(eleme
 
 @pytest.mark.parametrize("name,door", [
     ("front door", True), ("doors", True), ("현관", True), ("문", True),
-    pytest.param("outdoor bench", False, marks=NFIX), pytest.param("indoor plant", False, marks=NFIX),
+    ("outdoor bench", False), ("indoor plant", False),
     ("window", False),
 ])
 def test_n2_the_door_word_is_a_whole_word(name, door):
@@ -1410,7 +1407,6 @@ def test_n2_the_door_word_is_a_whole_word(name, door):
     assert carry._door_like(name) is door
 
 
-@NFIX
 def test_n2_an_outdoor_element_is_never_the_shot_s_door(registered):
     from app.core import rc3_handoff_carry as carry
 
@@ -1422,7 +1418,6 @@ def test_n2_an_outdoor_element_is_never_the_shot_s_door(registered):
     assert sh06["start_frame"]["doors"][0]["door"] == "front door"
 
 
-@NFIX
 def test_n3_a_background_partner_is_named_in_the_do_not_count_sentence():
     from app.core import rc3_handoff_carry as carry
 
@@ -1440,8 +1435,8 @@ def test_n3_a_background_partner_is_named_in_the_do_not_count_sentence():
 @pytest.mark.parametrize("description,linked", [
     ("a phone", True), (PHONE, True), ("modern smartphone with screen lit up displaying an alarm", True),
     ("two old phones", True), ("a phone, ringing", True), ("Mina's phone", True),
-    pytest.param("a pink phone case", False, marks=NFIX), pytest.param("a phone charger cable", False, marks=NFIX),
-    pytest.param("a phone screen", False, marks=NFIX), pytest.param("a smartphone stand", False, marks=NFIX),
+    ("a pink phone case", False), ("a phone charger cable", False),
+    ("a phone screen", False), ("a smartphone stand", False),
 ])
 def test_n4_a_key_word_used_as_a_modifier_does_not_link(description, linked):
     from app.core import rc3_handoff_carry as carry
@@ -1449,7 +1444,6 @@ def test_n4_a_key_word_used_as_a_modifier_does_not_link(description, linked):
     assert carry.item_links(_spec(description=description), SOURCES) == ({"prop_phone": ITEM} if linked else {})
 
 
-@NFIX
 @pytest.mark.asyncio
 async def test_n5_a_failed_partner_read_is_logged_and_recorded_on_the_keyframe(monkeypatch, registered, caplog):
     import logging

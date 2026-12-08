@@ -189,6 +189,10 @@ async def process_rc3_frame(job_id: str) -> dict:
         carry = (rc3_handoff_carry.facts_for_shot(direction_doc, shot_id, first_frame=settings.rc3_keyframe_fixes_enabled,
                                                   partners=True)  # CD-106 F-4b: a close-up's partners too (R-11)
                  if handoff else None)
+        if carry and carry.get("partnersError"):
+            # N-5: a failed partner read draws the one-person close-up; never silently.
+            logger.warning(f"[RC3-FRAME] {job_id}: the close-up partner read failed, drawn without one: "
+                           f"{carry['partnersError']}")
         shot_spec: dict[str, Any] | None = None
         spec_check: dict[str, Any] | None = None
         # CD-106 F-7: a held Step 3 item's sheet (with the hand-off facts: a stamped graph's shot only, since a v1 spec
@@ -717,6 +721,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "error": None,
                 # R0.1/R0.2/R0.4 (D8, D11): the configuration this draw ran with, and what it actually used.
                 "runConfig": rc3_env_config.run_record(storyboard_doc.get("envConfig")),
+                # N-5 (CD-106, switch on only): a failed close-up partner read, recorded on the keyframe.
+                **({"partnersError": carry["partnersError"]} if carry and carry.get("partnersError") else {}),
                 "envTrace": _env_trace(
                     staging_record=rc3_scene_graph.staging_record(staging_status, staging), camera_shadow=camera_shadow,
                     direction_doc=direction_doc, references=references, trail=trail, place_choice=place_choice,
