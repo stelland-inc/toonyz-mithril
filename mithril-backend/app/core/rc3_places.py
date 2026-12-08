@@ -257,14 +257,16 @@ def outside_set_block(record: dict[str, Any] | None, wall: str | None) -> str | 
 _ROOM_ONLY_THROUGH_DOORWAY = "- Of the room itself, only what the open doorway shows may appear; draw no other part of it."
 
 
-def beyond_set_block(record: dict[str, Any] | None, door: str | None, camera: bool, doorway: bool = False) -> str:
+def beyond_set_block(record: dict[str, Any] | None, door: str | None, camera: bool, doorway: bool = False,
+                     ajar: bool = False) -> str:
     """CD-105 F-5b: the SET block for a shot beyond a roomless place (``rc3_handoff_carry.facts_for_shot``'s ``set``):
     the place's door and the rule that the room shows only through the open doorway. ``camera``: the camera stands
     beyond the place, so W-2's outside block (``outside_set_block``) for the record's door element that best matches
     ``door`` (staging's name for it) by words; otherwise the shot's zone is beyond the place and the camera's side is
     unknown, so a block that does not say where the camera is. ``doorway`` (review R-2): the camera stands inside at
     the door, looking out through it at people beyond it, so the door and its frame and only the doorway's edge of the
-    room. No door element, or two equally matching: the block without a door line."""
+    room; ``ajar`` (spot-check S-3): they stand beyond the door's narrow gap, as STAGING says. No door element, or two
+    equally matching: the block without a door line."""
     doors = [e for e in (record or {}).get("elements") or []
              if "door" in str(e.get("element") or "").lower()]
     words = _words(door)
@@ -277,8 +279,9 @@ def beyond_set_block(record: dict[str, Any] | None, door: str | None, camera: bo
         if element:
             look = f"{element['element']} ({element['identity']})" if element.get("identity") else str(element["element"])
             lines.append(f"- The door and its frame: {look}.")
-        return "\n".join([*lines, "- The people in frame stand beyond the open door, outside this place; of the room, "
-                                   "only the edge of the doorway in front of the camera may appear."])
+        gap = "the narrow gap of the door" if ajar else "the open door"
+        return "\n".join([*lines, f"- The people in frame stand beyond {gap}, outside this place; of the room, only the "
+                                   "edge of the doorway in front of the camera may appear."])
     if camera:
         placed = outside_set_block({"elements": [element]}, element.get("wall")) if element else None
         return placed or "\n".join(["SET (the camera is outside this place, facing its door; keep how it looks):",
@@ -326,7 +329,7 @@ def _beyond(record: dict[str, Any] | None, beyond: dict[str, Any] | None) -> tup
         return None, None
     camera, doorway = bool(beyond.get("camera")), bool(beyond.get("doorway"))
     source = "roomless:doorway" if doorway else ("roomless:camera" if camera else "roomless:zone")
-    return (beyond_set_block(record, beyond.get("door"), camera, doorway=doorway),
+    return (beyond_set_block(record, beyond.get("door"), camera, doorway=doorway, ajar=bool(beyond.get("ajar"))),
             {"faced": None, "source": source, "outside": True})
 
 

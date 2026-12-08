@@ -3113,15 +3113,20 @@ def _carry_mid(text: str) -> str:
 
 
 def _carry_the(text: str) -> str:
-    """CD-105: "the {description}" mid-sentence (``_carry_mid``); a possessive name as it is ("Mina's front door")."""
+    """CD-105: "the {description}" mid-sentence (``_carry_mid``); a possessive name as it is ("Mina's front door"); a
+    description that opens with a place word as a phrase of its own, that word lowered ("outside Mina's front door, in
+    the building corridor"; spot-check S-2)."""
     mid = _carry_mid(text)
-    return mid if mid.split(" ", 1)[0].endswith("'s") else f"the {mid}"
+    head, _, rest = mid.partition(" ")
+    if head.lower() in _SIDE_WORDS:
+        return f"{head.lower()} {rest}".strip()
+    return mid if head.endswith("'s") else f"the {mid}"
 
 
 def _carry_at(text: str) -> str:
-    """CD-105: "in the {zone}", or the zone as it is when it starts with a place word ("outside the front door")."""
-    mid = _carry_mid(text)
-    return mid if mid.split(" ", 1)[0].lower() in _SIDE_WORDS else f"in {_carry_the(text)}"
+    """CD-105: "in the {zone}", or the zone as it reads when it opens with a place word ("outside the front door")."""
+    the = _carry_the(text)
+    return the if the.split(" ", 1)[0] in _SIDE_WORDS else f"in {the}"
 
 
 def _carry_side(zone: Any, zones: dict[str, Any], openings: dict[str, Any], door_ref: Any,
@@ -3484,7 +3489,8 @@ def handoff_facts_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_f
         opening_id = next(o for o, a, b in relevant if a in shown or b in shown)
         outside_set = {"camera": False, "door": door_of(opening_id)}
     elif camera and all_beyond and state["openings"].get(camera["opening"]) in _carry.OPEN_POSITIONS:
-        outside_set = {"camera": False, "doorway": True, "door": door_of(camera["opening"])}
+        outside_set = {"camera": False, "doorway": True, "door": door_of(camera["opening"]),
+                       **({"ajar": True} if state["openings"].get(camera["opening"]) == "ajar" else {})}  # S-3
     far_side: list[dict[str, Any]] = []
     for opening_id, a, b in relevant:
         door = door_of(opening_id)

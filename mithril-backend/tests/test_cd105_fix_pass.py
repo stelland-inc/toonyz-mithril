@@ -63,7 +63,6 @@ BEYOND = [
     "Corridor beyond the front door",
     "현관문 바깥 복도",
     "현관 밖",
-    "복도",
     "apartment corridor",
     "Building corridor by Mina's front door",
     "the street in front of the shop",
@@ -82,6 +81,7 @@ NOT_BEYOND = [  # (description, unsure: the far-side warning is still raised)
     ("the landing outside the bedroom", True),
     ("the balcony outside the living room", True),
     ("corridor by the door", True),
+    ("복도", True),  # spot-check S-1: a bare corridor may be the flat's own (거실 옆 복도): a hint, never beyond
 ]
 
 
@@ -382,7 +382,9 @@ def test_gap_no_camera_side_is_invented_without_a_foreground(registered, shot_id
 @pytest.mark.parametrize("phrase", ["bathroom door", "bedroom door", "kitchen door", "closet door", "toilet door",
                                     "study door", "nursery door", "laundry door", "utility room door", "storage door",
                                     "wardrobe door", "cupboard door", "living room door", "dining room door",
-                                    "guest room door", "inner door", "shower door", "dressing room door"])
+                                    "guest room door", "inner door", "shower door", "dressing room door",
+                                    "pantry door", "attic door", "loft door", "cellar door", "basement door",
+                                    "sliding door", "kid's room door", "master suite door"])
 def test_r1_outside_an_inner_room_s_door_is_only_a_hint(phrase):
     """Mutation remediation (carry on 312ed85f4): every inner-room word keeps "outside the {room} door" off the rule."""
     from app.core import rc3_handoff_carry as carry
@@ -419,8 +421,8 @@ def test_r2_the_doorway_set_without_a_door_element_or_its_look():
     ("The hallway", "the hallway", "in the hallway"),
     ("Mina's front door", "Mina's front door", "in Mina's front door"),
     ("Seoul Station concourse", "the Seoul Station concourse", "in the Seoul Station concourse"),
-    ("outside the front door", "the outside the front door", "outside the front door"),
-    ("Inside the flat, by the door", "the inside the flat, by the door", "inside the flat, by the door"),
+    ("outside the front door", "outside the front door", "outside the front door"),  # spot-check S-2
+    ("Inside the flat, by the door", "inside the flat, by the door", "inside the flat, by the door"),
 ])
 def test_r6_descriptions_read_mid_sentence(text, the, at):
     """Mutation remediation (statev2 on 9fbac9933): the possessive and the place-word cases of the mid-sentence words."""
@@ -454,18 +456,17 @@ def test_r4_a_closed_door_with_a_possessive_name(registered):
 
 # --- the spot-check of 900381542 (03-review.md, "Spot-check of the fix pass"): S-1 to S-4, L3110 -----------------------
 
-SPOT = pytest.mark.xfail(strict=True, reason="CD-105 spot-check fixes not built yet")
 
 VIEWS = [  # a room that names what it looks at is never beyond the place (S-1)
-    pytest.param("a sunny living room facing the street", marks=SPOT),
-    pytest.param("kitchen with a view of the courtyard", marks=SPOT),
-    pytest.param("bedroom overlooking the alley", marks=SPOT),
-    pytest.param("the study, its window over the road", marks=SPOT),
-    pytest.param("복도 끝 방", marks=SPOT),
-    pytest.param("거실 옆 복도", marks=SPOT),
-    pytest.param("Living room of Mina's flat with a window overlooking the alley", marks=SPOT),
-    pytest.param("the area just beyond the door, inside the flat", marks=SPOT),
-    pytest.param("a living room looking out onto the street", marks=SPOT),
+    "a sunny living room facing the street",
+    "kitchen with a view of the courtyard",
+    "bedroom overlooking the alley",
+    "the study, its window over the road",
+    "복도 끝 방",
+    "거실 옆 복도",
+    "Living room of Mina's flat with a window overlooking the alley",
+    "the area just beyond the door, inside the flat",
+    "a living room looking out onto the street",
     "창밖으로 골목이 내다보이는 방",  # holds today; a guard
 ]
 
@@ -480,7 +481,7 @@ def test_s1_a_room_with_a_view_is_never_beyond(text):
 
 
 @pytest.mark.parametrize("text,unsure", [
-    pytest.param("복도 끝 방", True, marks=SPOT), pytest.param("거실 옆 복도", True, marks=SPOT), ("the area just beyond the door, inside the flat", False),
+    ("복도 끝 방", True), ("거실 옆 복도", True), ("the area just beyond the door, inside the flat", False),
     ("a sunny living room facing the street", False), ("kitchen with a view of the courtyard", False),
 ])
 def test_s1_a_corridor_of_the_flat_is_a_hint_at_most_and_an_inside_phrase_wins(text, unsure):
@@ -494,8 +495,8 @@ def test_s1_a_corridor_of_the_flat_is_a_hint_at_most_and_an_inside_phrase_wins(t
     "the street in front of the shop", "dark alley behind the bar", "the courtyard of the building",
     "Apartment corridor outside Narin's front door", "Building corridor by Mina's front door",
     "exterior apartment building corridor just outside the front door",
-    pytest.param("hotel corridor outside room 1208", marks=SPOT),
-    "문 밖에 있는 복도", pytest.param("현관 밖에 선 자리", marks=SPOT), "현관문 바깥 복도", "아파트 복도",
+    "hotel corridor outside room 1208",
+    "문 밖에 있는 복도", "현관 밖에 선 자리", "현관문 바깥 복도", "아파트 복도",
 ])
 def test_s1_the_place_noun_counts_as_the_zone_s_own_head(text):
     from app.core import rc3_handoff_carry as carry
@@ -503,15 +504,14 @@ def test_s1_the_place_noun_counts_as_the_zone_s_own_head(text):
     assert carry.places_outside(text), text
 
 
-@pytest.mark.parametrize("text", ["불빛밖에 없는 어두운 구석", pytest.param("창문 밖이 보이는 거실", marks=SPOT),
-                                  pytest.param("방문 밖 작은 복도", marks=SPOT)])
+@pytest.mark.parametrize("text", ["불빛밖에 없는 어두운 구석", "창문 밖이 보이는 거실",
+                                  "방문 밖 작은 복도"])
 def test_s1_a_bare_or_window_or_inner_door_bakk_is_not_outside(text):
     from app.core import rc3_handoff_carry as carry
 
     assert not carry.places_outside(text), text
 
 
-@SPOT
 @pytest.mark.parametrize("shot_id", ["S03_SH01", "S03_SH05"])
 def test_s1_the_demo_living_room_with_an_alley_view_keeps_its_interior(registered, shot_id):
     """``review/probe_false_positive_v2.py``."""
@@ -527,7 +527,6 @@ def test_s1_the_demo_living_room_with_an_alley_view_keeps_its_interior(registere
     assert "in the living room of Mina's flat with a window overlooking the alley, across the front door from" in mina
 
 
-@SPOT
 @pytest.mark.parametrize("text,the,at", [
     ("outside the front door", "outside the front door", "outside the front door"),
     ("Outside Mina's front door, in the building corridor", "outside Mina's front door, in the building corridor",
@@ -540,7 +539,6 @@ def test_s2_a_description_that_opens_with_a_place_word_reads_cleanly(text, the, 
     assert v2._carry_the(text) == the and v2._carry_at(text) == at
 
 
-@SPOT
 def test_s2_the_camera_and_the_question_read_a_place_word_cleanly(registered):
     from app.core import rc3_handoff_carry as carry
 
@@ -550,7 +548,6 @@ def test_s2_the_camera_and_the_question_read_a_place_word_cleanly(registered):
     assert "the Outside" not in str(facts) and "the outside" not in facts["camera"]["line"]
 
 
-@SPOT
 def test_s3_an_ajar_door_s_doorway_set_says_the_narrow_gap(registered):
     from app.core import rc3_handoff_carry as carry
     from app.core import rc3_places
@@ -564,7 +561,6 @@ def test_s3_an_ajar_door_s_doorway_set_says_the_narrow_gap(registered):
     assert how["source"] == "roomless:doorway"
 
 
-@SPOT
 def test_s4_a_bare_door_is_never_short_beside_another_door():
     from app.core import rc3_handoff_carry as carry
 
