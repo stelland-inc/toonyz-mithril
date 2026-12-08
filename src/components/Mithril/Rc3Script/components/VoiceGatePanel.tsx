@@ -46,13 +46,18 @@ export function VoiceGatePanel({
     <div className="space-y-1 rounded border p-2 text-xs border-status-draft/30" data-testid="voice-gate">
       <p className="font-bold text-status-draft">{t("rc3_voice_gate_title")}</p>
       <ul className="list-disc pl-5">
-        {blocked.map((b) => (
-          <li key={b.speaker}>
-            {b.status === "missing"
-              ? interpolate(t("rc3_voice_gate_missing"), { speaker: b.speaker })
-              : interpolate(t("rc3_voice_gate_draft"), { speaker: b.speaker, version: b.version ?? 0 })}
-          </li>
-        ))}
+        {blocked.map((b) => {
+          // CD-103 fix pass (CD103R-Low-7): the profile's name; "" is an unnamed draft. A plan made before the name was
+          // recorded (no field) names the speaker, as before.
+          const who = b.name === undefined || b.name === null ? b.speaker : b.name || t("rc3_s3rec_unnamed");
+          return (
+            <li key={b.speaker}>
+              {b.status === "missing"
+                ? interpolate(t("rc3_voice_gate_missing"), { speaker: who })
+                : interpolate(t("rc3_voice_gate_draft"), { speaker: who, version: b.version ?? 0 })}
+            </li>
+          );
+        })}
       </ul>
       <p className="text-ink-muted">{t("rc3_voice_gate_hint")}</p>
       {drafts.length > 0 && !missing && state !== "done" && (

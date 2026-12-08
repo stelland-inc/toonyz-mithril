@@ -21,18 +21,28 @@ export function VoiceSettings({
   approver,
   profiles,
   hidden,
+  runId = null,
 }: {
   projectId: string;
   seriesId: string | null;
   approver: { id: string; name: string } | null;
   profiles?: Rc3VoiceProfile[];
   hidden?: ReadonlySet<string>;
+  /** CD-103: the run shown, so the drafts include the speakers its script adds to the glossary. */
+  runId?: string | null;
 }) {
   return (
     <section className="space-y-4" data-testid="rc3-voice-settings">
       {isRc3VoiceBibleEnabled() ? (
         // Audio V1: the Voice Bible replaces the cast panel with its gate.
-        <VoiceBiblePanel projectId={projectId} seriesId={seriesId} approver={approver} profiles={profiles} hidden={hidden} />
+        <VoiceBiblePanel
+          projectId={projectId}
+          seriesId={seriesId}
+          approver={approver}
+          profiles={profiles}
+          hidden={hidden}
+          runId={runId}
+        />
       ) : (
         // Batch 11: the series voice cast, once the backend has cast a character.
         <VoiceCastPanel projectId={projectId} seriesId={seriesId} approver={approver} />

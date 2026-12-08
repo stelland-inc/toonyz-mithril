@@ -179,7 +179,10 @@ def test_every_importer_of_the_package_is_a_planning_reader_pinned_above_or_a_kn
     users = {p.relative_to(APP).as_posix() for p in APP.rglob("*.py") if p.name != "rc3_step3_package.py"
              and named.search(p.read_text(encoding="utf-8"))}
     pinned = {p.relative_to(APP).as_posix() for p in PLANNING_MODULES}
-    known = {"core/rc3_step3_gate.py", "services/rc3_step3_gate.py", "api/routes/rc3_step3_records.py"}
+    # CD-103 fix pass: the Voice Bible's script drafts read only the package's ``lookup`` (which IDs one record holds),
+    # never its roles, kinds or texts, and send nothing to a model.
+    known = {"core/rc3_step3_gate.py", "services/rc3_step3_gate.py", "api/routes/rc3_step3_records.py",
+             "workers/handlers/rc3_voices.py"}
     assert users <= pinned | known, users - pinned - known
 
 

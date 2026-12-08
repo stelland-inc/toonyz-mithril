@@ -83,7 +83,8 @@ export default function Rc3SheetsStep() {
   // Stream G wave 1 (S3-201, M1-9): the character page on the Step 3 records, one card per person. The server sends the
   // page switch ANDed with the foundation switch (`step3Records`). Off, nothing is read and the page is as before.
   const recordsOn = Boolean(config?.step3Records);
-  const step3Records = useRc3Step3Records(step.enabled ? step.projectId : null, recordsOn);
+  // CD-103: the run shown here, so the people its script adds to the glossary are asked about too.
+  const step3Records = useRc3Step3Records(step.enabled ? step.projectId : null, recordsOn, up.run?.id ?? null);
   const characters = sheets.rows.filter((row) => row.kind === 'character');
   // Audit P1.3: crops and identity records, re-read when a character sheet changes.
   const identity = useRc3Identity(
@@ -366,6 +367,7 @@ export default function Rc3SheetsStep() {
               approver={step.approver}
               profiles={voiceBibleOn ? voiceProfiles : undefined}
               hidden={onCards}
+              runId={up.run?.id ?? null}
             />
           )}
 

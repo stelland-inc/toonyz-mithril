@@ -4056,6 +4056,8 @@ export interface Rc3VideoPlan {
       docId: string | null;
       version: number | null;
       voiceId: string | null;
+      /** CD-103 fix pass: the profile's name ("" for an unnamed draft); absent on older plans and with no profile. */
+      name?: string | null;
     }>;
   } | null;
   /** Audio V6: the episode dialogue record, with the dialogue director gate. */

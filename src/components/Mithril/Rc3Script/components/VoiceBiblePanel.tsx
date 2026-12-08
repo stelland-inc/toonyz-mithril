@@ -91,12 +91,15 @@ export function VoiceBiblePanel({
   approver,
   profiles: given,
   hidden,
+  runId = null,
 }: {
   projectId: string;
   seriesId: string | null;
   approver: { id: string; name: string } | null;
   profiles?: Rc3VoiceProfile[];
   hidden?: ReadonlySet<string>;
+  /** CD-103: the run shown; the seed then also drafts the speakers its script adds to the glossary. */
+  runId?: string | null;
 }) {
   const { t } = useLanguage();
   const [own, setOwn] = useState<Rc3VoiceProfile[]>([]);
@@ -135,7 +138,7 @@ export function VoiceBiblePanel({
             data-testid="voice-bible-seed"
             disabled={!approver || busy !== null}
             loading={busy === "seed"}
-            onClick={() => void run("seed", "seed", {})}
+            onClick={() => void run("seed", "seed", runId ? { runId } : {})}
           >
             {busy !== "seed" && <Sparkles aria-hidden />}
             {t("rc3_voice_bible_seed")}
@@ -189,7 +192,13 @@ export function VoiceBibleList({
       {groupVoiceProfiles(profiles).map((group) => {
         if (group.stages.length === 0 && group.unstaged) {
           return shown(group.unstaged) ? (
-            <ProfileRow key={group.unstaged.docId} profile={group.unstaged} locked={locked} run={run} />
+            <ProfileRow
+              key={group.unstaged.docId}
+              profile={group.unstaged}
+              locked={locked}
+              run={run}
+              ageMark={mayNotFitAge(group.unstaged)}
+            />
           ) : null;
         }
         const rows = [...group.stages, ...(group.unstaged ? [group.unstaged] : [])];
@@ -291,7 +300,8 @@ export function ProfileRow({
 }) {
   const { t } = useLanguage();
   const key = profile.characterKey;
-  const shownName = name ?? profile.displayName;
+  // CD-103 fix pass (CD103R-Low-7): a draft with no name is "an unnamed person", never its script ID.
+  const shownName = name ?? (profile.displayName || t("rc3_s3rec_unnamed"));
   const rowName = stageLabel ?? shownName;
   const gender = profile.traits?.genderPresentation;
   const voices = TTS_VOICES.filter((v) => !gender || !v.gender || v.gender === gender);
@@ -388,6 +398,12 @@ export function ProfileRow({
       {ageMark && (
         <p className="text-[12px] leading-snug text-status-draft" data-testid={`voice-age-mark-${key}`}>
           {t("rc3_voice_stage_fit")}
+        </p>
+      )}
+      {(profile.mayBeSameAs?.length ?? 0) > 0 && (
+        // CD-103 second fix pass: a draft for a person only the script names, who may be someone the story already has.
+        <p className="text-[12px] leading-snug text-status-draft" data-testid={`voice-same-as-${key}`}>
+          {interpolate(t("rc3_voice_same_as"), { names: (profile.mayBeSameAs ?? []).join(", ") })}
         </p>
       )}
       {unknownIds && unknownIds.length > 0 && (
