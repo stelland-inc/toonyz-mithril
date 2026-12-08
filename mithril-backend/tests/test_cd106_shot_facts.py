@@ -19,6 +19,7 @@ from tests.test_cd105_handoff_carry import (
     AJAR,
     CAMERA_IN,
     DOOR,
+    DOOR_MID,
     ENTRY,
     ENTRY_MID,
     HALL_MID,
@@ -1563,3 +1564,45 @@ def test_merge_m1_a_partner_by_a_door_with_no_name_stands_in_their_zone_alone(re
         block = sg.staging_for_shot(doc, "S03_SH02", {}, first_frame=True, handoff=handoff, partners=True)
         assert (f"At the frame edge: Mina at screen left, in the foreground, in the {ENTRY_MID}: only a blurred shoulder,"
                 " no face.") in block
+
+
+def test_merge_the_place_set_s_own_door_name_wins_over_staging_s_short_name(registered):
+    """Merge mutation remediation (carry on ad896b354): a room set's door name that says more than STAGING's short name
+    (the same opening: "wooden front door") is the facts' short name, listed twice or not; a room set under another
+    key (only the background's asset ID without "BG:" is one) gives none, so STAGING's own ("front door") is used."""
+    from app.core import rc3_handoff_carry as carry
+
+    doc = scene_doc()
+    doc["direction"]["shots"] = [{**s, "asset_ids": ["CHAR:C_MINA", "BG:L1"] if s["shot_id"] == "S03_SH06" else []}
+                                 for s in doc["direction"]["shots"]]
+    room_sets = {"L1": {"name": "flat", "fixed_elements": ["bed", "wooden front door", "window", "wooden front door"]}}
+    (sh06,) = carry.shot_facts(doc, ["S03_SH06"], room_sets=room_sets)
+    assert sh06["start_frame"]["doors"][0]["door"] == "wooden front door"
+    assert sh06["during_shot_after_start_frame"][0] == "Mina closes the wooden front door."
+    (sh06,) = carry.shot_facts(doc, ["S03_SH06"], room_sets={"BG:L1": room_sets["L1"]})
+    assert sh06["start_frame"]["doors"][0]["door"] == "front door"
+
+
+@pytest.mark.parametrize("full", ["front door", "낡은 나무 현관문"])
+def test_merge_a_door_staging_has_no_short_name_for_is_the_door_in_the_facts(full):
+    """Merge mutation remediation (carry on ad896b354): R-9's last fallback, kept by the merge: a door name STAGING does
+    not shorten (already its short form, or a Korean name) is "door" after its one full mention."""
+    from app.core import rc3_handoff_carry as carry
+
+    facts = {"shot_id": "X", "start_frame": {"in_frame": [], "partly_in_frame": [], "not_in_frame": [], "lying": [],
+                                             "doors": [{"door": full, "position": "open", "held_by": None}],
+                                             "camera": f"Camera: by the {full}."},
+             "during_shot_after_start_frame": [f"Ann opens the {full} wider."]}
+    out = carry._short_doors(copy.deepcopy(facts), None)
+    assert out["start_frame"]["doors"] == [{"door": "door", "looks_like": full, "position": "open", "held_by": None}]
+    assert out["start_frame"]["camera"] == "Camera: by the door."
+    assert out["during_shot_after_start_frame"] == ["Ann opens the door wider."]
+
+
+def test_merge_without_the_handoff_a_partner_s_door_is_named_in_full(registered):
+    """Merge mutation remediation (statev2 on ad896b354): partners read without CD-105's handoff (a pure call; the frame
+    asks for partners only with it) word the door by its full name ("across" it: no sides without the handoff), the
+    short name being CD-105's."""
+    block = sg.staging_for_shot(scene_doc(), "S03_SH02", {}, first_frame=True, partners=True)
+    assert (f"At the frame edge: Mina at screen left, in the foreground, in the {ENTRY_MID}, across the {DOOR_MID} from "
+            f"the {HALL_MID}: only a blurred shoulder, no face.") in block
