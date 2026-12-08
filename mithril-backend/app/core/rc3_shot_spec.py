@@ -157,7 +157,8 @@ def framing_line(spec: dict[str, Any] | None, named: bool = False, camera: str |
     """The FRAMING line that leads the keyframe prompt (code-written, wins over a background's view). ``named`` (W-1,
     ``rc3_room_rules_enabled``): what the camera looks at in words (``_toward_words``); without it, as before.
     ``camera`` (CD-105 F-4a, ``rc3_handoff_carry_enabled``): the sentence saying which side of a door the camera stands
-    on (``rc3_handoff_carry.camera_side``), added at the end; None or empty, as before."""
+    on (``rc3_state_v2._carry_camera``, through ``rc3_handoff_carry.facts_for_shot``), added at the end; None or empty, as
+    before."""
     if not spec:
         return None
     f = spec.get("framing") or {}

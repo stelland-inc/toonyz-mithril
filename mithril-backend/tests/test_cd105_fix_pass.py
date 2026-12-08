@@ -33,7 +33,6 @@ DOORWAY_SET = ("SET (the camera stands inside this place at its door, looking ou
                "doorway in front of the camera may appear.")
 CAMERA_IN = f"Camera: in the {ENTRY_MID}, on the inside of the {DOOR_MID}, looking toward the {HALL_MID}."
 CAMERA_OUT = f"Camera: in the {HALL_MID}, on the outside of the {DOOR_MID}, looking toward the {ENTRY_MID}."
-NEW = pytest.mark.xfail(strict=True, reason="CD-105 fix pass not built yet")
 
 
 @pytest.fixture
@@ -86,7 +85,6 @@ NOT_BEYOND = [  # (description, unsure: the far-side warning is still raised)
 ]
 
 
-@NEW
 @pytest.mark.parametrize("text", BEYOND)
 def test_r1_a_zone_placed_outside_the_door_or_the_dwelling_is_beyond(text):
     from app.core import rc3_handoff_carry as carry
@@ -96,7 +94,6 @@ def test_r1_a_zone_placed_outside_the_door_or_the_dwelling_is_beyond(text):
     assert carry.unsure_zones(zones, DOORS, roomless=True) == {}
 
 
-@NEW
 @pytest.mark.parametrize("text,unsure", NOT_BEYOND)
 def test_r1_window_wall_view_negation_and_inner_rooms_are_never_beyond(text, unsure):
     from app.core import rc3_handoff_carry as carry
@@ -106,7 +103,6 @@ def test_r1_window_wall_view_negation_and_inner_rooms_are_never_beyond(text, uns
     assert ("a" in carry.unsure_zones(zones, DOORS, roomless=True)) is unsure
 
 
-@NEW
 def test_r1_two_outside_sides_or_a_room_give_nothing():
     from app.core import rc3_handoff_carry as carry
 
@@ -116,7 +112,6 @@ def test_r1_two_outside_sides_or_a_room_give_nothing():
     assert carry.beyond_zones(one, DOORS, roomless=False) == {} and carry.unsure_zones(one, DOORS, False) == {}
 
 
-@NEW
 def test_r1_the_reviewer_s_living_room_keeps_its_interior(registered):
     """``review/probe_false_positive.py``: a living room with a window view, a kitchen through the door."""
     from app.core import rc3_handoff_carry as carry
@@ -130,7 +125,6 @@ def test_r1_the_reviewer_s_living_room_keeps_its_interior(registered):
     assert "on the outside of" not in block and "on the inside of" not in block
 
 
-@NEW
 def test_r1_an_unsure_far_side_is_warned_about_and_nothing_else_changes(registered):
     from app.core import rc3_handoff_carry as carry
 
@@ -144,7 +138,6 @@ def test_r1_an_unsure_far_side_is_warned_about_and_nothing_else_changes(register
 # --- R-2: inside, looking out through the open door (demo S03_SH02, frame 3-2) ------------------------------------------
 
 
-@NEW
 def test_r2_sh02_gets_the_doorway_set_and_no_interior_question(registered):
     from app.core import rc3_handoff_carry as carry
     from app.core import rc3_places, rc3_shot_spec
@@ -169,7 +162,6 @@ def test_r2_with_the_door_shut_the_doorway_set_does_not_apply(registered):  # ho
     assert carry.facts_for_shot(doc, "S03_SH02")["set"] is None
 
 
-@NEW
 @pytest.mark.asyncio
 async def test_r2_the_keyframe_and_the_clip_of_sh02_agree(monkeypatch, registered):
     from app.workers.handlers import rc3_clip_generation as clip_handler
@@ -221,7 +213,6 @@ def _host(graph: dict) -> str:
     return next(x for x in block.split("\n") if x.startswith(f"In frame: {HOST}"))
 
 
-@NEW
 def test_r3_a_room_s_inside_word_is_kept_and_no_other_door_replaces_it():
     from tests.rc4_e1_support import HOST, VISITOR
 
@@ -231,7 +222,6 @@ def test_r3_a_room_s_inside_word_is_kept_and_no_other_door_replaces_it():
     assert "sliding inner door" not in line
 
 
-@NEW
 def test_r7_in_a_room_with_nobody_across_the_staging_door_is_named():
     from tests.rc4_e1_support import HOST
 
@@ -243,7 +233,6 @@ def test_r7_in_a_room_with_nobody_across_the_staging_door_is_named():
 # --- R-4: a closed door is looked at, not through -----------------------------------------------------------------------
 
 
-@NEW
 @pytest.mark.parametrize("toward", ["door_front", "C_JUN"])
 def test_r4_the_camera_looks_toward_the_closed_door(registered, toward):
     from app.core import rc3_handoff_carry as carry
@@ -257,7 +246,6 @@ def test_r4_the_camera_looks_toward_the_closed_door(registered, toward):
 # --- R-5: only a picture of the far side silences the warning -------------------------------------------------------------
 
 
-@NEW
 @pytest.mark.asyncio
 async def test_r5_a_zone_view_of_the_near_side_keeps_the_warning(monkeypatch, registered):
     from app.core import rc3_env_trace
@@ -281,14 +269,12 @@ async def test_r5_a_zone_view_of_the_near_side_keeps_the_warning(monkeypatch, re
 # --- R-6: wording -------------------------------------------------------------------------------------------------------
 
 
-@NEW
 def test_r6_the_precedence_line_covers_every_other_text():
     from app.core import rc3_handoff_carry as carry
 
     assert carry.STAGING_WINS == WINS
 
 
-@NEW
 def test_r6_mid_sentence_words_are_lowered_and_the_door_is_short_after_its_first_mention(registered):
     block = lines(keyframe("S03_SH04"))
     assert block[2] == f"{DOOR} is open at the start."  # the full name first
@@ -300,14 +286,12 @@ def test_r6_mid_sentence_words_are_lowered_and_the_door_is_short_after_its_first
     assert through == f"Through the open doorway of the front door: {HALL}."
 
 
-@NEW
 def test_r6_two_inside_zones_name_the_other_side():
     from app.core import rc3_handoff_carry as carry
 
     assert carry.side_words("a", "b", {}) is None  # no "that side": the clause names the other zone instead
 
 
-@NEW
 def test_r6_two_inside_zones_read_across_the_door(registered):
     doc = _describe(_direction(), "zone_hallway", "Narrow kitchen of Mina's flat")
     block = lines(keyframe("S03_SH04", doc))
@@ -315,7 +299,6 @@ def test_r6_two_inside_zones_read_across_the_door(registered):
                             f"across the front door from the {ENTRY_MID}, standing") for x in block)
 
 
-@NEW
 def test_r6_a_door_name_shared_by_two_openings_is_never_shortened(registered):
     doc = _direction()
     graph = _scene3(doc)
@@ -335,7 +318,6 @@ def test_r6_a_door_name_shared_by_two_openings_is_never_shortened(registered):
 # --- R-7: no raw ID in a question; R-10: no double period ---------------------------------------------------------------
 
 
-@NEW
 def test_r7_a_nameless_person_is_not_asked_about(registered):
     from app.core import rc3_handoff_carry as carry
 
@@ -348,7 +330,6 @@ def test_r7_a_nameless_person_is_not_asked_about(registered):
     assert not any("C_JUN" in i["question"] for i in items)
 
 
-@NEW
 def test_r10_a_beyond_zone_s_final_period_is_dropped_before_any_sentence():
     from app.core import rc3_handoff_carry as carry
     from app.core import rc3_state_v2 as v2
@@ -364,7 +345,6 @@ def test_r10_a_beyond_zone_s_final_period_is_dropped_before_any_sentence():
 # --- the information gaps ------------------------------------------------------------------------------------------------
 
 
-@NEW
 @pytest.mark.asyncio
 @pytest.mark.rc4_audio
 async def test_gap_the_clip_carries_the_keyframe_s_camera_line(monkeypatch, registered):
@@ -378,7 +358,6 @@ async def test_gap_the_clip_carries_the_keyframe_s_camera_line(monkeypatch, regi
     assert f"\n{CAMERA_OUT}\n{WINS}" in block and block.endswith(WINS)
 
 
-@NEW
 def test_gap_the_camera_line_is_the_same_in_keyframe_facts_and_clip(registered):
     from app.core import rc3_handoff_carry as carry
 
@@ -386,7 +365,6 @@ def test_gap_the_camera_line_is_the_same_in_keyframe_facts_and_clip(registered):
     assert carry.facts_for_shot(_direction(), "S03_SH06")["camera"]["line"] == CAMERA_OUT
 
 
-@NEW
 @pytest.mark.parametrize("shot_id", ["S03_SH02", "S03_SH07"])
 def test_gap_a_single_zone_corridor_shot_asks_jun_s_side(registered, shot_id):
     items = _questions(shot_id)
