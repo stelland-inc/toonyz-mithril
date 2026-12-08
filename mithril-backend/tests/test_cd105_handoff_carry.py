@@ -919,3 +919,20 @@ def test_the_warning_code_is_the_one_the_page_maps():
     page = Path(__file__).parents[2] / "src/components/Mithril/Rc3Script/components/RoomWarningsLine.tsx"
     if page.exists():  # the archive copies of the mutation tool hold the backend only
         assert 'FAR_SIDE_HAS_NO_PICTURE: "rc3_room_warning_far_side"' in page.read_text()
+
+
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+async def test_with_the_carry_off_a_clip_never_rebuilds_an_outside_set(monkeypatch, registered):
+    """Mutation remediation (clip on ac4d9e11e): a keyframe drawn with the outside SET, its clip drawn with the switch
+    off: the clip reads no hand-off facts and takes the plain block, as today's rule for a changed SET."""
+    from app.workers.handlers import rc3_clip_generation as handler
+
+    state = clip_env(monkeypatch, "S03_SH07")
+    state.runs.frames[0]["roomSet"] = {"faced": None, "source": "roomless:zone", "outside": True}
+    _on(monkeypatch, handler.settings, False)
+    monkeypatch.setattr(handler.settings, "rc3_visual_qa_enabled", False)
+    assert (await handler.process_rc3_clip("clip-SH1"))["status"] == "completed"
+    clip = state.runs.clips["S03_SH07"]
+    assert clip["roomSet"]["set"] == "plain" and clip["roomSet"]["reason"] == "keyframe_set_changed"
+    assert ZONE_SET not in clip["sentPrompt"] and WINS not in clip["sentPrompt"]

@@ -617,7 +617,7 @@ async def _keyframe_room(
             record = await runs.get_place_record(project_id, doc_id)
         except Exception:
             logger.warning(f"[RC3-CLIP] could not read the place record {doc_id}; no SET is sent", exc_info=True)
-    text, how = rc3_places.clip_room_set(record, frame, **({"beyond": beyond} if beyond else {}))
+    text, how = rc3_places.clip_room_set(record, frame, beyond=beyond)
     return out, text, {**(how or {"set": None}), "backgrounds": {a: drawn[a]["view"] for a in shared}}, record
 
 
