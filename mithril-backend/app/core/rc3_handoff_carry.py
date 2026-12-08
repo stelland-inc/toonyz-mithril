@@ -67,8 +67,8 @@ _INSIDE = re.compile(
 _DWELLING = (r"(?:front\s+door|main\s+door|entrance(?:\s+door)?|entry\s+door|apartment(?:\s+door)?|flat(?:\s+door)?"
              r"|unit(?:\s+door)?|house(?:\s+door)?|home|building|studio(?:\s+apartment)?|door)")
 _INNER_ROOM = frozenset({"bathroom", "bedroom", "kitchen", "closet", "toilet", "study", "nursery", "laundry", "utility",
-                         "storage", "wardrobe", "cupboard", "living", "dining", "guest", "inner", "shower", "dressing",
-                         "pantry", "attic", "loft", "cellar", "basement", "sliding", "room", "suite", "master"})
+                         "storage", "wardrobe", "cupboard", "inner", "shower", "pantry", "attic", "loft", "cellar",
+                         "basement", "sliding", "room", "suite"})  # "living room", "guest room", "master suite": by their noun
 _ANCHORED = re.compile(
     r"\b(?:outside|beyond)\s+(?:of\s+)?(?:the\s+|a\s+|an\s+|her\s+|his\s+|their\s+|[\w-]+'s\s+)?"
     rf"((?:[\w-]+\s+){{0,2}}?){_DWELLING}\b",
@@ -117,7 +117,7 @@ def places_outside(text: Any) -> bool:
     raw = str(text or "")
     if _INSIDE.search(raw):
         return False
-    if _KO_OUTSIDE.search(raw.replace("창문", "창")) and not re.search(r"창\s*밖|방문\s*(?:밖|바깥)", raw):
+    if _KO_OUTSIDE.search(raw):
         return True
     text = _cleaned(raw)
     head = _head_phrase(text)

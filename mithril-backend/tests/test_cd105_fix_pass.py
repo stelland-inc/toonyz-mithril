@@ -477,7 +477,7 @@ def test_s1_a_room_with_a_view_is_never_beyond(text):
 
     zones = _zones(a=text, b="small kitchen")
     assert carry.beyond_zones(zones, DOORS, roomless=True) == {}
-    assert not carry.places_outside(text)
+    assert carry.places_outside(text) is False
 
 
 @pytest.mark.parametrize("text,unsure", [
@@ -497,6 +497,8 @@ def test_s1_a_corridor_of_the_flat_is_a_hint_at_most_and_an_inside_phrase_wins(t
     "exterior apartment building corridor just outside the front door",
     "hotel corridor outside room 1208",
     "문 밖에 있는 복도", "현관 밖에 선 자리", "현관문 바깥 복도", "아파트 복도",
+    "the road in front of the house", "the sidewalk by the shop", "the pavement outside", "the stairwell",
+    "a dim stairway", "창 밖 골목길 대신 현관 밖",  # mutation remediation (carry on 5bad7673a)
 ])
 def test_s1_the_place_noun_counts_as_the_zone_s_own_head(text):
     from app.core import rc3_handoff_carry as carry
