@@ -3124,7 +3124,7 @@ def _carry_side(zone: Any, zones: dict[str, Any], openings: dict[str, Any], door
 
 
 def _carry_through(positions: dict[str, Any], zones: dict[str, Any], openings: dict[str, Any], door_name: Any,
-                   shown: set[Any], camera_zone: Any = None) -> list[str]:
+                   shown: set[Any], camera_zone: Any) -> list[str]:
     """CD-105 F-3 (STAGING): for each open or ajar door between two described zones, what lies on its far side:
     "Through the open doorway of {the door}: {far zone}." or "Through the narrow gap of {the door}: {far zone}.". The
     far side is the side the camera does not stand on (``camera_zone``); without a camera side, the side not shown when

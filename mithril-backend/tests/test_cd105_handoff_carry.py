@@ -740,3 +740,55 @@ def test_malformed_events_fail_closed_before_anything_is_read(registered, shot_i
     next(s for s in _scene3(doc)["scene"]["shots"] if s["shot_id"] == "S03_SH04")["events"] = ["push"]
     with pytest.raises(sg.StampedGraphError, match="events of shot 'S03_SH04' are malformed"):
         carry.facts_for_shot(doc, shot_id)
+
+
+# --- mutation remediation (statev2 campaign on ac4d9e11e) ---------------------------------------------------------------
+
+
+def test_the_engine_s_defaults_are_the_dispatcher_s(registered):
+    from app.core import rc3_state_v2 as v2
+
+    doc = _direction()
+    graph = _scene3(doc)
+    for shot_id in ("S03_SH02", "S03_SH04", "S03_SH07"):
+        assert v2.compile_staging_v2(graph, shot_id, {}) == sg.compile_staging(
+            graph, shot_id, {}, continuity=False, sheet_look=False, first_frame=False, split_place=False)
+        assert v2.handoff_facts_v2(doc, shot_id) == v2.handoff_facts_v2(doc, shot_id, first_frame=True)
+    assert v2.handoff_facts_v2(doc, "S03_SH02")["shown"] == ["zone_hallway"]  # the close-up's subject only
+    assert v2.handoff_facts_v2(doc, "S03_SH02", first_frame=False)["shown"] == ["zone_entry", "zone_hallway"]
+
+
+def test_a_split_shot_named_from_the_corridor_first_is_not_beyond_the_place(registered):
+    from app.core import rc3_handoff_carry as carry
+
+    doc = _direction()
+    shot = next(s for s in _scene3(doc)["scene"]["shots"] if s["shot_id"] == "S03_SH04")
+    shot["in_frame"].reverse()  # Jun (corridor) listed first; both still in frame
+    facts = carry.facts_for_shot(doc, "S03_SH04")
+    assert facts["shown"] == ["zone_entry", "zone_hallway"] and facts["set"] is None
+
+
+def test_a_door_away_from_the_foreground_is_not_the_camera_s(registered):
+    from app.core import rc3_handoff_carry as carry
+
+    doc = _direction()
+    graph = _scene3(doc)
+    geography = graph["scene"]["geography"]
+    geography["zones"].append({"zone_id": "zone_stairs", "description": "Stairwell at the end of the corridor"})
+    geography["openings"].insert(0, {"opening_id": "door_stairs", "between": ["zone_hallway", "zone_stairs"],
+                                     "description": "Stairwell fire door"})
+    geo = graph["stamp"]["reader"]["geo"]
+    geo["zones"]["zone_stairs"] = {"boundary": False, "connection": None, "label": "Stairwell at the end of the corridor",
+                                   "anchors": []}
+    geo["openings"]["door_stairs"] = {"between": ["zone_hallway", "zone_stairs"], "name": "Stairwell fire door"}
+    graph["stamp"]["reader"]["entry"]["openings"]["door_stairs"] = {"blockedBy": None, "position": "closed"}
+    assert carry.facts_for_shot(doc, "S03_SH01")["camera"]["line"] == CAMERA_IN  # the front door, not the fire door
+
+
+def test_a_malformed_camera_target_is_no_one(registered):
+    from app.core import rc3_handoff_carry as carry
+
+    doc = _direction()
+    shot = next(s for s in _scene3(doc)["scene"]["shots"] if s["shot_id"] == "S03_SH08")
+    shot["camera"]["toward"] = ["C_JUN"]
+    assert carry.facts_for_shot(doc, "S03_SH08")["camera"] is None

@@ -128,7 +128,8 @@ def checklist(items: list[dict[str, Any]] | None, facts: dict[str, Any] | None) 
     """F-8: the keyframe check's questions (``rc3_visual_qa.keyframe_checklist``) with, for a split shot, one soft
     question per person, "Is {name} {in zone, on side of the door}, not in {the other zone}?", before the place
     questions; and, for a shot whose camera or zone is beyond the place (``facts["set"]``), without the interior
-    question. Renumbered. No facts, no items or nothing to change: the list as it was."""
+    question. Renumbered (the checklist's own numbering, so nothing to change gives the same list). No facts or no items:
+    the list as it was."""
     import app.core.rc3_visual_qa as vq
 
     if not items or not facts:
@@ -139,7 +140,5 @@ def checklist(items: list[dict[str, Any]] | None, facts: dict[str, Any] | None) 
                                       and str(i.get("question") or "").startswith(_INTERIOR_QUESTION))]
     sides = [vq._item(SIDE, vq.SOFT, f"Is {s['name']} {s['clause']}, not in {s['other']}?", "yes",
                       f"redraw with {s['name']} {s['clause']}, not in {s['other']}") for s in facts.get("sides") or []]
-    if not sides and len(out) == len(items):
-        return items
     at = next((n for n, i in enumerate(out) if i.get("kind") in ("place", "text")), len(out))
     return vq._numbered(out[:at] + sides + out[at:])
