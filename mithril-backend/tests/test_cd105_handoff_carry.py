@@ -483,7 +483,7 @@ async def test_the_keyframe_of_sh04_keeps_the_interior_set_and_states_the_preced
     assert "SET (this place's fixed elements; keep how each looks, wherever the camera is):" in frame["sentPrompt"]
     assert "roomSet" not in frame
     block = frame["stagingBlock"]
-    assert block.index("PERFORMANCE (keep exactly):") < block.index(WINS) and block.endswith(WINS)
+    assert block.index("PERFORMANCE (keep exactly):") < block.index(WINS) and block.endswith(f".\n{WINS}")
 
 
 @pytest.mark.asyncio
@@ -515,7 +515,7 @@ async def test_the_clip_keeps_the_split_place_and_the_sides(monkeypatch, registe
     assert (await handler.process_rc3_clip("clip-SH1"))["status"] == "completed"
     clip = state.runs.clips["S03_SH04"]
     assert f"Place: Either side of {DOOR}: Mina in {ENTRY}; Jun in {HALL};" in clip["stagingBlock"]
-    assert IN_HALL in clip["sentPrompt"] and clip["stagingBlock"].endswith(WINS)
+    assert IN_HALL in clip["sentPrompt"] and clip["stagingBlock"].endswith(f".\n{WINS}")
 
 
 @pytest.mark.asyncio

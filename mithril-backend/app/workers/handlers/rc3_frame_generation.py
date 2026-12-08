@@ -710,7 +710,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                     binding=binding,
                     kept_entries=kept_entries, budget_omitted=budget_omitted, neighbours_sent=neighbours_sent,
                     previous_shot=previous_shot, provider_max=provider_max, anchors=anchors, integrity=integrity,
-                    **({"far_side": far_side} if far_side else {}),
+                    far_side=far_side,
                 ),
             }
         )
@@ -721,7 +721,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 cards=cards, place_card=place_card, face_hidden=face_hidden,
                 place_record=next(iter(place_records.values()), None),
                 **({"no_expression": no_expression} if no_expression else {}),
-                **({"handoff_facts": carry} if carry else {}),
+                handoff_facts=carry,
             )
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
         return {"job_id": job_id, "status": "completed", "image_key": image_key}
@@ -821,7 +821,7 @@ def _env_trace(*, staging_record: dict[str, Any], camera_shadow: dict[str, Any] 
             references=rc3_reference_budget.record(
                 IMAGE_MODEL_USED.get() or getattr(gemini_image_provider, "model_name", None), provider_max, anchors,
                 sent, budget_omitted, integrity),
-            **({"far_side": far_side} if far_side else {}),
+            far_side=far_side,
         )
     except Exception as exc:  # noqa: BLE001 - a record never fails a draw
         logger.warning("[RC3-FRAME] could not build the environment trace", exc_info=True)
@@ -889,8 +889,7 @@ async def _check_frame(
             **({"no_expression": no_expression} if no_expression else {}),
             **({"record_looks": record_looks} if record_looks else {}),
         )
-        if handoff_facts:
-            items = rc3_handoff_carry.checklist(items, handoff_facts)
+        items = rc3_handoff_carry.checklist(items, handoff_facts)  # CD-105 F-8; no facts: the items as they are
         if not items:
             await write_frame({"visualQa": None})
             return False
