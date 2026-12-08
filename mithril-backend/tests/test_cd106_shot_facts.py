@@ -18,7 +18,6 @@ from app.core import rc3_scene_graph as sg
 from tests.test_cd105_handoff_carry import (
     AJAR,
     CAMERA_IN,
-    CAMERA_OUT,
     DOOR,
     ENTRY,
     IN_ENTRY,
@@ -36,11 +35,20 @@ from tests.test_cd106_shot_facts_off_baseline import (
 )
 
 SWITCH = "rc3_handoff_carry_enabled"
-EDGE = "only a blurred shoulder or silhouette, no face"
-EDGE_LINE = f"At the frame edge: Mina at screen left, in the foreground, {IN_ENTRY}: {EDGE}."
-OPEN = {"door": DOOR, "position": "open", "held_by": None}
-CLOSED = {"door": DOOR, "position": "closed", "held_by": None}
-AJAR_HELD = {"door": DOOR, "position": AJAR, "held_by": "Jun"}
+# CD-106 fix pass (review 03-review.md): failing before the fix pass, as strict xfail.
+FIXPASS = pytest.mark.xfail(strict=True, reason="CD-106 fix pass not built yet")
+SHOULDER = "only a blurred shoulder at the frame edge, no face"  # R-6: a foreground partner
+SMALL_THROUGH = "only small and blurred in the background, seen through the open doorway, no face"  # a background one
+EDGE_LINE = f"At the frame edge: Mina at screen left, in the foreground, {IN_ENTRY}: only a blurred shoulder, no face."
+BACK_LINE = f"In the background: Jun at screen right, {IN_HALL}: only small and blurred, seen through the open doorway, no face."
+# R-9: in a shot with one door, the facts name it once in full (``looks_like``) and then by its short name.
+F_ENTRY = f"in the {ENTRY}, on the inside of the door"
+F_HALL = "in the Building corridor outside Mina's front door, on the outside of the door"
+F_CAMERA_IN = f"Camera: {F_ENTRY}, looking toward the Building corridor outside Mina's front door."
+F_CAMERA_OUT = f"Camera: {F_HALL}, looking toward the {ENTRY}."
+OPEN = {"door": "door", "looks_like": DOOR, "position": "open", "held_by": None}
+CLOSED = {"door": "door", "looks_like": DOOR, "position": "closed", "held_by": None}
+AJAR_HELD = {"door": "door", "looks_like": DOOR, "position": AJAR, "held_by": "Jun"}
 PHONE = "phone with its screen lit"
 
 
@@ -54,7 +62,7 @@ def registered(monkeypatch):
 
 def _person(ref, name, screen, depth, where, holding=()):
     return {"ref": ref, "name": name, "screen": screen, "depth": depth, "where": where, "posture": "standing",
-            "facing": DOOR, "holding": list(holding)}
+            "facing": "the door", "holding": list(holding)}
 
 
 def _shot(doc: dict, shot_id: str) -> dict:
@@ -69,69 +77,72 @@ FACTS = {
     "S03_SH02": {
         "shot_id": "S03_SH02",
         "start_frame": {
-            "in_frame": [_person("C_JUN", "Jun", "right", "mid", IN_HALL)],
-            "at_frame_edge": [{"ref": "C_MINA", "name": "Mina", "screen": "left", "depth": "fore", "where": IN_ENTRY,
-                               "shown_as": EDGE}],
+            "in_frame": [_person("C_JUN", "Jun", "right", "mid", F_HALL)],
+            "partly_in_frame": [{"ref": "C_MINA", "name": "Mina", "screen": "left", "depth": "fore", "where": F_ENTRY,
+                                 "shown_as": SHOULDER}],
             "not_in_frame": [],
+            "lying": [],
             "doors": [OPEN],
-            "camera": CAMERA_IN,
+            "camera": F_CAMERA_IN,
         },
         "during_shot_after_start_frame": [],
-        "doors_at_end_of_shot": [OPEN],
     },
     "S03_SH04": {
         "shot_id": "S03_SH04",
         "start_frame": {
-            "in_frame": [_person("C_MINA", "Mina", "left", "mid", IN_ENTRY),
-                         _person("C_JUN", "Jun", "right", "mid", IN_HALL)],
-            "at_frame_edge": [],
+            "in_frame": [_person("C_MINA", "Mina", "left", "mid", F_ENTRY),
+                         _person("C_JUN", "Jun", "right", "mid", F_HALL)],
+            "partly_in_frame": [],
             "not_in_frame": [],
+            "lying": [],
             "doors": [OPEN],
             "camera": None,
         },
         "during_shot_after_start_frame": ["Mina pushes Jun."],
-        "doors_at_end_of_shot": [OPEN],
     },
     "S03_SH06": {
         "shot_id": "S03_SH06",
         "start_frame": {
-            "in_frame": [_person("C_MINA", "Mina", "left", "mid", IN_ENTRY),
-                         _person("C_JUN", "Jun", "right", "fore", IN_HALL)],
-            "at_frame_edge": [],
+            "in_frame": [_person("C_MINA", "Mina", "left", "mid", F_ENTRY),
+                         _person("C_JUN", "Jun", "right", "fore", F_HALL)],
+            "partly_in_frame": [],
             "not_in_frame": [],
+            "lying": [],
             "doors": [OPEN],
-            "camera": CAMERA_OUT,
+            "camera": F_CAMERA_OUT,
         },
-        "during_shot_after_start_frame": [f"Mina closes {DOOR}.", f"Jun holds {DOOR} open.", f"Mina picks up {PHONE}."],
+        "during_shot_after_start_frame": ["Mina closes the door.", "Jun holds the door open.", f"Mina picks up {PHONE}."],
         "doors_at_end_of_shot": [AJAR_HELD],
     },
     "S03_SH07": {
         "shot_id": "S03_SH07",
         "start_frame": {
-            "in_frame": [_person("C_JUN", "Jun", "center", "mid", IN_HALL)],
-            "at_frame_edge": [],
-            "not_in_frame": [{"ref": "C_MINA", "name": "Mina", "where": IN_ENTRY}],
+            "in_frame": [_person("C_JUN", "Jun", "center", "mid", F_HALL)],
+            "partly_in_frame": [],
+            "not_in_frame": [{"ref": "C_MINA", "name": "Mina", "where": F_ENTRY}],
+            "lying": [],
             "doors": [AJAR_HELD],
             "camera": None,
         },
-        "during_shot_after_start_frame": [f"Jun lets go of {DOOR}.", f"Jun closes {DOOR}."],
+        "during_shot_after_start_frame": ["Jun lets go of the door.", "Jun closes the door."],
         "doors_at_end_of_shot": [CLOSED],
     },
     "S03_SH08": {
         "shot_id": "S03_SH08",
         "start_frame": {
-            "in_frame": [_person("C_MINA", "Mina", "center", "fore", IN_ENTRY, holding=[PHONE])],
-            "at_frame_edge": [],
-            "not_in_frame": [{"ref": "C_JUN", "name": "Jun", "where": IN_HALL}],
+            "in_frame": [_person("C_MINA", "Mina", "center", "fore", F_ENTRY, holding=[PHONE])],
+            "partly_in_frame": [],
+            "not_in_frame": [{"ref": "C_JUN", "name": "Jun", "where": F_HALL}],
+            "lying": [],
             "doors": [CLOSED],
             "camera": None,
         },
         "during_shot_after_start_frame": [],
-        "doors_at_end_of_shot": [CLOSED],
     },
 }
 
 
+@FIXPASS
 @pytest.mark.parametrize("shot_id", sorted(FACTS))
 def test_each_shot_s_facts_say_who_is_where_the_doors_what_is_held_and_what_happens_after_the_start(
         registered, shot_id):
@@ -152,6 +163,7 @@ def test_the_facts_follow_the_direction_s_order_and_skip_a_shot_no_stamped_graph
     assert carry.shot_facts(None, shots) == []
 
 
+@FIXPASS
 def test_the_facts_never_print_an_id_in_a_sentence(registered):
     import re
 
@@ -160,9 +172,10 @@ def test_the_facts_never_print_an_id_in_a_sentence(registered):
     doc = scene_doc()
     for facts in carry.shot_facts(doc, [s["shot_id"] for s in doc["direction"]["shots"]]):
         sentences = [*facts["during_shot_after_start_frame"], facts["start_frame"]["camera"] or ""]
-        for group in ("in_frame", "at_frame_edge", "not_in_frame"):
+        for group in ("in_frame", "partly_in_frame", "not_in_frame"):
             sentences += [p["where"] or "" for p in facts["start_frame"][group]]
-        sentences += [d["door"] for d in [*facts["start_frame"]["doors"], *facts["doors_at_end_of_shot"]]]
+        sentences += [d["door"] for d in [*facts["start_frame"]["doors"], *facts.get("doors_at_end_of_shot", [])]]
+        sentences += [x["where"] or "" for x in facts["start_frame"]["lying"]]
         assert not any(re.search(r"\b[A-Za-z]+_[A-Za-z0-9_]+\b", s) for s in sentences), facts["shot_id"]
 
 
@@ -174,13 +187,14 @@ def test_the_facts_fail_closed_with_the_readers_off(monkeypatch):
         carry.shot_facts(scene_doc(), ["S03_SH04"])
 
 
+@FIXPASS
 def test_the_cast_follows_the_keyframe_s_first_frame_rule(registered):
     from app.core import rc3_handoff_carry as carry
 
     doc = scene_doc()
     wide = carry.shot_facts(doc, ["S03_SH02"], keyframe_fixes=False)[0]["start_frame"]
     assert [p["ref"] for p in wide["in_frame"]] == ["C_MINA", "C_JUN"]  # no close-up rule: both in frame
-    assert wide["at_frame_edge"] == [] and wide["not_in_frame"] == []
+    assert wide["partly_in_frame"] == [] and wide["not_in_frame"] == []
 
 
 # --- F-6: the 05 request -----------------------------------------------------------------------------------------------
@@ -208,6 +222,19 @@ async def test_05_gets_the_shot_facts_and_its_facts_template_with_the_switch_on(
     template = rc3_shot_facts.STORYBOARD_FACTS_PROMPTS[STORYBOARD_TEMPLATES[parts].removesuffix("_facts")]
     assert template.id == STORYBOARD_TEMPLATES[parts]
     assert template.render().endswith("\n\n" + rc3_shot_facts.RC3_STORYBOARD_FACTS_RULES)
+
+
+@FIXPASS
+@pytest.mark.asyncio
+async def test_05_records_which_shots_got_facts_and_which_scenes_were_skipped(monkeypatch, registered):
+    """R-1: the storyboard records what it sent (with the switch on only)."""
+    from app.workers.handlers import rc3_storyboard_generation as handler
+
+    state = storyboard_job(monkeypatch, ())
+    monkeypatch.setattr(handler.settings, SWITCH, True)
+    await handler.process_rc3_storyboard("sb-1")
+    record = next(w["shotFacts"] for w in state.runs.writes if "shotFacts" in w)
+    assert record == {"shots": [s["shot_id"] for s in scene_doc()["direction"]["shots"]], "skipped": []}
 
 
 @pytest.mark.asyncio
@@ -258,6 +285,7 @@ VIDEO_TEMPLATES = {(False, False): "rc3_video_request_facts", (True, False): "rc
                    (True, True): "rc3_video_request_neighbours_room_facts"}
 
 
+@FIXPASS
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case", sorted(VIDEO_TEMPLATES))
 async def test_06_gets_the_plan_s_shot_facts_and_its_facts_template_with_the_switch_on(monkeypatch, registered, case):
@@ -295,6 +323,7 @@ async def test_06_with_the_switch_on_and_no_facts_is_sent_as_before(monkeypatch,
 # --- the templates and the lock ------------------------------------------------------------------------------------------
 
 
+@FIXPASS
 def test_eight_facts_variants_each_with_its_own_id_version_and_lock_entry():
     import json
     from pathlib import Path
@@ -323,7 +352,7 @@ def test_eight_facts_variants_each_with_its_own_id_version_and_lock_entry():
         for base in group:
             variant = table[base.id]
             assert variant.id == f"{base.id}_facts"
-            assert variant.version == f"{base.version}.facts-v1"
+            assert variant.version == f"{base.version}.facts-v2"
             assert variant.render() == base.render() + "\n\n" + block
             assert variant.id in registered_ids
             assert lock[variant.id] == {"hash": variant.content_hash, "version": variant.version}
@@ -332,12 +361,14 @@ def test_eight_facts_variants_each_with_its_own_id_version_and_lock_entry():
     assert rc3_shot_facts.video_request(ACTIVE_RC3_VIDEO_REQUEST_PROMPT).id == "rc3_video_request_facts"
 
 
+@FIXPASS
 def test_the_blocks_name_every_part_of_the_facts_and_the_rule():
     from app.prompts import rc3_shot_facts
 
     for block in (rc3_shot_facts.RC3_STORYBOARD_FACTS_RULES, rc3_shot_facts.RC3_VIDEO_FACTS_RULES):
-        for key in ("shot_facts", "start_frame", "in_frame", "at_frame_edge", "not_in_frame", "doors", "camera",
-                    "during_shot_after_start_frame", "doors_at_end_of_shot", "where", "holding"):
+        for key in ("shot_facts", "start_frame", "in_frame", "partly_in_frame", "not_in_frame", "lying", "doors",
+                    "looks_like", "camera", "during_shot_after_start_frame", "doors_at_end_of_shot", "where",
+                    "holding", "room_sets"):
             assert key in block, key
     assert "start_state" in rc3_shot_facts.RC3_STORYBOARD_FACTS_RULES
     assert "provider_prompt" in rc3_shot_facts.RC3_VIDEO_FACTS_RULES
@@ -358,10 +389,15 @@ def _spec(holder="C_MINA", description=PHONE, prop_id="prop_phone", carry="hand"
     ("a cellphone", "prop_phone", "C_MINA", True),
     ("two old phones", "prop_phone", "C_MINA", True),
     ("anything at all", "I_MINA_PHONE", "C_MINA", True),  # staging reused the item's ID
-    ("earphone", "prop_x", "C_MINA", False),  # a head under four letters: another object
-    ("headphones", "prop_x", "C_MINA", False),  # a plural ending a longer word
-    ("a telephone pole", "prop_x", "C_MINA", True),  # a residual: "tele" + "phone" (recorded in the report)
-    ("a phonebook", "prop_x", "C_MINA", False),  # the key word must end the word
+    pytest.param("a cellphones", "prop_phone", "C_MINA", True, marks=FIXPASS),  # a known compound's plural
+    ("earphone", "prop_x", "C_MINA", False),  # another object
+    ("headphones", "prop_x", "C_MINA", False),
+    pytest.param("a telephone pole", "prop_x", "C_MINA", False, marks=FIXPASS),  # R-3: whole words only
+    pytest.param("a silver microphone", "prop_x", "C_MINA", False, marks=FIXPASS),
+    pytest.param("a red megaphone", "prop_x", "C_MINA", False, marks=FIXPASS),
+    pytest.param("a saxophone", "prop_x", "C_MINA", False, marks=FIXPASS),
+    pytest.param("a xylophone mallet", "prop_x", "C_MINA", False, marks=FIXPASS),
+    ("a phonebook", "prop_x", "C_MINA", False),
     ("a lit screen", "prop_x", "C_MINA", False),
     (PHONE, "prop_phone", "C_JUN", False),  # Mina's phone in Jun's hand
 ])
@@ -407,13 +443,14 @@ def test_validate_adds_a_linked_item_s_sheet_after_the_storyboard_s_references()
     assert elsewhere["added"] == []
 
 
+@FIXPASS
 def test_the_budget_counts_a_linked_item_as_an_item_in_frame():
     from app.core import rc3_reference_budget as budget
 
     spec = {"visibleCast": [{"entityId": "C_MINA"}], "props": [{"entityId": "prop_phone"}]}
     refs = [{"assetId": ITEM, "role": "sheet", "imageRef": "https://cdn/phone.png"}]
     assert budget.classify(refs, spec)[0]["kind"] == budget.SHEET_NOT_IN_FRAME
-    entry = budget.classify(refs, spec, linked={"I_MINA_PHONE"})[0]
+    entry = budget.classify(refs, spec, linked={ITEM})[0]  # R-8: by asset ID, colon-safe
     assert (entry["kind"], entry["tier"]) == (budget.ITEM, budget.MANDATORY)
 
 
@@ -443,6 +480,7 @@ def _keyframe(doc: dict, shot_id: str, **kw) -> str:
                                handoff=True, **kw)
 
 
+@FIXPASS
 def test_a_close_up_keeps_its_over_the_shoulder_partner_at_the_frame_edge(registered):
     doc = scene_doc()
     before = _keyframe(doc, "S03_SH02").split("\n")
@@ -451,8 +489,8 @@ def test_a_close_up_keeps_its_over_the_shoulder_partner_at_the_frame_edge(regist
     assert gone in before and gone not in after
     assert after == [EDGE_LINE if line == gone else line for line in before]
     sh05 = _keyframe(doc, "S03_SH05", partners=True)
-    assert (f"At the frame edge: Jun at screen right, in the background, {IN_HALL}: {EDGE}.") in sh05
-    assert "Not in frame: Jun" not in sh05
+    assert BACK_LINE in sh05  # R-6: a background partner is small and blurred, seen through the door, not a shoulder
+    assert "Not in frame: Jun" not in sh05 and "shoulder" not in sh05
 
 
 @pytest.mark.parametrize("shot_id", ["S03_SH01", "S03_SH03", "S03_SH04", "S03_SH06", "S03_SH07", "S03_SH08",
@@ -470,6 +508,7 @@ def test_no_partner_across_a_door_that_is_not_open_or_moves_in_the_shot_or_witho
     assert "At the frame edge" not in _keyframe(doc, "S03_SH02", partners=True)
 
 
+@FIXPASS
 @pytest.mark.parametrize("with_room", [False, True])
 def test_qa_q2_sh011_the_close_up_through_the_door_crack_stays_one_person(registered, with_room):
     """The stored QA Q2 staging (``rc4_e1/stored_stagings.json``, ``stored_a``), stamped with and without the Bible
@@ -488,15 +527,17 @@ def test_qa_q2_sh011_the_close_up_through_the_door_crack_stays_one_person(regist
     assert "At the frame edge" not in plain
     facts = carry.facts_for_shot(doc, "SH011", shot_facts=True)
     assert facts["partners"] == []
-    assert facts["shotFacts"]["start_frame"]["at_frame_edge"] == []
+    assert facts["shotFacts"]["start_frame"]["partly_in_frame"] == []
     # the door at the start and the end: staging's name without the room, the Bible's ("door") with it
-    start, end = facts["shotFacts"]["start_frame"]["doors"], facts["shotFacts"]["doors_at_end_of_shot"]
+    start, end = facts["shotFacts"]["start_frame"]["doors"], facts["shotFacts"].get("doors_at_end_of_shot")
     if with_room:
-        assert start == end == [{"door": "door", "position": "closed", "held_by": None}]
+        assert start == [{"door": "door", "position": "closed", "held_by": None}] and end is None  # R-9
     else:
         assert [d["position"] for d in start] == ["open"] and [d["position"] for d in end] == ["closed"]
+        assert start[0]["door"] == "door" and start[0]["looks_like"]  # R-9: one door, named short after its look
 
 
+@FIXPASS
 def test_framing_names_the_partner_at_the_frame_edge(registered):
     from app.core import rc3_handoff_carry as carry
     from app.core import rc3_shot_spec
@@ -504,43 +545,70 @@ def test_framing_names_the_partner_at_the_frame_edge(registered):
     doc = scene_doc()
     spec = rc3_shot_spec.build(doc, "S03_SH02", set())
     base = FIX["stored"]["S03_SH02"]["framing"]
-    partners = carry.facts_for_shot(doc, "S03_SH02", shot_facts=True)["partners"]
-    assert partners == [{"entityId": "C_MINA", "name": "Mina", "side": "left", "depth": "fore", "where": IN_ENTRY}]
+    partners = carry.facts_for_shot(doc, "S03_SH02", partners=True)["partners"]  # R-11: the keyframe's cheap read
+    assert partners == [{"entityId": "C_MINA", "name": "Mina", "side": "left", "depth": "fore", "where": IN_ENTRY,
+                         "through": True}]
     line = rc3_shot_spec.framing_line(spec, named=True, partners=partners)
-    assert line == base.replace(
-        " Nobody else.", " At the frame edge, only a blurred shoulder or silhouette: Mina (left, foreground). Nobody else.")
+    assert line == base.replace(" Nobody else.", " At the frame edge, only a blurred shoulder: Mina (left, foreground). "
+                                                 "Nobody else.")
+    back = [{"name": "Jun", "side": "right", "depth": "back"}]
+    assert rc3_shot_spec.framing_line(spec, partners=back).endswith(
+        " In the background, only small and blurred: Jun (right, background). Nobody else.")
     assert rc3_shot_spec.framing_line(spec, named=True, partners=[]) == base
     assert rc3_shot_spec.framing_line(spec, named=True, camera=CAMERA_IN, partners=partners) == f"{line} {CAMERA_IN}"
 
 
+@FIXPASS
 @pytest.mark.parametrize("structured", [False, True])
-def test_the_check_counts_the_partner_and_asks_for_a_shoulder_not_for_nobody(registered, structured):
+def test_the_check_does_not_count_the_partner_and_asks_softly_for_a_shoulder(registered, structured):
+    """R-2: the partner stays out of the hard head count (its number, ``names`` and correction); only a soft question
+    asks for the shoulder, so a missing shoulder never asks for a full second figure and never acts."""
     from app.core import rc3_handoff_carry as carry
     from app.core import rc3_visual_qa
 
     doc = scene_doc()
     items = rc3_visual_qa.keyframe_checklist(doc, "S03_SH02", conditions=True, sheet_look=True, keyframe_fixes=True,
                                              structured=structured)
-    facts = carry.facts_for_shot(doc, "S03_SH02", shot_facts=True)
-    out = carry.checklist(items, facts)
+    out = carry.checklist(items, carry.facts_for_shot(doc, "S03_SH02", partners=True))
     crowd = out[0]
-    assert crowd["kind"] == "crowd" and crowd["question"].endswith("Are there exactly 2 people?")
-    assert crowd["count"] == 2
+    assert crowd["kind"] == "crowd" and crowd["count"] == 1 and crowd["severity"] == "hard"
+    assert crowd["question"].endswith("Do not count a blurred shoulder at the frame edge. Are there exactly 1 person?")
     if structured:
-        assert crowd["names"] == ["Jun", "Mina"]
+        assert crowd["names"] == ["Jun"]
     assert not any(i["question"] == "Is Mina visible?" for i in out)
     edge = [i for i in out if i["kind"] == "edge"]
     assert edge == [{"id": edge[0]["id"], "kind": "edge", "severity": "soft",
-                     "question": "Is Mina shown only as a blurred shoulder or silhouette at the frame edge, with no "
-                                 "face?",
+                     "question": "Is Mina shown only as a blurred shoulder at the frame edge, with no face?",
                      "expect": "yes",
-                     "correction": "redraw with Mina only as a blurred shoulder or silhouette at the left frame edge, "
-                                   "no face"}]
+                     "correction": "redraw with Mina only as a blurred shoulder at the left frame edge, no face"}]
     assert [i["id"] for i in out] == [f"q{n + 1}" for n in range(len(out))]
-    # CD-105's facts (no partners) leave the count as it was
-    assert carry.checklist(items, carry.facts_for_shot(doc, "S03_SH02"))[0]["count"] == 1
+    assert carry.checklist(items, carry.facts_for_shot(doc, "S03_SH02"))[0]["count"] == 1  # CD-105's facts
 
 
+@FIXPASS
+@pytest.mark.parametrize("count", [1, 2, 3])
+def test_no_hard_finding_ever_asks_for_the_partner_as_on_their_sheet(registered, count):
+    """R-2 (review probe3): whatever head count the model reports, no hard correction names the partner."""
+    from app.core import rc3_handoff_carry as carry
+    from app.core import rc3_visual_qa as vq
+
+    doc = scene_doc()
+    items = vq.keyframe_checklist(doc, "S03_SH02", conditions=True, sheet_look=True, keyframe_fixes=True,
+                                  structured=True)
+    out = carry.checklist(items, carry.facts_for_shot(doc, "S03_SH02", partners=True))
+    edge = next(i for i in out if i["kind"] == "edge")
+    reply = {"answers": [{"id": out[0]["id"], "answer": "yes" if count == 1 else "no", "count": count},
+                         {"id": edge["id"], "answer": "no"}]}
+    findings = vq.judge(out, reply, structured=True)["findings"]
+    hard = [f for f in findings if f.get("severity") == "hard"]
+    assert not any("Mina" in str(f.get("correction")) for f in hard)
+    assert not any("each as on their sheet" in str(f.get("correction")) for f in findings)
+    assert [f["kind"] for f in findings if "Mina" in str(f.get("correction"))] == ["edge"]  # the missing shoulder
+    assert all(f["severity"] == "soft" for f in findings if f["kind"] == "edge")
+    assert vq.blocking_findings({"findings": findings}, {"edge", "crowd"}) == hard  # only the cast's count can act
+
+
+@FIXPASS
 @pytest.mark.asyncio
 async def test_the_keyframe_of_a_close_up_draws_and_checks_its_partner_with_the_switch_on(monkeypatch, registered):
     from app.workers.handlers import rc3_frame_generation as handler
@@ -553,7 +621,7 @@ async def test_the_keyframe_of_a_close_up_draws_and_checks_its_partner_with_the_
     assert result["status"] == "completed", state.queue.failures
     frame = state.runs.frame
     assert EDGE_LINE in frame["stagingBlock"]
-    assert "At the frame edge, only a blurred shoulder or silhouette: Mina (left, foreground)." in frame["sentPrompt"]
+    assert "At the frame edge, only a blurred shoulder: Mina (left, foreground)." in frame["sentPrompt"]
     assert any(i["kind"] == "edge" for i in asked[0])
     assert "CHAR:C_MINA" not in [r["assetId"] for r in frame["references"]]  # a shoulder gets no sheet
 
@@ -614,13 +682,14 @@ def test_a_partner_is_kept_only_where_the_camera_can_see_their_shoulder(state, s
     assert [i["entity_id"] for i in found] == (["P"] if kept else [])
 
 
+@FIXPASS
 def test_a_partner_needs_the_first_frame_and_the_partners_argument(registered):
     doc = scene_doc()
     assert "At the frame edge" not in sg.staging_for_shot(doc, "S03_SH02", {}, handoff=True, partners=True)
     assert "At the frame edge" not in _keyframe(doc, "S03_SH02")
     assert "At the frame edge" in sg.staging_for_shot(doc, "S03_SH02", {}, first_frame=True, partners=True)
     facts = carry_facts(doc, "S03_SH02", first_frame=False)
-    assert facts["partners"] == [] and facts["shotFacts"]["start_frame"]["at_frame_edge"] == []
+    assert facts["partners"] == [] and facts["shotFacts"]["start_frame"]["partly_in_frame"] == []
 
 
 def carry_facts(doc, shot_id, **kw):
@@ -629,18 +698,22 @@ def carry_facts(doc, shot_id, **kw):
     return carry.facts_for_shot(doc, shot_id, shot_facts=True, **kw)
 
 
+@FIXPASS
 def test_without_shot_facts_the_reader_gives_exactly_cd105_s_keys(registered):
     from app.core import rc3_handoff_carry as carry
 
     doc = scene_doc()
     base = carry.facts_for_shot(doc, "S03_SH02")
     assert set(base) == {"roomless", "beyond", "shown", "camera", "set", "farSide", "sides"}
-    assert carry_facts(doc, "S03_SH02") == {**base, "shotFacts": FACTS["S03_SH02"],
-                                            "partners": [{"entityId": "C_MINA", "name": "Mina", "side": "left",
-                                                          "depth": "fore", "where": IN_ENTRY}]}
+    partner = [{"entityId": "C_MINA", "name": "Mina", "side": "left", "depth": "fore", "where": IN_ENTRY,
+                "through": True}]
+    assert carry.facts_for_shot(doc, "S03_SH02", partners=True) == {**base, "partners": partner}  # R-11
+    full = carry_facts(doc, "S03_SH02")
+    assert set(full) == {*base, "shotFacts", "partners"} and full["partners"] == partner
 
 
-def test_the_partner_s_check_question_without_a_side_and_a_count_it_cannot_read():
+@FIXPASS
+def test_the_partner_s_check_question_by_depth_without_a_side_and_a_count_it_cannot_read():
     from app.core import rc3_handoff_carry as carry
 
     items = [{"id": "q1", "kind": "crowd", "severity": "hard", "question": "Is the image free of people?",
@@ -652,14 +725,19 @@ def test_the_partner_s_check_question_without_a_side_and_a_count_it_cannot_read(
     out = carry.checklist(items, {"partners": [{"name": "Ann", "side": "center", "depth": "fore"}]})
     assert out[0] == {**items[0]}  # no count: left as it is
     assert out[1]["kind"] == "edge" and out[1]["correction"] == (
-        "redraw with Ann only as a blurred shoulder or silhouette at the frame edge, no face")
+        "redraw with Ann only as a blurred shoulder at the frame edge, no face")
     assert out[2] == items[2]  # not a partner
     right = carry.checklist(items, {"partners": [{"name": "Ann", "side": "right"}]})
     assert right[1]["correction"].endswith("at the right frame edge, no face")
-    counted = [{**items[0], "question": "Count. Are there exactly 1 person?", "count": 1}]
-    out = carry.checklist(counted, {"partners": [{"name": "Ann"}, {"name": "Bo"}]})
-    assert (out[0]["question"], out[0]["count"]) == ("Count. Are there exactly 3 people?", 3)
-    assert "names" not in out[0]
+    back = carry.checklist(items, {"partners": [{"name": "Ann", "side": "right", "depth": "back"}]})
+    assert (back[1]["question"], back[1]["correction"]) == (
+        "Is Ann shown only small and blurred in the background, with no face?",
+        "redraw with Ann only small and blurred in the background, no face")
+    counted = [{**items[0], "question": "Count. Are there exactly 1 person?", "count": 1, "names": ["Cy"]}]
+    out = carry.checklist(counted, {"partners": [{"name": "Ann"}, {"name": "Bo", "depth": "back"}]})
+    assert (out[0]["question"], out[0]["count"], out[0]["names"]) == (
+        "Count. Do not count a blurred shoulder at the frame edge or a small blurred figure in the background. Are "
+        "there exactly 1 person?", 1, ["Cy"])
 
 
 def test_a_person_s_facts_with_no_described_zone_a_room_s_outside_space_and_a_walk(registered):
@@ -782,7 +860,8 @@ async def test_the_keyframe_counts_the_linked_item_as_an_item_in_its_reference_r
 
 
 @pytest.mark.parametrize("description,key,carried", [
-    ("two boxes", "box", True), ("a box", "box", True), ("boxes", "boxe", True), ("an inbox", "box", False), ("a toolbox", "box", True),
+    ("two boxes", "box", True), ("a box", "box", True), ("boxes", "boxe", True), ("an inbox", "box", False),
+    pytest.param("a toolbox", "box", False, marks=FIXPASS),
     (None, "xx", False), ("", "xx", False), (None, "x", False), ("a phone", "phone", True), ("a lit screen", "phone", False),
 ])
 def test_a_description_carries_a_key_word_as_a_word_its_plural_or_a_long_compound_s_tail(description, key, carried):
@@ -944,3 +1023,226 @@ async def test_with_the_budget_applied_the_record_keeps_each_reference_s_own_slo
     sent = {e["slot"] for e in record["sent"] if e.get("slot") is not None}
     omitted = {e["slot"] for e in record["omitted"] if e.get("slot") is not None}
     assert omitted and not sent & omitted and sent | omitted == set(range(len(sent) + len(omitted)))
+
+
+# --- the fix pass (review cd106-2026-12-08/03-review.md) -----------------------------------------------------------------
+
+
+def _passthrough(doc: dict, scene: str = "SCENE_02", code: str = "ENGINE_ERROR") -> dict:
+    """The doc with one scene stamped as one the engine could not walk (review probe2)."""
+    doc["sceneGraphs"][scene]["graph"]["stamp"]["reader"]["passthrough"] = code
+    return doc
+
+
+@FIXPASS
+@pytest.mark.parametrize("code", ["ENGINE_ERROR", "ROOM_UNAVAILABLE"])
+def test_r1_a_scene_the_engine_could_not_walk_is_skipped_and_recorded(registered, code):
+    from app.core import rc3_handoff_carry as carry
+
+    doc = _passthrough(scene_doc(), code=code)
+    shots = [s["shot_id"] for s in doc["direction"]["shots"]]
+    skipped: list = []
+    facts = carry.shot_facts(doc, shots, skipped=skipped)
+    assert [f["shot_id"] for f in facts] == [s for s in shots if s.startswith("S03_")]
+    assert skipped == [{"sceneId": "SCENE_02", "reason": code, "shots": ["S02_SH01", "S02_SH02"]}]
+    assert carry.shot_facts(doc, shots) == facts  # no record asked: the same facts
+
+
+@FIXPASS
+def test_r1_a_malformed_stamp_or_the_readers_off_still_fail_closed(registered, monkeypatch):
+    from app.core import rc3_handoff_carry as carry
+
+    doc = scene_doc()
+    doc["sceneGraphs"]["SCENE_02"]["graph"]["stamp"]["reader"] = "not a reader"
+    with pytest.raises(sg.StampedGraphError):
+        carry.shot_facts(doc, ["S02_SH01"], skipped=[])
+    monkeypatch.setattr(sg, "_V2_READERS", {})
+    with pytest.raises(sg.StampedGraphError):
+        carry.shot_facts(_passthrough(scene_doc()), ["S03_SH04"], skipped=[])
+
+
+@FIXPASS
+@pytest.mark.asyncio
+async def test_r1_05_runs_without_the_unwalked_scene_s_facts_and_records_it(monkeypatch, registered):
+    from app.workers.handlers import rc3_storyboard_generation as handler
+
+    state = storyboard_job(monkeypatch, ())
+    _passthrough(state.runs.direction)
+    monkeypatch.setattr(handler.settings, SWITCH, True)
+    result = await handler.process_rc3_storyboard("sb-1")
+    assert result["status"] == "completed", state.queue.failures
+    assert [f["shot_id"] for f in state.sent[0]["payload"]["shot_facts"]][0] == "S03_SH01"
+    record = next(w["shotFacts"] for w in state.runs.writes if "shotFacts" in w)
+    assert record["skipped"] == [{"sceneId": "SCENE_02", "reason": "ENGINE_ERROR", "shots": ["S02_SH01", "S02_SH02"]}]
+
+
+def _video_on_shot(monkeypatch, shot_id: str, **flags):
+    """``video_job`` with its one direction shot renamed to ``shot_id``."""
+    state = video_job(monkeypatch, False, False)
+    runs = state.runs
+    runs.direction["direction"]["shots"][0]["shot_id"] = shot_id
+    runs.storyboard["storyboard"]["frames"][0]["shot_id"] = shot_id
+    runs.frames[0]["shotId"] = shot_id
+    return state
+
+
+@FIXPASS
+@pytest.mark.asyncio
+async def test_r1_06_runs_without_the_unwalked_scene_s_facts_and_records_it(monkeypatch, registered):
+    from app.workers.handlers import rc3_video_request_generation as handler
+
+    state = _video_on_shot(monkeypatch, "S02_SH01")
+    _passthrough(state.runs.direction)
+    monkeypatch.setattr(handler.settings, SWITCH, True)
+    result = await handler.process_rc3_video_request("plan-1")
+    assert result["status"] == "completed", state.queue.failures
+    assert "shot_facts" not in state.sent[0]["payload"] and state.sent[0]["template"]["id"] == "rc3_video_request"
+    record = next(w["shotFacts"] for w in state.runs.writes if "shotFacts" in w)
+    assert record == {"shots": [], "skipped": [{"sceneId": "SCENE_02", "reason": "ENGINE_ERROR",
+                                                "shots": ["S02_SH01"]}]}
+
+
+@FIXPASS
+@pytest.mark.asyncio
+async def test_r8_06_tells_the_keyframe_s_cast_by_the_setting_not_always_the_close_up_rule(monkeypatch, registered):
+    from app.workers.handlers import rc3_video_request_generation as handler
+
+    state = _video_on_shot(monkeypatch, "S03_SH02")
+    monkeypatch.setattr(handler.settings, SWITCH, True)
+    monkeypatch.setattr(handler.settings, "rc3_keyframe_fixes_enabled", False)
+    await handler.process_rc3_video_request("plan-1")
+    start = state.sent[0]["payload"]["shot_facts"][0]["start_frame"]
+    assert [p["ref"] for p in start["in_frame"]] == ["C_MINA", "C_JUN"] and start["partly_in_frame"] == []
+
+
+@pytest.mark.parametrize("known,holder,item,description,linked", [
+    pytest.param(["C_NARIN_PRESENT", "C_NARIN_CHILD", "C_MOM_OF_NARIN"], "C_MOM_OF_NARIN", "I_NARIN_PHONE",
+                 "a flip phone", False, marks=FIXPASS),
+    (["C_NARIN_PRESENT", "C_NARIN_CHILD", "C_MOM_OF_NARIN"], "C_NARIN_CHILD", "I_NARIN_PHONE", "a flip phone", True),
+    (["C_NARIN_PRESENT", "C_MOM_OF_NARIN"], "C_NARIN_PRESENT", "I_NARIN_PHONE", "a flip phone", True),
+    pytest.param(["C_NARIN", "C_EUNHO"], "C_EUNHO", "I_EUNHO_KEY", "a glass of whiskey", False, marks=FIXPASS),
+    (["C_NARIN", "C_EUNHO"], "C_EUNHO", "I_EUNHO_KEY", "a brass key", True),
+    pytest.param(["C_NARIN"], "C_NARIN", "I_NARIN_LETTER", "a monthly newsletter", False, marks=FIXPASS),
+    pytest.param(["C_NARIN"], "C_NARIN", "I_NARIN_BOOK", "a spiral notebook", False, marks=FIXPASS),
+    pytest.param(["C_NARIN"], "C_NARIN", "I_NARIN_RING", "a bouquet of flowering branches", False, marks=FIXPASS),
+    (["C_NARIN"], "C_NARIN", "I_NARIN_RING", "a silver ring", True),
+    (["C_NARIN"], "C_NARIN", "I_PHONE", "a smartphone", True),  # no owner in the ID: anyone's
+    (["C_NARIN"], "C_NARIN", "I_NARINS_PHONE", "a phone", False),  # "narins" is no family: a key word
+])
+def test_r3_an_item_links_by_whole_words_and_its_owner_s_life_stage_family(known, holder, item, description, linked):
+    from app.core import rc3_handoff_carry as carry
+
+    spec = {"knownCharacters": known, "props": [{"entityId": "prop_x", "heldBy": holder, "description": description}]}
+    links = carry.item_links(spec, {f"ITEM:{item}": {"imageRef": "https://cdn/x.png"}})
+    assert links == ({"prop_x": f"ITEM:{item}"} if linked else {})
+
+
+@FIXPASS
+def test_r4_r5_the_blocks_scope_only_to_state_changes_and_put_shot_facts_first():
+    from app.prompts import rc3_shot_facts
+
+    for block in (rc3_shot_facts.RC3_STORYBOARD_FACTS_RULES, rc3_shot_facts.RC3_VIDEO_FACTS_RULES):
+        assert "review" in block and "neighbour_states" in block and "room_sets" in block
+        assert "looks_like" in block and "새 문" in block
+        assert "doors_at_end_of_shot이 없으면" in block
+    video = rc3_shot_facts.RC3_VIDEO_FACTS_RULES
+    assert "연기, 대사, 카메라 움직임" in video and "첫 샷의 start_frame" in video
+    assert "during_shot_after_start_frame의 일만" not in video  # R-4: never "only these events happen"
+
+
+@FIXPASS
+def test_r7_someone_who_arrives_later_is_never_in_the_start_frame(registered):
+    """REF S02 (``rc4_e1_support``): the visitor arrives during SH006."""
+    from app.core import rc3_handoff_carry as carry
+    from tests.test_rc3_state_v2_visual_qa import _ref_doc
+
+    doc = _ref_doc()
+    shot = next(s for g in doc["sceneGraphs"].values() for s in g["graph"]["scene"]["shots"]
+                if any(e.get("verb") in sg._ARRIVE for e in s.get("events") or []))
+    arriving = next(e["actor"] for e in shot["events"] if e.get("verb") in sg._ARRIVE)
+    for keyframe_fixes in (True, False):
+        (facts,) = carry.shot_facts(doc, [shot["shot_id"]], keyframe_fixes=keyframe_fixes)
+        assert arriving not in [p["ref"] for p in facts["start_frame"]["in_frame"]]
+        assert arriving not in [p["ref"] for p in facts["start_frame"]["not_in_frame"]]
+        assert any("arrive" in x or "enter" in x or "appear" in x for x in facts["during_shot_after_start_frame"])
+
+
+@FIXPASS
+def test_r9_the_door_s_short_name_is_the_place_set_s_own_and_its_end_is_left_out_when_unchanged(registered):
+    from app.core import rc3_handoff_carry as carry
+
+    doc = scene_doc()
+    doc["direction"]["shots"] = [{**s, "asset_ids": ["BG:L1"]} for s in doc["direction"]["shots"]]
+    doc["assets"] = [*doc["assets"]]
+    room_sets = {"L_FLAT": {"name": "flat", "fixed_elements": ["bed", "front door", "window"]}}
+    (sh06,) = carry.shot_facts(doc, ["S03_SH06"], room_sets=room_sets)
+    assert sh06["start_frame"]["doors"] == [{"door": "front door", "looks_like": DOOR, "position": "open",
+                                             "held_by": None}]
+    assert sh06["during_shot_after_start_frame"][0] == "Mina closes the front door."
+    two = {"L_FLAT": {"name": "flat", "fixed_elements": ["front door", "back door"]}}
+    (sh06,) = carry.shot_facts(doc, ["S03_SH06"], room_sets=two)  # which one? the plain door word
+    assert sh06["start_frame"]["doors"][0]["door"] == "door"
+    (sh04,) = carry.shot_facts(doc, ["S03_SH04"])
+    assert "doors_at_end_of_shot" not in sh04
+
+
+@FIXPASS
+def test_r9_two_doors_keep_their_full_names(registered):
+    from app.core import rc3_handoff_carry as carry
+
+    facts = {"shot_id": "X", "start_frame": {"in_frame": [], "partly_in_frame": [], "not_in_frame": [], "lying": [],
+                                             "doors": [{"door": "Red door", "position": "open", "held_by": None},
+                                                       {"door": "Blue door", "position": "open", "held_by": None}],
+                                             "camera": None},
+             "during_shot_after_start_frame": ["Ann closes Red door."],
+             "doors_at_end_of_shot": [{"door": "Red door", "position": "closed", "held_by": None},
+                                      {"door": "Blue door", "position": "open", "held_by": None}]}
+    assert carry._short_doors(copy.deepcopy(facts), None) == facts
+    window = {**facts, "start_frame": {**facts["start_frame"], "doors": [
+        {"door": "Tall window", "position": "open", "held_by": None}]}, "doors_at_end_of_shot": [
+        {"door": "Tall window", "position": "open", "held_by": None}]}
+    out = carry._short_doors(copy.deepcopy(window), None)
+    assert out["start_frame"]["doors"] == window["start_frame"]["doors"] and "doors_at_end_of_shot" not in out
+
+
+@FIXPASS
+def test_r10_a_loose_prop_says_where_it_lies_at_the_start(registered):
+    from app.core import rc3_handoff_carry as carry
+
+    (sh01,) = carry.shot_facts(scene_doc(), ["S02_SH01"])
+    assert sh01["start_frame"]["lying"] == [{"item": PHONE, "where": "in the corner with the single bed under the "
+                                                                     "window"}]
+    assert sh01["during_shot_after_start_frame"][0] == f"Mina picks up {PHONE}."
+
+
+@FIXPASS
+@pytest.mark.asyncio
+async def test_r11_the_keyframe_reads_only_its_partners_and_draws_without_them_if_that_fails(monkeypatch, registered):
+    from app.core import rc3_handoff_carry as carry
+    from app.workers.handlers import rc3_frame_generation as handler
+
+    calls = []
+    real = carry.facts_for_shot
+
+    def spy(*args, **kwargs):
+        calls.append(kwargs)
+        return real(*args, **kwargs)
+
+    state, _asked = keyframe_env(monkeypatch, "S03_SH02")
+    for name in DEMO_ON:
+        monkeypatch.setattr(handler.settings, name, True)
+    monkeypatch.setattr(handler.settings, SWITCH, True)
+    monkeypatch.setattr(carry, "facts_for_shot", spy)
+    assert (await handler.process_rc3_frame("frame-1"))["status"] == "completed"
+    assert calls and all(c.get("partners") is True and "shot_facts" not in c for c in calls)
+
+    from app.core import rc3_state_v2 as v2
+
+    def broken(*_a, **_k):
+        raise RuntimeError("partner read failed")
+
+    monkeypatch.setattr(v2, "_carry_partner_entries", broken)
+    state, _asked = keyframe_env(monkeypatch, "S03_SH02")
+    result = await handler.process_rc3_frame("frame-1")
+    assert result["status"] == "completed", state.queue.failures
+    assert "At the frame edge" not in state.runs.frame["sentPrompt"]
