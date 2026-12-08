@@ -1149,7 +1149,8 @@ def test_r9_the_door_s_short_name_is_the_place_set_s_own_and_its_end_is_left_out
     from app.core import rc3_handoff_carry as carry
 
     doc = scene_doc()
-    doc["direction"]["shots"] = [{**s, "asset_ids": ["BG:L1"]} for s in doc["direction"]["shots"]]
+    doc["direction"]["shots"] = [{**s, "asset_ids": ["CHAR:C_MINA", "BG:L1"] if s["shot_id"] == "S03_SH06" else []}
+                                 for s in doc["direction"]["shots"]]
     doc["assets"] = [*doc["assets"]]
     room_sets = {"L1": {"name": "flat", "fixed_elements": ["bed", "front door", "window"]}}
     (sh06,) = carry.shot_facts(doc, ["S03_SH06"], room_sets=room_sets)
@@ -1225,3 +1226,63 @@ async def test_r11_the_keyframe_reads_only_its_partners_and_draws_without_them_i
     result = await handler.process_rc3_frame("frame-1")
     assert result["status"] == "completed", state.queue.failures
     assert "At the frame edge" not in state.runs.frame["sentPrompt"]
+
+
+
+# --- fix pass: mutation remediation ---------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("depth,through,words", [
+    ("back", True, "only small and blurred in the background, seen through the open doorway, no face"),
+    ("back", False, "only small and blurred in the background, no face"),
+    ("fore", True, "only a blurred shoulder at the frame edge, no face"),
+    (None, False, "only a blurred shoulder at the frame edge, no face"),
+])
+def test_a_partner_is_worded_by_depth(depth, through, words):
+    from app.core import rc3_handoff_carry as carry
+
+    assert carry.partner_words(depth, through) == words
+    if depth == "back":
+        assert carry.partner_words(depth) == "only small and blurred in the background, no face"
+
+
+def test_the_background_partner_s_facts(registered):
+    from app.core import rc3_handoff_carry as carry
+
+    (sh05,) = carry.shot_facts(scene_doc(), ["S03_SH05"])
+    assert sh05["start_frame"]["partly_in_frame"] == [
+        {"ref": "C_JUN", "name": "Jun", "screen": "right", "depth": "back", "where": F_HALL, "shown_as": SMALL_THROUGH}]
+
+
+def test_a_handphone_is_a_phone():
+    from app.core import rc3_handoff_carry as carry
+
+    assert carry.item_links(_spec(description="a handphone"), SOURCES) == {"prop_phone": ITEM}
+
+
+def test_a_shot_without_an_end_and_two_partners_of_one_kind():
+    from app.core import rc3_handoff_carry as carry
+
+    facts = {"shot_id": "X", "start_frame": {"in_frame": [], "partly_in_frame": [], "not_in_frame": [], "lying": [],
+                                             "doors": [{"door": "Red front door", "position": "open", "held_by": None}],
+                                             "camera": "Camera: by the Red front door."},
+             "during_shot_after_start_frame": ["Ann opens Red front door wider."]}
+    out = carry._short_doors(copy.deepcopy(facts), None)
+    assert out["start_frame"]["camera"] == "Camera: by the door." and "doors_at_end_of_shot" not in out
+    assert out["during_shot_after_start_frame"] == ["Ann opens the door wider."]
+    items = [{"id": "q1", "kind": "crowd", "severity": "hard", "question": "Count. Are there exactly 1 person?",
+              "expect": "yes", "correction": "c", "count": 1}]
+    two = carry.checklist(items, {"partners": [{"name": "Ann"}, {"name": "Bo"}]})
+    assert two[0]["question"] == "Count. Do not count a blurred shoulder at the frame edge. Are there exactly 1 person?"
+
+
+def test_framing_groups_partners_by_depth_exactly():
+    from app.core import rc3_shot_spec
+
+    head = "FRAMING (this shot's camera; it wins over how the background picture is framed): close-up."
+    spec = {"framing": {"size": "CU"}, "visibleCast": [{"name": "Ann", "side": "left", "depth": "fore"}]}
+    partners = [{"name": "Bo", "side": "right", "depth": "back"}, {"name": "Cy", "depth": "fore"},
+                {"name": "Di", "depth": "back"}]
+    assert rc3_shot_spec.framing_line(spec, partners=partners) == (
+        f"{head} In frame: Ann (left, foreground). At the frame edge, only a blurred shoulder: Cy (foreground). In the "
+        "background, only small and blurred: Bo (right, background); Di (background). Nobody else.")

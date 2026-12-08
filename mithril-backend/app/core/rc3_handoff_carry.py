@@ -197,8 +197,8 @@ def _set_door(direction_doc: dict[str, Any] | None, shot_id: Any, room_sets: dic
                  if s.get("shot_id") == shot_id), {})
     found: list[str] = []
     for asset_id in shot.get("asset_ids") or []:
-        entry = (room_sets or {}).get(str(asset_id).removeprefix("BG:")) if str(asset_id).startswith("BG:") else None
-        for element in (entry or {}).get("fixed_elements") or []:
+        # a room set is keyed by its background's asset ID without "BG:"; no other asset is a key
+        for element in ((room_sets or {}).get(str(asset_id).removeprefix("BG:")) or {}).get("fixed_elements") or []:
             if _door_like(element) and element not in found:
                 found.append(element)
     return found[0] if len(found) == 1 else None
@@ -215,7 +215,7 @@ def _short_doors(facts: dict[str, Any], set_name: str | None) -> dict[str, Any]:
     # A one-word name ("door", the Bible's) is already short: nothing to shorten.
     short = (set_name or ("door" if _door_like(full) else None)) if full and " " in full.strip() else None
     if short:
-        mention = re.compile(r"\b(?:[Tt]he\s+)?(?:" + re.escape(full) + "|" + re.escape(full[0].lower() + full[1:]) + r")\b")
+        mention = re.compile(r"\b(?:[Tt]he\s+)?" + re.escape(full) + r"\b")
 
         def say(text: Any) -> Any:
             return mention.sub(f"the {short}", text) if isinstance(text, str) else text
