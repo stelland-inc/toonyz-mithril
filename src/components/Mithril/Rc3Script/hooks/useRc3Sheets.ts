@@ -204,8 +204,6 @@ export interface UseRc3Sheets {
    * failed, so a Draw of the row refuses until it is stored or dropped. Optional: page mocks may leave it out.
    */
   unsavedPrompt?: (row: Rc3SheetRow) => Rc3UnsavedPrompt | null;
-  /** The PD undid, by hand, an edit whose save failed: nothing is unsaved any more. */
-  promptUnchanged?: (row: Rc3SheetRow) => void;
   /** Upload reference images for a character / item row (at most 4 in all). */
   addReferences: (row: Rc3SheetRow, files: File[]) => Promise<void>;
   /** Save the prompt with its person sentences removed (as an edit), then draw (D11). */
@@ -752,15 +750,6 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     const edit = promptEditsRef.current.get(projectKey(row));
     return edit && edit.text !== null ? { text: edit.text, failed: edit.error !== null, refused: edit.refused } : null;
   };
-  const promptUnchanged = useCallback(
-    (row: Rc3SheetRow) => {
-      const key = projectKey(row);
-      if (promptEditsRef.current.get(key)?.error == null) return;
-      setPromptEdit(key, null);
-      clearPromptError(row);
-    },
-    [projectKey, setPromptEdit, clearPromptError]
-  );
 
   const addReferencesImpl = useCallback(
     async (row: Rc3SheetRow, files: File[]) => {
@@ -1385,7 +1374,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
 
   return {
     rows, loading, creating, error, states, styleText: stylePrompt(), refresh, createEntries, draw, defaultPrompt,
-    nextDrawing, saveDescription, descriptionUnchanged, savePrompt, rebuildPrompt, unsavedPrompt, promptUnchanged, addReferences, removeReference, removeAndDraw, restore, restoring,
+    nextDrawing, saveDescription, descriptionUnchanged, savePrompt, rebuildPrompt, unsavedPrompt, addReferences, removeReference, removeAndDraw, restore, restoring,
     restoreError, linkOrphan, ...(step3 ? { sameEntity } : {}),
     // C-12 (review C12-R-M3): only with sheets from records on, so the step's API is as before with it off.
     ...(sheetFromRecord ? { recordLook: (row: Rc3SheetRow) => recordLookOf(row, pageLooksRef.current) } : {}),

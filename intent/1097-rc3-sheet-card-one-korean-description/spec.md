@@ -93,7 +93,8 @@ RC3 lane only (stage 41, `Rc3SheetsStep`), behind the RC3 kill-switch (`RC3_ENAB
 1. The 그림 지시문 `Field`, the 한국어로 읽기 block and the added-sentences block are removed (D6). The prompt-unsaved
    banner (`rc3_sheets_prompt_unsaved`) goes with them.
 2. The two notices of D7 render under the description, each with a `data-testid`
-   (`sheet-identity-notice-{id}`, `sheet-style-notice-{id}`).
+   (`sheet-identity-added-notice-{id}`, `sheet-style-notice-{id}`; `sheet-identity-notice-{id}` is the last-drawing
+   notice's).
 3. `Rc3LanguageFlag` stays, now checking the text the next draw would send (built from `promptDescription`).
 4. An edited row (D8) shows the in-use note and the rebuild button. An unedited row shows neither.
 5. A from-record row shows `rc3_sheets_prompt_from_record` as a note, without the box.
