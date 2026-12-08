@@ -768,3 +768,58 @@ async def test_the_keyframe_counts_the_linked_item_as_an_item_in_its_reference_r
         sent = (state.runs.frame.get("envTrace") or {}).get("references") or {}
         kinds = {e.get("assetId"): e.get("kind") for e in sent.get("sent") or []}
         assert kinds.get(ITEM) == "item", (integrity, sent)
+
+
+# --- mutation remediation ----------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("description,key,carried", [
+    ("two boxes", "box", True), ("a box", "box", True), ("boxes", "boxe", True), ("an inbox", "box", False), ("a toolbox", "box", True),
+    (None, "xx", False), ("", "xx", False), ("a phone", "phone", True), ("a lit screen", "phone", False),
+])
+def test_a_description_carries_a_key_word_as_a_word_its_plural_or_a_long_compound_s_tail(description, key, carried):
+    from app.core import rc3_handoff_carry as carry
+
+    assert carry._carries(description, key) is carried
+
+
+def test_an_unheld_prop_is_never_linked_even_to_an_item_with_no_owner_or_its_own_id():
+    from app.core import rc3_handoff_carry as carry
+
+    loose = {"visibleCast": [], "knownCharacters": ["C_MINA"],
+             "props": [{"entityId": "I_PHONE", "heldBy": None, "description": "a phone"}]}
+    sources = {"ITEM:I_PHONE": {"name": "I_PHONE", "imageRef": "https://cdn/phone.png"}}
+    assert carry.item_links(loose, sources) == {}
+    held = {**loose, "props": [{**loose["props"][0], "heldBy": "C_MINA"}]}
+    assert carry.item_links(held, sources) == {"I_PHONE": "ITEM:I_PHONE"}
+
+
+def test_an_item_id_with_a_colon_is_matched_whole():
+    from app.core import rc3_handoff_carry as carry
+
+    spec = {"knownCharacters": [], "props": [{"entityId": "I_PHONE:V2", "heldBy": "C_MINA", "description": "x"}]}
+    assert carry.item_links(spec, {"ITEM:I_PHONE:V2": {"imageRef": "u"}}) == {"I_PHONE:V2": "ITEM:I_PHONE:V2"}
+
+
+@pytest.mark.parametrize("entity,words", [("C__MINA_", ["mina"]), ("_PHONE", ["phone"])])
+def test_an_id_s_empty_words_are_dropped(entity, words):
+    from app.core import rc3_handoff_carry as carry
+
+    assert carry._id_words(entity) == words
+
+
+def test_framing_names_each_cast_member_and_partner_with_what_it_knows_of_their_place():
+    from app.core import rc3_shot_spec
+
+    head = "FRAMING (this shot's camera; it wins over how the background picture is framed): close-up."
+    spec = {"framing": {"size": "CU"}, "visibleCast": [
+        {"name": "Ann", "side": "left", "depth": "fore"}, {"name": "Bo"}, {"name": "Cy", "side": "right"},
+        {"name": "Di", "depth": "back"}, {"name": "Ed", "side": "x"}]}
+    assert rc3_shot_spec.framing_line(spec) == (
+        f"{head} In frame: Ann (left, foreground); Bo; Cy (right); Di (background); Ed (). Nobody else.")
+    partners = [{"name": "Fay", "side": "left", "depth": "fore"}, {"name": "Gus"}]
+    assert rc3_shot_spec.framing_line({**spec, "visibleCast": spec["visibleCast"][:1]}, partners=partners) == (
+        f"{head} In frame: Ann (left, foreground). At the frame edge, only a blurred shoulder or silhouette: "
+        "Fay (left, foreground); Gus. Nobody else.")
+    assert rc3_shot_spec.framing_line({"framing": {"size": "CU"}}, partners=partners) == f"{head} No character in frame."
+    assert rc3_shot_spec.framing_line({"framing": {"size": "CU"}}) == f"{head} No character in frame."
