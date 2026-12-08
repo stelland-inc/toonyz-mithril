@@ -905,3 +905,42 @@ def test_each_block_is_its_header_then_one_rule_per_line(which):
         assert edge.endswith("얼굴이나 온몸을 쓰지 않는다.")
     else:
         assert len(lines) == 6 and edge.endswith("실루엣으로만 쓴다.")
+
+
+@pytest.mark.asyncio
+async def test_with_the_budget_only_measured_the_record_lists_every_reference_sent(monkeypatch, registered):
+    """Reference integrity off: the budget is measured, not applied, so the record lists every reference the draw sent,
+    a duplicate image included (the line CD-106 rewrote to pass ``linked``)."""
+    from app.workers.handlers import rc3_frame_generation as handler
+
+    state, _asked = keyframe_env(monkeypatch, "S03_SH04")
+    sources = state.runs.direction["assetSources"]
+    sources["CHAR:C_JUN"]["imageRef"] = sources["CHAR:C_MINA"]["imageRef"]  # one picture for both sheets
+    for name in DEMO_ON:
+        monkeypatch.setattr(handler.settings, name, True)
+    monkeypatch.setattr(handler.settings, SWITCH, True)
+    monkeypatch.setattr(handler.settings, "rc3_reference_integrity_enabled", False)
+    result = await handler.process_rc3_frame("frame-1")
+    assert result["status"] == "completed", state.queue.failures
+    sent = [e.get("assetId") for e in state.runs.frame["envTrace"]["references"]["sent"]]
+    assert {"CHAR:C_MINA", "CHAR:C_JUN"} <= set(sent)
+
+
+@pytest.mark.asyncio
+async def test_with_the_budget_applied_the_record_keeps_each_reference_s_own_slot(monkeypatch, registered):
+    """Reference integrity on: a duplicate image is left out and every reference keeps the slot it had."""
+    from app.workers.handlers import rc3_frame_generation as handler
+
+    state, _asked = keyframe_env(monkeypatch, "S03_SH04")
+    sources = state.runs.direction["assetSources"]
+    sources["CHAR:C_JUN"]["imageRef"] = sources["CHAR:C_MINA"]["imageRef"]
+    for name in DEMO_ON:
+        monkeypatch.setattr(handler.settings, name, True)
+    monkeypatch.setattr(handler.settings, SWITCH, True)
+    monkeypatch.setattr(handler.settings, "rc3_reference_integrity_enabled", True)
+    result = await handler.process_rc3_frame("frame-1")
+    assert result["status"] == "completed", state.queue.failures
+    record = state.runs.frame["envTrace"]["references"]
+    sent = {e["slot"] for e in record["sent"] if e.get("slot") is not None}
+    omitted = {e["slot"] for e in record["omitted"] if e.get("slot") is not None}
+    assert omitted and not sent & omitted and sent | omitted == set(range(len(sent) + len(omitted)))
