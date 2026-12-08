@@ -2250,6 +2250,23 @@ describe('M0 CP1.1: a draw sends the server config and the genre the page has no
     expectVariantAnchor(byId(rows, 'C_MINA').label);
   });
 
+  it('#1097: a character with a saved face_hidden record is drawn with the hidden-face layout, and without it is not', async () => {
+    const hook = renderHook(() => useRc3Sheets('proj1', twoAges));
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(3));
+    const mina = byId(hook.result.current.rows, 'C_MINA');
+    const hiddenList: Rc3IdentityList = {
+      ...identityList,
+      records: { C_MINA: { inheritsFrom: null, ageNote: '', constraints: [{ kind: 'face_hidden' }], version: 1 } } as any,
+    };
+    const hidden = hook.result.current.nextDrawing(mina, hiddenList).prompt;
+    expect(hidden).toContain("This character's face is NEVER shown");
+    expect(hidden).not.toContain('face close-ups');
+    const plain = hook.result.current.nextDrawing(mina, identityList).prompt;
+    expect(plain).toContain('five face close-ups');
+    expect(plain).not.toContain('NEVER shown');
+    expect(hook.result.current.nextDrawing(mina, null).prompt).toBe(plain);
+  });
+
   it('T2: the run arrives after mount, and the config after the run', async () => {
     const hook = renderHook(({ r }: { r: Rc3Run | null }) => useRc3Sheets('proj1', r), {
       initialProps: { r: null } as { r: Rc3Run | null },

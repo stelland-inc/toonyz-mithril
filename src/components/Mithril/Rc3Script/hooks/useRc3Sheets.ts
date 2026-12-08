@@ -2,7 +2,7 @@
 
 import { arrayUnion } from 'firebase/firestore';
 import { useRc3Config } from '@/lib/rc3/useRc3Config';
-import { fetchRc3Identity, type Rc3IdentityList } from '@/lib/rc3/rc3Identity';
+import { fetchRc3Identity, isFaceHidden, type Rc3IdentityList } from '@/lib/rc3/rc3Identity';
 import {
   fetchRc3SheetLooks,
   fromRecordOf,
@@ -822,13 +822,20 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   const recordLookOf = (row: Rc3SheetRow, looks: Rc3SheetLooks | null) =>
     row.kind === 'character' ? sheetLookFor(looks, row.id) : null;
 
-  const defaultPrompt = (row: Rc3SheetRow, anchor = false, looks: Rc3SheetLooks | null = pageLooksRef.current): string => {
+  const defaultPrompt = (
+    row: Rc3SheetRow,
+    anchor = false,
+    looks: Rc3SheetLooks | null = pageLooksRef.current,
+    identityList: Rc3IdentityList | null = null
+  ): string => {
     const style = stylePrompt();
     if (row.kind === 'background') return buildBgImagePrompt(style, row.description || row.label);
     const ctx = {
       style,
       genre: rc3GenreLabel(pipelineSettingsRef.current?.genreHint),
       identityAssets: Boolean(configRef.current?.identityAssets),
+      // #1097 D10: the saved face-hidden constraint of the list the draw uses; no list is not hidden.
+      faceHidden: row.kind === 'character' && isFaceHidden(identityList?.records?.[row.id] ?? null),
       // S3-004b CP4.2 (O-11): the prompt guard never changes the request; the description is sent as it stands.
     };
     const look = recordLookOf(row, looks);
@@ -856,7 +863,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   ): Rc3NextDrawing =>
     // C-12 (S3-202): a row with an approved look is drawn fresh from it, never from the PD's edit or a #1071 edit.
     rc3NextDrawing(recordLookOf(row, looks) ? rc3RecordRow(row) : row, {
-      defaultPrompt: (anchor) => defaultPrompt(row, anchor, looks),
+      defaultPrompt: (anchor) => defaultPrompt(row, anchor, looks, identityList),
       identityAssets: Boolean(configRef.current?.identityAssets),
       identityList,
       baseNames: Object.fromEntries(rowsRef.current.map((r) => [r.id, r.label])),
