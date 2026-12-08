@@ -412,3 +412,18 @@ def test_r2_the_doorway_set_without_a_door_element_or_its_look():
     bare = {"elements": [{"element": "door", "wall": "far"}]}
     assert rc3_places.beyond_set_block(bare, "the front door", camera=False, doorway=True) == (
         f"{head}\n- The door and its frame: door.\n{rule}")
+
+
+@pytest.mark.parametrize("text,the,at", [
+    ("Tiled entryway inside the flat", "the tiled entryway inside the flat", "in the tiled entryway inside the flat"),
+    ("The hallway", "the hallway", "in the hallway"),
+    ("Mina's front door", "Mina's front door", "in Mina's front door"),
+    ("Seoul Station concourse", "the Seoul Station concourse", "in the Seoul Station concourse"),
+    ("outside the front door", "the outside the front door", "outside the front door"),
+    ("Inside the flat, by the door", "the inside the flat, by the door", "inside the flat, by the door"),
+])
+def test_r6_descriptions_read_mid_sentence(text, the, at):
+    """Mutation remediation (statev2 on 9fbac9933): the possessive and the place-word cases of the mid-sentence words."""
+    from app.core import rc3_state_v2 as v2
+
+    assert v2._carry_the(text) == the and v2._carry_at(text) == at
