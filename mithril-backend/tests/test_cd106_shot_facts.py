@@ -1322,3 +1322,39 @@ def test_cd105_s_reads_of_an_unwalked_scene_still_fail_closed(registered):
     for kw in ({}, {"partners": True}):
         with pytest.raises(sg.StampedGraphError):
             carry.facts_for_shot(doc, "S02_SH01", **kw)
+
+
+def test_a_loose_prop_s_neutral_condition_is_dropped(registered):
+    from app.core import rc3_handoff_carry as carry
+
+    doc = _set_entry(scene_doc(), "SCENE_02", "props", "prop_phone", condition="normal")
+    (sh01,) = carry.shot_facts(doc, ["S02_SH01"])
+    assert [x["item"] for x in sh01["start_frame"]["lying"]] == [PHONE]
+
+
+def _add_prop(doc: dict, scene: str, prop_id: str, **fields) -> dict:
+    graph = doc["sceneGraphs"][scene]["graph"]
+    prop = {"carry": None, "condition": "", "contained_in": None, "description": "", "holder": None, "zone": None,
+            **fields}
+    graph["scene"]["entry"]["props"].append({**prop, "prop_id": prop_id})
+    graph["stamp"]["reader"]["entry"]["props"][prop_id] = dict(prop)
+    return doc
+
+
+def test_a_prop_inside_a_box_or_in_someone_s_hand_is_not_lying_around(registered):
+    from app.core import rc3_handoff_carry as carry
+
+    doc = _add_prop(scene_doc(), "SCENE_02", "prop_box", description="cardboard box", zone="zone_bed")
+    _add_prop(doc, "SCENE_02", "prop_ring", description="silver ring", zone="zone_bed", contained_in="prop_box")
+    _add_prop(doc, "SCENE_02", "prop_cup", description="paper cup", zone="zone_bed", holder="C_MINA", carry="hand")
+    (sh01,) = carry.shot_facts(doc, ["S02_SH01"])
+    lying = [x["item"] for x in sh01["start_frame"]["lying"]]
+    assert "cardboard box" in lying and "silver ring" not in lying and "paper cup" not in lying
+
+
+def test_the_keyframe_s_partner_read_needs_the_first_frame_rule(registered):
+    from app.core import rc3_handoff_carry as carry
+
+    doc = scene_doc()
+    assert carry.facts_for_shot(doc, "S03_SH02", partners=True)["partners"]
+    assert carry.facts_for_shot(doc, "S03_SH02", first_frame=False, partners=True)["partners"] == []
