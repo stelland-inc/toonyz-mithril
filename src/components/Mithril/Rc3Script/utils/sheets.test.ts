@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BackgroundDocument, IdConverterEntity, PropDocument, Rc3SheetDraw } from '../../services/firestore/types';
 import fs from 'fs';
 import path from 'path';
-import { buildRc3SheetRows, glossaryFactsOf, glossaryGaps, keywordsToShow, KEYWORDS_SHOWN, scriptRefs } from './sheets';
+import { buildRc3SheetRows, glossaryFactsOf, glossaryGaps, keywordsToShow, KEYWORDS_SHOWN, promptDescription, scriptRefs } from './sheets';
 
 const script = {
   scenes: [
@@ -695,5 +695,33 @@ describe('M1-8 keywordsToShow (OQ-4, K-3)', () => {
 
   it('ignores values that are not text', () => {
     expect(keywordsToShow([1, null, { a: 1 }, 'ok'] as unknown[], [])).toEqual({ shown: ['ok'], more: 0 });
+  });
+});
+
+describe('promptDescription (#1097 D2)', () => {
+  const row = (extra: object) => ({ description: '붉은 머리', descriptionEn: null, descriptionEnBasis: null, ...extra });
+  it('uses the copy while it was made from exactly this description', () => {
+    expect(promptDescription(row({ descriptionEn: 'Red hair', descriptionEnBasis: '붉은 머리' }))).toBe('Red hair');
+  });
+  it('ignores spaces at the ends: a description saved with a newline still matches its trimmed reload', () => {
+    expect(promptDescription(row({ description: '붉은 머리\n', descriptionEn: 'Red hair', descriptionEnBasis: '붉은 머리' }))).toBe('Red hair');
+    expect(promptDescription(row({ descriptionEn: 'Red hair', descriptionEnBasis: '붉은 머리 ' }))).toBe('Red hair');
+  });
+  it('falls back to the description when the copy is outdated, missing or empty', () => {
+    expect(promptDescription(row({ descriptionEn: 'Red hair', descriptionEnBasis: '푸른 머리' }))).toBe('붉은 머리');
+    expect(promptDescription(row({}))).toBe('붉은 머리');
+    expect(promptDescription(row({ descriptionEn: '', descriptionEnBasis: '붉은 머리' }))).toBe('붉은 머리');
+    expect(promptDescription(row({ descriptionEn: 'Red hair', descriptionEnBasis: '' }))).toBe('붉은 머리');
+  });
+  it('rows read the copy from the doc, and only when both fields are there', () => {
+    const rows = (props: object[]) =>
+      buildRc3SheetRows({
+        script: { scenes: [{ location_ref: 'L_X', beats: [{ actor_refs: ['C_A'] }] }] } as never,
+        storyPack: {} as never, glossary: [], props: props as never, backgrounds: [], 
+      });
+    const withCopy = rows([{ id: 'p', name: 'C_A', category: 'character', description: 'd', descriptionEn: 'e', descriptionEnBasis: 'd' }]);
+    expect(withCopy[0]).toMatchObject({ descriptionEn: 'e', descriptionEnBasis: 'd' });
+    const half = rows([{ id: 'p', name: 'C_A', category: 'character', description: 'd', descriptionEn: 'e' }]);
+    expect(half[0]).not.toHaveProperty('descriptionEn');
   });
 });

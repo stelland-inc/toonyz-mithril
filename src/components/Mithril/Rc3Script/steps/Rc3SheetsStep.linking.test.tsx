@@ -107,6 +107,7 @@ vi.mock('../../services/firestore/idConverter', async (importOriginal) => ({
 vi.mock('../../services/firestore/rc3Sheets', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   markPropSheetDrawPending: fs.markPending,
+  writeDescriptionEn: vi.fn(async () => undefined),
   applyPropSheetDraw: fs.applyDraw,
 }));
 vi.mock('../../services/firestore/jobQueue', async (importOriginal) => ({

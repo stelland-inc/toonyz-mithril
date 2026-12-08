@@ -208,6 +208,7 @@ vi.mock('../../services/firestore/idConverter', async (importOriginal) => ({
 vi.mock('../../services/firestore/rc3Sheets', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   markPropSheetDrawPending: async (...args: unknown[]) => svc.rec('markPropSheetDrawPending', args),
+  writeDescriptionEn: async (...args: unknown[]) => svc.rec('writeDescriptionEn', args),
   applyPropSheetDraw: async (...args: unknown[]) => {
     svc.rec('applyPropSheetDraw', args);
     return null;
@@ -655,6 +656,8 @@ const BASE_SERVICES: Record<string, number> = {
   getBackgrounds: 2,
   markPropSheetDrawPending: 1,
   updateProp: 1,
+  // #1097: the draw writes the English copy of a description that has none.
+  writeDescriptionEn: 1,
 };
 
 describe('R-P2: the page with readable names sends what the base code sent', () => {

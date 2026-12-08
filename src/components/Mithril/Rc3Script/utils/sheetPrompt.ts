@@ -5,7 +5,7 @@ import {
   getObjectDesignSheetPrompt,
 } from '../../PropDesigner/types';
 import type { IdConverterEntity, Rc3Run } from '../../services/firestore/types';
-import type { Rc3SheetRow } from './sheets';
+import { promptDescription, type Rc3SheetRow } from './sheets';
 
 /** What the sheets step builds a character or item sheet prompt from, besides the row. */
 export interface Rc3PropSheetPromptContext {
@@ -27,7 +27,7 @@ export interface Rc3PropSheetPromptContext {
  */
 export function rc3PropSheetPrompt(row: Rc3SheetRow, anchor: boolean, ctx: Rc3PropSheetPromptContext): string {
   const { style, genre } = ctx;
-  const prop = { name: row.label, description: row.description };
+  const prop = { name: row.label, description: promptDescription(row) };
   // The object template already has its own `Style:` slot (#1001 D8).
   if (row.kind === 'item') return getObjectDesignSheetPrompt(prop, genre, style);
   // Uploaded references travel as identity anchors, so the box shows the anchor sentence (D2).

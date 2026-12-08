@@ -42,6 +42,7 @@ import {
   applyBackgroundSheetDraw,
   applyPropSheetDraw,
   markPropSheetDrawPending,
+  writeDescriptionEn,
   Rc3SheetRestoreError,
   restoreBackgroundSheet,
   restorePropSheet,
@@ -65,7 +66,8 @@ import {
   rc3RecordSheetPrompt,
   type Rc3LookSuggestion,
 } from '../utils/sheetPrompt';
-import { buildRc3SheetRows, promptBasisOf, type Rc3SheetRow } from '../utils/sheets';
+import { buildRc3SheetRows, promptBasisOf, promptDescription, type Rc3SheetRow } from '../utils/sheets';
+import { containsHangul } from '@/lib/promptTranslate';
 import { latestJobByProp, rc3GenreLabel, shouldApplyCompletion, sheetJobState } from '../utils/sheetJobs';
 
 /**
@@ -501,6 +503,9 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   const acceptsRef = useRef(new Set<Promise<void>>());
   const [accepting, setAccepting] = useState<readonly string[]>([]);
 
+  // #1097: set below, once `latestRow` exists; the description save calls it through this ref.
+  const ensureDescriptionEnRef = useRef<(row: Rc3SheetRow) => Promise<string | null>>(async () => null);
+
   const saveDescriptionImpl = useCallback(
     async (row: Rc3SheetRow, value: string): Promise<boolean> => {
       if (!projectId || !row.docId) return false;
@@ -508,6 +513,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       try {
         if (row.kind === 'background') await updateBackground(projectId, row.docId, { description: value });
         else await updateProp(projectId, row.docId, { description: value });
+        const saved = value.trim() === '' ? null : { ...row, description: value };
         // A blank description falls back to the glossary on the next load; reload to show that.
         if (value.trim() === '') await refresh();
         else {
@@ -517,13 +523,15 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
               row.glossaryDescription ?? (row.description !== value.trim() ? row.description : null),
           });
         }
+        // #1097 D3/D4: the English copy follows the save without holding it open; a draw pressed meanwhile waits for it.
+        if (saved) void track(ensureDescriptionEnRef.current(saved));
         return true;
       } catch (err) {
         setState(key, { status: 'failed', error: message(err, 'Could not save the description.') });
         return false;
       }
     },
-    [projectId, patchRow, refresh, setState]
+    [projectId, patchRow, refresh, setState, track]
   );
 
   // S3-005 review R-2: a background's prompt is written in a transaction, which a conflict can make land after a later
@@ -829,7 +837,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     identityList: Rc3IdentityList | null = null
   ): string => {
     const style = stylePrompt();
-    if (row.kind === 'background') return buildBgImagePrompt(style, row.description || row.label);
+    if (row.kind === 'background') return buildBgImagePrompt(style, promptDescription(row) || row.label);
     const ctx = {
       style,
       genre: rc3GenreLabel(pipelineSettingsRef.current?.genreHint),
@@ -845,6 +853,46 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   /** The row as it is now, after any edit that finished since the caller captured it. */
   const latestRow = (row: Rc3SheetRow): Rc3SheetRow =>
     rowsRef.current.find((r) => r.kind === row.kind && r.id === row.id) ?? row;
+
+  // #1097 D3: translations running, by row and description, so a save and a draw of the same text share one call.
+  const descriptionEnRunsRef = useRef(new Map<string, Promise<string | null>>());
+  /**
+   * #1097 D3-D5: makes the English copy of the row's description when it has none or an outdated one, and writes it
+   * (with its basis) beside the Korean. Returns null when nothing failed (including nothing to do), else why. A failed
+   * or blocked translation writes nothing: the draw then sends the description as it stands (D4). The description
+   * itself is never written here, so typing done meanwhile is never replaced (D5).
+   */
+  const ensureDescriptionEn = (rowAtCall: Rc3SheetRow): Promise<string | null> => {
+    const row = latestRow(rowAtCall);
+    // Rows load the description trimmed, so the basis is stored trimmed too, or a reload would read it as outdated.
+    const source = row.description.trim();
+    if (!projectId || !row.docId || !source || promptDescription(row) !== row.description) return Promise.resolve(null);
+    if (row.descriptionEnBasis?.trim() === source && row.descriptionEn?.trim()) return Promise.resolve(null);
+    const key = `${projectKey(row)}\u0000${source}`;
+    const running = descriptionEnRunsRef.current.get(key);
+    if (running) return running;
+    const docId = row.docId;
+    const run = (async (): Promise<string | null> => {
+      try {
+        let copy = source;
+        if (containsHangul(source)) {
+          const result = await translateOnSave(source, 'image', projectId);
+          if (!result.translated) return 'The description could not be translated.';
+          copy = result.finalValue;
+        }
+        await writeDescriptionEn(projectId, row.kind, docId, { text: copy, basis: source });
+        patchRow(row, { descriptionEn: copy, descriptionEnBasis: source });
+        return null;
+      } catch (err) {
+        return message(err, 'Could not save the English description.');
+      } finally {
+        descriptionEnRunsRef.current.delete(key);
+      }
+    })();
+    descriptionEnRunsRef.current.set(key, run);
+    return run;
+  };
+  ensureDescriptionEnRef.current = ensureDescriptionEn;
 
   /** Edited prompt as stored (D5), else the default built from the current description. */
   const promptToSend = (row: Rc3SheetRow): { prompt: string; edited: boolean } => {
@@ -1152,6 +1200,10 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
           delete byRow[key];
           return { projectId, byRow };
         });
+        // #1097 D3: a row with no current English copy gets one first; a failure draws with the description (D4). A row
+        // with an edited prompt draws that prompt, not the description, so it needs no copy.
+        const beforeCopy = latestRow(rowAtClick);
+        if (!(beforeCopy.promptBasis && beforeCopy.prompt)) await ensureDescriptionEn(beforeCopy);
         const row = latestRow(rowAtClick);
         const docId = row.docId ?? rowAtClick.docId;
         if (row.kind === 'character' || row.kind === 'item') {

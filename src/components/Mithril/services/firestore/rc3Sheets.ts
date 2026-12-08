@@ -299,3 +299,17 @@ export async function restoreBackgroundSheet(
     return result(outcome.patch.sheetDraw, outcome.stamp, outcome.patch.sheetHistory);
   });
 }
+
+/**
+ * #1097 D1/D5: writes the English copy of a sheet row's description and the exact description it was made from, and
+ * nothing else, so the PD's own text is never touched. Both fields in one write.
+ */
+export async function writeDescriptionEn(
+  projectId: string,
+  kind: 'character' | 'background' | 'item',
+  docId: string,
+  copy: { text: string; basis: string }
+): Promise<void> {
+  const ref = kind === 'background' ? backgroundRef(projectId, docId) : propRef(projectId, docId);
+  await updateDoc(ref, { descriptionEn: copy.text, descriptionEnBasis: copy.basis });
+}

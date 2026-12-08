@@ -1274,6 +1274,9 @@ export interface BackgroundDocument {
   /** Batch 12: earlier script IDs this background also stands for (linked by the PD). */
   rc3Aliases?: string[];
   description: string;
+  /** #1097: English copy of `description`; current only while `descriptionEnBasis === description`. */
+  descriptionEn?: string;
+  descriptionEnBasis?: string;
   angles: BackgroundAngleImage[];
   // Master reference image and related data
   referenceImageRef?: string; // S3 URL for reference image
@@ -1336,6 +1339,9 @@ export interface PropDocument {
   rc3Aliases?: string[];
   category: 'character' | 'object';
   description: string;
+  /** #1097: English copy of `description`; current only while `descriptionEnBasis === description`. */
+  descriptionEn?: string;
+  descriptionEnBasis?: string;
   descriptionKo: string;
   csvDescription?: string;
   appearingClips: string[];
@@ -1480,6 +1486,9 @@ export interface UpdatePropInput {
   name?: string;
   category?: 'character' | 'object';
   description?: string;
+  /** #1097: English copy of `description`, and the exact `description` it was made from. */
+  descriptionEn?: string;
+  descriptionEnBasis?: string;
   descriptionKo?: string;
   csvDescription?: string;
   appearingClips?: string[];
@@ -2151,6 +2160,9 @@ export interface SaveBackgroundInput {
 export interface UpdateBackgroundInput {
   name?: string;
   description?: string;
+  /** #1097: see `UpdatePropInput.descriptionEn`. */
+  descriptionEn?: string;
+  descriptionEnBasis?: string;
   referenceImageRef?: string;
   referenceAnalysis?: BackgroundReferenceAnalysis;
   plannedPrompts?: string[];

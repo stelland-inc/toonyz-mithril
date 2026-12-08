@@ -27,6 +27,7 @@ const m = vi.hoisted(() => ({
   applyPropSheetDraw: vi.fn(),
   applyBackgroundSheetDraw: vi.fn(),
   markPropSheetDrawPending: vi.fn(),
+  writeDescriptionEn: vi.fn(),
   restorePropSheet: vi.fn(),
   restoreBackgroundSheet: vi.fn(),
   // Stand-in for the real class: the hook only checks `instanceof` and `code`.
@@ -81,6 +82,7 @@ vi.mock('../../services/firestore/rc3Sheets', () => ({
   applyPropSheetDraw: m.applyPropSheetDraw,
   applyBackgroundSheetDraw: m.applyBackgroundSheetDraw,
   markPropSheetDrawPending: m.markPropSheetDrawPending,
+  writeDescriptionEn: m.writeDescriptionEn,
   restorePropSheet: m.restorePropSheet,
   restoreBackgroundSheet: m.restoreBackgroundSheet,
   Rc3SheetRestoreError: m.RestoreError,
@@ -111,7 +113,7 @@ import { variantAnchor, type Rc3IdentityList } from '@/lib/rc3/rc3Identity';
 import { resetRc3ConfigForTests } from '@/lib/rc3/useRc3Config';
 import type { Rc3SheetWriteResult } from '../../services/firestore/rc3Sheets';
 import { rc3GenreLabel, submittedPrompt } from '../utils/sheetJobs';
-import { promptBasisOf } from '../utils/sheets';
+import { promptBasisOf, promptDescription } from '../utils/sheets';
 import { useRc3Sheets } from './useRc3Sheets';
 
 /** What a writer in `rc3Sheets.ts` returns for a landed image with no earlier entries. */
@@ -257,6 +259,55 @@ describe('useRc3Sheets', () => {
     expect(m.saveBackground).not.toHaveBeenCalled();
   });
 
+  it('#1097: a draw of a row with no English copy translates first and sends English', async () => {
+    m.getProps.mockResolvedValue([prop({ description: '붉은 머리 소녀' })]);
+    m.translate.mockResolvedValue({ finalValue: 'A red-haired girl', sourceKo: '붉은 머리 소녀', translated: true });
+    fetchMock.mockResolvedValueOnce(ok({}));
+    const { result } = await mount();
+    await act(() => result.current.draw(result.current.rows.find((r) => r.kind === 'character')!));
+    expect(m.writeDescriptionEn).toHaveBeenCalledWith('proj1', 'character', 'p1', {
+      text: 'A red-haired girl',
+      basis: '붉은 머리 소녀',
+    });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body.prompt).toContain('A red-haired girl');
+    expect(body.prompt).not.toContain('붉은 머리 소녀');
+  });
+
+  it('#1097: a current copy is used with no translation, and the Korean description is left as it is', async () => {
+    m.getProps.mockResolvedValue([
+      prop({ description: '붉은 머리 소녀', descriptionEn: 'A red-haired girl', descriptionEnBasis: '붉은 머리 소녀' }),
+    ]);
+    fetchMock.mockResolvedValueOnce(ok({}));
+    const { result } = await mount();
+    await act(() => result.current.draw(result.current.rows.find((r) => r.kind === 'character')!));
+    expect(m.translate).not.toHaveBeenCalled();
+    expect(m.writeDescriptionEn).not.toHaveBeenCalled();
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string).prompt).toContain('A red-haired girl');
+  });
+
+  it('#1097: a row with an edited prompt draws it without translating the description', async () => {
+    m.getProps.mockResolvedValue([
+      prop({ description: '붉은 머리 소녀', designSheetPrompt: 'My own prompt', designSheetPromptBasis: '붉은 머리 소녀' }),
+    ]);
+    fetchMock.mockResolvedValueOnce(ok({}));
+    const { result } = await mount();
+    await act(() => result.current.draw(result.current.rows.find((r) => r.kind === 'character')!));
+    expect(m.translate).not.toHaveBeenCalled();
+    expect(m.writeDescriptionEn).not.toHaveBeenCalled();
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string).prompt).toContain('My own prompt');
+  });
+
+  it('#1097: a failed translation still draws, with the description as it stands, and writes nothing', async () => {
+    m.getProps.mockResolvedValue([prop({ description: '붉은 머리 소녀' })]);
+    m.translate.mockResolvedValue({ finalValue: '붉은 머리 소녀', sourceKo: null, translated: false });
+    fetchMock.mockResolvedValueOnce(ok({}));
+    const { result } = await mount();
+    await act(() => result.current.draw(result.current.rows.find((r) => r.kind === 'character')!));
+    expect(m.writeDescriptionEn).not.toHaveBeenCalled();
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string).prompt).toContain('붉은 머리 소녀');
+  });
+
   it('draws a character through the Prop Designer job and lands the finished sheet once', async () => {
     m.getProps.mockResolvedValue([prop()]);
     fetchMock.mockResolvedValueOnce(ok({}));
@@ -371,13 +422,62 @@ describe('useRc3Sheets editing (#1000)', () => {
   const rowOf = (hook: Awaited<ReturnType<typeof mount>>, kind: 'character' | 'background') =>
     hook.result.current.rows.find((r) => r.kind === kind)!;
 
-  it('saves a prop description verbatim, with no translation, and shows it', async () => {
+  it('saves a prop description verbatim and shows it; its English copy follows as a separate write (#1097)', async () => {
     m.getProps.mockResolvedValue([prop()]);
+    m.translate.mockResolvedValue({ finalValue: 'A red-haired girl', sourceKo: '붉은 머리 소녀', translated: true });
     const hook = await mount();
     await act(() => hook.result.current.saveDescription(rowOf(hook, 'character'), '  붉은 머리 소녀  '));
     expect(m.updateProp).toHaveBeenCalledWith('proj1', 'p1', { description: '  붉은 머리 소녀  ' });
-    expect(m.translate).not.toHaveBeenCalled();
     expect(rowOf(hook, 'character').description).toBe('  붉은 머리 소녀  ');
+    await waitFor(() =>
+      expect(m.writeDescriptionEn).toHaveBeenCalledWith('proj1', 'character', 'p1', {
+        text: 'A red-haired girl',
+        // Stored trimmed, as rows load the description trimmed: a reload still finds the copy current.
+        basis: '붉은 머리 소녀',
+      })
+    );
+    expect(m.translate).toHaveBeenCalledWith('붉은 머리 소녀', 'image', 'proj1');
+    expect(m.updateProp).toHaveBeenCalledTimes(1);
+  });
+
+  it('#1097: an English description is its own copy, with no translation call', async () => {
+    m.getProps.mockResolvedValue([prop()]);
+    const hook = await mount();
+    await act(() => hook.result.current.saveDescription(rowOf(hook, 'character'), 'Red hair.'));
+    await waitFor(() =>
+      expect(m.writeDescriptionEn).toHaveBeenCalledWith('proj1', 'character', 'p1', { text: 'Red hair.', basis: 'Red hair.' })
+    );
+    expect(m.translate).not.toHaveBeenCalled();
+  });
+
+  it('#1097: a failed translation writes no copy and the Korean stays', async () => {
+    m.getProps.mockResolvedValue([prop()]);
+    m.translate.mockResolvedValue({ finalValue: '붉은 머리', sourceKo: null, translated: false });
+    const hook = await mount();
+    await act(() => hook.result.current.saveDescription(rowOf(hook, 'character'), '붉은 머리'));
+    await act(async () => { await Promise.resolve(); });
+    expect(m.translate).toHaveBeenCalled();
+    expect(m.writeDescriptionEn).not.toHaveBeenCalled();
+    expect(rowOf(hook, 'character').description).toBe('붉은 머리');
+  });
+
+  it('#1097: a description saved during the translation leaves the late copy outdated, so it is not used', async () => {
+    m.getProps.mockResolvedValue([prop()]);
+    let release!: (v: unknown) => void;
+    m.translate.mockImplementationOnce(() => new Promise((r) => { release = r; }));
+    const hook = await mount();
+    await act(() => hook.result.current.saveDescription(rowOf(hook, 'character'), '붉은 머리'));
+    await waitFor(() => expect(m.translate).toHaveBeenCalledTimes(1));
+    m.translate.mockResolvedValue({ finalValue: 'Blue hair', sourceKo: '푸른 머리', translated: true });
+    await act(() => hook.result.current.saveDescription(rowOf(hook, 'character'), '푸른 머리'));
+    await act(async () => release({ finalValue: 'Red hair', sourceKo: '붉은 머리', translated: true }));
+    await waitFor(() => expect(m.writeDescriptionEn).toHaveBeenCalledTimes(2));
+    const row = rowOf(hook, 'character');
+    expect(row.description).toBe('푸른 머리');
+    // The late copy was written with its own basis, so it is outdated on arrival (D5) and never drawn.
+    expect(row.descriptionEn).toBe('Red hair');
+    expect(row.descriptionEnBasis).toBe('붉은 머리');
+    expect(promptDescription(row)).toBe('푸른 머리');
   });
 
   it('saves a background description to the background doc', async () => {
