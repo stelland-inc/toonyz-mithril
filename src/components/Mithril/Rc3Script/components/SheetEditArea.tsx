@@ -6,7 +6,7 @@ import { ChevronDown, ImagePlus, Loader2, PencilLine, RotateCcw, X } from 'lucid
 import { Button, Collapse, Field, Textarea, cn } from '@/ui';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate, type TranslationKey } from '@/lib/i18n';
-import type { Rc3IdentityList } from '@/lib/rc3/rc3Identity';
+import { isFaceHidden, type Rc3IdentityList, type Rc3VariantAnchorDetails } from '@/lib/rc3/rc3Identity';
 import type { PromptReadingTranslation } from '../../hooks/usePromptReadingTranslation';
 import type { Rc3IdentityListState } from '../hooks/useRc3Identity';
 import { MAX_REFERENCES, type Rc3IdentityNotice, type UseRc3Sheets } from '../hooks/useRc3Sheets';
@@ -74,6 +74,18 @@ interface Props {
  * the prompt box is a controlled field (S3-005 review R-2), so the PD's text outlives what changes
  * underneath it.
  */
+// #1097 D14: which picture of the base a drawing goes with, as the card and the last-drawing notice name it.
+const ANCHOR_SOURCE: Record<Rc3VariantAnchorDetails['source'], TranslationKey> = {
+  face: 'rc3_sheets_identity_face',
+  torso: 'rc3_sheets_identity_torso',
+  sheet: 'rc3_sheets_identity_sheet',
+};
+const USED_NOTICE: Record<Rc3VariantAnchorDetails['source'], TranslationKey> = {
+  face: 'rc3_sheets_identity_notice_used',
+  torso: 'rc3_sheets_identity_notice_used_torso',
+  sheet: 'rc3_sheets_identity_notice_used_sheet',
+};
+
 export function SheetEditArea({
   row,
   actions,
@@ -169,6 +181,8 @@ export function SheetEditArea({
   // M0 CP1.3: a linked reference the next drawing cannot use, or a link not known yet, is said on the card.
   const link = next?.identity ?? { status: 'none' as const };
   const nameFor = readableName;
+  // #1097 D14: the row's face is hidden, so the drawing keeps the base's hair colour and build, nothing of its face.
+  const faceHiddenRow = row.kind === 'character' && isFaceHidden(identityList?.records?.[row.id] ?? null);
   // S3-005 final pass: every line that names the action names the button as it reads now (Draw, or Redraw).
   const action = t(drawActionKey(row));
   // The one line on what the next drawing does about a link, when it does not follow a base (that is the box below).
@@ -211,7 +225,7 @@ export function SheetEditArea({
     switch (n.kind) {
       case 'used':
         // Which picture went: the card may have shown another before the press (a face rejected meanwhile).
-        return interpolate(t(n.source === 'face' ? 'rc3_sheets_identity_notice_used' : 'rc3_sheets_identity_notice_used_sheet'), {
+        return interpolate(t(USED_NOTICE[n.source]), {
           base: nameFor(n.baseId, n.baseName),
         });
       case 'unavailable':
@@ -266,11 +280,15 @@ export function SheetEditArea({
             )}
           </div>
           <p className="text-ink-muted" data-testid={`sheet-identity-source-${row.id}`}>
-            {interpolate(t(anchor.source === 'face' ? 'rc3_sheets_identity_face' : 'rc3_sheets_identity_sheet'), {
+            {interpolate(t(faceHiddenRow && anchor.source === 'sheet' ? 'rc3_sheets_identity_sheet_face_hidden' : ANCHOR_SOURCE[anchor.source]), {
               base: baseName,
             })}
           </p>
-          <p className="text-ink-subtle">{interpolate(t('rc3_sheets_identity_keeps'), { base: baseName })}</p>
+          <p className="text-ink-subtle">
+            {interpolate(t(faceHiddenRow ? 'rc3_sheets_identity_keeps_face_hidden' : 'rc3_sheets_identity_keeps'), {
+              base: baseName,
+            })}
+          </p>
           {notSent.length > 0 && (
             // CP1.3: the identity reference takes one of the places, so the last uploads are not sent; never silently.
             <p className="font-medium text-status-draft" data-testid={`sheet-identity-not-sent-${row.id}`}>

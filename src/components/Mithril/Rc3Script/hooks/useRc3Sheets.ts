@@ -136,7 +136,7 @@ export type Rc3IdentityNotice =
   | { kind: 'unreadable' }
   | { kind: 'not_refreshed'; baseId: string; baseName: string }
   | { kind: 'unavailable'; baseId: string; baseName: string }
-  | { kind: 'used'; baseId: string; baseName: string; imageUrl: string; source: 'face' | 'sheet'; notSent: string[] };
+  | { kind: 'used'; baseId: string; baseName: string; imageUrl: string; source: 'face' | 'torso' | 'sheet'; notSent: string[] };
 
 /**
  * S3-005 review R-2: prompt text the PD left in the box that is not stored yet. `failed`: its save failed; `refused`: a

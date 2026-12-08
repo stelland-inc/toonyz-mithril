@@ -72,18 +72,21 @@ Commit: `feat(rc3): hidden-face layout for character sheets (#1097)`.
 
 ### Step 1b: a face-hidden variant (D14)
 
+Done. Anchored on the `torso` crop, not `body`: `body` is head to toe and shows the face.
+
 1. `variantAnchorDetails` (`src/lib/rc3/rc3Identity.ts`): for a face-hidden record, the image is
-   `base.crops.crops.body` when usable, else `base.sheetImageRef`; `source` is `'body'` or `'sheet'`. The sentence
+   `base.crops.crops.torso` when usable, else `base.sheetImageRef`; `source` is `'torso'` or `'sheet'`. The sentence
    ends with `KEEP_IDENTITY_FACE_HIDDEN`.
 2. `withoutVariantSentence` loops while the prompt ends with either ending.
-3. `Rc3VariantAnchorDetails.source` gains `'body'`; the card's anchor caption gets a key for it
+3. `Rc3VariantAnchorDetails.source` gains `'torso'`; the card's anchor caption, the keeps line and the last-drawing
+   notice get keys for it, and a sheet sent for a face-hidden row its own caption
    (`translations.csv`, `npm run i18n:generate`). Check `SheetEditArea`, `IdentityPanel` and the identity notice for
    other switches on `source`.
 
 Tests: `rc3Identity.test.ts` for the image, the sentence and `withoutVariantSentence`; `nextDrawing.test.ts` for a
-face-hidden variant's anchor and prompt; the card shows the body caption.
+face-hidden variant's anchor and prompt; the card shows the neck-down caption, and Draw sends the torso crop.
 
-Commit: `feat(rc3): a face-hidden variant is anchored on its base's body (#1097)`.
+Commit: `feat(rc3): #1097 step 1b, a face-hidden variant is anchored on its base's neck-down crop (#1097)`.
 
 ### Step 2: the English copy (D1–D5)
 

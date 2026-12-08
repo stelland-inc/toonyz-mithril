@@ -88,6 +88,14 @@ const withFace: Rc3IdentityList = {
   findings: [],
 };
 const sheetOnly: Rc3IdentityList = { ...withFace, rows: [{ ...withFace.rows[0], usable: false, crops: null }] };
+const TORSO = 'https://cdn/crops/mina-torso.webp';
+// #1097 D14: the child's face is never shown; the base has a neck-down crop.
+const faceHidden: Rc3IdentityList = {
+  ...withFace,
+  rows: [{ ...withFace.rows[0], crops: { key: 'k1', status: 'auto', crops: { face: FACE, body: 'https://cdn/crops/mina-body.webp', torso: TORSO } } }],
+  records: { C_MINA_CHILD: { inheritsFrom: 'C_MINA', ageNote: '', constraints: [{ kind: 'face_hidden' }], version: 1 } },
+};
+const faceHiddenSheetOnly: Rc3IdentityList = { ...faceHidden, rows: [{ ...faceHidden.rows[0], usable: false, crops: null }] };
 
 const fetchMock = vi.fn();
 let served: Rc3IdentityList = withFace;
@@ -210,6 +218,41 @@ describe('M0 CP1.2: a linked card shows the identity the next drawing follows', 
     const body = await drawBody(sheets);
     expect(body.prompt).toBe(`${box} ${sentence}`);
     expect(body.identityAnchorImages).toEqual([SHEET]);
+  });
+
+  for (const lang of ['ko', 'en'] as const) {
+    it(`#1097 D14 (${lang}): a face-hidden card names the neck-down picture, keeps no face, and Draw sends no face`, async () => {
+      if (lang === 'en') localStorage.setItem('language_override', 'en');
+      served = faceHidden;
+      const sheets = renderCard(faceHidden);
+      const summary = await screen.findByTestId('sheet-identity-C_MINA_CHILD');
+      expect(summary.getAttribute('data-source')).toBe('torso');
+      expect(screen.getByTestId('sheet-identity-image-C_MINA_CHILD').getAttribute('src')).toBe(TORSO);
+      expect(screen.getByTestId('sheet-identity-source-C_MINA_CHILD').textContent).toBe(
+        interpolate(translate('rc3_sheets_identity_torso', lang), { base: BASE_LABEL })
+      );
+      expect(summary.textContent).toContain(interpolate(translate('rc3_sheets_identity_keeps_face_hidden', lang), { base: BASE_LABEL }));
+      expect(summary.textContent).not.toContain(interpolate(translate('rc3_sheets_identity_keeps', lang), { base: BASE_LABEL }));
+      const body = await drawBody(sheets);
+      expect(body.identityAnchorImages).toEqual([TORSO]);
+      expect(body.prompt).toContain("This character's face is NEVER shown");
+      expect(body.prompt).toContain('take nothing of its face');
+      expect(body.prompt).not.toContain('eye colour and face shape');
+    });
+  }
+
+  it('#1097 D14: a face-hidden card with no usable crops sends the sheet, worded as such', async () => {
+    localStorage.setItem('language_override', 'en');
+    served = faceHiddenSheetOnly;
+    const sheets = renderCard(faceHiddenSheetOnly);
+    const summary = await screen.findByTestId('sheet-identity-C_MINA_CHILD');
+    expect(summary.getAttribute('data-source')).toBe('sheet');
+    expect(screen.getByTestId('sheet-identity-source-C_MINA_CHILD').textContent).toBe(
+      interpolate(translate('rc3_sheets_identity_sheet_face_hidden', 'en'), { base: BASE_LABEL })
+    );
+    const body = await drawBody(sheets);
+    expect(body.identityAnchorImages).toEqual([SHEET]);
+    expect(body.prompt).toContain('take nothing of its face');
   });
 
   it('ko: without a usable face crop, the whole-sheet wording', async () => {
@@ -452,6 +495,15 @@ describe('M0 CP1.3: the card says when the identity reference is not known, not 
     await drawBody(sheets, waited(sheetOnly));
     await waitFor(() => expect(notice()?.getAttribute('data-kind')).toBe('used'));
     expect(notice()!.textContent).toBe(interpolate(translate('rc3_sheets_identity_notice_used_sheet', 'en'), { base: BASE_LABEL }));
+  });
+
+  it('#1097 D14: the notice says when the neck-down picture went', async () => {
+    localStorage.setItem('language_override', 'en');
+    const sheets = renderCard(null, 'loading');
+    await waitFor(() => expect(sheets.current?.rows.length).toBeGreaterThan(0));
+    await drawBody(sheets, waited(faceHidden));
+    await waitFor(() => expect(notice()?.getAttribute('data-kind')).toBe('used'));
+    expect(notice()!.textContent).toBe(interpolate(translate('rc3_sheets_identity_notice_used_torso', 'en'), { base: BASE_LABEL }));
   });
 
   it('E: the "remove one" instruction follows the uploads now: gone when an upload is removed, back when one is re-added', async () => {
