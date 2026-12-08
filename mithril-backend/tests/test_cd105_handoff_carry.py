@@ -936,3 +936,14 @@ async def test_with_the_carry_off_a_clip_never_rebuilds_an_outside_set(monkeypat
     clip = state.runs.clips["S03_SH07"]
     assert clip["roomSet"]["set"] == "plain" and clip["roomSet"]["reason"] == "keyframe_set_changed"
     assert ZONE_SET not in clip["sentPrompt"] and WINS not in clip["sentPrompt"]
+
+
+def test_someone_staging_names_but_the_state_does_not_know_is_left_out_of_the_camera_side(registered):
+    """Mutation remediation (statev2 on 43720ace7): an ``in_frame`` entry for an entity the walked state does not hold
+    is skipped before its state is read."""
+    from app.core import rc3_handoff_carry as carry
+
+    doc = _direction()
+    shot = next(s for s in _scene3(doc)["scene"]["shots"] if s["shot_id"] == "S03_SH01")
+    shot["in_frame"].append({"entity_id": "C_NOBODY", "depth": "fore", "screen": "center"})
+    assert carry.facts_for_shot(doc, "S03_SH01")["camera"]["line"] == CAMERA_IN
