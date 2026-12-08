@@ -50,6 +50,7 @@ from app.core import (
     rc3_dialogue,
     rc3_env_config,
     rc3_env_trace,
+    rc3_handoff_carry,
     rc3_identity,
     rc3_language,
     rc3_places,
@@ -592,7 +593,8 @@ def _clip_trace(*, staging_record: dict[str, Any], direction_doc: dict[str, Any]
 
 
 async def _keyframe_room(
-    runs: Any, project_id: str, frame: dict[str, Any], sources: dict[str, dict[str, Any]], reference_ids: list[str]
+    runs: Any, project_id: str, frame: dict[str, Any], sources: dict[str, dict[str, Any]], reference_ids: list[str],
+    beyond: dict[str, Any] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], str | None, dict[str, Any] | None, dict[str, Any] | None]:
     """W-3 (2026-11-19; ROOT_CAUSE_MATRIX K1, RC-8): ``(sources, set_text, room, record)`` for a clip (R0.1: ``record``
     is the place record the SET was read from, for the clip's ``envTrace``). Each background the clip
@@ -600,7 +602,7 @@ async def _keyframe_room(
     The SET block is the keyframe's (``rc3_places.clip_room_set``), from the place record of the first such background;
     a background the keyframe did not draw lends no SET (a meadow clip never gets the apartment's). ``room`` is what
     the clip doc records: the SET's ``how`` and ``backgrounds`` (asset id → the view sent). A record that cannot be read
-    sends no SET."""
+    sends no SET. ``beyond`` (CD-105 F-5b): the shot's outside SET of a roomless place, so the keyframe's is rebuilt."""
     drawn = rc3_places.keyframe_backgrounds(frame)
     shared = [a for a in reference_ids if a in drawn and a in sources]
     if not shared:
@@ -615,7 +617,7 @@ async def _keyframe_room(
             record = await runs.get_place_record(project_id, doc_id)
         except Exception:
             logger.warning(f"[RC3-CLIP] could not read the place record {doc_id}; no SET is sent", exc_info=True)
-    text, how = rc3_places.clip_room_set(record, frame)
+    text, how = rc3_places.clip_room_set(record, frame, **({"beyond": beyond} if beyond else {}))
     return out, text, {**(how or {"set": None}), "backgrounds": {a: drawn[a]["view"] for a in shared}}, record
 
 
@@ -819,6 +821,11 @@ async def _generate_in(
     room_set_text: str | None = None
     clip_room: dict[str, Any] | None = None
     clip_record: dict[str, Any] | None = None
+    # CD-105: the keyframe's hand-off facts for this shot (its outside SET), with the switch and the scene graph on; a
+    # pure stamped read before anything is paid, failing closed as STAGING does.
+    handoff = settings.rc3_handoff_carry_enabled and settings.rc3_scene_graph_enabled
+    carry = (rc3_handoff_carry.facts_for_shot(direction_doc, shot_id, first_frame=settings.rc3_keyframe_fixes_enabled)
+             if handoff else None)
     # R0.4: which picture each background ends up with (recorded in ``envTrace``).
     trail = rc3_env_trace.PictureTrail(direction_doc.get("assetSources") or {})
     trail.step(rc3_env_trace.STATE_SHEET, sources)
@@ -826,7 +833,8 @@ async def _generate_in(
         # W-3 (2026-11-19): the clip continues its keyframe, so it is sent the room as the keyframe was drawn: the same
         # background picture and the same SET block. Read before anything is paid; a failed read sends no SET.
         sources, room_set_text, clip_room, clip_record = await _keyframe_room(
-            runs, project_id, frame, sources, clip_job.get("reference_ids") or []
+            runs, project_id, frame, sources, clip_job.get("reference_ids") or [],
+            **({"beyond": carry["set"]} if carry and carry["set"] else {}),
         )
         if clip_room and settings.rc3_place_sets_enabled and settings.rc4_approved_room_text_enabled:
             # C-05 (S3-305): a keyframe drawn in an approved room lends that room's block, rebuilt as the keyframe had
@@ -862,6 +870,8 @@ async def _generate_in(
         rc3_scene_graph.staging_for_shot(
             direction_doc, shot_id, {}, continuity=settings.rc3_continuity_fixes_enabled,
             sheet_look=settings.rc3_sheet_look_enabled,
+            # CD-105 F-1: the keyframe's split place ("either side of the door: …"), and F-2/F-3: each side and the door.
+            **({"split_place": settings.rc3_zone_views_enabled, "handoff": True} if handoff else {}),
         )
         if settings.rc3_scene_graph_enabled
         else None
@@ -1092,6 +1102,9 @@ async def _generate_in(
     if staging and performance:
         # Batch 4: how each character in frame performs, from the lexicon (read before any payment, above).
         staging = f"{staging}\n\n{performance}"
+    if staging and handoff:
+        # CD-105 F-2: the video instruction above was written without STAGING; STAGING wins where they disagree.
+        staging = f"{staging}\n{rc3_handoff_carry.STAGING_WINS}"
     if staging:
         # Batch 3: where everyone is, what they wear and hold, and what changes in this shot.
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{staging}"

@@ -14,14 +14,13 @@ import copy
 import pytest
 
 from app.core import rc3_scene_graph as sg
-from tests.test_cd105_handoff_off_baseline import (  # noqa: F401  (fixture)
+from tests.test_cd105_handoff_off_baseline import (
     DEMO_ON,
     FIX,
     SHADOWS,
     _direction,
     clip_env,
     keyframe_env,
-    registered,
 )
 
 DOOR = "Pale wooden front door of Mina's flat with a steel lever handle"
@@ -35,7 +34,14 @@ CAMERA_IN = f"Camera: in the {ENTRY}, on the inside of the {DOOR}, looking towar
 CAMERA_OUT = f"Camera: in the {HALL}, on the outside of the {DOOR}, looking toward the {ENTRY}."
 THROUGH_TO_HALL = f"Through the open doorway of the {DOOR}: {HALL}."
 THROUGH_TO_ENTRY = f"Through the open doorway of the {DOOR}: {ENTRY}."
-NEW = pytest.mark.xfail(strict=True, reason="CD-105 not built yet")
+
+
+@pytest.fixture
+def registered(monkeypatch):
+    from app.core import rc3_state_v2 as v2
+
+    monkeypatch.setattr(sg, "_V2_READERS", {})  # isolated: restored after the test
+    v2.register_readers()
 
 
 def keyframe(shot_id: str, doc: dict | None = None, **flags) -> str:
@@ -85,7 +91,6 @@ def _zones(**descriptions):
 DOORS = {"d": {"opening_id": "d", "between": ["a", "b"], "description": "the front door"}}
 
 
-@NEW
 @pytest.mark.parametrize("text,beyond", [
     ("Apartment corridor outside the front door", True),
     ("exterior building corridor just outside the front door", True),
@@ -107,7 +112,6 @@ def test_a_zone_is_beyond_the_place_only_when_its_words_say_outside(text, beyond
     assert "a" not in found
 
 
-@NEW
 def test_nothing_is_beyond_with_a_room_with_two_outside_sides_or_off_an_opening():
     from app.core import rc3_handoff_carry as carry
 
@@ -123,7 +127,6 @@ def test_nothing_is_beyond_with_a_room_with_two_outside_sides_or_off_an_opening(
 # --- F-2: each in-frame line says its zone and its side ---------------------------------------------------------------
 
 
-@NEW
 def test_sh04_each_person_is_on_their_own_side_of_the_door(registered):
     block = lines(keyframe("S03_SH04"))
     assert block[1].startswith(f"Place: Either side of {DOOR}: Mina in {ENTRY}; Jun in {HALL};")  # as before
@@ -135,14 +138,12 @@ def test_sh04_each_person_is_on_their_own_side_of_the_door(registered):
     assert not any(x.startswith("Through ") for x in block)  # both sides shown, no camera side: the place names both
 
 
-@NEW
 @pytest.mark.parametrize("shot_id", ["S03_SH06", "S03_SH07"])
 def test_jun_is_in_the_corridor_outside_the_door(registered, shot_id):
     jun = next(x for x in lines(keyframe(shot_id)) if x.startswith("In frame: Jun"))
     assert IN_HALL in jun and "Tiled entryway" not in jun
 
 
-@NEW
 def test_sh02_the_close_up_keeps_jun_s_side(registered):
     block = lines(keyframe("S03_SH02"))
     assert block[1].startswith(f"Place: {HALL};")
@@ -150,7 +151,6 @@ def test_sh02_the_close_up_keeps_jun_s_side(registered):
     assert f"Not in frame: Mina ({ENTRY})." in block
 
 
-@NEW
 def test_a_zone_that_is_no_side_of_the_door_is_still_named(registered):
     first = lines(keyframe("S02_SH01"))
     assert first[3] == ("In frame: Mina at screen right, in the middle ground, in the corner with the single bed under the "
@@ -162,7 +162,6 @@ def test_a_zone_that_is_no_side_of_the_door_is_still_named(registered):
             "holding phone with its screen lit (ringing).") in second
 
 
-@NEW
 def test_a_door_between_two_inside_zones_says_that_side(registered):
     doc = _describe(_direction(), "zone_hallway", "Building corridor by Mina's front door")
     block = lines(keyframe("S03_SH04", doc))
@@ -172,7 +171,6 @@ def test_a_door_between_two_inside_zones_says_that_side(registered):
     assert any(x.startswith(f"In frame: Mina at screen left, in the middle ground, {mina}, standing") for x in block)
 
 
-@NEW
 def test_the_clip_block_carries_the_sides_and_the_split_place(registered):
     block = sg.staging_for_shot(_direction(), "S03_SH04", {}, continuity=True, sheet_look=True, split_place=True,
                                 handoff=True)
@@ -181,7 +179,6 @@ def test_the_clip_block_carries_the_sides_and_the_split_place(registered):
     assert "In this shot: Mina pushes Jun." in block
 
 
-@NEW
 def test_the_carry_off_passes_no_new_argument_and_v1_ignores_it(registered, monkeypatch):
     from app.core import rc3_handoff_carry as carry  # noqa: F401  (the switch's module exists)
 
@@ -195,7 +192,9 @@ def test_the_carry_off_passes_no_new_argument_and_v1_ignores_it(registered, monk
     monkeypatch.setitem(sg._V2_READERS, "compile_staging", spy)
     sg.staging_for_shot(_direction(), "S03_SH04", {}, split_place=True)
     sg.staging_for_shot(_direction(), "S03_SH04", {}, split_place=True, handoff=True)
-    assert "handoff" not in seen[0] and seen[1]["handoff"] is True
+    # Every scene graph is asked (scene 2 answers None first): two calls each way.
+    assert len(seen) == 4 and not any("handoff" in k for k in seen[:2])
+    assert all(k["handoff"] is True for k in seen[2:])
     from tests.test_rc3_visual_qa import doc as v1_doc
 
     assert sg.staging_for_shot(v1_doc(), "SH1", {}, handoff=True) == sg.staging_for_shot(v1_doc(), "SH1", {})
@@ -204,7 +203,6 @@ def test_the_carry_off_passes_no_new_argument_and_v1_ignores_it(registered, monk
 # --- F-3: what lies beyond an open door, and how far "ajar" is open ---------------------------------------------------
 
 
-@NEW
 def test_sh05_the_corridor_is_named_through_the_open_door(registered):
     block = lines(keyframe("S03_SH05"))
     assert block[2] == f"{DOOR} is open at the start."
@@ -212,12 +210,10 @@ def test_sh05_the_corridor_is_named_through_the_open_door(registered):
     assert block[4].startswith(f"In frame: Mina at screen left, in the foreground, {IN_ENTRY}, standing")
 
 
-@NEW
 def test_sh06_from_the_corridor_the_entryway_lies_through_the_door(registered):
     assert THROUGH_TO_ENTRY in lines(keyframe("S03_SH06"))
 
 
-@NEW
 def test_sh07_ajar_is_glossed_once_and_the_gap_shows_the_entryway(registered):
     block = keyframe("S03_SH07")
     assert f"{DOOR} is {AJAR} at the start, held by Jun." in lines(block)
@@ -225,13 +221,11 @@ def test_sh07_ajar_is_glossed_once_and_the_gap_shows_the_entryway(registered):
     assert block.count("narrow gap") == 2 and block.count("ajar") == 1  # the gloss and the through line; one "ajar"
 
 
-@NEW
 @pytest.mark.parametrize("shot_id", ["S03_SH03", "S03_SH04", "S03_SH08", "S02_SH02"])
 def test_no_through_line_where_both_sides_show_or_the_door_is_shut(registered, shot_id):
     assert not any(x.startswith("Through ") for x in lines(keyframe(shot_id)))
 
 
-@NEW
 def test_ajar_is_glossed_in_the_clip_s_events_when_no_door_line_says_it():
     from app.core import rc3_handoff_carry as carry
 
@@ -246,7 +240,6 @@ def test_ajar_is_glossed_in_the_clip_s_events_when_no_door_line_says_it():
 # --- F-4a: where the camera stands -------------------------------------------------------------------------------------
 
 
-@NEW
 @pytest.mark.parametrize("shot_id,line", [
     ("S03_SH01", CAMERA_IN), ("S03_SH02", CAMERA_IN), ("S03_SH05", CAMERA_IN), ("S03_SH06", CAMERA_OUT),
     ("S03_SH03", None), ("S03_SH04", None), ("S03_SH07", None), ("S03_SH08", None), ("S02_SH01", None),
@@ -259,7 +252,6 @@ def test_the_camera_side_comes_from_the_foreground_before_the_close_up_rule(regi
     assert ((facts["camera"] or {}).get("line")) == line
 
 
-@NEW
 def test_framing_ends_with_the_camera_line(registered):
     from app.core import rc3_shot_spec
 
@@ -271,7 +263,6 @@ def test_framing_ends_with_the_camera_line(registered):
     assert rc3_shot_spec.framing_line(None, camera=CAMERA_IN) is None
 
 
-@NEW
 def test_a_foreground_on_both_sides_or_a_shot_that_does_not_look_across_has_no_camera_line(registered):
     from app.core import rc3_handoff_carry as carry
 
@@ -288,7 +279,6 @@ def test_a_foreground_on_both_sides_or_a_shot_that_does_not_look_across_has_no_c
 # --- F-5a: the far side has no picture --------------------------------------------------------------------------------
 
 
-@NEW
 @pytest.mark.parametrize("shot_id,warned", [
     ("S03_SH01", True), ("S03_SH02", True), ("S03_SH03", True), ("S03_SH04", True), ("S03_SH05", True),
     ("S03_SH06", True), ("S03_SH07", True), ("S03_SH08", False), ("S02_SH01", False), ("S02_SH02", False),
@@ -301,7 +291,6 @@ def test_the_far_side_of_the_door_is_named_where_it_shows_or_is_seen_through(reg
     assert facts["farSide"] == ([{"door": DOOR, "zone": HALL}] if warned else [])
 
 
-@NEW
 def test_the_env_trace_says_so_in_its_warnings():
     from app.core import rc3_env_trace
 
@@ -314,7 +303,6 @@ def test_the_env_trace_says_so_in_its_warnings():
     assert "farSide" not in rc3_env_trace.frame_trace(**kw)
 
 
-@NEW
 def test_a_place_with_a_room_raises_no_warning(registered):
     from app.core import rc3_handoff_carry as carry
 
@@ -336,7 +324,6 @@ ZONE_SET = ("SET (this shot is outside this place, beyond its door; keep how the
             "- Of the room itself, only what the open doorway shows may appear; draw no other part of it.")
 
 
-@NEW
 @pytest.mark.parametrize("shot_id,expected", [
     ("S03_SH06", (CAMERA_SET, {"faced": None, "source": "roomless:camera", "outside": True})),
     ("S03_SH07", (ZONE_SET, {"faced": None, "source": "roomless:zone", "outside": True})),
@@ -353,7 +340,6 @@ def test_a_shot_beyond_the_place_gets_the_outside_set(registered, shot_id, expec
     assert rc3_places.room_set(FIX["placeRecord"], SHADOWS["no_room"], spec) == (None, None)  # without it, as before
 
 
-@NEW
 def test_the_solver_and_the_doorway_rule_still_win(registered):
     from app.core import rc3_handoff_carry as carry
     from app.core import rc3_places, rc3_shot_spec
@@ -366,7 +352,6 @@ def test_the_solver_and_the_doorway_rule_still_win(registered):
             rc3_places.room_set(FIX["placeRecord"], shadow, spec)
 
 
-@NEW
 def test_the_door_is_the_record_s_best_named_door_or_left_out():
     from app.core import rc3_places
 
@@ -383,7 +368,6 @@ def test_the_door_is_the_record_s_best_named_door_or_left_out():
     assert rc3_places.beyond_set_block(None, "the front door", camera=True).startswith("SET (the camera is outside")
 
 
-@NEW
 def test_the_clip_rebuilds_its_keyframe_s_outside_set(registered):
     from app.core import rc3_handoff_carry as carry
     from app.core import rc3_places, rc3_shot_spec
@@ -410,7 +394,6 @@ def _questions(shot_id: str, facts: dict | None = None) -> list[dict]:
     return carry.checklist(items, facts if facts is not None else carry.facts_for_shot(_direction(), shot_id))
 
 
-@NEW
 def test_a_split_shot_asks_each_person_s_side(registered):
     items = _questions("S03_SH04")
     side = [i for i in items if i["kind"] == "side"]
@@ -423,7 +406,6 @@ def test_a_split_shot_asks_each_person_s_side(registered):
     assert [i["id"] for i in items] == [f"q{n + 1}" for n in range(len(items))]
 
 
-@NEW
 @pytest.mark.parametrize("shot_id", ["S03_SH06", "S03_SH07"])
 def test_a_shot_beyond_the_place_is_not_checked_against_the_interior(registered, shot_id):
     items = _questions(shot_id)
@@ -431,7 +413,6 @@ def test_a_shot_beyond_the_place_is_not_checked_against_the_interior(registered,
     assert items[-1]["kind"] == "text"
 
 
-@NEW
 @pytest.mark.parametrize("shot_id", ["S03_SH02", "S03_SH08", "S02_SH02"])
 def test_other_shots_keep_their_checklist(registered, shot_id):
     from app.core import rc3_visual_qa
@@ -441,7 +422,6 @@ def test_other_shots_keep_their_checklist(registered, shot_id):
     assert _questions(shot_id) == items
 
 
-@NEW
 def test_no_facts_or_no_items_change_nothing():
     from app.core import rc3_handoff_carry as carry
 
@@ -458,7 +438,6 @@ def _on(monkeypatch, settings, on: bool = True) -> None:
     monkeypatch.setattr(settings, "rc3_handoff_carry_enabled", on)
 
 
-@NEW
 @pytest.mark.asyncio
 async def test_the_keyframe_of_sh07_is_sent_the_corridor(monkeypatch, registered):
     from app.core import rc3_env_trace
@@ -479,7 +458,6 @@ async def test_the_keyframe_of_sh07_is_sent_the_corridor(monkeypatch, registered
     assert state.provider.requests[0][0].prompt == sent
 
 
-@NEW
 @pytest.mark.asyncio
 async def test_the_keyframe_of_sh06_is_framed_from_the_corridor(monkeypatch, registered):
     from app.workers.handlers import rc3_frame_generation as handler
@@ -494,7 +472,6 @@ async def test_the_keyframe_of_sh06_is_framed_from_the_corridor(monkeypatch, reg
         f"Is Mina {IN_ENTRY}, not in the {HALL}?", f"Is Jun {IN_HALL}, not in the {ENTRY}?"]
 
 
-@NEW
 @pytest.mark.asyncio
 async def test_the_keyframe_of_sh04_keeps_the_interior_set_and_states_the_precedence(monkeypatch, registered):
     from app.workers.handlers import rc3_frame_generation as handler
@@ -509,7 +486,6 @@ async def test_the_keyframe_of_sh04_keeps_the_interior_set_and_states_the_preced
     assert block.index("PERFORMANCE (keep exactly):") < block.index(WINS) and block.endswith(WINS)
 
 
-@NEW
 @pytest.mark.asyncio
 async def test_a_zone_view_sent_for_the_shot_silences_the_warning(monkeypatch, registered):
     from app.workers.handlers import rc3_frame_generation as handler
@@ -528,7 +504,6 @@ async def test_a_zone_view_sent_for_the_shot_silences_the_warning(monkeypatch, r
     assert trace["warnings"] == [] and "farSide" not in trace
 
 
-@NEW
 @pytest.mark.asyncio
 @pytest.mark.rc4_audio
 async def test_the_clip_keeps_the_split_place_and_the_sides(monkeypatch, registered):
@@ -543,7 +518,6 @@ async def test_the_clip_keeps_the_split_place_and_the_sides(monkeypatch, registe
     assert IN_HALL in clip["sentPrompt"] and clip["stagingBlock"].endswith(WINS)
 
 
-@NEW
 @pytest.mark.asyncio
 @pytest.mark.rc4_audio
 async def test_the_clip_is_lent_its_keyframe_s_outside_set(monkeypatch, registered):
@@ -559,7 +533,6 @@ async def test_the_clip_is_lent_its_keyframe_s_outside_set(monkeypatch, register
     assert clip["roomSet"]["set"] == "placed" and clip["roomSet"]["source"] == "roomless:zone"
 
 
-@NEW
 def test_an_unregistered_reader_fails_closed(monkeypatch):
     from app.core import rc3_handoff_carry as carry
 
@@ -568,7 +541,6 @@ def test_an_unregistered_reader_fails_closed(monkeypatch):
         carry.facts_for_shot(_direction(), "S03_SH04")
 
 
-@NEW
 def test_an_unstamped_or_unknown_shot_has_no_facts(registered):
     from app.core import rc3_handoff_carry as carry
     from tests.test_rc3_visual_qa import doc as v1_doc
@@ -581,7 +553,6 @@ def test_an_unstamped_or_unknown_shot_has_no_facts(registered):
 # --- the switch -------------------------------------------------------------------------------------------------------
 
 
-@NEW
 def test_the_switch_is_off_in_no_profile_and_recorded():
     from app.config import Settings
     from app.core import rc3_env_config

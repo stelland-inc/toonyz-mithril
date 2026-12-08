@@ -30,6 +30,7 @@ import pytest
 
 from app.core import (
     rc3_episode_state,
+    rc3_handoff_carry,
     rc3_ledger,
     rc3_shot_spec,
     rc3_sound_plan,
@@ -62,6 +63,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # --- v2 readers ---------------------------------------------------------------------------------------------------
     C + "rc3_episode_state.py::end_state_from_graphs": (V2, "self", "episode_end_state reader (F.c-2b)"),
     C + "rc3_episode_state.py::episode_end_state": (V2, "via:end_state_from_graphs", "rc3EndState (F.c-2b)"),
+    C + "rc3_handoff_carry.py::facts_for_shot": (V2, "self", "handoff_facts reader (CD-105); an unstamped graph has "
+                                                             "no facts"),
     C + "rc3_ledger.py::_shot_events": (V2, "self", "ledger_events reader (F.c-3)"),
     C + "rc3_ledger.py::proposals_from_graphs": (V2, "via:_shot_events", "ledger proposals (F.c-3)"),
     C + "rc3_ledger.py::contradictions": (V2, "sg", "initial_state, dispatched"),
@@ -438,6 +441,7 @@ EXERCISERS = {
     C + "rc3_episode_state.py::end_state_from_graphs":
         lambda e: rc3_episode_state.end_state_from_graphs(e.direction, e.graphs, SCRIPT),
     C + "rc3_episode_state.py::episode_end_state": lambda e: rc3_episode_state.episode_end_state(e.doc, SCRIPT),
+    C + "rc3_handoff_carry.py::facts_for_shot": lambda e: [rc3_handoff_carry.facts_for_shot(e.doc, sid) for sid in e.shots],
     C + "rc3_ledger.py::_shot_events": lambda e: [rc3_ledger._shot_events(g) for g in (e.s02, e.s03)],
     C + "rc3_ledger.py::proposals_from_graphs":
         lambda e: rc3_ledger.proposals_from_graphs(e.direction, e.graphs, EPISODE, world=True, locations=e.locations),
@@ -475,6 +479,7 @@ V1_STATE_HELPERS = sorted(V1_ONLY)
 EXPECTED = {
     C + "rc3_episode_state.py::end_state_from_graphs": {"episode_end_state"},
     C + "rc3_episode_state.py::episode_end_state": {"episode_end_state"},
+    C + "rc3_handoff_carry.py::facts_for_shot": {"handoff_facts"},
     C + "rc3_ledger.py::_shot_events": {"ledger_events"},
     C + "rc3_ledger.py::proposals_from_graphs": {"initial_state", "ledger_events"},
     C + "rc3_ledger.py::contradictions": {"initial_state"},

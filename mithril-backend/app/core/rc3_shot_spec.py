@@ -153,9 +153,11 @@ def _toward_words(spec: dict[str, Any], toward: Any) -> str | None:
     return None
 
 
-def framing_line(spec: dict[str, Any] | None, named: bool = False) -> str | None:
+def framing_line(spec: dict[str, Any] | None, named: bool = False, camera: str | None = None) -> str | None:
     """The FRAMING line that leads the keyframe prompt (code-written, wins over a background's view). ``named`` (W-1,
-    ``rc3_room_rules_enabled``): what the camera looks at in words (``_toward_words``); without it, as before."""
+    ``rc3_room_rules_enabled``): what the camera looks at in words (``_toward_words``); without it, as before.
+    ``camera`` (CD-105 F-4a, ``rc3_handoff_carry_enabled``): the sentence saying which side of a door the camera stands
+    on (``rc3_handoff_carry.camera_side``), added at the end; None or empty, as before."""
     if not spec:
         return None
     f = spec.get("framing") or {}
@@ -174,7 +176,8 @@ def framing_line(spec: dict[str, Any] | None, named: bool = False) -> str | None
         for c in cast
     )
     seen = f" In frame: {who}. Nobody else." if who else " No character in frame."
-    return f"FRAMING (this shot's camera; it wins over how the background picture is framed): {head}{on}.{seen}"
+    where = f" {camera}" if camera else ""
+    return f"FRAMING (this shot's camera; it wins over how the background picture is framed): {head}{on}.{seen}{where}"
 
 
 def _entity(asset_id: str) -> str:

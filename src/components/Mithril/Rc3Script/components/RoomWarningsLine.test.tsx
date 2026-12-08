@@ -40,7 +40,7 @@ describe('RoomWarningsLine (R0)', () => {
   });
 
   // CD-105 F-5a: a roomless place whose shot shows or looks through the space beyond a door; that space has no picture.
-  it.fails('says when the far side of a door has no picture (CD-105, not built yet)', () => {
+  it('says when the far side of a door has no picture (CD-105)', () => {
     show({ schema: 1, warnings: ['FAR_SIDE_HAS_NO_PICTURE'] });
     const text = screen.getByTestId('room').textContent ?? '';
     expect(text).toContain(t('rc3_room_warning_far_side'));

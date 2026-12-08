@@ -1265,6 +1265,17 @@ class Settings(BaseSettings):
     # version is drawn as today, and the draw records why. Off, the route answers 404, the page reads nothing and every
     # sheet request is byte-identical.
     rc4_sheet_from_record_enabled: bool = False
+    # CD-105 (audit cd105-2026-12-08, F-1/F-2/F-3/F-4a/F-5a/F-5b/F-8; owner: "make sure no information gets lost between
+    # steps"): who stands on which side of a door reaches the keyframe and the clip, also for a place without a
+    # Background Bible room. The clip's STAGING keeps the keyframe's split place; each in-frame line names its zone and
+    # its side of the door; one line says STAGING wins over the text above it; what lies beyond an open or ajar door is
+    # named and "ajar" glossed once; FRAMING says where the camera stands when the foreground gives it; a roomless shot
+    # that shows or looks through the far side of a door is flagged (FAR_SIDE_HAS_NO_PICTURE); a roomless zone described
+    # as outside counts as beyond the place, so a shot whose camera or zone is there gets the outside SET; the keyframe
+    # check asks each person's side in a split shot and does not check a shot beyond the place against the interior.
+    # Stamped (v2) scene graphs only. Code-built text: no model template moves. In no quality profile. Off, no new
+    # argument reaches any reader and every request is byte-identical (tests/test_cd105_handoff_off_baseline.py).
+    rc3_handoff_carry_enabled: bool = False
 
     # --- Stream F1 · CEO Feature 1, adaptation fidelity (master plan 2026-11-27 §2, §3). Append-only; every switch off
     # by default, and off leaves the stored data byte-identical (snapshot in tests/test_rc3_adaptation_rules.py). ------

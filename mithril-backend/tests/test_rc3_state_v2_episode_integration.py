@@ -333,7 +333,7 @@ def test_walk_initial_state_and_end_state_fail_closed_on_any_malformed_stamped_e
 
 
 def test_the_registry_has_the_episode_end_state_and_one_reader_alone_opens_nothing_else(monkeypatch):
-    assert v2._READERS["episode_end_state"] is v2.episode_end_state_v2 and len(v2._READERS) == 17
+    assert v2._READERS["episode_end_state"] is v2.episode_end_state_v2 and len(v2._READERS) == 18  # 18 with CD-105's handoff_facts
     monkeypatch.setattr(sg, "_V2_READERS", {})
     assert v2.register_readers(["episode_end_state"]) == ["episode_end_state"]
     s02, s03, _ = _ref()

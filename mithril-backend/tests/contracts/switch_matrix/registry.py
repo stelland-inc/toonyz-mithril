@@ -146,6 +146,17 @@ SWITCHES: tuple[S, ...] = (
       "only, Question B, proposed) through a new template function; no approved version draws as today",
       # The page reads the looks through GET /rc4-sheet-looks, which answers only with the Step 3 records switch on.
       needs=("rc3_step3_foundation_enabled", "rc3_step3_records_enabled")),
+    # CD-105 (render hand-off, audit cd105-2026-12-08): off leaves every request byte-identical
+    # (tests/test_cd105_handoff_off_baseline.py); on, tests/test_cd105_handoff_carry.py.
+    S("rc3_handoff_carry_enabled", "C",
+      "CD-105: keyframe and clip STAGING say each person's side of a door, what lies through it and how far ajar is "
+      "open (STAGING wins over the text above); the clip keeps the split place; FRAMING says the camera's side; a "
+      "roomless zone described as outside gets the outside SET and a far-side warning; the keyframe check asks the "
+      "sides. Stamped scene graphs only",
+      needs=("rc3_scene_graph_enabled",),
+      # Both change the same keyframe image requests (the roles legend) and clip submits (the request record's id
+      # line): the text each adds is independent of the other's.
+      interacts=("rc4_rc3_reference_roles_enabled", "rc4_request_record_enabled")),
     # Stream F1, adaptation fidelity: stored source-check data only, no provider request.
     S("rc4_adaptation_rules_enabled", "F1", "F1-02: deterministic adaptation findings in sourceChecks",
       needs=("rc3_source_checks_enabled",)),

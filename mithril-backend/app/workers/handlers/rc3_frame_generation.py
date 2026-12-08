@@ -24,6 +24,7 @@ from app.core import (
     rc3_background_binding,
     rc3_env_config,
     rc3_env_trace,
+    rc3_handoff_carry,
     rc3_identity,
     rc3_language,
     rc3_places,
@@ -446,13 +447,19 @@ async def process_rc3_frame(job_id: str) -> dict:
                 except Exception:
                     logger.warning(f"[RC3-FRAME] {job_id} could not fetch the previous shot's frame", exc_info=True)
 
+        # CD-105: who is on which side of a door, where the camera stands, what lies beyond the door (with the switch
+        # and the scene graph on; a stamped scene only). A pure read before anything is paid; it fails closed with the
+        # stamped readers off, as STAGING does.
+        handoff = settings.rc3_handoff_carry_enabled and settings.rc3_scene_graph_enabled
+        carry = (rc3_handoff_carry.facts_for_shot(direction_doc, shot_id, first_frame=settings.rc3_keyframe_fixes_enabled)
+                 if handoff else None)
         # Batch 3: the shot's STAGING block goes to the image model only; `prompt` stays the
         # storyboard text, so frame currency (D4) is unchanged.
         staging = (
             rc3_scene_graph.staging_for_shot(
             direction_doc, shot_id, {}, continuity=settings.rc3_continuity_fixes_enabled,
             sheet_look=settings.rc3_sheet_look_enabled, first_frame=settings.rc3_keyframe_fixes_enabled,
-            split_place=settings.rc3_zone_views_enabled,
+            split_place=settings.rc3_zone_views_enabled, **({"handoff": True} if handoff else {}),
         )
             if settings.rc3_scene_graph_enabled
             else None
@@ -465,6 +472,9 @@ async def process_rc3_frame(job_id: str) -> dict:
             )
             if performance:
                 staging = f"{staging}\n\n{performance}"
+        if staging and handoff:
+            # CD-105 F-2: the storyboard text above was written without STAGING; STAGING wins where they disagree.
+            staging = f"{staging}\n{rc3_handoff_carry.STAGING_WINS}"
         head = ""
         approved_look: dict[str, Any] | None = None
         if staging and settings.rc3_sheet_look_enabled:
@@ -503,7 +513,10 @@ async def process_rc3_frame(job_id: str) -> dict:
         if set_text and settings.rc3_room_rules_enabled:
             # W-1/W-2 (2026-11-19): a camera the solver placed, or one at a doorway the solver left unknown, gets the
             # set grouped by wall (or, outside, the door alone); otherwise the plain block stays.
-            placed, room_set_how = rc3_places.room_set(place_record, camera_shadow, shot_spec)
+            placed, room_set_how = rc3_places.room_set(
+                place_record, camera_shadow, shot_spec,
+                # CD-105 F-5b: a roomless shot whose camera or zone is beyond the place gets the outside SET.
+                **({"beyond": carry["set"]} if carry and carry["set"] else {}))
             set_text = placed or set_text
         approved_room: dict[str, Any] | None = None
         if place_on and settings.rc3_room_rules_enabled and settings.rc4_approved_room_text_enabled:
@@ -543,7 +556,10 @@ async def process_rc3_frame(job_id: str) -> dict:
             # R-2: what happens just before and just after this shot, for continuity only.
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{neighbours_sent['text']}"
         # W-1 (2026-11-19): with the room rules, FRAMING names what the camera looks at, never an id.
-        framing = rc3_shot_spec.framing_line(shot_spec, named=settings.rc3_room_rules_enabled)
+        framing = rc3_shot_spec.framing_line(
+            shot_spec, named=settings.rc3_room_rules_enabled,
+            # CD-105 F-4a: which side of the door the camera stands on, when the foreground says.
+            **({"camera": carry["camera"]["line"]} if carry and carry["camera"] else {}))
         if framing:
             # Audit P1.2 (VIS-15/18): the shot's own camera leads; the background is the set, not the frame.
             sent_prompt = f"{framing}\n\n{sent_prompt}"
@@ -640,6 +656,11 @@ async def process_rc3_frame(job_id: str) -> dict:
         ):
             return await fail("invalid_request", DIRECTION_CHANGED_MESSAGE)
 
+        # CD-105 F-5a: a roomless shot that shows, or looks through a door into, the far side, which has no picture of
+        # its own (no zone view was sent for it): a warning on the frame.
+        far_side = (carry["farSide"] if carry and carry["farSide"] and not any(
+            trail.picture(r.get("assetId")).get("source") == rc3_env_trace.ZONE_VIEW
+            for r in references if r.get("role") == "background") else None)
         previous = await runs.get_frame(*ids) or {}
         history = list(previous.get("history") or [])
         if previous.get("imageKey") and previous["imageKey"] != image_key:
@@ -689,6 +710,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                     binding=binding,
                     kept_entries=kept_entries, budget_omitted=budget_omitted, neighbours_sent=neighbours_sent,
                     previous_shot=previous_shot, provider_max=provider_max, anchors=anchors, integrity=integrity,
+                    **({"far_side": far_side} if far_side else {}),
                 ),
             }
         )
@@ -699,6 +721,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 cards=cards, place_card=place_card, face_hidden=face_hidden,
                 place_record=next(iter(place_records.values()), None),
                 **({"no_expression": no_expression} if no_expression else {}),
+                **({"handoff_facts": carry} if carry else {}),
             )
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
         return {"job_id": job_id, "status": "completed", "image_key": image_key}
@@ -752,8 +775,10 @@ def _env_trace(*, staging_record: dict[str, Any], camera_shadow: dict[str, Any] 
                room_set_how: dict[str, Any] | None, binding: dict[str, Any], kept_entries: list[dict[str, Any]],
                approved_room: dict[str, Any] | None,
                budget_omitted: list[dict[str, Any]], neighbours_sent: dict[str, Any] | None,
-               previous_shot: dict[str, Any] | None, provider_max: int, anchors: int, integrity: bool) -> dict[str, Any]:
-    """R0.1/R0.2/R0.4: the keyframe's ``envTrace``; a failure to build it is recorded, never raised."""
+               previous_shot: dict[str, Any] | None, provider_max: int, anchors: int, integrity: bool,
+               far_side: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """R0.1/R0.2/R0.4: the keyframe's ``envTrace``; a failure to build it is recorded, never raised. ``far_side``
+    (CD-105 F-5a): the doors whose far side the shot shows with no picture of it."""
     try:
         sources = direction_doc.get("assetSources") or {}
         backgrounds = [
@@ -796,6 +821,7 @@ def _env_trace(*, staging_record: dict[str, Any], camera_shadow: dict[str, Any] 
             references=rc3_reference_budget.record(
                 IMAGE_MODEL_USED.get() or getattr(gemini_image_provider, "model_name", None), provider_max, anchors,
                 sent, budget_omitted, integrity),
+            **({"far_side": far_side} if far_side else {}),
         )
     except Exception as exc:  # noqa: BLE001 - a record never fails a draw
         logger.warning("[RC3-FRAME] could not build the environment trace", exc_info=True)
@@ -824,9 +850,11 @@ async def _check_frame(
     face_hidden: set[str] | None = None,
     place_record: dict[str, Any] | None = None,
     no_expression: set[str] | None = None,
+    handoff_facts: dict[str, Any] | None = None,
 ) -> bool:
     """Batch 6 (warn-only): check the drawn keyframe against the plan; fail-open. True when the check
-    queued an automatic redraw of this frame."""
+    queued an automatic redraw of this frame. ``handoff_facts`` (CD-105 F-8): each person's side of the door is asked
+    in a split shot, and a shot beyond the place is not asked about the interior."""
     project_id, run_id, _, _, shot_id = ids
     try:
         # Intent rc3-keyframe-strays-from-the-plan: the background the frame was drawn from goes to
@@ -861,6 +889,8 @@ async def _check_frame(
             **({"no_expression": no_expression} if no_expression else {}),
             **({"record_looks": record_looks} if record_looks else {}),
         )
+        if handoff_facts:
+            items = rc3_handoff_carry.checklist(items, handoff_facts)
         if not items:
             await write_frame({"visualQa": None})
             return False

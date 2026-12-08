@@ -358,7 +358,7 @@ def test_a_stamp_reads_the_same_after_json(registered):
 
 
 def test_the_registry_has_the_shot_spec_and_one_reader_alone_opens_nothing_else(monkeypatch):
-    assert v2._READERS["shot_spec"] is v2.shot_spec_v2 and len(v2._READERS) == 17
+    assert v2._READERS["shot_spec"] is v2.shot_spec_v2 and len(v2._READERS) == 18  # 18 with CD-105's handoff_facts
     stamped, _ = _stamp(_props_scene())
     monkeypatch.setattr(sg, "_V2_READERS", {})
     assert v2.register_readers(["shot_spec"]) == ["shot_spec"]

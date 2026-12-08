@@ -254,12 +254,45 @@ def outside_set_block(record: dict[str, Any] | None, wall: str | None) -> str | 
     ])
 
 
+_ROOM_ONLY_THROUGH_DOORWAY = "- Of the room itself, only what the open doorway shows may appear; draw no other part of it."
+
+
+def beyond_set_block(record: dict[str, Any] | None, door: str | None, camera: bool) -> str:
+    """CD-105 F-5b: the SET block for a shot beyond a roomless place (``rc3_handoff_carry.facts_for_shot``'s ``set``):
+    the place's door and the rule that the room shows only through the open doorway. ``camera``: the camera stands
+    beyond the place, so W-2's outside block (``outside_set_block``) for the record's door element that best matches
+    ``door`` (staging's name for it) by words; otherwise the shot's zone is beyond the place and the camera's side is
+    unknown, so a block that does not say where the camera is. No door element, or two equally matching: the block
+    without a door line."""
+    doors = [e for e in (record or {}).get("elements") or []
+             if "door" in str(e.get("element") or "").lower()]
+    words = _words(door)
+    scored = [(len(words & _words(f"{e.get('element')} {e.get('identity')}")), e) for e in doors]
+    top = max((score for score, _e in scored), default=0)
+    best = [e for score, e in scored if score == top]
+    element = best[0] if len(best) == 1 else None
+    if camera:
+        placed = outside_set_block({"elements": [element]}, element.get("wall")) if element else None
+        return placed or "\n".join(["SET (the camera is outside this place, facing its door; keep how it looks):",
+                                    _ROOM_ONLY_THROUGH_DOORWAY])
+    lines = ["SET (this shot is outside this place, beyond its door; keep how the door looks):"]
+    if element:
+        look = f"{element['element']} ({element['identity']})" if element.get("identity") else str(element["element"])
+        lines.append(f"- Its door: {look}.")
+    return "\n".join([*lines, _ROOM_ONLY_THROUGH_DOORWAY])
+
+
 def room_set(record: dict[str, Any] | None, camera_shadow: dict[str, Any] | None,
-             spec: dict[str, Any] | None) -> tuple[str | None, dict[str, Any] | None]:
+             spec: dict[str, Any] | None,
+             beyond: dict[str, Any] | None = None) -> tuple[str | None, dict[str, Any] | None]:
     """W-1/W-2 (2026-11-19): the placed SET block for a keyframe and how its wall was found, or ``(None, None)`` (the
     caller keeps the plain block). The solver's wall first (W-1); for a doorway unknown (``FALLBACK_CODES``) the
     doorway rule (W-2): inside, the set grouped by wall; outside, the door alone. ``how``:
-    ``{"faced", "source": "solver"|"doorway:<code>", "outside"}``."""
+    ``{"faced", "source": "solver"|"doorway:<code>", "outside"}``.
+
+    ``beyond`` (CD-105 F-5b, ``rc3_handoff_carry_enabled``): a roomless shot whose camera or zone is beyond the place
+    (``{camera, door}``). Where neither rule above placed the camera, the outside block (``beyond_set_block``), with
+    ``how`` ``{"faced": None, "source": "roomless:camera"|"roomless:zone", "outside": True}``. None: as before."""
     from app.core.rc3_environments import WALL_TO_COMPASS
 
     faced = solved_faced_wall(camera_shadow)
@@ -269,7 +302,7 @@ def room_set(record: dict[str, Any] | None, camera_shadow: dict[str, Any] | None
     shot_state = (camera_shadow or {}).get("shotState") if isinstance(camera_shadow, dict) else None
     code = ((shot_state or {}).get("unknown") or {}).get("code") if isinstance(shot_state, dict) else None
     if (camera_shadow or {}).get("status") != "unknown" or code not in FALLBACK_CODES:
-        return None, None
+        return _beyond(record, beyond)
     found = doorway_wall(spec, record)
     if not found:
         return None, None
@@ -277,6 +310,15 @@ def room_set(record: dict[str, Any] | None, camera_shadow: dict[str, Any] | None
     how = {"faced": compass, "source": f"doorway:{code}", "outside": found["outside"]}
     block = outside_set_block(record, found["wall"]) if found["outside"] else placed_set_block(record, compass)
     return (block, how) if block else (None, None)
+
+
+def _beyond(record: dict[str, Any] | None, beyond: dict[str, Any] | None) -> tuple[str | None, dict[str, Any] | None]:
+    """CD-105 F-5b: ``room_set``'s answer for a shot beyond a roomless place, or ``(None, None)`` without one."""
+    if not beyond:
+        return None, None
+    camera = bool(beyond.get("camera"))
+    return (beyond_set_block(record, beyond.get("door"), camera),
+            {"faced": None, "source": "roomless:camera" if camera else "roomless:zone", "outside": True})
 
 
 def keyframe_backgrounds(frame: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
@@ -294,15 +336,16 @@ def keyframe_backgrounds(frame: dict[str, Any] | None) -> dict[str, dict[str, An
     return out
 
 
-def clip_room_set(record: dict[str, Any] | None,
-                  frame: dict[str, Any] | None) -> tuple[str | None, dict[str, Any] | None]:
+def clip_room_set(record: dict[str, Any] | None, frame: dict[str, Any] | None,
+                  beyond: dict[str, Any] | None = None) -> tuple[str | None, dict[str, Any] | None]:
     """W-3: the SET block a clip is sent, the one its keyframe was drawn with, and how; ``(None, None)`` when the
     keyframe had none (drawn before place sets, or no record with elements). The clip continues the keyframe, so a
     block that would contradict its picture is never sent:
     - the keyframe's SET was placed (its ``roomSet``): the same placed block, rebuilt from the frame's own camera record
       and shot spec; ``how`` is that ``roomSet`` plus ``"set": "placed"``. If the place record changed since, so that
       it no longer places the same way, the plain block (``"set": "plain", "reason": "keyframe_set_changed"``);
-    - otherwise the plain block (``"set": "plain"``)."""
+    - otherwise the plain block (``"set": "plain"``).
+    ``beyond`` (CD-105 F-5b): ``room_set``'s, so a keyframe drawn with the outside SET of a roomless place lends it."""
     frame = frame or {}
     if "placeSet" not in frame:
         return None, None
@@ -312,7 +355,8 @@ def clip_room_set(record: dict[str, Any] | None,
     stored = frame.get("roomSet")
     if not isinstance(stored, dict) or not stored:
         return plain, {"set": "plain"}
-    block, how = room_set(record, frame.get("cameraShadow"), frame.get("shotSpec"))
+    block, how = room_set(record, frame.get("cameraShadow"), frame.get("shotSpec"),
+                          **({"beyond": beyond} if beyond else {}))
     if block and how == stored:
         return block, {**how, "set": "placed"}
     return plain, {"set": "plain", "reason": "keyframe_set_changed"}

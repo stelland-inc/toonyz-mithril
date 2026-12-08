@@ -4696,6 +4696,7 @@ export const TRANSLATIONS = {
   rc3_room_warning_old_record: { ko: "방의 물건 목록이 예전 배경 그림에서 읽혔습니다.", en: "The room's list of objects was read from an older background picture." },
   rc3_room_warning_state_sheet: { ko: "바뀐 방 대신 바뀌기 전의 방 그림이 쓰였습니다.", en: "A picture of the room before the change was used instead of the changed room." },
   rc3_room_warning_omitted: { ko: "모델 한도에 맞추려고 참고 그림 {count}장을 뺐습니다.", en: "{count} reference pictures were left out to fit the model's limit." },
+  rc3_room_warning_far_side: { ko: "이 장면에서 문 너머 공간은 따로 그린 그림이 없습니다. 그 공간의 뷰를 그리거나 이 장소의 방을 승인하세요.", en: "The space on the other side of a door in this shot has no picture of its own: draw a view of it, or approve a room for this place." },
   rc3_voice_stage_young_child: { ko: "어린아이", en: "Young child" },
   rc3_voice_stage_pre_teen: { ko: "어린 시절 (초등학생 무렵)", en: "Child (pre-teen)" },
   rc3_voice_stage_teenager: { ko: "10대", en: "Teenager" },
