@@ -563,3 +563,208 @@ async def test_with_the_switch_off_the_05_request_has_no_facts(monkeypatch, regi
     await handler.process_rc3_storyboard("sb-1")
     assert "shot_facts" not in state.sent[0]["payload"] and state.sent[0]["template"]["id"] == "rc3_storyboard"
 
+
+# --- edges ---------------------------------------------------------------------------------------------------------------
+
+
+def _state(near="z_in", far="z_out", door="open", present=True):
+    return {"characters": {"S": {"zone": near, "present": True}, "P": {"zone": far, "present": present}},
+            "openings": {"d": door}}
+
+
+def _cu(depth="fore", size="CU", toward="S", events=()):
+    return {"camera": {"size": size, "toward": toward}, "events": list(events),
+            "in_frame": [{"entity_id": "S", "depth": "mid"}, {"entity_id": "P", "depth": depth}]}
+
+
+DOORS_IN_OUT = {"d": {"between": ["z_in", "z_out"]}}
+
+
+@pytest.mark.parametrize("state,shot,openings,geo,kept", [
+    (_state(), _cu(), DOORS_IN_OUT, None, True),  # across an open door
+    (_state(), _cu(size="ECU"), DOORS_IN_OUT, None, True),
+    (_state(), _cu(depth="back"), DOORS_IN_OUT, None, True),
+    (_state(), _cu(depth="mid"), DOORS_IN_OUT, None, False),  # a middle-ground figure is no shoulder
+    (_state(), _cu(depth=None), DOORS_IN_OUT, None, False),
+    (_state(), _cu(size="MCU"), DOORS_IN_OUT, None, False),  # no close-up
+    (_state(), _cu(toward="d"), DOORS_IN_OUT, None, False),  # a close-up of the door, not of a person
+    (_state(present=False), _cu(), DOORS_IN_OUT, None, False),  # arrives later
+    (_state(door="ajar"), _cu(), DOORS_IN_OUT, None, False),  # QA Q2 SH011: through the crack
+    (_state(door="closed"), _cu(), DOORS_IN_OUT, None, False),
+    (_state(), _cu(events=[{"verb": "close", "target": "d"}]), DOORS_IN_OUT, None, False),  # the door moves
+    (_state(), _cu(events=[{"verb": "push", "target": "S"}]), DOORS_IN_OUT, None, True),
+    (_state(), _cu(), {}, {"openings": DOORS_IN_OUT}, True),  # the room's own door
+    (_state(), _cu(), {"e": {"between": ["z_in", "z_x"]}}, None, False),  # no door between them
+    (_state(far="z_in"), _cu(), {}, None, True),  # the same zone: an over-the-shoulder close-up
+    (_state(near=None, far=None), _cu(), {}, None, False),  # nobody knows where they stand
+    (_state(far=None), _cu(), DOORS_IN_OUT, None, False),
+])
+def test_a_partner_is_kept_only_where_the_camera_can_see_their_shoulder(state, shot, openings, geo, kept):
+    from app.core import rc3_state_v2 as v2
+
+    found = v2._carry_partners(state, shot, openings, geo)
+    assert [i["entity_id"] for i in found] == (["P"] if kept else [])
+
+
+def test_a_partner_needs_the_first_frame_and_the_partners_argument(registered):
+    doc = scene_doc()
+    assert "At the frame edge" not in sg.staging_for_shot(doc, "S03_SH02", {}, handoff=True, partners=True)
+    assert "At the frame edge" not in _keyframe(doc, "S03_SH02")
+    assert "At the frame edge" in sg.staging_for_shot(doc, "S03_SH02", {}, first_frame=True, partners=True)
+    facts = carry_facts(doc, "S03_SH02", first_frame=False)
+    assert facts["partners"] == [] and facts["shotFacts"]["start_frame"]["at_frame_edge"] == []
+
+
+def carry_facts(doc, shot_id, **kw):
+    from app.core import rc3_handoff_carry as carry
+
+    return carry.facts_for_shot(doc, shot_id, shot_facts=True, **kw)
+
+
+def test_without_shot_facts_the_reader_gives_exactly_cd105_s_keys(registered):
+    from app.core import rc3_handoff_carry as carry
+
+    doc = scene_doc()
+    base = carry.facts_for_shot(doc, "S03_SH02")
+    assert set(base) == {"roomless", "beyond", "shown", "camera", "set", "farSide", "sides"}
+    assert carry_facts(doc, "S03_SH02") == {**base, "shotFacts": FACTS["S03_SH02"],
+                                            "partners": [{"entityId": "C_MINA", "name": "Mina", "side": "left",
+                                                          "depth": "fore", "where": IN_ENTRY}]}
+
+
+def test_the_partner_s_check_question_without_a_side_and_a_count_it_cannot_read():
+    from app.core import rc3_handoff_carry as carry
+
+    items = [{"id": "q1", "kind": "crowd", "severity": "hard", "question": "Is the image free of people?",
+              "expect": "yes", "correction": "c"},
+             {"id": "q2", "kind": "absent", "severity": "soft", "question": "Is Ann visible?", "expect": "no",
+              "correction": "c"},
+             {"id": "q3", "kind": "absent", "severity": "soft", "question": "Is Bo visible?", "expect": "no",
+              "correction": "c"}]
+    out = carry.checklist(items, {"partners": [{"name": "Ann", "side": "center", "depth": "fore"}]})
+    assert out[0] == {**items[0]}  # no count: left as it is
+    assert out[1]["kind"] == "edge" and out[1]["correction"] == (
+        "redraw with Ann only as a blurred shoulder or silhouette at the frame edge, no face")
+    assert out[2] == items[2]  # not a partner
+    right = carry.checklist(items, {"partners": [{"name": "Ann", "side": "right"}]})
+    assert right[1]["correction"].endswith("at the right frame edge, no face")
+    counted = [{**items[0], "question": "Count. Are there exactly 1 person?", "count": 1}]
+    out = carry.checklist(counted, {"partners": [{"name": "Ann"}, {"name": "Bo"}]})
+    assert (out[0]["question"], out[0]["count"]) == ("Count. Are there exactly 3 people?", 3)
+    assert "names" not in out[0]
+
+
+def test_a_person_s_facts_with_no_described_zone_a_room_s_outside_space_and_a_walk(registered):
+    from app.core import rc3_state_v2 as v2
+
+    zones = {"z_in": {"zone_id": "z_in", "description": "the hall."}}
+    outside = {"ext": {"zone_id": "ext", "description": "outside the front door."}}
+    assert v2._carry_where("z_in", zones, {}, lambda o: None, {}, outside, set()) == "in the hall"
+    assert v2._carry_where("ext", zones, {}, lambda o: None, {}, outside, set()) == "outside the front door"
+    assert v2._carry_where("nowhere", zones, {}, lambda o: None, {}, outside, set()) is None
+    assert v2._carry_where(None, zones, {}, lambda o: None, {}, outside, set()) is None
+    state = {"openings": {"d": "ajar", "e": "closed", "x": "open"}, "openingsV2": {"d": {"blockedBy": "C_JUN"},
+                                                                                  "e": {"blockedBy": 3}}}
+    named = {"d": "front door", "e": "back door"}
+    assert v2._carry_doors(state, {"C_JUN": "Jun"}, named.get) == [
+        {"door": "front door", "position": AJAR, "held_by": "Jun"},
+        {"door": "back door", "position": "closed", "held_by": None}]  # "x" has no name: left out
+
+
+def test_a_walking_person_is_walking_in_the_facts_and_faces_nothing_when_staging_says_nothing(registered):
+    from app.core import rc3_state_v2 as v2
+
+    doc = scene_doc()
+    graph = sg._current_graph_with(doc, "S03_SH04")
+    index = [s["shot_id"] for s in graph["scene"]["shots"]].index("S03_SH04")
+    state = copy.deepcopy(v2.walk_v2(graph)[0][index])
+    state["characters"]["C_MINA"]["movement"] = "walking"
+    state["characters"]["C_JUN"]["facing"] = ""
+    reader = v2.reader_context(graph)
+    facts, partners = v2._carry_shot_facts(graph, index, graph["scene"]["shots"][index], state, reader, True)
+    mina, jun = facts["start_frame"]["in_frame"]
+    assert (mina["posture"], jun["posture"], jun["facing"]) == ("walking", "standing", None)
+    assert partners == []
+    state["characters"]["C_MINA"]["movement"] = "running"
+    facts, _ = v2._carry_shot_facts(graph, index, graph["scene"]["shots"][index], state, reader, True)
+    assert facts["start_frame"]["in_frame"][0]["posture"] == "running"
+
+
+@pytest.mark.parametrize("entity,words", [("C_NARIN_PRESENT", ["narin", "present"]), ("I_PHONE", ["phone"]),
+                                          ("PHONE", ["phone"]), ("ITEM_PHONE", ["item", "phone"]), ("I", ["i"])])
+def test_an_id_s_words_drop_only_a_one_letter_kind(entity, words):
+    from app.core import rc3_handoff_carry as carry
+
+    assert carry._id_words(entity) == words
+
+
+def test_a_worn_item_links_and_a_prop_without_an_id_does_not_crash():
+    from app.core import rc3_handoff_carry as carry
+
+    spec = _spec(carry="worn")
+    assert carry.item_links(spec, SOURCES) == {"prop_phone": ITEM}
+    assert carry.item_links({**spec, "knownCharacters": None}, SOURCES) == {}  # "mina" then is a key word too
+    assert carry.item_links(spec, None) == {}
+    assert carry.item_links(spec, {ITEM: None}) == {}
+
+
+@pytest.mark.asyncio
+async def test_05_tells_who_the_keyframe_will_show_by_the_keyframe_s_own_rule(monkeypatch, registered):
+    from app.workers.handlers import rc3_storyboard_generation as handler
+
+    state = storyboard_job(monkeypatch, ())
+    monkeypatch.setattr(handler.settings, SWITCH, True)
+    monkeypatch.setattr(handler.settings, "rc3_keyframe_fixes_enabled", False)
+    await handler.process_rc3_storyboard("sb-1")
+    sh02 = next(f for f in state.sent[0]["payload"]["shot_facts"] if f["shot_id"] == "S03_SH02")
+    assert [p["ref"] for p in sh02["start_frame"]["in_frame"]] == ["C_MINA", "C_JUN"]
+
+
+@pytest.mark.asyncio
+async def test_06_tells_who_the_keyframe_shows_by_the_keyframe_s_own_rule(monkeypatch, registered):
+    from app.workers.handlers import rc3_video_request_generation as handler
+
+    state = video_job(monkeypatch, False, False)
+    monkeypatch.setattr(handler.settings, SWITCH, True)
+    monkeypatch.setattr(handler.settings, "rc3_keyframe_fixes_enabled", False)
+    await handler.process_rc3_video_request("plan-1")
+    assert state.sent[0]["payload"]["shot_facts"][0]["shot_id"] == VIDEO_SHOT
+    graph_off = video_job(monkeypatch, False, False)
+    monkeypatch.setattr(handler.settings, SWITCH, True)
+    monkeypatch.setattr(handler.settings, "rc3_scene_graph_enabled", False)
+    await handler.process_rc3_video_request("plan-1")
+    assert "shot_facts" not in graph_off.sent[0]["payload"]
+    assert graph_off.sent[0]["template"]["id"] == "rc3_video_request"
+
+
+@pytest.mark.asyncio
+async def test_the_keyframe_reads_no_item_link_with_the_switch_off_or_the_scene_graph_off(monkeypatch, registered):
+    from app.workers.handlers import rc3_frame_generation as handler
+
+    for on, graph in ((False, True), (True, False)):
+        state, _asked = keyframe_env(monkeypatch, "S03_SH08")
+        state.runs.direction["assetSources"][ITEM] = dict(ITEM_SOURCE)
+        for name in DEMO_ON:
+            monkeypatch.setattr(handler.settings, name, True)
+        monkeypatch.setattr(handler.settings, SWITCH, on)
+        monkeypatch.setattr(handler.settings, "rc3_scene_graph_enabled", graph)
+        result = await handler.process_rc3_frame("frame-1")
+        assert result["status"] == "completed", state.queue.failures
+        assert ITEM not in [r["assetId"] for r in state.runs.frame["references"]], (on, graph)
+
+
+@pytest.mark.asyncio
+async def test_the_keyframe_counts_the_linked_item_as_an_item_in_its_reference_record(monkeypatch, registered):
+    from app.workers.handlers import rc3_frame_generation as handler
+
+    state, _asked = keyframe_env(monkeypatch, "S03_SH08")
+    state.runs.direction["assetSources"][ITEM] = dict(ITEM_SOURCE)
+    for name in DEMO_ON:
+        monkeypatch.setattr(handler.settings, name, True)
+    monkeypatch.setattr(handler.settings, SWITCH, True)
+    for integrity in (False, True):
+        monkeypatch.setattr(handler.settings, "rc3_reference_integrity_enabled", integrity)
+        await handler.process_rc3_frame("frame-1")
+        sent = (state.runs.frame.get("envTrace") or {}).get("references") or {}
+        kinds = {e.get("assetId"): e.get("kind") for e in sent.get("sent") or []}
+        assert kinds.get(ITEM) == "item", (integrity, sent)
