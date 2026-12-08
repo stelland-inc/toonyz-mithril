@@ -427,3 +427,26 @@ def test_r6_descriptions_read_mid_sentence(text, the, at):
     from app.core import rc3_state_v2 as v2
 
     assert v2._carry_the(text) == the and v2._carry_at(text) == at
+
+
+def test_r6_a_camera_between_two_inside_zones_reads_across_the_door(registered):
+    """Mutation remediation (statev2 on 9fbac9933)."""
+    from app.core import rc3_handoff_carry as carry
+
+    doc = _describe(_direction(), "zone_hallway", "Narrow kitchen of Mina's flat")
+    assert carry.facts_for_shot(doc, "S03_SH01")["camera"]["line"] == (
+        f"Camera: in the {ENTRY_MID}, across the {DOOR_MID} from the narrow kitchen of Mina's flat, looking toward the "
+        "narrow kitchen of Mina's flat.")
+
+
+def test_r4_a_closed_door_with_a_possessive_name(registered):
+    """Mutation remediation (statev2 on 9fbac9933): "Mina's front door (closed)", never "the closed Mina's …"."""
+    from app.core import rc3_handoff_carry as carry
+
+    doc = _direction()
+    graph = _scene3(doc)
+    graph["scene"]["geography"]["openings"][0]["description"] = "Mina's front door"
+    graph["stamp"]["reader"]["geo"]["openings"]["door_front"]["name"] = "Mina's front door"
+    next(s for s in graph["scene"]["shots"] if s["shot_id"] == "S03_SH08")["camera"]["toward"] = "door_front"
+    assert carry.facts_for_shot(doc, "S03_SH08")["camera"]["line"] == (
+        f"Camera: in the {ENTRY_MID}, on the inside of Mina's front door, looking toward Mina's front door (closed).")
