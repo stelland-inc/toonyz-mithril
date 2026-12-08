@@ -573,3 +573,160 @@ def test_the_new_test_scene_holds_no_name_from_the_source():
     text = (Path(__file__).parent / "fixtures" / "cd105_handoff_scene.json").read_text()
     assert not re.search(r"[가-힣]", text) and "Narin" not in text and "Eunho" not in text
     assert copy.deepcopy(json.loads(text))["direction"]["roomResolution"]["roomless"] == ["L_FLAT"]
+
+
+# --- edges -------------------------------------------------------------------------------------------------------------
+
+
+def test_the_rule_s_inputs_are_read_strictly():
+    from app.core import rc3_handoff_carry as carry
+
+    zones = _zones(a="entryway.", b="corridor outside the door.")
+    assert carry.described(zones, "a") == "entryway" and carry.described(zones, ["a"]) is None
+    assert carry.described(zones, "zz") is None and carry.described({"a": {"description": " . "}}, "a") is None
+    odd = {"three": {"between": ["a", "b", "c"]}, "self": {"between": ["a", "a"]}, "text": "d", "none": {},
+           "d": {"between": ["a", "b"]}}
+    assert carry.relevant_openings(zones, odd) == [("d", "a", "b")]
+    assert carry.other_side("a", "b", "a") == "b" and carry.other_side("a", "b", "b") == "a"
+    assert carry.beyond_zones(zones, odd, roomless=True)["b"]["description"] == "corridor outside the door."
+
+
+def test_ajar_is_glossed_once_in_a_line_that_says_it_twice():
+    from app.core import rc3_handoff_carry as carry
+
+    assert carry.gloss_ajar(["x", "The door is ajar, still ajar."], {1, 0}) == [
+        "x", f"The door is {AJAR}, still ajar."]
+    assert carry.gloss_ajar(["ajar first", "ajar second"], {1, 0})[0] == f"{AJAR} first"  # the earliest line wins
+
+
+def test_a_described_zone_with_a_final_period_reads_once(registered):
+    doc = _describe(_direction(), "zone_hallway", f"{HALL}.")
+    block = lines(keyframe("S03_SH05", doc))
+    assert block[3] == THROUGH_TO_HALL
+
+
+def test_roomless_is_the_geometry_s_word_or_no_geometry():
+    from app.core import rc3_state_v2 as v2
+
+    assert v2._roomless(None) is True and v2._roomless({}) is True
+    assert v2._roomless({"roomless": True}) is True and v2._roomless({"roomless": False}) is False
+    assert v2._roomless({"zones": {}}) is False
+
+
+def _with_second_door(doc: dict) -> dict:
+    """Scene 3 with a second door from the entryway to a described kitchen (closed), listed first."""
+    graph = _scene3(doc)
+    geography = graph["scene"]["geography"]
+    geography["zones"].append({"zone_id": "zone_kitchen", "description": "Narrow kitchen behind the entryway"})
+    geography["openings"].insert(0, {"opening_id": "door_kitchen", "between": ["zone_entry", "zone_kitchen"],
+                                     "description": "Sliding kitchen door"})
+    geo = graph["stamp"]["reader"]["geo"]
+    geo["zones"]["zone_kitchen"] = {"boundary": False, "connection": None, "label": "Narrow kitchen behind the entryway",
+                                    "anchors": []}
+    geo["openings"]["door_kitchen"] = {"between": ["zone_entry", "zone_kitchen"], "name": "Sliding kitchen door"}
+    graph["stamp"]["reader"]["entry"]["openings"]["door_kitchen"] = {"blockedBy": None, "position": "closed"}
+    return doc
+
+
+def test_with_two_doors_the_side_is_told_of_the_door_toward_the_other_person(registered):
+    block = lines(keyframe("S03_SH04", _with_second_door(_direction())))
+    assert any(x.startswith(f"In frame: Mina at screen left, in the middle ground, {IN_ENTRY}, standing") for x in block)
+    alone = lines(keyframe("S03_SH08", _with_second_door(_direction())))
+    mina = next(x for x in alone if x.startswith("In frame: Mina"))
+    assert f"in the {ENTRY}, on that side of the Sliding kitchen door" in mina  # nobody across: the first door
+
+
+def test_a_door_nothing_names_gives_the_zone_alone_and_no_through_line(registered):
+    doc = _direction()
+    graph = _scene3(doc)
+    graph["scene"]["geography"]["openings"][0]["description"] = ""
+    graph["stamp"]["reader"]["geo"]["openings"]["door_front"]["name"] = ""
+    block = lines(keyframe("S03_SH05", doc))
+    assert not any(x.startswith("Through ") for x in block)
+    assert block[2].startswith(f"In frame: Mina at screen left, in the foreground, in the {ENTRY}, standing")
+    from app.core import rc3_handoff_carry as carry
+
+    facts = carry.facts_for_shot(doc, "S03_SH05")
+    assert facts["camera"] is None and facts["farSide"] == [] and facts["sides"] == []
+
+
+def test_the_camera_looks_across_at_someone_standing_on_the_other_side(registered):
+    from app.core import rc3_handoff_carry as carry
+
+    doc = _direction()
+    shot = next(s for s in _scene3(doc)["scene"]["shots"] if s["shot_id"] == "S03_SH08")
+    shot["camera"]["toward"] = "C_JUN"  # Mina alone in the foreground; the camera is on Jun, beyond the door
+    assert carry.facts_for_shot(doc, "S03_SH08")["camera"]["line"] == CAMERA_IN
+    shot["camera"]["toward"] = "C_MINA"
+    assert carry.facts_for_shot(doc, "S03_SH08")["camera"] is None
+
+
+def test_the_side_questions_go_before_the_text_question_when_no_place_question_is_left():
+    from app.core import rc3_handoff_carry as carry
+
+    items = [{"id": "q1", "kind": "crowd", "question": "?"},
+             {"id": "q2", "kind": "place", "question": "This place has these fixed elements: bed. Does …"},
+             {"id": "q3", "kind": "text", "question": "lettering?"}]
+    facts = {"set": {"camera": True, "door": "the door"},
+             "sides": [{"name": "Jun", "clause": "in the hall, on the outside of the door", "other": "the flat"}]}
+    out = carry.checklist(items, facts)
+    assert [(i["id"], i["kind"]) for i in out] == [("q1", "crowd"), ("q2", "side"), ("q3", "text")]
+    assert carry.checklist(items, {"set": {"camera": True}, "sides": []}) == [
+        {"id": "q1", "kind": "crowd", "question": "?"}, {"id": "q2", "kind": "text", "question": "lettering?"}]
+    door_card = {"id": "q2", "kind": "place", "question": "If a door of this place is visible, does it look like this?"}
+    assert carry.checklist([items[0], door_card], {"set": {"camera": True}, "sides": []}) == [items[0], door_card]
+    assert carry.checklist(items[:1], {"set": None, "sides": facts["sides"]})[-1]["kind"] == "side"
+
+
+def test_the_zone_set_names_an_element_without_its_look():
+    from app.core import rc3_places
+
+    block = rc3_places.beyond_set_block({"elements": [{"element": "door", "wall": "far"}]}, "front door", camera=False)
+    assert "- Its door: door.\n" in block
+    camera = rc3_places.beyond_set_block({"elements": [{"element": "door", "wall": "far"}]}, "front door", camera=True)
+    assert "- In front of the camera: door.\n" in camera
+
+
+@pytest.mark.asyncio
+async def test_with_the_scene_graph_off_the_carry_sends_the_keyframe_as_before(monkeypatch, registered):
+    from app.workers.handlers import rc3_frame_generation as handler
+
+    sent = {}
+    for on in (False, True):
+        state, _asked = keyframe_env(monkeypatch, "S03_SH06")
+        _on(monkeypatch, handler.settings, on)
+        monkeypatch.setattr(handler.settings, "rc3_scene_graph_enabled", False)
+        assert (await handler.process_rc3_frame("frame-1"))["status"] == "completed"
+        sent[on] = (state.provider.requests[0][0].prompt, state.runs.frame.get("roomSet"),
+                    state.runs.frame["envTrace"]["warnings"])
+    assert sent[True] == sent[False]
+
+
+@pytest.mark.asyncio
+async def test_without_keyframe_fixes_the_close_up_s_partner_is_asked_about_too(monkeypatch, registered):
+    from app.workers.handlers import rc3_frame_generation as handler
+
+    state, asked = keyframe_env(monkeypatch, "S03_SH02")
+    _on(monkeypatch, handler.settings)
+    monkeypatch.setattr(handler.settings, "rc3_keyframe_fixes_enabled", False)
+    assert (await handler.process_rc3_frame("frame-1"))["status"] == "completed"
+    assert [q["question"] for q in asked[0] if q["kind"] == "side"] == [
+        f"Is Mina {IN_ENTRY}, not in the {HALL}?", f"Is Jun {IN_HALL}, not in the {ENTRY}?"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+async def test_with_the_scene_graph_off_the_carry_sends_the_clip_as_before(monkeypatch, registered):
+    from app.workers.handlers import rc3_clip_generation as handler
+    from tests import test_rc3_clip_handler as ct
+
+    sent = {}
+    for on in (False, True):
+        state = clip_env(monkeypatch, "S03_SH07")
+        state.runs.frames[0]["roomSet"] = {"faced": None, "source": "roomless:zone", "outside": True}
+        _on(monkeypatch, handler.settings, on)
+        monkeypatch.setattr(handler.settings, "rc3_visual_qa_enabled", False)
+        monkeypatch.setattr(handler.settings, "rc3_scene_graph_enabled", False)
+        assert (await handler.process_rc3_clip("clip-SH1"))["status"] == "completed"
+        sent[on] = [s.model_dump() for inst in ct.FakeSeedance.instances for s, _ in inst.submits]
+    assert sent[True] == sent[False]
