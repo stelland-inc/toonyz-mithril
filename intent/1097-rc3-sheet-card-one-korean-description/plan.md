@@ -153,7 +153,7 @@ Commit: `feat(rc3): the sheet card has one Korean description (#1097)`.
 
 1. `npm run dev:sandbox`. Redraw 5 characters from different projects (one name-heavy) and compare with their
    current sheets; a PD reviews.
-2. Draw 꿈속 남자아이 (`DoeFvu9won1zJjzoImHq`) and one other face-hidden character 3 times each; no face may appear.
+2. Draw 꿈속 남자아이 (`C_NEW_DREAM_BOY` in project `DoeFvu9won1zJjzoImHq`) and one other face-hidden character 3 times each; no face may appear.
    If one does, change the D9 wording and its golden, and draw again.
 3. Count the Hangul share of the sent prompts on the new draw records: only names and quoted text should be Korean.
 4. Run the count script (`sheetStats.mjs`, kept under `scripts/` if the team wants it) against prod when its config

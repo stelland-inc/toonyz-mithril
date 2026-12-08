@@ -23,7 +23,8 @@ type SheetActions = Pick<
   | 'unsavedPrompt'
   | 'addReferences'
   | 'removeReference'
->;
+> &
+  Partial<Pick<UseRc3Sheets, 'styleText'>>;
 
 interface Props {
   row: Rc3SheetRow;
@@ -102,8 +103,11 @@ export function SheetEditArea({
   // M0 CP1.2: what the next draw of a character or item sends, from the same builder the draw uses.
   const next = row.kind === 'background' ? null : actions.nextDrawing(row, identityList);
   const anchor = next?.anchor ?? null;
-  // #1071 (S7): the project style the next draw adds, when the instructions do not name it.
-  const styleSentence = next?.styleSentence ?? null;
+  // #1097 D7: the style notice says the project style is in what the next draw sends, whether the template carries it
+  // (every default prompt ends with it) or the draw adds it (#1071 S7, an edited prompt that doesn't name it).
+  const style = actions.styleText?.trim() ?? '';
+  const sentPrompt = next ? next.prompt : edited ? (row.prompt ?? '') : actions.defaultPrompt(row);
+  const styleApplied = Boolean(style) && sentPrompt.includes(style);
   // S3-005 review R-1: a base the page does not name (renamed, or outside this run's cast) is named as the identity
   // panel names it: the name its sheet has, else its ID spelled out as words; never the raw ID (the identity list's
   // `name` is the ID itself when the sheet has no other). Display only: the sentence the drawing sends is unchanged.
@@ -321,7 +325,7 @@ export function SheetEditArea({
                 {interpolate(t('rc3_sheets_identity_notice'), { name: baseName })}
               </p>
             )}
-            {styleSentence && (
+            {styleApplied && (
               <p className="text-xs leading-relaxed text-ink-muted" data-testid={`sheet-style-notice-${row.id}`}>
                 {t('rc3_sheets_style_notice')}
               </p>
