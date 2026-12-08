@@ -589,3 +589,67 @@ describe('C-12: fromRecord follows its own picture through merge writes', () => 
     expect(JSON.stringify(mockTxSet.mock.calls)).not.toContain('fromRecord');
   });
 });
+
+// --- #1097 D12: a merge write never leaves another picture's `descriptionEn` ------------------------------------------
+
+describe('#1097 D12: descriptionEn follows its own picture through merge writes', () => {
+  const B = 'https://cdn/b.png';
+  const A = 'https://cdn/a.png';
+  const C = 'https://cdn/c.png';
+  const drawB = { imageRef: B, prompt: 'p', promptSourceKo: null, promptBasis: null, drawnAt: 20, references: [], description: '붉은 머리', descriptionEn: 'Red hair' };
+  const drawA = { imageRef: A, prompt: 'old', promptSourceKo: null, promptBasis: null, drawnAt: 10, references: [], description: 'English desc' };
+  const t3 = '2026-11-13T12:00:00.000Z';
+  const lastSet = () => mockTxSet.mock.calls[mockTxSet.mock.calls.length - 1][1] as Record<string, any>;
+
+  it('a prop draw with no copy after one with a copy removes the stored copy', async () => {
+    const stored = propDoc({ designSheetImageRef: B, sheetDrawnAt: 20, sheetDraw: drawB,
+      sheetDrawPending: { jobId: 'j3', description: 'English desc', references: [] } });
+    store.set(PROP_PATH, stored);
+    const res = await applyPropSheetDraw('proj', 'p1', job('j3', C, t3), fallback);
+    expect(lastSet().sheetDraw.descriptionEn).toBe(DELETE);
+    const after = firestoreMerge(stored, lastSet()) as Record<string, any>;
+    expect('descriptionEn' in after.sheetDraw).toBe(false);
+    expect(after.sheetHistory.find((e: { imageRef: string }) => e.imageRef === B).descriptionEn).toBe('Red hair');
+    expect(res?.currentDraw).not.toHaveProperty('descriptionEn');
+  });
+
+  it('a prop draw with its own copy writes it; a prop restore brings back the entry\'s own, or removes the outgoing one', async () => {
+    const stored = propDoc({ designSheetImageRef: B, sheetDrawnAt: 20, sheetDraw: drawB,
+      sheetDrawPending: { jobId: 'j3', description: '푸른 머리', descriptionEn: 'Blue hair', references: [] } });
+    store.set(PROP_PATH, stored);
+    await applyPropSheetDraw('proj', 'p1', job('j3', C, t3), fallback);
+    expect((firestoreMerge(stored, lastSet()) as Record<string, any>).sheetDraw.descriptionEn).toBe('Blue hair');
+
+    const before = propDoc({ designSheetImageRef: B, sheetDrawnAt: 20, sheetDraw: drawB, sheetHistory: [drawA] });
+    store.set(PROP_PATH, before);
+    const res = await restorePropSheet('proj', 'p1', { entryImageRef: A, baseImageRef: B, stamp: 30 });
+    expect(lastSet().sheetDraw.descriptionEn).toBe(DELETE);
+    const after = firestoreMerge(before, lastSet()) as Record<string, any>;
+    expect('descriptionEn' in after.sheetDraw).toBe(false);
+    expect(after.sheetHistory.find((e: { imageRef: string }) => e.imageRef === B).descriptionEn).toBe('Red hair');
+    expect(res.currentDraw).not.toHaveProperty('descriptionEn');
+  });
+
+  it('a background draw and restore do the same', async () => {
+    const medium = (imageRef: string) => ({ angle: 'medium', imageRef, prompt: 'p' });
+    const stored = { id: 'b1', name: 'Hall', description: '복도', angles: [medium(B)], referenceImageRef: B, sheetDraw: drawB };
+    store.set(BG_PATH, stored);
+    const res = await applyBackgroundSheetDraw('proj', 'b1', { imageRef: C, prompt: 'p2', description: 'Hall', drawnAt: 30 });
+    expect(lastSet().sheetDraw.descriptionEn).toBe(DELETE);
+    const after = firestoreMerge(stored, lastSet()) as Record<string, any>;
+    expect('descriptionEn' in after.sheetDraw).toBe(false);
+    expect(res.currentDraw).not.toHaveProperty('descriptionEn');
+
+    const before = { ...stored, sheetHistory: [drawA] };
+    store.set(BG_PATH, before);
+    await restoreBackgroundSheet('proj', 'b1', { entryImageRef: A, baseImageRef: B, stamp: 40 });
+    expect('descriptionEn' in (firestoreMerge(before, lastSet()) as Record<string, any>).sheetDraw).toBe(false);
+  });
+
+  it('a document that never had one is written exactly as before', async () => {
+    store.set(PROP_PATH, propDoc({ designSheetImageRef: A, sheetDrawnAt: 10, sheetDraw: drawA,
+      sheetDrawPending: { jobId: 'j3', description: 'card', references: [] } }));
+    await applyPropSheetDraw('proj', 'p1', job('j3', C, t3), fallback);
+    expect(JSON.stringify(mockTxSet.mock.calls)).not.toContain('descriptionEn');
+  });
+});

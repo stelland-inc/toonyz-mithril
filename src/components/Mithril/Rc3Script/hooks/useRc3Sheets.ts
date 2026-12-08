@@ -854,6 +854,12 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   const latestRow = (row: Rc3SheetRow): Rc3SheetRow =>
     rowsRef.current.find((r) => r.kind === row.kind && r.id === row.id) ?? row;
 
+  /** #1097 D12: the English copy a prompt built from this row used, or null when it used the description itself. */
+  const copyUsed = (row: Rc3SheetRow): string | null => {
+    const used = promptDescription(row);
+    return used !== row.description ? used : null;
+  };
+
   // #1097 D3: translations running, by row and description, so a save and a draw of the same text share one call.
   const descriptionEnRunsRef = useRef(new Map<string, Promise<string | null>>());
   /**
@@ -1026,6 +1032,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
           // C-12 review C12-R-L3: a sheet drawn from the record started from the record's words, not the card line (a
           // later #1071 edit compares with what the picture was drawn from).
           description: drawnLook ? drawnLook.text : row.description,
+          ...(!drawnLook && copyUsed(row) && { descriptionEn: copyUsed(row) as string }),
           references: refs,
           ...(fromRecordOn && { fromRecord: fromRecordOf(drawLooks ?? READ_FAILED, row.id) }),
         });
@@ -1085,6 +1092,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       prompt: used,
       // `draw` passes the row read after pending edits landed: the text this draw started from.
       description: row.description,
+      ...(copyUsed(row) && { descriptionEn: copyUsed(row) }),
       drawnAt: Date.now(),
       bgName: row.label,
       keepEdit: true,
@@ -1141,7 +1149,11 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
           continue;
         }
         // S3 fallback: the row's text now, used only when the pending record is for another job.
-        const fallback = { description: row.description, references: row.referenceImageRefs };
+        const fallback = {
+          description: row.description,
+          ...(copyUsed(row) && { descriptionEn: copyUsed(row) }),
+          references: row.referenceImageRefs,
+        };
         void (async () => {
           try {
             // #1020 S4: one transaction lands the image, keeps the one it replaces, and stamps

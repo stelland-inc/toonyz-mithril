@@ -1224,6 +1224,8 @@ export interface Rc3SheetDraw {
   references: string[];
   /** Description the draw started from; null only if unknown. */
   description: string | null;
+  /** #1097 D12: the English copy the prompt used (made from `description`); absent when the prompt used the description. */
+  descriptionEn?: string | null;
   /**
    * C-12 (S3-202): present only when the draw was made with sheets from records on (see `Rc3SheetFromRecord`). `null`
    * only in a patch that replaces a picture which had one with a picture that has none (review C12-R-M2): the writer
@@ -1253,6 +1255,8 @@ export interface Rc3SheetFromRecord {
 export interface Rc3SheetDrawPending {
   jobId: string;
   description: string;
+  /** #1097 D12: see `Rc3SheetDraw.descriptionEn`; written only when there is one. */
+  descriptionEn?: string;
   references: string[];
   /** C-12 (S3-202): written only with sheets from records on. */
   fromRecord?: Rc3SheetFromRecord;

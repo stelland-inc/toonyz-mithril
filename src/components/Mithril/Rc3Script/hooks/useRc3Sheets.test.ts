@@ -274,6 +274,18 @@ describe('useRc3Sheets', () => {
     expect(body.prompt).not.toContain('붉은 머리 소녀');
   });
 
+  it('#1097 D12: the pending record keeps the English copy the prompt used', async () => {
+    m.getProps.mockResolvedValue([prop({ description: '붉은 머리 소녀' })]);
+    m.translate.mockResolvedValue({ finalValue: 'A red-haired girl', sourceKo: '붉은 머리 소녀', translated: true });
+    fetchMock.mockResolvedValueOnce(ok({ jobId: 'j1' }));
+    const { result } = await mount();
+    await act(() => result.current.draw(result.current.rows.find((r) => r.kind === 'character')!));
+    expect(m.markPropSheetDrawPending.mock.calls[0][2]).toMatchObject({
+      description: '붉은 머리 소녀',
+      descriptionEn: 'A red-haired girl',
+    });
+  });
+
   it('#1097: a current copy is used with no translation, and the Korean description is left as it is', async () => {
     m.getProps.mockResolvedValue([
       prop({ description: '붉은 머리 소녀', descriptionEn: 'A red-haired girl', descriptionEnBasis: '붉은 머리 소녀' }),
