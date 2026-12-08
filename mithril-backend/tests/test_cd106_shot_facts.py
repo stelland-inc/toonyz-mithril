@@ -1286,3 +1286,39 @@ def test_framing_groups_partners_by_depth_exactly():
     assert rc3_shot_spec.framing_line(spec, partners=partners) == (
         f"{head} In frame: Ann (left, foreground). At the frame edge, only a blurred shoulder: Cy (foreground). In the "
         "background, only small and blurred: Bo (right, background); Di (background). Nobody else.")
+
+
+def _set_entry(doc: dict, scene: str, kind: str, entity: str, **fields) -> dict:
+    """One entry character's or prop's fields changed, in the scene and in the stamp's verified entry."""
+    graph = doc["sceneGraphs"][scene]["graph"]
+    key = "entity_id" if kind == "characters" else "prop_id"
+    next(x for x in graph["scene"]["entry"][kind] if x[key] == entity).update(fields)
+    graph["stamp"]["reader"]["entry"][kind][entity].update(fields)
+    return doc
+
+
+def test_a_background_partner_in_the_subject_s_own_zone_is_not_seen_through_a_door(registered):
+    doc = _set_entry(scene_doc(), "SCENE_03", "characters", "C_JUN", zone="zone_entry")
+    line = next(x for x in _keyframe(doc, "S03_SH05", partners=True).split("\n") if x.startswith("In the background"))
+    assert line.endswith(": only small and blurred, no face.") and "through" not in line
+
+
+def test_a_loose_prop_with_nobody_in_frame_or_without_a_description(registered):
+    from app.core import rc3_handoff_carry as carry
+
+    doc = scene_doc()
+    _shot(doc, "S02_SH01")["in_frame"] = []  # the place's first zone is shown: the phone lies there
+    (sh01,) = carry.shot_facts(doc, ["S02_SH01"])
+    assert [x["item"] for x in sh01["start_frame"]["lying"]] == [f"{PHONE} (ringing)"]
+    nameless = _set_entry(scene_doc(), "SCENE_02", "props", "prop_phone", description="")
+    (sh01,) = carry.shot_facts(nameless, ["S02_SH01"])
+    assert sh01["start_frame"]["lying"] == []  # never an ID
+
+
+def test_cd105_s_reads_of_an_unwalked_scene_still_fail_closed(registered):
+    from app.core import rc3_handoff_carry as carry
+
+    doc = _passthrough(scene_doc())
+    for kw in ({}, {"partners": True}):
+        with pytest.raises(sg.StampedGraphError):
+            carry.facts_for_shot(doc, "S02_SH01", **kw)
