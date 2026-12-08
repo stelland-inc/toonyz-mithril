@@ -823,3 +823,22 @@ def test_framing_names_each_cast_member_and_partner_with_what_it_knows_of_their_
         "Fay (left, foreground); Gus. Nobody else.")
     assert rc3_shot_spec.framing_line({"framing": {"size": "CU"}}, partners=partners) == f"{head} No character in frame."
     assert rc3_shot_spec.framing_line({"framing": {"size": "CU"}}) == f"{head} No character in frame."
+
+
+
+@pytest.mark.asyncio
+async def test_a_v1_graph_s_keyframe_reads_no_item_link(monkeypatch, registered):
+    """A v1 spec holds a pocketed item as held: the item link speaks only where the hand-off facts do (a stamped
+    graph's shot)."""
+    from app.core import rc3_handoff_carry as carry
+    from app.workers.handlers import rc3_frame_generation as handler
+
+    state, _asked = keyframe_env(monkeypatch, "S03_SH08")
+    state.runs.direction["assetSources"][ITEM] = dict(ITEM_SOURCE)
+    for name in DEMO_ON:
+        monkeypatch.setattr(handler.settings, name, True)
+    monkeypatch.setattr(handler.settings, SWITCH, True)
+    monkeypatch.setattr(carry, "facts_for_shot", lambda *a, **k: None)  # what a v1 graph's shot reads
+    result = await handler.process_rc3_frame("frame-1")
+    assert result["status"] == "completed", state.queue.failures
+    assert ITEM not in [r["assetId"] for r in state.runs.frame["references"]]

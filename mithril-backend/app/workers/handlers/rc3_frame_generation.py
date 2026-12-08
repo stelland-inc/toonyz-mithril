@@ -182,16 +182,23 @@ async def process_rc3_frame(job_id: str) -> dict:
         if settings.rc4_hidden_face_rules_enabled:
             no_expression = face_hidden if identity_on else rc3_identity.face_hidden_ids(
                 await _identity_records(runs, project_id))
+        # CD-105: who is on which side of a door, where the camera stands, what lies beyond the door (with the switch
+        # and the scene graph on; a stamped scene only). A pure read before anything is paid; it fails closed with the
+        # stamped readers off, as STAGING does.
+        handoff = settings.rc3_handoff_carry_enabled and settings.rc3_scene_graph_enabled
+        carry = (rc3_handoff_carry.facts_for_shot(direction_doc, shot_id, first_frame=settings.rc3_keyframe_fixes_enabled,
+                                                  shot_facts=True)  # CD-106 F-4b: a close-up's partners too
+                 if handoff else None)
         shot_spec: dict[str, Any] | None = None
         spec_check: dict[str, Any] | None = None
-        # CD-106 F-7: a held Step 3 item's sheet (rc3_handoff_carry_enabled, with the scene graph); off, none.
+        # CD-106 F-7: a held Step 3 item's sheet (with the hand-off facts: a stamped graph's shot only, since a v1 spec
+        # holds a pocketed item as held); off, none.
         linked: set[str] = set()
         if settings.rc3_shot_spec_enabled:
             # Audit P1.2: one spec from staging decides who is in frame; the storyboard's references
             # are reconciled with it before anything is paid for.
             shot_spec = rc3_shot_spec.build(direction_doc, shot_id, face_hidden)
-            links = (rc3_handoff_carry.item_links(shot_spec, sources)
-                     if settings.rc3_handoff_carry_enabled and settings.rc3_scene_graph_enabled else {})
+            links = rc3_handoff_carry.item_links(shot_spec, sources) if carry else {}
             linked = {asset_id.split(":", 1)[1] for asset_id in links.values()}
             spec_check = rc3_shot_spec.validate(shot_spec, list(frame.get("asset_ids") or []), sources,
                                                 **({"items": links} if links else {}))
@@ -455,13 +462,6 @@ async def process_rc3_frame(job_id: str) -> dict:
                 except Exception:
                     logger.warning(f"[RC3-FRAME] {job_id} could not fetch the previous shot's frame", exc_info=True)
 
-        # CD-105: who is on which side of a door, where the camera stands, what lies beyond the door (with the switch
-        # and the scene graph on; a stamped scene only). A pure read before anything is paid; it fails closed with the
-        # stamped readers off, as STAGING does.
-        handoff = settings.rc3_handoff_carry_enabled and settings.rc3_scene_graph_enabled
-        carry = (rc3_handoff_carry.facts_for_shot(direction_doc, shot_id, first_frame=settings.rc3_keyframe_fixes_enabled,
-                                                  shot_facts=True)  # CD-106 F-4b: a close-up's partners too
-                 if handoff else None)
         # Batch 3: the shot's STAGING block goes to the image model only; `prompt` stays the
         # storyboard text, so frame currency (D4) is unchanged.
         staging = (
