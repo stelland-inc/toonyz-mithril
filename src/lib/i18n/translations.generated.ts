@@ -3532,7 +3532,6 @@ export const TRANSLATIONS = {
   rc3_language_flag: { ko: "지시문에 한국어 포함 ({percent}%)", en: "Korean in the instructions ({percent}%)" },
   rc3_language_flag_hint: { ko: "그림·영상 AI에 보내는 글에 한국어가 섞여 있습니다. 알림일 뿐 생성을 막지는 않습니다.", en: "The text sent to the image or video AI contains Korean. This is only a note; nothing is blocked." },
   rc3_language_reading: { ko: "한국어로 읽기", en: "Korean reading" },
-  rc3_language_flag_sheet_hint: { ko: "다음 그림 지시문에 한국어가 섞여 있습니다. 알림일 뿐 그리기를 막지는 않습니다.", en: "The next drawing instructions contain Korean. This is only a note; drawing still works." },
   rc3_glossary_gaps_title: { ko: "대본에 새로 나온 이름", en: "New names in the script" },
   rc3_glossary_gaps_characters: { ko: "캐릭터 {n}명", en: "{n} characters" },
   rc3_glossary_gaps_places: { ko: "장소 {n}곳", en: "{n} places" },

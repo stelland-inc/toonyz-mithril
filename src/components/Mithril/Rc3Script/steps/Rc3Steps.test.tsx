@@ -719,34 +719,13 @@ describe('sheets step: edited prompts and the Korean check (#1010 D5, D8)', () =
     expect(screen.queryByText(t('rc3_sheets_prompt_rebuild'))).toBeNull();
   });
 
-  it('flags a row whose next-draw prompt carries Korean, in the header and on the card', () => {
-    sheets.rows = [mina()];
+  it('#1097: no Korean badge on the row or the card, even when the next prompt or a stored edit carries Korean', () => {
+    sheets.rows = [mina(), mina({ id: 'C_JIN', label: 'Jin', prompt: '은빛 머리카락의 소녀', promptBasis: 'a description', promptSourceKo: null })];
     sheets.defaultPrompt = () => 'Character sheet. 은빛 머리카락과 푸른 눈을 가진 소녀.';
     wrap(<Rc3SheetsStep />);
-
-    expect(screen.getByTestId('row-lang-flag-C_MINA').textContent).toMatch(/\d+%/);
     open();
-    expect(screen.getByTestId('sheet-lang-flag-C_MINA')).toBeTruthy();
-  });
-
-  it('flags a prompt the PD saved with Korean because the translation failed', () => {
-    sheets.rows = [mina({ prompt: '은빛 머리카락의 소녀', promptBasis: 'a description', promptSourceKo: null })];
-    wrap(<Rc3SheetsStep />);
-    expect(screen.getByTestId('row-lang-flag-C_MINA')).toBeTruthy();
-  });
-
-  it('shows no flag for an English prompt, or for Korean that is only the row name or quoted text', () => {
-    sheets.rows = [mina({ label: '엘리사 오베른', id: 'C_ELISA' })];
-    sheets.defaultPrompt = () => 'Reference sheet for 엘리사 오베른. The sign reads "출입금지".';
-    wrap(<Rc3SheetsStep />);
-    expect(screen.queryByTestId('row-lang-flag-C_ELISA')).toBeNull();
-  });
-
-  it('shows no flag on a row with no entry yet', () => {
-    sheets.rows = [mina({ docId: null })];
-    sheets.defaultPrompt = () => '은빛 머리카락';
-    wrap(<Rc3SheetsStep />);
-    expect(screen.queryByTestId('row-lang-flag-C_MINA')).toBeNull();
+    expect(screen.queryByText(new RegExp(t('rc3_language_flag').split('(')[0].trim()))).toBeNull();
+    for (const id of ['row-lang-flag-C_MINA', 'sheet-lang-flag-C_MINA', 'row-lang-flag-C_JIN']) expect(screen.queryByTestId(id)).toBeNull();
   });
 });
 /* eslint-enable mithril/no-raw-hangul */

@@ -57,7 +57,7 @@ RC3 lane only (stage 41, `Rc3SheetsStep`), behind the RC3 kill-switch (`RC3_ENAB
 | D1 | **Korean stays in `description`. The English copy goes in new fields beside it.** Props: `descriptionEn`, `descriptionEnBasis`. Backgrounds: the same two names. `descriptionEnBasis` is the exact `description` the copy was made from. | The PD sees and edits Korean (intent Q3). Every other reader of `description` (glossary fallback, look suggestion guard, the history) keeps working unchanged. The basis tells a current copy from an outdated one without a second timestamp. |
 | D2 | **The prompt uses `descriptionEn` when it is current, else `description`.** Current means `descriptionEnBasis === description`. | An outdated copy must never be drawn: that is the "prompt wins" trap again. Falling back to `description` matches today's behaviour exactly. |
 | D3 | **The copy is made on description save, and at draw time when it is missing or outdated.** Save: after the Korean write lands, translate and write the copy. Draw: before building the prompt, translate if needed and write the copy, then draw. English input (no Hangul) is its own copy, with no network call. | Save covers edited rows. Draw covers the 160-odd existing rows without a migration, and rows whose save-time translation failed. |
-| D4 | **A failed translation doesn't block the draw.** The draw sends `description` as it is, and the existing `Rc3LanguageFlag` on the card says Korean was sent. Safety-blocked text (NSFW projects) is silent, as in `useTranslateOnSave`. | Same warn-only rule as #1010 D5. Blocking would make one provider error stop the stage. |
+| D4 | **A failed translation doesn't block the draw.** The draw sends `description` as it is. The sheets page shows no Korean badge (4.2.3), and the next draw retries the translation. Safety-blocked text (NSFW projects) is silent, as in `useTranslateOnSave`. | Same warn-only rule as #1010 D5. Blocking would make one provider error stop the stage. |
 | D5 | **The PD's description edit is never rewritten.** The translation writes only `descriptionEn*`. A description changed while a translation runs keeps the newer text; the late copy is written with its own basis and so is outdated on arrival (D2). | No lost typing. The basis rule handles the race without locks. |
 | D6 | **Remove 그림 지시문, 한국어로 읽기 and the added-sentences box from `SheetEditArea` for every row kind**, including the read-only box of a from-record row. `Rc3ShowOriginalToggle` stays on the page only if another section still uses the reading; otherwise it goes too. | Intent item 2. |
 | D7 | **Two Korean notices replace the added box.** Identity: `rc3_sheets_identity_notice` ("{name}와(과) 같은 인물로 그립니다"), shown when `next.anchor` is set, with the readable base name as today. Style: `rc3_sheets_style_notice` ("프로젝트 스타일을 적용합니다"), shown when `next.styleSentence` is set. `rc3_sheets_no_style_hint` stays. | Intent item 3. The notice says what the sentence does, not the sentence. |
@@ -95,7 +95,10 @@ RC3 lane only (stage 41, `Rc3SheetsStep`), behind the RC3 kill-switch (`RC3_ENAB
 2. The two notices of D7 render under the description, each with a `data-testid`
    (`sheet-identity-added-notice-{id}`, `sheet-style-notice-{id}`; `sheet-identity-notice-{id}` is the last-drawing
    notice's).
-3. `Rc3LanguageFlag` stays, now checking the text the next draw would send (built from `promptDescription`).
+3. The Korean badge (`Rc3LanguageFlag`, "지시문에 한국어 포함 (n%)") is removed from the row header and the card. It measured a
+   prompt the card no longer shows, and before a draw it flagged every row without a current English copy, although
+   the draw translates first. The PD could not act on it. `sheetPromptCheck` and `rc3_language_flag_sheet_hint` go;
+   the storyboard and video pages keep the badge.
 4. An edited row (D8) shows the in-use note and the rebuild button. An unedited row shows neither.
 5. A from-record row shows `rc3_sheets_prompt_from_record` as a note, without the box.
 6. New strings go in `public/translations.csv` (ko and en), then `npm run i18n:generate`.
@@ -127,7 +130,7 @@ RC3 lane only (stage 41, `Rc3SheetsStep`), behind the RC3 kill-switch (`RC3_ENAB
   the same row without the constraint does not.
 - **Edit-redraw:** `before` and `after` are the English copies; an old draw record falls back to its `description`.
 - **Card:** no 그림 지시문 textbox for any row kind; the identity and style notices show with the right name; an edited
-  row shows the in-use note and rebuild; the language flag reads the text to be sent.
+  row shows the in-use note and rebuild; no Korean badge on the row or the card.
 - **Existing tests** that look up `rc3_sheets_prompt` (`Rc3Steps.test.tsx`, `Rc3SheetsStep.*.test.tsx`) are updated to the
   new card. Tests of `savePrompt` in the hook stay.
 - `npm run lint`, `npm run i18n:check`, `npm run i18n:generate -- --check`, `npm test`.

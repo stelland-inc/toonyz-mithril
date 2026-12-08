@@ -1,14 +1,12 @@
 import type { Rc3ProviderTextCheck } from '../../services/firestore/types';
-import type { Rc3SheetRow } from './sheets';
 
 /**
  * Hangul share of text bound for a provider (#1010 D5), the page-side twin of the backend's
  * `app/core/rc3_language.py`. Same rule: Hangul letters over all letters, after quoted spans and
  * known names are removed; `flagged` means more than 5%. Warn-only.
  *
- * The backend records this for frames and clips when it sends them. A sheet draw has no handler
- * of ours that sees the final text (the Prop Designer job does), so the page measures the prompt
- * the next draw would send instead, before it is sent.
+ * The backend records this for frames and clips when it sends them. Sheets have no flag (#1097): the
+ * card no longer shows a prompt, and a check made before the draw can't know the draw translates first.
  */
 
 export const FLAG_SHARE = 0.05;
@@ -35,19 +33,4 @@ export function hangulShare(text: string, exclude: string[] = []): number {
 export function providerTextCheck(text: string, names: string[] = []): Rc3ProviderTextCheck {
   const share = hangulShare(text, names);
   return { hangulShare: Math.round(share * 10000) / 10000, flagged: share > FLAG_SHARE };
-}
-
-/**
- * The check for the prompt the next sheet draw sends: the stored edit when the PD made one, else
- * the default built from the current description. Names (the row label) are not counted.
- */
-export function sheetPromptCheck(
-  row: Rc3SheetRow,
-  defaultPrompt: (row: Rc3SheetRow) => string
-): Rc3ProviderTextCheck | undefined {
-  if (!row.docId) return undefined; // no entry yet: nothing can be drawn
-  const edited = Boolean(row.promptBasis && row.prompt);
-  const sent = edited ? (row.prompt ?? '') : defaultPrompt(row);
-  if (!sent.trim()) return undefined;
-  return providerTextCheck(sent, [row.label, row.id]);
 }

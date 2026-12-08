@@ -127,8 +127,9 @@ Commit: `feat(rc3): sheet edit-redraw compares the English descriptions (#1097)`
 ### Step 4: the card (D6–D8)
 
 1. `SheetEditArea`: remove the 그림 지시문 `Field`, the prompt draft state and `leavePromptBox`, the unsaved-prompt
-   banner, the reading block and the added-sentences block. Keep `Rc3LanguageFlag`, now checking
-   `next.prompt` (the text the draw sends).
+   banner, the reading block and the added-sentences block. Remove `Rc3LanguageFlag` from the row header and the
+   card, with `sheetPromptCheck` and `rc3_language_flag_sheet_hint` (spec 4.2.3; it was first kept, checking
+   `next.prompt`, and flagged rows the draw would translate first).
 2. Add the identity notice (readable base name, as `baseName` today) and the style notice, with their test IDs.
 3. An edited row: `rc3_sheets_prompt_in_use` (or `_older` when `older`) and the rebuild button. A from-record row:
    `rc3_sheets_prompt_from_record` as a note.

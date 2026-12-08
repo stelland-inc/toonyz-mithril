@@ -39,8 +39,6 @@ import { castRefreshKey, useRc3Step3Cast } from '../hooks/useRc3Step3Cast';
 import { Step3CastSideBySide } from '../components/Step3CastSideBySide';
 import { placeNames, sceneSlug, scenesOf } from '../utils/screenplay';
 import StyleProfilePanel from '../../PropDesigner/StyleProfilePanel';
-import { Rc3LanguageFlag } from '../components/Rc3Reading';
-import { sheetPromptCheck } from '../utils/language';
 import { Rc3VoicePicker } from '../components/Rc3VoicePicker';
 import { SheetEditArea } from '../components/SheetEditArea';
 import { BackgroundViewsPanel } from '../components/BackgroundViewsPanel';
@@ -451,11 +449,6 @@ export default function Rc3SheetsStep() {
                         <div className="min-w-0 space-y-2">
                           <div className="flex flex-wrap items-center gap-2 text-title-md font-semibold text-ink">
                             <span data-row-id={row.id}>{nameOf(row)}</span>
-                            <Rc3LanguageFlag
-                              check={sheetPromptCheck(row, sheets.defaultPrompt)}
-                              testId={`row-lang-flag-${row.id}`}
-                              hintKey="rc3_language_flag_sheet_hint"
-                            />
                             {row.inGlossary === false && (
                               <span
                                 className="rounded-full px-2 py-0.5 text-xs font-bold bg-status-draft/15 text-status-draft"

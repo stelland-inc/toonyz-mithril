@@ -9,8 +9,6 @@ import { interpolate, type TranslationKey } from '@/lib/i18n';
 import { isFaceHidden, type Rc3IdentityList, type Rc3VariantAnchorDetails } from '@/lib/rc3/rc3Identity';
 import type { Rc3IdentityListState } from '../hooks/useRc3Identity';
 import { MAX_REFERENCES, type Rc3IdentityNotice, type UseRc3Sheets } from '../hooks/useRc3Sheets';
-import { providerTextCheck, sheetPromptCheck } from '../utils/language';
-import { Rc3LanguageFlag } from './Rc3Reading';
 import { spellId } from '../utils/entityLabels';
 import { drawActionKey, promptBasisOf, type Rc3SheetRow } from '../utils/sheets';
 
@@ -118,11 +116,6 @@ export function SheetEditArea({
     return listed && listed !== baseId && listed !== spellId(baseId) ? listed : spellName(baseId);
   };
   const baseName = anchor ? readableName(anchor.baseId, anchor.baseName) : '';
-  // The check reads the text the next draw sends (#1097); a place has no `next`, so its default prompt.
-  const promptCheck =
-    next && row.docId && next.prompt.trim()
-      ? providerTextCheck(next.prompt, [row.label, row.id, baseName])
-      : sheetPromptCheck(row, actions.defaultPrompt);
   const canHaveReferences = row.kind !== 'background';
   const refCount = row.referenceImageRefs.length;
   // M0 CP1.3: a linked reference the next drawing cannot use, or a link not known yet, is said on the card.
@@ -333,7 +326,6 @@ export function SheetEditArea({
                 {t('rc3_sheets_style_notice')}
               </p>
             )}
-            <Rc3LanguageFlag check={promptCheck} testId={`sheet-lang-flag-${row.id}`} hintKey="rc3_language_flag_sheet_hint" />
             {fromRecord && (
               <p className="text-xs text-ink-muted" data-testid={`sheet-from-record-${row.id}`}>
                 {t('rc3_sheets_prompt_from_record')}
