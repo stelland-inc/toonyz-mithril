@@ -2078,9 +2078,11 @@ class JobQueueService:
             updates["submitted_at"] = datetime.now(timezone.utc).isoformat()
         elif status in (JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED):
             updates["completed_at"] = datetime.now(timezone.utc).isoformat()
-            self._emit_terminal_health_metrics(status, kwargs.get("error_code"))
 
         await self.update_job(job_id, **updates)
+        if status in (JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED):
+            # After the write (S-1 review S1R-L-2): a write retried by app/workers/completion_guard counts once.
+            self._emit_terminal_health_metrics(status, kwargs.get("error_code"))
         logger.info(f"Job {job_id} status changed to {status.value}")
 
     async def fail_job(

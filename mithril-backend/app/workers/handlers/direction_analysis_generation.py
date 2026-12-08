@@ -43,6 +43,7 @@ from app.services.examples import query_direction_examples
 from app.services.firestore import get_db, get_job_queue_service, get_storyboard_service
 from app.services.prompt_provenance import record_prompt_call
 from app.observability import bind_job_context
+from app.workers.completion_guard import complete_job, fail_after_paid, settle_error
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -109,6 +110,12 @@ def _log_pattern_beat_constraints(clips: list[dict], story_results: list[dict]) 
     )
 
 
+def _saved_output(job: JobDocument, part_index: int | None, total: int, written: list[str]) -> dict:
+    """What the clips already hold: the clips whose analysis was written (``"<scene>-<clip>"``) and their count."""
+    return {"project_id": job.project_id, "part_index": part_index, "clips_total": total,
+            "clips_updated": len(written), "clips_written": list(written)}
+
+
 async def _dispatch_hard_scene_tagging(job_id: str, completed: int) -> None:
     """Hard-scene tagging (#971): warn-only, a separate task. Called after this job is COMPLETED.
 
@@ -122,6 +129,40 @@ async def _dispatch_hard_scene_tagging(job_id: str, completed: int) -> None:
             logger.info(f"[DIRECTION-ANALYSIS] {job_id} - Dispatched hard-scene tagging task")
     except Exception as exc:
         logger.warning(f"[DIRECTION-ANALYSIS] {job_id} - Failed to dispatch hard-scene tagging task: {exc}")
+
+
+class _PaidStepFailed(Exception):
+    """CD-101: a store step after a paid call of this attempt failed. Never retried: a retry calls Gemini again."""
+
+    def __init__(self, cause: Exception):  # str() is the cause's: BaseException keeps the constructor's args
+        self.cause = cause
+
+
+async def _cancel_requested(job_queue_service, job_id: str) -> bool:
+    """The cancellation check after a paid call: cancels the job when asked to. Its failure is ``_PaidStepFailed``."""
+    try:
+        refreshed = await job_queue_service.get_job(job_id)
+        if refreshed and refreshed.cancellation_requested:
+            await job_queue_service.cancel_job(job_id)
+            return True
+        return False
+    except Exception as exc:
+        raise _PaidStepFailed(exc) from exc
+
+
+async def _fail_after_paid_output(job_queue_service, job, error: Exception, state_machine, output) -> dict:
+    """CD-101: a failure after a paid call of this attempt; never retried, never raises.
+
+    A COMPLETED write that never landed (or an error after it landed) is settled as S-1 does (``settle_error``: FAILED
+    with the saved output and a DLQ entry, or a post-completion mark); anything else fails the job, not retryable,
+    with the clips already written as its saved output.
+    """
+    cause = error.cause if isinstance(error, _PaidStepFailed) else error
+    classified = cause if isinstance(cause, VideoJobError) else classify_exception(cause)
+    settled = await settle_error(job_queue_service, job, classified, state_machine)
+    if settled is not None:
+        return settled
+    return await fail_after_paid(job_queue_service, job.id, cause, output=output, state_machine=state_machine)
 
 
 async def process_direction_analysis(
@@ -295,6 +336,9 @@ async def process_direction_analysis(
 
     max_retries = 3
     for attempt in range(max_retries):
+        # CD-101: from the write phase on (every Gemini call of this attempt returned), a failure is never retried.
+        saving = False
+        written: list[str] = []
         try:
             refreshed = await job_queue_service.get_job(job_id)
             if refreshed and refreshed.cancellation_requested:
@@ -315,11 +359,14 @@ async def process_direction_analysis(
                 max_retries=1,
                 meta={"stage": "direction_analysis_story", "prompt_version": ACTIVE_DIRECTION_ANALYSIS_STORY_PROMPT.version, "common_rules": common_rules},
             )
-            await get_credits_service().record_credit(
-                user_id=job.user_id, project_id=job.project_id, job_id=job_id,
-                job_type=job.type.value, provider_id="gemini_text",
-                cost_usd=get_text_cost_from_usage(da_model, _u_story),
-            )
+            try:  # CD-101: a ledger error never fails the job or calls Gemini again (the rule of every other handler)
+                await get_credits_service().record_credit(
+                    user_id=job.user_id, project_id=job.project_id, job_id=job_id,
+                    job_type=job.type.value, provider_id="gemini_text",
+                    cost_usd=get_text_cost_from_usage(da_model, _u_story),
+                )
+            except Exception:
+                logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
             try:
                 await record_prompt_call(
                     job_queue_service, job_id, ACTIVE_DIRECTION_ANALYSIS_STORY_PROMPT, da_model
@@ -329,9 +376,7 @@ async def process_direction_analysis(
             logger.info(f"[DIRECTION-ANALYSIS] Story Master parsed: {len(story_results)} items")
             _log_pattern_beat_constraints(clips, story_results)
 
-            refreshed = await job_queue_service.get_job(job_id)
-            if refreshed and refreshed.cancellation_requested:
-                await job_queue_service.cancel_job(job_id)
+            if await _cancel_requested(job_queue_service, job_id):
                 return {"job_id": job_id, "status": "cancelled"}
 
             # --- LAYER 2: Video Master ---
@@ -344,9 +389,7 @@ async def process_direction_analysis(
                 for i in range(0, len(clips), _VIDEO_MASTER_BATCH_SIZE)
             ]
             for batch_no, clip_batch in enumerate(batches, start=1):
-                refreshed = await job_queue_service.get_job(job_id)
-                if refreshed and refreshed.cancellation_requested:
-                    await job_queue_service.cancel_job(job_id)
+                if await _cancel_requested(job_queue_service, job_id):
                     return {"job_id": job_id, "status": "cancelled"}
 
                 video_prompt = _build_video_prompt_input(
@@ -373,11 +416,14 @@ async def process_direction_analysis(
                     meta={"stage": "direction_analysis_video", "prompt_version": ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT.version, "common_rules": common_rules, **char_ref_job_meta},
                 )
                 results.extend(batch_results)
-                await get_credits_service().record_credit(
-                    user_id=job.user_id, project_id=job.project_id, job_id=job_id,
-                    job_type=job.type.value, provider_id="gemini_text",
-                    cost_usd=get_text_cost_from_usage(da_model, _u_video),
-                )
+                try:
+                    await get_credits_service().record_credit(
+                        user_id=job.user_id, project_id=job.project_id, job_id=job_id,
+                        job_type=job.type.value, provider_id="gemini_text",
+                        cost_usd=get_text_cost_from_usage(da_model, _u_video),
+                    )
+                except Exception:
+                    logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
                 try:
                     await record_prompt_call(
                         job_queue_service, job_id, ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT, da_model
@@ -392,6 +438,7 @@ async def process_direction_analysis(
             story_by_key = index_story_results(story_results)
 
             # Write back to Firestore
+            saving = True
             completed = 0
             qa_clips: list[dict] = []
             qa_story_analyses: list[dict] = []
@@ -499,6 +546,7 @@ async def process_direction_analysis(
                         part_index=part_index,
                     )
                     completed += 1
+                    written.append(f"{scene_index}-{clip_index}")
                     await job_queue_service.update_direction_analysis_progress(job_id, len(clips), completed)
                 except Exception as write_exc:
                     logger.warning(f"[DIRECTION-ANALYSIS] Failed to write clip {scene_index}-{clip_index}: {write_exc}")
@@ -537,8 +585,13 @@ async def process_direction_analysis(
                 logger.warning(f"[DIRECTION-ANALYSIS] {job_id} - QA harness failed to build report", exc_info=True)
                 qa_report = None
 
-            state_machine.transition_to(JobStatus.COMPLETED)
-            await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED, qa_report=qa_report)
+            # CD-101 / S-1: COMPLETED in memory only after the write lands (bounded retry); if it never lands, the
+            # job is failed with the clips it saved below, and Gemini is not called again.
+            await complete_job(
+                job_id, state_machine,
+                lambda: job_queue_service.update_job_status(job_id, JobStatus.COMPLETED, qa_report=qa_report),
+                output=_saved_output(job, part_index, len(clips), written),
+            )
             logger.info(f"[DIRECTION-ANALYSIS] Job {job_id} completed: {completed}/{len(clips)} clips updated")
 
             await _dispatch_hard_scene_tagging(job_id, completed)
@@ -546,6 +599,12 @@ async def process_direction_analysis(
             return {"job_id": job_id, "status": "completed", "clips_updated": completed}
 
         except Exception as exc:
+            if saving or isinstance(exc, _PaidStepFailed):
+                logger.warning(f"[DIRECTION-ANALYSIS] Attempt {attempt + 1}/{max_retries} failed after Gemini: {exc}")
+                return await _fail_after_paid_output(
+                    job_queue_service, job, exc, state_machine,
+                    _saved_output(job, part_index, len(clips), written) if saving else None,
+                )
             classified = classify_exception(exc)
             logger.warning(f"[DIRECTION-ANALYSIS] Attempt {attempt + 1}/{max_retries} failed: {exc}")
 

@@ -91,6 +91,7 @@ import asyncio
 import copy
 import hashlib
 import json
+import unicodedata
 from typing import Any
 
 from app.core import rc3_step3_access as access
@@ -144,7 +145,8 @@ def _ids(value: Any, what: str) -> list[str]:
 
 
 def scenes_of(script: Any) -> list[tuple[str, list[str], list[int]]]:
-    """Each scene of a script, in its order: its ID, the actor IDs its beats name (first seen, no repeats) and the
+    """Each scene of a script, in its order: its ID, the actor IDs its beats name (trimmed and in NFC, as a link holds an
+    ID; first seen, no repeats) and the
     paragraphs it cites (its own ``source_refs``, then each beat's; first seen, no repeats). Refused, never read
     leniently, when a scene, a beat or a reference is not of the script's form, or a scene ID is used twice."""
     scenes = script.get("scenes") if isinstance(script, dict) else None
@@ -161,7 +163,11 @@ def scenes_of(script: Any) -> list[tuple[str, list[str], list[int]]]:
         cited: list[int] = []
         refs = [*_ids(scene.get("source_refs", []), "source_refs")]
         for beat in beats:
-            for actor in _ids(beat.get("actor_refs", []), "actor_refs"):
+            for given in _ids(beat.get("actor_refs", []), "actor_refs"):
+                # CD-103 second fix pass (FP-Low-1): an actor ID is read as the resolver stores a link's ID (trimmed, NFC)
+                actor = unicodedata.normalize("NFC", given).strip()
+                if not actor:
+                    raise PackageError(SCRIPT, f"scene {scene['scene_id']}: an actor ID is blank")
                 if actor not in actors:
                     actors.append(actor)
             refs += _ids(beat.get("source_refs", []), "source_refs")

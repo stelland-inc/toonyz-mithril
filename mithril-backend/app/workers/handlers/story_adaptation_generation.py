@@ -131,6 +131,22 @@ def _thinking_budget_for(model: str) -> int | None:
     return None if "pro" in model.lower() else 0
 
 
+async def _book_text_credit(job: JobDocument, job_id: str, provider_id: str, model: str, usage) -> None:
+    """Book one paid text call on the credits ledger. Never raises (CD-101).
+
+    Called inside the main call's retry loop: a ledger error must never make that loop run the paid call again (or
+    fail the job it is measuring), the rule every other handler already follows.
+    """
+    try:
+        await get_credits_service().record_credit(
+            user_id=job.user_id, project_id=job.project_id, job_id=job_id,
+            job_type=job.type.value, provider_id=f"{provider_id}_text",
+            cost_usd=get_text_cost_from_usage(model, usage),
+        )
+    except Exception:
+        logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
+
+
 async def _guarded_structured(
     call,
     *,
@@ -165,11 +181,7 @@ async def _guarded_structured(
                 f"[STORY-ADAPTATION] Job {job_id} {stage} attempt {attempt}/{attempts} has runaway "
                 f"output, regenerating: {summary}"
             )
-            await get_credits_service().record_credit(
-                user_id=job.user_id, project_id=job.project_id, job_id=job_id,
-                job_type=job.type.value, provider_id=f"{provider_id}_text",
-                cost_usd=get_text_cost_from_usage(model, usage),
-            )
+            await _book_text_credit(job, job_id, provider_id, model, usage)
             continue
         cleaned, findings = sanitize(raw_data)
         logger.warning(
@@ -1614,11 +1626,7 @@ async def process_story_adaptation(
                     job_id=job_id, job=job, provider_id=resolved_provider_id, model=model,
                     stage="story_adaptation", degeneration=attempt_degeneration,
                 )
-                await get_credits_service().record_credit(
-                    user_id=job.user_id, project_id=job.project_id, job_id=job_id,
-                    job_type=job.type.value, provider_id=f"{resolved_provider_id}_text",
-                    cost_usd=get_text_cost_from_usage(model, _u),
-                )
+                await _book_text_credit(job, job_id, resolved_provider_id, model, _u)
                 try:
                     await record_prompt_call(
                         job_queue_service, job_id, ACTIVE_STORY_ADAPTATION_PROMPT, model

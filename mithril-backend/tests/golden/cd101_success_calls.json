@@ -1,0 +1,2285 @@
+{
+ "converter_krea": [
+  [
+   "get_job",
+   [
+    "job-1"
+   ],
+   {}
+  ],
+  [
+   "get_job",
+   [
+    "job-1"
+   ],
+   {}
+  ],
+  [
+   "update_job_status",
+   [
+    "job-1",
+    "preparing"
+   ],
+   {
+    "progress": 0.1,
+    "worker_id": "worker-1"
+   }
+  ],
+  [
+   "upload_source",
+   [
+    "KEY",
+    "aGVsbG8=",
+    "image/png"
+   ],
+   {}
+  ],
+  [
+   "get_job",
+   [
+    "job-1"
+   ],
+   {}
+  ],
+  [
+   "update_job_status",
+   [
+    "job-1",
+    "generating"
+   ],
+   {
+    "progress": 0.3
+   }
+  ],
+  [
+   "submit",
+   [
+    "KEY",
+    "https://krea/src",
+    "masterpiece, best quality, detailed illustration, anime style",
+    "9:16"
+   ],
+   {}
+  ],
+  [
+   "update_job_status",
+   [
+    "job-1",
+    "generating"
+   ],
+   {
+    "progress": 0.5
+   }
+  ],
+  [
+   "poll",
+   [
+    "KEY",
+    "krea-1",
+    "job-1"
+   ],
+   {}
+  ],
+  [
+   "get_job",
+   [
+    "job-1"
+   ],
+   {}
+  ],
+  [
+   "update_job_status",
+   [
+    "job-1",
+    "uploading"
+   ],
+   {
+    "progress": 0.8
+   }
+  ],
+  [
+   "fetch",
+   [
+    "https://krea/out.png"
+   ],
+   {}
+  ],
+  [
+   "upload_image",
+   [],
+   {
+    "content_type": "image/png",
+    "file_name": "mithril/p1/i2v/edited-panels/panel-1_job-1.png",
+    "image_bytes": "<9 bytes>"
+   }
+  ],
+  [
+   "update_job_status",
+   [
+    "job-1",
+    "completed"
+   ],
+   {
+    "image_url": "https://cdn/out.png",
+    "progress": 1.0,
+    "s3_file_name": "mithril/p1/i2v/edited-panels/panel-1_job-1.png"
+   }
+  ]
+ ],
+ "converter_modelslab": [
+  [
+   "get_job",
+   [
+    "job-1"
+   ],
+   {}
+  ],
+  [
+   "get_job",
+   [
+    "job-1"
+   ],
+   {}
+  ],
+  [
+   "update_job_status",
+   [
+    "job-1",
+    "preparing"
+   ],
+   {
+    "progress": 0.1,
+    "worker_id": "worker-1"
+   }
+  ],
+  [
+   "upload_source",
+   [
+    "aGVsbG8=",
+    "image/png"
+   ],
+   {}
+  ],
+  [
+   "get_job",
+   [
+    "job-1"
+   ],
+   {}
+  ],
+  [
+   "update_job_status",
+   [
+    "job-1",
+    "generating"
+   ],
+   {
+    "progress": 0.3
+   }
+  ],
+  [
+   "submit",
+   [
+    "KEY",
+    "https://s3/src.png",
+    "masterpiece, best quality, detailed illustration, anime style"
+   ],
+   {}
+  ],
+  [
+   "update_job_status",
+   [
+    "job-1",
+    "generating"
+   ],
+   {
+    "progress": 0.5
+   }
+  ],
+  [
+   "poll",
+   [
+    "https://ml/fetch/1",
+    "KEY",
+    "job-1"
+   ],
+   {}
+  ],
+  [
+   "get_job",
+   [
+    "job-1"
+   ],
+   {}
+  ],
+  [
+   "update_job_status",
+   [
+    "job-1",
+    "uploading"
+   ],
+   {
+    "progress": 0.8
+   }
+  ],
+  [
+   "fetch",
+   [
+    "https://ml/out.png"
+   ],
+   {}
+  ],
+  [
+   "upload_image",
+   [],
+   {
+    "content_type": "image/png",
+    "file_name": "mithril/p1/i2v/edited-panels/panel-1_job-1.png",
+    "image_bytes": "<9 bytes>"
+   }
+  ],
+  [
+   "record_credit",
+   [],
+   {
+    "cost_usd": 0.03,
+    "job_id": "job-1",
+    "job_type": "modelslab_style_converter",
+    "project_id": "p1",
+    "provider_id": "modelslab",
+    "user_id": "u1"
+   }
+  ],
+  [
+   "update_job_status",
+   [
+    "job-1",
+    "completed"
+   ],
+   {
+    "image_url": "https://cdn/out.png",
+    "progress": 1.0,
+    "s3_file_name": "mithril/p1/i2v/edited-panels/panel-1_job-1.png"
+   }
+  ]
+ ],
+ "converter_pixai": [
+  [
+   "get_job",
+   [
+    "job-1"
+   ],
+   {}
+  ],
+  [
+   "get_job",
+   [
+    "job-1"
+   ],
+   {}
+  ],
+  [
+   "update_job_status",
+   [
+    "job-1",
+    "preparing"
+   ],
+   {
+    "progress": 0.1,
+    "worker_id": "worker-1"
+   }
+  ],
+  [
+   "upload_source",
+   [
+    "aGVsbG8=",
+    "image/png"
+   ],
+   {}
+  ],
+  [
+   "get_job",
+   [
+    "job-1"
+   ],
+   {}
+  ],
+  [
+   "update_job_status",
+   [
+    "job-1",
+    "generating"
+   ],
+   {
+    "progress": 0.3
+   }
+  ],
+  [
+   "submit",
+   [
+    "KEY",
+    "https://s3/src.png",
+    "masterpiece, best quality, detailed illustration, anime style",
+    "9:16",
+    0.26
+   ],
+   {}
+  ],
+  [
+   "record_credit",
+   [],
+   {
+    "cost_usd": 0.02,
+    "job_id": "job-1",
+    "job_type": "style_converter",
+    "project_id": "p1",
+    "provider_id": "pixai",
+    "user_id": "u1"
+   }
+  ],
+  [
+   "update_job_status",
+   [
+    "job-1",
+    "generating"
+   ],
+   {
+    "progress": 0.5
+   }
+  ],
+  [
+   "poll",
+   [
+    "KEY",
+    "task-1",
+    "job-1"
+   ],
+   {}
+  ],
+  [
+   "get_job",
+   [
+    "job-1"
+   ],
+   {}
+  ],
+  [
+   "update_job_status",
+   [
+    "job-1",
+    "uploading"
+   ],
+   {
+    "progress": 0.8
+   }
+  ],
+  [
+   "fetch",
+   [
+    "KEY",
+    "media-1"
+   ],
+   {}
+  ],
+  [
+   "upload_image",
+   [],
+   {
+    "content_type": "image/png",
+    "file_name": "mithril/p1/i2v/edited-panels/panel-1_job-1.png",
+    "image_bytes": "<9 bytes>"
+   }
+  ],
+  [
+   "update_job_status",
+   [
+    "job-1",
+    "completed"
+   ],
+   {
+    "image_url": "https://cdn/out.png",
+    "progress": 1.0,
+    "s3_file_name": "mithril/p1/i2v/edited-panels/panel-1_job-1.png"
+   }
+  ]
+ ],
+ "da_one_batch": [
+  [
+   "get_job",
+   [
+    "job-1"
+   ],
+   {}
+  ],
+  [
+   "get_all_clips",
+   [
+    "p1",
+    null
+   ],
+   {}
+  ],
+  [
+   "get_work_genre",
+   [
+    "p1"
+   ],
+   {}
+  ],
+  [
+   "update_job_status",
+   [
+    "job-1",
+    "generating"
+   ],
+   {}
+  ],
+  [
+   "update_direction_analysis_progress",
+   [
+    "job-1",
+    3,
+    0
+   ],
+   {}
+  ],
+  [
+   "get_job",
+   [
+    "job-1"
+   ],
+   {}
+  ],
+  [
+   "get_llm_provider",
+   [
+    "gemini"
+   ],
+   {}
+  ],
+  [
+   "generate_structured",
+   [
+    "gemini-test",
+    "<sha256:3ea51df52875145a len=6371>",
+    "direction_analysis_story"
+   ],
+   {
+    "api_key": "KEY",
+    "max_retries": 1,
+    "meta": {
+     "common_rules": false,
+     "prompt_version": "v4",
+     "stage": "direction_analysis_story"
+    },
+    "temperature": 1.0
+   }
+  ],
+  [
+   "record_credit",
+   [],
+   {
+    "cost_usd": 0.01,
+    "job_id": "job-1",
+    "job_type": "direction_analysis",
+    "project_id": "p1",
+    "provider_id": "gemini_text",
+    "user_id": "u1"
+   }
+  ],
+  [
+   "record_prompt_call",
+   [
+    "job-1",
+    "v4",
+    "gemini-test"
+   ],
+   {}
+  ],
+  [
+   "get_job",
+   [
+    "job-1"
+   ],
+   {}
+  ],
+  [
+   "get_job",
+   [
+    "job-1"
+   ],
+   {}
+  ],
+  [
+   "generate_structured",
+   [
+    "gemini-test",
+    "<sha256:83a0a1e17e576ffa len=14028>",
+    "direction_analysis_video"
+   ],
+   {
+    "api_key": "KEY",
+    "max_output_tokens": 32768,
+    "max_retries": 1,
+    "meta": {
+     "character_ref_format": null,
+     "character_ref_format_applied": false,
+     "common_rules": false,
+     "prompt_version": "v7",
+     "stage": "direction_analysis_video"
+    },
+    "temperature": 1.0
+   }
+  ],
+  [
+   "record_credit",
+   [],
+   {
+    "cost_usd": 0.01,
+    "job_id": "job-1",
+    "job_type": "direction_analysis",
+    "project_id": "p1",
+    "provider_id": "gemini_text",
+    "user_id": "u1"
+   }
+  ],
+  [
+   "record_prompt_call",
+   [
+    "job-1",
+    "v7",
+    "gemini-test"
+   ],
+   {}
+  ],
+  [
+   "update_clip_direction_analysis",
+   [
+    "p1",
+    0,
+    0,
+    {
+     "archetypeCategory": "dialogue",
+     "avoid": [],
+     "beatTimestamps": false,
+     "beats": [],
+     "cameraMove": "",
+     "cameraTechnique": "",
+     "directionType": "emotional",
+     "directionTypeBorrowed": false,
+     "dynamicDescriptionA": "slow push in 0",
+     "dynamicDescriptionB": "pan",
+     "dynamicDescriptionC": "tilt",
+     "dynamicDescriptionD": "hold",
+     "jobId": "job-1",
+     "lightingNotes": "",
+     "narrativeAction": "she turns 0",
+     "negativeConstraints": "",
+     "sceneArchetype": "two_shot",
+     "shotsA": [],
+     "shotsB": [],
+     "shotsC": [],
+     "shotsD": [],
+     "staticDescription": "a room 0",
+     "styleMood": "calm 0",
+     "videoPromptVersion": "v7",
+     "videoPrompts": {
+      "A": "Action: she turns 0 Camera: slow push in 0 Setting: a room 0 Style & Mood: calm 0",
+      "B": "Action: she turns 0 Camera: pan Setting: a room 0 Style & Mood: calm 0",
+      "C": "Action: she turns 0 Camera: tilt Setting: a room 0 Style & Mood: calm 0",
+      "D": "Action: she turns 0 Camera: hold Setting: a room 0 Style & Mood: calm 0",
+      "format": "legacy"
+     }
+    }
+   ],
+   {
+    "part_index": null,
+    "video_prompt_a": "Action: she turns 0 Camera: slow push in 0 Setting: a room 0 Style & Mood: calm 0",
+    "video_prompt_b": "Action: she turns 0 Camera: pan Setting: a room 0 Style & Mood: calm 0",
+    "video_prompt_c": "Action: she turns 0 Camera: tilt Setting: a room 0 Style & Mood: calm 0",
+    "video_prompt_d": "Action: she turns 0 Camera: hold Setting: a room 0 Style & Mood: calm 0"
+   }
+  ],
+  [
+   "update_direction_analysis_progress",
+   [
+    "job-1",
+    3,
+    1
+   ],
+   {}
+  ],
+  [
+   "update_clip_direction_analysis",
+   [
+    "p1",
+    0,
+    1,
+    {
+     "archetypeCategory": "dialogue",
+     "avoid": [],
+     "beatTimestamps": false,
+     "beats": [],
+     "cameraMove": "",
+     "cameraTechnique": "",
+     "directionType": "emotional",
+     "directionTypeBorrowed": false,
+     "dynamicDescriptionA": "slow push in 1",
+     "dynamicDescriptionB": "pan",
+     "dynamicDescriptionC": "tilt",
+     "dynamicDescriptionD": "hold",
+     "jobId": "job-1",
+     "lightingNotes": "",
+     "narrativeAction": "she turns 1",
+     "negativeConstraints": "",
+     "sceneArchetype": "two_shot",
+     "shotsA": [],
+     "shotsB": [],
+     "shotsC": [],
+     "shotsD": [],
+     "staticDescription": "a room 1",
+     "styleMood": "calm 1",
+     "videoPromptVersion": "v7",
+     "videoPrompts": {
+      "A": "Action: she turns 1 Camera: slow push in 1 Setting: a room 1 Style & Mood: calm 1",
+      "B": "Action: she turns 1 Camera: pan Setting: a room 1 Style & Mood: calm 1",
+      "C": "Action: she turns 1 Camera: tilt Setting: a room 1 Style & Mood: calm 1",
+      "D": "Action: she turns 1 Camera: hold Setting: a room 1 Style & Mood: calm 1",
+      "format": "legacy"
+     }
+    }
+   ],
+   {
+    "part_index": null,
+    "video_prompt_a": "Action: she turns 1 Camera: slow push in 1 Setting: a room 1 Style & Mood: calm 1",
+    "video_prompt_b": "Action: she turns 1 Camera: pan Setting: a room 1 Style & Mood: calm 1",
+    "video_prompt_c": "Action: she turns 1 Camera: tilt Setting: a room 1 Style & Mood: calm 1",
+    "video_prompt_d": "Action: she turns 1 Camera: hold Setting: a room 1 Style & Mood: calm 1"
+   }
+  ],
+  [
+   "update_direction_analysis_progress",
+   [
+    "job-1",
+    3,
+    2
+   ],
+   {}
+  ],
+  [
+   "update_clip_direction_analysis",
+   [
+    "p1",
+    1,
+    0,
+    {
+     "archetypeCategory": "dialogue",
+     "avoid": [],
+     "beatTimestamps": false,
+     "beats": [],
+     "cameraMove": "",
+     "cameraTechnique": "",
+     "directionType": "emotional",
+     "directionTypeBorrowed": false,
+     "dynamicDescriptionA": "slow push in 2",
+     "dynamicDescriptionB": "pan",
+     "dynamicDescriptionC": "tilt",
+     "dynamicDescriptionD": "hold",
+     "jobId": "job-1",
+     "lightingNotes": "",
+     "narrativeAction": "she turns 2",
+     "negativeConstraints": "",
+     "sceneArchetype": "two_shot",
+     "shotsA": [],
+     "shotsB": [],
+     "shotsC": [],
+     "shotsD": [],
+     "staticDescription": "a room 2",
+     "styleMood": "calm 2",
+     "videoPromptVersion": "v7",
+     "videoPrompts": {
+      "A": "Action: she turns 2 Camera: slow push in 2 Setting: a room 2 Style & Mood: calm 2",
+      "B": "Action: she turns 2 Camera: pan Setting: a room 2 Style & Mood: calm 2",
+      "C": "Action: she turns 2 Camera: tilt Setting: a room 2 Style & Mood: calm 2",
+      "D": "Action: she turns 2 Camera: hold Setting: a room 2 Style & Mood: calm 2",
+      "format": "legacy"
+     }
+    }
+   ],
+   {
+    "part_index": null,
+    "video_prompt_a": "Action: she turns 2 Camera: slow push in 2 Setting: a room 2 Style & Mood: calm 2",
+    "video_prompt_b": "Action: she turns 2 Camera: pan Setting: a room 2 Style & Mood: calm 2",
+    "video_prompt_c": "Action: she turns 2 Camera: tilt Setting: a room 2 Style & Mood: calm 2",
+    "video_prompt_d": "Action: she turns 2 Camera: hold Setting: a room 2 Style & Mood: calm 2"
+   }
+  ],
+  [
+   "update_direction_analysis_progress",
+   [
+    "job-1",
+    3,
+    3
+   ],
+   {}
+  ],
+  [
+   "update_job_status",
+   [
+    "job-1",
+    "completed"
+   ],
+   {
+    "qa_report": {
+     "items": [
+      {
+       "detail": "0 age-blind violation(s) found",
+       "item": "age_blind_linter",
+       "label": "Age-Blind labeling linter (0 banned age-descriptor occurrences)",
+       "metrics": {
+        "violation_count": 0,
+        "violations": []
+       },
+       "status": "pass"
+      },
+      {
+       "detail": "0 antislop violation(s) found",
+       "item": "antislop_linter",
+       "label": "Antislop banlist linter (0 banned adjective/filler occurrences)",
+       "metrics": {
+        "violation_count": 0,
+        "violations": []
+       },
+       "status": "pass"
+      },
+      {
+       "detail": "character_names not provided; check skipped",
+       "item": "character_name_leak",
+       "label": "No direct character names in direction fields",
+       "metrics": {
+        "reason": "no character_names provided"
+       },
+       "status": "not_applicable"
+      },
+      {
+       "detail": "12 shot-size violation(s) found",
+       "item": "shot_size_vocabulary",
+       "label": "Shot size vocabulary (ECU/CU/MS/LS/WS only)",
+       "metrics": {
+        "violation_count": 12,
+        "violations": [
+         {
+          "clip_index": 0,
+          "field": "dynamic_description_a",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 0,
+          "field": "dynamic_description_b",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 0,
+          "field": "dynamic_description_c",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 0,
+          "field": "dynamic_description_d",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 1,
+          "field": "dynamic_description_a",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 1,
+          "field": "dynamic_description_b",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 1,
+          "field": "dynamic_description_c",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 1,
+          "field": "dynamic_description_d",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 2,
+          "field": "dynamic_description_a",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 2,
+          "field": "dynamic_description_b",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 2,
+          "field": "dynamic_description_c",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 2,
+          "field": "dynamic_description_d",
+          "reason": "no_valid_shot_size_token"
+         }
+        ]
+       },
+       "status": "fail"
+      },
+      {
+       "detail": "0 all-micro clip violation(s) found",
+       "item": "all_micro_motion",
+       "label": "Not all shots within a clip are micro (>=1 moderate/large required)",
+       "metrics": {
+        "violation_count": 0,
+        "violations": []
+       },
+       "status": "pass"
+      },
+      {
+       "detail": "0 attention_action hard-rule violation(s) found",
+       "item": "action_variant_motion_hard_rule",
+       "label": "Action-type shots are always >= moderate motion (hard rule)",
+       "metrics": {
+        "violation_count": 0,
+        "violations": []
+       },
+       "status": "pass"
+      },
+      {
+       "detail": "0 audio/dialogue leak violation(s) found",
+       "item": "audio_dialogue_leak",
+       "label": "No dialogue/SFX/BGM content in direction fields",
+       "metrics": {
+        "violation_count": 0,
+        "violations": []
+       },
+       "status": "pass"
+      },
+      {
+       "detail": "0 unexplained archetype change(s) across 0 seeded clip(s)",
+       "item": "archetype_override_reason",
+       "label": "directionArchetype change vs Stage 05 requires seed_override_reason",
+       "metrics": {
+        "checked": 0,
+        "violation_count": 0,
+        "violations": []
+       },
+       "status": "not_applicable"
+      },
+      {
+       "detail": "0 avoid-rule violation(s) across 3 clip(s)",
+       "item": "direction_type_avoid_rules",
+       "label": "Direction-type avoid rules (no shake/flicker; no fast moves on an emotional peak, no sudden zoom in psychological)",
+       "metrics": {
+        "checked": 3,
+        "violation_count": 0,
+        "violations": []
+       },
+       "status": "pass"
+      },
+      {
+       "detail": "No beat-format clips.",
+       "item": "direction_type_camera_variety",
+       "label": "Camera variety per direction type (Direction Analysis camera)",
+       "metrics": {
+        "reason": "no beat-format clip carries a cameraTechnique"
+       },
+       "status": "not_applicable"
+      },
+      {
+       "detail": "0 out-of-range beat gap(s) across 0 clip(s)",
+       "item": "direction_type_pacing",
+       "label": "Beat gaps inside the direction type's pacing range",
+       "metrics": {
+        "checked": 0,
+        "violation_count": 0,
+        "violations": []
+       },
+       "status": "not_applicable"
+      },
+      {
+       "detail": "0 single-shot scene(s) across 0 judged scene(s)",
+       "item": "scene_shot_variety",
+       "label": "Shot size varies within a multi-clip scene",
+       "metrics": {
+        "checked": 0,
+        "uniform_count": 0,
+        "uniform_scenes": []
+       },
+       "status": "not_applicable"
+      },
+      {
+       "detail": "0 clip(s) disagree with their scene approach across 0 checked",
+       "item": "approach_shot_agreement",
+       "label": "Clip opening shot is named in the scene's cinematic approach",
+       "metrics": {
+        "checked": 0,
+        "disagreement_count": 0,
+        "disagreements": []
+       },
+       "status": "not_applicable"
+      }
+     ],
+     "job_id": "job-1",
+     "overall_pass": false
+    }
+   }
+  ]
+ ],
+ "da_two_batches": [
+  [
+   "get_job",
+   [
+    "job-1"
+   ],
+   {}
+  ],
+  [
+   "get_all_clips",
+   [
+    "p1",
+    null
+   ],
+   {}
+  ],
+  [
+   "get_work_genre",
+   [
+    "p1"
+   ],
+   {}
+  ],
+  [
+   "update_job_status",
+   [
+    "job-1",
+    "generating"
+   ],
+   {}
+  ],
+  [
+   "update_direction_analysis_progress",
+   [
+    "job-1",
+    13,
+    0
+   ],
+   {}
+  ],
+  [
+   "get_job",
+   [
+    "job-1"
+   ],
+   {}
+  ],
+  [
+   "get_llm_provider",
+   [
+    "gemini"
+   ],
+   {}
+  ],
+  [
+   "generate_structured",
+   [
+    "gemini-test",
+    "<sha256:b2f63279d9b69038 len=8536>",
+    "direction_analysis_story"
+   ],
+   {
+    "api_key": "KEY",
+    "max_retries": 1,
+    "meta": {
+     "common_rules": false,
+     "prompt_version": "v4",
+     "stage": "direction_analysis_story"
+    },
+    "temperature": 1.0
+   }
+  ],
+  [
+   "record_credit",
+   [],
+   {
+    "cost_usd": 0.01,
+    "job_id": "job-1",
+    "job_type": "direction_analysis",
+    "project_id": "p1",
+    "provider_id": "gemini_text",
+    "user_id": "u1"
+   }
+  ],
+  [
+   "record_prompt_call",
+   [
+    "job-1",
+    "v4",
+    "gemini-test"
+   ],
+   {}
+  ],
+  [
+   "get_job",
+   [
+    "job-1"
+   ],
+   {}
+  ],
+  [
+   "get_job",
+   [
+    "job-1"
+   ],
+   {}
+  ],
+  [
+   "generate_structured",
+   [
+    "gemini-test",
+    "<sha256:c0daa5402bebb753 len=18943>",
+    "direction_analysis_video"
+   ],
+   {
+    "api_key": "KEY",
+    "max_output_tokens": 32768,
+    "max_retries": 1,
+    "meta": {
+     "character_ref_format": null,
+     "character_ref_format_applied": false,
+     "common_rules": false,
+     "prompt_version": "v7",
+     "stage": "direction_analysis_video"
+    },
+    "temperature": 1.0
+   }
+  ],
+  [
+   "record_credit",
+   [],
+   {
+    "cost_usd": 0.01,
+    "job_id": "job-1",
+    "job_type": "direction_analysis",
+    "project_id": "p1",
+    "provider_id": "gemini_text",
+    "user_id": "u1"
+   }
+  ],
+  [
+   "record_prompt_call",
+   [
+    "job-1",
+    "v7",
+    "gemini-test"
+   ],
+   {}
+  ],
+  [
+   "get_job",
+   [
+    "job-1"
+   ],
+   {}
+  ],
+  [
+   "generate_structured",
+   [
+    "gemini-test",
+    "<sha256:40ccfcbac1bf112b len=12943>",
+    "direction_analysis_video"
+   ],
+   {
+    "api_key": "KEY",
+    "max_output_tokens": 32768,
+    "max_retries": 1,
+    "meta": {
+     "character_ref_format": null,
+     "character_ref_format_applied": false,
+     "common_rules": false,
+     "prompt_version": "v7",
+     "stage": "direction_analysis_video"
+    },
+    "temperature": 1.0
+   }
+  ],
+  [
+   "record_credit",
+   [],
+   {
+    "cost_usd": 0.01,
+    "job_id": "job-1",
+    "job_type": "direction_analysis",
+    "project_id": "p1",
+    "provider_id": "gemini_text",
+    "user_id": "u1"
+   }
+  ],
+  [
+   "record_prompt_call",
+   [
+    "job-1",
+    "v7",
+    "gemini-test"
+   ],
+   {}
+  ],
+  [
+   "update_clip_direction_analysis",
+   [
+    "p1",
+    0,
+    0,
+    {
+     "archetypeCategory": "dialogue",
+     "avoid": [],
+     "beatTimestamps": false,
+     "beats": [],
+     "cameraMove": "",
+     "cameraTechnique": "",
+     "directionType": "emotional",
+     "directionTypeBorrowed": false,
+     "dynamicDescriptionA": "slow push in 0",
+     "dynamicDescriptionB": "pan",
+     "dynamicDescriptionC": "tilt",
+     "dynamicDescriptionD": "hold",
+     "jobId": "job-1",
+     "lightingNotes": "",
+     "narrativeAction": "she turns 0",
+     "negativeConstraints": "",
+     "sceneArchetype": "two_shot",
+     "shotsA": [],
+     "shotsB": [],
+     "shotsC": [],
+     "shotsD": [],
+     "staticDescription": "a room 0",
+     "styleMood": "calm 0",
+     "videoPromptVersion": "v7",
+     "videoPrompts": {
+      "A": "Action: she turns 0 Camera: slow push in 0 Setting: a room 0 Style & Mood: calm 0",
+      "B": "Action: she turns 0 Camera: pan Setting: a room 0 Style & Mood: calm 0",
+      "C": "Action: she turns 0 Camera: tilt Setting: a room 0 Style & Mood: calm 0",
+      "D": "Action: she turns 0 Camera: hold Setting: a room 0 Style & Mood: calm 0",
+      "format": "legacy"
+     }
+    }
+   ],
+   {
+    "part_index": null,
+    "video_prompt_a": "Action: she turns 0 Camera: slow push in 0 Setting: a room 0 Style & Mood: calm 0",
+    "video_prompt_b": "Action: she turns 0 Camera: pan Setting: a room 0 Style & Mood: calm 0",
+    "video_prompt_c": "Action: she turns 0 Camera: tilt Setting: a room 0 Style & Mood: calm 0",
+    "video_prompt_d": "Action: she turns 0 Camera: hold Setting: a room 0 Style & Mood: calm 0"
+   }
+  ],
+  [
+   "update_direction_analysis_progress",
+   [
+    "job-1",
+    13,
+    1
+   ],
+   {}
+  ],
+  [
+   "update_clip_direction_analysis",
+   [
+    "p1",
+    0,
+    1,
+    {
+     "archetypeCategory": "dialogue",
+     "avoid": [],
+     "beatTimestamps": false,
+     "beats": [],
+     "cameraMove": "",
+     "cameraTechnique": "",
+     "directionType": "emotional",
+     "directionTypeBorrowed": false,
+     "dynamicDescriptionA": "slow push in 1",
+     "dynamicDescriptionB": "pan",
+     "dynamicDescriptionC": "tilt",
+     "dynamicDescriptionD": "hold",
+     "jobId": "job-1",
+     "lightingNotes": "",
+     "narrativeAction": "she turns 1",
+     "negativeConstraints": "",
+     "sceneArchetype": "two_shot",
+     "shotsA": [],
+     "shotsB": [],
+     "shotsC": [],
+     "shotsD": [],
+     "staticDescription": "a room 1",
+     "styleMood": "calm 1",
+     "videoPromptVersion": "v7",
+     "videoPrompts": {
+      "A": "Action: she turns 1 Camera: slow push in 1 Setting: a room 1 Style & Mood: calm 1",
+      "B": "Action: she turns 1 Camera: pan Setting: a room 1 Style & Mood: calm 1",
+      "C": "Action: she turns 1 Camera: tilt Setting: a room 1 Style & Mood: calm 1",
+      "D": "Action: she turns 1 Camera: hold Setting: a room 1 Style & Mood: calm 1",
+      "format": "legacy"
+     }
+    }
+   ],
+   {
+    "part_index": null,
+    "video_prompt_a": "Action: she turns 1 Camera: slow push in 1 Setting: a room 1 Style & Mood: calm 1",
+    "video_prompt_b": "Action: she turns 1 Camera: pan Setting: a room 1 Style & Mood: calm 1",
+    "video_prompt_c": "Action: she turns 1 Camera: tilt Setting: a room 1 Style & Mood: calm 1",
+    "video_prompt_d": "Action: she turns 1 Camera: hold Setting: a room 1 Style & Mood: calm 1"
+   }
+  ],
+  [
+   "update_direction_analysis_progress",
+   [
+    "job-1",
+    13,
+    2
+   ],
+   {}
+  ],
+  [
+   "update_clip_direction_analysis",
+   [
+    "p1",
+    1,
+    0,
+    {
+     "archetypeCategory": "dialogue",
+     "avoid": [],
+     "beatTimestamps": false,
+     "beats": [],
+     "cameraMove": "",
+     "cameraTechnique": "",
+     "directionType": "emotional",
+     "directionTypeBorrowed": false,
+     "dynamicDescriptionA": "slow push in 2",
+     "dynamicDescriptionB": "pan",
+     "dynamicDescriptionC": "tilt",
+     "dynamicDescriptionD": "hold",
+     "jobId": "job-1",
+     "lightingNotes": "",
+     "narrativeAction": "she turns 2",
+     "negativeConstraints": "",
+     "sceneArchetype": "two_shot",
+     "shotsA": [],
+     "shotsB": [],
+     "shotsC": [],
+     "shotsD": [],
+     "staticDescription": "a room 2",
+     "styleMood": "calm 2",
+     "videoPromptVersion": "v7",
+     "videoPrompts": {
+      "A": "Action: she turns 2 Camera: slow push in 2 Setting: a room 2 Style & Mood: calm 2",
+      "B": "Action: she turns 2 Camera: pan Setting: a room 2 Style & Mood: calm 2",
+      "C": "Action: she turns 2 Camera: tilt Setting: a room 2 Style & Mood: calm 2",
+      "D": "Action: she turns 2 Camera: hold Setting: a room 2 Style & Mood: calm 2",
+      "format": "legacy"
+     }
+    }
+   ],
+   {
+    "part_index": null,
+    "video_prompt_a": "Action: she turns 2 Camera: slow push in 2 Setting: a room 2 Style & Mood: calm 2",
+    "video_prompt_b": "Action: she turns 2 Camera: pan Setting: a room 2 Style & Mood: calm 2",
+    "video_prompt_c": "Action: she turns 2 Camera: tilt Setting: a room 2 Style & Mood: calm 2",
+    "video_prompt_d": "Action: she turns 2 Camera: hold Setting: a room 2 Style & Mood: calm 2"
+   }
+  ],
+  [
+   "update_direction_analysis_progress",
+   [
+    "job-1",
+    13,
+    3
+   ],
+   {}
+  ],
+  [
+   "update_clip_direction_analysis",
+   [
+    "p1",
+    1,
+    1,
+    {
+     "archetypeCategory": "dialogue",
+     "avoid": [],
+     "beatTimestamps": false,
+     "beats": [],
+     "cameraMove": "",
+     "cameraTechnique": "",
+     "directionType": "emotional",
+     "directionTypeBorrowed": false,
+     "dynamicDescriptionA": "slow push in 3",
+     "dynamicDescriptionB": "pan",
+     "dynamicDescriptionC": "tilt",
+     "dynamicDescriptionD": "hold",
+     "jobId": "job-1",
+     "lightingNotes": "",
+     "narrativeAction": "she turns 3",
+     "negativeConstraints": "",
+     "sceneArchetype": "two_shot",
+     "shotsA": [],
+     "shotsB": [],
+     "shotsC": [],
+     "shotsD": [],
+     "staticDescription": "a room 3",
+     "styleMood": "calm 3",
+     "videoPromptVersion": "v7",
+     "videoPrompts": {
+      "A": "Action: she turns 3 Camera: slow push in 3 Setting: a room 3 Style & Mood: calm 3",
+      "B": "Action: she turns 3 Camera: pan Setting: a room 3 Style & Mood: calm 3",
+      "C": "Action: she turns 3 Camera: tilt Setting: a room 3 Style & Mood: calm 3",
+      "D": "Action: she turns 3 Camera: hold Setting: a room 3 Style & Mood: calm 3",
+      "format": "legacy"
+     }
+    }
+   ],
+   {
+    "part_index": null,
+    "video_prompt_a": "Action: she turns 3 Camera: slow push in 3 Setting: a room 3 Style & Mood: calm 3",
+    "video_prompt_b": "Action: she turns 3 Camera: pan Setting: a room 3 Style & Mood: calm 3",
+    "video_prompt_c": "Action: she turns 3 Camera: tilt Setting: a room 3 Style & Mood: calm 3",
+    "video_prompt_d": "Action: she turns 3 Camera: hold Setting: a room 3 Style & Mood: calm 3"
+   }
+  ],
+  [
+   "update_direction_analysis_progress",
+   [
+    "job-1",
+    13,
+    4
+   ],
+   {}
+  ],
+  [
+   "update_clip_direction_analysis",
+   [
+    "p1",
+    2,
+    0,
+    {
+     "archetypeCategory": "dialogue",
+     "avoid": [],
+     "beatTimestamps": false,
+     "beats": [],
+     "cameraMove": "",
+     "cameraTechnique": "",
+     "directionType": "emotional",
+     "directionTypeBorrowed": false,
+     "dynamicDescriptionA": "slow push in 4",
+     "dynamicDescriptionB": "pan",
+     "dynamicDescriptionC": "tilt",
+     "dynamicDescriptionD": "hold",
+     "jobId": "job-1",
+     "lightingNotes": "",
+     "narrativeAction": "she turns 4",
+     "negativeConstraints": "",
+     "sceneArchetype": "two_shot",
+     "shotsA": [],
+     "shotsB": [],
+     "shotsC": [],
+     "shotsD": [],
+     "staticDescription": "a room 4",
+     "styleMood": "calm 4",
+     "videoPromptVersion": "v7",
+     "videoPrompts": {
+      "A": "Action: she turns 4 Camera: slow push in 4 Setting: a room 4 Style & Mood: calm 4",
+      "B": "Action: she turns 4 Camera: pan Setting: a room 4 Style & Mood: calm 4",
+      "C": "Action: she turns 4 Camera: tilt Setting: a room 4 Style & Mood: calm 4",
+      "D": "Action: she turns 4 Camera: hold Setting: a room 4 Style & Mood: calm 4",
+      "format": "legacy"
+     }
+    }
+   ],
+   {
+    "part_index": null,
+    "video_prompt_a": "Action: she turns 4 Camera: slow push in 4 Setting: a room 4 Style & Mood: calm 4",
+    "video_prompt_b": "Action: she turns 4 Camera: pan Setting: a room 4 Style & Mood: calm 4",
+    "video_prompt_c": "Action: she turns 4 Camera: tilt Setting: a room 4 Style & Mood: calm 4",
+    "video_prompt_d": "Action: she turns 4 Camera: hold Setting: a room 4 Style & Mood: calm 4"
+   }
+  ],
+  [
+   "update_direction_analysis_progress",
+   [
+    "job-1",
+    13,
+    5
+   ],
+   {}
+  ],
+  [
+   "update_clip_direction_analysis",
+   [
+    "p1",
+    2,
+    1,
+    {
+     "archetypeCategory": "dialogue",
+     "avoid": [],
+     "beatTimestamps": false,
+     "beats": [],
+     "cameraMove": "",
+     "cameraTechnique": "",
+     "directionType": "emotional",
+     "directionTypeBorrowed": false,
+     "dynamicDescriptionA": "slow push in 5",
+     "dynamicDescriptionB": "pan",
+     "dynamicDescriptionC": "tilt",
+     "dynamicDescriptionD": "hold",
+     "jobId": "job-1",
+     "lightingNotes": "",
+     "narrativeAction": "she turns 5",
+     "negativeConstraints": "",
+     "sceneArchetype": "two_shot",
+     "shotsA": [],
+     "shotsB": [],
+     "shotsC": [],
+     "shotsD": [],
+     "staticDescription": "a room 5",
+     "styleMood": "calm 5",
+     "videoPromptVersion": "v7",
+     "videoPrompts": {
+      "A": "Action: she turns 5 Camera: slow push in 5 Setting: a room 5 Style & Mood: calm 5",
+      "B": "Action: she turns 5 Camera: pan Setting: a room 5 Style & Mood: calm 5",
+      "C": "Action: she turns 5 Camera: tilt Setting: a room 5 Style & Mood: calm 5",
+      "D": "Action: she turns 5 Camera: hold Setting: a room 5 Style & Mood: calm 5",
+      "format": "legacy"
+     }
+    }
+   ],
+   {
+    "part_index": null,
+    "video_prompt_a": "Action: she turns 5 Camera: slow push in 5 Setting: a room 5 Style & Mood: calm 5",
+    "video_prompt_b": "Action: she turns 5 Camera: pan Setting: a room 5 Style & Mood: calm 5",
+    "video_prompt_c": "Action: she turns 5 Camera: tilt Setting: a room 5 Style & Mood: calm 5",
+    "video_prompt_d": "Action: she turns 5 Camera: hold Setting: a room 5 Style & Mood: calm 5"
+   }
+  ],
+  [
+   "update_direction_analysis_progress",
+   [
+    "job-1",
+    13,
+    6
+   ],
+   {}
+  ],
+  [
+   "update_clip_direction_analysis",
+   [
+    "p1",
+    3,
+    0,
+    {
+     "archetypeCategory": "dialogue",
+     "avoid": [],
+     "beatTimestamps": false,
+     "beats": [],
+     "cameraMove": "",
+     "cameraTechnique": "",
+     "directionType": "emotional",
+     "directionTypeBorrowed": false,
+     "dynamicDescriptionA": "slow push in 6",
+     "dynamicDescriptionB": "pan",
+     "dynamicDescriptionC": "tilt",
+     "dynamicDescriptionD": "hold",
+     "jobId": "job-1",
+     "lightingNotes": "",
+     "narrativeAction": "she turns 6",
+     "negativeConstraints": "",
+     "sceneArchetype": "two_shot",
+     "shotsA": [],
+     "shotsB": [],
+     "shotsC": [],
+     "shotsD": [],
+     "staticDescription": "a room 6",
+     "styleMood": "calm 6",
+     "videoPromptVersion": "v7",
+     "videoPrompts": {
+      "A": "Action: she turns 6 Camera: slow push in 6 Setting: a room 6 Style & Mood: calm 6",
+      "B": "Action: she turns 6 Camera: pan Setting: a room 6 Style & Mood: calm 6",
+      "C": "Action: she turns 6 Camera: tilt Setting: a room 6 Style & Mood: calm 6",
+      "D": "Action: she turns 6 Camera: hold Setting: a room 6 Style & Mood: calm 6",
+      "format": "legacy"
+     }
+    }
+   ],
+   {
+    "part_index": null,
+    "video_prompt_a": "Action: she turns 6 Camera: slow push in 6 Setting: a room 6 Style & Mood: calm 6",
+    "video_prompt_b": "Action: she turns 6 Camera: pan Setting: a room 6 Style & Mood: calm 6",
+    "video_prompt_c": "Action: she turns 6 Camera: tilt Setting: a room 6 Style & Mood: calm 6",
+    "video_prompt_d": "Action: she turns 6 Camera: hold Setting: a room 6 Style & Mood: calm 6"
+   }
+  ],
+  [
+   "update_direction_analysis_progress",
+   [
+    "job-1",
+    13,
+    7
+   ],
+   {}
+  ],
+  [
+   "update_clip_direction_analysis",
+   [
+    "p1",
+    3,
+    1,
+    {
+     "archetypeCategory": "dialogue",
+     "avoid": [],
+     "beatTimestamps": false,
+     "beats": [],
+     "cameraMove": "",
+     "cameraTechnique": "",
+     "directionType": "emotional",
+     "directionTypeBorrowed": false,
+     "dynamicDescriptionA": "slow push in 7",
+     "dynamicDescriptionB": "pan",
+     "dynamicDescriptionC": "tilt",
+     "dynamicDescriptionD": "hold",
+     "jobId": "job-1",
+     "lightingNotes": "",
+     "narrativeAction": "she turns 7",
+     "negativeConstraints": "",
+     "sceneArchetype": "two_shot",
+     "shotsA": [],
+     "shotsB": [],
+     "shotsC": [],
+     "shotsD": [],
+     "staticDescription": "a room 7",
+     "styleMood": "calm 7",
+     "videoPromptVersion": "v7",
+     "videoPrompts": {
+      "A": "Action: she turns 7 Camera: slow push in 7 Setting: a room 7 Style & Mood: calm 7",
+      "B": "Action: she turns 7 Camera: pan Setting: a room 7 Style & Mood: calm 7",
+      "C": "Action: she turns 7 Camera: tilt Setting: a room 7 Style & Mood: calm 7",
+      "D": "Action: she turns 7 Camera: hold Setting: a room 7 Style & Mood: calm 7",
+      "format": "legacy"
+     }
+    }
+   ],
+   {
+    "part_index": null,
+    "video_prompt_a": "Action: she turns 7 Camera: slow push in 7 Setting: a room 7 Style & Mood: calm 7",
+    "video_prompt_b": "Action: she turns 7 Camera: pan Setting: a room 7 Style & Mood: calm 7",
+    "video_prompt_c": "Action: she turns 7 Camera: tilt Setting: a room 7 Style & Mood: calm 7",
+    "video_prompt_d": "Action: she turns 7 Camera: hold Setting: a room 7 Style & Mood: calm 7"
+   }
+  ],
+  [
+   "update_direction_analysis_progress",
+   [
+    "job-1",
+    13,
+    8
+   ],
+   {}
+  ],
+  [
+   "update_clip_direction_analysis",
+   [
+    "p1",
+    4,
+    0,
+    {
+     "archetypeCategory": "dialogue",
+     "avoid": [],
+     "beatTimestamps": false,
+     "beats": [],
+     "cameraMove": "",
+     "cameraTechnique": "",
+     "directionType": "emotional",
+     "directionTypeBorrowed": false,
+     "dynamicDescriptionA": "slow push in 8",
+     "dynamicDescriptionB": "pan",
+     "dynamicDescriptionC": "tilt",
+     "dynamicDescriptionD": "hold",
+     "jobId": "job-1",
+     "lightingNotes": "",
+     "narrativeAction": "she turns 8",
+     "negativeConstraints": "",
+     "sceneArchetype": "two_shot",
+     "shotsA": [],
+     "shotsB": [],
+     "shotsC": [],
+     "shotsD": [],
+     "staticDescription": "a room 8",
+     "styleMood": "calm 8",
+     "videoPromptVersion": "v7",
+     "videoPrompts": {
+      "A": "Action: she turns 8 Camera: slow push in 8 Setting: a room 8 Style & Mood: calm 8",
+      "B": "Action: she turns 8 Camera: pan Setting: a room 8 Style & Mood: calm 8",
+      "C": "Action: she turns 8 Camera: tilt Setting: a room 8 Style & Mood: calm 8",
+      "D": "Action: she turns 8 Camera: hold Setting: a room 8 Style & Mood: calm 8",
+      "format": "legacy"
+     }
+    }
+   ],
+   {
+    "part_index": null,
+    "video_prompt_a": "Action: she turns 8 Camera: slow push in 8 Setting: a room 8 Style & Mood: calm 8",
+    "video_prompt_b": "Action: she turns 8 Camera: pan Setting: a room 8 Style & Mood: calm 8",
+    "video_prompt_c": "Action: she turns 8 Camera: tilt Setting: a room 8 Style & Mood: calm 8",
+    "video_prompt_d": "Action: she turns 8 Camera: hold Setting: a room 8 Style & Mood: calm 8"
+   }
+  ],
+  [
+   "update_direction_analysis_progress",
+   [
+    "job-1",
+    13,
+    9
+   ],
+   {}
+  ],
+  [
+   "update_clip_direction_analysis",
+   [
+    "p1",
+    4,
+    1,
+    {
+     "archetypeCategory": "dialogue",
+     "avoid": [],
+     "beatTimestamps": false,
+     "beats": [],
+     "cameraMove": "",
+     "cameraTechnique": "",
+     "directionType": "emotional",
+     "directionTypeBorrowed": false,
+     "dynamicDescriptionA": "slow push in 9",
+     "dynamicDescriptionB": "pan",
+     "dynamicDescriptionC": "tilt",
+     "dynamicDescriptionD": "hold",
+     "jobId": "job-1",
+     "lightingNotes": "",
+     "narrativeAction": "she turns 9",
+     "negativeConstraints": "",
+     "sceneArchetype": "two_shot",
+     "shotsA": [],
+     "shotsB": [],
+     "shotsC": [],
+     "shotsD": [],
+     "staticDescription": "a room 9",
+     "styleMood": "calm 9",
+     "videoPromptVersion": "v7",
+     "videoPrompts": {
+      "A": "Action: she turns 9 Camera: slow push in 9 Setting: a room 9 Style & Mood: calm 9",
+      "B": "Action: she turns 9 Camera: pan Setting: a room 9 Style & Mood: calm 9",
+      "C": "Action: she turns 9 Camera: tilt Setting: a room 9 Style & Mood: calm 9",
+      "D": "Action: she turns 9 Camera: hold Setting: a room 9 Style & Mood: calm 9",
+      "format": "legacy"
+     }
+    }
+   ],
+   {
+    "part_index": null,
+    "video_prompt_a": "Action: she turns 9 Camera: slow push in 9 Setting: a room 9 Style & Mood: calm 9",
+    "video_prompt_b": "Action: she turns 9 Camera: pan Setting: a room 9 Style & Mood: calm 9",
+    "video_prompt_c": "Action: she turns 9 Camera: tilt Setting: a room 9 Style & Mood: calm 9",
+    "video_prompt_d": "Action: she turns 9 Camera: hold Setting: a room 9 Style & Mood: calm 9"
+   }
+  ],
+  [
+   "update_direction_analysis_progress",
+   [
+    "job-1",
+    13,
+    10
+   ],
+   {}
+  ],
+  [
+   "update_clip_direction_analysis",
+   [
+    "p1",
+    5,
+    0,
+    {
+     "archetypeCategory": "dialogue",
+     "avoid": [],
+     "beatTimestamps": false,
+     "beats": [],
+     "cameraMove": "",
+     "cameraTechnique": "",
+     "directionType": "emotional",
+     "directionTypeBorrowed": false,
+     "dynamicDescriptionA": "slow push in 10",
+     "dynamicDescriptionB": "pan",
+     "dynamicDescriptionC": "tilt",
+     "dynamicDescriptionD": "hold",
+     "jobId": "job-1",
+     "lightingNotes": "",
+     "narrativeAction": "she turns 10",
+     "negativeConstraints": "",
+     "sceneArchetype": "two_shot",
+     "shotsA": [],
+     "shotsB": [],
+     "shotsC": [],
+     "shotsD": [],
+     "staticDescription": "a room 10",
+     "styleMood": "calm 10",
+     "videoPromptVersion": "v7",
+     "videoPrompts": {
+      "A": "Action: she turns 10 Camera: slow push in 10 Setting: a room 10 Style & Mood: calm 10",
+      "B": "Action: she turns 10 Camera: pan Setting: a room 10 Style & Mood: calm 10",
+      "C": "Action: she turns 10 Camera: tilt Setting: a room 10 Style & Mood: calm 10",
+      "D": "Action: she turns 10 Camera: hold Setting: a room 10 Style & Mood: calm 10",
+      "format": "legacy"
+     }
+    }
+   ],
+   {
+    "part_index": null,
+    "video_prompt_a": "Action: she turns 10 Camera: slow push in 10 Setting: a room 10 Style & Mood: calm 10",
+    "video_prompt_b": "Action: she turns 10 Camera: pan Setting: a room 10 Style & Mood: calm 10",
+    "video_prompt_c": "Action: she turns 10 Camera: tilt Setting: a room 10 Style & Mood: calm 10",
+    "video_prompt_d": "Action: she turns 10 Camera: hold Setting: a room 10 Style & Mood: calm 10"
+   }
+  ],
+  [
+   "update_direction_analysis_progress",
+   [
+    "job-1",
+    13,
+    11
+   ],
+   {}
+  ],
+  [
+   "update_clip_direction_analysis",
+   [
+    "p1",
+    5,
+    1,
+    {
+     "archetypeCategory": "dialogue",
+     "avoid": [],
+     "beatTimestamps": false,
+     "beats": [],
+     "cameraMove": "",
+     "cameraTechnique": "",
+     "directionType": "emotional",
+     "directionTypeBorrowed": false,
+     "dynamicDescriptionA": "slow push in 11",
+     "dynamicDescriptionB": "pan",
+     "dynamicDescriptionC": "tilt",
+     "dynamicDescriptionD": "hold",
+     "jobId": "job-1",
+     "lightingNotes": "",
+     "narrativeAction": "she turns 11",
+     "negativeConstraints": "",
+     "sceneArchetype": "two_shot",
+     "shotsA": [],
+     "shotsB": [],
+     "shotsC": [],
+     "shotsD": [],
+     "staticDescription": "a room 11",
+     "styleMood": "calm 11",
+     "videoPromptVersion": "v7",
+     "videoPrompts": {
+      "A": "Action: she turns 11 Camera: slow push in 11 Setting: a room 11 Style & Mood: calm 11",
+      "B": "Action: she turns 11 Camera: pan Setting: a room 11 Style & Mood: calm 11",
+      "C": "Action: she turns 11 Camera: tilt Setting: a room 11 Style & Mood: calm 11",
+      "D": "Action: she turns 11 Camera: hold Setting: a room 11 Style & Mood: calm 11",
+      "format": "legacy"
+     }
+    }
+   ],
+   {
+    "part_index": null,
+    "video_prompt_a": "Action: she turns 11 Camera: slow push in 11 Setting: a room 11 Style & Mood: calm 11",
+    "video_prompt_b": "Action: she turns 11 Camera: pan Setting: a room 11 Style & Mood: calm 11",
+    "video_prompt_c": "Action: she turns 11 Camera: tilt Setting: a room 11 Style & Mood: calm 11",
+    "video_prompt_d": "Action: she turns 11 Camera: hold Setting: a room 11 Style & Mood: calm 11"
+   }
+  ],
+  [
+   "update_direction_analysis_progress",
+   [
+    "job-1",
+    13,
+    12
+   ],
+   {}
+  ],
+  [
+   "update_clip_direction_analysis",
+   [
+    "p1",
+    6,
+    0,
+    {
+     "archetypeCategory": "dialogue",
+     "avoid": [],
+     "beatTimestamps": false,
+     "beats": [],
+     "cameraMove": "",
+     "cameraTechnique": "",
+     "directionType": "emotional",
+     "directionTypeBorrowed": false,
+     "dynamicDescriptionA": "slow push in 12",
+     "dynamicDescriptionB": "pan",
+     "dynamicDescriptionC": "tilt",
+     "dynamicDescriptionD": "hold",
+     "jobId": "job-1",
+     "lightingNotes": "",
+     "narrativeAction": "she turns 12",
+     "negativeConstraints": "",
+     "sceneArchetype": "two_shot",
+     "shotsA": [],
+     "shotsB": [],
+     "shotsC": [],
+     "shotsD": [],
+     "staticDescription": "a room 12",
+     "styleMood": "calm 12",
+     "videoPromptVersion": "v7",
+     "videoPrompts": {
+      "A": "Action: she turns 12 Camera: slow push in 12 Setting: a room 12 Style & Mood: calm 12",
+      "B": "Action: she turns 12 Camera: pan Setting: a room 12 Style & Mood: calm 12",
+      "C": "Action: she turns 12 Camera: tilt Setting: a room 12 Style & Mood: calm 12",
+      "D": "Action: she turns 12 Camera: hold Setting: a room 12 Style & Mood: calm 12",
+      "format": "legacy"
+     }
+    }
+   ],
+   {
+    "part_index": null,
+    "video_prompt_a": "Action: she turns 12 Camera: slow push in 12 Setting: a room 12 Style & Mood: calm 12",
+    "video_prompt_b": "Action: she turns 12 Camera: pan Setting: a room 12 Style & Mood: calm 12",
+    "video_prompt_c": "Action: she turns 12 Camera: tilt Setting: a room 12 Style & Mood: calm 12",
+    "video_prompt_d": "Action: she turns 12 Camera: hold Setting: a room 12 Style & Mood: calm 12"
+   }
+  ],
+  [
+   "update_direction_analysis_progress",
+   [
+    "job-1",
+    13,
+    13
+   ],
+   {}
+  ],
+  [
+   "update_job_status",
+   [
+    "job-1",
+    "completed"
+   ],
+   {
+    "qa_report": {
+     "items": [
+      {
+       "detail": "0 age-blind violation(s) found",
+       "item": "age_blind_linter",
+       "label": "Age-Blind labeling linter (0 banned age-descriptor occurrences)",
+       "metrics": {
+        "violation_count": 0,
+        "violations": []
+       },
+       "status": "pass"
+      },
+      {
+       "detail": "0 antislop violation(s) found",
+       "item": "antislop_linter",
+       "label": "Antislop banlist linter (0 banned adjective/filler occurrences)",
+       "metrics": {
+        "violation_count": 0,
+        "violations": []
+       },
+       "status": "pass"
+      },
+      {
+       "detail": "character_names not provided; check skipped",
+       "item": "character_name_leak",
+       "label": "No direct character names in direction fields",
+       "metrics": {
+        "reason": "no character_names provided"
+       },
+       "status": "not_applicable"
+      },
+      {
+       "detail": "52 shot-size violation(s) found",
+       "item": "shot_size_vocabulary",
+       "label": "Shot size vocabulary (ECU/CU/MS/LS/WS only)",
+       "metrics": {
+        "violation_count": 52,
+        "violations": [
+         {
+          "clip_index": 0,
+          "field": "dynamic_description_a",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 0,
+          "field": "dynamic_description_b",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 0,
+          "field": "dynamic_description_c",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 0,
+          "field": "dynamic_description_d",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 1,
+          "field": "dynamic_description_a",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 1,
+          "field": "dynamic_description_b",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 1,
+          "field": "dynamic_description_c",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 1,
+          "field": "dynamic_description_d",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 2,
+          "field": "dynamic_description_a",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 2,
+          "field": "dynamic_description_b",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 2,
+          "field": "dynamic_description_c",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 2,
+          "field": "dynamic_description_d",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 3,
+          "field": "dynamic_description_a",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 3,
+          "field": "dynamic_description_b",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 3,
+          "field": "dynamic_description_c",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 3,
+          "field": "dynamic_description_d",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 4,
+          "field": "dynamic_description_a",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 4,
+          "field": "dynamic_description_b",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 4,
+          "field": "dynamic_description_c",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 4,
+          "field": "dynamic_description_d",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 5,
+          "field": "dynamic_description_a",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 5,
+          "field": "dynamic_description_b",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 5,
+          "field": "dynamic_description_c",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 5,
+          "field": "dynamic_description_d",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 6,
+          "field": "dynamic_description_a",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 6,
+          "field": "dynamic_description_b",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 6,
+          "field": "dynamic_description_c",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 6,
+          "field": "dynamic_description_d",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 7,
+          "field": "dynamic_description_a",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 7,
+          "field": "dynamic_description_b",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 7,
+          "field": "dynamic_description_c",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 7,
+          "field": "dynamic_description_d",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 8,
+          "field": "dynamic_description_a",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 8,
+          "field": "dynamic_description_b",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 8,
+          "field": "dynamic_description_c",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 8,
+          "field": "dynamic_description_d",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 9,
+          "field": "dynamic_description_a",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 9,
+          "field": "dynamic_description_b",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 9,
+          "field": "dynamic_description_c",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 9,
+          "field": "dynamic_description_d",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 10,
+          "field": "dynamic_description_a",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 10,
+          "field": "dynamic_description_b",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 10,
+          "field": "dynamic_description_c",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 10,
+          "field": "dynamic_description_d",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 11,
+          "field": "dynamic_description_a",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 11,
+          "field": "dynamic_description_b",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 11,
+          "field": "dynamic_description_c",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 11,
+          "field": "dynamic_description_d",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 12,
+          "field": "dynamic_description_a",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 12,
+          "field": "dynamic_description_b",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 12,
+          "field": "dynamic_description_c",
+          "reason": "no_valid_shot_size_token"
+         },
+         {
+          "clip_index": 12,
+          "field": "dynamic_description_d",
+          "reason": "no_valid_shot_size_token"
+         }
+        ]
+       },
+       "status": "fail"
+      },
+      {
+       "detail": "0 all-micro clip violation(s) found",
+       "item": "all_micro_motion",
+       "label": "Not all shots within a clip are micro (>=1 moderate/large required)",
+       "metrics": {
+        "violation_count": 0,
+        "violations": []
+       },
+       "status": "pass"
+      },
+      {
+       "detail": "0 attention_action hard-rule violation(s) found",
+       "item": "action_variant_motion_hard_rule",
+       "label": "Action-type shots are always >= moderate motion (hard rule)",
+       "metrics": {
+        "violation_count": 0,
+        "violations": []
+       },
+       "status": "pass"
+      },
+      {
+       "detail": "0 audio/dialogue leak violation(s) found",
+       "item": "audio_dialogue_leak",
+       "label": "No dialogue/SFX/BGM content in direction fields",
+       "metrics": {
+        "violation_count": 0,
+        "violations": []
+       },
+       "status": "pass"
+      },
+      {
+       "detail": "0 unexplained archetype change(s) across 0 seeded clip(s)",
+       "item": "archetype_override_reason",
+       "label": "directionArchetype change vs Stage 05 requires seed_override_reason",
+       "metrics": {
+        "checked": 0,
+        "violation_count": 0,
+        "violations": []
+       },
+       "status": "not_applicable"
+      },
+      {
+       "detail": "0 avoid-rule violation(s) across 13 clip(s)",
+       "item": "direction_type_avoid_rules",
+       "label": "Direction-type avoid rules (no shake/flicker; no fast moves on an emotional peak, no sudden zoom in psychological)",
+       "metrics": {
+        "checked": 13,
+        "violation_count": 0,
+        "violations": []
+       },
+       "status": "pass"
+      },
+      {
+       "detail": "No beat-format clips.",
+       "item": "direction_type_camera_variety",
+       "label": "Camera variety per direction type (Direction Analysis camera)",
+       "metrics": {
+        "reason": "no beat-format clip carries a cameraTechnique"
+       },
+       "status": "not_applicable"
+      },
+      {
+       "detail": "0 out-of-range beat gap(s) across 0 clip(s)",
+       "item": "direction_type_pacing",
+       "label": "Beat gaps inside the direction type's pacing range",
+       "metrics": {
+        "checked": 0,
+        "violation_count": 0,
+        "violations": []
+       },
+       "status": "not_applicable"
+      },
+      {
+       "detail": "0 single-shot scene(s) across 0 judged scene(s)",
+       "item": "scene_shot_variety",
+       "label": "Shot size varies within a multi-clip scene",
+       "metrics": {
+        "checked": 0,
+        "uniform_count": 0,
+        "uniform_scenes": []
+       },
+       "status": "not_applicable"
+      },
+      {
+       "detail": "0 clip(s) disagree with their scene approach across 0 checked",
+       "item": "approach_shot_agreement",
+       "label": "Clip opening shot is named in the scene's cinematic approach",
+       "metrics": {
+        "checked": 0,
+        "disagreement_count": 0,
+        "disagreements": []
+       },
+       "status": "not_applicable"
+      }
+     ],
+     "job_id": "job-1",
+     "overall_pass": false
+    }
+   }
+  ]
+ ]
+}

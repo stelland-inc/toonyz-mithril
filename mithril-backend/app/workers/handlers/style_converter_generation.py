@@ -14,6 +14,13 @@ from app.models.job import JobDocument, JobStatus
 from app.services.firestore import get_job_queue_service
 from app.services.s3 import generate_panel_filename, upload_image
 from app.observability import bind_job_context
+from app.workers.completion_guard import (
+    JOB_STATUS,
+    OutputSavedWriteFailed,
+    fail_after_paid,
+    fetch_with_retry,
+    write_with_retry,
+)
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -128,7 +135,14 @@ async def _poll_task(api_key: str, task_id: str, job_id: str) -> str:
     import asyncio
     for _ in range(MAX_POLLS):
         await asyncio.sleep(POLL_INTERVAL_S)
-        await _check_cancellation(job_id)
+        try:
+            await _check_cancellation(job_id)
+        except CancellationRequested:
+            raise
+        except Exception:
+            # CD-101 fix pass (CDR-High-1): the task is paid and still running; a failed read is not a cancellation
+            # and not a provider failure (that would submit and pay again). Keep polling; the next read checks again.
+            logger.warning(f"[{job_id}] cancellation check failed while polling; polling on", exc_info=True)
         async with httpx.AsyncClient(timeout=15) as client:
             resp = await client.get(
                 f"{PIXAI_API_BASE}/task/{task_id}",
@@ -157,6 +171,26 @@ async def _fetch_result_image(api_key: str, media_id: str) -> bytes:
         if not resp.is_success:
             raise VideoJobError(ErrorCode.PROVIDER_ERROR, f"Failed to fetch result image ({resp.status_code})")
         return resp.content
+
+
+async def _write_completed(svc, job_id: str, saved: dict) -> None:
+    """CD-101: the COMPLETED write with the S-1 bounded retry; if it never lands, ``OutputSavedWriteFailed``."""
+    try:
+        await write_with_retry(
+            lambda: svc.update_job_status(
+                job_id,
+                JobStatus.COMPLETED,
+                progress=1.0,
+                image_url=saved["image_url"],
+                s3_file_name=saved["s3_file_name"],
+                completed_at=datetime.now(timezone.utc).isoformat(),
+            ),
+            job_id=job_id, what=JOB_STATUS,
+        )
+    except Exception as exc:
+        raise OutputSavedWriteFailed(
+            ErrorCode.OUTPUT_SAVED_JOB_WRITE_FAILED, job_id=job_id, output=saved, what=JOB_STATUS, cause=exc,
+        ) from exc
 
 
 async def process_style_converter_generation(
@@ -190,6 +224,11 @@ async def process_style_converter_generation(
         return {"job_id": job_id, "status": "failed"}
 
     while True:
+        # CD-101: ``paid`` once the provider took the task; ``calling`` while the poll runs (its failure is the
+        # provider's and is retried as before); ``saved``: the provider's finished result once the poll returned (the
+        # download is retried on its own), then the S3 address.
+        paid = calling = False
+        saved = None
         try:
             # ── PREPARING ──────────────────────────────────────────────────
             await _check_cancellation(job_id)
@@ -206,6 +245,7 @@ async def process_style_converter_generation(
                 job.aspect_ratio or "9:16",
                 job.pixai_image_weight if job.pixai_image_weight is not None else DEFAULT_IMAGE_WEIGHT,
             )
+            paid = True
 
             try:
                 from app.services.credits import get_credit_cost, get_credits_service
@@ -219,12 +259,17 @@ async def process_style_converter_generation(
                 logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
 
             await svc.update_job_status(job_id, JobStatus.GENERATING, progress=0.5)
+            calling = True
             media_id = await _poll_task(resolved_key, task_id, job_id)
+            calling = False
+            saved = {"media_id": media_id}  # the finished, paid result at the provider
 
             # ── UPLOADING ─────────────────────────────────────────────────
             await _check_cancellation(job_id)
             await svc.update_job_status(job_id, JobStatus.UPLOADING, progress=0.8)
-            result_bytes = await _fetch_result_image(resolved_key, media_id)
+            result_bytes = await fetch_with_retry(  # CDR-Medium-1: the paid result is downloaded, never re-made
+                lambda: _fetch_result_image(resolved_key, media_id), job_id=job_id, what="the finished image",
+            )
             s3_key = generate_panel_filename(job.project_id, job.panel_id or job_id, job_id)
             cloudfront_url = await upload_image(
                 image_bytes=result_bytes,
@@ -233,22 +278,27 @@ async def process_style_converter_generation(
             )
 
             # ── COMPLETED ─────────────────────────────────────────────────
-            await svc.update_job_status(
-                job_id,
-                JobStatus.COMPLETED,
-                progress=1.0,
-                image_url=cloudfront_url,
-                s3_file_name=s3_key,
-                completed_at=datetime.now(timezone.utc).isoformat(),
-            )
+            saved = {"image_url": cloudfront_url, "s3_file_name": s3_key}
+            await _write_completed(svc, job_id, saved)
             logger.info(f"[{worker_id}] Style converter job {job_id} completed: {cloudfront_url}")
             return {"job_id": job_id, "status": "completed", "image_url": cloudfront_url}
 
         except CancellationRequested:
-            await svc.update_job_status(job_id, JobStatus.CANCELLED, progress=0.0)
+            try:  # CD-101 fix pass (CDR-Medium-2): bounded retry; never raise out and leave the job running
+                await write_with_retry(
+                    lambda: svc.update_job_status(job_id, JobStatus.CANCELLED, progress=0.0),
+                    job_id=job_id, what="the job's cancelled status",
+                )
+            except Exception:
+                logger.error(f"[{worker_id}] the cancelled status of job {job_id} could not be written", exc_info=True)
             return {"job_id": job_id, "status": "cancelled"}
 
         except Exception as exc:
+            if paid and not calling:
+                # CD-101: the provider has taken the paid task; a failed store or S3 step after it is not retried
+                # (a retry submits again and pays again). The job fails with the image address once it was saved.
+                logger.error(f"[{worker_id}] Style converter job {job_id} failed after the paid submit: {exc}")
+                return await fail_after_paid(svc, job_id, exc, output=saved, progress=0.0)
             job_error = classify_exception(exc)
             retry_state.record_failure(job_error.code.value, str(job_error))
             can_retry = retry_state.can_retry()
@@ -256,7 +306,15 @@ async def process_style_converter_generation(
             if can_retry:
                 delay = retry_state.get_next_delay(job_error.code)
                 logger.warning(f"[{worker_id}] Retrying job {job_id} in {delay}s: {exc}")
-                await svc.update_job_status(job_id, JobStatus.GENERATING, progress=0.3)
+                try:  # CD-101 fix pass (CDR-Medium-2): bounded retry; after the paid submit, never raise out
+                    await write_with_retry(
+                        lambda: svc.update_job_status(job_id, JobStatus.GENERATING, progress=0.3),
+                        job_id=job_id, what="the job's retry status",
+                    )
+                except Exception as write_exc:
+                    if not paid:
+                        raise
+                    return await fail_after_paid(svc, job_id, write_exc, output=saved, progress=0.0)
                 import asyncio
                 await asyncio.sleep(delay)
                 continue

@@ -25,6 +25,10 @@ class ErrorCode(str, Enum):
     CONTENT_POLICY = "content_policy"   # Provider blocked the prompt or the generated
                                          # image on safety grounds — deterministic, retrying
                                          # the same prompt always fails the same way.
+    # S-1 (CD-88): the result was made and saved, but a Firestore write about it failed after every try
+    # (app/workers/completion_guard.py). Not retryable: a retry would run the provider again for a saved result.
+    OUTPUT_SAVED_JOB_WRITE_FAILED = "output_saved_job_write_failed"        # the job's COMPLETED write
+    OUTPUT_SAVED_RECORD_WRITE_FAILED = "output_saved_record_write_failed"  # the domain record's write after it
 
 
 # Error classification
@@ -43,6 +47,8 @@ NON_RETRYABLE_ERRORS = {
     ErrorCode.STYLE_DRIFT,
     ErrorCode.VALIDATION_ERROR,
     ErrorCode.CONTENT_POLICY,
+    ErrorCode.OUTPUT_SAVED_JOB_WRITE_FAILED,
+    ErrorCode.OUTPUT_SAVED_RECORD_WRITE_FAILED,
 }
 
 # Default retry configuration per error type

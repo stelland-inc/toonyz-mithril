@@ -7,7 +7,7 @@ sentry-sdk with the real ``_before_send`` and a transport that keeps every envel
 the real records router behind the RC3 gate on the internal-secret path, and search the raw bytes of every envelope:
 - approve, the Store answers ``busy``: 503 (the Starlette integration captures 5xx ``HTTPException``s);
 - approve, the Store refuses for a reason in code: 500;
-- answer, the glossary read fails: an unhandled error in ``project_run``.
+- answer, the glossary read fails: an unhandled error in ``server_run`` (``project_run`` before CD-103).
 """
 
 from __future__ import annotations

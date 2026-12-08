@@ -1,0 +1,4946 @@
+{
+ "bg/cancelled_after_paid": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "preparing"
+    ],
+    {
+     "progress": 0.1
+    }
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.2
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "generating"
+    ],
+    {
+     "progress": 0.3
+    }
+   ],
+   [
+    "provider",
+    [
+     "generate_image"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.7
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "cancelled"
+    ],
+    {}
+   ]
+  ],
+  "kiq": 0,
+  "result": {
+   "job_id": "job-1",
+   "status": "cancelled"
+  }
+ },
+ "bg/provider_fails": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "preparing"
+    ],
+    {
+     "progress": 0.1
+    }
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.2
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "generating"
+    ],
+    {
+     "progress": 0.3
+    }
+   ],
+   [
+    "provider",
+    [
+     "generate_image"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "error_code": "provider_error",
+     "error_message": "the provider is unavailable",
+     "error_retryable": true,
+     "retry_count": 1,
+     "status": "pending"
+    }
+   ],
+   [
+    "update_angle_status",
+    [],
+    {
+     "angle": "front",
+     "bg_id": "bg1",
+     "error": "the provider is unavailable (retrying 1/3)",
+     "project_id": "p1",
+     "status": "retrying"
+    }
+   ]
+  ],
+  "kiq": 1,
+  "result": {
+   "attempt": 1,
+   "job_id": "job-1",
+   "retry_after": "<delay>",
+   "status": "retry_scheduled"
+  }
+ },
+ "bg/success": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "preparing"
+    ],
+    {
+     "progress": 0.1
+    }
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.2
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "generating"
+    ],
+    {
+     "progress": 0.3
+    }
+   ],
+   [
+    "provider",
+    [
+     "generate_image"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.7
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "uploading"
+    ],
+    {
+     "progress": 0.8
+    }
+   ],
+   [
+    "upload_image",
+    [
+     "backgrounds/p1/bg1/front_<ms>.png"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "completed"
+    ],
+    {
+     "image_url": "https://cdn/backgrounds/p1/bg1/front_<ms>.png",
+     "progress": 1.0,
+     "qa_report": {
+      "items": [],
+      "overall_pass": true
+     },
+     "s3_file_name": "backgrounds/p1/bg1/front_<ms>.png"
+    }
+   ],
+   [
+    "update_angle_status",
+    [],
+    {
+     "angle": "front",
+     "bg_id": "bg1",
+     "imageRef": "https://cdn/backgrounds/p1/bg1/front_<ms>.png",
+     "jobId": "job-1",
+     "project_id": "p1",
+     "s3FileName": "backgrounds/p1/bg1/front_<ms>.png",
+     "status": "completed"
+    }
+   ]
+  ],
+  "kiq": 0,
+  "result": {
+   "image_url": "https://cdn/backgrounds/p1/bg1/front_<ms>.png",
+   "job_id": "job-1",
+   "s3_file_name": "backgrounds/p1/bg1/front_<ms>.png",
+   "status": "completed"
+  }
+ },
+ "bubble_detect/provider_fails": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "generating"
+    ],
+    {
+     "progress": 0.2
+    }
+   ],
+   [
+    "provider",
+    [
+     "detect_bubbles"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "error_code": "provider_error",
+     "error_message": "the provider is unavailable",
+     "error_retryable": true,
+     "retry_count": 1,
+     "status": "pending"
+    }
+   ]
+  ],
+  "kiq": 1,
+  "result": {
+   "attempt": 1,
+   "job_id": "job-1",
+   "retry_after": "<delay>",
+   "status": "retry_scheduled"
+  }
+ },
+ "bubble_detect/success": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "generating"
+    ],
+    {
+     "progress": 0.2
+    }
+   ],
+   [
+    "provider",
+    [
+     "detect_bubbles"
+    ],
+    {}
+   ],
+   [
+    "record_credit",
+    [],
+    {
+     "provider_id": "gemini_text"
+    }
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.55
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "uploading"
+    ],
+    {
+     "progress": 0.6
+    }
+   ],
+   [
+    "upload_image",
+    [
+     "projects/p1/webtoon/bubbles/page_4/bubble-1.png"
+    ],
+    {}
+   ],
+   [
+    "upload_image",
+    [
+     "projects/p1/webtoon/bubbles/page_4/bubble-2.png"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.9
+    }
+   ],
+   [
+    "update_webtoon_bubble_detect_job",
+    [],
+    {
+     "bubble_items": [
+      {
+       "bbox_on_page": {
+        "h": 140,
+        "w": 92,
+        "x": 34,
+        "y": 50
+       },
+       "bbox_on_panel": {
+        "h": 140,
+        "w": 92,
+        "x": 34,
+        "y": 50
+       },
+       "id": "bubble-1",
+       "image_ref": "https:///projects/p1/webtoon/bubbles/page_4/bubble-1.png",
+       "kind": "speech",
+       "owner_panel_index": 0,
+       "text": "hi"
+      },
+      {
+       "bbox_on_page": {
+        "h": 140,
+        "w": 92,
+        "x": 194,
+        "y": 290
+       },
+       "bbox_on_panel": {
+        "h": 140,
+        "w": 92,
+        "x": 194,
+        "y": 290
+       },
+       "id": "bubble-2",
+       "image_ref": "https:///projects/p1/webtoon/bubbles/page_4/bubble-2.png",
+       "kind": "thought",
+       "owner_panel_index": 0,
+       "text": "yo"
+      }
+     ],
+     "job_id": "job-1",
+     "page_index": 4,
+     "project_id": "p1",
+     "status": "completed"
+    }
+   ]
+  ],
+  "kiq": 0,
+  "result": {
+   "bubble_count": 2,
+   "job_id": "job-1",
+   "status": "completed"
+  }
+ },
+ "id_converter_batch/final_write_fails": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "download_text_object",
+    [
+     "mithril/proj/id-converter/source.txt"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job1",
+     "generating"
+    ],
+    {
+     "completed_chunks": 0,
+     "progress": 0.0,
+     "total_chunks": 2
+    }
+   ],
+   [
+    "update_step",
+    [],
+    {
+     "current_step": "processing",
+     "project_id": "proj"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "current_chunk_index": 0
+    }
+   ],
+   [
+    "provider",
+    [
+     "convert_chunk"
+    ],
+    {}
+   ],
+   [
+    "cancel_read",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "upload_text_object",
+    [
+     "mithril/proj/id-converter/job1/chunk-0000.txt"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "completed_chunks": 1,
+     "current_chunk_index": 0,
+     "progress": 0.5
+    }
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "current_chunk_index": 1
+    }
+   ],
+   [
+    "provider",
+    [
+     "convert_chunk"
+    ],
+    {}
+   ],
+   [
+    "upload_text_object",
+    [
+     "mithril/proj/id-converter/job1/chunk-0001.txt"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "completed_chunks": 2,
+     "current_chunk_index": 1,
+     "progress": 1.0
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "upload_text_object",
+    [
+     "mithril/proj/id-converter/job1/converted.txt"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "error_code": "provider_error",
+     "error_message": "upload_text_object:None: the store is unavailable",
+     "error_retryable": true,
+     "retry_count": 1,
+     "status": "pending"
+    }
+   ]
+  ],
+  "kiq": 1,
+  "result": {
+   "attempt": 1,
+   "completed_chunks": 0,
+   "job_id": "job1",
+   "retry_after": "<delay>",
+   "status": "retry_scheduled"
+  }
+ },
+ "id_converter_batch/provider_fails": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "download_text_object",
+    [
+     "mithril/proj/id-converter/source.txt"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job1",
+     "generating"
+    ],
+    {
+     "completed_chunks": 0,
+     "progress": 0.0,
+     "total_chunks": 2
+    }
+   ],
+   [
+    "update_step",
+    [],
+    {
+     "current_step": "processing",
+     "project_id": "proj"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "current_chunk_index": 0
+    }
+   ],
+   [
+    "provider",
+    [
+     "convert_chunk"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "error_code": "provider_error",
+     "error_message": "the provider is unavailable",
+     "error_retryable": true,
+     "retry_count": 1,
+     "status": "pending"
+    }
+   ]
+  ],
+  "kiq": 1,
+  "result": {
+   "attempt": 1,
+   "completed_chunks": 0,
+   "job_id": "job1",
+   "retry_after": "<delay>",
+   "status": "retry_scheduled"
+  }
+ },
+ "id_converter_batch/second_chunk_fails": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "download_text_object",
+    [
+     "mithril/proj/id-converter/source.txt"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job1",
+     "generating"
+    ],
+    {
+     "completed_chunks": 0,
+     "progress": 0.0,
+     "total_chunks": 2
+    }
+   ],
+   [
+    "update_step",
+    [],
+    {
+     "current_step": "processing",
+     "project_id": "proj"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "current_chunk_index": 0
+    }
+   ],
+   [
+    "provider",
+    [
+     "convert_chunk"
+    ],
+    {}
+   ],
+   [
+    "cancel_read",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "upload_text_object",
+    [
+     "mithril/proj/id-converter/job1/chunk-0000.txt"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "completed_chunks": 1,
+     "current_chunk_index": 0,
+     "progress": 0.5
+    }
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "current_chunk_index": 1
+    }
+   ],
+   [
+    "provider",
+    [
+     "convert_chunk"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "error_code": "provider_error",
+     "error_message": "the provider is unavailable",
+     "error_retryable": true,
+     "retry_count": 1,
+     "status": "pending"
+    }
+   ]
+  ],
+  "kiq": 1,
+  "result": {
+   "attempt": 1,
+   "completed_chunks": 0,
+   "job_id": "job1",
+   "retry_after": "<delay>",
+   "status": "retry_scheduled"
+  }
+ },
+ "id_converter_batch/success": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "download_text_object",
+    [
+     "mithril/proj/id-converter/source.txt"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job1",
+     "generating"
+    ],
+    {
+     "completed_chunks": 0,
+     "progress": 0.0,
+     "total_chunks": 2
+    }
+   ],
+   [
+    "update_step",
+    [],
+    {
+     "current_step": "processing",
+     "project_id": "proj"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "current_chunk_index": 0
+    }
+   ],
+   [
+    "provider",
+    [
+     "convert_chunk"
+    ],
+    {}
+   ],
+   [
+    "cancel_read",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "upload_text_object",
+    [
+     "mithril/proj/id-converter/job1/chunk-0000.txt"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "completed_chunks": 1,
+     "current_chunk_index": 0,
+     "progress": 0.5
+    }
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "current_chunk_index": 1
+    }
+   ],
+   [
+    "provider",
+    [
+     "convert_chunk"
+    ],
+    {}
+   ],
+   [
+    "upload_text_object",
+    [
+     "mithril/proj/id-converter/job1/chunk-0001.txt"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "completed_chunks": 2,
+     "current_chunk_index": 1,
+     "progress": 1.0
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "upload_text_object",
+    [
+     "mithril/proj/id-converter/job1/converted.txt"
+    ],
+    {}
+   ],
+   [
+    "set_converted_text",
+    [],
+    {
+     "batch_job_id": "job1",
+     "converted_chapters": null,
+     "converted_text_key": "mithril/proj/id-converter/job1/converted.txt",
+     "converted_text_url": "https://pics.s3.ap-northeast-2.amazonaws.com/mithril/proj/id-converter/job1/converted.txt",
+     "project_id": "proj"
+    }
+   ],
+   [
+    "update_job_status",
+    [
+     "job1",
+     "completed"
+    ],
+    {
+     "completed_chunks": 2,
+     "progress": 1.0
+    }
+   ],
+   [
+    "update_step",
+    [],
+    {
+     "current_step": "completed",
+     "project_id": "proj"
+    }
+   ]
+  ],
+  "kiq": 0,
+  "result": {
+   "job_id": "job1",
+   "status": "completed",
+   "total_chunks": 2
+  }
+ },
+ "id_converter_batch_inline/provider_fails": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "update_job_status",
+    [
+     "job1",
+     "generating"
+    ],
+    {
+     "completed_chunks": 0,
+     "progress": 0.0,
+     "total_chunks": 2
+    }
+   ],
+   [
+    "update_step",
+    [],
+    {
+     "current_step": "processing",
+     "project_id": "proj"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "chunks_data": [
+      {
+       "originalIndex": 0,
+       "originalText": "abc",
+       "status": "processing"
+      },
+      {
+       "originalIndex": 1,
+       "originalText": "def"
+      }
+     ],
+     "current_chunk_index": 0
+    }
+   ],
+   [
+    "provider",
+    [
+     "convert_chunk"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "error_code": "provider_error",
+     "error_message": "the provider is unavailable",
+     "error_retryable": true,
+     "retry_count": 1,
+     "status": "pending"
+    }
+   ]
+  ],
+  "kiq": 1,
+  "result": {
+   "attempt": 1,
+   "completed_chunks": 0,
+   "job_id": "job1",
+   "retry_after": "<delay>",
+   "status": "retry_scheduled"
+  }
+ },
+ "id_converter_batch_inline/second_chunk_fails": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "update_job_status",
+    [
+     "job1",
+     "generating"
+    ],
+    {
+     "completed_chunks": 0,
+     "progress": 0.0,
+     "total_chunks": 2
+    }
+   ],
+   [
+    "update_step",
+    [],
+    {
+     "current_step": "processing",
+     "project_id": "proj"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "chunks_data": [
+      {
+       "originalIndex": 0,
+       "originalText": "abc",
+       "status": "processing"
+      },
+      {
+       "originalIndex": 1,
+       "originalText": "def"
+      }
+     ],
+     "current_chunk_index": 0
+    }
+   ],
+   [
+    "provider",
+    [
+     "convert_chunk"
+    ],
+    {}
+   ],
+   [
+    "cancel_read",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "chunks_data": [
+      {
+       "originalIndex": 0,
+       "originalText": "abc",
+       "status": "completed",
+       "translatedText": "T[abc]"
+      },
+      {
+       "originalIndex": 1,
+       "originalText": "def"
+      }
+     ],
+     "completed_chunks": 1,
+     "current_chunk_index": 0,
+     "progress": 0.5
+    }
+   ],
+   [
+    "update_chunks",
+    [],
+    {
+     "batch_job_id": "job1",
+     "chunks": [
+      {
+       "originalIndex": 0,
+       "originalText": "abc",
+       "status": "completed",
+       "translatedText": "T[abc]"
+      },
+      {
+       "originalIndex": 1,
+       "originalText": "def"
+      }
+     ],
+     "project_id": "proj"
+    }
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "chunks_data": [
+      {
+       "originalIndex": 0,
+       "originalText": "abc",
+       "status": "completed",
+       "translatedText": "T[abc]"
+      },
+      {
+       "originalIndex": 1,
+       "originalText": "def",
+       "status": "processing"
+      }
+     ],
+     "current_chunk_index": 1
+    }
+   ],
+   [
+    "provider",
+    [
+     "convert_chunk"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "error_code": "provider_error",
+     "error_message": "the provider is unavailable",
+     "error_retryable": true,
+     "retry_count": 1,
+     "status": "pending"
+    }
+   ]
+  ],
+  "kiq": 1,
+  "result": {
+   "attempt": 1,
+   "completed_chunks": 0,
+   "job_id": "job1",
+   "retry_after": "<delay>",
+   "status": "retry_scheduled"
+  }
+ },
+ "id_converter_batch_inline/success": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "update_job_status",
+    [
+     "job1",
+     "generating"
+    ],
+    {
+     "completed_chunks": 0,
+     "progress": 0.0,
+     "total_chunks": 2
+    }
+   ],
+   [
+    "update_step",
+    [],
+    {
+     "current_step": "processing",
+     "project_id": "proj"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "chunks_data": [
+      {
+       "originalIndex": 0,
+       "originalText": "abc",
+       "status": "processing"
+      },
+      {
+       "originalIndex": 1,
+       "originalText": "def"
+      }
+     ],
+     "current_chunk_index": 0
+    }
+   ],
+   [
+    "provider",
+    [
+     "convert_chunk"
+    ],
+    {}
+   ],
+   [
+    "cancel_read",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "chunks_data": [
+      {
+       "originalIndex": 0,
+       "originalText": "abc",
+       "status": "completed",
+       "translatedText": "T[abc]"
+      },
+      {
+       "originalIndex": 1,
+       "originalText": "def"
+      }
+     ],
+     "completed_chunks": 1,
+     "current_chunk_index": 0,
+     "progress": 0.5
+    }
+   ],
+   [
+    "update_chunks",
+    [],
+    {
+     "batch_job_id": "job1",
+     "chunks": [
+      {
+       "originalIndex": 0,
+       "originalText": "abc",
+       "status": "completed",
+       "translatedText": "T[abc]"
+      },
+      {
+       "originalIndex": 1,
+       "originalText": "def"
+      }
+     ],
+     "project_id": "proj"
+    }
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "chunks_data": [
+      {
+       "originalIndex": 0,
+       "originalText": "abc",
+       "status": "completed",
+       "translatedText": "T[abc]"
+      },
+      {
+       "originalIndex": 1,
+       "originalText": "def",
+       "status": "processing"
+      }
+     ],
+     "current_chunk_index": 1
+    }
+   ],
+   [
+    "provider",
+    [
+     "convert_chunk"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "chunks_data": [
+      {
+       "originalIndex": 0,
+       "originalText": "abc",
+       "status": "completed",
+       "translatedText": "T[abc]"
+      },
+      {
+       "originalIndex": 1,
+       "originalText": "def",
+       "status": "completed",
+       "translatedText": "T[def]"
+      }
+     ],
+     "completed_chunks": 2,
+     "current_chunk_index": 1,
+     "progress": 1.0
+    }
+   ],
+   [
+    "update_chunks",
+    [],
+    {
+     "batch_job_id": "job1",
+     "chunks": [
+      {
+       "originalIndex": 0,
+       "originalText": "abc",
+       "status": "completed",
+       "translatedText": "T[abc]"
+      },
+      {
+       "originalIndex": 1,
+       "originalText": "def",
+       "status": "completed",
+       "translatedText": "T[def]"
+      }
+     ],
+     "project_id": "proj"
+    }
+   ],
+   [
+    "update_job_status",
+    [
+     "job1",
+     "completed"
+    ],
+    {
+     "completed_chunks": 2,
+     "progress": 1.0
+    }
+   ],
+   [
+    "update_step",
+    [],
+    {
+     "current_step": "completed",
+     "project_id": "proj"
+    }
+   ]
+  ],
+  "kiq": 0,
+  "result": {
+   "job_id": "job1",
+   "status": "completed",
+   "total_chunks": 2
+  }
+ },
+ "id_converter_batch_span/provider_fails": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "download_text_object",
+    [
+     "mithril/proj/id-converter/source.txt"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "rc3_original": {
+      "digest": "924d391c158a46409fdff363063d718ea0bc00b14556f129984942af91233bbe",
+      "kind": "file"
+     }
+    }
+   ],
+   [
+    "update_job_status",
+    [
+     "job1",
+     "generating"
+    ],
+    {
+     "completed_chunks": 0,
+     "progress": 0.0,
+     "total_chunks": 2
+    }
+   ],
+   [
+    "update_step",
+    [],
+    {
+     "current_step": "processing",
+     "project_id": "proj"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "provider",
+    [
+     "span_tagger"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "error_code": "provider_error",
+     "error_message": "the provider is unavailable",
+     "error_retryable": true,
+     "retry_count": 1,
+     "status": "pending"
+    }
+   ]
+  ],
+  "kiq": 1,
+  "result": {
+   "attempt": 1,
+   "completed_chunks": 0,
+   "job_id": "job1",
+   "retry_after": "<delay>",
+   "status": "retry_scheduled"
+  }
+ },
+ "id_converter_batch_span/second_chunk_fails": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "download_text_object",
+    [
+     "mithril/proj/id-converter/source.txt"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "rc3_original": {
+      "digest": "924d391c158a46409fdff363063d718ea0bc00b14556f129984942af91233bbe",
+      "kind": "file"
+     }
+    }
+   ],
+   [
+    "update_job_status",
+    [
+     "job1",
+     "generating"
+    ],
+    {
+     "completed_chunks": 0,
+     "progress": 0.0,
+     "total_chunks": 2
+    }
+   ],
+   [
+    "update_step",
+    [],
+    {
+     "current_step": "processing",
+     "project_id": "proj"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "provider",
+    [
+     "span_tagger"
+    ],
+    {}
+   ],
+   [
+    "upload_json_object",
+    [
+     "mithril/proj/id-converter/job1/chunk-0000.tags.json"
+    ],
+    {}
+   ],
+   [
+    "upload_text_object",
+    [
+     "mithril/proj/id-converter/job1/chunk-0000.txt"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "completed_chunks": 1,
+     "current_chunk_index": 0,
+     "progress": 0.5
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "provider",
+    [
+     "span_tagger"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "error_code": "provider_error",
+     "error_message": "the provider is unavailable",
+     "error_retryable": true,
+     "retry_count": 1,
+     "status": "pending"
+    }
+   ]
+  ],
+  "kiq": 1,
+  "result": {
+   "attempt": 1,
+   "completed_chunks": 0,
+   "job_id": "job1",
+   "retry_after": "<delay>",
+   "status": "retry_scheduled"
+  }
+ },
+ "id_converter_batch_span/success": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "download_text_object",
+    [
+     "mithril/proj/id-converter/source.txt"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "rc3_original": {
+      "digest": "924d391c158a46409fdff363063d718ea0bc00b14556f129984942af91233bbe",
+      "kind": "file"
+     }
+    }
+   ],
+   [
+    "update_job_status",
+    [
+     "job1",
+     "generating"
+    ],
+    {
+     "completed_chunks": 0,
+     "progress": 0.0,
+     "total_chunks": 2
+    }
+   ],
+   [
+    "update_step",
+    [],
+    {
+     "current_step": "processing",
+     "project_id": "proj"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "provider",
+    [
+     "span_tagger"
+    ],
+    {}
+   ],
+   [
+    "upload_json_object",
+    [
+     "mithril/proj/id-converter/job1/chunk-0000.tags.json"
+    ],
+    {}
+   ],
+   [
+    "upload_text_object",
+    [
+     "mithril/proj/id-converter/job1/chunk-0000.txt"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "completed_chunks": 1,
+     "current_chunk_index": 0,
+     "progress": 0.5
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "provider",
+    [
+     "span_tagger"
+    ],
+    {}
+   ],
+   [
+    "upload_json_object",
+    [
+     "mithril/proj/id-converter/job1/chunk-0001.tags.json"
+    ],
+    {}
+   ],
+   [
+    "upload_text_object",
+    [
+     "mithril/proj/id-converter/job1/chunk-0001.txt"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "completed_chunks": 2,
+     "current_chunk_index": 1,
+     "progress": 1.0
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "upload_text_object",
+    [
+     "mithril/proj/id-converter/job1/converted.txt"
+    ],
+    {}
+   ],
+   [
+    "upload_json_object",
+    [
+     "mithril/proj/id-converter/job1/tag-report.json"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "tag_report": {
+      "accepted": 0,
+      "chunks": 2,
+      "chunksFallback": [
+       0,
+       1
+      ],
+      "chunksTagged": 0,
+      "mode": "span",
+      "rejected": 0,
+      "rejectedByReason": {},
+      "unresolved": 0
+     }
+    }
+   ],
+   [
+    "set_converted_text",
+    [],
+    {
+     "batch_job_id": "job1",
+     "converted_chapters": null,
+     "converted_text_key": "mithril/proj/id-converter/job1/converted.txt",
+     "converted_text_url": "https://pics.s3.ap-northeast-2.amazonaws.com/mithril/proj/id-converter/job1/converted.txt",
+     "project_id": "proj",
+     "tag_report": {
+      "accepted": 0,
+      "chunks": 2,
+      "chunksFallback": [
+       0,
+       1
+      ],
+      "chunksTagged": 0,
+      "mode": "span",
+      "rejected": 0,
+      "rejectedByReason": {},
+      "unresolved": 0
+     }
+    }
+   ],
+   [
+    "update_job_status",
+    [
+     "job1",
+     "completed"
+    ],
+    {
+     "completed_chunks": 2,
+     "progress": 1.0
+    }
+   ],
+   [
+    "update_step",
+    [],
+    {
+     "current_step": "completed",
+     "project_id": "proj"
+    }
+   ]
+  ],
+  "kiq": 0,
+  "result": {
+   "job_id": "job1",
+   "status": "completed",
+   "total_chunks": 2
+  }
+ },
+ "id_converter_glossary/provider_fails": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "update_job_status",
+    [
+     "job1",
+     "generating"
+    ],
+    {
+     "progress": 0.2
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "provider",
+    [
+     "analyze_glossary"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "error_code": "provider_error",
+     "error_message": "the provider is unavailable",
+     "error_retryable": true,
+     "retry_count": 1,
+     "status": "pending"
+    }
+   ]
+  ],
+  "kiq": 1,
+  "result": {
+   "attempt": 1,
+   "job_id": "job1",
+   "retry_after": "<delay>",
+   "status": "retry_scheduled"
+  }
+ },
+ "id_converter_glossary/success": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "update_job_status",
+    [
+     "job1",
+     "generating"
+    ],
+    {
+     "progress": 0.2
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "provider",
+    [
+     "analyze_glossary"
+    ],
+    {}
+   ],
+   [
+    "update_glossary",
+    [],
+    {
+     "current_step": "analysis",
+     "glossary": [
+      {
+       "name": "유라",
+       "role": "main",
+       "type": "CHARACTER",
+       "variants": [
+        {
+         "description": "d",
+         "id": "C_YURA"
+        }
+       ]
+      },
+      {
+       "name": "카페",
+       "role": "extra",
+       "type": "LOCATION",
+       "variants": [
+        {
+         "description": "d",
+         "id": "L_CAFE"
+        }
+       ]
+      }
+     ],
+     "glossary_job_id": "job1",
+     "project_id": "p1",
+     "series_id": null
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job1",
+     "completed"
+    ],
+    {
+     "character_registry_report": null,
+     "glossary_result": [
+      {
+       "name": "유라",
+       "role": "main",
+       "type": "CHARACTER",
+       "variants": [
+        {
+         "description": "d",
+         "id": "C_YURA"
+        }
+       ]
+      },
+      {
+       "name": "카페",
+       "role": "extra",
+       "type": "LOCATION",
+       "variants": [
+        {
+         "description": "d",
+         "id": "L_CAFE"
+        }
+       ]
+      }
+     ],
+     "place_registry_report": null,
+     "progress": 1.0,
+     "qa_report": {
+      "items": [],
+      "overall_pass": true
+     }
+    }
+   ]
+  ],
+  "kiq": 0,
+  "result": {
+   "entities_count": 2,
+   "job_id": "job1",
+   "status": "completed"
+  }
+ },
+ "image/provider_fails": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "generating"
+    ],
+    {
+     "progress": 0.3
+    }
+   ],
+   [
+    "provider",
+    [
+     "generate_image"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "error_code": "provider_error",
+     "error_message": "the provider is unavailable",
+     "error_retryable": true,
+     "retry_count": 1,
+     "status": "pending"
+    }
+   ],
+   [
+    "update_frame_status",
+    [],
+    {
+     "error": "the provider is unavailable (retrying 1/3)",
+     "frame_id": "f1",
+     "project_id": "p1",
+     "status": "failed"
+    }
+   ]
+  ],
+  "kiq": 1,
+  "result": {
+   "attempt": 1,
+   "job_id": "job-1",
+   "retry_after": "<delay>",
+   "status": "retry_scheduled"
+  }
+ },
+ "image/success": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "generating"
+    ],
+    {
+     "progress": 0.3
+    }
+   ],
+   [
+    "provider",
+    [
+     "generate_image"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.7
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "uploading"
+    ],
+    {
+     "progress": 0.8
+    }
+   ],
+   [
+    "upload_image",
+    [
+     "images/p1/f1_<ms>.png"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "completed"
+    ],
+    {
+     "image_url": "https://cdn/images/p1/f1_<ms>.png",
+     "progress": 1.0,
+     "qa_report": {
+      "items": [
+       {
+        "detail": "64x36 (ratio=1.778) vs expected 16:9 (ratio=1.778, deviation=0.0%)",
+        "item": "image_size_aspect_ratio",
+        "label": "Output image dimensions match requested aspect ratio",
+        "metrics": {
+         "actual_ratio": 1.7778,
+         "deviation_pct": 0.0,
+         "expected_aspect_ratio": "16:9",
+         "expected_ratio": 1.7778,
+         "height": 36,
+         "width": 64
+        },
+        "status": "pass"
+       }
+      ],
+      "job_id": "job-1",
+      "overall_pass": true,
+      "repaired": [
+       {
+        "expected_aspect_ratio": "16:9",
+        "field": "dimensions",
+        "method": "center_crop",
+        "new": [
+         64,
+         36
+        ],
+        "old": [
+         64,
+         48
+        ]
+       }
+      ]
+     },
+     "s3_file_name": "images/p1/f1_<ms>.png"
+    }
+   ],
+   [
+    "update_frame_status",
+    [],
+    {
+     "error": "",
+     "frame_id": "f1",
+     "imageRef": "https://cdn/images/p1/f1_<ms>.png",
+     "jobId": "job-1",
+     "project_id": "p1",
+     "s3FileName": "images/p1/f1_<ms>.png",
+     "status": "completed"
+    }
+   ]
+  ],
+  "kiq": 0,
+  "result": {
+   "image_url": "https://cdn/images/p1/f1_<ms>.png",
+   "job_id": "job-1",
+   "s3_file_name": "images/p1/f1_<ms>.png",
+   "status": "completed"
+  }
+ },
+ "panel/provider_fails": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "generating"
+    ],
+    {
+     "progress": 0.3
+    }
+   ],
+   [
+    "provider",
+    [
+     "generate"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "error_code": "provider_error",
+     "error_message": "the provider is unavailable",
+     "error_retryable": true,
+     "retry_count": 1,
+     "status": "pending"
+    }
+   ]
+  ],
+  "kiq": 1,
+  "result": {
+   "attempt": 1,
+   "job_id": "job-1",
+   "retry_after": "<delay>",
+   "status": "retry_scheduled"
+  }
+ },
+ "panel/success": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "generating"
+    ],
+    {
+     "progress": 0.3
+    }
+   ],
+   [
+    "provider",
+    [
+     "generate"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "uploading"
+    ],
+    {
+     "progress": 0.8
+    }
+   ],
+   [
+    "upload_image",
+    [
+     "mithril/p1/i2v/edited-panels/job-1_<ms>.png"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "completed"
+    ],
+    {
+     "image_url": "https://cdn/mithril/p1/i2v/edited-panels/job-1_<ms>.png",
+     "progress": 1.0,
+     "s3_file_name": "mithril/p1/i2v/edited-panels/job-1_<ms>.png"
+    }
+   ]
+  ],
+  "kiq": 0,
+  "result": {
+   "image_url": "https://cdn/mithril/p1/i2v/edited-panels/job-1_<ms>.png",
+   "job_id": "job-1",
+   "s3_file_name": "mithril/p1/i2v/edited-panels/job-1_<ms>.png",
+   "status": "completed"
+  }
+ },
+ "panel_colorizer/provider_fails": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "generating"
+    ],
+    {
+     "progress": 0.3
+    }
+   ],
+   [
+    "provider",
+    [
+     "generate"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "error_code": "provider_error",
+     "error_message": "the provider is unavailable",
+     "error_retryable": true,
+     "retry_count": 1,
+     "status": "pending"
+    }
+   ]
+  ],
+  "kiq": 1,
+  "result": {
+   "attempt": 1,
+   "job_id": "job-1",
+   "retry_after": "<delay>",
+   "status": "retry_scheduled"
+  }
+ },
+ "panel_colorizer/success": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "generating"
+    ],
+    {
+     "progress": 0.3
+    }
+   ],
+   [
+    "provider",
+    [
+     "generate"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.7
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "uploading"
+    ],
+    {
+     "progress": 0.8
+    }
+   ],
+   [
+    "upload_image",
+    [
+     "mithril/p1/i2v/colorized-panels/job-1_<ms>.png"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "completed"
+    ],
+    {
+     "image_url": "https://cdn/mithril/p1/i2v/colorized-panels/job-1_<ms>.png",
+     "progress": 1.0,
+     "s3_file_name": "mithril/p1/i2v/colorized-panels/job-1_<ms>.png"
+    }
+   ]
+  ],
+  "kiq": 0,
+  "result": {
+   "image_url": "https://cdn/mithril/p1/i2v/colorized-panels/job-1_<ms>.png",
+   "job_id": "job-1",
+   "s3_file_name": "mithril/p1/i2v/colorized-panels/job-1_<ms>.png",
+   "status": "completed"
+  }
+ },
+ "panel_splitter/provider_fails": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "generating"
+    ],
+    {
+     "progress": 0.2
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "provider",
+    [
+     "detect_panels"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "error_code": "provider_error",
+     "error_message": "the provider is unavailable",
+     "error_retryable": true,
+     "retry_count": 1,
+     "status": "pending"
+    }
+   ]
+  ],
+  "kiq": 1,
+  "result": {
+   "attempt": 1,
+   "job_id": "job-1",
+   "retry_after": "<delay>",
+   "status": "retry_scheduled"
+  }
+ },
+ "panel_splitter/success": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "generating"
+    ],
+    {
+     "progress": 0.2
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "provider",
+    [
+     "detect_panels"
+    ],
+    {}
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "uploading"
+    ],
+    {
+     "progress": 0.4
+    }
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "image_url": "https://cdn/page.png"
+    }
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "uploading"
+    ],
+    {
+     "progress": 0.5
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "upload_image",
+    [
+     "mithril/p1/i2v/panels/1_0_job-1.webp"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "uploading"
+    ],
+    {
+     "progress": 0.7
+    }
+   ],
+   [
+    "upload_image",
+    [
+     "mithril/p1/i2v/panels/1_1_job-1.webp"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "uploading"
+    ],
+    {
+     "progress": 0.9
+    }
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "completed"
+    ],
+    {
+     "detected_panels": [
+      {
+       "box_2d": [
+        0,
+        0,
+        500,
+        500
+       ],
+       "id": "panel-uuid",
+       "imageUrl": "https://cdn/mithril/p1/i2v/panels/1_0_job-1.webp",
+       "label": "P1"
+      },
+      {
+       "box_2d": [
+        500,
+        500,
+        1000,
+        1000
+       ],
+       "id": "panel-uuid",
+       "imageUrl": "https://cdn/mithril/p1/i2v/panels/1_1_job-1.webp",
+       "label": "P2"
+      }
+     ],
+     "progress": 1.0
+    }
+   ]
+  ],
+  "kiq": 0,
+  "result": {
+   "job_id": "job-1",
+   "panel_count": 2,
+   "status": "completed"
+  }
+ },
+ "prop/provider_fails": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "update_prop_design_sheet",
+    [],
+    {
+     "jobId": "job-1",
+     "project_id": "p1",
+     "prop_id": "prop-1",
+     "status": "generating"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "generating"
+    ],
+    {
+     "progress": 0.3
+    }
+   ],
+   [
+    "provider",
+    [
+     "generate"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "error_code": "provider_error",
+     "error_message": "the provider is unavailable",
+     "error_retryable": true,
+     "retry_count": 1,
+     "status": "pending"
+    }
+   ],
+   [
+    "update_prop_design_sheet",
+    [],
+    {
+     "error": "the provider is unavailable (retrying 1/3)",
+     "project_id": "p1",
+     "prop_id": "prop-1",
+     "status": "generating"
+    }
+   ]
+  ],
+  "kiq": 1,
+  "result": {
+   "attempt": 1,
+   "job_id": "job-1",
+   "retry_after": "<delay>",
+   "status": "retry_scheduled"
+  }
+ },
+ "prop/success": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "update_prop_design_sheet",
+    [],
+    {
+     "jobId": "job-1",
+     "project_id": "p1",
+     "prop_id": "prop-1",
+     "status": "generating"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "generating"
+    ],
+    {
+     "progress": 0.3
+    }
+   ],
+   [
+    "provider",
+    [
+     "generate"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.7
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "uploading"
+    ],
+    {
+     "progress": 0.8
+    }
+   ],
+   [
+    "upload_image",
+    [
+     "props/p1/prop-1/design_sheet_<ms>.png"
+    ],
+    {}
+   ],
+   [
+    "score",
+    [],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "completed"
+    ],
+    {
+     "image_url": "https://cdn/props/p1/prop-1/design_sheet_<ms>.png",
+     "progress": 1.0,
+     "s3_file_name": "props/p1/prop-1/design_sheet_<ms>.png",
+     "style_attempt": 0,
+     "style_drift": null,
+     "style_pass": true,
+     "style_reason": "ok",
+     "style_score": 0.87
+    }
+   ],
+   [
+    "update_prop_design_sheet",
+    [],
+    {
+     "designSheetImageRef": "https://cdn/props/p1/prop-1/design_sheet_<ms>.png",
+     "designSheetPrompt": "PROMPT",
+     "error": null,
+     "headlessSheetImageRef": null,
+     "jobId": "job-1",
+     "project_id": "p1",
+     "prop_id": "prop-1",
+     "s3FileName": "props/p1/prop-1/design_sheet_<ms>.png",
+     "status": "completed"
+    }
+   ]
+  ],
+  "kiq": 0,
+  "result": {
+   "image_url": "https://cdn/props/p1/prop-1/design_sheet_<ms>.png",
+   "job_id": "job-1",
+   "s3_file_name": "props/p1/prop-1/design_sheet_<ms>.png",
+   "status": "completed"
+  }
+ },
+ "reframe/provider_fails": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "preparing"
+    ],
+    {
+     "progress": 0.05
+    }
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.15
+    }
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "generating"
+    ],
+    {
+     "progress": 0.2
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "provider",
+    [
+     "gemini_cleanup"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "error_code": "provider_error",
+     "error_message": "the provider is unavailable",
+     "error_retryable": true,
+     "retry_count": 1,
+     "status": "pending"
+    }
+   ]
+  ],
+  "kiq": 1,
+  "result": {
+   "attempt": 1,
+   "job_id": "job-1",
+   "retry_after": "<delay>",
+   "status": "retry_scheduled"
+  }
+ },
+ "reframe/success": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "preparing"
+    ],
+    {
+     "progress": 0.05
+    }
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.15
+    }
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "generating"
+    ],
+    {
+     "progress": 0.2
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "provider",
+    [
+     "gemini_cleanup"
+    ],
+    {}
+   ],
+   [
+    "record_credit",
+    [],
+    {
+     "provider_id": "gemini_flash"
+    }
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.5
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.75
+    }
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "uploading"
+    ],
+    {
+     "progress": 0.8
+    }
+   ],
+   [
+    "upload_image",
+    [
+     "projects/p1/webtoon/reframe/page_2/panel_5_job-1.png"
+    ],
+    {}
+   ],
+   [
+    "update_webtoon_panel_job",
+    [],
+    {
+     "image_url": "https://cdn/projects/p1/webtoon/reframe/page_2/panel_5_job-1.png",
+     "job_id": "job-1",
+     "page_index": 2,
+     "panel_index": 5,
+     "placement": {
+      "offsetX": 0,
+      "offsetY": 10,
+      "origHeight": 48,
+      "origWidth": 64,
+      "scaledHeight": 600,
+      "scaledWidth": 800,
+      "targetHeight": 1066,
+      "targetWidth": 800
+     },
+     "project_id": "p1",
+     "reframed_image_ref": "projects/p1/webtoon/reframe/page_2/panel_5_job-1.png",
+     "status": "completed"
+    }
+   ]
+  ],
+  "kiq": 0,
+  "result": {
+   "image_url": "https://cdn/projects/p1/webtoon/reframe/page_2/panel_5_job-1.png",
+   "job_id": "job-1",
+   "reframed_image_ref": "projects/p1/webtoon/reframe/page_2/panel_5_job-1.png",
+   "status": "completed"
+  }
+ },
+ "storyboard_editor/provider_fails": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "generating"
+    ],
+    {
+     "progress": 0.3
+    }
+   ],
+   [
+    "provider",
+    [
+     "generate"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "error_code": "provider_error",
+     "error_message": "the provider is unavailable",
+     "error_retryable": true,
+     "retry_count": 1,
+     "status": "pending"
+    }
+   ]
+  ],
+  "kiq": 1,
+  "result": {
+   "attempt": 1,
+   "job_id": "job-1",
+   "retry_after": "<delay>",
+   "status": "retry_scheduled"
+  }
+ },
+ "storyboard_editor/success": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "generating"
+    ],
+    {
+     "progress": 0.3
+    }
+   ],
+   [
+    "provider",
+    [
+     "generate"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.7
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "uploading"
+    ],
+    {
+     "progress": 0.8
+    }
+   ],
+   [
+    "upload_image",
+    [
+     "mithril/p1/storyboard-editor/sNone_cNone_end_job-1.png"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "completed"
+    ],
+    {
+     "image_url": "https://cdn/mithril/p1/storyboard-editor/sNone_cNone_end_job-1.png",
+     "progress": 1.0,
+     "s3_file_name": "mithril/p1/storyboard-editor/sNone_cNone_end_job-1.png"
+    }
+   ]
+  ],
+  "kiq": 0,
+  "result": {
+   "image_url": "https://cdn/mithril/p1/storyboard-editor/sNone_cNone_end_job-1.png",
+   "job_id": "job-1",
+   "s3_file_name": "mithril/p1/storyboard-editor/sNone_cNone_end_job-1.png",
+   "status": "completed"
+  }
+ },
+ "video/poll_raises": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "provider",
+    [
+     "submit_job"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "submitted"
+    ],
+    {
+     "provider_job_id": "pj1",
+     "revoice_applied": false
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "polling"
+    ],
+    {}
+   ],
+   [
+    "check_status",
+    [
+     "pj1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.1
+    }
+   ],
+   [
+    "check_status",
+    [
+     "pj1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.175
+    }
+   ],
+   [
+    "check_status",
+    [
+     "pj1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "error_code": "provider_error",
+     "error_message": "check_status:None: the store is unavailable",
+     "error_retryable": true,
+     "retry_count": 1,
+     "status": "pending"
+    }
+   ],
+   [
+    "update_clip_status",
+    [],
+    {
+     "clip_index": 3,
+     "error": "check_status:None: the store is unavailable (retrying 1/3)",
+     "project_id": "p1",
+     "scene_index": 2,
+     "status": "failed"
+    }
+   ]
+  ],
+  "kiq": 1,
+  "result": {
+   "attempt": 1,
+   "job_id": "job-1",
+   "retry_after": "<delay>",
+   "status": "retry_scheduled"
+  }
+ },
+ "video/poll_times_out": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "provider",
+    [
+     "submit_job"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "submitted"
+    ],
+    {
+     "provider_job_id": "pj1",
+     "revoice_applied": false
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "polling"
+    ],
+    {}
+   ],
+   [
+    "check_status",
+    [
+     "pj1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.1
+    }
+   ],
+   [
+    "check_status",
+    [
+     "pj1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.175
+    }
+   ],
+   [
+    "check_status",
+    [
+     "pj1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.25
+    }
+   ],
+   [
+    "check_status",
+    [
+     "pj1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.32499999999999996
+    }
+   ],
+   [
+    "check_status",
+    [
+     "pj1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.4
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "check_status",
+    [
+     "pj1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.475
+    }
+   ],
+   [
+    "check_status",
+    [
+     "pj1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.5499999999999999
+    }
+   ],
+   [
+    "check_status",
+    [
+     "pj1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.625
+    }
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "error_code": "timeout",
+     "error_message": "Polling timed out after 8 attempts",
+     "error_retryable": true,
+     "retry_count": 1,
+     "status": "pending"
+    }
+   ],
+   [
+    "update_clip_status",
+    [],
+    {
+     "clip_index": 3,
+     "error": "Polling timed out after 8 attempts (retrying 1/3)",
+     "project_id": "p1",
+     "scene_index": 2,
+     "status": "failed"
+    }
+   ]
+  ],
+  "kiq": 1,
+  "result": {
+   "attempt": 1,
+   "job_id": "job-1",
+   "retry_after": "<delay>",
+   "status": "retry_scheduled"
+  }
+ },
+ "video/provider_fails": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "provider",
+    [
+     "submit_job"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "error_code": "provider_error",
+     "error_message": "the provider is unavailable",
+     "error_retryable": true,
+     "retry_count": 1,
+     "status": "pending"
+    }
+   ],
+   [
+    "update_clip_status",
+    [],
+    {
+     "clip_index": 3,
+     "error": "the provider is unavailable (retrying 1/3)",
+     "project_id": "p1",
+     "scene_index": 2,
+     "status": "failed"
+    }
+   ]
+  ],
+  "kiq": 1,
+  "result": {
+   "attempt": 1,
+   "job_id": "job-1",
+   "retry_after": "<delay>",
+   "status": "retry_scheduled"
+  }
+ },
+ "video/render_failed": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "provider",
+    [
+     "submit_job"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "submitted"
+    ],
+    {
+     "provider_job_id": "pj1",
+     "revoice_applied": false
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "polling"
+    ],
+    {}
+   ],
+   [
+    "check_status",
+    [
+     "pj1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.1
+    }
+   ],
+   [
+    "check_status",
+    [
+     "pj1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.175
+    }
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "error_code": "provider_error",
+     "error_message": "the render failed",
+     "error_retryable": true,
+     "retry_count": 1,
+     "status": "pending"
+    }
+   ],
+   [
+    "update_clip_status",
+    [],
+    {
+     "clip_index": 3,
+     "error": "the render failed (retrying 1/3)",
+     "project_id": "p1",
+     "scene_index": 2,
+     "status": "failed"
+    }
+   ]
+  ],
+  "kiq": 1,
+  "result": {
+   "attempt": 1,
+   "job_id": "job-1",
+   "retry_after": "<delay>",
+   "status": "retry_scheduled"
+  }
+ },
+ "video/success": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "provider",
+    [
+     "submit_job"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "submitted"
+    ],
+    {
+     "provider_job_id": "pj1",
+     "revoice_applied": false
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "polling"
+    ],
+    {}
+   ],
+   [
+    "check_status",
+    [
+     "pj1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.1
+    }
+   ],
+   [
+    "check_status",
+    [
+     "pj1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.175
+    }
+   ],
+   [
+    "check_status",
+    [
+     "pj1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.25
+    }
+   ],
+   [
+    "check_status",
+    [
+     "pj1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.32499999999999996
+    }
+   ],
+   [
+    "check_status",
+    [
+     "pj1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.4
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "check_status",
+    [
+     "pj1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.475
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "uploading"
+    ],
+    {
+     "progress": 0.8
+    }
+   ],
+   [
+    "download_video",
+    [
+     "pj1"
+    ],
+    {}
+   ],
+   [
+    "upload_video",
+    [
+     "veo_<ms>_pj1.mp4"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "completed"
+    ],
+    {
+     "progress": 1.0,
+     "s3_file_name": "veo_<ms>_pj1.mp4",
+     "video_url": "https://cdn/veo_<ms>_pj1.mp4"
+    }
+   ],
+   [
+    "update_clip_status",
+    [],
+    {
+     "clip_index": 3,
+     "error": "",
+     "jobId": "job-1",
+     "project_id": "p1",
+     "providerId": "veo",
+     "s3FileName": "veo_<ms>_pj1.mp4",
+     "scene_index": 2,
+     "status": "completed",
+     "videoRef": "https://cdn/veo_<ms>_pj1.mp4"
+    }
+   ]
+  ],
+  "kiq": 0,
+  "result": {
+   "job_id": "job-1",
+   "s3_file_name": "veo_<ms>_pj1.mp4",
+   "status": "completed",
+   "video_url": "https://cdn/veo_<ms>_pj1.mp4"
+  }
+ },
+ "video_inpaint/poll_raises": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "provider",
+    [
+     "submit_inpaint_job"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "submitted"
+    ],
+    {
+     "provider_job_id": "operations/op1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "polling"
+    ],
+    {}
+   ],
+   [
+    "poll_inpaint_job",
+    [
+     "operations/op1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.1
+    }
+   ],
+   [
+    "poll_inpaint_job",
+    [
+     "operations/op1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "error_code": "provider_error",
+     "error_message": "poll_inpaint_job:None: the store is unavailable",
+     "error_retryable": true,
+     "retry_count": 1,
+     "status": "pending"
+    }
+   ]
+  ],
+  "kiq": 1,
+  "result": {
+   "job_id": "job-1",
+   "retry_after": "<delay>",
+   "status": "retry_scheduled"
+  }
+ },
+ "video_inpaint/provider_fails": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "provider",
+    [
+     "submit_inpaint_job"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "error_code": "provider_error",
+     "error_message": "the provider is unavailable",
+     "error_retryable": true,
+     "retry_count": 1,
+     "status": "pending"
+    }
+   ]
+  ],
+  "kiq": 1,
+  "result": {
+   "job_id": "job-1",
+   "retry_after": "<delay>",
+   "status": "retry_scheduled"
+  }
+ },
+ "video_inpaint/render_failed": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "provider",
+    [
+     "submit_inpaint_job"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "submitted"
+    ],
+    {
+     "provider_job_id": "operations/op1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "polling"
+    ],
+    {}
+   ],
+   [
+    "poll_inpaint_job",
+    [
+     "operations/op1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.1
+    }
+   ],
+   [
+    "poll_inpaint_job",
+    [
+     "operations/op1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.175
+    }
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "error_code": "provider_error",
+     "error_message": "bad",
+     "error_retryable": true,
+     "retry_count": 1,
+     "status": "pending"
+    }
+   ]
+  ],
+  "kiq": 1,
+  "result": {
+   "job_id": "job-1",
+   "retry_after": "<delay>",
+   "status": "retry_scheduled"
+  }
+ },
+ "video_inpaint/success": {
+  "calls": [
+   [
+    "get_job",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "worker_id": "worker-1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "provider",
+    [
+     "submit_inpaint_job"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "submitted"
+    ],
+    {
+     "provider_job_id": "operations/op1"
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "polling"
+    ],
+    {}
+   ],
+   [
+    "poll_inpaint_job",
+    [
+     "operations/op1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.1
+    }
+   ],
+   [
+    "poll_inpaint_job",
+    [
+     "operations/op1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.175
+    }
+   ],
+   [
+    "poll_inpaint_job",
+    [
+     "operations/op1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.25
+    }
+   ],
+   [
+    "poll_inpaint_job",
+    [
+     "operations/op1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.32499999999999996
+    }
+   ],
+   [
+    "poll_inpaint_job",
+    [
+     "operations/op1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.4
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "poll_inpaint_job",
+    [
+     "operations/op1"
+    ],
+    {}
+   ],
+   [
+    "update_job",
+    [
+     "job-1"
+    ],
+    {
+     "progress": 0.475
+    }
+   ],
+   [
+    "cancel_read",
+    [
+     "job-1"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "uploading"
+    ],
+    {
+     "progress": 0.8
+    }
+   ],
+   [
+    "download_video_from_gcs",
+    [
+     "gs://out/v.mp4"
+    ],
+    {}
+   ],
+   [
+    "upload_video",
+    [
+     "vertex_inpaint_<ms>_job-1.mp4"
+    ],
+    {}
+   ],
+   [
+    "update_job_status",
+    [
+     "job-1",
+     "completed"
+    ],
+    {
+     "progress": 1.0,
+     "s3_file_name": "vertex_inpaint_<ms>_job-1.mp4",
+     "video_url": "https://cdn/vertex_inpaint_<ms>_job-1.mp4"
+    }
+   ]
+  ],
+  "kiq": 0,
+  "result": {
+   "job_id": "job-1",
+   "s3_file_name": "vertex_inpaint_<ms>_job-1.mp4",
+   "status": "completed",
+   "video_url": "https://cdn/vertex_inpaint_<ms>_job-1.mp4"
+  }
+ }
+}

@@ -153,6 +153,10 @@ class ErrorCode(str, Enum):
     STYLE_DRIFT = "style_drift"
     VALIDATION_ERROR = "validation_error"
     CONTENT_POLICY = "content_policy"
+    # S-1 (CD-88): a saved result whose job or record write failed after every try (``app/workers/completion_guard``);
+    # the first is stored as ``error_code`` on a failed job, the second as ``post_completion_error_code`` on a completed one.
+    OUTPUT_SAVED_JOB_WRITE_FAILED = "output_saved_job_write_failed"
+    OUTPUT_SAVED_RECORD_WRITE_FAILED = "output_saved_record_write_failed"
 
 
 class CharacterRefFormat(str, Enum):
