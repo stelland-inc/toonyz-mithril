@@ -1485,8 +1485,7 @@ def test_n6_a_scene_without_zones_lists_no_loose_prop_without_a_place(registered
 
 
 @pytest.mark.parametrize("description,items,linked", [
-    pytest.param("a key ring", ["I_NARIN_KEY", "I_NARIN_RING"], None, id="key ring",  # probe8: two items' key words
-                 marks=pytest.mark.xfail(strict=True, reason="N-4 follow-up not built yet")),
+    pytest.param("a key ring", ["I_NARIN_KEY", "I_NARIN_RING"], None, id="key ring"),  # probe8: two items' key words
     pytest.param("a silver ring", ["I_NARIN_KEY", "I_NARIN_RING"], "ITEM:I_NARIN_RING", id="adjective"),
     pytest.param("a ring", ["I_NARIN_RING"], "ITEM:I_NARIN_RING", id="alone"),
     pytest.param("a key ring", ["I_NARIN_RING"], "ITEM:I_NARIN_RING", id="no key item"),

@@ -253,16 +253,19 @@ def _id_words(entity: Any) -> list[str]:
     return words[1:] if len(words) > 1 and len(words[0]) == 1 else words
 
 
-def _carries(description: Any, key: str) -> bool:
+def _carries(description: Any, key: str, others: set[str] | frozenset[str] = frozenset()) -> bool:
     """F-7, fix pass R-3: ``key`` is a whole word of the description, or its plural, or one of its known compounds
     (``COMPOUNDS``) or theirs; never part of a longer word ("microphone", "whiskey", "newsletter"). N-4: and it names
     the thing itself: what follows it is nothing, a punctuation mark or a word of ``_AFTER_A_NOUN``, never another noun
-    ("a phone case", "a phone charger cable": no link; in doubt, no link)."""
+    ("a phone case", "a phone charger cable": no link; in doubt, no link). Nor is it the second half of a compound
+    whose first word is another item's key word (``others``: "a key ring" is neither the key nor the ring)."""
     forms = {f for word in (key, *COMPOUNDS.get(key, ())) for f in (word, f"{word}s", f"{word}es")}
     tokens = _TOKENS.findall(str(description or "").lower())
     for n, token in enumerate(tokens):
         after = tokens[n + 1] if n + 1 < len(tokens) else None
-        if token in forms and (after is None or not after[0].isalnum() or after in _AFTER_A_NOUN):
+        before = tokens[n - 1] if n else None
+        if token in forms and (after is None or not after[0].isalnum() or after in _AFTER_A_NOUN) \
+                and before not in others:
             return True
     return False
 
@@ -295,13 +298,14 @@ def item_links(spec: dict[str, Any] | None, asset_sources: dict[str, Any] | None
             owner = max((f for f in families if len(f) < len(words) and tuple(words[:len(f)]) == f), key=len,
                         default=())
             items[asset_id] = (entity, owner, words[len(owner):])
+    keys = {k for _entity, _owner, key in items.values() for k in key}
     links: dict[str, str] = {}
     for prop in spec.get("props") or []:
         prop_id, holder = prop.get("entityId"), prop.get("heldBy")
         if not holder:
             continue
         found = [asset_id for asset_id, (entity, owner, key) in items.items()
-                 if prop_id == entity or (key and all(_carries(prop.get("description"), k) for k in key)
+                 if prop_id == entity or (key and all(_carries(prop.get("description"), k, keys - {k}) for k in key)
                                           and (not owner or tuple(_family(holder)) == owner))]
         if len(found) == 1:
             links[prop_id] = found[0]
