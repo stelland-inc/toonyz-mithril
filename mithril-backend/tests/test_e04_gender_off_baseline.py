@@ -46,6 +46,10 @@ WRITE = os.environ.get("E04_GENDER_BASELINE_WRITE")
 BASE = "d7ff5c6e6+pd-prompts-a20735f0f"  # re-recorded at the 2026-12-05 sandbox sync: only the PD's 2026-12-04 prompt text and versions moved
 # PV12-F3 (2026-12-06): re-recorded on the slice base 44f79e546 with only the marks wording changed; HEAD writes the same.
 BASE = f"{BASE}+pv12-f3"
+# CD-104 (2026-12-08): re-recorded on 6f823e57d. Only the 03 reading call moved, in the 12 Direction cases of the two
+# reading arms: its system text (the watcher craft bullet) and meta.prompt_version v4.step3-v1 -> v5.step3-v1, checked
+# call by call against the base 21950b0d3. Nothing else changed.
+BASE = f"{BASE}+cd104"
 OUT: dict[str, dict[str, str]] = {}
 ON = ("rc3_step3_planning_enabled",)
 SCRIPT = {"scenes": [w.E4_S1, w.E4_S2]}
