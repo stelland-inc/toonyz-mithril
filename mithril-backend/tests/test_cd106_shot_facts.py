@@ -350,7 +350,7 @@ def test_eight_facts_variants_each_with_its_own_id_version_and_lock_entry():
         for base in group:
             variant = table[base.id]
             assert variant.id == f"{base.id}_facts"
-            assert variant.version == f"{base.version}.facts-v3"
+            assert variant.version == f"{base.version}.facts-v4"
             assert variant.render() == base.render() + "\n\n" + block
             assert variant.id in registered_ids
             assert lock[variant.id] == {"hash": variant.content_hash, "version": variant.version}
@@ -947,7 +947,7 @@ def test_each_facts_variant_has_its_own_id_and_version_and_the_base_text_first()
                                (rc3_shot_facts.VIDEO_FACTS_PROMPTS, ACTIVE_RC3_VIDEO_REQUEST_ROOM_PROMPT,
                                 rc3_shot_facts.RC3_VIDEO_FACTS_RULES)):
         variant = table[base.id]
-        assert (variant.id, variant.version, variant.model) == (f"{base.id}_facts", f"{base.version}.facts-v3",
+        assert (variant.id, variant.version, variant.model) == (f"{base.id}_facts", f"{base.version}.facts-v4",
                                                                 base.model)
         assert variant.render() == base.render() + "\n\n" + block
 
@@ -1127,7 +1127,7 @@ def test_r4_r5_the_blocks_scope_only_to_state_changes_and_put_shot_facts_first()
 
     assert "neighbour_states" in rc3_shot_facts.RC3_VIDEO_FACTS_RULES  # 05 is never sent neighbour_states
     for block in (rc3_shot_facts.RC3_STORYBOARD_FACTS_RULES, rc3_shot_facts.RC3_VIDEO_FACTS_RULES):
-        assert "status는 바꾸지 않는다" in block and "direction" in block and "room_sets" in block  # N-1
+        assert "issues에도 적지 않는다" in block and "direction" in block and "room_sets" in block  # N-1 undone (CD-107)
         assert "looks_like" in block and "새 문" in block
         assert "doors_at_end_of_shot이 없으면" in block
     video = rc3_shot_facts.RC3_VIDEO_FACTS_RULES
@@ -1370,12 +1370,13 @@ def test_the_keyframe_s_partner_read_needs_the_first_frame_rule(registered):
 
 
 
-def test_n1_a_facts_versus_direction_difference_is_noted_in_issues_without_changing_the_status():
+def test_n1_a_facts_versus_direction_difference_is_neither_a_review_nor_an_issue():
+    """CD-107 undid N-1: the full 05/06 schemas allow no issues on status=ready, so an issue note failed the reply."""
     from app.prompts import rc3_shot_facts
 
     for block in (rc3_shot_facts.RC3_STORYBOARD_FACTS_RULES, rc3_shot_facts.RC3_VIDEO_FACTS_RULES):
-        assert "이 차이는 issues에 짧게 적되 status는 바꾸지 않는다." in block
-        assert "status=review를 내지 않는다" not in block
+        assert "이 차이만으로 status=review를 내지 않고, issues에도 적지 않는다." in block.replace("\n", "")
+        assert "issues에 짧게 적되" not in block
 
 
 def test_n2_the_door_block_forbids_only_a_door_the_room_set_does_not_list():

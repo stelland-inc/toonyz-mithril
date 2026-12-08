@@ -35,7 +35,10 @@ from app.prompts.rc3_templates import (
 # the loose props. The eight variants were not yet in use.
 # facts-v3 (the N fixes, 2026-12-08): a facts difference is noted in issues with the status kept (N-1); only a door the
 # room set does not list is forbidden (N-2). Still not in use.
-FACTS_VERSION = "facts-v3"
+# facts-v4 (CD-107, 2026-12-09): N-1 undone. A facts difference is neither a review nor an issue: the full 05/06
+# schemas allow no issues on status=ready (the allOf block Gemini is never sent), so "note it in issues, keep the
+# status" made every such reply fail (demo 12-09, S02_SH02 / S03_SH05 / S03_SH07).
+FACTS_VERSION = "facts-v4"
 
 _WHAT = (
     "- 입력의 shot_facts는 샷(shot_id)마다 코드가 확정된 장면 상태에서 만든 사실을 영어로 준다. start_frame은 샷의 첫 "
@@ -62,7 +65,7 @@ RC3_STORYBOARD_FACTS_RULES = "\n".join((
     _DOOR,
     "- shot_facts는 코드가 검증한 장면 상태다. 누가 어느 구역과 문의 어느 쪽에 있는지, 문의 상태, 누가 무엇을 들고 "
     "있는지가 direction의 글(composition, entry_state, exit_state 등)이나 그 밖의 표현과 다르면 shot_facts를 따른다. 이 "
-    "차이는 issues에 짧게 적되 status는 바꾸지 않는다.",
+    "차이만으로 status=review를 내지 않고, issues에도 적지 않는다.",
     "- 위치와 문은 shot_facts와 맞아야 한다(positions and doors must match shot_facts). start_state와 "
     "visual_instruction에서 인물을 where와 다른 구역이나 문의 다른 쪽에 두지 않고, 문의 상태를 start_frame의 doors와 "
     "다르게 쓰지 않는다. in_frame과 not_in_frame의 인물을 바꾸지 않는다.",
@@ -78,8 +81,8 @@ RC3_VIDEO_FACTS_RULES = "\n".join((
     _WHAT,
     _DOOR,
     "- shot_facts는 코드가 검증한 장면 상태다. 누가 어느 구역과 문의 어느 쪽에 있는지, 문의 상태, 누가 무엇을 들고 "
-    "있는지가 direction의 글, neighbour_states나 그 밖의 표현과 다르면 shot_facts를 따른다. 이 차이는 issues에 짧게 적되 "
-    "status는 바꾸지 않는다.",
+    "있는지가 direction의 글, neighbour_states나 그 밖의 표현과 다르면 shot_facts를 따른다. 이 차이만으로 status=review를 "
+    "내지 않고, issues에도 적지 않는다.",
     "- provider_prompt의 인물 위치, 문 상태, 손에 든 물건은 shot_facts와 맞아야 한다(positions and doors must match "
     "shot_facts). 클립은 그 job의 첫 샷의 start_frame에서 시작한다. 인물이 구역이나 문의 쪽을 옮기는 일, 문의 상태가 "
     "바뀌는 일, 손에 든 물건이 바뀌는 일은 during_shot_after_start_frame에 있는 것만 그 순서대로 쓴다. 연기, 대사, 카메라 "
