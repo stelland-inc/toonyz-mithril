@@ -180,6 +180,10 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_lipsync.py::find_line": (ACTING, None, "in_frame"),
     W + "rc3_clip_generation.py::_speaker_on_screen": (ACTING, None, "in_frame: L-2, E2E 2026-11-18"),
     W + "rc3_lipsync.py::performance_tag": (ACTING, None, "performance"),
+    # CD-109 (Step 4 gate): STAGING's camera (size, angle) of the current graph's shot, against 05's prose; every state
+    # fact it compares (doors, who is where) comes from the shot_facts the handoff_facts reader built.
+    C + "rc3_step45_consistency.py::_staging_shot": (ACTING, None, "a staged shot's camera (framing)"),
+    C + "rc3_step45_consistency.py::after_storyboard": (ACTING, None, "the staged camera through _staging_shot"),
     # SC-2c: the presence check reads a staging reply's in_frame and performances; who is there comes from the engine
     # result stage_scenes passes it (its evaluated states), never from a walk of its own. The repair's scope (SC2C-R-H1)
     # compares the first and the repaired reply's in_frame, performances and reacts_to.

@@ -2329,9 +2329,40 @@ def audit_episode(script: dict[str, Any], direction_doc: dict[str, Any], rooms: 
 READER_KEYS = ("sceneId", "entry", "geo", "sceneRefs", "release", "answers", "previousCamera", "passthrough")
 
 
+def canonical_state(state: Any) -> Any:
+    """CD-108: a copy of a v2 state whose ``characters``, ``props`` and ``openings`` are ordered by ID (as text). A
+    stamped entry is stored as a Firestore map, and a map read back from Firestore has no guaranteed key order: it
+    changed between two processes reading the same document (the 12-09 demo's phone and tote bag swapped places in
+    05's shot_facts and in the keyframe's STAGING). Every text the readers build iterates these mappings, so the same
+    document must always give the same order, and the order is taken from the stamped entry alone: staging's own list
+    order would mean reading staging's raw entry, which no v2 reader may do (P4-F). A malformed state is returned
+    unchanged, for ``_checked_state`` to refuse."""
+    if not isinstance(state, dict) or not all(isinstance(state.get(k), dict) for k in ("characters", "props", "openings")):
+        return state
+    out = dict(state)
+    for key in ("characters", "props", "openings"):
+        out[key] = {k: state[key][k] for k in sorted(state[key], key=str)}
+    return out
+
+
+def canonical_map(value: Any) -> Any:
+    """CD-109 L2: a copy of ``value`` with every mapping, at any depth, ordered by key (as text); a list keeps its order
+    (a Firestore array does) with its items made canonical. The stamp's room geometry (``geo``: zones, spaces, openings,
+    labels, aliases, reach) and its ``answers`` are stored Firestore maps too, read back in no guaranteed order, and a
+    reader iterates them (``_outside_places``, the door maps of STAGING, the walk's opening lookup by name), so they get
+    one order from the stamp alone, as the entry does (``canonical_state``)."""
+    if isinstance(value, dict):
+        return {k: canonical_map(value[k]) for k in sorted(value, key=str)}
+    if isinstance(value, list):
+        return [canonical_map(v) for v in value]
+    return value
+
+
 def reader_context(graph: Any) -> dict[str, Any]:
     """The stamp's reader context, or ``StampedGraphError`` (fail closed): a stamp of another state model, or one with
-    no complete context, is never read through the graph's own entry (staging's claim)."""
+    no complete context, is never read through the graph's own entry (staging's claim). CD-108: the returned context
+    is a copy whose entry is in ``canonical_state`` (ID) order, never the stored map's (unordered) key order; CD-109
+    L2: its ``geo`` and ``answers`` are ``canonical_map`` copies (every mapping by key)."""
     if stamp_of(graph) is None:
         raise StampedGraphError(f"not an {STATE_MODEL} stamp: no v2 reader applies")
     reader = graph[STAMP_KEY].get("reader")
@@ -2340,7 +2371,8 @@ def reader_context(graph: Any) -> dict[str, Any]:
         raise StampedGraphError(f"the stamp has no complete reader context (missing {', '.join(missing)})")
     if reader["release"] not in SCENE_RELEASES:
         raise StampedGraphError(f"the stamp's release {reader['release']!r} is not one the engine knows")
-    return reader
+    return {**reader, "entry": canonical_state(reader["entry"]), "geo": canonical_map(reader["geo"]),
+            "answers": canonical_map(reader["answers"])}
 
 
 def _rewalk(graph: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any] | None, _Ctx | None, dict[str, Any]]:
@@ -2689,7 +2721,8 @@ def _verified_performance_inputs(graph: dict[str, Any], shot: dict[str, Any],
 
 
 def compile_performance_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str],
-                           first_frame: bool = False, face_hidden: set[str] | None = None) -> str | None:
+                           first_frame: bool = False, face_hidden: set[str] | None = None,
+                           start_frame: bool = False) -> str | None:
     """``rc3_scene_graph.compile_performance`` for a stamped graph (SA-P4 B2-4): v1's PERFORMANCE block over verified
     state. v1's rendering is kept exactly (order, ``describe`` / ``contrast`` / ``known_path``, ``_path_text``, the
     ``_ID_LIKE`` gaze rule, ``_name``, the name merge order). Verified state gives the entry's prop and character names
@@ -2700,7 +2733,13 @@ def compile_performance_v2(graph: dict[str, Any], shot_id: str, names: dict[str,
     with no performances, is ``None`` before the stamp is read or checked, even on a malformed or unwalked stamp
     (Q-B2-4a). Otherwise malformed state, ``in_frame`` or ``performances`` and an unwalked scene fail closed.
 
-    ``face_hidden`` (C-01, PC-12): as in v1, a face-hidden character's line is ``sg.hidden_face_sentence``."""
+    ``face_hidden`` (C-01, PC-12): as in v1, a face-hidden character's line is ``sg.hidden_face_sentence``.
+
+    ``start_frame`` (CD-109 G, ``rc3_step45_consistency_enabled``; with ``first_frame`` only): the keyframe is the
+    shot's start, so "looking at" follows the first frame's facing where it names something other than the
+    performance's gaze (S02_SH02 of the 2026-12-09 demo: facing the phone, "looking at" the front door), and the intent,
+    which may describe what happens later in the shot, is labelled as the whole shot's ("Over the shot: …; this frame
+    is its start."). False: as before."""
     from app.prompts.rc3_performance_lexicon import contrast, describe, known_path
 
     scene = sg._scene(graph)
@@ -2718,6 +2757,7 @@ def compile_performance_v2(graph: dict[str, Any], shot_id: str, names: dict[str,
         **{c: v["name"] for c, v in entry["characters"].items() if v.get("name")},
     }
     order = [i.get("entity_id") for i in shot.get("in_frame") or []]
+    start_state: dict[str, Any] | None = None
     if first_frame:
         start_state = walk_v2(graph)[0][(scene.get("shots") or []).index(shot)]
         at_start = start_state["characters"]
@@ -2754,16 +2794,36 @@ def compile_performance_v2(graph: dict[str, Any], shot_id: str, names: dict[str,
                 cues += f", shifting to {describe(end, p.get('intensity'))}"
         parts = [f"{sg._name(entity_id, names)}: {cues}"]
         gaze = p.get("gaze")
+        at_start = start_frame and first_frame and start_state is not None
+        if at_start:
+            gaze = _start_gaze(gaze, (start_state["characters"].get(entity_id) or {}).get("facing"), names,
+                               start_state)
         if gaze and (gaze in names or not sg._ID_LIKE.fullmatch(str(gaze))):
             parts.append(f"looking at {sg._name(gaze, names).rstrip('.')}")
         sentence = "; ".join(parts) + "."
-        if p.get("intent"):
+        if p.get("intent") and at_start:
+            sentence += f" Over the shot: {p['intent'].rstrip('.')}; this frame is its start."
+        elif p.get("intent"):
             sentence += f" Intent: {p['intent'].rstrip('.')}."
         not_cues = contrast(end or start)
         if not_cues:
             sentence += f" Not {not_cues}."
         lines.append(sentence)
     return "\n".join(lines)
+
+
+def _start_gaze(gaze: Any, facing: Any, names: dict[str, str], state: dict[str, Any]) -> Any:
+    """CD-109 G: what a character looks at in the shot's first frame: its facing there when that names something (an
+    ID PERFORMANCE can name, or words that are no ID) and differs from the performance's ``gaze``; else ``gaze``. A
+    door faced while the gaze is on someone present is the body's direction, not what the eyes are on (two people
+    face the door between them and look at each other): the gaze stays."""
+    if not isinstance(facing, str) or not facing.strip() or facing == gaze:
+        return gaze
+    if facing in (state.get("openings") or {}) and (state["characters"].get(gaze) or {}).get("present"):
+        return gaze
+    if facing in names or not sg._ID_LIKE.fullmatch(facing):
+        return facing
+    return gaze
 
 
 def _verified_shot_inputs(graph: dict[str, Any], shot: dict[str, Any], what: str) -> dict[str, Any]:
@@ -3622,7 +3682,8 @@ def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str
 
 
 def handoff_facts_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_frame: bool = True,
-                     shot_facts: bool = False, partners: bool = False) -> dict[str, Any]:
+                     shot_facts: bool = False, partners: bool = False, consistency: bool = False,
+                     performance: bool = False, face_hidden: set[str] | None = None) -> dict[str, Any]:
     """CD-105: what a keyframe and its clip carry for one shot of a stamped graph, from the shot's verified first frame
     (``walk_v2``); the registered v2 reader ``handoff_facts``, asked through ``rc3_handoff_carry.facts_for_shot``. Fails
     closed as every per-shot reader does. ``first_frame`` (as STAGING's): who is shown is the keyframe's cast (a
@@ -3650,7 +3711,14 @@ def handoff_facts_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_f
     (fix pass R-1: one scene under review never fails a whole 05 or 06 job); a malformed stamp still fails closed.
 
     ``partners`` (the keyframe's read, fix pass R-11): only ``partners`` beside CD-105's keys, without the shot's events
-    or its end; a failure there gives no partner, never a failed keyframe."""
+    or its end; a failure there gives no partner, never a failed keyframe.
+
+    ``consistency`` (CD-109, ``rc3_step45_consistency_enabled``; the keyframe's read): three more keys, from
+    ``_carry_consistency``: ``threshold`` (D: a split shot with no camera side across one open or ajar door), ``doors``
+    (E: each named door's position at the start and whether the shot opens or closes it) and ``outfits`` (A: the
+    outfit of each person whose first frame has it changed from the sheet). Without it, exactly the keys above.
+    ``performance`` (CD-109 G, with ``consistency``): ``performance`` too, the shot's first-frame PERFORMANCE block
+    (``compile_performance_v2`` with ``start_frame``; ``face_hidden`` as there), or None out of first-frame mode."""
     graph, index = _stamped_graph_for(direction_doc, shot_id, "handoff facts")
     if shot_facts:
         reader = reader_context(graph)
@@ -3703,6 +3771,20 @@ def handoff_facts_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_f
     out = {"roomless": roomless, "beyond": sorted(beyond), "shown": sorted(z for z in shown if isinstance(z, str)),
            "camera": camera, "set": outside_set, "farSide": far_side,
            "farShownOnly": bool(shown) and shown <= far_zones, "sides": sides}
+    if consistency:
+        # CD-109 (review): a state reader fails closed (no keyframe is drawn on facts it could not read), unlike the
+        # partner read below; the failure carries its own code into the frame's error (``StampedGraphError``: the
+        # worker's STATE_UNAVAILABLE, the chain stopped) instead of a bare "internal_error".
+        try:
+            out.update(_carry_consistency(state, shot, zones, openings, door_of, beyond, camera, outside_set, in_frame,
+                                          relevant))
+            if performance:
+                out["performance"] = (compile_performance_v2(graph, shot_id, {}, first_frame=True,
+                                                             face_hidden=face_hidden, start_frame=True)
+                                      if first_frame else None)
+        except Exception as exc:  # noqa: BLE001 - re-raised with its code
+            raise StampedGraphError(f"{CONSISTENCY_UNREADABLE}: shot {shot_id!r}: {type(exc).__name__}: {exc}"[:500]
+                                    ) from exc
     if shot_facts:
         out["shotFacts"], out["partners"] = _carry_shot_facts(graph, index, shot, state, reader, first_frame)
     elif partners:
@@ -3714,6 +3796,68 @@ def handoff_facts_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_f
             out["partners"] = []
             out["partnersError"] = f"{type(exc).__name__}: {exc}"[:300]  # N-5: the keyframe logs and records it
     return out
+
+
+_SCREEN_ORDER = {"left": 0, "center": 1, "right": 2}
+# CD-109: the consistency or first-frame PERFORMANCE part of ``handoff_facts_v2`` could not be read.
+CONSISTENCY_UNREADABLE = "HANDOFF_CONSISTENCY_UNREADABLE"
+
+
+def _carry_threshold(state: dict[str, Any], zones: dict[str, Any], openings: dict[str, Any], door_of: Any,
+                     beyond: dict[str, Any], in_frame: list[dict[str, Any]],
+                     relevant: list[tuple[str, str, str]]) -> dict[str, Any] | None:
+    """CD-109 D: ``{opening, door, position, line, sides}`` for a split shot (the frame's people in the two zones on
+    either side of one door staging describes, the door open or ajar at the start), or None. ``line`` is FRAMING's
+    camera sentence: "Camera: beside the open front door, looking along the threshold; on the left: {zone}; on the
+    right: {zone}." (the sides by where the frame puts each side's people; "on one side: {zone}; on the other: {zone}" when they
+    do not say). ``sides``: ``[{zone, screen, outside}]`` in that order, each zone in staging's words (never
+    an ID). Only for a shot with no camera side (``_carry_camera``): the caller asks."""
+    characters = state["characters"]
+    groups = list(dict.fromkeys(characters[i.get("entity_id")]["zone"] for i in in_frame))
+    if len(groups) != 2:
+        return None
+    opening_id = next((o for o, a, b in relevant if {a, b} == set(groups)), None)
+    position = state["openings"].get(opening_id) if opening_id else None
+    door = door_of(opening_id) if opening_id else None
+    if position not in _carry.OPEN_POSITIONS or not door:
+        return None
+    screens: dict[Any, set[str]] = {z: set() for z in groups}
+    for item in in_frame:
+        if item.get("screen") in _SCREEN_ORDER:
+            screens[characters[item.get("entity_id")]["zone"]].add(item["screen"])
+    placed = {z: next(iter(s)) if len(s) == 1 else None for z, s in screens.items()}
+    known = all(placed.values()) and len(set(placed.values())) == 2
+    ordered = sorted(groups, key=lambda z: _SCREEN_ORDER[placed[z]]) if known else list(groups)
+    short = _carry.short_door({opening_id: door}).get(opening_id)
+    bare = short.removeprefix("the ") if short else _carry_mid(door)
+    possessive = bare.split(" ", 1)[0].endswith("'s")
+    if position == "open":
+        words = f"{bare} (open)" if possessive else f"the open {bare}"
+    else:
+        words = f"{bare} (ajar)" if possessive else f"the {bare}, ajar"
+    near, far = (_carry_the(_carry.described(zones, z)) for z in ordered)
+    sides = (f"; on the {placed[ordered[0]]}: {near}; on the {placed[ordered[1]]}: {far}" if known
+             else f"; on one side: {near}; on the other: {far}")
+    return {"opening": opening_id, "door": door, "position": position,
+            "line": f"Camera: beside {words}, looking along the threshold{sides}.",
+            "sides": [{"zone": _carry.described(zones, z), "screen": placed[z] if known else None,
+                       "outside": z in beyond} for z in ordered]}
+
+
+def _carry_consistency(state: dict[str, Any], shot: dict[str, Any], zones: dict[str, Any], openings: dict[str, Any],
+                       door_of: Any, beyond: dict[str, Any], camera: dict[str, Any] | None,
+                       outside_set: dict[str, Any] | None, in_frame: list[dict[str, Any]],
+                       relevant: list[tuple[str, str, str]]) -> dict[str, Any]:
+    """CD-109: ``handoff_facts_v2``'s ``consistency`` keys (``threshold``, ``doors``, ``outfits``)."""
+    threshold = (_carry_threshold(state, zones, openings, door_of, beyond, in_frame, relevant)
+                 if camera is None and outside_set is None else None)
+    moved = {e.get("target") for e in shot.get("events") or [] if e.get("verb") in ("open", "close")}
+    doors = [{"door": door_of(oid), "position": position, "moves": oid in moved}
+             for oid, position in sorted(state["openings"].items(), key=lambda kv: str(kv[0])) if door_of(oid)]
+    characters = state["characters"]
+    outfits = {cid: (str(c.get("outfit") or "").strip().rstrip(".") or None) if c.get("outfitChanged") else None
+               for cid, c in sorted(characters.items(), key=lambda kv: str(kv[0])) if c.get("present")}
+    return {"threshold": threshold, "doors": doors, "outfits": outfits}
 
 
 # --- the episode boundary (SA-P4 P4-F.c-1; owner decisions QFC-1 to QFC-16) -------------------------------------------

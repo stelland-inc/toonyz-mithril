@@ -367,10 +367,40 @@ class Rc3StoryboardRefused(Exception):
     ``job_id``.
     """
 
-    def __init__(self, reason: str, message: str, job_id: str | None = None):
+    def __init__(self, reason: str, message: str, job_id: str | None = None,
+                 not_ready: list[dict[str, Any]] | None = None, review: list[dict[str, Any]] | None = None):
         self.reason = reason
         self.job_id = job_id
+        # CD-109 (3): with ``storyboard_not_approved`` and the Step 4/5 consistency gate on, the shots that block and
+        # why (``rc3_video.storyboard_not_ready``), and the shots with review reasons to look at, which do not block
+        # (``rc3_video.storyboard_review_summary``); None otherwise.
+        self.not_ready = not_ready
+        self.review = review
         super().__init__(message)
+
+
+def _storyboard_not_approved(
+    message: str,
+    storyboard: dict[str, Any],
+    frames: list[dict[str, Any]],
+    sources: dict[str, dict[str, Any]] | None,
+) -> Rc3StoryboardRefused:
+    """The ``storyboard_not_approved`` refusal. CD-109 (3), with the acceptance gate on
+    (``rc3_video._acceptance_gate``): the message also names each blocking shot and its codes, then the shots with
+    review reasons (not blocking); ``not_ready`` and ``review`` carry them with their reasons
+    (``rc3_video.storyboard_not_ready``, ``storyboard_review_summary``). Off: the message alone, as before."""
+    from app.core import rc3_video
+
+    on, qa_expected = rc3_video._acceptance_gate()
+    if not on:
+        return Rc3StoryboardRefused("storyboard_not_approved", message)
+    not_ready = rc3_video.storyboard_not_ready(storyboard, frames, sources)
+    review = rc3_video.storyboard_review_summary(storyboard, frames, qa_expected=qa_expected)
+    if not_ready:
+        message = f"{message}. Not ready: {rc3_video.not_ready_summary(not_ready)}"
+    if review:
+        message = f"{message}. To review (not blocking): {rc3_video.not_ready_summary(review)}"
+    return Rc3StoryboardRefused("storyboard_not_approved", message, not_ready=not_ready, review=review)
 
 
 class Rc3ScriptEditRefused(Exception):
@@ -3124,8 +3154,8 @@ class JobQueueService:
         frames = await runs.list_frames(*args, request.storyboard_id)
         sources = await live_asset_sources(runs, request.project_id, direction)
         if not rc3_video.storyboard_approved(storyboard, frames, sources):
-            raise Rc3StoryboardRefused(
-                "storyboard_not_approved", "Every frame must be approved before a video plan"
+            raise _storyboard_not_approved(
+                "Every frame must be approved before a video plan", storyboard, frames, sources
             )
 
         aspect = rc3_video.resolve_aspect(
@@ -3241,8 +3271,8 @@ class JobQueueService:
         if not rc3_video.plan_is_current(plan_doc, storyboard) or not rc3_video.storyboard_approved(
             storyboard, frames, sources
         ):
-            raise Rc3StoryboardRefused(
-                "storyboard_not_approved", "Every frame must be approved, and the plan current"
+            raise _storyboard_not_approved(
+                "Every frame must be approved, and the plan current", storyboard, frames, sources
             )
 
         jobs = plan_doc["plan"]["jobs"]

@@ -249,7 +249,14 @@ def test_where_both_models_agree_the_specs_are_equal(face, registered):
     for x in g["scene"]["shots"]:
         v2_spec = _spec(stamped, x["shot_id"], set(face or ()))
         assert {c["movement"] for c in v2_spec["visibleCast"]} == {"stationary"}
-        assert _unmoved(v2_spec) == _spec(g, x["shot_id"], set(face or ())), x["shot_id"]
+        v1_spec = _spec(g, x["shot_id"], set(face or ()))
+        # CD-108: the v2 reader reads the stamped entry in ID order (a stored map keeps no key order), v1 in staging's
+        # list order; the same props, the same facts about each.
+        assert _by_id(_unmoved(v2_spec)) == _by_id(v1_spec), x["shot_id"]
+
+
+def _by_id(spec: dict) -> dict:
+    return {**spec, "props": sorted(spec.get("props") or [], key=lambda p: str(p.get("entityId")))}
 
 
 def test_ref_twins_differ_only_where_the_approved_rules_say(registered):

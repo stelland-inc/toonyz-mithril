@@ -1282,6 +1282,16 @@ class Settings(BaseSettings):
     # the frame edge (STAGING, FRAMING, the check's head count). Off: byte-identical
     # (tests/test_cd106_shot_facts_off_baseline.py).
     rc3_handoff_carry_enabled: bool = False
+    # CD-109 (Step 4/5 consistency initiative, 2026-12-09; owner: "Step 5 must not start with contradictory Step 4
+    # data", "do not silently accept visually inconsistent outputs"). With rc3_handoff_carry_enabled and the scene graph
+    # also on: (1) a deterministic Step 4 gate in the storyboard job (Direction vs STAGING before 05 is paid for; 05's
+    # prose vs STAGING and shot_facts before any keyframe is queued); a contradiction is a checkError with the shot,
+    # the fields, their sources and versions, so no keyframe is queued; (2) keyframe request fixes: the edge partner's
+    # hair and outfit, the room's walls from the place record when there is no Bible room, a threshold SET and camera
+    # for a split shot with no foreground person, the interior picture demoted when the camera stands outside; (3) a
+    # keyframe acceptance gate: a frame with a hard visual-QA finding or a blocking reference warning cannot be
+    # approved, so Step 6 cannot start. Off: byte-identical (tests/test_cd109_off_baseline.py).
+    rc3_step45_consistency_enabled: bool = False
 
     # --- Stream F1 · CEO Feature 1, adaptation fidelity (master plan 2026-11-27 §2, §3). Append-only; every switch off
     # by default, and off leaves the stored data byte-identical (snapshot in tests/test_rc3_adaptation_rules.py). ------

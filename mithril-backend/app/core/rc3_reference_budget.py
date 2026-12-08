@@ -26,11 +26,16 @@ MANDATORY, OPTIONAL = "mandatory", "optional"
 REFERENCE_BUDGET_EXCEEDED = "REFERENCE_BUDGET_EXCEEDED"
 BUDGET, DUPLICATE = "budget", "duplicate"
 BACKGROUND, BACKGROUND_EXTRA = "background", "background_extra"
+# CD-109 C (``rc3_step45_consistency_enabled``): the place's interior picture in a shot whose camera stands outside its
+# door (a reference marked ``behindDoor``): optional, left out just before a second place's background.
+BACKGROUND_BEHIND_DOOR = "background_behind_door"
+BEHIND_DOOR_MARK = "behindDoor"
 CROP_FACE, CROP_BODY, SHEET, ITEM, EFFECT = "crop_face", "crop_body", "sheet", "item", "effect"
 SHEET_NOT_IN_FRAME = "sheet_not_in_frame"
 NEIGHBOUR_BEFORE, NEIGHBOUR_AFTER, PREVIOUS_SHOT = "neighbour_before", "neighbour_after", "previous_shot"
 # Left out first to last.
-DROP_ORDER = (NEIGHBOUR_AFTER, NEIGHBOUR_BEFORE, PREVIOUS_SHOT, SHEET_NOT_IN_FRAME, BACKGROUND_EXTRA, EFFECT, CROP_FACE)
+DROP_ORDER = (NEIGHBOUR_AFTER, NEIGHBOUR_BEFORE, PREVIOUS_SHOT, SHEET_NOT_IN_FRAME, BACKGROUND_BEHIND_DOOR,
+              BACKGROUND_EXTRA, EFFECT, CROP_FACE)
 CONTINUITY = (NEIGHBOUR_BEFORE, NEIGHBOUR_AFTER, PREVIOUS_SHOT)
 
 
@@ -44,7 +49,8 @@ def classify(references: list[dict[str, Any]], spec: dict[str, Any] | None,
     """Each sheet reference with ``kind`` and ``tier`` (the reference itself is kept under ``ref``). Without a shot
     spec, every character and item counts as in frame (nothing can be told apart, so nothing is called optional).
     ``linked`` (CD-106 F-7): the item asset IDs a held prop of the spec links to (``rc3_handoff_carry.item_links``),
-    counted as items in frame (by asset ID, so an ID with a colon is matched whole)."""
+    counted as items in frame (by asset ID, so an ID with a colon is matched whole). CD-109 C: a background marked
+    ``behindDoor`` is ``background_behind_door`` (optional) and does not count as the shot's background."""
     visible = None if spec is None else {c.get("entityId") for c in spec.get("visibleCast") or []}
     props = None if spec is None else {p.get("entityId") for p in spec.get("props") or []}
     linked = set(linked or ())
@@ -53,7 +59,9 @@ def classify(references: list[dict[str, Any]], spec: dict[str, Any] | None,
     for slot, ref in enumerate(references):
         asset_id = str(ref.get("assetId") or "")
         entity = _entity(asset_id)
-        if ref.get("role") == "background":
+        if ref.get("role") == "background" and ref.get(BEHIND_DOOR_MARK):
+            kind = BACKGROUND_BEHIND_DOOR
+        elif ref.get("role") == "background":
             kind = BACKGROUND_EXTRA if background_seen else BACKGROUND
             background_seen = True
         elif asset_id.startswith("FX:"):

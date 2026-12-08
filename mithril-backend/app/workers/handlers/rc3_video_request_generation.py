@@ -221,7 +221,11 @@ async def process_rc3_video_request(job_id: str) -> dict:
         frames = await runs.list_frames(project_id, run_id, direction_id, storyboard_id)
         sources = await live_asset_sources(runs, project_id, direction_doc)
         if not rc3_video.storyboard_approved(storyboard_doc, frames, sources):
-            return await fail("invalid_request", "The storyboard is no longer fully approved")
+            message = "The storyboard is no longer fully approved"
+            if rc3_video._acceptance_gate()[0]:  # CD-109 (3): say which shots block and why
+                summary = rc3_video.not_ready_summary(rc3_video.storyboard_not_ready(storyboard_doc, frames, sources))
+                message = f"{message}. Not ready: {summary}" if summary else message
+            return await fail("invalid_request", message)
 
         model_info = run.get("model") or {}
         provider_id = model_info.get("provider")

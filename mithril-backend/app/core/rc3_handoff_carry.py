@@ -283,18 +283,24 @@ def partner_words(depth: Any, through: Any = False) -> str:
 
 
 def facts_for_shot(direction_doc: dict[str, Any] | None, shot_id: str, first_frame: bool = True,
-                   shot_facts: bool = False, partners: bool = False) -> dict[str, Any] | None:
+                   shot_facts: bool = False, partners: bool = False, consistency: bool = False,
+                   performance: bool = False, face_hidden: set[str] | None = None) -> dict[str, Any] | None:
     """What the keyframe and the clip carry for ``shot_id``, from its stamped graph's v2 reader ``handoff_facts``
     (``rc3_state_v2.handoff_facts_v2``), or None: no current graph holds the shot, or its graph is unstamped (v1: no
     door positions, no room geometry). With the v2 readers not registered it fails closed (``StampedGraphError``), as
     the shot's STAGING would. ``shot_facts`` (CD-106): with the keys ``shotFacts`` and ``partners`` too; passed to the
     reader only when asked, so CD-105's calls read exactly what they read before. ``partners`` (fix pass R-11, the
-    keyframe's read): ``partners`` only."""
+    keyframe's read): ``partners`` only. ``consistency`` (CD-109, ``rc3_step45_consistency_enabled``): the keys
+    ``threshold``, ``doors`` and ``outfits`` too, and with ``performance`` (G) the first frame's PERFORMANCE block
+    (``face_hidden``: C-01's); passed only when asked."""
     graph = sg._current_graph_with(direction_doc, shot_id)
     if not sg._stamped(graph):
         return None
     return sg._v2("handoff_facts", direction_doc, shot_id, first_frame=first_frame,
-                  **({"shot_facts": True} if shot_facts else {}), **({"partners": True} if partners else {}))
+                  **({"shot_facts": True} if shot_facts else {}), **({"partners": True} if partners else {}),
+                  **({"consistency": True} if consistency else {}),
+                  **({"performance": True} if consistency and performance else {}),
+                  **({"face_hidden": set(face_hidden)} if consistency and performance and face_hidden else {}))
 
 
 def shot_facts(direction_doc: dict[str, Any] | None, shot_ids: list[Any], keyframe_fixes: bool = True,
@@ -501,10 +507,139 @@ def checklist(items: list[dict[str, Any]] | None, facts: dict[str, Any] | None) 
     out = [{k: v for k, v in item.items() if k != "id"} for item in items]
     if facts.get("partners"):
         out = _with_partners(out, facts["partners"])  # CD-106 F-4b
-    if facts.get("set"):
+    if facts.get("set") or facts.get("threshold"):  # CD-109 D: a threshold shot shows no interior either
         out = [i for i in out if not (i.get("kind") == "place"
                                       and str(i.get("question") or "").startswith(_INTERIOR_QUESTION))]
     sides = [vq._item(SIDE, vq.SOFT, f"Is {s['name']} {s['clause']}, not in {s['other']}?", "yes",
                       f"redraw with {s['name']} {s['clause']}, not in {s['other']}") for s in facts.get("sides") or []]
     at = next((n for n, i in enumerate(out) if i.get("kind") in ("place", "text")), len(out))
     return vq._numbered(out[:at] + sides + out[at:])
+
+
+# --- CD-109 (``rc3_step45_consistency_enabled``; with this module's switch and the scene graph on) ---------------------
+# The keyframe request fixes of the Step 4/5 consistency initiative (2026-12-09 demo, Step 5). Each is used only by the
+# keyframe worker with the switch on; off, nothing here is called.
+
+# A: an edge partner's LOOK line says only what the frame edge can show.
+EDGE_LOOK = "{name} (only at the frame edge, never the face; hair and outfit only)"
+# C: the label of the place's interior picture when the camera stands outside its door.
+BEHIND_DOOR = "the room behind the door: only what the open doorway shows"
+# D: the label of the place's picture at a threshold shot.
+THRESHOLD_PICTURE = "the place inside the door: only for the look of its door and entryway"
+DEMOTED, OMITTED = "demoted", "omitted"
+# E: a shot that stages a door open, ajar, opening or closing with no hinge or swing known.
+DOOR_SWING_UNKNOWN = "DOOR_SWING_UNKNOWN"
+
+
+def _hair_outfit_of_look(look: dict[str, Any]) -> tuple[str | None, str | None]:
+    parts = (look or {}).get("parts") or {}
+    hair = ", ".join(str(parts[f]) for f in ("hairColour", "hairStyle") if parts.get(f)) or None
+    return hair, (str(parts["outfit"]) if parts.get("outfit") else None)
+
+
+def edge_look_lines(partners: list[dict[str, Any]] | None, *, looks: dict[str, dict[str, Any]] | None = None,
+                    cards: dict[str, dict[str, Any]] | None = None, hairs: dict[str, str] | None = None,
+                    outfits: dict[str, Any] | None = None) -> list[str]:
+    """A (S01_SH02 of the demo: the partner's silver hair drawn black): one LOOK line per close-up partner at the frame
+    edge (``facts["partners"]``), limited to hair and outfit, never the face: "{name} (only at the frame edge, never the
+    face; hair and outfit only): hair …; wearing …." From the partner's approved look (``looks``, C-06), else its sheet
+    card (``cards``), else the hair phrases of its sheet's description (``hairs``: the caller's
+    ``rc3_scene_graph.identity_text(description, only=HAIR)``; no outfit there). An outfit
+    the first frame has changed (``outfits``, the facts' own) replaces the sheet's. A partner with nothing to say gets
+    no line. Pure."""
+    lines = []
+    for p in partners or []:
+        entity, name = p.get("entityId"), p.get("name")
+        if not entity or not name:
+            continue
+        hair: str | None = None
+        outfit: str | None = None
+        if (looks or {}).get(entity):
+            hair, outfit = _hair_outfit_of_look(looks[entity])
+        elif (cards or {}).get(entity):
+            card = cards[entity]
+            hair, outfit = card.get("hair") or None, card.get("costume") or None
+        else:
+            hair = (hairs or {}).get(entity) or None
+        changed = (outfits or {}).get(entity)
+        if changed:
+            outfit = changed
+        said = [x for x in ((f"hair {hair}" if hair else None), (f"wearing {outfit}" if outfit else None)) if x]
+        if said:
+            lines.append(f"{EDGE_LOOK.format(name=name)}: {'; '.join(said)}.")
+    return lines
+
+
+def with_edge_looks(look: str | None, lines: list[str]) -> str | None:
+    """A: the LOOK block with the edge partners' lines after the cast's (a block of its own when the cast had none)."""
+    if not lines:
+        return look
+    if look:
+        return "\n".join([look, *lines])
+    return "\n".join(["LOOK (keep exactly, as on each character's sheet):", *lines])
+
+
+def edge_hidden_names(partners: list[dict[str, Any]] | None, face_hidden: set[str] | frozenset[str],
+                      names: list[str]) -> list[str]:
+    """A: ``names`` (the source constraints' hidden faces in frame) with each edge partner whose face the source hides,
+    once each, in order."""
+    out = list(names)
+    for p in partners or []:
+        if p.get("entityId") in face_hidden and p.get("name") and p["name"] not in out:
+            out.append(p["name"])
+    return out
+
+
+def outside_picture(facts: dict[str, Any] | None) -> str | None:
+    """C: what becomes of the place's interior picture in a shot whose camera or zone is beyond the place
+    (``facts["set"]`` without ``doorway``: the camera does not stand inside): ``DEMOTED`` (optional, labelled as the
+    room behind the door) when the frame can see into the room (someone in frame stands in a zone not beyond it, or the
+    set's door is open or ajar at the start or moves in the shot), else ``OMITTED`` (only the far side is shown); None
+    for any other shot."""
+    outside = (facts or {}).get("set")
+    if not outside or outside.get("doorway"):
+        return None
+    shown, beyond = set(facts.get("shown") or []), set(facts.get("beyond") or [])
+    door = outside.get("door")
+    entries = [d for d in facts.get("doors") or [] if d.get("door") == door] if door else list(facts.get("doors") or [])
+    open_now = any(d.get("position") in OPEN_POSITIONS or d.get("moves") for d in entries)
+    return DEMOTED if (shown - beyond) or open_now else OMITTED
+
+
+_PRINTED_OBJECT = re.compile(r"([^;:,()\n]+?)\s*\(([^()]*)\)")
+
+
+def _swung_names(text: str | None) -> list[str]:
+    """The names of the objects ``text`` (an approved room's SET block, ``rc3_approved_room_text.object_text``) prints
+    with a hinge side or a swing, lower-cased, without "the "."""
+    from app.core.rc3_approved_room_text import HINGE_WORDS, OPENS_WORDS
+
+    words = (*HINGE_WORDS.values(), *OPENS_WORDS.values())
+    out = []
+    for name, inner in _PRINTED_OBJECT.findall(text or ""):
+        name = name.strip().lstrip("-").strip().lower().removeprefix("the ").strip()
+        if name and any(w in inner for w in words):
+            out.append(name)
+    return out
+
+
+def doors_swing_unknown(facts: dict[str, Any] | None, printed: str | None) -> list[str]:
+    """E (review L4: per door): the doors the shot stages open or ajar at its start, or opens or closes, whose own hinge
+    or swing ``printed`` (the approved room's SET block with swings; None: none printed) does not state, in the facts'
+    order. A printed door is this door when one name holds the other ("front door" and "pale wooden front door with a
+    steel lever handle"); another door's swing never counts."""
+    swung = _swung_names(printed)
+    out = []
+    for d in (facts or {}).get("doors") or []:
+        if not (d.get("position") in OPEN_POSITIONS or d.get("moves")):
+            continue
+        name = str(d.get("door") or "").strip().lower().removeprefix("the ").strip()
+        if not name or not any(n == name or n in name or name in n for n in swung):
+            out.append(str(d.get("door") or ""))
+    return out
+
+
+def door_swing_unknown(facts: dict[str, Any] | None, printed: str | None) -> bool:
+    """E: a door the shot stages open, ajar or moving has no hinge or swing of its own printed
+    (``doors_swing_unknown``)."""
+    return bool(doors_swing_unknown(facts, printed))

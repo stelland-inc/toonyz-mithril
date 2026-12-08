@@ -744,11 +744,11 @@ async def _generate_in(
     if plan_doc.get("status") != "ready" or not rc3_video.storyboard_approved(
         storyboard_doc, frames, sources
     ):
-        raise ClipStopped(
-            STORYBOARD_CHANGED,
-            "The storyboard is no longer fully approved, or the plan changed",
-            chain=False,
-        )
+        message = "The storyboard is no longer fully approved, or the plan changed"
+        if rc3_video._acceptance_gate()[0]:  # CD-109 (3): say which shots block and why
+            summary = rc3_video.not_ready_summary(rc3_video.storyboard_not_ready(storyboard_doc, frames, sources))
+            message = f"{message}. Not ready: {summary}" if summary else message
+        raise ClipStopped(STORYBOARD_CHANGED, message, chain=False)
     order, plan_job = next(
         ((i, j) for i, j in enumerate(plan_doc["plan"]["jobs"]) if j["shot_ids"][0] == shot_id),
         (0, None),

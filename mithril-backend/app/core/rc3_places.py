@@ -43,6 +43,19 @@ SET_RULE = (
     "elements, and add no door, window or large furniture the set does not have. Where the camera stands "
     "and what is in frame come from FRAMING."
 )
+# CD-109 C (``rc3_step45_consistency_enabled``): replaces SET_RULE for a shot whose camera or zone is beyond the place
+# (the outside SET): the picture of the room is not the set around the camera.
+OUTSIDE_SET_RULE = (
+    "The camera is outside this place: draw the space around the camera as the SET and STAGING give it. Any picture "
+    "of the room behind the door shows only what the open doorway reveals; never draw that room around the camera. "
+    "Where the camera stands and what is in frame come from FRAMING."
+)
+# CD-109 D: replaces SET_RULE for a split shot at an open door with no camera side (the threshold SET).
+THRESHOLD_SET_RULE = (
+    "The camera is at the doorway: draw only the door, its frame and the space on each side of it as the SET gives "
+    "them; any picture of the room is for the look of its door and entryway, not a view to copy. Where the camera "
+    "stands and what is in frame come from FRAMING."
+)
 # W-3 (2026-11-19): a clip has no FRAMING; its opening frame (the keyframe) places the camera, and the set holds still.
 CLIP_SET_RULE = (
     "The set stays as the opening frame shows it for the whole clip: keep each fixed element where it is, with the "
@@ -293,9 +306,83 @@ def beyond_set_block(record: dict[str, Any] | None, door: str | None, camera: bo
     return "\n".join([*lines, _ROOM_ONLY_THROUGH_DOORWAY])
 
 
+_ABSOLUTE_GROUPS = (
+    ("far", "On the far wall (the wall the background picture faces)"),
+    ("left", "On the left wall (as the background picture sees it)"),
+    ("right", "On the right wall (as the background picture sees it)"),
+)
+
+
+def walls_set_block(record: dict[str, Any] | None) -> str | None:
+    """CD-109 B: the SET block for a camera whose wall is not known, each fixed element under its wall as the place
+    record names it (the walls of the master picture's camera: ``far``, ``left``, ``right``, ``behind``), so every
+    shot of the room says the same layout. None without elements: the caller keeps the plain block."""
+    groups: dict[str, list[str]] = {"far": [], "left": [], "right": [], "behind": [], "unknown": []}
+    for e in (record or {}).get("elements") or []:
+        name = str(e.get("element") or "").strip()
+        if not name:
+            continue
+        look = f"{name} ({e['identity']})" if e.get("identity") else name
+        groups[e.get("wall") if e.get("wall") in groups else "unknown"].append(look)
+    if not any(groups.values()):
+        return None
+    lines = ["SET (this place's fixed elements and the wall each stands against; the walls never change, wherever the "
+             "camera is; keep how each looks):"]
+    lines += [f"- {label}: {'; '.join(groups[wall])}." for wall, label in _ABSOLUTE_GROUPS if groups[wall]]
+    if groups["behind"]:
+        lines.append(f"- On the wall opposite the far wall: {'; '.join(groups['behind'])}.")
+    if groups["unknown"]:
+        lines.append(f"- Elsewhere in the room: {'; '.join(groups['unknown'])}.")
+    lines.append("Draw each fixed element only on its own wall, as seen from where the camera stands.")
+    return "\n".join(lines)
+
+
+def words_room_set(record: dict[str, Any] | None,
+                   spec: dict[str, Any] | None) -> tuple[str | None, dict[str, Any] | None]:
+    """CD-109 B (S02_SH01 and S02_SH02 of the 2026-12-09 demo: one room, two layouts): with no Bible room (no solved
+    or doorway wall) and no outside SET, the wall the camera faces from the shot spec's words (``faced_wall``, the
+    wall the plate choice reads) places the set for this camera (``placed_set_block``; ``how`` source ``words``);
+    when no wall is found, the walls as the record names them (``walls_set_block``; source ``words:walls``). Either
+    way each fixed element keeps its wall in every shot. ``(None, None)`` without elements."""
+    from app.core.rc3_environments import WALL_TO_COMPASS
+
+    wall = faced_wall(spec, record)
+    compass = WALL_TO_COMPASS.get(wall) if wall else None
+    block = placed_set_block(record, compass) if compass else None
+    if block:
+        return block, {"faced": compass, "source": "words", "outside": False}
+    block = walls_set_block(record)
+    return (block, {"faced": None, "source": "words:walls", "outside": False}) if block else (None, None)
+
+
+def threshold_set_block(record: dict[str, Any] | None, threshold: dict[str, Any]) -> str:
+    """CD-109 D: the SET block for a split shot at an open or ajar door with no camera side
+    (``rc3_handoff_carry.facts_for_shot``'s ``threshold``): the door and its frame (the record's door element that
+    best matches staging's name, as ``beyond_set_block`` picks it), the space on each side of it in staging's words,
+    and nothing else of the room's interior."""
+    doors = [e for e in (record or {}).get("elements") or [] if "door" in str(e.get("element") or "").lower()]
+    words = _words(threshold.get("door"))
+    scored = [(len(words & _words(f"{e.get('element')} {e.get('identity')}")), e) for e in doors]
+    top = max((score for score, _e in scored), default=0)
+    best = [e for score, e in scored if score == top]
+    element = best[0] if len(best) == 1 else None
+    gap = "standing ajar" if threshold.get("position") == "ajar" else "open"
+    lines = [f"SET (this shot is at the doorway, the door {gap}: the door and its frame and the space on each side of "
+             "it, nothing else; keep how the door looks):"]
+    if element:
+        look = f"{element['element']} ({element['identity']})" if element.get("identity") else str(element["element"])
+        lines.append(f"- The door and its frame: {look}.")
+    for side in threshold.get("sides") or []:
+        where = f"on the {side['screen']} of the door" if side.get("screen") else "on one side of the door"
+        kind = "outside this place" if side.get("outside") else "inside this place"
+        lines.append(f"- {where[0].upper()}{where[1:]} ({kind}): {side.get('zone')}.")
+    lines.append("- Of the room's interior, nothing beyond the space just inside the doorway may appear.")
+    return "\n".join(lines)
+
+
 def room_set(record: dict[str, Any] | None, camera_shadow: dict[str, Any] | None,
              spec: dict[str, Any] | None,
-             beyond: dict[str, Any] | None = None) -> tuple[str | None, dict[str, Any] | None]:
+             beyond: dict[str, Any] | None = None, words: bool = False) -> tuple[str | None, dict[str, Any] | None]:
     """W-1/W-2 (2026-11-19): the placed SET block for a keyframe and how its wall was found, or ``(None, None)`` (the
     caller keeps the plain block). The solver's wall first (W-1); for a doorway unknown (``FALLBACK_CODES``) the
     doorway rule (W-2): inside, the set grouped by wall; outside, the door alone. ``how``:
@@ -303,7 +390,10 @@ def room_set(record: dict[str, Any] | None, camera_shadow: dict[str, Any] | None
 
     ``beyond`` (CD-105 F-5b, ``rc3_handoff_carry_enabled``): a roomless shot whose camera or zone is beyond the place
     (``{camera, door}``). Where neither rule above placed the camera, the outside block (``beyond_set_block``), with
-    ``how`` ``{"faced": None, "source": "roomless:camera"|"roomless:zone", "outside": True}``. None: as before."""
+    ``how`` ``{"faced": None, "source": "roomless:camera"|"roomless:zone", "outside": True}``. None: as before.
+
+    ``words`` (CD-109 B, ``rc3_step45_consistency_enabled``): where neither the solver, nor a doorway unknown, nor
+    ``beyond`` placed the set, ``words_room_set``. False: as before."""
     from app.core.rc3_environments import WALL_TO_COMPASS
 
     faced = solved_faced_wall(camera_shadow)
@@ -313,7 +403,8 @@ def room_set(record: dict[str, Any] | None, camera_shadow: dict[str, Any] | None
     shot_state = (camera_shadow or {}).get("shotState") if isinstance(camera_shadow, dict) else None
     code = ((shot_state or {}).get("unknown") or {}).get("code") if isinstance(shot_state, dict) else None
     if (camera_shadow or {}).get("status") != "unknown" or code not in FALLBACK_CODES:
-        return _beyond(record, beyond)
+        placed = _beyond(record, beyond)
+        return words_room_set(record, spec) if words and placed == (None, None) else placed
     found = doorway_wall(spec, record)
     if not found:
         return None, None
@@ -367,7 +458,10 @@ def clip_room_set(record: dict[str, Any] | None, frame: dict[str, Any] | None,
     stored = frame.get("roomSet")
     if not isinstance(stored, dict) or not stored:
         return plain, {"set": "plain"}
-    block, how = room_set(record, frame.get("cameraShadow"), frame.get("shotSpec"), beyond=beyond)
+    # CD-109 B: a keyframe placed by its words (only with rc3_step45_consistency_enabled) is placed the same way again.
+    words = str(stored.get("source") or "").startswith("words")
+    block, how = room_set(record, frame.get("cameraShadow"), frame.get("shotSpec"), beyond=beyond,
+                          **({"words": True} if words else {}))
     if block and how == stored:
         return block, {**how, "set": "placed"}
     return plain, {"set": "plain", "reason": "keyframe_set_changed"}
