@@ -657,10 +657,8 @@ def test_t3_an_unnamed_opening_is_not_a_second_named_door():
 
 
 @pytest.mark.parametrize("text,beyond", [
-    pytest.param("home office beyond the front door of the study", False,
-                 marks=pytest.mark.xfail(strict=True, reason="T-1: the door of an inner room")),
-    pytest.param("the corridor outside the door of the guest bedroom", False,
-                 marks=pytest.mark.xfail(strict=True, reason="T-1: the door of an inner room")),
+    ("home office beyond the front door of the study", False),
+    ("the corridor outside the door of the guest bedroom", False),
     ("corridor outside the front door of the flat", True),
     ("the landing outside the door of Narin's apartment", True),
 ])

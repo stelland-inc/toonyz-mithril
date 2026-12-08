@@ -79,6 +79,8 @@ _ANCHORED = re.compile(
     r"\b(outside|beyond)\s+(?:of\s+)?(?:the\s+|a\s+|an\s+|her\s+|his\s+|their\s+|[\w-]+'s\s+)?"
     rf"((?:[\w-]+\s+){{0,2}}?)({_DWELLING})\b",
     re.IGNORECASE)
+# T-1: "… of the study", "… of the guest bedroom" after the door: an inner room's door.
+_OF_ROOM = re.compile(r"\s+of\s+(?:the\s+|a\s+|an\s+|her\s+|his\s+|their\s+|[\w-]+'s\s+)?((?:[\w-]+\s+)?[\w-]+)")
 # "현관 밖", "문 바깥", "집 밖에": outside that door or the dwelling (never 창문 밖, never an inner room's 방문 밖).
 _KO_OUTSIDE = re.compile(r"(?:현관문?|대문|(?<![창방])문|집|아파트)\s*(?:밖|바깥)")
 # The zone's own head noun (the last word of its first phrase) when it is a space outside the dwelling: a street, an
@@ -116,7 +118,7 @@ def _head_phrase(text: str) -> str:
 def places_outside(text: Any) -> bool:
     """F-5b (review R-1, spot-check S-1, T-1, T-2): the words place the space outside the place's own door, the dwelling or the
     building: "outside / beyond {the front door, the flat, the apartment, the building, the door …}" (never an inner
-    room's door), "현관 밖", "문 바깥", "집 밖에", or a zone whose own head noun is a street, an alley, a courtyard, or the
+    room's door), "현관 밖", "문 바깥", "집 밖에" (never the door "of the study"), or a zone whose own head noun is a street, an alley, a courtyard, or the
     building's corridor, hall, landing, stairwell or lobby ("apartment corridor", "hotel corridor", "아파트 복도").
     An explicit inside phrase ("inside the flat", "집 안", "실내"; never "inside the apartment building") always wins. A
     view or sound clause ("facing the street", "looks onto the street", "a view of the courtyard", "…이 보이는",
@@ -134,6 +136,7 @@ def places_outside(text: Any) -> bool:
         return True
     return any(not ({w.lower() for w in m.group(2).split()} & _INNER_ROOM)
                and not (m.group(1).lower() == "beyond" and not m.group(2) and m.group(3).lower() == "door")
+               and not ((room := _OF_ROOM.match(text, m.end())) and {w.lower() for w in room.group(1).split()} & _INNER_ROOM)
                for m in _ANCHORED.finditer(text))
 
 
