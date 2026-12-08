@@ -1,0 +1,1418 @@
+{
+ "about": "CD-105: the structure of the 2026-12-07 demo's scene 2 and scene 3 (stamped rc4.1 graphs, door model v2, roomless), every name and free text replaced (P6). 'stored' is the demo's stored STAGING block and FRAMING line per shot after the same replacement. Built by cd105-2026-12-08/evidence/neutralise.py.",
+ "direction": {
+  "direction": {
+   "shots": [
+    {
+     "scene_id": "SCENE_02",
+     "shot_id": "S02_SH01"
+    },
+    {
+     "scene_id": "SCENE_02",
+     "shot_id": "S02_SH02"
+    },
+    {
+     "scene_id": "SCENE_03",
+     "shot_id": "S03_SH01"
+    },
+    {
+     "scene_id": "SCENE_03",
+     "shot_id": "S03_SH02"
+    },
+    {
+     "scene_id": "SCENE_03",
+     "shot_id": "S03_SH03"
+    },
+    {
+     "scene_id": "SCENE_03",
+     "shot_id": "S03_SH04"
+    },
+    {
+     "scene_id": "SCENE_03",
+     "shot_id": "S03_SH05"
+    },
+    {
+     "scene_id": "SCENE_03",
+     "shot_id": "S03_SH06"
+    },
+    {
+     "scene_id": "SCENE_03",
+     "shot_id": "S03_SH07"
+    },
+    {
+     "scene_id": "SCENE_03",
+     "shot_id": "S03_SH08"
+    }
+   ]
+  },
+  "directionDigest": "dd",
+  "roomResolution": {
+   "byPlace": {},
+   "failed": false,
+   "read": true,
+   "roomless": [
+    "L_FLAT"
+   ],
+   "schema": 1,
+   "unavailable": []
+  },
+  "sceneGraphDigest": "dd",
+  "sceneGraphs": {
+   "SCENE_02": {
+    "error": null,
+    "graph": {
+     "issues": [],
+     "scene": {
+      "entry": {
+       "characters": [
+        {
+         "condition": "",
+         "conditions": [],
+         "entity_id": "C_MINA",
+         "facing": "ceiling",
+         "holding": [],
+         "interaction": null,
+         "movement": "stationary",
+         "name": "Mina",
+         "outfit": "striped pyjamas",
+         "posture": "lying",
+         "present": true,
+         "zone": "zone_bed"
+        }
+       ],
+       "openings": [
+        {
+         "blocked_by": null,
+         "opening_id": "door_front",
+         "state": "closed"
+        }
+       ],
+       "place_condition": "",
+       "props": [
+        {
+         "carry": null,
+         "condition": "ringing",
+         "contained_in": null,
+         "description": "phone with its screen lit",
+         "holder": null,
+         "prop_id": "prop_phone",
+         "zone": "zone_bed"
+        }
+       ]
+      },
+      "geography": {
+       "openings": [
+        {
+         "between": [
+          "zone_entry",
+          "zone_hallway"
+         ],
+         "description": "pale wooden front door with a steel lever handle",
+         "opening_id": "door_front"
+        }
+       ],
+       "zones": [
+        {
+         "description": "corner with the single bed under the window",
+         "zone_id": "zone_bed"
+        },
+        {
+         "description": "small tiled entrance with a shoe shelf by the front door",
+         "zone_id": "zone_entry"
+        },
+        {
+         "description": "exterior building corridor just outside the front door",
+         "zone_id": "zone_hallway"
+        }
+       ]
+      },
+      "look": {
+       "light": "soft morning light from the window",
+       "time_of_day": "early_morning"
+      },
+      "scene_id": "SCENE_02",
+      "shots": [
+       {
+        "camera": {
+         "angle": "eye",
+         "move": "static",
+         "size": "MCU",
+         "toward": "C_MINA"
+        },
+        "events": [
+         {
+          "actor": "C_MINA",
+          "carry": "hand",
+          "characters": null,
+          "conditions": null,
+          "detail": null,
+          "outfit": null,
+          "reason": null,
+          "salience": "low",
+          "source_refs": [
+           "P0035"
+          ],
+          "target": "prop_phone",
+          "to": null,
+          "verb": "pick_up"
+         },
+         {
+          "actor": "C_MINA",
+          "carry": null,
+          "characters": null,
+          "conditions": null,
+          "detail": null,
+          "outfit": null,
+          "reason": null,
+          "salience": "mid",
+          "source_refs": [
+           "P0036"
+          ],
+          "target": null,
+          "to": null,
+          "verb": "sit"
+         }
+        ],
+        "in_frame": [
+         {
+          "depth": "mid",
+          "entity_id": "C_MINA",
+          "screen": "right"
+         }
+        ],
+        "performances": [
+         {
+          "end_nuance": "fear.panic",
+          "entity_id": "C_MINA",
+          "gaze": "prop_phone",
+          "intensity": 4,
+          "intent": "intent note 1",
+          "line": null,
+          "nuance": "fear.panic",
+          "nuance_path": [
+           {
+            "at": 0.0,
+            "cue": "cue note 1",
+            "nuance": "cognition.confusion"
+           },
+           {
+            "at": 0.5,
+            "cue": "cue note 2",
+            "nuance": "cognition.realisation"
+           },
+           {
+            "at": 1.0,
+            "cue": "cue note 3",
+            "nuance": "fear.panic"
+           }
+          ],
+          "reacts_to": null,
+          "role": "actor",
+          "start_nuance": "cognition.confusion"
+         }
+        ],
+        "shot_id": "S02_SH01",
+        "transition_in": {
+         "kind": "scene_change",
+         "reason": "reason note 1."
+        }
+       },
+       {
+        "camera": {
+         "angle": "eye",
+         "move": "pan",
+         "size": "MLS",
+         "toward": "C_MINA"
+        },
+        "events": [
+         {
+          "actor": "C_MINA",
+          "carry": null,
+          "characters": [
+           {
+            "entity_id": "C_MINA",
+            "facing": "door_front",
+            "movement": "stationary",
+            "posture": "sitting",
+            "zone": "zone_entry"
+           }
+          ],
+          "conditions": null,
+          "detail": null,
+          "outfit": null,
+          "reason": "time_passes",
+          "salience": "low",
+          "source_refs": [
+           "P0036",
+           "P0038"
+          ],
+          "target": null,
+          "to": null,
+          "verb": "reblock"
+         },
+         {
+          "actor": "C_MINA",
+          "carry": null,
+          "characters": null,
+          "conditions": null,
+          "detail": null,
+          "outfit": "grey hoodie, jeans, canvas shoes and a backpack",
+          "reason": null,
+          "salience": "low",
+          "source_refs": [
+           "P0036",
+           "P0038"
+          ],
+          "target": null,
+          "to": null,
+          "verb": "change_outfit"
+         },
+         {
+          "actor": "C_MINA",
+          "carry": "pocket",
+          "characters": null,
+          "conditions": null,
+          "detail": null,
+          "outfit": null,
+          "reason": null,
+          "salience": "low",
+          "source_refs": [
+           "P0038"
+          ],
+          "target": "prop_phone",
+          "to": null,
+          "verb": "pick_up"
+         },
+         {
+          "actor": "C_MINA",
+          "carry": null,
+          "characters": null,
+          "conditions": null,
+          "detail": null,
+          "outfit": null,
+          "reason": null,
+          "salience": "low",
+          "source_refs": [
+           "P0038"
+          ],
+          "target": null,
+          "to": null,
+          "verb": "stand"
+         },
+         {
+          "actor": "C_MINA",
+          "carry": null,
+          "characters": null,
+          "conditions": null,
+          "detail": null,
+          "outfit": null,
+          "reason": null,
+          "salience": "mid",
+          "source_refs": [
+           "P0038"
+          ],
+          "target": "door_front",
+          "to": "open",
+          "verb": "open"
+         }
+        ],
+        "in_frame": [
+         {
+          "depth": "mid",
+          "entity_id": "C_MINA",
+          "screen": "right"
+         }
+        ],
+        "performances": [
+         {
+          "end_nuance": "social.determination",
+          "entity_id": "C_MINA",
+          "gaze": "door_front",
+          "intensity": 4,
+          "intent": "intent note 2",
+          "line": null,
+          "nuance": "social.determination",
+          "nuance_path": [],
+          "reacts_to": null,
+          "role": "actor",
+          "start_nuance": "social.determination"
+         }
+        ],
+        "shot_id": "S02_SH02",
+        "transition_in": {
+         "kind": "time_skip",
+         "reason": "reason note 2."
+        }
+       }
+      ]
+     },
+     "stamp": {
+      "doorModel": "v2",
+      "reader": {
+       "answers": {},
+       "entry": {
+        "characters": {
+         "C_MINA": {
+          "appearance": null,
+          "conditions": [],
+          "facing": "ceiling",
+          "interaction": null,
+          "movement": "stationary",
+          "name": "Mina",
+          "outfit": "striped pyjamas",
+          "outfitChanged": false,
+          "posture": "lying",
+          "present": true,
+          "zone": "zone_bed"
+         }
+        },
+        "openings": {
+         "door_front": {
+          "blockedBy": null,
+          "position": "closed"
+         }
+        },
+        "place": {
+         "condition": ""
+        },
+        "props": {
+         "prop_phone": {
+          "carry": null,
+          "condition": "ringing",
+          "contained_in": null,
+          "description": "phone with its screen lit",
+          "holder": null,
+          "zone": "zone_bed"
+         }
+        },
+        "prov": {
+         "c:C_MINA:facing": {
+          "evidence": {},
+          "provenance": "release"
+         },
+         "c:C_MINA:interaction": {
+          "evidence": {},
+          "provenance": "release"
+         },
+         "c:C_MINA:movement": {
+          "evidence": {},
+          "provenance": "release"
+         },
+         "c:C_MINA:outfit": {
+          "evidence": {},
+          "provenance": "release"
+         },
+         "c:C_MINA:posture": {
+          "evidence": {},
+          "provenance": "release"
+         },
+         "c:C_MINA:presence": {
+          "evidence": {},
+          "provenance": "release"
+         },
+         "c:C_MINA:zone": {
+          "evidence": {},
+          "provenance": "release"
+         }
+        }
+       },
+       "geo": {
+        "aliases": {},
+        "findings": [],
+        "labels": {},
+        "openings": {
+         "door_front": {
+          "between": [
+           "zone_entry",
+           "zone_hallway"
+          ],
+          "name": "pale wooden front door with a steel lever handle"
+         }
+        },
+        "roomId": null,
+        "roomless": true,
+        "spaces": {},
+        "zones": {
+         "zone_bed": {
+          "anchors": [],
+          "boundary": false,
+          "connection": null,
+          "label": "corner with the single bed under the window"
+         },
+         "zone_entry": {
+          "anchors": [],
+          "boundary": false,
+          "connection": null,
+          "label": "small tiled entrance with a shoe shelf by the front door"
+         },
+         "zone_hallway": {
+          "anchors": [],
+          "boundary": false,
+          "connection": null,
+          "label": "exterior building corridor just outside the front door"
+         }
+        }
+       },
+       "passthrough": null,
+       "previousCamera": null,
+       "release": "all",
+       "sceneId": "SCENE_02",
+       "sceneRefs": [
+        "P0035",
+        "P0036",
+        "P0038"
+       ]
+      },
+      "stateModel": "rc4.1"
+     },
+     "status": "ready"
+    }
+   },
+   "SCENE_03": {
+    "error": null,
+    "graph": {
+     "issues": [],
+     "scene": {
+      "entry": {
+       "characters": [
+        {
+         "condition": "",
+         "conditions": [],
+         "entity_id": "C_MINA",
+         "facing": "door_front",
+         "holding": [],
+         "interaction": null,
+         "movement": "stationary",
+         "name": "Mina",
+         "outfit": "grey hoodie, jeans, canvas shoes and a backpack",
+         "posture": "standing",
+         "present": true,
+         "zone": "zone_entry"
+        },
+        {
+         "condition": "",
+         "conditions": [],
+         "entity_id": "C_JUN",
+         "facing": "door_front",
+         "holding": [],
+         "interaction": null,
+         "movement": "stationary",
+         "name": "Jun",
+         "outfit": "dark suit, white shirt and tie",
+         "posture": "standing",
+         "present": true,
+         "zone": "zone_hallway"
+        }
+       ],
+       "openings": [
+        {
+         "blocked_by": null,
+         "opening_id": "door_front",
+         "state": "open"
+        }
+       ],
+       "place_condition": "",
+       "props": [
+        {
+         "carry": "pocket",
+         "condition": "",
+         "contained_in": null,
+         "description": "phone with its screen lit",
+         "holder": "C_MINA",
+         "prop_id": "prop_phone",
+         "zone": null
+        }
+       ]
+      },
+      "geography": {
+       "openings": [
+        {
+         "between": [
+          "zone_entry",
+          "zone_hallway"
+         ],
+         "description": "Pale wooden front door of Mina's flat with a steel lever handle",
+         "opening_id": "door_front"
+        }
+       ],
+       "zones": [
+        {
+         "description": "Tiled entryway inside Mina's flat, just inside the front door",
+         "zone_id": "zone_entry"
+        },
+        {
+         "description": "Building corridor outside Mina's front door",
+         "zone_id": "zone_hallway"
+        }
+       ]
+      },
+      "look": {
+       "light": "soft morning daylight in the entrance and the corridor",
+       "time_of_day": "morning"
+      },
+      "scene_id": "SCENE_03",
+      "shots": [
+       {
+        "camera": {
+         "angle": "low",
+         "move": "tilt",
+         "size": "MCU",
+         "toward": "C_JUN"
+        },
+        "events": [],
+        "in_frame": [
+         {
+          "depth": "fore",
+          "entity_id": "C_MINA",
+          "screen": "left"
+         },
+         {
+          "depth": "mid",
+          "entity_id": "C_JUN",
+          "screen": "right"
+         }
+        ],
+        "performances": [
+         {
+          "end_nuance": "cognition.disbelief",
+          "entity_id": "C_MINA",
+          "gaze": "C_JUN",
+          "intensity": 4,
+          "intent": "intent note 3",
+          "line": null,
+          "nuance": "cognition.disbelief",
+          "nuance_path": [
+           {
+            "at": 0.0,
+            "cue": "cue note 4",
+            "nuance": "fear.startle"
+           },
+           {
+            "at": 0.4,
+            "cue": "cue note 5",
+            "nuance": "anger.open"
+           },
+           {
+            "at": 1.0,
+            "cue": "cue note 6",
+            "nuance": "cognition.disbelief"
+           }
+          ],
+          "reacts_to": null,
+          "role": "actor",
+          "start_nuance": "fear.startle"
+         },
+         {
+          "end_nuance": "smile.warm",
+          "entity_id": "C_JUN",
+          "gaze": "C_MINA",
+          "intensity": 3,
+          "intent": "intent note 4",
+          "line": null,
+          "nuance": "smile.warm",
+          "nuance_path": [],
+          "reacts_to": null,
+          "role": "witness",
+          "start_nuance": "neutral.calm"
+         }
+        ],
+        "shot_id": "S03_SH01",
+        "transition_in": {
+         "kind": "scene_change",
+         "reason": "reason note 3"
+        }
+       },
+       {
+        "camera": {
+         "angle": "eye",
+         "move": "static",
+         "size": "CU",
+         "toward": "C_JUN"
+        },
+        "events": [],
+        "in_frame": [
+         {
+          "depth": "fore",
+          "entity_id": "C_MINA",
+          "screen": "left"
+         },
+         {
+          "depth": "mid",
+          "entity_id": "C_JUN",
+          "screen": "right"
+         }
+        ],
+        "performances": [
+         {
+          "end_nuance": "smile.affectionate",
+          "entity_id": "C_JUN",
+          "gaze": "C_MINA",
+          "intensity": 4,
+          "intent": "intent note 5",
+          "line": {
+           "addressee": "C_MINA",
+           "conceal": null,
+           "loudness": "normal",
+           "pace": "normal"
+          },
+          "nuance": "smile.warm",
+          "nuance_path": [],
+          "reacts_to": null,
+          "role": "speaker",
+          "start_nuance": "smile.warm"
+         },
+         {
+          "end_nuance": "cognition.confusion",
+          "entity_id": "C_MINA",
+          "gaze": "C_JUN",
+          "intensity": 4,
+          "intent": "intent note 6",
+          "line": null,
+          "nuance": "cognition.confusion",
+          "nuance_path": [],
+          "reacts_to": null,
+          "role": "listener",
+          "start_nuance": "cognition.disbelief"
+         }
+        ],
+        "shot_id": "S03_SH02",
+        "transition_in": {
+         "kind": "cut_in",
+         "reason": "reason note 4"
+        }
+       },
+       {
+        "camera": {
+         "angle": "eye",
+         "move": "dolly_in",
+         "size": "MCU",
+         "toward": "C_JUN"
+        },
+        "events": [
+         {
+          "actor": "C_JUN",
+          "carry": null,
+          "characters": null,
+          "conditions": null,
+          "detail": null,
+          "outfit": null,
+          "reason": null,
+          "salience": "mid",
+          "source_refs": [
+           "P0054",
+           "P0056"
+          ],
+          "target": "C_MINA",
+          "to": null,
+          "verb": "hug"
+         }
+        ],
+        "in_frame": [
+         {
+          "depth": "mid",
+          "entity_id": "C_MINA",
+          "screen": "left"
+         },
+         {
+          "depth": "mid",
+          "entity_id": "C_JUN",
+          "screen": "right"
+         }
+        ],
+        "performances": [
+         {
+          "end_nuance": "social.longing",
+          "entity_id": "C_JUN",
+          "gaze": "C_MINA",
+          "intensity": 4,
+          "intent": "intent note 7",
+          "line": {
+           "addressee": "C_MINA",
+           "conceal": null,
+           "loudness": "soft",
+           "pace": "normal"
+          },
+          "nuance": "smile.affectionate",
+          "nuance_path": [],
+          "reacts_to": null,
+          "role": "speaker",
+          "start_nuance": "smile.affectionate"
+         },
+         {
+          "end_nuance": "surprise.shock",
+          "entity_id": "C_MINA",
+          "gaze": "C_JUN",
+          "intensity": 5,
+          "intent": "intent note 8",
+          "line": null,
+          "nuance": "surprise.shock",
+          "nuance_path": [],
+          "reacts_to": "S03_SH03#0",
+          "role": "reactor",
+          "start_nuance": "cognition.confusion"
+         }
+        ],
+        "shot_id": "S03_SH03",
+        "transition_in": {
+         "kind": "continuous",
+         "reason": "reason note 5"
+        }
+       },
+       {
+        "camera": {
+         "angle": "eye",
+         "move": "dolly_out",
+         "size": "MS",
+         "toward": "C_MINA"
+        },
+        "events": [
+         {
+          "actor": "C_MINA",
+          "carry": null,
+          "characters": null,
+          "conditions": null,
+          "detail": null,
+          "outfit": null,
+          "reason": null,
+          "salience": "mid",
+          "source_refs": [
+           "P0060",
+           "P0061"
+          ],
+          "target": "C_JUN",
+          "to": null,
+          "verb": "push"
+         }
+        ],
+        "in_frame": [
+         {
+          "depth": "mid",
+          "entity_id": "C_MINA",
+          "screen": "left"
+         },
+         {
+          "depth": "mid",
+          "entity_id": "C_JUN",
+          "screen": "right"
+         }
+        ],
+        "performances": [
+         {
+          "end_nuance": "anger.open",
+          "entity_id": "C_MINA",
+          "gaze": "C_JUN",
+          "intensity": 5,
+          "intent": "intent note 9",
+          "line": {
+           "addressee": "C_JUN",
+           "conceal": null,
+           "loudness": "loud",
+           "pace": "fast"
+          },
+          "nuance": "anger.open",
+          "nuance_path": [],
+          "reacts_to": null,
+          "role": "speaker",
+          "start_nuance": "surprise.shock"
+         },
+         {
+          "end_nuance": "neutral.calm",
+          "entity_id": "C_JUN",
+          "gaze": "C_MINA",
+          "intensity": 2,
+          "intent": "intent note 10",
+          "line": null,
+          "nuance": "neutral.calm",
+          "nuance_path": [],
+          "reacts_to": "S03_SH04#0",
+          "role": "reactor",
+          "start_nuance": "social.longing"
+         }
+        ],
+        "shot_id": "S03_SH04",
+        "transition_in": {
+         "kind": "cut_out",
+         "reason": "reason note 6"
+        }
+       },
+       {
+        "camera": {
+         "angle": "eye",
+         "move": "dolly_in",
+         "size": "CU",
+         "toward": "C_MINA"
+        },
+        "events": [],
+        "in_frame": [
+         {
+          "depth": "fore",
+          "entity_id": "C_MINA",
+          "screen": "left"
+         },
+         {
+          "depth": "back",
+          "entity_id": "C_JUN",
+          "screen": "right"
+         }
+        ],
+        "performances": [
+         {
+          "end_nuance": "social.determination",
+          "entity_id": "C_MINA",
+          "gaze": "C_JUN",
+          "intensity": 4,
+          "intent": "intent note 11",
+          "line": {
+           "addressee": "self",
+           "conceal": null,
+           "loudness": "whisper",
+           "pace": "slow"
+          },
+          "nuance": "cognition.realisation",
+          "nuance_path": [
+           {
+            "at": 0.0,
+            "cue": "cue note 7",
+            "nuance": "cognition.confusion"
+           },
+           {
+            "at": 0.5,
+            "cue": "cue note 8",
+            "nuance": "cognition.realisation"
+           },
+           {
+            "at": 1.0,
+            "cue": "cue note 9",
+            "nuance": "social.determination"
+           }
+          ],
+          "reacts_to": null,
+          "role": "speaker",
+          "start_nuance": "cognition.confusion"
+         },
+         {
+          "end_nuance": "neutral.attentive",
+          "entity_id": "C_JUN",
+          "gaze": "C_MINA",
+          "intensity": 2,
+          "intent": "intent note 12",
+          "line": null,
+          "nuance": "neutral.attentive",
+          "nuance_path": [],
+          "reacts_to": null,
+          "role": "witness",
+          "start_nuance": "neutral.calm"
+         }
+        ],
+        "shot_id": "S03_SH05",
+        "transition_in": {
+         "kind": "cut_in",
+         "reason": "reason note 7"
+        }
+       },
+       {
+        "camera": {
+         "angle": "low",
+         "move": "static",
+         "size": "MS",
+         "toward": "door_front"
+        },
+        "events": [
+         {
+          "actor": "C_MINA",
+          "carry": null,
+          "characters": null,
+          "conditions": null,
+          "detail": null,
+          "outfit": null,
+          "reason": null,
+          "salience": "mid",
+          "source_refs": [
+           "P0074"
+          ],
+          "target": "door_front",
+          "to": "ajar",
+          "verb": "close"
+         },
+         {
+          "actor": "C_JUN",
+          "carry": null,
+          "characters": null,
+          "conditions": null,
+          "detail": null,
+          "outfit": null,
+          "reason": null,
+          "salience": "mid",
+          "source_refs": [
+           "P0074"
+          ],
+          "target": "door_front",
+          "to": null,
+          "verb": "block"
+         },
+         {
+          "actor": "C_MINA",
+          "carry": "hand",
+          "characters": null,
+          "conditions": null,
+          "detail": null,
+          "outfit": null,
+          "reason": null,
+          "salience": "mid",
+          "source_refs": [
+           "P0078"
+          ],
+          "target": "prop_phone",
+          "to": null,
+          "verb": "pick_up"
+         }
+        ],
+        "in_frame": [
+         {
+          "depth": "mid",
+          "entity_id": "C_MINA",
+          "screen": "left"
+         },
+         {
+          "depth": "fore",
+          "entity_id": "C_JUN",
+          "screen": "right"
+         }
+        ],
+        "performances": [
+         {
+          "end_nuance": "anger.open",
+          "entity_id": "C_MINA",
+          "gaze": "C_JUN",
+          "intensity": 5,
+          "intent": "intent note 13",
+          "line": {
+           "addressee": "C_JUN",
+           "conceal": "fear.dread",
+           "loudness": "shout",
+           "pace": "fast"
+          },
+          "nuance": "fear.panic",
+          "nuance_path": [],
+          "reacts_to": "S03_SH06#1",
+          "role": "speaker",
+          "start_nuance": "fear.startle"
+         },
+         {
+          "end_nuance": "social.determination",
+          "entity_id": "C_JUN",
+          "gaze": "C_MINA",
+          "intensity": 3,
+          "intent": "intent note 14",
+          "line": null,
+          "nuance": "neutral.calm",
+          "nuance_path": [],
+          "reacts_to": null,
+          "role": "actor",
+          "start_nuance": "neutral.calm"
+         }
+        ],
+        "shot_id": "S03_SH06",
+        "transition_in": {
+         "kind": "shot_reverse_shot",
+         "reason": "reason note 8"
+        }
+       },
+       {
+        "camera": {
+         "angle": "eye",
+         "move": "static",
+         "size": "MCU",
+         "toward": "C_JUN"
+        },
+        "events": [
+         {
+          "actor": "C_JUN",
+          "carry": null,
+          "characters": null,
+          "conditions": null,
+          "detail": null,
+          "outfit": null,
+          "reason": null,
+          "salience": "mid",
+          "source_refs": [
+           "P0084",
+           "P0086"
+          ],
+          "target": "door_front",
+          "to": null,
+          "verb": "unblock"
+         },
+         {
+          "actor": "C_JUN",
+          "carry": null,
+          "characters": null,
+          "conditions": null,
+          "detail": null,
+          "outfit": null,
+          "reason": null,
+          "salience": "mid",
+          "source_refs": [
+           "P0084",
+           "P0086"
+          ],
+          "target": "door_front",
+          "to": "closed",
+          "verb": "close"
+         }
+        ],
+        "in_frame": [
+         {
+          "depth": "mid",
+          "entity_id": "C_JUN",
+          "screen": "center"
+         }
+        ],
+        "performances": [
+         {
+          "end_nuance": "neutral.calm",
+          "entity_id": "C_JUN",
+          "gaze": "C_MINA",
+          "intensity": 4,
+          "intent": "intent note 15",
+          "line": {
+           "addressee": "C_MINA",
+           "conceal": null,
+           "loudness": "normal",
+           "pace": "slow"
+          },
+          "nuance": "social.determination",
+          "nuance_path": [],
+          "reacts_to": null,
+          "role": "speaker",
+          "start_nuance": "social.determination"
+         }
+        ],
+        "shot_id": "S03_SH07",
+        "transition_in": {
+         "kind": "cut_in",
+         "reason": "reason note 9"
+        }
+       },
+       {
+        "camera": {
+         "angle": "eye",
+         "move": "dolly_in",
+         "size": "CU",
+         "toward": "C_MINA"
+        },
+        "events": [],
+        "in_frame": [
+         {
+          "depth": "fore",
+          "entity_id": "C_MINA",
+          "screen": "center"
+         }
+        ],
+        "performances": [
+         {
+          "end_nuance": "fear.panic",
+          "entity_id": "C_MINA",
+          "gaze": "prop_phone",
+          "intensity": 5,
+          "intent": "intent note 16",
+          "line": null,
+          "nuance": "fear.panic",
+          "nuance_path": [
+           {
+            "at": 0.0,
+            "cue": "cue note 10",
+            "nuance": "fear.dread"
+           },
+           {
+            "at": 0.5,
+            "cue": "cue note 11",
+            "nuance": "cognition.realisation"
+           },
+           {
+            "at": 1.0,
+            "cue": "cue note 12",
+            "nuance": "fear.panic"
+           }
+          ],
+          "reacts_to": null,
+          "role": "actor",
+          "start_nuance": "fear.dread"
+         }
+        ],
+        "shot_id": "S03_SH08",
+        "transition_in": {
+         "kind": "reaction",
+         "reason": "reason note 10"
+        }
+       }
+      ]
+     },
+     "stamp": {
+      "doorModel": "v2",
+      "reader": {
+       "answers": {},
+       "entry": {
+        "characters": {
+         "C_JUN": {
+          "appearance": null,
+          "conditions": [],
+          "facing": "door_front",
+          "interaction": null,
+          "movement": "stationary",
+          "name": "Jun",
+          "outfit": "dark suit, white shirt and tie",
+          "outfitChanged": false,
+          "posture": "standing",
+          "present": true,
+          "zone": "zone_hallway"
+         },
+         "C_MINA": {
+          "appearance": null,
+          "conditions": [],
+          "facing": "door_front",
+          "interaction": null,
+          "movement": "stationary",
+          "name": "Mina",
+          "outfit": "grey hoodie, jeans, canvas shoes and a backpack",
+          "outfitChanged": true,
+          "posture": "standing",
+          "present": true,
+          "zone": "zone_entry"
+         }
+        },
+        "openings": {
+         "door_front": {
+          "blockedBy": null,
+          "position": "open"
+         }
+        },
+        "place": {
+         "condition": ""
+        },
+        "props": {
+         "prop_phone": {
+          "carry": "pocket",
+          "condition": "",
+          "contained_in": null,
+          "description": "phone with its screen lit",
+          "holder": "C_MINA",
+          "zone": null
+         }
+        },
+        "prov": {
+         "c:C_JUN:facing": {
+          "evidence": {},
+          "provenance": "inherited"
+         },
+         "c:C_JUN:interaction": {
+          "evidence": {},
+          "provenance": "inherited"
+         },
+         "c:C_JUN:movement": {
+          "evidence": {},
+          "provenance": "inherited"
+         },
+         "c:C_JUN:outfit": {
+          "evidence": {},
+          "provenance": "inherited"
+         },
+         "c:C_JUN:posture": {
+          "evidence": {},
+          "provenance": "inherited"
+         },
+         "c:C_JUN:presence": {
+          "evidence": {},
+          "provenance": "inherited"
+         },
+         "c:C_JUN:zone": {
+          "evidence": {},
+          "provenance": "inherited"
+         },
+         "c:C_MINA:facing": {
+          "evidence": {},
+          "provenance": "inherited"
+         },
+         "c:C_MINA:interaction": {
+          "evidence": {},
+          "provenance": "inherited"
+         },
+         "c:C_MINA:movement": {
+          "evidence": {},
+          "provenance": "inherited"
+         },
+         "c:C_MINA:outfit": {
+          "evidence": {},
+          "provenance": "inherited"
+         },
+         "c:C_MINA:posture": {
+          "evidence": {},
+          "provenance": "inherited"
+         },
+         "c:C_MINA:presence": {
+          "evidence": {},
+          "provenance": "inherited"
+         },
+         "c:C_MINA:zone": {
+          "evidence": {},
+          "provenance": "inherited"
+         }
+        }
+       },
+       "geo": {
+        "aliases": {},
+        "findings": [],
+        "labels": {},
+        "openings": {
+         "door_front": {
+          "between": [
+           "zone_entry",
+           "zone_hallway"
+          ],
+          "name": "Pale wooden front door of Mina's flat with a steel lever handle"
+         }
+        },
+        "roomId": null,
+        "roomless": true,
+        "spaces": {},
+        "zones": {
+         "zone_entry": {
+          "anchors": [],
+          "boundary": false,
+          "connection": null,
+          "label": "Tiled entryway inside Mina's flat, just inside the front door"
+         },
+         "zone_hallway": {
+          "anchors": [],
+          "boundary": false,
+          "connection": null,
+          "label": "Building corridor outside Mina's front door"
+         }
+        }
+       },
+       "passthrough": null,
+       "previousCamera": {
+        "angle": "eye",
+        "move": "pan",
+        "size": "MLS",
+        "toward": "C_MINA"
+       },
+       "release": "none",
+       "sceneId": "SCENE_03",
+       "sceneRefs": [
+        "P0038",
+        "P0042",
+        "P0043",
+        "P0044",
+        "P0046",
+        "P0054",
+        "P0056",
+        "P0058",
+        "P0060",
+        "P0061",
+        "P0062",
+        "P0063",
+        "P0065",
+        "P0066",
+        "P0067",
+        "P0072",
+        "P0073",
+        "P0074",
+        "P0076",
+        "P0077",
+        "P0078",
+        "P0080",
+        "P0081",
+        "P0082",
+        "P0084",
+        "P0086",
+        "P0087"
+       ]
+      },
+      "stateModel": "rc4.1"
+     },
+     "status": "ready"
+    }
+   }
+  }
+ },
+ "placeRecord": {
+  "elements": [
+   {
+    "element": "bed",
+    "identity": "pale wooden bed frame with white bedding",
+    "wall": "far"
+   },
+   {
+    "element": "window",
+    "identity": "sliding window with pale green curtains",
+    "wall": "far"
+   },
+   {
+    "element": "desk",
+    "identity": "small wooden desk with a shelf",
+    "wall": "left"
+   },
+   {
+    "element": "wardrobe",
+    "identity": "white wardrobe with wooden handles",
+    "wall": "left"
+   },
+   {
+    "element": "kitchenette",
+    "identity": "narrow kitchen nook with a sink and a stove",
+    "wall": "right"
+   },
+   {
+    "element": "door",
+    "identity": "pale wooden panel door with a steel lever handle",
+    "wall": "right"
+   }
+  ],
+  "light": "soft morning daylight",
+  "version": 2,
+  "zones": {}
+ },
+ "stored": {
+  "S02_SH01": {
+   "framing": "FRAMING (this shot's camera; it wins over how the background picture is framed): medium close-up, eye level on Mina. In frame: Mina (right, middle ground). Nobody else.",
+   "stagingBlock": "STAGING (keep exactly):\nPlace: corner with the single bed under the window; early_morning, soft morning light from the window.\nPale wooden front door with a steel lever handle is closed at the start.\nIn frame: Mina at screen right, in the middle ground, lying, facing ceiling.\nAlso in the place: phone with its screen lit, ringing (corner with the single bed under the window).\nNobody else is in the frame.\n\nPERFORMANCE (keep exactly):\nMina: strongly eyebrows knitted, head tilted, eyes searching, mouth slightly open; looking at phone with its screen lit. Intent: intent note 1. Not a confident nod."
+  },
+  "S02_SH02": {
+   "framing": "FRAMING (this shot's camera; it wins over how the background picture is framed): medium long shot, eye level, camera pan on Mina. In frame: Mina (right, middle ground). Nobody else.",
+   "stagingBlock": "STAGING (keep exactly):\nPlace: small tiled entrance with a shoe shelf by the front door; early_morning, soft morning light from the window.\nPale wooden front door with a steel lever handle is closed at the start.\nIn frame: Mina at screen right, in the middle ground, sitting, facing pale wooden front door with a steel lever handle, wearing grey hoodie, jeans, canvas shoes and a backpack, holding phone with its screen lit (ringing).\nNobody else is in the frame.\n\nPERFORMANCE (keep exactly):\nMina: strongly steady gaze forward, jaw set, chin up, firm upright posture; looking at pale wooden front door with a steel lever handle. Intent: intent note 2. Not a hesitant shifting look."
+  },
+  "S03_SH01": {
+   "framing": "FRAMING (this shot's camera; it wins over how the background picture is framed): medium close-up, low angle, camera tilt on Jun. In frame: Mina (left, foreground); Jun (right, middle ground). Nobody else.",
+   "stagingBlock": "STAGING (keep exactly):\nPlace: Either side of Pale wooden front door of Mina's flat with a steel lever handle: Mina in Tiled entryway inside Mina's flat, just inside the front door; Jun in Building corridor outside Mina's front door; morning, soft morning daylight in the entrance and the corridor.\nPale wooden front door of Mina's flat with a steel lever handle is open at the start.\nIn frame: Mina at screen left, in the foreground, standing, facing Pale wooden front door of Mina's flat with a steel lever handle, wearing grey hoodie, jeans, canvas shoes and a backpack.\nIn frame: Jun at screen right, in the middle ground, standing, facing Pale wooden front door of Mina's flat with a steel lever handle.\nNobody else is in the frame.\n\nPERFORMANCE (keep exactly):\nMina: strongly sudden flinch, eyes wide, eyebrows up, quick step back, hands up; looking at Jun. Intent: intent note 3. Not a slow creeping dread.\nJun: clearly relaxed brow, steady breathing, soft eyes, shoulders down; looking at Mina. Intent: intent note 4. Not a frozen or empty face."
+  },
+  "S03_SH02": {
+   "framing": "FRAMING (this shot's camera; it wins over how the background picture is framed): close-up, eye level on Jun. In frame: Jun (right, middle ground). Nobody else.",
+   "stagingBlock": "STAGING (keep exactly):\nPlace: Building corridor outside Mina's front door; morning, soft morning daylight in the entrance and the corridor.\nPale wooden front door of Mina's flat with a steel lever handle is open at the start.\nIn frame: Jun at screen right, in the middle ground, standing, facing Pale wooden front door of Mina's flat with a steel lever handle.\nNot in frame: Mina (Tiled entryway inside Mina's flat, just inside the front door).\nNobody else is in the frame.\n\nPERFORMANCE (keep exactly):\nJun: strongly soft closed-mouth smile, eyes crinkle gently, head tilts slightly, relaxed face; looking at Mina. Intent: intent note 5. Not a tight jaw, unmoving eyes."
+  },
+  "S03_SH03": {
+   "framing": "FRAMING (this shot's camera; it wins over how the background picture is framed): medium close-up, eye level, camera dolly in on Jun. In frame: Mina (left, middle ground); Jun (right, middle ground). Nobody else.",
+   "stagingBlock": "STAGING (keep exactly):\nPlace: Either side of Pale wooden front door of Mina's flat with a steel lever handle: Mina in Tiled entryway inside Mina's flat, just inside the front door; Jun in Building corridor outside Mina's front door; morning, soft morning daylight in the entrance and the corridor.\nPale wooden front door of Mina's flat with a steel lever handle is open at the start.\nIn frame: Mina at screen left, in the middle ground, standing, facing Pale wooden front door of Mina's flat with a steel lever handle, wearing grey hoodie, jeans, canvas shoes and a backpack.\nIn frame: Jun at screen right, in the middle ground, standing, facing Pale wooden front door of Mina's flat with a steel lever handle.\nNobody else is in the frame.\n\nPERFORMANCE (keep exactly):\nMina: overwhelmingly eyebrows knitted, head tilted, eyes searching, mouth slightly open; looking at Jun. Intent: intent note 8. Not a confident nod.\nJun: strongly soft smile, eyes lingering on the other person, gentle tilt of the head, slight blush; looking at Mina. Intent: intent note 7. Not a smile aimed at no one."
+  },
+  "S03_SH04": {
+   "framing": "FRAMING (this shot's camera; it wins over how the background picture is framed): medium shot, eye level, camera dolly out on Mina. In frame: Mina (left, middle ground); Jun (right, middle ground). Nobody else.",
+   "stagingBlock": "STAGING (keep exactly):\nPlace: Either side of Pale wooden front door of Mina's flat with a steel lever handle: Mina in Tiled entryway inside Mina's flat, just inside the front door; Jun in Building corridor outside Mina's front door; morning, soft morning daylight in the entrance and the corridor.\nPale wooden front door of Mina's flat with a steel lever handle is open at the start.\nIn frame: Mina at screen left, in the middle ground, standing, facing Pale wooden front door of Mina's flat with a steel lever handle, wearing grey hoodie, jeans, canvas shoes and a backpack.\nIn frame: Jun at screen right, in the middle ground, standing, facing Pale wooden front door of Mina's flat with a steel lever handle.\nNobody else is in the frame.\n\nPERFORMANCE (keep exactly):\nMina: overwhelmingly eyes wide, jaw dropped, body frozen mid-movement, breath held; looking at Jun. Intent: intent note 9. Not a smile.\nJun: slightly soft unfocused gaze toward the person or place, lips slightly parted, still body; looking at Mina. Intent: intent note 10. Not a busy distracted look."
+  },
+  "S03_SH05": {
+   "framing": "FRAMING (this shot's camera; it wins over how the background picture is framed): close-up, eye level, camera dolly in on Mina. In frame: Mina (left, foreground). Nobody else.",
+   "stagingBlock": "STAGING (keep exactly):\nPlace: Tiled entryway inside Mina's flat, just inside the front door; morning, soft morning daylight in the entrance and the corridor.\nPale wooden front door of Mina's flat with a steel lever handle is open at the start.\nIn frame: Mina at screen left, in the foreground, standing, facing Pale wooden front door of Mina's flat with a steel lever handle, wearing grey hoodie, jeans, canvas shoes and a backpack.\nNot in frame: Jun (Building corridor outside Mina's front door).\nNobody else is in the frame.\n\nPERFORMANCE (keep exactly):\nMina: strongly eyebrows knitted, head tilted, eyes searching, mouth slightly open; looking at Jun. Intent: intent note 11. Not a confident nod."
+  },
+  "S03_SH06": {
+   "framing": "FRAMING (this shot's camera; it wins over how the background picture is framed): medium shot, low angle. In frame: Mina (left, middle ground); Jun (right, foreground). Nobody else.",
+   "stagingBlock": "STAGING (keep exactly):\nPlace: Either side of Pale wooden front door of Mina's flat with a steel lever handle: Mina in Tiled entryway inside Mina's flat, just inside the front door; Jun in Building corridor outside Mina's front door; morning, soft morning daylight in the entrance and the corridor.\nPale wooden front door of Mina's flat with a steel lever handle is open at the start.\nIn frame: Mina at screen left, in the middle ground, standing, facing Pale wooden front door of Mina's flat with a steel lever handle, wearing grey hoodie, jeans, canvas shoes and a backpack.\nIn frame: Jun at screen right, in the foreground, standing, facing Pale wooden front door of Mina's flat with a steel lever handle.\nNobody else is in the frame.\n\nPERFORMANCE (keep exactly):\nMina: overwhelmingly sudden flinch, eyes wide, eyebrows up, quick step back, hands up; looking at Jun. Intent: intent note 13. Not a slow creeping dread.\nJun: clearly relaxed brow, steady breathing, soft eyes, shoulders down; looking at Mina. Intent: intent note 14. Not a frozen or empty face."
+  },
+  "S03_SH07": {
+   "framing": "FRAMING (this shot's camera; it wins over how the background picture is framed): medium close-up, eye level on Jun. In frame: Jun (center, middle ground). Nobody else.",
+   "stagingBlock": "STAGING (keep exactly):\nPlace: Building corridor outside Mina's front door; morning, soft morning daylight in the entrance and the corridor.\nPale wooden front door of Mina's flat with a steel lever handle is ajar at the start, held by Jun.\nIn frame: Jun in the center, in the middle ground, standing, facing Pale wooden front door of Mina's flat with a steel lever handle.\nNot in frame: Mina (Tiled entryway inside Mina's flat, just inside the front door).\nNobody else is in the frame.\n\nPERFORMANCE (keep exactly):\nJun: strongly steady gaze forward, jaw set, chin up, firm upright posture; looking at Mina. Intent: intent note 15. Not a hesitant shifting look."
+  },
+  "S03_SH08": {
+   "framing": "FRAMING (this shot's camera; it wins over how the background picture is framed): close-up, eye level, camera dolly in on Mina. In frame: Mina (center, foreground). Nobody else.",
+   "stagingBlock": "STAGING (keep exactly):\nPlace: Tiled entryway inside Mina's flat, just inside the front door; morning, soft morning daylight in the entrance and the corridor.\nPale wooden front door of Mina's flat with a steel lever handle is closed at the start.\nIn frame: Mina in the center, in the foreground, standing, facing Pale wooden front door of Mina's flat with a steel lever handle, wearing grey hoodie, jeans, canvas shoes and a backpack, holding phone with its screen lit.\nNot in frame: Jun (Building corridor outside Mina's front door).\nNobody else is in the frame.\n\nPERFORMANCE (keep exactly):\nMina: overwhelmingly eyes wide and unblinking, eyebrows raised and pinched, shallow breathing, body rigid, edging away; looking at phone with its screen lit. Intent: intent note 16. Not a sudden jump."
+  }
+ }
+}
