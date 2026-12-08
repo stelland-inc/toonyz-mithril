@@ -30,15 +30,24 @@ from app.prompts.rc3_templates import (
     ACTIVE_RC3_VIDEO_REQUEST_ROOM_PROMPT,
 )
 
-FACTS_VERSION = "facts-v1"
+# facts-v2 (fix pass, review R-4 / R-5, 2026-12-08): the scope of "only" (state changes), which shot a job starts
+# from, shot_facts over the direction's words and no review for that alone, the door's own name, the partly seen and
+# the loose props. The eight variants were not yet in use.
+FACTS_VERSION = "facts-v2"
 
 _WHAT = (
     "- 입력의 shot_facts는 샷(shot_id)마다 코드가 확정된 장면 상태에서 만든 사실을 영어로 준다. start_frame은 샷의 첫 "
-    "프레임이다: in_frame(화면 안 인물: ref, name, screen, depth, where, posture, facing, holding), at_frame_edge(화면 "
-    "가장자리에 흐릿한 어깨나 실루엣으로만 걸리는 인물), not_in_frame(화면 밖 인물과 그 where), doors(문마다 첫 프레임의 "
-    "상태와 문을 잡고 있는 인물), camera(카메라가 문의 어느 쪽에 서는지, 모르면 null). where는 그 인물이 서 있는 구역과 "
-    "문의 어느 쪽인지다. holding은 손에 든 물건이다. during_shot_after_start_frame은 첫 프레임 뒤, 샷 동안 일어나는 일이고 "
-    "doors_at_end_of_shot은 샷이 끝날 때의 문 상태다."
+    "프레임이다: in_frame(화면 안 인물: ref, name, screen, depth, where, posture, facing, holding), partly_in_frame(전경의 "
+    "흐릿한 어깨나 배경의 작고 흐릿한 모습으로만 보이는 인물, shown_as), not_in_frame(화면 밖 인물과 그 where), lying(놓여 "
+    "있는 물건과 그 위치), doors(문마다 첫 프레임의 상태와 문을 잡고 있는 인물), camera(카메라가 문의 어느 쪽에 서는지, "
+    "모르면 null). where는 그 인물이 서 있는 구역과 문의 어느 쪽인지다. holding은 손에 든 물건이다. "
+    "during_shot_after_start_frame은 첫 프레임 뒤, 샷 동안 일어나는 상태 변화다. doors_at_end_of_shot은 샷이 끝날 때의 문 "
+    "상태이며, doors_at_end_of_shot이 없으면 시작과 같다."
+)
+_DOOR = (
+    "- 문이 하나인 샷에서 doors의 door는 그 장소의 문 이름(room_sets에 있으면 그 이름)이고 looks_like는 그 문의 모습이다. "
+    "where, facing, camera, 사건에서는 그 짧은 이름으로 부른다. shot_facts의 문은 room_sets의 그 문과 같은 문이며 새 문이 "
+    "아니다. 문을 하나 더 그리거나 쓰지 않는다."
 )
 _DATA = (
     "- shot_facts에 없는 샷은 지금처럼 쓴다.",
@@ -48,23 +57,32 @@ _DATA = (
 RC3_STORYBOARD_FACTS_RULES = "\n".join((
     "## 샷의 사실 (shot_facts)",
     _WHAT,
+    _DOOR,
+    "- shot_facts는 코드가 검증한 장면 상태다. 누가 어느 구역과 문의 어느 쪽에 있는지, 문의 상태, 누가 무엇을 들고 "
+    "있는지가 direction의 글(composition, entry_state, exit_state 등)이나 그 밖의 표현과 다르면 shot_facts를 따른다. 이 "
+    "차이만으로 status=review를 내지 않는다.",
     "- 위치와 문은 shot_facts와 맞아야 한다(positions and doors must match shot_facts). start_state와 "
     "visual_instruction에서 인물을 where와 다른 구역이나 문의 다른 쪽에 두지 않고, 문의 상태를 start_frame의 doors와 "
     "다르게 쓰지 않는다. in_frame과 not_in_frame의 인물을 바꾸지 않는다.",
     "- 첫 프레임을 그린다(draw the start). during_shot_after_start_frame의 일과 그 결과(닫히는 문, 밀쳐진 인물, 집어 든 "
-    "물건)는 첫 프레임에 그리지 않는다.",
-    "- at_frame_edge의 인물은 화면 가장자리의 흐릿한 어깨나 실루엣으로만 쓰고, 얼굴이나 온몸을 쓰지 않는다.",
+    "물건)는 첫 프레임에 그리지 않는다. lying의 물건은 그 자리에 그린다.",
+    "- partly_in_frame의 인물은 shown_as대로만 쓴다: 전경이면 화면 가장자리의 흐릿한 어깨, 배경이면 작고 흐릿한 모습이다. "
+    "얼굴이나 온몸을 쓰지 않는다.",
     *_DATA,
 ))
 
 RC3_VIDEO_FACTS_RULES = "\n".join((
     "## 샷의 사실 (shot_facts)",
     _WHAT,
-    "- provider_prompt의 인물 위치와 문 상태는 shot_facts와 맞아야 한다(positions and doors must match shot_facts). "
-    "클립은 start_frame의 상태(인물의 where, 문의 doors, holding)에서 시작하고, 샷 동안에는 "
-    "during_shot_after_start_frame의 일만 그 순서대로 일어나며, doors_at_end_of_shot의 문 상태로 끝난다. 인물을 다른 "
-    "구역이나 문의 다른 쪽으로 옮기는 일은 during_shot_after_start_frame에 있을 때만 쓴다.",
-    "- at_frame_edge의 인물은 화면 가장자리의 흐릿한 어깨나 실루엣으로만 쓴다.",
+    _DOOR,
+    "- shot_facts는 코드가 검증한 장면 상태다. 누가 어느 구역과 문의 어느 쪽에 있는지, 문의 상태, 누가 무엇을 들고 "
+    "있는지가 direction의 글, neighbour_states나 그 밖의 표현과 다르면 shot_facts를 따른다. 이 차이만으로 status=review를 "
+    "내지 않는다.",
+    "- provider_prompt의 인물 위치, 문 상태, 손에 든 물건은 shot_facts와 맞아야 한다(positions and doors must match "
+    "shot_facts). 클립은 그 job의 첫 샷의 start_frame에서 시작한다. 인물이 구역이나 문의 쪽을 옮기는 일, 문의 상태가 "
+    "바뀌는 일, 손에 든 물건이 바뀌는 일은 during_shot_after_start_frame에 있는 것만 그 순서대로 쓴다. 연기, 대사, 카메라 "
+    "움직임은 지금처럼 direction과 job_context를 따른다.",
+    "- partly_in_frame의 인물은 shown_as대로만 쓴다: 전경이면 화면 가장자리의 흐릿한 어깨, 배경이면 작고 흐릿한 모습이다.",
     *_DATA,
 ))
 

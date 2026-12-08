@@ -303,9 +303,13 @@ async def process_rc3_storyboard(job_id: str) -> dict:
         # pure stamped read before anything is paid; it fails closed with the stamped readers off. Off, or with no
         # current stamped graph, nothing is read and the request is unchanged.
         if settings.rc3_handoff_carry_enabled and settings.rc3_scene_graph_enabled:
+            # Fix pass R-1: a scene the engine could not walk is left out (and recorded), never a failed job; R-5: each
+            # shot's door by its place set's own name.
+            skipped: list[dict[str, Any]] = []
             facts = rc3_handoff_carry.shot_facts(
                 direction_doc, [s.get("shot_id") for s in direction_doc["direction"].get("shots") or []],
-                keyframe_fixes=settings.rc3_keyframe_fixes_enabled)
+                keyframe_fixes=settings.rc3_keyframe_fixes_enabled, room_sets=room_sets, skipped=skipped)
+            await update_storyboard({"shotFacts": {"shots": [f["shot_id"] for f in facts], "skipped": skipped}})
             if facts:
                 payload = {**payload, "shot_facts": facts}
                 template = facts_prompts.storyboard(template)

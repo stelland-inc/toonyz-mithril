@@ -53,13 +53,15 @@ _OUTSIDE = re.compile(r"\b(?:outside|exterior)\b|밖", re.IGNORECASE)
 _AJAR = re.compile(r"\bajar\b")
 # The keyframe check's interior question (``keyframe_checklist``, the place record's elements).
 _INTERIOR_QUESTION = "This place has these fixed elements:"
-# CD-106 F-4b: how a close-up's partner is drawn, and the kind of its question in the keyframe check (soft).
-EDGE = "only a blurred shoulder or silhouette, no face"
+# CD-106 F-4b: the kind of a close-up partner's question in the keyframe check (soft: it never acts).
 EDGE_KIND = "edge"
 _EXACTLY = re.compile(r"Are there exactly [^?]*\?$")
 # CD-106 F-7: an ID's words ("I_NARIN_PHONE" → narin, phone) and a description's.
 _ID_SPLIT = re.compile(r"[^a-z0-9]+")
 _WORDS = re.compile(r"[a-z0-9]+")
+# Fix pass R-3: the only compounds that carry a key word, each a whole word (the whole-word rule alone would miss the
+# demo's "smartphone"; an open-ended tail rule linked "microphone", "whiskey", "newsletter", "flowering").
+COMPOUNDS: dict[str, tuple[str, ...]] = {"phone": ("smartphone", "cellphone", "handphone")}
 
 
 def says_outside(text: Any) -> bool:
@@ -131,32 +133,106 @@ def gloss_ajar(lines: list[str], indices: set[int] | frozenset[int]) -> list[str
     return out
 
 
+def partner_words(depth: Any, through: Any = False) -> str:
+    """F-4b, fix pass R-6: how a close-up's partner is drawn: a foreground one as a shoulder at the frame edge, a
+    background one small and blurred (seen through the open doorway when they stand across it)."""
+    if depth == "back":
+        return f"only small and blurred in the background{', seen through the open doorway' if through else ''}, no face"
+    return "only a blurred shoulder at the frame edge, no face"
+
+
 def facts_for_shot(direction_doc: dict[str, Any] | None, shot_id: str, first_frame: bool = True,
-                   shot_facts: bool = False) -> dict[str, Any] | None:
+                   shot_facts: bool = False, partners: bool = False) -> dict[str, Any] | None:
     """What the keyframe and the clip carry for ``shot_id``, from its stamped graph's v2 reader ``handoff_facts``
     (``rc3_state_v2.handoff_facts_v2``), or None: no current graph holds the shot, or its graph is unstamped (v1: no
     door positions, no room geometry). With the v2 readers not registered it fails closed (``StampedGraphError``), as
     the shot's STAGING would. ``shot_facts`` (CD-106): with the keys ``shotFacts`` and ``partners`` too; passed to the
-    reader only when asked, so CD-105's calls read exactly what they read before."""
+    reader only when asked, so CD-105's calls read exactly what they read before. ``partners`` (fix pass R-11, the
+    keyframe's read): ``partners`` only."""
     graph = sg._current_graph_with(direction_doc, shot_id)
     if not sg._stamped(graph):
         return None
     return sg._v2("handoff_facts", direction_doc, shot_id, first_frame=first_frame,
-                  **({"shot_facts": True} if shot_facts else {}))
+                  **({"shot_facts": True} if shot_facts else {}), **({"partners": True} if partners else {}))
 
 
-def shot_facts(direction_doc: dict[str, Any] | None, shot_ids: list[Any], keyframe_fixes: bool = True) -> list[dict[str, Any]]:
+def shot_facts(direction_doc: dict[str, Any] | None, shot_ids: list[Any], keyframe_fixes: bool = True,
+               room_sets: dict[str, Any] | None = None, skipped: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """CD-106 F-6 and the 06 half: the facts of each of ``shot_ids`` (``facts_for_shot(..., shot_facts=True)``), in
     that order, leaving out a shot no current stamped graph holds. ``keyframe_fixes`` (``rc3_keyframe_fixes_enabled``):
     the keyframe's own cast rule (who is present at the start; a close-up's subject and its partners), so 05 and 06 are
-    told who the keyframe shows. Never first-frame mode: nothing here binds a keyframe as a clip's opening frame. Fails
-    closed with the readers off."""
+    told who the keyframe shows. Never first-frame mode: nothing here binds a keyframe as a clip's opening frame.
+
+    Fix pass: a shot of a scene the engine could not walk (``ENGINE_ERROR``, ``ROOM_UNAVAILABLE``) is left out and, when
+    ``skipped`` is a list, recorded there as ``{sceneId, reason, shots}`` (R-1); each shot's single door is named once
+    in full and then by its short name, the place set's own (``room_sets``, R-5, R-9); its end is left out when it is
+    the start. Fails closed with the readers off and on a malformed stamp."""
     out = []
     for shot_id in shot_ids:
         facts = facts_for_shot(direction_doc, shot_id, first_frame=keyframe_fixes, shot_facts=True)
-        if facts:
-            out.append(facts["shotFacts"])
+        if not facts:
+            continue
+        if "unwalked" in facts:
+            if skipped is not None:
+                entry = next((e for e in skipped if e["sceneId"] == facts["sceneId"]), None)
+                if entry is None:
+                    entry = {"sceneId": facts["sceneId"], "reason": facts["unwalked"], "shots": []}
+                    skipped.append(entry)
+                entry["shots"].append(shot_id)
+            continue
+        out.append(_short_doors(facts["shotFacts"], _set_door(direction_doc, shot_id, room_sets)))
     return out
+
+
+def _door_like(name: Any) -> bool:
+    from app.core.rc3_bible_drafts import is_door
+
+    return is_door("structural", name)
+
+
+def _set_door(direction_doc: dict[str, Any] | None, shot_id: Any, room_sets: dict[str, Any] | None) -> str | None:
+    """R-5: the place set's own name for the shot's door: the one fixed element named as a door in the room sets
+    (``rc3_room_rules.room_sets``) of the shot's backgrounds, or None (none, or more than one)."""
+    shot = next((s for s in ((direction_doc or {}).get("direction") or {}).get("shots") or []
+                 if s.get("shot_id") == shot_id), {})
+    found: list[str] = []
+    for asset_id in shot.get("asset_ids") or []:
+        entry = (room_sets or {}).get(str(asset_id).removeprefix("BG:")) if str(asset_id).startswith("BG:") else None
+        for element in (entry or {}).get("fixed_elements") or []:
+            if _door_like(element) and element not in found:
+                found.append(element)
+    return found[0] if len(found) == 1 else None
+
+
+def _short_doors(facts: dict[str, Any], set_name: str | None) -> dict[str, Any]:
+    """R-9 (and R-5): a shot with one named door names it once in full (``looks_like``) and then by its short name,
+    the place set's (``set_name``), else "door" for a door; two doors, or an opening that is no door, keep their full
+    names. ``doors_at_end_of_shot`` is left out when it is the start. A copy is not made: ``facts`` is the reader's."""
+    start = facts["start_frame"]
+    end = facts.get("doors_at_end_of_shot")
+    names = {d["door"] for d in [*start["doors"], *(end or [])]}
+    full = next(iter(names)) if len(names) == 1 else None
+    # A one-word name ("door", the Bible's) is already short: nothing to shorten.
+    short = (set_name or ("door" if _door_like(full) else None)) if full and " " in full.strip() else None
+    if short:
+        mention = re.compile(r"\b(?:[Tt]he\s+)?(?:" + re.escape(full) + "|" + re.escape(full[0].lower() + full[1:]) + r")\b")
+
+        def say(text: Any) -> Any:
+            return mention.sub(f"the {short}", text) if isinstance(text, str) else text
+
+        for group in ("in_frame", "partly_in_frame", "not_in_frame", "lying"):
+            for entry in start[group]:
+                entry["where"] = say(entry["where"])
+                if "facing" in entry:
+                    entry["facing"] = say(entry["facing"])
+        start["camera"] = say(start["camera"])
+        facts["during_shot_after_start_frame"] = [say(x) for x in facts["during_shot_after_start_frame"]]
+        for doors in (start["doors"], end or []):
+            doors[:] = [{"door": short, "looks_like": full, **{k: v for k, v in d.items() if k != "door"}}
+                        for d in doors]
+    if end == start["doors"]:
+        facts.pop("doors_at_end_of_shot")
+    return facts
 
 
 def _id_words(entity: Any) -> list[str]:
@@ -166,30 +242,40 @@ def _id_words(entity: Any) -> list[str]:
 
 
 def _carries(description: Any, key: str) -> bool:
-    """F-7: ``key`` is a word of the description, or its plural, or ends one longer word whose head has at least four
-    letters ("smartphone", "cellphone"; never "earphone", nor "string" for "ring")."""
-    for word in _WORDS.findall(str(description or "").lower()):
-        if word in (key, f"{key}s", f"{key}es") or (word.endswith(key) and len(word) - len(key) >= 4):
-            return True
-    return False
+    """F-7, fix pass R-3: ``key`` is a whole word of the description, or its plural, or one of its known compounds
+    (``COMPOUNDS``) or theirs; never part of a longer word ("microphone", "whiskey", "newsletter")."""
+    forms = {f for word in (key, *COMPOUNDS.get(key, ())) for f in (word, f"{word}s", f"{word}es")}
+    return any(word in forms for word in _WORDS.findall(str(description or "").lower()))
+
+
+def _family(character: Any) -> list[str]:
+    """R-3: a character's life-stage family, by the character registry's own grouping (``name_part``): the ID's words
+    without its kind and its variant markers ("C_NARIN_CHILD" → ["narin"]; "C_MOM_OF_NARIN" → ["mom", "of", "narin"])."""
+    from app.core.character_registry import name_part
+
+    part = name_part({"variants": [{"id": str(character)}]})
+    return [w for w in _ID_SPLIT.split((part or "").lower()) if w]
 
 
 def item_links(spec: dict[str, Any] | None, asset_sources: dict[str, Any] | None) -> dict[str, str]:
     """F-7: ``{prop id: item asset id}`` for each prop a visible person holds in the shot spec (``props`` with
     ``heldBy``: in hand or worn, never pocketed) that is a Step 3 item with a drawn sheet (``ITEM:`` with an
-    ``imageRef``). By the item's ID (staging reused it), or by its words: the item ID's words that are words of a known
-    character's ID are its owner, the rest its key words; every key word is in the prop's description (``_carries``)
-    and every owner word is a word of the holder's ID. One to one: a prop two items match, or an item two props match,
-    has no link."""
+    ``imageRef``). By the item's ID (staging reused it), or by its words (fix pass R-3): the item ID opens with its
+    owner's life-stage family (``_family``: the longest family of a known character that its words begin with) when it
+    names one, and the rest are its key words; every key word is a whole word of the prop's description (``_carries``),
+    and an owned item links only in the hands of that family. One to one: a prop two items match, or an item two props
+    match, has no link; a wrong mandatory reference is worse than a missing one."""
     if not spec:
         return {}
-    owners = {w for c in spec.get("knownCharacters") or [] for w in _id_words(c)}
+    families = {tuple(_family(c)) for c in spec.get("knownCharacters") or []} - {()}
     items = {}
     for asset_id, source in (asset_sources or {}).items():
         if str(asset_id).startswith("ITEM:") and (source or {}).get("imageRef"):
             entity = asset_id.split(":", 1)[1]
             words = _id_words(entity)
-            items[asset_id] = (entity, {w for w in words if w in owners}, [w for w in words if w not in owners])
+            owner = max((f for f in families if len(f) < len(words) and tuple(words[:len(f)]) == f), key=len,
+                        default=())
+            items[asset_id] = (entity, owner, words[len(owner):])
     links: dict[str, str] = {}
     for prop in spec.get("props") or []:
         prop_id, holder = prop.get("entityId"), prop.get("heldBy")
@@ -197,7 +283,7 @@ def item_links(spec: dict[str, Any] | None, asset_sources: dict[str, Any] | None
             continue
         found = [asset_id for asset_id, (entity, owner, key) in items.items()
                  if prop_id == entity or (key and all(_carries(prop.get("description"), k) for k in key)
-                                          and owner <= set(_id_words(holder)))]
+                                          and (not owner or tuple(_family(holder)) == owner))]
         if len(found) == 1:
             links[prop_id] = found[0]
     taken = Counter(links.values())
@@ -205,28 +291,34 @@ def item_links(spec: dict[str, Any] | None, asset_sources: dict[str, Any] | None
 
 
 def _with_partners(items: list[dict[str, Any]], partners: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """F-4b: the head count expects each partner (``count``, ``names``, the question's number), and each partner's
-    "Is {name} visible? → no" becomes "Is {name} shown only as a blurred shoulder or silhouette at the frame edge, with
-    no face? → yes" (soft)."""
+    """F-4b, fix pass R-2 and R-6: the hard head count is told not to count a partner (its number, ``names`` and
+    correction stay the cast's, so a missing shoulder never asks for a full second figure and never acts), and each
+    partner's "Is {name} visible? → no" becomes a soft question for a shoulder at the frame edge (a foreground partner)
+    or a small blurred figure in the background (a background one)."""
     import app.core.rc3_visual_qa as vq
 
     absent = {f"Is {p['name']} visible?": p for p in partners}
+    kinds = []
+    for p in partners:
+        kind = "a small blurred figure in the background" if p.get("depth") == "back" else \
+            "a blurred shoulder at the frame edge"
+        if kind not in kinds:
+            kinds.append(kind)
+    note = f"Do not count {' or '.join(kinds)}. "
     out = []
     for item in items:
         if item.get("kind") == "crowd" and item.get("count") is not None:
-            count = item["count"] + len(partners)
-            item = {**item, "count": count,
-                    "question": _EXACTLY.sub(f"Are there exactly {vq._people(count)}?", item["question"])}
-            if "names" in item:
-                item["names"] = [*item["names"], *(p["name"] for p in partners)]
+            item = {**item, "question": _EXACTLY.sub(lambda m: note + m.group(0), item["question"])}
         elif item.get("kind") == "absent" and item.get("question") in absent:
             p = absent[item["question"]]
-            side = f"{p['side']} " if p.get("side") in ("left", "right") else ""
-            item = vq._item(EDGE_KIND, vq.SOFT,
-                            f"Is {p['name']} shown only as a blurred shoulder or silhouette at the frame edge, with no "
-                            "face?", "yes",
-                            f"redraw with {p['name']} only as a blurred shoulder or silhouette at the {side}frame edge, "
-                            "no face")
+            if p.get("depth") == "back":
+                question = f"Is {p['name']} shown only small and blurred in the background, with no face?"
+                correction = f"redraw with {p['name']} only small and blurred in the background, no face"
+            else:
+                side = f"{p['side']} " if p.get("side") in ("left", "right") else ""
+                question = f"Is {p['name']} shown only as a blurred shoulder at the frame edge, with no face?"
+                correction = f"redraw with {p['name']} only as a blurred shoulder at the {side}frame edge, no face"
+            item = vq._item(EDGE_KIND, vq.SOFT, question, "yes", correction)
         out.append(item)
     return out
 
@@ -235,8 +327,8 @@ def checklist(items: list[dict[str, Any]] | None, facts: dict[str, Any] | None) 
     """F-8: the keyframe check's questions (``rc3_visual_qa.keyframe_checklist``) with, for a split shot, one soft
     question per person, "Is {name} {in zone, on side of the door}, not in {the other zone}?", before the place
     questions; and, for a shot whose camera or zone is beyond the place (``facts["set"]``), without the interior
-    question. CD-106 F-4b: with ``facts["partners"]`` (only from ``facts_for_shot(..., shot_facts=True)``), the head
-    count expects each partner and each is asked for a shoulder at the frame edge (``_with_partners``). Renumbered (the
+    question. CD-106 F-4b: with ``facts["partners"]`` (only from ``facts_for_shot`` with ``partners`` or
+    ``shot_facts``), the head count does not count a partner and each is asked for softly (``_with_partners``). Renumbered (the
     checklist's own numbering, so nothing to change gives the same list). No facts or no items: the list as it was."""
     import app.core.rc3_visual_qa as vq
 

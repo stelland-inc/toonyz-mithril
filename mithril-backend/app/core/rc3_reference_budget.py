@@ -43,10 +43,11 @@ def classify(references: list[dict[str, Any]], spec: dict[str, Any] | None,
              linked: set[str] | frozenset[str] | None = None) -> list[dict[str, Any]]:
     """Each sheet reference with ``kind`` and ``tier`` (the reference itself is kept under ``ref``). Without a shot
     spec, every character and item counts as in frame (nothing can be told apart, so nothing is called optional).
-    ``linked`` (CD-106 F-7): item entities a held prop of the spec links to (``rc3_handoff_carry.item_links``), counted
-    as items in frame."""
+    ``linked`` (CD-106 F-7): the item asset IDs a held prop of the spec links to (``rc3_handoff_carry.item_links``),
+    counted as items in frame (by asset ID, so an ID with a colon is matched whole)."""
     visible = None if spec is None else {c.get("entityId") for c in spec.get("visibleCast") or []}
-    props = None if spec is None else {p.get("entityId") for p in spec.get("props") or []} | set(linked or ())
+    props = None if spec is None else {p.get("entityId") for p in spec.get("props") or []}
+    linked = set(linked or ())
     out: list[dict[str, Any]] = []
     background_seen = False
     for slot, ref in enumerate(references):
@@ -66,7 +67,7 @@ def classify(references: list[dict[str, Any]], spec: dict[str, Any] | None,
             else:
                 kind = CROP_BODY if ref.get("crop") else SHEET
         elif asset_id.startswith("ITEM:"):
-            kind = ITEM if props is None or entity in props else SHEET_NOT_IN_FRAME
+            kind = ITEM if props is None or entity in props or asset_id in linked else SHEET_NOT_IN_FRAME
         else:
             kind = SHEET
         tier = OPTIONAL if kind in DROP_ORDER else MANDATORY

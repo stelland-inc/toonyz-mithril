@@ -166,7 +166,8 @@ def framing_line(spec: dict[str, Any] | None, named: bool = False, camera: str |
     ``camera`` (CD-105 F-4a, ``rc3_handoff_carry_enabled``): the sentence saying which side of a door the camera stands
     on (``rc3_handoff_carry.camera_side``), added at the end; None or empty, as before. ``partners`` (CD-106 F-4b, the
     same switch): a close-up's partners (``{name, side, depth}``), named after the cast as "At the frame edge, only a
-    blurred shoulder or silhouette: …"; None or empty, as before."""
+    blurred shoulder: …" or, for a background one, "In the background, only small and blurred: …"; None or empty, as
+    before."""
     if not spec:
         return None
     f = spec.get("framing") or {}
@@ -180,8 +181,11 @@ def framing_line(spec: dict[str, Any] | None, named: bool = False, camera: str |
     on = f" on {toward}" if toward else ""
     cast = spec.get("visibleCast") or []
     who = "; ".join(_placed(c) for c in cast)
-    edge = "; ".join(_placed(p) for p in partners or [])
-    edge = f" At the frame edge, only a blurred shoulder or silhouette: {edge}." if edge else ""
+    fore = "; ".join(_placed(p) for p in partners or [] if p.get("depth") != "back")
+    back = "; ".join(_placed(p) for p in partners or [] if p.get("depth") == "back")
+    # Fix pass R-6: a foreground partner is a shoulder at the frame edge, a background one small and blurred.
+    edge = (f" At the frame edge, only a blurred shoulder: {fore}." if fore else "") + (
+        f" In the background, only small and blurred: {back}." if back else "")
     seen = f" In frame: {who}.{edge} Nobody else." if who else " No character in frame."
     where = f" {camera}" if camera else ""
     return f"FRAMING (this shot's camera; it wins over how the background picture is framed): {head}{on}.{seen}{where}"

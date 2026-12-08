@@ -187,7 +187,7 @@ async def process_rc3_frame(job_id: str) -> dict:
         # stamped readers off, as STAGING does.
         handoff = settings.rc3_handoff_carry_enabled and settings.rc3_scene_graph_enabled
         carry = (rc3_handoff_carry.facts_for_shot(direction_doc, shot_id, first_frame=settings.rc3_keyframe_fixes_enabled,
-                                                  shot_facts=True)  # CD-106 F-4b: a close-up's partners too
+                                                  partners=True)  # CD-106 F-4b: a close-up's partners too (R-11)
                  if handoff else None)
         shot_spec: dict[str, Any] | None = None
         spec_check: dict[str, Any] | None = None
@@ -199,7 +199,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             # are reconciled with it before anything is paid for.
             shot_spec = rc3_shot_spec.build(direction_doc, shot_id, face_hidden)
             links = rc3_handoff_carry.item_links(shot_spec, sources) if carry else {}
-            linked = {asset_id.split(":", 1)[1] for asset_id in links.values()}
+            linked = set(links.values())  # by asset ID (fix pass R-8)
             spec_check = rc3_shot_spec.validate(shot_spec, list(frame.get("asset_ids") or []), sources,
                                                 **({"items": links} if links else {}))
             if spec_check["missing"]:
@@ -469,8 +469,9 @@ async def process_rc3_frame(job_id: str) -> dict:
             direction_doc, shot_id, {}, continuity=settings.rc3_continuity_fixes_enabled,
             sheet_look=settings.rc3_sheet_look_enabled, first_frame=settings.rc3_keyframe_fixes_enabled,
             split_place=settings.rc3_zone_views_enabled,
-            # CD-105 F-2/F-3/F-5b, and CD-106 F-4b: a close-up's partner stays at the frame edge.
-            **({"handoff": True, "partners": True} if handoff else {}),
+            # CD-105 F-2/F-3/F-5b, and CD-106 F-4b: a close-up's partner stays in frame, only where the facts read gave
+            # one (R-11: a failed partner read draws without).
+            **({"handoff": True, **({"partners": True} if carry and carry["partners"] else {})} if handoff else {}),
         )
             if settings.rc3_scene_graph_enabled
             else None

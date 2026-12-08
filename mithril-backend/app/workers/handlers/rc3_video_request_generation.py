@@ -493,11 +493,15 @@ async def process_rc3_video_request(job_id: str) -> dict:
         # CD-106 (the 06 half; rc3_handoff_carry_enabled, with the scene graph): the plan's shots' facts from the walked
         # scene graph, with their block, last. A pure stamped read before anything is paid (fails closed with the
         # stamped readers off). Off, or with no current stamped graph, nothing is read and the request is unchanged.
-        facts = (
-            rc3_handoff_carry.shot_facts(direction_doc, [sid for job in plan["jobs"] for sid in job["shot_ids"]],
-                                         keyframe_fixes=settings.rc3_keyframe_fixes_enabled)
-            if settings.rc3_handoff_carry_enabled and settings.rc3_scene_graph_enabled else []
-        )
+        facts: list[dict[str, Any]] = []
+        if settings.rc3_handoff_carry_enabled and settings.rc3_scene_graph_enabled:
+            # Fix pass R-1: a scene the engine could not walk is left out (and recorded), never a failed job; R-5: each
+            # shot's door by its place set's own name.
+            skipped: list[dict[str, Any]] = []
+            facts = rc3_handoff_carry.shot_facts(
+                direction_doc, [sid for job in plan["jobs"] for sid in job["shot_ids"]],
+                keyframe_fixes=settings.rc3_keyframe_fixes_enabled, room_sets=room_sets, skipped=skipped)
+            await update_plan({"shotFacts": {"shots": [f["shot_id"] for f in facts], "skipped": skipped}})
         if facts:
             template = facts_prompts.video_request(template)
         payload = rc3_video.video_payload(
