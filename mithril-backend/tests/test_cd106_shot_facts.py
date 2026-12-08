@@ -17,14 +17,14 @@ import pytest
 from app.core import rc3_scene_graph as sg
 from tests.test_cd105_handoff_carry import (
     AJAR,
-    ENTRY_MID,
-    HALL_MID,
-    Q_ENTRY,
     CAMERA_IN,
     DOOR,
     ENTRY,
+    ENTRY_MID,
+    HALL_MID,
     IN_ENTRY,
     IN_HALL,
+    Q_ENTRY,
 )
 from tests.test_cd105_handoff_off_baseline import DEMO_ON, FIX, keyframe_env
 from tests.test_cd106_shot_facts_off_baseline import (
