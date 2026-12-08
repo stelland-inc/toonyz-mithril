@@ -1482,3 +1482,19 @@ def test_n6_a_scene_without_zones_lists_no_loose_prop_without_a_place(registered
     (sh01,) = carry.shot_facts(doc, ["S02_SH01"])
     assert sh01["start_frame"]["lying"] == []
     assert "paper cup" not in (sg.staging_for_shot(doc, "S02_SH01", {}, continuity=True) or "")
+
+
+@pytest.mark.parametrize("description,items,linked", [
+    pytest.param("a key ring", ["I_NARIN_KEY", "I_NARIN_RING"], None, id="key ring",  # probe8: two items' key words
+                 marks=pytest.mark.xfail(strict=True, reason="N-4 follow-up not built yet")),
+    pytest.param("a silver ring", ["I_NARIN_KEY", "I_NARIN_RING"], "ITEM:I_NARIN_RING", id="adjective"),
+    pytest.param("a ring", ["I_NARIN_RING"], "ITEM:I_NARIN_RING", id="alone"),
+    pytest.param("a key ring", ["I_NARIN_RING"], "ITEM:I_NARIN_RING", id="no key item"),
+])
+def test_n4_a_key_word_after_another_item_s_key_word_is_a_compound(description, items, linked):
+    from app.core import rc3_handoff_carry as carry
+
+    spec = {"knownCharacters": ["C_NARIN"], "props": [{"entityId": "prop_x", "heldBy": "C_NARIN",
+                                                      "description": description}]}
+    links = carry.item_links(spec, {f"ITEM:{i}": {"imageRef": "u"} for i in items})
+    assert links.get("prop_x") == linked
