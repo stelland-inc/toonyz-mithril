@@ -399,3 +399,16 @@ def test_r1_a_place_with_a_room_has_no_unsure_zone():
     zones = _zones(a="the entryway", b="corridor by the door")
     assert carry.unsure_zones(zones, DOORS, roomless=True) == {"b"}
     assert carry.unsure_zones(zones, DOORS, roomless=False) == set()
+
+
+def test_r2_the_doorway_set_without_a_door_element_or_its_look():
+    """Mutation remediation (places on 312ed85f4)."""
+    from app.core import rc3_places
+
+    rule = ("- The people in frame stand beyond the open door, outside this place; of the room, only the edge of the "
+            "doorway in front of the camera may appear.")
+    head = "SET (the camera stands inside this place at its door, looking out through it; keep how the door looks):"
+    assert rc3_places.beyond_set_block(None, "the front door", camera=False, doorway=True) == f"{head}\n{rule}"
+    bare = {"elements": [{"element": "door", "wall": "far"}]}
+    assert rc3_places.beyond_set_block(bare, "the front door", camera=False, doorway=True) == (
+        f"{head}\n- The door and its frame: door.\n{rule}")
