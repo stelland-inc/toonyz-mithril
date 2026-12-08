@@ -145,13 +145,15 @@ def facts_for_shot(direction_doc: dict[str, Any] | None, shot_id: str, first_fra
                   **({"shot_facts": True} if shot_facts else {}))
 
 
-def shot_facts(direction_doc: dict[str, Any] | None, shot_ids: list[Any], first_frame: bool = True) -> list[dict[str, Any]]:
+def shot_facts(direction_doc: dict[str, Any] | None, shot_ids: list[Any], keyframe_fixes: bool = True) -> list[dict[str, Any]]:
     """CD-106 F-6 and the 06 half: the facts of each of ``shot_ids`` (``facts_for_shot(..., shot_facts=True)``), in
-    that order, leaving out a shot no current stamped graph holds. ``first_frame``: the keyframe's cast rule
-    (``rc3_keyframe_fixes_enabled``), so 05 is told who the keyframe will show. Fails closed with the readers off."""
+    that order, leaving out a shot no current stamped graph holds. ``keyframe_fixes`` (``rc3_keyframe_fixes_enabled``):
+    the keyframe's own cast rule (who is present at the start; a close-up's subject and its partners), so 05 and 06 are
+    told who the keyframe shows. Never first-frame mode: nothing here binds a keyframe as a clip's opening frame. Fails
+    closed with the readers off."""
     out = []
     for shot_id in shot_ids:
-        facts = facts_for_shot(direction_doc, shot_id, first_frame=first_frame, shot_facts=True)
+        facts = facts_for_shot(direction_doc, shot_id, first_frame=keyframe_fixes, shot_facts=True)
         if facts:
             out.append(facts["shotFacts"])
     return out

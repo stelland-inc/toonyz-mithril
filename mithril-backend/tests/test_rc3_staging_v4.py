@@ -154,10 +154,16 @@ F2B_CONDITIONS_TEMPLATES = {
     for b in BASES for blocking in ("", "_blocking") for step3 in ("", "_step3")}
 # #1077 P3: the candidate 02 texts, sent only on the Sandbox for a project that names one.
 CANDIDATE_TEMPLATES = {"rc3_adaptation_script_cand_no_purpose_rules", "rc3_adaptation_script_canon_cand_no_purpose_rules"}
+# CD-106: the 05 and 06 templates with the shot_facts block (the four 05 bases, with and without the room block and
+# E-04's looks block, and the four 06 bases); off everywhere.
+CD106_FACTS_TEMPLATES = {
+    *(f"rc3_storyboard{room}{step3}_facts" for room in ("", "_room") for step3 in ("", "_step3")),
+    *(f"rc3_video_request{n}{r}_facts" for n in ("", "_neighbours") for r in ("", "_room")),
+}
 LATER_TEMPLATES = (
     W1_ROOM_TEMPLATES | RC3_01_TEMPLATES | SANDBOX_MERGE_TEMPLATES | STEP4_TEMPLATES | E02_TEMPLATES
     | SEMANTIC_REVIEW_TEMPLATES | SHEET_EDIT_TEMPLATES | CORRECTION_TEMPLATES | EVAL_TEMPLATES | SC2_BLOCKING_TEMPLATES
-    | E04_STEP3_TEMPLATES | CANDIDATE_TEMPLATES | F2B_CONDITIONS_TEMPLATES
+    | E04_STEP3_TEMPLATES | CANDIDATE_TEMPLATES | F2B_CONDITIONS_TEMPLATES | CD106_FACTS_TEMPLATES
 )
 # Entries changed on purpose after P3, as they were before the change, so the digest below still proves that nothing
 # else moved. Audit RC3-02 (2026-11-20): the 02 prompts gained the purpose block.

@@ -305,7 +305,7 @@ async def process_rc3_storyboard(job_id: str) -> dict:
         if settings.rc3_handoff_carry_enabled and settings.rc3_scene_graph_enabled:
             facts = rc3_handoff_carry.shot_facts(
                 direction_doc, [s.get("shot_id") for s in direction_doc["direction"].get("shots") or []],
-                first_frame=settings.rc3_keyframe_fixes_enabled)
+                keyframe_fixes=settings.rc3_keyframe_fixes_enabled)
             if facts:
                 payload = {**payload, "shot_facts": facts}
                 template = facts_prompts.storyboard(template)

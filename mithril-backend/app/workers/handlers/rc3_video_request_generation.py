@@ -495,7 +495,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
         # stamped readers off). Off, or with no current stamped graph, nothing is read and the request is unchanged.
         facts = (
             rc3_handoff_carry.shot_facts(direction_doc, [sid for job in plan["jobs"] for sid in job["shot_ids"]],
-                                         first_frame=settings.rc3_keyframe_fixes_enabled)
+                                         keyframe_fixes=settings.rc3_keyframe_fixes_enabled)
             if settings.rc3_handoff_carry_enabled and settings.rc3_scene_graph_enabled else []
         )
         if facts:

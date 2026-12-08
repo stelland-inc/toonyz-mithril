@@ -178,7 +178,7 @@ def test_the_cast_follows_the_keyframe_s_first_frame_rule(registered):
     from app.core import rc3_handoff_carry as carry
 
     doc = scene_doc()
-    wide = carry.shot_facts(doc, ["S03_SH02"], first_frame=False)[0]["start_frame"]
+    wide = carry.shot_facts(doc, ["S03_SH02"], keyframe_fixes=False)[0]["start_frame"]
     assert [p["ref"] for p in wide["in_frame"]] == ["C_MINA", "C_JUN"]  # no close-up rule: both in frame
     assert wide["at_frame_edge"] == [] and wide["not_in_frame"] == []
 
