@@ -266,7 +266,8 @@ def test_not_ready_words_each_reason_whole_and_puts_the_approval_first(gate_on):
 
 
 def test_not_ready_compares_no_references_unless_given_live_sheets(gate_on):
-    frame = _frame("A", references=[{"assetId": "CHAR:C_MINA", "role": "sheet", "imageRef": "https://cdn/m.png"}])
+    sent = [{"assetId": "CHAR:C_MINA", "role": "sheet", "imageRef": "https://cdn/m.png"}]
+    frame = _frame("A", references=sent, inputReferences=sent)
     assert rc3_video.storyboard_not_ready(_storyboard(), [frame]) == []
 
 
