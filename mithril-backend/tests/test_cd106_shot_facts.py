@@ -1463,7 +1463,8 @@ async def test_n5_a_failed_partner_read_is_logged_and_recorded_on_the_keyframe(m
         result = await handler.process_rc3_frame("frame-1")
     assert result["status"] == "completed", state.queue.failures
     assert state.runs.frame["partnersError"] == "RuntimeError: partner read failed"
-    assert any("partner" in r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING)
+    assert any(r.getMessage() == "[RC3-FRAME] frame-1: the close-up partner read failed, drawn without one: "
+               "RuntimeError: partner read failed" for r in caplog.records if r.levelno >= logging.WARNING)
     assert "At the frame edge" not in state.runs.frame["sentPrompt"]
     monkeypatch.setattr(v2, "_carry_partner_entries", lambda *a, **k: [])
     state, _asked = keyframe_env(monkeypatch, "S03_SH02")
@@ -1497,3 +1498,38 @@ def test_n4_a_key_word_after_another_item_s_key_word_is_a_compound(description, 
                                                       "description": description}]}
     links = carry.item_links(spec, {f"ITEM:{i}": {"imageRef": "u"} for i in items})
     assert links.get("prop_x") == linked
+
+
+# --- N fixes: mutation remediation -----------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("follower", ["with", "in", "on", "of", "from", "that", "which", "and", "or", "at", "to", "for",
+                                      "by", "near", "under", "over", "beside", "against", "while", "as", "is", "was",
+                                      "the", "a", "an", "its", "his", "her", "their"])
+def test_n4_each_word_that_may_follow_the_thing_itself(follower):
+    from app.core import rc3_handoff_carry as carry
+
+    assert carry._carries(f"a phone {follower} something", "phone") is True
+    assert carry._carries("a phone something", "phone") is False
+
+
+def test_n4_a_key_word_at_the_start_is_preceded_by_nothing():
+    """The first word has nothing before it (never the description's last word)."""
+    from app.core import rc3_handoff_carry as carry
+
+    spec = {"knownCharacters": ["C_NARIN", "C_JUN"],
+            "props": [{"entityId": "prop_x", "heldBy": "C_NARIN", "description": "phone and key"}]}
+    sources = {"ITEM:I_NARIN_PHONE": {"imageRef": "u"}, "ITEM:I_JUN_KEY": {"imageRef": "v"}}  # Jun's key: not hers
+    assert carry.item_links(spec, sources) == {"prop_x": "ITEM:I_NARIN_PHONE"}
+
+
+def test_n5_the_recorded_partner_error_is_cut_to_300_characters(registered, monkeypatch):
+    from app.core import rc3_handoff_carry as carry
+    from app.core import rc3_state_v2 as v2
+
+    def broken(*_a, **_k):
+        raise RuntimeError("x" * 400)
+
+    monkeypatch.setattr(v2, "_carry_partner_entries", broken)
+    facts = carry.facts_for_shot(scene_doc(), "S03_SH02", partners=True)
+    assert facts["partners"] == [] and facts["partnersError"] == ("RuntimeError: " + "x" * 400)[:300]
