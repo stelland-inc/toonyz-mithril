@@ -1538,3 +1538,29 @@ def test_n5_the_recorded_partner_error_is_cut_to_300_characters(registered, monk
     monkeypatch.setattr(v2, "_carry_partner_entries", broken)
     facts = carry.facts_for_shot(scene_doc(), "S03_SH02", partners=True)
     assert facts["partners"] == [] and facts["partnersError"] == ("RuntimeError: " + "x" * 400)[:300]
+
+
+def _unnamed_door(doc: dict) -> dict:
+    """Scene 3's door with neither a staging description nor a Bible name (``_door_name`` is None)."""
+    graph = doc["sceneGraphs"]["SCENE_03"]["graph"]
+    graph["scene"]["geography"]["openings"][0]["description"] = ""
+    graph["stamp"]["reader"]["geo"]["openings"]["door_front"]["name"] = ""
+    return doc
+
+
+@pytest.mark.xfail(strict=True, reason="merge M-1: a partner by a door with no name gets a broken side clause")
+def test_merge_m1_a_partner_by_a_door_with_no_name_stands_in_their_zone_alone(registered):
+    """Merge M-1 (found by the merge's statev2 mutation run): a door with no name is never worded, so a partner beside it
+    stands "in {zone}" alone in the facts and the partners read, as in STAGING; never "…, on the inside of the "."""
+    from app.core import rc3_handoff_carry as carry
+
+    doc = _unnamed_door(scene_doc())
+    (sh02,) = carry.shot_facts(doc, ["S03_SH02"])
+    assert [e["where"] for e in sh02["start_frame"]["in_frame"]] == [f"in the {HALL_MID}"]
+    assert [e["where"] for e in sh02["start_frame"]["partly_in_frame"]] == [f"in the {ENTRY_MID}"]
+    assert [p["where"] for p in carry.facts_for_shot(doc, "S03_SH02", partners=True)["partners"]] == [
+        f"in the {ENTRY_MID}"]
+    for handoff in (True, False):
+        block = sg.staging_for_shot(doc, "S03_SH02", {}, first_frame=True, handoff=handoff, partners=True)
+        assert (f"At the frame edge: Mina at screen left, in the foreground, in the {ENTRY_MID}: only a blurred shoulder,"
+                " no face.") in block
