@@ -843,3 +843,32 @@ def test_unchecked_word_for_word_and_each_reason_once():
     assert gate.unchecked(doc, facts, skipped)[0]["why"] == (
         "no shot facts: the reader skipped scene SC1 (ENGINE_ERROR); nothing of the shot is checked")
     assert gate.unchecked(doc, facts) == [out[0]]
+
+
+# --- second round (campaign 20261209T042410-aaa03e): the words at the end of the text --------------------------------
+
+
+@pytest.mark.parametrize("entry_state, position, expected", [
+    ("현관문이 잠겨 있지", "open", [D_STATE]),  # the negation's words run past the text: the state stands
+    ("현관문이 닫혀 있지", "open", [D_STATE]),
+    ("현관문이 잠겨 있지 않아 바람이 분다.", "open", []),  # negated two words on, not at the text's end
+    ("회색 현관문 옆 닫힌", "open", []),  # the lookback never wraps round to the text's last word
+])
+def test_a_korean_state_at_the_text_s_end(entry_state, position, expected):
+    assert _codes(_direction(entry_state, [_door(position)])) == expected
+
+
+@pytest.mark.parametrize("composition, expected", [
+    ("현관문의", []),  # a genitive door word at the end has no material after it
+    ("현관문의 금속.", [D_MATERIAL]),
+])
+def test_a_korean_genitive_material_at_the_text_s_end(composition, expected):
+    assert _codes(_direction(composition=composition, doors=[_door("closed")], record=RECORD_WOOD)) == expected
+
+
+def test_an_off_scale_camera_size_is_named_in_unchecked():
+    camera: list = []
+    gate.after_storyboard(_board(("S1", "Mina stands.", "Close-up.")), _doc(("S1", _cam("XLS"), {})), [_facts("S1")],
+                          camera)
+    assert camera == [{"shot_id": "S1", "why": "STAGING's camera size (XLS) is not on the compared scale: the "
+                                                "frame's shot size is not checked"}]
