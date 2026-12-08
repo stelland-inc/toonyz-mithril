@@ -314,6 +314,7 @@ def test_walls_set_block_exactly():
         {"element": "desk", "wall": "left"},
         {"element": "lamp", "identity": "brass lamp", "wall": "left"},
         {"element": "shelf", "identity": "white shelf", "wall": "behind"},
+        {"element": "mirror", "wall": "behind"},
         {"element": "rug", "identity": "red rug"},
         {"element": "chair", "identity": "x", "wall": "ceiling"},
         {"element": "  ", "identity": "ghost"},
@@ -323,7 +324,7 @@ def test_walls_set_block_exactly():
         _WALLS_HEAD,
         "- On the far wall (the wall the background picture faces): bed (oak bed).",
         "- On the left wall (as the background picture sees it): desk; lamp (brass lamp).",
-        "- On the wall opposite the far wall: shelf (white shelf).",
+        "- On the wall opposite the far wall: shelf (white shelf); mirror.",
         "- Elsewhere in the room: rug (red rug); chair (x).",
         _WALLS_TAIL,
     ]
@@ -360,6 +361,8 @@ def test_threshold_set_block_reads_only_door_elements_and_names_none_on_a_tie():
     assert places.threshold_set_block(tie, threshold).splitlines() == [_head("open"), _THRESHOLD_TAIL]
     assert places.threshold_set_block({"elements": [{"element": "window"}]}, threshold).splitlines() == [
         _head("open"), _THRESHOLD_TAIL]
+    by_name = {"elements": [{"element": "back door", "identity": "pale"}, {"element": "front door", "identity": "pale"}]}
+    assert places.threshold_set_block(by_name, threshold).splitlines()[1] == "- The door and its frame: front door (pale)."
     assert places.threshold_set_block({"elements": [{"element": "door"}]}, threshold).splitlines() == [
         _head("open"), "- The door and its frame: door.", _THRESHOLD_TAIL]
 
