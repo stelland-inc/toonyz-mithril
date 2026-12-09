@@ -51,7 +51,9 @@ BASE = "8017223a6+pd-prompts-a20735f0f+adaptation-rules-49532c4a9"  # re-recorde
 # rc3_handoff_carry_enabled, off, in runConfig; the three storyboard 'writes' digests only, the writes without runConfig
 # equal to 4cbf6cf7e's, cd105-2026-12-08/02-build-report.md), and for CD-109 (2026-12-09: rc3_step45_consistency_enabled,
 # off, in runConfig; re-recorded on a git archive of 541bb508b with only app/config.py's new field, and the CD-109 tree
-# with every change gives the same three storyboard 'writes' digests)
+# with every change gives the same three storyboard 'writes' digests), and for S2-A (2026-12-09:
+# rc3_step5_request_fixes_enabled, off, in runConfig; re-recorded on a git archive of 58ed32939 with only app/config.py's
+# new field, and the S2-A tree with every change gives the same three storyboard 'writes' digests)
 
 
 def _sha(value: Any) -> str:

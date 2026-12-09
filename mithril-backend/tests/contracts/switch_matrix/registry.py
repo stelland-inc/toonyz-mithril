@@ -176,6 +176,17 @@ SWITCHES: tuple[S, ...] = (
       # page writes acknowledgedReasons (rc3_keyframe_acceptance.REVIEW_BLOCKS_STEP6).
       interacts=("rc3_handoff_carry_enabled", "rc4_rc3_reference_roles_enabled", "rc4_request_record_enabled",
                  "rc4_video_request_keyframes_enabled")),
+    # S2-A (output-first step 2, slice A, 2026-12-09): off leaves every request and stored write byte-identical
+    # (tests/test_s2a_off_baseline.py); on, tests/test_s2a_request_fixes.py.
+    S("rc3_step5_request_fixes_enabled", "C",
+      "S2-A: with CD-109 on, a looking-out keyframe's room picture demoted to the door's look (or left out) with the "
+      "looking-out rule; a blocked door worded as blocking (event, door state, STAGING, keyframe check, 05/06 facts); a "
+      "prop description carried over a scene boundary without its momentary state (recorded)",
+      needs=("rc3_step45_consistency_enabled", "rc3_handoff_carry_enabled", "rc3_scene_graph_enabled"),
+      # It changes the same keyframe image requests as CD-109's fixes and the roles legend, and the 05/06 facts the
+      # request record digests.
+      interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc4_rc3_reference_roles_enabled",
+                 "rc4_request_record_enabled")),
     # Stream F1, adaptation fidelity: stored source-check data only, no provider request.
     S("rc4_adaptation_rules_enabled", "F1", "F1-02: deterministic adaptation findings in sourceChecks",
       needs=("rc3_source_checks_enabled",)),
