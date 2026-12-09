@@ -39,7 +39,7 @@ def test_each_staging_size_is_said_with_its_name(size, said):
 
 @pytest.mark.parametrize(("angle", "said"), [
     ("top", "bird's-eye (top-down)"), ("high", "high angle"), ("eye", "eye level"), ("low", "low angle"),
-    ("pov", gate.POV_NAME)])
+    ("pov", "point of view (POV)")])
 def test_each_staging_angle_is_said_by_name(angle, said):
     doc = _doc(("S1", _cam(angle=angle), {}))
     (out,) = gate.framing(doc, [_facts("S1")])

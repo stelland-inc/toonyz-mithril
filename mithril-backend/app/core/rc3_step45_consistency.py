@@ -920,8 +920,8 @@ def framing(direction_doc: dict[str, Any] | None, facts: list[dict[str, Any]] | 
         out.append(entry)
         if not isinstance(entry, dict):
             continue
-        staging = _staging_shot(doc, entry.get("shot_id")) if doc else None
-        camera = ((staging or ("", {}))[1].get("camera") or {}) if staging else {}
+        staging = _staging_shot(doc, entry.get("shot_id"))
+        camera = (staging[1].get("camera") or {}) if staging else {}
         size, angle = camera.get("size"), camera.get("angle")
         said: dict[str, str] = {}
         if size in STAGING_SIZE_CLASS:
