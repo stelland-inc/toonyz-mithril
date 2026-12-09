@@ -15,7 +15,7 @@ from typing import Any
 
 from app.core.clip_duration import snap_to_grid
 from app.core.rc3_direction import _text, canonical
-from app.core import rc3_dialogue, rc3_scene_text, rc3_voices
+from app.core import rc3_dialogue, rc3_keyframe_acceptance, rc3_scene_text, rc3_voices
 from app.core.rc3_storyboard import frame_prompt, frame_request
 from app.prompts.rc3 import contracts
 from app.prompts.rc3_neighbour_rules import neighbour_states
@@ -396,6 +396,7 @@ def video_payload(
     neighbours: bool = False,
     room_sets: dict[str, Any] | None = None,
     keyframes: dict[str, Any] | None = None,
+    shot_facts: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Prompt 06 user payload: the seven inputs (R4).
 
@@ -409,6 +410,10 @@ def video_payload(
     C-08 (D9, the 06 part; ``RC4_VIDEO_REQUEST_KEYFRAMES_ENABLED``): with ``keyframes`` (``keyframe_input``) another input,
     ``approved_keyframes``: which attached image is which shot's approved keyframe, and how 06 is to read it. None or
     empty leaves the payload byte-identical.
+
+    CD-106 (``rc3_handoff_carry_enabled``): with ``shot_facts`` (``rc3_handoff_carry.shot_facts`` for the plan's shots)
+    another input, last, which the facts block of the 06 system text reads. None or empty leaves the payload
+    byte-identical.
     """
     shot_ids = [sid for job in plan["jobs"] for sid in job["shot_ids"]]
     direction = direction_doc["direction"]
@@ -427,6 +432,8 @@ def video_payload(
         payload["room_sets"] = room_sets
     if keyframes:
         payload["approved_keyframes"] = keyframes
+    if shot_facts:
+        payload["shot_facts"] = shot_facts
     return payload
 
 
@@ -545,6 +552,43 @@ def frame_image_current(
         return False
 
 
+def _acceptance_gate() -> tuple[bool, bool]:
+    """CD-109 (3): ``(gate on, visual check expected)`` from the settings, read at call time. The gate is on only with
+    ``rc3_step45_consistency_enabled``, ``rc3_handoff_carry_enabled`` and ``rc3_scene_graph_enabled`` all on (the
+    switch needs the other two); off, nothing after the first switch found off is read and the answer is
+    ``(False, False)``. The check is expected with ``rc3_visual_qa_enabled`` on as well (the scene graph is on)."""
+    from app.config import get_settings
+
+    settings = get_settings()
+    for name in ("rc3_step45_consistency_enabled", "rc3_handoff_carry_enabled", "rc3_scene_graph_enabled"):
+        if not getattr(settings, name, False):
+            return False, False
+    return True, bool(getattr(settings, "rc3_visual_qa_enabled", False))
+
+
+def keyframe_blockers(frame: dict[str, Any], qa_expected: bool) -> tuple[dict[str, Any], list[dict[str, str]]]:
+    """CD-109 (3): the frame's acceptance (``rc3_keyframe_acceptance.evaluate``) and the reasons that keep it out of
+    Step 6 even with a director's approval (``rc3_keyframe_acceptance.unacknowledged``): every failed reason, and
+    review reasons only while ``REVIEW_BLOCKS_STEP6`` is on (unacknowledged ones)."""
+    acceptance = rc3_keyframe_acceptance.evaluate(frame, qa_expected=qa_expected)
+    return acceptance, rc3_keyframe_acceptance.unacknowledged(acceptance, frame.get("approval"))
+
+
+def _director_approved(
+    frame: dict[str, Any],
+    storyboard_doc: dict[str, Any],
+    asset_sources: dict[str, dict[str, Any]] | None,
+    scene_texts: dict[str, dict[str, str]] | None,
+) -> bool:
+    approval = frame.get("approval") or {}
+    return bool(
+        approval
+        and frame.get("imageKey")
+        and approval.get("imageKey") == frame.get("imageKey")
+        and frame_image_current(frame, storyboard_doc, asset_sources, scene_texts)
+    )
+
+
 def frame_approved(
     frame: dict[str, Any],
     storyboard_doc: dict[str, Any],
@@ -555,14 +599,16 @@ def frame_approved(
 
     The approval pins the image; the image must be drawn from the frame's current text. The
     approval's ``storyboardDigest`` is recorded but no longer compared.
+
+    CD-109 (3), with ``rc3_step45_consistency_enabled`` on: the frame must also pass its keyframe acceptance
+    (``keyframe_blockers``): a failed frame is never approved; a review frame is (its reasons are reported by
+    ``storyboard_review_summary``) unless ``REVIEW_BLOCKS_STEP6`` is on, then only when its approval acknowledges every
+    review code. Off, the rule above alone (the switches are read only after it holds).
     """
-    approval = frame.get("approval") or {}
-    return bool(
-        approval
-        and frame.get("imageKey")
-        and approval.get("imageKey") == frame.get("imageKey")
-        and frame_image_current(frame, storyboard_doc, asset_sources, scene_texts)
-    )
+    if not _director_approved(frame, storyboard_doc, asset_sources, scene_texts):
+        return False
+    on, qa_expected = _acceptance_gate()
+    return not (on and keyframe_blockers(frame, qa_expected)[1])
 
 
 def storyboard_approved(
@@ -579,6 +625,71 @@ def storyboard_approved(
         sid in by_shot and frame_approved(by_shot[sid], storyboard_doc, asset_sources)
         for sid in shot_ids
     )
+
+
+NOT_APPROVED = "NOT_APPROVED"
+
+
+def storyboard_not_ready(
+    storyboard_doc: dict[str, Any],
+    frames: list[dict[str, Any]],
+    asset_sources: dict[str, dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """CD-109 (3): why ``storyboard_approved`` refuses, per shot in storyboard order:
+    ``[{"shotId", "acceptance", "reasons"}]``. ``acceptance`` is the frame's status (``None`` with no frame doc);
+    ``reasons`` are ``NOT_APPROVED`` (no director approval of the current image) and the acceptance reasons that are
+    not admitted. Only shots that block are listed; empty when the storyboard is approved (or names no shot)."""
+    _, qa_expected = _acceptance_gate()
+    by_shot = {f.get("shotId"): f for f in frames}
+    out: list[dict[str, Any]] = []
+    for frame_entry in (storyboard_doc.get("storyboard") or {}).get("frames") or []:
+        sid = frame_entry.get("shot_id")
+        frame = by_shot.get(sid)
+        if frame is None:
+            out.append({"shotId": sid, "acceptance": None, "reasons": [
+                {"code": rc3_keyframe_acceptance.NOT_DRAWN, "detail": "no frame", "source": "frame"}]})
+            continue
+        acceptance, blockers = keyframe_blockers(frame, qa_expected)
+        reasons = list(blockers)
+        if not _director_approved(frame, storyboard_doc, asset_sources, None):
+            reasons.insert(0, {"code": NOT_APPROVED, "detail": "no approval of the current image", "source": "approval"})
+        if reasons:
+            out.append({"shotId": sid, "acceptance": acceptance["status"], "reasons": reasons})
+    return out
+
+
+def storyboard_review_summary(
+    storyboard_doc: dict[str, Any],
+    frames: list[dict[str, Any]],
+    *,
+    qa_expected: bool = False,
+) -> list[dict[str, Any]]:
+    """CD-109 (3): the review reasons a person should look at, per shot in storyboard order, in the shape of
+    ``storyboard_not_ready`` (``[{"shotId", "acceptance", "reasons"}]``, so ``not_ready_summary`` words it too). Pure
+    (the caller passes ``qa_expected``); lists a shot's review reasons whose code its approval does not acknowledge,
+    whatever its status, and only shots that have some. Not a refusal: review reasons do not block while
+    ``rc3_keyframe_acceptance.REVIEW_BLOCKS_STEP6`` is off."""
+    by_shot = {f.get("shotId"): f for f in frames}
+    out: list[dict[str, Any]] = []
+    for frame_entry in (storyboard_doc.get("storyboard") or {}).get("frames") or []:
+        sid = frame_entry.get("shot_id")
+        frame = by_shot.get(sid)
+        if frame is None:
+            continue
+        acceptance = rc3_keyframe_acceptance.evaluate(frame, qa_expected=qa_expected)
+        reasons = rc3_keyframe_acceptance.to_review(acceptance, frame.get("approval"))
+        if reasons:
+            out.append({"shotId": sid, "acceptance": acceptance["status"], "reasons": reasons})
+    return out
+
+
+def not_ready_summary(not_ready: list[dict[str, Any]]) -> str:
+    """One line per blocking shot for a refusal message: ``S01_SH02 (failed: CODE, CODE)``."""
+    parts = []
+    for shot in not_ready:
+        codes = list(dict.fromkeys(r["code"] for r in shot["reasons"]))
+        parts.append(f"{shot['shotId']} ({shot['acceptance'] or 'no frame'}: {', '.join(codes)})")
+    return "; ".join(parts)
 
 
 def clip_request(

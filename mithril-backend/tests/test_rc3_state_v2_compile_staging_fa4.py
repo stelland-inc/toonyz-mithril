@@ -29,8 +29,9 @@ from tests.test_rc3_state_v2_readers_b2_3 import CARDS, _doc
 # The approved registry: nine readers at P4-F.a-4, eleven since P4-F.b-2 added the two visual-QA checklists, twelve
 # since P4-F.c-2b added the episode end state, 13 since P4-F.c-3 added the ledger events, 14 since P4-F.d-1 added
 # the shot spec, 15 since P4-F.d-2 added the audio events, 17 since P4-F.d-3 added the vocal and ability events.
+# CD-105 added ``handoff_facts`` (the 18th: ``rc3_handoff_carry.facts_for_shot``'s reader).
 READERS = ["ability_events", "audio_events", "clip_checklist", "compile_performance", "compile_staging", "condition_of", "end_state", "episode_end_state",
-           "initial_state", "keyframe_checklist", "ledger_events", "look_for_shot", "names_for_shot",
+           "handoff_facts", "initial_state", "keyframe_checklist", "ledger_events", "look_for_shot", "names_for_shot",
            "places_for_shot", "shot_spec", "vocal_events", "walk"]
 ALONE = [{"entity_id": HOST}]
 ZONES = {"z_bed": "the narrow bed", "z_hall": "the short hall"}
@@ -214,7 +215,7 @@ def test_malformed_or_unwalked_stamps_still_fail_closed_for_look(monkeypatch):
 
 
 def test_the_registry_holds_the_approved_readers_and_never_check():
-    assert sorted(v2._READERS) == READERS and len(v2._READERS) == 17
+    assert sorted(v2._READERS) == READERS and len(v2._READERS) == 18
     assert v2._READERS["compile_staging"] is v2.compile_staging_v2
     assert "check" not in v2._READERS
     assert sg._V2_READERS == {}  # the real registry: nothing registered by importing or by any test

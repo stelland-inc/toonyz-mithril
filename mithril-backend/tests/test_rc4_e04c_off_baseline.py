@@ -47,7 +47,11 @@ WRITE = os.environ.get("E04C_WRITE_OFF_BASELINE") == "1"
 BASE = "8017223a6+pd-prompts-a20735f0f+adaptation-rules-49532c4a9"  # re-recorded at the integration merge (C-12 added a setting and a
 # config key since a600340b4), at the 2026-12-05 sandbox sync (the PD's 2026-12-04 prompt text and versions; sandbox's
 # rc3_candidates_enabled, off, in runConfig) and at the 2026-12-06 sandbox sync (#1078 records rc4_adaptation_rules_enabled,
-# off, in runConfig; the only difference, docs/audit/sync-sandbox-2026-12-06/fixture_proof/)
+# off, in runConfig; the only difference, docs/audit/sync-sandbox-2026-12-06/fixture_proof/), and for CD-105 (2026-12-08:
+# rc3_handoff_carry_enabled, off, in runConfig; the three storyboard 'writes' digests only, the writes without runConfig
+# equal to 4cbf6cf7e's, cd105-2026-12-08/02-build-report.md), and for CD-109 (2026-12-09: rc3_step45_consistency_enabled,
+# off, in runConfig; re-recorded on a git archive of 541bb508b with only app/config.py's new field, and the CD-109 tree
+# with every change gives the same three storyboard 'writes' digests)
 
 
 def _sha(value: Any) -> str:

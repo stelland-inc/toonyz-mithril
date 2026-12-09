@@ -1265,6 +1265,33 @@ class Settings(BaseSettings):
     # version is drawn as today, and the draw records why. Off, the route answers 404, the page reads nothing and every
     # sheet request is byte-identical.
     rc4_sheet_from_record_enabled: bool = False
+    # CD-105 (audit cd105-2026-12-08, F-1/F-2/F-3/F-4a/F-5a/F-5b/F-8; owner: "make sure no information gets lost between
+    # steps"): who stands on which side of a door reaches the keyframe and the clip, also for a place without a
+    # Background Bible room. The clip's STAGING keeps the keyframe's split place; each in-frame line names its zone and
+    # its side of the door; one line says STAGING wins over the text above it; what lies beyond an open or ajar door is
+    # named and "ajar" glossed once; FRAMING says where the camera stands when the foreground gives it; a roomless shot
+    # that shows or looks through the far side of a door is flagged (FAR_SIDE_HAS_NO_PICTURE); a roomless zone described
+    # as outside counts as beyond the place, so a shot whose camera or zone is there gets the outside SET; the keyframe
+    # check asks each person's side in a split shot and does not check a shot beyond the place against the interior.
+    # Stamped (v2) scene graphs only. Code-built text: no model template moves. In no quality profile. Off, no new
+    # argument reaches any reader and every request is byte-identical (tests/test_cd105_handoff_off_baseline.py).
+    # CD-106 (the same switch; audit F-6, the 06 half, F-7, F-4b): the storyboard (05) and the video instructions (06)
+    # get each shot's facts from the walked scene graph (`shot_facts`, with the `*_facts` template variants: eight
+    # lock entries); a held prop that is a Step 3 item with a drawn sheet brings that sheet to the keyframe (a code-side
+    # map, no staging prompt change); a keyframe close-up keeps its over-the-shoulder partner as a blurred shoulder at
+    # the frame edge (STAGING, FRAMING, the check's head count). Off: byte-identical
+    # (tests/test_cd106_shot_facts_off_baseline.py).
+    rc3_handoff_carry_enabled: bool = False
+    # CD-109 (Step 4/5 consistency initiative, 2026-12-09; owner: "Step 5 must not start with contradictory Step 4
+    # data", "do not silently accept visually inconsistent outputs"). With rc3_handoff_carry_enabled and the scene graph
+    # also on: (1) a deterministic Step 4 gate in the storyboard job (Direction vs STAGING before 05 is paid for; 05's
+    # prose vs STAGING and shot_facts before any keyframe is queued); a contradiction is a checkError with the shot,
+    # the fields, their sources and versions, so no keyframe is queued; (2) keyframe request fixes: the edge partner's
+    # hair and outfit, the room's walls from the place record when there is no Bible room, a threshold SET and camera
+    # for a split shot with no foreground person, the interior picture demoted when the camera stands outside; (3) a
+    # keyframe acceptance gate: a frame with a hard visual-QA finding or a blocking reference warning cannot be
+    # approved, so Step 6 cannot start. Off: byte-identical (tests/test_cd109_off_baseline.py).
+    rc3_step45_consistency_enabled: bool = False
 
     # --- Stream F1 · CEO Feature 1, adaptation fidelity (master plan 2026-11-27 §2, §3). Append-only; every switch off
     # by default, and off leaves the stored data byte-identical (snapshot in tests/test_rc3_adaptation_rules.py). ------

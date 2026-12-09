@@ -319,7 +319,7 @@ def test_a_stamp_reads_the_same_after_json(registered):
 
 def test_the_registry_has_both_readers_and_one_alone_opens_nothing_else(monkeypatch):
     assert v2._READERS["vocal_events"] is v2.vocal_events_v2 and v2._READERS["ability_events"] is v2.ability_events_v2
-    assert len(v2._READERS) == 17
+    assert len(v2._READERS) == 18  # 18 with CD-105's handoff_facts
     voices, _ = _stamp(_voices())
     monkeypatch.setattr(sg, "_V2_READERS", {})
     assert v2.register_readers(["vocal_events"]) == ["vocal_events"]

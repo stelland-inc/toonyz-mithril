@@ -71,6 +71,10 @@ FLAGS = list(itertools.product([False, True], repeat=8))
 # not fail this test). 2026-12-05 sandbox sync: the 23 entries the PD's 2026-12-04 prompt edit moved take sandbox's lock
 # values, and the file is in the order ``python -m scripts.prompts lock`` writes (sorted), as the merged lock now is.
 BASE_LOCK = Path(__file__).parent / "fixtures" / "rc3_sc2_base_prompts_lock_86179f24a.json"
+# Base entries a later change bumped on purpose, with their new versions; every other base entry stays as SC-2 found it.
+# CD-104 (2026-12-08): the watcher of a dream, memory or vision, in the direction craft and take rules.
+CHANGED_LATER = {"rc3_direction_editor": "v3", "rc3_direction_editor_takes": "v3", "rc3_direction_reading": "v5",
+                 "rc3_direction_reading_source": "v5.source-v2"}
 
 
 @pytest.fixture
@@ -123,7 +127,9 @@ def test_the_lock_adds_the_twenty_entries_each_after_its_v4_template_and_moves_n
     for base_id in found:  # each right after its v4 entry
         assert re.search(rf'  "{base_id}": \{{\n[^}}]*\}},\n  "{base_id}_blocking": ', text), base_id
     lock, base = json.loads(text), json.loads(BASE_LOCK.read_text(encoding="utf-8"))
-    assert {k: lock.get(k) for k in base} == base  # every base entry, unchanged
+    kept = {k: v for k, v in base.items() if k not in CHANGED_LATER}
+    assert {k: lock.get(k) for k in kept} == kept  # every other base entry, unchanged
+    assert {k: lock[k]["version"] for k in CHANGED_LATER} == CHANGED_LATER  # each one a deliberate version bump
     assert [k for k in lock if k in base] == list(base)  # and in the base's order
 
 

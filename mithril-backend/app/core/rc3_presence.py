@@ -143,7 +143,7 @@ def _there(states: list[Any], exit_state: Any, index: int, cid: str) -> bool:
 
 
 def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result: dict[str, Any] | None,
-          frames: Any = None) -> dict[str, Any]:
+          frames: Any = None, watchers: Any = None) -> dict[str, Any]:
     """``{skipped, findings}`` for one staged scene. ``scene`` is the script scene, ``shots`` the direction's shots of
     the scene, ``reply`` the staging reply and ``result`` the engine's evaluation of it (``states``, ``effectiveExit``).
     Each finding is ``{shot, entity, reason, missing, actors, eventCount, beats}``: ``reason`` is acts or witness,
@@ -156,7 +156,12 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
     default) had them in ``in_frame`` of the shot before or after: the observed failure is a person cut from the middle
     of a run of shots that show them, and a person the reply never framed nearby (a crowded room, a close shot of two
     hands) is not asked for. Then at most ``MAX_WITNESSES`` witness findings per shot, in the cast's order. Like the walk,
-    ``frames`` can only take a witness out, never add one."""
+    ``frames`` can only take a witness out, never add one.
+
+    ``watchers`` (CD-104, ``rc3_watchers.Watchers``): a watcher of a dream, memory or vision whom the shot does not place
+    (no action beat of theirs and no line of theirs said aloud there) is never required in it, as an actor or as a
+    witness, and their reaction there does not count as someone acting in it, so it never makes the others witnesses
+    either (CD104R-Low-3, accepted); a shot that places them is checked as before. None: as before."""
     cast = cast_of(scene)
     direction = _dicts(shots)
     if len(cast) > MAX_CAST or len(direction) > MAX_SHOTS:
@@ -189,17 +194,19 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
         if shot_id not in index or not _ok_shot(shot_id):
             continue  # a shot staging left out is the engine's and the plan's to report; a malformed id is never used
         i = index[shot_id]
+        # CD-104: the watchers this shot does not place are not in it: neither required nor counted as acting there.
+        away = watchers.away(scene.get("scene_id"), beats, shot) if watchers else frozenset()
         actors: dict[str, set[str]] = {}
         for beat_id in shot.get("primary_beat_ids") or []:
             beat = beats.get(beat_id) or {}
             if beat.get("kind") in _VISIBLE:
                 for ref in beat.get("actor_refs") or []:
-                    if ref in members:
+                    if ref in members and ref not in away:
                         actors.setdefault(ref, set()).add(beat["kind"])
         wanted: dict[str, str] = {cid: ACTS for cid in actors}
         if len(actors) >= 2:
             for cid in cast:
-                if cid not in wanted and _there(states, exit_state, i, cid) and nearby(i, cid):
+                if cid not in wanted and cid not in away and _there(states, exit_state, i, cid) and nearby(i, cid):
                     wanted[cid] = WITNESS
         kept = _kept(staged[i])
         events = len(_events(staged[i]))

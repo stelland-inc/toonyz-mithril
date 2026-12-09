@@ -93,3 +93,17 @@ if __name__ == "__main__":
         target.write_text(json.dumps(v1_visual_qa_outputs(sources=_sources(folder, label_of=lambda key: key[:8])),
                                      indent=0, sort_keys=True))
         print("wrote", target, len(json.loads(target.read_text())), "outputs")
+
+
+def test_cd105_the_handoff_carry_leaves_every_v1_checklist_as_it_was():
+    """CD-105 F-8 (rc3_handoff_carry_enabled): a v1 shot has no hand-off facts, so its keyframe checklist is unchanged."""
+    from app.core import rc3_handoff_carry as carry
+
+    for _label, scenes in _sources(FIX):
+        doc = {"sceneGraphs": {sid: {"graph": e.get("graph")} for sid, e in scenes.items() if e.get("graph")},
+               "sceneGraphDigest": "d", "directionDigest": "d"}
+        for entry in scenes.values():
+            graph = entry.get("graph")
+            for shot_id in [x.get("shot_id") for x in sg._scene(graph).get("shots") or []] if graph else []:
+                items = vq.keyframe_checklist(doc, shot_id, conditions=True, sheet_look=True, keyframe_fixes=True)
+                assert carry.checklist(items, carry.facts_for_shot(doc, shot_id)) == items

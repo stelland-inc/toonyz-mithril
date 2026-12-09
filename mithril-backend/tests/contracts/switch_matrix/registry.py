@@ -146,6 +146,36 @@ SWITCHES: tuple[S, ...] = (
       "only, Question B, proposed) through a new template function; no approved version draws as today",
       # The page reads the looks through GET /rc4-sheet-looks, which answers only with the Step 3 records switch on.
       needs=("rc3_step3_foundation_enabled", "rc3_step3_records_enabled")),
+    # CD-105 (render hand-off, audit cd105-2026-12-08) and CD-106 (shot facts): off leaves every request byte-identical
+    # (tests/test_cd105_handoff_off_baseline.py, tests/test_cd106_shot_facts_off_baseline.py); on,
+    # tests/test_cd105_handoff_carry.py and tests/test_cd106_shot_facts.py.
+    S("rc3_handoff_carry_enabled", "C",
+      "CD-105: keyframe and clip STAGING say each person's side of a door, what lies through it and how far ajar is "
+      "open (STAGING wins over the text above); the clip keeps the split place; FRAMING says the camera's side; a "
+      "roomless zone described as outside gets the outside SET and a far-side warning; the keyframe check asks the "
+      "sides. CD-106: 05 and 06 get each shot's facts (shot_facts, the *_facts templates); a held Step 3 item's sheet "
+      "joins the keyframe; a close-up keeps its partner at the frame edge (STAGING, FRAMING, the check's count). "
+      "Stamped scene graphs only",
+      needs=("rc3_scene_graph_enabled",),
+      # Both change the same keyframe image requests (the roles legend) and clip submits (the request record's id
+      # line): the text each adds is independent of the other's.
+      interacts=("rc4_rc3_reference_roles_enabled", "rc4_request_record_enabled")),
+    # CD-109 (Step 4/5 consistency, 2026-12-09): off leaves every request and stored write byte-identical
+    # (tests/test_cd109_off_baseline.py); on, tests/test_cd109_step4_gate.py, tests/test_cd109_step5_request.py and
+    # tests/test_cd109_keyframe_acceptance.py.
+    S("rc3_step45_consistency_enabled", "C",
+      "CD-109: a deterministic Step 4 gate in the storyboard job (Direction vs STAGING before 05, 05's prose vs "
+      "STAGING and shot_facts before any keyframe is queued); keyframe request fixes (edge partner's hair and outfit, "
+      "the room's walls from the place record, a threshold SET and camera for a split shot, the interior picture "
+      "demoted for a camera outside, FRAMING over the prose's shot size, first-frame gaze); a keyframe acceptance "
+      "gate before Step 6 (a failed frame is never approved, a review frame needs acknowledged reasons)",
+      needs=("rc3_handoff_carry_enabled", "rc3_scene_graph_enabled"),
+      # The keyframe fixes add text to the same image requests as the roles legend, and the clip keeps the keyframe's
+      # walls (its room set), which the request record also changes; a failed frame is kept out of Step 6 (the
+      # keyframes-in-06 switch reads the same approved frames). Review reasons are reported, not blocking, until the
+      # page writes acknowledgedReasons (rc3_keyframe_acceptance.REVIEW_BLOCKS_STEP6).
+      interacts=("rc3_handoff_carry_enabled", "rc4_rc3_reference_roles_enabled", "rc4_request_record_enabled",
+                 "rc4_video_request_keyframes_enabled")),
     # Stream F1, adaptation fidelity: stored source-check data only, no provider request.
     S("rc4_adaptation_rules_enabled", "F1", "F1-02: deterministic adaptation findings in sourceChecks",
       needs=("rc3_source_checks_enabled",)),

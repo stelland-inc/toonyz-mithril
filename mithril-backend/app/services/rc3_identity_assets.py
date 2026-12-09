@@ -115,6 +115,10 @@ async def crops_for(
     return doc
 
 
+# CD-109: a face-hidden character with no usable crops, left out of the references (``hidden_needs_crops``).
+HIDDEN_NO_CROPS = "face_hidden_no_crops"
+
+
 async def identity_references(
     runs: Any,
     job: Any,
@@ -127,6 +131,7 @@ async def identity_references(
     clip: bool = False,
     cut_now: bool = True,
     limit: int | None = None,
+    hidden_needs_crops: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     """The references with each character sheet replaced by its crops, and what was chosen per entity.
 
@@ -134,6 +139,9 @@ async def identity_references(
     changed; a sheet a W4 state sheet replaced (``stateKey`` on the reference) already shows it.
     Items, backgrounds and anything that is not a character sheet pass through unchanged.
     ``limit`` (clips): the most references the provider takes; face crops are dropped to fit it.
+    ``hidden_needs_crops`` (CD-109, ``rc3_step45_consistency_enabled``; spot-check note 1): a face-hidden character with
+    no usable crops is sent no image instead of its whole sheet (the sheet shows the face); its hair and outfit reach the
+    prompt as text. Off: the whole sheet, as before.
     """
     entries: list[tuple[dict[str, Any], str | None, str, dict[str, Any] | None, dict[str, Any] | None]] = []
     for reference in references:
@@ -162,6 +170,9 @@ async def identity_references(
     for reference, entity, name, doc, pick in entries:
         if not entity or pick is None:
             out.append(reference)
+            continue
+        if pick["use"] is None and hidden_needs_crops and entity in face_hidden:
+            chosen[entity] = {"crops": [], "reason": HIDDEN_NO_CROPS}
             continue
         if pick["use"] is None:
             out.append(reference)

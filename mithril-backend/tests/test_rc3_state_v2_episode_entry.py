@@ -355,7 +355,7 @@ def test_nothing_is_registered_and_the_inputs_are_not_changed():
     state = copy.deepcopy(opening["state"])
     v2.initial_state_v2(opening["state"], "episode_none", s.bible_room())
     assert previous == before and opening["state"] == state
-    assert len(v2._READERS) == 17 and sg._V2_READERS == {}  # later increments registered other readers, not these
+    assert len(v2._READERS) == 18 and sg._V2_READERS == {}  # later increments registered other readers, not these
     assert not {"episode_none", "episode_positions"} & set(v2._READERS)
 
 

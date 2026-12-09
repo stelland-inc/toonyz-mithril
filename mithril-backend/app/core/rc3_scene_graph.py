@@ -685,7 +685,8 @@ def _split_place(state: dict[str, Any], in_frame: list[dict[str, Any]], zones: d
 
 def compile_staging(
     graph: dict[str, Any] | None, shot_id: str, names: dict[str, str], continuity: bool = False,
-    sheet_look: bool = False, first_frame: bool = False, split_place: bool = False,
+    sheet_look: bool = False, first_frame: bool = False, split_place: bool = False, handoff: bool = False,
+    partners: bool = False,
 ) -> str | None:
     """The STAGING block for one shot, or None when the graph has no such shot.
 
@@ -709,10 +710,18 @@ def compile_staging(
     ``split_place`` (``RC3_ZONE_VIEWS_ENABLED``, intent rc3-one-background-for-every-zone): when the
     characters in frame stand in different zones, the place says who is where and names the
     opening between them, instead of only the first character's zone.
+
+    ``handoff`` (``RC3_HANDOFF_CARRY_ENABLED``, CD-105): for a stamped graph, each person's side of the door, what lies
+    through an open door and the size of "ajar" (``rc3_state_v2.compile_staging_v2``); passed only when on, so the
+    reader is called exactly as before with it off. An unstamped (v1) graph is compiled as before.
+
+    ``partners`` (``RC3_HANDOFF_CARRY_ENABLED``, CD-106 F-4b): for a stamped graph's keyframe, a close-up's
+    over-the-shoulder partner stays at the frame edge (``rc3_state_v2.compile_staging_v2``); passed only when on.
     """
     if _stamped(graph):
         return _v2("compile_staging", graph, shot_id, names, continuity=continuity, sheet_look=sheet_look,
-                   first_frame=first_frame, split_place=split_place)
+                   first_frame=first_frame, split_place=split_place, **({"handoff": True} if handoff else {}),
+                   **({"partners": True} if partners else {}))
     scene = _scene(graph)
     shots = scene.get("shots") or []
     index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
@@ -863,9 +872,11 @@ def staging_record(status: dict[str, Any], block: str | None) -> dict[str, Any]:
 
 def staging_for_shot(
     direction_doc: dict[str, Any] | None, shot_id: str, names: dict[str, str], continuity: bool = False,
-    sheet_look: bool = False, first_frame: bool = False, split_place: bool = False,
+    sheet_look: bool = False, first_frame: bool = False, split_place: bool = False, handoff: bool = False,
+    partners: bool = False,
 ) -> str | None:
-    """The STAGING block for a shot from a current direction doc, or None (missing, stale, failed)."""
+    """The STAGING block for a shot from a current direction doc, or None (missing, stale, failed). ``handoff``:
+    ``compile_staging``'s (CD-105); ``partners``: ``compile_staging``'s (CD-106)."""
     if not graph_is_current(direction_doc):
         return None
     for entry in (direction_doc or {}).get("sceneGraphs", {}).values():
@@ -874,7 +885,7 @@ def staging_for_shot(
             continue
         block = compile_staging(
             graph, shot_id, names, continuity=continuity, sheet_look=sheet_look, first_frame=first_frame,
-            split_place=split_place,
+            split_place=split_place, **({"handoff": True} if handoff else {}), **({"partners": True} if partners else {}),
         )
         if block:
             return block

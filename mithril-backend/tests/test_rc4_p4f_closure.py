@@ -30,6 +30,7 @@ import pytest
 
 from app.core import (
     rc3_episode_state,
+    rc3_handoff_carry,
     rc3_ledger,
     rc3_shot_spec,
     rc3_sound_plan,
@@ -62,6 +63,10 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # --- v2 readers ---------------------------------------------------------------------------------------------------
     C + "rc3_episode_state.py::end_state_from_graphs": (V2, "self", "episode_end_state reader (F.c-2b)"),
     C + "rc3_episode_state.py::episode_end_state": (V2, "via:end_state_from_graphs", "rc3EndState (F.c-2b)"),
+    C + "rc3_handoff_carry.py::facts_for_shot": (V2, "self", "handoff_facts reader (CD-105); an unstamped graph has "
+                                                             "no facts"),
+    C + "rc3_handoff_carry.py::shot_facts": (V2, "via:facts_for_shot", "shot_facts for 05 and 06 (CD-106), through "
+                                                                       "the handoff_facts reader"),
     C + "rc3_ledger.py::_shot_events": (V2, "self", "ledger_events reader (F.c-3)"),
     C + "rc3_ledger.py::proposals_from_graphs": (V2, "via:_shot_events", "ledger proposals (F.c-3)"),
     C + "rc3_ledger.py::contradictions": (V2, "sg", "initial_state, dispatched"),
@@ -160,6 +165,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_clip_generation.py::_start_next": (STRUCTURAL, None, "transition chains"),
     W + "rc3_cut_generation.py::_jl_cuts": (STRUCTURAL, None, "transitions"),
     W + "rc3_direction_generation.py::_timeline_state": (STRUCTURAL, None, "W1 timelines"),
+    W + "rc3_direction_generation.py::_find_watchers": (STRUCTURAL, None, "W1 timelines: the dream watchers (CD-104)"),
     C + "rc3_derived.py::_skip": (STRUCTURAL, None, "W1: the scenes off the main timeline (P4-D-4a)"),
     C + "rc3_derived.py::ledger_args": (STRUCTURAL, None, "W1 skip, W2 by_entity, W3 locations (P4-D-4a)"),
     "app/services/rc3_derived_inputs.py::scene_world": (STRUCTURAL, None, "W1/W6 timelines (P4-D-4a)"),
@@ -174,6 +180,10 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_lipsync.py::find_line": (ACTING, None, "in_frame"),
     W + "rc3_clip_generation.py::_speaker_on_screen": (ACTING, None, "in_frame: L-2, E2E 2026-11-18"),
     W + "rc3_lipsync.py::performance_tag": (ACTING, None, "performance"),
+    # CD-109 (Step 4 gate): STAGING's camera (size, angle) of the current graph's shot, against 05's prose; every state
+    # fact it compares (doors, who is where) comes from the shot_facts the handoff_facts reader built.
+    C + "rc3_step45_consistency.py::_staging_shot": (ACTING, None, "a staged shot's camera (framing)"),
+    C + "rc3_step45_consistency.py::after_storyboard": (ACTING, None, "the staged camera through _staging_shot"),
     # SC-2c: the presence check reads a staging reply's in_frame and performances; who is there comes from the engine
     # result stage_scenes passes it (its evaluated states), never from a walk of its own. The repair's scope (SC2C-R-H1)
     # compares the first and the repaired reply's in_frame, performances and reacts_to.
@@ -437,6 +447,8 @@ EXERCISERS = {
     C + "rc3_episode_state.py::end_state_from_graphs":
         lambda e: rc3_episode_state.end_state_from_graphs(e.direction, e.graphs, SCRIPT),
     C + "rc3_episode_state.py::episode_end_state": lambda e: rc3_episode_state.episode_end_state(e.doc, SCRIPT),
+    C + "rc3_handoff_carry.py::facts_for_shot": lambda e: [rc3_handoff_carry.facts_for_shot(e.doc, sid) for sid in e.shots],
+    C + "rc3_handoff_carry.py::shot_facts": lambda e: rc3_handoff_carry.shot_facts(e.doc, e.shots),
     C + "rc3_ledger.py::_shot_events": lambda e: [rc3_ledger._shot_events(g) for g in (e.s02, e.s03)],
     C + "rc3_ledger.py::proposals_from_graphs":
         lambda e: rc3_ledger.proposals_from_graphs(e.direction, e.graphs, EPISODE, world=True, locations=e.locations),
@@ -474,6 +486,8 @@ V1_STATE_HELPERS = sorted(V1_ONLY)
 EXPECTED = {
     C + "rc3_episode_state.py::end_state_from_graphs": {"episode_end_state"},
     C + "rc3_episode_state.py::episode_end_state": {"episode_end_state"},
+    C + "rc3_handoff_carry.py::facts_for_shot": {"handoff_facts"},
+    C + "rc3_handoff_carry.py::shot_facts": {"handoff_facts"},
     C + "rc3_ledger.py::_shot_events": {"ledger_events"},
     C + "rc3_ledger.py::proposals_from_graphs": {"initial_state", "ledger_events"},
     C + "rc3_ledger.py::contradictions": {"initial_state"},

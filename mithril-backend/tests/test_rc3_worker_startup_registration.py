@@ -2,7 +2,7 @@
 
 ``app.workers.broker`` attaches ``app.workers.worker_startup.register_state_v2_readers`` to
 ``TaskiqEvents.WORKER_STARTUP``; Taskiq runs it in every worker process before the receiver fetches a task. Off: nothing
-is imported or registered, so a stamped graph still fails closed. On: all 17 readers, each the engine's own function,
+is imported or registered, so a stamped graph still fails closed. On: all 18 readers, each the engine's own function,
 and the worker refuses to start on any gap. The API (client startup) never registers; the sandbox worker re-exports
 the same broker. Offline and free: no Redis, no provider, no Firestore.
 """
@@ -32,9 +32,10 @@ from tests.rc4_p4f_inventory import inventory
 BACKEND = Path(__file__).resolve().parents[1]
 FLAG = "rc3_state_v2_readers_enabled"
 ENV = "RC3_STATE_V2_READERS_ENABLED"
+# CD-105 added ``handoff_facts`` (18 readers).
 READERS = ["ability_events", "audio_events", "clip_checklist", "compile_performance", "compile_staging", "condition_of",
-           "end_state", "episode_end_state", "initial_state", "keyframe_checklist", "ledger_events", "look_for_shot",
-           "names_for_shot", "places_for_shot", "shot_spec", "vocal_events", "walk"]
+           "end_state", "episode_end_state", "handoff_facts", "initial_state", "keyframe_checklist", "ledger_events",
+           "look_for_shot", "names_for_shot", "places_for_shot", "shot_spec", "vocal_events", "walk"]
 
 
 @pytest.fixture
@@ -71,7 +72,7 @@ def _fresh(code: str, enabled_flag: bool | None) -> subprocess.CompletedProcess:
 
 
 def _assert_exact(registered):
-    assert sorted(registered) == READERS and len(registered) == 17
+    assert sorted(registered) == READERS and len(registered) == 18
     for name in READERS:
         assert registered[name] is v2._READERS[name], name
     assert "check" not in registered
@@ -128,7 +129,7 @@ def test_off_a_worker_startup_neither_registers_nor_loads_the_engine(flag):
 # --- T3: on ------------------------------------------------------------------------------------------------------
 
 
-def test_on_the_hook_registers_exactly_the_17_readers(registry, enabled):
+def test_on_the_hook_registers_exactly_the_18_readers(registry, enabled):
     assert _run(register_state_v2_readers(TaskiqState())) == READERS
     _assert_exact(registry)
     assert v2.registry_gaps() == []
@@ -137,7 +138,7 @@ def test_on_the_hook_registers_exactly_the_17_readers(registry, enabled):
 # --- T4: the production broker's worker startup, and the client (API) startup -----------------------------------
 
 
-@pytest.mark.parametrize("flag,expected", [(True, "client 0, worker 17, engine True"),
+@pytest.mark.parametrize("flag,expected", [(True, "client 0, worker 18, engine True"),
                                            (False, "client 0, worker 0, engine False")])
 def test_the_production_broker_registers_at_worker_startup_only(flag, expected):
     code = ("import asyncio, sys\n"
@@ -285,7 +286,7 @@ def test_repeated_startup_is_idempotent(registry, enabled, worker, caplog):
     assert first == READERS and registry == snapshot
     _assert_exact(registry)
     infos = [r.getMessage() for r in caplog.records if r.name == worker_startup.__name__]
-    assert infos == ["RC4 v2 readers registered at worker startup: 17"] * 3
+    assert infos == ["RC4 v2 readers registered at worker startup: 18"] * 3
 
 
 # --- T9 and T10: the sandbox worker, and imports ------------------------------------------------------------------
@@ -307,7 +308,7 @@ SANDBOX = ("import asyncio, sys\n"
            "print(f\"import {imported[0]} {imported[1]}, startup {len(sg._V2_READERS)}\")\n")
 
 
-@pytest.mark.parametrize("flag,expected", [(True, "import 0 False, startup 17"), (False, "import 0 False, startup 0")])
+@pytest.mark.parametrize("flag,expected", [(True, "import 0 False, startup 18"), (False, "import 0 False, startup 0")])
 def test_the_sandbox_worker_shares_the_broker_and_follows_the_setting(flag, expected):
     done = _fresh(SANDBOX, flag)
     assert done.returncode == 0 and done.stdout.strip() == expected, (done.stdout, done.stderr)

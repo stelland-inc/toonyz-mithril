@@ -11,6 +11,7 @@ Every call's request and reply goes to S3 under
 `rc3/{projectId}/{runId}/storyboard/{jobId}/`; the doc holds the payloads and the S3 keys only.
 """
 
+import copy
 import logging
 from typing import Any
 
@@ -19,16 +20,19 @@ from app.api.video_key_access import has_project_access
 from app.config import get_settings
 from app.core import (
     rc3_env_config,
+    rc3_handoff_carry,
     rc3_identity,
     rc3_scene_graph,
     rc3_scene_text,
     rc3_step3_access,
     rc3_step3_planning,
+    rc3_step45_consistency,
     rc3_storyboard,
 )
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3FrameJobSubmitRequest
 from app.observability import bind_job_context
+from app.prompts import rc3_shot_facts as facts_prompts
 from app.prompts import rc3_step3_planning as planning_prompts
 from app.prompts.rc3_templates import storyboard_template
 from app.providers.llm import get_llm_provider
@@ -296,6 +300,53 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                 payload = {**payload, rc3_step3_planning.STORYBOARD_FIELD: looks}
                 template = planning_prompts.storyboard(template)
             await update_storyboard({"step3Planning": step3_record})
+        # CD-109: the Step 4 gate's facts and its findings before 05 (None: the gate is off or did not run); fix pass
+        # M1: the scenes the reader skipped, for the record's unchecked shots.
+        gate_facts: list[dict[str, Any]] | None = None
+        gate_before: list[dict[str, Any]] = []
+        gate_skipped: list[dict[str, Any]] = []
+        # CD-106 F-6 (rc3_handoff_carry_enabled, with the scene graph): each shot's facts from the walked scene graph
+        # (who is where at the first frame, the doors, what is held, what happens after it), with their block, last. A
+        # pure stamped read before anything is paid; it fails closed with the stamped readers off. Off, or with no
+        # current stamped graph, nothing is read and the request is unchanged.
+        if settings.rc3_handoff_carry_enabled and settings.rc3_scene_graph_enabled:
+            # Fix pass R-1: a scene the engine could not walk is left out (and recorded), never a failed job; R-5: each
+            # shot's door by its place set's own name.
+            skipped: list[dict[str, Any]] = []
+            facts = rc3_handoff_carry.shot_facts(
+                direction_doc, [s.get("shot_id") for s in direction_doc["direction"].get("shots") or []],
+                keyframe_fixes=settings.rc3_keyframe_fixes_enabled, room_sets=room_sets, skipped=skipped)
+            await update_storyboard({"shotFacts": {"shots": [f["shot_id"] for f in facts], "skipped": skipped}})
+            if facts:
+                payload = {**payload, "shot_facts": facts}
+                template = facts_prompts.storyboard(template)
+            # CD-109 (rc3_step45_consistency_enabled): Direction against STAGING and its facts, before 05 is paid
+            # for. An error stops the job here: the storyboard is left in review with the findings and no 05 call.
+            # Fix pass M1: with no facts at all the record is still written, every shot unchecked.
+            if settings.rc3_step45_consistency_enabled:
+                gate_facts = copy.deepcopy(facts)
+                gate_skipped = copy.deepcopy(skipped)
+                gate_before = rc3_step45_consistency.before_storyboard(direction_doc, gate_facts)
+                before_errors = rc3_step45_consistency.error_codes(gate_before)
+                if before_errors:
+                    await update_storyboard({
+                        "status": "review",
+                        "issues": [],
+                        "checkErrors": before_errors,
+                        "consistency": rc3_step45_consistency.report(
+                            gate_before, [],
+                            rc3_step45_consistency.unchecked(direction_doc, gate_facts, gate_skipped)),
+                    })
+                    await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
+                    return {
+                        "job_id": job_id,
+                        "status": "completed",
+                        "storyboard_status": "review",
+                        "check_errors": before_errors,
+                        "frames_queued": [],
+                        "frames_carried": [],
+                        "frames_not_queued": [],
+                    }
         try:
             reply = await call_stage(
                 recorder,
@@ -322,7 +373,12 @@ async def process_rc3_storyboard(job_id: str) -> dict:
 
         issues = reply["issues"]
         if reply["payload"] is None:
-            await update_storyboard({"status": reply["status"], "issues": issues})
+            await update_storyboard({
+                "status": reply["status"], "issues": issues,
+                **({"consistency": rc3_step45_consistency.report(
+                    gate_before, [], rc3_step45_consistency.unchecked(direction_doc, gate_facts, gate_skipped, {}))}
+                   if gate_facts is not None else {}),
+            })
             await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
             return {"job_id": job_id, "status": "completed", "storyboard_status": reply["status"]}
 
@@ -336,6 +392,18 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             storyboard_doc.get("bindingExceptions"),
             settings.rc3_background_binding_check_enabled,
         )
+        # CD-109: 05's prose against STAGING and its facts; an error joins checkErrors, so no keyframe is queued.
+        consistency: dict[str, Any] | None = None
+        if gate_facts is not None:
+            camera_unchecked: list[dict[str, str]] = []
+            gate_after = rc3_step45_consistency.after_storyboard(storyboard, direction_doc, gate_facts,
+                                                                 camera_unchecked)
+            check_errors = [*check_errors, *(c for c in rc3_step45_consistency.error_codes(gate_after)
+                                             if c not in check_errors)]
+            consistency = rc3_step45_consistency.report(
+                gate_before, gate_after,
+                rc3_step45_consistency.unchecked(direction_doc, gate_facts, gate_skipped, storyboard,
+                                                 camera_unchecked))
         await update_storyboard(
             {
                 "status": reply["status"],
@@ -350,6 +418,7 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                     if settings.rc3_per_shot_currency_enabled
                     else {}
                 ),
+                **({"consistency": consistency} if consistency is not None else {}),
             }
         )
 

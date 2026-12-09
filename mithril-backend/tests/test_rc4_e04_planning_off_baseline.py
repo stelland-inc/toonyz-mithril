@@ -371,8 +371,14 @@ def test_the_baseline_covers_what_it_says():
     assert data["base"] == BASE
     # MC-1 / E04-R-M4: SC-2b changed the blocking template; only that arm was re-recorded, on the integration that
     # holds SC-2b and none of E-04's code (141f0312a). Every other arm is as recorded on the base.
-    assert data["rerecorded"] == {"v4_reading_blocking_records_on": {
-        "on": "141f0312a", "without": "E-04's code", "reason": data["rerecorded"]["v4_reading_blocking_records_on"]["reason"]}}
+    # CD-104 (2026-12-08): the 03 reading template changed (the watcher rule); the two arms that send it were re-recorded,
+    # with E-04's switch off, and only their 03 call's system text and prompt version moved.
+    cd104 = {"on": "082ace45b + CD-104", "reason": data["rerecorded"]["v4_performance_records_on"]["reason"]}
+    assert data["rerecorded"] == {
+        "v4_reading_blocking_records_on": {
+            "on": "141f0312a", "without": "E-04's code", "reason": data["rerecorded"]["v4_reading_blocking_records_on"]["reason"],
+            "cd104": cd104},
+        "v4_performance_records_on": {**cd104, "without": "E-04's switch"}}
     assert set(cases) == {*DIRECTION_CASES, *STORYBOARD_CASES}
     assert any(x["attempt"] == 2 for x in cases["v4_repair_records_on"])
     v4 = cases["v4_records_on"]

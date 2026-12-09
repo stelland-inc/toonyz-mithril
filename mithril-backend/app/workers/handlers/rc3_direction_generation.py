@@ -41,6 +41,7 @@ from app.core import (
     rc3_step3_package,
     rc3_step3_people,
     rc3_step3_planning,
+    rc3_watchers,
     story_abilities,
     story_entities,
     story_identity,
@@ -389,6 +390,24 @@ def _timeline_state_on() -> bool:
     return rc3_derived_inputs.timelines_on(rc3_derived.flags_from(settings))
 
 
+def _find_watchers(job_id: str, run: dict[str, Any]) -> "rc3_watchers.Watchers | None":
+    """CD-104: ``rc3_watchers.find`` on the approved script, its timelines (the PD's overrides first) and the thoughts the
+    script step made spoken; None with the timelines off. A lookup that fails is logged and is no watchers: it never fails
+    the job (CD104R-Low-6)."""
+    if not _timeline_state_on():
+        return None
+    try:
+        return rc3_watchers.find(
+            run["script"],
+            story_position.scene_timelines(run["script"], None, run.get("sceneTimelineOverrides")),
+            rc3_watchers.thought_beats(run),
+        )
+    except Exception:  # noqa: BLE001 - the watchers only spare checks; without them the direction is made as before
+        logger.warning(f"[RC3-DIRECTION] {job_id}: the watchers of the dream, memory and vision scenes could not be "
+                       "found; directed and staged without them", exc_info=True)
+        return None
+
+
 async def _timeline_state(
     project_id: str, run: dict[str, Any], world_state: list[dict[str, Any]] | None
 ) -> tuple[dict[str, dict[str, Any]] | None, dict[str, list[dict[str, Any]]] | None]:
@@ -484,12 +503,16 @@ async def _editor_pass(
     provider_id: str,
     model: str,
     api_key: str,
+    watchers: "rc3_watchers.Watchers | None" = None,
 ) -> "tuple[dict[str, Any], rc3_direction_reading.SplitReply | None, dict[str, Any]]":
     """Step 4 editor pass (STEP4_FINAL_QUALITY_REPORT.md): ``(reply, split, fields)`` after a second call over the draft.
 
     Never fails the job and never loses the draft: a failed call, an invalid or blocked reply, an edit that breaks a
     check the draft passed, or any error here returns the draft. ``fields`` records what happened (``editorPass``).
+    ``watchers`` (CD-104): measured into the facts of the draft and of the edit alike (``code_facts``); None or empty:
+    the facts are exactly as before.
     """
+    seeing = {"watchers": watchers} if watchers else {}
     script, brief = run["script"], run.get("brief")
     reading = split.reading if split is not None and not reading_schema_errors(split.reading) else None
     record: dict[str, Any] = {"version": rc3_direction_editor.EDITOR_VERSION, "outcome": rc3_direction_editor.FAILED,
@@ -497,7 +520,7 @@ async def _editor_pass(
     try:
         draft_direction, _, draft_errors = checked(reply["payload"])
         facts = rc3_direction_editor.code_facts(
-            draft_direction, script, brief, reading, split.notes if split is not None else []
+            draft_direction, script, brief, reading, split.notes if split is not None else [], **seeing
         )
         record.update({"facts": facts, "factsAfter": facts})
 
@@ -536,7 +559,8 @@ async def _editor_pass(
         edited_facts: list[dict[str, Any]] = []
         if payload is not None:
             edited_direction, _, edited_errors = checked(payload)
-            edited_facts = rc3_direction_editor.code_facts(edited_direction, script, brief, reading, edited_split.notes)
+            edited_facts = rc3_direction_editor.code_facts(edited_direction, script, brief, reading, edited_split.notes,
+                                                           **seeing)
         outcome, reason = rc3_direction_editor.choose(
             edited_direction, draft_errors=draft_errors, edited_errors=edited_errors, draft_facts=facts,
             edited_facts=edited_facts,
@@ -752,8 +776,11 @@ async def _stage(
     outfits: dict[str, list[dict[str, Any]]] | None = None,
     people: dict[str, str] | None = None,
     refine: bool = False,
+    watchers: "rc3_watchers.Watchers | None" = None,
 ) -> dict[str, Any]:
     """Batch 3 staging pass: ``{sceneGraphs, sceneGraphDigest}`` for the direction doc.
+
+    CD-104: ``watchers`` (found only with the timelines on) go to ``stage_scenes``; None or empty: no new argument.
 
     RC4 SA-P4 P4-C-7b (owner decision B1): with ``rc3_constrained_staging_v4_enabled`` the verified v4 path replaces
     constrained staging's v1 path: the v4 template and schema, and ``stage_scenes(v4=...)`` with the Bible's rooms and
@@ -885,6 +912,8 @@ async def _stage(
         # SC-2c: with the blocking rules on the v4 path, each first reply's presence check (rc3_presence) rides in the
         # scene's one repair call. Off: no new argument at all.
         **({"presence": True} if blocking else {}),
+        # CD-104: who watches a dream, memory or vision from outside it. None or empty: no new argument at all.
+        **({"watchers": watchers} if watchers else {}),
     )
     out = {"sceneGraphs": graphs, "sceneGraphDigest": rc3_direction.direction_digest(direction)}
     # RC4 SA-P4 P4-C-6 (QPC6-1 to QPC6-3): a derived field whose verified scene state cannot be read
@@ -1018,6 +1047,10 @@ async def process_rc3_direction(job_id: str) -> dict:
             await update_direction({"step3Planning": step3_record})
         from app.runtime import progress
 
+        # CD-104: who watches a dream, memory or vision from outside it, found once from the approved script before 03
+        # is paid for, only with the timelines on; off, or none found, nothing new is passed (CD104R-Low-6).
+        watchers = _find_watchers(job_id, run)
+        seeing = {"watchers": watchers} if watchers else {}
         await progress.mark(job, "directing", update_direction)
         # Step 4 direction reading: only a direction marked when it was created (forward only) is directed with the
         # reading. Its reply schema is the package's, extended; the validator checks only the package part, so a broken
@@ -1071,7 +1104,7 @@ async def process_rc3_direction(job_id: str) -> dict:
                 return {}
             try:
                 reading, advice = rc3_direction_reading.build_reading(
-                    split, linked, run["script"], run.get("storyPack")
+                    split, linked, run["script"], run.get("storyPack"), **seeing
                 )
             except Exception:  # noqa: BLE001 - the reading explains; it never costs the paid direction
                 logger.warning(f"[RC3-DIRECTION] {job_id}: the reading could not be checked; stored without it",
@@ -1106,7 +1139,7 @@ async def process_rc3_direction(job_id: str) -> dict:
         if rc3_direction_editor.is_marked(direction_doc):
             reply, split, editor_fields = await _editor_pass(
                 recorder, run=run, reply=reply, split=split, checked=checked, package_schema=package_schema,
-                provider_id=provider_id, model=model, api_key=api_key,
+                provider_id=provider_id, model=model, api_key=api_key, **seeing,
             )
             issues = reply["issues"]
         direction, acting_repairs, check_errors = checked(reply["payload"])
@@ -1186,6 +1219,8 @@ async def process_rc3_direction(job_id: str) -> dict:
                 # PV12-F2b: a sourced re-description of an inherited condition, on the v4 path only; off, or nothing
                 # sent by the planning, no new argument.
                 **({"refine": True} if v4 and step3_refine else {}),
+                # CD-104: who watches a dream, memory or vision from outside it; none found, no new argument.
+                **seeing,
             )
             unavailable = staging_fields.pop(_STATE_UNAVAILABLE_MARK, [])
             if v4:

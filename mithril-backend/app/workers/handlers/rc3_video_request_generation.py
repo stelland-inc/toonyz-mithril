@@ -31,6 +31,7 @@ from app.core import (
     rc3_dialogue_record,
     rc3_duration,
     rc3_env_config,
+    rc3_handoff_carry,
     rc3_scene_text,
     rc3_video,
 )
@@ -38,6 +39,7 @@ from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
+from app.prompts import rc3_shot_facts as facts_prompts
 from app.prompts.rc3 import contracts
 from app.prompts.rc3_shot_budget import BUDGET_REQUEST_DURATIONS_SEC, over_target
 from app.prompts.rc3_templates import video_request_template
@@ -219,7 +221,11 @@ async def process_rc3_video_request(job_id: str) -> dict:
         frames = await runs.list_frames(project_id, run_id, direction_id, storyboard_id)
         sources = await live_asset_sources(runs, project_id, direction_doc)
         if not rc3_video.storyboard_approved(storyboard_doc, frames, sources):
-            return await fail("invalid_request", "The storyboard is no longer fully approved")
+            message = "The storyboard is no longer fully approved"
+            if rc3_video._acceptance_gate()[0]:  # CD-109 (3): say which shots block and why
+                summary = rc3_video.not_ready_summary(rc3_video.storyboard_not_ready(storyboard_doc, frames, sources))
+                message = f"{message}. Not ready: {summary}" if summary else message
+            return await fail("invalid_request", message)
 
         model_info = run.get("model") or {}
         provider_id = model_info.get("provider")
@@ -488,9 +494,24 @@ async def process_rc3_video_request(job_id: str) -> dict:
                                    "notSent": "provider", "provider": provider_id}
             await update_plan({"keyframeInput": keyframe_record})
         template = video_request_template(neighbours, bool(room_sets))
+        # CD-106 (the 06 half; rc3_handoff_carry_enabled, with the scene graph): the plan's shots' facts from the walked
+        # scene graph, with their block, last. A pure stamped read before anything is paid (fails closed with the
+        # stamped readers off). Off, or with no current stamped graph, nothing is read and the request is unchanged.
+        facts: list[dict[str, Any]] = []
+        if settings.rc3_handoff_carry_enabled and settings.rc3_scene_graph_enabled:
+            # Fix pass R-1: a scene the engine could not walk is left out (and recorded), never a failed job; R-5: each
+            # shot's door by its place set's own name.
+            skipped: list[dict[str, Any]] = []
+            facts = rc3_handoff_carry.shot_facts(
+                direction_doc, [sid for job in plan["jobs"] for sid in job["shot_ids"]],
+                keyframe_fixes=settings.rc3_keyframe_fixes_enabled, room_sets=room_sets, skipped=skipped)
+            await update_plan({"shotFacts": {"shots": [f["shot_id"] for f in facts], "skipped": skipped}})
+        if facts:
+            template = facts_prompts.video_request(template)
         payload = rc3_video.video_payload(
             run, direction_doc, storyboard_doc["storyboard"], brief, plan, neighbours, room_sets,
             **({"keyframes": keyframes["input"]} if keyframes["input"] else {}),
+            **({"shot_facts": facts} if facts else {}),
         )
         if keyframes["input"] and settings.rc4_request_record_enabled:
             # C-04 (K-5): the 06 request with its keyframes, recorded just before it is sent (fail-open).

@@ -114,3 +114,13 @@ def test_only_an_approved_or_passing_frame_anchors_the_next_shot():
     assert frame_handler._anchorable({"imageKey": "k", "visualQa": {"level": "soft"}})
     assert not frame_handler._anchorable({"imageKey": "k", "visualQa": {"level": "hard"}})
     assert frame_handler._anchorable({"imageKey": "k", "visualQa": {"level": "hard"}, "approval": {"imageKey": "k"}})
+
+
+def test_cd105_framing_ends_with_the_camera_side_only_when_given():
+    """CD-105 F-4a (rc3_handoff_carry_enabled): the camera's side of a door is added at the end of FRAMING; without it
+    (None or empty) the line is as before."""
+    line = spec_mod.framing_line(spec_mod.build(doc(), "SH1"))
+    camera = "Camera: in the hall, on that side of the door, looking toward the kitchen."
+    assert spec_mod.framing_line(spec_mod.build(doc(), "SH1"), camera=camera) == f"{line} {camera}"
+    assert spec_mod.framing_line(spec_mod.build(doc(), "SH1"), camera="") == line
+    assert spec_mod.framing_line(None, camera=camera) is None

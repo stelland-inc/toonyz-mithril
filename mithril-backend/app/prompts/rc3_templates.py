@@ -268,8 +268,9 @@ ACTIVE_RC3_DIRECTION_ONE_FRAMING_BUDGET_PROMPT = PromptTemplate(
 # (every direction created since intent/1080-rc3-switches-are-too-many-to-set); it carries both batch blocks.
 ACTIVE_RC3_DIRECTION_READING_PROMPT = PromptTemplate(
     id="rc3_direction_reading",
-    # v4: PD prompt edit 2026-12-04 (00_common + 03 / 07 .txt).
-    version="v4",  # v3: a short reading (what must land) and a take per shot (STEP4_FINAL_QUALITY_REPORT.md)
+    # v4: PD prompt edit 2026-12-04 (00_common + 03 / 07 .txt). v5: CD-104, the watcher of a dream, memory or vision
+    # (craft rules and take rule).
+    version="v5",  # v3: a short reading (what must land) and a take per shot (STEP4_FINAL_QUALITY_REPORT.md)
     model=MODEL_NAME,
     _render=_render_direction_reading,
     _hash_extra=(
@@ -287,8 +288,8 @@ ACTIVE_RC3_DIRECTION_READING_PROMPT = PromptTemplate(
 # ``directionEditor``. Never the first call.
 ACTIVE_RC3_DIRECTION_EDITOR_PROMPT = PromptTemplate(
     id="rc3_direction_editor",
-    # v2: PD prompt edit 2026-12-04 (00_common + 03 / 07 .txt).
-    version="v2",
+    # v2: PD prompt edit 2026-12-04 (00_common + 03 / 07 .txt). v3: CD-104, the watcher rule in the craft rules.
+    version="v3",
     model=MODEL_NAME,
     _render=_render_direction_editor,
     _hash_extra=(
@@ -303,8 +304,8 @@ ACTIVE_RC3_DIRECTION_EDITOR_PROMPT = PromptTemplate(
 )
 ACTIVE_RC3_DIRECTION_EDITOR_TAKES_PROMPT = PromptTemplate(
     id="rc3_direction_editor_takes",
-    # v2: PD prompt edit 2026-12-04 (00_common + 03 / 07 .txt).
-    version="v2",
+    # v2: PD prompt edit 2026-12-04 (00_common + 03 / 07 .txt). v3: CD-104, the watcher rule in the craft and take rules.
+    version="v3",
     model=MODEL_NAME,
     _render=_render_direction_editor_takes,
     _hash_extra=(
