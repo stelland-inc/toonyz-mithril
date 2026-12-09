@@ -65,6 +65,19 @@ def _off(monkeypatch, settings) -> None:
         monkeypatch.setattr(settings, name, True)
 
 
+@pytest.fixture(autouse=True)
+def _no_image_model_left_over():
+    """Each test starts with no image model in the provider's context: ``tests/test_rc3_image_cost.py`` sets
+    ``IMAGE_MODEL_USED`` in the test thread and never resets it, and the keyframe's ``envTrace.references.provider``
+    reads it, so a whole-suite run would otherwise hash another provider name than this file alone."""
+    from app.providers.image.gemini import IMAGE_MODEL_USED, IMAGE_USAGE
+
+    model, usage = IMAGE_MODEL_USED.set(None), IMAGE_USAGE.set(None)
+    yield
+    IMAGE_USAGE.reset(usage)
+    IMAGE_MODEL_USED.reset(model)
+
+
 @pytest.fixture
 def registered(monkeypatch):
     from app.core import rc3_state_v2 as v2
