@@ -91,7 +91,9 @@ def test_every_storyboard_facts_template_has_one_framing_variant_with_the_block_
         assert framed.version == f"{facts.version}.{facts_prompts.FRAMING_VERSION}"
         assert framed.render() == facts.render() + "\n\n" + facts_prompts.RC3_STORYBOARD_FRAMING_RULES
         assert framed.content_hash != facts.content_hash
+    assert facts_prompts.FRAMING_VERSION == "framing-v1"
     block = facts_prompts.RC3_STORYBOARD_FRAMING_RULES
+    assert block.split("\n")[1].startswith("- shot_facts의 framing은 STAGING이 정한") and len(block.split("\n")) == 4
     assert block.startswith("## 샷의 프레이밍 (shot_facts의 framing)")
     assert "size는 샷 크기, angle은 카메라 각도" in block and "Dutch angle" in block
     assert "framing이 없는 샷은 지금처럼 쓴다" in block
