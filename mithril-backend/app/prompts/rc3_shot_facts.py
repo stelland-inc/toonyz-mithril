@@ -164,3 +164,44 @@ STORYBOARD_FRAMING_PROMPTS: dict[str, PromptTemplate] = {
 def storyboard_framing(template: PromptTemplate) -> PromptTemplate:
     """The 05 facts template (from ``storyboard``) with the framing block (KeyError for another template)."""
     return STORYBOARD_FRAMING_PROMPTS[template.id]
+
+
+# S2-A fix pass M-4 (with rc3_step5_request_fixes_enabled): the facts then name the door's blocker ``blocked_by`` (never
+# ``held_by``) and word a block without hands; this block says so. Appended last to whichever 05 or 06 facts template
+# the other gates chose (facts, or facts and framing); its own ID, version and hash. No other template's text changes.
+BLOCKING_VERSION = "blocking-v1"
+
+RC3_FACTS_BLOCKING_RULES = "\n".join((
+    "## 문을 막는 인물 (shot_facts의 blocked_by)",
+    "- 이 요청의 shot_facts에서 doors의 blocked_by는 그 문이 닫히지 않게 막고 있는 인물이다. 위에서 '문을 잡고 있는 인물'이라고 "
+    "한 것은 blocked_by를 말한다. held_by는 없다.",
+    "- blocked_by는 그 인물이 손으로 문을 잡고 있다는 뜻이 아니다. 문을 막는 몸의 부분이나 방법(손, 발, 어깨)을 새로 정하지 "
+    "않는다. 'holds the door open', 'held by'처럼 잡고 있다고 쓰지 않고, 'keeps the door from closing', 'blocked by'처럼 막고 "
+    "있다고 쓴다.",
+    "- during_shot_after_start_frame의 '… keeps … from closing'과 '… stops blocking …'도 같은 뜻이다.",
+))
+
+
+def _blocking_variant(base: PromptTemplate) -> PromptTemplate:
+    """``base`` (a 05 or 06 facts template, with or without framing) with the blocking block appended last."""
+
+    def render() -> str:
+        return base.render() + "\n\n" + RC3_FACTS_BLOCKING_RULES
+
+    return PromptTemplate(
+        id=f"{base.id}_blocking",
+        version=f"{base.version}.{BLOCKING_VERSION}",
+        model=base.model,
+        _render=render,
+        _hash_extra=(base.content_hash, RC3_FACTS_BLOCKING_RULES),
+    )
+
+
+BLOCKING_PROMPTS: dict[str, PromptTemplate] = {
+    base.id: _blocking_variant(base)
+    for base in (*STORYBOARD_FACTS_PROMPTS.values(), *STORYBOARD_FRAMING_PROMPTS.values(), *VIDEO_FACTS_PROMPTS.values())}
+
+
+def blocking(template: PromptTemplate) -> PromptTemplate:
+    """A 05 or 06 facts template with the blocking block (KeyError for another template)."""
+    return BLOCKING_PROMPTS[template.id]

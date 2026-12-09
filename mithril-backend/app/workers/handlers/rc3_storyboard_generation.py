@@ -306,6 +306,7 @@ async def process_rc3_storyboard(job_id: str) -> dict:
         gate_facts: list[dict[str, Any]] | None = None
         gate_before: list[dict[str, Any]] = []
         gate_skipped: list[dict[str, Any]] = []
+        fixes: dict[str, Any] | None = None  # S2-A: the fixes' record while they apply (None: off)
         # CD-106 F-6 (rc3_handoff_carry_enabled, with the scene graph): each shot's facts from the walked scene graph
         # (who is where at the first frame, the doors, what is held, what happens after it), with their block, last. A
         # pure stamped read before anything is paid; it fails closed with the stamped readers off. Off, or with no
@@ -317,12 +318,13 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             # S2-A A2/A3 (rc3_step5_request_fixes_enabled, with CD-109 on): blocking wording and carried descriptions
             # without their momentary state; what was dropped is recorded with the facts.
             with rc3_step5_request_fixes.applied(rc3_step5_request_fixes.enabled(settings)) as fixes:
+                rc3_step5_request_fixes.prime(direction_doc)  # fix pass H-1: what each scene carries
                 facts = rc3_handoff_carry.shot_facts(
                     direction_doc, [s.get("shot_id") for s in direction_doc["direction"].get("shots") or []],
                     keyframe_fixes=settings.rc3_keyframe_fixes_enabled, room_sets=room_sets, skipped=skipped)
             await update_storyboard({"shotFacts": {"shots": [f["shot_id"] for f in facts], "skipped": skipped,
                                                    **({"transient": rc3_step5_request_fixes.dropped(fixes)}
-                                                      if fixes else {})}})
+                                                      if fixes is not None else {})}})
             if facts:
                 payload = {**payload, "shot_facts": facts}
                 template = facts_prompts.storyboard(template)
@@ -358,6 +360,9 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                 if facts:
                     payload = {**payload, "shot_facts": rc3_step45_consistency.framing(direction_doc, facts)}
                     template = facts_prompts.storyboard_framing(template)
+        if fixes is not None and facts:
+            # S2-A fix pass M-4: the facts' blocked_by and the block's wording, said in the template
+            template = facts_prompts.blocking(template)
         try:
             reply = await call_stage(
                 recorder,

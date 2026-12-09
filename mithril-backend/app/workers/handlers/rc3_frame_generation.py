@@ -148,6 +148,7 @@ async def process_rc3_frame(job_id: str) -> dict:
         api_key = settings.gemini_api_key or ""
         if not api_key:
             return await fail("invalid_request", "No Gemini API key configured")
+        rc3_step5_request_fixes.prime(direction_doc)  # S2-A fix pass H-1: what each scene carries (off: nothing)
 
         await progress.mark(job, "references", write_frame)
         image_settings = storyboard_doc.get("imageSettings") or {}
@@ -325,8 +326,10 @@ async def process_rc3_frame(job_id: str) -> dict:
                 cd109_trace["threshold"] = {"door": threshold.get("door"), "position": threshold.get("position")}
             if (carry or {}).get("set") and not carry["set"].get("doorway"):
                 outside_rule = rc3_places.OUTSIDE_SET_RULE
-            elif fixes and (carry or {}).get("set"):
-                outside_rule = rc3_step5_request_fixes.LOOKING_OUT_SET_RULE  # S2-A A1: not SET_RULE
+            elif fixes and (carry or {}).get("set") and (cd109_trace["picture"] or {}).get("action") in (
+                    rc3_handoff_carry.DEMOTED, rc3_handoff_carry.OMITTED):
+                # S2-A A1: not SET_RULE; fix pass L-5: a zone view kept for the shot stays the set
+                outside_rule = rc3_step5_request_fixes.LOOKING_OUT_SET_RULE
         # R0.4: the references fitted to the image model's maximum (style anchors counted, decision D9). With reference
         # integrity on, optional ones are left out by priority and a draw whose mandatory ones do not fit fails here,
         # before anything is paid; off, the plan is only measured and recorded.

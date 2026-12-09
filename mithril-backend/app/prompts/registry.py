@@ -103,7 +103,12 @@ from app.prompts.rc3_eval_case_draft import ACTIVE_RC3_EVAL_CASE_DRAFT_PROMPT
 from app.prompts.rc3_eval_grade import ACTIVE_RC3_EVAL_GRADE_PROMPT
 from app.prompts.rc3_sheet_card import ACTIVE_RC3_SHEET_CARD_PROMPT
 from app.prompts.rc3_sheet_edit import ACTIVE_RC3_SHEET_EDIT_PROMPT
-from app.prompts.rc3_shot_facts import STORYBOARD_FACTS_PROMPTS, STORYBOARD_FRAMING_PROMPTS, VIDEO_FACTS_PROMPTS
+from app.prompts.rc3_shot_facts import (
+    BLOCKING_PROMPTS,
+    STORYBOARD_FACTS_PROMPTS,
+    STORYBOARD_FRAMING_PROMPTS,
+    VIDEO_FACTS_PROMPTS,
+)
 from app.prompts.rc3_step3_planning import (
     DIRECTION_PLANNING_TEMPLATES,
     STAGING_CONDITIONS_PROMPTS,
@@ -223,6 +228,8 @@ ALL_PROMPT_TEMPLATES: list[PromptTemplate] = [
     *VIDEO_FACTS_PROMPTS.values(),
     # CD-110: the 05 facts templates with STAGING's framing block, chosen only with rc3_step45_consistency_enabled.
     *STORYBOARD_FRAMING_PROMPTS.values(),
+    # S2-A fix pass M-4: the 05 and 06 facts templates with the blocking block, only with rc3_step5_request_fixes_enabled.
+    *BLOCKING_PROMPTS.values(),
     ACTIVE_RC3_VISUAL_QA_PROMPT,
     ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT,
     ACTIVE_RC3_SHEET_CARD_PROMPT,

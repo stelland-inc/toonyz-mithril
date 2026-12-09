@@ -71,10 +71,16 @@ def test_settle_pins(text, settled, gone):
     assert fx.settle(text) == (settled, gone)
 
 
-@pytest.mark.parametrize("word", ["and buzzing", "with a jingle", "on the table", "in the bag", "at full volume",
-                                  "by the bed", "while charging", "loudly", "softly", "again", "now"])
-def test_a_trigger_followed_by_a_word_that_is_no_noun_cuts_its_clause(word):
+@pytest.mark.parametrize("word", ["and buzzing", "loudly", "softly", "again", "now", "nonstop", "red"])
+def test_a_trigger_followed_by_its_own_words_goes_with_them(word):
     assert fx.settle(f"a phone, ringing {word}") == ("a phone", [f"ringing {word}"])
+
+
+@pytest.mark.parametrize("word", ["with a jingle", "on the table", "in the bag", "at full volume", "by the bed",
+                                  "while charging", "inside the drawer"])
+def test_a_lasting_attribute_after_a_trigger_stays(word):
+    """Fix pass H-2: the cut stops before a lasting attribute."""
+    assert fx.settle(f"a phone, ringing {word}") == (f"a phone, {word}", ["ringing"])
 
 
 def test_a_multi_word_state_is_never_an_adjective():
@@ -118,7 +124,8 @@ def test_transient_terms_skip_a_quoted_korean_state():
 def test_a_prop_that_is_no_mapping_is_skipped():
     entry = {"props": {"p1": "a ringing phone", "p2": {"description": "a phone, ringing", "condition": ""}}, "prov": {}}
     with fx.applied(True) as record:
-        out = fx.settle_entry(entry, "none", "S1")
+        record["_carry"] = {"S1": {"p1": "", "p2": ""}}
+        out = fx.settle_entry(entry, "S1")
     assert out["props"]["p1"] == "a ringing phone" and out["props"]["p2"]["description"] == "a phone"
     assert [e["prop"] for e in fx.dropped(record)] == ["p2"]
 
@@ -126,6 +133,7 @@ def test_a_prop_that_is_no_mapping_is_skipped():
 def test_the_record_is_ordered_by_scene_then_prop():
     prop = {"props": {"p": {"description": "a phone, ringing", "condition": ""}}, "prov": {}}
     with fx.applied(True) as record:
-        fx.settle_entry(prop, "none", "S1A")
-        fx.settle_entry(prop, "none", "S1")
+        record["_carry"] = {"S1": {"p": ""}, "S1A": {"p": ""}}
+        fx.settle_entry(prop, "S1A")
+        fx.settle_entry(prop, "S1")
     assert [e["sceneId"] for e in fx.dropped(record)] == ["S1", "S1A"]

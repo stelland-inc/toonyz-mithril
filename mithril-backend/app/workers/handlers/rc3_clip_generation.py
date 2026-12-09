@@ -59,6 +59,7 @@ from app.core import (
     rc3_shot_spec,
     rc3_staging_status,
     rc3_state_refs,
+    rc3_step5_request_fixes,
     rc3_video,
     rc3_visual_qa,
     rc3_voice_identity,
@@ -684,7 +685,9 @@ async def _check_clip(
 async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_clip: Any) -> dict:
     tmpdir = tempfile.mkdtemp(prefix="rc3clip_")
     try:
-        return await _generate_in(job, ids, plan_id, shot_id, update_clip, tmpdir)
+        # S2-A fix pass M-3: the clip's STAGING and check use A2 and A3 with the switch on, as its keyframe and 06 do.
+        with rc3_step5_request_fixes.applied(rc3_step5_request_fixes.enabled(settings)):
+            return await _generate_in(job, ids, plan_id, shot_id, update_clip, tmpdir)
     except rc3_scene_graph.StampedGraphError as exc:
         # RC4 SA-P4 P4-C-3: a stamped scene state that cannot be read (no v2 reader, an unwalked scene, a tampered
         # stamp) stops the clip with the runtime's code, never retried, and stops the chain (QPC3-2). Every stamped
@@ -737,6 +740,7 @@ async def _generate_in(
     plan_doc = await runs.get_video_plan(*ids, plan_id)
     if not direction_doc or not storyboard_doc or not plan_doc or not plan_doc.get("plan"):
         raise ClipStopped("invalid_request", "RC3 direction, storyboard or plan document not found", chain=False)
+    rc3_step5_request_fixes.prime(direction_doc)  # S2-A fix pass H-1 (off: nothing)
 
     frames = await runs.list_frames(*ids)
     sources = await live_asset_sources(runs, project_id, direction_doc)  # #1027 S9

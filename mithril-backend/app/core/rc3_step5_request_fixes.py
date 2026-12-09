@@ -67,7 +67,24 @@ def dropped(record: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """A3's record: ``[{sceneId, prop, from, to, dropped}]``, one per scene and prop, by scene and prop (``record``:
     a record ``applied`` gave; None: the active one)."""
     record = ACTIVE.get() if record is None else record
-    return [record[k] for k in sorted(record or {})]
+    return [record[k] for k in sorted(record or {}) if not k.startswith("_")]
+
+
+def prime(direction_doc: dict[str, Any] | None) -> None:
+    """A3 (fix pass H-1): which props each scene of ``direction_doc`` carries over its boundary, read once from the
+    previous scene's verified exit (``rc3_state_v2.transient_carry_v2``, the direction's ``stateChain``), into the
+    active record; a job calls it once it has the direction. Off: nothing. The map is read with the fixes suspended, so
+    the previous scene's own exit is read as stored."""
+    record = ACTIVE.get()
+    if record is None:
+        return
+    from app.core import rc3_state_v2  # the engine imports this module
+
+    token = ACTIVE.set(None)
+    try:
+        record[_CARRY] = rc3_state_v2.transient_carry_v2(direction_doc)
+    finally:
+        ACTIVE.reset(token)
 
 
 # --- A1: the interior picture of a looking-out shot ----------------------------------------------------------------------
@@ -82,7 +99,9 @@ LOOKING_OUT_SET_RULE = (
 )
 DEMOTED, OMITTED = "demoted", "omitted"  # CD-109 C's actions (``rc3_handoff_carry``)
 # An element of a place record that is the place's way in or out (a door, a gate, a doorway).
-_OPENING = re.compile(r"\b(?:doors?|doorway|gates?|gateway|entrance|hatch)\b|대문|현관|문(?![가-힣])", re.IGNORECASE)
+# Fix pass L-2: 문 only as a word of its own (창문, a window, is no door).
+_OPENING = re.compile(r"\b(?:doors?|doorway|gates?|gateway|entrance|hatch)\b|대문|현관|(?<![가-힣])문(?![가-힣])",
+                      re.IGNORECASE)
 _SEEN = ("far", "left", "right")  # what the master picture shows (``rc3_places.SEEN``)
 
 
@@ -110,7 +129,8 @@ def door_in_picture(record: dict[str, Any] | None, door: Any, choice: dict[str, 
     scored = [(len(words & _words(f"{e.get('element')} {e.get('identity')}")), e) for e in doors]
     top = max(score for score, _e in scored)
     shown = _shown_walls(choice)
-    return any(e.get("wall") in shown for score, e in scored if score == top)
+    # Fix pass L-2: a door on a wall the record does not name may be in the picture (demoted, never left out).
+    return any(e.get("wall") in shown or e.get("wall") not in (*_SEEN, "behind") for score, e in scored if score == top)
 
 
 def looking_out_picture(facts: dict[str, Any] | None, record: dict[str, Any] | None,
@@ -142,41 +162,69 @@ def blocking_item(holder: str, door: str) -> tuple[str, str]:
     return f"Is {holder} blocking {door} from closing?", f"redraw with {holder} blocking {door} from closing"
 
 
+def unblock_sentence(actor: str, door: str) -> str:
+    """Fix pass L-1: the end of a block, without hands ("lets go of" invented them)."""
+    return f"{actor} stops blocking {door}"
+
+
+def clip_blocking_items(door: str, now: str | None, then: str | None) -> list[tuple[str, str, str]]:
+    """Fix pass M-3: the clip check's ``(question, answer, correction)`` for a door whose blocker changes in the shot:
+    ``now`` blocks it at the end, ``then`` blocked it at the start."""
+    out = []
+    if now:
+        out.append((f"At the end of the clip, is {now} blocking {door} from closing?", "yes",
+                    f"regenerate; {now} keeps {door} from closing at the end of the shot"))
+    if then:
+        out.append((f"At the end of the clip, is {then} blocking {door} from closing?", "no",
+                    f"regenerate; {then} stops blocking {door} during the shot"))
+    return out
+
+
 # --- A3: momentary prop states ------------------------------------------------------------------------------------------
 #
 # The one lexicon. Momentary signal states only (a sound, a vibration, a light, what a screen shows now). A body's state
-# (``character_facts_lint``: blood, sweat, tears) lasts until it heals and is not here. English triggers are matched in
-# lower case or as a sentence's first word; Korean ones by verb form, so a noun (울림, "resonance") or a longer verb
-# (어울리는, "that suits") never matches.
+# (``character_facts_lint``: blood, sweat, tears) lasts until it heals and is not here.
+#
+# Fix pass H-2 / M-2: a state is cut only where the item's own words stay whole; where that is not certain, the text is
+# kept as it is and reported as unsettled (``settle_report``), never cut into a broken phrase.
 
-TRANSIENT_EN: tuple[str, ...] = (
-    # a part of the thing in a momentary state, with or without an article ("its screen lit up", "screen flashing",
-    # "the alarm going off"): the part goes with its state
-    r"(?:(?:its|the|an?|his|her|their)\s+)?(?:screens?|displays?|alarms?|ringers?|lights?|LEDs?)\s+(?:is\s+|are\s+)?"
-    r"(?:lit(?:\s+up)?|lighting\s+up|going\s+off|ringing|sounding|blaring|beeping|buzzing|vibrating|flashing|blinking|"
-    r"flickering|glowing)",
-    r"(?:displaying|showing)\s+(?:an?\s+|the\s+|its\s+|new\s+|a\s+new\s+)?(?:alarm|incoming\s+call|missed\s+call|call|"
-    r"notifications?|messages?|text\s+messages?)",
-    r"(?:an?\s+)?incoming\s+call",
-    r"going\s+off",
-    r"(?:lit|lighting|lights)\s+up",
-    r"ringing|vibrating|buzzing|beeping|chiming|blaring|flashing|blinking|flickering",
-)
+_CARRY = "_carry"  # the active record's key for the carry map (``prime``)
+
+# English. A state word on its own; one that is a state only right after a part of the thing (a screen glowing); two-word
+# states; what a screen shows; the parts of a thing that can be in a state.
+STATE_WORDS = frozenset({"ringing", "vibrating", "buzzing", "beeping", "chiming", "blaring", "flashing", "blinking",
+                         "flickering"})
+PART_STATE_WORDS = frozenset({"lit", "glowing", "sounding"})
+STATE_PAIRS = frozenset({("going", "off"), ("lit", "up"), ("lighting", "up"), ("lights", "up")})
+SHOW_WORDS = frozenset({"displaying", "showing"})
+SHOWN = frozenset({"alarm", "call", "notification", "notifications", "message", "messages"})
+PARTS = frozenset({"screen", "screens", "display", "displays", "alarm", "alarms", "ringer", "ringers", "light", "lights",
+                   "led", "leds"})
+# Words that belong to a state after it ("ringing loudly", "flashing red", "an alarm on screen").
+_COMPLEMENTS = frozenset({"again", "now", "nonstop", "red", "green", "blue", "white", "orange", "yellow", "amber"})
+# A state whose object is part of it ("blaring a football match").
+_OBJECT_STATES = frozenset({"blaring"})
+# Words that start a lasting attribute after a state ("vibrating in a cracked red case"): the cut stops before them.
+_STOPS = frozenset({"in", "inside", "on", "at", "with", "under", "beside", "near", "next", "by", "from", "behind", "of",
+                    "against", "atop", "above", "below", "into", "while", "for", "beneath", "underneath"})
+_DETERMINERS = frozenset({"a", "an", "the", "its", "his", "her", "their", "my", "your", "our", "this", "that"})
+_LINKS = frozenset({"and", "with", "while", "whose", "as", "now", "that", "which", "is", "are", "that's"})
+
+# Korean (verb forms, so a noun or a longer verb never matches). A signal noun as the subject goes with the verb
+# ("화면이 깜빡이는"); a shown thing as the object goes with its verb ("알람을 표시하는"); a verb with no subject or object
+# before it goes alone ("계속 울리는"). Any other word with a particle before the verb ("종이", "마음을"): unsettled.
+KO_SIGNALS: tuple[str, ...] = ("전화벨", "경보음", "알람", "전화", "알림", "경보", "휴대폰", "핸드폰", "폰", "벨", "화면", "액정",
+                               "불빛", "조명", "램프")
+KO_VERB = r"(?:울리(?:는|고\s*있는|며|고|던)|진동(?:하는|하며|하고\s*있는|하고|\s*중인|\s*중)|(?:깜빡|깜박)(?:이는|거리는|이며|이고)|번쩍(?:이는|거리는|이며))"
 TRANSIENT_KO: tuple[str, ...] = (
-    r"(?:(?:알람|전화|알림|벨|경보|휴대폰|핸드폰|폰)(?:이|가)\s*)?(?:계속\s*)?(?<![가-힣])울리(?:는|고\s*있는|며|고|던)",
-    r"(?<![가-힣])진동(?:하는|하며|하고\s*있는|하고|\s*중인|\s*중)",
-    r"(?<![가-힣])(?:깜빡|깜박)(?:이는|거리는|이며|이고)",
-    r"(?<![가-힣])번쩍(?:이는|거리는|이며)",
+    r"(?<![가-힣])(?:" + "|".join(KO_SIGNALS) + r")(?:이|가)\s*(?:계속\s*)?" + KO_VERB,
     r"(?<![가-힣])(?:알람|전화|알림|메시지|부재중\s*전화)(?:을|를)\s*(?:표시하는|표시하며|띄운|띄우고\s*있는|보여\s*주는)",
+    r"(?:(?<![가-힣])계속\s*)?(?<![가-힣])" + KO_VERB,
 )
-_EN = re.compile(r"\b(?:" + "|".join(TRANSIENT_EN) + r")\b", re.IGNORECASE)
-_KO = re.compile("|".join(f"(?:{p})" for p in TRANSIENT_KO))
-_SINGLE = re.compile(r"[a-z]+", re.IGNORECASE)
-# What may stand before a trigger and goes with it ("…, and vibrating", "with its alarm going off", "that is ringing").
-_CONNECTOR = re.compile(r"(?:\s*,)?\s*(?:\b(?:and|with|while|whose|as|that\s+is|which\s+is|that\s+are|which\s+are|"
-                        r"that's|now)\b\s*)*$", re.IGNORECASE)
-# A word before a one-word trigger that makes it an adjective ("a ringing phone").
-_DETERMINER = re.compile(r"(?:^|\s)(?:a|an|the|its|his|her|their|my|your|our|this|that|[\w-]+'s)\s*$", re.IGNORECASE)
+_KO_ARG = [re.compile(p) for p in TRANSIENT_KO[:2]]
+_KO_BARE = re.compile(TRANSIENT_KO[2])
+_KO_PARTICLE = re.compile(r"[가-힣](?:이|가|을|를|은|는|에|의|도|로|과|와)$")
+_TOKEN = re.compile(r"[A-Za-z][A-Za-z'’-]*|[,;()]|[^\sA-Za-z]")
 _SEPARATORS = ",;()"
 
 
@@ -186,65 +234,176 @@ def _quoted(text: str, start: int) -> bool:
     return sum(before.count(q) for q in ('"', "“", "”")) % 2 == 1 or before.count("‘") > before.count("’")
 
 
-def _protected(text: str, match: re.Match[str]) -> bool:
+def _tokens(text: str) -> list[tuple[str, int, int]]:
+    return [(m.group(0), m.start(), m.end()) for m in _TOKEN.finditer(text)]
+
+
+def _word(tok: tuple[str, int, int] | None) -> str:
+    return tok[0].lower() if tok and tok[0][:1].isalpha() else ""
+
+
+def _protected(text: str, toks: list[tuple[str, int, int]], i: int) -> bool:
     """A trigger that is part of a name: inside quotes, or capitalised and either not the text's first word or
     followed by another capitalised word ("Ringing Bell Inn", "the Flashing Star bar")."""
-    if _quoted(text, match.start()):
+    word, start, _end = toks[i]
+    if _quoted(text, start):
         return True
-    if not match.group(0)[:1].isupper():
+    if not word[:1].isupper():
         return False
-    after = text[match.end():].lstrip()
-    return match.start() > 0 or after[:1].isupper()
+    after = toks[i + 1][0] if i + 1 < len(toks) else ""
+    return start > 0 or after[:1].isupper()
 
 
-def _first_en(text: str) -> re.Match[str] | None:
-    return next((m for m in _EN.finditer(text) if not _protected(text, m)), None)
+def _state_at(toks: list[tuple[str, int, int]], i: int) -> int | None:
+    """The index of the last token of a state that starts at token ``i``, or None."""
+    w, nxt = _word(toks[i]), _word(toks[i + 1] if i + 1 < len(toks) else None)
+    if (w, nxt) in STATE_PAIRS:
+        return i + 1
+    if w in STATE_WORDS:
+        return i
+    if w in PART_STATE_WORDS:
+        j = i - 1
+        while j >= 0 and _word(toks[j]) in ("is", "are"):
+            j -= 1
+        return i if j >= 0 and _word(toks[j]) in PARTS else None
+    if w in SHOW_WORDS:
+        j = i + 1
+        while j < len(toks) and _word(toks[j]) in ("a", "an", "the", "its", "new", "incoming", "missed", "text"):
+            j += 1
+        return j if j < len(toks) and _word(toks[j]) in SHOWN else None
+    if w == "incoming" and nxt == "call":
+        return i + 1
+    return None
 
 
-def transient_terms(text: Any) -> list[str]:
-    """Each momentary-state phrase of ``text`` (English and Korean), in order; a protected one is left out."""
-    text = str(text or "")
-    found = [(m.start(), m.group(0)) for m in _EN.finditer(text) if not _protected(text, m)]
-    found += [(m.start(), m.group(0)) for m in _KO.finditer(text) if not _quoted(text, m.start())]
-    return [phrase.strip() for _start, phrase in sorted(found)]
+def _triggers(text: str, toks: list[tuple[str, int, int]]) -> list[tuple[int, int]]:
+    out, i = [], 0
+    while i < len(toks):
+        end = _state_at(toks, i) if _word(toks[i]) else None
+        if end is not None and not _protected(text, toks, i):
+            out.append((i, end))
+            i = end + 1
+        else:
+            i += 1
+    return out
 
 
-def _clause(text: str, start: int, end: int) -> tuple[int, int]:
-    """The bounds of the clause holding ``text[start:end]``: from after the separator before it to the next one."""
-    left = max(text.rfind(c, 0, start) for c in _SEPARATORS) + 1
-    right = min((i for i in (text.find(c, end) for c in _SEPARATORS) if i >= 0), default=len(text))
-    return left, right
+def _clause(toks: list[tuple[str, int, int]], i: int) -> tuple[int, int]:
+    """Token bounds ``[lo, hi)`` of the clause holding token ``i`` (between separators)."""
+    lo = i
+    while lo > 0 and toks[lo - 1][0] not in _SEPARATORS:
+        lo -= 1
+    hi = i
+    while hi < len(toks) and toks[hi][0] not in _SEPARATORS:
+        hi += 1
+    return lo, hi
 
 
-_NOT_A_NOUN = frozenset({"and", "with", "on", "in", "at", "by", "while", "loudly", "softly", "again", "now"})
+def _content(toks: list[tuple[str, int, int]]) -> bool:
+    """A word that names something: not an article, a possessive or a linking word."""
+    return any(_word(t) and _word(t) not in _DETERMINERS | _LINKS for t in toks)
 
 
-def _settle_en(text: str) -> tuple[str, str | None]:
-    """The text without its first unprotected English trigger, and what went (None: none)."""
-    match = _first_en(text)
-    if match is None:
-        return text, None
-    start, end = match.span()
-    left, right = _clause(text, start, end)
-    word_after = re.match(r"\s*([^\s,;().]+)", text[end:])
-    adjective = (_SINGLE.fullmatch(match.group(0)) is not None and word_after is not None
-                 and word_after.group(1).lower() not in _NOT_A_NOUN
-                 and (not text[left:start].strip() or _DETERMINER.search(text[:start]) is not None))
-    if adjective:
-        # "a ringing phone" → "a phone": the one word goes, and an article before it is made to fit the next word
-        before, after = text[:start].rstrip(), text[end:].lstrip()
-        article = re.search(r"\b([Aa])n?$", before)
+def _end_of_state(toks: list[tuple[str, int, int]], i: int, end: int, hi: int) -> int | None:
+    """The last token of the state that starts at ``i`` (``end`` its own last token) with what belongs to it: its
+    complements, its object, a further state joined by "and"; None when a word follows that is none of these and does
+    not start a lasting attribute (unsure)."""
+    k = end + 1
+    while k < hi:
+        w = _word(toks[k])
+        if w in _COMPLEMENTS or (w.endswith("ly") and len(w) > 3):
+            end, k = k, k + 1
+            continue
+        if w == "on" and k + 1 < hi and (_word(toks[k + 1]) in ("screen", "display")
+                                         or (_word(toks[k + 1]) in ("its", "the") and k + 2 < hi
+                                             and _word(toks[k + 2]) in ("screen", "display"))):
+            end = k + 1 if _word(toks[k + 1]) in ("screen", "display") else k + 2
+            k = end + 1
+            continue
+        nxt = _state_at(toks, k) if w else None
+        if nxt is None and w == "and" and k + 1 < hi:
+            nxt2 = _state_at(toks, k + 1)
+            if nxt2 is not None:
+                end, k = nxt2, nxt2 + 1
+                continue
+        if nxt is not None:
+            end, k = nxt, nxt + 1
+            continue
+        if _word(toks[i]) in _OBJECT_STATES and w and w not in _STOPS | {"and"}:
+            while k < hi and _word(toks[k]) and _word(toks[k]) not in _STOPS | {"and"}:
+                end, k = k, k + 1
+            continue
+        break
+    if k < hi and not (_word(toks[k]) in _STOPS or _word(toks[k]) == "and" or not _word(toks[k])):
+        return None
+    return end
+
+
+def _settle_en(text: str) -> tuple[str, str | None, str | None]:
+    """``(text, dropped, unsettled)``: the text without its first unprotected English state, and what went; or the
+    text unchanged with the state it could not cut safely; or ``(text, None, None)``: no state."""
+    toks = _tokens(text)
+    found = _triggers(text, toks)
+    if not found:
+        return text, None, None
+    i, end = found[0]
+    lo, hi = _clause(toks, i)
+    phrase = text[toks[i][1]:toks[end][2]]
+    before = toks[i - 1] if i > lo else None
+    after = toks[end + 1] if end + 1 < hi else None
+    single = end == i or (_word(toks[i]), _word(toks[end])) in {("lit", "up"), ("lighting", "up")}
+    if (single and _word(toks[i]) not in SHOW_WORDS | PART_STATE_WORDS - {"lit"} and after is not None
+            and _word(after) and _word(after) not in _COMPLEMENTS | _STOPS | {"and"} and not _word(after).endswith("ly")
+            and _word(toks[i]) != "incoming"
+            and (before is None or _word(before) in _DETERMINERS or _word(before).endswith(("'s", "’s")))):
+        # before its noun ("a ringing phone", "a lit up neon sign"): only the state goes; an article fits the next word
+        head = text[:toks[i][1]].rstrip()
+        tail = text[toks[end][2]:].lstrip()
+        article = re.search(r"\b([Aa])n?$", head)
         if article:
-            before = before[:article.start()] + article.group(1) + ("n" if after[:1].lower() in "aeiou" else "")
-        return f"{before} {after}".strip(), match.group(0)
-    connector = _CONNECTOR.search(text[left:start])
-    cut = left + connector.start() if connector else start
-    if not text[left:cut].strip() and left > 0:
-        cut = left - 1  # the whole clause is the state: its separator goes too
-        if text[cut] == "(" and text[right:right + 1] == ")":
-            right += 1  # and a bracket it opened is closed with it
-    out = (text[:cut].rstrip() + text[right:]).strip()
-    return out, text[cut:right].strip(" ,;()")
+            head = head[:article.start()] + article.group(1) + ("n" if tail[:1].lower() in "aeiou" else "")
+        out = f"{head} {tail}".strip()
+        return out, phrase, None
+    last = _end_of_state(toks, i, end, hi)
+    if last is None:
+        return text, None, text[toks[i][1]:toks[min(end + 1, hi - 1)][2]]
+    start = i
+    j = i - 1
+    while j >= lo and _word(toks[j]) in ("is", "are"):
+        j -= 1
+    if j >= lo and _word(toks[j]) in PARTS:
+        # a part of the thing: an attribute when "with", "whose", a possessive or the clause's start comes before it
+        # ("with its screen lit"), else the thing's own noun ("the fire alarm going off"), which stays
+        k = j - 1
+        while k >= lo and _word(toks[k]) in ("its", "his", "her", "their", "the", "a", "an"):
+            k -= 1
+        possessive = _word(toks[j - 1] if j > lo else None) in ("its", "his", "her", "their")
+        if (k < lo and lo > 0) or (k >= lo and _word(toks[k]) in ("with", "whose")) or possessive:
+            start = k if k >= lo and _word(toks[k]) in ("with", "whose") else k + 1
+        else:
+            start = j + 1
+    else:
+        k = i - 1
+        while k >= lo and _word(toks[k]) in _LINKS | {"a", "an"}:
+            k -= 1
+        start = k + 1
+    removed_to = toks[last][2]
+    if not _content(toks[lo:start]):
+        if lo == 0 or not _content(toks[:lo]):
+            if last + 1 >= hi and not _content(toks[hi:]):
+                return text, None, phrase  # nothing would be left
+        if last + 1 >= hi and lo > 0:
+            # the whole clause is the state: its separator goes too, and a bracket it opened is closed with it
+            cut_from = toks[lo - 1][1]
+            if toks[lo - 1][0] == "(" and hi < len(toks) and toks[hi][0] == ")":
+                removed_to = toks[hi][2]
+            out = (text[:cut_from].rstrip() + text[removed_to:]).strip()
+            return out, text[toks[start][1]:toks[last][2]], None
+        if last + 1 >= hi:
+            return text, None, phrase
+    cut_from = toks[start][1]
+    out = (text[:cut_from].rstrip() + " " + text[removed_to:].lstrip()).strip()
+    return out, text[cut_from:toks[last][2]], None
 
 
 def _tidy(text: str) -> str:
@@ -257,58 +416,111 @@ def _tidy(text: str) -> str:
     return text.strip(" ,;")
 
 
-def settle(text: Any) -> tuple[str, list[str]]:
-    """``(the text without its momentary states, the phrases dropped)``: English first (a trigger after the noun cuts
-    its clause; one right after an article or possessive is an adjective and only that word goes), then Korean (the
-    modifier phrase before the noun goes). A text with nothing to drop, or that would be left with no word, is
-    returned as it is with ``[]``."""
+def transient_terms(text: Any) -> list[str]:
+    """Each momentary-state phrase of ``text`` (English and Korean), in order; a protected one is left out."""
+    text = str(text or "")
+    toks = _tokens(text)
+    found = [(toks[i][1], text[toks[i][1]:toks[e][2]]) for i, e in _triggers(text, toks)]
+    seen: list[tuple[int, int]] = []
+    for pattern in (*_KO_ARG, _KO_BARE):
+        for m in pattern.finditer(text):
+            if not _quoted(text, m.start()) and not any(a <= m.start() < b for a, b in seen):
+                found.append((m.start(), m.group(0)))
+                seen.append(m.span())
+    return [phrase.strip() for _start, phrase in sorted(found)]
+
+
+def _settle_ko(text: str) -> tuple[str, list[str], list[str]]:
+    gone: list[str] = []
+    out = text
+    for pattern in _KO_ARG:
+        hits = [m for m in pattern.finditer(out) if not _quoted(out, m.start())]
+        gone += [m.group(0).strip() for m in hits]
+        for m in reversed(hits):
+            out = out[:m.start()] + " " + out[m.end():]
+    unsure: list[str] = []
+    hits = []
+    for m in _KO_BARE.finditer(out):
+        if _quoted(out, m.start()):
+            continue
+        word_before = out[:m.start()].rstrip().rsplit(maxsplit=1)[-1] if out[:m.start()].strip() else ""
+        if _KO_PARTICLE.search(word_before):
+            unsure.append(f"{word_before} {m.group(0).strip()}")
+        else:
+            hits.append(m)
+    if unsure:
+        return text, [], unsure
+    gone += [m.group(0).strip() for m in hits]
+    for m in reversed(hits):
+        out = out[:m.start()] + " " + out[m.end():]
+    return out, gone, []
+
+
+def settle_report(text: Any) -> tuple[str, list[str], list[str]]:
+    """``(text, dropped, unsettled)``: the text without its momentary states and the phrases dropped, English first (a
+    state after the item's noun goes with what belongs to it, up to a lasting attribute; one before the noun goes
+    alone; a part of the thing in a state goes with the state only when it is an attribute, never when it is the
+    thing's own noun), then Korean. When any state cannot be cut safely, or nothing would be left, the text comes back
+    unchanged with nothing dropped and the unsure phrases in ``unsettled``."""
     original = str(text or "")
     out, gone = original, []
     for _ in range(8):  # each pass drops one English phrase; a description has a handful at most
-        out, phrase = _settle_en(out)
+        out, phrase, unsure = _settle_en(out)
+        if unsure is not None:
+            return original, [], [unsure.strip()]
         if phrase is None:
             break
-        gone.append(phrase)
-    ko = [m.group(0).strip() for m in _KO.finditer(out) if not _quoted(out, m.start())]
-    if ko:
-        out = _KO.sub(lambda m: m.group(0) if _quoted(out, m.start()) else " ", out)
-        gone += ko
-    out = _tidy(out) if gone else out
-    if not gone or not re.search(r"\w", out):
-        return original, []
+        gone.append(phrase.strip(" ,;()"))
+    out, ko, unsure_ko = _settle_ko(out)
+    if unsure_ko:
+        return original, [], unsure_ko
+    gone += ko
+    if not gone:
+        return original, [], []
+    out = _tidy(out)
+    if not re.search(r"\w", out) or not _content(_tokens(out)) and not re.search(r"[가-힣]", out):
+        return original, [], [original]
+    return out, gone, []
+
+
+def settle(text: Any) -> tuple[str, list[str]]:
+    """``settle_report`` without what it left unsettled."""
+    out, gone, _unsettled = settle_report(text)
     return out, gone
 
 
-def carried(entry: dict[str, Any] | None, release: Any) -> list[str]:
-    """The props of a stamped entry that were carried over a scene boundary: every prop of a scene whose release is
-    not ``all`` (it inherits the previous verified exit or an episode opening), except one the owner accepted as new at
-    a continuous entry (its ``p:{id}:presence`` provenance is the owner's or a demotion's)."""
-    if release == "all" or not isinstance(entry, dict):
-        return []
-    prov = entry.get("prov") or {}
-    return [pid for pid in entry.get("props") or {}
-            if ((prov.get(f"p:{pid}:presence") or {}).get("provenance")) not in ("owner", "demoted")]
-
-
-def settle_entry(entry: dict[str, Any], release: Any, scene_id: Any) -> dict[str, Any]:
-    """A3: ``entry`` (a stamped entry, never changed) with each carried prop's description settled (``settle``),
-    unless the prop's own condition at the entry names a momentary state (staging states it again for this scene);
-    each settled description is recorded once per scene and prop in the active record. Off: ``entry`` itself."""
+def settle_entry(entry: dict[str, Any], scene_id: Any) -> dict[str, Any]:
+    """A3: ``entry`` (a stamped entry, never changed) with each prop the active carry map says the scene carried over
+    its boundary (``prime``) read without its momentary state: its description settled (``settle_report``) and an
+    inherited momentary condition (the previous exit's, unchanged) dropped (fix pass M-1). A condition the scene states
+    itself (another than the previous exit's) that names a momentary state keeps the prop as it is. Each prop is
+    recorded once per scene in the active record: what was dropped, or what could not be cut safely (``unsettled``).
+    Off, or with no carry map: ``entry`` itself."""
     record = ACTIVE.get()
-    if record is None:
+    carried = ((record or {}).get(_CARRY) or {}).get(scene_id) or {}
+    if not carried or not isinstance(entry.get("props"), dict):
         return entry
     out: dict[str, Any] | None = None
-    for pid in carried(entry, release):
-        prop = entry["props"][pid]
-        text = prop.get("description") if isinstance(prop, dict) else None
-        if not isinstance(text, str) or not text.strip() or transient_terms(prop.get("condition")):
+    for pid in sorted(carried, key=str):
+        prop = entry["props"].get(pid)
+        if not isinstance(prop, dict):
             continue
-        settled, gone = settle(text)
-        if not gone:
+        condition = str(prop.get("condition") or "")
+        if transient_terms(condition) and condition != carried[pid]:
+            continue  # the scene states the state again itself
+        text = prop.get("description")
+        settled, gone, unsettled = settle_report(text) if isinstance(text, str) and text.strip() else (text, [], [])
+        drop_condition = bool(transient_terms(condition))
+        if not gone and not unsettled and not drop_condition:
             continue
-        if out is None:
-            out = {**entry, "props": dict(entry["props"])}
-        out["props"][pid] = {**prop, "description": settled}
-        record.setdefault(f"{scene_id}:{pid}", {"sceneId": scene_id, "prop": pid, "from": text, "to": settled,
-                                                "dropped": gone})
+        entry_record: dict[str, Any] = {"sceneId": scene_id, "prop": pid, "from": text, "to": settled, "dropped": gone}
+        if drop_condition:
+            entry_record["condition"] = condition
+        if unsettled:
+            entry_record["unsettled"] = unsettled
+        record.setdefault(f"{scene_id}:{pid}", entry_record)
+        if gone or drop_condition:
+            if out is None:
+                out = {**entry, "props": dict(entry["props"])}
+            out["props"][pid] = {**prop, "description": settled, **({"condition": ""} if drop_condition else {})}
     return entry if out is None else out

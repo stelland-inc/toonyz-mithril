@@ -19,6 +19,7 @@ Offline and $0."""
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import re
 from types import SimpleNamespace
@@ -31,6 +32,15 @@ from app.core import rc3_state_v2 as v2
 from app.core import rc3_visual_qa as vq
 from tests import rc4_e1_support as s
 from tests.rc4_e1_support import ev, shot
+
+
+@contextlib.contextmanager
+def _on(doc: dict):
+    """The fixes for ``doc`` as a job applies them: the context, then the carry map read from the direction."""
+    fx = _fx()
+    with fx.applied(True) as record:
+        fx.prime(doc)
+        yield record
 
 
 def _fx():
@@ -95,7 +105,10 @@ def _doc(*graphs: tuple[str, dict]) -> dict:
     return {"direction": {"shots": [{"scene_id": sid, "shot_id": x["shot_id"]} for sid, g in graphs
                                     for x in g["scene"]["shots"]]},
             "sceneGraphs": {sid: {"graph": g} for sid, g in graphs}, "sceneGraphDigest": "d",
-            "directionDigest": "d", "assets": {}}
+            "directionDigest": "d", "assets": {},
+            # the engine's chain (``rc3_state_review``): each scene inherits from the one before it
+            "stateChain": [{"sceneId": sid, "timeline": "main", "inheritsFrom": graphs[n - 1][0] if n else None}
+                           for n, (sid, _g) in enumerate(graphs)]}
 
 
 def _garden_props(phone_condition: str = "") -> list[dict]:
@@ -332,11 +345,10 @@ def _no_holding(*texts: str) -> None:
 
 
 def test_a2_a_second_person_blocking_a_gate_is_worded_as_blocking(registered):
-    fx = _fx()
     doc = garden()["doc"]
     before = {"staging": _staging(doc, "B3"), "questions": _questions(doc, "B3"), "facts": _facts(doc)}
     assert ", held by Ida." in before["staging"]  # the old wording, outside the fix
-    with fx.applied(True):
+    with _on(doc):
         staging, questions, facts = _staging(doc, "B3"), _questions(doc, "B3"), _facts(doc)
     door_line = next(x for x in staging.splitlines() if x.startswith("Green-painted wooden garden gate"))
     assert door_line.endswith(", blocked by Ida.") and "ajar" in door_line
@@ -366,9 +378,8 @@ def test_a2_the_wording_helpers():
 
 
 def test_a2_a_prop_cannot_block_and_nothing_names_a_blocker(registered):
-    fx = _fx()
     doc = garden(blocker="p_can")["doc"]
-    with fx.applied(True):
+    with _on(doc):
         staging, questions, facts = _staging(doc, "B3"), _questions(doc, "B3"), _facts(doc)
     assert "blocked by" not in staging and not any("blocking" in q for q in questions)
     assert all(d.get("blocked_by") is None for d in facts["B3"]["start_frame"]["doors"])
@@ -409,14 +420,14 @@ def test_a2_the_gate_message_names_the_blocker_as_blocking():
     ("a phone that is ringing", "a phone", ["that is ringing"]),
     ("phone with its screen lit (ringing)", "phone", ["with its screen lit", "ringing"]),
     ("a lamp, flickering", "a lamp", ["flickering"]),
-    # the redraw's own wording (K3b of the replay): a screen state with no article
-    ("silver smartphone with screen lit up displaying an alarm", "silver smartphone",
-     ["with screen lit up displaying an alarm"]),
+    # a screen state with no article (the shape replay leg K3b found; neutral words, fix pass L-4)
+    ("grey handset with screen lit up displaying a call", "grey handset",
+     ["with screen lit up displaying a call"]),
     ("a tablet with its screen flashing", "a tablet", ["with its screen flashing"]),
     ("a pager, display glowing", "a pager", ["display glowing"]),
     ("a watch whose alarm is beeping", "a watch", ["whose alarm is beeping"]),
     (PHONE_KO, "은색 휴대폰", ["알람이 울리는"]),
-    ("진동하며 알람을 표시하는 스마트폰", "스마트폰", ["진동하며", "알람을 표시하는"]),
+    ("진동하며 알람을 표시하는 스마트폰", "스마트폰", ["알람을 표시하는", "진동하며"]),
     ("계속 울리는 낡은 전화기", "낡은 전화기", ["계속 울리는"]),
 ])
 def test_a3_settle_drops_the_momentary_state_and_keeps_the_item(text, settled, gone):
@@ -438,14 +449,13 @@ def test_a3_transient_terms_find_each_state_and_skip_names():
     assert fx.transient_terms(SIGN) == [] and fx.transient_terms(None) == []
 
 
-def test_a3_carried_props_are_those_of_an_inheriting_scene_but_an_accepted_new_one():
-    fx = _fx()
-    entry = {"props": {"p1": {}, "p2": {}, "p3": {}},
-             "prov": {"p:p2:presence": {"provenance": "owner"}, "p:p3:presence": {"provenance": "demoted"},
-                      "p:p1:presence": {"provenance": "inherited"}}}
-    assert fx.carried(entry, "none") == ["p1"]
-    assert fx.carried(entry, "positions") == ["p1"] and fx.carried(entry, "episode_none") == ["p1"]
-    assert fx.carried(entry, "all") == [] and fx.carried(None, "none") == []
+def test_a3_carried_props_are_those_the_previous_scenes_exit_hands_over(registered):
+    """Fix pass H-1 (this test pinned the opposite before: every prop of a non-"all" scene counted as carried)."""
+    doc = garden()["doc"]
+    assert v2.transient_carry_v2(doc) == {"SC_B": {"p_can": "", "p_mug": "", "p_phone": "", "p_radio": "",
+                                                   "p_sign": ""}}
+    assert v2.transient_carry_v2({**doc, "stateChain": []}) == {}
+    assert v2.transient_carry_v2(None) == {}
 
 
 def test_a3_settle_entry_records_each_drop_once_and_never_changes_the_stamp():
@@ -455,11 +465,13 @@ def test_a3_settle_entry_records_each_drop_once_and_never_changes_the_stamp():
                        "p3": {"description": CAN, "condition": ""}, "p4": {"description": None}},
              "prov": {}}
     frozen = copy.deepcopy(entry)
-    assert fx.settle_entry(entry, "none", "SC_B") is entry  # off: the entry itself
+    assert fx.settle_entry(entry, "SC_B") is entry  # off: the entry itself
     with fx.applied(True) as record:
-        out = fx.settle_entry(entry, "none", "SC_B")
-        again = fx.settle_entry(entry, "none", "SC_B")
-        assert fx.settle_entry(entry, "all", "SC_A") is entry
+        assert fx.settle_entry(entry, "SC_B") is entry  # no carry map: nothing is carried
+        record["_carry"] = {"SC_B": {"p1": "", "p2": "", "p3": "", "p4": ""}}
+        out = fx.settle_entry(entry, "SC_B")
+        again = fx.settle_entry(entry, "SC_B")
+        assert fx.settle_entry(entry, "SC_A") is entry
     assert entry == frozen and out == again and out is not entry
     assert out["props"]["p1"] == {"description": "a pocket radio", "condition": ""}
     assert out["props"]["p2"] is entry["props"]["p2"] and out["props"]["p3"] is entry["props"]["p3"]
@@ -472,7 +484,7 @@ def test_a3_a_carried_state_is_dropped_in_the_next_scene_and_kept_where_it_is_es
     built = garden()
     doc = built["doc"]
     assert built["b"]["status"] != "review" or not [i for i in built["b"]["reviewItems"] if i.get("open")]
-    with fx.applied(True) as record:
+    with _on(doc) as record:
         b4, a1 = _staging(doc, "B4"), _staging(doc, "A1")
         facts = _facts(doc)
         questions = _questions(doc, "B4")
@@ -495,7 +507,7 @@ def test_a3_a_carried_state_is_dropped_in_the_next_scene_and_kept_where_it_is_es
 def test_a3_a_carried_prop_whose_condition_restates_the_state_is_kept(registered):
     fx = _fx()
     doc = garden(second_condition="ringing")["doc"]
-    with fx.applied(True) as record:
+    with _on(doc) as record:
         facts = _facts(doc)
     tomas = next(p for p in facts["B1"]["start_frame"]["in_frame"] if p["name"] == "Tomas")
     assert tomas["holding"] == [f"{PHONE_KO} (ringing)"]
@@ -503,10 +515,9 @@ def test_a3_a_carried_prop_whose_condition_restates_the_state_is_kept(registered
 
 
 def test_a3_the_stamp_and_the_stored_entry_are_never_changed(registered):
-    fx = _fx()
     doc = garden()["doc"]
     frozen = copy.deepcopy(doc)
-    with fx.applied(True):
+    with _on(doc):
         _staging(doc, "B4"), _facts(doc), _questions(doc, "B4")
     assert doc == frozen
 
@@ -519,7 +530,8 @@ async def _keyframe(monkeypatch, shot_id: str, on: bool = True, case: str = "dem
     from tests.test_cd109_off_baseline import run_keyframe
 
     monkeypatch.setattr(handler.settings, "rc3_step5_request_fixes_enabled", on)
-    state, asked = await run_keyframe(monkeypatch, shot_id, case, on=True)
+    state, asked = await run_keyframe(monkeypatch, shot_id, case, on=True,
+                                      prepare=lambda state, _handler: chain(state.runs.direction))
     from tests.test_cd109_step5_request import _questions as asked_questions
 
     return state.runs.frame, state.provider.requests[0][0], asked_questions(asked)
@@ -583,6 +595,13 @@ async def test_a3_the_scene_that_establishes_the_state_keeps_it(monkeypatch, reg
     assert "transient" not in frame["envTrace"]["cd109"]
 
 
+def chain(doc: dict) -> dict:
+    """CD-106's fixture with the engine's chain: SCENE_03 inherits from SCENE_02."""
+    doc["stateChain"] = [{"sceneId": "SCENE_02", "inheritsFrom": None, "timeline": "main"},
+                         {"sceneId": "SCENE_03", "inheritsFrom": "SCENE_02", "timeline": "main"}]
+    return doc
+
+
 def _jobs_on(monkeypatch, handler, on: bool = True) -> None:
     for name in ("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled"):
         monkeypatch.setattr(handler.settings, name, True)
@@ -595,6 +614,7 @@ async def test_a2_a3_the_storyboard_facts(monkeypatch, registered):
     from tests.test_cd106_shot_facts_off_baseline import storyboard_job
 
     state = storyboard_job(monkeypatch, ())
+    chain(state.runs.direction)
     _jobs_on(monkeypatch, handler)
     result = await handler.process_rc3_storyboard("sb-1")
     assert result["status"] == "completed", state.queue.failures
@@ -626,6 +646,7 @@ async def test_a2_a3_the_video_instruction_facts(monkeypatch, registered):
     from tests.test_cd106_shot_facts_off_baseline import VIDEO_SHOT, video_job
 
     state = video_job(monkeypatch, False, False)
+    chain(state.runs.direction)
     _jobs_on(monkeypatch, handler)
     result = await handler.process_rc3_video_request("plan-1")
     assert result["status"] == "completed", state.queue.failures

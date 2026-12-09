@@ -2372,8 +2372,52 @@ def reader_context(graph: Any) -> dict[str, Any]:
         raise StampedGraphError(f"the stamp has no complete reader context (missing {', '.join(missing)})")
     if reader["release"] not in SCENE_RELEASES:
         raise StampedGraphError(f"the stamp's release {reader['release']!r} is not one the engine knows")
-    return {**reader, "entry": canonical_state(reader["entry"]), "geo": canonical_map(reader["geo"]),
-            "answers": canonical_map(reader["answers"])}
+    out = {**reader, "entry": canonical_state(reader["entry"]), "geo": canonical_map(reader["geo"]),
+           "answers": canonical_map(reader["answers"])}
+    if _fixes.active() and isinstance(out["entry"], dict):
+        # S2-A A3 (fix pass H-3): every reader of this stamp, the walk and the entry's own readers (PERFORMANCE's
+        # names), reads a carried description without its momentary state; the stamp itself is never changed.
+        out["entry"] = _fixes.settle_entry(out["entry"], out["sceneId"])
+    return out
+
+
+def transient_carry_v2(direction_doc: dict[str, Any] | None) -> dict[str, dict[str, str]]:
+    """S2-A A3 (fix pass H-1): ``{sceneId: {propId: the previous exit's condition}}`` for each prop whose description
+    a scene's stamped entry carries over its boundary: the scene inherits from another (the direction's ``stateChain``,
+    ``inheritsFrom``; release not ``all``), and the prop is in that scene's verified exit (recomputed from its stamp) with
+    the same non-empty description, and is no prop the owner accepted as new. A scene with no chain link, an unstamped
+    or unreadable graph on either side, or an episode opening (no scene before it in this direction): nothing, so
+    nothing of it is settled. Read the stamps as stored (the caller suspends the fixes)."""
+    doc = direction_doc or {}
+    graphs = doc.get("sceneGraphs") or {}
+    out: dict[str, dict[str, str]] = {}
+    for link in doc.get("stateChain") or []:
+        if not isinstance(link, dict) or not link.get("inheritsFrom"):
+            continue
+        scene_id, parent = link.get("sceneId"), link.get("inheritsFrom")
+        current = (graphs.get(scene_id) or {}).get("graph")
+        previous = (graphs.get(parent) or {}).get("graph")
+        if not is_stamped(current) or not is_stamped(previous):
+            continue
+        try:
+            reader = reader_context(current)
+            if reader["release"] == "all" or not isinstance(reader["entry"], dict):
+                continue
+            _states, exit_state = effective_states(previous)
+        except StampedGraphError:
+            continue
+        before = (exit_state or {}).get("props") or {}
+        prov = reader["entry"].get("prov") or {}
+        carried = {}
+        for pid, prop in (reader["entry"].get("props") or {}).items():
+            earlier = before.get(pid)
+            if (isinstance(prop, dict) and isinstance(earlier, dict) and str(prop.get("description") or "").strip()
+                    and prop.get("description") == earlier.get("description")
+                    and (prov.get(f"p:{pid}:presence") or {}).get("provenance") not in ("owner", DEMOTED)):
+                carried[pid] = str(earlier.get("condition") or "")
+        if carried:
+            out[scene_id] = carried
+    return out
 
 
 def _rewalk(graph: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any] | None, _Ctx | None, dict[str, Any]]:
@@ -2388,11 +2432,7 @@ def _rewalk(graph: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]
     ctx = _Ctx(reader["sceneId"], copy.deepcopy(reader["geo"]), None, reader["release"],
                copy.deepcopy(reader["answers"]), copy.deepcopy(reader["previousCamera"]), False)
     ctx.scene_refs = None if reader["sceneRefs"] is None else set(reader["sceneRefs"])
-    entry = copy.deepcopy(reader["entry"])
-    if _fixes.active():
-        # S2-A A3: a description carried over the scene boundary is read without its momentary state.
-        entry = _fixes.settle_entry(entry, reader["release"], reader["sceneId"])
-    states, exit_state = walk(graph, entry, ctx)
+    states, exit_state = walk(graph, copy.deepcopy(reader["entry"]), ctx)
     return states, exit_state, ctx, reader
 
 
@@ -3077,7 +3117,10 @@ def _event_sentence_v2(event: dict[str, Any], say: Any, contained: dict[str, Any
         # S2-A A2: blocking, never "holds … open" (staging's event names no hand)
         return _fixes.block_sentence(actor, thing) if _fixes.active() else f"{actor} holds {thing} open"
     if verb == "unblock":
-        return f"{actor} lets go of {thing}" if thing else None
+        if not thing:
+            return None
+        # S2-A fix pass L-1: the end of a block, without hands
+        return _fixes.unblock_sentence(actor, thing) if _fixes.active() else f"{actor} lets go of {thing}"
     if verb == "cross":
         if to is not None and place is None:
             return None  # QF-W: a crossing to a place staging does not describe is left out
@@ -4745,7 +4788,11 @@ def clip_checklist_v2(
                                   f"regenerate; {what} is {value} at the end of the shot"))
         held_from, holder_then = _holder(start, opening_id, who_names)
         held_by, holder_now = _holder(end, opening_id, who_names)
-        if held_by != held_from:
+        if held_by != held_from and _fixes.active():
+            # S2-A fix pass M-3: blocking, never holding
+            items += [vq._item("opening", vq.SOFT, q, a, c) for q, a, c in
+                      _fixes.clip_blocking_items(what, holder_now, holder_then)]
+        elif held_by != held_from:
             if holder_now:
                 items.append(vq._item("opening", vq.SOFT, f"At the end of the clip, is {holder_now} holding {what} open?",
                                       "yes", f"regenerate; {holder_now} holds {what} open at the end of the shot"))

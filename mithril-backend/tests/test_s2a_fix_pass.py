@@ -70,7 +70,6 @@ def _positions_doc() -> dict:
     return t._doc(("SC_A", stamped_a), ("SC_B", stamped_b))
 
 
-@pytest.mark.xfail(strict=True, reason="H-1 on 273c70d20")
 def test_h1_a_prop_a_positions_scene_introduces_keeps_its_state(registered):
     doc = _positions_doc()
     with _applied(doc) as record:
@@ -78,7 +77,6 @@ def test_h1_a_prop_a_positions_scene_introduces_keeps_its_state(registered):
     assert t.RADIO_EN in staging and _fx().dropped(record) == []
 
 
-@pytest.mark.xfail(strict=True, reason="H-1 on 273c70d20")
 def test_h1_without_a_state_chain_nothing_is_settled(registered):
     doc = t.garden()["doc"]
     doc.pop("stateChain", None)
@@ -90,7 +88,6 @@ def test_h1_without_a_state_chain_nothing_is_settled(registered):
 # --- H-2 -------------------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="H-2 on 273c70d20")
 @pytest.mark.parametrize("text, settled", [
     ("the fire alarm going off", "the fire alarm"),
     ("a lit up neon sign", "a neon sign"),
@@ -104,7 +101,6 @@ def test_h2_the_cut_keeps_the_items_noun_phrase(text, settled):
     assert _fx().settle(text)[0] == settled
 
 
-@pytest.mark.xfail(strict=True, reason="H-2 on 273c70d20")
 @pytest.mark.parametrize("text", ["incoming call banner", "a flashing red beacon on the roof",
                                   "a phone ringing tone", "a buzzing"])
 def test_h2_a_text_that_cannot_be_cut_safely_is_kept_and_reported(text):
@@ -115,7 +111,6 @@ def test_h2_a_text_that_cannot_be_cut_safely_is_kept_and_reported(text):
 # --- H-3 / M-1 -------------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="H-3 on 273c70d20")
 def test_h3_performance_prints_the_settled_description(registered):
     built = t.garden()
     doc = built["doc"]
@@ -143,7 +138,6 @@ def _inherited_condition_doc(second_staged: bool) -> dict:
     return t._doc(("SC_A", stamped_a), ("SC_B", stamped_b))
 
 
-@pytest.mark.xfail(strict=True, reason="M-1 on 273c70d20")
 @pytest.mark.parametrize("second_staged", [False, True])
 def test_m1_an_inherited_momentary_condition_is_dropped(registered, second_staged):
     doc = _inherited_condition_doc(second_staged)
@@ -156,7 +150,6 @@ def test_m1_an_inherited_momentary_condition_is_dropped(registered, second_stage
 # --- M-2 -------------------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="M-2 on 273c70d20")
 @pytest.mark.parametrize("text, settled", [
     ("화면이 깜빡이는 휴대폰", "휴대폰"),
     ("전화벨이 울리는 낡은 전화기", "낡은 전화기"),
@@ -166,7 +159,6 @@ def test_m2_a_signal_subject_goes_with_its_verb(text, settled):
     assert _fx().settle(text)[0] == settled
 
 
-@pytest.mark.xfail(strict=True, reason="M-2 on 273c70d20")
 @pytest.mark.parametrize("text", ["종이 울리는 시계탑", "마음을 울리는 편지"])
 def test_m2_an_unknown_subject_or_a_figure_is_kept_and_reported(text):
     out, gone, unsettled = _fx().settle_report(text)
@@ -182,7 +174,6 @@ def _chain(doc: dict) -> dict:
     return doc
 
 
-@pytest.mark.xfail(strict=True, reason="M-3 on 273c70d20")
 @pytest.mark.asyncio
 @pytest.mark.rc4_audio
 async def test_m3_the_clip_staging_and_check_use_the_fixes(monkeypatch, registered):
@@ -199,11 +190,10 @@ async def test_m3_the_clip_staging_and_check_use_the_fixes(monkeypatch, register
     result = await handler.process_rc3_clip("clip-SH1")
     assert result["status"] == "completed", state.queue.failures
     staging = state.runs.clips["S03_SH06"]["stagingBlock"]
-    assert "Jun keeps the front door from closing." in staging and "holds the front door open" not in staging
-    assert "screen lit" not in staging
+    assert "Jun keeps Pale wooden front door of Mina's flat with a steel lever handle from closing." in staging
+    assert " holds " not in staging and "Mina picks up phone." in staging and "screen lit" not in staging
 
 
-@pytest.mark.xfail(strict=True, reason="M-3 / L-1 on 273c70d20")
 def test_m3_l1_the_clip_check_asks_about_blocking(registered):
     from app.core import rc3_visual_qa as vq
     from tests.test_cd106_shot_facts_off_baseline import scene_doc
@@ -222,7 +212,6 @@ def test_m3_l1_the_clip_check_asks_about_blocking(registered):
 # --- M-4: the 05/06 facts block --------------------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="M-4 on 273c70d20")
 @pytest.mark.asyncio
 async def test_m4_the_05_template_says_what_blocked_by_is(monkeypatch, registered):
     from app.workers.handlers import rc3_storyboard_generation as handler
@@ -233,11 +222,13 @@ async def test_m4_the_05_template_says_what_blocked_by_is(monkeypatch, registere
     for name in ("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled"):
         monkeypatch.setattr(handler.settings, name, True)
     await handler.process_rc3_storyboard("sb-1")
+    from app.prompts import rc3_shot_facts
+
     template = state.sent[0]["template"]
-    assert template["id"].endswith("_blocking") and "blocked_by" in template["text"]
+    assert template["id"].endswith("_blocking") and template["version"].endswith(".blocking-v1")
+    assert "blocked_by" in rc3_shot_facts.BLOCKING_PROMPTS[template["id"].removesuffix("_blocking")].render()
 
 
-@pytest.mark.xfail(strict=True, reason="M-4 on 273c70d20")
 @pytest.mark.asyncio
 async def test_m4_the_06_template_says_what_blocked_by_is(monkeypatch, registered):
     from app.workers.handlers import rc3_video_request_generation as handler
@@ -248,14 +239,16 @@ async def test_m4_the_06_template_says_what_blocked_by_is(monkeypatch, registere
     for name in ("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled"):
         monkeypatch.setattr(handler.settings, name, True)
     await handler.process_rc3_video_request("plan-1")
+    from app.prompts import rc3_shot_facts
+
     template = state.sent[0]["template"]
-    assert template["id"].endswith("_blocking") and "blocked_by" in template["text"]
+    assert template["id"].endswith("_blocking") and template["version"].endswith(".blocking-v1")
+    assert "blocked_by" in rc3_shot_facts.BLOCKING_PROMPTS[template["id"].removesuffix("_blocking")].render()
 
 
 # --- L-2 / L-3 / L-5 -------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="L-2 on 273c70d20")
 def test_l2_a_window_is_no_door_and_an_unknown_wall_is_not_hidden():
     fx = _fx()
     windows = {"elements": [{"element": "창문", "identity": "큰 창문", "wall": "far"}]}
@@ -264,7 +257,6 @@ def test_l2_a_window_is_no_door_and_an_unknown_wall_is_not_hidden():
     assert fx.door_in_picture(unknown, "door", None) is True
 
 
-@pytest.mark.xfail(strict=True, reason="L-3 on 273c70d20")
 @pytest.mark.asyncio
 async def test_l3_the_facts_record_says_nothing_was_dropped(monkeypatch, registered):
     from app.workers.handlers import rc3_storyboard_generation as handler
@@ -278,7 +270,6 @@ async def test_l3_the_facts_record_says_nothing_was_dropped(monkeypatch, registe
     assert record["transient"] == []
 
 
-@pytest.mark.xfail(strict=True, reason="L-5 on 273c70d20")
 @pytest.mark.asyncio
 async def test_l5_a_zone_view_kept_gets_the_set_rule(monkeypatch, registered):
     from app.core import rc3_env_trace, rc3_places

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.test_s2a_request_fixes import _jobs_on, registered  # noqa: F401
+from tests.test_s2a_request_fixes import _jobs_on, chain, registered  # noqa: F401
 
 PHONE = [{"sceneId": "SCENE_03", "prop": "prop_phone", "from": "phone with its screen lit", "to": "phone",
           "dropped": ["with its screen lit"]}]
@@ -16,6 +16,7 @@ async def _video(monkeypatch, on: bool) -> dict:
     from tests.test_cd106_shot_facts_off_baseline import video_job
 
     state = video_job(monkeypatch, False, False)
+    chain(state.runs.direction)
     _jobs_on(monkeypatch, handler, on=on)
     result = await handler.process_rc3_video_request("plan-1")
     assert result["status"] == "completed", state.queue.failures
