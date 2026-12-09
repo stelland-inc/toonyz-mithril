@@ -59,6 +59,7 @@ def test_the_door_is_matched_by_its_look():
     ("a ringing phone", "a phone", ["ringing"]),
     ("(ringing) phone", "phone", ["ringing"]),
     ("a phone (ringing).", "a phone.", ["ringing"]),
+    ("(ringing phone)", "(phone)", ["ringing"]),
     ("a phone (charged, ringing) on the table", "a phone (charged) on the table", ["ringing"]),
     ("은색 알람이 울리는 휴대폰", "은색 휴대폰", ["알람이 울리는"]),
     ("휴대폰 (알람이 울리는)", "휴대폰", ["알람이 울리는"]),
@@ -103,6 +104,7 @@ def test_a_quoted_or_named_trigger_is_kept(text):
 def test_closed_quotes_before_a_trigger_do_not_protect_it():
     assert fx.settle('a "red" phone ringing') == ('a "red" phone', ["ringing"])
     assert fx.settle("a ‘red’ phone ringing") == ("a ‘red’ phone", ["ringing"])
+    assert fx.settle("a “red” phone ringing") == ("a “red” phone", ["ringing"])
 
 
 def test_transient_terms_skip_a_quoted_korean_state():

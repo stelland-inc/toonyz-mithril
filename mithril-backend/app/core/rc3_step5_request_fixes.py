@@ -251,6 +251,7 @@ def _tidy(text: str) -> str:
     text = re.sub(r"\s+", " ", text)
     text = re.sub(r"\s+([,;.)])", r"\1", text)
     text = re.sub(r"\(\s*\)", "", text)
+    text = re.sub(r"\(\s+", "(", text)
     text = re.sub(r"(?:,\s*)+(?=[;.)]|$)", "", text)
     text = re.sub(r"\s*\b(?:and|with)\s*$", "", text, flags=re.IGNORECASE)
     return text.strip(" ,;")
