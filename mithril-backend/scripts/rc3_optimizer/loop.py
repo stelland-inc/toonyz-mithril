@@ -99,15 +99,15 @@ def _mean(xs: Iterable[float | None]) -> float | None:
 
 
 def per_case_values(runs: list[dict[str, Any]], objective: Any) -> dict[str, list[float]]:
-    """The objective of every scored run, per case."""
+    """The objective of every scored run, per case, read as every eval tool reads it (length as ``|ratio - 1|``)."""
+    from scripts.rc3_eval import agreement
     from scripts.rc3_eval import objective as objective_mod
-    from scripts.rc3_eval import report
 
     out: dict[str, list[float]] = {}
     for run in runs:
         if run.get("status") != "scored" or not run.get("scores"):
             continue
-        value = objective_mod.value(objective, report.metrics(run["scores"]))
+        value = objective_mod.value(objective, agreement.run_values(run["scores"]))
         if value is not None:
             out.setdefault(run["case_id"], []).append(value)
     return out

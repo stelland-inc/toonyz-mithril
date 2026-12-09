@@ -58,10 +58,10 @@ def failures(case: Any, runs: list[dict[str, Any]], objective: Any) -> dict[str,
     wrong speaker, a lost ending, check and fidelity codes, the mean objective, and the guardrail closest to its worst
     (``weakest``).
     """
+    from scripts.rc3_eval import agreement, report
     from scripts.rc3_eval import objective as objective_mod
-    from scripts.rc3_eval import report
 
-    scored = [r for r in runs if r.get("status") == "scored" and r.get("scores")]
+    scored =[r for r in runs if r.get("status") == "scored" and r.get("scores")]
     if not scored:
         return None
     questions = {q.id: q.q for q in case.answer_key.questions}
@@ -75,8 +75,9 @@ def failures(case: Any, runs: list[dict[str, Any]], objective: Any) -> dict[str,
     metric_rows = []
     for run in scored:
         scores = run["scores"]
-        metric_rows.append(report.metrics(scores))
-        values.append(objective_mod.value(objective, metric_rows[-1]) if objective else None)
+        metric_rows.append(report.metrics(scores))  # raw: _badness converts length itself
+        # The objective reads length as |ratio - 1|, not the raw ratio in metric_rows.
+        values.append(objective_mod.value(objective, agreement.run_values(scores)) if objective else None)
         for q in scores["questions"]["questions"]:
             if q["grade"] in ("partial", "wrong"):
                 answers.setdefault((q["id"], q["grade"]), {

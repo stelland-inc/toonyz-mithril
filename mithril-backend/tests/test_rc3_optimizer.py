@@ -19,7 +19,7 @@ from app.prompts.rc3_opt_conflict import ACTIVE_RC3_OPT_CONFLICT_PROMPT as CONFL
 from app.prompts.rc3_opt_merge import ACTIVE_RC3_OPT_MERGE_PROMPT as MERGE
 from app.prompts.rc3_opt_reflect import ACTIVE_RC3_OPT_REFLECT_PROMPT as REFLECT
 from app.prompts.registry import ALL_PROMPT_TEMPLATES
-from scripts.rc3_eval.study import Objective
+from scripts.rc3_eval.study import Objective, Penalties
 from scripts.rc3_optimizer import guards, loop, reflect
 from scripts.rc3_optimizer.candidate import (
     Candidate,
@@ -315,6 +315,27 @@ def test_failures_collect_what_the_reflector_reads():
     assert found["weakest"] == "ending"
     assert 0 < found["objective"] < 1
     assert reflect.failures(_case(), [{"case_id": "narin_ep01", "status": "failed"}], OBJECTIVE) is None
+
+
+# Objective v1's penalties: the test OBJECTIVE above has none, so a length mix-up there changes nothing.
+LENGTH_OBJECTIVE = OBJECTIVE.model_copy(update={"penalties": Penalties(length_band=0.25, length_each=0.5)})
+
+
+def _perfect_run(ratio: float) -> dict:
+    scores = _scores(grade="correct", moment_covered=True, ending=True)
+    scores["questions"]["score"] = scores["moments"]["score"] = scores["locked_lines"]["score"] = 1.0
+    scores["length"]["ratio"] = ratio
+    return {"case_id": "narin_ep01", "status": "scored", "scores": scores}
+
+
+def test_the_objective_reads_length_as_distance_from_the_target():
+    # The objective takes length as |ratio - 1| (stats.metric_value), as every eval tool gives it. Passing the raw
+    # ratio scored an on-target script 0.625 and a script a quarter of the target length 1.0.
+    on_target, short = _perfect_run(1.0), _perfect_run(0.25)
+    values = loop.per_case_values([on_target, short], LENGTH_OBJECTIVE)["narin_ep01"]
+    assert values == pytest.approx([1.0, 0.75])
+    assert reflect.failures(_case(), [on_target], LENGTH_OBJECTIVE)["objective"] == pytest.approx(1.0)
+    assert reflect.failures(_case(), [short], LENGTH_OBJECTIVE)["objective"] == pytest.approx(0.75)
 
 
 def test_no_name_or_entity_id_survives_and_labels_are_consistent():
