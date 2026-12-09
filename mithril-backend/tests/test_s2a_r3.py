@@ -19,13 +19,9 @@ import pytest
 
 from app.core import rc3_step5_request_fixes as fx
 
-FIRST = pytest.mark.xfail(strict=True, reason="tests first: the spot-check review's finding, open on 9b9d5ba6c")
-
-
 # --- R3-1 -------------------------------------------------------------------------------------------------------------
 
 
-@FIRST
 @pytest.mark.parametrize("text", [
     "a phone that hasn't stopped ringing",
     "a phone that has not stopped ringing",
@@ -58,7 +54,6 @@ def test_r3_1_controls(text, out, gone):
 # --- R3-2 -------------------------------------------------------------------------------------------------------------
 
 
-@FIRST
 @pytest.mark.parametrize("condition, lasting", [
     ("ringing twice, wet", "wet"),
     ("muddy, ringing off the hook", "muddy"),
@@ -70,7 +65,6 @@ def test_r3_2_only_a_wholly_momentary_item_goes(condition, lasting):
     assert fx._settle_condition(condition) == (lasting, [])
 
 
-@FIRST
 @pytest.mark.parametrize("condition, unsure", [
     ("cracked screen flashing", ["cracked screen flashing"]),  # lasting words before the state in one item
     ("muddy, ringing on the table", ["ringing on the table"]),  # a place after the state in one item
@@ -79,7 +73,6 @@ def test_r3_2_a_mixed_item_keeps_the_whole_condition(condition, unsure):
     assert fx._settle_condition(condition) == (condition, unsure)
 
 
-@FIRST
 def test_r3_2_settle_entry_keeps_a_mixed_condition_and_reports_it():
     entry = {"props": {"p": {"description": "a silver phone", "condition": "cracked screen flashing"}}}
     with fx.applied(True) as record:
@@ -90,7 +83,6 @@ def test_r3_2_settle_entry_keeps_a_mixed_condition_and_reports_it():
                                    "dropped": [], "conditionUnsettled": ["cracked screen flashing"]}]
 
 
-@FIRST
 def test_r3_2_settle_entry_writes_the_lasting_items():
     entry = {"props": {"p": {"description": "a silver phone", "condition": "ringing twice, wet"}}}
     with fx.applied(True) as record:
@@ -103,7 +95,6 @@ def test_r3_2_settle_entry_writes_the_lasting_items():
 # --- R3-4 -------------------------------------------------------------------------------------------------------------
 
 
-@FIRST
 @pytest.mark.parametrize("text, out", [
     ("a flashing NEW sign", "a NEW sign"),
     ("a blinking STOP sign", "a STOP sign"),

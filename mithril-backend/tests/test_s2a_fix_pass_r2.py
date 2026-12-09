@@ -69,7 +69,7 @@ def test_n1_a_cut_that_leaves_no_head_noun_keeps_the_text(text):
     ("a phone that won't stop ringing", "a phone", ["that won't stop ringing"]),
     ("a phone that never stops buzzing", "a phone", ["that never stops buzzing"]),
     ("a phone that is still ringing", "a phone", ["that is still ringing"]),
-    ("a phone that keeps ringing on the desk", "a phone on the desk", ["that keeps ringing"]),
+    # "a phone that keeps ringing on the desk" is kept since the follow-up pass (R3-1: tests/test_s2a_r3.py)
     ("a phone vibrating again and again", "a phone", ["vibrating again and again"]),
     ("a phone whose screen keeps flashing", "a phone", ["whose screen keeps flashing"]),
     ("a lamp flashing on and off", "a lamp", ["flashing on and off"]),
