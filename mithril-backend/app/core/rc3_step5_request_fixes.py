@@ -399,17 +399,21 @@ def _settle_en(text: str) -> tuple[str, str | None, str | None]:
         start = k + 1
     removed_to = toks[last][2]
     if not _content(toks[lo:start]):
-        if lo == 0 or not _content(toks[:lo]):
-            if last + 1 >= hi and not _content(toks[hi:]):
-                return text, None, phrase  # nothing would be left
-        if last + 1 >= hi and lo > 0:
-            # the whole clause is the state: its separator goes too, and a bracket it opened is closed with it
+        # nothing of the item before the state in its clause: never in the first clause (the item's own words would go);
+        # a later clause that is all state goes with its separator ("a phone, ringing"), one that goes on keeps the rest
+        # ("a phone, ringing on the table"); either needs the item's words elsewhere
+        if lo == 0:
+            return text, None, phrase
+        if last + 1 >= hi:
+            if not (_content(toks[:lo]) or _content(toks[hi:])):
+                return text, None, phrase
+            # the clause's separator goes too, and a bracket it opened is closed with it
             cut_from = toks[lo - 1][1]
             if toks[lo - 1][0] == "(" and hi < len(toks) and toks[hi][0] == ")":
                 removed_to = toks[hi][2]
             out = (text[:cut_from].rstrip() + text[removed_to:]).strip()
             return out, text[toks[start][1]:toks[last][2]], None
-        if last + 1 >= hi:
+        if not _content(toks[:lo]):
             return text, None, phrase
     cut_from = toks[start][1]
     out = (text[:cut_from].rstrip() + " " + text[removed_to:].lstrip()).strip()
@@ -480,7 +484,7 @@ def settle_report(text: Any) -> tuple[str, list[str], list[str]]:
             return original, [], [unsure.strip()]
         if phrase is None:
             break
-        gone.append(phrase.strip(" ,;()"))
+        gone.append(phrase)
     out, ko, unsure_ko = _settle_ko(out)
     if unsure_ko:
         return original, [], unsure_ko
