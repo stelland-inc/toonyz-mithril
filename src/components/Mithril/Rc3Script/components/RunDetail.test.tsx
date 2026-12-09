@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { translate } from '@/lib/i18n';
 import { RunDetail } from './RunDetail';
@@ -33,7 +33,7 @@ const renderDetail = (
 ) => {
   render(
     <LanguageProvider>
-      <RunDetail run={run} onApprove={onApprove} glossary={glossary} />
+      <RunDetail run={run} partRuns={[run]} onApprove={onApprove} glossary={glossary} />
     </LanguageProvider>
   );
   return onApprove;
@@ -139,7 +139,7 @@ describe('RunDetail', () => {
     });
     const ui = (nested?: boolean) => (
       <LanguageProvider>
-        <RunDetail run={approved} onApprove={vi.fn()} projectId="p1" nested={nested} />
+        <RunDetail run={approved} partRuns={[approved]} onApprove={vi.fn()} projectId="p1" nested={nested} />
       </LanguageProvider>
     );
     const first = render(ui());
@@ -180,7 +180,7 @@ describe('RunDetail', () => {
     const renderWithProject = (onApprove = vi.fn().mockResolvedValue(undefined)) => {
       render(
         <LanguageProvider>
-          <RunDetail run={readyRun()} onApprove={onApprove} projectId="p1" />
+          <RunDetail run={readyRun()} partRuns={[readyRun()]} onApprove={onApprove} projectId="p1" />
         </LanguageProvider>
       );
       return onApprove;
@@ -259,7 +259,7 @@ describe('RunDetail', () => {
     const renderScripted = (onApprove = vi.fn().mockResolvedValue(undefined)) => {
       render(
         <LanguageProvider>
-          <RunDetail run={scripted()} onApprove={onApprove} projectId="p1" />
+          <RunDetail run={scripted()} partRuns={[scripted()]} onApprove={onApprove} projectId="p1" />
         </LanguageProvider>
       );
       return onApprove;
@@ -352,7 +352,8 @@ describe('RunDetail', () => {
     cleanup();
 
     renderDetail(toRc3Run('r', { status: 'failed', error: { stage: 'rc3_adaptation_script', message: 'schema broke' } }));
-    expect(screen.getByText(/schema broke/)).toBeTruthy();
+    // #1100 R9: the raw error is kept for support under "Details", not in a red box.
+    expect(within(screen.getByTestId('rc3-failed-details')).getByText(/schema broke/)).toBeTruthy();
     expect(screen.queryByText(t('rc3_script_view_story'))).toBeNull();
   });
 
@@ -365,7 +366,7 @@ describe('RunDetail', () => {
     const renderWithProject = (run: Rc3Run) =>
       render(
         <LanguageProvider>
-          <RunDetail run={run} onApprove={vi.fn()} projectId="p1" approver={{ id: 'u1', name: 'PD Kim' }} />
+          <RunDetail run={run} partRuns={[run]} onApprove={vi.fn()} projectId="p1" approver={{ id: 'u1', name: 'PD Kim' }} />
         </LanguageProvider>
       );
 
@@ -401,7 +402,8 @@ describe('RunDetail', () => {
     );
     expect(screen.getByText(t('rc3_script_call_story'))).toBeTruthy();
     expect(screen.getByText(t('rc3_script_call_script'))).toBeTruthy();
-    expect(screen.getByText(t('rc3_script_call_failed'))).toBeTruthy();
+    // #1100: a failed call is yellow, like the run's "Didn't finish", never red.
+    expect(screen.getByText(t('rc3_script_call_failed')).className).toContain('text-status-draft');
   });
 });
 
@@ -410,7 +412,7 @@ describe('RunDetail editing (#995)', () => {
   const renderWithProject = (run: Rc3Run) =>
     render(
       <LanguageProvider>
-        <RunDetail run={run} onApprove={vi.fn()} projectId="p1" />
+        <RunDetail run={run} partRuns={[run]} onApprove={vi.fn()} projectId="p1" />
       </LanguageProvider>
     );
 
@@ -504,7 +506,7 @@ describe('RunDetail editing (#995)', () => {
     const renderStacked = (run: Rc3Run, onRunAgain = vi.fn()) => {
       render(
         <LanguageProvider>
-          <RunDetail run={run} onApprove={vi.fn()} onRunAgain={onRunAgain} />
+          <RunDetail run={run} partRuns={[run]} onApprove={vi.fn()} onRunAgain={onRunAgain} />
         </LanguageProvider>
       );
       return onRunAgain;
@@ -534,6 +536,79 @@ describe('RunDetail editing (#995)', () => {
       expect(screen.getAllByText('NO_STORY', { exact: false })).toHaveLength(1);
       expect(screen.queryByText(t('rc3_script_story_issues'))).toBeNull();
       expect(screen.getByTestId('rc3-review-run-again')).toBeTruthy();
+    });
+  });
+
+  describe('#1100: a run that did not finish, on the tool page', () => {
+    const failedRun = () =>
+      toRc3Run('f', { status: 'failed', error: { stage: 'rc3_adaptation_script', message: 'schema broke' } });
+    const stoppedRun = () => toRc3Run('s', { status: 'failed', error: { stage: null, message: 'cancelled' } });
+    const renderStacked = (run: Rc3Run, props: { onRunAgain?: () => void; runAgainDisabled?: boolean } = {}) =>
+      render(
+        <LanguageProvider>
+          <RunDetail run={run} partRuns={[run]} onApprove={vi.fn()} {...props} />
+        </LanguageProvider>
+      );
+
+    it('R9: a failed run reads "Didn\'t finish" in yellow, says so plainly and keeps the error under Details', () => {
+      const { container } = renderStacked(failedRun(), { onRunAgain: vi.fn() });
+      const pill = screen.getByText(t('rc3_script_status_failed'));
+      expect(pill.className).toContain('text-status-draft');
+      const panel = screen.getByTestId('rc3-failed-panel');
+      expect(panel.dataset.kind).toBe('failed');
+      expect(panel.textContent).toContain(t('rc3_failed_title'));
+      expect(panel.textContent).toContain(t('rc3_failed_body'));
+      expect(within(panel).getByTestId('rc3-review-run-again')).toBeTruthy();
+      const details = screen.getByTestId('rc3-failed-details') as HTMLDetailsElement;
+      expect(details.open).toBe(false);
+      expect(details.textContent).toContain('schema broke');
+      expect(details.textContent).toContain('rc3_adaptation_script');
+      expect(container.querySelector('[class*="status-failed"]')).toBeNull();
+    });
+
+    it('R10: a stopped run reads "Stopped" in grey, with no details and no "cancelled"', () => {
+      renderStacked(stoppedRun(), { onRunAgain: vi.fn() });
+      const pill = screen.getByText(t('rc3_script_status_stopped'));
+      expect(pill.className).toContain('text-ink-muted');
+      const panel = screen.getByTestId('rc3-failed-panel');
+      expect(panel.dataset.kind).toBe('stopped');
+      expect(panel.textContent).toContain(t('rc3_stopped_title'));
+      expect(panel.textContent).toContain(t('rc3_stopped_body'));
+      expect(within(panel).getByTestId('rc3-review-run-again')).toBeTruthy();
+      expect(screen.queryByTestId('rc3-failed-details')).toBeNull();
+      expect(screen.queryByText(/cancelled/)).toBeNull();
+    });
+
+    it('a failed run whose call failed shows nothing red, the calls list included', () => {
+      const run = toRc3Run('f', {
+        status: 'failed',
+        error: { stage: 'rc3_adaptation_script', message: 'schema broke' },
+        calls: [{ stage: 'rc3_adaptation_script', s3Key: 'rc3/p/f/02.json', promptVersion: 'v1', usage: null, latencyMs: 900, status: 'failed' }],
+      });
+      const { container } = renderStacked(run, { onRunAgain: vi.fn() });
+      expect(screen.getByText(t('rc3_script_call_failed'))).toBeTruthy();
+      expect(container.querySelector('[class*="status-failed"]')).toBeNull();
+    });
+
+    it('R1b: a run the reaper ended (plain string error) shows its text under Details', () => {
+      renderStacked(toRc3Run('l', { status: 'failed', error: 'The worker running this job stopped 3 times' }));
+      expect(screen.getByTestId('rc3-failed-details').textContent).toContain('The worker running this job stopped 3 times');
+    });
+
+    it('R11: the action calls onRunAgain once per press, follows runAgainDisabled, and is absent without a handler', () => {
+      const onRunAgain = vi.fn();
+      renderStacked(failedRun(), { onRunAgain });
+      fireEvent.click(screen.getByTestId('rc3-review-run-again'));
+      expect(onRunAgain).toHaveBeenCalledTimes(1);
+      cleanup();
+
+      renderStacked(stoppedRun(), { onRunAgain, runAgainDisabled: true });
+      expect((screen.getByTestId('rc3-review-run-again') as HTMLButtonElement).disabled).toBe(true);
+      cleanup();
+
+      renderStacked(failedRun());
+      expect(screen.queryByTestId('rc3-review-run-again')).toBeNull();
+      expect(screen.getByTestId('rc3-failed-panel').textContent).toContain(t('rc3_failed_title'));
     });
   });
 });

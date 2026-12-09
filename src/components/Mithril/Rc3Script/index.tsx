@@ -9,7 +9,6 @@ import {
   StatusDot,
   WorkspaceTitle,
   WorkspaceToolbar,
-  type StatusTone,
 } from "@/features/studio/Workspace";
 import { useMithril } from "../MithrilContext";
 import { useProject } from "@/contexts/ProjectContext";
@@ -21,7 +20,7 @@ import { isRc3ScriptApproved, markRc3ScriptApproved, subscribeToRc3Runs } from "
 import { loadStoryParts } from "../loaders/storyParts";
 import type { Rc3Run } from "../services/firestore/types";
 import { useRc3Glossary } from "./hooks/useRc3Glossary";
-import { useRc3ScriptOrchestrator, type Rc3ScriptJobUpdate } from "./hooks/useRc3ScriptOrchestrator";
+import { useRc3ScriptOrchestrator } from "./hooks/useRc3ScriptOrchestrator";
 import { RunDetail } from "./components/RunDetail";
 import { rc3NextBlock } from "../storySetup/stageCompletion";
 import {
@@ -45,18 +44,12 @@ import { runOutdatedReason, runSourceMatch } from "./utils/sourceVersion";
 import { toWorkGenreId } from "../config/workGenres";
 import { isRc3Enabled } from "@/lib/rc3/rc3Enabled";
 import { formatRc3RunTag, rc3RunTags } from "./utils/runLabel";
+import { runDisplay } from "./utils/runDisplay";
 import { formatModelName } from "./utils/modelName";
 import { useRc3ScriptModels } from "./hooks/useRc3ScriptModels";
 import type { Rc3SavedBrief } from "../services/firestore/types";
 
 type ProviderChoice = "" | "gemini" | "anthropic";
-
-const RUN_TONE: Record<Rc3Run["status"], StatusTone> = {
-  running: "running",
-  ready: "ready",
-  blocked: "blocked",
-  failed: "failed",
-};
 
 /**
  * RC3 Script (#980): admin-only `visibility: 'tool'` stage. Runs RC3 prompts 01 (story
@@ -166,7 +159,6 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [jobError, setJobError] = useState<string | null>(null);
 
   // Same source as Story Adaptation: the Story Splitter parts, or the chapter when the
   // splitter is skipped.
@@ -237,24 +229,12 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     return subscribeToRc3Runs(currentProjectId, setRuns);
   }, [rc3Allowed, currentProjectId]);
 
-  const handleJobUpdate = useCallback((update: Rc3ScriptJobUpdate) => {
-    if (update.status === "failed" || update.status === "cancelled") {
-      setJobError(update.error ?? update.status);
-    }
-  }, []);
-
-  const { submitJob, cancelJob, pendingCompletedUpdates, clearPendingUpdates } = useRc3ScriptOrchestrator({
+  // #1100 D11: a job that failed or was stopped is said by its run's own panel, so the page reads no job updates; the
+  // hook still submits and stops jobs.
+  const { submitJob, cancelJob } = useRc3ScriptOrchestrator({
     projectId: currentProjectId,
-    onJobUpdate: handleJobUpdate,
     enabled: rc3Allowed,
   });
-
-  // Jobs that finished while this page was closed: apply once, then clear.
-  useEffect(() => {
-    if (pendingCompletedUpdates.length === 0) return;
-    pendingCompletedUpdates.forEach(handleJobUpdate);
-    clearPendingUpdates();
-  }, [pendingCompletedUpdates, handleJobUpdate, clearPendingUpdates]);
 
   // Numbered against every run so labels match the stepper pickers; listed for the picked part
   // only. A run with no part on its doc (none are written that way today) shows under every part.
@@ -322,7 +302,6 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   const handleRun = async () => {
     setSubmitting(true);
     setSubmitError(null);
-    setJobError(null);
     rememberPart();
     const response = await submitJob({
       text: sourceText,
@@ -364,11 +343,6 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
       actions={
         <>
           {submitError && <span className="text-small text-status-failed">{submitError}</span>}
-          {jobError && (
-            <span className="text-small text-status-failed">
-              {t("rc3_script_job_failed")}: {jobError}
-            </span>
-          )}
           {selectedRun?.status === "running" && (
             <Button variant="ghost" size="sm" onClick={() => cancelJob(selectedRun.jobId)}>
               <CircleStop aria-hidden />
@@ -520,20 +494,28 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
         <ul className="divide-y divide-line">
           {partRuns.map((run) => {
             const active = run.id === selectedRun?.id;
+            // #1100: never red; an unfinished run a later ready run replaced is muted, in its place (spec D7).
+            const display = runDisplay(run, partRuns);
+            const muted = display.superseded;
             return (
               <li key={run.id}>
                 <button
                   type="button"
                   aria-pressed={active}
                   onClick={() => setSelectedRunId(run.id)}
+                  data-superseded={muted ? "true" : undefined}
+                  title={muted ? t("rc3_script_run_superseded_hint") : undefined}
                   className={cn(
                     "relative flex w-full items-center gap-3 px-5 py-3 text-left outline-none transition-colors focus-visible:bg-white/[0.06]",
                     active ? "bg-brand/10" : "hover:bg-white/[0.04]"
                   )}
                 >
                   {active && <span aria-hidden className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-brand-strong" />}
-                  <StatusDot tone={RUN_TONE[run.status]} />
-                  <span className={cn("font-mono text-xs", active ? "text-ink" : "text-ink-muted")}>
+                  <StatusDot
+                    tone={display.tone}
+                    className={muted ? "bg-transparent ring-1 ring-inset ring-ink-subtle" : undefined}
+                  />
+                  <span className={cn("font-mono text-xs", active ? "text-ink" : muted ? "text-ink-subtle" : "text-ink-muted")}>
                     {formatRc3RunTag(runTags[run.id], (n) => interpolate(t("rc3_script_source_part"), { n }))}
                   </span>
                   {runSourceMatch(run, storySourceState) === "outdated" && (
@@ -617,6 +599,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
           <RunDetail
             key={selectedRun.id}
             run={selectedRun}
+            partRuns={partRuns}
             onApprove={handleApprove}
             projectId={currentProjectId}
             glossary={glossary}
@@ -659,6 +642,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
             <RunDetail
               key={selectedRun.id}
               run={selectedRun}
+              partRuns={partRuns}
               onApprove={handleApprove}
               projectId={currentProjectId}
               glossary={glossary}

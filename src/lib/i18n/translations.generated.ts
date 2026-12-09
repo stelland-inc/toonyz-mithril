@@ -2816,7 +2816,7 @@ export const TRANSLATIONS = {
   rc3_script_no_runs: { ko: "아직 대본이 없습니다. ‘대본 쓰기’를 눌러 첫 버전을 만드세요.", en: "No script yet. Press Write script to make the first version." },
   rc3_script_status_running: { ko: "작성 중", en: "Writing" },
   rc3_script_status_blocked: { ko: "대본 없음", en: "No script written" },
-  rc3_script_status_failed: { ko: "실패", en: "Failed" },
+  rc3_script_status_failed: { ko: "완료되지 않음", en: "Didn't finish" },
   rc3_script_status_ready: { ko: "완료", en: "Done" },
   rc3_script_model: { ko: "사용한 AI", en: "Made with" },
   rc3_script_previous_state: { ko: "이전 화의 끝 상태를 이어받음", en: "Continues from where the previous episode ended" },
@@ -5833,6 +5833,13 @@ export const TRANSLATIONS = {
   rc3_blocked_unknowns_more: { ko: "외 {n}개", en: "+{n} more" },
   rc3_blocked_help: { ko: "원작에 장소, 인물, 사건이 분명히 나오지 않으면 왼쪽 ‘작성 지침’이나 원작 글에 적어 주세요. AI가 그 내용을 쓸 수 있습니다. 그다음 대본을 다시 쓰세요.", en: "If the story text doesn't clearly name a place, a person or an event, add it to \"Notes for the writer\" on the left or to the story text, so the model has something to use. Then write the script again." },
   rc3_review_summary_no_script: { ko: "대본이 작성되지 않았습니다", en: "No script was written" },
+  rc3_script_status_stopped: { ko: "중지됨", en: "Stopped" },
+  rc3_failed_title: { ko: "오류로 대본을 끝까지 쓰지 못했습니다", en: "The script couldn't be finished because of an error" },
+  rc3_failed_body: { ko: "저희 쪽 오류였고, 프로젝트에는 바뀐 것이 없습니다. 대본을 다시 쓰면 대개 해결됩니다.", en: "The error was on our side, and nothing in your project changed. Writing the script again usually works." },
+  rc3_failed_details: { ko: "자세히", en: "Details" },
+  rc3_stopped_title: { ko: "대본 작성을 중지했습니다", en: "You stopped this script" },
+  rc3_stopped_body: { ko: "중지하기 전까지 쓴 내용은 저장되지 않았습니다. 필요하면 대본을 다시 쓰세요.", en: "What was written before you stopped wasn't kept. Write the script again when you're ready." },
+  rc3_script_run_superseded_hint: { ko: "이후에 완료된 대본이 있습니다", en: "A later run of this part finished" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
