@@ -150,9 +150,11 @@ def blocking_item(holder: str, door: str) -> tuple[str, str]:
 # (어울리는, "that suits") never matches.
 
 TRANSIENT_EN: tuple[str, ...] = (
-    r"(?:its|the|a|his|her|their)\s+screens?\s+(?:is\s+|are\s+)?lit(?:\s+up)?",
-    r"(?:its|the|an|his|her|their)\s+alarms?\s+(?:is\s+|are\s+)?(?:going\s+off|ringing|sounding|blaring|beeping)",
-    r"alarms?\s+(?:is\s+|are\s+)?(?:going\s+off|ringing|sounding|blaring|beeping)",
+    # a part of the thing in a momentary state, with or without an article ("its screen lit up", "screen flashing",
+    # "the alarm going off"): the part goes with its state
+    r"(?:(?:its|the|an?|his|her|their)\s+)?(?:screens?|displays?|alarms?|ringers?|lights?|LEDs?)\s+(?:is\s+|are\s+)?"
+    r"(?:lit(?:\s+up)?|lighting\s+up|going\s+off|ringing|sounding|blaring|beeping|buzzing|vibrating|flashing|blinking|"
+    r"flickering|glowing)",
     r"(?:displaying|showing)\s+(?:an?\s+|the\s+|its\s+|new\s+|a\s+new\s+)?(?:alarm|incoming\s+call|missed\s+call|call|"
     r"notifications?|messages?|text\s+messages?)",
     r"(?:an?\s+)?incoming\s+call",
@@ -171,8 +173,8 @@ _EN = re.compile(r"\b(?:" + "|".join(TRANSIENT_EN) + r")\b", re.IGNORECASE)
 _KO = re.compile("|".join(f"(?:{p})" for p in TRANSIENT_KO))
 _SINGLE = re.compile(r"[a-z]+", re.IGNORECASE)
 # What may stand before a trigger and goes with it ("…, and vibrating", "with its alarm going off", "that is ringing").
-_CONNECTOR = re.compile(r"(?:\s*,)?\s*(?:\b(?:and|with|while|that\s+is|which\s+is|that\s+are|which\s+are|that's|"
-                        r"now)\b\s*)*$", re.IGNORECASE)
+_CONNECTOR = re.compile(r"(?:\s*,)?\s*(?:\b(?:and|with|while|whose|as|that\s+is|which\s+is|that\s+are|which\s+are|"
+                        r"that's|now)\b\s*)*$", re.IGNORECASE)
 # A word before a one-word trigger that makes it an adjective ("a ringing phone").
 _DETERMINER = re.compile(r"(?:^|\s)(?:a|an|the|its|his|her|their|my|your|our|this|that|[\w-]+'s)\s*$", re.IGNORECASE)
 _SEPARATORS = ",;()"

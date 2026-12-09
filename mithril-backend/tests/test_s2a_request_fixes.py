@@ -409,6 +409,12 @@ def test_a2_the_gate_message_names_the_blocker_as_blocking():
     ("a phone that is ringing", "a phone", ["that is ringing"]),
     ("phone with its screen lit (ringing)", "phone", ["with its screen lit", "ringing"]),
     ("a lamp, flickering", "a lamp", ["flickering"]),
+    # the redraw's own wording (K3b of the replay): a screen state with no article
+    ("silver smartphone with screen lit up displaying an alarm", "silver smartphone",
+     ["with screen lit up displaying an alarm"]),
+    ("a tablet with its screen flashing", "a tablet", ["with its screen flashing"]),
+    ("a pager, display glowing", "a pager", ["display glowing"]),
+    ("a watch whose alarm is beeping", "a watch", ["whose alarm is beeping"]),
     (PHONE_KO, "은색 휴대폰", ["알람이 울리는"]),
     ("진동하며 알람을 표시하는 스마트폰", "스마트폰", ["진동하며", "알람을 표시하는"]),
     ("계속 울리는 낡은 전화기", "낡은 전화기", ["계속 울리는"]),
