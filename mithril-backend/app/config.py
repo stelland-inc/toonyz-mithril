@@ -1292,6 +1292,14 @@ class Settings(BaseSettings):
     # keyframe acceptance gate: a frame with a hard visual-QA finding or a blocking reference warning cannot be
     # approved, so Step 6 cannot start. Off: byte-identical (tests/test_cd109_off_baseline.py).
     rc3_step45_consistency_enabled: bool = False
+    # S2-A (output-first step 2, slice A, 2026-12-09; docs/audit/s2a-request-fixes-2026-12-09): three keyframe request
+    # fixes the $0 replay of the 12-09 demo still showed with CD-109 on, acting only with rc3_step45_consistency_enabled,
+    # rc3_handoff_carry_enabled and the scene graph also on (rc3_step5_request_fixes.enabled): A1 a camera inside the
+    # place at its door looking out gets the room picture demoted to the door's look (or left out) instead of the set;
+    # A2 a blocked door is worded as blocking, never as held open; A3 a prop description carried over a scene boundary
+    # drops its momentary state (ringing, vibrating, an alarm on screen). Off: byte-identical
+    # (tests/test_s2a_off_baseline.py).
+    rc3_step5_request_fixes_enabled: bool = False
 
     # --- Stream F1 · CEO Feature 1, adaptation fidelity (master plan 2026-11-27 §2, §3). Append-only; every switch off
     # by default, and off leaves the stored data byte-identical (snapshot in tests/test_rc3_adaptation_rules.py). ------

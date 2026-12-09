@@ -512,6 +512,8 @@ def _door_findings(text: str, path: str, source: str, facts_entry: dict[str, Any
         code = codes[0] if kind == "state" else codes[1]
         cls, phrase = next((cls, p) for c, cls, p in conflicts if c == kind)
         held = f", held by {door['held_by']}" if door.get("held_by") else ""
+        if door.get("blocked_by"):
+            held = f", blocked by {door['blocked_by']}"  # S2-A A2: the facts' key with rc3_step5_request_fixes_enabled
         name = _text(door.get("door")) or "door"
         out.append(_finding(
             code, shot_id,

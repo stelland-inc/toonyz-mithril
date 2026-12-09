@@ -33,6 +33,7 @@ from app.core import (
     rc3_env_config,
     rc3_handoff_carry,
     rc3_scene_text,
+    rc3_step5_request_fixes,
     rc3_video,
 )
 from app.core.dialogue_mux import record_tts_credit
@@ -502,10 +503,13 @@ async def process_rc3_video_request(job_id: str) -> dict:
             # Fix pass R-1: a scene the engine could not walk is left out (and recorded), never a failed job; R-5: each
             # shot's door by its place set's own name.
             skipped: list[dict[str, Any]] = []
-            facts = rc3_handoff_carry.shot_facts(
-                direction_doc, [sid for job in plan["jobs"] for sid in job["shot_ids"]],
-                keyframe_fixes=settings.rc3_keyframe_fixes_enabled, room_sets=room_sets, skipped=skipped)
-            await update_plan({"shotFacts": {"shots": [f["shot_id"] for f in facts], "skipped": skipped}})
+            # S2-A A2/A3 (rc3_step5_request_fixes_enabled, with CD-109 on): as the storyboard job's facts.
+            with rc3_step5_request_fixes.applied(rc3_step5_request_fixes.enabled(settings)) as fixes:
+                facts = rc3_handoff_carry.shot_facts(
+                    direction_doc, [sid for job in plan["jobs"] for sid in job["shot_ids"]],
+                    keyframe_fixes=settings.rc3_keyframe_fixes_enabled, room_sets=room_sets, skipped=skipped)
+            await update_plan({"shotFacts": {"shots": [f["shot_id"] for f in facts], "skipped": skipped,
+                                             **({"transient": rc3_step5_request_fixes.dropped(fixes)} if fixes else {})}})
         if facts:
             template = facts_prompts.video_request(template)
         payload = rc3_video.video_payload(

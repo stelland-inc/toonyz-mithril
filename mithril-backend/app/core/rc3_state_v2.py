@@ -45,6 +45,7 @@ from typing import Any
 
 from app.core import rc3_handoff_carry as _carry
 from app.core import rc3_scene_graph as sg
+from app.core import rc3_step5_request_fixes as _fixes
 from app.core.rc3_bible_drafts import is_door
 from app.core.rc3_scene_state import decide as _decide
 from app.core.rc3_scene_state import held_change
@@ -2387,7 +2388,11 @@ def _rewalk(graph: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]
     ctx = _Ctx(reader["sceneId"], copy.deepcopy(reader["geo"]), None, reader["release"],
                copy.deepcopy(reader["answers"]), copy.deepcopy(reader["previousCamera"]), False)
     ctx.scene_refs = None if reader["sceneRefs"] is None else set(reader["sceneRefs"])
-    states, exit_state = walk(graph, copy.deepcopy(reader["entry"]), ctx)
+    entry = copy.deepcopy(reader["entry"])
+    if _fixes.active():
+        # S2-A A3: a description carried over the scene boundary is read without its momentary state.
+        entry = _fixes.settle_entry(entry, reader["release"], reader["sceneId"])
+    states, exit_state = walk(graph, entry, ctx)
     return states, exit_state, ctx, reader
 
 
@@ -3067,7 +3072,10 @@ def _event_sentence_v2(event: dict[str, Any], say: Any, contained: dict[str, Any
     if verb in ("open", "close"):
         return f"{actor} {verb}s {thing}" if thing else None
     if verb == "block":
-        return f"{actor} holds {thing} open" if thing else None
+        if not thing:
+            return None
+        # S2-A A2: blocking, never "holds … open" (staging's event names no hand)
+        return _fixes.block_sentence(actor, thing) if _fixes.active() else f"{actor} holds {thing} open"
     if verb == "unblock":
         return f"{actor} lets go of {thing}" if thing else None
     if verb == "cross":
@@ -3334,7 +3342,9 @@ def _carry_doors(state: dict[str, Any], names: dict[str, str], door_name: Any) -
         if door:
             holder = ((state.get("openingsV2") or {}).get(opening_id) or {}).get("blockedBy")
             out.append({"door": door, "position": _carry.AJAR_GLOSS if value == "ajar" else value,
-                        "held_by": names.get(holder) if isinstance(holder, str) else None})
+                        # S2-A A2: "blocked_by" with the fixes on
+                        _fixes.BLOCKED_BY if _fixes.active() else "held_by":
+                            names.get(holder) if isinstance(holder, str) else None})
     return out
 
 
@@ -3562,7 +3572,7 @@ def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str
         line = f"{door[0].upper() + door[1:]}{f' ({look})' if look else ''} is {value} at the start"
         holder = names.get(((state.get("openingsV2") or {}).get(opening_id) or {}).get("blockedBy"))
         if holder:
-            line += f", held by {holder}"
+            line += _fixes.blocked_clause(holder) if _fixes.active() else f", held by {holder}"  # S2-A A2
         glossed.add(len(lines))
         lines.append(line + ".")
     door_of = lambda opening_id: _door_name(opening_id, openings, geo)  # noqa: E731
@@ -4561,8 +4571,9 @@ def keyframe_checklist_v2(
         items.append(vq._item("opening", vq.SOFT, f"Is {what} {value}?", "yes", f"redraw with {what} {value}"))
         _blocked_by, holder = _holder(state, opening_id, who_names)
         if holder:
-            items.append(vq._item("opening", vq.SOFT, f"Is {holder} holding {what} open?", "yes",
-                                  f"redraw with {holder} holding {what} open"))
+            question, correction = (_fixes.blocking_item(holder, what) if _fixes.active() else  # S2-A A2
+                                    (f"Is {holder} holding {what} open?", f"redraw with {holder} holding {what} open"))
+            items.append(vq._item("opening", vq.SOFT, question, "yes", correction))
     for p in shot.get("performances") or []:
         if p.get("entity_id") not in frame_ids or (no_expression and p.get("entity_id") in no_expression):  # C-01
             continue

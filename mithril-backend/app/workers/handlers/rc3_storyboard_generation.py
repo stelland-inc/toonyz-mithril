@@ -27,6 +27,7 @@ from app.core import (
     rc3_step3_access,
     rc3_step3_planning,
     rc3_step45_consistency,
+    rc3_step5_request_fixes,
     rc3_storyboard,
 )
 from app.core.state_machine import JobStateMachine
@@ -313,10 +314,15 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             # Fix pass R-1: a scene the engine could not walk is left out (and recorded), never a failed job; R-5: each
             # shot's door by its place set's own name.
             skipped: list[dict[str, Any]] = []
-            facts = rc3_handoff_carry.shot_facts(
-                direction_doc, [s.get("shot_id") for s in direction_doc["direction"].get("shots") or []],
-                keyframe_fixes=settings.rc3_keyframe_fixes_enabled, room_sets=room_sets, skipped=skipped)
-            await update_storyboard({"shotFacts": {"shots": [f["shot_id"] for f in facts], "skipped": skipped}})
+            # S2-A A2/A3 (rc3_step5_request_fixes_enabled, with CD-109 on): blocking wording and carried descriptions
+            # without their momentary state; what was dropped is recorded with the facts.
+            with rc3_step5_request_fixes.applied(rc3_step5_request_fixes.enabled(settings)) as fixes:
+                facts = rc3_handoff_carry.shot_facts(
+                    direction_doc, [s.get("shot_id") for s in direction_doc["direction"].get("shots") or []],
+                    keyframe_fixes=settings.rc3_keyframe_fixes_enabled, room_sets=room_sets, skipped=skipped)
+            await update_storyboard({"shotFacts": {"shots": [f["shot_id"] for f in facts], "skipped": skipped,
+                                                   **({"transient": rc3_step5_request_fixes.dropped(fixes)}
+                                                      if fixes else {})}})
             if facts:
                 payload = {**payload, "shot_facts": facts}
                 template = facts_prompts.storyboard(template)

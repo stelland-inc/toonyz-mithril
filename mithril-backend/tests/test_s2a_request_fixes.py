@@ -33,10 +33,6 @@ from tests import rc4_e1_support as s
 from tests.rc4_e1_support import ev, shot
 
 
-# Tests first (S2-A): strict xfail on the base 58ed32939, removed by the commit that builds the fixes.
-pytestmark = pytest.mark.xfail(strict=True, reason="S2-A is not built yet (rc3_step5_request_fixes)")
-
-
 def _fx():
     from app.core import rc3_step5_request_fixes as fx
 
