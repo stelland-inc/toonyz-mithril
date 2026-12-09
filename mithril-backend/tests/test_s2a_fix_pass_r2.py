@@ -26,8 +26,6 @@ from app.core import rc3_state_v2 as v2
 from app.core import rc3_step5_request_fixes as fx
 from tests import test_s2a_request_fixes as t
 
-FIRST = pytest.mark.xfail(strict=True, reason="tests first: the repeat review's finding, open on 6a5e39e27")
-
 
 @pytest.fixture
 def registered(monkeypatch):
@@ -38,7 +36,6 @@ def registered(monkeypatch):
 # --- N-1 --------------------------------------------------------------------------------------------------------------
 
 
-@FIRST
 @pytest.mark.parametrize("text, out, gone", [
     ("은색 휴대폰이 계속 울리는 중", "은색 휴대폰", ["계속 울리는 중"]),
     ("그녀의 폰이 울리는", "그녀의 폰", ["울리는"]),
@@ -49,13 +46,11 @@ def test_n1_the_item_as_the_verbs_subject_keeps_its_noun(text, out, gone):
     assert fx.settle_report(text) == (out, gone, [])
 
 
-@FIRST
 def test_n1_an_item_noun_before_a_shown_thing_keeps_its_noun():
     out, _gone, unsettled = fx.settle_report("은색 휴대폰. 휴대폰이 진동하며 알람을 표시하는 중")
     assert (out, unsettled) == ("은색 휴대폰. 휴대폰", [])
 
 
-@FIRST
 @pytest.mark.parametrize("text", [
     "휴대폰이 울리는 가방",  # the item noun is the subject of a clause about another noun: unsure
     "낡은 조명이 깜빡이는",  # a part cut that would leave only a modifier
@@ -69,7 +64,6 @@ def test_n1_a_cut_that_leaves_no_head_noun_keeps_the_text(text):
 # --- N-2 --------------------------------------------------------------------------------------------------------------
 
 
-@FIRST
 @pytest.mark.parametrize("text, out, gone", [
     ("a phone that keeps ringing", "a phone", ["that keeps ringing"]),
     ("a phone that won't stop ringing", "a phone", ["that won't stop ringing"]),
@@ -88,7 +82,6 @@ def test_n2_an_auxiliary_or_a_repeat_goes_with_the_state(text, out, gone):
 # --- N-3 --------------------------------------------------------------------------------------------------------------
 
 
-@FIRST
 @pytest.mark.parametrize("text, out, gone", [
     ("a phone displaying a missed call from Mom", "a phone", ["displaying a missed call from Mom"]),
     ("a phone displaying a text message from Mina", "a phone", ["displaying a text message from Mina"]),
@@ -112,7 +105,6 @@ def test_n3_a_plain_states_other_phrase_stays_with_the_item(text, out):
 # --- N-4 --------------------------------------------------------------------------------------------------------------
 
 
-@FIRST
 @pytest.mark.parametrize("text", [
     "책상 위에서 진동하는 휴대폰",
     "주머니 속에서 울리는 휴대폰",
@@ -124,7 +116,6 @@ def test_n4_a_locative_before_the_state_keeps_the_text(text):
     assert (out, gone) == (text, []) and unsettled
 
 
-@FIRST
 @pytest.mark.parametrize("text, out, gone", [
     ("은색 휴대폰, 화면이 깜빡이는 중", "은색 휴대폰", ["화면이 깜빡이는 중"]),
     ("은색 스마트폰 (알람이 울리는 중)", "은색 스마트폰", ["알람이 울리는 중"]),
@@ -137,7 +128,6 @@ def test_n4_a_trailing_aspect_goes_with_the_verb(text, out, gone):
 # --- N-5 --------------------------------------------------------------------------------------------------------------
 
 
-@FIRST
 def test_n5_an_inherited_condition_loses_only_its_momentary_part():
     entry = {"props": {"p": {"description": "a silver phone", "condition": "screen cracked, ringing"}}}
     with fx.applied(True) as record:
@@ -173,7 +163,6 @@ def test_n6_a_scene_with_no_previous_scene_in_its_chain_settles_nothing(register
 # --- N-7, N-8 ---------------------------------------------------------------------------------------------------------
 
 
-@FIRST
 @pytest.mark.parametrize("text, out", [
     ("a phone [ringing]", "a phone"),
     ("a phone—ringing—on the table", "a phone—on the table"),
@@ -185,6 +174,5 @@ def test_n7_the_cut_leaves_tidy_text(text, out):
     assert fx.settle_report(text)[0] == out
 
 
-@FIRST
 def test_n8_a_korean_name_in_ascii_single_quotes_is_protected():
     assert fx.settle_report("'울리는 종' 간판") == ("'울리는 종' 간판", [], [])

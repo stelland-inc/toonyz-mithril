@@ -445,7 +445,7 @@ def test_a3_names_and_plain_descriptions_are_kept(text):
 def test_a3_transient_terms_find_each_state_and_skip_names():
     fx = _fx()
     assert fx.transient_terms("vibrating with morning alarm active") == ["vibrating"]
-    assert fx.transient_terms("알람이 울리는 중") == ["알람이 울리는"]
+    assert fx.transient_terms("알람이 울리는 중") == ["알람이 울리는 중"]  # fix pass 2 (N-4): the aspect goes with it
     assert fx.transient_terms(SIGN) == [] and fx.transient_terms(None) == []
 
 

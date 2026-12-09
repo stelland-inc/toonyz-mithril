@@ -219,29 +219,61 @@ _STOPS = frozenset({"in", "inside", "on", "at", "with", "under", "beside", "near
                     "against", "atop", "above", "below", "into", "while", "for", "beneath", "underneath"})
 _DETERMINERS = frozenset({"a", "an", "the", "its", "his", "her", "their", "my", "your", "our", "this", "that"})
 _LINKS = frozenset({"and", "with", "while", "whose", "as", "now", "that", "which", "is", "are", "that's"})
+# Fix pass 2 (N-2): the clause's own verb words before a state go with it ("that keeps ringing", "won't stop buzzing");
+# a repeat after it too ("again and again", "on and off").
+_AUX = frozenset({"keeps", "keep", "kept", "won't", "wont", "stop", "stops", "never", "still", "was", "were", "been",
+                  "be", "has", "have", "had", "not", "just", "constantly", "repeatedly", "starts", "started", "begins",
+                  "began", "continues", "continued"})
+_REPEATS = frozenset({"again", "over", "on", "off"})
+# N-3: after a shown thing or an object these start that thing's own phrase ("a call from Mom"), not the item's; after a
+# plain state "for" with a time word is the state's ("ringing for the third time"). The other stops stay the item's.
+_OBJECT_PREPS = frozenset({"from", "by", "for", "of", "about", "at"})
+_TIME_WORDS = frozenset({"time", "times", "while", "minute", "minutes", "second", "seconds", "hour", "hours", "ages",
+                         "long"})
 
-# Korean (verb forms, so a noun or a longer verb never matches). A signal noun as the subject goes with the verb
+# Korean (verb forms, so a noun or a longer verb never matches). A part of the thing as the subject goes with the verb
 # ("화면이 깜빡이는"); a shown thing as the object goes with its verb ("알람을 표시하는"); a verb with no subject or object
-# before it goes alone ("계속 울리는"). Any other word with a particle before the verb ("종이", "마음을"): unsettled.
-KO_SIGNALS: tuple[str, ...] = ("전화벨", "경보음", "알람", "전화", "알림", "경보", "휴대폰", "핸드폰", "폰", "벨", "화면", "액정",
-                               "불빛", "조명", "램프")
+# before it goes alone ("계속 울리는"). The thing itself as the subject (fix pass 2, N-1: "휴대폰이 울리는") keeps its noun
+# and loses only the verb, and only when the verb ends the clause (else it is about another noun: unsettled). A trailing
+# aspect (중, 있다) goes with the verb (N-4). A locative before the state ("…에서", N-4) or any other word with a particle
+# before a bare verb ("종이", "마음을"): unsettled.
+KO_PARTS: tuple[str, ...] = ("전화벨", "경보음", "알람", "알림", "경보", "화면", "액정", "불빛", "조명", "벨")
+KO_ITEMS: tuple[str, ...] = ("스마트폰", "휴대폰", "핸드폰", "전화기", "램프", "전화", "폰")
+KO_SIGNALS: tuple[str, ...] = KO_PARTS + KO_ITEMS
 KO_VERB = r"(?:울리(?:는|고\s*있는|며|고|던)|진동(?:하는|하며|하고\s*있는|하고|\s*중인|\s*중)|(?:깜빡|깜박)(?:이는|거리는|이며|이고)|번쩍(?:이는|거리는|이며))"
+KO_ASPECT = r"(?:\s*중(?:이다|인)?(?![가-힣])|(?<=고)\s*있(?:다|는|음)(?![가-힣]))?"
+_KO_STATE = r"\s*(?:계속\s*)?" + KO_VERB + KO_ASPECT
 TRANSIENT_KO: tuple[str, ...] = (
-    r"(?<![가-힣])(?:" + "|".join(KO_SIGNALS) + r")(?:이|가)\s*(?:계속\s*)?" + KO_VERB,
-    r"(?<![가-힣])(?:알람|전화|알림|메시지|부재중\s*전화)(?:을|를)\s*(?:표시하는|표시하며|띄운|띄우고\s*있는|보여\s*주는)",
-    r"(?:(?<![가-힣])계속\s*)?(?<![가-힣])" + KO_VERB,
+    r"(?<![가-힣])(?:" + "|".join(KO_PARTS) + r")(?:이|가)" + _KO_STATE,
+    r"(?<![가-힣])(?:알람|전화|알림|메시지|부재중\s*전화)(?:을|를)\s*(?:표시하는|표시하며|띄운|띄우고\s*있는|보여\s*주는)"
+    + KO_ASPECT,
+    r"(?:(?<![가-힣])계속\s*)?(?<![가-힣])" + KO_VERB + KO_ASPECT,
+    r"(?<![가-힣])(?P<noun>" + "|".join(KO_ITEMS) + r")(?:이|가)(?P<pred>" + _KO_STATE + ")",
 )
-_KO_ARG = [re.compile(p) for p in TRANSIENT_KO[:2]]
-_KO_BARE = re.compile(TRANSIENT_KO[2])
-_KO_PARTICLE = re.compile(r"[가-힣](?:이|가|을|를|은|는|에|의|도|로|과|와)$")
-_TOKEN = re.compile(r"[A-Za-z][A-Za-z'’-]*|[,;()]|[^\sA-Za-z]")
-_SEPARATORS = ",;()"
+_KO_PART, _KO_SHOWN, _KO_BARE, _KO_ITEM = (re.compile(p) for p in TRANSIENT_KO)
+_KO_ARG = [_KO_PART, _KO_SHOWN, _KO_ITEM]
+_KO_PARTICLE = re.compile(r"[가-힣](?:이|가|을|를|은|는|에|의|도|로|과|와|서)$")
+_KO_CLAUSE_END = re.compile(r"\s*(?:[.,;:!?)\]]|$)")
+_TOKEN = re.compile(r"[A-Za-z][A-Za-z'’-]*|[,;()\[\]]|[^\sA-Za-z]")
+_SEPARATORS = ",;()[]"
+_CLOSING = {"(": ")", "[": "]"}
+_HANGUL = re.compile(r"[가-힣]")
+# Fix pass 2 (N-1, both languages): the last word of a clause the cut changed must not be a modifier, a possessive, a
+# locative or a link ("그녀의", "낡은", "Mina's", "a phone on"); otherwise the item's head noun went and the text is kept.
+_KO_LOOSE = re.compile(r"(?:의|에서|에|와|과|을|를|은|는|던|이|가|중|있다|있는)$")
+_LOOSE_EN = _DETERMINERS | _STOPS | _LINKS | _AUX
+_CLAUSE_SPLIT = re.compile(r"[,;.:!?()\[\]—–]|\s-\s")
 
 
 def _quoted(text: str, start: int) -> bool:
     """Inside a pair of quotes (a name or a sign's wording): an odd number of quote marks before ``start``."""
     before = text[:start]
-    return sum(before.count(q) for q in ('"', "“", "”")) % 2 == 1 or before.count("‘") > before.count("’")
+    if sum(before.count(q) for q in ('"', "“", "”")) % 2 == 1 or before.count("‘") > before.count("’"):
+        return True
+    # fix pass 2 (N-8): an ASCII single quote next to Hangul is a quote mark, not an apostrophe
+    marks = [n for n, c in enumerate(before) if c == "'"
+             and (_HANGUL.match(text, n + 1) or (n > 0 and _HANGUL.match(text, n - 1)))]
+    return len(marks) % 2 == 1
 
 
 def _tokens(text: str) -> list[tuple[str, int, int]]:
@@ -321,6 +353,9 @@ def _end_of_state(toks: list[tuple[str, int, int]], i: int, end: int, hi: int) -
     k = end + 1
     while k < hi:
         w = _word(toks[k])
+        if w in _REPEATS and k + 2 < hi and _word(toks[k + 1]) == "and" and _word(toks[k + 2]) in _REPEATS:
+            end, k = k + 2, k + 3  # fix pass 2 (N-2): "again and again", "on and off"
+            continue
         if w in _COMPLEMENTS or (w.endswith("ly") and len(w) > 3):
             end, k = k, k + 1
             continue
@@ -343,10 +378,33 @@ def _end_of_state(toks: list[tuple[str, int, int]], i: int, end: int, hi: int) -
             while k < hi and _word(toks[k]) and _word(toks[k]) not in _STOPS | {"and"}:
                 end, k = k, k + 1
             continue
+        if w in _OBJECT_PREPS and (_word(toks[i]) in SHOW_WORDS | _OBJECT_STATES or w == "for" and _timed(toks, k, hi)):
+            # fix pass 2 (N-3): the shown thing's or the object's own phrase, or a plain state's time, goes with it
+            end, k = k, k + 1
+            while k < hi and toks[k][0][:1].isalnum() and _word(toks[k]) not in _STOPS - _OBJECT_PREPS | {"and"}:
+                end, k = k, k + 1
+            continue
         break
     if k < hi and not (_word(toks[k]) in _STOPS or _word(toks[k]) == "and" or not _word(toks[k])):
         return None
     return end
+
+
+def _timed(toks: list[tuple[str, int, int]], k: int, hi: int) -> bool:
+    """A time word in the phrase that starts at token ``k`` (up to the next stop or the clause's end)."""
+    k += 1
+    while k < hi and _word(toks[k]) not in _STOPS | {"and"}:
+        if _word(toks[k]) in _TIME_WORDS:
+            return True
+        k += 1
+    return False
+
+
+def _an(word: str) -> bool:
+    """"an" before ``word``: a vowel, or an abbreviation whose first letter's name starts with one ("an LED")."""
+    if word[:2].isupper():
+        return word[0] in "AEFHILMNORSX"
+    return word[:1].lower() in "aeiou"
 
 
 def _settle_en(text: str) -> tuple[str, str | None, str | None]:
@@ -371,7 +429,7 @@ def _settle_en(text: str) -> tuple[str, str | None, str | None]:
         tail = text[toks[end][2]:].lstrip()
         article = re.search(r"\b([Aa])n?$", head)
         if article:
-            head = head[:article.start()] + article.group(1) + ("n" if tail[:1].lower() in "aeiou" else "")
+            head = head[:article.start()] + article.group(1) + ("n" if _an(tail) else "")
         out = f"{head} {tail}".strip()
         return out, phrase, None
     last = _end_of_state(toks, i, end, hi)
@@ -379,7 +437,7 @@ def _settle_en(text: str) -> tuple[str, str | None, str | None]:
         return text, None, text[toks[i][1]:toks[min(end + 1, hi - 1)][2]]
     start = i
     j = i - 1
-    while j >= lo and _word(toks[j]) in ("is", "are"):
+    while j >= lo and _word(toks[j]) in _AUX | {"is", "are"}:
         j -= 1
     if j >= lo and _word(toks[j]) in PARTS:
         # a part of the thing: an attribute when "with", "whose", a possessive or the clause's start comes before it
@@ -394,7 +452,7 @@ def _settle_en(text: str) -> tuple[str, str | None, str | None]:
             start = j + 1
     else:
         k = i - 1
-        while k >= lo and _word(toks[k]) in _LINKS | {"a", "an"}:
+        while k >= lo and _word(toks[k]) in _LINKS | _AUX | {"a", "an"}:
             k -= 1
         start = k + 1
     removed_to = toks[last][2]
@@ -409,8 +467,11 @@ def _settle_en(text: str) -> tuple[str, str | None, str | None]:
                 return text, None, phrase
             # the clause's separator goes too, and a bracket it opened is closed with it
             cut_from = toks[lo - 1][1]
-            if toks[lo - 1][0] == "(" and hi < len(toks) and toks[hi][0] == ")":
+            if hi < len(toks) and toks[hi][0] == _CLOSING.get(toks[lo - 1][0]):
                 removed_to = toks[hi][2]
+            elif (toks[lo - 1][0] == "," and hi < len(toks) and toks[hi][0] == ","
+                  and _word(toks[start]) in ("which", "that", "who")):
+                removed_to = toks[hi][2]  # fix pass 2 (N-7): a relative clause between commas goes with both
             out = (text[:cut_from].rstrip() + text[removed_to:]).strip()
             return out, text[toks[start][1]:toks[last][2]], None
         if not _content(toks[:lo]):
@@ -422,9 +483,11 @@ def _settle_en(text: str) -> tuple[str, str | None, str | None]:
 
 def _tidy(text: str) -> str:
     text = re.sub(r"\s+", " ", text)
-    text = re.sub(r"\s+([,;.)])", r"\1", text)
-    text = re.sub(r"\(\s*\)", "", text)
-    text = re.sub(r"\(\s+", "(", text)
+    text = re.sub(r"\.\s+\.", ".", text)  # fix pass 2 (N-4): a sentence the cut emptied
+    text = re.sub(r"([—–-])\s*\1", r"\1", text)  # fix pass 2 (N-7): the dash pair around a cut
+    text = re.sub(r"\s+([,;.)\]])", r"\1", text)
+    text = re.sub(r"\(\s*\)|\[\s*\]", "", text)
+    text = re.sub(r"([(\[])\s+", r"\1", text)
     text = re.sub(r"(?:,\s*)+(?=[;.)]|$)", "", text)
     text = re.sub(r"\s*\b(?:and|with)\s*$", "", text, flags=re.IGNORECASE)
     return text.strip(" ,;")
@@ -444,26 +507,43 @@ def transient_terms(text: Any) -> list[str]:
     return [phrase.strip() for _start, phrase in sorted(found)]
 
 
+def _word_before(text: str, start: int) -> str:
+    return text[:start].rstrip().rsplit(maxsplit=1)[-1] if text[:start].strip() else ""
+
+
 def _settle_ko(text: str) -> tuple[str, list[str], list[str]]:
     gone: list[str] = []
+    unsure: list[str] = []
     out = text
-    for pattern in _KO_ARG:
+    for pattern in (_KO_PART, _KO_SHOWN):
         hits = [m for m in pattern.finditer(out) if not _quoted(out, m.start())]
+        unsure += [m.group(0).strip() for m in hits if _word_before(out, m.start()).endswith("에서")]
         gone += [m.group(0).strip() for m in hits]
         for m in reversed(hits):
             out = out[:m.start()] + " " + out[m.end():]
-    unsure: list[str] = []
+    # the thing itself as the subject (N-1): the verb goes, the noun stays, when the verb ends the clause
+    hits = []
+    for m in _KO_ITEM.finditer(out):
+        if _quoted(out, m.start()):
+            continue
+        if _word_before(out, m.start()).endswith("에서") or not _KO_CLAUSE_END.match(out, m.end()):
+            unsure.append(m.group(0).strip())
+        else:
+            hits.append(m)
+    gone += [m.group("pred").strip() for m in hits]
+    for m in reversed(hits):
+        out = out[:m.start()] + m.group("noun") + out[m.end():]
     hits = []
     for m in _KO_BARE.finditer(out):
         if _quoted(out, m.start()):
             continue
-        word_before = out[:m.start()].rstrip().rsplit(maxsplit=1)[-1] if out[:m.start()].strip() else ""
+        word_before = _word_before(out, m.start())
         if _KO_PARTICLE.search(word_before):
             unsure.append(f"{word_before} {m.group(0).strip()}")
         else:
             hits.append(m)
     if unsure:
-        return text, [], unsure
+        return text, [], list(dict.fromkeys(unsure))
     gone += [m.group(0).strip() for m in hits]
     for m in reversed(hits):
         out = out[:m.start()] + " " + out[m.end():]
@@ -494,7 +574,25 @@ def settle_report(text: Any) -> tuple[str, list[str], list[str]]:
     out = _tidy(out)
     if not re.search(r"\w", out) or not _content(_tokens(out)) and not re.search(r"[가-힣]", out):
         return original, [], [original]
+    if _head_lost(original, out):
+        return original, [], [original]
     return out, gone, []
+
+
+def _loose(clause: str) -> bool:
+    words = clause.split()
+    if not words:
+        return False
+    last = words[-1].strip("\"'“”‘’")
+    if _HANGUL.search(last[-1:]):
+        return bool(_KO_LOOSE.search(last))
+    return last.lower() in _LOOSE_EN or last.endswith(("'s", "’s"))
+
+
+def _head_lost(original: str, out: str) -> bool:
+    """Fix pass 2 (N-1): a clause the cut changed ends in a modifier, a possessive, a locative or a link."""
+    kept = {" ".join(c.split()) for c in _CLAUSE_SPLIT.split(original)}
+    return any(_loose(c) for c in _CLAUSE_SPLIT.split(out) if " ".join(c.split()) not in kept)
 
 
 def settle(text: Any) -> tuple[str, list[str]]:
@@ -503,10 +601,27 @@ def settle(text: Any) -> tuple[str, list[str]]:
     return out, gone
 
 
+def _settle_condition(condition: str) -> str:
+    """Fix pass 2 (N-5): an inherited condition without its momentary parts: each part (between commas) that names a
+    state loses it as a description does, or goes whole when the state is all it says or the cut is unsure."""
+    if not transient_terms(condition):
+        return condition
+    kept = []
+    for part in re.split(r"\s*[,;]\s*", condition):
+        if not transient_terms(part):
+            kept.append(part)
+            continue
+        settled, gone, _unsettled = settle_report(part)
+        if gone:
+            kept.append(settled)
+    return ", ".join(p for p in kept if p.strip())
+
+
 def settle_entry(entry: dict[str, Any], scene_id: Any, reader: Any = None) -> dict[str, Any]:
     """A3: ``entry`` (a stamped entry, never changed) with each prop the active carry map says the scene carried over
     its boundary (``carry_map``, with ``reader``) read without its momentary state: its description settled (``settle_report``) and an
-    inherited momentary condition (the previous exit's, unchanged) dropped (fix pass M-1). A condition the scene states
+    inherited momentary condition (the previous exit's, unchanged) dropped (fix pass M-1), only its momentary
+    parts (fix pass 2, N-5: ``_settle_condition``). A condition the scene states
     itself (another than the previous exit's) that names a momentary state keeps the prop as it is. Each prop is
     recorded once per scene in the active record: what was dropped, or what could not be cut safely (``unsettled``).
     Off, or with no carry map: ``entry`` itself."""
@@ -524,17 +639,20 @@ def settle_entry(entry: dict[str, Any], scene_id: Any, reader: Any = None) -> di
             continue  # the scene states the state again itself
         text = prop.get("description")
         settled, gone, unsettled = settle_report(text) if isinstance(text, str) and text.strip() else (text, [], [])
-        drop_condition = bool(transient_terms(condition))
+        lasting = _settle_condition(condition)
+        drop_condition = lasting != condition
         if not gone and not unsettled and not drop_condition:
             continue
         entry_record: dict[str, Any] = {"sceneId": scene_id, "prop": pid, "from": text, "to": settled, "dropped": gone}
         if drop_condition:
             entry_record["condition"] = condition
+            if lasting:
+                entry_record["conditionTo"] = lasting
         if unsettled:
             entry_record["unsettled"] = unsettled
         record.setdefault(f"{scene_id}:{pid}", entry_record)
         if gone or drop_condition:
             if out is None:
                 out = {**entry, "props": dict(entry["props"])}
-            out["props"][pid] = {**prop, "description": settled, **({"condition": ""} if drop_condition else {})}
+            out["props"][pid] = {**prop, "description": settled, **({"condition": lasting} if drop_condition else {})}
     return entry if out is None else out

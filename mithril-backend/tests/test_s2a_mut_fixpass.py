@@ -80,10 +80,20 @@ def test_no_state_without_its_part_or_its_shown_thing(text):
     assert fx.settle_report(text) == (text, [], [])
 
 
-@pytest.mark.parametrize("sig", ["경보가", "경보음이", "벨이", "알림이", "액정이", "전화가", "폰이", "핸드폰이", "휴대폰이",
-                                 "램프가", "조명이", "알람이", "화면이", "불빛이", "전화벨이"])
+@pytest.mark.parametrize("sig", ["경보가", "경보음이", "벨이", "알림이", "액정이", "조명이", "알람이", "화면이", "불빛이",
+                                 "전화벨이"])
 def test_each_korean_signal_subject_goes_with_its_verb(sig):
     assert _settle(f"{sig} 울리는 낡은 시계") == ("낡은 시계", [f"{sig} 울리는"])
+
+
+@pytest.mark.parametrize("noun", ["스마트폰", "휴대폰", "핸드폰", "전화기", "램프", "전화", "폰"])
+@pytest.mark.parametrize("particle", ["이", "가"])
+def test_each_korean_item_subject_keeps_its_noun_or_is_unsure(noun, particle):
+    """Fix pass 2 (N-1): the thing itself as the subject loses only the verb at the clause's end; before another noun
+    the clause is about that noun: unsure."""
+    assert fx.settle_report(f"낡은 {noun}{particle} 울리는") == (f"낡은 {noun}", ["울리는"], [])
+    text = f"{noun}{particle} 울리는 낡은 시계"
+    assert fx.settle_report(text) == (text, [], [f"{noun}{particle} 울리는"])
 
 
 # --- the parser's edges -----------------------------------------------------------------------------------------------
@@ -234,12 +244,10 @@ def test_settle_entry_records_unsettled_and_keeps_conditions():
     ("ringing phone", "phone", ["ringing"]),  # a state at the text's start, before its noun
     ("Ringing phone", "phone", ["Ringing"]),  # capitalised only as the first word: not a name
     ("screen glowing", "screen", ["glowing"]),  # the part is the text's first word and its own noun
-    ("screen glowing for her", "screen for her", ["glowing"]),  # a possessive later in the text is not the part's
-    ("a phone flashing on", "a phone on", ["flashing"]),  # "on" as the last word
-    ("a phone flashing on its", "a phone on its", ["flashing"]),
+    ("screen glowing, its", "screen, its", ["glowing"]),  # a possessive later in the text is not the part's
     ("a phone flashing on screen in the bag", "a phone in the bag", ["flashing on screen"]),  # the stop after "on screen"
     ("a phone whose screens are glowing", "a phone", ["whose screens are glowing"]),  # "are" between part and state
-    ("a phone, ringing on", "a phone, on", ["ringing"]),  # a later clause that goes on keeps its separator
+    ("a phone, ringing 2", "a phone, 2", ["ringing"]),  # a later clause that goes on keeps its separator
 ])
 def test_r2_parser_edges(text, out, gone):
     assert _settle(text) == (out, gone)
@@ -249,6 +257,10 @@ def test_r2_parser_edges(text, out, gone):
     ("Ringing Bell", []),  # a name: two capitalised words
     ("(screen glowing)", ["glowing"]),  # a bracketed part and state with nothing else: nothing would be left
     ("a phone ringing e-mail", ["ringing e-mail"]),  # a hyphenated word after the state is a word, not a separator
+    # fix pass 2 (N-1 guard): a cut that would end a clause in a stop word keeps the text ("on" / "on its" last)
+    ("a phone flashing on", ["a phone flashing on"]),
+    ("a phone flashing on its", ["a phone flashing on its"]),
+    ("a phone, ringing on", ["a phone, ringing on"]),
 ])
 def test_r2_kept(text, unsure):
     assert fx.settle_report(text) == (text, [], unsure)
