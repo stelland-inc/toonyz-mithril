@@ -98,3 +98,15 @@ def test_a_prop_with_no_condition_gets_no_condition_key():
         record["_carry"] = {"S": {"p": ""}}
         out = fx.settle_entry(entry, "S")
     assert out["props"]["p"] == {"description": "a phone"}
+
+
+# --- r2 (campaign 20261210T051509-d7d72a on 13f92db44: 832 of 857 killed) ---------------------------------------------
+
+
+def test_an_item_subject_written_without_a_space_is_reported_by_the_item_check():
+    """The bare-verb check does not see a verb glued to its subject; the item check reports it."""
+    assert fx.settle_report("휴대폰이울리는 가방") == ("휴대폰이울리는 가방", [], ["휴대폰이울리는"])
+
+
+def test_a_third_ascii_quote_next_to_hangul_opens_a_new_quote():
+    assert fx.settle_report("'종' '울리는 벨' 시계") == ("'종' '울리는 벨' 시계", [], [])
