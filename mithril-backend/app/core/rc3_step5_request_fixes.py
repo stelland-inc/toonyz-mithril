@@ -218,7 +218,7 @@ _OBJECT_STATES = frozenset({"blaring"})
 _STOPS = frozenset({"in", "inside", "on", "at", "with", "under", "beside", "near", "next", "by", "from", "behind", "of",
                     "against", "atop", "above", "below", "into", "while", "for", "beneath", "underneath"})
 _DETERMINERS = frozenset({"a", "an", "the", "its", "his", "her", "their", "my", "your", "our", "this", "that"})
-_LINKS = frozenset({"and", "with", "while", "whose", "as", "now", "that", "which", "is", "are", "that's"})
+_LINKS = frozenset({"and", "with", "while", "whose", "as", "now", "that", "which", "who", "is", "are", "that's"})
 # Fix pass 2 (N-2): the clause's own verb words before a state go with it ("that keeps ringing", "won't stop buzzing");
 # a repeat after it too ("again and again", "on and off").
 _AUX = frozenset({"keeps", "keep", "kept", "won't", "wont", "stop", "stops", "never", "still", "was", "were", "been",
@@ -228,8 +228,7 @@ _REPEATS = frozenset({"again", "over", "on", "off"})
 # N-3: after a shown thing or an object these start that thing's own phrase ("a call from Mom"), not the item's; after a
 # plain state "for" with a time word is the state's ("ringing for the third time"). The other stops stay the item's.
 _OBJECT_PREPS = frozenset({"from", "by", "for", "of", "about", "at"})
-_TIME_WORDS = frozenset({"time", "times", "while", "minute", "minutes", "second", "seconds", "hour", "hours", "ages",
-                         "long"})
+_TIME_WORDS = frozenset({"time", "times", "minute", "minutes", "second", "seconds", "hour", "hours", "ages", "long"})
 
 # Korean (verb forms, so a noun or a longer verb never matches). A part of the thing as the subject goes with the verb
 # ("화면이 깜빡이는"); a shown thing as the object goes with its verb ("알람을 표시하는"); a verb with no subject or object
@@ -258,6 +257,7 @@ _TOKEN = re.compile(r"[A-Za-z][A-Za-z'’-]*|[,;()\[\]]|[^\sA-Za-z]")
 _SEPARATORS = ",;()[]"
 _CLOSING = {"(": ")", "[": "]"}
 _HANGUL = re.compile(r"[가-힣]")
+_KO_QUOTE = re.compile(r"'(?=[가-힣])|(?<=[가-힣])'")
 # Fix pass 2 (N-1, both languages): the last word of a clause the cut changed must not be a modifier, a possessive, a
 # locative or a link ("그녀의", "낡은", "Mina's", "a phone on"); otherwise the item's head noun went and the text is kept.
 _KO_LOOSE = re.compile(r"(?:의|에서|에|와|과|을|를|은|는|던|이|가|중|있다|있는)$")
@@ -271,9 +271,7 @@ def _quoted(text: str, start: int) -> bool:
     if sum(before.count(q) for q in ('"', "“", "”")) % 2 == 1 or before.count("‘") > before.count("’"):
         return True
     # fix pass 2 (N-8): an ASCII single quote next to Hangul is a quote mark, not an apostrophe
-    marks = [n for n, c in enumerate(before) if c == "'"
-             and (_HANGUL.match(text, n + 1) or (n > 0 and _HANGUL.match(text, n - 1)))]
-    return len(marks) % 2 == 1
+    return len(_KO_QUOTE.findall(text, 0, start + 1)) % 2 == 1
 
 
 def _tokens(text: str) -> list[tuple[str, int, int]]:
@@ -580,10 +578,7 @@ def settle_report(text: Any) -> tuple[str, list[str], list[str]]:
 
 
 def _loose(clause: str) -> bool:
-    words = clause.split()
-    if not words:
-        return False
-    last = words[-1].strip("\"'“”‘’")
+    last = clause.split()[-1].strip("\"'“”‘’")
     if _HANGUL.search(last[-1:]):
         return bool(_KO_LOOSE.search(last))
     return last.lower() in _LOOSE_EN or last.endswith(("'s", "’s"))
@@ -592,7 +587,7 @@ def _loose(clause: str) -> bool:
 def _head_lost(original: str, out: str) -> bool:
     """Fix pass 2 (N-1): a clause the cut changed ends in a modifier, a possessive, a locative or a link."""
     kept = {" ".join(c.split()) for c in _CLAUSE_SPLIT.split(original)}
-    return any(_loose(c) for c in _CLAUSE_SPLIT.split(out) if " ".join(c.split()) not in kept)
+    return any(_loose(c) for c in _CLAUSE_SPLIT.split(out) if c.strip() and " ".join(c.split()) not in kept)
 
 
 def settle(text: Any) -> tuple[str, list[str]]:
