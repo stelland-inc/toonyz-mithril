@@ -114,8 +114,9 @@ def _clip_openings(doc: dict, shot: str) -> list[tuple[str, str, str]]:
 def test_the_clip_check_on_a_door_blocked_throughout_asks_no_blocker_question(registered):
     doc = t.garden()["doc"]
     with t._on(doc):
-        items = _clip_openings(doc, "B3")
-    assert not any("blocking" in q for q, _e, _c in items), items
+        items, control = _clip_openings(doc, "B3"), _clip_openings(doc, "B2")
+    assert not any("blocking" in q or "holding" in q for q, _e, _c in items), items
+    assert any(e == "yes" and "blocking" in q for q, e, _c in control), control  # B2 starts the block
 
 
 def test_the_clip_check_with_the_fixes_off_is_cd106s(registered):

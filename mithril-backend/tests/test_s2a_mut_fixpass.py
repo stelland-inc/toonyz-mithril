@@ -4,6 +4,8 @@ in the packet's ``mutation/fixpass/fp-fixes-register.md``. Offline and $0."""
 
 from __future__ import annotations
 
+import hashlib
+
 import pytest
 
 from app.core import rc3_step5_request_fixes as fx
@@ -223,3 +225,46 @@ def test_settle_entry_records_unsettled_and_keeps_conditions():
         record["_carry"] = {"S": {"u": ""}}
         only_unsettled = {"props": {"u": entry["props"]["u"]}}
         assert fx.settle_entry(only_unsettled, "S") is only_unsettled
+
+
+# --- r2 (campaign 20261210T022831-24f38a on da8306bb1: 816 of 852 killed) ---------------------------------------------
+
+
+@pytest.mark.parametrize("text, out, gone", [
+    ("ringing phone", "phone", ["ringing"]),  # a state at the text's start, before its noun
+    ("Ringing phone", "phone", ["Ringing"]),  # capitalised only as the first word: not a name
+    ("screen glowing", "screen", ["glowing"]),  # the part is the text's first word and its own noun
+    ("screen glowing for her", "screen for her", ["glowing"]),  # a possessive later in the text is not the part's
+    ("a phone flashing on", "a phone on", ["flashing"]),  # "on" as the last word
+    ("a phone flashing on its", "a phone on its", ["flashing"]),
+    ("a phone flashing on screen in the bag", "a phone in the bag", ["flashing on screen"]),  # the stop after "on screen"
+    ("a phone whose screens are glowing", "a phone", ["whose screens are glowing"]),  # "are" between part and state
+    ("a phone, ringing on", "a phone, on", ["ringing"]),  # a later clause that goes on keeps its separator
+])
+def test_r2_parser_edges(text, out, gone):
+    assert _settle(text) == (out, gone)
+
+
+@pytest.mark.parametrize("text, unsure", [
+    ("Ringing Bell", []),  # a name: two capitalised words
+    ("(screen glowing)", ["glowing"]),  # a bracketed part and state with nothing else: nothing would be left
+    ("a phone ringing e-mail", ["ringing e-mail"]),  # a hyphenated word after the state is a word, not a separator
+])
+def test_r2_kept(text, unsure):
+    assert fx.settle_report(text) == (text, [], unsure)
+
+
+# --- M-4: the door-block text (rc3_shot_facts; the lock test cannot run in the tool's archive copy) --------------------
+
+
+def test_the_door_block_text_is_pinned_and_appended_last_to_each_facts_template():
+    from app.prompts import rc3_shot_facts as sf
+
+    rules = sf.RC3_FACTS_DOOR_BLOCK_RULES
+    assert hashlib.sha256(rules.encode()).hexdigest() == "c595bbc974fc1632447f37654a9e4b9d51afed51e8c4f152ee0c1e70c05b3f31"
+    assert rules.startswith("## 문을 막는 인물 (shot_facts의 blocked_by)\n- ") and rules.count("\n- ") == 3
+    bases = {b.id: b for d in (sf.STORYBOARD_FACTS_PROMPTS, sf.STORYBOARD_FRAMING_PROMPTS, sf.VIDEO_FACTS_PROMPTS)
+             for b in d.values()}
+    assert len(sf.DOOR_BLOCK_PROMPTS) == 12
+    for base_id, variant in sf.DOOR_BLOCK_PROMPTS.items():
+        assert variant.render() == bases[base_id].render() + "\n\n" + rules
