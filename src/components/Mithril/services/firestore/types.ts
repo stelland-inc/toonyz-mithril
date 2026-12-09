@@ -4689,7 +4689,11 @@ export interface Rc3Run {
   /** Edit log, oldest first. */
   edits?: Rc3ScriptEdit[];
   calls: Rc3Call[];
-  error: { stage: string | null; message: string } | null;
+  /**
+   * #1100 D14: the handler writes `{stage, message}`; the reaper (lost worker) and a job refused at the worker write a
+   * plain string (`fail_stage_doc`). Read it through `runErrorText` / `runErrorStage` (`Rc3Script/utils/runDisplay`).
+   */
+  error: { stage: string | null; message: string } | string | null;
   jobId: string;
   createdBy: string;
   /** The cost cap of the last video plan submitted on this run; pre-fills and auto-starts the next (#1023). */

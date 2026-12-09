@@ -56,7 +56,7 @@ const renderWorkspace = (run: Rc3Run, props: Partial<Parameters<typeof RunDetail
   render(
     <LanguageProvider>
       <div style={{ display: "grid" }}>
-        <RunDetail run={run} onApprove={onApprove} projectId="p1" layout="workspace" {...props} />
+        <RunDetail run={run} partRuns={[run]} onApprove={onApprove} projectId="p1" layout="workspace" {...props} />
       </div>
     </LanguageProvider>
   );
@@ -486,5 +486,47 @@ describe("#1093: a blocked run says why no script was written and offers a new o
     renderWorkspace(readyRun(), { onRunAgain: vi.fn() });
     expect(screen.queryByTestId("rc3-blocked-panel")).toBeNull();
     expect(screen.queryByTestId("script-blocked-scroll")).toBeNull();
+  });
+});
+
+describe("#1100: a run that did not finish, in the workspace", () => {
+  const failedRun = () =>
+    toRc3Run("f", { status: "failed", error: { stage: "rc3_adaptation_script", message: "schema broke" } } as Partial<Rc3Run>);
+  const stoppedRun = () => toRc3Run("s", { status: "failed", error: { stage: null, message: "cancelled" } } as Partial<Rc3Run>);
+
+  it("R9: a failed run shows the yellow pill and the failed panel in the no-script body, the error only under Details", () => {
+    const onRunAgain = vi.fn();
+    renderWorkspace(failedRun(), { onRunAgain });
+    const editor = screen.getByTestId("script-editor");
+    expect(within(editor).getByText(t("rc3_script_status_failed")).className).toContain("text-status-draft");
+    const panel = within(screen.getByTestId("script-blocked-scroll")).getByTestId("rc3-failed-panel");
+    expect(panel.dataset.kind).toBe("failed");
+    expect(panel.textContent).toContain(t("rc3_failed_title"));
+    expect(panel.textContent).toContain(t("rc3_failed_body"));
+    const details = within(panel).getByTestId("rc3-failed-details") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(details.textContent).toContain("schema broke");
+    expect(details.textContent).toContain("rc3_adaptation_script");
+    expect(editor.querySelector('[class*="status-failed"]')).toBeNull();
+    fireEvent.click(within(panel).getByTestId("rc3-review-run-again"));
+    expect(onRunAgain).toHaveBeenCalledTimes(1);
+  });
+
+  it("R10: a stopped run shows a grey \"Stopped\" and the stopped panel, never \"cancelled\"", () => {
+    renderWorkspace(stoppedRun(), { onRunAgain: vi.fn(), runAgainDisabled: true });
+    expect(screen.getByText(t("rc3_script_status_stopped")).className).toContain("text-ink-muted");
+    const panel = screen.getByTestId("rc3-failed-panel");
+    expect(panel.dataset.kind).toBe("stopped");
+    expect(panel.textContent).toContain(t("rc3_stopped_title"));
+    expect(panel.textContent).toContain(t("rc3_stopped_body"));
+    expect((within(panel).getByTestId("rc3-review-run-again") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByTestId("rc3-failed-details")).toBeNull();
+    expect(screen.queryByText(/cancelled/)).toBeNull();
+  });
+
+  it("keeps a ready run's look: green pill, no failed panel", () => {
+    renderWorkspace(readyRun());
+    expect(screen.getByText(t("rc3_script_status_ready")).className).toContain("text-status-completed");
+    expect(screen.queryByTestId("rc3-failed-panel")).toBeNull();
   });
 });

@@ -2824,7 +2824,7 @@ rc3_script_runs,버전,,Versions,,,,,,
 rc3_script_no_runs,아직 대본이 없습니다. ‘대본 쓰기’를 눌러 첫 버전을 만드세요.,,No script yet. Press Write script to make the first version.,,,,,,
 rc3_script_status_running,작성 중,,Writing,,,,,,
 rc3_script_status_blocked,대본 없음,,No script written,,,,,,
-rc3_script_status_failed,실패,,Failed
+rc3_script_status_failed,완료되지 않음,,Didn't finish
 rc3_script_status_ready,완료,,Done,,,,,,
 rc3_script_model,사용한 AI,,Made with,,,,,,
 rc3_script_previous_state,"이전 화의 끝 상태를 이어받음",,"Continues from where the previous episode ended"
@@ -5849,3 +5849,10 @@ rc3_blocked_unknowns_title,원작 읽기에서 알 수 없었던 것,,What the s
 rc3_blocked_unknowns_more,외 {n}개,,+{n} more
 rc3_blocked_help,"원작에 장소, 인물, 사건이 분명히 나오지 않으면 왼쪽 ‘작성 지침’이나 원작 글에 적어 주세요. AI가 그 내용을 쓸 수 있습니다. 그다음 대본을 다시 쓰세요.",,"If the story text doesn't clearly name a place, a person or an event, add it to ""Notes for the writer"" on the left or to the story text, so the model has something to use. Then write the script again."
 rc3_review_summary_no_script,대본이 작성되지 않았습니다,,No script was written
+rc3_script_status_stopped,중지됨,,Stopped
+rc3_failed_title,오류로 대본을 끝까지 쓰지 못했습니다,,The script couldn't be finished because of an error
+rc3_failed_body,"저희 쪽 오류였고, 프로젝트에는 바뀐 것이 없습니다. 대본을 다시 쓰면 대개 해결됩니다.",,"The error was on our side, and nothing in your project changed. Writing the script again usually works."
+rc3_failed_details,자세히,,Details
+rc3_stopped_title,대본 작성을 중지했습니다,,You stopped this script
+rc3_stopped_body,중지하기 전까지 쓴 내용은 저장되지 않았습니다. 필요하면 대본을 다시 쓰세요.,,What was written before you stopped wasn't kept. Write the script again when you're ready.
+rc3_script_run_superseded_hint,이후에 완료된 대본이 있습니다,,A later run of this part finished

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { BadgeCheck, CheckCircle, ChevronRight, Cpu, ExternalLink, Loader2, ShieldCheck } from "lucide-react";
-import { Disclosure, DocumentView, Panel, SegmentTabs, StatusPill, type StatusTone } from "@/features/studio/Workspace";
+import { Disclosure, DocumentView, Panel, SegmentTabs, StatusPill } from "@/features/studio/Workspace";
 import { cn } from "@/ui";
 import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -18,10 +18,11 @@ import {
 } from "../../services/firestore/rc3Runs";
 import { ApproveAnyway } from "./ApproveAnyway";
 import { BlockedRunPanel } from "./BlockedRunPanel";
+import { FailedRunPanel } from "./FailedRunPanel";
 import { FidelityContractPanel } from "./FidelityContractPanel";
 import { Rc3Progress } from "./Rc3Progress";
 import { useRc3Config } from "@/lib/rc3/useRc3Config";
-import type { IdConverterEntity, Rc3Call, Rc3Direction, Rc3Issue, Rc3Run, Rc3RunStatus } from "../../services/firestore/types";
+import type { IdConverterEntity, Rc3Call, Rc3Direction, Rc3Issue, Rc3Run } from "../../services/firestore/types";
 import { rc3CallUrl } from "../utils/brief";
 import { glossaryGaps } from "../utils/sheets";
 import type { OutdatedReason, SourceMatch } from "../utils/sourceVersion";
@@ -35,25 +36,12 @@ import { CheckActionButtons, ReviewList, ReviewSummary, checkCardActions, checkT
 import { everyErrorAllowsReason, reasonCanApprove } from "../utils/scriptRepairs";
 import { blockingItems, buildReviewItems, reviewCounts } from "../utils/reviewItems";
 import { blockedReason } from "../utils/blockedRun";
+import { runDisplay, runErrorStage, runErrorText } from "../utils/runDisplay";
 import { DirectionSection } from "./DirectionSection";
 import { ScriptBeatEditor } from "./ScriptBeatEditor";
 import { SceneTextPanel, sceneTextOptions } from "./SceneTextPanel";
 import { NextBlockedNote } from "../../StudioChrome";
 import { scenesOf } from "../utils/screenplay";
-
-const STATUS_KEYS: Record<Rc3RunStatus, TranslationKey> = {
-  running: "rc3_script_status_running",
-  blocked: "rc3_script_status_blocked",
-  failed: "rc3_script_status_failed",
-  ready: "rc3_script_status_ready",
-};
-
-const STATUS_TONES: Record<Rc3RunStatus, StatusTone> = {
-  running: "running",
-  blocked: "blocked",
-  failed: "failed",
-  ready: "ready",
-};
 
 const CALL_STAGE_KEYS: Record<Rc3Call["stage"], TranslationKey> = {
   rc3_story_understanding: "rc3_script_call_story",
@@ -85,6 +73,8 @@ function approvedAtLabel(run: Rc3Run): string {
 
 interface RunDetailProps {
   run: Rc3Run;
+  /** #1100: the runs of this run's part, newest first, as the run list shows them; the pill's look comes from it. */
+  partRuns: Rc3Run[];
   onApprove: (run: Rc3Run, reason?: string) => Promise<void>;
   /** Needed for the Direction section (#981), which shows once the script is approved. */
   projectId?: string | null;
@@ -124,6 +114,7 @@ interface RunDetailProps {
 
 export function RunDetail({
   run,
+  partRuns,
   onApprove,
   projectId = null,
   approver = null,
@@ -256,6 +247,28 @@ export function RunDetail({
   const blockedPanel = blocked ? (
     <BlockedRunPanel reason={blocked} onRunAgain={onRunAgain} runAgainDisabled={runAgainDisabled} />
   ) : null;
+  // #1100: a run that didn't finish, or that the PD stopped, gets a panel too, never a red box (spec D9, D10).
+  const display = runDisplay(run, partRuns);
+  const failedPanel =
+    display.kind === "failed" || display.kind === "stopped" ? (
+      <FailedRunPanel
+        stopped={display.kind === "stopped"}
+        errorText={runErrorText(run)}
+        errorStage={runErrorStage(run)}
+        onRunAgain={onRunAgain}
+        runAgainDisabled={runAgainDisabled}
+      />
+    ) : null;
+  const errorStage = runErrorStage(run);
+  // Spec D10: kept for any status added later; today every unfinished run has a panel.
+  const errorBox =
+    run.error && !failedPanel ? (
+      <div className="rounded-2xl border border-status-failed/30 bg-status-failed/10 px-4 py-3 text-sm text-status-failed">
+        <span className="font-semibold">{t("rc3_script_error")}</span>
+        {errorStage ? <span className="font-mono text-xs"> ({errorStage})</span> : null}: {runErrorText(run)}
+      </div>
+    ) : null;
+  const statusPill = <StatusPill tone={display.tone}>{t(display.labelKey)}</StatusPill>;
 
   const approvedLine =
     approved && run.approval ? (
@@ -339,7 +352,8 @@ export function RunDetail({
                 <span className="font-mono text-xs">{(call.latencyMs / 1000).toFixed(1)}s</span>
                 {call.usage && <span className="font-mono text-xs">{call.usage.totalTokens} tok</span>}
                 {call.status === "failed" && (
-                  <span className="text-xs font-semibold text-status-failed">{t("rc3_script_call_failed")}</span>
+                  // #1100: yellow like the run's own "Didn't finish", never red.
+                  <span className="text-xs font-semibold text-status-draft">{t("rc3_script_call_failed")}</span>
                 )}
                 {url && (
                   <a
@@ -410,7 +424,7 @@ export function RunDetail({
           <div className="shrink-0 space-y-4 border-b border-line px-5 py-4">
             {banner}
             <div className="flex flex-wrap items-center gap-3">
-              <StatusPill tone={STATUS_TONES[run.status]}>{t(STATUS_KEYS[run.status])}</StatusPill>
+              {statusPill}
               <Rc3Progress progress={run.progress} busy={run.status === "running"} testId="run-progress" />
               {run.previousStateFrom && (
                 <span className="text-xs text-ink-muted" data-testid="run-previous-state">
@@ -430,16 +444,13 @@ export function RunDetail({
                 </span>
               )}
             </div>
-            {run.error && (
-              <div className="rounded-2xl border border-status-failed/30 bg-status-failed/10 px-4 py-3 text-sm text-status-failed">
-                <span className="font-semibold">{t("rc3_script_error")}</span>
-                {run.error.stage ? <span className="font-mono text-xs"> ({run.error.stage})</span> : null}: {run.error.message}
-              </div>
-            )}
+            {errorBox}
           </div>
-          {blockedPanel && (
+          {(blockedPanel || failedPanel) && (
+            // #1093, #1100: the "no script" body, for a blocked run's panel and a failed or stopped run's.
             <div className="max-h-[75dvh] min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-5 xl:max-h-none" data-testid="script-blocked-scroll">
               {blockedPanel}
+              {failedPanel}
             </div>
           )}
           {run.views && (
@@ -583,7 +594,7 @@ export function RunDetail({
         {/* The document */}
         <section className="min-w-0 space-y-4 rounded-3xl border border-line bg-surface-raised/40 p-5 shadow-card">
           <div className="flex flex-wrap items-center gap-3">
-            <StatusPill tone={STATUS_TONES[run.status]}>{t(STATUS_KEYS[run.status])}</StatusPill>
+            {statusPill}
             <Rc3Progress progress={run.progress} busy={run.status === "running"} testId="run-progress" />
             {run.previousStateFrom && (
               // Batch 8: 01 read where the previous episode left its characters and props.
@@ -593,14 +604,10 @@ export function RunDetail({
             )}
           </div>
 
-          {run.error && (
-            <div className="rounded-2xl border border-status-failed/30 bg-status-failed/10 px-4 py-3 text-sm text-status-failed">
-              <span className="font-semibold">{t("rc3_script_error")}</span>
-              {run.error.stage ? <span className="font-mono text-xs"> ({run.error.stage})</span> : null}: {run.error.message}
-            </div>
-          )}
+          {errorBox}
 
           {blockedPanel}
+          {failedPanel}
 
           {run.views && (
             <div className="space-y-4">

@@ -51,7 +51,7 @@ function show(reviews: Rc3SemanticReview[] | null, run = readyRun(), layout: "wo
   store.reviews = reviews;
   render(
     <LanguageProvider>
-      <RunDetail run={run} onApprove={vi.fn().mockResolvedValue(undefined)} projectId="p1" layout={layout} />
+      <RunDetail run={run} partRuns={[run]} onApprove={vi.fn().mockResolvedValue(undefined)} projectId="p1" layout={layout} />
     </LanguageProvider>
   );
   // #1070: in the workspace the approve button is under the lines.
