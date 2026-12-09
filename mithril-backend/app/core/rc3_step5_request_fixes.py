@@ -71,20 +71,29 @@ def dropped(record: dict[str, Any] | None = None) -> list[dict[str, Any]]:
 
 
 def prime(direction_doc: dict[str, Any] | None) -> None:
-    """A3 (fix pass H-1): which props each scene of ``direction_doc`` carries over its boundary, read once from the
-    previous scene's verified exit (``rc3_state_v2.transient_carry_v2``, the direction's ``stateChain``), into the
-    active record; a job calls it once it has the direction. Off: nothing. The map is read with the fixes suspended, so
-    the previous scene's own exit is read as stored."""
+    """A3 (fix pass H-1): the direction whose scenes the active record settles; a job calls it once it has the
+    direction. Which props each scene carries over its boundary is read from it on the first stamped read
+    (``carry_map``). Off: nothing."""
     record = ACTIVE.get()
     if record is None:
         return
-    from app.core import rc3_state_v2  # the engine imports this module
+    record[_DIRECTION] = direction_doc
+    record.pop(_CARRY, None)
 
-    token = ACTIVE.set(None)
-    try:
-        record[_CARRY] = rc3_state_v2.transient_carry_v2(direction_doc)
-    finally:
-        ACTIVE.reset(token)
+
+def carry_map(record: dict[str, Any], reader: Any) -> dict[str, dict[str, str]]:
+    """``{sceneId: {propId: the previous exit's condition}}`` for the primed direction, read once with ``reader`` (the
+    engine passes ``rc3_state_v2.transient_carry_v2``, so this module never imports the engine) and kept in the record;
+    read with the fixes suspended, so the previous scene's own exit is read as stored. Not primed: ``{}``."""
+    if _CARRY not in record:
+        if reader is None or _DIRECTION not in record:
+            return {}
+        token = ACTIVE.set(None)
+        try:
+            record[_CARRY] = reader(record[_DIRECTION])
+        finally:
+            ACTIVE.reset(token)
+    return record[_CARRY]
 
 
 # --- A1: the interior picture of a looking-out shot ----------------------------------------------------------------------
@@ -188,7 +197,8 @@ def clip_blocking_items(door: str, now: str | None, then: str | None) -> list[tu
 # Fix pass H-2 / M-2: a state is cut only where the item's own words stay whole; where that is not certain, the text is
 # kept as it is and reported as unsettled (``settle_report``), never cut into a broken phrase.
 
-_CARRY = "_carry"  # the active record's key for the carry map (``prime``)
+_CARRY = "_carry"  # the active record's key for the carry map (``carry_map``)
+_DIRECTION = "_direction"  # the active record's key for the primed direction (``prime``)
 
 # English. A state word on its own; one that is a state only right after a part of the thing (a screen glowing); two-word
 # states; what a screen shows; the parts of a thing that can be in a state.
@@ -489,15 +499,15 @@ def settle(text: Any) -> tuple[str, list[str]]:
     return out, gone
 
 
-def settle_entry(entry: dict[str, Any], scene_id: Any) -> dict[str, Any]:
+def settle_entry(entry: dict[str, Any], scene_id: Any, reader: Any = None) -> dict[str, Any]:
     """A3: ``entry`` (a stamped entry, never changed) with each prop the active carry map says the scene carried over
-    its boundary (``prime``) read without its momentary state: its description settled (``settle_report``) and an
+    its boundary (``carry_map``, with ``reader``) read without its momentary state: its description settled (``settle_report``) and an
     inherited momentary condition (the previous exit's, unchanged) dropped (fix pass M-1). A condition the scene states
     itself (another than the previous exit's) that names a momentary state keeps the prop as it is. Each prop is
     recorded once per scene in the active record: what was dropped, or what could not be cut safely (``unsettled``).
     Off, or with no carry map: ``entry`` itself."""
     record = ACTIVE.get()
-    carried = ((record or {}).get(_CARRY) or {}).get(scene_id) or {}
+    carried = (carry_map(record, reader) if record is not None else {}).get(scene_id) or {}
     if not carried or not isinstance(entry.get("props"), dict):
         return entry
     out: dict[str, Any] | None = None

@@ -225,8 +225,8 @@ async def test_m4_the_05_template_says_what_blocked_by_is(monkeypatch, registere
     from app.prompts import rc3_shot_facts
 
     template = state.sent[0]["template"]
-    assert template["id"].endswith("_blocking") and template["version"].endswith(".blocking-v1")
-    assert "blocked_by" in rc3_shot_facts.BLOCKING_PROMPTS[template["id"].removesuffix("_blocking")].render()
+    assert template["id"].endswith("_doorblock") and template["version"].endswith(".doorblock-v1")
+    assert "blocked_by" in rc3_shot_facts.DOOR_BLOCK_PROMPTS[template["id"].removesuffix("_doorblock")].render()
 
 
 @pytest.mark.asyncio
@@ -242,8 +242,8 @@ async def test_m4_the_06_template_says_what_blocked_by_is(monkeypatch, registere
     from app.prompts import rc3_shot_facts
 
     template = state.sent[0]["template"]
-    assert template["id"].endswith("_blocking") and template["version"].endswith(".blocking-v1")
-    assert "blocked_by" in rc3_shot_facts.BLOCKING_PROMPTS[template["id"].removesuffix("_blocking")].render()
+    assert template["id"].endswith("_doorblock") and template["version"].endswith(".doorblock-v1")
+    assert "blocked_by" in rc3_shot_facts.DOOR_BLOCK_PROMPTS[template["id"].removesuffix("_doorblock")].render()
 
 
 # --- L-2 / L-3 / L-5 -------------------------------------------------------------------------------------------------

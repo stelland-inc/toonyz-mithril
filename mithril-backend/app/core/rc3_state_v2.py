@@ -2377,7 +2377,7 @@ def reader_context(graph: Any) -> dict[str, Any]:
     if _fixes.active() and isinstance(out["entry"], dict):
         # S2-A A3 (fix pass H-3): every reader of this stamp, the walk and the entry's own readers (PERFORMANCE's
         # names), reads a carried description without its momentary state; the stamp itself is never changed.
-        out["entry"] = _fixes.settle_entry(out["entry"], out["sceneId"])
+        out["entry"] = _fixes.settle_entry(out["entry"], out["sceneId"], transient_carry_v2)
     return out
 
 

@@ -362,7 +362,7 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                     template = facts_prompts.storyboard_framing(template)
         if fixes is not None and facts:
             # S2-A fix pass M-4: the facts' blocked_by and the block's wording, said in the template
-            template = facts_prompts.blocking(template)
+            template = facts_prompts.door_block(template)
         try:
             reply = await call_stage(
                 recorder,

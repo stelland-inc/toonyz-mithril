@@ -169,9 +169,9 @@ def storyboard_framing(template: PromptTemplate) -> PromptTemplate:
 # S2-A fix pass M-4 (with rc3_step5_request_fixes_enabled): the facts then name the door's blocker ``blocked_by`` (never
 # ``held_by``) and word a block without hands; this block says so. Appended last to whichever 05 or 06 facts template
 # the other gates chose (facts, or facts and framing); its own ID, version and hash. No other template's text changes.
-BLOCKING_VERSION = "blocking-v1"
+DOOR_BLOCK_VERSION = "doorblock-v1"
 
-RC3_FACTS_BLOCKING_RULES = "\n".join((
+RC3_FACTS_DOOR_BLOCK_RULES = "\n".join((
     "## 문을 막는 인물 (shot_facts의 blocked_by)",
     "- 이 요청의 shot_facts에서 doors의 blocked_by는 그 문이 닫히지 않게 막고 있는 인물이다. 위에서 '문을 잡고 있는 인물'이라고 "
     "한 것은 blocked_by를 말한다. held_by는 없다.",
@@ -182,26 +182,26 @@ RC3_FACTS_BLOCKING_RULES = "\n".join((
 ))
 
 
-def _blocking_variant(base: PromptTemplate) -> PromptTemplate:
-    """``base`` (a 05 or 06 facts template, with or without framing) with the blocking block appended last."""
+def _door_block_variant(base: PromptTemplate) -> PromptTemplate:
+    """``base`` (a 05 or 06 facts template, with or without framing) with the door-block block appended last."""
 
     def render() -> str:
-        return base.render() + "\n\n" + RC3_FACTS_BLOCKING_RULES
+        return base.render() + "\n\n" + RC3_FACTS_DOOR_BLOCK_RULES
 
     return PromptTemplate(
-        id=f"{base.id}_blocking",
-        version=f"{base.version}.{BLOCKING_VERSION}",
+        id=f"{base.id}_doorblock",
+        version=f"{base.version}.{DOOR_BLOCK_VERSION}",
         model=base.model,
         _render=render,
-        _hash_extra=(base.content_hash, RC3_FACTS_BLOCKING_RULES),
+        _hash_extra=(base.content_hash, RC3_FACTS_DOOR_BLOCK_RULES),
     )
 
 
-BLOCKING_PROMPTS: dict[str, PromptTemplate] = {
-    base.id: _blocking_variant(base)
+DOOR_BLOCK_PROMPTS: dict[str, PromptTemplate] = {
+    base.id: _door_block_variant(base)
     for base in (*STORYBOARD_FACTS_PROMPTS.values(), *STORYBOARD_FRAMING_PROMPTS.values(), *VIDEO_FACTS_PROMPTS.values())}
 
 
-def blocking(template: PromptTemplate) -> PromptTemplate:
-    """A 05 or 06 facts template with the blocking block (KeyError for another template)."""
-    return BLOCKING_PROMPTS[template.id]
+def door_block(template: PromptTemplate) -> PromptTemplate:
+    """A 05 or 06 facts template with the door-block block (KeyError for another template)."""
+    return DOOR_BLOCK_PROMPTS[template.id]

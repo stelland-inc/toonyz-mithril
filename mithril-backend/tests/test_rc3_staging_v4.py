@@ -163,8 +163,8 @@ CD106_FACTS_TEMPLATES = {
 # CD-110: the four 05 facts templates with STAGING's framing block; only with rc3_step45_consistency_enabled (off).
 CD110_FRAMING_TEMPLATES = {f"rc3_storyboard{room}{step3}_facts_framing" for room in ("", "_room") for step3 in ("", "_step3")}
 # S2-A fix pass M-4: the eight 05 facts templates (with and without framing) and the four 06 facts templates with the
-# blocking block; only with rc3_step5_request_fixes_enabled (off).
-S2A_BLOCKING_TEMPLATES = {f"{t}_blocking" for t in CD106_FACTS_TEMPLATES | CD110_FRAMING_TEMPLATES}
+# door-block block; only with rc3_step5_request_fixes_enabled (off).
+S2A_BLOCKING_TEMPLATES = {f"{t}_doorblock" for t in CD106_FACTS_TEMPLATES | CD110_FRAMING_TEMPLATES}
 LATER_TEMPLATES = (
     W1_ROOM_TEMPLATES | RC3_01_TEMPLATES | SANDBOX_MERGE_TEMPLATES | STEP4_TEMPLATES | E02_TEMPLATES
     | SEMANTIC_REVIEW_TEMPLATES | SHEET_EDIT_TEMPLATES | CORRECTION_TEMPLATES | EVAL_TEMPLATES | SC2_BLOCKING_TEMPLATES

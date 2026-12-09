@@ -516,7 +516,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
         if facts:
             template = facts_prompts.video_request(template)
             if fixes is not None:
-                template = facts_prompts.blocking(template)  # S2-A fix pass M-4
+                template = facts_prompts.door_block(template)  # S2-A fix pass M-4
         payload = rc3_video.video_payload(
             run, direction_doc, storyboard_doc["storyboard"], brief, plan, neighbours, room_sets,
             **({"keyframes": keyframes["input"]} if keyframes["input"] else {}),
