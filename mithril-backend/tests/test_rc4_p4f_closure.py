@@ -184,6 +184,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # fact it compares (doors, who is where) comes from the shot_facts the handoff_facts reader built.
     C + "rc3_step45_consistency.py::_staging_shot": (ACTING, None, "a staged shot's camera (framing)"),
     C + "rc3_step45_consistency.py::after_storyboard": (ACTING, None, "the staged camera through _staging_shot"),
+    # CD-110: the same staged camera (size, angle) handed to 05 as each shot's framing, through _staging_shot.
+    C + "rc3_step45_consistency.py::framing": (ACTING, None, "the staged camera through _staging_shot"),
     # SC-2c: the presence check reads a staging reply's in_frame and performances; who is there comes from the engine
     # result stage_scenes passes it (its evaluated states), never from a walk of its own. The repair's scope (SC2C-R-H1)
     # compares the first and the repaired reply's in_frame, performances and reacts_to.

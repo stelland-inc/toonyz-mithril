@@ -124,3 +124,43 @@ def storyboard(template: PromptTemplate) -> PromptTemplate:
 def video_request(template: PromptTemplate) -> PromptTemplate:
     """The 06 template with the ``shot_facts`` block (KeyError for another template)."""
     return VIDEO_FACTS_PROMPTS[template.id]
+
+
+# CD-110 (with rc3_step45_consistency_enabled): STAGING's camera size and angle per shot (``shot_facts[].framing``, from
+# ``rc3_step45_consistency.framing``), so 05's prose names the same framing the keyframe's FRAMING block will. Appended
+# after the facts block; a variant of each storyboard facts template, with its own ID, version and hash.
+FRAMING_VERSION = "framing-v1"
+
+RC3_STORYBOARD_FRAMING_RULES = "\n".join((
+    "## 샷의 프레이밍 (shot_facts의 framing)",
+    "- shot_facts의 framing은 STAGING이 정한 그 샷의 카메라다: size는 샷 크기, angle은 카메라 각도다. 키프레임의 FRAMING도 "
+    "이것을 따른다.",
+    "- start_state와 visual_instruction에서 샷 크기나 카메라 각도를 쓸 때는 framing과 같은 것만 쓴다. framing과 다른 샷 "
+    "크기(예: size가 MS인데 full shot이나 close-up)나 다른 각도(예: angle이 eye level인데 high angle이나 low angle)를 쓰지 "
+    "않는다. STAGING의 카메라는 기울지 않으므로 Dutch angle(기울어진 화면)도 쓰지 않는다.",
+    "- 샷 크기나 각도를 꼭 쓸 필요는 없다. 확실하지 않으면 쓰지 않는다. framing이 없는 샷은 지금처럼 쓴다.",
+))
+
+
+def _framing_variant(base: PromptTemplate) -> PromptTemplate:
+    """``base`` (a storyboard facts template) with the framing block appended last; its own ID, version and hash."""
+
+    def render() -> str:
+        return base.render() + "\n\n" + RC3_STORYBOARD_FRAMING_RULES
+
+    return PromptTemplate(
+        id=f"{base.id}_framing",
+        version=f"{base.version}.{FRAMING_VERSION}",
+        model=base.model,
+        _render=render,
+        _hash_extra=(base.content_hash, RC3_STORYBOARD_FRAMING_RULES),
+    )
+
+
+STORYBOARD_FRAMING_PROMPTS: dict[str, PromptTemplate] = {
+    facts.id: _framing_variant(facts) for facts in STORYBOARD_FACTS_PROMPTS.values()}
+
+
+def storyboard_framing(template: PromptTemplate) -> PromptTemplate:
+    """The 05 facts template (from ``storyboard``) with the framing block (KeyError for another template)."""
+    return STORYBOARD_FRAMING_PROMPTS[template.id]

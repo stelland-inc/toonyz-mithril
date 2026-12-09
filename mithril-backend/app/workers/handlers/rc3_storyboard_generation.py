@@ -347,6 +347,11 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                         "frames_carried": [],
                         "frames_not_queued": [],
                     }
+                # CD-110: 05 is told STAGING's camera size and angle per shot, so its prose can agree with the
+                # FRAMING block (the gate above checked the facts without it; the gate after 05 compares the prose).
+                if facts:
+                    payload = {**payload, "shot_facts": rc3_step45_consistency.framing(direction_doc, facts)}
+                    template = facts_prompts.storyboard_framing(template)
         try:
             reply = await call_stage(
                 recorder,
