@@ -425,12 +425,12 @@ def _an(word: str) -> bool | None:
 def _own_clause(toks: list[tuple[str, int, int]], lo: int, start: int, i: int, last: int, hi: int) -> bool:
     """Follow-up pass (R3-1): the state at ``i`` sits in a clause with its own verb that the cut from ``start`` to
     ``last`` would not take whole. A relative clause ("that keeps ringing") goes whole only when nothing but auxiliaries
-    or "-ly" adverbs stand between its relative word and the state, and nothing follows the state in it; a clause with
+    or modals stand between its relative word and the state, and nothing follows the state in it; a clause with
     another subject ("the phone she keeps ringing") is never cut."""
     rel = next((m for m in range(i - 1, lo - 1, -1) if _word(toks[m]) in _RELATIVES and _content(toks[lo:m])), None)
     if rel is not None:
         between = [_word(t) for t in toks[rel + 1:i]]
-        return not (start <= rel and last + 1 >= hi and all(w in _VERBS or w.endswith("ly") for w in between))
+        return not (start <= rel and last + 1 >= hi and all(w in _VERBS for w in between))
     if not any(_word(t) in _VERBS for t in toks[start:i]):
         return False
     return any(_word(toks[m]) in _DETERMINERS | _PRONOUNS and _content(toks[lo:m]) for m in range(lo + 1, start))
@@ -467,7 +467,7 @@ def _settle_en(text: str) -> tuple[str, str | None, str | None]:
         return text, None, text[toks[i][1]:toks[min(end + 1, hi - 1)][2]]
     start = i
     j = i - 1
-    while j >= lo and _word(toks[j]) in _AUX | {"is", "are"}:
+    while j >= lo and _word(toks[j]) in _VERBS:
         j -= 1
     if j >= lo and _word(toks[j]) in PARTS:
         # a part of the thing: an attribute when "with", "whose", a possessive or the clause's start comes before it
@@ -482,7 +482,7 @@ def _settle_en(text: str) -> tuple[str, str | None, str | None]:
             start = j + 1
     else:
         k = i - 1
-        while k >= lo and _word(toks[k]) in _LINKS | _AUX | {"a", "an"}:
+        while k >= lo and _word(toks[k]) in _LINKS | _VERBS | {"a", "an"}:
             k -= 1
         start = k + 1
     if _own_clause(toks, lo, start, i, last, hi):
@@ -615,7 +615,7 @@ def _function_word(words: list[str], n: int) -> bool:
     """English: word ``n`` of ``words`` is a function word, an auxiliary, a modal, a pronoun, a relative, a possessive or
     an adverb ("-ly" not after an article: "the family" is a noun)."""
     w = words[n].lower()
-    return (w in _LOOSE_EN | _MODALS | _PRONOUNS | _RELATIVES or w.endswith(("n't", "'s", "’s"))
+    return (w in _LOOSE_EN | _MODALS | _PRONOUNS | _RELATIVES | {"or"} or w.endswith(("n't", "'s", "’s"))
             or len(w) > 3 and w.endswith("ly") and not (n > 0 and words[n - 1].lower() in _DETERMINERS))
 
 
