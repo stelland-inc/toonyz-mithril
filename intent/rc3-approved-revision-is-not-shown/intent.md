@@ -162,7 +162,8 @@ Two rules keep the drafts from tangling:
 
 ## Open decisions
 
-Not settled with the PD. Each has a recommendation. No spec is written yet; it is written once these are settled.
+Settled 2026-12-10: every recommendation below was taken (see [spec.md](spec.md)). Decision 5's question for the PD
+still stands, for a follow-up issue.
 
 1. **What a version number is.**
    - **Recommended: derived on the page from the edit log.** v1 is the doc's first digest (the first record's
