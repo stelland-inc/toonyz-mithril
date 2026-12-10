@@ -89,6 +89,8 @@ describe("S3-302 room page proxy", () => {
       ["pack", { ...WRITE, action: "accept", kind: "views", entryId: "master" }],
       ["pack-import", { ...WRITE, placeKey: "BG:L_X", worldRoomId: "studio", linked: { corridor: "room_hall" } }],
       ["pack-set", { ...WRITE, kind: "zones", value: { zoneId: "z1" } }],
+      // world builder review H2: the entries written in the same change go through too
+      ["pack-set", { ...WRITE, kind: "designs", value: { designId: "d1" }, also: [{ kind: "objects", value: { objectId: "o1" } }] }],
       ["new-space", { projectId: "p1", name: "the corridor", requestId: "rq_12345678" }],
       ["pack-start", { ...WRITE, joinRoomKey: "room_a" }],
       ["approve", { ...WRITE, version: 1, reason: "checked" }],
