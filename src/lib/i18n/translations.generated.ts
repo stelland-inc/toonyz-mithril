@@ -5553,7 +5553,7 @@ export const TRANSLATIONS = {
   rc3_stage_find_gaze_target_absent: { ko: "{who}: 그 자리에 없는 인물을 봅니다 ({other}).", en: "{who}: looks at someone who is not there ({other})." },
   rc3_stage_find_facing_left_behind: { ko: "{who}: 몸은 다른 쪽을 향한 채({target}) {other} 쪽을 봅니다.", en: "{who}: body still turned to {target} while looking at {other}." },
   rc3_stage_find_other: { ko: "{who}: 배치에서 확인할 점이 있습니다.", en: "{who}: something in the staging needs a look." },
-  rc3_version_earlier: { ko: "이전 버전", en: "Earlier versions" },
+  rc3_version_earlier: { ko: "이전 초안", en: "Earlier drafts" },
   rc3_view_review: { ko: "검토", en: "Review" },
   rc3_nav_edited: { ko: "직접 고친 샷", en: "Edited by you" },
   rc4_room_title: { ko: "방 기록", en: "Room record" },

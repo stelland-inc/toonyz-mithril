@@ -5569,7 +5569,7 @@ rc3_stage_find_face_hidden,{who}: 반응이 뒷모습으로만 보입니다. 얼
 rc3_stage_find_gaze_target_absent,{who}: 그 자리에 없는 인물을 봅니다 ({other}).,,{who}: looks at someone who is not there ({other}).,,,,,,
 rc3_stage_find_facing_left_behind,{who}: 몸은 다른 쪽을 향한 채({target}) {other} 쪽을 봅니다.,,{who}: body still turned to {target} while looking at {other}.,,,,,,
 rc3_stage_find_other,{who}: 배치에서 확인할 점이 있습니다.,,{who}: something in the staging needs a look.,,,,,,
-rc3_version_earlier,이전 버전,,Earlier versions
+rc3_version_earlier,이전 초안,,Earlier drafts
 rc3_view_review,검토,,Review
 rc3_nav_edited,직접 고친 샷,,Edited by you
 rc4_room_title,방 기록,,Room record,,,,,,

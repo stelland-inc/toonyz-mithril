@@ -124,6 +124,7 @@ Renamed (D18), same keys, new text:
 | `rc3_direction_list` | 버전 → 초안 | Versions → Drafts |
 | `rc3_storyboard_title` | 스토리보드 버전 → 스토리보드 초안 | Storyboard versions → Storyboard drafts |
 | `rc3_storyboard_list` | 버전 → 초안 | Versions → Drafts |
+| `rc3_version_earlier` | 이전 버전 → 이전 초안 | Earlier versions → Earlier drafts |
 
 Not renamed: `rc3_draft_*` ("Compared with the first version") compares the AI's first pass inside one generation,
 not a list entry; `rc3_staging_stale` and `rc3_review_staging_stale_title` ("an earlier version of this direction")
@@ -166,7 +167,8 @@ Screens (component tests, both layouts where the screen has both):
 - R16. Unchanged: what counts as approved (`isRc3ScriptApproved`, `isRc3DirectionApproved`, `isRc3FrameApproved`),
   later steps' pickers, storyboard tabs, and every existing test except assertions on the replaced lines.
 - R18. The script run list heading, the direction and storyboard list headings and their `aria-label`s read
-  "초안" / "Drafts" (D18); no list heading of the script, direction or storyboard says "version".
+  "초안" / "Drafts" (D18), and so does the direction list's dropdown of older entries ("이전 초안" / "Earlier
+  drafts"); no list heading of the script, direction or storyboard says "version".
 - R17. Every new key has non-empty KO and EN; `npm run i18n:check` and `npm run i18n:generate -- --check` pass; no
   Korean literals in components (`mithril/no-raw-hangul`); new UI uses `src/ui` tokens and `cn`.
 
