@@ -54,7 +54,7 @@ export function area(poly: number[][]): number {
 }
 
 /** Each wall (edge) of the outline: its number, ends, length and the compass side it faces from inside the room. */
-export function walls(poly: number[][]): { index: number; a: Pt; b: Pt; length: number; facing: 'N' | 'E' | 'S' | 'W' }[] {
+export function walls(poly: number[][]): { index: number; a: Pt; b: Pt; length: number; facing: 'N' | 'E' | 'S' | 'W'; normal: Pt }[] {
   const clockwise = signedArea(poly) < 0;
   return poly.map((p, i) => {
     const q = poly[(i + 1) % poly.length];
@@ -64,7 +64,8 @@ export function walls(poly: number[][]): { index: number; a: Pt; b: Pt; length: 
     const nx = clockwise ? -dy : dy;
     const ny = clockwise ? dx : -dx;
     const facing = Math.abs(nx) > Math.abs(ny) ? (nx > 0 ? 'E' : 'W') : ny > 0 ? 'N' : 'S';
-    return { index: i, a: [p[0], p[1]] as Pt, b: [q[0], q[1]] as Pt, length: Math.hypot(dx, dy), facing };
+    const len = Math.hypot(nx, ny) || 1;
+    return { index: i, a: [p[0], p[1]] as Pt, b: [q[0], q[1]] as Pt, length: Math.hypot(dx, dy), facing, normal: [nx / len, ny / len] as Pt };
   });
 }
 

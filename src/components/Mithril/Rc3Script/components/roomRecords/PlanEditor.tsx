@@ -210,7 +210,8 @@ export function PlanEditor({ pack, roomKey, names, records, staging, editable, s
           <polygon points={polygon.map(P).join(" ")} fill="rgba(180,160,120,0.12)" stroke="currentColor" strokeWidth={0.03}
             strokeDasharray={pack.room?.origin === "suggested" ? "0.12 0.08" : undefined} className="text-ink" />
           {walls(polygon).map((w) => {
-            const mid: Pt = [(w.a[0] + w.b[0]) / 2, (w.a[1] + w.b[1]) / 2];
+            // the label sits just outside its wall, so it never covers what stands inside
+            const mid: Pt = [(w.a[0] + w.b[0]) / 2 + w.normal[0] * 0.28, (w.a[1] + w.b[1]) / 2 + w.normal[1] * 0.28];
             return (
               <g key={`wall-${w.index}`}>
                 <line x1={w.a[0]} y1={-w.a[1]} x2={w.b[0]} y2={-w.b[1]} stroke="transparent" strokeWidth={0.3}
@@ -222,7 +223,8 @@ export function PlanEditor({ pack, roomKey, names, records, staging, editable, s
                     else if (mode === "outline") addCorner(w.index, toMetres(e));
                   }}
                   data-testid={`plan-wall-${w.index}`} />
-                <text x={mid[0]} y={-mid[1]} fontSize={0.16} className="fill-ink-muted" textAnchor="middle">
+                <text x={mid[0]} y={-mid[1]} fontSize={0.14} className="fill-ink-muted" textAnchor="middle" dominantBaseline="middle"
+                  transform={w.facing === 'E' || w.facing === 'W' ? `rotate(-90 ${mid[0]} ${-mid[1]})` : undefined}>
                   {interpolate(t("rc4_wb_wall_label"), { n: String(w.index + 1), m: w.length.toFixed(2), side: w.facing })}
                 </text>
               </g>

@@ -300,12 +300,15 @@ function Reference({ design, pack }: { design: RoomPackDesign; pack: RoomPack })
   if (!view || !crop || !view.size) return <div className="flex aspect-video items-center justify-center rounded bg-black/30 text-xs text-status-failed">{t("rc4_wb_no_reference")}</div>;
   const [x0, y0, x1, y1] = crop;
   const [W, H] = view.size;
-  const scale = 100 / ((x1 - x0) / W);
+  // exactly the crop box of the picture (in the picture's own pixels), letterboxed in the card
   return (
-    <div className="aspect-video w-full rounded bg-black/30 bg-no-repeat" role="img" aria-label={design.name}
-      style={{ backgroundImage: `url(${view.imageRef})`, backgroundSize: `${scale}% auto`,
-        backgroundPosition: `${(x0 / Math.max(1, W - (x1 - x0))) * 100}% ${(y0 / Math.max(1, H - (y1 - y0))) * 100}%` }}
-      data-testid={`wb-crop-${design.designId}`} />
+    <svg viewBox={`${x0} ${y0} ${x1 - x0} ${y1 - y0}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label={design.name}
+      className="aspect-video w-full rounded bg-black/30" data-testid={`wb-crop-${design.designId}`}>
+      <clipPath id={`crop-${design.designId}`}>
+        <rect x={x0} y={y0} width={x1 - x0} height={y1 - y0} />
+      </clipPath>
+      <image href={view.imageRef} x={0} y={0} width={W} height={H} clipPath={`url(#crop-${design.designId})`} />
+    </svg>
   );
 }
 
