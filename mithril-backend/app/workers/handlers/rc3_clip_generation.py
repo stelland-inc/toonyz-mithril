@@ -909,6 +909,10 @@ async def _generate_in(
     if settings.rc3_background_binding_check_enabled and binding.get("code") in rc3_background_binding.ERRORS:
         raise ClipStopped(f"{rc3_background_binding.SHOT_PREFIX}_{binding['code']}",
                           rc3_background_binding.BINDING_MESSAGE, chain=False)
+    if settings.rc4_fact_gate_enabled:
+        # Slice 2 (D6): the clip continues its keyframe with exactly the approved pictures the keyframe was drawn from
+        # (its frozen snapshot), never pictures read again; the gate below checks they are still approved.
+        sources = rc4_fact_gate_service.from_snapshot(sources, (frame.get("factGate") or {}).get("snapshot"))
     request = rc3_video.clip_request(clip_job, frame, sources, reply_job["provider_prompt"])
     if keyframe_refs is not None:
         request["keyframeRefs"] = keyframe_refs

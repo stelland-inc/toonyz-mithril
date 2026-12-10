@@ -732,7 +732,8 @@ def frame_passed(frame: Any) -> bool:
     if not isinstance(frame, dict) or not frame.get("imageKey"):
         return False
     record = frame.get("factGate")
-    return isinstance(record, dict) and record.get("status") == PASS and record.get("imageKey") == frame["imageKey"]
+    return (isinstance(record, dict) and record.get("status") == PASS and record.get("imageKey") == frame["imageKey"]
+            and isinstance(record.get("snapshot"), dict))  # Slice 2 (D6): the pictures it was drawn from, frozen
 
 
 def clip_passed(clip: Any) -> bool:

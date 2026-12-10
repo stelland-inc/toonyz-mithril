@@ -626,8 +626,12 @@ async def test_a_keyframe_without_the_step3_package_is_held(monkeypatch, registe
 async def test_an_approved_keyframe_is_drawn_with_its_record(monkeypatch, registered):
     state, asked, result, _reads, paid = await _keyframe(monkeypatch, "S02_SH01", (SCENE_PACKAGE, None))
     assert result["status"] == "completed", state.queue.failures
-    assert len(state.provider.requests) == 1 and paid == ["place_sources"]
+    # Slice 2 (D6): with the gate on the place step (plates by wall, its paid people check) does not run.
+    assert len(state.provider.requests) == 1 and paid == []
     assert state.runs.frame["factGate"]["status"] == g.PASS
+    snap = state.runs.frame["factGate"]["snapshot"]
+    assert snap["BG:L1"]["imageRef"] == state.runs.direction["assetSources"]["BG:L1"]["imageRef"]
+    assert snap["BG:L1"]["source"] == g.DIRECTION_COMPAT and g.frame_passed(state.runs.frame)
 
 
 # --- the storyboard (05) job -----------------------------------------------------------------------------------------------

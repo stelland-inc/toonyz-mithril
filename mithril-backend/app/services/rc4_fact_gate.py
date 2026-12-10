@@ -101,33 +101,41 @@ def candidates(asset_ids: list[str], sources: dict[str, Any] | None, live: dict[
     return out + list(extra or [])
 
 
-async def plate_candidates(runs: Any, project_id: str, sources: dict[str, Any], spec: dict[str, Any] | None,
-                           asset_ids: list[str], *, integrity: bool,
-                           locked: frozenset[str] | set[str] = frozenset()) -> list[dict[str, Any]]:
-    """The pictures ``rc3_places.place_sources`` may send for the shot's backgrounds, found with its own pure choice
-    (``faced_wall``, ``pick_plate``, and with integrity on the master it falls back to) and the same store reads, before
-    its paid people check runs: each is a ``view`` candidate. A read that fails is skipped, as there."""
-    from app.core import rc3_places, rc3_zone_views
+def snapshot(picture_candidates: list[dict[str, Any]], approved: dict[str, str]) -> dict[str, dict[str, Any]]:
+    """Slice 2 (D6): the approved pictures of the shot, by asset (``{imageRef, stateKey?, source}``), as frozen before
+    anything is paid; a clip of the shot uses exactly these."""
+    out: dict[str, dict[str, Any]] = {}
+    for c in picture_candidates:
+        ref = c.get("imageRef")
+        if c.get("kind") in ("sheet", "state", "view") and ref in approved and c.get("assetId"):
+            out[c["assetId"]] = {"imageRef": ref, "source": approved[ref],
+                                 **({"stateKey": c["stateKey"]} if c.get("stateKey") else {})}
+    return dict(sorted(out.items()))
 
-    out = []
-    wanted = set(asset_ids)
-    for asset_id, source in (sources or {}).items():
-        if source.get("sheetType") != "background" or not source.get("docId") or asset_id not in wanted:
+
+def from_snapshot(sources: dict[str, Any] | None, frozen_pictures: Any) -> dict[str, Any]:
+    """A clip's sources with each asset its keyframe's snapshot holds set to that very picture (and state key); the
+    rest as they are (the clip's gate checks every candidate). No snapshot: the sources unchanged (the keyframe check
+    then holds the clip as unchecked)."""
+    import copy
+
+    out = copy.deepcopy(sources or {})
+    if not isinstance(frozen_pictures, dict):
+        return out
+    for asset_id, pic in frozen_pictures.items():
+        if not isinstance(pic, dict) or not pic.get("imageRef"):
             continue
-        try:
-            record = await runs.get_place_record(project_id, source["docId"])
-            background = await runs.get_background(project_id, source["docId"])
-        except Exception:  # noqa: BLE001 - as place_sources: the place is left as it is
-            continue
-        if asset_id not in locked:
-            plate = rc3_places.pick_plate(rc3_zone_views.pd_views(background), rc3_places.faced_wall(spec, record),
-                                          skip_stale=integrity)
-            if plate:
-                out.append({"assetId": asset_id, "imageRef": plate["imageRef"], "kind": "view"})
-        medium = rc3_zone_views.medium_angle(background) if integrity and asset_id not in locked else None
-        if medium and medium.get("imageRef") and medium["imageRef"] != source.get("imageRef"):
-            out.append({"assetId": asset_id, "imageRef": medium["imageRef"], "kind": "view"})
+        base = {k: v for k, v in (out.get(asset_id) or {}).items() if k != "stateKey"}
+        out[asset_id] = {**base, "imageRef": pic["imageRef"], **({"stateKey": pic["stateKey"]}
+                                                                  if pic.get("stateKey") else {})}
     return out
+
+
+def frozen(sources: dict[str, Any] | None) -> dict[str, Any]:
+    """A deep copy of the sources the draw goes on with, so no later step can change what was checked."""
+    import copy
+
+    return copy.deepcopy(sources or {})
 
 
 def effect_candidates(uses: Any, profiles: Any) -> list[dict[str, Any]]:

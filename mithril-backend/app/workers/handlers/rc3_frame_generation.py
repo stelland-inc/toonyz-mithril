@@ -189,8 +189,10 @@ async def process_rc3_frame(job_id: str) -> dict:
         trail.step(rc3_env_trace.STATE_SHEET, sources)
         # Decision D7: with reference integrity on, an active state sheet is never replaced by a view or a plate.
         state_locked = rc3_env_trace.state_locked(sources) if integrity else frozenset()
+        # Slice 2 (D6): with the fact gate on, a place picture is never chosen by words (zone views) or by wall (plates,
+        # with their paid people check): the approved place pack's views are the only place pictures (S2.4).
         sources = await zone_view_sources(
-            runs, project_id, direction_doc, shot_id, sources, settings.rc3_zone_views_enabled,
+            runs, project_id, direction_doc, shot_id, sources, settings.rc3_zone_views_enabled and not fact_gate_on,
             first_frame=settings.rc3_keyframe_fixes_enabled, skip_stale=integrity, locked=state_locked,
         )
         trail.step(rc3_env_trace.ZONE_VIEW, sources)
@@ -200,10 +202,6 @@ async def process_rc3_frame(job_id: str) -> dict:
             # ability's effect.
             extra: list[dict[str, Any]] = []
             if fact_gate["status"] != rc4_fact_gate.HELD:
-                if settings.rc3_place_sets_enabled:
-                    extra += await rc4_fact_gate_service.plate_candidates(
-                        runs, project_id, sources, rc3_shot_spec.build(direction_doc, shot_id, set()),
-                        list(frame.get("asset_ids") or []), integrity=integrity, locked=state_locked)
                 extra += rc4_fact_gate_service.effect_candidates(*await ability_parts(
                     runs, project_id, direction_doc, shot_id, settings.rc3_abilities_enabled))
             needed = [*(frame.get("asset_ids") or []), *((fact_gate.get("versions") or {}).get("pictures") or {})]
@@ -213,6 +211,10 @@ async def process_rc3_frame(job_id: str) -> dict:
             fact_gate, fact_gate_approved = rc4_fact_gate_service.pictures(
                 direction_doc, fact_gate, picture_candidates, built=built, sources=live_sources,
                 state_sheets=fact_gate_sheets)
+            # Slice 2 (D6): the approved pictures, frozen before anything is paid; every later step (crops, cards, the
+            # request, this shot's clip) reads only these, so nothing can change between the check and the call.
+            sources = rc4_fact_gate_service.frozen(sources)
+            fact_gate = {**fact_gate, "snapshot": rc4_fact_gate_service.snapshot(picture_candidates, fact_gate_approved)}
             await write_frame({"factGate": fact_gate})
             if fact_gate["status"] == rc4_fact_gate.HELD:
                 return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
@@ -289,7 +291,9 @@ async def process_rc3_frame(job_id: str) -> dict:
                     "sheet. Draw the sheet first; nothing was drawn or charged.",
                 )
             frame = {**frame, "asset_ids": spec_check["assetIds"]}
-        place_on = settings.rc3_place_sets_enabled
+        # Slice 2 (D6): with the fact gate on, the place step (plates by wall, a paid people check, the vision-read place
+        # record as SET) does not run: none of it is an approved fact; the approved place pack replaces it (S2.4).
+        place_on = settings.rc3_place_sets_enabled and not fact_gate_on
         place_choice: dict[str, Any] = {}
         place_records: dict[str, dict[str, Any]] = {}
         if place_on:

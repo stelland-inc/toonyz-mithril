@@ -129,7 +129,7 @@ def test_a_keyframe_drawn_from_a_state_sheet_is_fresh_while_that_sheet_stays_app
     """Follow-up review N1: compared by ``base`` and by the state sheets it recorded, never the whole fingerprint."""
     now = _check()["versions"]
     entry = {"imageRef": "https://cdn/jun-hurt.png", "stateKey": "hurt"}
-    frame = {"imageKey": "k", "factGate": {"status": g.PASS, "imageKey": "k",
+    frame = {"imageKey": "k", "factGate": {"status": g.PASS, "imageKey": "k", "snapshot": {},
                                            "versions": g.with_states(now, {"CHAR:C_JUN": entry})}}
     still = g.state_checker(_direction(), [STATE], APPROVERS)
     assert g.keyframe_findings(frame, now, "S1", still) == []
@@ -137,7 +137,7 @@ def test_a_keyframe_drawn_from_a_state_sheet_is_fresh_while_that_sheet_stays_app
     assert [f["code"] for f in g.keyframe_findings(frame, now, "S1", replaced)] == [g.KEYFRAME_STALE]
     assert [f["code"] for f in g.keyframe_findings(frame, now, "S1")] == [g.KEYFRAME_STALE]  # no checker: not fresh
     assert g.fresh(frame, now["base"], still) and not g.fresh(frame, now["base"], replaced)
-    plain = {"imageKey": "k", "factGate": {"status": g.PASS, "imageKey": "k", "versions": now}}
+    plain = {"imageKey": "k", "factGate": {"status": g.PASS, "imageKey": "k", "versions": now, "snapshot": {}}}
     assert g.keyframe_findings(plain, now, "S1") == [] and g.fresh(plain, now["base"])
     assert g.state_checker(_direction(), [STATE], APPROVERS)("CHAR:C_JUN", "junk") is False
 
@@ -207,12 +207,13 @@ def test_approvals_say_where_each_approval_comes_from():
 
 
 def test_frame_and_clip_passed():
-    done = {"imageKey": "k1", "factGate": {"status": g.PASS, "imageKey": "k1"}}
+    done = {"imageKey": "k1", "factGate": {"status": g.PASS, "imageKey": "k1", "snapshot": {}}}
     assert g.frame_passed(done)
     assert not g.frame_passed({**done, "imageKey": "k2"})  # an older picture restored
     assert not g.frame_passed({**done, "factGate": {"status": g.HELD, "imageKey": "k1"}})
     assert not g.frame_passed({"imageKey": "k1"}) and not g.frame_passed({"factGate": done["factGate"]})
     assert not g.frame_passed({**done, "factGate": "pass"}) and not g.frame_passed(None)
+    assert not g.frame_passed({**done, "factGate": {"status": g.PASS, "imageKey": "k1"}})  # no frozen pictures
     rendered = {"videoKey": "v1", "factGate": {"status": g.PASS, "videoKey": "v1"}}
     assert g.clip_passed(rendered)
     assert not g.clip_passed({**rendered, "videoKey": "v2"})  # redone since without the gate
@@ -223,7 +224,8 @@ def test_frame_and_clip_passed():
 
 def test_keyframe_findings():
     now = {"base": "f1", "fingerprint": "f1"}
-    passed = {"imageKey": "k1", "factGate": {"status": g.PASS, "imageKey": "k1", "versions": {"base": "f1"}}}
+    passed = {"imageKey": "k1", "factGate": {"status": g.PASS, "imageKey": "k1", "versions": {"base": "f1"},
+                                             "snapshot": {}}}
     assert g.keyframe_findings(passed, now, "S1") == []
     unchecked = g.keyframe_findings({"imageKey": "k1"}, now, "S1")
     assert [(f["code"], f["step"], f["level"]) for f in unchecked] == [(g.KEYFRAME_UNCHECKED, "step5", g.HOLD)]
@@ -258,66 +260,52 @@ def test_candidates_mark_state_sheets_and_places():
         ("CHAR:C_MINA", "sheet"), ("CHAR:C_JUN", "state"), ("BG:L1", "view"), ("ITEM:X", "sheet"), ("FX:F", "effect")]
 
 
-class _Places:
-    def __init__(self, views, fail=False):
-        self.views, self.fail = views, fail
+def test_snapshot_and_from_snapshot():
+    from app.services import rc4_fact_gate as service
 
-    async def get_place_record(self, project_id, background_id):
-        if self.fail:
-            raise RuntimeError("store")
-        return {"walls": {}}
-
-    async def get_background(self, project_id, background_id):
-        return {"angles": self.views}
+    candidates = [{"assetId": "CHAR:C_MINA", "imageRef": "https://cdn/mina.png", "kind": "sheet"},
+                  {"assetId": "CHAR:C_JUN", "imageRef": "https://cdn/jun-hurt.png", "kind": "state", "stateKey": "hurt"},
+                  {"assetId": "BG:L1", "imageRef": "https://cdn/flat.png", "kind": "view"},
+                  {"assetId": "FX:F", "imageRef": "https://cdn/glow.png", "kind": "effect"},
+                  {"assetId": "ITEM:X", "imageRef": "https://cdn/x.png", "kind": "sheet"},
+                  {"imageRef": "https://cdn/mina.png", "kind": "sheet"}]
+    approved = {"https://cdn/mina.png": g.DIRECTION_COMPAT, "https://cdn/jun-hurt.png": g.STATE_SHEET,
+                "https://cdn/flat.png": g.DIRECTION_COMPAT, "https://cdn/glow.png": "x"}
+    snap = service.snapshot(candidates, approved)
+    assert snap == {"BG:L1": {"imageRef": "https://cdn/flat.png", "source": g.DIRECTION_COMPAT},
+                    "CHAR:C_JUN": {"imageRef": "https://cdn/jun-hurt.png", "source": g.STATE_SHEET, "stateKey": "hurt"},
+                    "CHAR:C_MINA": {"imageRef": "https://cdn/mina.png", "source": g.DIRECTION_COMPAT}}
+    live = {"CHAR:C_MINA": {"imageRef": "https://cdn/mina-redrawn.png", "stateKey": "old", "docId": "d"},
+            "BG:L1": {"imageRef": "https://cdn/flat.png"}, "ITEM:X": {"imageRef": "https://cdn/x.png"}}
+    out = service.from_snapshot(live, snap)
+    assert out["CHAR:C_MINA"] == {"imageRef": "https://cdn/mina.png", "docId": "d"}  # the frozen picture, no state
+    assert out["CHAR:C_JUN"] == {"imageRef": "https://cdn/jun-hurt.png", "stateKey": "hurt"}
+    assert out["ITEM:X"] == live["ITEM:X"] and live["CHAR:C_MINA"]["imageRef"] == "https://cdn/mina-redrawn.png"
+    assert service.from_snapshot(live, None) == live and service.from_snapshot(live, None) is not live
+    assert service.from_snapshot(live, {"A": "junk", "B": {"imageRef": ""}}) == live
+    frozen = service.frozen(live)
+    frozen["CHAR:C_MINA"]["imageRef"] = "changed"
+    assert live["CHAR:C_MINA"]["imageRef"] == "https://cdn/mina-redrawn.png" and service.frozen(None) == {}
 
 
 @pytest.mark.asyncio
-async def test_plate_candidates_follow_the_place_step_s_own_choice(monkeypatch):
-    from app.core import rc3_places
-    from app.services import rc4_fact_gate as service
+async def test_with_the_gate_on_no_place_picture_is_chosen_by_words_or_by_wall(monkeypatch, registered):
+    """Slice 2 (D6): zone views are asked for with their switch off and the place step never runs."""
+    from app.workers.handlers import rc3_frame_generation as handler
+    from tests.test_rc4_fact_gate import _keyframe
 
-    sources = {"BG:L1": {"sheetType": "background", "docId": "bg1", "imageRef": "https://cdn/flat.png"},
-               "BG:L2": {"sheetType": "background", "docId": "bg2", "imageRef": "https://cdn/park.png"},
-               "CHAR:C_MINA": {"imageRef": "https://cdn/mina.png"}}
-    plate = {"angle": "view:desk", "rc3View": True, "imageRef": "https://cdn/desk.png", "faces": "W",
-             "status": "completed"}
-    medium = {"angle": "medium", "imageRef": "https://cdn/flat-master.png"}
-    monkeypatch.setattr(rc3_places, "faced_wall", lambda spec, record: "W")
-    found = await service.plate_candidates(_Places([medium, plate]), "p", sources, {}, ["BG:L1"], integrity=True)
-    assert found == [{"assetId": "BG:L1", "imageRef": "https://cdn/desk.png", "kind": "view"},
-                     {"assetId": "BG:L1", "imageRef": "https://cdn/flat-master.png", "kind": "view"}]
-    assert await service.plate_candidates(_Places([medium, plate]), "p", sources, {}, ["BG:L1"], integrity=False) == [
-        {"assetId": "BG:L1", "imageRef": "https://cdn/desk.png", "kind": "view"}]
-    locked = await service.plate_candidates(_Places([medium, plate]), "p", sources, {}, ["BG:L1"], integrity=True,
-                                            locked={"BG:L1"})
-    assert locked == []  # a state sheet is never replaced by a plate
-    assert await service.plate_candidates(_Places([medium, plate], fail=True), "p", sources, {}, ["BG:L1"],
-                                          integrity=True) == []
-    same = {"angle": "medium", "imageRef": "https://cdn/flat.png"}
-    assert await service.plate_candidates(_Places([same]), "p", sources, {}, ["BG:L1"], integrity=True) == []
+    asked: list = []
 
+    async def views(runs, project_id, direction_doc, shot_id, sources, enabled, **kw):
+        asked.append(enabled)
+        return sources
 
-@pytest.mark.asyncio
-async def test_a_plate_the_place_step_picks_is_always_a_candidate(monkeypatch):
-    """The dry run and ``place_sources`` agree: whatever the place step sends is among the candidates."""
-    from app.core import rc3_places
-    from app.services import rc3_places as places_service
-    from app.services import rc4_fact_gate as service
+    def prepare(state):
+        monkeypatch.setattr(handler.settings, "rc3_zone_views_enabled", True)
+        monkeypatch.setattr(handler, "zone_view_sources", views)
 
-    sources = {"BG:L1": {"sheetType": "background", "docId": "bg1", "imageRef": "https://cdn/flat.png"}}
-    plate = {"angle": "view:desk", "rc3View": True, "imageRef": "https://cdn/desk.png", "faces": "W",
-             "status": "completed"}
-    monkeypatch.setattr(rc3_places, "faced_wall", lambda spec, record: "W")
-
-    async def people(*_a, **_k):
-        return {"status": "pass"}
-
-    monkeypatch.setattr(places_service, "people_check", people)
-    runs = _Places([{"angle": "medium", "imageRef": "https://cdn/flat.png"}, plate])
-    sent, choice, _records = await places_service.place_sources(runs, None, "p", sources, {}, asset_ids=["BG:L1"])
-    found = await service.plate_candidates(runs, "p", sources, {}, ["BG:L1"], integrity=False)
-    assert choice["BG:L1"]["reason"] == "faces_wall" and sent["BG:L1"]["imageRef"] == "https://cdn/desk.png"
-    assert sent["BG:L1"]["imageRef"] in {c["imageRef"] for c in found}
+    state, _a, result, _reads, paid = await _keyframe(monkeypatch, "S02_SH01", (SCENE_PACKAGE, None), prepare)
+    assert result["status"] == "completed" and asked == [False] and paid == []
 
 
 def test_effect_candidates():
@@ -441,7 +429,8 @@ async def test_a_previous_shot_that_did_not_pass_is_left_out_with_a_note(monkeyp
     assert "https://cdn/prior.png" not in state.downloads and state.runs.frame.get("previousShot") is None
     notes = [f for f in state.runs.frame["factGate"]["findings"] if f["code"] == g.ANCHOR_LEFT_OUT]
     assert notes and notes[0]["level"] == g.NOTE
-    prior["factGate"] = {"status": g.PASS, "imageKey": "prior-key", "versions": {"base": "older facts"}}
+    prior["factGate"] = {"status": g.PASS, "imageKey": "prior-key", "versions": {"base": "older facts"},
+                         "snapshot": {}}
     state, _asked, result, _reads, _paid = await _keyframe(monkeypatch, "S02_SH02", (SCENE_PACKAGE, None), prepare)
     assert "https://cdn/prior.png" not in state.downloads  # passed, but its facts changed since: left out
 
@@ -526,7 +515,9 @@ def _clip(monkeypatch, shot_id: str, package, *, passed: bool, stale: bool = Fal
         now = service.shot(doc, shot_id, built=built, refused=refused, sources=doc["assetSources"],
                            frame=state.runs.storyboard["storyboard"]["frames"][0], keyframe_fixes=True)
         versions = {**now["versions"], "base": "older" if stale else now["versions"]["base"]}
-        frame["factGate"] = {"status": g.PASS, "imageKey": frame.get("imageKey"), "versions": versions}
+        frame["factGate"] = {"status": g.PASS, "imageKey": frame.get("imageKey"), "versions": versions,
+                             "snapshot": {a: {"imageRef": doc["assetSources"][a]["imageRef"]}
+                                          for a in ("CHAR:C_MINA", "BG:L1")}}
     state.crops = []
     real = handler.rc3_identity_assets.identity_references
 
@@ -650,7 +641,8 @@ def _plan(monkeypatch, package, *, passed: bool, shot: str | None = None):
             board = next(f for f in state.runs.storyboard["storyboard"]["frames"] if f["shot_id"] == frame["shotId"])
             now = service.shot(doc, frame["shotId"], built=built, refused=refused, sources=doc["assetSources"],
                                frame=board, keyframe_fixes=True)
-            frame["factGate"] = {"status": g.PASS, "imageKey": frame.get("imageKey"), "versions": now["versions"]}
+            frame["factGate"] = {"status": g.PASS, "imageKey": frame.get("imageKey"), "versions": now["versions"],
+                                 "snapshot": {}}
     return state
 
 
