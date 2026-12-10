@@ -24,8 +24,11 @@ SOURCES = {
 }
 
 
+APPROVERS = frozenset({"owner-1"})
+
+
 def _direction(**extra) -> dict:
-    doc = {"directionDigest": "dd", "approval": dict(OWNER),
+    doc = {"directionDigest": "dd", "approval": dict(OWNER), "assetSources": copy.deepcopy(SOURCES),
            "assets": [{"asset_id": a} for a in ("CHAR:C_MINA", "CHAR:C_JUN", "BG:L1", "ITEM:I_MINA_PHONE")],
            "direction": {"shots": [{"shot_id": "S1", "scene_id": "SC1",
                                     "asset_ids": ["CHAR:C_MINA", "CHAR:C_JUN", "BG:L1"]}]}}
@@ -53,7 +56,8 @@ def _facts(**extra) -> dict:
 
 
 def _check(**kw) -> dict:
-    args = {"spec": _spec(), "facts": _facts(), "package": _package(), "sources": copy.deepcopy(SOURCES)}
+    args = {"spec": _spec(), "facts": _facts(), "package": _package(), "sources": copy.deepcopy(SOURCES),
+            "approvers": APPROVERS}
     args.update(kw)
     return g.check_shot(kw.pop("direction", None) or _direction(), "S1", **{k: v for k, v in args.items()
                                                                           if k != "direction"})
@@ -76,10 +80,18 @@ def _codes(result: dict) -> list[tuple[str, str]]:
     ({**OWNER, "directionDigest": None}, None, False),
     (None, "dd", False),
     ("approved", "dd", False),
+    ({**OWNER, "approvedBy": {"id": "admin-7", "name": "An admin"}}, "dd", False),  # review H1: not on the allowlist
 ])
 def test_owner_approval_comes_only_from_a_person_through_the_server_on_the_current_direction(approval, digest,
                                                                                            expected):
-    assert g.owner_approved({"approval": approval, "directionDigest": digest}) is expected
+    assert g.owner_approved({"approval": approval, "directionDigest": digest}, APPROVERS) is expected
+
+
+def test_an_empty_allowlist_approves_nothing():
+    assert g.owner_approved({"approval": OWNER, "directionDigest": "dd"}) is False
+    assert g.owner_approved({"approval": OWNER, "directionDigest": "dd"}, frozenset()) is False
+    result = _check(approvers=frozenset({"admin-7"}))
+    assert (g.SOURCE_UNAVAILABLE, g.DIRECTION_NOT_APPROVED) in _codes(result) and result["status"] == g.HELD
 
 
 def test_an_unapproved_direction_holds_with_a_step4_task():
@@ -137,9 +149,38 @@ def test_a_place_without_an_approved_layout_is_a_note_never_a_hold():
     assert result["status"] == g.PASS and result["findings"][0]["level"] == g.NOTE
 
 
-def test_the_frame_asset_list_decides_the_place_before_the_direction_shot():
+def test_every_place_of_the_frame_and_the_direction_shot_is_checked():
     result = _check(frame={"shot_id": "S1", "asset_ids": ["BG:L2"]})
     assert (g.PLACE_NOT_APPROVED, "BG:L2") in _codes(result)
+    assert not [c for c in _codes(result) if c[1] == "BG:L1"]  # BG:L1 (the Direction's) is checked too, and approved
+    result = _check(frame={"shot_id": "S1", "asset_ids": ["CHAR:C_MINA"]})  # review M5b: no BG in 05's frame
+    assert result["status"] == g.PASS and result["versions"]["pictures"]["BG:L1"] == "https://cdn/flat.png"
+
+
+def test_a_shot_bound_to_no_place_is_held():
+    doc = _direction()
+    doc["direction"]["shots"][0]["asset_ids"] = ["CHAR:C_MINA"]
+    result = _check(direction=doc, frame={"shot_id": "S1", "asset_ids": ["CHAR:C_MINA"]})
+    assert (g.PLACE_NOT_APPROVED, g.NO_PLACE) in _codes(result) and result["status"] == g.HELD
+
+
+@pytest.mark.parametrize("asset_id, where", [("BG:L1", "facts"), ("CHAR:C_MINA", "cast"),
+                                             ("ITEM:I_MINA_PHONE", "prop")])
+def test_a_picture_redrawn_after_the_owner_approved_the_direction_is_not_approved(asset_id, where):
+    sources = copy.deepcopy(SOURCES)
+    sources[asset_id]["imageRef"] = "https://cdn/redrawn.png"  # the live sheet now; the Direction keeps the old one
+    prop = {"entityId": "I_MINA_PHONE", "description": "a phone"}
+    result = _check(sources=sources, spec=_spec(props=[prop]))
+    assert _codes(result) == [(g.PICTURE_NOT_APPROVED, asset_id)] and result["status"] == g.HELD
+    assert result["findings"][0]["step"] == "step3"
+
+
+def test_a_zone_seen_through_an_open_door_is_held():
+    far = [{"door": "the front door", "zone": "The shared hallway."}]  # by its description, any case or punctuation
+    result = _check(facts=_facts(farSide=far))
+    assert (g.PLACE_NOT_APPROVED, "zone_hall") in _codes(result)
+    result = _check(facts=_facts(farSide=[{"door": "d", "zone": "a garden"}]))
+    assert result["status"] == g.PASS
 
 
 @pytest.mark.parametrize("shown, held", [(["zone_room"], False), (["zone_room", "zone_hall"], True),
@@ -195,6 +236,27 @@ def test_an_object_links_by_its_id():
     assert g.link_prop({"entityId": "I_MINA_PHONE", "description": "?"}, SOURCES) == "ITEM:I_MINA_PHONE"
 
 
+@pytest.mark.parametrize("prop, linked", [
+    ({"entityId": "p", "description": "Jun's phone on the desk"}, None),  # review M6: someone else's phone
+    ({"entityId": "p", "heldBy": "C_JUN", "description": "a phone"}, None),
+    ({"entityId": "p", "heldBy": "C_MINA", "description": "a phone"}, "ITEM:I_MINA_PHONE"),
+    ({"entityId": "p", "description": "a phone on the desk"}, "ITEM:I_MINA_PHONE"),
+])
+def test_an_owned_item_links_only_where_its_owner_agrees(prop, linked):
+    assert g.link_prop(prop, SOURCES, ["C_MINA", "C_JUN"]) == linked
+
+
+def test_loose_set_dressing_in_a_close_shot_is_a_note_and_a_held_thing_is_not():
+    spec = _spec(props=[{"entityId": "prop_kettle", "description": "a red kettle"}])
+    spec["framing"] = {"size": "CU"}
+    result = _check(spec=spec)
+    assert _codes(result) == [(g.PROP_DRESSING, "prop_kettle")] and result["status"] == g.PASS
+    spec["props"][0]["heldBy"] = "C_MINA"
+    assert _codes(_check(spec=spec)) == [(g.PROP_UNLINKED, "prop_kettle")]
+    spec["props"][0]["heldBy"], spec["framing"]["size"] = None, "WS"
+    assert _codes(_check(spec=spec)) == [(g.PROP_UNLINKED, "prop_kettle")]
+
+
 def test_two_matching_items_are_no_link():
     sources = {**SOURCES, "ITEM:I_JUN_PHONE": {"imageRef": "https://cdn/p2.png"}}
     prop = {"entityId": "prop_phone", "description": "a phone on the table"}
@@ -229,6 +291,14 @@ PEOPLE = [{"entity": "C_MINA", "names": ["Mina", "김미나", "미나"], "gender
     ("정장을 입은 남자가 서 있다.", {("C_JUN", "suit")}),
     ("미나의 회색 후드티가 젖었다.", {("C_MINA", "hoodie")}),
     ("Narin wears a dress.", set()),  # no visible person by that name
+    # review M4: a third person, an object pronoun, an owned (not worn) thing
+    ("Mina looks at the woman in a red dress.", set()),
+    ("미나는 치마를 입은 여자를 본다.", set()),
+    ("Jun hands her a coat.", set()),
+    ("Mina's eyes on the suit.", set()),
+    ("준이 미나의 코트를 집어 든다.", set()),
+    ("Mina straightens her red skirt.", {("C_MINA", "skirt")}),
+    ("He buttons his suit jacket.", {("C_JUN", "suit"), ("C_JUN", "jacket")}),
 ])
 def test_said_garments(text, said):
     assert {(e, f) for e, f, _ in g.said_garments(text, PEOPLE)} == said
@@ -287,6 +357,16 @@ def test_an_outfit_a_story_event_changed_is_no_conflict(monkeypatch):
     assert _check(spec=spec, frame=frame)["status"] == g.PASS
 
 
+@pytest.mark.parametrize("approved, text", [
+    ("navy school uniform", "Mina smooths her skirt."),
+    ("navy school uniform", "Mina buttons her blazer."),
+    ("black suit, white shirt", "Mina straightens her suit jacket and tie."),
+])
+def test_the_parts_of_an_approved_outfit_are_no_conflict(monkeypatch, approved, text):
+    _looks(monkeypatch, {"C_MINA": approved})
+    assert _check(frame={"shot_id": "S1", "asset_ids": ["BG:L1"], "start_state": text})["status"] == g.PASS
+
+
 def test_a_person_without_an_approved_outfit_is_not_checked(monkeypatch):
     _looks(monkeypatch, {"C_MINA": None})
     frame = {"shot_id": "S1", "asset_ids": ["BG:L1"], "start_state": "Mina wears pajamas."}
@@ -303,7 +383,8 @@ def test_a_door_material_finding_becomes_a_hold_for_its_step(monkeypatch, code, 
     from app.core import rc3_step45_consistency as consistency
 
     finding = {"code": code, "shot_id": "S1", "explanation": "The door is metal; the record makes it wood.",
-               "fields": [{"source": "direction", "path": "p", "value": "metal door"}]}
+               "fields": [{"source": "direction", "path": "p", "value": "metal door"},
+                          {"source": "place_record", "path": "assets[3].description", "value": "a wooden door"}]}
     other = {**finding, "code": "STEP45_DIRECTION_DOOR_STATE"}
     elsewhere = {**finding, "shot_id": "S2"}
     monkeypatch.setattr(carry, "shot_facts", lambda *a, **k: [{"shot_id": "S1"}])
@@ -313,6 +394,10 @@ def test_a_door_material_finding_becomes_a_hold_for_its_step(monkeypatch, code, 
     assert [(f["code"], f["step"], f["subject"]) for f in held] == [(g.DOOR_CONFLICT, step, code)]
     result = _check(door=held)
     assert result["status"] == g.HELD and result["tasks"][0]["step"] == step
+    staging_only = {**finding, "fields": [finding["fields"][0], {"source": "staging", "path": "s", "value": "wood"}]}
+    monkeypatch.setattr(consistency, "before_storyboard", lambda *a: [staging_only])
+    noted = g.door_conflicts({}, "S1", None)
+    assert [(f["code"], f["level"]) for f in noted] == [(g.DOOR_UNCONFIRMED, g.NOTE)]  # review L8
 
 
 def test_no_staged_facts_no_door_check(monkeypatch):
@@ -346,7 +431,9 @@ def test_a_record_changed_since_05_is_stale_and_a_redrawn_picture_is_a_note():
     assert result["findings"][0]["was"] == {"version": 2, "digest": "dm"}
     sources = copy.deepcopy(SOURCES)
     sources["BG:L1"]["imageRef"] = "https://cdn/flat-2.png"
-    result = _check(sources=sources, earlier=earlier)
+    doc = _direction()
+    doc["assetSources"]["BG:L1"]["imageRef"] = "https://cdn/flat-2.png"  # the owner approved the new picture
+    result = _check(direction=doc, sources=sources, earlier=earlier)
     assert _codes(result) == [(g.PICTURE_CHANGED, "BG:L1")] and result["status"] == g.PASS
 
 
@@ -385,7 +472,7 @@ def test_the_gate_never_changes_what_it_reads(monkeypatch):
     spec, facts = _spec(cast=("C_MINA", "C_JUN")), _facts(shown=["zone_room", "zone_hall"])
     frame = {"shot_id": "S1", "asset_ids": ["BG:L1"], "start_state": "Mina wears pajamas."}
     before = copy.deepcopy((doc, package, sources, spec, facts, frame))
-    g.check_shot(doc, "S1", spec=spec, facts=facts, package=package, sources=sources, frame=frame)
+    g.check_shot(doc, "S1", spec=spec, facts=facts, package=package, sources=sources, frame=frame, approvers=APPROVERS)
     assert (doc, package, sources, spec, facts, frame) == before
 
 
@@ -394,10 +481,12 @@ def test_the_gate_never_changes_what_it_reads(monkeypatch):
 
 @pytest.fixture
 def registered(monkeypatch):
+    from app.config import get_settings
     from app.core import rc3_state_v2 as v2
 
     monkeypatch.setattr(sg, "_V2_READERS", {})  # isolated: restored after the test
     v2.register_readers()
+    monkeypatch.setattr(get_settings(), "rc3_step3_approver_uids", "owner-1")
 
 
 def _scene():
@@ -406,7 +495,14 @@ def _scene():
     doc = scene_doc()
     doc["assetSources"][ITEM] = dict(ITEM_SOURCE)
     doc["approval"] = {**OWNER, "directionDigest": doc["directionDigest"]}
+    _bind(doc)
     return doc
+
+
+def _bind(doc: dict) -> None:
+    """Every shot bound to the flat, as a real Direction's shots are (the fixture's carry no ``asset_ids``)."""
+    for shot in doc["direction"]["shots"]:
+        shot.setdefault("asset_ids", ["CHAR:C_MINA", "CHAR:C_JUN", "BG:L1"])
 
 
 SCENE_PACKAGE = {"lookup": {"C_MINA": {"approved": True, "recordKey": "chr_m"},
@@ -415,7 +511,9 @@ SCENE_PACKAGE = {"lookup": {"C_MINA": {"approved": True, "recordKey": "chr_m"},
                  "entries": {}, "pins": {"records": {"chr_m": {"version": 1, "digest": "a"},
                                                      "chr_j": {"version": 1, "digest": "b"},
                                                      "itm_p": {"version": 1, "digest": "c"}}}}
-HALLWAY_SHOWN = {"S03_SH01", "S03_SH02", "S03_SH03", "S03_SH04", "S03_SH06", "S03_SH07"}
+# Someone stands in the hallway (``shown``) in SH01-04, SH06, SH07; SH05 looks at it through the open door
+# (``farSide``, review M5a). S02's shots and S03_SH08 do not see it.
+HALLWAY_SHOWN = {"S03_SH01", "S03_SH02", "S03_SH03", "S03_SH04", "S03_SH05", "S03_SH06", "S03_SH07"}
 
 
 def test_the_scene_holds_exactly_the_shots_that_show_the_hallway(registered):
@@ -470,7 +568,7 @@ async def test_the_package_read_never_raises(monkeypatch):
 # --- the keyframe job ----------------------------------------------------------------------------------------------------------
 
 
-async def _keyframe(monkeypatch, shot_id: str, package):
+async def _keyframe(monkeypatch, shot_id: str, package, prepare=None):
     from app.services import rc4_fact_gate as service
     from app.workers.handlers import rc3_frame_generation as handler
     from tests.test_cd105_handoff_off_baseline import DEMO_ON, keyframe_env
@@ -497,6 +595,8 @@ async def _keyframe(monkeypatch, shot_id: str, package):
         return await real_people(*a, **k)
 
     monkeypatch.setattr(handler.rc3_places_service, "place_sources", place_sources)
+    if prepare is not None:
+        prepare(state)
     result = await handler.process_rc3_frame("frame-1")
     return state, asked, result, reads, paid
 
@@ -539,6 +639,7 @@ def _storyboard(monkeypatch, package, reply_frames=None):
 
     state = storyboard_job(monkeypatch, ())
     state.runs.direction["assetSources"][ITEM] = dict(ITEM_SOURCE)
+    _bind(state.runs.direction)
     state.runs.direction["approval"] = {**OWNER, "directionDigest": state.runs.direction["directionDigest"]}
     for name in ("rc3_handoff_carry_enabled", "rc4_fact_gate_enabled"):
         monkeypatch.setattr(handler.settings, name, True)
@@ -627,3 +728,30 @@ async def test_05_words_against_an_approved_outfit_join_check_errors(monkeypatch
     found = doc["factGate"]["shots"]["S02_SH01"]["findings"]
     assert [(f["code"], f["step"]) for f in found if f["level"] == g.HOLD] == [(g.OUTFIT_CONFLICT, "step5")]
     assert doc["factGate"]["shots"]["S02_SH01"]["versions"]["records"]
+
+
+@pytest.mark.asyncio
+async def test_a_record_changed_after_05_holds_the_keyframe_as_stale(monkeypatch, registered):
+    def older(state):
+        state.runs.storyboard["factGate"] = {"shots": {"S02_SH01": {"versions": {
+            "records": {"chr_m": {"version": 0, "digest": "older"}}, "pictures": {}}}}}
+
+    state, _asked, result, _reads, paid = await _keyframe(monkeypatch, "S02_SH01", (SCENE_PACKAGE, None), older)
+    assert result["status"] == "failed" and g.STALE in result["error"]
+    assert state.provider.requests == [] and paid == []
+    stale = [f for f in state.runs.frame["factGate"]["findings"] if f["code"] == g.STALE]
+    assert stale[0]["was"] == {"version": 0, "digest": "older"} and stale[0]["now"] == {"version": 1, "digest": "a"}
+
+
+def test_a_failing_storyboard_gate_holds_every_shot(registered, monkeypatch):
+    from app.services import rc4_fact_gate as service
+
+    def broken(*_a, **_k):
+        raise RuntimeError("gate")
+
+    monkeypatch.setattr(service, "_storyboard_shots", broken)
+    doc = _scene()
+    record = service.storyboard_shots(doc, built=SCENE_PACKAGE, refused=None, sources=SOURCES, frames=None,
+                                      keyframe_fixes=True)
+    assert record["status"] == g.HELD and set(record["held"]) == {s["shot_id"] for s in doc["direction"]["shots"]}
+    assert g.error_codes(record) == [g.SOURCE_UNAVAILABLE]

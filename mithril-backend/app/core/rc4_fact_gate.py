@@ -12,9 +12,11 @@ needed fact is missing, not approved, or contradicted by the generated text. A h
 - a person or an object: its Step 3 record version, as the Step 3 package marks it (``lookup[id].approved``). The Step 3
   store lets only the configured approver (the owner, ``rc3_step3_approvers``) approve; a model, a picture read, a
   script and this code only suggest;
-- a place and every pinned picture: the Direction the owner approved through the server (``approval.via == "server"``,
-  an ``approvedBy`` user, the approval's digest equal to the Direction's current one). A Direction the owner did not
-  approve, or approved before it changed, makes nothing approved.
+- a place and every picture: the Direction the owner approved through the server (``approval.via == "server"``, an
+  ``approvedBy`` on the approver allowlist, the same rule as Step 3 canon, and the approval's digest equal to the
+  Direction's current one), with the picture each asset had in that Direction (its ``assetSources``). A Direction the
+  owner did not approve, or approved before it changed, makes nothing approved; a sheet redrawn after the approval is
+  ``FACT_PICTURE_NOT_APPROVED`` until the owner approves it.
 
 Everything else is ``proposed`` (a staging zone, a staging prop, 05's prose, a picture read, a generated picture):
 usable for camera, pose and blocking, never as an approved design.
@@ -27,23 +29,31 @@ never a conflict. The identity and design of a person, a place and an object are
 
 - ``FACT_SOURCE_UNAVAILABLE``: the shot's needs cannot be read (no current stamped scene graph, the Step 3 package
   refused, or the Direction not approved by the owner). Nothing can be shown to be approved, so nothing is drawn;
-- ``FACT_PLACE_NOT_APPROVED``: a place visible in the shot is not an approved place: the shot's background is not in the
-  approved Direction, or a staging zone outside the shot's place (``beyond``) is shown, which no Step 3 place describes
-  (the corridor case of 2026-12-10). Step 3;
+- ``FACT_PLACE_NOT_APPROVED``: a place visible in the shot is not an approved place: the shot is bound to no place, its
+  background is not in the approved Direction, or a staging zone outside the shot's place (``beyond``) is seen (someone
+  in frame stands in it, or it is the far side of an open door the shot looks through), which no Step 3 place
+  describes (the corridor case of 2026-12-10). Step 3;
+- ``FACT_PICTURE_NOT_APPROVED``: the live picture of a needed asset is not the one the owner approved. Step 3;
 - ``FACT_PLACE_NO_REFERENCE``: an approved place with no pinned picture. Step 3;
 - ``FACT_CAST_NOT_APPROVED`` / ``FACT_CAST_NO_REFERENCE``: a visible person without an approved Step 3 version, or
   without a drawn sheet. Step 3;
 - ``FACT_PROP_UNLINKED`` / ``FACT_PROP_NOT_APPROVED`` / ``FACT_PROP_NO_REFERENCE``: a visible object that is no Step 3
   item, an item whose record is not approved, or one with no drawn design. Step 3;
-- ``FACT_DOOR_CONFLICT``: Direction's or 05's door material is not the approved place's (CD-109's material findings,
-  a warning there, held here). Step 4 or Step 5;
+- ``FACT_DOOR_CONFLICT``: Direction's or 05's door material is not the approved place's own description (CD-109's
+  material findings, a warning there, held here). Against STAGING's wording only it is the note
+  ``FACT_DOOR_UNCONFIRMED``. Step 4 or Step 5;
 - ``FACT_OUTFIT_CONFLICT``: Direction or 05 dresses a visible person in a garment the approved outfit does not have,
   with no story event that changed it. Step 4 or Step 5;
 - ``FACT_STALE`` (keyframe only): an approved record the 05 text was written from has a new version since. Step 5.
 
 **Notes** (``NOTE``, never a hold): ``FACT_PLACE_LAYOUT_UNAPPROVED`` (the place has no approved layout record, a Bible
 room: its unseen sides and furniture positions are not facts yet; a hold from Slice 2, when the place pack exists) and
-``FACT_PICTURE_CHANGED`` (a pinned picture was redrawn since 05; the keyframe uses the new one).
+``FACT_PICTURE_CHANGED`` (a picture differs from the one 05 was written with), and ``FACT_PROP_DRESSING_UNLINKED`` (in a
+close shot, loose set dressing STAGING listed that is no Step 3 object: it may be out of frame).
+
+**Not in Slice 1** (review M3, M7): the pictures the keyframe finally sends after later steps (a state sheet, a zone
+view, the cards) are not re-checked, and the clip (06) job is not gated; both belong to the later slices that compile
+the request from approved facts.
 
 **Versions** (``versions``): the approved Direction's digest, each needed record's version and digest, each needed
 asset's pinned picture. 05 records them per shot; the keyframe compares (``stale``).
@@ -80,35 +90,42 @@ DOOR_CONFLICT = "FACT_DOOR_CONFLICT"
 OUTFIT_CONFLICT = "FACT_OUTFIT_CONFLICT"
 STALE = "FACT_STALE"
 PICTURE_CHANGED = "FACT_PICTURE_CHANGED"
+PICTURE_NOT_APPROVED = "FACT_PICTURE_NOT_APPROVED"
+PROP_DRESSING = "FACT_PROP_DRESSING_UNLINKED"
+DOOR_UNCONFIRMED = "FACT_DOOR_UNCONFIRMED"
 
 LEVEL = {SOURCE_UNAVAILABLE: HOLD, PLACE_NOT_APPROVED: HOLD, PLACE_NO_REFERENCE: HOLD, CAST_NOT_APPROVED: HOLD,
          CAST_NO_REFERENCE: HOLD, PROP_UNLINKED: HOLD, PROP_NOT_APPROVED: HOLD, PROP_NO_REFERENCE: HOLD,
-         DOOR_CONFLICT: HOLD, OUTFIT_CONFLICT: HOLD, STALE: HOLD, PLACE_LAYOUT_UNAPPROVED: NOTE,
-         PICTURE_CHANGED: NOTE}
+         DOOR_CONFLICT: HOLD, OUTFIT_CONFLICT: HOLD, STALE: HOLD, PICTURE_NOT_APPROVED: HOLD,
+         PLACE_LAYOUT_UNAPPROVED: NOTE, PICTURE_CHANGED: NOTE, PROP_DRESSING: NOTE, DOOR_UNCONFIRMED: NOTE}
 STEPS = {"step2": "Step 2 (Script)", "step3": "Step 3 (Characters & Places)", "step4": "Step 4 (Direction)",
          "step5": "Step 5 (Storyboard)"}
 
 # Why the sources could not be read (``FACT_SOURCE_UNAVAILABLE``'s ``subject``).
 NO_GRAPH = "no_scene_graph"
 NO_PACKAGE = "no_step3_package"
+NO_PLACE = "no_place"
+GATE_FAILED = "gate_failed"
 DIRECTION_NOT_APPROVED = "direction_not_owner_approved"
 
 _DOOR_MATERIAL = {consistency.DIRECTION_DOOR_MATERIAL: "step4", consistency.STORYBOARD_DOOR_MATERIAL: "step5"}
+CLOSE = frozenset({"ECU", "CU", "MCU"})  # framing sizes whose loose set dressing is a note, never a hold
 
 
 # --- status ----------------------------------------------------------------------------------------------------------------
 
 
-def owner_approved(direction_doc: Any) -> bool:
-    """The Direction as it is now was approved by a person through the server: ``approval.via == "server"``, an
-    ``approvedBy`` with a user ID, and the approved digest equal to the Direction's current ``directionDigest``. A
-    model, a worker, a script and this module never write that record."""
+def owner_approved(direction_doc: Any, approvers: frozenset[str] | set[str] = frozenset()) -> bool:
+    """The Direction as it is now was approved by the owner through the server: ``approval.via == "server"``, an
+    ``approvedBy`` whose user ID is on the approver allowlist (``approvers``: ``rc3_step3_approvers.configured()``, the
+    same rule Step 3 canon uses; the app's admin role and a project's ``ownerId`` give no right, review H1), and the
+    approved digest equal to the Direction's current ``directionDigest``. An empty allowlist approves nothing."""
     doc = direction_doc if isinstance(direction_doc, dict) else {}
     approval = doc.get("approval")
     if not isinstance(approval, dict) or approval.get("via") != "server":
         return False
     by = approval.get("approvedBy")
-    if not isinstance(by, dict) or not isinstance(by.get("id"), str) or not by["id"].strip():
+    if not isinstance(by, dict) or not isinstance(by.get("id"), str) or by["id"] not in approvers:
         return False
     digest = approval.get("directionDigest")
     return isinstance(digest, str) and bool(digest) and digest == doc.get("directionDigest")
@@ -129,6 +146,22 @@ def _picture(sources: dict[str, Any] | None, asset_id: str) -> str | None:
     return ref if isinstance(ref, str) and ref else None
 
 
+def _reference(direction_doc: dict[str, Any], sources: dict[str, Any] | None, asset_id: str, shot_id: str,
+               no_reference: str, subject: str, what: str) -> dict[str, Any] | None:
+    """Review H2: the picture an asset is drawn from must be the one the owner approved with the Direction (its
+    ``assetSources`` snapshot). A sheet redrawn since (the live sheet, #1027 S9) is a generated result the owner has
+    not approved here, so it holds; none at all is ``no_reference``."""
+    live = _picture(sources, asset_id)
+    if not live:
+        return _finding(no_reference, "step3", subject, f"{what} in {shot_id} has no drawn reference picture.")
+    if live != _picture(direction_doc.get("assetSources"), asset_id):
+        return _finding(PICTURE_NOT_APPROVED, "step3", asset_id,
+                        f"The picture of {asset_id} ({what}) was redrawn after you approved the Direction, so the "
+                        "new picture is not approved yet. Approve it (approve the Direction again with it) or restore "
+                        "the approved one.")
+    return None
+
+
 # --- findings ----------------------------------------------------------------------------------------------------------------
 
 
@@ -145,25 +178,44 @@ def _shot(direction_doc: dict[str, Any], shot_id: str) -> dict[str, Any]:
     return next((s for s in shots if isinstance(s, dict) and s.get("shot_id") == shot_id), {})
 
 
+def _norm(text: Any) -> str:
+    return re.sub(r"[^\w]+", " ", str(text or "")).strip().lower()
+
+
+def _place_ids(direction_doc: dict[str, Any], shot_id: str, frame: dict[str, Any] | None) -> list[str]:
+    """Review M5b: every place the shot is bound to, by 05's frame and by the Direction's shot together."""
+    ids = [*((frame or {}).get("asset_ids") or []), *(_shot(direction_doc, shot_id).get("asset_ids") or [])]
+    return list(dict.fromkeys(a for a in ids if str(a).startswith("BG:")))
+
+
 def _places(direction_doc: dict[str, Any], shot_id: str, frame: dict[str, Any] | None,
             sources: dict[str, Any] | None, facts: dict[str, Any], spec: dict[str, Any]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
-    asset_ids = list((frame or {}).get("asset_ids") or _shot(direction_doc, shot_id).get("asset_ids") or [])
     approved = _approved_assets(direction_doc)
-    for asset_id in [a for a in asset_ids if str(a).startswith("BG:")]:
+    places = _place_ids(direction_doc, shot_id, frame)
+    if not places:
+        out.append(_finding(PLACE_NOT_APPROVED, "step3", NO_PLACE,
+                            f"{shot_id} is bound to no place, so where it happens is not an approved fact. Bind it to "
+                            "an approved place (Step 4) or add the place at Step 3."))
+    for asset_id in places:
         if asset_id not in approved:
             out.append(_finding(PLACE_NOT_APPROVED, "step3", asset_id,
                                 f"{shot_id} is set in {asset_id}, which is not a place of the approved Direction."))
-        elif not _picture(sources, asset_id):
-            out.append(_finding(PLACE_NO_REFERENCE, "step3", asset_id,
-                                f"The place {asset_id} of {shot_id} has no approved reference picture."))
+            continue
+        picture = _reference(direction_doc, sources, asset_id, shot_id, PLACE_NO_REFERENCE, asset_id,
+                             f"the place {asset_id}")
+        if picture:
+            out.append(picture)
         elif facts.get("roomless"):
             out.append(_finding(PLACE_LAYOUT_UNAPPROVED, "step3", asset_id,
                                 f"The place {asset_id} has an approved picture but no approved layout (walls, "
                                 "doors, furniture positions); what the picture does not show is not a fact yet."))
     zones = spec.get("zones") if isinstance(spec.get("zones"), dict) else {}
-    shown = set(facts.get("shown") or [])
-    for zone in [z for z in facts.get("beyond") or [] if z in shown]:
+    # Review M5a: a zone is seen when someone in frame stands in it (``shown``) or when it is the far side of an open
+    # door the shot looks through (``farSide``, named by its description).
+    far = {_norm(f.get("zone")) for f in facts.get("farSide") or [] if isinstance(f, dict)}
+    seen = set(facts.get("shown") or []) | {z for z, words in zones.items() if _norm(words) in far}
+    for zone in [z for z in facts.get("beyond") or [] if z in seen]:
         where = str(zones.get(zone) or zone)
         out.append(_finding(
             PLACE_NOT_APPROVED, "step3", zone,
@@ -173,8 +225,8 @@ def _places(direction_doc: dict[str, Any], shot_id: str, frame: dict[str, Any] |
     return out
 
 
-def _cast(shot_id: str, spec: dict[str, Any], facts: dict[str, Any], package: dict[str, Any] | None,
-          sources: dict[str, Any] | None) -> tuple[list[dict[str, Any]], list[str]]:
+def _cast(direction_doc: dict[str, Any], shot_id: str, spec: dict[str, Any], facts: dict[str, Any],
+          package: dict[str, Any] | None, sources: dict[str, Any] | None) -> tuple[list[dict[str, Any]], list[str]]:
     people: dict[str, str] = {}
     for c in spec.get("visibleCast") or []:
         if isinstance(c, dict) and c.get("entityId"):
@@ -189,9 +241,10 @@ def _cast(shot_id: str, spec: dict[str, Any], facts: dict[str, Any], package: di
             why = "has no Step 3 record" if not entry else "has no approved Step 3 version"
             out.append(_finding(CAST_NOT_APPROVED, "step3", entity,
                                 f"{name} is visible in {shot_id} but {why}; approve their look first."))
-        elif not _picture(sources, f"CHAR:{entity}"):
-            out.append(_finding(CAST_NO_REFERENCE, "step3", entity,
-                                f"{name} is visible in {shot_id} but has no drawn sheet to keep their look."))
+        else:
+            picture = _reference(direction_doc, sources, f"CHAR:{entity}", shot_id, CAST_NO_REFERENCE, entity, name)
+            if picture:
+                out.append(picture)
     return out, sorted(people)
 
 
@@ -202,26 +255,38 @@ def link_prop(prop: dict[str, Any], sources: dict[str, Any] | None,
     ``item_links`` (held props only), a prop lying in view links too, so no owner's hands are asked for; an ID's leading
     owner family is still left out of its key words. Two items matching: no link (never a guess)."""
     families = {tuple(carry_core._family(c)) for c in known_characters or []} - {()}
-    items: dict[str, list[str]] = {}
+    items: dict[str, tuple[tuple[str, ...], list[str]]] = {}
     for asset_id, source in (sources or {}).items():
         if str(asset_id).startswith("ITEM:") and (source or {}).get("imageRef"):
             words = carry_core._id_words(asset_id.split(":", 1)[1])
             owner = max((f for f in families if len(f) < len(words) and tuple(words[:len(f)]) == f), key=len,
                         default=())
-            items[asset_id] = words[len(owner):]
+            items[asset_id] = (owner, words[len(owner):])
     prop_id = prop.get("entityId")
     if f"ITEM:{prop_id}" in items:
         return f"ITEM:{prop_id}"
-    keys = {k for key in items.values() for k in key}
-    found = [a for a, key in items.items()
-             if key and all(carry_core._carries(prop.get("description"), k, keys - {k}) for k in key)]
+    keys = {k for _owner, key in items.values() for k in key}
+    holder = tuple(carry_core._family(prop["heldBy"])) if prop.get("heldBy") else ()
+    tokens = set(re.findall(r"[a-z0-9]+", str(prop.get("description") or "").lower()))
+    named = {f for f in families if set(f) <= tokens}  # whose thing the description says it is ("Jun's phone")
+
+    def owners_agree(owner: tuple[str, ...]) -> bool:
+        """Review M6: an owned item links only to a prop its owner holds, or that names no other owner."""
+        if not owner:
+            return True
+        return (not holder or holder == owner) and not (named - {owner})
+
+    found = [a for a, (owner, key) in items.items()
+             if key and owners_agree(owner)
+             and all(carry_core._carries(prop.get("description"), k, keys - {k}) for k in key)]
     return found[0] if len(found) == 1 else None
 
 
-def _props(shot_id: str, spec: dict[str, Any], package: dict[str, Any] | None,
+def _props(direction_doc: dict[str, Any], shot_id: str, spec: dict[str, Any], package: dict[str, Any] | None,
            sources: dict[str, Any] | None) -> tuple[list[dict[str, Any]], list[str]]:
     out: list[dict[str, Any]] = []
     linked: list[str] = []
+    close = str((spec.get("framing") or {}).get("size") or "").upper() in CLOSE
     for prop in spec.get("props") or []:
         if not isinstance(prop, dict) or not prop.get("entityId"):
             continue
@@ -229,8 +294,11 @@ def _props(shot_id: str, spec: dict[str, Any], package: dict[str, Any] | None,
         asset_id = link_prop(prop, sources, spec.get("knownCharacters"))
         if not asset_id:
             items = {a for a in (sources or {}) if str(a).startswith("ITEM:")}
+            # Review M6: STAGING lists the loose things of every zone someone stands in, whatever the framing; in a
+            # close shot, unheld set dressing may well be out of frame, so it is a note there, never a hold.
+            code = PROP_DRESSING if close and not prop.get("heldBy") else PROP_UNLINKED
             out.append(_finding(
-                PROP_UNLINKED, "step3", prop["entityId"],
+                code, "step3", prop["entityId"],
                 f"'{what}' is in {shot_id} but is no Step 3 object" + (f" (items: {', '.join(sorted(items))})"
                                                                          if items else "")
                 + ". Add its design at Step 3 and approve it; if it is one of those items, Step 4's staging must "
@@ -242,21 +310,26 @@ def _props(shot_id: str, spec: dict[str, Any], package: dict[str, Any] | None,
         if not entry or entry.get("approved") is not True:
             out.append(_finding(PROP_NOT_APPROVED, "step3", asset_id,
                                 f"'{what}' in {shot_id} is {asset_id}, whose Step 3 record is not approved."))
-        elif not _picture(sources, asset_id):  # pragma: no cover - link_prop links only drawn items
-            out.append(_finding(PROP_NO_REFERENCE, "step3", asset_id, f"{asset_id} has no drawn design."))
+        else:
+            picture = _reference(direction_doc, sources, asset_id, shot_id, PROP_NO_REFERENCE, asset_id, f"'{what}'")
+            if picture:
+                out.append(picture)
     return out, linked
 
 
 def door_conflicts(direction_doc: dict[str, Any], shot_id: str, frame: dict[str, Any] | None,
                    keyframe_fixes: bool = True) -> list[dict[str, Any]]:
-    """CD-109's door-material findings for the shot (Direction's text, and 05's when ``frame`` is given), as holds."""
+    """CD-109's door-material findings for the shot (Direction's text, and 05's when ``frame`` is given): a hold when
+    the material compared against comes from the approved place's own description (``place_record``), a note when it
+    is only STAGING's wording of the door (review L8: STAGING is generated, never an approved fact)."""
     facts = carry_core.shot_facts(direction_doc, [shot_id], keyframe_fixes=keyframe_fixes)
     if not facts:
         return []
     found = consistency.before_storyboard(direction_doc, facts)
     if frame:
         found += consistency.after_storyboard({"frames": [frame]}, direction_doc, facts)
-    return [_finding(DOOR_CONFLICT, _DOOR_MATERIAL[f["code"]], f["code"], f["explanation"],
+    return [_finding(DOOR_CONFLICT if any(x.get("source") == "place_record" for x in f.get("fields") or [])
+                     else DOOR_UNCONFIRMED, _DOOR_MATERIAL[f["code"]], f["code"], f["explanation"],
                      fields=f.get("fields") or [])
             for f in found if f.get("code") in _DOOR_MATERIAL and f.get("shot_id") == shot_id]
 
@@ -282,6 +355,7 @@ _GARMENTS: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
     "skirt": (r"skirts?", ("치마", "스커트"), ()),
     "uniform": (r"uniforms?", ("교복", "제복", "유니폼"), ()),
     "hanbok": (r"hanboks?", ("한복",), ()),
+    "tie": (r"neckties?|(?<![-\w])ties?\b(?![\s-]*(?:up|back|down|together|rack))", ("넥타이",), ()),
     "robe": (r"(?:bath)?robes?", ("가운", "로브"), ()),
     "apron": (r"aprons?", ("앞치마",), ()),
 }
@@ -300,15 +374,26 @@ _EN_GENDER = {"man": "male", "boy": "male", "gentleman": "male", "guy": "male", 
               "him": "male", "woman": "female", "girl": "female", "lady": "female", "she": "female", "her": "female"}
 _KO_GENDER = {"남자": "male", "남성": "male", "사내": "male", "소년": "male", "청년": "male", "여자": "female",
               "여성": "female", "소녀": "female", "그녀": "female", "아가씨": "female"}
+_PRONOUNS = frozenset({"he", "his", "him", "she", "her", "그녀"})  # the named person themself; a noun is someone else
 _KO_ADJECTIVE = re.compile(r"^[가-힣]+(?:한|운|은|던|된|란|른|색|빛)$")
 _KO_WEAR = re.compile(r"(?:입은|입고|입었|걸친|걸치고|차림)")
 _CLAUSES = re.compile(r"[.;!?\n。]+")
 
 
+# Review M4: an outfit made of parts holds its parts ("his suit jacket", "her uniform's skirt").
+_PARTS = {"suit": {"jacket", "trousers", "shirt", "tie"}, "uniform": {"jacket", "shirt", "skirt", "trousers", "tie"},
+          "hanbok": {"skirt", "jacket"}, "pajamas": {"shirt", "trousers"}}
+_PERSON_WORDS = re.compile(r"\b(?:someone|somebody|person|people|stranger|figure|crowd|man|men|woman|women|girl|boy|"
+                           r"lady|guy|gentleman|child|kid)\b", re.I)
+_EN_POSSESSIVE = re.compile(r"^(?:'s|’s)?\s+(?:(?!(?:a|an|the|on|in|at|of|to|with|into|onto|from|for|by|and|or)\b)"
+                            r"[\w'-]+\s+){0,2}$", re.I)
+
+
 def _families(text: str) -> set[str]:
-    """The garment families an English approved outfit names, with the ones each of them stands for."""
+    """The garment families an English approved outfit names, with the ones each of them stands for and its parts."""
     have = {m.lastgroup for m in _EN_GARMENT.finditer(text or "")}
-    return have | {k for k, (_, _, also) in _GARMENTS.items() if set(also) & have}
+    have |= {k for k, (_, _, also) in _GARMENTS.items() if set(also) & have}
+    return have | {part for k in have for part in _PARTS.get(k, ())}
 
 
 def _people_refs(clause: str, people: list[dict[str, Any]]) -> list[tuple[int, int, str]]:
@@ -326,9 +411,13 @@ def _people_refs(clause: str, people: list[dict[str, Any]]) -> list[tuple[int, i
             else:
                 pattern = re.compile(re.escape(name))
             refs += [(m.start(), m.end(), p["entity"]) for m in pattern.finditer(clause)]
+    named = {r[2] for r in refs}
     for word, gender in (*_EN_GENDER.items(), *_KO_GENDER.items()):
         who = by_gender.get(gender) or []
-        if len(who) != 1:
+        # Review M4: a gender noun stands for the one visible person of that gender only when the clause does not
+        # already name that person ("Narin looks at the woman in a red dress": the woman is someone else); a pronoun
+        # does ("Narin straightens her skirt").
+        if len(who) != 1 or (who[0] in named and word not in _PRONOUNS):
             continue
         pattern = re.compile(rf"\b{word}\b", re.IGNORECASE) if word.isascii() else re.compile(re.escape(word))
         refs += [(m.start(), m.end(), who[0]) for m in pattern.finditer(clause)]
@@ -344,7 +433,9 @@ def _ko_possessed(clause: str, end: int) -> list[str]:
     for n, word in enumerate(words[:3]):
         found = _KO_GARMENT_RE.search(word)
         if found and found.start() == 0:
-            out.append(_KO_GARMENT[found.group(0)])
+            # Review M4: "나린의 코트를 집어 든다" (the coat is the object of an action): owned, not worn.
+            if not re.search(r"(?:을|를)$", word):
+                out.append(_KO_GARMENT[found.group(0)])
             break
         if n == 2 or not _KO_ADJECTIVE.match(word):
             break
@@ -369,7 +460,9 @@ def said_garments(text: str, people: list[dict[str, Any]]) -> list[tuple[str, st
                 continue
             start, end, entity = before[-1]
             between = clause[end:m.start()]
-            possessive = re.match(r"^(?:'s|’s)?\s+(?:[\w'-]+\s+){0,3}$", between) and (
+            if _PERSON_WORDS.search(between):
+                continue  # another person stands between ("Narin looks at the woman in a red dress")
+            possessive = _EN_POSSESSIVE.match(between) and (
                 between.startswith(("'s", "’s")) or clause[start:end].lower() in ("his", "her"))
             if possessive or _EN_WEAR.search(between) or _EN_IN.search(between):
                 out.append((entity, m.lastgroup or "", m.group(0)))
@@ -380,7 +473,8 @@ def said_garments(text: str, people: list[dict[str, Any]]) -> list[tuple[str, st
             wear = _KO_WEAR.search(tail[:12])
             if not wear:
                 continue
-            after = [r for r in refs if r[0] >= g.end() + wear.end() and r[0] - (g.end() + wear.end()) <= 6]
+            after = [r for r in refs if r[0] >= g.end() + wear.end() and r[0] - (g.end() + wear.end()) <= 6
+                     and r[0] > g.start()]
             if after:
                 out.append((after[0][2], _KO_GARMENT[g.group(0)], clause[g.start():after[0][1]]))
     seen: set[tuple[str, str]] = set()
@@ -453,7 +547,8 @@ def outfit_conflicts(direction_doc: dict[str, Any], shot_id: str, frame: dict[st
 
 
 def versions(direction_doc: dict[str, Any], package: dict[str, Any] | None, sources: dict[str, Any] | None,
-             cast: list[str], props: list[str], places: list[str]) -> dict[str, Any]:
+             cast: list[str], props: list[str], places: list[str],
+             approvers: frozenset[str] | set[str] = frozenset()) -> dict[str, Any]:
     """The approved versions a shot's facts come from, and their fingerprint."""
     records: dict[str, Any] = {}
     for script_id in [*cast, *(p.split(":", 1)[1] for p in props)]:
@@ -463,22 +558,23 @@ def versions(direction_doc: dict[str, Any], package: dict[str, Any] | None, sour
                 key, {}).get("digest")}
     pictures = {a: _picture(sources, a) for a in sorted({*(f"CHAR:{c}" for c in cast), *props, *places})}
     body = {"direction": (direction_doc.get("approval") or {}).get("directionDigest")
-            if owner_approved(direction_doc) else None,
+            if owner_approved(direction_doc, approvers) else None,
             "records": dict(sorted(records.items())), "pictures": pictures}
     return {**body, "fingerprint": hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()}
 
 
 def check_shot(direction_doc: dict[str, Any] | None, shot_id: str, *, spec: dict[str, Any] | None,
                facts: dict[str, Any] | None, package: dict[str, Any] | None, package_refused: Any = None,
-               sources: dict[str, Any] | None, frame: dict[str, Any] | None = None,
-               door: list[dict[str, Any]] | None = None, earlier: dict[str, Any] | None = None) -> dict[str, Any]:
+               sources: dict[str, Any] | None, approvers: frozenset[str] | set[str] = frozenset(),
+               frame: dict[str, Any] | None = None, door: list[dict[str, Any]] | None = None,
+               earlier: dict[str, Any] | None = None) -> dict[str, Any]:
     """The gate's record for one shot: ``{schema, shotId, status, findings, tasks, versions}``; ``status`` is
     ``hold`` when any finding holds. ``spec`` and ``facts`` are the shot spec and the hand-off facts the caller read
     (None: unreadable); ``door`` the door-material holds (``door_conflicts``); ``earlier`` the record 05 wrote for this
     shot (the keyframe's stale check)."""
     doc = direction_doc if isinstance(direction_doc, dict) else {}
     findings: list[dict[str, Any]] = []
-    if not owner_approved(doc):
+    if not owner_approved(doc, approvers):
         findings.append(_finding(SOURCE_UNAVAILABLE, "step4", DIRECTION_NOT_APPROVED,
                                  "The Direction as it is now is not approved by the owner, so none of its places or "
                                  "pictures is an approved fact."))
@@ -490,18 +586,17 @@ def check_shot(direction_doc: dict[str, Any] | None, shot_id: str, *, spec: dict
                                  f"The approved Step 3 records could not be read ({package_refused or 'none'})."))
     cast: list[str] = []
     props: list[str] = []
-    places = [a for a in (frame or {}).get("asset_ids") or _shot(doc, shot_id).get("asset_ids") or []
-              if str(a).startswith("BG:")]
+    places = _place_ids(doc, shot_id, frame)
     if spec and facts is not None:
         findings += _places(doc, shot_id, frame, sources, facts, spec)
         if package:
-            found, cast = _cast(shot_id, spec, facts, package, sources)
+            found, cast = _cast(doc, shot_id, spec, facts, package, sources)
             findings += found
-            found, props = _props(shot_id, spec, package, sources)
+            found, props = _props(doc, shot_id, spec, package, sources)
             findings += found
             findings += outfit_conflicts(doc, shot_id, frame, spec, package)
     findings += door or []
-    now = versions(doc, package, sources, cast, props, places)
+    now = versions(doc, package, sources, cast, props, places, approvers)
     findings += stale(earlier, now, shot_id)
     status = HELD if any(f["level"] == HOLD for f in findings) else PASS
     return {"schema": SCHEMA, "shotId": shot_id, "status": status, "findings": findings,
