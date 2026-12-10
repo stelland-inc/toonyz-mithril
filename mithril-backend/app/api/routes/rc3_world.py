@@ -499,7 +499,9 @@ async def state_sheets(request: StateSheetRequest, user: AuthenticatedUser) -> d
         new_status = "approved" if request.action == "approve" else "rejected"
         # Fact authority (rc4_fact_gate_enabled): the decider's authenticated user ID, recorded by the server (never the
         # client's ``editor_name``), is what the gate checks against the approver allowlist. Off: unchanged.
-        decided_id = {"decidedById": user.uid} if get_settings().rc4_fact_gate_enabled else {}
+        # Spot-check L-a: and the picture approved, so a redraw re-approved later with the switch off never inherits it.
+        decided_id = ({"decidedById": user.uid, "decidedImageRef": sheet.get("imageRef")}
+                      if get_settings().rc4_fact_gate_enabled else {})
         await runs.set_state_sheet(request.project_id, sheet["sheetId"], {"status": new_status,
                                                                          "decidedBy": _editor(request, user),
                                                                          **decided_id})

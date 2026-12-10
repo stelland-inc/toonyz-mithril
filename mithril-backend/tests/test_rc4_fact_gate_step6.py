@@ -43,7 +43,8 @@ def registered(monkeypatch):
 
 
 STATE = {"assetId": "CHAR:C_JUN", "stateKey": "hurt", "status": "approved", "imageRef": "https://cdn/jun-hurt.png",
-         "baseImageRef": "https://cdn/jun.png", "decidedBy": "Owner", "decidedById": "owner-1"}
+         "baseImageRef": "https://cdn/jun.png", "decidedBy": "Owner", "decidedById": "owner-1",
+         "decidedImageRef": "https://cdn/jun-hurt.png"}
 
 
 def test_approved_pictures():
@@ -76,6 +77,8 @@ def test_approved_pictures():
     ({"imageRef": "https://cdn/jun-hurt-2.png"}, "it is not the approved state sheet's picture"),
     ({"baseImageRef": "https://cdn/jun-old.png"}, "it was not drawn from the approved picture"),
     ({"decidedById": "member-2"}, "its approval is not recorded for a person on the approver list"),
+    ({"decidedImageRef": "https://cdn/jun-hurt-0.png"}, "its approval was given to another picture"),  # spot-check L-a
+    ({"decidedImageRef": None}, "its approval was given to another picture"),
     ({"decidedById": None, "decidedBy": "owner-1"}, "its approval is not recorded for a person"),  # a typed name
 ])
 def test_a_state_sheet_counts_only_through_its_own_owner_approved_record(change, why):
@@ -366,6 +369,7 @@ async def test_an_owner_approved_state_sheet_is_sent(monkeypatch, registered):
 
         async def list_state_sheets(project_id):
             return [{"assetId": "CHAR:C_MINA", "stateKey": "soaked", "status": "approved", "decidedById": decided["by"],
+                     "decidedImageRef": "https://cdn/mina-soaked.png",
                      "imageRef": "https://cdn/mina-soaked.png", "baseImageRef": "https://cdn/mina.png"}]
 
         state.runs.list_state_sheets = list_state_sheets
@@ -774,7 +778,7 @@ async def test_the_state_sheet_route_records_the_decider_s_user_id_only_with_the
 
     class Runs:
         async def get_state_sheet(self, project_id, sheet_id):
-            return {"sheetId": sheet_id}
+            return {"sheetId": sheet_id, "imageRef": "https://cdn/s1.png"}
 
         async def set_state_sheet(self, project_id, sheet_id, fields):
             written.append(fields)
@@ -789,5 +793,6 @@ async def test_the_state_sheet_route_records_the_decider_s_user_id_only_with_the
     request = SimpleNamespace(project_id="p", action="approve", sheet_id="s1", editor_name="owner-1")
     user = SimpleNamespace(uid="member-2", name="A member", email=None)
     await rc3_world.state_sheets(request, user)
-    expected = {"status": "approved", "decidedBy": "owner-1", **({"decidedById": "member-2"} if gate_on else {})}
+    expected = {"status": "approved", "decidedBy": "owner-1",
+                **({"decidedById": "member-2", "decidedImageRef": "https://cdn/s1.png"} if gate_on else {})}
     assert written == [expected]  # the typed name is kept as before; the gate reads only the server's user ID

@@ -666,6 +666,8 @@ def _state_refusal(candidate: dict[str, Any], sheets: list[dict[str, Any]] | Non
         return "it is not the approved state sheet's picture"
     if not base or sheet.get("baseImageRef") != base:
         return "it was not drawn from the approved picture"
+    if sheet.get("decidedImageRef") != sheet.get("imageRef"):
+        return "its approval was given to another picture (approve the sheet again)"
     if sheet.get("decidedById") not in approvers:
         # Follow-up review H1: only the authenticated user ID the server records (``decidedById``) counts, never the
         # ``decidedBy`` name a client may type.
