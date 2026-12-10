@@ -415,7 +415,10 @@ def _an(word: str) -> bool | None:
     """"an" before ``word``: a vowel; for a known initialism, a first letter whose name starts with one ("an LED");
     another capitalised word: None (the article stays as it was, follow-up pass R3-4)."""
     if word[:2].isupper():
-        letters = re.match(r"[A-Z0-9]+", word).group(0)
+        match = re.match(r"[A-Z0-9]+", word)
+        if match is None:
+            return None
+        letters = match.group(0)
         if letters in _INITIALISMS:
             return letters[0] in "AEFHILMNORSX"
         return None
