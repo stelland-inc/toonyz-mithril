@@ -35,6 +35,7 @@ from app.core import (
     rc3_shot_spec,
     rc3_staging_status,
     rc3_state_refs,
+    rc3_step5_request_fixes,
     rc3_storyboard,
     rc3_visual_qa,
     story_abilities,
@@ -147,6 +148,7 @@ async def process_rc3_frame(job_id: str) -> dict:
         api_key = settings.gemini_api_key or ""
         if not api_key:
             return await fail("invalid_request", "No Gemini API key configured")
+        rc3_step5_request_fixes.prime(direction_doc)  # S2-A fix pass H-1: what each scene carries (off: nothing)
 
         await progress.mark(job, "references", write_frame)
         image_settings = storyboard_doc.get("imageSettings") or {}
@@ -190,6 +192,9 @@ async def process_rc3_frame(job_id: str) -> dict:
         # CD-109 (Step 4/5 consistency): the keyframe request fixes A-G, with the hand-off switch only; off, no new
         # argument reaches any reader and the request is byte-identical (tests/test_cd109_off_baseline.py).
         cd109 = handoff and settings.rc3_step45_consistency_enabled
+        # S2-A (rc3_step5_request_fixes_enabled, with CD-109 on): A1 here; A2 and A3 in the stamped readers, through the
+        # context ``process_rc3_frame`` sets around these steps.
+        fixes = cd109 and settings.rc3_step5_request_fixes_enabled
         carry = (rc3_handoff_carry.facts_for_shot(
             direction_doc, shot_id, first_frame=settings.rc3_keyframe_fixes_enabled,
             partners=True,  # CD-106 F-4b: a close-up's partners too (R-11)
@@ -313,11 +318,18 @@ async def process_rc3_frame(job_id: str) -> dict:
             # gets its threshold SET (place sets and room rules on, a place record with elements).
             at_threshold = threshold if (place_on and settings.rc3_room_rules_enabled and rc3_places.set_block(
                 next(iter(place_records.values()), None))) else None
-            references, cd109_trace["picture"] = _outside_picture(references, carry, at_threshold, trail)
+            references, cd109_trace["picture"] = _outside_picture(
+                references, carry, at_threshold, trail,
+                # S2-A A1: a camera inside at the door looking out: the picture is only for the door's look, or left out
+                **({"fixes": (place_records, place_choice)} if fixes else {}))
             if threshold:
                 cd109_trace["threshold"] = {"door": threshold.get("door"), "position": threshold.get("position")}
             if (carry or {}).get("set") and not carry["set"].get("doorway"):
                 outside_rule = rc3_places.OUTSIDE_SET_RULE
+            elif fixes and (carry or {}).get("set") and (cd109_trace["picture"] or {}).get("action") in (
+                    rc3_handoff_carry.DEMOTED, rc3_handoff_carry.OMITTED):
+                # S2-A A1: not SET_RULE; fix pass L-5: a zone view kept for the shot stays the set
+                outside_rule = rc3_step5_request_fixes.LOOKING_OUT_SET_RULE
         # R0.4: the references fitted to the image model's maximum (style anchors counted, decision D9). With reference
         # integrity on, optional ones are left out by priority and a draw whose mandatory ones do not fit fails here,
         # before anything is paid; off, the plan is only measured and recorded.
@@ -756,6 +768,9 @@ async def process_rc3_frame(job_id: str) -> dict:
         far_side = (carry["farSide"] if carry and carry["farSide"] and not (carry["farShownOnly"] and any(
             trail.picture(r.get("assetId")).get("source") == rc3_env_trace.ZONE_VIEW
             for r in references if r.get("role") == "background")) else None)
+        if fixes:
+            # S2-A A3: each carried description read without its momentary state (a record, never an error).
+            cd109_trace["transient"] = rc3_step5_request_fixes.dropped()
         previous = await runs.get_frame(*ids) or {}
         history = list(previous.get("history") or [])
         if previous.get("imageKey") and previous["imageKey"] != image_key:
@@ -829,7 +844,9 @@ async def process_rc3_frame(job_id: str) -> dict:
     outcome = {"auto_redrawn": False}
     state_unavailable = False
     try:
-        result = await steps()
+        # S2-A: A2 and A3 apply to every stamped read of this job (the request and its check) with the switch on.
+        with rc3_step5_request_fixes.applied(rc3_step5_request_fixes.enabled(settings)):
+            result = await steps()
     except rc3_scene_graph.StampedGraphError as exc:
         # RC4 SA-P4 P4-C-2: a stamped scene state that cannot be read (no v2 reader, an unwalked scene, a
         # tampered stamp) fails the frame with the runtime's code, never retried. Every stamped read comes
@@ -945,18 +962,26 @@ def _with_cd109(trace: dict[str, Any], record: dict[str, Any] | None,
 
 
 def _outside_picture(references: list[dict[str, Any]], carry: dict[str, Any] | None, threshold: dict[str, Any] | None,
-                     trail: Any) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+                     trail: Any, fixes: tuple[dict[str, Any], dict[str, Any]] | None = None,
+                     ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
     """CD-109 C/D: the place's interior picture (the first background, unless it is a zone view picked for the shot)
     in a shot whose camera or zone is beyond the place: left out when the frame sees only the far side, else optional
     and labelled as the room behind the door (``rc3_handoff_carry.outside_picture``); at a threshold (D), optional and
-    labelled for the door's and entryway's look. Returns the references and what was done (None: nothing)."""
+    labelled for the door's and entryway's look. S2-A A1 (``fixes``: the place records and the place set's choice, by
+    background asset ID): a camera inside at the door looking out, optional and labelled for the door's look from
+    inside, or left out when the picture does not show the door (``rc3_step5_request_fixes.looking_out_picture``).
+    Returns the references and what was done (None: nothing)."""
     action = rc3_handoff_carry.outside_picture(carry)
     reason = ("camera_outside" if ((carry or {}).get("set") or {}).get("camera") else "zone_beyond") if action else None
     if action is None and threshold:
         action, reason = rc3_handoff_carry.DEMOTED, "threshold"
+    background = next((r for r in references if r.get("role") == "background"), None)
+    if action is None and fixes is not None and background is not None:
+        asset_id = background.get("assetId")
+        action = rc3_step5_request_fixes.looking_out_picture(carry, fixes[0].get(asset_id), fixes[1].get(asset_id))
+        reason = rc3_step5_request_fixes.LOOKING_OUT
     if action is None:
         return references, None
-    background = next((r for r in references if r.get("role") == "background"), None)
     if background is None:
         return references, None
     if trail.picture(background.get("assetId")).get("source") == rc3_env_trace.ZONE_VIEW:
@@ -964,7 +989,9 @@ def _outside_picture(references: list[dict[str, Any]], carry: dict[str, Any] | N
     record = {"action": action, "assetId": background.get("assetId"), "reason": reason}
     if action == rc3_handoff_carry.OMITTED:
         return [r for r in references if r is not background], record
-    label = rc3_handoff_carry.THRESHOLD_PICTURE if reason == "threshold" else rc3_handoff_carry.BEHIND_DOOR
+    label = (rc3_handoff_carry.THRESHOLD_PICTURE if reason == "threshold" else
+             rc3_step5_request_fixes.LOOKING_OUT_PICTURE if reason == rc3_step5_request_fixes.LOOKING_OUT else
+             rc3_handoff_carry.BEHIND_DOOR)
     return [{**r, rc3_reference_budget.BEHIND_DOOR_MARK: True, "name": label} if r is background else r
             for r in references], record
 

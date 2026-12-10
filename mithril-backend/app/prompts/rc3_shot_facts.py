@@ -124,3 +124,84 @@ def storyboard(template: PromptTemplate) -> PromptTemplate:
 def video_request(template: PromptTemplate) -> PromptTemplate:
     """The 06 template with the ``shot_facts`` block (KeyError for another template)."""
     return VIDEO_FACTS_PROMPTS[template.id]
+
+
+# CD-110 (with rc3_step45_consistency_enabled): STAGING's camera size and angle per shot (``shot_facts[].framing``, from
+# ``rc3_step45_consistency.framing``), so 05's prose names the same framing the keyframe's FRAMING block will. Appended
+# after the facts block; a variant of each storyboard facts template, with its own ID, version and hash.
+FRAMING_VERSION = "framing-v1"
+
+RC3_STORYBOARD_FRAMING_RULES = "\n".join((
+    "## 샷의 프레이밍 (shot_facts의 framing)",
+    "- shot_facts의 framing은 STAGING이 정한 그 샷의 카메라다: size는 샷 크기, angle은 카메라 각도다. 키프레임의 FRAMING도 "
+    "이것을 따른다.",
+    "- start_state와 visual_instruction에서 샷 크기나 카메라 각도를 쓸 때는 framing과 같은 것만 쓴다. framing과 다른 샷 "
+    "크기(예: size가 MS인데 full shot이나 close-up)나 다른 각도(예: angle이 eye level인데 high angle이나 low angle)를 쓰지 "
+    "않는다. STAGING의 카메라는 기울지 않으므로 Dutch angle(기울어진 화면)도 쓰지 않는다.",
+    "- 샷 크기나 각도를 꼭 쓸 필요는 없다. 확실하지 않으면 쓰지 않는다. framing이 없는 샷은 지금처럼 쓴다.",
+))
+
+
+def _framing_variant(base: PromptTemplate) -> PromptTemplate:
+    """``base`` (a storyboard facts template) with the framing block appended last; its own ID, version and hash."""
+
+    def render() -> str:
+        return base.render() + "\n\n" + RC3_STORYBOARD_FRAMING_RULES
+
+    return PromptTemplate(
+        id=f"{base.id}_framing",
+        version=f"{base.version}.{FRAMING_VERSION}",
+        model=base.model,
+        _render=render,
+        _hash_extra=(base.content_hash, RC3_STORYBOARD_FRAMING_RULES),
+    )
+
+
+STORYBOARD_FRAMING_PROMPTS: dict[str, PromptTemplate] = {
+    facts.id: _framing_variant(facts) for facts in STORYBOARD_FACTS_PROMPTS.values()}
+
+
+def storyboard_framing(template: PromptTemplate) -> PromptTemplate:
+    """The 05 facts template (from ``storyboard``) with the framing block (KeyError for another template)."""
+    return STORYBOARD_FRAMING_PROMPTS[template.id]
+
+
+# S2-A fix pass M-4 (with rc3_step5_request_fixes_enabled): the facts then name the door's blocker ``blocked_by`` (never
+# ``held_by``) and word a block without hands; this block says so. Appended last to whichever 05 or 06 facts template
+# the other gates chose (facts, or facts and framing); its own ID, version and hash. No other template's text changes.
+DOOR_BLOCK_VERSION = "doorblock-v1"
+
+RC3_FACTS_DOOR_BLOCK_RULES = "\n".join((
+    "## 문을 막는 인물 (shot_facts의 blocked_by)",
+    "- 이 요청의 shot_facts에서 doors의 blocked_by는 그 문이 닫히지 않게 막고 있는 인물이다. 위에서 '문을 잡고 있는 인물'이라고 "
+    "한 것은 blocked_by를 말한다. held_by는 없다.",
+    "- blocked_by는 그 인물이 손으로 문을 잡고 있다는 뜻이 아니다. 문을 막는 몸의 부분이나 방법(손, 발, 어깨)을 새로 정하지 "
+    "않는다. 'holds the door open', 'held by'처럼 잡고 있다고 쓰지 않고, 'keeps the door from closing', 'blocked by'처럼 막고 "
+    "있다고 쓴다.",
+    "- during_shot_after_start_frame의 '… keeps … from closing'과 '… stops blocking …'도 같은 뜻이다.",
+))
+
+
+def _door_block_variant(base: PromptTemplate) -> PromptTemplate:
+    """``base`` (a 05 or 06 facts template, with or without framing) with the door-block block appended last."""
+
+    def render() -> str:
+        return base.render() + "\n\n" + RC3_FACTS_DOOR_BLOCK_RULES
+
+    return PromptTemplate(
+        id=f"{base.id}_doorblock",
+        version=f"{base.version}.{DOOR_BLOCK_VERSION}",
+        model=base.model,
+        _render=render,
+        _hash_extra=(base.content_hash, RC3_FACTS_DOOR_BLOCK_RULES),
+    )
+
+
+DOOR_BLOCK_PROMPTS: dict[str, PromptTemplate] = {
+    base.id: _door_block_variant(base)
+    for base in (*STORYBOARD_FACTS_PROMPTS.values(), *STORYBOARD_FRAMING_PROMPTS.values(), *VIDEO_FACTS_PROMPTS.values())}
+
+
+def door_block(template: PromptTemplate) -> PromptTemplate:
+    """A 05 or 06 facts template with the door-block block (KeyError for another template)."""
+    return DOOR_BLOCK_PROMPTS[template.id]

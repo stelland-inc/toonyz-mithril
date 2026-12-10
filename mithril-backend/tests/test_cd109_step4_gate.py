@@ -573,8 +573,14 @@ async def test_switch_off_the_job_is_unchanged_and_the_gate_is_never_called(monk
     await _run()
     clean_on = _job(monkeypatch, True)
     await _run()
-    # the gate never changes the 05 request; on a clean storyboard its only write is the consistency record
-    assert clean_on.sent == clean_off.sent and len(clean_on.sent) == 1
+    # the gate never changes the 05 request, except CD-110's framing (STAGING's camera size and angle) on each shot's
+    # facts; on a clean storyboard its only write is the consistency record
+    assert len(clean_on.sent) == len(clean_off.sent) == 1
+    (sent_on,), (sent_off,) = clean_on.sent, clean_off.sent
+    framed = sent_on["payload"]["shot_facts"]
+    assert framed and all("framing" in f for f in framed)
+    unframed = [{k: v for k, v in f.items() if k != "framing"} for f in framed]
+    assert {**sent_on, "payload": {**sent_on["payload"], "shot_facts": unframed}} == sent_off
     assert _without_consistency(clean_on.runs.writes) == _without_consistency(clean_off.runs.writes)
     assert [list(w) for w in clean_off.runs.writes if "storyboard" in w] == [
         ["status", "storyboard", "issues", "checkErrors", "checkDetails", "storyboardDigest"]]

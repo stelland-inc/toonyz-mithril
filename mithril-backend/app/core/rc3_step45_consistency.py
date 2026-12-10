@@ -22,6 +22,7 @@ make a finding.
 
 from __future__ import annotations
 
+import copy
 import re
 from typing import Any
 
@@ -511,6 +512,8 @@ def _door_findings(text: str, path: str, source: str, facts_entry: dict[str, Any
         code = codes[0] if kind == "state" else codes[1]
         cls, phrase = next((cls, p) for c, cls, p in conflicts if c == kind)
         held = f", held by {door['held_by']}" if door.get("held_by") else ""
+        if door.get("blocked_by"):
+            held = f", blocked by {door['blocked_by']}"  # S2-A A2: the facts' key with rc3_step5_request_fixes_enabled
         name = _text(door.get("door")) or "door"
         out.append(_finding(
             code, shot_id,
@@ -898,6 +901,40 @@ def after_storyboard(storyboard: dict[str, Any] | None, direction_doc: dict[str,
         if found:
             out.append(found)
     return _ordered(out, [s.get("shot_id") for s in _shots(doc)])
+
+
+# --- CD-110: STAGING's framing for 05 ---------------------------------------------------------------------------------
+# The 12-09 demo's 05 named another shot size or angle in 3 of 12 frames (S01_SH03, S02_SH01, S02_SH02): its facts carry
+# the camera's side of the door, never its size or angle, so after_storyboard above could only stop the storyboard. 05
+# is now told STAGING's own camera, in the gate's words, so it can agree.
+POV_NAME = "point of view (POV)"
+
+
+def framing(direction_doc: dict[str, Any] | None, facts: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """A copy of ``facts`` where each shot with a current staged shot gets ``framing``: STAGING's ``camera.size`` with
+    its name ("MS (medium shot)") when it is on the compared scale, and ``camera.angle`` by name ("eye level"; "pov" as
+    POV_NAME) when it is a known angle. A shot with neither, or with no staged shot, is copied unchanged. ``facts``
+    itself is never changed. Pure."""
+    doc = direction_doc or {}
+    out: list[dict[str, Any]] = []
+    for entry in facts or []:
+        entry = copy.deepcopy(entry)
+        out.append(entry)
+        if not isinstance(entry, dict):
+            continue
+        staging = _staging_shot(doc, entry.get("shot_id"))
+        camera = (staging[1].get("camera") or {}) if staging else {}
+        size, angle = camera.get("size"), camera.get("angle")
+        said: dict[str, str] = {}
+        if size in STAGING_SIZE_CLASS:
+            said["size"] = f"{size} ({SIZE_NAMES[STAGING_SIZE_CLASS[size]]})"
+        if angle in STAGING_ANGLE:
+            said["angle"] = ANGLE_NAMES[STAGING_ANGLE[angle]]
+        elif angle == "pov":
+            said["angle"] = POV_NAME
+        if said:
+            entry["framing"] = said
+    return out
 
 
 def error_codes(findings: list[dict[str, Any]]) -> list[str]:
