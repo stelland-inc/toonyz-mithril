@@ -291,3 +291,68 @@ describe('RoomRecordPage (S3-302)', () => {
     expect(recordReads()[0][0]).toBe(`/api/rc4-room-records/record?project_id=p1&room_key=${ROOM_KEY}`);
   });
 });
+
+describe('PlacePackPanel (Slice 2): the place pack of a room record', () => {
+  const AT = '2026-12-10T10:00:00+07:00';
+  const PACK = {
+    frameId: 'frm_x',
+    room: { polygon: [[0, 0], [4, 0], [4, 3], [0, 3]], height: 2.5, origin: 'design', at: AT },
+    openings: [{ openingId: 'door_a', leadsTo: 'room_hall', swingInto: 'here', height: 2.1, origin: 'suggested', at: AT }],
+    objects: [{ objectId: 'obj_bed', box: [0, 0, 1, 2], z: [0, 0.5], origin: 'design', at: AT }],
+    zones: [{ zoneId: 'zone_bed', point: [1, 1], leadsTo: null, origin: 'design', at: AT }],
+    bindings: [{ assetId: 'BG:L_X', origin: 'design', at: AT }],
+    views: [
+      { viewId: 'master', imageRef: 'https://cdn/m.png', role: 'master', faces: null, pose: null, peopleCheck: 'pass', origin: 'suggested', at: AT },
+      { viewId: 'v_east', imageRef: 'https://cdn/e.png', role: 'view', faces: null, pose: null, peopleCheck: 'fail', origin: 'design', at: AT },
+    ],
+    items: [{ objectId: 'obj_bed', itemId: 'I_X_BED', origin: 'design', at: AT }],
+    suggested: 2,
+  };
+  const withPack = (pack: unknown = PACK) => ({ ...reading('imported'), pack }) as RoomPage;
+
+  it('shows the layout, the doorway, the pictures with their origin, and the counts, with no raw ID on the surface', async () => {
+    routes.record = [ok(withPack())];
+    await openPage();
+    const panel = screen.getByTestId('place-pack');
+    expect(within(panel).getByText(interpolate(t('rc4_pack_left'), { n: '2' }))).toBeTruthy();
+    expect(within(panel).getByTestId('place-pack-layout').textContent).toContain(
+      interpolate(t('rc4_pack_size'), { w: '4.0', d: '3.0', h: '2.5' }));
+    expect(within(panel).getByTestId('place-pack-doorways').textContent).toContain(t('rc4_pack_door_to_place'));
+    expect(within(panel).getAllByTestId('place-pack-view')).toHaveLength(2);
+    expect(within(panel).getByText(t('rc4_pack_people_fail'))).toBeTruthy();
+    const surface = Array.from(panel.childNodes).filter((n) => (n as Element).tagName !== 'DETAILS').map((n) => n.textContent).join(' ');
+    for (const raw of ['room_hall', 'obj_bed', 'I_X_BED', 'BG:L_X', 'zone_bed', 'frm_x']) expect(surface).not.toContain(raw);
+  });
+
+  it('accepts one suggested picture with its kind and entry, and accepts all with neither', async () => {
+    routes.record = [ok(withPack())];
+    await openPage();
+    routes.post = [ok({ ok: true })];
+    const master = within(screen.getByTestId('place-pack')).getAllByTestId('place-pack-view')[0];
+    fireEvent.click(within(master).getByText(t('rc4_pack_accept')));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]).toEqual({
+      url: '/api/rc4-room-records/pack',
+      body: { projectId: 'p1', roomKey: ROOM_KEY, requestId: expect.any(String), decisions: 1, action: 'accept', kind: 'views', entryId: 'master' },
+    });
+    await waitFor(() => expect(recordReads()).toHaveLength(2));
+    fireEvent.click(screen.getByText(t('rc4_pack_accept_all')));
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(posts()[1].body).toEqual({ projectId: 'p1', roomKey: ROOM_KEY, requestId: expect.any(String), decisions: 1, action: 'accept_all', kind: '', entryId: '' });
+  });
+
+  it('a designed entry offers no accept, and a pack with nothing suggested offers no accept-all', async () => {
+    routes.record = [ok(withPack({ ...PACK, suggested: 0, openings: [], views: [{ ...PACK.views[1] }] }))];
+    await openPage();
+    const panel = screen.getByTestId('place-pack');
+    expect(within(panel).getByText(t('rc4_pack_done'))).toBeTruthy();
+    expect(within(panel).queryByText(t('rc4_pack_accept'))).toBeNull();
+    expect(within(panel).queryByText(t('rc4_pack_accept_all'))).toBeNull();
+  });
+
+  it('is not shown for a record without a pack', async () => {
+    await openPage();
+    expect(screen.queryByTestId('place-pack')).toBeNull();
+  });
+});
+

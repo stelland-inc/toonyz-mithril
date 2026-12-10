@@ -99,6 +99,32 @@ export interface RoomBlock {
 
 export type RoomPageState = "ready" | "none" | "broken" | "gate_closed";
 
+/** Slice 2: one place pack entry as the page shows it (its origin and when it was written, never who). */
+export type RoomPackEntry<T> = T & { origin: "design" | "suggested"; at: string };
+export type RoomPackKind = "room" | "openings" | "objects" | "zones" | "bindings" | "views" | "items";
+export interface RoomPackView {
+  viewId: string;
+  imageRef: string;
+  role: "master" | "view" | "plate";
+  faces: string | null;
+  pose: { x: number; y: number; z: number; yaw: number; hfov: number; pitch?: number };
+  peopleCheck: "pass" | "fail" | null;
+  lookOnly: boolean;
+}
+/** Slice 2: the room's place pack: its layout, doorways, zones, pictures and items. */
+export interface RoomPack {
+  frameId: string;
+  room: RoomPackEntry<{ polygon: number[][]; height: number }> | null;
+  openings: RoomPackEntry<{ openingId: string; leadsTo: string; swingInto: string | null; height: number }>[];
+  objects: RoomPackEntry<{ objectId: string; box: number[]; z: number[] }>[];
+  zones: RoomPackEntry<{ zoneId: string; point: number[] | null; leadsTo: string | null }>[];
+  bindings: RoomPackEntry<{ assetId: string }>[];
+  views: RoomPackEntry<RoomPackView>[];
+  items: RoomPackEntry<{ objectId: string; itemId: string }>[];
+  /** How many entries are still suggestions (each must be accepted before the room can be approved). */
+  suggested: number;
+}
+
 /** One room record as the page shows it (schema `rc4.room_page.v1`). */
 export interface RoomPage {
   schema?: string;
@@ -108,6 +134,8 @@ export interface RoomPage {
   pending: number | null;
   /** The number of decisions read; sent back with every write. */
   decisions: number;
+  /** Slice 2: the place pack, when the room has one (schema v2). */
+  pack?: RoomPack;
   shown?: number | null;
   name: RoomValue<RoomText> | null;
   roomType?: string;
@@ -226,6 +254,14 @@ export function postAnswerCount(body: RoomWriteBase & { questionId: string; keep
     "/answer-count",
     postJson({ projectId, roomKey, requestId: newRequestId(), decisions, questionId, keep: [...keep] })
   );
+}
+
+/** Slice 2: accept or remove one place pack entry of the pending version, or accept every suggestion. */
+export function postPackDecision(
+  body: RoomWriteBase & { action: "accept" | "remove" | "accept_all"; kind?: RoomPackKind; entryId?: string }
+): Promise<unknown> {
+  const { projectId, roomKey, decisions, action, kind = "", entryId = "" } = body;
+  return call("/pack", postJson({ projectId, roomKey, requestId: newRequestId(), decisions, action, kind, entryId }));
 }
 
 /** Approve or discard the pending version, with the owner's reason. */

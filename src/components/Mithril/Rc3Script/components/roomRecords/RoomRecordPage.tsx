@@ -10,6 +10,7 @@ import { interpolate } from '@/lib/i18n';
 import type { RoomPage } from '@/lib/rc4/roomRecords';
 import { useRoomRecords, type RoomRecordsState } from '../../hooks/useRoomRecords';
 import { CountQuestion } from './CountQuestion';
+import { PlacePackPanel } from './PlacePackPanel';
 import { RoomDecisionBar } from './RoomDecisionBar';
 import { RoomPlan } from './RoomPlan';
 import { RoomObjectCard, RoomWall } from './RoomWall';
@@ -198,6 +199,14 @@ function RoomRecordContent({ rooms, page }: { rooms: RoomRecordsState; page: Roo
             ))}
           </ul>
         </section>
+      )}
+      {page.pack && (
+        <PlacePackPanel
+          pack={page.pack}
+          pending={page.pending != null}
+          busy={busy}
+          onDecide={(action, kind, entryId) => void rooms.decidePack(action, kind, entryId)}
+        />
       )}
       {page.constraints.length > 0 && (
         <section className="space-y-1" data-testid="room-constraints">

@@ -84,6 +84,7 @@ describe("S3-302 room page proxy", () => {
       ["import", { projectId: "p1", envId: "env_x", roomId: "room_x", requestId: "rq_12345678" }],
       ["accept-wall", { ...WRITE, wall: "N" }],
       ["answer-count", { ...WRITE, questionId: "q_count_ac", keep: ["obj_ac"] }],
+      ["pack", { ...WRITE, action: "accept", kind: "views", entryId: "master" }],
       ["approve", { ...WRITE, version: 1, reason: "checked" }],
       ["discard", { ...WRITE, version: 1, reason: "wrong room" }],
     ];

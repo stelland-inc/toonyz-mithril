@@ -11,7 +11,7 @@ import * as Sentry from "@sentry/nextjs";
  *
  * - `GET  /api/rc4-room-records?project_id=`                → `GET  /api/v1/rc4-room-records`
  * - `GET  /api/rc4-room-records/record?project_id=&room_key=` → `GET  /api/v1/rc4-room-records/record`
- * - `POST /api/rc4-room-records/{import,accept-wall,answer-count,approve,discard}` → the same paths under `/api/v1`
+ * - `POST /api/rc4-room-records/{import,accept-wall,answer-count,pack,approve,discard}` → the same paths under `/api/v1`
  *
  * The page sends intents, never operations: only the body fields each call reads are forwarded (no `by`, no `ops`,
  * no quote, no free value but the approve or discard reason). The caller's identity comes from the session, sent as
@@ -40,6 +40,8 @@ const POST_FIELDS: Record<string, readonly string[]> = {
   import: ["projectId", "envId", "roomId", "requestId"],
   "accept-wall": [...WRITE, "wall"],
   "answer-count": [...WRITE, "questionId", "keep"],
+  // Slice 2: the owner decides the place pack (accept or remove one entry, or accept every suggestion).
+  pack: [...WRITE, "action", "kind", "entryId"],
   approve: [...WRITE, "version", "reason"],
   discard: [...WRITE, "version", "reason"],
 };

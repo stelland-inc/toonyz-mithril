@@ -9,11 +9,13 @@ import {
   isRoomRecordsOff,
   postAcceptWall,
   postAnswerCount,
+  postPackDecision,
   postImportRoom,
   postRoomDecision,
   RoomRecordsError,
   type RoomPage,
   type RoomRecordList,
+  type RoomPackKind,
   type RoomWallId,
 } from '@/lib/rc4/roomRecords';
 
@@ -28,7 +30,7 @@ import {
 
 export type RoomRecordsStatus = 'loading' | 'ready' | 'off' | 'error';
 export type RoomRecordLoad = 'idle' | 'loading' | 'ready' | 'error' | 'gone';
-export type RoomAction = 'import' | `wall:${RoomWallId}` | `count:${string}` | 'approve' | 'discard';
+export type RoomAction = 'import' | `wall:${RoomWallId}` | `count:${string}` | `pack:${string}` | 'approve' | 'discard';
 export interface RoomNotice {
   tone: 'error' | 'info';
   key: TranslationKey;
@@ -208,6 +210,13 @@ export function useRoomRecords(projectId: string) {
       const where = base();
       return where
         ? run(`count:${questionId}`, () => postAnswerCount({ ...where, questionId, keep }))
+        : Promise.resolve(false);
+    },
+    /** Slice 2: accept or remove one place pack entry, or accept every suggestion of the pack. */
+    decidePack: (action: 'accept' | 'remove' | 'accept_all', kind?: RoomPackKind, entryId?: string) => {
+      const where = base();
+      return where
+        ? run(`pack:${action}:${kind ?? ''}:${entryId ?? ''}`, () => postPackDecision({ ...where, action, kind, entryId }))
         : Promise.resolve(false);
     },
     decide: (action: 'approve' | 'discard', reason: string) => {

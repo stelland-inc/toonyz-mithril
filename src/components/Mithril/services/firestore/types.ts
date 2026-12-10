@@ -3742,8 +3742,28 @@ export interface Rc3StoryboardEdit {
  * One RC3 05 run: `projects/{projectId}/rc3Runs/{runId}/directions/{directionId}/storyboards/{storyboardId}`
  * (storyboardId = backend job id). Written by the backend; the page never writes it.
  */
+/** Fact authority: one thing to fix before a shot can be drawn, and the step that owns it (`factGate.tasks`). */
+export interface Rc3FactGateTask {
+  step: 'step2' | 'step3' | 'step4' | 'step5' | string;
+  stepName?: string;
+  code: string;
+  level: 'hold' | 'note';
+  subject: string;
+  message: string;
+  shots: string[];
+}
+
+/** Fact authority: the storyboard's (or a frame's, a plan's, a clip's) fact check record. Read only. */
+export interface Rc3FactGate {
+  status: 'pass' | 'hold' | string;
+  held?: string[];
+  tasks?: Rc3FactGateTask[];
+}
+
 export interface Rc3Storyboard {
   id: string;
+  /** Fact authority: what must be fixed, at which step, before its shots can be drawn. */
+  factGate?: Rc3FactGate | null;
   /**
    * E-04 / E-04c: what the storyboard job read of the Step 3 records, written only while the Step 3 planning switch is
    * on; E-04c's `directionPackage` says whether its direction was planned from the same approved characters. Read

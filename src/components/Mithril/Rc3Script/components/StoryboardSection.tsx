@@ -43,6 +43,7 @@ import { usePromptReadingTranslation, type PromptReadingTranslation } from "../.
 import { useRc3StoryboardEdit } from "../hooks/useRc3StoryboardEdit";
 import { useRc3StoryboardBinding } from "../hooks/useRc3StoryboardBinding";
 import { BackgroundBindingPanel } from "./BackgroundBindingPanel";
+import { FactGateTasks } from "./FactGateTasks";
 import { RoomWarningsLine } from "./RoomWarningsLine";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
 import { useRc3LiveAssetSources } from "../hooks/useRc3LiveAssetSources";
@@ -710,8 +711,12 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
     );
 
   // The review panel only when it has something to say; a clean storyboard gets one line in the summary.
+  // Fact authority: the fact check's tasks replace its raw codes in the checks list (the codes stay in the task's fold).
+  const factTasks = storyboard.factGate?.tasks ?? [];
+  const shownCheckErrors = factTasks.length > 0 ? storyboard.checkErrors.filter((code) => !code.startsWith("FACT_")) : storyboard.checkErrors;
   const reviewHasContent = Boolean(
     autoError ||
+      factTasks.length > 0 ||
       storyboard.error ||
       storyboard.issues.length > 0 ||
       storyboard.checkErrors.length > 0 ||
@@ -788,12 +793,13 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
               {storyboard.error.stage ? <span className="font-mono text-xs"> ({storyboard.error.stage})</span> : null}: {storyboard.error.message}
             </div>
           )}
+          <FactGateTasks gate={storyboard.factGate} onOpenShot={showGrid ? setOpenShotId : undefined} />
           {storyboard.storyboard &&
-            (storyboard.checkErrors.length > 0 ? (
+            (shownCheckErrors.length > 0 ? (
               <section className="space-y-2">
                 <h5 className="text-xs font-semibold uppercase tracking-[0.08em] text-status-failed">{t("rc3_storyboard_check_errors")}</h5>
                 <ul className="flex flex-wrap gap-1.5">
-                  {storyboard.checkErrors.map((code) => (
+                  {shownCheckErrors.map((code) => (
                     <li key={code} className="rounded-lg border border-status-failed/25 bg-status-failed/10 px-2 py-1 font-mono text-xs text-status-failed">
                       {code}
                     </li>
