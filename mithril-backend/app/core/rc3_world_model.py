@@ -611,6 +611,7 @@ def _side(p: tuple[float, float], a: dict[str, Any], b: dict[str, Any]) -> int:
 
 WHOLE_PICTURE_YAW = 40.0  # a whole room picture only for a camera looking within this of the picture's camera
 WHOLE_PICTURE_SHARE = 0.6  # ... that sees mostly what the picture shows
+BEYOND_PICTURE_YAW = 45.0  # a room seen through a doorway: its picture taken looking within this of the camera
 
 # --- references ----------------------------------------------------------------------------------------------------
 
@@ -626,8 +627,10 @@ def choose_references(record: dict[str, Any], pose: dict[str, Any], seen: dict[s
                       max_crops: int = 2) -> dict[str, Any]:
     """Which approved pictures show this view. A whole room picture when its camera stood in the same room looking
     within ``WHOLE_PICTURE_YAW`` of this camera and shares most of what this camera sees; otherwise crops of the
-    biggest things in view that a picture shows (the door first), at most ``max_crops``; and the rooms in view with no
-    picture (``missing``). Never a picture of a room the camera neither stands in nor sees."""
+    biggest things in view that a picture shows (the door first; a picture of the camera's own room first), at most
+    ``max_crops``; for a room seen through an open doorway, its picture taken looking within ``BEYOND_PICTURE_YAW`` of
+    this camera (``beyond``); and the rooms in view with no picture (``missing``). Never a picture of a room the camera
+    neither stands in nor sees."""
     in_view = {it["id"] for it in seen["items"] if it["kind"] in ("object", "opening")}
     pictures = record.get("pictures") or []
     whole = None
@@ -645,16 +648,31 @@ def choose_references(record: dict[str, Any], pose: dict[str, Any], seen: dict[s
         ranked = sorted((it for it in seen["items"] if it["kind"] in ("object", "opening")),
                         key=lambda it: (it["kind"] != "opening", -it["box"]["area"]))
         for it in ranked:
-            pic = next((p for p in pictures if it["id"] in (p.get("crops") or {})), None)
+            # A picture taken in the camera's own room first: a door seen from the corridor is its corridor face.
+            ordered = sorted(pictures, key=lambda p: p.get("room") != seen["cameraRoom"])
+            pic = next((p for p in ordered if it["id"] in (p.get("crops") or {})), None)
             if pic is None:
                 continue
             crops.append({"pictureId": pic["pictureId"], "id": it["id"], "label": it["label"],
                           "box": list(pic["crops"][it["id"]])})
             if len(crops) >= max_crops:
                 break
+    # A room seen through an open doorway: its picture taken looking the same way, at most one.
+    beyond = None
+    for room in seen["rooms"]:
+        if room == seen["cameraRoom"]:
+            continue
+        candidates = [p for p in pictures if p.get("room") == room]
+        if not candidates:
+            continue
+        best = min(candidates, key=lambda p: _yaw_diff(p["pose"]["yaw"], pose["yaw"]))
+        if _yaw_diff(best["pose"]["yaw"], pose["yaw"]) <= BEYOND_PICTURE_YAW:
+            beyond = {"pictureId": best["pictureId"], "room": room,
+                      "yawDiff": round(_yaw_diff(best["pose"]["yaw"], pose["yaw"]), 1)}
+            break
     pictured_rooms = {p.get("room") for p in pictures} | {r for p in pictures for r in p.get("alsoShows") or []}
     missing = [r for r in seen["rooms"] if r not in pictured_rooms]
-    return {"whole": whole, "crops": crops, "missing": missing}
+    return {"whole": whole, "crops": crops, "beyond": beyond, "missing": missing}
 
 
 # --- text ----------------------------------------------------------------------------------------------------------

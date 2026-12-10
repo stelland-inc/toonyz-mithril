@@ -111,6 +111,10 @@ async def _references(record: dict[str, Any], plan: dict[str, Any], references: 
     pictures = {p["pictureId"]: p for p in record.get("pictures") or []}
 
     def pinned(pic: dict[str, Any]) -> dict[str, Any] | None:
+        if not pic.get("assetId") and pic.get("imageRef"):
+            # A picture that is no sheet of the place (a corridor drawn for the record): referenced by its own URL.
+            return {"assetId": f"{WORLD_ASSET}{place}:{pic['pictureId']}", "role": "background",
+                    "imageRef": pic["imageRef"], "world": "picture"}
         ref = next((r for r in references if r.get("role") == "background" and r.get("assetId") == pic.get("assetId")),
                    None)
         if ref is None or not str(ref.get("imageRef") or "").endswith(str(pic.get("imageKey") or "\0")):
@@ -126,6 +130,15 @@ async def _references(record: dict[str, Any], plan: dict[str, Any], references: 
             label = rooms.get(pic["room"], {}).get("label") or pic["room"]
             out.append({**ref, "name": f"the {label} seen from a similar direction: how it looks (the camera and the "
                                        "layout come from WORLD)"})
+    beyond = plan["references"].get("beyond")
+    if beyond:
+        pic = pictures[beyond["pictureId"]]
+        ref = pinned(pic)
+        if ref:
+            label = rooms.get(beyond["room"], {}).get("label") or beyond["room"]
+            out.append({**ref, "name": f"the {label} beyond the open doorway, seen from this side: only how it looks "
+                                       "(walls, floor, light), never the camera or the layout of this frame",
+                        "world": "beyond"})
     sources: dict[str, Any] = {}
     for crop in plan["references"]["crops"]:
         pic = pictures[crop["pictureId"]]

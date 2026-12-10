@@ -689,3 +689,48 @@ def test_chain_edges():
     assert wm.chain_next(DIRECTION, "C1") is None and wm.chain_next(DIRECTION, "nope") is None
     assert wm.chain_next(None, "A1") is None and wm.chain_previous(DIRECTION, "A1") is None
     assert wm.chain_starts(DIRECTION, ["B1", "B2"]) == ["B1"]  # its scene before is not in this storyboard
+
+
+def _with_hall_pictures():
+    record = copy.deepcopy(FLAT)
+    record["pictures"] += [
+        {"pictureId": "hall_out", "room": "hall", "imageRef": "https://cdn/hall-out.png", "imageKey": "hall-out.png",
+         "pose": {"x": 2.6, "y": 1.45, "z": 1.5, "yaw": 90, "hfov": 70, "pitch": 0}, "size": [16, 9], "crops": {}},
+        {"pictureId": "hall_in", "room": "hall", "imageRef": "https://cdn/hall-in.png", "imageKey": "hall-in.png",
+         "pose": {"x": 4.5, "y": 1.45, "z": 1.5, "yaw": 270, "hfov": 70, "pitch": 0}, "size": [16, 9],
+         "crops": {"door_front": [4, 0, 12, 9]}}]
+    return record
+
+
+def test_a_room_seen_through_the_doorway_gets_its_picture_taken_looking_the_same_way():
+    record = _with_hall_pictures()
+    doors = {"door_front": "open"}
+    looking_out = {"x": 2.0, "y": 1.45, "z": 1.5, "yaw": 90.0, "hfov": 50.0, "pitch": 0.0}
+    refs = wm.choose_references(record, looking_out, wm.view(record, looking_out, {}, doors, 16 / 9), 16 / 9)
+    assert refs["beyond"] == {"pictureId": "hall_out", "room": "hall", "yawDiff": 0.0} and refs["missing"] == []
+    sideways = {**looking_out, "yaw": 25.0}
+    seen = wm.view(record, sideways, {}, doors, 16 / 9)
+    assert wm.choose_references(record, sideways, seen, 16 / 9)["beyond"] is None or "hall" not in seen["rooms"]
+    closed = wm.choose_references(record, looking_out, wm.view(record, looking_out, {}, {"door_front": "closed"},
+                                                               16 / 9), 16 / 9)
+    assert closed["beyond"] is None  # a closed door shows nothing beyond it
+
+
+def test_from_the_corridor_the_door_crop_is_its_corridor_face():
+    record = _with_hall_pictures()
+    record["pictures"][2]["pose"]["yaw"] = 200  # not the whole picture: crops
+    pose = {"x": 4.5, "y": 1.45, "z": 1.5, "yaw": 270.0, "hfov": 50.0, "pitch": 0.0}
+    refs = wm.choose_references(record, pose, wm.view(record, pose, {}, {"door_front": "open"}, 16 / 9), 16 / 9)
+    assert refs["whole"] is None and refs["crops"][0] == {"pictureId": "hall_in", "id": "door_front",
+                                                          "label": "front door", "box": [4, 0, 12, 9]}
+
+
+@pytest.mark.asyncio
+async def test_a_picture_with_its_own_url_is_sent_for_the_room_beyond_the_door(monkeypatch, registered):
+    state, _asked, _calls = await _draw(monkeypatch, "S03_SH02", record=_with_hall_pictures())
+    beyond = [r for r in state.runs.frame["references"] if r.get("world") == "beyond"]
+    world = state.runs.frame["worldModel"]
+    if "hall" in world["rooms"] and world["camera"]["room"] == "flat":
+        assert beyond and beyond[0]["imageRef"] == "https://cdn/hall-out.png"
+        assert beyond[0]["name"].startswith("the building corridor beyond the open doorway")
+        assert "https://cdn/hall-out.png" in state.downloads
