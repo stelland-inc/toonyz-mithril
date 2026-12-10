@@ -540,7 +540,8 @@ def test_the_frame_lines_place_each_thing_and_each_end_in_the_camera_s_own_terms
     assert any(line.startswith("a corner of the room") for line in lines)
     block = wm.world_block(world, plan)
     assert "Where things are in THIS frame" in block and bed in block
-    assert "add no door, window, archway, tiles or furniture of your own" in block  # nothing invented on other walls
+    assert "not shown in the reference pictures are plain" in block  # nothing invented on other walls (F2: but kept
+    assert "add no door, window, archway, tiles or furniture" in block  # what an approved picture shows)
 
 
 def test_a_prototype_record_gets_no_frame_lines():
@@ -571,3 +572,17 @@ def test_the_gate_s_layout_number_is_the_pack_s_own_and_ignores_list_order():
     unordered["objects"].reverse()
     assert g.layout_digest({"pack": read}) == pp.layout_digest(read) == g.layout_digest({"pack": unordered})
     assert g.layout_digest({"pack": None}) is None and g.layout_digest(None) is None
+
+
+def test_no_end_is_named_for_a_facing_nobody_approved():
+    """Final review F1: a design with front and back words but a placement with no rotation (the import's default) gets
+    no end lines: its footprint does not say which way it faces."""
+    pack = pp.set_entry(_pack(), "objects", {**BED, "rotation": None}, by=OWNER, at=AT)
+    world = pp.world({"room_flat": pp.read(pack)}, names={"room_flat": "the flat"},
+                     objects={"room_flat": {"obj_bed": {"label": "single bed", "look": ""},
+                                            "obj_ac": {"label": "air conditioner", "look": ""}}})
+    bed = next(o for o in world["objects"] if o["objectId"] == "room_flat.obj_bed")
+    assert bed.get("corners") and bed.get("front") == "foot" and bed.get("rotation") is None
+    lines = wm.frame_lines(world, _plan_for(world, {"x": 3.5, "y": 0.5, "z": 1.6, "yaw": 315.0, "hfov": 75.0}))
+    line = next(x for x in lines if x.startswith("single bed:"))
+    assert "end" not in line.split(":", 1)[1] and "nearer" not in line

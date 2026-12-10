@@ -913,8 +913,10 @@ def world_block(record: dict[str, Any], plan: dict[str, Any]) -> str:
         lines.append("Where things are in THIS frame (from the plan and this camera):")
         lines.extend(f"- {w}" for w in where)
         # Paid validation finding (2026-12-11): a door, a window or tiles were invented on walls this block left unnamed
-        lines.append("- Every wall, the floor and the ceiling not named above are plain, in the room's own finishes: "
-                     "add no door, window, archway, tiles or furniture of your own.")
+        # Final review F2: what an approved reference picture shows (a fixture the plan does not model) is kept
+        lines.append("- Every wall, the floor and the ceiling not named above and not shown in the reference pictures "
+                     "are plain, in the room's own finishes: add no door, window, archway, tiles or furniture of your "
+                     "own.")
     scale = plan.get("scale") or []
     if scale:
         lines.append("SCALE (keep these proportions in this frame):")
@@ -959,7 +961,9 @@ def frame_lines(record: dict[str, Any], plan: dict[str, Any], aspect: float = 16
         vc = (max(box["v0"], 0.0) + min(box["v1"], 1.0)) / 2
         line = f"{it['label']}: in the {_frame_spot(box['uc'], vc)} of the frame"
         o = objects.get(it["id"]) if it["kind"] == "object" else None
-        if o and o.get("corners") and (o.get("front") or o.get("back")):
+        # Final review F1: the ends are named only for an approved facing (a placement with no rotation is described by
+        # its footprint; its design's front and back words never imply one)
+        if o and o.get("corners") and o.get("rotation") is not None and (o.get("front") or o.get("back")):
             c = o["corners"]
             zm = (float(o["z"][0]) + float(o["z"][1])) / 2
             back = project(pose, ((c[0][0] + c[1][0]) / 2, (c[0][1] + c[1][1]) / 2, zm), aspect)
