@@ -10,10 +10,11 @@ import type {
   RoomPackKind,
   RoomPackOpening,
   RoomPackPlacement,
+  RoomPackSetEntry,
   RoomPackStaging,
   RoomRecordSummary,
 } from "@/lib/rc4/roomRecords";
-import { boxAt, bounds, centreOf, compass, footprint, round, sizeOf, walls, type Pt } from "./planGeometry";
+import { boxAt, bounds, centreOf, compass, footprint, renumberedWalls, round, sizeOf, walls, type Pt } from "./planGeometry";
 import { roomTitle } from "./roomWords";
 
 /**
@@ -42,7 +43,7 @@ interface PlanEditorProps {
   editable: boolean;
   selected: PlanSelection | null;
   onSelect: (selection: PlanSelection | null) => void;
-  onSet: (kind: RoomPackKind, value: Record<string, unknown>) => void;
+  onSet: (kind: RoomPackKind, value: Record<string, unknown>, also?: RoomPackSetEntry[]) => void;
 }
 
 const strip = <T extends object>(entry: T): Omit<T, "origin" | "at"> => {
@@ -131,7 +132,9 @@ export function PlanEditor({ pack, roomKey, names, records, staging, editable, s
   const onBackground = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (!editable) return;
     if (mode === "spot" && spotZone) {
-      const label = staging?.zones.find((z) => z.zoneId === spotZone)?.label ?? null;
+      // review M10: a spot's name is at most 80 characters (a long Direction description is cut), never its raw ID
+      const words = staging?.zones.find((z) => z.zoneId === spotZone)?.label?.trim() || "";
+      const label = !words || words === spotZone ? null : words.length > 80 ? `${words.slice(0, 79)}…` : words;
       onSet("zones", { zoneId: spotZone, label, point: toMetres(e), lying: null, leadsTo: null });
       setMode("select");
     }
@@ -139,7 +142,9 @@ export function PlanEditor({ pack, roomKey, names, records, staging, editable, s
   const addCorner = (index: number, at: Pt) => {
     if (!pack.room || !polygon) return;
     const next = [...polygon.slice(0, index + 1), [round(at[0], 2), round(at[1], 2)], ...polygon.slice(index + 1)];
-    onSet("room", { ...strip(pack.room), polygon: next });
+    // review M5: the walls are numbered again, so each wall-mounted object keeps the wall it hangs on
+    onSet("room", { ...strip(pack.room), polygon: next },
+      renumberedWalls(pack.objects, next).map((o) => ({ kind: "objects" as const, value: { ...strip(o) } })));
   };
   const addDoorway = (index: number, at: Pt) => {
     if (!polygon) return;

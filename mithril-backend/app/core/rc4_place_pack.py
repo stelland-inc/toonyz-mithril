@@ -200,7 +200,9 @@ def _entry_errors(kind: str, entry: Any, object_ids: set[str]) -> list[str]:
         if ref is not None and not (isinstance(ref, dict) and ref.get("kind") in REFERENCE_KINDS and (
                 (ref["kind"] == "picture" and set(ref) == {"kind", "imageRef"} and isinstance(ref["imageRef"], str)
                  and ref["imageRef"])
-                or (ref["kind"] == "crop" and set(ref) == {"kind", "viewId"} and _ID.fullmatch(str(ref["viewId"]))))):
+                or (ref["kind"] == "crop" and set(ref) in ({"kind", "viewId"}, {"kind", "viewId", "objectId"})
+                    and _ID.fullmatch(str(ref["viewId"]))
+                    and _ID.fullmatch(str(ref.get("objectId", "x")))))):  # review M3: the object the crop cuts
             out.append(f"{where}: REFERENCE")
     elif kind == "zones":
         if not _ID.fullmatch(str(entry["zoneId"])) or not (entry["label"] is None or _words(entry["label"])):
@@ -314,6 +316,13 @@ def set_entry(pack: dict[str, Any], kind: str, value: Any, *, by: str, at: str) 
         raise PackError("PEOPLE_BY_SCRIPT", "only a person says a picture is empty of people")  # review M1
     out = copy.deepcopy(pack)
     entry = {**copy.deepcopy(value), **_meta(by, at)}
+    if kind == "views":
+        # Review M2: a picture's basis (the layout it shows) is the server's: never written by a change; the same
+        # picture (same ID, same address) keeps the one it has, a new or replaced picture has none until approval.
+        entry.pop("basis", None)
+        old = next((v for v in out.get("views") or [] if v.get("viewId") == entry.get("viewId")), None)
+        if old is not None and old.get("imageRef") == entry.get("imageRef") and old.get("basis") is not None:
+            entry["basis"] = copy.deepcopy(old["basis"])
     if kind == "room":
         out["room"] = entry
         return out
@@ -380,7 +389,35 @@ def placement_errors(pack: dict[str, Any]) -> list[dict[str, Any]]:
         h = o["z"][1] - o["z"][0]
         if abs(w - size["w"]) > SIZE_TOLERANCE or abs(d - size["d"]) > SIZE_TOLERANCE or abs(h - size["h"]) > SIZE_TOLERANCE:
             out.append({"code": "PACK_SIZE_CONFLICT", "id": o["objectId"], "design": design_id})
+    return out + wall_errors(pack)
+
+
+WALL_REACH = 0.15  # metres: a mounted object's footprint comes this close to the wall it names
+
+
+def wall_errors(pack: dict[str, Any]) -> list[dict[str, Any]]:
+    """Review M5: a wall-mounted placement names a wall of the outline (its index) that its turned footprint touches
+    (within ``WALL_REACH``): never a wall that is not there, nor one across the room."""
+    poly = (pack.get("room") or {}).get("polygon") or []
+    out: list[dict[str, Any]] = []
+    for o in pack.get("objects") or []:
+        wall = o.get("wall")
+        if wall is None or not poly:
+            continue
+        if not (isinstance(wall, int) and 0 <= wall < len(poly)):
+            out.append({"code": "PACK_WALL", "id": o["objectId"], "wall": wall})
+            continue
+        a, b = poly[wall], poly[(wall + 1) % len(poly)]
+        if min(_segment_distance(c, a, b) for c in footprint(o)) > WALL_REACH:
+            out.append({"code": "PACK_WALL", "id": o["objectId"], "wall": wall})
     return out
+
+
+def _segment_distance(p: Any, a: Any, b: Any) -> float:
+    (px, py), (ax, ay), (bx, by) = (float(v) for v in p), (float(v) for v in a), (float(v) for v in b)
+    dx, dy = bx - ax, by - ay
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / ((dx * dx + dy * dy) or 1)))
+    return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
 
 
 def footprint_size(o: dict[str, Any]) -> tuple[float, float]:
@@ -424,16 +461,32 @@ def design_digest(design: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
-def stamp_views(pack: dict[str, Any]) -> dict[str, Any]:
-    """World builder (W7): on approval, every picture without a basis is stamped with the layout and the designs of
-    the version approved; a picture stamped against another layout stays as it was (stale until confirmed)."""
+def _basis(read_pack: dict[str, Any] | None) -> dict[str, Any]:
+    return {"layout": layout_digest(read_pack),
+            "designs": {d["designId"]: design_digest(d) for d in (read_pack or {}).get("designs") or []}}
+
+
+def _whole(pack: dict[str, Any]) -> dict[str, Any]:
+    """A pending pack read whole (its suggestions too), without the writing marks: for an approved pack, the same as
+    ``read`` (every entry of an approved version is a design), so its digest is the one approval stamps."""
+    strip = lambda e: {k: copy.deepcopy(v) for k, v in e.items() if k not in _META}  # noqa: E731
+    return {"frameId": pack["frameId"], "room": strip(pack["room"]) if isinstance(pack.get("room"), dict) else None,
+            **{kind: [strip(e) for e in pack.get(kind) or [] if isinstance(e, dict)] for kind in KINDS[1:]}}
+
+
+def stamp_views(pack: dict[str, Any], previous: dict[str, Any] | None = None) -> dict[str, Any]:
+    """World builder (W7): on approval, every picture without a basis is stamped. A picture new in this version (or
+    confirmed, see ``confirm_view``) shows the layout approved now; a picture the previous approved version (``previous``,
+    its pack) already held unstamped (review M2: one approved before pictures were stamped) shows that version's layout,
+    so it is stale when the layout changed since. A picture stamped already stays as it was (stale until confirmed)."""
     out = copy.deepcopy(pack)
-    read_pack = read(out)
-    digest = layout_digest(read_pack)
-    designs = {d["designId"]: design_digest(d) for d in (read_pack or {}).get("designs") or []}
+    now = _basis(read(out))
+    before = _basis(read(previous)) if isinstance(previous, dict) and previous.get("schema") == SCHEMA else None
+    held = {(v.get("viewId"), v.get("imageRef")) for v in (previous or {}).get("views") or []
+            if isinstance(v, dict) and v.get("basis") is None} if before else set()
     for view in out["views"]:
         if view.get("basis") is None:
-            view["basis"] = {"layout": digest, "designs": designs}
+            view["basis"] = copy.deepcopy(before if (view["viewId"], view["imageRef"]) in held else now)
     return out
 
 
@@ -442,6 +495,15 @@ def stale_views(read_pack: dict[str, Any]) -> list[str]:
     digest = layout_digest(read_pack)
     return [v["viewId"] for v in read_pack.get("views") or []
             if isinstance(v.get("basis"), dict) and v["basis"].get("layout") != digest]
+
+
+def current_views(read_pack: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Review M1: the pictures of an approved pack that show its layout as approved (every one but the stale ones):
+    the only ones that count as a place's pictures (main picture, references, crops)."""
+    if not isinstance(read_pack, dict):
+        return []
+    stale = set(stale_views(read_pack))
+    return [v for v in read_pack.get("views") or [] if v.get("viewId") not in stale]
 
 
 def confirm_view(pack: dict[str, Any], view_id: Any, *, by: str) -> dict[str, Any]:
@@ -453,7 +515,9 @@ def confirm_view(pack: dict[str, Any], view_id: Any, *, by: str) -> dict[str, An
     view = next((v for v in out["views"] if v["viewId"] == view_id), None)
     if view is None:
         raise PackError("NO_ENTRY", f"no views entry {view_id!r}")
-    view.pop("basis", None)
+    # Review M2: stamped with the layout as it is at this moment (the pending version read whole): a later change of
+    # the layout before approval makes it stale again.
+    view["basis"] = _basis(_whole(out))
     return out
 
 
@@ -587,7 +651,10 @@ def _referenced(design: dict[str, Any] | None, pack: dict[str, Any], object_id: 
         return False
     if ref.get("kind") == "picture":
         return bool(ref.get("imageRef"))
-    return any(v["viewId"] == ref.get("viewId") and object_id in (v.get("crops") or {}) for v in pack.get("views") or [])
+    # Review M3: the crop names the object it cuts (any placement of the design: one crop serves every instance); an
+    # older crop reference without it means this placement's own object.
+    cut = ref.get("objectId") or object_id
+    return any(v["viewId"] == ref.get("viewId") and cut in (v.get("crops") or {}) for v in pack.get("views") or [])
 
 
 def layout_id(room_key: str, entry_id: str) -> str:
@@ -665,7 +732,9 @@ def from_world(record: dict[str, Any], room_id: str, room_keys: dict[str, str], 
     for b in record.get("objects") or []:
         if b.get("room") == room_id and b.get("objectId") in object_ids:
             mounted = float((b.get("z") or [0])[0]) > 0.05
-            pack = set_entry(pack, "objects", {"objectId": object_ids[b["objectId"]], "box": b["box"], "z": b["z"],
+            # Review M6: a box measured up to 5 cm off the floor stands on it (its height kept)
+            z = list(b["z"]) if mounted else [0, round(float(b["z"][1]) - float(b["z"][0]), 3)]
+            pack = set_entry(pack, "objects", {"objectId": object_ids[b["objectId"]], "box": b["box"], "z": z,
                                                "designId": object_ids[b["objectId"]],
                                                **({"anchor": "wall", "wall": _nearest_wall(record, room_id, b)}
                                                   if mounted else {"anchor": "floor"})},
@@ -685,7 +754,8 @@ def from_world(record: dict[str, Any], room_id: str, room_keys: dict[str, str], 
                      "h": round(b["z"][1] - b["z"][0], 3)},
             "material": None, "colour": None, "look": (str(b["look"])[:200] or None) if b.get("look") else None,
             "front": None, "back": None,
-            "reference": {"kind": "crop", "viewId": pictured[b["objectId"]]} if b["objectId"] in pictured else None},
+            "reference": {"kind": "crop", "viewId": pictured[b["objectId"]], "objectId": object_ids[b["objectId"]]}
+            if b["objectId"] in pictured else None},
             by=by, at=at)
     for z in record.get("zones") or []:
         if z.get("room") == room_id:

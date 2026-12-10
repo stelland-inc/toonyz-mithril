@@ -331,3 +331,34 @@ def test_the_owner_confirms_a_stale_picture(monkeypatch):
     page = api2.page(key2)
     off = api2.post("/pack-confirm", roomKey=key2, decisions=page["decisions"], viewId="master")
     assert (off.status_code, code(off)) == (409, "not_available_yet")
+
+
+def test_a_design_and_the_entries_it_goes_with_are_one_change(monkeypatch):
+    """World builder review H2: a design and the entries written with it (``also``) are one new version, all or none;
+    a design's reference picture is one of this project's own (review M4); a design is accepted or removed alone."""
+    api, key = _builder(monkeypatch)
+    page = api.page(key)
+    assert api.post("/pack-start", roomKey=key, decisions=page["decisions"]).status_code == 200
+    page = api.page(key)
+    design = {"designId": "d_desk", "name": "desk", "category": "furniture", "size": {"w": 1.2, "d": 0.6, "h": 0.75},
+              "material": None, "colour": None, "look": None, "front": None, "back": None,
+              "reference": {"kind": "picture", "imageRef": "https://cdn.example/mithril/p1/backgrounds/b1/desk.webp"}}
+    room = {"polygon": [[0, 0], [4, 0], [4, 3], [0, 3]], "height": 2.4}
+    out = api.post("/pack-set", roomKey=key, decisions=page["decisions"], kind="room", value=room,
+                   also=[{"kind": "designs", "value": design}])
+    assert out.status_code == 200, out.json()
+    after = api.page(key)
+    assert after["decisions"] == page["decisions"] + 1  # one change
+    assert after["pack"]["room"]["origin"] == "design" and after["pack"]["designs"][0]["designId"] == "d_desk"
+    foreign = api.post("/pack-set", roomKey=key, decisions=after["decisions"], kind="designs",
+                       value={**design, "reference": {"kind": "picture",
+                                                      "imageRef": "https://cdn.example/mithril/other/x.webp"}})
+    assert (foreign.status_code, code(foreign)) == (422, "PICTURE_URL")
+    half = api.post("/pack-set", roomKey=key, decisions=after["decisions"], kind="designs", value={**design, "name": "x"},
+                    also=[{"kind": "room", "value": {"polygon": [[0, 0], [1, 1], [1, 0], [0, 1]], "height": 2.4}}])
+    assert half.status_code == 422  # the outline crosses itself: neither entry is written
+    assert api.page(key)["pack"]["designs"][0]["name"] == "desk"
+    removed = api.post("/pack", roomKey=key, decisions=after["decisions"], action="remove", kind="designs",
+                       entryId="d_desk")
+    assert removed.status_code == 200, removed.json()
+    assert api.page(key)["pack"]["designs"] == []

@@ -127,7 +127,7 @@ export interface RoomPackDesign {
   look: string | null;
   front: string | null;
   back: string | null;
-  reference: { kind: "picture"; imageRef: string } | { kind: "crop"; viewId: string } | null;
+  reference: { kind: "picture"; imageRef: string } | { kind: "crop"; viewId: string; objectId?: string } | null;
 }
 /** World builder: where one instance stands: its unturned footprint (`box`, centred where it stands), its height range,
  * the compass direction its front faces (`rotation`, 0 = north), how it is fixed, the wall (polygon edge) it hangs on. */
@@ -337,10 +337,18 @@ export function postPackImport(
   );
 }
 
-/** Review H5: the owner sets one place pack entry as their own design. */
-export function postPackSet(body: RoomWriteBase & { kind: RoomPackKind; value: Record<string, unknown> }): Promise<unknown> {
-  const { projectId, roomKey, decisions, kind, value } = body;
-  return call("/pack-set", postJson({ projectId, roomKey, requestId: newRequestId(), decisions, kind, value }));
+/** World builder review H2: an entry written in the same change as another (a design and its placement). */
+export interface RoomPackSetEntry {
+  kind: RoomPackKind;
+  value: Record<string, unknown>;
+}
+
+/** Review H5: the owner sets one place pack entry as their own design; `also`: entries written in the same change. */
+export function postPackSet(
+  body: RoomWriteBase & { kind: RoomPackKind; value: Record<string, unknown>; also?: RoomPackSetEntry[] }
+): Promise<unknown> {
+  const { projectId, roomKey, decisions, kind, value, also } = body;
+  return call("/pack-set", postJson({ projectId, roomKey, requestId: newRequestId(), decisions, kind, value, also: also ?? [] }));
 }
 
 /** World builder: the newest Direction's story spots and staging doors of the scenes set in this room's places. */

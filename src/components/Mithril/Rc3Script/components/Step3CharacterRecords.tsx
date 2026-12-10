@@ -24,6 +24,7 @@ import {
   GENDER_CHOICES,
   GENDER_FIELD,
   HEIGHT_FIELD,
+  heightLooksLikeMetres,
   heightText,
   LOOK_LISTS,
   type FactRow,
@@ -268,6 +269,11 @@ function HeightEditor({
           className="h-9 w-28 rounded-xl border border-line-strong bg-canvas/60 px-3 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/60"
           data-testid="height-input"
         />
+        {heightLooksLikeMetres(value) && (
+          <span className="text-status-failed" role="alert" data-testid="height-metres">
+            {t('rc3_s3rec_height_metres')}
+          </span>
+        )}
       </label>
       {needsReason && (
         <label className="flex min-w-[12rem] flex-1 flex-col gap-1 text-xs text-ink-muted">

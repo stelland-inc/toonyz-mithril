@@ -120,8 +120,12 @@ export function PackEditor({ projectId, page, records, busy, onStart, onSet }: P
   const furniture = () => {
     const [x1, y1, x2, y2, h] = ["fx1", "fy1", "fx2", "fy2", "fh"].map((k) => num(v(k)));
     if (!ok(x1, y1, x2, y2, h) || !v("fobj")) return;
+    // review H2: a placement rewritten here keeps its design, facing, anchor and wall (only its box and height change)
+    const old = page.pack?.objects.find((o) => o.objectId === v("fobj"));
+    const { origin: _o, at: _a, ...kept } = (old ?? {}) as Record<string, unknown>;
     onSet("objects", {
-      objectId: v("fobj"), box: [Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2)], z: [0, h],
+      ...kept, objectId: v("fobj"), box: [Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2)],
+      z: old && old.anchor && old.anchor !== "floor" ? [old.z[0], old.z[0] + h] : [0, h],
     });
   };
   const objects = [...objectsById(page).values()];

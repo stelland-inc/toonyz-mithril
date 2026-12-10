@@ -292,15 +292,19 @@ def staging_lists(direction_doc: dict[str, Any] | None, asset_ids: list[str]) ->
         shot_id = shot.get("shot_id") if isinstance(shot, dict) else None
         if not shot_id or not wanted & set(shot.get("asset_ids") or []):
             continue
-        scene = sg._scene(sg._current_graph_with(direction_doc, shot_id))
-        for zone_id, z in sg._zones(scene).items():
+        try:
+            scene = sg._scene(sg._current_graph_with(direction_doc, shot_id))
+            found_zones, found_doors = sg._zones(scene), sg._openings(scene)
+        except Exception:  # review Low: a scene the readers cannot read lists nothing; the editor still opens
+            continue
+        for zone_id, z in found_zones.items():
             if zone_id:
                 entry = zones.setdefault(zone_id, {"zoneId": zone_id,
                                                    "label": str((z or {}).get("description") or (z or {}).get("label")
                                                                or zone_id), "shots": []})
                 if shot_id not in entry["shots"]:
                     entry["shots"].append(shot_id)
-        for opening_id, o in sg._openings(scene).items():
+        for opening_id, o in found_doors.items():
             if opening_id:
                 entry = doors.setdefault(opening_id, {"stagingId": opening_id,
                                                       "label": str((o or {}).get("description") or (o or {}).get("label")

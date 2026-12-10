@@ -5990,7 +5990,7 @@ export const TRANSLATIONS = {
   rc4_wb_gap_reference: { ko: "{name}: 디자인 사진이 없어요", en: "{name}: no design picture" },
   rc4_wb_gap_size: { ko: "{name}: 크기가 없어요", en: "{name}: no size" },
   rc4_wb_gap_size_conflict: { ko: "{name}: 놓인 크기와 디자인 크기가 달라요", en: "{name}: its placed size differs from its design's" },
-  rc4_wb_gap_stale_view: { ko: "사진 {id}: 배치가 바뀐 뒤라 다시 확인이 필요해요", en: "picture {id}: the layout changed since it was approved" },
+  rc4_wb_gap_stale_view: { ko: "{id}: 승인 뒤에 배치가 바뀌어서 이 사진이 지금 배치를 보여 주는지 다시 확인이 필요해요", en: "{id}: the layout changed since this picture was approved; check that it still shows the place as it is now" },
   rc4_wb_height_cm: { ko: "높이 (cm)", en: "height (cm)" },
   rc4_wb_hinge: { ko: "경첩", en: "Hinge" },
   rc4_wb_hinge_a: { ko: "첫째 끝", en: "first end" },
@@ -6058,6 +6058,11 @@ export const TRANSLATIONS = {
   rc3_s3rec_field_height: { ko: "키", en: "Height" },
   rc3_s3rec_height_label: { ko: "{field} (cm 단위)", en: "{field} (cm)" },
   rc3_s3rec_height_hint: { ko: "승인한 키만 장면의 크기 비교에 쓰여요. 이야기가 크기를 바꾸면(변신) 그 버전에서 따로 정해요.", en: "Only an approved height is used to keep people and rooms in scale. If the story changes a size (a transformation), set it on that version." },
+  rc4_wb_number_needed: { ko: "위치, 높이, 방향은 숫자로 적어 주세요", en: "Write the position, height and facing as numbers" },
+  rc4_wb_wall_needed: { ko: "벽에 거는 물건은 어느 벽인지 골라 주세요", en: "Pick the wall a wall-mounted object hangs on" },
+  rc4_wb_design_pick: { ko: "물건 디자인", en: "Object design" },
+  rc4_wb_staging_kept: { ko: "이 목록에 없는 연출 문 {n}개도 그대로 이어져 있어요", en: "{n} more Direction doors not listed here stay linked" },
+  rc3_s3rec_height_metres: { ko: "키는 센티미터로 적어 주세요 (1.58이 아니라 158)", en: "Write the height in centimetres (158, not 1.58)" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

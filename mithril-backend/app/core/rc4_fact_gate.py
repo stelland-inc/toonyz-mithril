@@ -248,8 +248,11 @@ def bound_rooms(rooms: dict[str, dict[str, Any]] | None, asset_id: str) -> list[
 
 
 def room_views(rooms: dict[str, dict[str, Any]] | None, room_key: str) -> list[dict[str, Any]]:
-    """The approved views (master, views, plates) of one approved place record."""
-    return list((((rooms or {}).get(room_key) or {}).get("pack") or {}).get("views") or [])
+    """The approved views (master, views, plates) of one approved place record that show its layout as approved
+    (review M1: a stale picture, one of an earlier layout, is no approved picture of the place)."""
+    from app.core import rc4_place_pack as place_pack
+
+    return place_pack.current_views(((rooms or {}).get(room_key) or {}).get("pack"))
 
 
 def place_pictures(rooms: dict[str, dict[str, Any]] | None, asset_ids: list[str]) -> dict[str, set[str]]:
@@ -279,7 +282,8 @@ def _places(direction_doc: dict[str, Any], shot_id: str, frame: dict[str, Any] |
                                 f"Two approved place records ({', '.join(keys)}) both claim {asset_id}; keep one."))
         elif not any(v["role"] == "master" for v in room_views(rooms, keys[0])):
             out.append(_finding(PLACE_NO_REFERENCE, "step3", asset_id,
-                                f"The place {keys[0]} of {shot_id} has no approved main picture."))
+                                f"The place {keys[0]} of {shot_id} has no approved main picture that shows its "
+                                "current layout."))
     zones = spec.get("zones") if isinstance(spec.get("zones"), dict) else {}
     # Review M5a: a zone is seen when someone in frame stands in it (``shown``) or when it is the far side of an open
     # door the shot looks through (``farSide``, named by its description).
@@ -823,8 +827,8 @@ def fresh_views(frame: Any, rooms: dict[str, dict[str, Any]] | None) -> bool:
     # Re-review N-4: the views of the shot's own places (the layouts its snapshot's places bind), not the project's
     places = {str(k)[len("WORLD:"):].rsplit(":", 1)[0] for k in snapshot if str(k).startswith("WORLD:")}
     frames = {(r.get("pack") or {}).get("frameId") for k, r in rooms.items() for p in places if k in bound_rooms(rooms, p)}
-    approved = {_norm_ref(v.get("imageRef")) for r in rooms.values() if (r.get("pack") or {}).get("frameId") in frames
-                for v in ((r.get("pack") or {}).get("views") or [])}
+    approved = {_norm_ref(v.get("imageRef")) for k, r in rooms.items() if (r.get("pack") or {}).get("frameId") in frames
+                for v in room_views(rooms, k)}  # review M1: a picture gone stale since the draw is no longer approved
     return used <= approved
 
 

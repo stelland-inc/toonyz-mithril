@@ -22,6 +22,7 @@ import {
   typedText,
   versionView,
   HEIGHT_FIELD,
+  heightLooksLikeMetres,
   heightText,
   type FactRow,
 } from './step3Records';
@@ -376,6 +377,13 @@ describe('world builder: the approved height (W6)', () => {
     expect(heightText('158')).toEqual({ ko: '158 cm', en: '158 cm' });
     expect(heightText(' 15,5 ')).toEqual({ ko: '15.5 cm', en: '15.5 cm' });
     for (const bad of ['', 'tall', '0', '-3', '1000']) expect(heightText(bad)).toBeNull();
+    // review Low: a height in metres ("1.58") is never read as 1.6 cm; a whole small number stays centimetres
+    for (const metres of ['1.58', '1,9', '0.5']) {
+      expect(heightText(metres)).toBeNull();
+      expect(heightLooksLikeMetres(metres)).toBe(true);
+    }
+    expect(heightText('12')).toEqual({ ko: '12 cm', en: '12 cm' });
+    expect(heightLooksLikeMetres('158')).toBe(false);
   });
 
   it('a transformation version is always offered its own height; another version only shows one it has', () => {

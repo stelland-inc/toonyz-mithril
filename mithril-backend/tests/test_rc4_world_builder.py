@@ -118,6 +118,24 @@ def test_a_turned_footprint_keeps_its_size_and_turns_about_its_centre():
     assert pp.footprint_size({"box": [0, 0, 1, 2], "rotation": 90}) == (1, 2)
 
 
+@pytest.mark.parametrize("wall", [7, -1, 0, 2])
+def test_a_mounted_object_names_a_wall_of_the_outline_that_it_touches(wall):
+    """Review M5: wall 7 is not there; -1 is no number; walls 0 and 2 are across the room or on the other wing."""
+    pack = pp.set_entry(_pack(), "objects", {**AC, "wall": wall}, by=OWNER, at=AT)
+    found = [e for e in pp.placement_errors(pack) if e["code"] == "PACK_WALL"]
+    assert found == [{"code": "PACK_WALL", "id": "obj_ac", "wall": wall}]
+    assert {"code": "PACK_WALL", "id": "obj_ac", "wall": wall} in pp.approval_errors(pack, OBJECTS) or wall == -1
+
+
+def test_a_mounted_object_on_its_own_wall_passes_and_a_floor_one_names_none():
+    assert [e for e in pp.placement_errors(_pack()) if e["code"] == "PACK_WALL"] == []
+    near = pp.set_entry(_pack(), "objects", {**AC, "box": [1.0, 4.7, 1.8, 4.9]}, by=OWNER, at=AT)  # 10 cm off: kept
+    assert pp.wall_errors(near) == []
+    far = pp.set_entry(_pack(), "objects", {**AC, "box": [1.0, 4.5, 1.8, 4.7]}, by=OWNER, at=AT)  # 30 cm off
+    assert pp.wall_errors(far) == [{"code": "PACK_WALL", "id": "obj_ac", "wall": 4}]
+    assert pp.wall_errors({**_pack(), "room": None}) == []
+
+
 # --- pictures stamped with their layout --------------------------------------------------------------------------------------
 
 
@@ -130,7 +148,11 @@ def test_approval_stamps_each_picture_with_its_layout_and_a_changed_layout_makes
     assert pp.stale_views(pp.read(moved)) == ["master"]
     assert pp.stamp_views(moved)["views"][0]["basis"] == basis  # a stamped picture is never stamped again silently
     confirmed = pp.confirm_view(moved, "master", by=OWNER)
-    assert "basis" not in confirmed["views"][0] and pp.stale_views(pp.read(confirmed)) == []
+    # review M2: a confirmation stamps the picture with the layout as it is at that moment
+    assert confirmed["views"][0]["basis"]["layout"] == pp.layout_digest(pp.read(confirmed))
+    assert pp.stale_views(pp.read(confirmed)) == []
+    again = pp.set_entry(confirmed, "objects", {**BED, "box": [0.2, 2.9, 1.2, 4.9]}, by=OWNER, at=AT)
+    assert pp.stale_views(pp.read(again)) == ["master"]  # changed after the confirmation: stale again
     with pytest.raises(pp.PackError, match="OWNER_ONLY"):
         pp.confirm_view(moved, "master", by=SCRIPT)
     with pytest.raises(pp.PackError, match="NO_ENTRY"):
@@ -138,8 +160,39 @@ def test_approval_stamps_each_picture_with_its_layout_and_a_changed_layout_makes
 
 
 def test_a_view_s_basis_has_its_shape():
-    pack = pp.set_entry(_pack(), "views", {**MASTER, "basis": {"layout": 3}}, by=OWNER, at=AT)
+    pack = _pack()
+    pack["views"][0]["basis"] = {"layout": 3}
     assert any(e.endswith("BASIS") for e in pp.errors(pack, OBJECTS))
+
+
+def test_a_picture_s_basis_is_the_server_s_never_written_by_a_change():
+    """Review M2: a change never writes a basis; the same picture keeps its own; a replaced picture has none."""
+    stamped = pp.stamp_views(_pack())
+    basis = stamped["views"][0]["basis"]
+    forged = pp.set_entry(pp.new_pack(FRAME), "views", {**MASTER, "basis": {"layout": "x", "designs": {}}},
+                          by=OWNER, at=AT)
+    assert "basis" not in forged["views"][0]
+    moved = pp.set_entry(stamped, "objects", {**BED, "box": [0.3, 2.9, 1.3, 4.9]}, by=OWNER, at=AT)
+    rewritten = pp.set_entry(moved, "views", {**MASTER, "basis": None, "crops": {}}, by=OWNER, at=AT)
+    assert rewritten["views"][0]["basis"] == basis and pp.stale_views(pp.read(rewritten)) == ["master"]
+    replaced = pp.set_entry(moved, "views", {**MASTER, "imageRef": "https://cdn/flat2.png"}, by=OWNER, at=AT)
+    assert "basis" not in replaced["views"][0]  # a new picture: stamped when this version is approved
+
+
+def test_a_picture_approved_before_stamping_shows_the_layout_it_was_approved_with():
+    """Review M2: an unstamped picture the previous approved version already held is stamped with that version's
+    layout (stale if the layout changed since), never silently with the new one; a new picture shows the new one."""
+    previous = _pack()  # approved before pictures were stamped: no basis
+    moved = pp.set_entry(previous, "objects", {**BED, "box": [0.3, 2.9, 1.3, 4.9]}, by=OWNER, at=AT)
+    new = {**MASTER, "viewId": "v_new", "imageRef": "https://cdn/new.png", "role": "view"}
+    moved = pp.set_entry(moved, "views", new, by=OWNER, at=AT)
+    stamped = pp.stamp_views(moved, previous)
+    by_id = {v["viewId"]: v["basis"]["layout"] for v in stamped["views"]}
+    assert by_id["master"] == pp.layout_digest(pp.read(previous)) != by_id["v_new"]
+    assert pp.stale_views(pp.read(stamped)) == ["master"]
+    unchanged = pp.stamp_views(previous, previous)  # nothing changed: the picture is current
+    assert pp.stale_views(pp.read(unchanged)) == []
+    assert pp.stale_views(pp.read(pp.stamp_views(moved))) == []  # no previous version: the first approval
 
 
 def _record_ops():
@@ -170,7 +223,11 @@ def test_the_record_s_approval_stamps_its_pictures_and_the_owner_confirms_one_la
     assert pp.stale_views(pp.read(pending)) == ["master"]  # the picture shows the bed where it was
     confirmed = rooms.change(changed, [{"op": "pack_confirm", "id": "master"}], decisions=len(changed["decisions"]),
                              by=OWNER, at=LATER, reason="the picture still shows it")["history"]
-    assert "basis" not in confirmed["versions"][-1]["content"]["pack"]["views"][0]
+    pack = confirmed["versions"][-1]["content"]["pack"]
+    assert pp.stale_views(pp.read(pack)) == []  # review M2: stamped with the layout as confirmed
+    again = rooms.approve(confirmed, version=confirmed["head"]["pending"], decisions=len(confirmed["decisions"]),
+                          by=OWNER, at=LATER, reason="checked", approvers=APPROVERS, session_ref=REF)["history"]
+    assert pp.stale_views(pp.read(again["versions"][-1]["content"]["pack"])) == []
 
 
 # --- the solver and the WORLD words ------------------------------------------------------------------------------------------
@@ -298,6 +355,43 @@ def test_a_stale_picture_is_never_a_reference():
     assert service.place_world({"room_flat": {"pack": moved, "objectWords": {}}}, ["BG:L1"])["pictures"] == []
 
 
+def test_a_stale_picture_is_no_approved_picture_of_the_place_anywhere():
+    """Review M1: the gate's place pictures, its main-picture check and its freshness check leave a stale one out."""
+    stamped = pp.read(pp.stamp_views(_pack()))
+    moved = copy.deepcopy(stamped)
+    moved["objects"][0]["box"] = [0.3, 2.9, 1.3, 4.9]
+    now, then = {"room_flat": {"pack": stamped}}, {"room_flat": {"pack": moved}}
+    assert [v["viewId"] for v in g.room_views(now, "room_flat")] == ["master"] and g.room_views(then, "room_flat") == []
+    assert g.place_pictures(now, ["BG:L1"]) == {"BG:L1": {g._norm_ref(MASTER["imageRef"])}}
+    assert g.place_pictures(then, ["BG:L1"]) == {"BG:L1": set()}
+    found, approved = g.approved_pictures({}, [{"assetId": "BG:L1", "imageRef": MASTER["imageRef"], "kind": "view"}],
+                                          "S1", rooms=then)
+    assert approved == {} and [f["code"] for f in found] == [g.REFERENCE_NOT_APPROVED]
+    frame = {"factGate": {"snapshot": {"WORLD:BG:L1:S1": {"view": MASTER["imageRef"]}}}}
+    assert g.fresh_views(frame, now) is True and g.fresh_views(frame, then) is False
+    assert pp.current_views(None) == [] and pp.current_views(stamped) == stamped["views"]
+
+
+def test_one_crop_references_every_placement_of_its_design():
+    """Review M3: the crop names the object it cuts, so a second bed of the same design is referenced as well."""
+    pack = _pack()
+    pack = pp.set_entry(pack, "designs", {**BED_DESIGN, "reference": {"kind": "crop", "viewId": "master",
+                                                                      "objectId": "obj_bed"}}, by=OWNER, at=AT)
+    pack = pp.set_entry(pack, "objects", {**BED, "objectId": "obj_bed2", "box": [1.3, 0.2, 2.3, 2.2]}, by=OWNER, at=AT)
+    world = pp.world({"room_flat": pp.read(pack)})
+    referenced = {o["objectId"]: o["referenced"] for o in world["objects"]}
+    assert referenced["room_flat.obj_bed"] is True and referenced["room_flat.obj_bed2"] is True
+    gone = pp.set_entry(pack, "views", {**MASTER, "crops": {}}, by=OWNER, at=AT)  # the crop no longer cut
+    assert not any(o["referenced"] for o in pp.world({"room_flat": pp.read(gone)})["objects"]
+                   if o.get("designId") == "d_bed")
+    old = pp.set_entry(pack, "designs", BED_DESIGN, by=OWNER, at=AT)  # an older crop reference: this object's own
+    assert {o["objectId"]: o["referenced"] for o in pp.world({"room_flat": pp.read(old)})["objects"]}[
+        "room_flat.obj_bed2"] is False
+    bad = pp.set_entry(pack, "designs", {**BED_DESIGN, "reference": {"kind": "crop", "viewId": "master",
+                                                                     "objectId": "a b"}}, by=OWNER, at=AT)
+    assert any(e.endswith("REFERENCE") for e in pp.errors(bad, OBJECTS | {"obj_bed2"}))
+
+
 # --- the import proposes designs -------------------------------------------------------------------------------------------
 
 
@@ -316,12 +410,22 @@ def test_the_measured_import_proposes_each_object_s_design_as_a_suggestion():
     designs = {d["designId"]: d for d in pack["designs"]}
     assert {d["origin"] for d in pack["designs"]} == {pp.SUGGESTED}
     assert designs["obj_bed"]["size"] == {"w": 1.2, "d": 2.0, "h": 0.5} and designs["obj_bed"]["category"] == "furniture"
-    assert designs["obj_bed"]["reference"] == {"kind": "crop", "viewId": "master"}
+    assert designs["obj_bed"]["reference"] == {"kind": "crop", "viewId": "master", "objectId": "obj_bed"}
     assert designs["obj_ac"]["category"] == "fixture" and designs["obj_ac"]["reference"] is None
     placed = {o["objectId"]: o for o in pack["objects"]}
     assert placed["obj_ac"]["anchor"] == "wall" and placed["obj_ac"]["wall"] == 2  # the north edge, (4,5)-(0,5)
     assert placed["obj_bed"]["anchor"] == "floor" and "rotation" not in placed["obj_bed"]  # orientation unknown
     assert pp.placement_errors(pack) == []
+
+
+def test_a_box_measured_just_off_the_floor_stands_on_it_with_its_height_kept():
+    """Review M6: up to 5 cm off the floor is the floor (never refused as a floor object off the floor)."""
+    record = {"placeKey": "BG:L1", "rooms": [{"roomId": "flat", "polygon": [[0, 0], [4, 0], [4, 5], [0, 5]],
+                                              "height": 2.5}], "openings": [], "zones": [], "pictures": [],
+              "objects": [{"objectId": "bed", "room": "flat", "box": [0, 3, 1.2, 5], "z": [0.03, 0.53]}]}
+    pack = pp.from_world(record, "flat", {"flat": "room_flat"}, FRAME, by=SCRIPT, at=AT, object_ids={"bed": "obj_bed"})
+    assert pack["objects"][0]["z"] == [0, 0.5] and pack["objects"][0]["anchor"] == "floor"
+    assert pp.errors(pack, {"obj_bed"}) == [] and pp.placement_errors(pack) == []
 
 
 def test_the_staging_lists_are_the_spots_and_doors_of_the_scenes_set_in_the_place(monkeypatch):

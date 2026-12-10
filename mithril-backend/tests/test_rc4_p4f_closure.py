@@ -204,6 +204,10 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     "app/services/rc4_fact_gate.py::plan_shots": (CONSUMER, None, "facts_for_shot per shot, then plan_only (review H4: "
                                                   "every shot planned at 05's gate)"),
     "app/workers/handlers/rc3_clip_generation.py::_fact_gate": (CONSUMER, None, "the service's shot (the clip's gate)"),
+    # World builder (section 3): the Step 3 editor's lists of the Direction's spots and doors, read through the scene
+    # graph's own readers (_current_graph_with, _scene, _zones, _openings); nothing is planned or written.
+    "app/services/rc4_fact_gate.py::staging_lists": (CONSUMER, None, "the scene graph's readers, per shot of the place"),
+    "app/api/routes/rc4_room_records.py::pack_staging": (CONSUMER, None, "the service's staging_lists"),
     "app/services/rc4_fact_gate.py::base_of": (CONSUMER, None, "shot, for a continuity picture's freshness"),
     "app/workers/handlers/rc3_clip_generation.py::_base_of": (CONSUMER, None, "the service's base_of (a chained clip)"),
     # SC-2c: the presence check reads a staging reply's in_frame and performances; who is there comes from the engine

@@ -193,7 +193,7 @@ class AnswerCount(_Request):
 
 class PackDecision(_Request):
     action: Literal["accept", "remove", "accept_all"]
-    kind: Literal["", "room", "openings", "objects", "zones", "bindings", "views", "items"] = ""  # review L1
+    kind: Literal["", "room", "openings", "objects", "zones", "bindings", "views", "items", "designs"] = ""  # review L1
     entryId: str = Field(default="", max_length=130)  # noqa: N815
 
 
@@ -204,10 +204,21 @@ class PackImport(_Request):
     linked: dict[str, str] = Field(default_factory=dict, max_length=20)  # world room ID -> room record key
 
 
-class PackSet(_Request):
-    """Review H5: the owner writes one place pack entry as their own design (a correction, or one made by hand)."""
-    kind: Literal["room", "openings", "objects", "zones", "bindings", "views", "items"]
+_PACK_KIND = Literal["room", "openings", "objects", "zones", "bindings", "views", "items", "designs"]
+
+
+class PackEntry(BaseModel):
+    kind: _PACK_KIND
     value: dict[str, Any]
+
+
+class PackSet(_Request):
+    """Review H5: the owner writes one place pack entry as their own design (a correction, or one made by hand).
+    World builder review H2: ``also`` holds the entries written with it in the same change (one new version, all or
+    none): a design and the placement that uses it; an outline and the mounted objects whose wall numbers it moves."""
+    kind: _PACK_KIND
+    value: dict[str, Any]
+    also: list[PackEntry] = Field(default_factory=list, max_length=60)
 
 
 class PackStart(_Request):
@@ -515,10 +526,17 @@ async def pack_set(body: PackSet, user: AuthenticatedUser) -> dict:
     history = await _history_as_read(root, body)
     if room_page.shown_content(history).get("schema") != rooms.SCHEMA_V2:
         raise _refused("NO_PACK", "This room has no place pack", status.HTTP_409_CONFLICT)
-    if body.kind == "views" and not own_picture(body.projectId, body.value.get("imageRef")):
-        raise _refused("PICTURE_URL", "A place picture must be one of this project's own pictures", 422)
-    return await _change(root, body, [{"op": "pack_set", "kind": body.kind, "value": body.value}],
-                         f"the owner set the place pack's {body.kind}", writer(user))
+    entries = [(body.kind, body.value), *((e.kind, e.value) for e in body.also)]
+    for kind, value in entries:
+        if kind == "views" and not own_picture(body.projectId, value.get("imageRef")):
+            raise _refused("PICTURE_URL", "A place picture must be one of this project's own pictures", 422)
+        ref = value.get("reference") if kind == "designs" else None
+        if isinstance(ref, dict) and ref.get("kind") == "picture" and not own_picture(body.projectId, ref.get("imageRef")):
+            # review M4: a design's reference picture is one of this project's own pictures too
+            raise _refused("PICTURE_URL", "An object's reference picture must be one of this project's own pictures", 422)
+    return await _change(root, body, [{"op": "pack_set", "kind": k, "value": v} for k, v in entries],
+                         f"the owner set the place pack's {' and '.join(dict.fromkeys(k for k, _ in entries))}",
+                         writer(user))
 
 
 @router.post("/new-space")

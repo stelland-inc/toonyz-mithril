@@ -211,7 +211,7 @@ function RoomRecordContent({ rooms, page, projectId, runId }: { rooms: RoomRecor
           pack={page.pack}
           records={rooms.list?.records ?? []}
           editable={Boolean(page.available?.approve) && !busy}
-          onSet={(kind, value) => void rooms.setPack(kind, value)}
+          onSet={(kind, value, also) => void rooms.setPack(kind, value, also)}
           onDecide={(action, kind, entryId) => void rooms.decidePack(action, kind, entryId)}
           onConfirmView={(viewId) => void rooms.confirmView(viewId)}
           review={

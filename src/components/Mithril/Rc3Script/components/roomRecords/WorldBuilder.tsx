@@ -11,6 +11,7 @@ import {
   type RoomPackDesign,
   type RoomPackEntry,
   type RoomPackKind,
+  type RoomPackSetEntry,
   type RoomPackStaging,
   type RoomPackView,
   type RoomPage,
@@ -18,7 +19,7 @@ import {
 } from "@/lib/rc4/roomRecords";
 import { TechnicalDetails } from "../DirectionReviewRail";
 import { PlanEditor, strip, type PlanSelection } from "./PlanEditor";
-import { area, boxAt, bounds, centreOf, compass, round, sizeOf, walls, type Pt } from "./planGeometry";
+import { area, boxAt, bounds, centreOf, compass, nearestWall, renumberedWalls, round, sizeOf, walls, type Pt } from "./planGeometry";
 import { ORIGIN_KEY, objectName, objectsById, roomTitle } from "./roomWords";
 
 /**
@@ -41,7 +42,7 @@ interface WorldBuilderProps {
   pack: RoomPack;
   records: RoomRecordSummary[];
   editable: boolean;
-  onSet: (kind: RoomPackKind, value: Record<string, unknown>) => void;
+  onSet: (kind: RoomPackKind, value: Record<string, unknown>, also?: RoomPackSetEntry[]) => void;
   onDecide: (action: "accept" | "remove", kind: RoomPackKind, entryId: string) => void;
   onConfirmView: (viewId: string) => void;
   review: ReactNode;
@@ -133,7 +134,10 @@ function missingFacts(pack: RoomPack, names: Record<string, string>, t: (k: Tran
     }
     if (o.rotation === null || o.rotation === undefined) out.push({ level: "missing", text: interpolate(t("rc4_wb_gap_orientation"), { name }) });
   }
-  for (const id of pack.staleViews ?? []) out.push({ level: "stale", text: interpolate(t("rc4_wb_gap_stale_view"), { id }) });
+  for (const id of pack.staleViews ?? []) {
+    const view = pack.views.find((v) => v.viewId === id);
+    out.push({ level: "stale", text: interpolate(t("rc4_wb_gap_stale_view"), { id: view ? viewWords(view, t) : t("rc4_pack_pictures") }) });
+  }
   if (pack.suggested > 0) out.push({ level: "suggested", text: interpolate(t("rc4_pack_left"), { n: String(pack.suggested) }) });
   return out;
 }
@@ -267,12 +271,13 @@ function DesignsPanel({ pack, designs, names, editable, onSet, onDecide }: {
                   names[o.objectId] ?? o.objectId
                 )}
                 {editing === `new:${o.objectId}` && (
-                  <DesignForm pack={pack} initial={{ designId: `d_${o.objectId}`, name: names[o.objectId] ?? "", category: "furniture",
+                  <DesignForm pack={pack} objectId={o.objectId} initial={{ designId: `d_${o.objectId}`, name: names[o.objectId] ?? "", category: "furniture",
                     size: { w: round(sizeOf(o.box).w), d: round(sizeOf(o.box).d), h: round(o.z[1] - o.z[0]) }, material: null, colour: null,
                     look: null, front: null, back: null, reference: null }}
                     onSave={(v) => {
-                      onSet("designs", { ...v });
-                      onSet("objects", { ...strip(o), designId: v.designId });
+                      // review H2: the design and the placement that uses it are one change (two writes against the
+                      // same version would have the second refused)
+                      onSet("designs", { ...v }, [{ kind: "objects", value: { ...strip(o), designId: v.designId } }]);
                       setEditing(null);
                     }} />
                 )}
@@ -295,7 +300,7 @@ function Reference({ design, pack }: { design: RoomPackDesign; pack: RoomPack })
     return <img src={ref.imageRef} alt={design.name} className="aspect-video w-full rounded object-cover" />;
   }
   const view = pack.views.find((v) => v.viewId === ref.viewId);
-  const objectId = pack.objects.find((o) => o.designId === design.designId)?.objectId;
+  const objectId = ref.objectId ?? pack.objects.find((o) => o.designId === design.designId)?.objectId;
   const crop = view && objectId ? view.crops?.[objectId] : undefined;
   if (!view || !crop || !view.size) return <div className="flex aspect-video items-center justify-center rounded bg-black/30 text-xs text-status-failed">{t("rc4_wb_no_reference")}</div>;
   const [x0, y0, x1, y1] = crop;
@@ -312,7 +317,7 @@ function Reference({ design, pack }: { design: RoomPackDesign; pack: RoomPack })
   );
 }
 
-function DesignForm({ initial, pack, onSave }: { initial: RoomPackDesign; pack: RoomPack; onSave: (value: RoomPackDesign) => void }) {
+function DesignForm({ initial, pack, onSave, objectId }: { initial: RoomPackDesign; pack: RoomPack; onSave: (value: RoomPackDesign) => void; objectId?: string }) {
   const { t } = useLanguage();
   const [d, setD] = useState({
     name: initial.name, category: initial.category, w: cm(initial.size?.w), dd: cm(initial.size?.d), h: cm(initial.size?.h),
@@ -328,8 +333,16 @@ function DesignForm({ initial, pack, onSave }: { initial: RoomPackDesign; pack: 
   const save = () => {
     const sizes = [d.w, d.dd, d.h].map((v) => Number(v) / 100);
     const size = sizes.every((v) => Number.isFinite(v) && v > 0) ? { w: sizes[0], d: sizes[1], h: sizes[2] } : null;
+    // review M3: a crop names the object it cuts (this design's first placement cut in that picture)
+    const cut = (viewId: string) => {
+      const crops = pack.views.find((v) => v.viewId === viewId)?.crops ?? {};
+      const own = initial.reference?.kind === "crop" ? initial.reference.objectId : undefined;
+      return [own, objectId, ...pack.objects.filter((o) => o.designId === initial.designId).map((o) => o.objectId)]
+        .find((id): id is string => !!id && id in crops);
+    };
+    const cutId = d.refKind === "crop" && d.refValue ? cut(d.refValue) : undefined;
     const reference = d.refKind === "picture" && d.refValue ? { kind: "picture" as const, imageRef: d.refValue }
-      : d.refKind === "crop" && d.refValue ? { kind: "crop" as const, viewId: d.refValue } : null;
+      : d.refKind === "crop" && d.refValue ? { kind: "crop" as const, viewId: d.refValue, ...(cutId ? { objectId: cutId } : {}) } : null;
     const words = (v: string) => (v.trim() ? v.trim() : null);
     onSave({ designId: initial.designId, name: d.name.trim() || initial.designId, category: d.category, size, material: words(d.material),
       colour: words(d.colour), look: words(d.look), front: words(d.front), back: words(d.back), reference });
@@ -419,8 +432,12 @@ function Inspector({ pack, selected, names, records, staging, editable, onSet, o
 }) {
   const { t, language } = useLanguage();
   const [f, setF] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
   const key = selected ? `${selected.kind}:${"id" in selected ? selected.id : selected.index}` : "";
-  useEffect(() => setF({}), [key]);
+  useEffect(() => {
+    setF({});
+    setError(null);
+  }, [key]);
   if (!selected) return <p className="text-sm text-ink-muted" data-testid="wb-inspector">{t("rc4_wb_select_hint")}</p>;
   const v = (k: string, fallback: string) => f[k] ?? fallback;
   const set = (k: string) => (value: string) => setF({ ...f, [k]: value });
@@ -430,23 +447,45 @@ function Inspector({ pack, selected, names, records, staging, editable, onSet, o
   if (selected.kind === "objects") {
     const o = pack.objects.find((x) => x.objectId === selected.id);
     if (!o) return null;
-    const design = (pack.designs ?? []).find((d) => d.designId === o.designId);
+    const designId = v("design", o.designId ?? "");
+    const design = (pack.designs ?? []).find((d) => d.designId === designId);
     const [cx, cy] = centreOf(o.box);
     const size = design?.size ?? { w: sizeOf(o.box).w, d: sizeOf(o.box).d, h: o.z[1] - o.z[0] };
+    // review M10: an older mounted object with no anchor reads as hung on its nearest wall, so a save is never refused
+    // for an anchor without its wall
+    const anchorNow = o.anchor ?? (o.z[0] > 0.05 ? "wall" : "floor");
+    const wallNow = o.wall ?? (anchorNow === "wall" && polygon.length >= 3 ? nearestWall(polygon, [cx, cy]) : null);
     const save = () => {
       const x = num("x", cx);
       const y = num("y", cy);
-      const rot = v("rot", o.rotation === null || o.rotation === undefined ? "" : String(o.rotation));
+      const rot = v("rot", o.rotation === null || o.rotation === undefined ? "" : String(o.rotation)).trim();
       const z0 = num("z0", o.z[0]);
-      const anchor = v("anchor", o.anchor ?? (o.z[0] > 0.05 ? "wall" : "floor"));
-      const wall = v("wall", o.wall === null || o.wall === undefined ? "" : String(o.wall));
-      if (![x, y, z0].every(Number.isFinite)) return;
-      onSet("objects", { ...strip(o), box: boxAt(x, y, size.w, size.d), z: [round(anchor === "floor" ? 0 : z0), round((anchor === "floor" ? 0 : z0) + size.h)],
-        rotation: rot === "" ? null : ((Number(rot) % 360) + 360) % 360, anchor, wall: anchor === "wall" && wall !== "" ? Number(wall) : null });
+      const anchor = v("anchor", anchorNow);
+      const wall = v("wall", wallNow === null ? "" : String(wallNow));
+      // review Low: a facing that is not a number is said, never sent as "unknown"
+      if (![x, y, z0].every(Number.isFinite) || (rot !== "" && !Number.isFinite(Number(rot)))) {
+        setError(t("rc4_wb_number_needed"));
+        return;
+      }
+      if (anchor === "wall" && wall === "") {
+        setError(t("rc4_wb_wall_needed"));
+        return;
+      }
+      setError(null);
+      onSet("objects", { ...strip(o), designId: designId || null, box: boxAt(x, y, size.w, size.d),
+        z: [round(anchor === "floor" ? 0 : z0), round((anchor === "floor" ? 0 : z0) + size.h)],
+        rotation: rot === "" ? null : ((Number(rot) % 360) + 360) % 360, anchor, wall: anchor === "wall" ? Number(wall) : null });
     };
     return (
       <div className="space-y-2 rounded-md border border-line p-2" data-testid="wb-inspector">
         <h5 className="font-semibold text-ink">{names[o.objectId] ?? o.objectId}</h5>
+        <label className="flex flex-col text-xs text-ink-muted">
+          {t("rc4_wb_design_pick")}
+          <select className="mt-0.5 rounded border border-line bg-transparent p-1 text-sm text-ink" value={designId} onChange={(e) => set("design")(e.target.value)} data-testid="wb-obj-design">
+            <option value="">{t("rc4_wb_gap_design_short")}</option>
+            {(pack.designs ?? []).map((d) => <option key={d.designId} value={d.designId}>{d.name}</option>)}
+          </select>
+        </label>
         <p className="text-xs text-ink-muted">
           {design ? interpolate(t("rc4_wb_design_size"), { name: design.name, w: cm(size.w), d: cm(size.d), h: cm(size.h) }) : t("rc4_wb_gap_design_short")}
         </p>
@@ -457,14 +496,14 @@ function Inspector({ pack, selected, names, records, staging, editable, onSet, o
           <NumberField label={t("rc4_wb_elevation")} value={v("z0", o.z[0].toFixed(2))} onChange={set("z0")} testId="wb-obj-z0" />
           <label className="flex flex-col text-xs text-ink-muted">
             {t("rc4_wb_anchor")}
-            <select className="mt-0.5 rounded border border-line bg-transparent p-1 text-sm text-ink" value={v("anchor", o.anchor ?? (o.z[0] > 0.05 ? "wall" : "floor"))} onChange={(e) => set("anchor")(e.target.value)} data-testid="wb-obj-anchor">
+            <select className="mt-0.5 rounded border border-line bg-transparent p-1 text-sm text-ink" value={v("anchor", anchorNow)} onChange={(e) => set("anchor")(e.target.value)} data-testid="wb-obj-anchor">
               {(["floor", "wall", "ceiling"] as const).map((a) => <option key={a} value={a}>{t(`rc4_wb_anchor_${a}` as TranslationKey)}</option>)}
             </select>
           </label>
-          {v("anchor", o.anchor ?? "floor") === "wall" && (
+          {v("anchor", anchorNow) === "wall" && (
             <label className="flex flex-col text-xs text-ink-muted">
               {t("rc4_wb_wall")}
-              <select className="mt-0.5 rounded border border-line bg-transparent p-1 text-sm text-ink" value={v("wall", o.wall === null || o.wall === undefined ? "" : String(o.wall))} onChange={(e) => set("wall")(e.target.value)} data-testid="wb-obj-wall">
+              <select className="mt-0.5 rounded border border-line bg-transparent p-1 text-sm text-ink" value={v("wall", wallNow === null ? "" : String(wallNow))} onChange={(e) => set("wall")(e.target.value)} data-testid="wb-obj-wall">
                 <option value="">{t("rc4_pack_import_pick")}</option>
                 {walls(polygon).map((w) => <option key={w.index} value={w.index}>{interpolate(t("rc4_wb_wall_label"), { n: String(w.index + 1), m: w.length.toFixed(2), side: w.facing })}</option>)}
               </select>
@@ -472,6 +511,7 @@ function Inspector({ pack, selected, names, records, staging, editable, onSet, o
           )}
         </div>
         <p className="text-xs text-ink-muted">{t("rc4_wb_rotation_hint")}</p>
+        {error && <p className="text-xs text-status-failed" role="alert" data-testid="wb-obj-error">{error}</p>}
         {editable && <Button size="sm" onClick={save} data-testid="wb-obj-save">{t("rc4_pack_edit_save")}</Button>}
       </div>
     );
@@ -493,10 +533,10 @@ function Inspector({ pack, selected, names, records, staging, editable, onSet, o
       const kind = v("kind", o.kind) as "door" | "arch";
       const leadsTo = v("to", o.leadsTo);
       const into = v("into", o.swingInto === "here" ? "here" : o.swingInto ? "there" : "");
-      const staged = v("staging", o.stagingIds[0] ?? "");
+      const staged = f.staging === undefined ? o.stagingIds : f.staging.split("\n").filter(Boolean);
       onSet("openings", { ...strip(o), kind, label: v("label", o.label).trim() || o.label, span: [a, b], height: h,
         hinge: kind === "arch" ? null : v("hinge", hingeEnd) === "b" ? b : a,
-        swingInto: kind === "arch" || !into ? null : into === "here" ? "here" : leadsTo, leadsTo, stagingIds: staged ? [staged] : [] });
+        swingInto: kind === "arch" || !into ? null : into === "here" ? "here" : leadsTo, leadsTo, stagingIds: staged });
     };
     return (
       <div className="space-y-2 rounded-md border border-line p-2" data-testid="wb-inspector">
@@ -532,12 +572,28 @@ function Inspector({ pack, selected, names, records, staging, editable, onSet, o
               {records.map((r) => <option key={r.roomKey} value={r.roomKey}>{roomTitle(r, t, language)}</option>)}
             </select>
           </label>
-          <label className="flex flex-col text-xs text-ink-muted">{t("rc4_wb_staging_door")}
-            <select className="mt-0.5 rounded border border-line bg-transparent p-1 text-sm text-ink" value={v("staging", o.stagingIds[0] ?? "")} onChange={(e) => set("staging")(e.target.value)} data-testid="wb-door-staging">
-              <option value="">{staging?.direction ? t("rc4_wb_none") : t("rc4_wb_no_direction")}</option>
-              {(staging?.doors ?? []).map((d) => <option key={d.stagingId} value={d.stagingId}>{d.label}</option>)}
-            </select>
-          </label>
+          <fieldset className="flex flex-col text-xs text-ink-muted" data-testid="wb-door-staging">
+            <legend>{t("rc4_wb_staging_door")}</legend>
+            {/* review M10: a doorway may be several of the Direction's doors (each scene names its own) */}
+            {!(staging?.doors ?? []).length && <span>{staging?.direction ? t("rc4_wb_none") : t("rc4_wb_no_direction")}</span>}
+            {(() => {
+              const chosen = f.staging === undefined ? o.stagingIds : f.staging.split("\n").filter(Boolean);
+              const listed = new Set((staging?.doors ?? []).map((d) => d.stagingId));
+              const kept = o.stagingIds.filter((id) => !listed.has(id));
+              return (
+                <>
+                  {(staging?.doors ?? []).map((d) => (
+                    <label key={d.stagingId} className="flex items-center gap-1 text-sm text-ink">
+                      <input type="checkbox" checked={chosen.includes(d.stagingId)} data-testid={`wb-door-staging-${d.stagingId}`}
+                        onChange={(e) => set("staging")((e.target.checked ? [...chosen, d.stagingId] : chosen.filter((x) => x !== d.stagingId)).join("\n"))} />
+                      {d.label}
+                    </label>
+                  ))}
+                  {kept.length > 0 && <span>{interpolate(t("rc4_wb_staging_kept"), { n: String(kept.length) })}</span>}
+                </>
+              );
+            })()}
+          </fieldset>
         </div>
         {editable && <Button size="sm" onClick={save} data-testid="wb-door-save">{t("rc4_pack_edit_save")}</Button>}
       </div>
@@ -584,7 +640,11 @@ function Inspector({ pack, selected, names, records, staging, editable, onSet, o
         <div className="flex gap-1">
           <Button size="sm" onClick={() => onSet("room", { ...strip(pack.room!), polygon: polygon.map((p, i) => (i === selected.index ? [num("cx", corner[0]), num("cy", corner[1])] : p)) })} data-testid="wb-corner-save">{t("rc4_pack_edit_save")}</Button>
           {polygon.length > 3 && (
-            <Button size="sm" variant="ghost" onClick={() => onSet("room", { ...strip(pack.room!), polygon: polygon.filter((_, i) => i !== selected.index) })} data-testid="wb-corner-remove">{t("rc4_pack_remove")}</Button>
+            <Button size="sm" variant="ghost" onClick={() => {
+              const next = polygon.filter((_, i) => i !== selected.index);
+              onSet("room", { ...strip(pack.room!), polygon: next },
+                renumberedWalls(pack.objects, next).map((o) => ({ kind: "objects" as const, value: { ...strip(o) } })));
+            }} data-testid="wb-corner-remove">{t("rc4_pack_remove")}</Button>
           )}
         </div>
       )}

@@ -45,9 +45,18 @@ export const HEIGHT_FIELD = 'height' as const;
 export type HeightField = typeof HEIGHT_FIELD;
 
 /** A height in centimetres as the record stores it, or null for anything that is no positive height. */
+/** Review Low: a height written in metres ("1.58") where centimetres are asked. */
+export function heightLooksLikeMetres(centimetres: string): boolean {
+  const raw = centimetres.trim().replace(',', '.');
+  const n = Number(raw);
+  return raw.includes('.') && Number.isFinite(n) && n > 0 && n < 3;
+}
+
 export function heightText(centimetres: string): Step3Text | null {
-  const n = Number(centimetres.trim().replace(',', '.'));
+  const raw = centimetres.trim().replace(',', '.');
+  const n = Number(raw);
   if (!Number.isFinite(n) || n <= 0 || n >= 1000) return null;
+  if (raw.includes('.') && n < 3) return null; // review Low: "1.58" is metres, never 1.6 cm (see heightLooksLikeMetres)
   const words = `${Math.round(n * 10) / 10} cm`;
   return { ko: words, en: words };
 }

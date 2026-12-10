@@ -21,6 +21,7 @@ import {
   type RoomPage,
   type RoomRecordList,
   type RoomPackKind,
+  type RoomPackSetEntry,
   type RoomWallId,
 } from '@/lib/rc4/roomRecords';
 
@@ -272,9 +273,9 @@ export function useRoomRecords(projectId: string) {
       return where ? run('pack-start', () => postPackStart({ ...where, joinRoomKey })) : Promise.resolve(false);
     },
     /** Review H5: the owner sets one place pack entry as their own design. */
-    setPack: (kind: RoomPackKind, value: Record<string, unknown>) => {
+    setPack: (kind: RoomPackKind, value: Record<string, unknown>, also?: RoomPackSetEntry[]) => {
       const where = base();
-      return where ? run(`pack-set:${kind}`, () => postPackSet({ ...where, kind, value })) : Promise.resolve(false);
+      return where ? run(`pack-set:${kind}`, () => postPackSet({ ...where, kind, value, also })) : Promise.resolve(false);
     },
     decide: (action: 'approve' | 'discard', reason: string) => {
       const where = base();

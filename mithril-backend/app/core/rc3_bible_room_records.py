@@ -874,7 +874,9 @@ def approve(history: dict[str, Any], *, version: int, decisions: int, by: str, a
     if refused:
         raise RoomError("NOT_APPROVABLE", ", ".join(r["code"] for r in refused), refused=refused)
     if doc["content"].get("schema") == SCHEMA_V2:  # world builder (W7): each new picture names the layout approved
-        doc["content"] = {**doc["content"], "pack": place_pack.stamp_views(doc["content"]["pack"])}
+        approved = head.get("approved")
+        previous = _version_of(history, approved)["content"].get("pack") if approved is not None else None
+        doc["content"] = {**doc["content"], "pack": place_pack.stamp_views(doc["content"]["pack"], previous)}
     approval = {"by": by, "at": at, **marks}
     identity = marks["identity"]
     doc.update(state=APPROVED, approval=approval)

@@ -83,3 +83,40 @@ export function compass(yaw: number): string {
   const names = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
   return names[Math.floor((((yaw % 360) + 360) % 360 + 22.5) / 45) % 8];
 }
+
+/** The distance from a point to a wall segment (metres). */
+export function segmentDistance(p: Pt, a: Pt, b: Pt): number {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+}
+
+/** The number of the wall of `poly` nearest `p` (the wall a mounted object hangs on). */
+export function nearestWall(poly: number[][], p: Pt): number {
+  let best = 0;
+  let bestD = Infinity;
+  walls(poly).forEach((w) => {
+    const d = segmentDistance(p, w.a, w.b);
+    if (d < bestD - 1e-9) {
+      best = w.index;
+      bestD = d;
+    }
+  });
+  return best;
+}
+
+/**
+ * Review M5: after a corner is added or removed the walls are numbered again, so each wall-mounted placement is moved
+ * to the wall of the new outline nearest it. Returns the placements whose number changes (written in the same change
+ * as the outline).
+ */
+export function renumberedWalls<O extends { box: number[]; anchor?: string | null; wall?: number | null }>(objects: O[], next: number[][]): O[] {
+  const out: O[] = [];
+  for (const o of objects) {
+    if (o.anchor !== "wall" || o.wall === null || o.wall === undefined) continue;
+    const wall = nearestWall(next, centreOf(o.box));
+    if (wall !== o.wall) out.push({ ...o, wall });
+  }
+  return out;
+}
