@@ -38,6 +38,7 @@ from app.core import (
     rc3_step5_request_fixes,
     rc3_storyboard,
     rc3_visual_qa,
+    rc3_world_model,
     story_abilities,
 )
 from app.core.image_size_qa import repair_image_to_aspect_ratio
@@ -56,6 +57,7 @@ from app.runtime.errors import STATE_UNAVAILABLE
 from app.core import rc3_request_record as rc3_request_record_core
 from app.services import rc3_approved_rooms, rc3_camera_shadow, rc3_identity_assets, rc3_neighbours, rc3_request_record
 from app.services import rc4_approved_look, rc4_render_pins
+from app.services import rc3_world_model as rc3_world_model_service
 from app.services import rc3_places as rc3_places_service
 from app.services import rc3_sheet_cards as rc3_sheet_cards_service
 from app.services.firestore import (
@@ -330,6 +332,21 @@ async def process_rc3_frame(job_id: str) -> dict:
                     rc3_handoff_carry.DEMOTED, rc3_handoff_carry.OMITTED):
                 # S2-A A1: not SET_RULE; fix pass L-5: a zone view kept for the shot stays the set
                 outside_rule = rc3_step5_request_fixes.LOOKING_OUT_SET_RULE
+        # World model prototype (rc3_world_model_enabled): the place's one record plans this shot; its environment
+        # references replace the background picture (fail-open: no approved record, or a shot it cannot place, draws as
+        # before; off, nothing is read).
+        world: dict[str, Any] | None = None
+        if settings.rc3_world_model_enabled:
+            world = await rc3_world_model_service.prepare(
+                runs, project_id, direction_doc, shot_id, list(frame.get("asset_ids") or []), references,
+                carry, aspect_ratio, download_image, guide=settings.rc3_world_guide_enabled)
+            if world["ok"]:
+                references = [r for r in references if r.get("role") != "background"] + world["refs"]
+        world_bytes: dict[str, bytes] = (world or {}).get("bytes") or {}
+
+        async def fetch(url: str) -> bytes:
+            return world_bytes[url] if url in world_bytes else await download_image(url)
+
         # R0.4: the references fitted to the image model's maximum (style anchors counted, decision D9). With reference
         # integrity on, optional ones are left out by priority and a draw whose mandatory ones do not fit fails here,
         # before anything is paid; off, the plan is only measured and recorded.
@@ -429,7 +446,7 @@ async def process_rc3_frame(job_id: str) -> dict:
         images: list[bytes] = []
         if settings.rc3_throughput_enabled:
             # Audit P2.1 (PERF-12): the references are fetched together, not one after another.
-            fetched = await asyncio.gather(*(download_image(r["imageRef"]) for r in references), return_exceptions=True)
+            fetched = await asyncio.gather(*(fetch(r["imageRef"]) for r in references), return_exceptions=True)
             for reference, result in zip(references, fetched, strict=True):
                 if isinstance(result, BaseException):
                     logger.warning(f"[RC3-FRAME] {job_id} could not fetch {reference['assetId']}: {result}")
@@ -442,7 +459,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             references_to_fetch = references
         for reference in references_to_fetch:
             try:
-                images.append(await download_image(reference["imageRef"]))
+                images.append(await fetch(reference["imageRef"]))
             except Exception as exc:
                 logger.warning(f"[RC3-FRAME] {job_id} could not fetch {reference['assetId']}: {exc}")
                 return await retry_or_fail(
@@ -512,7 +529,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             ):
                 try:
                     images.append(await download_image(prior["imageUrl"]))
-                    labels.append("previous shot")
+                    labels.append((world or {}).get("previousLabel") or "previous shot")
                     # Audit P1.4 (VIS-15): with place sets, the previous shot no longer says "keep the place".
                     roles.append("continuity" if place_on else "previous_shot")
                     previous_shot = {"shotId": before, "imageKey": prior.get("imageKey")}
@@ -622,6 +639,10 @@ async def process_rc3_frame(job_id: str) -> dict:
                 cd109_trace["swing"] = dict(swing or {})
                 swing_text = approved_text
             set_text = approved_text or set_text
+        world_on = bool(world and world["ok"])
+        if world_on:
+            # World model: WORLD and SCALE, from the place's one record, in place of every SET form above.
+            set_text, room_set_how = world["text"], {"source": "world"}
         if set_text:
             # Audit P1.4 (VIS-15): what the place is made of, with no positions; FRAMING places it.
             head = "\n\n".join(x for x in (head, set_text) if x)
@@ -639,7 +660,10 @@ async def process_rc3_frame(job_id: str) -> dict:
         if ability_text:
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{ability_text}"
         cd109_rule = rc3_places.THRESHOLD_SET_RULE if threshold_set else outside_rule
-        if cd109_rule and (place_on or settings.rc3_keyframe_fixes_enabled):
+        if world_on:
+            # World model: the pictures give the look; WORLD, SCALE and the guide give place and size.
+            sent_prompt = f"{sent_prompt.rstrip()}\n{rc3_world_model.WORLD_RULE}"
+        elif cd109_rule and (place_on or settings.rc3_keyframe_fixes_enabled):
             # CD-109 C/D: outside the door, or at its threshold, the background picture is not the set around the camera.
             sent_prompt = f"{sent_prompt.rstrip()}\n{cd109_rule}"
         elif place_on and any(r.get("role") == "background" for r in references):
@@ -801,6 +825,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 **({"approvedLook": {**approved_look, "imageKey": image_key}} if approved_look is not None else {}),
                 "qaCorrection": None,
                 "redrawnFor": corrections or None,
+                # World model: the record, camera, view, references and findings this draw used (switch on only).
+                **({"worldModel": world["trace"]} if world is not None else {}),
                 "previousShot": previous_shot,
                 # R-2: which neighbours a redraw was sent (only with the setting on and a redraw).
                 **({"neighbours": neighbours_sent["record"]} if neighbours_sent is not None else {}),
@@ -837,6 +863,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 place_record=next(iter(place_records.values()), None),
                 **({"no_expression": no_expression} if no_expression else {}),
                 handoff_facts=carry,
+                **({"world_questions": world["questions"]} if world and world["ok"] else {}),
             )
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
         return {"job_id": job_id, "status": "completed", "image_key": image_key}
@@ -1019,6 +1046,7 @@ async def _check_frame(
     place_record: dict[str, Any] | None = None,
     no_expression: set[str] | None = None,
     handoff_facts: dict[str, Any] | None = None,
+    world_questions: list[dict[str, Any]] | None = None,
 ) -> bool:
     """Batch 6 (warn-only): check the drawn keyframe against the plan; fail-open. True when the check
     queued an automatic redraw of this frame. ``handoff_facts`` (CD-105 F-8): each person's side of the door is asked
@@ -1030,7 +1058,7 @@ async def _check_frame(
         # passed with a second door, the check having seen only the character sheets).
         background = next(
             ((r, img) for r, img in zip(references, images[: len(references)], strict=False)
-             if r.get("role") == "background"),
+             if r.get("role") == "background" and r.get("world") != "guide"),  # world model: never the flat guide
             None,
         ) if settings.rc3_keyframe_fixes_enabled else None
         background_label = f"background: {background[0].get('name') or background[0].get('assetId')}" if background else None
@@ -1058,6 +1086,8 @@ async def _check_frame(
             **({"record_looks": record_looks} if record_looks else {}),
         )
         items = rc3_handoff_carry.checklist(items, handoff_facts)  # CD-105 F-8; no facts: the items as they are
+        if world_questions:
+            items = rc3_world_model_service.qa_items(items, world_questions)  # world model: layout and size, soft
         if not items:
             await write_frame({"visualQa": None})
             return False
@@ -1155,7 +1185,8 @@ async def _cards(
                 )
                 if card:
                     cards[entity] = card
-            elif reference.get("role") == "background" and place_card is None:
+            elif reference.get("role") == "background" and place_card is None and not reference.get("world"):
+                # World model: a crop or a layout guide made for this draw has no card (and must never cost a read).
                 place_card = await rc3_sheet_cards_service.card_for(
                     runs, job, project_id, rc3_sheet_cards.BACKGROUND, reference.get("name") or entity,
                     notes.get(reference.get("assetId")) or "", reference["imageRef"], image,
@@ -1183,7 +1214,11 @@ async def _start_next_frame(job: Any, runs: Any, job_queue_service: Any) -> None
     redraw = bool(getattr(job, "rc3_chain_redraw", False))
     try:
         direction_doc = await runs.get_direction(*ids) or {}
-        _, after = rc3_storyboard.scene_neighbours(direction_doc.get("direction"), job.rc3_shot_id)
+        if settings.rc3_world_model_enabled:
+            # World model: a scene that goes on in the same place follows the last frame of the scene before.
+            after = rc3_world_model.chain_next(direction_doc.get("direction"), job.rc3_shot_id)
+        else:
+            _, after = rc3_storyboard.scene_neighbours(direction_doc.get("direction"), job.rc3_shot_id)
         if not after:
             return
         existing = await runs.get_frame(*ids, job.rc3_storyboard_id, after) or {}
@@ -1220,7 +1255,10 @@ async def _stop_chain(job: Any, runs: Any, job_queue_service: Any, message: str)
         direction = (await runs.get_direction(*ids) or {}).get("direction")
         shot_id, seen = job.rc3_shot_id, {job.rc3_shot_id}
         while True:
-            _, after = rc3_storyboard.scene_neighbours(direction, shot_id)
+            if settings.rc3_world_model_enabled:
+                after = rc3_world_model.chain_next(direction, shot_id)
+            else:
+                _, after = rc3_storyboard.scene_neighbours(direction, shot_id)
             if not after or after in seen:
                 return
             seen.add(after)

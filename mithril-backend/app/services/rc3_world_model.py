@@ -1,0 +1,169 @@
+"""The keyframe's side of the world model (``rc3_world_model_enabled``): read the place's record, plan the shot
+(``app.core.rc3_world_model``), and turn the plan into references and text. Fail-open: any fault, a missing or
+unapproved record, or a shot the record cannot place returns a result with ``ok`` False and the request stays as it
+was (the reason is recorded on the frame)."""
+
+from __future__ import annotations
+
+import io
+import logging
+from typing import Any
+
+from app.core import rc3_scene_graph as sg
+from app.core import rc3_world_guide
+from app.core import rc3_world_model as wm
+
+logger = logging.getLogger(__name__)
+
+WORLD_ASSET = "WORLD:"  # asset IDs of the references made here (``WORLD:<place>:<what>``)
+INLINE = "world://"  # their imageRef: bytes made here, never downloaded
+
+
+def _aspect(aspect_ratio: Any) -> float:
+    try:
+        w, h = (float(x) for x in str(aspect_ratio or "16:9").split(":"))
+        return w / h if h else 16 / 9
+    except ValueError:
+        return 16 / 9
+
+
+def _size(aspect: float) -> tuple[int, int]:
+    return (1280, max(1, round(1280 / aspect)))
+
+
+async def record_for(runs: Any, project_id: str, asset_ids: list[Any]) -> dict[str, Any] | None:
+    """The first approved world record among the shot's backgrounds, or None."""
+    for asset_id in asset_ids or []:
+        if not str(asset_id).startswith("BG:"):
+            continue
+        record = await runs.get_world_record(project_id, str(asset_id))
+        if record:
+            return record
+    return None
+
+
+def _plan_shot(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: str, aspect: float,
+               handoff: dict[str, Any] | None, previous: dict[str, Any] | None) -> dict[str, Any]:
+    inputs = wm.shot_inputs(direction_doc, shot_id, handoff)
+    if inputs is None:
+        return {"ok": False, "reason": "WORLD_NO_STAGING", "shotId": shot_id}
+    return wm.shot_plan(record, inputs, aspect, previous)
+
+
+async def prepare(runs: Any, project_id: str, direction_doc: dict[str, Any], shot_id: str,
+                  asset_ids: list[Any], references: list[dict[str, Any]], handoff: dict[str, Any] | None,
+                  aspect_ratio: Any, download: Any, *, guide: bool) -> dict[str, Any]:
+    """The shot's world result: ``{ok, plan, refs, bytes, text, previousLabel, questions, trace}``. ``references``:
+    the request's references so far (the place's pinned picture is taken from them, so a redrawn background is never
+    mistaken for the one the record was measured on). ``download``: the handler's image download. Never raises."""
+    try:
+        record = await record_for(runs, project_id, asset_ids)
+        if record is None:
+            return {"ok": False, "trace": {"ok": False, "reason": wm.NO_RECORD}}
+        if record.get("status") != "approved":
+            return {"ok": False, "trace": {"ok": False, "reason": wm.NOT_APPROVED,
+                                           "record": wm._record_id(record)}}
+        aspect = _aspect(aspect_ratio)
+        from app.core import (
+            rc3_handoff_carry,  # noqa: PLC0415 - the stamped reads, as the handler's
+        )
+
+        direction = direction_doc.get("direction")
+        before = wm.chain_previous(direction, shot_id)
+        previous = None
+        if before:
+            before_facts = rc3_handoff_carry.facts_for_shot(direction_doc, before, first_frame=True)
+            previous = _plan_shot(record, direction_doc, before, aspect, before_facts, None)
+        plan = _plan_shot(record, direction_doc, shot_id, aspect, handoff, previous)
+        if not plan.get("ok"):
+            return {"ok": False, "trace": {"ok": False, "reason": plan.get("reason"), "record": wm._record_id(record),
+                                           **({"unplaced": plan["unplaced"]} if plan.get("unplaced") else {})}}
+        refs, inline = await _references(record, plan, references, download, aspect, guide)
+        trace = {
+            "ok": True, "record": plan["record"], "camera": {k: plan["camera"][k] for k in
+                                                             ("room", "x", "y", "z", "yaw", "hfov", "pitch", "distance")},
+            "inView": [it["id"] for it in plan["view"]["items"]], "rooms": plan["view"]["rooms"],
+            "references": [{"assetId": r["assetId"], "name": r["name"]} for r in refs],
+            "missing": plan["references"]["missing"], "findings": plan["findings"],
+            "previous": before, "previousLabelled": bool(wm.previous_label(plan, previous)),
+            "scale": plan["scale"],
+        }
+        return {"ok": True, "plan": plan, "refs": refs, "bytes": inline, "text": wm.world_block(record, plan),
+                "previousLabel": wm.previous_label(plan, previous), "questions": plan["questions"], "trace": trace}
+    except sg.StampedGraphError:
+        raise  # a stamped state that cannot be read fails the frame, as every stamped read does (P4-C-2)
+    except Exception as exc:  # noqa: BLE001 - fail-open: the request stays as it was
+        logger.warning(f"[RC3-WORLD] {shot_id}: world model failed, drawn without it", exc_info=True)
+        return {"ok": False, "trace": {"ok": False, "reason": "WORLD_ERROR", "error": f"{type(exc).__name__}: {exc}"}}
+
+
+async def _references(record: dict[str, Any], plan: dict[str, Any], references: list[dict[str, Any]], download: Any,
+                      aspect: float, guide: bool) -> tuple[list[dict[str, Any]], dict[str, bytes]]:
+    """The environment references for the plan: the whole room picture (the pinned one, by reference), or crops cut
+    from it, and the layout guide. A picture whose pinned image is not the one the record was measured on gives no
+    whole picture and no crop (``WORLD_PICTURE_STALE`` in the plan's findings)."""
+    from PIL import Image  # noqa: PLC0415
+
+    place = str(record.get("placeKey") or "")
+    rooms = wm._rooms(record)
+    out: list[dict[str, Any]] = []
+    inline: dict[str, bytes] = {}
+    pictures = {p["pictureId"]: p for p in record.get("pictures") or []}
+
+    def pinned(pic: dict[str, Any]) -> dict[str, Any] | None:
+        ref = next((r for r in references if r.get("role") == "background" and r.get("assetId") == pic.get("assetId")),
+                   None)
+        if ref is None or not str(ref.get("imageRef") or "").endswith(str(pic.get("imageKey") or "\0")):
+            plan["findings"].append({"code": wm.PICTURE_STALE, "pictureId": pic["pictureId"]})
+            return None
+        return ref
+
+    whole = plan["references"]["whole"]
+    if whole:
+        pic = pictures[whole["pictureId"]]
+        ref = pinned(pic)
+        if ref:
+            label = rooms.get(pic["room"], {}).get("label") or pic["room"]
+            out.append({**ref, "name": f"the {label} seen from a similar direction: how it looks (the camera and the "
+                                       "layout come from WORLD)"})
+    sources: dict[str, Any] = {}
+    for crop in plan["references"]["crops"]:
+        pic = pictures[crop["pictureId"]]
+        if crop["pictureId"] not in sources:
+            ref = pinned(pic)
+            sources[crop["pictureId"]] = Image.open(io.BytesIO(await download(ref["imageRef"]))).convert("RGB") \
+                if ref else None
+        image = sources[crop["pictureId"]]
+        if image is None:
+            continue
+        box = _scaled_box(crop["box"], pic.get("size"), image.size)
+        buf = io.BytesIO()
+        image.crop(box).save(buf, format="PNG")
+        key = f"{INLINE}{place}/{crop['pictureId']}/{crop['id']}.png"
+        inline[key] = buf.getvalue()
+        out.append({"assetId": f"{WORLD_ASSET}{place}:{crop['id']}", "role": "background", "imageRef": key,
+                    "name": f"how the {crop['label']} looks, cut from the approved room picture: only its look, never "
+                            "its place in this frame", "world": "crop"})
+    if guide and plan.get("guide"):
+        key = f"{INLINE}{place}/guide/{plan.get('shotId')}.png"
+        inline[key] = rc3_world_guide.render(record, plan, _size(aspect))
+        out.append({"assetId": f"{WORLD_ASSET}{place}:guide", "role": "background", "imageRef": key,
+                    "name": wm.guide_label(plan.get("guideColours") or {}), "world": "guide"})
+    return out, inline
+
+
+def _scaled_box(box: list[int], measured: Any, actual: tuple[int, int]) -> tuple[int, int, int, int]:
+    """A crop box measured on a picture of size ``measured``, on the downloaded image of size ``actual``."""
+    mw, mh = (measured or actual)
+    sx, sy = actual[0] / mw, actual[1] / mh
+    return (int(box[0] * sx), int(box[1] * sy), int(box[2] * sx), int(box[3] * sy))
+
+
+def qa_items(items: list[dict[str, Any]] | None, questions: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+    """The keyframe checklist with the world's soft layout and size questions after it, renumbered."""
+    if not questions:
+        return items
+    from app.core import rc3_visual_qa as vq  # noqa: PLC0415
+
+    base = [{k: v for k, v in it.items() if k != "id"} for it in items or []]
+    return vq._numbered(base + [dict(q) for q in questions])

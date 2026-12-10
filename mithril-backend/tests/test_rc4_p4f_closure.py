@@ -37,6 +37,7 @@ from app.core import (
     rc3_state_refs,
     rc3_vocal_plan,
     rc3_vocal_state,
+    rc3_world_model,
     story_abilities,
     story_checks,
 )
@@ -65,6 +66,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_episode_state.py::episode_end_state": (V2, "via:end_state_from_graphs", "rc3EndState (F.c-2b)"),
     C + "rc3_handoff_carry.py::facts_for_shot": (V2, "self", "handoff_facts reader (CD-105); an unstamped graph has "
                                                              "no facts"),
+    C + "rc3_world_model.py::shot_inputs": (V2, "sg", "walk, dispatched (world model prototype, 2026-12-10); an "
+                                                      "unstamped graph gives None"),
     C + "rc3_handoff_carry.py::shot_facts": (V2, "via:facts_for_shot", "shot_facts for 05 and 06 (CD-106), through "
                                                                        "the handoff_facts reader"),
     C + "rc3_ledger.py::_shot_events": (V2, "self", "ledger_events reader (F.c-3)"),
@@ -90,6 +93,9 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "story_checks.py::_destroyed_before": (V2, "calls", "W5 destroyed objects from the verified proposals"),
     # --- consumers: read state only through v2 readers or dispatched functions -------------------------------------
     W + "rc3_calls.py::zone_view_sources": (CONSUMER, None, "places_for_shot, dispatched"),
+    "app/services/rc3_world_model.py::_plan_shot": (CONSUMER, None, "shot_inputs, dispatched (world model)"),
+    "app/services/rc3_world_model.py::prepare": (CONSUMER, None, "facts_for_shot and shot_inputs (world model); a "
+                                                                 "stamped failure is re-raised, never drawn around"),
     W + "rc3_clip_generation.py::_check_clip": (CONSUMER, None, "clip checklist"),
     W + "rc3_clip_generation.py::_generate": (CONSUMER, None, "clip job"),
     W + "rc3_clip_generation.py::_generate_in": (CONSUMER, None, "STAGING, PERFORMANCE, names, shot spec, lipsync"),
@@ -451,6 +457,7 @@ EXERCISERS = {
     C + "rc3_episode_state.py::episode_end_state": lambda e: rc3_episode_state.episode_end_state(e.doc, SCRIPT),
     C + "rc3_handoff_carry.py::facts_for_shot": lambda e: [rc3_handoff_carry.facts_for_shot(e.doc, sid) for sid in e.shots],
     C + "rc3_handoff_carry.py::shot_facts": lambda e: rc3_handoff_carry.shot_facts(e.doc, e.shots),
+    C + "rc3_world_model.py::shot_inputs": lambda e: [rc3_world_model.shot_inputs(e.doc, sid) for sid in e.shots],
     C + "rc3_ledger.py::_shot_events": lambda e: [rc3_ledger._shot_events(g) for g in (e.s02, e.s03)],
     C + "rc3_ledger.py::proposals_from_graphs":
         lambda e: rc3_ledger.proposals_from_graphs(e.direction, e.graphs, EPISODE, world=True, locations=e.locations),
@@ -490,6 +497,7 @@ EXPECTED = {
     C + "rc3_episode_state.py::episode_end_state": {"episode_end_state"},
     C + "rc3_handoff_carry.py::facts_for_shot": {"handoff_facts"},
     C + "rc3_handoff_carry.py::shot_facts": {"handoff_facts"},
+    C + "rc3_world_model.py::shot_inputs": {"walk"},
     C + "rc3_ledger.py::_shot_events": {"ledger_events"},
     C + "rc3_ledger.py::proposals_from_graphs": {"initial_state", "ledger_events"},
     C + "rc3_ledger.py::contradictions": {"initial_state"},
