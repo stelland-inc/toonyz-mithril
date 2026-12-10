@@ -136,4 +136,19 @@ def page(history: Any, *, root: str) -> dict[str, Any]:
             "name": _view(content["name"], False), "roomType": content["roomType"], "setting": content["setting"],
             "walls": walls, "unplaced": [v for w, v in views if w is None],
             "constraints": constraints, "questions": questions, "counts": listed,
-            "blocking": blocking, "approvable": pending and not blocking}
+            "blocking": blocking, "approvable": pending and not blocking,
+            **({"pack": pack_view(content["pack"])} if content.get("schema") == rooms.SCHEMA_V2 else {})}
+
+
+def pack_view(pack: dict[str, Any]) -> dict[str, Any]:
+    """Slice 2 (D8): the place pack as the page shows it: every entry with its origin (``design`` or ``suggested``) and
+    when it was written, never who (a writer is an account ID), and what each section still needs."""
+    def entry(e: Any) -> Any:
+        return {k: v for k, v in e.items() if k != "by"} if isinstance(e, dict) else None
+
+    return {"frameId": pack.get("frameId"), "room": entry(pack.get("room")),
+            **{kind: [entry(e) for e in pack.get(kind) or []] for kind in
+               ("openings", "objects", "zones", "bindings", "views", "items")},
+            "suggested": sum(1 for kind in ("openings", "objects", "zones", "bindings", "views", "items")
+                             for e in pack.get(kind) or [] if isinstance(e, dict) and e.get("origin") == "suggested")
+            + (1 if isinstance(pack.get("room"), dict) and pack["room"].get("origin") == "suggested" else 0)}

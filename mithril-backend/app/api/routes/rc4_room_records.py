@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import functools
 import re
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
@@ -190,6 +190,12 @@ class AnswerCount(_Request):
     keep: list[str] = Field(max_length=99)
 
 
+class PackDecision(_Request):
+    action: Literal["accept", "remove", "accept_all"]
+    kind: str = Field(default="", max_length=20)
+    entryId: str = Field(default="", max_length=130)  # noqa: N815
+
+
 class Decide(_Request):
     version: int = Field(ge=1)
     reason: str = Field(min_length=1, max_length=500)
@@ -267,6 +273,33 @@ async def _decide(action: str, body: Decide, user: AuthenticatedUser, session_re
                                         client=client_of(), session_ref=session_ref)
     except store_module.RoomStoreRefused as err:
         raise _answer(err) from err
+
+
+@router.post("/pack")
+async def pack_decision(body: PackDecision, user: AuthenticatedUser) -> dict:
+    """Slice 2 (D8): the owner accepts or removes a place pack entry of the pending version, or accepts every
+    suggestion at once (each becomes the owner's design; the version still needs the record's approval). Offered only
+    where the decisions are (``approval_on``)."""
+    root = await _allowed(body.projectId, user, write=True)
+    by = writer(user)
+    if not approval_on():
+        raise _refused("not_available_yet", "The place pack is not available here", status.HTTP_409_CONFLICT)
+    content = await _content_as_read(root, body)
+    pack = content.get("pack") if content.get("schema") == rooms.SCHEMA_V2 else None
+    if pack is None:
+        raise _refused("NO_PACK", "This room has no place pack", status.HTTP_409_CONFLICT)
+    if body.action == "accept_all":
+        ops = [{"op": "pack_accept", "kind": "room", "id": None}] if (pack.get("room") or {}).get(
+            "origin") == "suggested" else []
+        ops += [{"op": "pack_accept", "kind": kind, "id": e.get(key)}
+                for kind, key in (("openings", "openingId"), ("objects", "objectId"), ("zones", "zoneId"),
+                                  ("bindings", "assetId"), ("views", "viewId"), ("items", "objectId"))
+                for e in pack.get(kind) or [] if e.get("origin") == "suggested"]
+        if not ops:
+            raise _refused("NOTHING_TO_ACCEPT", "Nothing in the place pack is a suggestion", status.HTTP_409_CONFLICT)
+    else:
+        ops = [{"op": f"pack_{body.action}", "kind": body.kind, "id": body.entryId or None}]
+    return await _change(root, body, ops, f"the owner decided the place pack ({body.action} {body.kind})", by)
 
 
 @router.post("/approve")
