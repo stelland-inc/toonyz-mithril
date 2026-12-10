@@ -323,8 +323,7 @@ def shot_heights(package: dict[str, Any] | None, direction_doc: dict[str, Any], 
     scene = approved_look.scene_of(direction_doc, shot_id)
     out: dict[str, float] = {}
     for script_id in (package.get("lookup") or {}):
-        look, _source = approved_look.look_of(package, script_id, scene)
-        text = ((look or {}).get("parts") or {}).get(records.HEIGHT)
+        text = approved_look.height_of(package, script_id, scene)  # review H1: never a look part
         metres = records.height_metres({"en": text}) if text else None
         if metres:
             out[script_id] = metres

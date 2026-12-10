@@ -252,10 +252,9 @@ def test_each_person_s_approved_height_for_the_shot_s_scene_and_none_invented(mo
     from app.core import rc4_approved_look as approved_look
     from app.services import rc4_fact_gate as service
 
-    looks = {"C_MINA": ({"parts": {"height": "158 cm", "gender": "female"}}, {}),
-             "C_JUN": ({"parts": {"build": "tall"}}, {}),  # no height: left out, never estimated from "tall"
-             "C_TINY": ({"parts": {"height": "12 cm"}}, {})}  # a transformation state of this scene: miniature
-    monkeypatch.setattr(approved_look, "look_of", lambda package, sid, scene, *a: looks.get(sid, (None, {})))
+    heights = {"C_MINA": "158 cm", "C_JUN": None,  # no height: left out, never estimated from a "tall" build
+               "C_TINY": "12 cm"}  # a transformation state of this scene: miniature
+    monkeypatch.setattr(approved_look, "height_of", lambda package, sid, scene: heights.get(sid))
     monkeypatch.setattr(approved_look, "scene_of", lambda doc, shot: "SC1")
     package = {"lookup": {k: {"approved": True} for k in ("C_MINA", "C_JUN", "C_TINY", "I_PHONE")}}
     assert service.shot_heights(package, {}, "S1") == {"C_MINA": 1.58, "C_TINY": 0.12}

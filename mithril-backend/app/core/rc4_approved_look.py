@@ -77,7 +77,9 @@ BUILD_FAILED = "build_failed"  # the looks could not be made from what was read
 RECORD_KEYS = ("schema", "imageKey", "jobId", "refused", "language", "looks", "fallback", "sent")
 
 # apparentAge, hairColour, hairStyle, eyes, build, outfit, face, skin; then C4's gender (``records.IDENTITY``)
-FIELDS = (*records.APPEARANCE, *records.IDENTITY)
+# World builder (review H1): a height is a fact of the world, never look words: it is read by ``height_of`` and kept
+# out of a look's parts, so a look holding only a gender stays no look (GEN-R-M2), and no line says a height.
+FIELDS = (*records.APPEARANCE, *(f for f in records.IDENTITY if f != records.HEIGHT))
 LISTS = records.APPEARANCE_LISTS  # marks, accessories
 FACE = ("eyes", "face", "marks")
 COSTUME = ("outfit", "accessories")
@@ -186,25 +188,9 @@ def look_of(package: dict[str, Any], script_id: str, scene_id: str | None,
     member = _member(scene, key)
     if member is None:
         return None, {"id": script_id, "reason": NOT_IN_SCENE}
-    states = entry["states"]
-    # CD-71 (C-12 review C12-R-M1, the keyframe side): an ID whose state modifies another (an outfit, a transformation
-    # or a condition applied by ID) is drawn on top of the age state it names, which supplies everything it does not
-    # change; an age state modifies nothing. The same rule as the sheet (``rc4_sheet_from_record.look_of``).
-    own = states[age]
-    base = own.get("modifies") if isinstance(own, dict) else None
-    if base is not None and (base == age or base not in states):
-        return None, {"id": script_id, "reason": NO_BASE_STATE}
-    def cited(over: str | None) -> list[str]:
-        """The states the scene applies by paragraphs (by moments) that modify ``over``."""
-        return [s for s in member.get("states") or [] if s not in (age, base) and (states.get(s) or {}).get(
-            "appliesTo") == records.BY_MOMENTS and states[s].get("modifies") == over]
-
-    # CD-71 (review CD71-R-M1): a by-ID state is drawn over its base as the base would be drawn in this scene, so a
-    # by-paragraph state of the base (pyjamas on waking) is layered too, before the ID's own state, whose facts win.
-    extra, over_base = cited(age), cited(base) if base is not None else []
-    if len(extra) > 1 or len(over_base) > 1:
-        return None, {"id": script_id, "reason": STATES_AMBIGUOUS}
-    layers = [*([base] if base is not None else []), *over_base, age, *extra]
+    layers, why = _layers(entry, member, age)
+    if layers is None:
+        return None, {"id": script_id, "reason": why}
     parts, why = parts_of(compose(entry, ["shared", *(f"states.{s}" for s in layers)]))
     if parts is None:
         return None, {"id": script_id, "reason": why}
@@ -214,6 +200,59 @@ def look_of(package: dict[str, Any], script_id: str, scene_id: str | None,
     source = {"id": script_id, "recordKey": key, "stateKey": age, "states": layers,
               "version": entry.get("version"), "digest": entry.get("digest"), "faceHidden": hidden}
     return {"parts": parts, "faceHidden": hidden}, source
+
+
+def _layers(entry: dict[str, Any], member: dict[str, Any], age: str) -> tuple[list[str] | None, str | None]:
+    """The states composed for one ID in one scene, least specific first, or ``(None, reason)``."""
+    states = entry["states"]
+    # CD-71 (C-12 review C12-R-M1, the keyframe side): an ID whose state modifies another (an outfit, a transformation
+    # or a condition applied by ID) is drawn on top of the age state it names, which supplies everything it does not
+    # change; an age state modifies nothing. The same rule as the sheet (``rc4_sheet_from_record.look_of``).
+    own = states[age]
+    base = own.get("modifies") if isinstance(own, dict) else None
+    if base is not None and (base == age or base not in states):
+        return None, NO_BASE_STATE
+
+    def cited(over: str | None) -> list[str]:
+        """The states the scene applies by paragraphs (by moments) that modify ``over``."""
+        return [s for s in member.get("states") or [] if s not in (age, base) and (states.get(s) or {}).get(
+            "appliesTo") == records.BY_MOMENTS and states[s].get("modifies") == over]
+
+    # CD-71 (review CD71-R-M1): a by-ID state is drawn over its base as the base would be drawn in this scene, so a
+    # by-paragraph state of the base (pyjamas on waking) is layered too, before the ID's own state, whose facts win.
+    extra, over_base = cited(age), cited(base) if base is not None else []
+    if len(extra) > 1 or len(over_base) > 1:
+        return None, STATES_AMBIGUOUS
+    return [*([base] if base is not None else []), *over_base, age, *extra], None
+
+
+def height_of(package: dict[str, Any], script_id: str, scene_id: str | None) -> str | None:
+    """World builder (W6): one ID's approved height in one scene ("<n> cm"), composed through the same states as its
+    look (a transformation of this scene overrides the shared height), or None: no record, not approved, no height, or
+    states that do not settle (never a guess)."""
+    item = (package.get("lookup") or {}).get(script_id)
+    if not isinstance(item, dict) or item.get("approved") is not True or not item.get("recordKey"):
+        return None
+    entry = (package.get("entries") or {}).get(item["recordKey"])
+    age = item.get("stateKey")
+    if not isinstance(entry, dict) or entry.get("kind") not in records.WITH_STATES or age not in (entry.get("states") or {}):
+        return None
+    scene = (package.get("scenes") or {}).get(scene_id) if isinstance(scene_id, str) else None
+    member = _member(scene, item["recordKey"]) if isinstance(scene, dict) else None
+    if member is None:
+        return None
+    layers, _why = _layers(entry, member, age)
+    if layers is None:
+        return None
+    counted, omitted = entry.get("facts") or {}, set(entry.get("omitted") or [])
+    text: Any = None
+    for layer in ["shared", *(f"states.{s}" for s in layers)]:
+        place = f"{layer}.{records.HEIGHT}"
+        if place in counted:
+            text = counted[place]
+        elif place in omitted:
+            text = None
+    return model_text(text) if text else None
 
 
 def looks_of(package: dict[str, Any], script_ids: Any, scene_id: str | None,
