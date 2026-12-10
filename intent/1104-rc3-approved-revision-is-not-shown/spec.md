@@ -92,6 +92,7 @@ today's sentence.
 | D15 | Storyboard tabs | Unchanged. | Intent decision 4. |
 | D16 | Strings for the final approval | `rc3_version_tag` ("v{n}") and `rc3_image_tag` ("Image {n}") are the labels `intent/1105-rc3-episode-has-no-final-approval` reuses. `versionOfDigest` and `drawOfKey` are exported for it. | Intent "Used by the final approval". |
 | D17 | Direction edit type | Add `'keep'` to `Rc3DirectionEdit.kind`. | Fact 2: the data has it; the helper doesn't depend on the kind, but the type should be honest. |
+| D18 | One word per meaning: "draft" and "version" | The lists of script runs, directions and storyboards are **drafts** (초안 / "Drafts"), not "versions": each entry is a new doc, made by generation. "Version" (`v{n}`) is kept for a saved edit inside one draft (D3). The list headings and the two lines that call a run a version change (§4, renamed). The video list (`rc3_video_list`) stays "Versions": its entries are takes of one clip. | Added 2026-12-10 after the sandbox walk prep: the list read "버전" while the pill read "v2", so "버전 #3 · v2" looked like a contradiction. The intent already calls a new run or direction a new draft. "초안 / Draft" also names an unapproved state on Voice Bible profiles and rooms; here it names a doc in a list, and a draft can be approved. |
 
 ## 4. New and changed strings
 
@@ -111,6 +112,22 @@ KO is a draft for the PD to check. KO avoids a particle right after `{n}` (inten
 | `rc3_frame_history_approved` | 승인됨 | Approved |
 | `rc3_version_list_approved_earlier` | v{approved} 승인 후 수정됨 (지금 v{current}) | v{approved} approved, edited since (now v{current}) |
 | `rc3_version_list_approved_earlier_plain` | 이전 버전이 승인됨 | An earlier version was approved |
+
+Renamed (D18), same keys, new text:
+
+| Key | KO before → after | EN before → after |
+|---|---|---|
+| `rc3_script_runs` | 버전 → 초안 | Versions → Drafts |
+| `rc3_script_no_runs` | … 첫 버전을 만드세요. → … 첫 초안을 만드세요. | … make the first version. → … make the first draft. |
+| `rc3_fidelity_no_dialogue` | 이 버전에는 대사가 없습니다 → 이 대본에는 대사가 없습니다 | This version has no dialogue → This script has no dialogue |
+| `rc3_direction_title` | 연출 버전 → 연출 초안 | Direction versions → Direction drafts |
+| `rc3_direction_list` | 버전 → 초안 | Versions → Drafts |
+| `rc3_storyboard_title` | 스토리보드 버전 → 스토리보드 초안 | Storyboard versions → Storyboard drafts |
+| `rc3_storyboard_list` | 버전 → 초안 | Versions → Drafts |
+
+Not renamed: `rc3_draft_*` ("Compared with the first version") compares the AI's first pass inside one generation,
+not a list entry; `rc3_staging_stale` and `rc3_review_staging_stale_title` ("an earlier version of this direction")
+mean an edit, which D18 keeps as "version".
 
 Reused: `rc3_script_approved_by`, `rc3_direction_approved_by`, `rc3_storyboard_frame_approved_by` (fallback, and the
 muted "Approved by" line), `rc3_script_edit_approve_again`, `rc3_direction_edit_approve_again`,
@@ -148,12 +165,15 @@ Screens (component tests, both layouts where the screen has both):
 - R15. Direction buttons: the same three cases as R14, with the stale marks unchanged.
 - R16. Unchanged: what counts as approved (`isRc3ScriptApproved`, `isRc3DirectionApproved`, `isRc3FrameApproved`),
   later steps' pickers, storyboard tabs, and every existing test except assertions on the replaced lines.
+- R18. The script run list heading, the direction and storyboard list headings and their `aria-label`s read
+  "초안" / "Drafts" (D18); no list heading of the script, direction or storyboard says "version".
 - R17. Every new key has non-empty KO and EN; `npm run i18n:check` and `npm run i18n:generate -- --check` pass; no
   Korean literals in components (`mithril/no-raw-hangul`); new UI uses `src/ui` tokens and `cn`.
 
-Sandbox check (no Firestore writes), when the intent's open items are run: one run edited after approval, one
-direction edited after approval, one frame redrawn after approval each show the approved version, the approver, the
-time and the current version.
+Sandbox check, walked in [sandbox-demo.md](sandbox-demo.md): one run edited after approval, one direction edited
+after approval, one frame redrawn after approval each show the approved version, the approver, the time and the
+current version. The audit of 2026-12-10 found no script or direction approved earlier on sandbox, so the walk makes
+those two cases in a test project with one edit each and undoes it (not "no Firestore writes", as first planned).
 
 ## 6. Out of scope
 
