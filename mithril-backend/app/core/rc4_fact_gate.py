@@ -61,7 +61,10 @@ its own picture passed (``frame_passed``, ``clip_passed``); otherwise it is left
 read. Step 6: the 06 job and each clip require every keyframe they use to have passed the gate for its current picture
 (``frame_passed``) with the facts it was drawn from still current (``keyframe_findings``). Not pictures and not facts,
 so not checked: a scene text card (the approved script's words drawn as text) and the project's style anchor (the
-owner's own style setting).
+owner's own style setting; an accepted risk). A state sheet counts only through its own approved record decided by an
+allowlisted approver; a continuity picture also must have been made from its shot's facts as they are now (``fresh``).
+The trace just before the provider call comes after the paid crop, people-check and card calls, which only ever read
+pictures already checked; it is a defence in depth (the plate choice is read twice, before and in the place step).
 
 **Ownership, and the TEMPORARY compatibility source** (owner: "Step 3 owns approved visual facts for characters,
 places, and objects. Do not turn Direction approval into a permanent substitute"). Each shot's record says where every
@@ -612,15 +615,18 @@ def card_findings(package: dict[str, Any] | None, sources: dict[str, Any] | None
     return out
 
 
-def approved_pictures(direction_doc: dict[str, Any], candidates: list[dict[str, Any]],
-                      shot_id: str) -> tuple[list[dict[str, Any]], dict[str, str]]:
+def approved_pictures(direction_doc: dict[str, Any], candidates: list[dict[str, Any]], shot_id: str, *,
+                      state_sheets: list[dict[str, Any]] | None = None,
+                      approvers: frozenset[str] | set[str] = frozenset()) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """``(findings, approved)``: each picture that may be sent (``candidates``: ``{assetId, imageRef, kind}``, ``kind``
     one of ``sheet``, ``state``, ``view``, ``effect``) checked before anything is paid for, and the approved ones by
     picture address with where their approval comes from. Approved: a character's, object's or place's picture equal to
-    the one the owner-approved Direction holds (``direction_compat``); an owner-approved state sheet (``state``, which
-    ``rc3_state_refs`` takes only when it is approved and drawn from the current base picture). Never approved: a view
-    or plate of a place other than that picture (no approval exists for one yet), an ability's effect picture (its
-    approval covers its words, not the picture), anything else."""
+    the one the owner-approved Direction holds (``direction_compat``); a state sheet (``state``) only when its own record
+    (``state_sheets``) is approved for that asset and state, holds this very picture, was drawn from the Direction's
+    approved picture, and was decided by a person on the approver allowlist (review H1: a state sheet's approval records
+    who decided it, and only an allowlisted approver counts, the Step 3 rule). Never approved: a view or plate of a
+    place other than that picture (no approval exists for one yet), an ability's effect picture (its approval covers
+    its words, not the picture), anything else."""
     out: list[dict[str, Any]] = []
     approved: dict[str, str] = {}
     snapshot = direction_doc.get("assetSources")
@@ -629,7 +635,13 @@ def approved_pictures(direction_doc: dict[str, Any], candidates: list[dict[str, 
         if not isinstance(ref, str) or not ref:
             continue
         if kind == "state":
-            approved[ref] = STATE_SHEET
+            why = _state_refusal(c, state_sheets, _picture(snapshot, asset_id), approvers)
+            if why is None:
+                approved[ref] = STATE_SHEET
+            else:
+                out.append(_finding(REFERENCE_NOT_APPROVED, "step3", asset_id,
+                                    f"{shot_id} would send a state sheet of {asset_id} ({c.get('stateKey')}): {why}. "
+                                    "Only approved pictures may reach the model.", kind=kind, imageRef=ref))
         elif kind in ("sheet", "view") and ref == _picture(snapshot, asset_id):
             approved[ref] = DIRECTION_COMPAT
         else:
@@ -640,6 +652,45 @@ def approved_pictures(direction_doc: dict[str, Any], candidates: list[dict[str, 
                                 f"{shot_id} would send {asset_id} as {what}. Only approved pictures may reach the "
                                 "model: approve it at Step 3, or draw the shot from the approved picture.",
                                 kind=kind, imageRef=ref))
+    return out, approved
+
+
+def _state_refusal(candidate: dict[str, Any], sheets: list[dict[str, Any]] | None, base: str | None,
+                   approvers: frozenset[str] | set[str]) -> str | None:
+    """Why a state sheet picture is not approved, or None when it is."""
+    sheet = next((s for s in sheets or [] if isinstance(s, dict) and s.get("assetId") == candidate.get("assetId")
+                  and s.get("stateKey") == candidate.get("stateKey") and s.get("status") == "approved"), None)
+    if sheet is None:
+        return "it has no approved state sheet record"
+    if sheet.get("imageRef") != candidate.get("imageRef"):
+        return "it is not the approved state sheet's picture"
+    if not base or sheet.get("baseImageRef") != base:
+        return "it was not drawn from the approved picture"
+    if sheet.get("decidedBy") not in approvers:
+        return "its approval is not by a person on the approver list (Slice 2 moves state sheets into Step 3)"
+    return None
+
+
+def extra_findings(package: dict[str, Any] | None, sources: dict[str, Any] | None,
+                   candidates: list[dict[str, Any]], known: set[str], shot_id: str
+                   ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Review H2 (gaps): a character's or object's picture that may be sent although the staged scene does not show it
+    (05's assets, the plan's references, C-03's keyframe pictures) still needs its approved Step 3 record and its named
+    card: the Direction never stands in for a person's or an object's facts. ``(findings, approvals)``."""
+    out: list[dict[str, Any]] = []
+    approved: dict[str, dict[str, Any]] = {}
+    for asset_id in dict.fromkeys(str(c.get("assetId") or "") for c in candidates):
+        kind, _, entity = asset_id.partition(":")
+        if kind not in ("CHAR", "ITEM") or asset_id in known or not entity:
+            continue
+        entry = _lookup(package, entity)
+        if not entry or entry.get("approved") is not True:
+            code = CAST_NOT_APPROVED if kind == "CHAR" else PROP_NOT_APPROVED
+            out.append(_finding(code, "step3", asset_id if kind == "ITEM" else entity,
+                                f"{shot_id} would send the sheet of {asset_id}, which has no approved Step 3 version."))
+            continue
+        out += card_findings(package, sources, [asset_id], shot_id)
+        approved[asset_id] = {"facts": STEP3, "card": card_of(package, entity), "picture": DIRECTION_COMPAT}
     return out, approved
 
 
@@ -668,9 +719,12 @@ def frame_passed(frame: Any) -> bool:
 
 
 def clip_passed(clip: Any) -> bool:
-    """A clip rendered after the gate passed for it (its ``factGate``, written before the render)."""
-    record = clip.get("factGate") if isinstance(clip, dict) else None
-    return isinstance(record, dict) and record.get("status") == PASS
+    """A clip whose current video is the one rendered after its gate passed (``factGate.videoKey``, written with the
+    video; review M2): never one rendered with the gate off, or redone since without it."""
+    if not isinstance(clip, dict) or not clip.get("videoKey"):
+        return False
+    record = clip.get("factGate")
+    return isinstance(record, dict) and record.get("status") == PASS and record.get("videoKey") == clip["videoKey"]
 
 
 def keyframe_findings(frame: Any, now: dict[str, Any], shot_id: str) -> list[dict[str, Any]]:
@@ -718,7 +772,28 @@ def versions(direction_doc: dict[str, Any], package: dict[str, Any] | None, sour
     body = {"direction": (direction_doc.get("approval") or {}).get("directionDigest")
             if owner_approved(direction_doc, approvers) else None,
             "records": dict(sorted(records.items())), "pictures": pictures}
-    return {**body, "fingerprint": hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()}
+    fingerprint = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
+    # ``base``: the facts and the base pictures only; ``fingerprint`` also covers the state sheets a draw sent
+    # (``with_states``). A continuity picture is checked against ``base`` (``fresh``).
+    return {**body, "fingerprint": fingerprint, "base": fingerprint}
+
+
+def with_states(now: dict[str, Any], states: dict[str, str]) -> dict[str, Any]:
+    """Review H1 (gaps): ``now`` with the state sheet pictures a draw sends (asset ID -> picture), in its fingerprint, so
+    a keyframe drawn from a state sheet replaced or rejected since is stale for its clip."""
+    if not states:
+        return now
+    body = {k: v for k, v in now.items() if k not in ("fingerprint", "base")}
+    body["states"] = dict(sorted(states.items()))
+    return {**body, "base": now.get("base"),
+            "fingerprint": hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()}
+
+
+def fresh(record: Any, base: str | None) -> bool:
+    """Review M2 (gaps): a continuity picture (a previous shot, a neighbour, a chained clip) was made from the facts of
+    its shot as they are now: its gate record's ``base`` equals the one checked now."""
+    versions = (record.get("factGate") or {}).get("versions") if isinstance(record, dict) else None
+    return isinstance(versions, dict) and bool(base) and versions.get("base") == base
 
 
 def check_shot(direction_doc: dict[str, Any] | None, shot_id: str, *, spec: dict[str, Any] | None,

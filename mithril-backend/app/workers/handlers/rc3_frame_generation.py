@@ -165,6 +165,8 @@ async def process_rc3_frame(job_id: str) -> dict:
         fact_gate: dict[str, Any] | None = None
         fact_gate_approved: dict[str, str] = {}
         fact_gate_notes: list[dict[str, Any]] = []
+        built: dict[str, Any] | None = None
+        refused: Any = None
         if fact_gate_on:
             built, refused = await rc4_fact_gate_service.package(runs, project_id, run_id)
             fact_gate = rc4_fact_gate_service.shot(
@@ -203,11 +205,25 @@ async def process_rc3_frame(job_id: str) -> dict:
                 extra += rc4_fact_gate_service.effect_candidates(*await ability_parts(
                     runs, project_id, direction_doc, shot_id, settings.rc3_abilities_enabled))
             needed = [*(frame.get("asset_ids") or []), *((fact_gate.get("versions") or {}).get("pictures") or {})]
+            picture_candidates = rc4_fact_gate_service.candidates(needed, sources, live_sources, extra)
             fact_gate, fact_gate_approved = rc4_fact_gate_service.pictures(
-                direction_doc, fact_gate, rc4_fact_gate_service.candidates(needed, sources, live_sources, extra))
+                direction_doc, fact_gate, picture_candidates, built=built, sources=live_sources,
+                state_sheets=await rc4_fact_gate_service.state_sheets_for(runs, project_id, picture_candidates))
             await write_frame({"factGate": fact_gate})
             if fact_gate["status"] == rc4_fact_gate.HELD:
                 return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
+
+        def _continuity_ok(doc: dict[str, Any], other_shot: str) -> bool:
+            """Fact authority (review M2): a continuity frame passed the gate for its picture, from its shot's facts as
+            they are now."""
+            return rc4_fact_gate.frame_passed(doc) and rc4_fact_gate.fresh(doc, rc4_fact_gate_service.base_of(
+                direction_doc, other_shot, built=built, refused=refused, sources=live_sources,
+                storyboard_doc=storyboard_doc, keyframe_fixes=settings.rc3_keyframe_fixes_enabled))
+
+        def _continuity_clip_ok(doc: dict[str, Any], other_shot: str) -> bool:
+            return rc4_fact_gate.clip_passed(doc) and rc4_fact_gate.fresh(doc, rc4_fact_gate_service.base_of(
+                direction_doc, other_shot, built=built, refused=refused, sources=live_sources,
+                storyboard_doc=storyboard_doc, keyframe_fixes=settings.rc3_keyframe_fixes_enabled))
         identity_on = settings.rc3_identity_assets_enabled
         face_hidden: set[str] = set()
         if identity_on:
@@ -519,8 +535,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 runs, ids[:4], direction_doc, storyboard_doc, shot_id,
                 download=download_image, room=max(0, limit - len(images)),
                 # Fact authority: only neighbours whose own picture passed the gate (left out otherwise, as unusable).
-                **({"accept": rc4_fact_gate.frame_passed, "accept_clip": rc4_fact_gate.clip_passed}
-                   if fact_gate_on else {}),
+                **({"accept": _continuity_ok, "accept_clip": _continuity_clip_ok} if fact_gate_on else {}),
             )
             images.extend(neighbours_sent["images"])
             labels.extend(neighbours_sent["labels"])
@@ -544,11 +559,12 @@ async def process_rc3_frame(job_id: str) -> dict:
                     rc3_reference_budget.PREVIOUS_SHOT, before, prior.get("imageKey"), "continuity"),
                     "reason": rc3_reference_budget.BUDGET})
             if (fact_gate_on and prior and prior.get("status") == "done" and prior.get("imageUrl")
-                    and not rc4_fact_gate.frame_passed(prior)):
+                    and not _continuity_ok(prior, before)):
                 # Fact authority: a previous shot whose own picture did not pass the gate is not sent (as when it
                 # cannot be read); recorded as a note.
                 fact_gate_notes.append(rc4_fact_gate.left_out(
-                    f"the previous shot {before}", shot_id, "its picture did not pass the fact check"))
+                    f"the previous shot {before}", shot_id,
+                    "its picture did not pass the fact check, or its facts changed since"))
                 prior = None
             if (
                 prior and prior.get("status") == "done" and prior.get("imageUrl") and room_left

@@ -96,7 +96,8 @@ def candidates(asset_ids: list[str], sources: dict[str, Any] | None, live: dict[
         base = ((live or {}).get(asset_id) or {}).get("imageRef")
         kind = ("state" if source.get("stateKey") and ref != base
                 else "view" if str(asset_id).startswith("BG:") else "sheet")
-        out.append({"assetId": asset_id, "imageRef": ref, "kind": kind})
+        out.append({"assetId": asset_id, "imageRef": ref, "kind": kind,
+                    **({"stateKey": source.get("stateKey")} if kind == "state" else {})})
     return out + list(extra or [])
 
 
@@ -137,12 +138,49 @@ def effect_candidates(uses: Any, profiles: Any) -> list[dict[str, Any]]:
             for e in story_abilities.effect_references(uses, profiles)]
 
 
-def pictures(direction_doc: dict[str, Any], result: dict[str, Any], picture_candidates: list[dict[str, Any]]
-             ) -> tuple[dict[str, Any], dict[str, str]]:
+def pictures(direction_doc: dict[str, Any], result: dict[str, Any], picture_candidates: list[dict[str, Any]], *,
+             built: dict[str, Any] | None, sources: dict[str, Any] | None,
+             state_sheets: list[dict[str, Any]] | None = None) -> tuple[dict[str, Any], dict[str, str]]:
     """``(result with the picture holds, approved pictures)``: the shot's record (``shot``'s) with every candidate
-    picture checked (``rc4_fact_gate.approved_pictures``)."""
-    found, approved = gate.approved_pictures(direction_doc, picture_candidates, result["shotId"])
-    return gate.with_findings(result, found), approved
+    picture checked (``approved_pictures``), every character or object it may send checked against Step 3
+    (``extra_findings``), its ``approvals`` completed and its versions covering the state sheets it sends."""
+    approvers = rc3_step3_approvers.configured()
+    known = set(result.get("approvals") or {})
+    extra, extra_approvals = gate.extra_findings(built, sources, picture_candidates, known, result["shotId"])
+    found, approved = gate.approved_pictures(direction_doc, picture_candidates, result["shotId"],
+                                             state_sheets=state_sheets, approvers=approvers)
+    states = {c["assetId"]: c["imageRef"] for c in picture_candidates
+              if c.get("kind") == "state" and approved.get(c.get("imageRef")) == gate.STATE_SHEET}
+    approvals = {**(result.get("approvals") or {}), **extra_approvals}
+    for asset_id in states:
+        approvals[asset_id] = {**approvals.get(asset_id, {}), "picture": gate.STATE_SHEET}
+    out = gate.with_findings(result, [*extra, *found])
+    return {**out, "versions": gate.with_states(out["versions"], states), "approvals": dict(sorted(approvals.items()))}, approved
+
+
+async def state_sheets_for(runs: Any, project_id: str, picture_candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The project's state sheet records, read only when a state sheet may be sent. A failed read gives none (so the
+    state sheet is not approved)."""
+    if not any(c.get("kind") == "state" for c in picture_candidates):
+        return []
+    try:
+        return list(await runs.list_state_sheets(project_id) or [])
+    except Exception:  # noqa: BLE001 - unreadable: nothing approved
+        logger.warning(f"[RC4-FACT-GATE] the state sheets of {project_id} could not be read", exc_info=True)
+        return []
+
+
+def base_of(direction_doc: dict[str, Any], shot_id: str, *, built: dict[str, Any] | None, refused: Any,
+            sources: dict[str, Any] | None, storyboard_doc: dict[str, Any] | None, keyframe_fixes: bool) -> str | None:
+    """The ``base`` fingerprint of ``shot_id``'s facts as they are now (review M2: a continuity picture's freshness)."""
+    board = next((f for f in ((storyboard_doc or {}).get("storyboard") or {}).get("frames") or []
+                  if isinstance(f, dict) and f.get("shot_id") == shot_id), None)
+    try:
+        return shot(direction_doc, shot_id, built=built, refused=refused, sources=sources, frame=board,
+                    keyframe_fixes=keyframe_fixes)["versions"].get("base")
+    except Exception:  # noqa: BLE001 - not known: the continuity picture is left out
+        logger.warning(f"[RC4-FACT-GATE] the facts of {shot_id} could not be read", exc_info=True)
+        return None
 
 
 def step6_shots(direction_doc: dict[str, Any], storyboard_doc: dict[str, Any], frames: list[dict[str, Any]] | None, *,

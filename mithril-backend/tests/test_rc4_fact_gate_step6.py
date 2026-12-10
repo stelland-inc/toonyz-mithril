@@ -25,10 +25,25 @@ from tests.test_rc4_fact_gate import (  # noqa: F401 - shared fixtures and data
     _package,
     _scene,
     _spec,
-    registered,
 )
 
+
+@pytest.fixture
+def registered(monkeypatch):
+    """As ``tests/test_rc4_fact_gate.py``'s: the stamped readers, isolated, and the approver allowlist."""
+    from app.config import get_settings
+    from app.core import rc3_scene_graph as sg
+    from app.core import rc3_state_v2 as v2
+
+    monkeypatch.setattr(sg, "_V2_READERS", {})
+    v2.register_readers()
+    monkeypatch.setattr(get_settings(), "rc3_step3_approver_uids", "owner-1")
+
 # --- pictures ------------------------------------------------------------------------------------------------------------
+
+
+STATE = {"assetId": "CHAR:C_JUN", "stateKey": "hurt", "status": "approved", "imageRef": "https://cdn/jun-hurt.png",
+         "baseImageRef": "https://cdn/jun.png", "decidedBy": "owner-1"}
 
 
 def test_approved_pictures():
@@ -36,14 +51,14 @@ def test_approved_pictures():
     found, approved = g.approved_pictures(doc, [
         {"assetId": "CHAR:C_MINA", "imageRef": "https://cdn/mina.png", "kind": "sheet"},
         {"assetId": "BG:L1", "imageRef": "https://cdn/flat.png", "kind": "view"},
-        {"assetId": "CHAR:C_JUN", "imageRef": "https://cdn/jun-hurt.png", "kind": "state"},
+        {"assetId": "CHAR:C_JUN", "imageRef": "https://cdn/jun-hurt.png", "kind": "state", "stateKey": "hurt"},
         {"assetId": "BG:L1", "imageRef": "https://cdn/flat-desk-view.png", "kind": "view"},
         {"assetId": "FX:F1", "imageRef": "https://cdn/glow.png", "kind": "effect"},
         {"assetId": "CHAR:C_MINA", "imageRef": "https://cdn/mina-redrawn.png", "kind": "sheet"},
         {"assetId": "X", "imageRef": "https://cdn/x.png", "kind": "other"},
         {"assetId": "CHAR:C_MINA", "imageRef": "", "kind": "sheet"},
         {"assetId": "CHAR:C_MINA", "imageRef": None, "kind": "sheet"},
-    ], "S1")
+    ], "S1", state_sheets=[STATE], approvers=APPROVERS)
     assert approved == {"https://cdn/mina.png": g.DIRECTION_COMPAT, "https://cdn/flat.png": g.DIRECTION_COMPAT,
                         "https://cdn/jun-hurt.png": g.STATE_SHEET}
     assert [(f["code"], f["subject"], f["kind"]) for f in found] == [
@@ -52,6 +67,63 @@ def test_approved_pictures():
     assert "a view of the place that has no approval yet" in found[0]["message"]
     assert "effect picture, whose approval covers its words" in found[1]["message"]
     assert "a picture with no approval" in found[2]["message"] and found[2]["step"] == "step3"
+
+
+@pytest.mark.parametrize("change, why", [
+    ({"status": "draft"}, "it has no approved state sheet record"),
+    ({"stateKey": "soaked"}, "it has no approved state sheet record"),
+    ({"assetId": "CHAR:C_MINA"}, "it has no approved state sheet record"),
+    ({"imageRef": "https://cdn/jun-hurt-2.png"}, "it is not the approved state sheet's picture"),
+    ({"baseImageRef": "https://cdn/jun-old.png"}, "it was not drawn from the approved picture"),
+    ({"decidedBy": "A member"}, "its approval is not by a person on the approver list"),
+])
+def test_a_state_sheet_counts_only_through_its_own_owner_approved_record(change, why):
+    candidate = {"assetId": "CHAR:C_JUN", "imageRef": "https://cdn/jun-hurt.png", "kind": "state", "stateKey": "hurt"}
+    found, approved = g.approved_pictures(_direction(), [candidate], "S1", state_sheets=[{**STATE, **change}],
+                                          approvers=APPROVERS)
+    assert approved == {} and found[0]["code"] == g.REFERENCE_NOT_APPROVED and why in found[0]["message"]
+    assert "a state sheet of CHAR:C_JUN (hurt)" in found[0]["message"]
+    found, approved = g.approved_pictures(_direction(), [candidate], "S1", state_sheets=[STATE], approvers=APPROVERS)
+    assert found == [] and approved == {"https://cdn/jun-hurt.png": g.STATE_SHEET}
+    assert g.approved_pictures(_direction(), [candidate], "S1", state_sheets=["junk", STATE])[0]  # no approvers
+
+
+def test_a_character_or_object_sent_off_stage_still_needs_step3():
+    package = _package(C_JUN=False)
+    candidates = [{"assetId": "CHAR:C_JUN", "imageRef": "https://cdn/jun.png", "kind": "sheet"},
+                  {"assetId": "ITEM:I_KNIFE", "imageRef": "https://cdn/knife.png", "kind": "sheet"},
+                  {"assetId": "CHAR:C_MINA", "imageRef": "https://cdn/mina.png", "kind": "sheet"},
+                  {"assetId": "BG:L1", "imageRef": "https://cdn/flat.png", "kind": "view"},
+                  {"assetId": "FX:F", "imageRef": "u", "kind": "effect"}]
+    found, approvals = g.extra_findings(package, SOURCES, candidates, {"CHAR:C_MINA"}, "S1")
+    assert [(f["code"], f["subject"]) for f in found] == [(g.CAST_NOT_APPROVED, "C_JUN"),
+                                                          (g.PROP_NOT_APPROVED, "ITEM:I_KNIFE")]
+    assert found[0]["message"] == "S1 would send the sheet of CHAR:C_JUN, which has no approved Step 3 version."
+    assert approvals == {}
+    carded = _carded()
+    carded["lookup"]["C_JUN"] = {"approved": True, "recordKey": "chr_j"}
+    carded["pins"]["sheets"]["chr_j"] = {"record": {"cardId": "card-jun"}}
+    found, approvals = g.extra_findings(carded, SOURCES, candidates[:1], set(), "S1")
+    assert [f["code"] for f in found] == [g.SHEET_NOT_STEP3_CARD]
+    assert approvals == {"CHAR:C_JUN": {"facts": g.STEP3, "card": "card-jun", "picture": g.DIRECTION_COMPAT}}
+    assert g.extra_findings(carded, SOURCES, [{"assetId": "CHAR:"}, {"assetId": None}], set(), "S1") == ([], {})
+
+
+def test_states_enter_the_fingerprint_and_base_stays():
+    now = _check()["versions"]
+    assert now["base"] == now["fingerprint"]
+    assert g.with_states(now, {}) is now
+    with_state = g.with_states(now, {"CHAR:C_JUN": "https://cdn/jun-hurt.png"})
+    assert with_state["base"] == now["base"] and with_state["fingerprint"] != now["fingerprint"]
+    assert with_state["states"] == {"CHAR:C_JUN": "https://cdn/jun-hurt.png"}
+    other = g.with_states(now, {"CHAR:C_JUN": "https://cdn/jun-hurt-2.png"})
+    assert other["fingerprint"] != with_state["fingerprint"]
+
+
+def test_fresh():
+    record = {"factGate": {"versions": {"base": "b1"}}}
+    assert g.fresh(record, "b1") and not g.fresh(record, "b2") and not g.fresh(record, None)
+    assert not g.fresh({}, "b1") and not g.fresh(None, "b1") and not g.fresh({"factGate": {"versions": "x"}}, "b1")
 
 
 def test_final_findings_trace_every_sent_picture():
@@ -119,9 +191,12 @@ def test_frame_and_clip_passed():
     assert not g.frame_passed({**done, "factGate": {"status": g.HELD, "imageKey": "k1"}})
     assert not g.frame_passed({"imageKey": "k1"}) and not g.frame_passed({"factGate": done["factGate"]})
     assert not g.frame_passed({**done, "factGate": "pass"}) and not g.frame_passed(None)
-    assert g.clip_passed({"factGate": {"status": g.PASS}})
-    assert not g.clip_passed({"factGate": {"status": g.HELD}}) and not g.clip_passed({}) and not g.clip_passed("x")
-    assert not g.clip_passed({"factGate": "pass"})
+    rendered = {"videoKey": "v1", "factGate": {"status": g.PASS, "videoKey": "v1"}}
+    assert g.clip_passed(rendered)
+    assert not g.clip_passed({**rendered, "videoKey": "v2"})  # redone since without the gate
+    assert not g.clip_passed({"factGate": {"status": g.PASS}})  # passed, never rendered
+    assert not g.clip_passed({**rendered, "factGate": {"status": g.HELD, "videoKey": "v1"}})
+    assert not g.clip_passed({}) and not g.clip_passed("x") and not g.clip_passed({**rendered, "factGate": "pass"})
 
 
 def test_keyframe_findings():
@@ -265,12 +340,27 @@ async def test_an_owner_approved_state_sheet_is_sent(monkeypatch, registered):
         out["CHAR:C_MINA"] = {**out["CHAR:C_MINA"], "imageRef": "https://cdn/mina-soaked.png", "stateKey": "soaked"}
         return out, []
 
+    decided = {"by": "owner-1"}
+
     def prepare(state):
         monkeypatch.setattr(handler, "state_sources", states)
+
+        async def list_state_sheets(project_id):
+            return [{"assetId": "CHAR:C_MINA", "stateKey": "soaked", "status": "approved", "decidedBy": decided["by"],
+                     "imageRef": "https://cdn/mina-soaked.png", "baseImageRef": "https://cdn/mina.png"}]
+
+        state.runs.list_state_sheets = list_state_sheets
 
     state, _asked, result, _reads, _paid = await _keyframe(monkeypatch, "S02_SH01", (SCENE_PACKAGE, None), prepare)
     assert result["status"] == "completed", state.queue.failures
     assert any(r.get("imageRef") == "https://cdn/mina-soaked.png" for r in state.runs.frame["references"])
+    gate = state.runs.frame["factGate"]
+    assert gate["versions"]["states"] == {"CHAR:C_MINA": "https://cdn/mina-soaked.png"}
+    assert gate["approvals"]["CHAR:C_MINA"]["picture"] == g.STATE_SHEET
+    decided["by"] = "A member"  # approved by someone not on the approver list: held, nothing paid
+    state, _asked, result, _reads, paid = await _keyframe(monkeypatch, "S02_SH01", (SCENE_PACKAGE, None), prepare)
+    assert result["status"] == "failed" and g.REFERENCE_NOT_APPROVED in result["error"]
+    assert paid == [] and state.provider.requests == []
 
 
 @pytest.mark.asyncio
@@ -327,10 +417,18 @@ async def test_a_previous_shot_that_did_not_pass_is_left_out_with_a_note(monkeyp
     assert "https://cdn/prior.png" not in state.downloads and state.runs.frame.get("previousShot") is None
     notes = [f for f in state.runs.frame["factGate"]["findings"] if f["code"] == g.ANCHOR_LEFT_OUT]
     assert notes and notes[0]["level"] == g.NOTE
-    prior["factGate"] = {"status": g.PASS, "imageKey": "prior-key"}  # passed: sent
-
+    prior["factGate"] = {"status": g.PASS, "imageKey": "prior-key", "versions": {"base": "older facts"}}
     state, _asked, result, _reads, _paid = await _keyframe(monkeypatch, "S02_SH02", (SCENE_PACKAGE, None), prepare)
-    assert "https://cdn/prior.png" in state.downloads
+    assert "https://cdn/prior.png" not in state.downloads  # passed, but its facts changed since: left out
+
+    from app.services import rc4_fact_gate as service
+
+    doc = state.runs.direction
+    prior["factGate"]["versions"]["base"] = service.shot(
+        doc, "S02_SH01", built=SCENE_PACKAGE, refused=None, sources=doc["assetSources"], frame=None,
+        keyframe_fixes=True)["versions"]["base"]
+    state, _asked, result, _reads, _paid = await _keyframe(monkeypatch, "S02_SH02", (SCENE_PACKAGE, None), prepare)
+    assert "https://cdn/prior.png" in state.downloads  # passed and current: sent
 
 
 @pytest.mark.asyncio
@@ -356,7 +454,7 @@ async def test_neighbours_honour_the_accept_filter():
         everything = await rc3_neighbours.gather(Runs(), ("p", "r", "d", "s"), doc, board, "B", download=download,
                                                  room=4)
         only_c = await rc3_neighbours.gather(Runs(), ("p", "r", "d", "s"), doc, board, "B", download=download, room=4,
-                                             accept=lambda f: f["imageKey"] == "c")
+                                             accept=lambda f, shot: shot == "C" and f["imageKey"] == "c")
     finally:
         rc3_neighbours.usable = original
     assert everything["labels"] == [rc3_neighbours.LABEL_PREVIOUS, rc3_neighbours.LABEL_NEXT]
@@ -380,6 +478,8 @@ def _clip(monkeypatch, shot_id: str, package, *, passed: bool, stale: bool = Fal
 
     state = clip_env(monkeypatch, shot_id)
     state.runs.direction["assetSources"].update(copy.deepcopy({k: v for k, v in SOURCES.items() if k.startswith("CHAR:")}))
+    # The scene's own assets (the clip fixture's plan names a character of another test, CHAR:P1, with no record).
+    state.runs.plan["plan"]["jobs"][0]["reference_ids"] = ["CHAR:C_MINA", "BG:L1"]
     for name in (*DEMO_ON, "rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc4_fact_gate_enabled"):
         monkeypatch.setattr(handler.settings, name, True)
     monkeypatch.setattr(handler.settings, "rc3_visual_qa_enabled", False)
@@ -467,7 +567,9 @@ async def test_a_clip_of_a_checked_keyframe_renders(monkeypatch, registered):
     result = await handler.process_rc3_clip("clip-SH1")
     assert result["status"] == "completed", state.queue.failures
     assert len([x for inst in ct.FakeSeedance.instances for x in inst.submits]) == 1
-    assert state.runs.clips["S02_SH02"]["factGate"]["status"] == g.PASS and len(state.package_reads) == 1
+    clip = state.runs.clips["S02_SH02"]
+    assert clip["factGate"]["status"] == g.PASS and len(state.package_reads) == 1
+    assert clip["factGate"]["videoKey"] == clip["videoKey"] and g.clip_passed(clip)  # tied to the video it passed
 
 
 @pytest.mark.asyncio
@@ -565,3 +667,63 @@ def test_a_failing_step6_gate_holds_every_shot(monkeypatch, registered):
     record = service.step6_shots(doc, board, [], built=SCENE_PACKAGE, refused=None, sources=SOURCES,
                                  keyframe_fixes=True)
     assert record["status"] == g.HELD and record["held"] == ["S02_SH01", "S02_SH02"]
+
+
+
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+async def test_a_clip_sending_an_unapproved_character_off_stage_is_held(monkeypatch, registered):
+    from app.workers.handlers import rc3_clip_generation as handler
+
+    package = copy.deepcopy(SCENE_PACKAGE)
+    package["lookup"]["C_JUN"]["approved"] = False  # Jun is in the plan's references; S02_SH02 does not show him
+    state = _clip(monkeypatch, "S02_SH02", (package, None), passed=False)
+    state.runs.plan["plan"]["jobs"][0]["reference_ids"] = ["CHAR:C_MINA", "CHAR:C_JUN", "BG:L1"]
+    result = await handler.process_rc3_clip("clip-SH1")
+    assert result["status"] == "failed" and g.CAST_NOT_APPROVED in result["error"]
+    _nothing_paid(state)
+
+
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+async def test_a_clip_that_did_not_pass_is_not_voiced_again(monkeypatch, registered):
+    from app.workers.handlers import rc3_clip_generation as handler
+
+    state = _clip(monkeypatch, "S02_SH02", (SCENE_PACKAGE, None), passed=True)
+    state.runs.clips["S02_SH02"].update(status="done", videoKey="v1", rawVideoKey="raw1")
+    state.job.rc3_revoice = True
+    result = await handler.process_rc3_clip("clip-SH1")
+    assert result["status"] == "failed" and g.ERROR in str(result["error"])
+    assert state.credits.rows == []
+
+
+@pytest.mark.asyncio
+async def test_an_early_hold_makes_no_crop_card_or_people_check_call(monkeypatch, registered):
+    """Review M1 (gaps): with identity crops and the sheet/place cards on, a picture held before anything is paid
+    stops the frame before the people check, the crop cutting and the cards."""
+    from app.workers.handlers import rc3_frame_generation as handler
+    from tests.test_rc4_fact_gate import _keyframe
+
+    calls: list[str] = []
+
+    async def views(runs, project_id, direction_doc, shot_id, sources, enabled, **kw):
+        return {**sources, "BG:L1": {**sources["BG:L1"], "imageRef": "https://cdn/flat-desk-view.png"}}
+
+    async def crops(*_a, **_k):
+        calls.append("crops")
+        raise AssertionError("no crop may be cut")
+
+    async def cards(*_a, **_k):
+        calls.append("cards")
+        raise AssertionError("no card may be read")
+
+    def prepare(state):
+        for name in ("rc3_identity_assets_enabled", "rc3_keyframe_consistency_enabled"):
+            monkeypatch.setattr(handler.settings, name, True)
+        monkeypatch.setattr(handler, "zone_view_sources", views)
+        monkeypatch.setattr(handler.rc3_identity_assets, "identity_references", crops)
+        monkeypatch.setattr(handler, "_cards", cards)
+
+    state, _asked, result, _reads, paid = await _keyframe(monkeypatch, "S02_SH01", (SCENE_PACKAGE, None), prepare)
+    assert result["status"] == "failed" and g.REFERENCE_NOT_APPROVED in result["error"]
+    assert calls == [] and paid == [] and state.provider.requests == []
