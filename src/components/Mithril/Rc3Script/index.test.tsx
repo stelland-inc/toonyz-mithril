@@ -51,8 +51,11 @@ vi.mock('../services/firestore/rc3Runs', () => ({
   subscribeToRc3Runs: (...args: unknown[]) => mockSubscribeRuns(...args),
   subscribeToRc3Directions: vi.fn(() => () => undefined),
   markRc3ScriptApproved: vi.fn(),
-  isRc3ScriptApproved: () => false,
-  isRc3ScriptApprovedEarlier: () => false,
+  // #1104: follows the run's own approval, as the real helpers do (no approval: neither).
+  isRc3ScriptApproved: (run: { approval?: { scriptDigest: string } | null; views?: { scriptDigest: string } | null }) =>
+    Boolean(run.approval && run.approval.scriptDigest === run.views?.scriptDigest),
+  isRc3ScriptApprovedEarlier: (run: { approval?: { scriptDigest: string } | null; views?: { scriptDigest: string } | null }) =>
+    Boolean(run.approval && run.approval.scriptDigest !== run.views?.scriptDigest),
   // The run detail asks which sheets are missing; without it an async render path threw an unhandled error (flaky).
   rc3MissingSheets: () => ({ characters: [], locations: [] }),
 }));
@@ -302,6 +305,33 @@ describe('Rc3Script page', () => {
     await waitFor(() => expect(screen.getByText('NEWEST STORY')).toBeTruthy());
     expect(screen.getByText('#1')).toBeTruthy();
     expect(screen.getByText('#2')).toBeTruthy();
+  });
+
+  it('R14 (#1104): the run list marks an earlier approval with a muted check naming both versions', async () => {
+    const at = (ms: number) => ({ toMillis: () => ms, toDate: () => new Date(ms) });
+    const approval = (digest: string) => ({ scriptDigest: digest, approvedBy: { id: 'u1', name: 'PD Kim' }, approvedAt: at(100) });
+    const edit = (base: string, next: string, ms: number) => ({ kind: 'edit', baseDigest: base, newDigest: next, at: at(ms) });
+    const doc = (id: string, digest: string, extra: Record<string, unknown> = {}) => ({
+      id, status: 'ready', source: { partIndex: 0, textDigest: '', paragraphCount: null },
+      views: { story: `STORY ${id}`, screenplay: 's', scriptDigest: digest },
+      model: null, storyIssues: [], scriptIssues: [], checkErrors: [], calls: [], approval: null, error: null, jobId: id, edits: [], ...extra,
+    });
+    mockSubscribeRuns.mockImplementation((_projectId: string, callback: (runs: unknown[]) => void) => {
+      callback([
+        doc('run-c', 'c1'),
+        doc('run-b', 'b3', { approval: approval('b1'), edits: [edit('b1', 'b2', 200), edit('b2', 'b3', 300)] }),
+        doc('run-a', 'a1', { approval: approval('a1') }),
+      ]);
+      return () => {};
+    });
+    renderPage();
+    await waitFor(() => expect(screen.getByText('STORY run-c')).toBeTruthy());
+    const hint = t('rc3_version_list_approved_earlier').replace('{approved}', '1').replace('{current}', '3');
+    expect(screen.getByRole('img', { name: hint })).toBeTruthy();
+    expect(screen.getAllByRole('img', { name: hint })).toHaveLength(1);
+    expect(screen.getByTestId('run-approved-earlier-run-b')).toBeTruthy();
+    expect(screen.queryByTestId('run-approved-earlier-run-a')).toBeNull();
+    expect(screen.queryByTestId('run-approved-earlier-run-c')).toBeNull();
   });
 
   describe('#1100: unfinished runs are never red, and are muted once a later run worked', () => {

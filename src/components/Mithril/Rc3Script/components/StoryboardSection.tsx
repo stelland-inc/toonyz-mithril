@@ -48,6 +48,7 @@ import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
 import { useRc3LiveAssetSources } from "../hooks/useRc3LiveAssetSources";
 import { completesRc3Storyboard, rc3ApproveLabel, rc3AutoPlanCap, rc3HasCurrentPlan, rc3AutoStartErrorText } from "../utils/autoStart";
 import { useRc3FrameRestore } from "../hooks/useRc3FrameRestore";
+import { frameApprovalLabels } from "../utils/revision";
 import { StoryboardFrameHistory, type Rc3FrameRestoreApi } from "./StoryboardFrameHistory";
 import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Reading";
 import { VisualQaLine } from "./VisualQaLine";
@@ -209,6 +210,9 @@ function FrameCard({
   // #997 D4: a done image drawn from text that has since changed cannot be approved, only redrawn.
   const olderText = Boolean(frame && frame.status === "done" && frame.imageKey && !isRc3FrameImageCurrent(frame, storyboard, assetSources, sceneTexts));
   const approvedEarlier = Boolean(frame?.approval) && !approved && frame?.status === "done";
+  // #1104: "Image {n}" per shot by draw time; null when the draw times can't back a number.
+  const imageLabels = frame ? frameApprovalLabels(frame, approved) : null;
+  const imageKnown = Boolean(imageLabels && imageLabels.approved !== null && imageLabels.current !== null);
   const edited = frameDiffersFromModel(storyboard, shotId);
   const canApprove = Boolean(
     frame && frame.status === "done" && frame.imageKey && !approved && !olderText && approver && !stale
@@ -362,10 +366,16 @@ function FrameCard({
             <p className="flex items-start gap-2 text-sm font-medium text-status-completed">
               <CheckCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
-                {interpolate(t("rc3_storyboard_frame_approved_by"), {
-                  name: frame.approval.approvedBy.name,
-                  time: approvedAtLabel(frame),
-                })}
+                {imageLabels?.approved != null
+                  ? interpolate(t("rc3_image_approved_by"), {
+                      n: imageLabels.approved,
+                      name: frame.approval.approvedBy.name,
+                      time: approvedAtLabel(frame),
+                    })
+                  : interpolate(t("rc3_storyboard_frame_approved_by"), {
+                      name: frame.approval.approvedBy.name,
+                      time: approvedAtLabel(frame),
+                    })}
               </span>
             </p>
           ) : (
@@ -378,7 +388,29 @@ function FrameCard({
           )}
           {approveError && <p className="text-sm text-status-failed">{approveError}</p>}
           {olderText && <p className="text-sm font-medium text-status-draft">{t("rc3_storyboard_edit_older_text")}</p>}
-          {approvedEarlier && (
+          {approvedEarlier && frame?.approval && imageLabels && imageKnown && !imageLabels.sameImage && (
+            <div className="space-y-1 text-sm font-medium text-status-draft" data-testid={`frame-approved-earlier-${shotId}`}>
+              <p>
+                {interpolate(t("rc3_image_approved_earlier"), {
+                  approved: imageLabels.approved as number,
+                  name: frame.approval.approvedBy.name,
+                  time: approvedAtLabel(frame),
+                  current: imageLabels.current as number,
+                })}
+              </p>
+              <p>{t("rc3_image_approve_to_use")}</p>
+            </div>
+          )}
+          {approvedEarlier && frame?.approval && imageKnown && imageLabels?.sameImage && (
+            <p className="text-sm text-ink-muted" data-testid={`frame-approved-muted-${shotId}`}>
+              {interpolate(t("rc3_image_approved_by"), {
+                n: imageLabels.approved as number,
+                name: frame.approval.approvedBy.name,
+                time: approvedAtLabel(frame),
+              })}
+            </p>
+          )}
+          {approvedEarlier && !(imageKnown && (imageLabels?.sameImage ? olderText : true)) && (
             <p className="text-sm font-medium text-status-draft">{t("rc3_storyboard_edit_approved_earlier")}</p>
           )}
         </div>
@@ -521,7 +553,7 @@ function FrameCard({
           )}
         </section>
 
-        {frame && <StoryboardFrameHistory frame={frame} storyboard={storyboard} stale={stale} restore={restore} />}
+        {frame && <StoryboardFrameHistory frame={frame} storyboard={storyboard} stale={stale} restore={restore} approved={approved} />}
         {edited && <StoryboardFrameOriginal storyboard={storyboard} shotId={shotId} />}
         {edit && <StoryboardEditErrors edit={edit} shotId={shotId} />}
       </div>

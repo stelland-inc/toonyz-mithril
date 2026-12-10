@@ -15,8 +15,10 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useMithrilAuth } from "../auth/MithrilAuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
+import type { TranslationKey } from "@/lib/i18n";
+import { approvalLabels, docVersions } from "./utils/revision";
 import { getStorySplits, subscribeToStorySource } from "../services/firestore";
-import { isRc3ScriptApproved, markRc3ScriptApproved, subscribeToRc3Runs } from "../services/firestore/rc3Runs";
+import { isRc3ScriptApproved, isRc3ScriptApprovedEarlier, markRc3ScriptApproved, subscribeToRc3Runs } from "../services/firestore/rc3Runs";
 import { loadStoryParts } from "../loaders/storyParts";
 import type { Rc3Run } from "../services/firestore/types";
 import { useRc3Glossary } from "./hooks/useRc3Glossary";
@@ -50,6 +52,19 @@ import { useRc3ScriptModels } from "./hooks/useRc3ScriptModels";
 import type { Rc3SavedBrief } from "../services/firestore/types";
 
 type ProviderChoice = "" | "gemini" | "anthropic";
+
+/** #1104: "v1 approved, edited since (now v3)", or the plain sentence when the log can't back the numbers. */
+function approvedEarlierHint(run: Rc3Run, t: (key: TranslationKey) => string): string {
+  const { approved, current } = approvalLabels(
+    docVersions(run.views?.scriptDigest, run.edits),
+    run.approval?.scriptDigest,
+    run.approval?.approvedAt,
+    false
+  );
+  return approved !== null && current !== null
+    ? interpolate(t("rc3_version_list_approved_earlier"), { approved, current })
+    : t("rc3_version_list_approved_earlier_plain");
+}
 
 /**
  * RC3 Script (#980): admin-only `visibility: 'tool'` stage. Runs RC3 prompts 01 (story
@@ -541,6 +556,20 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
                       aria-hidden
                       className={cn("size-4 text-status-completed", runSourceMatch(run, storySourceState) === "current" && "ml-auto")}
                     />
+                  )}
+                  {isRc3ScriptApprovedEarlier(run) && (
+                    // #1104: an approval that stopped counting; muted so it never reads as approved.
+                    <span
+                      title={approvedEarlierHint(run, t)}
+                      className={cn("inline-flex", runSourceMatch(run, storySourceState) === "current" && "ml-auto")}
+                    >
+                      <Check
+                        role="img"
+                        aria-label={approvedEarlierHint(run, t)}
+                        data-testid={`run-approved-earlier-${run.id}`}
+                        className="size-4 text-ink-subtle"
+                      />
+                    </span>
                   )}
                 </button>
               </li>
