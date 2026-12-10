@@ -5840,6 +5840,18 @@ export const TRANSLATIONS = {
   rc3_stopped_title: { ko: "대본 작성을 중지했습니다", en: "You stopped this script" },
   rc3_stopped_body: { ko: "중지하기 전까지 쓴 내용은 저장되지 않았습니다. 필요하면 대본을 다시 쓰세요.", en: "What was written before you stopped wasn't kept. Write the script again when you're ready." },
   rc3_script_run_superseded_hint: { ko: "이후에 완료된 대본이 있습니다", en: "A later run of this part finished" },
+  rc3_version_tag: { ko: "v{n}", en: "v{n}" },
+  rc3_image_tag: { ko: "이미지 {n}", en: "Image {n}" },
+  rc3_version_approved_by: { ko: "v{n} 승인: {name} · {time}", en: "v{n} approved by {name} · {time}" },
+  rc3_version_approved_earlier: { ko: "승인 버전: v{approved} ({name}, {time}). 지금 보는 것은 승인 뒤 수정한 v{current}입니다.", en: "Approved version: v{approved} ({name}, {time}). This is v{current}, edited after approval." },
+  rc3_script_approve_to_use: { ko: "이 버전을 승인해야 연출·스토리보드·영상 단계에서 이 대본을 쓸 수 있습니다.", en: "Approve it to use this run in Direction, Storyboard and Video." },
+  rc3_direction_approve_to_use: { ko: "이 버전을 승인해야 스토리보드에 이 연출을 쓸 수 있습니다.", en: "Approve it to use this direction for the storyboard." },
+  rc3_image_approved_by: { ko: "이미지 {n} 승인: {name} · {time}", en: "Image {n} approved by {name} · {time}" },
+  rc3_image_approved_earlier: { ko: "승인 이미지: 이미지 {approved} ({name}, {time}). 지금 이미지는 승인 뒤 다시 그린 이미지 {current}입니다.", en: "Approved image: Image {approved} ({name}, {time}). This is Image {current}, drawn after approval." },
+  rc3_image_approve_to_use: { ko: "이 이미지를 승인해야 스토리보드에 쓸 수 있습니다.", en: "Approve it to use it in the storyboard." },
+  rc3_frame_history_approved: { ko: "승인됨", en: "Approved" },
+  rc3_version_list_approved_earlier: { ko: "v{approved} 승인 후 수정됨 (지금 v{current})", en: "v{approved} approved, edited since (now v{current})" },
+  rc3_version_list_approved_earlier_plain: { ko: "이전 버전이 승인됨", en: "An earlier version was approved" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
