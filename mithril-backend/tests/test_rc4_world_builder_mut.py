@@ -9,10 +9,10 @@ import copy
 
 import pytest
 
-from app.core import rc4_approved_look as L
+from app.core import rc4_approved_look as look
 from app.core import rc4_place_pack as pp
 from app.core import rc4_room_page as page
-from tests.test_rc4_world_builder import AC, BED, MASTER, OWNER, SCRIPT, AT, _pack
+from tests.test_rc4_world_builder import AC, AT, BED, MASTER, OWNER, SCRIPT, _pack
 
 # --- the room page ---------------------------------------------------------------------------------------------------------
 
@@ -53,14 +53,14 @@ H = lambda n: {"ko": f"{n} cm", "en": f"{n} cm"}  # noqa: E731
 
 def test_a_height_is_the_most_specific_layer_s_and_an_omitted_one_is_none():
     shared = _package({"shared.height": H(158)})
-    assert L.height_of(shared, "C_A", "SC1") == "158 cm"
+    assert look.height_of(shared, "C_A", "SC1") == "158 cm"
     two = ("st_adult", "st_tiny")
     tiny = _package({"shared.height": H(158), "states.st_tiny.height": H(12)}, states=two)
-    assert L.height_of(tiny, "C_T", "SC1") == "12 cm" and L.height_of(tiny, "C_A", "SC1") == "158 cm"
+    assert look.height_of(tiny, "C_T", "SC1") == "12 cm" and look.height_of(tiny, "C_A", "SC1") == "158 cm"
     gone = _package({"shared.height": H(158)}, omitted=["states.st_tiny.height"], states=two)
-    assert L.height_of(gone, "C_T", "SC1") is None  # the state says it has none: never the shared one
+    assert look.height_of(gone, "C_T", "SC1") is None  # the state says it has none: never the shared one
     own_only = _package({"states.st_adult.height": H(170)})
-    assert L.height_of(own_only, "C_A", "SC1") == "170 cm"
+    assert look.height_of(own_only, "C_A", "SC1") == "170 cm"
 
 
 @pytest.mark.parametrize("change", ["unapproved", "no_key", "no_entry", "not_person", "no_state", "no_scene",
@@ -87,8 +87,8 @@ def test_no_height_unless_every_link_holds(change):
         entry["states"]["st_adult"] = {"modifies": "st_adult"}
     elif change == "blank":
         entry["facts"]["shared.height"] = {"ko": " ", "en": "  "}
-    assert L.height_of(pkg, "C_A", scene) is None
-    assert L.height_of(_package({"shared.height": H(158)}), "C_A", "SC1") == "158 cm"
+    assert look.height_of(pkg, "C_A", scene) is None
+    assert look.height_of(_package({"shared.height": H(158)}), "C_A", "SC1") == "158 cm"
 
 
 # --- stamping's edges -------------------------------------------------------------------------------------------------------
@@ -153,7 +153,7 @@ def test_a_wall_number_is_a_whole_number(wall):
 def test_the_editor_reads_the_newest_direction_by_its_update_time(monkeypatch):
     from app.api.routes import rc4_room_records as route
     from app.services import rc4_fact_gate as service
-    from tests.test_rc4_place_pack_routes import _Worlds, _with_suggested_pack
+    from tests.test_rc4_place_pack_routes import _with_suggested_pack, _Worlds
 
     api, key = _with_suggested_pack(monkeypatch)
     seen = []
