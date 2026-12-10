@@ -120,3 +120,10 @@ export function renumberedWalls<O extends { box: number[]; anchor?: string | nul
   }
   return out;
 }
+
+/** The two ends of wall `index` of `poly`. */
+export function wallEnds(poly: number[][], index: number): [Pt, Pt] {
+  const a = poly[index];
+  const b = poly[(index + 1) % poly.length];
+  return [[a[0], a[1]], [b[0], b[1]]];
+}

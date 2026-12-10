@@ -125,7 +125,8 @@ export function PackEditor({ projectId, page, records, busy, onStart, onSet }: P
     const { origin: _o, at: _a, ...kept } = (old ?? {}) as Record<string, unknown>;
     onSet("objects", {
       ...kept, objectId: v("fobj"), box: [Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2)],
-      z: old && old.anchor && old.anchor !== "floor" ? [old.z[0], old.z[0] + h] : [0, h],
+      // re-review N6: a raised object keeps its elevation (an older one with no anchor too)
+      z: old && (old.anchor ? old.anchor !== "floor" : old.z[0] > 0.05) ? [old.z[0], old.z[0] + h] : [0, h],
     });
   };
   const objects = [...objectsById(page).values()];

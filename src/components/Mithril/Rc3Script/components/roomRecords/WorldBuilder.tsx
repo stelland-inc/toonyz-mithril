@@ -19,7 +19,7 @@ import {
 } from "@/lib/rc4/roomRecords";
 import { TechnicalDetails } from "../DirectionReviewRail";
 import { PlanEditor, strip, type PlanSelection } from "./PlanEditor";
-import { area, boxAt, bounds, centreOf, compass, nearestWall, renumberedWalls, round, sizeOf, walls, type Pt } from "./planGeometry";
+import { area, boxAt, bounds, centreOf, compass, nearestWall, renumberedWalls, round, segmentDistance, sizeOf, wallEnds, walls, type Pt } from "./planGeometry";
 import { ORIGIN_KEY, objectName, objectsById, roomTitle } from "./roomWords";
 
 /**
@@ -453,7 +453,10 @@ function Inspector({ pack, selected, names, records, staging, editable, onSet, o
     const size = design?.size ?? { w: sizeOf(o.box).w, d: sizeOf(o.box).d, h: o.z[1] - o.z[0] };
     // review M10: an older mounted object with no anchor reads as hung on its nearest wall, so a save is never refused
     // for an anchor without its wall
-    const anchorNow = o.anchor ?? (o.z[0] > 0.05 ? "wall" : "floor");
+    // re-review N6: an older raised object reads as hung on a wall only when it touches one; otherwise from the ceiling
+    const touches = polygon.length >= 3 && o.z[0] > 0.05
+      && segmentDistance([cx, cy], ...wallEnds(polygon, nearestWall(polygon, [cx, cy]))) <= Math.max(sizeOf(o.box).w, sizeOf(o.box).d) / 2 + 0.15;
+    const anchorNow = o.anchor ?? (o.z[0] > 0.05 ? (touches ? "wall" : "ceiling") : "floor");
     const wallNow = o.wall ?? (anchorNow === "wall" && polygon.length >= 3 ? nearestWall(polygon, [cx, cy]) : null);
     const save = () => {
       const x = num("x", cx);

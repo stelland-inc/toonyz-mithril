@@ -446,3 +446,70 @@ def test_the_staging_lists_are_the_spots_and_doors_of_the_scenes_set_in_the_plac
     assert any(d["stagingId"] for d in lists["doors"]) and all(d["shots"] for d in lists["doors"])
     assert service.staging_lists(doc, ["BG:L9"]) == {"zones": [], "doors": []}
     assert service.staging_lists(None, ["BG:L1"]) == {"zones": [], "doors": []}
+
+
+# --- re-review N1-N3 --------------------------------------------------------------------------------------------------------
+
+
+def test_the_layout_digest_does_not_depend_on_the_order_of_entries():
+    """Re-review N3: rewriting an entry unchanged moves it to the end of its list; the layout (and its pictures) stays."""
+    pack = pp.stamp_views(_pack())
+    resaved = pp.set_entry(pack, "objects", BED, by=OWNER, at=AT)
+    assert [o["objectId"] for o in resaved["objects"]] == ["obj_ac", "obj_bed"]
+    assert pp.layout_digest(pp.read(resaved)) == pp.layout_digest(pp.read(pack))
+    assert pp.stale_views(pp.read(resaved)) == []
+
+
+def test_the_page_s_stale_list_and_a_confirmation_read_the_pending_version_alike():
+    """Re-review N1: with a suggestion still pending, a confirmed picture is no longer listed as stale."""
+    from app.core import rc4_room_page as page
+
+    pack = pp.stamp_views(_pack())
+    pending = pp.set_entry(pack, "zones", {"zoneId": "z_door", "label": "by the door", "point": [3.5, 1.0],
+                                           "lying": None, "leadsTo": None}, by=SCRIPT, at=AT)  # a suggestion
+    assert page.pack_view(pending)["staleViews"] == ["master"]
+    confirmed = pp.confirm_view(pending, "master", by=OWNER)
+    assert page.pack_view(confirmed)["staleViews"] == []
+    accepted = pp.accept_entry(confirmed, "zones", "z_door", by=OWNER, at=AT)  # accepted unchanged: still current
+    assert page.pack_view(accepted)["staleViews"] == []
+    assert pp.stale_views(pp.read(pp.stamp_views(accepted))) == []
+
+
+def test_a_place_whose_only_main_picture_is_stale_is_not_approved():
+    """Re-review N2: an approved place the gate could never film is refused (PACK_MASTER_STALE); a connected space whose
+    pictures are all stale likewise (PACK_PICTURES_STALE)."""
+    pack = pp.stamp_views(_pack())
+    moved = pp.set_entry(pack, "objects", {**BED, "box": [0.3, 2.9, 1.3, 4.9]}, by=OWNER, at=AT)
+    assert {"code": "PACK_MASTER_STALE"} in pp.approval_errors(moved, OBJECTS)
+    assert pp.picture_errors(pp.confirm_view(moved, "master", by=OWNER)) == []
+    space = copy.deepcopy(moved)
+    space["bindings"] = []
+    space["openings"] = [{"openingId": "door_a", "objectId": None, "kind": "door", "label": "door", "span": [[4, 1], [4, 2]],
+                          "height": 2.0, "hinge": [4, 1], "swingInto": "here", "leadsTo": "outside", "stagingIds": [],
+                          "origin": pp.DESIGN, "by": OWNER, "at": AT}]
+    assert pp.picture_errors(space) == [{"code": "PACK_PICTURES_STALE"}]
+    assert pp.picture_errors(_pack()) == []  # unstamped pictures: stamped now, at this approval
+
+
+def test_approval_refuses_a_main_picture_approved_before_stamping_once_the_layout_changed(monkeypatch):
+    """Re-review N2: the legacy picture is stamped with the previous version's layout at approval, so the approval that
+    would leave the place with no current main picture is refused."""
+    from tests.test_rc4_place_pack import APPROVERS, KEY, LATER, REF
+
+    made = rooms.create(KEY, _record_ops(), by=OWNER, at=AT, reason="the flat", room_type="studio",
+                        setting="interior")["history"]
+    with monkeypatch.context() as m:  # approved before pictures were stamped
+        m.setattr(pp, "stamp_views", lambda pack, previous=None: pack)
+        legacy = rooms.approve(made, version=made["head"]["pending"], decisions=len(made["decisions"]), by=OWNER,
+                               at=LATER, reason="checked", approvers=APPROVERS, session_ref=REF)["history"]
+    assert "basis" not in legacy["versions"][-1]["content"]["pack"]["views"][0]
+    changed = rooms.change(legacy, [{"op": "pack_set", "kind": "objects", "value": {**BED, "box": [0.3, 2.9, 1.3, 4.9]}}],
+                           decisions=len(legacy["decisions"]), by=OWNER, at=LATER, reason="moved")["history"]
+    with pytest.raises(rooms.RoomError, match="PACK_MASTER_STALE"):
+        rooms.approve(changed, version=changed["head"]["pending"], decisions=len(changed["decisions"]), by=OWNER,
+                      at=LATER, reason="checked", approvers=APPROVERS, session_ref=REF)
+    same = rooms.change(legacy, [{"op": "pack_set", "kind": "objects", "value": BED}],
+                        decisions=len(legacy["decisions"]), by=OWNER, at=LATER, reason="saved unchanged")["history"]
+    again = rooms.approve(same, version=same["head"]["pending"], decisions=len(same["decisions"]), by=OWNER,
+                          at=LATER, reason="checked", approvers=APPROVERS, session_ref=REF)["history"]
+    assert pp.stale_views(pp.read(again["versions"][-1]["content"]["pack"])) == []

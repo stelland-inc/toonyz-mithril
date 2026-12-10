@@ -134,7 +134,8 @@ export function PlanEditor({ pack, roomKey, names, records, staging, editable, s
     if (mode === "spot" && spotZone) {
       // review M10: a spot's name is at most 80 characters (a long Direction description is cut), never its raw ID
       const words = staging?.zones.find((z) => z.zoneId === spotZone)?.label?.trim() || "";
-      const label = !words || words === spotZone ? null : words.length > 80 ? `${words.slice(0, 79)}…` : words;
+      const chars = Array.from(words); // re-review N7: cut by characters, never inside one
+      const label = !words || words === spotZone ? null : chars.length > 80 ? `${chars.slice(0, 79).join("")}…` : words;
       onSet("zones", { zoneId: spotZone, label, point: toMetres(e), lying: null, leadsTo: null });
       setMode("select");
     }

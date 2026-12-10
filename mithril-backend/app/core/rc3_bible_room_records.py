@@ -877,6 +877,9 @@ def approve(history: dict[str, Any], *, version: int, decisions: int, by: str, a
         approved = head.get("approved")
         previous = _version_of(history, approved)["content"].get("pack") if approved is not None else None
         doc["content"] = {**doc["content"], "pack": place_pack.stamp_views(doc["content"]["pack"], previous)}
+        stale = place_pack.picture_errors(doc["content"]["pack"])  # re-review N2: a picture approved before stamping
+        if stale:
+            raise RoomError("NOT_APPROVABLE", ", ".join(r["code"] for r in stale), refused=stale)
     approval = {"by": by, "at": at, **marks}
     identity = marks["identity"]
     doc.update(state=APPROVED, approval=approval)

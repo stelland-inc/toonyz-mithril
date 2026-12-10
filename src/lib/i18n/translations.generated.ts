@@ -6063,6 +6063,12 @@ export const TRANSLATIONS = {
   rc4_wb_design_pick: { ko: "물건 디자인", en: "Object design" },
   rc4_wb_staging_kept: { ko: "이 목록에 없는 연출 문 {n}개도 그대로 이어져 있어요", en: "{n} more Direction doors not listed here stay linked" },
   rc3_s3rec_height_metres: { ko: "키는 센티미터로 적어 주세요 (1.58이 아니라 158)", en: "Write the height in centimetres (158, not 1.58)" },
+  rc4_wb_block_size: { ko: "{name}의 배치 크기가 물건 디자인 크기와 달라요", en: "{name} is placed at a size other than its design's" },
+  rc4_wb_block_design: { ko: "{name}이(가) 없는 물건 디자인을 가리키고 있어요", en: "{name} points to an object design that is not there" },
+  rc4_wb_block_wall: { ko: "{name}이(가) 거는 벽이 없거나 그 벽에 닿아 있지 않아요", en: "{name} names a wall that is not there or that it does not touch" },
+  rc4_wb_block_master_stale: { ko: "대표 사진이 예전 배치를 보여 줘요. 지금 배치를 보여 주는지 확인하거나 새 사진을 넣어 주세요", en: "The main picture shows an earlier layout. Confirm it still shows the place, or add a new one" },
+  rc4_wb_block_pictures_stale: { ko: "모든 사진이 예전 배치를 보여 줘요. 확인하거나 새 사진을 넣어 주세요", en: "Every picture shows an earlier layout. Confirm them, or add a new one" },
+  rc4_wb_block_layout: { ko: "카메라가 이 배치를 읽을 수 없어요: 물건이나 위치가 방 밖에 있거나, 문이 벽 위에 있지 않거나, 문이 이 방 자신으로 이어져요", en: "The camera cannot read this layout: something stands outside the room, a doorway is not on a wall, or a doorway leads to the room itself" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

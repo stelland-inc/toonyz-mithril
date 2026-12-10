@@ -295,7 +295,7 @@ def approval_errors(pack: Any, object_ids: set[str] | frozenset[str]) -> list[di
         if view["peopleCheck"] == "fail":
             out.append({"code": "PACK_VIEW_PEOPLE", "id": view["viewId"]})
     out += placement_errors(pack)
-    return out
+    return out + picture_errors(pack)
 
 
 # --- changes ---------------------------------------------------------------------------------------------------------------
@@ -449,7 +449,9 @@ def layout_digest(read_pack: dict[str, Any] | None) -> str | None:
     import hashlib
     import json
 
-    body = {k: v for k, v in read_pack.items() if k != "views"}
+    # Re-review N3: each list in a fixed order (a rewritten entry moves to the end of its list; the layout is the same)
+    canon = lambda e: json.dumps(e, sort_keys=True, default=str)  # noqa: E731
+    body = {k: sorted(v, key=canon) if isinstance(v, list) else v for k, v in read_pack.items() if k != "views"}
     return hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
@@ -466,7 +468,7 @@ def _basis(read_pack: dict[str, Any] | None) -> dict[str, Any]:
             "designs": {d["designId"]: design_digest(d) for d in (read_pack or {}).get("designs") or []}}
 
 
-def _whole(pack: dict[str, Any]) -> dict[str, Any]:
+def whole(pack: dict[str, Any]) -> dict[str, Any]:
     """A pending pack read whole (its suggestions too), without the writing marks: for an approved pack, the same as
     ``read`` (every entry of an approved version is a design), so its digest is the one approval stamps."""
     strip = lambda e: {k: copy.deepcopy(v) for k, v in e.items() if k not in _META}  # noqa: E731
@@ -497,6 +499,19 @@ def stale_views(read_pack: dict[str, Any]) -> list[str]:
             if isinstance(v.get("basis"), dict) and v["basis"].get("layout") != digest]
 
 
+def picture_errors(pack: dict[str, Any]) -> list[dict[str, Any]]:
+    """Re-review N2: a pack whose only main picture (a story place) or only pictures (a connected space) are stale
+    cannot be approved: it would be an approved place the gate can never film. Read whole (a pending version's
+    suggestions too), the reading ``confirm_view`` stamps with."""
+    current = current_views(whole(pack))
+    if pack.get("bindings"):
+        if any(v["role"] == "master" for v in pack.get("views") or []) and not any(v["role"] == "master" for v in current):
+            return [{"code": "PACK_MASTER_STALE"}]
+    elif pack.get("openings") and pack.get("views") and not current:
+        return [{"code": "PACK_PICTURES_STALE"}]
+    return []
+
+
 def current_views(read_pack: dict[str, Any] | None) -> list[dict[str, Any]]:
     """Review M1: the pictures of an approved pack that show its layout as approved (every one but the stale ones):
     the only ones that count as a place's pictures (main picture, references, crops)."""
@@ -517,7 +532,7 @@ def confirm_view(pack: dict[str, Any], view_id: Any, *, by: str) -> dict[str, An
         raise PackError("NO_ENTRY", f"no views entry {view_id!r}")
     # Review M2: stamped with the layout as it is at this moment (the pending version read whole): a later change of
     # the layout before approval makes it stale again.
-    view["basis"] = _basis(_whole(out))
+    view["basis"] = _basis(whole(out))
     return out
 
 

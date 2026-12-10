@@ -216,6 +216,20 @@ export function blockWords(page: RoomPage, block: RoomPage['blocking'][number], 
       return t('rc4_pack_block_people');
     case 'PACK_SHAPE':
       return t('rc4_pack_block_shape');
+    // World builder: the placement checks and stale pictures, named in words (never a code or an ID)
+    case 'PACK_SIZE_CONFLICT':
+    case 'PACK_NO_DESIGN':
+    case 'PACK_WALL':
+      return interpolate(t(`rc4_wb_block_${block.code === 'PACK_SIZE_CONFLICT' ? 'size' : block.code === 'PACK_NO_DESIGN' ? 'design' : 'wall'}`), {
+        name: objectName(all.get(block.id ?? ''), language) || t('rc4_room_not_stated'),
+      });
+    case 'PACK_MASTER_STALE':
+      return t('rc4_wb_block_master_stale');
+    case 'PACK_PICTURES_STALE':
+      return t('rc4_wb_block_pictures_stale');
+    case 'PACK_LAYOUT':
+    case 'PACK_SELF_DOORWAY':
+      return t('rc4_wb_block_layout');
     default:
       return t('rc4_room_block_other');
   }

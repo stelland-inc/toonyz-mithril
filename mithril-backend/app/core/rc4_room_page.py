@@ -156,4 +156,5 @@ def pack_view(pack: dict[str, Any]) -> dict[str, Any]:
                              for e in pack.get(kind) or [] if isinstance(e, dict) and e.get("origin") == "suggested")
             + (1 if isinstance(pack.get("room"), dict) and pack["room"].get("origin") == "suggested" else 0),
             # World builder (W7): pictures stamped against an earlier layout than the one decided now
-            "staleViews": place_pack.stale_views(read) if read else []}
+            # re-review N1: read whole (a pending version's suggestions too), the reading a confirmation stamps with
+            "staleViews": place_pack.stale_views(place_pack.whole(pack)) if read else []}

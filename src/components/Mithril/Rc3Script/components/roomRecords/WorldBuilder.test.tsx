@@ -6,6 +6,7 @@ import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate, type TranslationKey } from '@/lib/i18n';
 import type { RoomPack, RoomPage, RoomRecordSummary } from '@/lib/rc4/roomRecords';
 import { WorldBuilder } from './WorldBuilder';
+import { blockWords } from './roomWords';
 import { PackEditor } from './PackEditor';
 import { footprint, nearestWall, renumberedWalls, walls } from './planGeometry';
 
@@ -255,6 +256,36 @@ describe('WorldBuilder', () => {
     expect(onSet.mock.calls[1][1].label).toBeNull();
   });
 
+  it('an older raised object away from every wall reads as hanging from the ceiling (re-review N6)', () => {
+    const lamp = { ...PACK.objects[0], objectId: 'obj_desk', box: [1.5, 1.5, 1.9, 1.9], z: [2.0, 2.3], designId: null, rotation: null, anchor: null, wall: null };
+    const older = { ...PACK, objects: [lamp] } as RoomPack;
+    render(
+      <LanguageProvider>
+        <WorldBuilder projectId="p1" runId={null} page={PAGE} pack={older} records={RECORDS} editable
+          onSet={onSet} onDecide={onDecide} onConfirmView={onConfirmView} review={null} />
+      </LanguageProvider>
+    );
+    fireEvent.click(screen.getByTestId('wb-tab-placement'));
+    fireEvent.click(within(screen.getByTestId('wb-placements')).getByText('desk'));
+    fireEvent.click(screen.getByTestId('wb-obj-save'));
+    expect(onSet).toHaveBeenCalledWith('objects', expect.objectContaining({ objectId: 'obj_desk', anchor: 'ceiling', wall: null, z: [2, 2.3] }));
+  });
+
+  it('a long spot name is cut by characters, never inside one (re-review N7)', async () => {
+    const long = '😀'.repeat(100);
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ...STAGING,
+      zones: [{ zoneId: 'zone_desk', label: long, shots: ['S1'] }] }) })));
+    show();
+    fireEvent.click(screen.getByTestId('wb-tab-layout'));
+    fireEvent.click(screen.getByTestId('plan-mode-spot'));
+    await waitFor(() => expect(screen.getByTestId('plan-spot-zone').querySelectorAll('option').length).toBe(2));
+    fireEvent.change(screen.getByTestId('plan-spot-zone'), { target: { value: 'zone_desk' } });
+    fireEvent.pointerDown(screen.getByTestId('plan-svg'));
+    const label = onSet.mock.calls[0][1].label as string;
+    expect(Array.from(label).length).toBe(80);
+    expect(Array.from(label).slice(0, 79).every((c) => c === '😀')).toBe(true);
+  });
+
   it('a stale picture is named in words in the overview, never by its ID', () => {
     show();
     const gaps = screen.getAllByTestId('wb-gaps')[0].textContent ?? '';
@@ -318,5 +349,19 @@ describe('PackEditor', () => {
     fireEvent.click(screen.getByTestId('pack-edit-furniture-save'));
     expect(onSet).toHaveBeenCalledWith('objects', { objectId: 'obj_ac', box: [1, 4.8, 1.8, 5], z: [2, 2.3], designId: 'd_ac', rotation: null,
       anchor: 'wall', wall: 4 });
+  });
+});
+
+describe('blockWords', () => {
+  it('names the world builder approval checks in words, with the object they are about (never a code)', () => {
+    const tt = (key: TranslationKey) => translate(key, 'en');
+    const words = (code: string, id?: string) => blockWords(PAGE, { code, id }, tt, 'en');
+    expect(words('PACK_WALL', 'obj_ac')).toBe(interpolate(tt('rc4_wb_block_wall'), { name: 'air conditioner' }));
+    expect(words('PACK_SIZE_CONFLICT', 'obj_bed')).toBe(interpolate(tt('rc4_wb_block_size'), { name: 'single bed' }));
+    expect(words('PACK_NO_DESIGN', 'obj_desk')).toBe(interpolate(tt('rc4_wb_block_design'), { name: 'desk' }));
+    expect(words('PACK_MASTER_STALE')).toBe(tt('rc4_wb_block_master_stale'));
+    expect(words('PACK_PICTURES_STALE')).toBe(tt('rc4_wb_block_pictures_stale'));
+    for (const code of ['PACK_LAYOUT', 'PACK_SELF_DOORWAY']) expect(words(code)).toBe(tt('rc4_wb_block_layout'));
+    for (const code of ['PACK_WALL', 'PACK_MASTER_STALE', 'PACK_LAYOUT']) expect(words(code, 'obj_ac')).not.toMatch(/PACK_|obj_/);
   });
 });

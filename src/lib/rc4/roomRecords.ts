@@ -95,6 +95,8 @@ export interface RoomBlock {
   kindKey?: string;
   equals?: number;
   listed?: number;
+  /** World builder: the placement a pack check names (PACK_SIZE_CONFLICT, PACK_NO_DESIGN, PACK_WALL). */
+  id?: string;
 }
 
 export type RoomPageState = "ready" | "none" | "broken" | "gate_closed";
