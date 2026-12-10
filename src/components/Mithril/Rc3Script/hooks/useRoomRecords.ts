@@ -13,6 +13,7 @@ import {
   postPackImport,
   postPackSet,
   postPackStart,
+  postPackConfirm,
   postNewSpace,
   postImportRoom,
   postRoomDecision,
@@ -41,6 +42,7 @@ export type RoomAction =
   | `pack:${string}`
   | 'pack-import'
   | 'pack-start'
+  | `pack-confirm:${string}`
   | `pack-set:${string}`
   | 'approve'
   | 'discard';
@@ -258,6 +260,11 @@ export function useRoomRecords(projectId: string) {
         }
         await postPackImport({ ...where, placeKey, worldRoomId, linked: keys });
       });
+    },
+    /** World builder (W7): confirm a stale picture against the layout as it is now. */
+    confirmView: (viewId: string) => {
+      const where = base();
+      return where ? run(`pack-confirm:${viewId}`, () => postPackConfirm({ ...where, viewId })) : Promise.resolve(false);
     },
     /** Re-review R-1: start the place pack by hand (its own layout, or a connected place's). */
     startPack: (joinRoomKey?: string) => {

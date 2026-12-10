@@ -101,7 +101,7 @@ export type RoomPageState = "ready" | "none" | "broken" | "gate_closed";
 
 /** Slice 2: one place pack entry as the page shows it (its origin and when it was written, never who). */
 export type RoomPackEntry<T> = T & { origin: "design" | "suggested"; at: string };
-export type RoomPackKind = "room" | "openings" | "objects" | "zones" | "bindings" | "views" | "items";
+export type RoomPackKind = "room" | "openings" | "objects" | "zones" | "bindings" | "views" | "items" | "designs";
 export interface RoomPackView {
   viewId: string;
   imageRef: string;
@@ -110,19 +110,63 @@ export interface RoomPackView {
   pose: { x: number; y: number; z: number; yaw: number; hfov: number; pitch?: number };
   peopleCheck: "pass" | "fail" | null;
   lookOnly: boolean;
+  size?: number[] | null;
+  crops?: Record<string, number[]>;
+  baseImageRef?: string | null;
+  /** World builder (W7): the layout and designs the picture was approved against. */
+  basis?: { layout: string; designs: Record<string, string> } | null;
+}
+/** World builder: what an object looks like and how big it is (metres); one design, any number of placements. */
+export interface RoomPackDesign {
+  designId: string;
+  name: string;
+  category: "furniture" | "fixture" | "structural" | "prop" | "decor";
+  size: { w: number; d: number; h: number } | null;
+  material: string | null;
+  colour: string | null;
+  look: string | null;
+  front: string | null;
+  back: string | null;
+  reference: { kind: "picture"; imageRef: string } | { kind: "crop"; viewId: string } | null;
+}
+/** World builder: where one instance stands: its unturned footprint (`box`, centred where it stands), its height range,
+ * the compass direction its front faces (`rotation`, 0 = north), how it is fixed, the wall (polygon edge) it hangs on. */
+export interface RoomPackPlacement {
+  objectId: string;
+  box: number[];
+  z: number[];
+  designId?: string | null;
+  rotation?: number | null;
+  anchor?: "floor" | "wall" | "ceiling" | null;
+  wall?: number | null;
+}
+export interface RoomPackOpening {
+  openingId: string;
+  objectId?: string | null;
+  kind: "door" | "arch";
+  label: string;
+  span: number[][];
+  hinge: number[] | null;
+  leadsTo: string;
+  swingInto: string | null;
+  height: number;
+  stagingIds: string[];
 }
 /** Slice 2: the room's place pack: its layout, doorways, zones, pictures and items. */
 export interface RoomPack {
   frameId: string;
-  room: RoomPackEntry<{ polygon: number[][]; height: number }> | null;
-  openings: RoomPackEntry<{ openingId: string; kind: "door" | "arch"; label: string; leadsTo: string; swingInto: string | null; height: number }>[];
-  objects: RoomPackEntry<{ objectId: string; box: number[]; z: number[] }>[];
-  zones: RoomPackEntry<{ zoneId: string; label: string | null; point: number[] | null; leadsTo: string | null }>[];
+  room: RoomPackEntry<{ polygon: number[][]; height: number; floor?: string | null; ceiling?: string | null }> | null;
+  openings: RoomPackEntry<RoomPackOpening>[];
+  objects: RoomPackEntry<RoomPackPlacement>[];
+  zones: RoomPackEntry<{ zoneId: string; label: string | null; point: number[] | null; lying?: number[] | null; leadsTo: string | null }>[];
   bindings: RoomPackEntry<{ assetId: string }>[];
   views: RoomPackEntry<RoomPackView>[];
   items: RoomPackEntry<{ objectId: string; itemId: string }>[];
+  designs?: RoomPackEntry<RoomPackDesign>[];
   /** How many entries are still suggestions (each must be accepted before the room can be approved). */
   suggested: number;
+  /** World builder (W7): pictures approved against an earlier layout: never used until confirmed. */
+  staleViews?: string[];
 }
 
 /** One room record as the page shows it (schema `rc4.room_page.v1`). */
@@ -297,6 +341,26 @@ export function postPackImport(
 export function postPackSet(body: RoomWriteBase & { kind: RoomPackKind; value: Record<string, unknown> }): Promise<unknown> {
   const { projectId, roomKey, decisions, kind, value } = body;
   return call("/pack-set", postJson({ projectId, roomKey, requestId: newRequestId(), decisions, kind, value }));
+}
+
+/** World builder: the newest Direction's story spots and staging doors of the scenes set in this room's places. */
+export interface RoomPackStaging {
+  direction: boolean;
+  places: string[];
+  zones: { zoneId: string; label: string; shots: string[] }[];
+  doors: { stagingId: string; label: string; shots: string[] }[];
+}
+
+export function fetchPackStaging(projectId: string, roomKey: string, runId: string): Promise<RoomPackStaging> {
+  return call<RoomPackStaging>(
+    `/pack-staging?${new URLSearchParams({ project_id: projectId, room_key: roomKey, run_id: runId })}`
+  );
+}
+
+/** World builder (W7): the owner says a stale picture still shows the place as it is now. */
+export function postPackConfirm(body: RoomWriteBase & { viewId: string }): Promise<unknown> {
+  const { projectId, roomKey, decisions, viewId } = body;
+  return call("/pack-confirm", postJson({ projectId, roomKey, requestId: newRequestId(), decisions, viewId }));
 }
 
 /** Re-review R-1: start this room's place pack by hand: a layout of its own, or a connected place's (`joinRoomKey`). */

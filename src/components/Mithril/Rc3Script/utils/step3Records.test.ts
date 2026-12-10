@@ -21,6 +21,8 @@ import {
   textIn,
   typedText,
   versionView,
+  HEIGHT_FIELD,
+  heightText,
   type FactRow,
 } from './step3Records';
 import { ageState, fact, person, storyFact } from './step3RecordsFake.testkit';
@@ -258,14 +260,17 @@ describe('one card per person', () => {
   it('lists what is the same at every age once, on the person', () => {
     const record = page(person('chr_a', { ko: 'a' }, [], { shared: { eyes: design('갈색 눈'), skin: suggestion('흰 피부'), marks: [design('점')] } }));
     // C4: the gender row comes first and is always there, so it can be chosen before anything is stated.
+    // World builder (W6): the height row follows it, always there too.
     expect(sharedRows(record).map((r) => [r.where, r.kind])).toEqual([
       ['shared.gender', 'notStated'],
+      ['shared.height', 'notStated'],
       ['shared.eyes', 'design'],
       ['shared.skin', 'suggestion'],
       ['shared.marks[0]', 'design'],
     ]);
     expect(sharedRows({ ...record, content: { ...record.content!, shared: undefined } }).map((r) => [r.where, r.kind])).toEqual([
       ['shared.gender', 'notStated'],
+      ['shared.height', 'notStated'],
     ]);
   });
 });
@@ -363,5 +368,24 @@ describe('questions', () => {
     expect(offers[2].candidates[0]).toMatchObject({ stateKey: 'st_missing', state: null });
     expect(offers[0].question).toBe(question);
     expect(questionOffers([], [hayun])).toEqual([]);
+  });
+});
+
+describe('world builder: the approved height (W6)', () => {
+  it('a height is centimetres, the same in both languages, and nothing else', () => {
+    expect(heightText('158')).toEqual({ ko: '158 cm', en: '158 cm' });
+    expect(heightText(' 15,5 ')).toEqual({ ko: '15.5 cm', en: '15.5 cm' });
+    for (const bad of ['', 'tall', '0', '-3', '1000']) expect(heightText(bad)).toBeNull();
+  });
+
+  it('a transformation version is always offered its own height; another version only shows one it has', () => {
+    const tiny = { ...ageState('st_tiny', null), kind: 'transformation' as const };
+    const record = page(person('chr_a', { ko: 'a' }, [tiny], { shared: { height: design('158 cm') } }));
+    const view = versionView(tiny, record);
+    expect(view.rows.find((r) => r.field === HEIGHT_FIELD)?.kind).toBe('shared');
+    const own = { ...tiny, appearance: { height: design('12 cm') } };
+    expect(versionView(own, page(person('chr_a', { ko: 'a' }, [own]))).rows.find((r) => r.field === HEIGHT_FIELD)?.kind).toBe('design');
+    const plain = ageState('st_age', 'child');
+    expect(versionView(plain, page(person('chr_a', { ko: 'a' }, [plain]))).rows.some((r) => r.field === HEIGHT_FIELD)).toBe(false);
   });
 });

@@ -13,6 +13,7 @@ import { CountQuestion } from './CountQuestion';
 import { PackEditor } from './PackEditor';
 import { PackImportPanel } from './PackImportPanel';
 import { PlacePackPanel } from './PlacePackPanel';
+import { WorldBuilder } from './WorldBuilder';
 import { RoomDecisionBar } from './RoomDecisionBar';
 import { RoomPlan } from './RoomPlan';
 import { RoomObjectCard, RoomWall } from './RoomWall';
@@ -29,7 +30,7 @@ const small = 'h-auto px-2 py-0.5 text-xs';
  * It renders nothing while the list is first read and when room records are off here (404 `room_records_off`). Any
  * other failure is shown.
  */
-export function RoomRecordPage({ projectId }: { projectId: string }) {
+export function RoomRecordPage({ projectId, runId = null }: { projectId: string; runId?: string | null }) {
   const { t } = useLanguage();
   const rooms = useRoomRecords(projectId);
   const [open, setOpen] = useState(false);
@@ -61,7 +62,7 @@ export function RoomRecordPage({ projectId }: { projectId: string }) {
         <span className="font-bold text-ink">{t('rc4_room_title')}</span>
         {rooms.page && <RoomStatus page={rooms.page} />}
       </button>
-      {open && <RoomRecordBody rooms={rooms} projectId={projectId} />}
+      {open && <RoomRecordBody rooms={rooms} projectId={projectId} runId={runId} />}
     </div>
   );
 }
@@ -83,7 +84,7 @@ function RoomStatus({ page }: { page: RoomPage }) {
   );
 }
 
-function RoomRecordBody({ rooms, projectId }: { rooms: RoomRecordsState; projectId: string }) {
+function RoomRecordBody({ rooms, projectId, runId }: { rooms: RoomRecordsState; projectId: string; runId: string | null }) {
   const { t, language } = useLanguage();
   const list = rooms.list!;
   const notice = rooms.notice && (
@@ -165,12 +166,12 @@ function RoomRecordBody({ rooms, projectId }: { rooms: RoomRecordsState; project
         </div>
       )}
       {rooms.load === 'gone' && <p className="text-ink-muted">{t('rc4_room_gone')}</p>}
-      {rooms.load === 'ready' && rooms.page && <RoomRecordContent rooms={rooms} page={rooms.page} projectId={projectId} />}
+      {rooms.load === 'ready' && rooms.page && <RoomRecordContent rooms={rooms} page={rooms.page} projectId={projectId} runId={runId} />}
     </div>
   );
 }
 
-function RoomRecordContent({ rooms, page, projectId }: { rooms: RoomRecordsState; page: RoomPage; projectId: string }) {
+function RoomRecordContent({ rooms, page, projectId, runId }: { rooms: RoomRecordsState; page: RoomPage; projectId: string; runId: string | null }) {
   const { t, language } = useLanguage();
   if (page.state !== 'ready') {
     return <p className="text-ink-muted">{t(page.state === 'broken' ? 'rc4_room_state_broken' : 'rc4_room_state_closed')}</p>;
@@ -203,14 +204,27 @@ function RoomRecordContent({ rooms, page, projectId }: { rooms: RoomRecordsState
         </section>
       )}
       {page.pack && (
-        <PlacePackPanel
+        <WorldBuilder
+          projectId={projectId}
+          runId={runId}
           page={page}
           pack={page.pack}
           records={rooms.list?.records ?? []}
-          pending={page.pending != null}
-          busy={busy}
-          onDecide={(action, kind, entryId) => void rooms.decidePack(action, kind, entryId)}
+          editable={Boolean(page.available?.approve) && !busy}
           onSet={(kind, value) => void rooms.setPack(kind, value)}
+          onDecide={(action, kind, entryId) => void rooms.decidePack(action, kind, entryId)}
+          onConfirmView={(viewId) => void rooms.confirmView(viewId)}
+          review={
+            <PlacePackPanel
+              page={page}
+              pack={page.pack}
+              records={rooms.list?.records ?? []}
+              pending={page.pending != null}
+              busy={busy}
+              onDecide={(action, kind, entryId) => void rooms.decidePack(action, kind, entryId)}
+              onSet={(kind, value) => void rooms.setPack(kind, value)}
+            />
+          }
         />
       )}
       {page.available?.approve && (

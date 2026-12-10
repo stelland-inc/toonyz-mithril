@@ -36,6 +36,21 @@ export type LookList = (typeof LOOK_LISTS)[number];
  */
 export const GENDER_FIELD = 'gender' as const;
 export type GenderField = typeof GENDER_FIELD;
+/**
+ * World builder (W6): the person's approved height, a fact like gender: "<n> cm" in every language (the server refuses
+ * anything else), so the world states one number. A transformation version may change it (a size-changing power). Not
+ * needed to draw; never estimated from the build words.
+ */
+export const HEIGHT_FIELD = 'height' as const;
+export type HeightField = typeof HEIGHT_FIELD;
+
+/** A height in centimetres as the record stores it, or null for anything that is no positive height. */
+export function heightText(centimetres: string): Step3Text | null {
+  const n = Number(centimetres.trim().replace(',', '.'));
+  if (!Number.isFinite(n) || n <= 0 || n >= 1000) return null;
+  const words = `${Math.round(n * 10) / 10} cm`;
+  return { ko: words, en: words };
+}
 export const GENDER_CHOICES: readonly Step3Text[] = [
   { ko: '여성', en: 'female' },
   { ko: '남성', en: 'male' },
@@ -49,7 +64,7 @@ export const GENDER_CHOICES: readonly Step3Text[] = [
 export type RowKind = 'stated' | 'design' | 'suggestion' | 'notStated' | 'shared' | 'differs' | 'conflict';
 
 export interface FactRow {
-  field: LookField | LookList | GenderField;
+  field: LookField | LookList | GenderField | HeightField;
   /** The place of the fact, as the Store names it (`states.<key>.<field>`, `shared.<field>`, `[n]` / `[+]` for lists). */
   where: string;
   required: boolean;
@@ -167,6 +182,12 @@ export function versionView(state: Step3State, record: Step3PageRecord): Version
   if (isFact(ownGender)) {
     rows.push(factRow(GENDER_FIELD, `${base}.${GENDER_FIELD}`, ownGender, isFact(shared[GENDER_FIELD]) ? shared[GENDER_FIELD] : undefined));
   }
+  // W6: a version's own height when it has one; a transformation version is always offered one (a change of size)
+  const ownHeight = appearance[HEIGHT_FIELD];
+  if (isFact(ownHeight) || state.kind === 'transformation') {
+    rows.push(factRow(HEIGHT_FIELD, `${base}.${HEIGHT_FIELD}`, isFact(ownHeight) ? ownHeight : undefined,
+      isFact(shared[HEIGHT_FIELD]) ? shared[HEIGHT_FIELD] : undefined));
+  }
   const lists = LOOK_LISTS.flatMap((field) => listRows(field, base, appearance[field]));
   const part = statePart(state.stateKey);
   const { readiness, missing } = readinessOf(rows, lists);
@@ -199,11 +220,13 @@ export function approvalNames(view: VersionView, record: Pick<Step3PageRecord, '
 export function sharedRows(record: Step3PageRecord): FactRow[] {
   const shared = record.content?.shared ?? {};
   const gender = shared[GENDER_FIELD];
+  const height = shared[HEIGHT_FIELD];
   const rows = LOOK_FIELDS.filter((field) => isFact(shared[field])).map((field) =>
     factRow(field, `shared.${field}`, shared[field] as Step3Fact)
   );
   return [
     factRow(GENDER_FIELD, `shared.${GENDER_FIELD}`, isFact(gender) ? gender : undefined),
+    factRow(HEIGHT_FIELD, `shared.${HEIGHT_FIELD}`, isFact(height) ? height : undefined),
     ...rows,
     ...LOOK_LISTS.flatMap((field) => listRows(field, 'shared', shared[field])),
   ];

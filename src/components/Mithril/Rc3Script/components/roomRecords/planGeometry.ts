@@ -1,0 +1,84 @@
+/**
+ * World builder: the place pack's geometry as the plan draws it, the same rules as the backend
+ * (`app/core/rc4_place_pack.py`): a placement's `box` is its design's footprint unturned (width along x, depth along y,
+ * its front toward +y = north), centred where it stands; `rotation` (degrees, clockwise, 0 = north) turns it about
+ * that centre. Coordinates are metres; y grows to the north.
+ */
+
+export type Pt = [number, number];
+
+export function centreOf(box: number[]): Pt {
+  return [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
+}
+
+export function sizeOf(box: number[]): { w: number; d: number } {
+  return { w: box[2] - box[0], d: box[3] - box[1] };
+}
+
+/** The four floor corners (back-left, back-right, front-right, front-left): corners 0-1 are the back edge. */
+export function footprint(box: number[], rotation: number | null | undefined): Pt[] {
+  const [cx, cy] = centreOf(box);
+  const { w, d } = sizeOf(box);
+  const a = ((rotation ?? 0) * Math.PI) / 180;
+  return ([[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]] as Pt[]).map(([lx, ly]) => [
+    cx + lx * Math.cos(a) + ly * Math.sin(a),
+    cy - lx * Math.sin(a) + ly * Math.cos(a),
+  ]);
+}
+
+/** A box of size w × d centred on (x, y). */
+export function boxAt(x: number, y: number, w: number, d: number): number[] {
+  return [round(x - w / 2), round(y - d / 2), round(x + w / 2), round(y + d / 2)];
+}
+
+export function round(v: number, places = 3): number {
+  const f = 10 ** places;
+  return Math.round(v * f) / f;
+}
+
+export function bounds(points: Pt[]): { minX: number; minY: number; maxX: number; maxY: number } {
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
+}
+
+/** The polygon's area in square metres (shoelace). */
+export function area(poly: number[][]): number {
+  let s = 0;
+  for (let i = 0; i < poly.length; i += 1) {
+    const [x0, y0] = poly[i];
+    const [x1, y1] = poly[(i + 1) % poly.length];
+    s += x0 * y1 - x1 * y0;
+  }
+  return Math.abs(s) / 2;
+}
+
+/** Each wall (edge) of the outline: its number, ends, length and the compass side it faces from inside the room. */
+export function walls(poly: number[][]): { index: number; a: Pt; b: Pt; length: number; facing: 'N' | 'E' | 'S' | 'W' }[] {
+  const clockwise = signedArea(poly) < 0;
+  return poly.map((p, i) => {
+    const q = poly[(i + 1) % poly.length];
+    const dx = q[0] - p[0];
+    const dy = q[1] - p[1];
+    // the outward normal: to the right of the edge for a counter-clockwise outline, to the left otherwise
+    const nx = clockwise ? -dy : dy;
+    const ny = clockwise ? dx : -dx;
+    const facing = Math.abs(nx) > Math.abs(ny) ? (nx > 0 ? 'E' : 'W') : ny > 0 ? 'N' : 'S';
+    return { index: i, a: [p[0], p[1]] as Pt, b: [q[0], q[1]] as Pt, length: Math.hypot(dx, dy), facing };
+  });
+}
+
+function signedArea(poly: number[][]): number {
+  let s = 0;
+  for (let i = 0; i < poly.length; i += 1) {
+    const [x0, y0] = poly[i];
+    const [x1, y1] = poly[(i + 1) % poly.length];
+    s += x0 * y1 - x1 * y0;
+  }
+  return s / 2;
+}
+
+export function compass(yaw: number): string {
+  const names = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+  return names[Math.floor((((yaw % 360) + 360) % 360 + 22.5) / 45) % 8];
+}
