@@ -429,3 +429,49 @@ def test_two_rooms_of_one_layout_never_share_a_picture_or_object_id():
                       {"assetId": "WORLD:BG:L1:room_a.obj_bed", "imageRef": "world://BG:L1/room_a.master/room_a.obj_bed.png"}]}
     snap = service.world_snapshot(world, record)
     assert {v["view"] for v in snap.values()} == {"https://cdn/A.png"}
+
+
+# --- mutation remediation (campaign on f30c42330) -------------------------------------------------------------------------
+
+
+def test_an_ajar_door_to_an_unapproved_place_holds_and_a_hidden_one_does_not():
+    from app.services import rc4_fact_gate as service
+
+    record = _flat_with_arch(kind="door")
+    ajar = _camera(yaw=0.0)
+    ajar["plan"]["doors"] = {"arch_k": "ajar"}
+    assert [f["subject"] for f in service.world_findings(ajar, {}, None, "S1", record, "16:9")] == ["room_kitchen"]
+    behind = _camera(yaw=0.0, y=3.9)  # standing in the doorway's own wall line, looking away: not in view
+    behind["plan"]["doors"] = {"arch_k": "open"}
+    behind["plan"]["camera"]["yaw"] = 180.0
+    assert service.unapproved_doorways(record, behind["plan"]) == []
+    assert service.unapproved_doorways({**record, "missing": ["arch_k"]}, ajar["plan"]) == []  # a bare name: ignored
+
+
+def test_the_snapshot_skips_references_with_no_id_or_address():
+    from app.services import rc4_fact_gate as service
+
+    world = {"refs": [{"assetId": "WORLD:BG:L1:x", "imageRef": None}, {"imageRef": "https://cdn/v.png"},
+                      {"assetId": "WORLD:BG:L1:room_flat.master", "imageRef": "https://cdn/v.png"},
+                      {"assetId": "WORLD:BG:L1:odd", "imageRef": "world://short"}]}
+    snap = service.world_snapshot(world, {"pictures": []})
+    assert list(snap) == ["WORLD:BG:L1:room_flat.master", "WORLD:BG:L1:odd"]
+    assert snap["WORLD:BG:L1:room_flat.master"] == {"imageRef": "https://cdn/v.png", "source": g.STEP3,
+                                                    "view": "https://cdn/v.png"}
+    assert "view" not in snap["WORLD:BG:L1:odd"]  # a crop address that names no picture: no view recorded
+    assert service.world_snapshot(None, None) == {}
+
+
+def test_the_camera_s_room_is_read_from_the_camera_when_the_view_does_not_name_it():
+    from app.services import rc4_fact_gate as service
+
+    record = {"rooms": [{"roomId": "room_flat"}], "pictures": [{"pictureId": "p", "room": "room_flat",
+                                                                 "pose": {"yaw": 180.0}}], "missing": []}
+    plan = _camera(yaw=180.0)["plan"]
+    plan["view"].pop("cameraRoom")
+    plan["references"].update(whole=None, crops=[{"pictureId": "p", "id": "x"}])
+    assert service.uncovered_rooms(record, plan) == []
+    plan["references"]["crops"] = []
+    assert service.uncovered_rooms(record, plan) == [("room_flat", "facing")]
+    plan["references"]["missing"] = ["room_flat"]
+    assert service.uncovered_rooms(record, plan) == [("room_flat", "none")]  # listed once, as unpictured

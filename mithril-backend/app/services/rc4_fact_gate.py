@@ -503,8 +503,11 @@ def world_snapshot(world: dict[str, Any] | None, record: dict[str, Any] | None) 
         if not r.get("assetId") or not r.get("imageRef"):
             continue
         ref = str(r["imageRef"])
-        view = by_id.get(ref[len("world://"):].split("/")[1]) if ref.startswith("world://") and ref.count("/") >= 3 \
-            else ref
+        if ref.startswith("world://"):  # a crop: the picture it was cut from, or none when the address names none
+            parts = ref[len("world://"):].split("/")
+            view = by_id.get(parts[1]) if len(parts) >= 3 else None
+        else:
+            view = ref
         out[r["assetId"]] = {"imageRef": ref, "source": gate.STEP3, **({"view": view} if view else {})}
     return out
 

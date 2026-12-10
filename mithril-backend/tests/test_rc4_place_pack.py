@@ -330,3 +330,52 @@ def test_a_doorway_is_a_door_or_an_arch_with_a_name(change):
 def test_an_arch_without_a_leaf_is_valid():
     arch = {**DOOR, "openingId": "arch_k", "kind": "arch", "label": "archway", "hinge": None, "swingInto": None}
     assert pp.errors(pp.set_entry(_pack(), "openings", arch, by=OWNER, at=AT), OBJECTS) == []
+
+
+# --- mutation remediation (campaign on f30c42330): the approval-time layout check (review M3) ------------------------------
+
+
+def test_layout_errors_pass_a_layout_the_solver_can_film():
+    pack = _pack()
+    assert pp.layout_errors(pack, "room_flat") == []
+    assert pp.layout_errors({**pack, "room": None}, "room_flat") == []  # no layout: PACK_NO_LAYOUT says so already
+
+
+def test_layout_errors_refuse_a_doorway_or_a_spot_leading_to_the_room_itself():
+    pack = pp.set_entry(_pack(), "openings", {**DOOR, "openingId": "door_loop", "leadsTo": "room_flat",
+                                               "swingInto": None}, by=OWNER, at=AT)
+    pack = pp.set_entry(pack, "zones", {**HALL_ZONE, "zoneId": "zone_loop", "leadsTo": "room_flat"}, by=OWNER, at=AT)
+    assert pp.layout_errors(pack, "room_flat") == [{"code": "PACK_SELF_DOORWAY", "id": "door_loop"},
+                                                   {"code": "PACK_SELF_DOORWAY", "id": "zone_loop"}]
+    assert all(e["code"] != "PACK_SELF_DOORWAY" for e in pp.layout_errors(pack, "room_other"))
+
+
+def test_layout_errors_refuse_furniture_or_a_spot_outside_the_room():
+    outside = pp.set_entry(_pack(), "objects", {**BED, "box": [5, 1, 6, 3]}, by=OWNER, at=AT)  # the room is 4 m wide
+    found = pp.layout_errors(outside, "room_flat")
+    assert [e["code"] for e in found] == ["PACK_LAYOUT"] and any("obj_bed" in p for p in found[0]["problems"])
+    stray = pp.set_entry(_pack(), "zones", {**ZONE, "point": [9, 9]}, by=OWNER, at=AT)
+    assert [e["code"] for e in pp.layout_errors(stray, "room_flat")] == ["PACK_LAYOUT"]
+
+
+def test_a_record_with_a_layout_the_solver_cannot_read_is_not_approvable():
+    content = {"schema": "x"}
+    assert rooms.approval_errors(content)  # never raises
+    outside = pp.set_entry(_pack(), "objects", {**BED, "box": [5, 1, 6, 3]}, by=OWNER, at=AT)
+    assert pp.approval_errors(outside, OBJECTS) == []  # the shape is fine: only the layout check catches it
+    assert [e["code"] for e in pp.layout_errors(outside, "room_flat")] == ["PACK_LAYOUT"]
+
+
+def test_world_keeps_each_entry_s_words_and_drops_none():
+    record = pp.world({"room_flat": pp.read(_pack())}, names={"room_flat": "the flat"})
+    assert record["units"] == "m" and record["props"] == [] and record["status"] == "approved"
+    zone = record["zones"][0]
+    assert zone == {"zoneId": "zone_bed", "label": "the bed", "room": "room_flat", "at": [1.5, 2], "lying": [0.6, 2.2],
+                    "match": []}
+    pic = record["pictures"][0]
+    assert (pic["role"], pic["lookOnly"], pic["size"]) == ("master", False, [1280, 720])
+    assert record["missing"][0]["stagingIds"] == ["door_front"] and record["missing"][0]["height"] == 2.05
+    unnamed = pp.world({"room_flat": {**pp.read(_pack()), "zones": [{**ZONE, "label": None}]}})
+    assert unnamed["zones"][0]["label"] == "" and "lying" in unnamed["zones"][0]
+    nolying = pp.world({"room_flat": {**pp.read(_pack()), "zones": [{**ZONE, "lying": None}]}})
+    assert "lying" not in nolying["zones"][0]
