@@ -81,15 +81,16 @@ def test_a_pair_of_ascii_quotes_around_hangul_closes_the_quote():
 # --- the inherited condition ------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("condition, lasting", [
-    ("scratched;dusty", "scratched;dusty"),  # no state: untouched, separators and all
-    ("cracked screen flashing", "cracked screen"),  # a part with a state loses it
-    ("scratched, cracked screen flashing", "scratched, cracked screen"),
-    ("ringing, scratched", "scratched"),  # each part on its own
-    ("scratched,, ringing", "scratched"),  # an empty part is not kept
+@pytest.mark.parametrize("condition, result", [
+    ("scratched;dusty", ("scratched;dusty", [])),  # no state: untouched, separators and all
+    # follow-up pass (R3-2): an item mixing lasting words and a state keeps the whole condition, reported
+    ("cracked screen flashing", ("cracked screen flashing", ["cracked screen flashing"])),
+    ("scratched, cracked screen flashing", ("scratched, cracked screen flashing", ["cracked screen flashing"])),
+    ("ringing, scratched", ("scratched", [])),  # each item on its own
+    ("scratched,, ringing", ("scratched", [])),  # an empty item is not kept
 ])
-def test_settle_condition(condition, lasting):
-    assert fx._settle_condition(condition) == lasting
+def test_settle_condition(condition, result):
+    assert fx._settle_condition(condition) == result
 
 
 def test_a_prop_with_no_condition_gets_no_condition_key():
