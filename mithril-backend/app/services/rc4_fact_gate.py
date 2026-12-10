@@ -149,7 +149,7 @@ def pictures(direction_doc: dict[str, Any], result: dict[str, Any], picture_cand
     extra, extra_approvals = gate.extra_findings(built, sources, picture_candidates, known, result["shotId"])
     found, approved = gate.approved_pictures(direction_doc, picture_candidates, result["shotId"],
                                              state_sheets=state_sheets, approvers=approvers)
-    states = {c["assetId"]: c["imageRef"] for c in picture_candidates
+    states = {c["assetId"]: {"imageRef": c["imageRef"], "stateKey": c.get("stateKey")} for c in picture_candidates
               if c.get("kind") == "state" and approved.get(c.get("imageRef")) == gate.STATE_SHEET}
     approvals = {**(result.get("approvals") or {}), **extra_approvals}
     for asset_id in states:
@@ -158,10 +158,11 @@ def pictures(direction_doc: dict[str, Any], result: dict[str, Any], picture_cand
     return {**out, "versions": gate.with_states(out["versions"], states), "approvals": dict(sorted(approvals.items()))}, approved
 
 
-async def state_sheets_for(runs: Any, project_id: str, picture_candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The project's state sheet records, read only when a state sheet may be sent. A failed read gives none (so the
-    state sheet is not approved)."""
-    if not any(c.get("kind") == "state" for c in picture_candidates):
+async def state_sheets_for(runs: Any, project_id: str, picture_candidates: list[dict[str, Any]],
+                           *, always: bool = False) -> list[dict[str, Any]]:
+    """The project's state sheet records, read when a state sheet may be sent (or ``always``: a keyframe or clip a
+    check reads may have been drawn from one). A failed read gives none (so no state sheet is approved)."""
+    if not always and not any(c.get("kind") == "state" for c in picture_candidates):
         return []
     try:
         return list(await runs.list_state_sheets(project_id) or [])
@@ -185,7 +186,7 @@ def base_of(direction_doc: dict[str, Any], shot_id: str, *, built: dict[str, Any
 
 def step6_shots(direction_doc: dict[str, Any], storyboard_doc: dict[str, Any], frames: list[dict[str, Any]] | None, *,
                 built: dict[str, Any] | None, refused: Any, sources: dict[str, Any] | None,
-                keyframe_fixes: bool) -> dict[str, Any]:
+                keyframe_fixes: bool, state_sheets: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Step 6 (06, the clip plan): every shot of the storyboard as its keyframe's gate checks it, and its keyframe (its
     current picture passed the gate, from facts still current). Never raises: a failure holds every shot."""
     board = {f.get("shot_id"): f for f in (storyboard_doc.get("storyboard") or {}).get("frames") or []
@@ -203,7 +204,8 @@ def step6_shots(direction_doc: dict[str, Any], storyboard_doc: dict[str, Any], f
                 result = shot(direction_doc, shot_id, built=built, refused=refused, sources=sources,
                               frame=board[shot_id], keyframe_fixes=keyframe_fixes, earlier=earlier.get(shot_id))
                 results[shot_id] = gate.with_findings(
-                    result, gate.keyframe_findings(docs.get(shot_id), result["versions"], shot_id))
+                    result, gate.keyframe_findings(docs.get(shot_id), result["versions"], shot_id, gate.state_checker(
+                        direction_doc, state_sheets, rc3_step3_approvers.configured())))
         return gate.episode(results)
     except Exception:  # noqa: BLE001 - a failed gate holds every shot
         logger.warning("[RC4-FACT-GATE] the Step 6 gate failed; every shot is held", exc_info=True)

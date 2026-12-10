@@ -666,9 +666,24 @@ def _state_refusal(candidate: dict[str, Any], sheets: list[dict[str, Any]] | Non
         return "it is not the approved state sheet's picture"
     if not base or sheet.get("baseImageRef") != base:
         return "it was not drawn from the approved picture"
-    if sheet.get("decidedBy") not in approvers:
-        return "its approval is not by a person on the approver list (Slice 2 moves state sheets into Step 3)"
+    if sheet.get("decidedById") not in approvers:
+        # Follow-up review H1: only the authenticated user ID the server records (``decidedById``) counts, never the
+        # ``decidedBy`` name a client may type.
+        return "its approval is not recorded for a person on the approver list (Slice 2 moves state sheets into Step 3)"
     return None
+
+
+def state_checker(direction_doc: dict[str, Any], sheets: list[dict[str, Any]] | None,
+                  approvers: frozenset[str] | set[str]) -> Any:
+    """``(asset ID, {imageRef, stateKey}) -> bool``: a state sheet a picture was drawn from is still the approved one."""
+    snapshot = direction_doc.get("assetSources")
+
+    def still(asset_id: str, entry: Any) -> bool:
+        entry = entry if isinstance(entry, dict) else {}
+        candidate = {"assetId": asset_id, "imageRef": entry.get("imageRef"), "stateKey": entry.get("stateKey")}
+        return _state_refusal(candidate, sheets, _picture(snapshot, asset_id), approvers) is None
+
+    return still
 
 
 def extra_findings(package: dict[str, Any] | None, sources: dict[str, Any] | None,
@@ -727,18 +742,21 @@ def clip_passed(clip: Any) -> bool:
     return isinstance(record, dict) and record.get("status") == PASS and record.get("videoKey") == clip["videoKey"]
 
 
-def keyframe_findings(frame: Any, now: dict[str, Any], shot_id: str) -> list[dict[str, Any]]:
-    """Step 6: the keyframe a clip (or 06) starts from must have passed the gate for its current picture, and the
-    approved facts it was drawn from must be the current ones."""
+def keyframe_findings(frame: Any, now: dict[str, Any], shot_id: str,
+                      still_approved: Any = None) -> list[dict[str, Any]]:
+    """Step 6: the keyframe a clip (or 06) starts from must have passed the gate for its current picture, the approved
+    facts it was drawn from must be the current ones (``base``), and every state sheet it was drawn from must still be
+    the approved one (``still_approved``, ``state_checker``; follow-up review N1)."""
     if not frame_passed(frame):
         return [_finding(KEYFRAME_UNCHECKED, "step5", shot_id,
                          f"The keyframe of {shot_id} was not drawn through the fact check (drawn with it off, held, or "
                          "an older picture restored). Draw it again with the check on; nothing was rendered.")]
-    drawn = ((frame.get("factGate") or {}).get("versions") or {}).get("fingerprint")
-    if drawn != now.get("fingerprint"):
+    versions = (frame.get("factGate") or {}).get("versions") or {}
+    drawn = versions.get("base")
+    if drawn != now.get("base") or not fresh_states(versions, still_approved):
         return [_finding(KEYFRAME_STALE, "step5", shot_id,
                          f"An approved fact or picture of {shot_id} changed after its keyframe was drawn. Draw the "
-                         "keyframe again; nothing was rendered.", was=drawn, now=now.get("fingerprint"))]
+                         "keyframe again; nothing was rendered.", was=drawn, now=now.get("base"))]
     return []
 
 
@@ -778,9 +796,10 @@ def versions(direction_doc: dict[str, Any], package: dict[str, Any] | None, sour
     return {**body, "fingerprint": fingerprint, "base": fingerprint}
 
 
-def with_states(now: dict[str, Any], states: dict[str, str]) -> dict[str, Any]:
-    """Review H1 (gaps): ``now`` with the state sheet pictures a draw sends (asset ID -> picture), in its fingerprint, so
-    a keyframe drawn from a state sheet replaced or rejected since is stale for its clip."""
+def with_states(now: dict[str, Any], states: dict[str, Any]) -> dict[str, Any]:
+    """Review H1 (gaps): ``now`` with the state sheets a draw sends (asset ID -> ``{imageRef, stateKey}``), recorded and
+    in its fingerprint. A later check compares ``base`` and asks whether each recorded state sheet is still the approved
+    one (``fresh_states``), never the whole fingerprint (follow-up review N1)."""
     if not states:
         return now
     body = {k: v for k, v in now.items() if k not in ("fingerprint", "base")}
@@ -789,11 +808,21 @@ def with_states(now: dict[str, Any], states: dict[str, str]) -> dict[str, Any]:
             "fingerprint": hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()}
 
 
-def fresh(record: Any, base: str | None) -> bool:
+def fresh_states(versions: Any, still_approved: Any) -> bool:
+    """Every state sheet ``versions`` records is still the approved one (``state_checker``); none recorded: True."""
+    states = (versions or {}).get("states") if isinstance(versions, dict) else None
+    if not states:
+        return True
+    return still_approved is not None and all(still_approved(a, e) for a, e in states.items())
+
+
+def fresh(record: Any, base: str | None, still_approved: Any = None) -> bool:
     """Review M2 (gaps): a continuity picture (a previous shot, a neighbour, a chained clip) was made from the facts of
-    its shot as they are now: its gate record's ``base`` equals the one checked now."""
+    its shot as they are now: its gate record's ``base`` equals the one checked now, and every state sheet it was drawn
+    from is still approved (follow-up review N3)."""
     versions = (record.get("factGate") or {}).get("versions") if isinstance(record, dict) else None
-    return isinstance(versions, dict) and bool(base) and versions.get("base") == base
+    return (isinstance(versions, dict) and bool(base) and versions.get("base") == base
+            and fresh_states(versions, still_approved))
 
 
 def check_shot(direction_doc: dict[str, Any] | None, shot_id: str, *, spec: dict[str, Any] | None,

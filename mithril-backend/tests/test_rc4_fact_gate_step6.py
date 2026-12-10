@@ -43,7 +43,7 @@ def registered(monkeypatch):
 
 
 STATE = {"assetId": "CHAR:C_JUN", "stateKey": "hurt", "status": "approved", "imageRef": "https://cdn/jun-hurt.png",
-         "baseImageRef": "https://cdn/jun.png", "decidedBy": "owner-1"}
+         "baseImageRef": "https://cdn/jun.png", "decidedBy": "Owner", "decidedById": "owner-1"}
 
 
 def test_approved_pictures():
@@ -75,7 +75,8 @@ def test_approved_pictures():
     ({"assetId": "CHAR:C_MINA"}, "it has no approved state sheet record"),
     ({"imageRef": "https://cdn/jun-hurt-2.png"}, "it is not the approved state sheet's picture"),
     ({"baseImageRef": "https://cdn/jun-old.png"}, "it was not drawn from the approved picture"),
-    ({"decidedBy": "A member"}, "its approval is not by a person on the approver list"),
+    ({"decidedById": "member-2"}, "its approval is not recorded for a person on the approver list"),
+    ({"decidedById": None, "decidedBy": "owner-1"}, "its approval is not recorded for a person"),  # a typed name
 ])
 def test_a_state_sheet_counts_only_through_its_own_owner_approved_record(change, why):
     candidate = {"assetId": "CHAR:C_JUN", "imageRef": "https://cdn/jun-hurt.png", "kind": "state", "stateKey": "hurt"}
@@ -113,11 +114,29 @@ def test_states_enter_the_fingerprint_and_base_stays():
     now = _check()["versions"]
     assert now["base"] == now["fingerprint"]
     assert g.with_states(now, {}) is now
-    with_state = g.with_states(now, {"CHAR:C_JUN": "https://cdn/jun-hurt.png"})
+    entry = {"imageRef": "https://cdn/jun-hurt.png", "stateKey": "hurt"}
+    with_state = g.with_states(now, {"CHAR:C_JUN": entry})
     assert with_state["base"] == now["base"] and with_state["fingerprint"] != now["fingerprint"]
-    assert with_state["states"] == {"CHAR:C_JUN": "https://cdn/jun-hurt.png"}
-    other = g.with_states(now, {"CHAR:C_JUN": "https://cdn/jun-hurt-2.png"})
+    assert with_state["states"] == {"CHAR:C_JUN": entry}
+    other = g.with_states(now, {"CHAR:C_JUN": {**entry, "imageRef": "https://cdn/jun-hurt-2.png"}})
     assert other["fingerprint"] != with_state["fingerprint"]
+
+
+def test_a_keyframe_drawn_from_a_state_sheet_is_fresh_while_that_sheet_stays_approved():
+    """Follow-up review N1: compared by ``base`` and by the state sheets it recorded, never the whole fingerprint."""
+    now = _check()["versions"]
+    entry = {"imageRef": "https://cdn/jun-hurt.png", "stateKey": "hurt"}
+    frame = {"imageKey": "k", "factGate": {"status": g.PASS, "imageKey": "k",
+                                           "versions": g.with_states(now, {"CHAR:C_JUN": entry})}}
+    still = g.state_checker(_direction(), [STATE], APPROVERS)
+    assert g.keyframe_findings(frame, now, "S1", still) == []
+    replaced = g.state_checker(_direction(), [{**STATE, "imageRef": "https://cdn/jun-hurt-2.png"}], APPROVERS)
+    assert [f["code"] for f in g.keyframe_findings(frame, now, "S1", replaced)] == [g.KEYFRAME_STALE]
+    assert [f["code"] for f in g.keyframe_findings(frame, now, "S1")] == [g.KEYFRAME_STALE]  # no checker: not fresh
+    assert g.fresh(frame, now["base"], still) and not g.fresh(frame, now["base"], replaced)
+    plain = {"imageKey": "k", "factGate": {"status": g.PASS, "imageKey": "k", "versions": now}}
+    assert g.keyframe_findings(plain, now, "S1") == [] and g.fresh(plain, now["base"])
+    assert g.state_checker(_direction(), [STATE], APPROVERS)("CHAR:C_JUN", "junk") is False
 
 
 def test_fresh():
@@ -200,13 +219,13 @@ def test_frame_and_clip_passed():
 
 
 def test_keyframe_findings():
-    now = {"fingerprint": "f1"}
-    passed = {"imageKey": "k1", "factGate": {"status": g.PASS, "imageKey": "k1", "versions": {"fingerprint": "f1"}}}
+    now = {"base": "f1", "fingerprint": "f1"}
+    passed = {"imageKey": "k1", "factGate": {"status": g.PASS, "imageKey": "k1", "versions": {"base": "f1"}}}
     assert g.keyframe_findings(passed, now, "S1") == []
     unchecked = g.keyframe_findings({"imageKey": "k1"}, now, "S1")
     assert [(f["code"], f["step"], f["level"]) for f in unchecked] == [(g.KEYFRAME_UNCHECKED, "step5", g.HOLD)]
     assert unchecked[0]["message"].startswith("The keyframe of S1 was not drawn through the fact check")
-    stale = g.keyframe_findings(passed, {"fingerprint": "f2"}, "S1")
+    stale = g.keyframe_findings(passed, {"base": "f2", "fingerprint": "f1"}, "S1")
     assert [(f["code"], f["was"], f["now"]) for f in stale] == [(g.KEYFRAME_STALE, "f1", "f2")]
 
 
@@ -346,7 +365,7 @@ async def test_an_owner_approved_state_sheet_is_sent(monkeypatch, registered):
         monkeypatch.setattr(handler, "state_sources", states)
 
         async def list_state_sheets(project_id):
-            return [{"assetId": "CHAR:C_MINA", "stateKey": "soaked", "status": "approved", "decidedBy": decided["by"],
+            return [{"assetId": "CHAR:C_MINA", "stateKey": "soaked", "status": "approved", "decidedById": decided["by"],
                      "imageRef": "https://cdn/mina-soaked.png", "baseImageRef": "https://cdn/mina.png"}]
 
         state.runs.list_state_sheets = list_state_sheets
@@ -355,9 +374,10 @@ async def test_an_owner_approved_state_sheet_is_sent(monkeypatch, registered):
     assert result["status"] == "completed", state.queue.failures
     assert any(r.get("imageRef") == "https://cdn/mina-soaked.png" for r in state.runs.frame["references"])
     gate = state.runs.frame["factGate"]
-    assert gate["versions"]["states"] == {"CHAR:C_MINA": "https://cdn/mina-soaked.png"}
+    assert gate["versions"]["states"] == {"CHAR:C_MINA": {"imageRef": "https://cdn/mina-soaked.png",
+                                                          "stateKey": "soaked"}}
     assert gate["approvals"]["CHAR:C_MINA"]["picture"] == g.STATE_SHEET
-    decided["by"] = "A member"  # approved by someone not on the approver list: held, nothing paid
+    decided["by"] = "member-2"  # approved by someone not on the approver list: held, nothing paid
     state, _asked, result, _reads, paid = await _keyframe(monkeypatch, "S02_SH01", (SCENE_PACKAGE, None), prepare)
     assert result["status"] == "failed" and g.REFERENCE_NOT_APPROVED in result["error"]
     assert paid == [] and state.provider.requests == []
@@ -501,7 +521,7 @@ def _clip(monkeypatch, shot_id: str, package, *, passed: bool, stale: bool = Fal
         built, refused = package
         now = service.shot(doc, shot_id, built=built, refused=refused, sources=doc["assetSources"],
                            frame=state.runs.storyboard["storyboard"]["frames"][0], keyframe_fixes=True)
-        versions = {**now["versions"], "fingerprint": "older" if stale else now["versions"]["fingerprint"]}
+        versions = {**now["versions"], "base": "older" if stale else now["versions"]["base"]}
         frame["factGate"] = {"status": g.PASS, "imageKey": frame.get("imageKey"), "versions": versions}
     state.crops = []
     real = handler.rc3_identity_assets.identity_references
@@ -690,7 +710,8 @@ async def test_a_clip_that_did_not_pass_is_not_voiced_again(monkeypatch, registe
     from app.workers.handlers import rc3_clip_generation as handler
 
     state = _clip(monkeypatch, "S02_SH02", (SCENE_PACKAGE, None), passed=True)
-    state.runs.clips["S02_SH02"].update(status="done", videoKey="v1", rawVideoKey="raw1")
+    state.runs.clips["S02_SH02"].update(status="done", videoKey="v1", rawVideoKey="raw1",
+                                        factGate={"status": g.HELD, "videoKey": "v1"})
     state.job.rc3_revoice = True
     result = await handler.process_rc3_clip("clip-SH1")
     assert result["status"] == "failed" and g.ERROR in str(result["error"])
@@ -727,3 +748,46 @@ async def test_an_early_hold_makes_no_crop_card_or_people_check_call(monkeypatch
     state, _asked, result, _reads, paid = await _keyframe(monkeypatch, "S02_SH01", (SCENE_PACKAGE, None), prepare)
     assert result["status"] == "failed" and g.REFERENCE_NOT_APPROVED in result["error"]
     assert calls == [] and paid == [] and state.provider.requests == []
+
+
+
+def test_a_revoiced_clip_keeps_its_pass():
+    """Follow-up review N2: the revoice write carries the gate record to the new video (source inspected: the field is
+    written only with the switch on and only when the voiced clip passed)."""
+    import inspect
+
+    from app.workers.handlers import rc3_clip_generation as handler
+
+    source = inspect.getsource(handler._revoice_in)
+    assert '{"factGate": {**previous["factGate"], "videoKey": video_key}}' in source
+    assert "settings.rc4_fact_gate_enabled and rc4_fact_gate.clip_passed(previous)" in source
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("gate_on", [False, True])
+async def test_the_state_sheet_route_records_the_decider_s_user_id_only_with_the_switch(monkeypatch, gate_on):
+    from types import SimpleNamespace
+
+    from app.api.routes import rc3_world
+
+    written: list = []
+
+    class Runs:
+        async def get_state_sheet(self, project_id, sheet_id):
+            return {"sheetId": sheet_id}
+
+        async def set_state_sheet(self, project_id, sheet_id, fields):
+            written.append(fields)
+
+    async def access(*_a, **_k):
+        return None
+
+    monkeypatch.setattr(rc3_world, "_require_state_refs", lambda: None)
+    monkeypatch.setattr(rc3_world, "require_project_access", access)
+    monkeypatch.setattr(rc3_world, "get_rc3_run_service", lambda: Runs())
+    monkeypatch.setattr(rc3_world.get_settings(), "rc4_fact_gate_enabled", gate_on)
+    request = SimpleNamespace(project_id="p", action="approve", sheet_id="s1", editor_name="owner-1")
+    user = SimpleNamespace(uid="member-2", name="A member", email=None)
+    await rc3_world.state_sheets(request, user)
+    expected = {"status": "approved", "decidedBy": "owner-1", **({"decidedById": "member-2"} if gate_on else {})}
+    assert written == [expected]  # the typed name is kept as before; the gate reads only the server's user ID

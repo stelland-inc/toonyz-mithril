@@ -236,7 +236,8 @@ async def process_rc3_video_request(job_id: str) -> dict:
             built, refused = await rc4_fact_gate_service.package(runs, project_id, run_id)
             fact_gate = rc4_fact_gate_service.step6_shots(
                 direction_doc, storyboard_doc, frames, built=built, refused=refused, sources=sources,
-                keyframe_fixes=settings.rc3_keyframe_fixes_enabled)
+                keyframe_fixes=settings.rc3_keyframe_fixes_enabled,
+                state_sheets=await rc4_fact_gate_service.state_sheets_for(runs, project_id, [], always=True))
             if fact_gate["status"] == rc4_fact_gate.HELD:
                 first = next((t for t in fact_gate["tasks"] if t["level"] == rc4_fact_gate.HOLD), None)
                 message = (f"{rc4_fact_gate.ERROR}: {', '.join(rc4_fact_gate.error_codes(fact_gate))}. "

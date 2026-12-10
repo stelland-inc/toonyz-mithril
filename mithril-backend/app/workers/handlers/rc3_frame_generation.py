@@ -38,6 +38,7 @@ from app.core import (
     rc3_step5_request_fixes,
     rc3_storyboard,
     rc3_visual_qa,
+    rc3_step3_approvers,
     rc4_fact_gate,
     story_abilities,
 )
@@ -165,6 +166,7 @@ async def process_rc3_frame(job_id: str) -> dict:
         fact_gate: dict[str, Any] | None = None
         fact_gate_approved: dict[str, str] = {}
         fact_gate_notes: list[dict[str, Any]] = []
+        fact_gate_sheets: list[dict[str, Any]] = []
         built: dict[str, Any] | None = None
         refused: Any = None
         if fact_gate_on:
@@ -206,9 +208,11 @@ async def process_rc3_frame(job_id: str) -> dict:
                     runs, project_id, direction_doc, shot_id, settings.rc3_abilities_enabled))
             needed = [*(frame.get("asset_ids") or []), *((fact_gate.get("versions") or {}).get("pictures") or {})]
             picture_candidates = rc4_fact_gate_service.candidates(needed, sources, live_sources, extra)
+            fact_gate_sheets = await rc4_fact_gate_service.state_sheets_for(
+                runs, project_id, picture_candidates, always=True)  # also for the continuity pictures below
             fact_gate, fact_gate_approved = rc4_fact_gate_service.pictures(
                 direction_doc, fact_gate, picture_candidates, built=built, sources=live_sources,
-                state_sheets=await rc4_fact_gate_service.state_sheets_for(runs, project_id, picture_candidates))
+                state_sheets=fact_gate_sheets)
             await write_frame({"factGate": fact_gate})
             if fact_gate["status"] == rc4_fact_gate.HELD:
                 return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
@@ -216,14 +220,16 @@ async def process_rc3_frame(job_id: str) -> dict:
         def _continuity_ok(doc: dict[str, Any], other_shot: str) -> bool:
             """Fact authority (review M2): a continuity frame passed the gate for its picture, from its shot's facts as
             they are now."""
-            return rc4_fact_gate.frame_passed(doc) and rc4_fact_gate.fresh(doc, rc4_fact_gate_service.base_of(
-                direction_doc, other_shot, built=built, refused=refused, sources=live_sources,
-                storyboard_doc=storyboard_doc, keyframe_fixes=settings.rc3_keyframe_fixes_enabled))
+            return rc4_fact_gate.frame_passed(doc) and _fresh(doc, other_shot)
 
         def _continuity_clip_ok(doc: dict[str, Any], other_shot: str) -> bool:
-            return rc4_fact_gate.clip_passed(doc) and rc4_fact_gate.fresh(doc, rc4_fact_gate_service.base_of(
+            return rc4_fact_gate.clip_passed(doc) and _fresh(doc, other_shot)
+
+        def _fresh(doc: dict[str, Any], other_shot: str) -> bool:
+            return rc4_fact_gate.fresh(doc, rc4_fact_gate_service.base_of(
                 direction_doc, other_shot, built=built, refused=refused, sources=live_sources,
-                storyboard_doc=storyboard_doc, keyframe_fixes=settings.rc3_keyframe_fixes_enabled))
+                storyboard_doc=storyboard_doc, keyframe_fixes=settings.rc3_keyframe_fixes_enabled),
+                rc4_fact_gate.state_checker(direction_doc, fact_gate_sheets, rc3_step3_approvers.configured()))
         identity_on = settings.rc3_identity_assets_enabled
         face_hidden: set[str] = set()
         if identity_on:

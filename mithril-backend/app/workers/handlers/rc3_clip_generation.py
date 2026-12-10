@@ -63,6 +63,7 @@ from app.core import (
     rc3_video,
     rc3_visual_qa,
     rc3_voice_identity,
+    rc3_step3_approvers,
     rc3_voices,
     rc4_fact_gate,
     story_abilities,
@@ -645,20 +646,25 @@ async def _fact_gate(runs: Any, ids: tuple, run_id: str, direction_doc: dict[str
         runs, project_id, direction_doc, shot_id, settings.rc3_abilities_enabled))
     needed = [*reference_ids, *((result.get("versions") or {}).get("pictures") or {})]
     picture_candidates = rc4_fact_gate_service.candidates(needed, sources, live_sources, extra)
+    sheets = await rc4_fact_gate_service.state_sheets_for(runs, project_id, picture_candidates, always=True)
     result, approved = rc4_fact_gate_service.pictures(
-        direction_doc, result, picture_candidates, built=built, sources=live_sources,
-        state_sheets=await rc4_fact_gate_service.state_sheets_for(runs, project_id, picture_candidates))
-    result = rc4_fact_gate.with_findings(result, rc4_fact_gate.keyframe_findings(frame, result["versions"], shot_id))
+        direction_doc, result, picture_candidates, built=built, sources=live_sources, state_sheets=sheets)
+    result = rc4_fact_gate.with_findings(result, rc4_fact_gate.keyframe_findings(
+        frame, result["versions"], shot_id,
+        rc4_fact_gate.state_checker(direction_doc, sheets, rc3_step3_approvers.configured())))
     return result, approved
 
 
 async def _base_of(runs: Any, ids: tuple, run_id: str, direction_doc: dict[str, Any], storyboard_doc: dict[str, Any],
-                   shot_id: str, live_sources: dict[str, Any]) -> str | None:
-    """Fact authority (review M2): ``shot_id``'s facts as they are now, for a chained clip's freshness."""
+                   shot_id: str, live_sources: dict[str, Any]) -> tuple[str | None, Any]:
+    """Fact authority (review M2): ``(shot_id``'s facts as they are now, the state-sheet checker), for a chained clip's
+    freshness."""
     built, refused = await rc4_fact_gate_service.package(runs, ids[0], run_id)
-    return rc4_fact_gate_service.base_of(direction_doc, shot_id, built=built, refused=refused, sources=live_sources,
+    sheets = await rc4_fact_gate_service.state_sheets_for(runs, ids[0], [], always=True)
+    base = rc4_fact_gate_service.base_of(direction_doc, shot_id, built=built, refused=refused, sources=live_sources,
                                          storyboard_doc=storyboard_doc,
                                          keyframe_fixes=settings.rc3_keyframe_fixes_enabled)
+    return base, rc4_fact_gate.state_checker(direction_doc, sheets, rc3_step3_approvers.configured())
 
 
 async def _identity_records(runs: Any, project_id: str) -> dict[str, dict[str, Any]]:
@@ -1112,8 +1118,8 @@ async def _generate_in(
             before = next((c for c in clips if c.get("shotId") == into["previous"]), None)
             if (fact_gate is not None and before and before.get("status") == "done" and before.get("lastFrameUrl")
                     and not (rc4_fact_gate.clip_passed(before) and rc4_fact_gate.fresh(
-                        before, await _base_of(runs, ids, run_id, direction_doc, storyboard_doc, into["previous"],
-                                               live_sources)))):
+                        before, *await _base_of(runs, ids, run_id, direction_doc, storyboard_doc, into["previous"],
+                                                live_sources)))):
                 # Fact authority: a previous clip that did not pass the gate lends no last frame; this clip starts from
                 # its own keyframe (which passed), as when there is no previous clip. Recorded as a note.
                 fact_gate = rc4_fact_gate.with_findings(fact_gate, [rc4_fact_gate.left_out(
@@ -2266,6 +2272,10 @@ async def _revoice_in(
     timing = result.dialogue_timing if result.status == "applied" else fallback_timing
     fields: dict[str, Any] = {
         "videoKey": video_key,
+        # Fact authority (follow-up review N2): the revoiced video keeps the gate record of the clip it voiced again
+        # (refused above unless that clip passed), so it still counts as passed.
+        **({"factGate": {**previous["factGate"], "videoKey": video_key}}
+           if settings.rc4_fact_gate_enabled and rc4_fact_gate.clip_passed(previous) else {}),
         "videoUrl": video_url,
         "chosenVideoKey": None,
         "drawnAt": datetime.now(UTC).isoformat(),
