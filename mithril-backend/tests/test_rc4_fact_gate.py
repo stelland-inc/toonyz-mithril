@@ -46,10 +46,32 @@ ROOMS = room_read("https://cdn/flat.png")
 PLACES: dict = {"rooms": {}}
 
 
+def scene_views(master_ref: str) -> list:
+    """The flat's approved pictures: the master, and one from the middle of the room every 45 degrees (invented)."""
+    views = [{"viewId": "master", "imageRef": master_ref, "baseImageRef": None, "role": "master", "faces": None,
+              "pose": {"x": 2.5, "y": 0.2, "z": 1.4, "yaw": 0.0, "hfov": 75.0}, "size": [1280, 720], "crops": {},
+              "lookOnly": False, "peopleCheck": "pass"}]
+    for yaw in range(0, 360, 45):
+        views.append({**views[0], "viewId": f"view_{yaw}", "imageRef": f"https://cdn/flat-view-{yaw}.png",
+                      "role": "view", "pose": {"x": 2.5, "y": 2.0, "z": 1.4, "yaw": float(yaw), "hfov": 90.0}})
+    return views
+
+
 def use_places(doc: dict, **kw) -> dict:
-    """The environment's own background picture as the master view of an approved place record binding BG:L1."""
-    PLACES["rooms"] = room_read(doc["assetSources"]["BG:L1"]["imageRef"], **kw)
-    return PLACES["rooms"]
+    """The environment's own background picture as the master view of an approved place record binding BG:L1: the
+    flat (5 m by 4 m) with the bed and the entry placed, the hallway a room of its own beyond the door (not approved)."""
+    ref = doc["assetSources"]["BG:L1"]["imageRef"]
+    rooms = room_read(ref, zones=(), leads={"zone_hallway": "room_hall"}, views=scene_views(ref), **kw)
+    pack = rooms["room_flat"]["pack"]
+    pack["room"] = {"polygon": [[0, 0], [5, 0], [5, 4], [0, 4]], "height": 2.5}
+    pack["zones"] += [{"zoneId": "zone_bed", "point": [1.0, 3.0], "lying": [0.7, 3.3], "leadsTo": None},
+                      {"zoneId": "zone_entry", "point": [4.2, 1.0], "lying": None, "leadsTo": None}]
+    pack["objects"] = [{"objectId": "obj_bed", "box": [0.0, 2.0, 1.2, 4.0], "z": [0.0, 0.5]},
+                       {"objectId": "obj_shelf", "box": [4.4, 0.0, 5.0, 0.4], "z": [0.0, 1.0]}]
+    rooms["room_flat"]["objectWords"] = {"obj_bed": {"label": {"en": "single bed"}, "look": {"en": "pale wood"}},
+                                         "obj_shelf": {"label": {"en": "shoe shelf"}, "look": {"en": "white"}}}
+    PLACES["rooms"] = rooms
+    return rooms
 
 
 def _direction(**extra) -> dict:

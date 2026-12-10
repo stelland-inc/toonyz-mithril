@@ -248,3 +248,80 @@ def step6_shots(direction_doc: dict[str, Any], storyboard_doc: dict[str, Any], f
         failed = gate._finding(gate.SOURCE_UNAVAILABLE, "step4", gate.GATE_FAILED,
                                "The fact check could not run on this storyboard, so nothing in it is shown approved.")
         return gate.episode({s: {"status": gate.HELD, "findings": [failed], "versions": {}} for s in board or ["*"]})
+
+
+# --- Slice 2 (D5): the shot's camera, from the approved place packs -------------------------------------------------------
+
+
+def place_world(rooms: dict[str, dict[str, Any]] | None, asset_ids: list[str]) -> dict[str, Any] | None:
+    """The solver's record for the shot's place: the approved place record binding its background, and every approved
+    record of the same coordinate frame (its connected spaces); None when the place has no approved record (the gate
+    holds it already). Character heights are not Step 3 facts: none is given, so no SCALE line states one."""
+    from app.core import rc4_place_pack as place_pack
+
+    keys = [k for a in asset_ids if str(a).startswith("BG:") for k in gate.bound_rooms(rooms, a)]
+    if not keys or not rooms:
+        return None
+    frame = ((rooms[keys[0]].get("pack") or {}).get("frameId"))
+    linked = {k: r for k, r in rooms.items() if (r.get("pack") or {}).get("frameId") == frame}
+
+    def words(value: Any) -> str:
+        return (value or {}).get("en") or next(iter((value or {}).values()), "") if isinstance(value, dict) else ""
+
+    objects = {k: {o: {"label": words(w.get("label")), "look": words(w.get("look"))}
+                   for o, w in (r.get("objectWords") or {}).items()} for k, r in linked.items()}
+    return place_pack.world({k: r["pack"] for k, r in linked.items()}, objects=objects, heights={},
+                            place_key=next(a for a in asset_ids if str(a).startswith("BG:") and gate.bound_rooms(rooms, a)))
+
+
+_UNPLACED_STEP = {"WORLD_UNPLACED": "step3", "WORLD_NO_STAGING": "step4"}
+
+
+def world_findings(world: dict[str, Any] | None, rooms: dict[str, dict[str, Any]] | None,
+                   package: dict[str, Any] | None, shot_id: str) -> list[dict[str, Any]]:
+    """Holds from the shot's world plan: a shot the approved layout cannot place (a zone it does not map: Step 3;
+    staging it cannot film: Step 4), a room in view with no approved picture looking that way (Step 3), and a designed
+    object in view whose Step 3 item is not approved."""
+    if world is None:
+        return []
+    if not world.get("ok"):
+        reason = str((world.get("trace") or {}).get("reason") or "WORLD_ERROR")
+        unplaced = (world.get("trace") or {}).get("unplaced")
+        step = _UNPLACED_STEP.get(reason, "step4" if reason.startswith("WORLD_") and reason != "WORLD_ERROR"
+                                  else "step3")
+        what = (f"someone stands in a zone the approved place does not map ({', '.join(map(str, unplaced))}): place "
+                "that zone in the place record" if unplaced else
+                "the staging cannot be filmed in the approved layout" if step == "step4" else
+                "the approved layout could not be read")
+        return [gate._finding(gate.WORLD_UNPLACED, step, reason,
+                              f"{shot_id} cannot be placed in its approved place: {what}. Nothing was drawn.")]
+    plan = world["plan"]
+    out: list[dict[str, Any]] = []
+    for room in plan["references"].get("missing") or []:
+        cam = plan["camera"]
+        out.append(gate._finding(
+            gate.VIEW_MISSING, "step3", str(room),
+            f"{shot_id} sees {room} from about ({cam['x']:.1f}, {cam['y']:.1f}) m looking {cam['yaw']:.0f} degrees, and "
+            f"no approved picture of {room} looks that way. Draw one from there and approve it in the place record.",
+            camera={k: cam[k] for k in ("room", "x", "y", "z", "yaw", "hfov")}))
+    if not world.get("refs"):
+        out.append(gate._finding(gate.VIEW_MISSING, "step3", str(plan["camera"]["room"]),
+                                 f"{shot_id}: no approved picture of {plan['camera']['room']} shows what this camera "
+                                 "sees. Draw one from about this camera and approve it."))
+    items = {i["objectId"]: i["itemId"] for r in (rooms or {}).values()
+             for i in ((r.get("pack") or {}).get("items") or [])}
+    for it in plan["view"]["items"]:
+        item = items.get(it["id"]) if it.get("kind") == "object" else None
+        if item:
+            entry = ((package or {}).get("lookup") or {}).get(item)
+            if not (isinstance(entry, dict) and entry.get("approved") is True):
+                out.append(gate._finding(gate.PROP_NOT_APPROVED, "step3", item,
+                                         f"{shot_id} shows the {it.get('label') or it['id']}, which is the Step 3 item "
+                                         f"{item}, whose record is not approved."))
+    return out
+
+
+def world_approved(world: dict[str, Any] | None) -> dict[str, str]:
+    """The world references the request sends, each an approved Step 3 view (or a crop cut from one, in memory), as
+    approved pictures for the snapshot and the final trace."""
+    return {r["imageRef"]: gate.STEP3 for r in ((world or {}).get("refs") or []) if r.get("imageRef")}

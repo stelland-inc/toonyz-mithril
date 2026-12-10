@@ -172,6 +172,7 @@ async def process_rc3_frame(job_id: str) -> dict:
         built: dict[str, Any] | None = None
         refused: Any = None
         fact_gate_rooms: dict[str, dict[str, Any]] = {}
+        world_early: dict[str, Any] | None = None
         if fact_gate_on:
             built, refused = await rc4_fact_gate_service.package(runs, project_id, run_id)
             fact_gate_rooms = await rc4_fact_gate_service.approved_places(project_id)  # Slice 2: Step 3 places
@@ -215,10 +216,29 @@ async def process_rc3_frame(job_id: str) -> dict:
             fact_gate, fact_gate_approved = rc4_fact_gate_service.pictures(
                 direction_doc, fact_gate, picture_candidates, built=built, sources=live_sources,
                 state_sheets=fact_gate_sheets, rooms=fact_gate_rooms)
+            if fact_gate["status"] != rc4_fact_gate.HELD:
+                # Slice 2 (D5): the camera solved in the approved layout (the place records of the shot's frame), the
+                # approved views that show what it sees, chosen now, before anything is paid (crops are cut in memory
+                # from an approved view); a shot the layout cannot place, or a view it lacks, holds.
+                world_record = rc4_fact_gate_service.place_world(fact_gate_rooms, list(frame.get("asset_ids") or []))
+                if world_record is not None:
+                    world_early = await rc3_world_model_service.prepare(
+                        runs, project_id, direction_doc, shot_id, list(frame.get("asset_ids") or []), [],
+                        rc3_handoff_carry.facts_for_shot(direction_doc, shot_id,
+                                                         first_frame=settings.rc3_keyframe_fixes_enabled),
+                        aspect_ratio, download_image, guide=False, record=world_record)
+                    fact_gate = rc4_fact_gate.with_findings(fact_gate, rc4_fact_gate_service.world_findings(
+                        world_early, fact_gate_rooms, built, shot_id))
+                    fact_gate_approved = {**fact_gate_approved, **rc4_fact_gate_service.world_approved(world_early)}
             # Slice 2 (D6): the approved pictures, frozen before anything is paid; every later step (crops, cards, the
             # request, this shot's clip) reads only these, so nothing can change between the check and the call.
             sources = rc4_fact_gate_service.frozen(sources)
-            fact_gate = {**fact_gate, "snapshot": rc4_fact_gate_service.snapshot(picture_candidates, fact_gate_approved)}
+            fact_gate = {**fact_gate, "snapshot": {
+                **rc4_fact_gate_service.snapshot(picture_candidates, fact_gate_approved),
+                **{r["assetId"]: {"imageRef": r["imageRef"], "source": rc4_fact_gate.STEP3}
+                   for r in ((world_early or {}).get("refs") or []) if r.get("assetId")}}}
+            if world_early is not None:
+                fact_gate = {**fact_gate, "world": world_early.get("trace")}
             await write_frame({"factGate": fact_gate})
             if fact_gate["status"] == rc4_fact_gate.HELD:
                 return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
@@ -397,13 +417,13 @@ async def process_rc3_frame(job_id: str) -> dict:
         # World model prototype (rc3_world_model_enabled): the place's one record plans this shot; its environment
         # references replace the background picture (fail-open: no approved record, or a shot it cannot place, draws as
         # before; off, nothing is read).
-        world: dict[str, Any] | None = None
-        if settings.rc3_world_model_enabled:
+        world: dict[str, Any] | None = world_early  # Slice 2 (D5): with the fact gate, planned before anything was paid
+        if world is None and settings.rc3_world_model_enabled and not fact_gate_on:
             world = await rc3_world_model_service.prepare(
                 runs, project_id, direction_doc, shot_id, list(frame.get("asset_ids") or []), references,
                 carry, aspect_ratio, download_image, guide=settings.rc3_world_guide_enabled)
-            if world["ok"]:
-                references = [r for r in references if r.get("role") != "background"] + world["refs"]
+        if world is not None and world["ok"]:
+            references = [r for r in references if r.get("role") != "background"] + world["refs"]
         world_bytes: dict[str, bytes] = (world or {}).get("bytes") or {}
 
         async def fetch(url: str) -> bytes:

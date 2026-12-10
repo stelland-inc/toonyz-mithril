@@ -52,12 +52,15 @@ def _plan_shot(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: s
 
 async def prepare(runs: Any, project_id: str, direction_doc: dict[str, Any], shot_id: str,
                   asset_ids: list[Any], references: list[dict[str, Any]], handoff: dict[str, Any] | None,
-                  aspect_ratio: Any, download: Any, *, guide: bool) -> dict[str, Any]:
+                  aspect_ratio: Any, download: Any, *, guide: bool,
+                  record: dict[str, Any] | None = None) -> dict[str, Any]:
     """The shot's world result: ``{ok, plan, refs, bytes, text, previousLabel, questions, trace}``. ``references``:
     the request's references so far (the place's pinned picture is taken from them, so a redrawn background is never
     mistaken for the one the record was measured on). ``download``: the handler's image download. Never raises."""
     try:
-        record = await record_for(runs, project_id, asset_ids)
+        # Fact authority, Slice 2 (D5): with the fact gate the record is built from the approved place packs and given
+        # here; the prototype's own store is never read then.
+        record = record if record is not None else await record_for(runs, project_id, asset_ids)
         if record is None:
             return {"ok": False, "trace": {"ok": False, "reason": wm.NO_RECORD}}
         if record.get("status") != "approved":

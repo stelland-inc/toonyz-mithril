@@ -350,13 +350,15 @@ def place_people(record: dict[str, Any], people: list[dict[str, Any]]) -> tuple[
                 axis = z.get("spread") or [1.0, 0.0]
                 offset = (i - (len(group) - 1) / 2) * 0.55
                 at = [at[0] + axis[0] * offset, at[1] + axis[1] * offset]
-            height = cast_height(record, person.get("entityId")) or 1.7
+            known = cast_height(record, person.get("entityId"))
+            height = known or 1.7  # camera placement only; a SCALE line never states an unknown height
             posture = str(person.get("posture") or "standing")
             top = LYING_HEIGHT + 0.5 if lying else height * (SITTING_FRACTION if posture == "sitting" else 1.0)
             placed[str(person["entityId"])] = {
                 "entityId": person["entityId"], "name": cast_name(record, person["entityId"], person.get("name")),
                 "x": at[0], "y": at[1], "room": z["room"], "zoneId": z["zoneId"], "posture": posture,
                 "height": height, "top": top, "lying": bool(lying),
+                **({} if known is not None else {"heightKnown": False}),
             }
     return placed, unplaced
 
@@ -719,10 +721,13 @@ def scale_lines(record: dict[str, Any], placed: dict[str, dict[str, Any]], seen:
     """SCALE facts for what is in view: each person's height, the tallest two compared, each door and archway in view,
     and each large object in view in the camera's own room, against the tallest standing person in the shot; hand
     props by their size. Only those, so the block stays short."""
-    people = sorted((p for p in placed.values() if not p["lying"]), key=lambda p: -p["height"])
+    # Slice 2 (D7): a person whose height the record does not hold is never measured against anything.
+    people = sorted((p for p in placed.values() if not p["lying"] and p.get("heightKnown", True)),
+                    key=lambda p: -p["height"])
     in_view_people = {it["id"] for it in seen["items"] if it["kind"] == "person"}
     lines: list[str] = []
-    shown = [p for p in sorted(placed.values(), key=lambda p: -p["height"]) if p["entityId"] in in_view_people]
+    shown = [p for p in sorted(placed.values(), key=lambda p: -p["height"])
+             if p["entityId"] in in_view_people and p.get("heightKnown", True)]
     if shown:
         lines.append("; ".join(f"{p['name']} is about {p['height']:.2f} m tall" for p in shown) + ".")
     if len(shown) >= 2 and not shown[0]["lying"] and not shown[1]["lying"]:
