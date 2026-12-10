@@ -7924,6 +7924,12 @@ class Rc3RunService:
     def _people_checks(self, project_id: str):
         return self.db.collection("projects").document(project_id).collection("rc3PeopleChecks")
 
+    async def get_world_record(self, project_id: str, place_key: str) -> dict | None:
+        """The world model prototype: the ``rc4.world.v1`` record of one place (``BG:<id>``), or None."""
+        snapshot = await (self.db.collection("projects").document(project_id).collection("rc3WorldModels")
+                          .document(place_key).get())
+        return snapshot.to_dict() if snapshot.exists else None
+
     async def get_place_record(self, project_id: str, background_id: str) -> dict | None:
         """Audit P1.4: the camera-independent record of one background's place, or None."""
         snapshot = await self._place_records(project_id).document(background_id).get()

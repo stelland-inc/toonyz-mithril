@@ -53,7 +53,10 @@ BASE = "8017223a6+pd-prompts-a20735f0f+adaptation-rules-49532c4a9"  # re-recorde
 # off, in runConfig; re-recorded on a git archive of 541bb508b with only app/config.py's new field, and the CD-109 tree
 # with every change gives the same three storyboard 'writes' digests), and for S2-A (2026-12-09:
 # rc3_step5_request_fixes_enabled, off, in runConfig; re-recorded on a git archive of 58ed32939 with only app/config.py's
-# new field, and the S2-A tree with every change gives the same three storyboard 'writes' digests)
+# new field, and the S2-A tree with every change gives the same three storyboard 'writes' digests), and for the world
+# model prototype (2026-12-10: rc3_world_model_enabled and rc3_world_guide_enabled, off, in runConfig; re-recorded on a
+# git archive of b29d33faf with only app/config.py's two new fields, and the world-model tree with every change gives the
+# same three storyboard 'writes' digests)
 
 
 def _sha(value: Any) -> str:

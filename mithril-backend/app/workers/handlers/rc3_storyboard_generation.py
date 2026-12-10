@@ -30,6 +30,7 @@ from app.core import (
     rc3_step5_request_fixes,
     rc3_storyboard,
     rc4_fact_gate,
+    rc3_world_model,
 )
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3FrameJobSubmitRequest
@@ -168,10 +169,12 @@ async def queue_storyboard_frames(
         # Batch 3: only each scene's first shot now; every later shot is drawn after the one
         # before it (the frame handler chains them) so it can see that shot's frame.
         direction_doc = await runs.get_direction(project_id, run_id, direction_id) or {}
+        shot_ids = [f["shot_id"] for f in storyboard["frames"]]
         starts = set(
-            rc3_storyboard.scene_starts(
-                direction_doc.get("direction"), [f["shot_id"] for f in storyboard["frames"]]
-            )
+            # World model: a scene that goes on in the same place waits for the last frame of the scene before.
+            rc3_world_model.chain_starts(direction_doc.get("direction"), shot_ids)
+            if settings.rc3_world_model_enabled
+            else rc3_storyboard.scene_starts(direction_doc.get("direction"), shot_ids)
         )
     for order, frame in enumerate(storyboard["frames"]):
         shot_id = frame["shot_id"]
