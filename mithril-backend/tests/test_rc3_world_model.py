@@ -480,3 +480,212 @@ def test_things_seen_through_a_doorway_get_no_scale_line():
     assert seen_rooms == {"flat"} and plan["camera"]["room"] == "hall"
     assert not [line for line in plan["scale"] if line.startswith(("The single bed", "The desk"))]
     assert any(line.startswith("The front door is about") for line in plan["scale"])
+
+
+# --- golden: every output of the module pinned on invented data ---------------------------------------------------
+# tests/fixtures/rc3_world_model_golden.json holds, for the neutral fixture's ten shots read through ``shot_inputs``
+# (stamped, as the worker reads them) and for hand-made cases, the whole plan (camera, view, references, findings,
+# scale, questions), the WORLD block, the guide's SHA-256 and the storyboard report. Each value was read before it was
+# recorded (the SC002-SC003 replay and the guide sheet were checked by eye on the real data first). Re-record only for a
+# deliberate change: RC3_WORLD_GOLDEN_WRITE=1 pytest tests/test_rc3_world_model.py -k golden.
+
+import hashlib  # noqa: E402
+import json  # noqa: E402
+import os  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+GOLDEN = Path(__file__).parent / "fixtures" / "rc3_world_model_golden.json"
+WRITE = os.environ.get("RC3_WORLD_GOLDEN_WRITE") == "1"
+CASES = {
+    "two_inside_ms": {},
+    "two_hall_ms": {"cameraZone": "zone_hallway"},
+    "two_entry_cu_jun": {"cameraZone": "zone_entry", "camera": {"size": "CU", "angle": "eye", "toward": "C_JUN"}},
+    "door_low_cu": {"camera": {"size": "CU", "angle": "low", "toward": "door_front"}},
+    "closed_door_high": {"doors": {"door_front": "closed"}, "camera": {"size": "MLS", "angle": "high",
+                                                                        "toward": "C_MINA"}},
+    "ajar_door_hall": {"doors": {"door_front": "ajar"}, "cameraZone": "zone_hallway"},
+    "lying_ecu": {"people": [{"entityId": "C_MINA", "name": "Mina", "zone": "zone_bed", "posture": "lying"}],
+                  "in_frame": [{"entity_id": "C_MINA", "screen": "center", "depth": "mid"}],
+                  "camera": {"size": "ECU", "angle": "overhead", "toward": "C_MINA"}},
+    "sitting_ws": {"people": [{"entityId": "C_MINA", "name": "Mina", "zone": "zone_bed", "posture": "sitting"},
+                              {"entityId": "C_JUN", "name": "Jun", "zone": "zone_bed", "posture": "standing"}],
+                   "in_frame": [{"entity_id": "C_MINA", "screen": "left", "depth": "fore"},
+                                {"entity_id": "C_JUN", "screen": "right", "depth": "back"}],
+                   "camera": {"size": "WS", "angle": "eye", "toward": "C_JUN"}, "props": ["prop_phone"]},
+}
+
+
+def _round(value):
+    if isinstance(value, float):
+        return round(value, 4)
+    if isinstance(value, dict):
+        return {k: _round(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_round(v) for v in value]
+    return value
+
+
+def _snap(record, plan):
+    if not plan.get("ok"):
+        return _round(plan)
+    return _round({**plan, "block": wm.world_block(record, plan),
+                   "guideSha": hashlib.sha256(wg.render(record, plan, (192, 108))).hexdigest()})
+
+
+def _golden_outputs():
+    from tests.test_cd105_handoff_off_baseline import _direction
+
+    out = {}
+    plans = []
+    for name, case in CASES.items():
+        case = dict(case)
+        plan = _plan(camera=case.pop("camera", None), in_frame=case.pop("in_frame", None),
+                     people=case.pop("people", None), doors=case.pop("doors", None), **case)
+        out[f"case {name}"] = _snap(FLAT, plan)
+    doc = _direction()
+    previous = None
+    for shot in [s["shot_id"] for s in doc["direction"]["shots"]]:
+        inputs = wm.shot_inputs(doc, shot)
+        out[f"inputs {shot}"] = _round(inputs)
+        plan = wm.shot_plan(copy.deepcopy(FLAT), inputs, 16 / 9, previous)
+        out[f"fixture {shot}"] = _snap(FLAT, plan)
+        out[f"previous {shot}"] = wm.previous_label(plan, previous)
+        plans.append(plan)
+        previous = plan if plan.get("ok") else None
+    out["report"] = _round(wm.storyboard_report(FLAT, plans))
+    return out
+
+
+def test_golden_every_output_is_as_recorded(registered):
+    got = json.loads(json.dumps(_golden_outputs(), sort_keys=True, default=str))
+    if WRITE:
+        GOLDEN.write_text(json.dumps(got, indent=1, sort_keys=True, ensure_ascii=False) + "\n")
+        return
+    want = json.loads(GOLDEN.read_text())
+    assert set(got) == set(want)
+    for key in sorted(want):
+        assert got[key] == want[key], key
+
+
+# --- the small functions, pinned directly ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("yaw, word", [(0, "north"), (45, "north-east"), (90, "east"), (135, "south-east"),
+                                       (180, "south"), (225, "south-west"), (270, "west"), (315, "north-west"),
+                                       (22, "north"), (23, "north-east"), (359, "north")])
+def test_compass(yaw, word):
+    assert wm._compass(yaw) == word
+
+
+@pytest.mark.parametrize("position, state", [("open", "open"), ("OPEN", "open"), ("ajar", "ajar"), ("closed", "closed"),
+                                             (None, "closed"), ("held", "closed")])
+def test_door_state(position, state):
+    assert wm.door_state(position) == state
+
+
+def test_screen_words_and_sides():
+    assert [wm._screen_word(u) for u in (0.39, 0.4, 0.5, 0.6, 0.61)] == ["left", "center", "center", "center", "right"]
+    a, b = {"x": 0.0, "y": 0.0}, {"x": 0.0, "y": 1.0}
+    assert (wm._side((-1, 0.5), a, b), wm._side((1, 0.5), a, b), wm._side((0, 2), a, b)) == (1, -1, 0)
+
+
+def test_geometry_helpers():
+    square = [[0, 0], [2, 0], [2, 2], [0, 2]]
+    assert wm.point_in_polygon((1, 1), square) and not wm.point_in_polygon((3, 1), square)
+    assert wm._dist_to_edges((1, 1), square) == 1.0 and wm._dist_to_edges((0.5, 1), square) == 0.5
+    assert wm._point_segment((1, 1), (0, 0), (2, 0)) == 1.0 and wm._point_segment((3, 0), (0, 0), (2, 0)) == 1.0
+    assert wm._point_segment((1, 1), (0, 0), (0, 0)) == math.sqrt(2)
+    assert wm._cross_point((0, -1), (0, 1), (-1, 0), (1, 0)) == (0.0, 0.0)
+    assert wm._cross_point((0, -1), (0, 1), (1, 0), (2, 0)) is None
+    assert wm._cross_point((0, 0), (1, 0), (0, 1), (1, 1)) is None  # parallel
+    assert wm._close((1.0, 2.0), (1.0, 2.0)) and not wm._close((1.0, 2.0), (1.0, 2.1))
+    assert math.isclose(wm._vfov(90, 1.0), 90) and math.isclose(wm._hfov_for(wm._vfov(60, 16 / 9), 16 / 9), 60)
+    assert wm._in_gap((3.0, 1.5), FLAT["openings"][0]) and wm._in_gap((3.2, 1.5), FLAT["openings"][0])
+    assert not wm._in_gap((3.3, 1.5), FLAT["openings"][0]) and not wm._in_gap((3.0, 2.0), FLAT["openings"][0])
+
+
+def test_projection():
+    pose = {"x": 0.0, "y": 0.0, "z": 1.0, "yaw": 0.0, "hfov": 90.0, "pitch": 0.0}
+    u, v, depth = wm.project(pose, (0.0, 2.0, 1.0), 1.0)
+    assert (u, v, depth) == (0.5, 0.5, 2.0)
+    u, v, _ = wm.project(pose, (2.0, 2.0, 3.0), 1.0)
+    assert math.isclose(u, 1.0) and math.isclose(v, 0.0, abs_tol=1e-9)
+    assert wm.project(pose, (0.0, -1.0, 1.0), 1.0) is None and wm.project(pose, (0.0, 0.04, 1.0), 1.0) is None
+    up = wm.project({**pose, "pitch": 10.0}, (0.0, 2.0, 1.0), 1.0)
+    assert up[1] > 0.5  # a camera tilted up sees the point lower
+    box = wm.screen_box(pose, [(-0.5, 2.0, 0.5), (0.5, 2.0, 1.5)], 1.0)
+    assert box == {"u0": 0.375, "u1": 0.625, "v0": 0.375, "v1": 0.625, "area": 0.0625, "depth": 2.0, "uc": 0.5}
+    assert wm.screen_box(pose, [(5.0, 2.0, 1.0)], 1.0) is None and wm.screen_box(pose, [(0, -2.0, 1.0)], 1.0) is None
+
+
+def test_record_lookups():
+    assert wm.room_of(FLAT, (1, 1)) == "flat" and wm.room_of(FLAT, (4, 1)) == "hall" and wm.room_of(FLAT, (9, 9)) is None
+    assert wm.cast_height(FLAT, "C_JUN") == 1.9 and wm.cast_height(FLAT, "C_X") is None
+    assert wm.cast_name(FLAT, "C_JUN") == "Jun" and wm.cast_name(FLAT, "C_X", "Xu") == "Xu"
+    assert wm.cast_name(FLAT, "C_X") == "C_X"
+    assert wm._opening_for(FLAT, "door_front")["openingId"] == "door_front" and wm._opening_for(FLAT, "x") is None
+    assert wm.resolve_zone(FLAT, "zone_entry")["zoneId"] == "zone_entry"
+    assert wm.resolve_zone(FLAT, None, "the corridor, outside.")["zoneId"] == "zone_hallway"
+    assert wm.resolve_zone(FLAT, "zone_x", "the roof") is None
+    assert wm._record_id(FLAT) == {"placeKey": "BG:L1", "version": 3, "status": "approved"}
+    subject = wm._opening_subject(FLAT, "door_front")
+    assert (subject["x"], subject["y"], subject["top"], subject["opening"]) == (3.0, 1.45, 2.05, True)
+    assert wm._opening_subject(FLAT, "") is None and wm._opening_subject(FLAT, "nope") is None
+
+
+def test_door_leaf_angles():
+    door = FLAT["openings"][0]
+    assert wm.door_leaf(door, FLAT, "closed") == ((3.0, 1.9), (3.0, 1.0))
+    hinge, tip = wm.door_leaf(door, FLAT, "open")
+    assert hinge == (3.0, 1.9) and math.isclose(math.hypot(tip[0] - 3.0, tip[1] - 1.9), 0.9)
+    assert tip[0] < 3.0 - 0.85  # 80 degrees into the flat
+    assert wm.door_leaf({**door, "kind": "arch"}, FLAT, "open") is None
+    assert wm.door_leaf({**door, "hinge": None}, FLAT, "open") is None
+    assert wm.DOOR_ANGLE == {"open": 80.0, "ajar": 30.0, "closed": 0.0}
+
+
+def test_the_record_problems_are_each_named():
+    record = copy.deepcopy(FLAT)
+    record["rooms"].append({"roomId": "bad", "polygon": [[0, 0], [1, 0]], "height": 0})
+    record["openings"].append({"openingId": "o2", "rooms": ["flat", "hall"], "span": [[0, 0]]})
+    record["objects"].append({"objectId": "o3", "room": "nowhere", "box": [0, 0, 1, 1]})
+    record["zones"].append({"zoneId": "z2", "room": "nowhere", "at": [0, 0]})
+    assert wm.validate(record) == ["room bad: polygon needs three points", "room bad: height", "opening o2: span",
+                                   "object o3: room or box", "zone z2: outside its room"]
+    assert wm.validate({**FLAT, "rooms": []})[0] == "no rooms"
+    assert wm.validate(None) == [f"not a {wm.SCHEMA} record"] and wm.SCHEMA == "rc4.world.v1"
+
+
+def test_the_storyboard_report_names_versions_wrong_pictures_and_failed_shots():
+    a = _plan()
+    b = copy.deepcopy(a)
+    b["record"]["version"] = 4
+    c = copy.deepcopy(a)
+    c["camera"]["room"] = "hall"
+    c["references"]["whole"] = {"pictureId": "master"}
+    report = wm.storyboard_report(FLAT, [a, b, c, {"ok": False, "shotId": "X", "reason": "R"}])
+    assert report["findings"] == [{"code": "WORLD_RECORD_VERSIONS", "versions": ["3", "4"]},
+                                  {"code": "WORLD_WRONG_ROOM_PICTURE", "shotId": "SH"}]
+    assert report["perShot"][-1] == {"shotId": "X", "ok": False, "reason": "R"}
+    assert report["perShot"][0] == {"shotId": "SH", "ok": True, "room": a["camera"]["room"],
+                                    "findings": [f["code"] for f in a["findings"]]}
+
+
+def test_guide_label_and_previous_label_threshold():
+    assert wm.guide_label({"Mina": "orange"}) == (
+        "layout guide for this exact camera: grey blocks are the walls, doors and furniture in their true places, "
+        "orange figure = Mina, each at true height; copy only positions, sizes and perspective from it, never its flat "
+        "look or colours")
+    a = _plan(cameraZone="zone_entry")
+    turned = copy.deepcopy(a)
+    turned["camera"]["yaw"] = (a["camera"]["yaw"] + 100) % 360
+    assert wm.previous_label(turned, a) is None
+    turned["camera"]["yaw"] = (a["camera"]["yaw"] + 101) % 360
+    assert wm.previous_label(turned, a) is not None
+    assert wm.previous_label(None, a) is None and wm.previous_label(a, {"ok": False}) is None
+
+
+def test_chain_edges():
+    assert wm.chain_next(DIRECTION, "C1") is None and wm.chain_next(DIRECTION, "nope") is None
+    assert wm.chain_next(None, "A1") is None and wm.chain_previous(DIRECTION, "A1") is None
+    assert wm.chain_starts(DIRECTION, ["B1", "B2"]) == ["B1"]  # its scene before is not in this storyboard

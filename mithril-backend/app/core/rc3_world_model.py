@@ -48,6 +48,7 @@ SCREEN_UNSOLVED = "WORLD_SCREEN_UNSOLVED"  # no camera puts everyone on the side
 DEPTH_UNSOLVED = "WORLD_DEPTH_UNSOLVED"
 OUT_OF_FRAME = "WORLD_OUT_OF_FRAME"  # a person in frame the solved camera leaves outside the frame
 BLOCKED = "WORLD_SUBJECT_BLOCKED"  # a person in frame is behind a wall or a closed door from every camera tried
+CAMERA_ROOM = "WORLD_CAMERA_ROOM"  # no camera in the room staging puts it in sees the shot; it stands elsewhere
 NO_PICTURE = "WORLD_NO_PICTURE"  # the camera sees a room with no approved picture
 PICTURE_STALE = "WORLD_PICTURE_STALE"  # the place's pinned picture is not the one the record was measured on
 
@@ -58,6 +59,7 @@ BASE_HFOV = 50.0  # degrees: a normal lens; wider where the room is too small to
 MAX_HFOV = 95.0
 MIN_HFOV = 28.0
 # Distances tried per direction, as multiples of the normal-lens distance for the shot size (each scored).
+AIM_TURNS = (0.0, 0.2, -0.2)  # yaw offsets tried per camera position, as a share of the lens width
 DISTANCE_SCALES = (1.0, 1.25, 1.6, 2.0, 0.85, 0.7, 0.55, 0.42, 0.32)
 MIN_DISTANCE = 0.45
 WALL_MARGIN = 0.15
@@ -523,15 +525,17 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
                 continue
             vfov = math.degrees(2 * math.atan((visible_h / 2) / d))
             hfov = min(MAX_HFOV, max(MIN_HFOV, _hfov_for(vfov, aspect)))
-            yaw = _yaw_to((cx, cy), aim)
             flat = math.hypot(aim[0] - cx, aim[1] - cy) or d
             pitch = math.degrees(math.atan2(aim_z - z, flat))
-            pose = {"x": cx, "y": cy, "z": z, "yaw": yaw, "hfov": hfov, "pitch": pitch}
-            score, notes = _score(record, pose, placed, in_frame, doors, aspect, target, camera_room, room,
-                                  previous, d, d0)
-            key = score + 0.001 * step
-            if best is None or key < best[0]:
-                best = (key, {**pose, "room": room, "distance": round(d, 3), "notes": notes, "score": round(score, 3)})
+            for turn in AIM_TURNS:  # the subject centred, or a fifth of the lens to either side (composition)
+                yaw = (_yaw_to((cx, cy), aim) + turn * hfov) % 360.0
+                pose = {"x": cx, "y": cy, "z": z, "yaw": yaw, "hfov": hfov, "pitch": pitch}
+                score, notes = _score(record, pose, placed, in_frame, doors, aspect, target, camera_room, room,
+                                      previous, d, d0)
+                key = score + 0.05 * abs(turn) * 5 + 0.001 * step
+                if best is None or key < best[0]:
+                    best = (key, {**pose, "room": room, "distance": round(d, 3), "notes": notes,
+                                  "score": round(score, 3)})
     if best is None:
         return {"solved": False, "reason": "WORLD_NO_CAMERA_ROOM"}
     pose = best[1]
@@ -577,7 +581,7 @@ def _score(record: dict[str, Any], pose: dict[str, Any], placed: dict[str, dict[
             score += 3 if want != "center" else 1.5
             notes.append(f"{entity}:screen")
         if blocked(record, (pose["x"], pose["y"]), (person["x"], person["y"]), doors):
-            score += 5
+            score += 8 if person is target else 5  # the person the camera looks toward matters most
             notes.append(f"{entity}:blocked")
         rank = _DEPTH_RANK.get(str(f.get("depth") or ""), 1)
         depths.append((rank, depth, entity))
@@ -848,6 +852,8 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
         elif f.get("screen") and _screen_word(it["box"]["uc"]) != f["screen"]:
             findings.append({"code": SCREEN_UNSOLVED, "entityId": entity, "want": f["screen"],
                              "got": _screen_word(it["box"]["uc"])})
+    if camera_room and camera["room"] != camera_room:
+        findings.append({"code": CAMERA_ROOM, "want": camera_room, "got": camera["room"]})
     refs = choose_references(record, pose, seen, aspect)
     if refs["missing"]:
         findings.append({"code": NO_PICTURE, "rooms": list(refs["missing"])})
