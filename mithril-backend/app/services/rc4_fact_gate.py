@@ -73,9 +73,12 @@ def shot(direction_doc: dict[str, Any], shot_id: str, *, built: dict[str, Any] |
 
 def storyboard_shots(direction_doc: dict[str, Any], *, built: dict[str, Any] | None, refused: Any,
                      sources: dict[str, Any] | None, frames: list[dict[str, Any]] | None,
-                     keyframe_fixes: bool, rooms: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+                     keyframe_fixes: bool, rooms: dict[str, dict[str, Any]] | None = None,
+                     aspect_ratio: Any = None) -> dict[str, Any]:
     """The storyboard's ``factGate`` record: every shot of the Direction, against 05's frame when ``frames`` is given
-    (after 05), else against the Direction alone (before 05). Never raises: a failure is a hold of every shot."""
+    (after 05), else against the Direction alone (before 05), each also planned in its approved layout (review H4:
+    every environment hold is known before 05 and before any keyframe). Never raises: a failure is a hold of every
+    shot."""
     by_frame = {f.get("shot_id"): f for f in frames or [] if isinstance(f, dict)}
     # Review L9: the facts read as the keyframe reads them (inside S2-A's context, as ``process_rc3_frame`` sets it).
     from app.config import get_settings
@@ -85,7 +88,7 @@ def storyboard_shots(direction_doc: dict[str, Any], *, built: dict[str, Any] | N
         with fixes.applied(fixes.enabled(get_settings())):
             fixes.prime(direction_doc)
             return _storyboard_shots(direction_doc, by_frame, built=built, refused=refused, sources=sources,
-                                     keyframe_fixes=keyframe_fixes, rooms=rooms)
+                                     keyframe_fixes=keyframe_fixes, rooms=rooms, aspect_ratio=aspect_ratio)
     except Exception:  # noqa: BLE001 - review L9: a failed gate holds every shot; it never discards 05's paid reply
         logger.warning("[RC4-FACT-GATE] the storyboard gate failed; every shot is held", exc_info=True)
         ids = [s.get("shot_id") for s in ((direction_doc or {}).get("direction") or {}).get("shots") or []
@@ -95,14 +98,22 @@ def storyboard_shots(direction_doc: dict[str, Any], *, built: dict[str, Any] | N
         return gate.episode({shot_id: {"status": gate.HELD, "findings": [failed], "versions": {}} for shot_id in ids})
 
 
+# A shot held for these is not planned (its place, or the scene it is read from, is not an approved fact yet).
+_NOT_PLANNED = {gate.PLACE_NOT_APPROVED, gate.PLACE_NO_REFERENCE, gate.SOURCE_UNAVAILABLE}
+
+
 def _storyboard_shots(direction_doc: dict[str, Any], by_frame: dict[Any, dict[str, Any]], *, built: Any, refused: Any,
                       sources: dict[str, Any] | None, keyframe_fixes: bool,
-                      rooms: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+                      rooms: dict[str, dict[str, Any]] | None = None, aspect_ratio: Any = None) -> dict[str, Any]:
     ids = [s.get("shot_id") for s in (direction_doc.get("direction") or {}).get("shots") or []
            if isinstance(s, dict) and s.get("shot_id")]
-    return gate.episode({shot_id: shot(direction_doc, shot_id, built=built, refused=refused, sources=sources,
-                                       frame=by_frame.get(shot_id), keyframe_fixes=keyframe_fixes, rooms=rooms)
-                         for shot_id in ids})
+    results = {shot_id: shot(direction_doc, shot_id, built=built, refused=refused, sources=sources,
+                             frame=by_frame.get(shot_id), keyframe_fixes=keyframe_fixes, rooms=rooms)
+               for shot_id in ids}
+    planned = plan_shots(direction_doc, rooms, built, [i for i, r in results.items()
+                                                        if not {f["code"] for f in r["findings"]} & _NOT_PLANNED],
+                         keyframe_fixes=keyframe_fixes, aspect_ratio=aspect_ratio)
+    return gate.episode({i: gate.with_findings(r, planned.get(i) or []) for i, r in results.items()})
 
 
 # --- pictures that may be sent (the gaps closed after Slice 1) --------------------------------------------------------
@@ -147,12 +158,22 @@ def from_snapshot(sources: dict[str, Any] | None, frozen_pictures: Any) -> dict[
     if not isinstance(frozen_pictures, dict):
         return out
     for asset_id, pic in frozen_pictures.items():
-        if not isinstance(pic, dict) or not pic.get("imageRef"):
+        if not isinstance(pic, dict) or not pic.get("imageRef") or str(asset_id).startswith(WORLD_PREFIX):
             continue
         base = {k: v for k, v in (out.get(asset_id) or {}).items() if k != "stateKey"}
         out[asset_id] = {**base, "imageRef": pic["imageRef"], **({"stateKey": pic["stateKey"]}
                                                                   if pic.get("stateKey") else {})}
+    # Review M4: a keyframe drawn in its approved layout sent the views its camera needed, never the place's sheet; its
+    # clip sends no separate place picture (the keyframe itself, the clip's first frame, shows the place from that
+    # camera), so no picture facing another way reaches the video.
+    for asset_id in {str(a)[len(WORLD_PREFIX):].rsplit(":", 1)[0] for a in frozen_pictures
+                     if str(a).startswith(WORLD_PREFIX)}:
+        if asset_id in out:
+            out[asset_id] = {**out[asset_id], "imageRef": None}
     return out
+
+
+WORLD_PREFIX = "WORLD:"
 
 
 def frozen(sources: dict[str, Any] | None) -> dict[str, Any]:
@@ -253,17 +274,23 @@ def step6_shots(direction_doc: dict[str, Any], storyboard_doc: dict[str, Any], f
 # --- Slice 2 (D5): the shot's camera, from the approved place packs -------------------------------------------------------
 
 
-def place_world(rooms: dict[str, dict[str, Any]] | None, asset_ids: list[str]) -> dict[str, Any] | None:
+def world_frames(rooms: dict[str, dict[str, Any]] | None, asset_ids: list[Any]) -> list[str]:
+    """The layouts (coordinate frames) of the approved place records the shot's backgrounds bind."""
+    return sorted({str(((rooms or {})[k].get("pack") or {}).get("frameId")) for a in asset_ids or []
+                   if str(a).startswith("BG:") for k in gate.bound_rooms(rooms, str(a))})
+
+
+def place_world(rooms: dict[str, dict[str, Any]] | None, asset_ids: list[Any]) -> dict[str, Any] | None:
     """The solver's record for the shot's place: the approved place record binding its background, and every approved
-    record of the same coordinate frame (its connected spaces); None when the place has no approved record (the gate
-    holds it already). Character heights are not Step 3 facts: none is given, so no SCALE line states one."""
+    record of the same coordinate frame (its connected spaces); None when the place has no approved record, or when
+    its backgrounds belong to different layouts (review H3: ``world_missing`` holds both). Character heights are not
+    Step 3 facts: none is given, so no SCALE line states one."""
     from app.core import rc4_place_pack as place_pack
 
-    keys = [k for a in asset_ids if str(a).startswith("BG:") for k in gate.bound_rooms(rooms, a)]
-    if not keys or not rooms:
+    frames = world_frames(rooms, asset_ids)
+    if len(frames) != 1 or not rooms:
         return None
-    frame = ((rooms[keys[0]].get("pack") or {}).get("frameId"))
-    linked = {k: r for k, r in rooms.items() if (r.get("pack") or {}).get("frameId") == frame}
+    linked = {k: r for k, r in rooms.items() if (r.get("pack") or {}).get("frameId") == frames[0]}
 
     def words(value: Any) -> str:
         return (value or {}).get("en") or next(iter((value or {}).values()), "") if isinstance(value, dict) else ""
@@ -271,29 +298,81 @@ def place_world(rooms: dict[str, dict[str, Any]] | None, asset_ids: list[str]) -
     objects = {k: {o: {"label": words(w.get("label")), "look": words(w.get("look"))}
                    for o, w in (r.get("objectWords") or {}).items()} for k, r in linked.items()}
     return place_pack.world({k: r["pack"] for k, r in linked.items()}, objects=objects, heights={},
-                            place_key=next(a for a in asset_ids if str(a).startswith("BG:") and gate.bound_rooms(rooms, a)),
+                            place_key=next(str(a) for a in asset_ids
+                                           if str(a).startswith("BG:") and gate.bound_rooms(rooms, str(a))),
                             names={k: words((r.get("name") or {}).get("value")) for k, r in linked.items()
                                    if words((r.get("name") or {}).get("value"))})
 
 
-_UNPLACED_STEP = {"WORLD_UNPLACED": "step3", "WORLD_NO_STAGING": "step4"}
+def world_missing(rooms: dict[str, dict[str, Any]] | None, place_ids: list[Any], shot_id: str) -> list[dict[str, Any]]:
+    """Review H3: a shot whose places passed the gate but give no single layout to film in holds (Step 3): its
+    backgrounds' records belong to different layouts, or none of them has one. Never drawn from prose alone."""
+    frames = world_frames(rooms, place_ids)
+    if len(frames) > 1:
+        return [gate._finding(gate.WORLD_UNPLACED, "step3", "WORLD_FRAMES",
+                              f"{shot_id} is set in places of {len(frames)} different layouts ({', '.join(frames)}); a "
+                              "shot happens in one layout: put its places in one, or bind the shot to one place.")]
+    if place_world(rooms, place_ids) is None:
+        return [gate._finding(gate.WORLD_UNPLACED, "step3", "WORLD_NO_RECORD",
+                              f"{shot_id}'s place has no approved layout to film it in; approve its place record "
+                              "with its layout.")]
+    return []
+
+
+def plan_shots(direction_doc: dict[str, Any], rooms: dict[str, dict[str, Any]] | None, package: dict[str, Any] | None,
+               shot_ids: list[str], *, keyframe_fixes: bool, aspect_ratio: Any = None) -> dict[str, list[dict[str, Any]]]:
+    """Review H4: every shot planned in its approved layout before 05 (no picture is downloaded, nothing is paid): the
+    holds ``world_findings`` gives each shot, so a missing view or an unplaceable shot is known before any keyframe is
+    drawn. A shot whose places do not pass the gate gets no plan here (it holds already)."""
+    from app.core import rc3_handoff_carry
+    from app.services import rc3_world_model as world_service
+
+    out: dict[str, list[dict[str, Any]]] = {}
+    for shot_id in shot_ids:
+        place_ids = gate._place_ids(direction_doc, shot_id, None)
+        missing = world_missing(rooms, place_ids, shot_id)
+        if missing:
+            out[shot_id] = missing
+            continue
+        record = place_world(rooms, place_ids)
+        handoff = rc3_handoff_carry.facts_for_shot(direction_doc, shot_id, first_frame=keyframe_fixes)
+        planned = world_service.plan_only(direction_doc, shot_id, record, handoff, aspect_ratio)
+        out[shot_id] = world_findings(planned, rooms, package, shot_id, record, aspect_ratio)
+    return out
+
+
+# Review M3: a layout that cannot be read is Step 3's (the place record); staging that cannot be filmed is Step 4's.
+_UNPLACED_STEP = {"WORLD_UNPLACED": "step3", "WORLD_NO_STAGING": "step4", "WORLD_NO_RECORD": "step3",
+                  "WORLD_NOT_APPROVED": "step3", "WORLD_ERROR": "step3"}
+# Review M5: what the solver says about a camera it did choose that would waste a draw: a person in frame left out of
+# it or hidden, or the camera standing outside the room staging puts it in (Step 4: the staging). A person on the
+# other side of the frame than staging names stays a note (the STAGING text still says where each one stands).
+_PLAN_HOLDS = {"WORLD_OUT_OF_FRAME": "is outside the frame of every camera the layout allows",
+               "WORLD_SUBJECT_BLOCKED": "is behind a wall or a closed door from every camera the layout allows",
+               "WORLD_CAMERA_ROOM": "cannot be filmed from the room the staging puts the camera in"}
+
+
+def _room_name(record: dict[str, Any] | None, room: Any) -> str:
+    found = next((r for r in (record or {}).get("rooms") or [] if r.get("roomId") == room), None)
+    return str((found or {}).get("label") or "a connected place")
 
 
 def unapproved_doorways(record: dict[str, Any] | None, plan: dict[str, Any], aspect_ratio: Any = None) -> list[dict[str, Any]]:
     """The doorways of the shot's approved place whose far side has no approved place record (``record["missing"]``)
-    that the solved camera sees open: an arch always, a door when the staging opens it. The solver never sees such a
-    far side, so a shot looking through one would leave the image model to invent it."""
+    that the solved camera sees open: an arch always, a door when the staging opens it (its staged state is in
+    ``plan["doors"]``, review H1; a door the staging does not name is closed, as every door of the layout is). The
+    solver never sees such a far side, so a shot looking through one would leave the image model to invent it."""
     from app.core import rc3_world_model as wm
     from app.services.rc3_world_model import _aspect
 
-    missing = (record or {}).get("missing") or []
+    missing = [m for m in (record or {}).get("missing") or [] if isinstance(m, dict) and m.get("openingId")]
     if not missing:
         return []
     pose = {k: plan["camera"].get(k, 0.0) for k in ("x", "y", "z", "yaw", "hfov", "pitch")}
     doors = plan.get("doors") or {}
     out = []
     for o in missing:
-        if o["kind"] == "door" and not any(doors.get(s) in ("open", "ajar") for s in [o["openingId"], *o["stagingIds"]]):
+        if o["kind"] == "door" and doors.get(o["openingId"]) not in ("open", "ajar"):
             continue  # a closed door shows nothing beyond it
         box = wm.screen_box(pose, wm._opening_points(o, float(o.get("height") or 2.0)), _aspect(aspect_ratio))
         mid = ((o["span"][0][0] + o["span"][1][0]) / 2, (o["span"][0][1] + o["span"][1][1]) / 2)
@@ -302,56 +381,101 @@ def unapproved_doorways(record: dict[str, Any] | None, plan: dict[str, Any], asp
     return out
 
 
+def uncovered_rooms(record: dict[str, Any] | None, plan: dict[str, Any]) -> list[tuple[str, str]]:
+    """Review H2: the rooms this camera sees that no approved picture shows from about its direction, with why. The
+    camera's own room needs a whole picture or a look-only picture taken looking within the solver's angles, or a crop
+    (of a thing in view) cut from a picture taken in that room; a room seen through a doorway needs a picture of it
+    taken looking within ``BEYOND_PICTURE_YAW``; a room no picture shows at all is listed too."""
+    from app.core import rc3_world_model as wm
+
+    refs = plan.get("references") or {}
+    seen = plan.get("view") or {}
+    camera_room = seen.get("cameraRoom") or plan["camera"].get("room")
+    pictures = (record or {}).get("pictures") or []
+    room_of = {p.get("pictureId"): p.get("room") for p in pictures}
+    out: list[tuple[str, str]] = [(str(r), "none") for r in refs.get("missing") or []]
+    own = refs.get("whole") or refs.get("look") or any(
+        record is None or room_of.get(c.get("pictureId")) == camera_room for c in refs.get("crops") or [])
+    if not own and camera_room not in {r for r, _ in out}:
+        out.append((str(camera_room), "facing"))
+    yaw = plan["camera"].get("yaw", 0.0)
+    for room in seen.get("rooms") or []:
+        if room == camera_room or room in {r for r, _ in out} or record is None:
+            continue
+        if not any(p.get("room") == room and not p.get("lookOnly")
+                   and wm._yaw_diff(p["pose"]["yaw"], yaw) <= wm.BEYOND_PICTURE_YAW for p in pictures):
+            out.append((str(room), "beyond"))
+    return out
+
+
 def world_findings(world: dict[str, Any] | None, rooms: dict[str, dict[str, Any]] | None,
                    package: dict[str, Any] | None, shot_id: str, record: dict[str, Any] | None = None,
                    aspect_ratio: Any = None) -> list[dict[str, Any]]:
-    """Holds from the shot's world plan: a shot the approved layout cannot place (a zone it does not map: Step 3;
-    staging it cannot film: Step 4), a room in view with no approved picture looking that way (Step 3), an open
-    doorway in view whose far side has no approved place record (Step 3), and a designed object in view whose Step 3
-    item is not approved."""
+    """Holds from the shot's world plan: a shot the approved layout cannot place (a zone it does not map, a layout that
+    cannot be read: Step 3; staging it cannot film: Step 4), two place records that describe a shared doorway
+    differently (Step 3), a room in view no approved picture shows from about this direction (Step 3), an open doorway
+    in view whose far side has no approved place record (Step 3), a person the chosen camera leaves out or hides
+    (Step 4), and a designed object in view whose Step 3 item is not approved."""
     if world is None:
         return []
     if not world.get("ok"):
         reason = str((world.get("trace") or {}).get("reason") or "WORLD_ERROR")
         unplaced = (world.get("trace") or {}).get("unplaced")
-        step = _UNPLACED_STEP.get(reason, "step4" if reason.startswith("WORLD_") and reason != "WORLD_ERROR"
-                                  else "step3")
+        step = _UNPLACED_STEP.get(reason, "step4" if reason.startswith("WORLD_") else "step3")
         what = (f"someone stands in a zone the approved place does not map ({', '.join(map(str, unplaced))}): place "
                 "that zone in the place record" if unplaced else
                 "the staging cannot be filmed in the approved layout" if step == "step4" else
-                "the approved layout could not be read")
+                "the approved layout could not be read: check the place record's layout")
         return [gate._finding(gate.WORLD_UNPLACED, step, reason,
                               f"{shot_id} cannot be placed in its approved place: {what}. Nothing was drawn.")]
     plan = world["plan"]
+    cam = plan["camera"]
+    where = {k: cam.get(k) for k in ("room", "x", "y", "z", "yaw", "hfov")}
     out: list[dict[str, Any]] = []
-    for room in plan["references"].get("missing") or []:
-        cam = plan["camera"]
+    labels = {o.get("openingId"): o.get("label") for o in [*((record or {}).get("openings") or []),
+                                                             *((record or {}).get("missing") or [])]}
+    for c in (record or {}).get("conflicts") or []:
+        label = str(labels.get(c["openingId"]) or "a doorway")
+        out.append(gate._finding(gate.WORLD_UNPLACED, "step3", str(c["openingId"]),
+                                 f"The place records of {' and '.join(_room_name(record, r) for r in c['rooms'])} "
+                                 f"describe the doorway {c['openingId']} differently (its kind, size, hinge or which "
+                                 "way it opens); make them agree.", name=label))
+    for room, why in uncovered_rooms(record, plan):
+        name = _room_name(record, room)
+        how = ("no approved picture of it at all" if why == "none" else
+               "seen through a doorway, and no approved picture of it looks this way" if why == "beyond" else
+               "and no approved picture of it looks this way")
         out.append(gate._finding(
             gate.VIEW_MISSING, "step3", str(room),
-            f"{shot_id} sees {room} from about ({cam['x']:.1f}, {cam['y']:.1f}) m looking {cam['yaw']:.0f} degrees, and "
-            f"no approved picture of {room} looks that way. Draw one from there and approve it in the place record.",
-            camera={k: cam[k] for k in ("room", "x", "y", "z", "yaw", "hfov")}))
+            f"{shot_id} sees the {name} from about ({cam['x']:.1f}, {cam['y']:.1f}) m looking {cam['yaw']:.0f} degrees, "
+            f"{how}. Add a picture of it from about there to its place record and approve it.", camera=where,
+            name=name))
     for o in unapproved_doorways(record, plan, aspect_ratio):
-        beyond = "the outside" if o["leadsTo"] == "outside" else o["leadsTo"]
+        beyond = "the outside" if o["leadsTo"] == "outside" else "the place beyond it"
         out.append(gate._finding(
             gate.VIEW_MISSING, "step3", str(o["leadsTo"]),
-            f"{shot_id} looks through the {o['label']} of {o['room']}, and {beyond} beyond it has no approved place "
-            "record (layout and picture). Approve it at Step 3, close the door in the staging, or turn the camera "
-            "away from it.", camera={k: plan["camera"][k] for k in ("room", "x", "y", "z", "yaw", "hfov")}))
-    if not world.get("refs"):
-        out.append(gate._finding(gate.VIEW_MISSING, "step3", str(plan["camera"]["room"]),
-                                 f"{shot_id}: no approved picture of {plan['camera']['room']} shows what this camera "
-                                 "sees. Draw one from about this camera and approve it."))
-    items = {i["objectId"]: i["itemId"] for r in (rooms or {}).values()
-             for i in ((r.get("pack") or {}).get("items") or [])}
+            f"{shot_id} looks through the {o['label']} of the {_room_name(record, o['room'])}, and {beyond} has no "
+            "approved place record (layout and picture). Approve it at Step 3, close the door in the staging, or turn "
+            "the camera away from it.", camera=where, name=str(o["label"])))
+    for f in plan.get("findings") or []:
+        if f.get("code") in _PLAN_HOLDS:
+            who = str(((plan.get("placed") or {}).get(f.get("entityId")) or {}).get("name") or "someone in frame")
+            out.append(gate._finding(gate.WORLD_UNPLACED, "step4", str(f["code"]),
+                                     f"In {shot_id}, {who} ({f.get('entityId')}) {_PLAN_HOLDS[f['code']]}; change the "
+                                     "staging or the framing. Nothing was drawn.", name=who))
+    linked = {r.get("roomId") for r in (record or {}).get("rooms") or []}
+    items = {i["objectId"]: i["itemId"] for k, r in (rooms or {}).items() if record is None or k in linked
+             for i in ((r.get("pack") or {}).get("items") or [])}  # review M7: this place's own items only
+    lookup = (package or {}).get("lookup") or {}
     for it in plan["view"]["items"]:
         item = items.get(it["id"]) if it.get("kind") == "object" else None
         if item:
-            entry = ((package or {}).get("lookup") or {}).get(item)
+            entry = lookup.get(item) or next((e for e in lookup.values()  # review L6: a record key names it too
+                                              if isinstance(e, dict) and e.get("recordKey") == item), None)
             if not (isinstance(entry, dict) and entry.get("approved") is True):
                 out.append(gate._finding(gate.PROP_NOT_APPROVED, "step3", item,
                                          f"{shot_id} shows the {it.get('label') or it['id']}, which is the Step 3 item "
-                                         f"{item}, whose record is not approved."))
+                                         f"{item}, whose record is not approved.", name=str(it.get("label") or item)))
     return out
 
 

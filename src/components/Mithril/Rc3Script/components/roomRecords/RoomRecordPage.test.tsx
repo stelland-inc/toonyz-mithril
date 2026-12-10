@@ -317,7 +317,8 @@ describe('PlacePackPanel (Slice 2): the place pack of a room record', () => {
     expect(within(panel).getByText(interpolate(t('rc4_pack_left'), { n: '2' }))).toBeTruthy();
     expect(within(panel).getByTestId('place-pack-layout').textContent).toContain(
       interpolate(t('rc4_pack_size'), { w: '4.0', d: '3.0', h: '2.5' }));
-    expect(within(panel).getByTestId('place-pack-doorways').textContent).toContain(t('rc4_pack_door_to_place'));
+    expect(within(panel).getByTestId('place-pack-doorways').textContent).toContain(
+      interpolate(t('rc4_pack_door_to'), { place: t('rc4_pack_place_unknown') }));
     expect(within(panel).getByTestId('place-pack-doorways').textContent).toContain('front door');
     expect(within(panel).getAllByTestId('place-pack-view')).toHaveLength(2);
     expect(within(panel).getByText(t('rc4_pack_people_fail'))).toBeTruthy();
@@ -330,7 +331,7 @@ describe('PlacePackPanel (Slice 2): the place pack of a room record', () => {
     await openPage();
     routes.post = [ok({ ok: true })];
     const master = within(screen.getByTestId('place-pack')).getAllByTestId('place-pack-view')[0];
-    fireEvent.click(within(master).getByText(t('rc4_pack_accept')));
+    fireEvent.click(within(master).getByText(t('rc4_pack_accept_picture')));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0]).toEqual({
       url: '/api/rc4-room-records/pack',
@@ -351,6 +352,35 @@ describe('PlacePackPanel (Slice 2): the place pack of a room record', () => {
     expect(within(panel).queryByText(t('rc4_pack_accept_all'))).toBeNull();
   });
 
+  it('never offers to accept pictures in bulk: with only a picture left, each picture is accepted alone (review M1)', async () => {
+    routes.record = [ok(withPack({ ...PACK, suggested: 1, openings: [] }))];
+    await openPage();
+    const panel = screen.getByTestId('place-pack');
+    expect(within(panel).queryByText(t('rc4_pack_accept_all'))).toBeNull();
+    expect(within(panel).getByText(t('rc4_pack_accept_picture'))).toBeTruthy();
+  });
+
+  it('shows every entry on its own: the furniture by name and size, the spots, the links (review H5)', async () => {
+    routes.record = [ok(withPack())];
+    await openPage();
+    const panel = screen.getByTestId('place-pack');
+    expect(within(panel).getByTestId('place-pack-furniture').textContent).toContain(
+      interpolate(t('rc4_pack_box'), { w: '1.0', d: '2.0', h: '0.5' }));
+    expect(within(panel).getByTestId('place-pack-spots').textContent).toContain('the bed');
+    expect(within(panel).getByTestId('place-pack-links').textContent).toContain(t('rc4_pack_binding_row'));
+  });
+
+  it("swaps which way a door opens as the owner's own design", async () => {
+    routes.record = [ok(withPack())];
+    await openPage();
+    routes.post = [ok({ ok: true })];
+    fireEvent.click(within(screen.getByTestId('place-pack-doorways')).getByText(t('rc4_pack_swing_flip')));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0].url).toBe('/api/rc4-room-records/pack-set');
+    expect(posts()[0].body).toMatchObject({ kind: 'openings', value: { openingId: 'door_a', swingInto: 'room_hall' } });
+    expect(posts()[0].body.value).not.toHaveProperty('origin');
+  });
+
   it('is not shown for a record without a pack', async () => {
     await openPage();
     expect(screen.queryByTestId('place-pack')).toBeNull();
@@ -366,5 +396,32 @@ describe('PlacePackPanel (Slice 2): the place pack of a room record', () => {
       expect(text).toContain(t(key));
     }
     expect(text).not.toContain('PACK_');
+  });
+
+  it('brings a measured layout in, making a new connected place first (review H5)', async () => {
+    routes.record = [ok({ ...withPack(), available: ON })];
+    const sources = { sources: [{ placeKey: 'BG:L_X', rooms: [{ worldRoomId: 'studio', label: 'studio' }, { worldRoomId: 'corridor', label: 'corridor' }] }] };
+    const realFetch = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      String(url).startsWith('/api/rc4-room-records/pack-sources?')
+        ? Promise.resolve({ ok: true, status: 200, json: async () => sources })
+        : realFetch(url, init));
+    await openPage();
+    fireEvent.click(screen.getByText(t('rc4_pack_import_open')));
+    const select = await screen.findByTestId('pack-import-room');
+    fireEvent.change(select, { target: { value: 'BG:L_X|studio' } });
+    fireEvent.change(screen.getByTestId('pack-import-link-corridor'), { target: { value: '__create__' } });
+    routes.post = [ok({ roomKey: 'room_space_new' }), ok({ ok: true })];
+    fireEvent.click(screen.getByTestId('pack-import-submit'));
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(posts()[0]).toEqual({ url: '/api/rc4-room-records/new-space', body: { projectId: 'p1', name: 'corridor', requestId: expect.any(String) } });
+    expect(posts()[1].url).toBe('/api/rc4-room-records/pack-import');
+    expect(posts()[1].body).toMatchObject({ placeKey: 'BG:L_X', worldRoomId: 'studio', linked: { corridor: 'room_space_new' } });
+  });
+
+  it('offers no import where the place pack cannot be decided', async () => {
+    routes.record = [ok(withPack())];
+    await openPage();
+    expect(screen.queryByTestId('pack-import')).toBeNull();
   });
 });

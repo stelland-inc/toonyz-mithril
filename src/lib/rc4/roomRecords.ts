@@ -264,6 +264,38 @@ export function postPackDecision(
   return call("/pack", postJson({ projectId, roomKey, requestId: newRequestId(), decisions, action, kind, entryId }));
 }
 
+/** Review H5: a measured layout a place pack can be brought in from: its place and its rooms by their names. */
+export interface RoomPackSource {
+  placeKey: string;
+  rooms: { worldRoomId: string; label: string }[];
+}
+
+export function fetchPackSources(projectId: string): Promise<{ sources: RoomPackSource[] }> {
+  return call<{ sources: RoomPackSource[] }>(`/pack-sources?${new URLSearchParams({ project_id: projectId })}`);
+}
+
+/** Review H5: bring one measured room in as suggestions; `linked` names the record of every connected space. */
+export function postPackImport(
+  body: RoomWriteBase & { placeKey: string; worldRoomId: string; linked: Record<string, string> }
+): Promise<unknown> {
+  const { projectId, roomKey, decisions, placeKey, worldRoomId, linked } = body;
+  return call(
+    "/pack-import",
+    postJson({ projectId, roomKey, requestId: newRequestId(), decisions, placeKey, worldRoomId, linked: { ...linked } })
+  );
+}
+
+/** Review H5: the owner sets one place pack entry as their own design. */
+export function postPackSet(body: RoomWriteBase & { kind: RoomPackKind; value: Record<string, unknown> }): Promise<unknown> {
+  const { projectId, roomKey, decisions, kind, value } = body;
+  return call("/pack-set", postJson({ projectId, roomKey, requestId: newRequestId(), decisions, kind, value }));
+}
+
+/** Review H5: a record for a connected space no story background describes (named by the owner). */
+export function postNewSpace(body: { projectId: string; name: string }): Promise<{ roomKey: string }> {
+  return call<{ roomKey: string }>("/new-space", postJson({ ...body, requestId: newRequestId() }));
+}
+
 /** Approve or discard the pending version, with the owner's reason. */
 export function postRoomDecision(
   action: "approve" | "discard",

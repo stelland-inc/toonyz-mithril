@@ -641,7 +641,9 @@ def choose_references(record: dict[str, Any], pose: dict[str, Any], seen: dict[s
         if pic.get("room") != seen["cameraRoom"] or pic.get("lookOnly"):
             continue
         overlap = picture_view(record, pic, aspect) & in_view
-        share = len(overlap) / len(in_view) if in_view else 0.0
+        # Fact authority (review H2): with nothing fixed in view (a person against a wall), a picture of the same room
+        # looking the same way shows what is behind them.
+        share = len(overlap) / len(in_view) if in_view else 1.0
         if _yaw_diff(pic["pose"]["yaw"], pose["yaw"]) <= WHOLE_PICTURE_YAW and share >= WHOLE_PICTURE_SHARE:
             whole = {"pictureId": pic["pictureId"], "share": round(share, 3),
                      "yawDiff": round(_yaw_diff(pic["pose"]["yaw"], pose["yaw"]), 1)}
@@ -856,8 +858,11 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
     if missing:
         return {"ok": False, "reason": UNPLACED, "unplaced": missing}
     doors: dict[str, str] = {}
+    # Fact authority (review H1): a doorway of the approved place whose far side has no approved record is listed in
+    # ``missing`` (never solved through); its staged state is kept too, so the gate knows whether the shot sees through.
+    beyond_record = {"openings": [m for m in record.get("missing") or [] if isinstance(m, dict) and m.get("openingId")]}
     for staging_id, position in (shot.get("doors") or {}).items():
-        o = _opening_for(record, staging_id)
+        o = _opening_for(record, staging_id) or _opening_for(beyond_record, staging_id)
         if o is not None:
             doors[o["openingId"]] = door_state(position)
     for o in record.get("openings") or []:

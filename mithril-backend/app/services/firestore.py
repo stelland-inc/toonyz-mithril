@@ -7930,6 +7930,11 @@ class Rc3RunService:
                           .document(place_key).get())
         return snapshot.to_dict() if snapshot.exists else None
 
+    async def list_world_records(self, project_id: str) -> list[dict]:
+        """Fact authority (review H5): every measured layout (``rc4.world.v1``) of the project, for a place pack import."""
+        docs = self.db.collection("projects").document(project_id).collection("rc3WorldModels").stream()
+        return [d.to_dict() async for d in docs]
+
     async def get_place_record(self, project_id: str, background_id: str) -> dict | None:
         """Audit P1.4: the camera-independent record of one background's place, or None."""
         snapshot = await self._place_records(project_id).document(background_id).get()

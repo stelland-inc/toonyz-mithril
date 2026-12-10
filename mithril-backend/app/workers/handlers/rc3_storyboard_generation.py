@@ -381,7 +381,8 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             fact_gate_rooms = await rc4_fact_gate_service.approved_places(project_id)  # Slice 2: Step 3 places
             fact_gate = rc4_fact_gate_service.storyboard_shots(
                 direction_doc, built=fact_gate_package[0], refused=fact_gate_package[1], sources=fact_gate_sources,
-                frames=None, keyframe_fixes=settings.rc3_keyframe_fixes_enabled, rooms=fact_gate_rooms)
+                frames=None, keyframe_fixes=settings.rc3_keyframe_fixes_enabled, rooms=fact_gate_rooms,
+                aspect_ratio=(storyboard_doc.get("imageSettings") or {}).get("aspectRatio") or rc3_storyboard.DEFAULT_ASPECT)
             if fact_gate["status"] == rc4_fact_gate.HELD:
                 await update_storyboard({
                     "status": "review",
@@ -463,7 +464,8 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             fact_gate_after = rc4_fact_gate_service.storyboard_shots(
                 direction_doc, built=fact_gate_package[0], refused=fact_gate_package[1], sources=fact_gate_sources,
                 frames=list(storyboard.get("frames") or []), keyframe_fixes=settings.rc3_keyframe_fixes_enabled,
-                rooms=fact_gate_rooms)
+                rooms=fact_gate_rooms,
+                aspect_ratio=(storyboard_doc.get("imageSettings") or {}).get("aspectRatio") or rc3_storyboard.DEFAULT_ASPECT)
             check_errors = [*check_errors, *(c for c in rc4_fact_gate.error_codes(fact_gate_after)
                                              if c not in check_errors)]
         await update_storyboard(

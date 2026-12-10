@@ -50,6 +50,31 @@ def _plan_shot(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: s
     return wm.shot_plan(record, inputs, aspect, previous)
 
 
+def plan_only(direction_doc: dict[str, Any], shot_id: str, record: dict[str, Any], handoff: dict[str, Any] | None,
+              aspect_ratio: Any) -> dict[str, Any]:
+    """Fact authority (review H4): the shot planned in ``record`` as ``prepare`` plans it, without its references (no
+    download, nothing made): ``{ok, plan, trace}``. Never raises (a failure is ``WORLD_ERROR``)."""
+    try:
+        from app.core import rc3_handoff_carry  # noqa: PLC0415
+
+        aspect = _aspect(aspect_ratio)
+        before = wm.chain_previous(direction_doc.get("direction"), shot_id)
+        previous = None
+        if before:
+            previous = _plan_shot(record, direction_doc, before, aspect,
+                                  rc3_handoff_carry.facts_for_shot(direction_doc, before, first_frame=True), None)
+        plan = _plan_shot(record, direction_doc, shot_id, aspect, handoff, previous)
+        if not plan.get("ok"):
+            return {"ok": False, "trace": {"ok": False, "reason": plan.get("reason"),
+                                           **({"unplaced": plan["unplaced"]} if plan.get("unplaced") else {})}}
+        return {"ok": True, "plan": plan, "trace": {"ok": True}}
+    except sg.StampedGraphError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - the gate holds a shot it could not plan (WORLD_ERROR, Step 3)
+        logger.warning(f"[RC3-WORLD] {shot_id}: planning failed", exc_info=True)
+        return {"ok": False, "trace": {"ok": False, "reason": "WORLD_ERROR", "error": f"{type(exc).__name__}: {exc}"}}
+
+
 async def prepare(runs: Any, project_id: str, direction_doc: dict[str, Any], shot_id: str,
                   asset_ids: list[Any], references: list[dict[str, Any]], handoff: dict[str, Any] | None,
                   aspect_ratio: Any, download: Any, *, guide: bool,

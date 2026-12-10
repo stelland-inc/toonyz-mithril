@@ -795,3 +795,26 @@ async def test_the_state_sheet_route_records_the_decider_s_user_id_only_with_the
     expected = {"status": "approved", "decidedBy": "owner-1",
                 **({"decidedById": "member-2", "decidedImageRef": "https://cdn/s1.png"} if gate_on else {})}
     assert written == [expected]  # the typed name is kept as before; the gate reads only the server's user ID
+
+
+def test_a_clip_after_a_keyframe_drawn_in_its_layout_sends_no_place_picture():
+    """Review M4: the keyframe sent the views its camera needed (``WORLD:`` entries), never the place's sheet; the clip
+    then sends no separate place picture (the keyframe, its first frame, shows the place), never the sheet facing
+    another way."""
+    from app.core import rc3_video
+    from app.services import rc4_fact_gate as service
+
+    sources = {"BG:L1": {"imageRef": "https://cdn/flat-master.png", "name": "flat"},
+               "CHAR:C_MINA": {"imageRef": "https://cdn/mina.png", "name": "Mina"}}
+    snapshot = {"BG:L1": {"imageRef": "https://cdn/flat-master.png", "source": "step3"},
+                "CHAR:C_MINA": {"imageRef": "https://cdn/mina.png", "source": "direction_compat"},
+                "WORLD:BG:L1:view_180": {"imageRef": "https://cdn/flat-view-180.png", "source": "step3"},
+                "WORLD:BG:L1:obj_bed": {"imageRef": "world://BG:L1/master/obj_bed.png", "source": "step3"}}
+    out = service.from_snapshot(sources, snapshot)
+    assert out["BG:L1"]["imageRef"] is None and out["CHAR:C_MINA"]["imageRef"] == "https://cdn/mina.png"
+    assert not any(k.startswith("WORLD:") for k in out)
+    job = {"reference_ids": ["CHAR:C_MINA", "BG:L1"], "request_duration_sec": 5}
+    request = rc3_video.clip_request(job, {"imageKey": "k", "imageUrl": "u"}, out, "p")
+    assert [r["assetId"] for r in request["references"]] == ["CHAR:C_MINA"] and request["skipped"] == ["BG:L1"]
+    no_world = service.from_snapshot(sources, {"BG:L1": {"imageRef": "https://cdn/flat-master.png"}})
+    assert no_world["BG:L1"]["imageRef"] == "https://cdn/flat-master.png"  # drawn without a layout: as before

@@ -54,7 +54,9 @@ close shot, loose set dressing STAGING listed that is no Step 3 object: it may b
 
 **Every picture sent, and Step 6** (owner, after Slice 1: "close both remaining gaps"). Before the first paid call of
 a keyframe or a clip, every picture that may be sent is checked (``approved_pictures``): the sheets after the free swaps
-(state sheets, zone views), the plate the place step would choose, an ability's effect. Crops and cards are made from
+(state sheets), an ability's effect (always held until effects have their own approval), and, from Slice 2, the approved
+views of the shot's place records its solved camera needs (zone views, plates and the place step are not used with the
+gate; a plate comes back only as an approved pack view with the role ``plate``). Crops and cards are made from
 those pictures only (a crop records the sheet it was cut from). Just before the image or video call, ``final_findings``
 checks the list as sent traces to them. A previous shot, a neighbour or a chained clip's last frame is sent only when
 its own picture passed (``frame_passed``, ``clip_passed``); otherwise it is left out with a note, as when it cannot be
@@ -63,20 +65,21 @@ read. Step 6: the 06 job and each clip require every keyframe they use to have p
 so not checked: a scene text card (the approved script's words drawn as text) and the project's style anchor (the
 owner's own style setting; an accepted risk). A state sheet counts only through its own approved record decided by an
 allowlisted approver; a continuity picture also must have been made from its shot's facts as they are now (``fresh``).
-The trace just before the provider call comes after the paid crop, people-check and card calls, which only ever read
-pictures already checked; it is a defence in depth (the plate choice is read twice, before and in the place step).
+The trace just before the provider call comes after the paid crop and card calls, which only ever read pictures already
+checked (Slice 2: the frozen snapshot); it is a defence in depth.
 
 **Ownership, and the TEMPORARY compatibility source** (owner: "Step 3 owns approved visual facts for characters,
 places, and objects. Do not turn Direction approval into a permanent substitute"). Each shot's record says where every
 approval comes from (``approvals``):
 - people and objects: their facts come from Step 3 (``step3``), and where the approved record names its sheet card,
   only that card may be used (``card_findings``, C-07's rule);
-- ``direction_compat`` stands in, until Slice 2, for what Step 3 cannot approve yet: (1) a place's existence and look
-  (places have no Step 3 record: D-2 keeps them in the Background Bible, and no place pack exists), and (2) the exact
-  picture of a sheet (a Step 3 record names its card, never the picture: "the version a sheet was drawn from (M2)" is
-  not built). For those two only, the owner's approval of the current Direction and the picture it holds count. Slice
-  2 is to replace (1) with an approved Step 3 place record and its approved views, and (2) with a Step 3 pin of the
-  sheet picture; then ``direction_compat`` is removed. It is never used for a person's or an object's facts.
+- places (Slice 2): an approved Step 3 place record (a room record whose approved version holds its place pack: layout,
+  doorways, furniture, spots, item links, background bindings and approved views); ``direction_compat`` is never used
+  for a place;
+- ``direction_compat`` stands in, TEMPORARILY, only for the exact picture of a character's or an item's sheet (a Step
+  3 record names its card, never the picture: "the version a sheet was drawn from (M2)" is not built). For that only,
+  the owner's approval of the current Direction and the picture it holds count; a Step 3 pin of the sheet picture is to
+  replace it. It is never used for a person's or an object's facts.
 
 **Versions** (``versions``): the approved Direction's digest, each needed record's version and digest, each needed
 asset's pinned picture. 05 records them per shot; the keyframe compares (``stale``).
@@ -277,7 +280,10 @@ def _places(direction_doc: dict[str, Any], shot_id: str, frame: dict[str, Any] |
     # door the shot looks through (``farSide``, named by its description).
     far = {_norm(f.get("zone")) for f in facts.get("farSide") or [] if isinstance(f, dict)}
     seen = set(facts.get("shown") or []) | {z for z, words in zones.items() if _norm(words) in far}
-    packs = {k: r.get("pack") or {} for k, r in (rooms or {}).items()}
+    # Review M7: a zone is looked up in this place's own layout (the frames its backgrounds' records share), never in
+    # another place that reuses a zone ID.
+    frames = {((rooms or {})[k].get("pack") or {}).get("frameId") for a in places for k in bound_rooms(rooms, a)}
+    packs = {k: r.get("pack") or {} for k, r in (rooms or {}).items() if (r.get("pack") or {}).get("frameId") in frames}
     from app.core import rc4_place_pack as place_pack
 
     for zone in [z for z in facts.get("beyond") or [] if z in seen]:
@@ -651,13 +657,14 @@ def approved_pictures(direction_doc: dict[str, Any], candidates: list[dict[str, 
                       rooms: dict[str, dict[str, Any]] | None = None) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """``(findings, approved)``: each picture that may be sent (``candidates``: ``{assetId, imageRef, kind}``, ``kind``
     one of ``sheet``, ``state``, ``view``, ``effect``) checked before anything is paid for, and the approved ones by
-    picture address with where their approval comes from. Approved: a character's, object's or place's picture equal to
-    the one the owner-approved Direction holds (``direction_compat``); a state sheet (``state``) only when its own record
+    picture address with where their approval comes from. Approved: a character's or object's picture equal to the one
+    the owner-approved Direction holds (``direction_compat``, temporary); a place's picture only when it is an approved
+    view of an approved Step 3 place record binding that place (``step3``); a state sheet (``state``) only when its own record
     (``state_sheets``) is approved for that asset and state, holds this very picture, was drawn from the Direction's
     approved picture, and was decided by a person on the approver allowlist (review H1: a state sheet's approval records
-    who decided it, and only an allowlisted approver counts, the Step 3 rule). Never approved: a view or plate of a
-    place other than that picture (no approval exists for one yet), an ability's effect picture (its approval covers
-    its words, not the picture), anything else."""
+    who decided it, and only an allowlisted approver counts, the Step 3 rule). Never approved: any other picture of a
+    place (a zone view, a plate the place step picks), an ability's effect picture (its approval covers its words, not
+    the picture), anything else."""
     out: list[dict[str, Any]] = []
     approved: dict[str, str] = {}
     snapshot = direction_doc.get("assetSources")
@@ -824,8 +831,10 @@ def versions(direction_doc: dict[str, Any], package: dict[str, Any] | None, sour
             records[key] = _record_pin(package, key) or {"digest": ((package or {}).get("entries") or {}).get(
                 key, {}).get("digest")}
     pictures = {a: _picture(sources, a) for a in sorted({*(f"CHAR:{c}" for c in cast), *props})}
-    # Slice 2: a place is its approved Step 3 record version (its views are facts of that version)
-    place_versions = {k: (rooms or {})[k].get("version") for a in places for k in bound_rooms(rooms, a)}
+    # Slice 2 (review H4): a place is pinned by its approved layout (room, doorways, furniture, zones, bindings, item
+    # links), not by its version number or its pictures: approving a new view never makes a drawn keyframe stale (each
+    # picture a draw sent is checked on its own, from the snapshot).
+    place_versions = {k: layout_digest((rooms or {})[k]) for a in places for k in bound_rooms(rooms, a)}
     body = {"direction": (direction_doc.get("approval") or {}).get("directionDigest")
             if owner_approved(direction_doc, approvers) else None,
             "records": dict(sorted(records.items())), "pictures": pictures,
@@ -834,6 +843,15 @@ def versions(direction_doc: dict[str, Any], package: dict[str, Any] | None, sour
     # ``base``: the facts and the base pictures only; ``fingerprint`` also covers the state sheets a draw sent
     # (``with_states``). A continuity picture is checked against ``base`` (``fresh``).
     return {**body, "fingerprint": fingerprint, "base": fingerprint}
+
+
+def layout_digest(record: dict[str, Any] | None) -> str | None:
+    """The digest of an approved place record's layout (its pack without its pictures); None without a pack."""
+    pack = (record or {}).get("pack")
+    if not isinstance(pack, dict):
+        return None
+    body = {k: v for k, v in pack.items() if k != "views"}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
 def with_states(now: dict[str, Any], states: dict[str, Any]) -> dict[str, Any]:
@@ -909,9 +927,9 @@ def check_shot(direction_doc: dict[str, Any] | None, shot_id: str, *, spec: dict
 
 def approvals(package: dict[str, Any] | None, cast: list[str], props: list[str],
               places: list[str], rooms: dict[str, dict[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
-    """Where each needed asset's approval comes from: its facts (``step3`` for people and objects, ``direction_compat``
-    for places until Slice 2), the sheet card Step 3 names (or None), and its picture (``direction_compat`` until Step 3
-    pins sheet pictures)."""
+    """Where each needed asset's approval comes from: its facts (``step3``: people and objects by their records, places
+    by their approved place records), the sheet card Step 3 names (or None), and its picture (a place's: ``step3``, its
+    approved views; a sheet's: ``direction_compat`` until Step 3 pins sheet pictures)."""
     out: dict[str, dict[str, Any]] = {}
     for entity in cast:
         out[f"CHAR:{entity}"] = {"facts": STEP3, "card": card_of(package, entity), "picture": DIRECTION_COMPAT}
@@ -939,12 +957,9 @@ def stale(earlier: dict[str, Any] | None, now: dict[str, Any], shot_id: str) -> 
                                 f"The approved record {key} changed after the storyboard text of {shot_id} was "
                                 "written; redo the storyboard for this shot so its words follow the new version.",
                                 was=pin, now=(now.get("records") or {}).get(key)))
-    for key, version in sorted((before.get("places") or {}).items()):
-        if (now.get("places") or {}).get(key) != version:  # Slice 2: a place record approved again since 05
-            out.append(_finding(STALE, "step5", key,
-                                f"The approved place record {key} changed after the storyboard text of {shot_id} was "
-                                "written; redo the storyboard for this shot so its words follow the new version.",
-                                was=version, now=(now.get("places") or {}).get(key)))
+    # Slice 2 (review H4): 05's words are not written from the place records, so a place record approved again is no
+    # reason to redo the storyboard: the keyframe plans in the layout as it is then (and a keyframe drawn from an
+    # earlier layout is stale through its ``base``).
     for asset_id, ref in sorted((before.get("pictures") or {}).items()):
         if asset_id in (now.get("pictures") or {}) and now["pictures"][asset_id] != ref:
             out.append(_finding(PICTURE_CHANGED, "step3", asset_id,
@@ -961,7 +976,7 @@ def tasks(findings_by_shot: dict[str, list[dict[str, Any]]]) -> list[dict[str, A
             key = (f["step"], f["code"], f["subject"])
             task = merged.setdefault(key, {"step": f["step"], "stepName": STEPS[f["step"]], "code": f["code"],
                                            "level": f["level"], "subject": f["subject"], "message": f["message"],
-                                           "shots": []})
+                                           "shots": [], **({"name": f["name"]} if f.get("name") else {})})
             if shot_id not in task["shots"]:
                 task["shots"].append(shot_id)
     return sorted(merged.values(), key=lambda t: (t["level"] != HOLD, t["step"], t["code"], t["subject"]))

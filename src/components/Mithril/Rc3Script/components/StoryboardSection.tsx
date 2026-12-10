@@ -285,15 +285,19 @@ function FrameCard({
           ) : (
             <div className="flex aspect-video items-center justify-center rounded-2xl border border-dashed border-line-strong bg-black/40 px-4 text-center text-sm text-ink-muted">
               {status === "failed" && frame?.error ? (
-                <span className="text-status-failed">{frame.error}</span>
+                <span className="text-status-failed">
+                  {frame.factGate?.status === "hold" ? t("rc3_fact_frame_held") : frame.error}
+                </span>
               ) : (
                 t(FRAME_STATUS_KEYS[status])
               )}
             </div>
           )}
-          {frame?.imageUrl && status === "failed" && frame.error && (
+          {frame?.imageUrl && status === "failed" && frame.error && frame.factGate?.status !== "hold" && (
             <div className="text-sm text-status-failed">{frame.error}</div>
           )}
+          {/* Fact authority (review M6): what a held keyframe waits for, in plain words; the codes in the fold. */}
+          {status === "failed" && frame?.factGate?.status === "hold" && <FactGateTasks gate={frame.factGate} />}
           {status === "done" && <VisualQaLine check={frame?.visualQa} testId={`frame-qa-${shotId}`} />}
           {status === "done" && <RoomWarningsLine trace={frame?.envTrace} testId={`frame-room-${shotId}`} />}
           {status === "done" && frame?.redrawnFor && frame.redrawnFor.length > 0 && (
@@ -595,9 +599,11 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
 
   const handleJobUpdate = useCallback((update: Rc3FrameJobUpdate) => {
     if (update.status === "failed" || update.status === "cancelled") {
-      setFrameError(`${update.shotId ?? ""}: ${update.error ?? update.status}`);
+      // Fact authority (review M6): a fact hold is named in plain words (its tasks show on the shot's card).
+      const held = String(update.error ?? "").startsWith("FACT_GATE_HOLD");
+      setFrameError(`${update.shotId ? shotLabel(t, update.shotId) : ""}: ${held ? t("rc3_fact_frame_held") : (update.error ?? update.status)}`);
     }
-  }, []);
+  }, [t]);
 
   const { submitJob, pendingCompletedUpdates, clearPendingUpdates } = useRc3FrameOrchestrator({
     projectId,

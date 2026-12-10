@@ -40,6 +40,8 @@ def _pack(by=OWNER):
     pack = pp.new_pack(FRAME)
     for kind, value in (("room", ROOM), ("openings", DOOR), ("objects", BED), ("zones", ZONE), ("zones", HALL_ZONE),
                         ("bindings", BIND), ("views", MASTER), ("items", ITEM)):
+        if kind == "views" and by != OWNER:  # review M1: only a person says a picture is empty of people
+            value = {**value, "peopleCheck": None}
         pack = pp.set_entry(pack, kind, value, by=by, at=AT)
     return pack
 
@@ -158,7 +160,8 @@ def test_a_connected_space_needs_a_doorway_and_a_picture_but_no_background_of_it
 
 
 def test_read_keeps_designs_without_their_marks():
-    pack = pp.set_entry(_pack(), "views", {**MASTER, "viewId": "desk"}, by=SCRIPT, at=AT)  # a suggestion
+    pack = pp.set_entry(_pack(), "views", {**MASTER, "viewId": "desk", "peopleCheck": None}, by=SCRIPT,
+                        at=AT)  # a suggestion
     read = pp.read(pack)
     assert [v["viewId"] for v in read["views"]] == ["master"] and "origin" not in read["views"][0]
     assert read["room"] == ROOM and read["frameId"] == FRAME
@@ -206,14 +209,16 @@ def test_from_world_suggests_one_room_s_layout_doorways_zones_pictures_and_boxes
               "pictures": [{"pictureId": "master", "room": "studio", "imageRef": "https://cdn/flat.png",
                             "pose": {**MASTER["pose"], "pitch": -2}, "size": [1280, 720],
                             "crops": {"bed": [0, 400, 300, 720], "door_front": [900, 0, 1000, 720]}}]}
-    pack = pp.from_world(record, "studio", {"studio": "room_flat", "hall": "room_hall"}, FRAME, by=SCRIPT, at=AT,
-                         object_ids={"bed": "obj_bed", "door_front": "obj_front_door"})
+    with pytest.raises(pp.PackError, match="UNMAPPED.*kit"):  # review L5: a connected space is named, never guessed
+        pp.from_world(record, "studio", {"studio": "room_flat", "hall": "room_hall"}, FRAME, by=SCRIPT, at=AT)
+    pack = pp.from_world(record, "studio", {"studio": "room_flat", "hall": "room_hall", "kit": "room_kit"}, FRAME,
+                         by=SCRIPT, at=AT, object_ids={"bed": "obj_bed", "door_front": "obj_front_door"})
     assert pp.errors(pack, OBJECTS) == []
     assert {e["origin"] for k in pp.KINDS[1:] for e in pack[k]} == {pp.SUGGESTED}
     assert pack["openings"][0]["leadsTo"] == "room_hall" and pack["openings"][0]["swingInto"] == "room_hall"
     assert pack["openings"][0]["objectId"] == "obj_front_door"
     assert [(o["kind"], o["label"], o["leadsTo"]) for o in pack["openings"]] == [
-        ("door", "door", "room_hall"), ("arch", "kitchen archway", "outside")]  # no record key for the kitchen: outside
+        ("door", "door", "room_hall"), ("arch", "kitchen archway", "room_kit")]
     assert pack["zones"][0]["label"] == "the bed"
     assert [o["objectId"] for o in pack["objects"]] == ["obj_bed"]  # the hall's rack is the hall's
     assert [z["zoneId"] for z in pack["zones"]] == ["zone_bed"]
@@ -256,7 +261,8 @@ def test_a_room_record_v2_is_approved_with_its_pack_and_read_with_it():
 def test_a_pack_suggestion_blocks_the_record_s_approval_until_accepted():
     ops = _record_ops()
     made = rooms.create(KEY, ops, by=OWNER, at=AT, reason="the flat", room_type="studio", setting="interior")["history"]
-    changed = rooms.change(made, [{"op": "pack_set", "kind": "views", "value": {**MASTER, "viewId": "desk"}}],
+    changed = rooms.change(made, [{"op": "pack_set", "kind": "views",
+                                   "value": {**MASTER, "viewId": "desk", "peopleCheck": None}}],
                            decisions=len(made["decisions"]), by=SCRIPT, at=LATER, reason="a view drawn")["history"]
     content = changed["versions"][-1]["content"]
     assert {"code": "PACK_NOT_DECIDED", "kind": "views", "id": "desk"} in rooms.approval_errors(content)

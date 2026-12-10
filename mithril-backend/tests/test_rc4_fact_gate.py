@@ -50,7 +50,8 @@ PLACES: dict = {"rooms": {}}
 def scene_views(master_ref: str) -> list:
     """The flat's approved pictures: the master, and one from the middle of the room every 45 degrees (invented)."""
     views = [{"viewId": "master", "imageRef": master_ref, "baseImageRef": None, "role": "master", "faces": None,
-              "pose": {"x": 2.5, "y": 0.2, "z": 1.4, "yaw": 0.0, "hfov": 75.0}, "size": [1280, 720], "crops": {},
+              "pose": {"x": 2.5, "y": 0.2, "z": 1.4, "yaw": 0.0, "hfov": 75.0}, "size": [1280, 720],
+              "crops": {"obj_bed": [0, 300, 400, 720], "obj_shelf": [900, 300, 1280, 720]},
               "lookOnly": False, "peopleCheck": "pass"}]
     for yaw in range(0, 360, 45):
         views.append({**views[0], "viewId": f"view_{yaw}", "imageRef": f"https://cdn/flat-view-{yaw}.png",
@@ -199,12 +200,20 @@ def test_a_place_without_an_approved_main_picture_is_held():
     assert _codes(result) == [(g.PLACE_NO_REFERENCE, "BG:L1")] and result["status"] == g.HELD
 
 
-def test_a_place_s_approval_is_its_step3_record_version():
-    result = _check(rooms=room_read("https://cdn/flat.png", version=4))
+def test_a_place_s_approval_is_its_step3_record_version_and_its_layout_is_pinned():
+    rooms = room_read("https://cdn/flat.png", version=4)
+    result = _check(rooms=rooms)
     assert result["approvals"]["BG:L1"] == {"facts": g.STEP3, "record": "room_flat", "version": 4, "picture": g.STEP3}
-    assert result["versions"]["places"] == {"room_flat": 4}
-    assert _check(rooms=room_read("https://cdn/flat.png", version=5))["versions"]["fingerprint"] != result[
-        "versions"]["fingerprint"]
+    assert result["versions"]["places"] == {"room_flat": g.layout_digest(rooms["room_flat"])}
+    # Review H4: approved again with a new picture only: the layout is the same, nothing drawn goes stale
+    more = copy.deepcopy(rooms)
+    more["room_flat"]["version"] = 5
+    more["room_flat"]["pack"]["views"].append({**more["room_flat"]["pack"]["views"][0], "viewId": "v_east"})
+    assert _check(rooms=more)["versions"]["fingerprint"] == result["versions"]["fingerprint"]
+    moved = copy.deepcopy(rooms)
+    moved["room_flat"]["pack"]["room"]["height"] = 2.7  # the layout changed: what was drawn from it is stale
+    assert _check(rooms=moved)["versions"]["fingerprint"] != result["versions"]["fingerprint"]
+    assert g.layout_digest({}) is None
 
 
 def test_every_place_of_the_frame_and_the_direction_shot_is_checked():
@@ -212,7 +221,7 @@ def test_every_place_of_the_frame_and_the_direction_shot_is_checked():
     assert (g.PLACE_NOT_APPROVED, "BG:L2") in _codes(result)
     assert not [c for c in _codes(result) if c[1] == "BG:L1"]  # BG:L1 (the Direction's) is checked too, and approved
     result = _check(frame={"shot_id": "S1", "asset_ids": ["CHAR:C_MINA"]})  # review M5b: no BG in 05's frame
-    assert result["status"] == g.PASS and result["versions"]["places"] == {"room_flat": 1}
+    assert result["status"] == g.PASS and list(result["versions"]["places"]) == ["room_flat"]
 
 
 def test_a_shot_bound_to_no_place_is_held():
@@ -487,7 +496,7 @@ def test_no_staged_facts_no_door_check(monkeypatch):
 def test_versions_are_deterministic_and_follow_every_approved_input():
     one, two = _check()["versions"], _check()["versions"]
     assert one == two and one["records"] == {"chr_m": {"version": 2, "digest": "dm"}}
-    assert one["pictures"] == {"CHAR:C_MINA": "https://cdn/mina.png"} and one["places"] == {"room_flat": 1}
+    assert one["pictures"] == {"CHAR:C_MINA": "https://cdn/mina.png"} and list(one["places"]) == ["room_flat"]
     package = _package()
     package["pins"]["records"]["chr_m"] = {"version": 3, "digest": "dm3"}
     assert _check(package=package)["versions"]["fingerprint"] != one["fingerprint"]
@@ -509,8 +518,10 @@ def test_a_record_changed_since_05_is_stale_and_a_redrawn_picture_is_a_note():
     doc["assetSources"]["CHAR:C_MINA"]["imageRef"] = "https://cdn/mina-2.png"  # the owner approved the new picture
     result = _check(direction=doc, sources=sources, earlier=earlier)
     assert _codes(result) == [(g.PICTURE_CHANGED, "CHAR:C_MINA")] and result["status"] == g.PASS
-    newer = _check(rooms=room_read("https://cdn/flat.png", version=2), earlier=earlier)
-    assert [(f["code"], f["subject"], f["was"], f["now"]) for f in newer["findings"]] == [(g.STALE, "room_flat", 1, 2)]
+    # Review H4: 05's words are not written from the place record: a place approved again never asks for a new 05
+    moved = room_read("https://cdn/flat.png", version=2)
+    moved["room_flat"]["pack"]["room"]["height"] = 2.7
+    assert _check(rooms=moved, earlier=earlier)["findings"] == []
 
 
 def test_no_05_record_no_stale_check():

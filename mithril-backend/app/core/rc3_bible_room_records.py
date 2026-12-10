@@ -465,7 +465,8 @@ def approval_errors(content: Any) -> list[dict[str, Any]]:
         return [{"code": "SHAPE", "errors": found}]
     out: list[dict[str, Any]] = []
     if content["schema"] == SCHEMA_V2:  # Slice 2: the place pack is approved with the room, every entry decided
-        out += place_pack.approval_errors(content["pack"], {o["objectId"] for o in content["objects"]})
+        found = place_pack.approval_errors(content["pack"], {o["objectId"] for o in content["objects"]})
+        out += found or place_pack.layout_errors(content["pack"], content["roomKey"])  # review M3
     for obj in content["objects"]:
         if facts.value(obj["name"]) is None:  # a suggestion, or story statements that disagree
             out.append({"code": "OBJECT_NOT_DECIDED", "objectId": obj["objectId"]})

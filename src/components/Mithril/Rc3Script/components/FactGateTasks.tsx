@@ -92,6 +92,7 @@ function TaskRow({ task, onOpenShot }: { task: Rc3FactGateTask; onOpenShot?: (sh
           {t(hold ? "rc3_fact_level_hold" : "rc3_fact_level_note")}
         </span>
         <span className="font-semibold text-ink">{t(FACT_WORDS[task.code] ?? "rc3_fact_other")}</span>
+        {task.name && <span className="text-ink">· {task.name}</span>}
       </div>
       <p className="mt-1 text-sm text-ink">
         {t("rc3_fact_fix_at")} <strong>{t(STEP_WORDS[task.step] ?? "rc3_fact_step_other")}</strong>

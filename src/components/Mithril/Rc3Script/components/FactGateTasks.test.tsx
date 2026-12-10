@@ -22,7 +22,7 @@ const GATE: Rc3FactGate = {
     { step: 'step3', stepName: 'Step 3 (Characters & Places)', code: 'FACT_PLACE_NOT_APPROVED', level: 'hold',
       subject: 'BG:L_HALL', message: 'The place BG:L_HALL has no approved Step 3 record.', shots: ['S02_SH01', 'S03_SH02'] },
     { step: 'step3', stepName: 'Step 3 (Characters & Places)', code: 'FACT_VIEW_MISSING', level: 'hold',
-      subject: 'room_hall', message: 'No approved view looking 90 degrees.', shots: ['S03_SH02'] },
+      subject: 'room_hall', name: 'the hallway', message: 'No approved view looking 90 degrees.', shots: ['S03_SH02'] },
     { step: 'step5', stepName: 'Step 5 (Storyboard)', code: 'FACT_OUTFIT_LATER', level: 'note',
       subject: 'C_MINA', message: 'checked later', shots: ['S02_SH01'] },
   ],
@@ -43,6 +43,7 @@ describe('FactGateTasks', () => {
     expect(within(rows[0]).getByText(shotLabel(t, 'S02_SH01'))).toBeTruthy();
     expect(within(rows[0]).getByText(shotLabel(t, 'S03_SH02'))).toBeTruthy();
     expect(within(rows[1]).getByText(t('rc3_fact_view_missing'))).toBeTruthy();
+    expect(rows[1].textContent).toContain('the hallway');  // review M6: which place, by its name
     expect(screen.getByText(t('rc3_fact_tasks_hint'))).toBeTruthy();
   });
 

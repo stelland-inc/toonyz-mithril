@@ -10,6 +10,7 @@ import { interpolate } from '@/lib/i18n';
 import type { RoomPage } from '@/lib/rc4/roomRecords';
 import { useRoomRecords, type RoomRecordsState } from '../../hooks/useRoomRecords';
 import { CountQuestion } from './CountQuestion';
+import { PackImportPanel } from './PackImportPanel';
 import { PlacePackPanel } from './PlacePackPanel';
 import { RoomDecisionBar } from './RoomDecisionBar';
 import { RoomPlan } from './RoomPlan';
@@ -59,7 +60,7 @@ export function RoomRecordPage({ projectId }: { projectId: string }) {
         <span className="font-bold text-ink">{t('rc4_room_title')}</span>
         {rooms.page && <RoomStatus page={rooms.page} />}
       </button>
-      {open && <RoomRecordBody rooms={rooms} />}
+      {open && <RoomRecordBody rooms={rooms} projectId={projectId} />}
     </div>
   );
 }
@@ -81,7 +82,7 @@ function RoomStatus({ page }: { page: RoomPage }) {
   );
 }
 
-function RoomRecordBody({ rooms }: { rooms: RoomRecordsState }) {
+function RoomRecordBody({ rooms, projectId }: { rooms: RoomRecordsState; projectId: string }) {
   const { t, language } = useLanguage();
   const list = rooms.list!;
   const notice = rooms.notice && (
@@ -163,12 +164,12 @@ function RoomRecordBody({ rooms }: { rooms: RoomRecordsState }) {
         </div>
       )}
       {rooms.load === 'gone' && <p className="text-ink-muted">{t('rc4_room_gone')}</p>}
-      {rooms.load === 'ready' && rooms.page && <RoomRecordContent rooms={rooms} page={rooms.page} />}
+      {rooms.load === 'ready' && rooms.page && <RoomRecordContent rooms={rooms} page={rooms.page} projectId={projectId} />}
     </div>
   );
 }
 
-function RoomRecordContent({ rooms, page }: { rooms: RoomRecordsState; page: RoomPage }) {
+function RoomRecordContent({ rooms, page, projectId }: { rooms: RoomRecordsState; page: RoomPage; projectId: string }) {
   const { t, language } = useLanguage();
   if (page.state !== 'ready') {
     return <p className="text-ink-muted">{t(page.state === 'broken' ? 'rc4_room_state_broken' : 'rc4_room_state_closed')}</p>;
@@ -202,10 +203,22 @@ function RoomRecordContent({ rooms, page }: { rooms: RoomRecordsState; page: Roo
       )}
       {page.pack && (
         <PlacePackPanel
+          page={page}
           pack={page.pack}
+          records={rooms.list?.records ?? []}
           pending={page.pending != null}
           busy={busy}
           onDecide={(action, kind, entryId) => void rooms.decidePack(action, kind, entryId)}
+          onSet={(kind, value) => void rooms.setPack(kind, value)}
+        />
+      )}
+      {page.available?.approve && (
+        <PackImportPanel
+          projectId={projectId}
+          roomKey={page.roomKey}
+          records={rooms.list?.records ?? []}
+          busy={busy}
+          onImport={(placeKey, worldRoomId, linked, create) => void rooms.importPack(placeKey, worldRoomId, linked, create)}
         />
       )}
       {page.constraints.length > 0 && (

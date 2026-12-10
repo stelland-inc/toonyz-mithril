@@ -8,6 +8,8 @@ $0.
 
 from __future__ import annotations
 
+import copy
+
 from tests.test_rc4_room_records_routes import OWNER, REF, STRANGER, Api, code
 
 AT = "2026-12-10T10:00:00+07:00"
@@ -15,7 +17,7 @@ SCRIPT = "script:world_import"
 ROOM = {"polygon": [[0, 0], [4, 0], [4, 3], [0, 3]], "height": 2.5}
 VIEW = {"viewId": "master", "imageRef": "https://cdn/room.png", "baseImageRef": None, "role": "master", "faces": None,
         "pose": {"x": 2, "y": 0.3, "z": 1.3, "yaw": 0, "hfov": 70}, "size": [1280, 720], "crops": {},
-        "lookOnly": False, "peopleCheck": "pass"}
+        "lookOnly": False, "peopleCheck": None}
 
 
 def _with_suggested_pack(monkeypatch, *, gate=True):
@@ -105,3 +107,121 @@ def test_a_bad_pack_decision_is_refused(monkeypatch):
     assert resp.status_code == 422 and code(resp) == "NO_ENTRY"
     resp = api.post("/pack", roomKey=key, decisions=page["decisions"], action="approve")
     assert resp.status_code == 422
+
+
+# --- review H5: building a pack in the product ---------------------------------------------------------------------------
+
+WORLD = {"schema": "rc4.world.v1", "placeKey": "BG:L_ROOM", "status": "approved",
+         "rooms": [{"roomId": "studio", "label": "studio", "height": 2.4,
+                    "polygon": [[0, 0], [4, 0], [4, 3], [0, 3]]},
+                   {"roomId": "corridor", "label": "corridor", "height": 2.4,
+                    "polygon": [[4, 0], [8, 0], [8, 1.5], [4, 1.5]]}],
+         "openings": [{"openingId": "door_front", "kind": "door", "label": "front door", "rooms": ["studio", "corridor"],
+                       "span": [[4, 0.3], [4, 1.2]], "height": 2.0, "hinge": [4, 1.2], "swingInto": "corridor",
+                       "stagingIds": ["door_front"]}],
+         "objects": [{"objectId": "bed", "label": "bed", "room": "studio", "box": [0, 1.5, 1.2, 3], "z": [0, 0.5]},
+                     {"objectId": "air_conditioner", "label": "ac", "room": "studio", "box": [1, 2.9, 2, 3],
+                      "z": [2, 2.3]}],
+         "zones": [{"zoneId": "zone_bed", "label": "the bed", "room": "studio", "at": [1.5, 2.2]}],
+         "pictures": [{"pictureId": "master", "room": "studio", "imageKey": "backgrounds/b1/m.webp",
+                       "pose": {"x": 2, "y": 0.3, "z": 1.3, "yaw": 0, "hfov": 70}, "size": [1280, 720],
+                       "crops": {"bed": [0, 300, 400, 720]}},
+                      {"pictureId": "hall_in", "room": "corridor", "imageRef": "https://cdn/hall.png",
+                       "pose": {"x": 7, "y": 0.8, "z": 1.4, "yaw": 270, "hfov": 90}, "size": [1280, 720]}]}
+
+
+class _Worlds:
+    async def get_world_record(self, project_id, key):
+        return copy.deepcopy(WORLD) if key == WORLD["placeKey"] else None
+
+    async def list_world_records(self, project_id):
+        return [copy.deepcopy(WORLD)]
+
+
+def _builder(monkeypatch, gate=True):
+    from app.api.routes import rc4_room_records as route
+
+    api = Api(monkeypatch)
+    monkeypatch.setattr(api.settings, "rc4_fact_gate_enabled", gate)
+    monkeypatch.setattr(api.settings, "cloudfront_domain", "cdn.example")
+    monkeypatch.setattr(route, "world_reader", lambda: _Worlds())
+    return api, api.imported()
+
+
+def test_the_measured_layouts_are_listed_by_their_rooms(monkeypatch):
+    api, _key = _builder(monkeypatch)
+    out = api.get("/pack-sources")
+    assert out.status_code == 200 and out.json()["sources"] == [{"placeKey": "BG:L_ROOM", "rooms": [
+        {"worldRoomId": "studio", "label": "studio"}, {"worldRoomId": "corridor", "label": "corridor"}]}]
+
+
+def test_an_import_suggests_the_room_s_layout_and_names_every_connected_space(monkeypatch):
+    api, key = _builder(monkeypatch)
+    page = api.page(key)
+    unmapped = api.post("/pack-import", roomKey=key, decisions=page["decisions"], placeKey="BG:L_ROOM",
+                        worldRoomId="studio")
+    assert (unmapped.status_code, code(unmapped)) == (422, "UNMAPPED")
+    hall = api.post("/new-space", name="the corridor")
+    assert hall.status_code == 200, hall.json()
+    hall_key = hall.json()["roomKey"]
+    assert api.page(hall_key)["name"]["value"] == {"en": "the corridor"}
+    page = api.page(key)
+    done = api.post("/pack-import", roomKey=key, decisions=page["decisions"], placeKey="BG:L_ROOM",
+                    worldRoomId="studio", linked={"corridor": hall_key})
+    assert done.status_code == 200, done.json()
+    pack = api.page(key)["pack"]
+    assert pack["suggested"] > 0 and {e["origin"] for e in pack["views"]} == {"suggested"}
+    assert pack["views"][0]["imageRef"] == "https://cdn.example/mithril/p1/backgrounds/b1/m.webp"
+    assert pack["openings"][0]["leadsTo"] == hall_key and pack["openings"][0]["label"] == "front door"
+    assert {o["objectId"] for o in pack["objects"]} == {"obj_bed"}  # the two air conditioners: no single match
+    # review M1: accepting all leaves the pictures, each is accepted alone
+    page = api.page(key)
+    assert api.post("/pack", roomKey=key, decisions=page["decisions"], action="accept_all").status_code == 200
+    pack = api.page(key)["pack"]
+    assert pack["suggested"] == 1 and pack["views"][0]["origin"] == "suggested"
+    page = api.page(key)
+    assert api.post("/pack", roomKey=key, decisions=page["decisions"], action="accept", kind="views",
+                    entryId="master").status_code == 200
+    assert api.page(key)["pack"]["suggested"] == 0
+    page = api.page(key)
+    again = api.post("/pack-import", roomKey=key, decisions=page["decisions"], placeKey="BG:L_ROOM",
+                     worldRoomId="studio", linked={"corridor": hall_key})
+    assert (again.status_code, code(again)) == (409, "NOTHING_TO_IMPORT")  # decided entries are never overwritten
+
+
+def test_the_owner_sets_an_entry_as_their_design(monkeypatch):
+    api, key = _with_suggested_pack(monkeypatch)
+    page = api.page(key)
+    out = api.post("/pack-set", roomKey=key, decisions=page["decisions"], kind="zones",
+                   value={"zoneId": "zone_b", "label": "by the window", "point": [3, 2], "lying": None, "leadsTo": None})
+    assert out.status_code == 200, out.json()
+    zones = {z["zoneId"]: z for z in api.page(key)["pack"]["zones"]}
+    assert zones["zone_b"]["origin"] == "design" and zones["zone_b"]["label"] == "by the window"
+    page = api.page(key)
+    bad = api.post("/pack-set", roomKey=key, decisions=page["decisions"], kind="zones", value={"zoneId": "z"})
+    assert bad.status_code == 422
+
+
+def test_building_a_pack_is_the_owner_s_and_waits_for_both_switches(monkeypatch):
+    api, key = _builder(monkeypatch, gate=False)
+    page = api.page(key)
+    for path, body in (("/pack-import", {"roomKey": key, "decisions": page["decisions"], "placeKey": "BG:L_ROOM",
+                                         "worldRoomId": "studio"}),
+                       ("/new-space", {"name": "x"}),
+                       ("/pack-set", {"roomKey": key, "decisions": page["decisions"], "kind": "room",
+                                      "value": {"polygon": [[0, 0], [1, 0], [1, 1]], "height": 2.4}})):
+        out = api.post(path, **body)
+        assert (out.status_code, code(out)) == (409, "not_available_yet"), path
+    api2, key2 = _builder(monkeypatch)
+    page = api2.page(key2)
+    out = api2.as_user(STRANGER).post("/pack-import", roomKey=key2, decisions=page["decisions"], placeKey="BG:L_ROOM",
+                                      worldRoomId="studio", linked={"corridor": "room_x"})
+    assert out.status_code in (403, 404)
+    assert api2.as_user(STRANGER).post("/new-space", name="x").status_code in (403, 404)
+
+
+def test_a_bad_entry_kind_is_refused_before_the_store(monkeypatch):
+    api, key = _with_suggested_pack(monkeypatch)
+    page = api.page(key)
+    out = api.post("/pack", roomKey=key, decisions=page["decisions"], action="accept", kind="schema", entryId="x")
+    assert out.status_code == 422  # review L1: never a 500

@@ -37,6 +37,7 @@ from app.core import rc3_bible_room_import as room_import
 from app.core import rc3_bible_room_records as rooms
 from app.core import rc3_request_record as request_record
 from app.core import rc3_step3_approvers as guard
+from app.core import rc4_place_pack as place_pack
 from app.core import rc4_room_page as room_page
 from app.services import rc3_bible_room_store as store_module
 
@@ -192,8 +193,28 @@ class AnswerCount(_Request):
 
 class PackDecision(_Request):
     action: Literal["accept", "remove", "accept_all"]
-    kind: str = Field(default="", max_length=20)
+    kind: Literal["", "room", "openings", "objects", "zones", "bindings", "views", "items"] = ""  # review L1
     entryId: str = Field(default="", max_length=130)  # noqa: N815
+
+
+class PackImport(_Request):
+    """Review H5: bring the measured layout of one room of a place's world record in as suggestions."""
+    placeKey: str = Field(pattern=r"^BG:[A-Za-z0-9_:.-]{1,120}$")  # noqa: N815
+    worldRoomId: str = Field(min_length=1, max_length=64)  # noqa: N815
+    linked: dict[str, str] = Field(default_factory=dict, max_length=20)  # world room ID -> room record key
+
+
+class PackSet(_Request):
+    """Review H5: the owner writes one place pack entry as their own design (a correction, or one made by hand)."""
+    kind: Literal["room", "openings", "objects", "zones", "bindings", "views", "items"]
+    value: dict[str, Any]
+
+
+class NewSpace(BaseModel):
+    """Review H5: a record for a connected space no story background describes (a corridor beyond the door)."""
+    projectId: str = Field(min_length=1, max_length=128)  # noqa: N815
+    name: str = Field(min_length=1, max_length=80)
+    requestId: str = Field(min_length=8, max_length=128)  # noqa: N815
 
 
 class Decide(_Request):
@@ -289,17 +310,145 @@ async def pack_decision(body: PackDecision, user: AuthenticatedUser) -> dict:
     if pack is None:
         raise _refused("NO_PACK", "This room has no place pack", status.HTTP_409_CONFLICT)
     if body.action == "accept_all":
-        ops = [{"op": "pack_accept", "kind": "room", "id": None}] if (pack.get("room") or {}).get(
-            "origin") == "suggested" else []
-        ops += [{"op": "pack_accept", "kind": kind, "id": e.get(key)}
-                for kind, key in (("openings", "openingId"), ("objects", "objectId"), ("zones", "zoneId"),
-                                  ("bindings", "assetId"), ("views", "viewId"), ("items", "objectId"))
-                for e in pack.get(kind) or [] if e.get("origin") == "suggested"]
+        ops = place_pack.bulk_accept_ops(pack)  # review M1: never the pictures, each is looked at and accepted alone
         if not ops:
             raise _refused("NOTHING_TO_ACCEPT", "Nothing in the place pack is a suggestion", status.HTTP_409_CONFLICT)
     else:
         ops = [{"op": f"pack_{body.action}", "kind": body.kind, "id": body.entryId or None}]
     return await _change(root, body, ops, f"the owner decided the place pack ({body.action} {body.kind})", by)
+
+
+async def _history_as_read(root: str, body: _Request) -> dict[str, Any]:
+    """The record as the page read it (any version, pending or not), refused as ``STALE`` when it moved since."""
+    try:
+        history = await get_store().history(root, body.roomKey)
+    except store_module.RoomStoreRefused as err:
+        raise _answer(err) from err
+    if history is None:
+        raise _refused("NO_RECORD", "No such room record", status.HTTP_404_NOT_FOUND)
+    if rooms.history_errors(history) or history["head"]["decisions"] != body.decisions:
+        raise _refused("STALE", "The room changed since the page read it: read again", status.HTTP_409_CONFLICT)
+    return history
+
+
+def world_reader() -> Any:
+    """The world records' reader (the camera solver's measured layouts, ``rc3WorldModels``). Tests put their own here."""
+    from app.services.firestore import get_rc3_run_service
+
+    return get_rc3_run_service()
+
+
+def picture_urls(project_id: str, record: dict[str, Any]) -> dict[str, str]:
+    """A world record picture's stored key -> its served address (the project's pictures under ``mithril/<project>/``
+    on the CDN); none without a CDN."""
+    base = get_settings().cloudfront_url
+    if not base:
+        return {}
+    out = {}
+    for p in record.get("pictures") or []:
+        key = str(p.get("imageKey") or "")
+        if key:
+            out[key] = f"{base}/{key if key.startswith('mithril/') else f'mithril/{project_id}/{key}'}"
+    return out
+
+
+@router.get("/pack-sources")
+async def pack_sources(project_id: str, user: AuthenticatedUser) -> dict:
+    """Review H5: the measured layouts a place pack can be brought in from: each place's rooms by their names."""
+    await _allowed(project_id, user, write=False)
+    records = await world_reader().list_world_records(project_id)
+    return {"sources": [{"placeKey": r.get("placeKey"),
+                         "rooms": [{"worldRoomId": x.get("roomId"), "label": x.get("label") or ""}
+                                   for x in r.get("rooms") or [] if x.get("roomId")]}
+                        for r in records if isinstance(r, dict) and r.get("placeKey")]}
+
+
+@router.post("/pack-import")
+async def pack_import(body: PackImport, user: AuthenticatedUser) -> dict:
+    """Review H5: the measured layout of one room brought into this record's pending version as suggestions (by the
+    importer, never the owner: each is accepted before the room can be approved). Every room a doorway of it joins is
+    named by the owner (``linked``). An entry the owner has already decided is kept as it is."""
+    root = await _allowed(body.projectId, user, write=True)
+    if not approval_on():
+        raise _refused("not_available_yet", "The place pack is not available here", status.HTTP_409_CONFLICT)
+    history = await _history_as_read(root, body)
+    content = room_page.shown_content(history)
+    record = await world_reader().get_world_record(body.projectId, body.placeKey)
+    if not isinstance(record, dict) or not any(r.get("roomId") == body.worldRoomId for r in record.get("rooms") or []):
+        raise _refused("NO_WORLD", "No measured layout of that room", status.HTTP_404_NOT_FOUND)
+    kinds: dict[str, list[str]] = {}
+    for o in content["objects"]:
+        kinds.setdefault(o.get("kindKey"), []).append(o["objectId"])
+    object_ids = {w["objectId"]: (w["objectId"] if any(o["objectId"] == w["objectId"] for o in content["objects"])
+                                  else kinds[w["objectId"]][0])
+                  for w in record.get("objects") or [] if w.get("room") == body.worldRoomId and (
+                      any(o["objectId"] == w["objectId"] for o in content["objects"])
+                      or len(kinds.get(w["objectId"]) or []) == 1)}
+    frame = "frm_" + re.sub(r"[^a-z0-9_]", "_", body.placeKey.split(":", 1)[1].lower())[:56]
+    current = content.get("pack") if content.get("schema") == rooms.SCHEMA_V2 else None
+    try:
+        suggested = place_pack.from_world(record, body.worldRoomId, {**body.linked, body.worldRoomId: body.roomKey},
+                                          (current or {}).get("frameId") or frame, by=room_import.IMPORTER,
+                                          at=_now(), object_ids=object_ids,
+                                          urls=picture_urls(body.projectId, record))
+    except place_pack.PackError as err:
+        raise _refused(err.code, str(err), 422) from err
+    ops: list[dict[str, Any]] = [] if current else [{"op": "pack_start", "frameId": suggested["frameId"]}]
+    decided = {(k, e.get(place_pack._KEY_OF.get(k, ""))) for k in place_pack.KINDS[1:]
+               for e in (current or {}).get(k) or [] if e.get("origin") == place_pack.DESIGN}
+    if suggested["room"] and not ((current or {}).get("room") or {}).get("origin") == place_pack.DESIGN:
+        ops.append({"op": "pack_set", "kind": "room", "value": _value(suggested["room"])})
+    ops += [{"op": "pack_set", "kind": k, "value": _value(e)} for k in place_pack.KINDS[1:]
+            for e in suggested[k] if (k, e.get(place_pack._KEY_OF[k])) not in decided]
+    if not ops:
+        raise _refused("NOTHING_TO_IMPORT", "Every entry of this layout is decided already", status.HTTP_409_CONFLICT)
+    try:
+        return await get_store().submit(root, body.roomKey, "change", by=room_import.IMPORTER, at=_now(),
+                                        request_id=body.requestId, requested_by=writer(user),
+                                        args={"ops": ops, "decisions": body.decisions,
+                                              "reason": f"measured layout of {body.worldRoomId} brought in"},
+                                        client=client_of())
+    except store_module.RoomStoreRefused as err:
+        raise _answer(err) from err
+
+
+def _value(entry: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in entry.items() if k not in ("origin", "by", "at")}
+
+
+@router.post("/pack-set")
+async def pack_set(body: PackSet, user: AuthenticatedUser) -> dict:
+    """Review H5: the owner writes one pack entry as their own design (checked by the pack's shape; a new version is
+    pending until the room is approved again)."""
+    root = await _allowed(body.projectId, user, write=True)
+    if not approval_on():
+        raise _refused("not_available_yet", "The place pack is not available here", status.HTTP_409_CONFLICT)
+    history = await _history_as_read(root, body)
+    if room_page.shown_content(history).get("schema") != rooms.SCHEMA_V2:
+        raise _refused("NO_PACK", "This room has no place pack", status.HTTP_409_CONFLICT)
+    return await _change(root, body, [{"op": "pack_set", "kind": body.kind, "value": body.value}],
+                         f"the owner set the place pack's {body.kind}", writer(user))
+
+
+@router.post("/new-space")
+async def new_space(body: NewSpace, user: AuthenticatedUser) -> dict:
+    """Review H5: a record for a connected space (named by the owner); its layout is brought in or set afterwards."""
+    root = await _allowed(body.projectId, user, write=True)
+    if not approval_on():
+        raise _refused("not_available_yet", "The place pack is not available here", status.HTTP_409_CONFLICT)
+    import hashlib
+
+    key = "room_space_" + hashlib.sha256(f"{body.projectId}:{body.requestId}".encode()).hexdigest()[:12]
+    try:
+        result = await get_store().submit(root, key, "create", by=writer(user), at=_now(), request_id=body.requestId,
+                                          args={"ops": [{"op": "set", "field": "name",
+                                                         "value": {"en": body.name.strip()}}],
+                                                "reason": "a connected space", "roomType": "unknown",
+                                                "setting": "interior"},
+                                          client=client_of())
+    except store_module.RoomStoreRefused as err:
+        raise _answer(err) from err
+    return {"roomKey": key, **result}
 
 
 @router.post("/approve")

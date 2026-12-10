@@ -3751,6 +3751,8 @@ export interface Rc3FactGateTask {
   subject: string;
   message: string;
   shots: string[];
+  /** Review M6: the plain name of what the task is about (a place, a doorway, a person, an item), when known. */
+  name?: string;
 }
 
 /** Fact authority: the storyboard's (or a frame's, a plan's, a clip's) fact check record. Read only. */
@@ -3882,6 +3884,8 @@ export interface Rc3EnvTrace {
 }
 
 export interface Rc3Frame {
+  /** Fact authority: the keyframe's fact check (its tasks when it is held before anything is paid). */
+  factGate?: Rc3FactGate | null;
   /** Audit P2.2: the drawing job's phase and ETA. */
   progress?: Rc3JobProgress | null;
   /** Batch 3: queued until the previous shot of its scene is drawn (sequential keyframes). */

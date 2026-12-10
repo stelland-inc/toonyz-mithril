@@ -203,8 +203,9 @@ async def process_rc3_frame(job_id: str) -> dict:
         trail.step(rc3_env_trace.ZONE_VIEW, sources)
         if fact_gate is not None:
             # The pictures that may be sent, after the free swaps above (store reads only) and before the first paid
-            # call (the place step's people check): the sheets as swapped, the plate the place step would pick, an
-            # ability's effect.
+            # call: the sheets as swapped and an ability's effect (always held until effects have their own approval).
+            # Plates and zone views are not used with the gate (the place step is off); a place's pictures are the
+            # approved views its camera needs, chosen below.
             extra: list[dict[str, Any]] = []
             if fact_gate["status"] != rc4_fact_gate.HELD:
                 extra += rc4_fact_gate_service.effect_candidates(*await ability_parts(
@@ -220,10 +221,17 @@ async def process_rc3_frame(job_id: str) -> dict:
                 # Slice 2 (D5): the camera solved in the approved layout (the place records of the shot's frame), the
                 # approved views that show what it sees, chosen now, before anything is paid (crops are cut in memory
                 # from an approved view); a shot the layout cannot place, or a view it lacks, holds.
-                world_record = rc4_fact_gate_service.place_world(fact_gate_rooms, list(frame.get("asset_ids") or []))
-                if world_record is not None:
+                # Review H3: the layout is built from the places the gate checked (05's frame and the Direction shot);
+                # no single layout to film in holds.
+                place_ids = rc4_fact_gate._place_ids(direction_doc, shot_id, frame)
+                world_record = rc4_fact_gate_service.place_world(fact_gate_rooms, place_ids)
+                if world_record is None:
+                    fact_gate = rc4_fact_gate.with_findings(fact_gate, rc4_fact_gate_service.world_missing(
+                        fact_gate_rooms, place_ids, shot_id))
+                else:
                     world_early = await rc3_world_model_service.prepare(
-                        runs, project_id, direction_doc, shot_id, list(frame.get("asset_ids") or []), [],
+                        runs, project_id, direction_doc, shot_id,
+                        list(dict.fromkeys([*(frame.get("asset_ids") or []), *place_ids])), [],
                         rc3_handoff_carry.facts_for_shot(direction_doc, shot_id,
                                                          first_frame=settings.rc3_keyframe_fixes_enabled),
                         aspect_ratio, download_image, guide=False, record=world_record)

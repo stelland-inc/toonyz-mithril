@@ -63,10 +63,12 @@ def test_a_shot_the_approved_layout_cannot_place_holds_at_its_step(trace, step, 
     assert service.world_findings(None, {}, None, "S1") == []
 
 
-def _plan(missing=(), refs=({"assetId": "WORLD:BG:L1:view_0", "imageRef": "https://cdn/v.png"},), items=()):
-    return {"ok": True, "refs": list(refs), "plan": {
+def _plan(missing=(), whole=True, items=()):
+    return {"ok": True, "refs": [], "plan": {
         "camera": {"room": "room_flat", "x": 1.0, "y": 2.0, "z": 1.4, "yaw": 90.0, "hfov": 60.0},
-        "references": {"missing": list(missing)}, "view": {"items": list(items)}}}
+        "references": {"missing": list(missing), "whole": {"pictureId": "view_90"} if whole else None,
+                       "crops": [], "look": None},
+        "view": {"items": list(items), "cameraRoom": "room_flat", "rooms": ["room_flat"]}}}
 
 
 def test_a_room_in_view_with_no_approved_picture_or_no_reference_at_all_holds():
@@ -75,7 +77,7 @@ def test_a_room_in_view_with_no_approved_picture_or_no_reference_at_all_holds():
     found = service.world_findings(_plan(missing=["room_hall"]), {}, None, "S1")
     assert [(f["code"], f["subject"], f["step"]) for f in found] == [(g.VIEW_MISSING, "room_hall", "step3")]
     assert found[0]["camera"]["yaw"] == 90.0 and "looking 90 degrees" in found[0]["message"]
-    none = service.world_findings(_plan(refs=()), {}, None, "S1")
+    none = service.world_findings(_plan(whole=False), {}, None, "S1")  # review H2: the camera's own room, unshown
     assert [(f["code"], f["subject"]) for f in none] == [(g.VIEW_MISSING, "room_flat")]
     assert service.world_findings(_plan(), {}, None, "S1") == []
 
@@ -146,8 +148,9 @@ async def test_a_camera_no_approved_view_shows_holds_before_anything_is_paid(mon
 
     def prepare(state):
         pack = PLACES["rooms"]["room_flat"]["pack"]
-        pack["views"] = [v for v in pack["views"] if v["role"] == "master"]  # only the master, looking north
-        pack["views"][0]["pose"] = {**pack["views"][0]["pose"], "yaw": 180.0}  # and it looks the other way
+        pack["views"] = [v for v in pack["views"] if v["role"] == "master"]  # only the master, with no crop
+        pack["views"][0]["crops"] = {}
+        pack["views"][0]["pose"] = {**pack["views"][0]["pose"], "yaw": 55.0}  # facing away from the camera (235)
 
     state, asked, result, _reads, paid = await _keyframe(monkeypatch, "S02_SH01", (SCENE_PACKAGE, None), prepare)
     assert result["status"] == "failed" and g.VIEW_MISSING in result["error"]
@@ -202,9 +205,10 @@ def _flat_with_arch(kind="arch"):
 
 
 def _camera(yaw, x=2.5, y=1.0):
-    return {"ok": True, "refs": [{"assetId": "WORLD:BG:L1:master", "imageRef": "https://cdn/v.png"}], "plan": {
+    return {"ok": True, "refs": [], "plan": {
         "camera": {"room": "room_flat", "x": x, "y": y, "z": 1.4, "yaw": yaw, "hfov": 60.0, "pitch": 0.0},
-        "doors": {}, "references": {"missing": []}, "view": {"items": []}}}
+        "doors": {}, "references": {"missing": [], "whole": {"pictureId": "master"}, "crops": [], "look": None},
+        "view": {"items": [], "cameraRoom": "room_flat", "rooms": ["room_flat"]}}}
 
 
 def test_a_doorway_whose_far_side_is_not_approved_is_kept_out_of_the_layout_and_listed():
@@ -247,3 +251,99 @@ def test_the_layout_names_rooms_by_their_record_names():
     rooms["room_flat"]["name"] = {"value": {"ko": "미나의 집", "en": "Mina's flat"}, "origin": "design"}
     record = service.place_world(rooms, ["BG:L1"])
     assert [r["label"] for r in record["rooms"]] == ["Mina's flat"]
+
+
+def test_the_solver_keeps_the_staged_state_of_a_door_to_an_unapproved_place():
+    """Review H1, on the real solver path: the staging opens a door whose far side has no approved record; the plan
+    knows it is open, so a camera facing it holds."""
+    from app.core import rc3_world_model as wm
+    from app.services import rc4_fact_gate as service
+
+    record = _flat_with_arch(kind="door")
+    record["zones"] = [{"zoneId": "z_mid", "label": "the middle", "room": "room_flat", "at": [2.5, 2.8], "match": []}]
+    shot = {"shotId": "S1", "camera": {"size": "MS"}, "inFrame": [{"entity_id": "C_A", "screen": "center"}],
+            "people": [{"entityId": "C_A", "name": "A", "zone": "z_mid", "posture": "standing"}],
+            "doors": {"arch_k": "open"}, "props": []}
+    plan = wm.shot_plan(record, shot)
+    assert plan["ok"] and plan["doors"]["arch_k"] == "open"
+    facing = {**plan, "camera": {**plan["camera"], "x": 2.5, "y": 1.0, "yaw": 0.0}}
+    found = service.world_findings({"ok": True, "plan": facing}, {}, None, "S1", record, "16:9")
+    assert (g.VIEW_MISSING, "room_kitchen") in [(f["code"], f["subject"]) for f in found]
+    shut = wm.shot_plan(record, {**shot, "doors": {"arch_k": "closed"}})
+    assert shut["doors"]["arch_k"] == "closed"
+
+
+def test_a_room_seen_through_a_doorway_needs_a_picture_looking_this_way():
+    """Review H2: a connected room in view with only a picture looking the other way holds."""
+    from app.services import rc4_fact_gate as service
+
+    record = {"rooms": [{"roomId": "room_flat", "label": "flat"}, {"roomId": "room_hall", "label": "hall"}],
+              "pictures": [{"pictureId": "hall_n", "room": "room_hall", "pose": {"yaw": 0.0}}], "missing": []}
+    plan = _camera(yaw=180.0)["plan"]
+    plan["view"]["rooms"] = ["room_flat", "room_hall"]
+    found = service.uncovered_rooms(record, plan)
+    assert found == [("room_hall", "beyond")]
+    record["pictures"].append({"pictureId": "hall_s", "room": "room_hall", "pose": {"yaw": 170.0}})
+    assert service.uncovered_rooms(record, plan) == []
+    crop_only = _camera(yaw=180.0)["plan"]
+    crop_only["references"].update(whole=None, crops=[{"pictureId": "hall_s", "id": "x"}])
+    assert service.uncovered_rooms(record, crop_only) == [("room_flat", "facing")]  # a crop of another room's picture
+
+
+def test_two_layouts_or_no_layout_hold():
+    from app.services import rc4_fact_gate as service
+
+    doc = _scene()
+    rooms = use_places(doc)
+    assert service.world_missing(rooms, ["BG:L1"], "S1") == []
+    other = copy.deepcopy(rooms["room_flat"])
+    other["pack"].update(frameId="frm_other", bindings=[{"assetId": "BG:L2"}])
+    found = service.world_missing({**rooms, "room_other": other}, ["BG:L1", "BG:L2"], "S1")
+    assert [(f["code"], f["subject"], f["step"]) for f in found] == [(g.WORLD_UNPLACED, "WORLD_FRAMES", "step3")]
+    found = service.world_missing(rooms, ["BG:L9"], "S1")
+    assert [(f["code"], f["subject"]) for f in found] == [(g.WORLD_UNPLACED, "WORLD_NO_RECORD")]
+
+
+def test_solver_findings_that_waste_a_draw_hold_at_step4_and_a_screen_side_is_a_note():
+    from app.services import rc4_fact_gate as service
+
+    plan = _plan()
+    plan["plan"]["findings"] = [{"code": "WORLD_OUT_OF_FRAME", "entityId": "C_A"},
+                                {"code": "WORLD_SCREEN_UNSOLVED", "entityId": "C_B"}]
+    found = service.world_findings(plan, {}, None, "S1")
+    assert [(f["code"], f["subject"], f["step"]) for f in found] == [(g.WORLD_UNPLACED, "WORLD_OUT_OF_FRAME", "step4")]
+
+
+def test_two_place_records_that_disagree_on_a_shared_doorway_hold():
+    from app.core import rc4_place_pack as pp
+    from app.services import rc4_fact_gate as service
+
+    def side(key, other, into, poly):
+        return {"frameId": "frm_f", "room": {"polygon": poly, "height": 2.5},
+                "openings": [{"openingId": "d1", "objectId": None, "kind": "door", "label": "door",
+                              "span": [[2, 0], [3, 0]], "height": 2.1, "hinge": [2, 0], "swingInto": into,
+                              "leadsTo": other, "stagingIds": []}],
+                "objects": [], "zones": [], "bindings": [], "views": [], "items": []}
+
+    a = side("room_a", "room_b", "here", [[0, 0], [5, 0], [5, 4], [0, 4]])
+    b = side("room_b", "room_a", "here", [[0, -3], [5, -3], [5, 0], [0, 0]])
+    record = pp.world({"room_a": a, "room_b": b})
+    assert record["conflicts"] == [{"openingId": "d1", "rooms": ["room_a", "room_b"]}]
+    found = service.world_findings(_plan(), {}, None, "S1", record)
+    assert (g.WORLD_UNPLACED, "d1") in [(f["code"], f["subject"]) for f in found]
+    b["openings"][0]["swingInto"] = "room_a"  # both say it opens into room_a
+    assert pp.world({"room_a": a, "room_b": b})["conflicts"] == []
+
+
+def test_an_item_link_is_read_in_this_place_only_and_by_record_key_too():
+    from app.services import rc4_fact_gate as service
+
+    rooms = {"room_flat": {"pack": {"items": [{"objectId": "obj_bed", "itemId": "itm_bed"}]}},
+             "room_far": {"pack": {"items": [{"objectId": "obj_bed", "itemId": "I_OTHER"}]}}}
+    record = {"rooms": [{"roomId": "room_flat"}], "pictures": [], "missing": []}
+    items = [{"id": "obj_bed", "kind": "object", "label": "bed"}]
+    package = {"lookup": {"I_BED": {"approved": True, "recordKey": "itm_bed"}, "I_OTHER": {"approved": False}}}
+    assert service.world_findings(_plan(items=items), rooms, package, "S1", record) == []
+    package["lookup"]["I_BED"]["approved"] = False
+    assert [f["subject"] for f in service.world_findings(_plan(items=items), rooms, package, "S1", record)] == [
+        "itm_bed"]
