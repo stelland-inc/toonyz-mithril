@@ -14,6 +14,10 @@ planner or scope modules and so reads the number here). Imports nothing.
   questions, no resolve, no answer, no plan), and every write to a record holding a document stamped 3; it still reads
   records. Fail closed, nothing lost: a rollback leaves those projects read-only until the code is rolled forward. Every
   backend on one Firestore must run rules 3 or later. (A pin's rules are recorded, never compared: neither scope reads them.)
+- 4: the world builder (W6, coordinator decision 2026-12-10) adds a person's optional approved height
+  (``rc3_step3_records.HEIGHT``, "<n> cm" in every language, ``_height_errors``), which code of rules 3 does not know. As
+  with 2 and 3: a record a rules-4 backend writes is refused for writing by a rules-3 backend; it still reads. Every
+  backend on one Firestore must run rules 4 or later before any rules-4 code writes there.
 """
 
-STORE_RULES = 3
+STORE_RULES = 4

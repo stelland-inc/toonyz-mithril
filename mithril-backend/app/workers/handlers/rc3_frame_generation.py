@@ -225,7 +225,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 # Review H3: the layout is built from the places the gate checked (05's frame and the Direction shot);
                 # no single layout to film in holds.
                 place_ids = rc4_fact_gate._place_ids(direction_doc, shot_id, frame)
-                world_record = rc4_fact_gate_service.place_world(fact_gate_rooms, place_ids)
+                world_record = rc4_fact_gate_service.place_world(
+                    fact_gate_rooms, place_ids, rc4_fact_gate_service.shot_heights(built, direction_doc, shot_id))
                 if world_record is None:
                     fact_gate = rc4_fact_gate.with_findings(fact_gate, rc4_fact_gate_service.world_missing(
                         fact_gate_rooms, place_ids, shot_id))

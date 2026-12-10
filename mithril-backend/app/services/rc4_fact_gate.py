@@ -280,7 +280,28 @@ def world_frames(rooms: dict[str, dict[str, Any]] | None, asset_ids: list[Any]) 
                    if str(a).startswith("BG:") for k in gate.bound_rooms(rooms, str(a))})
 
 
-def place_world(rooms: dict[str, dict[str, Any]] | None, asset_ids: list[Any]) -> dict[str, Any] | None:
+def shot_heights(package: dict[str, Any] | None, direction_doc: dict[str, Any], shot_id: str) -> dict[str, float]:
+    """World builder (W6): each person's approved height in this shot's scene (``{script ID: metres}``): the record's
+    shared height, or the height a state of this scene overrides it with (a transformation that changes their size).
+    A person with no approved height is left out: never estimated."""
+    from app.core import rc3_step3_records as records
+    from app.core import rc4_approved_look as approved_look
+
+    if not package:
+        return {}
+    scene = approved_look.scene_of(direction_doc, shot_id)
+    out: dict[str, float] = {}
+    for script_id in (package.get("lookup") or {}):
+        look, _source = approved_look.look_of(package, script_id, scene)
+        text = ((look or {}).get("parts") or {}).get(records.HEIGHT)
+        metres = records.height_metres({"en": text}) if text else None
+        if metres:
+            out[script_id] = metres
+    return out
+
+
+def place_world(rooms: dict[str, dict[str, Any]] | None, asset_ids: list[Any],
+                heights: dict[str, float] | None = None) -> dict[str, Any] | None:
     """The solver's record for the shot's place: the approved place record binding its background, and every approved
     record of the same coordinate frame (its connected spaces); None when the place has no approved record, or when
     its backgrounds belong to different layouts (review H3: ``world_missing`` holds both). Character heights are not
@@ -297,7 +318,13 @@ def place_world(rooms: dict[str, dict[str, Any]] | None, asset_ids: list[Any]) -
 
     objects = {k: {o: {"label": words(w.get("label")), "look": words(w.get("look"))}
                    for o, w in (r.get("objectWords") or {}).items()} for k, r in linked.items()}
-    return place_pack.world({k: r["pack"] for k, r in linked.items()}, objects=objects, heights={},
+
+    def current(pack: dict[str, Any]) -> dict[str, Any]:
+        stale = set(place_pack.stale_views(pack))  # W7: a picture of an earlier layout is never a reference
+        return {**pack, "views": [v for v in pack.get("views") or [] if v["viewId"] not in stale]} if stale else pack
+
+    return place_pack.world({k: current(r["pack"]) for k, r in linked.items()}, objects=objects,
+                            heights=dict(heights or {}),
                             place_key=next(str(a) for a in asset_ids
                                            if str(a).startswith("BG:") and gate.bound_rooms(rooms, str(a))),
                             names={k: words((r.get("name") or {}).get("value")) for k, r in linked.items()
@@ -319,6 +346,38 @@ def world_missing(rooms: dict[str, dict[str, Any]] | None, place_ids: list[Any],
     return []
 
 
+def design_findings(plan: dict[str, Any], record: dict[str, Any] | None, shot_id: str) -> list[dict[str, Any]]:
+    """World builder: a key object in view (furniture, a fixture, a structural part, or one with no design yet) needs an
+    approved design with a size and a reference picture, else the shot holds (Step 3); a person in view with no approved
+    height is a note (no height is ever invented)."""
+    from app.core import rc4_place_pack as place_pack
+
+    if record is None:
+        return []
+    objects = {o["objectId"]: o for o in record.get("objects") or []}
+    out: list[dict[str, Any]] = []
+    for it in (plan.get("view") or {}).get("items") or []:
+        if it.get("kind") == "object":
+            obj = objects.get(it["id"])
+            if obj is None or obj.get("category") not in (*place_pack.KEY_CATEGORIES, None):
+                continue
+            missing = [w for w, ok in (("design", obj.get("designId")), ("size", obj.get("size")),
+                                       ("design picture", obj.get("referenced"))) if not ok]
+            if missing:
+                name = str(it.get("label") or "object")
+                out.append(gate._finding(gate.OBJECT_DESIGN_MISSING, "step3", str(it["id"]),
+                                         f"{shot_id} shows the {name}, which has no approved {' or '.join(missing)} "
+                                         "yet. Define it in the place's object list and approve it.", name=name))
+        elif it.get("kind") == "person":
+            person = ((plan.get("placed") or {}).get(it["id"]) or {})
+            if not person.get("heightKnown", True):
+                name = str(person.get("name") or it["id"])
+                out.append(gate._finding(gate.HEIGHT_UNKNOWN, "step3", str(it["id"]),
+                                         f"{name} has no approved height, so no height is stated in {shot_id}.",
+                                         name=name))
+    return out
+
+
 def plan_shots(direction_doc: dict[str, Any], rooms: dict[str, dict[str, Any]] | None, package: dict[str, Any] | None,
                shot_ids: list[str], *, keyframe_fixes: bool, aspect_ratio: Any = None,
                frames: dict[Any, dict[str, Any]] | None = None) -> dict[str, list[dict[str, Any]]]:
@@ -335,7 +394,7 @@ def plan_shots(direction_doc: dict[str, Any], rooms: dict[str, dict[str, Any]] |
         if missing:
             out[shot_id] = missing
             continue
-        record = place_world(rooms, place_ids)
+        record = place_world(rooms, place_ids, shot_heights(package, direction_doc, shot_id))
         handoff = rc3_handoff_carry.facts_for_shot(direction_doc, shot_id, first_frame=keyframe_fixes)
         planned = world_service.plan_only(direction_doc, shot_id, record, handoff, aspect_ratio)
         out[shot_id] = world_findings(planned, rooms, package, shot_id, record, aspect_ratio)
@@ -467,6 +526,7 @@ def world_findings(world: dict[str, Any] | None, rooms: dict[str, dict[str, Any]
             f"{shot_id} looks through the {o['label']} of the {_room_name(record, o['room'])}, and {beyond} has no "
             "approved place record (layout and picture). Approve it at Step 3, close the door in the staging, or turn "
             "the camera away from it.", camera=where, name=str(o["label"])))
+    out += design_findings(plan, record, shot_id)
     for f in plan.get("findings") or []:
         if f.get("code") in _PLAN_HOLDS:
             who = str(((plan.get("placed") or {}).get(f.get("entityId")) or {}).get("name") or "someone in frame")

@@ -311,8 +311,8 @@ def test_every_field_of_a_look_may_be_left_out_and_no_other_may_be_added():
     record["states"][0]["appearance"].update({name: [designed("x")] for name in records.APPEARANCE_LISTS})
     record["shared"] = copy.deepcopy(record["states"][0]["appearance"])
     assert errors(record) == []
-    record["shared"]["height"] = designed("x")
-    assert errors(record) == ["FIELDS:$.shared.height"]
+    record["shared"]["shoeSize"] = designed("x")  # height is a field since the world builder (W6): another name here
+    assert errors(record) == ["FIELDS:$.shared.shoeSize"]
     record["shared"] = {"stateMoments": {}}
     assert errors(record) == ["EPISODE_ONLY:$.shared.stateMoments"]
     record = person()
@@ -787,3 +787,35 @@ def test_no_check_changes_what_it_is_given():
     link_errors(link, record, from_series=True)
     records.id_conflicts([link, link_of(group())])
     assert (record, link) == before
+
+
+# --- world builder (W6, 2026-12-10): a person's approved height -----------------------------------------------------------
+
+
+def _height(text):
+    return facts.design(text, by=OWNER, at=AT)
+
+
+def test_a_height_is_centimetres_the_same_in_every_language():
+    record = person()
+    record["shared"]["height"] = _height({"ko": "158 cm", "en": "158 cm"})
+    assert errors(record) == []
+    for bad in ({"ko": "158cm", "en": "158 cm"}, {"ko": "158 cm", "en": "160 cm"}, {"ko": "키 큼", "en": "tall"},
+                {"ko": "0 cm", "en": "0 cm"}, {"ko": "2000 cm", "en": "2000 cm"}):
+        record["shared"]["height"] = _height(bad)
+        assert errors(record) == ["HEIGHT:$.shared.height"], bad
+    assert records.height_metres({"ko": "158 cm", "en": "158 cm"}) == 1.58
+    assert records.height_metres({"en": "15.5 cm"}) == 0.155
+    assert records.height_metres({"en": "tall"}) is None and records.height_metres(None) is None
+
+
+def test_a_transformation_state_may_change_a_person_s_height():
+    """A story that makes a person miniature: a transformation state overrides the base height for its moments."""
+    record = person()
+    record["shared"]["height"] = _height({"ko": "158 cm", "en": "158 cm"})
+    small = state("tiny", kind="transformation")
+    small["appearance"] = {"height": _height({"ko": "12 cm", "en": "12 cm"})}
+    record["states"].append(small)
+    assert errors(record) == []
+    small["appearance"]["height"] = _height({"ko": "작음", "en": "small"})
+    assert errors(record) == [f"HEIGHT:$.states[{len(record['states']) - 1}].appearance.height"]

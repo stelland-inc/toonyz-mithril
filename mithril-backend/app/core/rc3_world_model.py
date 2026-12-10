@@ -184,7 +184,7 @@ def validate(record: dict[str, Any] | None) -> list[str]:
         if room is None or len(box) != 4:
             problems.append(f"object {obj.get('objectId')}: room or box")
             continue
-        centre = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+        centre = _centre(obj)
         if not point_in_polygon(centre, room["polygon"]):
             problems.append(f"object {obj.get('objectId')}: outside its room")
     for z in record.get("zones") or []:
@@ -383,9 +383,19 @@ def project(pose: dict[str, Any], point: tuple[float, float, float], aspect: flo
     return 0.5 + side / (depth * 2 * tan_h), 0.5 - up / (depth * 2 * tan_v), depth
 
 
-def _box_points(box: list[float], z: list[float]) -> list[tuple[float, float, float]]:
+def _box_points(box: list[float], z: list[float],
+                corners: list[Any] | None = None) -> list[tuple[float, float, float]]:
+    if corners:  # world builder: a turned footprint's own corners
+        return [(float(c[0]), float(c[1]), h) for c in corners for h in (z[0], z[1])]
     x0, y0, x1, y1 = box
     return [(x, y, h) for x in (x0, x1) for y in (y0, y1) for h in (z[0], z[1])]
+
+
+def _centre(obj: dict[str, Any]) -> tuple[float, float]:
+    corners = obj.get("corners")
+    if corners:
+        return (sum(float(c[0]) for c in corners) / len(corners), sum(float(c[1]) for c in corners) / len(corners))
+    return ((obj["box"][0] + obj["box"][2]) / 2, (obj["box"][1] + obj["box"][3]) / 2)
 
 
 def screen_box(pose: dict[str, Any], points: list[tuple[float, float, float]],
@@ -412,6 +422,9 @@ def _sees(record: dict[str, Any], pose: dict[str, Any], targets: list[tuple[floa
 
 
 def _object_targets(obj: dict[str, Any]) -> list[tuple[float, float]]:
+    if obj.get("corners"):  # world builder: the centre and each corner pulled 15% toward it
+        cx, cy = _centre(obj)
+        return [(cx, cy), *((cx + (float(c[0]) - cx) * 0.85, cy + (float(c[1]) - cy) * 0.85) for c in obj["corners"])]
     x0, y0, x1, y1 = obj["box"]
     inset = 0.08
     return [((x0 + x1) / 2, (y0 + y1) / 2), (x0 + inset, y0 + inset), (x1 - inset, y0 + inset),
@@ -439,7 +452,7 @@ def view(record: dict[str, Any], pose: dict[str, Any], placed: dict[str, dict[st
                           "state": doors.get(o["openingId"], "open" if o.get("kind") != "door" else "closed"),
                           "rooms": list(o["rooms"]), "box": box})
     for obj in record.get("objects") or []:
-        box = screen_box(pose, _box_points(obj["box"], obj.get("z") or [0.0, 1.0]), aspect)
+        box = screen_box(pose, _box_points(obj["box"], obj.get("z") or [0.0, 1.0], obj.get("corners")), aspect)
         if box and box["area"] >= min_area and _sees(record, pose, _object_targets(obj), doors):
             items.append({"kind": "object", "id": obj["objectId"], "label": obj.get("label") or obj["objectId"],
                           "room": obj["room"], "box": box})
@@ -772,6 +785,72 @@ def _span_length(opening: dict[str, Any]) -> float:
     return math.hypot(bx - ax, by - ay)
 
 
+def pose_of(cam: dict[str, Any]) -> dict[str, Any]:
+    return {k: cam.get(k, 0.0) for k in ("x", "y", "z", "yaw", "hfov", "pitch")}
+
+
+def object_words(record: dict[str, Any], obj: dict[str, Any]) -> str:
+    """World builder (W8): an object of an approved layout as the image model is told it: its size, how it stands
+    (its back against a wall, or which way its front faces) and, mounted, its height above the floor."""
+    size = obj["size"]
+    parts = [f"{size['w']:.2f} m wide, {size['d']:.2f} m deep, {size['h']:.2f} m high"]
+    bottom = float((obj.get("z") or [0.0])[0])
+    if bottom > 0.05:
+        parts.append(f"mounted {bottom:.2f} m above the floor")
+    rotation = obj.get("rotation")
+    if rotation is not None:
+        back = obj.get("back") or "back"
+        front = obj.get("front") or "front"
+        against = _wall_behind(record, obj)
+        parts.append(f"its {back} against the {_compass(float(rotation) + 180)} wall" if against
+                     else f"its {front} facing {_compass(float(rotation))}")
+    return ", ".join(parts)
+
+
+def _wall_behind(record: dict[str, Any], obj: dict[str, Any]) -> bool:
+    """The object's back edge lies within 0.15 m of a wall of its room."""
+    corners = obj.get("corners") or []
+    if len(corners) != 4:
+        return False
+    back = ((corners[0][0] + corners[1][0]) / 2, (corners[0][1] + corners[1][1]) / 2)  # corners 0-1: the back edge
+    room = next((r for r in record.get("rooms") or [] if r.get("roomId") == obj.get("room")), None)
+    if room is None:
+        return False
+    poly = room["polygon"]
+    return any(_point_segment(back, poly[i], poly[(i + 1) % len(poly)]) <= 0.15 for i in range(len(poly)))
+
+
+def _point_segment(p: Any, a: Any, b: Any) -> float:
+    ax, ay, bx, by = float(a[0]), float(a[1]), float(b[0]), float(b[1])
+    dx, dy = bx - ax, by - ay
+    t = 0.0 if dx == dy == 0 else max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / (dx * dx + dy * dy)))
+    return math.hypot(p[0] - (ax + t * dx), p[1] - (ay + t * dy))
+
+
+def door_words(record: dict[str, Any], o: dict[str, Any], pose: dict[str, Any], camera_room: Any) -> str:
+    """World builder (W8): a doorway's size, the side its hinge is on as this camera sees it, and which way it opens."""
+    rooms = _rooms(record)
+    width = _span_length(o)
+    out = f"{width:.2f} m wide, {float(o.get('height') or 2.0):.2f} m tall"
+    hinge = o.get("hinge")
+    if o.get("kind") == "door" and hinge:
+        other = o["span"][1] if _same(o["span"][0], hinge) else o["span"][0]
+        a, b = project(pose, (float(hinge[0]), float(hinge[1]), 1.0), 16 / 9), \
+            project(pose, (float(other[0]), float(other[1]), 1.0), 16 / 9)
+        if a is not None and b is not None:
+            out += f", hinged on its {'left' if a[0] < b[0] else 'right'} edge as seen here"
+        into = o.get("swingInto")
+        if into:
+            label = rooms.get(into, {}).get("label") or "the other side"
+            out += (f", opening into the {label}, toward the camera" if into == camera_room
+                    else f", opening into the {label}, away from the camera")
+    return out
+
+
+def _same(p: Any, q: Any) -> bool:
+    return abs(float(p[0]) - float(q[0])) < 1e-6 and abs(float(p[1]) - float(q[1])) < 1e-6
+
+
 def _compass(yaw: float) -> str:
     return ("north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west")[
         int(((yaw % 360) + 22.5) // 45) % 8]
@@ -799,12 +878,19 @@ def world_block(record: dict[str, Any], plan: dict[str, Any]) -> str:
             if it["kind"] == "opening":
                 o = _opening_for(record, it["id"]) or {}
                 state = it["state"]
-                words += f" ({state}" + (f", {o['hingeWords']}" if o.get("hingeWords") else "") + ")"
+                door = door_words(record, o, pose_of(cam), seen["cameraRoom"]) if o.get("sized") else ""
+                words += f" ({state}" + (f", {o['hingeWords']}" if o.get("hingeWords") else "") + \
+                    (f"; {door}" if door else "") + ")"
                 other = [r for r in it["rooms"] if r != seen["cameraRoom"]]
                 if state != "closed" and other:
                     words += f"; through it: the {rooms.get(other[0], {}).get('label') or other[0]}"
             elif it.get("room") and it["room"] != seen["cameraRoom"]:
                 words += f" (in the {rooms.get(it['room'], {}).get('label') or it['room']}, seen through the opening)"
+            else:
+                obj = next((o for o in record.get("objects") or [] if o.get("objectId") == it["id"]), None)
+                described = object_words(record, obj) if obj and obj.get("size") else ""
+                if described:
+                    words += f" ({described})"
             parts.append(words)
         lines.append("- In view, left to right: " + "; ".join(parts) + ".")
     behind = plan.get("behind") or []
@@ -926,7 +1012,7 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
     for obj in record.get("objects") or []:
         if obj["room"] != seen["cameraRoom"] or obj["objectId"] in in_view or not obj.get("landmark"):
             continue
-        centre = ((obj["box"][0] + obj["box"][2]) / 2, (obj["box"][1] + obj["box"][3]) / 2, 0.5)
+        centre = (*_centre(obj), 0.5)
         p = project({**pose, "hfov": 179.0}, centre, aspect)
         if p is None or not (0 <= p[0] <= 1):
             behind.append(obj.get("label") or obj["objectId"])

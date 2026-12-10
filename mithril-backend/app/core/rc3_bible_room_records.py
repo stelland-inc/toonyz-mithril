@@ -678,6 +678,13 @@ def _apply(content: dict[str, Any], op: Any, by: str, at: str,
         if content["schema"] == SCHEMA_V2:
             raise RoomError("PACK_TWICE", "this room has its place pack already")
         content["schema"], content["pack"] = SCHEMA_V2, place_pack.new_pack(str(op.get("frameId") or ""))
+    elif kind == "pack_confirm":
+        if content["schema"] != SCHEMA_V2:
+            raise RoomError("NO_PACK", "start the place pack first")
+        try:
+            content["pack"] = place_pack.confirm_view(content["pack"], op.get("id"), by=by)
+        except place_pack.PackError as err:
+            raise RoomError(err.code, str(err)) from err
     elif kind in ("pack_set", "pack_accept", "pack_remove"):
         if content["schema"] != SCHEMA_V2:
             raise RoomError("NO_PACK", "start the place pack first")
@@ -866,6 +873,8 @@ def approve(history: dict[str, Any], *, version: int, decisions: int, by: str, a
     refused = approval_errors(doc["content"])
     if refused:
         raise RoomError("NOT_APPROVABLE", ", ".join(r["code"] for r in refused), refused=refused)
+    if doc["content"].get("schema") == SCHEMA_V2:  # world builder (W7): each new picture names the layout approved
+        doc["content"] = {**doc["content"], "pack": place_pack.stamp_views(doc["content"]["pack"])}
     approval = {"by": by, "at": at, **marks}
     identity = marks["identity"]
     doc.update(state=APPROVED, approval=approval)

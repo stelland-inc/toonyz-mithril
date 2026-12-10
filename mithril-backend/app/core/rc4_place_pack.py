@@ -31,7 +31,13 @@ from app.core import rc3_step3_facts as facts
 
 SCHEMA = "rc4.place_pack.v1"
 DESIGN, SUGGESTED = "design", "suggested"
-KINDS = ("room", "openings", "objects", "zones", "bindings", "views", "items")
+KINDS = ("room", "openings", "objects", "zones", "bindings", "views", "items", "designs")
+# World builder (W2): a design is what an object looks like and how big it is; a placement (``objects``) is where one
+# instance of it stands. The categories that define a room's identity need a design with a size and a reference.
+DESIGN_CATEGORIES = ("furniture", "fixture", "structural", "prop", "decor")
+KEY_CATEGORIES = ("furniture", "fixture", "structural")
+ANCHORS = ("floor", "wall", "ceiling")
+REFERENCE_KINDS = ("picture", "crop")
 ROLES = ("master", "view", "plate")
 FACES = ("far", "left", "right", "behind")
 PEOPLE = ("pass", "fail")
@@ -49,6 +55,8 @@ _FIELDS: dict[str, frozenset[str]] = {
     "openings": frozenset({"openingId", "objectId", "kind", "label", "span", "height", "hinge", "swingInto", "leadsTo",
                            "stagingIds"}),
     "objects": frozenset({"objectId", "box", "z"}),
+    "designs": frozenset({"designId", "name", "category", "size", "material", "colour", "look", "front", "back",
+                          "reference"}),
     "zones": frozenset({"zoneId", "label", "point", "lying", "leadsTo"}),
     "bindings": frozenset({"assetId"}),
     "views": frozenset({"viewId", "imageRef", "baseImageRef", "role", "faces", "pose", "size", "crops", "lookOnly",
@@ -56,7 +64,14 @@ _FIELDS: dict[str, frozenset[str]] = {
     "items": frozenset({"objectId", "itemId"}),
 }
 _KEY_OF = {"openings": "openingId", "objects": "objectId", "zones": "zoneId", "bindings": "assetId",
-           "views": "viewId", "items": "objectId"}
+           "views": "viewId", "items": "objectId", "designs": "designId"}
+# World builder: fields an entry may carry beyond its required ones (an entry written before them stays valid).
+_OPTIONAL: dict[str, frozenset[str]] = {
+    "room": frozenset({"floor", "ceiling"}),
+    "objects": frozenset({"designId", "rotation", "anchor", "wall"}),
+    "views": frozenset({"basis"}),
+}
+SIZE_TOLERANCE = 0.02  # metres: a placement's box and its design's size agree within this
 _POSE = frozenset({"x", "y", "z", "yaw", "hfov", "pitch"})
 
 
@@ -68,7 +83,7 @@ class PackError(ValueError):
 
 def new_pack(frame_id: str) -> dict[str, Any]:
     return {"schema": SCHEMA, "frameId": frame_id, "room": None, "openings": [], "objects": [], "zones": [],
-            "bindings": [], "views": [], "items": []}
+            "bindings": [], "views": [], "items": [], "designs": []}
 
 
 # --- shape ---------------------------------------------------------------------------------------------------------------
@@ -87,9 +102,31 @@ def _box(value: Any, n: int = 4) -> bool:
         n != 4 or (value[0] < value[2] and value[1] < value[3]))
 
 
-def _words(value: Any) -> bool:
-    """A plain-English name the solver uses in its words to the image model (never an ID): 1 to 80 characters."""
-    return isinstance(value, str) and 0 < len(value.strip()) <= 80
+def _words(value: Any, limit: int = 80) -> bool:
+    """A plain-English name the solver uses in its words to the image model (never an ID): 1 to ``limit`` characters."""
+    return isinstance(value, str) and 0 < len(value.strip()) <= limit
+
+
+def _simple(poly: list[list[float]]) -> bool:
+    """World builder: an outline whose edges never cross (an L-shaped room is fine, a figure eight is not)."""
+    n = len(poly)
+    edges = [(poly[i], poly[(i + 1) % n]) for i in range(n)]
+    for i in range(n):
+        for j in range(i + 1, n):
+            if j == i + 1 or (i == 0 and j == n - 1):
+                continue  # neighbours share a corner
+            if _cross(edges[i], edges[j]):
+                return False
+    return True
+
+
+def _cross(a: tuple[Any, Any], b: tuple[Any, Any]) -> bool:
+    def turn(p: Any, q: Any, r: Any) -> float:
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+
+    d1, d2 = turn(b[0], b[1], a[0]), turn(b[0], b[1], a[1])
+    d3, d4 = turn(a[0], a[1], b[0]), turn(a[0], a[1], b[1])
+    return d1 * d2 < 0 and d3 * d4 < 0
 
 
 def _target(value: Any) -> bool:
@@ -98,7 +135,8 @@ def _target(value: Any) -> bool:
 
 def _entry_errors(kind: str, entry: Any, object_ids: set[str]) -> list[str]:
     where = f"{kind}.{entry.get(_KEY_OF.get(kind, 'x'), '?') if isinstance(entry, dict) else '?'}"
-    if not isinstance(entry, dict) or set(entry) != _FIELDS[kind] | _META:
+    if not isinstance(entry, dict) or not (_FIELDS[kind] | _META <= set(entry)
+                                           <= _FIELDS[kind] | _META | _OPTIONAL.get(kind, frozenset())):
         return [f"{where}: FIELDS"]
     out: list[str] = []
     if entry["origin"] not in (DESIGN, SUGGESTED) or facts.writer_kind(entry["by"]) == facts.UNKNOWN_WRITER \
@@ -111,6 +149,10 @@ def _entry_errors(kind: str, entry: Any, object_ids: set[str]) -> list[str]:
         if not isinstance(poly, list) or len(poly) < 3 or not all(_point(p) for p in poly) \
                 or not _num(entry["height"]) or not 1.5 <= entry["height"] <= 20:
             out.append(f"{where}: GEOMETRY")
+        elif not _simple(poly):
+            out.append(f"{where}: GEOMETRY")  # world builder: an outline that crosses itself is no room
+        if not all(entry.get(k) is None or _words(entry[k], 200) for k in ("floor", "ceiling")):
+            out.append(f"{where}: WORDS")
     elif kind == "openings":
         if not _ID.fullmatch(str(entry["openingId"])) or not (entry["objectId"] is None or entry["objectId"] in object_ids):
             out.append(f"{where}: ID")
@@ -129,8 +171,37 @@ def _entry_errors(kind: str, entry: Any, object_ids: set[str]) -> list[str]:
     elif kind == "objects":
         if entry["objectId"] not in object_ids:
             out.append(f"{where}: NOT_IN_ROOM")  # a box is for an object the record lists
-        if not _box(entry["box"]) or not _box(entry["z"], 2) or entry["z"][0] > entry["z"][1]:
+        if not _box(entry["box"]) or not _box(entry["z"], 2) or entry["z"][0] > entry["z"][1] or entry["z"][0] < 0:
             out.append(f"{where}: GEOMETRY")
+        rotation = entry.get("rotation")
+        if rotation is not None and not (_num(rotation) and 0 <= rotation < 360):
+            out.append(f"{where}: ROTATION")
+        anchor = entry.get("anchor")
+        if anchor is not None and (anchor not in ANCHORS or (anchor == "wall") != (entry.get("wall") is not None)
+                                   or (anchor == "floor" and _box(entry["z"], 2) and entry["z"][0] != 0)):
+            out.append(f"{where}: ANCHOR")  # a wall-mounted object names its wall; a floor one stands on the floor
+        wall = entry.get("wall")
+        if wall is not None and not (isinstance(wall, int) and not isinstance(wall, bool) and wall >= 0):
+            out.append(f"{where}: WALL")
+        if entry.get("designId") is not None and not _ID.fullmatch(str(entry["designId"])):
+            out.append(f"{where}: DESIGN")
+    elif kind == "designs":
+        if not _ID.fullmatch(str(entry["designId"])) or not _words(entry["name"], 80) \
+                or entry["category"] not in DESIGN_CATEGORIES:
+            out.append(f"{where}: ID")
+        size = entry["size"]
+        if size is not None and not (isinstance(size, dict) and set(size) == {"w", "d", "h"}
+                                     and all(_num(v) and 0 < v <= 30 for v in size.values())):
+            out.append(f"{where}: SIZE")
+        if not all(entry[k] is None or _words(entry[k], 200)
+                   for k in ("material", "colour", "look", "front", "back")):
+            out.append(f"{where}: WORDS")
+        ref = entry["reference"]
+        if ref is not None and not (isinstance(ref, dict) and ref.get("kind") in REFERENCE_KINDS and (
+                (ref["kind"] == "picture" and set(ref) == {"kind", "imageRef"} and isinstance(ref["imageRef"], str)
+                 and ref["imageRef"])
+                or (ref["kind"] == "crop" and set(ref) == {"kind", "viewId"} and _ID.fullmatch(str(ref["viewId"]))))):
+            out.append(f"{where}: REFERENCE")
     elif kind == "zones":
         if not _ID.fullmatch(str(entry["zoneId"])) or not (entry["label"] is None or _words(entry["label"])):
             out.append(f"{where}: ID")
@@ -159,6 +230,11 @@ def _entry_errors(kind: str, entry: Any, object_ids: set[str]) -> list[str]:
         if not isinstance(entry["crops"], dict) or not all(isinstance(k, str) and _box(v)
                                                            for k, v in entry["crops"].items()):
             out.append(f"{where}: CROPS")
+        basis = entry.get("basis")
+        if basis is not None and not (isinstance(basis, dict) and set(basis) == {"layout", "designs"}
+                                      and isinstance(basis["layout"], str)
+                                      and isinstance(basis["designs"], dict)):
+            out.append(f"{where}: BASIS")
     elif kind == "items":
         if entry["objectId"] not in object_ids or not (isinstance(entry["itemId"], str)
                                                        and _ITEM.fullmatch(entry["itemId"])):
@@ -169,7 +245,8 @@ def _entry_errors(kind: str, entry: Any, object_ids: set[str]) -> list[str]:
 def errors(pack: Any, object_ids: set[str] | frozenset[str]) -> list[str]:
     """What is wrong with a pack's shape, or []. ``object_ids``: the room record's objects (a box, a doorway or an
     item names one of them). Never raises."""
-    if not isinstance(pack, dict) or set(pack) != {"schema", "frameId", *KINDS}:
+    # World builder: a pack written before designs existed has no ``designs`` (read as none)
+    if not isinstance(pack, dict) or set(pack) | {"designs"} != {"schema", "frameId", *KINDS}:
         return ["PACK_FIELDS"]
     if pack["schema"] != SCHEMA:
         return ["PACK_SCHEMA"]
@@ -179,7 +256,7 @@ def errors(pack: Any, object_ids: set[str] | frozenset[str]) -> list[str]:
     if pack["room"] is not None:
         out += _entry_errors("room", pack["room"], set(object_ids))
     for kind in KINDS[1:]:
-        entries = pack[kind]
+        entries = pack.get(kind, [])
         if not isinstance(entries, list):
             out.append(f"{kind}: LIST")
             continue
@@ -209,12 +286,13 @@ def approval_errors(pack: Any, object_ids: set[str] | frozenset[str]) -> list[di
     elif not pack["views"]:
         out.append({"code": "PACK_NO_PICTURE"})
     for kind in KINDS:
-        for entry in ([pack["room"]] if kind == "room" else pack[kind]):
+        for entry in ([pack["room"]] if kind == "room" else pack.get(kind) or []):
             if entry is not None and entry["origin"] != DESIGN:
                 out.append({"code": "PACK_NOT_DECIDED", "kind": kind, "id": entry.get(_KEY_OF.get(kind, ""), kind)})
     for view in pack["views"]:
         if view["peopleCheck"] == "fail":
             out.append({"code": "PACK_VIEW_PEOPLE", "id": view["viewId"]})
+    out += placement_errors(pack)
     return out
 
 
@@ -240,7 +318,7 @@ def set_entry(pack: dict[str, Any], kind: str, value: Any, *, by: str, at: str) 
         out["room"] = entry
         return out
     key = _KEY_OF[kind]
-    out[kind] = [e for e in out[kind] if e.get(key) != entry.get(key)] + [entry]
+    out[kind] = [e for e in out.get(kind) or [] if e.get(key) != entry.get(key)] + [entry]
     return out
 
 
@@ -276,9 +354,106 @@ def remove_entry(pack: dict[str, Any], kind: str, entry_id: Any, *, by: str) -> 
         out["room"] = None
         return out
     key = _KEY_OF.get(kind)
-    if key is None or not any(e.get(key) == entry_id for e in out[kind]):
+    if key is None or not any(e.get(key) == entry_id for e in out.get(kind) or []):
         raise PackError("NO_ENTRY", f"no {kind} entry {entry_id!r}")
     out[kind] = [e for e in out[kind] if e.get(key) != entry_id]
+    return out
+
+
+def placement_errors(pack: dict[str, Any]) -> list[dict[str, Any]]:
+    """World builder: a placement names a design of this pack, and its box and height are that design's size (turned
+    by its rotation): one size for every instance, never a second one in a placement."""
+    designs = {d["designId"]: d for d in pack.get("designs") or []}
+    out: list[dict[str, Any]] = []
+    for o in pack.get("objects") or []:
+        design_id = o.get("designId")
+        if design_id is None:
+            continue
+        design = designs.get(design_id)
+        if design is None:
+            out.append({"code": "PACK_NO_DESIGN", "id": o["objectId"]})
+            continue
+        size = design.get("size")
+        if size is None:
+            continue  # a missing size is the gate's to hold (FACT_OBJECT_DESIGN_MISSING), not a contradiction
+        w, d = footprint_size(o)
+        h = o["z"][1] - o["z"][0]
+        if abs(w - size["w"]) > SIZE_TOLERANCE or abs(d - size["d"]) > SIZE_TOLERANCE or abs(h - size["h"]) > SIZE_TOLERANCE:
+            out.append({"code": "PACK_SIZE_CONFLICT", "id": o["objectId"], "design": design_id})
+    return out
+
+
+def footprint_size(o: dict[str, Any]) -> tuple[float, float]:
+    """(width, depth) of a placement: its box is always the design's footprint unturned (width along x, depth along y,
+    its front toward +y), centred where the object stands; ``rotation`` turns it."""
+    x0, y0, x1, y1 = o["box"]
+    return x1 - x0, y1 - y0
+
+
+def footprint(o: dict[str, Any]) -> list[tuple[float, float]]:
+    """The four floor corners of a placement: its unturned box turned clockwise by ``rotation`` (the compass direction
+    its front faces: 0 north (+y), 90 east (+x)) about the box's centre."""
+    x0, y0, x1, y1 = (float(v) for v in o["box"])
+    rotation = float(o.get("rotation") or 0) % 360
+    w, d = footprint_size(o)
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    a = math.radians(rotation)
+    out = []
+    for lx, ly in ((-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2)):
+        out.append((round(cx + lx * math.cos(a) + ly * math.sin(a), 4), round(cy - lx * math.sin(a) + ly * math.cos(a), 4)))
+    return out
+
+
+def layout_digest(read_pack: dict[str, Any] | None) -> str | None:
+    """The digest of a read pack's layout: everything but its pictures (the room, doorways, placements, spots, links,
+    bindings and designs). The same number for the same layout, whoever reads it."""
+    if not isinstance(read_pack, dict):
+        return None
+    import hashlib
+    import json
+
+    body = {k: v for k, v in read_pack.items() if k != "views"}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def design_digest(design: dict[str, Any]) -> str:
+    import hashlib
+    import json
+
+    body = {k: v for k, v in design.items() if k not in _META}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def stamp_views(pack: dict[str, Any]) -> dict[str, Any]:
+    """World builder (W7): on approval, every picture without a basis is stamped with the layout and the designs of
+    the version approved; a picture stamped against another layout stays as it was (stale until confirmed)."""
+    out = copy.deepcopy(pack)
+    read_pack = read(out)
+    digest = layout_digest(read_pack)
+    designs = {d["designId"]: design_digest(d) for d in (read_pack or {}).get("designs") or []}
+    for view in out["views"]:
+        if view.get("basis") is None:
+            view["basis"] = {"layout": digest, "designs": designs}
+    return out
+
+
+def stale_views(read_pack: dict[str, Any]) -> list[str]:
+    """The pictures of an approved pack stamped against a layout other than its own (W7): never used as references."""
+    digest = layout_digest(read_pack)
+    return [v["viewId"] for v in read_pack.get("views") or []
+            if isinstance(v.get("basis"), dict) and v["basis"].get("layout") != digest]
+
+
+def confirm_view(pack: dict[str, Any], view_id: Any, *, by: str) -> dict[str, Any]:
+    """A person says a picture still shows the layout as it is now: its basis is cleared, so the next approval stamps it
+    again."""
+    if facts.writer_kind(by) != facts.OWNER:
+        raise PackError("OWNER_ONLY", "only a person confirms a picture")
+    out = copy.deepcopy(pack)
+    view = next((v for v in out["views"] if v["viewId"] == view_id), None)
+    if view is None:
+        raise PackError("NO_ENTRY", f"no views entry {view_id!r}")
+    view.pop("basis", None)
     return out
 
 
@@ -308,7 +483,7 @@ def layout_errors(pack: dict[str, Any], room_key: str) -> list[dict[str, Any]]:
         return out
     strip = lambda e: {k: copy.deepcopy(v) for k, v in e.items() if k not in _META}  # noqa: E731
     flat = {"frameId": pack["frameId"], "room": strip(pack["room"]),
-            **{kind: [strip(e) for e in pack[kind]] for kind in KINDS[1:]}}
+            **{kind: [strip(e) for e in pack.get(kind) or []] for kind in KINDS[1:]}}
     problems = wm.validate(world({room_key: flat}))
     return [{"code": "PACK_LAYOUT", "problems": problems}] if problems else []
 
@@ -324,7 +499,7 @@ def read(pack: Any) -> dict[str, Any] | None:
     strip = lambda e: {k: copy.deepcopy(v) for k, v in e.items() if k not in _META}  # noqa: E731
     keep = lambda e: isinstance(e, dict) and e.get("origin") == DESIGN  # noqa: E731
     return {"frameId": pack["frameId"], "room": strip(pack["room"]) if keep(pack["room"]) else None,
-            **{kind: [strip(e) for e in pack[kind] if keep(e)] for kind in KINDS[1:]}}
+            **{kind: [strip(e) for e in pack.get(kind) or [] if keep(e)] for kind in KINDS[1:]}}
 
 
 def world(packs: dict[str, dict[str, Any]], *, objects: dict[str, dict[str, dict[str, Any]]] | None = None,
@@ -355,7 +530,8 @@ def world(packs: dict[str, dict[str, Any]], *, objects: dict[str, dict[str, dict
                 continue
             entry = {"openingId": o["openingId"], "kind": o["kind"], "label": o["label"],
                      "rooms": [key, other], "span": copy.deepcopy(o["span"]), "height": o["height"],
-                     "hinge": copy.deepcopy(o["hinge"]), "swingInto": into, "stagingIds": list(o["stagingIds"])}
+                     "hinge": copy.deepcopy(o["hinge"]), "swingInto": into, "stagingIds": list(o["stagingIds"]),
+                     "sized": True}  # world builder (W8): its size, hinge and swing are approved facts to state
             seen[name] = entry
             if other in packs and packs[other].get("room"):
                 openings.append(entry)
@@ -363,12 +539,30 @@ def world(packs: dict[str, dict[str, Any]], *, objects: dict[str, dict[str, dict
                 missing.append({**entry, "room": key, "leadsTo": other})
         words = (objects or {}).get(key) or {}
         mine = {b["objectId"] for b in pack.get("objects") or []}
+        designs = {d["designId"]: d for d in pack.get("designs") or []}
         for b in pack.get("objects") or []:
             w = words.get(b["objectId"]) or {}
+            design = designs.get(b.get("designId")) if b.get("designId") else None
             # Re-review N-1: an ID is unique in the layout (each room's records name their own objects and views),
             # so no picture or crop of one room is ever read as another's.
-            boxes.append({"objectId": layout_id(key, b["objectId"]), "label": w.get("label") or "object", "room": key,
-                          "box": list(b["box"]), "z": list(b["z"]), "look": w.get("look") or ""})
+            entry = {"objectId": layout_id(key, b["objectId"]),
+                     "label": w.get("label") or (design or {}).get("name") or "object", "room": key,
+                     "box": list(b["box"]), "z": list(b["z"]), "look": w.get("look") or (design or {}).get("look") or ""}
+            if b.get("rotation") is not None or design is not None:
+                # World builder (W2): the turned footprint, the design's size and the words for its front and back
+                entry["corners"] = [list(c) for c in footprint(b)]
+                if b.get("rotation") is not None:
+                    entry["rotation"] = float(b["rotation"])
+            entry["category"] = (design or {}).get("category")
+            entry["referenced"] = _referenced(design, pack, b["objectId"])
+            if design is not None:
+                entry["designId"] = design["designId"]
+                if design.get("size"):
+                    entry["size"] = dict(design["size"])
+                for word in ("front", "back"):
+                    if design.get(word):
+                        entry[word] = design[word]
+            boxes.append(entry)
         for z in pack.get("zones") or []:
             if z["point"] is not None:
                 zones.append({"zoneId": z["zoneId"], "label": z["label"] or "", "room": key, "at": list(z["point"]),
@@ -383,6 +577,17 @@ def world(packs: dict[str, dict[str, Any]], *, objects: dict[str, dict[str, dict
             "openings": openings, "objects": boxes, "zones": zones,
             "cast": [{"entityId": e, "height": h} for e, h in sorted((heights or {}).items())], "props": [],
             "pictures": pictures, "missing": missing, "conflicts": conflicts}
+
+
+def _referenced(design: dict[str, Any] | None, pack: dict[str, Any], object_id: str) -> bool:
+    """A design's reference that resolves: one of this project's pictures, or a crop of this object in a picture of
+    this pack (the picture must still be there and cut this object)."""
+    ref = (design or {}).get("reference")
+    if not isinstance(ref, dict):
+        return False
+    if ref.get("kind") == "picture":
+        return bool(ref.get("imageRef"))
+    return any(v["viewId"] == ref.get("viewId") and object_id in (v.get("crops") or {}) for v in pack.get("views") or [])
 
 
 def layout_id(room_key: str, entry_id: str) -> str:
@@ -402,6 +607,21 @@ def zone_room(packs: dict[str, dict[str, Any]], zone_id: str) -> str | None:
             if z["zoneId"] == zone_id:
                 return key if z["point"] is not None else z["leadsTo"]
     return None
+
+
+def _nearest_wall(record: dict[str, Any], room_id: str, b: dict[str, Any]) -> int:
+    """The polygon edge (its index) nearest a measured box's centre: the wall a mounted object hangs on."""
+    room = next(r for r in record.get("rooms") or [] if r.get("roomId") == room_id)
+    poly = room["polygon"]
+    cx, cy = (b["box"][0] + b["box"][2]) / 2, (b["box"][1] + b["box"][3]) / 2
+
+    def dist(i: int) -> float:
+        (ax, ay), (bx, by) = poly[i], poly[(i + 1) % len(poly)]
+        dx, dy = bx - ax, by - ay
+        t = max(0.0, min(1.0, ((cx - ax) * dx + (cy - ay) * dy) / ((dx * dx + dy * dy) or 1)))
+        return math.hypot(cx - (ax + t * dx), cy - (ay + t * dy))
+
+    return min(range(len(poly)), key=dist)
 
 
 def joined_rooms(record: dict[str, Any], room_id: str) -> list[str]:
@@ -444,8 +664,29 @@ def from_world(record: dict[str, Any], room_id: str, room_keys: dict[str, str], 
             "leadsTo": room_keys[other] if other else OUTSIDE, "stagingIds": list(o.get("stagingIds") or [])}, by=by, at=at)
     for b in record.get("objects") or []:
         if b.get("room") == room_id and b.get("objectId") in object_ids:
-            pack = set_entry(pack, "objects", {"objectId": object_ids[b["objectId"]], "box": b["box"], "z": b["z"]},
+            mounted = float((b.get("z") or [0])[0]) > 0.05
+            pack = set_entry(pack, "objects", {"objectId": object_ids[b["objectId"]], "box": b["box"], "z": b["z"],
+                                               "designId": object_ids[b["objectId"]],
+                                               **({"anchor": "wall", "wall": _nearest_wall(record, room_id, b)}
+                                                  if mounted else {"anchor": "floor"})},
                              by=by, at=at)
+    # World builder: each measured object also proposes its design: its size as measured (an estimate, a suggestion
+    # until a person accepts it), its look words, and its crop in a picture of this room as the design reference.
+    pictured = {k: p["pictureId"] for p in record.get("pictures") or [] if p.get("room") == room_id
+                for k in (p.get("crops") or {})}
+    for b in record.get("objects") or []:
+        if b.get("room") != room_id or b.get("objectId") not in object_ids:
+            continue
+        mounted = float((b.get("z") or [0])[0]) > 0.05
+        pack = set_entry(pack, "designs", {
+            "designId": object_ids[b["objectId"]], "name": str(b.get("label") or b["objectId"])[:80],
+            "category": "fixture" if mounted else "furniture",
+            "size": {"w": round(b["box"][2] - b["box"][0], 3), "d": round(b["box"][3] - b["box"][1], 3),
+                     "h": round(b["z"][1] - b["z"][0], 3)},
+            "material": None, "colour": None, "look": (str(b["look"])[:200] or None) if b.get("look") else None,
+            "front": None, "back": None,
+            "reference": {"kind": "crop", "viewId": pictured[b["objectId"]]} if b["objectId"] in pictured else None},
+            by=by, at=at)
     for z in record.get("zones") or []:
         if z.get("room") == room_id:
             pack = set_entry(pack, "zones", {"zoneId": z["zoneId"], "label": z.get("label"), "point": z["at"],

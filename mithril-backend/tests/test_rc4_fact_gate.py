@@ -70,8 +70,19 @@ def use_places(doc: dict, **kw) -> dict:
                        "leadsTo": None},
                       {"zoneId": "zone_entry", "label": "the entry", "point": [4.2, 1.0], "lying": None,
                        "leadsTo": None}]
-    pack["objects"] = [{"objectId": "obj_bed", "box": [0.0, 2.0, 1.2, 4.0], "z": [0.0, 0.5]},
-                       {"objectId": "obj_shelf", "box": [4.4, 0.0, 5.0, 0.4], "z": [0.0, 1.0]}]
+    pack["objects"] = [{"objectId": "obj_bed", "box": [0.0, 2.0, 1.2, 4.0], "z": [0.0, 0.5], "designId": "d_bed",
+                        "anchor": "floor"},
+                       {"objectId": "obj_shelf", "box": [4.4, 0.0, 5.0, 0.4], "z": [0.0, 1.0], "designId": "d_shelf",
+                        "anchor": "floor"}]
+    # World builder: each object's approved design: its size (its placement's box and height) and its reference (its
+    # crop in the flat's main picture). Invented data.
+    pack["designs"] = [{"designId": "d_bed", "name": "single bed", "category": "furniture",
+                        "size": {"w": 1.2, "d": 2.0, "h": 0.5}, "material": "wood", "colour": "pale",
+                        "look": "pale wood", "front": "foot", "back": "headboard",
+                        "reference": {"kind": "crop", "viewId": "master"}},
+                       {"designId": "d_shelf", "name": "shoe shelf", "category": "furniture",
+                        "size": {"w": 0.6, "d": 0.4, "h": 1.0}, "material": None, "colour": "white", "look": None,
+                        "front": None, "back": None, "reference": {"kind": "crop", "viewId": "master"}}]
     rooms["room_flat"]["objectWords"] = {"obj_bed": {"label": {"en": "single bed"}, "look": {"en": "pale wood"}},
                                          "obj_shelf": {"label": {"en": "shoe shelf"}, "look": {"en": "white"}}}
     PLACES["rooms"] = rooms
