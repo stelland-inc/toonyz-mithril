@@ -79,3 +79,96 @@ def _storyboard_shots(direction_doc: dict[str, Any], by_frame: dict[Any, dict[st
     return gate.episode({shot_id: shot(direction_doc, shot_id, built=built, refused=refused, sources=sources,
                                        frame=by_frame.get(shot_id), keyframe_fixes=keyframe_fixes)
                          for shot_id in ids})
+
+
+# --- pictures that may be sent (the gaps closed after Slice 1) --------------------------------------------------------
+
+
+def candidates(asset_ids: list[str], sources: dict[str, Any] | None, live: dict[str, Any] | None,
+               extra: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """``{assetId, imageRef, kind}`` for each asset's picture as the free swaps left it: a state sheet (``state``: a
+    W4 swap, marked by its ``stateKey`` and a picture other than the sheet's), a place's picture (``view``), else a
+    sheet; then ``extra`` (plates, effects)."""
+    out = []
+    for asset_id in dict.fromkeys(asset_ids):
+        source = (sources or {}).get(asset_id) or {}
+        ref = source.get("imageRef")
+        base = ((live or {}).get(asset_id) or {}).get("imageRef")
+        kind = ("state" if source.get("stateKey") and ref != base
+                else "view" if str(asset_id).startswith("BG:") else "sheet")
+        out.append({"assetId": asset_id, "imageRef": ref, "kind": kind})
+    return out + list(extra or [])
+
+
+async def plate_candidates(runs: Any, project_id: str, sources: dict[str, Any], spec: dict[str, Any] | None,
+                           asset_ids: list[str], *, integrity: bool,
+                           locked: frozenset[str] | set[str] = frozenset()) -> list[dict[str, Any]]:
+    """The pictures ``rc3_places.place_sources`` may send for the shot's backgrounds, found with its own pure choice
+    (``faced_wall``, ``pick_plate``, and with integrity on the master it falls back to) and the same store reads, before
+    its paid people check runs: each is a ``view`` candidate. A read that fails is skipped, as there."""
+    from app.core import rc3_places, rc3_zone_views
+
+    out = []
+    wanted = set(asset_ids)
+    for asset_id, source in (sources or {}).items():
+        if source.get("sheetType") != "background" or not source.get("docId") or asset_id not in wanted:
+            continue
+        try:
+            record = await runs.get_place_record(project_id, source["docId"])
+            background = await runs.get_background(project_id, source["docId"])
+        except Exception:  # noqa: BLE001 - as place_sources: the place is left as it is
+            continue
+        if asset_id not in locked:
+            plate = rc3_places.pick_plate(rc3_zone_views.pd_views(background), rc3_places.faced_wall(spec, record),
+                                          skip_stale=integrity)
+            if plate:
+                out.append({"assetId": asset_id, "imageRef": plate["imageRef"], "kind": "view"})
+        medium = rc3_zone_views.medium_angle(background) if integrity and asset_id not in locked else None
+        if medium and medium.get("imageRef") and medium["imageRef"] != source.get("imageRef"):
+            out.append({"assetId": asset_id, "imageRef": medium["imageRef"], "kind": "view"})
+    return out
+
+
+def effect_candidates(uses: Any, profiles: Any) -> list[dict[str, Any]]:
+    """An ability's effect pictures the shot would send (W7), each an ``effect`` candidate."""
+    from app.core import story_abilities
+
+    return [{"assetId": e.get("assetId"), "imageRef": e.get("imageRef"), "kind": "effect"}
+            for e in story_abilities.effect_references(uses, profiles)]
+
+
+def pictures(direction_doc: dict[str, Any], result: dict[str, Any], picture_candidates: list[dict[str, Any]]
+             ) -> tuple[dict[str, Any], dict[str, str]]:
+    """``(result with the picture holds, approved pictures)``: the shot's record (``shot``'s) with every candidate
+    picture checked (``rc4_fact_gate.approved_pictures``)."""
+    found, approved = gate.approved_pictures(direction_doc, picture_candidates, result["shotId"])
+    return gate.with_findings(result, found), approved
+
+
+def step6_shots(direction_doc: dict[str, Any], storyboard_doc: dict[str, Any], frames: list[dict[str, Any]] | None, *,
+                built: dict[str, Any] | None, refused: Any, sources: dict[str, Any] | None,
+                keyframe_fixes: bool) -> dict[str, Any]:
+    """Step 6 (06, the clip plan): every shot of the storyboard as its keyframe's gate checks it, and its keyframe (its
+    current picture passed the gate, from facts still current). Never raises: a failure holds every shot."""
+    board = {f.get("shot_id"): f for f in (storyboard_doc.get("storyboard") or {}).get("frames") or []
+             if isinstance(f, dict)}
+    docs = {f.get("shotId"): f for f in frames or [] if isinstance(f, dict)}
+    earlier = (storyboard_doc.get("factGate") or {}).get("shots") or {}
+    try:
+        from app.config import get_settings
+        from app.core import rc3_step5_request_fixes as fixes
+
+        results = {}
+        with fixes.applied(fixes.enabled(get_settings())):
+            fixes.prime(direction_doc)
+            for shot_id in board:
+                result = shot(direction_doc, shot_id, built=built, refused=refused, sources=sources,
+                              frame=board[shot_id], keyframe_fixes=keyframe_fixes, earlier=earlier.get(shot_id))
+                results[shot_id] = gate.with_findings(
+                    result, gate.keyframe_findings(docs.get(shot_id), result["versions"], shot_id))
+        return gate.episode(results)
+    except Exception:  # noqa: BLE001 - a failed gate holds every shot
+        logger.warning("[RC4-FACT-GATE] the Step 6 gate failed; every shot is held", exc_info=True)
+        failed = gate._finding(gate.SOURCE_UNAVAILABLE, "step4", gate.GATE_FAILED,
+                               "The fact check could not run on this storyboard, so nothing in it is shown approved.")
+        return gate.episode({s: {"status": gate.HELD, "findings": [failed], "versions": {}} for s in board or ["*"]})

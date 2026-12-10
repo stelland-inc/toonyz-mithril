@@ -502,7 +502,8 @@ def _scene():
 def _bind(doc: dict) -> None:
     """Every shot bound to the flat, as a real Direction's shots are (the fixture's carry no ``asset_ids``)."""
     for shot in doc["direction"]["shots"]:
-        shot.setdefault("asset_ids", ["CHAR:C_MINA", "CHAR:C_JUN", "BG:L1"])
+        ids = shot.get("asset_ids") or ["CHAR:C_MINA", "CHAR:C_JUN"]
+        shot["asset_ids"] = ids if any(str(a).startswith("BG:") for a in ids) else [*ids, "BG:L1"]
 
 
 SCENE_PACKAGE = {"lookup": {"C_MINA": {"approved": True, "recordKey": "chr_m"},

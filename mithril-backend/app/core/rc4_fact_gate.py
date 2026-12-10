@@ -52,9 +52,28 @@ room: its unseen sides and furniture positions are not facts yet; a hold from Sl
 ``FACT_PICTURE_CHANGED`` (a picture differs from the one 05 was written with), and ``FACT_PROP_DRESSING_UNLINKED`` (in a
 close shot, loose set dressing STAGING listed that is no Step 3 object: it may be out of frame).
 
-**Not in Slice 1** (review M3, M7): the pictures the keyframe finally sends after later steps (a state sheet, a zone
-view, the cards) are not re-checked, and the clip (06) job is not gated; both belong to the later slices that compile
-the request from approved facts.
+**Every picture sent, and Step 6** (owner, after Slice 1: "close both remaining gaps"). Before the first paid call of
+a keyframe or a clip, every picture that may be sent is checked (``approved_pictures``): the sheets after the free swaps
+(state sheets, zone views), the plate the place step would choose, an ability's effect. Crops and cards are made from
+those pictures only (a crop records the sheet it was cut from). Just before the image or video call, ``final_findings``
+checks the list as sent traces to them. A previous shot, a neighbour or a chained clip's last frame is sent only when
+its own picture passed (``frame_passed``, ``clip_passed``); otherwise it is left out with a note, as when it cannot be
+read. Step 6: the 06 job and each clip require every keyframe they use to have passed the gate for its current picture
+(``frame_passed``) with the facts it was drawn from still current (``keyframe_findings``). Not pictures and not facts,
+so not checked: a scene text card (the approved script's words drawn as text) and the project's style anchor (the
+owner's own style setting).
+
+**Ownership, and the TEMPORARY compatibility source** (owner: "Step 3 owns approved visual facts for characters,
+places, and objects. Do not turn Direction approval into a permanent substitute"). Each shot's record says where every
+approval comes from (``approvals``):
+- people and objects: their facts come from Step 3 (``step3``), and where the approved record names its sheet card,
+  only that card may be used (``card_findings``, C-07's rule);
+- ``direction_compat`` stands in, until Slice 2, for what Step 3 cannot approve yet: (1) a place's existence and look
+  (places have no Step 3 record: D-2 keeps them in the Background Bible, and no place pack exists), and (2) the exact
+  picture of a sheet (a Step 3 record names its card, never the picture: "the version a sheet was drawn from (M2)" is
+  not built). For those two only, the owner's approval of the current Direction and the picture it holds count. Slice
+  2 is to replace (1) with an approved Step 3 place record and its approved views, and (2) with a Step 3 pin of the
+  sheet picture; then ``direction_compat`` is removed. It is never used for a person's or an object's facts.
 
 **Versions** (``versions``): the approved Direction's digest, each needed record's version and digest, each needed
 asset's pinned picture. 05 records them per shot; the keyframe compares (``stale``).
@@ -94,13 +113,20 @@ PICTURE_CHANGED = "FACT_PICTURE_CHANGED"
 PICTURE_NOT_APPROVED = "FACT_PICTURE_NOT_APPROVED"
 PROP_DRESSING = "FACT_PROP_DRESSING_UNLINKED"
 OUTFIT_LATER = "FACT_OUTFIT_LATER"
+REFERENCE_NOT_APPROVED = "FACT_REFERENCE_NOT_APPROVED"
+REFERENCE_UNTRACED = "FACT_REFERENCE_UNTRACED"
+SHEET_NOT_STEP3_CARD = "FACT_SHEET_NOT_STEP3_CARD"
+KEYFRAME_UNCHECKED = "FACT_KEYFRAME_UNCHECKED"
+KEYFRAME_STALE = "FACT_KEYFRAME_STALE"
+ANCHOR_LEFT_OUT = "FACT_ANCHOR_LEFT_OUT"
 DOOR_UNCONFIRMED = "FACT_DOOR_UNCONFIRMED"
 
 LEVEL = {SOURCE_UNAVAILABLE: HOLD, PLACE_NOT_APPROVED: HOLD, PLACE_NO_REFERENCE: HOLD, CAST_NOT_APPROVED: HOLD,
          CAST_NO_REFERENCE: HOLD, PROP_UNLINKED: HOLD, PROP_NOT_APPROVED: HOLD, PROP_NO_REFERENCE: HOLD,
          DOOR_CONFLICT: HOLD, OUTFIT_CONFLICT: HOLD, STALE: HOLD, PICTURE_NOT_APPROVED: HOLD,
-         PLACE_LAYOUT_UNAPPROVED: NOTE, PICTURE_CHANGED: NOTE, PROP_DRESSING: NOTE, DOOR_UNCONFIRMED: NOTE,
-         OUTFIT_LATER: NOTE}
+         REFERENCE_NOT_APPROVED: HOLD, REFERENCE_UNTRACED: HOLD, SHEET_NOT_STEP3_CARD: HOLD, KEYFRAME_UNCHECKED: HOLD,
+         KEYFRAME_STALE: HOLD, PLACE_LAYOUT_UNAPPROVED: NOTE, PICTURE_CHANGED: NOTE, PROP_DRESSING: NOTE,
+         DOOR_UNCONFIRMED: NOTE, OUTFIT_LATER: NOTE, ANCHOR_LEFT_OUT: NOTE}
 STEPS = {"step2": "Step 2 (Script)", "step3": "Step 3 (Characters & Places)", "step4": "Step 4 (Direction)",
          "step5": "Step 5 (Storyboard)"}
 
@@ -113,6 +139,12 @@ DIRECTION_NOT_APPROVED = "direction_not_owner_approved"
 
 _DOOR_MATERIAL = {consistency.DIRECTION_DOOR_MATERIAL: "step4", consistency.STORYBOARD_DOOR_MATERIAL: "step5"}
 CLOSE = frozenset({"ECU", "CU", "MCU"})
+
+# Where an approval comes from (``approvals`` in a shot's record). Step 3 owns the visual facts of characters, places and
+# objects; ``direction_compat`` is the TEMPORARY compatibility source described in the module docstring.
+STEP3 = "step3"
+DIRECTION_COMPAT = "direction_compat"
+STATE_SHEET = "state_sheet"  # an owner-approved state sheet (W4) drawn from the approved base picture
 # Re-review: what a shot's end says is not in its first frame (the keyframe); it reaches the clip (06), not gated here.
 LATER_FIELDS = frozenset({"exit_state"})  # framing sizes whose loose set dressing is a note, never a hold
 
@@ -550,6 +582,125 @@ def outfit_conflicts(direction_doc: dict[str, Any], shot_id: str, frame: dict[st
     return out
 
 
+# --- pictures: what may be sent (the second gap: everything added or replaced after the first check) ----------------
+
+
+def card_of(package: dict[str, Any] | None, entity: str) -> str | None:
+    """The sheet card Step 3's approved record names for ``entity`` in its state (C-07's reading, ``pins.sheets``), or
+    None when the record names none (or is not approved)."""
+    item = _lookup(package, entity) or {}
+    if item.get("approved") is not True:
+        return None
+    sheets = (((package or {}).get("pins") or {}).get("sheets") or {}).get(item.get("recordKey")) or {}
+    card = (sheets.get("record" if item.get("stateKey") is None else item.get("stateKey")) or {}).get("cardId")
+    return card if isinstance(card, str) and card else None
+
+
+def card_findings(package: dict[str, Any] | None, sources: dict[str, Any] | None, asset_ids: list[str],
+                  shot_id: str) -> list[dict[str, Any]]:
+    """Step 3 owns which sheet is a character's or an object's: where its approved record names a card, the sheet the
+    draw uses must be that card (C-07's rule); another card holds."""
+    out = []
+    for asset_id in asset_ids:
+        entity = str(asset_id).split(":", 1)[-1]
+        card = card_of(package, entity)
+        doc = ((sources or {}).get(asset_id) or {}).get("docId")
+        if card and doc != card:
+            out.append(_finding(SHEET_NOT_STEP3_CARD, "step3", asset_id,
+                                f"{shot_id} would use the sheet {doc or 'none'} for {asset_id}, but its approved Step 3 "
+                                f"record names the sheet {card}. Use that sheet, or approve the other one at Step 3."))
+    return out
+
+
+def approved_pictures(direction_doc: dict[str, Any], candidates: list[dict[str, Any]],
+                      shot_id: str) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """``(findings, approved)``: each picture that may be sent (``candidates``: ``{assetId, imageRef, kind}``, ``kind``
+    one of ``sheet``, ``state``, ``view``, ``effect``) checked before anything is paid for, and the approved ones by
+    picture address with where their approval comes from. Approved: a character's, object's or place's picture equal to
+    the one the owner-approved Direction holds (``direction_compat``); an owner-approved state sheet (``state``, which
+    ``rc3_state_refs`` takes only when it is approved and drawn from the current base picture). Never approved: a view
+    or plate of a place other than that picture (no approval exists for one yet), an ability's effect picture (its
+    approval covers its words, not the picture), anything else."""
+    out: list[dict[str, Any]] = []
+    approved: dict[str, str] = {}
+    snapshot = direction_doc.get("assetSources")
+    for c in candidates:
+        asset_id, ref, kind = str(c.get("assetId") or ""), c.get("imageRef"), c.get("kind")
+        if not isinstance(ref, str) or not ref:
+            continue
+        if kind == "state":
+            approved[ref] = STATE_SHEET
+        elif kind in ("sheet", "view") and ref == _picture(snapshot, asset_id):
+            approved[ref] = DIRECTION_COMPAT
+        else:
+            what = {"view": "a view of the place that has no approval yet (Slice 2 adds approved place views)",
+                    "effect": "an ability's effect picture, whose approval covers its words but not the picture"}.get(
+                str(kind), "a picture with no approval")
+            out.append(_finding(REFERENCE_NOT_APPROVED, "step3", asset_id,
+                                f"{shot_id} would send {asset_id} as {what}. Only approved pictures may reach the "
+                                "model: approve it at Step 3, or draw the shot from the approved picture.",
+                                kind=kind, imageRef=ref))
+    return out, approved
+
+
+def final_findings(references: list[dict[str, Any]], approved: dict[str, str], shot_id: str) -> list[dict[str, Any]]:
+    """Just before the provider call: every picture reference sent traces to a picture ``approved_pictures`` passed
+    (a crop by the sheet it was cut from). A defence in depth; the candidates were checked before anything was paid."""
+    out = []
+    for r in references or []:
+        if not isinstance(r, dict) or not r.get("imageRef"):
+            continue
+        source = r.get("sheetImageRef") if r.get("crop") else r.get("imageRef")
+        if source not in approved:
+            out.append(_finding(REFERENCE_UNTRACED, "step5", str(r.get("assetId") or r.get("name") or "?"),
+                                f"{shot_id} was about to send a picture ({r.get('assetId') or r.get('name')}) that "
+                                "was not checked as approved; nothing was sent.", imageRef=r.get("imageRef")))
+    return out
+
+
+def frame_passed(frame: Any) -> bool:
+    """A keyframe whose current picture is the one drawn after the gate passed (``factGate.imageKey``, written with
+    the picture): never one drawn with the gate off, restored from its history, or held."""
+    if not isinstance(frame, dict) or not frame.get("imageKey"):
+        return False
+    record = frame.get("factGate")
+    return isinstance(record, dict) and record.get("status") == PASS and record.get("imageKey") == frame["imageKey"]
+
+
+def clip_passed(clip: Any) -> bool:
+    """A clip rendered after the gate passed for it (its ``factGate``, written before the render)."""
+    record = clip.get("factGate") if isinstance(clip, dict) else None
+    return isinstance(record, dict) and record.get("status") == PASS
+
+
+def keyframe_findings(frame: Any, now: dict[str, Any], shot_id: str) -> list[dict[str, Any]]:
+    """Step 6: the keyframe a clip (or 06) starts from must have passed the gate for its current picture, and the
+    approved facts it was drawn from must be the current ones."""
+    if not frame_passed(frame):
+        return [_finding(KEYFRAME_UNCHECKED, "step5", shot_id,
+                         f"The keyframe of {shot_id} was not drawn through the fact check (drawn with it off, held, or "
+                         "an older picture restored). Draw it again with the check on; nothing was rendered.")]
+    drawn = ((frame.get("factGate") or {}).get("versions") or {}).get("fingerprint")
+    if drawn != now.get("fingerprint"):
+        return [_finding(KEYFRAME_STALE, "step5", shot_id,
+                         f"An approved fact or picture of {shot_id} changed after its keyframe was drawn. Draw the "
+                         "keyframe again; nothing was rendered.", was=drawn, now=now.get("fingerprint"))]
+    return []
+
+
+def left_out(what: str, shot_id: str, why: str) -> dict[str, Any]:
+    """The note for a continuity picture (the previous shot, a neighbour, a chained clip's last frame) left out
+    because its own picture did not pass the gate; the draw goes on without it, as when it cannot be read."""
+    return _finding(ANCHOR_LEFT_OUT, "step5", what, f"{shot_id}: {what} was left out: {why}")
+
+
+def with_findings(result: dict[str, Any], findings: list[dict[str, Any]]) -> dict[str, Any]:
+    """``result`` (``check_shot``'s) with more findings, its status and tasks recomputed."""
+    every = [*result["findings"], *findings]
+    status = HELD if any(f["level"] == HOLD for f in every) else PASS
+    return {**result, "status": status, "findings": every, "tasks": tasks({result["shotId"]: every})}
+
+
 # --- the gate ---------------------------------------------------------------------------------------------------------------
 
 
@@ -602,12 +753,30 @@ def check_shot(direction_doc: dict[str, Any] | None, shot_id: str, *, spec: dict
             found, props = _props(doc, shot_id, spec, package, sources)
             findings += found
             findings += outfit_conflicts(doc, shot_id, frame, spec, package)
+            findings += card_findings(package, sources, [f"CHAR:{c}" for c in cast] + props, shot_id)
     findings += door or []
     now = versions(doc, package, sources, cast, props, places, approvers)
     findings += stale(earlier, now, shot_id)
     status = HELD if any(f["level"] == HOLD for f in findings) else PASS
     return {"schema": SCHEMA, "shotId": shot_id, "status": status, "findings": findings,
-            "tasks": tasks({shot_id: findings}), "versions": now}
+            "tasks": tasks({shot_id: findings}), "versions": now,
+            "approvals": approvals(package, cast, props, places)}
+
+
+def approvals(package: dict[str, Any] | None, cast: list[str], props: list[str],
+              places: list[str]) -> dict[str, dict[str, Any]]:
+    """Where each needed asset's approval comes from: its facts (``step3`` for people and objects, ``direction_compat``
+    for places until Slice 2), the sheet card Step 3 names (or None), and its picture (``direction_compat`` until Step 3
+    pins sheet pictures)."""
+    out: dict[str, dict[str, Any]] = {}
+    for entity in cast:
+        out[f"CHAR:{entity}"] = {"facts": STEP3, "card": card_of(package, entity), "picture": DIRECTION_COMPAT}
+    for asset_id in props:
+        out[asset_id] = {"facts": STEP3, "card": card_of(package, asset_id.split(":", 1)[1]),
+                         "picture": DIRECTION_COMPAT}
+    for asset_id in places:
+        out[asset_id] = {"facts": DIRECTION_COMPAT, "card": None, "picture": DIRECTION_COMPAT}
+    return dict(sorted(out.items()))
 
 
 def stale(earlier: dict[str, Any] | None, now: dict[str, Any], shot_id: str) -> list[dict[str, Any]]:

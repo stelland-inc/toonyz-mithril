@@ -192,6 +192,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     "app/services/rc4_fact_gate.py::shot": (CONSUMER, None, "shot_spec and handoff_facts, dispatched; door_conflicts"),
     "app/services/rc4_fact_gate.py::storyboard_shots": (CONSUMER, None, "_storyboard_shots, in S2-A's context"),
     "app/services/rc4_fact_gate.py::_storyboard_shots": (CONSUMER, None, "shot, per shot of the Direction"),
+    "app/services/rc4_fact_gate.py::step6_shots": (CONSUMER, None, "shot, per shot of the storyboard (06's gate)"),
+    "app/workers/handlers/rc3_clip_generation.py::_fact_gate": (CONSUMER, None, "the service's shot (the clip's gate)"),
     # SC-2c: the presence check reads a staging reply's in_frame and performances; who is there comes from the engine
     # result stage_scenes passes it (its evaluated states), never from a walk of its own. The repair's scope (SC2C-R-H1)
     # compares the first and the repaired reply's in_frame, performances and reacts_to.

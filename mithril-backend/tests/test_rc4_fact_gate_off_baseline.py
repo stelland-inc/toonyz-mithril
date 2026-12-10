@@ -1,5 +1,6 @@
-"""Fact authority Slice 1 off-identity: with ``rc4_fact_gate_enabled`` off, every keyframe request and every frame and
-storyboard write equals the **base's**, with the newest request parts on (CD-109 with the hand-off, and S2-A).
+"""Fact authority off-identity: with ``rc4_fact_gate_enabled`` off, every keyframe request, every clip submit and every
+frame, storyboard, plan and clip write equals the **base's**, with the newest request parts on (CD-109 with the
+hand-off, and S2-A): the keyframe job, the storyboard (05) job, and Step 6's plan (06) and clip jobs.
 
 ``fixtures/rc4_fact_gate_off_baseline.json`` holds the SHA-256 of each output below as the base ``b29d33faf`` (S2-A
 R4-1) produced it. It was written by running this same file on a ``git archive`` of the base, with only this test
@@ -21,7 +22,7 @@ from pathlib import Path
 import pytest
 
 from app.core import rc3_scene_graph as sg
-from tests.test_cd105_handoff_off_baseline import SHOTS
+from tests.test_cd105_handoff_off_baseline import CLIP_SHOTS, SHOTS
 from tests.test_rc4_render_off_baseline import _norm
 
 GOLDEN = Path(__file__).parent / "fixtures" / "rc4_fact_gate_off_baseline.json"
@@ -120,11 +121,53 @@ async def test_the_storyboard_job_equals_the_base(monkeypatch, registered):
     _check("05", {"sent": state.sent, "writes": writes, "result": result})
 
 
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+@pytest.mark.parametrize("shot_id", CLIP_SHOTS)
+async def test_the_clip_equals_the_base(monkeypatch, registered, shot_id):
+    """Step 6: the clip job with the demo's render switches and the newest parts on."""
+    from app.workers.handlers import rc3_clip_generation as handler
+    from tests import test_rc3_clip_handler as ct
+    from tests.test_cd105_handoff_off_baseline import DEMO_ON, clip_env
+
+    state = clip_env(monkeypatch, shot_id)
+    for name in DEMO_ON:
+        monkeypatch.setattr(handler.settings, name, True)
+    monkeypatch.setattr(handler.settings, "rc3_visual_qa_enabled", False)
+    _settings(monkeypatch, handler.settings)
+    result = await handler.process_rc3_clip("clip-SH1")
+    assert result["status"] == "completed", state.queue.failures
+    clip = state.runs.clips[shot_id]
+    assert "factGate" not in clip
+    _check(f"clip {shot_id}", {
+        "submits": [x.model_dump() for inst in ct.FakeSeedance.instances for x, _ in inst.submits],
+        "clip": _stable({k: v for k, v in clip.items() if k not in ("runConfig", "envConfig")}),
+        "result": result})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("room", [False, True])
+async def test_the_video_request_job_equals_the_base(monkeypatch, registered, room):
+    """Step 6: the 06 job (the clip plan) with the newest parts on."""
+    from app.workers.handlers import rc3_video_request_generation as handler
+    from tests.test_cd106_shot_facts_off_baseline import video_job
+
+    state = video_job(monkeypatch, True, room)
+    _settings(monkeypatch, handler.settings)
+    result = await handler.process_rc3_video_request("plan-1")
+    assert result["status"] == "completed", state.queue.failures
+    assert len(state.sent) == 1 and not any("factGate" in w for w in state.runs.writes)
+    writes = [_stable({k: v for k, v in w.items() if k not in ("runConfig", "envConfig")}) for w in state.runs.writes]
+    _check(f"06 {int(room)}", {"sent": state.sent, "writes": writes, "result": result})
+
+
 def test_zz_the_baseline_covers_every_scenario():
-    keys = {f"keyframe {s} {c}" for s in SHOTS for c in CASES} | {"05"}
+    keys = ({f"keyframe {s} {c}" for s in SHOTS for c in CASES} | {"05"} | {f"clip {s}" for s in CLIP_SHOTS}
+            | {"06 0", "06 1"})
     if WRITE:
         assert set(OUT) == keys, sorted(keys ^ set(OUT))
         Path(WRITE).write_text(json.dumps({"base": BASE, "outputs": OUT}, indent=1, sort_keys=True) + "\n")
         return
     golden = json.loads(GOLDEN.read_text())
-    assert golden["base"] == BASE and set(golden["outputs"]) == keys and len(keys) == 4 * len(SHOTS) + 1
+    assert golden["base"] == BASE and set(golden["outputs"]) == keys
+    assert len(keys) == 4 * len(SHOTS) + 1 + len(CLIP_SHOTS) + 2

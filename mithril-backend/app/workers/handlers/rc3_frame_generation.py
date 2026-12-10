@@ -158,18 +158,20 @@ async def process_rc3_frame(job_id: str) -> dict:
         style_prompt = image_settings.get("stylePrompt") or ""
         # #1027 S9: the sheets as they are now, so a redraw reaches this frame without a new direction.
         sources = await live_asset_sources(runs, project_id, direction_doc)
-        # Fact authority, Slice 1 (rc4_fact_gate_enabled): every place, person and object the shot shows must be approved
-        # by the owner and agree with the text before anything below is paid for; a hold fails the frame, its tasks
-        # recorded as ``factGate``. Off: nothing is read and nothing is written.
-        if settings.rc4_fact_gate_enabled:
+        # Fact authority (rc4_fact_gate_enabled): every place, person and object the shot shows must be approved by the
+        # owner and agree with the text, and every picture that may be sent must be an approved one, before anything
+        # below is paid for; a hold fails the frame, its tasks recorded as ``factGate``. Off: nothing is read or written.
+        fact_gate_on = settings.rc4_fact_gate_enabled
+        fact_gate: dict[str, Any] | None = None
+        fact_gate_approved: dict[str, str] = {}
+        fact_gate_notes: list[dict[str, Any]] = []
+        if fact_gate_on:
             built, refused = await rc4_fact_gate_service.package(runs, project_id, run_id)
             fact_gate = rc4_fact_gate_service.shot(
                 direction_doc, shot_id, built=built, refused=refused, sources=sources, frame=frame,
                 keyframe_fixes=settings.rc3_keyframe_fixes_enabled,
                 earlier=((storyboard_doc.get("factGate") or {}).get("shots") or {}).get(shot_id))
-            await write_frame({"factGate": fact_gate})
-            if fact_gate["status"] == rc4_fact_gate.HELD:
-                return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
+        live_sources = sources
         # #1027 S13: the frame as #1027 builds it from the live sheets, before the RC4 parts change it; the
         # per-shot input check rebuilds the same shape.
         inputs_request = rc3_storyboard.frame_request(frame, sources)
@@ -188,6 +190,24 @@ async def process_rc3_frame(job_id: str) -> dict:
             first_frame=settings.rc3_keyframe_fixes_enabled, skip_stale=integrity, locked=state_locked,
         )
         trail.step(rc3_env_trace.ZONE_VIEW, sources)
+        if fact_gate is not None:
+            # The pictures that may be sent, after the free swaps above (store reads only) and before the first paid
+            # call (the place step's people check): the sheets as swapped, the plate the place step would pick, an
+            # ability's effect.
+            extra: list[dict[str, Any]] = []
+            if fact_gate["status"] != rc4_fact_gate.HELD:
+                if settings.rc3_place_sets_enabled:
+                    extra += await rc4_fact_gate_service.plate_candidates(
+                        runs, project_id, sources, rc3_shot_spec.build(direction_doc, shot_id, set()),
+                        list(frame.get("asset_ids") or []), integrity=integrity, locked=state_locked)
+                extra += rc4_fact_gate_service.effect_candidates(*await ability_parts(
+                    runs, project_id, direction_doc, shot_id, settings.rc3_abilities_enabled))
+            needed = [*(frame.get("asset_ids") or []), *((fact_gate.get("versions") or {}).get("pictures") or {})]
+            fact_gate, fact_gate_approved = rc4_fact_gate_service.pictures(
+                direction_doc, fact_gate, rc4_fact_gate_service.candidates(needed, sources, live_sources, extra))
+            await write_frame({"factGate": fact_gate})
+            if fact_gate["status"] == rc4_fact_gate.HELD:
+                return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
         identity_on = settings.rc3_identity_assets_enabled
         face_hidden: set[str] = set()
         if identity_on:
@@ -498,6 +518,9 @@ async def process_rc3_frame(job_id: str) -> dict:
             neighbours_sent = await rc3_neighbours.gather(
                 runs, ids[:4], direction_doc, storyboard_doc, shot_id,
                 download=download_image, room=max(0, limit - len(images)),
+                # Fact authority: only neighbours whose own picture passed the gate (left out otherwise, as unusable).
+                **({"accept": rc4_fact_gate.frame_passed, "accept_clip": rc4_fact_gate.clip_passed}
+                   if fact_gate_on else {}),
             )
             images.extend(neighbours_sent["images"])
             labels.extend(neighbours_sent["labels"])
@@ -520,6 +543,13 @@ async def process_rc3_frame(job_id: str) -> dict:
                 budget_omitted.append({**rc3_reference_budget.continuity_entry(
                     rc3_reference_budget.PREVIOUS_SHOT, before, prior.get("imageKey"), "continuity"),
                     "reason": rc3_reference_budget.BUDGET})
+            if (fact_gate_on and prior and prior.get("status") == "done" and prior.get("imageUrl")
+                    and not rc4_fact_gate.frame_passed(prior)):
+                # Fact authority: a previous shot whose own picture did not pass the gate is not sent (as when it
+                # cannot be read); recorded as a note.
+                fact_gate_notes.append(rc4_fact_gate.left_out(
+                    f"the previous shot {before}", shot_id, "its picture did not pass the fact check"))
+                prior = None
             if (
                 prior and prior.get("status") == "done" and prior.get("imageUrl") and room_left
                 and (not settings.rc3_shot_spec_enabled or _anchorable(prior))
@@ -731,6 +761,14 @@ async def process_rc3_frame(job_id: str) -> dict:
             # from, pinned before the call (fail-open: a refusal or a fault pins nothing and changes nothing).
             render_pins = await rc4_render_pins.keyframe_pins(
                 runs, project_id, run_id, direction_doc, shot_id, references, sources, job_id=job_id)
+        if fact_gate is not None:
+            # Fact authority: the list as sent traces to the pictures checked before anything was paid (a crop by its
+            # sheet); a picture that does not holds the frame here, with no image call.
+            fact_gate = rc4_fact_gate.with_findings(
+                fact_gate, [*fact_gate_notes, *rc4_fact_gate.final_findings(references, fact_gate_approved, shot_id)])
+            await write_frame({"factGate": fact_gate})
+            if fact_gate["status"] == rc4_fact_gate.HELD:
+                return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
         await progress.mark(job, "drawing", write_frame)
         started = time.monotonic()
         try:
@@ -793,6 +831,8 @@ async def process_rc3_frame(job_id: str) -> dict:
             {
                 "status": "done",
                 "imageKey": image_key,
+                # Fact authority: the picture this gate record passed (``rc4_fact_gate.frame_passed``).
+                **({"factGate": {**fact_gate, "imageKey": image_key}} if fact_gate is not None else {}),
                 "imageUrl": image_url,
                 "imagePrompt": request_parts["prompt"],
                 # Evidence (intent rc3-qa-evidence-can-mislead): the whole text the image model got,

@@ -147,8 +147,12 @@ async def gather(
     *,
     download: Download,
     room: int,
+    accept: Callable[[dict[str, Any]], bool] | None = None,
+    accept_clip: Callable[[dict[str, Any]], bool] | None = None,
 ) -> dict[str, Any]:
-    """The neighbours of a redrawn keyframe: ``{images, labels, roles, text, record}``; never raises."""
+    """The neighbours of a redrawn keyframe: ``{images, labels, roles, text, record}``; never raises. Fact authority:
+    with ``accept`` (``accept_clip``), a neighbour frame (the previous shot's clip) counts only when it also passes it;
+    None (the default) changes nothing."""
     before_id, after_id = neighbours(direction_doc, shot_id)
     out: dict[str, Any] = {"images": [], "labels": [], "roles": [], "text": None,
                            "record": {"before": None, "after": None}}
@@ -159,11 +163,11 @@ async def gather(
     if before_id and room > len(out["images"]):
         try:
             frame = await runs.get_frame(*ids, before_id) or {}
-            if usable(frame, before_id, storyboard_doc):
+            if usable(frame, before_id, storyboard_doc) and (accept is None or accept(frame)):
                 image, source, label = None, BEFORE_FRAME, LABEL_PREVIOUS
                 try:
                     clip = await current_clip(runs, ids, storyboard_doc, before_id, frame)
-                    if clip is not None:
+                    if clip is not None and (accept_clip is None or accept_clip(clip)):
                         image = await clip_last_frame(clip, download)
                         if image is not None:
                             source, label = BEFORE_CLIP, LABEL_CLIP_END
@@ -181,7 +185,7 @@ async def gather(
     if after_id and room > len(out["images"]):
         try:
             frame = await runs.get_frame(*ids, after_id) or {}
-            if usable(frame, after_id, storyboard_doc):
+            if usable(frame, after_id, storyboard_doc) and (accept is None or accept(frame)):
                 out["images"].append(await download(frame["imageUrl"]))
                 out["labels"].append(LABEL_NEXT)
                 out["roles"].append(ROLE_AFTER)
