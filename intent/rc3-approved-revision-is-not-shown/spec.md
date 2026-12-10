@@ -126,7 +126,8 @@ Helper (`revision.test.ts`):
 - R5. The chain broken (a save's `baseDigest` isn't the previous digest), or the last digest isn't the current one:
   `null`.
 - R6. `versionOfDigest`: an approval at v2 time, then two edits: v2. A counting approval after a reset to v1's text:
-  the current version. An approval of v1's digest given before an edit and a reset: v1. A digest not in the chain,
+  the current version. An approval at v1, then an edit, a reset to v1's text and another edit (the approval doesn't
+  count): v1, not v3. A digest not in the chain,
   a `null` `at` on a candidate, or no `approvedAt`: `null`.
 - R7. `frameImages`: three draws, restored once: numbers by `drawnAt`, unchanged by the restore. A history entry
   without `imageUrl` keeps its number. One `drawnAt: null`: `null`.
