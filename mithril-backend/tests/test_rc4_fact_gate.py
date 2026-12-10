@@ -27,6 +27,31 @@ SOURCES = {
 APPROVERS = frozenset({"owner-1"})
 
 
+def room_read(view_ref: str, *, key: str = "room_flat", asset: str = "BG:L1", zones: tuple = (),
+              leads: dict | None = None, views: list | None = None, version: int = 1) -> dict:
+    """Slice 2: an approved Step 3 place record as the gate reads it (K-4 with its place pack): invented data."""
+    master = {"viewId": "master", "imageRef": view_ref, "baseImageRef": None, "role": "master", "faces": None,
+              "pose": {"x": 2.0, "y": 0.3, "z": 1.3, "yaw": 0.0, "hfov": 70.0}, "size": [1280, 720], "crops": {},
+              "lookOnly": False, "peopleCheck": "pass"}
+    zone_entries = [{"zoneId": z, "point": [1.0, 1.0], "lying": None, "leadsTo": None} for z in zones]
+    zone_entries += [{"zoneId": z, "point": None, "lying": None, "leadsTo": room} for z, room in (leads or {}).items()]
+    return {key: {"state": "approved", "roomKey": key, "version": version, "objectWords": {}, "pack": {
+        "frameId": "frm_flat", "room": {"polygon": [[0, 0], [4, 0], [4, 4], [0, 4]], "height": 2.5}, "openings": [],
+        "objects": [], "zones": zone_entries, "bindings": [{"assetId": asset}] if asset else [],
+        "views": [master] if views is None else views, "items": []}}}
+
+
+ROOMS = room_read("https://cdn/flat.png")
+# Slice 2: the approved place records the jobs' place reader returns (set per environment by ``use_places``).
+PLACES: dict = {"rooms": {}}
+
+
+def use_places(doc: dict, **kw) -> dict:
+    """The environment's own background picture as the master view of an approved place record binding BG:L1."""
+    PLACES["rooms"] = room_read(doc["assetSources"]["BG:L1"]["imageRef"], **kw)
+    return PLACES["rooms"]
+
+
 def _direction(**extra) -> dict:
     doc = {"directionDigest": "dd", "approval": dict(OWNER), "assetSources": copy.deepcopy(SOURCES),
            "assets": [{"asset_id": a} for a in ("CHAR:C_MINA", "CHAR:C_JUN", "BG:L1", "ITEM:I_MINA_PHONE")],
@@ -57,7 +82,7 @@ def _facts(**extra) -> dict:
 
 def _check(**kw) -> dict:
     args = {"spec": _spec(), "facts": _facts(), "package": _package(), "sources": copy.deepcopy(SOURCES),
-            "approvers": APPROVERS}
+            "approvers": APPROVERS, "rooms": copy.deepcopy(ROOMS)}
     args.update(kw)
     return g.check_shot(kw.pop("direction", None) or _direction(), "S1", **{k: v for k, v in args.items()
                                                                           if k != "direction"})
@@ -131,22 +156,30 @@ def test_everything_approved_and_visible_passes():
 # --- places ----------------------------------------------------------------------------------------------------------------
 
 
-def test_a_place_not_in_the_approved_direction_is_held():
-    doc = _direction(assets=[{"asset_id": "CHAR:C_MINA"}])
-    assert (g.PLACE_NOT_APPROVED, "BG:L1") in _codes(_check(direction=doc))
+def test_a_place_no_approved_step3_record_binds_is_held_whatever_the_direction_says():
+    """Slice 2 (D4): the Direction never stands in for a place; only an approved Step 3 place record binds it."""
+    result = _check(rooms={})
+    assert _codes(result) == [(g.PLACE_NOT_APPROVED, "BG:L1")] and result["findings"][0]["step"] == "step3"
+    assert "no approved Step 3 place record" in result["findings"][0]["message"]
+    other = _check(rooms=room_read("https://cdn/flat.png", asset="BG:L9"))
+    assert (g.PLACE_NOT_APPROVED, "BG:L1") in _codes(other)
+    twice = {**room_read("u1"), **room_read("u2", key="room_flat_b")}
+    found = [f for f in _check(rooms=twice)["findings"] if f["subject"] == "BG:L1"]
+    assert found[0]["code"] == g.PLACE_NOT_APPROVED and "room_flat, room_flat_b" in found[0]["message"]
 
 
-def test_a_place_without_its_picture_is_held():
-    sources = copy.deepcopy(SOURCES)
-    sources["BG:L1"]["imageRef"] = ""
-    result = _check(sources=sources)
-    assert (g.PLACE_NO_REFERENCE, "BG:L1") in _codes(result) and result["status"] == g.HELD
+def test_a_place_without_an_approved_main_picture_is_held():
+    view = {**ROOMS["room_flat"]["pack"]["views"][0], "role": "view"}
+    result = _check(rooms=room_read("https://cdn/flat.png", views=[view]))
+    assert _codes(result) == [(g.PLACE_NO_REFERENCE, "BG:L1")] and result["status"] == g.HELD
 
 
-def test_a_place_without_an_approved_layout_is_a_note_never_a_hold():
-    result = _check(facts=_facts(roomless=True))
-    assert _codes(result) == [(g.PLACE_LAYOUT_UNAPPROVED, "BG:L1")]
-    assert result["status"] == g.PASS and result["findings"][0]["level"] == g.NOTE
+def test_a_place_s_approval_is_its_step3_record_version():
+    result = _check(rooms=room_read("https://cdn/flat.png", version=4))
+    assert result["approvals"]["BG:L1"] == {"facts": g.STEP3, "record": "room_flat", "version": 4, "picture": g.STEP3}
+    assert result["versions"]["places"] == {"room_flat": 4}
+    assert _check(rooms=room_read("https://cdn/flat.png", version=5))["versions"]["fingerprint"] != result[
+        "versions"]["fingerprint"]
 
 
 def test_every_place_of_the_frame_and_the_direction_shot_is_checked():
@@ -154,7 +187,7 @@ def test_every_place_of_the_frame_and_the_direction_shot_is_checked():
     assert (g.PLACE_NOT_APPROVED, "BG:L2") in _codes(result)
     assert not [c for c in _codes(result) if c[1] == "BG:L1"]  # BG:L1 (the Direction's) is checked too, and approved
     result = _check(frame={"shot_id": "S1", "asset_ids": ["CHAR:C_MINA"]})  # review M5b: no BG in 05's frame
-    assert result["status"] == g.PASS and result["versions"]["pictures"]["BG:L1"] == "https://cdn/flat.png"
+    assert result["status"] == g.PASS and result["versions"]["places"] == {"room_flat": 1}
 
 
 def test_a_shot_bound_to_no_place_is_held():
@@ -164,8 +197,7 @@ def test_a_shot_bound_to_no_place_is_held():
     assert (g.PLACE_NOT_APPROVED, g.NO_PLACE) in _codes(result) and result["status"] == g.HELD
 
 
-@pytest.mark.parametrize("asset_id, where", [("BG:L1", "facts"), ("CHAR:C_MINA", "cast"),
-                                             ("ITEM:I_MINA_PHONE", "prop")])
+@pytest.mark.parametrize("asset_id, where", [("CHAR:C_MINA", "cast"), ("ITEM:I_MINA_PHONE", "prop")])
 def test_a_picture_redrawn_after_the_owner_approved_the_direction_is_not_approved(asset_id, where):
     sources = copy.deepcopy(SOURCES)
     sources[asset_id]["imageRef"] = "https://cdn/redrawn.png"  # the live sheet now; the Direction keeps the old one
@@ -173,6 +205,23 @@ def test_a_picture_redrawn_after_the_owner_approved_the_direction_is_not_approve
     result = _check(sources=sources, spec=_spec(props=[prop]))
     assert _codes(result) == [(g.PICTURE_NOT_APPROVED, asset_id)] and result["status"] == g.HELD
     assert result["findings"][0]["step"] == "step3"
+
+
+def test_a_zone_seen_beyond_the_place_needs_an_approved_connected_place_with_a_picture():
+    """Slice 2: the hallway is fine once an approved place record holds it (here: the flat's pack leads zone_hall to
+    the hallway's record, which has its own picture); a connected record with no picture holds."""
+    facts = _facts(shown=["zone_room", "zone_hall"])
+    hall = room_read("https://cdn/hall.png", key="room_hall", asset="")
+    rooms = {**room_read("https://cdn/flat.png", leads={"zone_hall": "room_hall"}), **hall}
+    assert _check(facts=facts, rooms=rooms)["status"] == g.PASS
+    no_picture = {**rooms, "room_hall": {**hall["room_hall"], "pack": {**hall["room_hall"]["pack"], "views": []}}}
+    found = _check(facts=facts, rooms=no_picture)["findings"]
+    assert [(f["code"], f["subject"]) for f in found] == [(g.PLACE_NO_REFERENCE, "room_hall")]
+    unapproved = room_read("https://cdn/flat.png", leads={"zone_hall": "room_hall"})  # the hallway's record missing
+    assert (g.PLACE_NOT_APPROVED, "zone_hall") in _codes(_check(facts=facts, rooms=unapproved))
+    inside = {**room_read("https://cdn/flat.png"), **room_read("https://cdn/hall.png", key="room_hall", asset="",
+                                                               zones=("zone_hall",))}
+    assert _check(facts=facts, rooms=inside)["status"] == g.PASS  # the zone is a point of the hallway's own pack
 
 
 def test_a_zone_seen_through_an_open_door_is_held():
@@ -413,12 +462,12 @@ def test_no_staged_facts_no_door_check(monkeypatch):
 def test_versions_are_deterministic_and_follow_every_approved_input():
     one, two = _check()["versions"], _check()["versions"]
     assert one == two and one["records"] == {"chr_m": {"version": 2, "digest": "dm"}}
-    assert one["pictures"] == {"BG:L1": "https://cdn/flat.png", "CHAR:C_MINA": "https://cdn/mina.png"}
+    assert one["pictures"] == {"CHAR:C_MINA": "https://cdn/mina.png"} and one["places"] == {"room_flat": 1}
     package = _package()
     package["pins"]["records"]["chr_m"] = {"version": 3, "digest": "dm3"}
     assert _check(package=package)["versions"]["fingerprint"] != one["fingerprint"]
     sources = copy.deepcopy(SOURCES)
-    sources["BG:L1"]["imageRef"] = "https://cdn/flat-2.png"
+    sources["CHAR:C_MINA"]["imageRef"] = "https://cdn/mina-2.png"
     assert _check(sources=sources)["versions"]["fingerprint"] != one["fingerprint"]
 
 
@@ -430,11 +479,13 @@ def test_a_record_changed_since_05_is_stale_and_a_redrawn_picture_is_a_note():
     assert _codes(result) == [(g.STALE, "chr_m")] and result["findings"][0]["step"] == "step5"
     assert result["findings"][0]["was"] == {"version": 2, "digest": "dm"}
     sources = copy.deepcopy(SOURCES)
-    sources["BG:L1"]["imageRef"] = "https://cdn/flat-2.png"
+    sources["CHAR:C_MINA"]["imageRef"] = "https://cdn/mina-2.png"
     doc = _direction()
-    doc["assetSources"]["BG:L1"]["imageRef"] = "https://cdn/flat-2.png"  # the owner approved the new picture
+    doc["assetSources"]["CHAR:C_MINA"]["imageRef"] = "https://cdn/mina-2.png"  # the owner approved the new picture
     result = _check(direction=doc, sources=sources, earlier=earlier)
-    assert _codes(result) == [(g.PICTURE_CHANGED, "BG:L1")] and result["status"] == g.PASS
+    assert _codes(result) == [(g.PICTURE_CHANGED, "CHAR:C_MINA")] and result["status"] == g.PASS
+    newer = _check(rooms=room_read("https://cdn/flat.png", version=2), earlier=earlier)
+    assert [(f["code"], f["subject"], f["was"], f["now"]) for f in newer["findings"]] == [(g.STALE, "room_flat", 1, 2)]
 
 
 def test_no_05_record_no_stale_check():
@@ -487,6 +538,18 @@ def registered(monkeypatch):
     monkeypatch.setattr(sg, "_V2_READERS", {})  # isolated: restored after the test
     v2.register_readers()
     monkeypatch.setattr(get_settings(), "rc3_step3_approver_uids", "owner-1")
+    _fake_places(monkeypatch)
+
+
+def _fake_places(monkeypatch):
+    from app.services import rc4_fact_gate as service
+
+    PLACES["rooms"] = {}
+
+    async def approved_places(project_id):
+        return copy.deepcopy(PLACES["rooms"])
+
+    monkeypatch.setattr(service, "approved_places", approved_places)
 
 
 def _scene():
@@ -523,7 +586,7 @@ def test_the_scene_holds_exactly_the_shots_that_show_the_hallway(registered):
 
     doc = _scene()
     record = service.storyboard_shots(doc, built=SCENE_PACKAGE, refused=None, sources=doc["assetSources"],
-                                      frames=None, keyframe_fixes=True)
+                                      frames=None, keyframe_fixes=True, rooms=use_places(doc))
     assert set(record["held"]) == HALLWAY_SHOWN and set(SHOTS) - HALLWAY_SHOWN
     hall = [t for t in record["tasks"] if t["code"] == g.PLACE_NOT_APPROVED]
     assert len(hall) == 1 and set(hall[0]["shots"]) == HALLWAY_SHOWN and hall[0]["step"] == "step3"
@@ -579,6 +642,7 @@ async def _keyframe(monkeypatch, shot_id: str, package, prepare=None):
     state.runs.direction["assets"] = copy.deepcopy(ASSETS)
     state.runs.direction["assetSources"][ITEM] = dict(ITEM_SOURCE)
     state.runs.direction["approval"] = {**OWNER, "directionDigest": state.runs.direction["directionDigest"]}
+    use_places(state.runs.direction)
     for name in (*DEMO_ON, "rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc4_fact_gate_enabled"):
         monkeypatch.setattr(handler.settings, name, True)
     reads: list[str] = []
@@ -631,7 +695,7 @@ async def test_an_approved_keyframe_is_drawn_with_its_record(monkeypatch, regist
     assert state.runs.frame["factGate"]["status"] == g.PASS
     snap = state.runs.frame["factGate"]["snapshot"]
     assert snap["BG:L1"]["imageRef"] == state.runs.direction["assetSources"]["BG:L1"]["imageRef"]
-    assert snap["BG:L1"]["source"] == g.DIRECTION_COMPAT and g.frame_passed(state.runs.frame)
+    assert snap["BG:L1"]["source"] == g.STEP3 and g.frame_passed(state.runs.frame)  # Slice 2: the place record
 
 
 # --- the storyboard (05) job -----------------------------------------------------------------------------------------------
@@ -645,6 +709,7 @@ def _storyboard(monkeypatch, package, reply_frames=None):
     state = storyboard_job(monkeypatch, ())
     state.runs.direction["assetSources"][ITEM] = dict(ITEM_SOURCE)
     _bind(state.runs.direction)
+    use_places(state.runs.direction)
     state.runs.direction["approval"] = {**OWNER, "directionDigest": state.runs.direction["directionDigest"]}
     for name in ("rc3_handoff_carry_enabled", "rc4_fact_gate_enabled"):
         monkeypatch.setattr(handler.settings, name, True)

@@ -117,10 +117,17 @@ def writer(user: AuthenticatedUser) -> str:
 APPROVAL_AVAILABLE = False
 
 
+def approval_on() -> bool:
+    """Slice 2 (D3, fact authority): the decisions are also offered where the place pack is used, with the room records
+    switch and the fact gate switch both on (both off by default); elsewhere CD-29 stands."""
+    settings = get_settings()
+    return APPROVAL_AVAILABLE or bool(settings.rc4_room_records_enabled and settings.rc4_fact_gate_enabled)
+
+
 def available() -> dict[str, bool]:
     """What the page may offer: the decisions, only once they are turned on and this server can make a session reference
     (as on Stream G's page, review SP-1 L1: a key that is set but unusable refuses every decision)."""
-    decides = APPROVAL_AVAILABLE and references_can_be_made()
+    decides = approval_on() and references_can_be_made()
     return {"approve": decides, "discard": decides}
 
 
@@ -250,7 +257,7 @@ async def answer_count(body: AnswerCount, user: AuthenticatedUser) -> dict:
 async def _decide(action: str, body: Decide, user: AuthenticatedUser, session_ref: str | None) -> dict:
     root = await _allowed(body.projectId, user, write=True)
     by = writer(user)
-    if not APPROVAL_AVAILABLE:  # CD-29: the request's shape and the person are checked; the decision waits for SP-1
+    if not approval_on():  # CD-29: the request's shape and the person are checked; the decision waits for SP-1
         raise _refused("not_available_yet", "Approving and discarding rooms is not available yet",
                        status.HTTP_409_CONFLICT)
     try:

@@ -371,12 +371,14 @@ async def process_rc3_storyboard(job_id: str) -> dict:
         # no 05 call. Off: nothing is read or written.
         fact_gate_package: tuple[Any, Any] | None = None
         fact_gate_sources: dict[str, Any] | None = None
+        fact_gate_rooms: dict[str, dict[str, Any]] = {}
         if settings.rc4_fact_gate_enabled:
             fact_gate_package = await rc4_fact_gate_service.package(runs, project_id, run_id)
             fact_gate_sources = await live_asset_sources(runs, project_id, direction_doc)
+            fact_gate_rooms = await rc4_fact_gate_service.approved_places(project_id)  # Slice 2: Step 3 places
             fact_gate = rc4_fact_gate_service.storyboard_shots(
                 direction_doc, built=fact_gate_package[0], refused=fact_gate_package[1], sources=fact_gate_sources,
-                frames=None, keyframe_fixes=settings.rc3_keyframe_fixes_enabled)
+                frames=None, keyframe_fixes=settings.rc3_keyframe_fixes_enabled, rooms=fact_gate_rooms)
             if fact_gate["status"] == rc4_fact_gate.HELD:
                 await update_storyboard({
                     "status": "review",
@@ -457,7 +459,8 @@ async def process_rc3_storyboard(job_id: str) -> dict:
         if fact_gate_package is not None:
             fact_gate_after = rc4_fact_gate_service.storyboard_shots(
                 direction_doc, built=fact_gate_package[0], refused=fact_gate_package[1], sources=fact_gate_sources,
-                frames=list(storyboard.get("frames") or []), keyframe_fixes=settings.rc3_keyframe_fixes_enabled)
+                frames=list(storyboard.get("frames") or []), keyframe_fixes=settings.rc3_keyframe_fixes_enabled,
+                rooms=fact_gate_rooms)
             check_errors = [*check_errors, *(c for c in rc4_fact_gate.error_codes(fact_gate_after)
                                              if c not in check_errors)]
         await update_storyboard(

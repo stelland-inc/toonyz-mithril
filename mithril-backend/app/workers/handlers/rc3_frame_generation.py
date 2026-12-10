@@ -169,12 +169,14 @@ async def process_rc3_frame(job_id: str) -> dict:
         fact_gate_sheets: list[dict[str, Any]] = []
         built: dict[str, Any] | None = None
         refused: Any = None
+        fact_gate_rooms: dict[str, dict[str, Any]] = {}
         if fact_gate_on:
             built, refused = await rc4_fact_gate_service.package(runs, project_id, run_id)
+            fact_gate_rooms = await rc4_fact_gate_service.approved_places(project_id)  # Slice 2: Step 3 places
             fact_gate = rc4_fact_gate_service.shot(
                 direction_doc, shot_id, built=built, refused=refused, sources=sources, frame=frame,
                 keyframe_fixes=settings.rc3_keyframe_fixes_enabled,
-                earlier=((storyboard_doc.get("factGate") or {}).get("shots") or {}).get(shot_id))
+                earlier=((storyboard_doc.get("factGate") or {}).get("shots") or {}).get(shot_id), rooms=fact_gate_rooms)
         live_sources = sources
         # #1027 S13: the frame as #1027 builds it from the live sheets, before the RC4 parts change it; the
         # per-shot input check rebuilds the same shape.
@@ -210,7 +212,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 runs, project_id, picture_candidates, always=True)  # also for the continuity pictures below
             fact_gate, fact_gate_approved = rc4_fact_gate_service.pictures(
                 direction_doc, fact_gate, picture_candidates, built=built, sources=live_sources,
-                state_sheets=fact_gate_sheets)
+                state_sheets=fact_gate_sheets, rooms=fact_gate_rooms)
             # Slice 2 (D6): the approved pictures, frozen before anything is paid; every later step (crops, cards, the
             # request, this shot's clip) reads only these, so nothing can change between the check and the call.
             sources = rc4_fact_gate_service.frozen(sources)
@@ -230,7 +232,7 @@ async def process_rc3_frame(job_id: str) -> dict:
         def _fresh(doc: dict[str, Any], other_shot: str) -> bool:
             return rc4_fact_gate.fresh(doc, rc4_fact_gate_service.base_of(
                 direction_doc, other_shot, built=built, refused=refused, sources=live_sources,
-                storyboard_doc=storyboard_doc, keyframe_fixes=settings.rc3_keyframe_fixes_enabled),
+                storyboard_doc=storyboard_doc, keyframe_fixes=settings.rc3_keyframe_fixes_enabled, rooms=fact_gate_rooms),
                 rc4_fact_gate.state_checker(direction_doc, fact_gate_sheets, rc3_step3_approvers.configured()))
         identity_on = settings.rc3_identity_assets_enabled
         face_hidden: set[str] = set()

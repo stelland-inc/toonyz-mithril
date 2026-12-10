@@ -634,12 +634,13 @@ async def _fact_gate(runs: Any, ids: tuple, run_id: str, direction_doc: dict[str
     mode sends the keyframe alone); the keyframe is compared once the state sheets are in the versions."""
     project_id = ids[0]
     built, refused = await rc4_fact_gate_service.package(runs, project_id, run_id)
+    rooms = await rc4_fact_gate_service.approved_places(project_id)  # Slice 2: Step 3 places
     board = next((f for f in (storyboard_doc.get("storyboard") or {}).get("frames") or []
                   if isinstance(f, dict) and f.get("shot_id") == shot_id), None)
     result = rc4_fact_gate_service.shot(
         direction_doc, shot_id, built=built, refused=refused, sources=live_sources, frame=board,
         keyframe_fixes=settings.rc3_keyframe_fixes_enabled,
-        earlier=((storyboard_doc.get("factGate") or {}).get("shots") or {}).get(shot_id))
+        earlier=((storyboard_doc.get("factGate") or {}).get("shots") or {}).get(shot_id), rooms=rooms)
     first_frame = (settings.rc3_first_frame_mode_enabled
                    and rc3_video.frame_mode(request, frame, False)[0] == rc3_video.FIRST_FRAME)
     extra = [] if first_frame else rc4_fact_gate_service.effect_candidates(*await ability_parts(
@@ -648,7 +649,7 @@ async def _fact_gate(runs: Any, ids: tuple, run_id: str, direction_doc: dict[str
     picture_candidates = rc4_fact_gate_service.candidates(needed, sources, live_sources, extra)
     sheets = await rc4_fact_gate_service.state_sheets_for(runs, project_id, picture_candidates, always=True)
     result, approved = rc4_fact_gate_service.pictures(
-        direction_doc, result, picture_candidates, built=built, sources=live_sources, state_sheets=sheets)
+        direction_doc, result, picture_candidates, built=built, sources=live_sources, state_sheets=sheets, rooms=rooms)
     result = rc4_fact_gate.with_findings(result, rc4_fact_gate.keyframe_findings(
         frame, result["versions"], shot_id,
         rc4_fact_gate.state_checker(direction_doc, sheets, rc3_step3_approvers.configured())))
@@ -663,7 +664,8 @@ async def _base_of(runs: Any, ids: tuple, run_id: str, direction_doc: dict[str, 
     sheets = await rc4_fact_gate_service.state_sheets_for(runs, ids[0], [], always=True)
     base = rc4_fact_gate_service.base_of(direction_doc, shot_id, built=built, refused=refused, sources=live_sources,
                                          storyboard_doc=storyboard_doc,
-                                         keyframe_fixes=settings.rc3_keyframe_fixes_enabled)
+                                         keyframe_fixes=settings.rc3_keyframe_fixes_enabled,
+                                         rooms=await rc4_fact_gate_service.approved_places(ids[0]))
     return base, rc4_fact_gate.state_checker(direction_doc, sheets, rc3_step3_approvers.configured())
 
 

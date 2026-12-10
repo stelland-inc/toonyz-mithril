@@ -210,10 +210,6 @@ def _finding(code: str, step: str, subject: str, message: str, **extra: Any) -> 
     return {"code": code, "level": LEVEL[code], "step": step, "subject": subject, "message": message, **extra}
 
 
-def _approved_assets(direction_doc: dict[str, Any]) -> set[str]:
-    return {a.get("asset_id") for a in direction_doc.get("assets") or [] if isinstance(a, dict) and a.get("asset_id")}
-
-
 def _shot(direction_doc: dict[str, Any], shot_id: str) -> dict[str, Any]:
     shots = (direction_doc.get("direction") or {}).get("shots") or []
     return next((s for s in shots if isinstance(s, dict) and s.get("shot_id") == shot_id), {})
@@ -229,40 +225,72 @@ def _place_ids(direction_doc: dict[str, Any], shot_id: str, frame: dict[str, Any
     return list(dict.fromkeys(a for a in ids if str(a).startswith("BG:")))
 
 
+def _norm_ref(value: Any) -> str:
+    from app.core.rc3_direction import normalize_image_address
+
+    return normalize_image_address(value)
+
+
+def bound_rooms(rooms: dict[str, dict[str, Any]] | None, asset_id: str) -> list[str]:
+    """Slice 2: the approved Step 3 place records whose pack binds ``asset_id`` (a ``BG:`` asset)."""
+    return sorted(k for k, r in (rooms or {}).items()
+                  if any(b.get("assetId") == asset_id for b in ((r.get("pack") or {}).get("bindings") or [])))
+
+
+def room_views(rooms: dict[str, dict[str, Any]] | None, room_key: str) -> list[dict[str, Any]]:
+    """The approved views (master, views, plates) of one approved place record."""
+    return list((((rooms or {}).get(room_key) or {}).get("pack") or {}).get("views") or [])
+
+
+def place_pictures(rooms: dict[str, dict[str, Any]] | None, asset_ids: list[str]) -> dict[str, set[str]]:
+    """``{BG asset: normalized addresses of its approved views}``, through the place records that bind it."""
+    return {a: {_norm_ref(v["imageRef"]) for k in bound_rooms(rooms, a) for v in room_views(rooms, k)}
+            for a in asset_ids}
+
+
 def _places(direction_doc: dict[str, Any], shot_id: str, frame: dict[str, Any] | None,
-            sources: dict[str, Any] | None, facts: dict[str, Any], spec: dict[str, Any]) -> list[dict[str, Any]]:
+            rooms: dict[str, dict[str, Any]] | None, facts: dict[str, Any], spec: dict[str, Any]) -> list[dict[str, Any]]:
+    """Slice 2 (D4): a place is an approved Step 3 place record (a room record whose approved version holds its place
+    pack), found by the ``BG:`` asset its pack binds; never the Direction."""
     out: list[dict[str, Any]] = []
-    approved = _approved_assets(direction_doc)
     places = _place_ids(direction_doc, shot_id, frame)
     if not places:
         out.append(_finding(PLACE_NOT_APPROVED, "step3", NO_PLACE,
                             f"{shot_id} is bound to no place, so where it happens is not an approved fact. Bind it to "
                             "an approved place (Step 4) or add the place at Step 3."))
     for asset_id in places:
-        if asset_id not in approved:
+        keys = bound_rooms(rooms, asset_id)
+        if not keys:
             out.append(_finding(PLACE_NOT_APPROVED, "step3", asset_id,
-                                f"{shot_id} is set in {asset_id}, which is not a place of the approved Direction."))
-            continue
-        picture = _reference(direction_doc, sources, asset_id, shot_id, PLACE_NO_REFERENCE, asset_id,
-                             f"the place {asset_id}")
-        if picture:
-            out.append(picture)
-        elif facts.get("roomless"):
-            out.append(_finding(PLACE_LAYOUT_UNAPPROVED, "step3", asset_id,
-                                f"The place {asset_id} has an approved picture but no approved layout (walls, "
-                                "doors, furniture positions); what the picture does not show is not a fact yet."))
+                                f"{shot_id} is set in {asset_id}, which no approved Step 3 place record describes. Make "
+                                "its place record (layout, doorways, furniture, pictures) and approve it at Step 3."))
+        elif len(keys) > 1:
+            out.append(_finding(PLACE_NOT_APPROVED, "step3", asset_id,
+                                f"Two approved place records ({', '.join(keys)}) both claim {asset_id}; keep one."))
+        elif not any(v["role"] == "master" for v in room_views(rooms, keys[0])):
+            out.append(_finding(PLACE_NO_REFERENCE, "step3", asset_id,
+                                f"The place {keys[0]} of {shot_id} has no approved main picture."))
     zones = spec.get("zones") if isinstance(spec.get("zones"), dict) else {}
     # Review M5a: a zone is seen when someone in frame stands in it (``shown``) or when it is the far side of an open
     # door the shot looks through (``farSide``, named by its description).
     far = {_norm(f.get("zone")) for f in facts.get("farSide") or [] if isinstance(f, dict)}
     seen = set(facts.get("shown") or []) | {z for z, words in zones.items() if _norm(words) in far}
+    packs = {k: r.get("pack") or {} for k, r in (rooms or {}).items()}
+    from app.core import rc4_place_pack as place_pack
+
     for zone in [z for z in facts.get("beyond") or [] if z in seen]:
         where = str(zones.get(zone) or zone)
-        out.append(_finding(
-            PLACE_NOT_APPROVED, "step3", zone,
-            f"{shot_id} shows '{where}', outside its place, and no approved Step 3 place describes it. Add it as a "
-            "place with its look and a reference picture and approve it (if the story names it, Step 2 too); the "
-            "image model would otherwise invent it.", zone=zone))
+        target = place_pack.zone_room(packs, zone)
+        if target is None or target not in (rooms or {}):
+            out.append(_finding(
+                PLACE_NOT_APPROVED, "step3", zone,
+                f"{shot_id} shows '{where}', outside its place, and no approved Step 3 place record describes it. Add "
+                "it as a place connected to this one (its layout, the doorway between them and a picture) and approve "
+                "it (if the story names it, Step 2 too); the image model would otherwise invent it.", zone=zone))
+        elif not room_views(rooms, target):
+            out.append(_finding(PLACE_NO_REFERENCE, "step3", target,
+                                f"{shot_id} shows '{where}' ({target}), an approved place with no approved picture. "
+                                "Draw a picture of it and approve it at Step 3.", zone=zone))
     return out
 
 
@@ -617,7 +645,8 @@ def card_findings(package: dict[str, Any] | None, sources: dict[str, Any] | None
 
 def approved_pictures(direction_doc: dict[str, Any], candidates: list[dict[str, Any]], shot_id: str, *,
                       state_sheets: list[dict[str, Any]] | None = None,
-                      approvers: frozenset[str] | set[str] = frozenset()) -> tuple[list[dict[str, Any]], dict[str, str]]:
+                      approvers: frozenset[str] | set[str] = frozenset(),
+                      rooms: dict[str, dict[str, Any]] | None = None) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """``(findings, approved)``: each picture that may be sent (``candidates``: ``{assetId, imageRef, kind}``, ``kind``
     one of ``sheet``, ``state``, ``view``, ``effect``) checked before anything is paid for, and the approved ones by
     picture address with where their approval comes from. Approved: a character's, object's or place's picture equal to
@@ -642,10 +671,12 @@ def approved_pictures(direction_doc: dict[str, Any], candidates: list[dict[str, 
                 out.append(_finding(REFERENCE_NOT_APPROVED, "step3", asset_id,
                                     f"{shot_id} would send a state sheet of {asset_id} ({c.get('stateKey')}): {why}. "
                                     "Only approved pictures may reach the model.", kind=kind, imageRef=ref))
-        elif kind in ("sheet", "view") and ref == _picture(snapshot, asset_id):
-            approved[ref] = DIRECTION_COMPAT
+        elif kind == "view" and _norm_ref(ref) in place_pictures(rooms, [asset_id])[asset_id]:
+            approved[ref] = STEP3  # Slice 2: an approved view of the Step 3 place record that binds the asset
+        elif kind == "sheet" and ref == _picture(snapshot, asset_id):
+            approved[ref] = DIRECTION_COMPAT  # the exact sheet picture: the one remaining compatibility use (D4)
         else:
-            what = {"view": "a view of the place that has no approval yet (Slice 2 adds approved place views)",
+            what = {"view": "a picture of the place that is not an approved view of its Step 3 place record",
                     "effect": "an ability's effect picture, whose approval covers its words but not the picture"}.get(
                 str(kind), "a picture with no approval")
             out.append(_finding(REFERENCE_NOT_APPROVED, "step3", asset_id,
@@ -781,7 +812,8 @@ def with_findings(result: dict[str, Any], findings: list[dict[str, Any]]) -> dic
 
 def versions(direction_doc: dict[str, Any], package: dict[str, Any] | None, sources: dict[str, Any] | None,
              cast: list[str], props: list[str], places: list[str],
-             approvers: frozenset[str] | set[str] = frozenset()) -> dict[str, Any]:
+             approvers: frozenset[str] | set[str] = frozenset(),
+             rooms: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """The approved versions a shot's facts come from, and their fingerprint."""
     records: dict[str, Any] = {}
     for script_id in [*cast, *(p.split(":", 1)[1] for p in props)]:
@@ -789,10 +821,13 @@ def versions(direction_doc: dict[str, Any], package: dict[str, Any] | None, sour
         if key:
             records[key] = _record_pin(package, key) or {"digest": ((package or {}).get("entries") or {}).get(
                 key, {}).get("digest")}
-    pictures = {a: _picture(sources, a) for a in sorted({*(f"CHAR:{c}" for c in cast), *props, *places})}
+    pictures = {a: _picture(sources, a) for a in sorted({*(f"CHAR:{c}" for c in cast), *props})}
+    # Slice 2: a place is its approved Step 3 record version (its views are facts of that version)
+    place_versions = {k: (rooms or {})[k].get("version") for a in places for k in bound_rooms(rooms, a)}
     body = {"direction": (direction_doc.get("approval") or {}).get("directionDigest")
             if owner_approved(direction_doc, approvers) else None,
-            "records": dict(sorted(records.items())), "pictures": pictures}
+            "records": dict(sorted(records.items())), "pictures": pictures,
+            "places": dict(sorted(place_versions.items()))}
     fingerprint = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
     # ``base``: the facts and the base pictures only; ``fingerprint`` also covers the state sheets a draw sent
     # (``with_states``). A continuity picture is checked against ``base`` (``fresh``).
@@ -832,7 +867,7 @@ def check_shot(direction_doc: dict[str, Any] | None, shot_id: str, *, spec: dict
                facts: dict[str, Any] | None, package: dict[str, Any] | None, package_refused: Any = None,
                sources: dict[str, Any] | None, approvers: frozenset[str] | set[str] = frozenset(),
                frame: dict[str, Any] | None = None, door: list[dict[str, Any]] | None = None,
-               earlier: dict[str, Any] | None = None) -> dict[str, Any]:
+               earlier: dict[str, Any] | None = None, rooms: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """The gate's record for one shot: ``{schema, shotId, status, findings, tasks, versions}``; ``status`` is
     ``hold`` when any finding holds. ``spec`` and ``facts`` are the shot spec and the hand-off facts the caller read
     (None: unreadable); ``door`` the door-material holds (``door_conflicts``); ``earlier`` the record 05 wrote for this
@@ -853,7 +888,7 @@ def check_shot(direction_doc: dict[str, Any] | None, shot_id: str, *, spec: dict
     props: list[str] = []
     places = _place_ids(doc, shot_id, frame)
     if spec and facts is not None:
-        findings += _places(doc, shot_id, frame, sources, facts, spec)
+        findings += _places(doc, shot_id, frame, rooms, facts, spec)
         if package:
             found, cast = _cast(doc, shot_id, spec, facts, package, sources)
             findings += found
@@ -862,16 +897,16 @@ def check_shot(direction_doc: dict[str, Any] | None, shot_id: str, *, spec: dict
             findings += outfit_conflicts(doc, shot_id, frame, spec, package)
             findings += card_findings(package, sources, [f"CHAR:{c}" for c in cast] + props, shot_id)
     findings += door or []
-    now = versions(doc, package, sources, cast, props, places, approvers)
+    now = versions(doc, package, sources, cast, props, places, approvers, rooms)
     findings += stale(earlier, now, shot_id)
     status = HELD if any(f["level"] == HOLD for f in findings) else PASS
     return {"schema": SCHEMA, "shotId": shot_id, "status": status, "findings": findings,
             "tasks": tasks({shot_id: findings}), "versions": now,
-            "approvals": approvals(package, cast, props, places)}
+            "approvals": approvals(package, cast, props, places, rooms)}
 
 
 def approvals(package: dict[str, Any] | None, cast: list[str], props: list[str],
-              places: list[str]) -> dict[str, dict[str, Any]]:
+              places: list[str], rooms: dict[str, dict[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
     """Where each needed asset's approval comes from: its facts (``step3`` for people and objects, ``direction_compat``
     for places until Slice 2), the sheet card Step 3 names (or None), and its picture (``direction_compat`` until Step 3
     pins sheet pictures)."""
@@ -882,7 +917,10 @@ def approvals(package: dict[str, Any] | None, cast: list[str], props: list[str],
         out[asset_id] = {"facts": STEP3, "card": card_of(package, asset_id.split(":", 1)[1]),
                          "picture": DIRECTION_COMPAT}
     for asset_id in places:
-        out[asset_id] = {"facts": DIRECTION_COMPAT, "card": None, "picture": DIRECTION_COMPAT}
+        keys = bound_rooms(rooms, asset_id)
+        out[asset_id] = {"facts": STEP3, "record": keys[0] if len(keys) == 1 else None,
+                         "version": (rooms or {}).get(keys[0], {}).get("version") if len(keys) == 1 else None,
+                         "picture": STEP3}
     return dict(sorted(out.items()))
 
 
@@ -899,6 +937,12 @@ def stale(earlier: dict[str, Any] | None, now: dict[str, Any], shot_id: str) -> 
                                 f"The approved record {key} changed after the storyboard text of {shot_id} was "
                                 "written; redo the storyboard for this shot so its words follow the new version.",
                                 was=pin, now=(now.get("records") or {}).get(key)))
+    for key, version in sorted((before.get("places") or {}).items()):
+        if (now.get("places") or {}).get(key) != version:  # Slice 2: a place record approved again since 05
+            out.append(_finding(STALE, "step5", key,
+                                f"The approved place record {key} changed after the storyboard text of {shot_id} was "
+                                "written; redo the storyboard for this shot so its words follow the new version.",
+                                was=version, now=(now.get("places") or {}).get(key)))
     for asset_id, ref in sorted((before.get("pictures") or {}).items()):
         if asset_id in (now.get("pictures") or {}) and now["pictures"][asset_id] != ref:
             out.append(_finding(PICTURE_CHANGED, "step3", asset_id,

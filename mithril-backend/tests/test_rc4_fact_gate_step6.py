@@ -22,9 +22,12 @@ from tests.test_rc4_fact_gate import (  # noqa: F401 - shared fixtures and data
     _codes,
     _direction,
     _facts,
+    _fake_places,
     _package,
     _scene,
     _spec,
+    room_read,
+    use_places,
 )
 
 
@@ -38,6 +41,7 @@ def registered(monkeypatch):
     monkeypatch.setattr(sg, "_V2_READERS", {})
     v2.register_readers()
     monkeypatch.setattr(get_settings(), "rc3_step3_approver_uids", "owner-1")
+    _fake_places(monkeypatch)
 
 # --- pictures ------------------------------------------------------------------------------------------------------------
 
@@ -59,13 +63,13 @@ def test_approved_pictures():
         {"assetId": "X", "imageRef": "https://cdn/x.png", "kind": "other"},
         {"assetId": "CHAR:C_MINA", "imageRef": "", "kind": "sheet"},
         {"assetId": "CHAR:C_MINA", "imageRef": None, "kind": "sheet"},
-    ], "S1", state_sheets=[STATE], approvers=APPROVERS)
-    assert approved == {"https://cdn/mina.png": g.DIRECTION_COMPAT, "https://cdn/flat.png": g.DIRECTION_COMPAT,
+    ], "S1", state_sheets=[STATE], approvers=APPROVERS, rooms=room_read("https://cdn/flat.png"))
+    assert approved == {"https://cdn/mina.png": g.DIRECTION_COMPAT, "https://cdn/flat.png": g.STEP3,
                         "https://cdn/jun-hurt.png": g.STATE_SHEET}
     assert [(f["code"], f["subject"], f["kind"]) for f in found] == [
         (g.REFERENCE_NOT_APPROVED, "BG:L1", "view"), (g.REFERENCE_NOT_APPROVED, "FX:F1", "effect"),
         (g.REFERENCE_NOT_APPROVED, "CHAR:C_MINA", "sheet"), (g.REFERENCE_NOT_APPROVED, "X", "other")]
-    assert "a view of the place that has no approval yet" in found[0]["message"]
+    assert "not an approved view of its Step 3 place record" in found[0]["message"]
     assert "effect picture, whose approval covers its words" in found[1]["message"]
     assert "a picture with no approval" in found[2]["message"] and found[2]["step"] == "step3"
 
@@ -201,7 +205,7 @@ def test_approvals_say_where_each_approval_comes_from():
     result = _check(package=_carded(), spec=_spec(props=[prop]),
                     sources={**copy.deepcopy(SOURCES), "CHAR:C_MINA": {**SOURCES["CHAR:C_MINA"], "docId": "card-mina"}})
     assert result["approvals"] == {
-        "BG:L1": {"facts": g.DIRECTION_COMPAT, "card": None, "picture": g.DIRECTION_COMPAT},
+        "BG:L1": {"facts": g.STEP3, "record": "room_flat", "version": 1, "picture": g.STEP3},
         "CHAR:C_MINA": {"facts": g.STEP3, "card": "card-mina", "picture": g.DIRECTION_COMPAT},
         "ITEM:I_MINA_PHONE": {"facts": g.STEP3, "card": None, "picture": g.DIRECTION_COMPAT}}
 
@@ -404,7 +408,7 @@ async def test_a_drawn_keyframe_records_the_picture_its_gate_passed(monkeypatch,
     assert result["status"] == "completed"
     frame = state.runs.frame
     assert frame["factGate"]["imageKey"] == frame["imageKey"] and g.frame_passed(frame)
-    assert frame["factGate"]["approvals"]["BG:L1"]["facts"] == g.DIRECTION_COMPAT
+    assert frame["factGate"]["approvals"]["BG:L1"]["facts"] == g.STEP3
 
 
 @pytest.mark.asyncio
@@ -502,6 +506,7 @@ def _clip(monkeypatch, shot_id: str, package, *, passed: bool, stale: bool = Fal
     doc["assetSources"][ITEM] = dict(ITEM_SOURCE)
     doc["approval"] = {**OWNER, "directionDigest": doc["directionDigest"]}
     _bind(doc)
+    use_places(doc)
     state.package_reads = []
 
     async def package_read(runs, project_id, run_id):
@@ -513,7 +518,8 @@ def _clip(monkeypatch, shot_id: str, package, *, passed: bool, stale: bool = Fal
     if passed:
         built, refused = package
         now = service.shot(doc, shot_id, built=built, refused=refused, sources=doc["assetSources"],
-                           frame=state.runs.storyboard["storyboard"]["frames"][0], keyframe_fixes=True)
+                           frame=state.runs.storyboard["storyboard"]["frames"][0], keyframe_fixes=True,
+                           rooms=use_places(doc))
         versions = {**now["versions"], "base": "older" if stale else now["versions"]["base"]}
         frame["factGate"] = {"status": g.PASS, "imageKey": frame.get("imageKey"), "versions": versions,
                              "snapshot": {a: {"imageRef": doc["assetSources"][a]["imageRef"]}
@@ -630,6 +636,7 @@ def _plan(monkeypatch, package, *, passed: bool, shot: str | None = None):
     doc["assetSources"][ITEM] = dict(ITEM_SOURCE)
     doc["approval"] = {**OWNER, "directionDigest": doc["directionDigest"]}
     _bind(doc)
+    use_places(doc)
 
     async def package_read(runs, project_id, run_id):
         return package
@@ -640,7 +647,7 @@ def _plan(monkeypatch, package, *, passed: bool, shot: str | None = None):
         for frame in state.runs.frames:
             board = next(f for f in state.runs.storyboard["storyboard"]["frames"] if f["shot_id"] == frame["shotId"])
             now = service.shot(doc, frame["shotId"], built=built, refused=refused, sources=doc["assetSources"],
-                               frame=board, keyframe_fixes=True)
+                               frame=board, keyframe_fixes=True, rooms=use_places(doc))
             frame["factGate"] = {"status": g.PASS, "imageKey": frame.get("imageKey"), "versions": now["versions"],
                                  "snapshot": {}}
     return state

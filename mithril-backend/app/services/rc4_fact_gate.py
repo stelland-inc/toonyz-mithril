@@ -28,9 +28,32 @@ async def package(runs: Any, project_id: str, run_id: str) -> tuple[dict[str, An
         return None, "READ_FAILED"
 
 
+async def approved_places(project_id: str) -> dict[str, dict[str, Any]]:
+    """Slice 2 (D4): the project's approved Step 3 place records (room records whose approved version holds a place
+    pack), each as K-4 reads it: ``{room key: read}``. With the room records switch off, or a read that fails: none
+    (so every place holds; nothing is assumed)."""
+    try:
+        from app.services.firestore import get_db
+        from app.services.rc3_bible_room_store import RoomRecordStore
+
+        store = RoomRecordStore(get_db())
+        if not store.enabled:
+            return {}
+        root = f"projects/{project_id}"
+        out: dict[str, dict[str, Any]] = {}
+        for key in await store.record_keys(root):
+            read = await store.approved_room(root, key)
+            if read.get("state") == "approved" and read.get("pack"):
+                out[key] = read
+        return out
+    except Exception:  # noqa: BLE001 - unreadable: no approved place
+        logger.warning(f"[RC4-FACT-GATE] the place records of {project_id} could not be read", exc_info=True)
+        return {}
+
+
 def shot(direction_doc: dict[str, Any], shot_id: str, *, built: dict[str, Any] | None, refused: Any,
          sources: dict[str, Any] | None, frame: dict[str, Any] | None, keyframe_fixes: bool,
-         earlier: dict[str, Any] | None = None) -> dict[str, Any]:
+         earlier: dict[str, Any] | None = None, rooms: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """The gate's record for one shot (``rc4_fact_gate.check_shot``), from the stamped graph's readers."""
     try:
         spec = rc3_shot_spec.build(direction_doc, shot_id, set())
@@ -45,12 +68,12 @@ def shot(direction_doc: dict[str, Any], shot_id: str, *, built: dict[str, Any] |
         spec, facts, door = None, None, []
     return gate.check_shot(direction_doc, shot_id, spec=spec, facts=facts, package=built, package_refused=refused,
                            sources=sources, approvers=rc3_step3_approvers.configured(), frame=frame, door=door,
-                           earlier=earlier)
+                           earlier=earlier, rooms=rooms)
 
 
 def storyboard_shots(direction_doc: dict[str, Any], *, built: dict[str, Any] | None, refused: Any,
                      sources: dict[str, Any] | None, frames: list[dict[str, Any]] | None,
-                     keyframe_fixes: bool) -> dict[str, Any]:
+                     keyframe_fixes: bool, rooms: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """The storyboard's ``factGate`` record: every shot of the Direction, against 05's frame when ``frames`` is given
     (after 05), else against the Direction alone (before 05). Never raises: a failure is a hold of every shot."""
     by_frame = {f.get("shot_id"): f for f in frames or [] if isinstance(f, dict)}
@@ -62,7 +85,7 @@ def storyboard_shots(direction_doc: dict[str, Any], *, built: dict[str, Any] | N
         with fixes.applied(fixes.enabled(get_settings())):
             fixes.prime(direction_doc)
             return _storyboard_shots(direction_doc, by_frame, built=built, refused=refused, sources=sources,
-                                     keyframe_fixes=keyframe_fixes)
+                                     keyframe_fixes=keyframe_fixes, rooms=rooms)
     except Exception:  # noqa: BLE001 - review L9: a failed gate holds every shot; it never discards 05's paid reply
         logger.warning("[RC4-FACT-GATE] the storyboard gate failed; every shot is held", exc_info=True)
         ids = [s.get("shot_id") for s in ((direction_doc or {}).get("direction") or {}).get("shots") or []
@@ -73,11 +96,12 @@ def storyboard_shots(direction_doc: dict[str, Any], *, built: dict[str, Any] | N
 
 
 def _storyboard_shots(direction_doc: dict[str, Any], by_frame: dict[Any, dict[str, Any]], *, built: Any, refused: Any,
-                      sources: dict[str, Any] | None, keyframe_fixes: bool) -> dict[str, Any]:
+                      sources: dict[str, Any] | None, keyframe_fixes: bool,
+                      rooms: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     ids = [s.get("shot_id") for s in (direction_doc.get("direction") or {}).get("shots") or []
            if isinstance(s, dict) and s.get("shot_id")]
     return gate.episode({shot_id: shot(direction_doc, shot_id, built=built, refused=refused, sources=sources,
-                                       frame=by_frame.get(shot_id), keyframe_fixes=keyframe_fixes)
+                                       frame=by_frame.get(shot_id), keyframe_fixes=keyframe_fixes, rooms=rooms)
                          for shot_id in ids})
 
 
@@ -148,7 +172,8 @@ def effect_candidates(uses: Any, profiles: Any) -> list[dict[str, Any]]:
 
 def pictures(direction_doc: dict[str, Any], result: dict[str, Any], picture_candidates: list[dict[str, Any]], *,
              built: dict[str, Any] | None, sources: dict[str, Any] | None,
-             state_sheets: list[dict[str, Any]] | None = None) -> tuple[dict[str, Any], dict[str, str]]:
+             state_sheets: list[dict[str, Any]] | None = None,
+             rooms: dict[str, dict[str, Any]] | None = None) -> tuple[dict[str, Any], dict[str, str]]:
     """``(result with the picture holds, approved pictures)``: the shot's record (``shot``'s) with every candidate
     picture checked (``approved_pictures``), every character or object it may send checked against Step 3
     (``extra_findings``), its ``approvals`` completed and its versions covering the state sheets it sends."""
@@ -156,7 +181,7 @@ def pictures(direction_doc: dict[str, Any], result: dict[str, Any], picture_cand
     known = set(result.get("approvals") or {})
     extra, extra_approvals = gate.extra_findings(built, sources, picture_candidates, known, result["shotId"])
     found, approved = gate.approved_pictures(direction_doc, picture_candidates, result["shotId"],
-                                             state_sheets=state_sheets, approvers=approvers)
+                                             state_sheets=state_sheets, approvers=approvers, rooms=rooms)
     states = {c["assetId"]: {"imageRef": c["imageRef"], "stateKey": c.get("stateKey")} for c in picture_candidates
               if c.get("kind") == "state" and approved.get(c.get("imageRef")) == gate.STATE_SHEET}
     approvals = {**(result.get("approvals") or {}), **extra_approvals}
@@ -180,13 +205,14 @@ async def state_sheets_for(runs: Any, project_id: str, picture_candidates: list[
 
 
 def base_of(direction_doc: dict[str, Any], shot_id: str, *, built: dict[str, Any] | None, refused: Any,
-            sources: dict[str, Any] | None, storyboard_doc: dict[str, Any] | None, keyframe_fixes: bool) -> str | None:
+            sources: dict[str, Any] | None, storyboard_doc: dict[str, Any] | None, keyframe_fixes: bool,
+            rooms: dict[str, dict[str, Any]] | None = None) -> str | None:
     """The ``base`` fingerprint of ``shot_id``'s facts as they are now (review M2: a continuity picture's freshness)."""
     board = next((f for f in ((storyboard_doc or {}).get("storyboard") or {}).get("frames") or []
                   if isinstance(f, dict) and f.get("shot_id") == shot_id), None)
     try:
         return shot(direction_doc, shot_id, built=built, refused=refused, sources=sources, frame=board,
-                    keyframe_fixes=keyframe_fixes)["versions"].get("base")
+                    keyframe_fixes=keyframe_fixes, rooms=rooms)["versions"].get("base")
     except Exception:  # noqa: BLE001 - not known: the continuity picture is left out
         logger.warning(f"[RC4-FACT-GATE] the facts of {shot_id} could not be read", exc_info=True)
         return None
@@ -194,7 +220,8 @@ def base_of(direction_doc: dict[str, Any], shot_id: str, *, built: dict[str, Any
 
 def step6_shots(direction_doc: dict[str, Any], storyboard_doc: dict[str, Any], frames: list[dict[str, Any]] | None, *,
                 built: dict[str, Any] | None, refused: Any, sources: dict[str, Any] | None,
-                keyframe_fixes: bool, state_sheets: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+                keyframe_fixes: bool, state_sheets: list[dict[str, Any]] | None = None,
+                rooms: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """Step 6 (06, the clip plan): every shot of the storyboard as its keyframe's gate checks it, and its keyframe (its
     current picture passed the gate, from facts still current). Never raises: a failure holds every shot."""
     board = {f.get("shot_id"): f for f in (storyboard_doc.get("storyboard") or {}).get("frames") or []
@@ -210,7 +237,8 @@ def step6_shots(direction_doc: dict[str, Any], storyboard_doc: dict[str, Any], f
             fixes.prime(direction_doc)
             for shot_id in board:
                 result = shot(direction_doc, shot_id, built=built, refused=refused, sources=sources,
-                              frame=board[shot_id], keyframe_fixes=keyframe_fixes, earlier=earlier.get(shot_id))
+                              frame=board[shot_id], keyframe_fixes=keyframe_fixes, earlier=earlier.get(shot_id),
+                              rooms=rooms)
                 results[shot_id] = gate.with_findings(
                     result, gate.keyframe_findings(docs.get(shot_id), result["versions"], shot_id, gate.state_checker(
                         direction_doc, state_sheets, rc3_step3_approvers.configured())))
