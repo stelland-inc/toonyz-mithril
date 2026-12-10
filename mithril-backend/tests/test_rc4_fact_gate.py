@@ -755,3 +755,174 @@ def test_a_failing_storyboard_gate_holds_every_shot(registered, monkeypatch):
                                       keyframe_fixes=True)
     assert record["status"] == g.HELD and set(record["held"]) == {s["shot_id"] for s in doc["direction"]["shots"]}
     assert g.error_codes(record) == [g.SOURCE_UNAVAILABLE]
+
+
+# --- step-end mutation remediation: the branches the first campaigns left alive --------------------------------------------
+
+
+def test_malformed_entries_are_skipped_and_the_rest_is_still_checked():
+    spec = _spec(cast=("C_MINA",))
+    spec["visibleCast"] += ["junk", {"name": "no id"}]
+    spec["props"] = ["junk", {"description": "no id"}, {"entityId": "prop_kettle", "description": "a kettle"}]
+    facts = _facts(partners=["junk", {"name": "no id"}], farSide=["junk"])
+    doc = _direction()
+    doc["assets"] += ["junk", {"name": "no id"}]
+    doc["direction"]["shots"].insert(0, "junk")
+    result = _check(direction=doc, spec=spec, facts=facts)
+    assert _codes(result) == [(g.PROP_UNLINKED, "prop_kettle")]
+
+
+def test_a_lookup_or_picture_of_the_wrong_shape_is_not_approved():
+    package = _package()
+    package["lookup"]["C_MINA"] = "approved"
+    result = _check(package=package)
+    assert _codes(result) == [(g.CAST_NOT_APPROVED, "C_MINA")]
+    assert "has no Step 3 record" in result["findings"][0]["message"]
+    assert "has no approved Step 3 version" in _check(package=_package(C_MINA=False))["findings"][0]["message"]
+    sources = copy.deepcopy(SOURCES)
+    sources["CHAR:C_MINA"]["imageRef"] = 123
+    assert _codes(_check(sources=sources)) == [(g.CAST_NO_REFERENCE, "C_MINA")]
+
+
+def test_names_in_messages_fall_back_to_the_id_and_a_visible_name_wins_over_a_partner_name():
+    spec = _spec(cast=("C_MINA",))
+    spec["visibleCast"][0]["name"] = None
+    found = _check(spec=spec, package=_package(C_MINA=False))["findings"][0]
+    assert found["message"].startswith("C_MINA is visible in S1")
+    facts = _facts(partners=[{"entityId": "C_MINA", "name": "Edge"}, {"entityId": "C_JUN"}])
+    messages = [f["message"] for f in _check(facts=facts, package=_package(C_MINA=False, C_JUN=False))["findings"]]
+    assert messages[0].startswith("C_JUN is visible") and messages[1].startswith("Mina is visible")
+
+
+def test_the_hold_messages_name_what_and_where():
+    zone = _check(facts=_facts(shown=["zone_hall"]))["findings"][0]["message"]
+    assert zone.startswith("S1 shows 'the shared hallway', outside its place")
+    unlinked = _check(spec=_spec(props=[{"entityId": "p", "description": "a red kettle"}]))["findings"][0]["message"]
+    assert unlinked.startswith("'a red kettle' is in S1 but is no Step 3 object (items: ITEM:I_MINA_PHONE).")
+    sources = {k: v for k, v in SOURCES.items() if not k.startswith("ITEM:")}
+    bare = _check(sources=sources, spec=_spec(props=[{"entityId": "p"}]))["findings"][0]["message"]
+    assert bare.startswith("'p' is in S1 but is no Step 3 object. Add its design")
+    prop = {"entityId": "p", "description": "a smartphone"}
+    unapproved = _check(spec=_spec(props=[prop]), package=_package(I_MINA_PHONE=False))["findings"][0]["message"]
+    assert unapproved == "'a smartphone' in S1 is ITEM:I_MINA_PHONE, whose Step 3 record is not approved."
+
+
+def test_a_linked_object_enters_the_versions():
+    prop = {"entityId": "p", "description": "a smartphone"}
+    result = _check(spec=_spec(props=[prop]))
+    assert result["versions"]["pictures"]["ITEM:I_MINA_PHONE"] == "https://cdn/phone.png"
+    assert set(result["versions"]["records"]) == {"chr_m", "itm_p"}
+    assert result["versions"]["records"]["itm_p"] == {"digest": "dp"}  # an unpinned record: its entry's digest
+
+
+def test_the_versions_follow_the_owner_approval():
+    approved = _check()["versions"]
+    assert approved["direction"] == "dd"
+    other = _check(approvers=frozenset({"someone-else"}))["versions"]
+    assert other["direction"] is None and other["fingerprint"] != approved["fingerprint"]
+
+
+def test_an_unowned_item_links_in_anyone_s_hands():
+    sources = {**SOURCES, "ITEM:I_KETTLE": {"imageRef": "https://cdn/kettle.png"}}
+    prop = {"entityId": "p", "heldBy": "C_JUN", "description": "a kettle"}
+    assert g.link_prop(prop, sources, ["C_MINA", "C_JUN"]) == "ITEM:I_KETTLE"
+
+
+def test_the_door_check_reads_05_only_when_there_is_a_frame(monkeypatch):
+    from app.core import rc3_handoff_carry as carry
+    from app.core import rc3_step45_consistency as consistency
+
+    after = {"code": "STEP45_STORYBOARD_DOOR_MATERIAL", "shot_id": "S1", "explanation": "x",
+             "fields": [{"source": "place_record", "path": "p", "value": "wood"}]}
+    calls: list = []
+    monkeypatch.setattr(carry, "shot_facts", lambda *a, **k: calls.append(k) or [{"shot_id": "S1"}])
+    monkeypatch.setattr(consistency, "before_storyboard", lambda *a: [])
+    monkeypatch.setattr(consistency, "after_storyboard", lambda *a: [after])
+    assert g.door_conflicts({}, "S1", None) == []
+    held = g.door_conflicts({}, "S1", {"shot_id": "S1"}, keyframe_fixes=False)
+    assert [(f["code"], f["step"], f["fields"]) for f in held] == [(g.DOOR_CONFLICT, "step5", after["fields"])]
+    assert calls == [{"keyframe_fixes": True}, {"keyframe_fixes": False}]
+
+
+@pytest.mark.parametrize("text, said", [
+    ("미나의 낡은 회색빛 후드티가 젖었다.", {("C_MINA", "hoodie")}),  # two words of colour or quality before it
+    ("미나의 낡은 짙은 회색빛 후드티가 젖었다.", set()),  # three: too far to be hers
+    ("정장을 입은 키 큰 남자가 서 있다.", {("C_JUN", "suit")}),
+    ("정장을 입은 아주 아주 키가 큰 남자가 서 있다.", set()),  # the man is too far from the garment
+    ("그녀의 원피스가 날린다.", {("C_MINA", "dress")}),
+    ("The red dress Mina wears is new.", set()),  # the garment comes before anyone is named
+    ("Minato wears a dress.", set()),  # a longer word is not her name
+    ("Mina wears a dress. Mina's dress is red.", {("C_MINA", "dress")}),
+])
+def test_said_garments_edges(text, said):
+    assert {(e, f) for e, f, _ in g.said_garments(text, PEOPLE)} == said
+
+
+def test_said_garments_phrases_and_one_entry_per_person_and_garment():
+    said = g.said_garments("미나의 낡은 후드티가 젖었다. 미나의 후드티.", PEOPLE)
+    assert len(said) == 1 and said[0][2].startswith("미나의 낡은 후드티")
+    said = g.said_garments("정장을 입은 남자가 서 있다.", PEOPLE)
+    assert said == [("C_JUN", "suit", "정장을 입은 남자")]
+
+
+def test_a_pronoun_needs_a_known_gender():
+    people = [{"entity": "C_MINA", "names": ["Mina"], "gender": "unknown"}]
+    assert g.said_garments("She wears a dress.", people) == []
+
+
+@pytest.mark.parametrize("display, names", [(None, []), ({"ko": "  "}, []), ({"ko": 5}, []), ({"ko": "준"}, ["준"]),
+                                            ({"ko": " 김미나 "}, ["김미나", "미나"]), ({"ko": "남궁미나"}, ["남궁미나"])])
+def test_korean_names(display, names):
+    assert g._ko_names(display) == names
+
+
+def test_outfit_findings_name_both_texts_and_the_approved_outfit(monkeypatch):
+    _looks(monkeypatch, {"C_MINA": "grey hoodie"})
+    doc = _direction()
+    doc["direction"]["shots"][0].update(entry_state="Mina wears a red dress and a red dress again.",
+                                        acting=[{"instruction": "Mina, in a robe, waits."}, "junk"])
+    frame = {"shot_id": "S1", "asset_ids": ["BG:L1"], "start_state": "Mina wears a red dress."}
+    found = [f for f in _check(direction=doc, frame=frame)["findings"] if f["code"] == g.OUTFIT_CONFLICT]
+    assert [(f["step"], f["family"], f["path"]) for f in found] == [
+        ("step4", "dress", "direction.entry_state"), ("step4", "robe", "direction.acting[0]"),
+        ("step5", "dress", "storyboard.start_state")]
+    assert found[0]["message"] == (
+        "Direction dresses Mina in dress ('dress') in S1, but the approved outfit is 'grey hoodie' and no story event "
+        "changes it. Correct the text; if the outfit really changes, add that state at Step 3 and the event at Step 2.")
+    assert found[2]["message"].startswith("The storyboard (05) dresses Mina in dress")
+
+
+def test_the_end_of_a_shot_is_a_note_and_never_hides_a_hold(monkeypatch):
+    _looks(monkeypatch, {"C_MINA": "grey hoodie"})
+    doc = _direction()
+    doc["direction"]["shots"][0].update(exit_state="Mina wears a coat.")
+    result = _check(direction=doc)
+    assert [(f["code"], f["level"]) for f in result["findings"]] == [(g.OUTFIT_LATER, g.NOTE)]
+    assert result["status"] == g.PASS
+    doc["direction"]["shots"][0].update(purpose="Mina wears a coat.")
+    codes = [f["code"] for f in _check(direction=doc)["findings"]]
+    assert codes == [g.OUTFIT_LATER, g.OUTFIT_CONFLICT]
+
+
+def test_no_package_or_no_cast_no_outfit_check(monkeypatch):
+    _looks(monkeypatch, {"C_MINA": "grey hoodie"})
+    frame = {"shot_id": "S1", "asset_ids": ["BG:L1"], "start_state": "Mina wears a dress."}
+    assert g.outfit_conflicts(_direction(), "S1", frame, _spec(), None) == []
+    assert g.outfit_conflicts(_direction(), "S1", frame, _spec(cast=()), _package()) == []
+    assert len(g.outfit_conflicts(_direction(), "S1", frame, _spec(), _package())) == 1
+
+
+def test_a_record_gone_since_05_is_stale():
+    earlier = {"versions": _check()["versions"]}
+    package = _package()
+    del package["lookup"]["C_MINA"]
+    stale = [f for f in _check(package=package, earlier=earlier)["findings"] if f["code"] == g.STALE]
+    assert stale[0]["subject"] == "chr_m" and stale[0]["now"] is None
+
+
+def test_the_hold_message_uses_the_first_hold_not_a_note():
+    note = g._finding(g.PLACE_LAYOUT_UNAPPROVED, "step3", "BG:L1", "n")
+    hold = g._finding(g.OUTFIT_CONFLICT, "step4", "C_MINA", "Mina is in a dress.")
+    message = g.hold_message({"findings": [note, hold]})
+    assert message == (f"{g.ERROR}: {g.OUTFIT_CONFLICT}. Step 4 (Direction): Mina is in a dress. Nothing was drawn or "
+                       "charged.")

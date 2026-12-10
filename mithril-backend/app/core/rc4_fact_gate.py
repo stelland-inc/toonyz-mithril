@@ -43,7 +43,8 @@ never a conflict. The identity and design of a person, a place and an object are
   material findings, a warning there, held here). Against STAGING's wording only it is the note
   ``FACT_DOOR_UNCONFIRMED``. Step 4 or Step 5;
 - ``FACT_OUTFIT_CONFLICT``: Direction or 05 dresses a visible person in a garment the approved outfit does not have,
-  with no story event that changed it. Step 4 or Step 5;
+  with no story event that changed it. Step 4 or Step 5. Said only of the shot's end (``exit_state``), it is the note
+  ``FACT_OUTFIT_LATER``: the keyframe draws the start;
 - ``FACT_STALE`` (keyframe only): an approved record the 05 text was written from has a new version since. Step 5.
 
 **Notes** (``NOTE``, never a hold): ``FACT_PLACE_LAYOUT_UNAPPROVED`` (the place has no approved layout record, a Bible
@@ -92,12 +93,14 @@ STALE = "FACT_STALE"
 PICTURE_CHANGED = "FACT_PICTURE_CHANGED"
 PICTURE_NOT_APPROVED = "FACT_PICTURE_NOT_APPROVED"
 PROP_DRESSING = "FACT_PROP_DRESSING_UNLINKED"
+OUTFIT_LATER = "FACT_OUTFIT_LATER"
 DOOR_UNCONFIRMED = "FACT_DOOR_UNCONFIRMED"
 
 LEVEL = {SOURCE_UNAVAILABLE: HOLD, PLACE_NOT_APPROVED: HOLD, PLACE_NO_REFERENCE: HOLD, CAST_NOT_APPROVED: HOLD,
          CAST_NO_REFERENCE: HOLD, PROP_UNLINKED: HOLD, PROP_NOT_APPROVED: HOLD, PROP_NO_REFERENCE: HOLD,
          DOOR_CONFLICT: HOLD, OUTFIT_CONFLICT: HOLD, STALE: HOLD, PICTURE_NOT_APPROVED: HOLD,
-         PLACE_LAYOUT_UNAPPROVED: NOTE, PICTURE_CHANGED: NOTE, PROP_DRESSING: NOTE, DOOR_UNCONFIRMED: NOTE}
+         PLACE_LAYOUT_UNAPPROVED: NOTE, PICTURE_CHANGED: NOTE, PROP_DRESSING: NOTE, DOOR_UNCONFIRMED: NOTE,
+         OUTFIT_LATER: NOTE}
 STEPS = {"step2": "Step 2 (Script)", "step3": "Step 3 (Characters & Places)", "step4": "Step 4 (Direction)",
          "step5": "Step 5 (Storyboard)"}
 
@@ -109,7 +112,9 @@ GATE_FAILED = "gate_failed"
 DIRECTION_NOT_APPROVED = "direction_not_owner_approved"
 
 _DOOR_MATERIAL = {consistency.DIRECTION_DOOR_MATERIAL: "step4", consistency.STORYBOARD_DOOR_MATERIAL: "step5"}
-CLOSE = frozenset({"ECU", "CU", "MCU"})  # framing sizes whose loose set dressing is a note, never a hold
+CLOSE = frozenset({"ECU", "CU", "MCU"})
+# Re-review: what a shot's end says is not in its first frame (the keyframe); it reaches the clip (06), not gated here.
+LATER_FIELDS = frozenset({"exit_state"})  # framing sizes whose loose set dressing is a note, never a hold
 
 
 # --- status ----------------------------------------------------------------------------------------------------------------
@@ -157,8 +162,9 @@ def _reference(direction_doc: dict[str, Any], sources: dict[str, Any] | None, as
     if live != _picture(direction_doc.get("assetSources"), asset_id):
         return _finding(PICTURE_NOT_APPROVED, "step3", asset_id,
                         f"The picture of {asset_id} ({what}) was redrawn after you approved the Direction, so the "
-                        "new picture is not approved yet. Approve it (approve the Direction again with it) or restore "
-                        "the approved one.")
+                        "new picture is not approved. Restore the approved picture on the sheet, or make a new "
+                        "Direction from the redrawn sheet and approve it (approving this Direction again does not "
+                        "take the new picture).")
     return None
 
 
@@ -525,18 +531,19 @@ def outfit_conflicts(direction_doc: dict[str, Any], shot_id: str, frame: dict[st
     texts += [("step5", f"storyboard.{n}", (frame or {}).get(n)) for n in consistency.FRAME_FIELDS]
     by_entity = {p["entity"]: p for p in people}
     out: list[dict[str, Any]] = []
-    seen: set[tuple[str, str, str]] = set()
+    seen: set[tuple[str, str, str, bool]] = set()
     for step, path, text in texts:
         if not isinstance(text, str):
             continue
+        later = path.rsplit(".", 1)[-1] in LATER_FIELDS
         for entity, family, phrase in said_garments(text, people):
             person = by_entity[entity]
-            if family in _families(person["outfit"]) or (step, entity, family) in seen:
+            if family in _families(person["outfit"]) or (step, entity, family, later) in seen:
                 continue
-            seen.add((step, entity, family))
+            seen.add((step, entity, family, later))  # a note at the shot's end never hides a hold elsewhere
             who = "Direction" if step == "step4" else "The storyboard (05)"
             out.append(_finding(
-                OUTFIT_CONFLICT, step, entity,
+                OUTFIT_LATER if later else OUTFIT_CONFLICT, step, entity,
                 f"{who} dresses {person['name']} in {family} ('{phrase.strip()}') in {shot_id}, but the approved outfit "
                 f"is '{person['outfit']}' and no story event changes it. Correct the text; if the outfit really "
                 "changes, add that state at Step 3 and the event at Step 2.", path=path, family=family))
