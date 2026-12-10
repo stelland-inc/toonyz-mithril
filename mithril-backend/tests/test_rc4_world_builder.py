@@ -201,6 +201,8 @@ def test_world_words_state_size_how_it_stands_and_mounted_height():
                                            "its back against the north wall")
     free = {**bed, "corners": [[1.5, 1], [2.5, 1], [2.5, 3], [1.5, 3]], "rotation": 90.0}
     assert wm.object_words(record, free).endswith("its foot facing east")
+    unturned = {**bed, "rotation": None}  # no approved facing: no front, no width/depth, its footprint
+    assert wm.object_words(record, unturned) == "2.00 × 1.00 m footprint, 0.50 m high"
 
 
 def test_door_words_state_size_hinge_side_and_swing_as_seen_from_the_camera():

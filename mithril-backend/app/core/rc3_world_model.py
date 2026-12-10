@@ -793,11 +793,15 @@ def object_words(record: dict[str, Any], obj: dict[str, Any]) -> str:
     """World builder (W8): an object of an approved layout as the image model is told it: its size, how it stands
     (its back against a wall, or which way its front faces) and, mounted, its height above the floor."""
     size = obj["size"]
-    parts = [f"{size['w']:.2f} m wide, {size['d']:.2f} m deep, {size['h']:.2f} m high"]
+    rotation = obj.get("rotation")
+    if rotation is None:  # which side is its front is not approved: its footprint, the longer side first
+        long, short = max(size["w"], size["d"]), min(size["w"], size["d"])
+        parts = [f"{long:.2f} × {short:.2f} m footprint, {size['h']:.2f} m high"]
+    else:
+        parts = [f"{size['w']:.2f} m wide, {size['d']:.2f} m deep, {size['h']:.2f} m high"]
     bottom = float((obj.get("z") or [0.0])[0])
     if bottom > 0.05:
         parts.append(f"mounted {bottom:.2f} m above the floor")
-    rotation = obj.get("rotation")
     if rotation is not None:
         back = obj.get("back") or "back"
         front = obj.get("front") or "front"
