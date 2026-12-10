@@ -216,10 +216,9 @@ export function EmptyBillboard({ t, title, onCreate }: { t: Translate; title: st
           <h2 className="font-display text-[clamp(2.25rem,5vw,4.25rem)] font-medium leading-[0.95] tracking-[-0.02em] text-ink">{title}</h2>
           <p className="max-w-lg text-body-lg text-ink-muted">{t('mithril_app_promo_body')}</p>
           <div className="mt-1">
-            {/* Label stays English everywhere (product request). */}
             <Button onClick={onCreate} className="group h-11 px-6 shadow-glow">
               <Plus className="transition-transform duration-300 ease-out-expo group-hover:rotate-90" />
-              New Project
+              {t('newproj_title')}
             </Button>
           </div>
         </div>

@@ -132,15 +132,13 @@ export type ProjectsViewModel = {
   itemProps: (project: ProjectMetadata) => ProjectItemProps;
 };
 
-/**
- * Primary "New Project" action. The label stays English ("New Project")
- * regardless of UI language, by request.
- */
+/** Primary "New Project" action. */
 export function NewProjectButton({ onClick, className }: { onClick: () => void; className?: string }) {
+  const { t } = useLanguage();
   return (
     <Button onClick={onClick} className={cn('group', className)}>
       <Plus className="transition-transform duration-300 ease-out-expo group-hover:rotate-90" />
-      New Project
+      {t('newproj_title')}
     </Button>
   );
 }
