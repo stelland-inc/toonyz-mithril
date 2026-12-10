@@ -1300,6 +1300,14 @@ class Settings(BaseSettings):
     # drops its momentary state (ringing, vibrating, an alarm on screen). Off: byte-identical
     # (tests/test_s2a_off_baseline.py).
     rc3_step5_request_fixes_enabled: bool = False
+    # Fact authority, Slice 1 (owner 2026-12-10: "Approved information is the source of truth"; app/core/rc4_fact_gate.py):
+    # the fact status of what each shot shows and a pre-generation gate. The storyboard job stops before 05 is paid for
+    # when a shot needs a fact that is missing, not approved by the owner, or contradicted by Direction, and adds 05's
+    # own contradictions to checkErrors; the keyframe job holds a shot before any paid call. Each hold is a task for the
+    # step that owns the fact, recorded as ``factGate``; no fact is ever written or assumed. Needs the Step 3 package
+    # (the Step 3 records gate) and the scene graph's stamped readers; without them every shot is held. Off:
+    # byte-identical (tests/test_rc4_fact_gate_off_baseline.py). In no quality profile.
+    rc4_fact_gate_enabled: bool = False
 
     # --- Stream F1 · CEO Feature 1, adaptation fidelity (master plan 2026-11-27 §2, §3). Append-only; every switch off
     # by default, and off leaves the stored data byte-identical (snapshot in tests/test_rc3_adaptation_rules.py). ------

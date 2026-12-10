@@ -38,6 +38,7 @@ from app.core import (
     rc3_step5_request_fixes,
     rc3_storyboard,
     rc3_visual_qa,
+    rc4_fact_gate,
     story_abilities,
 )
 from app.core.image_size_qa import repair_image_to_aspect_ratio
@@ -56,6 +57,7 @@ from app.runtime.errors import STATE_UNAVAILABLE
 from app.core import rc3_request_record as rc3_request_record_core
 from app.services import rc3_approved_rooms, rc3_camera_shadow, rc3_identity_assets, rc3_neighbours, rc3_request_record
 from app.services import rc4_approved_look, rc4_render_pins
+from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services import rc3_places as rc3_places_service
 from app.services import rc3_sheet_cards as rc3_sheet_cards_service
 from app.services.firestore import (
@@ -156,6 +158,18 @@ async def process_rc3_frame(job_id: str) -> dict:
         style_prompt = image_settings.get("stylePrompt") or ""
         # #1027 S9: the sheets as they are now, so a redraw reaches this frame without a new direction.
         sources = await live_asset_sources(runs, project_id, direction_doc)
+        # Fact authority, Slice 1 (rc4_fact_gate_enabled): every place, person and object the shot shows must be approved
+        # by the owner and agree with the text before anything below is paid for; a hold fails the frame, its tasks
+        # recorded as ``factGate``. Off: nothing is read and nothing is written.
+        if settings.rc4_fact_gate_enabled:
+            built, refused = await rc4_fact_gate_service.package(runs, project_id, run_id)
+            fact_gate = rc4_fact_gate_service.shot(
+                direction_doc, shot_id, built=built, refused=refused, sources=sources, frame=frame,
+                keyframe_fixes=settings.rc3_keyframe_fixes_enabled,
+                earlier=((storyboard_doc.get("factGate") or {}).get("shots") or {}).get(shot_id))
+            await write_frame({"factGate": fact_gate})
+            if fact_gate["status"] == rc4_fact_gate.HELD:
+                return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
         # #1027 S13: the frame as #1027 builds it from the live sheets, before the RC4 parts change it; the
         # per-shot input check rebuilds the same shape.
         inputs_request = rc3_storyboard.frame_request(frame, sources)
