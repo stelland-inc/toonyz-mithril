@@ -684,9 +684,9 @@ def _people_relation(a: dict[str, Any], b: dict[str, Any]) -> str:
 
 def scale_lines(record: dict[str, Any], placed: dict[str, dict[str, Any]], seen: dict[str, Any],
                 props: list[str] | None = None) -> list[str]:
-    """SCALE facts for what is in view: each person's height, the tallest two compared, and each door, archway and
-    large object in view against the tallest standing person in the shot; hand props by their size. Only things in
-    view (or held), so the block stays short."""
+    """SCALE facts for what is in view: each person's height, the tallest two compared, each door and archway in view,
+    and each large object in view in the camera's own room, against the tallest standing person in the shot; hand
+    props by their size. Only those, so the block stays short."""
     people = sorted((p for p in placed.values() if not p["lying"]), key=lambda p: -p["height"])
     in_view_people = {it["id"] for it in seen["items"] if it["kind"] == "person"}
     lines: list[str] = []
@@ -709,7 +709,8 @@ def scale_lines(record: dict[str, Any], placed: dict[str, dict[str, Any]], seen:
                 if lever:
                     line += f"; its handle is at about {tallest['name']}'s {_landmark(float(lever) / tallest['height'])}"
             lines.append(line + ".")
-        elif it["kind"] == "object" and it["box"]["area"] >= 0.01:
+        elif it["kind"] == "object" and it["box"]["area"] >= 0.01 and it.get("room") == seen.get("cameraRoom"):
+            # Only the camera's own room: a thing seen through a doorway is far and small, and its line costs words.
             obj = objects[it["id"]]
             if obj.get("scaleNote"):
                 lines.append(f"The {it['label']}: {obj['scaleNote']}.")

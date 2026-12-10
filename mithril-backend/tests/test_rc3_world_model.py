@@ -462,7 +462,7 @@ def test_a_mounted_object_is_placed_by_where_it_sits():
     record = copy.deepcopy(FLAT)
     record["objects"].append({"objectId": "shelf", "label": "wall shelf", "room": "flat", "box": [0.0, 1.0, 0.3, 1.8],
                               "z": [1.5, 1.7]})
-    seen = {"items": [{"kind": "object", "id": "shelf", "label": "wall shelf", "room": "flat",
+    seen = {"cameraRoom": "flat", "items": [{"kind": "object", "id": "shelf", "label": "wall shelf", "room": "flat",
                        "box": {"area": 0.05}}]}
     placed, _ = wm.place_people(record, [AT_DOOR[1]])
     assert wm.scale_lines(record, placed, seen)[-1] == \
@@ -472,3 +472,11 @@ def test_a_mounted_object_is_placed_by_where_it_sits():
 def test_the_camera_is_near_a_zone_only_when_close_to_it():
     assert wm._near_words(FLAT, {"x": 2.4, "y": 1.4}, "flat") == "near the entryway"
     assert wm._near_words(FLAT, {"x": 1.4, "y": 0.4}, "flat") is None
+
+
+def test_things_seen_through_a_doorway_get_no_scale_line():
+    plan = _plan(cameraZone="zone_hallway", camera={"size": "WS", "angle": "eye", "toward": "C_MINA"})
+    seen_rooms = {it.get("room") for it in plan["view"]["items"] if it["kind"] == "object"}
+    assert seen_rooms == {"flat"} and plan["camera"]["room"] == "hall"
+    assert not [line for line in plan["scale"] if line.startswith(("The single bed", "The desk"))]
+    assert any(line.startswith("The front door is about") for line in plan["scale"])
