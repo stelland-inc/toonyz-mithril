@@ -769,8 +769,11 @@ def world_block(record: dict[str, Any], plan: dict[str, Any]) -> str:
     room_label = rooms.get(cam["room"], {}).get("label") or cam["room"]
     near = plan.get("cameraNear")
     lines = ["WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):"]
-    lines.append(f"- Camera: in the {room_label}{f', {near}' if near else ''}, about {cam['z']:.1f} m above the floor, "
-                 f"looking {_compass(cam['yaw'])}{f' toward {plan['lookingAt']}' if plan.get('lookingAt') else ''}.")
+    near_part = f", {near}" if near else ""
+    looking_at = plan.get("lookingAt")
+    toward_part = f" toward {looking_at}" if looking_at else ""
+    lines.append(f"- Camera: in the {room_label}{near_part}, about {cam['z']:.1f} m above the floor, "
+                 f"looking {_compass(cam['yaw'])}{toward_part}.")
     fixed = [it for it in seen["items"] if it["kind"] in ("opening", "object")]
     if fixed:
         parts = []

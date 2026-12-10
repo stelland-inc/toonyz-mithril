@@ -489,7 +489,6 @@ def test_things_seen_through_a_doorway_get_no_scale_line():
 # recorded (the SC002-SC003 replay and the guide sheet were checked by eye on the real data first). Re-record only for a
 # deliberate change: RC3_WORLD_GOLDEN_WRITE=1 pytest tests/test_rc3_world_model.py -k golden.
 
-import hashlib  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
 from pathlib import Path  # noqa: E402
@@ -525,11 +524,42 @@ def _round(value):
     return value
 
 
+def _guide_signature(png: bytes) -> dict:
+    from PIL import Image
+
+    image = Image.open(io.BytesIO(png)).convert("RGB")
+    counts: dict = {}
+    boxes: dict = {}
+    w, h = image.size
+    names = {v: k for k, v in wg.COLOURS.items()}
+    for y in range(h):
+        for x in range(w):
+            c = image.getpixel((x, y))
+            counts[c] = counts.get(c, 0) + 1
+            name = names.get(c)
+            if name:
+                b = boxes.setdefault(name, [x, y, x, y])
+                boxes[name] = [min(b[0], x), min(b[1], y), max(b[2], x), max(b[3], y)]
+    shares = {f"{r},{g},{b}": round(n / (w * h), 3) for (r, g, b), n in counts.items() if n / (w * h) >= 0.01}
+    return {"size": [w, h], "figures": boxes, "shares": shares}
+
+
+def _close_guide(got: dict, want: dict) -> bool:
+    if got["size"] != want["size"] or set(got["figures"]) != set(want["figures"]):
+        return False
+    if any(abs(a - b) > 3 for k in want["figures"] for a, b in zip(got["figures"][k], want["figures"][k])):
+        return False
+    keys = set(got["shares"]) | set(want["shares"])
+    return all(abs(got["shares"].get(k, 0) - want["shares"].get(k, 0)) <= 0.02 for k in keys)
+
+
 def _snap(record, plan):
     if not plan.get("ok"):
         return _round(plan)
     return _round({**plan, "block": wm.world_block(record, plan),
-                   "guideSha": hashlib.sha256(wg.render(record, plan, (192, 108))).hexdigest()})
+                   # what the guide shows, not its bytes (PNG, numpy and PIL builds differ between Python 3.11 and
+                   # 3.12): each figure's box and each colour's share, compared with a small tolerance
+                   "guide": _guide_signature(wg.render(record, plan, (192, 108)))})
 
 
 def _golden_outputs():
@@ -564,7 +594,11 @@ def test_golden_every_output_is_as_recorded(registered):
     want = json.loads(GOLDEN.read_text())
     assert set(got) == set(want)
     for key in sorted(want):
-        assert got[key] == want[key], key
+        g, w = dict(got[key]) if isinstance(got[key], dict) else got[key], want[key]
+        if isinstance(w, dict) and "guide" in w:
+            assert _close_guide(g.pop("guide"), w["guide"]), (key, "guide")
+            w = {k: v for k, v in w.items() if k != "guide"}
+        assert g == w, key
 
 
 # --- the small functions, pinned directly ------------------------------------------------------------------------
