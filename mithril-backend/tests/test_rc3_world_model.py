@@ -768,3 +768,19 @@ async def test_a_picture_with_its_own_url_is_sent_for_the_room_beyond_the_door(m
         assert beyond and beyond[0]["imageRef"] == "https://cdn/hall-out.png"
         assert beyond[0]["name"].startswith("the building corridor beyond the open doorway")
         assert "https://cdn/hall-out.png" in state.downloads
+
+
+def test_a_look_only_picture_is_sent_for_its_room_looking_its_way_and_never_as_a_whole_picture():
+    record = _with_hall_pictures()
+    record["pictures"].append({"pictureId": "hall_walls", "room": "hall", "imageRef": "https://cdn/hall-walls.png",
+                               "lookOnly": True, "pose": {"x": 4.5, "y": 1.45, "z": 1.5, "yaw": 250, "hfov": 40}})
+    record["pictures"] = [p for p in record["pictures"] if p["pictureId"] != "hall_in"]
+    pose = {"x": 4.5, "y": 1.45, "z": 1.5, "yaw": 270.0, "hfov": 50.0, "pitch": 0.0}
+    refs = wm.choose_references(record, pose, wm.view(record, pose, {}, {"door_front": "open"}, 16 / 9), 16 / 9)
+    assert refs["look"] == {"pictureId": "hall_walls", "yawDiff": 20.0} and refs["whole"] is None
+    back = {**pose, "yaw": 90.0}
+    seen = wm.view(record, back, {}, {"door_front": "open"}, 16 / 9)
+    assert wm.choose_references(record, back, seen, 16 / 9)["look"] is None
+    inside = {"x": 2.0, "y": 1.45, "z": 1.5, "yaw": 90.0, "hfov": 50.0, "pitch": 0.0}
+    out = wm.choose_references(record, inside, wm.view(record, inside, {}, {"door_front": "open"}, 16 / 9), 16 / 9)
+    assert out["beyond"]["pictureId"] == "hall_out" and out["look"] is None

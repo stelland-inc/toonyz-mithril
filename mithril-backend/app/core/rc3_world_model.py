@@ -611,6 +611,7 @@ def _side(p: tuple[float, float], a: dict[str, Any], b: dict[str, Any]) -> int:
 
 WHOLE_PICTURE_YAW = 40.0  # a whole room picture only for a camera looking within this of the picture's camera
 WHOLE_PICTURE_SHARE = 0.6  # ... that sees mostly what the picture shows
+LOOK_PICTURE_YAW = 60.0  # a look-only picture of the camera's room: taken looking within this of the camera
 BEYOND_PICTURE_YAW = 45.0  # a room seen through a doorway: its picture taken looking within this of the camera
 
 # --- references ----------------------------------------------------------------------------------------------------
@@ -635,7 +636,7 @@ def choose_references(record: dict[str, Any], pose: dict[str, Any], seen: dict[s
     pictures = record.get("pictures") or []
     whole = None
     for pic in pictures:
-        if pic.get("room") != seen["cameraRoom"]:
+        if pic.get("room") != seen["cameraRoom"] or pic.get("lookOnly"):
             continue
         overlap = picture_view(record, pic, aspect) & in_view
         share = len(overlap) / len(in_view) if in_view else 0.0
@@ -657,12 +658,21 @@ def choose_references(record: dict[str, Any], pose: dict[str, Any], seen: dict[s
                           "box": list(pic["crops"][it["id"]])})
             if len(crops) >= max_crops:
                 break
+    # A look-only picture of the camera's room (walls, floor and light, no fixed thing in it), taken looking within
+    # ``LOOK_PICTURE_YAW`` of this camera: when no whole picture was chosen.
+    look = None
+    if whole is None:
+        for pic in pictures:
+            if (pic.get("lookOnly") and pic.get("room") == seen["cameraRoom"]
+                    and _yaw_diff(pic["pose"]["yaw"], pose["yaw"]) <= LOOK_PICTURE_YAW):
+                look = {"pictureId": pic["pictureId"], "yawDiff": round(_yaw_diff(pic["pose"]["yaw"], pose["yaw"]), 1)}
+                break
     # A room seen through an open doorway: its picture taken looking the same way, at most one.
     beyond = None
     for room in seen["rooms"]:
         if room == seen["cameraRoom"]:
             continue
-        candidates = [p for p in pictures if p.get("room") == room]
+        candidates = [p for p in pictures if p.get("room") == room and not p.get("lookOnly")]
         if not candidates:
             continue
         best = min(candidates, key=lambda p: _yaw_diff(p["pose"]["yaw"], pose["yaw"]))
@@ -672,7 +682,7 @@ def choose_references(record: dict[str, Any], pose: dict[str, Any], seen: dict[s
             break
     pictured_rooms = {p.get("room") for p in pictures} | {r for p in pictures for r in p.get("alsoShows") or []}
     missing = [r for r in seen["rooms"] if r not in pictured_rooms]
-    return {"whole": whole, "crops": crops, "beyond": beyond, "missing": missing}
+    return {"whole": whole, "crops": crops, "look": look, "beyond": beyond, "missing": missing}
 
 
 # --- text ----------------------------------------------------------------------------------------------------------

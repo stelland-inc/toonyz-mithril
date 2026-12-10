@@ -130,6 +130,14 @@ async def _references(record: dict[str, Any], plan: dict[str, Any], references: 
             label = rooms.get(pic["room"], {}).get("label") or pic["room"]
             out.append({**ref, "name": f"the {label} seen from a similar direction: how it looks (the camera and the "
                                        "layout come from WORLD)"})
+    look = plan["references"].get("look")
+    if look:
+        pic = pictures[look["pictureId"]]
+        ref = pinned(pic)
+        if ref:
+            label = rooms.get(pic["room"], {}).get("label") or pic["room"]
+            out.append({**ref, "name": f"how the {label} looks around the camera: only its walls, floor, ceiling and "
+                                       "light, never its framing", "world": "look"})
     beyond = plan["references"].get("beyond")
     if beyond:
         pic = pictures[beyond["pictureId"]]
