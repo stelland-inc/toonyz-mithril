@@ -513,3 +513,60 @@ def test_approval_refuses_a_main_picture_approved_before_stamping_once_the_layou
     again = rooms.approve(same, version=same["head"]["pending"], decisions=len(same["decisions"]), by=OWNER,
                           at=LATER, reason="checked", approvers=APPROVERS, session_ref=REF)["history"]
     assert pp.stale_views(pp.read(again["versions"][-1]["content"]["pack"])) == []
+
+
+# --- the paid validation's finding: things placed in the camera's own terms ---------------------------------------------
+
+
+def _plan_for(world, pose, aspect=16 / 9):
+    doors = {o["openingId"]: "closed" for o in world["openings"]}
+    seen = wm.view(world, {"pitch": 0.0, **pose}, {}, doors, aspect)
+    return {"camera": {"room": wm.room_of(world, (pose["x"], pose["y"])), "z": 1.6, **pose}, "view": seen,
+            "references": {"missing": []}, "scale": []}
+
+
+def test_the_frame_lines_place_each_thing_and_each_end_in_the_camera_s_own_terms():
+    """Paid validation finding (2026-12-11): compass words alone put the bed the wrong way round. From the flat's
+    south-east, looking north-west, the bed (headboard north) shows its headboard end to the right and its foot to the
+    left, the foot nearer; the window is named where it falls; the room's corners in view are named."""
+    world = _world()
+    plan = _plan_for(world, {"x": 3.5, "y": 0.5, "z": 1.6, "yaw": 315.0, "hfov": 75.0})
+    lines = wm.frame_lines(world, plan)
+    bed = next(line for line in lines if line.startswith("single bed:"))
+    assert "its headboard end at the" in bed and "its foot end at the" in bed
+    assert "its headboard end at the bottom right" in bed and "its foot end at the bottom," not in bed
+    assert "its foot end at the bottom;" in bed  # the headboard (north) to the camera's right, the foot ahead
+    assert bed.endswith("its foot end is nearer the camera")
+    assert any(line.startswith("a corner of the room") for line in lines)
+    block = wm.world_block(world, plan)
+    assert "Where things are in THIS frame" in block and bed in block
+
+
+def test_a_prototype_record_gets_no_frame_lines():
+    world = _world()
+    proto = {**world, "objects": [{k: v for k, v in o.items() if k not in ("corners", "rotation", "size", "front",
+                                                                            "back", "designId")}
+                                  for o in world["objects"]],
+             "openings": [{k: v for k, v in o.items() if k != "sized"} for o in world["openings"]],
+             "missing": [{k: v for k, v in o.items() if k != "sized"} for o in world["missing"]]}
+    plan = _plan_for(proto, {"x": 3.5, "y": 0.5, "z": 1.6, "yaw": 315.0, "hfov": 75.0})
+    assert wm.frame_lines(proto, plan) == [] and "Where things are" not in wm.world_block(proto, plan)
+
+
+@pytest.mark.parametrize("u, v, words", [
+    (0.1, 0.1, "top far left"), (0.3, 0.2, "top left"), (0.5, 0.5, "centre"), (0.7, 0.5, "right"),
+    (0.9, 0.5, "far right"), (0.5, 0.9, "bottom"), (0.5, 0.1, "top"), (0.3, 0.5, "left"), (0.7, 0.8, "bottom right"),
+    (1.4, 0.5, "far right (out of frame there)"), (0.5, -0.2, "top (out of frame there)"), (0.6, 0.35, "centre"),
+    (0.4, 0.65, "centre"), (0.15, 0.5, "left"), (0.85, 0.5, "right"),
+])
+def test_a_frame_spot_is_named_by_bands(u, v, words):
+    assert wm._frame_spot(u, v) == words
+
+
+def test_the_gate_s_layout_number_is_the_pack_s_own_and_ignores_list_order():
+    """Re-review L-a: an unchanged entry saved again (moved to the end of its list) keeps the keyframes fresh."""
+    read = pp.read(_pack())
+    unordered = copy.deepcopy(read)
+    unordered["objects"].reverse()
+    assert g.layout_digest({"pack": read}) == pp.layout_digest(read) == g.layout_digest({"pack": unordered})
+    assert g.layout_digest({"pack": None}) is None and g.layout_digest(None) is None

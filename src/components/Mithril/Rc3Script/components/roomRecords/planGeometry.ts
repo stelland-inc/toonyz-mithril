@@ -127,3 +127,10 @@ export function wallEnds(poly: number[][], index: number): [Pt, Pt] {
   const b = poly[(index + 1) % poly.length];
   return [[a[0], a[1]], [b[0], b[1]]];
 }
+
+/** Re-review L-b: the server's wall rule (`wall_errors`): some corner of a turned footprint within `reach` (15 cm) of
+ * wall `index`. */
+export function touchesWall(poly: number[][], corners: Pt[], index: number, reach = 0.15): boolean {
+  const [a, b] = wallEnds(poly, index);
+  return corners.some((c) => segmentDistance(c, a, b) <= reach);
+}

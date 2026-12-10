@@ -8,7 +8,7 @@ import type { RoomPack, RoomPage, RoomRecordSummary } from '@/lib/rc4/roomRecord
 import { WorldBuilder } from './WorldBuilder';
 import { blockWords } from './roomWords';
 import { PackEditor } from './PackEditor';
-import { footprint, nearestWall, renumberedWalls, walls } from './planGeometry';
+import { footprint, nearestWall, renumberedWalls, touchesWall, walls } from './planGeometry';
 
 /**
  * World builder (Slice 2 completion): the five views of a place pack and the writes they make. Invented data (an
@@ -326,6 +326,14 @@ describe('planGeometry', () => {
     const removed = poly.filter((_, i) => i !== 1);  // corner 2 removed: wall 5 is now wall 4... and so on
     expect(renumberedWalls([ac, bed], removed)).toEqual([{ ...ac, wall: 3 }]);
     expect(renumberedWalls([ac, bed], poly)).toEqual([]);  // nothing moved: nothing written
+  });
+
+  it('a mounted object touches its wall only by a footprint corner within 15 cm, like the server (re-review L-b)', () => {
+    const poly = [[0, 0], [4, 0], [4, 3], [0, 3]];
+    expect(touchesWall(poly, footprint([1, 2.85, 1.8, 3], null), 2)).toBe(true);  // against the north wall
+    expect(touchesWall(poly, footprint([0, 2.3, 2, 2.4], null), 2)).toBe(false);  // a 2 m shelf 0.6 m off the wall
+    expect(touchesWall(poly, footprint([1, 2.7, 1.8, 2.86], null), 2)).toBe(true);  // 14 cm off at its back edge
+    expect(touchesWall(poly, footprint([1, 2.6, 1.8, 2.8], null), 2)).toBe(false);  // 20 cm off
   });
 
   it('names each wall by the side it faces', () => {

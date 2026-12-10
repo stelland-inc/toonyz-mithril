@@ -908,11 +908,71 @@ def world_block(record: dict[str, Any], plan: dict[str, Any]) -> str:
     # (an open one holds the shot before it gets here); nothing beyond it is drawn.
     for label in closed_beyond(record, plan):
         lines.append(f"- The {label} is closed; draw nothing beyond it.")
+    where = frame_lines(record, plan)
+    if where:
+        lines.append("Where things are in THIS frame (from the plan and this camera):")
+        lines.extend(f"- {w}" for w in where)
     scale = plan.get("scale") or []
     if scale:
         lines.append("SCALE (keep these proportions in this frame):")
         lines.extend(f"- {s}" for s in scale)
     return "\n".join(lines)
+
+
+def _frame_spot(u: float, v: float) -> str:
+    """Where a screen point falls, in words (far left, left, middle, right, far right; top, middle, bottom); a point
+    outside the frame is named at the edge it leaves."""
+    cu, cv = min(max(u, 0.0), 1.0), min(max(v, 0.0), 1.0)
+    across = ("far left" if cu < 0.15 else "left" if cu < 0.4 else "middle" if cu <= 0.6 else
+              "right" if cu <= 0.85 else "far right")
+    up = "top" if cv < 0.35 else "bottom" if cv > 0.65 else "middle"
+    words = "centre" if (across, up) == ("middle", "middle") else across if up == "middle" else \
+        f"{up}" if across == "middle" else f"{up} {across}"
+    return words + (" (out of frame there)" if (u, v) != (cu, cv) else "")
+
+
+def builder_record(record: dict[str, Any]) -> bool:
+    """A record made from Step 3 place packs (the world builder): its objects carry turned corners or its doorways
+    their approved sizes. A prototype record (``rc3WorldModels``) has neither, and its words stay as they were."""
+    return any(o.get("corners") for o in record.get("objects") or []) or \
+        any(o.get("sized") for o in [*(record.get("openings") or []), *(record.get("missing") or [])])
+
+
+def frame_lines(record: dict[str, Any], plan: dict[str, Any], aspect: float = 16 / 9) -> list[str]:
+    """Paid validation finding (2026-12-11): compass words alone ("its headboard against the north wall") did not place
+    things; the model needs them in the camera's own terms. For a world builder record: where each fixed thing in view
+    falls in THIS frame, where each end of a thing with a front and a back falls (and which end is nearer), and each
+    corner of the camera's room in view. Worked out with the same projection the solver uses."""
+    if not builder_record(record):
+        return []
+    cam = plan["camera"]
+    pose = pose_of(cam)
+    objects = {o["objectId"]: o for o in record.get("objects") or []}
+    out: list[str] = []
+    for it in (plan.get("view") or {}).get("items") or []:
+        box = it.get("box")
+        if it["kind"] not in ("object", "opening") or not box:
+            continue
+        vc = (max(box["v0"], 0.0) + min(box["v1"], 1.0)) / 2
+        line = f"{it['label']}: in the {_frame_spot(box['uc'], vc)} of the frame"
+        o = objects.get(it["id"]) if it["kind"] == "object" else None
+        if o and o.get("corners") and (o.get("front") or o.get("back")):
+            c = o["corners"]
+            zm = (float(o["z"][0]) + float(o["z"][1])) / 2
+            back = project(pose, ((c[0][0] + c[1][0]) / 2, (c[0][1] + c[1][1]) / 2, zm), aspect)
+            front = project(pose, ((c[2][0] + c[3][0]) / 2, (c[2][1] + c[3][1]) / 2, zm), aspect)
+            if back and front:
+                b_word, f_word = o.get("back") or "back", o.get("front") or "front"
+                nearer = b_word if back[2] < front[2] else f_word
+                line += (f"; its {b_word} end at the {_frame_spot(back[0], back[1])}, its {f_word} end at the "
+                         f"{_frame_spot(front[0], front[1])}; its {nearer} end is nearer the camera")
+        out.append(line)
+    room = next((r for r in record.get("rooms") or [] if r.get("roomId") == cam.get("room")), None)
+    for x, y in (room or {}).get("polygon") or []:
+        p = project(pose, (float(x), float(y), 0.0), aspect)
+        if p and 0.0 <= p[0] <= 1.0 and not blocked(record, (pose["x"], pose["y"]), (float(x), float(y)), {}):
+            out.append(f"a corner of the room (two walls meet, floor to ceiling) at the {_frame_spot(p[0], 0.5)}")
+    return out
 
 
 def closed_beyond(record: dict[str, Any], plan: dict[str, Any], aspect: float = 16 / 9) -> list[str]:

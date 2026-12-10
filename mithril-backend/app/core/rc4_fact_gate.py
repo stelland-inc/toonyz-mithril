@@ -879,8 +879,10 @@ def layout_digest(record: dict[str, Any] | None) -> str | None:
     pack = (record or {}).get("pack")
     if not isinstance(pack, dict):
         return None
-    body = {k: v for k, v in pack.items() if k != "views"}
-    return hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()[:16]
+    from app.core import rc4_place_pack as place_pack
+
+    # Re-review L-a: the place pack's own digest (each list in a fixed order), so a re-save leaves a keyframe fresh
+    return place_pack.layout_digest(pack)
 
 
 def with_states(now: dict[str, Any], states: dict[str, Any]) -> dict[str, Any]:
