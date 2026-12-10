@@ -186,6 +186,11 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_step45_consistency.py::after_storyboard": (ACTING, None, "the staged camera through _staging_shot"),
     # CD-110: the same staged camera (size, angle) handed to 05 as each shot's framing, through _staging_shot.
     C + "rc3_step45_consistency.py::framing": (ACTING, None, "the staged camera through _staging_shot"),
+    # Fact authority Slice 1 (rc4_fact_gate_enabled): the gate reads the shot spec and the hand-off facts through their
+    # registered readers (shot_spec, handoff_facts), and CD-109's door checks through shot_facts; no walk of its own.
+    C + "rc4_fact_gate.py::door_conflicts": (CONSUMER, None, "shot_facts and CD-109's before/after_storyboard"),
+    "app/services/rc4_fact_gate.py::shot": (CONSUMER, None, "shot_spec and handoff_facts, dispatched; door_conflicts"),
+    "app/services/rc4_fact_gate.py::storyboard_shots": (CONSUMER, None, "shot, per shot of the Direction"),
     # SC-2c: the presence check reads a staging reply's in_frame and performances; who is there comes from the engine
     # result stage_scenes passes it (its evaluated states), never from a walk of its own. The repair's scope (SC2C-R-H1)
     # compares the first and the repaired reply's in_frame, performances and reacts_to.

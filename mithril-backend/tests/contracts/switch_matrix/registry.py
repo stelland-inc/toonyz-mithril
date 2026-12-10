@@ -187,6 +187,16 @@ SWITCHES: tuple[S, ...] = (
       # request record digests.
       interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc4_rc3_reference_roles_enabled",
                  "rc4_request_record_enabled")),
+    # Fact authority, Slice 1 (2026-12-10): off leaves every request and stored write byte-identical
+    # (tests/test_rc4_fact_gate_off_baseline.py); on, tests/test_rc4_fact_gate.py. It removes requests (a held shot is
+    # not drawn, a held storyboard makes no 05 call) and adds none.
+    S("rc4_fact_gate_enabled", "C",
+      "Fact authority Slice 1: a shot whose visible places, people or objects are not approved by the owner, or whose "
+      "Direction/05 words contradict them (outfit, door material), is held before any paid call, with tasks per step",
+      needs=("rc3_scene_graph_enabled",),
+      # A held shot sends none of the keyframe requests these switches change.
+      interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
+                 "rc4_rc3_reference_roles_enabled", "rc4_request_record_enabled")),
     # Stream F1, adaptation fidelity: stored source-check data only, no provider request.
     S("rc4_adaptation_rules_enabled", "F1", "F1-02: deterministic adaptation findings in sourceChecks",
       needs=("rc3_source_checks_enabled",)),
