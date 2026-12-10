@@ -113,3 +113,17 @@ def test_r3_4_a_capitalised_word_that_is_no_known_initialism_keeps_its_article(t
 ])
 def test_r3_4_controls(text, out):
     assert fx.settle(text)[0] == out
+
+
+# --- R4-1 (probe recheck): a capitalised non-ASCII word after a state word ---------------------------------------------
+
+
+@pytest.mark.xfail(strict=True, reason="R4-1: _an raises AttributeError on a capitalised non-ASCII word")
+@pytest.mark.parametrize("text, out", [
+    ("a flashing ÜBER sign", "a ÜBER sign"),
+    ("a ringing ÉCOLE bell", "a ÉCOLE bell"),
+    ("a buzzing ΣΩ pager", "a ΣΩ pager"),
+    ("a blinking ÜBER-sign", "a ÜBER-sign"),
+])
+def test_r4_1_a_capitalised_non_ascii_word_keeps_its_article_and_does_not_raise(text, out):
+    assert fx.settle(text)[0] == out
