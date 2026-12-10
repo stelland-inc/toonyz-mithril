@@ -362,22 +362,32 @@ def world(packs: dict[str, dict[str, Any]], *, objects: dict[str, dict[str, dict
             else:
                 missing.append({**entry, "room": key, "leadsTo": other})
         words = (objects or {}).get(key) or {}
+        mine = {b["objectId"] for b in pack.get("objects") or []}
         for b in pack.get("objects") or []:
             w = words.get(b["objectId"]) or {}
-            boxes.append({"objectId": b["objectId"], "label": w.get("label") or b["objectId"], "room": key,
+            # Re-review N-1: an ID is unique in the layout (each room's records name their own objects and views),
+            # so no picture or crop of one room is ever read as another's.
+            boxes.append({"objectId": layout_id(key, b["objectId"]), "label": w.get("label") or "object", "room": key,
                           "box": list(b["box"]), "z": list(b["z"]), "look": w.get("look") or ""})
         for z in pack.get("zones") or []:
             if z["point"] is not None:
                 zones.append({"zoneId": z["zoneId"], "label": z["label"] or "", "room": key, "at": list(z["point"]),
                               **({"lying": list(z["lying"])} if z["lying"] else {}), "match": []})
         for v in pack.get("views") or []:
-            pictures.append({"pictureId": v["viewId"], "room": key, "imageRef": v["imageRef"],
+            pictures.append({"pictureId": layout_id(key, v["viewId"]), "room": key, "imageRef": v["imageRef"],
                              "pose": copy.deepcopy(v["pose"]), "size": copy.deepcopy(v["size"]),
-                             "crops": copy.deepcopy(v["crops"]), "lookOnly": v["lookOnly"], "role": v["role"]})
+                             "crops": {layout_id(key, k) if k in mine else k: copy.deepcopy(c)
+                                       for k, c in (v["crops"] or {}).items()},
+                             "lookOnly": v["lookOnly"], "role": v["role"]})
     return {"schema": "rc4.world.v1", "placeKey": place_key, "status": "approved", "units": "m", "rooms": rooms,
             "openings": openings, "objects": boxes, "zones": zones,
             "cast": [{"entityId": e, "height": h} for e, h in sorted((heights or {}).items())], "props": [],
             "pictures": pictures, "missing": missing, "conflicts": conflicts}
+
+
+def layout_id(room_key: str, entry_id: str) -> str:
+    """Re-review N-1: a view's or an object's ID in a layout record: its room's key and its own ID (``room.id``)."""
+    return f"{room_key}.{entry_id}"
 
 
 def _pts(span: Any) -> list[tuple[float, float]]:

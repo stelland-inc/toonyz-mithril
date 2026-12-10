@@ -43,7 +43,8 @@ def test_place_world_joins_the_approved_records_of_one_frame_and_states_no_heigh
     record = service.place_world({**rooms, "room_hall": hall, "room_far": other}, ["CHAR:C_MINA", "BG:L1"])
     assert [r["roomId"] for r in record["rooms"]] == ["room_flat", "room_hall"]  # not the other frame's room
     assert record["cast"] == [] and record["placeKey"] == "BG:L1"
-    assert {o["objectId"]: o["label"] for o in record["objects"]} == {"obj_bed": "single bed", "obj_shelf": "shoe shelf"}
+    assert {o["objectId"]: o["label"] for o in record["objects"]} == {"room_flat.obj_bed": "single bed",
+                                                                      "room_flat.obj_shelf": "shoe shelf"}
     assert service.place_world({}, ["BG:L1"]) is None and service.place_world(rooms, ["CHAR:C_MINA"]) is None
 
 
@@ -357,7 +358,7 @@ def test_an_item_link_is_read_in_this_place_only_and_by_record_key_too():
     rooms = {"room_flat": {"pack": {"items": [{"objectId": "obj_bed", "itemId": "itm_bed"}]}},
              "room_far": {"pack": {"items": [{"objectId": "obj_bed", "itemId": "I_OTHER"}]}}}
     record = {"rooms": [{"roomId": "room_flat"}], "pictures": [], "missing": []}
-    items = [{"id": "obj_bed", "kind": "object", "label": "bed"}]
+    items = [{"id": "room_flat.obj_bed", "kind": "object", "label": "bed"}]  # re-review N-1: the layout's own ID
     package = {"lookup": {"I_BED": {"approved": True, "recordKey": "itm_bed"}, "I_OTHER": {"approved": False}}}
     assert service.world_findings(_plan(items=items), rooms, package, "S1", record) == []
     package["lookup"]["I_BED"]["approved"] = False
@@ -378,8 +379,12 @@ def test_a_keyframe_drawn_from_a_view_removed_since_is_stale():
     assert snap["WORLD:BG:L1:obj_bed"]["view"] == "https://cdn/flat.png"
     assert snap["WORLD:BG:L1:view_180"]["view"] == "https://cdn/flat-view-180.png"
     frame = {"imageUrl": "u", "factGate": {"status": "pass", "snapshot": snap, "versions": {"base": "b"}}}
-    rooms = {"room_flat": {"pack": {"views": [{"imageRef": "https://cdn/flat.png"},
-                                              {"imageRef": "https://cdn/flat-view-180.png"}]}}}
+    rooms = {"room_flat": {"pack": {"frameId": "frm_flat", "bindings": [{"assetId": "BG:L1"}],
+                                    "views": [{"imageRef": "https://cdn/flat.png"},
+                                              {"imageRef": "https://cdn/flat-view-180.png"}]}},
+             # re-review N-4: another place keeping the same picture does not keep this one's view approved
+             "room_far": {"pack": {"frameId": "frm_far", "bindings": [{"assetId": "BG:L9"}],
+                                   "views": [{"imageRef": "https://cdn/flat-view-180.png"}]}}}
     assert g.fresh_views(frame, rooms) and g.fresh_views(frame, None)
     rooms["room_flat"]["pack"]["views"].pop()
     assert not g.fresh_views(frame, rooms)
@@ -396,3 +401,31 @@ def test_a_closed_door_to_an_unapproved_place_is_named_closed_in_world():
     assert wm.closed_beyond(record, plan) == ["kitchen archway"]
     assert wm.closed_beyond(record, {**plan, "doors": {"arch_k": "open"}}) == []
     assert wm.closed_beyond(record, {**plan, "camera": {**plan["camera"], "yaw": 180.0}}) == []
+
+
+def test_two_rooms_of_one_layout_never_share_a_picture_or_object_id():
+    """Re-review N-1: two rooms of one layout each with a view called ``master`` and an object called ``obj_bed``: every
+    ID in the layout is its room's own, so the camera in one room is never sent the other room's picture."""
+    from app.core import rc3_world_model as wm
+    from app.core import rc4_place_pack as pp
+    from app.services import rc4_fact_gate as service
+
+    def room(poly, ref, yaw):
+        return {"frameId": "frm_f", "room": {"polygon": poly, "height": 2.5}, "openings": [],
+                "objects": [{"objectId": "obj_bed", "box": [poly[0][0] + 0.2, 0.2, poly[0][0] + 1.2, 1.2], "z": [0, 0.5]}],
+                "zones": [], "bindings": [], "items": [],
+                "views": [{"viewId": "master", "imageRef": ref, "role": "master", "faces": None,
+                           "pose": {"x": poly[0][0] + 2, "y": 3.5, "z": 1.4, "yaw": yaw, "hfov": 70.0},
+                           "size": [1280, 720], "crops": {"obj_bed": [0, 300, 400, 720]}, "lookOnly": False}]}
+
+    record = pp.world({"room_a": room([[0, 0], [4, 0], [4, 4], [0, 4]], "https://cdn/A.png", 180.0),
+                       "room_b": room([[10, 0], [14, 0], [14, 4], [10, 4]], "https://cdn/B.png", 180.0)})
+    ids = [p["pictureId"] for p in record["pictures"]]
+    assert ids == ["room_a.master", "room_b.master"] and len(set(ids)) == 2
+    assert [o["objectId"] for o in record["objects"]] == ["room_a.obj_bed", "room_b.obj_bed"]
+    assert [list(p["crops"]) for p in record["pictures"]] == [["room_a.obj_bed"], ["room_b.obj_bed"]]
+    assert wm.validate(record) == []
+    world = {"refs": [{"assetId": "WORLD:BG:L1:room_a.master", "imageRef": "https://cdn/A.png"},
+                      {"assetId": "WORLD:BG:L1:room_a.obj_bed", "imageRef": "world://BG:L1/room_a.master/room_a.obj_bed.png"}]}
+    snap = service.world_snapshot(world, record)
+    assert {v["view"] for v in snap.values()} == {"https://cdn/A.png"}

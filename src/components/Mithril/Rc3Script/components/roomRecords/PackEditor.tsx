@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { TranslationKey } from "@/lib/i18n";
-import type { RoomPackKind, RoomPage, RoomRecordSummary } from "@/lib/rc4/roomRecords";
+import { fetchPackSources, type RoomPackBackground, type RoomPackKind, type RoomPage, type RoomRecordSummary } from "@/lib/rc4/roomRecords";
 import { objectName, objectsById, roomTitle } from "./roomWords";
 
 /**
@@ -44,6 +44,7 @@ function Form({ title, children }: { title: string; children: ReactNode }) {
 }
 
 interface PackEditorProps {
+  projectId: string;
   page: RoomPage;
   records: RoomRecordSummary[];
   busy: boolean;
@@ -51,9 +52,18 @@ interface PackEditorProps {
   onSet: (kind: RoomPackKind, value: Record<string, unknown>) => void;
 }
 
-export function PackEditor({ page, records, busy, onStart, onSet }: PackEditorProps) {
+export function PackEditor({ projectId, page, records, busy, onStart, onSet }: PackEditorProps) {
   const { t, language } = useLanguage();
   const [join, setJoin] = useState("");
+  const [backgrounds, setBackgrounds] = useState<RoomPackBackground[] | null>(null);
+  const [bg, setBg] = useState("");
+  const loadBackgrounds = async () => {
+    try {
+      setBackgrounds((await fetchPackSources(projectId)).backgrounds ?? []);
+    } catch {
+      setBackgrounds([]);
+    }
+  };
   const [f, setF] = useState<Record<string, string>>({});
   const v = (key: string) => f[key] ?? "";
   const set = (key: string) => (value: string) => setF({ ...f, [key]: value });
@@ -119,6 +129,27 @@ export function PackEditor({ page, records, busy, onStart, onSet }: PackEditorPr
     <section className="space-y-2" data-testid="pack-editor">
       <h5 className="font-semibold text-ink">{t("rc4_pack_edit_title")}</h5>
       <p className="text-xs text-ink-muted">{t("rc4_pack_edit_hint")}</p>
+      <Form title={t("rc4_pack_edit_background")}>
+        {backgrounds === null ? (
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => void loadBackgrounds()} data-testid="pack-edit-bg-load">
+            {t("rc4_pack_edit_background_load")}
+          </Button>
+        ) : backgrounds.length === 0 ? (
+          <p className="text-sm text-ink-muted">{t("rc4_pack_edit_background_none")}</p>
+        ) : (
+          <>
+            <select className="rounded border border-line bg-transparent p-1 text-sm text-ink" value={bg} onChange={(e) => setBg(e.target.value)} data-testid="pack-edit-bg">
+              <option value="">{t("rc4_pack_import_pick")}</option>
+              {backgrounds.map((b) => (
+                <option key={b.assetId} value={b.assetId}>{b.name || t("rc4_pack_place_unknown")}</option>
+              ))}
+            </select>
+            <Button size="sm" disabled={busy || !bg} onClick={() => onSet("bindings", { assetId: bg })} data-testid="pack-edit-bg-save">
+              {t("rc4_pack_edit_save")}
+            </Button>
+          </>
+        )}
+      </Form>
       <Form title={t("rc4_pack_edit_size")}>
         {field("sx", "rc4_pack_f_x")}
         {field("sy", "rc4_pack_f_y")}

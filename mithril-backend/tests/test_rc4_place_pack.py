@@ -185,7 +185,7 @@ def test_world_joins_connected_rooms_and_zone_room_finds_them():
     assert [z["label"] for z in world["zones"]] == ["the bed", "the corridor"] and world["missing"] == []
     assert len(world["openings"]) == 1 and world["openings"][0]["rooms"] == ["room_flat", "room_hall"]
     assert world["openings"][0]["swingInto"] == "room_hall"
-    assert world["objects"] == [{"objectId": "obj_bed", "label": "bed", "room": "room_flat", "box": [0, 1, 1.2, 3],
+    assert world["objects"] == [{"objectId": "room_flat.obj_bed", "label": "bed", "room": "room_flat", "box": [0, 1, 1.2, 3],
                                  "z": [0, 0.5], "look": "pale wood"}]
     assert [z["zoneId"] for z in world["zones"]] == ["zone_bed", "zone_corridor"]
     assert world["pictures"][0]["imageRef"] == "https://cdn/flat.png" and world["cast"] == [

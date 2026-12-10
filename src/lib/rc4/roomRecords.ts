@@ -270,8 +270,16 @@ export interface RoomPackSource {
   rooms: { worldRoomId: string; label: string }[];
 }
 
-export function fetchPackSources(projectId: string): Promise<{ sources: RoomPackSource[] }> {
-  return call<{ sources: RoomPackSource[] }>(`/pack-sources?${new URLSearchParams({ project_id: projectId })}`);
+/** Re-review N-2: a story background a place may be (its asset and its sheet's name). */
+export interface RoomPackBackground {
+  assetId: string;
+  name: string;
+}
+
+export function fetchPackSources(projectId: string): Promise<{ sources: RoomPackSource[]; backgrounds?: RoomPackBackground[] }> {
+  return call<{ sources: RoomPackSource[]; backgrounds?: RoomPackBackground[] }>(
+    `/pack-sources?${new URLSearchParams({ project_id: projectId })}`
+  );
 }
 
 /** Review H5: bring one measured room in as suggestions; `linked` names the record of every connected space. */

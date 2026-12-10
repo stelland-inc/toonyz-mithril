@@ -474,8 +474,12 @@ def world_findings(world: dict[str, Any] | None, rooms: dict[str, dict[str, Any]
                                      f"In {shot_id}, {who} ({f.get('entityId')}) {_PLAN_HOLDS[f['code']]}; change the "
                                      "staging or the framing. Nothing was drawn.", name=who))
     linked = {r.get("roomId") for r in (record or {}).get("rooms") or []}
-    items = {i["objectId"]: i["itemId"] for k, r in (rooms or {}).items() if record is None or k in linked
-             for i in ((r.get("pack") or {}).get("items") or [])}  # review M7: this place's own items only
+    from app.core import rc4_place_pack as place_pack
+
+    # Review M7: this place's own items only; re-review N-1: by their layout IDs (``room.objectId``)
+    items = {(place_pack.layout_id(k, i["objectId"]) if record is not None else i["objectId"]): i["itemId"]
+             for k, r in (rooms or {}).items() if record is None or k in linked
+             for i in ((r.get("pack") or {}).get("items") or [])}
     lookup = (package or {}).get("lookup") or {}
     for it in plan["view"]["items"]:
         item = items.get(it["id"]) if it.get("kind") == "object" else None

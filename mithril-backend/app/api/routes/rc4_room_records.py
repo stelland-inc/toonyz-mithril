@@ -362,8 +362,15 @@ def picture_urls(project_id: str, record: dict[str, Any]) -> dict[str, str]:
 async def pack_sources(project_id: str, user: AuthenticatedUser) -> dict:
     """Review H5: the measured layouts a place pack can be brought in from: each place's rooms by their names."""
     await _allowed(project_id, user, write=False)
-    records = await world_reader().list_world_records(project_id)
-    return {"sources": [{"placeKey": r.get("placeKey"),
+    from app.core.rc3_direction import BACKGROUND_PREFIX, _background_places
+
+    reader = world_reader()
+    records = await reader.list_world_records(project_id)
+    # Re-review N-2: the story backgrounds a place may be (each place a background sheet counts for), by their names
+    backgrounds = sorted({(BACKGROUND_PREFIX + place, str(b.get("name") or ""))
+                          for b in await reader.list_backgrounds(project_id) if isinstance(b, dict)
+                          for place in _background_places(b)})
+    return {"backgrounds": [{"assetId": a, "name": n} for a, n in backgrounds], "sources": [{"placeKey": r.get("placeKey"),
                          "rooms": [{"worldRoomId": x.get("roomId"), "label": x.get("label") or ""}
                                    for x in r.get("rooms") or [] if x.get("roomId")]}
                         for r in records if isinstance(r, dict) and r.get("placeKey")]}
@@ -425,12 +432,15 @@ def _value(entry: dict[str, Any]) -> dict[str, Any]:
 
 
 def own_picture(project_id: str, url: Any) -> bool:
-    """Re-review R-8: a place picture is one of this project's own stored pictures: on the CDN, under the project."""
+    """Re-review R-8 / N-3: a place picture is one of this project's own stored pictures: on a host the server trusts
+    for stored pictures (the CDN or the pictures bucket), under this project's own folder."""
     from urllib.parse import urlparse
 
-    domain = get_settings().cloudfront_domain
+    from app.services.s3 import _get_trusted_hostnames
+
     parsed = urlparse(str(url or ""))
-    return bool(domain) and parsed.scheme == "https" and parsed.netloc == domain and f"/{project_id}/" in parsed.path
+    folders = (f"/mithril/{project_id}/", f"/rc3/{project_id}/", f"/mithril/rc3/{project_id}/")
+    return parsed.scheme == "https" and parsed.hostname in _get_trusted_hostnames() and parsed.path.startswith(folders)
 
 
 @router.post("/pack-start")

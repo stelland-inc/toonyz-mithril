@@ -5944,6 +5944,9 @@ export const TRANSLATIONS = {
   rc4_pack_f_object: { ko: "방에 있는 물건", en: "object in the room" },
   rc4_pack_err_twice: { ko: "이 장소에는 이미 배치가 있어요.", en: "This place has its layout already." },
   rc4_pack_err_no_pack: { ko: "그 장소에는 아직 배치가 없어요. 배치를 먼저 시작해 주세요.", en: "That place has no layout yet. Start one first." },
+  rc4_pack_edit_background: { ko: "이야기 속 배경", en: "Story background" },
+  rc4_pack_edit_background_load: { ko: "이 장소가 어느 배경인지 고르기", en: "Choose which story background this place is" },
+  rc4_pack_edit_background_none: { ko: "그림이 있는 배경이 아직 없어요.", en: "No background with a picture yet." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

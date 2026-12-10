@@ -215,6 +215,7 @@ function RoomRecordContent({ rooms, page, projectId }: { rooms: RoomRecordsState
       )}
       {page.available?.approve && (
         <PackEditor
+          projectId={projectId}
           page={page}
           records={rooms.list?.records ?? []}
           busy={busy}

@@ -465,4 +465,23 @@ describe('PlacePackPanel (Slice 2): the place pack of a room record', () => {
     fireEvent.click(screen.getByTestId('pack-edit-picture-save'));
     expect(posts()).toHaveLength(0);
   });
+
+  it('makes a hand-built place a story background chosen by name (re-review N-2)', async () => {
+    routes.record = [ok({ ...withPack(), available: ON })];
+    const realFetch = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      String(url).startsWith('/api/rc4-room-records/pack-sources?')
+        ? Promise.resolve({ ok: true, status: 200, json: async () => ({ sources: [], backgrounds: [{ assetId: 'BG:L_X', name: 'the studio' }] }) })
+        : realFetch(url, init));
+    await openPage();
+    fireEvent.click(screen.getByTestId('pack-edit-bg-load'));
+    const select = await screen.findByTestId('pack-edit-bg');
+    expect(select.textContent).toContain('the studio');
+    expect(select.textContent).not.toContain('BG:L_X');
+    fireEvent.change(select, { target: { value: 'BG:L_X' } });
+    routes.post = [ok({ ok: true })];
+    fireEvent.click(screen.getByTestId('pack-edit-bg-save'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]).toMatchObject({ url: '/api/rc4-room-records/pack-set', body: { kind: 'bindings', value: { assetId: 'BG:L_X' } } });
+  });
 });

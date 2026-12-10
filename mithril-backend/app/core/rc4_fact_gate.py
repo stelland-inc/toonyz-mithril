@@ -815,7 +815,11 @@ def fresh_views(frame: Any, rooms: dict[str, dict[str, Any]] | None) -> bool:
             if str(k).startswith("WORLD:") and isinstance(v, dict) and v.get("view")}
     if not used:
         return True
-    approved = {_norm_ref(v.get("imageRef")) for r in rooms.values() for v in ((r.get("pack") or {}).get("views") or [])}
+    # Re-review N-4: the views of the shot's own places (the layouts its snapshot's places bind), not the project's
+    places = {str(k)[len("WORLD:"):].rsplit(":", 1)[0] for k in snapshot if str(k).startswith("WORLD:")}
+    frames = {(r.get("pack") or {}).get("frameId") for k, r in rooms.items() for p in places if k in bound_rooms(rooms, p)}
+    approved = {_norm_ref(v.get("imageRef")) for r in rooms.values() if (r.get("pack") or {}).get("frameId") in frames
+                for v in ((r.get("pack") or {}).get("views") or [])}
     return used <= approved
 
 

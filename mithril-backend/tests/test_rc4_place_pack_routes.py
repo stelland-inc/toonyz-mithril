@@ -137,6 +137,10 @@ class _Worlds:
     async def list_world_records(self, project_id):
         return [copy.deepcopy(WORLD)]
 
+    async def list_backgrounds(self, project_id):
+        return [{"id": "b1", "name": "the studio", "matchedLocationId": "L_ROOM", "angles": [{"imageRef": "https://x/a.png"}]},
+                {"id": "b2", "name": "no picture yet", "matchedLocationId": "L_NONE", "angles": []}]
+
 
 def _builder(monkeypatch, gate=True):
     from app.api.routes import rc4_room_records as route
@@ -145,6 +149,9 @@ def _builder(monkeypatch, gate=True):
     monkeypatch.setattr(api.settings, "rc4_fact_gate_enabled", gate)
     monkeypatch.setattr(api.settings, "cloudfront_domain", "cdn.example")
     monkeypatch.setattr(route, "world_reader", lambda: _Worlds())
+    from app.services import s3
+
+    monkeypatch.setattr(s3, "get_settings", lambda: api.settings)  # the trusted picture hosts (re-review N-3)
     return api, api.imported()
 
 
@@ -153,6 +160,7 @@ def test_the_measured_layouts_are_listed_by_their_rooms(monkeypatch):
     out = api.get("/pack-sources")
     assert out.status_code == 200 and out.json()["sources"] == [{"placeKey": "BG:L_ROOM", "rooms": [
         {"worldRoomId": "studio", "label": "studio"}, {"worldRoomId": "corridor", "label": "corridor"}]}]
+    assert out.json()["backgrounds"] == [{"assetId": "BG:L_ROOM", "name": "the studio"}]  # re-review N-2
 
 
 def test_an_import_suggests_the_room_s_layout_and_names_every_connected_space(monkeypatch):
@@ -252,12 +260,25 @@ def test_the_owner_starts_a_layout_by_hand_and_adds_a_picture_of_this_project(mo
                        value={**view, "imageRef": "https://cdn.example/mithril/other_project/x.webp"})
     assert (foreign.status_code, code(foreign)) == (422, "PICTURE_URL")  # review R-8: another project's picture
     elsewhere = api.post("/pack-set", roomKey=key, decisions=page["decisions"], kind="views",
-                         value={**view, "imageRef": "https://evil.example/p1/x.webp"})
+                         value={**view, "imageRef": "https://evil.example/mithril/p1/x.webp"})
     assert (elsewhere.status_code, code(elsewhere)) == (422, "PICTURE_URL")
+    nested = api.post("/pack-set", roomKey=key, decisions=page["decisions"], kind="views",
+                      value={**view, "imageRef": "https://cdn.example/mithril/other/p1/x.webp"})
+    assert (nested.status_code, code(nested)) == (422, "PICTURE_URL")  # re-review N-3: the project's own folder
+    monkeypatch.setattr(api.settings, "pictures_bucket", "pics")
+    bucket = api.post("/pack-set", roomKey=key, decisions=page["decisions"], kind="views",
+                      value={**view, "viewId": "v_bucket",
+                             "imageRef": f"https://pics.s3.{api.settings.aws_region}.amazonaws.com/mithril/p1/b.webp"})
+    assert bucket.status_code == 200, bucket.json()  # the pictures bucket's address is the project's own picture too
+    page = api.page(key)
     own = api.post("/pack-set", roomKey=key, decisions=page["decisions"], kind="views", value=view)
     assert own.status_code == 200, own.json()
     pack = api.page(key)["pack"]
-    assert pack["room"]["origin"] == "design" and pack["views"][0]["origin"] == "design"
+    assert pack["room"]["origin"] == "design" and {v["origin"] for v in pack["views"]} == {"design"}
+    page = api.page(key)
+    bound = api.post("/pack-set", roomKey=key, decisions=page["decisions"], kind="bindings",
+                     value={"assetId": "BG:L_ROOM"})
+    assert bound.status_code == 200 and api.page(key)["pack"]["bindings"][0]["assetId"] == "BG:L_ROOM"
 
 
 def test_a_connected_space_joins_the_layout_of_its_place(monkeypatch):
