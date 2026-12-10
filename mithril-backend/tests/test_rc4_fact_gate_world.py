@@ -184,3 +184,66 @@ def test_the_scene_s_shots_that_need_the_hallway_still_hold(registered):
                                       frames=None, keyframe_fixes=True, rooms=use_places(doc))
     hall = [t for t in record["tasks"] if t["subject"] == "zone_hallway"]
     assert hall and hall[0]["step"] == "step3" and "S02_SH01" not in record["held"]
+
+
+# --- a doorway to a place with no approved record --------------------------------------------------------------------------
+
+
+def _flat_with_arch(kind="arch"):
+    """The flat (5 by 4 m) with a doorway in its north wall to a kitchen that has no approved record (invented)."""
+    from app.core import rc4_place_pack as pp
+
+    pack = {"frameId": "frm_flat", "room": {"polygon": [[0, 0], [5, 0], [5, 4], [0, 4]], "height": 2.5},
+            "openings": [{"openingId": "arch_k", "objectId": None, "kind": kind, "label": "kitchen archway",
+                          "span": [[2.0, 4.0], [3.0, 4.0]], "height": 2.1, "hinge": None if kind == "arch" else [2.0, 4.0],
+                          "swingInto": None, "leadsTo": "room_kitchen", "stagingIds": ["arch_k"]}],
+            "objects": [], "zones": [], "bindings": [{"assetId": "BG:L1"}], "views": [], "items": []}
+    return pp.world({"room_flat": pack}, place_key="BG:L1")
+
+
+def _camera(yaw, x=2.5, y=1.0):
+    return {"ok": True, "refs": [{"assetId": "WORLD:BG:L1:master", "imageRef": "https://cdn/v.png"}], "plan": {
+        "camera": {"room": "room_flat", "x": x, "y": y, "z": 1.4, "yaw": yaw, "hfov": 60.0, "pitch": 0.0},
+        "doors": {}, "references": {"missing": []}, "view": {"items": []}}}
+
+
+def test_a_doorway_whose_far_side_is_not_approved_is_kept_out_of_the_layout_and_listed():
+    record = _flat_with_arch()
+    assert record["openings"] == [] and [(m["openingId"], m["leadsTo"], m["room"]) for m in record["missing"]] == [
+        ("arch_k", "room_kitchen", "room_flat")]
+    from app.core import rc3_world_model as wm
+
+    assert wm.validate(record) == []  # the layout stays valid: the solver never sees an unknown far side
+
+
+def test_a_camera_looking_through_an_open_doorway_to_an_unapproved_place_holds():
+    from app.services import rc4_fact_gate as service
+
+    record = _flat_with_arch()
+    toward = _camera(yaw=0.0)  # facing north, the archway ahead
+    found = service.world_findings(toward, {}, None, "S1", record, "16:9")
+    assert [(f["code"], f["subject"], f["step"]) for f in found] == [(g.VIEW_MISSING, "room_kitchen", "step3")]
+    assert "kitchen archway" in found[0]["message"]
+    assert service.world_findings(_camera(yaw=180.0), {}, None, "S1", record, "16:9") == []  # facing away
+    assert service.world_findings(toward, {}, None, "S1", None, "16:9") == []  # no record given: nothing to check
+
+
+def test_a_closed_door_to_an_unapproved_place_does_not_hold_but_an_open_one_does():
+    from app.services import rc4_fact_gate as service
+
+    record = _flat_with_arch(kind="door")
+    shut = _camera(yaw=0.0)
+    assert service.world_findings(shut, {}, None, "S1", record, "16:9") == []
+    opened = _camera(yaw=0.0)
+    opened["plan"]["doors"] = {"arch_k": "open"}
+    assert [f["code"] for f in service.world_findings(opened, {}, None, "S1", record, "16:9")] == [g.VIEW_MISSING]
+
+
+def test_the_layout_names_rooms_by_their_record_names():
+    from app.services import rc4_fact_gate as service
+
+    doc = _scene()
+    rooms = use_places(doc)
+    rooms["room_flat"]["name"] = {"value": {"ko": "미나의 집", "en": "Mina's flat"}, "origin": "design"}
+    record = service.place_world(rooms, ["BG:L1"])
+    assert [r["label"] for r in record["rooms"]] == ["Mina's flat"]

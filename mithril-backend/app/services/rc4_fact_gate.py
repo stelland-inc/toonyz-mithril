@@ -271,17 +271,44 @@ def place_world(rooms: dict[str, dict[str, Any]] | None, asset_ids: list[str]) -
     objects = {k: {o: {"label": words(w.get("label")), "look": words(w.get("look"))}
                    for o, w in (r.get("objectWords") or {}).items()} for k, r in linked.items()}
     return place_pack.world({k: r["pack"] for k, r in linked.items()}, objects=objects, heights={},
-                            place_key=next(a for a in asset_ids if str(a).startswith("BG:") and gate.bound_rooms(rooms, a)))
+                            place_key=next(a for a in asset_ids if str(a).startswith("BG:") and gate.bound_rooms(rooms, a)),
+                            names={k: words((r.get("name") or {}).get("value")) for k, r in linked.items()
+                                   if words((r.get("name") or {}).get("value"))})
 
 
 _UNPLACED_STEP = {"WORLD_UNPLACED": "step3", "WORLD_NO_STAGING": "step4"}
 
 
+def unapproved_doorways(record: dict[str, Any] | None, plan: dict[str, Any], aspect_ratio: Any = None) -> list[dict[str, Any]]:
+    """The doorways of the shot's approved place whose far side has no approved place record (``record["missing"]``)
+    that the solved camera sees open: an arch always, a door when the staging opens it. The solver never sees such a
+    far side, so a shot looking through one would leave the image model to invent it."""
+    from app.core import rc3_world_model as wm
+    from app.services.rc3_world_model import _aspect
+
+    missing = (record or {}).get("missing") or []
+    if not missing:
+        return []
+    pose = {k: plan["camera"].get(k, 0.0) for k in ("x", "y", "z", "yaw", "hfov", "pitch")}
+    doors = plan.get("doors") or {}
+    out = []
+    for o in missing:
+        if o["kind"] == "door" and not any(doors.get(s) in ("open", "ajar") for s in [o["openingId"], *o["stagingIds"]]):
+            continue  # a closed door shows nothing beyond it
+        box = wm.screen_box(pose, wm._opening_points(o, float(o.get("height") or 2.0)), _aspect(aspect_ratio))
+        mid = ((o["span"][0][0] + o["span"][1][0]) / 2, (o["span"][0][1] + o["span"][1][1]) / 2)
+        if box and box["area"] >= 0.002 and not wm._wall_between(record, pose, mid, o):
+            out.append(o)
+    return out
+
+
 def world_findings(world: dict[str, Any] | None, rooms: dict[str, dict[str, Any]] | None,
-                   package: dict[str, Any] | None, shot_id: str) -> list[dict[str, Any]]:
+                   package: dict[str, Any] | None, shot_id: str, record: dict[str, Any] | None = None,
+                   aspect_ratio: Any = None) -> list[dict[str, Any]]:
     """Holds from the shot's world plan: a shot the approved layout cannot place (a zone it does not map: Step 3;
-    staging it cannot film: Step 4), a room in view with no approved picture looking that way (Step 3), and a designed
-    object in view whose Step 3 item is not approved."""
+    staging it cannot film: Step 4), a room in view with no approved picture looking that way (Step 3), an open
+    doorway in view whose far side has no approved place record (Step 3), and a designed object in view whose Step 3
+    item is not approved."""
     if world is None:
         return []
     if not world.get("ok"):
@@ -304,6 +331,13 @@ def world_findings(world: dict[str, Any] | None, rooms: dict[str, dict[str, Any]
             f"{shot_id} sees {room} from about ({cam['x']:.1f}, {cam['y']:.1f}) m looking {cam['yaw']:.0f} degrees, and "
             f"no approved picture of {room} looks that way. Draw one from there and approve it in the place record.",
             camera={k: cam[k] for k in ("room", "x", "y", "z", "yaw", "hfov")}))
+    for o in unapproved_doorways(record, plan, aspect_ratio):
+        beyond = "the outside" if o["leadsTo"] == "outside" else o["leadsTo"]
+        out.append(gate._finding(
+            gate.VIEW_MISSING, "step3", str(o["leadsTo"]),
+            f"{shot_id} looks through the {o['label']} of {o['room']}, and {beyond} beyond it has no approved place "
+            "record (layout and picture). Approve it at Step 3, close the door in the staging, or turn the camera "
+            "away from it.", camera={k: plan["camera"][k] for k in ("room", "x", "y", "z", "yaw", "hfov")}))
     if not world.get("refs"):
         out.append(gate._finding(gate.VIEW_MISSING, "step3", str(plan["camera"]["room"]),
                                  f"{shot_id}: no approved picture of {plan['camera']['room']} shows what this camera "

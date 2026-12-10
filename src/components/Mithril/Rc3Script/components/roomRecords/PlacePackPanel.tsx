@@ -79,7 +79,8 @@ export function PlacePackPanel({ pack, pending, busy, onDecide }: PlacePackPanel
           <ul className="space-y-1 text-sm text-ink">
             {pack.openings.map((o) => (
               <li key={o.openingId} className="flex flex-wrap items-center gap-2">
-                {t(o.leadsTo === "outside" ? "rc4_pack_door_outside" : "rc4_pack_door_to_place")}
+                <span className="font-medium">{o.label}</span>
+                <span className="text-ink-muted">{t(o.leadsTo === "outside" ? "rc4_pack_door_outside" : "rc4_pack_door_to_place")}</span>
                 {o.swingInto ? <span className="text-ink-muted">{t(o.swingInto === "here" ? "rc4_pack_opens_here" : "rc4_pack_opens_there")}</span> : null}
                 {chip(o.origin)} {actions("openings", o.openingId, o.origin)}
               </li>

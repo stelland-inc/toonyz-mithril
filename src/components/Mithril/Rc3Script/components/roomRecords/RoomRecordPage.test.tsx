@@ -297,9 +297,9 @@ describe('PlacePackPanel (Slice 2): the place pack of a room record', () => {
   const PACK = {
     frameId: 'frm_x',
     room: { polygon: [[0, 0], [4, 0], [4, 3], [0, 3]], height: 2.5, origin: 'design', at: AT },
-    openings: [{ openingId: 'door_a', leadsTo: 'room_hall', swingInto: 'here', height: 2.1, origin: 'suggested', at: AT }],
+    openings: [{ openingId: 'door_a', kind: 'door', label: 'front door', leadsTo: 'room_hall', swingInto: 'here', height: 2.1, origin: 'suggested', at: AT }],
     objects: [{ objectId: 'obj_bed', box: [0, 0, 1, 2], z: [0, 0.5], origin: 'design', at: AT }],
-    zones: [{ zoneId: 'zone_bed', point: [1, 1], leadsTo: null, origin: 'design', at: AT }],
+    zones: [{ zoneId: 'zone_bed', label: 'the bed', point: [1, 1], leadsTo: null, origin: 'design', at: AT }],
     bindings: [{ assetId: 'BG:L_X', origin: 'design', at: AT }],
     views: [
       { viewId: 'master', imageRef: 'https://cdn/m.png', role: 'master', faces: null, pose: null, peopleCheck: 'pass', origin: 'suggested', at: AT },
@@ -318,6 +318,7 @@ describe('PlacePackPanel (Slice 2): the place pack of a room record', () => {
     expect(within(panel).getByTestId('place-pack-layout').textContent).toContain(
       interpolate(t('rc4_pack_size'), { w: '4.0', d: '3.0', h: '2.5' }));
     expect(within(panel).getByTestId('place-pack-doorways').textContent).toContain(t('rc4_pack_door_to_place'));
+    expect(within(panel).getByTestId('place-pack-doorways').textContent).toContain('front door');
     expect(within(panel).getAllByTestId('place-pack-view')).toHaveLength(2);
     expect(within(panel).getByText(t('rc4_pack_people_fail'))).toBeTruthy();
     const surface = Array.from(panel.childNodes).filter((n) => (n as Element).tagName !== 'DETAILS').map((n) => n.textContent).join(' ');
@@ -354,5 +355,16 @@ describe('PlacePackPanel (Slice 2): the place pack of a room record', () => {
     await openPage();
     expect(screen.queryByTestId('place-pack')).toBeNull();
   });
-});
 
+  it('names what still blocks the place pack in plain words, never its code', async () => {
+    const blocking = [{ code: 'PACK_NO_MASTER' }, { code: 'PACK_NOT_DECIDED', kind: 'views', id: 'master' },
+      { code: 'PACK_NO_PICTURE' }, { code: 'PACK_VIEW_PEOPLE', id: 'v_east' }];
+    routes.record = [ok({ ...withPack(), blocking, approvable: false })];
+    await openPage();
+    const text = screen.getByTestId('room-blocking').textContent ?? '';
+    for (const key of ['rc4_pack_block_master', 'rc4_pack_block_suggested', 'rc4_pack_block_picture', 'rc4_pack_block_people'] as const) {
+      expect(text).toContain(t(key));
+    }
+    expect(text).not.toContain('PACK_');
+  });
+});

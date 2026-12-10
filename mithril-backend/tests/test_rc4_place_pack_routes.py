@@ -27,7 +27,7 @@ def _with_suggested_pack(monkeypatch, *, gate=True):
            {"op": "pack_set", "kind": "room", "value": ROOM},
            {"op": "pack_set", "kind": "bindings", "value": {"assetId": "BG:L_ROOM"}},
            {"op": "pack_set", "kind": "views", "value": VIEW},
-           {"op": "pack_set", "kind": "zones", "value": {"zoneId": "zone_a", "point": [1, 1], "lying": None,
+           {"op": "pack_set", "kind": "zones", "value": {"zoneId": "zone_a", "label": None, "point": [1, 1], "lying": None,
                                                          "leadsTo": None}}]
     import asyncio
 

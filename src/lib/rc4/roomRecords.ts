@@ -115,9 +115,9 @@ export interface RoomPackView {
 export interface RoomPack {
   frameId: string;
   room: RoomPackEntry<{ polygon: number[][]; height: number }> | null;
-  openings: RoomPackEntry<{ openingId: string; leadsTo: string; swingInto: string | null; height: number }>[];
+  openings: RoomPackEntry<{ openingId: string; kind: "door" | "arch"; label: string; leadsTo: string; swingInto: string | null; height: number }>[];
   objects: RoomPackEntry<{ objectId: string; box: number[]; z: number[] }>[];
-  zones: RoomPackEntry<{ zoneId: string; point: number[] | null; leadsTo: string | null }>[];
+  zones: RoomPackEntry<{ zoneId: string; label: string | null; point: number[] | null; leadsTo: string | null }>[];
   bindings: RoomPackEntry<{ assetId: string }>[];
   views: RoomPackEntry<RoomPackView>[];
   items: RoomPackEntry<{ objectId: string; itemId: string }>[];

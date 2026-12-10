@@ -33,8 +33,9 @@ def room_read(view_ref: str, *, key: str = "room_flat", asset: str = "BG:L1", zo
     master = {"viewId": "master", "imageRef": view_ref, "baseImageRef": None, "role": "master", "faces": None,
               "pose": {"x": 2.0, "y": 0.3, "z": 1.3, "yaw": 0.0, "hfov": 70.0}, "size": [1280, 720], "crops": {},
               "lookOnly": False, "peopleCheck": "pass"}
-    zone_entries = [{"zoneId": z, "point": [1.0, 1.0], "lying": None, "leadsTo": None} for z in zones]
-    zone_entries += [{"zoneId": z, "point": None, "lying": None, "leadsTo": room} for z, room in (leads or {}).items()]
+    zone_entries = [{"zoneId": z, "label": None, "point": [1.0, 1.0], "lying": None, "leadsTo": None} for z in zones]
+    zone_entries += [{"zoneId": z, "label": None, "point": None, "lying": None, "leadsTo": room}
+                     for z, room in (leads or {}).items()]
     return {key: {"state": "approved", "roomKey": key, "version": version, "objectWords": {}, "pack": {
         "frameId": "frm_flat", "room": {"polygon": [[0, 0], [4, 0], [4, 4], [0, 4]], "height": 2.5}, "openings": [],
         "objects": [], "zones": zone_entries, "bindings": [{"assetId": asset}] if asset else [],
@@ -64,8 +65,10 @@ def use_places(doc: dict, **kw) -> dict:
     rooms = room_read(ref, zones=(), leads={"zone_hallway": "room_hall"}, views=scene_views(ref), **kw)
     pack = rooms["room_flat"]["pack"]
     pack["room"] = {"polygon": [[0, 0], [5, 0], [5, 4], [0, 4]], "height": 2.5}
-    pack["zones"] += [{"zoneId": "zone_bed", "point": [1.0, 3.0], "lying": [0.7, 3.3], "leadsTo": None},
-                      {"zoneId": "zone_entry", "point": [4.2, 1.0], "lying": None, "leadsTo": None}]
+    pack["zones"] += [{"zoneId": "zone_bed", "label": "the bed", "point": [1.0, 3.0], "lying": [0.7, 3.3],
+                       "leadsTo": None},
+                      {"zoneId": "zone_entry", "label": "the entry", "point": [4.2, 1.0], "lying": None,
+                       "leadsTo": None}]
     pack["objects"] = [{"objectId": "obj_bed", "box": [0.0, 2.0, 1.2, 4.0], "z": [0.0, 0.5]},
                        {"objectId": "obj_shelf", "box": [4.4, 0.0, 5.0, 0.4], "z": [0.0, 1.0]}]
     rooms["room_flat"]["objectWords"] = {"obj_bed": {"label": {"en": "single bed"}, "look": {"en": "pale wood"}},

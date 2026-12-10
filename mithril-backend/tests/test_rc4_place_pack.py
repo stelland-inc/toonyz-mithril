@@ -24,11 +24,11 @@ KEY = "room_flat"
 FRAME = "frm_flat"
 
 ROOM = {"polygon": [[0, 0], [4, 0], [4, 3], [0, 3]], "height": 2.5}
-DOOR = {"openingId": "door_front", "objectId": "obj_front_door", "span": [[4, 1], [4, 2]], "height": 2.05,
+DOOR = {"openingId": "door_front", "objectId": "obj_front_door", "kind": "door", "label": "front door", "span": [[4, 1], [4, 2]], "height": 2.05,
         "hinge": [4, 2], "swingInto": "room_hall", "leadsTo": "room_hall", "stagingIds": ["door_front"]}
 BED = {"objectId": "obj_bed", "box": [0, 1, 1.2, 3], "z": [0, 0.5]}
-ZONE = {"zoneId": "zone_bed", "point": [1.5, 2], "lying": [0.6, 2.2], "leadsTo": None}
-HALL_ZONE = {"zoneId": "zone_hall", "point": None, "lying": None, "leadsTo": "room_hall"}
+ZONE = {"zoneId": "zone_bed", "label": "the bed", "point": [1.5, 2], "lying": [0.6, 2.2], "leadsTo": None}
+HALL_ZONE = {"zoneId": "zone_hall", "label": None, "point": None, "lying": None, "leadsTo": "room_hall"}
 BIND = {"assetId": "BG:L_FLAT"}
 MASTER = {"viewId": "master", "imageRef": "https://cdn/flat.png", "baseImageRef": None, "role": "master",
           "faces": None, "pose": {"x": 2, "y": 0.3, "z": 1.3, "yaw": 0, "hfov": 70}, "size": [1280, 720],
@@ -134,8 +134,25 @@ def test_shape_rules_of_the_pack_itself():
 
 def test_what_an_approval_needs():
     empty = pp.new_pack(FRAME)
-    assert [e["code"] for e in pp.approval_errors(empty, OBJECTS)] == ["PACK_NO_LAYOUT", "PACK_NO_BINDING",
-                                                                        "PACK_NO_MASTER"]
+    assert [e["code"] for e in pp.approval_errors(empty, OBJECTS)] == ["PACK_NO_LAYOUT", "PACK_NO_BINDING"]
+    bound = pp.set_entry(empty, "bindings", {"assetId": "BG:L1"}, by=OWNER, at=AT)
+    assert [e["code"] for e in pp.approval_errors(bound, OBJECTS)] == ["PACK_NO_LAYOUT", "PACK_NO_MASTER"]
+    assert [e["code"] for e in pp.approval_errors(
+        pp.set_entry(bound, "views", {**MASTER, "role": "view"}, by=OWNER, at=AT), OBJECTS)] == [
+        "PACK_NO_LAYOUT", "PACK_NO_MASTER"]  # a story place needs its main picture, another view is not enough
+
+
+def test_a_connected_space_needs_a_doorway_and_a_picture_but_no_background_of_its_own():
+    """A corridor beyond the door: no background binds it; it is reached through a doorway of its own pack."""
+    hall = pp.set_entry(pp.new_pack(FRAME), "room", {"polygon": [[4, 0], [8, 0], [8, 2], [4, 2]], "height": 2.5},
+                        by=OWNER, at=AT)
+    assert [e["code"] for e in pp.approval_errors(hall, OBJECTS)] == ["PACK_NO_BINDING"]  # connected to nothing
+    door = {"openingId": "door_front", "objectId": None, "kind": "door", "label": "front door", "span": [[4, 0.5], [4, 1.4]], "height": 2.0, "hinge": None,
+            "swingInto": None, "leadsTo": "room_flat", "stagingIds": []}
+    hall = pp.set_entry(hall, "openings", door, by=OWNER, at=AT)
+    assert [e["code"] for e in pp.approval_errors(hall, OBJECTS)] == ["PACK_NO_PICTURE"]
+    hall = pp.set_entry(hall, "views", {**MASTER, "viewId": "hall_out", "role": "view"}, by=OWNER, at=AT)
+    assert pp.approval_errors(hall, OBJECTS) == []
     failed = pp.set_entry(_pack(), "views", {**MASTER, "peopleCheck": "fail"}, by=OWNER, at=AT)
     assert pp.approval_errors(failed, OBJECTS) == [{"code": "PACK_VIEW_PEOPLE", "id": "master"}]
 
@@ -154,12 +171,15 @@ def test_world_joins_connected_rooms_and_zone_room_finds_them():
     hall = pp.set_entry(hall, "room", {"polygon": [[4, 0], [9, 0], [9, 3], [4, 3]], "height": 2.6}, by=OWNER, at=AT)
     hall = pp.set_entry(hall, "openings", {**DOOR, "objectId": None, "swingInto": "here", "leadsTo": "room_flat"},
                         by=OWNER, at=AT)
-    hall = pp.set_entry(hall, "zones", {"zoneId": "zone_corridor", "point": [6, 1.5], "lying": None, "leadsTo": None},
+    hall = pp.set_entry(hall, "zones", {"zoneId": "zone_corridor", "label": "the corridor", "point": [6, 1.5], "lying": None, "leadsTo": None},
                         by=OWNER, at=AT)
     packs = {"room_flat": pp.read(_pack()), "room_hall": pp.read(hall)}
     world = pp.world(packs, objects={"room_flat": {"obj_bed": {"label": "bed", "look": "pale wood"}}},
-                     heights={"C_A": 1.6}, place_key="BG:L_FLAT")
+                     heights={"C_A": 1.6}, place_key="BG:L_FLAT", names={"room_flat": "studio flat"})
     assert [r["roomId"] for r in world["rooms"]] == ["room_flat", "room_hall"]
+    assert [r["label"] for r in world["rooms"]] == ["studio flat", "room"]  # a name, never the record's key
+    assert (world["openings"][0]["kind"], world["openings"][0]["label"]) == ("door", "front door")
+    assert [z["label"] for z in world["zones"]] == ["the bed", "the corridor"] and world["missing"] == []
     assert len(world["openings"]) == 1 and world["openings"][0]["rooms"] == ["room_flat", "room_hall"]
     assert world["openings"][0]["swingInto"] == "room_hall"
     assert world["objects"] == [{"objectId": "obj_bed", "label": "bed", "room": "room_flat", "box": [0, 1, 1.2, 3],
@@ -175,10 +195,13 @@ def test_from_world_suggests_one_room_s_layout_doorways_zones_pictures_and_boxes
     record = {"placeKey": "BG:L_FLAT", "rooms": [{"roomId": "studio", "polygon": ROOM["polygon"], "height": 2.5},
                                                  {"roomId": "hall", "polygon": [[4, 0], [9, 0], [9, 3]], "height": 2.6}],
               "openings": [{"openingId": "door_front", "rooms": ["studio", "hall"], "span": DOOR["span"],
-                            "height": 2.05, "hinge": [4, 2], "swingInto": "hall", "stagingIds": ["door_front"]}],
+                            "height": 2.05, "hinge": [4, 2], "swingInto": "hall", "stagingIds": ["door_front"]},
+                           {"openingId": "arch_k", "kind": "arch", "label": "kitchen archway", "rooms": ["studio", "kit"],
+                            "span": [[1, 3], [2, 3]], "height": 2.1, "hinge": None, "swingInto": None,
+                            "stagingIds": []}],
               "objects": [{"objectId": "bed", "room": "studio", "box": BED["box"], "z": BED["z"]},
                           {"objectId": "rack", "room": "hall", "box": [5, 0, 6, 1], "z": [0, 1]}],
-              "zones": [{"zoneId": "zone_bed", "room": "studio", "at": [1.5, 2], "lying": [0.6, 2.2]},
+              "zones": [{"zoneId": "zone_bed", "label": "the bed", "room": "studio", "at": [1.5, 2], "lying": [0.6, 2.2]},
                         {"zoneId": "zone_corridor", "room": "hall", "at": [6, 1.5]}],
               "pictures": [{"pictureId": "master", "room": "studio", "imageRef": "https://cdn/flat.png",
                             "pose": {**MASTER["pose"], "pitch": -2}, "size": [1280, 720],
@@ -189,6 +212,9 @@ def test_from_world_suggests_one_room_s_layout_doorways_zones_pictures_and_boxes
     assert {e["origin"] for k in pp.KINDS[1:] for e in pack[k]} == {pp.SUGGESTED}
     assert pack["openings"][0]["leadsTo"] == "room_hall" and pack["openings"][0]["swingInto"] == "room_hall"
     assert pack["openings"][0]["objectId"] == "obj_front_door"
+    assert [(o["kind"], o["label"], o["leadsTo"]) for o in pack["openings"]] == [
+        ("door", "door", "room_hall"), ("arch", "kitchen archway", "outside")]  # no record key for the kitchen: outside
+    assert pack["zones"][0]["label"] == "the bed"
     assert [o["objectId"] for o in pack["objects"]] == ["obj_bed"]  # the hall's rack is the hall's
     assert [z["zoneId"] for z in pack["zones"]] == ["zone_bed"]
     assert pack["views"][0]["crops"] == {"obj_bed": [0, 400, 300, 720], "obj_front_door": [900, 0, 1000, 720]}
@@ -285,3 +311,16 @@ def test_approval_is_offered_only_with_both_switches(monkeypatch, records, gate,
     assert route.approval_on() is offered
     assert route.available() == {"approve": offered, "discard": offered}
     assert route.APPROVAL_AVAILABLE is False  # CD-29 stands everywhere else
+
+
+@pytest.mark.parametrize("change", [{"kind": "window"}, {"label": ""}, {"label": "x" * 81},
+                                    {"kind": "arch"},  # an arch has no leaf: no hinge, no swing
+                                    {"kind": "arch", "hinge": None}])
+def test_a_doorway_is_a_door_or_an_arch_with_a_name(change):
+    pack = pp.set_entry(_pack(), "openings", {**DOOR, **change}, by=OWNER, at=AT)
+    assert any(e.endswith("KIND") for e in pp.errors(pack, OBJECTS))
+
+
+def test_an_arch_without_a_leaf_is_valid():
+    arch = {**DOOR, "openingId": "arch_k", "kind": "arch", "label": "archway", "hinge": None, "swingInto": None}
+    assert pp.errors(pp.set_entry(_pack(), "openings", arch, by=OWNER, at=AT), OBJECTS) == []

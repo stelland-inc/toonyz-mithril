@@ -228,7 +228,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                                                          first_frame=settings.rc3_keyframe_fixes_enabled),
                         aspect_ratio, download_image, guide=False, record=world_record)
                     fact_gate = rc4_fact_gate.with_findings(fact_gate, rc4_fact_gate_service.world_findings(
-                        world_early, fact_gate_rooms, built, shot_id))
+                        world_early, fact_gate_rooms, built, shot_id, world_record, aspect_ratio))
                     fact_gate_approved = {**fact_gate_approved, **rc4_fact_gate_service.world_approved(world_early)}
             # Slice 2 (D6): the approved pictures, frozen before anything is paid; every later step (crops, cards, the
             # request, this shot's clip) reads only these, so nothing can change between the check and the call.

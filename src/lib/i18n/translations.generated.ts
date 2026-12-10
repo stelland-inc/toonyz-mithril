@@ -5823,8 +5823,8 @@ export const TRANSLATIONS = {
   rc4_pack_size: { ko: "가로 {w} m · 세로 {d} m · 높이 {h} m", en: "{w} m wide · {d} m deep · {h} m high" },
   rc4_pack_no_layout: { ko: "아직 방 배치가 없어요.", en: "No room layout yet." },
   rc4_pack_doorways: { ko: "이어진 곳", en: "Connected places" },
-  rc4_pack_door_outside: { ko: "바깥으로 나가는 문", en: "Doorway to the outside" },
-  rc4_pack_door_to_place: { ko: "다른 장소로 이어지는 문", en: "Doorway to another place" },
+  rc4_pack_door_outside: { ko: "바깥으로 이어짐", en: "leads outside" },
+  rc4_pack_door_to_place: { ko: "다른 장소로 이어짐", en: "leads to another place" },
   rc4_pack_opens_here: { ko: "이 방 쪽으로 열림", en: "opens into this room" },
   rc4_pack_opens_there: { ko: "건너편 쪽으로 열림", en: "opens into the other side" },
   rc4_pack_pictures: { ko: "장소 사진", en: "Place pictures" },
@@ -5878,6 +5878,13 @@ export const TRANSLATIONS = {
   rc3_fact_door_unconfirmed: { ko: "문 방향이 확정되지 않았어요", en: "The door direction is not confirmed" },
   rc3_fact_outfit_later: { ko: "옷차림은 나중 단계에서 확인해요", en: "The outfit is checked at a later step" },
   rc3_fact_anchor_left_out: { ko: "기준 사진 하나가 빠졌어요", en: "A key reference picture was left out" },
+  rc4_pack_block_layout: { ko: "장소 배치(크기와 모양)가 없어요", en: "The place has no layout (its size and shape)" },
+  rc4_pack_block_master: { ko: "이 장소의 기준 사진이 없어요", en: "The place has no main picture" },
+  rc4_pack_block_binding: { ko: "이 장소가 이야기 속 배경에도, 이어진 장소의 문에도 연결되지 않았어요", en: "The place is tied neither to a story background nor to a doorway of a connected place" },
+  rc4_pack_block_picture: { ko: "이어진 장소에 사진이 하나도 없어요", en: "The connected place has no picture" },
+  rc4_pack_block_suggested: { ko: "장소 자료에 아직 제안으로 남은 항목이 있어요", en: "The place pack still has suggestions to accept or remove" },
+  rc4_pack_block_people: { ko: "장소 사진 하나에 사람이 보여요", en: "A place picture shows people" },
+  rc4_pack_block_shape: { ko: "장소 자료를 읽을 수 없어요", en: "The place pack cannot be read" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

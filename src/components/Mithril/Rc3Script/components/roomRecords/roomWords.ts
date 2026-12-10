@@ -202,6 +202,20 @@ export function blockWords(page: RoomPage, block: RoomPage['blocking'][number], 
         equals: block.equals ?? '',
         listed: block.listed ?? '',
       });
+    case 'PACK_NO_LAYOUT':
+      return t('rc4_pack_block_layout');
+    case 'PACK_NO_MASTER':
+      return t('rc4_pack_block_master');
+    case 'PACK_NO_BINDING':
+      return t('rc4_pack_block_binding');
+    case 'PACK_NO_PICTURE':
+      return t('rc4_pack_block_picture');
+    case 'PACK_NOT_DECIDED':
+      return t('rc4_pack_block_suggested');
+    case 'PACK_VIEW_PEOPLE':
+      return t('rc4_pack_block_people');
+    case 'PACK_SHAPE':
+      return t('rc4_pack_block_shape');
     default:
       return t('rc4_room_block_other');
   }

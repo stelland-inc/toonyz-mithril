@@ -37,6 +37,7 @@ FACES = ("far", "left", "right", "behind")
 PEOPLE = ("pass", "fail")
 OUTSIDE = "outside"
 HERE = "here"
+OPENING_KINDS = ("door", "arch")  # a door has a leaf (open or closed); an arch is always open
 
 _FRAME = re.compile(r"frm_[a-z0-9_]{1,60}")
 _ID = re.compile(r"[A-Za-z0-9_:.-]{1,128}")
@@ -45,9 +46,10 @@ _ITEM = re.compile(r"(itm_[a-z0-9]{1,60}|I_[A-Z0-9_]{1,80})")
 _META = frozenset({"origin", "by", "at"})
 _FIELDS: dict[str, frozenset[str]] = {
     "room": frozenset({"polygon", "height"}),
-    "openings": frozenset({"openingId", "objectId", "span", "height", "hinge", "swingInto", "leadsTo", "stagingIds"}),
+    "openings": frozenset({"openingId", "objectId", "kind", "label", "span", "height", "hinge", "swingInto", "leadsTo",
+                           "stagingIds"}),
     "objects": frozenset({"objectId", "box", "z"}),
-    "zones": frozenset({"zoneId", "point", "lying", "leadsTo"}),
+    "zones": frozenset({"zoneId", "label", "point", "lying", "leadsTo"}),
     "bindings": frozenset({"assetId"}),
     "views": frozenset({"viewId", "imageRef", "baseImageRef", "role", "faces", "pose", "size", "crops", "lookOnly",
                         "peopleCheck"}),
@@ -85,6 +87,11 @@ def _box(value: Any, n: int = 4) -> bool:
         n != 4 or (value[0] < value[2] and value[1] < value[3]))
 
 
+def _words(value: Any) -> bool:
+    """A plain-English name the solver uses in its words to the image model (never an ID): 1 to 80 characters."""
+    return isinstance(value, str) and 0 < len(value.strip()) <= 80
+
+
 def _target(value: Any) -> bool:
     return value == OUTSIDE or (isinstance(value, str) and bool(_ROOM_KEY.fullmatch(value)))
 
@@ -116,13 +123,16 @@ def _entry_errors(kind: str, entry: Any, object_ids: set[str]) -> list[str]:
         if not isinstance(entry["stagingIds"], list) or not all(isinstance(s, str) and _ID.fullmatch(s)
                                                                  for s in entry["stagingIds"]):
             out.append(f"{where}: STAGING_IDS")
+        if entry["kind"] not in OPENING_KINDS or not _words(entry["label"]) \
+                or (entry["kind"] == "arch" and (entry["hinge"] is not None or entry["swingInto"] is not None)):
+            out.append(f"{where}: KIND")  # an arch has no leaf to hinge or swing
     elif kind == "objects":
         if entry["objectId"] not in object_ids:
             out.append(f"{where}: NOT_IN_ROOM")  # a box is for an object the record lists
         if not _box(entry["box"]) or not _box(entry["z"], 2) or entry["z"][0] > entry["z"][1]:
             out.append(f"{where}: GEOMETRY")
     elif kind == "zones":
-        if not _ID.fullmatch(str(entry["zoneId"])):
+        if not _ID.fullmatch(str(entry["zoneId"])) or not (entry["label"] is None or _words(entry["label"])):
             out.append(f"{where}: ID")
         placed = entry["point"] is not None
         if (placed and not _point(entry["point"])) or not (entry["lying"] is None or _point(entry["lying"])) \
@@ -182,18 +192,22 @@ def errors(pack: Any, object_ids: set[str] | frozenset[str]) -> list[str]:
 
 
 def approval_errors(pack: Any, object_ids: set[str] | frozenset[str]) -> list[dict[str, Any]]:
-    """Why a pack cannot be approved, or []: its shape; a layout; at least one binding and one master picture; every
-    entry a design (a suggestion is never approved in bulk); no picture whose people check failed."""
+    """Why a pack cannot be approved, or []: its shape; a layout; a story place (one that binds a background) has a
+    main picture; a connected space (no background of its own: a corridor beyond a door) has a doorway and at least one
+    picture; every entry a design (a suggestion is never approved in bulk); no picture whose people check failed."""
     found = errors(pack, object_ids)
     if found:
         return [{"code": "PACK_SHAPE", "errors": found}]
     out: list[dict[str, Any]] = []
     if pack["room"] is None:
         out.append({"code": "PACK_NO_LAYOUT"})
-    if not pack["bindings"]:
-        out.append({"code": "PACK_NO_BINDING"})
-    if not any(v["role"] == "master" for v in pack["views"]):
-        out.append({"code": "PACK_NO_MASTER"})
+    if pack["bindings"]:
+        if not any(v["role"] == "master" for v in pack["views"]):
+            out.append({"code": "PACK_NO_MASTER"})
+    elif not pack["openings"]:
+        out.append({"code": "PACK_NO_BINDING"})  # neither a story place nor a space connected to one
+    elif not pack["views"]:
+        out.append({"code": "PACK_NO_PICTURE"})
     for kind in KINDS:
         for entry in ([pack["room"]] if kind == "room" else pack[kind]):
             if entry is not None and entry["origin"] != DESIGN:
@@ -270,15 +284,18 @@ def read(pack: Any) -> dict[str, Any] | None:
 
 
 def world(packs: dict[str, dict[str, Any]], *, objects: dict[str, dict[str, dict[str, Any]]] | None = None,
-          heights: dict[str, float] | None = None, place_key: str = "") -> dict[str, Any]:
+          heights: dict[str, float] | None = None, place_key: str = "",
+          names: dict[str, str] | None = None) -> dict[str, Any]:
     """The solver's ``rc4.world.v1`` record from the read packs of connected rooms (``{room key: read pack}``, one
-    frame): rooms, doorways (each once, joining the two rooms), boxes with the record's object words (``objects``:
-    ``{room key: {objectId: {label, look}}}``), zones, the views as pictures. ``heights``: the cast heights the caller
-    has (none is invented)."""
-    rooms, openings, boxes, zones, pictures, seen = [], [], [], [], [], set()
+    frame): rooms (named by ``names``, their records' names), doorways (each once, joining the two rooms), boxes with
+    the record's object words (``objects``: ``{room key: {objectId: {label, look}}}``), zones, the views as pictures.
+    ``heights``: the cast heights the caller has (none is invented). A doorway whose far side is no room here (a place
+    with no approved record, or the outside) cannot join two rooms: it goes to ``missing`` with where it is, so the
+    gate can hold a shot that looks through it (the solver never sees an unknown far side)."""
+    rooms, openings, boxes, zones, pictures, missing, seen = [], [], [], [], [], [], set()
     for key, pack in sorted(packs.items()):
         if pack.get("room"):
-            rooms.append({"roomId": key, "label": key, "height": pack["room"]["height"],
+            rooms.append({"roomId": key, "label": (names or {}).get(key) or "room", "height": pack["room"]["height"],
                           "polygon": copy.deepcopy(pack["room"]["polygon"])})
         for o in pack.get("openings") or []:
             other = o["leadsTo"]
@@ -288,10 +305,13 @@ def world(packs: dict[str, dict[str, Any]], *, objects: dict[str, dict[str, dict
                 continue
             seen.add(name)
             into = None if o["swingInto"] is None else (key if o["swingInto"] == HERE else o["swingInto"])
-            openings.append({"openingId": o["openingId"], "kind": "door", "label": o["openingId"],
-                             "rooms": [key, other], "span": copy.deepcopy(o["span"]), "height": o["height"],
-                             "hinge": copy.deepcopy(o["hinge"]), "swingInto": into,
-                             "stagingIds": list(o["stagingIds"])})
+            entry = {"openingId": o["openingId"], "kind": o["kind"], "label": o["label"],
+                     "rooms": [key, other], "span": copy.deepcopy(o["span"]), "height": o["height"],
+                     "hinge": copy.deepcopy(o["hinge"]), "swingInto": into, "stagingIds": list(o["stagingIds"])}
+            if other in packs and packs[other].get("room"):
+                openings.append(entry)
+            else:
+                missing.append({**entry, "room": key, "leadsTo": other})
         words = (objects or {}).get(key) or {}
         for b in pack.get("objects") or []:
             w = words.get(b["objectId"]) or {}
@@ -299,7 +319,7 @@ def world(packs: dict[str, dict[str, Any]], *, objects: dict[str, dict[str, dict
                           "box": list(b["box"]), "z": list(b["z"]), "look": w.get("look") or ""})
         for z in pack.get("zones") or []:
             if z["point"] is not None:
-                zones.append({"zoneId": z["zoneId"], "label": z["zoneId"], "room": key, "at": list(z["point"]),
+                zones.append({"zoneId": z["zoneId"], "label": z["label"] or "", "room": key, "at": list(z["point"]),
                               **({"lying": list(z["lying"])} if z["lying"] else {}), "match": []})
         for v in pack.get("views") or []:
             pictures.append({"pictureId": v["viewId"], "room": key, "imageRef": v["imageRef"],
@@ -308,7 +328,7 @@ def world(packs: dict[str, dict[str, Any]], *, objects: dict[str, dict[str, dict
     return {"schema": "rc4.world.v1", "placeKey": place_key, "status": "approved", "units": "m", "rooms": rooms,
             "openings": openings, "objects": boxes, "zones": zones,
             "cast": [{"entityId": e, "height": h} for e, h in sorted((heights or {}).items())], "props": [],
-            "pictures": pictures, "missing": []}
+            "pictures": pictures, "missing": missing}
 
 
 def zone_room(packs: dict[str, dict[str, Any]], zone_id: str) -> str | None:
@@ -340,7 +360,9 @@ def from_world(record: dict[str, Any], room_id: str, room_keys: dict[str, str], 
         other = next((r for r in o["rooms"] if r != room_id), None)
         into = o.get("swingInto")
         pack = set_entry(pack, "openings", {
-            "openingId": o["openingId"], "objectId": object_ids.get(o["openingId"]), "span": o["span"],
+            "openingId": o["openingId"], "objectId": object_ids.get(o["openingId"]),
+            "kind": "arch" if o.get("kind") == "arch" else "door", "label": str(o.get("label") or o.get("kind") or "door"),
+            "span": o["span"],
             "height": o.get("height", 2.0),
             "hinge": o.get("hinge"), "swingInto": None if into is None else (HERE if into == room_id
                                                                               else room_keys.get(into)),
@@ -351,8 +373,8 @@ def from_world(record: dict[str, Any], room_id: str, room_keys: dict[str, str], 
                              by=by, at=at)
     for z in record.get("zones") or []:
         if z.get("room") == room_id:
-            pack = set_entry(pack, "zones", {"zoneId": z["zoneId"], "point": z["at"], "lying": z.get("lying"),
-                                             "leadsTo": None}, by=by, at=at)
+            pack = set_entry(pack, "zones", {"zoneId": z["zoneId"], "label": z.get("label"), "point": z["at"],
+                                             "lying": z.get("lying"), "leadsTo": None}, by=by, at=at)
         elif z.get("room") in room_keys:
             pass  # placed in its own room's pack
     for p in record.get("pictures") or []:
