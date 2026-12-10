@@ -216,6 +216,11 @@ class PackStart(_Request):
     joinRoomKey: str = Field(default="", max_length=128)  # noqa: N815
 
 
+class PackConfirm(_Request):
+    """World builder (W7): the owner says a picture still shows the place as its layout is now."""
+    viewId: str = Field(min_length=1, max_length=128)  # noqa: N815
+
+
 class NewSpace(BaseModel):
     """Review H5: a record for a connected space no story background describes (a corridor beyond the door)."""
     projectId: str = Field(min_length=1, max_length=128)  # noqa: N815
@@ -441,6 +446,40 @@ def own_picture(project_id: str, url: Any) -> bool:
     parsed = urlparse(str(url or ""))
     folders = (f"/mithril/{project_id}/", f"/rc3/{project_id}/", f"/mithril/rc3/{project_id}/")
     return parsed.scheme == "https" and parsed.hostname in _get_trusted_hostnames() and parsed.path.startswith(folders)
+
+
+@router.get("/pack-staging")
+async def pack_staging(project_id: str, room_key: str, run_id: str, user: AuthenticatedUser) -> dict:
+    """World builder (section 3): the story spots and staging doors of the run's newest Direction for the scenes set in
+    this room's places, so the owner picks them instead of typing IDs. Empty with ``direction: None`` before a
+    Direction exists."""
+    root = await _allowed(project_id, user, write=False)
+    try:
+        history = await get_store().history(root, room_key)
+    except store_module.RoomStoreRefused as err:
+        raise _answer(err) from err
+    if history is None:
+        raise _refused("NO_RECORD", "No such room record", status.HTTP_404_NOT_FOUND)
+    content = room_page.shown_content(history) or {}
+    places = [b["assetId"] for b in ((content.get("pack") or {}).get("bindings") or [])]
+    from app.services import rc4_fact_gate as fact_gate_service
+
+    directions = await world_reader().list_directions(project_id, run_id)
+    newest = max(directions, key=lambda d: str(d.get("updatedAt") or d.get("createdAt") or ""), default=None)
+    lists = fact_gate_service.staging_lists(newest, places) if newest else {"zones": [], "doors": []}
+    return {"direction": bool(newest), "places": places, **lists}
+
+
+@router.post("/pack-confirm")
+async def pack_confirm(body: PackConfirm, user: AuthenticatedUser) -> dict:
+    """World builder (W7): a stale picture confirmed by the owner against the layout as it is now (stamped again at the
+    next approval)."""
+    root = await _allowed(body.projectId, user, write=True)
+    if not approval_on():
+        raise _refused("not_available_yet", "The place pack is not available here", status.HTTP_409_CONFLICT)
+    await _history_as_read(root, body)
+    return await _change(root, body, [{"op": "pack_confirm", "id": body.viewId}],
+                         "the owner confirmed a picture against the layout", writer(user))
 
 
 @router.post("/pack-start")

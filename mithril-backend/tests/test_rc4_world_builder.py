@@ -321,3 +321,23 @@ def test_the_measured_import_proposes_each_object_s_design_as_a_suggestion():
     assert placed["obj_ac"]["anchor"] == "wall" and placed["obj_ac"]["wall"] == 2  # the north edge, (4,5)-(0,5)
     assert placed["obj_bed"]["anchor"] == "floor" and "rotation" not in placed["obj_bed"]  # orientation unknown
     assert pp.placement_errors(pack) == []
+
+
+def test_the_staging_lists_are_the_spots_and_doors_of_the_scenes_set_in_the_place(monkeypatch):
+    from app.config import get_settings
+    from app.core import rc3_scene_graph as sg
+    from app.core import rc3_state_v2 as v2
+    from app.services import rc4_fact_gate as service
+    from tests.test_rc4_fact_gate import _scene
+
+    monkeypatch.setattr(sg, "_V2_READERS", {})
+    v2.register_readers()
+    monkeypatch.setattr(get_settings(), "rc3_step3_approver_uids", "owner-1")
+    doc = _scene()
+    lists = service.staging_lists(doc, ["BG:L1"])
+    zone_ids = [z["zoneId"] for z in lists["zones"]]
+    assert "zone_bed" in zone_ids and "zone_hallway" in zone_ids
+    assert all(z["label"] and z["shots"] for z in lists["zones"])
+    assert any(d["stagingId"] for d in lists["doors"]) and all(d["shots"] for d in lists["doors"])
+    assert service.staging_lists(doc, ["BG:L9"]) == {"zones": [], "doors": []}
+    assert service.staging_lists(None, ["BG:L1"]) == {"zones": [], "doors": []}

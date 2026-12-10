@@ -146,9 +146,14 @@ def pack_view(pack: dict[str, Any]) -> dict[str, Any]:
     def entry(e: Any) -> Any:
         return {k: v for k, v in e.items() if k != "by"} if isinstance(e, dict) else None
 
+    from app.core import rc4_place_pack as place_pack
+
+    kinds = ("openings", "objects", "zones", "bindings", "views", "items", "designs")
+    read = place_pack.read(pack)
     return {"frameId": pack.get("frameId"), "room": entry(pack.get("room")),
-            **{kind: [entry(e) for e in pack.get(kind) or []] for kind in
-               ("openings", "objects", "zones", "bindings", "views", "items")},
-            "suggested": sum(1 for kind in ("openings", "objects", "zones", "bindings", "views", "items")
+            **{kind: [entry(e) for e in pack.get(kind) or []] for kind in kinds},
+            "suggested": sum(1 for kind in kinds
                              for e in pack.get(kind) or [] if isinstance(e, dict) and e.get("origin") == "suggested")
-            + (1 if isinstance(pack.get("room"), dict) and pack["room"].get("origin") == "suggested" else 0)}
+            + (1 if isinstance(pack.get("room"), dict) and pack["room"].get("origin") == "suggested" else 0),
+            # World builder (W7): pictures stamped against an earlier layout than the one decided now
+            "staleViews": place_pack.stale_views(read) if read else []}

@@ -280,6 +280,37 @@ def world_frames(rooms: dict[str, dict[str, Any]] | None, asset_ids: list[Any]) 
                    if str(a).startswith("BG:") for k in gate.bound_rooms(rooms, str(a))})
 
 
+def staging_lists(direction_doc: dict[str, Any] | None, asset_ids: list[str]) -> dict[str, list[dict[str, Any]]]:
+    """World builder (section 3): the Direction's story spots (zones) and doors (staging IDs) of the scenes set in a
+    place, with the shots that use each, for the Step 3 editor to place a spot and map a doorway. Reads only."""
+    from app.core import rc3_scene_graph as sg
+
+    wanted = set(asset_ids or [])
+    zones: dict[str, dict[str, Any]] = {}
+    doors: dict[str, dict[str, Any]] = {}
+    for shot in ((direction_doc or {}).get("direction") or {}).get("shots") or []:
+        shot_id = shot.get("shot_id") if isinstance(shot, dict) else None
+        if not shot_id or not wanted & set(shot.get("asset_ids") or []):
+            continue
+        scene = sg._scene(sg._current_graph_with(direction_doc, shot_id))
+        for zone_id, z in sg._zones(scene).items():
+            if zone_id:
+                entry = zones.setdefault(zone_id, {"zoneId": zone_id,
+                                                   "label": str((z or {}).get("description") or (z or {}).get("label")
+                                                               or zone_id), "shots": []})
+                if shot_id not in entry["shots"]:
+                    entry["shots"].append(shot_id)
+        for opening_id, o in sg._openings(scene).items():
+            if opening_id:
+                entry = doors.setdefault(opening_id, {"stagingId": opening_id,
+                                                      "label": str((o or {}).get("description") or (o or {}).get("label")
+                                                                  or opening_id), "shots": []})
+                if shot_id not in entry["shots"]:
+                    entry["shots"].append(shot_id)
+    return {"zones": sorted(zones.values(), key=lambda z: z["zoneId"]),
+            "doors": sorted(doors.values(), key=lambda d: d["stagingId"])}
+
+
 def shot_heights(package: dict[str, Any] | None, direction_doc: dict[str, Any], shot_id: str) -> dict[str, float]:
     """World builder (W6): each person's approved height in this shot's scene (``{script ID: metres}``): the record's
     shared height, or the height a state of this scene overrides it with (a transformation that changes their size).

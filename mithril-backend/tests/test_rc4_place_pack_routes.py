@@ -293,3 +293,41 @@ def test_a_connected_space_joins_the_layout_of_its_place(monkeypatch):
     joined = api.post("/pack-start", roomKey=hall_key, decisions=hall["decisions"], joinRoomKey=key)
     assert joined.status_code == 200, joined.json()
     assert api.page(hall_key)["pack"]["frameId"] == frame
+
+
+# --- world builder: the Direction's spots and doors, and confirming a picture ----------------------------------------------
+
+
+def test_the_editor_lists_the_direction_s_spots_and_doors_of_this_place(monkeypatch):
+    from app.api.routes import rc4_room_records as route
+
+    api, key = _with_suggested_pack(monkeypatch)
+
+    class Directions(_Worlds):
+        def __init__(self, docs):
+            self.docs = docs
+
+        async def list_directions(self, project_id, run_id):
+            return self.docs
+
+    monkeypatch.setattr(route, "world_reader", lambda: Directions([]))
+    out = api.get("/pack-staging", room_key=key, run_id="run1")
+    assert out.status_code == 200 and out.json() == {"direction": False, "places": ["BG:L_ROOM"], "zones": [],
+                                                      "doors": []}
+    monkeypatch.setattr(route, "world_reader", lambda: Directions([{"id": "d1", "updatedAt": "1", "direction": {}}]))
+    assert api.get("/pack-staging", room_key=key, run_id="run1").json()["direction"] is True
+    assert api.get("/pack-staging", room_key="room_nothing", run_id="run1").status_code == 404
+
+
+def test_the_owner_confirms_a_stale_picture(monkeypatch):
+    api, key = _with_suggested_pack(monkeypatch)
+    page = api.page(key)
+    out = api.post("/pack-confirm", roomKey=key, decisions=page["decisions"], viewId="master")
+    assert out.status_code == 200, out.json()
+    page = api.page(key)
+    missing = api.post("/pack-confirm", roomKey=key, decisions=page["decisions"], viewId="nothing")
+    assert missing.status_code == 422
+    api2, key2 = _with_suggested_pack(monkeypatch, gate=False)
+    page = api2.page(key2)
+    off = api2.post("/pack-confirm", roomKey=key2, decisions=page["decisions"], viewId="master")
+    assert (off.status_code, code(off)) == (409, "not_available_yet")
