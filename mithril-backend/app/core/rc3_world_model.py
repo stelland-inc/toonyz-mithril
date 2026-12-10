@@ -912,6 +912,9 @@ def world_block(record: dict[str, Any], plan: dict[str, Any]) -> str:
     if where:
         lines.append("Where things are in THIS frame (from the plan and this camera):")
         lines.extend(f"- {w}" for w in where)
+        # Paid validation finding (2026-12-11): a door, a window or tiles were invented on walls this block left unnamed
+        lines.append("- Every wall, the floor and the ceiling not named above are plain, in the room's own finishes: "
+                     "add no door, window, archway, tiles or furniture of your own.")
     scale = plan.get("scale") or []
     if scale:
         lines.append("SCALE (keep these proportions in this frame):")

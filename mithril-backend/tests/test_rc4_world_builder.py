@@ -540,6 +540,7 @@ def test_the_frame_lines_place_each_thing_and_each_end_in_the_camera_s_own_terms
     assert any(line.startswith("a corner of the room") for line in lines)
     block = wm.world_block(world, plan)
     assert "Where things are in THIS frame" in block and bed in block
+    assert "add no door, window, archway, tiles or furniture of your own" in block  # nothing invented on other walls
 
 
 def test_a_prototype_record_gets_no_frame_lines():
