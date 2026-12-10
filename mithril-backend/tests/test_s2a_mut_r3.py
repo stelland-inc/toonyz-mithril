@@ -116,3 +116,10 @@ def test_a_cut_that_leaves_a_verb_after_and_keeps_the_text():
 ])
 def test_condition_items(condition, result):
     assert fx._settle_condition(condition) == result
+
+
+# --- r2 (campaign 20261210T065850-b77a96 on 8a1d8b091: 727 of 747 killed) ---------------------------------------------
+
+
+def test_a_word_in_a_later_clause_is_no_second_subject():
+    assert fx.settle_report("the phone keeps ringing, for her") == ("the phone, for her", ["keeps ringing"], [])
