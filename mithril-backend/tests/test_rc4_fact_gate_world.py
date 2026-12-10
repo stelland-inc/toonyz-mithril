@@ -274,20 +274,36 @@ def test_the_solver_keeps_the_staged_state_of_a_door_to_an_unapproved_place():
 
 
 def test_a_room_seen_through_a_doorway_needs_a_picture_looking_this_way():
-    """Review H2: a connected room in view with only a picture looking the other way holds."""
+    """Review H2 / re-review R-4: a connected room in view is shown only by the picture the request sends for it (the
+    solver's ``beyond``, within its angle); a second room beyond, or one with no picture that way, holds."""
     from app.services import rc4_fact_gate as service
 
-    record = {"rooms": [{"roomId": "room_flat", "label": "flat"}, {"roomId": "room_hall", "label": "hall"}],
-              "pictures": [{"pictureId": "hall_n", "room": "room_hall", "pose": {"yaw": 0.0}}], "missing": []}
+    record = {"rooms": [{"roomId": "room_flat", "label": "flat"}, {"roomId": "room_hall", "label": "hall"},
+                        {"roomId": "room_kit", "label": "kitchen"}],
+              "pictures": [{"pictureId": "hall_n", "room": "room_hall", "pose": {"yaw": 0.0}},
+                           {"pictureId": "flat_s", "room": "room_flat", "pose": {"yaw": 170.0}},
+                           {"pictureId": "flat_n", "room": "room_flat", "pose": {"yaw": 0.0}}], "missing": []}
     plan = _camera(yaw=180.0)["plan"]
     plan["view"]["rooms"] = ["room_flat", "room_hall"]
-    found = service.uncovered_rooms(record, plan)
-    assert found == [("room_hall", "beyond")]
-    record["pictures"].append({"pictureId": "hall_s", "room": "room_hall", "pose": {"yaw": 170.0}})
+    assert service.uncovered_rooms(record, plan) == [("room_hall", "beyond")]
+    plan["references"]["beyond"] = {"pictureId": "hall_s", "room": "room_hall"}
     assert service.uncovered_rooms(record, plan) == []
-    crop_only = _camera(yaw=180.0)["plan"]
-    crop_only["references"].update(whole=None, crops=[{"pictureId": "hall_s", "id": "x"}])
-    assert service.uncovered_rooms(record, crop_only) == [("room_flat", "facing")]  # a crop of another room's picture
+    plan["view"]["rooms"].append("room_kit")  # a second room beyond: no picture of it is sent
+    assert service.uncovered_rooms(record, plan) == [("room_kit", "beyond")]
+
+
+def test_a_crop_shows_the_camera_s_room_only_from_a_picture_looking_its_way():
+    """Re-review R-2: a crop cut from a picture facing the other way shows a thing, not the walls behind it."""
+    from app.services import rc4_fact_gate as service
+
+    record = {"rooms": [{"roomId": "room_flat", "label": "flat"}],
+              "pictures": [{"pictureId": "flat_s", "room": "room_flat", "pose": {"yaw": 170.0}},
+                           {"pictureId": "flat_n", "room": "room_flat", "pose": {"yaw": 0.0}}], "missing": []}
+    plan = _camera(yaw=180.0)["plan"]
+    plan["references"].update(whole=None, crops=[{"pictureId": "flat_n", "id": "arch"}])
+    assert service.uncovered_rooms(record, plan) == [("room_flat", "facing")]
+    plan["references"]["crops"] = [{"pictureId": "flat_s", "id": "bed"}]
+    assert service.uncovered_rooms(record, plan) == []
 
 
 def test_two_layouts_or_no_layout_hold():
@@ -347,3 +363,36 @@ def test_an_item_link_is_read_in_this_place_only_and_by_record_key_too():
     package["lookup"]["I_BED"]["approved"] = False
     assert [f["subject"] for f in service.world_findings(_plan(items=items), rooms, package, "S1", record)] == [
         "itm_bed"]
+
+
+def test_a_keyframe_drawn_from_a_view_removed_since_is_stale():
+    """Re-review R-3: the snapshot names each place view a keyframe was drawn from; a view no longer approved makes the
+    keyframe stale for its clip and for 06, even though the layout did not change."""
+    from app.services import rc4_fact_gate as service
+
+    world = {"refs": [{"assetId": "WORLD:BG:L1:view_180", "imageRef": "https://cdn/flat-view-180.png"},
+                      {"assetId": "WORLD:BG:L1:obj_bed", "imageRef": "world://BG:L1/master/obj_bed.png"}]}
+    record = {"pictures": [{"pictureId": "master", "imageRef": "https://cdn/flat.png"},
+                           {"pictureId": "view_180", "imageRef": "https://cdn/flat-view-180.png"}]}
+    snap = service.world_snapshot(world, record)
+    assert snap["WORLD:BG:L1:obj_bed"]["view"] == "https://cdn/flat.png"
+    assert snap["WORLD:BG:L1:view_180"]["view"] == "https://cdn/flat-view-180.png"
+    frame = {"imageUrl": "u", "factGate": {"status": "pass", "snapshot": snap, "versions": {"base": "b"}}}
+    rooms = {"room_flat": {"pack": {"views": [{"imageRef": "https://cdn/flat.png"},
+                                              {"imageRef": "https://cdn/flat-view-180.png"}]}}}
+    assert g.fresh_views(frame, rooms) and g.fresh_views(frame, None)
+    rooms["room_flat"]["pack"]["views"].pop()
+    assert not g.fresh_views(frame, rooms)
+    assert g.fresh_views({"factGate": {"snapshot": {}}}, rooms)
+
+
+def test_a_closed_door_to_an_unapproved_place_is_named_closed_in_world():
+    """Re-review R-5: the camera sees the closed door to the kitchen (no approved record): WORLD says it stays closed."""
+    from app.core import rc3_world_model as wm
+
+    record = _flat_with_arch(kind="door")
+    plan = {"camera": {"room": "room_flat", "x": 2.5, "y": 1.0, "z": 1.4, "yaw": 0.0, "hfov": 60.0, "pitch": 0.0},
+            "doors": {}}
+    assert wm.closed_beyond(record, plan) == ["kitchen archway"]
+    assert wm.closed_beyond(record, {**plan, "doors": {"arch_k": "open"}}) == []
+    assert wm.closed_beyond(record, {**plan, "camera": {**plan["camera"], "yaw": 180.0}}) == []

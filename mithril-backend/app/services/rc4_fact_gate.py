@@ -112,7 +112,7 @@ def _storyboard_shots(direction_doc: dict[str, Any], by_frame: dict[Any, dict[st
                for shot_id in ids}
     planned = plan_shots(direction_doc, rooms, built, [i for i, r in results.items()
                                                         if not {f["code"] for f in r["findings"]} & _NOT_PLANNED],
-                         keyframe_fixes=keyframe_fixes, aspect_ratio=aspect_ratio)
+                         keyframe_fixes=keyframe_fixes, aspect_ratio=aspect_ratio, frames=by_frame)
     return gate.episode({i: gate.with_findings(r, planned.get(i) or []) for i, r in results.items()})
 
 
@@ -166,9 +166,9 @@ def from_snapshot(sources: dict[str, Any] | None, frozen_pictures: Any) -> dict[
     # Review M4: a keyframe drawn in its approved layout sent the views its camera needed, never the place's sheet; its
     # clip sends no separate place picture (the keyframe itself, the clip's first frame, shows the place from that
     # camera), so no picture facing another way reaches the video.
-    for asset_id in {str(a)[len(WORLD_PREFIX):].rsplit(":", 1)[0] for a in frozen_pictures
-                     if str(a).startswith(WORLD_PREFIX)}:
-        if asset_id in out:
+    # Re-review R-6: every background of the shot (each place of its layout), never only the one a crop ID names.
+    if any(str(a).startswith(WORLD_PREFIX) for a in frozen_pictures):
+        for asset_id in [a for a in out if str(a).startswith("BG:")]:
             out[asset_id] = {**out[asset_id], "imageRef": None}
     return out
 
@@ -262,7 +262,7 @@ def step6_shots(direction_doc: dict[str, Any], storyboard_doc: dict[str, Any], f
                               rooms=rooms)
                 results[shot_id] = gate.with_findings(
                     result, gate.keyframe_findings(docs.get(shot_id), result["versions"], shot_id, gate.state_checker(
-                        direction_doc, state_sheets, rc3_step3_approvers.configured())))
+                        direction_doc, state_sheets, rc3_step3_approvers.configured()), rooms=rooms))
         return gate.episode(results)
     except Exception:  # noqa: BLE001 - a failed gate holds every shot
         logger.warning("[RC4-FACT-GATE] the Step 6 gate failed; every shot is held", exc_info=True)
@@ -320,7 +320,8 @@ def world_missing(rooms: dict[str, dict[str, Any]] | None, place_ids: list[Any],
 
 
 def plan_shots(direction_doc: dict[str, Any], rooms: dict[str, dict[str, Any]] | None, package: dict[str, Any] | None,
-               shot_ids: list[str], *, keyframe_fixes: bool, aspect_ratio: Any = None) -> dict[str, list[dict[str, Any]]]:
+               shot_ids: list[str], *, keyframe_fixes: bool, aspect_ratio: Any = None,
+               frames: dict[Any, dict[str, Any]] | None = None) -> dict[str, list[dict[str, Any]]]:
     """Review H4: every shot planned in its approved layout before 05 (no picture is downloaded, nothing is paid): the
     holds ``world_findings`` gives each shot, so a missing view or an unplaceable shot is known before any keyframe is
     drawn. A shot whose places do not pass the gate gets no plan here (it holds already)."""
@@ -329,7 +330,7 @@ def plan_shots(direction_doc: dict[str, Any], rooms: dict[str, dict[str, Any]] |
 
     out: dict[str, list[dict[str, Any]]] = {}
     for shot_id in shot_ids:
-        place_ids = gate._place_ids(direction_doc, shot_id, None)
+        place_ids = gate._place_ids(direction_doc, shot_id, (frames or {}).get(shot_id))  # re-review R-7
         missing = world_missing(rooms, place_ids, shot_id)
         if missing:
             out[shot_id] = missing
@@ -381,6 +382,9 @@ def unapproved_doorways(record: dict[str, Any] | None, plan: dict[str, Any], asp
     return out
 
 
+CROP_PICTURE_YAW = 90.0  # re-review R-2: a crop's picture looks within this of the camera to show the camera's room
+
+
 def uncovered_rooms(record: dict[str, Any] | None, plan: dict[str, Any]) -> list[tuple[str, str]]:
     """Review H2: the rooms this camera sees that no approved picture shows from about its direction, with why. The
     camera's own room needs a whole picture or a look-only picture taken looking within the solver's angles, or a crop
@@ -394,16 +398,22 @@ def uncovered_rooms(record: dict[str, Any] | None, plan: dict[str, Any]) -> list
     pictures = (record or {}).get("pictures") or []
     room_of = {p.get("pictureId"): p.get("room") for p in pictures}
     out: list[tuple[str, str]] = [(str(r), "none") for r in refs.get("missing") or []]
+    yaw_of = {p.get("pictureId"): (p.get("pose") or {}).get("yaw") for p in pictures}
+    yaw = plan["camera"].get("yaw", 0.0)
+    # Re-review R-2: a crop shows the camera's room only when the picture it is cut from looks about this camera's way
+    # (within CROP_PICTURE_YAW); a crop from a picture facing elsewhere shows a thing, not the walls behind it.
     own = refs.get("whole") or refs.get("look") or any(
-        record is None or room_of.get(c.get("pictureId")) == camera_room for c in refs.get("crops") or [])
+        record is None or (room_of.get(c.get("pictureId")) == camera_room and yaw_of.get(c.get("pictureId")) is not None
+                           and wm._yaw_diff(yaw_of[c.get("pictureId")], yaw) <= CROP_PICTURE_YAW)
+        for c in refs.get("crops") or [])
     if not own and camera_room not in {r for r, _ in out}:
         out.append((str(camera_room), "facing"))
-    yaw = plan["camera"].get("yaw", 0.0)
+    beyond = refs.get("beyond") or {}
     for room in seen.get("rooms") or []:
         if room == camera_room or room in {r for r, _ in out} or record is None:
             continue
-        if not any(p.get("room") == room and not p.get("lookOnly")
-                   and wm._yaw_diff(p["pose"]["yaw"], yaw) <= wm.BEYOND_PICTURE_YAW for p in pictures):
+        # Re-review R-4: a room beyond a doorway is shown only by the one picture the request sends for it
+        if beyond.get("room") != room:
             out.append((str(room), "beyond"))
     return out
 
@@ -476,6 +486,22 @@ def world_findings(world: dict[str, Any] | None, rooms: dict[str, dict[str, Any]
                 out.append(gate._finding(gate.PROP_NOT_APPROVED, "step3", item,
                                          f"{shot_id} shows the {it.get('label') or it['id']}, which is the Step 3 item "
                                          f"{item}, whose record is not approved.", name=str(it.get("label") or item)))
+    return out
+
+
+def world_snapshot(world: dict[str, Any] | None, record: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    """The snapshot entries of the world references a draw sends: each with the approved view it is (a whole or beyond
+    picture) or was cut from (a crop, ``world://<place>/<viewId>/...``), so a later check sees a view removed since
+    (re-review R-3)."""
+    by_id = {p.get("pictureId"): p.get("imageRef") for p in (record or {}).get("pictures") or []}
+    out: dict[str, dict[str, Any]] = {}
+    for r in (world or {}).get("refs") or []:
+        if not r.get("assetId") or not r.get("imageRef"):
+            continue
+        ref = str(r["imageRef"])
+        view = by_id.get(ref[len("world://"):].split("/")[1]) if ref.startswith("world://") and ref.count("/") >= 3 \
+            else ref
+        out[r["assetId"]] = {"imageRef": ref, "source": gate.STEP3, **({"view": view} if view else {})}
     return out
 
 

@@ -210,6 +210,12 @@ class PackSet(_Request):
     value: dict[str, Any]
 
 
+class PackStart(_Request):
+    """Re-review R-1: the owner starts this room's place pack: a layout of its own, or the layout (coordinate frame) of
+    a connected place's record (``joinRoomKey``)."""
+    joinRoomKey: str = Field(default="", max_length=128)  # noqa: N815
+
+
 class NewSpace(BaseModel):
     """Review H5: a record for a connected space no story background describes (a corridor beyond the door)."""
     projectId: str = Field(min_length=1, max_length=128)  # noqa: N815
@@ -393,6 +399,8 @@ async def pack_import(body: PackImport, user: AuthenticatedUser) -> dict:
                                           urls=picture_urls(body.projectId, record))
     except place_pack.PackError as err:
         raise _refused(err.code, str(err), 422) from err
+    if not all(own_picture(body.projectId, v["imageRef"]) for v in suggested["views"]):
+        raise _refused("PICTURE_URL", "A measured picture is not one of this project's own pictures", 422)
     ops: list[dict[str, Any]] = [] if current else [{"op": "pack_start", "frameId": suggested["frameId"]}]
     decided = {(k, e.get(place_pack._KEY_OF.get(k, ""))) for k in place_pack.KINDS[1:]
                for e in (current or {}).get(k) or [] if e.get("origin") == place_pack.DESIGN}
@@ -416,6 +424,38 @@ def _value(entry: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in entry.items() if k not in ("origin", "by", "at")}
 
 
+def own_picture(project_id: str, url: Any) -> bool:
+    """Re-review R-8: a place picture is one of this project's own stored pictures: on the CDN, under the project."""
+    from urllib.parse import urlparse
+
+    domain = get_settings().cloudfront_domain
+    parsed = urlparse(str(url or ""))
+    return bool(domain) and parsed.scheme == "https" and parsed.netloc == domain and f"/{project_id}/" in parsed.path
+
+
+@router.post("/pack-start")
+async def pack_start(body: PackStart, user: AuthenticatedUser) -> dict:
+    """Re-review R-1: start the place pack by hand (no measured layout needed); its entries are then set one by one."""
+    root = await _allowed(body.projectId, user, write=True)
+    if not approval_on():
+        raise _refused("not_available_yet", "The place pack is not available here", status.HTTP_409_CONFLICT)
+    history = await _history_as_read(root, body)
+    if room_page.shown_content(history).get("schema") == rooms.SCHEMA_V2:
+        raise _refused("PACK_TWICE", "This room has its place pack already", status.HTTP_409_CONFLICT)
+    frame = "frm_" + body.roomKey.lower().removeprefix("room_")[:56]
+    if body.joinRoomKey:
+        try:
+            other = await get_store().history(root, body.joinRoomKey)
+        except store_module.RoomStoreRefused as err:
+            raise _answer(err) from err
+        joined = room_page.shown_content(other) if other else None
+        if not joined or joined.get("schema") != rooms.SCHEMA_V2:
+            raise _refused("NO_PACK", "That place has no layout to join", status.HTTP_409_CONFLICT)
+        frame = joined["pack"]["frameId"]
+    return await _change(root, body, [{"op": "pack_start", "frameId": frame}], "the owner started the place pack",
+                         writer(user))
+
+
 @router.post("/pack-set")
 async def pack_set(body: PackSet, user: AuthenticatedUser) -> dict:
     """Review H5: the owner writes one pack entry as their own design (checked by the pack's shape; a new version is
@@ -426,6 +466,8 @@ async def pack_set(body: PackSet, user: AuthenticatedUser) -> dict:
     history = await _history_as_read(root, body)
     if room_page.shown_content(history).get("schema") != rooms.SCHEMA_V2:
         raise _refused("NO_PACK", "This room has no place pack", status.HTTP_409_CONFLICT)
+    if body.kind == "views" and not own_picture(body.projectId, body.value.get("imageRef")):
+        raise _refused("PICTURE_URL", "A place picture must be one of this project's own pictures", 422)
     return await _change(root, body, [{"op": "pack_set", "kind": body.kind, "value": body.value}],
                          f"the owner set the place pack's {body.kind}", writer(user))
 

@@ -652,7 +652,7 @@ async def _fact_gate(runs: Any, ids: tuple, run_id: str, direction_doc: dict[str
         direction_doc, result, picture_candidates, built=built, sources=live_sources, state_sheets=sheets, rooms=rooms)
     result = rc4_fact_gate.with_findings(result, rc4_fact_gate.keyframe_findings(
         frame, result["versions"], shot_id,
-        rc4_fact_gate.state_checker(direction_doc, sheets, rc3_step3_approvers.configured())))
+        rc4_fact_gate.state_checker(direction_doc, sheets, rc3_step3_approvers.configured()), rooms=rooms))
     return result, approved
 
 

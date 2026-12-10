@@ -424,4 +424,45 @@ describe('PlacePackPanel (Slice 2): the place pack of a room record', () => {
     await openPage();
     expect(screen.queryByTestId('pack-import')).toBeNull();
   });
+
+  it('starts a layout by hand where there is none (re-review R-1)', async () => {
+    routes.record = [ok({ ...reading('imported'), available: ON })];
+    await openPage();
+    routes.post = [ok({ ok: true })];
+    fireEvent.click(screen.getByTestId('pack-edit-start'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]).toEqual({
+      url: '/api/rc4-room-records/pack-start',
+      body: { projectId: 'p1', roomKey: ROOM_KEY, requestId: expect.any(String), decisions: 1, joinRoomKey: '' },
+    });
+  });
+
+  it('sets the size and adds a picture with its camera as the owner design (re-review R-1)', async () => {
+    routes.record = [ok({ ...withPack(), available: ON })];
+    await openPage();
+    routes.post = [ok({ ok: true }), ok({ ok: true })];
+    for (const [k, val] of [['sw', '4'], ['sd', '3'], ['sh', '2.4']]) fireEvent.change(screen.getByTestId(`pack-edit-${k}`), { target: { value: val } });
+    fireEvent.click(screen.getByTestId('pack-edit-size-save'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]).toMatchObject({ url: '/api/rc4-room-records/pack-set',
+      body: { kind: 'room', value: { polygon: [[0, 0], [4, 0], [4, 3], [0, 3]], height: 2.4 } } });
+    await waitFor(() => expect(recordReads()).toHaveLength(2));
+    fireEvent.change(screen.getByTestId('pack-edit-pref'), { target: { value: 'https://cdn.example/mithril/p1/b/south.webp' } });
+    for (const [k, val] of [['px', '2'], ['py', '2.7'], ['pz', '1.4'], ['pyaw', '180'], ['phfov', '70']]) {
+      fireEvent.change(screen.getByTestId(`pack-edit-${k}`), { target: { value: val } });
+    }
+    fireEvent.click(screen.getByTestId('pack-edit-picture-save'));
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(posts()[1].body).toMatchObject({ kind: 'views', value: { imageRef: 'https://cdn.example/mithril/p1/b/south.webp',
+      role: 'view', pose: { x: 2, y: 2.7, z: 1.4, yaw: 180, hfov: 70 }, peopleCheck: null } });
+  });
+
+  it('sends nothing for an incomplete form', async () => {
+    routes.record = [ok({ ...withPack(), available: ON })];
+    await openPage();
+    fireEvent.change(screen.getByTestId('pack-edit-sw'), { target: { value: '4' } });
+    fireEvent.click(screen.getByTestId('pack-edit-size-save'));
+    fireEvent.click(screen.getByTestId('pack-edit-picture-save'));
+    expect(posts()).toHaveLength(0);
+  });
 });

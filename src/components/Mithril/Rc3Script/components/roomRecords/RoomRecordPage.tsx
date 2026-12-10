@@ -10,6 +10,7 @@ import { interpolate } from '@/lib/i18n';
 import type { RoomPage } from '@/lib/rc4/roomRecords';
 import { useRoomRecords, type RoomRecordsState } from '../../hooks/useRoomRecords';
 import { CountQuestion } from './CountQuestion';
+import { PackEditor } from './PackEditor';
 import { PackImportPanel } from './PackImportPanel';
 import { PlacePackPanel } from './PlacePackPanel';
 import { RoomDecisionBar } from './RoomDecisionBar';
@@ -209,6 +210,15 @@ function RoomRecordContent({ rooms, page, projectId }: { rooms: RoomRecordsState
           pending={page.pending != null}
           busy={busy}
           onDecide={(action, kind, entryId) => void rooms.decidePack(action, kind, entryId)}
+          onSet={(kind, value) => void rooms.setPack(kind, value)}
+        />
+      )}
+      {page.available?.approve && (
+        <PackEditor
+          page={page}
+          records={rooms.list?.records ?? []}
+          busy={busy}
+          onStart={(joinRoomKey) => void rooms.startPack(joinRoomKey)}
           onSet={(kind, value) => void rooms.setPack(kind, value)}
         />
       )}

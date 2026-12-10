@@ -814,11 +814,33 @@ def world_block(record: dict[str, Any], plan: dict[str, Any]) -> str:
         label = rooms.get(room_id, {}).get("label") or room_id
         lines.append(f"- The {label} has no approved picture: keep it plain (walls, floor, ceiling); add no door, "
                      "window, sign or furniture this block does not name.")
+    # Fact authority (re-review R-5): a door to a place with no approved record that this camera sees is kept closed
+    # (an open one holds the shot before it gets here); nothing beyond it is drawn.
+    for label in closed_beyond(record, plan):
+        lines.append(f"- The {label} is closed; draw nothing beyond it.")
     scale = plan.get("scale") or []
     if scale:
         lines.append("SCALE (keep these proportions in this frame):")
         lines.extend(f"- {s}" for s in scale)
     return "\n".join(lines)
+
+
+def closed_beyond(record: dict[str, Any], plan: dict[str, Any], aspect: float = 16 / 9) -> list[str]:
+    """The labels of the closed doors to places with no approved record (``record["missing"]``) this camera sees."""
+    missing = [m for m in record.get("missing") or [] if isinstance(m, dict) and m.get("kind") == "door"]
+    if not missing:
+        return []
+    cam = plan["camera"]
+    pose = {k: cam.get(k, 0.0) for k in ("x", "y", "z", "yaw", "hfov", "pitch")}
+    out = []
+    for o in missing:
+        if (plan.get("doors") or {}).get(o["openingId"]) in ("open", "ajar"):
+            continue
+        box = screen_box(pose, _opening_points(o, float(o.get("height") or 2.0)), aspect)
+        mid = ((o["span"][0][0] + o["span"][1][0]) / 2, (o["span"][0][1] + o["span"][1][1]) / 2)
+        if box and box["area"] >= 0.002 and not _wall_between(record, pose, mid, o):
+            out.append(str(o.get("label") or "door"))
+    return out
 
 
 WORLD_RULE = ("The room pictures show how the place looks, never where the camera is; where each thing stands and how "

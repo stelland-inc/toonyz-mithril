@@ -786,21 +786,37 @@ def clip_passed(clip: Any) -> bool:
 
 
 def keyframe_findings(frame: Any, now: dict[str, Any], shot_id: str,
-                      still_approved: Any = None) -> list[dict[str, Any]]:
+                      still_approved: Any = None, rooms: dict[str, dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """Step 6: the keyframe a clip (or 06) starts from must have passed the gate for its current picture, the approved
-    facts it was drawn from must be the current ones (``base``), and every state sheet it was drawn from must still be
-    the approved one (``still_approved``, ``state_checker``; follow-up review N1)."""
+    facts it was drawn from must be the current ones (``base``), every state sheet it was drawn from must still be the
+    approved one (``still_approved``, ``state_checker``; follow-up review N1), and every place view it was drawn from
+    must still be an approved view of a current place record (``rooms``; re-review R-3: a view removed or replaced
+    after the draw)."""
     if not frame_passed(frame):
         return [_finding(KEYFRAME_UNCHECKED, "step5", shot_id,
                          f"The keyframe of {shot_id} was not drawn through the fact check (drawn with it off, held, or "
                          "an older picture restored). Draw it again with the check on; nothing was rendered.")]
     versions = (frame.get("factGate") or {}).get("versions") or {}
     drawn = versions.get("base")
-    if drawn != now.get("base") or not fresh_states(versions, still_approved):
+    if drawn != now.get("base") or not fresh_states(versions, still_approved) or not fresh_views(frame, rooms):
         return [_finding(KEYFRAME_STALE, "step5", shot_id,
                          f"An approved fact or picture of {shot_id} changed after its keyframe was drawn. Draw the "
                          "keyframe again; nothing was rendered.", was=drawn, now=now.get("base"))]
     return []
+
+
+def fresh_views(frame: Any, rooms: dict[str, dict[str, Any]] | None) -> bool:
+    """Re-review R-3: every place view the keyframe was drawn from (its snapshot's ``WORLD:`` entries name their source
+    ``view``) is still an approved view of a current place record. ``rooms`` None: not checked (no place records read)."""
+    if rooms is None:
+        return True
+    snapshot = ((frame or {}).get("factGate") or {}).get("snapshot") or {}
+    used = {_norm_ref(v.get("view")) for k, v in snapshot.items()
+            if str(k).startswith("WORLD:") and isinstance(v, dict) and v.get("view")}
+    if not used:
+        return True
+    approved = {_norm_ref(v.get("imageRef")) for r in rooms.values() for v in ((r.get("pack") or {}).get("views") or [])}
+    return used <= approved
 
 
 def left_out(what: str, shot_id: str, why: str) -> dict[str, Any]:

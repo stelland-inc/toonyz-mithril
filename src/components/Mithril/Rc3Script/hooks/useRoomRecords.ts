@@ -12,6 +12,7 @@ import {
   postPackDecision,
   postPackImport,
   postPackSet,
+  postPackStart,
   postNewSpace,
   postImportRoom,
   postRoomDecision,
@@ -39,6 +40,7 @@ export type RoomAction =
   | `count:${string}`
   | `pack:${string}`
   | 'pack-import'
+  | 'pack-start'
   | `pack-set:${string}`
   | 'approve'
   | 'discard';
@@ -83,6 +85,10 @@ export function roomErrorKey(error: unknown): TranslationKey {
       return 'rc4_pack_err_nothing';
     case 'PICTURE_URL':
       return 'rc4_pack_err_picture';
+    case 'PACK_TWICE':
+      return 'rc4_pack_err_twice';
+    case 'NO_PACK':
+      return 'rc4_pack_err_no_pack';
     default:
       return 'rc4_room_err_other';
   }
@@ -252,6 +258,11 @@ export function useRoomRecords(projectId: string) {
         }
         await postPackImport({ ...where, placeKey, worldRoomId, linked: keys });
       });
+    },
+    /** Re-review R-1: start the place pack by hand (its own layout, or a connected place's). */
+    startPack: (joinRoomKey?: string) => {
+      const where = base();
+      return where ? run('pack-start', () => postPackStart({ ...where, joinRoomKey })) : Promise.resolve(false);
     },
     /** Review H5: the owner sets one place pack entry as their own design. */
     setPack: (kind: RoomPackKind, value: Record<string, unknown>) => {

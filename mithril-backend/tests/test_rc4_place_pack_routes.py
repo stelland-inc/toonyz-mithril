@@ -126,7 +126,7 @@ WORLD = {"schema": "rc4.world.v1", "placeKey": "BG:L_ROOM", "status": "approved"
          "pictures": [{"pictureId": "master", "room": "studio", "imageKey": "backgrounds/b1/m.webp",
                        "pose": {"x": 2, "y": 0.3, "z": 1.3, "yaw": 0, "hfov": 70}, "size": [1280, 720],
                        "crops": {"bed": [0, 300, 400, 720]}},
-                      {"pictureId": "hall_in", "room": "corridor", "imageRef": "https://cdn/hall.png",
+                      {"pictureId": "hall_in", "room": "corridor", "imageRef": "https://cdn.example/rc3/p1/world/hall.png",
                        "pose": {"x": 7, "y": 0.8, "z": 1.4, "yaw": 270, "hfov": 90}, "size": [1280, 720]}]}
 
 
@@ -225,3 +225,50 @@ def test_a_bad_entry_kind_is_refused_before_the_store(monkeypatch):
     page = api.page(key)
     out = api.post("/pack", roomKey=key, decisions=page["decisions"], action="accept", kind="schema", entryId="x")
     assert out.status_code == 422  # review L1: never a 500
+
+
+# --- re-review R-1 / R-8: a pack started and filled by hand ----------------------------------------------------------------
+
+
+def test_the_owner_starts_a_layout_by_hand_and_adds_a_picture_of_this_project(monkeypatch):
+    api, key = _builder(monkeypatch)
+    page = api.page(key)
+    assert api.post("/pack-set", roomKey=key, decisions=page["decisions"], kind="room",
+                    value={"polygon": [[0, 0], [4, 0], [4, 3], [0, 3]], "height": 2.4}).status_code == 409  # no pack yet
+    started = api.post("/pack-start", roomKey=key, decisions=page["decisions"])
+    assert started.status_code == 200, started.json()
+    page = api.page(key)
+    assert page["pack"]["frameId"].startswith("frm_") and page["pack"]["room"] is None
+    twice = api.post("/pack-start", roomKey=key, decisions=page["decisions"])
+    assert (twice.status_code, code(twice)) == (409, "PACK_TWICE")
+    assert api.post("/pack-set", roomKey=key, decisions=page["decisions"], kind="room",
+                    value={"polygon": [[0, 0], [4, 0], [4, 3], [0, 3]], "height": 2.4}).status_code == 200
+    view = {"viewId": "v_south", "imageRef": "https://cdn.example/mithril/p1/backgrounds/b1/south.webp",
+            "baseImageRef": None, "role": "view", "faces": None,
+            "pose": {"x": 2, "y": 2.7, "z": 1.4, "yaw": 180, "hfov": 70}, "size": None, "crops": {},
+            "lookOnly": False, "peopleCheck": None}
+    page = api.page(key)
+    foreign = api.post("/pack-set", roomKey=key, decisions=page["decisions"], kind="views",
+                       value={**view, "imageRef": "https://cdn.example/mithril/other_project/x.webp"})
+    assert (foreign.status_code, code(foreign)) == (422, "PICTURE_URL")  # review R-8: another project's picture
+    elsewhere = api.post("/pack-set", roomKey=key, decisions=page["decisions"], kind="views",
+                         value={**view, "imageRef": "https://evil.example/p1/x.webp"})
+    assert (elsewhere.status_code, code(elsewhere)) == (422, "PICTURE_URL")
+    own = api.post("/pack-set", roomKey=key, decisions=page["decisions"], kind="views", value=view)
+    assert own.status_code == 200, own.json()
+    pack = api.page(key)["pack"]
+    assert pack["room"]["origin"] == "design" and pack["views"][0]["origin"] == "design"
+
+
+def test_a_connected_space_joins_the_layout_of_its_place(monkeypatch):
+    api, key = _builder(monkeypatch)
+    page = api.page(key)
+    assert api.post("/pack-start", roomKey=key, decisions=page["decisions"]).status_code == 200
+    frame = api.page(key)["pack"]["frameId"]
+    hall_key = api.post("/new-space", name="the corridor").json()["roomKey"]
+    hall = api.page(hall_key)
+    none = api.post("/pack-start", roomKey=hall_key, decisions=hall["decisions"], joinRoomKey="room_nowhere")
+    assert (none.status_code, code(none)) == (409, "NO_PACK")
+    joined = api.post("/pack-start", roomKey=hall_key, decisions=hall["decisions"], joinRoomKey=key)
+    assert joined.status_code == 200, joined.json()
+    assert api.page(hall_key)["pack"]["frameId"] == frame

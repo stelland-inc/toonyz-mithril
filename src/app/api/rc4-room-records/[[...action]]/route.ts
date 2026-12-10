@@ -47,6 +47,7 @@ const POST_FIELDS: Record<string, readonly string[]> = {
   // Slice 2 (review H5): a measured layout brought in as suggestions, an entry the owner sets, a connected space.
   "pack-import": [...WRITE, "placeKey", "worldRoomId", "linked"],
   "pack-set": [...WRITE, "kind", "value"],
+  "pack-start": [...WRITE, "joinRoomKey"],
   "new-space": ["projectId", "name", "requestId"],
   approve: [...WRITE, "version", "reason"],
   discard: [...WRITE, "version", "reason"],

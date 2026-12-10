@@ -173,6 +173,7 @@ async def process_rc3_frame(job_id: str) -> dict:
         refused: Any = None
         fact_gate_rooms: dict[str, dict[str, Any]] = {}
         world_early: dict[str, Any] | None = None
+        world_record: dict[str, Any] | None = None
         if fact_gate_on:
             built, refused = await rc4_fact_gate_service.package(runs, project_id, run_id)
             fact_gate_rooms = await rc4_fact_gate_service.approved_places(project_id)  # Slice 2: Step 3 places
@@ -243,8 +244,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             sources = rc4_fact_gate_service.frozen(sources)
             fact_gate = {**fact_gate, "snapshot": {
                 **rc4_fact_gate_service.snapshot(picture_candidates, fact_gate_approved),
-                **{r["assetId"]: {"imageRef": r["imageRef"], "source": rc4_fact_gate.STEP3}
-                   for r in ((world_early or {}).get("refs") or []) if r.get("assetId")}}}
+                **rc4_fact_gate_service.world_snapshot(world_early, world_record)}}
             if world_early is not None:
                 fact_gate = {**fact_gate, "world": world_early.get("trace")}
             await write_frame({"factGate": fact_gate})

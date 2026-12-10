@@ -291,6 +291,12 @@ export function postPackSet(body: RoomWriteBase & { kind: RoomPackKind; value: R
   return call("/pack-set", postJson({ projectId, roomKey, requestId: newRequestId(), decisions, kind, value }));
 }
 
+/** Re-review R-1: start this room's place pack by hand: a layout of its own, or a connected place's (`joinRoomKey`). */
+export function postPackStart(body: RoomWriteBase & { joinRoomKey?: string }): Promise<unknown> {
+  const { projectId, roomKey, decisions, joinRoomKey = "" } = body;
+  return call("/pack-start", postJson({ projectId, roomKey, requestId: newRequestId(), decisions, joinRoomKey }));
+}
+
 /** Review H5: a record for a connected space no story background describes (named by the owner). */
 export function postNewSpace(body: { projectId: string; name: string }): Promise<{ roomKey: string }> {
   return call<{ roomKey: string }>("/new-space", postJson({ ...body, requestId: newRequestId() }));
