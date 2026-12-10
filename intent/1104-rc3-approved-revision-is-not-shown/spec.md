@@ -1,6 +1,6 @@
 # Spec: The RC3 script, direction and storyboard say which version is the approved one
 
-- **Issue:** TBD
+- **Issue:** #1104
 - **Intent:** [intent.md](intent.md)
 - **Author:** Rafi Isakh
 - **Status:** draft
@@ -90,7 +90,7 @@ today's sentence.
 | D13 | Run list | A run with an approval that stopped counting gets a muted outline check (`CheckCircle`, `text-ink-subtle`) with the hint "v{approved} approved, edited since (now v{current})" (`rc3_version_list_approved_earlier`), or `rc3_version_list_approved_earlier_plain` ("An earlier version was approved") without numbers. The solid check stays for approved. | Intent decision 4, problem 4. |
 | D14 | Direction buttons | The same two marks after `#n`: solid check when approved, muted outline check with the same hint when approved earlier. Existing stale marks stay, after them. | Intent decision 4: buttons have no approval mark today. |
 | D15 | Storyboard tabs | Unchanged. | Intent decision 4. |
-| D16 | Strings for the final approval | `rc3_version_tag` ("v{n}") and `rc3_image_tag` ("Image {n}") are the labels `intent/rc3-episode-has-no-final-approval` reuses. `versionOfDigest` and `drawOfKey` are exported for it. | Intent "Used by the final approval". |
+| D16 | Strings for the final approval | `rc3_version_tag` ("v{n}") and `rc3_image_tag` ("Image {n}") are the labels `intent/1105-rc3-episode-has-no-final-approval` reuses. `versionOfDigest` and `drawOfKey` are exported for it. | Intent "Used by the final approval". |
 | D17 | Direction edit type | Add `'keep'` to `Rc3DirectionEdit.kind`. | Fact 2: the data has it; the helper doesn't depend on the kind, but the type should be honest. |
 
 ## 4. New and changed strings

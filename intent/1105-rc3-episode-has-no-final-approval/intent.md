@@ -1,7 +1,7 @@
 # Intent: An RC3 episode has no final approval
 
 - **Author:** Rafi Isakh
-- **Issue:** TBD (follows #1017, audit P0.4 and intent/rc3-approvals-skip-their-own-checks)
+- **Issue:** #1105 (follows #1017, audit P0.4 and intent/rc3-approvals-skip-their-own-checks)
 - **Type:** feature (changes business logic: what counts as the finished video)
 - **Status:** draft
 - **Date:** 2026-12-09
@@ -145,7 +145,7 @@ Outcomes:
 - New UI uses `src/ui` tokens and `cn`.
 - Version numbers are labels only. Whether the approval is current is decided by the pinned digests and keys, never
   by a version number. With the labels missing, the approval behaves the same.
-- This draft depends on `intent/rc3-approved-revision-is-not-shown` for the numbering (its D1, D16) and the strings
+- This draft depends on `intent/1104-rc3-approved-revision-is-not-shown` (#1104) for the numbering (its D1, D16) and the strings
   `rc3_version_tag`, `rc3_image_tag`. That draft ships first. If it doesn't, this one still works, without numbers.
 
 ## Out of scope
@@ -227,7 +227,7 @@ None of these is settled with the PD. Each has a recommendation. No spec is writ
    - An out-of-date approval keeps `finalVideoUrl` (decision 3). Clearing it on read is not possible without a
      writer.
 
-7. **How is the approved revision shown?** (aligned with `intent/rc3-approved-revision-is-not-shown`)
+7. **How is the approved revision shown?** (aligned with #1104, `intent/1104-rc3-approved-revision-is-not-shown`)
    - **Recommendation:** a panel at the top of the Final Cut step: the approved cut's time, length, approver, date,
      a player and a download. It is shown whatever run or plan is picked, with a link to open that plan. Out of date:
      amber, with each changed level named. In the export list, the approved row has an "Approved" badge, and other

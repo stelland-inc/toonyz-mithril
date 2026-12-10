@@ -1,7 +1,7 @@
 # Intent: The RC3 script, direction and storyboard don't say which version is the approved one
 
 - **Author:** Rafi Isakh
-- **Issue:** TBD
+- **Issue:** #1104
 - **Type:** feature (UX)
 - **Status:** draft
 - **Date:** 2026-12-09
@@ -134,7 +134,7 @@ Outcomes:
 
 ## Used by the final approval
 
-`intent/rc3-episode-has-no-final-approval/` pins the script digest, direction digest, storyboard and each frame's
+`intent/1105-rc3-episode-has-no-final-approval/` pins the script digest, direction digest, storyboard and each frame's
 `imageKey`, and shows them to the PD. This draft is where those pins get their human names, so it goes first and
 owns:
 

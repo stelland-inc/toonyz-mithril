@@ -1,7 +1,7 @@
 # Plan: The RC3 script, direction and storyboard say which version is the approved one
 
-Source: intent/rc3-approved-revision-is-not-shown/intent.md, spec.md
-Issue: TBD
+Source: intent/1104-rc3-approved-revision-is-not-shown/intent.md, spec.md
+Issue: #1104
 Status: draft
 Date: 2026-12-10
 
