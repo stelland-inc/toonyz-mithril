@@ -619,7 +619,13 @@ async def carry_frames(
             entry["sceneText"] = scene_texts.get(frame["shot_id"]) or {}
         new_frames.append(entry)
     candidates: list[dict[str, Any]] = []
+    from app.services import rc4_step3_staleness
+
+    # CC-3 (rc4_step3_staleness_enabled): only from a direction built from the same approved Step 3 records.
+    may_copy = await rc4_step3_staleness.same_records(project_id, run_id, direction_id)
     for direction in await runs.list_directions(project_id, run_id):
+        if not await may_copy(direction["id"]):
+            continue
         for old in await runs.list_storyboards(project_id, run_id, direction["id"]):
             if old["id"] == storyboard_id or not (old.get("storyboard") or {}).get("frames"):
                 continue
@@ -707,7 +713,13 @@ async def carry_clips(
             new_shot["sceneText"] = scene_texts.get(shot_id) or {}
         new_shots.append(new_shot)
     candidates: list[dict[str, Any]] = []
+    from app.services import rc4_step3_staleness
+
+    # CC-3 (rc4_step3_staleness_enabled): only from a direction built from the same approved Step 3 records.
+    may_copy = await rc4_step3_staleness.same_records(project_id, run_id, direction_id)
     for d in await runs.list_directions(project_id, run_id):
+        if not await may_copy(d["id"]):
+            continue
         for sb in await runs.list_storyboards(project_id, run_id, d["id"]):
             old_frames = {f.get("shotId"): f for f in await runs.list_frames(project_id, run_id, d["id"], sb["id"])}
             for old_plan in await runs.list_video_plans(project_id, run_id, d["id"], sb["id"]):

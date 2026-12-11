@@ -46,8 +46,11 @@ from app.prompts.rc3_shot_budget import BUDGET_REQUEST_DURATIONS_SEC, over_targe
 from app.prompts.rc3_templates import video_request_template
 from app.providers.llm import get_llm_provider
 from app.core import rc3_request_record as rc3_request_record_core
+from app.core import rc4_approved_look, rc4_record_voice, rc4_video_plan_look
 from app.services import rc3_places as rc3_places_service
 from app.services import rc3_request_record, rc3_video_keyframes
+from app.services import rc4_record_voice as rc4_record_voice_service
+from app.services import rc4_video_plan_look as rc4_video_plan_look_service
 from app.services.s3 import download_image
 from app.services.firestore import (
     get_job_queue_service,
@@ -257,6 +260,11 @@ async def process_rc3_video_request(job_id: str) -> dict:
         lengths = rc3_video.shot_lengths(script, direction, durations)
         voice_fields: dict[str, Any] = {}
         voice_errors: list[str] = []
+        # CC-7 (rc4_record_voices_enabled): the voice gate and the line measurement read the speakers' approved Step 3
+        # records as the clips will (review H-1, M-2: one read, one stage rule for the gate and the voice that speaks).
+        # Off: no read, as before.
+        voice_facts = (await rc4_record_voice_service.facts_for(runs, project_id, run_id)
+                       if rc4_record_voice_service.enabled(settings) else None)
         if (
             settings.rc3_voice_identity_enabled and settings.rc3_voice_bible_enabled
             and plan_doc.get("audioMode") != "silent_draft"
@@ -268,17 +276,18 @@ async def process_rc3_video_request(job_id: str) -> dict:
 
             ack = run.get("voiceAcknowledged") or {}
             speakers = rc3_voice_identity.speakers(direction, script)
-            found = await rc3_voices.lookup(project_id, speakers)
-            missing = [speaker for speaker, profile in found.items() if profile is None]
-            if missing:
-                # CD-103: a speaker the script added (no glossary entry) and with no profile gets a draft
-                # first, so the gate lists a voice the PD can approve or acknowledge. A glossary speaker
-                # stays missing, as before. No paid call; a failure leaves the gate as it read.
-                try:
-                    if await rc3_voices.draft_script_voices(project_id, run, missing):
-                        found = await rc3_voices.lookup(project_id, speakers)
-                except Exception:
-                    logger.warning(f"[RC3-VIDEO] {job_id}: no draft voice for {missing}", exc_info=True)
+            with rc4_record_voice.use(voice_facts):
+                found = await rc3_voices.lookup(project_id, speakers)
+                missing = [speaker for speaker, profile in found.items() if profile is None]
+                if missing:
+                    # CD-103: a speaker the script added (no glossary entry) and with no profile gets a draft
+                    # first, so the gate lists a voice the PD can approve or acknowledge. A glossary speaker
+                    # stays missing, as before. No paid call; a failure leaves the gate as it read.
+                    try:
+                        if await rc3_voices.draft_script_voices(project_id, run, missing):
+                            found = await rc3_voices.lookup(project_id, speakers)
+                    except Exception:
+                        logger.warning(f"[RC3-VIDEO] {job_id}: no draft voice for {missing}", exc_info=True)
             blocked = rc3_voice_identity.gate(found, ack)
             voice_fields = {"voiceGate": {"speakers": list(found), "blocked": blocked}, "voiceAcknowledged": ack}
             if blocked:
@@ -294,16 +303,18 @@ async def process_rc3_video_request(job_id: str) -> dict:
             async def book_tts(characters: int) -> None:
                 await record_tts_credit(job, characters)
 
-            measured = await rc3_lipsync.measure_lines(
-                on_stt=lambda seconds: _book_stt(job, seconds),
-                project_id=project_id,
-                plan_jobs=rc3_video.build_plan(script, direction, lengths)["jobs"],
-                direction_doc=direction_doc,
-                script=script,
-                on_tts=book_tts,
-                # E2E 2026-11-19: the voices confirmed for this run speak here as they do in the clips.
-                acknowledged=run.get("voiceAcknowledged") or {},
-            )
+            # CC-7: the lines are measured in the voices the clips will speak (the same facts as the gate above).
+            with rc4_record_voice.use(voice_facts):
+                measured = await rc3_lipsync.measure_lines(
+                    on_stt=lambda seconds: _book_stt(job, seconds),
+                    project_id=project_id,
+                    plan_jobs=rc3_video.build_plan(script, direction, lengths)["jobs"],
+                    direction_doc=direction_doc,
+                    script=script,
+                    on_tts=book_tts,
+                    # E2E 2026-11-19: the voices confirmed for this run speak here as they do in the clips.
+                    acknowledged=run.get("voiceAcknowledged") or {},
+                )
             lengthened: dict[str, int] = {}
             too_long: list[str] = []
             if not planner:
@@ -517,10 +528,24 @@ async def process_rc3_video_request(job_id: str) -> dict:
             template = facts_prompts.video_request(template)
             if fixes is not None:
                 template = facts_prompts.door_block(template)  # S2-A fix pass M-4
+        look_assets: dict[str, Any] = {}
+        if settings.rc4_video_plan_look_enabled:
+            # CC-6: each character described by its approved Step 3 look (C-12's words), not its Korean sheet line;
+            # asset IDs unchanged. A refused or failed read leaves every description as it was. Off: nothing is read.
+            # Review M-1: the plan's scenes, so a character whose look changes in one of them is sent its identity only.
+            plan_scenes = list(dict.fromkeys(
+                s for s in (rc4_approved_look.scene_of(direction_doc, sid)
+                            for job in plan["jobs"] for sid in job["shot_ids"]) if isinstance(s, str)))
+            looks_answer = await rc4_video_plan_look_service.plan_looks_for(runs, project_id, run_id, plan_scenes)
+            assets_for_06, look_record = rc4_video_plan_look.with_record_looks(
+                direction_doc["assets"], looks_answer, direction_doc.get("assetSources"))
+            await update_plan({"videoPlanLook": look_record})
+            look_assets = {"assets": assets_for_06}  # nothing sent: the same assets, item for item
         payload = rc3_video.video_payload(
             run, direction_doc, storyboard_doc["storyboard"], brief, plan, neighbours, room_sets,
             **({"keyframes": keyframes["input"]} if keyframes["input"] else {}),
             **({"shot_facts": facts} if facts else {}),
+            **look_assets,
         )
         if keyframes["input"] and settings.rc4_request_record_enabled:
             # C-04 (K-5): the 06 request with its keyframes, recorded just before it is sent (fail-open).

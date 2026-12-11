@@ -52,6 +52,35 @@ class SpeakerReference:
     voice_id: str
     name: str
     url: str
+    # CC-7 (``rc4_record_voices_enabled``): the Voice Bible profile that speaks ({key, docId, version, status, ...})
+    # and the speaker's approved Step 3 record ({recordKey, stateKey, version}); None with the switch off.
+    profile: dict[str, Any] | None = None
+    record: dict[str, Any] | None = None
+
+
+async def _bible_voices(
+    project_id: str, groups: dict[str, list[dict[str, Any]]], acknowledged: dict[str, Any] | None,
+) -> dict[str, tuple[str, dict[str, Any] | None]]:
+    """CC-7: each speaker's voice as the plan measured and gated it (``rc3_lipsync.measure_lines``): the Voice Bible's
+    profile voice through ``choose_voice`` (with voice identity, only an approved or acknowledged one: anything else
+    raises ``VoiceNotAllowedError`` and the clip stops), in the line's language (``voice_plan``). The gender and life
+    stage come from the speaker's approved Step 3 record when the job carries it (``rc4_record_voice``). A speaker with
+    no listed starting voice is left to Seedance, as before."""
+    from app.config import get_settings
+
+    ack = {"acknowledged": acknowledged} if get_settings().rc3_voice_identity_enabled else {}
+    out: dict[str, tuple[str, dict[str, Any] | None]] = {}
+    for speaker, lines in groups.items():
+        listed = await rc3_lipsync.listed_voice(project_id, speaker)
+        if not listed:
+            continue
+        gender = await rc3_lipsync.speaker_gender(project_id, speaker)
+        voice_id, profile = await rc3_lipsync.choose_voice(project_id, speaker, gender, listed, **ack)
+        # Review L-1: the language of everything the speaker says here, as the measurement reads the joined line.
+        spoken = " ".join(line["text"] for line in lines)
+        voice_id, _language, _options, _ = await rc3_lipsync.voice_plan(project_id, spoken, voice_id, profile)
+        out[speaker] = (voice_id, profile)
+    return out
 
 
 async def prepare_references(
@@ -63,22 +92,49 @@ async def prepare_references(
     media: Media,
     api_key: str,
     on_tts: rc3_lipsync.OnTts | None = None,
+    record_voices: bool = False,
+    acknowledged: dict[str, Any] | None = None,
 ) -> list[SpeakerReference]:
     """One voice reference per known speaker (at most 3): the PD-picked voice saying their lines.
 
     Fail-open: no ElevenLabs key or a failed synthesis means no references, and Seedance
     chooses the voices itself. The clip is never stopped for it.
+
+    CC-7 (``record_voices``, ``rc4_record_voices_enabled``): the voice is the Voice Bible's, as the plan measured and
+    gated it (``_bible_voices``), not the #1033 pick or hash; each reference records its profile and the speaker's
+    record. A voice the Voice Bible does not allow (``VoiceNotAllowedError``) is raised, never passed over: the clip
+    stops (``VOICE_NOT_APPROVED``) instead of letting Seedance choose. Any other failure is fail-open, as before.
     """
+    from app.core import rc3_voice_identity as identity
+    from app.core import rc4_record_voice
+
     groups = core.speaker_groups(found["lines"])
     if not groups or not api_key:
         return []
+    kept = dict(list(groups.items())[: core.MAX_REFERENCES])
+    bible: dict[str, tuple[str, dict[str, Any] | None]] = {}
+    if record_voices:
+        try:
+            bible = await _bible_voices(project_id, kept, acknowledged)
+        except identity.VoiceNotAllowedError:
+            raise
+        except Exception:
+            logger.warning(
+                "[NATIVE-AUDIO] Voice Bible voices failed; Seedance picks the voices", exc_info=True
+            )
+            return []
     try:
-        voiced = await rc3_lipsync.voiced_lines(project_id, {**found, "mode": MODE_MUX})
-        voices = {line.beat_id: line.voice_id for line in voiced}
+        if record_voices:
+            voices = {lines[0]["beat_id"]: bible[s][0] for s, lines in kept.items() if s in bible}
+        else:
+            voiced = await rc3_lipsync.voiced_lines(project_id, {**found, "mode": MODE_MUX})
+            voices = {line.beat_id: line.voice_id for line in voiced}
         refs: list[SpeakerReference] = []
         for index, (speaker, lines) in enumerate(
             list(groups.items())[: core.MAX_REFERENCES], start=1
         ):
+            if record_voices and speaker not in bible:
+                continue
             voice_id = voices[lines[0]["beat_id"]]
             paths: list[str] = []
             hashes: list[str] = []
@@ -100,7 +156,11 @@ async def prepare_references(
             )
             with open(joined, "rb") as f:
                 await upload_video(f.read(), key, "audio/mpeg")
-            refs.append(SpeakerReference(speaker, voice_id, labels[speaker], get_video_url(key)))
+            if record_voices:
+                refs.append(SpeakerReference(speaker, voice_id, labels[speaker], get_video_url(key),
+                                             profile=bible[speaker][1], record=rc4_record_voice.trace(speaker)))
+            else:
+                refs.append(SpeakerReference(speaker, voice_id, labels[speaker], get_video_url(key)))
         return refs
     except Exception:
         logger.warning(

@@ -72,8 +72,10 @@ async def submit_rc3_cut_job(
     try:
         job = await get_job_queue_service().create_rc3_cut_job(request, user.uid)
     except Rc3StoryboardRefused as refused:
+        # CC-3: a cut of a direction whose approved Step 3 records changed is a conflict, not a missing plan.
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail=str(refused)
+            status_code=status.HTTP_409_CONFLICT if refused.reason == "step3_changed" else status.HTTP_404_NOT_FOUND,
+            detail=str(refused),
         ) from refused
 
     await process_rc3_cut_job.kiq(job.id)
