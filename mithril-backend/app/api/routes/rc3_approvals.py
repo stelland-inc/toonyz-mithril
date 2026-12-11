@@ -172,14 +172,22 @@ async def _store_fact_check(service: Any, request: Any, direction: dict[str, Any
     """Slice 3 (review H1): a refused approval stores the check that refused it (``factCheck`` and its ``FACT:``
     codes), so the page shows what blocks the Direction and the camera-side choice, also for a Direction made before
     the check existed. A failed write is logged; the refusal stands either way."""
-    if direction is None or fact_check.get("directionDigest", direction.get("directionDigest")) != \
-            direction.get("directionDigest"):
+    if direction is None:
         return
-    errors = [*(e for e in direction.get("checkErrors") or [] if not str(e).startswith("FACT:")),
-              *dfacts.codes(fact_check), *([dfacts.FAILED_CODE] if fact_check.get("failed") else [])]
+    from app.core import rc4_fact_gate as gate
+
+    text, stands = direction.get("directionDigest"), gate.viewpoints_digest(direction)
+    found = [*dfacts.codes(fact_check), *([dfacts.FAILED_CODE] if fact_check.get("failed") else [])]
+
+    def decide(current: dict | None) -> dict | None:
+        # Review N1: only onto the direction that was checked; its other check errors as they are at the write.
+        if not current or current.get("directionDigest") != text or gate.viewpoints_digest(current) != stands:
+            return None
+        errors = [*(e for e in current.get("checkErrors") or [] if not str(e).startswith("FACT:")), *found]
+        return {"factCheck": fact_check, "checkErrors": errors}
+
     try:
-        await service.update_direction(request.project_id, request.run_id, request.direction_id,
-                                       {"factCheck": fact_check, "checkErrors": errors})
+        await service.transact_direction(request.project_id, request.run_id, request.direction_id, decide)
     except Exception:  # noqa: BLE001 - the refusal is answered anyway
         logger.warning(f"[RC3-APPROVAL] the fact check of {request.direction_id} was not stored", exc_info=True)
 

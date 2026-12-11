@@ -60,18 +60,26 @@ FRAME_START_FIELDS = ("start_state", "visual_instruction")
 TRANSITIONS: tuple[dict[str, Any], ...] = (
     {
         "id": "waking",
-        # Review M1: only a waking (sleep or eyes in the words), never 깨다 alone ("컵을 깬다": breaking a cup), the idiom
-        # "눈이 번쩍 뜨이다" (a realisation), "in the wake of", someone waking someone else ("Mina wakes Jun"), or a
-        # past waking ("who woke an hour ago").
+        # Review M1, N2, N3: a person waking up (sleep or eyes in the words, or 깬다 with its subject), never 깨다 of a
+        # thing ("컵을 깬다"), waking someone else ("잠에서 깨운다", "wakes up her brother", "Mina wakes Jun"), the idiom
+        # "눈이 번쩍 뜨이다" (a realisation), "in the wake of", or a past waking ("who woke an hour ago").
         "doing": re.compile(
-            r"깨어\s*나|깨어난|잠에서\s*(?:깨|깬|깼)|잠을\s*(?:깨|깬|깼)|번쩍\s*(?:뜨(?![이인였])|뜬|떴)|"
-            r"\bwak(?:e|es|ing)\s+(?:up|from)\b|\bwak(?:es|ing)\b(?!\s+(?:of|up|from)\b)(?!\s+(?-i:[A-Z]))"
+            r"깨어\s*나|깨어난|잠에서\s*(?:깨(?![우운웠])|깬|깼)|잠을\s*(?:깨(?![우운웠])|깬|깼)|번쩍\s*(?:뜨(?![이인였])|뜬|떴)|"
+            r"[가-힣]+(?:가|이|는|은)\s+깬다|눈을\s*(?:뜬다|뜨며|뜨고|떴다)|"
+            r"\bwak(?:e|es|ing)\s+up\b(?!\s+(?:her|his|him|them|their|the|a|an|(?-i:[A-Z])))|\bwak(?:e|es|ing)\s+from\b"
+            r"|\bwak(?:es|ing)\b(?!\s+(?:of|up|from)\b)(?!\s+(?-i:[A-Z]))|\bwake\b(?=\s+(?:as|when|to|with|at)\b)"
             r"|\bawaken(?:s|ing)?\b|\bopens?\s+(?:her|his|their)\s+eyes", re.I),
         "result": re.compile(
             r"눈을\s*(?:번쩍\s*|크게\s*|동그랗게\s*|부릅\s*)?(?:뜬|뜨고|뜨며|떴|뜨는)|눈이\s*(?:번쩍\s*)?(?:뜨(?![이인였])|떠|떴)|"
             r"깨어\s*(?:있|난|나)|잠에서\s*깬|"
             r"\beyes?\s+(?:are\s+|is\s+|wide\s+|snap\s+|snaps\s+|flying\s+|fly\s+)*open\b|\bwide[-\s]+(?:\w+\s+)?eyes\b|"
             r"\bwide[-\s]eyed\b|\bawake\b|\bwak(?:es|ing)\s+up\b|\bopens?\s+(?:her|his|their)\s+eyes", re.I),
+        # Review N3: in the composition and the focus (what the camera sees, which may narrate the change over the
+        # shot), only the result as a state ("눈을 번쩍 뜬 미나의 얼굴", "eyes open", "awake"), never the change itself.
+        "state": re.compile(
+            r"눈을\s*(?:번쩍\s*|크게\s*|동그랗게\s*|부릅\s*)?뜬(?!다)|눈이\s*(?:번쩍\s*)?떠\s*있|깨어\s*있|"
+            r"\beyes?\s+(?:are\s+|is\s+)?(?:wide\s+)?open\b(?!ing)|\bwide[-\s]eyed\b|\bawake\b", re.I),
+        "who": "the person who wakes",
         "start": "asleep, eyes closed",
         "end": "awake, eyes open",
     },
@@ -84,10 +92,14 @@ TRANSITIONS: tuple[dict[str, Any], ...] = (
         "result": re.compile(
             r"잠든|잠들어\s*있|자고\s*있|눈을\s*감고\s*있|눈을\s*감은|\basleep\b|\beyes\s+(?:are\s+)?closed\b|"
             r"\bsleeping\b", re.I),
+        "state": re.compile(r"잠든|잠들어\s*있|자고\s*있|눈을\s*감은|\basleep\b|\beyes\s+(?:are\s+)?closed\b", re.I),
+        "who": "the person who falls asleep",
         "start": "awake, eyes open",
         "end": "asleep, eyes closed",
     },
 )
+# The start fields read with the change's ``state`` words only (review N3); the others with its ``result`` words.
+STATE_ONLY_FIELDS = frozenset({"composition", "focus"})
 
 
 def _texts(shot: dict[str, Any], fields: tuple[str, ...]) -> list[tuple[str, str]]:
@@ -118,8 +130,9 @@ def start_line(shot: dict[str, Any], cues: list[str] | tuple[str, ...] = ()) -> 
     changes = performed(shot, None, cues)
     if not changes:
         return None
-    said = "; ".join(f"{c['start']} (the {c['id'].replace('_', ' ')} happens after this frame: do not draw "
-                     f"{c['end']})" for c in changes)
+    # Review N2: said of the person who performs the change, never of everyone in the frame.
+    said = "; ".join(f"{c['who']} is {c['start']} (the {c['id'].replace('_', ' ')} happens after this frame: do not "
+                     f"draw them {c['end']})" for c in changes)
     return f"FIRST MOMENT: this keyframe is the instant before the shot's change: {said}."
 
 
@@ -133,7 +146,7 @@ def first_moment(shot: dict[str, Any], shot_id: str, *, frame: dict[str, Any] | 
         starts = [("step4", f"direction.{f}", t) for f, t in _texts(shot, START_FIELDS)]
         starts += [("step5", f"storyboard.{f}", t) for f, t in _texts(frame or {}, FRAME_START_FIELDS)]
         for step, path, text in starts:
-            found = change["result"].search(text)
+            found = change["state" if path.rsplit(".", 1)[-1] in STATE_ONLY_FIELDS else "result"].search(text)
             if not found:
                 continue
             who = "The Direction" if step == "step4" else "The storyboard (05)"
@@ -318,7 +331,8 @@ def viewpoint_findings(shot_id: str, view: dict[str, Any] | None) -> list[dict[s
 
 
 # Review H4: the Direction names whose view a shot is ("나린의 시선", "Narin's point of view", "POV of Narin").
-_KO_POV = re.compile(r"([가-힣]{1,6})의\s*(?:시선|시점)")
+# Review N4: 시선 is as often a character's gaze ("나린의 시선이 준에게 꽂힌다"); only the camera's wording counts.
+_KO_POV = re.compile(r"([가-힣]{1,6})의\s*(?:시점|시선으로|시선에서|시선\s*샷)")
 _EN_POV = re.compile(r"\b([A-Z][\w-]*)'s\s+(?:point\s+of\s+view|POV|viewpoint)"
                      r"|\b(?:POV|point\s+of\s+view)\s+of\s+([A-Z][\w-]*)|\bthrough\s+([A-Z][\w-]*)'s\s+eyes")
 POV_FIELDS = ("composition", "focus", "camera_movement", "entry_state", "purpose")
@@ -336,6 +350,15 @@ def _person_names(view: dict[str, Any], package: dict[str, Any] | None) -> dict[
             out.setdefault(name, p["entityId"])
     out.pop("", None)
     return out
+
+
+def _side(view: dict[str, Any]) -> dict[str, Any]:
+    """The staging's camera side as a candidate: the zone and the people standing there."""
+    there = [p for p in view.get("present") or [] if p.get("zone") == view.get("side")]
+    label = next((p.get("label") for p in there if p.get("label")), None)
+    return {"zone": view["side"], "label": label, "people": [p["name"] for p in there],
+            "entities": [p["entityId"] for p in there],
+            "members": [{"entityId": p["entityId"], "name": p["name"]} for p in there]}
 
 
 def pov_conflicts(direction_doc: dict[str, Any], shot_id: str, view: dict[str, Any] | None,
@@ -365,8 +388,10 @@ def pov_conflicts(direction_doc: dict[str, Any], shot_id: str, view: dict[str, A
                 f"staging puts the camera on the other side of the door. Choose where the camera stands: from "
                 f"{person['name']}'s place ({person.get('label') or 'their side'}), or keep the other side on purpose.",
                 path=f"direction.{field}",
+                # review N4: the staging's side too, so the owner can keep it on purpose from the page
                 candidates=[{"zone": person["zone"], "label": person.get("label"), "people": [person["name"]],
-                             "entities": [entity], "members": [{"entityId": entity, "name": person["name"]}]}])]
+                             "entities": [entity], "members": [{"entityId": entity, "name": person["name"]}]},
+                            _side(view)])]
     return []
 
 

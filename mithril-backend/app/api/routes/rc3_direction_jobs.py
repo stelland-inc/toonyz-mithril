@@ -487,7 +487,12 @@ async def edit_rc3_direction(
     except Rc3DirectionEditRefused as exc:
         raise _edit_error(exc.reason, str(exc))
     if fact_record is not None:
-        await service.update_direction(*args, {"factCheck": fact_record})
+        new_check = fact_record
+
+        def keep(current: dict | None) -> dict | None:  # review N1: only onto the text this check was made for
+            return {"factCheck": new_check} if current and current.get("directionDigest") == new_digest else None
+
+        await service.transact_direction(*args, keep)
 
     logger.info(
         f"[RC3-DIRECTION-API] Edit on direction {request.direction_id} by {user.uid}: "
@@ -563,14 +568,25 @@ async def set_rc3_viewpoint(request: Rc3ViewpointRequest, user: AuthenticatedUse
     except Exception:  # noqa: BLE001 - stored as a failed check, which refuses the approval
         logger.warning(f"[RC3-DIRECTION-API] fact check after a viewpoint of {request.shot_id} failed", exc_info=True)
         record = {"failed": True, "blocking": [], "directionDigest": doc.get("directionDigest")}
-    errors = [*(e for e in doc.get("checkErrors") or [] if not str(e).startswith("FACT:")), *dfacts.codes(record),
-              *([dfacts.FAILED_CODE] if record.get("failed") else [])]
     digest = gate.viewpoints_digest(updated)
-    await service.update_direction(*args, {"viewpoints": viewpoints, "viewpointsDigest": digest, "factCheck": record,
-                                           "checkErrors": errors})
+    before = gate.viewpoints_digest(doc)
+    found = [*dfacts.codes(record), *([dfacts.FAILED_CODE] if record.get("failed") else [])]
+
+    def decide(current: dict | None) -> dict | None:
+        # Review N1: written only onto the direction this was decided for (same text, same stands), and its other
+        # check errors kept as they are at the write (an edit that landed meanwhile refuses this write instead).
+        if not current or current.get("directionDigest") != request.base_digest or \
+                gate.viewpoints_digest(current) != before:
+            return None
+        errors = [*(e for e in current.get("checkErrors") or [] if not str(e).startswith("FACT:")), *found]
+        return {"viewpoints": viewpoints, "viewpointsDigest": digest, "factCheck": record, "checkErrors": errors}
+
+    written = await service.transact_direction(*args, decide)
+    if written is None:
+        raise _edit_error("direction_changed", "The direction changed while the camera side was being saved")
     logger.info(f"[RC3-DIRECTION-API] viewpoint of {request.shot_id} in {request.direction_id} set by {user.uid}")
     return {"viewpoints": viewpoints, "viewpointsDigest": digest, "viewpoint": facts["viewpoint"],
-            "camera": facts.get("camera"), "checkErrors": errors}
+            "camera": facts.get("camera"), "checkErrors": written["checkErrors"]}
 
 
 @router.get("/{job_id}/status", response_model=Rc3DirectionJobStatusResponse)

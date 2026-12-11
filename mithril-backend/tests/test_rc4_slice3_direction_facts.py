@@ -390,12 +390,15 @@ async def test_the_viewpoint_route_keeps_a_valid_stand_and_refuses_an_unknown_on
         async def get_direction(self, *ids):
             return doc
 
-        async def update_direction(self, *args):
-            stored.update(args[-1])
+        async def transact_direction(self, *args):
+            fields = args[-1](copy.deepcopy(doc))
+            stored.update(fields or {})
+            return fields
 
     async def decider(project_id, user):
         return None
 
+    _fake_reads(monkeypatch)
     monkeypatch.setattr(get_settings(), "rc4_fact_gate_enabled", True)
     monkeypatch.setattr(route, "get_rc3_run_service", lambda: Service())
     monkeypatch.setattr(route, "require_project_decider", decider)
@@ -490,7 +493,7 @@ def test_a_stand_is_read_only_with_the_switch_on(monkeypatch, registered):
 
 @pytest.mark.parametrize("fields, held", [
     ({"entry_state": "침대에 누운 미나.", "composition": "눈을 번쩍 뜬 미나의 얼굴 클로즈업."}, True),  # H3
-    ({"entry_state": "Mina in bed.", "focus": "her eyes snap open", "purpose": "Mina wakes up."}, True),
+    ({"entry_state": "Mina in bed.", "focus": "her eyes wide open", "purpose": "Mina wakes up."}, True),  # a state
     # M1: no waking performed, so nothing to hold
     ({"entry_state": "Mina is awake beside Jun.", "acting": [{"instruction": "Mina wakes Jun."}]}, False),
     ({"entry_state": "눈을 크게 뜬 미나.", "acting": [{"instruction": "컵을 바닥에 떨어뜨려 깬다."}]}, False),
@@ -504,7 +507,7 @@ def test_the_first_moment_reads_the_whole_start_and_only_a_real_waking(fields, h
 
 def test_a_waking_shot_s_keyframe_request_says_the_instant_before():
     line = dfacts.start_line(_shot(entry_state="침대에 누운 미나.", acting=[{"instruction": "잠에서 깬다."}]))
-    assert line.startswith("FIRST MOMENT:") and "asleep, eyes closed" in line and "do not draw awake" in line
+    assert line.startswith("FIRST MOMENT:") and "asleep, eyes closed" in line and "do not draw them awake" in line
     assert dfacts.start_line(_shot(entry_state="Mina reads at the desk.")) is None
 
 
@@ -624,6 +627,13 @@ class _ApprovalService:
         self.updates.append(args[-1])
         self.direction.update(args[-1])
 
+    async def transact_direction(self, *args):
+        fields = args[-1](copy.deepcopy(self.direction))
+        if fields:
+            self.updates.append(fields)
+            self.direction.update(fields)
+        return fields
+
 
 async def _route_approve(monkeypatch, service):
     from app.api.routes import rc3_approvals as route
@@ -678,8 +688,10 @@ async def test_the_viewpoint_route_stores_the_new_check_and_its_codes(monkeypatc
         async def get_direction(self, *ids):
             return doc
 
-        async def update_direction(self, *args):
-            stored.update(args[-1])
+        async def transact_direction(self, *args):
+            fields = args[-1](copy.deepcopy(doc))
+            stored.update(fields or {})
+            return fields
 
     async def decider(project_id, user):
         return None
@@ -710,3 +722,154 @@ def test_pack_staging_switch_off_reads_as_before(monkeypatch):
     monkeypatch.setattr(route, "world_reader", lambda: Directions())
     out = api.get("/pack-staging", room_key=key, run_id="run1")
     assert "directionSource" not in out.json()
+
+
+
+# --- re-review conditions (READY WITH CONDITIONS: N1, N2) and N3, N4, R1 ---------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_viewpoint_never_overwrites_a_change_made_meanwhile(monkeypatch, registered):
+    """N1: the write is decided on the direction as it is at the write; an edit that landed meanwhile refuses it."""
+    from app.api.routes import rc3_direction_jobs as route
+
+    _fake_reads(monkeypatch)
+    doc = {**_scene(), "checkErrors": []}
+
+    class Service:
+        async def get_direction(self, *ids):
+            return doc
+
+        async def transact_direction(self, *args):
+            meanwhile = {**doc, "directionDigest": "edited", "checkErrors": ["STAGING_STALE"]}
+            return args[-1](meanwhile)
+
+    async def decider(project_id, user):
+        return None
+
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: Service())
+    monkeypatch.setattr(route, "require_project_decider", decider)
+
+    class User:
+        uid = "owner-1"
+
+    with pytest.raises(HTTPException) as refused:
+        await route.set_rc3_viewpoint(route.Rc3ViewpointRequest(
+            project_id="p1", run_id="r1", direction_id="d1", base_digest=doc["directionDigest"], shot_id=SH07,
+            stand="C_MINA"), User())
+    assert refused.value.detail["code"] == "direction_changed"
+
+
+@pytest.mark.parametrize("fields, held", [
+    # N2: waking someone else is not this shot's own waking
+    ({"entry_state": "Mina is awake.", "acting": [{"instruction": "Mina wakes up her brother Jun."}]}, False),
+    ({"entry_state": "눈을 뜬 미나.", "acting": [{"instruction": "동생을 흔들어 잠에서 깨운다."}]}, False),
+    # N3: the composition and focus may narrate the change; only a state is the first frame's
+    ({"entry_state": "침대에 누운 미나.", "composition": "카메라가 다가가자 미나가 눈을 번쩍 뜨고 숨을 몰아쉰다."}, False),
+    ({"entry_state": "침대에 누운 미나.", "focus": "눈을 뜨는 순간의 미나"}, False),
+    ({"entry_state": "눈을 뜬 미나.", "acting": [{"instruction": "미나가 깬다."}]}, True),
+    ({"entry_state": "Mina, eyes open.", "acting": [{"instruction": "알람 소리에 눈을 뜬다."}]}, True),
+    ({"entry_state": "The kids are awake.", "purpose": "The kids wake as the alarm rings."}, True),
+])
+def test_the_re_review_first_moment_cases(fields, held):
+    assert bool(dfacts.first_moment(_shot(**fields), "S1")) is held
+
+
+def test_the_start_line_names_who_performs_the_change():
+    line = dfacts.start_line(_shot(acting=[{"instruction": "잠에서 깬다."}]))
+    assert "the person who wakes is asleep, eyes closed" in line
+    assert dfacts.start_line(_shot(acting=[{"instruction": "Mina wakes up her brother Jun."}])) is None
+
+
+def test_a_character_s_gaze_is_no_camera_point_of_view_and_the_staging_side_is_offered(registered):
+    """N4: "미나의 시선이 준에게" is a gaze; "Jun's point of view" asks for the camera, and both sides are offered."""
+    doc = _scene()
+    _set(doc, SH08, composition="문틈 너머 Jun의 시선이 미나에게 꽂힌다.")
+    assert [b for b in _check(doc)["blocking"] if b["code"] == g.VIEWPOINT_CONFLICT] == []
+    _set(doc, SH08, composition="Jun's point of view through the gap of the door.")
+    found = [b for b in _check(doc)["blocking"] if b["code"] == g.VIEWPOINT_CONFLICT][0]
+    assert [c["zone"] for c in found["candidates"]] == ["zone_hallway", "zone_entry"]
+    assert found["candidates"][1]["members"] == [{"entityId": "C_MINA", "name": "Mina"}]
+
+
+@pytest.mark.asyncio
+async def test_the_storyboard_gate_gives_an_old_direction_its_camera_choice(registered):
+    """R1: a Direction with no check of its own gets the camera-side holds the storyboard gate found."""
+    from app.services import rc4_fact_gate as service
+    from app.workers.handlers import rc3_storyboard_generation as handler
+
+    doc = {**_scene(), "checkErrors": ["SCHEMA:x"]}
+    record = service.storyboard_shots(doc, built=SCENE_PACKAGE, refused=None, sources=doc["assetSources"],
+                                      frames=None, keyframe_fixes=True, rooms=use_places(doc))
+    service_ = _ApprovalService(doc)
+    await handler.store_step4_holds(service_, "p1", "r1", "d1", doc, record)
+    stored = service_.updates[-1]
+    assert stored["checkErrors"] == ["SCHEMA:x", f"FACT:{g.VIEWPOINT_MISSING}:{SH07}"]
+    assert stored["factCheck"]["blocking"][0]["candidates"]
+    # a Direction that has its own check for this text is left as it is
+    service_.updates.clear()
+    await handler.store_step4_holds(service_, "p1", "r1", "d1", service_.direction, record)
+    assert service_.updates == []
+
+
+@pytest.mark.asyncio
+async def test_the_edit_route_stores_the_edited_direction_s_codes_and_check(monkeypatch, registered):
+    """M7 (re-review): through the real edit route, an edit keeps the camera-side row (its FACT code) and stores the
+    edited text's check."""
+    from app.api.routes import rc3_direction_jobs as route
+    from app.config import get_settings
+
+    _fake_reads(monkeypatch)
+    doc = {**_scene(), "status": "ready", "checkErrors": [f"FACT:{g.VIEWPOINT_MISSING}:{SH07}"]}
+    doc.pop("stateValidationSummary", None)
+    written = {}
+
+    class Service:
+        async def get_run(self, *ids):
+            return {"script": {}, "views": {}}
+
+        async def get_direction(self, *ids):
+            return copy.deepcopy(doc)
+
+        async def list_storyboards(self, *ids):
+            return []
+
+        async def apply_direction_edit(self, *args, check_errors=None, **kw):
+            written["checkErrors"] = check_errors
+            return 1
+
+        async def transact_direction(self, *args):
+            fields = args[-1]({**doc, "directionDigest": written.get("digest")})
+            written.update(fields or {})
+            return fields
+
+    async def access(*a):
+        return None
+
+    async def unchanged(*a):
+        return []
+
+    real_digest = route.rc3_direction.direction_digest
+    monkeypatch.setattr(route.rc3_direction, "direction_digest",
+                        lambda d: written.setdefault("digest", real_digest(d)))
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: Service())
+    monkeypatch.setattr(route, "require_project_access", access)
+    monkeypatch.setattr(route, "changed_sheets", unchanged)
+    from app.core import rc3_script
+
+    monkeypatch.setattr(rc3_script, "direction_is_current", lambda run, d: True)
+    monkeypatch.setattr(rc3_script, "validate", lambda *a, **k: [])
+    monkeypatch.setattr(route.rc3_direction, "run_check_direction", lambda *a, **k: [])
+    monkeypatch.setattr(get_settings(), "rc3_staging_guard_enabled", False)
+    shot = doc["direction"]["shots"][0]
+    request = route.Rc3DirectionEditRequest(project_id="p1", run_id="r1", direction_id="d1",
+                                            base_digest=doc["directionDigest"], shot_id=shot["shot_id"],
+                                            fields={"purpose": "A calmer purpose."},
+                                            editor={"id": "owner-1", "name": "Owner"})
+
+    class User:
+        uid = "owner-1"
+
+    await route.edit_rc3_direction(request, User())
+    assert f"FACT:{g.VIEWPOINT_MISSING}:{SH07}" in written["checkErrors"]
+    assert written["factCheck"]["directionDigest"] == written["digest"]
