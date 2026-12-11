@@ -3188,8 +3188,8 @@ rc3_cut_note_older_draw,샷 {n}: 이전 버전 클립을 씁니다.,,Shot {n}: u
 rc3_cut_captions_note,자막에는 대사만 들어갑니다.,,Captions show dialogue only.,,,,,,
 rc3_cut_export,완성본 내보내기,,Export the episode,,,,,,
 rc3_cut_exporting,내보내는 중… {percent}%,,Exporting… {percent}%
-rc3_cut_latest,최신 버전,,Latest export,,,,,,
-rc3_cut_earlier,이전 버전 ({n}),,Earlier exports ({n}),,,,,,
+rc3_cut_latest,최신 내보내기,,Latest export,,,,,,
+rc3_cut_earlier,이전 내보내기 ({n}),,Earlier exports ({n}),,,,,,
 rc3_cut_download,내려받기,,Download
 rc3_cut_download_not_final,내려받기 (완성본 아님),,Download (not final),,,,,,
 rc3_cut_verdict_pass,내보내기 점검 통과: 완성본,,Export check passed: final video,,,,,,
@@ -3204,7 +3204,7 @@ rc3_cut_verdict_truncated,잘린 대사: {lines},,Dialogue cut off: {lines}
 rc3_cut_verdict_state_unavailable,장면 상태를 읽지 못함: 완성본 아님,,Scene details unavailable: not the final video,,,,,,
 rc3_cut_verdict_state_unavailable_why,확인된 장면 상태를 읽지 못해 소리를 섞지 않았습니다,,"The checked scene details could not be read, so the sound was not mixed",,,,,,
 rc3_cut_accept_reason_placeholder,완성본으로 받아들이는 이유 (10자 이상),,Why this export is accepted as the final video (10+ characters),,,,,,
-rc3_cut_accept,완성본으로 받아들이기,,Accept as the final video,,,,,,
+rc3_cut_accept,그래도 받아들이기,,Accept despite the check,,,,,,
 rc3_cut_blocked_toast,내보내기 점검에서 막혀 완성본으로 정하지 않았습니다,,The export check stopped this one; it was not set as the final video,,,,,,
 rc3_cut_state_unavailable_toast,장면 상태를 읽지 못해 이 영상을 완성본으로 정하지 않았습니다,,The scene details could not be read; this export was not set as the final video,,,,,,
 rc3_cut_length,길이 {sec}초,,Length {sec}s
@@ -5868,3 +5868,25 @@ rc3_image_approve_to_use,이 이미지를 승인해야 스토리보드에 쓸 �
 rc3_frame_history_approved,승인됨,,Approved
 rc3_version_list_approved_earlier,v{approved} 승인 후 수정됨 (지금 v{current}),,"v{approved} approved, edited since (now v{current})"
 rc3_version_list_approved_earlier_plain,이전 버전이 승인됨,,An earlier version was approved
+rc3_final_approve,최종 승인,,Approve as final,,,,,,
+rc3_final_approved,승인됨,,Approved,,,,,,
+rc3_final_not_approved,아직 승인되지 않음,,Not approved yet,,,,,,
+rc3_final_out_of_date,승인 이후 변경됨,,Out of date,,,,,,
+rc3_final_approved_by,{name} 님이 {time}에 승인,,Approved by {name} at {time},,,,,,
+rc3_final_made_from,만든 재료: {items},,Made from: {items},,,,,,
+rc3_final_withdraw,승인 철회,,Withdraw approval,,,,,,
+rc3_final_withdraw_confirm,이 파트의 최종 승인을 철회할까요? 프로젝트 영상도 비워집니다.,,Withdraw this part's final approval? The project video is cleared too.,,,,,,
+rc3_final_reason_placeholder,사유 (10자 이상),,Reason (10+ characters),,,,,,
+rc3_final_reason_from_accept,받아들일 때 쓴 사유를 씁니다,,Uses the reason given when the cut was accepted,,,,,,
+rc3_final_part_chip,파트 {n},,Part {n},,,,,,
+rc3_final_legacy,최종 승인 전에 정해진 프로젝트 영상: 승인되지 않음,,Project video set before final approval: not approved,,,,,,
+rc3_final_open_chain,이 영상의 계획 열기,,Open this video's plan,,,,,,
+rc3_final_change_cut,내보낸 영상이 없거나 실패했습니다,,The export is gone or failed,,,,,,
+rc3_final_change_source,이야기 원문이 바뀌었습니다,,The story text changed,,,,,,
+rc3_final_change_script,대본이 바뀌었거나 승인이 풀렸습니다,,The script changed or is no longer approved,,,,,,
+rc3_final_change_direction,연출이 바뀌었거나 승인이 풀렸습니다,,The direction changed or is no longer approved,,,,,,
+rc3_final_change_storyboard,스토리보드가 바뀌었습니다,,The storyboard changed,,,,,,
+rc3_final_change_frame,샷 {n}: 프레임이 바뀌었습니다,,Shot {n}: the frame changed,,,,,,
+rc3_final_change_shot,샷 {n}: 영상이 바뀌었습니다,,Shot {n} changed,,,,,,
+rc3_final_code_shots_left_out,빠진 샷이 있습니다 ({n}),,Shots left out ({n}),,,,,,
+rc3_final_code_clips_stale,최신이 아닌 클립이 있습니다 ({n}),,Clips out of date ({n}),,,,,,
