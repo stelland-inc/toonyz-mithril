@@ -4824,7 +4824,7 @@ export const TRANSLATIONS = {
   rc3_review_more: { ko: "외 {n}곳", en: "+{n} more" },
   rc3_review_unnamed_title: { ko: "화자를 알 수 없는 대사", en: "Lines with no known speaker" },
   rc3_review_unnamed_why: { ko: "화자가 정해지지 않아 내레이션으로 처리됩니다. 누군가의 대사라면 ‘대사·장면 수정’에서 화자를 지정하세요.", en: "These lines have no speaker, so they are treated as narration. If someone says them, set the speaker in Edit lines." },
-  rc3_review_new_names_next: { ko: "원작에 있는 이름이라면 원작 준비의 용어집에 추가하세요.", en: "If they belong to the story, add them to the glossary in Story setup." },
+  rc3_review_new_names_next: { ko: "승인은 막지 않습니다.", en: "This doesn't block approval." },
   rc3_review_review_name: { ko: "이름 확인", en: "Review name" },
   rc3_review_name_unplaced: { ko: "대본의 줄에서 찾지 못했습니다", en: "Not found on a script line" },
   rc3_review_check_why_blocking: { ko: "이대로는 승인되지 않습니다. 해당 줄을 고치거나, 검사가 허용하면 사유를 적고 승인하세요.", en: "Approval is refused as it stands. Fix the line, or approve with a reason where the check allows it." },
