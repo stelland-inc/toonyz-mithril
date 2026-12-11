@@ -57,6 +57,7 @@ from app.prompts.rc3_direction_reading import add_takes, extend_direction_schema
 from app.prompts.rc3_shot_budget import budget_report
 from app.prompts.rc3_shot_rules import multi_framing_shots
 from app.prompts import rc3_step3_planning as planning_prompts
+from app.prompts import rc4_direction_facts as facts_prompts
 from app.prompts.rc3_staging import staging_bundle
 from app.prompts.rc3_templates import direction_editor_template, direction_template
 from app.providers.llm import get_llm_provider
@@ -504,6 +505,7 @@ async def _editor_pass(
     model: str,
     api_key: str,
     watchers: "rc3_watchers.Watchers | None" = None,
+    approved_facts: dict[str, Any] | None = None,
 ) -> "tuple[dict[str, Any], rc3_direction_reading.SplitReply | None, dict[str, Any]]":
     """Step 4 editor pass (STEP4_FINAL_QUALITY_REPORT.md): ``(reply, split, fields)`` after a second call over the draft.
 
@@ -539,12 +541,16 @@ async def _editor_pass(
                 provider_id=provider_id,
                 model=model,
                 api_key=api_key,
-                template=direction_editor_template(split is not None),
+                template=(facts_prompts.with_facts(direction_editor_template(split is not None))
+                          if approved_facts is not None else direction_editor_template(split is not None)),
                 stage="rc3_direction_editor",
                 schema_name="direction",
                 file_name="03_direction_editor.json",
                 payload=rc3_direction_editor.editor_payload(
-                    rc3_direction.direction_payload(run), reply["payload"], facts, reading
+                    # Slice 3 (D2): the editor reads the same approved facts as 03; none sent, as before.
+                    ({**rc3_direction.direction_payload(run), facts_prompts.FIELD: approved_facts}
+                     if approved_facts is not None else rc3_direction.direction_payload(run)),
+                    reply["payload"], facts, reading
                 ),
                 schema=extend_editor_schema(add_takes(package_schema) if split is not None else package_schema),
                 validator=rc3_direction_editor.package_schema_errors,
@@ -936,6 +942,41 @@ async def _stage(
     return out
 
 
+async def _approved_facts(runs: Any, project_id: str, run_id: str) -> dict[str, Any] | None:
+    """Slice 3 (D2): the ``approved_facts`` 03 and its editor are sent (``rc4_direction_facts.approved_facts``), read
+    as the fact gate reads them; None when nothing is approved or the reads fail (03 is then sent what it was)."""
+    from app.core import rc4_direction_facts as dfacts
+    from app.services import rc4_fact_gate as fact_gate
+
+    try:
+        built, _refused = await fact_gate.package(runs, project_id, run_id)
+        rooms = await fact_gate.approved_places(project_id)
+        return dfacts.approved_facts(built, rooms)
+    except Exception:  # noqa: BLE001 - 03 is sent what it was; the fact check after it still holds contradictions
+        logger.warning(f"[RC3-DIRECTION] the approved facts of {project_id} could not be read for 03", exc_info=True)
+        return None
+
+
+async def direction_fact_check(runs: Any, project_id: str, run_id: str, direction_id: str, check_errors: list[str],
+                               update: Any) -> list[str]:
+    """Slice 3: the Direction's ``factCheck`` (``rc4_fact_gate.direction_facts``) stored on it, and its checkErrors with
+    one ``FACT:<code>:<shot>`` per blocking finding (``FACT:FACT_SOURCE_UNAVAILABLE:gate_failed`` when the check could
+    not run). Earlier ``FACT:`` codes are replaced. Returns the new checkErrors; reads only (no paid call)."""
+    from app.config import get_settings
+    from app.core import rc4_direction_facts as dfacts
+    from app.services import rc4_fact_gate as fact_gate
+
+    doc = await runs.get_direction(project_id, run_id, direction_id) or {}
+    built, refused = await fact_gate.package(runs, project_id, run_id)
+    rooms = await fact_gate.approved_places(project_id)
+    record = fact_gate.direction_facts(doc, built=built, refused=refused, rooms=rooms,
+                                       keyframe_fixes=get_settings().rc3_keyframe_fixes_enabled)
+    found = dfacts.codes(record) + ([dfacts.FAILED_CODE] if record.get("failed") else [])
+    errors = [*(e for e in check_errors if not str(e).startswith("FACT:")), *found]
+    await update({"factCheck": record, "checkErrors": errors})
+    return errors
+
+
 async def process_rc3_direction(job_id: str) -> dict:
     """Run RC3 03 for one job and write the direction doc."""
     job_queue_service = get_job_queue_service()
@@ -1045,6 +1086,17 @@ async def process_rc3_direction(job_id: str) -> dict:
             if step3_people is not None:
                 payload = {**payload, rc3_step3_planning.DIRECTION_FIELD: step3_people}
             await update_direction({"step3Planning": step3_record})
+        # Slice 3 (D2): with rc4_fact_gate_enabled, 03 and its editor are told the approved world (places, doorways,
+        # objects, each scene's approved looks and outfits) and that they may only refer to it. Nothing approved, or
+        # the switch off: no read is used, no field is sent, the request is unchanged.
+        approved_facts: dict[str, Any] | None = None
+        if settings.rc4_fact_gate_enabled:
+            approved_facts = await _approved_facts(runs, project_id, run_id)
+            if approved_facts is not None:
+                payload = {**payload, facts_prompts.FIELD: approved_facts}
+            await update_direction({"approvedFactsSent": {
+                "sent": approved_facts is not None,
+                "chars": len(json.dumps(approved_facts, ensure_ascii=False)) if approved_facts is not None else 0}})
         from app.runtime import progress
 
         # CD-104: who watches a dream, memory or vision from outside it, found once from the approved script before 03
@@ -1071,6 +1123,8 @@ async def process_rc3_direction(job_id: str) -> dict:
         template = direction_template(True, True, reading_on, source=source_block is not None)
         if step3_people is not None:
             template = planning_prompts.direction(template)  # E-04: the step3_people block, last
+        if approved_facts is not None:
+            template = facts_prompts.with_facts(template)  # Slice 3 (D2): the approved-facts block, after it
         try:
             reply = await call_stage(
                 recorder,
@@ -1140,6 +1194,7 @@ async def process_rc3_direction(job_id: str) -> dict:
             reply, split, editor_fields = await _editor_pass(
                 recorder, run=run, reply=reply, split=split, checked=checked, package_schema=package_schema,
                 provider_id=provider_id, model=model, api_key=api_key, **seeing,
+                **({"approved_facts": approved_facts} if approved_facts is not None else {}),
             )
             issues = reply["issues"]
         direction, acting_repairs, check_errors = checked(reply["payload"])
@@ -1314,6 +1369,11 @@ async def process_rc3_direction(job_id: str) -> dict:
                 await runs.put_scene_state(project_id, run_id, job_id, scene_docs)
             except Exception:  # noqa: BLE001 - S0: the snapshots never fail the direction
                 logger.warning(f"[RC3-DIRECTION] scene state snapshots not stored for {job_id}", exc_info=True)
+        if settings.rc4_fact_gate_enabled:
+            # Slice 3: the Direction as written, checked against the approved facts before anyone approves it. A
+            # contradiction it wrote, or a camera side it needs and nobody chose, joins checkErrors (``FACT:…``); a
+            # fact missing at Step 3 is a task there. The approval runs the check again, fresh.
+            check_errors = await direction_fact_check(runs, project_id, run_id, job_id, check_errors, update_direction)
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
         return {
             "job_id": job_id,

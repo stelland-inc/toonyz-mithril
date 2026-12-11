@@ -167,8 +167,9 @@ def test_the_editor_reads_the_newest_direction_by_its_update_time(monkeypatch):
     monkeypatch.setattr(service, "staging_lists", lambda doc, places: seen.append((doc["id"], places)) or
                         {"zones": [{"zoneId": "z"}], "doors": []})
     out = api.get("/pack-staging", room_key=key, run_id="run1").json()
-    assert seen == [("new", ["BG:L_ROOM"])] and out == {"direction": True, "places": ["BG:L_ROOM"],
-                                                       "zones": [{"zoneId": "z"}], "doors": []}
+    assert seen == [("new", ["BG:L_ROOM"])] and out == {"direction": True, "directionSource": "newest",
+                                                       "places": ["BG:L_ROOM"], "zones": [{"zoneId": "z"}],
+                                                       "doors": []}
 
 
 def test_linked_entries_are_each_checked_and_named_in_the_decision(monkeypatch):

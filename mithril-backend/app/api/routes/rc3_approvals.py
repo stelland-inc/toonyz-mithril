@@ -80,7 +80,7 @@ def _json(approval: dict[str, Any]) -> dict[str, Any]:
 def _refused(refused: ApprovalRefusedError) -> HTTPException:
     if refused.code == "not_found":
         code = status.HTTP_404_NOT_FOUND
-    elif refused.code == rc3_workflow.SHEETS_UNREADABLE:
+    elif refused.code in (rc3_workflow.SHEETS_UNREADABLE, rc3_workflow.FACTS_UNREADABLE):
         # S3-007 R-M1: the sheets could not be read; nothing was approved, and trying again may succeed.
         code = status.HTTP_503_SERVICE_UNAVAILABLE
     else:
@@ -148,6 +148,26 @@ async def _changed_sheets_for_approval(
         return None
 
 
+async def _fact_check_for_approval(service: Any, project_id: str, run_id: str,
+                                   direction: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Slice 3: the Direction checked against the approved facts now (``rc4_fact_gate.direction_facts``), or None with
+    ``rc4_fact_gate_enabled`` off (the approval is then exactly as before). A gone Direction is left to the approval."""
+    from app.config import get_settings
+
+    if direction is None or not get_settings().rc4_fact_gate_enabled:
+        return None
+    from app.services import rc4_fact_gate as fact_gate
+
+    try:
+        built, refused = await fact_gate.package(service, project_id, run_id)
+        rooms = await fact_gate.approved_places(project_id)
+        return fact_gate.direction_facts(direction, built=built, refused=refused, rooms=rooms,
+                                         keyframe_fixes=get_settings().rc3_keyframe_fixes_enabled)
+    except Exception:  # noqa: BLE001 - fail closed: the approval refuses an unchecked Direction
+        logger.warning(f"[RC3-APPROVAL] the fact check of a direction in project {project_id} failed", exc_info=True)
+        return {"failed": True}
+
+
 @router.post("/direction")
 async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: AuthenticatedUser) -> dict:
     """Approve a direction."""
@@ -164,13 +184,14 @@ async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: Auth
         logger.warning(f"[RC3-APPROVAL] direction {request.direction_id} could not be read", exc_info=True)
         raise _refused(rc3_workflow.sheets_unreadable_refusal()) from error
     changed = await _changed_sheets_for_approval(service, request.project_id, current)
+    fact_check = await _fact_check_for_approval(service, request.project_id, request.run_id, current)
     try:
         approval = await service.write_approval(
             service.direction_ref(request.project_id, request.run_id, request.direction_id),
             lambda doc: rc3_workflow.approve_direction(
                 doc, request.direction_digest, approver, strict=True,
                 script_current=rc3_script.direction_is_current(run, doc), reason=request.reason,
-                changed_sheets=changed or [], sheets_unreadable=changed is None,
+                changed_sheets=changed or [], sheets_unreadable=changed is None, fact_check=fact_check,
             ),
         )
     except ApprovalRefusedError as refused:

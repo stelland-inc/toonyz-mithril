@@ -284,7 +284,8 @@ def partner_words(depth: Any, through: Any = False) -> str:
 
 def facts_for_shot(direction_doc: dict[str, Any] | None, shot_id: str, first_frame: bool = True,
                    shot_facts: bool = False, partners: bool = False, consistency: bool = False,
-                   performance: bool = False, face_hidden: set[str] | None = None) -> dict[str, Any] | None:
+                   performance: bool = False, face_hidden: set[str] | None = None,
+                   viewpoint: bool = False) -> dict[str, Any] | None:
     """What the keyframe and the clip carry for ``shot_id``, from its stamped graph's v2 reader ``handoff_facts``
     (``rc3_state_v2.handoff_facts_v2``), or None: no current graph holds the shot, or its graph is unstamped (v1: no
     door positions, no room geometry). With the v2 readers not registered it fails closed (``StampedGraphError``), as
@@ -300,7 +301,8 @@ def facts_for_shot(direction_doc: dict[str, Any] | None, shot_id: str, first_fra
                   **({"shot_facts": True} if shot_facts else {}), **({"partners": True} if partners else {}),
                   **({"consistency": True} if consistency else {}),
                   **({"performance": True} if consistency and performance else {}),
-                  **({"face_hidden": set(face_hidden)} if consistency and performance and face_hidden else {}))
+                  **({"face_hidden": set(face_hidden)} if consistency and performance and face_hidden else {}),
+                  **({"viewpoint": True} if viewpoint else {}))
 
 
 def shot_facts(direction_doc: dict[str, Any] | None, shot_ids: list[Any], keyframe_fixes: bool = True,

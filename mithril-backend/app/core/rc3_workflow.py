@@ -113,10 +113,12 @@ class ApprovalRefusedError(Exception):
     """Why an approval was refused: ``code``, a message, and the check errors in the way. ``sheets`` (S3-007 R-M1):
     the asset ids of the sheets that changed, for a ``sheets_changed`` refusal only."""
 
-    def __init__(self, code: str, message: str, errors: list[str] | None = None, sheets: list[str] | None = None):
+    def __init__(self, code: str, message: str, errors: list[str] | None = None, sheets: list[str] | None = None,
+                 facts: list[dict[str, Any]] | None = None):
         self.code = code
         self.errors = list(errors or [])
         self.sheets = list(sheets or [])
+        self.facts = list(facts or [])  # Slice 3: the blocking fact findings, for a ``direction_contradicts_facts``
         super().__init__(message)
 
     def detail(self) -> dict[str, Any]:
@@ -124,6 +126,8 @@ class ApprovalRefusedError(Exception):
                   "repairs": {e: list(repairs_for(e)) for e in self.errors}}
         if self.sheets:
             detail["sheets"] = self.sheets
+        if self.facts:
+            detail["facts"] = self.facts
         return detail
 
 
@@ -177,6 +181,9 @@ def is_v4(doc: dict[str, Any] | None) -> bool:
 SHEETS_UNREADABLE = "sheets_unreadable"
 
 
+FACTS_UNREADABLE = "facts_unreadable"  # Slice 3: the Direction's fact check could not run (the route answers 503)
+
+
 def sheets_unreadable_refusal() -> ApprovalRefusedError:
     """S3-007 R-M1: the refusal when a direction's sheets could not be read (the route answers it with 503)."""
     return ApprovalRefusedError(
@@ -186,7 +193,8 @@ def sheets_unreadable_refusal() -> ApprovalRefusedError:
 
 def approve_direction(doc: dict[str, Any], digest: str, approver: dict[str, Any], *,
                       strict: bool, script_current: bool, reason: str | None = None,
-                      changed_sheets: list[str] | None = None, sheets_unreadable: bool = False) -> dict[str, Any]:
+                      changed_sheets: list[str] | None = None, sheets_unreadable: bool = False,
+                      fact_check: dict[str, Any] | None = None) -> dict[str, Any]:
     """The ``approval`` the server writes on a direction, or ``ApprovalRefusedError``. A v4 direction is always approved
     strictly, whatever the workflow-contract setting is now (RC4 SA-P4 P4-D-2, owner decision K-7).
 
@@ -210,7 +218,31 @@ def approve_direction(doc: dict[str, Any], digest: str, approver: dict[str, Any]
             sheets=list(changed_sheets),
         )
     errors = list(doc.get("checkErrors") or []) if strict else []
-    return _record("directionDigest", digest, approver, errors, _override(errors, reason) if strict else None)
+    if fact_check is not None:
+        # Slice 3 (``rc4_fact_gate_enabled``): the check made just now, never the stored one, decides. A contradiction
+        # of an approved fact, or a camera side the shot needs and nobody chose, refuses the approval; no override
+        # reason lifts it (the Direction is corrected, or made again with the facts). A check that could not run, or
+        # one made for another version of the Direction, refuses too (fail closed).
+        from app.core import rc4_direction_facts as dfacts
+
+        if fact_check.get("failed"):
+            raise ApprovalRefusedError(FACTS_UNREADABLE, "The Direction could not be checked against the approved "
+                                       "facts, so it was not approved. Try again.")
+        if fact_check.get("directionDigest") != doc.get("directionDigest"):
+            raise ApprovalRefusedError("direction_changed", "The direction changed while it was being checked")
+        blocking = list(fact_check.get("blocking") or [])
+        if blocking:
+            raise ApprovalRefusedError(
+                dfacts.REFUSED, f"{len(blocking)} shot(s) of the Direction contradict approved facts or need a camera "
+                "side; correct them first", dfacts.codes(fact_check), facts=blocking)
+        errors = [e for e in errors if not str(e).startswith("FACT:")]
+    record = _record("directionDigest", digest, approver, errors, _override(errors, reason) if strict else None)
+    from app.core import rc4_fact_gate as gate
+
+    viewpoints = gate.viewpoints_digest(doc)
+    if viewpoints is not None:
+        record["viewpointsDigest"] = viewpoints  # Slice 3: the camera sides the owner declared are approved with it
+    return record
 
 
 def approval_is_clean(doc: dict[str, Any]) -> bool:

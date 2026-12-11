@@ -807,7 +807,9 @@ async def test_the_storyboard_job_stops_before_05_with_its_tasks(monkeypatch, re
     assert result["status"] == "completed" and result["storyboard_status"] == "review"
     assert state.sent == []  # 05 was never called
     doc = _final(state)
-    assert doc["status"] == "review" and doc["checkErrors"] == [g.PLACE_NOT_APPROVED]
+    # Slice 3: S03_SH07 frames Jun in the hallway while Mina stands inside, with nobody in the foreground, so its camera
+    # side is a Step 4 decision nobody made (FACT_VIEWPOINT_MISSING), held with the hallway shots.
+    assert doc["status"] == "review" and doc["checkErrors"] == [g.PLACE_NOT_APPROVED, g.VIEWPOINT_MISSING]
     assert set(doc["factGate"]["held"]) == HALLWAY_SHOWN
 
 

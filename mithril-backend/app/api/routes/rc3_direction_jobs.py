@@ -11,9 +11,15 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
+from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import SeriesCheckedRoute, require_project_access, require_series_of_project_access
+from app.api.rc3_access import (
+    SeriesCheckedRoute,
+    require_project_access,
+    require_project_decider,
+    require_series_of_project_access,
+)
 from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
 from app.core import (
@@ -323,6 +329,36 @@ def _r0_edit_records(doc: dict, stale: dict | None, new_direction: dict, script:
     return out
 
 
+async def _edit_fact_check(service: Any, request: Any, run: dict, doc: dict, new_direction: dict) -> HTTPException | None:
+    """Slice 3: the refusal for an edit that adds a blocking fact finding (``rc4_direction_facts.added``), or None. The
+    Direction before and after the edit are checked against the same approved facts; a check that cannot run refuses
+    the edit (fail closed)."""
+    from app.core import rc4_direction_facts as dfacts
+    from app.services import rc4_fact_gate as fact_gate
+
+    keyframe_fixes = get_settings().rc3_keyframe_fixes_enabled
+    try:
+        built, refused = await fact_gate.package(service, request.project_id, request.run_id)
+        rooms = await fact_gate.approved_places(request.project_id)
+        before = fact_gate.direction_facts(doc, built=built, refused=refused, rooms=rooms, keyframe_fixes=keyframe_fixes)
+        after_doc = {**doc, "direction": new_direction, "directionDigest": rc3_direction.direction_digest(new_direction)}
+        after = fact_gate.direction_facts(after_doc, built=built, refused=refused, rooms=rooms,
+                                          keyframe_fixes=keyframe_fixes)
+    except Exception:  # noqa: BLE001 - fail closed
+        logger.warning(f"[RC3-DIRECTION-API] the fact check of an edit of {request.direction_id} failed", exc_info=True)
+        after = {"failed": True}
+    if after.get("failed"):
+        return HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail={
+            "code": "facts_unreadable", "message": "The edit could not be checked against the approved facts; nothing "
+            "was changed. Try again.", "errors": []})
+    new = dfacts.added(before, after)
+    if not new:
+        return None
+    codes = list(dict.fromkeys(f"FACT:{b['code']}:{b['shotId']}" for b in new))
+    return HTTPException(status_code=422, detail={
+        "code": dfacts.REFUSED, "message": "The edit contradicts approved facts", "errors": codes, "facts": new})
+
+
 @router.post("/edit", response_model=Rc3DirectionEditResponse)
 async def edit_rc3_direction(
     request: Rc3DirectionEditRequest,
@@ -407,6 +443,12 @@ async def edit_rc3_direction(
     if added:
         raise _edit_error("check_failed", "The edit adds check errors", added)
     remaining = list(errors)
+    if get_settings().rc4_fact_gate_enabled:
+        # Slice 3: an edit may not write a contradiction of an approved fact (or a first frame one moment too late); one
+        # that corrects them is the way to clear them. Only what the edit adds is refused, as for the checks above.
+        new_facts = await _edit_fact_check(service, request, run, doc, new_direction)
+        if new_facts is not None:
+            raise new_facts
 
     # #1027 S3: the shots whose beat note this action clears. Reset-all clears every shot's.
     if request.reset == "all":
@@ -445,6 +487,66 @@ async def edit_rc3_direction(
         f"{appended} record(s)"
     )
     return Rc3DirectionEditResponse(direction_digest=new_digest, edits_appended=appended)
+
+
+class Rc3ViewpointRequest(BaseModel):
+    """Slice 3: where the camera stands in one shot, the owner's Step 4 decision. ``stand``: a zone ID of the shot's
+    staged scene, or the entity ID of a person present at its start (the camera takes their place); None clears it."""
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    base_digest: str
+    shot_id: str = Field(min_length=1, max_length=128)
+    stand: str | None = Field(default=None, max_length=128)
+
+
+@router.post("/viewpoint")
+async def set_rc3_viewpoint(request: Rc3ViewpointRequest, user: AuthenticatedUser) -> dict:
+    """Slice 3 (S03_SH07): the owner states where the camera stands in a shot whose camera side nobody decided
+    (``FACT_VIEWPOINT_MISSING``). Kept on the Direction as ``viewpoints[shot] = {stand, by, at}``; the camera hand-off,
+    the solver, FRAMING and the clip read it. It is part of what the owner approves (``approval.viewpointsDigest``), so
+    the Direction needs approving again after a change. Only with ``rc4_fact_gate_enabled``; a stand naming no zone or
+    present person is refused (nothing is guessed). No model call, no cost."""
+    if not get_settings().rc4_fact_gate_enabled:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail={"code": "not_found", "message": "Viewpoints are not enabled here", "errors": []})
+    await require_project_decider(request.project_id, user)
+    from app.core import rc3_handoff_carry
+    from app.core import rc4_direction_facts as dfacts
+    from app.core import rc4_fact_gate as gate
+
+    service = get_rc3_run_service()
+    args = (request.project_id, request.run_id, request.direction_id)
+    doc = await service.get_direction(*args)
+    if doc is None:
+        raise _edit_error("direction_not_found", f"RC3 direction {request.direction_id} not found")
+    if doc.get("directionDigest") != request.base_digest:
+        raise _edit_error("direction_changed", "The direction changed since it was loaded")
+    if not any(s.get("shot_id") == request.shot_id for s in (doc.get("direction") or {}).get("shots") or []
+               if isinstance(s, dict)):
+        raise _edit_error("shot_not_found", f"Shot {request.shot_id} is not in this direction")
+    viewpoints = {k: v for k, v in (doc.get("viewpoints") or {}).items() if isinstance(v, dict)}
+    if request.stand:
+        viewpoints[request.shot_id] = {"stand": request.stand, "by": user.uid, "at": datetime.now(UTC).isoformat()}
+    else:
+        viewpoints.pop(request.shot_id, None)
+    candidate, _stale = dfacts.checkable({**doc, "viewpoints": viewpoints})
+    try:
+        facts = rc3_handoff_carry.facts_for_shot(candidate, request.shot_id, viewpoint=True)
+    except Exception:  # noqa: BLE001 - an unreadable scene: nothing to place the camera in
+        logger.warning(f"[RC3-DIRECTION-API] viewpoint of {request.shot_id}: the staged scene is unreadable",
+                       exc_info=True)
+        facts = None
+    if not facts or "viewpoint" not in facts:
+        raise _edit_error("no_staged_scene", f"{request.shot_id} has no staged scene to place the camera in")
+    if facts["viewpoint"].get("unknown"):
+        raise _edit_error("viewpoint_unknown", f"'{request.stand}' is no zone of {request.shot_id}'s scene and no "
+                          "person present at its start")
+    await service.update_direction(*args, {"viewpoints": viewpoints})
+    logger.info(f"[RC3-DIRECTION-API] viewpoint of {request.shot_id} in {request.direction_id} set by {user.uid}")
+    return {"viewpoints": viewpoints, "viewpointsDigest": gate.viewpoints_digest({"viewpoints": viewpoints}),
+            "viewpoint": facts["viewpoint"], "camera": facts.get("camera")}
 
 
 @router.get("/{job_id}/status", response_model=Rc3DirectionJobStatusResponse)

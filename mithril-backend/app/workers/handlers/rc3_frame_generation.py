@@ -784,7 +784,7 @@ async def process_rc3_frame(job_id: str) -> dict:
         framing = rc3_shot_spec.framing_line(
             shot_spec, named=settings.rc3_room_rules_enabled,
             # CD-105 F-4a: which side of the door the camera stands on, when the foreground says.
-            **({"camera": carry["camera"]["line"]} if carry and carry["camera"] else {}),
+            **({"camera": carry["camera"]["line"]} if carry and carry["camera"] and carry["camera"].get("line") else {}),
             # CD-109 D: a split shot with nobody in the foreground: the camera beside the door, along the threshold.
             **({"camera": threshold["line"]} if threshold and not (carry and carry["camera"]) else {}),
             # CD-106 F-4b: a close-up's partner at the frame edge.
