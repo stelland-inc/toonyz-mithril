@@ -29,6 +29,8 @@ from app.core import (
     rc3_step45_consistency,
     rc3_step5_request_fixes,
     rc3_storyboard,
+    rc4_fact_gate,
+    rc3_world_model,
 )
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3FrameJobSubmitRequest
@@ -38,6 +40,7 @@ from app.prompts import rc3_step3_planning as planning_prompts
 from app.prompts.rc3_templates import storyboard_template
 from app.providers.llm import get_llm_provider
 from app.services import rc3_places as rc3_places_service
+from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services import rc4_render_pins
 from app.services.firestore import get_job_queue_service, get_rc3_run_service, live_asset_sources
 from app.workers.handlers.rc3_calls import (
@@ -166,10 +169,12 @@ async def queue_storyboard_frames(
         # Batch 3: only each scene's first shot now; every later shot is drawn after the one
         # before it (the frame handler chains them) so it can see that shot's frame.
         direction_doc = await runs.get_direction(project_id, run_id, direction_id) or {}
+        shot_ids = [f["shot_id"] for f in storyboard["frames"]]
         starts = set(
-            rc3_storyboard.scene_starts(
-                direction_doc.get("direction"), [f["shot_id"] for f in storyboard["frames"]]
-            )
+            # World model: a scene that goes on in the same place waits for the last frame of the scene before.
+            rc3_world_model.chain_starts(direction_doc.get("direction"), shot_ids)
+            if settings.rc3_world_model_enabled
+            else rc3_storyboard.scene_starts(direction_doc.get("direction"), shot_ids)
         )
     for order, frame in enumerate(storyboard["frames"]):
         shot_id = frame["shot_id"]
@@ -363,6 +368,38 @@ async def process_rc3_storyboard(job_id: str) -> dict:
         if fixes is not None and facts:
             # S2-A fix pass M-4: the facts' blocked_by and the block's wording, said in the template
             template = facts_prompts.door_block(template)
+        # Fact authority, Slice 1 (rc4_fact_gate_enabled): each shot's places, people and objects against the owner's
+        # approvals, and Direction's words against them, before 05 is paid for. A hold stops the job here as CD-109's
+        # errors do: the storyboard is left in review with ``factGate`` (its tasks, by the step that owns each fact) and
+        # no 05 call. Off: nothing is read or written.
+        fact_gate_package: tuple[Any, Any] | None = None
+        fact_gate_sources: dict[str, Any] | None = None
+        fact_gate_rooms: dict[str, dict[str, Any]] = {}
+        if settings.rc4_fact_gate_enabled:
+            fact_gate_package = await rc4_fact_gate_service.package(runs, project_id, run_id)
+            fact_gate_sources = await live_asset_sources(runs, project_id, direction_doc)
+            fact_gate_rooms = await rc4_fact_gate_service.approved_places(project_id)  # Slice 2: Step 3 places
+            fact_gate = rc4_fact_gate_service.storyboard_shots(
+                direction_doc, built=fact_gate_package[0], refused=fact_gate_package[1], sources=fact_gate_sources,
+                frames=None, keyframe_fixes=settings.rc3_keyframe_fixes_enabled, rooms=fact_gate_rooms,
+                aspect_ratio=(storyboard_doc.get("imageSettings") or {}).get("aspectRatio") or rc3_storyboard.DEFAULT_ASPECT)
+            if fact_gate["status"] == rc4_fact_gate.HELD:
+                await update_storyboard({
+                    "status": "review",
+                    "issues": [],
+                    "checkErrors": rc4_fact_gate.error_codes(fact_gate),
+                    "factGate": fact_gate,
+                })
+                await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
+                return {
+                    "job_id": job_id,
+                    "status": "completed",
+                    "storyboard_status": "review",
+                    "check_errors": rc4_fact_gate.error_codes(fact_gate),
+                    "frames_queued": [],
+                    "frames_carried": [],
+                    "frames_not_queued": [],
+                }
         try:
             reply = await call_stage(
                 recorder,
@@ -420,6 +457,17 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                 gate_before, gate_after,
                 rc3_step45_consistency.unchecked(direction_doc, gate_facts, gate_skipped, storyboard,
                                                  camera_unchecked))
+        # Fact authority, Slice 1: 05's own words against the approved facts (an outfit or a door 05 changed), and the
+        # versions each shot was written from, for the keyframe's stale check; a hold joins checkErrors.
+        fact_gate_after: dict[str, Any] | None = None
+        if fact_gate_package is not None:
+            fact_gate_after = rc4_fact_gate_service.storyboard_shots(
+                direction_doc, built=fact_gate_package[0], refused=fact_gate_package[1], sources=fact_gate_sources,
+                frames=list(storyboard.get("frames") or []), keyframe_fixes=settings.rc3_keyframe_fixes_enabled,
+                rooms=fact_gate_rooms,
+                aspect_ratio=(storyboard_doc.get("imageSettings") or {}).get("aspectRatio") or rc3_storyboard.DEFAULT_ASPECT)
+            check_errors = [*check_errors, *(c for c in rc4_fact_gate.error_codes(fact_gate_after)
+                                             if c not in check_errors)]
         await update_storyboard(
             {
                 "status": reply["status"],
@@ -435,6 +483,7 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                     else {}
                 ),
                 **({"consistency": consistency} if consistency is not None else {}),
+                **({"factGate": fact_gate_after} if fact_gate_after is not None else {}),
             }
         )
 

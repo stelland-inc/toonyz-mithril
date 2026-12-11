@@ -187,6 +187,36 @@ SWITCHES: tuple[S, ...] = (
       # request record digests.
       interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc4_rc3_reference_roles_enabled",
                  "rc4_request_record_enabled")),
+    # Fact authority, Slice 1 (2026-12-10): off leaves every request and stored write byte-identical
+    # (tests/test_rc4_fact_gate_off_baseline.py); on, tests/test_rc4_fact_gate.py. It removes requests (a held shot is
+    # not drawn, a held storyboard makes no 05 call) and adds none.
+    S("rc4_fact_gate_enabled", "C",
+      "Fact authority: a shot whose visible places, people or objects are not approved by the owner, whose Direction/05 "
+      "words contradict them, or whose pictures to send are not approved, is held before any paid call (keyframe, "
+      "05, the 06 plan and each clip), with tasks per step",
+      needs=("rc3_scene_graph_enabled",),
+      # A held shot sends none of the keyframe, plan (06) or clip requests these switches change.
+      interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
+                 "rc4_rc3_reference_roles_enabled", "rc4_request_record_enabled",
+                 "rc4_video_request_keyframes_enabled")),
+    # World model prototype (2026-12-10, SC002-SC003 first): off, nothing is read and every request is byte-identical
+    # (tests/test_rc3_world_model.py, the CD-105/106/109 and S2-A off baselines); on, a place with no approved record
+    # draws as before.
+    S("rc3_world_model_enabled", "C",
+      "World model: a place's approved rc4.world.v1 record (rooms, doors, furniture, the cast's heights in metres, the "
+      "approved pictures with their camera) plans each keyframe: the camera solved from staging, WORLD and SCALE in "
+      "place of SET, the room picture only for a camera looking its way (else crops of what is in view), the previous "
+      "frame labelled when the view changes, soft layout and size questions, and a scene going on in the same place "
+      "chained after the scene before",
+      needs=("rc3_scene_graph_enabled",),
+      # It replaces the SET forms of the place sets, room rules, CD-109 and C-05, adds references the roles legend and
+      # the request record describe, adds questions to the keyframe check, and changes the sequential chain.
+      interacts=("rc3_place_sets_enabled", "rc3_room_rules_enabled", "rc3_step45_consistency_enabled",
+                 "rc4_approved_room_text_enabled", "rc3_sequential_keyframes_enabled",
+                 "rc4_rc3_reference_roles_enabled", "rc4_request_record_enabled", "rc3_visual_qa_enabled")),
+    S("rc3_world_guide_enabled", "C",
+      "World model: a flat layout guide image rendered from the record for the shot's camera (MS and wider)",
+      needs=("rc3_world_model_enabled",)),
     # Stream F1, adaptation fidelity: stored source-check data only, no provider request.
     S("rc4_adaptation_rules_enabled", "F1", "F1-02: deterministic adaptation findings in sourceChecks",
       needs=("rc3_source_checks_enabled",)),
@@ -301,6 +331,9 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc3_voiceover_enabled",
     "rc3_world_checks_enabled",
     "rc3_world_state_enabled",
+    # The world model: the episode has no approved world record, so every draw is the switched-off one (fail-open).
+    "rc3_world_guide_enabled",
+    "rc3_world_model_enabled",
     "rc3_zone_views_enabled",
     "rc4_adaptation_rules_enabled",
     # C-05: reached by every keyframe draw and clip submit, but its seam asks K-4b only for an opted-in project and K-4b

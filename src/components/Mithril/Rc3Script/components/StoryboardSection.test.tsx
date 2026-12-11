@@ -388,6 +388,22 @@ describe('StoryboardSection', () => {
     expect(screen.queryByTestId('frame-scene-text-SH2')).toBeNull();
   });
 
+  it('a keyframe held by the fact check says so in plain words and lists what it waits for (review M6)', () => {
+    const factGate = { status: 'hold', tasks: [{ step: 'step3', code: 'FACT_VIEW_MISSING', level: 'hold', subject: 'room_hall',
+      name: 'the corridor', message: 'SH2 sees room_hall from about (1.0, 2.0) m', shots: ['SH2'] }] };
+    show([storyboard()], [frame('SH1', 0), frame('SH2', 1, { status: 'failed', imageKey: null, imageUrl: null,
+      error: 'FACT_GATE_HOLD: FACT_VIEW_MISSING. Step 3: SH2 sees room_hall', factGate } as never)]);
+    renderSection();
+    const card = screen.getByTestId('frame-SH2');
+    expect(card.textContent).toContain(t('rc3_fact_frame_held'));
+    expect(card.textContent).toContain(t('rc3_fact_view_missing'));
+    expect(card.textContent).toContain('the corridor');
+    const surface = Array.from(card.querySelectorAll('*')).filter((n) => !n.closest('details')).map((n) => n.childNodes)
+      .flatMap((nodes) => Array.from(nodes)).filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ');
+    expect(surface).not.toContain('FACT_');
+    expect(surface).not.toContain('room_hall');
+  });
+
   it('renders each shot with image, beat text, start state, instruction, sheets and missing sheets', () => {
     show([storyboard()], [frame('SH1', 0, { missing: ['P7', 'L9'] }), frame('SH2', 1, { status: 'failed', imageKey: null, imageUrl: null, error: 'IMAGE FAILED' })]);
     renderSection();

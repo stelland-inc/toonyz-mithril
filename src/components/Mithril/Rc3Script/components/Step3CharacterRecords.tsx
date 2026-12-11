@@ -23,6 +23,9 @@ import {
   typedText,
   GENDER_CHOICES,
   GENDER_FIELD,
+  HEIGHT_FIELD,
+  heightLooksLikeMetres,
+  heightText,
   LOOK_LISTS,
   type FactRow,
   type LookList,
@@ -64,6 +67,7 @@ export const FIELD_KEYS: Record<FactRow['field'], TranslationKey> = {
   marks: 'rc3_s3rec_field_marks',
   accessories: 'rc3_s3rec_field_accessories',
   gender: 'rc3_s3rec_field_gender',
+  height: 'rc3_s3rec_field_height',
 };
 
 /** C4: a gender choice in the page's words, by its English word (the stored text's). */
@@ -226,6 +230,72 @@ function GenderEditor({
   );
 }
 
+/** W6: a height in centimetres, saved as "<n> cm" in every language (the only form the server keeps). */
+function HeightEditor({
+  label,
+  initial,
+  needsReason,
+  disabled,
+  onSave,
+  onCancel,
+}: {
+  label: string;
+  initial: Step3Text | null;
+  needsReason: boolean;
+  disabled: boolean;
+  onSave: (text: Step3Text, reason: string) => void;
+  onCancel: () => void;
+}) {
+  const { t } = useLanguage();
+  const [value, setValue] = useState((initial?.en ?? '').replace(/ cm$/, ''));
+  const [reason, setReason] = useState('');
+  const text = heightText(value);
+  const ready = text !== null && (!needsReason || reason.trim().length > 0);
+  return (
+    <form
+      className="mt-2 flex flex-wrap items-end gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (ready && text) onSave(text, reason);
+      }}
+      data-testid="height-editor"
+    >
+      <label className="flex min-w-[8rem] flex-col gap-1 text-xs text-ink-muted">
+        {interpolate(t('rc3_s3rec_height_label'), { field: label })}
+        <input
+          inputMode="decimal"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          className="h-9 w-28 rounded-xl border border-line-strong bg-canvas/60 px-3 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/60"
+          data-testid="height-input"
+        />
+        {heightLooksLikeMetres(value) && (
+          <span className="text-status-failed" role="alert" data-testid="height-metres">
+            {t('rc3_s3rec_height_metres')}
+          </span>
+        )}
+      </label>
+      {needsReason && (
+        <label className="flex min-w-[12rem] flex-1 flex-col gap-1 text-xs text-ink-muted">
+          {t('rc3_s3rec_reason_label')}
+          <input
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            className="h-9 rounded-xl border border-line-strong bg-canvas/60 px-3 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/60"
+          />
+        </label>
+      )}
+      <Button size="sm" type="submit" disabled={disabled || !ready} data-testid="height-save">
+        {t('rc3_s3rec_save')}
+      </Button>
+      <Button size="sm" type="button" variant="ghost" onClick={onCancel}>
+        {t('rc3_s3rec_cancel')}
+      </Button>
+      <p className="w-full text-xs text-ink-muted">{t('rc3_s3rec_height_hint')}</p>
+    </form>
+  );
+}
+
 function FactRowView({
   row,
   changeable,
@@ -322,7 +392,26 @@ function FactRowView({
           }}
         />
       )}
-      {open && row.field !== GENDER_FIELD && (
+      {open && row.field === HEIGHT_FIELD && (
+        <HeightEditor
+          label={label}
+          initial={open.mode === 'edit' || open.mode === 'change' ? row.value : null}
+          needsReason={open.mode === 'differ'}
+          disabled={disabled}
+          onCancel={() => setEditing(null)}
+          onSave={(text, reason) => {
+            const op =
+              open.mode === 'edit'
+                ? rowOps.edit(row, text)
+                : open.mode === 'differ'
+                  ? rowOps.differ(row, text, reason.trim())
+                  : rowOps.decide(row, text);
+            setEditing(null);
+            onOps([op]);
+          }}
+        />
+      )}
+      {open && row.field !== GENDER_FIELD && row.field !== HEIGHT_FIELD && (
         <RowEditor
           label={label}
           initial={open.mode === 'edit' || open.mode === 'change' ? shown : ''}
