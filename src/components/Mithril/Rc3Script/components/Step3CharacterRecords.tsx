@@ -37,7 +37,7 @@ import {
 import type { Step3Op, Step3PageRecord, Step3Text } from '../utils/step3RecordsApi';
 import { carriesSomething } from '../utils/step3Carried';
 import { Step3Questions } from './Step3Questions';
-import { pinStatus } from '@/lib/rc4/picturePins';
+import { cropStatus, pinStatus, type CropKind, type CropStatus } from '@/lib/rc4/picturePins';
 import { pinTarget, type UsePicturePins } from '../hooks/usePicturePins';
 
 /**
@@ -504,6 +504,107 @@ const PIN_FAILURES: Record<string, TranslationKey> = {
   record_changed: 'rc3_s3pin_failed_changed',
 };
 
+const CROP_LINES: Record<CropStatus, TranslationKey> = {
+  none: 'rc3_s3crops_none',
+  waiting: 'rc3_s3crops_waiting',
+  approved: 'rc3_s3crops_approved',
+  approvedNewCut: 'rc3_s3crops_new_cut',
+  rejected: 'rc3_s3crops_rejected',
+};
+
+const CROP_KIND_LABELS: Record<CropKind, TranslationKey> = {
+  face: 'rc3_s3crops_face',
+  body: 'rc3_s3crops_body',
+  torso: 'rc3_s3crops_torso',
+};
+
+const CROP_FAILURES: Record<string, TranslationKey> = {
+  crop_failed: 'rc3_s3crops_failed_cut',
+  crops_changed: 'rc3_s3crops_failed_changed',
+  crops_unreadable: 'rc3_s3crops_failed_changed',
+  sheet_changed: 'rc3_s3pin_failed_changed',
+  cut_changed: 'rc3_s3crops_failed_changed',
+  no_pin: 'rc3_s3crops_failed_changed',
+};
+
+/**
+ * CC-2: the crops of a pinned picture, shown only while the pin is current (`pinned`). Drawing uses only the crops the
+ * owner approves here; it never cuts crops itself, and a person without approved crops holds the shot.
+ */
+function PinCropsLine({
+  pins,
+  record,
+  stateKey,
+  pinnedImage,
+  disabled,
+}: {
+  pins: UsePicturePins;
+  record: Step3PageRecord;
+  stateKey: string;
+  pinnedImage: string;
+  disabled: boolean;
+}) {
+  const { t } = useLanguage();
+  const pin = pins.pins.find((p) => p.recordKey === record.recordKey && p.stateKey === stateKey);
+  const status = cropStatus(pin);
+  const cut = pin?.crops?.cut ?? null;
+  const shown = status === 'approved' || status === 'rejected' ? pin?.crops?.decision?.refs ?? {} : cut?.refs ?? {};
+  const busy = pins.busy !== null;
+  return (
+    <div className="space-y-1" data-testid="step3-pin-crops" data-crops={status}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          {(['face', 'body', 'torso'] as CropKind[]).map((kind) =>
+            shown[kind] ? (
+              // eslint-disable-next-line @next/next/no-img-element -- a small preview of the exact crop to be approved
+              <img
+                key={kind}
+                src={shown[kind]}
+                alt={t(CROP_KIND_LABELS[kind])}
+                title={t(CROP_KIND_LABELS[kind])}
+                className="size-10 rounded-md border border-line object-contain"
+              />
+            ) : null
+          )}
+          <p className={cn('text-xs', status === 'approved' || status === 'approvedNewCut' ? 'text-ink-muted' : 'text-status-draft')}>
+            {t(CROP_LINES[status])}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-1">
+          {(status === 'waiting' || status === 'approvedNewCut') && cut && (
+            <>
+              <Button
+                size="sm"
+                variant="default"
+                disabled={disabled || busy}
+                onClick={() => void pins.decideCrops(record.recordKey, stateKey, cut.cutId, 'approved')}
+              >
+                {t('rc3_s3crops_approve')}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={disabled || busy}
+                onClick={() => void pins.decideCrops(record.recordKey, stateKey, cut.cutId, 'rejected')}
+              >
+                {t('rc3_s3crops_reject')}
+              </Button>
+            </>
+          )}
+          <Button
+            size="sm"
+            variant={status === 'none' ? 'default' : 'outline'}
+            disabled={disabled || busy}
+            onClick={() => void pins.cutCrops(record.recordKey, stateKey, pinnedImage, status !== 'none')}
+          >
+            {t(status === 'none' ? 'rc3_s3crops_cut' : 'rc3_s3crops_cut_again')}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function PicturePinLine({
   pins,
   record,
@@ -558,9 +659,12 @@ function PicturePinLine({
           {t('rc3_s3pin_button')}
         </Button>
       </div>
+      {pins.cropsOn && status === 'pinned' && current && (
+        <PinCropsLine pins={pins} record={record} stateKey={stateKey} pinnedImage={current} disabled={disabled} />
+      )}
       {failed && (
         <p role="alert" className="text-xs text-status-failed">
-          {t(PIN_FAILURES[failed] ?? 'rc3_s3pin_failed')}
+          {t(PIN_FAILURES[failed] ?? CROP_FAILURES[failed] ?? 'rc3_s3pin_failed')}
         </p>
       )}
     </div>

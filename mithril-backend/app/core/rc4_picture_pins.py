@@ -138,11 +138,176 @@ def make(*, record_key: str, state_key: str, version: int, approved: dict[str, A
 
 
 def with_history(earlier: dict[str, Any] | None, pin: dict[str, Any], most: int = 20) -> dict[str, Any]:
-    """The document to store: the new pin, with the earlier pins it replaces kept (newest first, at most ``most``)."""
+    """The document to store: the new pin, with the earlier pins it replaces kept (newest first, at most ``most``).
+
+    CC-2: a pin made again for the very same picture (same address and the same bytes) keeps the crops cut from that
+    picture and the owner's decision on them; a pin of any other picture starts with none."""
     history = []
+    carried: dict[str, Any] = {}
     if isinstance(earlier, dict) and earlier.get("schema") == SCHEMA:
         history = [{k: v for k, v in earlier.items() if k != "history"}, *(earlier.get("history") or [])]
-    return {**pin, "history": history[:most]}
+        if earlier.get("imageRef") == pin.get("imageRef") and earlier.get("sha256") == pin.get("sha256"):
+            carried = {k: earlier[k] for k in (CUT, CROPS) if isinstance(earlier.get(k), dict)}
+    return {**pin, **carried, "history": history[:most]}
+
+
+# --- CC-2 (rc4_approved_crops_enabled): the approved identity crops of a pinned picture ----------------------------------
+
+CUT = "cut"  # the pin's latest crops, cut from its picture and waiting for the owner (or already decided)
+CROPS = "crops"  # the owner's decision on a cut: approved (with each crop's SHA-256) or rejected
+CROPS_SCHEMA = "rc4.pin_crops.v1"
+CROP_KINDS = ("face", "body", "torso")  # rc3_identity.KINDS
+NEEDED_KINDS = ("face", "body")  # rc3_identity.usable: a face and a body cut
+
+# Why a person's pinned picture has no crops a draw may use (``crops_refusal``), and the route's refusals.
+CROPS_NONE = "no_crops_cut"  # no crops were cut from the pinned picture, or none decided
+CROPS_WAITING = "crops_not_approved"  # crops were cut and wait for the owner
+CROPS_REJECTED = "crops_rejected"  # the owner rejected the crops of the pinned picture
+CROPS_OTHER_PICTURE = "crops_of_another_picture"  # the decided crops were cut from another picture than the pinned one
+NOT_PINNED = "not_the_pinned_picture"  # the sheet to be sent is not the pinned picture (and not an approved state sheet)
+NO_PIN = "no_pin"  # route: the state has no pin
+CUT_CHANGED = "cut_changed"  # route: the crops the owner saw are not the pin's latest cut any more
+CROPS_UNREADABLE = "crops_unreadable"  # route: a crop's file could not be read to record its bytes
+CROPS_INCOMPLETE = "crops_incomplete"  # route: the cut has no face or no body crop
+CROPS_CHANGED = "crops_changed"  # route: a crop's file is not the one cut (and shown to the owner) any more
+
+_REASONS = {
+    CROPS_NONE: "has no identity crops cut from its pinned picture",
+    CROPS_WAITING: "has identity crops waiting for the owner's approval",
+    CROPS_REJECTED: "has identity crops the owner rejected",
+    CROPS_OTHER_PICTURE: "has approved identity crops of another picture than the pinned one",
+    NOT_PINNED: "would be sent a sheet that is not its pinned picture",
+}
+
+
+def _refs(raw: Any) -> dict[str, str]:
+    return {k: v for k, v in (raw or {}).items() if k in CROP_KINDS and isinstance(v, str) and v} \
+        if isinstance(raw, dict) else {}
+
+
+def cut_of(pin: dict[str, Any] | None, doc: dict[str, Any] | None, cut_id: str, at: str) -> dict[str, Any] | None:
+    """The pin's new cut from a crop document (``rc3_identity_assets.crops_for``), or None when the document was not cut
+    from the pinned picture's bytes (its ``sheetSha256``) or has no face and body crop."""
+    if not isinstance(pin, dict) or not isinstance(doc, dict) or not isinstance(cut_id, str) or not cut_id:
+        return None
+    if doc.get("imageRef") != pin.get("imageRef") or doc.get("sheetSha256") != pin.get("sha256"):
+        return None
+    refs = _refs(doc.get("crops"))
+    if not all(refs.get(k) for k in NEEDED_KINDS):
+        return None
+    shas = doc.get("cropSha256") if isinstance(doc.get("cropSha256"), dict) else {}
+    if not all(isinstance(shas.get(k), str) and _SHA.fullmatch(shas[k]) for k in refs):
+        return None  # review L-2: the bytes of each crop as cut are part of the cut
+    return {"cutId": cut_id, "imageRef": pin["imageRef"], "sheetSha256": pin["sha256"], "refs": refs,
+            "sha256": {k: shas[k] for k in refs},
+            "boxes": doc.get("boxes") or {}, "errors": list(doc.get("errors") or []),
+            "hairColour": doc.get("hairColour"), "eyeColour": doc.get("eyeColour"), "at": at}
+
+
+def decide_crops(pin: dict[str, Any] | None, cut_id: str, decision: str, sha_by_kind: dict[str, str] | None, *,
+                 by: str, at: str, decided_in: str) -> tuple[dict[str, Any] | None, str | None]:
+    """``(the pin's crops decision, None)`` or ``(None, refusal)``. Only the pin's latest cut, cut from the pinned
+    picture, can be decided, and only as the owner saw it (``cut_id``). Approving records each crop's SHA-256
+    (``sha_by_kind``, read now): a crop file replaced later is not the approved crop."""
+    if not isinstance(pin, dict) or pin.get("schema") != SCHEMA:
+        return None, NO_PIN
+    cut = pin.get(CUT)
+    if not isinstance(cut, dict) or cut.get("cutId") != cut_id:
+        return None, CUT_CHANGED
+    if cut.get("imageRef") != pin.get("imageRef") or cut.get("sheetSha256") != pin.get("sha256"):
+        return None, CROPS_OTHER_PICTURE
+    refs = _refs(cut.get("refs"))
+    if not all(refs.get(k) for k in NEEDED_KINDS):
+        return None, CROPS_INCOMPLETE
+    out = {"schema": CROPS_SCHEMA, "status": decision, "cutId": cut_id, "imageRef": pin["imageRef"],
+           "sheetSha256": pin["sha256"], "refs": refs, "by": by, "at": at, "decidedIn": decided_in}
+    if decision == "approved":
+        shas = {k: (sha_by_kind or {}).get(k) for k in refs}
+        if not all(isinstance(v, str) and _SHA.fullmatch(v) for v in shas.values()):
+            return None, CROPS_UNREADABLE
+        if shas != (cut.get("sha256") or {}):
+            return None, CROPS_CHANGED  # review L-2: approved only as cut, never other bytes at the same address
+        out["sha256"] = shas
+    elif decision != "rejected":
+        return None, "bad_decision"
+    return out, None
+
+
+def approved_crops(pin: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The pinned picture's approved crops as a crop document ``rc3_identity.choose`` reads (``key``, ``status``,
+    ``crops``), or None: approved by the owner, cut from the pin's own picture and bytes, with a face and a body crop,
+    and the bytes of every crop recorded."""
+    crops = (pin or {}).get(CROPS) if isinstance(pin, dict) else None
+    if not isinstance(crops, dict) or crops.get("schema") != CROPS_SCHEMA or crops.get("status") != "approved":
+        return None
+    if crops.get("imageRef") != pin.get("imageRef") or crops.get("sheetSha256") != pin.get("sha256"):
+        return None
+    refs = _refs(crops.get("refs"))
+    shas = crops.get("sha256") if isinstance(crops.get("sha256"), dict) else {}
+    if not all(refs.get(k) for k in NEEDED_KINDS) or not all(
+            isinstance(shas.get(k), str) and _SHA.fullmatch(shas[k]) for k in refs):
+        return None
+    return {"key": crops.get("cutId"), "status": "approved", "crops": refs}
+
+
+def crops_refusal(pin: dict[str, Any] | None, image_ref: Any) -> str:
+    """Why ``image_ref``, a person's sheet about to be sent, has no approved crops (``approved_crops`` gave None)."""
+    if not isinstance(pin, dict) or pin.get("imageRef") != image_ref:
+        return NOT_PINNED
+    crops = pin.get(CROPS) if isinstance(pin.get(CROPS), dict) else None
+    if crops is not None and (crops.get("imageRef") != pin.get("imageRef")
+                              or crops.get("sheetSha256") != pin.get("sha256")):
+        return CROPS_OTHER_PICTURE
+    if crops is not None and crops.get("status") == "rejected":
+        cut = pin.get(CUT) if isinstance(pin.get(CUT), dict) else {}
+        # A cut made after the rejection waits for the owner; the rejected one is never sent.
+        return CROPS_WAITING if cut.get("cutId") and cut.get("cutId") != crops.get("cutId") else CROPS_REJECTED
+    if isinstance(pin.get(CUT), dict):
+        return CROPS_WAITING
+    return CROPS_NONE
+
+
+def crops_message(reason: str, asset_id: str, shot_id: str) -> str:
+    """The hold's words for the owner."""
+    what = _REASONS.get(reason, "has no approved identity crops")
+    return (f"{shot_id}: {asset_id} {what}. Cut and approve the crops of its pinned picture in Step 3 "
+            "(Characters & Places), then draw this shot.")
+
+
+def crop_shas(pins: dict[str, Any] | None) -> dict[str, tuple[str, str]]:
+    """``{crop address: (asset ID, its approved SHA-256)}`` for every approved crop of the pins (the byte check)."""
+    out: dict[str, tuple[str, str]] = {}
+    for asset_id, pin in sorted((pins or {}).items()):
+        if approved_crops(pin) is None:
+            continue
+        crops = pin[CROPS]
+        for kind, ref in _refs(crops.get("refs")).items():
+            out[ref] = (asset_id, crops["sha256"][kind])
+    return out
+
+
+def after_decision(pin: dict[str, Any], decision: dict[str, Any]) -> dict[str, Any]:
+    """The pin with the owner's decision on its latest cut. Review L-1: rejecting a newer cut while other crops are
+    approved only discards that cut; the approved crops stay the ones a draw uses."""
+    if decision.get("status") == "rejected" and approved_crops(pin) is not None \
+            and pin[CROPS].get("cutId") != decision.get("cutId"):
+        return {k: v for k, v in pin.items() if k != CUT}
+    return {**pin, CROPS: decision}
+
+
+def crops_summary(pin: dict[str, Any] | None) -> dict[str, Any] | None:
+    """What the page shows of a pin's crops: the latest cut and the owner's decision, without who or session."""
+    if not isinstance(pin, dict):
+        return None
+    cut = pin.get(CUT) if isinstance(pin.get(CUT), dict) else None
+    crops = pin.get(CROPS) if isinstance(pin.get(CROPS), dict) else None
+    if cut is None and crops is None:
+        return None
+    return {
+        "cut": ({k: cut.get(k) for k in ("cutId", "imageRef", "refs", "errors", "at")} if cut else None),
+        "decision": ({k: crops.get(k) for k in ("status", "cutId", "imageRef", "refs", "at")} if crops else None),
+        "usable": approved_crops(pin) is not None,
+    }
 
 
 def entry_of(package: dict[str, Any] | None, script_id: str) -> tuple[dict[str, Any] | None, str | None, str | None]:

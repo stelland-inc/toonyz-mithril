@@ -281,6 +281,13 @@ SWITCHES: tuple[S, ...] = (
       interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
                  "rc4_fact_gate_enabled", "rc4_rc3_reference_roles_enabled", "rc4_record_voices_enabled",
                  "rc4_request_record_enabled", "rc4_video_request_keyframes_enabled")),
+    S("rc4_approved_crops_enabled", "CC", "CC-2: with CC-1's pins, keyframes and clips send only the crops the owner "
+      "approved for each person's pinned picture; none is cut while drawing, and a person without them holds the shot",
+      needs=("rc4_picture_pins_enabled", "rc4_fact_gate_enabled", "rc3_identity_assets_enabled"),
+      # Like CC-1 it acts only inside the fact gate, so it meets every switch the gate meets, the gate and CC-1 included.
+      interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
+                 "rc4_fact_gate_enabled", "rc4_picture_pins_enabled", "rc4_rc3_reference_roles_enabled",
+                 "rc4_record_voices_enabled", "rc4_request_record_enabled", "rc4_video_request_keyframes_enabled")),
     S("rc4_record_names_enabled", "CC", "CC-11: the reference labels of one person's pictures at two ages say which age, "
       "from the approved Step 3 record (names and prompt text unchanged)"),
     S("rc4_video_plan_look_enabled", "CC", "CC-6: the video plan (06) describes each character by its approved Step 3 look "

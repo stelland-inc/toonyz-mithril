@@ -1,20 +1,33 @@
 import { useCallback, useEffect, useState } from 'react';
-import { listPicturePins, pinStatePicture, PicturePinError, type PicturePin } from '@/lib/rc4/picturePins';
+import {
+  cutPinCrops,
+  decidePinCrops,
+  listPicturePins,
+  pinStatePicture,
+  PicturePinError,
+  type PicturePin,
+} from '@/lib/rc4/picturePins';
 
 /** CC-1: the project's picture pins on the character page, and the owner's pin action. Off: nothing is read. */
 export interface UsePicturePins {
   pins: PicturePin[];
+  /** CC-2: whether the owner cuts and approves the crops of pinned pictures here (the approved crops switch). */
+  cropsOn: boolean;
   /** `recordKey/stateKey` of the pin being made. */
   busy: string | null;
   /** The last pin that failed: its `recordKey/stateKey` and the server's code. */
   failure: { target: string; code: string } | null;
   /** Pin the picture the owner sees (`imageRef`) for the approved version the page shows (`version`). */
   pin: (recordKey: string, stateKey: string, imageRef: string, version: number) => Promise<boolean>;
+  /** CC-2: cut the pinned picture's crops (`imageRef`: the pinned picture the owner sees; `force`: cut again). */
+  cutCrops: (recordKey: string, stateKey: string, imageRef: string, force: boolean) => Promise<boolean>;
+  /** CC-2: approve or reject the cut the owner sees (`cutId`). */
+  decideCrops: (recordKey: string, stateKey: string, cutId: string, decision: 'approved' | 'rejected') => Promise<boolean>;
 }
 
 export const pinTarget = (recordKey: string, stateKey: string) => `${recordKey}/${stateKey}`;
 
-export function usePicturePins(projectId: string | null, enabled: boolean): UsePicturePins {
+export function usePicturePins(projectId: string | null, enabled: boolean, cropsEnabled = false): UsePicturePins {
   const [pins, setPins] = useState<PicturePin[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<UsePicturePins['failure']>(null);
@@ -32,14 +45,14 @@ export function usePicturePins(projectId: string | null, enabled: boolean): UseP
     void reload();
   }, [reload]);
 
-  const pin = useCallback(
-    async (recordKey: string, stateKey: string, imageRef: string, version: number) => {
+  const act = useCallback(
+    async (recordKey: string, stateKey: string, run: (project: string) => Promise<unknown>) => {
       if (!enabled || !projectId) return false;
       const target = pinTarget(recordKey, stateKey);
       setBusy(target);
       setFailure(null);
       try {
-        await pinStatePicture(projectId, recordKey, stateKey, imageRef, version);
+        await run(projectId);
         await reload();
         return true;
       } catch (error) {
@@ -52,5 +65,23 @@ export function usePicturePins(projectId: string | null, enabled: boolean): UseP
     [enabled, projectId, reload]
   );
 
-  return { pins, busy, failure, pin };
+  const pin = useCallback(
+    (recordKey: string, stateKey: string, imageRef: string, version: number) =>
+      act(recordKey, stateKey, (project) => pinStatePicture(project, recordKey, stateKey, imageRef, version)),
+    [act]
+  );
+
+  const cutCrops = useCallback(
+    (recordKey: string, stateKey: string, imageRef: string, force: boolean) =>
+      act(recordKey, stateKey, (project) => cutPinCrops(project, recordKey, stateKey, imageRef, force)),
+    [act]
+  );
+
+  const decideCrops = useCallback(
+    (recordKey: string, stateKey: string, cutId: string, decision: 'approved' | 'rejected') =>
+      act(recordKey, stateKey, (project) => decidePinCrops(project, recordKey, stateKey, cutId, decision)),
+    [act]
+  );
+
+  return { pins, cropsOn: enabled && cropsEnabled, busy, failure, pin, cutCrops, decideCrops };
 }
