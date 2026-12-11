@@ -1,0 +1,69 @@
+"""CC-4 (``rc4_cast_context_enabled``): the reads of the cast context (``app/core/rc4_cast_context.py``).
+
+``job_scope`` opens the job's one-package memo (``app/workers/tasks.py`` wraps the storyboard, keyframe, 06 and clip
+handlers in it); ``for_references`` builds the context of the people a request sends, through ``package_for`` (so within
+a job, the same package every other reader of the job got). A context that cannot be built is recorded with why, and
+nothing is held for it; ``for_references`` raises only for a profile the core does not offer (the caller's error, review
+L-5). The handlers call it before the paid call (review M-4), never between a paid render and its "done" write.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+from typing import Any
+
+from app.config import get_settings
+from app.core import rc4_approved_look as looks
+from app.core import rc4_cast_context as core
+from app.services import rc4_render_pins
+
+logger = logging.getLogger(__name__)
+
+READ_FAILED = "read_failed"
+
+
+def enabled() -> bool:
+    return bool(get_settings().rc4_cast_context_enabled)
+
+
+def job_scope() -> Any:
+    """The job's one-package memo with the switch on; otherwise nothing (every build as before)."""
+    return core.one_package() if enabled() else contextlib.nullcontext()
+
+
+def sent_of(references: Any) -> dict[str, list[dict[str, Any]]]:
+    """ID -> the references a request sends for that person (its ``CHAR:`` sheets and crops)."""
+    out: dict[str, list[dict[str, Any]]] = {}
+    for r in references or []:
+        asset = str(r.get("assetId") or "") if isinstance(r, dict) else ""
+        if asset.startswith("CHAR:") and asset[len("CHAR:"):]:
+            out.setdefault(asset[len("CHAR:"):], []).append(r)
+    return out
+
+
+def ids_of(references: Any) -> list[str]:
+    """The script IDs of the people a request sends (its ``CHAR:`` references, sheets and crops alike)."""
+    out = {str(r.get("assetId"))[len("CHAR:"):] for r in references or []
+           if isinstance(r, dict) and str(r.get("assetId") or "").startswith("CHAR:")}
+    return sorted(i for i in out if i)
+
+
+async def for_references(runs: Any, project_id: str, run_id: str, direction_doc: dict[str, Any] | None, shot_id: str,
+                         references: Any, profile: str, *, face_hidden: Any = (),
+                         pins: dict[str, Any] | None = None, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The ``castContext`` record of the people ``references`` sends in ``shot_id``, for ``profile``: the core's
+    ``record``, or ``{schema, profile, refused}`` when no package could be read or the projection failed; ``extra`` is
+    added to it (a clip's ``mode``, review M-1)."""
+    try:
+        built, why = await rc4_render_pins.package_for(runs, project_id, run_id)
+        if built is None:
+            return {"schema": core.SCHEMA, "profile": profile, "refused": why, **(extra or {})}
+        context = core.project(built, ids_of(references), looks.scene_of(direction_doc, shot_id), profile,
+                               face_hidden=face_hidden, pins=pins, sent=sent_of(references))
+        return {**core.record(context), "left": [x.get("id") for x in context["left"]], **(extra or {})}
+    except core.UnknownProfileError:
+        raise
+    except Exception:  # noqa: BLE001 - a record of what was sent; never a reason to stop a draw
+        logger.warning(f"[RC4-CAST] the cast context of {shot_id} could not be built", exc_info=True)
+        return {"schema": core.SCHEMA, "profile": profile, "refused": READ_FAILED, **(extra or {})}

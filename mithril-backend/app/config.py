@@ -1298,6 +1298,12 @@ class Settings(BaseSettings):
     # sheet is sent whole (never cut automatically). Needs rc4_picture_pins_enabled (and so the fact gate) and
     # rc3_identity_assets_enabled to act. Off: nothing is read and every request is as before. In no profile.
     rc4_approved_crops_enabled: bool = False
+    # CC-4 (character consistency audit 2026-12-11, section 6.2): one cast context per consumer profile
+    # (app/core/rc4_cast_context.py): a keyframe, clip and storyboard job builds the Step 3 package once (a memo shared by
+    # every reader of the job) and stores castContext (the profile, the digest of the approved versions and pictures it
+    # was given, the versions). Direction's planning profile is not offered (CD-61). Off: every build and document as
+    # before. In no profile.
+    rc4_cast_context_enabled: bool = False
     # C-06 (S3-205, M7): with the scene graph's staging and the sheet look on, the LOOK block of a keyframe gives each
     # character with an approved Step 3 record version for its state in the scene that version's look text (shared
     # traits filled in, the state's own and the scene's outfit or condition applied, the owner's correction included),

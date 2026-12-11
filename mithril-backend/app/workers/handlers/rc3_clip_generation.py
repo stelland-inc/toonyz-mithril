@@ -91,6 +91,7 @@ from app.services import rc4_approved_look, rc4_render_pins
 from app.services import rc4_record_names as rc4_record_names_service
 from app.services import rc4_record_voice as rc4_record_voice_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
+from app.services import rc4_cast_context as rc4_cast_context_service
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
     get_seedance_token_cost,
@@ -965,7 +966,9 @@ async def _generate_in(
     # goes on to the next shot, which is checked the same way. Off: nothing is read or written.
     fact_gate: dict[str, Any] | None = None
     fact_gate_approved: dict[str, str] = {}
-    gate_kept: dict[str, Any] | None = {} if settings.rc4_approved_crops_enabled else None  # CC-2: the pins
+    # CC-2 (and CC-4's cast context): the pins the gate read, handed back.
+    gate_kept: dict[str, Any] | None = ({} if settings.rc4_approved_crops_enabled or settings.rc4_cast_context_enabled
+                                        else None)
     if settings.rc4_fact_gate_enabled:
         fact_gate, fact_gate_approved = await _fact_gate(
             runs, ids, run_id, direction_doc, storyboard_doc, shot_id, frame, sources, live_sources,
@@ -1026,7 +1029,7 @@ async def _generate_in(
         # cut here, and a person without them stops the clip before the line is voiced or anything rendered.
         # Review M-2: with every switch on and no pins handed back, nobody's crops are approved (fail closed).
         crop_pins = (((gate_kept or {}).get("pins") or {}) if gate_kept is not None and fact_gate is not None
-                     and settings.rc4_picture_pins_enabled else None)
+                     and settings.rc4_picture_pins_enabled and settings.rc4_approved_crops_enabled else None)
         request["references"], request["identityRefs"] = await rc3_identity_assets.identity_references(
             runs, job, project_id, request["references"],
             names=rc3_scene_graph.names_for_shot(direction_doc, shot_id),
@@ -1210,6 +1213,14 @@ async def _generate_in(
         await update_clip({"factGate": fact_gate})
         if fact_gate["status"] == rc4_fact_gate.HELD:
             raise ClipStopped(rc4_fact_gate.ERROR, rc4_fact_gate.hold_message(fact_gate))
+    # CC-4 (rc4_cast_context_enabled): the approved versions and pictures of the people this clip sends, read before the
+    # line is voiced or anything rendered (review M-4). In first-frame mode the keyframe is the only picture sent, so no
+    # person's picture is recorded (review M-1).
+    cast_context = (await rc4_cast_context_service.for_references(
+        runs, project_id, run_id, direction_doc, shot_id, [] if first_frame else request["references"], "clip",
+        face_hidden=rc3_identity.face_hidden_ids(records) if records else (),
+        pins=(gate_kept or {}).get("pins"), extra={"mode": "first_frame" if first_frame else "references"})
+        if settings.rc4_cast_context_enabled else None)
     if keyframe_refs is not None:
         # S3-409's measure (review M-3): only when there is something to compare. In first-frame mode the keyframe is
         # the only image, and a keyframe with no recorded references has nothing to compare: both are "not measured"
@@ -1949,6 +1960,7 @@ async def _generate_in(
             "status": "done",
             "videoKey": video_key,
             "videoUrl": video_url,
+            **({"castContext": {**cast_context, "videoKey": video_key}} if cast_context is not None else {}),
             # Fact authority: the video this gate record passed (``rc4_fact_gate.clip_passed``).
             **({"factGate": {**fact_gate, "videoKey": video_key}} if fact_gate is not None else {}),
             # C-04: the request records of this clip's submits (ID and whether each was stored), only with its switch.
