@@ -448,6 +448,58 @@ describe('RunDetail editing (#995)', () => {
     expect(screen.queryByTestId('direction-section')).toBeNull();
   });
 
+  describe('which version is approved (#1104)', () => {
+    const at = (ms: number) => ({ toMillis: () => ms, toDate: () => new Date(ms) }) as never;
+    const edit = (base: string, next: string, ms: number) =>
+      ({ kind: 'edit', beatId: 'B1', field: 'text', before: 'a', after: 'b', baseDigest: base, newDigest: next, at: at(ms), by: { id: 'u1', name: 'PD Kim' } }) as never;
+    const approvedBy = (digest: string, ms: number) => ({
+      scriptDigest: digest,
+      approvedBy: { id: 'u1', name: 'PD Kim' },
+      approvedAt: at(ms),
+    });
+    const fmt = (key: Parameters<typeof translate>[0], v: Record<string, string | number>) =>
+      Object.entries(v).reduce((acc, [k, x]) => acc.replace(`{${k}}`, String(x)), t(key));
+
+    it('R8: names the approved and current versions after two edits', () => {
+      renderWithProject(
+        withScript({
+          views: { ...views, scriptDigest: 'd3' },
+          edits: [edit('d1', 'd2', 200), edit('d2', 'd3', 300)],
+          approval: approvedBy('d1', 100),
+        })
+      );
+      expect(screen.getByTestId('script-version').textContent).toBe('v3');
+      const box = screen.getByTestId('script-approved-earlier');
+      expect(box.textContent).toContain('v1');
+      expect(box.textContent).toContain('v3');
+      expect(box.textContent).toContain('PD Kim');
+      expect(box.textContent).toContain(t('rc3_script_approve_to_use'));
+      expect(screen.queryByText(t('rc3_script_edit_approve_again'))).toBeNull();
+    });
+
+    it('R9: an approved, never edited script is v1 approved', () => {
+      renderWithProject(withScript({ approval: approvedBy('d1', 100) }));
+      expect(screen.getByTestId('script-version').textContent).toBe('v1');
+      expect(
+        screen.getByText((text) => text.startsWith(fmt('rc3_version_approved_by', { n: 1, name: 'PD Kim', time: '' }).split(' · ')[0]))
+      ).toBeTruthy();
+    });
+
+    it('R10: a broken log shows no numbers and today\'s sentence with the approver', () => {
+      renderWithProject(
+        withScript({
+          views: { ...views, scriptDigest: 'd3' },
+          edits: [edit('d1', 'd2', 150), edit('x', 'd3', 200)],
+          approval: approvedBy('d1', 100),
+        })
+      );
+      expect(screen.queryByTestId('script-version')).toBeNull();
+      expect(screen.queryByTestId('script-approved-earlier')).toBeNull();
+      expect(screen.getByText(t('rc3_script_edit_approve_again'), { exact: false })).toBeTruthy();
+      expect(screen.getByText((text) => text.includes('PD Kim'))).toBeTruthy();
+    });
+  });
+
   it('shows no approve-again notice on a never-approved run', () => {
     renderWithProject(withScript());
     expect(screen.queryByText(t('rc3_script_edit_approve_again'))).toBeNull();

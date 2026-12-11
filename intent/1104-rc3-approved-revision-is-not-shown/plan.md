@@ -22,7 +22,7 @@ Frontend only. No backend, data or approval-rule change.
 
 | File | Change | Req |
 |------|--------|-----|
-| `public/translations.csv`, `src/lib/i18n/translations.generated.ts` | 12 new keys from spec §4 | R17 |
+| `public/translations.csv`, `src/lib/i18n/translations.generated.ts` | 12 new keys from spec §4; 8 renamed for D18 | R17, R18 |
 | `src/components/Mithril/services/firestore/types.ts` | `'keep'` added to `Rc3DirectionEdit.kind` (D17) | — |
 | `src/components/Mithril/Rc3Script/utils/revision.ts` (new) + `.test.ts` (new) | `docVersions`, `versionOfDigest`, `frameImages`, `drawOfKey`, and two small view helpers (step 3) | R1–R7 |
 | `src/components/Mithril/Rc3Script/components/RunDetail.tsx` | "v{n}" by the pill in both layouts; approved and approved-earlier lines | R8–R10 |
@@ -130,6 +130,10 @@ run vitest with `NODE_OPTIONS=--no-experimental-webstorage`.
    `isRc3ScriptApprovedEarlier(run)`. Keep the `ml-auto` rule the solid check uses.
    Done when: R14 passes (in `RunDetail.workspace.test.tsx` if the list is mounted there, else a new small test of
    the list item).
+
+7a. **Drafts, not versions** (D18, R18, added 2026-12-10). Change the text of the 8 keys in spec §4 "Renamed". No
+   code change: the components already read these keys. Run `npm run i18n:generate`.
+   Done when: both i18n checks pass and the Rc3Script tests pass unchanged (they assert by key).
 
 8. **Full checks and sandbox** (all). `npm run lint` (check the exit code, including `mithril/no-raw-hangul`),
    `npx tsc --noEmit`, `npm test`, both i18n checks. Then the walk below.

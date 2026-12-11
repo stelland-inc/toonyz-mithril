@@ -503,6 +503,63 @@ describe('DirectionSection', () => {
     expect(screen.getByText(/PD Kim/)).toBeTruthy();
   });
 
+  describe('which version is approved (#1104)', () => {
+    const at = (ms: number) => ({ toMillis: () => ms, toDate: () => new Date(ms) }) as never;
+    const edit = (base: string, next: string, ms: number) =>
+      ({ kind: 'edit', shotId: 'SH1', field: 'purpose', actingKey: null, before: 'a', after: 'b', baseDigest: base, newDigest: next, at: at(ms), by: { id: 'u1', name: 'PD Kim' } }) as never;
+    const approvedBy = (digest: string, ms: number) => ({
+      directionDigest: digest,
+      approvedBy: { id: 'u1', name: 'PD Kim' },
+      approvedAt: at(ms),
+    });
+
+    it('R11: names the approved and current versions after edits', () => {
+      showDirections([
+        direction({ directionDigest: 'd3', edits: [edit('d1', 'd2', 200), edit('d2', 'd3', 300)], approval: approvedBy('d1', 100) }),
+      ]);
+      renderSection();
+      expect(screen.getByTestId('direction-version').textContent).toBe('v3');
+      const box = screen.getByTestId('direction-approved-earlier');
+      expect(box.textContent).toContain('v1');
+      expect(box.textContent).toContain('v3');
+      expect(box.textContent).toContain('PD Kim');
+      expect(box.textContent).toContain(t('rc3_direction_approve_to_use'));
+      expect(screen.queryByText(t('rc3_direction_edit_approve_again'))).toBeNull();
+    });
+
+    it('R11: an approved, never edited direction is v1 approved', () => {
+      showDirections([direction({ directionDigest: 'd1', approval: approvedBy('d1', 100) })]);
+      renderSection();
+      expect(screen.getByTestId('direction-version').textContent).toBe('v1');
+      expect(screen.getByText(/v1/, { selector: 'span' })).toBeTruthy();
+    });
+
+    it('R11: a broken log shows no numbers, today\'s sentence and the approver', () => {
+      showDirections([
+        direction({ directionDigest: 'd3', edits: [edit('d1', 'd2', 150), edit('x', 'd3', 200)], approval: approvedBy('d1', 100) }),
+      ]);
+      renderSection();
+      expect(screen.queryByTestId('direction-version')).toBeNull();
+      expect(screen.getByText(t('rc3_direction_edit_approve_again'))).toBeTruthy();
+      const byLine = t('rc3_direction_approved_by').replace('{name}', 'PD Kim').split(' {time}')[0];
+      expect(screen.getByText((text) => text.startsWith(byLine))).toBeTruthy();
+    });
+
+    it('R15: the version button marks approved, approved earlier and never approved', () => {
+      showDirections([
+        direction({ id: 'dir-c', directionDigest: 'c1' }),
+        direction({ id: 'dir-b', directionDigest: 'd3', edits: [edit('d1', 'd2', 200), edit('d2', 'd3', 300)], approval: approvedBy('d1', 100) }),
+        direction({ id: 'dir-a', directionDigest: 'a1', approval: approvedBy('a1', 100) }),
+      ]);
+      renderSection();
+      const [never, earlier, approved] = screen.getAllByRole('button', { pressed: undefined }).filter((b) => b.hasAttribute('aria-pressed'));
+      expect(within(never).queryByRole('img')).toBeNull();
+      const hint = t('rc3_version_list_approved_earlier').replace('{approved}', '1').replace('{current}', '3');
+      expect(within(earlier).getByRole('img', { name: hint })).toBeTruthy();
+      expect(within(approved).getByRole('img', { name: t('rc3_frame_history_approved') })).toBeTruthy();
+    });
+  });
+
   it('a stale approval does not count: Approve shows again', () => {
     showDirections([
       direction({

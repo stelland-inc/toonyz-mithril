@@ -24,6 +24,7 @@ import { Rc3Progress } from "./Rc3Progress";
 import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import type { IdConverterEntity, Rc3Call, Rc3Direction, Rc3Issue, Rc3Run } from "../../services/firestore/types";
 import { rc3CallUrl } from "../utils/brief";
+import { approvalLabels, docVersions } from "../utils/revision";
 import { glossaryGaps } from "../utils/sheets";
 import type { OutdatedReason, SourceMatch } from "../utils/sourceVersion";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
@@ -268,17 +269,36 @@ export function RunDetail({
         {errorStage ? <span className="font-mono text-xs"> ({errorStage})</span> : null}: {runErrorText(run)}
       </div>
     ) : null;
-  const statusPill = <StatusPill tone={display.tone}>{t(display.labelKey)}</StatusPill>;
+  // #1104: "v{n}" per saved change, derived from the edit log; none when the log can't back it.
+  const versions = docVersions(run.views?.scriptDigest, run.edits);
+  const labels = approvalLabels(versions, run.approval?.scriptDigest, run.approval?.approvedAt, approved);
+  const approvedKnown = labels.approved !== null && labels.current !== null;
+  const statusPill = (
+    <>
+      <StatusPill tone={display.tone}>{t(display.labelKey)}</StatusPill>
+      {labels.current !== null && (
+        <span className="font-mono text-xs text-ink-muted" data-testid="script-version">
+          {interpolate(t("rc3_version_tag"), { n: labels.current })}
+        </span>
+      )}
+    </>
+  );
 
   const approvedLine =
     approved && run.approval ? (
       <p className="flex items-start gap-2 text-sm font-medium text-status-completed">
         <CheckCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
         <span>
-          {interpolate(t("rc3_script_approved_by"), {
-            name: run.approval.approvedBy.name,
-            time: approvedAtLabel(run),
-          })}
+          {labels.approved !== null
+            ? interpolate(t("rc3_version_approved_by"), {
+                n: labels.approved,
+                name: run.approval.approvedBy.name,
+                time: approvedAtLabel(run),
+              })
+            : interpolate(t("rc3_script_approved_by"), {
+                name: run.approval.approvedBy.name,
+                time: approvedAtLabel(run),
+              })}
         </span>
       </p>
     ) : null;
@@ -304,9 +324,30 @@ export function RunDetail({
           </Button>
         )
       )}
-      {approvedEarlier && (
+      {approvedEarlier && approvedKnown && run.approval && (
+        <div role="status" className="space-y-1 text-sm font-medium text-status-draft" data-testid="script-approved-earlier">
+          <p>
+            {interpolate(t("rc3_version_approved_earlier"), {
+              approved: labels.approved as number,
+              name: run.approval.approvedBy.name,
+              time: approvedAtLabel(run),
+              current: labels.current as number,
+            })}
+          </p>
+          <p>{t("rc3_script_approve_to_use")}</p>
+        </div>
+      )}
+      {approvedEarlier && !approvedKnown && (
         <span role="status" className="block text-sm font-medium text-status-draft">
           {t("rc3_script_edit_approve_again")}
+          {run.approval && (
+            <span className="mt-1 block font-normal text-ink-muted">
+              {interpolate(t("rc3_script_approved_by"), {
+                name: run.approval.approvedBy.name,
+                time: approvedAtLabel(run),
+              })}
+            </span>
+          )}
         </span>
       )}
       {approveError && <p className="text-sm text-status-failed">{approveError}</p>}

@@ -242,6 +242,34 @@ describe("RunDetail workspace layout", () => {
   });
 });
 
+describe("#1104: which version is approved, in the workspace layout", () => {
+  const at = (ms: number) => ({ toDate: () => new Date(ms) }) as never;
+  const edit = (base: string, next: string, ms: number) => ({
+    kind: "edit", beatId: "S01_B01", field: "text", before: "a", after: "b",
+    baseDigest: base, newDigest: next, by: { id: "u1", name: "PD Kim" }, at: at(ms),
+  });
+  const approval = (digest: string, ms: number) => ({ scriptDigest: digest, approvedBy: { id: "u1", name: "PD Kim" }, approvedAt: at(ms) });
+
+  it("R8: the version sits by the pill, and the Review tab's footer names the approved and current versions", () => {
+    renderWorkspace(
+      readyRun({
+        views: { ...views, scriptDigest: "d3" },
+        edits: [edit("d1", "d2", 200), edit("d2", "d3", 300)],
+        approval: approval("d1", 100),
+      } as Partial<Rc3Run>)
+    );
+    expect(screen.getByTestId("script-version").textContent).toBe("v3");
+    // As today's "approve again" line: the full decision is on the Review tab.
+    openReview();
+    const box = within(footer()).getByTestId("script-approved-earlier");
+    expect(box.textContent).toContain("v1");
+    expect(box.textContent).toContain("v3");
+    expect(box.textContent).toContain("PD Kim");
+    expect(box.textContent).toContain(t("rc3_script_approve_to_use"));
+    expect(screen.queryByText(t("rc3_script_edit_approve_again"))).toBeNull();
+  });
+});
+
 describe("#1091: each Script check card offers the way past it that the server allows", () => {
   const card = (code: string) => screen.getByTestId(`rc3-review-check-${code}`);
   const approveWithReason = (root: HTMLElement) => within(root).queryByTestId("rc3-review-approve-with-reason");
