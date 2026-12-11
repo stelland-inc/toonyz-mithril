@@ -35,7 +35,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/rc3-cut-jobs", tags=["rc3-cut-jobs"], route_class=SeriesCheckedRoute)
 
 
-async def _get_owned_job(job_id: str, user: AuthenticatedUser):
+async def _get_project_job(job_id: str):
+    """The cut job, whoever made it (#1105 R3). The caller's project access and decider checks come after."""
     job = await get_job_queue_service().get_job(job_id)
     if not job:
         raise HTTPException(
@@ -47,6 +48,11 @@ async def _get_owned_job(job_id: str, user: AuthenticatedUser):
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Job {job_id} is not an RC3 cut job",
         )
+    return job
+
+
+async def _get_owned_job(job_id: str, user: AuthenticatedUser):
+    job = await _get_project_job(job_id)
     if job.user_id != user.uid:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -147,7 +153,7 @@ async def accept_rc3_cut(job_id: str, request: Rc3CutAcceptRequest, user: Authen
     Recorded on the cut's manifest (``override {by, reason, at, codes}``). A cut that passed needs
     no acceptance, and a silent draft can never be the final video.
     """
-    job = await _get_owned_job(job_id, user)
+    job = await _get_project_job(job_id)  # #1105 R3: the owner or an admin may accept a cut another user made
     await require_project_access(job.project_id, user)  # Phase 0 P0-4e (P4e-R-L2)
     await require_project_decider(job.project_id, user)
     runs = get_rc3_run_service()
