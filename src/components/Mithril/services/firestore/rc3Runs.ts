@@ -2,6 +2,8 @@ import {
   collection,
   deleteField,
   doc,
+  getDoc,
+  getDocs,
   onSnapshot,
   orderBy,
   query,
@@ -1929,4 +1931,51 @@ export function subscribeToRc3FinalApprovals(
       )
     );
   });
+}
+
+/** What a final approval was made from, read once (#1105 D15): not a subscription. Any piece may be gone (`null`). */
+export interface Rc3ApprovalChainData {
+  run: Rc3Run | null;
+  direction: Rc3Direction | null;
+  storyboard: Rc3Storyboard | null;
+  plan: Rc3VideoPlan | null;
+  frames: Rc3Frame[];
+  clips: Rc3Clip[];
+  cut: Rc3Cut | null;
+}
+
+/** Reads the run, direction, storyboard, plan, frames, clips and cut an approval names, once. */
+export async function loadRc3ApprovalChain(
+  projectId: string,
+  ids: { runId: string; directionId: string; storyboardId: string; planId: string; cutId: string }
+): Promise<Rc3ApprovalChainData> {
+  const { runId, directionId, storyboardId, planId, cutId } = ids;
+  const base = ['projects', projectId, 'rc3Runs', runId] as const;
+  const directionPath = [...base, 'directions', directionId] as const;
+  const storyboardPath = [...directionPath, 'storyboards', storyboardId] as const;
+  const planPath = [...storyboardPath, 'videoPlans', planId] as const;
+  const [runDoc, directionDoc, storyboardDoc, planDoc, cutDoc, frameDocs, clipDocs] = await Promise.all([
+    getDoc(doc(db, base[0], ...base.slice(1))),
+    getDoc(doc(db, directionPath[0], ...directionPath.slice(1))),
+    getDoc(doc(db, storyboardPath[0], ...storyboardPath.slice(1))),
+    getDoc(doc(db, planPath[0], ...planPath.slice(1))),
+    getDoc(doc(db, planPath[0], ...planPath.slice(1), 'cuts', cutId)),
+    getDocs(query(getFramesCollection(projectId, runId, directionId, storyboardId), orderBy('order'))),
+    getDocs(query(getClipsCollection(projectId, runId, directionId, storyboardId, planId), orderBy('order'))),
+  ]);
+  return {
+    run: runDoc.exists() ? toRc3Run(runDoc.id, runDoc.data() as Partial<Rc3Run>) : null,
+    direction: directionDoc.exists()
+      ? toRc3Direction(directionDoc.id, runId, directionDoc.data() as Partial<Rc3Direction>)
+      : null,
+    storyboard: storyboardDoc.exists()
+      ? toRc3Storyboard(storyboardDoc.id, runId, directionId, storyboardDoc.data() as Partial<Rc3Storyboard>)
+      : null,
+    plan: planDoc.exists()
+      ? toRc3VideoPlan(planDoc.id, runId, directionId, storyboardId, planDoc.data() as Partial<Rc3VideoPlan>)
+      : null,
+    frames: frameDocs.docs.map((d) => toRc3Frame(d.id, d.data() as Partial<Rc3Frame>)),
+    clips: clipDocs.docs.map((d) => toRc3Clip(d.id, d.data() as Partial<Rc3Clip>)),
+    cut: cutDoc.exists() ? toRc3Cut(cutDoc.id, cutDoc.data() as Partial<Rc3Cut>) : null,
+  };
 }
