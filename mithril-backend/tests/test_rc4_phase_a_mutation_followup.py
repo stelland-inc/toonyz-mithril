@@ -643,3 +643,167 @@ async def test_the_whole_picture_needs_the_identity_crops_and_the_fact_gate_word
 
 def test_the_service_imports_the_pin_rules_it_uses():
     assert assets.pins_core is P
+
+
+# --- second follow-up: survivors of the final campaigns on c86a234f6 (phaseA/final2) --------------------------------------------
+
+
+def test_the_whole_picture_decision_word_for_word():
+    decision, why = P.decide_whole(cc2.pin(), by="owner:owner-1", at="t5", decided_in="s1")
+    assert why is None and decision == {"schema": P.CROPS_SCHEMA, "status": P.WHOLE, "cutId": None,
+                                        "imageRef": cc2.IMAGE, "sheetSha256": cc2.SHA, "refs": {},
+                                        "by": "owner:owner-1", "at": "t5", "decidedIn": "s1"}
+
+
+def test_a_cut_keeps_the_crop_calls_errors():
+    assert P.cut_of(cc2.pin(), cc2.crop_doc(errors=["FACE_BOX_TOO_SMALL"]), "c1", "t")["errors"] == [
+        "FACE_BOX_TOO_SMALL"]
+
+
+def test_the_router_and_one_character_addresses():
+    from app.api.routes import rc4_picture_pins as route
+
+    assert route.router.tags == ["rc4-picture-pins"]
+    base = {"project_id": "p", "record_key": "chr_narin", "state_key": "adult"}
+    route.PicturePinRequest(**base, image_ref="x", version=1)
+    route.CropCutRequest(**base, image_ref="x")
+
+
+@pytest.mark.asyncio
+async def test_the_crop_routes_ask_step3s_rule_for_a_write(world, monkeypatch):
+    """Like a pin (CC-1 review M-5): cutting and deciding crops are writes, so Step 3's rule is asked for one."""
+    from app.api.routes import rc3_step3_records as step3_routes
+
+    route, state = world
+    asked = []
+
+    async def allowed(project_id, user, *, write):
+        asked.append(write)
+        return f"projects/{project_id}"
+
+    monkeypatch.setattr(step3_routes, "_allowed", allowed)
+    state.pin = cc2.pin(cut=cc2.cut())
+    await route.cut_crops(cc2.cut_body(route), USER, SESSION)
+    await route.decide_crops(cc2.decision_body(route, decision="rejected"), USER, SESSION)
+    await route.decide_crops(cc2.decision_body(route, cut_id=None, decision="whole", image_ref=cc2.IMAGE), USER, SESSION)
+    assert asked == [True, True, True]
+
+
+@pytest.mark.asyncio
+async def test_the_whole_picture_route_word_for_word_and_its_log(world, monkeypatch):
+    route, state = world
+    logs = []
+    monkeypatch.setattr(route.logger, "info", lambda text: logs.append(text))
+    whole = {"cut_id": None, "decision": "whole", "image_ref": cc2.IMAGE}
+    cases = [
+        ("no_pin", {"code": P.NO_PIN, "message": "Pin the picture first"}),
+        ("shown", {"code": P.SHEET_CHANGED, "message": "The pinned picture changed since the page showed it"}),
+        ("bytes", {"code": P.SHEET_CHANGED, "message": "The pinned picture's file is not the one the owner pinned; pin "
+                                                       "it again"}),
+        ("meanwhile", {"code": P.SHEET_CHANGED, "message": "The pin changed since the page showed it"}),
+    ]
+    for case, detail in cases:
+        state.pin, state.meanwhile, state.downloads[cc2.IMAGE] = cc2.pin(), None, cc2.BYTES
+        body = cc2.decision_body(route, **whole)
+        if case == "no_pin":
+            state.pin = None
+        elif case == "shown":
+            body = cc2.decision_body(route, **{**whole, "image_ref": "https://cdn/shown.png"})
+        elif case == "bytes":
+            state.downloads[cc2.IMAGE] = b"redrawn"
+        else:
+            state.meanwhile = lambda p: {**p, "sha256": "a" * 64}
+        with pytest.raises(HTTPException) as err:
+            await route.decide_crops(body, USER, SESSION)
+        assert err.value.detail == detail, case
+    state.pin, state.meanwhile = cc2.pin(), None
+    await route.decide_crops(cc2.decision_body(route, **whole), USER, SESSION)
+    assert logs == ["[RC4-PIN] whole picture chosen for chr_narin/adult in p"]
+
+
+@pytest.mark.asyncio
+async def test_the_cut_is_booked_under_its_own_job_and_named_by_time_and_random_bytes(world):
+    route, state = world
+    await route.cut_crops(cc2.cut_body(route), USER, SESSION)
+    cut_id = state.cut_calls[0]["cut_id"]
+    stamp, random_part = cut_id.split("-")
+    assert len(stamp) == 14 and stamp.isdigit() and len(random_part) == 8 and int(random_part, 16) >= 0
+    assert state.cut_calls[0]["job"] == f"identity-crop-chr_narin-adult-{cut_id}"
+
+
+@pytest.mark.asyncio
+async def test_failed_reads_are_logged_with_their_trace(monkeypatch, caplog):
+    from app.api.routes import rc4_picture_pins as route
+    from app.services import s3
+
+    async def download(url):
+        raise RuntimeError("unreachable")
+
+    monkeypatch.setattr(s3, "download_image", download)
+    with caplog.at_level(logging.WARNING, logger=route.logger.name):
+        await route._image_sha("bad")
+        await route._bytes_sha("bad")
+    assert [bool(r.exc_info) for r in caplog.records] == [True, True]
+
+
+@pytest.mark.asyncio
+async def test_the_list_reads_the_projects_pin_collection(monkeypatch):
+    from app.api.routes import rc3_step3_records as step3_routes
+    from app.api.routes import rc4_picture_pins as route
+    from app.services import firestore
+
+    monkeypatch.setattr(get_settings(), "rc4_picture_pins_enabled", True)
+    paths = []
+
+    async def allowed(project_id, user, *, write):
+        return "projects/p"
+
+    class Coll:
+        def limit(self, n):
+            return self
+
+        async def stream(self):
+            return
+            yield
+
+    def collection(path):
+        paths.append(path)
+        return Coll()
+
+    monkeypatch.setattr(step3_routes, "_allowed", allowed)
+    monkeypatch.setattr(firestore, "get_db", lambda: SimpleNamespace(collection=collection))
+    await route.list_pins("p", USER)
+    assert paths == ["projects/p/rc3StatePictures"]
+
+
+@pytest.mark.asyncio
+async def test_the_pin_answer_carries_no_history(route_world):
+    route, state = route_world
+    earlier, _ = cc1.make(prop=cc1.prop(designSheetImageRef="https://cdn/old.png"))
+    state.earlier = earlier
+    out = await route.pin_picture(route.PicturePinRequest(project_id="p", record_key="chr_narin", state_key="adult",
+                                                          image_ref=cc1.IMAGE, version=3), USER, SESSION)
+    assert "history" not in out["pin"] and state.written[0]["history"]
+
+
+@pytest.mark.asyncio
+async def test_a_picture_drawn_from_version_one_reads_version_ones_look(route_world, monkeypatch):
+    """The oldest version (1) counts as an older version a picture may have been drawn from."""
+    from app.core import rc3_step3_versions
+
+    route, state = route_world
+    asked = []
+
+    def approved(history, n):
+        asked.append(n)
+        return cc1.approved()
+
+    async def sheet_card(project_id, card_id):
+        return cc1.prop(sheetDraw={"fromRecord": {"source": {"recordKey": "chr_narin", "stateKey": "adult",
+                                                             "version": 1}}})
+
+    monkeypatch.setattr(rc3_step3_versions, "approved", approved)
+    monkeypatch.setattr(route, "_sheet_card", sheet_card)
+    out = await route.pin_picture(route.PicturePinRequest(project_id="p", record_key="chr_narin", state_key="adult",
+                                                          image_ref=cc1.IMAGE, version=3), USER, SESSION)
+    assert asked == [3, 1] and out["pin"]["drawnFrom"]["version"] == 1  # the same look in version 1: pinned
