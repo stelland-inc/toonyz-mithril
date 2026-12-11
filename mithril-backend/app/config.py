@@ -1335,6 +1335,27 @@ class Settings(BaseSettings):
     # drops its momentary state (ringing, vibrating, an alarm on screen). Off: byte-identical
     # (tests/test_s2a_off_baseline.py).
     rc3_step5_request_fixes_enabled: bool = False
+    # Fact authority, Slice 1 (owner 2026-12-10: "Approved information is the source of truth"; app/core/rc4_fact_gate.py):
+    # the fact status of what each shot shows and a pre-generation gate. The storyboard job stops before 05 is paid for
+    # when a shot needs a fact that is missing, not approved by the owner, or contradicted by Direction, and adds 05's
+    # own contradictions to checkErrors; the keyframe job holds a shot before any paid call. Each hold is a task for the
+    # step that owns the fact, recorded as ``factGate``; no fact is ever written or assumed. Needs the Step 3 package
+    # (the Step 3 records gate) and the scene graph's stamped readers; without them every shot is held. Off:
+    # byte-identical (tests/test_rc4_fact_gate_off_baseline.py). In no quality profile.
+    rc4_fact_gate_enabled: bool = False
+
+    # World model prototype (2026-12-10, owner brief "integrated spatial, scale & story continuity"; SC002-SC003 first):
+    # a keyframe whose place has an approved ``rc4.world.v1`` record (projects/{p}/rc3WorldModels/{BG:...}; rooms,
+    # doors, furniture and the cast's heights in metres, plus the approved pictures with their camera) is planned from
+    # that one record (app/core/rc3_world_model.py): the camera is solved from staging, the WORLD and SCALE blocks
+    # replace SET, the room picture is sent only when its camera looked the same way (else crops of what is in view;
+    # never a room picture for a corridor shot), the previous frame is labelled when the view changes, the soft QA asks
+    # layout and size, and a scene that goes on in the same place waits for the last frame of the scene before. A place
+    # with no approved record, or a shot the record cannot place, is drawn exactly as before. Off by default and in
+    # every profile; off, nothing is read and the request is byte-identical.
+    rc3_world_model_enabled: bool = False
+    # With the world model: a flat layout guide image rendered from the record for the shot's camera (MS and wider).
+    rc3_world_guide_enabled: bool = False
 
     # --- Stream F1 · CEO Feature 1, adaptation fidelity (master plan 2026-11-27 §2, §3). Append-only; every switch off
     # by default, and off leaves the stored data byte-identical (snapshot in tests/test_rc3_adaptation_rules.py). ------

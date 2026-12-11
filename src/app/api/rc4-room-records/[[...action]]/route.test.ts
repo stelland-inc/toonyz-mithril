@@ -53,6 +53,8 @@ describe("S3-302 room page proxy", () => {
     expect(init.headers["X-Correlation-Id"]).toBe("c1");
     expect((await GET(get("/record?project_id=p1&room_key=room_a&by=x"), ctx("record"))).status).toBe(200);
     expect(mockFetch.mock.calls[1][0]).toBe("http://mock-backend/api/v1/rc4-room-records/record?project_id=p1&room_key=room_a");
+    expect((await GET(get("/pack-sources?project_id=p1&room_key=x"), ctx("pack-sources"))).status).toBe(200);
+    expect(mockFetch.mock.calls[2][0]).toBe("http://mock-backend/api/v1/rc4-room-records/pack-sources?project_id=p1");
   });
 
   it("refuses malformed ids before calling the backend", async () => {
@@ -84,6 +86,13 @@ describe("S3-302 room page proxy", () => {
       ["import", { projectId: "p1", envId: "env_x", roomId: "room_x", requestId: "rq_12345678" }],
       ["accept-wall", { ...WRITE, wall: "N" }],
       ["answer-count", { ...WRITE, questionId: "q_count_ac", keep: ["obj_ac"] }],
+      ["pack", { ...WRITE, action: "accept", kind: "views", entryId: "master" }],
+      ["pack-import", { ...WRITE, placeKey: "BG:L_X", worldRoomId: "studio", linked: { corridor: "room_hall" } }],
+      ["pack-set", { ...WRITE, kind: "zones", value: { zoneId: "z1" } }],
+      // world builder review H2: the entries written in the same change go through too
+      ["pack-set", { ...WRITE, kind: "designs", value: { designId: "d1" }, also: [{ kind: "objects", value: { objectId: "o1" } }] }],
+      ["new-space", { projectId: "p1", name: "the corridor", requestId: "rq_12345678" }],
+      ["pack-start", { ...WRITE, joinRoomKey: "room_a" }],
       ["approve", { ...WRITE, version: 1, reason: "checked" }],
       ["discard", { ...WRITE, version: 1, reason: "wrong room" }],
     ];

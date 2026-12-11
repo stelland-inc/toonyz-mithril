@@ -72,8 +72,11 @@ from typing import Any
 
 from app.core import rc3_step3_approvers as guard
 from app.core import rc3_step3_facts as facts
+from app.core import rc4_place_pack as place_pack
 
 SCHEMA = "rc4.room_record.v1"
+# Slice 2 (D2): a version that also holds the place pack (``rc4_place_pack``); stored v1 documents stay v1.
+SCHEMA_V2 = "rc4.room_record.v2"
 HEAD_SCHEMA = "rc4.room_record.head.v1"
 VERSION_SCHEMA = "rc4.room_record.version.v1"
 DECISION_SCHEMA = "rc4.room_record.decision.v1"
@@ -373,10 +376,16 @@ def errors(content: Any) -> list[str]:
     """What is wrong with a room record's content, or []. Never raises, whatever it is given."""
     if not isinstance(content, dict):
         return ["NOT_AN_OBJECT"]
-    if set(content) != _ROOM_KEYS:
+    v2 = content.get("schema") == SCHEMA_V2
+    if set(content) != (_ROOM_KEYS | {"pack"} if v2 else _ROOM_KEYS):
         return ["FIELDS"]
-    if content["schema"] != SCHEMA:
+    if content["schema"] not in (SCHEMA, SCHEMA_V2):
         return ["SCHEMA"]
+    if v2:
+        ids = {o.get("objectId") for o in content.get("objects") or [] if isinstance(o, dict)}
+        pack_errors = place_pack.errors(content["pack"], {i for i in ids if isinstance(i, str)})
+        if pack_errors:
+            return [f"pack: {e}" for e in pack_errors]
     room_key = content["roomKey"]
     out: list[str] = []
     if not isinstance(room_key, str) or not _ROOM_KEY.fullmatch(room_key):
@@ -455,6 +464,9 @@ def approval_errors(content: Any) -> list[dict[str, Any]]:
     if found:
         return [{"code": "SHAPE", "errors": found}]
     out: list[dict[str, Any]] = []
+    if content["schema"] == SCHEMA_V2:  # Slice 2: the place pack is approved with the room, every entry decided
+        found = place_pack.approval_errors(content["pack"], {o["objectId"] for o in content["objects"]})
+        out += found or place_pack.layout_errors(content["pack"], content["roomKey"])  # review M3
     for obj in content["objects"]:
         if facts.value(obj["name"]) is None:  # a suggestion, or story statements that disagree
             out.append({"code": "OBJECT_NOT_DECIDED", "objectId": obj["objectId"]})
@@ -660,6 +672,31 @@ def _apply(content: dict[str, Any], op: Any, by: str, at: str,
         content["constraints"].append({
             "constraintId": constraint_id, "type": COUNT, "kindKey": question["kindKey"], "equals": count,
             "stated": facts.design({"en": f"exactly {count}: {question['kindKey']}"}, by=by, at=at)})
+    elif kind == "pack_start":
+        # Slice 2 (D2): the version gains a place pack (schema v2); the coordinate frame it shares with its connected
+        # rooms is named here.
+        if content["schema"] == SCHEMA_V2:
+            raise RoomError("PACK_TWICE", "this room has its place pack already")
+        content["schema"], content["pack"] = SCHEMA_V2, place_pack.new_pack(str(op.get("frameId") or ""))
+    elif kind == "pack_confirm":
+        if content["schema"] != SCHEMA_V2:
+            raise RoomError("NO_PACK", "start the place pack first")
+        try:
+            content["pack"] = place_pack.confirm_view(content["pack"], op.get("id"), by=by)
+        except place_pack.PackError as err:
+            raise RoomError(err.code, str(err)) from err
+    elif kind in ("pack_set", "pack_accept", "pack_remove"):
+        if content["schema"] != SCHEMA_V2:
+            raise RoomError("NO_PACK", "start the place pack first")
+        try:
+            if kind == "pack_set":
+                content["pack"] = place_pack.set_entry(content["pack"], op.get("kind"), op.get("value"), by=by, at=at)
+            elif kind == "pack_accept":
+                content["pack"] = place_pack.accept_entry(content["pack"], op.get("kind"), op.get("id"), by=by, at=at)
+            else:
+                content["pack"] = place_pack.remove_entry(content["pack"], op.get("kind"), op.get("id"), by=by)
+        except place_pack.PackError as err:
+            raise RoomError(err.code, str(err)) from err
     elif kind == "set_room":
         _require_owner(by, "changes the room's type, setting, recurrence or place keys")
         field = op.get("field")
@@ -836,6 +873,13 @@ def approve(history: dict[str, Any], *, version: int, decisions: int, by: str, a
     refused = approval_errors(doc["content"])
     if refused:
         raise RoomError("NOT_APPROVABLE", ", ".join(r["code"] for r in refused), refused=refused)
+    if doc["content"].get("schema") == SCHEMA_V2:  # world builder (W7): each new picture names the layout approved
+        approved = head.get("approved")
+        previous = _version_of(history, approved)["content"].get("pack") if approved is not None else None
+        doc["content"] = {**doc["content"], "pack": place_pack.stamp_views(doc["content"]["pack"], previous)}
+        stale = place_pack.picture_errors(doc["content"]["pack"])  # re-review N2: a picture approved before stamping
+        if stale:
+            raise RoomError("NOT_APPROVABLE", ", ".join(r["code"] for r in stale), refused=stale)
     approval = {"by": by, "at": at, **marks}
     identity = marks["identity"]
     doc.update(state=APPROVED, approval=approval)
@@ -985,4 +1029,9 @@ def approved_room(history: Any, *, root: str, production: bool = False) -> dict[
                           "finish": _shown(content["walls"][i]["finish"], False), "objects": walls[w]}
                       for i, w in enumerate(WALLS)},
             "unplaced": unplaced, "counts": counts(content), "openings": openings,
-            "constraints": copy.deepcopy(content["constraints"])}
+            "constraints": copy.deepcopy(content["constraints"]),
+            # Slice 2: the approved place pack (designs only), with each object's words for its boxes
+            **({"pack": place_pack.read(content["pack"]),
+                "objectWords": {o["objectId"]: {"label": facts.value(o["name"]), "look": facts.value(o["look"])}
+                                for o in content["objects"]}}
+               if content["schema"] == SCHEMA_V2 else {})}

@@ -740,7 +740,7 @@ export default function Rc3SheetsStep() {
                 })}
                 {config?.roomRecords && activeKind === 'background' && step.projectId && (
                   // S3-302: the project's room page, once, in place of each background's three room panels.
-                  <RoomRecordPage projectId={step.projectId} />
+                  <RoomRecordPage runId={up.run?.id ?? null} projectId={step.projectId} />
                 )}
               </div>
             </div>

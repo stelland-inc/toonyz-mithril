@@ -35,6 +35,7 @@ from app.core import (
     rc3_scene_text,
     rc3_step5_request_fixes,
     rc3_video,
+    rc4_fact_gate,
 )
 from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
@@ -51,6 +52,7 @@ from app.services import rc3_places as rc3_places_service
 from app.services import rc3_request_record, rc3_video_keyframes
 from app.services import rc4_record_voice as rc4_record_voice_service
 from app.services import rc4_video_plan_look as rc4_video_plan_look_service
+from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services.s3 import download_image
 from app.services.firestore import (
     get_job_queue_service,
@@ -230,6 +232,23 @@ async def process_rc3_video_request(job_id: str) -> dict:
                 summary = rc3_video.not_ready_summary(rc3_video.storyboard_not_ready(storyboard_doc, frames, sources))
                 message = f"{message}. Not ready: {summary}" if summary else message
             return await fail("invalid_request", message)
+        # Fact authority, Step 6 (rc4_fact_gate_enabled): every shot's facts and every keyframe the plan would use (its
+        # current picture passed the gate, from facts still current), before any paid call (the voices, 06). A hold
+        # fails the plan with its tasks (``factGate``). Off: nothing is read or written.
+        if settings.rc4_fact_gate_enabled:
+            built, refused = await rc4_fact_gate_service.package(runs, project_id, run_id)
+            fact_gate = rc4_fact_gate_service.step6_shots(
+                direction_doc, storyboard_doc, frames, built=built, refused=refused, sources=sources,
+                keyframe_fixes=settings.rc3_keyframe_fixes_enabled,
+                state_sheets=await rc4_fact_gate_service.state_sheets_for(runs, project_id, [], always=True),
+                rooms=await rc4_fact_gate_service.approved_places(project_id))
+            if fact_gate["status"] == rc4_fact_gate.HELD:
+                first = next((t for t in fact_gate["tasks"] if t["level"] == rc4_fact_gate.HOLD), None)
+                message = (f"{rc4_fact_gate.ERROR}: {', '.join(rc4_fact_gate.error_codes(fact_gate))}. "
+                           f"{first['stepName']}: {first['message']} Nothing was planned or charged." if first else
+                           f"{rc4_fact_gate.ERROR}.")
+                return await fail("invalid_request", message, {"factGate": fact_gate})
+            await update_plan({"factGate": fact_gate})
 
         model_info = run.get("model") or {}
         provider_id = model_info.get("provider")

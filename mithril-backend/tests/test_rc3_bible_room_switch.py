@@ -24,6 +24,9 @@ ROOM_MODULES = {"app.core.rc3_bible_room_records", "app.core.rc3_bible_room_impo
 ROUTE = "app.api.routes.rc4_room_records"
 # C-05 (CD-36): the render path's resolver seam, which imports K-4b's service and nothing else of the room modules.
 SEAM = "app.services.rc3_approved_rooms"
+# Fact authority, Slice 2 (D4): the fact gate's reader of the approved place records (their place packs), through the
+# store (its switch); it imports the store and nothing else of the room modules.
+FACT_GATE = "app.services.rc4_fact_gate"
 SWITCH = "rc4_room_records_enabled"
 
 
@@ -48,7 +51,7 @@ def test_no_module_but_the_room_modules_imports_them():
         found = _imports(ast.parse(path.read_text(encoding="utf-8"))) & ROOM_MODULES
         if found:
             importers[_module(path)] = found
-    assert set(importers) <= ROOM_MODULES | {ROUTE, SEAM}, importers
+    assert set(importers) <= ROOM_MODULES | {ROUTE, SEAM, FACT_GATE}, importers
     assert importers == {"app.core.rc3_bible_room_import": {"app.core.rc3_bible_room_records"},
                          "app.services.rc3_bible_room_store": {"app.core.rc3_bible_room_import",
                                                                "app.core.rc3_bible_room_records"},
@@ -59,7 +62,8 @@ def test_no_module_but_the_room_modules_imports_them():
                          "app.services.rc4_room_background": {"app.core.rc3_bible_room_records",
                                                               "app.core.rc4_room_background",
                                                               "app.services.rc3_bible_room_store"},
-                         SEAM: {"app.services.rc4_room_background"}}
+                         SEAM: {"app.services.rc4_room_background"},
+                         FACT_GATE: {"app.services.rc3_bible_room_store"}}
 
 
 def test_only_the_store_reads_the_switch_and_it_is_off_by_default():

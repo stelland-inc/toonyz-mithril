@@ -43,6 +43,7 @@ import { usePromptReadingTranslation, type PromptReadingTranslation } from "../.
 import { useRc3StoryboardEdit } from "../hooks/useRc3StoryboardEdit";
 import { useRc3StoryboardBinding } from "../hooks/useRc3StoryboardBinding";
 import { BackgroundBindingPanel } from "./BackgroundBindingPanel";
+import { FactGateTasks } from "./FactGateTasks";
 import { RoomWarningsLine } from "./RoomWarningsLine";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
 import { useRc3LiveAssetSources } from "../hooks/useRc3LiveAssetSources";
@@ -284,15 +285,19 @@ function FrameCard({
           ) : (
             <div className="flex aspect-video items-center justify-center rounded-2xl border border-dashed border-line-strong bg-black/40 px-4 text-center text-sm text-ink-muted">
               {status === "failed" && frame?.error ? (
-                <span className="text-status-failed">{frame.error}</span>
+                <span className="text-status-failed">
+                  {frame.factGate?.status === "hold" ? t("rc3_fact_frame_held") : frame.error}
+                </span>
               ) : (
                 t(FRAME_STATUS_KEYS[status])
               )}
             </div>
           )}
-          {frame?.imageUrl && status === "failed" && frame.error && (
+          {frame?.imageUrl && status === "failed" && frame.error && frame.factGate?.status !== "hold" && (
             <div className="text-sm text-status-failed">{frame.error}</div>
           )}
+          {/* Fact authority (review M6): what a held keyframe waits for, in plain words; the codes in the fold. */}
+          {status === "failed" && frame?.factGate?.status === "hold" && <FactGateTasks gate={frame.factGate} />}
           {status === "done" && <VisualQaLine check={frame?.visualQa} testId={`frame-qa-${shotId}`} />}
           {status === "done" && <RoomWarningsLine trace={frame?.envTrace} testId={`frame-room-${shotId}`} />}
           {status === "done" && frame?.redrawnFor && frame.redrawnFor.length > 0 && (
@@ -594,9 +599,11 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
 
   const handleJobUpdate = useCallback((update: Rc3FrameJobUpdate) => {
     if (update.status === "failed" || update.status === "cancelled") {
-      setFrameError(`${update.shotId ?? ""}: ${update.error ?? update.status}`);
+      // Fact authority (review M6): a fact hold is named in plain words (its tasks show on the shot's card).
+      const held = String(update.error ?? "").startsWith("FACT_GATE_HOLD");
+      setFrameError(`${update.shotId ? shotLabel(t, update.shotId) : ""}: ${held ? t("rc3_fact_frame_held") : (update.error ?? update.status)}`);
     }
-  }, []);
+  }, [t]);
 
   const { submitJob, pendingCompletedUpdates, clearPendingUpdates } = useRc3FrameOrchestrator({
     projectId,
@@ -710,8 +717,12 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
     );
 
   // The review panel only when it has something to say; a clean storyboard gets one line in the summary.
+  // Fact authority: the fact check's tasks replace its raw codes in the checks list (the codes stay in the task's fold).
+  const factTasks = storyboard.factGate?.tasks ?? [];
+  const shownCheckErrors = factTasks.length > 0 ? storyboard.checkErrors.filter((code) => !code.startsWith("FACT_")) : storyboard.checkErrors;
   const reviewHasContent = Boolean(
     autoError ||
+      factTasks.length > 0 ||
       storyboard.error ||
       storyboard.issues.length > 0 ||
       storyboard.checkErrors.length > 0 ||
@@ -788,12 +799,13 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
               {storyboard.error.stage ? <span className="font-mono text-xs"> ({storyboard.error.stage})</span> : null}: {storyboard.error.message}
             </div>
           )}
+          <FactGateTasks gate={storyboard.factGate} onOpenShot={showGrid ? setOpenShotId : undefined} />
           {storyboard.storyboard &&
-            (storyboard.checkErrors.length > 0 ? (
+            (shownCheckErrors.length > 0 ? (
               <section className="space-y-2">
                 <h5 className="text-xs font-semibold uppercase tracking-[0.08em] text-status-failed">{t("rc3_storyboard_check_errors")}</h5>
                 <ul className="flex flex-wrap gap-1.5">
-                  {storyboard.checkErrors.map((code) => (
+                  {shownCheckErrors.map((code) => (
                     <li key={code} className="rounded-lg border border-status-failed/25 bg-status-failed/10 px-2 py-1 font-mono text-xs text-status-failed">
                       {code}
                     </li>

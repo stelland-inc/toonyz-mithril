@@ -63,7 +63,9 @@ from app.core import (
     rc3_video,
     rc3_visual_qa,
     rc3_voice_identity,
+    rc3_step3_approvers,
     rc3_voices,
+    rc4_fact_gate,
     story_abilities,
 )
 from app.core import rc3_native_audio as native_core
@@ -88,6 +90,7 @@ from app.services import provider_readiness, rc3_approved_rooms, rc3_identity_as
 from app.services import rc4_approved_look, rc4_render_pins
 from app.services import rc4_record_names as rc4_record_names_service
 from app.services import rc4_record_voice as rc4_record_voice_service
+from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
     get_seedance_token_cost,
@@ -288,6 +291,7 @@ def _job_error_code(code: str) -> str:
         SHOT_INPUT_CHANGED,
         LINE_TOO_LONG,
         ELEVENLABS_KEY_MISSING,
+        rc4_fact_gate.ERROR,  # Fact authority: held before anything was paid
     ) else "provider_error"
 
 
@@ -631,6 +635,49 @@ async def _keyframe_room(
     return out, text, {**(how or {"set": None}), "backgrounds": {a: drawn[a]["view"] for a in shared}}, record
 
 
+async def _fact_gate(runs: Any, ids: tuple, run_id: str, direction_doc: dict[str, Any], storyboard_doc: dict[str, Any],
+                     shot_id: str, frame: dict[str, Any], sources: dict[str, Any], live_sources: dict[str, Any],
+                     reference_ids: list[str], request: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+    """Fact authority, Step 6: the clip's gate record and the pictures it may send (``app.core.rc4_fact_gate``). Store
+    reads and pure checks only. An ability's effect is a candidate only where it would be sent (review M3: first-frame
+    mode sends the keyframe alone); the keyframe is compared once the state sheets are in the versions."""
+    project_id = ids[0]
+    built, refused = await rc4_fact_gate_service.package(runs, project_id, run_id)
+    rooms = await rc4_fact_gate_service.approved_places(project_id)  # Slice 2: Step 3 places
+    board = next((f for f in (storyboard_doc.get("storyboard") or {}).get("frames") or []
+                  if isinstance(f, dict) and f.get("shot_id") == shot_id), None)
+    result = rc4_fact_gate_service.shot(
+        direction_doc, shot_id, built=built, refused=refused, sources=live_sources, frame=board,
+        keyframe_fixes=settings.rc3_keyframe_fixes_enabled,
+        earlier=((storyboard_doc.get("factGate") or {}).get("shots") or {}).get(shot_id), rooms=rooms)
+    first_frame = (settings.rc3_first_frame_mode_enabled
+                   and rc3_video.frame_mode(request, frame, False)[0] == rc3_video.FIRST_FRAME)
+    extra = [] if first_frame else rc4_fact_gate_service.effect_candidates(*await ability_parts(
+        runs, project_id, direction_doc, shot_id, settings.rc3_abilities_enabled))
+    needed = [*reference_ids, *((result.get("versions") or {}).get("pictures") or {})]
+    picture_candidates = rc4_fact_gate_service.candidates(needed, sources, live_sources, extra)
+    sheets = await rc4_fact_gate_service.state_sheets_for(runs, project_id, picture_candidates, always=True)
+    result, approved = rc4_fact_gate_service.pictures(
+        direction_doc, result, picture_candidates, built=built, sources=live_sources, state_sheets=sheets, rooms=rooms)
+    result = rc4_fact_gate.with_findings(result, rc4_fact_gate.keyframe_findings(
+        frame, result["versions"], shot_id,
+        rc4_fact_gate.state_checker(direction_doc, sheets, rc3_step3_approvers.configured()), rooms=rooms))
+    return result, approved
+
+
+async def _base_of(runs: Any, ids: tuple, run_id: str, direction_doc: dict[str, Any], storyboard_doc: dict[str, Any],
+                   shot_id: str, live_sources: dict[str, Any]) -> tuple[str | None, Any]:
+    """Fact authority (review M2): ``(shot_id``'s facts as they are now, the state-sheet checker), for a chained clip's
+    freshness."""
+    built, refused = await rc4_fact_gate_service.package(runs, ids[0], run_id)
+    sheets = await rc4_fact_gate_service.state_sheets_for(runs, ids[0], [], always=True)
+    base = rc4_fact_gate_service.base_of(direction_doc, shot_id, built=built, refused=refused, sources=live_sources,
+                                         storyboard_doc=storyboard_doc,
+                                         keyframe_fixes=settings.rc3_keyframe_fixes_enabled,
+                                         rooms=await rc4_fact_gate_service.approved_places(ids[0]))
+    return base, rc4_fact_gate.state_checker(direction_doc, sheets, rc3_step3_approvers.configured())
+
+
 async def _identity_records(runs: Any, project_id: str) -> dict[str, dict[str, Any]]:
     """Audit P1.3: the project's identity records; {} when they cannot be read (fail-open)."""
     try:
@@ -892,9 +939,26 @@ async def _generate_in(
     if settings.rc3_background_binding_check_enabled and binding.get("code") in rc3_background_binding.ERRORS:
         raise ClipStopped(f"{rc3_background_binding.SHOT_PREFIX}_{binding['code']}",
                           rc3_background_binding.BINDING_MESSAGE, chain=False)
+    if settings.rc4_fact_gate_enabled:
+        # Slice 2 (D6): the clip continues its keyframe with exactly the approved pictures the keyframe was drawn from
+        # (its frozen snapshot), never pictures read again; the gate below checks they are still approved.
+        sources = rc4_fact_gate_service.from_snapshot(sources, (frame.get("factGate") or {}).get("snapshot"))
     request = rc3_video.clip_request(clip_job, frame, sources, reply_job["provider_prompt"])
     if keyframe_refs is not None:
         request["keyframeRefs"] = keyframe_refs
+    # Fact authority, Step 6 (rc4_fact_gate_enabled): the shot's facts as the keyframe's gate checks them, the keyframe
+    # itself (its current picture passed the gate, from facts still current) and every picture that may be sent, before
+    # the first paid call below (the identity crops, the line's voice, Seedance). A hold stops this clip only; the chain
+    # goes on to the next shot, which is checked the same way. Off: nothing is read or written.
+    fact_gate: dict[str, Any] | None = None
+    fact_gate_approved: dict[str, str] = {}
+    if settings.rc4_fact_gate_enabled:
+        fact_gate, fact_gate_approved = await _fact_gate(
+            runs, ids, run_id, direction_doc, storyboard_doc, shot_id, frame, sources, live_sources,
+            list(clip_job.get("reference_ids") or []), request)
+        await update_clip({"factGate": fact_gate})
+        if fact_gate["status"] == rc4_fact_gate.HELD:
+            raise ClipStopped(rc4_fact_gate.ERROR, rc4_fact_gate.hold_message(fact_gate))
     # RC4 SA-P4 P4-C-3 (owner decisions QPC3-5, QPC3-6): the shot's stamped reads come before the identity crops,
     # the line's TTS and Seedance, so a scene state that cannot be read stops the clip before anything is paid. They
     # are pure reads; their results go into the prompt below exactly as when they were read after the line was voiced.
@@ -1086,6 +1150,16 @@ async def _generate_in(
             and 1 <= into["depth"] <= rc3_scene_graph.MAX_CHAIN
         ):
             before = next((c for c in clips if c.get("shotId") == into["previous"]), None)
+            if (fact_gate is not None and before and before.get("status") == "done" and before.get("lastFrameUrl")
+                    and not (rc4_fact_gate.clip_passed(before) and rc4_fact_gate.fresh(
+                        before, *await _base_of(runs, ids, run_id, direction_doc, storyboard_doc, into["previous"],
+                                                live_sources)))):
+                # Fact authority: a previous clip that did not pass the gate lends no last frame; this clip starts from
+                # its own keyframe (which passed), as when there is no previous clip. Recorded as a note.
+                fact_gate = rc4_fact_gate.with_findings(fact_gate, [rc4_fact_gate.left_out(
+                    f"the last frame of {into['previous']}'s clip", shot_id,
+                    "that clip did not pass the fact check, or its facts changed since")])
+                before = None
             if before and before.get("status") == "done" and before.get("lastFrameUrl"):
                 start_url = before["lastFrameUrl"]
                 mode_fields = {"frameMode": "chain", "frameModeReason": None, "chainedFrom": into["previous"]}
@@ -1101,6 +1175,14 @@ async def _generate_in(
         room = max(0, rc3_video.REFERENCE_LIMIT - len(request["references"]) - len(card_refs))
         effects = story_abilities.effect_references(ability_uses, ability_profiles)
         request["references"].extend({k: e[k] for k in ("assetId", "name", "imageRef")} for e in effects[:room])
+    if fact_gate is not None:
+        # Fact authority: the references as they will be sent (crops in place of sheets, effects) trace to the pictures
+        # checked before anything was paid; otherwise nothing is voiced or rendered.
+        fact_gate = rc4_fact_gate.with_findings(
+            fact_gate, rc4_fact_gate.final_findings(request["references"], fact_gate_approved, shot_id))
+        await update_clip({"factGate": fact_gate})
+        if fact_gate["status"] == rc4_fact_gate.HELD:
+            raise ClipStopped(rc4_fact_gate.ERROR, rc4_fact_gate.hold_message(fact_gate))
     if keyframe_refs is not None:
         # S3-409's measure (review M-3): only when there is something to compare. In first-frame mode the keyframe is
         # the only image, and a keyframe with no recorded references has nothing to compare: both are "not measured"
@@ -1330,6 +1412,8 @@ async def _generate_in(
                     "status": "done",
                     **_fresh_draw(),
                     **{k: hit.get(k) for k in rc3_video.REUSED_FIELDS if k in hit},
+                    # Fact authority: the video this gate record passed (``rc4_fact_gate.clip_passed``).
+                    **({"factGate": {**fact_gate, "videoKey": hit["videoKey"]}} if fact_gate is not None else {}),
                     "chosenVideoKey": None,
                     "drawnAt": datetime.now(UTC).isoformat(),
                     "history": history,
@@ -1838,6 +1922,8 @@ async def _generate_in(
             "status": "done",
             "videoKey": video_key,
             "videoUrl": video_url,
+            # Fact authority: the video this gate record passed (``rc4_fact_gate.clip_passed``).
+            **({"factGate": {**fact_gate, "videoKey": video_key}} if fact_gate is not None else {}),
             # C-04: the request records of this clip's submits (ID and whether each was stored), only with its switch.
             **({"requestRecords": list(provider.records)}
                if isinstance(provider, rc3_request_record.RecordingVideoProvider) else {}),
@@ -2120,6 +2206,10 @@ async def _revoice_in(
     if not raw_key:
         raise ClipStopped("revoice_unavailable", "Only a finished clip with a stored raw render can be re-voiced")
     silent_raw = not previous.get("rawVideoKey")
+    if settings.rc4_fact_gate_enabled and not rc4_fact_gate.clip_passed(previous):
+        # Fact authority (review L2): a clip whose video did not pass the gate is not voiced again (nothing is paid).
+        raise ClipStopped(rc4_fact_gate.ERROR, f"{rc4_fact_gate.ERROR}: the clip of {shot_id} was not rendered through "
+                          "the fact check, so it is not voiced again. Nothing was charged.", chain=False)
     plan_job = next((j for j in plan_doc["plan"]["jobs"] if j["shot_ids"][0] == shot_id), None)
     if not plan_job:
         raise ClipStopped("invalid_request", f"Shot {shot_id} has no plan job", chain=False)
@@ -2232,6 +2322,10 @@ async def _revoice_in(
     timing = result.dialogue_timing if result.status == "applied" else fallback_timing
     fields: dict[str, Any] = {
         "videoKey": video_key,
+        # Fact authority (follow-up review N2): the revoiced video keeps the gate record of the clip it voiced again
+        # (refused above unless that clip passed), so it still counts as passed.
+        **({"factGate": {**previous["factGate"], "videoKey": video_key}}
+           if settings.rc4_fact_gate_enabled and rc4_fact_gate.clip_passed(previous) else {}),
         "videoUrl": video_url,
         "chosenVideoKey": None,
         "drawnAt": datetime.now(UTC).isoformat(),

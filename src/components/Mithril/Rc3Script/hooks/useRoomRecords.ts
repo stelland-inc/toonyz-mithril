@@ -9,11 +9,19 @@ import {
   isRoomRecordsOff,
   postAcceptWall,
   postAnswerCount,
+  postPackDecision,
+  postPackImport,
+  postPackSet,
+  postPackStart,
+  postPackConfirm,
+  postNewSpace,
   postImportRoom,
   postRoomDecision,
   RoomRecordsError,
   type RoomPage,
   type RoomRecordList,
+  type RoomPackKind,
+  type RoomPackSetEntry,
   type RoomWallId,
 } from '@/lib/rc4/roomRecords';
 
@@ -28,7 +36,17 @@ import {
 
 export type RoomRecordsStatus = 'loading' | 'ready' | 'off' | 'error';
 export type RoomRecordLoad = 'idle' | 'loading' | 'ready' | 'error' | 'gone';
-export type RoomAction = 'import' | `wall:${RoomWallId}` | `count:${string}` | 'approve' | 'discard';
+export type RoomAction =
+  | 'import'
+  | `wall:${RoomWallId}`
+  | `count:${string}`
+  | `pack:${string}`
+  | 'pack-import'
+  | 'pack-start'
+  | `pack-confirm:${string}`
+  | `pack-set:${string}`
+  | 'approve'
+  | 'discard';
 export interface RoomNotice {
   tone: 'error' | 'info';
   key: TranslationKey;
@@ -62,6 +80,18 @@ export function roomErrorKey(error: unknown): TranslationKey {
     case 'no_record':
     case 'NO_RECORD':
       return 'rc4_room_err_no_record';
+    case 'UNMAPPED':
+      return 'rc4_pack_err_unmapped';
+    case 'NO_WORLD':
+      return 'rc4_pack_err_no_world';
+    case 'NOTHING_TO_IMPORT':
+      return 'rc4_pack_err_nothing';
+    case 'PICTURE_URL':
+      return 'rc4_pack_err_picture';
+    case 'PACK_TWICE':
+      return 'rc4_pack_err_twice';
+    case 'NO_PACK':
+      return 'rc4_pack_err_no_pack';
     default:
       return 'rc4_room_err_other';
   }
@@ -209,6 +239,43 @@ export function useRoomRecords(projectId: string) {
       return where
         ? run(`count:${questionId}`, () => postAnswerCount({ ...where, questionId, keep }))
         : Promise.resolve(false);
+    },
+    /** Slice 2: accept or remove one place pack entry, or accept every suggestion of the pack. */
+    decidePack: (action: 'accept' | 'remove' | 'accept_all', kind?: RoomPackKind, entryId?: string) => {
+      const where = base();
+      return where
+        ? run(`pack:${action}:${kind ?? ''}:${entryId ?? ''}`, () => postPackDecision({ ...where, action, kind, entryId }))
+        : Promise.resolve(false);
+    },
+    /**
+     * Review H5: bring a measured room in as suggestions. `create` names the connected spaces that get a new record
+     * first (world room ID -> its name); `linked` the ones that have one.
+     */
+    importPack: (placeKey: string, worldRoomId: string, linked: Record<string, string>, create: Record<string, string>) => {
+      const where = base();
+      if (!where) return Promise.resolve(false);
+      return run('pack-import', async () => {
+        const keys: Record<string, string> = { ...linked };
+        for (const [worldRoomId_, name] of Object.entries(create)) {
+          keys[worldRoomId_] = (await postNewSpace({ projectId, name })).roomKey;
+        }
+        await postPackImport({ ...where, placeKey, worldRoomId, linked: keys });
+      });
+    },
+    /** World builder (W7): confirm a stale picture against the layout as it is now. */
+    confirmView: (viewId: string) => {
+      const where = base();
+      return where ? run(`pack-confirm:${viewId}`, () => postPackConfirm({ ...where, viewId })) : Promise.resolve(false);
+    },
+    /** Re-review R-1: start the place pack by hand (its own layout, or a connected place's). */
+    startPack: (joinRoomKey?: string) => {
+      const where = base();
+      return where ? run('pack-start', () => postPackStart({ ...where, joinRoomKey })) : Promise.resolve(false);
+    },
+    /** Review H5: the owner sets one place pack entry as their own design. */
+    setPack: (kind: RoomPackKind, value: Record<string, unknown>, also?: RoomPackSetEntry[]) => {
+      const where = base();
+      return where ? run(`pack-set:${kind}`, () => postPackSet({ ...where, kind, value, also })) : Promise.resolve(false);
     },
     decide: (action: 'approve' | 'discard', reason: string) => {
       const where = base();
