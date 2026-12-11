@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import ast
 import inspect
+import logging
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -652,3 +653,99 @@ async def test_m2_with_no_package_here_a_direction_that_cannot_be_read_is_not_co
     _world(monkeypatch, built=None, stored=stored)
     may = await S.same_records("p", "r", "d")
     assert await may("unbuilt_too") is True and await may("broken") is False
+
+
+# --- Phase A phase-end mutation follow-up (campaign 20261212T001302 on 037ff496d) --------------------------------------------
+
+
+def test_followup_the_switch_is_read_from_the_settings_given():
+    assert S.enabled(SimpleNamespace(rc4_step3_staleness_enabled=True)) is True
+    assert S.enabled(SimpleNamespace()) is False  # a settings object without the switch: off
+
+
+def test_followup_the_message_names_at_most_twelve():
+    names = [f"C_{n:02d}" for n in range(13)]
+    assert S.MOST_NAMED == 12
+    assert S.message(names) == ("An approved character or item in Step 3 changed after this direction was made: "
+                                + ", ".join(names[:12]) + " and 1 more. Make a new direction from the approved records.")
+    assert S.message([]) == ("An approved character or item in Step 3 changed after this direction was made. Make a new "
+                             "direction from the approved records.")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stored,reason", [(None, rc4_render_pins.MISSING),
+                                           ({"status": "FAILED"}, rc4_render_pins.NOT_BUILT)])
+async def test_followup_an_unknown_record_word_for_word(monkeypatch, on, stored, reason):
+    _world(monkeypatch, built=package(), stored=stored)
+    assert await S.direction_status(_Runs(), "p", "r", "d", DIRECTION_DOC) == {
+        "status": rc4_render_pins.UNKNOWN, "changed": [], "ids": [], "reason": reason, "more": 0}
+
+
+@pytest.mark.asyncio
+async def test_followup_a_package_that_cannot_be_built_says_why(monkeypatch, on):
+    built = package()
+    _world(monkeypatch, built=None, why="NOT_OPTED_IN", stored=stored_doc(built))
+    runs = _Runs()
+    record = await S.direction_status(runs, "p", "r", "d", DIRECTION_DOC)
+    assert record["reason"] == "NOT_OPTED_IN" and record["status"] == rc4_render_pins.UNKNOWN and runs.calls == []
+
+
+@pytest.mark.asyncio
+async def test_followup_a_run_or_direction_that_reads_as_nothing_is_still_compared(monkeypatch, on):
+    built = package()
+    _world(monkeypatch, built=built, stored=stored_doc(built))
+
+    class NoRun(_Runs):
+        async def get_run(self, project_id, run_id):
+            return None
+
+    record = await S.direction_status(NoRun(), "p", "r", "d", None)
+    assert record["status"] in (rc4_render_pins.CURRENT, rc4_render_pins.CHANGED)  # compared, never "could not"
+
+
+@pytest.mark.asyncio
+async def test_followup_a_failed_comparison_is_logged_with_its_trace(monkeypatch, on, caplog):
+    built = package()
+    _world(monkeypatch, built=built, stored=stored_doc(built))
+
+    def broken(*a, **k):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(rc4_render_pins, "compare_direction_package", broken)
+    with caplog.at_level(logging.WARNING, logger=S.logger.name):
+        record = await S.direction_status(_Runs(), "p", "r", "d9", DIRECTION_DOC)
+    assert record["reason"] == rc4_render_pins.STORED_READ_FAILED
+    assert [(r.getMessage(), bool(r.exc_info)) for r in caplog.records] == [
+        ("[RC4-STALE] the Step 3 records of direction d9 could not be compared", True)]
+
+
+@pytest.mark.asyncio
+async def test_followup_a_stored_digest_read_word_for_word(monkeypatch, on, caplog):
+    built = package()
+    docs = {"ok": stored_doc(built), "none": {"status": "FAILED"}, "empty": {**stored_doc(built), "digest": ""},
+            "number": {**stored_doc(built), "digest": 7}}
+
+    def stored(direction_id):
+        if direction_id == "broken":
+            raise RuntimeError("down")
+        return docs[direction_id]
+
+    _world(monkeypatch, built=built, stored=stored)
+    assert await S.stored_digest("p", "r", "ok") == docs["ok"]["digest"]
+    for d in ("none", "empty", "number"):
+        assert await S.stored_digest("p", "r", d) is None
+    with caplog.at_level(logging.WARNING, logger=S.logger.name):
+        assert await S.stored_digest("p", "r", "broken") is S.READ_FAILED
+    assert [(r.getMessage(), bool(r.exc_info)) for r in caplog.records] == [
+        ("[RC4-STALE] the stored package of direction broken could not be read", True)]
+
+
+@pytest.mark.asyncio
+async def test_followup_two_unreadable_directions_never_count_as_the_same(monkeypatch, on):
+    """Review M-2's rule, at its edge: when both reads fail, the two failures are not "the same package"."""
+    def stored(direction_id):
+        raise RuntimeError("down")
+
+    _world(monkeypatch, built=package(), stored=stored)
+    may = await S.same_records("p", "r", "d_broken")
+    assert await may("other_broken") is False
