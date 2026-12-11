@@ -21,6 +21,8 @@ export function useRc3Step() {
     projectId: currentProjectId,
     /** Batch 11: the project's series, for series-wide data such as the voice cast. */
     seriesId: currentProject?.seriesId ?? null,
+    /** #1105: `finalVideoUrl` as the project doc holds it (the legacy line). */
+    finalVideoUrl: currentProject?.finalVideoUrl ?? null,
     enabled: isRc3Enabled(),
     approver,
     stageIdOf,
