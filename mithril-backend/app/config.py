@@ -1248,6 +1248,41 @@ class Settings(BaseSettings):
     # crops and records as they are now and records what changed since (renderPins.keyframe): reported, never
     # redrawn. No request changes; off, nothing is read or written.
     rc4_render_pins_enabled: bool = False
+    # CC-3 (character consistency audit 2026-12-11, G-03/G-15; app/services/rc4_step3_staleness.py): a Direction whose
+    # approved Step 3 records changed since it stored its package feeds nothing. Direction approval, the storyboard
+    # (05), a frame draw or restore, the video plan (06), a clip (and its re-voice) and the final cut each refuse
+    # ``step3_changed`` (409) naming the changed script IDs, and a carry-over copies frames and clips only from a
+    # Direction built from the same approved records. Compares the package the Direction stored (E-03) with one built now
+    # (C-07's gated reader): an unknown answer (no stored package, records switch off, a read that fails) refuses
+    # nothing. Off: nothing is read and every response is as before. In no quality profile.
+    rc4_step3_staleness_enabled: bool = False
+    # CC-7 (character consistency audit 2026-12-11, G-05; app/core/rc4_record_voice.py): a clip's voices come from the
+    # speakers' approved Step 3 records and the Voice Bible. The native clip's voice references (#1041) are the Voice
+    # Bible voices the plan measured and gated (``choose_voice``), not the #1033 pick or a hash, and a voice the Bible does
+    # not allow stops the clip (VOICE_NOT_APPROVED); in the clip, its re-voice and the plan's line measurement, a
+    # speaker's gender is the approved record's (else the glossary's) and a staged character's life stage is its record
+    # state's where the glossary has that stage (the plan's voice gate uses the same rule). Each native reference records
+    # its profile and record. Reads the Step 3 package through C-07's gated reader; with no package a speaker's gender and
+    # stage come from the glossary, but the native voice is still the measured one (with the Voice Bible off, the listed
+    # voice the measurement uses, no longer the #1033 description cue). Turn on only with rc4_step3_staleness_enabled
+    # (review M-1: the plan and its clips must read the same approved records). Off: nothing is read and every request
+    # is as before. In no profile.
+    rc4_record_voices_enabled: bool = False
+    # CC-6 (character consistency audit 2026-12-11, G-04; app/core/rc4_video_plan_look.py): the video plan (06) is sent
+    # each character's approved Step 3 look (C-12's words: shared traits, the base age state, the ID's own state; costume
+    # included; the face left out where it is hidden) as that character asset's description, in place of the Korean
+    # sheet description; asset IDs are unchanged. A character with no usable approved look keeps its description. The
+    # plan records which characters were described from which record version (videoPlanLook). Reads the Step 3 package
+    # through C-07's gated reader and the face-hidden constraints. Turn on only with rc4_step3_staleness_enabled (a plan
+    # written from records that later change must not feed clips). Off: nothing is read and the 06 request is as before.
+    # In no profile.
+    rc4_video_plan_look_enabled: bool = False
+    # CC-11 (character consistency audit 2026-12-11, G-13; app/core/rc4_record_names.py): the pictures of one person at
+    # two ages are told apart in their reference labels: when the approved Step 3 record links IDs at different ages,
+    # each ID's keyframe labels, crop labels, clip roster lines and native speaker labels add its age ("Narin (child)'s
+    # face"). Names are never replaced and prompt text is unchanged. Reads the Step 3 package through C-07's gated
+    # reader. Off: nothing is read and every label is as before. In no profile.
+    rc4_record_names_enabled: bool = False
     # C-06 (S3-205, M7): with the scene graph's staging and the sheet look on, the LOOK block of a keyframe gives each
     # character with an approved Step 3 record version for its state in the scene that version's look text (shared
     # traits filled in, the state's own and the scene's outfit or condition applied, the owner's correction included),

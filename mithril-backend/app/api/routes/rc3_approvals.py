@@ -164,6 +164,16 @@ async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: Auth
         logger.warning(f"[RC3-APPROVAL] direction {request.direction_id} could not be read", exc_info=True)
         raise _refused(rc3_workflow.sheets_unreadable_refusal()) from error
     changed = await _changed_sheets_for_approval(service, request.project_id, current)
+    if current is not None:
+        # CC-3 (rc4_step3_staleness_enabled): a direction made before an approved Step 3 record changed is not approved.
+        # Off: nothing is read.
+        from app.services import rc4_step3_staleness
+
+        stale = await rc4_step3_staleness.refusal(service, request.project_id, request.run_id, request.direction_id,
+                                                  current)
+        if stale is not None:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                                detail={"code": rc4_step3_staleness.STEP3_CHANGED, "message": stale, "errors": []})
     try:
         approval = await service.write_approval(
             service.direction_ref(request.project_id, request.run_id, request.direction_id),

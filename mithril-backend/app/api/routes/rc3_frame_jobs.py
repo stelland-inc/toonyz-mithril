@@ -84,6 +84,7 @@ async def submit_rc3_frame_job(
                 "shot_input_changed",
                 "script_changed",
                 "sheets_changed",
+                "step3_changed",  # CC-3
                 "direction_changed",
                 # R0.2 / R0.3: the draw would lose its staging, or use the wrong background.
                 "staging_stale",
@@ -110,6 +111,7 @@ _RESTORE_STATUS = {
     "storyboard_not_ready": status.HTTP_409_CONFLICT,
     "script_changed": status.HTTP_409_CONFLICT,
     "sheets_changed": status.HTTP_409_CONFLICT,
+    "step3_changed": status.HTTP_409_CONFLICT,  # CC-3
     "direction_changed": status.HTTP_409_CONFLICT,
     "frame_busy": status.HTTP_409_CONFLICT,
     "frame_changed": status.HTTP_409_CONFLICT,

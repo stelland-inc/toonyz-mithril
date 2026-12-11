@@ -467,6 +467,7 @@ async def _refuse_frame_change(
         raise Rc3StoryboardRefused("direction_not_found", f"RC3 direction {direction_id} not found")
     _refuse_stale_direction(run, direction)
     await _refuse_stale_sheets(runs, project_id, direction)
+    await _refuse_stale_step3(runs, project_id, run_id, direction_id, direction)
     storyboard = await runs.get_storyboard(project_id, run_id, direction_id, storyboard_id)
     if not storyboard:
         raise Rc3StoryboardRefused("storyboard_not_found", f"RC3 storyboard {storyboard_id} not found")
@@ -622,6 +623,16 @@ async def _refuse_stale_sheets(runs: Any, project_id: str, direction: dict) -> N
     changed = await changed_sheets(runs, project_id, direction)
     if changed:
         raise Rc3StoryboardRefused("sheets_changed", sheets_changed_message(changed))
+
+
+async def _refuse_stale_step3(runs: Any, project_id: str, run_id: str, direction_id: str, direction: dict) -> None:
+    """CC-3 (``rc4_step3_staleness_enabled``): a direction whose approved Step 3 records changed since it was made must
+    not feed a downstream job. Off: nothing is read."""
+    from app.services import rc4_step3_staleness
+
+    text = await rc4_step3_staleness.refusal(runs, project_id, run_id, direction_id, direction)
+    if text is not None:
+        raise Rc3StoryboardRefused(rc4_step3_staleness.STEP3_CHANGED, text)
 
 
 class DuplicateGpuEvalJob(Exception):
@@ -2952,6 +2963,7 @@ class JobQueueService:
             )
         _refuse_stale_direction(run, direction)
         await _refuse_stale_sheets(runs, request.project_id, direction)
+        await _refuse_stale_step3(runs, request.project_id, request.run_id, request.direction_id, direction)
         # #1027 S3 (block): a shot written from beat text that has since changed waits for the PD
         # to edit, reset or keep it. Audit: 52.8% sandbox / 65.5% prod of shots echo their beats.
         noted = rc3_direction.beats_changed(direction, run.get("script") or {})
@@ -3142,6 +3154,7 @@ class JobQueueService:
             )
         _refuse_stale_direction(run, direction)
         await _refuse_stale_sheets(runs, request.project_id, direction)
+        await _refuse_stale_step3(runs, request.project_id, request.run_id, request.direction_id, direction)
         storyboard = await runs.get_storyboard(*args, request.storyboard_id)
         if not storyboard:
             raise Rc3StoryboardRefused(
@@ -3255,6 +3268,7 @@ class JobQueueService:
             )
         _refuse_stale_direction(run, direction)
         await _refuse_stale_sheets(runs, request.project_id, direction)
+        await _refuse_stale_step3(runs, request.project_id, request.run_id, request.direction_id, direction)
         storyboard = await runs.get_storyboard(*args, request.storyboard_id)
         if not storyboard:
             raise Rc3StoryboardRefused(
@@ -3413,6 +3427,20 @@ class JobQueueService:
         plan_doc = await runs.get_video_plan(*args, request.plan_id)
         if not plan_doc or not plan_doc.get("plan"):
             raise Rc3StoryboardRefused("plan_not_found", f"RC3 video plan {request.plan_id} not found")
+        from app.services import rc4_step3_staleness
+
+        if rc4_step3_staleness.enabled():
+            # CC-3: the cut of a direction whose approved Step 3 records changed is refused (Step 7 takes no clip made
+            # from an older approved character). Off: the cut reads nothing more, as before. A direction that cannot be
+            # read is not known to be stale and refuses nothing (review L-1: no new way to fail).
+            try:
+                direction = await runs.get_direction(request.project_id, request.run_id, request.direction_id)
+            except Exception:  # noqa: BLE001
+                logger.warning(f"[RC4-STALE] direction {request.direction_id} could not be read for the cut",
+                               exc_info=True)
+                direction = None
+            if direction:
+                await _refuse_stale_step3(runs, request.project_id, request.run_id, request.direction_id, direction)
         plan_shots = {j["shot_ids"][0] for j in plan_doc["plan"].get("jobs", [])}
         seen: set[str] = set()
         for clip in request.clips:

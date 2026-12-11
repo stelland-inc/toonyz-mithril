@@ -263,6 +263,21 @@ SWITCHES: tuple[S, ...] = (
       "each character's approved Step 3 record (hair, outfit, marks, a hidden face); English only (Question B)",
       # It acts only where the check runs and the LOOK system it checks against is on.
       needs=("rc3_visual_qa_enabled", "rc3_scene_graph_enabled", "rc3_sheet_look_enabled")),
+    # Character consistency (audit 2026-12-11, roadmap CC-1..CC-14), work/character-identity.
+    S("rc4_step3_staleness_enabled", "CC", "CC-3: a direction whose approved Step 3 records changed feeds nothing "
+      "(approval, storyboard, frame, video plan, clip and cut refuse step3_changed); carry-over only between directions "
+      "built from the same records"),
+    S("rc4_record_voices_enabled", "CC", "CC-7: native clip voices are the Voice Bible voices the plan measured; gender "
+      "and life stage from the approved Step 3 record; a voice the Bible refuses stops the clip",
+      # Review M-1: the plan and its clips read the same approved records only while CC-3 refuses a changed one.
+      needs=("rc4_step3_staleness_enabled",),
+      # Both change the voiced clips' requests (the fact gate checks the clip's pictures; CC-7 picks its voices).
+      interacts=("rc4_fact_gate_enabled",)),
+    S("rc4_record_names_enabled", "CC", "CC-11: the reference labels of one person's pictures at two ages say which age, "
+      "from the approved Step 3 record (names and prompt text unchanged)"),
+    S("rc4_video_plan_look_enabled", "CC", "CC-6: the video plan (06) describes each character by its approved Step 3 look "
+      "(C-12's words) in place of the Korean sheet description; asset IDs unchanged",
+      needs=("rc4_step3_staleness_enabled",)),
 )
 
 
@@ -346,6 +361,18 @@ NOT_REACHED: frozenset[str] = frozenset({
     # or off; with the Step 3 records switch off (the matrix's local set) it reads nothing either. Its on behaviour is
     # tests/test_rc4_render_c07_pins.py; off, gate closed, wired and broken, tests/test_rc4_render_c07_pins_off.py.
     "rc4_render_pins_enabled",
+    # CC-3: read by the job creators, the Direction approval route and the carry-over (none driven here), and it reads only
+    # through the Step 3 package's gate, which the matrix's local set keeps closed, so no request changes. Its on and off
+    # behaviour is tests/test_rc4_cc3_step3_staleness.py.
+    "rc4_step3_staleness_enabled",
+    # CC-6: reached by the 06 request, but it reads only through the Step 3 package's gate, which the matrix's local set
+    # keeps closed (no opted-in project), so 06 is sent the sheet descriptions as before. Its on and off requests are
+    # tests/test_rc4_cc6_video_plan_look.py. It leaves this list when a project is opted in to the Step 3 records.
+    "rc4_video_plan_look_enabled",
+    # CC-11: reached by every keyframe draw and clip submit, but it reads only through the Step 3 package's gate, which
+    # the matrix's local set keeps closed, so no name or label changes. Its on and off behaviour is
+    # tests/test_rc4_cc11_record_names.py. It leaves this list when a project is opted in to the Step 3 records.
+    "rc4_record_names_enabled",
     # C-06: reached where a keyframe or clip builds a LOOK block, but it reads only through the Step 3 package's gate,
     # which the matrix's local set keeps closed (the Step 3 records switch off), so no request changes. Its on requests
     # are tests/test_rc4_render_c06_approved_look.py; off, gate closed, wired and broken,

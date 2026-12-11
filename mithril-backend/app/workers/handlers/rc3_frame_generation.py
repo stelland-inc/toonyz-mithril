@@ -57,8 +57,10 @@ from app.providers.image.gemini import text_templates as gemini_text_templates
 from app.runtime import progress
 from app.runtime.errors import STATE_UNAVAILABLE
 from app.core import rc3_request_record as rc3_request_record_core
+from app.core import rc4_record_names
 from app.services import rc3_approved_rooms, rc3_camera_shadow, rc3_identity_assets, rc3_neighbours, rc3_request_record
 from app.services import rc4_approved_look, rc4_render_pins
+from app.services import rc4_record_names as rc4_record_names_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services import rc3_world_model as rc3_world_model_service
 from app.services import rc3_places as rc3_places_service
@@ -567,8 +569,10 @@ async def process_rc3_frame(job_id: str) -> dict:
             # shows (the text says "Narin", not C_NARIN_PRESENT), and each sheet and background gets
             # its card: hair, face and costume, or door, windows and furniture, read once and cached.
             cards, place_card = await _cards(job, runs, project_id, direction_doc, references, images, cast)
+            # CC-11: with the job's age words, one person's sheets at two ages say which age; else as before.
             labels = [
-                f"{cast[_entity(r.get('assetId'))]}'s character sheet"
+                f"{rc4_record_names.aged(_entity(r.get('assetId')), cast[_entity(r.get('assetId'))])}"
+                "'s character sheet"
                 if _entity(r.get("assetId")) in cast and not r.get("crop")
                 and not r.get(rc3_identity.EDGE_MARK) else label  # CD-109 A: an edge partner keeps its label
                 for r, label in zip(references, labels, strict=False)
@@ -984,7 +988,11 @@ async def process_rc3_frame(job_id: str) -> dict:
     try:
         # S2-A: A2 and A3 apply to every stamped read of this job (the request and its check) with the switch on.
         with rc3_step5_request_fixes.applied(rc3_step5_request_fixes.enabled(settings)):
-            result = await steps()
+            # CC-11 (rc4_record_names_enabled): the age words of one person's pictures at two ages. Off: no read.
+            record_names = (await rc4_record_names_service.words_for_run(runs, project_id, run_id)
+                            if rc4_record_names_service.enabled(settings) else None)
+            with rc4_record_names.use(record_names):
+                result = await steps()
     except rc3_scene_graph.StampedGraphError as exc:
         # RC4 SA-P4 P4-C-2: a stamped scene state that cannot be read (no v2 reader, an unwalked scene, a
         # tampered stamp) fails the frame with the runtime's code, never retried. Every stamped read comes

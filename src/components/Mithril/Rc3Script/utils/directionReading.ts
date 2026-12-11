@@ -158,6 +158,9 @@ export function approvalRefusalText(t: T, code: string | undefined, count: numbe
       return t('rc3_direction_approve_direction_changed');
     case 'script_changed':
       return t('rc3_direction_approve_script_changed');
+    case 'step3_changed':
+      // CC-3: an approved Step 3 character or item changed after this direction was made (the server refuses).
+      return t('rc3_direction_approve_step3_changed');
     default:
       return t('rc3_direction_approve_failed');
   }

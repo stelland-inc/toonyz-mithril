@@ -95,6 +95,18 @@ def build(plan_jobs: list[dict[str, Any]], direction_doc: dict[str, Any], script
     return {"lines": entries, "issues": sum(len(e["issues"]) for e in entries)}
 
 
+def _voice_of(voiced: Any, speaker: Any) -> dict[str, Any]:
+    """CC-7 (the 9 Dec audit's S7-1): what the clip voiced for ``speaker``. A lip-sync clip stores one voice (a map); a
+    native clip (#1041) stores one entry per speaker (a list), on which ``.get`` raised: the entry of that speaker, else
+    the first one (so another speaker is reported as voiced), else nothing."""
+    if isinstance(voiced, dict):
+        return voiced
+    if isinstance(voiced, list):
+        entries = [v for v in voiced if isinstance(v, dict)]
+        return next((v for v in entries if v.get("speaker") == speaker), entries[0] if entries else {})
+    return {}
+
+
 def attribution(record: dict[str, Any] | None, clips: list[dict[str, Any]], *, bible: bool) -> list[dict[str, Any]]:
     """Test 7: each voiced line against what its clip voiced. ``[{lineId, code, message}]``.
 
@@ -110,7 +122,7 @@ def attribution(record: dict[str, Any] | None, clips: list[dict[str, Any]], *, b
             continue
         line_id = line.get("lineId")
         if line.get("role") == LIPSYNC:
-            voice = clip.get("lipsyncVoice") or {}
+            voice = _voice_of(clip.get("lipsyncVoice"), line.get("speaker"))
             if voice and voice.get("speaker") != line.get("speaker"):
                 out.append({"lineId": line_id, "code": VOICE_SPEAKER_MISMATCH,
                             "message": f"{line_id} is {line.get('speaker')}'s, the clip voiced {voice.get('speaker')}"})

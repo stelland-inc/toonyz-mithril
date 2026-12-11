@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from app.core import rc3_identity as identity
-from app.core import rc3_visual_qa
+from app.core import rc3_visual_qa, rc4_record_names
 from app.core.rc3_direction import CHARACTER_PREFIX
 
 logger = logging.getLogger(__name__)
@@ -178,7 +178,9 @@ async def identity_references(
             out.append(reference)
             chosen[entity] = {"crops": None, "reason": pick["reason"], "legacyReference": True}
             continue
-        out.extend(identity.replace(reference, doc or {}, pick["use"], name))
+        # CC-11 (rc4_record_names_enabled): the crops' labels say the age of one person seen at two ages; the crop call
+        # itself is given the name as before (review L-3).
+        out.extend(identity.replace(reference, doc or {}, pick["use"], rc4_record_names.aged(entity, name) or name))
         chosen[entity] = {"crops": pick["use"], "reason": pick["reason"], "cropKey": (doc or {}).get("key")}
     return out, chosen
 

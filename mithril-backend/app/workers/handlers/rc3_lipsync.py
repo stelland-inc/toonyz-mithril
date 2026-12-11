@@ -45,6 +45,7 @@ from app.core import (
     rc3_vocal_state,
     rc3_voice_performance,
     rc3_voices,
+    rc4_record_voice,
     speech_language,
     story_identity,
 )
@@ -483,7 +484,8 @@ async def choose_voice(
     if settings.rc3_voice_bible_enabled:
         from app.workers.handlers import rc3_voices
 
-        choice = await rc3_voices.resolve(project_id, speaker)
+        facts = rc4_record_voice.of(speaker)  # CC-7: the speaker's approved record facts, when the job carries them
+        choice = await (rc3_voices.resolve(project_id, speaker, facts) if facts else rc3_voices.resolve(project_id, speaker))
         if settings.rc3_voice_identity_enabled:
             from app.core import rc3_voice_identity as identity
 
@@ -579,10 +581,12 @@ async def speaker_gender(project_id: str, speaker: str) -> str | None:
     """The speaker's gender from the project glossary, or None (fail-open: any error or gap)."""
     try:
         doc = await get_id_converter_service().get_data(project_id)
-        return glossary_genders((doc or {}).get("glossary")).get(speaker)
+        glossary = glossary_genders((doc or {}).get("glossary")).get(speaker)
     except Exception:
         logger.warning("[RC3-LIPSYNC] could not read the glossary gender for %s", speaker, exc_info=True)
-        return None
+        glossary = None
+    # CC-7: the approved Step 3 gender wins when the current job carries the speaker's record facts (switch on).
+    return rc4_record_voice.gender_of(speaker, glossary)
 
 
 _voice_check_day: str | None = None
@@ -659,7 +663,7 @@ async def listed_voice(project_id: str, speaker: str) -> str | None:
     pick = (picks or {}).get(ref)
     if pick and any(v["id"] == pick for v in rc3_voices.character_voices()):
         return pick
-    return voice_for_speaker(ref, gender=genders.get(ref))
+    return voice_for_speaker(ref, gender=rc4_record_voice.gender_of(ref, genders.get(ref)))  # CC-7: approved first
 
 
 async def voiced_lines(project_id: str, found: dict[str, Any]) -> list[VoicedLine]:
