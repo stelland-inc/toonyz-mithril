@@ -29,7 +29,7 @@ import { fetchRc3PlaceNeeds, type Rc3PlaceNeeds, type Rc3Wall } from "@/lib/rc3/
 import type { Rc3Direction, Rc3DirectionStatus, Rc3Issue, Rc3Run } from "../../services/firestore/types";
 import { adviceLabel, shotIdTest, shotRuleLabel } from "../utils/directionReading";
 import { SHOT_BUDGET } from "../utils/directionReading";
-import { REVIEW_GROUPS, adviceGroup, checkItems, stagingWarnings, type CheckItem, type Readiness, type ReviewGroup, type ReviewSeverity } from "../utils/directionReview";
+import { FACT_KIND, REVIEW_GROUPS, VIEWPOINT_MISSING, adviceGroup, checkItems, stagingWarnings, type CheckItem, type Readiness, type ReviewGroup, type ReviewSeverity } from "../utils/directionReview";
 import { sceneLabel, shotLabel } from "../utils/shotLabels";
 import { ReviewContinue } from "./ReviewContinue";
 
@@ -426,11 +426,90 @@ export function ReadinessCard({ state, counts, children }: { state: Readiness; c
   );
 }
 
+/**
+ * Slice 3: the owner chooses where the camera stands in a shot whose camera side nobody decided. Each side of the door
+ * is offered with who stands there (a proposal from the staging, never applied by itself); the camera can also take one
+ * person's place (their point of view). The direction is approved again afterwards.
+ */
+function ViewpointChoice({ projectId, runId, direction, shotId }: { projectId: string; runId: string; direction: Rc3Direction; shotId: string }) {
+  const { t } = useLanguage();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const finding = (direction.factCheck?.blocking ?? []).find((b) => b.shotId === shotId && b.code === VIEWPOINT_MISSING);
+  const candidates = finding?.candidates ?? [];
+  if (candidates.length === 0 || !direction.directionDigest) return null;
+  const choose = async (stand: string) => {
+    setBusy(stand);
+    setError(null);
+    try {
+      const response = await fetch("/api/rc3-direction/orchestrator/viewpoint", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId, runId, directionId: direction.id, baseDigest: direction.directionDigest, shotId, stand }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        setError(typeof body.error === "string" ? body.error : t("rc4_fact_viewpoint_failed"));
+      } else {
+        setSaved(true);
+      }
+    } catch {
+      setError(t("rc4_fact_viewpoint_failed"));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const option = (key: string, label: string) => (
+    <li key={key}>
+      <Button type="button" size="sm" variant="outline" className="h-auto min-h-8 whitespace-normal py-1.5 text-left" disabled={busy !== null} onClick={() => void choose(key)} data-testid={`viewpoint-${key}`}>
+        {busy === key ? <Loader2 aria-hidden className="size-3.5 animate-spin" /> : <Camera aria-hidden className="size-3.5" />}
+        {label}
+      </Button>
+    </li>
+  );
+  return (
+    <div className="space-y-2 pt-1" data-testid="viewpoint-choice">
+      <p className="text-xs font-medium text-ink-muted">{t("rc4_fact_viewpoint_pick")}</p>
+      <ul className="flex flex-col gap-1.5">
+        {candidates.flatMap((c) => [
+          option(c.zone, interpolate(t("rc4_fact_viewpoint_side"), { place: c.label || t("rc4_fact_viewpoint_unnamed"), people: c.people.join(", ") || "-" })),
+          ...c.entities.map((entity, i) => option(entity, interpolate(t("rc4_fact_viewpoint_eyes"), { name: c.people[i] ?? entity }))),
+        ])}
+      </ul>
+      {saved && <p role="status" className="text-xs text-status-completed">{t("rc4_fact_viewpoint_saved")}</p>}
+      {error && <p role="alert" className="text-xs text-status-failed">{error}</p>}
+    </div>
+  );
+}
+
+/** Slice 3: the server's own sentence for a fact check row, one click away (it names what was said and what is approved). */
+function factDetail(t: (key: TranslationKey) => string, direction: Rc3Direction, item: CheckItem): ReactNode {
+  const [, code, shot] = item.code.split(":");
+  const found = (direction.factCheck?.blocking ?? []).find((b) => b.code === code && b.shotId === shot);
+  return found ? <TechnicalDetails label={t("rc4_fact_detail_label")}>{found.message}</TechnicalDetails> : null;
+}
+
 /** What stands in the way, then what to look at by kind. Every row says what, where, why and what to do. */
 export function DirectionReview(ctx: ReviewContext & { findings: ReviewItem[] }) {
   const { t } = useLanguage();
   const { direction, run, projectId, editable, scriptCurrent, changedSheets, findings, onOpenShot } = ctx;
-  const checks = direction.direction ? checkItems(direction).map((item) => checkRow(t, item, editable)) : [];
+  const checks = direction.direction
+    ? checkItems(direction).map((item) => {
+        const row = checkRow(t, item, editable);
+        if (item.kind !== FACT_KIND) return row;
+        const viewpoint = item.code.split(":")[1] === VIEWPOINT_MISSING && item.shotId;
+        return {
+          ...row,
+          body: (
+            <>
+              {viewpoint ? <ViewpointChoice projectId={projectId} runId={run.id} direction={direction} shotId={item.shotId!} /> : null}
+              {factDetail(t, direction, item)}
+            </>
+          ),
+        };
+      })
+    : [];
   const rows = [...checks, ...findings];
   const placeName = (value: string) => (/^[A-Z][A-Z0-9_]*$/.test(value) ? ctx.nameOf(value) : value);
   return (

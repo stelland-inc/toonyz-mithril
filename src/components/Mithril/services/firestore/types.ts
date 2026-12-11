@@ -3556,6 +3556,35 @@ export interface Rc3DirectionAdvice {
   detail?: unknown;
 }
 
+/** Slice 3: one side of a door where the camera could stand (a proposal; the owner chooses). */
+export interface Rc3ViewpointCandidate {
+  zone: string;
+  label: string | null;
+  people: string[];
+  entities: string[];
+}
+
+/** Slice 3: one finding of a direction's fact check that stops its approval. */
+export interface Rc3DirectionFactFinding {
+  shotId: string;
+  code: string;
+  step: string;
+  subject: string;
+  message: string;
+  path?: string;
+  candidates?: Rc3ViewpointCandidate[];
+}
+
+/** Slice 3: the direction's fact check (backend `rc4_direction_facts.summary`). */
+export interface Rc3DirectionFactCheck {
+  schema: string;
+  directionDigest: string | null;
+  status: 'pass' | 'hold';
+  blocking: Rc3DirectionFactFinding[];
+  failed?: boolean;
+  stagingStale?: boolean;
+}
+
 export interface Rc3Direction {
   id: string;
   /** Audit P2.2: the running direction job's phase and ETA. */
@@ -3582,6 +3611,10 @@ export interface Rc3Direction {
   sceneGraphs?: Record<string, Rc3SceneGraphEntry>;
   /** The direction digest the graphs were made for; stale when it differs from directionDigest. */
   sceneGraphDigest?: string | null;
+  /** Slice 3: the direction checked against the approved Step 3 facts (rc4_fact_gate_enabled only). */
+  factCheck?: Rc3DirectionFactCheck | null;
+  /** Slice 3: where the camera stands in a shot, as the owner chose it (shot id → zone or person id). */
+  viewpoints?: Record<string, { stand: string; by?: string; at?: string }> | null;
   /** Batch 7: the sound the final cut lays under each scene, from the scene graphs. */
   soundPlan?: Rc3SoundPlan | null;
   /** Batch 16: approved series facts this staging disagrees with (warnings for the PD). */
