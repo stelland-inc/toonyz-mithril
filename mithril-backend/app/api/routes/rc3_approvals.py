@@ -20,18 +20,29 @@ from pydantic import BaseModel, Field
 from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import (
     SeriesCheckedRoute,
+    require_project_access,
     require_project_decider,
     require_project_owner,
     require_series_of_project_access,
 )
 from app.config import get_settings
 from app.core import rc3_continuity_calibration as cal
-from app.core import rc3_derived, rc3_ledger, rc3_script, rc3_state_review, rc3_workflow
+from app.core import (
+    rc3_derived,
+    rc3_direction,
+    rc3_export_check,
+    rc3_final_approval,
+    rc3_ledger,
+    rc3_script,
+    rc3_state_review,
+    rc3_workflow,
+)
 from app.core import rc3_source_version as sv
 from app.core.rc3_workflow import ApprovalRefusedError
+from app.models.job import JobType
 from app.services import firestore as firestore_service
-from app.services import rc3_derived_inputs
-from app.services.firestore import get_rc3_run_service
+from app.services import rc3_derived_inputs, rc3_final_approval_inputs
+from app.services.firestore import get_job_queue_service, get_rc3_run_service
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +82,20 @@ class Rc3StateReviewAnswerRequest(BaseModel):
     reason: str = Field(default="", max_length=500)
     # The item's latest answer as loaded (None for its first): a later answer supersedes it, never another (D-4).
     supersedes: str | None = None
+
+
+class Rc3FinalApprovalRequest(BaseModel):
+    """#1105: approve one finished cut as its story part's final video."""
+
+    project_id: str
+    cut_job_id: str
+    approver_name: str = Field(default="", max_length=200)
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class Rc3FinalWithdrawRequest(BaseModel):
+    project_id: str
+    part_index: int = Field(ge=0)
 
 
 def _json(approval: dict[str, Any]) -> dict[str, Any]:
@@ -487,3 +512,137 @@ async def rc3_continuity_rules(user: AuthenticatedUser) -> dict:
     history = await service.list_continuity_history(CONTINUITY_HISTORY_LIMIT)
     return continuity_rules_view(record, aggregates, history)
 
+
+
+# --- #1105: the final approval of a story part -----------------------------------------------------------------------
+
+
+def _cut_is_deliverable(cut: dict[str, Any]) -> bool:
+    """Spec fact 3: with a manifest, the export check's rule; without one, a completed cut with no error."""
+    if cut.get("status") != "completed" or not cut.get("videoUrl"):
+        return False
+    manifest = cut.get("manifest")
+    if manifest:
+        return rc3_export_check.is_deliverable(manifest)
+    return not cut.get("error")
+
+
+def _not_found(message: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"code": "not_found", "message": message, "errors": []})
+
+
+async def _part_sources(runs: Any, project_id: str, heads: dict[int, dict | None], own: int, own_current: bool) -> dict[int, bool]:
+    """D12: per part, whether the run of its current approval still matches the story (read before the transaction)."""
+    result: dict[int, bool] = {own: own_current}
+    for index, head in heads.items():
+        current = (head or {}).get("current")
+        if index == own or not current:
+            continue
+        run = await runs.get_run(project_id, (current.get("cut") or {}).get("runId") or "")
+        result[index] = bool(run) and await rc3_final_approval_inputs.source_current(project_id, run) != sv.OUTDATED
+    return result
+
+
+@router.post("/final")
+async def approve_rc3_final(request: Rc3FinalApprovalRequest, user: AuthenticatedUser) -> dict:
+    """Approve a finished cut as its part's final video (spec §6, checks in order, the first failure answers).
+
+    The chain is read once (``rc3_final_approval_inputs.read_chain``), so a sheet read that fails answers 503 before the
+    chain checks below, which a script that is not approved would otherwise answer first."""
+    await require_project_access(request.project_id, user)
+    await require_project_decider(request.project_id, user)
+    job = await get_job_queue_service().get_job(request.cut_job_id)
+    if not job:
+        raise _not_found(f"Job {request.cut_job_id} not found")
+    if job.type != JobType.RC3_CUT or job.project_id != request.project_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "invalid_request", "message": f"Job {request.cut_job_id} is not a cut of this project", "errors": []},
+        )
+    runs = get_rc3_run_service()
+    ids = (request.project_id, job.rc3_run_id or "", job.rc3_direction_id or "", job.rc3_storyboard_id or "",
+           job.rc3_plan_id or "")
+    try:
+        cut = await runs.get_cut(*ids, request.cut_job_id) or {}
+        if not _cut_is_deliverable(cut):
+            raise ApprovalRefusedError("cut_not_deliverable", "This cut is not finished or did not pass the export check")
+        used = {c.get("shot_id"): c.get("video_key") for c in job.rc3_cut_clips or [] if c.get("shot_id") and c.get("video_key")}
+        if not used:
+            raise ApprovalRefusedError("cut_draws_unknown", "This cut does not say which takes it used")
+        reading = await rc3_final_approval_inputs.read_chain(
+            runs, request.project_id, run_id=ids[1], direction_id=ids[2], storyboard_id=ids[3], plan_id=ids[4],
+            cut_id=request.cut_job_id, used_draws=used,
+        )
+        if reading is None:
+            raise ApprovalRefusedError("not_found", "The run, direction, storyboard or plan of this cut is gone")
+        if not rc3_final_approval_inputs._approved_script(reading.run):
+            raise ApprovalRefusedError("script_not_approved", "The script is not approved")
+        if reading.source == sv.OUTDATED:
+            raise ApprovalRefusedError("script_source_outdated", "The script was written from an earlier story")
+        if not rc3_final_approval_inputs._approved_direction(reading.direction):
+            raise ApprovalRefusedError("direction_not_approved", "The direction is not approved")
+        if not rc3_script.direction_is_current(reading.run, reading.direction):
+            raise ApprovalRefusedError("script_changed", "The script changed after this direction was made")
+        if reading.changed_sheets:
+            raise ApprovalRefusedError(
+                "sheets_changed", f"A sheet changed after this direction was made: {', '.join(reading.changed_sheets)}",
+                sheets=list(reading.changed_sheets),
+            )
+        if not rc3_direction.storyboard_is_current(reading.direction, reading.storyboard) or not reading.storyboard_approved_all:
+            raise ApprovalRefusedError("storyboard_not_approved", "The storyboard is not approved or not made from this direction")
+        if not reading.plan_current:
+            raise ApprovalRefusedError("storyboard_changed", "The storyboard changed after this video plan was made")
+
+        candidate = {
+            "cut": {
+                "runId": ids[1], "directionId": ids[2], "storyboardId": ids[3], "planId": ids[4],
+                "cutId": request.cut_job_id, "videoKey": cut.get("videoKey"), "videoUrl": cut.get("videoUrl"),
+                "durationSec": cut.get("durationSec"),
+            },
+            "cutMadeAt": cut.get("createdAt"),
+            "pins": reading.pins,
+            "pinsHash": rc3_final_approval.pins_hash(reading.pins),
+        }
+        changes = rc3_final_approval.final_approval_changes(candidate, reading.now)
+        if changes:
+            refused = ApprovalRefusedError(
+                "inputs_changed", "What this cut was made from changed",
+                [c["kind"] + (f":{c['id']}" if c.get("id") else "") for c in changes],
+            )
+            detail = refused.detail()
+            detail["changes"] = changes
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
+
+        codes = reading.codes
+        reason, reason_from = rc3_final_approval.resolve_reason(
+            codes, (cut.get("manifest") or {}).get("override"), request.reason
+        )
+        part_index = int((reading.run.get("source") or {}).get("partIndex") or 0)
+        count = await rc3_final_approval_inputs.part_count(request.project_id)
+        heads = await runs.get_final_heads(request.project_id, count)
+        sources = await _part_sources(runs, request.project_id, heads, part_index, reading.source != sv.OUTDATED)
+        stored = await runs.write_final_approval(
+            request.project_id, part_index,
+            {**candidate, "approvedBy": {"id": user.uid, "name": request.approver_name}, "codes": codes,
+             "reason": reason, "reasonFrom": reason_from},
+            count, sources,
+        )
+    except ApprovalRefusedError as refused:
+        raise _refused(refused) from refused
+    logger.info(f"[RC3-APPROVAL] cut {request.cut_job_id} approved as final of part {part_index} by {user.uid}")
+    return {"record": jsonable_encoder(stored)}
+
+
+@router.post("/final/withdraw")
+async def withdraw_rc3_final(request: Rc3FinalWithdrawRequest, user: AuthenticatedUser) -> dict:
+    """Withdraw a part's final approval; the project's ``finalVideoUrl`` is cleared in the same transaction."""
+    await require_project_access(request.project_id, user)
+    await require_project_decider(request.project_id, user)
+    try:
+        stored = await get_rc3_run_service().withdraw_final_approval(
+            request.project_id, request.part_index, {"id": user.uid, "name": _actor(user)["name"]}
+        )
+    except ApprovalRefusedError as refused:
+        raise _refused(refused) from refused
+    logger.info(f"[RC3-APPROVAL] final approval of part {request.part_index} withdrawn by {user.uid}")
+    return {"record": jsonable_encoder(stored)}
