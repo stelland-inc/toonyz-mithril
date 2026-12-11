@@ -177,7 +177,6 @@ async def accept_rc3_cut(job_id: str, request: Rc3CutAcceptRequest, user: Authen
         "codes": list(manifest.get("blocking") or []),
     }
     await runs.update_cut(*ids, {"manifest": {"override": override}})
-    await runs.set_project_final_video(job.project_id, cut["videoUrl"])
-    logger.info(f"[RC3-CUT-API] {job_id} accepted as final by {user.uid} despite {override['codes']}")
+    logger.info(f"[RC3-CUT-API] {job_id} accepted by {user.uid} despite {override['codes']}")
     return {"job_id": job_id, "accepted": True, "override": override}
 
