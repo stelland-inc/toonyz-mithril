@@ -593,7 +593,7 @@ def _fake_places(monkeypatch):
 
     PLACES["rooms"] = {}
 
-    async def approved_places(project_id):
+    async def approved_places(project_id, strict=False):
         return copy.deepcopy(PLACES["rooms"])
 
     monkeypatch.setattr(service, "approved_places", approved_places)

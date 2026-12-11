@@ -3300,11 +3300,9 @@ VIEWPOINTS = "viewpoints"
 
 
 def declared_viewpoint(direction_doc: dict[str, Any] | None, shot_id: str) -> str | None:
-    """The stand (a zone ID or a person's entity ID) the owner declared for ``shot_id``, or None."""
-    entry = (((direction_doc or {}).get(VIEWPOINTS) or {}) if isinstance((direction_doc or {}).get(VIEWPOINTS), dict)
-             else {}).get(shot_id)
-    stand = entry.get("stand") if isinstance(entry, dict) else None
-    return stand if isinstance(stand, str) and stand else None
+    """The stand (a zone ID or a person's entity ID) the owner declared for ``shot_id``, or None (none, or the switch
+    off: ``rc3_scene_graph.viewpoint_stands``)."""
+    return sg.viewpoint_stands(direction_doc).get(shot_id)
 
 
 def _declared_zone(declared: str, characters: dict[str, Any], zones: dict[str, Any]) -> str | None:
@@ -3331,6 +3329,9 @@ def _carry_camera(state: dict[str, Any], shot: dict[str, Any], zones: dict[str, 
     characters = state["characters"]
     raw = [i for i in shot.get("in_frame") or []  # a list of dicts: every reader checks it first (Q-B2-3d)
            if i.get("entity_id") in characters and characters[i["entity_id"]]["present"]]
+    if declared is None:  # Slice 3: the stand the graph carries for this shot (``rc3_scene_graph.with_stands``)
+        stand = (shot.get("camera") or {}).get("stand")
+        declared = stand if isinstance(stand, str) and stand else None
     if declared is not None:
         # Slice 3: the owner's stand wins over the foreground rule. A person named as the stand is where the camera is,
         # so they are no datum of what the frame shows. A stand that names no zone or present person gives no camera
@@ -3401,18 +3402,27 @@ def _viewpoint_need(state: dict[str, Any], shot: dict[str, Any], zones: dict[str
     # The camera's side is known from the owner's stand, or from the one zone everyone in the foreground stands in
     # (``_carry_camera``'s rule, also when the shot does not look across the door).
     if camera is None and not unknown and declared is None and len(fore) != 1:
-        for _opening_id, a, b in relevant:
+        for opening_id, a, b in relevant:
+            if state.get("openings", {}).get(opening_id) not in _carry.OPEN_POSITIONS:
+                continue  # review M5: through a closed door the camera can only stand on the side the frame shows
             sides = {z: sorted(str(c.get("name") or eid) for eid, c in present.items() if c["zone"] == z) for z in (a, b)}
             if not (sides[a] and sides[b]) or (a in framed and b in framed) or not ({a, b} & framed):
                 continue
             needed = True
             for z in (a, b):
-                entry = {"zone": z, "label": _carry.described(zones, z), "people": sides[z],
-                         "entities": sorted(eid for eid, c in present.items() if c["zone"] == z)}
+                members = sorted(({"entityId": eid, "name": str(c.get("name") or eid)} for eid, c in present.items()
+                                  if c["zone"] == z), key=lambda m: m["entityId"])
+                entry = {"zone": z, "label": _carry.described(zones, z), "people": [m["name"] for m in members],
+                         "entities": [m["entityId"] for m in members], "members": members}
                 if entry not in candidates:
                     candidates.append(entry)
-    return {"declared": declared, "zone": (camera or {}).get("zone"), "needed": needed, "unknown": unknown,
-            "candidates": candidates}
+    stand_zone = (camera or {}).get("zone")
+    if stand_zone is None and len(fore) == 1:
+        stand_zone = next(iter(fore))  # the foreground's side, also when the shot does not look across a door
+    return {"declared": declared, "zone": (camera or {}).get("zone"), "side": stand_zone, "needed": needed,
+            "unknown": unknown, "candidates": candidates,
+            "present": [{"entityId": eid, "name": str(c.get("name") or eid), "zone": c["zone"],
+                         "label": _carry.described(zones, c["zone"])} for eid, c in sorted(present.items())]}
 
 
 def _carry_partners(state: dict[str, Any], shot: dict[str, Any], openings: dict[str, Any],

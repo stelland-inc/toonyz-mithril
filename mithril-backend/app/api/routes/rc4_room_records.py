@@ -479,6 +479,10 @@ async def pack_staging(project_id: str, room_key: str, run_id: str, user: Authen
 
     directions = await world_reader().list_directions(project_id, run_id)
     when = lambda d: str(d.get("updatedAt") or d.get("createdAt") or "")  # noqa: E731
+    if not get_settings().rc4_fact_gate_enabled:  # review M8: the switch off reads exactly as before
+        newest = max(directions, key=when, default=None)
+        lists = fact_gate_service.staging_lists(newest, places) if newest else {"zones": [], "doors": []}
+        return {"direction": bool(newest), "places": places, **lists}
     # Slice 3: the Direction the owner approved as it is now, when there is one; otherwise the newest (a run being
     # written). The reply says which, so a list read from an unapproved Direction is never taken for the approved one.
     approvers = rc3_step3_approvers.configured()

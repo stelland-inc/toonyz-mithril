@@ -37,6 +37,7 @@ def registered(monkeypatch):
     monkeypatch.setattr(sg, "_V2_READERS", {})
     v2.register_readers()
     monkeypatch.setattr(get_settings(), "rc3_step3_approver_uids", "owner-1")
+    monkeypatch.setattr(get_settings(), "rc4_fact_gate_enabled", True)  # stands are read only with the switch on
     _fake_places(monkeypatch)
 
 
@@ -73,8 +74,11 @@ def test_the_storyboard_start_of_a_waking_shot_is_held_at_step5():
     late = {"shot_id": "S1", "start_state": "Mina lies in bed looking upward with wide surprised eyes.",
             "visual_instruction": "as she wakes up abruptly"}
     found = dfacts.first_moment(shot, "S1", frame=late)
-    assert [(f["code"], f["step"], f["path"]) for f in found] == [(g.FIRST_MOMENT, "step5", "storyboard.start_state")]
-    right = {**late, "start_state": "Mina lies asleep in bed, eyes closed, one arm outstretched."}
+    # review H3: the instruction sent with the start is part of the first frame too
+    assert [(f["code"], f["step"], f["path"]) for f in found] == [
+        (g.FIRST_MOMENT, "step5", "storyboard.start_state"), (g.FIRST_MOMENT, "step5", "storyboard.visual_instruction")]
+    right = {**late, "start_state": "Mina lies asleep in bed, eyes closed, one arm outstretched.",
+             "visual_instruction": "Hold on her still face a moment before she wakes."}
     assert dfacts.first_moment(shot, "S1", frame=right) == []
 
 
@@ -326,7 +330,7 @@ def _fake_reads(monkeypatch, rooms=None):
     async def package(runs, project_id, run_id):
         return SCENE_PACKAGE, None
 
-    async def places(project_id):
+    async def places(project_id, strict=False):
         return rooms if rooms is not None else use_places(_scene())
 
     monkeypatch.setattr(service, "package", package)
@@ -345,12 +349,13 @@ async def test_an_edit_that_writes_a_steel_door_is_refused_and_its_correction_is
         project_id, run_id, direction_id = "p1", "r1", "d1"
 
     steel = _set(copy.deepcopy(doc), "S03_SH02", composition="육중한 철문.")["direction"]
-    refused = await route._edit_fact_check(None, Request, {}, doc, steel)
+    refused, _record = await route._edit_fact_check(None, Request, {}, doc, steel)
     assert isinstance(refused, HTTPException) and refused.status_code == 422
     assert refused.detail["code"] == dfacts.REFUSED and refused.detail["errors"] == [f"FACT:{g.DOOR_CONFLICT}:S03_SH02"]
     bad = {**doc, "direction": steel, "directionDigest": rc3_direction.direction_digest(steel)}
     fixed = _set(copy.deepcopy(bad), "S03_SH02", composition="나무 현관문.")["direction"]
-    assert await route._edit_fact_check(None, Request, {}, bad, fixed) is None
+    refusal, record = await route._edit_fact_check(None, Request, {}, bad, fixed)
+    assert refusal is None and record["blocking"] == []
 
 
 @pytest.mark.asyncio
@@ -455,3 +460,253 @@ def test_03_is_told_the_approved_place_and_nothing_when_nothing_is_approved(regi
     assert variant.render().startswith(base.render()) and prompts.RC4_DIRECTION_FACTS_RULES in variant.render()
     assert variant.id == f"{base.id}_facts" and variant.content_hash != base.content_hash
     assert prompts.with_facts(base) is variant
+
+
+# --- review fix pass (NOT READY round 1: H1–H4, M1–M8, L1–L2) -------------------------------------------------------------
+
+
+def test_the_owner_s_stand_reaches_the_05_06_shot_facts_and_staging_too(registered):
+    """H2: one stand for every reader, even against the foreground (Mina in front, the owner chose the hallway)."""
+    doc = _with_viewpoint(_scene(), "zone_hallway", shot=SH08)
+    facts = carry.facts_for_shot(doc, SH08, shot_facts=True)
+    camera = facts["shotFacts"]["start_frame"]["camera"]
+    assert camera and "corridor" in camera.lower()
+    from app.core import rc3_scene_graph as sg
+
+    assert sg._current_graph_with(doc, SH08)["scene"]["shots"][-1]["camera"]["stand"] == "zone_hallway"
+    plain = carry.facts_for_shot(_scene(), SH08, shot_facts=True)["shotFacts"]["start_frame"]["camera"]
+    assert plain != camera  # without the stand: the foreground's side, as before
+
+
+def test_a_stand_is_read_only_with_the_switch_on(monkeypatch, registered):
+    from app.config import get_settings
+    from app.core import rc3_scene_graph as sg
+
+    doc = _with_viewpoint(_scene(), "C_MINA")
+    monkeypatch.setattr(get_settings(), "rc4_fact_gate_enabled", False)
+    assert sg.viewpoint_stands(doc) == {} and carry.facts_for_shot(doc, SH07, partners=True) == carry.facts_for_shot(
+        _scene(), SH07, partners=True)
+
+
+@pytest.mark.parametrize("fields, held", [
+    ({"entry_state": "침대에 누운 미나.", "composition": "눈을 번쩍 뜬 미나의 얼굴 클로즈업."}, True),  # H3
+    ({"entry_state": "Mina in bed.", "focus": "her eyes snap open", "purpose": "Mina wakes up."}, True),
+    # M1: no waking performed, so nothing to hold
+    ({"entry_state": "Mina is awake beside Jun.", "acting": [{"instruction": "Mina wakes Jun."}]}, False),
+    ({"entry_state": "눈을 크게 뜬 미나.", "acting": [{"instruction": "컵을 바닥에 떨어뜨려 깬다."}]}, False),
+    ({"entry_state": "Wide-eyed, Mina stands up.", "purpose": "In the wake of the crash."}, False),
+    ({"entry_state": "Mina, who woke an hour ago, is awake."}, False),
+    ({"entry_state": "눈을 크게 뜬 미나.", "purpose": "그 말에 눈이 번쩍 뜨인다."}, False),
+])
+def test_the_first_moment_reads_the_whole_start_and_only_a_real_waking(fields, held):
+    assert bool(dfacts.first_moment(_shot(**fields), "S1")) is held
+
+
+def test_a_waking_shot_s_keyframe_request_says_the_instant_before():
+    line = dfacts.start_line(_shot(entry_state="침대에 누운 미나.", acting=[{"instruction": "잠에서 깬다."}]))
+    assert line.startswith("FIRST MOMENT:") and "asleep, eyes closed" in line and "do not draw awake" in line
+    assert dfacts.start_line(_shot(entry_state="Mina reads at the desk.")) is None
+
+
+def test_a_genitive_name_is_no_material():
+    assert dfacts._material_before("유리의 책상 앞", "책상") == []  # 유리 is a given name here (M1)
+    assert dfacts._material_before("철제 책상", "책상") == [("metal", "철제 책상")]
+
+
+def test_the_direction_s_point_of_view_against_the_staging_s_camera_side(registered):
+    """H4: Mina is in the foreground inside; the text says the shot is Jun's point of view from the hallway."""
+    doc = _scene()
+    _set(doc, SH08, composition="Jun's point of view through the gap of the door.")
+    found = [b for b in _check(doc)["blocking"] if b["code"] == g.VIEWPOINT_CONFLICT]
+    assert [(b["shotId"], b["candidates"][0]["members"]) for b in found] == [
+        (SH08, [{"entityId": "C_JUN", "name": "Jun"}])]
+    # the owner decides: Jun's place (or any stand on purpose) clears it
+    assert [b for b in _check(_with_viewpoint(doc, "C_JUN", shot=SH08))["blocking"]
+            if b["code"] == g.VIEWPOINT_CONFLICT] == []
+    _set(doc, SH08, composition="미나의 시선으로 문틈을 본다.")  # her own side: no conflict
+    assert [b for b in _check(doc)["blocking"] if b["code"] == g.VIEWPOINT_CONFLICT] == []
+
+
+def test_the_candidates_pair_each_person_with_their_own_id(registered):
+    view = carry.facts_for_shot(_scene(), SH07, viewpoint=True)["viewpoint"]
+    assert [c["members"] for c in view["candidates"]] == [[{"entityId": "C_MINA", "name": "Mina"}],
+                                                          [{"entityId": "C_JUN", "name": "Jun"}]]
+
+
+def test_a_closed_door_needs_no_camera_side():
+    """M5: through a closed door the camera can only stand on the side the frame shows."""
+    from app.core import rc3_state_v2 as v2
+
+    zones = {"in": {"description": "inside"}, "out": {"description": "outside"}}
+    state = {"characters": {"A": {"present": True, "zone": "in", "name": "A"}, "B": {"present": True, "zone": "out",
+                                                                                   "name": "B"}},
+             "openings": {"door": "closed"}}
+    shot = {"camera": {"toward": "B"}, "in_frame": [{"entity_id": "B", "depth": "mid"}]}
+    relevant = [("door", "in", "out")]
+    assert v2._viewpoint_need(state, shot, zones, relevant, None, None)["needed"] is False
+    state["openings"]["door"] = "ajar"
+    assert v2._viewpoint_need(state, shot, zones, relevant, None, None)["needed"] is True
+
+
+@pytest.mark.asyncio
+async def test_failed_reads_fail_the_check(monkeypatch, registered):
+    """M4: a read that failed is a failed check (the approval refuses it), never a check with nothing approved."""
+    from app.services import rc4_fact_gate as service
+
+    async def package(runs, project_id, run_id):
+        return None, "READ_FAILED"
+
+    async def places(project_id, strict=False):
+        raise RuntimeError("firestore down")
+
+    monkeypatch.setattr(service, "package", package)
+    reads = await service.check_reads(None, "p1", "r1")
+    assert reads["reads_failed"] is True
+    assert service.direction_facts(_scene(), **reads, keyframe_fixes=True)["failed"] is True
+    monkeypatch.setattr(service, "approved_places", places)
+    _fake_reads(monkeypatch)  # package fine again
+    monkeypatch.setattr(service, "approved_places", places)
+    assert (await service.check_reads(None, "p1", "r1"))["reads_failed"] is True
+
+
+@pytest.mark.asyncio
+async def test_the_worker_keeps_the_paid_direction_when_the_check_cannot_run(monkeypatch, registered):
+    """M6: a storage error after the paid work is a failed check stored on the Direction, never a failed job."""
+    from app.workers.handlers import rc3_direction_generation as handler
+
+    class Runs:
+        async def get_direction(self, *ids):
+            raise RuntimeError("firestore down")
+
+    writes = []
+
+    async def update(fields):
+        writes.append(fields)
+
+    errors = await handler.direction_fact_check(Runs(), "p1", "r1", "d1", ["SCHEMA:x"], update)
+    assert errors == ["SCHEMA:x", dfacts.FAILED_CODE] and writes[0]["factCheck"]["failed"] is True
+
+
+def test_a_check_made_before_a_viewpoint_change_is_not_accepted(registered):
+    """L2: a stand set or cleared after the check was made refuses the approval (made again on the next try)."""
+    from app.core import rc3_workflow
+
+    checked = _ready(_with_viewpoint(_scene(), "C_MINA"))
+    record = _check(checked)
+    moved = {**checked, "viewpoints": {}}
+    with pytest.raises(rc3_workflow.ApprovalRefusedError) as refused:
+        _approve(moved, record)
+    assert refused.value.code == "direction_changed"
+
+
+def test_switch_off_stored_fact_codes_never_block_an_approval(registered):
+    doc = {**_scene(), "status": "ready", "checkErrors": [f"FACT:{g.DOOR_CONFLICT}:S03_SH02"]}
+    assert _approve(doc, None)["checkErrorsAtApproval"] == []
+
+
+class _ApprovalService:
+    def __init__(self, direction):
+        self.direction, self.updates = direction, []
+
+    def direction_ref(self, *ids):
+        return ids
+
+    async def get_run(self, *ids):
+        return {"views": {}}
+
+    async def get_direction(self, *ids):
+        return copy.deepcopy(self.direction)
+
+    async def write_approval(self, ref, decide):
+        return decide(copy.deepcopy(self.direction))
+
+    async def update_direction(self, *args):
+        self.updates.append(args[-1])
+        self.direction.update(args[-1])
+
+
+async def _route_approve(monkeypatch, service):
+    from app.api.routes import rc3_approvals as route
+    from app.config import get_settings
+
+    async def allowed(*a):
+        return None
+
+    async def unchanged(*a):
+        return []
+
+    monkeypatch.setattr(get_settings(), "rc3_keyframe_fixes_enabled", True)
+    monkeypatch.setattr(route, "require_project_decider", allowed)
+    monkeypatch.setattr(route, "_changed_sheets_for_approval", unchanged)
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: service)
+
+    class User:
+        uid = "owner-1"
+
+    return await route.approve_rc3_direction(route.Rc3DirectionApprovalRequest(
+        project_id="p1", run_id="r1", direction_id="d1", direction_digest=service.direction["directionDigest"]), User())
+
+
+@pytest.mark.asyncio
+async def test_the_approval_route_refuses_and_stores_what_blocks_an_old_direction(monkeypatch, registered):
+    """H1 / M7: a Direction made before the check (no FACT codes, no factCheck) is refused through the real route, and
+    the check that refused it is stored, so the page shows the rows and the camera-side choice."""
+    _fake_reads(monkeypatch)
+    service = _ApprovalService({**_scene(), "status": "ready", "checkErrors": []})
+    with pytest.raises(HTTPException) as refused:
+        await _route_approve(monkeypatch, service)
+    assert refused.value.status_code == 409 and refused.value.detail["code"] == dfacts.REFUSED
+    stored = service.updates[-1]
+    assert stored["checkErrors"] == [f"FACT:{g.VIEWPOINT_MISSING}:{SH07}"]
+    assert stored["factCheck"]["blocking"][0]["candidates"]
+    # the owner chooses through the route; then the route approves with the stand recorded
+    service.direction.update({"viewpoints": {SH07: {"stand": "C_MINA"}}})
+    approval = (await _route_approve(monkeypatch, service))["approval"]
+    assert approval["viewpointsDigest"] == g.viewpoints_digest(service.direction)
+
+
+@pytest.mark.asyncio
+async def test_the_viewpoint_route_stores_the_new_check_and_its_codes(monkeypatch, registered):
+    """H1: after a stand, the stored check and the FACT codes are the new ones (the picker's row goes away)."""
+    from app.api.routes import rc3_direction_jobs as route
+
+    _fake_reads(monkeypatch)
+    doc = {**_scene(), "checkErrors": ["SCHEMA:x", f"FACT:{g.VIEWPOINT_MISSING}:{SH07}"]}
+    stored = {}
+
+    class Service:
+        async def get_direction(self, *ids):
+            return doc
+
+        async def update_direction(self, *args):
+            stored.update(args[-1])
+
+    async def decider(project_id, user):
+        return None
+
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: Service())
+    monkeypatch.setattr(route, "require_project_decider", decider)
+
+    class User:
+        uid = "owner-1"
+
+    out = await route.set_rc3_viewpoint(route.Rc3ViewpointRequest(
+        project_id="p1", run_id="r1", direction_id="d1", base_digest=doc["directionDigest"], shot_id=SH07,
+        stand="C_MINA"), User())
+    assert stored["checkErrors"] == ["SCHEMA:x"] == out["checkErrors"]
+    assert stored["factCheck"]["blocking"] == [] and stored["viewpointsDigest"] == out["viewpointsDigest"]
+
+
+def test_pack_staging_switch_off_reads_as_before(monkeypatch):
+    from app.api.routes import rc4_room_records as route
+    from tests.test_rc4_place_pack_routes import _with_suggested_pack, _Worlds
+
+    api, key = _with_suggested_pack(monkeypatch, gate=False)
+
+    class Directions(_Worlds):
+        async def list_directions(self, project_id, run_id):
+            return [{"id": "new", "updatedAt": "2026-12-09"}]
+
+    monkeypatch.setattr(route, "world_reader", lambda: Directions())
+    out = api.get("/pack-staging", room_key=key, run_id="run1")
+    assert "directionSource" not in out.json()

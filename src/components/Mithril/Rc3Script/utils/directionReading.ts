@@ -158,6 +158,10 @@ export function approvalRefusalText(t: T, code: string | undefined, count: numbe
       return t('rc3_direction_approve_direction_changed');
     case 'script_changed':
       return t('rc3_direction_approve_script_changed');
+    case 'direction_contradicts_facts':
+      return t('rc4_fact_approve_refused');
+    case 'facts_unreadable':
+      return t('rc4_fact_unchecked_title');
     default:
       return t('rc3_direction_approve_failed');
   }

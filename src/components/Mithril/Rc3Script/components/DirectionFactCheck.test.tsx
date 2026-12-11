@@ -21,9 +21,12 @@ vi.mock('@/lib/rc3/useRc3Config', async () => {
 
 const fetchMock = vi.fn();
 
+// Review M2: a name sorted apart from its ID ("Zoe" is C_ADAM) still goes with its own ID.
 const CANDIDATES = [
-  { zone: 'zone_entry', label: 'Tiled entryway inside the flat', people: ['Mina'], entities: ['C_MINA'] },
-  { zone: 'zone_hallway', label: 'Building corridor outside the door', people: ['Jun'], entities: ['C_JUN'] },
+  { zone: 'zone_entry', label: 'Tiled entryway inside the flat', people: ['Mina', 'Zoe'], entities: ['C_ADAM', 'C_MINA'],
+    members: [{ entityId: 'C_ADAM', name: 'Zoe' }, { entityId: 'C_MINA', name: 'Mina' }] },
+  { zone: 'zone_hallway', label: 'Building corridor outside the door', people: ['Jun'], entities: ['C_JUN'],
+    members: [{ entityId: 'C_JUN', name: 'Jun' }] },
 ];
 
 const direction = (extra: Partial<Rc3Direction> = {}) =>
@@ -103,13 +106,29 @@ describe('the fact check codes', () => {
   });
 });
 
+describe('approval and the camera sides', () => {
+  it('an approval made with other camera sides no longer counts, and a fact refusal says so plainly', async () => {
+    const { isRc3DirectionApproved } = await vi.importActual<typeof import('../../services/firestore/rc3Runs')>('../../services/firestore/rc3Runs');
+    const { approvalRefusalText } = await import('../utils/directionReading');
+    const approved = direction({ approval: { directionDigest: 'dd', viewpointsDigest: 'v1' } as Rc3Direction['approval'], viewpointsDigest: 'v1' });
+    expect(isRc3DirectionApproved(approved)).toBe(true);
+    expect(isRc3DirectionApproved({ ...approved, viewpointsDigest: 'v2' })).toBe(false);
+    expect(isRc3DirectionApproved({ ...approved, viewpointsDigest: null, approval: { ...approved.approval!, viewpointsDigest: undefined } })).toBe(true);
+    const t = (key: TranslationKey) => translate(key, 'en');
+    expect(approvalRefusalText(t, 'direction_contradicts_facts', 1)).toBe(translate('rc4_fact_approve_refused', 'en'));
+    expect(approvalRefusalText(t, 'facts_unreadable', 1)).toBe(translate('rc4_fact_unchecked_title', 'en'));
+  });
+});
+
 describe('choosing where the camera stands', () => {
   it('offers each side with who stands there and each person\'s point of view, and sends the choice', async () => {
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ viewpoints: {} }) });
     show(direction());
     expect(screen.getByTestId('viewpoint-choice')).toBeTruthy();
-    for (const stand of ['zone_entry', 'zone_hallway', 'C_MINA', 'C_JUN']) expect(screen.getByTestId(`viewpoint-${stand}`)).toBeTruthy();
+    for (const stand of ['zone_entry', 'zone_hallway', 'C_MINA', 'C_JUN', 'C_ADAM']) expect(screen.getByTestId(`viewpoint-${stand}`)).toBeTruthy();
     expect(screen.getByTestId('viewpoint-zone_entry').textContent).toContain('Mina');
+    expect(screen.getByTestId('viewpoint-C_ADAM').textContent).toContain('Zoe');
+    expect(screen.getByTestId('viewpoint-C_MINA').textContent).toContain('Mina');
     fireEvent.click(screen.getByTestId('viewpoint-C_MINA'));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     const [url, init] = fetchMock.mock.calls[0];
@@ -118,12 +137,25 @@ describe('choosing where the camera stands', () => {
     await screen.findByRole('status');
   });
 
-  it('shows the server\'s refusal and never a choice for a row that is not about the camera', async () => {
-    fetchMock.mockResolvedValue({ ok: false, json: async () => ({ error: 'no such zone' }) });
+  it('says a refusal in its own words (never the server\'s IDs) and offers no choice on a row not about the camera', async () => {
+    fetchMock.mockResolvedValue({ ok: false, json: async () => ({ error: "'zone_x' is no zone of S03_SH07", code: 'viewpoint_unknown' }) });
     show(direction());
     expect(screen.getAllByTestId('viewpoint-choice')).toHaveLength(1);
     fireEvent.click(screen.getByTestId('viewpoint-zone_hallway'));
-    expect((await screen.findByRole('alert')).textContent).toBe('no such zone');
+    const alert = (await screen.findByRole('alert')).textContent ?? '';
+    expect(alert).not.toContain('zone_x');
+    expect([translate('rc4_fact_viewpoint_unknown_title', 'ko'), translate('rc4_fact_viewpoint_unknown_title', 'en')]).toContain(alert);
+  });
+
+  it('offers the choice for a point of view the staging contradicts, too', () => {
+    const conflict = direction({
+      checkErrors: ['FACT:FACT_VIEWPOINT_CONFLICT:S03_SH07'],
+      factCheck: { schema: 'rc4.direction_facts.v1', directionDigest: 'dd', status: 'hold', blocking: [
+        { shotId: 'S03_SH07', code: 'FACT_VIEWPOINT_CONFLICT', step: 'step4', subject: 'S03_SH07:viewpoint', message: 'm',
+          candidates: [CANDIDATES[0]] }] },
+    } as Partial<Rc3Direction>);
+    show(conflict);
+    expect(screen.getByTestId('viewpoint-C_MINA')).toBeTruthy();
   });
 
   it('offers nothing without the stored candidates', () => {

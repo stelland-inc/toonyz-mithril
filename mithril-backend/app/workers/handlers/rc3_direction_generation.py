@@ -949,9 +949,8 @@ async def _approved_facts(runs: Any, project_id: str, run_id: str) -> dict[str, 
     from app.services import rc4_fact_gate as fact_gate
 
     try:
-        built, _refused = await fact_gate.package(runs, project_id, run_id)
-        rooms = await fact_gate.approved_places(project_id)
-        return dfacts.approved_facts(built, rooms)
+        reads = await fact_gate.check_reads(runs, project_id, run_id)
+        return None if reads["reads_failed"] else dfacts.approved_facts(reads["built"], reads["rooms"])
     except Exception:  # noqa: BLE001 - 03 is sent what it was; the fact check after it still holds contradictions
         logger.warning(f"[RC3-DIRECTION] the approved facts of {project_id} could not be read for 03", exc_info=True)
         return None
@@ -966,14 +965,19 @@ async def direction_fact_check(runs: Any, project_id: str, run_id: str, directio
     from app.core import rc4_direction_facts as dfacts
     from app.services import rc4_fact_gate as fact_gate
 
-    doc = await runs.get_direction(project_id, run_id, direction_id) or {}
-    built, refused = await fact_gate.package(runs, project_id, run_id)
-    rooms = await fact_gate.approved_places(project_id)
-    record = fact_gate.direction_facts(doc, built=built, refused=refused, rooms=rooms,
-                                       keyframe_fixes=get_settings().rc3_keyframe_fixes_enabled)
+    try:
+        doc = await runs.get_direction(project_id, run_id, direction_id) or {}
+        reads = await fact_gate.check_reads(runs, project_id, run_id)
+        record = fact_gate.direction_facts(doc, **reads, keyframe_fixes=get_settings().rc3_keyframe_fixes_enabled)
+    except Exception:  # noqa: BLE001 - review M6: the paid Direction is kept; a check that could not run refuses it
+        logger.warning(f"[RC3-DIRECTION] the fact check of {direction_id} could not run", exc_info=True)
+        record = {"schema": dfacts.SCHEMA, "failed": True, "status": "hold", "blocking": [], "tasks": []}
     found = dfacts.codes(record) + ([dfacts.FAILED_CODE] if record.get("failed") else [])
     errors = [*(e for e in check_errors if not str(e).startswith("FACT:")), *found]
-    await update({"factCheck": record, "checkErrors": errors})
+    try:
+        await update({"factCheck": record, "checkErrors": errors})
+    except Exception:  # noqa: BLE001 - the Direction stays as written; its approval runs the check again
+        logger.warning(f"[RC3-DIRECTION] the fact check of {direction_id} was not stored", exc_info=True)
     return errors
 
 

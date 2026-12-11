@@ -6091,10 +6091,13 @@ export const TRANSLATIONS = {
   rc4_fact_viewpoint_pick: { ko: "카메라가 설 자리", en: "Where the camera stands" },
   rc4_fact_viewpoint_side: { ko: "이쪽에서: {place} ({people})", en: "From this side: {place} ({people})" },
   rc4_fact_viewpoint_unnamed: { ko: "이름 없는 쪽", en: "the unnamed side" },
-  rc4_fact_viewpoint_eyes: { ko: "{name}의 시선으로 (화면에는 보이지 않음)", en: "Through {name}'s eyes (not shown in the frame)" },
+  rc4_fact_viewpoint_eyes: { ko: "{name}이(가) 선 자리에서", en: "From where {name} stands" },
   rc4_fact_viewpoint_saved: { ko: "저장했어요. Direction을 다시 승인하세요.", en: "Saved. Approve the Direction again." },
   rc4_fact_viewpoint_failed: { ko: "카메라 자리를 저장하지 못했어요.", en: "The camera position could not be saved." },
   rc4_fact_detail_label: { ko: "작성된 내용과 승인된 사실", en: "What was written, and what is approved" },
+  rc4_fact_approve_refused: { ko: "승인된 사실과 맞지 않는 샷이 있어 승인하지 않았어요. 검토 결과의 '승인을 막는 문제'를 먼저 고치세요.", en: "Not approved: some shots disagree with the approved facts. Fix the items under 'In the way of approval' first." },
+  rc4_fact_viewpoint_conflict_title: { ko: "Direction이 말하는 시선과 카메라 자리가 달라요", en: "The Direction's point of view and the camera's side disagree" },
+  rc4_fact_viewpoint_conflict_why: { ko: "글은 한 인물의 시선이라고 하는데, 배치는 카메라를 문 반대편에 둬요. 어느 쪽인지는 직접 정해 주세요.", en: "The text says the shot is seen through one person's eyes, but the blocking puts the camera on the other side of the door. Choose which one is meant." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

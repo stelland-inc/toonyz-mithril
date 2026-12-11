@@ -29,7 +29,7 @@ import { fetchRc3PlaceNeeds, type Rc3PlaceNeeds, type Rc3Wall } from "@/lib/rc3/
 import type { Rc3Direction, Rc3DirectionStatus, Rc3Issue, Rc3Run } from "../../services/firestore/types";
 import { adviceLabel, shotIdTest, shotRuleLabel } from "../utils/directionReading";
 import { SHOT_BUDGET } from "../utils/directionReading";
-import { FACT_KIND, REVIEW_GROUPS, VIEWPOINT_MISSING, adviceGroup, checkItems, stagingWarnings, type CheckItem, type Readiness, type ReviewGroup, type ReviewSeverity } from "../utils/directionReview";
+import { FACT_KIND, REVIEW_GROUPS, VIEWPOINT_CHOICE, adviceGroup, checkItems, stagingWarnings, type CheckItem, type Readiness, type ReviewGroup, type ReviewSeverity } from "../utils/directionReview";
 import { sceneLabel, shotLabel } from "../utils/shotLabels";
 import { ReviewContinue } from "./ReviewContinue";
 
@@ -436,7 +436,7 @@ function ViewpointChoice({ projectId, runId, direction, shotId }: { projectId: s
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const finding = (direction.factCheck?.blocking ?? []).find((b) => b.shotId === shotId && b.code === VIEWPOINT_MISSING);
+  const finding = (direction.factCheck?.blocking ?? []).find((b) => b.shotId === shotId && VIEWPOINT_CHOICE.has(b.code));
   const candidates = finding?.candidates ?? [];
   if (candidates.length === 0 || !direction.directionDigest) return null;
   const choose = async (stand: string) => {
@@ -450,7 +450,8 @@ function ViewpointChoice({ projectId, runId, direction, shotId }: { projectId: s
       });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
-        setError(typeof body.error === "string" ? body.error : t("rc4_fact_viewpoint_failed"));
+        // Review L1: the server's sentence names IDs and is English only; the page says it in its own words.
+        setError(body.code === "viewpoint_unknown" ? t("rc4_fact_viewpoint_unknown_title") : t("rc4_fact_viewpoint_failed"));
       } else {
         setSaved(true);
       }
@@ -474,7 +475,9 @@ function ViewpointChoice({ projectId, runId, direction, shotId }: { projectId: s
       <ul className="flex flex-col gap-1.5">
         {candidates.flatMap((c) => [
           option(c.zone, interpolate(t("rc4_fact_viewpoint_side"), { place: c.label || t("rc4_fact_viewpoint_unnamed"), people: c.people.join(", ") || "-" })),
-          ...c.entities.map((entity, i) => option(entity, interpolate(t("rc4_fact_viewpoint_eyes"), { name: c.people[i] ?? entity }))),
+          // Review M2: each person with their own ID, never paired by position in two sorted lists.
+          ...(c.members ?? c.entities.map((entityId) => ({ entityId, name: entityId }))).map((m) =>
+            option(m.entityId, interpolate(t("rc4_fact_viewpoint_eyes"), { name: m.name }))),
         ])}
       </ul>
       {saved && <p role="status" className="text-xs text-status-completed">{t("rc4_fact_viewpoint_saved")}</p>}
@@ -498,7 +501,7 @@ export function DirectionReview(ctx: ReviewContext & { findings: ReviewItem[] })
     ? checkItems(direction).map((item) => {
         const row = checkRow(t, item, editable);
         if (item.kind !== FACT_KIND) return row;
-        const viewpoint = item.code.split(":")[1] === VIEWPOINT_MISSING && item.shotId;
+        const viewpoint = VIEWPOINT_CHOICE.has(item.code.split(":")[1]) && item.shotId;
         return {
           ...row,
           body: (

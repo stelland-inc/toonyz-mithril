@@ -3188,6 +3188,8 @@ export interface Rc3DirectionApproval {
   directionDigest: string;
   approvedBy: { id: string; name: string };
   approvedAt: Timestamp;
+  /** Slice 3: the camera sides (viewpoints) approved with it, when the direction had any. */
+  viewpointsDigest?: string | null;
 }
 
 export type Rc3ShotTextField =
@@ -3562,6 +3564,8 @@ export interface Rc3ViewpointCandidate {
   label: string | null;
   people: string[];
   entities: string[];
+  /** Each person on that side with their own ID (review M2: never paired by position). */
+  members?: Array<{ entityId: string; name: string }>;
 }
 
 /** Slice 3: one finding of a direction's fact check that stops its approval. */
@@ -3615,6 +3619,8 @@ export interface Rc3Direction {
   factCheck?: Rc3DirectionFactCheck | null;
   /** Slice 3: where the camera stands in a shot, as the owner chose it (shot id → zone or person id). */
   viewpoints?: Record<string, { stand: string; by?: string; at?: string }> | null;
+  /** Slice 3: the digest of `viewpoints`; an approval made with other camera sides no longer counts. */
+  viewpointsDigest?: string | null;
   /** Batch 7: the sound the final cut lays under each scene, from the scene graphs. */
   soundPlan?: Rc3SoundPlan | null;
   /** Batch 16: approved series facts this staging disagrees with (warnings for the PD). */

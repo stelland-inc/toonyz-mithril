@@ -138,6 +138,7 @@ VIEWPOINT_MISSING = "FACT_VIEWPOINT_MISSING"
 VIEWPOINT_UNKNOWN = "FACT_VIEWPOINT_UNKNOWN"
 FIRST_MOMENT = "FACT_FIRST_MOMENT"
 OBJECT_CONFLICT = "FACT_OBJECT_CONFLICT"  # the text makes an approved object of another material
+VIEWPOINT_CONFLICT = "FACT_VIEWPOINT_CONFLICT"  # the text names whose view it is; the staging's camera is elsewhere
 
 LEVEL = {SOURCE_UNAVAILABLE: HOLD, PLACE_NOT_APPROVED: HOLD, PLACE_NO_REFERENCE: HOLD, CAST_NOT_APPROVED: HOLD,
          CAST_NO_REFERENCE: HOLD, PROP_UNLINKED: HOLD, PROP_NOT_APPROVED: HOLD, PROP_NO_REFERENCE: HOLD,
@@ -146,7 +147,7 @@ LEVEL = {SOURCE_UNAVAILABLE: HOLD, PLACE_NOT_APPROVED: HOLD, PLACE_NO_REFERENCE:
          KEYFRAME_STALE: HOLD, WORLD_UNPLACED: HOLD, VIEW_MISSING: HOLD, PLACE_LAYOUT_UNAPPROVED: NOTE, PICTURE_CHANGED: NOTE, PROP_DRESSING: NOTE,
          DOOR_UNCONFIRMED: NOTE, OUTFIT_LATER: NOTE, ANCHOR_LEFT_OUT: NOTE, OBJECT_DESIGN_MISSING: HOLD,
          HEIGHT_UNKNOWN: NOTE, VIEWPOINT_MISSING: HOLD, VIEWPOINT_UNKNOWN: HOLD, FIRST_MOMENT: HOLD,
-         OBJECT_CONFLICT: HOLD}
+         OBJECT_CONFLICT: HOLD, VIEWPOINT_CONFLICT: HOLD}
 STEPS = {"step2": "Step 2 (Script)", "step3": "Step 3 (Characters & Places)", "step4": "Step 4 (Direction)",
          "step5": "Step 5 (Storyboard)"}
 
@@ -973,6 +974,7 @@ def check_shot(direction_doc: dict[str, Any] | None, shot_id: str, *, spec: dict
         from app.core import rc4_direction_facts as dfacts
 
         findings += dfacts.viewpoint_findings(shot_id, facts.get("viewpoint"))
+        findings += dfacts.pov_conflicts(doc, shot_id, facts.get("viewpoint"), package)
         findings += dfacts.first_moment(_shot(doc, shot_id), shot_id, frame=frame)
         held = {f["step"] for f in door or [] if f.get("code") == DOOR_CONFLICT}
         findings += [f for f in dfacts.pack_door_conflicts(doc, shot_id, rooms, frame) if f["step"] not in held]

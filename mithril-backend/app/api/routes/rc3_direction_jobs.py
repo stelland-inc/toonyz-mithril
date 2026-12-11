@@ -329,34 +329,33 @@ def _r0_edit_records(doc: dict, stale: dict | None, new_direction: dict, script:
     return out
 
 
-async def _edit_fact_check(service: Any, request: Any, run: dict, doc: dict, new_direction: dict) -> HTTPException | None:
-    """Slice 3: the refusal for an edit that adds a blocking fact finding (``rc4_direction_facts.added``), or None. The
-    Direction before and after the edit are checked against the same approved facts; a check that cannot run refuses
-    the edit (fail closed)."""
+async def _edit_fact_check(service: Any, request: Any, run: dict, doc: dict,
+                           new_direction: dict) -> tuple[HTTPException | None, dict]:
+    """Slice 3: ``(the refusal for an edit that adds a blocking fact finding, or None; the edited Direction's check)``
+    (``rc4_direction_facts.added``). The Direction before and after the edit are checked against the same approved
+    facts; a check that cannot run refuses the edit (fail closed)."""
     from app.core import rc4_direction_facts as dfacts
     from app.services import rc4_fact_gate as fact_gate
 
     keyframe_fixes = get_settings().rc3_keyframe_fixes_enabled
     try:
-        built, refused = await fact_gate.package(service, request.project_id, request.run_id)
-        rooms = await fact_gate.approved_places(request.project_id)
-        before = fact_gate.direction_facts(doc, built=built, refused=refused, rooms=rooms, keyframe_fixes=keyframe_fixes)
+        reads = await fact_gate.check_reads(service, request.project_id, request.run_id)
+        before = fact_gate.direction_facts(doc, **reads, keyframe_fixes=keyframe_fixes)
         after_doc = {**doc, "direction": new_direction, "directionDigest": rc3_direction.direction_digest(new_direction)}
-        after = fact_gate.direction_facts(after_doc, built=built, refused=refused, rooms=rooms,
-                                          keyframe_fixes=keyframe_fixes)
+        after = fact_gate.direction_facts(after_doc, **reads, keyframe_fixes=keyframe_fixes)
     except Exception:  # noqa: BLE001 - fail closed
         logger.warning(f"[RC3-DIRECTION-API] the fact check of an edit of {request.direction_id} failed", exc_info=True)
         after = {"failed": True}
     if after.get("failed"):
         return HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail={
             "code": "facts_unreadable", "message": "The edit could not be checked against the approved facts; nothing "
-            "was changed. Try again.", "errors": []})
+            "was changed. Try again.", "errors": []}), after
     new = dfacts.added(before, after)
     if not new:
-        return None
+        return None, after
     codes = list(dict.fromkeys(f"FACT:{b['code']}:{b['shotId']}" for b in new))
     return HTTPException(status_code=422, detail={
-        "code": dfacts.REFUSED, "message": "The edit contradicts approved facts", "errors": codes, "facts": new})
+        "code": dfacts.REFUSED, "message": "The edit contradicts approved facts", "errors": codes, "facts": new}), after
 
 
 @router.post("/edit", response_model=Rc3DirectionEditResponse)
@@ -443,12 +442,18 @@ async def edit_rc3_direction(
     if added:
         raise _edit_error("check_failed", "The edit adds check errors", added)
     remaining = list(errors)
+    fact_record: dict | None = None
     if get_settings().rc4_fact_gate_enabled:
         # Slice 3: an edit may not write a contradiction of an approved fact (or a first frame one moment too late); one
-        # that corrects them is the way to clear them. Only what the edit adds is refused, as for the checks above.
-        new_facts = await _edit_fact_check(service, request, run, doc, new_direction)
-        if new_facts is not None:
-            raise new_facts
+        # that corrects them is the way to clear them. Only what the edit adds is refused, as for the checks above. The
+        # edited Direction's own check is stored with it (``factCheck`` and its ``FACT:`` codes), so the page keeps
+        # showing what still blocks it and the camera-side choice (review H1).
+        refusal, fact_record = await _edit_fact_check(service, request, run, doc, new_direction)
+        if refusal is not None:
+            raise refusal
+        from app.core import rc4_direction_facts as dfacts
+
+        remaining = [*remaining, *dfacts.codes(fact_record)]
 
     # #1027 S3: the shots whose beat note this action clears. Reset-all clears every shot's.
     if request.reset == "all":
@@ -481,6 +486,8 @@ async def edit_rc3_direction(
         )
     except Rc3DirectionEditRefused as exc:
         raise _edit_error(exc.reason, str(exc))
+    if fact_record is not None:
+        await service.update_direction(*args, {"factCheck": fact_record})
 
     logger.info(
         f"[RC3-DIRECTION-API] Edit on direction {request.direction_id} by {user.uid}: "
@@ -543,10 +550,27 @@ async def set_rc3_viewpoint(request: Rc3ViewpointRequest, user: AuthenticatedUse
     if facts["viewpoint"].get("unknown"):
         raise _edit_error("viewpoint_unknown", f"'{request.stand}' is no zone of {request.shot_id}'s scene and no "
                           "person present at its start")
-    await service.update_direction(*args, {"viewpoints": viewpoints})
+    # Review H1: the Direction's fact check is made again with the new stand and stored with it (``factCheck``, its
+    # ``FACT:`` codes, the stands' digest), so the page shows at once what still blocks the approval; an approved
+    # Direction shows as needing approval again (``viewpointsDigest`` differs from its approval's).
+    from app.core import rc4_direction_facts as dfacts
+    from app.services import rc4_fact_gate as fact_gate
+
+    updated = {**doc, "viewpoints": viewpoints}
+    try:
+        reads = await fact_gate.check_reads(service, request.project_id, request.run_id)
+        record = fact_gate.direction_facts(updated, **reads, keyframe_fixes=get_settings().rc3_keyframe_fixes_enabled)
+    except Exception:  # noqa: BLE001 - stored as a failed check, which refuses the approval
+        logger.warning(f"[RC3-DIRECTION-API] fact check after a viewpoint of {request.shot_id} failed", exc_info=True)
+        record = {"failed": True, "blocking": [], "directionDigest": doc.get("directionDigest")}
+    errors = [*(e for e in doc.get("checkErrors") or [] if not str(e).startswith("FACT:")), *dfacts.codes(record),
+              *([dfacts.FAILED_CODE] if record.get("failed") else [])]
+    digest = gate.viewpoints_digest(updated)
+    await service.update_direction(*args, {"viewpoints": viewpoints, "viewpointsDigest": digest, "factCheck": record,
+                                           "checkErrors": errors})
     logger.info(f"[RC3-DIRECTION-API] viewpoint of {request.shot_id} in {request.direction_id} set by {user.uid}")
-    return {"viewpoints": viewpoints, "viewpointsDigest": gate.viewpoints_digest({"viewpoints": viewpoints}),
-            "viewpoint": facts["viewpoint"], "camera": facts.get("camera")}
+    return {"viewpoints": viewpoints, "viewpointsDigest": digest, "viewpoint": facts["viewpoint"],
+            "camera": facts.get("camera"), "checkErrors": errors}
 
 
 @router.get("/{job_id}/status", response_model=Rc3DirectionJobStatusResponse)

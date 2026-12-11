@@ -794,6 +794,16 @@ async def process_rc3_frame(job_id: str) -> dict:
         if framing:
             # Audit P1.2 (VIS-15/18): the shot's own camera leads; the background is the set, not the frame.
             sent_prompt = f"{framing}\n\n{sent_prompt}"
+        if settings.rc4_fact_gate_enabled:
+            # Slice 3 (review H3): a shot that performs a listed change (waking) is drawn at the instant before it.
+            from app.core import rc4_direction_facts
+            from app.core import rc4_fact_gate as fact_gate_core
+            from app.services import rc4_fact_gate as fact_gate_reads
+
+            moment = rc4_direction_facts.start_line(fact_gate_core._shot(direction_doc, shot_id),
+                                                    fact_gate_reads._cues(direction_doc, shot_id))
+            if moment:
+                sent_prompt = f"{moment}\n\n{sent_prompt}"
         # Audit P0.5 (VIS-03): no ID reaches the image model, in the prompt or in a label.
         names = provider_text.names_for(
             await runs.get_run(project_id, run_id),

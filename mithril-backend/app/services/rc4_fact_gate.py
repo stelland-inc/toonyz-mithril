@@ -28,7 +28,22 @@ async def package(runs: Any, project_id: str, run_id: str) -> tuple[dict[str, An
         return None, "READ_FAILED"
 
 
-async def approved_places(project_id: str) -> dict[str, dict[str, Any]]:
+async def check_reads(runs: Any, project_id: str, run_id: str) -> dict[str, Any]:
+    """Slice 3 (review M4): what the Direction's fact check reads, as ``direction_facts``' keyword arguments: the Step 3
+    package, why there is none, the approved place records, and ``reads_failed`` when a read failed (not when nothing
+    is approved): a check made on a failed read is a failed check, never a pass."""
+    built, refused = await package(runs, project_id, run_id)
+    failed = refused == "READ_FAILED"
+    try:
+        rooms = await approved_places(project_id, strict=True)
+    except Exception:  # noqa: BLE001 - recorded as a failed read
+        logger.warning(f"[RC4-FACT-GATE] the place records of {project_id} could not be read for the check",
+                       exc_info=True)
+        rooms, failed = {}, True
+    return {"built": built, "refused": refused, "rooms": rooms, "reads_failed": failed}
+
+
+async def approved_places(project_id: str, strict: bool = False) -> dict[str, dict[str, Any]]:
     """Slice 2 (D4): the project's approved Step 3 place records (room records whose approved version holds a place
     pack), each as K-4 reads it: ``{room key: read}``. With the room records switch off, or a read that fails: none
     (so every place holds; nothing is assumed)."""
@@ -46,7 +61,9 @@ async def approved_places(project_id: str) -> dict[str, dict[str, Any]]:
             if read.get("state") == "approved" and read.get("pack"):
                 out[key] = read
         return out
-    except Exception:  # noqa: BLE001 - unreadable: no approved place
+    except Exception:  # noqa: BLE001 - unreadable: no approved place (``strict``: the caller is told)
+        if strict:
+            raise
         logger.warning(f"[RC4-FACT-GATE] the place records of {project_id} could not be read", exc_info=True)
         return {}
 
@@ -119,7 +136,7 @@ def _cues(direction_doc: dict[str, Any], shot_id: str) -> list[str]:
 
 def direction_facts(direction_doc: dict[str, Any], *, built: dict[str, Any] | None, refused: Any,
                     rooms: dict[str, dict[str, Any]] | None, keyframe_fixes: bool,
-                    aspect_ratio: Any = None) -> dict[str, Any]:
+                    aspect_ratio: Any = None, reads_failed: bool = False) -> dict[str, Any]:
     """Slice 3: the Direction's ``factCheck`` record (``rc4_direction_facts.summary``) before it is approved: every
     shot checked against the approved facts as the storyboard gate will check it (inside S2-A's context, as the
     keyframe reads it), plus each shot planned in its approved layout. Never raises: a check that cannot run is a
@@ -132,6 +149,8 @@ def direction_facts(direction_doc: dict[str, Any], *, built: dict[str, Any] | No
     ids = [s.get("shot_id") for s in (doc.get("direction") or {}).get("shots") or []
            if isinstance(s, dict) and s.get("shot_id")]
     try:
+        if reads_failed:
+            raise RuntimeError("the approved facts could not be read")  # review M4: fail closed, as below
         with fixes.applied(fixes.enabled(get_settings())):
             fixes.prime(doc)
             by_shot: dict[str, list[dict[str, Any]]] = {}
@@ -151,7 +170,7 @@ def direction_facts(direction_doc: dict[str, Any], *, built: dict[str, Any] | No
             planned = plan_shots(doc, rooms, built, eligible, keyframe_fixes=keyframe_fixes, aspect_ratio=aspect_ratio)
             for shot_id, found in planned.items():
                 by_shot[shot_id] = [*by_shot.get(shot_id, []), *found]
-            record = dfacts.summary(by_shot, doc.get("directionDigest"))
+            record = dfacts.summary(by_shot, doc.get("directionDigest"), gate.viewpoints_digest(doc))
             if built is None:
                 record["packageRefused"] = refused
             if stale:
@@ -162,7 +181,8 @@ def direction_facts(direction_doc: dict[str, Any], *, built: dict[str, Any] | No
         failed = gate._finding(gate.SOURCE_UNAVAILABLE, "step4", gate.GATE_FAILED,
                                "The Direction could not be checked against the approved facts, so it cannot be "
                                "approved yet. Try again.")
-        record = dfacts.summary({i: [failed] for i in ids or ["*"]}, doc.get("directionDigest"))
+        record = dfacts.summary({i: [failed] for i in ids or ["*"]}, doc.get("directionDigest"),
+                                gate.viewpoints_digest(doc))
         record.update({"failed": True, "status": gate.HELD})
         return record
 

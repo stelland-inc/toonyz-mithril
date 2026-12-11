@@ -79,6 +79,9 @@ const OTHER_CHECK: CheckWords = { group: 'blockers', title: 'rc3_review_other_ti
  */
 export const FACT_KIND = 'FACT';
 export const VIEWPOINT_MISSING = 'FACT_VIEWPOINT_MISSING';
+export const VIEWPOINT_CONFLICT = 'FACT_VIEWPOINT_CONFLICT';
+/** The fact codes whose row offers the camera-side choice. */
+export const VIEWPOINT_CHOICE = new Set([VIEWPOINT_MISSING, VIEWPOINT_CONFLICT]);
 const FACT_WORDS: Record<string, CheckWords> = {
   FACT_DOOR_CONFLICT: { group: 'blockers', title: 'rc4_fact_door_title', why: 'rc4_fact_door_why', action: 'rc4_fact_door_action' },
   FACT_OUTFIT_CONFLICT: { group: 'blockers', title: 'rc4_fact_outfit_title', why: 'rc4_fact_outfit_why', action: 'rc4_fact_outfit_action' },
@@ -86,6 +89,7 @@ const FACT_WORDS: Record<string, CheckWords> = {
   FACT_FIRST_MOMENT: { group: 'blockers', title: 'rc4_fact_first_moment_title', why: 'rc4_fact_first_moment_why', action: 'rc4_fact_first_moment_action' },
   FACT_VIEWPOINT_MISSING: { group: 'blockers', title: 'rc4_fact_viewpoint_title', why: 'rc4_fact_viewpoint_why', action: 'rc4_fact_viewpoint_action' },
   FACT_VIEWPOINT_UNKNOWN: { group: 'blockers', title: 'rc4_fact_viewpoint_unknown_title', why: 'rc4_fact_viewpoint_why', action: 'rc4_fact_viewpoint_action' },
+  FACT_VIEWPOINT_CONFLICT: { group: 'blockers', title: 'rc4_fact_viewpoint_conflict_title', why: 'rc4_fact_viewpoint_conflict_why', action: 'rc4_fact_viewpoint_action' },
   FACT_SOURCE_UNAVAILABLE: { group: 'blockers', title: 'rc4_fact_unchecked_title', why: 'rc4_fact_unchecked_why', action: 'rc4_fact_unchecked_action' },
 };
 

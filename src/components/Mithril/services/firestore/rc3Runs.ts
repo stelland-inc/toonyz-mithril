@@ -607,12 +607,16 @@ export function isRc3DirectionSheetsCurrent(
   );
 }
 
-/** True only while the approval still matches the direction the page shows. */
+/**
+ * True only while the approval still matches the direction the page shows: its text and, since Slice 3, the camera
+ * sides the owner chose (a side chosen or changed after the approval needs approving again).
+ */
 export function isRc3DirectionApproved(direction: Rc3Direction): boolean {
   return Boolean(
     direction.approval &&
       direction.directionDigest &&
-      direction.approval.directionDigest === direction.directionDigest
+      direction.approval.directionDigest === direction.directionDigest &&
+      (direction.approval.viewpointsDigest ?? null) === (direction.viewpointsDigest ?? null)
   );
 }
 

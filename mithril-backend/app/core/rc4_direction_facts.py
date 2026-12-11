@@ -43,14 +43,16 @@ SCHEMA = "rc4.direction_facts.v1"
 
 # Holds at Step 4 that only the Direction (or the owner's Step 4 decision) can clear: they block its approval.
 BLOCKING = frozenset({gate.DOOR_CONFLICT, gate.OUTFIT_CONFLICT, gate.OBJECT_CONFLICT, gate.FIRST_MOMENT,
-                      gate.VIEWPOINT_MISSING, gate.VIEWPOINT_UNKNOWN})
+                      gate.VIEWPOINT_MISSING, gate.VIEWPOINT_UNKNOWN, gate.VIEWPOINT_CONFLICT})
 REFUSED = "direction_contradicts_facts"  # the approval's and the edit's refusal code
 FAILED_CODE = "FACT:FACT_SOURCE_UNAVAILABLE:gate_failed"  # the checkError of a check that could not run
 
 # Direction text fields that describe the first frame, and those that describe what happens in the shot.
-START_FIELDS = ("entry_state",)
+# Review H3: the first frame is drawn from more than ``entry_state``: the composition and focus say what the camera
+# sees at that place (Step 4), and 05's ``visual_instruction`` is sent with its ``start_state`` (Step 5).
+START_FIELDS = ("entry_state", "composition", "focus")
 SHOT_FIELDS = ("purpose", "entry_state", "exit_state", "focus", "composition", "camera_movement")
-FRAME_START_FIELDS = ("start_state",)
+FRAME_START_FIELDS = ("start_state", "visual_instruction")
 
 # A change a shot can perform, the words that say the shot performs it, and the words that show its result. A first
 # frame showing the result of the shot's own change is drawn one moment too late. Korean and English (the Direction is
@@ -58,11 +60,15 @@ FRAME_START_FIELDS = ("start_state",)
 TRANSITIONS: tuple[dict[str, Any], ...] = (
     {
         "id": "waking",
+        # Review M1: only a waking (sleep or eyes in the words), never 깨다 alone ("컵을 깬다": breaking a cup), the idiom
+        # "눈이 번쩍 뜨이다" (a realisation), "in the wake of", someone waking someone else ("Mina wakes Jun"), or a
+        # past waking ("who woke an hour ago").
         "doing": re.compile(
-            r"깨어\s*나|잠에서\s*깨|잠을\s*깨|깬다|깨며|깨자|번쩍\s*(?:뜨|뜬|떴)|눈이\s*번쩍|"
-            r"\bwak(?:e|es|ing)\b|\bwoke\b|\bawaken|\bopens?\s+(?:her|his|their)\s+eyes", re.I),
+            r"깨어\s*나|깨어난|잠에서\s*(?:깨|깬|깼)|잠을\s*(?:깨|깬|깼)|번쩍\s*(?:뜨(?![이인였])|뜬|떴)|"
+            r"\bwak(?:e|es|ing)\s+(?:up|from)\b|\bwak(?:es|ing)\b(?!\s+(?:of|up|from)\b)(?!\s+(?-i:[A-Z]))"
+            r"|\bawaken(?:s|ing)?\b|\bopens?\s+(?:her|his|their)\s+eyes", re.I),
         "result": re.compile(
-            r"눈을\s*(?:번쩍\s*|크게\s*|동그랗게\s*|부릅\s*)?(?:뜬|뜨고|뜨며|떴|뜨는)|눈이\s*(?:번쩍\s*)?(?:뜨|떠|떴)|"
+            r"눈을\s*(?:번쩍\s*|크게\s*|동그랗게\s*|부릅\s*)?(?:뜬|뜨고|뜨며|떴|뜨는)|눈이\s*(?:번쩍\s*)?(?:뜨(?![이인였])|떠|떴)|"
             r"깨어\s*(?:있|난|나)|잠에서\s*깬|"
             r"\beyes?\s+(?:are\s+|is\s+|wide\s+|snap\s+|snaps\s+|flying\s+|fly\s+)*open\b|\bwide[-\s]+(?:\w+\s+)?eyes\b|"
             r"\bwide[-\s]eyed\b|\bawake\b|\bwak(?:es|ing)\s+up\b|\bopens?\s+(?:her|his|their)\s+eyes", re.I),
@@ -98,16 +104,32 @@ def _doing_texts(shot: dict[str, Any], frame: dict[str, Any] | None, cues: list[
     return texts
 
 
+def performed(shot: dict[str, Any], frame: dict[str, Any] | None = None,
+              cues: list[str] | tuple[str, ...] = ()) -> list[dict[str, Any]]:
+    """The listed changes (``TRANSITIONS``) the shot performs, by its Direction text, 05's instruction and staging's
+    cues."""
+    doing = " \n ".join(_doing_texts(shot, frame, cues))
+    return [c for c in TRANSITIONS if c["doing"].search(doing)]
+
+
+def start_line(shot: dict[str, Any], cues: list[str] | tuple[str, ...] = ()) -> str | None:
+    """Review H3: the keyframe request's line for a shot that performs a listed change: the frame is the instant before
+    it. None for any other shot (the request is unchanged)."""
+    changes = performed(shot, None, cues)
+    if not changes:
+        return None
+    said = "; ".join(f"{c['start']} (the {c['id'].replace('_', ' ')} happens after this frame: do not draw "
+                     f"{c['end']})" for c in changes)
+    return f"FIRST MOMENT: this keyframe is the instant before the shot's change: {said}."
+
+
 def first_moment(shot: dict[str, Any], shot_id: str, *, frame: dict[str, Any] | None = None,
                  cues: list[str] | tuple[str, ...] = ()) -> list[dict[str, Any]]:
     """``FACT_FIRST_MOMENT`` findings for a shot whose first frame shows the result of a change the shot performs: in
     the Direction's ``entry_state`` (Step 4), and with ``frame`` in 05's ``start_state`` (Step 5). ``cues``: staging's
     words for what happens in the shot (a performance's nuance cue), read only to know that the change is performed."""
-    doing = " \n ".join(_doing_texts(shot, frame, cues))
     out: list[dict[str, Any]] = []
-    for change in TRANSITIONS:
-        if not change["doing"].search(doing):
-            continue
+    for change in performed(shot, frame, cues):
         starts = [("step4", f"direction.{f}", t) for f, t in _texts(shot, START_FIELDS)]
         starts += [("step5", f"storyboard.{f}", t) for f, t in _texts(frame or {}, FRAME_START_FIELDS)]
         for step, path, text in starts:
@@ -203,6 +225,9 @@ def pack_door_conflicts(direction_doc: dict[str, Any], shot_id: str, rooms: dict
     return out
 
 
+_KO_OBJECT_MATERIAL = re.compile(r"^(?:철|강철|스틸|금속|철판|쇠|나무|목재|원목|유리)(?:제)?$")
+
+
 def _material_before(text: str, name: str) -> list[tuple[str, str]]:
     """``[(material class, phrase)]`` for each place ``name`` stands in ``text`` with a material word right before it
     ("철제 책상", "steel desk", "metal-framed desk" is not one: a frame) or as its Korean prefix ("철책상")."""
@@ -217,7 +242,8 @@ def _material_before(text: str, name: str) -> list[tuple[str, str]]:
         if not last:
             continue
         word = last.group(1)
-        if not (word.lower() in consistency._EN_WORD_MATERIAL or consistency._ko_material(word)):
+        # Review M1: a bare material word or its "-제" form ("철제"), never a genitive ("유리의 책상": 유리 is a name)
+        if not (word.lower() in consistency._EN_WORD_MATERIAL or _KO_OBJECT_MATERIAL.match(word)):
             continue
         for c in material_classes(word):
             out.append((c, text[last.start(1):m.end()]))
@@ -291,6 +317,59 @@ def viewpoint_findings(shot_id: str, view: dict[str, Any] | None) -> list[dict[s
         "until you choose.", candidates=view.get("candidates") or [])]
 
 
+# Review H4: the Direction names whose view a shot is ("나린의 시선", "Narin's point of view", "POV of Narin").
+_KO_POV = re.compile(r"([가-힣]{1,6})의\s*(?:시선|시점)")
+_EN_POV = re.compile(r"\b([A-Z][\w-]*)'s\s+(?:point\s+of\s+view|POV|viewpoint)"
+                     r"|\b(?:POV|point\s+of\s+view)\s+of\s+([A-Z][\w-]*)|\bthrough\s+([A-Z][\w-]*)'s\s+eyes")
+POV_FIELDS = ("composition", "focus", "camera_movement", "entry_state", "purpose")
+
+
+def _person_names(view: dict[str, Any], package: dict[str, Any] | None) -> dict[str, str]:
+    """``{name: entity}`` for each person present at the shot's start: the staging's name and, from the approved
+    Step 3 record, its Korean names (a three-syllable name also by its given name)."""
+    out: dict[str, str] = {}
+    entries = (package or {}).get("entries") or {}
+    for p in view.get("present") or []:
+        out[str(p.get("name") or "").strip()] = p["entityId"]
+        item = gate._lookup(package, p["entityId"]) or {}
+        for name in gate._ko_names((entries.get(item.get("recordKey")) or {}).get("display")):
+            out.setdefault(name, p["entityId"])
+    out.pop("", None)
+    return out
+
+
+def pov_conflicts(direction_doc: dict[str, Any], shot_id: str, view: dict[str, Any] | None,
+                  package: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Review H4: the Direction says the shot is seen through a present person's eyes, nobody declared the camera's
+    stand, and the staging puts the camera on another side (its foreground). The owner states the stand (the
+    person's place, or another side on purpose); nothing is decided for them."""
+    if not isinstance(view, dict) or view.get("declared") or not view.get("side"):
+        return []
+    names = _person_names(view, package)
+    zones = {p["entityId"]: p for p in view.get("present") or []}
+    shot = gate._shot(direction_doc, shot_id)
+    for field in POV_FIELDS:
+        text = shot.get(field)
+        if not isinstance(text, str):
+            continue
+        said = [m.group(1) for m in _KO_POV.finditer(text)]
+        said += [next(g for g in m.groups() if g) for m in _EN_POV.finditer(text)]
+        for name in said:
+            entity = names.get(name)
+            person = zones.get(entity) if entity else None
+            if person is None or person["zone"] == view["side"]:
+                continue
+            return [gate._finding(
+                gate.VIEWPOINT_CONFLICT, "step4", f"{shot_id}:viewpoint",
+                f"The Direction says {shot_id} is seen through {person['name']}'s eyes ('{name}', in {field}), but the "
+                f"staging puts the camera on the other side of the door. Choose where the camera stands: from "
+                f"{person['name']}'s place ({person.get('label') or 'their side'}), or keep the other side on purpose.",
+                path=f"direction.{field}",
+                candidates=[{"zone": person["zone"], "label": person.get("label"), "people": [person["name"]],
+                             "entities": [entity], "members": [{"entityId": entity, "name": person["name"]}]}])]
+    return []
+
+
 def shot_findings(direction_doc: dict[str, Any], shot_id: str, *, spec: dict[str, Any] | None,
                   facts: dict[str, Any] | None, package: dict[str, Any] | None, sources: dict[str, Any] | None,
                   rooms: dict[str, dict[str, Any]] | None, door: list[dict[str, Any]] | None = None,
@@ -313,6 +392,7 @@ def shot_findings(direction_doc: dict[str, Any], shot_id: str, *, spec: dict[str
             out += gate.outfit_conflicts(doc, shot_id, None, spec, package)
             out += gate.card_findings(package, sources, [f"CHAR:{c}" for c in cast] + props, shot_id)
         out += viewpoint_findings(shot_id, facts.get("viewpoint"))
+        out += pov_conflicts(doc, shot_id, facts.get("viewpoint"), package)
     if not package:
         out.append(gate._finding(gate.SOURCE_UNAVAILABLE, "step3", gate.NO_PACKAGE,
                                  "The approved Step 3 records could not be read, so nothing in the Direction can be "
@@ -343,11 +423,12 @@ def blocking(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [f for f in findings if f.get("level") == gate.HOLD and f.get("step") == "step4" and f["code"] in BLOCKING]
 
 
-def summary(findings_by_shot: dict[str, list[dict[str, Any]]], digest: Any = None) -> dict[str, Any]:
-    """The Direction's ``factCheck`` record: each shot's findings, the tasks by owning step, the blocking findings and
-    the digest of the Direction it was made for."""
+def summary(findings_by_shot: dict[str, list[dict[str, Any]]], digest: Any = None,
+            viewpoints: Any = None) -> dict[str, Any]:
+    """The Direction's ``factCheck`` record: each shot's findings, the tasks by owning step, the blocking findings, and
+    the digests of the Direction and of its declared viewpoints it was made for (an approval compares both)."""
     blocked = {s: blocking(f) for s, f in findings_by_shot.items()}
-    return {"schema": SCHEMA, "directionDigest": digest,
+    return {"schema": SCHEMA, "directionDigest": digest, "viewpointsDigest": viewpoints,
             "status": gate.HELD if any(blocked.values()) else gate.PASS,
             "blocking": [{"shotId": s, **f} for s, fs in blocked.items() for f in fs],
             "tasks": gate.tasks(findings_by_shot),

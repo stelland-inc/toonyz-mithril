@@ -1215,8 +1215,34 @@ def _current_graph_with(direction_doc: dict[str, Any] | None, shot_id: str) -> d
         if not graph or (entry or {}).get("error"):
             continue
         if any(s.get("shot_id") == shot_id for s in _scene(graph).get("shots") or []):
-            return graph
+            return with_stands(graph, viewpoint_stands(direction_doc))
     return None
+
+
+def viewpoint_stands(direction_doc: dict[str, Any] | None) -> dict[str, str]:
+    """Slice 3: where the owner said the camera stands, by shot (``viewpoints[shot] = {stand}``), only with
+    ``rc4_fact_gate_enabled`` (the switch off: no stand is read, every reader is as before)."""
+    raw = (direction_doc or {}).get("viewpoints")
+    if not isinstance(raw, dict) or not raw:
+        return {}
+    from app.config import get_settings
+
+    if not get_settings().rc4_fact_gate_enabled:
+        return {}
+    return {k: v["stand"] for k, v in raw.items()
+            if isinstance(v, dict) and isinstance(v.get("stand"), str) and v["stand"]}
+
+
+def with_stands(graph: dict[str, Any], stands: dict[str, str]) -> dict[str, Any]:
+    """Slice 3: ``graph`` with each listed shot's ``camera.stand`` set (a copy along the changed path only; the stored
+    graph is never changed). Every reader of the graph (the hand-off's camera, STAGING's through lines, the 05/06 shot
+    facts, the solver's camera zone) then reads the one stand. No stand: the graph itself."""
+    shots = _scene(graph).get("shots") or []
+    if not stands or not any(s.get("shot_id") in stands for s in shots):
+        return graph
+    new_shots = [({**s, "camera": {**(s.get("camera") or {}), "stand": stands[s["shot_id"]]}}
+                  if s.get("shot_id") in stands else s) for s in shots]
+    return {**graph, "scene": {**_scene(graph), "shots": new_shots}}
 
 
 # Intent rc3-keyframe-does-not-name-the-look: the parts of a sheet's description that say who a

@@ -224,18 +224,23 @@ def approve_direction(doc: dict[str, Any], digest: str, approver: dict[str, Any]
         # reason lifts it (the Direction is corrected, or made again with the facts). A check that could not run, or
         # one made for another version of the Direction, refuses too (fail closed).
         from app.core import rc4_direction_facts as dfacts
+        from app.core import rc4_fact_gate as gate
 
         if fact_check.get("failed"):
             raise ApprovalRefusedError(FACTS_UNREADABLE, "The Direction could not be checked against the approved "
                                        "facts, so it was not approved. Try again.")
-        if fact_check.get("directionDigest") != doc.get("directionDigest"):
+        if fact_check.get("directionDigest") != doc.get("directionDigest") or \
+                fact_check.get("viewpointsDigest") != gate.viewpoints_digest(doc):
+            # review L2: a viewpoint set or cleared after the check was made is not approved unchecked
             raise ApprovalRefusedError("direction_changed", "The direction changed while it was being checked")
         blocking = list(fact_check.get("blocking") or [])
         if blocking:
             raise ApprovalRefusedError(
                 dfacts.REFUSED, f"{len(blocking)} shot(s) of the Direction contradict approved facts or need a camera "
                 "side; correct them first", dfacts.codes(fact_check), facts=blocking)
-        errors = [e for e in errors if not str(e).startswith("FACT:")]
+    # The fact check made now decides; stored ``FACT:`` codes never stand in for it (switch on), and with the switch off
+    # they are no check of this server's (review M8).
+    errors = [e for e in errors if not str(e).startswith("FACT:")]
     record = _record("directionDigest", digest, approver, errors, _override(errors, reason) if strict else None)
     from app.core import rc4_fact_gate as gate
 
