@@ -102,6 +102,12 @@ def changed_names(record: dict[str, Any] | None) -> list[str] | None:
     return list(record.get("ids") or record.get("changed") or [])
 
 
+def http_detail(reason: str, text: str) -> Any:
+    """A job route's refusal ``detail``: ``{code, message}`` for CC-3's refusal, so the page can say it in its own words
+    in either language (Phase A review M-3); any other refusal's text, unchanged."""
+    return {"code": STEP3_CHANGED, "message": text} if reason == STEP3_CHANGED else text
+
+
 def message(names: list[str]) -> str:
     """The refusal's text."""
     shown = ", ".join(names[:MOST_NAMED]) + (f" and {len(names) - MOST_NAMED} more" if len(names) > MOST_NAMED else "")

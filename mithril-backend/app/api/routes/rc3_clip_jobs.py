@@ -10,7 +10,11 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import SeriesCheckedRoute, require_project_access, require_series_of_project_access
+from app.api.rc3_access import (
+    SeriesCheckedRoute,
+    require_project_access,
+    require_series_of_project_access,
+)
 from app.api.rc3_spend import clip_ctx, enforce_spend
 from app.config import get_settings
 from app.models.job import (
@@ -20,7 +24,7 @@ from app.models.job import (
     Rc3ClipJobStatusResponse,
     Rc3ClipJobSubmitRequest,
 )
-from app.services import provider_readiness
+from app.services import provider_readiness, rc4_step3_staleness
 from app.services.firestore import Rc3StoryboardRefused, get_job_queue_service, get_rc3_run_service
 from app.workers.tasks import process_rc3_clip_job
 
@@ -87,7 +91,9 @@ async def submit_rc3_clip_job(
             )
             else status.HTTP_404_NOT_FOUND
         )
-        raise HTTPException(status_code=code, detail=str(refused)) from refused
+        # Phase A review M-3: CC-3's refusal as {code, message}, every other as before.
+        raise HTTPException(status_code=code,
+                            detail=rc4_step3_staleness.http_detail(refused.reason, str(refused))) from refused
 
     await process_rc3_clip_job.kiq(job.id)
     logger.info(f"[RC3-CLIP-API] Job {job.id} queued")

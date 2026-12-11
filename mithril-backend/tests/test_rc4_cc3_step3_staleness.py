@@ -351,6 +351,8 @@ async def test_the_cut_route_answers_409_for_step3_only(monkeypatch, reason, cod
     with pytest.raises(HTTPException) as exc:
         await rc3_cut_jobs.submit_rc3_cut_job(_cut_request(), SimpleNamespace(uid="u1"))
     assert exc.value.status_code == code
+    # Phase A review M-3: CC-3's refusal carries its code for the page; any other refusal's text as before.
+    assert exc.value.detail == ({"code": "step3_changed", "message": "no"} if reason == "step3_changed" else "no")
 
 
 # --- Direction approval --------------------------------------------------------------------------------------------------
@@ -749,3 +751,48 @@ async def test_followup_two_unreadable_directions_never_count_as_the_same(monkey
     _world(monkeypatch, built=package(), stored=stored)
     may = await S.same_records("p", "r", "d_broken")
     assert await may("other_broken") is False
+
+
+# --- Phase A review M-3: the job routes say step3_changed with its code -----------------------------------------------------
+
+
+def test_m3_the_refusal_detail_carries_the_code_only_for_step3_changed():
+    assert S.http_detail("step3_changed", "text") == {"code": "step3_changed", "message": "text"}
+    assert S.http_detail("sheets_changed", "text") == "text"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("module_name,submit,request_of", [
+    ("rc3_frame_jobs", "submit_rc3_frame_job", "frame"), ("rc3_clip_jobs", "submit_rc3_clip_job", "clip")])
+@pytest.mark.parametrize("reason", ["step3_changed", "sheets_changed"])
+async def test_m3_the_frame_and_clip_routes_answer_with_the_code(monkeypatch, module_name, submit, request_of, reason):
+    import importlib
+
+    module = importlib.import_module(f"app.api.routes.{module_name}")
+    creator = "create_rc3_frame_job" if request_of == "frame" else "create_rc3_clip_job"
+
+    class Queue:
+        async def fn(self, req, uid):
+            raise Rc3StoryboardRefused(reason, "words")
+
+    setattr(Queue, creator, Queue.fn)
+
+    async def allowed(*a, **k):
+        return None
+
+    monkeypatch.setattr(module, "get_job_queue_service", lambda: Queue())
+    for name in dir(module):
+        if name.startswith(("require_", "enforce_")) or name in ("check_provider_ready", "ensure_ready"):
+            monkeypatch.setattr(module, name, allowed)
+    import inspect
+
+    sig = inspect.signature(getattr(module, submit))
+    request_type = sig.parameters[next(iter(sig.parameters))].annotation
+    if isinstance(request_type, str):
+        request_type = getattr(module, request_type)
+    fields = {k: ("x" if f.annotation is str else None) for k, f in request_type.model_fields.items() if f.is_required()}
+    body = request_type.model_construct(**fields)
+    with pytest.raises(HTTPException) as exc:
+        await getattr(module, submit)(body, SimpleNamespace(uid="u1"))
+    assert exc.value.status_code == 409
+    assert exc.value.detail == ({"code": "step3_changed", "message": "words"} if reason == "step3_changed" else "words")

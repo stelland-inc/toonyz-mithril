@@ -1,5 +1,6 @@
 "use client";
 
+import { submitFailureText } from '@/lib/credits/refusal';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { subscribeToRc3Cuts } from '../../services/firestore/rc3Runs';
 import type { Rc3Cut, Rc3CutStatus } from '../../services/firestore/types';
@@ -164,7 +165,8 @@ export function useRc3CutOrchestrator({
         const data = await response.json();
 
         if (!response.ok) {
-          return { success: false, error: data.error || 'Failed to submit RC3 cut job' };
+          // CC-3 (Phase A review M-3): the Step 3 refusal in the page's words; any other error as before.
+          return { success: false, error: submitFailureText(data, 'Failed to submit RC3 cut job') };
         }
 
         activeJobIdsRef.current.add(data.jobId);

@@ -6099,6 +6099,7 @@ export const TRANSLATIONS = {
   rc3_s3crops_whole: { ko: "이 모습에는 부분 그림 대신 승인된 그림 전체가 쓰입니다. 부분 그림을 잘라내 승인하면 그것으로 바뀝니다.", en: "The whole approved picture is used for this look instead of crops. Cut and approve crops to replace it." },
   rc3_s3crops_use_whole: { ko: "그림 전체 쓰기", en: "Use the whole picture" },
   rc3_identity_crops_in_step3: { ko: "부분 그림은 3단계 인물 카드의 승인된 모습마다 잘라내고 승인합니다. 장면에는 그곳에서 승인된 것만 쓰입니다.", en: "Crops are cut and approved for each approved look on the Step 3 character card. Shots use only the ones approved there." },
+  rc3_job_refused_step3_changed: { ko: "이 연출을 만든 뒤 3단계에서 승인된 인물이나 물건이 바뀌었습니다. 승인된 기록으로 연출을 새로 만들어 주세요.", en: "An approved character or item in Step 3 changed after this direction was made. Make a new direction from the approved records." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
