@@ -7,6 +7,7 @@ import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
 import { isRc3FrameEntryRestorable, rc3FrameDraws } from "../../services/firestore/rc3Runs";
 import type { Rc3Frame, Rc3Storyboard } from "../../services/firestore/types";
+import { drawOfKey, frameImages } from "../utils/revision";
 import type { useRc3FrameRestore } from "../hooks/useRc3FrameRestore";
 
 export type Rc3FrameRestoreApi = ReturnType<typeof useRc3FrameRestore>;
@@ -38,6 +39,8 @@ interface StoryboardFrameHistoryProps {
   /** #996 D7: the storyboard was made from an older direction; images can be read, not swapped. */
   stale: boolean;
   restore: Rc3FrameRestoreApi;
+  /** #1104: the frame's approval still counts; the approved row is solid then, muted otherwise. */
+  approved?: boolean;
 }
 
 /**
@@ -45,9 +48,11 @@ interface StoryboardFrameHistoryProps {
  * An entry drawn from the shot's current text can be brought back; the others say why not.
  * The swap itself is the backend's; the card updates from the frame subscription.
  */
-export function StoryboardFrameHistory({ frame, storyboard, stale, restore }: StoryboardFrameHistoryProps) {
+export function StoryboardFrameHistory({ frame, storyboard, stale, restore, approved = false }: StoryboardFrameHistoryProps) {
   const { t } = useLanguage();
   const draws = rc3FrameDraws(frame);
+  const images = frameImages(frame);
+  const approvedKey = frame.approval?.imageKey ?? null;
   const earlierCount = draws.filter((d) => !d.current).length;
   if (earlierCount === 0) return null;
 
@@ -72,6 +77,17 @@ export function StoryboardFrameHistory({ frame, storyboard, stale, restore }: St
             >
               <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
                 {draw.current && <span className="font-bold">{t("rc3_frame_history_current")}</span>}
+                {drawOfKey(images, draw.imageKey) !== null && (
+                  <span className="font-mono">{interpolate(t("rc3_image_tag"), { n: drawOfKey(images, draw.imageKey) as number })}</span>
+                )}
+                {approvedKey !== null && draw.imageKey === approvedKey && (
+                  <span
+                    className={approved ? "font-medium text-status-completed" : "text-ink-subtle"}
+                    data-testid={`frame-approved-${shotId}-${draw.imageKey}`}
+                  >
+                    {t("rc3_frame_history_approved")}
+                  </span>
+                )}
                 <span>{formatDrawnAt(draw.drawnAt)}</span>
                 {draw.costUsd != null && <span className="font-mono">${draw.costUsd.toFixed(2)}</span>}
                 {draw.entry &&

@@ -2820,8 +2820,8 @@ rc3_script_running,쓰는 중…,,Writing…,,,,,,
 rc3_script_apply,적용,,Apply,,,,,,
 rc3_script_apply_failed,설정을 저장하지 못했습니다.,,Could not save the settings.,,,,,,
 rc3_script_cancel,중지,,Stop,,,,,,
-rc3_script_runs,버전,,Versions,,,,,,
-rc3_script_no_runs,아직 대본이 없습니다. ‘대본 쓰기’를 눌러 첫 버전을 만드세요.,,No script yet. Press Write script to make the first version.,,,,,,
+rc3_script_runs,초안,,Drafts,,,,,,
+rc3_script_no_runs,아직 대본이 없습니다. ‘대본 쓰기’를 눌러 첫 초안을 만드세요.,,No script yet. Press Write script to make the first draft.,,,,,,
 rc3_script_status_running,작성 중,,Writing,,,,,,
 rc3_script_status_blocked,대본 없음,,No script written,,,,,,
 rc3_script_status_failed,완료되지 않음,,Didn't finish
@@ -2851,7 +2851,7 @@ rc3_fidelity_speaker,화자 (선택),,Speaker (optional)
 rc3_fidelity_save,기준 저장,,Save these,,,,,,
 rc3_fidelity_saved,저장했습니다. 다음에 대본을 쓸 때부터 적용됩니다.,,Saved. It applies the next time the script is written.,,,,,,
 rc3_fidelity_save_failed,저장하지 못했습니다,,Could not save,,,,,,
-rc3_fidelity_no_dialogue,이 버전에는 대사가 없습니다,,This version has no dialogue,,,,,,
+rc3_fidelity_no_dialogue,이 대본에는 대사가 없습니다,,This script has no dialogue,,,,,,
 rc3_approve_reason_placeholder,문제가 있어도 승인하는 이유 (10자 이상),,Why approve despite the problems? (10+ characters),,,,,,
 rc3_approve_anyway,이유와 함께 승인,,Approve with this reason
 rc3_script_approved_by,{name} 승인 · {time},,Approved by {name} · {time}
@@ -2860,11 +2860,11 @@ rc3_script_call_story,원작 읽기,,Reading the story,,,,,,
 rc3_script_call_script,대본 작성,,Script writing,,,,,,
 rc3_script_call_open,열기,,Open
 rc3_script_call_failed,실패,,failed
-rc3_direction_title,연출 버전,,Direction versions,,,,,,
+rc3_direction_title,연출 초안,,Direction drafts,,,,,,
 rc3_direction_run,연출 만들기,,Plan the shots,,,,,,
 rc3_direction_running,만드는 중…,,Planning…,,,,,,
 rc3_direction_cancel,중지,,Stop,,,,,,
-rc3_direction_list,버전,,Versions,,,,,,
+rc3_direction_list,초안,,Drafts,,,,,,
 rc3_direction_none,아직 연출이 없습니다. ‘연출 만들기’를 눌러 샷마다 계획을 세우세요.,,No direction yet. Press Plan the shots to plan every shot.,,,,,,
 rc3_direction_status_running,만드는 중,,Planning,,,,,,
 rc3_direction_status_blocked,확인 필요,,Needs a look,,,,,,
@@ -2898,11 +2898,11 @@ rc3_direction_approve_sheets_changed_unnamed,승인되지 않았습니다. 이 �
 rc3_direction_approve_sheets_unreadable,설정화를 확인하지 못해 승인되지 않았습니다. 잠시 후 다시 승인해 주세요.,,Not approved: the design sheets could not be checked. Try approving again in a moment.,,,,,,
 rc3_direction_approved_by,{name} 승인 · {time},,Approved by {name} · {time}
 rc3_direction_call,연출 계획,,Shot planning,,,,,,
-rc3_storyboard_title,스토리보드 버전,,Storyboard versions,,,,,,
+rc3_storyboard_title,스토리보드 초안,,Storyboard drafts,,,,,,
 rc3_storyboard_run,스토리보드 만들기,,Make the storyboard,,,,,,
 rc3_storyboard_running,만드는 중…,,Making…,,,,,,
 rc3_storyboard_cancel,중지,,Stop,,,,,,
-rc3_storyboard_list,버전,,Versions,,,,,,
+rc3_storyboard_list,초안,,Drafts,,,,,,
 rc3_storyboard_none,아직 스토리보드가 없습니다. ‘스토리보드 만들기’를 눌러 샷마다 첫 장면을 그리세요.,,No storyboard yet. Press Make the storyboard to draw the opening frame of every shot.,,,,,,
 rc3_storyboard_status_running,만드는 중,,Making,,,,,,
 rc3_storyboard_status_blocked,확인 필요,,Needs a look,,,,,,
@@ -5569,7 +5569,7 @@ rc3_stage_find_face_hidden,{who}: 반응이 뒷모습으로만 보입니다. 얼
 rc3_stage_find_gaze_target_absent,{who}: 그 자리에 없는 인물을 봅니다 ({other}).,,{who}: looks at someone who is not there ({other}).,,,,,,
 rc3_stage_find_facing_left_behind,{who}: 몸은 다른 쪽을 향한 채({target}) {other} 쪽을 봅니다.,,{who}: body still turned to {target} while looking at {other}.,,,,,,
 rc3_stage_find_other,{who}: 배치에서 확인할 점이 있습니다.,,{who}: something in the staging needs a look.,,,,,,
-rc3_version_earlier,이전 버전,,Earlier versions
+rc3_version_earlier,이전 초안,,Earlier drafts
 rc3_view_review,검토,,Review
 rc3_nav_edited,직접 고친 샷,,Edited by you
 rc4_room_title,방 기록,,Room record,,,,,,
@@ -5856,3 +5856,15 @@ rc3_failed_details,자세히,,Details
 rc3_stopped_title,대본 작성을 중지했습니다,,You stopped this script
 rc3_stopped_body,중지하기 전까지 쓴 내용은 저장되지 않았습니다. 필요하면 대본을 다시 쓰세요.,,What was written before you stopped wasn't kept. Write the script again when you're ready.
 rc3_script_run_superseded_hint,이후에 완료된 대본이 있습니다,,A later run of this part finished
+rc3_version_tag,v{n},,v{n}
+rc3_image_tag,이미지 {n},,Image {n}
+rc3_version_approved_by,v{n} 승인: {name} · {time},,v{n} approved by {name} · {time}
+rc3_version_approved_earlier,"승인 버전: v{approved} ({name}, {time}). 지금 보는 것은 승인 뒤 수정한 v{current}입니다.",,"Approved version: v{approved} ({name}, {time}). This is v{current}, edited after approval."
+rc3_script_approve_to_use,이 버전을 승인해야 연출·스토리보드·영상 단계에서 이 대본을 쓸 수 있습니다.,,"Approve it to use this run in Direction, Storyboard and Video."
+rc3_direction_approve_to_use,이 버전을 승인해야 스토리보드에 이 연출을 쓸 수 있습니다.,,Approve it to use this direction for the storyboard.
+rc3_image_approved_by,이미지 {n} 승인: {name} · {time},,Image {n} approved by {name} · {time}
+rc3_image_approved_earlier,"승인 이미지: 이미지 {approved} ({name}, {time}). 지금 이미지는 승인 뒤 다시 그린 이미지 {current}입니다.",,"Approved image: Image {approved} ({name}, {time}). This is Image {current}, drawn after approval."
+rc3_image_approve_to_use,이 이미지를 승인해야 스토리보드에 쓸 수 있습니다.,,Approve it to use it in the storyboard.
+rc3_frame_history_approved,승인됨,,Approved
+rc3_version_list_approved_earlier,v{approved} 승인 후 수정됨 (지금 v{current}),,"v{approved} approved, edited since (now v{current})"
+rc3_version_list_approved_earlier_plain,이전 버전이 승인됨,,An earlier version was approved

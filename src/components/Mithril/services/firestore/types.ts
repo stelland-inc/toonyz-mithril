@@ -3220,7 +3220,7 @@ export type Rc3ShotTextField =
  * `acting` entry and for `asset_ids`; a reset is one record.
  */
 export interface Rc3DirectionEdit {
-  kind: 'edit' | 'reset_shot' | 'reset_all';
+  kind: 'edit' | 'keep' | 'reset_shot' | 'reset_all';
   /** Null for `reset_all`. */
   shotId: string | null;
   /** Null on a reset. */

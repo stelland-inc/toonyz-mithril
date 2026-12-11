@@ -877,6 +877,59 @@ describe('StoryboardSection frame editing (#997)', () => {
     expect(within(two).queryByText(t('rc3_storyboard_edit_older_text'))).toBeNull();
   });
 
+  describe('which image is approved (#1104)', () => {
+    const hist = (key: string, at: string) => ({ imageKey: key, imageUrl: `https://cdn/${key}.png`, drawnAt: at, prompt: 'START ONE\n\nINSTRUCTION ONE' });
+    const fill = (template: string, v: Record<string, string | number>) =>
+      Object.entries(v).reduce((acc, [k, x]) => acc.replace(`{${k}}`, String(x)), template);
+
+    it('R12: a frame redrawn after approval names both images and marks the approved row, muted', () => {
+      show(
+        [editable()],
+        [
+          frame('SH1', 0, {
+            imageKey: 'k3',
+            drawnAt: '2026-01-03T00:00:00Z',
+            history: [hist('k2', '2026-01-02T00:00:00Z'), hist('k1', '2026-01-01T00:00:00Z')],
+            approval: approvalFor('k2'),
+          } as Partial<Rc3Frame>),
+          frame('SH2', 1),
+        ]
+      );
+      renderSection();
+
+      const one = screen.getByTestId('frame-SH1');
+      const box = within(one).getByTestId('frame-approved-earlier-SH1');
+      expect(box.textContent).toContain(fill(t('rc3_image_tag'), { n: 2 }));
+      expect(box.textContent).toContain(fill(t('rc3_image_tag'), { n: 3 }));
+      expect(box.textContent).toContain(t('rc3_image_approve_to_use'));
+      expect(within(one).queryByText(t('rc3_storyboard_edit_approved_earlier'))).toBeNull();
+      const mark = within(one).getByTestId('frame-approved-SH1-k2');
+      expect(mark.textContent).toBe(t('rc3_frame_history_approved'));
+      expect(mark.className).toContain('text-ink-subtle');
+      expect(within(one).queryByTestId('frame-approved-SH1-k1')).toBeNull();
+    });
+
+    it('R13: the same image under older text shows the muted approved line and the older-text sentence', () => {
+      show(
+        [editable()],
+        [
+          frame('SH1', 0, {
+            drawnAt: '2026-01-01T00:00:00Z',
+            prompt: 'OLD START\n\nINSTRUCTION ONE',
+            approval: approvalFor('key-SH1'),
+          } as Partial<Rc3Frame>),
+          frame('SH2', 1),
+        ]
+      );
+      renderSection();
+
+      const one = screen.getByTestId('frame-SH1');
+      expect(within(one).getByTestId('frame-approved-muted-SH1').textContent).toContain(fill(t('rc3_image_tag'), { n: 1 }));
+      expect(within(one).getByText(t('rc3_storyboard_edit_older_text'))).toBeTruthy();
+      expect(within(one).queryByTestId('frame-approved-earlier-SH1')).toBeNull();
+    });
+  });
+
   it('shows "approved an earlier version" when the approval no longer counts, and keeps the other frame approved', () => {
     show(
       [editable()],
