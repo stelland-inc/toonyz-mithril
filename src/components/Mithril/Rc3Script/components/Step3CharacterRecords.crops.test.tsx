@@ -53,6 +53,8 @@ async function fetchAll(input: RequestInfo | URL, init?: RequestInit) {
     const crops = pins[0].crops ?? { cut: null, decision: null, usable: false };
     if (body.action === 'cut') {
       pins = [pinned({ ...crops, cut: cutOf(body.force ? 'c2' : 'c1') })];
+    } else if (body.action === 'whole') {
+      pins = [pinned({ ...crops, decision: { status: 'whole', cutId: null, imageRef: body.imageRef, refs: {} }, usable: true })];
     } else {
       const decision = { status: body.decision, cutId: body.cutId, imageRef: PICTURE, refs: crops.cut?.refs ?? {} };
       pins = [pinned({ ...crops, decision, usable: body.decision === 'approved' })];
@@ -135,6 +137,16 @@ describe('CC-2: the crops of a pinned picture', () => {
     expect(within(line).getByRole('button', { name: t('rc3_s3crops_approve') })).toBeTruthy();
     fireEvent.click(within(line).getByRole('button', { name: t('rc3_s3crops_reject') }));
     await waitFor(() => expect(sent[0]).toEqual({ action: 'decide', projectId: 'proj1', recordKey: 'chr_mira', stateKey: 'st_now', cutId: 'c2', decision: 'rejected' }));
+  });
+
+  it('when no crops suit, the owner may send the whole picture (phase review M-2)', async () => {
+    show();
+    const line = await cropsLine();
+    fireEvent.click(within(line).getByRole('button', { name: t('rc3_s3crops_use_whole') }));
+    await waitFor(() => expect(line.dataset.crops).toBe('whole'));
+    expect(sent[0]).toEqual({ action: 'whole', projectId: 'proj1', recordKey: 'chr_mira', stateKey: 'st_now', imageRef: PICTURE });
+    expect(line.textContent).toContain(t('rc3_s3crops_whole'));
+    expect(within(line).queryByRole('button', { name: t('rc3_s3crops_use_whole') })).toBeNull();
   });
 
   it('a refusal is said in plain words', async () => {

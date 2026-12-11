@@ -876,3 +876,122 @@ async def test_review_l6_the_pin_answer_carries_no_crops_with_who_or_session(mon
     out = await route.pin_picture(route.PicturePinRequest(project_id="p", record_key="chr_narin", state_key="adult",
                                                           image_ref=IMAGE, version=3), USER, SESSION)
     assert "crops" not in out["pin"] and "cut" not in out["pin"] and out["pin"]["imageRef"] == IMAGE
+
+
+# --- phase A review: M-1 (crop freshness), M-2 (the whole picture), M-3 (words) ---------------------------------------------
+
+
+def whole_pin(**over):
+    decision, why = P.decide_whole(pin(), by="owner:owner-1", at="t", decided_in=SESSION)
+    assert why is None
+    return pin(crops=decision, **over)
+
+
+def test_phase_review_m2_the_whole_picture_is_a_decision_on_the_pins_own_picture():
+    decision, why = P.decide_whole(pin(), by="b", at="t", decided_in=SESSION)
+    assert why is None and decision["status"] == P.WHOLE and decision["imageRef"] == IMAGE
+    assert decision["sheetSha256"] == SHA and decision["refs"] == {} and decision["decidedIn"] == SESSION
+    assert P.decide_whole(None, by="b", at="t", decided_in=SESSION) == (None, P.NO_PIN)
+    assert P.decide_whole(pin(schema="x"), by="b", at="t", decided_in=SESSION) == (None, P.NO_PIN)
+    assert P.decide_whole(pin(sha256=None), by="b", at="t", decided_in=SESSION) == (None, P.NO_PIN)
+    assert P.whole_approved(whole_pin()) and P.approved_crops(whole_pin()) is None
+    assert not P.whole_approved(whole_pin(imageRef="https://cdn/redrawn.png"))  # another picture: not covered
+    assert not P.whole_approved(whole_pin(sha256="d" * 64))  # other bytes: not covered
+    assert not P.whole_approved(pin(crops={**whole_pin()["crops"], "schema": "x"}))
+    assert not P.whole_approved(pin()) and not P.whole_approved(None)
+
+
+def test_phase_review_m1_what_a_draw_sends_for_a_pin():
+    assert P.drawn_as(pinned_with_crops()) == "c1"
+    assert P.drawn_as(whole_pin()) == P.WHOLE
+    assert P.drawn_as(pin(cut=cut())) is None and P.drawn_as(None) is None
+    assert P.crops_summary(whole_pin())["usable"] is True
+
+
+def test_phase_review_m2_rejecting_a_newer_cut_keeps_the_whole_picture_choice():
+    earlier = whole_pin(cut=cut(cutId="c2"))
+    rejected, _ = P.decide_crops(earlier, "c2", "rejected", None, by="b", at="t", decided_in=SESSION)
+    after = P.after_decision(earlier, rejected)
+    assert P.whole_approved(after) and "cut" not in after
+
+
+def test_phase_review_m1_crop_freshness():
+    now = {"base": "b1", "fingerprint": "b1", "records": {}}
+    drawn = g.with_crops(now, {"CHAR:C_NARIN": "c1"})
+    assert drawn["base"] == "b1" and drawn["crops"] == {"CHAR:C_NARIN": "c1"} and drawn["fingerprint"] != "b1"
+    assert g.with_crops(now, {})["crops"] == {}  # recorded even empty: drawn with the approved crops on
+    pins = {"CHAR:C_NARIN": pinned_with_crops()}
+    assert g.fresh_crops(drawn, pins) is True
+    assert g.fresh_crops(drawn, None) is True  # the switch off: not checked
+    assert g.fresh_crops(now, pins) is False  # drawn before the approved crops were on
+    assert g.fresh_crops(None, pins) is False
+    assert g.fresh_crops(drawn, {"CHAR:C_NARIN": pin(cut=cut(cutId="c2"), crops=decided(cutId="c2"))}) is False
+    assert g.fresh_crops(drawn, {"CHAR:C_NARIN": whole_pin()}) is False
+    assert g.fresh_crops(drawn, {}) is False  # the pin not read: not shown to be current
+    assert g.fresh_crops(g.with_crops(now, {"CHAR:C_NARIN": P.WHOLE}), {"CHAR:C_NARIN": whole_pin()}) is True
+    frame = {"imageKey": "k", "factGate": {"status": g.PASS, "imageKey": "k", "snapshot": {}, "versions": drawn}}
+    assert g.fresh(frame, "b1", None, crops=pins) and not g.fresh(frame, "b1", None, crops={})
+    assert g.keyframe_findings(frame, {"base": "b1"}, "SH01", crops=pins) == []
+    assert [f["code"] for f in g.keyframe_findings(frame, {"base": "b1"}, "SH01", crops={})] == [g.KEYFRAME_STALE]
+    assert g.keyframe_findings(frame, {"base": "b1"}, "SH01") == []  # the switch off: as before
+
+
+def test_phase_review_m1_what_each_person_was_sent_as():
+    chosen = {"C_NARIN": {"crops": ["face", "body"], "reason": "crops", "cropKey": "c1"},
+              "C_EUNHO": {"crops": None, "reason": assets.OWNER_WHOLE, "legacyReference": True, "drawnAs": P.WHOLE},
+              "C_JUN": {"crops": None, "reason": P.CROPS_WAITING, "held": True},
+              "C_MIRA": {"crops": None, "reason": assets.STATE_SHEET_WHOLE, "legacyReference": True}}
+    assert assets.pinned_drawn(chosen) == {"CHAR:C_EUNHO": P.WHOLE, "CHAR:C_NARIN": "c1"}
+    assert assets.pinned_drawn(None) == {}
+
+
+@pytest.mark.asyncio
+async def test_phase_review_m2_the_whole_picture_is_sent_and_a_hidden_face_still_gets_none(no_cutting):
+    out, chosen = await refs([sheet()], {"CHAR:C_NARIN": whole_pin()})
+    assert [r["imageRef"] for r in out] == [IMAGE] and chosen["C_NARIN"]["drawnAs"] == P.WHOLE
+    assert chosen["C_NARIN"]["reason"] == assets.OWNER_WHOLE and no_cutting == []
+    out, chosen = await refs([sheet()], {"CHAR:C_NARIN": whole_pin()}, face_hidden={"C_NARIN"})
+    assert out == [] and chosen["C_NARIN"]["reason"] == assets.HIDDEN_NO_CROPS
+    out, chosen = await refs([sheet()], {"CHAR:C_NARIN": whole_pin(imageRef="https://cdn/other.png")})
+    assert out == [] and chosen["C_NARIN"]["held"] is True  # the choice was for another picture
+    # mutation follow-up: a pin of another picture with its own whole-picture choice never sends this sheet
+    other = "https://cdn/other.png"
+    elsewhere = pin(imageRef=other, crops={**whole_pin()["crops"], "imageRef": other})
+    assert P.whole_approved(elsewhere)
+    out, chosen = await refs([sheet()], {"CHAR:C_NARIN": elsewhere})
+    assert out == [] and chosen["C_NARIN"] == {"crops": None, "reason": P.NOT_PINNED, "held": True}
+
+
+@pytest.mark.asyncio
+async def test_phase_review_m2_the_route_records_the_whole_picture(world):
+    route, state = world
+    out = await route.decide_crops(decision_body(route, cut_id=None, decision="whole", image_ref=IMAGE), USER, SESSION)
+    assert P.whole_approved(state.pin) and out["crops"]["usable"] is True and state.pin["crops"]["by"] == "owner:owner-1"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case,code", [("no_pin", P.NO_PIN), ("other_picture", P.SHEET_CHANGED),
+                                       ("no_picture_named", P.SHEET_CHANGED), ("bytes_changed", P.SHEET_CHANGED),
+                                       ("pinned_again_meanwhile", P.SHEET_CHANGED), ("no_cut_named", P.CUT_CHANGED)])
+async def test_phase_review_m2_the_whole_picture_route_refuses(world, case, code):
+    route, state = world
+    body = decision_body(route, cut_id=None, decision="whole", image_ref=IMAGE)
+    if case == "no_pin":
+        state.pin = None
+    elif case == "other_picture":
+        body = decision_body(route, cut_id=None, decision="whole", image_ref="https://cdn/shown.png")
+    elif case == "no_picture_named":
+        body = decision_body(route, cut_id=None, decision="whole")
+    elif case == "bytes_changed":
+        state.downloads[IMAGE] = b"redrawn"
+    elif case == "pinned_again_meanwhile":
+        state.meanwhile = lambda p: {**p, "sha256": "a" * 64}
+    else:
+        body = decision_body(route, cut_id=None, decision="approved")
+    with pytest.raises(HTTPException) as err:
+        await route.decide_crops(body, USER, SESSION)
+    assert err.value.detail["code"] == code and state.written == []
+
+
+def test_phase_review_m3_a_stale_pin_says_to_make_a_new_direction_too():
+    assert "make a new direction" in P.message(P.PIN_STALE, "CHAR:C_NARIN", "SH01")

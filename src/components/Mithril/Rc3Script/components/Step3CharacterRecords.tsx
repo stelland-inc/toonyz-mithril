@@ -509,6 +509,7 @@ const CROP_LINES: Record<CropStatus, TranslationKey> = {
   waiting: 'rc3_s3crops_waiting',
   approved: 'rc3_s3crops_approved',
   approvedNewCut: 'rc3_s3crops_new_cut',
+  whole: 'rc3_s3crops_whole',
   rejected: 'rc3_s3crops_rejected',
 };
 
@@ -549,6 +550,8 @@ function PinCropsLine({
   const status = cropStatus(pin);
   const cut = pin?.crops?.cut ?? null;
   const shown = status === 'approved' || status === 'rejected' ? pin?.crops?.decision?.refs ?? {} : cut?.refs ?? {};
+  // A cut not decided yet (waiting, or waiting beside approved crops or the whole picture).
+  const pending = cut && cut.cutId !== pin?.crops?.decision?.cutId ? cut : null;
   const busy = pins.busy !== null;
   return (
     <div className="space-y-1" data-testid="step3-pin-crops" data-crops={status}>
@@ -566,18 +569,18 @@ function PinCropsLine({
               />
             ) : null
           )}
-          <p className={cn('text-xs', status === 'approved' || status === 'approvedNewCut' ? 'text-ink-muted' : 'text-status-draft')}>
+          <p className={cn('text-xs', status === 'approved' || status === 'approvedNewCut' || status === 'whole' ? 'text-ink-muted' : 'text-status-draft')}>
             {t(CROP_LINES[status])}
           </p>
         </div>
         <div className="flex flex-wrap gap-1">
-          {(status === 'waiting' || status === 'approvedNewCut') && cut && (
+          {pending && (status === 'waiting' || status === 'approvedNewCut' || status === 'whole') && (
             <>
               <Button
                 size="sm"
                 variant="default"
                 disabled={disabled || busy}
-                onClick={() => void pins.decideCrops(record.recordKey, stateKey, cut.cutId, 'approved')}
+                onClick={() => void pins.decideCrops(record.recordKey, stateKey, pending.cutId, 'approved')}
               >
                 {t('rc3_s3crops_approve')}
               </Button>
@@ -585,7 +588,7 @@ function PinCropsLine({
                 size="sm"
                 variant="outline"
                 disabled={disabled || busy}
-                onClick={() => void pins.decideCrops(record.recordKey, stateKey, cut.cutId, 'rejected')}
+                onClick={() => void pins.decideCrops(record.recordKey, stateKey, pending.cutId, 'rejected')}
               >
                 {t('rc3_s3crops_reject')}
               </Button>
@@ -599,6 +602,12 @@ function PinCropsLine({
           >
             {t(status === 'none' ? 'rc3_s3crops_cut' : 'rc3_s3crops_cut_again')}
           </Button>
+          {(status === 'none' || status === 'waiting' || status === 'rejected') && (
+            // Phase review M-2: when the crops cannot be cut, or none suits, the owner may send the whole picture.
+            <Button size="sm" variant="ghost" disabled={disabled || busy} onClick={() => void pins.sendWhole(record.recordKey, stateKey, pinnedImage)}>
+              {t('rc3_s3crops_use_whole')}
+            </Button>
+          )}
         </div>
       </div>
     </div>

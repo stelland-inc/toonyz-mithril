@@ -6096,6 +6096,9 @@ export const TRANSLATIONS = {
   rc3_s3crops_failed_cut: { ko: "부분 그림을 잘라내지 못했습니다. 다시 시도해 주세요.", en: "The crops could not be cut. Try again." },
   rc3_s3crops_failed_changed: { ko: "부분 그림이나 그림이 그사이 바뀌었습니다. 페이지를 새로 고친 뒤 다시 해 주세요.", en: "The crops or the picture changed meanwhile. Reload the page and try again." },
   rc3_s3crops_new_cut: { ko: "승인된 부분 그림이 계속 쓰입니다. 새로 잘라낸 부분 그림이 승인을 기다립니다.", en: "The approved crops are still used. A new cut waits for approval." },
+  rc3_s3crops_whole: { ko: "이 모습에는 부분 그림 대신 승인된 그림 전체가 쓰입니다. 부분 그림을 잘라내 승인하면 그것으로 바뀝니다.", en: "The whole approved picture is used for this look instead of crops. Cut and approve crops to replace it." },
+  rc3_s3crops_use_whole: { ko: "그림 전체 쓰기", en: "Use the whole picture" },
+  rc3_identity_crops_in_step3: { ko: "부분 그림은 3단계 인물 카드의 승인된 모습마다 잘라내고 승인합니다. 장면에는 그곳에서 승인된 것만 쓰입니다.", en: "Crops are cut and approved for each approved look on the Step 3 character card. Shots use only the ones approved there." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

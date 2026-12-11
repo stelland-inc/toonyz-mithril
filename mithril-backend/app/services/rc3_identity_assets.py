@@ -140,6 +140,8 @@ async def crops_for(
 HIDDEN_NO_CROPS = "face_hidden_no_crops"
 # CC-2: an approved state sheet (the fact gate checked it was drawn from the pinned picture) is sent whole, never cut.
 STATE_SHEET_WHOLE = "approved_state_sheet"
+# CC-2 phase review M-2: the owner chose to send the pinned picture whole for this look (no crops).
+OWNER_WHOLE = "owner_chose_whole_picture"
 
 
 async def identity_references(
@@ -189,6 +191,10 @@ async def identity_references(
                 entries.append((reference, entity, name, None, {"use": None, "reason": STATE_SHEET_WHOLE}))
                 continue
             doc = pins_core.approved_crops(pin) if pinned else None
+            if doc is None and pinned and pins_core.whole_approved(pin):
+                entries.append((reference, entity, name, None,
+                                {"use": None, "reason": OWNER_WHOLE, "drawnAs": pins_core.WHOLE}))
+                continue
             if doc is None:
                 entries.append((reference, entity, name, None,
                                 {"use": None, "reason": pins_core.crops_refusal(pin, reference["imageRef"]),
@@ -234,13 +240,28 @@ async def identity_references(
             continue
         if pick["use"] is None:
             out.append(reference)
-            chosen[entity] = {"crops": None, "reason": pick["reason"], "legacyReference": True}
+            chosen[entity] = {"crops": None, "reason": pick["reason"], "legacyReference": True,
+                              **({"drawnAs": pick["drawnAs"]} if pick.get("drawnAs") else {})}
             continue
         # CC-11 (rc4_record_names_enabled): the crops' labels say the age of one person seen at two ages; the crop call
         # itself is given the name as before (review L-3).
         out.extend(identity.replace(reference, doc or {}, pick["use"], rc4_record_names.aged(entity, name) or name))
         chosen[entity] = {"crops": pick["use"], "reason": pick["reason"], "cropKey": (doc or {}).get("key")}
     return out, chosen
+
+
+def pinned_drawn(chosen: dict[str, dict[str, Any]] | None) -> dict[str, str]:
+    """CC-2 phase review M-1: what each person's pinned picture was sent as (``CHAR:<id>`` -> the approved cut's ID, or
+    ``WHOLE`` when the owner chose the whole picture), from ``identity_references(pins=...)``'s choices, for the
+    keyframe's record (``rc4_fact_gate.with_crops``)."""
+    out: dict[str, str] = {}
+    for entity, c in sorted((chosen or {}).items()):
+        if not isinstance(c, dict):
+            continue
+        drawn = c.get("drawnAs") or c.get("cropKey")  # a held person has neither
+        if isinstance(drawn, str) and drawn:
+            out[f"{CHARACTER_PREFIX}{entity}"] = drawn
+    return out
 
 
 async def style_anchor(runs: Any, project_id: str) -> tuple[bytes | None, dict[str, Any] | None]:

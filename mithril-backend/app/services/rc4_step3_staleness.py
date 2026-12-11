@@ -84,6 +84,9 @@ async def direction_status(runs: Any, project_id: str, run_id: str, direction_id
             return _unknown(why)
         run = await runs.get_run(project_id, run_id) or {}
         record = rc4_render_pins.compare_direction_package(stored, built, run, direction_doc or {}, any_stored=True)
+        # Phase review L-d: verdicts past their window are dropped, so the cache stays as small as the live window.
+        for old in [k for k, (at, _r) in _VERDICTS.items() if now - at >= VERDICT_SECONDS]:
+            _VERDICTS.pop(old, None)
         _VERDICTS[key] = (now, copy.deepcopy(record))
         return record
     except Exception:  # noqa: BLE001 - not known to be stale: refuse nothing (the comparison itself never raises)

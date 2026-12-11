@@ -5,6 +5,7 @@ import {
   listPicturePins,
   pinStatePicture,
   PicturePinError,
+  sendWholePicture,
   type PicturePin,
 } from '@/lib/rc4/picturePins';
 
@@ -23,6 +24,8 @@ export interface UsePicturePins {
   cutCrops: (recordKey: string, stateKey: string, imageRef: string, force: boolean) => Promise<boolean>;
   /** CC-2: approve or reject the cut the owner sees (`cutId`). */
   decideCrops: (recordKey: string, stateKey: string, cutId: string, decision: 'approved' | 'rejected') => Promise<boolean>;
+  /** CC-2 phase review M-2: send the pinned picture the owner sees (`imageRef`) whole for this look, no crops. */
+  sendWhole: (recordKey: string, stateKey: string, imageRef: string) => Promise<boolean>;
 }
 
 export const pinTarget = (recordKey: string, stateKey: string) => `${recordKey}/${stateKey}`;
@@ -83,5 +86,11 @@ export function usePicturePins(projectId: string | null, enabled: boolean, crops
     [act]
   );
 
-  return { pins, cropsOn: enabled && cropsEnabled, busy, failure, pin, cutCrops, decideCrops };
+  const sendWhole = useCallback(
+    (recordKey: string, stateKey: string, imageRef: string) =>
+      act(recordKey, stateKey, (project) => sendWholePicture(project, recordKey, stateKey, imageRef)),
+    [act]
+  );
+
+  return { pins, cropsOn: enabled && cropsEnabled, busy, failure, pin, cutCrops, decideCrops, sendWhole };
 }

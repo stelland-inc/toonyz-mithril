@@ -64,8 +64,10 @@ class CropDecisionRequest(BaseModel):
     project_id: str
     record_key: str = Field(pattern=r"^[A-Za-z0-9_-]{1,128}$")
     state_key: str = Field(pattern=r"^[A-Za-z0-9_-]{1,128}$")
-    cut_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")  # the cut the page showed
-    decision: Literal["approved", "rejected"]
+    cut_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$")  # the cut the page showed
+    # Phase review M-2: "whole" sends the pinned picture itself for this look (no crops), the picture the page showed.
+    decision: Literal["approved", "rejected", "whole"]
+    image_ref: str | None = Field(default=None, max_length=2048)  # with "whole": the pinned picture the page showed
 
 
 def _refused(code: str, message: str, http: int = status.HTTP_409_CONFLICT) -> HTTPException:
@@ -271,6 +273,8 @@ async def decide_crops(body: CropDecisionRequest, user: AuthenticatedUser, sessi
     root, by, decided_in = await _decider(body.project_id, user, session_ref)
     path = _pin_path(root, body.record_key, body.state_key)
     pin = await _read_pin(path)
+    if body.decision == core.WHOLE:
+        return await _decide_whole(body, path, pin, by, decided_in)
     shas: dict[str, str] = {}
     cut = (pin or {}).get(core.CUT) if isinstance(pin, dict) else None
     if body.decision == "approved" and isinstance(cut, dict) and cut.get("cutId") == body.cut_id:
@@ -295,6 +299,33 @@ async def decide_crops(body: CropDecisionRequest, user: AuthenticatedUser, sessi
         raise _refused(refused or core.CUT_CHANGED, "The crops changed since the page showed them")
     logger.info(f"[RC4-PIN] crops {body.cut_id} {body.decision} for {body.record_key}/{body.state_key} "
                 f"in {body.project_id}")
+    return {"crops": core.crops_summary(stored)}
+
+
+async def _decide_whole(body: CropDecisionRequest, path: str, pin: dict[str, Any] | None, by: str,
+                        decided_in: str) -> dict:
+    """Phase review M-2: the owner sends the pinned picture whole for this look, exactly the picture the page showed,
+    with its bytes as pinned (checked now)."""
+    if not isinstance(pin, dict) or pin.get("schema") != core.SCHEMA:
+        raise _refused(core.NO_PIN, "Pin the picture first")
+    if body.image_ref is None or pin.get("imageRef") != body.image_ref:
+        raise _refused(core.SHEET_CHANGED, "The pinned picture changed since the page showed it")
+    _image, sha = await _bytes_sha(pin["imageRef"])
+    if sha != pin.get("sha256"):
+        raise _refused(core.SHEET_CHANGED, "The pinned picture's file is not the one the owner pinned; pin it again")
+    decision, refused = core.decide_whole(pin, by=by, at=datetime.now(UTC).isoformat(), decided_in=decided_in)
+    if decision is None:
+        raise _refused(refused or core.NO_PIN, "This picture cannot be sent whole")
+
+    def change(now: dict[str, Any] | None) -> tuple[dict[str, Any] | None, str | None]:
+        if not isinstance(now, dict) or now.get("imageRef") != pin["imageRef"] or now.get("sha256") != pin["sha256"]:
+            return None, core.SHEET_CHANGED
+        return {**now, core.CROPS: decision}, None
+
+    stored, refused = await _update(path, change)
+    if stored is None:
+        raise _refused(refused or core.SHEET_CHANGED, "The pin changed since the page showed it")
+    logger.info(f"[RC4-PIN] whole picture chosen for {body.record_key}/{body.state_key} in {body.project_id}")
     return {"crops": core.crops_summary(stored)}
 
 

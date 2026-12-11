@@ -494,6 +494,21 @@ async def test_m1_the_window_ends(monkeypatch, on):
 
 
 @pytest.mark.asyncio
+async def test_phase_review_ld_verdicts_past_their_window_are_dropped(monkeypatch, on):
+    built = package()
+    _world(monkeypatch, built=built, stored=stored_doc(built))
+    clock = [100.0]
+    monkeypatch.setattr(S.time, "monotonic", lambda: clock[0])
+    await S.direction_status(_Runs(), "p", "r", "d1", DIRECTION_DOC)
+    clock[0] += S.VERDICT_SECONDS - 0.5
+    await S.direction_status(_Runs(), "p", "r", "d2", DIRECTION_DOC)
+    assert len(S._VERDICTS) == 2  # both inside the window
+    clock[0] += 1.0
+    await S.direction_status(_Runs(), "p", "r", "d3", DIRECTION_DOC)
+    assert sorted(k[2] for k in S._VERDICTS) == ["d2", "d3"]  # d1's window ended: dropped
+
+
+@pytest.mark.asyncio
 async def test_m1_a_new_stored_package_is_never_answered_from_the_old_verdict(monkeypatch, on):
     earlier, now = package("none"), package()
     docs = {"doc": stored_doc(earlier)}

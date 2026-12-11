@@ -121,12 +121,19 @@ def make(*, record_key: str, state_key: str, version: int, approved: dict[str, A
     drawn_from = (((prop.get("sheetDraw") or {}).get("fromRecord") or {}).get("source")) or None
     if isinstance(drawn_from, dict):
         drawn_version = drawn_from.get("version")
-        if (drawn_from.get("recordKey") != record_key or drawn_from.get("stateKey") != state_key
+        if (drawn_from.get("recordKey") != record_key
                 or not isinstance(drawn_version, int) or drawn_version > version
                 or (drawn_version == version and drawn_from.get("digest") not in (None, approved.get("digest")))):
-            return None, DRAWN_FROM_OTHER  # review L-1: another record, state, a newer or another version of this one
+            return None, DRAWN_FROM_OTHER  # review L-1: another record, a newer or another version of this one
+        drawn_state = drawn_from.get("stateKey")
+        source = content if drawn_version == version else drawn_content
+        if drawn_state != state_key:
+            # Phase review L-e: two states may name one sheet card. A picture drawn for another state of this record
+            # shows this state only when that state's look (as drawn) equals this state's look now.
+            if look_of(source, drawn_state) != look_of(content, state_key):
+                return None, DRAWN_FROM_OTHER
         # Not known (no older content, the state not in it) is never equal to the current look (a list): refused.
-        if drawn_version < version and look_of(drawn_content, state_key) != look_of(content, state_key):
+        elif drawn_version < version and look_of(drawn_content, state_key) != look_of(content, state_key):
             return None, DRAWN_FROM_OLDER
     pin = {"schema": SCHEMA, "recordKey": record_key, "stateKey": state_key, "version": version,
            "digest": approved.get("digest"), "cardId": card, "imageRef": image, "sha256": sha256,
@@ -233,6 +240,35 @@ def decide_crops(pin: dict[str, Any] | None, cut_id: str, decision: str, sha_by_
     return out, None
 
 
+WHOLE = "whole"  # review M-2 (phase A): the owner chose to send the pinned picture whole, no crops
+
+
+def decide_whole(pin: dict[str, Any] | None, *, by: str, at: str, decided_in: str
+                 ) -> tuple[dict[str, Any] | None, str | None]:
+    """Review M-2 (phase A): the owner's decision to send the pinned picture itself, whole, for this look (for example
+    when its crops cannot be cut). Recorded with the picture's address and bytes; any other picture is not covered."""
+    if not isinstance(pin, dict) or pin.get("schema") != SCHEMA or not isinstance(pin.get("sha256"), str):
+        return None, NO_PIN
+    return {"schema": CROPS_SCHEMA, "status": WHOLE, "cutId": None, "imageRef": pin.get("imageRef"),
+            "sheetSha256": pin["sha256"], "refs": {}, "by": by, "at": at, "decidedIn": decided_in}, None
+
+
+def whole_approved(pin: dict[str, Any] | None) -> bool:
+    """Review M-2: the owner chose to send this pin's own picture (address and bytes) whole."""
+    crops = (pin or {}).get(CROPS) if isinstance(pin, dict) else None
+    return (isinstance(crops, dict) and crops.get("schema") == CROPS_SCHEMA and crops.get("status") == WHOLE
+            and crops.get("imageRef") == pin.get("imageRef") and crops.get("sheetSha256") == pin.get("sha256"))
+
+
+def drawn_as(pin: dict[str, Any] | None) -> str | None:
+    """Review M-1 (phase A): what a draw sends for this pin now: the approved cut's ID, ``WHOLE``, or None (it holds).
+    A keyframe records it, and a later reuse of the keyframe compares it."""
+    doc = approved_crops(pin)
+    if doc is not None:
+        return str(doc["key"])
+    return WHOLE if whole_approved(pin) else None
+
+
 def approved_crops(pin: dict[str, Any] | None) -> dict[str, Any] | None:
     """The pinned picture's approved crops as a crop document ``rc3_identity.choose`` reads (``key``, ``status``,
     ``crops``), or None: approved by the owner, cut from the pin's own picture and bytes, with a face and a body crop,
@@ -289,7 +325,7 @@ def crop_shas(pins: dict[str, Any] | None) -> dict[str, tuple[str, str]]:
 def after_decision(pin: dict[str, Any], decision: dict[str, Any]) -> dict[str, Any]:
     """The pin with the owner's decision on its latest cut. Review L-1: rejecting a newer cut while other crops are
     approved only discards that cut; the approved crops stay the ones a draw uses."""
-    if decision.get("status") == "rejected" and approved_crops(pin) is not None \
+    if decision.get("status") == "rejected" and drawn_as(pin) is not None \
             and pin[CROPS].get("cutId") != decision.get("cutId"):
         return {k: v for k, v in pin.items() if k != CUT}
     return {**pin, CROPS: decision}
@@ -306,7 +342,7 @@ def crops_summary(pin: dict[str, Any] | None) -> dict[str, Any] | None:
     return {
         "cut": ({k: cut.get(k) for k in ("cutId", "imageRef", "refs", "errors", "at")} if cut else None),
         "decision": ({k: crops.get(k) for k in ("status", "cutId", "imageRef", "refs", "at")} if crops else None),
-        "usable": approved_crops(pin) is not None,
+        "usable": drawn_as(pin) is not None,
     }
 
 
@@ -343,7 +379,8 @@ def message(reason: str, asset_id: str, shot_id: str) -> str:
     """The hold's words for the owner."""
     what = {
         PIN_MISSING: "has no picture the owner pinned for its approved look",
-        PIN_STALE: "has a pinned picture from before its look was approved again",
+        PIN_STALE: "has a pinned picture from before its look was approved again (if the Direction then says Step 3 "
+                   "changed, make a new direction too)",
         PIN_OTHER_CARD: "has a pinned picture on another sheet than the one its record names",
         PIN_OTHER_PICTURE: "would be drawn from a picture that is not the one the owner pinned",
         NOT_A_RECORD: "has no approved Step 3 record to pin a picture to",

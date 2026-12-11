@@ -22,8 +22,8 @@ export type CropKind = 'face' | 'body' | 'torso';
 export interface PinCrops {
   cut: { cutId: string; imageRef: string; refs: Partial<Record<CropKind, string>>; errors?: string[]; at?: string } | null;
   decision: {
-    status: 'approved' | 'rejected';
-    cutId: string;
+    status: 'approved' | 'rejected' | 'whole';
+    cutId: string | null;
     imageRef: string;
     refs: Partial<Record<CropKind, string>>;
     at?: string;
@@ -33,7 +33,7 @@ export interface PinCrops {
 }
 
 /** CC-2: what the page says of a pin's crops. */
-export type CropStatus = 'none' | 'waiting' | 'approved' | 'approvedNewCut' | 'rejected';
+export type CropStatus = 'none' | 'waiting' | 'approved' | 'approvedNewCut' | 'whole' | 'rejected';
 
 export type PinStatus = 'pinned' | 'changed' | 'old' | 'none';
 
@@ -83,6 +83,8 @@ export function cropStatus(pin: PicturePin | undefined): CropStatus {
   const crops = pin?.crops;
   if (!crops) return 'none';
   const latest = crops.cut?.cutId;
+  // Phase review M-2: the owner chose to send the whole picture (a newer cut may wait beside it).
+  if (crops.decision?.status === 'whole') return crops.usable ? 'whole' : crops.cut ? 'waiting' : 'none';
   if (crops.usable && crops.decision?.status === 'approved' && latest && crops.decision.cutId !== latest) return 'approvedNewCut';
   if (crops.decision && (!latest || crops.decision.cutId === latest)) {
     if (crops.decision.status === 'approved') return crops.usable ? 'approved' : 'waiting';
@@ -110,6 +112,12 @@ export function cropActionBackend(
     const { imageRef, force } = b;
     if (typeof imageRef !== 'string' || !imageRef || imageRef.length > 2048) return null;
     return { path: 'crops', body: { ...base, image_ref: imageRef, force: force === true } };
+  }
+  if (action === 'whole') {
+    // Phase review M-2: send the pinned picture whole (the picture the owner saw is a precondition).
+    const { imageRef } = b;
+    if (typeof imageRef !== 'string' || !imageRef || imageRef.length > 2048) return null;
+    return { path: 'crops/decision', body: { ...base, decision: 'whole', image_ref: imageRef } };
   }
   if (action === 'decide') {
     const { cutId, decision } = b;
@@ -168,5 +176,15 @@ export function decidePinCrops(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'decide', projectId, recordKey, stateKey, cutId, decision }),
+  });
+}
+
+export function sendWholePicture(
+  projectId: string, recordKey: string, stateKey: string, imageRef: string
+): Promise<{ crops: PinCrops | null }> {
+  return call<{ crops: PinCrops | null }>('/api/rc4-picture-pins/crops', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'whole', projectId, recordKey, stateKey, imageRef }),
   });
 }
