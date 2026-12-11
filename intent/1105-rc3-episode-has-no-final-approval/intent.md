@@ -81,7 +81,7 @@ deliverable (1 accepted with a reason).
   project has one episode with cuts, so decision 1 (one approval per part) changes nothing for existing projects.
 - **More than one deliverable cut: 2 projects**, both within one plan. `finalVideoUrl` names the newest deliverable
   cut in all 7 projects that have one; none names an older cut, a non-deliverable cut, or a non-RC3 video.
-- **RC3 projects counted "completed": 7**, all from an RC3 cut, none approved by a person. With the switch on, these
+- **RC3 projects counted "completed": 7**, all from an RC3 cut, none approved by a person. Once this ships, these
   7 show the "set before final approval" line (decision 7) until the PD approves.
 - **Carry-forward:** off in the loaded env file (`rc3_carry_forward_enabled=False`, `rc3_scene_graph_enabled=False`;
   the env file, not the deploy). 0 projects have an `rc3EndState`; 0 RC3 projects are episode 2+ (`predecessorId`).
@@ -93,7 +93,7 @@ deliverable (0 accepted with a reason). Same picture as sandbox:
 - **More than one deliverable cut: 1 project**, within one plan. `finalVideoUrl` names the newest deliverable cut in
   all 5 projects that have one.
 - **Production projects using an RC3 `finalVideoUrl` today: 5**, all counted "completed" in the project list, none
-  approved by a person. With the switch on, these 5 show the "set before final approval" line (decision 7).
+  approved by a person. Once this ships, these 5 show the "set before final approval" line (decision 7).
 - **Carry-forward:** off in the production env file; 0 `rc3EndState`; 0 episode 2+.
 
 ## Proposed outcome
@@ -113,7 +113,7 @@ every part. It says plainly when something an approval was made from has changed
   no longer the last word.
 - **Each part's video is its approval.** The part's current approval record names the approved cut and its URL. No
   separate per-part video field.
-- **The project's video waits for every part.** With the switch on, `finalVideoUrl` is written only when every part
+- **The project's video waits for every part.** `finalVideoUrl` is written only when every part
   of the story split has a current approval, and names part 1's approved cut. The cut job and the accept route no
   longer write it.
 - **Carry-forward doesn't change** (decision 9). The end state is still stored when a cut finishes.
@@ -121,9 +121,9 @@ every part. It says plainly when something an approval was made from has changed
   its run chain; other source types fill them from theirs when they move to RC3.
 
 Outcomes:
-- With the switch on, `finalVideoUrl` changes only on an approval or a withdrawal: set when the last missing part is
+- `finalVideoUrl` changes only on an approval or a withdrawal: set when the last missing part is
   approved, cleared when any part's approval is withdrawn.
-- The project list says "completed" for an RC3 project only when every part is approved (new projects, switch on).
+- The project list says "completed" for an RC3 project only when every part is approved (new approvals; old videos stay).
 - The Final Cut step shows the picked part's approved cut, who approved it and when, on any run or plan the PD has
   picked, plus each part's state: approved, out of date, or not approved.
 - An approval whose inputs changed shows as out of date, with the changed level named, and no longer counts as final.
@@ -138,16 +138,16 @@ Outcomes:
 
 - Users: PD (approves), anyone who reads the project list or ExportScreen (sees "completed").
 - Pipelines and project types: RC3 only (`text-to-video-rc3`, `webnovel-trailer-rc3`), behind `RC3_ENABLED` /
-  `NEXT_PUBLIC_RC3_ENABLED` and a new switch, default off.
+  `NEXT_PUBLIC_RC3_ENABLED`. No switch of its own (decided 2026-12-11, spec D1).
 - Stages: Final Cut (45). The earlier steps only feed the "current" check. No new stage: the approval lives in the
   Final Cut step, as the script, direction and frame approvals live in their own steps. `projectTypes.ts` and
   `Mithril.tsx` are unchanged. (Agreed 2026-12-10.)
 - Backend: `rc3_approvals.py` (new routes), a new pure rule module in `app/core/`, a reader in `app/services/`
-  (approvals per part, and the part count from `storySplits/data`), `config.py` (switch), `rc3_cut_generation.py`
-  and `rc3_cut_jobs.py` (stop writing `finalVideoUrl` when on; accept drops its maker check). `_keep_end_state` is
+  (approvals per part, and the part count from `storySplits/data`), `rc3_cut_generation.py` and `rc3_cut_jobs.py`
+  (stop writing `finalVideoUrl`; accept drops its maker check). `_keep_end_state` is
   unchanged; the comment at `config.py:666-668` is corrected to say "a completed cut".
 - Frontend: `Rc3FinalCutStep.tsx`, a pure helper, a Firestore subscription, the `/api/rc3-approvals` proxy,
-  `useRc3Config.ts`, `public/translations.csv`.
+  `public/translations.csv`.
 - Data: a new approval record per part. Existing cuts and `finalVideoUrl` are not migrated.
 - Prompts: none. No job type: approval is a synchronous route, like the script approval.
 
@@ -157,9 +157,9 @@ Outcomes:
   `firestore.py:7506-7525`). No browser write. Writing `finalVideoUrl` happens in the same transaction as the
   approval or withdrawal that completes or breaks the set of parts.
 - The record is append-only. A new approval supersedes the old one for the same part; nothing is deleted.
-- The switch defaults off. Off, everything behaves as today: cut job and accept route write `finalVideoUrl`.
-- Turning the switch off after approvals exist goes back to today's behaviour: the next deliverable cut overwrites the
-  approved `finalVideoUrl`. The approval records stay. This is accepted, not guarded.
+- No switch: the final approval is always on, like the script, direction and frame approvals, and as
+  `intent/1080-rc3-switches-are-too-many-to-set` moved RC3. Undo is a revert. The backend change (cut job and accept
+  route stop writing `finalVideoUrl`) and the page's approve button ship in one release.
 - The export check, its manifest and the accept form keep their meaning and their tests. One exception (decision 4):
   the accept route drops its cut-maker check (`_get_owned_job`), so the test that refuses a decider who didn't make
   the cut changes.
@@ -224,8 +224,8 @@ Decided 2026-12-11. The data items are answered (Evidence); the spec can be writ
    - That covers: a script or direction edit (digest), a new storyboard, a redrawn or re-approved frame, a redo of a
      shot, and a level that is no longer approved. The cut being deleted or failing also counts.
    - **Draws are compared with what the cut used, not with the chosen draw.** A cut may use a draw that isn't the
-     chosen one (Evidence). The shot is out of date when its clip's `drawnAt` is later than the approval's time (the
-     shot was redone), or when the draw the cut used is no longer one of the clip's draws. A cleared `chosenVideoKey`
+     chosen one (Evidence). The shot is out of date when its clip's `drawnAt` is later than the cut was made (the
+     shot was redone; spec D5 — comparing with the approval's time would miss a redo between export and approval), or when the draw the cut used is no longer one of the clip's draws. A cleared `chosenVideoKey`
      is not the signal: it is set again as soon as the PD picks a draw. Moving the "chosen" mark to another existing
      draw doesn't count. Otherwise, approving a cut made from a draw that isn't chosen would show out of date at once.
      The shared fixture includes that case, a redo after the approval, and a redo followed by a new pick.
@@ -254,7 +254,7 @@ Decided 2026-12-11. The data items are answered (Evidence); the spec can be writ
 
 6. **What does "deliverable" mean after this?** — **"Deliverable" means "may be approved"; "final" means "approved and
    current".**
-   - With the switch on, only an approval or a withdrawal writes `finalVideoUrl` (decision 1). Every completed cut
+   - Only an approval or a withdrawal writes `finalVideoUrl` (decision 1). Every completed cut
      stays downloadable; only approved ones are labelled final.
    - An out-of-date approval keeps `finalVideoUrl` (decision 3). Clearing it on read is not possible without a
      writer.
@@ -289,7 +289,7 @@ Decided 2026-12-11. The data items are answered (Evidence); the spec can be writ
        `rc3_cut_earlier`) while EN says "Latest export" / "Earlier exports". Under D18 an export isn't a version.
        Since this change adds the Approved badges to that list, it fixes the KO text to match EN ("내보내기").
        `rc3_cut_note_older_draw` keeps "version": D18 keeps it for video takes.
-   - **A project video from before approvals** (5 projects in production, 7 in sandbox). With the switch on, a project
+   - **A project video from before approvals** (5 projects in production, 7 in sandbox). A project
      with a `finalVideoUrl` and no approval record shows a neutral line in the panel: "Project video set before final
      approval: not approved", with the video and an "Approve" action when its cut can be found and is eligible. The
      project list still says "completed" for it.
