@@ -401,7 +401,7 @@ async def test_the_viewpoint_route_keeps_a_valid_stand_and_refuses_an_unknown_on
     _fake_reads(monkeypatch)
     monkeypatch.setattr(get_settings(), "rc4_fact_gate_enabled", True)
     monkeypatch.setattr(route, "get_rc3_run_service", lambda: Service())
-    monkeypatch.setattr(route, "require_project_decider", decider)
+    monkeypatch.setattr(route, "require_project_access", decider)
 
     class User:
         uid = "owner-1"
@@ -697,7 +697,7 @@ async def test_the_viewpoint_route_stores_the_new_check_and_its_codes(monkeypatc
         return None
 
     monkeypatch.setattr(route, "get_rc3_run_service", lambda: Service())
-    monkeypatch.setattr(route, "require_project_decider", decider)
+    monkeypatch.setattr(route, "require_project_access", decider)
 
     class User:
         uid = "owner-1"
@@ -748,7 +748,7 @@ async def test_a_viewpoint_never_overwrites_a_change_made_meanwhile(monkeypatch,
         return None
 
     monkeypatch.setattr(route, "get_rc3_run_service", lambda: Service())
-    monkeypatch.setattr(route, "require_project_decider", decider)
+    monkeypatch.setattr(route, "require_project_access", decider)
 
     class User:
         uid = "owner-1"

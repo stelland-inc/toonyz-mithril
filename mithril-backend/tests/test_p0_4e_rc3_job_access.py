@@ -72,6 +72,9 @@ ROUTES = [
     ("direction-submit", rc3_direction_jobs, "submit_rc3_direction_job", models.Rc3DirectionJobSubmitRequest, _RUN),
     ("direction-edit", rc3_direction_jobs, "edit_rc3_direction", models.Rc3DirectionEditRequest,
      {**_DIR, "base_digest": "g", "editor": ED}),
+    # Slice 3: the owner's camera side for a shot, written onto the Direction
+    ("direction-viewpoint", rc3_direction_jobs, "set_rc3_viewpoint", rc3_direction_jobs.Rc3ViewpointRequest,
+     {**_DIR, "base_digest": "g", "shot_id": "sh", "stand": "zone_a"}),
     ("storyboard-submit", rc3_storyboard_jobs, "submit_rc3_storyboard_job", models.Rc3StoryboardJobSubmitRequest, _DIR),
     ("storyboard-edit", rc3_storyboard_jobs, "edit_rc3_storyboard", models.Rc3StoryboardEditRequest,
      {**_SB, "base_digest": "g", "editor": ED}),

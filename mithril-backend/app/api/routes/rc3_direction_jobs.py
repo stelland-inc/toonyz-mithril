@@ -14,12 +14,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import (
-    SeriesCheckedRoute,
-    require_project_access,
-    require_project_decider,
-    require_series_of_project_access,
-)
+from app.api.rc3_access import SeriesCheckedRoute, require_project_access, require_series_of_project_access
 from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
 from app.core import (
@@ -520,15 +515,17 @@ async def set_rc3_viewpoint(request: Rc3ViewpointRequest, user: AuthenticatedUse
     the solver, FRAMING and the clip read it. It is part of what the owner approves (``approval.viewpointsDigest``), so
     the Direction needs approving again after a change. Only with ``rc4_fact_gate_enabled``; a stand naming no zone or
     present person is refused (nothing is guessed). No model call, no cost."""
-    if not get_settings().rc4_fact_gate_enabled:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
-                            detail={"code": "not_found", "message": "Viewpoints are not enabled here", "errors": []})
-    await require_project_decider(request.project_id, user)
+    # Phase 0 P0-4e (SR-16): a route that writes a project's run checks the project first, by its owner or an admin
+    # read from mithrilUsers (never the role the proxy forwards), before anything else.
+    await require_project_access(request.project_id, user)
     from app.core import rc3_handoff_carry
     from app.core import rc4_direction_facts as dfacts
     from app.core import rc4_fact_gate as gate
 
     service = get_rc3_run_service()
+    if not get_settings().rc4_fact_gate_enabled:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail={"code": "not_found", "message": "Viewpoints are not enabled here", "errors": []})
     args = (request.project_id, request.run_id, request.direction_id)
     doc = await service.get_direction(*args)
     if doc is None:
