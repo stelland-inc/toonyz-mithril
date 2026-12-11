@@ -770,6 +770,7 @@ async def test_a_viewpoint_never_overwrites_a_change_made_meanwhile(monkeypatch,
     ({"entry_state": "눈을 뜬 미나.", "acting": [{"instruction": "미나가 깬다."}]}, True),
     ({"entry_state": "Mina, eyes open.", "acting": [{"instruction": "알람 소리에 눈을 뜬다."}]}, True),
     ({"entry_state": "The kids are awake.", "purpose": "The kids wake as the alarm rings."}, True),
+    ({"entry_state": "Mina is awake.", "acting": [{"instruction": "Mina wakes him up gently."}]}, False),  # spot-check L1
 ])
 def test_the_re_review_first_moment_cases(fields, held):
     assert bool(dfacts.first_moment(_shot(**fields), "S1")) is held

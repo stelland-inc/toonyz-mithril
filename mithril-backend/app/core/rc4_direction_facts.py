@@ -67,7 +67,7 @@ TRANSITIONS: tuple[dict[str, Any], ...] = (
             r"깨어\s*나|깨어난|잠에서\s*(?:깨(?![우운웠])|깬|깼)|잠을\s*(?:깨(?![우운웠])|깬|깼)|번쩍\s*(?:뜨(?![이인였])|뜬|떴)|"
             r"[가-힣]+(?:가|이|는|은)\s+깬다|눈을\s*(?:뜬다|뜨며|뜨고|떴다)|"
             r"\bwak(?:e|es|ing)\s+up\b(?!\s+(?:her|his|him|them|their|the|a|an|(?-i:[A-Z])))|\bwak(?:e|es|ing)\s+from\b"
-            r"|\bwak(?:es|ing)\b(?!\s+(?:of|up|from)\b)(?!\s+(?-i:[A-Z]))|\bwake\b(?=\s+(?:as|when|to|with|at)\b)"
+            r"|\bwak(?:es|ing)\b(?!\s+(?:of|up|from|him|her|them|his|their|the|a|an)\b)(?!\s+(?-i:[A-Z]))|\bwake\b(?=\s+(?:as|when|to|with|at)\b)"
             r"|\bawaken(?:s|ing)?\b|\bopens?\s+(?:her|his|their)\s+eyes", re.I),
         "result": re.compile(
             r"눈을\s*(?:번쩍\s*|크게\s*|동그랗게\s*|부릅\s*)?(?:뜬|뜨고|뜨며|떴|뜨는)|눈이\s*(?:번쩍\s*)?(?:뜨(?![이인였])|떠|떴)|"
