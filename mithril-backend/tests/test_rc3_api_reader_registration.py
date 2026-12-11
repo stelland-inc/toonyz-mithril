@@ -4,7 +4,7 @@
 serves any request:
 - **Off** (``rc3_state_v2_readers_enabled``, the default): nothing is imported or registered, so a stamped graph still
   fails closed.
-- **On:** all 17 readers, each the engine's own function, and the API refuses to start on any gap, as a worker does.
+- **On:** all 18 readers, each the engine's own function, and the API refuses to start on any gap, as a worker does.
 - Importing the API registers nothing, and the sandbox API serves the same app.
 
 Offline and free: the scheduler's loops are replaced, and there is no Redis, provider or Firestore.
@@ -112,12 +112,12 @@ def test_off_a_fresh_api_process_never_loads_the_engine():
 # --- on -----------------------------------------------------------------------------------------------------------------
 
 
-def test_on_the_api_registers_exactly_the_17_readers_before_it_serves(registry, loops, monkeypatch):
+def test_on_the_api_registers_exactly_the_18_readers_before_it_serves(registry, loops, monkeypatch):
     monkeypatch.setattr(get_settings(), FLAG, True)
     seen = _serve(lambda: (dict(sg._V2_READERS), v2.registry_gaps()))
     _assert_exact(seen[0])
     assert seen[1] == []
-    assert loops == ["registered 17", "loops started", "loops stopped"]  # before anything else starts
+    assert loops == ["registered 18", "loops started", "loops stopped"]  # before anything else starts
 
 
 def test_on_a_fresh_api_process_registers_the_engine_s_readers():

@@ -31,6 +31,7 @@ from app.core import (
     story_relations,
     story_state,
 )
+from app.core.series_link import SeriesLinkChanged
 
 OK, FAILED, OFF = rc3_derived.OK, rc3_derived.FAILED, rc3_derived.OFF
 
@@ -87,6 +88,8 @@ async def world_state(runs: Factory, project_id: str, flags: dict[str, Any]) -> 
         if flags["rc3_entity_registry_mode"] == "on" and entries:
             entries = story_entities.annotate_facts(entries, await service.entity_index(project_id), project_id)
         return _seen("worldState", Read(story_state.resolve(entries, rank, project_id), OK))
+    except SeriesLinkChanged:
+        raise  # Phase 0 P0-4i (SR-30): a refusal of the request, never a failed read
     except Exception as exc:  # noqa: BLE001 - reported, never swallowed: the caller decides
         return _seen("worldState", Read(None, FAILED, exc))
 
@@ -108,6 +111,8 @@ async def world_states_as_of(runs: Factory, project_id: str, anchors: dict[str, 
             entries = story_entities.annotate_facts(entries, await service.entity_index(project_id), project_id)
         value = {scene: story_state.resolve_as_of(entries, rank, anchor, project_id) for scene, anchor in anchors.items()}
         return _seen("worldStatesAsOf", Read(value, OK))
+    except SeriesLinkChanged:
+        raise  # Phase 0 P0-4i (SR-30): a refusal of the request, never a failed read
     except Exception as exc:  # noqa: BLE001 - reported, never swallowed: the caller decides
         return _seen("worldStatesAsOf", Read(None, FAILED, exc))
 
@@ -144,6 +149,8 @@ async def abilities(runs: Factory, converter: Factory, project_id: str, flags: d
         glossary = ((await converter().get_data(project_id)) or {}).get("glossary")
         value = {"profiles": profiles, "owners": story_abilities.owners(glossary, profiles)}
         return _seen("abilities", Read(value, OK))
+    except SeriesLinkChanged:
+        raise  # Phase 0 P0-4i (SR-30): a refusal of the request, never a failed read
     except Exception as exc:  # noqa: BLE001 - reported, never swallowed: the caller decides
         return _seen("abilities", Read(None, FAILED, exc))
 
@@ -161,6 +168,8 @@ async def relations(runs: Factory, converter: Factory, project_id: str, flags: d
         value = {"relationships": relationships, "identities": identities,
                  "keys": story_relations.ids_by_key(glossary), "owners": story_abilities.owners(glossary, identities)}
         return _seen("relations", Read(value, OK))
+    except SeriesLinkChanged:
+        raise  # Phase 0 P0-4i (SR-30): a refusal of the request, never a failed read
     except Exception as exc:  # noqa: BLE001 - reported, never swallowed: the caller decides
         return _seen("relations", Read(None, FAILED, exc))
 
@@ -179,6 +188,8 @@ async def ledger_facts(runs: Factory, project_id: str, flags: dict[str, Any], *,
         return _seen(f"ledgerFacts:{by_entity}", Read(facts, OK))
     except rc3_scene_graph.StampedGraphError:
         raise  # never a read failure (P4-C-6)
+    except SeriesLinkChanged:
+        raise  # Phase 0 P0-4i (SR-30): a refusal of the request, never a failed read
     except Exception as exc:  # noqa: BLE001 - reported, never swallowed: the caller decides
         return _seen(f"ledgerFacts:{by_entity}", Read(None, FAILED, exc))
 

@@ -11,7 +11,6 @@ import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { subscribeToRc3Clips, subscribeToRc3VideoPlans } from '../../services/firestore/rc3Runs';
 import type { Rc3Clip, Rc3VideoPlan } from '../../services/firestore/types';
-import { usePromptReadingTranslation } from '../../hooks/usePromptReadingTranslation';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { interpolate, translate } from '@/lib/i18n';
 import { useRc3Config } from '@/lib/rc3/useRc3Config';
@@ -36,9 +35,10 @@ import { useRc3Voices } from '../hooks/useRc3Voices';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
 import { useRc3Step3Records } from '../hooks/useRc3Step3Records';
 import { Step3CharacterRecords } from '../components/Step3CharacterRecords';
+import { castRefreshKey, useRc3Step3Cast } from '../hooks/useRc3Step3Cast';
+import { Step3CastSideBySide } from '../components/Step3CastSideBySide';
+import { placeNames, sceneSlug, scenesOf } from '../utils/screenplay';
 import StyleProfilePanel from '../../PropDesigner/StyleProfilePanel';
-import { Rc3LanguageFlag, Rc3ShowOriginalToggle } from '../components/Rc3Reading';
-import { sheetPromptCheck } from '../utils/language';
 import { Rc3VoicePicker } from '../components/Rc3VoicePicker';
 import { SheetEditArea } from '../components/SheetEditArea';
 import { BackgroundViewsPanel } from '../components/BackgroundViewsPanel';
@@ -47,7 +47,7 @@ import { CharacterVoice } from '../components/CharacterVoice';
 import { useRc3VoiceProfiles } from '../hooks/useRc3VoiceProfiles';
 import { isRc3VoiceBibleEnabled } from '@/lib/rc3/rc3VoiceBible';
 import { profileForRow, sharedWith } from '@/lib/rc3/voiceStages';
-import { drawnFromOlderText, SheetHistory } from '../components/SheetHistory';
+import { drawnFromOlderText, drawnFromRecordVersion, SheetHistory } from '../components/SheetHistory';
 import { rc3RedrawImpact } from '../utils/redrawImpact';
 import { rc3VoiceImpact } from '../utils/voiceImpact';
 import { drawActionKey, glossaryFactsOf, keywordsToShow, type Rc3GlossaryFacts, type Rc3SheetRow } from '../utils/sheets';
@@ -69,8 +69,6 @@ export default function Rc3SheetsStep() {
   const sheets = useRc3Sheets(step.enabled ? step.projectId : null, up.run);
   const style = useRc3StyleProfile(step.enabled ? step.projectId : null);
   const hasStyleImages = (style.profile?.anchors?.length ?? 0) > 0;
-  const reading = usePromptReadingTranslation(step.enabled ? step.projectId : null);
-  const [showOriginal, setShowOriginal] = useState(false);
   // The open tab (characters, places, props) and the entry open in each; the first until the PD picks.
   const [kindTab, setKindTab] = useState<Rc3SheetRow['kind']>('character');
   const [selectedByKind, setSelectedByKind] = useState<Partial<Record<Rc3SheetRow['kind'], string>>>({});
@@ -83,7 +81,8 @@ export default function Rc3SheetsStep() {
   // Stream G wave 1 (S3-201, M1-9): the character page on the Step 3 records, one card per person. The server sends the
   // page switch ANDed with the foundation switch (`step3Records`). Off, nothing is read and the page is as before.
   const recordsOn = Boolean(config?.step3Records);
-  const step3Records = useRc3Step3Records(step.enabled ? step.projectId : null, recordsOn);
+  // CD-103: the run shown here, so the people its script adds to the glossary are asked about too.
+  const step3Records = useRc3Step3Records(step.enabled ? step.projectId : null, recordsOn, up.run?.id ?? null);
   const characters = sheets.rows.filter((row) => row.kind === 'character');
   // Audit P1.3: crops and identity records, re-read when a character sheet changes.
   const identity = useRc3Identity(
@@ -108,6 +107,27 @@ export default function Rc3SheetsStep() {
   const voices = useRc3Voices(step.enabled ? step.projectId : null);
   const glossary = useRc3Glossary(step.enabled ? step.projectId : null);
   const genders = useMemo(() => rc3GlossaryGenders(glossary), [glossary]);
+  // S3-207 (G-03): the cast side by side, on the same switch as the character records. Which characters share which
+  // scenes of the run shown here; read once the records list is there, and again when it changes what it is made of (a
+  // person, a version) or after an approval or answer was taken (S207-R-L3). Off, nothing is read.
+  const recordList = step3Records.list;
+  const castRefresh = castRefreshKey(recordList, step3Records.decided);
+  const step3Cast = useRc3Step3Cast(
+    step.enabled ? step.projectId : null,
+    up.run?.id ?? null,
+    recordsOn && recordList !== null,
+    castRefresh
+  );
+  const sceneLabels = useMemo(() => {
+    if (!recordsOn) return {};
+    const places = placeNames(glossary);
+    return Object.fromEntries(
+      scenesOf(up.run?.script)
+        .filter((scene) => scene.scene_id)
+        .map((scene) => [scene.scene_id, sceneSlug(scene, places)])
+        .filter(([, slug]) => slug)
+    );
+  }, [recordsOn, glossary, up.run?.script]);
 
   const runId = up.run?.id ?? null;
   const directionId = up.direction?.id ?? null;
@@ -345,6 +365,7 @@ export default function Rc3SheetsStep() {
               approver={step.approver}
               profiles={voiceBibleOn ? voiceProfiles : undefined}
               hidden={onCards}
+              runId={up.run?.id ?? null}
             />
           )}
 
@@ -367,9 +388,15 @@ export default function Rc3SheetsStep() {
                   value={activeKind}
                   onChange={setKindTab}
                 />
-                <Rc3ShowOriginalToggle reading={reading} value={showOriginal} onChange={setShowOriginal} />
               </div>
-              {recordsOn && activeKind === 'character' && <Step3CharacterRecords records={step3Records} />}
+              {recordsOn && activeKind === 'character' && (
+                <Step3CharacterRecords
+                  records={step3Records}
+                  cast={
+                    <Step3CastSideBySide records={recordList?.records ?? []} cast={step3Cast} sceneLabels={sceneLabels} />
+                  }
+                />
+              )}
             <div className="grid items-start gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
               {/* Library: the entries of the open tab, with their sheet and state */}
               <nav
@@ -422,11 +449,6 @@ export default function Rc3SheetsStep() {
                         <div className="min-w-0 space-y-2">
                           <div className="flex flex-wrap items-center gap-2 text-title-md font-semibold text-ink">
                             <span data-row-id={row.id}>{nameOf(row)}</span>
-                            <Rc3LanguageFlag
-                              check={sheetPromptCheck(row, sheets.defaultPrompt)}
-                              testId={`row-lang-flag-${row.id}`}
-                              hintKey="rc3_language_flag_sheet_hint"
-                            />
                             {row.inGlossary === false && (
                               <span
                                 className="rounded-full px-2 py-0.5 text-xs font-bold bg-status-draft/15 text-status-draft"
@@ -541,6 +563,14 @@ export default function Rc3SheetsStep() {
                               <ImageIcon className="h-10 w-10 text-ink-subtle" strokeWidth={1} />
                             )}
                           </div>
+                          {!generating && drawnFromRecordVersion(row.currentDraw) !== null && (
+                            // C-12 review C12-R-M4: drawn from the approved record, so no card line to compare with.
+                            <p className="mt-2 text-xs text-ink-muted" data-testid={`sheet-current-record-${row.id}`}>
+                              {interpolate(t('rc3_sheets_history_from_record'), {
+                                version: String(drawnFromRecordVersion(row.currentDraw)),
+                              })}
+                            </p>
+                          )}
                           {!generating && drawnFromOlderText(row.currentDraw, row.description) && (
                             <p className="mt-2 text-xs text-status-draft" data-testid={`sheet-current-older-${row.id}`}>
                               {t('rc3_sheets_history_current_older_text')}
@@ -624,8 +654,6 @@ export default function Rc3SheetsStep() {
                             row={row}
                             actions={sheets}
                             busy={generating}
-                            reading={reading}
-                            showOriginal={showOriginal}
                             // M0 CP1.2: the identity reference and sentence the next draw uses, from the page's list.
                             // CP1.3 / S3-005 final pass: Draw goes by the same list once confirmed; the card says when it
                             // is still being read, could not be read, or a linked reference cannot be used, and what the

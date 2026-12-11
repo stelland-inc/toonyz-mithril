@@ -5,10 +5,14 @@
 
 type Body = Record<string, unknown>;
 
-const READS = new Set(["", "record"]);
+// S3-207 (G-03): `cast`, which records share which scenes of one run's script.
+const READS = new Set(["", "record", "cast"]);
 
 /** The backend's body for each write, in its own field names. Unknown fields of the page are never passed on. */
 const WRITES: Record<string, (b: Body) => Body> = {
+  // First records (M1V-D1, CD-79): the project's first records, made by the server from what the project has. Only the
+  // project is passed on: what is read and who writes are the server's.
+  start: (b) => ({ project_id: b.projectId }),
   change: (b) => ({
     project_id: b.projectId,
     record_key: b.recordKey,
@@ -39,6 +43,9 @@ const WRITES: Record<string, (b: Body) => Body> = {
         ids: reply.ids ?? null,
         name: reply.name ?? null,
       },
+      // CD-103: the page's run, whose script may name people the glossary does not; the server reads it, never a run.
+      // Without one, the body is as before.
+      ...(typeof b.runId === "string" && b.runId ? { run_id: b.runId } : {}),
     };
   },
 };
@@ -48,6 +55,9 @@ export function step3RecordsBackendQuery(action: string, params: URLSearchParams
   if (!READS.has(action)) return null;
   const query = new URLSearchParams({ project_id: params.get("projectId") || "" });
   if (action === "record") query.set("record_key", params.get("recordKey") || "");
+  if (action === "cast") query.set("run_id", params.get("runId") || "");
+  // CD-103: the list asks about the people the page's run adds to the glossary; without a run, as before.
+  if (action === "" && params.get("runId")) query.set("run_id", params.get("runId") as string);
   return query;
 }
 

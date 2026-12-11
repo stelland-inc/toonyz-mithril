@@ -53,6 +53,11 @@ class FakeService:
         self.job = job
         self.status_updates: list[tuple[str, JobStatus, dict]] = []
         self.verdicts: dict[str, dict] = {}
+        # Phase 0 P0-4k (SR-35): human reviews by (source job, gate); the worker never replaces a reviewed verdict.
+        self.reviews: dict[tuple[str, str], dict] = {}
+
+    async def get_human_review(self, job_id, gate):
+        return self.reviews.get((job_id, gate))
 
     async def get_job(self, job_id):
         return self.job if job_id == self.job.id else None

@@ -318,6 +318,8 @@ async def test_an_admin_assembles_another_project_s_jobs(world):
 @pytest.mark.parametrize("user,request_args", [
     (OTHER, {}),  # not the project's
     (FORGED, {}),
+    (OTHER, {"audio_url": None}),  # not the project's, and no audio whose check would refuse it too (close-out RM115)
+    (FORGED, {"audio_url": None}),
     (OWNER, {"ids": ("r1", "rp2")}),  # another user's restyle job, by ID
     (OWNER, {"ids": ("rp3",)}),  # the user's own job, on another project
     (OWNER, {"ids": ("rimg",)}),  # not a restyle job
@@ -809,3 +811,71 @@ async def test_the_inpaint_worker_submits_the_project_s_own_uploads(world, monke
     await inpaint_worker.process_video_inpaint_generation("ji", "w1")
     assert state.downloads == []
     assert [(p["video_gcs_uri"], p["mask_gcs_uri"]) for p in state.provider] == [(GS_VIDEO, GS_MASK)]
+
+
+# --- status and cancel: only the job's submitter (Phase 0 close-out; pre-existing checks, untested until now) --------
+
+
+def _stored(job_id, user_id="u1"):
+    now = datetime.now(timezone.utc)
+    return SimpleNamespace(
+        id=job_id, user_id=user_id, project_id="p1", status=JobStatus.GENERATING, progress=10, error_code=None,
+        error_message=None, error_retryable=None, created_at=now, updated_at=now, completed_at=None,
+        assembled_video_url=None, restyle_job_ids=["r1"], video_url=None, audio_url=None, shot_manifest=None,
+        s3_file_name=None,
+    )
+
+
+@pytest.fixture
+def submitted(monkeypatch):
+    state = SimpleNamespace(marked=[])
+
+    async def get_job(job_id):
+        return _stored(job_id) if job_id == "j-mine" else None
+
+    async def mark_cancellation_requested(job_id):
+        state.marked.append(job_id)
+        return True
+
+    service = SimpleNamespace(get_job=get_job, mark_cancellation_requested=mark_cancellation_requested)
+    for module in (assemble_route, splitter_route, inpaint_route):
+        monkeypatch.setattr(module, "get_job_queue_service", lambda: service)
+    return state
+
+
+ROUTES = [(assemble_route.get_assemble_job_status, assemble_route.cancel_assemble_job),
+          (inpaint_route.get_inpaint_job_status, inpaint_route.cancel_inpaint_job),
+          (splitter_route.get_video_splitter_job_status, splitter_route.cancel_video_splitter_job)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("read_status, cancel", ROUTES)
+async def test_only_the_submitter_reads_or_cancels_a_video_job(submitted, read_status, cancel):
+    for call in (read_status, cancel):
+        for stranger in (OTHER, FORGED, ADMIN):  # no admin rule here: the submitter only
+            detail = await refused(call("j-mine", stranger))
+            assert "access" in str(detail)
+    assert submitted.marked == []
+    assert await read_status("j-mine", OWNER) is not None  # the submitter is answered
+    assert (await cancel("j-mine", OWNER))["message"] == "Cancellation requested"
+    assert submitted.marked == ["j-mine"]
+
+
+@pytest.mark.asyncio
+async def test_an_inpaint_with_no_video_is_a_422_and_nothing_created(world):
+    """Close-out (route mutant RM124): neither a GCS upload nor an S3 video is refused before anything else."""
+    from app.models.job import VideoInpaintSubmitRequest
+
+    request = VideoInpaintSubmitRequest(project_id="p1", mask_gcs_uri=f"gs://{BUCKET}/p1/mask/m.png",
+                                                      prompt="remove the cup")
+    await refused(inpaint_route.submit_inpaint_job(request, OWNER), 422)
+    assert world.created == [] and world.queued == [] and world.reads == []
+
+
+def test_a_restyle_job_with_no_project_is_never_one_of_an_empty_project():
+    """Close-out (tool survivor L154 of ``video_job_access.py``): a job document with no ``project_id`` matches no
+    project, not even an empty project ID."""
+    job = SimpleNamespace(type=JobType.VIDEO_RESTYLE, s3_file_name="seedance_1_mine.mp4")
+    for project_id in ("", "p1"):
+        with pytest.raises(vja.VideoJobRefused):
+            vja.check_restyle_job(job, project_id)

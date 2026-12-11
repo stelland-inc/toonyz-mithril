@@ -21,10 +21,12 @@ episode's verified exit (``V4Staging.opening``: the verified episode opening rec
 from __future__ import annotations
 
 import copy
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.core import rc3_presence, rc3_watchers
 from app.core import rc3_scene_graph as sg
 from app.core import story_state
 
@@ -61,7 +63,32 @@ class V4Staging:
     scene's own world state (``scene_world`` for an anchored flashback or an alternate, else ``world_state``: the W3
     state, earlier episodes only), less the facts a verified heal already ended in the scene's chain. Each evaluated
     scene's record then carries those facts as ``stateFacts``. Off by default: nothing changes, and ``facts`` keeps its
-    meaning. It never combines with ``facts`` (one source of facts)."""
+    meaning. It never combines with ``facts`` (one source of facts).
+
+    PV12-F2: ``people``: ``{script_id: person key}``, the script IDs the episode link attaches to one approved Step 3 (same age)
+    person record (``rc3_step3_people.same_person``, made by the direction job from the package it already built, with
+    ``rc3_step3_planning_enabled``). Each evaluation (first reply and verified repair) gets it, so a physical or
+    permanent part inherited under one of a person's IDs is evidence for the same part staged under another, and each
+    evaluated scene's record carries it as ``statePeople`` for the review replay. None or empty (the default): no
+    evaluation gets it and no record carries it; nothing changes.
+
+    PV12-F2b: ``refine`` (set by the direction job only with ``rc3_step3_planning_enabled`` and Step 3 planning that
+    sends something): a scene whose cast holds an inherited physical or permanent condition
+    (``rc3_state_v2.inherited_conditions_v2`` of the verified state it inherits, with ``people``) is sent those
+    conditions as ``inherited_conditions`` (last), both its evaluations get ``refinements=`` the paragraphs of this
+    scene that ``mentions`` (``paragraph_mentions`` of the run's StoryPack) says mention each listed ID (a sourced
+    re-description of such a condition is evidence), and its record carries ``stateRefinements: {"mentions": ...}``
+    for the review replay. A scene with nothing to show, and every scene with ``refine`` False (the default), is
+    exactly as before.
+
+    PV12b-F1 / F2 / F3: ``boundary`` (set by the direction job exactly with ``refine``) and ``items`` (the run's StoryPack
+    entity IDs, ``story_entities``): each scene with an inherited state (never an episode opening) inherits
+    ``rc3_state_v2.boundary_state(previous, mark, people)``, where ``mark`` is ``{from, to, cast, items}``: the place
+    the chain's verified state describes (the last evaluated scene's ``location_ref``; a failed call moves nothing,
+    Q9), this scene's place, its cast (``_scene_cast``) and ``items``. When that changes the state, the changed state
+    is the one its payload (``initial_state``, ``inherited_conditions``) and both its evaluations use, and its record
+    carries ``stateBoundary`` (the mark and the report) for the review replay. Otherwise, and with ``boundary`` False
+    (the default), the scene is exactly as before."""
 
     rooms: dict[str, dict[str, Any]] = field(default_factory=dict)
     unavailable: frozenset[str] = frozenset()
@@ -72,6 +99,28 @@ class V4Staging:
     # Audit RC3-01 (rc3_span_tagging_enabled): ``{variant id: glossary name forms}``, so a verified repair may cite a
     # paragraph that names an entity instead of writing its ID. None: the ID alone counts, as before.
     entity_names: dict[str, Any] | None = None
+    people: dict[str, str] | None = None
+    refine: bool = False
+    mentions: dict[str, list[str]] | None = None
+    boundary: bool = False
+    items: frozenset[str] = frozenset()
+
+
+def story_entities(story_pack: Any) -> frozenset[str]:
+    """PV12b-F3: every entity ID the run's StoryPack records (its ``entities[].entity_id``): the script's own
+    characters and items. A held prop outside it is incidental (acting colour); empty: nothing is incidental."""
+    return frozenset(e["entity_id"] for e in (story_pack or {}).get("entities") or []
+                     if isinstance(e, dict) and isinstance(e.get("entity_id"), str))
+
+
+def paragraph_mentions(story_pack: Any) -> dict[str, list[str]]:
+    """PV12-F2b (CD-95 F2bR-2): ``{entity_id: [paragraph IDs]}``, the paragraphs the run's StoryPack records for each
+    entity (its ``source_refs``), never a name match. An entry that is not an ID with a list of IDs is left out."""
+    out: dict[str, list[str]] = {}
+    for e in (story_pack or {}).get("entities") or []:
+        if isinstance(e, dict) and isinstance(e.get("entity_id"), str) and isinstance(e.get("source_refs"), list):
+            out[e["entity_id"]] = [r for r in e["source_refs"] if isinstance(r, str)]
+    return out
 
 
 def _unended(facts: dict[str, list[dict[str, Any]]], ended: frozenset[tuple[Any, Any]]) -> dict[str, list[dict[str, Any]]]:
@@ -112,6 +161,14 @@ def _ended_by_walk(result: dict[str, Any]) -> frozenset[tuple[Any, Any]]:
 
     return frozenset(parts((result.get("reader") or {}).get("entry")) - parts(result.get("effectiveExit")))
 
+# E-04 (S3-206): the staging payload field of the scene's approved outfits (``rc3_step3_planning.STAGING_FIELD``).
+STEP3_OUTFITS_FIELD = "approved_outfits"
+# PV12-F2b: the payload field of the scene's people's inherited conditions, and the record mark of a scene sent it.
+INHERITED_CONDITIONS_FIELD = "inherited_conditions"
+REFINEMENTS_KEY = "stateRefinements"
+# PV12b-F1 / F2 / F3: the record mark of a scene whose inherited state a crossed boundary changed.
+BOUNDARY_KEY = "stateBoundary"
+
 _SHOT_FIELDS = (
     "shot_id", "primary_beat_ids", "composition", "camera_movement", "focus",
     "entry_state", "exit_state", "acting", "asset_ids",
@@ -129,6 +186,37 @@ def _entity(asset_id: str) -> str:
     return asset_id.split(":", 1)[1] if ":" in asset_id else asset_id
 
 
+def _scene_cast(scene: dict[str, Any], shots: list[dict[str, Any]]) -> list[str]:
+    """SC-2 (review SC2-R-M1): the scene's character ids, in order of first appearance: its beats' ``actor_refs``,
+    then its shots' character assets. Only ``C_`` ids: an item or a place is never a face."""
+    refs = [r for beat in scene.get("beats") or [] for r in beat.get("actor_refs") or []]
+    refs += [_entity(a) for shot in shots for a in shot.get("asset_ids") or [] if isinstance(a, str)]
+    cast: list[str] = []
+    for ref in refs:
+        if isinstance(ref, str) and ref.startswith("C_") and ref not in cast:
+            cast.append(ref)
+    return cast
+
+
+def _wanted_faces(named: Any, cast: list[str]) -> list[str]:
+    """SC-2 (review SC2-R-M1): the faces a take names, kept only when they are this scene's characters, each once, in
+    the take's order, at most one per cast member. Model-written text never reaches the staging request as is."""
+    out: list[str] = []
+    for face in named if isinstance(named, list) else []:
+        if isinstance(face, str) and face in cast and face not in out:
+            out.append(face)
+    return out[: len(cast)]
+
+
+def _staged_shot(shot: dict[str, Any], faces: dict[str, list[str]] | None, cast: list[str]) -> dict[str, Any]:
+    """One shot of the staging payload; with SC-2's ``faces``, its wanted faces of the scene's cast last, when any."""
+    out = {k: shot.get(k) for k in _SHOT_FIELDS}
+    wanted = _wanted_faces((faces or {}).get(shot.get("shot_id")), cast)
+    if wanted:
+        out["faces_seen"] = wanted
+    return out
+
+
 def staging_payload(
     scene: dict[str, Any],
     shots: list[dict[str, Any]],
@@ -141,10 +229,17 @@ def staging_payload(
     abilities: dict[str, Any] | None = None,
     extras: dict[str, Any] | None = None,
     constrained: dict[str, Any] | None = None,
+    faces: dict[str, list[str]] | None = None,
+    outfits: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The user JSON for one scene's staging call. ``with_time`` (W0) adds the script's
     ``time_context``, so ``look`` follows the script instead of a guess. ``constrained`` (RC4 D6) is
-    ``{room_context, initial_state}``: it replaces ``previous_state``."""
+    ``{room_context, initial_state}``: it replaces ``previous_state``. ``faces`` (SC-2, E12; the blocking prompt
+    rules): ``{shot_id: [character ids]}``, sent as ``faces_seen`` after the shot's own fields, on the shots that name
+    some faces of the scene's own characters only (``_wanted_faces``: filtered, deduplicated, capped at the cast size);
+    None or empty leaves every shot exactly as it was. ``outfits`` (E-04, S3-206; ``rc3_step3_planning_enabled``): the
+    scene's approved outfits from the Step 3 package (``rc3_step3_planning.outfits_block``), sent last as
+    ``approved_outfits``; None or empty adds nothing."""
     beats = scene.get("beats") or []
     used = {scene.get("location_ref")}
     for beat in beats:
@@ -167,7 +262,7 @@ def staging_payload(
     ]
     payload: dict[str, Any] = {
         "scene": staged_scene,
-        "shots": [{k: shot.get(k) for k in _SHOT_FIELDS} for shot in shots],
+        "shots": [_staged_shot(shot, faces, _scene_cast(scene, shots) if faces else []) for shot in shots],
         "assets": [
             {k: a.get(k) for k in ("asset_id", "kind", "entity_ref", "description")}
             for a in assets
@@ -189,8 +284,30 @@ def staging_payload(
         payload.pop("previous_state", None)
         payload["room_context"] = constrained.get("room_context")
         payload["initial_state"] = constrained.get("initial_state")
+    if outfits:
+        payload[STEP3_OUTFITS_FIELD] = copy.deepcopy(outfits)
     return payload
 
+
+_UNNAMED_CHANGE = re.compile(r"(.+) changed but neither it nor its entities were named")
+
+
+def _engine_shots(reply: Any, repaired: Any, brief: list[dict[str, Any]], room: Any, scene: dict[str, Any],
+                  brief_findings: Any, payload: dict[str, Any], v2: Any, entity_names: Any) -> set[Any]:
+    """SC-2c (SC2C-R-M6, R-M8, R-L11): the shots whose events the engine's own violations let a repair change: the shots
+    they name, and every shot whose event change the repair verifier accepts on those violations alone (an entity
+    they name, even with no shot). Asked of ``verify_repair`` itself with the engine's violations only (pure), so the
+    presence scope never keeps a second copy of the verifier's rule; a presence violation never adds a shot here."""
+    named = {v.get("shot_id") for v in brief if v.get("shot_id")}
+    if not brief:
+        return named
+    alone = v2.verify_repair(reply, repaired, brief, room, scene.get("beats"), findings=brief_findings,
+                             paragraphs=payload.get("source"),
+                             inherited=v2.initial_state_prop_ids(payload["initial_state"]),
+                             entity_names=entity_names)
+    refused = {m.group(1) for r in alone.get("reasons") or [] if (m := _UNNAMED_CHANGE.fullmatch(r))}
+    shots = {s.get("shot_id") for s in sg._scene(repaired).get("shots") or [] if isinstance(s, dict)}
+    return named | {sid for sid in shots if sid not in refused}
 
 async def stage_scenes(
     *,
@@ -210,8 +327,41 @@ async def stage_scenes(
     constrained_for: Callable[..., dict[str, Any]] | None = None,
     v4: V4Staging | None = None,
     door_model_v2: bool = False,
+    faces: dict[str, list[str]] | None = None,
+    outfits: dict[str, list[dict[str, Any]]] | None = None,
+    presence: bool = False,
+    watchers: rc3_watchers.Watchers | None = None,
 ) -> dict[str, dict[str, Any]]:
     """``{scene_id: {graph, violations, repaired, error, model}}`` for every scene with shots.
+
+    ``watchers`` (CD-104; the job passes them only with the timelines on, ``rc3_watchers.find``): in a scene with
+    ``timelines`` that has watchers, the payload's ``timeline`` names them with the shots that place them, and its note
+    says that for them it overrides the frame rules except in those shots (``rc3_watchers.staging_timeline``, CD104R-M-2),
+    ``faces`` leaves out each shot's unplaced watcher
+    on the v4 path (``rc3_watchers.faces_without``), and the presence check never requires an unplaced watcher. A scene
+    with none, or no ``timelines``, is staged exactly as before.
+
+    ``faces`` (SC-2, E12; ``rc3_blocking_prompt_enabled``, off by default): ``{shot_id: [character ids]}``, sent as
+    ``faces_seen`` on those shots of the v4 path's payloads, first attempt and repair alike. Ignored off the v4 path,
+    whose templates carry no BLOCKING rules to read it.
+
+    ``outfits`` (E-04, S3-206; ``rc3_step3_planning_enabled``, off by default): ``{scene_id: [approved outfits]}`` from
+    the Step 3 package, sent as ``approved_outfits`` on that scene's v4 payloads, first attempt and repair alike. Ignored
+    off the v4 path, as ``faces``; a scene it does not name gets nothing.
+
+    ``presence`` (SC-2c; ``rc3_blocking_prompt_enabled``, off by default; ignored off the v4 path): each first reply is
+    checked by ``rc3_presence.check`` (the cast from the scene's beats; the actors of the shot's action and reaction
+    beats, and the witnesses of a shot where two or more people act). Its findings (``PRESENCE_DROPPED``, at
+    most ``rc3_presence.MAX_SENT``) go into the scene's one repair call, after the engine's own violations, so a scene
+    never gets a second repair call; a scene whose first reply has neither gets none. The repair is verified as any
+    repair, its ``violations_sent`` naming those shots, and also refused (``REPAIR_UNSUPPORTED_CHANGE``) when it leaves
+    its scope (``rc3_presence.scope_reasons``, SC2C-R-H1): a repair sent presence violations only may only add the named
+    people to their shots (a witness reacting to an event of that shot, a reaction-beat actor to someone else's event
+    of that shot or the one before, CD-69); any repair made with the check on keeps every person and performance of the
+    first reply, every reaction on the event it names (emptied only where an engine violation's shot lost that event)
+    and the camera of every shot no violation names. The engine
+    writes no performance and no ``in_frame`` entry. ``stateValidation.repairs.presence`` records what was found and what stays open; it is
+    advice (no review item and no check code). With ``presence`` False nothing here changes.
 
     ``opening_state`` (W0) is the first scene's ``previous_state``: the previous episode's end
     state with its approved facts, as RC3 01 receives it. ``None`` keeps the empty start.
@@ -334,6 +484,18 @@ async def stage_scenes(
     ended: frozenset[tuple[Any, Any]] = frozenset()
     main_ended: frozenset[tuple[Any, Any]] = frozenset()
     block_ended: tuple[str, frozenset[tuple[Any, Any]]] | None = None
+    # PV12b-F1: per chain (main, each timeline), the place its verified state describes: the last evaluated scene's.
+    places: dict[str, Any] = {}
+    # PV12b-F3 (CD-99 M-2): the script's known IDs: the StoryPack's entities and every ID the script's beats and the
+    # direction's shots and assets name. No StoryPack entities: none (nothing is ever released). Built only on that path
+    # (CD-99 N-1), so every other path reads the script, shots and assets exactly as before; a non-text entry is skipped.
+    script_ids: list[str] = []
+    if v4 is not None and v4.items:
+        named = [*v4.items,
+                 *(r for sc in script.get("scenes") or [] for b in sc.get("beats") or [] for r in b.get("actor_refs") or []),
+                 *(_entity(a) for x in direction.get("shots") or [] for a in x.get("asset_ids") or [] if isinstance(a, str)),
+                 *(a.get(k) for a in assets for k in ("entity_ref", "state_ref"))]
+        script_ids = sorted({i for i in named if isinstance(i, str)})
     for scene in script.get("scenes") or []:
         scene_id = scene.get("scene_id")
         shots = shots_by_scene.get(scene_id) or []
@@ -364,16 +526,43 @@ async def stage_scenes(
         # RC4 SA-P4 N2-2a (Q7-g, D9): with ledger facts, the scene's own facts less those its chain already ended.
         scene_facts = (_unended(story_state.engine_facts(scene_state), ended) if v4 is not None and v4.ledger_facts
                        else v4.facts if v4 is not None else None)
+        # PV12b-F1 / F2 / F3: with boundary, the state this scene inherits across the boundary from the chain's place;
+        # used for its payload and both its evaluations only when it differs from the verified state (then marked).
+        inherited, crossed = previous, None
+        chain = (info or {}).get("timeline") or "main"
+        if v4 is not None and v4.boundary and not opens and chain in places:
+            mark = {"from": places[chain], "to": scene.get("location_ref"), "cast": _scene_cast(scene, shots),
+                    "items": script_ids}
+            state, report = v2.boundary_state(previous, mark, v4.people)
+            if v2._canon(state) != v2._canon(previous):
+                inherited, crossed = state, {**mark, **report}
+        # CD-104: the scene's watchers, only with its timeline known.
+        seeing = watchers if watchers and info is not None and watchers.of(scene_id) else None
+        beats = rc3_watchers.beats_of({"scenes": [scene]})
         payload = staging_payload(
-            scene, shots, assets, paragraphs, previous, with_time=with_time, world_state=scene_state, timeline=info,
+            scene, shots, assets, paragraphs, previous, with_time=with_time, world_state=scene_state,
+            timeline=rc3_watchers.staging_timeline(info, seeing.placed_in(scene_id, beats, shots)) if seeing else info,
             abilities=abilities_for(scene, scene_state) if abilities_for else None,
             extras=extras_for(scene, scene_state) if extras_for else None,
-            constrained=(build_v4(scene, v4.opening if opens else previous, last_scene,
+            constrained=(build_v4(scene, v4.opening if opens else inherited, last_scene,
                                   (info or {}).get("timeline") or "main")
                          if v4 is not None else
                          constrained_for(scene, previous, last_scene, (info or {}).get("timeline") or "main")
                          if constrained_for else None),
+            faces=rc3_watchers.faces_without(faces, scene_id, shots, beats, seeing) if v4 is not None else None,
+            outfits=(outfits or {}).get(scene_id) if v4 is not None else None,
         )
+        # PV12-F2b: with refine, this scene's people's inherited conditions, exact text, from the verified state it
+        # inherits; only a scene with something to show is sent the field, evaluated with refinements and marked.
+        shown = (v2.inherited_conditions_v2(inherited, _scene_cast(scene, shots), v4.people)
+                 if v4 is not None and v4.refine else [])
+        mentions: dict[str, list[str]] = {}
+        if shown:
+            payload[INHERITED_CONDITIONS_FIELD] = shown
+            # F2bR-2: the paragraphs of this scene the StoryPack says mention each listed ID.
+            here = {r for beat in scene.get("beats") or [] for r in beat.get("source_refs") or []}
+            mentions = {i: sorted(set((v4.mentions or {}).get(i) or []) & here)
+                        for i in sorted({i for group in shown for i in group["ids"]})}
         entry: dict[str, Any] = {
             "graph": None, "violations": [], "repaired": False, "error": None, "model": model,
         }
@@ -418,8 +607,12 @@ async def stage_scenes(
                 scene_input["episodeOpening"] = copy.deepcopy(v4.opening)
             if scene.get("location_ref") in v4.unavailable:
                 scene_input["roomUnavailable"] = True  # P-05: the scene is ROOM_UNAVAILABLE, never guessed roomless
-            result = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": reply}, previous,
-                                 enforcement=v4.enforcement, facts=scene_facts, previous_camera=camera)
+            # PV12-F2: the same-person map only when there is one; otherwise no new keyword at all.
+            people = {"people": copy.deepcopy(v4.people)} if v4.people else {}
+            # PV12-F2b: the refinement rule only for a scene sent inherited_conditions; otherwise no new keyword.
+            people.update({"refinements": copy.deepcopy(mentions)} if shown else {})
+            result = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": reply}, inherited,
+                                 enforcement=v4.enforcement, facts=scene_facts, previous_camera=camera, **people)
             kept, rejected = reply, []
             repair: dict[str, Any] = {"attempted": False, "accepted": None, "rejectedFor": None}
             brief = [v for v in result["violations"]
@@ -433,23 +626,48 @@ async def stage_scenes(
             if [(v.get("code"), v.get("shot_id"), v.get("message")) for v in brief] != \
                     [(f.get("rule"), f.get("shot"), f.get("message")) for f in brief_findings]:
                 brief_findings = None
-            if brief:
+            # SC-2c (presence, off by default): the presence findings ride in the same one repair call, after the
+            # engine's own; they never authorize a starting-state change (``findings`` stays the engine's).
+            first_presence = rc3_presence.check(scene, shots, reply, result, watchers=seeing) if presence else None
+            sent = [*brief, *rc3_presence.violations(first_presence)] if first_presence is not None else brief
+            final_presence = first_presence
+            if sent:
                 entry["repaired"] = True
                 repair["attempted"] = True
                 try:
-                    repaired = await call_pass({**payload, "previous_reply": reply, "violations": brief}, scene_id, 2)
+                    repaired = await call_pass({**payload, "previous_reply": reply, "violations": sent}, scene_id, 2)
                 except Exception as exc:  # noqa: BLE001 - the first reply's evaluation stands
                     entry["repairError"] = f"{type(exc).__name__}: {exc}"
                     repair["accepted"] = False
                 else:
-                    verdict = v2.verify_repair(reply, repaired, brief, room, scene.get("beats"),
+                    verdict = v2.verify_repair(reply, repaired, sent, room, scene.get("beats"),
                                                findings=brief_findings, paragraphs=payload.get("source"),
                                                inherited=v2.initial_state_prop_ids(payload["initial_state"]),
                                                entity_names=v4.entity_names)
                     if verdict["ok"]:
+                        evaluated = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": repaired}, inherited,
+                                                enforcement=v4.enforcement, facts=scene_facts, previous_camera=camera,
+                                                **people)
+                        if first_presence is not None:
+                            # SC2C-R-H1: a repair made with the check on stays within its scope (strict when it was
+                            # sent presence violations only); the repaired reply is judged on its own walk, with the
+                            # first reply's framing for the witness bound.
+                            after = rc3_presence.check(scene, shots, repaired, evaluated, frames=reply, watchers=seeing)
+                            asked = first_presence["findings"][:rc3_presence.MAX_SENT] if len(sent) > len(brief) else []
+                            taken = rc3_presence.scope_reasons(reply, repaired, asked,
+                                                               {v.get("shot_id") for v in sent if v.get("shot_id")},
+                                                               strict=bool(asked) and not brief,
+                                                               event_key=v2._event_key,  # SC2C-R-M4
+                                                               engine_named=_engine_shots(
+                                                                   reply, repaired, brief, room, scene, brief_findings,
+                                                                   payload, v2, v4.entity_names))  # SC2C-R-M6, R-M8, R-L11
+                            if taken:
+                                verdict = rc3_presence.refused(verdict, taken, sg._scene(reply).get("scene_id"))
+                            else:
+                                final_presence = after
+                    if verdict["ok"]:
                         kept = repaired
-                        result = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": repaired}, previous,
-                                             enforcement=v4.enforcement, facts=scene_facts, previous_camera=camera)
+                        result = evaluated
                         repair["accepted"] = True
                         if verdict["tolerated"]:
                             repair["tolerated"] = copy.deepcopy(verdict["tolerated"])  # U-2 option D, C-3
@@ -468,12 +686,25 @@ async def stage_scenes(
                                            "code": f["rule"], "shot_id": f.get("shot"), "message": f.get("message")}
                                           for f in rejected)]
             record["stateValidation"]["repairs"] = {"model": repair}
+            if first_presence is not None:
+                record["stateValidation"]["repairs"]["presence"] = rc3_presence.record(
+                    first_presence, final_presence, len(sent) - len(brief), repair["accepted"])
             if v4.ledger_facts:
                 # RC4 SA-P4 N2-2a: exactly the facts this scene's evaluations were given (N2-2b stores them), and the
                 # facts its verified walk ended, never applied again in this chain (D9).
                 record["stateFacts"] = copy.deepcopy(scene_facts)
                 ended = ended | _ended_by_walk(result)
+            if v4.people:
+                # PV12-F2: the map this scene's evaluations were given, for the review replay (rc3_state_review).
+                record["statePeople"] = copy.deepcopy(v4.people)
+            if shown:
+                # PV12-F2b: this scene was evaluated with refinements, for the review replay (rc3_state_review).
+                record[REFINEMENTS_KEY] = {"mentions": copy.deepcopy(mentions)}
+            if crossed is not None:
+                # PV12b: the boundary this scene was staged and evaluated across, for the review replay.
+                record[BOUNDARY_KEY] = crossed
             graphs[scene_id] = record
+            places[chain] = scene.get("location_ref")
             previous = copy.deepcopy(result["effectiveExit"])
             kept_shots = sg._scene(kept).get("shots") or []
             camera = copy.deepcopy(kept_shots[-1].get("camera")) if kept_shots else None

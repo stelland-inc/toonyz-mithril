@@ -110,3 +110,22 @@ if __name__ == "__main__":
     if "--write" in sys.argv:
         GOLDEN.write_text(json.dumps(v1_outputs(), indent=0, sort_keys=True))
         print("wrote", GOLDEN, len(json.loads(GOLDEN.read_text())), "outputs")
+
+
+def test_cd105_the_handoff_carry_leaves_every_v1_staging_as_it_was():
+    """CD-105 (rc3_handoff_carry_enabled): over every synthetic v1 graph, shot and flag combination, STAGING with the
+    carry on equals STAGING with it off (an unstamped graph has no door positions or room geometry: it is never
+    changed), and no v1 shot has hand-off facts."""
+    from app.core import rc3_handoff_carry as carry
+
+    for _label, scenes in _sources(FIX):
+        doc = {"sceneGraphs": {sid: {"graph": e.get("graph")} for sid, e in scenes.items() if e.get("graph")},
+               "sceneGraphDigest": "d", "directionDigest": "d"}
+        for entry in scenes.values():
+            graph = entry.get("graph")
+            for shot_id in [x.get("shot_id") for x in sg._scene(graph).get("shots") or []] if graph else []:
+                for flags in itertools.product((False, True), repeat=4):
+                    kw = dict(zip(("continuity", "sheet_look", "first_frame", "split_place"), flags, strict=True))
+                    assert sg.compile_staging(graph, shot_id, {}, handoff=True, **kw) == \
+                        sg.compile_staging(graph, shot_id, {}, **kw), (shot_id, kw)
+                assert carry.facts_for_shot(doc, shot_id) is None

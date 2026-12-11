@@ -10,10 +10,9 @@ through the sandbox backend's API as the eval admin, as the Next.js proxies do.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -25,8 +24,7 @@ from scripts.rc3_eval.case import Case
 
 logger = logging.getLogger(__name__)
 
-STATE_DIR = BACKEND_ROOT / ".rc3_eval"
-PROJECTS_FILE = STATE_DIR / "projects.json"
+STATE_DIR = BACKEND_ROOT / ".rc3_eval"  # run folders and caches; no project state since #1086 S4
 PROJECT_TYPE = "text-to-video-rc3"
 EDITOR_NAME = "rc3-eval"
 
@@ -35,6 +33,11 @@ TIMEOUT_SECONDS = 15 * 60
 TERMINAL = {"ready": "ready", "failed": "failed", "blocked": "blocked"}
 
 API = "/api/v1"
+
+# #1086 S4: a case's project carries its case ID, and its priming and contract state, on the doc itself.
+CASE_FIELD = "rc3EvalCase"
+EVAL_FIELD = "rc3Eval"  # {priming: {text_digest, glossary_digest, run_id}, contract_digest, lease}
+LEASE_PATH = f"{EVAL_FIELD}.lease"  # #1086 S5: {by, run_id, until}
 
 
 class RunFailedError(RuntimeError):
@@ -48,6 +51,35 @@ class RunFailedError(RuntimeError):
 
 class RunTimeoutError(RuntimeError):
     """The run did not finish within the time limit (N4)."""
+
+
+class AmbiguousProjectError(RuntimeError):
+    """More than one eval project matches a case (#1086 S4). A person picks one; the runner never does."""
+
+    def __init__(self, case_id: str, ids: list[str], by: str):
+        super().__init__(f"{case_id}: {len(ids)} eval projects match by {by} ({', '.join(ids)}); keep one and remove "
+                         f"{CASE_FIELD} or rename the others")
+        self.case_id = case_id
+        self.ids = ids
+
+
+class LeasedError(RuntimeError):
+    """Another run holds the case's live lease (#1086 S5). The case is skipped, not failed."""
+
+    def __init__(self, by: str, run_id: str, until: datetime):
+        super().__init__(f"leased by {by} ({run_id}) until {until.astimezone(UTC):%Y-%m-%d %H:%M:%S}Z")
+        self.by = by
+        self.run_id = run_id
+        self.until = until
+
+
+def lease_until(repeats: int, now: datetime | None = None) -> datetime:
+    """When a lease taken now ends (#1086 S5): the run's timeout for the priming run and for each repeat."""
+    return (now or datetime.now(UTC)) + timedelta(seconds=TIMEOUT_SECONDS * (repeats + 1))
+
+
+def _live_lease(lease: Any, now: datetime) -> bool:
+    return isinstance(lease, dict) and isinstance(lease.get("until"), datetime) and lease["until"] > now
 
 
 class InputMismatchError(RuntimeError):
@@ -79,15 +111,30 @@ def input_mismatch(case: Case, run: dict[str, Any], candidate: str | None = None
     return differs
 
 
-def _load_state() -> dict[str, Any]:
-    if PROJECTS_FILE.exists():
-        return json.loads(PROJECTS_FILE.read_text(encoding="utf-8"))
-    return {}
+async def _owned_ids(db: Any, field: str, value: str, user_id: str) -> list[str]:
+    """IDs of the projects with ``field == value`` owned by ``user_id``, sorted."""
+    from google.cloud.firestore_v1.base_query import FieldFilter
+
+    query = (
+        db.collection("projects")
+        .where(filter=FieldFilter(field, "==", value))
+        .where(filter=FieldFilter("ownerId", "==", user_id))
+    )
+    return sorted(snapshot.id for snapshot in await query.get())
 
 
-def _save_state(state: dict[str, Any]) -> None:
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-    PROJECTS_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+async def find_project(db: Any, user_id: str, case_id: str) -> str | None:
+    """The case's eval project (``rc3EvalCase == case_id``, owned by the eval user), or None. Read-only: no adoption
+    (#1086 P4). Raises ``AmbiguousProjectError`` when more than one matches."""
+    ids = await _owned_ids(db, CASE_FIELD, case_id, user_id)
+    if len(ids) > 1:
+        raise AmbiguousProjectError(case_id, ids, CASE_FIELD)
+    return ids[0] if ids else None
+
+
+def is_eval_project(data: dict[str, Any] | None, user_id: str) -> bool:
+    """#1077 P5 on the doc (#1086 P3): marked with a case and owned by the eval user."""
+    return bool(data and data.get(CASE_FIELD) and user_id and data.get("ownerId") == user_id)
 
 
 def _reason(run: dict[str, Any]) -> str:
@@ -129,7 +176,6 @@ class SandboxClient:
             headers={"X-Internal-Secret": sandbox.internal_secret, "X-User-Id": sandbox.user_id},
             timeout=httpx.Timeout(60.0),
         )
-        self.state = _load_state()
 
     async def aclose(self) -> None:
         await self.http.aclose()
@@ -158,49 +204,111 @@ class SandboxClient:
 
     # -- project -----------------------------------------------------------------------------------------------
 
+    async def find_project(self, case_id: str) -> str | None:
+        """The case's eval project, or None (read-only; #1086 P4)."""
+        return await find_project(self.db, self.sandbox.user_id, case_id)
+
     async def ensure_project(self, case: Case) -> str:
-        """The case's sandbox project, created once with the fields ``createProject`` writes (S3, S8)."""
-        entry = self.state.get(case.case_id) or {}
-        project_id = entry.get("project_id")
-        if project_id:
-            if (await self.db.collection("projects").document(project_id).get()).exists:
-                return project_id
-            logger.warning("project %s of %s is gone; creating a new one", project_id, case.case_id)
-            entry = {}  # a new project has no priming
+        """The case's sandbox project (#1086 S4, P1): found by ``rc3EvalCase``; else today's ``eval-<case_id>`` project
+        of the eval user, adopted by marking it; else a new one with the fields ``createProject`` writes (S3, S8).
+
+        More than one match either way raises ``AmbiguousProjectError``."""
+        user_id = self.sandbox.user_id
+        found = await self.find_project(case.case_id)
+        if found:
+            return found
+        name = f"eval-{case.case_id}"
+        named = await _owned_ids(self.db, "name", name, user_id)
+        if len(named) > 1:
+            raise AmbiguousProjectError(case.case_id, named, "name")
+        if named:
+            await self.db.collection("projects").document(named[0]).update({CASE_FIELD: case.case_id})
+            logger.warning("adopted project %s (%s) for %s", named[0], name, case.case_id)
+            return named[0]
         ref = self.db.collection("projects").document()
         now = datetime.now(UTC)
         await ref.set(
             {
-                "name": f"eval-{case.case_id}",
+                "name": name,
                 "projectType": PROJECT_TYPE,
-                "ownerId": self.sandbox.user_id,
+                "ownerId": user_id,
                 "createdAt": now,
                 "updatedAt": now,
                 "currentStage": 1,
+                CASE_FIELD: case.case_id,
             }
         )
-        self.state[case.case_id] = {"project_id": ref.id}
-        _save_state(self.state)
+        # A teammate with another eval user gets new projects; say whose projects were searched (#1086 risks).
+        logger.warning("no eval project of %s owned by %s; created %s", case.case_id, user_id, ref.id)
         return ref.id
 
     async def set_candidate(self, project_id: str, name: str | None) -> None:
         """Set (or, with ``None``, clear) the project's ``rc3Candidate`` (#1077 P5, S5).
 
-        Only projects this runner created (the ones in its state file, named ``eval-*``) are touched: a PD's project
-        never gets the field. The backend reads it only on the Sandbox with the switch on.
+        Only the runner's own projects are touched (#1086 P3: ``rc3EvalCase`` set and owned by the eval user, read from
+        the doc): a PD's project never gets the field. The backend reads it only on the Sandbox with the switch on.
         """
-        if project_id not in {entry.get("project_id") for entry in self.state.values()}:
-            raise RuntimeError(f"project {project_id} was not created by the eval runner; refusing to set a candidate")
         from google.api_core.exceptions import NotFound
         from google.cloud.firestore_v1 import DELETE_FIELD
 
+        ref = self.db.collection("projects").document(project_id)
+        snapshot = await ref.get()
+        if not snapshot.exists:
+            if name is None:  # clearing a project that is gone is nothing to clear
+                return
+            raise NotFound(f"project {project_id} not found")
+        if not is_eval_project(snapshot.to_dict(), self.sandbox.user_id):
+            raise RuntimeError(f"project {project_id} is not an eval runner's project; refusing to set a candidate")
         try:
-            await self.db.collection("projects").document(project_id).update(
-                {"rc3Candidate": DELETE_FIELD if name is None else name}
-            )
+            await ref.update({"rc3Candidate": DELETE_FIELD if name is None else name})
         except NotFound:
-            if name is not None:  # clearing a project that is gone is nothing to clear; ensure_project makes a new one
+            if name is not None:
                 raise
+
+    # -- lease (#1086 S5, P6) ----------------------------------------------------------------------------------
+
+    async def take_lease(
+        self, project_id: str, run_id: str, until: datetime, *, by: str, steal: bool = False
+    ) -> dict[str, Any] | None:
+        """Take ``rc3Eval.lease = {by, run_id, until}`` on the case's project in a transaction.
+
+        A live lease of another run raises ``LeasedError``, unless ``steal``: then it is taken over and returned, so the
+        caller can name the holder. An expired lease, or this run's own, is simply replaced. Returns None otherwise.
+        """
+        from google.api_core.exceptions import NotFound
+        from google.cloud import firestore
+
+        ref = self.db.collection("projects").document(project_id)
+
+        async def body(transaction: Any) -> dict[str, Any] | None:
+            snapshot = await ref.get(transaction=transaction)
+            if not snapshot.exists:
+                raise NotFound(f"project {project_id} not found")
+            lease = ((snapshot.to_dict() or {}).get(EVAL_FIELD) or {}).get("lease")
+            held = lease if _live_lease(lease, datetime.now(UTC)) and lease.get("run_id") != run_id else None
+            if held and not steal:
+                raise LeasedError(str(held.get("by")), str(held.get("run_id")), held["until"])
+            transaction.update(ref, {LEASE_PATH: {"by": by, "run_id": run_id, "until": until}})
+            return held
+
+        return await firestore.async_transactional(body)(self.db.transaction())
+
+    async def release_lease(self, project_id: str, run_id: str) -> bool:
+        """Remove the lease if this run still holds it (one stolen from it is left alone). Returns whether it did."""
+        from google.cloud import firestore
+        from google.cloud.firestore_v1 import DELETE_FIELD
+
+        ref = self.db.collection("projects").document(project_id)
+
+        async def body(transaction: Any) -> bool:
+            snapshot = await ref.get(transaction=transaction)
+            lease = (((snapshot.to_dict() if snapshot.exists else None) or {}).get(EVAL_FIELD) or {}).get("lease")
+            if not isinstance(lease, dict) or lease.get("run_id") != run_id:
+                return False
+            transaction.update(ref, {LEASE_PATH: DELETE_FIELD})
+            return True
+
+        return await firestore.async_transactional(body)(self.db.transaction())
 
     async def write_glossary(self, project_id: str, case: Case) -> bool:
         """Put the case's glossary where the handler reads it. Only ``glossary`` is written, merged (N3).
@@ -264,21 +372,28 @@ class SandboxClient:
 
     # -- priming -----------------------------------------------------------------------------------------------
 
-    async def prime(self, case: Case) -> dict[str, Any]:
-        """Make the case's project ready for scored runs (S3). Returns what was done.
+    async def prime(self, case: Case, project_id: str) -> dict[str, Any]:
+        """Make the case's project (from ``ensure_project``) ready for scored runs (S3). Returns what was done.
 
         1. The glossary goes in first, so the handler finds it as in production.
         2. One unscored run is made, unless one already exists for this ``(text, glossary)`` pair. A contract is
            stamped only by a run of its exact text (Fact 4), so this run is what the contract is saved against.
         3. The contract is saved with that run's ID, unless the project already has this contract.
+
+        What was primed is read from and written to the project's ``rc3Eval`` map (#1086 P2), by field path, so the
+        other keys of the map (the lease) are left alone.
         """
-        project_id = await self.ensure_project(case)
-        entry = self.state[case.case_id]
+        from google.cloud.firestore_v1 import DELETE_FIELD
+
+        ref = self.db.collection("projects").document(project_id)
+        snapshot = await ref.get()
+        state = ((snapshot.to_dict() if snapshot.exists else None) or {}).get(EVAL_FIELD) or {}
+        contract_digest = state.get("contract_digest")
         did: dict[str, Any] = {"project_id": project_id}
         did["glossary_written"] = await self.write_glossary(project_id, case)
 
         text_digest = rc3_fidelity.text_digest(case.source_text)
-        priming = entry.get("priming") or {}
+        priming = state.get("priming") or {}
         if priming.get("text_digest") != text_digest or priming.get("glossary_digest") != case.glossary_digest:
             run_id = await self.submit(project_id, case)
             run = await self.wait(project_id, run_id)
@@ -287,16 +402,16 @@ class SandboxClient:
             differs = input_mismatch(case, run)
             if differs:
                 raise InputMismatchError(run_id, differs)
-            priming ={"text_digest": text_digest, "glossary_digest": case.glossary_digest, "run_id": run_id}
-            entry["priming"] = priming
-            entry.pop("contract_digest", None)  # a new text is a new story for the contract
-            _save_state(self.state)
+            priming = {"text_digest": text_digest, "glossary_digest": case.glossary_digest, "run_id": run_id}
+            # A new text is a new story for the contract.
+            await ref.update({f"{EVAL_FIELD}.priming": priming, f"{EVAL_FIELD}.contract_digest": DELETE_FIELD})
+            contract_digest = None
             did["primed_with"] = run_id
 
         payload = contract_payload(case)
         ids = {p["id"] for p in case.paragraphs}
         digest = rc3_fidelity.clean_contract(payload, ids)["digest"]
-        if entry.get("contract_digest") != digest:
+        if contract_digest != digest:
             body = await self._call(
                 "PUT",
                 "/rc3-fidelity",
@@ -318,7 +433,6 @@ class SandboxClient:
                     f"contract for {case.case_id} stored with digest {stored.get('digest')!r}, expected {digest!r}: "
                     "the backend dropped part of it (refs not in the priming run's paragraphs?)"
                 )
-            entry["contract_digest"] = digest
-            _save_state(self.state)
+            await ref.update({f"{EVAL_FIELD}.contract_digest": digest})
             did["contract_saved"] = digest
         return did

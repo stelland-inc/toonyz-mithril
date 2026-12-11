@@ -136,11 +136,40 @@ SHEET_EDIT_TEMPLATES = {"rc3_sheet_edit"}
 # answer and grade. Both arrived with the 2026-12-02 sandbox merge (7142579e) without a line here.
 CORRECTION_TEMPLATES = {"rc3_correction_label", "rc3_rule_draft"}
 EVAL_TEMPLATES = {"rc3_eval_case_draft", "rc3_eval_answer", "rc3_eval_grade"}
+# SC-2 / E-01 (owner decision E12, 2026-12-03; from 3153c3bf): the BLOCKING rules on each v4 template, off everywhere.
+SC2_BLOCKING_TEMPLATES = {f"{b.id}_constrained_v4_blocking" for b in BASES}
+# E-04 (S3-206; CD-61): the Step 3 package's block on each 03 template (with and without E-02's source block), each v4
+# staging template (with and without SC-2's blocking rules) and both 05 templates; off everywhere.
+_E04_03 = ("rc3_direction", "rc3_direction_one_framing", "rc3_direction_budget", "rc3_direction_one_framing_budget",
+           "rc3_direction_reading")
+E04_STEP3_TEMPLATES = (
+    {f"{t}_step3" for t in _E04_03} | {f"{t}_source_step3" for t in _E04_03}
+    | {f"{b.id}_constrained_v4_step3" for b in BASES} | {f"{b.id}_constrained_v4_blocking_step3" for b in BASES}
+    | {"rc3_storyboard_step3", "rc3_storyboard_room_step3"}
+)
+# PV12-F2b (CD-92): the CONDITIONS THAT CONTINUE block on each v4 staging template, with and without SC-2's blocking
+# rules and E-04's Step 3 block; off everywhere.
+F2B_CONDITIONS_TEMPLATES = {
+    f"{b.id}_constrained_v4{blocking}{step3}_conditions"
+    for b in BASES for blocking in ("", "_blocking") for step3 in ("", "_step3")}
 # #1077 P3: the candidate 02 texts, sent only on the Sandbox for a project that names one.
 CANDIDATE_TEMPLATES = {"rc3_adaptation_script_cand_no_purpose_rules", "rc3_adaptation_script_canon_cand_no_purpose_rules"}
+# CD-106: the 05 and 06 templates with the shot_facts block (the four 05 bases, with and without the room block and
+# E-04's looks block, and the four 06 bases); off everywhere.
+CD106_FACTS_TEMPLATES = {
+    *(f"rc3_storyboard{room}{step3}_facts" for room in ("", "_room") for step3 in ("", "_step3")),
+    *(f"rc3_video_request{n}{r}_facts" for n in ("", "_neighbours") for r in ("", "_room")),
+}
+# CD-110: the four 05 facts templates with STAGING's framing block; only with rc3_step45_consistency_enabled (off).
+CD110_FRAMING_TEMPLATES = {f"rc3_storyboard{room}{step3}_facts_framing" for room in ("", "_room") for step3 in ("", "_step3")}
+# S2-A fix pass M-4: the eight 05 facts templates (with and without framing) and the four 06 facts templates with the
+# door-block block; only with rc3_step5_request_fixes_enabled (off).
+S2A_BLOCKING_TEMPLATES = {f"{t}_doorblock" for t in CD106_FACTS_TEMPLATES | CD110_FRAMING_TEMPLATES}
 LATER_TEMPLATES = (
     W1_ROOM_TEMPLATES | RC3_01_TEMPLATES | SANDBOX_MERGE_TEMPLATES | STEP4_TEMPLATES | E02_TEMPLATES
-    | SEMANTIC_REVIEW_TEMPLATES | SHEET_EDIT_TEMPLATES | CORRECTION_TEMPLATES | EVAL_TEMPLATES | CANDIDATE_TEMPLATES
+    | SEMANTIC_REVIEW_TEMPLATES | SHEET_EDIT_TEMPLATES | CORRECTION_TEMPLATES | EVAL_TEMPLATES | SC2_BLOCKING_TEMPLATES
+    | E04_STEP3_TEMPLATES | CANDIDATE_TEMPLATES | F2B_CONDITIONS_TEMPLATES | CD106_FACTS_TEMPLATES
+    | CD110_FRAMING_TEMPLATES | S2A_BLOCKING_TEMPLATES
 )
 # Entries changed on purpose after P3, as they were before the change, so the digest below still proves that nothing
 # else moved. Audit RC3-02 (2026-11-20): the 02 prompts gained the purpose block.

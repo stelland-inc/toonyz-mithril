@@ -362,7 +362,7 @@ def test_the_opening_state_is_a_v2_state_the_engine_reads_and_the_inputs_are_not
 def test_nothing_is_registered_and_the_registry_is_unchanged():
     for name in ("episode_exit_v2", "episode_release", "episode_opening_state", "episode_exit", "episode_opening"):
         assert name not in v2._READERS
-    assert len(v2._READERS) == 17 and sg._V2_READERS == {}  # later increments registered other readers, not these
+    assert len(v2._READERS) == 18 and sg._V2_READERS == {}  # later increments registered other readers, not these
 
 
 def test_the_results_do_not_depend_on_the_hash_seed():

@@ -92,6 +92,8 @@ export interface Step3Available {
   change: boolean;
   approve: boolean;
   answer: boolean;
+  /** FRR-5: whether this person may make the first records here (owner, writer, approver; not a series project). */
+  start: boolean;
 }
 
 export interface Step3RecordList {
@@ -99,6 +101,21 @@ export interface Step3RecordList {
   more: boolean;
   questions: Step3Question[];
   available: Step3Available;
+}
+
+/**
+ * S3-207 (G-03): one scene of a run's script with the records in it, in the order its lines name them, and the versions
+ * (states) its IDs stand for (`GET /rc3-step3-records/cast`). No script ID is in it.
+ */
+export interface Step3CastScene {
+  sceneId: string;
+  /** The scene's place in the script, from 1. */
+  number: number;
+  cast: Array<{ recordKey: string; stateKeys: string[] }>;
+}
+
+export interface Step3Cast {
+  scenes: Step3CastScene[];
 }
 
 /** The PD's own operations (the backend's `PAGE_OPERATIONS`). */
@@ -145,8 +162,18 @@ export function newRequestId(random: () => string = () => crypto.randomUUID()): 
   return `page_${random().replace(/[^A-Za-z0-9_-]/g, '')}`.slice(0, 128);
 }
 
-export function listStep3Records(projectId: string): Promise<Step3RecordList> {
-  return call<Step3RecordList>(`?projectId=${encodeURIComponent(projectId)}`);
+/**
+ * The project's records and open questions. CD-103: with the page's run, the questions also ask about the people its
+ * script names that the glossary does not (once the glossary's own records are made).
+ */
+export function listStep3Records(projectId: string, runId: string | null = null): Promise<Step3RecordList> {
+  const run = runId ? `&runId=${encodeURIComponent(runId)}` : '';
+  return call<Step3RecordList>(`?projectId=${encodeURIComponent(projectId)}${run}`);
+}
+
+/** S3-207: which records share which scenes of the run's script. Read only. */
+export function readStep3Cast(projectId: string, runId: string): Promise<Step3Cast> {
+  return call<Step3Cast>(`/cast?projectId=${encodeURIComponent(projectId)}&runId=${encodeURIComponent(runId)}`);
 }
 
 export function changeStep3Record(
@@ -183,11 +210,56 @@ export function approveStep3Record(
   );
 }
 
+/** What the first records' start did (`POST /rc3-step3-records/start`), in counts only. */
+export interface Step3StartResult {
+  /** `partial` (FRR-2): something of it was not written (`notWritten`); a fill or a link is done by the next start. */
+  outcome: 'written' | 'partial' | 'nothing_new';
+  answer: {
+    made: number;
+    attached: number;
+    /** IDs of older sheets linked to records (FR-D1, CD-81). */
+    linked: number;
+    questions: number;
+    filled: number;
+    /**
+     * Counts only, each with its own reason (CD-81, review PLR-2, PLR-3). The next start does `records` (sheets or notes
+     * not added yet) and `links` (links to older sheets not carried over yet); it cannot do `linksRefused` (links the
+     * records do not allow), `questions` (about older sheets, not asked here yet), `places` (places that need a
+     * decision this page cannot take yet), `otherKind` (older sheets the earlier script names as something else) or
+     * `unmatched` (records made from an earlier script, FRR-6). The page reads a missing count as none (PLR-5).
+     */
+    notWritten: {
+      records: number;
+      links: number;
+      linksRefused: number;
+      questions: number;
+      places: number;
+      otherKind: number;
+      unmatched: number;
+    };
+  };
+}
+
+/** First records (M1V-D1, CD-79): the project's first records, made by the server from what the project already has. */
+export function startStep3Records(projectId: string) {
+  return call<Step3StartResult>('/start', post({ projectId }));
+}
+
+/**
+ * An answer to one ID of a question. The Store finds the question by all of its IDs (`questionIds`), and the reply says
+ * which of them it is about (`states` for `same`, `ids` otherwise), so a question with several IDs is answered one ID at
+ * a time (FR-F1).
+ */
 export function answerStep3Question(
   projectId: string,
   questionIds: string[],
   reply: Step3Reply,
-  requestId: string = newRequestId()
+  requestId: string = newRequestId(),
+  /** CD-103: the run the question was listed with (its script's people are asked about against it). */
+  runId: string | null = null
 ) {
-  return call<{ outcome: string }>('/answer', post({ projectId, requestId, questionIds, reply }));
+  return call<{ outcome: string }>(
+    '/answer',
+    post({ projectId, requestId, questionIds, reply, ...(runId ? { runId } : {}) })
+  );
 }

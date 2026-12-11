@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import (
+    SeriesCheckedRoute,
     require_project_and_series_access,
     require_project_decider,
     require_series_of_project_access,
@@ -23,7 +24,8 @@ from app.services import rc3_series_assets
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/rc3-series-assets", tags=["rc3-series-assets"])
+# Phase 0 P0-4i (SR-30): a changed series link is the series check's 403.
+router = APIRouter(prefix="/rc3-series-assets", tags=["rc3-series-assets"], route_class=SeriesCheckedRoute)
 
 
 class Rc3SeriesSheetUseRequest(BaseModel):

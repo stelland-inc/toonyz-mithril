@@ -462,8 +462,14 @@ def test_the_store_imports_little_builds_no_client_and_nothing_uses_it():
     # reads through it itself (tests/test_rc3_direction_step3_package.py pins that).
     # C-07 (S3-407A): the render pins make a store for the package's entry point and never read it themselves
     # (tests/test_rc4_render_c07_pins.py pins that they never name ``read_for_package``).
+    # E-04b (S3-110): the readiness gate makes a store for the package's entry point only and never reads it itself
+    # (tests/test_rc3_step3_gate_package.py pins that it never names ``read_for_package``).
+    # First records (M1V-D1, CD-79): the start reads and writes through the store the route gives it, and makes none.
+    # CD-103 fix pass (CD103R-Medium-1): the Voice Bible's script drafts make a store for the package's entry point only
+    # (``build_for_episode``, after the shared switch and opt-in rule) and never read it themselves.
     assert users == {"api/routes/rc3_step3_records.py", "workers/handlers/rc3_direction_generation.py",
-                     "services/rc4_render_pins.py"}
+                     "services/rc4_render_pins.py", "services/rc3_step3_gate.py", "services/rc3_step3_first_records.py",
+                     "workers/handlers/rc3_voices.py"}
     assert named.search("from app.services import rc3_step3_store") and not named.search("import rc3_step3_store_plan")
 
 

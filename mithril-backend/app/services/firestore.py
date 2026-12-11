@@ -27,6 +27,7 @@ from app.core.character_registry import apply_registry
 from app.core.clip_provenance import GENERATION_PROVENANCE_KEYS
 from app.core.judge_rollup import rollup_judge_verdicts
 from app.core.qa_rollup import rollup_qa_reports
+from app.core.series_link import match_checked_series
 from app.models.job import (
     AudioEmbedJobSubmitRequest,
     AudioExportJobSubmitRequest,
@@ -366,10 +367,40 @@ class Rc3StoryboardRefused(Exception):
     ``job_id``.
     """
 
-    def __init__(self, reason: str, message: str, job_id: str | None = None):
+    def __init__(self, reason: str, message: str, job_id: str | None = None,
+                 not_ready: list[dict[str, Any]] | None = None, review: list[dict[str, Any]] | None = None):
         self.reason = reason
         self.job_id = job_id
+        # CD-109 (3): with ``storyboard_not_approved`` and the Step 4/5 consistency gate on, the shots that block and
+        # why (``rc3_video.storyboard_not_ready``), and the shots with review reasons to look at, which do not block
+        # (``rc3_video.storyboard_review_summary``); None otherwise.
+        self.not_ready = not_ready
+        self.review = review
         super().__init__(message)
+
+
+def _storyboard_not_approved(
+    message: str,
+    storyboard: dict[str, Any],
+    frames: list[dict[str, Any]],
+    sources: dict[str, dict[str, Any]] | None,
+) -> Rc3StoryboardRefused:
+    """The ``storyboard_not_approved`` refusal. CD-109 (3), with the acceptance gate on
+    (``rc3_video._acceptance_gate``): the message also names each blocking shot and its codes, then the shots with
+    review reasons (not blocking); ``not_ready`` and ``review`` carry them with their reasons
+    (``rc3_video.storyboard_not_ready``, ``storyboard_review_summary``). Off: the message alone, as before."""
+    from app.core import rc3_video
+
+    on, qa_expected = rc3_video._acceptance_gate()
+    if not on:
+        return Rc3StoryboardRefused("storyboard_not_approved", message)
+    not_ready = rc3_video.storyboard_not_ready(storyboard, frames, sources)
+    review = rc3_video.storyboard_review_summary(storyboard, frames, qa_expected=qa_expected)
+    if not_ready:
+        message = f"{message}. Not ready: {rc3_video.not_ready_summary(not_ready)}"
+    if review:
+        message = f"{message}. To review (not blocking): {rc3_video.not_ready_summary(review)}"
+    return Rc3StoryboardRefused("storyboard_not_approved", message, not_ready=not_ready, review=review)
 
 
 class Rc3ScriptEditRefused(Exception):
@@ -2077,9 +2108,11 @@ class JobQueueService:
             updates["submitted_at"] = datetime.now(timezone.utc).isoformat()
         elif status in (JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED):
             updates["completed_at"] = datetime.now(timezone.utc).isoformat()
-            self._emit_terminal_health_metrics(status, kwargs.get("error_code"))
 
         await self.update_job(job_id, **updates)
+        if status in (JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED):
+            # After the write (S-1 review S1R-L-2): a write retried by app/workers/completion_guard counts once.
+            self._emit_terminal_health_metrics(status, kwargs.get("error_code"))
         logger.info(f"Job {job_id} status changed to {status.value}")
 
     async def fail_job(
@@ -3121,8 +3154,8 @@ class JobQueueService:
         frames = await runs.list_frames(*args, request.storyboard_id)
         sources = await live_asset_sources(runs, request.project_id, direction)
         if not rc3_video.storyboard_approved(storyboard, frames, sources):
-            raise Rc3StoryboardRefused(
-                "storyboard_not_approved", "Every frame must be approved before a video plan"
+            raise _storyboard_not_approved(
+                "Every frame must be approved before a video plan", storyboard, frames, sources
             )
 
         aspect = rc3_video.resolve_aspect(
@@ -3238,8 +3271,8 @@ class JobQueueService:
         if not rc3_video.plan_is_current(plan_doc, storyboard) or not rc3_video.storyboard_approved(
             storyboard, frames, sources
         ):
-            raise Rc3StoryboardRefused(
-                "storyboard_not_approved", "Every frame must be approved, and the plan current"
+            raise _storyboard_not_approved(
+                "Every frame must be approved, and the plan current", storyboard, frames, sources
             )
 
         jobs = plan_doc["plan"]["jobs"]
@@ -7698,6 +7731,7 @@ class Rc3RunService:
     async def _profiles_col(self, project_id: str, name: str) -> Any:
         """``series/{s}/{name}``, or the project's own without a series."""
         series_id = (await self.get_project(project_id) or {}).get("seriesId")
+        match_checked_series(project_id, series_id)  # Phase 0 P0-4i (SR-30)
         root = (
             self.db.collection("series").document(series_id)
             if series_id
@@ -7724,6 +7758,7 @@ class Rc3RunService:
     async def _abilities_col(self, project_id: str) -> Any:
         """``series/{s}/abilities``, or the project's own without a series."""
         series_id = (await self.get_project(project_id) or {}).get("seriesId")
+        match_checked_series(project_id, series_id)  # Phase 0 P0-4i (SR-30)
         root = (
             self.db.collection("series").document(series_id)
             if series_id
@@ -8109,6 +8144,7 @@ class Rc3RunService:
         """Batch 16: the ledger entries of every other project in this project's series, each
         with its ``projectId``; [] without a series."""
         series_id = (await self.get_project(project_id) or {}).get("seriesId")
+        match_checked_series(project_id, series_id)  # Phase 0 P0-4i (SR-30)
         if not series_id:
             return []
         out: list[dict] = []
@@ -8125,6 +8161,7 @@ class Rc3RunService:
         """
         project = await self.get_project(project_id) or {}
         series_id = project.get("seriesId")
+        match_checked_series(project_id, series_id)  # Phase 0 P0-4i (SR-30)
         if not series_id:
             return []
         if get_settings().rc3_story_timeline_enabled:
@@ -8168,6 +8205,7 @@ class Rc3RunService:
     async def episode_order(self, project_id: str) -> dict | None:
         """``{seriesId, projects, order, source, problems}`` for the project's series; None without one."""
         series_id = (await self.get_project(project_id) or {}).get("seriesId")
+        match_checked_series(project_id, series_id)  # Phase 0 P0-4i (SR-30)
         if not series_id:
             return None
         projects = await self.series_projects(series_id)
@@ -8223,6 +8261,7 @@ class Rc3RunService:
         """The series identity index (``story_entities.series_index``) with ``seriesId`` and the
         registry docs; None without a series. Ordered by W1 when that is on."""
         series_id = (await self.get_project(project_id) or {}).get("seriesId")
+        match_checked_series(project_id, series_id)  # Phase 0 P0-4i (SR-30)
         if not series_id:
             return None
         order = None
@@ -8490,6 +8529,9 @@ class Rc3RunService:
         if project.get("ownerId") != actor_uid:
             raise LedgerFactRefused("forbidden", "Only the project's owner can change its ledger", status=403)
         series_id = project.get("seriesId") or None
+        # Phase 0 P0-4i (SR-30): on this transaction's own read, so a move after it aborts the commit and the retry
+        # reads the new link and refuses it.
+        match_checked_series(project_id, series_id)
         if series_id is not None and not _plain_id(series_id):
             raise LedgerFactRefused("heal_context_invalid", "The project's series is malformed", status=409)
         guard = await self._read_condition_guard(transaction, project_id, series_id)
@@ -8899,6 +8941,7 @@ class Rc3RunService:
         """``series/{s}/rc3VoiceCast`` when the project is in a series, else the project's own."""
         project = await self.get_project(project_id) or {}
         series_id = project.get("seriesId")
+        match_checked_series(project_id, series_id)  # Phase 0 P0-4i (SR-30)
         if series_id:
             return self.db.collection("series").document(series_id).collection("rc3VoiceCast")
         return self.db.collection("projects").document(project_id).collection("rc3VoiceCast")
@@ -8941,6 +8984,7 @@ class Rc3RunService:
         """(collection, series id): ``series/{s}/voiceBible`` in a series, else the project's own."""
         project = await self.get_project(project_id) or {}
         series_id = project.get("seriesId") or None
+        match_checked_series(project_id, series_id)  # Phase 0 P0-4i (SR-30)
         if series_id:
             return self.db.collection("series").document(series_id).collection("voiceBible"), series_id
         return self.db.collection("projects").document(project_id).collection("voiceBible"), None
@@ -8985,6 +9029,7 @@ class Rc3RunService:
         """``series/{s}/pronunciation/lexicon`` in a series, else the project's own."""
         project = await self.get_project(project_id) or {}
         series_id = project.get("seriesId") or None
+        match_checked_series(project_id, series_id)  # Phase 0 P0-4i (SR-30)
         root = (
             self.db.collection("series").document(series_id)
             if series_id

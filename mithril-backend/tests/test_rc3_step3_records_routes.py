@@ -30,7 +30,7 @@ from app.core.rc3_profiles import PROFILES
 from app.services import rc3_step3_store as S
 from tests import test_rc3_step3_store_links as links
 from tests.fixtures.rc3_step3_links import qa_s1_runs as qa
-from tests.test_rc3_step3_store import NOW, Memory
+from tests.test_rc3_step3_store import NOW, Memory, _Collection
 from tests.test_rc3_step3_store_plan import (
     KEY,
     MODEL,
@@ -65,19 +65,20 @@ class _DocRef:
 
 
 class Listing(Memory):
-    """The Store tests' in-memory client, with the one listing the routes make: the documents of a collection."""
+    """The Store tests' in-memory client, with the one listing the routes make (the documents of a collection) beside the
+    collection reads the Store's episode read makes (the questions, first records)."""
 
     def collection(self, path):
         client = self
 
-        class _Collection:
+        class _Listed(_Collection):
             async def list_documents(self):
                 prefix = f"{path}/"
                 seen = sorted({p[len(prefix):].split("/")[0] for p in client.docs if p.startswith(prefix)})
                 for doc_id in seen:
                     yield _DocRef(doc_id)
 
-        return _Collection()
+        return _Listed(client, path)
 
 
 class Projects:
@@ -105,6 +106,10 @@ def on(monkeypatch):
     from app.services import credits
 
     monkeypatch.setattr(credits, "get_credits_service", lambda: Credits())
+    # First records (CD-79): the list reads the glossary for its questions; the project has none unless a test gives one.
+    from app.services import firestore
+
+    monkeypatch.setattr(firestore, "get_id_converter_service", lambda: Glossaries(None))
     return use(monkeypatch, Db())
 
 
@@ -182,7 +187,8 @@ def test_every_route_is_not_found_while_a_switch_is_off(on, monkeypatch, which):
     monkeypatch.setattr(get_settings(), which, False)
     calls = [route.list_records(PROJECT_ID, OWNER_USER), route.read_record(PROJECT_ID, KEY, OWNER_USER),
              route.change_record(change_body(db, design("shared.build", "큰 키")), OWNER_USER),
-             route.approve_record(approve_body(), OWNER_USER, REF), route.answer_question(answer_body(), OWNER_USER, REF)]
+             route.approve_record(approve_body(), OWNER_USER, REF), route.answer_question(answer_body(), OWNER_USER, REF),
+             route.start_records(route.Step3StartRequest(project_id=PROJECT_ID), OWNER_USER)]  # first records (CD-79)
     for call in calls:
         assert status_of(call) == (404, "step3_records_disabled")
     assert db.docs == before
@@ -195,7 +201,8 @@ def test_the_routes_are_mounted_behind_the_rc3_gate():
     paths = {(r.path, tuple(sorted(r.methods))) for r in route.router.routes}
     assert paths == {("/rc3-step3-records", ("GET",)), ("/rc3-step3-records/record", ("GET",)),
                      ("/rc3-step3-records/change", ("POST",)), ("/rc3-step3-records/approve", ("POST",)),
-                     ("/rc3-step3-records/answer", ("POST",))}
+                     ("/rc3-step3-records/answer", ("POST",)), ("/rc3-step3-records/cast", ("GET",)),
+                     ("/rc3-step3-records/start", ("POST",))}  # first records (CD-79)
 
 
 # --- Question C and who may ---------------------------------------------------------------------------------------
@@ -289,7 +296,8 @@ def test_the_list_is_each_record_as_it_stands_with_what_is_approved_and_what_wai
     db.change(suggest("states.st_adult.hairColour", "검은 머리"), design("states.st_adult.build", "마른 체형"))
     listed = run(route.list_records(PROJECT_ID, OWNER_USER))
     assert listed["more"] is False and listed["questions"] == []
-    assert listed["available"] == {"read": True, "change": True, "approve": False, "answer": False}
+    assert listed["available"] == {"read": True, "change": True, "approve": False, "answer": False,
+                                   "start": True}  # FRR-5: the owner, a writer and an approver
     (record,) = listed["records"]
     history = db.history()
     assert record == {"recordKey": KEY, "readable": True, "changeable": True, "content": versions.current(history),
@@ -545,13 +553,13 @@ def test_a_caller_without_the_internal_secret_decides_nothing(decides, given):
 def test_with_no_key_configured_nothing_is_approved_and_the_page_is_not_offered_it(decides, monkeypatch):
     db = decides
     db.create()
-    assert route.available() == {"read": True, "change": True, "approve": True, "answer": True}
+    assert route.available() == {"read": True, "change": True, "approve": True, "answer": True, "start": False}
     # review L1: a key that is set but too short makes no reference either, so the page is not offered decisions
     monkeypatch.setattr(get_settings(), "rc3_step3_session_ref_key", "k" * 31)
-    assert route.available() == {"read": True, "change": True, "approve": False, "answer": False}
+    assert route.available() == {"read": True, "change": True, "approve": False, "answer": False, "start": False}
     assert status_of(route.approve_record(waiting_approval(db), OWNER_USER, proxied())) == (409, "session_ref")
     monkeypatch.setattr(get_settings(), "rc3_step3_session_ref_key", "")
-    assert route.available() == {"read": True, "change": True, "approve": False, "answer": False}
+    assert route.available() == {"read": True, "change": True, "approve": False, "answer": False, "start": False}
     before = copy.deepcopy(db.docs)
     assert status_of(route.approve_record(waiting_approval(db), OWNER_USER, proxied())) == (409, "session_ref")
     assert db.docs == before
@@ -900,7 +908,8 @@ def test_the_k2_request_shapes_and_their_limits():
         "answer": {"enum": ["same", "new", "not_same"]}, "record_key": {"pattern": rk, "default": None},
         "states": {"default": None}, "ids": {"maxItems": 100, "default": None}, "name": {"default": None}}
     assert _constraints(route.Step3AnswerRequest) == {
-        "project_id": {}, "request_id": {"pattern": rid}, "question_ids": {"minItems": 1, "maxItems": 100}, "reply": {}}
+        "project_id": {}, "request_id": {"pattern": rid}, "question_ids": {"minItems": 1, "maxItems": 100}, "reply": {},
+        "run_id": {"pattern": route._RUN_ID, "default": None}}  # CD-103: the page's run
 
 
 # --- after the rebuild on Store A (eb096c1b, CD-27) ------------------------------------------------------------------

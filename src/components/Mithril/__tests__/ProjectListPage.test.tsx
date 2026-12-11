@@ -156,7 +156,7 @@ const ui = {
     fireEvent.click(within(ui.library()).getByRole('button', { name: new RegExp(`^${name}`) }));
   },
   newProject() {
-    fireEvent.click(screen.getAllByRole('button', { name: /New Project/ })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /새 프로젝트|New Project/ })[0]);
   },
   tab(label: RegExp) {
     fireEvent.click(within(screen.getByRole('navigation', { name: t('mithril_projects_filter_type') })).getByRole('button', { name: label }));

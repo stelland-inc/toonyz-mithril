@@ -143,8 +143,11 @@ def reasons(package, key=None):
 def test_a_package_holds_the_approved_record_its_lookup_its_cast_its_pins_and_what_was_left_out(ep):
     package = ep.package()
     hayun, mira = ep.key("C_HAYUN"), ep.key("C_MIRA")
-    assert set(package) == {"schema", "episode", "lookup", "entries", "scenes", "pins", "notApproved", "digest"}
-    assert (package["schema"], package["episode"]) == ("rc3.step3.package.v1", "p1")
+    # E-04b (CD-66): the A-19 amendment adds ``roles`` and ``kinds`` and bumps the schema to v2.
+    assert set(package) == {"schema", "episode", "lookup", "entries", "scenes", "pins", "notApproved", "roles", "kinds",
+                            "undecidedRules", "digest"}
+    assert package["undecidedRules"] == {}  # E-04b MC-2: 하윤's suggestion is not a visibility rule
+    assert (package["schema"], package["episode"]) == ("rc3.step3.package.v2", "p1")
     assert set(package["lookup"]) == {"C_HAYUN", "C_MIRA", "C_DOGYEOM", "I_NECKLACE"}
     age = package["lookup"]["C_HAYUN"]["stateKey"]
     assert package["lookup"]["C_HAYUN"] == {"recordKey": hayun, "stateKey": age, "approved": True}
@@ -522,9 +525,10 @@ def test_the_package_module_reads_no_client_writes_nothing_and_has_no_clock():
             imported |= {alias.name for alias in node.names}
         elif isinstance(node, ast.ImportFrom):
             imported |= {f"{node.module}.{alias.name}" for alias in node.names}
+    # CD-103 second fix pass (FP-Low-1): ``unicodedata``, to read an actor ID as a link holds it (NFC)
     assert imported == {"__future__.annotations", "asyncio", "copy", "hashlib", "json", "typing.Any", "app.core.rc3_step3_access",
                         "app.core.rc3_step3_facts", "app.core.rc3_step3_records", "app.core.rc3_step3_versions",
-                        "app.config.get_settings"}
+                        "app.config.get_settings", "unicodedata"}
     called = {n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "") for n in ast.walk(tree)
               if isinstance(n, ast.Call)}
     assert not called & {"create", "update", "delete", "batch", "commit", "submit", "submit_links", "transaction",
@@ -658,9 +662,19 @@ def test_only_the_direction_handler_calls_the_package():
              and named.search(p.read_text(encoding="utf-8"))}
     # E-03 (S3-107): the call site at direction time, through the entry point only (A19-D7, RR1-I1, RR1-I2; pinned by
     # tests/test_rc3_direction_step3_package.py). C-07 (S3-407A), the render pins, through build_for_episode only and
-    # with no settings argument (tests/test_rc4_render_c07_pins.py). Any other caller is a change this pin makes a
-    # reviewer see.
-    assert users == {"workers/handlers/rc3_direction_generation.py", "services/rc4_render_pins.py"}
+    # with no settings argument (tests/test_rc4_render_c07_pins.py). S3-207 (G-03), the cast side by side: the K-2 page
+    # route ``/rc3-step3-records/cast``, through build_for_episode only, with no settings argument, after the route's own
+    # switch, opt-in and person checks (tests/test_rc3_step3_cast_route.py). E-04b (S3-110), the readiness gate before
+    # Direction: ``services/rc3_step3_gate.py`` through build_for_episode only, no settings argument, after the submit
+    # route's person check; and the gate's pure module ``core/rc3_step3_gate.py``, which reads a built package's
+    # ``roles`` / ``kinds`` through ``role_of`` / ``kind_of`` and calls no builder (tests/test_rc3_step3_gate_package.py).
+    # CD-103 fix pass (CD103R-Medium-1): the Voice Bible's script drafts, through build_for_episode only, no settings
+    # argument, after the shared switch and opt-in rule, with the run's script and no paragraphs, to read which script IDs
+    # one record holds (its ``lookup``) and never draft a second voice for a known person.
+    # Any other caller is a change this pin makes a reviewer see.
+    assert users == {"workers/handlers/rc3_direction_generation.py", "services/rc4_render_pins.py",
+                     "api/routes/rc3_step3_records.py", "services/rc3_step3_gate.py", "core/rc3_step3_gate.py",
+                     "workers/handlers/rc3_voices.py"}
 
 
 # --- AC-7: a later change ----------------------------------------------------------------------------------------------

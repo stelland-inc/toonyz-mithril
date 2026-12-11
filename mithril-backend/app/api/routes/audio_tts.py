@@ -4,15 +4,28 @@ Moved off the Next.js route `/api/audio/tts/synthesize`, which called ElevenLabs
 directly and therefore bypassed both the account-wide concurrency cap and credit
 recording. Preview is a seconds-long operation, so it stays a synchronous request
 rather than a job type — only the export path needs the queue.
+
+Phase 0 P0-4h (SR-28): the request's project is checked (``require_project_access``: its owner, or an admin by
+``mithrilUsers``) before the provider call, the upload under that project and the spend record; the voice ID, which
+becomes part of the upload's key, must be one key segment.
+
+Spend gate A4 (P4h-SW-3): the account's balance is checked (``enforce_spend``, the #1053 spend check; nothing while
+``credit_limit_enabled`` is off, admins always pass) for the characters the provider will be sent, after the request's
+own checks and before the provider call, the upload and the spend record. A caller's own key is checked too, because
+the preview is booked to the caller whichever key it runs on.
 """
 
 import hashlib
 import logging
+import re
 
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_access
+from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
+from app.core.credit_limit import TTS_PREVIEW_JOB_TYPE
 from app.core.dialogue import parse_dialogue
 from app.models.job import AudioTtsPreviewRequest, AudioTtsPreviewResponse
 from app.services.s3 import upload_video
@@ -24,9 +37,12 @@ router = APIRouter(prefix="/audio-tts", tags=["audio-tts"])
 
 # Preview usage is recorded under its own job_type so dashboards can separate
 # voice auditioning from shipped exports; there is no job document to attach to.
-PREVIEW_JOB_TYPE = "audio_tts_preview"
+PREVIEW_JOB_TYPE = TTS_PREVIEW_JOB_TYPE
 
 MAX_PREVIEW_CHARS = 5000
+
+# The provider's voice IDs, as ``app.services.tts`` accepts them (P4b-L2): letters and digits, so one key segment.
+_VOICE_ID = re.compile(r"[A-Za-z0-9]{1,64}")
 
 
 @router.post("/preview", response_model=AudioTtsPreviewResponse)
@@ -43,6 +59,10 @@ async def preview_dialogue_tts(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="project_id, text, and voice_id are required",
         )
+
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4h (SR-28)
+    if not _VOICE_ID.fullmatch(request.voice_id):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="voice_id is malformed")
 
     if len(text) > MAX_PREVIEW_CHARS:
         raise HTTPException(
@@ -61,6 +81,9 @@ async def preview_dialogue_tts(
     # verbatim made the voice read "C_YOON_TAESEOB_PRESENT [속삭이며]:" out loud.
     parsed = parse_dialogue(text)
     spoken = parsed.text
+    # Spend gate A4 (P4h-SW-3): refused (402) when the balance cannot cover what is booked below, before anything is
+    # paid, uploaded or booked.
+    await enforce_spend(user.uid, PREVIEW_JOB_TYPE, {"dialogue_chars": len(spoken)})
 
     try:
         audio_bytes = await synthesize_dialogue(spoken, request.voice_id, api_key)

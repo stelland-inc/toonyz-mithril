@@ -292,7 +292,9 @@ def test_the_module_reads_only_the_pure_modules_and_nothing_reads_it():
     assert private == set()  # only the public functions of M1-1 to M1-4
     sources = {p.relative_to(APP).as_posix(): p.read_text(encoding="utf-8") for p in APP.rglob("*.py")}
     assert "core/rc3_step3_import.py" in sources
-    assert {place for place, text in sources.items() if "rc3_step3_import" in text} <= {"core/rc3_step3_import.py"}
+    # First records (M1V-D1, CD-79) is the one reader: it plans with ``plan`` and meets M1-7's conditions C1-C10.
+    assert {place for place, text in sources.items() if "rc3_step3_import" in text} <= {
+        "core/rc3_step3_import.py", "services/rc3_step3_first_records.py"}
 
 
 # --- 5.2: phase 1, the current glossary; cards; sheet links ------------------------------------------

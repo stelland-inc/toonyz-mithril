@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildCharacterIdentitySheetPrompt } from '@/components/Mithril/PropDesigner/types';
-import { isFaceHidden, variantAnchor, type Rc3IdentityList } from './rc3Identity';
+import { isFaceHidden, variantAnchor, variantAnchorDetails, withoutVariantSentence, type Rc3IdentityList } from './rc3Identity';
 
 const list = (usable: boolean, ageNote = ''): Rc3IdentityList => ({
   rows: [
@@ -37,6 +37,50 @@ describe('variantAnchor (audit P1.3, VIS-08)', () => {
     expect(variantAnchor('C_NARIN', list(true), {})).toBeNull();
     expect(variantAnchor('C_NARIN_CHILD', { ...list(true), rows: [] }, {})).toBeNull();
     expect(variantAnchor('C_NARIN_CHILD', null, {})).toBeNull();
+  });
+});
+
+describe('#1097 D14: a variant whose face is hidden', () => {
+  const hidden = (usable: boolean, torso = true): Rc3IdentityList => {
+    const l = list(usable, 'aged about 8');
+    const crops = { face: 'https://cdn/narin-face.png', body: 'https://cdn/narin-body.png', ...(torso ? { torso: 'https://cdn/narin-torso.png' } : {}) };
+    return {
+      ...l,
+      rows: [{ ...l.rows[0], crops: { key: 'k', status: 'auto', crops } }],
+      records: { C_NARIN_CHILD: { inheritsFrom: 'C_NARIN', ageNote: 'aged about 8', constraints: [{ kind: 'face_hidden' }] } },
+    };
+  };
+  const SENTENCE =
+    "This is the same person as Narin, aged about 8. Keep the identity anchor's hair colour and build; take nothing of its face; change only what the age changes.";
+
+  it("is anchored on the base's neck-down crop, never its face, and keeps hair colour and build only", () => {
+    const anchor = variantAnchorDetails('C_NARIN_CHILD', hidden(true), { C_NARIN: 'Narin' });
+    expect(anchor?.imageUrl).toBe('https://cdn/narin-torso.png');
+    expect(anchor?.source).toBe('torso');
+    expect(anchor?.sentence).toBe(SENTENCE);
+  });
+
+  it('falls back to the sheet, with the same sentence, when there is no usable neck-down crop', () => {
+    for (const l of [hidden(false), hidden(true, false)]) {
+      const anchor = variantAnchorDetails('C_NARIN_CHILD', l, { C_NARIN: 'Narin' });
+      expect(anchor?.imageUrl).toBe('https://cdn/narin-sheet.png');
+      expect(anchor?.source).toBe('sheet');
+      expect(anchor?.sentence).toBe(SENTENCE);
+    }
+  });
+
+  it('a variant that is not face-hidden is unchanged', () => {
+    const anchor = variantAnchorDetails('C_NARIN_CHILD', list(true, 'aged about 8'), { C_NARIN: 'Narin' });
+    expect(anchor?.source).toBe('face');
+    expect(anchor?.imageUrl).toBe('https://cdn/narin-face.png');
+  });
+
+  it('withoutVariantSentence removes either sentence, however many times it was stored', () => {
+    const shown = variantAnchor('C_NARIN_CHILD', list(true, 'aged about 8'), { C_NARIN: 'Narin' })!.sentence;
+    expect(withoutVariantSentence(`Own words. ${SENTENCE}`)).toBe('Own words.');
+    expect(withoutVariantSentence(`Own words. ${shown} ${SENTENCE}`)).toBe('Own words.');
+    expect(withoutVariantSentence(`Own words. ${SENTENCE} ${SENTENCE}`)).toBe('Own words.');
+    expect(withoutVariantSentence('Own words.')).toBe('Own words.');
   });
 });
 

@@ -21,9 +21,11 @@ from typing import Any
 from app.config import get_settings
 from app.core import (
     provider_text,
+    rc3_approved_room_text,
     rc3_background_binding,
     rc3_env_config,
     rc3_env_trace,
+    rc3_handoff_carry,
     rc3_identity,
     rc3_language,
     rc3_places,
@@ -33,6 +35,7 @@ from app.core import (
     rc3_shot_spec,
     rc3_staging_status,
     rc3_state_refs,
+    rc3_step5_request_fixes,
     rc3_storyboard,
     rc3_visual_qa,
     story_abilities,
@@ -52,7 +55,7 @@ from app.runtime import progress
 from app.runtime.errors import STATE_UNAVAILABLE
 from app.core import rc3_request_record as rc3_request_record_core
 from app.services import rc3_approved_rooms, rc3_camera_shadow, rc3_identity_assets, rc3_neighbours, rc3_request_record
-from app.services import rc4_render_pins
+from app.services import rc4_approved_look, rc4_render_pins
 from app.services import rc3_places as rc3_places_service
 from app.services import rc3_sheet_cards as rc3_sheet_cards_service
 from app.services.firestore import (
@@ -145,6 +148,7 @@ async def process_rc3_frame(job_id: str) -> dict:
         api_key = settings.gemini_api_key or ""
         if not api_key:
             return await fail("invalid_request", "No Gemini API key configured")
+        rc3_step5_request_fixes.prime(direction_doc)  # S2-A fix pass H-1: what each scene carries (off: nothing)
 
         await progress.mark(job, "references", write_frame)
         image_settings = storyboard_doc.get("imageSettings") or {}
@@ -181,13 +185,45 @@ async def process_rc3_frame(job_id: str) -> dict:
         if settings.rc4_hidden_face_rules_enabled:
             no_expression = face_hidden if identity_on else rc3_identity.face_hidden_ids(
                 await _identity_records(runs, project_id))
+        # CD-105: who is on which side of a door, where the camera stands, what lies beyond the door (with the switch
+        # and the scene graph on; a stamped scene only). A pure read before anything is paid; it fails closed with the
+        # stamped readers off, as STAGING does.
+        handoff = settings.rc3_handoff_carry_enabled and settings.rc3_scene_graph_enabled
+        # CD-109 (Step 4/5 consistency): the keyframe request fixes A-G, with the hand-off switch only; off, no new
+        # argument reaches any reader and the request is byte-identical (tests/test_cd109_off_baseline.py).
+        cd109 = handoff and settings.rc3_step45_consistency_enabled
+        # S2-A (rc3_step5_request_fixes_enabled, with CD-109 on): A1 here; A2 and A3 in the stamped readers, through the
+        # context ``process_rc3_frame`` sets around these steps.
+        fixes = cd109 and settings.rc3_step5_request_fixes_enabled
+        carry = (rc3_handoff_carry.facts_for_shot(
+            direction_doc, shot_id, first_frame=settings.rc3_keyframe_fixes_enabled,
+            partners=True,  # CD-106 F-4b: a close-up's partners too (R-11)
+            # CD-109: the threshold, the doors, the first frame's outfits and (G) its PERFORMANCE block.
+            **({"consistency": True, "performance": settings.rc3_performance_enabled, "face_hidden": no_expression}
+               if cd109 else {}))
+                 if handoff else None)
+        # CD-109 A: a close-up's partners at the frame edge (entity ID → name), whose hair and outfit the request keeps.
+        edge: dict[str, str] = ({p["entityId"]: p["name"] for p in carry.get("partners") or []
+                                 if p.get("entityId") and p.get("name")} if cd109 and carry else {})
+        cd109_trace: dict[str, Any] | None = {} if cd109 else None
+        if carry and carry.get("partnersError"):
+            # N-5: a failed partner read draws the one-person close-up; never silently.
+            logger.warning(f"[RC3-FRAME] {job_id}: the close-up partner read failed, drawn without one: "
+                           f"{carry['partnersError']}")
         shot_spec: dict[str, Any] | None = None
         spec_check: dict[str, Any] | None = None
+        # CD-106 F-7: a held Step 3 item's sheet (with the hand-off facts: a stamped graph's shot only, since a v1 spec
+        # holds a pocketed item as held); off, none.
+        linked: set[str] = set()
         if settings.rc3_shot_spec_enabled:
             # Audit P1.2: one spec from staging decides who is in frame; the storyboard's references
             # are reconciled with it before anything is paid for.
             shot_spec = rc3_shot_spec.build(direction_doc, shot_id, face_hidden)
-            spec_check = rc3_shot_spec.validate(shot_spec, list(frame.get("asset_ids") or []), sources)
+            links = rc3_handoff_carry.item_links(shot_spec, sources) if carry else {}
+            linked = set(links.values())  # by asset ID (fix pass R-8)
+            spec_check = rc3_shot_spec.validate(shot_spec, list(frame.get("asset_ids") or []), sources,
+                                                **({"items": links} if links else {}),
+                                                **({"partners": list(edge)} if edge else {}))
             if spec_check["missing"]:
                 names = {c["entityId"]: c["name"] for c in (shot_spec or {}).get("visibleCast") or []}
                 who = ", ".join(names.get(e, e) for e in spec_check["missing"])
@@ -254,20 +290,54 @@ async def process_rc3_frame(job_id: str) -> dict:
                 names=shot_names,
                 face_hidden=face_hidden,
                 outfit_changed={c["entityId"] for c in visible if (c.get("outfit") or {}).get("source") == "event"},
+                hidden_needs_crops=cd109,
             )
             hidden_names = [c["name"] for c in visible if c.get("entityId") in face_hidden]
+            if cd109:
+                # CD-109 A: an edge partner's hidden face stays a source constraint. A hidden face with no neck-down
+                # crop is sent no image (``choose``; review B2): its hair and outfit reach the prompt as the LOOK line.
+                hidden_names = rc3_handoff_carry.edge_hidden_names((carry or {}).get("partners"), face_hidden,
+                                                                   hidden_names)
             # VIS-06: the project's style profile reaches every keyframe, not only the sheets.
             style_image, style_record = await rc3_identity_assets.style_anchor(runs, project_id)
             if not style_prompt and style_record:
                 style_prompt = ". ".join(x for x in (style_record["styleKeyword"], style_record["styleRules"]) if x)
 
+        threshold = (carry or {}).get("threshold") if cd109 else None
+        outside_rule: str | None = None
+        if cd109:
+            if edge:
+                # CD-109 A: a partner's images for hair and outfit only, never the face; a partner whose face the
+                # source hides keeps its torso crop alone (review B2), whichever switch read the constraint.
+                edge_hidden = face_hidden | no_expression
+                if not identity_on and not settings.rc4_hidden_face_rules_enabled:
+                    edge_hidden = rc3_identity.face_hidden_ids(await _identity_records(runs, project_id))
+                references = rc3_identity.edge_references(references, edge, edge_hidden & set(edge))
+                cd109_trace["edge"] = sorted(edge.values())
+            # CD-109 C/D: the interior picture of a shot whose camera stands outside the door, or at a threshold that
+            # gets its threshold SET (place sets and room rules on, a place record with elements).
+            at_threshold = threshold if (place_on and settings.rc3_room_rules_enabled and rc3_places.set_block(
+                next(iter(place_records.values()), None))) else None
+            references, cd109_trace["picture"] = _outside_picture(
+                references, carry, at_threshold, trail,
+                # S2-A A1: a camera inside at the door looking out: the picture is only for the door's look, or left out
+                **({"fixes": (place_records, place_choice)} if fixes else {}))
+            if threshold:
+                cd109_trace["threshold"] = {"door": threshold.get("door"), "position": threshold.get("position")}
+            if (carry or {}).get("set") and not carry["set"].get("doorway"):
+                outside_rule = rc3_places.OUTSIDE_SET_RULE
+            elif fixes and (carry or {}).get("set") and (cd109_trace["picture"] or {}).get("action") in (
+                    rc3_handoff_carry.DEMOTED, rc3_handoff_carry.OMITTED):
+                # S2-A A1: not SET_RULE; fix pass L-5: a zone view kept for the shot stays the set
+                outside_rule = rc3_step5_request_fixes.LOOKING_OUT_SET_RULE
         # R0.4: the references fitted to the image model's maximum (style anchors counted, decision D9). With reference
         # integrity on, optional ones are left out by priority and a draw whose mandatory ones do not fit fails here,
         # before anything is paid; off, the plan is only measured and recorded.
         provider_max = _provider_max()
         anchors = 1 if style_image else 0
         budget = rc3_reference_budget.budget_for(provider_max, anchors)
-        budget_plan = rc3_reference_budget.fit(rc3_reference_budget.classify(references, shot_spec), budget)
+        budget_plan = rc3_reference_budget.fit(rc3_reference_budget.classify(
+            references, shot_spec, **({"linked": linked} if linked else {})), budget)
         budget_omitted: list[dict[str, Any]] = []
         if integrity:
             if budget_plan["exceeded"]:
@@ -276,7 +346,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                                   f"{len(budget_plan['keep'])} reference images ({needed}) and the model takes {budget}")
             references = [e["ref"] for e in budget_plan["keep"]]
             budget_omitted = budget_plan["omitted"]
-        kept_entries = budget_plan["keep"] if integrity else rc3_reference_budget.classify(references, shot_spec)
+        kept_entries = budget_plan["keep"] if integrity else rc3_reference_budget.classify(
+            references, shot_spec, **({"linked": linked} if linked else {}))
         card_refs = request_parts.get("sceneTextRefs") or []
         if card_refs and len(references) + anchors + len(card_refs) > provider_max:
             # Merge 2026-11-24: RC4's parts (abilities, crops, style anchor) can fill the room
@@ -343,7 +414,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 **scene_text_fields,
                 "jobId": job_id,
                 "error": None,
-                **({"shotSpec": shot_spec, "specCheck": {k: spec_check[k] for k in ("added", "dropped")}}
+                **({"shotSpec": shot_spec, "specCheck": {k: spec_check[k] for k in ("added", "dropped", "partners")
+                                                         if k in spec_check}}
                    if shot_spec is not None and spec_check is not None else {}),
                 **({"identityRefs": identity_refs,
                     "legacyReference": any(v.get("legacyReference") for v in identity_refs.values()),
@@ -389,7 +461,8 @@ async def process_rc3_frame(job_id: str) -> dict:
             cards, place_card = await _cards(job, runs, project_id, direction_doc, references, images, cast)
             labels = [
                 f"{cast[_entity(r.get('assetId'))]}'s character sheet"
-                if _entity(r.get("assetId")) in cast and not r.get("crop") else label
+                if _entity(r.get("assetId")) in cast and not r.get("crop")
+                and not r.get(rc3_identity.EDGE_MARK) else label  # CD-109 A: an edge partner keeps its label
                 for r, label in zip(references, labels, strict=False)
             ]
         for card in card_refs:
@@ -453,24 +526,54 @@ async def process_rc3_frame(job_id: str) -> dict:
             direction_doc, shot_id, {}, continuity=settings.rc3_continuity_fixes_enabled,
             sheet_look=settings.rc3_sheet_look_enabled, first_frame=settings.rc3_keyframe_fixes_enabled,
             split_place=settings.rc3_zone_views_enabled,
+            # CD-105 F-2/F-3/F-5b, and CD-106 F-4b: a close-up's partner stays in frame, only where the facts read gave
+            # one (R-11: a failed partner read draws without).
+            **({"handoff": True, **({"partners": True} if carry and carry["partners"] else {})} if handoff else {}),
         )
             if settings.rc3_scene_graph_enabled
             else None
         )
         if staging and settings.rc3_performance_enabled:
             # Batch 4: how each character in frame performs, from the lexicon.
-            performance = rc3_scene_graph.performance_for_shot(
+            # CD-109 G: at the first frame, the start's gaze and the intent as the whole shot's.
+            performance = (carry or {}).get("performance") if cd109 else None
+            performance = performance or rc3_scene_graph.performance_for_shot(
                 direction_doc, shot_id, {}, first_frame=settings.rc3_keyframe_fixes_enabled,
                 **({"face_hidden": no_expression} if no_expression else {}),
             )
             if performance:
                 staging = f"{staging}\n\n{performance}"
+        if staging and handoff:
+            # CD-105 F-2: the storyboard text above was written without STAGING; STAGING wins where they disagree.
+            staging = f"{staging}\n{rc3_handoff_carry.STAGING_WINS}"
         head = ""
+        approved_look: dict[str, Any] | None = None
+        looks: dict[str, dict[str, Any]] = {}
         if staging and settings.rc3_sheet_look_enabled:
             # Intent rc3-keyframe-does-not-name-the-look: who has which hair, from the sheets.
-            look = rc3_scene_graph.look_for_shot(
-                direction_doc, shot_id, first_frame=settings.rc3_keyframe_fixes_enabled, cards=cards
-            )
+            if settings.rc4_approved_look_text_enabled:
+                # C-06 (S3-205): a character with an approved Step 3 record version for its state here gets that
+                # version's look line in place of its card or sheet line; any other keeps today's (fail-open).
+                looks, found = await rc4_approved_look.looks_for_shot(
+                    runs, project_id, run_id, direction_doc, shot_id, job_id=job_id)
+                look, sent = rc4_approved_look.block(
+                    looks,
+                    lambda: rc3_scene_graph.look_for_shot(direction_doc, shot_id,
+                                                          first_frame=settings.rc3_keyframe_fixes_enabled, cards=cards,
+                                                          approved=looks),
+                    lambda: rc3_scene_graph.look_for_shot(direction_doc, shot_id,
+                                                          first_frame=settings.rc3_keyframe_fixes_enabled, cards=cards))
+                approved_look = rc4_approved_look.for_draw(found, sent)
+            else:
+                look = rc3_scene_graph.look_for_shot(
+                    direction_doc, shot_id, first_frame=settings.rc3_keyframe_fixes_enabled, cards=cards
+                )
+            if cd109 and edge:
+                # CD-109 A: each edge partner's hair and outfit (never the face), after the cast's lines.
+                look = rc3_handoff_carry.with_edge_looks(look, rc3_handoff_carry.edge_look_lines(
+                    carry["partners"], looks=looks, cards=cards, outfits=carry.get("outfits"),
+                    hairs={e: rc3_scene_graph.identity_text(d, only=rc3_scene_graph.HAIR)
+                           for e, d in rc3_scene_graph.sheet_descriptions(direction_doc).items()}))
             if look and consistency:
                 head = look
             elif look:
@@ -485,18 +588,39 @@ async def process_rc3_frame(job_id: str) -> dict:
         place_record = next(iter(place_records.values()), None)
         set_text = rc3_places.set_block(place_record) if place_on else None
         room_set_how: dict[str, Any] | None = None
-        if set_text and settings.rc3_room_rules_enabled:
+        threshold_set = False
+        if set_text and settings.rc3_room_rules_enabled and threshold:
+            # CD-109 D: a split shot at an open door with no camera side: the doorway and each side of it.
+            set_text = rc3_places.threshold_set_block(place_record, threshold)
+            room_set_how, threshold_set = {"faced": None, "source": "threshold", "outside": False}, True
+        elif set_text and settings.rc3_room_rules_enabled:
             # W-1/W-2 (2026-11-19): a camera the solver placed, or one at a doorway the solver left unknown, gets the
             # set grouped by wall (or, outside, the door alone); otherwise the plain block stays.
-            placed, room_set_how = rc3_places.room_set(place_record, camera_shadow, shot_spec)
+            placed, room_set_how = rc3_places.room_set(
+                place_record, camera_shadow, shot_spec,
+                # CD-105 F-5b: a roomless shot whose camera or zone is beyond the place gets the outside SET.
+                **({"beyond": carry["set"]} if carry and carry["set"] else {}),
+                # CD-109 B: otherwise the walls from the place record, placed for this camera by the shot's words.
+                **({"words": True} if cd109 else {}))
             set_text = placed or set_text
         approved_room: dict[str, Any] | None = None
+        swing_text: str | None = None  # CD-109 E: the approved SET block printed with the doors' swings
         if place_on and settings.rc3_room_rules_enabled and settings.rc4_approved_room_text_enabled:
             # C-05 (S3-309, S3-305): an approved room (K-4, through the CD-36 seam) is the SET block, wall by wall; any
             # room not approved, or not on the Bible's walls, keeps the block above.
-            approved_text, approved_room = await rc3_approved_rooms.keyframe_room_text(
-                project_id, place_records, direction_doc.get("assetSources") or {}, list(frame.get("asset_ids") or []),
-                camera_shadow, shot_spec)
+            # CD-109 E: with the switch on, a door's hinge and swing are printed where the approved room states them.
+            swing: dict[str, int] | None = {} if cd109 else None
+            swing_token = rc3_approved_room_text.DOOR_SWING.set(swing) if swing is not None else None
+            try:
+                approved_text, approved_room = await rc3_approved_rooms.keyframe_room_text(
+                    project_id, place_records, direction_doc.get("assetSources") or {},
+                    list(frame.get("asset_ids") or []), camera_shadow, shot_spec)
+            finally:
+                if swing_token is not None:
+                    rc3_approved_room_text.DOOR_SWING.reset(swing_token)
+            if cd109 and approved_text:
+                cd109_trace["swing"] = dict(swing or {})
+                swing_text = approved_text
             set_text = approved_text or set_text
         if set_text:
             # Audit P1.4 (VIS-15): what the place is made of, with no positions; FRAMING places it.
@@ -514,7 +638,11 @@ async def process_rc3_frame(job_id: str) -> dict:
         ability_text = story_abilities.block(ability_uses, ability_profiles)
         if ability_text:
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{ability_text}"
-        if place_on and any(r.get("role") == "background" for r in references):
+        cd109_rule = rc3_places.THRESHOLD_SET_RULE if threshold_set else outside_rule
+        if cd109_rule and (place_on or settings.rc3_keyframe_fixes_enabled):
+            # CD-109 C/D: outside the door, or at its threshold, the background picture is not the set around the camera.
+            sent_prompt = f"{sent_prompt.rstrip()}\n{cd109_rule}"
+        elif place_on and any(r.get("role") == "background" for r in references):
             # Audit P1.4 (VIS-15): the background is the set, not the frame.
             sent_prompt = f"{sent_prompt.rstrip()}\n{rc3_places.SET_RULE}"
         elif settings.rc3_keyframe_fixes_enabled and any(r.get("role") == "background" for r in references):
@@ -528,7 +656,16 @@ async def process_rc3_frame(job_id: str) -> dict:
             # R-2: what happens just before and just after this shot, for continuity only.
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{neighbours_sent['text']}"
         # W-1 (2026-11-19): with the room rules, FRAMING names what the camera looks at, never an id.
-        framing = rc3_shot_spec.framing_line(shot_spec, named=settings.rc3_room_rules_enabled)
+        framing = rc3_shot_spec.framing_line(
+            shot_spec, named=settings.rc3_room_rules_enabled,
+            # CD-105 F-4a: which side of the door the camera stands on, when the foreground says.
+            **({"camera": carry["camera"]["line"]} if carry and carry["camera"] else {}),
+            # CD-109 D: a split shot with nobody in the foreground: the camera beside the door, along the threshold.
+            **({"camera": threshold["line"]} if threshold and not (carry and carry["camera"]) else {}),
+            # CD-106 F-4b: a close-up's partner at the frame edge.
+            **({"partners": carry["partners"]} if carry and carry["partners"] else {}),
+            # CD-109 F: FRAMING also wins over a shot size or angle the storyboard's prose names.
+            **({"prose": True} if cd109 else {}))
         if framing:
             # Audit P1.2 (VIS-15/18): the shot's own camera leads; the background is the set, not the frame.
             sent_prompt = f"{framing}\n\n{sent_prompt}"
@@ -625,6 +762,15 @@ async def process_rc3_frame(job_id: str) -> dict:
         ):
             return await fail("invalid_request", DIRECTION_CHANGED_MESSAGE)
 
+        # CD-105 F-5a: a roomless shot that shows, or looks through a door into, the far side, which has no picture of
+        # its own (no zone view was sent for it): a warning on the frame.
+        # Review R-5: only a zone view picked for a shot that shows nothing but the far side is a picture of it.
+        far_side = (carry["farSide"] if carry and carry["farSide"] and not (carry["farShownOnly"] and any(
+            trail.picture(r.get("assetId")).get("source") == rc3_env_trace.ZONE_VIEW
+            for r in references if r.get("role") == "background")) else None)
+        if fixes:
+            # S2-A A3: each carried description read without its momentary state (a record, never an error).
+            cd109_trace["transient"] = rc3_step5_request_fixes.dropped()
         previous = await runs.get_frame(*ids) or {}
         history = list(previous.get("history") or [])
         if previous.get("imageKey") and previous["imageKey"] != image_key:
@@ -651,6 +797,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 **({"approvedRoom": rc3_approved_rooms.frame_record(approved_room, image_key)} if approved_room else {}),
                 # C-07: this draw's pins, every key written and tied to its picture (a clip checks only those).
                 **({"renderPins": rc4_render_pins.for_draw(render_pins, image_key)} if render_pins is not None else {}),
+                # C-06: whose approved look this draw was sent, and why the others kept today's line; tied to its picture.
+                **({"approvedLook": {**approved_look, "imageKey": image_key}} if approved_look is not None else {}),
                 "qaCorrection": None,
                 "redrawnFor": corrections or None,
                 "previousShot": previous_shot,
@@ -665,14 +813,20 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "error": None,
                 # R0.1/R0.2/R0.4 (D8, D11): the configuration this draw ran with, and what it actually used.
                 "runConfig": rc3_env_config.run_record(storyboard_doc.get("envConfig")),
-                "envTrace": _env_trace(
+                # N-5 (CD-106, switch on only): a failed close-up partner read, recorded on the keyframe.
+                # CD-109 (review M2): with its switch on, always written (None after a good read), so a redraw's merge
+                # never keeps an earlier draw's error.
+                **({"partnersError": (carry or {}).get("partnersError") or None} if cd109 else
+                   {"partnersError": carry["partnersError"]} if carry and carry.get("partnersError") else {}),
+                "envTrace": _with_cd109(_env_trace(
                     staging_record=rc3_scene_graph.staging_record(staging_status, staging), camera_shadow=camera_shadow,
                     direction_doc=direction_doc, references=references, trail=trail, place_choice=place_choice,
                     place_records=place_records, set_text=set_text, room_set_how=room_set_how, approved_room=approved_room,
                     binding=binding,
                     kept_entries=kept_entries, budget_omitted=budget_omitted, neighbours_sent=neighbours_sent,
                     previous_shot=previous_shot, provider_max=provider_max, anchors=anchors, integrity=integrity,
-                ),
+                    far_side=far_side,
+                ), cd109_trace, carry, swing_text),
             }
         )
         if settings.rc3_visual_qa_enabled and settings.rc3_scene_graph_enabled:
@@ -682,6 +836,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 cards=cards, place_card=place_card, face_hidden=face_hidden,
                 place_record=next(iter(place_records.values()), None),
                 **({"no_expression": no_expression} if no_expression else {}),
+                handoff_facts=carry,
             )
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
         return {"job_id": job_id, "status": "completed", "image_key": image_key}
@@ -689,7 +844,9 @@ async def process_rc3_frame(job_id: str) -> dict:
     outcome = {"auto_redrawn": False}
     state_unavailable = False
     try:
-        result = await steps()
+        # S2-A: A2 and A3 apply to every stamped read of this job (the request and its check) with the switch on.
+        with rc3_step5_request_fixes.applied(rc3_step5_request_fixes.enabled(settings)):
+            result = await steps()
     except rc3_scene_graph.StampedGraphError as exc:
         # RC4 SA-P4 P4-C-2: a stamped scene state that cannot be read (no v2 reader, an unwalked scene, a
         # tampered stamp) fails the frame with the runtime's code, never retried. Every stamped read comes
@@ -735,8 +892,10 @@ def _env_trace(*, staging_record: dict[str, Any], camera_shadow: dict[str, Any] 
                room_set_how: dict[str, Any] | None, binding: dict[str, Any], kept_entries: list[dict[str, Any]],
                approved_room: dict[str, Any] | None,
                budget_omitted: list[dict[str, Any]], neighbours_sent: dict[str, Any] | None,
-               previous_shot: dict[str, Any] | None, provider_max: int, anchors: int, integrity: bool) -> dict[str, Any]:
-    """R0.1/R0.2/R0.4: the keyframe's ``envTrace``; a failure to build it is recorded, never raised."""
+               previous_shot: dict[str, Any] | None, provider_max: int, anchors: int, integrity: bool,
+               far_side: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """R0.1/R0.2/R0.4: the keyframe's ``envTrace``; a failure to build it is recorded, never raised. ``far_side``
+    (CD-105 F-5a): the doors whose far side the shot shows with no picture of it."""
     try:
         sources = direction_doc.get("assetSources") or {}
         backgrounds = [
@@ -779,10 +938,62 @@ def _env_trace(*, staging_record: dict[str, Any], camera_shadow: dict[str, Any] 
             references=rc3_reference_budget.record(
                 IMAGE_MODEL_USED.get() or getattr(gemini_image_provider, "model_name", None), provider_max, anchors,
                 sent, budget_omitted, integrity),
+            far_side=far_side,
         )
     except Exception as exc:  # noqa: BLE001 - a record never fails a draw
         logger.warning("[RC3-FRAME] could not build the environment trace", exc_info=True)
         return {"schema": rc3_env_trace.SCHEMA, "error": f"{type(exc).__name__}: {exc}"[:300]}
+
+
+def _with_cd109(trace: dict[str, Any], record: dict[str, Any] | None,
+                carry: dict[str, Any] | None, swing_text: str | None = None) -> dict[str, Any]:
+    """CD-109: the keyframe's ``envTrace`` with what the request fixes did (``cd109``: the edge partners, the interior
+    picture demoted or left out, the threshold, the doors' swing and ``swingUnknown``, the staged doors with none) and,
+    E, the warning ``DOOR_SWING_UNKNOWN`` when a door the shot stages open, ajar or moving has no hinge or swing printed
+    for it (review L4: per door) in ``swing_text`` (the approved room's SET block printed with swings; None: none was).
+    ``record`` None (the switch off): ``trace`` as it is."""
+    if record is None or not isinstance(trace, dict):
+        return trace
+    unknown = rc3_handoff_carry.doors_swing_unknown(carry, swing_text)
+    out = {**trace, "cd109": {k: v for k, v in {**record, "swingUnknown": unknown}.items() if v}}
+    if unknown:
+        out["warnings"] = [*(trace.get("warnings") or []), rc3_handoff_carry.DOOR_SWING_UNKNOWN]
+    return out
+
+
+def _outside_picture(references: list[dict[str, Any]], carry: dict[str, Any] | None, threshold: dict[str, Any] | None,
+                     trail: Any, fixes: tuple[dict[str, Any], dict[str, Any]] | None = None,
+                     ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    """CD-109 C/D: the place's interior picture (the first background, unless it is a zone view picked for the shot)
+    in a shot whose camera or zone is beyond the place: left out when the frame sees only the far side, else optional
+    and labelled as the room behind the door (``rc3_handoff_carry.outside_picture``); at a threshold (D), optional and
+    labelled for the door's and entryway's look. S2-A A1 (``fixes``: the place records and the place set's choice, by
+    background asset ID): a camera inside at the door looking out, optional and labelled for the door's look from
+    inside, or left out when the picture does not show the door (``rc3_step5_request_fixes.looking_out_picture``).
+    Returns the references and what was done (None: nothing)."""
+    action = rc3_handoff_carry.outside_picture(carry)
+    reason = ("camera_outside" if ((carry or {}).get("set") or {}).get("camera") else "zone_beyond") if action else None
+    if action is None and threshold:
+        action, reason = rc3_handoff_carry.DEMOTED, "threshold"
+    background = next((r for r in references if r.get("role") == "background"), None)
+    if action is None and fixes is not None and background is not None:
+        asset_id = background.get("assetId")
+        action = rc3_step5_request_fixes.looking_out_picture(carry, fixes[0].get(asset_id), fixes[1].get(asset_id))
+        reason = rc3_step5_request_fixes.LOOKING_OUT
+    if action is None:
+        return references, None
+    if background is None:
+        return references, None
+    if trail.picture(background.get("assetId")).get("source") == rc3_env_trace.ZONE_VIEW:
+        return references, {"action": "kept", "assetId": background.get("assetId"), "reason": "zone_view"}
+    record = {"action": action, "assetId": background.get("assetId"), "reason": reason}
+    if action == rc3_handoff_carry.OMITTED:
+        return [r for r in references if r is not background], record
+    label = (rc3_handoff_carry.THRESHOLD_PICTURE if reason == "threshold" else
+             rc3_step5_request_fixes.LOOKING_OUT_PICTURE if reason == rc3_step5_request_fixes.LOOKING_OUT else
+             rc3_handoff_carry.BEHIND_DOOR)
+    return [{**r, rc3_reference_budget.BEHIND_DOOR_MARK: True, "name": label} if r is background else r
+            for r in references], record
 
 
 def _anchorable(prior: dict[str, Any]) -> bool:
@@ -807,9 +1018,11 @@ async def _check_frame(
     face_hidden: set[str] | None = None,
     place_record: dict[str, Any] | None = None,
     no_expression: set[str] | None = None,
+    handoff_facts: dict[str, Any] | None = None,
 ) -> bool:
     """Batch 6 (warn-only): check the drawn keyframe against the plan; fail-open. True when the check
-    queued an automatic redraw of this frame."""
+    queued an automatic redraw of this frame. ``handoff_facts`` (CD-105 F-8): each person's side of the door is asked
+    in a split shot, and a shot beyond the place is not asked about the interior."""
     project_id, run_id, _, _, shot_id = ids
     try:
         # Intent rc3-keyframe-strays-from-the-plan: the background the frame was drawn from goes to
@@ -821,6 +1034,9 @@ async def _check_frame(
             None,
         ) if settings.rc3_keyframe_fixes_enabled else None
         background_label = f"background: {background[0].get('name') or background[0].get('assetId')}" if background else None
+        # D-04 (S3-316): with its switch on, questions from each character's approved Step 3 record (warn-only).
+        record_looks, record_read = await rc3_visual_qa_check.record_looks(
+            get_rc3_run_service, project_id, run_id, direction_doc, shot_id, job_id=job.id)
         items = rc3_visual_qa.keyframe_checklist(
             direction_doc, shot_id, conditions=settings.rc3_continuity_fixes_enabled,
             lasting=settings.rc3_world_checks_enabled,
@@ -839,7 +1055,9 @@ async def _check_frame(
             place_record=place_record,
             structured=settings.rc3_qa_calibration_enabled,
             **({"no_expression": no_expression} if no_expression else {}),
+            **({"record_looks": record_looks} if record_looks else {}),
         )
+        items = rc3_handoff_carry.checklist(items, handoff_facts)  # CD-105 F-8; no facts: the items as they are
         if not items:
             await write_frame({"visualQa": None})
             return False
@@ -855,6 +1073,7 @@ async def _check_frame(
             sheets=sheets,
             s3_prefix=f"rc3/{project_id}/{run_id}/qa",
             file_name=f"keyframe_{shot_id}_{job.id}.json",
+            **rc3_visual_qa_check.record_fields(record_read, items),
         )
         await write_frame({"visualQa": result})
         return await _auto_redraw(job, ids, result, write_frame)

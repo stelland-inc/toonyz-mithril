@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Rc3Progress } from "./Rc3Progress";
 import { AlertCircle, CheckCircle, Clock, Cpu, ExternalLink, ImageIcon, LayoutGrid, Loader2, PencilLine, Play, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
 import { cn } from "@/ui";
@@ -8,6 +8,7 @@ import { Disclosure, Panel, StatusDot, StatusPill, type StatusTone } from "@/fea
 import { entityLabels, spellId } from "../utils/entityLabels";
 import { shotLabel, shotShortLabel } from "../utils/shotLabels";
 import { variantWord } from "./variantWord";
+import { Step3DirectionMark, Step3StoryboardMark } from "./Step3PlanningMarks";
 import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
@@ -769,6 +770,9 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
         )}
       </div>
 
+      {/* E-04c (AC-R4): made from other approved character details than its direction; only while the switch is on. */}
+      <Step3StoryboardMark step3Planning={storyboard.step3Planning} nameOf={nameOf} />
+
       {/* Review: problems, notes and the way past a review */}
       {reviewHasContent && (
       <Panel title={t("rc3_ws_checks")} icon={ShieldCheck}>
@@ -1083,6 +1087,12 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
 
   const selected = storyboards.find((storyboard) => storyboard.id === selectedId) ?? storyboards[0] ?? null;
   const running = selected?.status === "running";
+  // E-04c (E04B-D3): the direction's mark names people in the story's words, as the storyboard below does.
+  const labels = useMemo(() => {
+    const entities = ((run.storyPack as { entities?: Array<{ entity_id: string; display_name?: string }> } | null)?.entities) ?? [];
+    return entityLabels(entities, (token) => variantWord(t, token));
+  }, [run.storyPack, t]);
+  const nameOf = (id: string) => labels[id] ?? spellId(id);
   // #1027 S8: a shot that shows a beat note blocks the storyboard run (the audit put S3 above 30%).
   const beatNoteShots = rc3BeatsChanged(direction, run.script);
   const canRun =
@@ -1147,6 +1157,9 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
           </Button>
         </div>
       </div>
+
+      {/* E-04c (E04B-D3): the direction this storyboard draws from was started past the character approval check. */}
+      <Step3DirectionMark step3Gate={direction.step3Gate} nameOf={nameOf} />
 
       {beatNoteShots.length > 0 && (
         <p className="text-sm font-medium text-amber-700 dark:text-amber-300" data-testid="storyboard-beats-block">

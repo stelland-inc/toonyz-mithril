@@ -3,7 +3,7 @@
 import fs from 'fs';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { translate } from '@/lib/i18n';
 import { installFakeIntersectionObserver } from '../components/fakeIntersectionObserver';
@@ -90,7 +90,6 @@ vi.mock('../hooks/useRc3Sheets', () => ({
     savePrompt: async () => {},
     rebuildPrompt: async () => {},
     unsavedPrompt: () => null,
-    promptUnchanged: () => true,
     addReferences: async () => {},
     removeReference: async () => {},
     removeAndDraw: async () => {},
@@ -230,5 +229,80 @@ describe('the page switch (step3Records)', () => {
       screen.getByRole('button', { name: new RegExp(t('rc3_sheets_backgrounds')) }).click();
     });
     expect(screen.queryByTestId('step3-records')).toBeNull();
+  });
+});
+
+describe('the cast side by side (S3-207, G-03), on the same switch', () => {
+  const HAYUN = {
+    recordKey: 'chr_hayun', readable: true, changeable: true, approvedVersion: null, pendingVersion: 1, decisions: 1,
+    waiting: ['record', 'state_st_now'], approvedParts: [],
+    content: {
+      recordKey: 'chr_hayun', kind: 'person', names: { display: { ko: '하윤', en: 'Hayun' }, aliases: [] }, role: null,
+      shared: {}, visualReference: null, behaviour: {},
+      states: [{ stateKey: 'st_now', kind: 'age', label: { en: 'now' }, ageCategory: 'teenager', modifies: null, appearance: {}, appliesTo: 'ids', sheet: null }],
+    },
+  };
+  const castReads = () => recordReads().filter(([url]) => String(url).includes('/cast'));
+
+  it('off: no cast is read and none is drawn', async () => {
+    show(serverConfig(true, false));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(castReads()).toEqual([]);
+    expect(screen.queryByTestId('step3-cast')).toBeNull();
+  });
+
+  it('on: the scenes of the run the page shows are read once the records are there, and the cast is drawn above the person cards', async () => {
+    fetchMock.mockImplementation(async (url: RequestInfo | URL) => {
+      const address = String(url);
+      if (address.includes('rc3-step3-records/cast')) {
+        return new Response(JSON.stringify({ scenes: [{ sceneId: 'S01', number: 1, cast: [{ recordKey: 'chr_hayun', stateKeys: ['st_now'] }] }] }), { status: 200 });
+      }
+      if (address.includes('rc3-step3-records')) {
+        return new Response(JSON.stringify({ records: [HAYUN], more: false, questions: [], available: { read: true, change: true, approve: false, answer: false } }), { status: 200 });
+      }
+      return new Response('{}', { status: 200 });
+    });
+    show(serverConfig(false, true));
+    const cast = await screen.findByTestId('step3-cast');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(castReads().map(([url]) => String(url))).toEqual(['/api/rc3-step3-records/cast?projectId=proj1&runId=run00001']);
+    expect(screen.getByTestId('step3-cast-state').textContent).toBe(t('rc3_s3cast_none_alike'));
+    const firstPerson = screen.getAllByTestId('step3-person')[0];
+    expect(cast.compareDocumentPosition(firstPerson) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('S207-R-L3: after an answer is taken, the page reads the cast again, though no record changed shape', async () => {
+    const question = {
+      name: '하윤', type: 'CHARACTER', role: 'main', from: 'glossary',
+      ids: [{ id: 'C_HAYUN_2', ageCategory: 'teenager', why: 'SAME_ID_OTHER_NAME', candidates: [{ recordKey: 'chr_hayun', stateKey: 'st_now', why: 'same_name' }] }],
+    };
+    let answered = false;
+    fetchMock.mockImplementation(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const address = String(url);
+      if (address.includes('rc3-step3-records/answer') && init?.method === 'POST') {
+        answered = true;
+        return new Response(JSON.stringify({ outcome: 'written' }), { status: 200 });
+      }
+      if (address.includes('rc3-step3-records/cast')) return new Response(JSON.stringify({ scenes: [] }), { status: 200 });
+      if (address.includes('rc3-step3-records')) {
+        return new Response(
+          JSON.stringify({ records: [HAYUN], more: false, questions: answered ? [] : [question], available: { read: true, change: true, approve: true, answer: true } }),
+          { status: 200 }
+        );
+      }
+      return new Response('{}', { status: 200 });
+    });
+    show(serverConfig(false, true));
+    const panel = await screen.findByTestId('step3-questions');
+    await waitFor(() => expect(castReads()).toHaveLength(1));
+    act(() => {
+      within(panel).getByRole('button', { name: t('rc3_s3rec_q_yes') }).click();
+    });
+    await waitFor(() => expect(answered).toBe(true));
+    await waitFor(() => expect(castReads()).toHaveLength(2));
   });
 });

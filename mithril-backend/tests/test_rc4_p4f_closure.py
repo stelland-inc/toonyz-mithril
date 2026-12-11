@@ -30,6 +30,7 @@ import pytest
 
 from app.core import (
     rc3_episode_state,
+    rc3_handoff_carry,
     rc3_ledger,
     rc3_shot_spec,
     rc3_sound_plan,
@@ -62,6 +63,10 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # --- v2 readers ---------------------------------------------------------------------------------------------------
     C + "rc3_episode_state.py::end_state_from_graphs": (V2, "self", "episode_end_state reader (F.c-2b)"),
     C + "rc3_episode_state.py::episode_end_state": (V2, "via:end_state_from_graphs", "rc3EndState (F.c-2b)"),
+    C + "rc3_handoff_carry.py::facts_for_shot": (V2, "self", "handoff_facts reader (CD-105); an unstamped graph has "
+                                                             "no facts"),
+    C + "rc3_handoff_carry.py::shot_facts": (V2, "via:facts_for_shot", "shot_facts for 05 and 06 (CD-106), through "
+                                                                       "the handoff_facts reader"),
     C + "rc3_ledger.py::_shot_events": (V2, "self", "ledger_events reader (F.c-3)"),
     C + "rc3_ledger.py::proposals_from_graphs": (V2, "via:_shot_events", "ledger proposals (F.c-3)"),
     C + "rc3_ledger.py::contradictions": (V2, "sg", "initial_state, dispatched"),
@@ -108,6 +113,12 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
                                                                  "(build_failed), the draw goes on"),
     "app/services/rc4_render_pins.py::keyframe_pins": (CONSUMER, None, "C-07: _found"),
     "app/services/rc4_render_pins.py::clip_pins": (CONSUMER, None, "C-07: _found"),
+    "app/services/rc4_approved_look.py::looks_for_shot": (CONSUMER, None, "C-06: names_for_shot, dispatched, for the "
+                                                                          "characters of the shot's scene; a stamped "
+                                                                          "failure uses no approved look (build_failed)"),
+    W + "rc3_visual_qa_check.py::record_looks": (CONSUMER, None, "D-04: C-06's looks_for_shot, for the record questions "
+                                                                 "of a check; a stamped failure asks none "
+                                                                 "(build_failed), the check goes on"),
     "app/services/rc3_places.py::walls_needed": (CONSUMER, None, "B-3: shot specs for the walls the shots face; a "
                                                                  "stamped failure leaves that shot's wall unknown"),
     "app/api/routes/rc3_places.py::get_rc3_place_needs": (CONSUMER, None, "B-3: walls_needed for one direction, "
@@ -127,12 +138,19 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
                                                           "(caught: P4-C reporting), never v1 state"),
     W + "rc3_lipsync.py::measure_lines": (CONSUMER, None, "line delivery"),
     W + "rc3_lipsync.py::prepare": (CONSUMER, None, "line delivery"),
+    W + "rc3_lipsync.py::_prepare_rc4": (CONSUMER, None, "line delivery (split out of prepare on sandbox, D8)"),
     W + "rc3_lipsync.py::voice_layer": (CONSUMER, None, "line delivery"),
     W + "rc3_video_request_generation.py::process_rc3_video_request": (CONSUMER, None, "dialogue record, lipsync"),
     "app/workers/tasks.py::process_rc3_clip_job": (CONSUMER, None, "task wrapper"),
     "app/workers/tasks.py::process_rc3_cut_job": (CONSUMER, None, "task wrapper"),
     "app/workers/tasks.py::process_rc3_direction_job": (CONSUMER, None, "task wrapper (direction: orchestration)"),
     "app/workers/tasks.py::process_rc3_frame_job": (CONSUMER, None, "task wrapper"),
+    W + "rc3_storyboard_generation.py::_step3_looks": (CONSUMER, None, "PV12-F1: scene_states (walk, dispatched) so 05's "
+                                                         "looks leave out a carried thing staging moves; a scene that "
+                                                         "cannot be walked, a stamped one with no reader included, is "
+                                                         "read as without staging"),
+    W + "rc3_storyboard_generation.py::process_rc3_storyboard": (CONSUMER, None, "storyboard worker: _step3_looks"),
+    "app/workers/tasks.py::process_rc3_storyboard_job": (CONSUMER, None, "task wrapper"),
     "app/workers/tasks.py::process_rc3_video_request_job": (CONSUMER, None, "task wrapper"),
     # --- structural: graph presence, transitions, timelines, lookups; no state ---------------------------------------
     C + "qa_oracle.py::check_direction": (STRUCTURAL, None, "offline QA oracle: every scene has a graph"),
@@ -147,6 +165,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_clip_generation.py::_start_next": (STRUCTURAL, None, "transition chains"),
     W + "rc3_cut_generation.py::_jl_cuts": (STRUCTURAL, None, "transitions"),
     W + "rc3_direction_generation.py::_timeline_state": (STRUCTURAL, None, "W1 timelines"),
+    W + "rc3_direction_generation.py::_find_watchers": (STRUCTURAL, None, "W1 timelines: the dream watchers (CD-104)"),
     C + "rc3_derived.py::_skip": (STRUCTURAL, None, "W1: the scenes off the main timeline (P4-D-4a)"),
     C + "rc3_derived.py::ledger_args": (STRUCTURAL, None, "W1 skip, W2 by_entity, W3 locations (P4-D-4a)"),
     "app/services/rc3_derived_inputs.py::scene_world": (STRUCTURAL, None, "W1/W6 timelines (P4-D-4a)"),
@@ -161,6 +180,19 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_lipsync.py::find_line": (ACTING, None, "in_frame"),
     W + "rc3_clip_generation.py::_speaker_on_screen": (ACTING, None, "in_frame: L-2, E2E 2026-11-18"),
     W + "rc3_lipsync.py::performance_tag": (ACTING, None, "performance"),
+    # CD-109 (Step 4 gate): STAGING's camera (size, angle) of the current graph's shot, against 05's prose; every state
+    # fact it compares (doors, who is where) comes from the shot_facts the handoff_facts reader built.
+    C + "rc3_step45_consistency.py::_staging_shot": (ACTING, None, "a staged shot's camera (framing)"),
+    C + "rc3_step45_consistency.py::after_storyboard": (ACTING, None, "the staged camera through _staging_shot"),
+    # CD-110: the same staged camera (size, angle) handed to 05 as each shot's framing, through _staging_shot.
+    C + "rc3_step45_consistency.py::framing": (ACTING, None, "the staged camera through _staging_shot"),
+    # SC-2c: the presence check reads a staging reply's in_frame and performances; who is there comes from the engine
+    # result stage_scenes passes it (its evaluated states), never from a walk of its own. The repair's scope (SC2C-R-H1)
+    # compares the first and the repaired reply's in_frame, performances and reacts_to.
+    C + "rc3_presence.py::_kept": (ACTING, None, "in_frame and performances of one staged shot"),
+    C + "rc3_presence.py::check": (ACTING, None, "in_frame and performances against the engine result it is given"),
+    C + "rc3_presence.py::scope_reasons": (ACTING, None, "in_frame, performances and reacts_to of the first and the "
+                                                         "repaired reply"),
     # --- monitoring (S0): F2 is open; these are the documented v1 transitions on stamped graphs ----------------------
     C + "rc3_scene_state.py::_events": (MONITORING, None, "S0"),
     C + "rc3_scene_state.py::_first_kind": (MONITORING, None, "S0"),
@@ -171,8 +203,20 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # --- orchestration (P4-C) -----------------------------------------------------------------------------------------
     C + "rc3_staging.py::stage_scenes": (ORCHESTRATION, None, "staging chain: check and end_state on staging replies; "
                                                              "the v4 path evaluates, repairs, stamps (P4-C-7a)"),
+    C + "rc3_staging.py::_engine_shots": (ORCHESTRATION, None, "SC2C-R-M8: the shots whose event change the repair "
+                                                               "verifier accepts on the engine's violations alone"),
     C + "rc3_staging.py::_ended_by_walk": (ORCHESTRATION, None, "D9: the fact parts the verified walk ended, from the "
                                                                 "engine result's reader.entry (N2-2a)"),
+    # SC-2c: a staged reply's events, counted for a witness's repair instruction and read for the repair's scope (the
+    # reaction it names is an event of that shot); never applied to a state.
+    C + "rc3_presence.py::_events": (ORCHESTRATION, None, "a staged shot's events, for the repair instruction and scope"),
+    # SC2C-R-M4/L5: the event a reacts_to names, and whether a kept reaction still names the same event (by the repair
+    # verifier's event identity) after a repair that inserted one; never applied to a state.
+    C + "rc3_presence.py::_named_event": (ORCHESTRATION, None, "the staged event a reacts_to names, for the scope"),
+    C + "rc3_presence.py::_event_gone": (ORCHESTRATION, None, "whether a first event's identity is missing from the "
+                                                              "repaired shot, for the scope (SC2C-R-L7)"),
+    C + "rc3_presence.py::_same_reaction": (ACTING, None, "a kept reacts_to of the first and the repaired reply, "
+                                                          "compared by the event it names"),
     # SA-P4 P4-D-0: the pure review module; it reads stored scene records, and only the engine evaluates them.
     C + "rc3_state_review.py::_answer_view": (ORCHESTRATION, None, "a record without what an answer may change "
                                                                    "(P4-D-3)"),
@@ -192,6 +236,13 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_state_review.py::_checked_chain": (ORCHESTRATION, None, "the stored chain checked against the records"),
     C + "rc3_state_review.py::facts_of": (ORCHESTRATION, None, "each staged scene's stored stateFacts, read in full or "
                                                                "refused; a staged scene is one with a graph (N2-2b)"),
+    C + "rc3_state_review.py::people_of": (ORCHESTRATION, None, "the staged scenes' stored statePeople map, read in "
+                                                                "full or refused; one map for every staged scene "
+                                                                "(PV12-F2)"),
+    C + "rc3_state_review.py::refinements_of": (ORCHESTRATION, None, "each scene's stored stateRefinements mark, read "
+                                                                     "in full or refused (PV12-F2b)"),
+    C + "rc3_state_review.py::boundaries_of": (ORCHESTRATION, None, "each scene's stored stateBoundary mark, read in "
+                                                                    "full or refused (PV12b)"),
     C + "rc3_state_review.py::ledger_operation": (ORCHESTRATION, None, "whether an answer takes the guarded ledger "
                                                                        "path, from the stored item (N2-3)"),
     "app/api/routes/rc3_approvals.py::_ledger_path": (ORCHESTRATION, None, "the answer route's pre-read choosing the "
@@ -257,6 +308,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     "app/prompts/rc3_staging.py::_with_voice": (OTHER, None, "the reply schema's keys"),
     "app/prompts/rc3_staging.py::_with_world": (OTHER, None, "the reply schema's keys"),
     "app/prompts/rc3_staging.py::performance_schema": (OTHER, None, "the reply schema's keys"),
+    "app/prompts/rc3_step3_planning.py::with_condition_refinements": (OTHER, None, "the reply schema's keys "
+                                                                                   "(PV12-F2b)"),
     "app/services/rc3_background_bible.py::BibleStore": (OTHER, None, "a Bible store's entry"),
 }
 OPAQUE = frozenset(k for k, (cls, _how, _why) in CLASSIFICATION.items() if cls == OTHER)
@@ -396,6 +449,8 @@ EXERCISERS = {
     C + "rc3_episode_state.py::end_state_from_graphs":
         lambda e: rc3_episode_state.end_state_from_graphs(e.direction, e.graphs, SCRIPT),
     C + "rc3_episode_state.py::episode_end_state": lambda e: rc3_episode_state.episode_end_state(e.doc, SCRIPT),
+    C + "rc3_handoff_carry.py::facts_for_shot": lambda e: [rc3_handoff_carry.facts_for_shot(e.doc, sid) for sid in e.shots],
+    C + "rc3_handoff_carry.py::shot_facts": lambda e: rc3_handoff_carry.shot_facts(e.doc, e.shots),
     C + "rc3_ledger.py::_shot_events": lambda e: [rc3_ledger._shot_events(g) for g in (e.s02, e.s03)],
     C + "rc3_ledger.py::proposals_from_graphs":
         lambda e: rc3_ledger.proposals_from_graphs(e.direction, e.graphs, EPISODE, world=True, locations=e.locations),
@@ -433,6 +488,8 @@ V1_STATE_HELPERS = sorted(V1_ONLY)
 EXPECTED = {
     C + "rc3_episode_state.py::end_state_from_graphs": {"episode_end_state"},
     C + "rc3_episode_state.py::episode_end_state": {"episode_end_state"},
+    C + "rc3_handoff_carry.py::facts_for_shot": {"handoff_facts"},
+    C + "rc3_handoff_carry.py::shot_facts": {"handoff_facts"},
     C + "rc3_ledger.py::_shot_events": {"ledger_events"},
     C + "rc3_ledger.py::proposals_from_graphs": {"initial_state", "ledger_events"},
     C + "rc3_ledger.py::contradictions": {"initial_state"},

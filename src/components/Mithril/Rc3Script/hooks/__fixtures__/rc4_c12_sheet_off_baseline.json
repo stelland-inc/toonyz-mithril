@@ -1,0 +1,80 @@
+{
+ "base": "07cb912d1",
+ "scenarios": {
+  "none/card": {
+   "requests": "6cd5db56011f38e721529c344218fd929400e3b1d1c0f350afc4d3cb82e1dd0c",
+   "pending": "defe5a4b2e1edba0dde750e4642826f4e696216913cb4ddb8e586c9eadb3d480",
+   "prompts": "f2f221e477470724486d49a4f637dee81bd1c02a261e12d6ccbd142b4964a389"
+  },
+  "none/edited": {
+   "requests": "fd0c397ee7789ce51633c9bfdecaa5ea85dc4aa9694743c1a4d409d7748ae218",
+   "pending": "defe5a4b2e1edba0dde750e4642826f4e696216913cb4ddb8e586c9eadb3d480",
+   "prompts": "dd4a0b10787acdacf1b7073c9eecd6e0e9ee5a8ab637dda536f2a940d9ad786b"
+  },
+  "none/redraw": {
+   "requests": "6cd5db56011f38e721529c344218fd929400e3b1d1c0f350afc4d3cb82e1dd0c",
+   "pending": "defe5a4b2e1edba0dde750e4642826f4e696216913cb4ddb8e586c9eadb3d480",
+   "prompts": "f2f221e477470724486d49a4f637dee81bd1c02a261e12d6ccbd142b4964a389"
+  },
+  "none/variant": {
+   "requests": "0f94b694f3272590f4b58402b275c598d0c4dbd5e97b272d0f62fabcaec8386f",
+   "pending": "4da0e05cfb1faa33f1745197e66c524eee4eec0bb51098c4fbbccff0e3af49e9",
+   "prompts": "395fd30513cb06ef14ccd17b622b95d6be432a8fc8438532392a875111944d79"
+  },
+  "none/item": {
+   "requests": "3c2f7fb125a27512c32500a8be62f9116cd9cdba953dba6db34313a8cb0f4282",
+   "pending": "b3775d9adddbe69e53c2ce6eaa525ec5414809c25f03787bc59ed646f99ed8ca",
+   "prompts": "46be2bb45a9f43455e3182f99b1f143bd42ed89e9f1d75062e3743906e8fa8b6"
+  },
+  "plain/card": {
+   "requests": "833e214ffda40915dc59eac26f1bef3c50f27a27e903ecb04547549955139536",
+   "pending": "defe5a4b2e1edba0dde750e4642826f4e696216913cb4ddb8e586c9eadb3d480",
+   "prompts": "f2f221e477470724486d49a4f637dee81bd1c02a261e12d6ccbd142b4964a389"
+  },
+  "plain/edited": {
+   "requests": "81da5aa7ffeec39b10dd80c2ff39533fa7e82cd3c89864b6b3c4ff63094ea348",
+   "pending": "defe5a4b2e1edba0dde750e4642826f4e696216913cb4ddb8e586c9eadb3d480",
+   "prompts": "29f0f6ca4ee18a96bd9dbe1660ebddeb59391ce2949d01903bbbcff326d85f5b"
+  },
+  "plain/redraw": {
+   "requests": "00d7cd97bc266c36a8e4f67c609753e254a13cc505982ce5afb885715cd45227",
+   "pending": "defe5a4b2e1edba0dde750e4642826f4e696216913cb4ddb8e586c9eadb3d480",
+   "prompts": "e03e50414682aded1c107498ac6b75be5905bc0665ae34ab84a6681eabaf0dc1"
+  },
+  "plain/variant": {
+   "requests": "131493797ad39a8ebf101ac32f20cd3fecc73b750ec7b54be7155e383838ec41",
+   "pending": "4da0e05cfb1faa33f1745197e66c524eee4eec0bb51098c4fbbccff0e3af49e9",
+   "prompts": "395fd30513cb06ef14ccd17b622b95d6be432a8fc8438532392a875111944d79"
+  },
+  "plain/item": {
+   "requests": "906a7a10313e9bd1b4db06b75a06138c6852e9445f07c23fd218a785818bc6b8",
+   "pending": "b3775d9adddbe69e53c2ce6eaa525ec5414809c25f03787bc59ed646f99ed8ca",
+   "prompts": "46be2bb45a9f43455e3182f99b1f143bd42ed89e9f1d75062e3743906e8fa8b6"
+  },
+  "assets/card": {
+   "requests": "910fdd33bbee18e9bb20ca6f978230194b1542d710bd1b67cbcb5867ca0852a0",
+   "pending": "defe5a4b2e1edba0dde750e4642826f4e696216913cb4ddb8e586c9eadb3d480",
+   "prompts": "dbc25a07e4dfc5cc966fb553d1c83306562d99c8a98e5c2009074165dc77f236"
+  },
+  "assets/edited": {
+   "requests": "30648f98ccea3e3aa12c5d822445e208cab5ae103e57c2de2a1718737d8ee57e",
+   "pending": "defe5a4b2e1edba0dde750e4642826f4e696216913cb4ddb8e586c9eadb3d480",
+   "prompts": "ddea4da7340ff485d0d06b6d5fb3893ee8dd8af130fcd01340afd5f08371c0ed"
+  },
+  "assets/redraw": {
+   "requests": "1151b1858fb29f61857002ab10b45d11463855010e484e4fe10a253c08057198",
+   "pending": "defe5a4b2e1edba0dde750e4642826f4e696216913cb4ddb8e586c9eadb3d480",
+   "prompts": "32966383689e424d648e2c1bf3f0537e50d96214e7a479e0f726043aca8e9f14"
+  },
+  "assets/variant": {
+   "requests": "a08027cc50b8a626a48d0b810e50dfa81e3e0b6d3f3c5f3ddcce9c9ace881d25",
+   "pending": "cd6365b8541ca3eba4f393b282afbb0c8ad5f3d51e6c84b3afe8924b174ec5d2",
+   "prompts": "a9b3fd54ec6136dfa508ca72da5c5995a618cf30afba4ab100c7f9224d3e5ce5"
+  },
+  "assets/item": {
+   "requests": "906a7a10313e9bd1b4db06b75a06138c6852e9445f07c23fd218a785818bc6b8",
+   "pending": "b3775d9adddbe69e53c2ce6eaa525ec5414809c25f03787bc59ed646f99ed8ca",
+   "prompts": "46be2bb45a9f43455e3182f99b1f143bd42ed89e9f1d75062e3743906e8fa8b6"
+  }
+ }
+}

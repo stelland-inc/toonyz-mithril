@@ -29,6 +29,17 @@ export const REQUIRED_FIELDS: ReadonlySet<LookField> = new Set([
 /** Lists of facts: each item has its own origin. */
 export const LOOK_LISTS = ['marks', 'accessories'] as const;
 export type LookList = (typeof LOOK_LISTS)[number];
+/**
+ * Coordinator decision C4: who the person is drawn as. A fact like the others, kept once for the person ("Same at every
+ * age"); a version shows its own only when it has one. Chosen from a fixed list, never typed: the server keeps exactly
+ * these texts (`rc3_step3_records.GENDERS`), so a drawing is always told one clear English word. Not needed to draw.
+ */
+export const GENDER_FIELD = 'gender' as const;
+export type GenderField = typeof GENDER_FIELD;
+export const GENDER_CHOICES: readonly Step3Text[] = [
+  { ko: '여성', en: 'female' },
+  { ko: '남성', en: 'male' },
+];
 
 /**
  * How a row reads. `stated`: from the story. `design`: the PD's. `suggestion`: waiting for the PD. `notStated`: nothing
@@ -38,7 +49,7 @@ export type LookList = (typeof LOOK_LISTS)[number];
 export type RowKind = 'stated' | 'design' | 'suggestion' | 'notStated' | 'shared' | 'differs' | 'conflict';
 
 export interface FactRow {
-  field: LookField | LookList;
+  field: LookField | LookList | GenderField;
   /** The place of the fact, as the Store names it (`states.<key>.<field>`, `shared.<field>`, `[n]` / `[+]` for lists). */
   where: string;
   required: boolean;
@@ -152,6 +163,10 @@ export function versionView(state: Step3State, record: Step3PageRecord): Version
     const trait = shared[field];
     return factRow(field, `${base}.${field}`, isFact(own) ? own : undefined, isFact(trait) ? trait : undefined);
   });
+  const ownGender = appearance[GENDER_FIELD];
+  if (isFact(ownGender)) {
+    rows.push(factRow(GENDER_FIELD, `${base}.${GENDER_FIELD}`, ownGender, isFact(shared[GENDER_FIELD]) ? shared[GENDER_FIELD] : undefined));
+  }
   const lists = LOOK_LISTS.flatMap((field) => listRows(field, base, appearance[field]));
   const part = statePart(state.stateKey);
   const { readiness, missing } = readinessOf(rows, lists);
@@ -177,13 +192,26 @@ export function approvalNames(view: VersionView, record: Pick<Step3PageRecord, '
   return { named: withPerson ? ['record', view.part] : [view.part], withPerson };
 }
 
-/** The person's shared traits that hold a fact: "Same at every age". */
+/**
+ * The person's shared traits that hold a fact: "Same at every age". The gender row comes first and is always there, so
+ * it can be chosen before anything is stated (C4).
+ */
 export function sharedRows(record: Step3PageRecord): FactRow[] {
   const shared = record.content?.shared ?? {};
+  const gender = shared[GENDER_FIELD];
   const rows = LOOK_FIELDS.filter((field) => isFact(shared[field])).map((field) =>
     factRow(field, `shared.${field}`, shared[field] as Step3Fact)
   );
-  return [...rows, ...LOOK_LISTS.flatMap((field) => listRows(field, 'shared', shared[field]))];
+  return [
+    factRow(GENDER_FIELD, `shared.${GENDER_FIELD}`, isFact(gender) ? gender : undefined),
+    ...rows,
+    ...LOOK_LISTS.flatMap((field) => listRows(field, 'shared', shared[field])),
+  ];
+}
+
+/** The choice a gender row's text is, by its English word, or null (none, or a text the list does not hold). */
+export function genderChoice(text: Step3Text | null | undefined): Step3Text | null {
+  return GENDER_CHOICES.find((choice) => choice.en === text?.en) ?? null;
 }
 
 const RANK: Record<Readiness, number> = { needsInformation: 0, toReview: 1, ready: 2 };

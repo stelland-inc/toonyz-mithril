@@ -233,6 +233,40 @@ def replace(reference: dict[str, Any], doc: dict[str, Any], use: list[str], name
     ]
 
 
+# --- CD-109 (``rc3_step45_consistency_enabled``): hair and outfit only -------------------------------------------------
+
+# A close-up's partner at the frame edge: its images marked, labelled for hair and outfit only. A face-hidden character
+# (in frame or at the edge) is never sent a head-to-toe crop, the whole sheet or the face crop: both show the face
+# (VIS-14; ``choose`` sends the neck-down torso crop or nothing). Its hair reaches the prompt as the LOOK text line.
+EDGE_MARK = "edge"
+
+
+def hair_outfit_label(name: str, edge: bool = False) -> str:
+    """The label of a reference used for hair and outfit only: never the face."""
+    where = "at the frame edge only; " if edge else ""
+    return f"{name}'s hair and outfit only ({where}never copy or show the face)"
+
+
+def edge_references(references: list[dict[str, Any]], partners: dict[str, str],
+                    face_hidden: set[str] | frozenset[str] = frozenset()) -> list[dict[str, Any]]:
+    """CD-109 A: the references with each close-up partner's (``partners``: entity ID → name) face crop left out and
+    its other images (a body or torso crop, or the whole sheet) marked ``edge`` and labelled for hair and outfit only:
+    the partner is a blurred shoulder at the frame edge, never a face. A partner whose face the source hides
+    (``face_hidden``, review B2) keeps its torso crop alone: its body crop and its whole sheet show the face and are left
+    out. Every other reference unchanged. A copy."""
+    out = []
+    for r in references:
+        asset_id = str(r.get("assetId") or "")
+        entity = asset_id.split(":", 1)[1] if asset_id.startswith("CHAR:") else None
+        if r.get("role", "sheet") != "sheet" or entity not in partners:
+            out.append(r)
+            continue
+        if r.get("crop") == FACE or (entity in face_hidden and r.get("crop") != TORSO):
+            continue
+        out.append({**r, EDGE_MARK: True, "name": hair_outfit_label(partners[entity], edge=True)})
+    return out
+
+
 # --- source constraints --------------------------------------------------------------------------
 
 def face_hidden_ids(records: dict[str, dict[str, Any]] | None) -> set[str]:

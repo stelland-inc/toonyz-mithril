@@ -386,6 +386,19 @@ Scores RC3 scripts across stories. Cases live in `eval/data/rc3/<case_id>/` (`so
 without client consent go in `eval/data/rc3-private/` (git-ignored). The runner is
 `mithril-backend/scripts/rc3_eval/` and works only against the sandbox (`sandbox/.env`, guarded).
 
+Private cases have one shared copy in the sandbox bucket (`rc3-eval/private/<case_id>/`, #1086 S6), moved only on
+request; a run downloads nothing:
+
+```bash
+cd mithril-backend
+python -m scripts.rc3_eval.store push-private <case_id>... [--replace]   # refuses another version unless --replace
+python -m scripts.rc3_eval.store pull-private [<case_id>...]             # default: every case in the store
+python -m scripts.rc3_eval.store status                                  # local only, remote only, same or differs
+```
+
+A pull checks the fetched case's digest against the one pushed, and never overwrites a local case that differs (it is
+reported, and the command exits with 1). Committed cases in `eval/data/rc3/` stay in git and are refused.
+
 Draft a case from a sandbox RC3 run (or `--source` with `--glossary`), then have a PD correct it and set `draft: false`:
 
 ```bash
@@ -423,6 +436,9 @@ python -m scripts.rc3_eval.review apply review-<id>-<reviewer>.json
 - `apply` refuses a review of a case that changed after its page was made, and any edit the loader refuses (an unknown
   paragraph, a locked line that isn't word for word). Otherwise it approves the case (`draft: false`, `labeled_by`,
   `checked_by`), deletes `compare.json` and both drafts, and logs the review time and counts in `review_log.jsonl`.
+- A private case (in `eval/data/rc3-private/`) is pushed once `apply` has approved it: `store.py push-private <id>`.
+  Until then it exists on one laptop only. After a later edit the store holds the old version, so a plain push refuses;
+  check `store.py status` first (so a teammate's edit isn't lost), then `push-private <id> --replace`.
 - After every 5 approvals, `review spot [--seed N]` draws 1 in 5 approved cases for a PD to check; record the result
   with `review spot-result <id> ok|sent-back --by <PD> [--reason ...]`. A case sent back is a draft again.
 - Two reviewers first review the same 6 cases independently: `review agreement <files>...` must report at least 80%
@@ -435,24 +451,124 @@ Run the eval (real RC3 script jobs on the sandbox backend, a few minutes per run
 ```bash
 cd mithril-backend
 python -m scripts.rc3_eval.run [--case narin_ep01 ...] [--repeats N] [--include-drafts] [--set-baseline] \
-  [--judge-model <gemini model>] [--concurrency 3]
+  [--judge-model <gemini model>] [--concurrency 3] [--steal-lease]
 ```
 
 It needs `RC3_EVAL_USER_ID` (the sandbox admin the eval runs as) in `.env.sandbox`, and `MITHRIL_BACKEND_URL` to reach
-the sandbox backend. Each case gets its own sandbox project (`eval-<case_id>`, kept in
-`mithril-backend/.rc3_eval/projects.json`). The first run of a case makes one extra, unscored run so its contract can
-be saved.
+the sandbox backend. Each case gets its own sandbox project (`eval-<case_id>`, marked with `rc3EvalCase` and owned
+by `RC3_EVAL_USER_ID`; its priming state is in the project's `rc3Eval` field, #1086). Every machine must use the same
+`RC3_EVAL_USER_ID`, or it finds no projects and makes new ones. The first run of a case makes one extra, unscored run
+so its contract can be saved. `.rc3_eval/projects.json` is no longer read: move an old one onto the projects once with
+`python -m scripts.rc3_eval.store migrate-projects` (a dry run), then `--yes`.
 
-Output goes to `mithril-backend/.rc3_eval/runs/<UTC timestamp>/` (git-ignored): `report.md`, `results.json` with every
-score and the judges' reasons, and `beats/` with the lines the judge read. The report compares the run with
-`eval/data/rc3/baseline.json` (scores only) and marks changes over 10%.
+Only one run works on a case at a time (#1086 S5). Before priming, a run takes a lease on the case's project
+(`rc3Eval.lease`: who, which run, until when; the run's timeout × (repeats + 1)) and releases it when the case's repeats
+end. A case whose lease another run holds is skipped and listed as not scored, with the holder in the reason. A lease
+left by a crashed run expires by itself, and `--steal-lease` takes a live one anyway, with a warning naming the holder.
+
+Output goes to `mithril-backend/.rc3_eval/runs/<run ID>/` (git-ignored; the ID is the UTC timestamp and 4 hex
+characters, #1086): `report.md`, `results.json` with every score and the judges' reasons, and `beats/` with the lines
+the judge read. The run is then uploaded to the shared store (`rc3-eval/runs/<run ID>/`). The report compares the
+run with `eval/data/rc3/baseline.json` (scores only) and marks changes over 10%.
 
 - Draft cases run only with `--include-drafts`, and are never in the means or the baseline.
-- A run that failed, timed out or was made with another glossary or paragraph split is listed as not scored, never as
-  zero. The command then exits with 1.
+- A run that failed, timed out, was skipped for a lease or was made with another glossary or paragraph split is listed
+  as not scored, never as zero. The command then exits with 1.
 - `--set-baseline` rewrites the baseline from this run. It refuses when any run was not scored, and with `--case`,
   since the baseline must cover every case.
 - The scores describe RC3 given a correct ID conversion. They say nothing about the ID converter.
+
+### Shared store (#1086)
+
+Eval outputs aren't tied to one laptop. What goes where:
+
+| What | On this machine | Shared copy |
+|---|---|---|
+| Run folders (`results.json`, `report.md`, `beats/`, `rejudge.json`) | `mithril-backend/.rc3_eval/runs/<run ID>/`, a cache | `rc3-eval/runs/<run ID>/` in the sandbox bucket |
+| Private cases | `eval/data/rc3-private/<case_id>/` | `rc3-eval/private/<case_id>/`, moved only by `push-private` / `pull-private` |
+| A case's sandbox project, priming state and lease | nothing | the project doc in sandbox Firestore (`rc3EvalCase`, `rc3Eval`) |
+| Held-out cases and held-out run results | nothing; a run uses a temporary directory | `rc3-eval/held-out/v<N>/`, through `heldout.py` only |
+| Held-out totals reports, held-out uploads that failed | `.rc3_eval/held-out-reports/`, `.rc3_eval/held-out-pending/` | the held-out prefix (after `heldout.py upload-pending`) |
+| The local 01 cache (`run.py --local`) | `.rc3_eval/cache/01/` | not shared |
+
+```bash
+cd mithril-backend
+python -m scripts.rc3_eval.store push <run ID or dir>... | --pending | --all-local
+python -m scripts.rc3_eval.store pull <run ID>...
+python -m scripts.rc3_eval.store list [--local] [--remote]    # with sizes; "remote incomplete" = a push was cut off
+```
+
+- `run.py` (sandbox and `--local`) pushes its run folder after writing the report. A push uploads every file and
+  writes `manifest.json` (each file's SHA-256, who, when) last; it never overwrites a stored run, except
+  `rejudge.json`, which `rejudge.py` replaces. A pull checks every digest before the folder appears.
+- Every command that reads a run takes a run dir or a run ID: `rejudge.py`, `noise.py`,
+  `pairs.py draw|grading|agreement` (and `--cross-version`), and `--switches-from` on `run.py --local` and
+  `rc3_optimizer run`. An ID that isn't in `.rc3_eval/runs/` is pulled first. Without `--switches-from`, `run.py --local` looks in local runs, then pulls up to
+  5 of the newest stored runs, then reads the case's sandbox project.
+- Offline, or without credentials, a run still finishes: its folder gets a `NOT_UPLOADED` marker and the command says
+  so, with the same exit code. Send such runs later with `store.py push --pending`. `noise.py` and `pairs.py` given
+  local folders need no sandbox env at all.
+- The sandbox IAM user needs `s3:GetObject`, `s3:PutObject` and `s3:ListBucket` on `rc3-eval/`. Without
+  `ListBucket`, S3 answers a missing manifest with `AccessDenied`, and the store says which permission is missing.
+
+**A second machine.** Clone the repo, create the backend venv, and copy `mithril-backend/sandbox/.env` and the root
+`.env.sandbox`, with the same `RC3_EVAL_USER_ID` as everyone else (otherwise the runner finds no projects and makes new
+ones). Then:
+
+```bash
+cd mithril-backend
+python -m scripts.rc3_eval.store list --remote          # every shared run
+python -m scripts.rc3_eval.store pull-private           # the private cases
+python -m scripts.rc3_eval.rejudge <run ID>             # pulls the run first
+python -m scripts.rc3_eval.run --case narin_ep01        # "already primed": no new project, no priming run
+```
+
+### Held-out cases (#1076)
+
+A third of the series are held out (`eval/data/rc3/split.yaml`, made with `split.py propose` and checked with
+`split.py check`). Their cases are kept only in the sandbox bucket, under the current `held_out_version`, and never in
+git or on a laptop:
+
+```bash
+cd mithril-backend
+python -m scripts.rc3_eval.heldout put <case_dir>...    # quality owner only: upload, verify, delete the local folder
+python -m scripts.rc3_eval.heldout list                 # case IDs and digests of the current version
+python -m scripts.rc3_eval.heldout budget               # points left
+python -m scripts.rc3_eval.run --held-out --use decision --reason "first held-out baseline"
+python -m scripts.rc3_eval.heldout upload-pending       # held-out results whose upload failed
+python -m scripts.rc3_eval.heldout refresh [--yes]      # quality owner only: v<N> to train, start v<N+1>
+python -m scripts.rc3_eval.heldout names                # names and entity IDs for the optimizer's name guard
+```
+
+- `names` (#1079 G3) writes the current version's glossary names and entity IDs, and nothing else, to
+  `.rc3_eval/heldout_names.json`. The cases go through a temporary directory that is deleted. It produces no scores,
+  so it is recorded in the uses file at 0 points (kind `names`) and runs even when the budget is spent. Run it after
+  every `refresh`: the optimizer refuses a names file older than the current version.
+
+- `put` takes an approved case whose series is held-out and whose coverage is recorded under the series' `cases` in
+  `split.yaml`. It refuses a case git tracks.
+- Every held-out run is a use, recorded in `eval/data/rc3/held_out_uses.jsonl` before the cases are fetched (so a run
+  that fails still counts). Each version has 10 points: `decision` (a #1072 trial, a baseline) costs 1, `promotion`
+  (an optimizer promotion) 2, and `per_case` (a look at per-case results, with `--show-held-out-cases`) 3. A run that
+  costs more than is left is refused. Commit the uses file.
+- The cases and the run folder live in a temporary directory that is deleted when the run ends, even on error. Results
+  go under the held-out prefix, never to `.rc3_eval/runs/` or the shared store. This machine keeps only a totals
+  report (overall and per-genre means), in `.rc3_eval/held-out-reports/<run ID>.md`, and `results.json` keeps
+  per-case scores without answers or reasons. Held-out runs aren't compared with `baseline.json`, which holds train
+  cases.
+- A `per_case` run with `--show-held-out-cases` prints the per-case report once when it ends; it is stored under the
+  held-out prefix only, and the kept copy still has totals only. Looking at per-case results again is another
+  `per_case` use (#1086 S8).
+- Only `run.py` and `heldout.py` may import `heldout`, and only `heldout.py` names the prefix; a unit test checks both.
+- When the budget is spent, `refresh` starts the next version (H7). Without `--yes` it is a dry run: it lists each
+  held-out series' move to train and the new version from `split.yaml` and the store's manifests, and fetches no case.
+  With `--yes` it fetches the current version's cases (digest-checked), copies each into `eval/data/rc3/` when the
+  client agreed (`consent.client_agreed`) or into `eval/data/rc3-private/` and the shared store otherwise, records
+  each series in `split.yaml`'s `moves`, and sets `held_out_version` to N+1, which has the full 10 points. It refuses,
+  writing nothing, when a recorded case isn't in the store (or the other way round), a put was interrupted, or a case
+  ID is already in a case root. The store keeps version N for its runs. Commit `split.yaml` and the new cases, then
+  `split.py propose` for new series and `put` the new held-out cases into N+1. Until those series are proposed,
+  `split.py check` reports the empty held-out side below `min_per_side`; that is expected.
 
 ### Can the score be trusted? Noise, the PD comparison and the report's verdicts (#1075)
 
@@ -499,6 +615,47 @@ python -m scripts.rc3_eval.pairs agreement <run dir>... [--cross-version <run di
 - The header says **trusted** only when `agreement.json` passed on this exact objective; otherwise "not yet trusted"
   with the reason.
 
+## Running the eval locally (#1078)
+
+`run.py --local` runs the script step in the runner's own process, from the worker's code
+(`app/core/rc3_script_step.py`: `prepare`, `understand`, `adapt`), instead of as sandbox jobs. No sandbox project,
+priming, Firestore write or polling; 07 doesn't run.
+
+```bash
+cd mithril-backend
+python -m scripts.rc3_eval.run --local [--case narin_ep01 ...] [--repeats N] \
+  [--profile rc3.v4 | --switches-from .rc3_eval/runs/<sandbox run id>] [--candidate NAME] [--no-cache] \
+  [--model ...] [--budget-usd 5] [--budget-calls 500] [--concurrency 8] [--max-concurrency 16]
+python -m scripts.rc3_eval.local cache count|clear
+```
+
+- **Key.** `RC3_EVAL_GEMINI_API_KEY` in `.env.sandbox`, a key in its own Google Cloud project. Local mode refuses to
+  start without it. Judge calls use it in both modes when it is set, so the eval stops spending the sandbox's quota.
+- **Inputs** come from the case: `source.txt`, `glossary.json`, the full brief, and the contract, stamped for the case's
+  text and applied directly. A later chapter's `context/inputs.json` (#1076) gives 01's `previous_state` and
+  `series_canon`; canon rows pick the canon templates, as the handler does.
+- **Switches.** By default the case's latest sandbox run: sandbox results now record each run's `envConfig` switches
+  (`env_config` in `results.json`), and local mode takes the newest sandbox results that have them, then the case's
+  sandbox project. Or name a profile, or a sandbox results folder. The script model follows the same reference run
+  unless `--model` is given.
+- **01 cache.** 01 replies are kept per machine in `mithril-backend/.rc3_eval/cache/01/` (git-ignored), keyed on the
+  exact 01 request (template ID, version and text, model, brief, source bundle, context), the case digest and the
+  `line_paragraphs`, `span_tagging` and `series_assets` switches. Blocked replies aren't kept. `--no-cache` asks 01
+  again. The report won't compare cached results with fresh ones (the baseline is fresh): confirm a kept change
+  uncached, and on sandbox.
+- **Throughput.** `--concurrency` model calls at a time to start with; halved on each rate-limit error, plus one after
+  20 calls without one, up to `--max-concurrency` (default twice the start). Rate-limit and transient errors are retried
+  up to 5 times with backoff.
+- **Budget.** `--budget-usd` and `--budget-calls` are estimates from token usage. Once one run has finished, a run
+  starts only if the mean per run says it won't cross the budget. Finished runs are reported, and the report says the
+  budget stopped it.
+- **Report.** Marked local, with time and cost per run and in total, retries and rate-limit errors. Until
+  `eval/data/rc3/study/parity.json` records a passed local-against-sandbox check (#1078 L6), it says local scores are
+  provisional. `--set-baseline` is refused in local mode: sandbox stays the reference.
+- **For the optimizer.** `scripts.rc3_eval.local.run_local(cases, templates, switches, repeats, budget, cache)` is the
+  same code path. Templates are passed in (`Templates(script={False: t, True: t_canon})`) and never registered or
+  written.
+
 ## Trying an accepted correction rule (#1077)
 
 One file per trial in `eval/experiments/E<NNN>.yaml`: counts, scores and IDs only, no text. Kept whatever the outcome.
@@ -529,3 +686,48 @@ python -m scripts.rc3_eval.trial check [--fix]        # run before each PR that 
   needs `override_reason`. `check` refuses an unsigned decision, an unexplained override and thresholds changed after the
   trial started; `check --fix` sets the rule of a signed `drop` to `withdrawn` with the trial ID as `withdrawn_reason`.
 - `rule_02` trials run on the sandbox switch and arrive in weeks 4-5 and 9.
+
+## The 02 optimizer (#1079)
+
+An offline search over new versions of 02's `LEARNED_RULES` block. It proposes, tests and ranks; it never ships
+anything. Spec: `intent/1079-rc3-prompt-changes-are-proposed-by-hand/`.
+
+```bash
+cd mithril-backend
+python -m scripts.rc3_optimizer run --budget-usd 40 --reflector-model <gemini model> [--generations 5] [--seed N] \
+    [--exploratory] [--run-cost-usd X] [--profile NAME | --switches-from RUN_DIR] [--case ID ...]
+python -m scripts.rc3_optimizer report O001 [--out PATH]
+python -m scripts.rc3_optimizer promote O001
+```
+
+- **Before a run:** #1075's objective and `noise.json`, `split.yaml` and a current `.rc3_eval/heldout_names.json`
+  (`heldout.py names`), and a passed parity check (`eval/data/rc3/study/parity.json`). Without parity the run is refused
+  unless `--exploratory`: train only, logged, never promoted. All model calls use `RC3_EVAL_GEMINI_API_KEY`.
+- **What it does:** the seed (the deployed block) runs on all train cases × 3. Each generation draws 10 train cases
+  (seeded, balanced by genre), asks the reflector for 10 edits on parents from the noise-aware front (every third
+  generation one is a merge), drops any that fail the guards (size, names, eval words, contradiction with 02), runs
+  the rest on the batch × 1, and the 2 that gained most over their parent on all train × 3. Every third generation one
+  of those 2 slots goes to a random batch failure, to measure the batch filter.
+- **Stops:** at `--generations`, before a step the budget can't cover (estimated from `--run-cost-usd`, else the newest
+  local results' mean, then the run's own), or when a fixed input (cases, objective, noise, models, templates,
+  switches) changed.
+- **The log:** `eval/experiments/O<NNN>.yaml`, rewritten after every generation, so a stopped or killed run keeps what
+  finished. Every candidate with its parents, edit, block, hypothesis, guard result, batch and full scores (per-case
+  means) and front membership; the budget; the best candidate and the winner (best only if it beats the seed beyond
+  noise). Text that holds a case name is withheld. Reflector prompts and run records (train text) stay in
+  `mithril-backend/.rc3_eval/optimizer/O<NNN>/`. Commit the O-file.
+- **`report`:** the winner's block as a diff against the seed and its lineage, train scores per case with the noise
+  margin, the front by generation, guard rejections by reason, the batch filter's miss rate, cost and time.
+- **`promote`:** prints the five promotion steps with what's done, and writes draft `rules.yaml` entries for each new or
+  reworded line to `.rc3_eval/optimizer/O<NNN>/rules.draft.yaml` (`source: optimizer`, a proposed category, the
+  hypothesis as `reasoning`, failure counts as evidence, `trials: [O<NNN>]`), plus the `rc3_candidates.py` entry to
+  paste. It runs no held-out and registers nothing. The steps, each by a person:
+  1. Register the winner as a #1077 candidate (provisional `O<NNN>-<n>` line IDs are allowed there) and deploy it to
+     sandbox; one held-out run, `run.py --held-out --use promotion --candidate … --reason "O<NNN>"` (2 points). Record
+     the result under `promotion.held_out` in the O-file.
+  2. A blind PD check through #1075's pairs page: at least 75% on at least 20 decisive pairs (`promotion.pd_check`).
+  3. The quality owner and the package authors review each draft rule; accepted ones go into `rules.yaml`. An edited
+     line goes back to step 1.
+  4. Ship through #1077: lines into `LEARNED_RULES`, version bump, relock, new baseline. Set `decision: keep` and
+     `decided_by` in the O-file; `trial check` accepts a shipped line whose rule lists a kept O-file.
+  5. Watch #1077's monthly rates.

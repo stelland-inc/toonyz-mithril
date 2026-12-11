@@ -291,7 +291,8 @@ describe('questions on the page (M1-9; proven against the fake; the real route w
     fireEvent.click(within(first).getByRole('button', { name: t('rc3_s3rec_q_yes') }));
     await waitFor(() => expect(store.links.get('C_HAYUN_CHILD')).toEqual({ recordKey: 'chr_hayun', stateKey: 'st_child' }));
     expect(store.requests.find((r) => r.path.endsWith('/answer'))!.body).toMatchObject({
-      questionIds: ['C_HAYUN_CHILD'], reply: { answer: 'same', recordKey: 'chr_hayun', states: { C_HAYUN_CHILD: 'st_child' } },
+      // FR-F1 (first records): the Store finds the question by all of its IDs; the reply names the one it is about
+      questionIds: ['C_HAYUN_CHILD', 'C_HAYUN_TEEN2'], reply: { answer: 'same', recordKey: 'chr_hayun', states: { C_HAYUN_CHILD: 'st_child' } },
     });
     await waitFor(() => expect(within(screen.getByTestId('step3-questions')).getAllByTestId('step3-question')).toHaveLength(1));
     const child = store.records.get('chr_hayun')!.content.states!.find((s) => s.stateKey === 'st_child')!;

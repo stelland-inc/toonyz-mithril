@@ -4,6 +4,7 @@ Pure: no Firestore, no settings, no provider calls. Callers load ``user_credits/
 admin flag, then ask ``check``. The backend works in USD; credits are a frontend display rate.
 """
 
+import math
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -32,7 +33,14 @@ JOB_ESTIMATE_USD: dict[str, float] = {
     "rc3_music": 0.10,
     # #1059 D10: provisional (about $0.06 on Flash before thinking tokens); re-tune from the measurement.
     "rc3_semantic_review": 0.10,
+    # Spend gate A4 (P4g-O-2): one guide regeneration is one reasoning call over the glossary and an 800-character
+    # slice per episode. Provisional, not measured: about $0.03 on the default Flash-Lite for a 60-episode series, about
+    # $0.12 on 3.8 Flash; re-tune from the ledger's ``series_video_guide`` rows.
+    "series_video_guide": 0.10,
 }
+
+# Spend gate A4 (P4h-SW-3): the TTS preview's ledger label (``audio_tts.PREVIEW_JOB_TYPE``), estimated by characters.
+TTS_PREVIEW_JOB_TYPE = "audio_tts_preview"
 
 # Job types `check` is never asked about.
 UNCHECKED_JOB_TYPES = frozenset({"rc3_cut"})
@@ -89,8 +97,8 @@ def estimate_usd(job_type: str, ctx: dict[str, Any] | None = None) -> float:
     # Voice Design is booked at a flat per-call setting; the route passes it in.
     if job_type == "rc3_voice_design":
         return max(float(ctx.get("usd", 0.0)), 0.0)
-    # A reference sample is one short TTS line.
-    if job_type == "rc3_voice_reference":
+    # A reference sample is one short TTS line; a TTS preview (A4) is one clip's line, booked by the same price.
+    if job_type in ("rc3_voice_reference", TTS_PREVIEW_JOB_TYPE):
         chars = int(ctx.get("dialogue_chars", 0))
         return get_tts_cost(chars) if chars > 0 else 0.0
     if job_type == "rc3_frame":
@@ -120,7 +128,10 @@ def check(
     balance = remaining_usd(doc)
     if balance is None:
         return SpendDecision(False, "no_credits", None, estimate, committed)
-    # Round to the cent-tenth so float noise never refuses an exact fit.
-    if round(balance - committed - estimate, 6) < 0:
+    # Round to the cent-tenth so float noise never refuses an exact fit. Phase 0 P0-4k (SR-34): a margin that is not a
+    # finite number (a not-a-number total or grant stored before the booking guard) is refused, never let through by a
+    # comparison that is false for it.
+    margin = balance - committed - estimate
+    if not math.isfinite(margin) or round(margin, 6) < 0:
         return SpendDecision(False, "balance_too_low", balance, estimate, committed)
     return SpendDecision(True, None, balance, estimate, committed)

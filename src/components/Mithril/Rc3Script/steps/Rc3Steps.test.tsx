@@ -96,7 +96,7 @@ vi.mock('../hooks/useRc3Sheets', () => ({
     defaultPrompt: () => 'default prompt',
     // M0 CP1.2: the next draw as the card shows it; no identity anchor in these page tests.
     nextDrawing: (row: { referenceImageRefs: string[] }) => ({
-      promptText: 'default prompt', edited: false, prompt: 'default prompt', references: row.referenceImageRefs, anchor: null,
+      promptText: 'default prompt', edited: false, prompt: (sheetsMock as { defaultPrompt?: () => string }).defaultPrompt?.() ?? 'default prompt', references: row.referenceImageRefs, anchor: null,
       identity: { status: 'none' }, notSent: [],
     }),
     ...sheetsMock,
@@ -287,7 +287,7 @@ describe('sheets step: Step 3 M0 (S3-004 a, S3-005)', () => {
     wrap(<Rc3SheetsStep />);
     // On the card, without opening Edit details.
     const box = screen.getByTestId('look-suggestion-C_MINA');
-    expect(screen.queryByLabelText(t('rc3_sheets_prompt'))).toBeNull();
+    expect(screen.queryByLabelText(t('rc3_sheets_description'))).toBeNull();
     expect(within(box).getByRole('heading').textContent).toBe(t('rc3_sheets_look_suggestion_title'));
     // The whole description, with exactly the suggested parts struck through, in order.
     const preview = screen.getByTestId('look-suggestion-preview-C_MINA');
@@ -567,27 +567,24 @@ describe('RC3 stepper steps', () => {
       expect(screen.queryByText(t('rc3_sheets_references'))).toBeNull();
       open(1); // background
       expect(screen.getByLabelText(t('rc3_sheets_description'))).toBeTruthy();
-      expect(screen.getByLabelText(t('rc3_sheets_prompt'))).toBeTruthy();
+      expect(screen.queryByRole('textbox', { name: /그림 지시문|Drawing instructions/ })).toBeNull();
       expect(screen.queryByText(t('rc3_sheets_references'))).toBeNull();
       fireEvent.click(screen.getByText(t('rc3_sheets_edit_close')));
       open(2); // item
       expect(screen.getByText(t('rc3_sheets_references'))).toBeTruthy();
     });
 
-    it('shows the default prompt, saves a description on blur, and only when it changed', () => {
+    it('has no prompt box, saves a description on blur, and only when it changed (#1097)', () => {
       wrap(<Rc3SheetsStep />);
       open(0);
-      const prompt = screen.getByLabelText(t('rc3_sheets_prompt')) as HTMLTextAreaElement;
-      expect(prompt.value).toBe('default prompt');
+      expect(screen.queryByRole('textbox', { name: /그림 지시문|Drawing instructions/ })).toBeNull();
       const description = screen.getByLabelText(t('rc3_sheets_description')) as HTMLTextAreaElement;
       fireEvent.blur(description);
       expect(sheetsMock.saveDescription).not.toHaveBeenCalled();
       fireEvent.change(description, { target: { value: 'new text' } });
       fireEvent.blur(description);
       expect(sheetsMock.saveDescription).toHaveBeenCalledWith(expect.objectContaining({ id: 'C_MINA' }), 'new text');
-      fireEvent.change(prompt, { target: { value: 'my prompt' } });
-      fireEvent.blur(prompt);
-      expect(sheetsMock.savePrompt).toHaveBeenCalledWith(expect.objectContaining({ id: 'C_MINA' }), 'my prompt');
+      expect(sheetsMock.savePrompt).not.toHaveBeenCalled();
     });
 
     it('lists a character reference with its count and removes it', () => {
@@ -659,27 +656,14 @@ describe('sheets step: reading layer (#1010 D8)', () => {
     vi.stubGlobal('fetch', fetchMock);
   });
 
-  it('reads the English default prompt in Korean under the box, leaving the box itself as sent', async () => {
+  it('#1097: the card has no Korean reading of the prompt and no show-original toggle', async () => {
     wrap(<Rc3SheetsStep />);
     open(0);
-    const prompt = screen.getByLabelText(t('rc3_sheets_prompt')) as HTMLTextAreaElement;
-    expect(prompt.value).toBe('default prompt');
-
     act(() => FakeIntersectionObserver.fireAll());
-
-    await waitFor(() => expect(screen.getByTestId('sheet-reading-C_MINA').textContent).toBe('기본 프롬프트'));
-    expect(prompt.value).toBe('default prompt');
-    expect(screen.getByText(t('rc3_language_reading'))).toBeTruthy();
-  });
-
-  it('Show original hides the reading', async () => {
-    wrap(<Rc3SheetsStep />);
-    open(0);
-    expect(screen.getByTestId('sheet-reading-C_MINA')).toBeTruthy();
-
-    fireEvent.click(screen.getByTestId('rc3-show-original'));
-
     expect(screen.queryByTestId('sheet-reading-C_MINA')).toBeNull();
+    expect(screen.queryByTestId('rc3-show-original')).toBeNull();
+    expect(screen.queryByText(t('rc3_language_reading'))).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 
@@ -701,54 +685,47 @@ describe('sheets step: edited prompts and the Korean check (#1010 D5, D8)', () =
     delete sheets.defaultPrompt;
   });
 
-  it('a prompt the PD saved in English still gets a Korean reading under the box', () => {
-    sheets.rows = [mina({ prompt: 'Edited English prompt.', promptBasis: 'a description', promptSourceKo: null })];
+  it('#1097: a prompt the PD edited earlier is not shown; the card says it is still used, with the way back', () => {
+    sheets.rows = [mina({ prompt: 'Edited English prompt.', promptBasis: 'a description', promptSourceKo: '내가 쓴 프롬프트' })];
     wrap(<Rc3SheetsStep />);
     open();
 
-    expect((screen.getByLabelText(t('rc3_sheets_prompt')) as HTMLTextAreaElement).value).toBe('Edited English prompt.');
-    expect(screen.getByTestId('sheet-reading-C_MINA')).toBeTruthy();
-  });
-
-  it('a prompt saved with the Korean the PD wrote shows that Korean in the box and no extra reading', () => {
-    sheets.rows = [
-      mina({ prompt: 'English version.', promptBasis: 'a description', promptSourceKo: '내가 쓴 프롬프트' }),
-    ];
-    wrap(<Rc3SheetsStep />);
-    open();
-
-    expect((screen.getByLabelText(t('rc3_sheets_prompt')) as HTMLTextAreaElement).value).toBe('내가 쓴 프롬프트');
+    expect(screen.queryByDisplayValue('Edited English prompt.')).toBeNull();
+    expect(screen.queryByDisplayValue('내가 쓴 프롬프트')).toBeNull();
+    expect(screen.getByTestId('sheet-prompt-in-use-C_MINA')).toBeTruthy();
+    expect(screen.getByText(t('rc3_sheets_prompt_rebuild'))).toBeTruthy();
     expect(screen.queryByTestId('sheet-reading-C_MINA')).toBeNull();
   });
 
-  it('flags a row whose next-draw prompt carries Korean, in the header and by the prompt box', () => {
+  it('#1097: a row whose prompt save was refused offers Rebuild, the only way back without the prompt box', () => {
     sheets.rows = [mina()];
+    (sheets as Record<string, unknown>).unsavedPrompt = () => ({ text: 'stripped prompt', failed: true, refused: true });
+    try {
+      wrap(<Rc3SheetsStep />);
+      open();
+      expect(screen.queryByTestId('sheet-prompt-in-use-C_MINA')).toBeNull();
+      fireEvent.click(screen.getByText(t('rc3_sheets_prompt_rebuild')));
+      expect(sheets.rebuildPrompt).toHaveBeenCalledWith(expect.objectContaining({ id: 'C_MINA' }));
+    } finally {
+      delete (sheets as Record<string, unknown>).unsavedPrompt;
+    }
+  });
+
+  it('#1097: an unedited row shows neither the note nor Rebuild', () => {
+    sheets.rows = [mina()];
+    wrap(<Rc3SheetsStep />);
+    open();
+    expect(screen.queryByTestId('sheet-prompt-in-use-C_MINA')).toBeNull();
+    expect(screen.queryByText(t('rc3_sheets_prompt_rebuild'))).toBeNull();
+  });
+
+  it('#1097: no Korean badge on the row or the card, even when the next prompt or a stored edit carries Korean', () => {
+    sheets.rows = [mina(), mina({ id: 'C_JIN', label: 'Jin', prompt: '은빛 머리카락의 소녀', promptBasis: 'a description', promptSourceKo: null })];
     sheets.defaultPrompt = () => 'Character sheet. 은빛 머리카락과 푸른 눈을 가진 소녀.';
     wrap(<Rc3SheetsStep />);
-
-    expect(screen.getByTestId('row-lang-flag-C_MINA').textContent).toMatch(/\d+%/);
     open();
-    expect(screen.getByTestId('sheet-lang-flag-C_MINA')).toBeTruthy();
-  });
-
-  it('flags a prompt the PD saved with Korean because the translation failed', () => {
-    sheets.rows = [mina({ prompt: '은빛 머리카락의 소녀', promptBasis: 'a description', promptSourceKo: null })];
-    wrap(<Rc3SheetsStep />);
-    expect(screen.getByTestId('row-lang-flag-C_MINA')).toBeTruthy();
-  });
-
-  it('shows no flag for an English prompt, or for Korean that is only the row name or quoted text', () => {
-    sheets.rows = [mina({ label: '엘리사 오베른', id: 'C_ELISA' })];
-    sheets.defaultPrompt = () => 'Reference sheet for 엘리사 오베른. The sign reads "출입금지".';
-    wrap(<Rc3SheetsStep />);
-    expect(screen.queryByTestId('row-lang-flag-C_ELISA')).toBeNull();
-  });
-
-  it('shows no flag on a row with no entry yet', () => {
-    sheets.rows = [mina({ docId: null })];
-    sheets.defaultPrompt = () => '은빛 머리카락';
-    wrap(<Rc3SheetsStep />);
-    expect(screen.queryByTestId('row-lang-flag-C_MINA')).toBeNull();
+    expect(screen.queryByText(new RegExp(t('rc3_language_flag').split('(')[0].trim()))).toBeNull();
+    for (const id of ['row-lang-flag-C_MINA', 'sheet-lang-flag-C_MINA', 'row-lang-flag-C_JIN']) expect(screen.queryByTestId(id)).toBeNull();
   });
 });
 /* eslint-enable mithril/no-raw-hangul */
@@ -821,6 +798,26 @@ describe('sheets step: earlier sheets (#1020)', () => {
     expect(screen.getByTestId('sheet-current-older-C_MINA').textContent).toBe(
       t('rc3_sheets_history_current_older_text')
     );
+  });
+
+  it('C-12 (C12-R-M4): a current sheet drawn from the approved record says so and never warns of an older description', () => {
+    const fromRecord = {
+      schema: 'rc4.sheet_from_record.v1',
+      source: { recordKey: 'rec_1', stateKey: 'st_age', version: 3, digest: 'd', faceHiddenBy: [] },
+      fallback: null,
+    };
+    sheets.rows = [mina({ currentDraw: { ...draw('https://cdn/cur.webp', 'hair silver; wearing a red coat.'), fromRecord } })];
+    wrap(<Rc3SheetsStep />);
+    expect(screen.getByTestId('sheet-current-record-C_MINA').textContent).toBe(
+      interpolate(t('rc3_sheets_history_from_record'), { version: '3' })
+    );
+    expect(screen.queryByTestId('sheet-current-older-C_MINA')).toBeNull();
+    cleanup();
+    // A card-drawn sheet from an older description warns as before, with no record note.
+    sheets.rows = [mina({ currentDraw: draw('https://cdn/cur.webp', 'older text') })];
+    wrap(<Rc3SheetsStep />);
+    expect(screen.getByTestId('sheet-current-older-C_MINA')).toBeTruthy();
+    expect(screen.queryByTestId('sheet-current-record-C_MINA')).toBeNull();
   });
 
   it('shows the restore error on its own row only', () => {

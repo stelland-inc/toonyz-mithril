@@ -50,6 +50,7 @@ from app.core import (
     rc3_dialogue,
     rc3_env_config,
     rc3_env_trace,
+    rc3_handoff_carry,
     rc3_identity,
     rc3_language,
     rc3_places,
@@ -58,6 +59,7 @@ from app.core import (
     rc3_shot_spec,
     rc3_staging_status,
     rc3_state_refs,
+    rc3_step5_request_fixes,
     rc3_video,
     rc3_visual_qa,
     rc3_voice_identity,
@@ -82,7 +84,7 @@ from app.runtime import progress
 from app.runtime.errors import STATE_UNAVAILABLE
 from app.core import rc3_request_record as rc3_request_record_core
 from app.services import provider_readiness, rc3_approved_rooms, rc3_identity_assets, rc3_request_record
-from app.services import rc4_render_pins
+from app.services import rc4_approved_look, rc4_render_pins
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
     get_seedance_token_cost,
@@ -592,7 +594,8 @@ def _clip_trace(*, staging_record: dict[str, Any], direction_doc: dict[str, Any]
 
 
 async def _keyframe_room(
-    runs: Any, project_id: str, frame: dict[str, Any], sources: dict[str, dict[str, Any]], reference_ids: list[str]
+    runs: Any, project_id: str, frame: dict[str, Any], sources: dict[str, dict[str, Any]], reference_ids: list[str],
+    beyond: dict[str, Any] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], str | None, dict[str, Any] | None, dict[str, Any] | None]:
     """W-3 (2026-11-19; ROOT_CAUSE_MATRIX K1, RC-8): ``(sources, set_text, room, record)`` for a clip (R0.1: ``record``
     is the place record the SET was read from, for the clip's ``envTrace``). Each background the clip
@@ -600,7 +603,7 @@ async def _keyframe_room(
     The SET block is the keyframe's (``rc3_places.clip_room_set``), from the place record of the first such background;
     a background the keyframe did not draw lends no SET (a meadow clip never gets the apartment's). ``room`` is what
     the clip doc records: the SET's ``how`` and ``backgrounds`` (asset id → the view sent). A record that cannot be read
-    sends no SET."""
+    sends no SET. ``beyond`` (CD-105 F-5b): the shot's outside SET of a roomless place, so the keyframe's is rebuilt."""
     drawn = rc3_places.keyframe_backgrounds(frame)
     shared = [a for a in reference_ids if a in drawn and a in sources]
     if not shared:
@@ -615,7 +618,7 @@ async def _keyframe_room(
             record = await runs.get_place_record(project_id, doc_id)
         except Exception:
             logger.warning(f"[RC3-CLIP] could not read the place record {doc_id}; no SET is sent", exc_info=True)
-    text, how = rc3_places.clip_room_set(record, frame)
+    text, how = rc3_places.clip_room_set(record, frame, beyond=beyond)
     return out, text, {**(how or {"set": None}), "backgrounds": {a: drawn[a]["view"] for a in shared}}, record
 
 
@@ -641,6 +644,9 @@ async def _check_clip(
 ) -> dict[str, Any] | None:
     """Batch 6 (warn-only): ask the vision model about the shipped clip; fail-open (None). ``no_expression``: C-01."""
     try:
+        # D-04 (S3-316): with its switch on, questions from each character's approved Step 3 record (warn-only).
+        record_looks, record_read = await rc3_visual_qa_check.record_looks(
+            get_rc3_run_service, project_id, run_id, direction_doc, shot_id, job_id=job.id)
         items = rc3_visual_qa.clip_checklist(
             direction_doc, shot_id, speaker,
             # Audio V7: the vocal layer is timed by the same event questions as Foley.
@@ -654,6 +660,7 @@ async def _check_clip(
             # W7: whether an ability used in the shot shows with its look.
             abilities=settings.rc3_abilities_enabled,
             **({"no_expression": no_expression} if no_expression else {}),
+            **({"record_looks": record_looks, "structured": settings.rc3_qa_calibration_enabled} if record_looks else {}),
         )
         if not items:
             return None
@@ -668,6 +675,7 @@ async def _check_clip(
             sheets=rc3_visual_qa_check.sheet_references(wanted, images, names),
             s3_prefix=f"rc3/{project_id}/{run_id}/qa",
             file_name=f"clip_{shot_id}_{job.id}.json",
+            **rc3_visual_qa_check.record_fields(record_read, items),
         )
     except Exception:
         logger.warning(f"[RC3-CLIP] {job.id} visual check failed", exc_info=True)
@@ -677,7 +685,9 @@ async def _check_clip(
 async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_clip: Any) -> dict:
     tmpdir = tempfile.mkdtemp(prefix="rc3clip_")
     try:
-        return await _generate_in(job, ids, plan_id, shot_id, update_clip, tmpdir)
+        # S2-A fix pass M-3: the clip's STAGING and check use A2 and A3 with the switch on, as its keyframe and 06 do.
+        with rc3_step5_request_fixes.applied(rc3_step5_request_fixes.enabled(settings)):
+            return await _generate_in(job, ids, plan_id, shot_id, update_clip, tmpdir)
     except rc3_scene_graph.StampedGraphError as exc:
         # RC4 SA-P4 P4-C-3: a stamped scene state that cannot be read (no v2 reader, an unwalked scene, a tampered
         # stamp) stops the clip with the runtime's code, never retried, and stops the chain (QPC3-2). Every stamped
@@ -730,6 +740,7 @@ async def _generate_in(
     plan_doc = await runs.get_video_plan(*ids, plan_id)
     if not direction_doc or not storyboard_doc or not plan_doc or not plan_doc.get("plan"):
         raise ClipStopped("invalid_request", "RC3 direction, storyboard or plan document not found", chain=False)
+    rc3_step5_request_fixes.prime(direction_doc)  # S2-A fix pass H-1 (off: nothing)
 
     frames = await runs.list_frames(*ids)
     sources = await live_asset_sources(runs, project_id, direction_doc)  # #1027 S9
@@ -737,11 +748,11 @@ async def _generate_in(
     if plan_doc.get("status") != "ready" or not rc3_video.storyboard_approved(
         storyboard_doc, frames, sources
     ):
-        raise ClipStopped(
-            STORYBOARD_CHANGED,
-            "The storyboard is no longer fully approved, or the plan changed",
-            chain=False,
-        )
+        message = "The storyboard is no longer fully approved, or the plan changed"
+        if rc3_video._acceptance_gate()[0]:  # CD-109 (3): say which shots block and why
+            summary = rc3_video.not_ready_summary(rc3_video.storyboard_not_ready(storyboard_doc, frames, sources))
+            message = f"{message}. Not ready: {summary}" if summary else message
+        raise ClipStopped(STORYBOARD_CHANGED, message, chain=False)
     order, plan_job = next(
         ((i, j) for i, j in enumerate(plan_doc["plan"]["jobs"]) if j["shot_ids"][0] == shot_id),
         (0, None),
@@ -814,6 +825,11 @@ async def _generate_in(
     room_set_text: str | None = None
     clip_room: dict[str, Any] | None = None
     clip_record: dict[str, Any] | None = None
+    # CD-105: the keyframe's hand-off facts for this shot (its outside SET), with the switch and the scene graph on; a
+    # pure stamped read before anything is paid, failing closed as STAGING does.
+    handoff = settings.rc3_handoff_carry_enabled and settings.rc3_scene_graph_enabled
+    carry = (rc3_handoff_carry.facts_for_shot(direction_doc, shot_id, first_frame=settings.rc3_keyframe_fixes_enabled)
+             if handoff else None)
     # R0.4: which picture each background ends up with (recorded in ``envTrace``).
     trail = rc3_env_trace.PictureTrail(direction_doc.get("assetSources") or {})
     trail.step(rc3_env_trace.STATE_SHEET, sources)
@@ -821,7 +837,8 @@ async def _generate_in(
         # W-3 (2026-11-19): the clip continues its keyframe, so it is sent the room as the keyframe was drawn: the same
         # background picture and the same SET block. Read before anything is paid; a failed read sends no SET.
         sources, room_set_text, clip_room, clip_record = await _keyframe_room(
-            runs, project_id, frame, sources, clip_job.get("reference_ids") or []
+            runs, project_id, frame, sources, clip_job.get("reference_ids") or [],
+            **({"beyond": carry["set"]} if carry and carry["set"] else {}),
         )
         if clip_room and settings.rc3_place_sets_enabled and settings.rc4_approved_room_text_enabled:
             # C-05 (S3-305): a keyframe drawn in an approved room lends that room's block, rebuilt as the keyframe had
@@ -857,6 +874,8 @@ async def _generate_in(
         rc3_scene_graph.staging_for_shot(
             direction_doc, shot_id, {}, continuity=settings.rc3_continuity_fixes_enabled,
             sheet_look=settings.rc3_sheet_look_enabled,
+            # CD-105 F-1: the keyframe's split place ("either side of the door: …"), and F-2/F-3: each side and the door.
+            **({"split_place": settings.rc3_zone_views_enabled, "handoff": True} if handoff else {}),
         )
         if settings.rc3_scene_graph_enabled
         else None
@@ -874,6 +893,17 @@ async def _generate_in(
         if staging and settings.rc3_performance_enabled
         else None
     )
+    clip_look: str | None = None
+    approved_look: dict[str, Any] | None = None
+    if staging and settings.rc3_sheet_look_enabled and settings.rc4_approved_look_text_enabled:
+        # C-06 (S3-205): the shot's characters with an approved Step 3 record version for their state here get the
+        # keyframe's approved look lines, in a LOOK block of their own; nobody else gets a line (today's clip has none).
+        looks, found = await rc4_approved_look.looks_for_shot(
+            runs, project_id, run_id, direction_doc, shot_id, job_id=job.id)
+        clip_look, sent = rc4_approved_look.block(
+            looks, lambda: rc3_scene_graph.look_for_shot(direction_doc, shot_id, approved=looks, only_approved=True),
+            lambda: None)
+        approved_look = rc4_approved_look.for_draw(found, sent)
     if settings.rc3_mouth_rules_enabled:
         # The speaker is known only once the line is prepared (``_speaker_name``); the names it reads, read now.
         rc3_scene_graph.names_for_shot(direction_doc, shot_id)
@@ -1076,9 +1106,18 @@ async def _generate_in(
     if staging and performance:
         # Batch 4: how each character in frame performs, from the lexicon (read before any payment, above).
         staging = f"{staging}\n\n{performance}"
+    if staging and handoff:
+        if carry and carry["camera"]:
+            # CD-105 F-4a (review, information gap): the clip has no FRAMING; the keyframe's camera line, word for word.
+            staging = f"{staging}\n{carry['camera']['line']}"
+        # CD-105 F-2: the video instruction above was written without STAGING; STAGING wins where they disagree.
+        staging = f"{staging}\n{rc3_handoff_carry.STAGING_WINS}"
     if staging:
         # Batch 3: where everyone is, what they wear and hold, and what changes in this shot.
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{staging}"
+    if clip_look:
+        # C-06: the approved look lines, as the keyframe's LOOK block words them.
+        sent_prompt = f"{sent_prompt.rstrip()}\n\n{clip_look}"
     if room_set_text:
         # W-3: the keyframe's SET block, and that the set holds still for the whole clip.
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{room_set_text}\n{rc3_places.CLIP_SET_RULE}"
@@ -1203,6 +1242,8 @@ async def _generate_in(
             **({"roomSet": clip_room} if clip_room else {}),
             # C-07: this clip's pins and its keyframe's checked, every key written.
             **({"renderPins": render_pins} if render_pins is not None else {}),
+            # C-06: whose approved look this clip was sent, and why the others were not.
+            **({"approvedLook": approved_look} if approved_look is not None else {}),
             # R0.1/R0.2/R0.4 (D8, D11): the configuration this clip ran with, and what it actually used.
             "runConfig": rc3_env_config.run_record(plan_doc.get("envConfig")),
             "envTrace": _clip_trace(

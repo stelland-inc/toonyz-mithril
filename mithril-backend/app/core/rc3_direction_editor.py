@@ -15,7 +15,7 @@ import copy
 from typing import Any
 
 from app.core import rc3_direction_reading as reading_rules
-from app.core import rc3_duration
+from app.core import rc3_duration, rc3_watchers
 from app.prompts.rc3 import contracts
 from app.prompts.rc3_direction_editor import EDITOR_VERSION
 from app.prompts.rc3_shot_budget import budget_report
@@ -62,12 +62,16 @@ def code_facts(
     brief: dict[str, Any] | None,
     reading: dict[str, Any] | None = None,
     notes: list[dict[str, Any]] | None = None,
+    watchers: Any = None,
 ) -> list[dict[str, Any]]:
     """What code can measure about a draft, in words the editor can act on (``{shot_id, code, detail}``). ``notes`` are
     the shots' takes, when the direction has them.
 
-    ``LINES_TOO_LONG``, ``REACTION_UNSEEN``, ``ON_SCREEN_TEXT``, ``TEXT_CUT_OFF``, ``KEY_CROWDED``, ``SHOT_BUDGET``. The regex cut detector is
-    not one of them: on plans it was not tuned on it named no real cut (STEP4_FINAL_QUALITY_REPORT.md)."""
+    ``LINES_TOO_LONG``, ``REACTION_UNSEEN``, ``WATCHER_SEEN``, ``ON_SCREEN_TEXT``, ``TEXT_CUT_OFF``, ``KEY_CROWDED``,
+    ``SHOT_BUDGET``. The regex cut detector is not one of them: on plans it was not tuned on it named no real cut
+    (STEP4_FINAL_QUALITY_REPORT.md). ``watchers`` (CD-104, ``rc3_watchers.Watchers``; the job passes them only with the
+    timelines on): ``WATCHER_SEEN`` is a take that shows a watcher of a dream, memory or vision in a shot that does not
+    place them, and ``REACTION_UNSEEN`` spares such a watcher; None: neither changes."""
     facts: list[dict[str, Any]] = []
     for shot_id, (count, seconds) in reading_rules.lines_too_long(direction, script).items():
         facts.append({
@@ -75,10 +79,18 @@ def code_facts(
             "detail": f"대사 {count}개를 말하고 반응하는 데 {seconds}초가 필요하다. 클립은 최대 {rc3_duration.TESTED_MAX}초다. "
                       "대사 beat를 다른 샷으로 나눈다.",
         })
-    for shot_id, beat_id, actor in reading_rules.reactions_unseen(notes or [], direction, script):
+    for shot_id, beat_id, actor in reading_rules.reactions_unseen(notes or [], direction, script, watchers):
         facts.append({
             "shot_id": shot_id, "code": "REACTION_UNSEEN",
             "detail": f"{beat_id}는 {actor}의 반응인데 이 샷의 카메라에는 그 얼굴이 보이지 않는다. 얼굴이 보이는 자리로 카메라를 옮기거나 샷을 나눈다.",
+        })
+    for shot_id, who in rc3_watchers.seen(notes or [], direction, script, watchers):
+        facts.append({
+            "shot_id": shot_id, "code": "WATCHER_SEEN",
+            "detail": f"{who}는 꿈·기억·상상 속 자기의 어린 시절이나 과거 모습을 바깥에서 지켜보는 인물인데 이 샷의 faces_seen에 "
+                      f"있다. 이 샷의 대본에서 {who}는 직접 움직이지도(kind가 action인 beat) 소리 내어 말하지도 않는다. "
+                      f"{who}를 faces_seen과 화면에서 빼고 카메라를 {who}가 보는 시점에 둔다. "
+                      "반응은 소리로 전한다(목소리가 허용되지 않으면 말이 아닌 숨소리나 음악).",
         })
     for shot_id in reading_rules.text_policy_breaks(direction, brief, script):
         facts.append({"shot_id": shot_id, "code": "ON_SCREEN_TEXT", "detail": "이 이야기는 화면 글자를 허용하지 않는다."})

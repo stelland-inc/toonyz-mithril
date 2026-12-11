@@ -1224,13 +1224,42 @@ export interface Rc3SheetDraw {
   references: string[];
   /** Description the draw started from; null only if unknown. */
   description: string | null;
+  /** #1097 D12: the English copy the prompt used (made from `description`); absent when the prompt used the description. */
+  descriptionEn?: string | null;
+  /**
+   * C-12 (S3-202): present only when the draw was made with sheets from records on (see `Rc3SheetFromRecord`). `null`
+   * only in a patch that replaces a picture which had one with a picture that has none (review C12-R-M2): the writer
+   * removes the stored key then; a document never holds `null`.
+   */
+  fromRecord?: Rc3SheetFromRecord | null;
+}
+
+/**
+ * C-12 (S3-202): what a character draw made with sheets from records on drew from: the approved Step 3 record version
+ * (`source`), or why it was drawn as today (`fallback`: the server's reason, or the page's when it had no answer).
+ * Exactly one of the two is set. Never written with the switch off.
+ */
+export interface Rc3SheetFromRecord {
+  schema: string;
+  source: {
+    recordKey: string;
+    stateKey: string | null;
+    version: number | null;
+    digest: string | null;
+    faceHiddenBy: string[];
+  } | null;
+  fallback: string | null;
 }
 
 /** What an RC3 character/item draw started from, written right after submit (#1020 S3). */
 export interface Rc3SheetDrawPending {
   jobId: string;
   description: string;
+  /** #1097 D12: see `Rc3SheetDraw.descriptionEn`; written only when there is one. */
+  descriptionEn?: string;
   references: string[];
+  /** C-12 (S3-202): written only with sheets from records on. */
+  fromRecord?: Rc3SheetFromRecord;
 }
 
 export interface BackgroundReferenceAnalysis {
@@ -1249,6 +1278,9 @@ export interface BackgroundDocument {
   /** Batch 12: earlier script IDs this background also stands for (linked by the PD). */
   rc3Aliases?: string[];
   description: string;
+  /** #1097: English copy of `description`; current only while `descriptionEnBasis === description`. */
+  descriptionEn?: string;
+  descriptionEnBasis?: string;
   angles: BackgroundAngleImage[];
   // Master reference image and related data
   referenceImageRef?: string; // S3 URL for reference image
@@ -1311,6 +1343,9 @@ export interface PropDocument {
   rc3Aliases?: string[];
   category: 'character' | 'object';
   description: string;
+  /** #1097: English copy of `description`; current only while `descriptionEnBasis === description`. */
+  descriptionEn?: string;
+  descriptionEnBasis?: string;
   descriptionKo: string;
   csvDescription?: string;
   appearingClips: string[];
@@ -1455,6 +1490,9 @@ export interface UpdatePropInput {
   name?: string;
   category?: 'character' | 'object';
   description?: string;
+  /** #1097: English copy of `description`, and the exact `description` it was made from. */
+  descriptionEn?: string;
+  descriptionEnBasis?: string;
   descriptionKo?: string;
   csvDescription?: string;
   appearingClips?: string[];
@@ -2126,6 +2164,9 @@ export interface SaveBackgroundInput {
 export interface UpdateBackgroundInput {
   name?: string;
   description?: string;
+  /** #1097: see `UpdatePropInput.descriptionEn`. */
+  descriptionEn?: string;
+  descriptionEnBasis?: string;
   referenceImageRef?: string;
   referenceAnalysis?: BackgroundReferenceAnalysis;
   plannedPrompts?: string[];
@@ -3535,6 +3576,12 @@ export interface Rc3Direction {
   id: string;
   /** Audit P2.2: the running direction job's phase and ETA. */
   progress?: Rc3JobProgress | null;
+  /**
+   * E-04c (E04B-D3): the server's copy of what the character approval check said when this direction started
+   * (`{status, auto, override: {at, reason, ids} | null}`), written only while the Step 3 planning switch is on. Read
+   * through `parseStep3DirectionMark` only.
+   */
+  step3Gate?: unknown;
   /** Step 4 direction reading: set (to the reading version) when the direction was made with the reading on. */
   directionReading?: number;
   /** Step 4 direction reading: the AI's reading; null when nothing valid came back. */
@@ -3713,6 +3760,12 @@ export interface Rc3StoryboardEdit {
  */
 export interface Rc3Storyboard {
   id: string;
+  /**
+   * E-04 / E-04c: what the storyboard job read of the Step 3 records, written only while the Step 3 planning switch is
+   * on; E-04c's `directionPackage` says whether its direction was planned from the same approved characters. Read
+   * through `parseStep3PackageMark` only.
+   */
+  step3Planning?: unknown;
   /** Set when the PD continued past the model's review. */
   reviewOverride?: Rc3ReviewOverride | null;
   runId: string;
@@ -4003,6 +4056,8 @@ export interface Rc3VideoPlan {
       docId: string | null;
       version: number | null;
       voiceId: string | null;
+      /** CD-103 fix pass: the profile's name ("" for an unnamed draft); absent on older plans and with no profile. */
+      name?: string | null;
     }>;
   } | null;
   /** Audio V6: the episode dialogue record, with the dialogue director gate. */
@@ -4634,7 +4689,11 @@ export interface Rc3Run {
   /** Edit log, oldest first. */
   edits?: Rc3ScriptEdit[];
   calls: Rc3Call[];
-  error: { stage: string | null; message: string } | null;
+  /**
+   * #1100 D14: the handler writes `{stage, message}`; the reaper (lost worker) and a job refused at the worker write a
+   * plain string (`fail_stage_doc`). Read it through `runErrorText` / `runErrorStage` (`Rc3Script/utils/runDisplay`).
+   */
+  error: { stage: string | null; message: string } | string | null;
   jobId: string;
   createdBy: string;
   /** The cost cap of the last video plan submitted on this run; pre-fills and auto-starts the next (#1023). */

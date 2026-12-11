@@ -1,6 +1,7 @@
 """Credits tracking service for recording AI provider API usage costs."""
 
 import logging
+import math
 import time
 import uuid
 from dataclasses import dataclass
@@ -229,6 +230,19 @@ def get_seedance_token_cost(total_tokens: int) -> float:
     return total_tokens * SEEDANCE_PRICE_PER_MILLION_TOKENS / 1_000_000
 
 
+def bookable_usd(value: object) -> bool:
+    """Phase 0 P0-4k (SR-34): whether ``value`` may be booked as a cost: a finite, non-negative number (a ``bool`` is
+    not one). A negative cost would raise the account's balance (``granted - (total_used - baseline_used)``), and a
+    non-finite one would leave the balance not a number, which no comparison refuses."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0
+
+
+def grantable_usd(value: object) -> bool:
+    """Phase 0 P0-4k (SR-34): whether ``value`` may be granted: a finite, non-zero number (a grant may be negative, a
+    correction; a ``bool`` is not a number here)."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value != 0
+
+
 class CreditsService:
     """Service for recording and querying AI API credit usage in Firestore."""
 
@@ -260,7 +274,12 @@ class CreditsService:
         updates the job document with the incurred cost. ``estimated`` marks a
         cost that was not read from the provider's own usage; the field is
         written only when True so existing rows keep their shape.
+
+        Phase 0 P0-4k (SR-34): every booking goes through here, so a cost that is negative or not a finite number is
+        refused here, before any write, whoever the caller is (``bookable_usd``).
         """
+        if not bookable_usd(cost_usd):
+            raise ValueError("a booked cost must be a finite, non-negative number")
         now = datetime.now(timezone.utc).isoformat()
         transaction_id = str(uuid.uuid4())
 
@@ -367,7 +386,12 @@ class CreditsService:
         The grant row and the ``user_credits`` update commit together. The first grant also
         stamps ``baseline_used_usd = total_used_usd`` (fresh start); later grants leave it.
         Raises on failure: an admin action must not half-apply.
+
+        Phase 0 P0-4k (SR-34): an amount that is zero or not a finite number is refused before any write
+        (``grantable_usd``); a not-a-number grant would leave the balance not a number, which no comparison refuses.
         """
+        if not grantable_usd(amount_usd):
+            raise ValueError("a grant must be a finite, non-zero number")
         now = datetime.now(timezone.utc).isoformat()
         grant_id = str(uuid.uuid4())
         user_ref = self.db.collection(self.USER_CREDITS_COLLECTION).document(user_id)

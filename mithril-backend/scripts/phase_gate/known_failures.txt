@@ -5,6 +5,4 @@
 # passes again for the owner's decision.
 #
 # One pytest node ID per line, relative to mithril-backend.
-tests/test_rc4_p4f_closure.py::test_every_state_reading_function_is_classified_and_nothing_else
 tests/test_rc3_neighbour_redraw.py::test_ffmpeg_reads_the_clips_last_frame_for_real
-tests/test_rc3_gate.py::test_every_rc3_route_is_gated

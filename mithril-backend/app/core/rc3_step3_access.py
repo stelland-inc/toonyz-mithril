@@ -17,7 +17,7 @@ import re
 from typing import Any
 
 # The frozen evidence project: never opted in, whatever the list says. It is the one the M1-5 import planner names; a test
-# keeps the two equal (that planner is read by nothing in app/, so it is not imported here).
+# keeps the two equal (that planner is read only by the first records' start, so it is not imported here).
 FROZEN_PROJECTS = frozenset({"IvPqLgt2BOLTYtxQHMAu"})
 
 _PROJECT_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")

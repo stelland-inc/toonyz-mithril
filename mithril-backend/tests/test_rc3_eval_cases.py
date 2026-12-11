@@ -541,3 +541,652 @@ def test_agreement_rate_per_type_and_verdict():
 def test_agreement_refuses_unpaired_reviews(files, match):
     with pytest.raises(ValueError, match=match):
         rv.agreement(files)
+
+
+# --- split (#1076 H1, S11) -----------------------------------------------------------------------------------------
+
+from datetime import date  # noqa: E402
+
+from scripts.rc3_eval import split as sp  # noqa: E402
+
+# Minimums of 1 per side, so a small fake set can meet them.
+SPLIT_MATRIX = {
+    "min_per_side": 1,
+    "dimensions": {
+        "genre": {"required": ["horror", "fantasy"]},
+        "position": {"required": ["first", "later"]},
+        "split": {"required": ["blank", "line"]},
+        "brief": {"values": {"b1": {}}, "required": ["b1"]},
+    },
+}
+HELD_VALUES = {"genre": "fantasy", "position": "later", "length": None, "split": "line", "brief": "b1"}
+
+
+def _split(series: dict, moves=(), version=1) -> sp.Split:
+    return sp.parse_split({"held_out_version": version, "series": series, "moves": list(moves)})
+
+
+def _train(**kw):
+    return {"side": "train", "since": "2026-12-01", **kw}
+
+
+def _held(*case_ids, **values):
+    return {"side": "held_out", "since": "2027-02-05", "cases": {c: {**HELD_VALUES, **values} for c in case_ids}}
+
+
+def _balanced_repo():
+    """Train cases covering every value once; held-out recorded in the split."""
+    return [_fake("t1", series="t", genre="horror", chapter=1, split="blank"),
+            _fake("t2", series="t", genre="fantasy", chapter=2, split="line")]
+
+
+def _good_split(**extra_series):
+    return _split({"t": _train(), "h": {**_held("h1"), **{}},
+                   "h2s": _held("h2", genre="horror", position="first", split="blank"), **extra_series})
+
+
+def test_good_split_passes():
+    res = sp.check(_good_split(), _balanced_repo(), SPLIT_MATRIX)
+    assert res.ok, res.problems
+
+
+def test_split_yaml_round_trip_keeps_from():
+    s = _split({"t": _train(), "h": _held("h1")},
+               moves=[{"series": "old", "from": "held_out", "to": "train", "reason": "budget spent", "date": "2027-03-01"}])
+    data = s.to_yaml_dict()
+    assert data["moves"][0]["from"] == "held_out" and "cases" not in data["series"]["t"]
+    assert sp.parse_split(yaml.safe_load(yaml.safe_dump(data))) == s
+
+
+@pytest.mark.parametrize("raw, match", [
+    ({"held_out_version": 1, "moves": [{"series": "s", "from": "train", "to": "held_out", "reason": "x",
+                                        "date": "2027-01-01"}]}, "never train -> held_out"),
+    ({"held_out_version": 1, "series": {"t": {**_train(), "cases": {"c": {}}}}}, "only a held-out series"),
+    ({"held_out_version": 1, "series": {"t": {"side": "test", "since": "2026-12-01"}}}, "series.t.side"),
+    ({"held_out_version": 0}, "held_out_version"),
+    ({"held_out_version": 1, "extra": 1}, "extra"),
+])
+def test_split_model_refuses(raw, match):
+    with pytest.raises(ValueError, match=match):
+        sp.parse_split(raw)
+
+
+def test_check_refuses_a_case_under_two_series():
+    split = _good_split(other=_held("h1"))
+    assert any("recorded under two series" in p for p in sp.check(split, _balanced_repo(), SPLIT_MATRIX).problems)
+
+
+def test_check_refuses_a_repo_case_whose_series_disagrees():
+    cases = [*_balanced_repo(), _fake("h1", series="t")]  # same id as a held-out case of series h
+    assert any("held-out under 'h'" in p for p in sp.check(_good_split(), cases, SPLIT_MATRIX).problems)
+
+
+def test_check_refuses_an_unrecorded_case_of_a_held_out_series_and_warns_on_one_not_put():
+    cases = [*_balanced_repo(), _fake("h9", series="h"), _fake("h1", series="h")]
+    res = sp.check(_good_split(), cases, SPLIT_MATRIX)
+    assert any(p.startswith("h9:") and "isn't recorded" in p for p in res.problems)
+    assert res.warnings == ["h1: held-out but still in the repo; run heldout.py put"]
+
+
+def test_check_refuses_unassigned_series():
+    res = sp.check(_good_split(), [*_balanced_repo(), _fake("n1", series="new")], SPLIT_MATRIX)
+    assert "n1: series 'new' is not in split.yaml" in res.problems
+
+
+@pytest.mark.parametrize("reason", [sp.REASON_PHASE_1, sp.REASON_RULES])
+def test_check_refuses_a_fixed_series_on_held_out(reason):
+    fixed = sp.Fixed(train={"h": reason})
+    res = sp.check(_good_split(), _balanced_repo(), SPLIT_MATRIX, fixed=fixed)
+    assert res.problems == [f"series 'h' is held-out, but must be train: {reason}"]
+
+
+def test_check_refuses_a_move_undone_in_the_file():
+    move = {"series": "h", "from": "held_out", "to": "train", "reason": "v1 spent", "date": "2027-03-01"}
+    split = _split({"t": _train(), "h": _held("h1"), "h2s": _held("h2", genre="horror", position="first",
+                                                                  split="blank")}, moves=[move])
+    assert any("moved to train on 2027-03-01" in p for p in sp.check(split, _balanced_repo(), SPLIT_MATRIX).problems)
+
+
+def test_check_against_the_previous_split():
+    move = {"series": "x", "from": "held_out", "to": "train", "reason": "v1 spent", "date": "2027-03-01"}
+    previous = _split({"t": _train(), "h": _held("h1"), "x": _train(), "y": _held("y1"), "z": _train()},
+                      moves=[move])
+    now = _split({"t": _train(), "h": _held("h1"), "x": _train(), "y": _train(),
+                  "h2s": _held("h2", genre="horror", position="first", split="blank")},
+                 moves=[{**move, "reason": "rewritten"}])
+    problems = sp.check(now, _balanced_repo(), SPLIT_MATRIX, previous=previous).problems
+    assert "moves: entries already committed were changed or removed; moves only grow" in problems
+    assert "series 'y' moved held-out -> train without a moves entry" in problems
+    assert "series 'z' was train and has been removed" in problems
+    # x's move is committed and still says train, so x itself is fine.
+    assert not any("'x'" in p for p in problems)
+
+    back = _split({"t": _train(), "h": _held("h1"), "x": _held("x1"), "y": _held("y1"), "z": _held("z1"),
+                   "h2s": _held("h2", genre="horror", position="first", split="blank")}, moves=[move])
+    problems = sp.check(back, _balanced_repo(), SPLIT_MATRIX, previous=previous).problems
+    assert any("'x' moved to train" in p for p in problems)  # the committed move undone
+    assert "series 'z' was train and is held-out now; a series never moves to held-out" in problems
+
+
+def test_check_refuses_a_value_below_the_minimum_per_side():
+    split = _split({"t": _train(), "h": _held("h1")})  # held-out has no horror, first or blank case
+    problems = sp.check(split, _balanced_repo(), SPLIT_MATRIX).problems
+    assert "genre horror: below the minimum 1 on held_out 0" in problems
+    assert "split blank: below the minimum 1 on held_out 0" in problems
+
+
+def test_rule_items_found_by_sidecar_or_tag(tmp_path):
+    def make(name, case_extra=None, sidecar=None):
+        d = tmp_path / name
+        d.mkdir()
+        raw = {"case_id": name, "series": f"s_{name}", "answer_key": {"questions": [{"id": "q", "q": "?", "a": "!"}]}}
+        if case_extra:
+            raw["answer_key"].update(case_extra)
+        (d / "case.yaml").write_text(yaml.safe_dump(raw), encoding="utf-8")
+        if sidecar is not None:
+            (d / sp.CORRECTIONS_SIDECAR).write_text(yaml.safe_dump(sidecar), encoding="utf-8")
+        return d
+
+    assert sp.has_rule_items(make("side", sidecar=[{"key": "R3 c1", "rule": "R3"}]))
+    assert not sp.has_rule_items(make("empty_side", sidecar=[]))
+    assert sp.has_rule_items(make("tag", {"must_not": ["[R3 B12] the script softens the threat"]}))
+    assert not sp.has_rule_items(make("plain", {"must_not": ["the script softens [R3] the threat"]}))
+    make("narin_ep01")
+    fixed = sp.fixed_train([tmp_path])
+    assert fixed.train == {"s_side": sp.REASON_RULES, "s_tag": sp.REASON_RULES, "s_narin_ep01": sp.REASON_PHASE_1}
+    assert fixed.unplaced == []
+
+
+def test_rule_case_without_a_series_is_unplaced(tmp_path):
+    d = tmp_path / "abc_12345678"
+    d.mkdir()
+    (d / "case.yaml").write_text(yaml.safe_dump({"case_id": d.name}), encoding="utf-8")
+    (d / sp.CORRECTIONS_SIDECAR).write_text(yaml.safe_dump([{"key": "R1 c"}]), encoding="utf-8")
+    fixed = sp.fixed_train([tmp_path])
+    assert fixed.train == {} and fixed.unplaced[0].startswith("abc_12345678: #1072 rule items")
+
+
+def _fake_set():
+    """12 series of 2 cases; each value appears in at least 4 series, so a third held-out can meet min 1 per side."""
+    cases = []
+    for i in range(12):
+        genre = ("horror", "fantasy")[i % 2]
+        split = ("blank", "line")[(i // 2) % 2]
+        for ep in (1, 2):
+            cases.append(_fake(f"s{i}_ep{ep}", series=f"s{i}", genre=genre, chapter=ep if i % 3 else 1, split=split))
+    return cases
+
+
+def test_proposal_meets_the_minimums_seeded_and_keeps_fixed_series_on_train():
+    cases = _fake_set()
+    fixed = {"s0": sp.REASON_PHASE_1, "s1": sp.REASON_RULES}
+    p = sp.propose(cases, SPLIT_MATRIX, seed=7, fixed=fixed, today=date(2027, 2, 1))
+    assert p.shortfall == 0
+    assert p.target_cases == 8 and p.held_out_cases == 8
+    assert p.split.side("s0") == "train" and p.split.series["s0"].reason == sp.REASON_PHASE_1
+    assert p.split.side("s1") == "train"
+    held = [n for n, e in p.split.series.items() if e.side == "held_out"]
+    assert held and all(p.split.series[n].cases for n in held)
+    # The proposal passes check, and the same seed gives the same proposal.
+    res = sp.check(p.split, cases, SPLIT_MATRIX, fixed=sp.Fixed(train=fixed))
+    assert res.problems == []
+    assert sp.propose(cases, SPLIT_MATRIX, seed=7, fixed=fixed, today=date(2027, 2, 1)).split == p.split
+    assert "proposal, seed 7" in sp.render_proposal(p, cases, SPLIT_MATRIX)
+    assert sp.parse_split(yaml.safe_load(sp.proposal_text(p))) == p.split
+
+
+def test_proposal_keeps_the_existing_split():
+    cases = _fake_set()
+    existing = _split({"s2": _train(reason="placed"), "gone": _held("g1")},
+                      moves=[{"series": "s2", "from": "held_out", "to": "train", "reason": "r", "date": "2027-01-01"}],
+                      version=2)
+    p = sp.propose(cases, SPLIT_MATRIX, seed=1, existing=existing)
+    assert p.split.series["s2"].reason == "placed" and p.split.side("gone") == "held_out"
+    assert p.split.held_out_version == 2 and p.split.moves == existing.moves
+
+
+def test_proposal_refuses_cases_without_a_series():
+    with pytest.raises(ValueError, match="without a series can't be split: a"):
+        sp.propose([_fake("a", series=None)], SPLIT_MATRIX, seed=1)
+
+
+# --- held-out store, budget and report (#1076 H2-H6, S12-S14; #1086 S8, H3) ----------------------------------------
+
+import ast  # noqa: E402
+import asyncio  # noqa: E402
+import json as _json  # noqa: E402
+from argparse import Namespace  # noqa: E402
+
+from scripts.rc3_eval import heldout  # noqa: E402
+from scripts.rc3_eval import run as run_mod  # noqa: E402
+from scripts.rc3_eval import store as store_mod  # noqa: E402
+from tests.test_rc3_eval_store import FakeS3  # noqa: E402
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+HELDOUT_IMPORTERS = {"run.py", "heldout.py"}
+
+
+def _imports_heldout(path: Path) -> bool:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import) and any(a.name.split(".")[-1] == "heldout" for a in node.names):
+            return True
+        if isinstance(node, ast.ImportFrom):
+            if (node.module or "").split(".")[-1] == "heldout" or any(a.name == "heldout" for a in node.names):
+                return True
+        # importlib.import_module("scripts.rc3_eval.heldout") and __import__(...)
+        if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) in (
+                "import_module", "__import__"):
+            if any(isinstance(a, ast.Constant) and str(a.value).split(".")[-1] == "heldout" for a in node.args):
+                return True
+    return False
+
+
+def test_only_run_and_heldout_import_heldout():
+    """H5: held-out cases load only through ``run.py --held-out`` and ``heldout.py names`` (#1079 G3)."""
+    found = sorted(str(p.relative_to(SCRIPTS)) for p in SCRIPTS.rglob("*.py")
+                   if _imports_heldout(p) and not (p.parent.name == "rc3_eval" and p.name in HELDOUT_IMPORTERS))
+    assert found == []
+    assert _imports_heldout(SCRIPTS / "rc3_eval" / "run.py")  # the scan does see an import
+
+
+def test_only_heldout_names_the_held_out_prefix():
+    """#1086 H3: no other module under scripts/ names the prefix, and the store's prefixes are runs and private only."""
+    named = sorted(str(p.relative_to(SCRIPTS)) for p in SCRIPTS.rglob("*.py")
+                   if "rc3-eval/held-out" in p.read_text(encoding="utf-8") and p != SCRIPTS / "rc3_eval" / "heldout.py")
+    assert named == []
+    tree = ast.parse((SCRIPTS / "rc3_eval" / "store.py").read_text(encoding="utf-8"))
+    prefixes = sorted(node.value for node in ast.walk(tree)
+                      if isinstance(node, ast.Constant) and isinstance(node.value, str)
+                      and node.value.startswith("rc3-eval/"))
+    assert prefixes == ["rc3-eval/private/", "rc3-eval/runs/"]
+
+
+def test_run_costs_match_the_budget():
+    assert run_mod.HELD_OUT_COSTS == heldout.COSTS
+
+
+def test_points_arithmetic_and_refusal_at_the_limit(tmp_path):
+    uses = tmp_path / "uses.jsonl"
+
+    def charge(kind, version=1):
+        return heldout.charge(kind, "why", version, who="kim", path=uses, today="2027-02-05")
+
+    assert charge("per_case")["points"] == 3
+    charge("per_case")
+    charge("promotion")
+    charge("decision", version=2)  # another version's budget
+    assert heldout.points_left(heldout.read_uses(uses), 1) == 2
+    assert heldout.points_left(heldout.read_uses(uses), 2) == 9
+    with pytest.raises(heldout.BudgetError, match="2 point\\(s\\) left and a per_case use costs 3"):
+        charge("per_case")
+    assert len(heldout.read_uses(uses)) == 4  # a refusal records nothing
+    charge("promotion")
+    assert heldout.points_left(heldout.read_uses(uses), 1) == 0
+    with pytest.raises(heldout.BudgetError):
+        charge("decision")
+    entry = heldout.read_uses(uses)[0]
+    assert entry == {"date": "2027-02-05", "version": 1, "kind": "per_case", "points": 3, "reason": "why",
+                     "who": "kim", "run_id": None}
+    with pytest.raises(heldout.HeldOutError, match="needs a reason"):
+        heldout.charge("decision", "  ", 1, path=uses)
+    with pytest.raises(heldout.HeldOutError, match="unknown use"):
+        heldout.charge("peek", "x", 1, path=uses)
+
+
+def _args(**kw):
+    base = {"held_out": True, "use": "decision", "reason": "first held-out baseline", "show_held_out_cases": False,
+            "local": False, "set_baseline": False, "case": None, "include_drafts": False}
+    return Namespace(**{**base, **kw})
+
+
+@pytest.mark.parametrize("kw, match", [
+    ({}, None),
+    ({"use": "per_case", "show_held_out_cases": True}, None),
+    ({"show_held_out_cases": True}, "--use per_case"),
+    ({"reason": " "}, "needs --use and --reason"),
+    ({"use": None}, "needs --use and --reason"),
+    ({"local": True}, "--local: not with --held-out"),
+    ({"set_baseline": True, "case": ["a"]}, "--set-baseline, --case: not with --held-out"),
+    ({"held_out": False}, "--use, --reason: only with --held-out"),
+    ({"held_out": False, "use": None, "reason": None}, None),
+])
+def test_held_out_flags(kw, match):
+    problem = run_mod.held_out_arg_problem(_args(**kw))
+    assert (problem is None) if match is None else (match in problem)
+
+
+@pytest.fixture
+def held_split(tmp_path, monkeypatch):
+    path = tmp_path / "split.yaml"
+    path.write_text(yaml.safe_dump({
+        "held_out_version": 3,
+        "series": {
+            "narin": {"side": "train", "since": "2026-12-01"},
+            "harbor": {"side": "held_out", "since": "2027-02-05",
+                       "cases": {"harbor_ep03": {"genre": "romance-fantasy"}}},
+        },
+    }), encoding="utf-8")
+    monkeypatch.setattr(heldout, "SPLIT_PATH", path)
+    return path
+
+
+def test_put_list_and_load_keep_the_digest_and_delete_the_local_copy(tmp_path, monkeypatch, held_split):
+    s3 = FakeS3().install(monkeypatch)
+    d = _case_copy(tmp_path, "harbor_ep03", draft=False, series="harbor")
+    digest = case_digest(d)
+    out = asyncio.run(heldout.put(d, check_git=False))
+    assert "held-out v3" in out and not d.exists()
+    assert all(k.startswith("rc3-eval/held-out/v3/harbor_ep03/") for k in s3.objects)
+    assert asyncio.run(heldout.list_cases(3)) == [heldout.Entry("harbor_ep03", digest)]
+    cases = asyncio.run(heldout.load(tmp_path / "tmp", 3))
+    assert [c.case_id for c in cases] == ["harbor_ep03"]
+    assert case_digest(cases[0].directory) == digest
+    # A run's results under the same version don't read as a case.
+    s3.objects["rc3-eval/held-out/v3/runs/20270205T101500Z-3fa2-heldout/manifest.json"] = b"{}"
+    assert [e.case_id for e in asyncio.run(heldout.list_cases(3))] == ["harbor_ep03"]
+
+
+@pytest.mark.parametrize("fields, match", [
+    ({"series": "narin"}, "not held-out"),
+    ({"series": "harbor", "draft": True}, "a draft"),
+    ({"series": "harbor", "case_id": "harbor_ep09"}, "not recorded under series 'harbor'"),
+])
+def test_put_refuses_and_uploads_nothing(tmp_path, monkeypatch, held_split, fields, match):
+    s3 = FakeS3().install(monkeypatch)
+    case_id = fields.pop("case_id", "harbor_ep03")
+    d = _case_copy(tmp_path, case_id, **{"draft": False, **fields})
+    with pytest.raises(heldout.HeldOutError, match=match):
+        asyncio.run(heldout.put(d, check_git=False))
+    assert d.exists() and s3.objects == {}
+
+
+def test_put_refuses_another_version_of_the_case(tmp_path, monkeypatch, held_split):
+    FakeS3().install(monkeypatch)
+    d = _case_copy(tmp_path, "harbor_ep03", draft=False, series="harbor")
+    asyncio.run(heldout.put(d, check_git=False))
+    d = _case_copy(tmp_path, "harbor_ep03", draft=False, series="harbor", genre="horror")
+    with pytest.raises(heldout.HeldOutError, match="another version"):
+        asyncio.run(heldout.put(d, check_git=False))
+    assert d.exists()
+
+
+def _refresh_roots(tmp_path: Path) -> dict[str, Path]:
+    return {"public_dir": tmp_path / "public", "private_dir": tmp_path / "private",
+            "uses_path": tmp_path / "uses.jsonl"}
+
+
+def test_refresh_dry_run_lists_the_moves_and_changes_nothing(tmp_path, monkeypatch, held_split):
+    s3 = FakeS3().install(monkeypatch)
+    asyncio.run(heldout.put(_case_copy(tmp_path, "harbor_ep03", draft=False, series="harbor"), check_git=False))
+    roots = _refresh_roots(tmp_path)
+    heldout.charge("decision", "first held-out baseline", 3, who="kim", path=roots["uses_path"], today="2027-02-05")
+    before_split, before_s3 = held_split.read_bytes(), dict(s3.objects)
+    reads = len(s3.uploads)
+
+    async def no_fetch(*_a, **_k):
+        raise AssertionError("a dry run fetched a held-out case")
+
+    monkeypatch.setattr(heldout, "_fetch_case", no_fetch)
+    lines = asyncio.run(heldout.refresh(**roots))
+
+    assert lines[0] == "held-out v3 -> v4"
+    assert "  move harbor: held_out -> train (harbor_ep03)" in lines
+    assert "  v3 still has 9 of 10 points; they are not carried over" in lines
+    assert lines[-1].startswith("dry run")
+    assert held_split.read_bytes() == before_split and s3.objects == before_s3 and len(s3.uploads) == reads
+    assert not roots["public_dir"].exists() and not roots["private_dir"].exists()
+
+
+def test_refresh_moves_cases_by_consent_and_starts_the_next_version(tmp_path, monkeypatch):
+    s3 = FakeS3().install(monkeypatch)
+    path = tmp_path / "split.yaml"
+    path.write_text(yaml.safe_dump({
+        "held_out_version": 3,
+        "series": {
+            "narin": {"side": "train", "since": "2026-12-01"},
+            "old": {"side": "train", "since": "2027-01-01"},
+            "harbor": {"side": "held_out", "since": "2027-02-05", "cases": {"harbor_ep03": {}, "harbor_ep04": {}}},
+        },
+        "moves": [{"series": "old", "from": "held_out", "to": "train", "reason": "v2", "date": "2027-01-01"}],
+    }), encoding="utf-8")
+    monkeypatch.setattr(heldout, "SPLIT_PATH", path)
+    asyncio.run(heldout.put(_case_copy(tmp_path, "harbor_ep03", draft=False, series="harbor"), check_git=False))
+    asyncio.run(heldout.put(_case_copy(tmp_path, "harbor_ep04", draft=False, series="harbor",
+                                       consent={"client_agreed": False}), check_git=False))
+    digest = {e.case_id: e.case_digest for e in asyncio.run(heldout.list_cases(3))}
+    roots = _refresh_roots(tmp_path)
+
+    lines = asyncio.run(heldout.refresh(yes=True, today=date(2027, 4, 1), **roots))
+
+    public, private = roots["public_dir"] / "harbor_ep03", roots["private_dir"] / "harbor_ep04"
+    assert case_digest(public) == digest["harbor_ep03"] and not (public / "manifest.json").exists()
+    assert case_digest(private) == digest["harbor_ep04"]
+    assert not (roots["public_dir"] / "harbor_ep04").exists() and not (roots["private_dir"] / "harbor_ep03").exists()
+    assert "rc3-eval/private/harbor_ep04/manifest.json" in s3.objects  # a private case isn't left on one laptop
+    assert not any(k.startswith("rc3-eval/private/harbor_ep03/") for k in s3.objects)
+    assert "rc3-eval/held-out/v3/harbor_ep03/manifest.json" in s3.objects  # v3 stays, for its runs
+
+    new = sp.load_split(path)
+    assert new.held_out_version == 4
+    assert new.series["harbor"].side == "train" and not new.series["harbor"].cases
+    assert [(m.series, m.from_, m.to, m.date) for m in new.moves] == [
+        ("old", "held_out", "train", date(2027, 1, 1)), ("harbor", "held_out", "train", date(2027, 4, 1))]
+    assert heldout.points_left(heldout.read_uses(roots["uses_path"]), 4) == heldout.BUDGET
+    assert any("harbor_ep04: private" in line and "not pushed" not in line for line in lines)
+    # The moves pass the split's own rules against the version before.
+    previous = sp.parse_split(yaml.safe_load(yaml.safe_dump({
+        "held_out_version": 3, "series": {"old": {"side": "train", "since": "2027-01-01"},
+                                          "harbor": {"side": "held_out", "since": "2027-02-05"}},
+        "moves": [{"series": "old", "from": "held_out", "to": "train", "reason": "v2", "date": "2027-01-01"}]})))
+    assert sp.check(new, [], {}, previous=previous).problems == []
+
+
+@pytest.mark.parametrize("setup, match", [
+    ("missing", "harbor_ep03: recorded under series 'harbor' but not in held-out v3"),
+    ("exists", "harbor_ep03: .*public/harbor_ep03 already exists"),
+    ("unrecorded", "stray_ep01: in held-out v3 but not recorded"),
+    ("interrupted", "stray_ep01: no manifest in held-out v3"),
+])
+def test_refresh_refuses_and_writes_nothing(tmp_path, monkeypatch, held_split, setup, match):
+    s3 = FakeS3().install(monkeypatch)
+    roots = _refresh_roots(tmp_path)
+    if setup != "missing":
+        asyncio.run(heldout.put(_case_copy(tmp_path, "harbor_ep03", draft=False, series="harbor"), check_git=False))
+    if setup == "exists":
+        (roots["public_dir"] / "harbor_ep03").mkdir(parents=True)
+    if setup in ("unrecorded", "interrupted"):
+        s3.objects["rc3-eval/held-out/v3/stray_ep01/case.yaml"] = b"x"
+        if setup == "unrecorded":
+            s3.objects["rc3-eval/held-out/v3/stray_ep01/manifest.json"] = b'{"case_digest": "d", "files": {}}'
+    before = held_split.read_bytes()
+    with pytest.raises(heldout.HeldOutError, match=match):
+        asyncio.run(heldout.refresh(yes=True, **roots))
+    assert held_split.read_bytes() == before
+    assert not (roots["public_dir"] / "harbor_ep03" / "case.yaml").exists()
+
+
+def test_load_refuses_an_interrupted_put(tmp_path, monkeypatch):
+    s3 = FakeS3().install(monkeypatch)
+    s3.objects["rc3-eval/held-out/v1/half_ep01/case.yaml"] = b"x"
+    with pytest.raises(heldout.HeldOutError, match="no manifest for half_ep01"):
+        asyncio.run(heldout.load(tmp_path, 1))
+
+
+def test_names_writes_names_only_records_a_free_use_and_leaves_no_case(tmp_path, monkeypatch, held_split):
+    """#1079 G3: the names file holds the held-out version and its names and IDs; the cases don't outlive the call."""
+    from scripts.rc3_optimizer import guards
+
+    FakeS3().install(monkeypatch)
+    d = _case_copy(tmp_path, "harbor_ep03", draft=False, series="harbor")
+    expected = guards.glossary_names(_json.loads((d / "glossary.json").read_text(encoding="utf-8")))
+    asyncio.run(heldout.put(d, check_git=False))
+    uses, names_path = tmp_path / "uses.jsonl", tmp_path / "state" / "heldout_names.json"
+    heldout.charge("promotion", "O001", 3, who="kim", path=uses)
+    heldout.charge("promotion", "O002", 3, who="kim", path=uses)
+    heldout.charge("promotion", "O003", 3, who="kim", path=uses)
+    heldout.charge("promotion", "O004", 3, who="kim", path=uses)
+    heldout.charge("promotion", "O005", 3, who="kim", path=uses)  # the budget is spent; names still runs
+    seen: list[Path] = []
+    real_load = heldout.load
+
+    async def watched_load(tmpdir, version):
+        seen.append(Path(tmpdir))
+        return await real_load(tmpdir, version)
+
+    monkeypatch.setattr(heldout, "load", watched_load)
+    line = asyncio.run(heldout.write_names(uses_path=uses, names_path=names_path, today="2027-02-06"))
+
+    assert expected and "held-out v3" in line
+    written = _json.loads(names_path.read_text(encoding="utf-8"))
+    assert written == {"version": 3, "names": sorted(expected)}
+    assert guards.load_heldout_names(3, names_path) == expected
+    assert seen and not seen[0].exists()  # the downloaded case is gone
+    last = heldout.read_uses(uses)[-1]
+    assert (last["kind"], last["points"], last["version"], last["date"]) == ("names", 0, 3, "2027-02-06")
+    assert heldout.points_left(heldout.read_uses(uses), 3) == 0
+    assert "names" not in run_mod.HELD_OUT_COSTS  # not a --use choice
+
+
+def _held_out_run(tmp_path: Path, run_id="20270205T101500Z-3fa2-heldout") -> Path:
+    d = tmp_path / "tmp" / "runs" / run_id
+    d.mkdir(parents=True)
+    (d / "results.json").write_text(_json.dumps({"held_out": {"version": 2}}), encoding="utf-8")
+    (d / "report.md").write_text("totals\n", encoding="utf-8")
+    return d
+
+
+def test_upload_run_goes_under_the_held_out_prefix(tmp_path, monkeypatch):
+    s3 = FakeS3().install(monkeypatch)
+    d = _held_out_run(tmp_path)
+    assert "uploaded" in asyncio.run(heldout.upload_run(d, pending_dir=tmp_path / "pending"))
+    assert sorted(s3.objects) == [f"rc3-eval/held-out/v2/runs/{d.name}/{f}"
+                                  for f in ("manifest.json", "report.md", "results.json")]
+    kept = heldout.keep_report(d, "totals only\n", tmp_path / "reports")
+    assert kept.name == f"{d.name}.md" and kept.read_text() == "totals only\n"
+
+
+def test_failed_upload_is_kept_pending_then_sent(tmp_path, monkeypatch):
+    s3 = FakeS3().install(monkeypatch)
+    pending = tmp_path / "pending"
+    d = _held_out_run(tmp_path)
+    s3.fail_on.add(f"rc3-eval/held-out/v2/runs/{d.name}/report.md")
+    line = asyncio.run(heldout.upload_run(d, pending_dir=pending))
+    assert "not uploaded" in line and not d.exists() and (pending / d.name / "results.json").is_file()
+    s3.fail_on.clear()
+    lines = asyncio.run(heldout.upload_pending(pending))
+    assert lines == [f"{d.name}: pushed 2 files; local copy deleted"]
+    assert not (pending / d.name).exists()
+    assert f"rc3-eval/held-out/v2/runs/{d.name}/manifest.json" in s3.objects
+
+
+def test_held_out_runs_are_refused_by_the_store():
+    with pytest.raises(store_mod.StoreError, match="never stored here"):
+        store_mod.check_run_id("20270205T101500Z-3fa2-heldout")
+
+
+def test_held_out_run_charges_first_and_leaves_no_files_on_error(tmp_path, monkeypatch):
+    uses = tmp_path / "uses.jsonl"
+    seen: dict[str, Path] = {}
+    monkeypatch.setattr(heldout, "current_version", lambda: 4)
+    monkeypatch.setattr(heldout, "USES_PATH", uses)
+
+    async def fake_load(tmpdir, version):
+        seen["tmp"] = Path(tmpdir)
+        (Path(tmpdir) / "cases" / "harbor_ep03").mkdir(parents=True)
+        (Path(tmpdir) / "cases" / "harbor_ep03" / "source.txt").write_text("held-out text")
+        return ["case"]
+
+    async def failing_run(*_args, **_kw):
+        raise RuntimeError("sandbox went away")
+
+    monkeypatch.setattr(heldout, "load", fake_load)
+    monkeypatch.setattr(run_mod, "run_cases", failing_run)
+    args = _args(candidate=None)
+    with pytest.raises(RuntimeError, match="sandbox went away"):
+        asyncio.run(run_mod.run_held_out(args, None))
+    assert not seen["tmp"].exists()
+    [use] = heldout.read_uses(uses)
+    assert use["version"] == 4 and use["kind"] == "decision" and use["run_id"].endswith("-heldout")
+
+
+def _scored(case_id, genre, q=0.8):
+    return {"case_id": case_id, "genre": genre, "draft": False, "repeat": 1, "status": "scored",
+            "run_id": f"job-{case_id}", "case_digest": "d", "scores": {
+                "judge_model": "m",
+                "questions": {"score": q, "questions": [{"id": "Q1", "answer": "secret answer", "grade": "correct",
+                                                         "reason": "secret reason"}],
+                              "must_not_checked": 1,
+                              "must_not_violations": [{"statement": "secret must-not", "evidence": "secret"}],
+                              "must_not_unanswered": []},
+                "moments": {"score": 1.0, "items": {"M1": True}},
+                "locked_lines": {"score": 0.5, "items": [{"text": "secret line", "status": "missing"}]},
+                "ending": {"score": 1.0, "kept": True},
+                "length": {"seconds": 58.0, "target": 60.0, "ratio": 58 / 60, "flagged": False},
+                "errors": {"codes": ["E_X"], "total": 1, "contract": "applied"},
+            }}
+
+
+def _held_results(show=False):
+    runs = [_scored("harbor_ep03", "romance-fantasy"), _scored("cove_ep02", "horror", q=0.4),
+            {"case_id": "reef_ep01", "genre": "horror", "draft": False, "repeat": 1, "status": "timeout",
+             "run_id": "job-reef", "reason": "took too long"}]
+    inputs = {"runner_git_sha": "abc", "runner_git_dirty": False, "backend_sha": "unknown", "backend_url": "http://x",
+              "config": {"qualityProfile": "p"}, "script_models": ["m"], "prompt_versions": {"rc3_story": ["v1"]},
+              "judge_model": "m", "repeats": 1}
+    return {"run_id": "20270205T101500Z-3fa2-heldout", "inputs": inputs, "runs": runs,
+            "summary": rep_mod.summarise(runs),
+            "held_out": {"version": 1, "use": "per_case" if show else "decision", "points": 3 if show else 1,
+                         "points_left": 9, "reason": "first held-out baseline", "show_cases": show}}
+
+
+def test_held_out_report_has_totals_only(tmp_path):
+    results = _held_results()
+    rep_mod.write(results, tmp_path, None)
+    text = (tmp_path / "report.md").read_text(encoding="utf-8")
+    for hidden in ("harbor_ep03", "cove_ep02", "reef_ep01", "job-", "secret", "took too long"):
+        assert hidden not in text
+    assert "## By genre" in text and "## Overall" in text and "timeout 1" in text
+    assert "| 2 | 0.60 |" in text  # overall questions mean over the two scored cases
+    stored = _json.loads((tmp_path / "results.json").read_text(encoding="utf-8"))
+    assert "secret" not in _json.dumps(stored)
+    scores = stored["runs"][0]["scores"]
+    assert scores["questions"] == {"score": 0.8, "grades": ["correct"], "must_not_checked": 1,
+                                   "must_not_violated": 1, "must_not_unanswered": 0}
+    # The stored numbers give the same metrics as the full scores.
+    assert rep_mod.metrics(scores) == rep_mod.metrics(results["runs"][0]["scores"])
+    assert not (tmp_path / "beats").exists()
+
+
+def test_held_out_report_with_cases_paid_for_reads_like_a_train_report(tmp_path):
+    results = _held_results(show=True)
+    rep_mod.write(results, tmp_path, None)
+    text = (tmp_path / "report.md").read_text(encoding="utf-8")
+    assert "harbor_ep03" in text and "## Cases" in text and "## Details" in text and "secret must-not" in text
+    assert "Held-out v1, use: per_case" in text and "held-out runs have no baseline" in text
+    assert "secret reason" in (tmp_path / "results.json").read_text(encoding="utf-8")
+
+
+def test_the_kept_report_has_totals_only_even_when_cases_were_paid_for():
+    """#1086 S8: the copy on this machine never gives a free second look at per-case results."""
+    import inspect
+
+    text = rep_mod.render_held_out(_held_results(show=True))
+    for hidden in ("harbor_ep03", "cove_ep02", "reef_ep01", "job-", "secret", "took too long", "## Cases"):
+        assert hidden not in text
+    assert "printed once" in text and "## Overall" in text
+    source = inspect.getsource(run_mod.run_held_out)
+    assert "heldout.keep_report(out_dir, report.render_held_out(" in source
+
+
+def test_held_out_run_never_reaches_the_shared_store():
+    """#1086 S8: a ``heldout`` run ID, the folder in the temporary directory, ``upload_run`` after the report, and no
+    ``push_or_mark``."""
+    import inspect
+
+    tree = ast.parse(inspect.getsource(run_mod.run_held_out).lstrip())
+    calls = {ast.unparse(c.func): c for c in ast.walk(tree) if isinstance(c, ast.Call)}
+    assert [a.value for a in calls["new_run_id"].args] == ["heldout"]
+    assert "store.push_or_mark" not in calls and "STATE_DIR" not in ast.unparse(tree)
+    assert calls["heldout.charge"].lineno < calls["heldout.load"].lineno
+    assert calls["report.write"].lineno < calls["heldout.keep_report"].lineno < calls["heldout.upload_run"].lineno

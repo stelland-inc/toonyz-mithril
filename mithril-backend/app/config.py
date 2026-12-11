@@ -1,5 +1,6 @@
 """Application configuration using Pydantic Settings."""
 
+import logging
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -14,6 +15,15 @@ V4_STAGING_PREREQUISITES = (
     "rc3_constrained_staging_enabled",
     "rc3_state_v2_readers_enabled",
 )
+
+
+def _warn_blocking_rules_without_v4(settings: "Settings") -> None:
+    """SC-2 (review SC2-R-L2): the blocking prompt rules act on the v4 staging path only. On without it, they do nothing;
+    said once at startup, so the setting is never mistaken for one that works."""
+    if settings.rc3_blocking_prompt_enabled and not settings.rc3_constrained_staging_v4_enabled:
+        logging.getLogger(__name__).warning(
+            "rc3_blocking_prompt_enabled is on but rc3_constrained_staging_v4_enabled is off: the blocking prompt rules "
+            "act on the v4 staging path only, so nothing changes")
 
 
 def _refuse_v4_staging_without_its_prerequisites(settings: "Settings") -> None:
@@ -60,6 +70,7 @@ class Settings(BaseSettings):
         apply_profile(self)
         # RC4 SA-P4 P4-C-7b (owner decision B2): checked after the profile, so the profile's switches count.
         _refuse_v4_staging_without_its_prerequisites(self)
+        _warn_blocking_rules_without_v4(self)
         _refuse_candidates_outside_sandbox(self)
         return self
 
@@ -477,6 +488,18 @@ class Settings(BaseSettings):
     # workflow contract, the scene graph, constrained staging and the v2 readers are all on (F7). Off by default, in no
     # quality profile; the v4 prompt has never been sent to a provider, so turning it on needs its own paid probe.
     rc3_constrained_staging_v4_enabled: bool = False
+    # SC-2 / E-01 (owner decision E12, 2026-12-03; ported from 3153c3bf): on the v4 staging path only, the BLOCKING
+    # rules are appended to the v4 staging prompt (``BLOCKING_STAGING_PROMPTS``) and each shot whose take
+    # names faces is sent its ``faces_seen``. The reply schema, the calls and the checks are v4's, unchanged. OFF in
+    # every environment, development included, and in no quality profile: it has not been run on the real model, and
+    # turning it on anywhere needs the owner's paid staging check first. Off, every staging request is byte-identical
+    # (tests/test_rc3_sc2_staging_off_baseline.py); off the v4 path it does nothing.
+    # SC-2c (app/core/rc3_presence.py): on, it also runs the staging presence check, whose findings ride in each
+    # scene's one repair call (at most one extra call for a scene nothing else sent to repair). AC-SC2C-1: MUST NOT be
+    # turned on anywhere until the SC-2c paid check on QA-S1 (docs packet sc2c-2026-12-03, 06-paid-check-plan) has run
+    # on the owner's own yes and is not refuted; AC-SC2C-2 to AC-SC2C-5 are in
+    # intent/rc3-step3-foundation/activation-register.md (section "SC-2c").
+    rc3_blocking_prompt_enabled: bool = False
     # RC4 SA-P4 P4-C-1: each Taskiq worker process registers the 17 RC4 v2 scene-state readers at
     # WORKER_STARTUP, before it fetches a task, and refuses to start if the registry is not exactly those
     # readers (app/workers/worker_startup.py). Off: nothing is registered or imported, and a stamped graph
@@ -1225,6 +1248,58 @@ class Settings(BaseSettings):
     # crops and records as they are now and records what changed since (renderPins.keyframe): reported, never
     # redrawn. No request changes; off, nothing is read or written.
     rc4_render_pins_enabled: bool = False
+    # C-06 (S3-205, M7): with the scene graph's staging and the sheet look on, the LOOK block of a keyframe gives each
+    # character with an approved Step 3 record version for its state in the scene that version's look text (shared
+    # traits filled in, the state's own and the scene's outfit or condition applied, the owner's correction included),
+    # in English only (Question B, proposed), and its clip is sent the same lines. Read only from the Step 3 package
+    # (K-3), through C-07's gated reader (rc3_step3_records_enabled with the foundation switch, the opt-in list, never
+    # the frozen project). A character with no usable approved version keeps today's line; a hidden face gets no face
+    # words. Off, nothing is read or written and every request is byte-identical.
+    rc4_approved_look_text_enabled: bool = False
+    # C-12 (S3-202, M2): a character sheet the RC3 sheets step draws is drawn from its script ID's approved Step 3 record
+    # version (shared traits, then the ID's own state; the owner's correction included), in English only (Question B,
+    # proposed), with C-06's words, through a new template function: no card line, no PD-edited prompt, no edit
+    # instruction. A hidden face (the source's constraint, or an approved rule for every scene) gets no face words. The
+    # page reads the looks from GET /rc4-sheet-looks, only through C-07's gated package reader (the Step 3 records switch
+    # with the foundation switch, the opt-in list, never the frozen project). A character with no usable approved
+    # version is drawn as today, and the draw records why. Off, the route answers 404, the page reads nothing and every
+    # sheet request is byte-identical.
+    rc4_sheet_from_record_enabled: bool = False
+    # CD-105 (audit cd105-2026-12-08, F-1/F-2/F-3/F-4a/F-5a/F-5b/F-8; owner: "make sure no information gets lost between
+    # steps"): who stands on which side of a door reaches the keyframe and the clip, also for a place without a
+    # Background Bible room. The clip's STAGING keeps the keyframe's split place; each in-frame line names its zone and
+    # its side of the door; one line says STAGING wins over the text above it; what lies beyond an open or ajar door is
+    # named and "ajar" glossed once; FRAMING says where the camera stands when the foreground gives it; a roomless shot
+    # that shows or looks through the far side of a door is flagged (FAR_SIDE_HAS_NO_PICTURE); a roomless zone described
+    # as outside counts as beyond the place, so a shot whose camera or zone is there gets the outside SET; the keyframe
+    # check asks each person's side in a split shot and does not check a shot beyond the place against the interior.
+    # Stamped (v2) scene graphs only. Code-built text: no model template moves. In no quality profile. Off, no new
+    # argument reaches any reader and every request is byte-identical (tests/test_cd105_handoff_off_baseline.py).
+    # CD-106 (the same switch; audit F-6, the 06 half, F-7, F-4b): the storyboard (05) and the video instructions (06)
+    # get each shot's facts from the walked scene graph (`shot_facts`, with the `*_facts` template variants: eight
+    # lock entries); a held prop that is a Step 3 item with a drawn sheet brings that sheet to the keyframe (a code-side
+    # map, no staging prompt change); a keyframe close-up keeps its over-the-shoulder partner as a blurred shoulder at
+    # the frame edge (STAGING, FRAMING, the check's head count). Off: byte-identical
+    # (tests/test_cd106_shot_facts_off_baseline.py).
+    rc3_handoff_carry_enabled: bool = False
+    # CD-109 (Step 4/5 consistency initiative, 2026-12-09; owner: "Step 5 must not start with contradictory Step 4
+    # data", "do not silently accept visually inconsistent outputs"). With rc3_handoff_carry_enabled and the scene graph
+    # also on: (1) a deterministic Step 4 gate in the storyboard job (Direction vs STAGING before 05 is paid for; 05's
+    # prose vs STAGING and shot_facts before any keyframe is queued); a contradiction is a checkError with the shot,
+    # the fields, their sources and versions, so no keyframe is queued; (2) keyframe request fixes: the edge partner's
+    # hair and outfit, the room's walls from the place record when there is no Bible room, a threshold SET and camera
+    # for a split shot with no foreground person, the interior picture demoted when the camera stands outside; (3) a
+    # keyframe acceptance gate: a frame with a hard visual-QA finding or a blocking reference warning cannot be
+    # approved, so Step 6 cannot start. Off: byte-identical (tests/test_cd109_off_baseline.py).
+    rc3_step45_consistency_enabled: bool = False
+    # S2-A (output-first step 2, slice A, 2026-12-09; docs/audit/s2a-request-fixes-2026-12-09): three keyframe request
+    # fixes the $0 replay of the 12-09 demo still showed with CD-109 on, acting only with rc3_step45_consistency_enabled,
+    # rc3_handoff_carry_enabled and the scene graph also on (rc3_step5_request_fixes.enabled): A1 a camera inside the
+    # place at its door looking out gets the room picture demoted to the door's look (or left out) instead of the set;
+    # A2 a blocked door is worded as blocking, never as held open; A3 a prop description carried over a scene boundary
+    # drops its momentary state (ringing, vibrating, an alarm on screen). Off: byte-identical
+    # (tests/test_s2a_off_baseline.py).
+    rc3_step5_request_fixes_enabled: bool = False
 
     # --- Stream F1 · CEO Feature 1, adaptation fidelity (master plan 2026-11-27 §2, §3). Append-only; every switch off
     # by default, and off leaves the stored data byte-identical (snapshot in tests/test_rc3_adaptation_rules.py). ------
@@ -1265,6 +1340,44 @@ class Settings(BaseSettings):
     # source that cannot be read or no longer matches the run, the request is the one sent with the switch off. The
     # editor pass and the video-instruction step (06) are not changed.
     rc4_direction_source_paragraphs_enabled: bool = False
+    # E-04c (E04B-D1 b, E04B-D3), on the switch below, rc3_step3_planning_enabled: the storyboard compares its package
+    # with the one its direction stored (step3Planning.directionPackage: current, changed or unknown; never a refusal),
+    # the submit route copies what the gate said onto the direction (step3Gate), and the page config says the switch is
+    # on (step3Planning), so the page marks a direction started past a stop and a storyboard whose characters changed
+    # since its direction. Off: all three are as before (tests/test_rc4_e04c_off_baseline.py).
+    # E-04 (S3-206; CD-61: Q3 and Q7 as the Step 3 proposal states them): Direction (03), staging (the v4 path) and the
+    # storyboard (05) read the Step 3 package (K-3, A-19): approved facts only, English only (Question B, CD-47).
+    # Direction is sent each scene's approved people's behaviour facts (personality, speech; never a role or a
+    # relationship, Q7), v4 staging each person's outfit from their state in that scene, the storyboard each person's
+    # approved look. Read only through the package's gate (rc3_step3_records_enabled with the foundation switch, the
+    # opt-in list, never the frozen project): Direction reuses the package E-03 builds at direction time; the storyboard
+    # builds one through the render's gated reader after the person check. Each step records what it sent
+    # (``step3Planning``: IDs and codes only). A request with nothing approved to send is unchanged. OFF in every
+    # environment and in no quality profile: it changes text-model requests and needs paid validation (PV-12). Off,
+    # every Direction, staging and storyboard request is byte-identical (tests/test_rc4_e04_planning_off_baseline.py).
+    # AC-E04-1: MUST NOT be turned on anywhere until E-04b (S3-110, the graded gate: warn or stop when main characters
+    # are not approved, an override recorded with its reason) exists; CD-61 switches the two on together. Its other
+    # activation conditions are in intent/rc3-step3-foundation/activation-register.md (section "E-04").
+    # E-04b (S3-110): this switch also turns on the graded gate on the Direction submit route (manual and automatic
+    # start): a main or supporting character, or one whose role is not known, that is not approved stops Direction (409
+    # step3_not_ready) unless a person on rc3_step3_approver_uids starts it with a written reason, stored beside the
+    # direction (directions/{d}/step3/gate); extras, groups and narrators only warn. Off: the route is today's.
+    rc3_step3_planning_enabled: bool = False
+
+    # --- Stream D · quality checks and measurement (master plan 2026-11-27 §2, §3). Append-only; every switch off by
+    # default, in no quality profile, and off leaves every check byte-identical. ---------------------------------------
+    # D-04 (S3-316, M10; CD-72: built warn-only, switch off): with rc3_visual_qa_enabled, rc3_scene_graph_enabled and
+    # rc3_sheet_look_enabled on, the keyframe and clip checks also ask, per shot, about the approved Step 3 record of each
+    # character in the frame: its hair, its outfit (where LOOK prints the costume), its marks (not for a hidden face), and
+    # that a face the record hides is hidden; no face or expression question for a hidden face. Only approved values
+    # (C-06's look, read through C-07's gated package reader: the Step 3 records switch with the foundation switch, the
+    # opt-in list, never the frozen project), English only (Question B, proposed). Warn-only: every such question is
+    # soft, so it never redraws, escalates or blocks; a kind acts only after D-07's calibration gate. The questions share
+    # the check's one vision call with the card questions, so where a card kind can act (rc3_visual_qa_redraw_kinds set)
+    # they can change a card answer and so an automatic redraw (quality-register AQ-7). The check records what it asked
+    # from (``visualQa.recordQuestions``). Not in rc3_env_config.EXTRA_KEYS: it changes no generation request directly.
+    # Off, nothing is read and every check is byte-identical (tests/test_rc4_d04_record_questions_off_baseline.py).
+    rc4_record_check_questions_enabled: bool = False
 
 
 @lru_cache

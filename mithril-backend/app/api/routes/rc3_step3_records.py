@@ -11,9 +11,17 @@ suggestion, approves a version, and answers the questions the resolver raises. W
 - ``POST /rc3-step3-records/approve``: approve a version, carried out by ``Rc3Step3Store.submit`` (Store Phase 5, A-08);
 - ``POST /rc3-step3-records/answer``: the owner's answer to a question the resolver raised, carried out by
   ``Rc3Step3Store.submit_links`` (Store Phase 3, A-06) against the run the server makes from the project's own glossary
-  (``rc3_step3_resolver.entries``), never a run from the page.
+  (``rc3_step3_resolver.entries``), never a run from the page. CD-103: with the page's ``run_id``, that run also names
+  the people the run's script adds (``server_run``);
+- ``POST /rc3-step3-records/start`` (first records, M1V-D1, CD-79): the project's first records, made from what it
+  already has by M1-5's plan and written by the Store (``rc3_step3_first_records``: one ``resolve`` of the glossary's
+  run in ``script:import``'s name, then the plan's sheets and age suggestions). Not a decision: no session reference;
+- ``GET  /rc3-step3-records/cast`` (S3-207, G-03): which records share which scenes of the script of one run, for the cast
+  side by side. Read through the K-3 package's entry point (``rc3_step3_package.build_for_episode``), the one gated
+  reader of the episode's links, with the run's script as the server stores it and no paragraphs; only each scene's
+  record keys and the states its IDs stand for are answered. Read only: the page compares the looks itself.
 
-Both are decisions: each records the reference of the session it was made in (AR-b), which reaches this module only
+Approve and answer are decisions: each records the reference of the session it was made in (AR-b), which reaches this module only
 through SP-1 (``app.api.rc3_session_ref``, CD-34): the proxy's internal header, read only beside the internal secret and
 turned at once into its reference. Without one (no key configured, a caller that is not the proxy) the decision is
 refused with ``session_ref`` before the Store is called, and the Store refuses it too (``SESSION_REF``). Until SP-1 they
@@ -34,6 +42,14 @@ the project the session was just checked against (``_allowed``: switch, opt-in, 
 and writers list for a change), before the Store is called.
 Records live under ``projects/{id}`` (a project's own records; series records wait for the Q13 gate). Nothing here builds
 or changes any image, clip or video request, and nothing here calls a model.
+
+**CD-103 (2026-12-07): people the script adds.** The script writer may name a person the glossary does not have. With the
+page's run (``run_id`` on the list and on an answer, checked as a document name before it is read), the server's run is
+the glossary's entries and each such person (``rc3_script_characters.script_only``: the resolver's script IDs, audit
+C-03), so the owner is **asked** about them ("a new character?") and the existing answer makes the record. Only once the
+glossary's own people have their records (the first records): before that a script person answered "new" would keep the
+start from making them (the resolver makes a whole entry only where nothing of its kind exists yet). Without ``run_id``,
+or for a run that is not there, the glossary's run as before; the start never reads a run.
 """
 
 from __future__ import annotations
@@ -50,9 +66,12 @@ from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import require_project_access, require_project_owner
 from app.api.rc3_session_ref import SessionReference, references_can_be_made
 from app.config import get_settings
+from app.core import rc3_script_characters as script_characters
 from app.core import rc3_step3_access as access
+from app.core import rc3_step3_package
 from app.core import rc3_step3_resolver as resolver
 from app.core import rc3_step3_versions as versions
+from app.services import rc3_step3_first_records as first_records
 from app.services import rc3_step3_store as store_module
 
 logger = logging.getLogger(__name__)
@@ -72,6 +91,7 @@ ANSWER_REASON = "answered on the character page"
 FROZEN_PROJECTS = access.FROZEN_PROJECTS
 _REQUEST_ID = r"^[A-Za-z0-9_-]{8,128}$"
 _RECORD_KEY = r"^[A-Za-z][A-Za-z0-9_]{0,79}$"
+_RUN_ID = r"^[A-Za-z0-9_-]{1,128}$"  # a run's document name under ``projects/{id}/rc3Runs``
 
 _store: store_module.Rc3Step3Store | None = None
 _client: Any = None
@@ -190,11 +210,30 @@ async def record_keys(root: str) -> tuple[list[str], bool]:
     return sorted(keys), more
 
 
-def available() -> dict[str, bool]:
+def available(start: bool = False) -> dict[str, bool]:
     """What the routes carry out. Approve and answer need a usable session reference key on the server (SA-D7): without
-    one every decision is refused, so the page does not offer them (a key that is set but too short included, review L1)."""
+    one every decision is refused, so the page does not offer them (a key that is set but too short included, review L1).
+    ``start`` (FRR-5): whether this person may start the first records here (``start_allowed``); only the list says so."""
     decides = references_can_be_made()
-    return {"read": True, "change": True, "approve": decides, "answer": decides}
+    return {"read": True, "change": True, "approve": decides, "answer": decides, "start": start}
+
+
+async def start_allowed(project_id: str, user: AuthenticatedUser, scope_open: bool) -> bool:
+    """FRR-5: whether the start would let this person through: the project's scope is open to the Store (no series),
+    and the person is its owner, on the writers list and on the Store's approver allowlist. Asked after the list's own
+    access check, so it reveals nothing of the opt-in list to anyone who may not read the project."""
+    uid = getattr(user, "uid", None)
+    if not scope_open or not isinstance(uid, str) or not uid or uid not in get_settings().rc3_step3_records_writers:
+        return False
+    if get_store().refuses(f"owner:{uid}"):
+        return False
+    try:
+        await require_project_owner(project_id, user)
+    except HTTPException as err:
+        if err.status_code != status.HTTP_403_FORBIDDEN:
+            raise
+        return False
+    return True
 
 
 async def read_for_page(root: str, key: str) -> store_module.RecordRead:
@@ -210,17 +249,38 @@ async def read_for_page(root: str, key: str) -> store_module.RecordRead:
 
 
 @router.get("")
-async def list_records(project_id: str, user: AuthenticatedUser) -> dict:
+async def list_records(project_id: str, user: AuthenticatedUser, run_id: str | None = None) -> dict:
     root = await _allowed(project_id, user, write=False)
+    checked_run(run_id)
     keys, more = await record_keys(root)
     shown = []
     for key in keys:
         made = page_record(key, await read_for_page(root, key))
         if made is not None:
             shown.append(made)
-    # Questions are the resolver's, kept with the episode's links and answer log (Store Phase 3). Until then none is
-    # stored, so none is listed.
-    return {"records": shown, "more": more, "questions": [], "available": available()}
+    questions, scope_open = await open_questions(root, project_id, run_id)
+    return {"records": shown, "more": more, "questions": questions,
+            "available": available(start=await start_allowed(project_id, user, scope_open))}
+
+
+async def open_questions(root: str, project_id: str, run_id: str | None) -> tuple[list[dict[str, Any]], bool]:
+    """The resolver's open questions (first records, CD-79): the run as the server makes it (``server_run``: the
+    glossary's, and with ``run_id`` the people its script adds, CD-103; the very run ``/answer`` resolves again) read
+    against the episode's links and answer log (Store Phase 3), each in M1-4's own shape, which the page and ``/answer``
+    take. Read only. A read the Store refuses for the project's scope, or an episode it cannot read, lists no question
+    (logged): the records listing answers as before. The second value says whether the Store read the episode at all
+    (FRR-5: no start is offered where it cannot)."""
+    try:
+        entries, report = await run_and_report(root, project_id, run_id)
+        if report is None:
+            report = await get_store().questions(root, entries)
+    except ValueError as err:
+        code = getattr(err, "code", None)
+        if not isinstance(code, str):
+            raise
+        logger.info("[STEP3-RECORDS] %s: no questions listed: %s", root, code)
+        return [], False
+    return report["questions"], True
 
 
 @router.get("/record")
@@ -232,6 +292,63 @@ async def read_record(project_id: str, record_key: str, user: AuthenticatedUser)
     if made is None:
         raise _refused("record_unknown", "There is no such record", status.HTTP_404_NOT_FOUND)
     return {"record": made, "available": available()}
+
+
+# --- the cast side by side (S3-207, G-03) --------------------------------------------------------------------------
+
+
+async def read_run(project_id: str, run_id: str) -> dict[str, Any] | None:
+    """The run the page shows, as stored (``projects/{id}/rc3Runs/{run}``); None when there is none."""
+    from app.services.firestore import get_rc3_run_service
+
+    return await get_rc3_run_service().get_run(project_id, run_id)
+
+
+def cast_of(package: dict[str, Any]) -> list[dict[str, Any]]:
+    """Each scene of a package, in the script's order and numbered from 1, with the records in it in the order its lines
+    name them: each record's key and the states its IDs in the scene stand for (sorted; none for a record in the scene
+    by a paragraph only). An ID no link holds has no record, so no card: it is left out, and no script ID is answered."""
+    lookup = package["lookup"]
+    scenes = []
+    for number, (scene_id, scene) in enumerate(package["scenes"].items(), start=1):
+        cast = []
+        for member in scene["cast"]:
+            if member["recordKey"] is None:
+                continue
+            states = {lookup[i]["stateKey"] for i in member["ids"] if i in lookup}
+            cast.append({"recordKey": member["recordKey"], "stateKeys": sorted(s for s in states if s is not None)})
+        scenes.append({"sceneId": scene_id, "number": number, "cast": cast})
+    return scenes
+
+
+@router.get("/cast")
+async def read_cast(project_id: str, run_id: str, user: AuthenticatedUser) -> dict:
+    """Which records share which scenes of the run's script. The switch, the opt-in list and the person first
+    (``_allowed``); then the run; then the episode's links through the package's entry point, which asks the switch and
+    the opt-in again with the server's settings. Paragraphs are not read (no source text is fetched): a record in a scene
+    only by a paragraph (``appearsIn``) is not in its cast here."""
+    root = await _allowed(project_id, user, write=False)
+    if not isinstance(run_id, str) or not re.fullmatch(_RUN_ID, run_id):
+        raise _refused("run_unknown", "There is no such script", status.HTTP_404_NOT_FOUND)
+    stored = await read_run(project_id, run_id)
+    script = stored.get("script") if isinstance(stored, dict) else None
+    if not isinstance(script, dict):
+        raise _refused("run_unknown", "There is no such script", status.HTTP_404_NOT_FOUND)
+    try:
+        package = await rc3_step3_package.build_for_episode(get_store(), root, script=script, paragraphs=[])
+    except rc3_step3_package.PackageError as err:
+        if err.code == rc3_step3_package.OFF:
+            raise _refused("step3_records_disabled", "Step 3 records are off for this deployment",
+                           status.HTTP_404_NOT_FOUND) from err
+        if err.code == rc3_step3_package.NOT_OPTED_IN:
+            raise _forbidden() from err
+        raise _refused("script_unreadable", "The scenes of this script cannot be read") from err
+    except ValueError as err:
+        code = getattr(err, "code", None)
+        if not isinstance(code, str):
+            raise
+        raise _refused(code.lower(), "These records cannot be read here") from err
+    return {"scenes": cast_of(package)}
 
 
 # --- changing -----------------------------------------------------------------------------------------------------
@@ -303,6 +420,8 @@ class Step3AnswerRequest(BaseModel):
     request_id: str = Field(pattern=_REQUEST_ID)
     question_ids: list[str] = Field(min_length=1, max_length=100)
     reply: Step3AnswerReply
+    # CD-103: the page's run, whose script may name people the glossary does not (``server_run``). None: the glossary's.
+    run_id: str | None = Field(default=None, pattern=_RUN_ID)
 
 
 def _decided_in(session_ref: str | None) -> str:
@@ -329,13 +448,65 @@ def store_reply(reply: Step3AnswerReply) -> dict[str, Any]:
     return {key: value for key, value in given.items() if value is not None}
 
 
-async def project_run(project_id: str) -> list[dict[str, Any]]:
-    """The run the server makes from the project's glossary as it stands (``resolver.entries``). The Store resolves it
-    again before it takes the answer: a question that run no longer asks is refused."""
+async def project_glossary(project_id: str) -> Any:
+    """The project's glossary as it stands (``idConverter/data``)."""
     from app.services.firestore import get_id_converter_service
 
-    glossary = ((await get_id_converter_service().get_data(project_id)) or {}).get("glossary")
-    return resolver.entries(glossary)
+    return ((await get_id_converter_service().get_data(project_id)) or {}).get("glossary")
+
+
+def checked_run(run_id: str | None) -> None:
+    """CD-103: a run ID the page sent is a run's document name (as the cast route takes it), refused before anything is
+    read; None is no run."""
+    if run_id is not None and not re.fullmatch(_RUN_ID, run_id):
+        raise _refused("run_unknown", "There is no such script", status.HTTP_404_NOT_FOUND)
+
+
+def has_new_people(report: dict[str, Any]) -> bool:
+    """Whether the glossary's run still has a person the episode has no record of (the resolver's ``new``: nothing of
+    their kind exists yet, so the first records were not made)."""
+    return any(entry["type"] == resolver.CHARACTER for entry in report["new"])
+
+
+async def server_run(root: str, project_id: str, run_id: str | None) -> list[dict[str, Any]]:
+    """CD-103: the run the list's questions and an answer are read against (``run_and_report``)."""
+    return (await run_and_report(root, project_id, run_id))[0]
+
+
+async def run_and_report(root: str, project_id: str,
+                         run_id: str | None) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    """CD-103: the run the list's questions and an answer are read against, and the resolver's report of exactly that run
+    where reading it was needed (else None). The run the server makes from the project's glossary as it stands
+    (``resolver.entries``; the Store resolves it again before it takes an answer: a question that run no longer asks is
+    refused); with ``run_id``, also each person the
+    run's script names that the glossary does not list (``script_only``, from the run's script and story pack) and no
+    link of the episode holds yet, each one an entry of its own that the resolver only ever asks about. Read only.
+
+    - Not while the glossary's own people have no records yet (``has_new_people``, read on the glossary's run alone): their
+      first records come first. A script person answered "new" before would keep the start from making them.
+    - An ID a link holds already has its record: it is left out, so its name never stands beside the glossary's (a script
+      written before Step 1 ran again names its people by their older IDs; the glossary's new ID of the same name is then
+      attached by name as before, never asked as "named twice").
+    - A run that is not there, or whose script names no one new: the glossary's run."""
+    glossary = await project_glossary(project_id)
+    entries = resolver.entries(glossary)
+    if run_id is None:
+        return entries, None
+    stored = await read_run(project_id, run_id)
+    stored = stored if isinstance(stored, dict) else {}
+    added = script_characters.script_only(stored.get("script"), stored.get("storyPack"), glossary)
+    if not added:
+        return entries, None
+    alone = await get_store().questions(root, entries)
+    if has_new_people(alone):
+        return entries, alone
+    whole = resolver.entries(glossary, added)
+    report = await get_store().questions(root, whole)
+    held = {item["id"] for item in report["held"] if item["from"] == "script"}
+    if not held:
+        return whole, report
+    added = [item for item in added if item["id"] not in held]
+    return (resolver.entries(glossary, added), None) if added else (entries, alone)
 
 
 @router.post("/approve")
@@ -351,7 +522,65 @@ async def answer_question(body: Step3AnswerRequest, user: AuthenticatedUser, ses
     root = await _allowed(body.project_id, user, write=True)
     by = writer(user)
     decided_in = _decided_in(session_ref)
+    try:
+        entries = await server_run(root, body.project_id, body.run_id)
+    except ValueError as err:  # CD-103: the episode read for the page's run, refused for the project's scope
+        code = getattr(err, "code", None)
+        if not isinstance(code, str):
+            raise
+        raise _refused(code.lower(), "These records cannot be read here") from err
     request = {"requestId": body.request_id, "kind": "answer", "reason": ANSWER_REASON,
-               "run": await project_run(body.project_id), "questionIds": list(body.question_ids),
+               "run": entries, "questionIds": list(body.question_ids),
                "reply": store_reply(body.reply)}
     return answered(await get_store().submit_links(request, root=root, by=by, session_ref=decided_in))
+
+
+# --- the first records (finding M1V-D1, CD-79) -------------------------------------------------------------------------
+
+
+class Step3StartRequest(BaseModel):
+    project_id: str
+
+
+# The Store's scope refusals the page words, as the route's codes (anything else of the Store's planner is not importable).
+_SCOPE_CODES = frozenset({"SERIES_GATE_CLOSED", "NO_PROJECT", "SERIES_ID", "SCOPE_MOVED", "PIN_STORED"})
+
+
+@router.post("/start")
+async def start_records(body: Step3StartRequest, user: AuthenticatedUser) -> dict:
+    """The project's first records, made from what it already has (``rc3_step3_first_records``). Access as for a change
+    (switch, opt-in, owner, writers list), and the Store's approver allowlist, which a change of the person's own must
+    meet too. No session reference: nothing is decided (every fact is a suggestion; the Store asks a reference only of
+    approve, discard, confirm and an answer). What is written is written by ``script:import`` (M1-5); the person who
+    started it is logged."""
+    root = await _allowed(body.project_id, user, write=True)
+    person = writer(user)
+    store = get_store()
+    if store.refuses(person):
+        raise _refused("not_approver", "Only the people the server lists can make records", status.HTTP_403_FORBIDDEN)
+    logger.info("[STEP3-START] %s started by %s", root, person)
+    try:
+        result, summary = await first_records.start(store, root, body.project_id, person)
+    except first_records.StartRefused as err:
+        logger.warning("[STEP3-START] %s: nothing written: %s", root, err)
+        if err.code == first_records.BUSY:
+            raise _refused("busy", "The project changed while it was read; try again",
+                           status.HTTP_503_SERVICE_UNAVAILABLE) from err
+        raise _refused(err.code, "These records cannot be made from this project's data") from err
+    except ValueError as err:
+        code = getattr(err, "code", None)
+        if not isinstance(code, str):
+            raise
+        if code not in _SCOPE_CODES:
+            logger.error("[STEP3-START] %s: the Store refused reading the episode: %s", root, code)
+            raise _refused("not_importable", "These records cannot be made from this project's data") from err
+        raise _refused(code.lower(), "Records cannot be made for this project here") from err
+    done = answered(result)
+    # FRR-2: "partial" whenever anything of it was not written (``notWritten``: each count with its own reason, CD-81)
+    if any(count > 0 for count in summary["notWritten"].values()):
+        outcome = "partial"
+    elif any(summary[part] > 0 for part in ("made", "attached", "linked", "filled")):
+        outcome = "written"
+    else:
+        outcome = "nothing_new"
+    return {"outcome": outcome, "answer": summary, "stored": done["outcome"]}

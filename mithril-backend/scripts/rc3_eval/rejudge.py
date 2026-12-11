@@ -1,14 +1,17 @@
 """Re-score K1/K2 of scored runs again and again, to measure the judge's own noise (#1075 J1-J3, S5).
 
-    python -m scripts.rc3_eval.rejudge <run dir> [--times 3] [--concurrency 3]
+    python -m scripts.rc3_eval.rejudge <run dir or run ID> [--times 3] [--concurrency 3]
 
 For each scored run in ``<run dir>/results.json`` this reads the run back from sandbox, checks that neither the script
 nor the case has changed since the run, and calls the K1/K2 judge ``--times`` times with the judge model the run
 recorded. Nothing is regenerated: the same script is judged each time, so what varies is the judge alone.
 
-Writes ``rejudge.json`` in the run dir. Runs whose script or case changed, or whose case is missing or no longer
-loads, are listed under ``skipped`` with the reason. If the judge prompts' versions differ from the ones the run
-recorded, the whole run dir is refused.
+A run ID that isn't on this machine is pulled from the shared store first (#1086 R1).
+
+Writes ``rejudge.json`` in the run dir and pushes it to the shared store, where it replaces any earlier one; if the
+push fails, the run dir is marked ``NOT_UPLOADED`` for ``store.py push --pending`` (#1086 S9). Runs whose script or
+case changed, or whose case is missing or no longer loads, are listed under ``skipped`` with the reason. If the judge
+prompts' versions differ from the ones the run recorded, the whole run dir is refused.
 """
 
 from __future__ import annotations
@@ -86,11 +89,14 @@ def judging(scores: dict[str, Any]) -> dict[str, Any]:
 async def rejudge_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> int:
     from app.prompts.rc3_eval_answer import ACTIVE_RC3_EVAL_ANSWER_PROMPT as ANSWER
     from app.prompts.rc3_eval_grade import ACTIVE_RC3_EVAL_GRADE_PROMPT as GRADE
-    from scripts.rc3_eval import score
+    from scripts.rc3_eval import score, store
     from scripts.rc3_eval.case import case_digest
     from scripts.rc3_eval.sandbox_client import SandboxClient
 
-    run_dir = Path(args.run_dir)
+    try:
+        run_dir = await store.resolve_run(args.run_dir)  # #1086 R1
+    except store.StoreError as err:
+        raise SystemExit(str(err)) from None
     try:
         results = json.loads((run_dir / "results.json").read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -153,12 +159,13 @@ async def rejudge_all(args: argparse.Namespace, sandbox: _sandbox.Sandbox) -> in
     path = run_dir / "rejudge.json"
     path.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     _say(f"wrote {path}: {len(out['runs'])} re-judged, {len(out['skipped'])} skipped")
+    _say(await store.push_or_mark(run_dir))  # #1086 R1, S9: never changes the exit code
     return 1 if out["skipped"] else 0
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("run_dir", help="a run directory under .rc3_eval/runs/")
+    parser.add_argument("run_dir", help="a run dir or run ID")
     parser.add_argument("--times", type=int, default=DEFAULT_TIMES, help="judgings per run")
     parser.add_argument("--concurrency", type=int, default=DEFAULT_CONCURRENCY, help="judge calls at a time")
     parser.add_argument("--env-file", default=_sandbox.DEFAULT_ENV_FILE)

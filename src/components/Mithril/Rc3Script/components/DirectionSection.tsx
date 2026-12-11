@@ -45,6 +45,9 @@ import { StageBoard, stageShotAlerts } from "./StageBoard";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
 import { rc3ApproveLabel, rc3HasCurrentStoryboard, rc3AutoStartErrorText } from "../utils/autoStart";
 import { useRc3DirectionOrchestrator, type Rc3DirectionJobUpdate } from "../hooks/useRc3DirectionOrchestrator";
+import { STEP3_NOT_READY, parseStep3Gate, step3OverrideIds, step3RefusalText, type Rc3Step3Gate } from "../utils/step3Gate";
+import { Step3GateNotice, Step3GateWarning } from "./Step3GateNotice";
+import { Step3DirectionMark } from "./Step3PlanningMarks";
 import { rc3CallUrl } from "../utils/brief";
 import { StoryboardSection } from "./StoryboardSection";
 import { beatTextById, isRc3DirectionEditable, sheetChangeLabel, sheetDisplayNames } from "../utils/direction";
@@ -295,6 +298,8 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
 
   return (
     <div ref={top} className="scroll-mt-[var(--ws-sticky-top,0px)] space-y-5">
+      {/* E-04c (E04B-D3): started past the character approval check; only while its switch is on. */}
+      <Step3DirectionMark step3Gate={direction.step3Gate} nameOf={nameOf} />
       {direction.direction && (
         <ViewTabs tabs={tabs} value={shown} onChange={setView}>
           <p className="hidden pb-1 text-sm text-ink-muted sm:block xl:hidden" data-testid="direction-readiness-line">
@@ -550,6 +555,15 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [jobError, setJobError] = useState<string | null>(null);
+  // E-04b (S3-110): the character approval check stopped the start (a notice with a start-anyway box), or let it go
+  // with extras not approved yet (a warning). Only ever set from the backend's answer, so never with its switch off.
+  const [step3Stop, setStep3Stop] = useState<Rc3Step3Gate | null>(null);
+  const [step3Warn, setStep3Warn] = useState<Rc3Step3Gate | null>(null);
+
+  useEffect(() => {
+    setStep3Stop(null);
+    setStep3Warn(null);
+  }, [projectId, run.id]);
 
   useEffect(() => {
     setDirections([]);
@@ -592,21 +606,35 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
   // The story's own name for a missing character or place; an id it does not know stays as it is.
   const names = useMemo(() => storyLabels(run.storyPack, (token) => variantWord(t, token)), [run.storyPack, t]);
   const storyName = (id: string) => names[id] ?? id;
+  // E-04b: the approval check's notice never shows a raw script ID; one the story does not name is spelled out.
+  const plainName = (id: string) => names[id] ?? spellId(id);
 
   const selected = directions.find((direction) => direction.id === selectedId) ?? directions[0] ?? null;
   const running = selected?.status === "running";
   const canRun = !submitting && !directions.some((direction) => direction.status === "running");
 
-  const handleRun = async () => {
+  const handleRun = async (reason?: string) => {
+    const stopped = step3Stop;
     setSubmitting(true);
     setSubmitError(null);
     setJobError(null);
-    const response = await submitJob();
+    setStep3Warn(null);
+    const response = reason && stopped ? await submitJob({ reason, ids: step3OverrideIds(stopped) }) : await submitJob();
     setSubmitting(false);
     if (!response.success) {
-      setSubmitError(response.error ?? "");
+      const gate = response.code === STEP3_NOT_READY ? parseStep3Gate(response.step3) : null;
+      if (gate) {
+        setStep3Stop(gate);
+        return;
+      }
+      // A start with a reason that was refused keeps the list on screen, with the reason why.
+      if (!(reason && stopped)) setStep3Stop(null);
+      setSubmitError(step3RefusalText(response.code, t) ?? response.error ?? "");
       return;
     }
+    setStep3Stop(null);
+    const warned = parseStep3Gate(response.step3);
+    setStep3Warn(warned && warned.optional.length > 0 ? warned : null);
     if (response.jobId) setSelectedId(response.jobId);
   };
 
@@ -685,7 +713,7 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
           {t("rc3_direction_cancel")}
         </Button>
       )}
-      <Button variant={directions.length === 0 ? "default" : "outline"} className="gap-2" onClick={handleRun} disabled={!canRun}>
+      <Button variant={directions.length === 0 ? "default" : "outline"} className="gap-2" onClick={() => handleRun()} disabled={!canRun}>
         {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
         {submitting ? t("rc3_direction_running") : t("rc3_direction_run")}
       </Button>
@@ -702,6 +730,11 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
           <div className="flex flex-wrap items-center gap-3">{actions}</div>
         </div>
       )}
+
+      {step3Stop && (
+        <Step3GateNotice gate={step3Stop} nameOf={plainName} busy={!canRun} onStartAnyway={(reason) => handleRun(reason)} />
+      )}
+      {step3Warn && <Step3GateWarning gate={step3Warn} nameOf={plainName} />}
 
       {sheetsNeeded && (
         <section className="space-y-2 rounded-2xl border border-status-draft/30 bg-status-draft/10 px-4 py-3">

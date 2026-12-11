@@ -330,5 +330,5 @@ def test_the_typed_accessor_is_not_registered_and_nothing_in_app_calls_it():
                if p.name != "rc3_state_v2.py" and "shot_end_conditions" in p.read_text()]
     assert callers == [] and json.dumps(sorted(v2._READERS)) == json.dumps(
         ["ability_events", "audio_events", "clip_checklist", "compile_performance", "compile_staging", "condition_of", "end_state", "episode_end_state",
-         "initial_state", "keyframe_checklist", "ledger_events", "look_for_shot", "names_for_shot", "places_for_shot",
+         "handoff_facts", "initial_state", "keyframe_checklist", "ledger_events", "look_for_shot", "names_for_shot", "places_for_shot",
          "shot_spec", "vocal_events", "walk"])
