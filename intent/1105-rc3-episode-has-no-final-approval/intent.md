@@ -3,7 +3,7 @@
 - **Author:** Rafi Isakh
 - **Issue:** #1105 (follows #1017, audit P0.4 and intent/rc3-approvals-skip-their-own-checks)
 - **Type:** feature (changes business logic: what counts as the finished video)
-- **Status:** draft (decisions settled 2026-12-11; spec next, after #1104)
+- **Status:** draft (decisions settled 2026-12-11; #1104 merged and checked; spec next)
 - **Date:** 2026-12-09
 
 ## Problem
@@ -170,7 +170,7 @@ Outcomes:
 - Version numbers are labels only. Whether the approval is current is decided by the pinned digests and keys, never
   by a version number. With the labels missing, the approval behaves the same.
 - This draft depends on `intent/1104-rc3-approved-revision-is-not-shown` (#1104) for the numbering (its D1, D16) and the strings
-  `rc3_version_tag`, `rc3_image_tag`. That draft ships first. If it doesn't, this one still works, without numbers.
+  `rc3_version_tag`, `rc3_image_tag`. #1104 is merged (PR #1106) and checked against this draft (decision 7).
 
 ## Out of scope
 
@@ -272,6 +272,23 @@ Decided 2026-12-11. The data items are answered (Evidence); the spec can be writ
      `drawOfKey`. The final approval has no numbering rule of its own. The storyboard and the plan have no number, so
      they are named as they are today. When a label can't be worked out, the line leaves the number out; it never
      guesses.
+   - **Checked against #1104 as merged (PR #1106, 2026-12-11).** `revision.ts` exports `docVersions`,
+     `versionOfDigest`, `frameImages`, `drawOfKey`; both strings exist. What the spec must carry:
+     - **The approval time is a Firestore server Timestamp.** `versionOfDigest` reads the time through `.toDate()`;
+       anything else counts as "no time" and the label is withheld. The accept route stores an ISO string
+       (`rc3_cut_jobs.py`, `override.at`); the final approval must not copy that.
+     - **The panel loads the approved chain, not only the picked one.** `docVersions` needs the approved script
+       draft's and direction's edit logs. The panel shows whatever draft or plan is picked, so it reads the approved
+       run's and direction's docs itself.
+     - **Draft, then version** (#1104 D18). A list entry (script run, direction, storyboard) is a *draft*; `v{n}` is
+       a saved edit inside one draft. A part can have several drafts, so the "Made from" line names the draft and
+       its version, in #1104's words, never `v{n}` alone. A cut is not called a version.
+     - **Clip takes have no number.** `drawOfKey` numbers frame images only. A changed shot is named "Shot {n}
+       changed"; a take number would need a new helper, not part of this change.
+     - **Final Cut export list wording.** KO says "최신 버전" / "이전 버전 ({n})" (`rc3_cut_latest`,
+       `rc3_cut_earlier`) while EN says "Latest export" / "Earlier exports". Under D18 an export isn't a version.
+       Since this change adds the Approved badges to that list, it fixes the KO text to match EN ("내보내기").
+       `rc3_cut_note_older_draw` keeps "version": D18 keeps it for video takes.
    - **A project video from before approvals** (5 projects in production, 7 in sandbox). With the switch on, a project
      with a `finalVideoUrl` and no approval record shows a neutral line in the panel: "Project video set before final
      approval: not approved", with the video and an "Approve" action when its cut can be found and is eligible. The
