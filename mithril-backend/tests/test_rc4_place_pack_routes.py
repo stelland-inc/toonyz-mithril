@@ -8,6 +8,7 @@ $0.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 
 from tests.test_rc4_room_records_routes import OWNER, REF, STRANGER, Api, code
@@ -21,6 +22,8 @@ VIEW = {"viewId": "master", "imageRef": "https://cdn/room.png", "baseImageRef": 
 
 
 def _with_suggested_pack(monkeypatch, *, gate=True):
+    # asyncio.run, not get_event_loop(): an earlier test in the same process may have closed and cleared the main
+    # thread's loop (the phase gate of 2026-12-11 failed these tests in the full suite only)
     api = Api(monkeypatch)
     monkeypatch.setattr(api.settings, "rc4_fact_gate_enabled", gate)
     key = api.imported()
@@ -31,9 +34,7 @@ def _with_suggested_pack(monkeypatch, *, gate=True):
            {"op": "pack_set", "kind": "views", "value": VIEW},
            {"op": "pack_set", "kind": "zones", "value": {"zoneId": "zone_a", "label": None, "point": [1, 1], "lying": None,
                                                          "leadsTo": None}}]
-    import asyncio
-
-    asyncio.get_event_loop().run_until_complete(api.store.submit(
+    asyncio.run(api.store.submit(
         "projects/p1", key, "change", by=SCRIPT, at=AT, request_id="req_script_1",
         args={"ops": ops, "decisions": page["decisions"], "reason": "a world import suggests"},
         client={"clientId": "internal", "clientIdSource": "server"}))
@@ -75,9 +76,7 @@ def test_the_owner_accepts_the_pack_and_approves_the_room_with_it(monkeypatch):
     resp = api.post("/approve", roomKey=key, decisions=page["decisions"], version=page["pending"], reason="checked")
     assert resp.status_code == 200, resp.json()
     read = api.store.approved_room
-    import asyncio
-
-    approved = asyncio.get_event_loop().run_until_complete(read("projects/p1", key))
+    approved = asyncio.run(read("projects/p1", key))
     assert approved["state"] == "approved" and approved["pack"]["views"][0]["imageRef"] == VIEW["imageRef"]
     assert approved["approval"]["by"] == f"owner:{OWNER}"
 

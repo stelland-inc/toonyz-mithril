@@ -449,7 +449,7 @@ async def test_a_previous_shot_that_did_not_pass_is_left_out_with_a_note(monkeyp
 
 
 @pytest.mark.asyncio
-async def test_neighbours_honour_the_accept_filter():
+async def test_neighbours_honour_the_accept_filter(monkeypatch):
     from app.services import rc3_neighbours
 
     frames = {"A": {"status": "done", "imageUrl": "https://cdn/a.png", "imageKey": "a"},
@@ -464,16 +464,13 @@ async def test_neighbours_honour_the_accept_filter():
 
     doc = {"direction": {"shots": [{"shot_id": s, "scene_id": "S"} for s in ("A", "B", "C")]}}
     board = {"storyboard": {"frames": []}}
-    original = rc3_neighbours.usable
-    try:
-        rc3_neighbours.usable = lambda frame, shot_id, storyboard: True
-        rc3_neighbours.current_clip = _no_clip
-        everything = await rc3_neighbours.gather(Runs(), ("p", "r", "d", "s"), doc, board, "B", download=download,
-                                                 room=4)
-        only_c = await rc3_neighbours.gather(Runs(), ("p", "r", "d", "s"), doc, board, "B", download=download, room=4,
-                                             accept=lambda f, shot: shot == "C" and f["imageKey"] == "c")
-    finally:
-        rc3_neighbours.usable = original
+    # monkeypatch restores both after the test: a plain assignment of current_clip leaked into later tests in the same
+    # process (the phase gate of 2026-12-11 saw test_rc3_neighbour_redraw lose its clip end in seeds 0 and 12345)
+    monkeypatch.setattr(rc3_neighbours, "usable", lambda frame, shot_id, storyboard: True)
+    monkeypatch.setattr(rc3_neighbours, "current_clip", _no_clip)
+    everything = await rc3_neighbours.gather(Runs(), ("p", "r", "d", "s"), doc, board, "B", download=download, room=4)
+    only_c = await rc3_neighbours.gather(Runs(), ("p", "r", "d", "s"), doc, board, "B", download=download, room=4,
+                                         accept=lambda f, shot: shot == "C" and f["imageKey"] == "c")
     assert everything["labels"] == [rc3_neighbours.LABEL_PREVIOUS, rc3_neighbours.LABEL_NEXT]
     assert only_c["labels"] == [rc3_neighbours.LABEL_NEXT]
 
