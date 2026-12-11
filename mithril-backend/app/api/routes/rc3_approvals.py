@@ -387,6 +387,11 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         # foundation switch on too (the route it reads asks the opt-in list and the person as well).
         "sheetFromRecord": (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled
                             and settings.rc4_sheet_from_record_enabled),
+        # CC-1: the owner's picture pins on the character page, only with the records switch, the foundation switch and
+        # the fact gate (review L-3: without the gate no shot waits for a pin, so the page would say what is not so).
+        **({"picturePins": True} if (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled
+                                     and settings.rc4_picture_pins_enabled and settings.rc4_fact_gate_enabled)
+           else {}),
         "durationPlanner": settings.rc3_duration_planner_enabled,
         "voiceIdentity": settings.rc3_voice_bible_enabled and settings.rc3_voice_identity_enabled,
         # VS-8: one Voice Bible profile per life stage.

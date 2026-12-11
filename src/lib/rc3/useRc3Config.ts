@@ -52,6 +52,11 @@ export interface Rc3ServerConfig {
    */
   sheetFromRecord?: boolean;
   /**
+   * CC-1: the owner pins the picture of each approved look (`/api/rc4-picture-pins`). The server sends its switch ANDed
+   * with the foundation and Step 3 records switches. In no profile.
+   */
+  picturePins?: boolean;
+  /**
    * E-04c (E04B-D3): the Step 3 planning switch (`rc3_step3_planning_enabled`). The server sends it only while it is
    * on. On, a direction started past the character approval check and a storyboard whose characters changed since its
    * direction are marked. In no profile.

@@ -657,11 +657,17 @@ async def _fact_gate(runs: Any, ids: tuple, run_id: str, direction_doc: dict[str
     needed = [*reference_ids, *((result.get("versions") or {}).get("pictures") or {})]
     picture_candidates = rc4_fact_gate_service.candidates(needed, sources, live_sources, extra)
     sheets = await rc4_fact_gate_service.state_sheets_for(runs, project_id, picture_candidates, always=True)
+    # CC-1 (rc4_picture_pins_enabled): a person's sheet picture is approved only by the owner's pin.
+    pins = (await rc4_fact_gate_service.pins_for(project_id, built, picture_candidates)
+            if settings.rc4_picture_pins_enabled else None)
     result, approved = rc4_fact_gate_service.pictures(
-        direction_doc, result, picture_candidates, built=built, sources=live_sources, state_sheets=sheets, rooms=rooms)
+        direction_doc, result, picture_candidates, built=built, sources=live_sources, state_sheets=sheets, rooms=rooms,
+        **({"pins": pins} if pins is not None else {}))
     result = rc4_fact_gate.with_findings(result, rc4_fact_gate.keyframe_findings(
         frame, result["versions"], shot_id,
-        rc4_fact_gate.state_checker(direction_doc, sheets, rc3_step3_approvers.configured()), rooms=rooms))
+        rc4_fact_gate.state_checker(direction_doc, sheets, rc3_step3_approvers.configured(),
+                                    **({"pins": pins, "package": built} if pins is not None else {})),
+        rooms=rooms))
     return result, approved
 
 

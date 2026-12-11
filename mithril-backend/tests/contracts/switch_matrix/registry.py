@@ -273,6 +273,14 @@ SWITCHES: tuple[S, ...] = (
       needs=("rc4_step3_staleness_enabled",),
       # Both change the voiced clips' requests (the fact gate checks the clip's pictures; CC-7 picks its voices).
       interacts=("rc4_fact_gate_enabled",)),
+    S("rc4_picture_pins_enabled", "CC", "CC-1: with the fact gate, a person's sheet picture is approved only by the "
+      "owner's pin for the state's current approved version (the Direction no longer stands in)",
+      needs=("rc4_fact_gate_enabled",),
+      # It acts only inside the fact gate, so it meets every switch the gate meets: the gate's own interactions, the gate
+      # itself, and CC-7 (both change the voiced clips' requests).
+      interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
+                 "rc4_fact_gate_enabled", "rc4_rc3_reference_roles_enabled", "rc4_record_voices_enabled",
+                 "rc4_request_record_enabled", "rc4_video_request_keyframes_enabled")),
     S("rc4_record_names_enabled", "CC", "CC-11: the reference labels of one person's pictures at two ages say which age, "
       "from the approved Step 3 record (names and prompt text unchanged)"),
     S("rc4_video_plan_look_enabled", "CC", "CC-6: the video plan (06) describes each character by its approved Step 3 look "
