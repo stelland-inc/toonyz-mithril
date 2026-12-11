@@ -24,6 +24,7 @@ import type {
   Rc3PlanMusic,
   Rc3DialogueTiming,
   Rc3Direction,
+  Rc3FinalApprovalHead,
   Rc3Frame,
   Rc3LineDirection,
   Rc3FrameHistoryEntry,
@@ -1899,4 +1900,33 @@ export function rc3ShotInputChanged(
     list.sort((a, b) => CAUSE_ORDER.indexOf(a) - CAUSE_ORDER.indexOf(b));
   }
   return causes;
+}
+
+/** Newest-independent: heads ordered by part. A head with `partIndex >= n` is ignored by the caller (#1105 D13). */
+export function sortRc3FinalApprovalHeads(heads: Rc3FinalApprovalHead[]): Rc3FinalApprovalHead[] {
+  return [...heads].sort((a, b) => a.partIndex - b.partIndex);
+}
+
+/** The final approval of each story part (#1105 D2). Read-only: the server writes it. */
+export function subscribeToRc3FinalApprovals(
+  projectId: string,
+  callback: (heads: Rc3FinalApprovalHead[]) => void
+): Unsubscribe {
+  return onSnapshot(collection(db, 'projects', projectId, 'rc3FinalApprovals'), (snapshot) => {
+    callback(
+      sortRc3FinalApprovalHeads(
+        snapshot.docs.map((docSnapshot) => {
+          const data = docSnapshot.data() as Partial<Rc3FinalApprovalHead>;
+          return {
+            partIndex: Number(docSnapshot.id.replace('part_', '')),
+            currentRecordId: null,
+            current: null,
+            updatedAt: null,
+            ...data,
+            id: docSnapshot.id,
+          };
+        })
+      )
+    );
+  });
 }

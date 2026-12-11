@@ -15,7 +15,7 @@ const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
  */
 export async function forwardApproval(
   request: NextRequest,
-  kind: "script" | "direction" | "direction/state-review",
+  kind: "script" | "direction" | "direction/state-review" | "final" | "final/withdraw",
   toBackend: (body: Record<string, unknown>) => Record<string, unknown>,
   respond: (data: Record<string, unknown>) => Record<string, unknown> = (data) => ({ approval: data.approval })
 ) {
@@ -57,6 +57,8 @@ export async function forwardApproval(
           repairs: typed?.repairs ?? {},
           // S3-007 R-M1: a direction refused because its sheets changed names them (asset ids; the page shows names).
           ...(Array.isArray(typed?.sheets) ? { sheets: typed.sheets } : {}),
+          // #1105: an `inputs_changed` refusal of a final approval names what changed ({kind, id?}).
+          ...(Array.isArray(typed?.changes) ? { changes: typed.changes } : {}),
         },
         { status: response.status }
       );
