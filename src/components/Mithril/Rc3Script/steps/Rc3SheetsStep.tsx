@@ -36,6 +36,7 @@ import { useRc3Voices } from '../hooks/useRc3Voices';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
 import { useRc3Step3Records } from '../hooks/useRc3Step3Records';
 import { Step3CharacterRecords } from '../components/Step3CharacterRecords';
+import { usePicturePins } from '../hooks/usePicturePins';
 import { castRefreshKey, useRc3Step3Cast } from '../hooks/useRc3Step3Cast';
 import { Step3CastSideBySide } from '../components/Step3CastSideBySide';
 import { placeNames, sceneSlug, scenesOf } from '../utils/screenplay';
@@ -88,6 +89,9 @@ export default function Rc3SheetsStep() {
   const recordsOn = Boolean(config?.step3Records);
   // CD-103: the run shown here, so the people its script adds to the glossary are asked about too.
   const step3Records = useRc3Step3Records(step.enabled ? step.projectId : null, recordsOn, up.run?.id ?? null);
+  // CC-1: the owner's picture pins for approved looks, only with the picture pins switch (the server ANDs the records).
+  const picturePinsOn = recordsOn && Boolean(config?.picturePins);
+  const picturePins = usePicturePins(step.enabled ? step.projectId : null, picturePinsOn);
   const characters = sheets.rows.filter((row) => row.kind === 'character');
   // Audit P1.3: crops and identity records, re-read when a character sheet changes.
   const identity = useRc3Identity(
@@ -398,6 +402,10 @@ export default function Rc3SheetsStep() {
               {recordsOn && activeKind === 'character' && (
                 <Step3CharacterRecords
                   records={step3Records}
+                  pins={picturePinsOn ? picturePins : undefined}
+                  pictureOf={
+                    picturePinsOn ? (cardId) => sheets.rows.find((row) => row.docId === cardId)?.imageRef ?? null : undefined
+                  }
                   cast={
                     <Step3CastSideBySide records={recordList?.records ?? []} cast={step3Cast} sceneLabels={sceneLabels} />
                   }

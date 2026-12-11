@@ -1283,6 +1283,13 @@ class Settings(BaseSettings):
     # face"). Names are never replaced and prompt text is unchanged. Reads the Step 3 package through C-07's gated
     # reader. Off: nothing is read and every label is as before. In no profile.
     rc4_record_names_enabled: bool = False
+    # CC-1 (character consistency audit 2026-12-11, G-01/G-02/G-10; app/core/rc4_picture_pins.py): with the fact gate on,
+    # a person's sheet picture is approved only by the owner's pin (POST /rc4-picture-pins: the picture the state's sheet
+    # card holds, its SHA-256, under the record's current approved version), never by the Direction's approval. A pin made
+    # under an older version, for another card, or for another picture holds the shot; the keyframe also holds when the
+    # bytes at the pinned address are not the pinned bytes. Needs rc4_fact_gate_enabled to act. Off: nothing is read and
+    # every request is as before. In no profile.
+    rc4_picture_pins_enabled: bool = False
     # C-06 (S3-205, M7): with the scene graph's staging and the sheet look on, the LOOK block of a keyframe gives each
     # character with an approved Step 3 record version for its state in the scene that version's look text (shared
     # traits filled in, the state's own and the scene's outfit or condition applied, the owner's correction included),

@@ -194,7 +194,8 @@ def effect_candidates(uses: Any, profiles: Any) -> list[dict[str, Any]]:
 def pictures(direction_doc: dict[str, Any], result: dict[str, Any], picture_candidates: list[dict[str, Any]], *,
              built: dict[str, Any] | None, sources: dict[str, Any] | None,
              state_sheets: list[dict[str, Any]] | None = None,
-             rooms: dict[str, dict[str, Any]] | None = None) -> tuple[dict[str, Any], dict[str, str]]:
+             rooms: dict[str, dict[str, Any]] | None = None,
+             pins: dict[str, Any] | None = None) -> tuple[dict[str, Any], dict[str, str]]:
     """``(result with the picture holds, approved pictures)``: the shot's record (``shot``'s) with every candidate
     picture checked (``approved_pictures``), every character or object it may send checked against Step 3
     (``extra_findings``), its ``approvals`` completed and its versions covering the state sheets it sends."""
@@ -202,7 +203,8 @@ def pictures(direction_doc: dict[str, Any], result: dict[str, Any], picture_cand
     known = set(result.get("approvals") or {})
     extra, extra_approvals = gate.extra_findings(built, sources, picture_candidates, known, result["shotId"])
     found, approved = gate.approved_pictures(direction_doc, picture_candidates, result["shotId"],
-                                             state_sheets=state_sheets, approvers=approvers, rooms=rooms)
+                                             state_sheets=state_sheets, approvers=approvers, rooms=rooms,
+                                             **({"pins": pins, "package": built} if pins is not None else {}))
     states = {c["assetId"]: {"imageRef": c["imageRef"], "stateKey": c.get("stateKey")} for c in picture_candidates
               if c.get("kind") == "state" and approved.get(c.get("imageRef")) == gate.STATE_SHEET}
     approvals = {**(result.get("approvals") or {}), **extra_approvals}
@@ -210,6 +212,32 @@ def pictures(direction_doc: dict[str, Any], result: dict[str, Any], picture_cand
         approvals[asset_id] = {**approvals.get(asset_id, {}), "picture": gate.STATE_SHEET}
     out = gate.with_findings(result, [*extra, *found])
     return {**out, "versions": gate.with_states(out["versions"], states), "approvals": dict(sorted(approvals.items()))}, approved
+
+
+async def pins_for(project_id: str, built: dict[str, Any] | None,
+                   picture_candidates: list[dict[str, Any]]) -> dict[str, Any]:
+    """CC-1: ``{asset_id: pin document or None}`` for each person's sheet or state sheet that may be sent, read from
+    ``projects/{p}/rc3StatePictures``. A person with no approved record, or a pin that cannot be read, is None (so the
+    picture is not approved and the shot holds)."""
+    from app.core import rc4_picture_pins as pins_core
+    from app.services.firestore import get_db
+
+    out: dict[str, Any] = {}
+    for c in picture_candidates:
+        asset_id = str(c.get("assetId") or "")
+        if c.get("kind") not in ("sheet", "state") or not asset_id.startswith("CHAR:") or asset_id in out:
+            continue
+        _entry, record_key, state_key = pins_core.entry_of(built, asset_id.split(":", 1)[1])
+        key = pins_core.doc_id(record_key, state_key)
+        out[asset_id] = None
+        if key is None:
+            continue
+        try:
+            snap = await get_db().document(f"projects/{project_id}/{pins_core.COLLECTION}/{key}").get()
+            out[asset_id] = snap.to_dict() if snap.exists else None
+        except Exception:  # noqa: BLE001 - not readable: not approved
+            logger.warning(f"[RC4-FACT-GATE] the picture pin {key} of {project_id} could not be read", exc_info=True)
+    return out
 
 
 async def state_sheets_for(runs: Any, project_id: str, picture_candidates: list[dict[str, Any]],

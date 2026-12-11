@@ -171,6 +171,7 @@ async def process_rc3_frame(job_id: str) -> dict:
         fact_gate_approved: dict[str, str] = {}
         fact_gate_notes: list[dict[str, Any]] = []
         fact_gate_sheets: list[dict[str, Any]] = []
+        fact_gate_pins: dict[str, Any] | None = None  # CC-1 (rc4_picture_pins_enabled): the people's picture pins
         built: dict[str, Any] | None = None
         refused: Any = None
         fact_gate_rooms: dict[str, dict[str, Any]] = {}
@@ -217,9 +218,12 @@ async def process_rc3_frame(job_id: str) -> dict:
             picture_candidates = rc4_fact_gate_service.candidates(needed, sources, live_sources, extra)
             fact_gate_sheets = await rc4_fact_gate_service.state_sheets_for(
                 runs, project_id, picture_candidates, always=True)  # also for the continuity pictures below
+            if settings.rc4_picture_pins_enabled:
+                fact_gate_pins = await rc4_fact_gate_service.pins_for(project_id, built, picture_candidates)
             fact_gate, fact_gate_approved = rc4_fact_gate_service.pictures(
                 direction_doc, fact_gate, picture_candidates, built=built, sources=live_sources,
-                state_sheets=fact_gate_sheets, rooms=fact_gate_rooms)
+                state_sheets=fact_gate_sheets, rooms=fact_gate_rooms,
+                **({"pins": fact_gate_pins} if fact_gate_pins is not None else {}))
             if fact_gate["status"] != rc4_fact_gate.HELD:
                 # Slice 2 (D5): the camera solved in the approved layout (the place records of the shot's frame), the
                 # approved views that show what it sees, chosen now, before anything is paid (crops are cut in memory
@@ -266,7 +270,9 @@ async def process_rc3_frame(job_id: str) -> dict:
             return rc4_fact_gate.fresh(doc, rc4_fact_gate_service.base_of(
                 direction_doc, other_shot, built=built, refused=refused, sources=live_sources,
                 storyboard_doc=storyboard_doc, keyframe_fixes=settings.rc3_keyframe_fixes_enabled, rooms=fact_gate_rooms),
-                rc4_fact_gate.state_checker(direction_doc, fact_gate_sheets, rc3_step3_approvers.configured()))
+                rc4_fact_gate.state_checker(direction_doc, fact_gate_sheets, rc3_step3_approvers.configured(),
+                                            **({"pins": fact_gate_pins, "package": built}
+                                               if fact_gate_pins is not None else {})))
         identity_on = settings.rc3_identity_assets_enabled
         face_hidden: set[str] = set()
         if identity_on:
@@ -558,6 +564,14 @@ async def process_rc3_frame(job_id: str) -> dict:
                 return await retry_or_fail(
                     "provider_error", f"Could not fetch the sheet for {reference['assetId']}: {exc}", exc
                 )
+        if fact_gate is not None and fact_gate_pins:
+            # CC-1: a pinned picture is sent only with the bytes the owner pinned (a redraw at the same address holds),
+            # held here, before any card or other paid call below (review M-2).
+            changed_bytes = rc4_fact_gate.pin_byte_findings(references, images, fact_gate_pins, shot_id)
+            if changed_bytes:
+                fact_gate = rc4_fact_gate.with_findings(fact_gate, changed_bytes)
+                await write_frame({"factGate": fact_gate})
+                return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
         labels = [r["name"] for r in references]
         roles = [r["role"] for r in references]
         consistency = settings.rc3_keyframe_consistency_enabled
