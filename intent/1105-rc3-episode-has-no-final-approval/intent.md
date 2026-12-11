@@ -54,7 +54,7 @@ What this causes:
 
 ## Evidence
 
-From the code (2026-12-09). No Firestore or sandbox data was read for this draft.
+From the code (2026-12-09), and one read-only Firestore audit (2026-12-11, below).
 
 - No final-approval action, field or route exists. `grep` for `final_approv`, `finalApprov` and `episodeApprov` in
   `src/` and `mithril-backend/app/` finds nothing. `PRD.md` names approval only for the storyboard (`:33`).
@@ -63,8 +63,10 @@ From the code (2026-12-09). No Firestore or sandbox data was read for this draft
 - A run is one part of the story (`useRc3Upstream.ts:106-118`, `source.partIndex`). A cut lives under one run,
   direction, storyboard and plan (`.../videoPlans/{planId}/cuts/{jobId}`, `firestore.py:7462-7477`). A project has
   one `finalVideoUrl` (`firestore.py:7661-7667`).
-- A redo of a shot clears `chosenVideoKey` (`rc3_clip_generation.py:1289`, `:1801`, `:2188`), so the shot's chosen
-  draw changes. The cut doc doesn't record which draws it used; the job doc does (`rc3_cut_clips`, `job.py:622`).
+- A redo of a shot clears `chosenVideoKey` and writes a new `drawnAt` (`rc3_clip_generation.py:1293`, `:1805`,
+  `:2192`), so the shot's chosen draw changes. The old draws stay in the clip's `history`. Once the PD picks a draw,
+  `chosenVideoKey` is set again, so a cleared field doesn't show a redo; `drawnAt` does. The cut doc doesn't record
+  which draws it used; the job doc does (`rc3_cut_clips`, `job.py:622`).
 - A cut may use any of a clip's draws, not only the chosen one (`Rc3CutClip.video_key`, `job.py:2350-2362`, checked
   at `rc3_cut_generation.py:154-163`).
 - The end state is passed between episodes (projects), never between parts of one project. Parts don't read each
@@ -72,13 +74,29 @@ From the code (2026-12-09). No Firestore or sandbox data was read for this draft
 - The accept route requires both the cut's maker (`_get_owned_job`) and the owner or an admin
   (`require_project_decider`) (`rc3_cut_jobs.py:151-153`). An admin can't accept a cut someone else made.
 
-Open items that need data (not read, by instruction). The spec is not written until the first one is answered:
-- How many RC3 projects have cuts in more than one part. This decides decision 1, and how decision 9 behaves.
-- How many projects have more than one deliverable cut, and whether `finalVideoUrl` points at a cut that isn't the
-  newest one.
-- Whether any production project uses `finalVideoUrl` from an RC3 cut today (ExportScreen, project list).
-- Whether carry-forward is on in production or sandbox, and how many projects have an `rc3EndState`. This decides
-  how urgent decision 9 is.
+Data (2026-12-11, **sandbox Firestore**, one-off read-only audit script, not kept in
+the repo; no writes, no spend). 50 RC3 projects, 9 with any cut; 11 cuts, all completed, 9
+deliverable (1 accepted with a reason).
+- **Cuts in more than one part: 0 projects** (0 with deliverable cuts in more than one part). Decision 1 (one
+  approval per project) holds on today's data.
+- **More than one deliverable cut: 2 projects**, both within one plan. `finalVideoUrl` names the newest deliverable
+  cut in all 7 projects that have one; none names an older cut, a non-deliverable cut, or a non-RC3 video.
+- **RC3 projects counted "completed": 7**, all from an RC3 cut, none approved by a person. With the switch on, these
+  7 show the "set before final approval" line (decision 7) until the PD approves.
+- **Carry-forward:** off in the loaded env file (`rc3_carry_forward_enabled=False`, `rc3_scene_graph_enabled=False`;
+  the env file, not the deploy). 0 projects have an `rc3EndState`; 0 RC3 projects are episode 2+ (`predecessorId`).
+  Decision 9 is not urgent: nothing carries forward today, so moving `_keep_end_state` to the approval changes no
+  existing project.
+
+Production (2026-12-11, same script). 26 RC3 projects, 5 with any cut; 6 cuts, all completed, all
+deliverable (0 accepted with a reason). Same picture as sandbox:
+- **Cuts in more than one part: 0 projects.** Decision 1 holds in production too.
+- **More than one deliverable cut: 1 project**, within one plan. `finalVideoUrl` names the newest deliverable cut in
+  all 5 projects that have one.
+- **Production projects using an RC3 `finalVideoUrl` today: 5**, all counted "completed" in the project list, none
+  approved by a person. With the switch on, these 5 show the "set before final approval" line (decision 7).
+- **Carry-forward:** off in the production env file; 0 `rc3EndState`; 0 episode 2+. Decision 9 changes no existing
+  production project.
 
 ## Proposed outcome
 
@@ -138,7 +156,9 @@ Outcomes:
 - Turning the switch off after approvals exist goes back to today's behaviour: the next deliverable cut overwrites the
   approved `finalVideoUrl` (and, with carry-forward, the end state). The approval records stay. This is accepted, not
   guarded.
-- The export check, its manifest and the accept form keep their meaning and their tests.
+- The export check, its manifest and the accept form keep their meaning and their tests. One exception, if
+  decision 4 is taken as recommended: the accept route drops its cut-maker check (`_get_owned_job`), so the test that
+  refuses a decider who didn't make the cut changes.
 - The "current" rule is pure and has a mirror on each side, with a shared fixture, like the frame restore rule
   (`rc3Runs.ts:884-895`, "the two sides share a fixture" at `:889`).
 - New text goes through `t()` and `public/translations.csv`, KO and EN. No Korean literals in components.
@@ -159,17 +179,22 @@ Outcomes:
 - Showing an out-of-date approval in the project list. `isCompleted` (`projectDisplay.ts:33`) reads only
   `finalVideoUrl`, so a project whose approval went out of date still shows "completed". Changing that touches the
   shared project list, outside RC3.
+- Warning a later episode whose start came from an approval that was later withdrawn or replaced. Episode 2 may already
+  have sent `rc3EndState` to its script step as `previous_state`; a withdrawal (decision 8) or new approval clears or
+  changes the field, but episode 2's script stays as it was, with nothing to say so.
 
 ## Open decisions
 
-None of these is settled with the PD. Each has a recommendation. No spec is written yet; it is written once these are settled.
+None of these is settled with the PD. Each has a recommendation. The data items are answered (Evidence), so the
+spec can be written once the PD settles these.
 
 1. **What is one episode?**
    - **Recommendation:** the project. One current final approval per project, naming one cut. A project is one
      episode of a series (`episodeNumber`, `predecessorId`, `types.ts:59-66`) and has one `finalVideoUrl`.
    - Alternatives: (a) one approval per part (run), with the project done when every part is; (b) one per plan.
    - Why: matches the one field the rest of the app reads. A project with several parts can approve one part's cut
-     only; joining parts is out of scope. Needs the data item above before it is final.
+     only; joining parts is out of scope. The data (2026-12-11) has no project with cuts in more than one part, so
+     the case doesn't occur today.
 
 2. **What exactly is approved?**
    - **Recommendation:** one completed cut, by its path (run, direction, storyboard, plan, cut) and video key, plus
@@ -189,10 +214,11 @@ None of these is settled with the PD. Each has a recommendation. No spec is writ
      That covers: a script or direction edit (digest), a new storyboard, a redrawn or re-approved frame, a redo of a
      shot, and a level that is no longer approved. The cut being deleted or failing also counts.
    - **Draws are compared with what the cut used, not with the chosen draw.** A cut may use a draw that isn't the
-     chosen one (Evidence). The shot is out of date when the draw the cut used is no longer one of the clip's draws,
-     or the shot was redone after the approval (a redo clears `chosenVideoKey`; the spec names the exact signal).
-     Moving the "chosen" mark to another existing draw doesn't count. Otherwise, approving a cut made from a draw
-     that isn't chosen would show out of date at once. The shared fixture includes that case.
+     chosen one (Evidence). The shot is out of date when its clip's `drawnAt` is later than the approval's time (the
+     shot was redone), or when the draw the cut used is no longer one of the clip's draws. A cleared `chosenVideoKey`
+     is not the signal: it is set again as soon as the PD picks a draw. Moving the "chosen" mark to another existing
+     draw doesn't count. Otherwise, approving a cut made from a draw that isn't chosen would show out of date at once.
+     The shared fixture includes that case, a redo after the approval, and a redo followed by a new pick.
    - Alternative: every upstream writer clears the approval when it writes. There are many writers, some in the
      browser (`markRc3FrameApproved`, `rc3Runs.ts:941`), so one would be missed.
    - Consequence: `finalVideoUrl` still points at the out-of-date cut until the PD approves another or withdraws.
@@ -217,6 +243,10 @@ None of these is settled with the PD. Each has a recommendation. No spec is writ
    - Alternatives: (a) one step: approving a blocked cut asks for the reason and does both; (b) drop the accept form
      and let the approval carry every override.
    - Why: the check and the sign-off answer different questions. Keeping them apart keeps today's tests and records.
+   - **One reason, not two.** A blocked cut with stale clips or left-out shots could ask for a reason to accept and
+     another to approve. Recommendation: when the cut was accepted, the approval reuses the accept reason for any
+     code that override already covers, and asks for a reason only for codes it didn't cover. The spec lists which
+     export-check codes overlap with left-out shots and stale clips.
 
 6. **What does "deliverable" mean after this?**
    - **Recommendation:** "deliverable" stays the export check's word for "may be approved". "Final" means "approved
@@ -237,6 +267,10 @@ None of these is settled with the PD. Each has a recommendation. No spec is writ
      `drawOfKey`. The final approval has no numbering rule of its own. The storyboard and the plan have no number, so
      they are named as they are today. When a label can't be worked out, the line leaves the number out; it never
      guesses.
+   - **A project video from before approvals.** With the switch on, a project with a `finalVideoUrl` and no approval
+     record (not migrated, see Out of scope) shows a neutral line in the panel: "Project video set before final
+     approval: not approved", with the video and an "Approve" action when its cut can be found and is eligible. The
+     project list still says "completed" for it.
    - Alternative: only a badge on the row. The PD would have to find the right run and plan first.
 
 8. **Can an approval be withdrawn?**
@@ -251,6 +285,6 @@ None of these is settled with the PD. Each has a recommendation. No spec is writ
    - Alternatives: (a) leave it on cut completion (a test cut still decides episode 2); (b) store the end state per
      part and let the next episode read the last part's.
    - Limit: with one approval per project (decision 1), an approved cut of part 1 still hands episode 2 the middle of
-     the story. If the data shows multi-part projects, this needs (b) or a rule that only the last part's cut can be
-     approved for carry-forward. Decided with decision 1.
+     the story. The data (2026-12-11) has no multi-part project, no `rc3EndState` and no episode 2+, so this limit is
+     accepted and named, not built for. Revisit with (b) when multi-part projects appear.
    - An out-of-date approval keeps its end state, like `finalVideoUrl` (decision 3).
