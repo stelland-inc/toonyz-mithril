@@ -3300,8 +3300,8 @@ VIEWPOINTS = "viewpoints"
 
 
 def declared_viewpoint(direction_doc: dict[str, Any] | None, shot_id: str) -> str | None:
-    """The stand (a zone ID or a person's entity ID) the owner declared for ``shot_id``, or None (none, or the switch
-    off: ``rc3_scene_graph.viewpoint_stands``)."""
+    """The stand (a zone ID or a person's entity ID) the owner declared for ``shot_id``, or None
+    (``rc3_scene_graph.viewpoint_stands``)."""
     return sg.viewpoint_stands(direction_doc).get(shot_id)
 
 

@@ -1220,14 +1220,12 @@ def _current_graph_with(direction_doc: dict[str, Any] | None, shot_id: str) -> d
 
 
 def viewpoint_stands(direction_doc: dict[str, Any] | None) -> dict[str, str]:
-    """Slice 3: where the owner said the camera stands, by shot (``viewpoints[shot] = {stand}``), only with
-    ``rc4_fact_gate_enabled`` (the switch off: no stand is read, every reader is as before)."""
+    """Slice 3: where the owner said the camera stands, by shot (``viewpoints[shot] = {stand}``). Only the viewpoint
+    route writes them, and only with ``rc4_fact_gate_enabled``; a Direction without any reads exactly as before. This
+    module reads no settings (the derivation's closure, ``test_rc3_derived``): a stand chosen while the switch was on
+    stays the owner's decision if it is turned off later (a recorded limitation, L3-11)."""
     raw = (direction_doc or {}).get("viewpoints")
     if not isinstance(raw, dict) or not raw:
-        return {}
-    from app.config import get_settings
-
-    if not get_settings().rc4_fact_gate_enabled:
         return {}
     return {k: v["stand"] for k, v in raw.items()
             if isinstance(v, dict) and isinstance(v.get("stand"), str) and v["stand"]}

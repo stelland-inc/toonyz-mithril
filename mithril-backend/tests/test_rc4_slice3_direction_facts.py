@@ -481,14 +481,13 @@ def test_the_owner_s_stand_reaches_the_05_06_shot_facts_and_staging_too(register
     assert plain != camera  # without the stand: the foreground's side, as before
 
 
-def test_a_stand_is_read_only_with_the_switch_on(monkeypatch, registered):
-    from app.config import get_settings
+def test_only_the_switched_route_writes_a_stand_and_none_reads_as_before(registered):
+    """M8 as built after the phase gate (test_rc3_derived: the scene graph reads no settings): the viewpoint route is
+    the only writer and refuses with the switch off (see the route test); a Direction without stands reads as before."""
     from app.core import rc3_scene_graph as sg
 
-    doc = _with_viewpoint(_scene(), "C_MINA")
-    monkeypatch.setattr(get_settings(), "rc4_fact_gate_enabled", False)
-    assert sg.viewpoint_stands(doc) == {} and carry.facts_for_shot(doc, SH07, partners=True) == carry.facts_for_shot(
-        _scene(), SH07, partners=True)
+    assert sg.viewpoint_stands(_scene()) == {} and sg.with_stands(g_ := sg._current_graph_with(_scene(), SH07), {}) is g_
+    assert sg.viewpoint_stands(_with_viewpoint(_scene(), "C_MINA")) == {SH07: "C_MINA"}
 
 
 @pytest.mark.parametrize("fields, held", [
