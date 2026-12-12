@@ -219,6 +219,37 @@ async def queue_storyboard_frames(
     return queued, failed_to_queue
 
 
+async def store_step4_holds(runs: Any, project_id: str, run_id: str, direction_id: str,
+                            direction_doc: dict[str, Any], fact_gate: dict[str, Any]) -> None:
+    """Slice 3 (review R1): the camera-side holds the storyboard gate found (``FACT_VIEWPOINT_*``, Step 4's to decide)
+    written onto the Direction as its ``factCheck`` and ``FACT:`` codes, only when the Direction has none for its
+    current text (an older one) and only onto that same text and stands. Never raises: the storyboard's own record
+    stands either way."""
+    from app.core import rc4_direction_facts as dfacts
+
+    codes = {rc4_fact_gate.VIEWPOINT_MISSING, rc4_fact_gate.VIEWPOINT_CONFLICT, rc4_fact_gate.VIEWPOINT_UNKNOWN}
+    held = {shot: [f for f in record.get("findings") or [] if f.get("code") in codes]
+            for shot, record in (fact_gate.get("shots") or {}).items()}
+    held = {shot: found for shot, found in held.items() if found}
+    existing = direction_doc.get("factCheck") or {}
+    if not held or existing.get("directionDigest") == direction_doc.get("directionDigest"):
+        return
+    text, stands = direction_doc.get("directionDigest"), rc4_fact_gate.viewpoints_digest(direction_doc)
+    record = dfacts.summary(held, text, stands)
+
+    def decide(current: dict[str, Any] | None) -> dict[str, Any] | None:
+        if not current or current.get("directionDigest") != text or rc4_fact_gate.viewpoints_digest(current) != stands:
+            return None
+        errors = [*(e for e in current.get("checkErrors") or [] if not str(e).startswith("FACT:")),
+                  *dfacts.codes(record)]
+        return {"factCheck": record, "checkErrors": errors}
+
+    try:
+        await runs.transact_direction(project_id, run_id, direction_id, decide)
+    except Exception:  # noqa: BLE001 - the storyboard's record already holds the shots
+        logger.warning(f"[RC3-STORYBOARD] the Step 4 holds were not stored on direction {direction_id}", exc_info=True)
+
+
 async def process_rc3_storyboard(job_id: str) -> dict:
     """Run RC3 05 for one job, write the storyboard doc, and queue the frame jobs."""
     job_queue_service = get_job_queue_service()
@@ -400,6 +431,9 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                     "checkErrors": rc4_fact_gate.error_codes(fact_gate),
                     "factGate": fact_gate,
                 })
+                # Slice 3 (review R1): a Direction approved before its own check existed shows on its Step 4 page what
+                # only Step 4 can decide (the camera side), with the choice; choosing makes it need approval again.
+                await store_step4_holds(runs, project_id, run_id, direction_id, direction_doc, fact_gate)
                 await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
                 return {
                     "job_id": job_id,

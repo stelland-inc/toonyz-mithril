@@ -311,8 +311,8 @@ def test_the_editor_lists_the_direction_s_spots_and_doors_of_this_place(monkeypa
 
     monkeypatch.setattr(route, "world_reader", lambda: Directions([]))
     out = api.get("/pack-staging", room_key=key, run_id="run1")
-    assert out.status_code == 200 and out.json() == {"direction": False, "places": ["BG:L_ROOM"], "zones": [],
-                                                      "doors": []}
+    assert out.status_code == 200 and out.json() == {"direction": False, "directionSource": None,
+                                                      "places": ["BG:L_ROOM"], "zones": [], "doors": []}
     monkeypatch.setattr(route, "world_reader", lambda: Directions([{"id": "d1", "updatedAt": "1", "direction": {}}]))
     assert api.get("/pack-staging", room_key=key, run_id="run1").json()["direction"] is True
     assert api.get("/pack-staging", room_key="room_nothing", run_id="run1").status_code == 404

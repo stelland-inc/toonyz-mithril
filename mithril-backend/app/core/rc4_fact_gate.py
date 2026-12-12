@@ -133,6 +133,13 @@ DOOR_UNCONFIRMED = "FACT_DOOR_UNCONFIRMED"
 # with no approved height (a note: no height is ever invented, the drawing goes on without a stated one).
 OBJECT_DESIGN_MISSING = "FACT_OBJECT_DESIGN_MISSING"
 HEIGHT_UNKNOWN = "FACT_HEIGHT_UNKNOWN"
+# Slice 3 (``rc4_direction_facts``): where the camera stands is a Step 4 decision the shot needs and nobody made, or one
+# that names no zone or person of the layout; a first frame that shows the result of the shot's own change.
+VIEWPOINT_MISSING = "FACT_VIEWPOINT_MISSING"
+VIEWPOINT_UNKNOWN = "FACT_VIEWPOINT_UNKNOWN"
+FIRST_MOMENT = "FACT_FIRST_MOMENT"
+OBJECT_CONFLICT = "FACT_OBJECT_CONFLICT"  # the text makes an approved object of another material
+VIEWPOINT_CONFLICT = "FACT_VIEWPOINT_CONFLICT"  # the text names whose view it is; the staging's camera is elsewhere
 
 LEVEL = {SOURCE_UNAVAILABLE: HOLD, PLACE_NOT_APPROVED: HOLD, PLACE_NO_REFERENCE: HOLD, CAST_NOT_APPROVED: HOLD,
          CAST_NO_REFERENCE: HOLD, PROP_UNLINKED: HOLD, PROP_NOT_APPROVED: HOLD, PROP_NO_REFERENCE: HOLD,
@@ -140,7 +147,8 @@ LEVEL = {SOURCE_UNAVAILABLE: HOLD, PLACE_NOT_APPROVED: HOLD, PLACE_NO_REFERENCE:
          REFERENCE_NOT_APPROVED: HOLD, REFERENCE_UNTRACED: HOLD, SHEET_NOT_STEP3_CARD: HOLD, KEYFRAME_UNCHECKED: HOLD,
          KEYFRAME_STALE: HOLD, WORLD_UNPLACED: HOLD, VIEW_MISSING: HOLD, PLACE_LAYOUT_UNAPPROVED: NOTE, PICTURE_CHANGED: NOTE, PROP_DRESSING: NOTE,
          DOOR_UNCONFIRMED: NOTE, OUTFIT_LATER: NOTE, ANCHOR_LEFT_OUT: NOTE, OBJECT_DESIGN_MISSING: HOLD,
-         HEIGHT_UNKNOWN: NOTE}
+         HEIGHT_UNKNOWN: NOTE, VIEWPOINT_MISSING: HOLD, VIEWPOINT_UNKNOWN: HOLD, FIRST_MOMENT: HOLD,
+         OBJECT_CONFLICT: HOLD, VIEWPOINT_CONFLICT: HOLD}
 STEPS = {"step2": "Step 2 (Script)", "step3": "Step 3 (Characters & Places)", "step4": "Step 4 (Direction)",
          "step5": "Step 5 (Storyboard)"}
 
@@ -180,7 +188,21 @@ def owner_approved(direction_doc: Any, approvers: frozenset[str] | set[str] = fr
     if not isinstance(by, dict) or not isinstance(by.get("id"), str) or by["id"] not in approvers:
         return False
     digest = approval.get("directionDigest")
-    return isinstance(digest, str) and bool(digest) and digest == doc.get("directionDigest")
+    if not (isinstance(digest, str) and bool(digest) and digest == doc.get("directionDigest")):
+        return False
+    # Slice 3: the viewpoints the owner declared are part of the approved Direction; one set or changed after the
+    # approval needs a new one (a Direction without any approves as before).
+    return approval.get("viewpointsDigest") == viewpoints_digest(doc)
+
+
+def viewpoints_digest(direction_doc: Any) -> str | None:
+    """Slice 3: the digest of the Direction's declared viewpoints (each shot's stand only), or None when it has none."""
+    raw = (direction_doc or {}).get("viewpoints") if isinstance(direction_doc, dict) else None
+    stands = {k: v.get("stand") for k, v in (raw or {}).items()
+              if isinstance(raw, dict) and isinstance(v, dict) and isinstance(v.get("stand"), str) and v.get("stand")}
+    if not stands:
+        return None
+    return hashlib.sha256(json.dumps(stands, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
 def _lookup(package: dict[str, Any] | None, script_id: str) -> dict[str, Any] | None:
@@ -1045,6 +1067,16 @@ def check_shot(direction_doc: dict[str, Any] | None, shot_id: str, *, spec: dict
             findings += found
             findings += outfit_conflicts(doc, shot_id, frame, spec, package)
             findings += card_findings(package, sources, [f"CHAR:{c}" for c in cast] + props, shot_id)
+        # Slice 3: the camera side the shot needs (decided at Step 4, never guessed) and its first moment (the
+        # Direction's start, and 05's when ``frame`` is given).
+        from app.core import rc4_direction_facts as dfacts
+
+        findings += dfacts.viewpoint_findings(shot_id, facts.get("viewpoint"))
+        findings += dfacts.pov_conflicts(doc, shot_id, facts.get("viewpoint"), package)
+        findings += dfacts.first_moment(_shot(doc, shot_id), shot_id, frame=frame)
+        held = {f["step"] for f in door or [] if f.get("code") == DOOR_CONFLICT}
+        findings += [f for f in dfacts.pack_door_conflicts(doc, shot_id, rooms, frame) if f["step"] not in held]
+        findings += dfacts.object_conflicts(doc, shot_id, rooms, frame)
     findings += door or []
     now = versions(doc, package, sources, cast, props, places, approvers, rooms)
     findings += stale(earlier, now, shot_id)

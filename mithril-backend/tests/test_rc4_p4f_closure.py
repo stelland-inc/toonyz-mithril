@@ -208,6 +208,18 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # graph's own readers (_current_graph_with, _scene, _zones, _openings); nothing is planned or written.
     "app/services/rc4_fact_gate.py::staging_lists": (CONSUMER, None, "the scene graph's readers, per shot of the place"),
     "app/api/routes/rc4_room_records.py::pack_staging": (CONSUMER, None, "the service's staging_lists"),
+    # Slice 3: the Direction's fact check reads the staged scenes through the gate's own readers.
+    C + "rc4_direction_facts.py::checkable": (CONSUMER, None, "sceneGraphDigest, for the check only (an edit's staging)"),
+    "app/services/rc4_fact_gate.py::_cues": (CONSUMER, None, "the scene graph's shot (performances' cues)"),
+    "app/services/rc4_fact_gate.py::direction_facts": (CONSUMER, None, "shot_spec and facts_for_shot per shot, plan_shots"),
+    "app/workers/handlers/rc3_direction_generation.py::direction_fact_check": (CONSUMER, None,
+                                                                               "the service's direction_facts"),
+    "app/api/routes/rc3_approvals.py::_fact_check_for_approval": (CONSUMER, None, "the service's direction_facts"),
+    "app/api/routes/rc3_approvals.py::approve_rc3_direction": (CONSUMER, None, "_fact_check_for_approval"),
+    "app/api/routes/rc3_direction_jobs.py::_edit_fact_check": (CONSUMER, None, "the service's direction_facts, twice"),
+    "app/api/routes/rc3_direction_jobs.py::edit_rc3_direction": (CONSUMER, None, "_edit_fact_check"),
+    "app/api/routes/rc3_direction_jobs.py::set_rc3_viewpoint": (CONSUMER, None,
+                                                                "facts_for_shot (viewpoint) and direction_facts"),
     "app/services/rc4_fact_gate.py::base_of": (CONSUMER, None, "shot, for a continuity picture's freshness"),
     "app/workers/handlers/rc3_clip_generation.py::_base_of": (CONSUMER, None, "the service's base_of (a chained clip)"),
     # SC-2c: the presence check reads a staging reply's in_frame and performances; who is there comes from the engine

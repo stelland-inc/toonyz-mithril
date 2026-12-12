@@ -6873,6 +6873,28 @@ class Rc3RunService:
             raise ValueError("The backend never writes a direction's approval")
         await self._direction_ref(project_id, run_id, direction_id).update(fields)
 
+    async def transact_direction(
+        self, project_id: str, run_id: str, direction_id: str, decide: Any
+    ) -> dict | None:
+        """Slice 3 (review N1): ``decide(direction as it is now)`` inside one transaction, and its fields written there.
+        ``decide`` returns the fields, or None to write nothing (the direction changed under the caller); it never
+        writes ``approval``. Returns what was written, or None."""
+        ref = self._direction_ref(project_id, run_id, direction_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> dict | None:
+            snapshot = await ref.get(transaction=transaction)
+            fields = decide(snapshot.to_dict() if snapshot.exists else None)
+            if not fields:
+                return None
+            if "approval" in fields:
+                raise ValueError("The backend never writes a direction's approval")
+            transaction.update(ref, fields)
+            return fields
+
+        return await _txn(transaction)
+
     async def put_scene_state(
         self, project_id: str, run_id: str, direction_id: str, scenes: dict[str, dict]
     ) -> None:

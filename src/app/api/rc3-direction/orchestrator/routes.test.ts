@@ -14,6 +14,7 @@ import { POST as submit } from "./submit/route";
 import { GET as status } from "./status/route";
 import { POST as cancel } from "./cancel/route";
 import { POST as edit } from "./edit/route";
+import { POST as viewpoint } from "./viewpoint/route";
 
 const ADMIN = { userId: "u1", email: "a@b.c", role: "admin" };
 const USER = { userId: "u2", email: "x@y.z", role: "user" };
@@ -295,5 +296,36 @@ describe("RC3 direction submit proxy: E-04b character approval check", () => {
     expect(await (await submit(post("/s", { projectId: "p", runId: "r" }))).json()).toEqual({
       jobId: "j1", status: "pending", createdAt: "t",
     });
+  });
+});
+
+
+describe("RC3 viewpoint proxy (Slice 3)", () => {
+  const body = { projectId: "p", runId: "r", directionId: "d", baseDigest: "x", shotId: "S1", stand: "C_MINA" };
+
+  it("needs a session and every field, and sends the stand as the backend names it", async () => {
+    mockGetCurrentSession.mockResolvedValue(null);
+    expect((await viewpoint(post("/v", body))).status).toBe(401);
+    mockGetCurrentSession.mockResolvedValue(USER);
+    expect((await viewpoint(post("/v", { ...body, shotId: "" }))).status).toBe(400);
+    expect(mockFetch).not.toHaveBeenCalled();
+    backendReturns({ viewpoints: { S1: { stand: "C_MINA" } }, viewpointsDigest: "vd" });
+    const response = await viewpoint(post("/v", body));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ viewpoints: { S1: { stand: "C_MINA" } }, viewpointsDigest: "vd" });
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(String(url)).toMatch(/\/api\/v1\/rc3-direction-jobs\/viewpoint$/);
+    expect(JSON.parse(init.body)).toEqual({ project_id: "p", run_id: "r", direction_id: "d", base_digest: "x",
+      shot_id: "S1", stand: "C_MINA" });
+    expect(init.headers["X-User-Id"]).toBe("u2");
+  });
+
+  it("clears with an empty stand and keeps the backend's refusal code", async () => {
+    mockGetCurrentSession.mockResolvedValue(USER);
+    backendReturns({ detail: { code: "viewpoint_unknown", message: "no" } }, false, 422);
+    const response = await viewpoint(post("/v", { ...body, stand: "" }));
+    expect(response.status).toBe(422);
+    expect((await response.json()).code).toBe("viewpoint_unknown");
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body).stand).toBeNull();
   });
 });

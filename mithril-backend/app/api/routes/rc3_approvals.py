@@ -28,6 +28,7 @@ from app.config import get_settings
 from app.core import rc3_continuity_calibration as cal
 from app.core import rc3_derived, rc3_ledger, rc3_script, rc3_state_review, rc3_workflow
 from app.core import rc3_source_version as sv
+from app.core import rc4_direction_facts as dfacts
 from app.core.rc3_workflow import ApprovalRefusedError
 from app.services import firestore as firestore_service
 from app.services import rc3_derived_inputs
@@ -80,7 +81,7 @@ def _json(approval: dict[str, Any]) -> dict[str, Any]:
 def _refused(refused: ApprovalRefusedError) -> HTTPException:
     if refused.code == "not_found":
         code = status.HTTP_404_NOT_FOUND
-    elif refused.code == rc3_workflow.SHEETS_UNREADABLE:
+    elif refused.code in (rc3_workflow.SHEETS_UNREADABLE, rc3_workflow.FACTS_UNREADABLE):
         # S3-007 R-M1: the sheets could not be read; nothing was approved, and trying again may succeed.
         code = status.HTTP_503_SERVICE_UNAVAILABLE
     else:
@@ -148,6 +149,49 @@ async def _changed_sheets_for_approval(
         return None
 
 
+async def _fact_check_for_approval(service: Any, project_id: str, run_id: str,
+                                   direction: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Slice 3: the Direction checked against the approved facts now (``rc4_fact_gate.direction_facts``), or None with
+    ``rc4_fact_gate_enabled`` off (the approval is then exactly as before). A gone Direction is left to the approval."""
+    from app.config import get_settings
+
+    if direction is None or not get_settings().rc4_fact_gate_enabled:
+        return None
+    from app.services import rc4_fact_gate as fact_gate
+
+    try:
+        reads = await fact_gate.check_reads(service, project_id, run_id)
+        return fact_gate.direction_facts(direction, **reads, keyframe_fixes=get_settings().rc3_keyframe_fixes_enabled)
+    except Exception:  # noqa: BLE001 - fail closed: the approval refuses an unchecked Direction
+        logger.warning(f"[RC3-APPROVAL] the fact check of a direction in project {project_id} failed", exc_info=True)
+        return {"failed": True}
+
+
+async def _store_fact_check(service: Any, request: Any, direction: dict[str, Any] | None,
+                            fact_check: dict[str, Any]) -> None:
+    """Slice 3 (review H1): a refused approval stores the check that refused it (``factCheck`` and its ``FACT:``
+    codes), so the page shows what blocks the Direction and the camera-side choice, also for a Direction made before
+    the check existed. A failed write is logged; the refusal stands either way."""
+    if direction is None:
+        return
+    from app.core import rc4_fact_gate as gate
+
+    text, stands = direction.get("directionDigest"), gate.viewpoints_digest(direction)
+    found = [*dfacts.codes(fact_check), *([dfacts.FAILED_CODE] if fact_check.get("failed") else [])]
+
+    def decide(current: dict | None) -> dict | None:
+        # Review N1: only onto the direction that was checked; its other check errors as they are at the write.
+        if not current or current.get("directionDigest") != text or gate.viewpoints_digest(current) != stands:
+            return None
+        errors = [*(e for e in current.get("checkErrors") or [] if not str(e).startswith("FACT:")), *found]
+        return {"factCheck": fact_check, "checkErrors": errors}
+
+    try:
+        await service.transact_direction(request.project_id, request.run_id, request.direction_id, decide)
+    except Exception:  # noqa: BLE001 - the refusal is answered anyway
+        logger.warning(f"[RC3-APPROVAL] the fact check of {request.direction_id} was not stored", exc_info=True)
+
+
 @router.post("/direction")
 async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: AuthenticatedUser) -> dict:
     """Approve a direction."""
@@ -174,16 +218,20 @@ async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: Auth
         if stale is not None:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT,
                                 detail={"code": rc4_step3_staleness.STEP3_CHANGED, "message": stale, "errors": []})
+    # Slice 3 (rc4_fact_gate_enabled): then the Direction checked against the approved facts, fresh.
+    fact_check = await _fact_check_for_approval(service, request.project_id, request.run_id, current)
     try:
         approval = await service.write_approval(
             service.direction_ref(request.project_id, request.run_id, request.direction_id),
             lambda doc: rc3_workflow.approve_direction(
                 doc, request.direction_digest, approver, strict=True,
                 script_current=rc3_script.direction_is_current(run, doc), reason=request.reason,
-                changed_sheets=changed or [], sheets_unreadable=changed is None,
+                changed_sheets=changed or [], sheets_unreadable=changed is None, fact_check=fact_check,
             ),
         )
     except ApprovalRefusedError as refused:
+        if fact_check is not None and refused.code in (dfacts.REFUSED, rc3_workflow.FACTS_UNREADABLE):
+            await _store_fact_check(service, request, current, fact_check)
         raise _refused(refused) from refused
     logger.info(f"[RC3-APPROVAL] direction {request.direction_id} approved by {user.uid}")
     return {"approval": _json(approval)}

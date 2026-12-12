@@ -28,7 +28,22 @@ async def package(runs: Any, project_id: str, run_id: str) -> tuple[dict[str, An
         return None, "READ_FAILED"
 
 
-async def approved_places(project_id: str) -> dict[str, dict[str, Any]]:
+async def check_reads(runs: Any, project_id: str, run_id: str) -> dict[str, Any]:
+    """Slice 3 (review M4): what the Direction's fact check reads, as ``direction_facts``' keyword arguments: the Step 3
+    package, why there is none, the approved place records, and ``reads_failed`` when a read failed (not when nothing
+    is approved): a check made on a failed read is a failed check, never a pass."""
+    built, refused = await package(runs, project_id, run_id)
+    failed = refused == "READ_FAILED"
+    try:
+        rooms = await approved_places(project_id, strict=True)
+    except Exception:  # noqa: BLE001 - recorded as a failed read
+        logger.warning(f"[RC4-FACT-GATE] the place records of {project_id} could not be read for the check",
+                       exc_info=True)
+        rooms, failed = {}, True
+    return {"built": built, "refused": refused, "rooms": rooms, "reads_failed": failed}
+
+
+async def approved_places(project_id: str, strict: bool = False) -> dict[str, dict[str, Any]]:
     """Slice 2 (D4): the project's approved Step 3 place records (room records whose approved version holds a place
     pack), each as K-4 reads it: ``{room key: read}``. With the room records switch off, or a read that fails: none
     (so every place holds; nothing is assumed)."""
@@ -46,7 +61,9 @@ async def approved_places(project_id: str) -> dict[str, dict[str, Any]]:
             if read.get("state") == "approved" and read.get("pack"):
                 out[key] = read
         return out
-    except Exception:  # noqa: BLE001 - unreadable: no approved place
+    except Exception:  # noqa: BLE001 - unreadable: no approved place (``strict``: the caller is told)
+        if strict:
+            raise
         logger.warning(f"[RC4-FACT-GATE] the place records of {project_id} could not be read", exc_info=True)
         return {}
 
@@ -57,7 +74,8 @@ def shot(direction_doc: dict[str, Any], shot_id: str, *, built: dict[str, Any] |
     """The gate's record for one shot (``rc4_fact_gate.check_shot``), from the stamped graph's readers."""
     try:
         spec = rc3_shot_spec.build(direction_doc, shot_id, set())
-        facts = rc3_handoff_carry.facts_for_shot(direction_doc, shot_id, first_frame=keyframe_fixes, partners=True)
+        facts = rc3_handoff_carry.facts_for_shot(direction_doc, shot_id, first_frame=keyframe_fixes, partners=True,
+                                                 viewpoint=True)
     except Exception:  # noqa: BLE001 - an unreadable scene: held as unreadable
         logger.warning(f"[RC4-FACT-GATE] the staged scene of {shot_id} could not be read", exc_info=True)
         spec, facts = None, None
@@ -98,8 +116,81 @@ def storyboard_shots(direction_doc: dict[str, Any], *, built: dict[str, Any] | N
         return gate.episode({shot_id: {"status": gate.HELD, "findings": [failed], "versions": {}} for shot_id in ids})
 
 
+def _cues(direction_doc: dict[str, Any], shot_id: str) -> list[str]:
+    """Slice 3: staging's words for what happens in a shot (each performance's nuance cues), read only to know which
+    change the shot performs (``rc4_direction_facts.first_moment``). None readable: none."""
+    from app.core import rc3_scene_graph as sg
+
+    try:
+        graph = sg._current_graph_with(direction_doc, shot_id)
+        shot = next((s for s in sg._scene(graph).get("shots") or [] if s.get("shot_id") == shot_id), {}) if graph else {}
+    except Exception:  # noqa: BLE001 - no cue is no cue: the Direction's own words still decide
+        return []
+    out: list[str] = []
+    for performance in shot.get("performances") or []:
+        if isinstance(performance, dict):
+            out += [step["cue"] for step in performance.get("nuance_path") or []
+                    if isinstance(step, dict) and isinstance(step.get("cue"), str)]
+    return out
+
+
+def direction_facts(direction_doc: dict[str, Any], *, built: dict[str, Any] | None, refused: Any,
+                    rooms: dict[str, dict[str, Any]] | None, keyframe_fixes: bool,
+                    aspect_ratio: Any = None, reads_failed: bool = False) -> dict[str, Any]:
+    """Slice 3: the Direction's ``factCheck`` record (``rc4_direction_facts.summary``) before it is approved: every
+    shot checked against the approved facts as the storyboard gate will check it (inside S2-A's context, as the
+    keyframe reads it), plus each shot planned in its approved layout. Never raises: a check that cannot run is a
+    record with ``failed``, which refuses the approval (fail closed: what cannot be shown consistent is not approved)."""
+    from app.config import get_settings
+    from app.core import rc3_step5_request_fixes as fixes
+    from app.core import rc4_direction_facts as dfacts
+
+    doc, stale = dfacts.checkable(direction_doc if isinstance(direction_doc, dict) else {})
+    ids = [s.get("shot_id") for s in (doc.get("direction") or {}).get("shots") or []
+           if isinstance(s, dict) and s.get("shot_id")]
+    try:
+        if reads_failed:
+            raise RuntimeError("the approved facts could not be read")  # review M4: fail closed, as below
+        with fixes.applied(fixes.enabled(get_settings())):
+            fixes.prime(doc)
+            by_shot: dict[str, list[dict[str, Any]]] = {}
+            for shot_id in ids:
+                try:
+                    spec = rc3_shot_spec.build(doc, shot_id, set())
+                    facts = rc3_handoff_carry.facts_for_shot(doc, shot_id, first_frame=keyframe_fixes, partners=True,
+                                                             viewpoint=True)
+                except Exception:  # noqa: BLE001 - an unreadable scene: reported, the shot cannot pass
+                    logger.warning(f"[RC4-FACT-GATE] the staged scene of {shot_id} could not be read", exc_info=True)
+                    spec, facts = None, None
+                door = gate.door_conflicts(doc, shot_id, None, keyframe_fixes) if spec and facts is not None else []
+                by_shot[shot_id] = dfacts.shot_findings(doc, shot_id, spec=spec, facts=facts, package=built,
+                                                        sources=doc.get("assetSources"), rooms=rooms, door=door,
+                                                        cues=_cues(doc, shot_id))
+            eligible = [i for i, f in by_shot.items() if not {x["code"] for x in f} & _NOT_PLANNED]
+            planned = plan_shots(doc, rooms, built, eligible, keyframe_fixes=keyframe_fixes, aspect_ratio=aspect_ratio)
+            for shot_id, found in planned.items():
+                by_shot[shot_id] = [*by_shot.get(shot_id, []), *found]
+            record = dfacts.summary(by_shot, doc.get("directionDigest"), gate.viewpoints_digest(doc))
+            if built is None:
+                record["packageRefused"] = refused
+            if stale:
+                record["stagingStale"] = True  # checked against the staging made before the last edit
+            return record
+    except Exception:  # noqa: BLE001 - fail closed
+        logger.warning("[RC4-FACT-GATE] the Direction's fact check failed", exc_info=True)
+        failed = gate._finding(gate.SOURCE_UNAVAILABLE, "step4", gate.GATE_FAILED,
+                               "The Direction could not be checked against the approved facts, so it cannot be "
+                               "approved yet. Try again.")
+        record = dfacts.summary({i: [failed] for i in ids or ["*"]}, doc.get("directionDigest"),
+                                gate.viewpoints_digest(doc))
+        record.update({"failed": True, "status": gate.HELD})
+        return record
+
+
 # A shot held for these is not planned (its place, or the scene it is read from, is not an approved fact yet).
-_NOT_PLANNED = {gate.PLACE_NOT_APPROVED, gate.PLACE_NO_REFERENCE, gate.SOURCE_UNAVAILABLE}
+# Slice 3: nor is one whose camera side nobody decided (the solver would otherwise pick the side of whoever it frames).
+_NOT_PLANNED = {gate.PLACE_NOT_APPROVED, gate.PLACE_NO_REFERENCE, gate.SOURCE_UNAVAILABLE, gate.VIEWPOINT_MISSING,
+                gate.VIEWPOINT_UNKNOWN}
 
 
 def _storyboard_shots(direction_doc: dict[str, Any], by_frame: dict[Any, dict[str, Any]], *, built: Any, refused: Any,

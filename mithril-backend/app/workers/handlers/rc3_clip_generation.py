@@ -1257,7 +1257,7 @@ async def _generate_in(
         # Batch 4: how each character in frame performs, from the lexicon (read before any payment, above).
         staging = f"{staging}\n\n{performance}"
     if staging and handoff:
-        if carry and carry["camera"]:
+        if carry and carry["camera"] and carry["camera"].get("line"):
             # CD-105 F-4a (review, information gap): the clip has no FRAMING; the keyframe's camera line, word for word.
             staging = f"{staging}\n{carry['camera']['line']}"
         # CD-105 F-2: the video instruction above was written without STAGING; STAGING wins where they disagree.

@@ -473,12 +473,24 @@ async def pack_staging(project_id: str, room_key: str, run_id: str, user: Authen
         raise _refused("NO_RECORD", "No such room record", status.HTTP_404_NOT_FOUND)
     content = room_page.shown_content(history) or {}
     places = [b["assetId"] for b in ((content.get("pack") or {}).get("bindings") or [])]
+    from app.core import rc3_step3_approvers
+    from app.core import rc4_fact_gate as gate
     from app.services import rc4_fact_gate as fact_gate_service
 
     directions = await world_reader().list_directions(project_id, run_id)
-    newest = max(directions, key=lambda d: str(d.get("updatedAt") or d.get("createdAt") or ""), default=None)
-    lists = fact_gate_service.staging_lists(newest, places) if newest else {"zones": [], "doors": []}
-    return {"direction": bool(newest), "places": places, **lists}
+    when = lambda d: str(d.get("updatedAt") or d.get("createdAt") or "")  # noqa: E731
+    if not get_settings().rc4_fact_gate_enabled:  # review M8: the switch off reads exactly as before
+        newest = max(directions, key=when, default=None)
+        lists = fact_gate_service.staging_lists(newest, places) if newest else {"zones": [], "doors": []}
+        return {"direction": bool(newest), "places": places, **lists}
+    # Slice 3: the Direction the owner approved as it is now, when there is one; otherwise the newest (a run being
+    # written). The reply says which, so a list read from an unapproved Direction is never taken for the approved one.
+    approvers = rc3_step3_approvers.configured()
+    approved = [d for d in directions if gate.owner_approved(d, approvers)]
+    chosen = max(approved or directions, key=when, default=None)
+    lists = fact_gate_service.staging_lists(chosen, places) if chosen else {"zones": [], "doors": []}
+    return {"direction": bool(chosen), "directionSource": ("approved" if approved else "newest") if chosen else None,
+            "places": places, **lists}
 
 
 @router.post("/pack-confirm")
