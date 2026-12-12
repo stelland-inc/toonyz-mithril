@@ -62,6 +62,7 @@ from app.services import rc3_approved_rooms, rc3_camera_shadow, rc3_identity_ass
 from app.services import rc4_approved_look, rc4_render_pins
 from app.services import rc4_record_names as rc4_record_names_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
+from app.services import rc4_cast_context as rc4_cast_context_service
 from app.services import rc3_world_model as rc3_world_model_service
 from app.services import rc3_places as rc3_places_service
 from app.services import rc3_sheet_cards as rc3_sheet_cards_service
@@ -258,6 +259,9 @@ async def process_rc3_frame(job_id: str) -> dict:
             if fact_gate["status"] == rc4_fact_gate.HELD:
                 return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
 
+        _crops_checked = (settings.rc4_approved_crops_enabled and settings.rc4_picture_pins_enabled
+                          and settings.rc3_identity_assets_enabled and fact_gate is not None)
+
         def _continuity_ok(doc: dict[str, Any], other_shot: str) -> bool:
             """Fact authority (review M2): a continuity frame passed the gate for its picture, from its shot's facts as
             they are now."""
@@ -272,7 +276,9 @@ async def process_rc3_frame(job_id: str) -> dict:
                 storyboard_doc=storyboard_doc, keyframe_fixes=settings.rc3_keyframe_fixes_enabled, rooms=fact_gate_rooms),
                 rc4_fact_gate.state_checker(direction_doc, fact_gate_sheets, rc3_step3_approvers.configured(),
                                             **({"pins": fact_gate_pins, "package": built}
-                                               if fact_gate_pins is not None else {})))
+                                               if fact_gate_pins is not None else {})),
+                # CC-2 phase review M-1: a continuity picture drawn with other crops than the approved ones is stale.
+                **({"crops": fact_gate_pins or {}} if _crops_checked else {}))
         identity_on = settings.rc3_identity_assets_enabled
         face_hidden: set[str] = set()
         if identity_on:
@@ -386,13 +392,31 @@ async def process_rc3_frame(job_id: str) -> dict:
             spec = shot_spec or rc3_shot_spec.build(direction_doc, shot_id, face_hidden) or {}
             visible = spec.get("visibleCast") or []
             shot_names = rc3_scene_graph.names_for_shot(direction_doc, shot_id)
+            # CC-2 (rc4_approved_crops_enabled, with CC-1's pins): only the crops the owner approved for each person's
+            # pinned picture; none is cut here, and a person without them holds the shot before any paid call.
+            # Review M-2: with every switch on and no pins read, nobody's crops are approved (fail closed), never today's.
+            crop_pins = ((fact_gate_pins if fact_gate_pins is not None else {})
+                         if settings.rc4_approved_crops_enabled and settings.rc4_picture_pins_enabled
+                         and fact_gate is not None else None)
             references, identity_refs = await rc3_identity_assets.identity_references(
                 runs, job, project_id, references,
                 names=shot_names,
                 face_hidden=face_hidden,
                 outfit_changed={c["entityId"] for c in visible if (c.get("outfit") or {}).get("source") == "event"},
                 hidden_needs_crops=cd109,
+                **({"pins": crop_pins, "state_sheets": rc4_fact_gate.state_sheet_pictures(fact_gate_approved)}
+                   if crop_pins is not None else {}),
             )
+            if crop_pins is not None and fact_gate is not None:
+                held_crops = rc4_fact_gate.crop_findings(identity_refs, shot_id)
+                if held_crops:
+                    fact_gate = rc4_fact_gate.with_findings(fact_gate, held_crops)
+                    await write_frame({"factGate": fact_gate})
+                    return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
+                # Phase review M-1: the keyframe records the approved crops (or whole picture) each person was drawn
+                # with; a later reuse of it compares them with the pins as they are then.
+                fact_gate = {**fact_gate, "versions": rc4_fact_gate.with_crops(
+                    fact_gate["versions"], rc3_identity_assets.pinned_drawn(identity_refs))}
             hidden_names = [c["name"] for c in visible if c.get("entityId") in face_hidden]
             if cd109:
                 # CD-109 A: an edge partner's hidden face stays a source constraint. A hidden face with no neck-down
@@ -567,7 +591,9 @@ async def process_rc3_frame(job_id: str) -> dict:
         if fact_gate is not None and fact_gate_pins:
             # CC-1: a pinned picture is sent only with the bytes the owner pinned (a redraw at the same address holds),
             # held here, before any card or other paid call below (review M-2).
-            changed_bytes = rc4_fact_gate.pin_byte_findings(references, images, fact_gate_pins, shot_id)
+            changed_bytes = rc4_fact_gate.pin_byte_findings(
+                references, images, fact_gate_pins, shot_id,
+                **({"crops": True} if settings.rc4_approved_crops_enabled and identity_on else {}))
             if changed_bytes:
                 fact_gate = rc4_fact_gate.with_findings(fact_gate, changed_bytes)
                 await write_frame({"factGate": fact_gate})
@@ -878,6 +904,12 @@ async def process_rc3_frame(job_id: str) -> dict:
             await write_frame({"factGate": fact_gate})
             if fact_gate["status"] == rc4_fact_gate.HELD:
                 return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
+        # CC-4 (rc4_cast_context_enabled): the approved versions and pictures of the people this draw sends, read before
+        # the image call (review M-4), with every hidden face (review L-4: the identity parts' or C-01's).
+        cast_context = (await rc4_cast_context_service.for_references(
+            runs, project_id, run_id, direction_doc, shot_id, references, "draw",
+            face_hidden=face_hidden | no_expression, pins=fact_gate_pins)
+            if settings.rc4_cast_context_enabled else None)
         await progress.mark(job, "drawing", write_frame)
         started = time.monotonic()
         try:
@@ -962,6 +994,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 **({"renderPins": rc4_render_pins.for_draw(render_pins, image_key)} if render_pins is not None else {}),
                 # C-06: whose approved look this draw was sent, and why the others kept today's line; tied to its picture.
                 **({"approvedLook": {**approved_look, "imageKey": image_key}} if approved_look is not None else {}),
+                **({"castContext": {**cast_context, "imageKey": image_key}} if cast_context is not None else {}),
                 "qaCorrection": None,
                 "redrawnFor": corrections or None,
                 # World model: the record, camera, view, references and findings this draw used (switch on only).
@@ -1238,6 +1271,8 @@ async def _check_frame(
         sheets = rc3_visual_qa_check.sheet_references(references, images[: len(references)], names)
         if background:
             sheets.append((background_label, background[1]))
+        # CC-4 slice 3: the cast context of the record questions, before the check is called (None: switch off).
+        qa_cast = await rc3_visual_qa_check.record_cast(get_rc3_run_service, project_id, run_id, record_read, items)
         result = await rc3_visual_qa_check.run_check(
             job=job,
             media="keyframe",
@@ -1246,7 +1281,7 @@ async def _check_frame(
             sheets=sheets,
             s3_prefix=f"rc3/{project_id}/{run_id}/qa",
             file_name=f"keyframe_{shot_id}_{job.id}.json",
-            **rc3_visual_qa_check.record_fields(record_read, items),
+            **rc3_visual_qa_check.record_fields(record_read, items, **({"cast": qa_cast} if qa_cast else {})),
         )
         await write_frame({"visualQa": result})
         return await _auto_redraw(job, ids, result, write_frame)

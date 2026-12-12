@@ -440,6 +440,12 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         **({"picturePins": True} if (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled
                                      and settings.rc4_picture_pins_enabled and settings.rc4_fact_gate_enabled)
            else {}),
+        # CC-2: the owner's crops of a pinned picture, only where the pins show and the identity crops are used.
+        **({"approvedCrops": True} if (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled
+                                       and settings.rc4_picture_pins_enabled and settings.rc4_fact_gate_enabled
+                                       and settings.rc4_approved_crops_enabled
+                                       and settings.rc3_identity_assets_enabled)
+           else {}),
         "durationPlanner": settings.rc3_duration_planner_enabled,
         "voiceIdentity": settings.rc3_voice_bible_enabled and settings.rc3_voice_identity_enabled,
         # VS-8: one Voice Bible profile per life stage.

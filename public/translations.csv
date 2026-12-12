@@ -6127,3 +6127,21 @@ rc4_fact_detail_label,작성된 내용과 승인된 사실,,"What was written, a
 rc4_fact_approve_refused,승인된 사실과 맞지 않는 샷이 있어 승인하지 않았어요. 검토 결과의 '승인을 막는 문제'를 먼저 고치세요.,,Not approved: some shots disagree with the approved facts. Fix the items under 'In the way of approval' first.,,,,,,
 rc4_fact_viewpoint_conflict_title,Direction이 말하는 시선과 카메라 자리가 달라요,,The Direction's point of view and the camera's side disagree,,,,,,
 rc4_fact_viewpoint_conflict_why,"글은 한 인물의 시선이라고 하는데, 배치는 카메라를 문 반대편에 둬요. 어느 쪽인지는 직접 정해 주세요.",,"The text says the shot is seen through one person's eyes, but the blocking puts the camera on the other side of the door. Choose which one is meant.",,,,,,
+rc3_s3crops_none,이 그림에서 아직 얼굴·전신 부분 그림을 잘라내지 않았습니다. 잘라내고 승인하기 전에는 이 인물이 나오는 장면을 그리지 않습니다.,,No face and full-body crops have been cut from this picture yet. Shots with this character wait until they are cut and approved.
+rc3_s3crops_waiting,잘라낸 부분 그림을 확인하고 승인해 주세요. 승인하기 전에는 이 인물이 나오는 장면을 그리지 않습니다.,,Check the cut crops and approve them. Shots with this character wait until they are approved.
+rc3_s3crops_approved,승인된 부분 그림만 장면에 쓰입니다.,,Only the approved crops are used in shots.
+rc3_s3crops_rejected,부분 그림을 거절했습니다. 다시 잘라내 주세요. 그 전에는 이 인물이 나오는 장면을 그리지 않습니다.,,The crops were rejected. Cut them again; shots with this character wait until then.
+rc3_s3crops_cut,부분 그림 잘라내기,,Cut the crops
+rc3_s3crops_cut_again,다시 잘라내기,,Cut again
+rc3_s3crops_approve,부분 그림 승인,,Approve the crops
+rc3_s3crops_reject,거절,,Reject
+rc3_s3crops_face,얼굴,,Face
+rc3_s3crops_body,전신,,Head to toe
+rc3_s3crops_torso,옷과 체형 (얼굴 없음),,Outfit and build (no face)
+rc3_s3crops_failed_cut,부분 그림을 잘라내지 못했습니다. 다시 시도해 주세요.,,The crops could not be cut. Try again.
+rc3_s3crops_failed_changed,부분 그림이나 그림이 그사이 바뀌었습니다. 페이지를 새로 고친 뒤 다시 해 주세요.,,The crops or the picture changed meanwhile. Reload the page and try again.
+rc3_s3crops_new_cut,승인된 부분 그림이 계속 쓰입니다. 새로 잘라낸 부분 그림이 승인을 기다립니다.,,The approved crops are still used. A new cut waits for approval.
+rc3_s3crops_whole,이 모습에는 부분 그림 대신 승인된 그림 전체가 쓰입니다. 부분 그림을 잘라내 승인하면 그것으로 바뀝니다.,,The whole approved picture is used for this look instead of crops. Cut and approve crops to replace it.
+rc3_s3crops_use_whole,그림 전체 쓰기,,Use the whole picture
+rc3_identity_crops_in_step3,부분 그림은 3단계 인물 카드의 승인된 모습마다 잘라내고 승인합니다. 장면에는 그곳에서 승인된 것만 쓰입니다.,,Crops are cut and approved for each approved look on the Step 3 character card. Shots use only the ones approved there.
+rc3_job_refused_step3_changed,이 연출을 만든 뒤 3단계에서 승인된 인물이나 물건이 바뀌었습니다. 승인된 기록으로 연출을 새로 만들어 주세요.,,An approved character or item in Step 3 changed after this direction was made. Make a new direction from the approved records.

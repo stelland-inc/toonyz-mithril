@@ -9,8 +9,13 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import SeriesCheckedRoute, require_project_access, require_series_of_project_access
+from app.api.rc3_access import (
+    SeriesCheckedRoute,
+    require_project_access,
+    require_series_of_project_access,
+)
 from app.api.rc3_spend import enforce_spend
+from app.core.rc3_storyboard import Rc3FrameRestoreError
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -20,7 +25,7 @@ from app.models.job import (
     Rc3FrameRestoreRequest,
     Rc3FrameRestoreResponse,
 )
-from app.core.rc3_storyboard import Rc3FrameRestoreError
+from app.services import rc4_step3_staleness
 from app.services.firestore import (
     Rc3StoryboardRefused,
     get_job_queue_service,
@@ -92,7 +97,9 @@ async def submit_rc3_frame_job(
             )
             else status.HTTP_404_NOT_FOUND
         )
-        raise HTTPException(status_code=code, detail=str(refused)) from refused
+        # Phase A review M-3: CC-3's refusal as {code, message}, every other as before.
+        raise HTTPException(status_code=code,
+                            detail=rc4_step3_staleness.http_detail(refused.reason, str(refused))) from refused
 
     await process_rc3_frame_job.kiq(job.id)
     logger.info(f"[RC3-FRAME-API] Job {job.id} queued")

@@ -40,6 +40,7 @@ from app.prompts import rc3_step3_planning as planning_prompts
 from app.prompts.rc3_templates import storyboard_template
 from app.providers.llm import get_llm_provider
 from app.services import rc3_places as rc3_places_service
+from app.services import rc4_cast_context as rc4_cast_context_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services import rc4_render_pins
 from app.services.firestore import get_job_queue_service, get_rc3_run_service, live_asset_sources
@@ -337,6 +338,15 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                 payload = {**payload, rc3_step3_planning.STORYBOARD_FIELD: looks}
                 template = planning_prompts.storyboard(template)
             await update_storyboard({"step3Planning": step3_record})
+            if looks is not None and settings.rc4_cast_context_enabled:
+                # CC-4 (review H-2): exactly whom 05 was sent looks for, scene by scene, with their approved versions
+                # and a digest of the block itself, before 05 is called.
+                sent_pairs = (step3_record.get("storyboard") or {}).get("sent") or []
+                sent_scenes: dict[str, list[str]] = {}
+                for scene_id, script_id in sent_pairs:
+                    sent_scenes.setdefault(scene_id, []).append(script_id)
+                await update_storyboard({"castContext": await rc4_cast_context_service.for_sent(
+                    runs, project_id, run_id, "storyboard", [i for _s, i in sent_pairs], looks, sent_scenes)})
         # CD-109: the Step 4 gate's facts and its findings before 05 (None: the gate is off or did not run); fix pass
         # M1: the scenes the reader skipped, for the record's unchecked shots.
         gate_facts: list[dict[str, Any]] | None = None

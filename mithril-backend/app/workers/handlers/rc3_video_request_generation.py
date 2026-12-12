@@ -35,8 +35,12 @@ from app.core import (
     rc3_scene_text,
     rc3_step5_request_fixes,
     rc3_video,
+    rc4_approved_look,
     rc4_fact_gate,
+    rc4_record_voice,
+    rc4_video_plan_look,
 )
+from app.core import rc3_request_record as rc3_request_record_core
 from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
@@ -46,20 +50,19 @@ from app.prompts.rc3 import contracts
 from app.prompts.rc3_shot_budget import BUDGET_REQUEST_DURATIONS_SEC, over_target
 from app.prompts.rc3_templates import video_request_template
 from app.providers.llm import get_llm_provider
-from app.core import rc3_request_record as rc3_request_record_core
-from app.core import rc4_approved_look, rc4_record_voice, rc4_video_plan_look
 from app.services import rc3_places as rc3_places_service
 from app.services import rc3_request_record, rc3_video_keyframes
+from app.services import rc4_cast_context as rc4_cast_context_service
+from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services import rc4_record_voice as rc4_record_voice_service
 from app.services import rc4_video_plan_look as rc4_video_plan_look_service
-from app.services import rc4_fact_gate as rc4_fact_gate_service
-from app.services.s3 import download_image
 from app.services.firestore import (
     get_job_queue_service,
     get_rc3_run_service,
     live_asset_sources,
 )
 from app.services.lipsync_media import FfmpegMedia
+from app.services.s3 import download_image
 from app.workers.handlers import rc3_lipsync
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED_MESSAGE,
@@ -559,6 +562,14 @@ async def process_rc3_video_request(job_id: str) -> dict:
             assets_for_06, look_record = rc4_video_plan_look.with_record_looks(
                 direction_doc["assets"], looks_answer, direction_doc.get("assetSources"))
             await update_plan({"videoPlanLook": look_record})
+            if settings.rc4_cast_context_enabled and look_record.get("refused") is None and look_record.get("sent"):
+                # CC-4 (review H-1, H-2): only when CC-6 sent looks, exactly whom it sent them for, with their approved
+                # versions and a digest of the descriptions 06 got, before 06 is called.
+                sent_assets = {s.get("assetId") for s in look_record["sent"]}
+                await update_plan({"castContext": await rc4_cast_context_service.for_sent(
+                    runs, project_id, run_id, "video_plan", [s.get("id") for s in look_record["sent"]],
+                    {a.get("asset_id"): a.get("description") for a in assets_for_06
+                     if isinstance(a, dict) and a.get("asset_id") in sent_assets})})
             look_assets = {"assets": assets_for_06}  # nothing sent: the same assets, item for item
         payload = rc3_video.video_payload(
             run, direction_doc, storyboard_doc["storyboard"], brief, plan, neighbours, room_sets,

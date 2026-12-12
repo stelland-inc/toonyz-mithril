@@ -277,10 +277,24 @@ SWITCHES: tuple[S, ...] = (
       "owner's pin for the state's current approved version (the Direction no longer stands in)",
       needs=("rc4_fact_gate_enabled",),
       # It acts only inside the fact gate, so it meets every switch the gate meets: the gate's own interactions, the gate
-      # itself, and CC-7 (both change the voiced clips' requests).
+      # itself, and CC-7 (both change the voiced clips' requests). Phase A review M-4: in the local set the gate holds
+      # every shot, so this flip and its pairs equal the gate's footprint and reach no on-path; they prove the switch is
+      # byte-identical off only. The on-paths are tested in tests/test_rc4_cc1_picture_pins.py.
       interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
                  "rc4_fact_gate_enabled", "rc4_rc3_reference_roles_enabled", "rc4_record_voices_enabled",
                  "rc4_request_record_enabled", "rc4_video_request_keyframes_enabled")),
+    S("rc4_approved_crops_enabled", "CC", "CC-2: with CC-1's pins, keyframes and clips send only the crops the owner "
+      "approved for each person's pinned picture; none is cut while drawing, and a person without them holds the shot",
+      needs=("rc4_picture_pins_enabled", "rc4_fact_gate_enabled", "rc3_identity_assets_enabled"),
+      # Like CC-1 it acts only inside the fact gate, so it meets every switch the gate meets, the gate and CC-1 included.
+      # Phase A review M-4: as for CC-1, the flip and pairs reach no on-path (the gate holds every shot in the local set);
+      # the on-paths are tested in tests/test_rc4_cc2_approved_crops.py and tests/test_rc4_cc2_handlers.py. Its crop
+      # labels meet CC-11 (rc4_record_names_enabled), which is NOT_REACHED here.
+      interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
+                 "rc4_fact_gate_enabled", "rc4_picture_pins_enabled", "rc4_rc3_reference_roles_enabled",
+                 "rc4_record_voices_enabled", "rc4_request_record_enabled", "rc4_video_request_keyframes_enabled")),
+    S("rc4_cast_context_enabled", "CC", "CC-4: a keyframe, storyboard, 06 and clip job builds the Step 3 package once "
+      "(a memo shared by the job's readers); keyframes and clips store castContext (profile, digest, versions)"),
     S("rc4_record_names_enabled", "CC", "CC-11: the reference labels of one person's pictures at two ages say which age, "
       "from the approved Step 3 record (names and prompt text unchanged)"),
     S("rc4_video_plan_look_enabled", "CC", "CC-6: the video plan (06) describes each character by its approved Step 3 look "
@@ -409,4 +423,8 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc4_record_check_questions_enabled",
     "rc4_hidden_face_rules_enabled",
     "rc4_room_records_enabled",
+    # CC-4: its memo is opened by app/workers/tasks.py, which the matrix does not drive; its castContext is written only
+    # with a finished keyframe or clip (which the local set holds before), with 05's Step 3 looks (the planning switch,
+    # off in the local set) and with CC-6's 06 looks (off in the local set). On: tests/test_rc4_cc4_cast_context.py.
+    "rc4_cast_context_enabled",
 })

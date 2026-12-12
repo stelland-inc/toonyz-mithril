@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import ast
 import inspect
+import logging
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -350,6 +351,8 @@ async def test_the_cut_route_answers_409_for_step3_only(monkeypatch, reason, cod
     with pytest.raises(HTTPException) as exc:
         await rc3_cut_jobs.submit_rc3_cut_job(_cut_request(), SimpleNamespace(uid="u1"))
     assert exc.value.status_code == code
+    # Phase A review M-3: CC-3's refusal carries its code for the page; any other refusal's text as before.
+    assert exc.value.detail == ({"code": "step3_changed", "message": "no"} if reason == "step3_changed" else "no")
 
 
 # --- Direction approval --------------------------------------------------------------------------------------------------
@@ -491,6 +494,21 @@ async def test_m1_the_window_ends(monkeypatch, on):
     clock[0] += 1.0
     await S.direction_status(_Runs(), "p", "r", "d", DIRECTION_DOC)
     assert [r[0] for r in reads].count("package_for") == 2
+
+
+@pytest.mark.asyncio
+async def test_phase_review_ld_verdicts_past_their_window_are_dropped(monkeypatch, on):
+    built = package()
+    _world(monkeypatch, built=built, stored=stored_doc(built))
+    clock = [100.0]
+    monkeypatch.setattr(S.time, "monotonic", lambda: clock[0])
+    await S.direction_status(_Runs(), "p", "r", "d1", DIRECTION_DOC)
+    clock[0] += S.VERDICT_SECONDS - 0.5
+    await S.direction_status(_Runs(), "p", "r", "d2", DIRECTION_DOC)
+    assert len(S._VERDICTS) == 2  # both inside the window
+    clock[0] += 1.0
+    await S.direction_status(_Runs(), "p", "r", "d3", DIRECTION_DOC)
+    assert sorted(k[2] for k in S._VERDICTS) == ["d2", "d3"]  # d1's window ended: dropped
 
 
 @pytest.mark.asyncio
@@ -637,3 +655,144 @@ async def test_m2_with_no_package_here_a_direction_that_cannot_be_read_is_not_co
     _world(monkeypatch, built=None, stored=stored)
     may = await S.same_records("p", "r", "d")
     assert await may("unbuilt_too") is True and await may("broken") is False
+
+
+# --- Phase A phase-end mutation follow-up (campaign 20261212T001302 on 037ff496d) --------------------------------------------
+
+
+def test_followup_the_switch_is_read_from_the_settings_given():
+    assert S.enabled(SimpleNamespace(rc4_step3_staleness_enabled=True)) is True
+    assert S.enabled(SimpleNamespace()) is False  # a settings object without the switch: off
+
+
+def test_followup_the_message_names_at_most_twelve():
+    names = [f"C_{n:02d}" for n in range(13)]
+    assert S.MOST_NAMED == 12
+    assert S.message(names) == ("An approved character or item in Step 3 changed after this direction was made: "
+                                + ", ".join(names[:12]) + " and 1 more. Make a new direction from the approved records.")
+    assert S.message([]) == ("An approved character or item in Step 3 changed after this direction was made. Make a new "
+                             "direction from the approved records.")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stored,reason", [(None, rc4_render_pins.MISSING),
+                                           ({"status": "FAILED"}, rc4_render_pins.NOT_BUILT)])
+async def test_followup_an_unknown_record_word_for_word(monkeypatch, on, stored, reason):
+    _world(monkeypatch, built=package(), stored=stored)
+    assert await S.direction_status(_Runs(), "p", "r", "d", DIRECTION_DOC) == {
+        "status": rc4_render_pins.UNKNOWN, "changed": [], "ids": [], "reason": reason, "more": 0}
+
+
+@pytest.mark.asyncio
+async def test_followup_a_package_that_cannot_be_built_says_why(monkeypatch, on):
+    built = package()
+    _world(monkeypatch, built=None, why="NOT_OPTED_IN", stored=stored_doc(built))
+    runs = _Runs()
+    record = await S.direction_status(runs, "p", "r", "d", DIRECTION_DOC)
+    assert record["reason"] == "NOT_OPTED_IN" and record["status"] == rc4_render_pins.UNKNOWN and runs.calls == []
+
+
+@pytest.mark.asyncio
+async def test_followup_a_run_or_direction_that_reads_as_nothing_is_still_compared(monkeypatch, on):
+    built = package()
+    _world(monkeypatch, built=built, stored=stored_doc(built))
+
+    class NoRun(_Runs):
+        async def get_run(self, project_id, run_id):
+            return None
+
+    record = await S.direction_status(NoRun(), "p", "r", "d", None)
+    assert record["status"] in (rc4_render_pins.CURRENT, rc4_render_pins.CHANGED)  # compared, never "could not"
+
+
+@pytest.mark.asyncio
+async def test_followup_a_failed_comparison_is_logged_with_its_trace(monkeypatch, on, caplog):
+    built = package()
+    _world(monkeypatch, built=built, stored=stored_doc(built))
+
+    def broken(*a, **k):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(rc4_render_pins, "compare_direction_package", broken)
+    with caplog.at_level(logging.WARNING, logger=S.logger.name):
+        record = await S.direction_status(_Runs(), "p", "r", "d9", DIRECTION_DOC)
+    assert record["reason"] == rc4_render_pins.STORED_READ_FAILED
+    assert [(r.getMessage(), bool(r.exc_info)) for r in caplog.records] == [
+        ("[RC4-STALE] the Step 3 records of direction d9 could not be compared", True)]
+
+
+@pytest.mark.asyncio
+async def test_followup_a_stored_digest_read_word_for_word(monkeypatch, on, caplog):
+    built = package()
+    docs = {"ok": stored_doc(built), "none": {"status": "FAILED"}, "empty": {**stored_doc(built), "digest": ""},
+            "number": {**stored_doc(built), "digest": 7}}
+
+    def stored(direction_id):
+        if direction_id == "broken":
+            raise RuntimeError("down")
+        return docs[direction_id]
+
+    _world(monkeypatch, built=built, stored=stored)
+    assert await S.stored_digest("p", "r", "ok") == docs["ok"]["digest"]
+    for d in ("none", "empty", "number"):
+        assert await S.stored_digest("p", "r", d) is None
+    with caplog.at_level(logging.WARNING, logger=S.logger.name):
+        assert await S.stored_digest("p", "r", "broken") is S.READ_FAILED
+    assert [(r.getMessage(), bool(r.exc_info)) for r in caplog.records] == [
+        ("[RC4-STALE] the stored package of direction broken could not be read", True)]
+
+
+@pytest.mark.asyncio
+async def test_followup_two_unreadable_directions_never_count_as_the_same(monkeypatch, on):
+    """Review M-2's rule, at its edge: when both reads fail, the two failures are not "the same package"."""
+    def stored(direction_id):
+        raise RuntimeError("down")
+
+    _world(monkeypatch, built=package(), stored=stored)
+    may = await S.same_records("p", "r", "d_broken")
+    assert await may("other_broken") is False
+
+
+# --- Phase A review M-3: the job routes say step3_changed with its code -----------------------------------------------------
+
+
+def test_m3_the_refusal_detail_carries_the_code_only_for_step3_changed():
+    assert S.http_detail("step3_changed", "text") == {"code": "step3_changed", "message": "text"}
+    assert S.http_detail("sheets_changed", "text") == "text"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("module_name,submit,request_of", [
+    ("rc3_frame_jobs", "submit_rc3_frame_job", "frame"), ("rc3_clip_jobs", "submit_rc3_clip_job", "clip")])
+@pytest.mark.parametrize("reason", ["step3_changed", "sheets_changed"])
+async def test_m3_the_frame_and_clip_routes_answer_with_the_code(monkeypatch, module_name, submit, request_of, reason):
+    import importlib
+
+    module = importlib.import_module(f"app.api.routes.{module_name}")
+    creator = "create_rc3_frame_job" if request_of == "frame" else "create_rc3_clip_job"
+
+    class Queue:
+        async def fn(self, req, uid):
+            raise Rc3StoryboardRefused(reason, "words")
+
+    setattr(Queue, creator, Queue.fn)
+
+    async def allowed(*a, **k):
+        return None
+
+    monkeypatch.setattr(module, "get_job_queue_service", lambda: Queue())
+    for name in dir(module):
+        if name.startswith(("require_", "enforce_")) or name in ("check_provider_ready", "ensure_ready"):
+            monkeypatch.setattr(module, name, allowed)
+    import inspect
+
+    sig = inspect.signature(getattr(module, submit))
+    request_type = sig.parameters[next(iter(sig.parameters))].annotation
+    if isinstance(request_type, str):
+        request_type = getattr(module, request_type)
+    fields = {k: ("x" if f.annotation is str else None) for k, f in request_type.model_fields.items() if f.is_required()}
+    body = request_type.model_construct(**fields)
+    with pytest.raises(HTTPException) as exc:
+        await getattr(module, submit)(body, SimpleNamespace(uid="u1"))
+    assert exc.value.status_code == 409
+    assert exc.value.detail == ({"code": "step3_changed", "message": "words"} if reason == "step3_changed" else "words")

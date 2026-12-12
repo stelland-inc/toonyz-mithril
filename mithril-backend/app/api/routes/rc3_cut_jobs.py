@@ -25,6 +25,7 @@ from app.models.job import (
     Rc3CutJobStatusResponse,
     Rc3CutJobSubmitRequest,
 )
+from app.services import rc4_step3_staleness
 from app.services.firestore import Rc3StoryboardRefused, get_job_queue_service, get_rc3_run_service
 from app.workers.tasks import process_rc3_cut_job
 
@@ -75,7 +76,7 @@ async def submit_rc3_cut_job(
         # CC-3: a cut of a direction whose approved Step 3 records changed is a conflict, not a missing plan.
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT if refused.reason == "step3_changed" else status.HTTP_404_NOT_FOUND,
-            detail=str(refused),
+            detail=rc4_step3_staleness.http_detail(refused.reason, str(refused)),  # Phase A review M-3
         ) from refused
 
     await process_rc3_cut_job.kiq(job.id)
