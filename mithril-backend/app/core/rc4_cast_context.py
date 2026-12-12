@@ -203,6 +203,30 @@ def project(package: dict[str, Any] | None, script_ids: Any, scene_id: str | Non
     return {"schema": SCHEMA, **body, "digest": digest}
 
 
+def of_sent(package: dict[str, Any] | None, profile: str, ids: Any, sent: Any,
+            scenes: dict[str, list[str]] | None = None) -> dict[str, Any]:
+    """CC-4 slice 2 (review H-2): the context of a consumer that is sent a text made elsewhere (05's looks block, 06's
+    descriptions), not this module's projection: the IDs it was sent, their records' approved versions, and a digest of
+    exactly what it was sent (``sent``) with those versions. Never the text itself. ``{schema, profile, people, left,
+    versions, scenes, digest}``; ``left``: sent IDs with no approved person record."""
+    if profile not in PROFILES:
+        raise UnknownProfileError(profile)
+    people: list[str] = []
+    left: list[str] = []
+    versions: dict[str, dict[str, Any]] = {}
+    for script_id in sorted({i for i in ids or () if isinstance(i, str) and i}):
+        item, entry = _entry(package, script_id)
+        if entry is None:
+            left.append(script_id)
+            continue
+        people.append(script_id)
+        versions[item["recordKey"]] = {"version": entry.get("version"), "digest": entry.get("digest")}
+    body = {"profile": profile, "people": people, "left": left, "versions": dict(sorted(versions.items())),
+            "scenes": {k: sorted(v) for k, v in sorted((scenes or {}).items())}, "sent": sent}
+    digest = hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    return {"schema": SCHEMA, **{k: v for k, v in body.items() if k != "sent"}, "digest": digest}
+
+
 def record(context: dict[str, Any]) -> dict[str, Any]:
     """What a consumer stores (``castContext``): the profile, the digest and the versions, never the texts."""
     return {"schema": SCHEMA, "profile": context["profile"], "sceneId": context.get("sceneId"),

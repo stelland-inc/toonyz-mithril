@@ -423,7 +423,8 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc4_record_check_questions_enabled",
     "rc4_hidden_face_rules_enabled",
     "rc4_room_records_enabled",
-    # CC-4: its memo is opened by app/workers/tasks.py, which the matrix does not drive, and its castContext is written
-    # only with a finished keyframe or clip, which the local set holds before. On: tests/test_rc4_cc4_cast_context.py.
+    # CC-4: its memo is opened by app/workers/tasks.py, which the matrix does not drive; its castContext is written only
+    # with a finished keyframe or clip (which the local set holds before), with 05's Step 3 looks (the planning switch,
+    # off in the local set) and with CC-6's 06 looks (off in the local set). On: tests/test_rc4_cc4_cast_context.py.
     "rc4_cast_context_enabled",
 })

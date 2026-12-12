@@ -67,3 +67,22 @@ async def for_references(runs: Any, project_id: str, run_id: str, direction_doc:
     except Exception:  # noqa: BLE001 - a record of what was sent; never a reason to stop a draw
         logger.warning(f"[RC4-CAST] the cast context of {shot_id} could not be built", exc_info=True)
         return {"schema": core.SCHEMA, "profile": profile, "refused": READ_FAILED, **(extra or {})}
+
+
+
+async def for_sent(runs: Any, project_id: str, run_id: str, profile: str, ids: Any, sent: Any,
+                   scenes: dict[str, list[str]] | None = None) -> dict[str, Any]:
+    """CC-4 slice 2: ``core.of_sent`` through the job's package (the versions of what a consumer was sent), or
+    ``{schema, profile, refused}``. Raises only for a profile the core does not offer, before anything is read."""
+    if profile not in core.PROFILES:
+        raise core.UnknownProfileError(profile)
+    try:
+        built, why = await rc4_render_pins.package_for(runs, project_id, run_id)
+        if built is None:
+            return {"schema": core.SCHEMA, "profile": profile, "refused": why}
+        return core.of_sent(built, profile, ids, sent, scenes)
+    except core.UnknownProfileError:
+        raise
+    except Exception:  # noqa: BLE001 - a record of what was given; never a reason to stop a plan
+        logger.warning(f"[RC4-CAST] the cast context of run {run_id} could not be built", exc_info=True)
+        return {"schema": core.SCHEMA, "profile": profile, "refused": READ_FAILED}

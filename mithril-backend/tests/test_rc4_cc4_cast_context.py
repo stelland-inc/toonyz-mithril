@@ -538,3 +538,201 @@ async def test_a_clip_records_the_bytes_its_pins_hold_for_the_pictures_it_sends(
     assert result["status"] == "completed", state.queue.failures
     assert seen["pins"] and all(p["sha256"] == fixed for p in seen["pins"].values())  # the gate's pins, handed back
     assert state.runs.clips["S02_SH02"]["castContext"]["people"]
+
+
+# --- slice 2: 05 and 06 record exactly what they were sent (review H-1, H-2) ----------------------------------------------
+
+
+def test_a_consumer_sent_text_records_whom_the_versions_and_a_digest_of_the_text(approved_package):
+    key = approved_package["lookup"]["C_HAYUN"]["recordKey"]
+    out = C.of_sent(approved_package, "storyboard", ["C_HAYUN", "C_MIRA", "C_HAYUN", "", None], {"scenes": ["TEXT-SENT"]},
+                    {"SC1": ["C_HAYUN", "C_MIRA"]})
+    assert out["people"] == ["C_HAYUN"] and out["left"] == ["C_MIRA"]
+    assert out["versions"] == {key: {"version": approved_package["entries"][key]["version"],
+                                     "digest": approved_package["entries"][key]["digest"]}}
+    assert out["scenes"] == {"SC1": ["C_HAYUN", "C_MIRA"]} and out["profile"] == "storyboard"
+    assert "sent" not in out and "TEXT-SENT" not in json.dumps(out)  # the text itself is never stored
+    base = out["digest"]
+    for other in (C.of_sent(approved_package, "storyboard", ["C_HAYUN"], {"scenes": ["y"]}, {"SC1": ["C_HAYUN", "C_MIRA"]}),
+                  C.of_sent(approved_package, "video_plan", ["C_HAYUN", "C_MIRA"], {"scenes": ["TEXT-SENT"]},
+                            {"SC1": ["C_HAYUN", "C_MIRA"]}),
+                  C.of_sent(approved_package, "storyboard", ["C_HAYUN", "C_MIRA"], {"scenes": ["TEXT-SENT"]},
+                            {"SC2": ["C_HAYUN", "C_MIRA"]})):
+        assert other["digest"] != base
+    assert C.of_sent(approved_package, "storyboard", ["C_MIRA", "C_HAYUN"], {"scenes": ["TEXT-SENT"]},
+                     {"SC1": ["C_MIRA", "C_HAYUN"]})["digest"] == base  # order never counts
+    reapproved = json.loads(json.dumps(approved_package))
+    reapproved["entries"][key]["version"] += 1
+    assert C.of_sent(reapproved, "storyboard", ["C_HAYUN", "C_MIRA"], {"scenes": ["TEXT-SENT"]},
+                     {"SC1": ["C_HAYUN", "C_MIRA"]})["digest"] != base
+    with pytest.raises(C.UnknownProfileError):
+        C.of_sent(approved_package, "planning", [], None)
+    assert C.of_sent(None, "storyboard", ["C_HAYUN"], None)["left"] == ["C_HAYUN"]
+
+
+@pytest.mark.asyncio
+async def test_the_service_reads_the_versions_through_the_jobs_package(monkeypatch, approved_package):
+    async def package_for(runs, project_id, run_id):
+        return approved_package, None
+
+    monkeypatch.setattr(rc4_render_pins, "package_for", package_for)
+    assert await svc.for_sent(None, "p", "r", "video_plan", ["C_HAYUN"], {"CHAR:C_HAYUN": "t"}) == C.of_sent(
+        approved_package, "video_plan", ["C_HAYUN"], {"CHAR:C_HAYUN": "t"})
+
+    async def refused(runs, project_id, run_id):
+        return None, "NOT_OPTED_IN"
+
+    monkeypatch.setattr(rc4_render_pins, "package_for", refused)
+    assert await svc.for_sent(None, "p", "r", "storyboard", [], None) == {
+        "schema": C.SCHEMA, "profile": "storyboard", "refused": "NOT_OPTED_IN"}
+
+    async def broken(runs, project_id, run_id):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(rc4_render_pins, "package_for", broken)
+    assert (await svc.for_sent(None, "p", "r", "storyboard", [], None))["refused"] == svc.READ_FAILED
+    with pytest.raises(C.UnknownProfileError):
+        await svc.for_sent(None, "p", "r", "planning", [], None)
+
+
+SENT = [["SC1", "C_A"], ["SC1", "C_B"], ["SC2", "C_A"]]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("on,step3", [(False, True), (True, False), (True, True)])
+async def test_the_storyboard_records_whom_05_was_sent_before_05_is_called(monkeypatch, on, step3):
+    from app.core import rc3_scene_graph as sg
+    from app.core import rc3_state_v2 as v2
+    from app.workers.handlers import rc3_storyboard_generation as handler
+    from tests import test_cd106_shot_facts_off_baseline as cd106
+
+    state = cd106.storyboard_job(monkeypatch, ("step3",) if step3 else ())
+    monkeypatch.setattr(handler.settings, SWITCH, on)
+    monkeypatch.setattr(sg, "_V2_READERS", {})
+    v2.register_readers()
+    order: list[str] = []
+    real_call, real_write = handler.call_stage, state.runs.update_storyboard
+
+    async def call_stage(recorder, **kwargs):
+        order.append("05")
+        return await real_call(recorder, **kwargs)
+
+    async def update_storyboard(*a):
+        order.extend(f"write:{k}" for k in a[-1] if k == "castContext")
+        return await real_write(*a)
+
+    looks_block = {"scenes": [{"scene_id": "SC1"}]}
+
+    async def step3_looks(*_a, **_k):
+        return looks_block, {"storyboard": {"sent": SENT}}
+
+    asked = []
+
+    async def for_sent(runs, project_id, run_id, profile, ids, sent, scenes=None):
+        asked.append((project_id, run_id, profile, ids, sent, scenes))
+        return {"schema": C.SCHEMA, "profile": profile, "digest": "d"}
+
+    monkeypatch.setattr(handler, "call_stage", call_stage)
+    monkeypatch.setattr(handler, "_step3_looks", step3_looks)
+    monkeypatch.setattr(state.runs, "update_storyboard", update_storyboard)
+    monkeypatch.setattr(svc, "for_sent", for_sent)
+    result = await handler.process_rc3_storyboard("sb-1")
+    assert result["status"] == "completed", state.queue.failures
+    written = [w["castContext"] for w in state.runs.writes if "castContext" in w]
+    if on and step3:
+        assert asked == [("proj-1", "run-1", "storyboard", ["C_A", "C_B", "C_A"], looks_block,
+                          {"SC1": ["C_A", "C_B"], "SC2": ["C_A"]})]
+        assert written == [{"schema": C.SCHEMA, "profile": "storyboard", "digest": "d"}]
+        assert order == ["write:castContext", "05"]  # written before 05 is called
+    else:
+        assert written == [] and asked == [] and order == ["05"]
+
+
+from tests.test_rc3_video_request_handler import env  # noqa: E402,F401 - the 06 harness fixture
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["sent", "cast_off", "refused", "all_kept"])
+async def test_06_records_whom_cc6_sent_looks_before_06_is_called(env, monkeypatch, case):  # noqa: F811
+    from app.workers.handlers import rc3_video_request_generation as handler
+    from tests import test_rc4_cc6_video_plan_look as cc6
+    from tests.test_rc3_video_request_handler import _process, generation_reply
+
+    reply = {"sent": cc6.answer({"C_NARIN": cc6.look("female; hair black.")}),
+             "cast_off": cc6.answer({"C_NARIN": cc6.look("female; hair black.")}),
+             "refused": cc6.answer(refused="NOT_OPTED_IN"),
+             "all_kept": cc6.answer({})}[case]
+    cc6._wire(monkeypatch, env, on=True, reply=reply)
+    monkeypatch.setattr(get_settings(), SWITCH, case != "cast_off")
+    order: list[str] = []
+    real_call = handler.call_stage
+
+    async def call_stage(recorder, **kwargs):
+        order.append("06")
+        return await real_call(recorder, **kwargs)
+
+    asked = []
+
+    async def for_sent(runs, project_id, run_id, profile, ids, sent, scenes=None):
+        asked.append((project_id, run_id, profile, ids, sent, scenes))
+        order.append("cast")
+        return {"schema": C.SCHEMA, "profile": profile, "digest": "d"}
+
+    monkeypatch.setattr(handler, "call_stage", call_stage)
+    monkeypatch.setattr(svc, "for_sent", for_sent)
+    await _process(env, [generation_reply()])
+    written = [w["castContext"] for w in env.runs.writes if "castContext" in w]
+    if case != "sent":
+        assert written == [] and asked == []
+        return
+    assert asked == [("proj-1", "run-1", "video_plan", ["C_NARIN"], {"CHAR:C_NARIN": "female; hair black."}, None)]
+    assert written == [{"schema": C.SCHEMA, "profile": "video_plan", "digest": "d"}]
+    assert order.index("cast") < order.index("06")
+
+
+# --- slice 2 mutation follow-up ---------------------------------------------------------------------------------------------
+
+
+def test_the_digest_follows_the_text_sent_alone(approved_package):
+    one = C.of_sent(approved_package, "storyboard", ["C_HAYUN"], {"scenes": ["TEXT-A"]}, {"SC1": ["C_HAYUN"]})
+    two = C.of_sent(approved_package, "storyboard", ["C_HAYUN"], {"scenes": ["TEXT-B"]}, {"SC1": ["C_HAYUN"]})
+    assert one["digest"] != two["digest"] and {k: v for k, v in one.items() if k != "digest"} == {
+        k: v for k, v in two.items() if k != "digest"}
+
+
+@pytest.mark.asyncio
+async def test_the_service_passes_the_consumers_scenes(monkeypatch, approved_package):
+    async def package_for(runs, project_id, run_id):
+        return approved_package, None
+
+    monkeypatch.setattr(rc4_render_pins, "package_for", package_for)
+    out = await svc.for_sent(None, "p", "r", "storyboard", ["C_HAYUN"], "t", {"SC1": ["C_HAYUN"]})
+    assert out["scenes"] == {"SC1": ["C_HAYUN"]}
+
+
+@pytest.mark.asyncio
+async def test_the_storyboard_records_nothing_when_05_was_sent_no_looks(monkeypatch):
+    from app.core import rc3_scene_graph as sg
+    from app.core import rc3_state_v2 as v2
+    from app.workers.handlers import rc3_storyboard_generation as handler
+    from tests import test_cd106_shot_facts_off_baseline as cd106
+
+    state = cd106.storyboard_job(monkeypatch, ("step3",))
+    monkeypatch.setattr(handler.settings, SWITCH, True)
+    monkeypatch.setattr(sg, "_V2_READERS", {})
+    v2.register_readers()
+
+    async def step3_looks(*_a, **_k):
+        return None, {"refused": "NOT_OPTED_IN"}
+
+    asked = []
+
+    async def for_sent(*a, **k):
+        asked.append(a)
+        return {}
+
+    monkeypatch.setattr(handler, "_step3_looks", step3_looks)
+    monkeypatch.setattr(svc, "for_sent", for_sent)
+    result = await handler.process_rc3_storyboard("sb-1")
+    assert result["status"] == "completed", state.queue.failures
+    assert asked == [] and not any("castContext" in w for w in state.runs.writes)
