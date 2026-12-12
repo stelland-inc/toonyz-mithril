@@ -77,7 +77,23 @@ async def _paragraphs(run: dict[str, Any]) -> list[dict[str, str]] | None:
 
 
 async def package_for(runs: Any, project_id: str, run_id: str) -> tuple[dict[str, Any] | None, str | None]:
-    """``(package, None)``, or ``(None, why)`` when there is none to pin from. The gate is asked before anything is read."""
+    """``(package, None)``, or ``(None, why)`` when there is none to pin from. The gate is asked before anything is read.
+
+    CC-4 (``rc4_cast_context.one_package``, opened by a job with ``rc4_cast_context_enabled``): inside a job's memo the
+    first answer for a project and run is the answer to every later call of that job (one build per job, and every reader
+    of the job sees the same approved records). Outside one, every call builds as before."""
+    from app.core import rc4_cast_context
+
+    memo = rc4_cast_context.memo()
+    if memo is None:
+        return await _package_for(runs, project_id, run_id)
+    key = (project_id, run_id)
+    if key not in memo:
+        memo[key] = await _package_for(runs, project_id, run_id)
+    return memo[key]
+
+
+async def _package_for(runs: Any, project_id: str, run_id: str) -> tuple[dict[str, Any] | None, str | None]:
     settings = get_settings()
     if not access.enabled(settings):
         return None, package_module.OFF

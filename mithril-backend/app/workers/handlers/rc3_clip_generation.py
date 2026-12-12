@@ -91,6 +91,7 @@ from app.services import rc4_approved_look, rc4_render_pins
 from app.services import rc4_record_names as rc4_record_names_service
 from app.services import rc4_record_voice as rc4_record_voice_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
+from app.services import rc4_cast_context as rc4_cast_context_service
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
     get_seedance_token_cost,
@@ -736,6 +737,8 @@ async def _check_clip(
         names = rc3_visual_qa.cast_names(direction_doc, shot_id)
         wanted = rc3_visual_qa_check.character_references(request.get("references") or [], names)
         images = [await download_image(r["imageRef"]) for r in wanted]
+        # CC-4 slice 3: the cast context of the record questions, before the check is called (None: switch off).
+        qa_cast = await rc3_visual_qa_check.record_cast(get_rc3_run_service, project_id, run_id, record_read, items)
         return await rc3_visual_qa_check.run_check(
             job=job,
             media="clip",
@@ -744,7 +747,7 @@ async def _check_clip(
             sheets=rc3_visual_qa_check.sheet_references(wanted, images, names),
             s3_prefix=f"rc3/{project_id}/{run_id}/qa",
             file_name=f"clip_{shot_id}_{job.id}.json",
-            **rc3_visual_qa_check.record_fields(record_read, items),
+            **rc3_visual_qa_check.record_fields(record_read, items, **({"cast": qa_cast} if qa_cast else {})),
         )
     except Exception:
         logger.warning(f"[RC3-CLIP] {job.id} visual check failed", exc_info=True)
@@ -965,7 +968,9 @@ async def _generate_in(
     # goes on to the next shot, which is checked the same way. Off: nothing is read or written.
     fact_gate: dict[str, Any] | None = None
     fact_gate_approved: dict[str, str] = {}
-    gate_kept: dict[str, Any] | None = {} if settings.rc4_approved_crops_enabled else None  # CC-2: the pins
+    # CC-2 (and CC-4's cast context): the pins the gate read, handed back.
+    gate_kept: dict[str, Any] | None = ({} if settings.rc4_approved_crops_enabled or settings.rc4_cast_context_enabled
+                                        else None)
     if settings.rc4_fact_gate_enabled:
         fact_gate, fact_gate_approved = await _fact_gate(
             runs, ids, run_id, direction_doc, storyboard_doc, shot_id, frame, sources, live_sources,
@@ -1026,7 +1031,7 @@ async def _generate_in(
         # cut here, and a person without them stops the clip before the line is voiced or anything rendered.
         # Review M-2: with every switch on and no pins handed back, nobody's crops are approved (fail closed).
         crop_pins = (((gate_kept or {}).get("pins") or {}) if gate_kept is not None and fact_gate is not None
-                     and settings.rc4_picture_pins_enabled else None)
+                     and settings.rc4_picture_pins_enabled and settings.rc4_approved_crops_enabled else None)
         request["references"], request["identityRefs"] = await rc3_identity_assets.identity_references(
             runs, job, project_id, request["references"],
             names=rc3_scene_graph.names_for_shot(direction_doc, shot_id),
@@ -1210,6 +1215,14 @@ async def _generate_in(
         await update_clip({"factGate": fact_gate})
         if fact_gate["status"] == rc4_fact_gate.HELD:
             raise ClipStopped(rc4_fact_gate.ERROR, rc4_fact_gate.hold_message(fact_gate))
+    # CC-4 (rc4_cast_context_enabled): the approved versions and pictures of the people this clip sends, read before the
+    # line is voiced or anything rendered (review M-4). In first-frame mode the keyframe is the only picture sent, so no
+    # person's picture is recorded (review M-1).
+    cast_context = (await rc4_cast_context_service.for_references(
+        runs, project_id, run_id, direction_doc, shot_id, [] if first_frame else request["references"], "clip",
+        face_hidden=rc3_identity.face_hidden_ids(records) if records else (),
+        pins=(gate_kept or {}).get("pins"), extra={"mode": "first_frame" if first_frame else "references"})
+        if settings.rc4_cast_context_enabled else None)
     if keyframe_refs is not None:
         # S3-409's measure (review M-3): only when there is something to compare. In first-frame mode the keyframe is
         # the only image, and a keyframe with no recorded references has nothing to compare: both are "not measured"
@@ -1274,6 +1287,8 @@ async def _generate_in(
     # below is byte-identical when off. Merge (#1057): the native lines wrap the prompt with rc4's
     # blocks above, and the provider-text clean runs after, so no ID reaches Seedance either way.
     native_found: dict[str, Any] = {}
+    voice_cast: dict[str, Any] | None = None  # CC-4 slice 3: the native voices' cast context (switch on only)
+    voice_refs_dropped = False  # CC-4 review H-1: set when a render was retried without the voice references
     native_labels: dict[str | None, str] = {}
     native_refs: list[rc3_native.SpeakerReference] = []
     if native:
@@ -1287,6 +1302,10 @@ async def _generate_in(
         }
         native_labels = native_core.label_map(native_found["lines"], roster_names)
         record_voices = rc4_record_voice_service.enabled(settings)
+        if settings.rc4_cast_context_enabled and record_voices and native_found.get("lines"):
+            # CC-4 slice 3: whose approved Step 3 voice facts (CC-7: gender, life stage) choose the voices, their
+            # versions and a digest of those facts, read before any voice is made (a paid call).
+            voice_cast = await rc4_cast_context_service.for_voices(runs, project_id, run_id, native_found["lines"])
         try:
             native_refs = await rc3_native.prepare_references(
                 project_id=project_id,
@@ -1307,6 +1326,9 @@ async def _generate_in(
                 "for this run. Nothing was rendered for this shot.",
                 chain=False,
             ) from refused
+        if voice_cast is not None and "refused" not in voice_cast:
+            # CC-4 review H-1: which considered speakers were voiced (a reference made and sent); no new read.
+            voice_cast = {**voice_cast, "voiced": sorted({r.speaker for r in native_refs})}
         sent_prompt = native_core.native_prompt(
             sent_prompt, native_found["lines"], native_labels, [r.name for r in native_refs]
         )
@@ -1539,6 +1561,8 @@ async def _generate_in(
 
     async def no_ref_render(attempt: int) -> RenderOutcome:
         """#1041: the native render again without the voice references."""
+        nonlocal voice_refs_dropped
+        voice_refs_dropped = True  # CC-4 review H-1: a render went out without the voice references
         return await render(attempt, no_ref_submit)
 
     async def before_regen(attempt: int) -> str | None:
@@ -1949,6 +1973,11 @@ async def _generate_in(
             "status": "done",
             "videoKey": video_key,
             "videoUrl": video_url,
+            **({"castContext": {**cast_context, "videoKey": video_key}} if cast_context is not None else {}),
+            # CC-4 slice 3: the voice facts the native voices were chosen by (None: no native line, or a switch off).
+            **({"voiceContext": {**voice_cast, "videoKey": video_key,
+                                 **({"referencesDropped": True} if voice_refs_dropped else {})}}
+               if voice_cast is not None else {}),
             # Fact authority: the video this gate record passed (``rc4_fact_gate.clip_passed``).
             **({"factGate": {**fact_gate, "videoKey": video_key}} if fact_gate is not None else {}),
             # C-04: the request records of this clip's submits (ID and whether each was stored), only with its switch.

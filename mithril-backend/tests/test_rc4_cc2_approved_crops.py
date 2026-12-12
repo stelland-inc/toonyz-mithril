@@ -732,7 +732,9 @@ def test_the_clip_uses_approved_crops_only_with_the_switch_and_holds_before_the_
     gate = textwrap.dedent(inspect.getsource(rc3_clip_generation._fact_gate))
     assert 'if keep is not None:\n        keep["pins"] = pins' in gate
     source = inspect.getsource(rc3_clip_generation)
-    assert 'gate_kept: dict[str, Any] | None = {} if settings.rc4_approved_crops_enabled else None' in source
+    # CC-4 also asks for the pins; CC-2's crop step checks its own switch.
+    assert '({} if settings.rc4_approved_crops_enabled or settings.rc4_cast_context_enabled' in source
+    assert 'and settings.rc4_picture_pins_enabled and settings.rc4_approved_crops_enabled else None)' in source
     assert '**({"keep": gate_kept} if gate_kept is not None else {})' in source
     held = source.index('held_crops = rc4_fact_gate.crop_findings(request["identityRefs"], shot_id)')
     assert "raise ClipStopped(rc4_fact_gate.ERROR" in source[held:held + 400]

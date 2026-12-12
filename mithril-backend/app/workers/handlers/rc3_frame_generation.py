@@ -62,6 +62,7 @@ from app.services import rc3_approved_rooms, rc3_camera_shadow, rc3_identity_ass
 from app.services import rc4_approved_look, rc4_render_pins
 from app.services import rc4_record_names as rc4_record_names_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
+from app.services import rc4_cast_context as rc4_cast_context_service
 from app.services import rc3_world_model as rc3_world_model_service
 from app.services import rc3_places as rc3_places_service
 from app.services import rc3_sheet_cards as rc3_sheet_cards_service
@@ -893,6 +894,12 @@ async def process_rc3_frame(job_id: str) -> dict:
             await write_frame({"factGate": fact_gate})
             if fact_gate["status"] == rc4_fact_gate.HELD:
                 return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
+        # CC-4 (rc4_cast_context_enabled): the approved versions and pictures of the people this draw sends, read before
+        # the image call (review M-4), with every hidden face (review L-4: the identity parts' or C-01's).
+        cast_context = (await rc4_cast_context_service.for_references(
+            runs, project_id, run_id, direction_doc, shot_id, references, "draw",
+            face_hidden=face_hidden | no_expression, pins=fact_gate_pins)
+            if settings.rc4_cast_context_enabled else None)
         await progress.mark(job, "drawing", write_frame)
         started = time.monotonic()
         try:
@@ -977,6 +984,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 **({"renderPins": rc4_render_pins.for_draw(render_pins, image_key)} if render_pins is not None else {}),
                 # C-06: whose approved look this draw was sent, and why the others kept today's line; tied to its picture.
                 **({"approvedLook": {**approved_look, "imageKey": image_key}} if approved_look is not None else {}),
+                **({"castContext": {**cast_context, "imageKey": image_key}} if cast_context is not None else {}),
                 "qaCorrection": None,
                 "redrawnFor": corrections or None,
                 # World model: the record, camera, view, references and findings this draw used (switch on only).
@@ -1253,6 +1261,8 @@ async def _check_frame(
         sheets = rc3_visual_qa_check.sheet_references(references, images[: len(references)], names)
         if background:
             sheets.append((background_label, background[1]))
+        # CC-4 slice 3: the cast context of the record questions, before the check is called (None: switch off).
+        qa_cast = await rc3_visual_qa_check.record_cast(get_rc3_run_service, project_id, run_id, record_read, items)
         result = await rc3_visual_qa_check.run_check(
             job=job,
             media="keyframe",
@@ -1261,7 +1271,7 @@ async def _check_frame(
             sheets=sheets,
             s3_prefix=f"rc3/{project_id}/{run_id}/qa",
             file_name=f"keyframe_{shot_id}_{job.id}.json",
-            **rc3_visual_qa_check.record_fields(record_read, items),
+            **rc3_visual_qa_check.record_fields(record_read, items, **({"cast": qa_cast} if qa_cast else {})),
         )
         await write_frame({"visualQa": result})
         return await _auto_redraw(job, ids, result, write_frame)
