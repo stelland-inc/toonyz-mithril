@@ -295,6 +295,8 @@ SWITCHES: tuple[S, ...] = (
                  "rc4_record_voices_enabled", "rc4_request_record_enabled", "rc4_video_request_keyframes_enabled")),
     S("rc4_cast_context_enabled", "CC", "CC-4: a keyframe, storyboard, 06 and clip job builds the Step 3 package once "
       "(a memo shared by the job's readers); keyframes and clips store castContext (profile, digest, versions)"),
+    S("rc4_cast_integrity_enabled", "CC", "CC-8: a keyframe's references, identity crops and cast context travel with "
+      "its picture into history and back on a restore", needs=("rc3_reference_integrity_enabled",)),
     S("rc4_record_names_enabled", "CC", "CC-11: the reference labels of one person's pictures at two ages say which age, "
       "from the approved Step 3 record (names and prompt text unchanged)"),
     S("rc4_video_plan_look_enabled", "CC", "CC-6: the video plan (06) describes each character by its approved Step 3 look "
@@ -427,4 +429,7 @@ NOT_REACHED: frozenset[str] = frozenset({
     # with a finished keyframe or clip (which the local set holds before), with 05's Step 3 looks (the planning switch,
     # off in the local set) and with CC-6's 06 looks (off in the local set). On: tests/test_rc4_cc4_cast_context.py.
     "rc4_cast_context_enabled",
+    # CC-8: reached only by a redraw over an earlier picture (its history entry) and by the restore route, which the
+    # matrix does not drive. On: tests/test_rc4_cc8_cast_integrity.py.
+    "rc4_cast_integrity_enabled",
 })
