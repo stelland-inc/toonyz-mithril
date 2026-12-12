@@ -86,3 +86,25 @@ async def for_sent(runs: Any, project_id: str, run_id: str, profile: str, ids: A
     except Exception:  # noqa: BLE001 - a record of what was given; never a reason to stop a plan
         logger.warning(f"[RC4-CAST] the cast context of run {run_id} could not be built", exc_info=True)
         return {"schema": core.SCHEMA, "profile": profile, "refused": READ_FAILED}
+
+
+async def for_voices(runs: Any, project_id: str, run_id: str, lines: Any) -> dict[str, Any] | None:
+    """CC-4 slice 3: the cast context of a clip's native voices, read before any voice is made: the speakers the native
+    path considers (the first ``MAX_REFERENCES`` in line order, review H-1), the approved Step 3 voice facts (CC-7's,
+    the job's ``rc4_record_voice.use``: gender, life stage) of those that have them, those records' versions, and a
+    digest of exactly those facts. A considered speaker with no approved record is in ``left`` (review L-2). None when
+    no line has a speaker (review M-1). Never raises (review M-2): a fault is ``refused``. Which of them were voiced is
+    added by the caller once the voices are made (``voiced``)."""
+    from app.core import rc3_native_audio, rc4_record_voice
+
+    try:
+        groups = rc3_native_audio.speaker_groups([ln for ln in lines or () if isinstance(ln, dict)])
+        considered = [s for s in list(groups)[: rc3_native_audio.MAX_REFERENCES] if isinstance(s, str) and s]
+        if not considered:
+            return None
+        used = {s: {k: facts.get(k) for k in ("gender", "ageCategory")}
+                for s in considered if isinstance(facts := rc4_record_voice.of(s), dict)}
+    except Exception:  # noqa: BLE001 - a record of what was given; never a reason to stop a clip
+        logger.warning(f"[RC4-CAST] the voice context of run {run_id} could not be built", exc_info=True)
+        return {"schema": core.SCHEMA, "profile": "voice", "refused": READ_FAILED}
+    return await for_sent(runs, project_id, run_id, "voice", considered, used)

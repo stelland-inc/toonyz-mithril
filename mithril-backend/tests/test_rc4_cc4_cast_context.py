@@ -736,3 +736,229 @@ async def test_the_storyboard_records_nothing_when_05_was_sent_no_looks(monkeypa
     result = await handler.process_rc3_storyboard("sb-1")
     assert result["status"] == "completed", state.queue.failures
     assert asked == [] and not any("castContext" in w for w in state.runs.writes)
+
+
+# --- slice 3: the visual check's record questions and the native voices -----------------------------------------------------
+
+
+QUESTION = {"id": "q1", "kind": "record_hair", "about": "C_HAYUN", "question": "Does Hayun's hair look like this: black?", "expect": "yes",
+            "severity": "soft", "correction": "redraw"}
+
+
+def test_the_check_record_carries_the_cast_context_only_when_given():
+    from app.core import rc4_record_check_questions
+    from app.workers.handlers import rc3_visual_qa_check as qa
+
+    found = {"refused": None, "looks": ["C_HAYUN"], "fallback": []}
+    plain = qa.record_fields(found, [QUESTION])
+    assert plain == {"record_questions": rc4_record_check_questions.record(found, [QUESTION])}
+    assert "castContext" not in plain["record_questions"]
+    cast = {"schema": C.SCHEMA, "profile": "qa", "digest": "d"}
+    assert qa.record_fields(found, [QUESTION], cast=cast)["record_questions"]["castContext"] == cast
+    assert qa.record_fields(None, [QUESTION], cast=cast) == {}
+
+
+@pytest.mark.asyncio
+async def test_the_record_questions_cast_context(monkeypatch, approved_package):
+    from app.workers.handlers import rc3_visual_qa_check as qa
+
+    async def package_for(runs, project_id, run_id):
+        return approved_package, None
+
+    monkeypatch.setattr(rc4_render_pins, "package_for", package_for)
+    found = {"refused": None}
+    other = {"kind": "door", "about": "C_HAYUN", "question": "Is the door shut?"}
+    monkeypatch.setattr(qa.settings, SWITCH, False)
+    assert await qa.record_cast(lambda: None, "p", "r", found, [QUESTION]) is None  # off: nothing is read
+    monkeypatch.setattr(qa.settings, SWITCH, True)
+    assert await qa.record_cast(lambda: None, "p", "r", None, [QUESTION]) is None  # no record questions read
+    assert await qa.record_cast(lambda: None, "p", "r", found, [other, {"kind": "record_hair"}]) is None  # none asked
+    out = await qa.record_cast(lambda: None, "p", "r", found, [other, QUESTION])
+    assert out == C.of_sent(approved_package, "qa", ["C_HAYUN"],
+                            [{"kind": "record_hair", "about": "C_HAYUN", "question": QUESTION["question"]}])
+    changed = await qa.record_cast(lambda: None, "p", "r", found, [{**QUESTION, "question": "Other words?"}])
+    assert changed["digest"] != out["digest"]  # the questions asked count
+
+
+@pytest.mark.asyncio
+async def test_the_voices_cast_context_is_the_facts_that_chose_them(monkeypatch, approved_package):
+    from app.core import rc4_record_voice
+
+    async def package_for(runs, project_id, run_id):
+        return approved_package, None
+
+    monkeypatch.setattr(rc4_render_pins, "package_for", package_for)
+    facts = rc4_record_voice.facts_of(approved_package)
+    lines = [{"speaker": "C_HAYUN", "text": "a"}, {"speaker": "C_HAYUN"}, {"speaker": "C_NOBODY"}, {"speaker": None},
+             "not a line"]
+    with rc4_record_voice.use(facts):
+        out = await svc.for_voices(None, "p", "r", lines)
+    used = {"C_HAYUN": {"gender": facts["C_HAYUN"]["gender"], "ageCategory": facts["C_HAYUN"]["ageCategory"]}}
+    assert out == C.of_sent(approved_package, "voice", ["C_HAYUN", "C_NOBODY"], used)
+    assert out["left"] == ["C_NOBODY"]  # review L-2: a speaker with no approved record is named as left
+    with rc4_record_voice.use(None):
+        none_used = await svc.for_voices(None, "p", "r", lines)
+    assert none_used == C.of_sent(approved_package, "voice", ["C_HAYUN", "C_NOBODY"], {})
+    assert none_used["digest"] != out["digest"]  # which facts chose the voices counts
+
+
+@pytest.mark.asyncio
+async def test_review_h1_m1_m2_the_voice_record_is_of_the_speakers_the_native_path_considers(
+        monkeypatch, approved_package):
+    from app.core import rc3_native_audio, rc4_record_voice
+
+    async def package_for(runs, project_id, run_id):
+        return approved_package, None
+
+    monkeypatch.setattr(rc4_render_pins, "package_for", package_for)
+    many = [{"speaker": f"C_S{n}"} for n in range(rc3_native_audio.MAX_REFERENCES + 2)]
+    with rc4_record_voice.use({}):
+        out = await svc.for_voices(None, "p", "r", many)
+    assert out["left"] == [f"C_S{n}" for n in range(rc3_native_audio.MAX_REFERENCES)]  # only the first three
+    assert await svc.for_voices(None, "p", "r", [{"text": "narration"}, {"speaker": None}]) is None  # M-1: no speaker
+    assert await svc.for_voices(None, "p", "r", []) is None
+
+    def broken(speaker):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(rc4_record_voice, "of", broken)
+    assert await svc.for_voices(None, "p", "r", [{"speaker": "C_HAYUN"}]) == {
+        "schema": C.SCHEMA, "profile": "voice", "refused": svc.READ_FAILED}  # M-2: never raises
+
+
+@pytest.mark.asyncio
+async def test_review_l3_a_record_questions_context_that_cannot_be_made_never_costs_the_check(monkeypatch):
+    from app.workers.handlers import rc3_visual_qa_check as qa
+
+    monkeypatch.setattr(qa.settings, SWITCH, True)
+
+    def broken_runs():
+        raise RuntimeError("down")
+
+    assert await qa.record_cast(broken_runs, "p", "r", {"refused": None}, [QUESTION]) is None
+
+
+def test_the_clip_reads_both_contexts_before_its_paid_calls():
+    from app.workers.handlers import rc3_clip_generation as handler
+
+    source = inspect.getsource(handler)
+    voice = source.index("voice_cast = await rc4_cast_context_service.for_voices(")
+    assert source.index("native_refs = await rc3_native.prepare_references(") > voice  # before any voice is made
+    assert "if settings.rc4_cast_context_enabled and record_voices and native_found.get(\"lines\"):" in source[voice - 600:voice]
+    qa_cast = source.index("qa_cast = await rc3_visual_qa_check.record_cast(")
+    assert source.index('media="clip",', qa_cast) > qa_cast  # before the clip's check is called
+
+
+@pytest.mark.asyncio
+async def test_a_keyframe_check_records_its_questions_cast_context(monkeypatch, registered):
+    from app.workers.handlers import rc3_frame_generation as handler
+    from app.workers.handlers import rc3_visual_qa_check as qa
+    from tests.test_rc4_fact_gate import SCENE_PACKAGE, _keyframe
+
+    captured = []
+    box = {}
+
+    def prepare(state):
+        sources = state.runs.direction["assetSources"]
+        people = sorted(a[len("CHAR:"):] for a in sources if a.startswith("CHAR:") and sources[a].get("imageRef"))
+        box["first"] = people[0]
+        box["package"], _scene = person_package(state.runs.direction, "S02_SH01", people)
+
+        async def package_for(runs, project_id, run_id):
+            return box["package"], None
+
+        async def record_looks(*a, **k):
+            return {}, {"refused": None, "looks": [box["first"]], "fallback": []}
+
+        def checklist(*a, **k):
+            return [{**QUESTION, "about": box["first"]}]
+
+        async def run_check(**kwargs):
+            captured.append(kwargs)
+            raise RuntimeError("offline")
+
+        monkeypatch.setattr(handler.settings, SWITCH, True)
+        monkeypatch.setattr(rc4_render_pins, "package_for", package_for)
+        monkeypatch.setattr(qa, "record_looks", record_looks)
+        monkeypatch.setattr(handler.rc3_visual_qa, "keyframe_checklist", checklist)
+        monkeypatch.setattr(qa, "run_check", run_check)
+
+    state, _a, result, _r, _p = await _keyframe(monkeypatch, "S02_SH01", (SCENE_PACKAGE, None), prepare)
+    assert result["status"] == "completed", state.queue.failures
+    assert captured, "the check was called"
+    cast = captured[0]["record_questions"]["castContext"]
+    assert cast["profile"] == "qa" and cast["people"] == [box["first"]]
+    assert cast["digest"] == C.of_sent(box["package"], "qa", [box["first"]], [
+        {"kind": "record_hair", "about": box["first"], "question": QUESTION["question"]}])["digest"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+@pytest.mark.parametrize("on,dropped", [(False, False), (True, False), (True, True)])
+async def test_review_m3_a_clip_records_its_voices_and_its_record_questions(monkeypatch, registered, on, dropped):
+    from app.core import rc4_record_voice
+    from app.workers.handlers import rc3_clip_generation as handler
+    from app.workers.handlers import rc3_visual_qa_check as qa
+    from tests.test_rc4_fact_gate import SCENE_PACKAGE
+    from tests.test_rc4_fact_gate_step6 import _clip
+
+    state = _clip(monkeypatch, "S02_SH02", (SCENE_PACKAGE, None), passed=True)
+    people = sorted(a[len("CHAR:"):] for a in state.runs.direction["assetSources"] if a.startswith("CHAR:"))
+    package, _scene = person_package(state.runs.direction, "S02_SH02", people)
+    speaker = people[0]
+
+    async def package_for(runs, project_id, run_id):
+        return package, None
+
+    async def facts_for(runs, project_id, run_id):
+        return rc4_record_voice.facts_of(package)
+
+    async def prepare_references(**kwargs):
+        return [handler.rc3_native.SpeakerReference(speaker=speaker, voice_id="v1", name="Mina", url="https://cdn/v.mp3")]
+
+    async def record_looks(*a, **k):
+        return {}, {"refused": None, "looks": [speaker], "fallback": []}
+
+    checked = []
+
+    async def run_check(**kwargs):
+        checked.append(kwargs)
+        return {"items": []}
+
+    for name, value in ((SWITCH, on), ("rc4_record_voices_enabled", True), ("rc3_visual_qa_enabled", True),
+                        ("rc3_scene_graph_enabled", True)):
+        monkeypatch.setattr(handler.settings, name, value)
+    monkeypatch.setattr(rc4_render_pins, "package_for", package_for)
+    monkeypatch.setattr(handler.rc4_record_voice_service, "facts_for", facts_for)
+    monkeypatch.setattr(handler.rc3_dialogue, "shot_lines",
+                        lambda *a, **k: {"lines": [{"speaker": speaker, "text": "hello"}]})
+    monkeypatch.setattr(handler.rc3_native, "prepare_references", prepare_references)
+    monkeypatch.setattr(qa, "record_looks", record_looks)
+    monkeypatch.setattr(handler.rc3_visual_qa, "clip_checklist",
+                        lambda *a, **k: [{**QUESTION, "about": speaker}])
+    monkeypatch.setattr(qa, "run_check", run_check)
+
+    async def download_image(url):
+        return b"picture"
+
+    monkeypatch.setattr(handler, "download_image", download_image)
+    if dropped:
+        real_run = handler.rc3_native.run_seedance_only
+
+        async def run_seedance_only(**kwargs):
+            await kwargs["no_ref_render_fn"](2)  # Seedance refused the voice references once: rendered without them
+            return await real_run(**kwargs)
+
+        monkeypatch.setattr(handler.rc3_native, "run_seedance_only", run_seedance_only)
+    result = await handler.process_rc3_clip("clip-SH1")
+    assert result["status"] == "completed", state.queue.failures
+    clip = state.runs.clips["S02_SH02"]
+    assert checked, "the clip's check was called"
+    if not on:
+        assert "voiceContext" not in clip and "castContext" not in checked[0]["record_questions"]
+        return
+    voice = clip["voiceContext"]
+    assert voice["profile"] == "voice" and voice["videoKey"] == clip["videoKey"] and voice["voiced"] == [speaker]
+    assert voice["people"] == [speaker] and voice.get("referencesDropped", False) is dropped
+    cast = checked[0]["record_questions"]["castContext"]
+    assert cast["profile"] == "qa" and cast["people"] == [speaker]

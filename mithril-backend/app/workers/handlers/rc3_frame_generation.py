@@ -1261,6 +1261,8 @@ async def _check_frame(
         sheets = rc3_visual_qa_check.sheet_references(references, images[: len(references)], names)
         if background:
             sheets.append((background_label, background[1]))
+        # CC-4 slice 3: the cast context of the record questions, before the check is called (None: switch off).
+        qa_cast = await rc3_visual_qa_check.record_cast(get_rc3_run_service, project_id, run_id, record_read, items)
         result = await rc3_visual_qa_check.run_check(
             job=job,
             media="keyframe",
@@ -1269,7 +1271,7 @@ async def _check_frame(
             sheets=sheets,
             s3_prefix=f"rc3/{project_id}/{run_id}/qa",
             file_name=f"keyframe_{shot_id}_{job.id}.json",
-            **rc3_visual_qa_check.record_fields(record_read, items),
+            **rc3_visual_qa_check.record_fields(record_read, items, **({"cast": qa_cast} if qa_cast else {})),
         )
         await write_frame({"visualQa": result})
         return await _auto_redraw(job, ids, result, write_frame)
