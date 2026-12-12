@@ -446,6 +446,9 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
                                        and settings.rc4_approved_crops_enabled
                                        and settings.rc3_identity_assets_enabled)
            else {}),
+        # Slice 4: the render contract (05 rewritten from the Direction), only with the fact gate; sent only while on.
+        **({"renderContract": True} if settings.rc4_fact_gate_enabled and settings.rc4_render_contract_enabled
+           else {}),
         "durationPlanner": settings.rc3_duration_planner_enabled,
         "voiceIdentity": settings.rc3_voice_bible_enabled and settings.rc3_voice_identity_enabled,
         # VS-8: one Voice Bible profile per life stage.

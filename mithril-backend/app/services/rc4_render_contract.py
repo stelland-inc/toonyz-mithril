@@ -71,6 +71,18 @@ async def design_references(entries: list[dict[str, Any]], download: Any, room: 
     for e in chosen:
         asset = f"{contract.DESIGN_PREFIX}{e['objectId']}"
         if e["kind"] == "picture":
+            # review L8b: read now, so a picture that cannot be read holds (required) or is left out (optional) here,
+            # never failing the whole frame at the later fetch
+            try:
+                inline[e["imageRef"]] = await download(e["imageRef"])
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(f"[RC4-CONTRACT] {shot_id}: the design picture of {e['objectId']} failed", exc_info=True)
+                if e.get("required"):
+                    return {"refs": [], "bytes": {}, "sent": {}, "findings": [_hold(
+                        contract.OBJECT_REFERENCE_MISSING, "step3", str(e["objectId"]),
+                        f"{shot_id} shows the {e['label']}, whose approved design picture could not be read "
+                        f"({type(exc).__name__}); nothing was drawn.", name=e["label"])]}
+                continue
             ref = {"assetId": asset, "role": "sheet", "imageRef": e["imageRef"], "name": contract.design_label(e),
                    "world": "design"}
         else:
@@ -155,72 +167,69 @@ async def for_clip(runs: Any, project_id: str, run_id: str, direction_doc: dict[
             raise
         logger.warning(f"[RC4-CONTRACT] {shot_id}: the clip contract could not be compiled", exc_info=True)
         return {"ok": False, "findings": [_hold(
-            contract.KEYFRAME_STALE, "step5", shot_id,
+            contract.CONTRACT_UNAVAILABLE, "step5", shot_id,
             f"The render contract of {shot_id} could not be compiled for its clip ({type(exc).__name__}: {exc}); "
             "nothing was rendered.")]}
+
+
+class RecompileUnavailableError(Exception):
+    """The reads a recompile needs failed: nothing is written."""
 
 
 async def recompile_plan(runs: Any, project_id: str, run_id: str, direction_doc: dict[str, Any],
                          frame05: dict[str, Any], shot_id: str, *, keyframe_fixes: bool) -> dict[str, Any]:
     """S4-5: what 05's frame of ``shot_id`` loses when it is compiled again from the current Direction and the approved
     facts: ``{fields, removed}``. ``fields``: the new ``start_state``/``visual_instruction`` (only those that change).
-    ``removed``: ``[{field, code, sentence|phrase, fact}]``, each flagged sentence:
+    ``removed``: ``[{field, code, phrase, fact}]``, one per sentence a Step 5 hold of Slice 1–3 flags (first moment,
+    door and object material), each field with the phrase its own finding quoted from it.
 
-    - by Slice 3's Step 5 detectors (first moment, door and object material);
-    - by the contract's screening against the solved layout, when the shot's approved layout can be planned.
-
-    An emptied start gets the structured start of the shot's change. Raises nothing: an unreadable layout screens with
-    the Slice 3 detectors alone."""
-    from app.core import rc3_handoff_carry, rc3_shot_spec
+    Review H1: the contract's screening (a camera room, something out of view, a facing, a finish, hair) is never written
+    into 05: those sentences are removed from each request at draw time and reported there, so a false match costs one
+    request, never the stored storyboard. A start whose own first moment was wrong gets the shot's structured start in
+    that sentence's place. Raises ``RecompileUnavailableError`` when a read fails (nothing is written)."""
+    from app.core import rc3_shot_spec
     from app.core import rc4_direction_facts as direction_facts
     from app.core import rc4_fact_gate as gate
-    from app.services import rc3_world_model as world_service
     from app.services import rc4_fact_gate as gate_service
 
-    rooms = await gate_service.approved_places(project_id)
-    shot = gate._shot(direction_doc, shot_id)
-    cues = gate_service._cues(direction_doc, shot_id)
+    try:
+        rooms = await gate_service.approved_places(project_id, strict=True)
+        shot = gate._shot(direction_doc, shot_id)
+        cues = gate_service._cues(direction_doc, shot_id)
+        findings = [*direction_facts.first_moment(shot, shot_id, frame=frame05, cues=cues),
+                    *direction_facts.pack_door_conflicts(direction_doc, shot_id, rooms, frame=frame05),
+                    *direction_facts.object_conflicts(direction_doc, shot_id, rooms, frame=frame05)]
+        names = [c.get("name") for c in (rc3_shot_spec.build(direction_doc, shot_id, set()) or {}).get("visibleCast")
+                 or [] if c.get("name")]
+    except Exception as exc:
+        from app.core import rc3_scene_graph as sg
+
+        if isinstance(exc, sg.StampedGraphError):
+            raise RecompileUnavailableError(f"the shot's staged scene cannot be read: {exc}") from exc
+        logger.warning(f"[RC4-CONTRACT] {shot_id}: the recompile reads failed", exc_info=True)
+        raise RecompileUnavailableError(f"{type(exc).__name__}: {exc}") from exc
     removals: dict[str, list[str]] = {}
     removed: list[dict[str, Any]] = []
-
-    def flag(field: str, phrase: str, code: str, fact: str) -> None:
-        removals.setdefault(field, []).append(phrase)
-        removed.append({"field": field, "code": code, "phrase": phrase, "fact": fact})
-
-    for f in [*direction_facts.first_moment(shot, shot_id, frame=frame05, cues=cues),
-              *direction_facts.pack_door_conflicts(direction_doc, shot_id, rooms, frame=frame05),
-              *direction_facts.object_conflicts(direction_doc, shot_id, rooms, frame=frame05)]:
+    replace: str | None = None
+    for f in findings:
         if f.get("step") != "step5":
             continue
-        paths = [f.get("path")] + [x.get("path") for x in f.get("fields") or [] if x.get("source") == "storyboard"]
-        phrase = f.get("said") or next((x.get("value") for x in f.get("fields") or []
-                                        if x.get("source") == "storyboard"), None)
-        if not phrase:
+        pairs: list[tuple[str, str]] = []
+        if f.get("code") == gate.FIRST_MOMENT and str(f.get("path") or "").startswith("storyboard.") and f.get("said"):
+            pairs.append((f["path"].split(".", 1)[1], f["said"]))
+        for x in f.get("fields") or []:  # a door: each storyboard field with its own phrase (review M5)
+            if x.get("source") == "storyboard" and str(x.get("path") or "").startswith("storyboard.") and x.get("value"):
+                pairs.append((x["path"].split(".", 1)[1], str(x["value"])))
+        if f.get("code") == gate.OBJECT_CONFLICT and str(f.get("path") or "").startswith("storyboard."):
             m = re.search(r"\('([^']+)'\)", str(f.get("message") or ""))
-            phrase = m.group(1) if m else None
-        for path in [p for p in paths if isinstance(p, str) and p.startswith("storyboard.")]:
-            if phrase:
-                flag(path.split(".", 1)[1], phrase, f["code"], f["message"])
-    try:
-        built, _refused = await gate_service.package(runs, project_id, run_id)
-        record = gate_service.place_world(rooms, gate._place_ids(direction_doc, shot_id, frame05),
-                                          gate_service.shot_heights(built, direction_doc, shot_id))
-        planned = world_service.plan_only(direction_doc, shot_id, record, rc3_handoff_carry.facts_for_shot(
-            direction_doc, shot_id, first_frame=keyframe_fixes), None) if record is not None else {"ok": False}
-    except Exception:  # noqa: BLE001 - screened with the Slice 3 detectors alone
-        logger.warning(f"[RC4-CONTRACT] {shot_id}: no layout to screen 05 against", exc_info=True)
-        planned = {"ok": False}
-    if planned.get("ok"):
-        for field in ("start_state", "visual_instruction"):
-            screened = contract.screen(frame05.get(field), record=record, plan=planned["plan"], rooms=rooms,
-                                       finishes=contract.finish_words(record, rooms), field=field,
-                                       aspect=16 / 9)
-            for r in screened["removed"]:
-                flag(field, r["sentence"], r["code"], r["fact"])
-    names = [c.get("name") for c in (rc3_shot_spec.build(direction_doc, shot_id, set()) or {}).get("visibleCast") or []
-             if c.get("name")]
+            if m:
+                pairs.append((f["path"].split(".", 1)[1], m.group(1)))
+        for field, phrase in pairs:
+            removals.setdefault(field, []).append(phrase)
+            removed.append({"field": field, "code": f["code"], "phrase": phrase, "fact": f["message"]})
+            if f.get("code") == gate.FIRST_MOMENT and field == "start_state" and replace is None:
+                replace = phrase
     fallback = contract.start_sentence(shot, names, cues)
-    replace = any(r["field"] == "start_state" and r["code"] == gate.FIRST_MOMENT for r in removed)
-    new = contract.recompiled_frame(frame05, removals, fallback, replace_start=replace)
+    new = contract.recompiled_frame(frame05, removals, fallback, replace=replace)
     fields = {k: v for k, v in new.items() if v != (frame05.get(k) or "")}
     return {"fields": fields, "removed": removed}

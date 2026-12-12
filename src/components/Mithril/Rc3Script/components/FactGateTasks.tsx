@@ -45,6 +45,7 @@ export const FACT_WORDS: Record<string, TranslationKey> = {
   RC_REFERENCE_BUDGET: "rc3_contract_reference_budget",
   RC_KEYFRAME_UNCOMPILED: "rc3_contract_keyframe_uncompiled",
   RC_KEYFRAME_STALE: "rc3_contract_keyframe_stale",
+  RC_CONTRACT_UNAVAILABLE: "rc3_contract_unavailable",
   RC_PROSE_CAMERA: "rc3_contract_prose_removed",
   RC_PROSE_NOT_IN_VIEW: "rc3_contract_prose_removed",
   RC_PROSE_ORIENTATION: "rc3_contract_prose_removed",

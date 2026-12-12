@@ -110,6 +110,9 @@ async def submit_rc3_storyboard_job(
 
 
 _EDIT_STATUS = {
+    "recompile_unavailable": status.HTTP_503_SERVICE_UNAVAILABLE,  # Slice 4: a read failed, nothing written
+    "recompile_off": status.HTTP_409_CONFLICT,
+    "recompile_needed": status.HTTP_409_CONFLICT,
     "storyboard_not_found": status.HTTP_404_NOT_FOUND,
     "shot_not_found": status.HTTP_404_NOT_FOUND,
     "storyboard_changed": status.HTTP_409_CONFLICT,
@@ -200,8 +203,7 @@ async def edit_rc3_storyboard(
                 compiled = await _recompile(service, request, direction, storyboard)
                 if compiled["fields"]:
                     raise _edit_error("recompile_needed", "This frame's text contradicts the Direction or the approved "
-                                      "facts; rewrite it from the Direction instead of keeping it",
-                                      [r["code"] for r in compiled["removed"]])
+                                      "facts; rewrite it from the Direction instead of keeping it")
         elif request.reset == "recompile":
             # Slice 4 (S4-5): the frame written again from the current Direction and the approved facts: each sentence
             # that contradicts them is removed (an emptied start gets the shot's structured start); nothing is appended.
@@ -218,7 +220,7 @@ async def edit_rc3_storyboard(
                 rc3_storyboard._find_frame(storyboard, request.shot_id)
                 new_storyboard = copy.deepcopy(storyboard)
                 records = [{"kind": "recompile", "shotId": request.shot_id, "field": None, "before": None,
-                            "after": None, "removed": []}]
+                            "after": None, "removed": compiled["removed"]}]
         elif request.reset == "shot":
             if not request.shot_id:
                 raise _edit_error("shot_not_found", "reset=shot needs shot_id")
@@ -292,9 +294,12 @@ async def _recompile(service: Any, request: Any, direction: dict[str, Any], stor
     frame = next((f for f in storyboard.get("frames") or [] if f.get("shot_id") == request.shot_id), None)
     if frame is None:
         raise _edit_error("shot_not_found", f"Shot {request.shot_id} is not in this storyboard")
-    return await contract_service.recompile_plan(
-        service, request.project_id, request.run_id, direction, frame, request.shot_id,
-        keyframe_fixes=get_settings().rc3_keyframe_fixes_enabled)
+    try:
+        return await contract_service.recompile_plan(
+            service, request.project_id, request.run_id, direction, frame, request.shot_id,
+            keyframe_fixes=get_settings().rc3_keyframe_fixes_enabled)
+    except contract_service.RecompileUnavailableError as exc:
+        raise _edit_error("recompile_unavailable", f"The Direction or the approved facts could not be read: {exc}")
 
 
 @router.post("/binding", response_model=Rc3StoryboardEditResponse)

@@ -276,7 +276,10 @@ async def test_design_pictures_are_cut_labelled_and_held_when_they_cannot_be_sen
         return buf.getvalue()
 
     out = await service.design_references(entries, download, 8, "S1")
-    assert out["findings"] == [] and downloads == ["https://cdn/loft.png"]  # one download for every crop of a view
+    # one download per view for all its crops, and each design picture read before the draw (review L8b)
+    assert out["findings"] == [] and downloads.count("https://cdn/loft.png") == 1
+    assert "https://cdn/desk-design.png" in downloads
+    assert out["bytes"]["https://cdn/desk-design.png"] == buf.getvalue()
     bed = next(r for r in out["refs"] if r["assetId"] == "DESIGN:room_loft.obj_bed")
     assert bed["role"] == "sheet" and bed["imageRef"] in out["bytes"] and "single bed" in bed["name"]
     assert Image.open(io.BytesIO(out["bytes"][bed["imageRef"]])).size == (200, 210)  # the crop at the picture's scale
@@ -306,8 +309,18 @@ async def test_optional_design_pictures_fill_only_the_room_left():
                {"objectId": "o2", "label": "b", "kind": "picture", "imageRef": "https://cdn/b.png", "required": False},
                {"objectId": "o3", "label": "c", "kind": "picture", "imageRef": "https://cdn/c.png", "required": False},
                {"objectId": "o4", "label": "d", "kind": None, "required": False}]
-    out = await service.design_references(entries, None, 2, "S1")
-    assert [r["assetId"] for r in out["refs"]] == ["DESIGN:o1", "DESIGN:o2"]
+    async def download(url):
+        if url.endswith("b.png"):
+            raise OSError("gone")
+        return b"png"
+
+    out = await service.design_references(entries, download, 3, "S1")
+    # an optional picture that cannot be read is left out, never failing the frame (review L8b)
+    assert [r["assetId"] for r in out["refs"]] == ["DESIGN:o1", "DESIGN:o3"] and out["findings"] == []
+    assert [r["assetId"] for r in (await service.design_references(entries, download, 2, "S1"))["refs"]] == [
+        "DESIGN:o1"]
+    held = await service.design_references([{**entries[1], "required": True}], download, 3, "S1")
+    assert [f["code"] for f in held["findings"]] == [rc.OBJECT_REFERENCE_MISSING]
 
 
 # --- the fact snapshot, the contract and the keyframe check (S4-3, S4-4, S4-5) -----------------------------------------
@@ -419,12 +432,15 @@ def test_a_recompiled_frame_loses_only_the_flagged_sentences_and_an_emptied_star
                                                                          "the shot.")
     assert emptied["start_state"] == "Hana is asleep, eyes closed at the start of the shot."
     assert emptied["visual_instruction"] == "Hold."
+    # review M5: a phrase is matched as words of its own, never inside another word
+    assert rc.recompiled_frame({"start_state": "The door opens. It is open.", "visual_instruction": "B."},
+                               {"start_state": ["open"]}, None)["start_state"] == "The door opens."
     assert rc.recompiled_frame({"start_state": "A.", "visual_instruction": "B."}, {}, None) == \
         {"start_state": "A.", "visual_instruction": "B."}
     # the start's own wrong moment is replaced in place by the structured start, never appended after the old text
     replaced = rc.recompiled_frame({"start_state": "High angle. Hana lies in bed, eyes wide open. A phone rings.",
                                     "visual_instruction": "Hold."}, {"start_state": ["eyes wide open"]},
-                                   "Hana is asleep, eyes closed at the start of the shot.", replace_start=True)
+                                   "Hana is asleep, eyes closed at the start of the shot.", replace="eyes wide open")
     assert replaced["start_state"] == ("High angle. Hana is asleep, eyes closed at the start of the shot. A phone "
                                        "rings.")
 
@@ -446,3 +462,98 @@ def test_removed_sentences_become_notes_on_step5():
     assert '"Camera inside."' in notes[0]["message"] and notes[0]["fact"].startswith("the camera stands")
     result = g.with_findings({"shotId": "S1", "status": g.PASS, "findings": []}, notes)
     assert result["status"] == g.PASS  # a removed sentence never holds the shot
+
+
+# --- review round 1 (H1, H3, M7, L8a, L8c): what screening must never remove -------------------------------------------
+
+
+@pytest.mark.parametrize("sentence", [
+    "The camera looks through the open front door at the bed.",  # looking into another room is no placement
+    "The camera pans to follow Hana into the loft.",
+    "Slow dolly toward the door; the camera tilts up to the loft's ceiling.",
+])
+def test_a_camera_that_looks_or_moves_into_another_room_is_never_removed(sentence):
+    rec = record()
+    hall_cam = plan_at(rec, 5.5, 1.5, 270.0, door="open")
+    assert rc.screen(sentence, record=rec, plan=hall_cam, rooms=rooms())["removed"] == []
+
+
+@pytest.mark.parametrize("sentence", [
+    "Hana keeps thinking about the front door.", "She shows fear as footsteps approach the front door.",
+    "The narrow wardrobe creaks somewhere behind the camera.",
+])
+def test_a_fixed_thing_named_without_being_placed_in_the_picture_is_kept(sentence):
+    rec = record()
+    plan = plan_at(rec, 2.0, 1.0, 0.0)
+    assert rc.screen(sentence, record=rec, plan=plan, rooms=rooms())["removed"] == []
+
+
+def test_an_in_view_name_that_contains_an_out_of_view_name_is_not_removed():
+    rec = record()
+    r = rooms()
+    r[LOFT]["pack"]["designs"][3]["name"] = "writing desk lamp"  # the lamp's design name contains "writing desk"
+    rec = record(r)
+    plan = plan_at(rec, 2.0, 1.0, 0.0)
+    plan["view"]["items"] = [it for it in plan["view"]["items"] if it["id"] != "room_loft.obj_desk"]
+    if "room_loft.obj_lamp" not in ids(plan):
+        pytest.skip("the lamp is not in this view")
+    assert rc.screen("The writing desk lamp is visible, glowing softly.", record=rec, plan=plan, rooms=r)["removed"] == []
+    assert [x["code"] for x in rc.screen("The writing desk is visible in the background.", record=rec, plan=plan,
+                                         rooms=r)["removed"]] == [rc.PROSE_NOT_IN_VIEW]
+
+
+def test_a_correct_two_ended_sentence_is_kept():
+    rec = record()
+    plan = plan_at(rec, 1.0, 1.0, 0.0)  # the foot is nearer
+    assert rc.screen("The foot of the bed faces us, its headboard away from the camera.", record=rec, plan=plan,
+                     rooms=rooms())["removed"] == []
+    assert [x["code"] for x in rc.screen("The headboard is toward the camera, the foot away from the camera.",
+                                         record=rec, plan=plan, rooms=rooms())["removed"]] == [rc.PROSE_ORIENTATION]
+
+
+def test_hair_things_and_colour_compounds_are_not_hair_or_finishes():
+    rec = record()
+    plan = plan_at(rec, 2.0, 1.0, 0.0)
+    look = "Hana: female; hair dark brown, bob"
+    finishes = rc.finish_words(rec, rooms())
+    for sentence in ("Hana, in a red hair band, smiles.", "Shadows fall on the brick-red walls.",
+                     "Hana ties her black hair ribbon."):
+        assert rc.screen(sentence, record=rec, plan=plan, rooms=rooms(), look_block=look,
+                         finishes=finishes)["removed"] == [], sentence
+
+
+def test_a_tiled_floor_or_a_plaster_ceiling_never_licenses_such_walls():
+    rec = record()
+    plan = plan_at(rec, 2.0, 1.0, 0.0)
+    r = rooms()
+    r[LOFT]["pack"]["room"]["floor"] = "grey ceramic tiles"
+    finishes = rc.finish_words(rec, r)
+    assert finishes == "cream wallpaper cream wallpaper cream wallpaper cream wallpaper"
+    for sentence in ("Grey tiled walls close in around her.", "White plaster walls rise behind her."):
+        assert [x["code"] for x in rc.screen(sentence, record=rec, plan=plan, rooms=r,
+                                             finishes=finishes)["removed"]] == [rc.PROSE_FINISH], sentence
+
+
+def test_text_with_nothing_removed_comes_back_exactly_as_written():
+    rec = record()
+    plan = plan_at(rec, 2.0, 1.0, 0.0)
+    text = "  Medium shot.\n\n\n   Hana  stirs.  "
+    assert rc.screen(text, record=rec, plan=plan, rooms=rooms())["text"] == text
+
+
+def test_a_key_object_with_no_category_yet_is_required_as_the_gate_holds_it():
+    r = rooms()
+    r[LOFT]["pack"]["designs"][0]["category"] = None
+    rec = record(r)
+    plan = plan_at(rec, 2.0, 1.0, 0.0)
+    bed = next(e for e in rc.design_plan(rec, plan, r) if e["objectId"] == "room_loft.obj_bed")
+    assert bed["required"] is True
+
+
+def test_the_out_of_frame_line_names_nothing_when_the_whole_picture_was_not_sent():
+    rec = record()
+    plan = plan_at(rec, 2.0, 0.5, 0.0, hfov=40.0)
+    plan["references"] = {**plan["references"], "whole": {"pictureId": "room_loft.master"}}
+    assert rc.picture_extras(rec, plan)
+    assert rc.picture_extras(rec, plan, sent={"CHAR:C_HANA"}) == []
+    assert rc.picture_extras(rec, plan, sent={"WORLD:BG:LOFT:room_loft.master"})

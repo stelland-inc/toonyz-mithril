@@ -85,7 +85,7 @@ describe('FactGateTasks', () => {
     // Slice 4: the render contract's codes
     codes.push(...['OBJECT_REFERENCE_MISSING', 'OBJECT_REFERENCE_STALE', 'REFERENCE_BUDGET', 'KEYFRAME_UNCOMPILED',
       'KEYFRAME_STALE', 'PROSE_CAMERA', 'PROSE_NOT_IN_VIEW', 'PROSE_ORIENTATION', 'PROSE_FINISH', 'PROSE_LOOK',
-      'UNAPPROVED_BLOCK'].map((c) => `RC_${c}`));
+      'UNAPPROVED_BLOCK', 'CONTRACT_UNAVAILABLE'].map((c) => `RC_${c}`));
     expect(Object.keys(FACT_WORDS).sort()).toEqual([...codes].sort());
     for (const lang of ['ko', 'en'] as const) for (const key of Object.values(FACT_WORDS)) expect(translate(key, lang)).not.toBe(key);
     show({ status: 'hold', tasks: [{ ...GATE.tasks![0], code: 'FACT_SOMETHING_NEW' }] });

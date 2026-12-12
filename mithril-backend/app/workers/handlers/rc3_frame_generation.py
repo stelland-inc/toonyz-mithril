@@ -490,9 +490,14 @@ async def process_rc3_frame(job_id: str) -> dict:
         if contract_on:
             # Slice 4 (S4-2): each object in view sent its approved design picture as its own reference, labelled by the
             # object; a required one that cannot be sent holds here, before anything is paid.
+            # Review H2: the room left after the sheets, the style anchor, the text cards and the continuity pictures this
+            # draw may still add (the previous shot, or a redraw's neighbours); design pictures never crowd those out.
+            continuity_room = (2 if settings.rc3_neighbour_redraw_enabled
+                               else 1 if settings.rc3_sequential_keyframes_enabled else 0)
             designed = await rc4_render_contract_service.design_references(
                 rc4_render_contract.design_plan(world_record, world["plan"], fact_gate_rooms, world["refs"]),
-                download_image, _provider_max() - (1 if style_image else 0) - len(references), shot_id)
+                download_image, _provider_max() - (1 if style_image else 0) - len(references)
+                - len(request_parts.get("sceneTextRefs") or []) - continuity_room, shot_id)
             if designed["findings"]:
                 fact_gate = rc4_fact_gate.with_findings(fact_gate, designed["findings"])
                 await write_frame({"factGate": fact_gate})
@@ -888,6 +893,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             moment = rc4_direction_facts.start_line(fact_gate_core._shot(direction_doc, shot_id),
                                                     fact_gate_reads._cues(direction_doc, shot_id))
         screened: dict[str, Any] | None = None
+        world_extras: str | None = None
         if contract_on:
             # Slice 4 (S4-1, S4-3): the request compiled as FACTS (constraints, LOOK, WORLD/SCALE from the approved
             # layout, the story state) and SHOT (the first moment, FRAMING, 05's prose with every sentence that
@@ -900,12 +906,13 @@ async def process_rc3_frame(job_id: str) -> dict:
             contract_removed = screened["removed"]
             if place_text:
                 contract_dropped.append("place card")
+            world_extras = rc4_render_contract.extras_line(rc4_render_contract.picture_extras(
+                world_record, world["plan"], aspect_f, sent={str(r.get("assetId")) for r in references}))
             tail = [rc3_visual_qa.correction_block(corrections) if corrections else None,
                     neighbours_sent["text"] if neighbours_sent and neighbours_sent["text"] else None]
             sent_prompt = rc4_render_contract.keyframe_text(
                 constraints=constraints, look=look_text, world=world["text"],
-                extras=rc4_render_contract.extras_line(rc4_render_contract.picture_extras(
-                    world_record, world["plan"], aspect_f)),
+                extras=world_extras,
                 staging=staging_core, lasting=lasting, moment=moment, framing=framing, prose=screened["text"],
                 performance=performance_text, abilities=ability_text,
                 rules=[rc3_handoff_carry.STAGING_WINS if handoff and staging_core else "", rc3_world_model.WORLD_RULE,
@@ -979,6 +986,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 references=rc4_render_contract.reference_entries(references, {
                     a: {**e, "viewId": e.get("viewId")} for a, e in design_sent.items()}),
                 removed=contract_removed, sources=_contract_sources(shot_id), dropped=contract_dropped)
+            render_contract["worldExtras"] = world_extras  # the clip's FACTS repeat it word for word
         if fact_gate is not None:
             # Fact authority: the list as sent traces to the pictures checked before anything was paid (a crop by its
             # sheet); a picture that does not holds the frame here, with no image call.

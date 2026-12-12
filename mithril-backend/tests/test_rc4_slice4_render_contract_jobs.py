@@ -329,9 +329,9 @@ async def test_the_s02_sh01_analog_loses_its_wide_eyed_start_and_gets_the_struct
              "start_state": "Mina lies in bed with wide surprised eyes. Her phone glows.",
              "visual_instruction": "Hold on her face as the alarm rings. Keep the shoe shelf in the background."}
     plan = await service.recompile_plan(None, "p", "r", doc, frame, SHOT, keyframe_fixes=True)
-    assert plan["fields"]["start_state"] == "Mina is asleep, eyes closed at the start of the shot. Her phone glows."
-    assert plan["fields"]["visual_instruction"] == "Hold on her face as the alarm rings."
-    assert {r["code"] for r in plan["removed"]} == {g.FIRST_MOMENT, rc.PROSE_NOT_IN_VIEW}
+    assert plan["fields"] == {"start_state": "Mina is asleep, eyes closed at the start of the shot. Her phone glows."}
+    # review H1: screening (the shoe shelf out of view) is never written into 05; it is removed at draw time
+    assert {r["code"] for r in plan["removed"]} == {g.FIRST_MOMENT}
     assert not any("wide surprised eyes" in v for v in plan["fields"].values())
     # compiled again, the frame is no longer held at Step 5 for its first moment
     from app.core import rc4_direction_facts as dfacts
@@ -413,7 +413,7 @@ async def test_keep_is_refused_for_a_frame_the_compiler_would_change_and_recompi
         {"kind": "keep", "shotId": shot, "field": None, "before": None, "after": None}]))
     with pytest.raises(HTTPException) as err:
         await sr.route.edit_rc3_storyboard(sr._edit_request(service, reset="keep", fields=None), sr.USER)
-    assert err.value.detail["code"] == "recompile_needed" and err.value.detail["errors"] == [rc.PROSE_CAMERA]
+    assert err.value.detail["code"] == "recompile_needed" and err.value.detail["errors"] == []  # no raw codes
     assert service.calls == []
     _switches(monkeypatch, contract=False)
     with pytest.raises(HTTPException) as err:
@@ -423,3 +423,56 @@ async def test_keep_is_refused_for_a_frame_the_compiler_would_change_and_recompi
     calls = _plan(monkeypatch, {"start_state": "new"}, [])
     await sr.route.edit_rc3_storyboard(sr._edit_request(service, reset="keep", fields=None), sr.USER)
     assert calls == [] and [r["kind"] for r in service.calls[0][7]] == ["keep"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("room", [5, 6])
+async def test_design_pictures_never_crowd_out_the_previous_shot(monkeypatch, registered, room):  # noqa: F811
+    """Review H2: the room for design pictures is what is left after the continuity picture the draw may add, so the
+    approved previous frame is still sent and the request stays within the model's maximum."""
+    from app.core import rc3_direction
+    from app.workers.handlers import rc3_frame_generation as handler
+
+    monkeypatch.setattr(handler.settings, "rc3_sequential_keyframes_enabled", True)
+    monkeypatch.setattr(handler.settings, "rc3_neighbour_redraw_enabled", False)
+    monkeypatch.setattr(handler.rc4_fact_gate, "fresh", lambda *a, **k: True)
+    monkeypatch.setattr(handler, "_provider_max", lambda: room)
+
+    def prepare(state):
+        real = state.runs.get_frame
+        frames = state.runs.storyboard["storyboard"]["frames"]
+        frames.insert(0, {**copy.deepcopy(frames[0]), "shot_id": "S02_SH01"})
+        frames[1]["shot_id"] = "S02_SH02"
+        before = frames[0]
+
+        async def get_frame(*ids):
+            if ids[-1] == "S02_SH01":
+                text = rc3_direction.shot_text(state.runs.direction["direction"], "S02_SH01")
+                return {"status": "done", "imageUrl": "https://cdn/prev.png", "imageKey": "prev",
+                        "factGate": {"status": g.PASS, "imageKey": "prev", "snapshot": {}, "versions": {}},
+                        "renderContract": {"imageKey": "prev", "factsDigest": "f", "sourcesDigest": rc.sources_digest(
+                            before, text, (state.runs.direction.get("viewpoints") or {}).get("S02_SH01"))}}
+            return await real(*ids)
+
+        state.runs.get_frame = get_frame
+        state.job.rc3_shot_id = "S02_SH02"
+
+    state, *_ = await _draw(monkeypatch, prepare, shot="S02_SH02")
+    if room == 5:  # the sheets, the item, the room picture and the previous shot leave no room: held, nothing dropped
+        assert state.provider.requests == [] and rc.REFERENCE_BUDGET in state.queue.failures[0][1]
+        return
+    (request, _), = state.provider.requests
+    assert "https://cdn/prev.png" in state.downloads and len(request.reference_images) <= room
+    assert request.reference_labels[-1] == "previous shot"
+    assert any("its approved design" in label for label in request.reference_labels)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("gate, contract, sent", [(True, True, True), (True, False, False), (False, True, False)])
+async def test_the_page_is_told_the_contract_runs_only_with_the_gate(monkeypatch, gate, contract, sent):
+    """Review M6: the rewrite action shows only where the server runs the contract (sent only while on)."""
+    from app.api.routes import rc3_approvals
+
+    _switches(monkeypatch, gate=gate, contract=contract)
+    config = await rc3_approvals.rc3_config(None)
+    assert ("renderContract" in config) is sent and config.get("renderContract", True) is True

@@ -153,6 +153,8 @@ interface FrameCardProps {
   laterShots: string[];
   /** R-1: "redraw from here, in order" only where the server draws frames in order. */
   showFollowing: boolean;
+  /** Slice 4: the server compiles requests as a render contract, so a frame can be rewritten from the Direction. */
+  canRecompile?: boolean;
   /** R-2: the neighbours being drawn; a redraw waits for them, because it is sent them. */
   heldBy: string[];
   onApprove: (frame: Rc3Frame) => Promise<boolean | void>;
@@ -188,6 +190,7 @@ function FrameCard({
   onRedraw,
   laterShots,
   showFollowing,
+  canRecompile = false,
   heldBy,
   onApprove,
   approveStartsPlan,
@@ -299,7 +302,7 @@ function FrameCard({
           )}
           {/* Fact authority (review M6): what a held keyframe waits for, in plain words; the codes in the fold. */}
           {status === "failed" && frame?.factGate?.status === "hold" && <FactGateTasks gate={frame.factGate} />}
-          {status === "failed" && edit && !editing && textHeldAtStep5(frame?.factGate) && (
+          {status === "failed" && edit && !editing && canRecompile && textHeldAtStep5(frame?.factGate) && (
             <Button
               variant="outline"
               size="sm"
@@ -339,7 +342,7 @@ function FrameCard({
                   {t("rc3_storyboard_keep")}
                 </Button>
               )}
-              {edit && !editing && storyboard.factGate && (
+              {edit && !editing && canRecompile && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -956,6 +959,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                   onRedraw={handleRedraw}
                   laterShots={laterShotsInScene(direction, storyboardFrame.shot_id)}
                   showFollowing={Boolean(config?.sequentialKeyframes)}
+                  canRecompile={Boolean(config?.renderContract)}
                   heldBy={heldBy(storyboardFrame.shot_id)}
                   onApprove={handleApprove}
                   approveStartsPlan={

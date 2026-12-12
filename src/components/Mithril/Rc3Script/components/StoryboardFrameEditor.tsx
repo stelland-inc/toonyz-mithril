@@ -50,6 +50,10 @@ export const ERROR_KEYS: Record<string, TranslationKey> = {
   edit_limit: "rc3_storyboard_edit_error_edit_limit",
   network_error: "rc3_storyboard_edit_error_network_error",
   edit_failed: "rc3_storyboard_edit_error_edit_failed",
+  // Slice 4: the rewrite from the Direction
+  recompile_needed: "rc3_storyboard_edit_error_recompile_needed",
+  recompile_off: "rc3_storyboard_edit_error_recompile_off",
+  recompile_unavailable: "rc3_storyboard_edit_error_recompile_unavailable",
 };
 
 /** The codes of a failed save, shown under the frame they belong to (null = whole storyboard). */

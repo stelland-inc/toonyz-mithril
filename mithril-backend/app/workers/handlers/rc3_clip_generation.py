@@ -1301,7 +1301,9 @@ async def _generate_in(
     if clip_contract is not None and clip_contract.get("ok"):
         # Slice 4 (S4-4): the keyframe's WORLD and SCALE word for word (same layout, designs, sizes, doors, camera), and
         # that the set holds for the whole clip.
-        facts_block = rc4_render_contract.clip_facts(clip_contract["world"], clip_contract["extras"])
+        # the keyframe's out-of-frame line as it was sent (its facts, checked equal above, give the same pictures)
+        facts_block = rc4_render_contract.clip_facts(clip_contract["world"],
+                                                     (frame.get("renderContract") or {}).get("worldExtras"))
         if facts_block:
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{facts_block}"
     if room_set_text:

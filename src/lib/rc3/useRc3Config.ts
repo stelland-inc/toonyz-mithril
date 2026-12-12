@@ -58,6 +58,9 @@ export interface Rc3ServerConfig {
   picturePins?: boolean;
   /** CC-2: the owner cuts and approves the crops of pinned pictures (Step 3). */
   approvedCrops?: boolean;
+  /** Slice 4: the render contract runs (with the fact gate); a frame can be rewritten from the Direction. Sent only
+   * while on. */
+  renderContract?: boolean;
   /**
    * E-04c (E04B-D3): the Step 3 planning switch (`rc3_step3_planning_enabled`). The server sends it only while it is
    * on. On, a direction started past the character approval check and a storyboard whose characters changed since its

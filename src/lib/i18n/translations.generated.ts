@@ -6138,6 +6138,10 @@ export const TRANSLATIONS = {
   rc3_contract_prose_removed: { ko: "스토리보드 문장 하나가 승인된 사실과 맞지 않아 요청에서 빠졌어요", en: "A storyboard sentence contradicted the approved facts and was left out of the request" },
   rc3_contract_unapproved_block: { ko: "그림에서 읽은 장소 설명은 승인된 사실이 아니라서 요청에서 빠졌어요", en: "A place description read from a picture is not an approved fact and was left out" },
   rc3_contract_removed_line: { ko: "스토리보드 문장 {n}개가 승인된 사실과 맞지 않아 요청에서 빠졌어요.", en: "{n} storyboard sentence(s) contradicted the approved facts and were left out of the request." },
+  rc3_storyboard_edit_error_recompile_needed: { ko: "이 프레임 문장이 Direction이나 승인된 사실과 맞지 않아요. 그대로 두지 말고 Direction 기준으로 다시 쓰세요.", en: "This frame's text contradicts the Direction or the approved facts. Rewrite it from the Direction instead of keeping it." },
+  rc3_storyboard_edit_error_recompile_off: { ko: "Direction 기준으로 다시 쓰기가 이 서버에서 꺼져 있어요.", en: "Rewriting from the Direction is not switched on on this server." },
+  rc3_storyboard_edit_error_recompile_unavailable: { ko: "Direction이나 승인된 사실을 읽지 못해서 아무것도 바꾸지 않았어요. 잠시 후 다시 해 보세요.", en: "The Direction or the approved facts could not be read; nothing was changed. Try again shortly." },
+  rc3_contract_unavailable: { ko: "이 샷의 사실 기준 요청을 만들 수 없었어요", en: "The facts-first request of this shot could not be compiled" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

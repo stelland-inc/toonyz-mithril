@@ -407,6 +407,7 @@ describe('StoryboardSection', () => {
   });
 
   it('a frame held for its own storyboard text offers the rewrite; one held for Step 3 does not (Slice 4)', () => {
+    mockConfig.value = { renderContract: true };
     const held = (code: string, step: string) => ({ status: 'hold', tasks: [{ step, code, level: 'hold', subject: 'SH2',
       message: 'm', shots: ['SH2'] }] });
     show([storyboard({ providerProfile: { reference_limit: 3 } as never })], [frame('SH1', 0, { status: 'failed', imageKey: null, imageUrl: null, error: 'FACT_GATE_HOLD',
@@ -849,6 +850,18 @@ describe('StoryboardSection frame editing (#997)', () => {
     expect(screen.getByText(t('rc3_storyboard_edit_conflict'))).toBeTruthy();
   });
 
+  it('says a refused rewrite or keep in plain words, never as a code (Slice 4)', () => {
+    mockEditErrors.codes = ['recompile_needed', 'recompile_off', 'recompile_unavailable'];
+    mockEditErrors.shotId = 'SH1';
+    show([editable()], [frame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+    const card = screen.getByTestId('frame-SH1');
+    for (const code of ['recompile_needed', 'recompile_off', 'recompile_unavailable'] as const) {
+      expect(within(card).getByText(t(`rc3_storyboard_edit_error_${code}`))).toBeTruthy();
+      expect(within(card).queryByText(code)).toBeNull();
+    }
+  });
+
   it('shows the edited badge, original and reset only for a frame that differs from the model copy', () => {
     show(
       [
@@ -1099,9 +1112,9 @@ describe('per-shot notes (#1027)', () => {
     expect(mockEditKeep).toHaveBeenCalledWith('SH1');
   });
 
-  it('offers Rewrite from the Direction beside Keep only where the fact check runs (Slice 4, S4-5)', () => {
-    const gate = { status: 'pass', held: [], tasks: [] };
-    show([storyboard({ providerProfile: { reference_limit: 3 } as never, shotDirections: pinned(), factGate: gate } as never)],
+  it('offers Rewrite from the Direction beside Keep only where the server runs the render contract (Slice 4, S4-5)', () => {
+    mockConfig.value = { renderContract: true };
+    show([storyboard({ providerProfile: { reference_limit: 3 } as never, shotDirections: pinned() })],
       [frame('SH1', 0), frame('SH2', 1)]);
     renderSection();
     fireEvent.click(screen.getByTestId('frame-recompile-SH1'));
@@ -1109,8 +1122,10 @@ describe('per-shot notes (#1027)', () => {
     expect(screen.getByTestId('frame-recompile-SH1').textContent).toBe(t('rc3_storyboard_recompile'));
   });
 
-  it('offers no rewrite without the fact check', () => {
-    show([storyboard({ providerProfile: { reference_limit: 3 } as never, shotDirections: pinned() })], [frame('SH1', 0)]);
+  it('offers no rewrite without the render contract, even with the fact check', () => {
+    mockConfig.value = { renderContract: false };
+    show([storyboard({ providerProfile: { reference_limit: 3 } as never, shotDirections: pinned(),
+      factGate: { status: 'pass', held: [], tasks: [] } } as never)], [frame('SH1', 0)]);
     renderSection();
     expect(screen.queryByTestId('frame-recompile-SH1')).toBeNull();
   });

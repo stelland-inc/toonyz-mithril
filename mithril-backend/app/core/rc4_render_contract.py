@@ -47,6 +47,7 @@ OBJECT_REFERENCE_STALE = "RC_OBJECT_REFERENCE_STALE"  # a design crop of a view 
 REFERENCE_BUDGET = "RC_REFERENCE_BUDGET"  # the required design pictures do not fit the model's reference maximum
 KEYFRAME_UNCOMPILED = "RC_KEYFRAME_UNCOMPILED"  # a clip's keyframe was drawn without a contract
 KEYFRAME_STALE = "RC_KEYFRAME_STALE"  # a clip's keyframe contract is not the one its facts and instructions give now
+CONTRACT_UNAVAILABLE = "RC_CONTRACT_UNAVAILABLE"  # the clip's contract could not be compiled (a read failed)
 PROSE_CODES = (PROSE_CAMERA, PROSE_NOT_IN_VIEW, PROSE_ORIENTATION, PROSE_FINISH, PROSE_LOOK)
 
 KEY_CATEGORIES = ("furniture", "fixture", "structural")  # rc4_place_pack.KEY_CATEGORIES: a room's identity
@@ -158,14 +159,19 @@ def facts(record: dict[str, Any], plan: dict[str, Any], rooms: dict[str, dict[st
 # --- camera-aware references -----------------------------------------------------------------------------------------
 
 
-def picture_extras(record: dict[str, Any], plan: dict[str, Any], aspect: float = 16 / 9) -> list[str]:
+def picture_extras(record: dict[str, Any], plan: dict[str, Any], aspect: float = 16 / 9,
+                   sent: set[str] | None = None) -> list[str]:
     """A2 (S4-2): the key objects a whole room picture sent with this shot shows that this camera does not see, by
-    label. The model copies what a reference shows; WORLD says they are outside this frame."""
+    label. The model copies what a reference shows; WORLD says they are outside this frame. ``sent``: the asset IDs of
+    the references the request sends; a whole picture that was not sent (review L8c) names nothing."""
     whole = (plan.get("references") or {}).get("whole")
     if not whole:
         return []
     pic = next((p for p in record.get("pictures") or [] if p.get("pictureId") == whole.get("pictureId")), None)
     if pic is None:
+        return []
+    asset = pic.get("assetId") or f"WORLD:{record.get('placeKey') or ''}:{pic.get('pictureId')}"
+    if sent is not None and asset not in sent:
         return []
     shown = wm.picture_view(record, pic, aspect)
     in_view = {it.get("id") for it in (plan.get("view") or {}).get("items") or []}
@@ -211,7 +217,8 @@ def design_plan(record: dict[str, Any], plan: dict[str, Any], rooms: dict[str, d
         entry: dict[str, Any] = {
             "objectId": o["objectId"], "label": str(o.get("label") or "object"), "room": key,
             "designId": design.get("designId"), "designDigest": design_digest(design), "kind": None,
-            "required": o.get("category") in KEY_CATEGORIES and area >= REQUIRED_AREA, "area": round(area, 4)}
+            # review M7: as the gate's design check, an object with no category yet counts as a key one
+            "required": o.get("category") in (*KEY_CATEGORIES, None) and area >= REQUIRED_AREA, "area": round(area, 4)}
         ref = design.get("reference") if isinstance(design.get("reference"), dict) else None
         if ref and ref.get("kind") == "picture" and ref.get("imageRef"):
             entry.update(kind="picture", imageRef=ref["imageRef"])
@@ -246,18 +253,32 @@ _STOP = frozenset("a an the of in on at by to from for with and or but is are wa
                   "her their there where which who whom while into onto near over under beside behind "
                   "room place area side front back door doors wall walls floor ceiling one two small large big narrow "
                   "wide main".split())
-_CAMERA_CUE = re.compile(r"\b(?:camera|pov|point\s+of\s+view|viewpoint|vantage)\b|\b(?:seen|viewed|shot|filmed|framed)\s+"
-                         r"from\b|\bfrom\s+(?:inside|outside|within)\b|\blooking\s+(?:out|in)\b", re.I)
+# Review H1 (a): only a sentence that PLACES the camera is read for its room ("the camera is in the entryway", "camera
+# stands inside", "from inside", "seen from the corridor"), never one where the camera looks at, through or into a room
+# or follows someone there. The place is the words right after the construction, up to where looking or moving starts.
+_CAMERA_PLACE = re.compile(
+    r"\b(?:camera|pov|point\s+of\s+view|viewpoint|vantage)\s+(?:is|stands|sits|stays|remains|was|placed|positioned|set|"
+    r"located)\s+(?:(?:placed|positioned|set|located|low|high|just|still|now|right|squarely)\s+)*"
+    r"(?P<a>(?:in|inside|within|at|on|out\s+in|outside)\b[^.;,]*)"
+    r"|\b(?:seen|viewed|shot|filmed|framed|photographed)\s+from\s+(?P<b>[^.;,]*)"
+    r"|\bfrom\s+(?P<c>(?:inside|outside|within)\b[^.;,]*)", re.I)
+_PLACE_END = re.compile(r"\b(?:looking|looks|look|facing|faces|toward|towards|at|as|while|where|with|to|into|through|"
+                        r"onto|over|past|following|follows|pans|tilts|aimed|pointed)\b", re.I)
 _OFF = re.compile(r"\b(?:off[-\s]?screen|out\s+of\s+(?:the\s+)?frame|not\s+(?:in\s+(?:the\s+)?frame|visible|seen|shown)|"
                   r"behind\s+the\s+camera|unseen|never\s+seen)\b", re.I)
-_SHOWN = re.compile(r"\b(?:in\s+the\s+(?:background|foreground|frame|shot)|visible|across\s+the\s+room|we\s+see|shows?|"
-                    r"showing|seen|keep(?:s|ing)?|framed|behind\s+(?:her|him|them)|in\s+view|beyond)\b", re.I)
+# Review H1 (b): where a thing is in the picture, never a verb that can be about anything ("keeps thinking", "shows fear")
+_SHOWN = re.compile(r"\b(?:in\s+the\s+(?:background|foreground|frame|shot|distance)|visible|across\s+the\s+room|we\s+see|"
+                    r"in\s+view|behind\s+(?:her|him|them)|beyond\s+(?:her|him|them))\b", re.I)
 _NEAR = r"(?:near(?:est|er)?\s+(?:to\s+)?|clos(?:e|er|est)\s+to\s+|toward(?:s)?\s+|facing\s+|pointing\s+(?:at|toward(?:s)?)\s+|aimed\s+at\s+)the\s+camera"
 _FAR = r"(?:far(?:thest|ther)?\s+from|away\s+from)\s+the\s+camera"
 _FINISHES = ("tiled", "tile", "tiles", "brick", "bricks", "concrete", "stone", "marble", "metal", "steel", "glass",
              "wooden", "wood", "panelled", "paneled", "plaster", "wallpapered", "wallpaper")
-_FINISH_WALL = re.compile(r"\b(" + "|".join(_FINISHES) + r")(?:[-\s]+\w+)?\s+walls?\b|\bwalls?\s+(?:of|in|covered\s+"
-                          r"(?:in|with)|lined\s+with|made\s+of)\s+(?:\w+\s+)?(" + "|".join(_FINISHES) + r")\b", re.I)
+# Review H1 (e): a finish word (not the first half of a colour, "brick-red walls"), one plain word between at most
+_FINISH_WALL = re.compile(r"\b(" + "|".join(_FINISHES) + r")(?!-)(?:\s+\w+)?\s+walls?\b|\bwalls?\s+(?:of|in|covered\s+"
+                          r"(?:in|with)|lined\s+with|made\s+of)\s+(?:\w+\s+)?(" + "|".join(_FINISHES) + r")\b(?!-)", re.I)
+# Review H1 (e): hair worn or held, not the hair itself ("a red hair band")
+_HAIR_THING = r"(?![-\s]*(?:bands?|clips?|ties?|pins?|bows?|ribbons?|nets?|ornaments?|accessor\w*|brush\w*|dryers?|pieces?|"\
+              r"sticks?|combs?|elastics?|scrunchies?))"
 _HAIR_COLOURS = ("black", "brown", "blonde", "blond", "red", "silver", "grey", "gray", "white", "pink", "blue", "auburn",
                  "chestnut", "golden", "ginger", "purple", "green", "orange", "platinum")
 
@@ -296,9 +317,18 @@ def _fixed_names(record: dict[str, Any], rooms: dict[str, dict[str, Any]] | None
             for k, v in out.items()}
 
 
-def _names_in(sentence: str, names: list[str]) -> str | None:
-    low = sentence.lower()
-    return next((n for n in names if re.search(r"(?<![a-z])" + re.escape(n) + r"(?![a-z])", low)), None)
+def _spans(sentence: str, name: str) -> list[tuple[int, int]]:
+    return [m.span() for m in re.finditer(r"(?<![a-z])" + re.escape(name) + r"(?![a-z])", sentence.lower())]
+
+
+def _names_in(sentence: str, names: list[str], inside: list[tuple[int, int]] | None = None) -> str | None:
+    """The first of ``names`` the sentence says on its own: a match inside a span of ``inside`` (an in-view thing's own
+    name, "desk lamp" for "desk") is not one (review H1 (d))."""
+    for n in names:
+        for a, b in _spans(sentence, n):
+            if not any(x <= a and b <= y for x, y in inside or []):
+                return n
+    return None
 
 
 def _nearer(record: dict[str, Any], plan: dict[str, Any], obj: dict[str, Any], aspect: float) -> str | None:
@@ -347,6 +377,7 @@ def screen(text: str | None, *, record: dict[str, Any], plan: dict[str, Any],
     Nothing else is touched; an unknown word is never guessed."""
     if not text or not str(text).strip():
         return {"text": text or "", "removed": []}
+    original = str(text)
     paragraphs = str(text).split("\n")
     vocab = _room_vocab(record, zone_words)
     cam_room = str((plan.get("camera") or {}).get("room") or "")
@@ -366,6 +397,8 @@ def screen(text: str | None, *, record: dict[str, Any], plan: dict[str, Any],
             else:
                 kept.append(sentence)
         kept_paragraphs.append(" ".join(s.strip() for s in kept))
+    if not removed:
+        return {"text": original, "removed": []}  # review L8a: nothing removed, the text exactly as written
     joined = "\n".join(kept_paragraphs)
     joined = re.sub(r"\n{3,}", "\n\n", joined).strip()
     return {"text": joined, "removed": removed}
@@ -374,22 +407,25 @@ def screen(text: str | None, *, record: dict[str, Any], plan: dict[str, Any],
 def _why(sentence: str, vocab: dict[str, set[str]], cam_room: str, in_view: set[str], fixed: dict[str, list[str]],
          objects: dict[str, dict[str, Any]], record: dict[str, Any], plan: dict[str, Any],
          hair: dict[str, set[str]], approved_finish: set[str], aspect: float) -> tuple[str, str] | None:
-    words = set(re.findall(r"[a-z]+", sentence.lower()))
     rooms_label = {str(r.get("roomId")): str(r.get("label") or r.get("roomId")) for r in record.get("rooms") or []}
     # (a) the camera's room
-    if _CAMERA_CUE.search(sentence) and cam_room:
-        named = {room for room, v in vocab.items() if v & words}
+    for m in _CAMERA_PLACE.finditer(sentence) if cam_room else ():
+        place = m.group("a") or m.group("b") or m.group("c") or ""
+        stop = _PLACE_END.search(place, 1)
+        place_words = set(re.findall(r"[a-z]+", (place[:stop.start()] if stop else place).lower()))
+        named = {room for room, v in vocab.items() if v & place_words}
         if named and cam_room not in named:
             other = sorted(named)[0]
             return PROSE_CAMERA, (f"the camera stands in the {rooms_label.get(cam_room, cam_room)} (solved from the "
                                   f"approved layout), not the {rooms_label.get(other, other)}")
     # (b) a fixed thing this camera does not see
     if not _OFF.search(sentence) and _SHOWN.search(sentence):
+        seen_spans = [sp for i in in_view for n in fixed.get(i, []) for sp in _spans(sentence, n)]
         for layout_id, names in sorted(fixed.items()):
             if layout_id in in_view:
                 continue
-            hit = _names_in(sentence, names)
-            if hit and not any(_names_in(sentence, fixed.get(i, [])) == hit for i in in_view):
+            hit = _names_in(sentence, names, seen_spans)
+            if hit:
                 return PROSE_NOT_IN_VIEW, f"the {hit} is not in this camera's view (approved layout and solved camera)"
     # (c) which end of an object in view is nearer
     for oid in sorted(in_view):
@@ -402,8 +438,11 @@ def _why(sentence: str, vocab: dict[str, set[str]], cam_room: str, in_view: set[
         ends = {str(obj.get("back") or "back"), str(obj.get("front") or "front")}
         label = str(obj.get("label") or "")
         for end in ends:
-            pattern_near = rf"\b{re.escape(end)}\b[^.]*?\b{_NEAR}"
-            pattern_far = rf"\b{re.escape(end)}\b[^.]*?\b{_FAR}"
+            # review H1 (c): the claim stays within one end's own words (never across the other end's name)
+            other = next(iter(ends - {end}), "")
+            between = rf"(?:(?!\b{re.escape(other)}\b)[^.])*?" if other else r"[^.]*?"
+            pattern_near = rf"\b{re.escape(end)}\b{between}\b{_NEAR}"
+            pattern_far = rf"\b{re.escape(end)}\b{between}\b{_FAR}"
             low = sentence.lower()
             if re.search(pattern_near, low) and nearer != end:
                 return PROSE_ORIENTATION, f"the {label}'s {nearer} end is the one nearer the camera (approved facing)"
@@ -425,7 +464,7 @@ def _why(sentence: str, vocab: dict[str, set[str]], cam_room: str, in_view: set[
     present = [n for n in hair if re.search(rf"\b{re.escape(n)}\b", sentence)]
     if len(present) == 1 and hair[present[0]]:
         said = {c for c in _HAIR_COLOURS
-                if re.search(rf"\b{c}(?:[-\s]+\w+)?[-\s]+(?:hair|haired)\b", sentence, re.I)}
+                if re.search(rf"\b{c}(?:[-\s]+\w+)?[-\s]+(?:hair|haired)\b{_HAIR_THING}", sentence, re.I)}
         if said and not said & hair[present[0]]:
             return PROSE_LOOK, (f"{present[0]}'s approved hair is {', '.join(sorted(hair[present[0]]))}, not "
                                 f"{', '.join(sorted(said))}")
@@ -433,29 +472,18 @@ def _why(sentence: str, vocab: dict[str, set[str]], cam_room: str, in_view: set[
 
 
 def finish_words(record: dict[str, Any], rooms: dict[str, dict[str, Any]] | None) -> str:
-    """The approved words a place gives its surfaces: each wall's finish and the floor and ceiling words of every room
-    of the layout. A wall finish none of them names is not this place's ("tiled walls" where only the entryway floor is
-    tiled: a zone's or a design's words describe that spot or that object, never the walls)."""
+    """The approved finishes of the layout's walls (review H3): only a wall's own finish licenses a wall finish. The
+    floor's tiles, the ceiling's plaster, a zone's or a design's words describe that surface, spot or object, never the
+    walls."""
     parts: list[str] = []
-
-    def collect(value: Any) -> None:
-        if isinstance(value, str):
-            parts.append(value)
-        elif isinstance(value, dict):
-            for v in value.values():
-                collect(v)
-        elif isinstance(value, list):
-            for v in value:
-                collect(v)
-
     for key in sorted({str(r.get("roomId")) for r in record.get("rooms") or []}):
-        read = (rooms or {}).get(key) or {}
-        for wall in (read.get("walls") or {}).values():
-            if isinstance(wall, dict):
-                collect(wall.get("finish"))
-        pack = read.get("pack") or {}
-        collect((pack.get("room") or {}).get("floor"))
-        collect((pack.get("room") or {}).get("ceiling"))
+        for wall in (((rooms or {}).get(key) or {}).get("walls") or {}).values():
+            finish = (wall or {}).get("finish") if isinstance(wall, dict) else None
+            value = finish.get("value") if isinstance(finish, dict) else finish
+            if isinstance(value, dict):
+                parts.extend(str(v) for v in value.values() if isinstance(v, str))
+            elif isinstance(value, str):
+                parts.append(value)
     return " ".join(parts)
 
 
@@ -595,13 +623,21 @@ def start_sentence(shot: dict[str, Any], names: list[str], cues: list[str] | tup
     return " ".join(parts)
 
 
+def _says(sentence: str, phrase: str) -> bool:
+    """The sentence says ``phrase`` as words of its own (review M5: never a phrase inside another word, "open" in
+    "opens")."""
+    edge = r"(?<![\w])" if phrase[:1].isalnum() else ""
+    tail = r"(?![\w])" if phrase[-1:].isalnum() else ""
+    return re.search(edge + re.escape(phrase) + tail, sentence, re.I) is not None
+
+
 def recompiled_frame(frame: dict[str, Any], removals: dict[str, list[str]], fallback_start: str | None,
-                     replace_start: bool = False) -> dict[str, Any]:
-    """05's ``start_state`` and ``visual_instruction`` with each flagged sentence (``removals``: field → the phrases
-    found, or the sentences) taken out. ``replace_start`` (the start's own first moment was removed): the shot's
-    structured start (``fallback_start``) takes the place of the first sentence removed from the start, so the start
-    says the corrected state where the old one said the wrong one. An emptied start gets ``fallback_start``; an emptied
-    instruction gets "Draw the frame as FRAMING and STAGING give it." Nothing is appended to the old text."""
+                     replace: str | None = None) -> dict[str, Any]:
+    """05's ``start_state`` and ``visual_instruction`` with each sentence that says a flagged phrase (``removals``:
+    field → the phrases each finding quoted from that field) taken out. ``replace``: the start's own first-moment
+    phrase; the sentence that says it is replaced in place by the shot's structured start (``fallback_start``), so the
+    start says the corrected state where the old one said the wrong one. An emptied start gets ``fallback_start``; an
+    emptied instruction gets "Draw the frame as FRAMING and STAGING give it." Nothing is appended to the old text."""
     out = {}
     for field in ("start_state", "visual_instruction"):
         text = str(frame.get(field) or "")
@@ -609,16 +645,16 @@ def recompiled_frame(frame: dict[str, Any], removals: dict[str, list[str]], fall
         if not flagged:
             out[field] = text
             continue
-        insert = fallback_start if field == "start_state" and replace_start else None
+        swap = replace if field == "start_state" and fallback_start else None
         kept = []
         for paragraph in text.split("\n"):
             sentences = []
             for s in (x for x in _SENTENCE.split(paragraph) if x.strip()):
-                if not any(p.lower() in s.lower() for p in flagged):
+                if not any(_says(s, p) for p in flagged):
                     sentences.append(s.strip())
-                elif insert:
-                    sentences.append(insert)
-                    insert = None
+                elif swap and _says(s, swap):
+                    sentences.append(fallback_start)
+                    swap = None
             kept.append(" ".join(sentences))
         value = re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
         if not value:
