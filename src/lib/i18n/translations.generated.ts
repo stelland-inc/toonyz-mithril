@@ -6129,6 +6129,15 @@ export const TRANSLATIONS = {
   rc3_s3crops_use_whole: { ko: "그림 전체 쓰기", en: "Use the whole picture" },
   rc3_identity_crops_in_step3: { ko: "부분 그림은 3단계 인물 카드의 승인된 모습마다 잘라내고 승인합니다. 장면에는 그곳에서 승인된 것만 쓰입니다.", en: "Crops are cut and approved for each approved look on the Step 3 character card. Shots use only the ones approved there." },
   rc3_job_refused_step3_changed: { ko: "이 연출을 만든 뒤 3단계에서 승인된 인물이나 물건이 바뀌었습니다. 승인된 기록으로 연출을 새로 만들어 주세요.", en: "An approved character or item in Step 3 changed after this direction was made. Make a new direction from the approved records." },
+  rc3_storyboard_recompile: { ko: "Direction 기준으로 다시 쓰기", en: "Rewrite from the Direction" },
+  rc3_contract_object_reference_missing: { ko: "가구 디자인 사진을 보낼 수 없어요", en: "A piece of furniture's design picture cannot be sent" },
+  rc3_contract_object_reference_stale: { ko: "가구 디자인 사진이 예전 배치의 사진에서 잘라낸 것이에요", en: "A furniture design picture is cut from a picture of an earlier layout" },
+  rc3_contract_reference_budget: { ko: "꼭 보내야 하는 디자인 사진이 그림 모델이 받을 수 있는 수보다 많아요", en: "More design pictures must be sent than the image model takes" },
+  rc3_contract_keyframe_uncompiled: { ko: "키프레임이 사실 기준 요청 없이 그려졌어요", en: "The keyframe was drawn without the facts-first request" },
+  rc3_contract_keyframe_stale: { ko: "키프레임을 그린 뒤 사실이나 샷 지시가 바뀌었어요", en: "The facts or the shot's instructions changed after the keyframe was drawn" },
+  rc3_contract_prose_removed: { ko: "스토리보드 문장 하나가 승인된 사실과 맞지 않아 요청에서 빠졌어요", en: "A storyboard sentence contradicted the approved facts and was left out of the request" },
+  rc3_contract_unapproved_block: { ko: "그림에서 읽은 장소 설명은 승인된 사실이 아니라서 요청에서 빠졌어요", en: "A place description read from a picture is not an approved fact and was left out" },
+  rc3_contract_removed_line: { ko: "스토리보드 문장 {n}개가 승인된 사실과 맞지 않아 요청에서 빠졌어요.", en: "{n} storyboard sentence(s) contradicted the approved facts and were left out of the request." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

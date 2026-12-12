@@ -82,6 +82,10 @@ describe('FactGateTasks', () => {
       'OUTFIT_CONFLICT', 'STALE', 'PICTURE_CHANGED', 'PICTURE_NOT_APPROVED', 'PROP_DRESSING_UNLINKED', 'OUTFIT_LATER',
       'REFERENCE_NOT_APPROVED', 'REFERENCE_UNTRACED', 'SHEET_NOT_STEP3_CARD', 'KEYFRAME_UNCHECKED', 'KEYFRAME_STALE',
       'WORLD_UNPLACED', 'VIEW_MISSING', 'ANCHOR_LEFT_OUT', 'DOOR_UNCONFIRMED'].map((c) => `FACT_${c}`);
+    // Slice 4: the render contract's codes
+    codes.push(...['OBJECT_REFERENCE_MISSING', 'OBJECT_REFERENCE_STALE', 'REFERENCE_BUDGET', 'KEYFRAME_UNCOMPILED',
+      'KEYFRAME_STALE', 'PROSE_CAMERA', 'PROSE_NOT_IN_VIEW', 'PROSE_ORIENTATION', 'PROSE_FINISH', 'PROSE_LOOK',
+      'UNAPPROVED_BLOCK'].map((c) => `RC_${c}`));
     expect(Object.keys(FACT_WORDS).sort()).toEqual([...codes].sort());
     for (const lang of ['ko', 'en'] as const) for (const key of Object.values(FACT_WORDS)) expect(translate(key, lang)).not.toBe(key);
     show({ status: 'hold', tasks: [{ ...GATE.tasks![0], code: 'FACT_SOMETHING_NEW' }] });

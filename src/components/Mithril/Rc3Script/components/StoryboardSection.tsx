@@ -43,7 +43,8 @@ import { usePromptReadingTranslation, type PromptReadingTranslation } from "../.
 import { useRc3StoryboardEdit } from "../hooks/useRc3StoryboardEdit";
 import { useRc3StoryboardBinding } from "../hooks/useRc3StoryboardBinding";
 import { BackgroundBindingPanel } from "./BackgroundBindingPanel";
-import { FactGateTasks } from "./FactGateTasks";
+import { FactGateTasks, textHeldAtStep5 } from "./FactGateTasks";
+import { ContractRemovedLine } from "./ContractRemovedLine";
 import { RoomWarningsLine } from "./RoomWarningsLine";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
 import { useRc3LiveAssetSources } from "../hooks/useRc3LiveAssetSources";
@@ -298,6 +299,18 @@ function FrameCard({
           )}
           {/* Fact authority (review M6): what a held keyframe waits for, in plain words; the codes in the fold. */}
           {status === "failed" && frame?.factGate?.status === "hold" && <FactGateTasks gate={frame.factGate} />}
+          {status === "failed" && edit && !editing && textHeldAtStep5(frame?.factGate) && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => edit.recompile(shotId)}
+              disabled={edit.pending}
+              data-testid={`frame-recompile-held-${shotId}`}
+            >
+              {t("rc3_storyboard_recompile")}
+            </Button>
+          )}
+          {status === "done" && <ContractRemovedLine contract={frame?.renderContract} shotId={shotId} />}
           {status === "done" && <VisualQaLine check={frame?.visualQa} testId={`frame-qa-${shotId}`} />}
           {status === "done" && <RoomWarningsLine trace={frame?.envTrace} testId={`frame-room-${shotId}`} />}
           {status === "done" && frame?.redrawnFor && frame.redrawnFor.length > 0 && (
@@ -324,6 +337,18 @@ function FrameCard({
                   data-testid={`frame-keep-${shotId}`}
                 >
                   {t("rc3_storyboard_keep")}
+                </Button>
+              )}
+              {edit && !editing && storyboard.factGate && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="ml-2"
+                  onClick={() => edit.recompile(shotId)}
+                  disabled={edit.pending}
+                  data-testid={`frame-recompile-${shotId}`}
+                >
+                  {t("rc3_storyboard_recompile")}
                 </Button>
               )}
             </div>

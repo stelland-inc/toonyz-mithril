@@ -41,6 +41,7 @@ from app.core import (
     rc3_step3_approvers,
     rc3_world_model,
     rc4_fact_gate,
+    rc4_render_contract,
     story_abilities,
 )
 from app.core.image_size_qa import repair_image_to_aspect_ratio
@@ -60,6 +61,7 @@ from app.core import rc3_request_record as rc3_request_record_core
 from app.core import rc4_record_names
 from app.services import rc3_approved_rooms, rc3_camera_shadow, rc3_identity_assets, rc3_neighbours, rc3_request_record
 from app.services import rc4_approved_look, rc4_render_pins
+from app.services import rc4_render_contract as rc4_render_contract_service
 from app.services import rc4_record_names as rc4_record_names_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services import rc4_cast_context as rc4_cast_context_service
@@ -258,6 +260,23 @@ async def process_rc3_frame(job_id: str) -> dict:
             await write_frame({"factGate": fact_gate})
             if fact_gate["status"] == rc4_fact_gate.HELD:
                 return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
+        # Slice 4 (rc4_render_contract_enabled): the request is compiled as a render contract from the approved layout
+        # the gate planned (``app.core.rc4_render_contract``); off, or with no planned layout, nothing below changes.
+        contract_on = bool(settings.rc4_render_contract_enabled and fact_gate is not None and world_early is not None
+                           and world_early.get("ok") and world_record is not None)
+        contract_removed: list[dict[str, Any]] = []
+        contract_dropped: list[str] = []
+        design_sent: dict[str, dict[str, Any]] = {}
+
+        def _contract_sources(other_shot: str) -> str:
+            """S4-5: what a shot's instructions are compiled from now (its 05 frame, its Direction text, its stand)."""
+            from app.core import rc3_direction  # noqa: PLC0415
+
+            fr = next((f for f in storyboard_doc["storyboard"].get("frames") or [] if f.get("shot_id") == other_shot),
+                      None)
+            return rc4_render_contract.sources_digest(
+                fr, rc3_direction.shot_text(direction_doc.get("direction") or {}, other_shot),
+                (direction_doc.get("viewpoints") or {}).get(other_shot))
 
         _crops_checked = (settings.rc4_approved_crops_enabled and settings.rc4_picture_pins_enabled
                           and settings.rc3_identity_assets_enabled and fact_gate is not None)
@@ -265,7 +284,9 @@ async def process_rc3_frame(job_id: str) -> dict:
         def _continuity_ok(doc: dict[str, Any], other_shot: str) -> bool:
             """Fact authority (review M2): a continuity frame passed the gate for its picture, from its shot's facts as
             they are now."""
-            return rc4_fact_gate.frame_passed(doc) and _fresh(doc, other_shot)
+            return (rc4_fact_gate.frame_passed(doc) and _fresh(doc, other_shot)
+                    # Slice 4 (S4-5): and compiled from the instructions its shot has now
+                    and (not contract_on or rc4_render_contract.current(doc, _contract_sources(other_shot))))
 
         def _continuity_clip_ok(doc: dict[str, Any], other_shot: str) -> bool:
             return rc4_fact_gate.clip_passed(doc) and _fresh(doc, other_shot)
@@ -465,7 +486,22 @@ async def process_rc3_frame(job_id: str) -> dict:
                 carry, aspect_ratio, download_image, guide=settings.rc3_world_guide_enabled)
         if world is not None and world["ok"]:
             references = [r for r in references if r.get("role") != "background"] + world["refs"]
-        world_bytes: dict[str, bytes] = (world or {}).get("bytes") or {}
+        world_bytes: dict[str, bytes] = dict((world or {}).get("bytes") or {})
+        if contract_on:
+            # Slice 4 (S4-2): each object in view sent its approved design picture as its own reference, labelled by the
+            # object; a required one that cannot be sent holds here, before anything is paid.
+            designed = await rc4_render_contract_service.design_references(
+                rc4_render_contract.design_plan(world_record, world["plan"], fact_gate_rooms, world["refs"]),
+                download_image, _provider_max() - (1 if style_image else 0) - len(references), shot_id)
+            if designed["findings"]:
+                fact_gate = rc4_fact_gate.with_findings(fact_gate, designed["findings"])
+                await write_frame({"factGate": fact_gate})
+                return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
+            references = references + designed["refs"]
+            world_bytes.update(designed["bytes"])
+            design_sent = designed["sent"]
+            # the design pictures are approved Step 3 pictures (part of the approved place pack's designs)
+            fact_gate_approved = {**fact_gate_approved, **{r["imageRef"]: rc4_fact_gate.STEP3 for r in designed["refs"]}}
 
         async def fetch(url: str) -> bytes:
             return world_bytes[url] if url in world_bytes else await download_image(url)
@@ -695,6 +731,10 @@ async def process_rc3_frame(job_id: str) -> dict:
             if settings.rc3_scene_graph_enabled
             else None
         )
+        staging_core = staging  # Slice 4: STAGING alone (the story state, a fact); PERFORMANCE is a shot instruction
+        performance_text: str | None = None
+        look_text: str | None = None
+        place_text: str | None = None
         if staging and settings.rc3_performance_enabled:
             # Batch 4: how each character in frame performs, from the lexicon.
             # CD-109 G: at the first frame, the start's gaze and the intent as the whole shot's.
@@ -704,6 +744,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 **({"face_hidden": no_expression} if no_expression else {}),
             )
             if performance:
+                performance_text = performance
                 staging = f"{staging}\n\n{performance}"
         if staging and handoff:
             # CD-105 F-2: the storyboard text above was written without STAGING; STAGING wins where they disagree.
@@ -736,6 +777,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                     carry["partners"], looks=looks, cards=cards, outfits=carry.get("outfits"),
                     hairs={e: rc3_scene_graph.identity_text(d, only=rc3_scene_graph.HAIR)
                            for e, d in rc3_scene_graph.sheet_descriptions(direction_doc).items()}))
+            look_text = look or None
             if look and consistency:
                 head = look
             elif look:
@@ -746,6 +788,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             # provider-text boundary below, in every mode.
             # Audit P1.4: with place sets, the card's door and furniture positions are not printed.
             place = None if place_on else rc3_sheet_cards.place_block(place_card)
+            place_text = place
             head = "\n\n".join(x for x in (head, place) if x)
         place_record = next(iter(place_records.values()), None)
         set_text = rc3_places.set_block(place_record) if place_on else None
@@ -835,9 +878,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             **({"partners": carry["partners"]} if carry and carry["partners"] else {}),
             # CD-109 F: FRAMING also wins over a shot size or angle the storyboard's prose names.
             **({"prose": True} if cd109 else {}))
-        if framing:
-            # Audit P1.2 (VIS-15/18): the shot's own camera leads; the background is the set, not the frame.
-            sent_prompt = f"{framing}\n\n{sent_prompt}"
+        moment: str | None = None
         if settings.rc4_fact_gate_enabled:
             # Slice 3 (review H3): a shot that performs a listed change (waking) is drawn at the instant before it.
             from app.core import rc4_direction_facts
@@ -846,6 +887,34 @@ async def process_rc3_frame(job_id: str) -> dict:
 
             moment = rc4_direction_facts.start_line(fact_gate_core._shot(direction_doc, shot_id),
                                                     fact_gate_reads._cues(direction_doc, shot_id))
+        screened: dict[str, Any] | None = None
+        if contract_on:
+            # Slice 4 (S4-1, S4-3): the request compiled as FACTS (constraints, LOOK, WORLD/SCALE from the approved
+            # layout, the story state) and SHOT (the first moment, FRAMING, 05's prose with every sentence that
+            # contradicts the snapshot removed, PERFORMANCE), then the rules. The picture-read place card is no
+            # approved fact and is left out.
+            aspect_f = rc3_world_model_service._aspect(aspect_ratio)
+            screened = rc4_render_contract.screen(
+                body, record=world_record, plan=world["plan"], rooms=fact_gate_rooms, look_block=look_text,
+                finishes=rc4_render_contract.finish_words(world_record, fact_gate_rooms), field="05", aspect=aspect_f)
+            contract_removed = screened["removed"]
+            if place_text:
+                contract_dropped.append("place card")
+            tail = [rc3_visual_qa.correction_block(corrections) if corrections else None,
+                    neighbours_sent["text"] if neighbours_sent and neighbours_sent["text"] else None]
+            sent_prompt = rc4_render_contract.keyframe_text(
+                constraints=constraints, look=look_text, world=world["text"],
+                extras=rc4_render_contract.extras_line(rc4_render_contract.picture_extras(
+                    world_record, world["plan"], aspect_f)),
+                staging=staging_core, lasting=lasting, moment=moment, framing=framing, prose=screened["text"],
+                performance=performance_text, abilities=ability_text,
+                rules=[rc3_handoff_carry.STAGING_WINS if handoff and staging_core else "", rc3_world_model.WORLD_RULE,
+                       NO_LETTERING if settings.rc3_no_lettering_enabled else ""])
+            sent_prompt = "\n\n".join([sent_prompt, *(t for t in tail if t)])
+        else:
+            if framing:
+                # Audit P1.2 (VIS-15/18): the shot's own camera leads; the background is the set, not the frame.
+                sent_prompt = f"{framing}\n\n{sent_prompt}"
             if moment:
                 sent_prompt = f"{moment}\n\n{sent_prompt}"
         # Audit P0.5 (VIS-03): no ID reaches the image model, in the prompt or in a label.
@@ -896,6 +965,20 @@ async def process_rc3_frame(job_id: str) -> dict:
             # from, pinned before the call (fail-open: a refusal or a fault pins nothing and changes nothing).
             render_pins = await rc4_render_pins.keyframe_pins(
                 runs, project_id, run_id, direction_doc, shot_id, references, sources, job_id=job_id)
+        render_contract: dict[str, Any] | None = None
+        if contract_on:
+            # Slice 4: the contract this draw is sent, recorded with its picture; what screening removed, as notes.
+            fact_gate_notes = [*fact_gate_notes, *rc4_render_contract.removed_notes(contract_removed, shot_id,
+                                                                                      contract_dropped)]
+            render_contract = rc4_render_contract.contract(
+                facts_snapshot=rc4_render_contract.facts(
+                    world_record, world["plan"], fact_gate_rooms, world_text=world["text"],
+                    stand=((direction_doc.get("viewpoints") or {}).get(shot_id) or {}).get("stand")),
+                shot={"firstMoment": moment, "framing": framing, "prose": (screened or {}).get("text"),
+                      "performance": performance_text},
+                references=rc4_render_contract.reference_entries(references, {
+                    a: {**e, "viewId": e.get("viewId")} for a, e in design_sent.items()}),
+                removed=contract_removed, sources=_contract_sources(shot_id), dropped=contract_dropped)
         if fact_gate is not None:
             # Fact authority: the list as sent traces to the pictures checked before anything was paid (a crop by its
             # sheet); a picture that does not holds the frame here, with no image call.
@@ -974,6 +1057,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "imageKey": image_key,
                 # Fact authority: the picture this gate record passed (``rc4_fact_gate.frame_passed``).
                 **({"factGate": {**fact_gate, "imageKey": image_key}} if fact_gate is not None else {}),
+                # Slice 4: the render contract this picture was drawn from (``rc4_render_contract.current``).
+                **({"renderContract": {**render_contract, "imageKey": image_key}} if render_contract is not None else {}),
                 "imageUrl": image_url,
                 "imagePrompt": request_parts["prompt"],
                 # Evidence (intent rc3-qa-evidence-can-mislead): the whole text the image model got,
