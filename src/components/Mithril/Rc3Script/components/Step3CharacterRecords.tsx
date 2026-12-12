@@ -37,6 +37,8 @@ import {
 import type { Step3Op, Step3PageRecord, Step3Text } from '../utils/step3RecordsApi';
 import { carriesSomething } from '../utils/step3Carried';
 import { Step3Questions } from './Step3Questions';
+import { pinStatus } from '@/lib/rc4/picturePins';
+import { pinTarget, type UsePicturePins } from '../hooks/usePicturePins';
 
 /**
  * Stream G wave 1 (S3-201): the character page on the Step 3 records. One card per person; inside it, one tab per
@@ -489,16 +491,96 @@ export function approvalText(view: VersionView, record: Step3PageRecord, t: (key
   return t('rc3_s3rec_not_approved');
 }
 
+/** CC-1: the picture the owner approved for this look, and the button that approves the one its sheet shows now. */
+const PIN_LINES = {
+  pinned: 'rc3_s3pin_pinned', changed: 'rc3_s3pin_changed', old: 'rc3_s3pin_old', none: 'rc3_s3pin_none',
+} as const;
+const PIN_FAILURES: Record<string, TranslationKey> = {
+  drawn_from_an_older_version: 'rc3_s3pin_failed_older',
+  drawn_from_another_record: 'rc3_s3pin_failed_other',
+  state_has_no_sheet: 'rc3_s3pin_no_sheet_linked',
+  sheet_has_no_picture: 'rc3_s3pin_failed_no_sheet',
+  sheet_changed: 'rc3_s3pin_failed_changed',
+  record_changed: 'rc3_s3pin_failed_changed',
+};
+
+function PicturePinLine({
+  pins,
+  record,
+  stateKey,
+  cardId,
+  pictureOf,
+  disabled,
+}: {
+  pins: UsePicturePins;
+  record: Step3PageRecord;
+  stateKey: string;
+  cardId: string | null;
+  pictureOf?: (cardId: string) => string | null;
+  disabled: boolean;
+}) {
+  const { t } = useLanguage();
+  // Review H-1: the picture the owner sees is the one sent as the precondition; the server refuses if it changed.
+  const current = cardId && pictureOf ? pictureOf(cardId) : null;
+  const status = pinStatus(pins.pins, record.recordKey, stateKey, record.approvedVersion, current);
+  const target = pinTarget(record.recordKey, stateKey);
+  const failed = pins.failure?.target === target ? pins.failure.code : null;
+  if (!cardId) {
+    return (
+      <p className="border-t border-line pt-3 text-xs text-status-draft" data-testid="step3-picture-pin" data-pin="unlinked">
+        {t('rc3_s3pin_no_sheet_linked')}
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-1 border-t border-line pt-3" data-testid="step3-picture-pin" data-pin={status}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          {current && (
+            // eslint-disable-next-line @next/next/no-img-element -- a small preview of the exact picture to be approved
+            <img src={current} alt={t('rc3_s3pin_preview')} className="size-10 rounded-md border border-line object-cover" />
+          )}
+          <p className={cn('text-xs', status === 'pinned' ? 'text-ink-muted' : 'text-status-draft')}>
+            {interpolate(t(PIN_LINES[status]), { version: record.approvedVersion ?? '' })}
+          </p>
+        </div>
+        <Button
+          size="sm"
+          variant={status === 'pinned' ? 'outline' : 'default'}
+          disabled={disabled || pins.busy !== null || !current || record.approvedVersion === null}
+          onClick={() => {
+            if (current && record.approvedVersion !== null) {
+              void pins.pin(record.recordKey, stateKey, current, record.approvedVersion);
+            }
+          }}
+        >
+          {pins.busy === target && <Loader2 className="mr-1 size-3.5 animate-spin" aria-hidden />}
+          {t('rc3_s3pin_button')}
+        </Button>
+      </div>
+      {failed && (
+        <p role="alert" className="text-xs text-status-failed">
+          {t(PIN_FAILURES[failed] ?? 'rc3_s3pin_failed')}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function PersonCard({
   person,
   records,
   disabled,
   failure,
+  pins,
+  pictureOf,
 }: {
   person: PersonView;
   records: UseRc3Step3Records;
   disabled: boolean;
   failure: Step3Failure | null;
+  pins?: UsePicturePins;
+  pictureOf?: (cardId: string) => string | null;
 }) {
   const { t, language } = useLanguage();
   const { record } = person;
@@ -675,6 +757,16 @@ function PersonCard({
                 {t('rc3_s3rec_approve_with_person')}
               </p>
             )}
+            {pins && view.approval !== 'notApproved' && (
+              <PicturePinLine
+                pins={pins}
+                record={record}
+                stateKey={view.state.stateKey}
+                cardId={view.state.sheet?.cardId ?? null}
+                pictureOf={pictureOf}
+                disabled={off}
+              />
+            )}
           </section>
         )}
       </div>
@@ -781,7 +873,19 @@ function StartRecords({ records }: { records: UseRc3Step3Records }) {
  * `cast` (S3-207, G-03): the cast side by side (`Step3CastSideBySide`), drawn above the person cards when there is a
  * person; the page passes it, so this page draws exactly as before without it.
  */
-export function Step3CharacterRecords({ records, cast }: { records: UseRc3Step3Records; cast?: ReactNode }) {
+export function Step3CharacterRecords({
+  records,
+  cast,
+  pins,
+  pictureOf,
+}: {
+  records: UseRc3Step3Records;
+  cast?: ReactNode;
+  /** CC-1: the owner's picture pins (only with the picture pins switch). */
+  pins?: UsePicturePins;
+  /** CC-1: the picture a sheet card shows now, by its document ID. */
+  pictureOf?: (cardId: string) => string | null;
+}) {
   const { t } = useLanguage();
   const { list } = records;
   const people = list ? personViews(list.records) : [];
@@ -845,6 +949,8 @@ export function Step3CharacterRecords({ records, cast }: { records: UseRc3Step3R
                 records={records}
                 disabled={false}
                 failure={failureFor(person.record.recordKey)}
+                pins={pins}
+                pictureOf={pictureOf}
               />
             ))}
           </div>

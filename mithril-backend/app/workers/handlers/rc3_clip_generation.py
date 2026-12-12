@@ -69,6 +69,7 @@ from app.core import (
     story_abilities,
 )
 from app.core import rc3_native_audio as native_core
+from app.core import rc4_record_names, rc4_record_voice
 from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3ClipJobSubmitRequest
@@ -87,6 +88,8 @@ from app.runtime.errors import STATE_UNAVAILABLE
 from app.core import rc3_request_record as rc3_request_record_core
 from app.services import provider_readiness, rc3_approved_rooms, rc3_identity_assets, rc3_request_record
 from app.services import rc4_approved_look, rc4_render_pins
+from app.services import rc4_record_names as rc4_record_names_service
+from app.services import rc4_record_voice as rc4_record_voice_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
@@ -455,6 +458,12 @@ async def _bind_prompt(
     )
     if first_frame:
         return rc3_binding.bind_first_frame_prompt(request["providerPrompt"], names)
+    if rc4_record_names.current():
+        # CC-11: the roster ("Image N: Narin (child) (character)") and the native speaker labels built from it say the
+        # age of one person seen at two ages. Never in first-frame mode, where names go into the prompt text (review
+        # N-1). Off (no words): the names as before.
+        names = {asset_id: entry._replace(name=rc4_record_names.aged(asset_id.split(":", 1)[-1], entry.name))
+                 if entry.kind == "character" else entry for asset_id, entry in names.items()}
     if cards:  # #1037 D7; without cards the call is exactly what it was
         return rc3_binding.bind_clip_prompt(
             request["providerPrompt"], request, names, cards, rc3_video.REFERENCE_LIMIT
@@ -648,11 +657,17 @@ async def _fact_gate(runs: Any, ids: tuple, run_id: str, direction_doc: dict[str
     needed = [*reference_ids, *((result.get("versions") or {}).get("pictures") or {})]
     picture_candidates = rc4_fact_gate_service.candidates(needed, sources, live_sources, extra)
     sheets = await rc4_fact_gate_service.state_sheets_for(runs, project_id, picture_candidates, always=True)
+    # CC-1 (rc4_picture_pins_enabled): a person's sheet picture is approved only by the owner's pin.
+    pins = (await rc4_fact_gate_service.pins_for(project_id, built, picture_candidates)
+            if settings.rc4_picture_pins_enabled else None)
     result, approved = rc4_fact_gate_service.pictures(
-        direction_doc, result, picture_candidates, built=built, sources=live_sources, state_sheets=sheets, rooms=rooms)
+        direction_doc, result, picture_candidates, built=built, sources=live_sources, state_sheets=sheets, rooms=rooms,
+        **({"pins": pins} if pins is not None else {}))
     result = rc4_fact_gate.with_findings(result, rc4_fact_gate.keyframe_findings(
         frame, result["versions"], shot_id,
-        rc4_fact_gate.state_checker(direction_doc, sheets, rc3_step3_approvers.configured()), rooms=rooms))
+        rc4_fact_gate.state_checker(direction_doc, sheets, rc3_step3_approvers.configured(),
+                                    **({"pins": pins, "package": built} if pins is not None else {})),
+        rooms=rooms))
     return result, approved
 
 
@@ -729,12 +744,31 @@ async def _check_clip(
         return None
 
 
+def _voice_trace(ref: Any) -> dict[str, Any]:
+    """CC-7: what a native voice reference records beyond its voice: the Voice Bible profile and the speaker's approved
+    Step 3 record, each only when known (with the switch off neither is, and the entry is as before)."""
+    out: dict[str, Any] = {}
+    if getattr(ref, "profile", None):
+        out["profile"] = ref.profile
+    if getattr(ref, "record", None):
+        out["record"] = ref.record
+    return out
+
+
 async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_clip: Any) -> dict:
     tmpdir = tempfile.mkdtemp(prefix="rc3clip_")
     try:
         # S2-A fix pass M-3: the clip's STAGING and check use A2 and A3 with the switch on, as its keyframe and 06 do.
         with rc3_step5_request_fixes.applied(rc3_step5_request_fixes.enabled(settings)):
-            return await _generate_in(job, ids, plan_id, shot_id, update_clip, tmpdir)
+            # CC-7 (rc4_record_voices_enabled): every voice decision of this clip reads the speakers' approved Step 3
+            # records (gender, life stage). Off: no read, and the facts are None as before.
+            voice_facts = (await rc4_record_voice_service.facts_for(get_rc3_run_service(), ids[0], ids[1])
+                           if rc4_record_voice_service.enabled(settings) else None)
+            # CC-11 (rc4_record_names_enabled): the age words of one person's pictures at two ages. Off: no read.
+            record_names = (await rc4_record_names_service.words_for_run(get_rc3_run_service(), ids[0], ids[1])
+                            if rc4_record_names_service.enabled(settings) else None)
+            with rc4_record_voice.use(voice_facts), rc4_record_names.use(record_names):
+                return await _generate_in(job, ids, plan_id, shot_id, update_clip, tmpdir)
     except rc3_scene_graph.StampedGraphError as exc:
         # RC4 SA-P4 P4-C-3: a stamped scene state that cannot be read (no v2 reader, an unwalked scene, a tampered
         # stamp) stops the clip with the runtime's code, never retried, and stops the chain (QPC3-2). Every stamped
@@ -1231,15 +1265,27 @@ async def _generate_in(
             if (r.get("assetId") or "").startswith(rc3_binding.CHARACTER_PREFIX) and r.get("name")
         }
         native_labels = native_core.label_map(native_found["lines"], roster_names)
-        native_refs = await rc3_native.prepare_references(
-            project_id=project_id,
-            found=native_found,
-            labels=native_labels,
-            tmpdir=tmpdir,
-            media=media,
-            api_key=settings.elevenlabs_api_key,
-            on_tts=book_tts,
-        )
+        record_voices = rc4_record_voice_service.enabled(settings)
+        try:
+            native_refs = await rc3_native.prepare_references(
+                project_id=project_id,
+                found=native_found,
+                labels=native_labels,
+                tmpdir=tmpdir,
+                media=media,
+                api_key=settings.elevenlabs_api_key,
+                on_tts=book_tts,
+                **({"record_voices": True, "acknowledged": plan_doc.get("voiceAcknowledged")}
+                   if record_voices else {}),
+            )
+        except rc3_voice_identity.VoiceNotAllowedError as refused:
+            # CC-7: the native clip speaks only a voice the Voice Bible allows, as the lip-sync path did (VOX-09).
+            raise ClipStopped(
+                rc3_voice_identity.VOICE_NOT_APPROVED,
+                "The speaker has no approved voice in the Voice Bible. Approve it, or acknowledge the draft "
+                "for this run. Nothing was rendered for this shot.",
+                chain=False,
+            ) from refused
         sent_prompt = native_core.native_prompt(
             sent_prompt, native_found["lines"], native_labels, [r.name for r in native_refs]
         )
@@ -1651,7 +1697,7 @@ async def _generate_in(
             "nativeReason": native_result.native_reason,
             "lipsyncReportKey": native_result.report_key,
             "referenceAudio": [
-                {"speaker": r.speaker, "voiceId": r.voice_id, "url": r.url} for r in native_refs
+                {"speaker": r.speaker, "voiceId": r.voice_id, "url": r.url, **_voice_trace(r)} for r in native_refs
             ],
         }
         if native_found["lines"]:
@@ -1660,7 +1706,7 @@ async def _generate_in(
                     "lipsyncStatus": "applied",
                     "dialogueTiming": native_result.dialogue_timing,
                     "lipsyncVoice": [
-                        {"speaker": r.speaker, "voiceId": r.voice_id} for r in native_refs
+                        {"speaker": r.speaker, "voiceId": r.voice_id, **_voice_trace(r)} for r in native_refs
                     ],
                     "voiceList": rc3_voices.VOICE_LIST_VERSION,
                 }
@@ -2114,7 +2160,11 @@ async def _revoice_job(job: Any, ids: tuple, plan_id: str, shot_id: str, update_
     try:
         await job_queue_service.update_job_status(job.id, JobStatus.GENERATING)
         await update_clip({"revoice": {"status": "running", "jobId": job.id, "reason": reason}})
-        fields = await _revoice_in(job, ids, plan_id, shot_id, tmpdir, reason)
+        # CC-7 (rc4_record_voices_enabled): the re-voice reads the speakers' approved records as the render did.
+        voice_facts = (await rc4_record_voice_service.facts_for(get_rc3_run_service(), ids[0], ids[1])
+                       if rc4_record_voice_service.enabled(settings) else None)
+        with rc4_record_voice.use(voice_facts):
+            fields = await _revoice_in(job, ids, plan_id, shot_id, tmpdir, reason)
         await update_clip(fields)
         await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED)
         return {"job_id": job.id, "status": "completed", "video_key": fields["videoKey"]}

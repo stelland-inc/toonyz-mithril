@@ -173,6 +173,8 @@ describe('Step 4 fixes after Option A', () => {
     expect(approvalRefusalText(t, 'direction_not_ready', 0)).toBe(t('rc3_direction_approve_not_ready'));
     expect(approvalRefusalText(t, 'direction_changed', 0)).toBe(t('rc3_direction_approve_direction_changed'));
     expect(approvalRefusalText(t, 'script_changed', 0)).toBe(t('rc3_direction_approve_script_changed'));
+    // CC-3: the server refuses a direction made before an approved Step 3 record changed.
+    expect(approvalRefusalText(t, 'step3_changed', 0)).toBe(t('rc3_direction_approve_step3_changed'));
     expect(approvalRefusalText(t, 'something_new', 0)).toBe(t('rc3_direction_approve_failed'));
     expect(approvalRefusalText(t, undefined, 0)).toBe(t('rc3_direction_approve_failed'));
   });

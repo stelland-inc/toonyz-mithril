@@ -97,6 +97,7 @@ from typing import Any
 from app.core import rc3_handoff_carry as carry_core
 from app.core import rc3_step45_consistency as consistency
 from app.core import rc4_approved_look as looks_core
+from app.core import rc4_picture_pins as pins_core
 
 SCHEMA = "rc4.fact_gate.v1"
 HOLD, NOTE = "hold", "note"
@@ -166,6 +167,7 @@ CLOSE = frozenset({"ECU", "CU", "MCU"})
 STEP3 = "step3"
 DIRECTION_COMPAT = "direction_compat"
 STATE_SHEET = "state_sheet"  # an owner-approved state sheet (W4) drawn from the approved base picture
+STEP3_PIN = "step3_pin"  # CC-1: the picture the owner pinned for the person's approved state (rc4_picture_pins)
 # Re-review: what a shot's end says is not in its first frame (the keyframe); it reaches the clip (06), not gated here.
 LATER_FIELDS = frozenset({"exit_state"})  # framing sizes whose loose set dressing is a note, never a hold
 
@@ -685,7 +687,9 @@ def card_findings(package: dict[str, Any] | None, sources: dict[str, Any] | None
 def approved_pictures(direction_doc: dict[str, Any], candidates: list[dict[str, Any]], shot_id: str, *,
                       state_sheets: list[dict[str, Any]] | None = None,
                       approvers: frozenset[str] | set[str] = frozenset(),
-                      rooms: dict[str, dict[str, Any]] | None = None) -> tuple[list[dict[str, Any]], dict[str, str]]:
+                      rooms: dict[str, dict[str, Any]] | None = None,
+                      pins: dict[str, Any] | None = None,
+                      package: dict[str, Any] | None = None) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """``(findings, approved)``: each picture that may be sent (``candidates``: ``{assetId, imageRef, kind}``, ``kind``
     one of ``sheet``, ``state``, ``view``, ``effect``) checked before anything is paid for, and the approved ones by
     picture address with where their approval comes from. Approved: a character's or object's picture equal to the one
@@ -704,7 +708,7 @@ def approved_pictures(direction_doc: dict[str, Any], candidates: list[dict[str, 
         if not isinstance(ref, str) or not ref:
             continue
         if kind == "state":
-            why = _state_refusal(c, state_sheets, _picture(snapshot, asset_id), approvers)
+            why = _state_refusal(c, state_sheets, _state_base(snapshot, asset_id, pins, package), approvers)
             if why is None:
                 approved[ref] = STATE_SHEET
             else:
@@ -713,6 +717,16 @@ def approved_pictures(direction_doc: dict[str, Any], candidates: list[dict[str, 
                                     "Only approved pictures may reach the model.", kind=kind, imageRef=ref))
         elif kind == "view" and _norm_ref(ref) in place_pictures(rooms, [asset_id])[asset_id]:
             approved[ref] = STEP3  # Slice 2: an approved view of the Step 3 place record that binds the asset
+        elif kind == "sheet" and pins is not None and asset_id.startswith("CHAR:"):
+            # CC-1 (rc4_picture_pins_enabled): a person's sheet picture is approved only by the owner's pin for the
+            # state's current approved version (``rc4_picture_pins``); the Direction no longer stands in for it.
+            entity = asset_id.split(":", 1)[1]
+            why = pins_core.judge(pins.get(asset_id), package, entity, card_of(package, entity), ref)
+            if why is None:
+                approved[ref] = STEP3_PIN
+            else:
+                out.append(_finding(REFERENCE_NOT_APPROVED, "step3", asset_id,
+                                    pins_core.message(why, asset_id, shot_id), kind=kind, imageRef=ref, pin=why))
         elif kind == "sheet" and ref == _picture(snapshot, asset_id):
             approved[ref] = DIRECTION_COMPAT  # the exact sheet picture: the one remaining compatibility use (D4)
         else:
@@ -724,6 +738,19 @@ def approved_pictures(direction_doc: dict[str, Any], candidates: list[dict[str, 
                                 "model: approve it at Step 3, or draw the shot from the approved picture.",
                                 kind=kind, imageRef=ref))
     return out, approved
+
+
+def _state_base(snapshot: Any, asset_id: str, pins: dict[str, Any] | None, package: dict[str, Any] | None) -> str | None:
+    """The picture a state sheet must have been drawn from: the Direction's (today), or, with CC-1's pins, a person's
+    pinned picture while its pin counts (review H-2: an old picture the Direction still holds is never a base)."""
+    if pins is None or not asset_id.startswith("CHAR:"):
+        return _picture(snapshot, asset_id)
+    entity = asset_id.split(":", 1)[1]
+    pin = pins.get(asset_id)
+    ref = pin.get("imageRef") if isinstance(pin, dict) else None
+    if not isinstance(ref, str) or pins_core.judge(pin, package, entity, card_of(package, entity), ref) is not None:
+        return None
+    return ref
 
 
 def _state_refusal(candidate: dict[str, Any], sheets: list[dict[str, Any]] | None, base: str | None,
@@ -747,14 +774,15 @@ def _state_refusal(candidate: dict[str, Any], sheets: list[dict[str, Any]] | Non
 
 
 def state_checker(direction_doc: dict[str, Any], sheets: list[dict[str, Any]] | None,
-                  approvers: frozenset[str] | set[str]) -> Any:
+                  approvers: frozenset[str] | set[str], pins: dict[str, Any] | None = None,
+                  package: dict[str, Any] | None = None) -> Any:
     """``(asset ID, {imageRef, stateKey}) -> bool``: a state sheet a picture was drawn from is still the approved one."""
     snapshot = direction_doc.get("assetSources")
 
     def still(asset_id: str, entry: Any) -> bool:
         entry = entry if isinstance(entry, dict) else {}
         candidate = {"assetId": asset_id, "imageRef": entry.get("imageRef"), "stateKey": entry.get("stateKey")}
-        return _state_refusal(candidate, sheets, _picture(snapshot, asset_id), approvers) is None
+        return _state_refusal(candidate, sheets, _state_base(snapshot, asset_id, pins, package), approvers) is None
 
     return still
 
@@ -780,6 +808,23 @@ def extra_findings(package: dict[str, Any] | None, sources: dict[str, Any] | Non
         out += card_findings(package, sources, [asset_id], shot_id)
         approved[asset_id] = {"facts": STEP3, "card": card_of(package, entity), "picture": DIRECTION_COMPAT}
     return out, approved
+
+
+def pin_byte_findings(references: list[dict[str, Any]], images: list[bytes], pins: dict[str, Any],
+                      shot_id: str) -> list[dict[str, Any]]:
+    """CC-1: a reference that is a person's pinned picture (its address is the pin's) whose downloaded bytes are not the
+    pinned bytes (SHA-256) holds: the picture was redrawn or replaced at the same address after the owner pinned it."""
+    by_ref = {pin["imageRef"]: (asset_id, pin["sha256"]) for asset_id, pin in (pins or {}).items()
+              if isinstance(pin, dict) and isinstance(pin.get("imageRef"), str) and isinstance(pin.get("sha256"), str)}
+    out = []
+    for reference, data in zip(references, images, strict=False):
+        found = by_ref.get(reference.get("imageRef"))
+        if found and hashlib.sha256(data).hexdigest() != found[1]:
+            out.append(_finding(REFERENCE_NOT_APPROVED, "step3", found[0],
+                                f"{shot_id}: the picture of {found[0]} changed after the owner pinned it (same address, "
+                                "other bytes). Pin it again in Step 3 (Characters & Places), then draw this shot.",
+                                kind="sheet", imageRef=reference.get("imageRef"), pin="bytes_changed"))
+    return out
 
 
 def final_findings(references: list[dict[str, Any]], approved: dict[str, str], shot_id: str) -> list[dict[str, Any]]:

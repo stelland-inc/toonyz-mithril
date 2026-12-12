@@ -208,6 +208,17 @@ async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: Auth
         logger.warning(f"[RC3-APPROVAL] direction {request.direction_id} could not be read", exc_info=True)
         raise _refused(rc3_workflow.sheets_unreadable_refusal()) from error
     changed = await _changed_sheets_for_approval(service, request.project_id, current)
+    if current is not None:
+        # CC-3 (rc4_step3_staleness_enabled): a direction made before an approved Step 3 record changed is not approved.
+        # Off: nothing is read.
+        from app.services import rc4_step3_staleness
+
+        stale = await rc4_step3_staleness.refusal(service, request.project_id, request.run_id, request.direction_id,
+                                                  current)
+        if stale is not None:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                                detail={"code": rc4_step3_staleness.STEP3_CHANGED, "message": stale, "errors": []})
+    # Slice 3 (rc4_fact_gate_enabled): then the Direction checked against the approved facts, fresh.
     fact_check = await _fact_check_for_approval(service, request.project_id, request.run_id, current)
     try:
         approval = await service.write_approval(
@@ -424,6 +435,11 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         # foundation switch on too (the route it reads asks the opt-in list and the person as well).
         "sheetFromRecord": (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled
                             and settings.rc4_sheet_from_record_enabled),
+        # CC-1: the owner's picture pins on the character page, only with the records switch, the foundation switch and
+        # the fact gate (review L-3: without the gate no shot waits for a pin, so the page would say what is not so).
+        **({"picturePins": True} if (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled
+                                     and settings.rc4_picture_pins_enabled and settings.rc4_fact_gate_enabled)
+           else {}),
         "durationPlanner": settings.rc3_duration_planner_enabled,
         "voiceIdentity": settings.rc3_voice_bible_enabled and settings.rc3_voice_identity_enabled,
         # VS-8: one Voice Bible profile per life stage.
