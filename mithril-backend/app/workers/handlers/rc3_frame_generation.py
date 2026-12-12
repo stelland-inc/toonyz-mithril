@@ -386,13 +386,27 @@ async def process_rc3_frame(job_id: str) -> dict:
             spec = shot_spec or rc3_shot_spec.build(direction_doc, shot_id, face_hidden) or {}
             visible = spec.get("visibleCast") or []
             shot_names = rc3_scene_graph.names_for_shot(direction_doc, shot_id)
+            # CC-2 (rc4_approved_crops_enabled, with CC-1's pins): only the crops the owner approved for each person's
+            # pinned picture; none is cut here, and a person without them holds the shot before any paid call.
+            # Review M-2: with every switch on and no pins read, nobody's crops are approved (fail closed), never today's.
+            crop_pins = ((fact_gate_pins if fact_gate_pins is not None else {})
+                         if settings.rc4_approved_crops_enabled and settings.rc4_picture_pins_enabled
+                         and fact_gate is not None else None)
             references, identity_refs = await rc3_identity_assets.identity_references(
                 runs, job, project_id, references,
                 names=shot_names,
                 face_hidden=face_hidden,
                 outfit_changed={c["entityId"] for c in visible if (c.get("outfit") or {}).get("source") == "event"},
                 hidden_needs_crops=cd109,
+                **({"pins": crop_pins, "state_sheets": rc4_fact_gate.state_sheet_pictures(fact_gate_approved)}
+                   if crop_pins is not None else {}),
             )
+            if crop_pins is not None and fact_gate is not None:
+                held_crops = rc4_fact_gate.crop_findings(identity_refs, shot_id)
+                if held_crops:
+                    fact_gate = rc4_fact_gate.with_findings(fact_gate, held_crops)
+                    await write_frame({"factGate": fact_gate})
+                    return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
             hidden_names = [c["name"] for c in visible if c.get("entityId") in face_hidden]
             if cd109:
                 # CD-109 A: an edge partner's hidden face stays a source constraint. A hidden face with no neck-down
@@ -567,7 +581,9 @@ async def process_rc3_frame(job_id: str) -> dict:
         if fact_gate is not None and fact_gate_pins:
             # CC-1: a pinned picture is sent only with the bytes the owner pinned (a redraw at the same address holds),
             # held here, before any card or other paid call below (review M-2).
-            changed_bytes = rc4_fact_gate.pin_byte_findings(references, images, fact_gate_pins, shot_id)
+            changed_bytes = rc4_fact_gate.pin_byte_findings(
+                references, images, fact_gate_pins, shot_id,
+                **({"crops": True} if settings.rc4_approved_crops_enabled and identity_on else {}))
             if changed_bytes:
                 fact_gate = rc4_fact_gate.with_findings(fact_gate, changed_bytes)
                 await write_frame({"factGate": fact_gate})

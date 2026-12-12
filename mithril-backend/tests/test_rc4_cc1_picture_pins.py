@@ -468,7 +468,8 @@ def test_the_handlers_read_pins_only_with_the_switch_and_the_keyframe_checks_byt
     frame = textwrap.dedent(inspect.getsource(rc3_frame_generation.process_rc3_frame))
     assert "if settings.rc4_picture_pins_enabled:\n                fact_gate_pins = await rc4_fact_gate_service.pins_for(" in frame
     assert '**({"pins": fact_gate_pins} if fact_gate_pins is not None else {})' in frame
-    at = frame.index("rc4_fact_gate.pin_byte_findings(references, images, fact_gate_pins, shot_id)")
+    # CC-2 added an optional ``crops`` argument to this call; the call and its arguments are the same.
+    at = frame.index("rc4_fact_gate.pin_byte_findings(\n                references, images, fact_gate_pins, shot_id,")
     assert "return await fail(" in frame[at:at + 400]
     assert frame.index("cards, place_card = await _cards(") > at  # held before the paid card call
     assert '**({"pins": fact_gate_pins, "package": built}' in frame

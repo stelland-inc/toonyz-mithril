@@ -6082,6 +6082,20 @@ export const TRANSLATIONS = {
   rc4_wb_block_master_stale: { ko: "대표 사진이 예전 배치를 보여 줘요. 지금 배치를 보여 주는지 확인하거나 새 사진을 넣어 주세요", en: "The main picture shows an earlier layout. Confirm it still shows the place, or add a new one" },
   rc4_wb_block_pictures_stale: { ko: "모든 사진이 예전 배치를 보여 줘요. 확인하거나 새 사진을 넣어 주세요", en: "Every picture shows an earlier layout. Confirm them, or add a new one" },
   rc4_wb_block_layout: { ko: "카메라가 이 배치를 읽을 수 없어요: 물건이나 위치가 방 밖에 있거나, 문이 벽 위에 있지 않거나, 문이 이 방 자신으로 이어져요", en: "The camera cannot read this layout: something stands outside the room, a doorway is not on a wall, or a doorway leads to the room itself" },
+  rc3_s3crops_none: { ko: "이 그림에서 아직 얼굴·전신 부분 그림을 잘라내지 않았습니다. 잘라내고 승인하기 전에는 이 인물이 나오는 장면을 그리지 않습니다.", en: "No face and full-body crops have been cut from this picture yet. Shots with this character wait until they are cut and approved." },
+  rc3_s3crops_waiting: { ko: "잘라낸 부분 그림을 확인하고 승인해 주세요. 승인하기 전에는 이 인물이 나오는 장면을 그리지 않습니다.", en: "Check the cut crops and approve them. Shots with this character wait until they are approved." },
+  rc3_s3crops_approved: { ko: "승인된 부분 그림만 장면에 쓰입니다.", en: "Only the approved crops are used in shots." },
+  rc3_s3crops_rejected: { ko: "부분 그림을 거절했습니다. 다시 잘라내 주세요. 그 전에는 이 인물이 나오는 장면을 그리지 않습니다.", en: "The crops were rejected. Cut them again; shots with this character wait until then." },
+  rc3_s3crops_cut: { ko: "부분 그림 잘라내기", en: "Cut the crops" },
+  rc3_s3crops_cut_again: { ko: "다시 잘라내기", en: "Cut again" },
+  rc3_s3crops_approve: { ko: "부분 그림 승인", en: "Approve the crops" },
+  rc3_s3crops_reject: { ko: "거절", en: "Reject" },
+  rc3_s3crops_face: { ko: "얼굴", en: "Face" },
+  rc3_s3crops_body: { ko: "전신", en: "Head to toe" },
+  rc3_s3crops_torso: { ko: "옷과 체형 (얼굴 없음)", en: "Outfit and build (no face)" },
+  rc3_s3crops_failed_cut: { ko: "부분 그림을 잘라내지 못했습니다. 다시 시도해 주세요.", en: "The crops could not be cut. Try again." },
+  rc3_s3crops_failed_changed: { ko: "부분 그림이나 그림이 그사이 바뀌었습니다. 페이지를 새로 고친 뒤 다시 해 주세요.", en: "The crops or the picture changed meanwhile. Reload the page and try again." },
+  rc3_s3crops_new_cut: { ko: "승인된 부분 그림이 계속 쓰입니다. 새로 잘라낸 부분 그림이 승인을 기다립니다.", en: "The approved crops are still used. A new cut waits for approval." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

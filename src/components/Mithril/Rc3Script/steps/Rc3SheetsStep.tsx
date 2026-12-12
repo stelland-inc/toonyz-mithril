@@ -91,7 +91,8 @@ export default function Rc3SheetsStep() {
   const step3Records = useRc3Step3Records(step.enabled ? step.projectId : null, recordsOn, up.run?.id ?? null);
   // CC-1: the owner's picture pins for approved looks, only with the picture pins switch (the server ANDs the records).
   const picturePinsOn = recordsOn && Boolean(config?.picturePins);
-  const picturePins = usePicturePins(step.enabled ? step.projectId : null, picturePinsOn);
+  // CC-2: the crops of pinned pictures, only with the approved crops switch (the server ANDs the pins and identity crops).
+  const picturePins = usePicturePins(step.enabled ? step.projectId : null, picturePinsOn, Boolean(config?.approvedCrops));
   const characters = sheets.rows.filter((row) => row.kind === 'character');
   // Audit P1.3: crops and identity records, re-read when a character sheet changes.
   const identity = useRc3Identity(

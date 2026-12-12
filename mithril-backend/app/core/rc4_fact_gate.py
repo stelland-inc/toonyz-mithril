@@ -789,19 +789,46 @@ def extra_findings(package: dict[str, Any] | None, sources: dict[str, Any] | Non
 
 
 def pin_byte_findings(references: list[dict[str, Any]], images: list[bytes], pins: dict[str, Any],
-                      shot_id: str) -> list[dict[str, Any]]:
+                      shot_id: str, *, crops: bool = False) -> list[dict[str, Any]]:
     """CC-1: a reference that is a person's pinned picture (its address is the pin's) whose downloaded bytes are not the
-    pinned bytes (SHA-256) holds: the picture was redrawn or replaced at the same address after the owner pinned it."""
+    pinned bytes (SHA-256) holds: the picture was redrawn or replaced at the same address after the owner pinned it.
+    CC-2 (``crops``, rc4_approved_crops_enabled): the same for each approved crop of a pinned picture."""
     by_ref = {pin["imageRef"]: (asset_id, pin["sha256"]) for asset_id, pin in (pins or {}).items()
               if isinstance(pin, dict) and isinstance(pin.get("imageRef"), str) and isinstance(pin.get("sha256"), str)}
+    crop_refs = pins_core.crop_shas(pins) if crops else {}
     out = []
     for reference, data in zip(references, images, strict=False):
-        found = by_ref.get(reference.get("imageRef"))
+        ref = reference.get("imageRef")
+        found = by_ref.get(ref)
         if found and hashlib.sha256(data).hexdigest() != found[1]:
             out.append(_finding(REFERENCE_NOT_APPROVED, "step3", found[0],
                                 f"{shot_id}: the picture of {found[0]} changed after the owner pinned it (same address, "
                                 "other bytes). Pin it again in Step 3 (Characters & Places), then draw this shot.",
-                                kind="sheet", imageRef=reference.get("imageRef"), pin="bytes_changed"))
+                                kind="sheet", imageRef=ref, pin="bytes_changed"))
+        cut = crop_refs.get(ref) if reference.get("crop") else None
+        if cut and hashlib.sha256(data).hexdigest() != cut[1]:
+            out.append(_finding(REFERENCE_NOT_APPROVED, "step3", cut[0],
+                                f"{shot_id}: an approved crop of {cut[0]} changed after the owner approved it (same "
+                                "address, other bytes). Cut and approve its crops again in Step 3 (Characters & Places), "
+                                "then draw this shot.", kind="crop", imageRef=ref, pin="crop_bytes_changed"))
+    return out
+
+
+def state_sheet_pictures(approved: dict[str, str] | None) -> frozenset[str]:
+    """CC-2 (review H-1): the pictures the gate approved as owner-approved state sheets (``STATE_SHEET``)."""
+    return frozenset(ref for ref, why in (approved or {}).items() if why == STATE_SHEET)
+
+
+def crop_findings(chosen: dict[str, dict[str, Any]] | None, shot_id: str) -> list[dict[str, Any]]:
+    """CC-2: a hold for each person ``rc3_identity_assets.identity_references`` held (``held``): its pinned picture has
+    no crops the owner approved, so neither an automatic crop nor the whole sheet is sent."""
+    out = []
+    for entity, c in sorted((chosen or {}).items()):
+        if isinstance(c, dict) and c.get("held"):
+            asset_id = f"CHAR:{entity}"
+            out.append(_finding(CAST_NO_REFERENCE, "step3", asset_id, pins_core.crops_message(c["reason"], asset_id,
+                                                                                               shot_id),
+                                kind="crops", pin=c["reason"]))
     return out
 
 

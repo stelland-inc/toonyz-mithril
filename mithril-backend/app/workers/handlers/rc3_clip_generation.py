@@ -637,10 +637,12 @@ async def _keyframe_room(
 
 async def _fact_gate(runs: Any, ids: tuple, run_id: str, direction_doc: dict[str, Any], storyboard_doc: dict[str, Any],
                      shot_id: str, frame: dict[str, Any], sources: dict[str, Any], live_sources: dict[str, Any],
-                     reference_ids: list[str], request: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+                     reference_ids: list[str], request: dict[str, Any],
+                     keep: dict[str, Any] | None = None) -> tuple[dict[str, Any], dict[str, str]]:
     """Fact authority, Step 6: the clip's gate record and the pictures it may send (``app.core.rc4_fact_gate``). Store
     reads and pure checks only. An ability's effect is a candidate only where it would be sent (review M3: first-frame
-    mode sends the keyframe alone); the keyframe is compared once the state sheets are in the versions."""
+    mode sends the keyframe alone); the keyframe is compared once the state sheets are in the versions. ``keep`` (CC-2):
+    given the pins read here, for the identity crops."""
     project_id = ids[0]
     built, refused = await rc4_fact_gate_service.package(runs, project_id, run_id)
     rooms = await rc4_fact_gate_service.approved_places(project_id)  # Slice 2: Step 3 places
@@ -660,6 +662,8 @@ async def _fact_gate(runs: Any, ids: tuple, run_id: str, direction_doc: dict[str
     # CC-1 (rc4_picture_pins_enabled): a person's sheet picture is approved only by the owner's pin.
     pins = (await rc4_fact_gate_service.pins_for(project_id, built, picture_candidates)
             if settings.rc4_picture_pins_enabled else None)
+    if keep is not None:
+        keep["pins"] = pins
     result, approved = rc4_fact_gate_service.pictures(
         direction_doc, result, picture_candidates, built=built, sources=live_sources, state_sheets=sheets, rooms=rooms,
         **({"pins": pins} if pins is not None else {}))
@@ -958,10 +962,11 @@ async def _generate_in(
     # goes on to the next shot, which is checked the same way. Off: nothing is read or written.
     fact_gate: dict[str, Any] | None = None
     fact_gate_approved: dict[str, str] = {}
+    gate_kept: dict[str, Any] | None = {} if settings.rc4_approved_crops_enabled else None  # CC-2: the pins
     if settings.rc4_fact_gate_enabled:
         fact_gate, fact_gate_approved = await _fact_gate(
             runs, ids, run_id, direction_doc, storyboard_doc, shot_id, frame, sources, live_sources,
-            list(clip_job.get("reference_ids") or []), request)
+            list(clip_job.get("reference_ids") or []), request, **({"keep": gate_kept} if gate_kept is not None else {}))
         await update_clip({"factGate": fact_gate})
         if fact_gate["status"] == rc4_fact_gate.HELD:
             raise ClipStopped(rc4_fact_gate.ERROR, rc4_fact_gate.hold_message(fact_gate))
@@ -1014,6 +1019,11 @@ async def _generate_in(
         visible = (rc3_shot_spec.build(direction_doc, shot_id, face_hidden) or {}).get("visibleCast") or []
         for reference in request["references"]:
             reference["stateKey"] = (sources.get(reference["assetId"]) or {}).get("stateKey")
+        # CC-2 (rc4_approved_crops_enabled, with CC-1's pins): only the approved crops of each pinned picture; none is
+        # cut here, and a person without them stops the clip before the line is voiced or anything rendered.
+        # Review M-2: with every switch on and no pins handed back, nobody's crops are approved (fail closed).
+        crop_pins = (((gate_kept or {}).get("pins") or {}) if gate_kept is not None and fact_gate is not None
+                     and settings.rc4_picture_pins_enabled else None)
         request["references"], request["identityRefs"] = await rc3_identity_assets.identity_references(
             runs, job, project_id, request["references"],
             names=rc3_scene_graph.names_for_shot(direction_doc, shot_id),
@@ -1021,7 +1031,15 @@ async def _generate_in(
             outfit_changed={c["entityId"] for c in visible if (c.get("outfit") or {}).get("source") == "event"},
             clip=True,
             limit=rc3_video.REFERENCE_LIMIT,
+            **({"pins": crop_pins, "state_sheets": rc4_fact_gate.state_sheet_pictures(fact_gate_approved)}
+               if crop_pins is not None else {}),
         )
+        if crop_pins is not None and fact_gate is not None:
+            held_crops = rc4_fact_gate.crop_findings(request["identityRefs"], shot_id)
+            if held_crops:
+                fact_gate = rc4_fact_gate.with_findings(fact_gate, held_crops)
+                await update_clip({"factGate": fact_gate})
+                raise ClipStopped(rc4_fact_gate.ERROR, rc4_fact_gate.hold_message(fact_gate))
     ability_uses, ability_profiles = await ability_parts(
         runs, project_id, direction_doc, shot_id, settings.rc3_abilities_enabled
     )

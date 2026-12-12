@@ -1290,6 +1290,14 @@ class Settings(BaseSettings):
     # bytes at the pinned address are not the pinned bytes. Needs rc4_fact_gate_enabled to act. Off: nothing is read and
     # every request is as before. In no profile.
     rc4_picture_pins_enabled: bool = False
+    # CC-2 (character consistency audit 2026-12-11, G-02): the identity crops of a person's pinned picture are cut when
+    # the owner asks in Step 3 (one cheap vision call, to new files every time) and approved or rejected by the owner,
+    # with each crop's SHA-256 stored in the pin. Keyframes and clips then use only the approved crops of the pinned
+    # picture: no crop is cut while drawing, an auto or rejected crop is never sent, and a person whose pinned picture has
+    # no approved crops holds the shot (FACT_CAST_NO_REFERENCE) instead of sending the whole sheet. An approved state
+    # sheet is sent whole (never cut automatically). Needs rc4_picture_pins_enabled (and so the fact gate) and
+    # rc3_identity_assets_enabled to act. Off: nothing is read and every request is as before. In no profile.
+    rc4_approved_crops_enabled: bool = False
     # C-06 (S3-205, M7): with the scene graph's staging and the sheet look on, the LOOK block of a keyframe gives each
     # character with an approved Step 3 record version for its state in the scene that version's look text (shared
     # traits filled in, the state's own and the scene's outfit or condition applied, the owner's correction included),
