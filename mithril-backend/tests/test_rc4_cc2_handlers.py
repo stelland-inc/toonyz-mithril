@@ -17,10 +17,11 @@ import pytest
 from app.core import rc4_fact_gate as g
 from app.core import rc4_picture_pins as P  # noqa: N812
 from app.services import rc3_identity_assets as assets
+from tests import test_rc4_fact_gate_step6 as _step6
 from tests.test_cd105_handoff_off_baseline import FIXTURE_PNG
 from tests.test_rc4_fact_gate import SCENE_PACKAGE
-from tests.test_rc4_fact_gate_step6 import registered  # noqa: F401 - the shared fixture
 
+registered = _step6.registered  # the shared fixture (bound by name, so pytest finds it here)
 SWITCH = "rc4_approved_crops_enabled"
 FIXED = hashlib.sha256(FIXTURE_PNG).hexdigest()  # every download in the harness returns this picture
 FACE, BODY = "https://cdn/mina/c1/face.png", "https://cdn/mina/c1/body.png"
@@ -155,13 +156,22 @@ async def test_off_the_keyframe_cuts_and_sends_as_before(monkeypatch, registered
 # --- the clip --------------------------------------------------------------------------------------------------------------
 
 
-def clip(monkeypatch, pin_of, *, keep_pins=True):
+def clip(monkeypatch, pin_of, *, keep_pins=True, drawn="as_approved"):
+    """``drawn``: what the keyframe records it was drawn with (phase review M-1): the crops approved now, ``None`` for
+    a keyframe drawn before the approved crops were on (nothing recorded), or a mapping."""
     from app.workers.handlers import rc3_clip_generation as handler
     from tests.test_rc4_fact_gate_step6 import _clip
 
     state = _clip(monkeypatch, "S02_SH02", (SCENE_PACKAGE, None), passed=True)
     state.cut_calls = []
     turn_on(monkeypatch, handler, state, state.cut_calls, pin_of)
+    gate = state.runs.frames[0].get("factGate")
+    if gate is not None and drawn is not None:
+        sources = state.runs.direction["assetSources"]
+        record = drawn if isinstance(drawn, dict) else {
+            a: P.drawn_as(pin_of(s["imageRef"])) for a, s in sources.items() if a.startswith("CHAR:")
+            and s.get("imageRef") and P.drawn_as(pin_of(s["imageRef"]))}
+        gate["versions"] = g.with_crops(gate["versions"], record)
     if not keep_pins:
         real = handler._fact_gate
 
@@ -211,3 +221,37 @@ async def test_review_m2_the_clip_fails_closed_when_the_pins_are_not_handed_back
     result = await handler.process_rc3_clip("clip-SH1")
     assert result["status"] == "failed" and g.CAST_NO_REFERENCE in result["error"]
     assert submitted() == [] and state.cut_calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+@pytest.mark.parametrize("drawn", [None, {"CHAR:C_MINA": "c0"}, {"CHAR:C_MINA": P.WHOLE}])
+async def test_phase_review_m1_a_keyframe_drawn_with_other_crops_is_stale(monkeypatch, registered, drawn):
+    """Drawn before the approved crops were on (nothing recorded), with an older cut, or with the whole picture: the
+    owner approves cut c1 now, so the clip holds before anything is paid and asks for the keyframe again."""
+    handler, state = clip(monkeypatch, a_pin, drawn=drawn)
+    result = await handler.process_rc3_clip("clip-SH1")
+    assert result["status"] == "failed" and g.KEYFRAME_STALE in result["error"]
+    assert submitted() == [] and state.cut_calls == []
+
+
+@pytest.mark.asyncio
+async def test_phase_review_m1_the_keyframe_records_what_each_person_was_drawn_with(monkeypatch, registered):
+    state, result, _paid, _cuts, _box = await keyframe(monkeypatch, a_pin)
+    assert result["status"] == "completed", state.queue.failures
+    recorded = state.runs.frame["factGate"]["versions"]["crops"]
+    assert recorded and set(recorded.values()) == {"c1"} and "CHAR:C_MINA" in recorded
+
+
+@pytest.mark.asyncio
+async def test_phase_review_m2_the_owner_may_send_the_whole_picture(monkeypatch, registered):
+    def whole(ref):
+        pin = a_pin(ref, crops=None)
+        pin["crops"] = {"schema": P.CROPS_SCHEMA, "status": P.WHOLE, "cutId": None, "imageRef": ref,
+                        "sheetSha256": pin["sha256"], "refs": {}}
+        return pin
+
+    state, result, _paid, cut_calls, box = await keyframe(monkeypatch, whole)
+    assert result["status"] == "completed", state.queue.failures
+    assert box["mina"] in sent(state) and FACE not in sent(state) and cut_calls == []
+    assert state.runs.frame["factGate"]["versions"]["crops"]["CHAR:C_MINA"] == P.WHOLE

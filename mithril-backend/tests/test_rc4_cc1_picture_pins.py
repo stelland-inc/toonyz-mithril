@@ -87,8 +87,6 @@ def test_a_pin_names_the_version_the_card_the_picture_and_its_bytes():
     ({"sha256": "abc"}, P.NO_PICTURE),
     ({"prop": prop(sheetDraw={"fromRecord": {"source": {"recordKey": "chr_eunho", "stateKey": "adult", "version": 3}}})},
      P.DRAWN_FROM_OTHER),
-    ({"prop": prop(sheetDraw={"fromRecord": {"source": {"recordKey": "chr_narin", "stateKey": "child", "version": 3}}})},
-     P.DRAWN_FROM_OTHER),
     ({"prop": prop(sheetDraw={"fromRecord": {"source": {"recordKey": "chr_narin", "stateKey": None, "version": 3}}})},
      P.DRAWN_FROM_OTHER),  # review L-1: a person's picture names its state
     ({"prop": prop(sheetDraw={"fromRecord": {"source": {"recordKey": "chr_narin", "stateKey": "adult", "version": 4}}})},
@@ -143,6 +141,28 @@ def test_review_m1_only_the_look_fields_are_compared():
 def test_review_m1_a_picture_from_before_the_look_changed_cannot_be_pinned(drawn):
     now = {**approved(), "content": look()}
     assert make(approved=now, prop=OLDER, drawn_content=drawn) == (None, P.DRAWN_FROM_OLDER)
+
+
+CHILD_DRAWN = prop(sheetDraw={"fromRecord": {"source": {"recordKey": "chr_narin", "stateKey": "child", "version": 3}}})
+
+
+def test_a_picture_drawn_for_another_state_with_another_look_cannot_be_pinned():
+    now = {**approved(), "content": look()}  # adult wears a coat; child has no outfit of its own
+    assert make(approved=now, prop=CHILD_DRAWN) == (None, P.DRAWN_FROM_OTHER)
+    older = prop(sheetDraw={"fromRecord": {"source": {"recordKey": "chr_narin", "stateKey": "child", "version": 2}}})
+    assert make(approved=now, prop=older, drawn_content=None) == (None, P.DRAWN_FROM_OTHER)
+
+
+def test_phase_review_le_two_states_with_one_look_may_share_a_sheet_card():
+    content = look()
+    content["states"][1]["appearance"] = dict(content["states"][0]["appearance"])  # the child state looks the same
+    now = {**approved(), "content": content}
+    pin, why = make(approved=now, prop=CHILD_DRAWN)
+    assert why is None and pin["drawnFrom"]["stateKey"] == "child"
+    older = prop(sheetDraw={"fromRecord": {"source": {"recordKey": "chr_narin", "stateKey": "child", "version": 2}}})
+    assert make(approved=now, prop=older, drawn_content=content)[1] is None  # drawn so in an older version, same look
+    # mutation follow-up: the other state's look is read as it was drawn (the older version), not as it is now
+    assert make(approved=now, prop=older, drawn_content=look(outfit="suit")) == (None, P.DRAWN_FROM_OTHER)
 
 
 def test_look_of_layers_shared_the_base_age_and_the_own_state():

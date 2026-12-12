@@ -81,3 +81,22 @@ describe('CC-2 approved crops: the page and the proxy', () => {
     expect(cropActionBackend(body)).toBeNull();
   });
 });
+
+describe('CC-2 phase review M-2: the whole picture', () => {
+  const base = { recordKey: 'chr_1', stateKey: 'st_1', version: 2, cardId: 'card', imageRef: 'https://cdn/a.png' };
+  const whole = { status: 'whole' as const, cutId: null, imageRef: 'https://cdn/a.png', refs: {} };
+
+  it('says the whole picture is used while it is the owner\'s choice, even with a newer cut waiting', () => {
+    expect(cropStatus({ ...base, crops: { cut: null, decision: whole, usable: true } })).toBe('whole');
+    expect(cropStatus({ ...base, crops: { cut: { cutId: 'c2', imageRef: 'x', refs: {} }, decision: whole, usable: true } })).toBe('whole');
+    expect(cropStatus({ ...base, crops: { cut: null, decision: whole, usable: false } })).toBe('none');
+  });
+
+  it('a whole-picture choice passes the picture the owner saw and nothing else', () => {
+    expect(cropActionBackend({ action: 'whole', projectId: 'p1', recordKey: 'chr_1', stateKey: 'st_1', imageRef: 'https://cdn/a.png', cutId: 'x' })).toEqual({
+      path: 'crops/decision',
+      body: { project_id: 'p1', record_key: 'chr_1', state_key: 'st_1', decision: 'whole', image_ref: 'https://cdn/a.png' },
+    });
+    expect(cropActionBackend({ action: 'whole', projectId: 'p1', recordKey: 'chr_1', stateKey: 'st_1' })).toBeNull();
+  });
+});

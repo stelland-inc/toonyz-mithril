@@ -277,7 +277,9 @@ SWITCHES: tuple[S, ...] = (
       "owner's pin for the state's current approved version (the Direction no longer stands in)",
       needs=("rc4_fact_gate_enabled",),
       # It acts only inside the fact gate, so it meets every switch the gate meets: the gate's own interactions, the gate
-      # itself, and CC-7 (both change the voiced clips' requests).
+      # itself, and CC-7 (both change the voiced clips' requests). Phase A review M-4: in the local set the gate holds
+      # every shot, so this flip and its pairs equal the gate's footprint and reach no on-path; they prove the switch is
+      # byte-identical off only. The on-paths are tested in tests/test_rc4_cc1_picture_pins.py.
       interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
                  "rc4_fact_gate_enabled", "rc4_rc3_reference_roles_enabled", "rc4_record_voices_enabled",
                  "rc4_request_record_enabled", "rc4_video_request_keyframes_enabled")),
@@ -285,6 +287,9 @@ SWITCHES: tuple[S, ...] = (
       "approved for each person's pinned picture; none is cut while drawing, and a person without them holds the shot",
       needs=("rc4_picture_pins_enabled", "rc4_fact_gate_enabled", "rc3_identity_assets_enabled"),
       # Like CC-1 it acts only inside the fact gate, so it meets every switch the gate meets, the gate and CC-1 included.
+      # Phase A review M-4: as for CC-1, the flip and pairs reach no on-path (the gate holds every shot in the local set);
+      # the on-paths are tested in tests/test_rc4_cc2_approved_crops.py and tests/test_rc4_cc2_handlers.py. Its crop
+      # labels meet CC-11 (rc4_record_names_enabled), which is NOT_REACHED here.
       interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
                  "rc4_fact_gate_enabled", "rc4_picture_pins_enabled", "rc4_rc3_reference_roles_enabled",
                  "rc4_record_voices_enabled", "rc4_request_record_enabled", "rc4_video_request_keyframes_enabled")),

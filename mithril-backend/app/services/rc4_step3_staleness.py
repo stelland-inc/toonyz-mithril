@@ -84,6 +84,9 @@ async def direction_status(runs: Any, project_id: str, run_id: str, direction_id
             return _unknown(why)
         run = await runs.get_run(project_id, run_id) or {}
         record = rc4_render_pins.compare_direction_package(stored, built, run, direction_doc or {}, any_stored=True)
+        # Phase review L-d: verdicts past their window are dropped, so the cache stays as small as the live window.
+        for old in [k for k, (at, _r) in _VERDICTS.items() if now - at >= VERDICT_SECONDS]:
+            _VERDICTS.pop(old, None)
         _VERDICTS[key] = (now, copy.deepcopy(record))
         return record
     except Exception:  # noqa: BLE001 - not known to be stale: refuse nothing (the comparison itself never raises)
@@ -97,6 +100,12 @@ def changed_names(record: dict[str, Any] | None) -> list[str] | None:
     if not isinstance(record, dict) or record.get("status") != rc4_render_pins.CHANGED:
         return None
     return list(record.get("ids") or record.get("changed") or [])
+
+
+def http_detail(reason: str, text: str) -> Any:
+    """A job route's refusal ``detail``: ``{code, message}`` for CC-3's refusal, so the page can say it in its own words
+    in either language (Phase A review M-3); any other refusal's text, unchanged."""
+    return {"code": STEP3_CHANGED, "message": text} if reason == STEP3_CHANGED else text
 
 
 def message(names: list[str]) -> str:

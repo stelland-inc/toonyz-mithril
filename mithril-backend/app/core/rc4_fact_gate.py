@@ -867,19 +867,22 @@ def clip_passed(clip: Any) -> bool:
 
 
 def keyframe_findings(frame: Any, now: dict[str, Any], shot_id: str,
-                      still_approved: Any = None, rooms: dict[str, dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+                      still_approved: Any = None, rooms: dict[str, dict[str, Any]] | None = None,
+                      crops: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Step 6: the keyframe a clip (or 06) starts from must have passed the gate for its current picture, the approved
     facts it was drawn from must be the current ones (``base``), every state sheet it was drawn from must still be the
     approved one (``still_approved``, ``state_checker``; follow-up review N1), and every place view it was drawn from
     must still be an approved view of a current place record (``rooms``; re-review R-3: a view removed or replaced
-    after the draw)."""
+    after the draw). ``crops`` (CC-2 phase review M-1; the pins, with the approved crops switch on): every person's
+    picture it was drawn with is still what the owner approved for the pin (``fresh_crops``)."""
     if not frame_passed(frame):
         return [_finding(KEYFRAME_UNCHECKED, "step5", shot_id,
                          f"The keyframe of {shot_id} was not drawn through the fact check (drawn with it off, held, or "
                          "an older picture restored). Draw it again with the check on; nothing was rendered.")]
     versions = (frame.get("factGate") or {}).get("versions") or {}
     drawn = versions.get("base")
-    if drawn != now.get("base") or not fresh_states(versions, still_approved) or not fresh_views(frame, rooms):
+    if (drawn != now.get("base") or not fresh_states(versions, still_approved) or not fresh_views(frame, rooms)
+            or not fresh_crops(versions, crops)):
         return [_finding(KEYFRAME_STALE, "step5", shot_id,
                          f"An approved fact or picture of {shot_id} changed after its keyframe was drawn. Draw the "
                          "keyframe again; nothing was rendered.", was=drawn, now=now.get("base"))]
@@ -977,13 +980,36 @@ def fresh_states(versions: Any, still_approved: Any) -> bool:
     return still_approved is not None and all(still_approved(a, e) for a, e in states.items())
 
 
-def fresh(record: Any, base: str | None, still_approved: Any = None) -> bool:
+def with_crops(now: dict[str, Any], drawn: dict[str, str]) -> dict[str, Any]:
+    """CC-2 phase review M-1: ``now`` with what each person's pinned picture was sent as (asset ID -> the approved cut's
+    ID or ``WHOLE``), recorded and in its fingerprint, never in ``base``. Always recorded with the approved crops on,
+    even empty: a keyframe without it was drawn before them (``fresh_crops``)."""
+    body = {k: v for k, v in now.items() if k not in ("fingerprint", "base")}
+    body["crops"] = dict(sorted(drawn.items()))
+    return {**body, "base": now.get("base"),
+            "fingerprint": hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()}
+
+
+def fresh_crops(versions: Any, pins: dict[str, Any] | None) -> bool:
+    """CC-2 phase review M-1: with the pins (the approved crops on), a picture was drawn with approved crops
+    (``with_crops`` recorded them) and each person's is still what the owner approved for its pin now: a newer cut, a
+    rejection or a re-pin of another picture makes it not fresh, and so does a picture drawn before the approved crops
+    were on (nothing recorded). ``pins`` None: not checked (the switch off)."""
+    if pins is None:
+        return True
+    drawn = (versions or {}).get("crops") if isinstance(versions, dict) else None
+    if not isinstance(drawn, dict):
+        return False
+    return all(pins_core.drawn_as(pins.get(a)) == cut for a, cut in drawn.items())
+
+
+def fresh(record: Any, base: str | None, still_approved: Any = None, crops: dict[str, Any] | None = None) -> bool:
     """Review M2 (gaps): a continuity picture (a previous shot, a neighbour, a chained clip) was made from the facts of
     its shot as they are now: its gate record's ``base`` equals the one checked now, and every state sheet it was drawn
     from is still approved (follow-up review N3)."""
     versions = (record.get("factGate") or {}).get("versions") if isinstance(record, dict) else None
     return (isinstance(versions, dict) and bool(base) and versions.get("base") == base
-            and fresh_states(versions, still_approved))
+            and fresh_states(versions, still_approved) and fresh_crops(versions, crops))
 
 
 def check_shot(direction_doc: dict[str, Any] | None, shot_id: str, *, spec: dict[str, Any] | None,

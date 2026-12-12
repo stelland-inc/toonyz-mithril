@@ -258,6 +258,9 @@ async def process_rc3_frame(job_id: str) -> dict:
             if fact_gate["status"] == rc4_fact_gate.HELD:
                 return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
 
+        _crops_checked = (settings.rc4_approved_crops_enabled and settings.rc4_picture_pins_enabled
+                          and settings.rc3_identity_assets_enabled and fact_gate is not None)
+
         def _continuity_ok(doc: dict[str, Any], other_shot: str) -> bool:
             """Fact authority (review M2): a continuity frame passed the gate for its picture, from its shot's facts as
             they are now."""
@@ -272,7 +275,9 @@ async def process_rc3_frame(job_id: str) -> dict:
                 storyboard_doc=storyboard_doc, keyframe_fixes=settings.rc3_keyframe_fixes_enabled, rooms=fact_gate_rooms),
                 rc4_fact_gate.state_checker(direction_doc, fact_gate_sheets, rc3_step3_approvers.configured(),
                                             **({"pins": fact_gate_pins, "package": built}
-                                               if fact_gate_pins is not None else {})))
+                                               if fact_gate_pins is not None else {})),
+                # CC-2 phase review M-1: a continuity picture drawn with other crops than the approved ones is stale.
+                **({"crops": fact_gate_pins or {}} if _crops_checked else {}))
         identity_on = settings.rc3_identity_assets_enabled
         face_hidden: set[str] = set()
         if identity_on:
@@ -407,6 +412,10 @@ async def process_rc3_frame(job_id: str) -> dict:
                     fact_gate = rc4_fact_gate.with_findings(fact_gate, held_crops)
                     await write_frame({"factGate": fact_gate})
                     return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
+                # Phase review M-1: the keyframe records the approved crops (or whole picture) each person was drawn
+                # with; a later reuse of it compares them with the pins as they are then.
+                fact_gate = {**fact_gate, "versions": rc4_fact_gate.with_crops(
+                    fact_gate["versions"], rc3_identity_assets.pinned_drawn(identity_refs))}
             hidden_names = [c["name"] for c in visible if c.get("entityId") in face_hidden]
             if cd109:
                 # CD-109 A: an edge partner's hidden face stays a source constraint. A hidden face with no neck-down
