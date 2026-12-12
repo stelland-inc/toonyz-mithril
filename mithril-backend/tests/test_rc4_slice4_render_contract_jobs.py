@@ -340,6 +340,10 @@ async def test_the_s02_sh01_analog_loses_its_wide_eyed_start_and_gets_the_struct
     shot = next(s for s in doc["direction"]["shots"] if s["shot_id"] == SHOT)
     assert dfacts.first_moment(shot, SHOT, frame=frame) and not [
         f for f in dfacts.first_moment(shot, SHOT, frame=rewritten) if f["step"] == "step5"]
+    # every phrase of the start that shows the result goes in one recompile (re-review Low 1)
+    twice = {**frame, "start_state": "Mina's eyes open wide. Her phone glows. She is wide-eyed."}
+    once = await service.recompile_plan(None, "p", "r", doc, twice, SHOT, keyframe_fixes=True)
+    assert once["fields"]["start_state"] == "Mina is asleep, eyes closed at the start of the shot. Her phone glows."
     # a clean frame compiles to itself
     again = await service.recompile_plan(None, "p", "r", doc, rewritten, SHOT, keyframe_fixes=True)
     assert again == {"fields": {}, "removed": []}

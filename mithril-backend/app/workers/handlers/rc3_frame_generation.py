@@ -493,8 +493,9 @@ async def process_rc3_frame(job_id: str) -> dict:
             # Review H2: the room left after the sheets, the style anchor and the text cards; the required pictures (facts)
             # first, then the continuity pictures this draw may still add (the previous shot, a redraw's neighbours: the
             # places kept for them), then the optional ones. A continuity picture with no room left is left out (below).
-            continuity_room = (2 if settings.rc3_neighbour_redraw_enabled
-                               else 1 if settings.rc3_sequential_keyframes_enabled else 0)
+            # re-review Low 3: neighbours only for a redraw (a frame that already has a picture), as R-2 sends them
+            redraw = settings.rc3_neighbour_redraw_enabled and bool((await runs.get_frame(*ids) or {}).get("imageKey"))
+            continuity_room = (2 if redraw else 1 if settings.rc3_sequential_keyframes_enabled else 0)
             designed = await rc4_render_contract_service.design_references(
                 rc4_render_contract.design_plan(world_record, world["plan"], fact_gate_rooms, world["refs"]),
                 download_image, _provider_max() - (1 if style_image else 0) - len(references)

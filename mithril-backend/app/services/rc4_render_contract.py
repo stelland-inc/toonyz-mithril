@@ -218,7 +218,14 @@ async def recompile_plan(runs: Any, project_id: str, run_id: str, direction_doc:
             continue
         pairs: list[tuple[str, str]] = []
         if f.get("code") == gate.FIRST_MOMENT and str(f.get("path") or "").startswith("storyboard.") and f.get("said"):
-            pairs.append((f["path"].split(".", 1)[1], f["said"]))
+            field = f["path"].split(".", 1)[1]
+            pairs.append((field, f["said"]))
+            # re-review Low 1: every phrase of the field that shows the change's result, not only the first one found,
+            # so one recompile is enough
+            change = next((c for c in direction_facts.TRANSITIONS if c["id"] == f.get("change")), None)
+            if change is not None:
+                pairs += [(field, m.group(0).strip()) for m in change["result"].finditer(str(frame05.get(field) or ""))
+                          if m.group(0).strip() and m.group(0).strip() != f["said"]]
         for x in f.get("fields") or []:  # a door: each storyboard field with its own phrase (review M5)
             if x.get("source") == "storyboard" and str(x.get("path") or "").startswith("storyboard.") and x.get("value"):
                 pairs.append((x["path"].split(".", 1)[1], str(x["value"])))
