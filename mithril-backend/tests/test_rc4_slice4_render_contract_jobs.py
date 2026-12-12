@@ -458,13 +458,15 @@ async def test_design_pictures_never_crowd_out_the_previous_shot(monkeypatch, re
         state.job.rc3_shot_id = "S02_SH02"
 
     state, *_ = await _draw(monkeypatch, prepare, shot="S02_SH02")
-    if room == 5:  # the sheets, the item, the room picture and the previous shot leave no room: held, nothing dropped
-        assert state.provider.requests == [] and rc.REFERENCE_BUDGET in state.queue.failures[0][1]
-        return
     (request, _), = state.provider.requests
-    assert "https://cdn/prev.png" in state.downloads and len(request.reference_images) <= room
-    assert request.reference_labels[-1] == "previous shot"
-    assert any("its approved design" in label for label in request.reference_labels)
+    assert len(request.reference_images) <= room  # never past the model's maximum
+    assert any("its approved design" in label for label in request.reference_labels)  # the facts first
+    if room == 6:
+        assert "https://cdn/prev.png" in state.downloads and request.reference_labels[-1] == "previous shot"
+    else:  # no room left after the required design picture: the previous shot is left out and recorded
+        assert "https://cdn/prev.png" not in state.downloads
+        notes = [f for f in state.runs.frame["factGate"]["findings"] if f["code"] == g.ANCHOR_LEFT_OUT]
+        assert notes and "design pictures" in notes[0]["message"]
 
 
 @pytest.mark.asyncio

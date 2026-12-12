@@ -490,14 +490,15 @@ async def process_rc3_frame(job_id: str) -> dict:
         if contract_on:
             # Slice 4 (S4-2): each object in view sent its approved design picture as its own reference, labelled by the
             # object; a required one that cannot be sent holds here, before anything is paid.
-            # Review H2: the room left after the sheets, the style anchor, the text cards and the continuity pictures this
-            # draw may still add (the previous shot, or a redraw's neighbours); design pictures never crowd those out.
+            # Review H2: the room left after the sheets, the style anchor and the text cards; the required pictures (facts)
+            # first, then the continuity pictures this draw may still add (the previous shot, a redraw's neighbours: the
+            # places kept for them), then the optional ones. A continuity picture with no room left is left out (below).
             continuity_room = (2 if settings.rc3_neighbour_redraw_enabled
                                else 1 if settings.rc3_sequential_keyframes_enabled else 0)
             designed = await rc4_render_contract_service.design_references(
                 rc4_render_contract.design_plan(world_record, world["plan"], fact_gate_rooms, world["refs"]),
                 download_image, _provider_max() - (1 if style_image else 0) - len(references)
-                - len(request_parts.get("sceneTextRefs") or []) - continuity_room, shot_id)
+                - len(request_parts.get("sceneTextRefs") or []), shot_id, reserve=continuity_room)
             if designed["findings"]:
                 fact_gate = rc4_fact_gate.with_findings(fact_gate, designed["findings"])
                 await write_frame({"factGate": fact_gate})
@@ -673,7 +674,8 @@ async def process_rc3_frame(job_id: str) -> dict:
             # R-2: a redraw is sent its scene neighbours for continuity (the end of the previous shot's clip or its
             # frame, and the next shot's frame), in place of batch 3's previous shot. Fail-open, within the limit.
             # R0.4 (D9): with reference integrity on, the style anchor counts against the limit too.
-            limit = budget if integrity else provider_max
+            # Slice 4 (review H2): with the contract the style anchor counts too, so the request never passes the maximum
+            limit = budget if integrity else provider_max - (anchors if contract_on else 0)
             neighbours_sent = await rc3_neighbours.gather(
                 runs, ids[:4], direction_doc, storyboard_doc, shot_id,
                 download=download_image, room=max(0, limit - len(images)),
@@ -695,12 +697,19 @@ async def process_rc3_frame(job_id: str) -> dict:
                 if before
                 else None
             )
-            room_left = not integrity or len(images) < budget
+            # Slice 4 (review H2): with the contract a previous shot with no room left is left out (and recorded), never
+            # sent past the model's maximum; the required design pictures (approved facts) come first
+            room_left = (len(images) < (budget if integrity else provider_max - anchors) if contract_on
+                         else not integrity or len(images) < budget)
             if prior and prior.get("status") == "done" and prior.get("imageUrl") and not room_left:
                 # R0.4: the previous shot is the first image left out when the budget is short; recorded.
                 budget_omitted.append({**rc3_reference_budget.continuity_entry(
                     rc3_reference_budget.PREVIOUS_SHOT, before, prior.get("imageKey"), "continuity"),
                     "reason": rc3_reference_budget.BUDGET})
+                if contract_on:
+                    fact_gate_notes.append(rc4_fact_gate.left_out(
+                        f"the previous shot {before}", shot_id,
+                        "no room was left after the approved design pictures the image model must get"))
             if (fact_gate_on and prior and prior.get("status") == "done" and prior.get("imageUrl")
                     and not _continuity_ok(prior, before)):
                 # Fact authority: a previous shot whose own picture did not pass the gate is not sent (as when it

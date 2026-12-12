@@ -26,8 +26,8 @@ def _hold(code: str, step: str, subject: str, message: str, **extra: Any) -> dic
     return gate._finding(code, step, subject, message, **extra)
 
 
-async def design_references(entries: list[dict[str, Any]], download: Any, room: int, shot_id: str
-                            ) -> dict[str, Any]:
+async def design_references(entries: list[dict[str, Any]], download: Any, room: int, shot_id: str,
+                            reserve: int = 0) -> dict[str, Any]:
     """``{refs, bytes, findings, sent}`` for the design plan ``entries`` (``rc4_render_contract.design_plan``).
 
     - ``refs``: the reference entries to append (role ``sheet``: an item's design is shown as a sheet).
@@ -38,7 +38,9 @@ async def design_references(entries: list[dict[str, Any]], download: Any, room: 
       - ``RC_REFERENCE_BUDGET``: more required pictures than ``room``.
     - ``sent``: ``{assetId: entry}`` for the contract.
 
-    Optional pictures fill what room is left, largest first. Never raises: a failed read is a finding."""
+    Priority (review H2): the required pictures (approved facts) first, then the continuity pictures the draw may still
+    add (``reserve`` places kept for them), then the optional pictures in what is left, largest first. Never raises: a
+    failed read is a finding."""
     findings: list[dict[str, Any]] = []
     sendable = [e for e in entries if e.get("kind") and not e.get("sentAs")]
     for e in entries:
@@ -63,7 +65,7 @@ async def design_references(entries: list[dict[str, Any]], download: Any, room: 
     if findings:
         return {"refs": [], "bytes": {}, "findings": findings, "sent": {}}
     optional = [e for e in sendable if not e.get("required") and not e.get("reason")]
-    chosen = required + optional[:max(room - len(required), 0)]
+    chosen = required + optional[:max(room - reserve - len(required), 0)]
     refs: list[dict[str, Any]] = []
     inline: dict[str, bytes] = {}
     sent: dict[str, dict[str, Any]] = {}

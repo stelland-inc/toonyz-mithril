@@ -319,6 +319,11 @@ async def test_optional_design_pictures_fill_only_the_room_left():
     assert [r["assetId"] for r in out["refs"]] == ["DESIGN:o1", "DESIGN:o3"] and out["findings"] == []
     assert [r["assetId"] for r in (await service.design_references(entries, download, 2, "S1"))["refs"]] == [
         "DESIGN:o1"]
+    # review H2: the places kept for continuity come before the optional pictures, never before the required ones
+    kept = await service.design_references([entries[0], entries[2]], download, 2, "S1", reserve=1)
+    assert [r["assetId"] for r in kept["refs"]] == ["DESIGN:o1"]
+    assert [r["assetId"] for r in (await service.design_references([entries[0]], download, 1, "S1", reserve=1))[
+        "refs"]] == ["DESIGN:o1"]
     held = await service.design_references([{**entries[1], "required": True}], download, 3, "S1")
     assert [f["code"] for f in held["findings"]] == [rc.OBJECT_REFERENCE_MISSING]
 
