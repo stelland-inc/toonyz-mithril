@@ -595,10 +595,13 @@ def start_sentence(shot: dict[str, Any], names: list[str], cues: list[str] | tup
     return " ".join(parts)
 
 
-def recompiled_frame(frame: dict[str, Any], removals: dict[str, list[str]], fallback_start: str | None) -> dict[str, Any]:
+def recompiled_frame(frame: dict[str, Any], removals: dict[str, list[str]], fallback_start: str | None,
+                     replace_start: bool = False) -> dict[str, Any]:
     """05's ``start_state`` and ``visual_instruction`` with each flagged sentence (``removals``: field → the phrases
-    found, or the sentences) taken out. An emptied start gets ``fallback_start``; an emptied instruction gets "Draw the
-    frame as FRAMING and STAGING give it." Nothing is appended to the old text."""
+    found, or the sentences) taken out. ``replace_start`` (the start's own first moment was removed): the shot's
+    structured start (``fallback_start``) takes the place of the first sentence removed from the start, so the start
+    says the corrected state where the old one said the wrong one. An emptied start gets ``fallback_start``; an emptied
+    instruction gets "Draw the frame as FRAMING and STAGING give it." Nothing is appended to the old text."""
     out = {}
     for field in ("start_state", "visual_instruction"):
         text = str(frame.get(field) or "")
@@ -606,11 +609,17 @@ def recompiled_frame(frame: dict[str, Any], removals: dict[str, list[str]], fall
         if not flagged:
             out[field] = text
             continue
+        insert = fallback_start if field == "start_state" and replace_start else None
         kept = []
         for paragraph in text.split("\n"):
-            sentences = [s for s in _SENTENCE.split(paragraph) if s.strip()]
-            kept.append(" ".join(s.strip() for s in sentences
-                                 if not any(p.lower() in s.lower() for p in flagged)))
+            sentences = []
+            for s in (x for x in _SENTENCE.split(paragraph) if x.strip()):
+                if not any(p.lower() in s.lower() for p in flagged):
+                    sentences.append(s.strip())
+                elif insert:
+                    sentences.append(insert)
+                    insert = None
+            kept.append(" ".join(sentences))
         value = re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
         if not value:
             value = (fallback_start if field == "start_state" else None) or (

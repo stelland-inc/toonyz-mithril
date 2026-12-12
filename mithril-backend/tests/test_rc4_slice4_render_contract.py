@@ -421,6 +421,12 @@ def test_a_recompiled_frame_loses_only_the_flagged_sentences_and_an_emptied_star
     assert emptied["visual_instruction"] == "Hold."
     assert rc.recompiled_frame({"start_state": "A.", "visual_instruction": "B."}, {}, None) == \
         {"start_state": "A.", "visual_instruction": "B."}
+    # the start's own wrong moment is replaced in place by the structured start, never appended after the old text
+    replaced = rc.recompiled_frame({"start_state": "High angle. Hana lies in bed, eyes wide open. A phone rings.",
+                                    "visual_instruction": "Hold."}, {"start_state": ["eyes wide open"]},
+                                   "Hana is asleep, eyes closed at the start of the shot.", replace_start=True)
+    assert replaced["start_state"] == ("High angle. Hana is asleep, eyes closed at the start of the shot. A phone "
+                                       "rings.")
 
 
 def test_the_structured_start_names_the_one_person_in_frame():

@@ -220,6 +220,7 @@ async def recompile_plan(runs: Any, project_id: str, run_id: str, direction_doc:
     names = [c.get("name") for c in (rc3_shot_spec.build(direction_doc, shot_id, set()) or {}).get("visibleCast") or []
              if c.get("name")]
     fallback = contract.start_sentence(shot, names, cues)
-    new = contract.recompiled_frame(frame05, removals, fallback)
+    replace = any(r["field"] == "start_state" and r["code"] == gate.FIRST_MOMENT for r in removed)
+    new = contract.recompiled_frame(frame05, removals, fallback, replace_start=replace)
     fields = {k: v for k, v in new.items() if v != (frame05.get(k) or "")}
     return {"fields": fields, "removed": removed}

@@ -326,10 +326,10 @@ async def test_the_s02_sh01_analog_loses_its_wide_eyed_start_and_gets_the_struct
 
     monkeypatch.setattr(gate_service, "package", package)
     frame = {"shot_id": SHOT, "asset_ids": ["CHAR:C_MINA", "BG:L1"],
-             "start_state": "Mina lies in bed with wide surprised eyes.",
+             "start_state": "Mina lies in bed with wide surprised eyes. Her phone glows.",
              "visual_instruction": "Hold on her face as the alarm rings. Keep the shoe shelf in the background."}
     plan = await service.recompile_plan(None, "p", "r", doc, frame, SHOT, keyframe_fixes=True)
-    assert plan["fields"]["start_state"] == "Mina is asleep, eyes closed at the start of the shot."
+    assert plan["fields"]["start_state"] == "Mina is asleep, eyes closed at the start of the shot. Her phone glows."
     assert plan["fields"]["visual_instruction"] == "Hold on her face as the alarm rings."
     assert {r["code"] for r in plan["removed"]} == {g.FIRST_MOMENT, rc.PROSE_NOT_IN_VIEW}
     assert not any("wide surprised eyes" in v for v in plan["fields"].values())
