@@ -293,10 +293,17 @@ SWITCHES: tuple[S, ...] = (
       interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
                  "rc4_fact_gate_enabled", "rc4_picture_pins_enabled", "rc4_rc3_reference_roles_enabled",
                  "rc4_record_voices_enabled", "rc4_request_record_enabled", "rc4_video_request_keyframes_enabled")),
-    S("rc4_cast_context_enabled", "CC", "CC-4: a keyframe, storyboard, 06 and clip job builds the Step 3 package once "
-      "(a memo shared by the job's readers); keyframes and clips store castContext (profile, digest, versions)"),
+    S("rc4_cast_context_enabled", "CC", "CC-4: keyframes, storyboards (05), video plans (06), clips, their visual QA "
+      "checks and the clip's voices store a cast context (profile, digest, versions) of what each was sent; the job's "
+      "one-package memo opens with it or with CC-6, CC-7 or CC-11 (Phase B review M-3)",
+      # Phase B review L-8: it records for 05 through the planning switch, for 06 through CC-6, for QA through D-04 and
+      # C-06, and for the voices through CC-7; it labels as CC-11 sent. NOT_REACHED here (it changes no request).
+      interacts=("rc3_step3_planning_enabled", "rc4_approved_look_text_enabled", "rc4_record_check_questions_enabled",
+                 "rc4_record_names_enabled", "rc4_record_voices_enabled", "rc4_video_plan_look_enabled")),
     S("rc4_record_names_enabled", "CC", "CC-11: the reference labels of one person's pictures at two ages say which age, "
-      "from the approved Step 3 record (names and prompt text unchanged)"),
+      "from the approved Step 3 record (names and prompt text unchanged)",
+      # Phase B review L-8: its age words meet CC-2's crop labels and CC-7's native voice labels. NOT_REACHED here.
+      interacts=("rc4_approved_crops_enabled", "rc4_record_voices_enabled")),
     S("rc4_video_plan_look_enabled", "CC", "CC-6: the video plan (06) describes each character by its approved Step 3 look "
       "(C-12's words) in place of the Korean sheet description; asset IDs unchanged",
       needs=("rc4_step3_staleness_enabled",)),

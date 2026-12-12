@@ -567,7 +567,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
                 # versions and a digest of the descriptions 06 got, before 06 is called.
                 sent_assets = {s.get("assetId") for s in look_record["sent"]}
                 await update_plan({"castContext": await rc4_cast_context_service.for_sent(
-                    runs, project_id, run_id, "video_plan", [s.get("id") for s in look_record["sent"]],
+                    runs, project_id, run_id, "video_plan", [s.get("aliasOf") or s.get("id") for s in look_record["sent"]],
                     {a.get("asset_id"): a.get("description") for a in assets_for_06
                      if isinstance(a, dict) and a.get("asset_id") in sent_assets})})
             look_assets = {"assets": assets_for_06}  # nothing sent: the same assets, item for item

@@ -28,8 +28,12 @@ def enabled() -> bool:
 
 
 def job_scope() -> Any:
-    """The job's one-package memo with the switch on; otherwise nothing (every build as before)."""
-    return core.one_package() if enabled() else contextlib.nullcontext()
+    """The job's one-package memo with the switch on, or with any Phase B reader of the package on (Phase B review M-3:
+    CC-6, CC-7 and CC-11 read it in the same job, and must read one build); otherwise nothing (every build as before)."""
+    s = get_settings()
+    phase_b = (s.rc4_cast_context_enabled or s.rc4_video_plan_look_enabled or s.rc4_record_voices_enabled
+               or s.rc4_record_names_enabled)
+    return core.one_package() if phase_b else contextlib.nullcontext()
 
 
 def sent_of(references: Any) -> dict[str, list[dict[str, Any]]]:
@@ -42,6 +46,33 @@ def sent_of(references: Any) -> dict[str, list[dict[str, Any]]]:
     return out
 
 
+def labels_sent(references: Any, labels: Any) -> dict[str, str]:
+    """Phase B review M-1: a keyframe's label for each person, as sent: the label of the person's first picture in the
+    request (``labels`` is the request's label list, its first entries those of ``references``), a sheet before a crop.
+    A person with no label sent has none."""
+    out: dict[str, str] = {}
+    pairs = [(r, label) for r, label in zip(references or (), labels or (), strict=False)
+             if isinstance(r, dict) and isinstance(label, str)]
+    for r, label in sorted(pairs, key=lambda p: bool(p[0].get("crop"))):  # stable: sheets first, then crops
+        asset_id = r.get("assetId")
+        if isinstance(asset_id, str) and asset_id.startswith("CHAR:"):
+            out.setdefault(asset_id[len("CHAR:"):], label)
+    return out
+
+
+def roster_names(roster: Any) -> dict[str, str]:
+    """Phase B review M-1: a clip's name for each person, as its roster sent it (CC-11's age word in it when CC-11 added
+    one). Empty without a roster (first-frame mode sends no person's picture)."""
+    out: dict[str, str] = {}
+    for item in roster or ():
+        if not isinstance(item, dict):
+            continue
+        asset_id = item.get("assetId")
+        if item.get("kind") == "character" and isinstance(asset_id, str) and isinstance(item.get("name"), str):
+            out.setdefault(asset_id.split(":", 1)[-1], item["name"])
+    return out
+
+
 def ids_of(references: Any) -> list[str]:
     """The script IDs of the people a request sends (its ``CHAR:`` references, sheets and crops alike)."""
     out = {str(r.get("assetId"))[len("CHAR:"):] for r in references or []
@@ -51,7 +82,9 @@ def ids_of(references: Any) -> list[str]:
 
 async def for_references(runs: Any, project_id: str, run_id: str, direction_doc: dict[str, Any] | None, shot_id: str,
                          references: Any, profile: str, *, face_hidden: Any = (),
-                         pins: dict[str, Any] | None = None, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+                         pins: dict[str, Any] | None = None, extra: dict[str, Any] | None = None,
+                         looked: Any = None, heights: Any = None,
+                         labels: dict[str, str] | None = None) -> dict[str, Any]:
     """The ``castContext`` record of the people ``references`` sends in ``shot_id``, for ``profile``: the core's
     ``record``, or ``{schema, profile, refused}`` when no package could be read or the projection failed; ``extra`` is
     added to it (a clip's ``mode``, review M-1)."""
@@ -60,7 +93,8 @@ async def for_references(runs: Any, project_id: str, run_id: str, direction_doc:
         if built is None:
             return {"schema": core.SCHEMA, "profile": profile, "refused": why, **(extra or {})}
         context = core.project(built, ids_of(references), looks.scene_of(direction_doc, shot_id), profile,
-                               face_hidden=face_hidden, pins=pins, sent=sent_of(references))
+                               face_hidden=face_hidden, pins=pins, sent=sent_of(references),
+                               labels=labels, looked=looked, heights=heights)
         return {**core.record(context), "left": [x.get("id") for x in context["left"]], **(extra or {})}
     except core.UnknownProfileError:
         raise

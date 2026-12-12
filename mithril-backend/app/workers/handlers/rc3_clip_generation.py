@@ -754,9 +754,13 @@ async def _check_clip(
         return None
 
 
-def _voice_trace(ref: Any) -> dict[str, Any]:
+def _voice_trace(ref: Any, dropped: bool = False) -> dict[str, Any]:
     """CC-7: what a native voice reference records beyond its voice: the Voice Bible profile and the speaker's approved
-    Step 3 record, each only when known (with the switch off neither is, and the entry is as before)."""
+    Step 3 record, each only when known (with the switch off neither is, and the entry is as before). Phase B review
+    M-2 (``dropped``): a render that went out without the voice references spoke no approved voice, so neither is
+    claimed, and the entry says the references were dropped."""
+    if dropped and (getattr(ref, "profile", None) or getattr(ref, "record", None)):
+        return {"referencesDropped": True}
     out: dict[str, Any] = {}
     if getattr(ref, "profile", None):
         out["profile"] = ref.profile
@@ -1221,7 +1225,11 @@ async def _generate_in(
     cast_context = (await rc4_cast_context_service.for_references(
         runs, project_id, run_id, direction_doc, shot_id, [] if first_frame else request["references"], "clip",
         face_hidden=rc3_identity.face_hidden_ids(records) if records else (),
-        pins=(gate_kept or {}).get("pins"), extra={"mode": "first_frame" if first_frame else "references"})
+        pins=(gate_kept or {}).get("pins"), extra={"mode": "first_frame" if first_frame else "references"},
+        # Phase B review M-1: each person's name as the roster sent it; look words only for whom C-06 sent them (the clip
+        # profile has no height).
+        labels=rc4_cast_context_service.roster_names(bound.get("roster")),
+        looked=set((approved_look or {}).get("sent") or []))
         if settings.rc4_cast_context_enabled else None)
     if keyframe_refs is not None:
         # S3-409's measure (review M-3): only when there is something to compare. In first-frame mode the keyframe is
@@ -1742,7 +1750,8 @@ async def _generate_in(
             "nativeReason": native_result.native_reason,
             "lipsyncReportKey": native_result.report_key,
             "referenceAudio": [
-                {"speaker": r.speaker, "voiceId": r.voice_id, "url": r.url, **_voice_trace(r)} for r in native_refs
+                {"speaker": r.speaker, "voiceId": r.voice_id, "url": r.url, **_voice_trace(r, voice_refs_dropped)}
+                for r in native_refs
             ],
         }
         if native_found["lines"]:
@@ -1751,7 +1760,8 @@ async def _generate_in(
                     "lipsyncStatus": "applied",
                     "dialogueTiming": native_result.dialogue_timing,
                     "lipsyncVoice": [
-                        {"speaker": r.speaker, "voiceId": r.voice_id, **_voice_trace(r)} for r in native_refs
+                        {"speaker": r.speaker, "voiceId": r.voice_id, **_voice_trace(r, voice_refs_dropped)}
+                        for r in native_refs
                     ],
                     "voiceList": rc3_voices.VOICE_LIST_VERSION,
                 }

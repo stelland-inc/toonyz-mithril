@@ -731,6 +731,20 @@ def _people_relation(a: dict[str, Any], b: dict[str, Any]) -> str:
     return f"{a['name']} is {words} {b['name']} ({b['name']}'s eyes come to about {a['name']}'s {_landmark(b['height'] * EYE_FRACTION / a['height'])})"
 
 
+def heights_shown(placed: dict[str, dict[str, Any]], seen: dict[str, Any]) -> list[dict[str, Any]]:
+    """The people whose height SCALE states: in view, with a height the record holds, tallest first."""
+    in_view_people = {it["id"] for it in seen.get("items") or [] if it["kind"] == "person"}
+    return [p for p in sorted(placed.values(), key=lambda p: -p["height"])
+            if p["entityId"] in in_view_people and p.get("heightKnown", True)]
+
+
+def heights_sent(plan: dict[str, Any] | None) -> set[str]:
+    """CC-4 (Phase B review M-1): the entity IDs whose height a shot's SCALE block stated (``heights_shown``)."""
+    if not isinstance(plan, dict) or not plan.get("scale"):
+        return set()
+    return {p["entityId"] for p in heights_shown(plan.get("placed") or {}, plan.get("view") or {})}
+
+
 def scale_lines(record: dict[str, Any], placed: dict[str, dict[str, Any]], seen: dict[str, Any],
                 props: list[str] | None = None) -> list[str]:
     """SCALE facts for what is in view: each person's height, the tallest two compared, each door and archway in view,
@@ -741,8 +755,7 @@ def scale_lines(record: dict[str, Any], placed: dict[str, dict[str, Any]], seen:
                     key=lambda p: -p["height"])
     in_view_people = {it["id"] for it in seen["items"] if it["kind"] == "person"}
     lines: list[str] = []
-    shown = [p for p in sorted(placed.values(), key=lambda p: -p["height"])
-             if p["entityId"] in in_view_people and p.get("heightKnown", True)]
+    shown = heights_shown(placed, seen)
     if shown:
         lines.append("; ".join(f"{p['name']} is about {p['height']:.2f} m tall" for p in shown) + ".")
     if len(shown) >= 2 and not shown[0]["lying"] and not shown[1]["lying"]:
