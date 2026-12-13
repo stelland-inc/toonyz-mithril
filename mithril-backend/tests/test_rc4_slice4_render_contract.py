@@ -562,3 +562,11 @@ def test_the_out_of_frame_line_names_nothing_when_the_whole_picture_was_not_sent
     assert rc.picture_extras(rec, plan)
     assert rc.picture_extras(rec, plan, sent={"CHAR:C_HANA"}) == []
     assert rc.picture_extras(rec, plan, sent={"WORLD:BG:LOFT:room_loft.master"})
+
+
+def test_every_contract_code_has_its_level():
+    holds = (rc.OBJECT_REFERENCE_MISSING, rc.OBJECT_REFERENCE_STALE, rc.REFERENCE_BUDGET, rc.KEYFRAME_UNCOMPILED,
+             rc.KEYFRAME_STALE, rc.CONTRACT_UNAVAILABLE)
+    assert {c: g.LEVEL[c] for c in holds} == {c: g.HOLD for c in holds}
+    assert {c: g.LEVEL[c] for c in (*rc.PROSE_CODES, rc.UNAPPROVED_BLOCK)} == \
+        {c: g.NOTE for c in (*rc.PROSE_CODES, rc.UNAPPROVED_BLOCK)}

@@ -293,6 +293,18 @@ SWITCHES: tuple[S, ...] = (
       interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
                  "rc4_fact_gate_enabled", "rc4_picture_pins_enabled", "rc4_rc3_reference_roles_enabled",
                  "rc4_record_voices_enabled", "rc4_request_record_enabled", "rc4_video_request_keyframes_enabled")),
+    S("rc4_render_contract_enabled", "C", "Fact authority Slice 4: with the fact gate and the shot's approved layout, "
+      "keyframe requests are compiled as FACTS and SHOT with contradicting prose removed and each object's design "
+      "picture sent; the clip repeats its keyframe's WORLD and holds when the keyframe is not current",
+      needs=("rc4_fact_gate_enabled",),
+      # Like CC-1 it acts only inside the fact gate, so it meets every switch the gate meets. In the local set the gate
+      # holds every shot, so this flip and its pairs equal the gate's footprint and reach no on-path; the on-paths are
+      # tested in tests/test_rc4_slice4_render_contract_jobs.py, the off paths in test_rc4_render_contract_off_baseline.
+      # CC-1 and CC-2 act inside the gate too, so the clip's reads meet theirs.
+      interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
+                 "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_picture_pins_enabled",
+                 "rc4_rc3_reference_roles_enabled", "rc4_record_voices_enabled", "rc4_request_record_enabled",
+                 "rc4_video_request_keyframes_enabled")),
     S("rc4_cast_context_enabled", "CC", "CC-4: a keyframe, storyboard, 06 and clip job builds the Step 3 package once "
       "(a memo shared by the job's readers); keyframes and clips store castContext (profile, digest, versions)"),
     S("rc4_record_names_enabled", "CC", "CC-11: the reference labels of one person's pictures at two ages say which age, "

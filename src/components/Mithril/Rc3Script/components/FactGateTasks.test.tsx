@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { translate, type TranslationKey } from '@/lib/i18n';
 import type { Rc3FactGate } from '../../services/firestore/types';
-import { FACT_WORDS, FactGateTasks } from './FactGateTasks';
+import { FACT_WORDS, FactGateTasks, textHeldAtStep5 } from './FactGateTasks';
 import { shotLabel } from '../utils/shotLabels';
 
 /**
@@ -90,5 +90,19 @@ describe('FactGateTasks', () => {
     for (const lang of ['ko', 'en'] as const) for (const key of Object.values(FACT_WORDS)) expect(translate(key, lang)).not.toBe(key);
     show({ status: 'hold', tasks: [{ ...GATE.tasks![0], code: 'FACT_SOMETHING_NEW' }] });
     expect(screen.getByText(t('rc3_fact_other'))).toBeTruthy();
+  });
+});
+
+describe('textHeldAtStep5 (Slice 4)', () => {
+  const task = (step: string, code: string, level: 'hold' | 'note' = 'hold') =>
+    ({ step, code, level, subject: 's', message: 'm', shots: ['SH1'] });
+  it('is true only for a Step 5 hold of the storyboard text itself', () => {
+    expect(textHeldAtStep5({ status: 'hold', tasks: [task('step5', 'FACT_FIRST_MOMENT')] } as never)).toBe(true);
+    expect(textHeldAtStep5({ status: 'hold', tasks: [task('step5', 'FACT_DOOR_CONFLICT')] } as never)).toBe(true);
+    expect(textHeldAtStep5({ status: 'hold', tasks: [task('step5', 'FACT_OBJECT_CONFLICT')] } as never)).toBe(true);
+    expect(textHeldAtStep5({ status: 'hold', tasks: [task('step4', 'FACT_FIRST_MOMENT')] } as never)).toBe(false);
+    expect(textHeldAtStep5({ status: 'hold', tasks: [task('step5', 'FACT_VIEW_MISSING')] } as never)).toBe(false);
+    expect(textHeldAtStep5({ status: 'hold', tasks: [task('step5', 'FACT_FIRST_MOMENT', 'note')] } as never)).toBe(false);
+    expect(textHeldAtStep5(null)).toBe(false);
   });
 });

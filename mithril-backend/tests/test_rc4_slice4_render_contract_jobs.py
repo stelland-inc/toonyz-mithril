@@ -482,3 +482,187 @@ async def test_the_page_is_told_the_contract_runs_only_with_the_gate(monkeypatch
     _switches(monkeypatch, gate=gate, contract=contract)
     config = await rc3_approvals.rc3_config(None)
     assert ("renderContract" in config) is sent and config.get("renderContract", True) is True
+
+
+# --- phase end, mutation remediation (campaigns on fb88a3c0c) ---------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_stored_contract_says_what_was_sent_and_from_what(monkeypatch, registered):  # noqa: F811
+    from app.core import rc3_direction
+
+    def prepare(state):
+        state.runs.direction["viewpoints"] = {SHOT: {"stand": "C_MINA", "by": "owner", "at": "t"}}
+        state.runs.direction["approval"] = {**state.runs.direction["approval"],
+                                            "viewpointsDigest": g.viewpoints_digest(state.runs.direction)}
+
+    state, *_ = await _draw(monkeypatch, prepare)
+    frame = state.runs.frame
+    assert "renderContract" in frame, [(f["code"], f["message"][:120]) for f in frame["factGate"]["findings"]]
+    c = frame["renderContract"]
+    assert set(c) == {"schema", "facts", "factsDigest", "shot", "shotDigest", "sourcesDigest", "references",
+                      "validation", "contractId", "worldExtras", "imageKey"}
+    assert set(c["shot"]) == {"firstMoment", "framing", "prose", "performance"}
+    assert c["shot"]["prose"] == "Mina lies on the single bed.\n\nSoft morning light. Render a medium shot."
+    assert c["shot"]["framing"].startswith("FRAMING (") and c["shot"]["performance"].startswith("PERFORMANCE (")
+    assert c["facts"]["camera"]["stand"] == "C_MINA" and c["worldExtras"] is None
+    fr = state.runs.storyboard["storyboard"]["frames"][0]
+    assert c["sourcesDigest"] == rc.sources_digest(fr, rc3_direction.shot_text(state.runs.direction["direction"], SHOT),
+                                                   state.runs.direction["viewpoints"][SHOT])
+    assert [r["field"] for r in c["validation"]["removed"]] == ["05"] and c["validation"]["dropped"] == []
+    bed = next(r for r in c["references"] if r["kind"] == "object")
+    assert bed["viewId"] == "master" and bed["assetId"] == "DESIGN:room_flat.obj_bed"
+    assert state.queue.failures == []
+
+
+@pytest.mark.asyncio
+async def test_a_design_hold_fails_the_frame_as_an_invalid_request(monkeypatch, registered):  # noqa: F811
+    from app.workers.handlers import rc3_frame_generation as handler
+
+    monkeypatch.setattr(handler, "_provider_max", lambda: 2)
+    state, *_ = await _draw(monkeypatch)
+    assert state.queue.failures[0][0] == "invalid_request" and state.runs.frame["status"] == "failed"
+    assert any(f["code"] == rc.REFERENCE_BUDGET for f in state.runs.frame["factGate"]["findings"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("redraw", [False, True])
+async def test_a_redraw_keeps_two_places_for_its_neighbours_and_a_first_draw_one(monkeypatch, registered, redraw):  # noqa: F811
+    """Re-review Low 3: with the neighbour redraw on, two places are kept only for a frame that has a picture."""
+    from app.services import rc4_render_contract as service
+    from app.workers.handlers import rc3_frame_generation as handler
+
+    monkeypatch.setattr(handler.settings, "rc3_neighbour_redraw_enabled", True)
+    seen: list[int] = []
+    real = service.design_references
+
+    async def spy(entries, download, room, shot_id, reserve=0):
+        seen.append(reserve)
+        return await real(entries, download, room, shot_id, reserve=reserve)
+
+    monkeypatch.setattr(handler.rc4_render_contract_service, "design_references", spy)
+
+    def prepare(state):
+        if redraw:
+            state.runs.frame = {**(state.runs.frame or {}), "imageKey": "old.png", "imageUrl": "https://cdn/old.png"}
+
+    await _draw(monkeypatch, prepare)
+    assert seen == [2 if redraw else 0]
+
+
+@pytest.mark.asyncio
+async def test_a_previous_shot_drawn_from_another_stand_is_not_current(monkeypatch, registered):  # noqa: F811
+    from app.core import rc3_direction
+    from app.workers.handlers import rc3_frame_generation as handler
+
+    monkeypatch.setattr(handler.settings, "rc3_sequential_keyframes_enabled", True)
+    monkeypatch.setattr(handler.settings, "rc3_neighbour_redraw_enabled", False)
+    monkeypatch.setattr(handler.rc4_fact_gate, "fresh", lambda *a, **k: True)
+
+    def prepare(state):
+        real = state.runs.get_frame
+        frames = state.runs.storyboard["storyboard"]["frames"]
+        frames.insert(0, {**copy.deepcopy(frames[0]), "shot_id": "S02_SH01"})
+        frames[1]["shot_id"] = "S02_SH02"
+        before = frames[0]
+        state.runs.direction["viewpoints"] = {"S02_SH01": {"stand": "C_JUN"}}
+
+        async def get_frame(*ids):
+            if ids[-1] == "S02_SH01":
+                text = rc3_direction.shot_text(state.runs.direction["direction"], "S02_SH01")
+                return {"status": "done", "imageUrl": "https://cdn/prev.png", "imageKey": "prev",
+                        "factGate": {"status": g.PASS, "imageKey": "prev", "snapshot": {}, "versions": {}},
+                        "renderContract": {"imageKey": "prev", "sourcesDigest": rc.sources_digest(
+                            before, text, {"stand": "C_MINA"})}}  # drawn from another stand
+            return await real(*ids)
+
+        state.runs.get_frame = get_frame
+        state.job.rc3_shot_id = "S02_SH02"
+
+    state, *_ = await _draw(monkeypatch, prepare, shot="S02_SH02")
+    assert "https://cdn/prev.png" not in state.downloads
+
+
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+async def test_the_clip_records_which_keyframe_contract_it_starts_from(monkeypatch, registered):  # noqa: F811
+    keyframe, *_ = await _draw(monkeypatch)
+    keyframe.runs.frame["renderContract"]["worldExtras"] = "- The room picture also shows the desk; TEST."
+    state, result, submits = await _clip(monkeypatch, keyframe)
+    assert result["status"] == "completed", state.queue.failures
+    clip = state.runs.clips[SHOT]
+    kc = keyframe.runs.frame["renderContract"]
+    assert clip["renderContract"] == {"factsDigest": kc["factsDigest"], "sourcesDigest": kc["sourcesDigest"],
+                                      "keyframeContractId": kc["contractId"],
+                                      "keyframeImageKey": keyframe.runs.frame["imageKey"]}
+    prompt = submits[0].model_dump()["prompt"]
+    assert "- The room picture also shows the desk; TEST.\n" + rc.CLIP_RULE in prompt  # the keyframe's line, word for word
+
+
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+async def test_the_clip_s_removed_sentences_are_notes_of_06(monkeypatch, registered):  # noqa: F811
+    keyframe, *_ = await _draw(monkeypatch)
+    state, result, _submits = await _clip(monkeypatch, keyframe,
+                                          video_text="Keep the shoe shelf visible in the background. Slow push-in.")
+    notes = [f for f in state.runs.clips[SHOT]["factGate"]["findings"] if f["code"] == rc.PROSE_NOT_IN_VIEW]
+    assert notes and notes[0]["subject"] == f"{SHOT}:06:0" and notes[0]["level"] == g.NOTE
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reset, code, status", [("recompile", "recompile_off", 409)])
+async def test_route_refusals_have_their_status(monkeypatch, edit, reset, code, status):
+    sr, service = edit
+    _switches(monkeypatch, contract=False)
+    with pytest.raises(HTTPException) as err:
+        await sr.route.edit_rc3_storyboard(sr._edit_request(service, reset=reset, fields=None), sr.USER)
+    assert (err.value.status_code, err.value.detail["code"]) == (status, code)
+    assert err.value.detail["message"] == "Rewriting a frame from the Direction is not switched on"
+
+
+@pytest.mark.asyncio
+async def test_the_route_s_recompile_refusals_and_records_exactly(monkeypatch, edit):
+    from app.core import rc3_storyboard
+    from app.services import rc4_render_contract as service_mod
+
+    sr, service = edit
+    _switches(monkeypatch)
+    with pytest.raises(HTTPException) as err:
+        await sr.route.edit_rc3_storyboard(sr._edit_request(service, reset="recompile", fields=None, shot_id=None),
+                                           sr.USER)
+    assert (err.value.status_code, err.value.detail) == (404, {"code": "shot_not_found", "message":
+                                                               "reset=recompile needs shot_id", "errors": []})
+    with pytest.raises(HTTPException) as err:
+        await sr.route.edit_rc3_storyboard(sr._edit_request(service, reset="recompile", fields=None,
+                                                            shot_id="NOPE"), sr.USER)
+    assert err.value.status_code == 404 and err.value.detail["message"] == "Shot NOPE is not in this storyboard"
+
+    async def unavailable(*a, **k):
+        raise service_mod.RecompileUnavailableError("store down")
+
+    monkeypatch.setattr(service_mod, "recompile_plan", unavailable)
+    with pytest.raises(HTTPException) as err:
+        await sr.route.edit_rc3_storyboard(sr._edit_request(service, reset="recompile", fields=None), sr.USER)
+    assert (err.value.status_code, err.value.detail["code"]) == (503, "recompile_unavailable")
+    assert err.value.detail["message"] == "The Direction or the approved facts could not be read: store down"
+    assert service.calls == []
+    _plan(monkeypatch, {}, [{"field": "start_state", "code": "X", "phrase": "p", "fact": "f"}])
+    await sr.route.edit_rc3_storyboard(sr._edit_request(service, reset="recompile", fields=None), sr.USER)
+    assert service.calls[-1][7] == [{"kind": "recompile", "shotId": sr.FIRST, "field": None, "before": None,
+                                     "after": None, "removed": [{"field": "start_state", "code": "X", "phrase": "p",
+                                                                 "fact": "f"}]}]
+    assert service.kwargs["source_ko_change"] == {"reset": None, "shot_id": sr.FIRST, "fields": {}, "source_ko": None}
+    monkeypatch.setattr(rc3_storyboard, "keep_frame", lambda doc, direction, shot: (doc["storyboard"], [
+        {"kind": "keep", "shotId": shot, "field": None, "before": None, "after": None}]))
+    _plan(monkeypatch, {"start_state": "x"}, [])
+    with pytest.raises(HTTPException) as err:
+        await sr.route.edit_rc3_storyboard(sr._edit_request(service, reset="keep", fields=None), sr.USER)
+    assert err.value.status_code == 409 and err.value.detail["message"] == (
+        "This frame's text contradicts the Direction or the approved facts; rewrite it from the Direction instead of "
+        "keeping it")
+    _plan(monkeypatch, {}, [])
+    await sr.route.edit_rc3_storyboard(sr._edit_request(service, reset="keep", fields=None), sr.USER)
+    assert [r["kind"] for r in service.calls[-1][7]] == ["keep"]  # a clean frame is kept
+    calls = _plan(monkeypatch, {}, [])
+    await sr.route.edit_rc3_storyboard(sr._edit_request(service, reset="recompile", fields=None), sr.USER)
+    assert calls == [(sr.FIRST, sr.FIRST)]
