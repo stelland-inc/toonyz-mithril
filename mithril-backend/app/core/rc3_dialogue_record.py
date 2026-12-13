@@ -127,7 +127,10 @@ def attribution(record: dict[str, Any] | None, clips: list[dict[str, Any]], *, b
                 out.append({"lineId": line_id, "code": VOICE_SPEAKER_MISMATCH,
                             "message": f"{line_id} is {line.get('speaker')}'s, the clip voiced {voice.get('speaker')}"})
             elif bible and voice and not voice.get("profile"):
-                out.append({"lineId": line_id, "code": NO_BIBLE_VOICE, "message": f"{line_id} has no Voice Bible voice"})
+                # Phase B review M-2: a render sent without its voice references (the provider chose the voice) says so.
+                why = " (the voice references were dropped)" if voice.get("referencesDropped") else ""
+                out.append({"lineId": line_id, "code": NO_BIBLE_VOICE,
+                            "message": f"{line_id} has no Voice Bible voice{why}"})
             continue
         layers = clip.get("dialogueLayers") or {}
         placed = {layer.get("lineId"): layer for layer in layers.get("placed") or []}

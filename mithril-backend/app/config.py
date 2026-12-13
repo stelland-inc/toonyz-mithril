@@ -1254,7 +1254,10 @@ class Settings(BaseSettings):
     # ``step3_changed`` (409) naming the changed script IDs, and a carry-over copies frames and clips only from a
     # Direction built from the same approved records. Compares the package the Direction stored (E-03) with one built now
     # (C-07's gated reader): an unknown answer (no stored package, records switch off, a read that fails) refuses
-    # nothing. Off: nothing is read and every response is as before. In no quality profile.
+    # nothing. Phase B review M-4: the storyboard, frame, video-plan and clip jobs (re-voice too) also ask when they run,
+    # before anything is paid for, against the job's own build (the job's one-package memo opens with this switch), and
+    # a refused job fails with ``step3_changed`` (``errorCode``, or the clip's error code), shown in the page's words.
+    # Off: nothing is read and every response and document is as before. In no quality profile.
     rc4_step3_staleness_enabled: bool = False
     # CC-7 (character consistency audit 2026-12-11, G-05; app/core/rc4_record_voice.py): a clip's voices come from the
     # speakers' approved Step 3 records and the Voice Bible. The native clip's voice references (#1041) are the Voice
@@ -1299,10 +1302,11 @@ class Settings(BaseSettings):
     # rc3_identity_assets_enabled to act. Off: nothing is read and every request is as before. In no profile.
     rc4_approved_crops_enabled: bool = False
     # CC-4 (character consistency audit 2026-12-11, section 6.2): one cast context per consumer profile
-    # (app/core/rc4_cast_context.py): a keyframe, clip and storyboard job builds the Step 3 package once (a memo shared by
-    # every reader of the job) and stores castContext (the profile, the digest of the approved versions and pictures it
-    # was given, the versions). Direction's planning profile is not offered (CD-61). Off: every build and document as
-    # before. In no profile.
+    # (app/core/rc4_cast_context.py): keyframes, clips, storyboards and video plans store castContext (the profile, the
+    # digest of what each was sent of the approved versions and pictures, the versions). A keyframe, clip, storyboard or
+    # video plan job builds the Step 3 package once (a memo shared by every reader of the job) with this switch or with
+    # CC-6, CC-7 or CC-11 on (Phase B review M-3: the memo changes no request). Direction's planning profile is not
+    # offered (CD-61). Off (and those three off): every build and document as before. In no profile.
     rc4_cast_context_enabled: bool = False
     # CC-8 (character consistency audit G-09): a keyframe's references, identity crops and cast context travel with its
     # picture into history and come back with it on a restore (never the outgoing draw's). Built on R0.4's reference

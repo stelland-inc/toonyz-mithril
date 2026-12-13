@@ -130,11 +130,19 @@ def _pictures(pin: Any, sent: Any, crops_only: bool = False) -> list[dict[str, A
     return sorted(out, key=lambda p: (p["kind"], p["imageRef"]))
 
 
+_OWN = object()  # person(): no label given, the projection names the person itself
+
+
 def person(package: dict[str, Any] | None, script_id: str, scene_id: str | None, profile: str, *,
-           face_hidden: bool = False, pin: Any = None,
-           sent: Any = None) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+           face_hidden: bool = False, pin: Any = None, sent: Any = None, label: Any = _OWN,
+           looked: bool = True, height: bool = True) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     """``(the ID's projection for ``profile``, its source)`` or ``(None, {id, reason})``. Only the profile's fields
-    (and, for a picture profile, ``pictures``: the pictures of this person ``sent``, see ``_pictures``)."""
+    (and, for a picture profile, ``pictures``: the pictures of this person ``sent``, see ``_pictures``).
+
+    Phase B review M-1 (what a draw or clip was actually sent): ``label``, the name its labels used (CC-11's aged name
+    when that was sent; None: no name was sent); ``looked`` False: C-06 did not send this person's look, so no look words are recorded;
+    ``height`` False: no height was sent for this person (``project``'s ``heights``: the IDs whose height SCALE stated;
+    None: every height, as before)."""
     if profile not in PROFILES:
         raise UnknownProfileError(profile)
     fields, with_pictures = PROFILES[profile]
@@ -156,9 +164,16 @@ def person(package: dict[str, Any] | None, script_id: str, scene_id: str | None,
                               if parts.get(k) and not (look["faceHidden"] and k in looks.FACE)},
                      costume={k: parts[k] for k in QA_COSTUME if parts.get(k)},
                      height=looks.height_of(package or {}, script_id, scene_id))
-        display = (found["name"] or {}).get(looks.LOOK_LANGUAGE) or script_id
-        aged = names.age_words(package).get(script_id)
-        found["label"] = f"{display} ({aged})" if aged else display
+        if label is not _OWN:
+            found["label"] = label
+        else:
+            display = (found["name"] or {}).get(looks.LOOK_LANGUAGE) or script_id
+            aged = names.age_words(package).get(script_id)
+            found["label"] = f"{display} ({aged})" if aged else display
+        if not looked:
+            found.update(anchorLine=None, costumeLine=None, anchors={}, costume={})
+        if not height:
+            found["height"] = None
     if "gender" in fields or "ageCategory" in fields:
         facts = voice.speaker_facts(package, script_id)
         if facts is None:
@@ -173,8 +188,8 @@ def person(package: dict[str, Any] | None, script_id: str, scene_id: str | None,
 
 
 def project(package: dict[str, Any] | None, script_ids: Any, scene_id: str | None, profile: str, *,
-            face_hidden: Any = (), pins: dict[str, Any] | None = None,
-            sent: dict[str, Any] | None = None) -> dict[str, Any]:
+            face_hidden: Any = (), pins: dict[str, Any] | None = None, sent: dict[str, Any] | None = None,
+            labels: dict[str, str] | None = None, looked: Any = None, heights: Any = None) -> dict[str, Any]:
     """The cast context of ``script_ids`` for ``profile``: ``{schema, profile, sceneId, people, left, versions,
     digest}``. ``people``: ID -> projection; ``left``: why each other ID has none; ``versions``: record key ->
     ``{version, digest}``. ``pins``: CC-1's pins by asset ID (``CHAR:<id>``); ``sent``: ID -> the references the request
@@ -191,7 +206,10 @@ def project(package: dict[str, Any] | None, script_ids: Any, scene_id: str | Non
     versions: dict[str, dict[str, Any]] = {}
     for script_id in sorted({i for i in script_ids or () if isinstance(i, str) and i}):
         projection, source = person(package, script_id, scene_id, profile, face_hidden=script_id in hidden,
-                                    pin=(pins or {}).get(f"CHAR:{script_id}"), sent=(sent or {}).get(script_id))
+                                    pin=(pins or {}).get(f"CHAR:{script_id}"), sent=(sent or {}).get(script_id),
+                                    label=labels.get(script_id) if labels is not None else _OWN,
+                                    looked=looked is None or script_id in looked,
+                                    height=heights is None or script_id in heights)
         if projection is None:
             left.append(source)
             continue
@@ -253,3 +271,11 @@ def one_package() -> Iterator[None]:
 def memo() -> dict[tuple[str, str], Any] | None:
     """The job's memo, or None outside ``one_package`` (every build as before)."""
     return _MEMO.get()
+
+
+def memo_built(project_id: str) -> dict[str, Any] | None:
+    """Phase B review L-2: the package the job already built for ``project_id`` (one run per job), or None: outside a
+    memo, before the job's first build, or when that build was refused."""
+    held = [answer[0] for (project, _run), answer in (_MEMO.get() or {}).items()
+            if project == project_id and isinstance(answer, tuple) and isinstance(answer[0], dict)]
+    return held[0] if len(held) == 1 else None

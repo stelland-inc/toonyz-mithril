@@ -265,8 +265,9 @@ SWITCHES: tuple[S, ...] = (
       needs=("rc3_visual_qa_enabled", "rc3_scene_graph_enabled", "rc3_sheet_look_enabled")),
     # Character consistency (audit 2026-12-11, roadmap CC-1..CC-14), work/character-identity.
     S("rc4_step3_staleness_enabled", "CC", "CC-3: a direction whose approved Step 3 records changed feeds nothing "
-      "(approval, storyboard, frame, video plan, clip and cut refuse step3_changed); carry-over only between directions "
-      "built from the same records"),
+      "(approval, storyboard, frame, video plan, clip and cut refuse step3_changed, and the storyboard, frame, plan and "
+      "clip jobs ask again before any paid call, Phase B review M-4); carry-over only between directions built from the "
+      "same records"),
     S("rc4_record_voices_enabled", "CC", "CC-7: native clip voices are the Voice Bible voices the plan measured; gender "
       "and life stage from the approved Step 3 record; a voice the Bible refuses stops the clip",
       # Review M-1: the plan and its clips read the same approved records only while CC-3 refuses a changed one.
@@ -305,12 +306,19 @@ SWITCHES: tuple[S, ...] = (
                  "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_picture_pins_enabled",
                  "rc4_rc3_reference_roles_enabled", "rc4_record_voices_enabled", "rc4_request_record_enabled",
                  "rc4_video_request_keyframes_enabled")),
-    S("rc4_cast_context_enabled", "CC", "CC-4: a keyframe, storyboard, 06 and clip job builds the Step 3 package once "
-      "(a memo shared by the job's readers); keyframes and clips store castContext (profile, digest, versions)"),
+    S("rc4_cast_context_enabled", "CC", "CC-4: keyframes, storyboards (05), video plans (06), clips, their visual QA "
+      "checks and the clip's voices store a cast context (profile, digest, versions) of what each was sent; the job's "
+      "one-package memo opens with it or with CC-6, CC-7 or CC-11 (Phase B review M-3)",
+      # Phase B review L-8: it records for 05 through the planning switch, for 06 through CC-6, for QA through D-04 and
+      # C-06, and for the voices through CC-7; it labels as CC-11 sent. NOT_REACHED here (it changes no request).
+      interacts=("rc3_step3_planning_enabled", "rc4_approved_look_text_enabled", "rc4_record_check_questions_enabled",
+                 "rc4_record_names_enabled", "rc4_record_voices_enabled", "rc4_video_plan_look_enabled")),
     S("rc4_cast_integrity_enabled", "CC", "CC-8: a keyframe's references, identity crops and cast context travel with "
       "its picture into history and back on a restore", needs=("rc3_reference_integrity_enabled",)),
     S("rc4_record_names_enabled", "CC", "CC-11: the reference labels of one person's pictures at two ages say which age, "
-      "from the approved Step 3 record (names and prompt text unchanged)"),
+      "from the approved Step 3 record (names and prompt text unchanged)",
+      # Phase B review L-8: its age words meet CC-2's crop labels and CC-7's native voice labels. NOT_REACHED here.
+      interacts=("rc4_approved_crops_enabled", "rc4_record_voices_enabled")),
     S("rc4_video_plan_look_enabled", "CC", "CC-6: the video plan (06) describes each character by its approved Step 3 look "
       "(C-12's words) in place of the Korean sheet description; asset IDs unchanged",
       needs=("rc4_step3_staleness_enabled",)),

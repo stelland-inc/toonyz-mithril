@@ -296,6 +296,14 @@ describe('VideoSection', () => {
     expect(within(detail).getByText(t('rc3_video_checks_clean'))).toBeTruthy();
   });
 
+  it("Phase B review M-4: a plan CC-3 refused in the worker reads in the page's words", () => {
+    show([plan({ status: 'failed', generation: null, errorCode: 'step3_changed',
+                 error: { stage: null, message: 'raw english refusal' } })]);
+    renderSection();
+    expect(document.body.textContent).toContain(t('rc3_job_refused_step3_changed'));
+    expect(screen.queryByText(/raw english refusal/)).toBeNull();
+  });
+
   it('shows plan errors and offers no Generate', () => {
     show([plan({ status: 'failed', planChecks: ['ASPECT_MISMATCH'], generation: null, error: { stage: null, message: 'stopped' } })]);
     renderSection();
@@ -440,6 +448,14 @@ describe('VideoSection', () => {
       renderSection();
       expect((screen.getByTestId('clip-revoice-SH1') as HTMLButtonElement).disabled).toBe(true);
       expect(screen.getByTestId('clip-revoice-status-SH1').textContent).toBe(t('rc3_video_revoice_running'));
+      cleanup();
+      // Phase B review M-4: a re-voice CC-3 refused in the worker reads in the page's words.
+      show([plan()], [withRaw, clip('SH2', { revoice: { status: 'failed',
+                                                         error: { code: 'step3_changed', message: 'raw english' } } })]);
+      renderSection();
+      expect(screen.getByTestId('clip-revoice-status-SH2').textContent).toBe(
+        interpolate(t('rc3_video_revoice_failed'), { error: t('rc3_job_refused_step3_changed') })
+      );
     } finally {
       revoiceFlag.on = false;
     }

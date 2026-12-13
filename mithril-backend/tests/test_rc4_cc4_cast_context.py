@@ -243,11 +243,16 @@ async def test_inside_a_job_the_package_is_built_once_per_project_and_run(monkey
 
 
 @pytest.mark.asyncio
-async def test_the_job_scope_opens_the_memo_only_with_the_switch(monkeypatch):
-    monkeypatch.setattr(get_settings(), SWITCH, False)
+@pytest.mark.parametrize("switch", [SWITCH, "rc4_video_plan_look_enabled", "rc4_record_voices_enabled",
+                                    "rc4_record_names_enabled"])
+async def test_the_job_scope_opens_the_memo_with_any_phase_b_reader(monkeypatch, switch):
+    """Phase B review M-3: CC-6, CC-7 and CC-11 read the package in the same job as CC-4, and read one build with any of
+    them on; all four off, nothing is opened (every build as before)."""
+    for name in (SWITCH, "rc4_video_plan_look_enabled", "rc4_record_voices_enabled", "rc4_record_names_enabled"):
+        monkeypatch.setattr(get_settings(), name, False)
     with svc.job_scope():
         assert C.memo() is None
-    monkeypatch.setattr(get_settings(), SWITCH, True)
+    monkeypatch.setattr(get_settings(), switch, True)
     with svc.job_scope():
         assert C.memo() == {}
     assert C.memo() is None
@@ -415,6 +420,8 @@ async def test_review_l1_a_keyframe_records_an_approved_pinned_hidden_face_as_dr
         people = sorted(a[len("CHAR:"):] for a in sources if a.startswith("CHAR:") and sources[a].get("imageRef"))
         box["first"] = people[0]
         box["package"], box["scene"] = person_package(state.runs.direction, "S02_SH01", people)
+        for entry in box["package"]["entries"].values():  # Phase B review M-1: a height the draw does not send
+            entry["facts"]["shared.height"] = {"ko": "158 cm", "en": "158 cm"}
 
         async def package_for(runs, project_id, run_id):
             return box["package"], None
@@ -440,11 +447,20 @@ async def test_review_l1_a_keyframe_records_an_approved_pinned_hidden_face_as_dr
                          pins={f"CHAR:{i}": {"schema": "rc4.picture_pin.v1",
                                              "imageRef": state.runs.direction["assetSources"][f"CHAR:{i}"]["imageRef"],
                                              "sha256": fixed} for i in sent},
-                         sent=svc.sent_of(state.runs.frame["references"]))
+                         sent=svc.sent_of(state.runs.frame["references"]),
+                         labels=svc.labels_sent(state.runs.frame["references"],
+                                                state.provider.requests[-1][0].reference_labels),
+                         looked=set(), heights=set())  # Phase B review M-1: C-06 is off; SCALE stated no height
     assert stored["digest"] == expected["digest"]  # the hidden face, the pins' bytes and the scene all counted
-    assert expected["people"][box["first"]]["faceHidden"] is True and "eyes" not in expected["people"][box["first"]][
-        "anchorLine"]
+    assert expected["people"][box["first"]]["faceHidden"] is True
     assert all(p["sha256"] == fixed for i in sent for p in expected["people"][i]["pictures"])
+    # Phase B review M-1: each label is the one the image model was sent; no look words or height were sent, none claimed.
+    request = state.provider.requests[-1][0]
+    for i in sent:
+        person = expected["people"][i]
+        first = next(n for n, r in enumerate(state.runs.frame["references"]) if r.get("assetId") == f"CHAR:{i}")
+        assert person["label"] == request.reference_labels[first]
+        assert person["anchorLine"] is None and person["costumeLine"] is None and person["height"] is None
 
 
 @pytest.mark.asyncio

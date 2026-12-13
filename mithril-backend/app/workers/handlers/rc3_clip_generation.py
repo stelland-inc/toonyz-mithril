@@ -94,6 +94,7 @@ from app.services import rc4_record_voice as rc4_record_voice_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services import rc4_render_contract as rc4_render_contract_service
 from app.services import rc4_cast_context as rc4_cast_context_service
+from app.services import rc4_step3_staleness
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
     get_seedance_token_cost,
@@ -257,6 +258,7 @@ async def process_rc3_clip(job_id: str) -> dict:
             STATE_UNAVAILABLE,
             SHOT_INPUT_CHANGED,
             ELEVENLABS_KEY_MISSING,
+            rc4_step3_staleness.STEP3_CHANGED,  # M-4 review M-b: every clip of a stale Direction would be refused too
         ):
             await _fail_queued(ids, plan_id, stop.code, message, keep_held=stop.code == STATE_UNAVAILABLE)
     except Exception as exc:
@@ -295,6 +297,7 @@ def _job_error_code(code: str) -> str:
         LINE_TOO_LONG,
         ELEVENLABS_KEY_MISSING,
         rc4_fact_gate.ERROR,  # Fact authority: held before anything was paid
+        rc4_step3_staleness.STEP3_CHANGED,  # Phase B review M-4: refused before anything was paid
     ) else "provider_error"
 
 
@@ -756,9 +759,13 @@ async def _check_clip(
         return None
 
 
-def _voice_trace(ref: Any) -> dict[str, Any]:
+def _voice_trace(ref: Any, dropped: bool = False) -> dict[str, Any]:
     """CC-7: what a native voice reference records beyond its voice: the Voice Bible profile and the speaker's approved
-    Step 3 record, each only when known (with the switch off neither is, and the entry is as before)."""
+    Step 3 record, each only when known (with the switch off neither is, and the entry is as before). Phase B review
+    M-2 (``dropped``): a render that went out without the voice references spoke no approved voice, so neither is
+    claimed, and the entry says the references were dropped."""
+    if dropped and (getattr(ref, "profile", None) or getattr(ref, "record", None)):
+        return {"referencesDropped": True}
     out: dict[str, Any] = {}
     if getattr(ref, "profile", None):
         out["profile"] = ref.profile
@@ -899,6 +906,16 @@ async def _generate_in(
     await _check_balance(job.user_id, plan_job, job.id)
 
     previous = dict(next((c for c in clips if c.get("shotId") == shot_id), {}))
+    # Phase B review M-4 (CC-3, rc4_step3_staleness_enabled): a clip queued before an approved Step 3 record changed is
+    # refused here, before a voice or a render is paid for, against the job's own build. Off: nothing is read. M-4 review
+    # M-c: a durable retry whose own render is already on Seedance is not refused; that render was paid for, and is polled
+    # and booked as before.
+    in_flight = (settings.rc3_durable_runtime_enabled and previous.get("jobId") == job.id
+                 and previous.get("status") == "generating" and bool(previous.get("seedanceTaskId")))
+    stale = None if in_flight else await rc4_step3_staleness.worker_refusal(
+        runs, project_id, run_id, direction_id, direction_doc)
+    if stale is not None:
+        raise ClipStopped(rc4_step3_staleness.STEP3_CHANGED, stale, chain=False)
     # W4: the shot's state sheets and no reference to a destroyed object.
     sources, lasting_states = await state_sources(
         runs, project_id, direction_doc, shot_id, settings.rc3_state_refs_enabled, base=sources
@@ -1251,7 +1268,11 @@ async def _generate_in(
     cast_context = (await rc4_cast_context_service.for_references(
         runs, project_id, run_id, direction_doc, shot_id, [] if first_frame else request["references"], "clip",
         face_hidden=rc3_identity.face_hidden_ids(records) if records else (),
-        pins=(gate_kept or {}).get("pins"), extra={"mode": "first_frame" if first_frame else "references"})
+        pins=(gate_kept or {}).get("pins"), extra={"mode": "first_frame" if first_frame else "references"},
+        # Phase B review M-1: each person's name as the roster sent it; look words only for whom C-06 sent them (the clip
+        # profile has no height).
+        labels=rc4_cast_context_service.roster_names(bound.get("roster")),
+        looked=set((approved_look or {}).get("sent") or []))
         if settings.rc4_cast_context_enabled else None)
     if keyframe_refs is not None:
         # S3-409's measure (review M-3): only when there is something to compare. In first-frame mode the keyframe is
@@ -1780,7 +1801,8 @@ async def _generate_in(
             "nativeReason": native_result.native_reason,
             "lipsyncReportKey": native_result.report_key,
             "referenceAudio": [
-                {"speaker": r.speaker, "voiceId": r.voice_id, "url": r.url, **_voice_trace(r)} for r in native_refs
+                {"speaker": r.speaker, "voiceId": r.voice_id, "url": r.url, **_voice_trace(r, voice_refs_dropped)}
+                for r in native_refs
             ],
         }
         if native_found["lines"]:
@@ -1789,7 +1811,8 @@ async def _generate_in(
                     "lipsyncStatus": "applied",
                     "dialogueTiming": native_result.dialogue_timing,
                     "lipsyncVoice": [
-                        {"speaker": r.speaker, "voiceId": r.voice_id, **_voice_trace(r)} for r in native_refs
+                        {"speaker": r.speaker, "voiceId": r.voice_id, **_voice_trace(r, voice_refs_dropped)}
+                        for r in native_refs
                     ],
                     "voiceList": rc3_voices.VOICE_LIST_VERSION,
                 }
@@ -2294,6 +2317,11 @@ async def _revoice_in(
     previous = next((c for c in await runs.list_clips(*ids, plan_id) if c.get("shotId") == shot_id), None)
     if not direction_doc or not plan_doc or not plan_doc.get("plan") or not previous:
         raise ClipStopped("invalid_request", "RC3 direction, plan or clip not found", chain=False)
+    # Phase B review M-4 (CC-3): a re-voice queued before an approved Step 3 record changed is refused before a voice is
+    # paid for. Off: nothing is read.
+    stale = await rc4_step3_staleness.worker_refusal(runs, project_id, run_id, direction_id, direction_doc)
+    if stale is not None:
+        raise ClipStopped(rc4_step3_staleness.STEP3_CHANGED, stale, chain=False)
     # Audit P1.6 (VOX-12): a clip that shipped without its voice is its own raw render, so it can be
     # re-voiced over that video; no new Seedance render.
     raw_key = rc3_voice_identity.revoice_source(previous, settings.rc3_voice_identity_enabled)

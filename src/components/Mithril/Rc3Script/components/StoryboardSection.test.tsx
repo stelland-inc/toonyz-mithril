@@ -362,6 +362,25 @@ describe('StoryboardSection', () => {
     expect(screen.queryByTestId('video-section-stub')).toBeNull();
   });
 
+  it("Phase B review M-4: a storyboard or frame CC-3 refused in the worker reads in the page's words", () => {
+    show([storyboard({ status: 'failed', storyboard: null, errorCode: 'step3_changed',
+                       error: { stage: null, message: 'raw english refusal' } })]);
+    renderSection();
+    expect(document.body.textContent).toContain(translate('rc3_job_refused_step3_changed', 'ko'));
+    expect(screen.queryByText(/raw english refusal/)).toBeNull();
+  });
+
+  it("Phase B review M-4: a refused frame reads in the page's words; another failure keeps its own text", () => {
+    show([storyboard()], [frame('SH1', 0, { status: 'failed', imageKey: null, imageUrl: null, error: 'raw english refusal',
+                                            errorCode: 'step3_changed' }),
+                          frame('SH2', 1, { status: 'failed', imageKey: null, imageUrl: null, error: 'IMAGE FAILED',
+                                            errorCode: null })]);
+    renderSection();
+    expect(screen.getByTestId('frame-SH1').textContent).toContain(translate('rc3_job_refused_step3_changed', 'ko'));
+    expect(screen.getByTestId('frame-SH1').textContent).not.toContain('raw english refusal');
+    expect(screen.getByTestId('frame-SH2').textContent).toContain('IMAGE FAILED');
+  });
+
   it('a failed storyboard shows its error and no grid', () => {
     show([storyboard({ status: 'failed', storyboard: null, error: { stage: 'rc3_storyboard', message: 'schema broke' } })]);
     renderSection();

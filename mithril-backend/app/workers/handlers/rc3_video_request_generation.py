@@ -51,7 +51,7 @@ from app.prompts.rc3_shot_budget import BUDGET_REQUEST_DURATIONS_SEC, over_targe
 from app.prompts.rc3_templates import video_request_template
 from app.providers.llm import get_llm_provider
 from app.services import rc3_places as rc3_places_service
-from app.services import rc3_request_record, rc3_video_keyframes
+from app.services import rc3_request_record, rc3_video_keyframes, rc4_step3_staleness
 from app.services import rc4_cast_context as rc4_cast_context_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services import rc4_record_voice as rc4_record_voice_service
@@ -202,9 +202,13 @@ async def process_rc3_video_request(job_id: str) -> dict:
 
     recorder = CallRecorder(f"rc3/{project_id}/{run_id}/video/{job_id}", update_plan, job=job)
 
-    async def fail(code: str, message: str, plan_fields: dict[str, Any] | None = None) -> dict:
+    async def fail(code: str, message: str, plan_fields: dict[str, Any] | None = None,
+                   error_code: str | None = None) -> dict:
+        # Phase B review M-4: with CC-3 on, a failure says whether it is CC-3's refusal (``errorCode``, the page's words),
+        # and any other failure clears an earlier one. Off: the write is as before.
+        coded = {"errorCode": error_code} if rc4_step3_staleness.enabled() else {}
         await update_plan(
-            {**(plan_fields or {}), "status": "failed", "error": {"stage": None, "message": message}}
+            {**(plan_fields or {}), "status": "failed", "error": {"stage": None, "message": message}, **coded}
         )
         await job_queue_service.fail_job(job_id, code, message, retryable=False)
         return {"job_id": job_id, "status": "failed", "error": message}
@@ -235,6 +239,11 @@ async def process_rc3_video_request(job_id: str) -> dict:
                 summary = rc3_video.not_ready_summary(rc3_video.storyboard_not_ready(storyboard_doc, frames, sources))
                 message = f"{message}. Not ready: {summary}" if summary else message
             return await fail("invalid_request", message)
+        # Phase B review M-4 (CC-3, rc4_step3_staleness_enabled): a plan queued before an approved Step 3 record changed
+        # is refused here, before the voices or 06 are paid for, against the job's own build. Off: nothing is read.
+        stale = await rc4_step3_staleness.worker_refusal(runs, project_id, run_id, direction_id, direction_doc)
+        if stale is not None:
+            return await fail("invalid_request", stale, error_code=rc4_step3_staleness.STEP3_CHANGED)
         # Fact authority, Step 6 (rc4_fact_gate_enabled): every shot's facts and every keyframe the plan would use (its
         # current picture passed the gate, from facts still current), before any paid call (the voices, 06). A hold
         # fails the plan with its tasks (``factGate``). Off: nothing is read or written.
@@ -561,15 +570,17 @@ async def process_rc3_video_request(job_id: str) -> dict:
             looks_answer = await rc4_video_plan_look_service.plan_looks_for(runs, project_id, run_id, plan_scenes)
             assets_for_06, look_record = rc4_video_plan_look.with_record_looks(
                 direction_doc["assets"], looks_answer, direction_doc.get("assetSources"))
-            await update_plan({"videoPlanLook": look_record})
+            cast_fields: dict[str, Any] = {}
             if settings.rc4_cast_context_enabled and look_record.get("refused") is None and look_record.get("sent"):
                 # CC-4 (review H-1, H-2): only when CC-6 sent looks, exactly whom it sent them for, with their approved
-                # versions and a digest of the descriptions 06 got, before 06 is called.
+                # versions and a digest of the descriptions 06 got, before 06 is called. Phase B review L-6: in the same
+                # write as videoPlanLook (``for_sent`` never raises), not a second write after the paid measurement.
                 sent_assets = {s.get("assetId") for s in look_record["sent"]}
-                await update_plan({"castContext": await rc4_cast_context_service.for_sent(
-                    runs, project_id, run_id, "video_plan", [s.get("id") for s in look_record["sent"]],
+                cast_fields["castContext"] = await rc4_cast_context_service.for_sent(
+                    runs, project_id, run_id, "video_plan", [s.get("aliasOf") or s.get("id") for s in look_record["sent"]],
                     {a.get("asset_id"): a.get("description") for a in assets_for_06
-                     if isinstance(a, dict) and a.get("asset_id") in sent_assets})})
+                     if isinstance(a, dict) and a.get("asset_id") in sent_assets})
+            await update_plan({"videoPlanLook": look_record, **cast_fields})
             look_assets = {"assets": assets_for_06}  # nothing sent: the same assets, item for item
         payload = rc3_video.video_payload(
             run, direction_doc, storyboard_doc["storyboard"], brief, plan, neighbours, room_sets,
