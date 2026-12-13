@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { STEP3_CHANGED } from "@/lib/credits/refusal";
 import { Rc3Progress } from "./Rc3Progress";
 import { AlertCircle, CheckCircle, Clock, Cpu, ExternalLink, ImageIcon, LayoutGrid, Loader2, PencilLine, Play, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
 import { cn } from "@/ui";
@@ -286,7 +287,9 @@ function FrameCard({
             <div className="flex aspect-video items-center justify-center rounded-2xl border border-dashed border-line-strong bg-black/40 px-4 text-center text-sm text-ink-muted">
               {status === "failed" && frame?.error ? (
                 <span className="text-status-failed">
-                  {frame.factGate?.status === "hold" ? t("rc3_fact_frame_held") : frame.error}
+                  {frame.factGate?.status === "hold"
+                    ? t("rc3_fact_frame_held")
+                    : frame.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed") : frame.error}
                 </span>
               ) : (
                 t(FRAME_STATUS_KEYS[status])
@@ -294,7 +297,9 @@ function FrameCard({
             </div>
           )}
           {frame?.imageUrl && status === "failed" && frame.error && frame.factGate?.status !== "hold" && (
-            <div className="text-sm text-status-failed">{frame.error}</div>
+            <div className="text-sm text-status-failed">
+              {frame.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed") : frame.error}
+            </div>
           )}
           {/* Fact authority (review M6): what a held keyframe waits for, in plain words; the codes in the fold. */}
           {status === "failed" && frame?.factGate?.status === "hold" && <FactGateTasks gate={frame.factGate} />}
@@ -796,7 +801,8 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
           {storyboard.error && (
             <div className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2.5 text-sm text-status-failed">
               <span className="font-semibold">{t("rc3_script_error")}</span>
-              {storyboard.error.stage ? <span className="font-mono text-xs"> ({storyboard.error.stage})</span> : null}: {storyboard.error.message}
+              {storyboard.error.stage ? <span className="font-mono text-xs"> ({storyboard.error.stage})</span> : null}:{" "}
+              {storyboard.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed") : storyboard.error.message}
             </div>
           )}
           <FactGateTasks gate={storyboard.factGate} onOpenShot={showGrid ? setOpenShotId : undefined} />

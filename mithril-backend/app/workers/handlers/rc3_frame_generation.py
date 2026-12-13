@@ -63,6 +63,7 @@ from app.services import rc4_approved_look, rc4_render_pins
 from app.services import rc4_record_names as rc4_record_names_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services import rc4_cast_context as rc4_cast_context_service
+from app.services import rc4_step3_staleness
 from app.services import rc3_world_model as rc3_world_model_service
 from app.services import rc3_places as rc3_places_service
 from app.services import rc3_sheet_cards as rc3_sheet_cards_service
@@ -120,8 +121,11 @@ async def process_rc3_frame(job_id: str) -> dict:
     async def write_frame(fields: dict[str, Any]) -> None:
         await runs.upsert_frame(*ids, fields)
 
-    async def fail(code: str, message: str) -> dict:
-        await write_frame({"status": "failed", "error": message})
+    async def fail(code: str, message: str, error_code: str | None = None) -> dict:
+        # Phase B review M-4: with CC-3 on, a failure says whether it is CC-3's refusal (``errorCode``, the page's words),
+        # and any other failure clears an earlier one. Off: the write is as before.
+        coded = {"errorCode": error_code} if rc4_step3_staleness.enabled() else {}
+        await write_frame({"status": "failed", "error": message, **coded})
         await job_queue_service.fail_job(job_id, code, message, retryable=False)
         return {"job_id": job_id, "status": "failed", "error": message}
 
@@ -156,6 +160,11 @@ async def process_rc3_frame(job_id: str) -> dict:
         api_key = settings.gemini_api_key or ""
         if not api_key:
             return await fail("invalid_request", "No Gemini API key configured")
+        # Phase B review M-4 (CC-3, rc4_step3_staleness_enabled): a frame queued before an approved Step 3 record changed
+        # is refused here, before anything is paid for, against the job's own build. Off: nothing is read.
+        stale = await rc4_step3_staleness.worker_refusal(runs, project_id, run_id, direction_id, direction_doc)
+        if stale is not None:
+            return await fail("invalid_request", stale, rc4_step3_staleness.STEP3_CHANGED)
         rc3_step5_request_fixes.prime(direction_doc)  # S2-A fix pass H-1: what each scene carries (off: nothing)
 
         await progress.mark(job, "references", write_frame)

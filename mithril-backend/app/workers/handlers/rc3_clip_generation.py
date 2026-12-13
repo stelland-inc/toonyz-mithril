@@ -92,6 +92,7 @@ from app.services import rc4_record_names as rc4_record_names_service
 from app.services import rc4_record_voice as rc4_record_voice_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services import rc4_cast_context as rc4_cast_context_service
+from app.services import rc4_step3_staleness
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
     get_seedance_token_cost,
@@ -293,6 +294,7 @@ def _job_error_code(code: str) -> str:
         LINE_TOO_LONG,
         ELEVENLABS_KEY_MISSING,
         rc4_fact_gate.ERROR,  # Fact authority: held before anything was paid
+        rc4_step3_staleness.STEP3_CHANGED,  # Phase B review M-4: refused before anything was paid
     ) else "provider_error"
 
 
@@ -848,6 +850,11 @@ async def _generate_in(
             summary = rc3_video.not_ready_summary(rc3_video.storyboard_not_ready(storyboard_doc, frames, sources))
             message = f"{message}. Not ready: {summary}" if summary else message
         raise ClipStopped(STORYBOARD_CHANGED, message, chain=False)
+    # Phase B review M-4 (CC-3, rc4_step3_staleness_enabled): a clip queued before an approved Step 3 record changed is
+    # refused here, before a voice or a render is paid for, against the job's own build. Off: nothing is read.
+    stale = await rc4_step3_staleness.worker_refusal(runs, project_id, run_id, direction_id, direction_doc)
+    if stale is not None:
+        raise ClipStopped(rc4_step3_staleness.STEP3_CHANGED, stale, chain=False)
     order, plan_job = next(
         ((i, j) for i, j in enumerate(plan_doc["plan"]["jobs"]) if j["shot_ids"][0] == shot_id),
         (0, None),
@@ -2266,6 +2273,11 @@ async def _revoice_in(
     previous = next((c for c in await runs.list_clips(*ids, plan_id) if c.get("shotId") == shot_id), None)
     if not direction_doc or not plan_doc or not plan_doc.get("plan") or not previous:
         raise ClipStopped("invalid_request", "RC3 direction, plan or clip not found", chain=False)
+    # Phase B review M-4 (CC-3): a re-voice queued before an approved Step 3 record changed is refused before a voice is
+    # paid for. Off: nothing is read.
+    stale = await rc4_step3_staleness.worker_refusal(runs, project_id, run_id, direction_id, direction_doc)
+    if stale is not None:
+        raise ClipStopped(rc4_step3_staleness.STEP3_CHANGED, stale, chain=False)
     # Audit P1.6 (VOX-12): a clip that shipped without its voice is its own raw render, so it can be
     # re-voiced over that video; no new Seedance render.
     raw_key = rc3_voice_identity.revoice_source(previous, settings.rc3_voice_identity_enabled)

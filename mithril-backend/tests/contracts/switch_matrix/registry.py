@@ -265,8 +265,9 @@ SWITCHES: tuple[S, ...] = (
       needs=("rc3_visual_qa_enabled", "rc3_scene_graph_enabled", "rc3_sheet_look_enabled")),
     # Character consistency (audit 2026-12-11, roadmap CC-1..CC-14), work/character-identity.
     S("rc4_step3_staleness_enabled", "CC", "CC-3: a direction whose approved Step 3 records changed feeds nothing "
-      "(approval, storyboard, frame, video plan, clip and cut refuse step3_changed); carry-over only between directions "
-      "built from the same records"),
+      "(approval, storyboard, frame, video plan, clip and cut refuse step3_changed, and the storyboard, frame, plan and "
+      "clip jobs ask again before any paid call, Phase B review M-4); carry-over only between directions built from the "
+      "same records"),
     S("rc4_record_voices_enabled", "CC", "CC-7: native clip voices are the Voice Bible voices the plan measured; gender "
       "and life stage from the approved Step 3 record; a voice the Bible refuses stops the clip",
       # Review M-1: the plan and its clips read the same approved records only while CC-3 refuses a changed one.

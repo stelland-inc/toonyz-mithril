@@ -3846,6 +3846,8 @@ export interface Rc3Storyboard {
   textSourceKo?: Record<string, { start_state?: string; visual_instruction?: string }>;
   calls: Rc3StoryboardCall[];
   error: { stage: string | null; message: string } | null;
+  /** Phase B review M-4: `step3_changed` when CC-3 refused the job in the worker (shown in the page's words). */
+  errorCode?: string | null;
   jobId: string;
   createdBy: string;
   /** Set only when the page auto-started this doc right after an approval (#1023). */
@@ -3979,6 +3981,8 @@ export interface Rc3Frame {
   approval: Rc3FrameApproval | null;
   jobId: string | null;
   error: string | null;
+  /** Phase B review M-4: `step3_changed` when CC-3 refused the draw in the worker (shown in the page's words). */
+  errorCode?: string | null;
 }
 
 // --- Video (#983): .../storyboards/{storyboardId}/videoPlans/{planId}[/clips/{shotId}] ---
@@ -4149,6 +4153,8 @@ export interface Rc3VideoPlan {
   issues: Rc3Issue[];
   calls: Rc3VideoCall[];
   error: { stage: string | null; message: string } | null;
+  /** Phase B review M-4: `step3_changed` when CC-3 refused the job in the worker (shown in the page's words). */
+  errorCode?: string | null;
   jobId: string;
   createdBy: string;
   /** Set only when the page auto-started this doc right after an approval (#1023). */
