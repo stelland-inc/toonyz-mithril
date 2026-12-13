@@ -1305,6 +1305,11 @@ class Settings(BaseSettings):
     # CC-6, CC-7 or CC-11 on (Phase B review M-3: the memo changes no request). Direction's planning profile is not
     # offered (CD-61). Off (and those three off): every build and document as before. In no profile.
     rc4_cast_context_enabled: bool = False
+    # CC-8 (character consistency audit G-09): a keyframe's references, identity crops and cast context travel with its
+    # picture into history and come back with it on a restore (never the outgoing draw's). Built on R0.4's reference
+    # budget (rc3_reference_integrity_enabled, its prerequisite). Off: history entries and restores as before. In no
+    # profile.
+    rc4_cast_integrity_enabled: bool = False
     # C-06 (S3-205, M7): with the scene graph's staging and the sheet look on, the LOOK block of a keyframe gives each
     # character with an approved Step 3 record version for its state in the scene that version's look text (shared
     # traits filled in, the state's own and the scene's outfit or condition applied, the owner's correction included),

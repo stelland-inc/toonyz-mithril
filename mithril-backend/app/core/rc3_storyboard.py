@@ -400,12 +400,13 @@ def image_prompt_snapshot(previous: dict[str, Any]) -> str | None:
     return None
 
 
-def history_entry(previous: dict[str, Any]) -> dict[str, Any]:
+def history_entry(previous: dict[str, Any], cast: bool = False) -> dict[str, Any]:
     """The history entry for the image currently on ``previous`` (S3).
 
     The draw's own evidence (the model that drew it, the full text sent, its vision checks) travels
     with it when the frame has it, so a restore never leaves another draw's evidence on the frame
-    (intent rc3-qa-evidence-can-mislead).
+    (intent rc3-qa-evidence-can-mislead). CC-8 (``cast``, rc4_cast_integrity_enabled): so do the references it was
+    drawn from, its identity crops and its cast context (``CAST_EVIDENCE``).
     """
     entry = {
         "imageKey": previous.get("imageKey"),
@@ -414,7 +415,7 @@ def history_entry(previous: dict[str, Any]) -> dict[str, Any]:
         "prompt": image_prompt_snapshot(previous),
         "costUsd": previous.get("costUsd"),
     }
-    for field in DRAW_EVIDENCE:
+    for field in (*DRAW_EVIDENCE, *(CAST_EVIDENCE if cast else ())):
         if previous.get(field) is not None:
             entry[field] = previous[field]
     return entry
@@ -422,16 +423,47 @@ def history_entry(previous: dict[str, Any]) -> dict[str, Any]:
 
 # Fields that describe one draw of a frame, not the frame.
 DRAW_EVIDENCE = ("imageModel", "sentPrompt", "visualQa", "envTrace", "runConfig")  # R0: what each draw used
+# CC-8 (character consistency audit G-09; rc4_cast_integrity_enabled): the people a draw was drawn from (its references,
+# its identity crops, CC-4's cast context) travel with the picture, so a restore never leaves the outgoing draw's.
+# Review M-2: everything the "drawing" write sets about the people beside the references (the identity crops' flag,
+# the style profile, #1027's input references) travels with them.
+CAST_EVIDENCE = ("references", "identityRefs", "legacyReference", "styleProfile", "inputReferences", "castContext")
+# Review H-1: the picture these fields were drawn with, written with the picture ("done") and on a restore. A draw that
+# fails after its "drawing" write leaves its own references beside the older picture; the marker says they are not it.
+CAST_IMAGE_KEY = "castImageKey"
+
+
+def own_cast(frame: dict[str, Any] | None) -> dict[str, Any]:
+    """CC-8 (review H-1): the people fields of the frame's current picture, or None each when they are not known to be
+    that picture's (no marker, or the marker of another picture: a failed draw's references)."""
+    frame = frame or {}
+    mine = bool(frame.get("imageKey")) and frame.get(CAST_IMAGE_KEY) == frame.get("imageKey")
+    return {f: (frame.get(f) if mine else None) for f in CAST_EVIDENCE}
+
+
+def cast_evidence_of(frame: dict[str, Any] | None) -> dict[str, Any]:
+    """CC-8: the frame's current picture and the people it was drawn from (``own_cast``), read before a new draw writes
+    its own references over them (the keyframe writes ``references`` and ``identityRefs`` when it starts drawing)."""
+    frame = frame or {}
+    return {"imageKey": frame.get("imageKey"), **own_cast(frame)}
+
+
+def with_cast_evidence(previous: dict[str, Any], earlier: dict[str, Any] | None) -> dict[str, Any]:
+    """CC-8: ``previous`` (the frame as read when the new picture is written) with the people its picture was drawn
+    from, as ``cast_evidence_of`` read them before the new draw began; none when that read was of another picture."""
+    kept = earlier if isinstance(earlier, dict) and earlier.get("imageKey") == previous.get("imageKey") else {}
+    return {**previous, **{f: kept.get(f) for f in CAST_EVIDENCE}}
 
 
 def restore_frame(
-    frame: dict[str, Any], image_key: str, current_prompt: str, evidence: bool = False
+    frame: dict[str, Any], image_key: str, current_prompt: str, evidence: bool = False, cast: bool = False
 ) -> dict[str, Any]:
     """The field set that swaps history entry ``image_key`` with the current image (S5).
 
     ``current_prompt`` is ``frame_prompt`` of the storyboard frame now. With ``evidence``
     (``RC3_EVIDENCE_FIXES_ENABLED``) the restored draw's own model, prompt and vision checks come
-    back with it, or none, never the outgoing draw's. Raises
+    back with it, or none, never the outgoing draw's. CC-8 (``cast``): so do its references, identity crops and cast
+    context (``CAST_EVIDENCE``), or none for a draw stored before CC-8 (never the outgoing draw's). Raises
     ``Rc3FrameRestoreError``: ``entry_not_found``, ``entry_older_text`` (S4: the entry's
     ``prompt`` is missing or differs).
     """
@@ -443,7 +475,8 @@ def restore_frame(
         raise Rc3FrameRestoreError("entry_older_text", image_key)
     remaining = [e for e in history if e is not entry]
     if frame.get("imageKey"):
-        remaining.append(history_entry(frame))
+        # CC-8 (review H-1): the outgoing picture keeps only the people known to be its own.
+        remaining.append(history_entry({**frame, **own_cast(frame)} if cast else frame, cast=cast))
     return {
         "status": "done",
         "error": None,
@@ -455,6 +488,8 @@ def restore_frame(
         "imagePrompt": entry["prompt"],
         "history": remaining,
         **({field: entry.get(field) for field in DRAW_EVIDENCE} if evidence else {}),
+        **({field: entry.get(field) for field in CAST_EVIDENCE} if cast else {}),
+        **({CAST_IMAGE_KEY: entry["imageKey"]} if cast else {}),
     }
 
 

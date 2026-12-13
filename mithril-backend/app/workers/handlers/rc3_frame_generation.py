@@ -536,8 +536,14 @@ async def process_rc3_frame(job_id: str) -> dict:
             await rc3_camera_shadow.shadow_for_frame(runs, project_id, run_id, direction_doc, shot_id)
             if settings.rc3_camera_solver_enabled else None
         )
+        # CC-8 (rc4_cast_integrity_enabled): the current picture's people, from the frame as read above (review M-1: no
+        # second read), before this draw writes its own over them.
+        earlier_cast = rc3_storyboard.cast_evidence_of(before) if settings.rc4_cast_integrity_enabled else None
         await write_frame(
             {
+                # CC-8 (re-review N-1): every people field this draw does not write itself (a switch of its own off)
+                # is cleared, so the picture is never stamped with an older draw's; the fields below override.
+                **({f: None for f in rc3_storyboard.CAST_EVIDENCE} if settings.rc4_cast_integrity_enabled else {}),
                 **snapshot,
                 **redraw_fields,
                 "status": "drawing",
@@ -549,6 +555,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "stylePrompt": style_prompt,
                 "aspectRatio": aspect_ratio,
                 "references": references,
+                # CC-8 (review H-1): from here until this draw's picture is written, the references are no picture's.
+                **({rc3_storyboard.CAST_IMAGE_KEY: None} if settings.rc4_cast_integrity_enabled else {}),
                 # Merge 2026-11-24: what #1027 currency compares (``rc3_video.input_references``). Only with #1027 on.
                 **({"inputReferences": inputs_request["references"]} if settings.rc3_per_shot_currency_enabled else {}),
                 **scene_text_fields,
@@ -972,7 +980,8 @@ async def process_rc3_frame(job_id: str) -> dict:
         previous = await runs.get_frame(*ids) or {}
         history = list(previous.get("history") or [])
         if previous.get("imageKey") and previous["imageKey"] != image_key:
-            history.append(rc3_storyboard.history_entry(previous))
+            history.append(rc3_storyboard.history_entry(rc3_storyboard.with_cast_evidence(previous, earlier_cast), cast=True)
+                           if settings.rc4_cast_integrity_enabled else rc3_storyboard.history_entry(previous))
         await write_frame(
             {
                 "status": "done",
@@ -1000,6 +1009,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 # C-06: whose approved look this draw was sent, and why the others kept today's line; tied to its picture.
                 **({"approvedLook": {**approved_look, "imageKey": image_key}} if approved_look is not None else {}),
                 **({"castContext": {**cast_context, "imageKey": image_key}} if cast_context is not None else {}),
+                # CC-8 (review H-1): the people written for this draw are this picture's.
+                **({rc3_storyboard.CAST_IMAGE_KEY: image_key} if settings.rc4_cast_integrity_enabled else {}),
                 "qaCorrection": None,
                 "redrawnFor": corrections or None,
                 # World model: the record, camera, view, references and findings this draw used (switch on only).
