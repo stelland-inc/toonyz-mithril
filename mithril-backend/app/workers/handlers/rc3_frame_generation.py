@@ -178,6 +178,14 @@ async def process_rc3_frame(job_id: str) -> dict:
         style_prompt = image_settings.get("stylePrompt") or ""
         # #1027 S9: the sheets as they are now, so a redraw reaches this frame without a new direction.
         sources = await live_asset_sources(runs, project_id, direction_doc)
+        # CC-8 slice 2 (review M-1): who staging does not place in this shot, known before the fact gate reads the frame's
+        # people, so the gate neither holds the shot for nor freezes the picture of a sheet that will not be sent. Pure
+        # (the spec and its strict check read nothing); with the switch or the shot spec off, nobody.
+        outside: set[str] = set()
+        if settings.rc4_cast_integrity_enabled and settings.rc3_shot_spec_enabled:
+            outside = set(rc3_shot_spec.validate(rc3_shot_spec.build(direction_doc, shot_id),
+                                                 list(frame.get("asset_ids") or []), sources,
+                                                 strict=True).get("outsideScene") or [])
         # Fact authority (rc4_fact_gate_enabled): every place, person and object the shot shows must be approved by the
         # owner and agree with the text, and every picture that may be sent must be an approved one, before anything
         # below is paid for; a hold fails the frame, its tasks recorded as ``factGate``. Off: nothing is read or written.
@@ -229,7 +237,8 @@ async def process_rc3_frame(job_id: str) -> dict:
             if fact_gate["status"] != rc4_fact_gate.HELD:
                 extra += rc4_fact_gate_service.effect_candidates(*await ability_parts(
                     runs, project_id, direction_doc, shot_id, settings.rc3_abilities_enabled))
-            needed = [*(frame.get("asset_ids") or []), *((fact_gate.get("versions") or {}).get("pictures") or {})]
+            needed = [*(a for a in frame.get("asset_ids") or [] if a not in outside),
+                      *((fact_gate.get("versions") or {}).get("pictures") or {})]
             picture_candidates = rc4_fact_gate_service.candidates(needed, sources, live_sources, extra)
             fact_gate_sheets = await rc4_fact_gate_service.state_sheets_for(
                 runs, project_id, picture_candidates, always=True)  # also for the continuity pictures below
@@ -361,7 +370,9 @@ async def process_rc3_frame(job_id: str) -> dict:
             linked = set(links.values())  # by asset ID (fix pass R-8)
             spec_check = rc3_shot_spec.validate(shot_spec, list(frame.get("asset_ids") or []), sources,
                                                 **({"items": links} if links else {}),
-                                                **({"partners": list(edge)} if edge else {}))
+                                                **({"partners": list(edge)} if edge else {}),
+                                                # CC-8 slice 2: no one staging does not place in this shot.
+                                                **({"strict": True} if settings.rc4_cast_integrity_enabled else {}))
             if spec_check["missing"]:
                 names = {c["entityId"]: c["name"] for c in (shot_spec or {}).get("visibleCast") or []}
                 who = ", ".join(names.get(e, e) for e in spec_check["missing"])
@@ -617,7 +628,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 **scene_text_fields,
                 "jobId": job_id,
                 "error": None,
-                **({"shotSpec": shot_spec, "specCheck": {k: spec_check[k] for k in ("added", "dropped", "partners")
+                **({"shotSpec": shot_spec, "specCheck": {k: spec_check[k]
+                                                         for k in ("added", "dropped", "partners", "outsideScene")
                                                          if k in spec_check}}
                    if shot_spec is not None and spec_check is not None else {}),
                 **({"identityRefs": identity_refs,

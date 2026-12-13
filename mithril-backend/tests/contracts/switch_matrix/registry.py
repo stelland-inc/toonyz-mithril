@@ -314,7 +314,8 @@ SWITCHES: tuple[S, ...] = (
       interacts=("rc3_step3_planning_enabled", "rc4_approved_look_text_enabled", "rc4_record_check_questions_enabled",
                  "rc4_record_names_enabled", "rc4_record_voices_enabled", "rc4_video_plan_look_enabled")),
     S("rc4_cast_integrity_enabled", "CC", "CC-8: a keyframe's references, identity crops and cast context travel with "
-      "its picture into history and back on a restore", needs=("rc3_reference_integrity_enabled",)),
+      "its picture into history and back on a restore; with the shot spec, no sheet of someone staging does not place "
+      "in the shot is sent (slice 2)", needs=("rc3_reference_integrity_enabled", "rc3_shot_spec_enabled")),
     S("rc4_record_names_enabled", "CC", "CC-11: the reference labels of one person's pictures at two ages say which age, "
       "from the approved Step 3 record (names and prompt text unchanged)",
       # Phase B review L-8: its age words meet CC-2's crop labels and CC-7's native voice labels. NOT_REACHED here.
@@ -449,7 +450,9 @@ NOT_REACHED: frozenset[str] = frozenset({
     # with a finished keyframe or clip (which the local set holds before), with 05's Step 3 looks (the planning switch,
     # off in the local set) and with CC-6's 06 looks (off in the local set). On: tests/test_rc4_cc4_cast_context.py.
     "rc4_cast_context_enabled",
-    # CC-8: reached only by a redraw over an earlier picture (its history entry) and by the restore route, which the
-    # matrix does not drive. On: tests/test_rc4_cc8_cast_integrity.py.
+    # CC-8: slice 1 is reached only by a redraw over an earlier picture (its history entry) and by the restore route,
+    # which the matrix does not drive. Slice 2 is reached by every keyframe draw with the shot spec, but the local set's
+    # storyboard names only people staging places in each shot, so no sheet is dropped and no request changes. On:
+    # tests/test_rc4_cc8_cast_integrity.py and tests/test_rc4_cc8_strict_cast.py.
     "rc4_cast_integrity_enabled",
 })

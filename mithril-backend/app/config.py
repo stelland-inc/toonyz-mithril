@@ -1310,8 +1310,10 @@ class Settings(BaseSettings):
     rc4_cast_context_enabled: bool = False
     # CC-8 (character consistency audit G-09): a keyframe's references, identity crops and cast context travel with its
     # picture into history and come back with it on a restore (never the outgoing draw's). Built on R0.4's reference
-    # budget (rc3_reference_integrity_enabled, its prerequisite). Off: history entries and restores as before. In no
-    # profile.
+    # budget (rc3_reference_integrity_enabled, its prerequisite). Slice 2 (G-11): with the shot spec
+    # (rc3_shot_spec_enabled), a keyframe sends no character sheet of someone staging does not place in the shot (neither
+    # in its visible cast nor a partner at the frame edge), even someone the scene's graph does not know; recorded as
+    # specCheck.outsideScene. Off: history entries, restores and the sheets sent as before. In no profile.
     rc4_cast_integrity_enabled: bool = False
     # C-06 (S3-205, M7): with the scene graph's staging and the sheet look on, the LOOK block of a keyframe gives each
     # character with an approved Step 3 record version for its state in the scene that version's look text (shared
