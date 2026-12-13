@@ -361,7 +361,9 @@ async def process_rc3_frame(job_id: str) -> dict:
             linked = set(links.values())  # by asset ID (fix pass R-8)
             spec_check = rc3_shot_spec.validate(shot_spec, list(frame.get("asset_ids") or []), sources,
                                                 **({"items": links} if links else {}),
-                                                **({"partners": list(edge)} if edge else {}))
+                                                **({"partners": list(edge)} if edge else {}),
+                                                # CC-8 slice 2: no one staging does not place in this shot.
+                                                **({"strict": True} if settings.rc4_cast_integrity_enabled else {}))
             if spec_check["missing"]:
                 names = {c["entityId"]: c["name"] for c in (shot_spec or {}).get("visibleCast") or []}
                 who = ", ".join(names.get(e, e) for e in spec_check["missing"])
@@ -617,7 +619,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 **scene_text_fields,
                 "jobId": job_id,
                 "error": None,
-                **({"shotSpec": shot_spec, "specCheck": {k: spec_check[k] for k in ("added", "dropped", "partners")
+                **({"shotSpec": shot_spec, "specCheck": {k: spec_check[k]
+                                                         for k in ("added", "dropped", "partners", "outsideScene")
                                                          if k in spec_check}}
                    if shot_spec is not None and spec_check is not None else {}),
                 **({"identityRefs": identity_refs,

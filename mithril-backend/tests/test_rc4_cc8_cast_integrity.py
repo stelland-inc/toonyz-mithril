@@ -36,7 +36,7 @@ def test_the_switch_is_off_by_default_in_no_profile_and_needs_the_reference_budg
     assert Settings.model_fields[SWITCH].default is False
     assert all(SWITCH not in profile for profile in rc3_profiles.PROFILES.values())
     line = next(s for s in SWITCHES if s.name == SWITCH)
-    assert line.needs == ("rc3_reference_integrity_enabled",)
+    assert line.needs == ("rc3_reference_integrity_enabled", "rc3_shot_spec_enabled")  # slice 2: the strict cast
     assert core.CAST_EVIDENCE == ("references", "identityRefs", "legacyReference", "styleProfile", "inputReferences",
                                   "castContext")
 
