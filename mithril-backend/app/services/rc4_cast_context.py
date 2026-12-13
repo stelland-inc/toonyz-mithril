@@ -29,10 +29,11 @@ def enabled() -> bool:
 
 def job_scope() -> Any:
     """The job's one-package memo with the switch on, or with any Phase B reader of the package on (Phase B review M-3:
-    CC-6, CC-7 and CC-11 read it in the same job, and must read one build); otherwise nothing (every build as before)."""
+    CC-6, CC-7 and CC-11 read it in the same job, and must read one build), or with CC-3 on (Phase B review M-4: the
+    worker's staleness check and the job's readers see the same build); otherwise nothing (every build as before)."""
     s = get_settings()
     phase_b = (s.rc4_cast_context_enabled or s.rc4_video_plan_look_enabled or s.rc4_record_voices_enabled
-               or s.rc4_record_names_enabled)
+               or s.rc4_record_names_enabled or s.rc4_step3_staleness_enabled)
     return core.one_package() if phase_b else contextlib.nullcontext()
 
 

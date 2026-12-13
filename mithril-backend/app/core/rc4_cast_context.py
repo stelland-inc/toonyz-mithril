@@ -271,3 +271,11 @@ def one_package() -> Iterator[None]:
 def memo() -> dict[tuple[str, str], Any] | None:
     """The job's memo, or None outside ``one_package`` (every build as before)."""
     return _MEMO.get()
+
+
+def memo_built(project_id: str) -> dict[str, Any] | None:
+    """Phase B review L-2: the package the job already built for ``project_id`` (one run per job), or None: outside a
+    memo, before the job's first build, or when that build was refused."""
+    held = [answer[0] for (project, _run), answer in (_MEMO.get() or {}).items()
+            if project == project_id and isinstance(answer, tuple) and isinstance(answer[0], dict)]
+    return held[0] if len(held) == 1 else None

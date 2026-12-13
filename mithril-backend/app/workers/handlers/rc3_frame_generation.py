@@ -63,6 +63,7 @@ from app.services import rc4_approved_look, rc4_render_pins
 from app.services import rc4_record_names as rc4_record_names_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services import rc4_cast_context as rc4_cast_context_service
+from app.services import rc4_step3_staleness
 from app.services import rc3_world_model as rc3_world_model_service
 from app.services import rc3_places as rc3_places_service
 from app.services import rc3_sheet_cards as rc3_sheet_cards_service
@@ -120,8 +121,11 @@ async def process_rc3_frame(job_id: str) -> dict:
     async def write_frame(fields: dict[str, Any]) -> None:
         await runs.upsert_frame(*ids, fields)
 
-    async def fail(code: str, message: str) -> dict:
-        await write_frame({"status": "failed", "error": message})
+    async def fail(code: str, message: str, error_code: str | None = None) -> dict:
+        # Phase B review M-4: with CC-3 on, a failure says whether it is CC-3's refusal (``errorCode``, the page's words),
+        # and any other failure clears an earlier one. Off: the write is as before.
+        coded = {"errorCode": error_code} if rc4_step3_staleness.enabled() else {}
+        await write_frame({"status": "failed", "error": message, **coded})
         await job_queue_service.fail_job(job_id, code, message, retryable=False)
         return {"job_id": job_id, "status": "failed", "error": message}
 
@@ -156,6 +160,14 @@ async def process_rc3_frame(job_id: str) -> dict:
         api_key = settings.gemini_api_key or ""
         if not api_key:
             return await fail("invalid_request", "No Gemini API key configured")
+        # Phase B review M-4 (CC-3, rc4_step3_staleness_enabled): a frame queued before an approved Step 3 record changed
+        # is refused here, before anything is paid for, against the job's own build. Off: nothing is read.
+        stale = await rc4_step3_staleness.worker_refusal(runs, project_id, run_id, direction_id, direction_doc)
+        if stale is not None:
+            outcome["step3_refused"] = True  # M-4 review M-a: the chain stops here, its waiting frames failed with it
+            return await fail("invalid_request", stale, rc4_step3_staleness.STEP3_CHANGED)
+        if rc4_step3_staleness.enabled():
+            await write_frame({"errorCode": None})  # M-4 review L-a: an earlier refusal's code never outlives this job
         rc3_step5_request_fixes.prime(direction_doc)  # S2-A fix pass H-1: what each scene carries (off: nothing)
 
         await progress.mark(job, "references", write_frame)
@@ -1082,6 +1094,9 @@ async def process_rc3_frame(job_id: str) -> dict:
     if getattr(job, "rc3_chain", False) and settings.rc3_sequential_keyframes_enabled and not outcome["auto_redrawn"]:
         if state_unavailable:
             await _stop_chain(job, runs, job_queue_service, result["error"])
+        elif outcome.get("step3_refused"):
+            # M-4 review M-a: every later frame of the chain would be refused too; they are failed with the same words.
+            await _stop_chain(job, runs, job_queue_service, result["error"], rc4_step3_staleness.STEP3_CHANGED)
         else:
             await _start_next_frame(job, runs, job_queue_service)
     return result
@@ -1435,14 +1450,15 @@ async def _start_next_frame(job: Any, runs: Any, job_queue_service: Any) -> None
         logger.exception(f"[RC3-FRAME] could not start the frame after shot {job.rc3_shot_id}")
 
 
-async def _stop_chain(job: Any, runs: Any, job_queue_service: Any, message: str) -> None:
+async def _stop_chain(job: Any, runs: Any, job_queue_service: Any, message: str, error_code: str | None = None) -> None:
     """RC4 SA-P4 P4-C-2 (owner decision QPC2-2): a stamped scene state this frame could not read stops its chain.
     Nothing more is queued. Along the path the chain would have taken through the rest of the scene, each frame still
     waiting for the shot before it and held by no live job (``_claim_frame``'s rule: a missing or finished job holds
     nothing) is failed with the same message, so the chain's end is visible. Everything else is left as it is: a
     frame drawn, being drawn or held by a live job, the shots before this one, other scenes. The walk ends where the
     chain would have: at a frame being drawn or held by a live job, or at a drawn one (a redraw chain goes on past
-    it, leaving it drawn). Fail-open, as ``_start_next_frame``."""
+    it, leaving it drawn). Fail-open, as ``_start_next_frame``. Phase B review M-4 (M-a): a frame CC-3 refused stops its
+    chain the same way, each failed frame given ``error_code`` (``step3_changed``) for the page's words."""
     ids = (job.project_id, job.rc3_run_id or "", job.rc3_direction_id or "")
     redraw = bool(getattr(job, "rc3_chain_redraw", False))
     try:
@@ -1466,7 +1482,8 @@ async def _stop_chain(job: Any, runs: Any, job_queue_service: Any, message: str)
             if frame.get("status") == "done" and not redraw:
                 return
             if frame.get("status") == "queued" and frame.get("waitingFor") == "previous_shot":
-                await runs.upsert_frame(*ids, job.rc3_storyboard_id, after, {"status": "failed", "error": message})
+                await runs.upsert_frame(*ids, job.rc3_storyboard_id, after, {
+                    "status": "failed", "error": message, **({"errorCode": error_code} if error_code else {})})
             shot_id = after
     except Exception:
         logger.exception(f"[RC3-FRAME] could not stop the chain after shot {job.rc3_shot_id}")

@@ -346,12 +346,17 @@ async def _step3_held(project_id: str, script: Any) -> dict[str, dict[str, list[
     off for the project (the shared rule, asked before a store is made) or the Store keeps its
     records out of reach (a series scope); None when they should be there and could not be read."""
     from app.core import rc3_step3_package as package
+    from app.core import rc4_cast_context
 
     settings = get_settings()
     if not step3_access.enabled(settings) or not step3_access.opted_in(project_id, settings):
         return {}
+    # Phase B review L-2: inside a job that already built the package (its one-package memo), the links are that build's,
+    # the records the job was checked against and its other readers use; otherwise a build of their own, as before.
+    kept = rc4_cast_context.memo_built(project_id)
     try:
-        built = await package.build_for_episode(_step3_store(), f"projects/{project_id}", script=script, paragraphs=[])
+        built = kept if kept is not None else await package.build_for_episode(
+            _step3_store(), f"projects/{project_id}", script=script, paragraphs=[])
     except package.PackageError as err:  # OFF and NOT_OPTED_IN cannot come after the check above
         logger.warning("[RC3-VOICES] no script voice drafted in %s: the Step 3 package was refused (%s)", project_id,
                        err.code)

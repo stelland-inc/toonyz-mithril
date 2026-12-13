@@ -42,7 +42,7 @@ from app.providers.llm import get_llm_provider
 from app.services import rc3_places as rc3_places_service
 from app.services import rc4_cast_context as rc4_cast_context_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
-from app.services import rc4_render_pins
+from app.services import rc4_render_pins, rc4_step3_staleness
 from app.services.firestore import get_job_queue_service, get_rc3_run_service, live_asset_sources
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED_MESSAGE,
@@ -270,8 +270,11 @@ async def process_rc3_storyboard(job_id: str) -> dict:
 
     recorder = CallRecorder(f"rc3/{project_id}/{run_id}/storyboard/{job_id}", update_storyboard, job=job)
 
-    async def fail(code: str, message: str) -> dict:
-        await update_storyboard({"status": "failed", "error": {"stage": None, "message": message}})
+    async def fail(code: str, message: str, error_code: str | None = None) -> dict:
+        # Phase B review M-4: with CC-3 on, a failure says whether it is CC-3's refusal (``errorCode``, the page's words),
+        # and any other failure clears an earlier one. Off: the write is as before.
+        coded = {"errorCode": error_code} if rc4_step3_staleness.enabled() else {}
+        await update_storyboard({"status": "failed", "error": {"stage": None, "message": message}, **coded})
         await job_queue_service.fail_job(job_id, code, message, retryable=False)
         return {"job_id": job_id, "status": "failed", "error": message}
 
@@ -306,6 +309,11 @@ async def process_rc3_storyboard(job_id: str) -> dict:
         api_key = settings.gemini_api_key or ""
         if not api_key:
             return await fail("invalid_request", "No Gemini API key configured")
+        # Phase B review M-4 (CC-3, rc4_step3_staleness_enabled): a storyboard queued before an approved Step 3 record
+        # changed is refused here, before 05 is paid for, against the job's own build. Off: nothing is read.
+        stale = await rc4_step3_staleness.worker_refusal(runs, project_id, run_id, direction_id, direction_doc)
+        if stale is not None:
+            return await fail("invalid_request", stale, rc4_step3_staleness.STEP3_CHANGED)
 
         profile = storyboard_doc.get("providerProfile") or rc3_storyboard.image_provider_profile(
             rc3_storyboard.DEFAULT_ASPECT

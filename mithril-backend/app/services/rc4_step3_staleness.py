@@ -19,7 +19,14 @@ nothing, as before: this switch adds a refusal, never a new way to fail.
 **Where it applies** (callers): Direction approval (``api/routes/rc3_approvals.py``), the storyboard, frame (draw,
 auto-redraw, restore), video-plan and clip (render, chain and re-voice) creators and the cut creator
 (``services/firestore.py``), and the carry-over of frames and clips across Directions (``workers/handlers/rc3_calls.py``,
-``same_records``). A job already queued before the change runs as queued; the next job of that Direction refuses.
+``same_records``).
+
+**In the worker too** (Phase B review M-4, ``worker_refusal``): a storyboard, frame, video-plan or clip job (render, chain
+and re-voice) asks again when it runs, before anything is paid for, so a job queued before a re-approval no longer sends
+the new looks, voices and labels under the old staging. It asks with a fresh build (no kept verdict), which is the job's
+own build: with this switch on the job's one-package memo is open (``rc4_cast_context.job_scope``), so every later reader
+of the job sees the records it was checked against. The refusal fails the job with ``STEP3_CHANGED`` before any paid
+call.
 
 Off: no read, no write, no change in any response. Pure but for the reads named above.
 """
@@ -61,13 +68,14 @@ def _unknown(reason: Any) -> dict[str, Any]:
 
 
 async def direction_status(runs: Any, project_id: str, run_id: str, direction_id: str,
-                           direction_doc: dict[str, Any] | None) -> dict[str, Any] | None:
+                           direction_doc: dict[str, Any] | None, *, fresh: bool = False) -> dict[str, Any] | None:
     """E-04c's record (``status`` current / changed / unknown, ``changed`` record keys, ``ids`` script IDs) for the
     Direction ``direction_id`` against the approved records as they are now; None with the switch off (nothing read).
     Never raises: anything that cannot be read or compared is ``unknown``.
 
     The cheap read first (review M-1): a Direction that stored no built package (made with the records switch off, or its
-    build failed) is ``unknown`` without building one now."""
+    build failed) is ``unknown`` without building one now. ``fresh`` (the worker, Phase B review M-4): no kept verdict is
+    used; the comparison is with the package built now (inside a job, the job's own build)."""
     if not enabled():
         return None
     try:
@@ -77,7 +85,7 @@ async def direction_status(runs: Any, project_id: str, run_id: str, direction_id
         key = (project_id, run_id, direction_id, stored["digest"])
         now = time.monotonic()
         kept = _VERDICTS.get(key)
-        if kept is not None and now - kept[0] < VERDICT_SECONDS:
+        if kept is not None and now - kept[0] < VERDICT_SECONDS and not fresh:
             return copy.deepcopy(kept[1])
         built, why = await rc4_render_pins.package_for(runs, project_id, run_id)
         if built is None:
@@ -93,6 +101,24 @@ async def direction_status(runs: Any, project_id: str, run_id: str, direction_id
         logger.warning(f"[RC4-STALE] the Step 3 records of direction {direction_id} could not be compared",
                        exc_info=True)
         return _unknown(rc4_render_pins.STORED_READ_FAILED)
+
+
+async def worker_refusal(runs: Any, project_id: str, run_id: str, direction_id: str,
+                         direction_doc: dict[str, Any] | None) -> str | None:
+    """Phase B review M-4: a job's own check when it runs, before anything is paid for: the refusal's message when the
+    Direction's approved records changed (compared with a fresh build, the job's own), else None (and None with the
+    switch off: nothing read)."""
+    from app.core import rc3_step3_access as access
+
+    settings = get_settings()
+    if not enabled(settings):
+        return None
+    if not access.enabled(settings) or not access.opted_in(project_id, settings):
+        # The Step 3 package's gate is closed: no package can be built, so the answer is ``unknown`` (refuse nothing)
+        # without reading the stored one; the job's reads are as with the switch off.
+        return None
+    names = changed_names(await direction_status(runs, project_id, run_id, direction_id, direction_doc, fresh=True))
+    return None if names is None else message(names)
 
 
 def changed_names(record: dict[str, Any] | None) -> list[str] | None:
