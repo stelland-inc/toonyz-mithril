@@ -178,6 +178,14 @@ async def process_rc3_frame(job_id: str) -> dict:
         style_prompt = image_settings.get("stylePrompt") or ""
         # #1027 S9: the sheets as they are now, so a redraw reaches this frame without a new direction.
         sources = await live_asset_sources(runs, project_id, direction_doc)
+        # CC-8 slice 2 (review M-1): who staging does not place in this shot, known before the fact gate reads the frame's
+        # people, so the gate neither holds the shot for nor freezes the picture of a sheet that will not be sent. Pure
+        # (the spec and its strict check read nothing); with the switch or the shot spec off, nobody.
+        outside: set[str] = set()
+        if settings.rc4_cast_integrity_enabled and settings.rc3_shot_spec_enabled:
+            outside = set(rc3_shot_spec.validate(rc3_shot_spec.build(direction_doc, shot_id),
+                                                 list(frame.get("asset_ids") or []), sources,
+                                                 strict=True).get("outsideScene") or [])
         # Fact authority (rc4_fact_gate_enabled): every place, person and object the shot shows must be approved by the
         # owner and agree with the text, and every picture that may be sent must be an approved one, before anything
         # below is paid for; a hold fails the frame, its tasks recorded as ``factGate``. Off: nothing is read or written.
@@ -229,7 +237,8 @@ async def process_rc3_frame(job_id: str) -> dict:
             if fact_gate["status"] != rc4_fact_gate.HELD:
                 extra += rc4_fact_gate_service.effect_candidates(*await ability_parts(
                     runs, project_id, direction_doc, shot_id, settings.rc3_abilities_enabled))
-            needed = [*(frame.get("asset_ids") or []), *((fact_gate.get("versions") or {}).get("pictures") or {})]
+            needed = [*(a for a in frame.get("asset_ids") or [] if a not in outside),
+                      *((fact_gate.get("versions") or {}).get("pictures") or {})]
             picture_candidates = rc4_fact_gate_service.candidates(needed, sources, live_sources, extra)
             fact_gate_sheets = await rc4_fact_gate_service.state_sheets_for(
                 runs, project_id, picture_candidates, always=True)  # also for the continuity pictures below

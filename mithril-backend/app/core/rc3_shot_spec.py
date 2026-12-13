@@ -269,6 +269,10 @@ def validate(spec: dict[str, Any] | None, asset_ids: list[str], asset_sources: d
         if asset_id and prop.get("heldBy") and drawn(asset_id) and asset_id not in kept:
             kept.append(asset_id)  # CD-106 F-7: a held Step 3 item's sheet
             added.append(asset_id)
+    # Review L-1: an alias (one prop doc, two IDs) of someone whose sheet is kept or added is that person, not someone
+    # outside the scene; its duplicate sheet stays dropped.
+    docs = {(asset_sources.get(a) or {}).get("docId") for a in kept if a.startswith("CHAR:")} - {None, ""}
+    outside = [a for a in outside if (asset_sources.get(a) or {}).get("docId") not in docs]
     strict_part = {"outsideScene": outside} if strict else {}
     if partners is None:
         return {"assetIds": kept, "missing": missing, "added": added, "dropped": dropped, **strict_part}
