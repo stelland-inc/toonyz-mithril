@@ -916,7 +916,12 @@ async def process_rc3_frame(job_id: str) -> dict:
         # the image call (review M-4), with every hidden face (review L-4: the identity parts' or C-01's).
         cast_context = (await rc4_cast_context_service.for_references(
             runs, project_id, run_id, direction_doc, shot_id, references, "draw",
-            face_hidden=face_hidden | no_expression, pins=fact_gate_pins)
+            face_hidden=face_hidden | no_expression, pins=fact_gate_pins,
+            # Phase B review M-1: each person's label as sent; look words only for whom C-06 sent them; a height only for
+            # whom the world's SCALE stated one.
+            labels=rc4_cast_context_service.labels_sent(references, labels),
+            looked=set((approved_look or {}).get("sent") or []),
+            heights=rc3_world_model.heights_sent(world.get("plan")) if world_on and world else set())
             if settings.rc4_cast_context_enabled else None)
         await progress.mark(job, "drawing", write_frame)
         started = time.monotonic()

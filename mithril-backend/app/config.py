@@ -1299,10 +1299,11 @@ class Settings(BaseSettings):
     # rc3_identity_assets_enabled to act. Off: nothing is read and every request is as before. In no profile.
     rc4_approved_crops_enabled: bool = False
     # CC-4 (character consistency audit 2026-12-11, section 6.2): one cast context per consumer profile
-    # (app/core/rc4_cast_context.py): a keyframe, clip and storyboard job builds the Step 3 package once (a memo shared by
-    # every reader of the job) and stores castContext (the profile, the digest of the approved versions and pictures it
-    # was given, the versions). Direction's planning profile is not offered (CD-61). Off: every build and document as
-    # before. In no profile.
+    # (app/core/rc4_cast_context.py): keyframes, clips, storyboards and video plans store castContext (the profile, the
+    # digest of what each was sent of the approved versions and pictures, the versions). A keyframe, clip, storyboard or
+    # video plan job builds the Step 3 package once (a memo shared by every reader of the job) with this switch or with
+    # CC-6, CC-7 or CC-11 on (Phase B review M-3: the memo changes no request). Direction's planning profile is not
+    # offered (CD-61). Off (and those three off): every build and document as before. In no profile.
     rc4_cast_context_enabled: bool = False
     # CC-8 (character consistency audit G-09): a keyframe's references, identity crops and cast context travel with its
     # picture into history and come back with it on a restore (never the outgoing draw's). Built on R0.4's reference

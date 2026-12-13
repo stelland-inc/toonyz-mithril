@@ -55,7 +55,10 @@ def _identity_text(package: dict[str, Any], script_id: str, face_hidden: bool) -
     if parts is None:
         return None
     said = looks.body({"parts": parts, "faceHidden": face_hidden}, costume=False)
-    if not said or looks.gender_only(parts, face_hidden):
+    # Phase B mutation follow-up PHASEB-PL-1: "a gender alone" (GEN-R-M2) is judged on what is said, the parts without
+    # costume and held things; a gender with only a costume says nothing more here, and keeps today's sheet description.
+    uncostumed = {k: v for k, v in parts.items() if k not in (*looks.COSTUME, looks.HELD)}
+    if not said or looks.gender_only(uncostumed, face_hidden):
         return None
     return f"{said}."
 
