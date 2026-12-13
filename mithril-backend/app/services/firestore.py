@@ -7187,6 +7187,7 @@ class Rc3RunService:
             fields = rc3_storyboard.restore_frame(
                 frame, image_key, rc3_storyboard.frame_prompt(story_frame),
                 evidence=get_settings().rc3_evidence_fixes_enabled,
+                **({"cast": True} if get_settings().rc4_cast_integrity_enabled else {}),
             )
             transaction.update(frame_ref, fields)
             return fields["imageKey"]
