@@ -39,7 +39,28 @@ export const FACT_WORDS: Record<string, TranslationKey> = {
   FACT_OUTFIT_LATER: "rc3_fact_outfit_later",
   FACT_ANCHOR_LEFT_OUT: "rc3_fact_anchor_left_out",
   FACT_PLACE_LAYOUT_UNAPPROVED: "rc3_fact_layout_note",
+  // Slice 4: the render contract
+  RC_OBJECT_REFERENCE_MISSING: "rc3_contract_object_reference_missing",
+  RC_OBJECT_REFERENCE_STALE: "rc3_contract_object_reference_stale",
+  RC_REFERENCE_BUDGET: "rc3_contract_reference_budget",
+  RC_KEYFRAME_UNCOMPILED: "rc3_contract_keyframe_uncompiled",
+  RC_KEYFRAME_STALE: "rc3_contract_keyframe_stale",
+  RC_CONTRACT_UNAVAILABLE: "rc3_contract_unavailable",
+  RC_PROSE_CAMERA: "rc3_contract_prose_removed",
+  RC_PROSE_NOT_IN_VIEW: "rc3_contract_prose_removed",
+  RC_PROSE_ORIENTATION: "rc3_contract_prose_removed",
+  RC_PROSE_FINISH: "rc3_contract_prose_removed",
+  RC_PROSE_LOOK: "rc3_contract_prose_removed",
+  RC_UNAPPROVED_BLOCK: "rc3_contract_unapproved_block",
 };
+
+/** Slice 4: a held frame whose own storyboard text (05) contradicts the corrected Direction or the approved facts can be
+ * written again from the Direction. */
+export const RECOMPILE_CODES = new Set(["FACT_FIRST_MOMENT", "FACT_DOOR_CONFLICT", "FACT_OBJECT_CONFLICT"]);
+
+export function textHeldAtStep5(gate: Rc3FactGate | null | undefined): boolean {
+  return (gate?.tasks ?? []).some((t) => t.level === "hold" && t.step === "step5" && RECOMPILE_CODES.has(t.code));
+}
 
 const STEP_WORDS: Record<string, TranslationKey> = {
   step2: "rc3_fact_step_script",

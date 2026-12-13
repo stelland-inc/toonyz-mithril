@@ -221,6 +221,12 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     "app/api/routes/rc3_direction_jobs.py::set_rc3_viewpoint": (CONSUMER, None,
                                                                 "facts_for_shot (viewpoint) and direction_facts"),
     "app/services/rc4_fact_gate.py::base_of": (CONSUMER, None, "shot, for a continuity picture's freshness"),
+    # Slice 4 (rc4_render_contract): the clip's contract and 05's recompile read the shot as the keyframe's gate does
+    "app/services/rc4_render_contract.py::for_clip": (CONSUMER, None, "facts_for_shot and plan_only, as the keyframe"),
+    "app/services/rc4_render_contract.py::recompile_plan": (CONSUMER, None,
+                                                            "facts_for_shot, plan_only and shot_spec for 05's frame"),
+    "app/api/routes/rc3_storyboard_jobs.py::_recompile": (CONSUMER, None, "the service's recompile_plan"),
+    "app/api/routes/rc3_storyboard_jobs.py::edit_rc3_storyboard": (CONSUMER, None, "_recompile (recompile and keep)"),
     "app/workers/handlers/rc3_clip_generation.py::_base_of": (CONSUMER, None, "the service's base_of (a chained clip)"),
     # SC-2c: the presence check reads a staging reply's in_frame and performances; who is there comes from the engine
     # result stage_scenes passes it (its evaluated states), never from a walk of its own. The repair's scope (SC2C-R-H1)

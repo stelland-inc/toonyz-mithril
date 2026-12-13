@@ -6145,3 +6145,16 @@ rc3_s3crops_whole,이 모습에는 부분 그림 대신 승인된 그림 전체�
 rc3_s3crops_use_whole,그림 전체 쓰기,,Use the whole picture
 rc3_identity_crops_in_step3,부분 그림은 3단계 인물 카드의 승인된 모습마다 잘라내고 승인합니다. 장면에는 그곳에서 승인된 것만 쓰입니다.,,Crops are cut and approved for each approved look on the Step 3 character card. Shots use only the ones approved there.
 rc3_job_refused_step3_changed,이 연출을 만든 뒤 3단계에서 승인된 인물이나 물건이 바뀌었습니다. 승인된 기록으로 연출을 새로 만들어 주세요.,,An approved character or item in Step 3 changed after this direction was made. Make a new direction from the approved records.
+rc3_storyboard_recompile,Direction 기준으로 다시 쓰기,,Rewrite from the Direction,,,,,,
+rc3_contract_object_reference_missing,가구 디자인 사진을 보낼 수 없어요,,A piece of furniture's design picture cannot be sent,,,,,,
+rc3_contract_object_reference_stale,가구 디자인 사진이 예전 배치의 사진에서 잘라낸 것이에요,,A furniture design picture is cut from a picture of an earlier layout,,,,,,
+rc3_contract_reference_budget,꼭 보내야 하는 디자인 사진이 그림 모델이 받을 수 있는 수보다 많아요,,More design pictures must be sent than the image model takes,,,,,,
+rc3_contract_keyframe_uncompiled,키프레임이 사실 기준 요청 없이 그려졌어요,,The keyframe was drawn without the facts-first request,,,,,,
+rc3_contract_keyframe_stale,키프레임을 그린 뒤 사실이나 샷 지시가 바뀌었어요,,The facts or the shot's instructions changed after the keyframe was drawn,,,,,,
+rc3_contract_prose_removed,스토리보드 문장 하나가 승인된 사실과 맞지 않아 요청에서 빠졌어요,,A storyboard sentence contradicted the approved facts and was left out of the request,,,,,,
+rc3_contract_unapproved_block,그림에서 읽은 장소 설명은 승인된 사실이 아니라서 요청에서 빠졌어요,,A place description read from a picture is not an approved fact and was left out,,,,,,
+rc3_contract_removed_line,"스토리보드 문장 {n}개가 승인된 사실과 맞지 않아 요청에서 빠졌어요.",,"{n} storyboard sentence(s) contradicted the approved facts and were left out of the request.",,,,,,
+rc3_storyboard_edit_error_recompile_needed,이 프레임 문장이 Direction이나 승인된 사실과 맞지 않아요. 그대로 두지 말고 Direction 기준으로 다시 쓰세요.,,This frame's text contradicts the Direction or the approved facts. Rewrite it from the Direction instead of keeping it.,,,,,,
+rc3_storyboard_edit_error_recompile_off,Direction 기준으로 다시 쓰기가 이 서버에서 꺼져 있어요.,,Rewriting from the Direction is not switched on on this server.,,,,,,
+rc3_storyboard_edit_error_recompile_unavailable,Direction이나 승인된 사실을 읽지 못해서 아무것도 바꾸지 않았어요. 잠시 후 다시 해 보세요.,,The Direction or the approved facts could not be read; nothing was changed. Try again shortly.,,,,,,
+rc3_contract_unavailable,이 샷의 사실 기준 요청을 만들 수 없었어요,,The facts-first request of this shot could not be compiled,,,,,,

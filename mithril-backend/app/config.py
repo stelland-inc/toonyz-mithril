@@ -1374,6 +1374,15 @@ class Settings(BaseSettings):
     # byte-identical (tests/test_rc4_fact_gate_off_baseline.py). In no quality profile.
     rc4_fact_gate_enabled: bool = False
 
+    # Fact authority, Slice 4 (owner brief 2026-12-13, "structured prompt compiler"): with the fact gate on and the
+    # shot's approved layout planned, every keyframe and clip request is compiled as a render contract
+    # (app/core/rc4_render_contract.py): approved facts (LOOK, WORLD/SCALE, story state) and shot instructions (first
+    # moment, FRAMING, 05/06 prose, PERFORMANCE) in two sections; prose that contradicts the snapshot removed and
+    # reported; each object in view sent its approved design picture; the contract stored on the keyframe and its clip
+    # held unless compiled from the same facts and instructions; 05 recompiled from a corrected Direction. Needs
+    # rc4_fact_gate_enabled to act. Off: byte-identical (tests/test_rc4_render_contract_off_baseline.py).
+    rc4_render_contract_enabled: bool = False
+
     # World model prototype (2026-12-10, owner brief "integrated spatial, scale & story continuity"; SC002-SC003 first):
     # a keyframe whose place has an approved ``rc4.world.v1`` record (projects/{p}/rc3WorldModels/{BG:...}; rooms,
     # doors, furniture and the cast's heights in metres, plus the approved pictures with their camera) is planned from

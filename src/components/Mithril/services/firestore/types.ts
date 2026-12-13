@@ -3924,9 +3924,28 @@ export interface Rc3EnvTrace {
   error?: string;
 }
 
+/** Slice 4: one sentence of the storyboard text the render contract left out of the request, and the fact it broke. */
+export interface Rc3ContractRemoval {
+  code: string;
+  sentence: string;
+  fact: string;
+  field?: string;
+}
+
+/** Slice 4: the render contract a keyframe was drawn from (approved facts and shot instructions, kept apart). */
+export interface Rc3RenderContract {
+  schema?: string;
+  contractId?: string;
+  factsDigest?: string;
+  imageKey?: string;
+  validation?: { removed?: Rc3ContractRemoval[]; dropped?: string[] } | null;
+}
+
 export interface Rc3Frame {
   /** Fact authority: the keyframe's fact check (its tasks when it is held before anything is paid). */
   factGate?: Rc3FactGate | null;
+  /** Slice 4: the render contract this picture was drawn from. */
+  renderContract?: Rc3RenderContract | null;
   /** Audit P2.2: the drawing job's phase and ETA. */
   progress?: Rc3JobProgress | null;
   /** Batch 3: queued until the previous shot of its scene is drawn (sequential keyframes). */

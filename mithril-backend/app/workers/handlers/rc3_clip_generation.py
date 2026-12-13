@@ -66,6 +66,7 @@ from app.core import (
     rc3_step3_approvers,
     rc3_voices,
     rc4_fact_gate,
+    rc4_render_contract,
     story_abilities,
 )
 from app.core import rc3_native_audio as native_core
@@ -91,6 +92,7 @@ from app.services import rc4_approved_look, rc4_render_pins
 from app.services import rc4_record_names as rc4_record_names_service
 from app.services import rc4_record_voice as rc4_record_voice_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
+from app.services import rc4_render_contract as rc4_render_contract_service
 from app.services import rc4_cast_context as rc4_cast_context_service
 from app.services import rc4_step3_staleness
 from app.services.credits import (
@@ -988,10 +990,25 @@ async def _generate_in(
     # CC-2 (and CC-4's cast context): the pins the gate read, handed back.
     gate_kept: dict[str, Any] | None = ({} if settings.rc4_approved_crops_enabled or settings.rc4_cast_context_enabled
                                         else None)
+    # Slice 4 (rc4_render_contract_enabled, with the gate): the clip is compiled from the same readers as its keyframe
+    # (the approved layout, the solver's plan, the same WORLD/SCALE text); a keyframe drawn without the contract, or from
+    # other facts or instructions, holds the clip here, before anything is paid.
+    clip_contract: dict[str, Any] | None = None
+    if settings.rc4_fact_gate_enabled and settings.rc4_render_contract_enabled:
+        clip_contract = await rc4_render_contract_service.for_clip(
+            runs, project_id, run_id, direction_doc, storyboard_doc, frame, shot_id,
+            keyframe_fixes=settings.rc3_keyframe_fixes_enabled)
     if settings.rc4_fact_gate_enabled:
         fact_gate, fact_gate_approved = await _fact_gate(
             runs, ids, run_id, direction_doc, storyboard_doc, shot_id, frame, sources, live_sources,
             list(clip_job.get("reference_ids") or []), request, **({"keep": gate_kept} if gate_kept is not None else {}))
+        if clip_contract is not None:
+            fact_gate = rc4_fact_gate.with_findings(fact_gate, clip_contract["findings"])
+            if clip_contract.get("ok"):
+                await update_clip({"renderContract": {
+                    "factsDigest": clip_contract["factsDigest"], "sourcesDigest": clip_contract["sources"],
+                    "keyframeContractId": (frame.get("renderContract") or {}).get("contractId"),
+                    "keyframeImageKey": frame.get("imageKey")}})
         await update_clip({"factGate": fact_gate})
         if fact_gate["status"] == rc4_fact_gate.HELD:
             raise ClipStopped(rc4_fact_gate.ERROR, rc4_fact_gate.hold_message(fact_gate))
@@ -1216,6 +1233,19 @@ async def _generate_in(
     bound = await _bind_prompt(
         project_id, run_id, request, direction_doc, runs, first_frame, None if first_frame else text_cards
     )
+    if clip_contract is not None and clip_contract.get("ok"):
+        # Slice 4 (S4-1, S4-4): 06's video text screened against the keyframe's snapshot, as 05's was; a removed
+        # sentence is a note on the clip's gate record. ``providerPrompt`` and the currency checks keep the text as made.
+        screened = rc4_render_contract.screen(
+            bound["sent_prompt"], record=clip_contract["record"], plan=clip_contract["plan"],
+            rooms=clip_contract["rooms"], finishes=rc4_render_contract.finish_words(
+                clip_contract["record"], clip_contract["rooms"]), field="06",
+            aspect=rc4_render_contract_service.aspect_of(frame.get("aspectRatio")))
+        bound = {**bound, "sent_prompt": screened["text"]}
+        if fact_gate is not None and screened["removed"]:
+            fact_gate = rc4_fact_gate.with_findings(fact_gate, rc4_render_contract.removed_notes(screened["removed"],
+                                                                                                 shot_id))
+            await update_clip({"factGate": fact_gate})
     card_refs = bound.get("sceneTextRefs") or []
     # The roster numbers the cards right after the sheets, so they are sent there, before any effect reference.
     bound_count = len(request["references"])
@@ -1289,6 +1319,14 @@ async def _generate_in(
     if clip_look:
         # C-06: the approved look lines, as the keyframe's LOOK block words them.
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{clip_look}"
+    if clip_contract is not None and clip_contract.get("ok"):
+        # Slice 4 (S4-4): the keyframe's WORLD and SCALE word for word (same layout, designs, sizes, doors, camera), and
+        # that the set holds for the whole clip.
+        # the keyframe's out-of-frame line as it was sent (its facts, checked equal above, give the same pictures)
+        facts_block = rc4_render_contract.clip_facts(clip_contract["world"],
+                                                     (frame.get("renderContract") or {}).get("worldExtras"))
+        if facts_block:
+            sent_prompt = f"{sent_prompt.rstrip()}\n\n{facts_block}"
     if room_set_text:
         # W-3: the keyframe's SET block, and that the set holds still for the whole clip.
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{room_set_text}\n{rc3_places.CLIP_SET_RULE}"

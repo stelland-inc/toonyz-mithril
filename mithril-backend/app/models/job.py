@@ -2033,7 +2033,7 @@ class Rc3StoryboardEditRequest(BaseModel):
     # The PD's Korean original per edited field, kept as a reading copy (#1010 D6). Optional.
     source_ko: dict[str, str | None] | None = None
     reason: str | None = None
-    reset: Literal["shot", "all", "keep"] | None = None
+    reset: Literal["shot", "all", "keep", "recompile"] | None = None
     editor: Rc3Editor
 
 
