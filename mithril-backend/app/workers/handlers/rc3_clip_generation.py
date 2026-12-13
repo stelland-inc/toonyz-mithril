@@ -256,6 +256,7 @@ async def process_rc3_clip(job_id: str) -> dict:
             STATE_UNAVAILABLE,
             SHOT_INPUT_CHANGED,
             ELEVENLABS_KEY_MISSING,
+            rc4_step3_staleness.STEP3_CHANGED,  # M-4 review M-b: every clip of a stale Direction would be refused too
         ):
             await _fail_queued(ids, plan_id, stop.code, message, keep_held=stop.code == STATE_UNAVAILABLE)
     except Exception as exc:
@@ -850,11 +851,6 @@ async def _generate_in(
             summary = rc3_video.not_ready_summary(rc3_video.storyboard_not_ready(storyboard_doc, frames, sources))
             message = f"{message}. Not ready: {summary}" if summary else message
         raise ClipStopped(STORYBOARD_CHANGED, message, chain=False)
-    # Phase B review M-4 (CC-3, rc4_step3_staleness_enabled): a clip queued before an approved Step 3 record changed is
-    # refused here, before a voice or a render is paid for, against the job's own build. Off: nothing is read.
-    stale = await rc4_step3_staleness.worker_refusal(runs, project_id, run_id, direction_id, direction_doc)
-    if stale is not None:
-        raise ClipStopped(rc4_step3_staleness.STEP3_CHANGED, stale, chain=False)
     order, plan_job = next(
         ((i, j) for i, j in enumerate(plan_doc["plan"]["jobs"]) if j["shot_ids"][0] == shot_id),
         (0, None),
@@ -908,6 +904,16 @@ async def _generate_in(
     await _check_balance(job.user_id, plan_job, job.id)
 
     previous = dict(next((c for c in clips if c.get("shotId") == shot_id), {}))
+    # Phase B review M-4 (CC-3, rc4_step3_staleness_enabled): a clip queued before an approved Step 3 record changed is
+    # refused here, before a voice or a render is paid for, against the job's own build. Off: nothing is read. M-4 review
+    # M-c: a durable retry whose own render is already on Seedance is not refused; that render was paid for, and is polled
+    # and booked as before.
+    in_flight = (settings.rc3_durable_runtime_enabled and previous.get("jobId") == job.id
+                 and previous.get("status") == "generating" and bool(previous.get("seedanceTaskId")))
+    stale = None if in_flight else await rc4_step3_staleness.worker_refusal(
+        runs, project_id, run_id, direction_id, direction_doc)
+    if stale is not None:
+        raise ClipStopped(rc4_step3_staleness.STEP3_CHANGED, stale, chain=False)
     # W4: the shot's state sheets and no reference to a destroyed object.
     sources, lasting_states = await state_sources(
         runs, project_id, direction_doc, shot_id, settings.rc3_state_refs_enabled, base=sources

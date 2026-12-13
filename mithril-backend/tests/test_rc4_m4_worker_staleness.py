@@ -13,9 +13,18 @@ from app.config import get_settings
 from app.core import rc4_cast_context as C  # noqa: N812 - the memo under test
 from app.services import rc3_direction_step3, rc4_render_pins
 from app.services import rc4_step3_staleness as stale
+from tests import test_rc3_clip_handler as _clip_harness
+from tests import test_rc3_frame_handler as _frame_harness
+from tests import test_rc3_frame_stamped_state as _stamped_harness
+from tests import test_rc3_video_request_handler as _video_harness
 from tests import test_rc4_fact_gate_step6 as _step6
 
-registered = _step6.registered  # the shared fixture (offline handlers), bound by name
+# The shared fixtures, bound by name (offline handlers; the frame, stamped-frame, clip and 06 harnesses).
+registered = _step6.registered
+env = _frame_harness.env  # the frame harness, which ``stamped`` uses
+stamped = _stamped_harness.stamped
+clip_env = _clip_harness.env
+video_env = _video_harness.env
 SWITCH = "rc4_step3_staleness_enabled"
 TEXT = stale.message(["C_MINA"])
 
@@ -274,21 +283,113 @@ async def test_l2_the_voice_drafts_read_the_jobs_build_when_there_is_one(monkeyp
 
 
 @pytest.mark.asyncio
-async def test_l6_06_writes_its_cast_context_with_videoplanlook(env, monkeypatch):  # noqa: F811
+async def test_l6_06_writes_its_cast_context_with_videoplanlook(video_env, monkeypatch):
     from app.services import rc4_cast_context as svc
     from tests import test_rc4_cc6_video_plan_look as cc6
     from tests.test_rc3_video_request_handler import _process, generation_reply
 
-    cc6._wire(monkeypatch, env, on=True, reply=cc6.answer({"C_NARIN": cc6.look("female; hair black.")}))
+    cc6._wire(monkeypatch, video_env, on=True, reply=cc6.answer({"C_NARIN": cc6.look("female; hair black.")}))
     monkeypatch.setattr(get_settings(), "rc4_cast_context_enabled", True)
 
     async def for_sent(runs, project_id, run_id, profile, ids, sent, scenes=None):
         return {"schema": C.SCHEMA, "profile": profile, "digest": "d"}
 
     monkeypatch.setattr(svc, "for_sent", for_sent)
-    await _process(env, [generation_reply()])
-    with_cast = [w for w in env.runs.writes if "castContext" in w]
+    await _process(video_env, [generation_reply()])
+    with_cast = [w for w in video_env.runs.writes if "castContext" in w]
     assert len(with_cast) == 1 and "videoPlanLook" in with_cast[0]
 
 
-from tests.test_rc3_video_request_handler import env  # noqa: E402,F401 - the 06 harness fixture
+
+
+# --- M-4 review: chains, an in-flight retry, the cleared code ------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_review_ma_a_refused_frame_stops_its_chain_and_fails_the_waiting_frames(stamped, monkeypatch):
+    from app.workers.handlers import rc3_frame_generation as frame_handler
+    from tests.test_rc3_frame_stamped_state import WAITING, _chain
+
+    stamped.use("missing reader", "SH005")
+    monkeypatch.setattr(get_settings(), SWITCH, True)
+    _refuse(monkeypatch, [])
+    frames, writes, created, enqueued = _chain(stamped, monkeypatch, {
+        "SH006": WAITING, "SH007": {**WAITING, "jobId": "job-finished"}, "SH008": WAITING, "SH009": WAITING,
+        "SH010": WAITING})  # SH010: another scene
+    result = await frame_handler.process_rc3_frame("frame-1")
+    assert result["status"] == "failed" and result["error"] == TEXT
+    assert created == [] and enqueued == []  # nothing more queued
+    failed = {"status": "failed", "error": TEXT, "errorCode": stale.STEP3_CHANGED}
+    assert writes == [(shot, failed) for shot in ("SH006", "SH007", "SH008", "SH009")]
+    assert frames["SH010"] == WAITING
+
+
+@pytest.mark.asyncio
+async def test_review_ma_without_a_refusal_the_chain_goes_on(stamped, monkeypatch):
+    from app.workers.handlers import rc3_frame_generation as frame_handler
+    from tests.test_rc3_frame_stamped_state import WAITING, _chain
+
+    stamped.use("unknown state model", "SH005")
+    _refuse(monkeypatch, [], None)
+    frames, writes, created, _ = _chain(stamped, monkeypatch, {"SH006": WAITING, "SH007": WAITING})
+    await frame_handler.process_rc3_frame("frame-1")
+    assert all("errorCode" not in fields for _shot, fields in writes)  # the stamped stop writes no code
+
+
+@pytest.mark.asyncio
+async def test_review_mb_a_refused_clip_chain_fails_its_queued_clips(clip_env, monkeypatch):
+    from app.workers.handlers import rc3_clip_generation as clip_handler
+    from tests.test_rc3_clip_handler import FakeSeedance
+
+    monkeypatch.setattr(get_settings(), SWITCH, True)
+    _refuse(monkeypatch, [])
+    clip_env.job.rc3_chain = True
+    result = await clip_handler.process_rc3_clip("clip-SH1")
+    assert result["status"] == "failed" and FakeSeedance.instances == []
+    for shot in ("SH1", "SH2", "SH3"):
+        assert clip_env.runs.clips[shot]["status"] == "failed"
+        assert clip_env.runs.clips[shot]["error"]["code"] == stale.STEP3_CHANGED
+    assert clip_env.queue.created == [] and clip_env.enqueued == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["in_flight", "another_job", "not_generating", "no_task"])
+async def test_review_mc_a_durable_retry_with_its_render_in_flight_is_not_refused(clip_env, monkeypatch, case):
+    """Only this job's own render, still generating on Seedance, is let through (it was paid for); anything else is
+    refused before a render is paid for."""
+    from app.workers.handlers import rc3_clip_generation as clip_handler
+    from tests.test_rc3_clip_handler import FakeSeedance
+
+    monkeypatch.setattr(clip_handler.settings, "rc3_durable_runtime_enabled", True)
+    monkeypatch.setattr(get_settings(), SWITCH, True)
+    asked: list = []
+    _refuse(monkeypatch, asked)
+    clip_env.runs.plan = {**clip_env.runs.plan, "audioMode": "silent_draft"}
+    clip_env.runs.clips["SH1"].update({
+        "status": "failed" if case == "not_generating" else "generating",
+        "seedanceTaskId": None if case == "no_task" else "task-old",
+        "jobId": "another-job" if case == "another_job" else clip_env.job.id})
+    await clip_handler.process_rc3_clip(clip_env.job.id)
+    if case == "in_flight":  # the paid render is polled and booked as before
+        assert asked == [] and FakeSeedance.instances[0].submits == []
+        assert clip_env.runs.clips["SH1"]["status"] == "done"
+    else:
+        assert asked and clip_env.runs.clips["SH1"]["error"]["code"] == stale.STEP3_CHANGED
+        assert FakeSeedance.instances == []
+
+
+@pytest.mark.asyncio
+async def test_review_la_a_frame_job_clears_an_earlier_refusals_code_when_it_starts(monkeypatch, registered):
+    from tests.test_rc4_fact_gate import SCENE_PACKAGE, _keyframe
+
+    for on in (True, False):
+        def prepare(state, on=on):
+            monkeypatch.setattr(get_settings(), SWITCH, on)
+            _refuse(monkeypatch, [], None)
+            state.runs.frame["errorCode"] = stale.STEP3_CHANGED
+
+        state, _a, result, _r, _p = await _keyframe(monkeypatch, "S02_SH01", (SCENE_PACKAGE, None), prepare)
+        assert result["status"] == "completed", state.queue.failures
+        assert state.runs.frame["errorCode"] == (None if on else stale.STEP3_CHANGED)  # off: never written
+
+
