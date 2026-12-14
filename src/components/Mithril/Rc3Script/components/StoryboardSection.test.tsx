@@ -1194,3 +1194,121 @@ describe('StoryboardSection, E-04c later-screen marks', () => {
     }
   });
 });
+
+describe('StoryboardSection: reasons the director accepts (#1120)', () => {
+  const REASONS = '/api/rc3-approvals/frames/reasons';
+  const APPROVE = '/api/rc3-approvals/frames';
+  const crowd = { code: 'VISUAL_QA_HARD_FINDING', detail: 'q1 crowd: seen 10', source: 'visualQa', kind: 'crowd' };
+  const swing = { code: 'DOOR_SWING_UNKNOWN', detail: 'DOOR_SWING_UNKNOWN', source: 'envTrace' };
+  const shot = (shotId: string, ...reasons: (typeof crowd | typeof swing)[]) => ({
+    shotId,
+    imageKey: `key-${shotId}`,
+    status: reasons.length ? 'review' : 'passed',
+    reasons,
+    acknowledged: [],
+  });
+  const approvedFrame = (shotId: string, order: number) => frame(shotId, order, { approval: approvalFor(`key-${shotId}`) });
+  const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+
+  /** The server: what it says about each shot, and what an approval answers. */
+  const serve = (shots: ReturnType<typeof shot>[], approve: unknown = ok({ frames: [] })) => {
+    fetchMock.mockImplementation(async (url: string) => (url === REASONS ? ok({ frames: shots }) : approve));
+  };
+  const sentApprovals = () =>
+    fetchMock.mock.calls.filter(([url]) => url === APPROVE).map(([, init]) => JSON.parse(init.body));
+  const card = (shotId: string) => within(document.querySelector(`[data-frame-card="${shotId}"]`) as HTMLElement);
+
+  beforeEach(() => {
+    mockConfig.value = { keyframeWarn: true };
+  });
+
+  it('lists the sentences with Redraw and Approve anyway, and sends the shown codes as seen (R12)', async () => {
+    serve([shot('SH1', crowd), shot('SH2')]);
+    show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+
+    await waitFor(() => expect(card('SH1').getByText(t('rc3_frame_reason_crowd'))).toBeTruthy());
+    expect(card('SH1').getByTestId('frame-redraw-SH1')).toBeTruthy();
+    expect(card('SH2').getByText(t('rc3_storyboard_frame_approve'))).toBeTruthy();
+    fireEvent.click(card('SH1').getByText(t('rc3_frame_approve_anyway')));
+
+    await waitFor(() => expect(sentApprovals()).toHaveLength(1));
+    expect(sentApprovals()[0]).toEqual({
+      projectId: 'p1',
+      runId: 'run-1',
+      directionId: 'dir-1',
+      storyboardId: 'sb-12345678',
+      approverName: 'PD Kim',
+      frames: [{ shotId: 'SH1', imageKey: 'key-SH1', seen: ['VISUAL_QA_HARD_FINDING'] }],
+    });
+    expect(mockMarkFrameApproved).not.toHaveBeenCalled();
+  });
+
+  it('shows what the check found since, and marks nothing approved (R13)', async () => {
+    serve([shot('SH1', crowd), shot('SH2')], {
+      ok: false,
+      status: 409,
+      json: async () => ({ code: 'reasons_changed', frames: [{ shotId: 'SH1', reasons: [crowd, swing] }] }),
+    });
+    show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+
+    await waitFor(() => expect(card('SH1').getByText(t('rc3_frame_approve_anyway'))).toBeTruthy());
+    fireEvent.click(card('SH1').getByText(t('rc3_frame_approve_anyway')));
+
+    await waitFor(() => expect(card('SH1').getByText(t('rc3_frame_reasons_changed'))).toBeTruthy());
+    expect(card('SH1').getByText(t('rc3_frame_reason_door_swing'))).toBeTruthy();
+    expect(card('SH1').getByText(t('rc3_frame_approve_anyway'))).toBeTruthy();
+    expect(mockMarkFrameApproved).not.toHaveBeenCalled();
+  });
+
+  it('marks approved frames with unaccepted reasons, and accepts them all in one call (R14)', async () => {
+    serve([shot('SH1', crowd), shot('SH2', swing)]);
+    show([storyboard()], [approvedFrame('SH1', 0), approvedFrame('SH2', 1)]);
+    renderSection();
+
+    const banner = await screen.findByTestId('frames-need-look');
+    expect(within(banner).getByText(interpolate(t('rc3_frames_need_look_banner'), { n: '2' }))).toBeTruthy();
+    expect(card('SH1').getByText(t('rc3_frame_needs_look'))).toBeTruthy();
+    expect(screen.queryByText(t('rc3_storyboard_approved'))).toBeNull();
+    fireEvent.click(within(banner).getByText(t('rc3_frames_use_anyway')));
+
+    await waitFor(() => expect(screen.queryByTestId('frames-need-look')).toBeNull());
+    expect(sentApprovals()).toHaveLength(1);
+    expect(sentApprovals()[0].frames.map((f: { shotId: string }) => f.shotId)).toEqual(['SH1', 'SH2']);
+    expect(screen.getByText(t('rc3_storyboard_approved'))).toBeTruthy();
+  });
+
+  it('starts no plan while another frame still has a reason', async () => {
+    serve([shot('SH1', crowd), shot('SH2')]);
+    show([storyboard()], [approvedFrame('SH1', 0), frame('SH2', 1)]);
+    render(
+      <LanguageProvider>
+        <StoryboardSection
+          projectId="p1"
+          run={{ ...run, lastBudgetUsd: 7.5 } as Rc3Run}
+          direction={direction}
+          approver={{ id: 'u1', name: 'PD Kim' }}
+        />
+      </LanguageProvider>
+    );
+
+    await screen.findByTestId('frames-need-look');
+    fireEvent.click(card('SH2').getByText(t('rc3_storyboard_frame_approve')));
+
+    await waitFor(() => expect(sentApprovals()).toHaveLength(1));
+    expect(fetchMock.mock.calls.map(([url]) => url)).not.toContain('/api/rc3-video-request/orchestrator/submit');
+  });
+
+  it('switch off: no reasons are read and approving writes from the browser as before (R17)', async () => {
+    mockConfig.value = {};
+    show([storyboard()], [approvedFrame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+
+    fireEvent.click(screen.getByText(t('rc3_storyboard_frame_approve')));
+
+    await waitFor(() => expect(mockMarkFrameApproved).toHaveBeenCalledTimes(1));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('frames-need-look')).toBeNull();
+  });
+});

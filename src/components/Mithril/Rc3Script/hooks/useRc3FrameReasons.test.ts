@@ -69,7 +69,7 @@ describe("useRc3FrameReasons", () => {
   it("takes newer reasons from a refusal", async () => {
     const hook = render();
     await settle(0);
-    act(() => hook.result.current.update([{ shotId: "S1", reasons: [{ code: "B", detail: "", source: "" }] }]));
+    act(() => hook.result.current.update([{ shotId: "S1", imageKey: "k1", reasons: [{ code: "B", detail: "", source: "" }] }]));
     expect(hook.result.current.of(frame("k1"))?.reasons[0].code).toBe("B");
   });
 

@@ -8,8 +8,8 @@ export const RC3_FRAME_REASONS_DEBOUNCE_MS = 1000;
 export interface Rc3FrameReasonsApi {
   /** The reasons of the frame's current picture; undefined until the server has said. */
   of: (frame: Pick<Rc3Frame, "shotId" | "imageKey"> | undefined) => Rc3ShotReasons | undefined;
-  /** Take newer reasons for some shots (the 409 `reasons_changed` answer). */
-  update: (frames: Array<Pick<Rc3ShotReasons, "shotId" | "reasons">>) => void;
+  /** Take newer reasons for some pictures: an approval's 409 `reasons_changed` answer, or none once it is saved. */
+  update: (frames: Array<Pick<Rc3ShotReasons, "shotId" | "imageKey" | "reasons">>) => void;
 }
 
 /** What of a frame can change what the server says about it. */
@@ -76,16 +76,15 @@ export function useRc3FrameReasons(
 
   const update = useCallback<Rc3FrameReasonsApi["update"]>((changed) => {
     latest.current += 1; // a read already on its way is older than this
-    setAnswer((current) =>
-      current && {
-        ...current,
-        shots: current.shots.map((shot) => {
-          const newer = changed.find((c) => c.shotId === shot.shotId);
-          return newer ? { ...shot, reasons: newer.reasons, acknowledged: [] } : shot;
-        }),
-      }
-    );
-  }, []);
+    setAnswer((current) => {
+      const known = current?.storyboardId === storyboardId ? current.shots : [];
+      const newer: Rc3ShotReasons[] = changed.map((c) => ({ ...c, status: "review", acknowledged: [] }));
+      return {
+        storyboardId,
+        shots: [...known.filter((shot) => !changed.some((c) => c.shotId === shot.shotId)), ...newer],
+      };
+    });
+  }, [storyboardId]);
 
   return useMemo(() => ({ of, update }), [of, update]);
 }
