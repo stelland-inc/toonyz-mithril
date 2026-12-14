@@ -427,6 +427,9 @@ def test_the_storyboard_handler_passes_the_scene_states_to_the_block():
     assert "scene_states" in calls and "storyboard_block" in calls
     assert calls["scene_states"].lineno < calls["storyboard_block"].lineno
     assert calls["read"].lineno < calls["scene_states"].lineno  # Phase B review L-7: rc4_identity_records.read
+    reads = [n for n in ast.walk(fn) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+             and n.func.attr == "read"]
+    assert [ast.unparse(r.func) for r in reads] == ["rc4_identity_records.read"]  # the one "read" is the identity read
     assert len(calls["storyboard_block"].args) == 4
 
 

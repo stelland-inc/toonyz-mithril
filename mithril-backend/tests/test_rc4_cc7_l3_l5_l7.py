@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import inspect
 
 import pytest
@@ -21,7 +23,10 @@ from app.services import rc4_cast_context as cast_svc
 from app.services import rc4_identity_records as identity
 from app.services import rc4_render_pins
 from app.workers.handlers import rc3_voices
+from tests import test_rc4_fact_gate_step6 as _step6
 from tests.test_rc3_voice_bible import Store, wire
+
+registered = _step6.registered  # the shared fixture (offline handlers), bound by name
 
 # --- L-3: attribution by speaker, then by person and life stage ---------------------------------------------------------
 
@@ -74,14 +79,40 @@ def test_l3_the_same_person_at_the_same_stage_under_another_script_id_is_that_li
 
 def test_l3_two_entries_of_the_same_person_and_stage_are_not_guessed_between():
     voice = [{"speaker": "C_X", "voiceId": "v", "record": A_CHILD}, {"speaker": "C_Y", "voiceId": "w", "record": A_CHILD}]
-    assert _issues(_line("C_A", A_CHILD), voice)[0]["code"] == D.VOICE_NOT_FOUND
+    assert _issues(_line("C_A", A_CHILD), voice) == [{  # fix-pass review, finding 2: says it is ambiguous
+        "lineId": "L1", "code": D.VOICE_NOT_FOUND,
+        "message": "L1 is C_A's; two or more of its voices (C_X, C_Y) are this person's at this life stage, so which "
+                   "one is theirs is not known"}]
+
+
+AGED_CHILD = {**A_CHILD, "ageCategory": "pre_teen"}
+
+
+def test_l3_review_finding_1_the_life_stage_not_the_state_is_compared():
+    wet = {"recordKey": "chr_a", "stateKey": "st_wet", "ageCategory": "pre_teen"}  # an outfit state of the same age
+    own = [{"speaker": "C_A", "voiceId": "v", "profile": {"key": "k"}, "record": {**wet, "version": 2}}]
+    assert _issues(_line("C_A", AGED_CHILD), own, bible=True) == []
+    alias = [{"speaker": "C_A_WET", "voiceId": "v", "profile": {"key": "k"}, "record": wet}]
+    assert _issues(_line("C_A", AGED_CHILD), alias, bible=True) == []
+    adult = [{"speaker": "C_A", "voiceId": "v", "record": {**A_ADULT, "ageCategory": "young_adult"}}]
+    assert _issues(_line("C_A", AGED_CHILD), adult) == [{
+        "lineId": "L1", "code": D.VOICE_STAGE_MISMATCH,
+        "message": "L1 is C_A's at the pre_teen life stage; the clip voiced them at the young_adult life stage"}]
+    # A record with no life stage is compared by its state, on both sides alike.
+    assert D._person({"record": {**A_CHILD, "ageCategory": None}}) == ("chr_a", ("state", "st_child"))
+    assert D._person({"record": {**A_CHILD, "ageCategory": ""}}) == ("chr_a", ("state", "st_child"))
+    assert D._person({"record": AGED_CHILD}) == ("chr_a", ("age", "pre_teen"))
+
+
+def test_l3_the_codes_are_these_words():
+    assert (D.VOICE_NOT_FOUND, D.VOICE_STAGE_MISMATCH) == ("VOICE_NOT_FOUND", "VOICE_STAGE_MISMATCH")
 
 
 def test_l3_the_speakers_entry_at_another_life_stage_is_a_stage_mismatch():
     voice = [{"speaker": "C_A", "voiceId": "v", "profile": {"key": "k"}, "record": A_ADULT}]
     assert _issues(_line("C_A", A_CHILD), voice, bible=True) == [{
         "lineId": "L1", "code": D.VOICE_STAGE_MISMATCH,
-        "message": "L1 is C_A's at st_child; the clip voiced them at st_adult"}]
+        "message": "L1 is C_A's at state st_child; the clip voiced them at state st_adult"}]
 
 
 def test_l3_the_speakers_entry_of_another_person_is_a_speaker_mismatch():
@@ -106,7 +137,7 @@ def test_l3_a_dropped_reference_still_says_dropped():
 
 
 def test_l3_person_needs_both_keys():
-    assert D._person({"record": A_CHILD}) == ("chr_a", "st_child")
+    assert D._person({"record": A_CHILD}) == ("chr_a", ("state", "st_child"))
     for entry in ({"record": {"recordKey": "chr_a"}}, {"record": {"stateKey": "s"}}, {"record": "x"}, {}, None, "x",
                   {"record": {"recordKey": "", "stateKey": "s"}}):
         assert D._person(entry) is None
@@ -122,10 +153,13 @@ def test_l3_build_names_each_lines_record_only_with_the_voice_facts(monkeypatch)
     facts = {"C_A": {**A_CHILD, "version": 3, "gender": "female", "ageCategory": "pre_teen"},
              "C_B": {"recordKey": "chr_b", "stateKey": None}}
     with_facts = D.build(jobs, {}, {}, voices=facts)["lines"]
-    assert with_facts[0]["record"] == A_CHILD  # only the person and the state, never the version or the facts
+    # only the person, the state and its life stage, never the version or the gender
+    assert with_facts[0]["record"] == {**A_CHILD, "ageCategory": "pre_teen"}
     assert "record" not in with_facts[1]  # a speaker without a whole record names none
     for off in (D.build(jobs, {}, {}), D.build(jobs, {}, {}, voices=None), D.build(jobs, {}, {}, voices={})):
         assert all("record" not in line for line in off["lines"])
+    assert D._record_of({5: facts["C_A"]}, 5) == {}  # only a script ID (a string) names a speaker
+    assert D._record_of({"C_A": "facts"}, "C_A") == {}
 
 
 def test_l3_the_plan_gives_the_dialogue_record_the_voice_facts_only_with_cc7_on():
@@ -232,7 +266,7 @@ async def test_l5_the_voice_context_records_the_stage_that_speaks_beside_the_rec
 
 
 @pytest.mark.asyncio
-async def test_l5_no_facts_no_glossary_read_and_a_glossary_fault_is_a_refusal(monkeypatch, voice_package):
+async def test_l5_no_facts_no_glossary_read_and_a_glossary_fault_leaves_only_the_stages_unknown(monkeypatch, voice_package):
     async def never(project_id):
         raise AssertionError("no glossary read without facts")
 
@@ -245,9 +279,12 @@ async def test_l5_no_facts_no_glossary_read_and_a_glossary_fault_is_a_refusal(mo
         raise RuntimeError("down")
 
     monkeypatch.setattr(rc3_voices, "_glossary", down)
-    with rc4_record_voice.use({"C_HANA_CHILD": _facts("teenager")}):
+    with rc4_record_voice.use({"C_HANA_CHILD": {**_facts("teenager"), "gender": "female"}}):
         out = await cast_svc.for_voices(None, "p1", "r", [{"speaker": "C_HANA_CHILD"}])
-    assert out == {"schema": cast_core.SCHEMA, "profile": "voice", "refused": cast_svc.READ_FAILED}
+    # Fix-pass review, finding 4: the people, versions and digest are still recorded; only the stages are unknown.
+    assert out == {**cast_core.of_sent(voice_package, "voice", ["C_HANA_CHILD"], {
+        "C_HANA_CHILD": {"gender": "female", "ageCategory": "teenager"}}), "stages": {},
+        "stagesRefused": cast_svc.READ_FAILED}
 
 
 @pytest.mark.asyncio
@@ -389,3 +426,88 @@ def test_l7_no_job_reader_reads_the_store_directly_any_more():
         source = inspect.getsource(module)
         assert "runs.list_identity_records(" not in source, module.__name__
         assert "rc4_identity_records.read(runs, project_id)" in source, module.__name__
+
+
+class SlowRuns(Runs):
+    """A store whose read waits until the test lets it go, so readers are awaited together."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.go = asyncio.Event()
+
+    async def list_identity_records(self, project_id):
+        self.calls.append(project_id)
+        await self.go.wait()
+        if self.fail:
+            raise RuntimeError("store down")
+        return self.records
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fail", [False, True])
+async def test_l7_review_finding_3_readers_awaited_together_share_the_one_read(fail):
+    runs = SlowRuns(fail=fail)
+    with cast_core.one_package():
+        readers = [asyncio.ensure_future(identity.read(runs, "p1")) for _ in range(3)]
+        await asyncio.sleep(0)
+        runs.go.set()
+        answers = await asyncio.gather(*readers, return_exceptions=True)
+    assert runs.calls == ["p1"]  # one read, whoever asked first
+    if fail:
+        assert all(isinstance(a, identity.IdentityRecordsUnreadableError) for a in answers)
+        assert str(answers[0]) == "the identity records of p1 could not be read"
+    else:
+        assert answers == [runs.records] * 3 and len({id(a) for a in answers}) == 3  # each its own copy
+
+
+@pytest.mark.asyncio
+async def test_l7_a_cancelled_reader_does_not_cancel_the_read_for_the_others():
+    runs = SlowRuns()
+    with cast_core.one_package():
+        first = asyncio.ensure_future(identity.read(runs, "p1"))
+        second = asyncio.ensure_future(identity.read(runs, "p1"))
+        await asyncio.sleep(0)
+        first.cancel()
+        await asyncio.sleep(0)
+        runs.go.set()
+        assert await second == runs.records
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        assert await identity.read(runs, "p1") == runs.records
+    assert runs.calls == ["p1"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("memo", [False, True])
+async def test_l7_a_keyframe_reads_the_identity_records_once_in_its_job(monkeypatch, registered, memo):
+    """Through the real frame handler (the fact-gate keyframe harness): outside a job memo every reader reads, inside it
+    one read serves the whole keyframe."""
+    from app.workers.handlers import rc3_frame_generation as handler
+    from tests.test_rc4_fact_gate import SCENE_PACKAGE, _keyframe
+
+    reads: list[str] = []
+
+    def prepare(state):
+        async def list_identity_records(project_id):
+            reads.append(project_id)
+            return {}
+
+        async def package_for(runs, project_id, run_id):
+            return SCENE_PACKAGE, None
+
+        state.runs.list_identity_records = list_identity_records
+        monkeypatch.setattr(rc4_render_pins, "package_for", package_for)
+        # The keyframe's identity readers: the identity parts (P1.3), the hidden-face rules (C-01) and the approved look
+        # text (C-06, through its service).
+        for name in ("rc3_identity_assets_enabled", "rc4_hidden_face_rules_enabled", "rc3_sheet_look_enabled",
+                     "rc4_approved_look_text_enabled"):
+            monkeypatch.setattr(handler.settings, name, True)
+
+    scope = cast_core.one_package() if memo else contextlib.nullcontext()
+    with scope:
+        state, _a, result, _r, _p = await _keyframe(monkeypatch, "S02_SH01", (SCENE_PACKAGE, None), prepare)
+    assert result["status"] == "completed", state.queue.failures
+    if memo:
+        assert len(reads) == 1
+    else:
+        assert len(reads) == 2, reads  # the frame's own check and C-06's approved look: the readers this memo joins (without it, every one reads, as before)

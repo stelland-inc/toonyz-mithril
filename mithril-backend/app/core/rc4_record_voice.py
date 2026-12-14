@@ -100,8 +100,11 @@ def gender_of(speaker: str | None, fallback: str | None) -> str | None:
 
 
 def trace(speaker: str | None) -> dict[str, Any] | None:
-    """What a clip records of the speaker's record: ``{recordKey, stateKey, version}``, or None."""
+    """What a clip records of the speaker's record: ``{recordKey, stateKey, version, ageCategory}``, or None. The life
+    stage (``ageCategory``, review L-3 of the CC-7 fix pass) lets the voice attribution compare life stages, not states
+    (an outfit state of the same age is the same voice)."""
     facts = of(speaker)
     if facts is None:
         return None
-    return {"recordKey": facts["recordKey"], "stateKey": facts["stateKey"], "version": facts["version"]}
+    return {"recordKey": facts["recordKey"], "stateKey": facts["stateKey"], "version": facts["version"],
+            "ageCategory": facts.get("ageCategory")}

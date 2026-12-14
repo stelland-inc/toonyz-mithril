@@ -16,11 +16,15 @@ every read is a fresh read, as before.
   and half without. A job sees the store as it was when it first asked; a save made during the job shows from the next
   job on, as with the package.
 - **Readers get copies.** Each reader gets its own deep copy, so no reader can change what another one reads.
-- Two first reads awaited together may both read (as with the package memo, its review L-3): still correct, one read more.
+- **Readers awaited together share the one read** (fix-pass review, finding 3): the first reader puts the read itself
+  (a task) in the memo before it waits, and every reader of the job, at once or later, awaits that same task, so two
+  readers can never get two answers. The read is shielded: a reader that is cancelled while it waits stops waiting, and
+  the read goes on for the others.
 """
 
 from __future__ import annotations
 
+import asyncio
 import copy
 from typing import Any
 
@@ -31,17 +35,21 @@ class IdentityRecordsUnreadableError(RuntimeError):
     """The job's one read of the identity records failed; every reader of the job is told so."""
 
 
+async def _answer(runs: Any, project_id: str) -> tuple[dict[str, dict[str, Any]] | None, BaseException | None]:
+    try:
+        return await runs.list_identity_records(project_id), None
+    except Exception as error:  # noqa: BLE001 - remembered, then raised to every reader alike
+        return None, error
+
+
 async def read(runs: Any, project_id: str) -> dict[str, dict[str, Any]]:
     """The project's identity records, once per job inside the job's memo; a fresh read outside it."""
     memo = cast_core.identity_memo()
     if memo is None:
         return await runs.list_identity_records(project_id)
     if project_id not in memo:
-        try:
-            memo[project_id] = (await runs.list_identity_records(project_id), None)
-        except Exception as error:  # noqa: BLE001 - remembered, then raised to every reader alike
-            memo[project_id] = (None, error)
-    records, error = memo[project_id]
+        memo[project_id] = asyncio.ensure_future(_answer(runs, project_id))
+    records, error = await asyncio.shield(memo[project_id])
     if error is not None:
         raise IdentityRecordsUnreadableError(f"the identity records of {project_id} could not be read") from error
     return copy.deepcopy(records)

@@ -706,6 +706,9 @@ def test_the_storyboard_reads_the_package_only_through_the_renders_gated_reader(
     order = [first[n] for n in ("enabled", "opted_in", "has_project_access", "package_for", "read",
                                 "storyboard_block")]
     assert order == sorted(order)
+    reads = [n for n in ast.walk(looks_fn) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+             and n.func.attr == "read"]
+    assert [ast.unparse(r.func) for r in reads] == ["rc4_identity_records.read"]  # the one "read" is the identity read
 
 
 def test_the_planning_module_is_pure_and_reads_no_store():

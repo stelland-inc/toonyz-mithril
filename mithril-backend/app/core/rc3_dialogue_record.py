@@ -34,7 +34,7 @@ LINE_NOT_VOICED = "LINE_NOT_VOICED"
 NO_BIBLE_VOICE = "NO_BIBLE_VOICE"
 # L-3 (Phase B review): the clip recorded its voices, and none is the line speaker's.
 VOICE_NOT_FOUND = "VOICE_NOT_FOUND"
-# L-3: the clip voiced the line's person at another approved life stage (state) than the line's.
+# L-3: the clip voiced the line's person at another approved life stage than the line's.
 VOICE_STAGE_MISMATCH = "VOICE_STAGE_MISMATCH"
 
 # Nuances a listener voices when they react (rendered by the vocal layer, V7).
@@ -107,29 +107,39 @@ def build(plan_jobs: list[dict[str, Any]], direction_doc: dict[str, Any], script
 
 
 def _record_of(voices: dict[str, dict[str, Any]] | None, speaker: Any) -> dict[str, Any]:
-    """``{"record": {recordKey, stateKey}}`` of the speaker's approved record in ``voices``, else {}."""
+    """``{"record": {recordKey, stateKey, ageCategory}}`` of the speaker's approved record in ``voices``, else {}."""
     facts = (voices or {}).get(speaker) if isinstance(speaker, str) else None
     if not isinstance(facts, dict) or not facts.get("recordKey") or not facts.get("stateKey"):
         return {}
-    return {"record": {"recordKey": facts["recordKey"], "stateKey": facts["stateKey"]}}
+    return {"record": {"recordKey": facts["recordKey"], "stateKey": facts["stateKey"],
+                       "ageCategory": facts.get("ageCategory")}}
 
 
-def _person(entry: Any) -> tuple[Any, Any] | None:
-    """The (record, state) a line or a voice entry names (CC-7's ``record``), or None when it names none."""
+def _person(entry: Any) -> tuple[Any, tuple[str, Any]] | None:
+    """The person and life stage a line or a voice entry names (CC-7's ``record``): ``(recordKey, ("age", category))``,
+    or ``(recordKey, ("state", stateKey))`` when the record gives no life stage; None when it names no whole record.
+    The life stage, not the state, is what a voice is chosen by: an outfit or injury state of the same age is the same
+    voice (fix-pass review, finding 1)."""
     record = entry.get("record") if isinstance(entry, dict) else None
     if not isinstance(record, dict) or not record.get("recordKey") or not record.get("stateKey"):
         return None
-    return record["recordKey"], record["stateKey"]
+    age = record.get("ageCategory")
+    return record["recordKey"], (("age", age) if isinstance(age, str) and age else ("state", record["stateKey"]))
 
 
-def _voice_of(voiced: Any, speaker: Any, person: tuple[Any, Any] | None = None) -> dict[str, Any] | None:
+def _same_person(entries: list[dict[str, Any]], person: Any) -> list[dict[str, Any]]:
+    return [v for v in entries if person is not None and _person(v) == person]
+
+
+def _voice_of(voiced: Any, speaker: Any, person: Any = None) -> dict[str, Any] | None:
     """CC-7 (the 9 Dec audit's S7-1; L-3 of the Phase B review): what the clip voiced for ``speaker``.
 
     - A lip-sync clip stores one voice (a map): that voice, whoever's it is (another speaker's is a real mismatch).
     - A native (#1041) or muxed clip stores one entry per voiced speaker (a list): the entry of that speaker; else the one
-      entry of the same person at the same life stage (``person``, the line's approved record and state, CC-7 on: the
-      same character under another script ID); else None, because the clip says whom it voiced and this speaker is not
-      among them. Never another speaker's entry (L-3: the first entry used to be taken, a false mismatch).
+      entry of the same person at the same life stage (``person``, ``_person`` of the line: CC-7 on, the same character
+      under another script ID); else None, because the clip says whom it voiced and this speaker is not among them
+      (or two entries of that person could each be it). Never another speaker's entry (L-3: the first entry used to be
+      taken, a false mismatch).
     - Nothing stored, or an empty list: {} (the clip says nothing of its voices, so nothing is claimed).
     """
     if isinstance(voiced, dict):
@@ -140,8 +150,13 @@ def _voice_of(voiced: Any, speaker: Any, person: tuple[Any, Any] | None = None) 
     own = [v for v in entries if v.get("speaker") == speaker]
     if own:
         return own[0]
-    same = [v for v in entries if person is not None and _person(v) == person]
+    same = _same_person(entries, person)
     return same[0] if len(same) == 1 else None
+
+
+def _stage_words(person: tuple[Any, tuple[str, Any]]) -> str:
+    kind, value = person[1]
+    return f"the {value} life stage" if kind == "age" else f"state {value}"
 
 
 def attribution(record: dict[str, Any] | None, clips: list[dict[str, Any]], *, bible: bool) -> list[dict[str, Any]]:
@@ -163,18 +178,23 @@ def attribution(record: dict[str, Any] | None, clips: list[dict[str, Any]], *, b
             voice = _voice_of(clip.get("lipsyncVoice"), line.get("speaker"), person)
             spoken = _person(voice)
             if voice is None:
-                named = ", ".join(sorted({str(v.get("speaker")) for v in clip["lipsyncVoice"] if isinstance(v, dict)}))
+                entries = [v for v in clip["lipsyncVoice"] if isinstance(v, dict)]
+                named = ", ".join(sorted({str(v.get("speaker")) for v in entries}))
+                why = (f"two or more of its voices ({named}) are this person's at this life stage, so which one is "
+                       f"theirs is not known" if len(_same_person(entries, person)) > 1
+                       else f"the clip recorded no voice for them (it voiced {named})")
                 out.append({"lineId": line_id, "code": VOICE_NOT_FOUND,
-                            "message": f"{line_id} is {line.get('speaker')}'s; the clip recorded no voice for them "
-                                       f"(it voiced {named})"})
+                            "message": f"{line_id} is {line.get('speaker')}'s; {why}"})
             elif voice and person is not None and spoken is not None and spoken != person:
-                # L-3: the line's approved record and state against the ones the voice was chosen for (CC-7 on).
-                stage = spoken[0] == person[0]
-                out.append({"lineId": line_id, "code": VOICE_STAGE_MISMATCH if stage else VOICE_SPEAKER_MISMATCH,
-                            "message": (f"{line_id} is {line.get('speaker')}'s at {person[1]}; the clip voiced them at "
-                                        f"{spoken[1]}") if stage else
-                                       (f"{line_id} is {line.get('speaker')}'s ({person[0]}), the clip voiced "
-                                        f"{voice.get('speaker')} ({spoken[0]})")})
+                # L-3: the line's approved person and life stage against the ones its voice was chosen for (CC-7 on).
+                if spoken[0] == person[0]:
+                    out.append({"lineId": line_id, "code": VOICE_STAGE_MISMATCH,
+                                "message": f"{line_id} is {line.get('speaker')}'s at {_stage_words(person)}; the clip "
+                                           f"voiced them at {_stage_words(spoken)}"})
+                else:
+                    out.append({"lineId": line_id, "code": VOICE_SPEAKER_MISMATCH,
+                                "message": f"{line_id} is {line.get('speaker')}'s ({person[0]}), the clip voiced "
+                                           f"{voice.get('speaker')} ({spoken[0]})"})
             elif voice and voice.get("speaker") != line.get("speaker") and (person is None or spoken != person):
                 out.append({"lineId": line_id, "code": VOICE_SPEAKER_MISMATCH,
                             "message": f"{line_id} is {line.get('speaker')}'s, the clip voiced {voice.get('speaker')}"})
