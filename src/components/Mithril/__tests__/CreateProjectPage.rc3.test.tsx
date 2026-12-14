@@ -98,3 +98,41 @@ describe('CreateProjectPage RC3 routing (#991 D3)', () => {
     expect(push).toHaveBeenCalledWith('/mithril/quickstart?project=p-new');
   });
 });
+
+describe('CreateProjectPage content language (#1122 R10)', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  async function create(cat: string, touch?: string) {
+    category = cat;
+    renderPage();
+    typeName('Ep 1');
+    fireEvent.click(screen.getByText('standalone'));
+    if (touch) fireEvent.click(screen.getByRole('button', { name: touch }));
+    fireEvent.click(startButton());
+    await waitFor(() => expect(createProject).toHaveBeenCalled());
+    return createProject.mock.calls[0][0] as Record<string, unknown>;
+  }
+
+  it('an untouched default is not stored', async () => {
+    vi.stubEnv('NEXT_PUBLIC_RC3_ENABLED', 'true');
+    expect(await create('novel-to-video')).not.toHaveProperty('outputLanguage');
+  });
+
+  it.each([
+    ['English', 'en'],
+    ['한국어', 'ko'],
+  ])('stores %s once chosen', async (label, value) => {
+    vi.stubEnv('NEXT_PUBLIC_RC3_ENABLED', 'true');
+    expect(await create('novel-to-video', label)).toMatchObject({ outputLanguage: value });
+  });
+
+  it.each([
+    ['a non-RC3 type', 'true', 'manga-to-video'],
+    ['RC3 off', '', 'novel-to-video'],
+  ])('shows no field for %s', (_name, flag, cat) => {
+    vi.stubEnv('NEXT_PUBLIC_RC3_ENABLED', flag);
+    category = cat;
+    renderPage();
+    expect(screen.queryByRole('group', { name: t('mithril_project_output_language') })).toBeNull();
+  });
+});
