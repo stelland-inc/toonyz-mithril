@@ -1281,6 +1281,10 @@ export interface BackgroundDocument {
   /** #1097: English copy of `description`; current only while `descriptionEnBasis === description`. */
   descriptionEn?: string;
   descriptionEnBasis?: string;
+  /** #1121: how `descriptionEn` was made: a set-only rewrite (`set:v1`) or today's literal copy. Absent on older docs. */
+  descriptionEnMode?: 'set:v1' | 'literal';
+  /** #1121: Korean rendering of the set rewrite, for the card; written only with `descriptionEnMode: 'set:v1'`. */
+  descriptionSetKo?: string;
   angles: BackgroundAngleImage[];
   // Master reference image and related data
   referenceImageRef?: string; // S3 URL for reference image
