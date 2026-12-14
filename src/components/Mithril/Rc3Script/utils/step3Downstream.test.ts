@@ -37,7 +37,7 @@ const brief = (todos: ReturnType<typeof lookTodos>) => todos.map((t) => `${t.per
 
 describe('lookTodos', () => {
   it('with pins off nothing is listed', () => {
-    expect(lookTodos(people().views, null, pictureOf, true)).toEqual([]);
+    expect(brief(lookTodos(people().views, null, pictureOf, true))).toEqual([]);
   });
 
   it('every approved look without a current pin needs its picture, in the page order', () => {
@@ -47,7 +47,7 @@ describe('lookTodos', () => {
   });
 
   it('a look not approved yet is not listed', () => {
-    expect(lookTodos(people(false).views, [], pictureOf, true)).toEqual([]);
+    expect(brief(lookTodos(people(false).views, [], pictureOf, true))).toEqual([]);
   });
 
   it('a current pin is enough without crops; an old pin or another picture still needs the picture', () => {
