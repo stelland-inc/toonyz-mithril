@@ -454,6 +454,19 @@ describe('CC-5: outfits of an age (D-CC-1)', () => {
     expect(rowOf(versionView(record.content!.states![1], record, { outfits: true }), 'eyes')).toMatchObject({ kind: 'shared', counts: true });
   });
 
+  it('review H-1: an outfit that takes a required field from an age with changes waiting is approved after its age', () => {
+    const base = ofAge(complete(), { outfit: design('비옷') });
+    const at = (waiting: string[]) => versionView(base.content!.states![1], { ...base, waiting }, { outfits: true });
+    expect(at(['state_out_1', 'state_st_now']).ageFirst).toBe(true);
+    expect(at(['state_out_1']).ageFirst).toBe(false);
+    // an outfit that says every required field itself does not wait for its age
+    const own = ofAge(complete(), complete());
+    expect(versionView(own.content!.states![1], { ...own, waiting: ['state_out_1', 'state_st_now'] }, { outfits: true }).ageFirst).toBe(false);
+    // off, and for an age: never
+    expect(versionView(base.content!.states![1], { ...base, waiting: ['state_out_1', 'state_st_now'] }).ageFirst).toBe(false);
+    expect(versionView(base.content!.states![0], { ...base, waiting: ['state_st_now'] }, { outfits: true }).ageFirst).toBe(false);
+  });
+
   it('off, an outfit reads only its own facts and the shared traits, as before', () => {
     const record = ofAge(complete(), { outfit: design('비옷') });
     const view = versionView(record.content!.states![1], record);

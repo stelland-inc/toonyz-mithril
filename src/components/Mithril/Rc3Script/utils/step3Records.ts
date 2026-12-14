@@ -106,6 +106,11 @@ export interface VersionView {
   canApprove: boolean;
   /** CC-5 (outfit switch only): the age an outfit belongs to; null otherwise. */
   age: Step3State | null;
+  /**
+   * CC-5 review H-1 (outfit switch only): the outfit takes a required field from its age while the age has changes not
+   * approved yet. An approval of the outfit alone keeps the age as it was approved, so it is approved after its age.
+   */
+  ageFirst: boolean;
 }
 
 export interface PersonView {
@@ -244,6 +249,8 @@ export function versionView(state: Step3State, record: Step3PageRecord, options:
     approval: approvalOf(part, record),
     canApprove: record.pendingVersion !== null && record.waiting.includes(part),
     age,
+    ageFirst: age !== null && record.waiting.includes(statePart(age.stateKey))
+      && rows.some((r) => r.required && r.kind === 'fromAge'),
   };
 }
 

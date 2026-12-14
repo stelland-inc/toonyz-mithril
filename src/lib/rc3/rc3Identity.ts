@@ -8,6 +8,8 @@
  * the source constraints (a face never shown).
  */
 
+import { spellId } from "@/components/Mithril/Rc3Script/utils/entityLabels";
+
 export type Rc3CropKind = "face" | "body" | "torso";
 
 export interface Rc3IdentityCrops {
@@ -59,6 +61,10 @@ export interface Rc3VariantBase {
   sharedAnchors: string[];
   /** The base state's approved face crop, or null (then no anchor is used). */
   faceUrl: string | null;
+  /** Review M-1: the approved digest of `faceUrl`, which the server read and matched before giving it. */
+  faceSha256?: string | null;
+  /** Why there is no face: no approved crop, its bytes changed, or it could not be read. */
+  faceRefused?: string;
 }
 
 export interface Rc3IdentityList {
@@ -201,7 +207,8 @@ function recordAnchor(
   const base = list.variantBases?.[entityId];
   if (!base?.faceUrl) return null;
   const row = list.rows.find((r) => r.entityId === base.baseId);
-  const name = baseNames[base.baseId] || row?.name || base.baseId;
+  // Review L-1: a base the page and the list do not name is spelled out from its ID, never sent raw
+  const name = baseNames[base.baseId] || row?.name || spellId(base.baseId);
   const age = record?.ageNote?.trim();
   const keep = base.sharedAnchors.includes("hairColour") ? KEEP_IDENTITY : KEEP_IDENTITY_NOT_HAIR;
   const sentence = `${SAME_PERSON}${name}${age ? `, ${age}` : " at another age"}. ${keep}`;

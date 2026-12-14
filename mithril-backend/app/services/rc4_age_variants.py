@@ -88,16 +88,45 @@ async def base_faces(project_id: str, package: dict[str, Any] | None, script_ids
     return {"refs": refs, "bytes": sent_bytes, "trace": trace}
 
 
-async def list_bases(project_id: str, package: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+def page_on(settings: Any) -> bool:
+    """Review L-3: the character page's anchors from the record, by the config's own rule: the age switch, and the Step 3
+    records the package is read from. Otherwise the identity list is the one before CC-12 (its ``inheritsFrom``
+    anchors and findings), never an empty one."""
+    return (settings.rc4_age_variants_enabled is True and settings.rc3_step3_foundation_enabled is True
+            and settings.rc3_step3_records_enabled is True)
+
+
+async def list_bases(project_id: str, package: dict[str, Any] | None, *,
+                     download: Callable[[str], Awaitable[bytes]] | None = None) -> dict[str, dict[str, Any]]:
     """The character page's variant anchors: ``{scriptId: {baseId, recordKey, stateKey, baseState, sharedAnchors,
-    faceUrl}}`` for each variant of the package; ``faceUrl`` the base state's approved face crop, or None (the page then
-    says the anchor is not used). ``baseId`` is the first approved ID of the base state."""
+    faceUrl, faceSha256}}`` for each variant of the package; ``faceUrl`` the base state's approved face crop, or None (the
+    page then says the anchor is not used, ``faceRefused`` why). ``baseId`` is the first approved ID of the base state.
+
+    Review M-1: the face is given only when its bytes, read now, are the ones the owner approved (``faceSha256``, the
+    approved digest, travels with it), so a crop rewritten at its address is never offered to a draw."""
+    if download is None:
+        from app.services.s3 import download_image as download
     out: dict[str, dict[str, Any]] = {}
     for script_id, variant in core.variants(package).items():
         if not variant["baseIds"]:
             continue
         face = core.base_face(await read_pin(project_id, variant["recordKey"], variant["baseState"]), package, variant)
-        out[script_id] = {"baseId": variant["baseIds"][0], "recordKey": variant["recordKey"],
-                          "stateKey": variant["stateKey"], "baseState": variant["baseState"],
-                          "sharedAnchors": variant["sharedAnchors"], "faceUrl": face[0] if face else None}
+        row = {"baseId": variant["baseIds"][0], "recordKey": variant["recordKey"], "stateKey": variant["stateKey"],
+               "baseState": variant["baseState"], "sharedAnchors": variant["sharedAnchors"], "faceUrl": None,
+               "faceSha256": None}
+        if face is None:
+            row["faceRefused"] = NO_FACE
+        else:
+            try:
+                data = await download(face[0])
+            except Exception:  # noqa: BLE001 - the page then anchors nothing on it
+                logger.warning(f"[RC4-AGES] the base face of {script_id} could not be read", exc_info=True)
+                data = None
+            if data is None:
+                row["faceRefused"] = UNREADABLE
+            elif hashlib.sha256(data).hexdigest() != face[1]:
+                row["faceRefused"] = BYTES_CHANGED
+            else:
+                row.update(faceUrl=face[0], faceSha256=face[1])
+        out[script_id] = row
     return out

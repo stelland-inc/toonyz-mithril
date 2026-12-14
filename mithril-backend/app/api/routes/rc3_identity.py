@@ -121,7 +121,7 @@ async def get_rc3_identity(project_id: str, user: AuthenticatedUser, run_id: str
             "usable": identity.usable(crops),
             "record": records.get(entity_id),
         })
-    if get_settings().rc4_age_variants_enabled is True:
+    if age_variants_service.page_on(get_settings()):  # review L-3: the config's rule
         return {"rows": rows, "records": records, **await _variant_bases(project_id, run_id, crops_by_entity)}
     return {"rows": rows, "records": records, "findings": identity.variant_findings(records, crops_by_entity)}
 

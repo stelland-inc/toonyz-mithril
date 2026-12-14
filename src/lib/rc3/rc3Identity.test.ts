@@ -86,7 +86,7 @@ describe('CC-12: a variant anchored on its approved record (the server age switc
   it('keeps no hair colour when the record says the age changes it', () => {
     const anchor = variantAnchor('C_EUNHO_CHILD', withBases({ C_EUNHO_CHILD: base(['eyes', 'skin', 'face']) }), {});
     expect(anchor?.sentence).toBe(
-      "This is the same person as C_EUNHO at another age. Keep the identity anchor's eye colour and face shape; change only what the age changes."
+      "This is the same person as Eunho at another age. Keep the identity anchor's eye colour and face shape; change only what the age changes."
     );
     expect(withoutVariantSentence(`A PROMPT. ${anchor?.sentence}`)).toBe('A PROMPT.');
   });

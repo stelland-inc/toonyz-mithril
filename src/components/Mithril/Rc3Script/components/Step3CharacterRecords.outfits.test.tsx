@@ -141,6 +141,22 @@ describe('outfits of an age', () => {
     expect(within(mira).queryByTestId('step3-approve-needs-information')).toBeNull();
   });
 
+  it.each(['en', 'ko'] as Lang[])('review H-1: an outfit that uses its age, whose changes wait, is approved after the age (%s)', async (lang) => {
+    store.add(person('chr_jun', { ko: '준', en: 'Jun' }, [
+      ageState('st_j', 'teenager', ready()),
+      { ...ageState('out_j1', null, { outfit: design('비옷') }), kind: 'outfit', label: { en: 'raincoat' }, modifies: 'st_j' },
+    ]));
+    show(true, lang);
+    const jun = await cardOf(lang === 'ko' ? '준' : 'Jun');
+    const approve = () => within(jun).getByRole('button', { name: t('rc3_s3rec_approve_version', lang) }) as HTMLButtonElement;
+    expect(approve().disabled).toBe(false); // the age (the first tab)
+    expect(within(jun).queryByTestId('step3-approve-age-first')).toBeNull();
+    fireEvent.click(within(jun).getAllByRole('tab')[1]); // its outfit
+    expect(approve().disabled).toBe(true);
+    expect(within(jun).getByTestId('step3-approve-age-first').textContent).toBe(t('rc3_s3rec_approve_age_first', lang));
+    expect(within(jun).queryByTestId('step3-approve-needs-information')).toBeNull();
+  });
+
   it.each(['en', 'ko'] as Lang[])("the server's refusal of an approval that needs information is said in plain words (%s)", async (lang) => {
     store.refuseNotReady = true;
     show(true, lang);

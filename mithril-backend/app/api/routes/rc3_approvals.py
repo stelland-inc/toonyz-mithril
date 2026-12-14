@@ -400,6 +400,13 @@ def _state_review_config(settings: Any) -> dict[str, Any]:
             "notAcceptable": not_acceptable}
 
 
+def _age_variants_page_on(settings: Any) -> bool:
+    """CC-12: the identity list's rule (``rc4_age_variants.page_on``), read where the config is answered."""
+    from app.services import rc4_age_variants
+
+    return rc4_age_variants.page_on(settings)
+
+
 def _step3_effects(settings: Any) -> dict[str, bool]:
     """CC-14: the character-identity switches that are on (``True`` only; none is listed while off), with the Step 3
     records page on (the foundation and records switches); ``{}`` otherwise. Each is reported as it runs: the page says
@@ -476,9 +483,8 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         **({"outfitStates": True} if (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled
                                       and settings.rc4_step3_outfit_states_enabled) else {}),
         # CC-12 (D-CC-2): a variant's sheet is anchored on its record's base, read with the page's run; only where the
-        # Step 3 records can be read (the package); sent only while on.
-        **({"ageVariants": True} if (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled
-                                     and settings.rc4_age_variants_enabled) else {}),
+        # Step 3 records can be read (the package); sent only while on, by the identity list's own rule (review L-3).
+        **({"ageVariants": True} if _age_variants_page_on(settings) else {}),
         # Slice 4: the render contract (05 rewritten from the Direction), only with the fact gate; sent only while on.
         **({"renderContract": True} if settings.rc4_fact_gate_enabled and settings.rc4_render_contract_enabled
            else {}),

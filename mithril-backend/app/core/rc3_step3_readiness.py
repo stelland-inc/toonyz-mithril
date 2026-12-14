@@ -13,6 +13,12 @@ under counts only when it is a story fact or a design with no open disagreement,
 Kept beside ``rc3_step3_records`` and not in it: that module's text is pinned by the Store's rules number
 (the Store's RULES number; its plan tests' case 25), and nothing here is a rule of a record's shape.
 
+**Read as the approval would make it** (review H-1): the approve route checks ``approval_content``, the record an approval
+of the named parts would write (those parts from the pending version, every part approved before as it is there), never
+the pending version itself, whose other parts are not being approved. It is the versions module's own composition
+(``_approved_content``, the one the approval writes with), so the two never differ; that module's text is pinned too, so it
+is called here rather than given a public twin.
+
 Pure: no I/O but the one list read at import, no clock, no settings.
 """
 
@@ -24,6 +30,7 @@ from typing import Any
 
 from app.core import rc3_step3_facts as facts
 from app.core import rc3_step3_records as records
+from app.core import rc3_step3_versions as versions
 
 REQUIRED: tuple[str, ...] = tuple(json.loads(
     Path(__file__).with_name("rc3_step3_required_fields.json").read_text(encoding="utf-8"))["required"])
@@ -89,3 +96,25 @@ def outfit_state(key: str, modifies: str, label: dict[str, str]) -> dict[str, An
     for it (an owner's answer links one). Several outfits may modify one age."""
     return {"stateKey": key, "kind": records.OUTFIT, "label": dict(label) if isinstance(label, dict) else label,
             "ageCategory": None, "modifies": modifies, "appearance": {}, "appliesTo": records.BY_IDS, "sheet": None}
+
+
+def approval_content(history: Any, version: Any, named: Any) -> dict[str, Any] | None:
+    """Review H-1: the record an approval of the ``named`` parts of ``version`` would write, or None when the approval
+    would be refused anyway (not the pending version, a part it does not have, a history that does not read): the Store
+    answers those, so nothing is refused here for them."""
+    try:
+        state = versions._valid(history)
+    except versions.VersionError:
+        return None
+    pending = state["versions"].get(version) if isinstance(version, int) and not isinstance(version, bool) else None
+    if pending is None or version != state["head"]["pendingVersion"]:
+        return None
+    if not isinstance(named, list) or not all(isinstance(p, str) for p in named):
+        return None
+    if set(named) - set(versions.parts(pending["content"])):
+        return None
+    content = versions._approved_content(pending["content"], named, state["versions"].get(pending["basedOn"]))
+    held = {s.get("stateKey") for s in content.get("states") or [] if isinstance(s, dict)}
+    if any(isinstance(s, dict) and s.get("modifies") and s["modifies"] not in held for s in content.get("states") or []):
+        return None  # a version of a state the approval would not hold: the Store refuses that one itself
+    return content

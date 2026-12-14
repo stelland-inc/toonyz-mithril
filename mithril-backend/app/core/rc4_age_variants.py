@@ -107,9 +107,15 @@ def shared_anchors(entry: dict[str, Any], state_key: str, base: str) -> list[str
         if field == MARKS and not any(where.startswith(f"shared.{MARKS}[") for where in entry.get("facts") or {}):
             continue
         if field == HAIR:
+            # Review L-2: the colour each age is drawn with (its own, else the shared one), compared; nothing said on
+            # one side keeps it shared, unless the variant's own age states a colour the base does not
             own = _said(entry, f"states.{age}", HAIR)
+            mine = own or _said(entry, "shared", HAIR)
             theirs = _said(entry, f"states.{base}", HAIR) or _said(entry, "shared", HAIR)
-            if own is not None and not (isinstance(theirs, dict) and facts.same_text(own, theirs)):
+            if mine is not None and theirs is not None:
+                if not facts.same_text(mine, theirs):
+                    continue
+            elif own is not None:
                 continue
         out.append(field)
     return out

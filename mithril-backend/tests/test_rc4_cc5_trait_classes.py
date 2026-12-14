@@ -374,7 +374,7 @@ def test_off_the_page_cannot_add_an_outfit(on):  # noqa: F811
 def test_with_the_switch_the_page_adds_an_outfit_the_server_names_with_what_is_worn(outfits, monkeypatch):
     db = outfits
     db.create()
-    monkeypatch.setattr(route, "new_outfit_key", lambda: "out_0123456789ab")
+    monkeypatch.setattr(route, "new_outfit_key", lambda *_: "out_0123456789ab")
     body = change_body(db, outfit_op(outfit={"ko": "교복", "en": "school uniform"}))
     assert run(route.change_record(body, OWNER_USER))["outcome"] == "written"
     content = db.content()
@@ -394,7 +394,7 @@ def test_two_outfits_of_one_age_each_wait_for_their_own_approval(outfits, monkey
     db = outfits
     db.create()
     keys = iter(["out_aaaaaaaaaaaa", "out_bbbbbbbbbbbb"])
-    monkeypatch.setattr(route, "new_outfit_key", lambda: next(keys))
+    monkeypatch.setattr(route, "new_outfit_key", lambda *_: next(keys))
     run(route.change_record(change_body(db, outfit_op()), OWNER_USER))
     run(route.change_record(change_body(db, outfit_op(label={"en": "pyjamas"}), request_id="page_request_2"),
                             OWNER_USER))
@@ -405,10 +405,23 @@ def test_two_outfits_of_one_age_each_wait_for_their_own_approval(outfits, monkey
     assert [s["modifies"] for s in db.content()["states"] if s["kind"] == "outfit"] == ["st_adult", "st_adult"]
 
 
-def test_a_new_outfit_key_is_a_fresh_plain_word():
-    keys = {route.new_outfit_key() for _ in range(50)}
+def test_a_new_outfit_key_is_a_plain_word_one_per_request():
+    keys = {route.new_outfit_key("chr_a", f"page_request_{n}") for n in range(50)}
     assert len(keys) == 50
     assert all(k.startswith(readiness.OUTFIT_PREFIX) and len(k) == 16 and records._is_key(k) for k in keys)
+    # review I-1: a repeat of one request makes the same key; another record does not
+    assert route.new_outfit_key("chr_a", "page_request_1") == route.new_outfit_key("chr_a", "page_request_1")
+    assert route.new_outfit_key("chr_b", "page_request_1") != route.new_outfit_key("chr_a", "page_request_1")
+
+
+def test_review_i1_a_repeated_outfit_request_gets_the_earlier_answer(outfits):
+    db = outfits
+    db.create()
+    body = change_body(db, outfit_op())
+    first = run(route.change_record(body, OWNER_USER))
+    again = run(route.change_record(body, OWNER_USER))
+    assert first["outcome"] == "written" and again["outcome"] == "repeat" and again["answer"] == first["answer"]
+    assert len([s for s in db.content()["states"] if s["kind"] == "outfit"]) == 1
 
 
 @pytest.mark.parametrize("op", [outfit_op(kind="age"), outfit_op(kind="condition"), outfit_op(stateKey="st_x"),
@@ -507,7 +520,7 @@ def test_an_outfit_is_approved_on_its_own_after_its_age(deciding_outfits, monkey
     db = deciding_outfits
     db.create()
     db.change(*[design(f"states.st_adult.{f}", "값") for f in readiness.REQUIRED if f != "outfit"])
-    monkeypatch.setattr(route, "new_outfit_key", lambda: "out_0123456789ab")
+    monkeypatch.setattr(route, "new_outfit_key", lambda *_: "out_0123456789ab")
     run(route.change_record(change_body(db, outfit_op(outfit={"en": "school uniform"})), OWNER_USER))
     # the age has no outfit of its own: it may not be approved yet; its outfit holds everything a drawing needs
     with pytest.raises(route.HTTPException) as caught:
@@ -523,6 +536,39 @@ def test_an_outfit_is_approved_on_its_own_after_its_age(deciding_outfits, monkey
     assert run(route.approve_record(approval(db, ["state_out_0123456789ab"], "page_request_7"), OWNER_USER, proxied()))[
         "outcome"] == "written"
     assert "state_out_0123456789ab" in versions.approved(db.history(), 2)["parts"]
+
+
+def test_review_h1_an_outfit_is_checked_on_what_its_approval_writes_never_on_the_ages_pending_edits(
+        deciding_outfits, monkeypatch):
+    """The age was approved incomplete before the switch; its missing fields are typed but not approved. An approval of
+    the outfit alone keeps the age as approved, so it is refused, naming what the outfit takes from that age."""
+    db = deciding_outfits
+    db.create()
+    monkeypatch.setattr(get_settings(), "rc4_step3_outfit_states_enabled", False)
+    assert run(route.approve_record(approval(db, ["record", "state_st_adult"]), OWNER_USER, proxied()))[
+        "outcome"] == "written"
+    monkeypatch.setattr(get_settings(), "rc4_step3_outfit_states_enabled", True)
+    monkeypatch.setattr(route, "new_outfit_key", lambda *_: "out_0123456789ab")
+    run(route.change_record(change_body(db, outfit_op(outfit={"en": "school uniform"})), OWNER_USER))
+    db.change(*ready_ops())
+    before = copy.deepcopy(db.docs)
+    with pytest.raises(route.HTTPException) as caught:
+        run(route.approve_record(approval(db, ["state_out_0123456789ab"], "page_request_5"), OWNER_USER, proxied()))
+    assert caught.value.status_code == 409 and caught.value.detail["missing"] == {
+        "state_out_0123456789ab": ["apparentAge", "hairColour", "hairStyle", "eyes", "build"]}
+    assert db.docs == before
+    # with its age in the same approval, everything a drawing needs is there
+    assert run(route.approve_record(approval(db, ["state_st_adult", "state_out_0123456789ab"], "page_request_6"),
+                                    OWNER_USER, proxied()))["outcome"] == "written"
+
+
+@pytest.mark.parametrize("version,named", [(99, ["state_st_adult"]), (1, ["state_nope"]), (1, "state_st_adult"),
+                                           (True, ["state_st_adult"]), (1, [3])])
+def test_review_h1_an_approval_the_store_refuses_anyway_is_left_to_it(deciding_outfits, version, named):
+    db = deciding_outfits
+    db.create()
+    assert readiness.approval_content(db.history(), version, named) is None
+    assert readiness.approval_content({"head": {}}, 1, ["record"]) is None
 
 
 def test_an_approval_from_an_older_reading_is_the_stores_stale_never_not_ready(deciding_outfits):

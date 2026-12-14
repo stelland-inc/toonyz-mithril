@@ -935,7 +935,7 @@ function PersonCard({
               {view.canApprove && (
                 <Button
                   size="sm"
-                  disabled={off || (outfits && view.readiness === 'needsInformation')}
+                  disabled={off || (outfits && (view.readiness === 'needsInformation' || view.ageFirst))}
                   onClick={() => void records.approve(record, approvalNames(view, record).named)}
                 >
                   {t('rc3_s3rec_approve_version')}
@@ -945,6 +945,11 @@ function PersonCard({
             {outfits && view.canApprove && view.readiness === 'needsInformation' && (
               <p className="text-xs text-ink-muted" data-testid="step3-approve-needs-information">
                 {t('rc3_s3rec_approve_needs_information')}
+              </p>
+            )}
+            {outfits && view.canApprove && view.readiness !== 'needsInformation' && view.ageFirst && (
+              <p className="text-xs text-ink-muted" data-testid="step3-approve-age-first">
+                {t('rc3_s3rec_approve_age_first')}
               </p>
             )}
             {view.canApprove && approvalNames(view, record).withPerson && (

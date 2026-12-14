@@ -167,6 +167,9 @@ def test_shared_marks_predate_every_age_and_an_ages_own_mark_is_not_shared():
     ({"states.st_child.hairColour": both("흑발", "black")}, False),  # a hair colour the base does not state: a change
     ({"shared.hairColour": both("흑발", "black")}, True),
     ({"states.st_adult.hairColour": both("흑발", "black")}, True),  # the variant says nothing of its own
+    # review L-2: each age drawn with its own colour, else the shared one, compared
+    ({"states.st_adult.hairColour": both("흑발", "black"), "shared.hairColour": both("금발", "blond")}, False),
+    ({"states.st_adult.hairColour": both("금발", "blond"), "shared.hairColour": both("금발", "blond")}, True),
 ])
 def test_the_hair_colour_is_shared_unless_the_record_says_otherwise(facts, shared):
     assert ("hairColour" in A.shared_anchors(entry(facts=facts), "st_child", "st_adult")) is shared
@@ -371,6 +374,7 @@ def faces_env(monkeypatch, pin=None, data=b"face-bytes"):
     async def download(url):
         return data
 
+    monkeypatch.setattr("app.services.s3.download_image", download)  # what the page's list reads the face with
     return reads, download
 
 
@@ -432,18 +436,46 @@ async def test_no_base_face_when_it_changed_cannot_be_read_or_is_not_approved(mo
 @pytest.mark.asyncio
 async def test_the_page_gets_each_variants_base_and_face(monkeypatch):
     faces_env(monkeypatch)
+    face_sha = hashlib.sha256(b"face-bytes").hexdigest()
     bases = await S.list_bases("proj1", package())
-    assert bases == {
-        "C_EUNHO_CHILD": {"baseId": "C_EUNHO", "recordKey": "chr_eunho", "stateKey": "st_child", "baseState": "st_adult",
-                          "sharedAnchors": ["eyes", "skin", "face", "hairColour"], "faceUrl": FACE},
-        "C_EUNHO_COAT": {"baseId": "C_EUNHO", "recordKey": "chr_eunho", "stateKey": "out_coat", "baseState": "st_adult",
-                         "sharedAnchors": ["eyes", "skin", "face", "hairColour"], "faceUrl": FACE}}
+    row = {"baseId": "C_EUNHO", "recordKey": "chr_eunho", "baseState": "st_adult",
+           "sharedAnchors": ["eyes", "skin", "face", "hairColour"], "faceUrl": FACE, "faceSha256": face_sha}
+    assert bases == {"C_EUNHO_CHILD": {**row, "stateKey": "st_child"}, "C_EUNHO_COAT": {**row, "stateKey": "out_coat"}}
     faces_env(monkeypatch, pin=a_pin(crops=None))
-    assert {k: v["faceUrl"] for k, v in (await S.list_bases("proj1", package())).items()} == {
-        "C_EUNHO_CHILD": None, "C_EUNHO_COAT": None}
+    assert {k: (v["faceUrl"], v["faceSha256"], v["faceRefused"]) for k, v in (
+        await S.list_bases("proj1", package())).items()} == {"C_EUNHO_CHILD": (None, None, S.NO_FACE),
+                                                              "C_EUNHO_COAT": (None, None, S.NO_FACE)}
     p = package()
     p["lookup"]["C_EUNHO"]["approved"] = False
     assert await S.list_bases("proj1", p) == {}
+
+
+@pytest.mark.asyncio
+async def test_review_m1_the_page_gets_no_face_whose_bytes_changed_or_cannot_be_read(monkeypatch):
+    faces_env(monkeypatch)
+
+    async def other(url):
+        return b"rewritten"
+
+    changed = await S.list_bases("proj1", package(), download=other)
+    assert {v["faceUrl"] for v in changed.values()} == {None}
+    assert {v["faceRefused"] for v in changed.values()} == {S.BYTES_CHANGED}
+
+    async def broken(url):
+        raise OSError("gone")
+
+    gone = await S.list_bases("proj1", package(), download=broken)
+    assert {(v["faceUrl"], v["faceRefused"]) for v in gone.values()} == {(None, S.UNREADABLE)}
+
+
+@pytest.mark.parametrize("age, foundation, records_on, on", [(True, True, True, True), (False, True, True, False),
+                                                             (True, False, True, False), (True, True, False, False)])
+def test_review_l3_the_page_rule_is_the_configs(monkeypatch, age, foundation, records_on, on):
+    settings = get_settings()
+    monkeypatch.setattr(settings, SWITCH, age)
+    monkeypatch.setattr(settings, "rc3_step3_foundation_enabled", foundation)
+    monkeypatch.setattr(settings, "rc3_step3_records_enabled", records_on)
+    assert S.page_on(settings) is on
 
 
 @pytest.mark.asyncio
@@ -596,7 +628,8 @@ def identity_env(monkeypatch, runs, built=(None, "off")):
     from app.core import rc3_identity
     from app.services import rc4_render_pins
 
-    monkeypatch.setattr(get_settings(), "rc3_identity_assets_enabled", True)
+    for name in ("rc3_identity_assets_enabled", "rc3_step3_foundation_enabled", "rc3_step3_records_enabled"):
+        monkeypatch.setattr(get_settings(), name, True)
 
     async def sheets(project_id):
         return {"C_EUNHO": {"imageRef": "sheet_adult", "name": "은호"},
@@ -627,6 +660,17 @@ async def test_off_the_identity_list_is_as_before(monkeypatch):
     out = await route.get_rc3_identity("proj1", None, run_id="run00001")
     assert "variantBases" not in out and asked == []
     assert [f["code"] for f in out["findings"]] == ["VARIANT_EYE_COLOUR"] and "recordKey" not in out["findings"][0]
+
+
+@pytest.mark.asyncio
+async def test_review_l3_the_age_switch_without_the_records_page_keeps_the_list_as_before(monkeypatch):
+    runs = Runs(records={"C_EUNHO_CHILD": {"inheritsFrom": "C_EUNHO"}})
+    route, asked, keys = identity_env(monkeypatch, runs, built=(package(), None))
+    runs.crops = {keys["sheet_adult"]: {"eyeColour": "brown"}, keys["sheet_child"]: {"eyeColour": "blue"}}
+    monkeypatch.setattr(get_settings(), SWITCH, True)
+    monkeypatch.setattr(get_settings(), "rc3_step3_records_enabled", False)
+    out = await route.get_rc3_identity("proj1", None, run_id="run00001")
+    assert "variantBases" not in out and asked == [] and [f["code"] for f in out["findings"]] == ["VARIANT_EYE_COLOUR"]
 
 
 @pytest.mark.asyncio
