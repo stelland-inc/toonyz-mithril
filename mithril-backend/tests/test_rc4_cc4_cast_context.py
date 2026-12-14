@@ -868,7 +868,7 @@ def test_the_clip_reads_both_contexts_before_its_paid_calls():
 
     source = inspect.getsource(handler)
     voice = source.index("voice_cast = await rc4_cast_context_service.for_voices(")
-    assert source.index("native_refs = await rc3_native.prepare_references(") > voice  # before any voice is made
+    assert source.index("native_refs = [] if first_frame else await rc3_native.prepare_references(") > voice  # before any voice is made
     assert "if settings.rc4_cast_context_enabled and record_voices and native_found.get(\"lines\"):" in source[voice - 600:voice]
     qa_cast = source.index("qa_cast = await rc3_visual_qa_check.record_cast(")
     assert source.index('media="clip",', qa_cast) > qa_cast  # before the clip's check is called

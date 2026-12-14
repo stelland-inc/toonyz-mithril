@@ -493,7 +493,7 @@ def _src(func) -> str:
 
 def test_the_clip_stops_with_voice_not_approved_when_the_bible_refuses():
     src = _src(rc3_clip_generation._generate_in)
-    at = src.index("native_refs = await rc3_native.prepare_references(")
+    at = src.index("native_refs = [] if first_frame else await rc3_native.prepare_references(")
     tail = src[at:at + 1600]
     assert '**({"record_voices": True, "acknowledged": plan_doc.get("voiceAcknowledged")}' in tail
     assert "if record_voices else {})" in tail
