@@ -529,6 +529,8 @@ def test_an_outfit_is_approved_on_its_own_after_its_age(deciding_outfits, monkey
     # an outfit is never approved before its age (an approved version holds no outfit of an age it does not hold)
     assert status_of(route.approve_record(approval(db, ["record", "state_out_0123456789ab"]), OWNER_USER,
                                           proxied())) == (409, "content")
+    pending = db.history()["head"]["pendingVersion"]  # mutation recheck: refused here as no content, left to the Store
+    assert readiness.approval_content(db.history(), pending, ["record", "state_out_0123456789ab"]) is None
     db.change(design("states.st_adult.outfit", "평상복"))
     assert run(route.approve_record(approval(db, ["record", "state_st_adult"]), OWNER_USER, proxied()))[
         "outcome"] == "written"
