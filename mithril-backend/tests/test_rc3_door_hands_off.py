@@ -89,6 +89,9 @@ def _on_read(doc: dict, hands_off: bool = True, **kw) -> dict:
     (["jams a foot in the gap"], ho.FOOT),
     (["her FEET wedged in the doorway"], ho.FOOT),
     (["jams the toe of his boot into the gap"], ho.FOOT),
+    (["wedges his foot into the doorway"], ho.FOOT),  # the wedge form alone (no "in the gap" to fall back on)
+    (["jams his shoe into the crack"], ho.FOOT),
+    (["wedges his shoulder into the opening"], ho.BODY),
     (["wedges his shoulder into the gap"], ho.BODY),
     (["leans his whole body into the gap"], ho.BODY),
     (["발을 문틈에 끼워 막는다"], ho.FOOT),
