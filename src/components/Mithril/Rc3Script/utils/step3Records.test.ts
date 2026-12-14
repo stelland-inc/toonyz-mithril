@@ -467,6 +467,20 @@ describe('CC-5: outfits of an age (D-CC-1)', () => {
     expect(versionView(base.content!.states![0], { ...base, waiting: ['state_st_now'] }, { outfits: true }).ageFirst).toBe(false);
   });
 
+  it("spot-check: a version that takes a required field from shared traits with changes waiting waits for the person's approval", () => {
+    const withShared = page(person('chr_a', { ko: '하윤' }, [ageState('st_now', 'teenager', { ...complete(), eyes: undefined as never })],
+      { shared: { eyes: design('갈색 눈') } }));
+    const at = (approvedParts: string[], waiting: string[], outfits = true) =>
+      versionView(withShared.content!.states![0], { ...withShared, approvedParts, waiting }, { outfits }).personFirst;
+    expect(at(['record'], ['record', 'state_st_now'])).toBe(true);
+    expect(at(['record'], ['state_st_now'])).toBe(false); // the shared traits are as approved
+    expect(at([], ['record', 'state_st_now'])).toBe(false); // never approved: approved together with the version
+    expect(at(['record'], ['record', 'state_st_now'], false)).toBe(false); // off
+    const own = ofAge(complete());
+    expect(versionView(own.content!.states![0], { ...own, approvedParts: ['record'], waiting: ['record', 'state_st_now'] },
+      { outfits: true }).personFirst).toBe(false); // says everything itself
+  });
+
   it('off, an outfit reads only its own facts and the shared traits, as before', () => {
     const record = ofAge(complete(), { outfit: design('비옷') });
     const view = versionView(record.content!.states![1], record);

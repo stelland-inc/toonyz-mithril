@@ -157,6 +157,19 @@ describe('outfits of an age', () => {
     expect(within(jun).queryByTestId('step3-approve-needs-information')).toBeNull();
   });
 
+  it.each(['en', 'ko'] as Lang[])("spot-check: a version that uses shared traits with changes waiting is approved after them (%s)", async (lang) => {
+    const { eyes, ...rest } = ready();
+    store.add(person('chr_ara', { ko: '아라', en: 'Ara' }, [ageState('st_a', 'teenager', rest)], { shared: { eyes } }));
+    const held = store.records.get('chr_ara')!;
+    held.approvedParts.add('record'); // approved before; its changes wait again
+    show(true, lang);
+    const ara = await cardOf(lang === 'ko' ? '아라' : 'Ara');
+    const approve = within(ara).getByRole('button', { name: t('rc3_s3rec_approve_version', lang) }) as HTMLButtonElement;
+    expect(approve.disabled).toBe(true);
+    expect(within(ara).getByTestId('step3-approve-person-first').textContent).toBe(t('rc3_s3rec_approve_person_first', lang));
+    expect(within(ara).getByRole('button', { name: t('rc3_s3rec_approve_person', lang) })).toBeTruthy(); // the way forward
+  });
+
   it.each(['en', 'ko'] as Lang[])("the server's refusal of an approval that needs information is said in plain words (%s)", async (lang) => {
     store.refuseNotReady = true;
     show(true, lang);

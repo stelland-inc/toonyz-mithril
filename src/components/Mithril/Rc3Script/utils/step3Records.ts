@@ -111,6 +111,12 @@ export interface VersionView {
    * approved yet. An approval of the outfit alone keeps the age as it was approved, so it is approved after its age.
    */
   ageFirst: boolean;
+  /**
+   * CC-5 spot-check (outfit switch only): the version takes a required field from the person's shared traits, which
+   * were approved before and have changes waiting. An approval of the version alone keeps them as approved, so the
+   * person's shared traits are approved first (the page's "approve the name and what is the same" button).
+   */
+  personFirst: boolean;
 }
 
 export interface PersonView {
@@ -251,6 +257,8 @@ export function versionView(state: Step3State, record: Step3PageRecord, options:
     age,
     ageFirst: age !== null && record.waiting.includes(statePart(age.stateKey))
       && rows.some((r) => r.required && r.kind === 'fromAge'),
+    personFirst: options.outfits === true && record.approvedParts.includes('record') && record.waiting.includes('record')
+      && rows.some((r) => r.required && r.kind === 'shared'),
   };
 }
 

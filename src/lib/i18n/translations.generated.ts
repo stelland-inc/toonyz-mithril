@@ -5778,6 +5778,7 @@ export const TRANSLATIONS = {
   rc3_s3rec_fail_not_ready: { ko: "이 모습은 아직 정할 것이 남아 있어 승인되지 않았습니다. 승인된 것은 없습니다.", en: "This version still needs information before it can be approved. Nothing was approved." },
   rc3_s3rec_approve_needs_information: { ko: "위의 정할 것을 모두 정하면 승인할 수 있습니다.", en: "You can approve this version once everything listed above is decided." },
   rc3_s3rec_approve_age_first: { ko: "이 옷차림은 나이의 모습 일부를 그대로 씁니다. 그 나이에 아직 승인하지 않은 변경이 있으니 나이를 먼저 승인하세요.", en: "This outfit uses part of its age's look, and that age has changes you have not approved yet. Approve the age first." },
+  rc3_s3rec_approve_person_first: { ko: "이 모습은 모든 나이에 같은 점의 일부를 그대로 씁니다. 거기에 아직 승인하지 않은 변경이 있으니 이름과 모든 나이에 같은 점을 먼저 승인하세요.", en: "This version uses part of what is the same at every age, and that has changes you have not approved yet. Approve the name and what is the same at every age first." },
   rc3_s3rec_origin_from_age: { ko: "이 나이의 모습과 같음", en: "Same as this age" },
   rc3_s3rec_outfit_add: { ko: "이 나이의 다른 옷차림 추가", en: "Add another outfit for this age" },
   rc3_s3rec_outfit_hint: { ko: "새 옷차림은 이 나이의 다른 모습은 그대로 두고 입은 옷만 바꿉니다. 따로 승인해야 그림에 쓰입니다.", en: "A new outfit keeps everything else of this age and changes only what is worn. It is used in pictures only after you approve it." },
