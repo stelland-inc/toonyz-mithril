@@ -91,6 +91,8 @@ export interface Rc3ServerConfig {
   sequentialKeyframes?: boolean;
   /** R-2: a redraw is sent its scene neighbours, so it waits while a neighbour is being drawn. */
   neighbourRedraw?: boolean;
+  /** #1120: the frame check's judgements are reasons the director accepts by approving. Sent only while on. */
+  keyframeWarn?: boolean;
   /** Owner decision R3: the rates Make again and Re-voice are estimated with. */
   clipCost?: Rc3ClipCostRates;
 }
