@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from fastapi import HTTPException
 
 from app.config import get_settings
 from app.core import rc3_keyframe_acceptance as ka
@@ -128,7 +129,8 @@ def test_a_clean_frame_passes():
 def test_each_failing_code(extra, code):
     result = ka.evaluate(_frame(**extra))
     assert result["status"] == "failed" and _codes(result) == [code]
-    assert all(set(r) == {"code", "detail", "source"} for r in result["reasons"])
+    assert all(set(r) == {"code", "detail", "source"} | ({"kind"} if r["source"] == "visualQa" else set())
+               for r in result["reasons"])
 
 
 @pytest.mark.parametrize(
@@ -576,3 +578,135 @@ async def test_clip_handler_off_renders_the_same_frames(gate, clip_env):
     gate(False)
     result = await clip_handler.process_rc3_clip("clip-SH1")
     assert result["status"] == "completed" and len(clip_tests.FakeSeedance.instances) == 1
+
+
+# --- #1120: warn ----------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"visualQa": _qa(_finding("q1", "crowd", "hard"))},
+        {"envTrace": {"warnings": ["BACKGROUND_PEOPLE_CHECK_FAILED"]}},
+    ],
+)
+def test_warn_makes_a_judgement_a_review_reason(extra):
+    assert ka.evaluate(_frame(**extra), warn=True)["status"] == "review"
+    assert ka.evaluate(_frame(**extra))["status"] == "failed"
+
+
+@pytest.mark.parametrize("extra", [{"status": "drawing"}, {"error": "provider refused"}])
+def test_warn_keeps_a_fact_failed_and_blocking_whatever_is_acknowledged(extra):
+    result = ka.evaluate(_frame(**extra), warn=True)
+    assert result["status"] == "failed"
+    approval = {"acknowledgedReasons": _codes(result)}
+    assert [r["code"] for r in ka.unacknowledged(result, approval, warn=True)] == _codes(result)
+    assert ka.to_review(result, None, warn=True) == []
+
+
+def test_warn_blocks_a_review_reason_until_its_code_is_acknowledged():
+    frame = _frame(visualQa=_qa(_finding("q1", "crowd", "hard")),
+                   envTrace={"warnings": ["BACKGROUND_PEOPLE_CHECK_FAILED"]})
+    result = ka.evaluate(frame, warn=True)
+    codes = _codes(result)
+    assert codes == [ka.QA_HARD, ka.BACKGROUND_PEOPLE_CHECK_FAILED]
+    assert [r["code"] for r in ka.unacknowledged(result, {}, warn=True)] == codes
+    assert [r["code"] for r in ka.to_review(result, {}, warn=True)] == codes
+    assert ka.unacknowledged(result, {"acknowledgedReasons": codes}, warn=True) == []
+    one = {"acknowledgedReasons": [ka.QA_HARD]}
+    assert [r["code"] for r in ka.unacknowledged(result, one, warn=True)] == [ka.BACKGROUND_PEOPLE_CHECK_FAILED]
+
+
+def test_visual_check_reasons_carry_their_kind_and_keep_their_order():
+    frame = _frame(visualQa=_qa(_finding("q2", "crowd", "hard"), _finding("q1", "expression", "soft")),
+                   envTrace={"warnings": ["DOOR_SWING_UNKNOWN"]})
+    reasons = ka.evaluate(frame)["reasons"]
+    assert [(r["code"], r.get("kind")) for r in reasons] == [
+        (ka.QA_HARD, "crowd"), (ka.QA_SOFT, "expression"), (ka.DOOR_SWING_UNKNOWN, None)]
+
+
+def _people_frame(*pictures):
+    return _frame(envTrace={
+        "warnings": ["BACKGROUND_PEOPLE_CHECK_FAILED", "DOOR_SWING_UNKNOWN"],
+        "backgrounds": [{"picture": {"imageRef": ref, "peopleCheck": check}} for ref, check in pictures]})
+
+
+@pytest.mark.parametrize(
+    "pictures, doubles_only, dropped",
+    [
+        ([("a", "fail")], {"a"}, True),
+        ([("a", "fail"), ("b", "pass")], {"a"}, True),
+        ([("a", "fail"), ("b", "fail")], {"a", "b"}, True),
+        ([("a", "fail"), ("b", "fail")], {"a"}, False),
+        ([("a", "fail")], set(), False),
+        ([("a", "pass")], {"a"}, False),  # no failing picture recorded: keep
+        ([], {"a"}, False),
+    ],
+)
+def test_a_doubles_only_background_drops_the_people_reason(pictures, doubles_only, dropped):
+    frame = _people_frame(*pictures)
+    codes = _codes(ka.evaluate(frame, warn=True, doubles_only=frozenset(doubles_only)))
+    expected = [ka.BACKGROUND_PEOPLE_CHECK_FAILED, ka.DOOR_SWING_UNKNOWN]
+    assert codes == (expected[1:] if dropped else expected)
+    assert _codes(ka.evaluate(frame, warn=True)) == expected
+
+
+def test_doubles_only_is_ignored_without_warn():
+    frame = _people_frame(("a", "fail"))
+    assert ka.evaluate(frame, doubles_only=frozenset({"a"})) == ka.evaluate(frame)
+
+
+# --- #1120: the refusal with warn on (R11) --------------------------------------------------------------------------
+
+
+@pytest.fixture
+def warn_gate(gate, monkeypatch):
+    gate(True)
+    monkeypatch.setattr(get_settings(), "rc3_keyframe_gate_warn_enabled", True)
+
+
+async def _refusal(monkeypatch, runs, submit):
+    """The HTTP detail a route answers when the creator refuses these frames."""
+    service, _ = route_tests._service(monkeypatch, runs)
+    for module in (route_tests.route, route_tests.clip_route):
+        monkeypatch.setattr(module, "get_job_queue_service", lambda: service)
+        monkeypatch.setattr(module, "enforce_spend", AsyncMock())
+    with pytest.raises(HTTPException) as exc:
+        await submit()
+    assert exc.value.status_code == 409
+    return exc.value.detail
+
+
+def _submit_video():
+    return route_tests.route.submit_rc3_video_request_job(route_tests.REQUEST, route_tests.USER)
+
+
+def _submit_clip():
+    return route_tests.clip_route.submit_rc3_clip_job(route_tests.CLIP_REQUEST, route_tests.USER)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("runs_class, submit", [("_FakeRuns", _submit_video), ("_ClipRuns", _submit_clip)],
+                         ids=["video", "clip"])
+async def test_the_refusal_counts_the_frames_and_lists_them_without_codes(warn_gate, monkeypatch,
+                                                                         rc3_project_access_allowed, runs_class, submit):
+    runs = getattr(route_tests, runs_class)(frames=[_route_frame(**FAILED_FRAME)])
+    detail = await _refusal(monkeypatch, runs, submit)
+    assert (detail["code"], detail["message"]) == ("storyboard_not_approved", "1 frame needs a look before video")
+    assert [s["shotId"] for s in detail["notReady"]] == ["SH1"]
+    assert [r["code"] for r in detail["notReady"][0]["reasons"]] == [ka.BACKGROUND_PEOPLE_CHECK_FAILED]
+    assert [r["code"] for r in detail["review"][0]["reasons"]] == [ka.BACKGROUND_PEOPLE_CHECK_FAILED]
+
+
+@pytest.mark.asyncio
+async def test_the_refusal_is_todays_with_warn_off(gate, monkeypatch, rc3_project_access_allowed):
+    gate(True)
+    message = ("Every frame must be approved before a video plan. Not ready: SH1 (failed: "
+               "BACKGROUND_PEOPLE_CHECK_FAILED)")
+    runs = route_tests._FakeRuns(frames=[_route_frame(**FAILED_FRAME)])
+    detail = await _refusal(monkeypatch, runs, _submit_video)
+    assert detail == {"code": "storyboard_not_approved", "message": message}
+    runs = route_tests._ClipRuns(frames=[_route_frame(**FAILED_FRAME)])
+    detail = await _refusal(monkeypatch, runs, _submit_clip)
+    assert detail == ("Every frame must be approved, and the plan current. Not ready: SH1 (failed: "
+                      "BACKGROUND_PEOPLE_CHECK_FAILED)")

@@ -221,10 +221,12 @@ async def process_rc3_video_request(job_id: str) -> dict:
         # The submit route checked this; the PD may have redrawn a frame since it was queued.
         frames = await runs.list_frames(project_id, run_id, direction_id, storyboard_id)
         sources = await live_asset_sources(runs, project_id, direction_doc)
-        if not rc3_video.storyboard_approved(storyboard_doc, frames, sources):
+        doubles_only = await rc3_places_service.doubles_only_images(runs, project_id, frames)
+        if not rc3_video.storyboard_approved(storyboard_doc, frames, sources, doubles_only=doubles_only):
             message = "The storyboard is no longer fully approved"
             if rc3_video._acceptance_gate()[0]:  # CD-109 (3): say which shots block and why
-                summary = rc3_video.not_ready_summary(rc3_video.storyboard_not_ready(storyboard_doc, frames, sources))
+                summary = rc3_video.not_ready_summary(
+                    rc3_video.storyboard_not_ready(storyboard_doc, frames, sources, doubles_only=doubles_only))
                 message = f"{message}. Not ready: {summary}" if summary else message
             return await fail("invalid_request", message)
 
@@ -488,7 +490,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
         if settings.rc4_video_request_keyframes_enabled:
             if provider_id == "gemini":
                 keyframes = await rc3_video_keyframes.gather(
-                    plan, frames, storyboard_doc, sources, download=download_image)
+                    plan, frames, storyboard_doc, sources, download=download_image, doubles_only=doubles_only)
                 keyframe_record = keyframes["record"]
             else:
                 keyframe_record = {"version": rc3_video.KEYFRAME_INPUT_VERSION, "sent": [],

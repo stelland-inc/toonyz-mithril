@@ -187,6 +187,16 @@ SWITCHES: tuple[S, ...] = (
       # request record digests.
       interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc4_rc3_reference_roles_enabled",
                  "rc4_request_record_enabled")),
+    # #1120: off leaves every request, refusal and stored write as before (tests/test_cd109_off_baseline.py); on,
+    # tests/test_cd109_keyframe_acceptance.py and tests/test_rc3_frame_approval.py.
+    S("rc3_keyframe_gate_warn_enabled", "C",
+      "#1120: with the CD-109 gate on, only a missing or failed picture blocks a frame; every judgement is a review "
+      "reason held until the director approves it; a background failing on doubled items alone is not 'people'; the "
+      "refusal names shots, not codes",
+      needs=("rc3_step45_consistency_enabled", "rc3_handoff_carry_enabled", "rc3_scene_graph_enabled"),
+      # It acts inside CD-109's gate, so it shares what that gate shares.
+      interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
+                 "rc4_rc3_reference_roles_enabled", "rc4_request_record_enabled")),
     # Stream F1, adaptation fidelity: stored source-check data only, no provider request.
     S("rc4_adaptation_rules_enabled", "F1", "F1-02: deterministic adaptation findings in sourceChecks",
       needs=("rc3_source_checks_enabled",)),

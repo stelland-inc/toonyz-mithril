@@ -2,11 +2,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
-import { translate } from '@/lib/i18n';
+import { interpolate, translate } from '@/lib/i18n';
 import { PlaceSetPanel } from './PlaceSetPanel';
 
 const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
 const fetchMock = vi.fn();
+const mockConfig: { value: Record<string, unknown> | null } = { value: null };
+
+vi.mock('@/lib/rc3/useRc3Config', () => ({ useRc3Config: () => mockConfig.value }));
 
 const VIEW = {
   backgroundId: 'b1',
@@ -20,6 +23,7 @@ const ok = (body: unknown) => ({ ok: true, json: async () => body });
 
 beforeEach(() => {
   fetchMock.mockReset();
+  mockConfig.value = null;
   vi.stubGlobal('fetch', fetchMock);
 });
 afterEach(cleanup);
@@ -84,5 +88,37 @@ describe('PlaceSetPanel (audit P1.4)', () => {
     renderPanel();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(screen.queryByTestId('place-b1')).toBeNull();
+  });
+});
+
+describe('PlaceSetPanel: people apart from doubled items (#1120 R16)', () => {
+  const doubled = [{ element: 'window', count: 12, expected: 2 }];
+  const note = interpolate(t('rc3_place_doubled_note'), { items: 'window 12 (2)' });
+
+  it('says no people and notes the doubled items in a neutral tone', async () => {
+    mockConfig.value = { keyframeWarn: true };
+    fetchMock.mockResolvedValueOnce(ok({ ...VIEW, mediumDuplicates: doubled }));
+    renderPanel();
+    await waitFor(() => expect(screen.getByText(t('rc3_place_people_none'))).toBeTruthy());
+    expect(screen.getByText(note).className).toContain('text-ink-muted');
+    expect(screen.getByText(t('rc3_place_people_found'))).toBeTruthy();
+    expect(screen.queryByText(t('rc3_place_people_pass'))).toBeNull();
+  });
+
+  it('notes a plate’s doubled items from the check just run on it', async () => {
+    mockConfig.value = { keyframeWarn: true };
+    const checked = { ...VIEW, plates: [{ ...VIEW.plates[0], peopleCheck: 'pass' }], check: { duplicates: doubled } };
+    fetchMock.mockResolvedValueOnce(ok(VIEW)).mockResolvedValueOnce(ok(checked));
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId('plate-desk')).toBeTruthy());
+    fireEvent.click(screen.getAllByText(t('rc3_place_check_people'))[1]);
+    await waitFor(() => expect(screen.getByText(note)).toBeTruthy());
+  });
+
+  it('switch off: the pill reads as before and notes nothing', async () => {
+    fetchMock.mockResolvedValueOnce(ok({ ...VIEW, mediumDuplicates: doubled }));
+    renderPanel();
+    await waitFor(() => expect(screen.getByText(t('rc3_place_people_pass'))).toBeTruthy());
+    expect(screen.queryByText(note)).toBeNull();
   });
 });

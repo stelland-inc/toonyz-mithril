@@ -26,11 +26,19 @@ from app.api.rc3_access import (
 )
 from app.config import get_settings
 from app.core import rc3_continuity_calibration as cal
-from app.core import rc3_derived, rc3_ledger, rc3_script, rc3_state_review, rc3_workflow
+from app.core import (
+    rc3_derived,
+    rc3_keyframe_acceptance,
+    rc3_ledger,
+    rc3_script,
+    rc3_state_review,
+    rc3_video,
+    rc3_workflow,
+)
 from app.core import rc3_source_version as sv
 from app.core.rc3_workflow import ApprovalRefusedError
 from app.services import firestore as firestore_service
-from app.services import rc3_derived_inputs
+from app.services import rc3_derived_inputs, rc3_places
 from app.services.firestore import get_rc3_run_service
 
 logger = logging.getLogger(__name__)
@@ -71,6 +79,25 @@ class Rc3StateReviewAnswerRequest(BaseModel):
     reason: str = Field(default="", max_length=500)
     # The item's latest answer as loaded (None for its first): a later answer supersedes it, never another (D-4).
     supersedes: str | None = None
+
+
+class Rc3FrameReasonsRequest(BaseModel):
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+
+
+class Rc3FrameSeen(BaseModel):
+    shot_id: str = Field(min_length=1, max_length=200)
+    image_key: str = Field(min_length=1)
+    # The reason codes the page showed for this picture: the director accepts these, never one that arrived later.
+    seen: list[str] = Field(default_factory=list, max_length=50)
+
+
+class Rc3FrameApprovalRequest(Rc3FrameReasonsRequest):
+    approver_name: str = Field(default="", max_length=200)
+    frames: list[Rc3FrameSeen] = Field(min_length=1, max_length=500)
 
 
 def _json(approval: dict[str, Any]) -> dict[str, Any]:
@@ -177,6 +204,111 @@ async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: Auth
         raise _refused(refused) from refused
     logger.info(f"[RC3-APPROVAL] direction {request.direction_id} approved by {user.uid}")
     return {"approval": _json(approval)}
+
+
+def _require_warn_gate() -> None:
+    if not rc3_video._warn_gate():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={
+            "code": "not_enabled", "message": "Frame approval with reasons is not enabled here", "errors": []})
+
+
+def _shot_ids(storyboard: dict[str, Any]) -> list[str]:
+    return [f.get("shot_id") for f in (storyboard.get("storyboard") or {}).get("frames") or []]
+
+
+async def _storyboard_and_frames(service: Any, request: Rc3FrameReasonsRequest) -> tuple[dict, list[dict], frozenset]:
+    """The storyboard, its frames, and the background images that failed on doubled items alone (D16)."""
+    args = (request.project_id, request.run_id, request.direction_id, request.storyboard_id)
+    storyboard = await service.get_storyboard(*args)
+    if not storyboard:
+        raise _refused(ApprovalRefusedError("not_found", "The storyboard is gone"))
+    frames = await service.list_frames(*args)
+    doubles_only = await rc3_places.doubles_only_images(service, request.project_id, frames)
+    return storyboard, frames, doubles_only
+
+
+@router.post("/frames/reasons")
+async def read_rc3_frame_reasons(request: Rc3FrameReasonsRequest, user: AuthenticatedUser) -> dict:
+    """#1120 D7: what keeps each shot's frame from the video plan, by the gate the video plan applies: the facts, then
+    the review reasons the approval of the current picture does not acknowledge. Writes nothing; POST only so the page
+    reuses the approvals proxy."""
+    _require_warn_gate()
+    await require_project_decider(request.project_id, user)
+    storyboard, frames, doubles_only = await _storyboard_and_frames(get_rc3_run_service(), request)
+    qa_expected = rc3_video._acceptance_gate()[1]
+    by_shot = {f.get("shotId"): f for f in frames}
+    out = []
+    for shot_id in _shot_ids(storyboard):
+        frame = by_shot.get(shot_id) or {}
+        acceptance, reasons = rc3_video.keyframe_blockers(frame, qa_expected, doubles_only=doubles_only)
+        approval = rc3_video.current_approval(frame) or {}
+        out.append({"shotId": shot_id, "imageKey": frame.get("imageKey"), "status": acceptance["status"],
+                    "reasons": reasons, "acknowledged": approval.get("acknowledgedReasons") or []})
+    return {"frames": out}
+
+
+@router.post("/frames")
+async def approve_rc3_frames(request: Rc3FrameApprovalRequest, user: AuthenticatedUser) -> dict:
+    """#1120 D4: approve frames, recording the review reasons the director saw and accepted. All or none. A frame whose
+    reasons are not the ones ``seen`` (a check finished after the page read them) answers 409 ``reasons_changed`` with
+    the reasons now, and nothing is written."""
+    _require_warn_gate()
+    await require_project_decider(request.project_id, user)
+    shot_ids = [f.shot_id for f in request.frames]
+    if len(set(shot_ids)) != len(shot_ids):
+        raise _refused(ApprovalRefusedError("approval_refused", "A shot is listed twice"))
+    service = get_rc3_run_service()
+    _, _, doubles_only = await _storyboard_and_frames(service, request)  # before the transaction (the cache only grows)
+    direction = await service.get_direction(request.project_id, request.run_id, request.direction_id)
+    if not direction:
+        raise _refused(ApprovalRefusedError("not_found", "The direction is gone"))
+    sources = await firestore_service.live_asset_sources(service, request.project_id, direction)
+    qa_expected = rc3_video._acceptance_gate()[1]
+    changed: list[dict[str, Any]] = []  # rewritten by every attempt of the transaction
+
+    def decide(storyboard: dict[str, Any], frames: dict[str, dict | None]) -> dict[str, dict]:
+        changed.clear()
+        approvals: dict[str, dict] = {}
+        for asked in request.frames:
+            frame = frames.get(asked.shot_id)
+            if frame is None or asked.shot_id not in _shot_ids(storyboard):
+                raise ApprovalRefusedError("not_found", f"Shot {asked.shot_id} has no frame")
+            if frame.get("imageKey") != asked.image_key or not rc3_video.frame_image_current(
+                    frame, storyboard, sources):
+                raise ApprovalRefusedError(
+                    "approval_refused", f"The picture of {asked.shot_id} changed. Look at it again.")
+            acceptance, reasons = rc3_video.keyframe_blockers(frame, qa_expected, doubles_only=doubles_only)
+            if acceptance["status"] == rc3_keyframe_acceptance.FAILED:
+                raise ApprovalRefusedError("approval_refused", f"{asked.shot_id} has no usable picture. Draw it again.")
+            if set(asked.seen) != {r["code"] for r in reasons}:
+                changed.append({"shotId": asked.shot_id, "reasons": reasons})
+                continue
+            # Every review reason of this picture, so what an earlier approval of it accepted is kept.
+            accepted = rc3_keyframe_acceptance.to_review(acceptance, None, warn=True)
+            approvals[asked.shot_id] = {
+                "imageKey": asked.image_key,
+                "storyboardDigest": storyboard.get("storyboardDigest"),
+                "approvedBy": {"id": user.uid, "name": request.approver_name},
+                "via": "server",
+                "reasonsAtApproval": accepted,
+                "acknowledgedReasons": list(dict.fromkeys(r["code"] for r in accepted)),
+            }
+        if changed:
+            raise ApprovalRefusedError("reasons_changed", "The check found something new. Look again.")
+        return approvals
+
+    try:
+        approvals = await service.approve_frames(
+            request.project_id, request.run_id, request.direction_id, request.storyboard_id, shot_ids, decide)
+    except ApprovalRefusedError as refused:
+        answer = _refused(refused)
+        if refused.code == "reasons_changed":
+            answer.detail["frames"] = changed
+        raise answer from refused
+    for shot_id, approval in approvals.items():
+        if approval["acknowledgedReasons"]:
+            logger.info(f"[RC3-FRAME-ACK] {request.project_id} {shot_id} {approval['acknowledgedReasons']}")
+    return {"frames": [{"shotId": s, "acknowledgedReasons": a["acknowledgedReasons"]} for s, a in approvals.items()]}
 
 
 def _id_converter() -> Any:
@@ -397,6 +529,9 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         "neighbourRedraw": settings.rc3_neighbour_redraw_enabled,
         # Owner decision R3: what Make again and Re-voice may cost, from the rates the server books and reserves.
         "clipCost": clip_cost(settings),
+        # #1120: with the CD-109 gate on, a judgement is a review reason the director accepts, not a block. Sent only
+        # while on: off, the answer is as before.
+        **({"keyframeWarn": True} if rc3_video._warn_gate() else {}),
     }
 
 

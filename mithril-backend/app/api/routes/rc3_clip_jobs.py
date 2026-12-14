@@ -13,6 +13,7 @@ from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import SeriesCheckedRoute, require_project_access, require_series_of_project_access
 from app.api.rc3_spend import clip_ctx, enforce_spend
 from app.config import get_settings
+from app.core import rc3_auto_start, rc3_video
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -86,7 +87,12 @@ async def submit_rc3_clip_job(
             )
             else status.HTTP_404_NOT_FOUND
         )
-        raise HTTPException(status_code=code, detail=str(refused)) from refused
+        detail: str | dict = str(refused)
+        if refused.reason == "storyboard_not_approved" and rc3_video._warn_gate():  # #1120
+            detail = rc3_auto_start.refusal_detail(
+                refused.reason, str(refused), None,
+                {"notReady": refused.not_ready or [], "review": refused.review or []})
+        raise HTTPException(status_code=code, detail=detail) from refused
 
     await process_rc3_clip_job.kiq(job.id)
     logger.info(f"[RC3-CLIP-API] Job {job.id} queued")

@@ -1765,3 +1765,55 @@ describe('overall progress (#1069)', () => {
     expect(cost.querySelector('[style]')).toBeNull();
   });
 });
+
+describe('VideoSection: a refusal for frames that need a look (#1120 R15)', () => {
+  const notReady = [
+    {
+      shotId: 'SH1',
+      acceptance: 'review',
+      reasons: [{ code: 'VISUAL_QA_HARD_FINDING', detail: 'q1', source: 'visualQa', kind: 'crowd' }],
+    },
+    { shotId: 'SH2', acceptance: 'failed', reasons: [{ code: 'KEYFRAME_DRAW_ERROR', detail: 'x', source: 'frame' }] },
+  ];
+
+  const build = async () => {
+    fireEvent.change(screen.getByTestId('video-cap-input'), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: t('rc3_video_build') }));
+    return screen.findByTestId('video-frames-need-look');
+  };
+
+  beforeEach(() => {
+    mockSubmitPlan.mockResolvedValue({ success: false, error: '2 frames need a look before video', notReady });
+  });
+
+  it('lists sentences, not codes, and accepts only the shots that just need a look', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ frames: [] }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const goStoryboard = vi.fn();
+    renderSection(approvedFrames, storyboard, { approver: { id: 'u1', name: 'PD' }, onGoStoryboard: goStoryboard });
+
+    const list = await build();
+    expect(list.textContent).toContain(t('rc3_frame_reason_crowd'));
+    expect(list.textContent).toContain(t('rc3_storyboard_frame_status_failed'));
+    expect(list.textContent).not.toContain('VISUAL_QA_HARD_FINDING');
+    expect(screen.queryByText('2 frames need a look before video')).toBeNull();
+    fireEvent.click(within(list).getByText(t('rc3_step_go_storyboard')));
+    expect(goStoryboard).toHaveBeenCalled();
+    fireEvent.click(within(list).getByText(t('rc3_frames_use_anyway')));
+
+    await waitFor(() => expect(list.textContent).not.toContain(t('rc3_frame_reason_crowd')));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).frames).toEqual([
+      { shotId: 'SH1', imageKey: 'key-SH1', seen: ['VISUAL_QA_HARD_FINDING'] },
+    ]);
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the message alone when the refusal lists no shot, as before', async () => {
+    mockSubmitPlan.mockResolvedValue({ success: false, error: 'must be approved' });
+    renderSection();
+    fireEvent.change(screen.getByTestId('video-cap-input'), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: t('rc3_video_build') }));
+    await waitFor(() => expect(screen.getByText('must be approved')).toBeTruthy());
+    expect(screen.queryByTestId('video-frames-need-look')).toBeNull();
+  });
+});
