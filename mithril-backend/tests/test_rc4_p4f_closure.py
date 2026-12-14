@@ -190,6 +190,11 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_lipsync.py::performance_tag": (ACTING, None, "performance"),
     # CC-13: the line a first-frame voiced clip's re-voice will lay, through find_line (in_frame); no state of its own.
     W + "rc4_voice_after.py::plan": (ACTING, None, "in_frame through find_line"),
+    # Hands off the door (rc3_door_hands_off_enabled, with S2-A): the blocker's own performance intent and cues in a
+    # block's shot; the block events are the verified walk's applied ones, handed in by rc3_state_v2._hands_off_how
+    # (``applied``); no walk of its own.
+    C + "rc3_door_hands_off.py::_evidence": (ACTING, None, "a blocker's performance intent and cues"),
+    C + "rc3_door_hands_off.py::instrument": (ACTING, None, "the walk's applied block events, through _evidence"),
     # CD-109 (Step 4 gate): STAGING's camera (size, angle) of the current graph's shot, against 05's prose; every state
     # fact it compares (doors, who is where) comes from the shot_facts the handoff_facts reader built.
     C + "rc3_step45_consistency.py::_staging_shot": (ACTING, None, "a staged shot's camera (framing)"),

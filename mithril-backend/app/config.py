@@ -1379,6 +1379,13 @@ class Settings(BaseSettings):
     # drops its momentary state (ringing, vibrating, an alarm on screen). Off: byte-identical
     # (tests/test_s2a_off_baseline.py).
     rc3_step5_request_fixes_enabled: bool = False
+    # Hands off the door (2026-12-14; docs/audit/hand-on-door-2026-12-14; app/core/rc3_door_hands_off.py): with S2-A on
+    # (rc3_step5_request_fixes.enabled), a door someone blocks with a foot or their body, by staging's own words (the
+    # block's detail and the blocker's performance in that shot; a hand word means nothing is added), is worded "foot in
+    # the gap, hands off the door" on STAGING's door line (keyframe and clip), in the 05/06 facts (blocked_with, with a KO
+    # rule) and asked in the keyframe check; the "STAGING wins" line then covers how a door is blocked. In no profile.
+    # Off: byte-identical (tests/test_rc3_door_hands_off.py).
+    rc3_door_hands_off_enabled: bool = False
     # Fact authority, Slice 1 (owner 2026-12-10: "Approved information is the source of truth"; app/core/rc4_fact_gate.py):
     # the fact status of what each shot shows and a pre-generation gate. The storyboard job stops before 05 is paid for
     # when a shot needs a fact that is missing, not approved by the owner, or contradicted by Direction, and adds 05's

@@ -187,6 +187,21 @@ SWITCHES: tuple[S, ...] = (
       # request record digests.
       interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc4_rc3_reference_roles_enabled",
                  "rc4_request_record_enabled")),
+    # Hands off the door (2026-12-14): off leaves every request byte-identical (tests/test_rc3_door_hands_off.py); on,
+    # the same file.
+    S("rc3_door_hands_off_enabled", "C",
+      "Hands off the door: with S2-A on, a door blocked by a foot or body (by staging's own words) worded 'foot in the "
+      "gap, hands off the door' on STAGING's door line, in the 05/06 facts (blocked_with, KO rule) and the keyframe "
+      "check; the STAGING-wins line covers how a door is blocked",
+      needs=("rc3_step5_request_fixes_enabled", "rc3_step45_consistency_enabled", "rc3_handoff_carry_enabled",
+             "rc3_scene_graph_enabled"),
+      # It changes the same keyframe, clip, 05 and 06 requests as S2-A's blocking wording, and the facts the request
+      # record digests; with its needs on, the matrix's keyframe and clip requests that the render, roles, pins, crops
+      # and fact-gate switches also change.
+      interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
+                 "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_first_frame_voiced_enabled",
+                 "rc4_picture_pins_enabled", "rc4_rc3_reference_roles_enabled", "rc4_render_contract_enabled",
+                 "rc4_request_record_enabled")),
     # Fact authority, Slice 1 (2026-12-10): off leaves every request and stored write byte-identical
     # (tests/test_rc4_fact_gate_off_baseline.py); on, tests/test_rc4_fact_gate.py. It removes requests (a held shot is
     # not drawn, a held storyboard makes no 05 call) and adds none.

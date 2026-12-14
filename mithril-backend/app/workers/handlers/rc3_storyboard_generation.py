@@ -19,6 +19,7 @@ from app.api.deps import CurrentUser
 from app.api.video_key_access import has_project_access
 from app.config import get_settings
 from app.core import (
+    rc3_door_hands_off,
     rc3_env_config,
     rc3_handoff_carry,
     rc3_identity,
@@ -371,7 +372,8 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             skipped: list[dict[str, Any]] = []
             # S2-A A2/A3 (rc3_step5_request_fixes_enabled, with CD-109 on): blocking wording and carried descriptions
             # without their momentary state; what was dropped is recorded with the facts.
-            with rc3_step5_request_fixes.applied(rc3_step5_request_fixes.enabled(settings)) as fixes:
+            with rc3_step5_request_fixes.applied(rc3_step5_request_fixes.enabled(settings),
+                                                 hands_off=rc3_door_hands_off.enabled(settings)) as fixes:
                 rc3_step5_request_fixes.prime(direction_doc)  # fix pass H-1: what each scene carries
                 facts = rc3_handoff_carry.shot_facts(
                     direction_doc, [s.get("shot_id") for s in direction_doc["direction"].get("shots") or []],
@@ -417,6 +419,8 @@ async def process_rc3_storyboard(job_id: str) -> dict:
         if fixes is not None and facts:
             # S2-A fix pass M-4: the facts' blocked_by and the block's wording, said in the template
             template = facts_prompts.door_block(template)
+            if rc3_door_hands_off.in_facts(payload.get("shot_facts")):
+                template = facts_prompts.hands_off(template)  # hands off the door: what blocked_with means
         # Fact authority, Slice 1 (rc4_fact_gate_enabled): each shot's places, people and objects against the owner's
         # approvals, and Direction's words against them, before 05 is paid for. A hold stops the job here as CD-109's
         # errors do: the storyboard is left in review with ``factGate`` (its tasks, by the step that owns each fact) and

@@ -23,6 +23,7 @@ from app.core import (
     provider_text,
     rc3_approved_room_text,
     rc3_background_binding,
+    rc3_door_hands_off,
     rc3_env_config,
     rc3_env_trace,
     rc3_handoff_carry,
@@ -795,7 +796,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 staging = f"{staging}\n\n{performance}"
         if staging and handoff:
             # CD-105 F-2: the storyboard text above was written without STAGING; STAGING wins where they disagree.
-            staging = f"{staging}\n{rc3_handoff_carry.STAGING_WINS}"
+            # Hands off the door: the line also covers how a door is blocked, when STAGING says so (switch on).
+            staging = f"{staging}\n{rc3_door_hands_off.wins_line(staging, rc3_handoff_carry.STAGING_WINS)}"
         head = ""
         approved_look: dict[str, Any] | None = None
         looks: dict[str, dict[str, Any]] = {}
@@ -957,7 +959,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 extras=world_extras,
                 staging=staging_core, lasting=lasting, moment=moment, framing=framing, prose=screened["text"],
                 performance=performance_text, abilities=ability_text,
-                rules=[rc3_handoff_carry.STAGING_WINS if handoff and staging_core else "", rc3_world_model.WORLD_RULE,
+                rules=[rc3_door_hands_off.wins_line(staging_core, rc3_handoff_carry.STAGING_WINS)
+                       if handoff and staging_core else "", rc3_world_model.WORLD_RULE,
                        NO_LETTERING if settings.rc3_no_lettering_enabled else ""])
             sent_prompt = "\n\n".join([sent_prompt, *(t for t in tail if t)])
         else:
@@ -1187,7 +1190,8 @@ async def process_rc3_frame(job_id: str) -> dict:
     state_unavailable = False
     try:
         # S2-A: A2 and A3 apply to every stamped read of this job (the request and its check) with the switch on.
-        with rc3_step5_request_fixes.applied(rc3_step5_request_fixes.enabled(settings)):
+        with rc3_step5_request_fixes.applied(rc3_step5_request_fixes.enabled(settings),
+                                             hands_off=rc3_door_hands_off.enabled(settings)):
             # CC-11 (rc4_record_names_enabled): the age words of one person's pictures at two ages. Off: no read.
             record_names = (await rc4_record_names_service.words_for_run(runs, project_id, run_id)
                             if rc4_record_names_service.enabled(settings) else None)
