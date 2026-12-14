@@ -44,6 +44,10 @@ export interface Rc3SheetRow {
   descriptionEn?: string | null;
   /** #1097 D1: the exact `description` the copy was made from, or null. */
   descriptionEnBasis?: string | null;
+  /** #1121: how a background's copy was made; absent on rows with no mode (all characters and items). */
+  descriptionEnMode?: 'set:v1' | 'literal' | null;
+  /** #1121: Korean rendering of a set copy, for the card. */
+  descriptionSetKo?: string | null;
   /** Stored sheet prompt (prop `designSheetPrompt` / `medium` angle `prompt`), or null. */
   prompt: string | null;
   /** Korean the PD typed for `prompt`, for redisplay (#803). */
@@ -126,11 +130,34 @@ function pickDescription(
  * description, ignoring spaces at the ends, which a reload trims), else the description as it stands. An outdated copy
  * is never used.
  */
-export function promptDescription(row: Pick<Rc3SheetRow, 'description' | 'descriptionEn' | 'descriptionEnBasis'>): string {
+export function promptDescription(
+  row: Pick<Rc3SheetRow, 'description' | 'descriptionEn' | 'descriptionEnBasis'> &
+    Partial<Pick<Rc3SheetRow, 'kind' | 'descriptionEnMode'>>,
+  opts?: { setText?: boolean }
+): string {
   const en = text(row.descriptionEn);
   const basis = text(row.descriptionEnBasis);
+  // #1121 D13: with the switch off, a set copy is not drawn from (the row falls back to its description).
+  if (opts?.setText === false && row.kind === 'background' && row.descriptionEnMode === 'set:v1') return row.description;
   if (en && basis && basis === text(row.description)) return en;
   return row.description;
+}
+
+/**
+ * #1121 D7/D13: true when the row's English copy has to be made again: no copy, or one made from other text. A
+ * background's copy is also outdated when its mode is not the one the switch wants (`set:v1` with the switch on,
+ * anything else with it off). Characters and items use the first rule only.
+ */
+export function copyOutdated(
+  row: Pick<Rc3SheetRow, 'description' | 'descriptionEn' | 'descriptionEnBasis'> &
+    Partial<Pick<Rc3SheetRow, 'kind' | 'descriptionEnMode'>>,
+  opts: { setText: boolean }
+): boolean {
+  if (!text(row.descriptionEn) || !text(row.descriptionEnBasis) || text(row.descriptionEnBasis) !== text(row.description)) {
+    return true;
+  }
+  if (row.kind !== 'background') return false;
+  return opts.setText ? row.descriptionEnMode !== 'set:v1' : row.descriptionEnMode === 'set:v1';
 }
 
 /**
@@ -146,9 +173,17 @@ function mediumAngle(background: BackgroundDocument) {
 }
 
 /** #1097: only when the doc has a copy, so a row without one is exactly as before (the S3-008 goldens hash rows). */
-function descriptionEnFields(doc: { descriptionEn?: string; descriptionEnBasis?: string } | undefined) {
+function descriptionEnFields(
+  doc: { descriptionEn?: string; descriptionEnBasis?: string; descriptionEnMode?: 'set:v1' | 'literal'; descriptionSetKo?: string } | undefined
+) {
   return text(doc?.descriptionEn) && text(doc?.descriptionEnBasis)
-    ? { descriptionEn: text(doc?.descriptionEn), descriptionEnBasis: doc?.descriptionEnBasis as string }
+    ? {
+        descriptionEn: text(doc?.descriptionEn),
+        descriptionEnBasis: doc?.descriptionEnBasis as string,
+        // #1121: only when the doc has them, so a row with no mode is exactly as before.
+        ...(doc?.descriptionEnMode ? { descriptionEnMode: doc.descriptionEnMode } : {}),
+        ...(text(doc?.descriptionSetKo) ? { descriptionSetKo: text(doc?.descriptionSetKo) } : {}),
+      }
     : {};
 }
 
