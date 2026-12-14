@@ -76,10 +76,10 @@ describe('CC-12: a variant anchored on its approved record (the server age switc
   it("anchors on the base state's approved face crop, never inheritsFrom", () => {
     const records = { C_EUNHO_CHILD: { inheritsFrom: 'C_NARIN', ageNote: 'aged about 8', constraints: [] } };
     const anchor = variantAnchorDetails('C_EUNHO_CHILD',
-      withBases({ C_EUNHO_CHILD: base(['eyes', 'skin', 'face', 'hairColour']) }, records), { C_EUNHO: 'Eunho' });
+      withBases({ C_EUNHO_CHILD: base(['eyes', 'skin', 'face', 'hairColour']) }, records), { C_EUNHO: 'Baek Eunho' });
     expect(anchor).toEqual({
-      baseId: 'C_EUNHO', baseName: 'Eunho', imageUrl: 'https://cdn/eunho-adult-face.png', source: 'face',
-      sentence: "This is the same person as Eunho, aged about 8. Keep the identity anchor's hair colour, eye colour and face shape; change only what the age changes.",
+      baseId: 'C_EUNHO', baseName: 'Baek Eunho', imageUrl: 'https://cdn/eunho-adult-face.png', source: 'face',
+      sentence: "This is the same person as Baek Eunho, aged about 8. Keep the identity anchor's hair colour, eye colour and face shape; change only what the age changes.",
     });
   });
 
