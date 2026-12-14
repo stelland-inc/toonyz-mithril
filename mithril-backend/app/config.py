@@ -1271,6 +1271,16 @@ class Settings(BaseSettings):
     # (review M-1: the plan and its clips must read the same approved records). Off: nothing is read and every request
     # is as before. In no profile.
     rc4_record_voices_enabled: bool = False
+    # CC-13 (character consistency audit 2026-12-11, G-14; owner decision D-CC-3 of 2026-12-14;
+    # app/core/rc4_first_frame_voice.py): with rc3_first_frame_mode_enabled, a voiced shot also opens on its approved
+    # keyframe as Seedance's real first frame. No reference audio is made or sent (that mode cannot carry it); Seedance
+    # speaks the line in its own voice, and the clip is marked ``voiceAfter``: a re-voice (Audio V5, needs
+    # rc3_revoice_enabled) is queued to lay the speaker's approved voice over that render, and the final cut refuses the
+    # unvoiced render until it is voiced. A shot the re-voice cannot voice (several speakers, layered lines, no voice) is
+    # marked ``unavailable`` and keeps Seedance's voice. Without this switch, first-frame mode sends a voiced shot in the
+    # reference mode with its voice references, as it should have before (the conflict fix). Off: every request is as
+    # before. In no profile.
+    rc4_first_frame_voiced_enabled: bool = False
     # CC-6 (character consistency audit 2026-12-11, G-04; app/core/rc4_video_plan_look.py): the video plan (06) is sent
     # each character's approved Step 3 look (C-12's words: shared traits, the base age state, the ID's own state; costume
     # included; the face left out where it is hidden) as that character asset's description, in place of the Korean

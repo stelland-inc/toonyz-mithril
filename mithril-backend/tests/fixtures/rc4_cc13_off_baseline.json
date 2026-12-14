@@ -1,0 +1,21 @@
+{
+ "base": "2c330bcea",
+ "requests": {
+  "clip f0 multi k0": "d16a62e554ac7e4df27fc785c74da251414b74490886b5ee41e3a6a8dd2ceab2",
+  "clip f0 multi k1": "37ec5b36b41d86c10e07274ca52a67012f42269aab6ab6a16078ebd2bb2cf8dd",
+  "clip f0 narrator k0": "81cf3b02c3c0ac2fc2f976a1c8f11be9cf4104beb4e4988c5d175d8b6970e021",
+  "clip f0 narrator k1": "bc8875dcaa6938031bd97c300c40d6f403e9b294d3e51aef034b0ab29b6b3921",
+  "clip f0 none k0": "e5f2db6b016006d8eab10fbfa3b3dee533a9f325cc95ae4220cf8008e6c20abd",
+  "clip f0 none k1": "e5f2db6b016006d8eab10fbfa3b3dee533a9f325cc95ae4220cf8008e6c20abd",
+  "clip f0 single k0": "075a53bb2fe2e95b3b86910a371d2ee64265c2a03187a60044222917300d757b",
+  "clip f0 single k1": "98eefa8be498fb34fa1c16cdd6c2e17f30c967ee5917b0c6c96edaaf943950c7",
+  "clip f1 multi k0": "95d189744fba6dab1f9f2a19b4d086875ce1d6a1307c8a5ad3cf1f0b619090e3",
+  "clip f1 multi k1": "3d29aaa97101511f6ba49b3c4124ae5f66a7787b162a07ed30816f1e440a99bb",
+  "clip f1 narrator k0": "057b14def21f5fc962b49a0e4d74e43f07f7d4ca5b2cbadcfe75248711a18acc",
+  "clip f1 narrator k1": "2da292e0e0c6a7f50d7a0866aba2b8667b16dc932133eac7c166ba054e066034",
+  "clip f1 none k0": "c9388dfa21dacf15b41ef7d63a057f2ca130678434ed31baa8cee887cd11ef46",
+  "clip f1 none k1": "c9388dfa21dacf15b41ef7d63a057f2ca130678434ed31baa8cee887cd11ef46",
+  "clip f1 single k0": "02afbb735cb3810a017402cfd6298b82a764032bb31bd3cca440ac219bd7cc65",
+  "clip f1 single k1": "cfa336419f3602020bb11b7a959de7c440657fd0dd18f19ad995612aa14a456a"
+ }
+}

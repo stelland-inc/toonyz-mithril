@@ -70,7 +70,7 @@ from app.core import (
     story_abilities,
 )
 from app.core import rc3_native_audio as native_core
-from app.core import rc4_record_names, rc4_record_voice
+from app.core import rc4_first_frame_voice, rc4_record_names, rc4_record_voice
 from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3ClipJobSubmitRequest
@@ -116,6 +116,7 @@ from app.services.s3 import (
 )
 from app.workers.handlers import rc3_lipsync, rc3_scene_text_check, rc3_visual_qa_check
 from app.workers.handlers import rc3_native_audio as rc3_native
+from app.workers.handlers import rc4_voice_after
 from app.workers.handlers.lipsync_dialogue import LipsyncResult, RenderOutcome, run_lipsync
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED,
@@ -566,6 +567,19 @@ async def _run_script(runs: Any, project_id: str, run_id: str) -> dict[str, Any]
         return None
 
 
+async def _planned_voice(runs: Any, project_id: str, run_id: str, plan_doc: dict[str, Any], plan_job: dict[str, Any],
+                         direction_doc: dict[str, Any]) -> tuple[list[dict[str, Any]], bool]:
+    """CC-13 (first-frame mode only): the shot's native lines, and whether the clip will send voice references, which
+    ``frame_mode`` must see (first-frame mode cannot carry reference audio). Known before anything is paid; a silent
+    draft speaks nothing."""
+    if plan_doc.get("audioMode") == provider_readiness.SILENT_DRAFT:
+        return [], False
+    script = (await runs.get_run(project_id, run_id) or {}).get("script") or {}
+    lines = rc3_dialogue.shot_lines(plan_job, direction_doc.get("direction") or {}, script)["lines"]
+    return lines, rc4_first_frame_voice.reference_audio_planned(
+        lines, settings.elevenlabs_api_key, voice_after=rc4_first_frame_voice.enabled(settings))
+
+
 def _clip_trace(*, staging_record: dict[str, Any], direction_doc: dict[str, Any], request: dict[str, Any],
                 trail: Any, clip_room: dict[str, Any] | None, clip_record: dict[str, Any] | None,
                 room_set_text: str | None, binding: dict[str, Any], submit: Any, first_frame: bool,
@@ -644,11 +658,13 @@ async def _keyframe_room(
 async def _fact_gate(runs: Any, ids: tuple, run_id: str, direction_doc: dict[str, Any], storyboard_doc: dict[str, Any],
                      shot_id: str, frame: dict[str, Any], sources: dict[str, Any], live_sources: dict[str, Any],
                      reference_ids: list[str], request: dict[str, Any],
-                     keep: dict[str, Any] | None = None) -> tuple[dict[str, Any], dict[str, str]]:
+                     keep: dict[str, Any] | None = None,
+                     voice_refs: bool = False) -> tuple[dict[str, Any], dict[str, str]]:
     """Fact authority, Step 6: the clip's gate record and the pictures it may send (``app.core.rc4_fact_gate``). Store
     reads and pure checks only. An ability's effect is a candidate only where it would be sent (review M3: first-frame
     mode sends the keyframe alone); the keyframe is compared once the state sheets are in the versions. ``keep`` (CC-2):
-    given the pins read here, for the identity crops."""
+    given the pins read here, for the identity crops. ``voice_refs`` (CC-13): whether the clip plans voice references, as
+    the clip's own mode decision is told, so the gate and the render agree on the mode."""
     project_id = ids[0]
     built, refused = await rc4_fact_gate_service.package(runs, project_id, run_id)
     rooms = await rc4_fact_gate_service.approved_places(project_id)  # Slice 2: Step 3 places
@@ -659,7 +675,7 @@ async def _fact_gate(runs: Any, ids: tuple, run_id: str, direction_doc: dict[str
         keyframe_fixes=settings.rc3_keyframe_fixes_enabled,
         earlier=((storyboard_doc.get("factGate") or {}).get("shots") or {}).get(shot_id), rooms=rooms)
     first_frame = (settings.rc3_first_frame_mode_enabled
-                   and rc3_video.frame_mode(request, frame, False)[0] == rc3_video.FIRST_FRAME)
+                   and rc3_video.frame_mode(request, frame, voice_refs)[0] == rc3_video.FIRST_FRAME)
     extra = [] if first_frame else rc4_fact_gate_service.effect_candidates(*await ability_parts(
         runs, project_id, direction_doc, shot_id, settings.rc3_abilities_enabled))
     needed = [*reference_ids, *((result.get("versions") or {}).get("pictures") or {})]
@@ -981,6 +997,12 @@ async def _generate_in(
     request = rc3_video.clip_request(clip_job, frame, sources, reply_job["provider_prompt"])
     if keyframe_refs is not None:
         request["keyframeRefs"] = keyframe_refs
+    # CC-13: the shot's lines and whether voice references are planned, for the gate's and the clip's frame mode (first-
+    # frame mode only; off: nothing is read).
+    voiced_lines: list[dict[str, Any]] = []
+    planned_audio = False
+    if settings.rc3_first_frame_mode_enabled:
+        voiced_lines, planned_audio = await _planned_voice(runs, project_id, run_id, plan_doc, plan_job, direction_doc)
     # Fact authority, Step 6 (rc4_fact_gate_enabled): the shot's facts as the keyframe's gate checks them, the keyframe
     # itself (its current picture passed the gate, from facts still current) and every picture that may be sent, before
     # the first paid call below (the identity crops, the line's voice, Seedance). A hold stops this clip only; the chain
@@ -1001,7 +1023,8 @@ async def _generate_in(
     if settings.rc4_fact_gate_enabled:
         fact_gate, fact_gate_approved = await _fact_gate(
             runs, ids, run_id, direction_doc, storyboard_doc, shot_id, frame, sources, live_sources,
-            list(clip_job.get("reference_ids") or []), request, **({"keep": gate_kept} if gate_kept is not None else {}))
+            list(clip_job.get("reference_ids") or []), request, **({"keep": gate_kept} if gate_kept is not None else {}),
+            voice_refs=planned_audio)
         if clip_contract is not None:
             fact_gate = rc4_fact_gate.with_findings(fact_gate, clip_contract["findings"])
             if clip_contract.get("ok"):
@@ -1201,7 +1224,8 @@ async def _generate_in(
     first_frame = False
     mode_fields: dict[str, Any] = {}
     if settings.rc3_first_frame_mode_enabled:
-        mode, mode_reason = rc3_video.frame_mode(request, frame, prepared is not None)
+        # CC-13: the native voice references count (planned above); the lip-sync take is never made now (#1041).
+        mode, mode_reason = rc3_video.frame_mode(request, frame, prepared is not None or planned_audio)
         first_frame = mode == rc3_video.FIRST_FRAME
         mode_fields = {"frameMode": mode, "frameModeReason": mode_reason}
     start_url = request["startImage"]["imageUrl"]
@@ -1229,6 +1253,20 @@ async def _generate_in(
             if before and before.get("status") == "done" and before.get("lastFrameUrl"):
                 start_url = before["lastFrameUrl"]
                 mode_fields = {"frameMode": "chain", "frameModeReason": None, "chainedFrom": into["previous"]}
+    # CC-13 (D-CC-3): a voiced shot in first-frame mode is sent no reference audio; its approved voice is laid afterwards
+    # by a re-voice. Planned now, from reads only, before anything is paid; a voice the Voice Bible refuses stops it here.
+    voice_after: dict[str, Any] | None = None
+    if first_frame and voiced_lines and rc4_first_frame_voice.enabled(settings):
+        try:
+            voice_after = await rc4_voice_after.plan(project_id, plan_job, direction_doc, spoken_script, plan_doc,
+                                                     voiced_lines, voice_identity=settings.rc3_voice_identity_enabled)
+        except rc3_voice_identity.VoiceNotAllowedError as refused:
+            raise ClipStopped(
+                rc3_voice_identity.VOICE_NOT_APPROVED,
+                "The speaker has no approved voice in the Voice Bible. Approve it, or acknowledge the draft "
+                "for this run. Nothing was rendered for this shot.",
+                chain=False,
+            ) from refused
     # #1037 D7: no card in first-frame mode, where the approved frame (drawn with its card) is the only image.
     bound = await _bind_prompt(
         project_id, run_id, request, direction_doc, runs, first_frame, None if first_frame else text_cards
@@ -1366,7 +1404,8 @@ async def _generate_in(
             # versions and a digest of those facts, read before any voice is made (a paid call).
             voice_cast = await rc4_cast_context_service.for_voices(runs, project_id, run_id, native_found["lines"])
         try:
-            native_refs = await rc3_native.prepare_references(
+            # CC-13: a first-frame voiced clip makes no voice reference (none could be sent; no TTS is paid for one).
+            native_refs = [] if voice_after is not None else await rc3_native.prepare_references(
                 project_id=project_id,
                 found=native_found,
                 labels=native_labels,
@@ -1504,7 +1543,8 @@ async def _generate_in(
     )
 
     reuse_key = None
-    if settings.rc3_clip_reuse_enabled and job.rc3_chain:
+    # CC-13: a render that waits for its voice is never reused (the reuse would ship it without its mark).
+    if settings.rc3_clip_reuse_enabled and job.rc3_chain and voice_after is None:
         # Batch 13: a chained (Generate) clip whose inputs made a clip before is not paid again.
         # A Redo is not chained and always makes a new take.
         reuse_key = rc3_video.clip_input_digest(
@@ -2035,6 +2075,10 @@ async def _generate_in(
             "videoKey": video_key,
             "videoUrl": video_url,
             **({"castContext": {**cast_context, "videoKey": video_key}} if cast_context is not None else {}),
+            # CC-13: the render opens on its approved keyframe with Seedance's own voice; it is its own raw render, which
+            # the re-voice lays the approved voice over.
+            **({"voiceAfter": rc4_first_frame_voice.shipped(voice_after, video_key, frame.get("imageKey")),
+                "rawVideoKey": video_key} if voice_after is not None else {}),
             # CC-4 slice 3: the voice facts the native voices were chosen by (None: no native line, or a switch off).
             **({"voiceContext": {**voice_cast, "videoKey": video_key,
                                  **({"referencesDropped": True} if voice_refs_dropped else {})}}
@@ -2079,6 +2123,11 @@ async def _generate_in(
                 )
             }
         )
+    if voice_after is not None and voice_after["status"] == rc4_first_frame_voice.NEEDED:
+        # CC-13: the line's approved voice is owed; the re-voice is queued now (fail-open: the mark says if it was not).
+        await update_clip({"voiceAfter": await rc4_voice_after.queue(
+            job, ids, plan_id, shot_id, rc4_first_frame_voice.shipped(voice_after, video_key, frame.get("imageKey")),
+            revoice_enabled=settings.rc3_revoice_enabled)})
     await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED)
     out = {"job_id": job.id, "status": "completed", "video_key": video_key}
     if redo_fields["redoSuggested"]:
@@ -2464,6 +2513,9 @@ async def _revoice_in(
         "lipsyncFallback": fallback_kind,
         "revoice": {"status": "done", "jobId": job.id, "reason": reason, "at": datetime.now(UTC).isoformat(),
                     **({"fromShipped": True} if silent_raw else {})},
+        # CC-13: the first-frame render this re-voice voiced now carries its approved voice.
+        **({"voiceAfter": rc4_first_frame_voice.revoiced(previous["voiceAfter"], video_key)}
+           if (previous.get("voiceAfter") or {}).get("videoKey") == raw_key else {}),
         **({"rawVideoKey": raw_key} if silent_raw else {}),
     }
     if settings.rc3_voice_delivery_enabled:
