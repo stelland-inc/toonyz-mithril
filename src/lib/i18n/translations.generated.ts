@@ -5878,6 +5878,7 @@ export const TRANSLATIONS = {
   rc3_place_people_none: { ko: "사람 없음", en: "No people" },
   rc3_place_people_found: { ko: "사람이 있음: 키프레임에 쓰지 않습니다", en: "People in the picture: not used for keyframes" },
   rc3_place_doubled_note: { ko: "장소 기록보다 많이 그려짐: {items}", en: "Drawn more often than the place record: {items}" },
+  rc3_step_go_storyboard: { ko: "스토리보드 단계로 가기", en: "Go to Storyboard" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

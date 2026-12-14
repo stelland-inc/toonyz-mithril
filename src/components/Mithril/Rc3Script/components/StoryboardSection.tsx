@@ -1140,7 +1140,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
       )}
 
       {nested && showGrid && !stale && (
-        <VideoSection projectId={projectId} run={run} direction={direction} storyboard={storyboard} frames={frames} />
+        <VideoSection projectId={projectId} run={run} direction={direction} storyboard={storyboard} frames={frames} approver={approver} />
       )}
 
       {(storyboard.calls.length > 0 || storyboard.model || settings) && (

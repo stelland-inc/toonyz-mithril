@@ -76,6 +76,11 @@ export default function Rc3VideoStep() {
           onSelectPlan={(planId) => step.setRc3Selection({ planId })}
           seriesId={step.seriesId ?? null}
           speakerVoices={speakerVoices}
+          approver={step.approver}
+          onGoStoryboard={() => {
+            const storyboardStage = step.stageIdOf('rc3-storyboard');
+            if (storyboardStage !== undefined) step.goToStage(storyboardStage);
+          }}
           onChangeVoice={(variantId) => {
             // #1033 D12: the Sheets step scrolls to this character's voice picker, then clears the focus.
             step.setRc3Selection({ focusVoice: { variantId } });

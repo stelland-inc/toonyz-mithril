@@ -3846,6 +3846,13 @@ export interface Rc3FrameReason {
   kind?: string;
 }
 
+/** #1120: one shot a video plan or clip was refused for. */
+export interface Rc3NotReadyShot {
+  shotId: string;
+  acceptance: Rc3ShotReasons['status'] | null;
+  reasons: Rc3FrameReason[];
+}
+
 /** #1120: what keeps one shot's frame from the video plan, as `/rc3-approvals/frames/reasons` reads it. */
 export interface Rc3ShotReasons {
   shotId: string;

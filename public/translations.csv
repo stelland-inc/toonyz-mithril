@@ -5894,3 +5894,4 @@ rc3_video_frames_need_look,영상 전에 프레임 {n}개를 확인해야 합니
 rc3_place_people_none,사람 없음,,No people
 rc3_place_people_found,사람이 있음: 키프레임에 쓰지 않습니다,,People in the picture: not used for keyframes
 rc3_place_doubled_note,장소 기록보다 많이 그려짐: {items},,Drawn more often than the place record: {items}
+rc3_step_go_storyboard,스토리보드 단계로 가기,,Go to Storyboard
