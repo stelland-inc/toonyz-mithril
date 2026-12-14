@@ -128,7 +128,8 @@ def test_a_clean_frame_passes():
 def test_each_failing_code(extra, code):
     result = ka.evaluate(_frame(**extra))
     assert result["status"] == "failed" and _codes(result) == [code]
-    assert all(set(r) == {"code", "detail", "source"} for r in result["reasons"])
+    assert all(set(r) == {"code", "detail", "source"} | ({"kind"} if r["source"] == "visualQa" else set())
+               for r in result["reasons"])
 
 
 @pytest.mark.parametrize(
@@ -576,3 +577,79 @@ async def test_clip_handler_off_renders_the_same_frames(gate, clip_env):
     gate(False)
     result = await clip_handler.process_rc3_clip("clip-SH1")
     assert result["status"] == "completed" and len(clip_tests.FakeSeedance.instances) == 1
+
+
+# --- #1120: warn ----------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"visualQa": _qa(_finding("q1", "crowd", "hard"))},
+        {"envTrace": {"warnings": ["BACKGROUND_PEOPLE_CHECK_FAILED"]}},
+    ],
+)
+def test_warn_makes_a_judgement_a_review_reason(extra):
+    assert ka.evaluate(_frame(**extra), warn=True)["status"] == "review"
+    assert ka.evaluate(_frame(**extra))["status"] == "failed"
+
+
+@pytest.mark.parametrize("extra", [{"status": "drawing"}, {"error": "provider refused"}])
+def test_warn_keeps_a_fact_failed_and_blocking_whatever_is_acknowledged(extra):
+    result = ka.evaluate(_frame(**extra), warn=True)
+    assert result["status"] == "failed"
+    approval = {"acknowledgedReasons": _codes(result)}
+    assert [r["code"] for r in ka.unacknowledged(result, approval, warn=True)] == _codes(result)
+    assert ka.to_review(result, None, warn=True) == []
+
+
+def test_warn_blocks_a_review_reason_until_its_code_is_acknowledged():
+    frame = _frame(visualQa=_qa(_finding("q1", "crowd", "hard")),
+                   envTrace={"warnings": ["BACKGROUND_PEOPLE_CHECK_FAILED"]})
+    result = ka.evaluate(frame, warn=True)
+    codes = _codes(result)
+    assert codes == [ka.QA_HARD, ka.BACKGROUND_PEOPLE_CHECK_FAILED]
+    assert [r["code"] for r in ka.unacknowledged(result, {}, warn=True)] == codes
+    assert [r["code"] for r in ka.to_review(result, {}, warn=True)] == codes
+    assert ka.unacknowledged(result, {"acknowledgedReasons": codes}, warn=True) == []
+    one = {"acknowledgedReasons": [ka.QA_HARD]}
+    assert [r["code"] for r in ka.unacknowledged(result, one, warn=True)] == [ka.BACKGROUND_PEOPLE_CHECK_FAILED]
+
+
+def test_visual_check_reasons_carry_their_kind_and_keep_their_order():
+    frame = _frame(visualQa=_qa(_finding("q2", "crowd", "hard"), _finding("q1", "expression", "soft")),
+                   envTrace={"warnings": ["DOOR_SWING_UNKNOWN"]})
+    reasons = ka.evaluate(frame)["reasons"]
+    assert [(r["code"], r.get("kind")) for r in reasons] == [
+        (ka.QA_HARD, "crowd"), (ka.QA_SOFT, "expression"), (ka.DOOR_SWING_UNKNOWN, None)]
+
+
+def _people_frame(*pictures):
+    return _frame(envTrace={
+        "warnings": ["BACKGROUND_PEOPLE_CHECK_FAILED", "DOOR_SWING_UNKNOWN"],
+        "backgrounds": [{"picture": {"imageRef": ref, "peopleCheck": check}} for ref, check in pictures]})
+
+
+@pytest.mark.parametrize(
+    "pictures, doubles_only, dropped",
+    [
+        ([("a", "fail")], {"a"}, True),
+        ([("a", "fail"), ("b", "pass")], {"a"}, True),
+        ([("a", "fail"), ("b", "fail")], {"a", "b"}, True),
+        ([("a", "fail"), ("b", "fail")], {"a"}, False),
+        ([("a", "fail")], set(), False),
+        ([("a", "pass")], {"a"}, False),  # no failing picture recorded: keep
+        ([], {"a"}, False),
+    ],
+)
+def test_a_doubles_only_background_drops_the_people_reason(pictures, doubles_only, dropped):
+    frame = _people_frame(*pictures)
+    codes = _codes(ka.evaluate(frame, warn=True, doubles_only=frozenset(doubles_only)))
+    expected = [ka.BACKGROUND_PEOPLE_CHECK_FAILED, ka.DOOR_SWING_UNKNOWN]
+    assert codes == (expected[1:] if dropped else expected)
+    assert _codes(ka.evaluate(frame, warn=True)) == expected
+
+
+def test_doubles_only_is_ignored_without_warn():
+    frame = _people_frame(("a", "fail"))
+    assert ka.evaluate(frame, doubles_only=frozenset({"a"})) == ka.evaluate(frame)
