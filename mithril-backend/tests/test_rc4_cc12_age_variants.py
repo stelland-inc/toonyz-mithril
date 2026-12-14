@@ -879,3 +879,26 @@ def test_mutation_the_first_records_read_the_switch_itself(monkeypatch, value, o
 
     monkeypatch.setattr("app.config.get_settings", lambda: SimpleNamespace(rc4_age_variants_enabled=value))
     assert first._age_variants() is on
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sequential, neighbour, reserve", [(False, False, 0), (True, False, 1), (False, True, 2),
+                                                            (True, True, 2)])
+async def test_mutation_the_base_face_gets_only_the_room_every_other_picture_leaves(monkeypatch, registered, sequential,
+                                                                                   neighbour, reserve):
+    from app.workers.handlers import rc3_frame_generation as handler
+
+    rooms: list = []
+    real = S.base_faces
+
+    async def spy(*args, **kwargs):
+        rooms.append(kwargs["room"])
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(S, "base_faces", spy)
+    monkeypatch.setattr(handler.settings, "rc3_sequential_keyframes_enabled", sequential)
+    monkeypatch.setattr(handler.settings, "rc3_neighbour_redraw_enabled", neighbour)
+    state, result, request, _ = await keyframe_with_age(monkeypatch, provider_max=20)
+    assert result["status"] == "completed", state.queue.failures
+    others = len(request.reference_labels) - 1  # every picture sent but the base face: style, references, text cards
+    assert rooms == [20 - others - reserve]
