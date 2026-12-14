@@ -20,6 +20,7 @@ import pytest
 
 from app.core import rc3_visual_qa as vq
 from app.core import rc4_visual_facts as vf
+from tests.test_rc4_fact_gate import registered  # noqa: F401
 from tests.test_rc4_slice5_visual_facts import _contract, _door, _frame, _reply
 
 GOLDEN = Path(__file__).parent / "fixtures" / "rc4_visual_facts_questions.json"
@@ -470,3 +471,346 @@ async def test_a_crash_after_the_answers_is_recorded_unchecked(monkeypatch):
     monkeypatch.setattr(vf, "decide", boom)
     out, record, _ = await _check(monkeypatch, answers={})
     assert out is False and record["status"] == vf.UNCHECKED and record["error"] == "KeyError: 'verdict'"
+
+
+# --- door and hair gaps the phase-end campaign left (2026-12-14) -------------------------------------------------------
+
+
+def test_an_ajar_door_is_asked_like_an_open_one_a_closed_one_is_not():
+    for state, asked in (("ajar", True), ("open", True), ("closed", False), (None, False)):
+        items = vf.checklist(_contract(openings=[_door(state=state, swingInto="hall")]))
+        swing = [it for it in items if it["kind"] == vf.DOOR_SWING]
+        hinge = [it for it in items if it["kind"] == vf.DOOR_HINGE]
+        assert bool(swing) is asked and bool(hinge) is asked, state
+        if asked:
+            assert swing[0]["expect"] == ["away_from_camera"] and hinge[0]["expect"] == ["left"]
+            assert "on the far side of the doorway" in swing[0]["correction"]
+
+
+@pytest.mark.parametrize("span, hinge, side", [
+    ([[-0.5, 3.0], [0.5, 3.0]], [-0.5, 3.0], "left"),   # the hinge is the first jamb
+    ([[0.5, 3.0], [-0.5, 3.0]], [-0.5, 3.0], "left"),   # the span reversed: the hinge is the second jamb
+    ([[-0.5, 3.0], [0.5, 3.0]], [0.5, 3.0], "right"),   # the hinge is the second jamb
+    ([[0.5, 3.0], [-0.5, 3.0]], [0.5, 3.0], "right"),   # the span reversed: the hinge is the first jamb
+])
+def test_the_hinge_side_is_the_same_whichever_way_the_span_is_listed(span, hinge, side):
+    cam = _contract()["facts"]["camera"]
+    door = _door(span=span, hinge=hinge)
+    assert vf.hinge_side(cam, door) == side
+    (asked,) = (it for it in vf.checklist(_contract(openings=[door])) if it["kind"] == vf.DOOR_HINGE)
+    assert asked["expect"] == [side]
+
+
+@pytest.mark.parametrize("words, colours", [
+    ("밝은 갈색", ["blonde", "brown"]),   # light brown, in Korean: also blonde, as in English
+    ("light brown", ["blonde", "brown"]),
+    ("짙은 갈색", ["black", "brown"]), ("어두운 갈색", ["black", "brown"]), ("dark brown", ["black", "brown"]),
+    ("갈색", ["brown"]), ("밝은 금발", vf.hair_colours("금발")),  # 밝은 widens only brown
+])
+def test_light_and_dark_brown_in_korean_and_english(words, colours):
+    assert vf.hair_colours(words) == colours
+
+
+@pytest.mark.asyncio
+async def test_one_pass_and_one_failure_are_two_answers(monkeypatch):
+    # passed and findings are added: one of each is 2 answered (never 0, which would be "unchecked")
+    contract = _contract(openings=[_door(swingInto="hall")], people=[])
+    unsure = {it["kind"]: "unsure" for it in vf.checklist(contract) if it.get("report") != "counts"}
+    out, record, _ = await _check(monkeypatch, contract=contract, escalation="",
+                                  answers={**unsure, vf.DOOR_SWING: "toward_camera", "counts": {}})
+    hinge_passed = {**unsure, vf.DOOR_SWING: "toward_camera", vf.DOOR_HINGE: "left", "counts": {}}
+    assert record["passed"] == 0 and len(record["findings"]) == 1 and record["status"] == vf.OWNER_REVIEW
+    out, record, _ = await _check(monkeypatch, contract=contract, escalation="", answers=hinge_passed)
+    assert record["passed"] == 1 and len(record["findings"]) == 1
+    assert record["status"] == vf.OWNER_REVIEW and record["error"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("message, error", [("the model is down", "the model is down"), ("", "RuntimeError")])
+async def test_a_failed_call_returns_false_and_says_why(monkeypatch, message, error):
+    from app.workers.handlers import rc4_visual_facts_check as check
+
+    _settings(monkeypatch, check)
+
+    async def ask(*a, **k):
+        raise RuntimeError(message)
+
+    monkeypatch.setattr(check, "_ask", ask)
+    store = _Store()
+    out = await check.check_frame(runs=store, job=SimpleNamespace(id="j", rc3_auto_redraw_of=None),
+                                  ids=("p", "r", "d", "s", "SH"), contract=_contract(), image_key="img-1",
+                                  image_bytes=b"x", references=[], images=[], write_frame=None, before=None)
+    assert out is False
+    assert store.frame["visualFacts"]["status"] == vf.UNCHECKED and store.frame["visualFacts"]["error"] == error
+
+
+@pytest.mark.asyncio
+async def test_a_redraw_that_cannot_be_queued_returns_false(monkeypatch):
+    from app.workers.handlers import rc4_visual_facts_check as check
+
+    async def queue(*a, **k):
+        raise RuntimeError("queue down")
+
+    monkeypatch.setattr(check, "_queue_redraw", queue)
+    store = _Store()
+
+    async def calibration():
+        return {"stamp": check.stamp(), "kinds": {k: {"ready": True, "n": 60, "kappa": 0.9} for k in vf.KINDS}}
+
+    store.get_visual_facts_calibration = calibration
+    out, record, _ = await _check(monkeypatch, store=store, escalation="", answers={"fact_door_swing": "toward_camera"})
+    assert out is False and record["status"] == vf.OWNER_REVIEW and record["redrawJob"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_recorder_update_without_calls_is_ignored(monkeypatch):
+    from app.workers.handlers import rc4_visual_facts_check as check
+
+    _settings(monkeypatch, check, escalation="")
+
+    async def ask(recorder, model, items, labels, media, file_name):
+        await recorder.update({"status": "asking"})  # no "calls": nothing kept
+        return _reply(items)
+
+    monkeypatch.setattr(check, "_ask", ask)
+    store = _Store()
+    out = await check.check_frame(runs=store, job=SimpleNamespace(id="j", rc3_auto_redraw_of=None),
+                                  ids=("p", "r", "d", "s", "SH"), contract=_contract(), image_key="img-1",
+                                  image_bytes=b"x", references=[], images=[], write_frame=None, before=None)
+    assert out is False and store.frame["visualFacts"]["status"] == vf.PASSED
+    assert store.frame["visualFacts"]["callKey"] is None and store.frame["visualFacts"]["costUsd"] is None
+
+
+# --- the keyframe worker's Slice 5 lines (phase-end diff campaign, 2026-12-14) -----------------------------------------
+
+
+def _high(monkeypatch, pitch=-30.0, z=1.6):
+    """The world model's plan, looking down ``pitch`` from ``z`` (the harness's shot is level)."""
+    from app.services import rc3_world_model as service
+
+    real = service.prepare
+
+    async def prepare(*a, **k):
+        world = await real(*a, **k)
+        if world and world.get("plan"):
+            world["plan"].setdefault("camera", {}).update(pitch=pitch, z=z)
+        return world
+
+    monkeypatch.setattr(service, "prepare", prepare)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("on", [True, False])
+async def test_the_camera_angle_line_is_sent_only_with_the_switch(monkeypatch, registered, on):  # noqa: F811
+    from app.config import get_settings
+    from tests.test_rc4_slice5_visual_facts import Vision, _keyframe
+
+    vision = Vision(monkeypatch)
+    _high(monkeypatch)
+
+    def prepare(state):
+        if not on:
+            monkeypatch.setattr(get_settings(), "rc4_visual_facts_enabled", False)
+
+    state, _a, result, _r, _p = await _keyframe(monkeypatch, vision, prepare)
+    assert result["status"] == "completed", state.queue.failures
+    (request, _key), = state.provider.requests
+    lines = [line for line in request.prompt.splitlines() if line.startswith("CAMERA ANGLE")]
+    if on:
+        assert lines == [vf.angle_line(-30.0, 1.6, "eye")]
+        assert request.prompt.index("FRAMING (") < request.prompt.index(lines[0])
+        assert state.runs.frame["renderContract"]["qa"]["angle"] == "eye"
+    else:
+        assert lines == [] and "qa" not in state.runs.frame["renderContract"]
+
+
+@pytest.mark.asyncio
+async def test_the_basis_names_the_rooms_by_their_approved_labels(monkeypatch, registered):  # noqa: F811
+    from tests.test_rc4_slice5_visual_facts import Vision, _keyframe
+
+    vision = Vision(monkeypatch)
+    state, *_ = await _keyframe(monkeypatch, vision)
+    contract = state.runs.frame["renderContract"]
+    assert contract["qa"]["rooms"] == {"room_flat": "room"}  # the room record's label, by its ID
+    assert contract["qa"]["people"] == [] and contract["qa"]["schema"] == vf.BASIS_SCHEMA
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("redrawn", [True, False])
+async def test_batch6_runs_only_when_the_fact_check_did_not_redraw(monkeypatch, registered, redrawn):  # noqa: F811
+    from app.config import get_settings
+    from app.workers.handlers import rc3_frame_generation as handler
+    from tests.test_rc4_slice5_visual_facts import Vision, _keyframe
+
+    vision = Vision(monkeypatch, wrong={"fact_angle": "top_down"} if redrawn else None,
+                    calibrated=[vf.ANGLE] if redrawn else None)
+    legacy = []
+
+    async def check_frame(*a, **k):
+        legacy.append(a[0].id)
+        return False
+
+    monkeypatch.setattr(handler, "_check_frame", check_frame)
+
+    def prepare(state):
+        monkeypatch.setattr(get_settings(), "rc3_visual_qa_enabled", True)
+        monkeypatch.setattr(get_settings(), "rc3_scene_graph_enabled", True)
+
+    state, _a, result, _r, _p = await _keyframe(monkeypatch, vision, prepare)
+    assert result["status"] == "completed", state.queue.failures
+    assert state.runs.frame["visualFacts"]["status"] == (vf.REDRAW if redrawn else vf.PASSED)
+    assert legacy == ([] if redrawn else [state.job.id])
+
+
+@pytest.mark.asyncio
+async def test_a_calibrated_automatic_redraw_keeps_its_count_of_one(monkeypatch, registered):  # noqa: F811
+    # calibration on: the automatic job writes autoRedraws 1 (Batch 15 P2.3), the fact check's switch keeps it
+    from app.config import get_settings
+    from tests.test_rc4_slice5_visual_facts import Vision, _keyframe
+
+    vision = Vision(monkeypatch)
+
+    def prepare(state):
+        monkeypatch.setattr(get_settings(), "rc3_qa_calibration_enabled", True)
+        state.job.rc3_auto_redraw_of = "frame-0"
+        state.job.rc3_qa_correction = ["fix it"]
+        state.runs.frame["autoRedraws"] = 0
+
+    state, *_ = await _keyframe(monkeypatch, vision, prepare)
+    assert state.runs.frame["autoRedraws"] == 1
+
+
+@pytest.mark.asyncio
+async def test_batch6_alone_with_the_fact_check_off_is_unchanged(monkeypatch):
+    from app.config import get_settings
+    from app.workers.handlers import rc3_frame_generation as handler
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "rc4_visual_facts_enabled", False)
+    monkeypatch.setattr(settings, "rc3_qa_calibration_enabled", False)
+    monkeypatch.setattr(handler.rc3_visual_qa, "blocking_findings", lambda check, kinds: [{"correction": "fix"}])
+
+    async def kinds():
+        return {"k"}
+
+    monkeypatch.setattr(handler.rc3_visual_qa_check, "acting_kinds", kinds)
+    reads = []
+
+    async def get_frame(*ids):
+        reads.append(ids)
+        return {"autoRedraws": 0}
+
+    monkeypatch.setattr(handler, "get_rc3_run_service", lambda: SimpleNamespace(get_frame=get_frame))
+    created, writes = [], []
+
+    async def create(request, user_id, auto_redraw=None):
+        created.append(auto_redraw)
+        return SimpleNamespace(id="j2")
+
+    async def enqueue(job_id):
+        return None
+
+    async def write(fields):
+        writes.append(fields)
+
+    monkeypatch.setattr(handler, "get_job_queue_service", lambda: SimpleNamespace(create_rc3_frame_job=create))
+    monkeypatch.setattr(handler, "enqueue_frame", enqueue)
+    out = await handler._auto_redraw(SimpleNamespace(id="j1", user_id="u1", rc3_auto_redraw_of=None),
+                                     ("p", "r", "d", "s", "SH"), {}, write)
+    assert out is True and created == [None] and writes == [{"qaCorrection": ["fix"], "autoRedraws": 1}]
+    assert len(reads) == 1  # Batch 6's own read only
+
+
+# --- the calibration script's --check option (phase-end hand mutation, 2026-12-14) ------------------------------------
+# The tool cannot run this script's campaign (its ``if __name__`` mutant exits at import, D-W0-5), so these tests
+# drive the option from the command line to the record it saves.
+
+
+def _labels(tmp_path, kind):
+    import csv
+
+    from scripts import rc3_visual_qa_calibrate as script
+
+    path = tmp_path / "labels.csv"
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=script.COLUMNS)
+        writer.writeheader()
+        for i in range(60):
+            writer.writerow({"kind": kind, "model": "fail" if i % 2 else "pass", "pd": "fail" if i % 2 else "pass",
+                             "check_model": "m", "prompt_id": "rc4_visual_facts", "prompt_version": "1"})
+    return path
+
+
+def _saved(monkeypatch):
+    import app.services.firestore as fs
+
+    saved = {}
+
+    class Runs:
+        async def set_visual_facts_calibration(self, doc):
+            saved["facts"] = doc
+
+        async def set_qa_calibration(self, doc):
+            saved["qa"] = doc
+
+    monkeypatch.setattr(fs, "get_rc3_run_service", lambda: Runs())
+    return saved
+
+
+@pytest.mark.parametrize("argv,record", [(["--check", "facts"], "facts"), (["--check", "qa"], "qa"), ([], "qa")])
+def test_score_save_from_the_command_line_writes_the_record_its_check_names(tmp_path, monkeypatch, argv, record):
+    import sys
+
+    from scripts import rc3_visual_qa_calibrate as script
+
+    saved = _saved(monkeypatch)
+    path = _labels(tmp_path, vf.DOOR_SWING)
+    monkeypatch.setattr(sys, "argv", ["calibrate", "score", str(path), "--save", *argv])
+    assert script.main() == 0
+    assert set(saved) == {record}  # the default is the visual QA record; facts only when asked
+
+
+@pytest.mark.parametrize("argv,check", [(["--check", "facts"], "facts"), ([], "qa")])
+def test_score_without_save_from_the_command_line_passes_its_check(tmp_path, monkeypatch, argv, check):
+    import sys
+
+    from scripts import rc3_visual_qa_calibrate as script
+
+    seen = []
+    monkeypatch.setattr(script, "score", lambda path, save=False, check="qa": seen.append((save, check)) or 0)
+    monkeypatch.setattr(sys, "argv", ["calibrate", "score", str(tmp_path / "x.csv"), *argv])
+    assert script.main() == 0 and seen == [(False, check)]
+
+
+@pytest.mark.parametrize("argv,check", [(["--check", "facts"], "facts"), ([], "qa")])
+def test_export_from_the_command_line_reads_the_check_it_names(tmp_path, monkeypatch, argv, check):
+    import sys
+
+    import app.services.firestore as fs
+    from scripts import rc3_visual_qa_calibrate as script
+
+    class Runs:
+        async def list_frames(self, *ids):
+            return [{"shotId": "SH1", "imageKey": "img-1", "imageUrl": "u",
+                     "visualFacts": {"imageKey": "img-1"}}]
+
+        async def list_clips(self, *ids):
+            return []
+
+    seen = []
+    monkeypatch.setattr(fs, "get_rc3_run_service", lambda: Runs())
+    monkeypatch.setattr(script, "rows_from", lambda frames, clips, check="qa": seen.append(check) or [])
+    out = tmp_path / "labels.csv"
+    monkeypatch.setattr(sys, "argv", ["calibrate", "export", "--project", "p", "--run", "r", "--direction", "d",
+                                      "--storyboard", "s", "--out", str(out), *argv])
+    assert script.main() == 0 and seen == [check] and out.exists()
+
+
+def test_exported_fact_rows_carry_the_picture_s_address(monkeypatch):
+    from scripts import rc3_visual_qa_calibrate as script
+
+    monkeypatch.setattr(vf, "calibration_rows", lambda shot, record: [{"shot_id": shot, "kind": "k"}])
+    frames = [{"shotId": "SH1", "imageKey": "a", "imageUrl": "https://cdn/a.png", "visualFacts": {"imageKey": "a"}},
+              {"shotId": "SH2", "imageKey": "b", "visualFacts": {"imageKey": "b"}}]
+    assert script.rows_from(frames, [], "facts") == [{"shot_id": "SH1", "kind": "k", "image": "https://cdn/a.png"},
+                                                     {"shot_id": "SH2", "kind": "k", "image": ""}]
