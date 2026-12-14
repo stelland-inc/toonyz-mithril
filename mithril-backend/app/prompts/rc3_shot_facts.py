@@ -216,11 +216,11 @@ HANDS_OFF_VERSION = "handsoff-v1"
 RC3_FACTS_HANDS_OFF_RULES = "\n".join((
     "## 발이나 몸으로 문을 막는 인물 (shot_facts의 blocked_with)",
     "- shot_facts의 doors에 blocked_with가 있으면 그것은 blocked_by의 인물이 그 문을 막는 방법이다. foot은 문틈에 발을 "
-    "끼워 막는 것이고, body는 문틈에 몸을 넣어 막는 것이다. 이 문에는 위의 '몸의 부분이나 방법을 새로 정하지 않는다' 대신 "
-    "이것을 따른다.",
-    "- 그 인물이 그 문을 막고 있는 동안에는 손이 문, 문의 모서리, 손잡이 어디에도 닿지 않는다. 'foot in the gap, hands off "
-    "the door'(body이면 'body in the gap, hands off the door')처럼 쓴다. 'held ajar', 'holds the door', 'hand on the door', "
-    "'grips the handle'처럼 손으로 잡는다고 쓰지 않는다.",
+    "끼워 막는 것이고, body는 문틈에 몸을 넣어 막는 것이다. 이 문에는 위의 '문을 막는 몸의 부분이나 방법(손, 발, "
+    "어깨)을 새로 정하지 않는다' 대신 이것을 따른다.",
+    "- 그 인물이 그 문을 막고 있는 동안에는 그 인물의 손이 문, 문의 모서리, 손잡이 어디에도 닿지 않는다. 'foot in the "
+    "gap, hands off the door'(body이면 'body in the gap, hands off the door')처럼 쓴다. 'held ajar', 'holds the door', "
+    "'hand on the door', 'grips the handle'처럼 손으로 잡는다고 쓰지 않는다.",
     "- during_shot_after_start_frame에서 그 인물이 막기를 멈춘('… stops blocking …') 뒤의 일은 그 문장대로 쓴다. "
     "blocked_with가 없는 문은 위의 규칙 그대로다.",
 ))

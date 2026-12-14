@@ -84,32 +84,67 @@ def _on_read(doc: dict, hands_off: bool = True, **kw) -> dict:
 
 
 @pytest.mark.parametrize("texts, want", [
+    # a foot or body in a clause that names the gap, the doorway or wedging it in
     (["wedge his shoe into the door gap"], ho.FOOT),
     (["jams a foot in the gap"], ho.FOOT),
     (["her FEET planted in the doorway"], ho.FOOT),
-    (["the toe of his boot stops it"], ho.FOOT),
-    (["puts her shoulder to the door"], ho.BODY),
+    (["the toe of his boot wedged at the threshold"], ho.FOOT),
+    (["wedges his shoulder into the gap"], ho.BODY),
     (["leans his whole body into the gap"], ho.BODY),
-    (["발로 문을 막는다"], ho.FOOT),
+    (["발을 문틈에 끼워 막는다"], ho.FOOT),
     (["문틈 사이에 구두를 끼워 막는다"], ho.FOOT),
     (["구두 앞코를 문틈에 넣는다"], ho.FOOT),
-    (["어깨로 문을 막는다"], ho.BODY),
-    (["몸으로 버틴다"], ho.BODY),
-    # a hand anywhere: nothing (a hand is part of the block)
+    (["오른발을 문틈에 끼운다"], ho.FOOT),
+    (["발을 문틈에 밀어 넣는다"], ho.FOOT),
+    (["어깨를 문틈에 넣어 막는다"], ho.BODY),
+    (["몸을 문 사이에 끼운다"], ho.BODY),
+    # a hand anywhere: nothing (a hand may be part of the block; review H-1)
     ([HAND_INTENT], None),
     (["holds the handle and keeps a foot in the gap"], None),
     (["foot in the gap", "gripping the edge"], None),
+    (["holds the door open, his shoe in the gap"], None),
+    (["catches the door and wedges his feet in the gap"], None),
+    (["pushes the door back, boots in the gap"], None),
+    (["two-handed push and a foot in the gap"], None),
+    (["thumb on the latch, foot in the gap"], None),
+    (["knuckles on the door, foot in the gap"], None),
+    (["with a forearm and his foot in the gap"], None),
+    (["with his elbow and a foot in the gap"], None),
+    (["wrist against the door, shoe in the gap"], None),
     (["손으로 문을 잡고 발을 끼운다"], None),
     (["문고리를 잡은 채 구두를 끼운다"], None),
-    # neither word, or nothing at all
+    (["오른손으로 문을 잡고 발을 끼운다"], None),
+    (["왼손으로 문 모서리를 잡고 구두를 끼운다"], None),
+    (["손과 발로 문틈을 막는다"], None),
+    (["손가락으로 문틈을 막고 발을 끼운다"], None),
+    (["손목을 문틈에 대고 발을 끼운다"], None),
+    (["팔꿈치로 문틈을 막고 발을 끼운다"], None),
+    (["문을 잡고 발을 문틈에 끼운다"], None),
+    (["문을 붙잡고 구두를 문틈에 끼운다"], None),
+    (["문을 밀며 발을 문틈에 끼운다"], None),
+    # a foot or body word with no gap in its clause: nothing (review H-2)
     (["keeps the door from closing"], None),
     (["stops it"], None),
+    (["taps his foot impatiently and keeps the door from closing"], None),
+    (["spins on his heel and stops the door"], None),
+    (["shoulders down, he keeps the door from closing"], None),
+    (["glances over his shoulder, then stops the door"], None),
+    (["body language tense, he stops the door"], None),
+    (["puts her shoulder to the door"], None),
+    (["shoulders down", "the door stays ajar in a narrow gap"], None),
+    (["발로 문을 막는다"], None),
+    (["구두로 경고하며 문을 막는다"], None),
+    (["다리를 건너 문틈으로 들어간다"], None),
+    (["몸이 굳은 채 문을 막는다"], None),
+    (["몸을 떨며 문을 막는다"], None),
     ([None, "", "   "], None),
     ([], None),
-    # Korean nouns that only look like 발 / 손 / 몸 / 다리
+    ([{"foot": "gap"}, ["shoe in the gap"], 7], None),  # only text is evidence
+    # Korean nouns that only look like 발 / 손 / 몸; English words that only start like one
     (["발견하고 출발한다, 발소리"], None),
+    (["문틈에서 발견한다"], None),
     (["손님이 몸짓으로 다리미를"], None),
-    (["handsome, handed down"], None),
+    (["handsome, a handrail"], None),
     (["footage of a football"], None),
 ])
 def test_classify(texts, want):
@@ -128,11 +163,12 @@ def _perf(intent: str, who: str = "C_A", cues=()) -> dict:
     return {"entity_id": who, "intent": intent, "nuance_path": [{"cue": c} for c in cues]}
 
 
-def test_instrument_reads_the_latest_block_before_the_shot():
-    scene = {"shots": [_shot("1", [_block()], [_perf("wedges her foot in")]), _shot("2"), _shot("3")]}
+def test_instrument_reads_the_block_before_the_shot():
+    scene = {"shots": [_shot("1", [_block()], [_perf("wedges her foot in the gap")]), _shot("2"), _shot("3")]}
     assert ho.instrument(scene, 1, "o_1", "C_A") == ho.FOOT
     assert ho.instrument(scene, 2, "o_1", "C_A") == ho.FOOT
     assert ho.instrument(scene, 0, "o_1", "C_A") is None  # the shot's own block is after its start
+    assert ho.instrument(scene, -1, "o_1", "C_A") is None
     assert ho.instrument(scene, 1, "o_2", "C_A") is None  # another door
     assert ho.instrument(scene, 1, "o_1", "C_B") is None  # another person
     assert ho.instrument(scene, 1, None, "C_A") is None and ho.instrument(scene, 1, "o_1", None) is None
@@ -140,29 +176,74 @@ def test_instrument_reads_the_latest_block_before_the_shot():
 
 
 def test_instrument_evidence_is_the_blockers_own_words_in_the_blocks_shot():
-    detail = {"shots": [_shot("1", [_block(detail="with one shoulder")], [_perf("stays calm")]), _shot("2")]}
+    detail = {"shots": [_shot("1", [_block(detail="one shoulder wedged in the gap")], [_perf("stays calm")]),
+                        _shot("2")]}
     assert ho.instrument(detail, 1, "o_1", "C_A") == ho.BODY
     cue = {"shots": [_shot("1", [_block()], [_perf("stays calm", cues=("his shoe jammed in the gap",))]), _shot("2")]}
     assert ho.instrument(cue, 1, "o_1", "C_A") == ho.FOOT
-    other = {"shots": [_shot("1", [_block()], [_perf("stays calm"), _perf("stamps her foot", who="C_B")]), _shot("2")]}
+    other = {"shots": [_shot("1", [_block()], [_perf("stays calm"), _perf("her foot in the gap", who="C_B")]),
+                       _shot("2")]}
     assert ho.instrument(other, 1, "o_1", "C_A") is None  # someone else's foot is no evidence
-    later = {"shots": [_shot("1", [_block()], [_perf("stays calm")]), _shot("2", [], [_perf("withdraws his foot")]),
-                       _shot("3")]}
-    assert ho.instrument(later, 2, "o_1", "C_A") is None  # only the block's own shot counts
+    later = {"shots": [_shot("1", [_block()], [_perf("stays calm")]),
+                       _shot("2", [], [_perf("keeps his foot in the gap")]), _shot("3")]}
+    assert ho.instrument(later, 2, "o_1", "C_A") is None  # only a block's own shot counts
 
 
 def test_an_unblock_after_the_block_means_the_state_is_not_from_it_and_a_new_block_counts():
-    shots = [_shot("1", [_block()], [_perf("wedges a foot in")]), _shot("2", [_block("unblock")]),
-             _shot("3", [_block()], [_perf("holds the edge with a hand")]), _shot("4")]
+    shots = [_shot("1", [_block()], [_perf("wedges a foot in the gap")]), _shot("2", [_block("unblock")]),
+             _shot("3", [_block()], [_perf("keeps the edge in a hand")]), _shot("4")]
     assert ho.instrument({"shots": shots}, 2, "o_1", "C_A") is None
     assert ho.instrument({"shots": shots}, 3, "o_1", "C_A") is None  # the new block's own words name a hand
-    shots[2]["performances"] = [_perf("puts his shoulder to it")]
+    shots[2]["performances"] = [_perf("wedges his shoulder into the gap")]
     assert ho.instrument({"shots": shots}, 3, "o_1", "C_A") == ho.BODY
+
+
+def test_every_block_of_the_run_counts_and_a_hand_in_any_vetoes():
+    # review M-1: a re-block of the same continuing block does not override an earlier block's hand words
+    shots = [_shot("1", [_block()], [_perf("grabs the door edge")]),
+             _shot("2", [_block()], [_perf("wedges his foot in the gap")]), _shot("3")]
+    assert ho.instrument({"shots": shots}, 3, "o_1", "C_A") is None
+    shots[0]["performances"] = [_perf("stays calm")]
+    assert ho.instrument({"shots": shots}, 3, "o_1", "C_A") == ho.FOOT
+
+
+def test_any_other_verb_of_the_blocker_on_the_door_ends_the_run():
+    # review M-1: after the blocker opens or closes the door, the state is not simply the block's
+    for verb in ("open", "close"):
+        shots = [_shot("1", [_block()], [_perf("wedges a foot in the gap")]), _shot("2", [_block(verb)]), _shot("3")]
+        assert ho.instrument({"shots": shots}, 1, "o_1", "C_A") == ho.FOOT, verb
+        assert ho.instrument({"shots": shots}, 2, "o_1", "C_A") is None, verb
+        assert ho.instrument({"shots": shots}, 3, "o_1", "C_A") is None, verb
+    # someone else's verb on the door, or the blocker's on another door, does not
+    shots = [_shot("1", [_block()], [_perf("wedges a foot in the gap")]),
+             _shot("2", [_block("open", actor="C_B"), _block("close", target="o_2")]), _shot("3")]
+    assert ho.instrument({"shots": shots}, 3, "o_1", "C_A") == ho.FOOT
+
+
+def test_applied_and_resolve():
+    shots = [_shot("1", [_block()], [_perf("grabs the door edge")]),
+             _shot("2", [_block(target="The Front Door")], [_perf("wedges his foot in the gap")]), _shot("3")]
+    resolve = {"o_1": "o_1", "The Front Door": "o_1"}.get
+    assert ho.instrument({"shots": shots}, 3, "o_1", "C_A", resolve=resolve) is None  # both blocks, a hand in one
+    # the walk rejected shot 2's block (or it awaits the owner's answer): only shot 1's counts
+    applied = lambda shot: [] if shot["shot_id"] == "2" else shot["events"]  # noqa: E731
+    assert ho.instrument({"shots": shots}, 3, "o_1", "C_A", applied=applied, resolve=resolve) is None
+    # the walk rejected shot 1's: only shot 2's, named by the door's name
+    applied = lambda shot: [] if shot["shot_id"] == "1" else shot["events"]  # noqa: E731
+    assert ho.instrument({"shots": shots}, 3, "o_1", "C_A", applied=applied, resolve=resolve) == ho.FOOT
+    assert ho.instrument({"shots": shots}, 3, "o_1", "C_A", applied=applied) is None  # unresolved: another target
+
+
+def test_only_text_is_evidence():
+    scene = {"shots": [_shot("1", [_block()], [{"entity_id": "C_A", "intent": "stays calm",
+                                                 "nuance_path": ["a shoe in the gap", {"cue": "a foot in the gap"}]}]),
+                       _shot("2")]}
+    assert ho.instrument(scene, 1, "o_1", "C_A") == ho.FOOT
 
 
 def test_malformed_shots_and_events_are_skipped():
     scene = {"shots": [_shot("1", [_block(), "x", None]), "not a shot", _shot("2")]}
-    scene["shots"][0]["performances"] = [_perf("wedges a foot in"), "x"]
+    scene["shots"][0]["performances"] = [_perf("wedges a foot in the gap"), "x"]
     assert ho.instrument(scene, 3, "o_1", "C_A") == ho.FOOT
 
 
@@ -180,6 +261,9 @@ def test_the_switch_acts_only_with_s2a_on():
     for name in vars(_settings()):
         assert ho.enabled(_settings(**{name: False})) is False, name
     assert ho.enabled(SimpleNamespace()) is False
+    missing = vars(_settings())
+    del missing[ho.SWITCH]
+    assert ho.enabled(SimpleNamespace(**missing)) is False  # a missing switch counts as off
     from app.config import Settings
 
     assert Settings.model_fields[ho.SWITCH].default is False
@@ -207,15 +291,15 @@ def test_the_context_flag_rides_on_s2a_only():
 
 
 def test_the_texts():
-    assert ho.clause("Jun", ho.FOOT) == (", blocked by Jun: foot in the gap, hands off the door (Jun's hands touch "
-                                         "neither the door, its edge nor its handle)")
-    assert ho.clause("Jun", ho.BODY).startswith(", blocked by Jun: body in the gap, hands off the door (")
+    assert ho.clause("Jun", ho.FOOT) == (", blocked by Jun: foot in the gap, hands off the door (while Jun blocks it, "
+                                         "Jun's hands touch neither the door, its edge nor its handle)")
+    assert ho.clause("Jun", ho.BODY).startswith(", blocked by Jun: body in the gap, hands off the door (while Jun ")
     assert ho.hands_off_item("Jun", "the front door", ho.FOOT) == (
-        "Are Jun's hands off the front door, its edge and its handle, with only a foot in the gap?",
+        "Are Jun's hands off the front door, its edge and its handle?",
         "redraw with Jun's foot in the gap and both hands off the front door, its edge and its handle")
-    assert "only their body in the gap" in ho.hands_off_item("Jun", "the door", ho.BODY)[0]
-    assert ho.STAGING_WINS_DOOR.replace(", whether a door is open or how a door is blocked", " or whether a door is open"
-                                        ) == carry.STAGING_WINS
+    assert ho.hands_off_item("Jun", "the door", ho.BODY)[1].startswith("redraw with Jun's body in the gap and ")
+    assert ho.STAGING_WINS_DOOR.replace(", whether a door is open, how a door is blocked or what touches it",
+                                        " or whether a door is open") == carry.STAGING_WINS
 
 
 def test_the_staging_wins_line_changes_only_while_active_and_said():
@@ -225,6 +309,9 @@ def test_the_staging_wins_line_changes_only_while_active_and_said():
         assert ho.wins_line(line, carry.STAGING_WINS) == ho.STAGING_WINS_DOOR
         assert ho.wins_line("Door is ajar at the start, blocked by Jun.", carry.STAGING_WINS) == carry.STAGING_WINS
         assert ho.wins_line(None, carry.STAGING_WINS) == carry.STAGING_WINS
+        # review L-3: only the door line's own words, never "hands off the door" elsewhere in the request
+        assert ho.wins_line("Jun: keeps his hands off the door.", carry.STAGING_WINS) == carry.STAGING_WINS
+        assert ho.wins_line("Door" + ho.clause("Jun", ho.BODY), carry.STAGING_WINS) == ho.STAGING_WINS_DOOR
     with fx.applied(True):
         assert ho.wins_line(line, carry.STAGING_WINS) == carry.STAGING_WINS
 
@@ -248,7 +335,10 @@ def test_the_ko_rule_says_the_en_lines_words():
     assert "blocked_with" in rule and ho.FACTS_KEY == "blocked_with"
     for held in ("held ajar", "holds the door", "hand on the door", "grips the handle"):
         assert held in rule
-    assert "손이 문, 문의 모서리, 손잡이 어디에도 닿지 않는다" in rule  # = "hands touch neither the door, its edge nor its handle"
+    # = "(while {name} blocks it,) {name}'s hands touch neither the door, its edge nor its handle" (review L-1: whose hands)
+    assert "막고 있는 동안에는 그 인물의 손이 문, 문의 모서리, 손잡이 어디에도 닿지 않는다" in rule
+    assert "'문을 막는 몸의 부분이나 방법(손, 발, 어깨)을 새로 정하지 않는다'" in rule
+    assert "문을 막는 몸의 부분이나 방법(손, 발, 어깨)을 새로 정하지 " in prompts.RC3_FACTS_DOOR_BLOCK_RULES
 
 
 def test_the_hands_off_templates():
@@ -286,7 +376,7 @@ def test_foot_block_on_staging_the_check_and_the_facts(registered):
         x for x in s2a["staging"].splitlines() if x != _door_line(s2a["staging"])]
     # the check: S2-A's questions, plus one after S2-A's blocking question
     added = [q for q in on["questions"] if q not in s2a["questions"]]
-    assert len(added) == 1 and added[0].startswith("Are Jun's hands off ") and "only a foot in the gap" in added[0]
+    assert len(added) == 1 and added[0].startswith("Are Jun's hands off ") and added[0].endswith(", its edge and its handle?")
     blocking = next(i for i, q in enumerate(on["questions"]) if q.startswith("Is Jun blocking "))
     assert on["questions"][blocking + 1] == added[0]
     assert [q for q in on["questions"] if q != added[0]] == s2a["questions"]
@@ -473,3 +563,89 @@ def test_the_fact_gate_reads_the_facts_as_the_keyframe_does(monkeypatch, switch)
     service.direction_facts({}, built=None, refused=None, rooms=None, keyframe_fixes=False)
     service.step6_shots({}, {}, None, built=None, refused=None, sources=None, keyframe_fixes=False)
     assert seen == [(True, switch)] * 3
+
+
+@pytest.mark.asyncio
+async def test_the_clip_job_of_the_foot_blocked_door(monkeypatch, registered):
+    """Review test gap: the clip job with the switch on (its context flag and its STAGING-wins line)."""
+    from app.workers.handlers import rc3_clip_generation as handler
+    from tests.test_cd105_handoff_off_baseline import DEMO_ON, clip_env
+    from tests.test_rc3_door_hands_off_off_baseline import _foot
+
+    async def clip(hands_off: bool) -> dict:
+        state = clip_env(monkeypatch, "S03_SH07")
+        _foot(state.runs.direction)
+        for name in DEMO_ON:
+            monkeypatch.setattr(handler.settings, name, True)
+        _switches(monkeypatch, handler, hands_off)
+        monkeypatch.setattr(handler.settings, "rc3_visual_qa_enabled", False)
+        result = await handler.process_rc3_clip("clip-SH1")
+        assert result["status"] == "completed", state.queue.failures
+        return state.runs.clips["S03_SH07"]
+
+    on, s2a = await clip(True), await clip(False)
+    assert ho.clause("Jun", ho.FOOT) + "." in on["stagingBlock"]
+    assert ho.STAGING_WINS_DOOR in on["sentPrompt"] and carry.STAGING_WINS not in on["sentPrompt"]
+    assert ", blocked by Jun." in s2a["stagingBlock"] and carry.STAGING_WINS in s2a["sentPrompt"]
+    assert s2a["sentPrompt"] == on["sentPrompt"].replace(ho.clause("Jun", ho.FOOT), ", blocked by Jun").replace(
+        ho.STAGING_WINS_DOOR, carry.STAGING_WINS)
+
+
+@pytest.mark.asyncio
+async def test_the_render_contract_keyframe_takes_its_staging_wins_line_from_wins_line(monkeypatch, registered):
+    """Review test gap: with the render contract on, the rules' STAGING-wins line is ``wins_line``'s, on STAGING."""
+    from app.config import get_settings
+    from app.core import rc4_render_contract
+    from app.workers.handlers import rc3_frame_generation as handler
+    from tests.test_rc4_fact_gate import _fake_places
+    from tests.test_rc4_slice4_render_contract_jobs import _draw
+
+    monkeypatch.setattr(get_settings(), "rc3_step3_approver_uids", "owner-1")  # as test_rc4_fact_gate's ``registered``
+    _fake_places(monkeypatch)
+
+    calls, rules = [], []
+    real_text = rc4_render_contract.keyframe_text
+
+    def wins(staging, base):
+        calls.append((staging, base))
+        return "WINS-LINE-UNDER-TEST"
+
+    def text(**kw):
+        rules.append(kw.get("rules"))
+        return real_text(**kw)
+
+    monkeypatch.setattr(handler.rc3_door_hands_off, "wins_line", wins)
+    monkeypatch.setattr(handler.rc4_render_contract, "keyframe_text", text)
+    state, _asked, result, _reads, _paid = await _draw(monkeypatch)
+    assert result["status"] == "completed", state.queue.failures
+    assert rules and all("WINS-LINE-UNDER-TEST" in r for r in rules)
+    assert calls and all(base == carry.STAGING_WINS and staging and staging.startswith("STAGING") for staging, base in calls)
+    assert "WINS-LINE-UNDER-TEST" in state.runs.frame["sentPrompt"]
+
+
+def test_the_stamped_reader_asks_only_of_an_ajar_door_and_the_walks_applied_events(registered, monkeypatch):
+    """Review M-1 / L-4: ``rc3_state_v2._hands_off_how`` (the readers' one way in) answers only for an ajar door, only
+    while active, and only from the events the verified walk applied."""
+    from app.core import rc3_state_v2 as v2
+
+    doc = _doc()
+    graph = doc["sceneGraphs"]["SCENE_03"]["graph"]
+    reader = v2.reader_context(graph)
+    index = _index(doc, "S03_SH07")
+    assert v2._hands_off_how(graph, reader, index, FRONT, "C_JUN", "ajar") is None  # not active
+    with fx.applied(True, hands_off=True):
+        fx.prime(doc)
+        assert v2._hands_off_how(graph, reader, index, FRONT, "C_JUN", "ajar") == ho.FOOT
+        for position in ("open", "closed", None):
+            assert v2._hands_off_how(graph, reader, index, FRONT, "C_JUN", position) is None, position
+        assert v2._hands_off_how(graph, reader, index, FRONT, None, "ajar") is None
+        seen = []
+        real = v2._applied_in
+
+        def applied(ctx, rdr, shot):
+            seen.append(shot.get("shot_id"))
+            return [] if shot.get("shot_id") == "S03_SH06" else real(ctx, rdr, shot)  # SH06's block not applied
+
+        monkeypatch.setattr(v2, "_applied_in", applied)
+        assert v2._hands_off_how(graph, reader, index, FRONT, "C_JUN", "ajar") is None
+        assert "S03_SH06" in seen

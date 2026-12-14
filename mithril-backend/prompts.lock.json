@@ -1092,7 +1092,7 @@
     "version": "v3.facts-v4.doorblock-v1"
   },
   "rc3_storyboard_facts_doorblock_handsoff": {
-    "hash": "933a70430097",
+    "hash": "13231b1307c5",
     "version": "v3.facts-v4.doorblock-v1.handsoff-v1"
   },
   "rc3_storyboard_facts_framing": {
@@ -1104,7 +1104,7 @@
     "version": "v3.facts-v4.framing-v1.doorblock-v1"
   },
   "rc3_storyboard_facts_framing_doorblock_handsoff": {
-    "hash": "c5bd2845d8a2",
+    "hash": "9ca40c39a1ba",
     "version": "v3.facts-v4.framing-v1.doorblock-v1.handsoff-v1"
   },
   "rc3_storyboard_room": {
@@ -1120,7 +1120,7 @@
     "version": "v2.facts-v4.doorblock-v1"
   },
   "rc3_storyboard_room_facts_doorblock_handsoff": {
-    "hash": "a358e2bb1ce1",
+    "hash": "26f99b61979a",
     "version": "v2.facts-v4.doorblock-v1.handsoff-v1"
   },
   "rc3_storyboard_room_facts_framing": {
@@ -1132,7 +1132,7 @@
     "version": "v2.facts-v4.framing-v1.doorblock-v1"
   },
   "rc3_storyboard_room_facts_framing_doorblock_handsoff": {
-    "hash": "8fbac97bc9ff",
+    "hash": "88530190d1b6",
     "version": "v2.facts-v4.framing-v1.doorblock-v1.handsoff-v1"
   },
   "rc3_storyboard_room_step3": {
@@ -1148,7 +1148,7 @@
     "version": "v2.step3-v1.facts-v4.doorblock-v1"
   },
   "rc3_storyboard_room_step3_facts_doorblock_handsoff": {
-    "hash": "8c2dc278e1bf",
+    "hash": "aa0d968bf816",
     "version": "v2.step3-v1.facts-v4.doorblock-v1.handsoff-v1"
   },
   "rc3_storyboard_room_step3_facts_framing": {
@@ -1160,7 +1160,7 @@
     "version": "v2.step3-v1.facts-v4.framing-v1.doorblock-v1"
   },
   "rc3_storyboard_room_step3_facts_framing_doorblock_handsoff": {
-    "hash": "26cee420e50b",
+    "hash": "77f369a1e9f6",
     "version": "v2.step3-v1.facts-v4.framing-v1.doorblock-v1.handsoff-v1"
   },
   "rc3_storyboard_step3": {
@@ -1176,7 +1176,7 @@
     "version": "v3.step3-v1.facts-v4.doorblock-v1"
   },
   "rc3_storyboard_step3_facts_doorblock_handsoff": {
-    "hash": "fbce877ed54d",
+    "hash": "312d4b13587d",
     "version": "v3.step3-v1.facts-v4.doorblock-v1.handsoff-v1"
   },
   "rc3_storyboard_step3_facts_framing": {
@@ -1188,7 +1188,7 @@
     "version": "v3.step3-v1.facts-v4.framing-v1.doorblock-v1"
   },
   "rc3_storyboard_step3_facts_framing_doorblock_handsoff": {
-    "hash": "45fed7496151",
+    "hash": "0acadaa0ce32",
     "version": "v3.step3-v1.facts-v4.framing-v1.doorblock-v1.handsoff-v1"
   },
   "rc3_video_request": {
@@ -1204,7 +1204,7 @@
     "version": "v3.facts-v4.doorblock-v1"
   },
   "rc3_video_request_facts_doorblock_handsoff": {
-    "hash": "633a02ef7cde",
+    "hash": "284558d1137c",
     "version": "v3.facts-v4.doorblock-v1.handsoff-v1"
   },
   "rc3_video_request_neighbours": {
@@ -1220,7 +1220,7 @@
     "version": "v2.facts-v4.doorblock-v1"
   },
   "rc3_video_request_neighbours_facts_doorblock_handsoff": {
-    "hash": "09b239086aa0",
+    "hash": "9f34a02936cd",
     "version": "v2.facts-v4.doorblock-v1.handsoff-v1"
   },
   "rc3_video_request_neighbours_room": {
@@ -1236,7 +1236,7 @@
     "version": "v2.facts-v4.doorblock-v1"
   },
   "rc3_video_request_neighbours_room_facts_doorblock_handsoff": {
-    "hash": "25ad616df10b",
+    "hash": "223de0721ba5",
     "version": "v2.facts-v4.doorblock-v1.handsoff-v1"
   },
   "rc3_video_request_room": {
@@ -1252,7 +1252,7 @@
     "version": "v2.facts-v4.doorblock-v1"
   },
   "rc3_video_request_room_facts_doorblock_handsoff": {
-    "hash": "792f6e4fbbed",
+    "hash": "64e8ba6f6393",
     "version": "v2.facts-v4.doorblock-v1.handsoff-v1"
   },
   "rc3_visual_qa": {
