@@ -25,6 +25,13 @@ export interface Rc3PlaceRecord {
   version?: number;
 }
 
+/** #1120: a fixed element drawn more often than the place record has it. */
+export interface Rc3Duplicate {
+  element: string;
+  count: number;
+  expected: number;
+}
+
 export interface Rc3Plate {
   name: string;
   description: string;
@@ -40,6 +47,10 @@ export interface Rc3PlaceView {
   mediumPeopleCheck: "pass" | "fail" | null;
   record: Rc3PlaceRecord | null;
   plates: Rc3Plate[];
+  /** #1120: the master's doubled elements; sent only with the frame-reasons switch on. */
+  mediumDuplicates?: Rc3Duplicate[];
+  /** The people check just run (the `people` action's answer). */
+  check?: { duplicates?: Rc3Duplicate[] };
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
