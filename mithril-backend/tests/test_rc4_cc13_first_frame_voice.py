@@ -645,10 +645,13 @@ async def test_the_lines_must_read_the_same_twice(monkeypatch):
     state, ref_calls = native_env(monkeypatch, FOUND["single"], key=True)
     voices(monkeypatch)
     switches(monkeypatch, first=True, cc13=True)
+    state.runs.direction.setdefault("direction", {})["marker"] = "the run's direction"
     seen = []
+    directions = []
 
     def shot_lines(plan_job, direction, script):
         seen.append(script)
+        directions.append(direction)
         return FOUND["single"] if len(seen) > 1 else FOUND["none"]
 
     monkeypatch.setattr(handler.rc3_dialogue, "shot_lines", shot_lines)
@@ -656,6 +659,8 @@ async def test_the_lines_must_read_the_same_twice(monkeypatch):
     clip = state.runs.clips["SH1"]
     assert result["status"] == "failed" and clip["error"]["code"] == "script_changed"
     assert ct.FakeSeedance.instances == [] and ref_calls == []
+    # Both reads are of the run's direction, not an empty one.
+    assert len(directions) == 2 and directions[0] and directions[0] == directions[1]
     # Off first-frame mode the lines are not compared (nothing is read for the mode).
     state, _ = native_env(monkeypatch, FOUND["single"], key=True)
     switches(monkeypatch, first=False, cc13=True)
@@ -730,3 +735,104 @@ async def test_end_to_end_a_first_frame_render_is_re_voiced_from_its_own_raw_ren
     assert voiced["voiceAfter"]["status"] == core.DONE and voiced["voiceAfter"]["voicedKey"] == voiced["videoKey"]
     # The unvoiced render stays out of the cut; the voiced one ships.
     assert core.waiting(voiced, raw) and not core.waiting(voiced, voiced["videoKey"])
+
+
+# --- mutation follow-up: the stored values and the exact request ----------------------------------------------------
+
+
+def test_the_stored_values_are_a_contract():
+    """The mark is stored on the clip and read by the cut and the page: its words must not drift."""
+    assert (core.NEEDED, core.UNAVAILABLE, core.DONE, core.FAILED) == ("needed", "unavailable", "done", "failed")
+    assert (core.VIA_REVOICE, core.REASON_FIRST_FRAME, core.CHAINED) == ("revoice", "first_frame", "chain")
+    assert (core.LAYERED_LINES, core.NO_VOICE, core.REVOICE_OFF, core.QUEUE_FAILED, core.CUT_PENDING) == (
+        "layered_lines", "no_voice", "revoice_off", "queue_failed", "voice_after_pending")
+    mark = {"status": core.NEEDED, "videoKey": "a.mp4"}
+    assert core.failed(mark, "c", "m" * 400) == {"status": "failed", "videoKey": "a.mp4",
+                                                 "error": {"code": "c", "message": "m" * 300}}
+    assert core.cut_refusal([{"shot_id": "S1", "video_key": "a"}, {"shot_id": "S2", "video_key": "b"}],
+                            {"S1": {"voiceAfter": {"status": "needed", "videoKey": "a"}},
+                             "S2": {"voiceAfter": {"status": "needed", "videoKey": "b"}}}).startswith(
+        "voice_after_pending: the clip of S1, S2 opens")
+
+
+def test_no_render_named_is_never_waiting():
+    # A mark that names no render (written before the render existed) holds nothing.
+    assert core.waiting({"voiceAfter": {"status": core.NEEDED}}, None) is False
+    assert core.waiting({"voiceAfter": {"status": core.NEEDED, "videoKey": ""}}, "") is False
+
+
+@pytest.mark.asyncio
+async def test_without_voice_identity_no_acknowledgement_is_passed(monkeypatch):
+    state, _ = native_env(monkeypatch, FOUND["single"], key=False)
+    calls = voices(monkeypatch)
+    switches(monkeypatch, first=True, cc13=True)
+    state.runs.plan["voiceAcknowledged"] = {"C_A": {"version": 3}}
+    monkeypatch.setattr(handler.settings, "rc3_voice_identity_enabled", False)
+    await handler.process_rc3_clip("clip-SH1")
+    assert calls[-1] == ("choose", "C_A", "female", "voice-a", {})
+
+
+@pytest.mark.asyncio
+async def test_the_re_voice_is_queued_for_this_clip_exactly(monkeypatch):
+    made = []
+
+    class Queue:
+        async def create_rc3_clip_job(self, request, user_id):
+            made.append((request, user_id))
+            return SimpleNamespace(id="rv-1")
+
+    async def enqueue(job_id):
+        made.append(job_id)
+
+    async def update_clip(fields):
+        pass
+
+    monkeypatch.setattr(handler, "get_job_queue_service", lambda: Queue())
+    monkeypatch.setattr(handler, "enqueue_clip", enqueue)
+    mark = core.shipped(core.needed("C_A", "v", None, None), "a.mp4", "k")
+    await rc4_voice_after.queue(SimpleNamespace(id="j", user_id="u-7"), ("P", "R", "D", "S"), "PL", "SH4", mark,
+                                update_clip, revoice_enabled=True)
+    (request, user), job_id = made
+    assert (request.project_id, request.run_id, request.direction_id, request.storyboard_id, request.plan_id,
+            request.shot_id, request.revoice, request.revoice_reason, user, job_id) == (
+        "P", "R", "D", "S", "PL", "SH4", True, "first_frame", "u-7", "rv-1")
+
+
+@pytest.mark.asyncio
+async def test_failed_marks_only_this_shots_clip(monkeypatch):
+    waiting_mark = {"status": core.NEEDED, "videoKey": "x.mp4"}
+    asked = []
+
+    class Runs:
+        async def list_clips(self, *a):
+            asked.append(a)
+            return [{"shotId": "SH0", "rawVideoKey": "y.mp4", "voiceAfter": {**waiting_mark, "videoKey": "y.mp4"}},
+                    {"shotId": "SH1", "rawVideoKey": "x.mp4", "voiceAfter": waiting_mark}]
+
+    monkeypatch.setattr(handler, "get_rc3_run_service", lambda: Runs())
+    out = await rc4_voice_after.failed(("p", "r", "d", "s"), "pl", "SH1", "c", "m")
+    assert out == {"voiceAfter": core.failed(waiting_mark, "c", "m")} and asked == [("p", "r", "d", "s", "pl")]
+    assert await rc4_voice_after.failed(("p", "r", "d", "s"), "pl", "SH9", "c", "m") == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lines,first,told", [("single", True, True), ("none", True, False), ("single", False, False)])
+async def test_the_clip_tells_the_fact_gate_its_planned_voice_references(monkeypatch, lines, first, told):
+    """The clip hands the gate the voice references it plans, so the gate decides the same mode (first-frame mode only;
+    a silent shot or the mode off tells the gate nothing)."""
+    native_env(monkeypatch, FOUND[lines], key=True)
+    voices(monkeypatch)
+    switches(monkeypatch, first=first, cc13=False)
+    monkeypatch.setattr(handler.settings, "rc4_fact_gate_enabled", True)
+    monkeypatch.setattr(handler.settings, "rc4_render_contract_enabled", False)
+    seen = []
+
+    async def fact_gate(*args, **kwargs):
+        seen.append(kwargs)
+        raise handler.ClipStopped("held", "held for the test", chain=False)
+
+    monkeypatch.setattr(handler, "_fact_gate", fact_gate)
+    await handler.process_rc3_clip("clip-SH1")
+    assert len(seen) == 1 and ct.FakeSeedance.instances == []
+    assert seen[0].get("voice_refs", False) is told
+    assert ("voice_refs" in seen[0]) is told
