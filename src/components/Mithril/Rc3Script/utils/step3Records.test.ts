@@ -497,6 +497,18 @@ describe('CC-5: outfits of an age (D-CC-1)', () => {
     expect(ageOf(lost.content!.states![1], lost)).toBeNull();
     const ofOutfit = page(person('chr_a', { ko: 'a' }, [ageState('st_now', null), outfit({}), { ...outfit({}, 'out_1'), stateKey: 'out_2' }]));
     expect(ageOf(ofOutfit.content!.states![2], ofOutfit)).toBeNull();
+    // an age that names another age is still no outfit of it
+    const twoAges = page(person('chr_a', { ko: 'a' }, [ageState('st_now', null), { ...ageState('st_old', 'adult'), modifies: 'st_now' }]));
+    expect(ageOf(twoAges.content!.states![1], twoAges)).toBeNull();
+  });
+
+  it("an outfit's own not-known fact is no value of its own: it takes its age's", () => {
+    const record = ofAge(complete(), { hairStyle: unknown() });
+    expect(rowOf(versionView(record.content!.states![1], record, { outfits: true }), 'hairStyle')).toMatchObject({
+      kind: 'fromAge',
+      counts: true,
+      value: { ko: '긴 생머리' },
+    });
   });
 
   it('adding an outfit sends its age, its name and what is worn, and never a key', () => {

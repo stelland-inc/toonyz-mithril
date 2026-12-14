@@ -8,7 +8,7 @@ import { interpolate, translate, type TranslationKey } from '@/lib/i18n';
 import { stageKey } from '@/lib/rc3/voiceStages';
 import { useRc3Step3Records } from '../hooks/useRc3Step3Records';
 import { FakeStep3Store, ageState, fact, person } from '../utils/step3RecordsFake.testkit';
-import { Step3CharacterRecords } from './Step3CharacterRecords';
+import { Step3CharacterRecords, versionName } from './Step3CharacterRecords';
 
 /**
  * CC-5 (owner decision D-CC-1, 2026-12-14): with the outfit switch the owner adds outfits to an age on the character
@@ -114,6 +114,23 @@ describe('outfits of an age', () => {
     fireEvent.click(within(card).getByRole('button', { name: t('rc3_s3rec_save') }));
     await waitFor(() => expect(changes()).toHaveLength(1));
     expect(changes()[0]).toEqual([{ op: 'addState', kind: 'outfit', modifies: 'st_now', label: { en: 'Pyjamas' } }]);
+  });
+
+  it('a form sent with no name sends nothing and stays open', async () => {
+    show(true);
+    const card = await cardOf('Hayun');
+    fireEvent.click(within(card).getByRole('button', { name: t('rc3_s3rec_outfit_add') }));
+    fireEvent.change(within(card).getByLabelText(t('rc3_s3rec_outfit_name')), { target: { value: '   ' } });
+    fireEvent.submit(within(card).getByTestId('step3-outfit-form')); // Enter in a field, the button aside
+    expect(within(card).getByTestId('step3-outfit-form')).toBeTruthy();
+    expect(changes()).toHaveLength(0);
+  });
+
+  it('an outfit of an age with no life stage is named with the age\'s own name', () => {
+    const age = { ...ageState('st_spring', null), label: { en: 'Spring' } };
+    const outfit = { ...ageState('out_1', null), kind: 'outfit' as const, modifies: 'st_spring', label: { en: 'Raincoat' } };
+    const name = versionName({ state: outfit, age } as unknown as Parameters<typeof versionName>[0], 'en', (key) => t(key));
+    expect(name).toBe(interpolate(t('rc3_s3rec_outfit_version'), { age: 'Spring', outfit: 'Raincoat' }));
   });
 
   it('only an age offers another outfit', async () => {
