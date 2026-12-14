@@ -1,0 +1,15 @@
+[
+  { "text": "a young woman with short hair", "gender": "female" },
+  { "text": "an old man", "gender": "male" },
+  { "text": "a woman and her son", "gender": null },
+  { "text": "a lady in her sixties", "gender": "female" },
+  { "text": "He is tall, with his hair tied back", "gender": "male" },
+  { "text": "a human resources manager", "gender": null },
+  { "text": "Mr. Kim, a banker", "gender": null },
+  { "text": "20대 여성", "gender": "female" },
+  { "text": "소년", "gender": "male" },
+  { "text": "여성과 남자", "gender": null },
+  { "text": "매니저", "gender": null },
+  { "text": "키가 큰 사람 (a man)", "gender": null },
+  { "text": "", "gender": null }
+]
