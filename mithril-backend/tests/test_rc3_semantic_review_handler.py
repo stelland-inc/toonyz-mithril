@@ -9,8 +9,8 @@ import pytest
 from app.core import rc3_fidelity
 from app.core.rc3_script import validate
 from app.models.job import JobStatus, JobType
-from app.prompts.registry import ENGLISH_TEMPLATES
 from app.prompts.rc3_templates import ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT as PROMPT
+from app.prompts.registry import ENGLISH_TEMPLATES
 from app.providers.llm.base import Usage
 from app.workers.handlers import rc3_calls
 from app.workers.handlers import rc3_semantic_review_generation as handler

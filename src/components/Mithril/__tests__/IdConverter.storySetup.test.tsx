@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+/* eslint-disable mithril/no-raw-hangul -- test fixtures: Korean labels and story text, not UI strings */
 /**
  * Story setup (stage 1) regression tests: a new story is a pending draft until applied, discarding
  * it never touches the applied story, applying stamps a source revision, settings are restored and

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+/* eslint-disable mithril/no-raw-hangul -- test fixtures: Korean labels and story text, not UI strings */
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
