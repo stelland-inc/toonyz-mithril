@@ -1257,6 +1257,12 @@ async def _generate_in(
     # CC-13 (D-CC-3): a voiced shot in first-frame mode is sent no reference audio; its approved voice is laid afterwards
     # by a re-voice. Planned now, from reads only, before anything is paid; a voice the Voice Bible refuses stops it here.
     voice_after: dict[str, Any] | None = None
+    if (settings.rc3_first_frame_mode_enabled and native and rc3_dialogue.shot_lines(
+            plan_job, direction_doc.get("direction") or {}, spoken_script)["lines"] != voiced_lines):
+        # CC-13 review M-4: the mode was chosen from the run's script as first read; the lines the render speaks come
+        # from a second read. They must be the same lines, or a voiced shot could go out unmarked. Nothing is paid yet.
+        raise ClipStopped(SCRIPT_CHANGED, f"{SCRIPT_CHANGED}: the script could not be read the same way twice, so this "
+                          "clip was not rendered. Nothing was charged; try again.", chain=False)
     if first_frame and voiced_lines and rc4_first_frame_voice.enabled(settings):
         try:
             voice_after = await rc4_voice_after.plan(project_id, plan_job, direction_doc, spoken_script, plan_doc,
@@ -1544,6 +1550,9 @@ async def _generate_in(
         }
     )
 
+    # CC-13 review H-1: a draw made without a voice mark drops an earlier draw's mark and raw render, so a later re-voice
+    # never lays a line over the old render (the old render stays held from the cut through its history entry).
+    stale_voice = {"rawVideoKey": None, "voiceAfter": None} if voice_after is None and previous.get("voiceAfter") else {}
     reuse_key = None
     # CC-13: a render that waits for its voice is never reused (the reuse would ship it without its mark).
     if settings.rc3_clip_reuse_enabled and job.rc3_chain and voice_after is None:
@@ -1561,6 +1570,7 @@ async def _generate_in(
                 {
                     "status": "done",
                     **_fresh_draw(),
+                    **stale_voice,
                     **{k: hit.get(k) for k in rc3_video.REUSED_FIELDS if k in hit},
                     # Fact authority: the video this gate record passed (``rc4_fact_gate.clip_passed``).
                     **({"factGate": {**fact_gate, "videoKey": hit["videoKey"]}} if fact_gate is not None else {}),
@@ -2071,6 +2081,12 @@ async def _generate_in(
             }
             for r in booked
         )
+    # CC-13: the mark names the render and the picture it opens on (a chained shot opens on the previous clip's last
+    # frame, review L).
+    voice_mark = rc4_first_frame_voice.shipped(
+        voice_after, video_key, frame.get("imageKey"),
+        mode_fields.get("chainedFrom") if mode_fields.get("frameMode") == rc4_first_frame_voice.CHAINED else None,
+    ) if voice_after is not None else None
     await update_clip(
         {
             "status": "done",
@@ -2097,6 +2113,7 @@ async def _generate_in(
             "error": None,
             # this draw's evidence only: a step it skipped shows nothing, not the last draw's result
             **_fresh_draw(),
+            **stale_voice,  # CC-13 review H-1: before this draw's own fields, so a raw render it stores is kept
             **lipsync_fields,
             **ship_fields,
             **audio_fields,
@@ -2106,8 +2123,7 @@ async def _generate_in(
             **redo_fields,
             # CC-13: the render opens on its approved keyframe with Seedance's own voice; it is its own raw render, which
             # the re-voice lays the approved voice over. Last, so the per-draw reset above does not clear it.
-            **({"voiceAfter": rc4_first_frame_voice.shipped(voice_after, video_key, frame.get("imageKey")),
-                "rawVideoKey": video_key} if voice_after is not None else {}),
+            **({"voiceAfter": voice_mark, "rawVideoKey": video_key} if voice_mark is not None else {}),
         }
     )
     if reuse_key and not unknown:
@@ -2125,11 +2141,10 @@ async def _generate_in(
                 )
             }
         )
-    if voice_after is not None and voice_after["status"] == rc4_first_frame_voice.NEEDED:
+    if voice_mark is not None and voice_mark["status"] == rc4_first_frame_voice.NEEDED:
         # CC-13: the line's approved voice is owed; the re-voice is queued now (fail-open: the mark says if it was not).
-        await rc4_voice_after.queue(
-            job, ids, plan_id, shot_id, rc4_first_frame_voice.shipped(voice_after, video_key, frame.get("imageKey")),
-            update_clip, revoice_enabled=settings.rc3_revoice_enabled)
+        await rc4_voice_after.queue(job, ids, plan_id, shot_id, voice_mark, update_clip,
+                                    revoice_enabled=settings.rc3_revoice_enabled)
     await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED)
     out = {"job_id": job.id, "status": "completed", "video_key": video_key}
     if redo_fields["redoSuggested"]:
@@ -2341,7 +2356,11 @@ async def _revoice_job(job: Any, ids: tuple, plan_id: str, shot_id: str, update_
         logger.warning(f"[RC3-CLIP] re-voice {job.id} of {shot_id} failed: {message}", exc_info=True)
         await update_clip(
             {"revoice": {"status": "failed", "jobId": job.id, "reason": reason,
-                         "error": {"code": code, "message": message}}}
+                         "error": {"code": code, "message": message}},
+             # CC-13 (review M-1): the automatic re-voice of a first-frame clip failed; its mark says so and the cut
+             # no longer waits for it (a page re-voice can still voice it).
+             **(await rc4_voice_after.failed(ids, plan_id, shot_id, code, message)
+                if reason == rc4_first_frame_voice.REASON_FIRST_FRAME else {})}
         )
         await job_queue_service.fail_job(job.id, _job_error_code(code), message, retryable=False)
         return {"job_id": job.id, "status": "failed", "error": message}

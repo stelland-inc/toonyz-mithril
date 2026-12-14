@@ -11,9 +11,11 @@ first-frame mode was sent its keyframe as first frame *and* its voice references
   the reference mode with its references. With CC-13 it is False: the shot stays in first-frame mode and no reference
   audio is made or sent.
 - the clip's ``voiceAfter`` mark: a first-frame voiced clip is shipped with Seedance's own voice and marked; a re-voice
-  (Audio V5) lays the approved voice over that render, and ``cut_refusal`` keeps the unvoiced render out of the final
-  cut until then. A shot the re-voice cannot voice is marked ``unavailable`` with the reason; it keeps Seedance's voice,
-  which the mark records, never silently.
+  (Audio V5) replaces that render's whole soundtrack with the line in its approved voice (Seedance's effects and
+  ambience are not kept: the re-voice muxes the render's picture with the new line), and ``cut_refusal`` keeps the
+  unvoiced render out of the final cut until then. A shot the re-voice cannot voice is marked ``unavailable`` with the
+  reason, and a re-voice that failed is marked ``failed``; either keeps Seedance's voice, which the mark records, never
+  silently.
 
 Pure: no reads, no clock.
 """
@@ -25,11 +27,14 @@ from typing import Any
 NEEDED = "needed"
 UNAVAILABLE = "unavailable"
 DONE = "done"
+FAILED = "failed"
 VIA_REVOICE = "revoice"
 REASON_FIRST_FRAME = "first_frame"
 # Why the re-voice cannot lay the line (besides ``find_line``'s own skip reasons): it lays one speaker's line only.
 LAYERED_LINES = "layered_lines"
 NO_VOICE = "no_voice"
+# A shot that opens on the previous clip's last frame (Batch 5's chain), not on its keyframe.
+CHAINED = "chain"
 # Why a needed re-voice was not queued automatically.
 REVOICE_OFF = "revoice_off"
 QUEUE_FAILED = "queue_failed"
@@ -38,8 +43,10 @@ CUT_PENDING = "voice_after_pending"
 
 
 def enabled(settings: Any) -> bool:
-    """CC-13 acts only inside first-frame mode."""
-    return bool(settings.rc3_first_frame_mode_enabled and settings.rc4_first_frame_voiced_enabled)
+    """CC-13 acts only inside first-frame mode, and only where the re-voice that lays the voice afterwards can run
+    (review M-1): without it a voiced shot keeps the reference mode and its voice references."""
+    return bool(settings.rc3_first_frame_mode_enabled and settings.rc4_first_frame_voiced_enabled
+                and settings.rc3_revoice_enabled)
 
 
 def reference_audio_planned(lines: list[dict[str, Any]], api_key: str | None, *, voice_after: bool) -> bool:
@@ -71,8 +78,12 @@ def unavailable(why: str, speakers: list[str | None]) -> dict[str, Any]:
             "speakers": sorted({s for s in speakers if s})}
 
 
-def shipped(mark: dict[str, Any], video_key: str, keyframe_key: str | None) -> dict[str, Any]:
-    """The mark as the clip stores it: the unvoiced render and the approved keyframe it opens on."""
+def shipped(mark: dict[str, Any], video_key: str, keyframe_key: str | None,
+            chained_from: str | None = None) -> dict[str, Any]:
+    """The mark as the clip stores it: the unvoiced render and the approved keyframe it opens on; a chained shot opens
+    on the previous clip's last frame instead (``chainedFrom``), so it names no keyframe."""
+    if chained_from:
+        return {**mark, "videoKey": video_key, "keyframeKey": None, "chainedFrom": chained_from}
     return {**mark, "videoKey": video_key, "keyframeKey": keyframe_key}
 
 
@@ -92,15 +103,23 @@ def revoiced(mark: dict[str, Any], video_key: str) -> dict[str, Any]:
     return {**mark, "status": DONE, "voicedKey": video_key}
 
 
+def failed(mark: dict[str, Any], code: str, message: str) -> dict[str, Any]:
+    """The automatic re-voice failed: the render keeps Seedance's voice and is no longer held from the cut (a re-voice
+    that keeps failing must not block the episode); the mark says why, and a later re-voice still voices it."""
+    return {**mark, "status": FAILED, "error": {"code": code, "message": message[:300]}}
+
+
 def waiting(clip: dict[str, Any] | None, video_key: str | None) -> bool:
     """``video_key`` is a clip's unvoiced first-frame render that could be voiced: it must not ship. The current mark
-    names its render; an older one in history carries ``voicePending``. A render the re-voice cannot voice
-    (``unavailable``) is not held: it ships with Seedance's voice, as its mark says."""
+    names its render while its voice is ``needed`` (or ``done``: the voiced copy ships instead); an older one in history
+    carries ``voicePending``. A render
+    the re-voice cannot voice (``unavailable``) or failed to voice (``failed``) is not held: it ships with Seedance's
+    voice, as its mark says."""
     if not video_key:
         return False
     clip = clip or {}
     mark = clip.get("voiceAfter") or {}
-    if mark.get("videoKey") == video_key and mark.get("status") != UNAVAILABLE:
+    if mark.get("videoKey") == video_key and mark.get("status") in (NEEDED, DONE):
         return True
     return any(h.get("videoKey") == video_key and h.get("voicePending") for h in clip.get("history") or [])
 
