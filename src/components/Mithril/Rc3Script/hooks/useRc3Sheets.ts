@@ -182,6 +182,8 @@ export interface UseRc3Sheets {
   states: Record<string, Rc3SheetState>;
   /** The style text a draw uses today: the project's, else the run brief's. Saved as `styleKeyword` (#1002). */
   styleText: string;
+  /** #1121: a background's English copy is a set rewrite (the switch is on), so its card shows what it is drawn as. */
+  backgroundSetText: boolean;
   refresh: () => Promise<void>;
   createEntries: () => Promise<void>;
   /**
@@ -1413,7 +1415,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   );
 
   return {
-    rows, loading, creating, error, states, styleText: stylePrompt(), refresh, createEntries, draw, defaultPrompt,
+    rows, loading, creating, error, states, styleText: stylePrompt(), backgroundSetText: Boolean(configRef.current?.backgroundSetText), refresh, createEntries, draw, defaultPrompt,
     nextDrawing, saveDescription, descriptionUnchanged, savePrompt, rebuildPrompt, unsavedPrompt, addReferences, removeReference, removeAndDraw, restore, restoring,
     restoreError, linkOrphan, ...(step3 ? { sameEntity } : {}),
     // C-12 (review C12-R-M3): only with sheets from records on, so the step's API is as before with it off.

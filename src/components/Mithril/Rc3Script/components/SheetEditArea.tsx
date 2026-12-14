@@ -24,7 +24,7 @@ type SheetActions = Pick<
   | 'addReferences'
   | 'removeReference'
 > &
-  Partial<Pick<UseRc3Sheets, 'styleText'>>;
+  Partial<Pick<UseRc3Sheets, 'styleText' | 'backgroundSetText'>>;
 
 interface Props {
   row: Rc3SheetRow;
@@ -121,6 +121,14 @@ export function SheetEditArea({
   };
   const baseName = anchor ? readableName(anchor.baseId, anchor.baseName) : '';
   const canHaveReferences = row.kind !== 'background';
+  // #1121 D8: what a background is drawn from, said once its copy is current for the description. No copy yet, or an
+  // outdated one, says nothing; so does the switch off.
+  const copyCurrent = Boolean(row.descriptionEn?.trim()) && row.descriptionEnBasis?.trim() === row.description.trim();
+  const setLine =
+    row.kind === 'background' && actions.backgroundSetText && copyCurrent && row.descriptionEnMode === 'set:v1' && row.descriptionSetKo
+      ? row.descriptionSetKo
+      : null;
+  const setFallback = row.kind === 'background' && actions.backgroundSetText && copyCurrent && row.descriptionEnMode === 'literal';
   const refCount = row.referenceImageRefs.length;
   // M0 CP1.3: a linked reference the next drawing cannot use, or a link not known yet, is said on the card.
   const link = next?.identity ?? { status: 'none' as const };
@@ -312,6 +320,17 @@ export function SheetEditArea({
                 }}
               />
             </Field>
+            {setLine && (
+              <p className="text-xs leading-relaxed text-ink-muted" data-testid={`sheet-bg-set-${row.id}`}>
+                {interpolate(t('rc3_sheets_bg_set_line'), { text: setLine })}
+                <span className="block">{t('rc3_sheets_bg_set_hint')}</span>
+              </p>
+            )}
+            {setFallback && (
+              <p className="text-xs leading-relaxed text-ink-muted" data-testid={`sheet-bg-set-fallback-${row.id}`}>
+                {t('rc3_sheets_bg_set_fallback')}
+              </p>
+            )}
             {row.glossaryDescription && (
               <p className="rounded-xl bg-white/[0.03] px-3 py-2 text-[12px] leading-relaxed text-ink-muted">
                 <span className="font-medium text-ink-subtle">{t('rc3_sheets_original')}:</span> {row.glossaryDescription}
