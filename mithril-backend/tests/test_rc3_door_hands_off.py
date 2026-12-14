@@ -87,8 +87,8 @@ def _on_read(doc: dict, hands_off: bool = True, **kw) -> dict:
     # a foot or body in a clause that names the gap, the doorway or wedging it in
     (["wedge his shoe into the door gap"], ho.FOOT),
     (["jams a foot in the gap"], ho.FOOT),
-    (["her FEET planted in the doorway"], ho.FOOT),
-    (["the toe of his boot wedged at the threshold"], ho.FOOT),
+    (["her FEET wedged in the doorway"], ho.FOOT),
+    (["jams the toe of his boot into the gap"], ho.FOOT),
     (["wedges his shoulder into the gap"], ho.BODY),
     (["leans his whole body into the gap"], ho.BODY),
     (["발을 문틈에 끼워 막는다"], ho.FOOT),
@@ -177,6 +177,46 @@ def _on_read(doc: dict, hands_off: bool = True, **kw) -> dict:
     (["구두로 경고하며 문틈을 막는다"], None),
     (["문틈 쪽으로 한 발 다가선다"], None),
     (["두 사람 사이에서 몸이 굳은 채 문을 막는다"], None),
+    # third review H-2: a stance, a stumble or leaning on the jamb is no block
+    (["plants his feet in the doorway, scowling"], None),
+    (["his shoe sticks at the threshold and he stumbles"], None),
+    (["his heel stuck in a crack in the pavement as he turns to the door"], None),
+    (["leans his shoulder against the jamb, bored"], None),
+    (["rests his hip against the door jamb"], None),
+    # third review M-1, L-1: a denied, failed or tried act, or slipping through, is no block
+    (["He does not wedge his shoe into the gap; he lets the door close."], None),
+    (["fails to wedge his foot into the gap in time"], None),
+    (["without his foot in the gap, the door shuts"], None),
+    (["tries to jam his foot in the gap"], None),
+    (["wedges his body into the gap and slips through"], None),
+    (["발을 문틈에 끼우지 않는다"], None),
+    (["발을 문틈에 넣으려다 그만둔다"], None),
+    (["발로 문틈을 막지 않는다"], None),
+    (["몸을 문 사이로 넣어 빠져나간다"], None),
+    # third review H-1: more hand words
+    (["backhands the door while wedging his shoe into the gap"], None),
+    (["barehanded, wedges his shoe into the gap"], None),
+    (["raps on the door, wedges his shoe into the gap"], None),
+    (["rattles the door and wedges his shoe into the gap"], None),
+    (["wrenches the door, wedges his shoe into the gap"], None),
+    (["jerks the door back, wedges his shoe into the gap"], None),
+    (["hauls the door, wedges his shoe into the gap"], None),
+    (["slaps the door, wedges his shoe into the gap"], None),
+    (["clings to the door edge, wedges his shoe into the gap"], None),
+    (["pries the door wider, wedges his shoe into the gap"], None),
+    (["steadies the door edge, wedges his shoe into the gap"], None),
+    (["doorpull; wedges his shoe into the gap"], None),
+    (["문을 만지며 발을 문틈에 끼운다"], None),
+    (["문을 두드리며 발을 문틈에 끼운다"], None),
+    (["노크하며 발을 문틈에 끼운다"], None),
+    (["노브를 돌리며 발을 문틈에 끼운다"], None),
+    (["장갑 낀 채 발을 문틈에 끼운다"], None),
+    (["걸쇠를 풀며 발을 문틈에 끼운다"], None),
+    (["빗장을 풀며 발을 문틈에 끼운다"], None),
+    (["검지로 문을 건드리며 발을 문틈에 끼운다"], None),
+    (["문을 끌어 열며 발을 문틈에 끼운다"], None),
+    (["문을 비틀어 열며 발을 문틈에 끼운다"], None),
+    (["문을 흔들며 발을 문틈에 끼운다"], None),
     ([None, "", "   "], None),
     ([], None),
     ([{"foot": "gap"}, ["shoe in the gap"], 7], None),  # only text is evidence
@@ -189,6 +229,16 @@ def _on_read(doc: dict, hands_off: bool = True, **kw) -> dict:
 ])
 def test_classify(texts, want):
     assert ho.classify(texts) == want
+
+
+def test_classify_is_linear_on_long_runs():
+    """Third review M-2: no pattern rescans a run of letters from every position (it took 23 s on 40 000 Hangul)."""
+    import time
+
+    for text in ("가" * 40000, "1" * 40000, "_" * 40000, "발을문틈에" * 8000, "x" * 40000, "the " * 10000):
+        start = time.perf_counter()
+        ho.classify([text])
+        assert time.perf_counter() - start < 1.0, text[:10]
 
 
 def _shot(shot_id: str, events=(), performances=()) -> dict:

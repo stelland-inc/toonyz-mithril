@@ -20,8 +20,9 @@ With the switch on, a door that someone blocks with a foot or their body, by tha
 The evidence (``instrument``): the run of that person's applied ``block`` events on that door before the shot (the ones
 the state at the start of the shot comes from), their ``detail`` and the blocker's own performance intent and cues in
 each block's shot. A hand word anywhere in it (a hand, the handle, a grip, holding or pushing) means a hand may be part
-of the block: nothing is added. A foot or body counts only in a clause that also names the gap, the doorway or wedging
-it in. No evidence: nothing is added (a hand is not ruled out). Never an assumption written as a fact: the line follows what
+of the block, and a denied, failed or tried act or a slip through means no block: nothing is added. A foot or body
+counts only where it goes in the gap ("wedge his shoe into the gap", "foot in the gap", "발을 문틈에 끼운다"). No
+evidence: nothing is added (a hand is not ruled out). Never an assumption written as a fact: the line follows what
 staging itself wrote.
 
 Activation rides on S2-A's context (``rc3_step5_request_fixes.applied(on, hands_off=...)``), so the same jobs that word
@@ -53,10 +54,10 @@ STAGING_WINS_DOOR = ("Where any other text in this request disagrees with STAGIN
 # for being named near a gap ("taps his foot while watching the gap", "몸을 떨며 문틈을 막는다").
 _EN = r"(?<![A-Za-z])"  # not \b: Python counts Hangul as word characters (re-review L-a)
 _DET = r"(?:(?:the|a|an|his|her|their|its|one|both|whole|own|left|right|door's|door)\s+){0,3}"
-_WEDGE = r"(?:wedg\w*|jam(?:s|med|ming)?|plant\w*|stick(?:s|ing)?|stuck|lodg\w*)"
-_INTO = r"(?:in|into|inside|against|at)"
-_GAP = r"(?:gap|crack|jamb)"
-_PLACE = r"(?:gap|crack|jamb|doorway|threshold|opening)"
+_WEDGE = r"(?:wedg\w*|jam(?:s|med|ming)?|lodg\w*)"  # third review H-2: not plant or stick (a stance, a stumble)
+_INTO = r"(?:in|into|inside)"  # not against or at: leaning on the jamb is no block
+_GAP = r"(?:gap)"
+_PLACE = r"(?:gap|crack|doorway|opening)"
 
 
 def _en_in(noun: str) -> re.Pattern[str]:
@@ -69,11 +70,18 @@ def _en_in(noun: str) -> re.Pattern[str]:
 
 _FOOT_N_EN = r"(?:foot|feet|toes?|shoes?|boots?|heels?|soles?|sneakers?|loafers?)"
 _BODY_N_EN = r"(?:body|shoulders?|hips?|torso|knees?)"
-_HAND_EN = re.compile(_EN + r"(?:hand(?!some|rail)\w*|two-handed|palms?|fingers?|fingertips?|fists?|arms?|thumbs?|"
-                      r"knuckles?|wrists?|forearms?|elbows?|paws?|glov\w*|grip\w*|grab\w*|grasp\w*|hold\w*|held|"
-                      r"catch\w*|caught|push\w*|pull\w*|press\w*|shov\w*|yank\w*|tug\w*|touch\w*|knock\w*|clasp\w*|"
-                      r"clamp\w*|clutch\w*|brac\w*|prop\w*|seiz\w*|latch\w*|\w*knobs?|\w*levers?|\w*handles?)",
-                      re.IGNORECASE)
+# Third review M-2: no leading ``\w*`` (it rescanned every run of letters: quadratic); a bounded letter prefix before
+# "hand" (backhands, barehanded) and "door" before a knob, lever, handle or pull.
+_HAND_EN = re.compile(r"(?:[A-Za-z]{0,8}hand(?!some|rail)\w*|" + _EN + r"(?:two-handed|palms?|fingers?|fingertips?|fists?|"
+                      r"arms?|thumbs?|knuckles?|wrists?|forearms?|elbows?|paws?|glov\w*|grip\w*|grab\w*|grasp\w*|"
+                      r"hold\w*|held|catch\w*|caught|push\w*|(?:door)?pull\w*|press\w*|shov\w*|yank\w*|tug\w*|"
+                      r"touch\w*|knock\w*|rap(?:s|ped|ping)?|rattl\w*|wrench\w*|jerk\w*|haul\w*|slap\w*|pr(?:y|ies|ied|ying)|"
+                      r"cling\w*|clung|stead(?:y|ies|ied|ying)|clasp\w*|clamp\w*|clutch\w*|brac\w*|prop\w*|seiz\w*|"
+                      r"latch\w*|(?:door)?(?:knobs?|levers?|handles?)))", re.IGNORECASE)
+# Third review M-1, L-1: a denied, failed or tried act, or slipping through the gap, is no block: nothing is added.
+_NOT_EN = re.compile(_EN + r"(?:not|n't|never|no longer|fail\w*|tr(?:y|ies|ied|ying)|attempt\w*|without|almost|nearly|"
+                     r"slip\w*|squeez\w*)(?![A-Za-z])|n't(?![A-Za-z])", re.IGNORECASE)
+_NOT_KO = re.compile(r"(?:않|못|안\s|없이|려다|려고|려\s?하|려\s?했|빠져|통과)")
 # Korean: the noun stands on its own (a side word such as 오른/왼 may lead; 한 발 is a step, not a foot), takes 을/를 and
 # goes into the gap (끼우다, 넣다), or the gap comes first; or "발로 문틈을 막는다".
 _KO_GAP = r"(?:문\s?틈|틈|문\s?사이)"
@@ -92,7 +100,8 @@ def _ko_in(noun: str) -> re.Pattern[str]:
 _FOOT_N_KO = r"(?:발끝|발|구두\s?앞코|구두|신발|운동화|앞코)"
 _BODY_N_KO = r"(?:몸|어깨|무릎|엉덩이)"
 _HAND_KO = re.compile(r"(?:손(?!님|해|질|실|상|자|녀)|팔(?!십|월|백|천|자|아|고|다|았|린|리)|문고리|핸들|레버|주먹|엄지|"
-                      r"잡|쥐|쥔|움켜|당기|당긴|당겨|누르|누른|눌러|짚|붙들|붙든|받치|받쳐|받친|밀(?!어\s?넣)|민\s?채)")
+                      r"잡|쥐|쥔|움켜|당기|당긴|당겨|누르|누른|눌러|짚|붙들|붙든|받치|받쳐|받친|밀(?!어\s?넣)|민\s?채|"
+                      r"만지|만져|만진|두드리|두드려|두드린|노크|노브|돌리|돌려|돌린|장갑|걸쇠|빗장|검지|중지|약지|끌어|비틀|흔들)")
 _FOOT_IN = (_en_in(_FOOT_N_EN), _ko_in(_FOOT_N_KO))
 _BODY_IN = (_en_in(_BODY_N_EN), _ko_in(_BODY_N_KO))
 # ``clause``'s own words, for ``wins_line`` (review L-3: never any "hands off the door" elsewhere in the request). Built
@@ -116,10 +125,10 @@ def active() -> bool:
 
 
 def classify(texts: list[Any]) -> str | None:
-    """``FOOT`` or ``BODY`` from ``texts`` (the evidence), or None: a hand word in any of them, or no foot or body that
-    goes in the gap (``_FOOT_IN``, ``_BODY_IN``)."""
+    """``FOOT`` or ``BODY`` from ``texts`` (the evidence), or None: a hand word, a denied, failed or tried act or a slip
+    through in any of them, or no foot or body that goes in the gap (``_FOOT_IN``, ``_BODY_IN``)."""
     joined = " \n ".join(str(t) for t in texts if isinstance(t, str) and t.strip())
-    if _HAND_EN.search(joined) or _HAND_KO.search(joined):
+    if _HAND_EN.search(joined) or _HAND_KO.search(joined) or _NOT_EN.search(joined) or _NOT_KO.search(joined):
         return None
     if any(p.search(joined) for p in _FOOT_IN):
         return FOOT
