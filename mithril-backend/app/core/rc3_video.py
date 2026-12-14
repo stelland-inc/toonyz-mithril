@@ -566,6 +566,16 @@ def _acceptance_gate() -> tuple[bool, bool]:
     return True, bool(getattr(settings, "rc3_visual_qa_enabled", False))
 
 
+def _warn_gate() -> bool:
+    """#1120: True only when the CD-109 gate is on (``_acceptance_gate``) and ``rc3_keyframe_gate_warn_enabled`` is
+    on too, read at call time. On, only facts block a frame and judgements are review reasons the director accepts."""
+    from app.config import get_settings
+
+    if not _acceptance_gate()[0]:
+        return False
+    return bool(getattr(get_settings(), "rc3_keyframe_gate_warn_enabled", False))
+
+
 def keyframe_blockers(frame: dict[str, Any], qa_expected: bool) -> tuple[dict[str, Any], list[dict[str, str]]]:
     """CD-109 (3): the frame's acceptance (``rc3_keyframe_acceptance.evaluate``) and the reasons that keep it out of
     Step 6 even with a director's approval (``rc3_keyframe_acceptance.unacknowledged``): every failed reason, and

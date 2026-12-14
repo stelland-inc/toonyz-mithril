@@ -26,7 +26,7 @@ from app.api.rc3_access import (
 )
 from app.config import get_settings
 from app.core import rc3_continuity_calibration as cal
-from app.core import rc3_derived, rc3_ledger, rc3_script, rc3_state_review, rc3_workflow
+from app.core import rc3_derived, rc3_ledger, rc3_script, rc3_state_review, rc3_video, rc3_workflow
 from app.core import rc3_source_version as sv
 from app.core.rc3_workflow import ApprovalRefusedError
 from app.services import firestore as firestore_service
@@ -397,6 +397,8 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         "neighbourRedraw": settings.rc3_neighbour_redraw_enabled,
         # Owner decision R3: what Make again and Re-voice may cost, from the rates the server books and reserves.
         "clipCost": clip_cost(settings),
+        # #1120: with the CD-109 gate on, a judgement is a review reason the director accepts, not a block.
+        "keyframeWarn": rc3_video._warn_gate(),
     }
 
 
