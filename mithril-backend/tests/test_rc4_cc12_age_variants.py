@@ -787,6 +787,7 @@ async def test_on_the_identity_list_reads_the_runs_records_never_inherits_from(m
     assert out["findings"] == [{"entityId": "C_EUNHO_CHILD", "recordKey": "chr_eunho", "inheritsFrom": "C_EUNHO",
                                 "code": A.VARIANT_EYES, "detail": "brown → blue"}]
     assert "variantBasesRefused" not in out
+    assert out["records"] == runs.records  # mutation: the records travel with the list, on as off
 
 
 @pytest.mark.asyncio
@@ -814,6 +815,7 @@ async def test_on_a_failed_read_leaves_the_list_readable(monkeypatch):
     monkeypatch.setattr(rc4_render_pins, "package_for", broken)
     out = await route.get_rc3_identity("proj1", None, run_id="run00001")
     assert out["variantBases"] == {} and out["variantBasesRefused"] == "read_failed" and len(out["rows"]) == 2
+    assert out["findings"] == [] and out["records"] == runs.records  # mutation: the page's keys are all there
 
 
 # --- the import: an inheritsFrom link is a suggested answer only ------------------------------------------------------
