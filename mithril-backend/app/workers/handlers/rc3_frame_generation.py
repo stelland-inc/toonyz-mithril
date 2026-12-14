@@ -60,7 +60,7 @@ from app.runtime.errors import STATE_UNAVAILABLE
 from app.core import rc3_request_record as rc3_request_record_core
 from app.core import rc4_record_names
 from app.services import rc3_approved_rooms, rc3_camera_shadow, rc3_identity_assets, rc3_neighbours, rc3_request_record
-from app.services import rc4_approved_look, rc4_render_pins
+from app.services import rc4_approved_look, rc4_identity_records, rc4_render_pins
 from app.services import rc4_render_contract as rc4_render_contract_service
 from app.services import rc4_record_names as rc4_record_names_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
@@ -1478,7 +1478,7 @@ async def _auto_redraw(job: Any, ids: tuple, check: dict[str, Any], write_frame:
 async def _identity_records(runs: Any, project_id: str) -> dict[str, dict[str, Any]]:
     """Audit P1.3: the project's identity records; {} when they cannot be read (fail-open)."""
     try:
-        return await runs.list_identity_records(project_id)
+        return await rc4_identity_records.read(runs, project_id)  # Phase B review L-7: once per job
     except Exception:
         logger.warning(f"[RC3-FRAME] could not read the identity records of {project_id}", exc_info=True)
         return {}

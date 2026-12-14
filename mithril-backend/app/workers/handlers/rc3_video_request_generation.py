@@ -493,7 +493,9 @@ async def process_rc3_video_request(job_id: str) -> dict:
                 **voice_fields,
                 # Audio V6: who speaks each line, to whom, on screen or not, and how its clip plays it.
                 **(
-                    {"dialogueRecord": rc3_dialogue_record.build(plan["jobs"], direction_doc, script)}
+                    # CC-7 (L-3): each line names its speaker's approved record and state (switch on only).
+                    {"dialogueRecord": rc3_dialogue_record.build(plan["jobs"], direction_doc, script,
+                                                                 **({"voices": voice_facts} if voice_facts else {}))}
                     if settings.rc3_dialogue_director_enabled
                     else {}
                 ),

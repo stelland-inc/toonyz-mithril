@@ -257,20 +257,34 @@ _MEMO: contextvars.ContextVar[dict[tuple[str, str], Any] | None] = contextvars.C
                                                                                           default=None)
 
 
+# Phase B review L-7: the job's identity records (``rc3Identity``: who hides a face, the variant links), one read per
+# project per job, kept apart from the package memo but opened and closed with it.
+_IDENTITY: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar("rc4_identity_records", default=None)
+
+
 @contextlib.contextmanager
 def one_package() -> Iterator[None]:
     """Within the block, ``package_for`` builds the Step 3 package of a project and run once and returns that build to
-    every later call (the job's one package)."""
+    every later call (the job's one package), and the project's identity records are read once and given to every later
+    reader (``identity_memo``, Phase B review L-7)."""
     token = _MEMO.set({})
+    identity = _IDENTITY.set({})
     try:
         yield
     finally:
+        _IDENTITY.reset(identity)
         _MEMO.reset(token)
 
 
 def memo() -> dict[tuple[str, str], Any] | None:
     """The job's memo, or None outside ``one_package`` (every build as before)."""
     return _MEMO.get()
+
+
+def identity_memo() -> dict[str, Any] | None:
+    """Phase B review L-7: the job's identity-records memo (project ID -> the one read's answer), or None outside
+    ``one_package`` (every read as before)."""
+    return _IDENTITY.get()
 
 
 def memo_built(project_id: str) -> dict[str, Any] | None:

@@ -531,7 +531,8 @@ def _clip(voice):
     ([{"speaker": "C_B", "voiceId": "v"}, {"speaker": "C_A", "voiceId": "w", "profile": {"k": 1}}], "C_A", True, []),
     ([{"speaker": "C_A", "voiceId": "v"}], "C_A", True, [dialogue_record.NO_BIBLE_VOICE]),
     ([{"speaker": "C_A", "voiceId": "v"}], "C_A", False, []),
-    ([{"speaker": "C_B", "voiceId": "v"}], "C_A", False, [dialogue_record.VOICE_SPEAKER_MISMATCH]),
+    # Phase B review L-3: another speaker's entry is not this speaker's voice; the clip recorded none for C_A.
+    ([{"speaker": "C_B", "voiceId": "v"}], "C_A", False, [dialogue_record.VOICE_NOT_FOUND]),
     ([], "C_A", True, []),
     (["junk"], "C_A", True, []),
     ({"speaker": "C_A", "profile": {"k": 1}}, "C_A", True, []),
