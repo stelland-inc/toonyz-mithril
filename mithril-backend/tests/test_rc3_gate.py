@@ -30,6 +30,7 @@ RC3_PREFIXES = (
     "/api/v1/rc4-room-records",
     "/api/v1/rc4-sheet-looks",
     "/api/v1/rc4-picture-pins",  # CC-1
+    "/api/v1/rc4-step3-impact",  # CC-14
     # Mounted through include_rc3_routers but missing from this list while the route scan was blind (FastAPI 0.165).
     "/api/v1/rc3-cut-jobs",
     "/api/v1/rc3-health",

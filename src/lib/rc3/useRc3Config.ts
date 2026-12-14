@@ -58,6 +58,12 @@ export interface Rc3ServerConfig {
   picturePins?: boolean;
   /** CC-2: the owner cuts and approves the crops of pinned pictures (Step 3). */
   approvedCrops?: boolean;
+  /**
+   * CC-14: the character-identity switches that run, with the Step 3 records page on, so that page can say what an
+   * approval there changes later (`step3Impact.ts`). Each name is sent only while its switch is on; the whole field only
+   * while one is.
+   */
+  step3Effects?: { staleness?: boolean; voices?: boolean; videoPlanLook?: boolean; labels?: boolean; castIntegrity?: boolean };
   /** Slice 4: the render contract runs (with the fact gate); a frame can be rewritten from the Direction. Sent only
    * while on. */
   renderContract?: boolean;
