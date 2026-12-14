@@ -42,7 +42,7 @@ from app.providers.llm import get_llm_provider
 from app.services import rc3_places as rc3_places_service
 from app.services import rc4_cast_context as rc4_cast_context_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
-from app.services import rc4_render_pins, rc4_step3_staleness
+from app.services import rc4_identity_records, rc4_render_pins, rc4_step3_staleness
 from app.services.firestore import get_job_queue_service, get_rc3_run_service, live_asset_sources
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED_MESSAGE,
@@ -118,7 +118,7 @@ async def _step3_looks(job: Any, runs: Any, project_id: str, run_id: str, run: d
         logger.warning(f"[RC3-STORYBOARD] {job.id}: {len(direction['changed'])} Step 3 record(s) changed since "
                        f"direction {direction_id} was planned; recorded, not refused")
     try:
-        hidden = rc3_identity.face_hidden_ids(await runs.list_identity_records(project_id))
+        hidden = rc3_identity.face_hidden_ids(await rc4_identity_records.read(runs, project_id))
     except Exception:  # noqa: BLE001 - who hides a face is not known: no look is sent
         logger.warning(f"[RC3-STORYBOARD] {job.id}: the identity records could not be read; no Step 3 looks",
                        exc_info=True)

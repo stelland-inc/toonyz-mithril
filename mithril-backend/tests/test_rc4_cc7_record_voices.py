@@ -148,7 +148,8 @@ def test_the_job_context():
         assert V.gender_of("C_NARIN", "male") == "female"
         assert V.gender_of("C_OTHER", "male") == "male"
         assert V.gender_of(None, "male") == "male"
-        assert V.trace("C_NARIN") == {"recordKey": "chr_narin", "stateKey": "age_adult", "version": 4}
+        assert V.trace("C_NARIN") == {"recordKey": "chr_narin", "stateKey": "age_adult", "version": 4,
+                                      "ageCategory": V.of("C_NARIN").get("ageCategory")}
         with V.use(None):
             assert V.current() is None
         assert V.current() is facts
@@ -403,7 +404,8 @@ async def test_on_the_native_voices_are_the_bible_voices_in_the_line_language(mo
         refs = await _prepare(tmp_path, record_voices=True, acknowledged={"name:x": {"version": 1}})
     assert [(r.speaker, r.voice_id) for r in refs] == [("C_NARIN", "bible-C_NARIN-ko"), ("C_EUNHO", "bible-C_EUNHO-ko")]
     assert refs[1].profile == {"key": "name:C_EUNHO", "status": "approved", "version": 3}
-    assert refs[1].record == {"recordKey": "chr_eunho", "stateKey": "age_adult", "version": 2}
+    assert refs[1].record == {"recordKey": "chr_eunho", "stateKey": "age_adult", "version": 2,
+                              "ageCategory": "young_adult"}  # CC-7 fix pass: the life stage too
     assert [(s, g, h, kw) for s, g, h, kw in calls["choose"]] == [
         ("C_NARIN", "female", "listed-C_NARIN", {}), ("C_EUNHO", "male", "listed-C_EUNHO", {})]
     assert calls["plan"][0] == ("안녕 가자", "bible-C_NARIN") and calls["voiced_lines"] == 0  # L-1: the joined lines
@@ -531,7 +533,8 @@ def _clip(voice):
     ([{"speaker": "C_B", "voiceId": "v"}, {"speaker": "C_A", "voiceId": "w", "profile": {"k": 1}}], "C_A", True, []),
     ([{"speaker": "C_A", "voiceId": "v"}], "C_A", True, [dialogue_record.NO_BIBLE_VOICE]),
     ([{"speaker": "C_A", "voiceId": "v"}], "C_A", False, []),
-    ([{"speaker": "C_B", "voiceId": "v"}], "C_A", False, [dialogue_record.VOICE_SPEAKER_MISMATCH]),
+    # Phase B review L-3: another speaker's entry is not this speaker's voice; the clip recorded none for C_A.
+    ([{"speaker": "C_B", "voiceId": "v"}], "C_A", False, [dialogue_record.VOICE_NOT_FOUND]),
     ([], "C_A", True, []),
     (["junk"], "C_A", True, []),
     ({"speaker": "C_A", "profile": {"k": 1}}, "C_A", True, []),

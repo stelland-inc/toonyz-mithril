@@ -803,18 +803,27 @@ async def test_the_voices_cast_context_is_the_facts_that_chose_them(monkeypatch,
     async def package_for(runs, project_id, run_id):
         return approved_package, None
 
+    from app.workers.handlers import rc3_voices
+
+    async def no_glossary(project_id):
+        return None
+
     monkeypatch.setattr(rc4_render_pins, "package_for", package_for)
+    monkeypatch.setattr(rc3_voices, "_glossary", no_glossary)
     facts = rc4_record_voice.facts_of(approved_package)
     lines = [{"speaker": "C_HAYUN", "text": "a"}, {"speaker": "C_HAYUN"}, {"speaker": "C_NOBODY"}, {"speaker": None},
              "not a line"]
     with rc4_record_voice.use(facts):
         out = await svc.for_voices(None, "p", "r", lines)
-    used = {"C_HAYUN": {"gender": facts["C_HAYUN"]["gender"], "ageCategory": facts["C_HAYUN"]["ageCategory"]}}
-    assert out == C.of_sent(approved_package, "voice", ["C_HAYUN", "C_NOBODY"], used)
+    # Phase B review L-5: the stage whose profile speaks is recorded beside the record's (no glossary: the one profile).
+    used = {"C_HAYUN": {"gender": facts["C_HAYUN"]["gender"], "ageCategory": facts["C_HAYUN"]["ageCategory"],
+                        "voiceStage": None}}
+    assert out == {**C.of_sent(approved_package, "voice", ["C_HAYUN", "C_NOBODY"], used),
+                   "stages": {"C_HAYUN": {"ageCategory": facts["C_HAYUN"]["ageCategory"], "voiceStage": None}}}
     assert out["left"] == ["C_NOBODY"]  # review L-2: a speaker with no approved record is named as left
     with rc4_record_voice.use(None):
         none_used = await svc.for_voices(None, "p", "r", lines)
-    assert none_used == C.of_sent(approved_package, "voice", ["C_HAYUN", "C_NOBODY"], {})
+    assert none_used == {**C.of_sent(approved_package, "voice", ["C_HAYUN", "C_NOBODY"], {}), "stages": {}}
     assert none_used["digest"] != out["digest"]  # which facts chose the voices counts
 
 
@@ -915,6 +924,7 @@ async def test_review_m3_a_clip_records_its_voices_and_its_record_questions(monk
     from app.core import rc4_record_voice
     from app.workers.handlers import rc3_clip_generation as handler
     from app.workers.handlers import rc3_visual_qa_check as qa
+    from app.workers.handlers import rc3_voices as voices_handler
     from tests.test_rc4_fact_gate import SCENE_PACKAGE
     from tests.test_rc4_fact_gate_step6 import _clip
 
@@ -935,6 +945,9 @@ async def test_review_m3_a_clip_records_its_voices_and_its_record_questions(monk
     async def record_looks(*a, **k):
         return {}, {"refused": None, "looks": [speaker], "fallback": []}
 
+    async def no_glossary(project_id):
+        return None
+
     checked = []
 
     async def run_check(**kwargs):
@@ -945,6 +958,7 @@ async def test_review_m3_a_clip_records_its_voices_and_its_record_questions(monk
                         ("rc3_scene_graph_enabled", True)):
         monkeypatch.setattr(handler.settings, name, value)
     monkeypatch.setattr(rc4_render_pins, "package_for", package_for)
+    monkeypatch.setattr(voices_handler, "_glossary", no_glossary)  # Phase B review L-5: the voice stage's read
     monkeypatch.setattr(handler.rc4_record_voice_service, "facts_for", facts_for)
     monkeypatch.setattr(handler.rc3_dialogue, "shot_lines",
                         lambda *a, **k: {"lines": [{"speaker": speaker, "text": "hello"}]})
@@ -976,5 +990,6 @@ async def test_review_m3_a_clip_records_its_voices_and_its_record_questions(monk
     voice = clip["voiceContext"]
     assert voice["profile"] == "voice" and voice["videoKey"] == clip["videoKey"] and voice["voiced"] == [speaker]
     assert voice["people"] == [speaker] and voice.get("referencesDropped", False) is dropped
+    assert set(voice["stages"]) == {speaker} and voice["stages"][speaker]["voiceStage"] is None  # Phase B review L-5
     cast = checked[0]["record_questions"]["castContext"]
     assert cast["profile"] == "qa" and cast["people"] == [speaker]

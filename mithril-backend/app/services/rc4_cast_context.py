@@ -129,7 +129,12 @@ async def for_voices(runs: Any, project_id: str, run_id: str, lines: Any) -> dic
     the job's ``rc4_record_voice.use``: gender, life stage) of those that have them, those records' versions, and a
     digest of exactly those facts. A considered speaker with no approved record is in ``left`` (review L-2). None when
     no line has a speaker (review M-1). Never raises (review M-2): a fault is ``refused``. Which of them were voiced is
-    added by the caller once the voices are made (``voiced``)."""
+    added by the caller once the voices are made (``voiced``).
+
+    Phase B review L-5: ``stages`` says, per speaker with facts, the record's life stage (``ageCategory``) and the stage
+    whose Voice Bible profile speaks (``voiceStage``, ``rc3_voices.voice_stage``: None is the character's one profile).
+    They differ when the glossary has no voice stage of the record's age; the digest covers both. A glossary that cannot
+    be read gives ``stages: {}`` and ``stagesRefused`` (the digest then has no ``voiceStage``)."""
     from app.core import rc3_native_audio, rc4_record_voice
 
     try:
@@ -137,9 +142,28 @@ async def for_voices(runs: Any, project_id: str, run_id: str, lines: Any) -> dic
         considered = [s for s in list(groups)[: rc3_native_audio.MAX_REFERENCES] if isinstance(s, str) and s]
         if not considered:
             return None
-        used = {s: {k: facts.get(k) for k in ("gender", "ageCategory")}
-                for s in considered if isinstance(facts := rc4_record_voice.of(s), dict)}
+        known = {s: facts for s in considered if isinstance(facts := rc4_record_voice.of(s), dict)}
+        used = {s: {"gender": facts.get("gender"), "ageCategory": facts.get("ageCategory")} for s, facts in known.items()}
     except Exception:  # noqa: BLE001 - a record of what was given; never a reason to stop a clip
         logger.warning(f"[RC4-CAST] the voice context of run {run_id} could not be built", exc_info=True)
         return {"schema": core.SCHEMA, "profile": "voice", "refused": READ_FAILED}
-    return await for_sent(runs, project_id, run_id, "voice", considered, used)
+    stages_refused: str | None = None
+    if used:
+        # Phase B review L-5: the stage whose profile speaks. Fix-pass review, finding 4: a glossary that cannot be read
+        # leaves the stages unknown (``stagesRefused``); the rest of the context is still recorded.
+        try:
+            from app.workers.handlers import rc3_voices
+
+            stages = await rc3_voices.speaker_stages(project_id, list(used))
+            for s in used:
+                used[s]["voiceStage"] = stages.get(s)
+        except Exception:  # noqa: BLE001 - a record of what was given; never a reason to stop a clip
+            logger.warning(f"[RC4-CAST] the voice stages of run {run_id} could not be read", exc_info=True)
+            stages_refused = READ_FAILED
+    out = await for_sent(runs, project_id, run_id, "voice", considered, used)
+    if "refused" in out:
+        return out
+    if stages_refused is not None:
+        return {**out, "stages": {}, "stagesRefused": stages_refused}
+    return {**out, "stages": {s: {"ageCategory": u["ageCategory"], "voiceStage": u["voiceStage"]}
+                              for s, u in sorted(used.items())}}

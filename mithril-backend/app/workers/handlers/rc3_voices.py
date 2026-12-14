@@ -109,6 +109,15 @@ def voice_stage(entity: dict[str, Any] | None, speaker: str | None, facts: dict[
     return stage
 
 
+async def speaker_stages(project_id: str, speakers: Any) -> dict[str, str | None]:
+    """CC-7 (Phase B review L-5): for each speaker, the life stage whose Voice Bible profile speaks (``voice_stage``, with
+    the current job's record facts, ``rc4_record_voice.of``), from one glossary read. None: the character's one profile
+    speaks (a character with one stage, stages off, an unknown age, or a record age the glossary has no stage for).
+    Raises when the glossary cannot be read (the caller says so)."""
+    glossary = await _glossary(project_id)
+    return {s: voice_stage(voice_bible.entity_for(glossary, s), s, rc4_record_voice.of(s)) for s in speakers}
+
+
 async def ensure_profile(
     project_id: str,
     *,
