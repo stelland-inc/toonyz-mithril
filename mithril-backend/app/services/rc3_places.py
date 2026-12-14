@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from app.core import rc3_places, rc3_visual_qa, rc3_zone_views
+from app.core import rc3_places, rc3_video, rc3_visual_qa, rc3_zone_views
 
 logger = logging.getLogger(__name__)
 
@@ -114,6 +114,7 @@ async def place_sources(
     choice: dict[str, Any] = {}
     records: dict[str, dict[str, Any]] = {}
     wanted = set(asset_ids) if asset_ids is not None else None
+    warn = rc3_video._warn_gate()
     for asset_id, source in sources.items():
         if source.get("sheetType") != "background" or not source.get("docId"):
             continue
@@ -154,7 +155,7 @@ async def place_sources(
             await people_check(runs, job, project_id, out[asset_id]["imageRef"], record=record)
             if out[asset_id].get("imageRef") else None
         )
-        entry["people"] = (check or {}).get("status")
+        entry["people"] = rc3_places.people_status(check, warn=warn)
         medium = rc3_zone_views.medium_angle(background)
         if (integrity and entry["people"] == rc3_places.FAIL and not state_locked and medium
                 and medium["imageRef"] != out[asset_id].get("imageRef")):
@@ -163,7 +164,7 @@ async def place_sources(
             master = await people_check(runs, job, project_id, medium["imageRef"], record=record, check_now=False)
             entry["fallback"] = {"from": entry["view"], "reason": "people_check_failed"}
             out[asset_id] = {**source, "imageRef": medium["imageRef"], "view": rc3_zone_views.MEDIUM}
-            entry.update(view=rc3_zone_views.MEDIUM, reason="people_fallback", people=(master or {}).get("status"))
+            entry.update(view=rc3_zone_views.MEDIUM, reason="people_fallback", people=rc3_places.people_status(master, warn=warn))
         choice[asset_id] = entry
     return out, choice, records
 
