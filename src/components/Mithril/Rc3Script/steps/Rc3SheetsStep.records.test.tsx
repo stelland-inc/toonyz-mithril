@@ -307,3 +307,141 @@ describe('the cast side by side (S3-207, G-03), on the same switch', () => {
     await waitFor(() => expect(castReads()).toHaveLength(2));
   });
 });
+
+describe('CC-14: what an approval in Step 3 changes later', () => {
+  const MIRA = {
+    recordKey: 'chr_mira', readable: true, changeable: true, approvedVersion: 1, pendingVersion: null, decisions: 2,
+    waiting: [], approvedParts: ['record', 'state_st_now'],
+    content: {
+      recordKey: 'chr_mira', kind: 'person', names: { display: { ko: '미라', en: 'Mira' }, aliases: [] }, role: null,
+      shared: {}, visualReference: null, behaviour: {},
+      states: [{ stateKey: 'st_now', kind: 'age', label: { en: 'now' }, ageCategory: 'adult', modifies: null, appearance: {}, appliesTo: 'ids', sheet: null }],
+    },
+  };
+  const impactReads = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/rc4-step3-impact'));
+  let impactAnswer: Record<string, unknown>;
+  let listed: unknown[];
+  let answer: ((address: string, init?: RequestInit) => Response | null) | null;
+  beforeEach(() => {
+    impactAnswer = { status: 'current', changed: [], used: { chr_mira: 1 } };
+    listed = [MIRA];
+    answer = null;
+  });
+
+  function showWith(
+    config: Record<string, unknown> | null,
+    direction: { id: string } | null,
+    more: Partial<typeof page.upstream> = {}
+  ) {
+    fetchMock.mockImplementation(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const address = String(url);
+      const own = answer?.(address, init);
+      if (own) return own;
+      if (address.startsWith('/api/rc4-step3-impact')) {
+        return new Response(JSON.stringify(impactAnswer), { status: 200 });
+      }
+      if (address.includes('rc3-step3-records/cast')) return new Response(JSON.stringify({ scenes: [] }), { status: 200 });
+      if (address.includes('rc3-step3-records')) {
+        return new Response(
+          JSON.stringify({ records: listed, more: false, questions: [], available: { read: true, change: true, approve: true, answer: false } }),
+          { status: 200 }
+        );
+      }
+      return new Response('{}', { status: 200 });
+    });
+    const shown = show(config);
+    page.upstream = { ...page.upstream, directions: direction ? [direction] : [], direction, ...more };
+    shown.rerender(
+      <LanguageProvider>
+        <Rc3SheetsStep />
+      </LanguageProvider>
+    );
+    return shown;
+  }
+
+  it.each([
+    ['records on, no CC switch', serverConfig(false, true)],
+    ['every boolean switch on, but no step3Effects', serverConfig(true, true)],
+    ['CC-3 said, records off', { ...serverConfig(false, false), step3Effects: { staleness: true } }],
+  ])('%s: CC-3 is never asked and no direction line is drawn', async (_name, config) => {
+    showWith(config, { id: 'dir1' });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(impactReads()).toEqual([]);
+    expect(screen.queryByTestId('step3-fx-direction')).toBeNull();
+    expect(screen.queryByTestId('step3-person-impact')).toBeNull();
+  });
+
+  it('with CC-3 on and a direction in use: its verdict is asked for this run and direction, and said', async () => {
+    showWith({ ...serverConfig(false, true), step3Effects: { staleness: true } }, { id: 'dir1' });
+    const line = await screen.findByTestId('step3-fx-direction');
+    await waitFor(() => expect(line.dataset.state).toBe('current'));
+    expect(impactReads().map(([url]) => String(url))).toContain('/api/rc4-step3-impact?projectId=proj1&runId=run00001&directionId=dir1');
+    expect(screen.getByTestId('step3-person-impact').dataset.impact).toBe('used');
+  });
+
+  it('with CC-3 on and no direction yet: nothing is asked, and the page says no direction is in use', async () => {
+    showWith({ ...serverConfig(false, true), step3Effects: { staleness: true } }, null);
+    expect((await screen.findByTestId('step3-fx-direction')).dataset.state).toBe('none');
+    expect(impactReads()).toEqual([]);
+  });
+
+  it('review M-1: while the directions are not read yet, nothing is said about a direction', async () => {
+    showWith({ ...serverConfig(false, true), step3Effects: { staleness: true } }, null, { directionsLoaded: false });
+    expect(await screen.findByTestId('step3-downstream')).toBeTruthy();
+    expect(screen.queryByTestId('step3-fx-direction')).toBeNull();
+    expect(impactReads()).toEqual([]);
+  });
+
+  it('a changed record the page cannot read is never named, even when it carries a name', async () => {
+    const old = {
+      ...MIRA, recordKey: 'chr_old', readable: false, changeable: false,
+      content: { ...MIRA.content, recordKey: 'chr_old', names: { display: { ko: '옛', en: 'Old' }, aliases: [] } },
+    };
+    listed = [MIRA, old];
+    impactAnswer = { status: 'changed', changed: ['chr_old'], used: { chr_mira: 1, chr_old: 1 } };
+    showWith({ ...serverConfig(false, true), step3Effects: { staleness: true } }, { id: 'dir1' });
+    const names = await screen.findByTestId('step3-fx-direction-names');
+    expect(names.textContent).toBe(t('rc3_s3fx_direction_changed_someone'));
+  });
+
+  it('after an answer or an approval here, the verdict is read again', async () => {
+    const question = {
+      name: '미라', type: 'CHARACTER', role: 'main', from: 'glossary',
+      ids: [{ id: 'C_MIRA_2', ageCategory: 'adult', why: 'SAME_ID_OTHER_NAME', candidates: [{ recordKey: 'chr_mira', stateKey: 'st_now', why: 'same_name' }] }],
+    };
+    let answered = false;
+    answer = (address, init) => {
+      if (address.includes('rc3-step3-records/answer') && init?.method === 'POST') {
+        answered = true;
+        return new Response(JSON.stringify({ outcome: 'written' }), { status: 200 });
+      }
+      if (address.includes('rc3-step3-records') && !address.includes('/cast')) {
+        return new Response(
+          JSON.stringify({ records: [MIRA], more: false, questions: answered ? [] : [question], available: { read: true, change: true, approve: true, answer: true } }),
+          { status: 200 }
+        );
+      }
+      return null;
+    };
+    showWith({ ...serverConfig(false, true), step3Effects: { staleness: true } }, { id: 'dir1' });
+    await waitFor(() => expect(impactReads().length).toBeGreaterThan(0));
+    const before = impactReads().length;
+    const panel = await screen.findByTestId('step3-questions');
+    act(() => {
+      within(panel).getByRole('button', { name: t('rc3_s3rec_q_yes') }).click();
+    });
+    await waitFor(() => expect(answered).toBe(true));
+    await waitFor(() => expect(impactReads().length).toBe(before + 1));
+  });
+
+  it('review M-1: an approved direction left out by later steps is said as dropped, and nothing is asked', async () => {
+    showWith({ ...serverConfig(false, true), step3Effects: { staleness: true } }, null, {
+      directionsLoaded: true,
+      unavailableDirections: [{ direction: { id: 'dir_old' } as never, scriptChanged: true, changedSheets: [] }],
+    });
+    expect((await screen.findByTestId('step3-fx-direction')).dataset.state).toBe('dropped');
+    expect(impactReads()).toEqual([]);
+  });
+});

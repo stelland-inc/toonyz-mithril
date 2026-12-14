@@ -400,6 +400,27 @@ def _state_review_config(settings: Any) -> dict[str, Any]:
             "notAcceptable": not_acceptable}
 
 
+def _step3_effects(settings: Any) -> dict[str, bool]:
+    """CC-14: the character-identity switches that are on (``True`` only; none is listed while off), with the Step 3
+    records page on (the foundation and records switches); ``{}`` otherwise. Each is reported as it runs: the page says
+    what an approval in Step 3 changes later, never what a switch would do if another were on."""
+    if not (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled):
+        return {}
+    switches = {
+        "staleness": "rc4_step3_staleness_enabled",  # CC-3: later steps refuse a Direction made before a re-approval
+        "voices": "rc4_record_voices_enabled",  # CC-7: the approved gender and life stage choose the voice
+        "videoPlanLook": "rc4_video_plan_look_enabled",  # CC-6: the video plan describes people by their approved look
+        "labels": "rc4_record_names_enabled",  # CC-11: an age word in the picture labels of one person at two ages
+        "castIntegrity": "rc4_cast_integrity_enabled",  # CC-8: only the people placed in a shot are drawn in it
+    }
+    on = {name: True for name, switch in switches.items() if getattr(settings, switch) is True}
+    # Review M-3: CC-8 leaves people out of a shot only with the shot spec on (``rc3_frame_generation``); without it the
+    # page would say what does not happen.
+    if settings.rc3_shot_spec_enabled is not True:
+        return {name: True for name in on if name != "castIntegrity"}
+    return on
+
+
 @router.get("/config")
 async def rc3_config(user: AuthenticatedUser) -> dict:
     """Audit P0.3 (UX-07): what this deployment runs, so the page reads one server-side switch
@@ -446,6 +467,10 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
                                        and settings.rc4_approved_crops_enabled
                                        and settings.rc3_identity_assets_enabled)
            else {}),
+        # CC-14: which of the other character-identity switches run, so the Step 3 page says in plain words what an
+        # approval there changes later. Only where the Step 3 records page shows, and only the switches that are on; sent
+        # only while one is: off, the answer is as before.
+        **({"step3Effects": effects} if (effects := _step3_effects(settings)) else {}),
         # Slice 4: the render contract (05 rewritten from the Direction), only with the fact gate; sent only while on.
         **({"renderContract": True} if settings.rc4_fact_gate_enabled and settings.rc4_render_contract_enabled
            else {}),
