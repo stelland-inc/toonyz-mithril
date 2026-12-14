@@ -43,6 +43,7 @@ import json
 import re
 from typing import Any
 
+from app.core import rc3_door_hands_off as _hands_off
 from app.core import rc3_handoff_carry as _carry
 from app.core import rc3_scene_graph as sg
 from app.core import rc3_step5_request_fixes as _fixes
@@ -3023,6 +3024,11 @@ def _applied_events(graph: dict[str, Any], reader: dict[str, Any], shot: dict[st
     head (reblocks, and an outfit change opening a skip shot: D8 R1, R8), and either raising no integrity finding or
     accepted by the owner where acceptable (OD-1). Read from the re-walk's own items and answers, never re-decided here."""
     _states, _exit, ctx, _reader = _rewalk(graph)
+    return _applied_in(ctx, reader, shot)
+
+
+def _applied_in(ctx: _Ctx | None, reader: dict[str, Any], shot: dict[str, Any]) -> list[tuple[int, dict[str, Any]]]:
+    """``_applied_events`` with the re-walk's ``ctx`` given (one re-walk for many shots: ``_hands_off_how``)."""
     events = shot.get("events") or []
     out = []
     for j in range(_cut_time_head(events, (shot.get("transition_in") or {}).get("kind")), len(events)):
@@ -3034,6 +3040,22 @@ def _applied_events(graph: dict[str, Any], reader: dict[str, Any], shot: dict[st
                 continue  # rejected, or awaiting the owner's answer: not a fact
         out.append((j, events[j]))
     return out
+
+
+def _hands_off_how(graph: dict[str, Any], reader: dict[str, Any], index: int, opening_id: Any, blocker: Any,
+                   position: Any) -> str | None:
+    """Hands off the door (``rc3_door_hands_off``, active only): how ``blocker`` blocks ``opening_id`` at the start of
+    shot ``index`` (``FOOT``, ``BODY`` or None), from the events the verified walk applied (review M-1: a rejected or
+    pending event is no fact), their targets resolved; None unless the door is ajar there, or the scene was not walked."""
+    if not _hands_off.active() or position != "ajar" or not blocker:
+        return None
+    _states, _exit, ctx, _reader = _rewalk(graph)
+    if ctx is None:
+        return None
+    geo = reader["geo"]
+    return _hands_off.instrument(sg._scene(graph), index, opening_id, blocker,
+                                 applied=lambda shot: [e for _j, e in _applied_in(ctx, reader, shot)],
+                                 resolve=lambda target: resolve_opening(geo, target)[0])
 
 
 _OBJECT_OR_PLACE = {"damage": "is damaged", "destroy": "is destroyed", "repair": "is repaired", "burn": "catches fire",
@@ -3466,17 +3488,23 @@ def _carry_where(zone: Any, zones: dict[str, Any], openings: dict[str, Any], doo
     return _carry_at(text) if text else None
 
 
-def _carry_doors(state: dict[str, Any], names: dict[str, str], door_name: Any) -> list[dict[str, Any]]:
-    """CD-106 F-6: each named door's ``{door, position, held_by}`` in a (v1-shaped) state; "ajar" glossed (L-6)."""
+def _carry_doors(state: dict[str, Any], names: dict[str, str], door_name: Any,
+                 how: Any = None) -> list[dict[str, Any]]:
+    """CD-106 F-6: each named door's ``{door, position, held_by}`` in a (v1-shaped) state; "ajar" glossed (L-6).
+    Hands off the door (``rc3_door_hands_off``, active): a named blocker's ``blocked_with`` (``foot`` or ``body``) when
+    ``how(opening_id, blocker, position)`` gives one."""
     out = []
     for opening_id, value in state["openings"].items():
         door = door_name(opening_id)
         if door:
             holder = ((state.get("openingsV2") or {}).get(opening_id) or {}).get("blockedBy")
+            named = names.get(holder) if isinstance(holder, str) else None
             out.append({"door": door, "position": _carry.AJAR_GLOSS if value == "ajar" else value,
                         # S2-A A2: "blocked_by" with the fixes on
-                        _fixes.BLOCKED_BY if _fixes.active() else "held_by":
-                            names.get(holder) if isinstance(holder, str) else None})
+                        _fixes.BLOCKED_BY if _fixes.active() else "held_by": named})
+            with_ = how(opening_id, holder, value) if named and how is not None and _hands_off.active() else None
+            if with_:
+                out[-1][_hands_off.FACTS_KEY] = with_
     return out
 
 
@@ -3569,11 +3597,16 @@ def _carry_shot_facts(graph: dict[str, Any], index: int, shot: dict[str, Any], s
             "not_in_frame": [{"ref": e, "name": c.get("name") or e, "where": where(e)}
                              for e, c in characters.items() if c["present"] and e not in seen],
             "lying": lying,
-            "doors": _carry_doors(state, names, door_of),
+            "doors": _carry_doors(state, names, door_of,
+                                  lambda opening_id, blocker, position: _hands_off_how(graph, reader, index, opening_id,
+                                                                                       blocker, position)),
             "camera": (_carry_camera(state, shot, zones, openings, door_of, beyond) or {}).get("line"),
         },
         "during_shot_after_start_frame": sentences,
-        "doors_at_end_of_shot": _carry_doors(project_v1(_shot_end_state(graph, index)), names, door_of),
+        "doors_at_end_of_shot": _carry_doors(
+            project_v1(_shot_end_state(graph, index)), names, door_of,
+            lambda opening_id, blocker, position: _hands_off_how(graph, reader, index + 1, opening_id, blocker,
+                                                                 position)),
     }
     return facts, partners
 
@@ -3702,9 +3735,13 @@ def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str
             continue  # neither staging nor the Bible names it: never an ID
         look = _door_look(opening_id, door, geo)  # E2E 2026-11-18: one door in every picture
         line = f"{door[0].upper() + door[1:]}{f' ({look})' if look else ''} is {value} at the start"
-        holder = names.get(((state.get("openingsV2") or {}).get(opening_id) or {}).get("blockedBy"))
+        blocker = ((state.get("openingsV2") or {}).get(opening_id) or {}).get("blockedBy")
+        holder = names.get(blocker)
         if holder:
-            line += _fixes.blocked_clause(holder) if _fixes.active() else f", held by {holder}"  # S2-A A2
+            # Hands off the door (rc3_door_hands_off_enabled, with S2-A): a foot or body block, by staging's own words.
+            how = _hands_off_how(graph, reader, index, opening_id, blocker, value)
+            line += (_hands_off.clause(holder, how) if how else
+                     _fixes.blocked_clause(holder) if _fixes.active() else f", held by {holder}")  # S2-A A2
         glossed.add(len(lines))
         lines.append(line + ".")
     door_of = lambda opening_id: _door_name(opening_id, openings, geo)  # noqa: E731
@@ -4705,11 +4742,16 @@ def keyframe_checklist_v2(
             continue
         what = vq._clean(door)
         items.append(vq._item("opening", vq.SOFT, f"Is {what} {value}?", "yes", f"redraw with {what} {value}"))
-        _blocked_by, holder = _holder(state, opening_id, who_names)
+        blocked_by, holder = _holder(state, opening_id, who_names)
         if holder:
             question, correction = (_fixes.blocking_item(holder, what) if _fixes.active() else  # S2-A A2
                                     (f"Is {holder} holding {what} open?", f"redraw with {holder} holding {what} open"))
             items.append(vq._item("opening", vq.SOFT, question, "yes", correction))
+            # Hands off the door (rc3_door_hands_off_enabled, with S2-A): STAGING's foot or body line, asked.
+            how = _hands_off_how(graph, reader, index, opening_id, blocked_by, value)
+            if how:
+                question, correction = _hands_off.hands_off_item(holder, what, how)
+                items.append(vq._item("opening", vq.SOFT, question, "yes", correction))
     for p in shot.get("performances") or []:
         if p.get("entity_id") not in frame_ids or (no_expression and p.get("entity_id") in no_expression):  # C-01
             continue

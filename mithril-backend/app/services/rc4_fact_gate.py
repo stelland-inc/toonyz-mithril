@@ -100,10 +100,11 @@ def storyboard_shots(direction_doc: dict[str, Any], *, built: dict[str, Any] | N
     by_frame = {f.get("shot_id"): f for f in frames or [] if isinstance(f, dict)}
     # Review L9: the facts read as the keyframe reads them (inside S2-A's context, as ``process_rc3_frame`` sets it).
     from app.config import get_settings
+    from app.core import rc3_door_hands_off as hands_off
     from app.core import rc3_step5_request_fixes as fixes
 
     try:
-        with fixes.applied(fixes.enabled(get_settings())):
+        with fixes.applied(fixes.enabled(get_settings()), hands_off=hands_off.enabled(get_settings())):
             fixes.prime(direction_doc)
             return _storyboard_shots(direction_doc, by_frame, built=built, refused=refused, sources=sources,
                                      keyframe_fixes=keyframe_fixes, rooms=rooms, aspect_ratio=aspect_ratio)
@@ -142,6 +143,7 @@ def direction_facts(direction_doc: dict[str, Any], *, built: dict[str, Any] | No
     keyframe reads it), plus each shot planned in its approved layout. Never raises: a check that cannot run is a
     record with ``failed``, which refuses the approval (fail closed: what cannot be shown consistent is not approved)."""
     from app.config import get_settings
+    from app.core import rc3_door_hands_off as hands_off
     from app.core import rc3_step5_request_fixes as fixes
     from app.core import rc4_direction_facts as dfacts
 
@@ -151,7 +153,7 @@ def direction_facts(direction_doc: dict[str, Any], *, built: dict[str, Any] | No
     try:
         if reads_failed:
             raise RuntimeError("the approved facts could not be read")  # review M4: fail closed, as below
-        with fixes.applied(fixes.enabled(get_settings())):
+        with fixes.applied(fixes.enabled(get_settings()), hands_off=hands_off.enabled(get_settings())):
             fixes.prime(doc)
             by_shot: dict[str, list[dict[str, Any]]] = {}
             for shot_id in ids:
@@ -370,10 +372,11 @@ def step6_shots(direction_doc: dict[str, Any], storyboard_doc: dict[str, Any], f
     earlier = (storyboard_doc.get("factGate") or {}).get("shots") or {}
     try:
         from app.config import get_settings
+        from app.core import rc3_door_hands_off as hands_off
         from app.core import rc3_step5_request_fixes as fixes
 
         results = {}
-        with fixes.applied(fixes.enabled(get_settings())):
+        with fixes.applied(fixes.enabled(get_settings()), hands_off=hands_off.enabled(get_settings())):
             fixes.prime(direction_doc)
             for shot_id in board:
                 result = shot(direction_doc, shot_id, built=built, refused=refused, sources=sources,

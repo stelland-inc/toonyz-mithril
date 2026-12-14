@@ -46,12 +46,14 @@ def enabled(settings: Any) -> bool:
 
 
 @contextmanager
-def applied(on: bool) -> Iterator[dict[str, Any] | None]:
-    """The fixes for the block's duration when ``on`` (the record dict, reset after), else nothing (None)."""
+def applied(on: bool, *, hands_off: bool = False) -> Iterator[dict[str, Any] | None]:
+    """The fixes for the block's duration when ``on`` (the record dict, reset after), else nothing (None).
+    ``hands_off`` (``rc3_door_hands_off.enabled``) also words a door blocked by a foot or body as hands off
+    (``rc3_door_hands_off``); it acts only with ``on``."""
     if not on:
         yield None
         return
-    record: dict[str, Any] = {}
+    record: dict[str, Any] = {_HANDS_OFF: True} if hands_off else {}
     token = ACTIVE.set(record)
     try:
         yield record
@@ -61,6 +63,11 @@ def applied(on: bool) -> Iterator[dict[str, Any] | None]:
 
 def active() -> bool:
     return ACTIVE.get() is not None
+
+
+def hands_off_active() -> bool:
+    """Whether the active fixes carry ``rc3_door_hands_off`` (``applied(on, hands_off=True)``)."""
+    return bool((ACTIVE.get() or {}).get(_HANDS_OFF))
 
 
 def dropped(record: dict[str, Any] | None = None) -> list[dict[str, Any]]:
@@ -198,6 +205,7 @@ def clip_blocking_items(door: str, now: str | None, then: str | None) -> list[tu
 # kept as it is and reported as unsettled (``settle_report``), never cut into a broken phrase.
 
 _CARRY = "_carry"  # the active record's key for the carry map (``carry_map``)
+_HANDS_OFF = "_hands_off"  # the active record's key: ``rc3_door_hands_off`` applies too (``applied``)
 _DIRECTION = "_direction"  # the active record's key for the primed direction (``prime``)
 
 # English. A state word on its own; one that is a state only right after a part of the thing (a screen glowing); two-word

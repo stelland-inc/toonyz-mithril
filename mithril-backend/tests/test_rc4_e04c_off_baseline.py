@@ -56,7 +56,9 @@ BASE = "8017223a6+pd-prompts-a20735f0f+adaptation-rules-49532c4a9"  # re-recorde
 # new field, and the S2-A tree with every change gives the same three storyboard 'writes' digests), and for the world
 # model prototype (2026-12-10: rc3_world_model_enabled and rc3_world_guide_enabled, off, in runConfig; re-recorded on a
 # git archive of b29d33faf with only app/config.py's two new fields, and the world-model tree with every change gives the
-# same three storyboard 'writes' digests)
+# same three storyboard 'writes' digests), and for hands off the door (2026-12-14: rc3_door_hands_off_enabled, off, in
+# runConfig; re-recorded on a git archive of 2c330bcea with only app/config.py's new field, and the hands-off tree with
+# every change gives the same three storyboard 'writes' digests)
 
 
 def _sha(value: Any) -> str:
