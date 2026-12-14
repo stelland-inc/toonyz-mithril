@@ -403,6 +403,9 @@ def test_the_clip_finding_says_why():
         (unchecked,) = vf.clip_findings(frame, "SH1")
         assert unchecked["code"] == vf.KEYFRAME_UNCHECKED
     assert "it broke" in vf.clip_findings(_frame(vf.UNCHECKED), "SH1")[0]["message"]
+    assert "accept it as it is" in vf.clip_findings(_frame(vf.UNCHECKED), "SH1")[0]["message"]
+    for frame in (_frame(vf.UNCHECKED, record_image="img-0"), _frame(vf.UNCHECKED, contract="c-2")):
+        assert "accept" not in vf.clip_findings(frame, "SH1")[0]["message"]  # not this picture's check: draw again
     from app.core import rc4_fact_gate as gate
 
     assert gate.LEVEL[vf.KEYFRAME_FAILED] == gate.HOLD and gate.LEVEL[vf.KEYFRAME_UNCHECKED] == gate.HOLD

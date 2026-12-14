@@ -517,9 +517,12 @@ def clip_findings(frame: dict[str, Any] | None, shot_id: str) -> list[dict[str, 
     if record_ is None or record_.get("status") == UNCHECKED or record_.get("contractId") != (
             (frame or {}).get("renderContract") or {}).get("contractId"):
         why = (record_ or {}).get("error") or "no check of this picture"
+        # review 7: a check of this picture and contract that could not run may be accepted; a missing one may not
+        acceptable = record_ is not None and record_.get("status") == UNCHECKED and record_.get("contractId") == (
+            (frame or {}).get("renderContract") or {}).get("contractId")
         return [gate._finding(KEYFRAME_UNCHECKED, "step5", shot_id,
                               f"The keyframe of {shot_id} was not checked against its approved facts ({why}). Draw it "
-                              "again; nothing was rendered.")]
+                              "again" + (", or accept it as it is" if acceptable else "") + "; nothing was rendered.")]
     failed = sorted({str(f.get("kind")) for f in record_.get("findings") or []})
     open_ = sorted({str(u.get("kind")) for u in unconfirmed(record_.get("unverified"))})
     pending = record_.get("status") == REDRAW
