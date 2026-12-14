@@ -9,6 +9,7 @@ import pytest
 from app.core import rc3_fidelity
 from app.core.rc3_script import validate
 from app.models.job import JobStatus, JobType
+from app.prompts.registry import ENGLISH_TEMPLATES
 from app.prompts.rc3_templates import ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT as PROMPT
 from app.providers.llm.base import Usage
 from app.workers.handlers import rc3_calls
@@ -315,3 +316,30 @@ async def test_a_job_queued_again_after_its_work_pays_no_second_call(env, status
     _, doc = await _run(env)
     assert doc["status"] == status and env.provider.calls == []
     assert bool(env.queue.failures) is job_failed
+
+
+class _Projects:
+    def __init__(self, doc):
+        self.doc = doc
+
+    async def get_project(self, project_id):
+        if isinstance(self.doc, Exception):
+            raise self.doc
+        return self.doc
+
+
+@pytest.mark.asyncio
+async def test_an_english_project_is_reviewed_in_english(env, monkeypatch):
+    monkeypatch.setattr(rc3_calls, "get_rc3_run_service", lambda: _Projects({"outputLanguage": "en"}))
+    _, doc = await _run(env)
+    assert doc["promptVersion"] == doc["calls"][0]["promptVersion"] == f"{PROMPT.version}-en"
+    assert env.provider.calls[0]["system_instruction"] == ENGLISH_TEMPLATES[PROMPT.id].render()
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_project_fails_the_review_without_a_call(env, monkeypatch):
+    monkeypatch.setattr(rc3_calls, "get_rc3_run_service", lambda: _Projects(RuntimeError("down")))
+    result, doc = await _run(env)
+    assert result["status"] == "failed" and doc["error"]["code"] == "output_language_unavailable"
+    assert env.provider.calls == [] and env.credits.rows == []
+    assert env.queue.failures[0][0] == "output_language_unavailable"

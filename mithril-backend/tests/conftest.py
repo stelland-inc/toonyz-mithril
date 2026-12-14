@@ -33,6 +33,19 @@ os.environ.pop("GOOGLE_APPLICATION_CREDENTIALS", None)
 os.environ["CLOUDSDK_CONFIG"] = os.path.join(tempfile.gettempdir(), f"mithril-tests-without-gcloud-login-{os.getpid()}")
 
 
+@pytest.fixture(autouse=True)
+def rc3_project_language(monkeypatch):
+    """#1122: ``call_stage`` reads the project's ``outputLanguage``. Here every project is Korean unless a test
+    replaces ``rc3_calls.get_rc3_run_service`` itself."""
+    from app.workers.handlers import rc3_calls
+
+    class Projects:
+        async def get_project(self, project_id):
+            return {}
+
+    monkeypatch.setattr(rc3_calls, "get_rc3_run_service", lambda: Projects())
+
+
 @pytest.fixture
 def sample_job_request() -> JobSubmitRequest:
     """Create a sample job submission request."""
