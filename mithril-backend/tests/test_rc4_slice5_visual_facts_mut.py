@@ -636,8 +636,8 @@ async def test_the_basis_names_the_rooms_by_their_approved_labels(monkeypatch, r
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("redrawn", [True, False])
-async def test_batch6_runs_only_when_the_fact_check_did_not_redraw(monkeypatch, registered, redrawn):  # noqa: F811
+@pytest.mark.parametrize("on, redrawn", [(True, True), (True, False), (False, False)])
+async def test_batch6_runs_only_when_the_fact_check_did_not_redraw(monkeypatch, registered, on, redrawn):  # noqa: F811
     from app.config import get_settings
     from app.workers.handlers import rc3_frame_generation as handler
     from tests.test_rc4_slice5_visual_facts import Vision, _keyframe
@@ -651,15 +651,30 @@ async def test_batch6_runs_only_when_the_fact_check_did_not_redraw(monkeypatch, 
         return False
 
     monkeypatch.setattr(handler, "_check_frame", check_frame)
+    started = []
+
+    async def start_next(job, *a):
+        started.append(job.id)
+
+    monkeypatch.setattr(handler, "_start_next_frame", start_next)
 
     def prepare(state):
         monkeypatch.setattr(get_settings(), "rc3_visual_qa_enabled", True)
         monkeypatch.setattr(get_settings(), "rc3_scene_graph_enabled", True)
+        monkeypatch.setattr(get_settings(), "rc3_sequential_keyframes_enabled", True)
+        state.job.rc3_chain = True
+        if not on:  # the fact check off: Batch 6 runs as it did before Slice 5
+            monkeypatch.setattr(get_settings(), "rc4_visual_facts_enabled", False)
 
     state, _a, result, _r, _p = await _keyframe(monkeypatch, vision, prepare)
     assert result["status"] == "completed", state.queue.failures
-    assert state.runs.frame["visualFacts"]["status"] == (vf.REDRAW if redrawn else vf.PASSED)
+    if on:
+        assert state.runs.frame["visualFacts"]["status"] == (vf.REDRAW if redrawn else vf.PASSED)
+    else:
+        assert "visualFacts" not in state.runs.frame
     assert legacy == ([] if redrawn else [state.job.id])
+    # a frame the fact check sends back holds the chain: the next shot waits for the redrawn picture
+    assert started == ([] if redrawn else [state.job.id])
 
 
 @pytest.mark.asyncio
@@ -814,3 +829,84 @@ def test_exported_fact_rows_carry_the_picture_s_address(monkeypatch):
               {"shotId": "SH2", "imageKey": "b", "visualFacts": {"imageKey": "b"}}]
     assert script.rows_from(frames, [], "facts") == [{"shot_id": "SH1", "kind": "k", "image": "https://cdn/a.png"},
                                                      {"shot_id": "SH2", "kind": "k", "image": ""}]
+
+
+def test_the_shot_angle_is_none_when_the_stamped_read_fails(monkeypatch):
+    from app.workers.handlers import rc3_frame_generation as handler
+
+    def broken(*a, **k):
+        raise KeyError("shot")
+
+    monkeypatch.setattr(handler.rc3_world_model, "shot_inputs", broken)
+    assert handler._shot_angle({}, "SH") is None
+    monkeypatch.setattr(handler.rc3_world_model, "shot_inputs", lambda *a, **k: {"camera": {"angle": "high"}})
+    assert handler._shot_angle({}, "SH") == "high"
+    monkeypatch.setattr(handler.rc3_world_model, "shot_inputs", lambda *a, **k: None)
+    assert handler._shot_angle({}, "SH") is None
+
+
+# --- the plan (06) job: the fact checks hold it only with both switches (post-gate mutation, 2026-12-15) -------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("facts, contract, held", [(True, True, True), (True, False, False), (False, True, False),
+                                                   (False, False, False)])
+async def test_the_plan_job_holds_an_unchecked_keyframe_only_with_both_switches(monkeypatch, registered,  # noqa: F811
+                                                                                facts, contract, held):
+    from app.workers.handlers import rc3_video_request_generation as handler
+    from tests.test_rc4_fact_gate import SCENE_PACKAGE
+    from tests.test_rc4_fact_gate_step6 import _plan
+
+    state = _plan(monkeypatch, (SCENE_PACKAGE, None), passed=True, shot="S02_SH02")  # its gate passed; no fact check
+    monkeypatch.setattr(handler.settings, "rc4_visual_facts_enabled", facts)
+    monkeypatch.setattr(handler.settings, "rc4_render_contract_enabled", contract)
+    result = await handler.process_rc3_video_request("plan-1")
+    if held:
+        assert result["status"] == "failed" and vf.KEYFRAME_UNCHECKED in result["error"]
+        assert state.sent == []  # 06 never called
+    else:
+        assert result["status"] == "completed", state.queue.failures
+        assert len(state.sent) == 1
+
+
+# --- the world model service: the camera's down limit (S5-2), only with the three switches (post-gate, 2026-12-15) ---
+
+
+@pytest.mark.parametrize("facts, gate, contract, inputs, limit", [
+    (True, True, True, {"camera": {"angle": "eye"}}, vf.MAX_DOWN),
+    (True, True, True, {"camera": {"angle": "overhead"}}, None),  # the Direction asked for it: no limit
+    (True, True, True, {}, vf.MAX_DOWN),  # no camera read: the default limit, never a crash
+    (True, True, True, {"camera": None}, vf.MAX_DOWN),
+    (False, True, True, {"camera": {"angle": "eye"}}, None),
+    (True, False, True, {"camera": {"angle": "eye"}}, None),
+    (True, True, False, {"camera": {"angle": "eye"}}, None),
+])
+def test_the_pitch_limit_comes_only_with_the_three_switches(monkeypatch, facts, gate, contract, inputs, limit):
+    from app.config import get_settings
+    from app.services import rc3_world_model as service
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "rc4_visual_facts_enabled", facts)
+    monkeypatch.setattr(settings, "rc4_fact_gate_enabled", gate)
+    monkeypatch.setattr(settings, "rc4_render_contract_enabled", contract)
+    assert service.pitch_limit(inputs) == limit
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_every_shot_plan_is_solved_with_the_limit_only_when_it_applies(monkeypatch, on):
+    from app.config import get_settings
+    from app.services import rc3_world_model as service
+
+    settings = get_settings()
+    for name in ("rc4_visual_facts_enabled", "rc4_fact_gate_enabled", "rc4_render_contract_enabled"):
+        monkeypatch.setattr(settings, name, on)
+    monkeypatch.setattr(service.wm, "shot_inputs", lambda *a: {"camera": {"angle": "high"}})
+    calls = []
+
+    def shot_plan(record, inputs, aspect, previous, **kwargs):
+        calls.append(kwargs)
+        return {"ok": True}
+
+    monkeypatch.setattr(service.wm, "shot_plan", shot_plan)
+    assert service._plan_shot({}, {}, "SH", 16 / 9, None, None) == {"ok": True}
+    assert calls == [{"max_down": vf.MAX_DOWN} if on else {}]
