@@ -319,21 +319,31 @@ describe('CC-14: what an approval in Step 3 changes later', () => {
     },
   };
   const impactReads = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/rc4-step3-impact'));
+  let impactAnswer: Record<string, unknown>;
+  let listed: unknown[];
+  let answer: ((address: string, init?: RequestInit) => Response | null) | null;
+  beforeEach(() => {
+    impactAnswer = { status: 'current', changed: [], used: { chr_mira: 1 } };
+    listed = [MIRA];
+    answer = null;
+  });
 
   function showWith(
     config: Record<string, unknown> | null,
     direction: { id: string } | null,
     more: Partial<typeof page.upstream> = {}
   ) {
-    fetchMock.mockImplementation(async (url: RequestInfo | URL) => {
+    fetchMock.mockImplementation(async (url: RequestInfo | URL, init?: RequestInit) => {
       const address = String(url);
+      const own = answer?.(address, init);
+      if (own) return own;
       if (address.startsWith('/api/rc4-step3-impact')) {
-        return new Response(JSON.stringify({ status: 'current', changed: [], used: { chr_mira: 1 } }), { status: 200 });
+        return new Response(JSON.stringify(impactAnswer), { status: 200 });
       }
       if (address.includes('rc3-step3-records/cast')) return new Response(JSON.stringify({ scenes: [] }), { status: 200 });
       if (address.includes('rc3-step3-records')) {
         return new Response(
-          JSON.stringify({ records: [MIRA], more: false, questions: [], available: { read: true, change: true, approve: true, answer: false } }),
+          JSON.stringify({ records: listed, more: false, questions: [], available: { read: true, change: true, approve: true, answer: false } }),
           { status: 200 }
         );
       }
@@ -382,6 +392,48 @@ describe('CC-14: what an approval in Step 3 changes later', () => {
     expect(await screen.findByTestId('step3-downstream')).toBeTruthy();
     expect(screen.queryByTestId('step3-fx-direction')).toBeNull();
     expect(impactReads()).toEqual([]);
+  });
+
+  it('a changed record the page cannot read is never named, even when it carries a name', async () => {
+    const old = {
+      ...MIRA, recordKey: 'chr_old', readable: false, changeable: false,
+      content: { ...MIRA.content, recordKey: 'chr_old', names: { display: { ko: '옛', en: 'Old' }, aliases: [] } },
+    };
+    listed = [MIRA, old];
+    impactAnswer = { status: 'changed', changed: ['chr_old'], used: { chr_mira: 1, chr_old: 1 } };
+    showWith({ ...serverConfig(false, true), step3Effects: { staleness: true } }, { id: 'dir1' });
+    const names = await screen.findByTestId('step3-fx-direction-names');
+    expect(names.textContent).toBe(t('rc3_s3fx_direction_changed_someone'));
+  });
+
+  it('after an answer or an approval here, the verdict is read again', async () => {
+    const question = {
+      name: '미라', type: 'CHARACTER', role: 'main', from: 'glossary',
+      ids: [{ id: 'C_MIRA_2', ageCategory: 'adult', why: 'SAME_ID_OTHER_NAME', candidates: [{ recordKey: 'chr_mira', stateKey: 'st_now', why: 'same_name' }] }],
+    };
+    let answered = false;
+    answer = (address, init) => {
+      if (address.includes('rc3-step3-records/answer') && init?.method === 'POST') {
+        answered = true;
+        return new Response(JSON.stringify({ outcome: 'written' }), { status: 200 });
+      }
+      if (address.includes('rc3-step3-records') && !address.includes('/cast')) {
+        return new Response(
+          JSON.stringify({ records: [MIRA], more: false, questions: answered ? [] : [question], available: { read: true, change: true, approve: true, answer: true } }),
+          { status: 200 }
+        );
+      }
+      return null;
+    };
+    showWith({ ...serverConfig(false, true), step3Effects: { staleness: true } }, { id: 'dir1' });
+    await waitFor(() => expect(impactReads().length).toBeGreaterThan(0));
+    const before = impactReads().length;
+    const panel = await screen.findByTestId('step3-questions');
+    act(() => {
+      within(panel).getByRole('button', { name: t('rc3_s3rec_q_yes') }).click();
+    });
+    await waitFor(() => expect(answered).toBe(true));
+    await waitFor(() => expect(impactReads().length).toBe(before + 1));
   });
 
   it('review M-1: an approved direction left out by later steps is said as dropped, and nothing is asked', async () => {

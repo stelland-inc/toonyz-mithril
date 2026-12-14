@@ -27,9 +27,8 @@ export function useStep3Impact(
       .then((value) => {
         if (live) setImpact({ key, value });
       })
-      .catch(() => {
-        if (live) setImpact(null);
-      });
+      // A failed read says nothing: the key above already hides any earlier answer (a read runs only for a new key).
+      .catch(() => undefined);
     return () => {
       live = false;
     };

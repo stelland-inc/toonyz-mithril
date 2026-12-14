@@ -36,10 +36,12 @@ function Harness({
   effects,
   direction,
   state,
+  fixedImpact,
 }: {
   effects: Step3Effects;
   direction: string | null;
   state?: Step3DirectionState;
+  fixedImpact?: boolean;
 }) {
   const records = useRc3Step3Records('proj1', true);
   const picturePins = usePicturePins('proj1', effects.pins, effects.crops);
@@ -50,7 +52,7 @@ function Harness({
       pins={effects.pins ? picturePins : undefined}
       pictureOf={effects.pins ? (cardId) => (cardId === 'card_mira' ? 'https://cdn/mira.png' : null) : undefined}
       effects={effects}
-      impact={impact}
+      impact={fixedImpact ? { status: 'changed', changed: ['chr_mira'], used: { chr_mira: 1, chr_dogyeom: 1 } } : impact}
       direction={state ?? (direction !== null ? 'inUse' : 'none')}
     />
   );
@@ -62,12 +64,13 @@ function show(
     lang = 'en',
     direction = 'dir1',
     state,
-  }: { lang?: Lang; direction?: string | null; state?: Step3DirectionState } = {}
+    fixedImpact,
+  }: { lang?: Lang; direction?: string | null; state?: Step3DirectionState; fixedImpact?: boolean } = {}
 ) {
   window.localStorage.setItem('language_override', lang);
   return render(
     <LanguageProvider>
-      <Harness effects={effects} direction={direction} state={state} />
+      <Harness effects={effects} direction={direction} state={state} fixedImpact={fixedImpact} />
     </LanguageProvider>
   );
 }
@@ -204,7 +207,7 @@ describe('CC-14: the direction later steps use (CC-3 on)', () => {
   });
 
   it('review M-1: an approved direction the later steps leave out is said as such, not as "no direction"', async () => {
-    show(staleness, { direction: null, state: 'dropped' });
+    show(staleness, { direction: null, state: 'dropped', fixedImpact: true });
     const line = await screen.findByTestId('step3-fx-direction');
     expect(line.dataset.state).toBe('dropped');
     expect(line.textContent).toBe(t('rc3_s3fx_direction_dropped'));
@@ -258,6 +261,15 @@ describe('CC-14: approved looks that still need the writer (CC-1, CC-2 on)', () 
     expect(screen.queryByTestId('step3-fx-direction')).toBeNull();
   });
 
+  it('with no look approved yet, no looks line at all (never "every approved look is ready")', async () => {
+    store = new FakeStep3Store('u1');
+    store.add(person('chr_mira', { ko: '미라', en: 'Mira' }, [ageState('st_now', 'middle_aged', look(), 'card_mira')]));
+    show({ ...NO_EFFECTS, pins: true });
+    await cardOf('Mira');
+    expect(await screen.findByTestId('step3-downstream')).toBeTruthy();
+    expect(screen.queryByTestId('step3-fx-looks')).toBeNull();
+  });
+
   it('a pinned picture with crops on still needs crops; with all done the line says ready', async () => {
     pins = [{ recordKey: 'chr_mira', stateKey: 'st_now', version: 1, cardId: 'card_mira', imageRef: 'https://cdn/mira.png' }];
     store.records.delete('chr_dogyeom');
@@ -292,6 +304,16 @@ describe('CC-14: the fold says one line per effect that runs, and only those', (
     expect(within(fold).getAllByRole('listitem').map((li) => li.textContent)).toEqual([t('rc3_s3fx_effect_voices')]);
     expect(screen.queryByTestId('step3-fx-direction')).toBeNull();
     expect(screen.queryByTestId('step3-fx-looks')).toBeNull();
+  });
+
+  it('with CC-3 off, no direction line in any direction state, and no person line', async () => {
+    for (const state of ['none', 'dropped', 'inUse'] as const) {
+      show({ ...NO_EFFECTS, voices: true }, { direction: state === 'inUse' ? 'dir1' : null, state, fixedImpact: true });
+      await screen.findByTestId('step3-fx-details');
+      expect(screen.queryByTestId('step3-fx-direction')).toBeNull();
+      expect(screen.queryByTestId('step3-person-impact')).toBeNull();
+      cleanup();
+    }
   });
 
   it('in Korean, the panel, the direction line and the person line are in Korean', async () => {

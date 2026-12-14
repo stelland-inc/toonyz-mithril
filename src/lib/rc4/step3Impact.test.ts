@@ -128,4 +128,9 @@ describe('personImpact', () => {
     expect(personImpact(impact({ used: { chr_b: 1 } }), 'chr_a', true)).toEqual({ kind: 'none' });
     expect(personImpact(impact({ status: 'unknown', used: { chr_a: 1 } }), 'chr_a', true)).toEqual({ kind: 'none' });
   });
+
+  it('a name in `changed` counts only with the verdict "changed"', () => {
+    const said = impact({ status: 'current', changed: ['chr_a'], used: { chr_a: 1 } });
+    expect(personImpact(said, 'chr_a', false)).toEqual({ kind: 'used', version: 1 });
+  });
 });

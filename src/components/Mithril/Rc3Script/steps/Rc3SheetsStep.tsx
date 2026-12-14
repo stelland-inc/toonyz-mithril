@@ -113,7 +113,8 @@ export default function Rc3SheetsStep() {
     step.enabled ? step.projectId : null,
     up.run?.id ?? null,
     up.direction?.id ?? null,
-    recordsOn && step3Effects.staleness,
+    // `step3EffectsOf` answers no effect while the records page is off, so this is off with it.
+    step3Effects.staleness,
     step3Records.decided
   );
   const characters = sheets.rows.filter((row) => row.kind === 'character');
