@@ -244,6 +244,12 @@ def test_classify_is_linear_on_long_runs():
         assert time.perf_counter() - start < 1.0, text[:10]
 
 
+def _instrument(scene, index, opening_id, actor_id, **kw):
+    """``ho.instrument`` with each shot's own events as the applied ones, unless ``applied`` is given."""
+    kw.setdefault("applied", lambda shot: shot.get("events") or [])
+    return ho.instrument(scene, index, opening_id, actor_id, **kw)
+
+
 def _shot(shot_id: str, events=(), performances=()) -> dict:
     return {"shot_id": shot_id, "events": list(events), "performances": list(performances)}
 
@@ -258,59 +264,59 @@ def _perf(intent: str, who: str = "C_A", cues=()) -> dict:
 
 def test_instrument_reads_the_block_before_the_shot():
     scene = {"shots": [_shot("1", [_block()], [_perf("wedges her foot in the gap")]), _shot("2"), _shot("3")]}
-    assert ho.instrument(scene, 1, "o_1", "C_A") == ho.FOOT
-    assert ho.instrument(scene, 2, "o_1", "C_A") == ho.FOOT
-    assert ho.instrument(scene, 0, "o_1", "C_A") is None  # the shot's own block is after its start
-    assert ho.instrument(scene, -1, "o_1", "C_A") is None
-    assert ho.instrument(scene, 1, "o_2", "C_A") is None  # another door
-    assert ho.instrument(scene, 1, "o_1", "C_B") is None  # another person
-    assert ho.instrument(scene, 1, None, "C_A") is None and ho.instrument(scene, 1, "o_1", None) is None
-    assert ho.instrument(None, 1, "o_1", "C_A") is None and ho.instrument({}, 1, "o_1", "C_A") is None
+    assert _instrument(scene, 1, "o_1", "C_A") == ho.FOOT
+    assert _instrument(scene, 2, "o_1", "C_A") == ho.FOOT
+    assert _instrument(scene, 0, "o_1", "C_A") is None  # the shot's own block is after its start
+    assert _instrument(scene, -1, "o_1", "C_A") is None
+    assert _instrument(scene, 1, "o_2", "C_A") is None  # another door
+    assert _instrument(scene, 1, "o_1", "C_B") is None  # another person
+    assert _instrument(scene, 1, None, "C_A") is None and _instrument(scene, 1, "o_1", None) is None
+    assert _instrument(None, 1, "o_1", "C_A") is None and _instrument({}, 1, "o_1", "C_A") is None
 
 
 def test_instrument_evidence_is_the_blockers_own_words_in_the_blocks_shot():
     detail = {"shots": [_shot("1", [_block(detail="one shoulder wedged in the gap")], [_perf("stays calm")]),
                         _shot("2")]}
-    assert ho.instrument(detail, 1, "o_1", "C_A") == ho.BODY
+    assert _instrument(detail, 1, "o_1", "C_A") == ho.BODY
     cue = {"shots": [_shot("1", [_block()], [_perf("stays calm", cues=("his shoe jammed in the gap",))]), _shot("2")]}
-    assert ho.instrument(cue, 1, "o_1", "C_A") == ho.FOOT
+    assert _instrument(cue, 1, "o_1", "C_A") == ho.FOOT
     other = {"shots": [_shot("1", [_block()], [_perf("stays calm"), _perf("her foot in the gap", who="C_B")]),
                        _shot("2")]}
-    assert ho.instrument(other, 1, "o_1", "C_A") is None  # someone else's foot is no evidence
+    assert _instrument(other, 1, "o_1", "C_A") is None  # someone else's foot is no evidence
     later = {"shots": [_shot("1", [_block()], [_perf("stays calm")]),
                        _shot("2", [], [_perf("keeps his foot in the gap")]), _shot("3")]}
-    assert ho.instrument(later, 2, "o_1", "C_A") is None  # only a block's own shot counts
+    assert _instrument(later, 2, "o_1", "C_A") is None  # only a block's own shot counts
 
 
 def test_an_unblock_after_the_block_means_the_state_is_not_from_it_and_a_new_block_counts():
     shots = [_shot("1", [_block()], [_perf("wedges a foot in the gap")]), _shot("2", [_block("unblock")]),
              _shot("3", [_block()], [_perf("keeps the edge in a hand")]), _shot("4")]
-    assert ho.instrument({"shots": shots}, 2, "o_1", "C_A") is None
-    assert ho.instrument({"shots": shots}, 3, "o_1", "C_A") is None  # the new block's own words name a hand
+    assert _instrument({"shots": shots}, 2, "o_1", "C_A") is None
+    assert _instrument({"shots": shots}, 3, "o_1", "C_A") is None  # the new block's own words name a hand
     shots[2]["performances"] = [_perf("wedges his shoulder into the gap")]
-    assert ho.instrument({"shots": shots}, 3, "o_1", "C_A") == ho.BODY
+    assert _instrument({"shots": shots}, 3, "o_1", "C_A") == ho.BODY
 
 
 def test_every_block_of_the_run_counts_and_a_hand_in_any_vetoes():
     # review M-1: a re-block of the same continuing block does not override an earlier block's hand words
     shots = [_shot("1", [_block()], [_perf("grabs the door edge")]),
              _shot("2", [_block()], [_perf("wedges his foot in the gap")]), _shot("3")]
-    assert ho.instrument({"shots": shots}, 3, "o_1", "C_A") is None
+    assert _instrument({"shots": shots}, 3, "o_1", "C_A") is None
     shots[0]["performances"] = [_perf("stays calm")]
-    assert ho.instrument({"shots": shots}, 3, "o_1", "C_A") == ho.FOOT
+    assert _instrument({"shots": shots}, 3, "o_1", "C_A") == ho.FOOT
 
 
 def test_any_other_verb_of_the_blocker_on_the_door_ends_the_run():
     # review M-1: after the blocker opens or closes the door, the state is not simply the block's
     for verb in ("open", "close"):
         shots = [_shot("1", [_block()], [_perf("wedges a foot in the gap")]), _shot("2", [_block(verb)]), _shot("3")]
-        assert ho.instrument({"shots": shots}, 1, "o_1", "C_A") == ho.FOOT, verb
-        assert ho.instrument({"shots": shots}, 2, "o_1", "C_A") is None, verb
-        assert ho.instrument({"shots": shots}, 3, "o_1", "C_A") is None, verb
+        assert _instrument({"shots": shots}, 1, "o_1", "C_A") == ho.FOOT, verb
+        assert _instrument({"shots": shots}, 2, "o_1", "C_A") is None, verb
+        assert _instrument({"shots": shots}, 3, "o_1", "C_A") is None, verb
     # the blocker's verb on another door does not
     shots = [_shot("1", [_block()], [_perf("wedges a foot in the gap")]), _shot("2", [_block("close", target="o_2")]),
              _shot("3")]
-    assert ho.instrument({"shots": shots}, 3, "o_1", "C_A") == ho.FOOT
+    assert _instrument({"shots": shots}, 3, "o_1", "C_A") == ho.FOOT
 
 
 @pytest.mark.parametrize("event", [_block("block", actor="C_B"), _block("unblock", actor="C_B"),
@@ -320,35 +326,35 @@ def test_anyone_elses_event_on_the_door_ends_the_run(event):
     # no instrument: the state at shot 4 comes from shot 3's block, whose instrument is unknown
     shots = [_shot("1", [_block()], [_perf("wedges his foot in the gap")]), _shot("2", [event]),
              _shot("3", [_block()], [_perf("stays calm")]), _shot("4")]
-    assert ho.instrument({"shots": shots}, 4, "o_1", "C_A") is None
-    assert ho.instrument({"shots": shots}, 2, "o_1", "C_A") is None
+    assert _instrument({"shots": shots}, 4, "o_1", "C_A") is None
+    assert _instrument({"shots": shots}, 2, "o_1", "C_A") is None
 
 
 def test_applied_and_resolve():
     shots = [_shot("1", [_block()], [_perf("grabs the door edge")]),
              _shot("2", [_block(target="The Front Door")], [_perf("wedges his foot in the gap")]), _shot("3")]
     resolve = {"o_1": "o_1", "The Front Door": "o_1"}.get
-    assert ho.instrument({"shots": shots}, 3, "o_1", "C_A", resolve=resolve) is None  # both blocks, a hand in one
+    assert _instrument({"shots": shots}, 3, "o_1", "C_A", resolve=resolve) is None  # both blocks, a hand in one
     # the walk rejected shot 2's block (or it awaits the owner's answer): only shot 1's counts
     applied = lambda shot: [] if shot["shot_id"] == "2" else shot["events"]  # noqa: E731
-    assert ho.instrument({"shots": shots}, 3, "o_1", "C_A", applied=applied, resolve=resolve) is None
+    assert _instrument({"shots": shots}, 3, "o_1", "C_A", applied=applied, resolve=resolve) is None
     # the walk rejected shot 1's: only shot 2's, named by the door's name
     applied = lambda shot: [] if shot["shot_id"] == "1" else shot["events"]  # noqa: E731
-    assert ho.instrument({"shots": shots}, 3, "o_1", "C_A", applied=applied, resolve=resolve) == ho.FOOT
-    assert ho.instrument({"shots": shots}, 3, "o_1", "C_A", applied=applied) is None  # unresolved: another target
+    assert _instrument({"shots": shots}, 3, "o_1", "C_A", applied=applied, resolve=resolve) == ho.FOOT
+    assert _instrument({"shots": shots}, 3, "o_1", "C_A", applied=applied) is None  # unresolved: another target
 
 
 def test_only_text_is_evidence():
     scene = {"shots": [_shot("1", [_block()], [{"entity_id": "C_A", "intent": "stays calm",
                                                  "nuance_path": ["a shoe in the gap", {"cue": "a foot in the gap"}]}]),
                        _shot("2")]}
-    assert ho.instrument(scene, 1, "o_1", "C_A") == ho.FOOT
+    assert _instrument(scene, 1, "o_1", "C_A") == ho.FOOT
 
 
 def test_malformed_shots_and_events_are_skipped():
     scene = {"shots": [_shot("1", [_block(), "x", None]), "not a shot", _shot("2")]}
     scene["shots"][0]["performances"] = [_perf("wedges a foot in the gap"), "x"]
-    assert ho.instrument(scene, 3, "o_1", "C_A") == ho.FOOT
+    assert _instrument(scene, 3, "o_1", "C_A") == ho.FOOT
 
 
 # --- the switch and the context ------------------------------------------------------------------------------------------

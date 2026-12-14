@@ -148,23 +148,23 @@ def _evidence(shot: dict[str, Any], event: dict[str, Any], actor_id: Any) -> lis
 
 
 def instrument(scene: dict[str, Any] | None, index: int, opening_id: Any, actor_id: Any, *,
-               applied: Callable[[dict[str, Any]], list[Any]] | None = None,
+               applied: Callable[[dict[str, Any]], list[Any]],
                resolve: Callable[[Any], Any] | None = None) -> str | None:
     """How ``actor_id`` blocks ``opening_id`` at the start of shot ``index`` of ``scene``: ``FOOT``, ``BODY`` or None.
 
     The run of that person's ``block`` events on that door, in the shots before it, that the state at the start of the
     shot comes from: since the last other event on that door (their own ``unblock``, open or close, or anyone else's
-    event on it: then the state is not simply their block's). Their evidence together is classified by ``classify`` (a hand in any block of the
-    run: None). ``applied(shot)``, when given, is the shot's events the walk applied (review M-1: a rejected or pending
-    event is no fact); ``resolve(target)`` the opening a target names (an ID or the door's name). A block the scene
-    inherits from its entry has no event here: None."""
+    event on it: then the state is not simply their block's). Their evidence together is classified by ``classify`` (a
+    hand in any block of the run: None). ``applied(shot)`` is the shot's events the verified walk applied (review M-1: a
+    rejected or pending event is no fact; never the raw events, P4-F closure); ``resolve(target)`` the opening a target
+    names (an ID or the door's name). A block the scene inherits from its entry has no event here: None."""
     if not actor_id or not opening_id or not isinstance(scene, dict):
         return None
     run: list[tuple[dict[str, Any], dict[str, Any]]] = []
     for shot in (scene.get("shots") or [])[:max(index, 0)]:
         if not isinstance(shot, dict):
             continue
-        for event in (applied(shot) if applied is not None else shot.get("events") or []):
+        for event in applied(shot):
             if not isinstance(event, dict):
                 continue
             target = resolve(event.get("target")) if resolve is not None else event.get("target")
