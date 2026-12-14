@@ -29,6 +29,7 @@ const svc = vi.hoisted(() => ({
   getPendingStory: vi.fn(),
   savePendingStory: vi.fn(),
   deletePendingStory: vi.fn(),
+  updateProject: vi.fn(),
 }));
 vi.mock("../services/firestore", () => svc);
 
@@ -55,9 +56,17 @@ vi.mock("@/lib/digest", () => ({ sha256Hex: async (text: string) => `rev:${text}
 vi.mock("next/image", () => ({ default: () => null }));
 vi.mock("../shared/ProjectSeriesNote", () => ({ ProjectSeriesNote: () => null }));
 // RC3 by default; the old-workflow guards switch this to "text-to-video".
-const project = vi.hoisted(() => ({ type: "text-to-video-rc3" }));
+// The test stories are English, so a language is stored unless a test clears it (#1122 asks otherwise).
+const project = vi.hoisted(() => ({
+  type: "text-to-video-rc3",
+  outputLanguage: "ko" as "ko" | "en" | undefined,
+}));
 vi.mock("@/contexts/ProjectContext", () => ({
-  useProject: () => ({ currentProjectId: "p1", currentProject: { projectType: project.type } }),
+  useProject: () => ({
+    currentProjectId: "p1",
+    currentProject: { projectType: project.type, outputLanguage: project.outputLanguage },
+    setCurrentProject: vi.fn(),
+  }),
 }));
 
 const mithril = vi.hoisted(() => ({
@@ -1097,5 +1106,131 @@ describe("Story setup: an older one-chapter project switched to Novel (#1063)", 
 
     await waitFor(() => expect(mithril.state.refreshStorySplit).toHaveBeenCalled());
     expect(clearSplit()).not.toHaveBeenCalled();
+  });
+});
+
+describe("Story setup: asking the content language of an English story (#1122 R13–R15)", () => {
+  const chapter = {
+    id: "c1",
+    fileName: "ep1.txt",
+    key: "mithril/p1/id-converter/chapters/c1.txt",
+    url: "https://cdn/c1.txt",
+    charCount: 18,
+  };
+  const title = () => screen.queryByText(t("mithril_output_language_ask_title"));
+  const click = async (name: string) => {
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name }));
+    });
+  };
+
+  beforeEach(() => {
+    project.outputLanguage = undefined;
+    svc.updateProject.mockResolvedValue(undefined);
+  });
+  afterEach(() => {
+    project.outputLanguage = "ko";
+  });
+
+  /** A fresh project: the chosen file is applied, and analyzed, at once. */
+  async function uploadFirstStory(text: string) {
+    svc.getIdConverter.mockResolvedValue(null);
+    const view = renderStage();
+    await waitFor(() => expect(view.container.querySelector('input[type="file"]')).not.toBeNull());
+    await chooseFile(view.container, textFile("ep1.txt", text));
+    return view;
+  }
+
+  async function analyzeChapters() {
+    svc.getIdConverter.mockResolvedValue({
+      ...appliedDoc,
+      chapters: [chapter],
+      analyzedChapterIds: ["c1"],
+      analyzedUploadType: "chapter",
+    });
+    renderStage();
+    fireEvent.click(await screen.findByText(t("id_converter_chapter_analyze")));
+  }
+
+  it.each([
+    ["mithril_output_language_ask_ko", "ko"],
+    ["mithril_output_language_ask_en", "en"],
+  ] as const)("a story file: asks, saves %s, then starts the job", async (label, language) => {
+    await uploadFirstStory("She opened the door.");
+    expect(await screen.findByText(t("mithril_output_language_ask_title"))).toBeTruthy();
+    expect(document.activeElement?.textContent).toBe(t("mithril_output_language_ask_ko"));
+    expect(orchestrator.submitGlossaryJob).not.toHaveBeenCalled();
+
+    await click(t(label));
+
+    await waitFor(() => expect(orchestrator.submitGlossaryJob).toHaveBeenCalledTimes(1));
+    expect(svc.updateProject).toHaveBeenCalledWith("p1", { outputLanguage: language });
+    expect(svc.updateProject.mock.invocationCallOrder[0]).toBeLessThan(
+      orchestrator.submitGlossaryJob.mock.invocationCallOrder[0]
+    );
+  });
+
+  it("chapter files: asks before anything is cancelled, and only once", async () => {
+    // The first job is refused, so the button stays for a second try.
+    orchestrator.submitGlossaryJob.mockResolvedValueOnce({ success: false, error: "busy" });
+    await analyzeChapters();
+    expect(await screen.findByText(t("mithril_output_language_ask_title"))).toBeTruthy();
+    expect(orchestrator.cancelJob).not.toHaveBeenCalled();
+    expect(orchestrator.submitGlossaryJob).not.toHaveBeenCalled();
+
+    await click(t("mithril_output_language_ask_en"));
+    await waitFor(() => expect(orchestrator.submitGlossaryJob).toHaveBeenCalledTimes(1));
+
+    // The same button again, before the project context has the answer: no second question.
+    expect(await screen.findByText("busy")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(await screen.findByText(t("id_converter_chapter_analyze")));
+    });
+    await waitFor(() => expect(orchestrator.submitGlossaryJob).toHaveBeenCalledTimes(2));
+    expect(svc.updateProject).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["a Korean story", "그녀는 문을 열었다.", undefined, "text-to-video-rc3"],
+    ["a stored ko", "She opened the door.", "ko", "text-to-video-rc3"],
+    ["a stored en", "She opened the door.", "en", "text-to-video-rc3"],
+    ["a non-RC3 project", "She opened the door.", undefined, "text-to-video"],
+  ] as const)("does not ask for %s", async (_name, text, stored, type) => {
+    project.outputLanguage = stored;
+    project.type = type;
+
+    await uploadFirstStory(text);
+
+    await waitFor(() => expect(orchestrator.submitGlossaryJob).toHaveBeenCalledTimes(1));
+    expect(title()).toBeNull();
+    expect(svc.updateProject).not.toHaveBeenCalled();
+  });
+
+  const nothingStarted = () => {
+    expect(orchestrator.submitGlossaryJob).not.toHaveBeenCalled();
+    expect(orchestrator.cancelJob).not.toHaveBeenCalled();
+    expect(svc.saveIdConverter).not.toHaveBeenCalled();
+    expect(svc.updateIdConverter).not.toHaveBeenCalled();
+  };
+
+  it("closing the question starts nothing and changes nothing", async () => {
+    await uploadFirstStory("She opened the door.");
+    await screen.findByText(t("mithril_output_language_ask_title"));
+
+    await click(t("mithril_projects_close"));
+
+    nothingStarted();
+    expect(svc.updateProject).not.toHaveBeenCalled();
+  });
+
+  it("a failed save shows the error and starts nothing", async () => {
+    svc.updateProject.mockRejectedValue(new Error("save refused"));
+    await uploadFirstStory("She opened the door.");
+    await screen.findByText(t("mithril_output_language_ask_title"));
+
+    await click(t("mithril_output_language_ask_en"));
+
+    expect(await screen.findByText("save refused")).toBeTruthy();
+    nothingStarted();
   });
 });
