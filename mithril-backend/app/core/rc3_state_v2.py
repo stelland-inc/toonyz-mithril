@@ -43,6 +43,7 @@ import json
 import re
 from typing import Any
 
+from app.core import rc3_door_hands_off as _hands_off
 from app.core import rc3_handoff_carry as _carry
 from app.core import rc3_scene_graph as sg
 from app.core import rc3_step5_request_fixes as _fixes
@@ -3466,17 +3467,23 @@ def _carry_where(zone: Any, zones: dict[str, Any], openings: dict[str, Any], doo
     return _carry_at(text) if text else None
 
 
-def _carry_doors(state: dict[str, Any], names: dict[str, str], door_name: Any) -> list[dict[str, Any]]:
-    """CD-106 F-6: each named door's ``{door, position, held_by}`` in a (v1-shaped) state; "ajar" glossed (L-6)."""
+def _carry_doors(state: dict[str, Any], names: dict[str, str], door_name: Any,
+                 how: Any = None) -> list[dict[str, Any]]:
+    """CD-106 F-6: each named door's ``{door, position, held_by}`` in a (v1-shaped) state; "ajar" glossed (L-6).
+    Hands off the door (``rc3_door_hands_off``, active): a named blocker's ``blocked_with`` (``foot`` or ``body``) when
+    ``how(opening_id, blocker)`` gives one."""
     out = []
     for opening_id, value in state["openings"].items():
         door = door_name(opening_id)
         if door:
             holder = ((state.get("openingsV2") or {}).get(opening_id) or {}).get("blockedBy")
+            named = names.get(holder) if isinstance(holder, str) else None
             out.append({"door": door, "position": _carry.AJAR_GLOSS if value == "ajar" else value,
                         # S2-A A2: "blocked_by" with the fixes on
-                        _fixes.BLOCKED_BY if _fixes.active() else "held_by":
-                            names.get(holder) if isinstance(holder, str) else None})
+                        _fixes.BLOCKED_BY if _fixes.active() else "held_by": named})
+            with_ = how(opening_id, holder) if named and how is not None and _hands_off.active() else None
+            if with_:
+                out[-1][_hands_off.FACTS_KEY] = with_
     return out
 
 
@@ -3569,11 +3576,14 @@ def _carry_shot_facts(graph: dict[str, Any], index: int, shot: dict[str, Any], s
             "not_in_frame": [{"ref": e, "name": c.get("name") or e, "where": where(e)}
                              for e, c in characters.items() if c["present"] and e not in seen],
             "lying": lying,
-            "doors": _carry_doors(state, names, door_of),
+            "doors": _carry_doors(state, names, door_of,
+                                  lambda opening_id, blocker: _hands_off.instrument(scene, index, opening_id, blocker)),
             "camera": (_carry_camera(state, shot, zones, openings, door_of, beyond) or {}).get("line"),
         },
         "during_shot_after_start_frame": sentences,
-        "doors_at_end_of_shot": _carry_doors(project_v1(_shot_end_state(graph, index)), names, door_of),
+        "doors_at_end_of_shot": _carry_doors(
+            project_v1(_shot_end_state(graph, index)), names, door_of,
+            lambda opening_id, blocker: _hands_off.instrument(scene, index + 1, opening_id, blocker)),
     }
     return facts, partners
 
@@ -3702,9 +3712,13 @@ def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str
             continue  # neither staging nor the Bible names it: never an ID
         look = _door_look(opening_id, door, geo)  # E2E 2026-11-18: one door in every picture
         line = f"{door[0].upper() + door[1:]}{f' ({look})' if look else ''} is {value} at the start"
-        holder = names.get(((state.get("openingsV2") or {}).get(opening_id) or {}).get("blockedBy"))
+        blocker = ((state.get("openingsV2") or {}).get(opening_id) or {}).get("blockedBy")
+        holder = names.get(blocker)
         if holder:
-            line += _fixes.blocked_clause(holder) if _fixes.active() else f", held by {holder}"  # S2-A A2
+            # Hands off the door (rc3_door_hands_off_enabled, with S2-A): a foot or body block, by staging's own words.
+            how = _hands_off.instrument(scene, index, opening_id, blocker) if _hands_off.active() else None
+            line += (_hands_off.clause(holder, how) if how else
+                     _fixes.blocked_clause(holder) if _fixes.active() else f", held by {holder}")  # S2-A A2
         glossed.add(len(lines))
         lines.append(line + ".")
     door_of = lambda opening_id: _door_name(opening_id, openings, geo)  # noqa: E731
@@ -4705,11 +4719,16 @@ def keyframe_checklist_v2(
             continue
         what = vq._clean(door)
         items.append(vq._item("opening", vq.SOFT, f"Is {what} {value}?", "yes", f"redraw with {what} {value}"))
-        _blocked_by, holder = _holder(state, opening_id, who_names)
+        blocked_by, holder = _holder(state, opening_id, who_names)
         if holder:
             question, correction = (_fixes.blocking_item(holder, what) if _fixes.active() else  # S2-A A2
                                     (f"Is {holder} holding {what} open?", f"redraw with {holder} holding {what} open"))
             items.append(vq._item("opening", vq.SOFT, question, "yes", correction))
+            # Hands off the door (rc3_door_hands_off_enabled, with S2-A): STAGING's foot or body line, asked.
+            how = _hands_off.instrument(scene, index, opening_id, blocked_by) if _hands_off.active() else None
+            if how:
+                question, correction = _hands_off.hands_off_item(holder, what, how)
+                items.append(vq._item("opening", vq.SOFT, question, "yes", correction))
     for p in shot.get("performances") or []:
         if p.get("entity_id") not in frame_ids or (no_expression and p.get("entity_id") in no_expression):  # C-01
             continue
