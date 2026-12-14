@@ -862,3 +862,13 @@ def test_the_cc12_code_calls_no_model():
         imported = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names} | {
             n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
         assert not {m for m in imported if any(w in m for w in ("provider", "gemini", "openai", "seedance", "http"))}
+
+
+@pytest.mark.parametrize("value, on", [(True, True), (False, False), (1, False)])
+def test_mutation_the_first_records_read_the_switch_itself(monkeypatch, value, on):
+    from types import SimpleNamespace
+
+    from app.services import rc3_step3_first_records as first
+
+    monkeypatch.setattr("app.config.get_settings", lambda: SimpleNamespace(rc4_age_variants_enabled=value))
+    assert first._age_variants() is on
