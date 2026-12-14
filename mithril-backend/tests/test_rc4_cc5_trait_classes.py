@@ -219,14 +219,11 @@ async def test_without_the_approved_look_text_the_switch_changes_nothing(monkeyp
 # --- the required fields: one list --------------------------------------------------------------------------------
 
 
-def test_the_required_fields_are_one_file_read_by_the_server_and_the_page():
+def test_the_required_fields_are_one_file_read_by_the_server():
+    """The page imports the same file (``step3Records.test.ts`` checks it, with no second copy on the page)."""
     listed = json.loads((APP / "core" / "rc3_step3_required_fields.json").read_text(encoding="utf-8"))["required"]
     assert readiness.REQUIRED == tuple(listed) == ("apparentAge", "hairColour", "hairStyle", "eyes", "build", "outfit")
     assert set(readiness.REQUIRED) <= set(records.APPEARANCE)
-    page = (REPO / "src/components/Mithril/Rc3Script/utils/step3Records.ts").read_text(encoding="utf-8")
-    assert "mithril-backend/app/core/rc3_step3_required_fields.json" in page
-    assert "new Set(required.required as LookField[])" in page
-    assert "'apparentAge',\n  'hairColour'" not in page  # no second copy of the list on the page
 
 
 # --- readiness, as the page reads it -------------------------------------------------------------------------------

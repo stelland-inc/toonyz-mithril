@@ -1,4 +1,6 @@
 /* eslint-disable mithril/no-raw-hangul -- Korean values stand in for record data (QA-S1 synthetic cast), not UI copy */
+import fs from 'fs';
+import path from 'path';
 import { describe, expect, it } from 'vitest';
 
 import required from '../../../../../mithril-backend/app/core/rc3_step3_required_fields.json';
@@ -416,8 +418,12 @@ describe('CC-5: outfits of an age (D-CC-1)', () => {
     page(person('chr_a', { ko: '하윤' }, [ageState('st_now', 'teenager', age ?? {}), outfit(own)], { shared }));
   const rowOf = (view: ReturnType<typeof versionView>, field: string) => view.rows.find((r) => r.field === field)!;
 
-  it('the required fields are the one list the server reads', () => {
+  it('the required fields are the one list the server reads, with no second copy on the page', () => {
     expect([...REQUIRED_FIELDS]).toEqual(required.required);
+    const source = fs.readFileSync(path.join(process.cwd(), 'src/components/Mithril/Rc3Script/utils/step3Records.ts'), 'utf8');
+    expect(source).toContain("from '../../../../../mithril-backend/app/core/rc3_step3_required_fields.json'");
+    expect(source).toContain('new Set(required.required as LookField[])');
+    expect(source).not.toContain("'apparentAge',\n  'hairColour'");
   });
 
   it('with the switch an outfit takes what it does not say from its age, then from the shared traits', () => {
