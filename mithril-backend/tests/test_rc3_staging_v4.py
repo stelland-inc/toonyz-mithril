@@ -166,7 +166,9 @@ CD110_FRAMING_TEMPLATES = {f"rc3_storyboard{room}{step3}_facts_framing" for room
 # door-block block; only with rc3_step5_request_fixes_enabled (off).
 S2A_BLOCKING_TEMPLATES = {f"{t}_doorblock" for t in CD106_FACTS_TEMPLATES | CD110_FRAMING_TEMPLATES}
 # #1122: the English sibling of each template with a language block, sent only for a project that writes in English.
-ENGLISH_1122_TEMPLATES = {t.id for t in ENGLISH_TEMPLATES.values()}
+ENGLISH_1122_TEMPLATES = {t.id for t in ENGLISH_TEMPLATES.values()} | {
+    "id_converter_glossary_en", "id_converter_glossary_source_facts_en", "id_converter_glossary_source_facts_places_en",
+}
 LATER_TEMPLATES = (
     ENGLISH_1122_TEMPLATES | W1_ROOM_TEMPLATES | RC3_01_TEMPLATES | SANDBOX_MERGE_TEMPLATES | STEP4_TEMPLATES | E02_TEMPLATES
     | SEMANTIC_REVIEW_TEMPLATES | SHEET_EDIT_TEMPLATES | CORRECTION_TEMPLATES | EVAL_TEMPLATES | SC2_BLOCKING_TEMPLATES

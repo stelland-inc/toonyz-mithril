@@ -67,13 +67,25 @@
     "hash": "446d7969a241",
     "version": "v2"
   },
+  "id_converter_glossary_en": {
+    "hash": "b62d5bb87fdd",
+    "version": "v2-en"
+  },
   "id_converter_glossary_source_facts": {
     "hash": "135cac1e77e7",
     "version": "v3"
   },
+  "id_converter_glossary_source_facts_en": {
+    "hash": "7ec1bfafef31",
+    "version": "v3-en"
+  },
   "id_converter_glossary_source_facts_places": {
     "hash": "1fba0ea64162",
     "version": "v2"
+  },
+  "id_converter_glossary_source_facts_places_en": {
+    "hash": "5a6322adb03e",
+    "version": "v2-en"
   },
   "id_converter_span_tagging": {
     "hash": "146707414b92",
