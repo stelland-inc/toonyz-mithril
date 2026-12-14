@@ -189,6 +189,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_lipsync.py::find_line": (ACTING, None, "in_frame"),
     W + "rc3_clip_generation.py::_speaker_on_screen": (ACTING, None, "in_frame: L-2, E2E 2026-11-18"),
     W + "rc3_lipsync.py::performance_tag": (ACTING, None, "performance"),
+    # CC-13: the line a first-frame voiced clip's re-voice will lay, through find_line (in_frame); no state of its own.
+    W + "rc4_voice_after.py::plan": (ACTING, None, "in_frame through find_line"),
     # CD-109 (Step 4 gate): STAGING's camera (size, angle) of the current graph's shot, against 05's prose; every state
     # fact it compares (doors, who is where) comes from the shot_facts the handoff_facts reader built.
     C + "rc3_step45_consistency.py::_staging_shot": (ACTING, None, "a staged shot's camera (framing)"),
