@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.core import rc3_video
 from app.services import rc3_places as places
 from app.services.firestore import Rc3RunService
 
@@ -86,3 +87,22 @@ async def test_nothing_is_read_when_nothing_failed_or_the_gate_is_off(monkeypatc
     assert await places.doubles_only_images(runs, "p", [_frame("a", check="pass"), {}, {"envTrace": None}]) == set()
     monkeypatch.setattr(places.rc3_video, "_warn_gate", lambda: False)
     assert await places.doubles_only_images(runs, "p", [_frame("a")]) == set()
+
+
+# --- the gate reads the same set (R2, R10) --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("acknowledged, doubles_only, admitted", [
+    ([], frozenset(), False),
+    ([], frozenset({"a"}), True),
+    (["BACKGROUND_PEOPLE_CHECK_FAILED"], frozenset(), True),
+])
+def test_frame_approved_holds_a_review_reason_until_it_is_acknowledged(monkeypatch, acknowledged, doubles_only,
+                                                                       admitted):
+    monkeypatch.setattr(rc3_video, "_acceptance_gate", lambda: (True, False))
+    monkeypatch.setattr(rc3_video, "_warn_gate", lambda: True)
+    monkeypatch.setattr(rc3_video, "_director_approved", lambda *args: True)
+    frame = {**_frame("a"), "status": "done", "imageKey": "k1"}
+    frame["envTrace"]["warnings"] = ["BACKGROUND_PEOPLE_CHECK_FAILED"]
+    frame["approval"] = {"imageKey": "k1", "acknowledgedReasons": acknowledged}
+    assert rc3_video.frame_approved(frame, {}, doubles_only=doubles_only) is admitted

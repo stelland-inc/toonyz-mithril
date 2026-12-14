@@ -456,6 +456,7 @@ def approved_keyframes(
     frames: list[dict[str, Any]],
     storyboard_doc: dict[str, Any],
     asset_sources: dict[str, dict[str, Any]] | None = None,
+    doubles_only: frozenset[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     """C-08: each planned shot's approved keyframe, in plan order: ``[{"shotId", "imageKey", "imageUrl"}]``.
 
@@ -470,7 +471,7 @@ def approved_keyframes(
             frame = by_shot.get(shot_id)
             if shot_id in seen or frame is None or not frame.get("imageUrl"):
                 continue
-            if not frame_approved(frame, storyboard_doc, asset_sources):
+            if not frame_approved(frame, storyboard_doc, asset_sources, doubles_only=doubles_only):
                 continue
             seen.add(shot_id)
             out.append({"shotId": shot_id, "imageKey": frame["imageKey"], "imageUrl": frame["imageUrl"]})
@@ -576,12 +577,19 @@ def _warn_gate() -> bool:
     return bool(getattr(get_settings(), "rc3_keyframe_gate_warn_enabled", False))
 
 
-def keyframe_blockers(frame: dict[str, Any], qa_expected: bool) -> tuple[dict[str, Any], list[dict[str, str]]]:
+def keyframe_blockers(frame: dict[str, Any], qa_expected: bool,
+                      doubles_only: frozenset[str] = frozenset()) -> tuple[dict[str, Any], list[dict[str, str]]]:
     """CD-109 (3): the frame's acceptance (``rc3_keyframe_acceptance.evaluate``) and the reasons that keep it out of
     Step 6 even with a director's approval (``rc3_keyframe_acceptance.unacknowledged``): every failed reason, and
-    review reasons only while ``REVIEW_BLOCKS_STEP6`` is on (unacknowledged ones)."""
-    acceptance = rc3_keyframe_acceptance.evaluate(frame, qa_expected=qa_expected)
-    return acceptance, rc3_keyframe_acceptance.unacknowledged(acceptance, frame.get("approval"))
+    review reasons only while ``REVIEW_BLOCKS_STEP6`` is on (unacknowledged ones).
+
+    #1120, with the warn gate on (``_warn_gate``): only facts are failed reasons, and every unacknowledged review reason
+    blocks. ``doubles_only`` (``services.rc3_places.doubles_only_images``) drops the people reason of a frame whose
+    backgrounds failed on doubled items alone; a caller that leaves it out holds the frame, never passes it wrongly."""
+    warn = _warn_gate()
+    acceptance = rc3_keyframe_acceptance.evaluate(
+        frame, qa_expected=qa_expected, warn=warn, doubles_only=doubles_only)
+    return acceptance, rc3_keyframe_acceptance.unacknowledged(acceptance, frame.get("approval"), warn=warn)
 
 
 def _director_approved(
@@ -604,6 +612,7 @@ def frame_approved(
     storyboard_doc: dict[str, Any],
     asset_sources: dict[str, dict[str, Any]] | None = None,
     scene_texts: dict[str, dict[str, str]] | None = None,
+    doubles_only: frozenset[str] = frozenset(),
 ) -> bool:
     """Mirror of the frontend's ``isRc3FrameApproved`` (#997 D3).
 
@@ -618,13 +627,14 @@ def frame_approved(
     if not _director_approved(frame, storyboard_doc, asset_sources, scene_texts):
         return False
     on, qa_expected = _acceptance_gate()
-    return not (on and keyframe_blockers(frame, qa_expected)[1])
+    return not (on and keyframe_blockers(frame, qa_expected, doubles_only)[1])
 
 
 def storyboard_approved(
     storyboard_doc: dict[str, Any],
     frames: list[dict[str, Any]],
     asset_sources: dict[str, dict[str, Any]] | None = None,
+    doubles_only: frozenset[str] = frozenset(),
 ) -> bool:
     """Every shot the storyboard names has an approved frame (mirror of the frontend rule)."""
     shot_ids = [f.get("shot_id") for f in (storyboard_doc.get("storyboard") or {}).get("frames") or []]
@@ -632,7 +642,7 @@ def storyboard_approved(
         return False
     by_shot = {f.get("shotId"): f for f in frames}
     return all(
-        sid in by_shot and frame_approved(by_shot[sid], storyboard_doc, asset_sources)
+        sid in by_shot and frame_approved(by_shot[sid], storyboard_doc, asset_sources, doubles_only=doubles_only)
         for sid in shot_ids
     )
 
@@ -644,6 +654,7 @@ def storyboard_not_ready(
     storyboard_doc: dict[str, Any],
     frames: list[dict[str, Any]],
     asset_sources: dict[str, dict[str, Any]] | None = None,
+    doubles_only: frozenset[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     """CD-109 (3): why ``storyboard_approved`` refuses, per shot in storyboard order:
     ``[{"shotId", "acceptance", "reasons"}]``. ``acceptance`` is the frame's status (``None`` with no frame doc);
@@ -659,7 +670,7 @@ def storyboard_not_ready(
             out.append({"shotId": sid, "acceptance": None, "reasons": [
                 {"code": rc3_keyframe_acceptance.NOT_DRAWN, "detail": "no frame", "source": "frame"}]})
             continue
-        acceptance, blockers = keyframe_blockers(frame, qa_expected)
+        acceptance, blockers = keyframe_blockers(frame, qa_expected, doubles_only)
         reasons = list(blockers)
         if not _director_approved(frame, storyboard_doc, asset_sources, None):
             reasons.insert(0, {"code": NOT_APPROVED, "detail": "no approval of the current image", "source": "approval"})
@@ -673,12 +684,14 @@ def storyboard_review_summary(
     frames: list[dict[str, Any]],
     *,
     qa_expected: bool = False,
+    doubles_only: frozenset[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     """CD-109 (3): the review reasons a person should look at, per shot in storyboard order, in the shape of
     ``storyboard_not_ready`` (``[{"shotId", "acceptance", "reasons"}]``, so ``not_ready_summary`` words it too). Pure
     (the caller passes ``qa_expected``); lists a shot's review reasons whose code its approval does not acknowledge,
     whatever its status, and only shots that have some. Not a refusal: review reasons do not block while
     ``rc3_keyframe_acceptance.REVIEW_BLOCKS_STEP6`` is off."""
+    warn = _warn_gate()  # #1120: the judgements are review reasons too
     by_shot = {f.get("shotId"): f for f in frames}
     out: list[dict[str, Any]] = []
     for frame_entry in (storyboard_doc.get("storyboard") or {}).get("frames") or []:
@@ -686,8 +699,9 @@ def storyboard_review_summary(
         frame = by_shot.get(sid)
         if frame is None:
             continue
-        acceptance = rc3_keyframe_acceptance.evaluate(frame, qa_expected=qa_expected)
-        reasons = rc3_keyframe_acceptance.to_review(acceptance, frame.get("approval"))
+        acceptance = rc3_keyframe_acceptance.evaluate(
+            frame, qa_expected=qa_expected, warn=warn, doubles_only=doubles_only)
+        reasons = rc3_keyframe_acceptance.to_review(acceptance, frame.get("approval"), warn=warn)
         if reasons:
             out.append({"shotId": sid, "acceptance": acceptance["status"], "reasons": reasons})
     return out
@@ -846,6 +860,7 @@ def clip_is_current(
     voices: dict[str, str] | None = None,
     picks: dict[str, str] | None = None,
     scene_texts: dict[str, dict[str, str]] | None = None,
+    doubles_only: frozenset[str] = frozenset(),
 ) -> bool:
     """A clip counts only while its pinned frame image and prompt are still current (#998 D3, #1026 S6).
 
@@ -873,7 +888,7 @@ def clip_is_current(
     ):
         return False
     if not (
-        frame_approved(frame, storyboard_doc, asset_sources, scene_texts)
+        frame_approved(frame, storyboard_doc, asset_sources, scene_texts, doubles_only=doubles_only)
         and clip.get("frameImageKey") == frame.get("imageKey")
         and recorded
         and recorded == current_prompt(plan_doc, clip.get("shotId"))

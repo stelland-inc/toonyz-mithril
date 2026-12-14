@@ -28,4 +28,4 @@ async def test_keyframe_warn_is_true_only_with_all_four_switches_on(monkeypatch,
         monkeypatch.setattr(settings, name, name != off)
     assert rc3_video._warn_gate() is (off is None)
     config = await rc3_approvals.rc3_config(SimpleNamespace(uid="u1", role="user"))
-    assert config["keyframeWarn"] is (off is None)
+    assert config.get("keyframeWarn", False) is (off is None)

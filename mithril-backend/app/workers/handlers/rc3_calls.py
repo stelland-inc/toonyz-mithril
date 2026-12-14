@@ -601,6 +601,7 @@ async def carry_frames(
     #1037 D9: with ``scene_texts`` (gate on) a frame also needs the same ``sceneText`` record.
     """
     from app.core import rc3_carry, rc3_storyboard, rc3_video
+    from app.services import rc3_places
 
     settings_doc = storyboard_doc.get("imageSettings") or {}
     aspect = settings_doc.get("aspectRatio") or rc3_storyboard.DEFAULT_ASPECT
@@ -624,12 +625,14 @@ async def carry_frames(
             if old["id"] == storyboard_id or not (old.get("storyboard") or {}).get("frames"):
                 continue
             frames = await runs.list_frames(project_id, run_id, direction["id"], old["id"])
+            doubles_only = await rc3_places.doubles_only_images(runs, project_id, frames)
             candidates.append(
                 {
                     "storyboardId": old["id"],
                     "_stamp": _stamp(old),
                     "shotOrder": [f["shot_id"] for f in old["storyboard"]["frames"]],
-                    "frames": [f for f in frames if rc3_video.frame_approved(f, old, None)],
+                    "frames": [f for f in frames
+                               if rc3_video.frame_approved(f, old, None, doubles_only=doubles_only)],
                 }
             )
     candidates.sort(key=lambda c: c["_stamp"], reverse=True)
@@ -669,6 +672,7 @@ async def carry_clips(
     (gate on) a clip also needs the same ``sceneText`` record, old and new.
     """
     from app.core import rc3_carry, rc3_dialogue, rc3_video, rc3_voices
+    from app.services import rc3_places
     from app.workers.handlers import rc3_lipsync
 
     direction = direction_doc.get("direction") or {}
@@ -714,13 +718,14 @@ async def carry_clips(
                 if old_plan["id"] == plan_id or old_plan.get("status") != "ready":
                     continue
                 clips = await runs.list_clips(project_id, run_id, d["id"], sb["id"], old_plan["id"])
+                doubles_only = await rc3_places.doubles_only_images(runs, project_id, old_frames.values())
                 current = [
                     c
                     for c in clips
                     if c.get("shotId") in old_frames
                     and rc3_video.clip_is_current(
                         c, old_frames[c["shotId"]], sb, old_plan, sources, direction, script,
-                        voices=live_voices(c), picks=picks, scene_texts=scene_texts,
+                        voices=live_voices(c), picks=picks, scene_texts=scene_texts, doubles_only=doubles_only,
                     )
                 ]
                 candidates.append({"planId": old_plan["id"], "_stamp": _stamp(old_plan), "clips": current})

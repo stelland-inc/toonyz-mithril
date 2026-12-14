@@ -384,6 +384,7 @@ def _storyboard_not_approved(
     storyboard: dict[str, Any],
     frames: list[dict[str, Any]],
     sources: dict[str, dict[str, Any]] | None,
+    doubles_only: frozenset[str] = frozenset(),
 ) -> Rc3StoryboardRefused:
     """The ``storyboard_not_approved`` refusal. CD-109 (3), with the acceptance gate on
     (``rc3_video._acceptance_gate``): the message also names each blocking shot and its codes, then the shots with
@@ -394,8 +395,9 @@ def _storyboard_not_approved(
     on, qa_expected = rc3_video._acceptance_gate()
     if not on:
         return Rc3StoryboardRefused("storyboard_not_approved", message)
-    not_ready = rc3_video.storyboard_not_ready(storyboard, frames, sources)
-    review = rc3_video.storyboard_review_summary(storyboard, frames, qa_expected=qa_expected)
+    not_ready = rc3_video.storyboard_not_ready(storyboard, frames, sources, doubles_only=doubles_only)
+    review = rc3_video.storyboard_review_summary(
+        storyboard, frames, qa_expected=qa_expected, doubles_only=doubles_only)
     if not_ready:
         message = f"{message}. Not ready: {rc3_video.not_ready_summary(not_ready)}"
     if review:
@@ -3131,6 +3133,7 @@ class JobQueueService:
         aspect (read only) and creates the plan doc ``running``; the job id is the plan id.
         """
         from app.core import rc3_video
+        from app.services import rc3_places
 
         runs = get_rc3_run_service()
         args = (request.project_id, request.run_id, request.direction_id)
@@ -3153,9 +3156,10 @@ class JobQueueService:
             raise Rc3StoryboardRefused("budget_unset", "The cost cap must be a positive number")
         frames = await runs.list_frames(*args, request.storyboard_id)
         sources = await live_asset_sources(runs, request.project_id, direction)
-        if not rc3_video.storyboard_approved(storyboard, frames, sources):
+        doubles_only = await rc3_places.doubles_only_images(runs, request.project_id, frames)
+        if not rc3_video.storyboard_approved(storyboard, frames, sources, doubles_only=doubles_only):
             raise _storyboard_not_approved(
-                "Every frame must be approved before a video plan", storyboard, frames, sources
+                "Every frame must be approved before a video plan", storyboard, frames, sources, doubles_only
             )
 
         aspect = rc3_video.resolve_aspect(
@@ -3244,6 +3248,7 @@ class JobQueueService:
         on that have no clip yet, or a failed one, are queued too (D8).
         """
         from app.core import rc3_video
+        from app.services import rc3_places
 
         runs = get_rc3_run_service()
         args = (request.project_id, request.run_id, request.direction_id)
@@ -3268,11 +3273,12 @@ class JobQueueService:
             raise Rc3StoryboardRefused("plan_not_ready", "The video plan is not ready")
         frames = await runs.list_frames(*args, request.storyboard_id)
         sources = await live_asset_sources(runs, request.project_id, direction)
+        doubles_only = await rc3_places.doubles_only_images(runs, request.project_id, frames)
         if not rc3_video.plan_is_current(plan_doc, storyboard) or not rc3_video.storyboard_approved(
-            storyboard, frames, sources
+            storyboard, frames, sources, doubles_only=doubles_only
         ):
             raise _storyboard_not_approved(
-                "Every frame must be approved, and the plan current", storyboard, frames, sources
+                "Every frame must be approved, and the plan current", storyboard, frames, sources, doubles_only
             )
 
         jobs = plan_doc["plan"]["jobs"]
