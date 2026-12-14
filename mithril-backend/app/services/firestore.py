@@ -6949,8 +6949,9 @@ class Rc3RunService:
     ) -> None:
         """Write a frame copied from an earlier storyboard, approval included (#1027 S14).
 
-        The one place the backend writes a frame ``approval``: the PD approved this exact image
-        for these exact inputs, and ``frame_carry`` has checked that they are identical.
+        The PD approved this exact image for these exact inputs, and ``frame_carry`` has checked
+        that they are identical. The only other backend write of a frame ``approval`` is
+        ``approve_frames``.
         """
         await self._frame_ref(project_id, run_id, direction_id, storyboard_id, shot_id).set(doc)
 
@@ -7534,6 +7535,39 @@ class Rc3RunService:
             approval = decide(snapshot.to_dict() or {})
             transaction.update(ref, {"approval": approval})
             return approval
+
+        return await _txn(transaction)
+
+    async def approve_frames(
+        self, project_id: str, run_id: str, direction_id: str, storyboard_id: str, shot_ids: list[str], decide
+    ) -> dict[str, dict]:
+        """#1120: write ``approval`` on frames of one storyboard in one transaction, all or none.
+
+        ``decide(storyboard_doc, {shot_id: frame or None}) -> {shot_id: approval}`` applies the rule to the docs as
+        they are now, or raises; each approval replaces the frame's, with ``approvedAt`` set by the server.
+        """
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        args = (project_id, run_id, direction_id, storyboard_id)
+        storyboard_ref = self._storyboard_ref(*args)
+        refs = {shot_id: self._frame_ref(*args, shot_id) for shot_id in shot_ids}
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> dict[str, dict]:
+            storyboard = await storyboard_ref.get(transaction=transaction)
+            if not storyboard.exists:
+                from app.core.rc3_workflow import ApprovalRefusedError
+
+                raise ApprovalRefusedError("not_found", "The storyboard is gone")
+            frames: dict[str, dict | None] = {}
+            for shot_id, ref in refs.items():
+                snapshot = await ref.get(transaction=transaction)
+                frames[shot_id] = {**(snapshot.to_dict() or {}), "shotId": shot_id} if snapshot.exists else None
+            approvals = decide(storyboard.to_dict() or {}, frames)
+            for shot_id, approval in approvals.items():
+                transaction.update(refs[shot_id], {"approval": {**approval, "approvedAt": SERVER_TIMESTAMP}})
+            return approvals
 
         return await _txn(transaction)
 

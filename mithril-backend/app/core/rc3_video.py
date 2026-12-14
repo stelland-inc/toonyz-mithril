@@ -577,6 +577,15 @@ def _warn_gate() -> bool:
     return bool(getattr(get_settings(), "rc3_keyframe_gate_warn_enabled", False))
 
 
+def current_approval(frame: dict[str, Any]) -> dict[str, Any] | None:
+    """The frame's approval when it pins the picture the frame has now, else None: what was accepted of an earlier
+    picture says nothing about this one (a redraw leaves the old approval on the doc)."""
+    approval = frame.get("approval")
+    if isinstance(approval, dict) and approval.get("imageKey") == frame.get("imageKey"):
+        return approval
+    return None
+
+
 def keyframe_blockers(frame: dict[str, Any], qa_expected: bool,
                       doubles_only: frozenset[str] = frozenset()) -> tuple[dict[str, Any], list[dict[str, str]]]:
     """CD-109 (3): the frame's acceptance (``rc3_keyframe_acceptance.evaluate``) and the reasons that keep it out of
@@ -589,7 +598,8 @@ def keyframe_blockers(frame: dict[str, Any], qa_expected: bool,
     warn = _warn_gate()
     acceptance = rc3_keyframe_acceptance.evaluate(
         frame, qa_expected=qa_expected, warn=warn, doubles_only=doubles_only)
-    return acceptance, rc3_keyframe_acceptance.unacknowledged(acceptance, frame.get("approval"), warn=warn)
+    approval = current_approval(frame) if warn else frame.get("approval")
+    return acceptance, rc3_keyframe_acceptance.unacknowledged(acceptance, approval, warn=warn)
 
 
 def _director_approved(
@@ -701,7 +711,8 @@ def storyboard_review_summary(
             continue
         acceptance = rc3_keyframe_acceptance.evaluate(
             frame, qa_expected=qa_expected, warn=warn, doubles_only=doubles_only)
-        reasons = rc3_keyframe_acceptance.to_review(acceptance, frame.get("approval"), warn=warn)
+        approval = current_approval(frame) if warn else frame.get("approval")
+        reasons = rc3_keyframe_acceptance.to_review(acceptance, approval, warn=warn)
         if reasons:
             out.append({"shotId": sid, "acceptance": acceptance["status"], "reasons": reasons})
     return out
