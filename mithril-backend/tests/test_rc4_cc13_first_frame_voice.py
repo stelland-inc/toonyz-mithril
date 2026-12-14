@@ -400,3 +400,65 @@ def test_waiting_and_the_cut_refusal():
     refusal = core.cut_refusal([{"shot_id": "S1", "video_key": "a.mp4"}, {"shot_id": "S3", "video_key": "a.mp4"}],
                                clips)
     assert refusal.startswith(f"{core.CUT_PENDING}: the clip of S1 ") and "S3" not in refusal
+
+
+# --- found before the review: the per-draw reset, the queue order, older renders ----------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_per_draw_reset_does_not_clear_the_raw_render_or_the_mark(monkeypatch):
+    state, _ = native_env(monkeypatch, FOUND["single"], key=True)
+    voices(monkeypatch)
+    switches(monkeypatch, first=True, cc13=True)
+    monkeypatch.setattr(handler.settings, "rc3_evidence_fixes_enabled", True)
+    await handler.process_rc3_clip("clip-SH1")
+    clip = state.runs.clips["SH1"]
+    assert clip["rawVideoKey"] == clip["videoKey"] and clip["voiceAfter"]["videoKey"] == clip["videoKey"]
+
+
+@pytest.mark.asyncio
+async def test_the_queued_mark_is_written_before_the_re_voice_is_handed_to_the_worker(monkeypatch):
+    state, _ = native_env(monkeypatch, FOUND["single"], key=True)
+    voices(monkeypatch)
+    switches(monkeypatch, first=True, cc13=True)
+    order = []
+
+    async def enqueue(job_id):
+        order.append(("enqueue", state.runs.clips["SH1"]["voiceAfter"].get("queued")))
+
+    monkeypatch.setattr(handler, "enqueue_clip", enqueue)
+    await handler.process_rc3_clip("clip-SH1")
+    assert order == [("enqueue", True)]
+
+
+@pytest.mark.asyncio
+async def test_a_redraw_keeps_the_older_unvoiced_render_out_of_the_cut(monkeypatch):
+    from tests import test_rc3_cut_handler as cut_tests
+
+    state, _ = native_env(monkeypatch, FOUND["single"], key=True)
+    voices(monkeypatch)
+    switches(monkeypatch, first=True, cc13=True)
+    await handler.process_rc3_clip("clip-SH1")
+    first_key = state.runs.clips["SH1"]["videoKey"]
+    state.job.id = "clip-SH1-redo"
+    state.queue.jobs[state.job.id] = state.job
+    state.runs.clips["SH1"]["status"] = "queued"
+    state.runs.clips["SH1"]["jobId"] = state.job.id
+    ct.FakeSeedance.instances = []
+    await handler.process_rc3_clip("clip-SH1-redo")
+    clip = state.runs.clips["SH1"]
+    assert clip["videoKey"] != first_key
+    (old,) = [h for h in clip["history"] if h["videoKey"] == first_key]
+    assert old["voicePending"] is True
+    assert core.waiting(clip, first_key) and core.waiting(clip, clip["videoKey"])
+    env = cut_tests.env.__wrapped__(monkeypatch)
+    env.runs.clips = [{**clip, "shotId": "SH1"}]
+    env.install(cut_tests.make_job([cut_tests.item("SH1", first_key)]))
+    assert (await cut_handler.process_rc3_cut("cut-1234567890"))["status"] == "failed"
+
+
+def test_waiting_reads_history_flags():
+    clip = {"voiceAfter": {}, "history": [{"videoKey": "a.mp4", "voicePending": True}, {"videoKey": "b.mp4"}]}
+    assert core.waiting(clip, "a.mp4") is True
+    assert core.waiting(clip, "b.mp4") is False
+    assert core.waiting({"history": None}, "a.mp4") is False

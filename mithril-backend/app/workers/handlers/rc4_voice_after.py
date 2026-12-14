@@ -42,11 +42,13 @@ async def plan(project_id: str, plan_job: dict[str, Any], direction_doc: dict[st
     return core.needed(speaker, voice_id, profile, rc4_record_voice.trace(speaker))
 
 
-async def queue(job: Any, ids: tuple, plan_id: str, shot_id: str, mark: dict[str, Any], *,
-                revoice_enabled: bool) -> dict[str, Any]:
-    """Queue the re-voice of a done clip; the mark to store (queued with its job, or why not)."""
+async def queue(job: Any, ids: tuple, plan_id: str, shot_id: str, mark: dict[str, Any], update_clip: Any, *,
+                revoice_enabled: bool) -> None:
+    """Queue the re-voice of a done clip and store the mark: queued with its job, or why not. The queued mark is written
+    before the job is handed to the worker, so a re-voice that finishes first is never overwritten by it."""
     if not revoice_enabled:
-        return core.not_queued(mark, core.REVOICE_OFF)
+        await update_clip({"voiceAfter": core.not_queued(mark, core.REVOICE_OFF)})
+        return
     from app.models.job import Rc3ClipJobSubmitRequest
     from app.workers.handlers import (
         rc3_clip_generation as clips,  # the clip handler's own queue seams
@@ -60,8 +62,8 @@ async def queue(job: Any, ids: tuple, plan_id: str, shot_id: str, mark: dict[str
             ),
             job.user_id,
         )
+        await update_clip({"voiceAfter": core.queued(mark, revoice_job.id)})
         await clips.enqueue_clip(revoice_job.id)
     except Exception as exc:  # noqa: BLE001 - fail-open: the clip is done; the mark says the voice is still owed
         logger.warning(f"[RC3-CLIP] {job.id}: the re-voice of {shot_id} could not be queued", exc_info=True)
-        return core.not_queued(mark, core.QUEUE_FAILED, f"{type(exc).__name__}: {exc}")
-    return core.queued(mark, revoice_job.id)
+        await update_clip({"voiceAfter": core.not_queued(mark, core.QUEUE_FAILED, f"{type(exc).__name__}: {exc}")})

@@ -93,10 +93,16 @@ def revoiced(mark: dict[str, Any], video_key: str) -> dict[str, Any]:
 
 
 def waiting(clip: dict[str, Any] | None, video_key: str | None) -> bool:
-    """``video_key`` is a clip's unvoiced first-frame render that could be voiced: it must not ship. A render the
-    re-voice cannot voice (``unavailable``) is not held: it ships with Seedance's voice, as its mark says."""
-    mark = (clip or {}).get("voiceAfter") or {}
-    return bool(video_key) and mark.get("videoKey") == video_key and mark.get("status") != UNAVAILABLE
+    """``video_key`` is a clip's unvoiced first-frame render that could be voiced: it must not ship. The current mark
+    names its render; an older one in history carries ``voicePending``. A render the re-voice cannot voice
+    (``unavailable``) is not held: it ships with Seedance's voice, as its mark says."""
+    if not video_key:
+        return False
+    clip = clip or {}
+    mark = clip.get("voiceAfter") or {}
+    if mark.get("videoKey") == video_key and mark.get("status") != UNAVAILABLE:
+        return True
+    return any(h.get("videoKey") == video_key and h.get("voicePending") for h in clip.get("history") or [])
 
 
 def cut_refusal(requested: list[dict[str, Any]], clips_by_shot: dict[str, dict[str, Any]]) -> str | None:

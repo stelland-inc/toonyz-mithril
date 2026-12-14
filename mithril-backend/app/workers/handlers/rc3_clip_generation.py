@@ -2077,10 +2077,6 @@ async def _generate_in(
             "videoKey": video_key,
             "videoUrl": video_url,
             **({"castContext": {**cast_context, "videoKey": video_key}} if cast_context is not None else {}),
-            # CC-13: the render opens on its approved keyframe with Seedance's own voice; it is its own raw render, which
-            # the re-voice lays the approved voice over.
-            **({"voiceAfter": rc4_first_frame_voice.shipped(voice_after, video_key, frame.get("imageKey")),
-                "rawVideoKey": video_key} if voice_after is not None else {}),
             # CC-4 slice 3: the voice facts the native voices were chosen by (None: no native line, or a switch off).
             **({"voiceContext": {**voice_cast, "videoKey": video_key,
                                  **({"referencesDropped": True} if voice_refs_dropped else {})}}
@@ -2108,6 +2104,10 @@ async def _generate_in(
             **check_fields,
             **qa_fields,
             **redo_fields,
+            # CC-13: the render opens on its approved keyframe with Seedance's own voice; it is its own raw render, which
+            # the re-voice lays the approved voice over. Last, so the per-draw reset above does not clear it.
+            **({"voiceAfter": rc4_first_frame_voice.shipped(voice_after, video_key, frame.get("imageKey")),
+                "rawVideoKey": video_key} if voice_after is not None else {}),
         }
     )
     if reuse_key and not unknown:
@@ -2127,9 +2127,9 @@ async def _generate_in(
         )
     if voice_after is not None and voice_after["status"] == rc4_first_frame_voice.NEEDED:
         # CC-13: the line's approved voice is owed; the re-voice is queued now (fail-open: the mark says if it was not).
-        await update_clip({"voiceAfter": await rc4_voice_after.queue(
+        await rc4_voice_after.queue(
             job, ids, plan_id, shot_id, rc4_first_frame_voice.shipped(voice_after, video_key, frame.get("imageKey")),
-            revoice_enabled=settings.rc3_revoice_enabled)})
+            update_clip, revoice_enabled=settings.rc3_revoice_enabled)
     await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED)
     out = {"job_id": job.id, "status": "completed", "video_key": video_key}
     if redo_fields["redoSuggested"]:
@@ -2164,6 +2164,8 @@ def _draw_entry(previous: dict[str, Any]) -> dict[str, Any]:
         "lipsyncVoice": previous.get("lipsyncVoice"),
         # R0: what that draw used (absent on draws made before R0).
         **{k: previous[k] for k in ("envTrace", "runConfig") if previous.get(k) is not None},
+        # CC-13: a first-frame render still waiting for its voice stays out of the cut from history too.
+        **({"voicePending": True} if rc4_first_frame_voice.waiting(previous, previous.get("videoKey")) else {}),
     }
 
 
